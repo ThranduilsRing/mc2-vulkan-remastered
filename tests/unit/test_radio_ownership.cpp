@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include <cerrno>
 #include <memory>
 #include <string>
 #include <climits>
@@ -83,6 +84,12 @@ TEST_CASE("RadioOwnership/destructor unregisters before sound purge") {
     MechWarrior pilot; pilot.init(); REQUIRE(pilot.radio);
     delete pilot.radio; pilot.radio = nullptr;
     CHECK(Radio::radioList[0] == nullptr); sound.purge(); CHECK(liveRadios == 0);
+}
+TEST_CASE("RadioOwnership/full registry rejects another pilot") {
+    for (int i = 0; i < MAX_RADIOS; ++i) { MechWarrior pilot; pilot.init(); REQUIRE(pilot.radio); }
+    CHECK(liveRadios == MAX_RADIOS);
+    { MechWarrior extra; extra.init(); CHECK(extra.radio == nullptr); }
+    sound.purge(); CHECK(liveRadios == 0);
 }
 namespace targeting {
 constexpr int MAX_MOVERS = 8;

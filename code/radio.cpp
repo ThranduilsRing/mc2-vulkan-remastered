@@ -35,6 +35,7 @@
 
 //------------------------------------------------------------------------------------------
 // Macro Definitions
+#include <cerrno>
 extern bool useSound;
 
 PacketFilePtr 		Radio::noiseFile = nullptr;
@@ -101,8 +102,10 @@ Radio::Radio()
 long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 {
 	// Only successful registration transfers ownership to GameSoundSystem.
-	if (!useSound || !soundSystem || currentRadio >= MAX_RADIOS)
-		return -1;
+	if (!useSound || !soundSystem)
+		return ENODEV;
+	if (currentRadio >= MAX_RADIOS)
+		return ENOSPC;
 	FullPathFileName pilotAudioPath;
 	pilotAudioPath.init(CDsoundPath,fileName,".pak");
 
