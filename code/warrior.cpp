@@ -911,7 +911,7 @@ void MechWarrior::destroy (void) {
 
 	// Queued waypoint markers are owned appearances; mission end used to sweep them up with the appearance heap.
 	clearTacOrderQueue();
-	delete radio;
+	// GameSoundSystem frees registered radios after purging queued messages.
 	radio = nullptr;
 
 	if (brain) {
