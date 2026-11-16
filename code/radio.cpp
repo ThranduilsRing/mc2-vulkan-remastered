@@ -224,6 +224,7 @@ long i, roll, callsign, fragmentNum, dropOut = 0;
 	fragmentNum = 0;
 	if (messageInfo[msgType].pilotIdentifiesSelf)
 	{
+		dropOut = 0;
 		if (messageInfo[RADIO_CALLSIGN].styleCount > 1)
 		{
 			roll = mc2_appearance_rng::randomNumber(100);	// which callsign style: presentation, so the appearance stream
