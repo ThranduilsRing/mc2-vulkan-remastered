@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <utility>
+#include <cstring>
 
 inline std::string assetLower(std::string_view text)
 {
@@ -57,8 +58,14 @@ inline bool looseAssetDiffers(std::string_view name, std::span<const unsigned ch
     const auto size = std::filesystem::file_size(path, error);
     if (error || size != stock.size() || stock.empty()) return true;
     std::ifstream input(path, std::ios::binary); // path-audit: loose-only (compare install overlay against packed stock)
-    for (unsigned char byte : stock)
-        if (input.get() != byte) return true;
+    char buffer[65536];
+    for (size_t offset = 0; offset < stock.size();) {
+        const auto count = std::min(sizeof(buffer), stock.size() - offset);
+        input.read(buffer, static_cast<std::streamsize>(count));
+        if (input.gcount() != static_cast<std::streamsize>(count) ||
+            std::memcmp(buffer, stock.data() + offset, count) != 0) return true;
+        offset += count;
+    }
     return false;
 }
 
