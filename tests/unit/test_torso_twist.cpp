@@ -73,6 +73,21 @@ TEST_CASE("torso twist: scaled bind survives missing channel and rotation keys")
     }
 }
 
+TEST_CASE("torso twist: duplicate clip names select the first scene animation") {
+    TwistScene fixture;
+    std::vector<mc2skel::GpuBone> first, duplicate;
+    const auto original = mc2skel::BuildPlan(&fixture.scene, fixture.names);
+    REQUIRE(mc2skel::EvaluateClipGpuBones(*original, "atlas_torsoTwistLeft", 30, first));
+    fixture.scene.mAnimations[1]->mName = "atlas_torsoTwistLeft";
+    const auto plan = mc2skel::BuildPlan(&fixture.scene, fixture.names);
+    REQUIRE(mc2skel::EvaluateClipGpuBones(*plan, "atlas_torsoTwistLeft", 30, duplicate));
+    REQUIRE(duplicate.size() == first.size());
+    CHECK(std::memcmp(first.data(), duplicate.data(), first.size() * sizeof(first[0])) == 0);
+    CHECK_FALSE(mc2skel::EvaluateClipGpuBones(*plan, "atlas_torsoTwistRight", 0, duplicate));
+    CHECK_FALSE(mc2skel::EvaluateClipBlendGpuBones(*plan, "absent", 0,
+        "atlas_torsoTwistLeft", 0, 0.5f, duplicate));
+}
+
 TEST_CASE("torso twist: production single and blended FK rotate muzzle but preserve feet") {
     TwistScene fixture;
     const auto plan = mc2skel::BuildPlan(&fixture.scene, fixture.names);
