@@ -148,6 +148,7 @@ struct SkelPlan {
     const aiScene* scene = nullptr;
     std::vector<const aiNode*> nodes;        // preorder
     std::vector<LocalTRS> nodeDefaults;       // immutable bind TRS, parallel to nodes
+    std::map<std::string, int, std::less<>> animByName; // first scene index wins
     std::vector<int> parent;                 // node index of parent, -1 for the root
     std::vector<int> boneNode;               // parallel to boneNames; -1 = not a node (identity)
     std::vector<std::vector<const aiNodeAnim*>> chanByNode;  // [anim][node]; nullptr = no channel
@@ -199,6 +200,7 @@ std::shared_ptr<const SkelPlan> BuildPlan(const aiScene* scene, const std::vecto
     p->chanByNode.resize(scene->mNumAnimations);
     for (unsigned a = 0; a < scene->mNumAnimations; ++a) {
         const aiAnimation* anim = scene->mAnimations[a];
+        p->animByName.emplace(anim->mName.C_Str(), static_cast<int>(a));
         std::map<std::string, const aiNodeAnim*> chans;
         for (unsigned c = 0; c < anim->mNumChannels; ++c) chans[anim->mChannels[c]->mNodeName.C_Str()] = anim->mChannels[c];
         auto& tbl = p->chanByNode[a];
@@ -239,10 +241,10 @@ Carrier carryingBones(const SkelPlan& plan, std::string_view node) {
 }
 
 namespace {
-std::optional<int> findAnim(const aiScene* scene, std::string_view clip) {
-    for (unsigned a = 0; a < scene->mNumAnimations; ++a)
-        if (clip == scene->mAnimations[a]->mName.C_Str()) return static_cast<int>(a);
-    return std::nullopt;
+std::optional<int> findAnim(const SkelPlan& plan, std::string_view clip) {
+    const auto it = plan.animByName.find(clip);
+    if (it == plan.animByName.end()) return std::nullopt;
+    return it->second;
 }
 
 void emitBones(const SkelPlan& plan, const std::vector<aiMatrix4x4>& globals, std::vector<GpuBone>& out) {
@@ -295,7 +297,7 @@ LocalRotation ResolveTorsoTwist(const SkelPlan& plan) {
         aiVector3D scale, pos; aiQuaternion rest;
         plan.nodes[i]->mTransformation.Decompose(scale, rest, pos);
         for (const char* name : {"atlas_torsoTwistLeft", "atlas_torsoTwistRight"}) {
-            const auto anim = findAnim(plan.scene, name);
+            const auto anim = findAnim(plan, name);
             const aiNodeAnim* ch = anim ? plan.chanByNode[*anim][i] : nullptr;
             if (!ch) continue;
             for (unsigned k = 0; k < ch->mNumRotationKeys; ++k) {
@@ -359,7 +361,7 @@ bool EvaluateClipGpuBones(const SkelPlan& plan,
         if (outDurTicks) *outDurTicks = 1.0;
         return true;
     }
-    const std::optional<int> aiOpt = findAnim(scene, clip);
+    const std::optional<int> aiOpt = findAnim(plan, clip);
     if (!aiOpt) {
         return false;
     }
@@ -405,7 +407,7 @@ bool EvaluateClipBlendGpuBones(const SkelPlan& plan,
     weightB = std::clamp(weightB, 0.0f, 1.0f);
     if (source && source->size() != plan.nodes.size()) return false;
     const aiScene* scene = plan.scene;
-    const std::optional<int> iaOpt = findAnim(scene, clipA), ibOpt = findAnim(scene, clipB);
+    const std::optional<int> iaOpt = findAnim(plan, clipA), ibOpt = findAnim(plan, clipB);
     if (!iaOpt || !ibOpt) return false;
     const int ia = *iaOpt, ib = *ibOpt;
     const aiAnimation* aa = scene->mAnimations[ia];
@@ -465,7 +467,7 @@ bool EvaluateActorClipGpuBones(const SkelPlan& plan, mc2::sim::ImportedAnimState
                               std::vector<GpuBone>& out, const LocalRotation* extra) {
     // Restores can target a package whose outgoing clip or node layout changed.
     // Validate even on paused refreshes, before trying to publish a pose.
-    if (!s.previousClip.empty() && (!findAnim(plan.scene, s.previousClip) ||
+    if (!s.previousClip.empty() && (!findAnim(plan, s.previousClip) ||
         (!s.fadeSourceLocals.empty() && s.fadeSourceLocals.size() != plan.nodes.size()) ||
         s.fadeTimeSec >= mc2clip::fadeDuration(s.previousClip, s.activeClip))) {
         s.previousClip.clear(); s.fadeSourceLocals.clear(); s.fadeTimeSec = 0;
