@@ -581,7 +581,7 @@ long Gate::setTeamId (long _teamId, bool setup)
 										  0x0000007f, 0x0000007f,
 										  0x0000007f, 0x0000007f};
 
-	if (turn > 10)
+	if (turn > 10 && teamId >= 0 && teamId < 8 && appearance)
 		appearance->flashBuilding(5.0,0.5,highLight[teamId]);
 
 	setSubAreasTeamId(_teamId);
