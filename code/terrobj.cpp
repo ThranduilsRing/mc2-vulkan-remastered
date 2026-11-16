@@ -1526,7 +1526,7 @@ void TerrainObject::calcSubAreas (long numCells, short cells[MAX_GAME_OBJECT_CEL
 					break;
 				}
 
-			if (addIt) 
+			if (addIt && numSubAreas0 < MAX_SPECIAL_SUB_AREAS)
 			{
 				if (!subAreas0)
 				{
@@ -1552,7 +1552,7 @@ void TerrainObject::calcSubAreas (long numCells, short cells[MAX_GAME_OBJECT_CEL
 					break;
 				}
 
-			if (addIt) 
+			if (addIt && numSubAreas1 < MAX_SPECIAL_SUB_AREAS)
 			{
 				if (!subAreas1)
 				{
