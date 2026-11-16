@@ -50,6 +50,29 @@ struct TwistScene {
 };
 }
 
+TEST_CASE("torso twist: scaled bind survives missing channel and rotation keys") {
+    TwistScene fixture;
+    auto* spine = fixture.scene.mRootNode->mChildren[0];
+    spine->mTransformation = aiMatrix4x4(aiVector3D(2, 3, 4),
+        aiQuaternion(aiVector3D(0, 0, 1), 0.6f), aiVector3D(1, 2, 3));
+    auto* channel = fixture.scene.mAnimations[0]->mChannels[0];
+    delete[] channel->mRotationKeys;
+    channel->mRotationKeys = nullptr; channel->mNumRotationKeys = 0;
+    fixture.scene.mAnimations[1]->mChannels[0]->mNodeName = "absent";
+    aiVector3D scale, pos; aiQuaternion rot;
+    spine->mTransformation.Decompose(scale, rot, pos);
+    const aiMatrix4x4 expected(scale, rot, pos);
+    const auto plan = mc2skel::BuildPlan(&fixture.scene, fixture.names);
+    std::vector<mc2skel::GpuBone> single, blended;
+    REQUIRE(mc2skel::EvaluateClipGpuBones(*plan, "atlas_torsoTwistLeft", 0, single));
+    CHECK(std::memcmp(single[0].m, &expected, sizeof(expected)) == 0);
+    for (float weight : {0.0f, 0.5f, 1.0f}) {
+        REQUIRE(mc2skel::EvaluateClipBlendGpuBones(*plan, "atlas_torsoTwistLeft", 0,
+            "atlas_torsoTwistRight", 0, weight, blended));
+        for (int k = 0; k < 16; ++k) CHECK(blended[0].m[k] == doctest::Approx(single[0].m[k]));
+    }
+}
+
 TEST_CASE("torso twist: production single and blended FK rotate muzzle but preserve feet") {
     TwistScene fixture;
     const auto plan = mc2skel::BuildPlan(&fixture.scene, fixture.names);
