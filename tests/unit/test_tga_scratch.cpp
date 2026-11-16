@@ -104,7 +104,7 @@ TEST_CASE("production TGA destination bounds and failure clearing")
     loadTGATexture(nullptr, nullptr, 2, 2); run(bytes, 2, 2, true); run(bytes, 0, 2, false, false); run(bytes, 2, 0, false, false); run(bytes, -1, 2, false, false);
     if constexpr (sizeof(long) == sizeof(std::size_t)) run(bytes, std::numeric_limits<long>::max(), std::numeric_limits<long>::max(), false, false);
     for (int offset : {12, 14, 16, 2}) { auto bad = bytes; bad[offset] = offset == 2 ? UNC_PAL : 3; run(bad); }
-    for (int type : {RLE_PAL, 255}) { auto bad = bytes; bad[2] = static_cast<unsigned char>(type); run(bad); }
+    for (int type : {static_cast<int>(RLE_PAL), 255}) { auto bad = bytes; bad[2] = static_cast<unsigned char>(type); run(bad); }
     for (std::size_t n = 1; n < bytes.size(); ++n) run(std::vector<unsigned char>(bytes.begin(), bytes.begin() + n));
     memset(bytes.data() + sizeof(header), 0xa5, 16); run(bytes, 2, 2, false, false);
     bytes[2] = RLE_TRUE; bytes.resize(sizeof(header) + 1); bytes.back() = 131; run(bytes);
