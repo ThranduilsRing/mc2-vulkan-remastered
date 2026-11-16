@@ -244,7 +244,8 @@ namespace {
 std::optional<int> findAnim(const SkelPlan& plan, std::string_view clip) {
     const auto it = plan.animByName.find(clip);
     if (it == plan.animByName.end()) return std::nullopt;
-    return it->second;
+    const auto& [name, index] = *it;
+    return index;
 }
 
 void emitBones(const SkelPlan& plan, const std::vector<aiMatrix4x4>& globals, std::vector<GpuBone>& out) {

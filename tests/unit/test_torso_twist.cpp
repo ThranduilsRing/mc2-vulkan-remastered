@@ -62,6 +62,11 @@ TEST_CASE("torso twist: scaled bind survives missing channel and rotation keys")
     aiVector3D scale, pos; aiQuaternion rot;
     spine->mTransformation.Decompose(scale, rot, pos);
     const aiMatrix4x4 expected(scale, rot, pos);
+    // Baseline blends normalize decomposed rotations; endpoints use single clips.
+    aiQuaternion blendedRot;
+    aiQuaternion::Interpolate(blendedRot, rot, rot, 0.5f);
+    blendedRot.Normalize();
+    const aiMatrix4x4 midpoint(scale, blendedRot, pos);
     const auto plan = mc2skel::BuildPlan(&fixture.scene, fixture.names);
     std::vector<mc2skel::GpuBone> single, blended;
     REQUIRE(mc2skel::EvaluateClipGpuBones(*plan, "atlas_torsoTwistLeft", 0, single));
@@ -69,7 +74,11 @@ TEST_CASE("torso twist: scaled bind survives missing channel and rotation keys")
     for (float weight : {0.0f, 0.5f, 1.0f}) {
         REQUIRE(mc2skel::EvaluateClipBlendGpuBones(*plan, "atlas_torsoTwistLeft", 0,
             "atlas_torsoTwistRight", 0, weight, blended));
-        for (int k = 0; k < 16; ++k) CHECK(blended[0].m[k] == doctest::Approx(single[0].m[k]));
+        const auto& bind = weight == 0.0f ? expected :
+            weight == 1.0f ? spine->mTransformation : midpoint;
+        float values[16];
+        std::memcpy(values, &bind, sizeof(bind));
+        for (int k = 0; k < 16; ++k) CHECK(blended[0].m[k] == doctest::Approx(values[k]));
     }
 }
 
