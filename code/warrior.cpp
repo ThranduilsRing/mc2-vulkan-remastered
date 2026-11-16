@@ -449,8 +449,7 @@ long MechWarrior::init (FitIniFile* warriorFile) {
 		photoIndex = 0;
 
 	strcpy( callsign, name );
-    const int len = strlen( callsign );
-	for ( int i = 0; i < len; i ++ )
+	if (callsign[0] != '\0')
 		CharUpper( callsign );
 		
 	result = warriorFile->readIdUChar("OldPilot",oldPilot);
