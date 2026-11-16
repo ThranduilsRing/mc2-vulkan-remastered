@@ -85,9 +85,9 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 	const auto clearFailure = [&] { memset(ourRAM, 0, destBytes); };
 	std::vector<unsigned char> bytes;
 	TGAFileHeader info{};
-	if (!mc2::tga::loadTga(*tgaFile, bytes, info, "loadTGATexture")) { clearFailure(); return; }
+	if (!tgaFile || !mc2::tga::loadTga(*tgaFile, bytes, info, "loadTGATexture")) { clearFailure(); return; }
 	const TGAFileHeader* header = &info;
-	if (width <= 0 || height <= 0 || header->width != width || header->height != height ||
+	if (header->width != width || header->height != height ||
 	    (header->pixel_depth != 24 && header->pixel_depth != 32)) {
 		mc2::content::error(mc2::content::Kind::Texture, tgaFile->getFilename(), "invalid TGA dimensions or depth");
 		clearFailure();
