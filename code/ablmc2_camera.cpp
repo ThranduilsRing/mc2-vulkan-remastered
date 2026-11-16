@@ -6,6 +6,7 @@
 #include "score_sort.h"
 #include "tick_commit.h"
 #include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <iterator>
 #include <span>
@@ -155,7 +156,7 @@ GameObjectPtr calcBestTarget (MoverPtr attacker, long numAttackers, MoverPtr* at
 	}
 	for (int d = 0; d < numDefenders; d++) {
 		const long threat = defenders[d]->getThreatRating();
-		attackRatio[d] = threat ? attackTotal[d] / threat : 0;
+		attackRatio[d] = threat ? attackTotal[d] / threat : LONG_MAX;
 	}
 
 	long bestTarget = numDefenders - 1;
@@ -170,7 +171,7 @@ GameObjectPtr calcBestTarget (MoverPtr attacker, long numAttackers, MoverPtr* at
 		}
 	attackTotal[bestTarget] += attacker->getThreatRating();
 	const long threat = defenders[bestTarget]->getThreatRating();
-	attackRatio[bestTarget] = threat ? attackTotal[bestTarget] / threat : 0;
+	attackRatio[bestTarget] = threat ? attackTotal[bestTarget] / threat : LONG_MAX;
 	return(defenders[bestTarget]);
 }
 
