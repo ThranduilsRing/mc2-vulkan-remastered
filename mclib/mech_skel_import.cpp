@@ -56,7 +56,7 @@ std::string forcePoseBone() {
 // rotation if the channel has no rotation keys).
 struct LocalTRS { aiVector3D scl; aiQuaternion rot; aiVector3D pos; };
 LocalTRS sampleTRS(const aiNodeAnim* ch, double t,
-                   const aiMatrix4x4& nodeDefault, bool rotationOnly, double secPerTick) {
+                   const LocalTRS& nodeDefault, bool rotationOnly, double secPerTick) {
     aiVector3D pos = ch->mNumPositionKeys
         ? clip::sampleVec3<aiVectorKey, aiVector3D>(std::span<const aiVectorKey>(ch->mPositionKeys, ch->mNumPositionKeys), t, secPerTick)
         : aiVector3D(0, 0, 0);
@@ -86,10 +86,8 @@ LocalTRS sampleTRS(const aiNodeAnim* ch, double t,
         // place; the residual walk clip-through is the lesser evil. If you revisit,
         // the fix is an ANIMATION-TIMING change (phase-shift the arms vs the legs),
         // NOT a per-bone translation change.
-        aiVector3D defScl, defPos; aiQuaternion defRot;
-        nodeDefault.Decompose(defScl, defRot, defPos);
-        if (ch->mNumRotationKeys == 0) rot = defRot;
-        return {defScl, rot, defPos};
+        if (ch->mNumRotationKeys == 0) rot = nodeDefault.rot;
+        return {nodeDefault.scl, rot, nodeDefault.pos};
     }
     return {scl, rot, pos};
 }
@@ -149,6 +147,7 @@ void BuildSkeleton(const aiScene* scene,
 struct SkelPlan {
     const aiScene* scene = nullptr;
     std::vector<const aiNode*> nodes;        // preorder
+    std::vector<LocalTRS> nodeDefaults;       // immutable bind TRS, parallel to nodes
     std::vector<int> parent;                 // node index of parent, -1 for the root
     std::vector<int> boneNode;               // parallel to boneNames; -1 = not a node (identity)
     std::vector<std::vector<const aiNodeAnim*>> chanByNode;  // [anim][node]; nullptr = no channel
@@ -162,6 +161,9 @@ namespace {
 void flatten(const aiNode* n, int parent, SkelPlan& p) {
     const int me = static_cast<int>(p.nodes.size());
     p.nodes.push_back(n);
+    LocalTRS rest;
+    n->mTransformation.Decompose(rest.scl, rest.rot, rest.pos);
+    p.nodeDefaults.push_back(rest);
     p.parent.push_back(parent);
     for (unsigned i = 0; i < n->mNumChildren; ++i) flatten(n->mChildren[i], me, p);
 }
@@ -379,7 +381,7 @@ bool EvaluateClipGpuBones(const SkelPlan& plan,
         const aiNode* n = plan.nodes[i];
         aiMatrix4x4 local = n->mTransformation;
         if (const aiNodeAnim* ch = chans[i]) {
-            const LocalTRS l = sampleTRS(ch, t, n->mTransformation, rotOnly, sp);
+            const LocalTRS l = sampleTRS(ch, t, plan.nodeDefaults[i], rotOnly, sp);
             local = aiMatrix4x4(l.scl, l.rot, l.pos);
         }
         applyLocalRotation(local, i, extra);
@@ -421,15 +423,14 @@ bool EvaluateClipBlendGpuBones(const SkelPlan& plan,
         aiMatrix4x4 local = n->mTransformation;
         if (source || ca || cb) {
             // A clip with no channel for this node contributes the node's rest TRS.
-            aiVector3D rs, rp; aiQuaternion rr;
-            n->mTransformation.Decompose(rs, rr, rp);
-            LocalTRS A = ca ? sampleTRS(ca, ta, n->mTransformation, rotOnly, spa) : LocalTRS{rs, rr, rp};
+            const LocalTRS& rest = plan.nodeDefaults[i];
+            LocalTRS A = ca ? sampleTRS(ca, ta, rest, rotOnly, spa) : rest;
             if (source) {
                 aiMatrix4x4 saved;
                 std::memcpy(&saved, (*source)[i].data(), sizeof(saved));
                 saved.Decompose(A.scl, A.rot, A.pos);
             }
-            const LocalTRS B = cb ? sampleTRS(cb, tb, n->mTransformation, rotOnly, spb) : LocalTRS{rs, rr, rp};
+            const LocalTRS B = cb ? sampleTRS(cb, tb, rest, rotOnly, spb) : rest;
             aiQuaternion q;
             aiQuaternion::Interpolate(q, A.rot, B.rot, weightB);
             q.Normalize();
