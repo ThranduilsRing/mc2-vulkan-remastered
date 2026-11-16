@@ -297,7 +297,7 @@ long GroundVehicle::handleWeaponHit (WeaponShotInfoPtr shotInfo, bool addMultipl
 		char attackerStr[30];
 		if (attacker) {
 			if (attacker->isMover())
-				strcpy(attackerStr, attacker->getName());
+				mc2::fmt::to_buf(attackerStr, "{}", mc2::fmt::safe(attacker->getName()));
 			else
 				mc2::fmt::to_buf(attackerStr, "ID:{:d}", mc2::fmt::as_i32(attacker->getPartId()));
 			}
