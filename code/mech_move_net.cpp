@@ -87,7 +87,7 @@ bool BattleMech::netUpdateMovePath (float& newRotate, char& newThrottleSetting, 
 								// Don't know that we need to force walk to turn!!
 								// -fs
 								newRotate = -relFacingToWayPt;
-								float maxRate = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] * frameLength;
+								float maxRate = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] * frameLength;
 								if (fabs(newRotate) > maxRate) {
 									if (newRotate > 0.0)
 										newRotate = maxRate;
@@ -160,7 +160,7 @@ bool BattleMech::netUpdateMovePath (float& newRotate, char& newThrottleSetting, 
 								newRotate = -(relFacingToWayPt + 180.0);
 							else
 								newRotate = -(relFacingToWayPt - 180.0);
-							float maxRate = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] * frameLength;
+							float maxRate = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] * frameLength;
 							if (fabs(newRotate) > maxRate) {
 								if (newRotate > 0.0)
 									newRotate = maxRate;
@@ -478,10 +478,10 @@ void BattleMech::updatePlayerControl (void) {
 	control.reset();
 		
 	if (userInput->getKeyDown(KEY_T))
-		control.settings.mech.rotate = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] / 4.0 * frameLength;
+		control.settings.mech.rotate = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] / 4.0 * frameLength;
 
 	if (userInput->getKeyDown(KEY_Y))
-		control.settings.mech.rotate = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] / 4.0 * frameLength;
+		control.settings.mech.rotate = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] / 4.0 * frameLength;
 
 	if (userInput->getKeyDown(KEY_DIVIDE))
 		control.settings.mech.rotateTorso = dynamics.max.mech.torsoYawRate / 4.0 * frameLength;
@@ -505,16 +505,16 @@ void BattleMech::updatePlayerControl (void) {
 	}
 
 	if (userInput->getKeyDown(KEY_U))
-		control.settings.mech.rotateLeftArm = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] / 4.0 * frameLength;
+		control.settings.mech.rotateLeftArm = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] / 4.0 * frameLength;
 
 	if (userInput->getKeyDown(KEY_I))
-		control.settings.mech.rotateLeftArm = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] / 4.0 * frameLength;
+		control.settings.mech.rotateLeftArm = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] / 4.0 * frameLength;
 
 	if (userInput->getKeyDown(KEY_O))
-		control.settings.mech.rotateRightArm = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] / 4.0 * frameLength;
+		control.settings.mech.rotateRightArm = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] / 4.0 * frameLength;
 
 	if (userInput->getKeyDown(KEY_P))
-		control.settings.mech.rotateRightArm = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0] / 4.0 * frameLength;
+		control.settings.mech.rotateRightArm = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)] / 4.0 * frameLength;
 
 	if (userInput->getKeyDown(KEY_1))
 		appearance->setGestureGoal(0);
@@ -632,23 +632,23 @@ void BattleMech::updateDynamics (void) {
 	if ((rightArmYawRate != 0.0) && !topNotAllowedToYaw) {
 		float newRightArmRotation = rightArmRotation;
 
-		if (newRightArmRotation > tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newRightArmRotation = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if (newRightArmRotation > tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newRightArmRotation = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			rightArmYawRate = 0.0;
 		}
 	
-		if (newRightArmRotation < -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newRightArmRotation = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if (newRightArmRotation < -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newRightArmRotation = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			rightArmYawRate = 0.0;
 		}
 	
-		if ((newRightArmRotation + rightArmYawRate) > tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newRightArmRotation = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if ((newRightArmRotation + rightArmYawRate) > tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newRightArmRotation = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			rightArmYawRate = 0.0;
 		}
 	
-		if ((newRightArmRotation + rightArmYawRate) < -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newRightArmRotation = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if ((newRightArmRotation + rightArmYawRate) < -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newRightArmRotation = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			rightArmYawRate = 0.0;
 		}
 	
@@ -660,23 +660,23 @@ void BattleMech::updateDynamics (void) {
 	if ((leftArmYawRate != 0.0)  && !topNotAllowedToYaw) {
 		float newLeftArmRotation = leftArmRotation;
 
-		if (newLeftArmRotation < -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newLeftArmRotation = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if (newLeftArmRotation < -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newLeftArmRotation = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			leftArmYawRate = 0.0;
 		}
 	
-		if (newLeftArmRotation > tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newLeftArmRotation = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if (newLeftArmRotation > tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newLeftArmRotation = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			leftArmYawRate = 0.0;
 		}
 	
-		if ((newLeftArmRotation + leftArmYawRate) < -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newLeftArmRotation = -tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if ((newLeftArmRotation + leftArmYawRate) < -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newLeftArmRotation = -tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			leftArmYawRate = 0.0;
 		}
 	
-		if ((newLeftArmRotation + leftArmYawRate) > tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0]) {
-			newLeftArmRotation = tonnageTurnRate[tonnage >= 0.0f && tonnage < 110.0f ? static_cast<long>(tonnage) : 0];
+		if ((newLeftArmRotation + leftArmYawRate) > tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)]) {
+			newLeftArmRotation = tonnageTurnRate[tonnage >= 110.0f ? 109 : (tonnage >= 0.0f ? static_cast<long>(tonnage) : 0)];
 			leftArmYawRate = 0.0;
 		}
 	
