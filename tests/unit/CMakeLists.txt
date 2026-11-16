@@ -859,6 +859,11 @@ mc2_height_slice(carbon_difficulty code/mover_attack.cpp "\tif (!MPlayer && (get
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/carbon_difficulty.inc" CONTENT "${carbon_difficulty}")
 target_sources(mc2_tests PRIVATE test_carbon_correctness.cpp)
 set_source_files_properties(test_carbon_correctness.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+# Exercise the production variant ownership bodies with counted chassis lifetimes.
+mc2_height_slice(variant_destroy code/logisticsvariant.cpp "LogisticsVariant::~LogisticsVariant()" "LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )")
+mc2_height_slice(variant_assign code/logisticsvariant.cpp "LogisticsVariant& LogisticsVariant::operator=" "bool LogisticsVariant::operator==")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/variant_lifetime.inc" CONTENT "${variant_destroy}\n${variant_assign}")
+set_source_files_properties(test_logistics_csv_harness.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 # Trigger paths: Gates/gate_rows_0.inc, code/{mover_attack,mech_weapons,gvehicl_weapons}.cpp.
 mc2_height_slice(called_floors code/mover_attack.cpp "float headMod = HeadShotModifier;" "if (pilot && pilot->isSharpShooter())")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/called_floors.inc" CONTENT "${called_floors}")
