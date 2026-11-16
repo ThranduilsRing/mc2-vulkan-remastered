@@ -109,7 +109,7 @@ void MechBayScreen::init(FitIniFile* file)
 			count++;
 		}
 
-		y+= pIcons[i].height();
+		y+= pIcons[count - 1].height();
 		y += 5;
 		x = 0;
 	}
