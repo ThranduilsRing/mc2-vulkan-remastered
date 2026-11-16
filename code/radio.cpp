@@ -100,6 +100,9 @@ Radio::Radio()
 //-------------------------------------------------------------------------------
 long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 {
+	// Only successful registration transfers ownership to GameSoundSystem.
+	if (!useSound || !soundSystem || currentRadio >= MAX_RADIOS)
+		return -1;
 	FullPathFileName pilotAudioPath;
 	pilotAudioPath.init(CDsoundPath,fileName,".pak");
 
@@ -117,7 +120,11 @@ long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 		messagesFile[radioID] = soundSystem->radioMessageFiles[radioID].get();
 		result = messagesFile[radioID]->open(pilotAudioPath);
 	}
-	gosASSERT(result == NO_ERR);
+	if (result != NO_ERR) {
+		messagesFile[radioID] = nullptr;
+		soundSystem->radioMessageFiles[radioID].reset();
+		return result;
+	}
 	
 	if (!noiseFile)
 	{
@@ -127,16 +134,20 @@ long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 		noiseFile = soundSystem->radioNoiseFile.get();
 			
 		result = noiseFile->open(noisePath);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) {
+			noiseFile = nullptr;
+			soundSystem->radioNoiseFile.reset();
+			return result;
+		}
 	}
 		
 	// load message parameters
 	if (!messageInfoLoaded)
 	{
-		if (loadMessageInfo() == NO_ERR)
-			messageInfoLoaded = TRUE;
-		else
-			Fatal(0, "Unable to load message info.");
+		result = loadMessageInfo();
+		if (result != NO_ERR)
+			return result;
+		messageInfoLoaded = TRUE;
 	}
 	
 	radioList[currentRadio] = this;
