@@ -557,9 +557,16 @@ long Turret::update (void)
 		// if not, find parent in ObjMgr and get its pointer.
 		if ((parentId != 0xffffffff) && (parentId != 0))
 		{
-			parent = ObjectManager->findByCellPosition((parentId>>16),(parentId & 0x0000ffff))->getWatchID();
-			ObjectManager->getByWatchID(parent)->setFlag(OBJECT_FLAG_CAPTURABLE, true);
-			gosASSERT(parent != 0);
+			if (auto* parentObject = ObjectManager->findByCellPosition((parentId>>16),(parentId & 0x0000ffff)))
+			{
+				parent = parentObject->getWatchID();
+				parentObject->setFlag(OBJECT_FLAG_CAPTURABLE, true);
+			}
+			else
+			{
+				parent = 0;
+				parentId = 0xffffffff;
+			}
 		}
 		threatRating = static_cast<short>((static_cast<TurretType*>(getObjectType()))->punch);
 		calcFireRanges();
