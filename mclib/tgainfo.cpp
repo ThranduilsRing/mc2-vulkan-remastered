@@ -86,10 +86,11 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 	std::vector<unsigned char> bytes;
 	TGAFileHeader info{};
 	if (!tgaFile || !mc2::tga::loadTga(*tgaFile, bytes, info, "loadTGATexture")) { clearFailure(); return; }
+	const char* filename = tgaFile->getFilename();
 	const TGAFileHeader* header = &info;
 	if (header->width != width || header->height != height ||
 	    (header->pixel_depth != 24 && header->pixel_depth != 32)) {
-		mc2::content::error(mc2::content::Kind::Texture, tgaFile->getFilename(), "invalid TGA dimensions or depth");
+		mc2::content::error(mc2::content::Kind::Texture, filename ? filename : "", "invalid TGA dimensions or depth");
 		clearFailure();
 		return;
 	}
@@ -155,7 +156,7 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 			if (!mc2::tga::decodeRle(ourRAM, pixels * 4, image, bytes.size() - sizeof(TGAFileHeader),
 			                         pixels, header->pixel_depth)) {
 				clearFailure();
-				mc2::content::error(mc2::content::Kind::Texture, tgaFile->getFilename(), "invalid TGA RLE packet");
+				mc2::content::error(mc2::content::Kind::Texture, filename ? filename : "", "invalid TGA RLE packet");
 				return;
 			}
 
