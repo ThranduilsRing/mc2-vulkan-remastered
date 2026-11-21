@@ -8,6 +8,7 @@
 #include "order_feedback.h"
 #include "mc2fmt.h"
 #include "terrain_runtime.h"
+#include "vis_semantics.h"
 
 
 // Sensor view: standalone toggle (F7), works at all zooms. Draws sensor coverage
@@ -492,6 +493,9 @@ void ControlGui::extractHudSnapshot()
     hud.won = hud.ended && mission->terminationResult == mis_PLAYER_WIN_BIG;
     hud.objectiveStatus = OS_SUCCESSFUL;
     hud.objectiveCount = Team::home ? Team::home->objectives.Count() : 0;
+    float fow[64 * 3]; int fowN = 0;
+    const bool fowOff = mc2_vis::force_all_visible();   // smoke/A-B env: FoW off, pixels unchanged
+    if (!Team::home || !ObjectManager || fowOff) gos_SetFogOfWarCircles({}, false, 0.f);
     if (!Team::home || !ObjectManager) return;
     const auto barStatuses = mc2::hud_join::barStatusIndex(mc2::render_view::list().movers,
         mc2::render_view::Mode::Full, mc2::render_view::Mode::Own);
@@ -502,6 +506,10 @@ void ControlGui::extractHudSnapshot()
         row.object = m; row.position = m->getPosition();
         row.active = m->getExists() && !m->isDestroyed() && !m->isDisabled();
         row.friendly = m->getTeamId() == Team::home->id;
+        if (row.friendly && row.active && fowN < 64 && !fowOff) {
+            fow[fowN * 3] = row.position.x; fow[fowN * 3 + 1] = row.position.y; fow[fowN * 3 + 2] = m->lineOfSightRange();
+            ++fowN;
+        }
         row.own = m->getCommander() && commanderIsHome(m->getCommander());
         row.neutral = m->getTeam() && m->getTeam()->isNeutral(Team::home);
         row.selected = m->getSelected(); row.onGui = m->isOnGUI();
@@ -531,6 +539,18 @@ void ControlGui::extractHudSnapshot()
             row.messagePlaying = pilot->getMessagePlaying();
             pilot->extractHudPaths(row);
             row.orderStatus = extractMoverHudStatus(m);
+        }
+    }
+    if (!fowOff) {
+        static bool logged = false;
+        // Overview already tints outside sensor range: fade FoW out over alt 6000 -> 6500 (the iconViz ramp).
+        const float iconViz = eye ? std::clamp((eye->getCameraAltitude() - 6000.0f) / 500.0f, 0.0f, 1.0f) : 0.0f;
+        gos_SetFogOfWarCircles(std::span<const float>(fow, fowN * 3), true, 1.0f - iconViz);
+        if (!logged && fowN > 0) {
+            float rmin = 1e9f, rmax = 0.f;
+            for (int i = 0; i < fowN; ++i) { rmin = std::min(rmin, fow[i * 3 + 2]); rmax = std::max(rmax, fow[i * 3 + 2]); }
+            logged = true;
+            mc2::fmt::print_out("[FOW v1] circles={:d} rmin={:.0f} rmax={:.0f} strength=tuned\n", mc2::fmt::as_i32(fowN), rmin, rmax);
         }
     }
     const auto moverIndices = mc2::hud_join::moverIndex(hud.movers);

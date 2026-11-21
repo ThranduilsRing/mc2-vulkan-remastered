@@ -51,6 +51,8 @@ layout(set = 0, binding = 1, std140) uniform CloudFxParams {
     float cloudWaterElev;
     float cloudWaterScale;
     vec4  sunDirCloudH;
+    vec4  fowParams;       // @128 x = circle count, y = strength, z = feather
+    vec4  fowCircles[64];  // @144 xy = world centre, z = radius (wu)
 } u;
 
 // Aliases so the ported GL block below stays textually VERBATIM.
@@ -91,11 +93,6 @@ float cloudCover(vec2 groundXY)
 
 void main()
 {
-    if (u_cloudEnable == 0) {
-        FragColor = vec4(1.0);
-        return;
-    }
-
     float depth = texture(sceneDepthTex, TexCoord).r;
     // reverse-Z: far/cleared depth ~0.0 (sky/background). Leave it untouched.
     if (depth <= 0.0001) {
@@ -106,10 +103,23 @@ void main()
     vec3 worldPos = reconstructWorldPos(TexCoord, depth);
 
     // Water pixels (depth-reconstructed z at the water plane) get the darkening scaled by cloudWaterScale.
-    float k = worldPos.z < u.cloudWaterElev + 0.5 ? u.cloudWaterScale : 1.0;
-    float sunWeight = u_cloudEnable == 2 ? smoothstep(0.02, 0.12, u_sunDirCloudH.z)
-        * (1.0 - smoothstep(cloudCenter - cloudHalfHeight, cloudCenter + cloudHalfHeight, worldPos.z)) : 1.0;
-    float factor = 1.0 - k * u_cloudStrength * sunWeight * cloudCover(sunProject(worldPos));
+    float factor = 1.0;
+    if (u_cloudEnable != 0) {
+        float k = worldPos.z < u.cloudWaterElev + 0.5 ? u.cloudWaterScale : 1.0;
+        float sunWeight = u_cloudEnable == 2 ? smoothstep(0.02, 0.12, u_sunDirCloudH.z)
+            * (1.0 - smoothstep(cloudCenter - cloudHalfHeight, cloudCenter + cloudHalfHeight, worldPos.z)) : 1.0;
+        factor = 1.0 - k * u_cloudStrength * sunWeight * cloudCover(sunProject(worldPos));
+    }
+    // Fog of war: darken outside every home unit's visual range (sky skipped above).
+    int fowN = int(u.fowParams.x);
+    if (fowN >= 0 && u.fowParams.y > 0.0) {
+        float cov = 0.0;
+        for (int i = 0; i < fowN; ++i) {
+            vec4 c = u.fowCircles[i];
+            cov = max(cov, 1.0 - smoothstep(c.z * (1.0 - u.fowParams.z), c.z, distance(worldPos.xy, c.xy)));
+        }
+        factor *= 1.0 - u.fowParams.y * (1.0 - cov);
+    }
 
     FragColor = vec4(vec3(factor), 1.0);
 }
