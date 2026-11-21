@@ -2227,6 +2227,10 @@ void __stdcall gos_DrawDecals();
 
 // Terrain splatting API (material textures, lighting)
 void gos_SetTerrainLightDir(float x, float y, float z);
+// Fog of war darkening: circles (x, y, radius; world units, up to 64) of home-team visual range, count < 0 = off;
+// strengthScale multiplies the tuned strength (Overview fades it). Strength itself is visual_tuning fogOfWarStrength.
+void gos_SetFogOfWarCircles(std::span<const float> xyr, bool on, float strengthScale);
+extern "C" void gos_SetFogOfWarStrength(float strength);
 // CEMENT-NIGHT-LIGHT-1: mission flat-pad light colour (0..1), the legacy
 // per-vertex value burnInShadows bakes into the colormap; cement/overlay
 // shaders multiply it into their RAW (unburned) texels. Killswitch
