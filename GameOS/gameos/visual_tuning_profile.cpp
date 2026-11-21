@@ -9,6 +9,7 @@
 #include "ibl_sh_runtime.h"
 #include "gos_postprocess.h"
 void mc2SetCloudWaterScale(float v);   // vulkan_post_screenfx_native.cpp
+extern "C" void gos_SetFogOfWarStrength(float strength);   // vulkan_post_screenfx_native.cpp
 #include "../../RenderCore/IblHdriRegistry.h"
 #include "../../RenderCore/IblShRegistry.h"
 #include <algorithm>
