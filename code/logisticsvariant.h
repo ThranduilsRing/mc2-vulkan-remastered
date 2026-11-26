@@ -229,6 +229,8 @@ protected:
 		mc2::armor::Allocation armorAllocation(bool legacy = false) const;
 		mc2::armor::Allocation armorCapacity() const;
 		bool hasExplicitArmor() const { return chassis->armorEditable && layoutState.armorExplicit; }
+		bool hasExplicitElectronics() const { return layoutState.electronicsExplicit; }
+		void materializeElectronics();
 		bool stepArmor(int location, int delta);
 		bool stripArmor();		// every location to 0, plating returned
 		bool fillArmor();		// every location to its limit, buying plating while the payload allows
@@ -261,8 +263,8 @@ protected:
 		int			getOptimalRangeString( uint32_t& color ) const;
 		long		getHouseID(){ return chassis->houseID; }
 		long		getMaxArmor() const { return chassis->maxArmor; }
-		std::optional<int> getSensorID() const { return chassis->getSensorID(); }
-		std::optional<int> getECM() const { return chassis->getECM(); }
+		std::optional<int> getSensorID() const;
+		std::optional<int> getECM() const;
 
 		bool		allComponentsAvailable() const;
 

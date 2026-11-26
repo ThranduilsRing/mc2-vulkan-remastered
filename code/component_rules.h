@@ -66,6 +66,8 @@ inline const char* placementRefusal(int code) {
         case INVALID_LOCATION: return "Place the component wholly inside one body location.";
         case JUMPJETS_NOT_ALLOWED: return "This chassis cannot mount jump jets.";
         case ONLY_ONE_JUMPJET_ALLOWED: return "Jump jets are already installed.";
+        case ONLY_ONE_SENSOR_ALLOWED: return "Remove the installed sensors before adding another sensor suite.";
+        case ONLY_ONE_ECM_ALLOWED: return "This electronic warfare component is already installed.";
         case NO_MORE_ARMOR: return "Armor is already at the maximum.";
         default: return "Component cannot fit here: choose a free valid slot.";
     }

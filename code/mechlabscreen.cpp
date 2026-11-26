@@ -381,6 +381,7 @@ void MechLabScreen::begin()
 			return;
 		}
 		pVariant = mechToMod->getVariant();
+		pVariant->materializeElectronics();
 
 		variantList.ListBox().removeAllItems(true);
 
@@ -1533,6 +1534,7 @@ void MechLabScreen::swapVariant()
 	{
 		std::string oldName = pVariant->getName();
 		*pVariant = *pNewVariant;
+		pVariant->materializeElectronics();
 		pVariant->setName( oldName );
 	}
 	updateDiagram();
@@ -2453,12 +2455,13 @@ void gatherPanelItems(LogisticsVariant* v, int panel, std::vector<LocItem>& out)
 	const bool authored = pc && layout.has_value();
 	int used = 0;
 	for (size_t i=0; i<placed.size(); ++i) {
-		const bool here = pc && !authored ? ri >= 0 && placed[i].x >= 0 && pc->regions[ri].contains(placed[i].x,placed[i].y)
+		const bool here = comps[i]->isElectronics() ? panel == 0 : pc && !authored ? ri >= 0 && placed[i].x >= 0 && pc->regions[ri].contains(placed[i].x,placed[i].y)
 			: i < record.items.size() && record.items[i].location == panel;
 		if (!here) continue;
 		used += placed[i].w * placed[i].h;
 		// Armor plating (BULK) occupies cells and is listed like any item so it can be selected, dragged and removed.
-		out.push_back({comps[i],placed[i].x,placed[i].y});
+		out.push_back({comps[i],comps[i]->isElectronics() ? -3 : placed[i].x,
+			comps[i]->isElectronics() ? -3 - comps[i]->getID() : placed[i].y});
 	}
 	static constexpr const char* fixed[8][2] = {{"Cockpit","Life support"},{"Engine","Gyro"},{nullptr,nullptr},{nullptr,nullptr},
 		{"Shoulder","Arm actuator"},{"Shoulder","Arm actuator"},{"Hip","Leg actuator"},{"Hip","Leg actuator"}};
@@ -2474,6 +2477,7 @@ void gatherPanelItems(LogisticsVariant* v, int panel, std::vector<LocItem>& out)
 		s_locLegal[p] = false;
 		s_locReason[p].clear();
 		if (!cand || p >= ml::kLocationCount) continue;
+		if (cand->isElectronics() && p != 0) { s_locReason[p] = "Head electronics only"; continue; }
 		const int ri = regionOfPanel(pc, p).value_or(-1);
 		if (!pc) {
 			long x = -1, y = -1;
@@ -2485,7 +2489,7 @@ void gatherPanelItems(LogisticsVariant* v, int panel, std::vector<LocItem>& out)
 			if (weapon && !v->stockWeaponLocation(cand,p))
 				s_locReason[p] = std::string("no ") + (type == COMPONENT_FORM_WEAPON_BALLISTIC ? "ballistic" : type == COMPONENT_FORM_WEAPON_MISSILE ? "missile" : "energy") + " hardpoint in " + ml::panelTitle(p);
 		}
-		else if (cand->getType() == COMPONENT_FORM_JUMPJET) {
+		else if (cand->getType() == COMPONENT_FORM_JUMPJET || cand->isElectronics()) {
 			long x = -1, y = -1;
 			const int refusal = v->canAddComponent(cand, x, y);
 			s_locLegal[p] = !refusal;
@@ -2542,6 +2546,7 @@ void MechLabScreen::setLocationView( bool on )
 
 std::optional<MechLabScreen::PlacedAt> MechLabScreen::placeInPanel( LogisticsComponent* pComponent, int panel )
 {
+	if (pComponent->isElectronics() && panel != 0) return std::nullopt;
 	const mc2pkg::PackageChassis* pc = locPackage( pVariant );
 	const int ri = regionOfPanel( pc, panel ).value_or( -1 );
 	std::string reason;
@@ -2552,10 +2557,13 @@ std::optional<MechLabScreen::PlacedAt> MechLabScreen::placeInPanel( LogisticsCom
 		reason = place.reason;
 	}
 	long x = place.x, y = place.y;
-	if ( !pc )
-	{
-		refreshLocationVerdicts(pVariant,pComponent);
-		if (!s_locLegal[panel]) { showDropRefusal(s_locReason[panel]); return std::nullopt; }
+	if ( !pc || pComponent->isElectronics() )
+	{	// stock chassis have no slot table: any panel drop uses the legacy grid auto-placement and the item shows where the layout record puts it
+		if ( !pc )
+		{
+			refreshLocationVerdicts(pVariant,pComponent);
+			if (!s_locLegal[panel]) { showDropRefusal(s_locReason[panel]); return std::nullopt; }
+		}
 		x = y = -1;
 		const int refusal = pVariant->canAddComponent( pComponent, x, y );
 		if ( refusal )

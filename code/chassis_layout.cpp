@@ -80,6 +80,9 @@ std::optional<LocationVariant> readLocationVariant(FitIniFile& f) {
     if (f.readIdLong("LayoutVersion", version) != NO_ERR) version = 1;
     if (version != 1 && version != 2) return std::nullopt;
     result.version = static_cast<int>(version);
+    long explicitElectronics = 0;
+    f.readIdLong("ElectronicsExplicit", explicitElectronics);
+    result.electronicsExplicit = explicitElectronics == 1;
     for (int i = 0; i < count; ++i) {
         VariantItem item;
         const auto key = "Component" + std::to_string(i);
@@ -122,6 +125,7 @@ bool writeLocationVariant(FitIniFile& f, const LocationVariant& record) {
     bool ok = true;
     auto write = [&](std::string_view key, long value) { if (f.writeIdLong(key, value) <= 0) ok = false; };
     write("LayoutVersion", 2);
+    if (record.electronicsExplicit) write("ElectronicsExplicit", 1);
     if (record.armorExplicit) write("ArmorAlloc", 1);
     write("ComponentCount", static_cast<long>(record.items.size()));
     write("LayoutGrandfathered", record.grandfathered); write("LayoutEdited", record.edited);

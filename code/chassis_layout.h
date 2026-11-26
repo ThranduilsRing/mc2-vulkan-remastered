@@ -238,6 +238,7 @@ struct LocationVariant {
     std::vector<VariantItem> items; // always original order, including grandfathered items
     std::array<int, 11> armor{};
     bool armorExplicit = false;
+    bool electronicsExplicit = false;
     bool grandfathered = false, edited = false, classicReadOnly = false;
     GrandfatherReason grandfatherReason; // derived by validateLocations; not saved
 };

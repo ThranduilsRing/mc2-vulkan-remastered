@@ -621,7 +621,7 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 		const auto allocation = mechData->getVariant()->armorAllocation();
 		bMech->setPendingArmorAllocation(allocation);
 	}
-	const bool loadoutFits = bMech->resetComponents(totalComponents,componentList);
+	const bool loadoutFits = bMech->resetComponents(totalComponents,componentList,mechData->getVariant()->hasExplicitElectronics());
 	std::free(componentList);
 	bMech->setPendingPackageMounts({});
 	bMech->setPendingComponentLocations({});

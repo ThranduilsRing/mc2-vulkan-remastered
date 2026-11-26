@@ -19,6 +19,8 @@ int LogisticsVariant::getCost( ) const
 
 	for ( int i = 0; i < componentCount; ++i )
 	{
+		// Built-in electronics were already priced into the chassis before they were editable.
+		if (components[i].component->isElectronics() && components[i].xCoord < 0) continue;
 		cost += components[i].component->getCost();
 	}
 
@@ -151,6 +153,30 @@ bool LogisticsChassis::jumpJetsAllowed() const
 // if you pass in -1's for x and y, we'll figure out where it can go, and return where it went
 int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, long& y ) const
 {
+	if (pComponent->isElectronics()) {
+		if (componentCount >= 50) return ADD_COMPONENT_FAILED;
+		int used = 0, electronics = 0;
+		float mass = pComponent->getWeight();
+		const auto record = locationRecord();
+		for (int i = 0; i < componentCount; ++i) {
+			const auto* c = components[i].component;
+			mass += c->getWeight();
+			if (record.items[i].location == 0)
+				used += MasterComponent::masterList[c->getID()].getSize();
+			if (!c->isElectronics()) continue;
+			if (c->getType() == pComponent->getType())
+				return c->getType() == COMPONENT_FORM_SENSOR ? ONLY_ONE_SENSOR_ALLOWED : ONLY_ONE_ECM_ALLOWED;
+			electronics += c->getType() != COMPONENT_FORM_SENSOR;
+		}
+		const auto& layout = chassis->getLocationLayout();
+		const int capacity = layout ? layout->locations[0].slots - layout->fixedInventory[0] : 4;
+		if (used + MasterComponent::masterList[pComponent->getID()].getSize() > capacity ||
+			(pComponent->getType() != COMPONENT_FORM_SENSOR && electronics >= 3)) return COMPONENT_SLOT_FULL;
+		const double payload = chassis->getPackage() ? chassis->getPackage()->payload : .8 * chassis->maxWeight - 7.0;
+		if (mass > payload + 1e-6) return COMPONENT_TOO_HEAVY;
+		x = -3; y = -3 - pComponent->getID();
+		return packageCheck(pComponent, x, y);
+	}
 	/*  weight no longer matters
 	int weight = getWeight();
 	if ( weight + pComponent->getWeight() > chassis->maxWeight )
@@ -298,6 +324,12 @@ std::optional<std::reference_wrapper<const LogisticsChassis::ComponentInfo>> Log
 {
 	if ( x == -1 && y == -1 )
 		return std::nullopt;
+	if (x == -3 && y < -3) {
+		for (int i = 0; i < componentCount; ++i)
+			if (components[i].component->isElectronics() && components[i].component->getID() == -3 - y)
+				return std::cref(components[i]);
+		return std::nullopt;
+	}
 
 	for ( int i = 0; i < componentCount; ++i )
 	{
@@ -380,6 +412,37 @@ bool LogisticsVariant::hasECM() const
 	return false;
 
 }
+
+std::optional<int> LogisticsVariant::getSensorID() const
+{
+	for (int i = 0; i < componentCount; ++i)
+		if (components[i].component->getType() == COMPONENT_FORM_SENSOR) return components[i].component->getID();
+	return hasExplicitElectronics() ? std::nullopt : chassis->getSensorID();
+}
+
+void LogisticsVariant::materializeElectronics()
+{
+	// Old saves leave this equipment implicit until the player edits it.
+	if (hasExplicitElectronics() || chassis->isVehicle()) return;
+	const int version = layoutState.version;
+	long x = -3, y = -3;
+	if (!hasSensor() && addComponent(chassis->getSensorID().value_or(13), x, y)) {
+		components[componentCount - 1].bodyLocation = 0;
+		components[componentCount - 1].bodySlot = 2;
+	}
+	if (!hasECM() && chassis->getECM() && addComponent(*chassis->getECM(), x, y)) {
+		components[componentCount - 1].bodyLocation = 0;
+		components[componentCount - 1].bodySlot = 3;
+	}
+	layoutState.version = version;
+}
+
+std::optional<int> LogisticsVariant::getECM() const
+{
+	for (int i = 0; i < componentCount; ++i)
+		if (components[i].component->getType() == COMPONENT_FORM_ECM) return components[i].component->getID();
+	return hasExplicitElectronics() ? std::nullopt : chassis->getECM();
+}
 bool LogisticsVariant::hasSensor() const
 {
 	for ( int i = 0; i < componentCount; i++ )
@@ -445,6 +508,7 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 	const auto* info = &found->get();
 	if (chassis->omniMech && info->component && info->component->getType() == COMPONENT_FORM_BULK)
 		return std::unexpected(NO_MORE_ARMOR);
+	if (info->component->isElectronics()) layoutState.electronicsExplicit = true;
 
 	if ( info->component && info->component->getType() == COMPONENT_FORM_HEATSINK )
 	{
@@ -489,6 +553,7 @@ int		LogisticsVariant::addComponent( LogisticsComponent* pComponent, long& xCoor
 				while (std::any_of(components, components + componentCount - 1, [&](const auto& item) { return item.bodyLocation == *location && item.bodySlot == added.bodySlot; })) ++added.bodySlot;
 				layoutState.version = 2; layoutState.edited = true;
 			}
+			if (pComponent->isElectronics()) layoutState.electronicsExplicit = true;
 			return 0;
 		}
 		else

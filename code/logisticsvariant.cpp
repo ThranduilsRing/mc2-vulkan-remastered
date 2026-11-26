@@ -421,6 +421,7 @@ bool LogisticsVariant::operator==( const LogisticsVariant& src ) const
 			return 0;
 
 		if (layoutState.armorExplicit != src.layoutState.armorExplicit || layoutState.armor != src.layoutState.armor) return false;
+		if (layoutState.electronicsExplicit != src.layoutState.electronicsExplicit) return false;
 		if ( componentCount != src.componentCount )
 			return 0;
 		
@@ -740,10 +741,11 @@ bool LogisticsVariant::addComponent( int idFromFitFile, long& x, long& y )
 		x = y = -2;
 	}
 
-	else if ( pComponent->getType() == COMPONENT_FORM_ECM || pComponent->getType() == COMPONENT_FORM_SENSOR )
+	else if ( pComponent->isElectronics() )
 	{
 		components[componentCount].location = HEAD;
-		x = y = -3;
+		x = -3;
+		y = -3 - pComponent->getID();
 	}
 
 	else

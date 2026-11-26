@@ -154,7 +154,7 @@ void LogisticsVariant::setLoadout( const std::vector<SavedComponent>& items, Loa
         if ( !pComp )
             continue;   // an unknown component id never loaded in the stock path either
         mc2::mechlab_loc::LoadoutItem li;
-        li.slot = pComp->getType() == COMPONENT_FORM_JUMPJET || pComp->getType() == COMPONENT_FORM_ECM || pComp->getType() == COMPONENT_FORM_SENSOR;
+        li.slot = pComp->getType() == COMPONENT_FORM_JUMPJET || pComp->isElectronics();
         li.p = placedOf( pComp, li.slot ? -1 : it.x, li.slot ? -1 : it.y );
         if ( li.slot )
             li.p.category = mc2pkg::Mount::None;

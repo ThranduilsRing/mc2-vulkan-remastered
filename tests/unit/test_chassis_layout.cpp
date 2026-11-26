@@ -230,6 +230,42 @@ TEST_CASE("chassis_layout: production FIT adapter old save and exact v1 v2 v1 co
 
 namespace deployment_seam { void checkStockPrimeAccept(const LocationVariant&); }
 
+TEST_CASE("chassis_layout: sensors ECM and active probe use stock mass slots and survive saves") {
+    const auto rows = csv(root / "tools/unit_converter/tests/fixtures/stock/objects/compbas.csv");
+    std::map<int, LayoutComponent> equipment;
+    for (auto row : rows) if (!row.empty() && (row[0] == "14" || row[0] == "38" || row[0] == "43")) {
+        row.resize(std::max<std::size_t>(29, row.size())); // stock electronics omit the trailing icon dimensions
+        auto c = csvComponent(row); equipment[c.id] = c;
+    }
+    REQUIRE(equipment.size() == 3);
+    auto l = roomy(); l.locations[0].slots = 4; l.payload = 1;
+    const auto sensor = equipment.at(14), ecm = equipment.at(38), probe = equipment.at(43);
+    CHECK(sensor.size == 2); CHECK(ecm.size == 1); CHECK(probe.size == 1);
+    CHECK(ecm.weight == 0); // stock data deliberately has no invented tonnage
+    std::vector<LocationItem> installed = {{sensor, 0, 2, 0}, {ecm, 0, 3, 0}};
+    CHECK(checkPlace(l, installed, {probe, 0, 4, 0}, 0).verdict == PlaceVerdict::Legal);
+    l.locations[0].slots = 3;
+    CHECK(checkPlace(l, installed, {probe, 0, 4, 0}, 0).verdict == PlaceVerdict::NoFreeSlots);
+    l.locations[0].slots = 4;
+    auto heavy = probe; heavy.weight = 2;
+    CHECK(checkPlace(l, installed, {heavy, 0, 4, 0}, 0).verdict == PlaceVerdict::OverPayload);
+    CHECK(checkPlace(l, {}, {ecm, 4, 0, 0}, 4).verdict == PlaceVerdict::LocationNotAllowed);
+    LocationVariant record; record.version = 2; record.electronicsExplicit = true;
+    record.items = {{14,-3,-17,0,0,2,0}, {38,-3,-41,0,0,3,0}, {43,-3,-46,0,0,4,0}};
+    const auto path = std::filesystem::temp_directory_path() / "mc2_ecm_roundtrip.fit";
+    { FitIniFile out; REQUIRE(out.create(path.string().c_str()) == NO_ERR); out.writeBlock("Variant0");
+      REQUIRE(writeLocationVariant(out, record)); out.close(); }
+    FitIniFile saved; REQUIRE(saved.open(path.string().c_str()) == NO_ERR); REQUIRE(saved.seekBlock("Variant0") == NO_ERR);
+    auto loaded = readLocationVariant(saved); REQUIRE(loaded); CHECK(loaded->electronicsExplicit);
+    REQUIRE(loaded->items.size() == 3);
+    for (std::size_t i = 0; i < record.items.size(); ++i) {
+        CHECK(loaded->items[i].id == record.items[i].id); CHECK(loaded->items[i].y == record.items[i].y);
+    }
+    saved.close(); std::filesystem::remove(path);
+    MemFit old("[Variant0]\r\nl ComponentCount = 0"); REQUIRE(old.file.seekBlock("Variant0") == NO_ERR);
+    auto legacy = readLocationVariant(old.file); REQUIRE(legacy); CHECK_FALSE(legacy->electronicsExplicit);
+}
+
 TEST_CASE("chassis_layout: installed stock variants production save round trip") {
     const auto install = mc2::gate::str<"MC2_GATE_INSTALL">();
     if (install.empty()) { MESSAGE("installed corpus unavailable; MC2_GATE_INSTALL unset"); return; }
@@ -379,6 +415,7 @@ enum LOGISTICS_COMPONENT_LOCATION { HEAD, CHEST, LEGS };
 constexpr int NEED_BIGGER_ARRAY = -10;
 struct LogisticsComponent {
     int id, type; int points = 32;
+    bool isElectronics() const { return false; }
     int getDamage() const { return points; } int getCost() const { return 3000; }
     int getID() const { return id; } int getType() const { return type; }
     int getComponentWidth() const { return 1; } int getComponentHeight() const { return 1; }
