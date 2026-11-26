@@ -162,7 +162,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 			const auto* c = components[i].component;
 			mass += c->getWeight();
 			if (record.items[i].location == 0)
-				used += MasterComponent::masterList[c->getID()].getSize();
+				used += c->getCriticalSize();
 			if (!c->isElectronics()) continue;
 			if (c->getType() == pComponent->getType())
 				return c->getType() == COMPONENT_FORM_SENSOR ? ONLY_ONE_SENSOR_ALLOWED : ONLY_ONE_ECM_ALLOWED;
@@ -170,7 +170,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 		}
 		const auto& layout = chassis->getLocationLayout();
 		const int capacity = layout ? layout->locations[0].slots - layout->fixedInventory[0] : 4;
-		if (used + MasterComponent::masterList[pComponent->getID()].getSize() > capacity ||
+		if (used + pComponent->getCriticalSize() > capacity ||
 			(pComponent->getType() != COMPONENT_FORM_SENSOR && electronics >= 3)) return COMPONENT_SLOT_FULL;
 		const double payload = chassis->getPackage() ? chassis->getPackage()->payload : .8 * chassis->maxWeight - 7.0;
 		if (mass > payload + 1e-6) return COMPONENT_TOO_HEAVY;
