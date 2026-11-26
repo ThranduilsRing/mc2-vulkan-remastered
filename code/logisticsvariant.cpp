@@ -576,6 +576,7 @@ namespace {
 mc2pkg::LayoutComponent layoutComponent(const LogisticsComponent& c) {
 	mc2pkg::LayoutComponent result;
 	result.id = c.getID(); result.weight = c.getWeight(); result.heat = c.getHeat();
+	result.size = c.getCriticalSize();
 	result.width = c.getComponentWidth(); result.height = c.getComponentHeight();
 	if (MasterComponent::masterList && result.id >= 0 && result.id < MasterComponent::numComponents) {
 		auto& master = MasterComponent::masterList[result.id];

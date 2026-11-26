@@ -147,7 +147,7 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	char authoredName[1025] = "";
 	extractString( pLine, authoredName, sizeof( authoredName ) );
 
-	const int criticalSize = extractInt( pLine );
+	criticalSize = extractInt( pLine );
 
 	recycleTime = extractFloat( pLine );
 	heat = extractFloat( pLine );

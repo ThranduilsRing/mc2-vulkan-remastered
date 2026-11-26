@@ -33,6 +33,7 @@ class LogisticsComponent
 
 		inline int getID() const { return ID; }
 		inline int getType() const { return Type; }
+		int getCriticalSize() const { return criticalSize; }
 		bool isElectronics() const;
 		inline int getRange() const{ return range; }
 		inline float getDamage() const { return damage; }
@@ -93,6 +94,7 @@ class LogisticsComponent
 
 		int ID; // index into csv
 		int Type; // defined in csv
+		int criticalSize = 1;
 		int	stringID;
 		int helpStringID;
 
