@@ -20,11 +20,17 @@ LogisticsComponent.cpp			: Implementation of the LogisticsComponent component.
 #include <utility>
 #include <string>
 #include <cctype>
+#include <algorithm>
 #include "component_rules.h"
 #include "unit_display_name.h"
 
 
 extern const char* ComponentFormString[];
+
+bool LogisticsComponent::isElectronics() const
+{
+	return Type == COMPONENT_FORM_SENSOR || Type == COMPONENT_FORM_ECM || Type == COMPONENT_FORM_PROBE;
+}
 
 const char* LogisticsComponent::getIconFileName() const
 {
@@ -38,6 +44,7 @@ const char* LogisticsComponent::getIconFileName() const
 }
 const char* LogisticsComponent::getPictureFileName() const
 {
+	if (isElectronics()) return "mcl_mc_heatsink";
 	std::string key = pictureFileName ? pictureFileName.get() : "";
 	for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 	if (auto model = mc2::components::previewModel(key)) return model;
@@ -140,8 +147,7 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	char authoredName[1025] = "";
 	extractString( pLine, authoredName, sizeof( authoredName ) );
 
-	// ignore critical hits
-	extractString( pLine, pBuffer, 1024 );
+	const int criticalSize = extractInt( pLine );
 
 	recycleTime = extractFloat( pLine );
 	heat = extractFloat( pLine );
@@ -204,6 +210,11 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 		iconFileName = std::make_unique_for_overwrite<char[]>(strlen( pBuffer ) + 1);
 		strcpy( iconFileName.get(), pBuffer );
 	}
+	else if (isElectronics())
+	{
+		iconFileName = std::make_unique<char[]>(sizeof("mcl_mc_heatsink.tga"));
+		strcpy(iconFileName.get(), "mcl_mc_heatsink.tga");
+	}
 	else
 		return std::unexpected(-1); // fail if no picture
 
@@ -218,6 +229,10 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	helpStringID = extractInt( pLine );
 	iconX = extractInt( pLine );
 	iconY = extractInt( pLine );
+	if (isElectronics() && (iconX <= 0 || iconY <= 0)) {
+		iconX = 1;
+		iconY = std::max(1, criticalSize);
+	}
 	
 	char nameBuffer[256];
 	cLoadString( stringID, nameBuffer, 256 );

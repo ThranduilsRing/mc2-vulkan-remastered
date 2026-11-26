@@ -785,7 +785,7 @@ class BattleMech : public Mover {
 			return false;
 		}
 		
-		bool resetComponents (long totalComponents, long* componentList);
+		bool resetComponents (long totalComponents, long* componentList, bool replaceElectronics = false);
 		
 		virtual float getLOSFactor (void)
 		{

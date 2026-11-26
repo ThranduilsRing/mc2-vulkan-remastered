@@ -33,6 +33,7 @@ class LogisticsComponent
 
 		inline int getID() const { return ID; }
 		inline int getType() const { return Type; }
+		bool isElectronics() const;
 		inline int getRange() const{ return range; }
 		inline float getDamage() const { return damage; }
 		inline float getRecycleTime() const { return recycleTime; }
@@ -64,7 +65,7 @@ class LogisticsComponent
 		// Null names are copied as empty text.
 		void			setDisplayName( mc2::czstring n );
 		bool			compare( LogisticsComponent* second, int type );
-		bool			isAvailable(){ return bAvailable; }
+		bool			isAvailable(){ return bAvailable || isElectronics(); }
 		void			setAvailable(bool avail){ bAvailable = avail; }
 		bool			isWeapon();
 

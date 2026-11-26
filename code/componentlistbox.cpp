@@ -434,7 +434,9 @@ void ComponentIconListBox::setType( int newType, int otherNewType, int orThis, i
 				if ( masterComponentElem->getComponent()->getType() == type ||
 					masterComponentElem->getComponent()->getType() == otherNewType ||
 					 masterComponentElem->getComponent()->getType() == orThis ||
-					 ( orThis2 != -1 && masterComponentElem->getComponent()->getType() == orThis2 ) )
+					 ( orThis2 != -1 && masterComponentElem->getComponent()->getType() == orThis2 ) ||
+					 (type == COMPONENT_FORM_JUMPJET && masterComponentElem->getComponent()->isElectronics() &&
+					  masterComponentElem->getComponent()->getID() != 36) )
 				{
 					// Template items sit at the stock list origin; the list is kDx narrower on its left.
 					const long listOriginX = globalX() - static_cast<long>(mc2::mechlab_loc::kDx);

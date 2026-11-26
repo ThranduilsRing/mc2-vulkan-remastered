@@ -781,7 +781,7 @@ constexpr int JUMPJET_SLOT = 16;
 constexpr int SENSOR_SLOT = 12;
 constexpr int ELECTRONIC_SLOT = 13;
 constexpr int WEAPONAMMO_SLOT = 17;
-bool BattleMech::resetComponents (long totalComponents, long *componentList)
+bool BattleMech::resetComponents (long totalComponents, long *componentList, bool replaceElectronics)
 {
 	// Create a master component list for this mech.
 	// Remove all of the components logistics can replace.
@@ -790,6 +790,14 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList)
 	int32_t localMasterComponentList[MAX_MOVER_INVENTORY_ITEMS];
 	mc2::components::resetSnapshot(localMasterComponentList, inventory,
 		numOther + numWeapons + numAmmos, ItemLocationToInvLocation, logisticsTable);
+	if (replaceElectronics) {
+		for (auto& id : localMasterComponentList) {
+			if (id == 0xff) continue;
+			const auto form = MasterComponent::masterList[id].getForm();
+			if (form == COMPONENT_FORM_SENSOR || form == COMPONENT_FORM_ECM || form == COMPONENT_FORM_PROBE)
+				id = 0xff;
+		}
+	}
 
 	float newArmorPoints = 0.0f;
 	// Rebuilding a loadout always starts with the standard engine.
@@ -1213,6 +1221,10 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList)
 	// Reset the quick Access components in case they removed them in logistics.
 	// SHould only need to do jump jets!!
 	jumpJets = 255;
+	if (replaceElectronics) {
+		sensor = ecm = probe = 255;
+		if (sensorSystem) sensorSystem->setRange(0);
+	}
 
 	for (long curLocation = 0; curLocation < NUM_MECH_BODY_LOCATIONS; curLocation++) 
 	{
@@ -1271,13 +1283,13 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList)
 
 					case COMPONENT_FORM_SENSOR:
 						sensor = spaceData;
-						//Sensor already defined in the first component pass.
-						// Not possible to replace sensors or EW components in logistics now!!
-						/*
-						sensorSystem = SensorManager->newSensor();
-						sensorSystem->setOwner(this);
-						sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
-						*/
+						if (replaceElectronics) {
+							if (!sensorSystem) {
+								sensorSystem = SensorManager->newSensor();
+								sensorSystem->setOwner(this);
+							}
+							sensorSystem->setRange(MasterComponent::masterList[inventory[sensor].masterID].getSensorRange());
+						}
 						break;
 
 					case COMPONENT_FORM_HEATSINK:
