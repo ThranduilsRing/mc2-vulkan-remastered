@@ -1,0 +1,55 @@
+"""Play-path gate verdict logic (scripts/smoke_lib/playpath_checks.py): what counts as a hang, a silent death or a blank screen."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from smoke_lib import playpath_checks as ppc  # noqa: E402
+from run_player_path import parse_scenario  # noqa: E402
+
+
+def ev(tag, pid, **data):
+    return {"tag": tag, "pid": pid, "frame": 1, "data": data}
+
+
+def test_clean_run_passes():
+    events = [ev("EXIT_REASON", 7, reason="game_request"), ev("EXIT_REASON", 8, reason="game_request")]
+    assert ppc.exit_problems(events, {7, 8}, [12.0, 40.0], []) == []
+
+
+def test_main_stall_missing_exit_slow_frame_and_crash_fail():
+    events = [ev("MAIN_STALL", 7, event="begin", gap_ms=50800), ev("EXIT_REASON", 7, reason="game_request")]
+    got = ppc.exit_problems(events, {7, 8}, [300.0], ["crash_x"])
+    assert any("MAIN_STALL" in p for p in got)
+    assert any("pid 8" in p and "EXIT_REASON" in p for p in got)
+    assert any("300 ms" in p for p in got)
+    assert any("crash bundle crash_x" in p for p in got)
+
+
+def test_other_processes_events_are_ignored():
+    assert ppc.exit_problems([ev("MAIN_STALL", 99, event="begin", gap_ms=9000)], set(), [], []) == []
+
+
+def test_hitch_skips_the_load_frame():
+    text = "[HITCH v2] frame=1 ms=900.0 x\n[HITCH v2] frame=9 ms=30.5 y\n"
+    assert ppc.hitch_ms(text) == [30.5]
+
+
+def test_blank_detection(tmp_path):
+    header = bytes(18)
+    drawn = tmp_path / "drawn.tga"
+    drawn.write_bytes(header + bytes((i * 7) % 251 for i in range(20000)))
+    white = tmp_path / "white.tga"
+    white.write_bytes(header + b"\xff" * 20000)
+    flat = tmp_path / "flat.tga"
+    flat.write_bytes(header + b"\x40" * 20000)
+    assert ppc.blank_problem(drawn) == ""
+    assert "white" in ppc.blank_problem(white) or "flat" in ppc.blank_problem(white)
+    assert "flat" in ppc.blank_problem(flat)
+    assert ppc.blank_problem(tmp_path / "none.tga") == "capture missing"
+
+
+def test_scenario_directives(tmp_path):
+    f = tmp_path / "s.pp"
+    f.write_text("#! watch\n#! nonblank a\n#! needs mods/x\nfocuscycle 3\nmark done\n", encoding="utf-8")
+    sc = parse_scenario(f)
+    assert sc["watch"] and sc["nonblank"] == ["a"] and sc["needs"] == ["mods/x"] and sc["steps"][0] == "focuscycle 3"

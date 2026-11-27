@@ -71,6 +71,9 @@ struct ScriptPlayer {
     std::deque<std::string> q;
     int waitFrames = 0;
     long frame = 0;
+    long fileLinesRun = 0;       // script-file lines executed so far (the relaunch checkpoint), skipped lines included
+    long skipLines = 0;          // lines a relaunched child skips: its parent already ran them
+    int injected = 0;            // queued lines that click/key expanded from a file line (not counted)
     bool mouseSet = false;
     float nx = 0.f, ny = 0.f;
     bool btn[2] = {false, false};      // left, right
@@ -84,6 +87,15 @@ struct ScriptPlayer {
         if (active) {
             applyInputFocus(true); // a parked window may have lost focus before script initialization
             mc2::fmt::print_out("[INPUT_SCRIPT v1] frame=0 script={}\n", mc2::fmt::safe(path.c_str()));
+            // A game relaunched by the front end (mod change) resumes where its parent stopped: <script>.resume holds the count.
+            if (FILE* r = fopen((path + ".resume").c_str(), "rb")) {
+                char buf[32] = {};
+                fread(buf, 1, sizeof buf - 1, r);
+                fclose(r);
+                skipLines = atol(buf);
+                fileLinesRun = skipLines;
+                if (skipLines > 0) mc2::fmt::print_out("[INPUT_SCRIPT v1] resume skip_lines={}\n", skipLines);
+            }
         }
     }
     void pull() {
@@ -103,7 +115,9 @@ struct ScriptPlayer {
                 std::string line = partial.substr(0, nl);
                 partial.erase(0, nl + 1);
                 while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-                if (!line.empty() && line[0] != '#') q.push_back(line);
+                if (line.empty() || line[0] == '#') continue;
+                if (skipLines > 0) { --skipLines; continue; }
+                q.push_back(line);
             }
         }
         fclose(f);
@@ -120,7 +134,8 @@ struct ScriptPlayer {
         char verb[32] = {}, a[96] = {}, b[96] = {}, c[32] = {};
         const int n = sscanf(line.c_str(), "%31s %95s %95s %31s", verb, a, b, c);
         const std::string v = verb;
-        auto push_front = [&](std::initializer_list<std::string> l) { q.insert(q.begin(), l.begin(), l.end()); };
+        auto push_front = [&](std::initializer_list<std::string> l) { q.insert(q.begin(), l.begin(), l.end()); injected += static_cast<int>(l.size()); };
+        if (injected > 0) --injected; else ++fileLinesRun;
         auto btn_idx = [](char c0) { return (c0 == 'r' || c0 == 'R') ? 1 : 0; };
         mc2::fmt::print_out("[INPUT_SCRIPT v1] frame={:d} cmd={}\n", mc2::fmt::as_i32(static_cast<int>(frame)), mc2::fmt::safe(line.c_str()));
         if (v == "wait" && n >= 2) waitFrames = atoi(a);
@@ -194,6 +209,14 @@ bool scriptMouseNorm(float* nx, float* ny, bool* buttons) {
 }
 
 bool scriptActive() { return g_script.active; }
+
+void scriptCheckpointForRelaunch() {
+    if (!g_script.active) return;
+    if (FILE* f = fopen((g_script.path + ".resume").c_str(), "wb")) {
+        fprintf(f, "%ld\n", g_script.fileLinesRun);
+        fclose(f);
+    }
+}
 
 bool inputFocused() { return g_pointer_capture.focused; }
 
