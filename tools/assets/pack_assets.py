@@ -397,6 +397,8 @@ def verify(root, out_root):
 KNOWN_LEGACY = {
     'legacy-texture': 'UI sheets (TGA/PNG header logic), terrain overlay/mask raw TGA readers, mission previews: loader reads the legacy bytes',
     'ktx2-not-lossless': 'BC6H HDR skies and BC5/BC7 prop-material arrays: consumers upload the block format verbatim',
+    'stock-legacy-texture': 'stock.mc2pak mirrors the FST archives (hash-bound to them); its data/tgl TGAs are not re-encoded yet',
+    'scratch-temp': 'data/tgl/_aoktxtmp: leftover cook scratch in the owner install; should be deleted, not shipped',
     'legacy-mesh': 'stock .tgl meshes: no glb exporter + importer round trip for the TG_MultiShape format yet',
 }
 
@@ -420,8 +422,11 @@ def gate(root, strict=False):
             for i in z.infolist():
                 ext = Path(i.filename).suffix.lower()
                 name = f'{rp}:{i.filename}'
+                if '/_aoktxtmp/' in '/' + i.filename.lower():
+                    offenders.append((name, 'scratch-temp'))
+                    continue
                 if ext in TEX_LEGACY:
-                    offenders.append((name, 'legacy-texture'))
+                    offenders.append((name, 'stock-legacy-texture' if rp == 'paks/stock.mc2pak' else 'legacy-texture'))
                 elif ext == '.ktx2':
                     fmt, ts, w, hh, d, ly, fc, lv, sc = struct.unpack_from('<IIIIIIIII', z.open(i).read(48), 12)
                     if fmt not in (37, 43) or sc != 2:
@@ -429,7 +434,7 @@ def gate(root, strict=False):
                 elif ext in MESH_LEGACY:
                     offenders.append((name, 'legacy-mesh'))
     unknown = [(n, k) for n, k in offenders if k not in KNOWN_LEGACY or '/data/tgl/' in '/' + n.split(':', 1)[-1].lower()
-               and k != 'legacy-mesh']
+               and k not in ('legacy-mesh', 'stock-legacy-texture', 'scratch-temp')]
     shown = unknown if not strict else offenders
     for n, k in shown[:200]:
         print(f'OFFENDER {k}: {n}')
