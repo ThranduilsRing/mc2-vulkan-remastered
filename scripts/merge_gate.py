@@ -1221,6 +1221,14 @@ def stage_published(install, published=PUBLISHED, swap_payload=True):
     swap_payload=False (no capture-before will run): the frozen candidate payload stays intact, so a cached deployment is not downgraded
     and the deploy row's reuse check still hits (r7 finding 2)."""
     install, published = Path(install), Path(published)
+    if not swap_payload:
+        # Warm snapshots include unowned retired shaders from the seed. Only prune the private candidate;
+        # manifest-owned files still go through deploy's hash-checked retirement.
+        from deploy_payload import read_manifest
+        owned = read_manifest(str(install))
+        for shader in (install / "shaders").rglob("*"):
+            if shader.is_file() and shader.relative_to(install).as_posix() not in owned:
+                shader.unlink()
     if swap_payload:
         shutil.copy2(published / "mc2.exe", install / "mc2.exe")
     for name in ("shaders", "shaders_vk") if swap_payload else ():
