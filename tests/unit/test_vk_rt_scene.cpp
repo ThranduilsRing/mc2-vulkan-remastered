@@ -56,6 +56,26 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK(sunPropEligible(records[1].flags, true, false));
 }
 
+TEST_CASE("rt scene: a sun shadow ray traces the eligible props and every mover; a mover's root follows its base bone") {
+    CHECK(kMaskSunTrace == 0x06);                       // the literal rt_sun_shadow.glsl traces
+    CHECK((kMaskSunTrace & kMaskSunProp) != 0);
+    CHECK((kMaskSunTrace & kMaskMover) != 0);
+    CHECK((kMaskSunTrace & kMaskStatic) == 0);          // terrain and the other static props keep their baked / raster shadow
+    alignas(16) uint8_t instances[2 * 64]{}, bones[2 * 64]{};
+    *reinterpret_cast<uint32_t*>(instances + 4) = 1;    // instance 0 hangs off bone 1
+    *reinterpret_cast<uint32_t*>(instances + 64 + 4) = 5;   // instance 1 names a bone outside the palette
+    float* translation = reinterpret_cast<float*>(bones + 64 + 12 * sizeof(float));
+    translation[0] = 2.0f; translation[1] = 30.0f; translation[2] = 4.0f;   // Stuff space (x, y up, z)
+    float anchor[3] = {};
+    REQUIRE(moverAnchor(instances, bones, 2, 2, 0, anchor));
+    CHECK(anchor[0] == -2.0f); CHECK(anchor[1] == 4.0f); CHECK(anchor[2] == 30.0f);   // MC2 world (x, y, z up)
+    anchor[0] = 7.0f;
+    CHECK_FALSE(moverAnchor(instances, bones, 2, 2, 1, anchor));
+    CHECK_FALSE(moverAnchor(instances, bones, 2, 2, 2, anchor));
+    CHECK_FALSE(moverAnchor(nullptr, bones, 2, 2, 0, anchor));
+    CHECK(anchor[0] == 7.0f);                           // a refused lookup leaves the caller's anchor alone
+}
+
 TEST_CASE("rt scene: first demand samples current placements and invalidated snapshots rebuild") {
     Demand d;
     float oldModel[16], currentModel[16];

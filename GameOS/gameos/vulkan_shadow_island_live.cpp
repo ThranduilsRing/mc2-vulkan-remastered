@@ -18,6 +18,7 @@
 #include "vk_island_util.h"
 #include "vk_owned.h"
 #include "vk_one_shot.h"
+#include "vk_rt_scene.h"
 #include "vulkan_context.h"
 #include "vk_barrier_batch_vk.h"
 #include "vulkan_shadow_island_live.h"
@@ -846,10 +847,12 @@ static bool record_pass(ShadowIsland* s, int size, const float* lightSpace16, fl
     vkCmdBindIndexBuffer(cb, s->ibo.get(), 0, VK_INDEX_TYPE_UINT32);
     if (drawCasters) {
     draw_static_runs(s, cb, s->instRuns);
-    // Only the mechs inside the view-swept set can land in the fitted map.
-    static std::vector<uint8_t> viewMask;
-    s->mover.runMaskView(g_shadowFrameEpoch,s->mech.runs(), viewMask);
-    s->mech.record(cb, s->parity, dynamicOffset, viewMask.data());
+    // Only the mechs inside the view-swept set can land in the fitted map; none when their shadows are ray traced this frame.
+    if (!s->mover.rtMovers()) {
+        static std::vector<uint8_t> viewMask;
+        s->mover.runMaskView(g_shadowFrameEpoch,s->mech.runs(), viewMask);
+        s->mech.record(cb, s->parity, dynamicOffset, viewMask.data());
+    }
     }
     dr::end(dctx, cb);
     dr::depthImageBarrier(dctx, cb, depthImage, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
@@ -1186,6 +1189,7 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     { ZoneScopedN("DSP.MechStage"); s->mech.stage(g_shadowFrameEpoch); s->mech.recordSkin(s->cbuf[s->parity]); }   // compute pre-skin ahead of every caster pass (no render pass open)
     const auto light=mc2shadow::clampSunAltitude({sun[0],sun[1],sun[2]},mc2ShadowMinSunAltDeg());
     { ZoneScopedN("DSP.MechActors"); s->mover.refreshMechActors(g_shadowFrameEpoch,cameraRows,light); }   // mech spheres for the per-map run masks below and for prepare()
+    s->mover.setRtMovers(s->mech.moversPlanned());
     { ZoneScopedN("DSP.RecordBake"); record_bake(s); }
     { ZoneScopedN("DSP.LocalShadows"); record_local_shadows(s); }   // LOCAL-LIGHTS-2
     const auto start=std::chrono::steady_clock::now();
@@ -1197,6 +1201,8 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     { ZoneScopedN("DSP.StageInstances"); if (!stage_instances(s,selected.data(),static_cast<uint32_t>(selected.size()))) return; }
     const auto& frame=s->mover.frame();
     { ZoneScopedN("DSP.RecordPass"); if (!record_pass(s,s->size,frame.matrix,1.0f,2.0f,frame.flags[0]!=0)) return; }
+    // After the last early return of the frame (a recorded build must reach its submit), ahead of every receiver that traces it.
+    { ZoneScopedN("DSP.MechMovers"); s->mech.recordMovers(s->cbuf[s->parity]); }
     g_dynShadowReadyThisFrame=true;
     static uint64_t frames=0;
     if (++frames%600==1) {
