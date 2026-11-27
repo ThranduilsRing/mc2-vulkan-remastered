@@ -14,9 +14,8 @@ struct ShadowQuality {
 constexpr ShadowQuality qualityForLevel(int level) {
     if (level==0) return {0,4096,2048,2048,1.0f};
     if (level==1) return {1,8192,4096,4096,2.0f};
-    // High: 2.5 cm/world texel through the 1024-wu gameplay radius band
-    // (0.2 metres/wu). Medium/Potato retain their lower-cost mover maps.
-    return {2,12288,16384,4096,1.5f};
+    // High. Mech shadows are ray traced on RT devices (vk_rt_scene movers): the raster mover map is the non-RT fallback at 4096.
+    return {2,12288,4096,4096,1.5f};
 }
 constexpr ShadowQuality qualityForLimit(int level, int limit) {
     while(level>0 && qualityForLevel(level).maskCap>limit) --level;
@@ -34,7 +33,7 @@ inline const ShadowQuality& shadowQuality() {
 #ifdef MC2_VULKAN   // the no-Vulkan unit-test tree has no device limits or budget
         level=qualityForLimit(level,static_cast<int>(mc2vk::infra::imageLimit())).level;
         // Reserve room for the complete shadow family, including bake scratch and old/new overlap.
-        while(level>0 && !mc2vk::infra::admit(level==2 ? 864ull*1024*1024 : 192ull*1024*1024)) --level;
+        while(level>0 && !mc2vk::infra::admit(level==2 ? 384ull*1024*1024 : 192ull*1024*1024)) --level;
         if(level!=mc2::options::current().shadowQuality)
             mc2::fmt::print_err("[VK_RESIDENCY v1] refused=shadow_family quality={:d} fallback=quality_{:d} reason=budget_or_device_limits\n",mc2::fmt::as_i32(mc2::options::current().shadowQuality),mc2::fmt::as_i32(level));
         return qualityForLimit(level,static_cast<int>(mc2vk::infra::imageLimit()));

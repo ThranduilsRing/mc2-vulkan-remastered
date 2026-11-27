@@ -126,6 +126,7 @@ void MoverShadowState::updateGround() {
 
 void MoverShadowState::appendMechs(const float cameraRows[16], Vec3 sun, float ground) {
     (void)cameraRows; (void)sun; (void)ground;
+    if (rtMovers_) return;   // traced from the frame TLAS this frame: the raster map must not double them
     for (const auto& a : mech_.actors) if (a.inView) spheres_.push_back(a.sphere);
 }
 

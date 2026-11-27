@@ -58,6 +58,9 @@ inline constexpr uint32_t kCustomIndexMask = 0xFFFFFF;   // VkAccelerationStruct
 inline constexpr uint8_t kMaskStatic = 0x01;              // instance mask bit of terrain + static props
 inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mechs, vehicles): gameplay-hidden in the fog, so a consumer can exclude them
 inline constexpr uint8_t kMaskSunProp = 0x04;             // opaque, non-swaying props only; trees and cutouts retain raster shadows
+// Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
+inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskMover;
+static_assert(kMaskSunTrace == 0x06);
 
 constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials, bool hasCutout) {
     return (instanceFlags & 4u) == 0 && hasMaterials && !hasCutout;
@@ -81,6 +84,7 @@ constexpr bool moverLeaves(bool handleKey, bool alive, uint64_t unseenFrames) { 
 // (the static-prop axis swap with an identity model), and the same map for one point.
 void moverTransform(float out[12]);
 void stuffToWorld(const float in[3], float out[3]);
+bool moverAnchor(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i, float out[3]);
 
 // A record's identity: kind, object ID and the occurrence of that ID (props of one type share the type's object ID; the ordinal is the instance's rank among
 // them in registry order, so the key of a given placed prop is stable while the registry is).
@@ -254,8 +258,11 @@ namespace mc2vk::rt::scene {
 // the last consumer invalidates cached placements; feeds are sampled on demand.
 bool demanded();
 void setConsumer(Consumer consumer, bool registered);
-// Static snapshot only: sun contacts do not request mover refits. Null while unavailable or disabled.
+// The frame TLAS once this frame's movers were recorded (props + every live mover at its drawn pose), else the static snapshot (props only).
+// Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
+bool sunMoversDemanded();
+bool sunMoversReady();
 
 // The terrain island's frame feed: rebuilds the terrain BLAS (and the TLAS) when the surface changed. Main thread.
 void noteTerrain(const TerrainSource& t);
@@ -279,7 +286,8 @@ struct MoverGeometry {
     float anchor[3] = {};
 };
 // The mech island, in its frame command buffer `cb` (outside a render pass, after the skin dispatch), with its frame slot `slot` (the slot's previous
-// submit has retired): refits / builds every drawn mover's BLAS and rebuilds the frame TLAS (static instances + every live mover). Main thread.
+// submit has retired): refits / builds every drawn mover's BLAS and rebuilds the frame TLAS (static instances + every live mover).
+// The first call of a frame records; a second call of the same frame has nothing to add. Main thread.
 void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos);
 
 }  // namespace mc2vk::rt::scene
