@@ -3356,6 +3356,8 @@ def main():
                     "Use as the final step of any OTHER deploy path "
                     "(deploy-editor.sh, manual recipe) so the CSV manifest "
                     "that --verify-only checks does not go stale.")
+    ap.add_argument("--packed-gate", action="store_true",
+                    help="release gate: fail (exit 8) when the target carries loose or legacy-format content (tools/assets/pack_assets.py gate); no copy")
     ap.add_argument("--check-only", action="store_true",
                     help="only check the target has every runtime DLL the exe imports plus assets/ data/ shaders/; no copy; exit 7 if not")
     ap.add_argument("--strict", action="store_true",
@@ -3469,6 +3471,12 @@ def main():
         default_subdir = (preset["ninja_subdir"] if preset else "build64-ninja")
     build_dir = args.build_dir or os.path.join(src_root, default_subdir)
     pdb_name = os.path.splitext(exe_name)[0] + ".pdb"
+
+    if args.packed_gate:
+        if subprocess.call([sys.executable, os.path.join(src_root, "tools", "assets", "pack_assets.py"), "gate", target]) != 0:
+            fail("RELEASE GATE: loose or legacy-format assets in the payload (offenders listed above)", 8)
+        log("release gate: payload is packed")
+        return
 
     if args.check_only:
         gaps = check_install_complete(target, exe_name, build_dir, fix=False)

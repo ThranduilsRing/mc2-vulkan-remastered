@@ -23,6 +23,7 @@ cxx_standard_floor: .
 cxx17_ratchet: @CPP tools/cxx17_ratchet
 split_map: @CPP tools/split
 doc_links: docs CLAUDE.md AGENTS.md README.md scripts/check-doc-links.py
+packed_assets_gate: tools/assets/pack_assets.py tools/assets/apply_pack.py
 golden_coverage: .
 asset_manifests: .
 asset_manifest_fixtures: .
