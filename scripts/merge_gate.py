@@ -81,7 +81,7 @@ def stage_tier(name):
         return 2
     if name in ("tier1-full", "quiet", *("saveload-" + m for m in WEEKLY_SAVE_MAPS)):
         return 2   # p29 cuts 4 and 6: five-map breadth, the extra save maps and the quiet smoke are weekly
-    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("player-path",) else 0
+    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("player-path", "mission-load-all") else 0
 
 
 def tier_includes(name, tier):
@@ -742,7 +742,12 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
         ("harnesses", [py, "tools/build_contract_harnesses.py", "--run", "--unit", "-j", str(jobs)], {}),
-        ("mission-load", [py, "scripts/run_smoke.py", "--tier", "tier2", "--duration", "1",
+        # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
+        ("mission-load", [py, "scripts/run_smoke.py", "--duration", "0",
+                          *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
+                                             "mc2_10", "mc2_m09", "mc2_01", "mc2_24", "mc2_08", "mc2_14") for arg in ("--mission", stem)],
+                          "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
+        ("mission-load-all", [py, "scripts/run_smoke.py", "--tier", "tier2", "--duration", "0",
                           "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
         # Per window: day (mc2_01) + night (mc2_10) only (p29 cut 4); the five-map breadth is the weekly tier1-full row below.
         ("tier1", [py, "scripts/run_smoke.py", "--tier", "tier1", "--mission", "mc2_01", "--mission", "mc2_10", "--keep-logs", "--deploy", "0.4"],
@@ -2076,7 +2081,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     print(f"[merge_gate] {name}: REUSED: {reused_capture}", flush=True)
                     from types import SimpleNamespace
                     result = SimpleNamespace(returncode=0, stdout=reused_capture)
-                elif name == "mission-load":
+                elif name in ("mission-load", "mission-load-all"):
                     with game_batch(timeout_s=600) as batch_env:
                         result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
                 elif name.startswith(EXCLUSIVE_PREFIXES):

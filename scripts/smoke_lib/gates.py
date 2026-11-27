@@ -89,6 +89,10 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
         buckets.append("instrumentation_missing")
         details.append("[INSTR v1] banner absent")
 
+    if cfg.duration_s == 0 and (s.mission_ready_ms is None or s.perf.samples < 1):
+        buckets.append("gameplay_frame_missing")
+        details.append("load-only run did not render a gameplay frame")
+
     if s.crash_handler_hit and s.smoke_summary_result is None:
         buckets.append("crash_no_summary")
     elif s.smoke_summary_result == "fail":
@@ -148,7 +152,7 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
     # Regression floors: a line the mission must print (logparse.PRESENCE_RULES). Only a run that reached play can be judged; a load failure has its own bucket.
     for rule in PRESENCE_RULES:
         # A one-second mission-load sample ends before the scripted briefing video.
-        if cfg.duration_s == 1 and rule.bucket == "video_floor_missing":
+        if cfg.duration_s == 0 or (cfg.duration_s == 1 and rule.bucket == "video_floor_missing"):
             continue
         # Replay's presentation-off arm never runs the mover cull pass.
         if rule.bucket == "cull_parity_missing" and cfg.presentation_disabled:
@@ -163,7 +167,7 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
 
     # perf_counter bucket: a run-mean counter above its ceiling (tests/smoke/perf_counter_ceilings.json). Only judged when the line printed (its
     # absence is the perf_counters_missing presence rule above).
-    ceilings = (cfg.perf_ceilings if cfg.perf_ceilings is not None else load_perf_ceilings()).get(cfg.stem, {})
+    ceilings = {} if cfg.duration_s == 0 else (cfg.perf_ceilings if cfg.perf_ceilings is not None else load_perf_ceilings()).get(cfg.stem, {})
     if ceilings and s.perf_counters:
         over = [f"{name}={s.perf_counters[name]:.4g}>{limit:.4g}" for name, limit in sorted(ceilings.items())
                 if name in s.perf_counters and s.perf_counters[name] > limit]
@@ -176,7 +180,7 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
     window_warnings: List[str] = []
     wc = cfg.window_ceilings if cfg.window_ceilings is not None else load_window_ceilings()
     wlimits = wc.get("stems", {}).get(cfg.stem, {})
-    if wlimits and s.mission_ready_ms is not None:
+    if cfg.duration_s != 0 and wlimits and s.mission_ready_ms is not None:
         w = s.perf_window
         if not w or not w.get("complete"):
             window_warnings.append("perf window not graded: [PERF_WINDOW v1] absent or incomplete (the run ended before the fixed window closed)")
@@ -202,7 +206,7 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
         if walltime_s - last > cfg.heartbeat_timeout_load_s:
             buckets.append("heartbeat_freeze_load")
             details.append(f"last load heartbeat at {last:.1f}s wallclock")
-    elif s.mission_ready_ms is not None:
+    elif s.mission_ready_ms is not None and cfg.duration_s != 0:
         last = s.last_heartbeat_wall_s_play
         # A clean mission stops emitting play heartbeats during renderer teardown.
         # Keep timeout/crash checks and any gap BEFORE mission_quit fully enforced.

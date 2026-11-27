@@ -161,8 +161,8 @@ void parseArgs(int argc, char** argv) {
             const char* s = argv[++i];
             char* end = nullptr;
             long v = std::strtol(s, &end, 10);
-            if (end == s || *end != '\0' || v <= 0 || v > 86400) {
-                failMissingValue("--duration (must be integer 1..86400)");
+            if (end == s || *end != '\0' || v < 0 || v > 86400) {
+                failMissingValue("--duration (must be integer 0..86400)");
             }
             g_state.durationSec = static_cast<int>(v);
         } else if (std::strcmp(a, "--headless") == 0) {
@@ -416,6 +416,8 @@ bool resolveMissionPaths() {
 bool shouldQuit() {
     if (!g_state.enabled) return false;
     if (!g_missionReadyT) return false;
+    // Load-only smoke: finish after a rendered gameplay frame, not a loading frame.
+    if (g_state.durationSec == 0) return g_frameCount > 0;
     if (g_state.tickBudget > 0 && g_state.fixedTimestep) {
         // Tick-budget exit: sim ticks, not wall time. --duration stays the runner's timeout.
         if (g_fixedSimFrame < static_cast<uint32_t>(g_state.tickBudget)) return false;
