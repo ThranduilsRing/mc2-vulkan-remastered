@@ -3,7 +3,7 @@
 
 namespace mc2ground {
 // Generated from mw5-foot-plant-2/contact-final.log: stance <2 cm AND contact_frames >0.
-// Bits: walk, run, reverse, limp left, limp right. Unknown assets retain package playback.
+// Bits: walk, run, reverse, limp left, limp right. Unknown assets retain package playback (MW5) or no lock (BT).
 struct ContactPass { std::string_view chassis; unsigned gaits; };
 inline constexpr ContactPass contactPasses[] = {
     {"mw5_kitfox", 15},
@@ -54,6 +54,59 @@ inline constexpr ContactPass contactPasses[] = {
     {"mw5_warhawk", 31},
     {"mw5_wolfhound", 30},
     {"mw5_zeus", 29},
+    // BT2018 (bare stems): generated from glide-runtime-1 cont1 bt-unit.log with the same rule. BT has no package
+    // playback, so a pair that is not here gets no travel curve and no lock at all.
+    {"annihilator", 31},
+    {"archer", 29},
+    {"assassin", 31},
+    {"atlas", 31},
+    {"awesome", 31},
+    {"banshee", 29},
+    {"battlemaster", 29},
+    {"blackjack", 31},
+    {"blackknight", 31},
+    {"bullshark", 31},
+    {"cataphract", 31},
+    {"catapult", 29},
+    {"centurion", 31},
+    {"cicada", 31},
+    {"commando", 27},
+    {"crab", 29},
+    {"cyclops", 31},
+    {"dragon", 29},
+    {"enforcer", 31},
+    {"firestarter", 29},
+    {"flea", 31},
+    {"grasshopper", 31},
+    {"griffin", 29},
+    {"hatchetman", 19},
+    {"highlander", 31},
+    {"hunchback", 15},
+    {"jagermech", 31},
+    {"javelin", 29},
+    {"jenner", 29},
+    {"kingcrab", 31},
+    {"kintaro", 31},
+    {"locust", 31},
+    {"marauder", 31},
+    {"orion", 31},
+    {"panther", 31},
+    {"phoenixhawk", 31},
+    {"quickdraw", 31},
+    {"raven", 31},
+    {"rifleman", 31},
+    {"shadowhawk", 31},
+    {"spider", 31},
+    {"stalker", 31},
+    {"thunderbolt", 29},
+    {"trebuchet", 31},
+    {"urbanmech", 30},
+    {"victor", 29},
+    {"vindicator", 31},
+    {"vulcan", 31},
+    {"warhammer", 31},
+    {"wolverine", 29},
+    {"zeus", 29},
 };
 inline bool contactCurveAllowed(std::string_view path, std::string_view clip) {
     const auto slash = path.find_last_of("/\\");

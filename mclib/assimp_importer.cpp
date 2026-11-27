@@ -881,6 +881,7 @@ namespace {
 struct ActorAnimState : mc2::sim::ImportedAnimState {
     std::vector<float> modelDelta;          // jointCount*16 row-major (placement-free)
     float gpuLift = 0.0f;                    // world-up foot-ground lift (per-frame)
+    float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
     // P9 jump/land memory (phase), Once-clip hold (mode) and stride-matched playback (locomotion) live in ImportedAnimState: they are serialized sim state.
     std::vector<mc2skel::GpuBone> lastGlobals;  // 1A: last-frame clip bone GLOBALS (FK),
                                                 // parallel to ImportedAnimEntry::names —
@@ -1366,9 +1367,12 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     // Y-up rest vertex to the Z-up animated MODEL pose (A1 = case `gpuAxis`). The batcher
     // then composes the live shapeToWorld_root for placement.
     // Reuse package travel, but lock the final grounded feet rather than raw ankles.
-    if (scene->mRootNode->FindNode("mw5_forward")) {
-        // Installed MW5 packs predate the pack tool's distanceCurves: without root travel no plant
-        // track is built and the lock never engages. Derive a locomotion clip's travel from its feet.
+    {
+        // Installed MW5 and BT2018 packs carry no distanceCurves (the pack tool's curve postdates the MW5 install; BT
+        // never had one): without root travel no plant track is built and the lock never engages. Derive a locomotion
+        // clip's travel from its feet (+Z forward). The contact table refines MW5; BT has no package playback, so
+        // only its table pairs (measured clean) get a curve and the lock.
+        const bool measured = scene->mRootNode->FindNode("mw5_forward") != nullptr;
         int feet[2] = { -1, -1 };
         for (size_t i = 0; i < e.names.size(); ++i) {
             if (e.names[i] == "j_LFoot") feet[0] = static_cast<int>(i);
@@ -1378,6 +1382,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             const std::string clip = scene->mAnimations[a]->mName.C_Str();
             if (e.distanceCurves.contains(clip) || (!clip.starts_with("atlas_moveCoreWalk") &&
                 !clip.starts_with("atlas_moveCoreRun") && !clip.starts_with("atlas_moveCoreSprint"))) continue;
+            if (!measured && !mc2ground::contactCurveAllowed(path, clip)) continue;
             const auto duration = clipDurationSec(scene, clip);
             if (!duration || !(*duration > 0)) continue;
             const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
@@ -1576,8 +1581,11 @@ void groundActorPose(const ImportedAnimEntry& e, const ActorAnimState& s,
         }
         const bool locking = allowLock && s.locomotion && track && !track->feet.empty();
         if (locking) {
-            targets = track->sample(s.clipTimeSec / s.durationSec);
-            rotations = track->sampleRotations(s.clipTimeSec / s.durationSec);
+            const float phase = s.clipTimeSec / s.durationSec;
+            targets = track->sample(phase);
+            rotations = track->sampleRotations(phase);
+            // Planted feet stay where they touched down in the WORLD while the body yaws; curves are in source metres.
+            track->unturn(targets, rotations, phase, s.groundSpeed > 1.0f && e.scale > 0.0f ? s.turnRate / (s.groundSpeed * e.scale) : 0.0f);
             const float weight = s.previousClip.empty() ? 1.0f : std::clamp(s.fadeTimeSec /
                 mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f);
             for (int side = 0; side < 2; ++side) {
@@ -1669,11 +1677,12 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     audit.last = now;
                     if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
                         const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
-                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
+                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f} turn_deg_s={:.1f} speed={:.1f}\n",
                             destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
                             mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate,
                             draw.clipTimeSec / draw.durationSec, audit.contact[0], audit.contact[1],
-                            audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm);
+                            audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm,
+                            draw.turnRate, draw.groundSpeed);
                         audit.report = now; audit.velocity = {}; audit.stance = {};
                     }
                 }
@@ -1882,6 +1891,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         }
         s.prevPx = motion.px; s.prevPy = motion.py; s.prevPz = motion.pz;
         s.prevHeading = motion.legHeadingDeg; s.havePrev = true;
+        s.turnRate = turnRate; s.groundSpeed = speed;
         const bool standing = (motion.gestureId != 4 && motion.gestureId != 7 &&
                                motion.gestureId != 9 && motion.gestureId != 20);
         s.turnStreak = (standing && speed < 1.0f && fabsf(turnRate) > 12.0f) ? (s.turnStreak + 1) : 0;

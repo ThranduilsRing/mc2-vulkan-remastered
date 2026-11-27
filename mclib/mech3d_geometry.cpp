@@ -10,9 +10,13 @@
 #include "terrain_runtime.h"
 #include "../RenderCore/axis_convert.h"
 #include <format>
+#include <array>
+#include <chrono>
+#include <map>
 #include "mover_lamps.h"
 #include "mech_death_policy.h"
 #include "foot_grounding.h"
+#include "mech_import_scale.h"
 #include "../code/job_system.h"
 
 namespace {
@@ -31,6 +35,43 @@ float surfaceUnder (void* ctx, const float modelXyz[3])
 	const glm::vec3 at(-world.x, world.z, world.y);   // render space -> MC2 space, as GetTransformedNodePosition
 	return mc2foot::follow(TerrainRuntime::sampleVisualHeight(at) - TerrainRuntime::sampleVisualHeight(frame.root),
 		mc2foot::reach(std::hypot(at.x - frame.root.x, at.y - frame.root.y)));
+}
+// glide-runtime-1: planted-foot drift of a node-animated (stock) mech, diag only (MECH_STRIDE tag). A foot is planted
+// while it rides within a tenth of the height range this audit has seen for the current gesture: that memory is the
+// audit's, never the pose's.
+struct StockDrift {
+	std::array<glm::vec3, 2> previous{};
+	std::array<bool, 2> contact{};
+	std::array<float, 2> low{1e30f, 1e30f}, high{-1e30f, -1e30f}, velocity{}, stance{};
+	std::chrono::steady_clock::time_point last{}, report{};
+	long gesture = -1;
+};
+std::map<const void*, StockDrift> s_stockDrift;
+void stockFootDrift(const void* actor, const char* chassis, long gesture, float frame, glm::vec3 root, const glm::vec3 (&foot)[2]) {
+	auto& audit = s_stockDrift[actor];
+	if (audit.gesture != gesture) { audit = StockDrift{}; audit.gesture = gesture; }
+	const auto now = std::chrono::steady_clock::now();
+	const float dt = std::chrono::duration<float>(now - audit.last).count();
+	if (dt > 0 && dt < .5f) {
+		for (int side = 0; side < 2; ++side) {
+			const float h = foot[side].z - root.z;
+			audit.low[side] = std::min(audit.low[side], h); audit.high[side] = std::max(audit.high[side], h);
+			const bool planted = h <= audit.low[side] + .1f * (audit.high[side] - audit.low[side]);
+			if (planted && audit.contact[side]) {
+				const float step = glm::length(foot[side] - audit.previous[side]);
+				audit.velocity[side] = std::max(audit.velocity[side], step / dt);
+				audit.stance[side] += step;
+			} else if (!planted) audit.stance[side] = 0;
+			audit.previous[side] = foot[side]; audit.contact[side] = planted;
+		}
+	}
+	audit.last = now;
+	if (std::chrono::duration<float>(now - audit.report).count() < 1) return;
+	const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
+	mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} stock=1 gesture={} frame={:.1f} lock=0 contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
+		actor, chassis, gesture, frame, audit.contact[0], audit.contact[1],
+		audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm);
+	audit.report = now; audit.velocity = {};
 }
 }
 
@@ -593,6 +634,13 @@ void Mech3DAppearance::updateGeometry (void)
 		// The GPU mech batcher reads the node matrices only (vertex transform and lighting run in its shaders).
 		mechShape->TransformMultiShape_HierarchyOnly(&xlatPosition, &qRotation);
 		} // end BodyXform zone
+		// glide-runtime-1: stock mechs have no contact curve, so measure their planted feet directly.
+		const long gesture = unitAnim().currentGestureId;
+		if (!imported && (gesture == 4 || gesture == 7 || gesture == 9) && mechType->numFootNodes >= 2 &&
+			mc2_diag::tagRequested("MECH_STRIDE")) {
+			const glm::vec3 foot[2] = {getNodePosition(mechType->getTotalNodes() - 1), getNodePosition(mechType->getTotalNodes() - 2)};
+			stockFootDrift(this, mechType->name, gesture, unitAnim().currentFrame, position, foot);
+		}
 	}
 
 	if (visible && (sensorLevel > 4) && !InEditor && useNonWeaponEffects)
