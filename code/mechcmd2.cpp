@@ -14,6 +14,10 @@
 #include "net/user_paths.h"
 #include "startup_preload.h"
 #include "render_resource_owners.h"
+#include "vfs.h"
+
+// Packed lossless textures are served to the legacy TGA / PNG readers as rebuilt bytes (mclib/ktx2_legacy.cpp).
+static const bool s_legacyKtx2Registered = (mc2::vfs::setLegacyKtx2Converter(&mc2::vfs::legacyBytesFromKtx2), true);
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "mc2fmt.h"
