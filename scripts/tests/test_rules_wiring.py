@@ -146,3 +146,11 @@ def test_shared_launch_and_separate_defaults():
     page = _text("data/defs/ui/packages/default/game/mcl_gamerules.fit")
     assert 'visibleText = "ACCEPT"' not in page
     assert page.count('visibleText = "LAUNCH"') == 1
+
+    def rect_at(text):
+        return tuple(int(v) for v in re.match(r'(\d+),(\d+),(\d+),(\d+)"', text).groups())
+
+    panel = rect_at(page.split('rect = "', 1)[1])
+    launch = rect_at(page.split('visibleText = "LAUNCH"', 1)[0].rsplit('rect = "', 1)[1])
+    assert 'modsPanel.moveTo(kMountX + 640, kMountY)' in dialog
+    assert launch[0] == panel[0] and launch[0] + launch[2] == panel[0] + 640 + panel[2]
