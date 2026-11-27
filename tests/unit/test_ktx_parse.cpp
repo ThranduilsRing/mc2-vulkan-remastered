@@ -348,3 +348,36 @@ TEST_CASE("ktxStackBc7Layers: level-major layout, authored chain kept, mismatche
     CHECK_FALSE(RenderCore::ktxStackBc7Layers(srgb));
     CHECK_FALSE(RenderCore::ktxStackBc7Layers({}));
 }
+
+// The packed-asset format (tools/assets/pack_assets.py): lossless RGBA8, Zstd supercompression, one frame per level.
+TEST_CASE("ktx2: a Zstd-supercompressed RGBA8 chain decodes to exactly its source texels") {
+    // Zstd frames holding one raw block: magic, single-segment descriptor, content size, block header (last, raw, size).
+    auto frame = [](const std::vector<uint8_t>& raw) {
+        std::vector<uint8_t> f = {0x28, 0xB5, 0x2F, 0xFD, 0x20, (uint8_t)raw.size(), (uint8_t)((raw.size() << 3) | 1), 0, 0};
+        f.insert(f.end(), raw.begin(), raw.end());
+        return f;
+    };
+    std::vector<uint8_t> level0(16), level1 = {9, 8, 7, 6};   // 2x2 and 1x1 RGBA
+    for (size_t i = 0; i < level0.size(); ++i) level0[i] = (uint8_t)(i * 13 + 1);
+    const auto f0 = frame(level0), f1 = frame(level1);
+    const size_t dataAt = 80 + 2 * 24;
+    auto file = makeKtx2(43, 2, 2, 0);
+    file.resize(dataAt + f0.size() + f1.size());
+    putU32(file, 40, 2);   // levels
+    putU32(file, 44, 2);   // Zstd supercompression
+    putU64(file, 80, dataAt);              putU64(file, 88, f0.size()); putU64(file, 96, level0.size());
+    putU64(file, 104, dataAt + f0.size()); putU64(file, 112, f1.size()); putU64(file, 120, level1.size());
+    std::memcpy(file.data() + dataAt, f0.data(), f0.size());
+    std::memcpy(file.data() + dataAt + f0.size(), f1.data(), f1.size());
+    const auto r = parse(file.data(), file.size());
+    REQUIRE(r.image);
+    CHECK(r.image->isSrgb);
+    CHECK(r.image->mipCount == 2);
+    CHECK_FALSE(r.image->isCompressed);
+    CHECK(std::equal(level0.begin(), level0.end(), r.image->pixels.begin()));
+    CHECK(std::equal(level1.begin(), level1.end(), r.image->pixels.begin() + (ptrdiff_t)r.image->mipByteOffsets[1]));
+
+    auto lying = file;   // a declared uncompressed length that the frame does not decode to is rejected
+    putU64(lying, 96, 20);
+    CHECK_FALSE(parse(lying.data(), lying.size()).image);
+}

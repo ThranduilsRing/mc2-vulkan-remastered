@@ -309,6 +309,47 @@ void buildLocked()
 			mc2::fmt::print_out("[VFS] mount pak name=paks/stock.mc2pak files={} eligible={}\n", pak->entries().size() - 1, count);
 		}
 	}
+	// Packed overrides (tools/assets/pack_assets.py): paks/loose.mc2pak replaces the loose data/ tree and each active mod's
+	// mod.mc2pak replaces its loose data/. They keep the loose / mod rung of the chain, so precedence is unchanged.
+	{
+		auto modRank = [](const std::string& id) {
+			const auto pr = internal::modPriority().find(id.substr(0, id.rfind("#scratch")));
+			return pr == internal::modPriority().end() ? 0 : pr->second;
+		};
+		auto mountPack = [&](const std::string& file, Provider prov, const std::string& mount) {
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(file, ec)) return;
+			auto pak = std::make_shared<PakZip>(file);
+			if (!pak->valid()) {
+				mc2::fmt::print_out("[PAK] rejected {}: not a valid pack\n", mc2::fmt::safe(file.c_str()));
+				return;
+			}
+			size_t count = 0;
+			for (const auto& [k, pe] : pak->entries()) {
+				if (k == "mc2pak.json" || k == "mc2pak.aliases") continue;
+				auto& chain = ix.entries[k];
+				auto pos = chain.begin();
+				for (; pos != chain.end(); ++pos) {
+					if (prov == Provider::Loose ? pos->provider > Provider::Loose
+					                            : (pos->provider > Provider::Mod || (pos->provider == Provider::Mod && modRank(pos->mountName) > modRank(mount))))
+						break;
+				}
+				Entry e; e.key = k; e.provider = prov; e.mountName = mount;
+				e.name = k.substr(k.find_last_of('/') + 1); e.pak = pak;
+				chain.insert(pos, std::move(e)); ++count;
+			}
+			++mounts;
+			mc2::fmt::print_out("[VFS] mount pack name={} files={}\n", mc2::fmt::safe(file.c_str()), count);
+		};
+		mountPack("paks/loose.mc2pak", Provider::Loose, "loose");
+		if (!internal::modsAbsRoot().empty())
+			for (const auto& idPriority : internal::modPriority())
+				if (idPriority.first.find('#') == std::string::npos) mountPack(internal::modsAbsRoot() + idPriority.first + "/mod.mc2pak", Provider::Mod, idPriority.first);
+		for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
+			chain[i].source.authorityRank = static_cast<unsigned>(i);
+			chain[i].shadowed = static_cast<unsigned>(chain.size() - i - 1);
+		}
+	}
 	// A campaign mod that ships data/campaign/campaign.fit wins that key, which hid the stock campaign from the
 	// campaign list. Keep the stock one reachable under its own key: the chain minus the mod entries. The copies
 	// keep the real key (FST and pak members are found by it); only the leaf name differs.
@@ -686,7 +727,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 		const std::vector<Entry> chain = candidates(path);
 		for (size_t i = 0; i < chain.size() && !done; ++i) {
 			const Entry& e = chain[i];
-			if (e.provider == Provider::Pak) {
+			if (e.provider == Provider::Pak || e.pak) {
 				if (probeOnly && e.pak->find(e.key)) { r.layer = r.owner = "pak"; done = true; continue; }
 				if (const auto* pe = e.pak->find(e.key)) r.pakBytes = e.pak->read(*pe);
 				if (r.pakBytes) { r.layer = r.owner = "pak"; done = true; }
