@@ -679,7 +679,9 @@ class gosRenderer {
         OverlayBatch_ terrainOverlayBatch_;
         OverlayBatch_ decalBatch_;
 
-        uint64_t timeStart_ = 0;          // shared epoch for all time-animated shaders
+        // Shared epoch for all time-animated shaders. Must be the process start: wall time since 1970 (1.7e9 s) does not fit a float32
+        // clock (128 s steps), which froze the waves and quantized every wave phase into flat facets and dots.
+        uint64_t timeStart_ = timing::get_wall_time_ms();
 
         void pushToOverlayBatch_(OverlayBatch_& b, const WorldOverlayVert* v3, unsigned int texHandle);
 };
