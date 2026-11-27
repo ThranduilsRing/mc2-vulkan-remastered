@@ -421,6 +421,7 @@ def gate(root, strict=False):
     offenders = []
     for p, rel in walk(root):
         low = rel.lower()
+        ext = p.suffix.lower()
         if not low.startswith(('data/', 'mods/')):
             continue
         if low.startswith('mods/'):
