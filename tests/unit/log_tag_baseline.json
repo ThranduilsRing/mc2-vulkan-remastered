@@ -5057,6 +5057,15 @@
    "count": 1
   },
   {
+   "tag": "INPUT_SCRIPT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "skip_lines"
+   ],
+   "count": 1
+  },
+  {
    "tag": "INSTR",
    "ver": 1,
    "stream": "buffer",
@@ -8113,6 +8122,13 @@
     "mailbox_depth"
    ],
    "count": 1
+  },
+  {
+   "tag": "PRESENT_WAIT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 2
   },
   {
    "tag": "PREVIEW",
@@ -14136,6 +14152,7 @@
   "BRAIN_POLICY",
   "BUILD_FINGERPRINT",
   "CAMERA_PARK",
+  "CAMPAIGN_PICKER",
   "COMMAND_REPLAY",
   "CONFIG",
   "CONTENT",
@@ -14170,6 +14187,7 @@
   "GPU_SPIKE_ADVISORY",
   "GRAVEYARD",
   "HEARTBEAT",
+  "HITCH",
   "HOST_INFRA_ROWS",
   "INSTR",
   "ISO_DEPLOY",
