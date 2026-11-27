@@ -1576,9 +1576,8 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
             targets = track->sample(phase);
             rotations = track->sampleRotations(phase);
             // Planted feet stay where they touched down in the WORLD while the body yaws. Curves are in source units, so
-            // degrees of yaw per unit of travel = turn rate over ground speed in source units a second. MC2 heading grows
-            // clockwise seen from above; the clip frame's positive yaw about its up axis is the other way.
-            const float kappa = s.groundSpeed > 1.0f && e.scale > 0.0f ? -s.turnRate * e.scale / s.groundSpeed : 0.0f;
+            // kappa (degrees of yaw per unit of travel) is turn rate over ground speed in source units a second.
+            const float kappa = s.groundSpeed > 1.0f && e.scale > 0.0f ? s.turnRate * e.scale / s.groundSpeed : 0.0f;
             track->unturn(targets, rotations, phase, kappa, s.anchorYaw, s.anchorTurn);
             const float weight = s.previousClip.empty() ? 1.0f : std::clamp(s.fadeTimeSec /
                 mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f);
@@ -1893,6 +1892,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             while (dh > 180.0f) dh -= 360.0f;
             while (dh < -180.0f) dh += 360.0f;
             turnRate = dh / dt;
+            // The frame's yaw is the body's turn since touchdown, turned back into the body (hence minus).
             headingStep = -dh;
         }
         s.prevPx = motion.px; s.prevPy = motion.py; s.prevPz = motion.pz;
