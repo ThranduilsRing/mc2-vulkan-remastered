@@ -86,7 +86,8 @@ inline DistanceCurve footTravelCurve(const std::vector<std::array<Point, 2>>& fe
             if (delta > 0 && lo[k] + .25f * band < mid && mid < lo[k] + .75f * band) { planted += delta; ++contacts; }
         }
         const float step = contacts ? planted / contacts : travel;
-        curve.distance.push_back(curve.distance.back() + std::max(step, 1e-5f * std::max(1.0f, curve.distance.back())));
+        const float least = 1e-5f * (curve.distance.back() > 1.0f ? curve.distance.back() : 1.0f);
+        curve.distance.push_back(curve.distance.back() + (step > least ? step : least));
     }
     return curve;
 }
