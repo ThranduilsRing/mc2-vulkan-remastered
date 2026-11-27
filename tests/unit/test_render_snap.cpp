@@ -3,6 +3,64 @@
 #include "doctest.h"
 #include "render_snap.h"
 
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace {
+
+std::string readRepoFile(const char* relPath) {
+    std::ifstream in(std::string(MC2_REPO_ROOT) + "/" + relPath, std::ios::binary);
+    REQUIRE_MESSAGE(in.good(), "cannot open " << relPath);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// A mover ticked at 30 Hz and presented at `fps`, moving `speed` px/s. The tick's push re-poses it at the tick
+// position, the pose blends it, the bounds read `position`. Worst deviation of the selection rect from the drawn
+// mover, in px beyond the continuous per-frame step. `boundsFirst` bounds after the push and before the blend.
+double worstRectDeviation(double fps, double speed, bool boundsFirst) {
+    const double tick = 1.0 / 30.0;
+    double bank = 0.0, from = 0.0, to = 0.0, position = 0.0, drawn = 0.0, rect = 0.0, worst = 0.0;
+    const auto push = [&](bool ticked) { if (ticked) position = to; };
+    const auto pose = [&] { position = from + (to - from) * (bank / tick); drawn = position; };
+    const auto bounds = [&] { rect = position; };
+    for (double t = 0.0; t < 3.0; t += 1.0 / fps) {
+        bank += 1.0 / fps;
+        const bool ticked = bank >= tick;
+        if (ticked) { bank -= tick; from = to; to += speed * tick; }
+        const double previous = rect;
+        if (boundsFirst) { push(ticked); bounds(); pose(); } else { push(ticked); pose(); bounds(); }
+        worst = std::max({worst, std::abs(rect - drawn), std::abs(rect - previous) - speed / fps});
+    }
+    return worst;
+}
+}
+
+TEST_CASE("render snap: mover presentation applies the blended pose before recalcBounds")
+{
+    const std::string source = readRepoFile("code/objmgr_misc.cpp");
+    for (const char* loop : {"GameLogic.Presentation.Mechs", "GameLogic.Presentation.Vehicles"}) {
+        const auto start = source.find(loop);
+        REQUIRE(start != std::string::npos);
+        const auto pose = source.find("setObjectParameters(", start);
+        const auto bounds = source.find("recalcBounds()", start);
+        REQUIRE(pose != std::string::npos);
+        REQUIRE(bounds != std::string::npos);
+        CHECK(pose < bounds);
+    }
+}
+
+TEST_CASE("render snap: a rect bounded from the presented pose tracks it within 1 px across ticks")
+{
+    for (double fps : {165.0, 90.0, 60.0, 45.0})
+        CHECK(worstRectDeviation(fps, 90.0, false) <= 1.0);
+    CHECK(worstRectDeviation(165.0, 90.0, true) > 1.0);
+}
+
 TEST_CASE("render snap: effect anchor lifts on mc2 z only and the input is untouched")
 {
     const glm::vec3 sim(10.0f, 20.0f, 30.0f);
