@@ -244,6 +244,13 @@ def levels_of_ktx2(data):
 
 def convert_one(args):
     """('src'|'ktx2', source path, dest path) -> (sha256 of every decoded level, sha256 of the new ktx2, bytes), or None to keep as is."""
+    try:
+        return _convert(args)
+    except Exception as e:   # an undecodable source (truncated file) stays as it is and is reported by the gate
+        print(f'SKIP {args[1]}: {e}', flush=True)
+        return None
+
+def _convert(args):
     kind, src, dst = args
     if kind == 'src':
         levels, srgb = mip_chain(decode_rgba8(src)), False
