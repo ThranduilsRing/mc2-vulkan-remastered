@@ -132,14 +132,15 @@ struct PlantTrack {
     std::vector<std::array<glm::quat, 2>> rotations;
     float direction = 1.0f;            // +1 forward clips, -1 reverse
     std::vector<float> turn;           // per frame: travel (model units) back to that frame's stance anchor, blended over swing
-    // World lock through a turn. Since the frame's stance anchor the body yawed while it travelled turn[frame] (model
-    // units) back to that anchor: at a held rate (kappa = degrees of yaw per model unit of travel) by kappa * turn[frame],
-    // so the anchor sits turned back by that angle and the travel since is the chord. In a foot's stance that angle is
-    // the one measured since its anchor (stanceYaw, see advanceAnchorYaw): a one-tick heading step is not held as if it
-    // had lasted the stance. Through the swing the foot passes from the frame of the stance it left to that of the next.
-    // A function of the clip phase and the body's yaw since the anchors only: no previous-frame foot position.
+    // World lock through a turn. A stance's foot landed where the clip put it at touchdown: feet[frame] - travel, travel
+    // being the clip's travel (model units, along its direction) since that touchdown (stanceTurn). The body yawed
+    // since by `degrees` (stanceYaw, see advanceAnchorYaw), so the place it landed sits turned back by that angle in the
+    // body's frame and the travel since is the chord: a one-tick heading step is neither held as a rate for the rest of
+    // the stance nor forgotten. kappa (degrees of yaw per model unit of travel, the rate of this tick) only spreads a
+    // turn between the two samples that bracket the phase.
+    // A function of the clip phase and the body's yaw since each touchdown only: no previous-frame foot position.
     void unturn(std::array<glm::vec3, 2>& targets, std::array<glm::quat, 2>& yaws, float phase, float kappa,
-                const std::array<float, 2>& stanceYaw) const {
+                const std::array<float, 2>& stanceYaw, const std::array<float, 2>& stanceTurn) const {
         if (turn.empty()) return;
         const size_t n = feet.size();
         const float f = (phase - std::floor(phase)) * n;
@@ -153,15 +154,15 @@ struct PlantTrack {
         std::array<std::array<glm::quat, 2>, 2> back;
         for (int k = 0; k < 2; ++k) {
             const size_t frame = k ? j : i;
-            const glm::vec3 travel(0.0f, 0.0f, direction * turn[frame]);
             for (int side = 0; side < 2; ++side) {
+                const glm::vec3 travel(0.0f, 0.0f, direction * (turn[frame] - stanceTurn[side]));
+                // A stance keeps the frame of its touchdown; through the swing the foot passes back to the clip's own frame.
                 float degrees = stanceYaw[side];
                 if (!contact.empty() && !contact[frame][side]) {
                     int since = 0, until = 0;
                     while (since < static_cast<int>(n) && !contact[(static_cast<int>(frame) - since + static_cast<int>(n)) % static_cast<int>(n)][side]) ++since;
                     while (until < static_cast<int>(n) && !contact[(frame + until) % n][side]) ++until;
-                    const float w = static_cast<float>(since - 1) / std::max(1, since + until - 2);
-                    degrees = degrees * (1 - w) + kappa * turn[frame] * w;
+                    degrees *= static_cast<float>(until - 1) / std::max(1, since + until - 2);
                 } else degrees += kappa * (turn[frame] - turnNow);
                 const float yaw = degrees * (3.14159265f / 180.0f);
                 const float chord = std::abs(yaw) < 1e-3f ? 1.0f : std::sin(yaw * .5f) / (yaw * .5f);
@@ -191,17 +192,18 @@ struct PlantTrack {
     }
 };
 
-// Per foot, the body's yaw since its stance anchor (degrees, unturn's kappa sign) and whether that foot is in a stance.
-// A touchdown starts from the rate of that tick (kappa * travel back to the anchor); every later tick adds the heading
-// the body actually turned, so the stance keeps the frame it was planted in when the rate changes.
-inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<bool, 2>& down, const PlantTrack& track,
-                             float phase, float kappa, float headingStep) {
+// Per foot, the body's yaw since it touched down (degrees, unturn's kappa sign), the clip's turn[] at that touchdown
+// and whether that foot is in a stance. A touchdown starts from zero and every later tick adds the heading the body
+// actually turned: the stance keeps the frame the foot landed in, whatever the rate was or becomes.
+inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<float, 2>& touchdown, std::array<bool, 2>& down,
+                             const PlantTrack& track, float phase, float headingStep) {
     if (track.contact.empty()) return;
     const size_t n = track.contact.size();
     const size_t f = static_cast<size_t>((phase - std::floor(phase)) * n) % n;
     for (int side = 0; side < 2; ++side) {
         const bool stance = track.contact[f][side] && track.contact[(f + 1) % n][side];
-        yaw[side] = stance && !down[side] ? kappa * track.turn[f] : yaw[side] + headingStep;
+        if (stance && !down[side]) { yaw[side] = 0.0f; touchdown[side] = track.turn[f]; }
+        else yaw[side] += headingStep;
         down[side] = stance;
     }
 }
