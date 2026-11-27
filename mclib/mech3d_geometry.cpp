@@ -13,6 +13,7 @@
 #include <array>
 #include <chrono>
 #include <map>
+#include <string_view>
 #include "mover_lamps.h"
 #include "mech_death_policy.h"
 #include "foot_grounding.h"
@@ -47,7 +48,8 @@ struct StockDrift {
 	long gesture = -1;
 };
 std::map<const void*, StockDrift> s_stockDrift;
-void stockFootDrift(const void* actor, const char* chassis, long gesture, float frame, glm::vec3 root, const glm::vec3 (&foot)[2]) {
+void stockFootDrift(const void* actor, std::string_view chassis, long gesture, float frame, glm::vec3 root, const glm::vec3 (&foot)[2]) {
+	if (!mc2_diag::tagRequested("MECH_STRIDE")) return;
 	auto& audit = s_stockDrift[actor];
 	if (audit.gesture != gesture) { audit = StockDrift{}; audit.gesture = gesture; }
 	const auto now = std::chrono::steady_clock::now();
