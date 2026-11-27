@@ -174,6 +174,7 @@ public:
     uint32_t lastLedgerLive = ~0u;
     uint32_t moverProbe = 0;                        // MC2_VK_RT_SELFTEST: 0 pending, 1 victim despawned, 2 done
     uint32_t moverTlasFailed = 0;                   // frame TLAS build failures (first three logged)
+    uint64_t moverTlasFrame = ~0ull;
     uint64_t moverProbeFrame = 0;
     uint32_t victimKey = 0, victimIndex = 0;
     float victimAnchor[3] = {};
@@ -896,16 +897,28 @@ void logMoverLedger(const VulkanContext& ctx, State& s, uint64_t frame, uint32_t
 
 }  // namespace
 
+bool sunMoversDemanded() {
+    const auto* ctx = rayContext();
+    return ctx && ctx->rt().rayQuery && mc2::options::current().rtSunShadows;
+}
+
 bool demanded() {
     const auto* ctx = rayContext();
-    setConsumer(Consumer::SunShadows, ctx && ctx->rt().rayQuery && mc2::options::current().rtSunShadows);
+    setConsumer(Consumer::SunShadows, sunMoversDemanded());
     return consumers().needed(ctx != nullptr);
 }
 
 VkAccelerationStructureKHR_T* sunShadowTlas() {
     VulkanContext* ctx = rayContext();
     if (!ctx || !ctx->rt().rayQuery || !mc2::options::current().rtSunShadows || !State::exists()) return nullptr;
-    return State::instance().tlas.get();
+    State& s = State::instance();
+    return (s.moverTlas ? s.moverTlas : s.tlas).get();
+}
+
+bool sunMoversReady() {
+    if (!State::exists()) return false;
+    const State& s = State::instance();
+    return s.moverTlas && !s.moverTlasDirty && s.moverTlasFrame == mc2vk::getOrCreateEngineVulkanContext().frameContext().frame;
 }
 
 void setConsumer(Consumer consumer, bool registered) {
@@ -1307,7 +1320,7 @@ void invalidateProps() {
 
 void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos) {
     if (!demanded()) return;
-    if ((consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0) return;
+    if ((consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::SunShadows))) == 0) return;
     VulkanContext* ctx = rayContext();
     if (!ctx || cb == nullptr) return;
     if (geos.empty() && !State::exists()) return;
@@ -1322,6 +1335,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
 
     // The self-test reads the TLAS published by an earlier frame, before this frame records its replacement.
     probeMovers(*ctx, s, frame);
+    // The first call of a frame records (the shadow island, ahead of every receiver); the mech island's call of the same frame has nothing to add.
+    if (s.moverTlas && !s.moverTlasDirty && s.moverTlasFrame == frame) return;
 
     // Group this frame's runs by actor (stable: the run order is the actor's geometry order).
     std::vector<size_t> order(geos.size());
@@ -1493,6 +1508,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
                   instBase, s.moverTlas ? s.moverTlas.size() : 0, s.moverScratch.capacity());
     if (!ok && s.moverTlas) ctx->retire(std::move(s.moverTlas));   // never leave a TLAS whose build was not recorded this frame
     s.moverTlasDirty = !ok;
+    if (ok) s.moverTlasFrame = frame;
     s.moverScratch.retireStale(*ctx);
     logMoverLedger(*ctx, s, frame, ok ? count : 0);
 }

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
 #include <map>
 
 namespace mc2vk::rt::scene {
@@ -35,6 +36,19 @@ void stuffToWorld(const float in[3], float out[3]) {
     out[0] = -x;
     out[1] = z;
     out[2] = y;
+}
+
+bool moverAnchor(const void* instances64, const void* bones64, uint32_t instanceCount, uint32_t boneCount, uint32_t i, float out[3]) {
+    if (!instances64 || !bones64 || i >= instanceCount) return false;
+    const auto* inst = static_cast<const uint8_t*>(instances64);
+    const auto* bones = static_cast<const uint8_t*>(bones64);
+    uint32_t baseBone = 0;
+    std::memcpy(&baseBone, inst + static_cast<size_t>(i) * 64 + 4, sizeof(baseBone));
+    if (baseBone >= boneCount) return false;
+    float t[3];
+    std::memcpy(t, bones + static_cast<size_t>(baseBone) * 64 + 12 * sizeof(float), sizeof(t));
+    stuffToWorld(t, out);
+    return true;
 }
 
 std::vector<Record> buildRecords(std::span<const PropPlacement> props, uint32_t terrainChunks, uint32_t* dropped) {

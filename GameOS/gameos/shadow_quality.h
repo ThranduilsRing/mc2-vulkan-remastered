@@ -14,6 +14,7 @@ struct ShadowQuality {
 constexpr ShadowQuality qualityForLevel(int level) {
     if (level==0) return {0,4096,2048,2048,1.0f};
     if (level==1) return {1,8192,4096,4096,2.0f};
+    // High. Mech shadows are ray traced on RT devices (vk_rt_scene movers): the raster mover map is the non-RT fallback at 4096.
     return {2,12288,4096,4096,1.5f};
 }
 constexpr ShadowQuality qualityForLimit(int level, int limit) {
