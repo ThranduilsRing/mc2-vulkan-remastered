@@ -98,7 +98,8 @@ void Camera::zoomValue (float value)
 		cameraAltitudeDesired = cameraAltitude;
 		cameraAltitude = std::max(cameraAltitude, AltitudeMinimum);
 			
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
 		newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 	}
@@ -140,7 +141,8 @@ void Camera::ZoomOut (float amount)
 	}
 	else
 	{
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
 		// Proportional zoom: strip scaleFactor bake-in, step = % of remaining range.
 		// Momentum boosts fast scrolling up to ~2.5x; slow scroll stays at 1x.
@@ -165,7 +167,9 @@ void Camera::ZoomNormal (void)
 	else
 	{
 		camera_fov = DefaultFov;
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		cosHalfFOV = cos(camera_fov * DEGREES_TO_RADS);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 		cameraAltitude = AltitudeDefault;
 		cameraAltitudeDesired = cameraAltitude;
  		
@@ -185,7 +189,9 @@ void Camera::ZoomMin (void)
 	else
 	{
 		camera_fov = DefaultFov;
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		cosHalfFOV = cos(camera_fov * DEGREES_TO_RADS);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 		cameraAltitude = testMax;
 		cameraAltitudeDesired = cameraAltitude;
  		
@@ -205,10 +211,12 @@ void Camera::ZoomDefault (void)
 	else
 	{
 		camera_fov = DefaultFov;
+		cosHalfFOV = cos(camera_fov * DEGREES_TO_RADS);
 		cameraAltitude = AltitudeDefault;
 		cameraAltitudeDesired = cameraAltitude;
 		
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
 		newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 	}
@@ -226,10 +234,12 @@ void Camera::ZoomTight (void)
 	else
 	{
 		camera_fov = DefaultFov;
+		cosHalfFOV = cos(camera_fov * DEGREES_TO_RADS);
 		cameraAltitude = AltitudeTight;
 		cameraAltitudeDesired = cameraAltitude;
 		
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
 		newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 	}
@@ -247,10 +257,12 @@ void Camera::ZoomMax (void)
 	else
 	{
 		camera_fov = DefaultFov;
+		cosHalfFOV = cos(camera_fov * DEGREES_TO_RADS);
 		cameraAltitude = AltitudeMinimum;
 		cameraAltitudeDesired = cameraAltitude;
 		
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
 		newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 	}

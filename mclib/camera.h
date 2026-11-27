@@ -46,9 +46,6 @@
 #include<stuff/stuff.hpp>
 #include "math/mc2_math.h"
 #include<float.h>   // FLT_MAX for trueSignedRhw sentinel
-#include "camera_frustum_math.h"
-extern float FOVMin;
-extern float FOVMax;
 #include<cmath>     // isfinite for MC2_PROJECTZ_FINITE_CHECK invariant
 #include<cstdlib>
 
@@ -1693,19 +1690,9 @@ class Camera
 			forceMovieEnd = true;
 		}
 		
-		static float altitudeMaxForAngle(float angle)
-		{
-			return camera_frustum_math::altitudeMaxForAngle(angle, MIN_PERSPECTIVE, MAX_PERSPECTIVE, AltitudeMaximumLo, AltitudeMaximumHi);
-		}
-
-		bool sphereInViewCone(float cosine, float radius, float distance) const
-		{
-			return camera_frustum_math::sphereInCone(cosine, cosHalfFOV, radius, distance);
-		}
-
 		void setFieldOfView (float fov)
 		{
-			camera_fov = std::clamp(fov, FOVMin, FOVMax);
+			camera_fov = fov;
 		}
 
 		float getFieldOfView (void)
@@ -1715,7 +1702,7 @@ class Camera
 		
 		void setFieldOfViewGoal (float fov, float time)
 		{
-			goalFOV = std::clamp(fov, FOVMin, FOVMax);
+			goalFOV = fov;
 			goalFOVTime = time;
 		}
 		
@@ -1765,10 +1752,9 @@ class Camera
 		
 			cameraAltitude = rot.z;
 			cameraAltitude = std::max(cameraAltitude, AltitudeMinimum);
-			cameraAltitudeDesired = cameraAltitude;
-			altitudeVelocity = 0.0f;
 					
-			float testMax = altitudeMaxForAngle(projectionAngle);
+			float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+			float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 		
 			newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 		}
