@@ -19,6 +19,9 @@
 #include "vk_surface_format.h"
 #include "imgui.h"
 
+#include "present_thread_wait.h"
+#include "../../mclib/sim_overlap.h"
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -80,6 +83,10 @@ struct EnginePresentVk::Impl {
     bool frameFinished = false;
     uint32_t captureFrame = 0, captureFireFrame = 0;
     VkResult lastWsiResult = VK_SUCCESS;
+    // vkQueuePresentKHR runs on its own bounded thread: a driver that parks the call (occluded/ghosted/transitioning window) drops frames
+    // instead of parking the present worker and main. wsiResult carries the result of a call that returned after its bound.
+    present_thread::detail::BoundedCall wsiPresent{[] { mc2::overlap::registerThread(mc2::overlap::Owner::Present); }};
+    std::shared_ptr<std::atomic<int>> wsiResult = std::make_shared<std::atomic<int>>(VK_SUCCESS);
     // Shadow debug joins the tail after the composite.
     VkImageView     pendingShadowDebugView = VK_NULL_HANDLE;
     int             pendingShadowDebugLayer = 0;

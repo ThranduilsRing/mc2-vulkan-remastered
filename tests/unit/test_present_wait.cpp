@@ -253,3 +253,36 @@ TEST_CASE("present acquire: bounded timeout and cumulative drop reports survive 
     }
     CHECK(reports == 5);
 }
+
+// Trigger paths: GameOS/gameos/present_thread_wait.h, engine_present_vk.cpp.
+TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the bound, refuses new calls, and recovers") {
+    std::atomic<bool> release = false;
+    std::atomic<int> inits = 0, ran = 0;
+    d::BoundedCall call([&] { ++inits; });
+    CHECK(call.run([&] { ++ran; }, 1s) == d::BoundedCall::Result::Done);
+    CHECK(ran == 1);
+    const auto t0 = d::Clock::now();
+    CHECK(call.run([&] { while (!release.load()) std::this_thread::yield(); ++ran; }, 50ms) == d::BoundedCall::Result::Pending);
+    CHECK(d::Clock::now() - t0 < 1s);                  // the caller is back at the bound, not when the driver returns
+    CHECK(call.busy());
+    CHECK(call.run([&] { ++ran; }, 50ms) == d::BoundedCall::Result::Busy);   // frame dropped: the job never started
+    CHECK(!call.waitIdle(20ms));
+    release = true;                                      // focus regained: the driver returns the call
+    CHECK(call.waitIdle(2s));
+    CHECK(ran == 2);
+    CHECK(call.run([&] { ++ran; }, 1s) == d::BoundedCall::Result::Done);
+    CHECK(ran == 3);
+    CHECK(inits == 1);
+}
+
+TEST_CASE("bounded WSI call: destroying it while the driver still holds the call does not block") {
+    auto release = std::make_shared<std::atomic<bool>>(false);
+    const auto t0 = d::Clock::now();
+    {
+        d::BoundedCall call;
+        CHECK(call.run([release] { while (!release->load()) std::this_thread::sleep_for(1ms); }, 20ms) == d::BoundedCall::Result::Pending);
+    }
+    CHECK(d::Clock::now() - t0 < 1s);
+    *release = true;   // let the detached thread finish before the process exits
+    std::this_thread::sleep_for(20ms);
+}
