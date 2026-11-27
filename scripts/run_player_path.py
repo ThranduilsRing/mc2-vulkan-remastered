@@ -13,6 +13,7 @@ Scenario files live in tests/player_path/<name>.pp, one line each:
   #! forbid <regex>         a log line that must NOT appear
   #! differ A B FRAC        captures {out}/A.tga and {out}/B.tga must differ in at least FRAC of sampled bytes (proves the camera moved, e.g. the intro pan)
   #! watch                  play-path gate: FAIL on a MAIN_STALL, a missing EXIT_REASON, a crash bundle, a frame over 250 ms after load; the run ends by WM_CLOSE (clean exit required)
+  #! needs PATH             install-relative file/dir that must exist (the owner's mods, launcher_env.json); a gate install without it FAILS, never passes unprepared
   #! nonblank NAME          capture {out}/NAME.tga must be a drawn screen (not missing, flat, or a white/black wash)
   focuscycle N [hold_s]     harness-side: N alt-tab cycles as window messages (minimise/restore without activation); the window must answer after each
   await <regex> [seconds]   harness-side: wait until a log line matches (default 120 s), then continue
@@ -80,7 +81,7 @@ def diff_fraction(a: Path, b: Path) -> float:
 
 def parse_scenario(path: Path) -> dict:
     sc = {"name": path.stem, "timeout": 600.0, "expect": [], "forbid": list(DEFAULT_FORBID), "differ": [], "steps": [], "setup": [],
-          "watch": False, "nonblank": []}
+          "watch": False, "nonblank": [], "needs": []}
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
         if not line:
@@ -95,6 +96,8 @@ def parse_scenario(path: Path) -> dict:
                 sc["forbid"].append(val.strip())
             elif key == "watch":
                 sc["watch"] = True
+            elif key == "needs":
+                sc["needs"].append(val.strip())
             elif key == "nonblank":
                 sc["nonblank"].append(val.strip())
             elif key == "differ":
@@ -144,6 +147,12 @@ def fingerprint_problems(text: str, exe: Path) -> list:
 
 def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True) -> dict:
     out.mkdir(parents=True, exist_ok=True)
+    missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
+    if missing:
+        res = {"scenario": sc["name"], "result": "FAIL", "problems": [f"install not prepared, missing: {', '.join(missing)}"], "wall_s": 0.0, "exit_code": None,
+               "lease": None, "videos_opened": [], "captures": [], "log": "", "env": {}}
+        (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
+        return res
     script = out / "input.script"
     script.write_text("# player-path input script (appended by run_player_path.py)\n", encoding="utf-8")
     Path(str(script) + ".resume").unlink(missing_ok=True)   # a relaunched child resumes from this checkpoint; a fresh run starts at 0
@@ -251,6 +260,10 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             break
     quit_problem = ""
     if done and sc["watch"]:   # the player closes the window: the game must leave on its own, cleanly
+        # the engine drops a quit while it thinks it is unfocused: the player is at the window, so regain focus first
+        with open(script, "a", encoding="utf-8", newline="\n") as f:
+            f.write("focus gained\nwait 30\nmark closing\n")
+        find(r"cmd=mark closing", cursor, time.perf_counter() + 30)
         ppc.close_window(cur_pid())
         end = time.perf_counter() + 45
         while game_alive() and time.perf_counter() < end:
@@ -281,7 +294,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         problems.append(quit_problem)
     if sc["watch"]:
         pids = {proc.pid} | {c.pid for c in children}
-        new_crashes = sorted(d.name for d in crashes.iterdir() if d.name not in crashes0) if crashes.is_dir() else []
+        new_crashes = ppc.own_crash_dirs(crashes, crashes0, pids)
         problems += ppc.exit_problems(ppc.trace_events(trace, trace0), pids, ppc.hitch_ms(text), new_crashes)
     for name in sc["nonblank"]:
         bp = ppc.blank_problem(out / f"{name}.tga")

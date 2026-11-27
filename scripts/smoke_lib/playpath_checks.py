@@ -165,8 +165,21 @@ HITCH_RE = re.compile(r"\[HITCH v2\] frame=(\d+) ms=([0-9.]+)")
 
 
 def hitch_ms(text: str) -> list:
-    """Frame times of every [HITCH v2] line after the first one (the first is the frame that carried the mission load)."""
-    return [float(m.group(2)) for m in HITCH_RE.finditer(text)][1:]
+    """Frame times of every [HITCH v2] line except the frames that carry a mission load (the first one, and the first after each
+    save load or save write): a load or save is judged by the load meter, not by this per-frame limit."""
+    out, skip = [], True
+    for line in text.splitlines():
+        if "[SAVELOAD] op=load_begin" in line or "[SAVELOAD] op=save" in line:
+            skip = True
+            continue
+        m = HITCH_RE.search(line)
+        if not m:
+            continue
+        if skip:
+            skip = False
+            continue
+        out.append(float(m.group(2)))
+    return out
 
 
 def blank_problem(path: Path) -> str:
@@ -187,3 +200,23 @@ def blank_problem(path: Path) -> str:
     if white > 0.97 or black > 0.97:
         return f"{'white' if white > black else 'black'} wash ({max(white, black):.0%})"
     return ""
+
+
+def own_crash_dirs(crashes: Path, before: set, pids: set) -> list:
+    """New crash bundles of this run. The next launch records an earlier session that was killed with no exit record ("unclean exit:
+    session pid N"): that is the previous run's harness kill, not this run, so a bundle naming a foreign pid is not counted."""
+    if not crashes.is_dir():
+        return []
+    out = []
+    for d in sorted(crashes.iterdir()):
+        if d.name in before:
+            continue
+        try:
+            text = (d / "crash.txt").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        m = re.search(r"unclean exit: session pid (\d+)", text)
+        if m and int(m.group(1)) not in pids:
+            continue
+        out.append(d.name)
+    return out
