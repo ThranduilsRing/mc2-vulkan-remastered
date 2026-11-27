@@ -63,9 +63,16 @@ bool gos_NoUserPresentRequested();
 // FOCUS_GAINED re-arm defeat the previous fix.
 bool gos_WindowUserVisible(SDL_Window* window);
 
-// True while the game window is minimized, hidden or lacks input focus (a user-facing window only: harness/offscreen runs are never
-// "in background"). The host skips acquire/present for such a window and the mission may pause (BackgroundMode option).
+// A window the user cannot see (minimized, hidden, off every display, or cloaked by the shell) gets no acquire/present. Merely lacking focus
+// does not: a visible window the player watches while typing elsewhere keeps drawing.
+constexpr bool gos_BackgroundSkipsPresent(bool userVisible, bool cloaked) { return !userVisible || cloaked; }
+// BackgroundMode=Pause is the player's explicit choice, so losing focus alone pauses too.
+constexpr bool gos_BackgroundPauses(bool skipsPresent, bool focused) { return skipsPresent || !focused; }
+
+// True while the game window cannot be seen (a user-facing window only: harness/offscreen runs are never "in background").
 bool gos_WindowInBackground();
+// True while the window is in the background or lacks input focus (same harness exemption); drives BackgroundMode=Pause.
+bool gos_WindowUnfocused();
 
 // THE chokepoint predicate. True when this process must not grab, clip, confine
 // or warp the OS pointer. `reason` (optional) receives a static string naming
