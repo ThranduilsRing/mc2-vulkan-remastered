@@ -711,6 +711,21 @@ TEST_CASE("clip state: MW5 contact allowlist keeps only measured passing pairs")
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/unknown.glb", "atlas_moveCoreWalkFwd"));
 }
 
+// Both feet's joint globals per 30 Hz sample, as the importer samples a pack without distanceCurves.
+template<class Plan>
+static std::vector<std::array<glm::vec3, 2>> footTrack(const Plan& plan, const mc2ground::Rig& rig,
+                                                        const char* clip, float seconds) {
+    const int frames = std::max(1, static_cast<int>(std::ceil(seconds * 30)));
+    std::vector<std::array<glm::vec3, 2>> track(frames + 1);
+    std::vector<mc2skel::GpuBone> bones;
+    for (int f = 0; f <= frames; ++f) {
+        REQUIRE(mc2skel::EvaluateClipGpuBones(plan, clip, f * seconds * 30.0f / frames, bones));
+        for (int k = 0; k < 2; ++k)
+            track[f][k] = glm::vec3(bones[rig.legs[k].foot].m[3], bones[rig.legs[k].foot].m[7], bones[rig.legs[k].foot].m[11]);
+    }
+    return track;
+}
+
 TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
     const char* root = std::getenv("MW5_TEST_TGL");
     if (!root) { WARN("set MW5_TEST_TGL to private installed pack"); return; }
@@ -789,9 +804,22 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             Phase phase;
             const auto choice = select(gesture, speed, 0, 0, false, false, "", phase);
             REQUIRE(choice.locomotion);
-            std::istringstream encoded(pkg.at("distanceCurves").at(choice.clip).get<std::string>());
-            DistanceCurve curve; encoded >> curve.duration;
-            float d; while (encoded >> d) curve.distance.push_back(d);
+            DistanceCurve curve;
+            if (pkg.contains("distanceCurves") && pkg.at("distanceCurves").contains(choice.clip)) {
+                std::istringstream encoded(pkg.at("distanceCurves").at(choice.clip).get<std::string>());
+                encoded >> curve.duration;
+                float d; while (encoded >> d) curve.distance.push_back(d);
+            } else {
+                // An installed pack carries no distanceCurves: the engine derives the travel from the feet.
+                float seconds = 0;
+                for (unsigned a = 0; a < scene->mNumAnimations; ++a)
+                    if (std::string_view(choice.clip) == scene->mAnimations[a]->mName.C_Str()) {
+                        const auto* an = scene->mAnimations[a];
+                        seconds = static_cast<float>(an->mDuration / (an->mTicksPerSecond != 0.0 ? an->mTicksPerSecond : 1000.0));
+                    }
+                REQUIRE(seconds > 0);
+                curve = mc2clip::footTravelCurve(footTrack(*plan, rig, choice.clip, seconds), seconds, gesture == kGestureReverse);
+            }
             REQUIRE(curve.valid());
             std::vector<std::vector<glm::mat4>> poses;
             const auto samplePose = [&](float time) {
@@ -848,6 +876,40 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                 previousFrame = frame;
                 time = curve.advanceWorld(time, moved, scale);
                 world += gesture == kGestureReverse ? -moved : moved;
+            }
+            // Before the fix an installed pack had no root travel: stride-matched rate, authored ankles, no lock.
+            {
+                std::vector<glm::vec3> authored[2];
+                std::vector<mc2skel::GpuBone> bones;
+                const int frames = static_cast<int>(curve.duration * 30.0f);
+                for (int f = 0; f <= frames; ++f) {
+                    mc2skel::EvaluateClipGpuBones(*plan, choice.clip, static_cast<float>(f), bones);
+                    for (int k = 0; k < 2; ++k) {
+                        const auto& m = bones[rig.legs[k].foot].m;
+                        authored[k].push_back(glm::vec3(m[3], m[7], m[11]));
+                    }
+                }
+                const float rate = mc2clip::strideRate(speed, mc2clip::measureStride(authored, curve.duration).speed() * scale);
+                float t = 0, at = 0, worst = 0, slide[2] = {};
+                glm::vec2 then[2] = {};
+                int was[2] = {-1, -1};
+                for (int f = 0; f < 600; ++f) {
+                    const auto pose = samplePose(t);
+                    const int frame = std::min(int(t / curve.duration * plants.feet.size()), int(plants.feet.size()) - 1);
+                    for (int k = 0; k < 2; ++k) {
+                        const glm::vec3 ankle(pose[rig.legs[k].foot][3]);
+                        const glm::vec2 now(ankle.x * scale, ankle.z * scale + at);
+                        const bool contact = plants.contact[frame][k] && plants.contact[(frame + 1) % plants.feet.size()][k];
+                        if (contact && was[k] == 1) slide[k] += glm::length(now - then[k]) / mc2mechscale::worldUnitsPerMetre;
+                        else slide[k] = 0;
+                        worst = std::max(worst, slide[k]);
+                        then[k] = now; was[k] = contact ? 1 : 0;
+                    }
+                    t = mc2clip::advanceClipTime(t, dt, rate, curve.duration, mc2clip::Mode::Loop);
+                    at += gesture == kGestureReverse ? -moved : moved;
+                }
+                std::printf("MW5_RATE %s %s stance_cm=%.3f rate=%.3f\n", asset.path().stem().string().c_str(),
+                    choice.clip, worst * 100, rate);
             }
             std::printf("MW5_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f\n",
                 asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100);

@@ -1367,7 +1367,32 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
     // Y-up rest vertex to the Z-up animated MODEL pose (A1 = case `gpuAxis`). The batcher
     // then composes the live shapeToWorld_root for placement.
     // Reuse package travel, but lock the final grounded feet rather than raw ankles.
-    if (scene->mRootNode->FindNode("mw5_forward"))
+    if (scene->mRootNode->FindNode("mw5_forward")) {
+        // Installed MW5 packs predate the pack tool's distanceCurves: without root travel no plant
+        // track is built and the lock never engages. Derive a locomotion clip's travel from its feet.
+        int feet[2] = { -1, -1 };
+        for (size_t i = 0; i < e.names.size(); ++i) {
+            if (e.names[i] == "j_LFoot") feet[0] = static_cast<int>(i);
+            if (e.names[i] == "j_RFoot") feet[1] = static_cast<int>(i);
+        }
+        for (unsigned a = 0; a < scene->mNumAnimations && feet[0] >= 0 && feet[1] >= 0; ++a) {
+            const std::string clip = scene->mAnimations[a]->mName.C_Str();
+            if (e.distanceCurves.contains(clip) || (!clip.starts_with("atlas_moveCoreWalk") &&
+                !clip.starts_with("atlas_moveCoreRun") && !clip.starts_with("atlas_moveCoreSprint"))) continue;
+            const auto duration = clipDurationSec(scene, clip);
+            if (!duration || !(*duration > 0)) continue;
+            const int frames = std::max(1, static_cast<int>(std::ceil(*duration * 30.0f)));
+            std::vector<std::array<glm::vec3, 2>> track(frames + 1);
+            std::vector<mc2skel::GpuBone> bones;
+            for (int f = 0; f <= frames; ++f) {
+                if (!mc2skel::EvaluateClipGpuBones(*e.plan, clip, f * *duration * 30.0f / frames, bones) ||
+                    static_cast<size_t>(feet[1]) >= bones.size()) { track.clear(); break; }
+                for (int k = 0; k < 2; ++k)
+                    track[f][k] = glm::vec3(bones[feet[k]].m[3], bones[feet[k]].m[7], bones[feet[k]].m[11]);
+            }
+            auto curve = mc2clip::footTravelCurve(track, *duration, clip == "atlas_moveCoreWalkBwd");
+            if (curve.valid()) e.distanceCurves[clip] = std::move(curve);
+        }
         for (auto& [clip, curve] : e.distanceCurves) {
             std::vector<std::vector<glm::mat4>> poses;
             for (size_t f = 0; f < curve.distance.size(); ++f) {
@@ -1381,6 +1406,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, curve.distance,
                 clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
         }
+    }
     if (mechImportGpuEnabled() && !bake.rest.empty()) {
         e.gpuMode = true;
         aiMatrix4x4 S; S.a1 = S.b2 = S.c3 = bake.scale; S.d4 = 1.0f;
@@ -1618,8 +1644,8 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     auto& audit = entry.drift[destination];
                     const auto now = std::chrono::steady_clock::now();
                     const float dt = std::chrono::duration<float>(now - audit.last).count();
-                    const auto track = entry.plants.find(draw.activeClip);
-                    const bool lock = draw.locomotion && track != entry.plants.end() && !track->second.feet.empty();
+                    const auto track = entry.plants.contains(draw.activeClip) ? &entry.plants.at(draw.activeClip) : nullptr;
+                    const bool lock = draw.locomotion && track && !track->feet.empty();
                     for (int side = 0; side < 2; ++side) {
                         const int bone = entry.grounding.legs[side].foot;
                         if (bone < 0 || static_cast<size_t>(bone) >= draw.lastGlobals.size()) continue;
@@ -1629,7 +1655,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                         ground->world(ground->ctx, &model.x, &world.x);
                         bool planted = false;
                         if (lock) {
-                            const auto& contacts = track->second.contact;
+                            const auto& contacts = track->contact;
                             const float phase = draw.clipTimeSec / draw.durationSec;
                             const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
                             planted = contacts[f][side] && contacts[(f + 1) % contacts.size()][side];
@@ -1642,7 +1668,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                         audit.contact[side] = planted;
                     }
                     audit.last = now;
-                    if (std::chrono::duration<float>(now - audit.report).count() >= 1) {
+                    if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
                         const float cm = metersPerWorldUnit * 100;
                         mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
                             destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
