@@ -1910,10 +1910,36 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); }).data();
         want.clip = mc2clip::standingClip(want.clip,
             [&](std::string_view name) { return clipDurationSec(e.scene, std::string(name)).has_value(); }).data();
+        // Forward gestures play the pack's forward clip nearest the gesture's declared speed (mc2clip::nearestForwardClip).
+        if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun)
+            want.clip = mc2clip::nearestForwardClip(want.clip, motion.gestureSpeed, [&](std::string_view clip) {
+                const auto curve = e.distanceCurves.find(std::string(clip));
+                if (curve != e.distanceCurves.end() && curve->second.valid())
+                    return curve->second.distance.back() / curve->second.duration * e.scale;
+                const auto stride = e.strideSpeed.find(std::string(clip));
+                return stride != e.strideSpeed.end() ? stride->second : 0.0f;
+            }).data();
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
             if (auto nd = clipDurationSec(e.scene, c.clip)) {
                 const float nextTime = mc2clip::locomotionPhase(s.clipTimeSec, s.durationSec, *nd);
                 const bool keepPhase = s.locomotion && c.locomotion && !restart;
+                // From a standing, one-shot or turn clip a locomotion clip starts at the phase whose stance already passes
+                // under the feet as they are: the foot it has down stays, the other lifts (mc2ground::adoptionPhase).
+                float entry = s.clipTimeSec;
+                const auto plant = e.plants.find(c.clip);
+                if (c.locomotion && !keepPhase && plant != e.plants.end()) {
+                    std::vector<mc2skel::GpuBone> bones;
+                    bool solved = mc2skel::EvaluateClipGpuBones(*e.plan, s.activeClip, s.clipTimeSec * 30.0f, bones);
+                    std::array<glm::vec3, 2> feet;
+                    for (int side = 0; side < 2 && solved; ++side) {
+                        const int bone = e.grounding.legs[side].foot;
+                        solved = bone >= 0 && static_cast<size_t>(bone) < bones.size();
+                        const auto& m = bones[std::max(bone, 0)].m;
+                        feet[side] = glm::vec3(m[3], m[7], m[11]);
+                    }
+                    const float phase = solved ? mc2ground::adoptionPhase(plant->second, feet) : -1.0f;
+                    if (phase >= 0.0f) entry = phase * *nd;
+                }
                 mc2skel::BeginActorClipFade(*e.plan, s);
                 adopted = true;
                 s.activeClip = c.clip;
@@ -1922,8 +1948,8 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                 s.locomotion = c.locomotion;
                 s.playRate = c.mode == mc2clip::Mode::Once
                     ? mc2clip::onceRate(c.clip, s.durationSec, motion.gestureFrames, motion.gestureRate) : 1.0f;
-                if (restart) s.clipTimeSec = 0.0f;
-                else if (keepPhase) s.clipTimeSec = nextTime;
+                if (c.locomotion) s.clipTimeSec = keepPhase ? nextTime : entry;
+                else if (restart) s.clipTimeSec = 0.0f;
             }
             s.pendingStreak = 0;
         };

@@ -208,6 +208,35 @@ inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<float, 2>& to
     }
 }
 
+// Phase at which a locomotion track takes over from a clip whose ankles are at `feet` (clip units, the body's frame): a
+// foot the track has down continues a stance that already passes where that foot is, so no planted foot is dragged to the
+// clip's own stance, and a foot it has up continues a swing. A contact the track disagrees with costs a step. -1: no track.
+inline float adoptionPhase(const PlantTrack& track, const std::array<glm::vec3, 2>& feet) {
+    const int n = static_cast<int>(track.feet.size());
+    if (n < 2 || track.contact.empty()) return -1.0f;
+    float step = 0.0f, lift = 0.0f, low = std::min(feet[0].y, feet[1].y);
+    for (int f = 0; f < n; ++f) for (int side = 0; side < 2; ++side) {
+        step = std::max(step, std::abs(track.feet[f][side].z - track.feet[0][side].z) +
+                            std::abs(track.feet[f][side].x - track.feet[0][side].x));
+        low = std::min(low, track.feet[f][side].y);
+        lift = std::max(lift, track.feet[f][side].y);
+    }
+    lift -= low;
+    std::array<bool, 2> resting{true, true};
+    for (int side = 0; side < 2; ++side) resting[side] = feet[side].y - low < 0.25f * lift;
+    float best = 1e30f, phase = -1.0f;
+    for (int f = 0; f < n; ++f) {
+        float cost = 0.0f;
+        for (int side = 0; side < 2; ++side) {
+            const bool down = track.contact[f][side] && track.contact[(f + 1) % n][side];
+            const glm::vec2 delta(track.feet[f][side].x - feet[side].x, track.feet[f][side].z - feet[side].z);
+            cost += down == resting[side] ? glm::length(delta) : std::max(step, 1e-3f);
+        }
+        if (cost < best) { best = cost; phase = (f + 0.5f) / n; }
+    }
+    return phase;
+}
+
 inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm::mat4>>& poses,
                               std::vector<float>& distance, bool reverse, bool refineDistance = true) {
     PlantTrack track;
