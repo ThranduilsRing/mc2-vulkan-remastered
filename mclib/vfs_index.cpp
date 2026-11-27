@@ -152,6 +152,16 @@ size_t estimateBytes(const Index& ix)
 	return b;
 }
 
+// "<name>.tga.ktx2" (also .png / .jpg) is the lossless pack of "<name>.tga": it is served at the original's key and rung.
+static std::string legacyLogicalKey(const std::string& k)
+{
+	for (const char* legacy : {".tga.ktx2", ".png.ktx2", ".jpg.ktx2"}) {
+		const size_t n = strlen(legacy);
+		if (k.size() > n && k.compare(k.size() - n, n, legacy) == 0) return k.substr(0, k.size() - 5);
+	}
+	return k;
+}
+
 void buildLocked()
 {
 	const auto t0 = std::chrono::steady_clock::now();
@@ -285,7 +295,8 @@ void buildLocked()
 			std::map<std::string, std::string> mountSource; // FST mount name -> normalized file name
 			for (const auto& [k, pe] : pak->entries()) {
 				if (k == "mc2pak.json" || !eligible[pe.source]) continue;
-				auto& chain = ix.entries[k];
+				const std::string logical = legacyLogicalKey(k);
+				auto& chain = ix.entries[logical];
 				auto pos = chain.end();
 				const bool registered = registeredNames.contains(pe.source);
 				for (auto it = chain.begin(); it != chain.end(); ++it) {
@@ -297,8 +308,9 @@ void buildLocked()
 				}
 				// Absent sources are below every currently registered FST: absence cannot promote a representation.
 				if (!registered) pos = chain.end();
-				Entry e; e.key = k; e.provider = Provider::Pak; e.mountName = "pak";
-				e.name = k.substr(k.find_last_of('/') + 1); e.pak = pak;
+				Entry e; e.key = logical; e.provider = Provider::Pak; e.mountName = "pak";
+				if (logical != k) e.packKey = k;
+				e.name = logical.substr(logical.find_last_of('/') + 1); e.pak = pak;
 				chain.insert(pos, std::move(e)); ++count;
 			}
 			for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
@@ -327,15 +339,18 @@ void buildLocked()
 			size_t count = 0;
 			for (const auto& [k, pe] : pak->entries()) {
 				if (k == "mc2pak.json" || k == "mc2pak.aliases") continue;
-				auto& chain = ix.entries[k];
+				// "<name>.tga.ktx2" (also .png / .jpg) is the lossless pack of "<name>.tga": it is served at the original's key and rung.
+				const std::string logical = legacyLogicalKey(k);
+				auto& chain = ix.entries[logical];
 				auto pos = chain.begin();
 				for (; pos != chain.end(); ++pos) {
 					if (prov == Provider::Loose ? pos->provider > Provider::Loose
 					                            : (pos->provider > Provider::Mod || (pos->provider == Provider::Mod && modRank(pos->mountName) > modRank(mount))))
 						break;
 				}
-				Entry e; e.key = k; e.provider = prov; e.mountName = mount;
-				e.name = k.substr(k.find_last_of('/') + 1); e.pak = pak;
+				Entry e; e.key = logical; e.provider = prov; e.mountName = mount;
+				if (logical != k) e.packKey = k;
+				e.name = logical.substr(logical.find_last_of('/') + 1); e.pak = pak;
 				chain.insert(pos, std::move(e)); ++count;
 			}
 			++mounts;
@@ -468,7 +483,7 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 		}
 	}
 	out.erase(std::remove_if(out.begin(), out.end(), [](const Entry& e) {
-		return e.provider == Provider::Pak && !e.pak->find(e.key);
+		return e.provider == Provider::Pak && !e.pak->find(e.member());
 	}), out.end());
 	// Last rung (after the stale-pak erase): weapon/FX art that a campaign mod (MCO) ships only under a larger
 	// data/tgl/<N>/ size dir than the requested one (ObjectTextureSize). Only Mod/Loose can serve it: an FST member is
@@ -665,7 +680,7 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 		bool ok = true;
 		if (e.mountName == "match-cache") return std::move(e);
 		if (readable) ok = readable(e);
-		else if (e.provider == Provider::Pak) ok = e.pak->find(e.key) != nullptr;
+		else if (e.provider == Provider::Pak) ok = e.pak->find(e.member()) != nullptr;
 		else if (e.provider != Provider::Fst) {
 			FILE* fp = e.physicalPath.empty() ? nullptr : fopen(e.physicalPath.c_str(), "rb"); // path-audit: loose-only; ladder probes its normalized candidate's physical file.
 			ok = fp != nullptr;
@@ -728,9 +743,10 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 		for (size_t i = 0; i < chain.size() && !done; ++i) {
 			const Entry& e = chain[i];
 			if (e.provider == Provider::Pak || e.pak) {
-				if (probeOnly && e.pak->find(e.key)) { r.layer = r.owner = "pak"; done = true; continue; }
-				if (const auto* pe = e.pak->find(e.key)) r.pakBytes = e.pak->read(*pe);
-				if (r.pakBytes) { r.layer = r.owner = "pak"; done = true; }
+				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; done = true; continue; }
+				if (const auto* pe = e.pak->find(e.member())) r.pakBytes = e.pak->read(*pe);
+				if (r.pakBytes && !e.packKey.empty()) r.pakBytes = legacyBytesFromKtx2(*r.pakBytes);
+				if (r.pakBytes) { r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; done = true; }
 				continue;
 			}
 			if (e.provider == Provider::Fst) {

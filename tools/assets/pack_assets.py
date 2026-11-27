@@ -28,7 +28,7 @@ AUDIO_LEGACY = {'.wav', '.mp3', '.ogg'}
 # Not asset payload: process, config and tool files a release carries beside the packs.
 SYSTEM_EXT = {'.exe', '.dll', '.pdb', '.pyd', '.bat', '.cfg', '.log', '.txt', '.lib', '.py', '.json', '.md', '.sig', '.mc2pak', '.fst'}
 SYSTEM_TOP = {'3rdparty', 'tools', 'importer', 'docs', 'editor', 'shaders', 'cache', 'crashes', 'dev_shell_out', 'debug_state', 'paks'}
-PACKET_ARCHIVE = '.pak'   # object/mission/sound packet containers: File::open(parent) needs a disk file, so they stay on disk
+PACKET_ARCHIVE = '.pak'   # object/mission/sound packet containers; File::open(parent) reads children of a pack member from its RAM image
 FIXED_TIME = (2026, 11, 27, 0, 0, 0)
 KTX2_MAGIC = b'\xabKTX 20\xbb\r\n\x1a\n'
 VK_RGBA8_UNORM = 37
@@ -167,7 +167,7 @@ def mip_chain(a):
         levels.append(box_down(levels[-1]))
     return levels
 
-def build_ktx2(levels, srgb=False):
+def build_ktx2(levels, srgb=False, kvd=b''):
     """Lossless KTX2: VK_FORMAT_R8G8B8A8_UNORM/SRGB, Zstd supercompression, the given mip chain (mip0 first)."""
     a = levels[0]
     raws = [l.tobytes() for l in levels]
@@ -180,7 +180,6 @@ def build_ktx2(levels, srgb=False):
     for ch, ct in enumerate((0, 1, 2, 15)):           # R, G, B, A samples
         block += struct.pack('<HBB4BII', ch * 8, 7, ct, 0, 0, 0, 0, 0, 255)
     dfd = struct.pack('<I', 4 + len(block)) + block
-    kvd = b''
     header_len = 80 + 24 * len(levels)
     dfd_off = header_len
     kvd_off = dfd_off + len(dfd)
@@ -243,36 +242,89 @@ def levels_of_ktx2(data):
     """Level arrays (mip0 first) and sRGB flag of a ktx2 as the engine decodes it; None when not representable as RGBA8."""
     return ktx2_to_levels(data)
 
-def convert_one(args):
-    """('src'|'ktx2', source path, dest path) -> (sha256 of every decoded level, sha256 of the new ktx2, bytes), or None to keep as is."""
-    try:
-        return _convert(args)
-    except Exception as e:   # an undecodable source (truncated file) stays as it is and is reported by the gate
-        print(f'SKIP {args[1]}: {e}', flush=True)
-        return None
+class Unsupported(Exception):
+    pass
 
-def _convert(args):
-    kind, src, dst = args
-    if kind == 'src':
-        levels, srgb = mip_chain(decode_rgba8(src)), False
+def load_source(path_or_bytes, ext):
+    """Lossless source -> (RGBA8 array, marker 'kind n desc'). The marker lets the engine rebuild the legacy TGA / PNG bytes (same
+    pixels, same channel count and row order) for the readers that still parse those formats. Refuses what it cannot reproduce."""
+    import io
+    raw = path_or_bytes if isinstance(path_or_bytes, bytes) else Path(path_or_bytes).read_bytes()
+    if ext == '.tga':
+        if len(raw) < 18:
+            raise Unsupported('truncated tga')
+        typ, bpp, desc = raw[2], raw[16], raw[17]
+        if typ not in (2, 10) or bpp not in (24, 32) or desc & 0x10:
+            raise Unsupported(f'tga type{typ} bpp{bpp} desc{desc:#x}')
+        marker = f'tga {bpp} {desc}'
+    with Image.open(io.BytesIO(raw)) as im:
+        im.load()
+        if ext == '.png':
+            if im.mode in ('RGB', 'L') or (im.mode == 'P' and 'transparency' not in im.info):
+                marker = 'png 3 0'
+            elif im.mode in ('RGBA', 'LA') or im.mode == 'P':
+                marker = 'png 4 0'
+            else:
+                raise Unsupported(f'png mode {im.mode}')
+        elif ext in ('.jpg', '.jpeg'):
+            marker = 'jpg 3 0'
+        elif ext != '.tga':
+            raise Unsupported(ext)
+        a = np.asarray(im.convert('RGBA'), dtype=np.uint8).copy()
+    return a, marker
+
+def kvd_for(marker):
+    kv = b'MC2SRC\0' + marker.encode() + b'\0'
+    return struct.pack('<I', len(kv)) + kv + b'\0' * (-len(kv) % 4)
+
+def psnr(a, b, channels):
+    d = a[..., :channels].astype(np.float64) - b[..., :channels].astype(np.float64)
+    mse = float((d * d).mean())
+    return 99.0 if mse == 0 else 10 * np.log10(255.0 * 255.0 / mse)
+
+def sidecar_agrees(rgba, sidecar_bytes, floor):
+    """True when the (lossy or lossless) sidecar is the same picture as the source: same size and PSNR over its channels >= floor."""
+    r = ktx2_to_levels(sidecar_bytes)
+    if r is None:
+        return False, 0.0
+    lv, _ = r
+    if lv[0].shape != rgba.shape:
+        return False, 0.0
+    fmt = read_ktx2_levels(sidecar_bytes)[0]
+    p = psnr(lv[0], rgba, 2 if fmt == 141 else 4)
+    return p >= floor, p
+
+def convert_one(job):
+    """job: dict(kind, src (path | bytes), ext, dst, sidecar (bytes | None), srgb, marker_wanted). Returns a result dict or None (kept)."""
+    try:
+        return _convert(job)
+    except Unsupported as e:
+        return {'skip': str(e)}
+    except Exception as e:   # undecodable source (truncated file): stays as it is and the gate reports it
+        return {'skip': f'{type(e).__name__}: {e}'}
+
+def _convert(job):
+    res = {}
+    if job['ext'] == '.ktx2':   # an already lossless sidecar: re-encoded with Zstd, levels untouched
+        levels, srgb = ktx2_to_levels(Path(job['src']).read_bytes())
+        marker = 'self 0 0'
+        kvd = b''
     else:
-        r = levels_of_ktx2(Path(src).read_bytes())
-        if r is None:
-            return None
-        levels, srgb = r
-    data = build_ktx2(levels, srgb)
-    Path(dst).parent.mkdir(parents=True, exist_ok=True)
-    Path(dst).write_bytes(data)
+        rgba, marker = load_source(job['src'], job['ext'])
+        if job.get('sidecar_path'):
+            ok, p = sidecar_agrees(rgba, Path(job['sidecar_path']).read_bytes(), 30.0)
+            res['sidecar_psnr'] = round(p, 2)
+            res['sidecar_superseded'] = bool(ok)
+        levels, srgb = mip_chain(rgba), job.get('srgb', False)
+        kvd = kvd_for(marker) if job.get('legacy_alias') else b''
+    data = build_ktx2(levels, srgb, kvd)
+    Path(job['dst']).parent.mkdir(parents=True, exist_ok=True)
+    Path(job['dst']).write_bytes(data)
     h = hashlib.sha256()
     for l in levels:
         h.update(l.tobytes())
-    return h.hexdigest(), hashlib.sha256(data).hexdigest(), len(data)
-
-# Converted: textures read through the KTX2 sidecar loader (mclib/texture_assets.cpp): object, mech and vehicle atlases.
-CONVERT_PREFIX = 'data/tgl/'
-
-def convertible(key):
-    return key.lower().startswith(CONVERT_PREFIX)
+    res.update(pixels_sha256=h.hexdigest(), ktx2_sha256=hashlib.sha256(data).hexdigest(), bytes=len(data), marker=marker)
+    return res
 
 # ---------------------------------------------------------------- packing
 
@@ -283,44 +335,43 @@ def sha256_file(p):
             h.update(c)
     return h.hexdigest()
 
-def pack_zip(out, members, unit):
-    """members: sorted list of (key, source Path). Deterministic mc2pak: ZIP64 + Zstandard entries (method 93), first entry the
-    stored mc2pak.json manifest the engine's PakZip requires. A pack of loose content has one synthetic source named for its unit
-    (no FST TOC to hash-bind to), carried in every entry's comment."""
+def pack_zip(out, members, unit, manifest_json=None):
+    """members: sorted list of (key, Path | bytes, comment | None). Deterministic mc2pak: ZIP64 + Zstandard entries (method 93), first
+    entry the stored mc2pak.json manifest the engine's PakZip requires. A pack of loose content has one synthetic source named for its
+    unit (no FST TOC to hash-bind to), carried in every entry's comment; the stock pack passes its own manifest and per-entry sources."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     name = unit.lower().replace('/', '_')
-    manifest = {'format': 1, 'sources': [{'name': name, 'size': 0, 'toc_hash': '0' * 16, 'entries': len(members)}]}
+    if manifest_json is None:
+        manifest_json = json.dumps({'format': 1, 'sources': [{'name': name, 'size': 0, 'toc_hash': '0' * 16, 'entries': len(members)}]},
+                                   separators=(',', ':')).encode()
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=3, allowZip64=True) as z:
         z.comment = b'MechCommander 2 asset pack (ZIP container, Zstandard entries). Packed by tools/assets/pack_assets.py.'
         mi = zipfile.ZipInfo('mc2pak.json', (1980, 1, 1, 0, 0, 0))
         mi.compress_type = zipfile.ZIP_STORED
         mi.external_attr = 0o100644 << 16
-        z.writestr(mi, json.dumps(manifest, separators=(',', ':')).encode())
-        for key, src in members:
+        z.writestr(mi, manifest_json)
+        for key, src, comment in members:
             zi = zipfile.ZipInfo(key, (1980, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_ZSTANDARD
             zi.external_attr = 0o100644 << 16
-            zi.comment = name.encode('utf-8')
-            with open(src, 'rb') as f:
-                z.writestr(zi, f.read())
+            zi.comment = comment if comment is not None else name.encode('utf-8')
+            z.writestr(zi, src if isinstance(src, bytes) else Path(src).read_bytes())
+
+SCRATCH_MARK = '/_aoktxtmp/'   # leftover cook scratch in the owner install: never shipped
 
 def pack_units(root):
-    """(unit name, pack path relative to the install, [ (rel path, key within pack) ])"""
+    """(unit name, pack path relative to the install) -> [(rel path, key within pack)]"""
     root = Path(root)
     units = {}
     for p, rel in walk(root):
         low = rel.lower()
         ext = p.suffix.lower()
-        if ext == PACKET_ARCHIVE:
-            continue   # already a packed archive; the engine opens its packets through the file's own descriptor
         if low.startswith('mods/'):
             parts = rel.split('/')
             if len(parts) < 3:
                 continue
             mod, inner = parts[1], '/'.join(parts[2:])
-            if inner.lower() == 'mod.json' or inner.lower().startswith(('.', 'content/')) and False:
-                continue
             if not inner.lower().startswith('data/'):
                 continue   # mod payload outside data/ (content/, docs, manifests) is not engine-loaded content
             units.setdefault((mod, f'mods/{mod}/mod.mc2pak'), []).append((rel, inner))
@@ -328,73 +379,188 @@ def pack_units(root):
             units.setdefault(('data', 'paks/loose.mc2pak'), []).append((rel, rel))
     return units
 
-def build(root, out_root, jobs=4):
+LOSSLESS_IMG = {'.tga', '.png', '.jpg', '.jpeg'}
+
+def load_srcindex(path):
+    if not path:
+        return {}
+    return json.loads(Path(path).read_text())
+
+def find_source(idx, stem, shape_wh, sidecar_bytes):
+    """Lossless source (png / tga, never a decode of a BCn file) of a sidecar found by name in the source index, checked against the
+    sidecar picture: same size and PSNR >= 30 dB. Returns (path, ext, psnr) or None."""
+    tried = 0
+    for path, _sz in idx.get(stem, []):
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in ('.png', '.tga'):
+            continue
+        try:
+            with Image.open(path) as im:
+                if im.size != shape_wh:
+                    continue
+            rgba, _ = load_source(path, ext)
+        except Exception:
+            continue
+        ok, p = sidecar_agrees(rgba, sidecar_bytes, 30.0)
+        if ok:
+            return path, ext, p
+        tried += 1
+        if tried >= 8:
+            break
+    return None
+
+def build(root, out_root, jobs=4, srcindex=None):
     root, out_root = Path(root), Path(out_root)
+    idx = load_srcindex(srcindex)
     units = pack_units(root)
-    manifest = {'schema': 'mc2-pack-manifest/1', 'units': {}, 'converted': {}, 'kept_ktx2': [], 'remove': {}}
-    work, staged = [], {}
+    manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {}}
     stage = out_root / '_stage'
+    work, meta = [], []
     for (name, pakrel), files in sorted(units.items()):
-        keys = {k.lower() for _, k in files}
+        keys = {k.lower(): rel for rel, k in files}
         for rel, key in files:
             ext = Path(rel).suffix.lower()
-            if not convertible(key):
+            low = key.lower()
+            if SCRATCH_MARK in '/' + low:
+                manifest['dropped'][rel] = 'scratch'
                 continue
-            stem = key.rsplit('.', 1)[0]
-            if ext in TEX_LEGACY and stem.lower() + '.ktx2' not in keys:
-                work.append(('src', root / rel, stage / (rel.rsplit('.', 1)[0] + '.ktx2')))
-                staged[rel] = work[-1][2]
+            if ext in LOSSLESS_IMG:
+                sc = keys.get(low.rsplit('.', 1)[0] + '.ktx2')
+                work.append({'src': str(root / rel), 'ext': ext, 'dst': str(stage / (rel + '.ktx2')), 'legacy_alias': True,
+                             'sidecar_path': str(root / sc) if sc else None})
+                meta.append((name, pakrel, rel, key + '.ktx2', 'colocated-source', sc))
             elif ext == '.ktx2':
-                work.append(('ktx2', root / rel, stage / rel))
-                staged[rel] = work[-1][2]
+                stem = low.rsplit('.', 1)[0]
+                if any(stem + e in keys for e in LOSSLESS_IMG):
+                    continue   # handled with its source image above
+                data = (root / rel).read_bytes()
+                try:
+                    fmt, sc_, w, h, _ = read_ktx2_levels(data)
+                except Exception as e:
+                    manifest['lossy_only'].append({'path': rel, 'format': 'unreadable', 'reason': str(e)})
+                    continue
+                if fmt in (37, 43):
+                    work.append({'src': str(root / rel), 'ext': '.ktx2', 'dst': str(stage / rel), 'legacy_alias': False, 'srgb': fmt == 43})
+                    meta.append((name, pakrel, rel, key, 'self-lossless', None))
+                    continue
+                found = find_source(idx, os.path.basename(stem), (w, h), data) if fmt in DXGI else None
+                if found:
+                    work.append({'src': found[0], 'ext': found[1], 'dst': str(stage / rel), 'legacy_alias': False, 'srgb': fmt == 146,
+                                 'sidecar_path': str(root / rel)})
+                    meta.append((name, pakrel, rel, key, 'indexed-source', found[0]))
+                else:
+                    manifest['lossy_only'].append({'path': rel, 'format': f'ktx2 vk{fmt} {w}x{h}', 'reason': 'no lossless source found'})
     with ProcessPoolExecutor(jobs) as ex:
-        results = list(ex.map(convert_one, work, chunksize=16))
-    conv = {s.relative_to(root).as_posix(): r for (_, s, _), r in zip(work, results)}
+        results = list(ex.map(convert_one, work, chunksize=8))
+    done = {}
+    for (name, pakrel, rel, newkey, kind, extra), job, r in zip(meta, work, results):
+        if r is None or 'skip' in r:
+            manifest['skipped'].append({'path': rel, 'reason': (r or {}).get('skip', 'kept')})
+            continue
+        rec = {'ktx2': f'{pakrel}:{newkey}', 'source_kind': kind, 'source': job['src'] if kind == 'indexed-source' else rel,
+               'pixels_sha256': r['pixels_sha256'], 'ktx2_sha256': r['ktx2_sha256'], 'marker': r['marker']}
+        if kind == 'self-lossless':
+            rec['source'] = rel + ' (lossless ktx2 re-encoded, no source art exists)'
+        if 'sidecar_psnr' in r:
+            rec['sidecar_psnr'] = r['sidecar_psnr']
+        if kind == 'colocated-source' and extra:
+            if r.get('sidecar_superseded'):
+                manifest['dropped'][extra] = f'lossy sidecar of {rel} (psnr {r["sidecar_psnr"]}); replaced by the lossless pack of the source'
+            else:
+                manifest['lossy_only'].append({'path': extra, 'format': 'ktx2 sidecar differs from its source image',
+                                               'reason': f'psnr {r["sidecar_psnr"]} vs {rel}: separate art with no lossless source'})
+        manifest['converted'][rel] = rec
+        done[rel] = job['dst']
     for (name, pakrel), files in sorted(units.items()):
         members = []
-        keys = {k.lower() for _, k in files}
         for rel, key in sorted(files, key=lambda t: t[1].lower()):
-            ext = Path(rel).suffix.lower()
-            r = conv.get(rel)
-            if rel in staged and r is not None:
-                k2 = key.rsplit('.', 1)[0] + '.ktx2'
-                manifest['converted'][rel] = {'ktx2': f'{pakrel}:{k2}', 'pixels_sha256': r[0], 'ktx2_sha256': r[1]}
-                members.append((k2, staged[rel]))
-            elif ext in TEX_LEGACY and convertible(key) and key.rsplit('.', 1)[0].lower() + '.ktx2' in keys:
-                manifest['converted'][rel] = {'dropped_for': key.rsplit('.', 1)[0] + '.ktx2'}   # the sidecar the engine renders wins
+            manifest['remove'][rel] = sha256_file(root / rel)   # apply_pack deletes a superseded file only while it still has this hash
+            if rel in manifest['dropped']:
+                continue
+            if rel in done:
+                members.append((manifest['converted'][rel]['ktx2'].split(':', 1)[1], done[rel], None))
             else:
-                if ext == '.ktx2':
-                    manifest['kept_ktx2'].append(rel)
-                members.append((key, root / rel))
-            manifest['remove'][rel] = sha256_file(root / rel)   # apply_pack deletes a superseded file only when it still has this hash
+                members.append((key, root / rel, None))
         members.sort(key=lambda t: t[0].lower())
         pk = out_root / pakrel
         pack_zip(pk, members, name)
         manifest['units'][pakrel] = {'sha256': sha256_file(pk), 'bytes': pk.stat().st_size, 'files': len(members)}
-        print(f'packed {pakrel}: {len(members)} files, {pk.stat().st_size >> 20} MB')
+        print(f'packed {pakrel}: {len(members)} files, {pk.stat().st_size >> 20} MB', flush=True)
+    build_stock(root, out_root, manifest, jobs)
     manifest['remove'] = dict(sorted(manifest['remove'].items()))
     (out_root / 'pack-manifest.json').write_text(json.dumps(manifest, indent=0))
     import shutil
     shutil.rmtree(stage, ignore_errors=True)
+    print(f"converted {len(manifest['converted'])}, lossy-only {len(manifest['lossy_only'])}, skipped {len(manifest['skipped'])}, dropped {len(manifest['dropped'])}")
+
+def build_stock(root, out_root, manifest, jobs):
+    """paks/stock.mc2pak mirrors the FST archives (its manifest hash-binds it to them). Rebuild it with each TGA / PNG / JPG member
+    replaced by its lossless '<name>.tga.ktx2'; every other member, its source comment and the manifest stay byte-for-byte."""
+    src = root / 'paks' / 'stock.mc2pak'
+    if not src.is_file():
+        return
+    work, metas, passthrough = [], [], []
+    with zipfile.ZipFile(src) as z:
+        man_bytes = z.read('mc2pak.json')
+        for i in z.infolist():
+            if i.filename.startswith('mc2pak.'):
+                continue
+            ext = Path(i.filename).suffix.lower()
+            data = z.read(i)
+            if ext in LOSSLESS_IMG:
+                work.append({'src': data, 'ext': ext, 'dst': str(out_root / '_stage' / 'stock' / (i.filename + '.ktx2')), 'legacy_alias': True})
+                metas.append(i)
+            else:
+                passthrough.append((i.filename, data, i.comment))
+    with ProcessPoolExecutor(jobs) as ex:
+        results = list(ex.map(convert_one, work, chunksize=8))
+    members = list(passthrough)
+    for i, job, r in zip(metas, work, results):
+        if r is None or 'skip' in r:
+            manifest['skipped'].append({'path': 'stock.mc2pak:' + i.filename, 'reason': (r or {}).get('skip', 'kept')})
+            members.append((i.filename, z_read(src, i.filename), i.comment))
+            continue
+        manifest['converted']['stock.mc2pak:' + i.filename] = {
+            'ktx2': f'paks/stock.mc2pak:{i.filename}.ktx2', 'source_kind': 'stock-fst-member', 'source': 'stock.mc2pak:' + i.filename,
+            'pixels_sha256': r['pixels_sha256'], 'ktx2_sha256': r['ktx2_sha256'], 'marker': r['marker']}
+        members.append((i.filename + '.ktx2', Path(job['dst']), i.comment))
+    members.sort(key=lambda t: t[0].lower())
+    out = out_root / 'paks' / 'stock.mc2pak'
+    pack_zip(out, members, 'stock', man_bytes)
+    manifest['units']['paks/stock.mc2pak'] = {'sha256': sha256_file(out), 'bytes': out.stat().st_size, 'files': len(members)}
+    print(f'packed paks/stock.mc2pak: {len(members)} files, {out.stat().st_size >> 20} MB', flush=True)
+
+def z_read(path, name):
+    with zipfile.ZipFile(path) as z:
+        return z.read(name)
 
 def verify(root, out_root):
-    """Round trip: every converted texture decodes (KTX2 Zstd -> RGBA8 levels) to exactly the source pixels the engine sees."""
+    """Round trip, from the SOURCE: every converted texture decodes (KTX2 Zstd -> RGBA8 mips) to exactly the source's pixels and mip chain,
+    and the legacy bytes the engine rebuilds decode to the same pixels."""
     root, out_root = Path(root), Path(out_root)
     man = json.loads((out_root / 'pack-manifest.json').read_text())
     bad = n = 0
     zips = {}
+    stock = zipfile.ZipFile(root / 'paks' / 'stock.mc2pak') if (root / 'paks' / 'stock.mc2pak').is_file() else None
     for rel, c in sorted(man['converted'].items()):
-        if 'ktx2' not in c:
-            continue
         pakrel, key = c['ktx2'].split(':', 1)
         z = zips.get(pakrel) or zips.setdefault(pakrel, zipfile.ZipFile(out_root / pakrel))
         data = z.read(key)
         fmt, sc, w, h, raws = read_ktx2_levels(data)
         ok = fmt in (37, 43) and sc == 2
-        if rel.lower().endswith('.ktx2'):
-            ref, _ = levels_of_ktx2((root / rel).read_bytes())
+        kind = c['source_kind']
+        if kind == 'stock-fst-member':
+            ref_rgba, marker = load_source(stock.read(rel.split(':', 1)[1]), os.path.splitext(rel)[1].lower())
+            ref = mip_chain(ref_rgba)
+        elif kind == 'self-lossless':
+            ref, _ = ktx2_to_levels((root / rel).read_bytes())
+        elif kind == 'indexed-source':
+            ref_rgba, marker = load_source(c['source'], os.path.splitext(c['source'])[1].lower())
+            ref = mip_chain(ref_rgba)
         else:
-            ref = mip_chain(decode_rgba8(root / rel))
+            ref_rgba, marker = load_source(root / rel, os.path.splitext(rel)[1].lower())
+            ref = mip_chain(ref_rgba)
+            ok = ok and legacy_roundtrip(data, root / rel, ref_rgba)
         ok = ok and len(ref) == len(raws) and all(r.tobytes() == x for r, x in zip(ref, raws))
         if not ok:
             print('MISMATCH', rel); bad += 1
@@ -402,21 +568,38 @@ def verify(root, out_root):
     print(f'verify: {n} textures, {bad} mismatches')
     return 1 if bad else 0
 
+def legacy_roundtrip(ktx2, source_path, ref_rgba):
+    """Rebuild TGA bytes from the KTX2 the way mclib/ktx2_legacy.cpp does and decode them: same pixels and same header fields."""
+    import io
+    fmt, sc, w, h, raws = read_ktx2_levels(ktx2)
+    a = np.frombuffer(raws[0], np.uint8).reshape(h, w, 4)
+    src = Path(source_path)
+    if src.suffix.lower() != '.tga':
+        return True
+    head = src.read_bytes()[:18]
+    bpp, desc = head[16], head[17]
+    rows = a if desc & 0x20 else a[::-1]
+    px = rows[..., [2, 1, 0, 3]] if bpp == 32 else rows[..., [2, 1, 0]]
+    tga = bytes([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, w & 255, w >> 8, h & 255, h >> 8, bpp, desc]) + np.ascontiguousarray(px).tobytes()
+    with Image.open(io.BytesIO(tga)) as im:
+        im.load()
+        return bool((np.asarray(im.convert('RGBA')) == ref_rgba).all())
+
 # ---------------------------------------------------------------- release gate
 
-# Known gaps: packed but not yet in a modern format, because the loader reads the legacy bytes itself. Each entry is a reported debt
-# (counted in the gate output), never silently accepted; --strict fails on them too.
+# Debts still open after the texture work. Each is counted in the gate output; --strict fails on them too.
 KNOWN_LEGACY = {
-    'legacy-texture': 'UI sheets (TGA/PNG header logic), terrain overlay/mask raw TGA readers, mission previews: loader reads the legacy bytes',
-    'ktx2-not-lossless': 'BC6H HDR skies and BC5/BC7 prop-material arrays: consumers upload the block format verbatim',
-    'stock-legacy-texture': 'stock.mc2pak mirrors the FST archives (hash-bound to them); its data/tgl TGAs are not re-encoded yet',
-    'scratch-temp': 'data/tgl/_aoktxtmp: leftover cook scratch in the owner install; should be deleted, not shipped',
-    'legacy-mesh': 'stock .tgl meshes: no glb exporter + importer round trip for the TG_MultiShape format yet',
+    'ktx2-not-lossless': 'BC5/BC6H/BC7 or Basis sidecar with no lossless source art found on disk: listed for the owner in pack-manifest.json lossy_only',
+    'legacy-mesh': 'stock/mod .tgl meshes: no glb exporter + importer round trip for the TG_MultiShape format yet',
+    'legacy-audio': 'WAV: no lossless modern audio loader (FLAC) in the engine yet',
+    'loose-movie': 'BIK movies read from disk by the movie player, not from a pack yet',
+    'packet-archive-loose': '.pak packet archives left on disk',
 }
+LOSSLESS_VK = {37, 43, 97, 109}   # RGBA8 UNORM/SRGB, RGBA16F, RGBA32F
 
 def gate(root, strict=False):
-    """Release gate. Offenders: engine-loaded content loose on disk, and legacy-format content inside packs. Known-legacy categories
-    are listed with counts and pass unless --strict. rc 1 on any unknown offender (or any offender with --strict)."""
+    """Release gate. Offenders: engine-loaded content loose on disk, and legacy-format or lossy content inside packs. Open-debt categories
+    (KNOWN_LEGACY) are listed with counts and pass unless --strict. rc 1 on any other offender (or any offender with --strict)."""
     root = Path(root)
     offenders = []
     for p, rel in walk(root):
@@ -428,41 +611,56 @@ def gate(root, strict=False):
             parts = rel.split('/', 2)
             if len(parts) < 3 or not parts[2].lower().startswith('data/'):
                 continue   # mod manifests and non-data payload
-        if ext != PACKET_ARCHIVE:
-            offenders.append((rel, 'loose'))
+        offenders.append((rel, 'packet-archive-loose' if ext == PACKET_ARCHIVE else 'loose-movie' if ext == '.bik' else 'loose'))
     for pk in sorted(root.glob('mods/*/mod.mc2pak')) + sorted(root.glob('paks/*.mc2pak')):
         rp = pk.relative_to(root).as_posix()
         with zipfile.ZipFile(pk) as z:
             for i in z.infolist():
                 ext = Path(i.filename).suffix.lower()
                 name = f'{rp}:{i.filename}'
-                if '/_aoktxtmp/' in '/' + i.filename.lower():
+                if SCRATCH_MARK in '/' + i.filename.lower():
                     offenders.append((name, 'scratch-temp'))
-                    continue
-                if ext in TEX_LEGACY:
-                    offenders.append((name, 'stock-legacy-texture' if rp == 'paks/stock.mc2pak' else 'legacy-texture'))
+                elif ext in TEX_LEGACY:
+                    offenders.append((name, 'legacy-texture'))
                 elif ext == '.ktx2':
                     fmt, ts, w, hh, d, ly, fc, lv, sc = struct.unpack_from('<IIIIIIIII', z.open(i).read(48), 12)
-                    if fmt not in (37, 43) or sc != 2:
+                    if fmt not in LOSSLESS_VK or sc != 2:
                         offenders.append((name, 'ktx2-not-lossless'))
                 elif ext in MESH_LEGACY:
                     offenders.append((name, 'legacy-mesh'))
-    unknown = [(n, k) for n, k in offenders if k not in KNOWN_LEGACY or '/data/tgl/' in '/' + n.split(':', 1)[-1].lower()
-               and k not in ('legacy-mesh', 'stock-legacy-texture', 'scratch-temp')]
-    shown = unknown if not strict else offenders
+                elif ext in AUDIO_LEGACY:
+                    offenders.append((name, 'legacy-audio'))
+    unknown = [(n, k) for n, k in offenders if k not in KNOWN_LEGACY]
+    shown = offenders if strict else unknown
     for n, k in shown[:200]:
         print(f'OFFENDER {k}: {n}')
     if len(shown) > 200:
         print(f'... {len(shown) - 200} more')
     by = Counter(k for _, k in offenders)
     for k, n in sorted(by.items()):
-        print(f'  {k}: {n}' + (f'  (known: {KNOWN_LEGACY[k]})' if k in KNOWN_LEGACY else ''))
+        print(f'  {k}: {n}' + (f'  (open debt: {KNOWN_LEGACY[k]})' if k in KNOWN_LEGACY else ''))
     print(f'gate: {len(unknown)} unknown offenders, {len(offenders)} total' + (' (strict)' if strict else ''))
     return 1 if (offenders if strict else unknown) else 0
 
+def rt_dump(root, out_root, dest, n=40):
+    """Writes n sampled converted textures as N.ktx2 + N.raw (the source's RGBA8 mip chain) for the C++ KtxLoader round-trip test."""
+    out_root, dest = Path(out_root), Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    man = json.loads((out_root / 'pack-manifest.json').read_text())
+    recs = [(r, c) for r, c in sorted(man['converted'].items()) if c['source_kind'] in ('colocated-source', 'indexed-source')]
+    step = max(1, len(recs) // n)
+    for i, (rel, c) in enumerate(recs[::step][:n]):
+        pakrel, key = c['ktx2'].split(':', 1)
+        with zipfile.ZipFile(out_root / pakrel) as z:
+            (dest / f'{i}.ktx2').write_bytes(z.read(key))
+        src = c['source'] if c['source_kind'] == 'indexed-source' else Path(root) / rel
+        a, _ = load_source(src, os.path.splitext(str(src))[1].lower())
+        (dest / f'{i}.raw').write_bytes(b''.join(l.tobytes() for l in mip_chain(a)))
+    print(f'rt-dump: {min(n, len(recs[::step]))} pairs -> {dest}')
+
 def selftest():
     """Synthetic install: the gate fails on loose legacy textures, passes once packed, and the round trip is exact."""
-    import tempfile, subprocess, shutil
+    import tempfile, subprocess
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         src, packs, dst = td / 'src', td / 'packs', td / 'dst'
@@ -479,6 +677,7 @@ def selftest():
         here = Path(__file__).resolve().parent / 'apply_pack.py'
         assert subprocess.call([sys.executable, str(here), str(dst), str(packs), '--clone-from', str(src)]) == 0
         assert gate(dst) == 0, 'gate must pass on the packed install'
+        assert gate(dst, True) == 0, 'strict gate must pass on a fully converted install'
         assert not (dst / 'data/tgl/128/a.tga').exists() and (dst / 'paks/loose.mc2pak').is_file()
         assert (src / 'data/tgl/128/a.tga').is_file(), 'the source install is untouched'
     print('selftest: PASS')
@@ -489,13 +688,16 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('inventory'); p.add_argument('install'); p.add_argument('--out', default='inventory.json')
     p = sub.add_parser('build'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('-j', type=int, default=4)
+    p.add_argument('--srcindex', help='JSON {lowercase stem: [[path, bytes], ...]} of lossless source art found on disk')
     p = sub.add_parser('verify'); p.add_argument('install'); p.add_argument('out_root')
     sub.add_parser('selftest')
+    p = sub.add_parser('rt-dump'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('dest'); p.add_argument('-n', type=int, default=40)
     p = sub.add_parser('gate'); p.add_argument('install'); p.add_argument('--strict', action='store_true')
     a = ap.parse_args(argv)
     if a.cmd == 'inventory': inventory(a.install, a.out); return 0
-    if a.cmd == 'build': build(a.install, a.out_root, a.j); return 0
+    if a.cmd == 'build': build(a.install, a.out_root, a.j, a.srcindex); return 0
     if a.cmd == 'selftest': return selftest()
+    if a.cmd == 'rt-dump': rt_dump(a.install, a.out_root, a.dest, a.n); return 0
     if a.cmd == 'verify': return verify(a.install, a.out_root)
     return gate(a.install, a.strict)
 
