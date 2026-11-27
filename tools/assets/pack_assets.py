@@ -367,6 +367,8 @@ def pack_units(root):
     for p, rel in walk(root):
         low = rel.lower()
         ext = p.suffix.lower()
+        if ext in ('.bik', '.mp4', '.mkv', '.webm'):
+            continue   # FFmpeg opens movies by native path (code/mc2video.cpp): they stay loose
         if low.startswith('mods/'):
             parts = rel.split('/')
             if len(parts) < 3:
@@ -592,7 +594,7 @@ KNOWN_LEGACY = {
     'ktx2-not-lossless': 'BC5/BC6H/BC7 or Basis sidecar with no lossless source art found on disk: listed for the owner in pack-manifest.json lossy_only',
     'legacy-mesh': 'stock/mod .tgl meshes: no glb exporter + importer round trip for the TG_MultiShape format yet',
     'legacy-audio': 'WAV: no lossless modern audio loader (FLAC) in the engine yet',
-    'loose-movie': 'BIK movies read from disk by the movie player, not from a pack yet',
+    'loose-movie': 'movies stay loose: code/mc2video.cpp hands FFmpeg a native path, so a pack member cannot be opened (needs an AVIO reader)',
     'packet-archive-loose': '.pak packet archives left on disk',
 }
 LOSSLESS_VK = {37, 43, 97, 109}   # RGBA8 UNORM/SRGB, RGBA16F, RGBA32F
@@ -611,7 +613,7 @@ def gate(root, strict=False):
             parts = rel.split('/', 2)
             if len(parts) < 3 or not parts[2].lower().startswith('data/'):
                 continue   # mod manifests and non-data payload
-        offenders.append((rel, 'packet-archive-loose' if ext == PACKET_ARCHIVE else 'loose-movie' if ext == '.bik' else 'loose'))
+        offenders.append((rel, 'packet-archive-loose' if ext == PACKET_ARCHIVE else 'loose-movie' if ext in ('.bik', '.mp4', '.mkv', '.webm') else 'loose'))
     for pk in sorted(root.glob('mods/*/mod.mc2pak')) + sorted(root.glob('paks/*.mc2pak')):
         rp = pk.relative_to(root).as_posix()
         with zipfile.ZipFile(pk) as z:
