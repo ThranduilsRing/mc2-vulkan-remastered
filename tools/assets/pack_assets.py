@@ -434,16 +434,42 @@ def gate(root, strict=False):
     print(f'gate: {len(unknown)} unknown offenders, {len(offenders)} total' + (' (strict)' if strict else ''))
     return 1 if (offenders if strict else unknown) else 0
 
+def selftest():
+    """Synthetic install: the gate fails on loose legacy textures, passes once packed, and the round trip is exact."""
+    import tempfile, subprocess, shutil
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        src, packs, dst = td / 'src', td / 'packs', td / 'dst'
+        rng = np.random.default_rng(7)
+        (src / 'data/tgl/128').mkdir(parents=True)
+        (src / 'mods/m/data/tgl').mkdir(parents=True)
+        Image.fromarray(rng.integers(0, 255, (6, 10, 4), dtype=np.uint8), 'RGBA').save(src / 'data/tgl/128/a.tga')
+        Image.fromarray(rng.integers(0, 255, (8, 8, 3), dtype=np.uint8), 'RGB').save(src / 'mods/m/data/tgl/b.png')
+        (src / 'mods/m/mod.json').write_text('{}')
+        (src / 'data/x.ini').write_text('a')
+        assert gate(src) == 1, 'gate must fail on loose content'
+        build(src, packs, 1)
+        assert verify(src, packs) == 0
+        here = Path(__file__).resolve().parent / 'apply_pack.py'
+        assert subprocess.call([sys.executable, str(here), str(dst), str(packs), '--clone-from', str(src)]) == 0
+        assert gate(dst) == 0, 'gate must pass on the packed install'
+        assert not (dst / 'data/tgl/128/a.tga').exists() and (dst / 'paks/loose.mc2pak').is_file()
+        assert (src / 'data/tgl/128/a.tga').is_file(), 'the source install is untouched'
+    print('selftest: PASS')
+    return 0
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('inventory'); p.add_argument('install'); p.add_argument('--out', default='inventory.json')
     p = sub.add_parser('build'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('-j', type=int, default=4)
     p = sub.add_parser('verify'); p.add_argument('install'); p.add_argument('out_root')
+    sub.add_parser('selftest')
     p = sub.add_parser('gate'); p.add_argument('install'); p.add_argument('--strict', action='store_true')
     a = ap.parse_args(argv)
     if a.cmd == 'inventory': inventory(a.install, a.out); return 0
     if a.cmd == 'build': build(a.install, a.out_root, a.j); return 0
+    if a.cmd == 'selftest': return selftest()
     if a.cmd == 'verify': return verify(a.install, a.out_root)
     return gate(a.install, a.strict)
 
