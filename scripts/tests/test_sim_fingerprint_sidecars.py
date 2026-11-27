@@ -73,3 +73,43 @@ def test_repo_pins_cover_the_shipped_sidecars():
     sizes = sim.render_only_sidecar_sizes()
     assert "data/tgl/128/a_palm.ktx2" in sizes
     assert all(up and sha and stock for up, sha, stock in sizes.values()), "every shipped pin names its upscaled and stock cook sizes"
+
+
+def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_path):
+    import shutil
+    import subprocess
+
+    cmake = shutil.which("cmake") or str(Path("C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"))
+    root = tmp_path / "src"
+    inputs = {
+        "CMakeLists.txt": '\"code/artlry.cpp\"\n\"code/weather.cpp\"',
+        "mclib/CMakeLists.txt": "",
+        "scripts/sim_include_scope.json": '{"translation_units": []}',
+        "scripts/build_inputs.txt": "code\n",
+        "code/artlry.cpp": '#include "sim.h"\n',
+        "code/sim.h": 'MC2_MECH_SKEL_HEIGHT',
+        "code/weather.cpp": "simulation",
+        "mclib/vk_scene_renderer.cpp": "renderer",
+        "Gates/gate_rows_2.inc": 'P("MC2_MECH_SKEL_HEIGHT", Float, 50.0, "code"),',
+        "RenderCore/axis_convert.h": "axis",
+        "3rdparty/assimp/CMakeLists.txt": "version 6.0",
+    }
+    for name, value in inputs.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value)
+    out = tmp_path / "generated" / "fingerprint.h"
+
+    def identity():
+        subprocess.run([cmake, f"-DOUT={out}", f"-DSRC_DIR={root}", "-P",
+                        str(ROOT / "cmake/GenerateBuildFingerprint.cmake")], check=True, capture_output=True, text=True)
+        return (out.parent / "sim_code_identity.h").read_text()
+
+    first = identity()
+    (root / "mclib/vk_scene_renderer.cpp").write_text("new rendering")
+    assert identity() == first
+    for name in ("Gates/gate_rows_2.inc", "RenderCore/axis_convert.h", "3rdparty/assimp/CMakeLists.txt", "code/sim.h"):
+        path = root / name
+        path.write_text(inputs[name].replace("50.0", "51.0") if name.startswith("Gates/") else inputs[name] + " changed")
+        assert identity() != first, name
+        path.write_text(inputs[name])

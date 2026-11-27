@@ -17,29 +17,116 @@
 # and does not force recompiles. "built=" therefore reflects the time of the
 # last fingerprint-content change, not the last incremental link.
 
+cmake_policy(SET CMP0057 NEW)
+
 if(NOT OUT OR NOT SRC_DIR)
     message(FATAL_ERROR "GenerateBuildFingerprint.cmake requires -DOUT=... -DSRC_DIR=...")
 endif()
 
-# The legacy simulation still crosses the mc2_sim link boundary (movers,
-# appearance poses, terrain and ABL). Hash its enclosing source trees rather
-# than trusting a manually bumped version or only the small mc2_sim target.
-file(GLOB_RECURSE _sim_inputs RELATIVE "${SRC_DIR}"
-    "${SRC_DIR}/code/*.cpp" "${SRC_DIR}/code/*.h" "${SRC_DIR}/code/*.hpp"
-    "${SRC_DIR}/code/*.inl" "${SRC_DIR}/code/*.inc"
-    "${SRC_DIR}/mclib/*.cpp" "${SRC_DIR}/mclib/*.h" "${SRC_DIR}/mclib/*.hpp"
-    "${SRC_DIR}/mclib/*.inl" "${SRC_DIR}/mclib/*.inc"
-    "${SRC_DIR}/GameOS/include/*.h" "${SRC_DIR}/GameOS/include/*.hpp"
-    "${SRC_DIR}/3rdparty/detmath/*")
-list(SORT _sim_inputs)
+# Legacy simulation link inputs still span mc2_sim, mc2 and mclib. Select
+# their source lists, then follow local headers; renderer implementation is
+# deliberately outside this identity.
+file(READ "${SRC_DIR}/CMakeLists.txt" _main_cmake)
+string(FIND "${_main_cmake}" "\"code/artlry.cpp\"" _start)
+string(FIND "${_main_cmake}" "\"code/weather.cpp\"" _end)
+math(EXPR _length "${_end} - ${_start} + 18")
+string(SUBSTRING "${_main_cmake}" ${_start} ${_length} _legacy_sim)
+string(REGEX MATCHALL "code/[A-Za-z0-9_./]+[.]cpp" _sim_inputs "${_legacy_sim}")
+list(FILTER _sim_inputs EXCLUDE REGEX "(_draw|_render|_presentation|gamecam|weapon_presentation_proof|impact_presentation|startup_preload)")
+file(READ "${SRC_DIR}/scripts/sim_include_scope.json" _scope)
+string(REGEX MATCHALL "(code|mclib)/[A-Za-z0-9_./]+[.]cpp" _core_sim "${_scope}")
+list(APPEND _sim_inputs ${_core_sim} code/net/runtime.cpp code/net/session.cpp code/tick_commit.cpp)
+file(STRINGS "${SRC_DIR}/mclib/CMakeLists.txt" _mclib_sources)
+foreach(_line IN LISTS _mclib_sources)
+    string(STRIP "${_line}" _source)
+    if(_source MATCHES "^(abl[a-z0-9_]*|cmponent|floathelp|mathfunc|msl[a-z0-9_]*|sim_pose|unit_animation_tick|content_ir|appearance_rng|tgl[a-z0-9_]*|csvfile|fastfile|fst_hash|ffile|file|vfs[a-z0-9_]*|inifile[a-z0-9_]*|packet|lzcomp|lzdecomp|xform_conventions|mapdata|terrain[a-z0-9_]*|appear|apprtype|bdactor[a-z0-9_]*|genactor[a-z0-9_]*|gvactor[a-z0-9_]*|mech3d[a-z0-9_]*|move[a-z0-9_]*|model_override_registry|anim_override_registry)[.]cpp$")
+        if(NOT _source MATCHES "(_render|_draw|_lightbake|_spotlight|_diag)[.]cpp$")
+            list(APPEND _sim_inputs "mclib/${_source}")
+        endif()
+    endif()
+endforeach()
+list(APPEND _sim_inputs mclib/assimp_importer.cpp mclib/mech_skel_import.cpp
+    RenderCore/axis_convert.h Gates/gate.cpp Gates/gate_parse.cpp
+    3rdparty/assimp/CMakeLists.txt 3rdparty/assimp/include/assimp/version.h.in)
+file(GLOB_RECURSE _detmath RELATIVE "${SRC_DIR}" "${SRC_DIR}/3rdparty/detmath/*")
+list(APPEND _sim_inputs ${_detmath})
+set(_pending ${_sim_inputs})
+set(_seen "")
+set(_gate_names "")
+while(_pending)
+    list(POP_FRONT _pending _input)
+    if(_input IN_LIST _seen OR NOT EXISTS "${SRC_DIR}/${_input}")
+        continue()
+    endif()
+    list(APPEND _seen "${_input}")
+    file(READ "${SRC_DIR}/${_input}" _text)
+    if(_input MATCHES "^(code|mclib)/")
+        string(REGEX MATCHALL "MC2_[A-Z0-9_]+" _names "${_text}")
+        list(APPEND _gate_names ${_names})
+    endif()
+    string(REGEX MATCHALL "#[ \t]*include[ \t]*[\"<][A-Za-z0-9_./-]+[\">]" _includes "${_text}")
+    get_filename_component(_dir "${_input}" DIRECTORY)
+    foreach(_include IN LISTS _includes)
+        string(REGEX REPLACE ".*[\"<]([^\">]+)[\">]" "\\1" _name "${_include}")
+        foreach(_base IN ITEMS "${_dir}" . code mclib GameOS/include GameOS/gameos gui netlib 3rdparty/include)
+            if(EXISTS "${SRC_DIR}/${_base}/${_name}")
+                get_filename_component(_absolute "${SRC_DIR}/${_base}/${_name}" ABSOLUTE)
+                file(RELATIVE_PATH _relative "${SRC_DIR}" "${_absolute}")
+                if(NOT _relative MATCHES "(^[.][.]|gate_rows_|gate_index[.]gen)")
+                    list(APPEND _pending "${_relative}")
+                endif()
+                break()
+            endif()
+        endforeach()
+    endforeach()
+endwhile()
+# Only simulation policy belongs in the handshake: mod selection is replaced
+# by the match manifest; renderer, diagnostics and per-peer input paths differ.
+set(_sim_gates
+    MC2_ABL_ARG_GUARD MC2_ABL_RUNTIME_SOFTFAIL MC2_ABL_SKIP_ERRORED_MODULES
+    MC2_AIMED_FIRE_FIXTURE MC2_ASSIMP_MECH_IMPORT MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE
+    MC2_BRAIN_MISSION_SEED MC2_BRAIN_POLICY MC2_BRAIN_RUNTIME_FORCE_MODE MC2_BRAIN_SPECIAL_FIT
+    MC2_BRIDGE_MOVER_STATE MC2_CALLED_SHOT_FIX MC2_DETERMINISTIC_RNG MC2_DIRECT_FIRE_STRAIGHT
+    MC2_EQUIPMENT_ADD MC2_EQUIPMENT_DEFINITION_SOURCE MC2_FIXTURE_ORDER_LIVENESS
+    MC2_FORCE_ALL_VISIBLE MC2_FRAME_JOBS MC2_FRAME_JOBS_BATCH MC2_FRAME_JOBS_WORKERS
+    MC2_GLTF_AXIS MC2_GLTF_YAW_DEG MC2_JUMPJETS_ALL
+    MC2_MECH_IMPORT_ANIMATE MC2_MECH_IMPORT_FORCE_BONE MC2_MECH_IMPORT_FORCE_CLIP
+    MC2_MECH_IMPORT_FORCE_FRAME MC2_MECH_IMPORT_FORCE_POSE MC2_MECH_SKEL_HEIGHT
+    MC2_MISSION_SPLIT MC2_MOVER_FIXTURE MC2_PLAY_MISSION_GOTO MC2_PLAY_MISSION_INVULNERABLE
+    MC2_PLAY_MISSION_SKIP_CINEMATICS MC2_PROJECTILE_SPEED_MULT MC2_RNG_SEED
+    MC2_SIM_OVERLAP MC2_SIM_SPEED MC2_SMOKE_FREEZE_ANIM MC2_SMOKE_MODE
+    MC2_SOAK_AUTOWIN MC2_SOAK_AUTOWIN_COUNTDOWN MC2_SOAK_KILL_ENEMY MC2_SOAK_PILOT_PROMOTE
+    MC2_SOAK_SALVAGE_TRADEMOVER MC2_SOAK_WIN_AFTER_SEC MC2_TACTIC_WEIGHTS
+    MC2_UNIT_DEFINITION_SOURCE MC2_UNIT_PROFILE_DATA)
+list(REMOVE_DUPLICATES _gate_names)
+list(SORT _gate_names)
+file(GLOB _gate_tables "${SRC_DIR}/Gates/gate_rows_*.inc")
+set(_gate_rows "")
+foreach(_table IN LISTS _gate_tables)
+    file(READ "${_table}" _rows)
+    string(APPEND _gate_rows "${_rows}\n")
+endforeach()
+set(_resolved_gate_names "")
 set(_sim_manifest "${CMAKE_HOST_SYSTEM_NAME}\n")
-foreach(_input IN LISTS _sim_inputs)
+foreach(_name IN LISTS _gate_names)
+    if(NOT _name IN_LIST _sim_gates)
+        continue()
+    endif()
+    string(REGEX MATCH "[^\n]*\"${_name}\"[^\n]*(\n[ \t]+[.][^\n]*)*" _row "${_gate_rows}")
+    if(_row)
+        string(APPEND _sim_manifest "${_row}\n")
+        string(APPEND _resolved_gate_names "\"${_name}\",")
+    endif()
+endforeach()
+list(SORT _seen)
+foreach(_input IN LISTS _seen)
     file(SHA256 "${SRC_DIR}/${_input}" _digest)
     string(APPEND _sim_manifest "${_input}:${_digest}\n")
 endforeach()
 string(SHA256 _sim_hash "${_sim_manifest}")
 get_filename_component(_generated_dir "${OUT}" DIRECTORY)
-set(_sim_header "#pragma once\n#define MC2_SIM_CODE_HASH \"${_sim_hash}\"\n")
+file(MAKE_DIRECTORY "${_generated_dir}")
+set(_sim_header "#pragma once\n#define MC2_SIM_CODE_HASH \"${_sim_hash}\"\n#define MC2_SIM_GATE_NAMES ${_resolved_gate_names}\n")
 set(_sim_out "${_generated_dir}/sim_code_identity.h")
 if(EXISTS "${_sim_out}")
     file(READ "${_sim_out}" _old_sim_header)

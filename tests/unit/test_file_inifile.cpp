@@ -583,3 +583,19 @@ TEST_CASE("FitIniFile: a string whose opening quote ends its line has no leading
     REQUIRE(fit.readIdString("Inline", s, sizeof(s) - 1) == NO_ERR);
     CHECK(std::string(s) == "one\ntwo");
 }
+
+TEST_CASE("MPJoin/editor empty sparse and out-of-order packet tables remain readable") {
+    for (const auto& words : {std::vector<unsigned>{PACKET_FILE_VERSION, 8},
+            std::vector<unsigned>{PACKET_FILE_VERSION, 20, 0xe0000000, 24, 20, 0x11111111, 0x22222222}}) {
+        auto bytes = words;
+        File ram;
+        REQUIRE(ram.open(reinterpret_cast<char*>(bytes.data()), static_cast<int>(bytes.size() * 4)) == NO_ERR);
+        PacketFile packet;
+        REQUIRE(packet.open(&ram, static_cast<unsigned long>(bytes.size() * 4)) == NO_ERR);
+        if (packet.getNumPackets()) {
+            CHECK(packet.seekPacket(0) == NO_ERR); CHECK(packet.getPacketSize() == 0);
+            CHECK(packet.seekPacket(1) == NO_ERR); CHECK(packet.getPacketSize() == 4);
+            CHECK(packet.seekPacket(2) == NO_ERR); CHECK(packet.getPacketSize() == 4);
+        } else CHECK(packet.getNumPackets() == 0);
+    }
+}
