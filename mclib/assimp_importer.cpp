@@ -884,7 +884,7 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
     float turnRate = 0.0f, groundSpeed = 0.0f;   // draw side: last tick's heading rate (deg/s) and ground speed (world units/s)
     // World lock through turns (mc2ground::advanceAnchorYaw): each foot's body yaw since its stance anchor. anchorMiss,
     // anchorLift and lockWeight only feed the MECH_STRIDE foot-drift audit.
-    std::array<float, 2> anchorYaw{}, anchorMiss{}, anchorLift{};
+    std::array<float, 2> anchorYaw{}, anchorTurn{}, anchorMiss{}, anchorLift{};
     std::array<bool, 2> anchorDown{};
     float lockWeight = 1.0f;
     // P9 jump/land memory (phase), Once-clip hold (mode) and stride-matched playback (locomotion) live in ImportedAnimState: they are serialized sim state.
@@ -1578,7 +1578,7 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
             // Planted feet stay where they touched down in the WORLD while the body yaws. Curves are in source units, so
             // degrees of yaw per unit of travel = turn rate over ground speed in source units a second.
             const float kappa = s.groundSpeed > 1.0f && e.scale > 0.0f ? s.turnRate * e.scale / s.groundSpeed : 0.0f;
-            track->unturn(targets, rotations, phase, kappa, s.anchorYaw);
+            track->unturn(targets, rotations, phase, kappa, s.anchorYaw, s.anchorTurn);
             const float weight = s.previousClip.empty() ? 1.0f : std::clamp(s.fadeTimeSec /
                 mc2clip::fadeDuration(s.previousClip, s.activeClip), 0.0f, 1.0f);
             s.lockWeight = weight;
@@ -1973,8 +1973,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         // World lock through turns: each planted foot keeps the frame of its stance anchor.
         const auto plant = e.plants.find(s.activeClip);
         if (s.locomotion && plant != e.plants.end())
-            mc2ground::advanceAnchorYaw(s.anchorYaw, s.anchorDown, plant->second, s.clipTimeSec / s.durationSec,
-                s.groundSpeed > 1.0f && e.scale > 0.0f ? s.turnRate * e.scale / s.groundSpeed : 0.0f, headingStep);
+            mc2ground::advanceAnchorYaw(s.anchorYaw, s.anchorTurn, s.anchorDown, plant->second, s.clipTimeSec / s.durationSec, headingStep);
     }
     if (preview) {
         preview->active = s.activeClip; preview->time = s.clipTimeSec; preview->duration = s.durationSec;

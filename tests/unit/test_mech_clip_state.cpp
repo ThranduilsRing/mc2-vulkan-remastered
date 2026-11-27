@@ -37,7 +37,7 @@ namespace imported_runtime_test {
 // distance matching and skeleton evaluation below are the production source.
 struct ActorAnimState : mc2::sim::ImportedAnimState {
     float turnRate = 0.0f, groundSpeed = 0.0f;
-    std::array<float, 2> anchorYaw{}, anchorMiss{}, anchorLift{};
+    std::array<float, 2> anchorYaw{}, anchorTurn{}, anchorMiss{}, anchorLift{};
     std::array<bool, 2> anchorDown{};
     float lockWeight = 1.0f;
 };
@@ -732,24 +732,24 @@ TEST_CASE("clip grounding: a world-locked foot stays where it touched down throu
                 for (int k = 0; k < n; ++k) c += rot(glm::vec3(0, 0, direction * ds), kappa * (5 * step + (k + .5f) * ds));
                 return c;
             };
-            // At a held rate the measured yaw since the anchor is rate times travel, tick after tick.
-            std::array<float, 2> yaw{};
+            // A held turn: each tick adds the heading turned since touchdown; the clip's travel is reckoned from there.
+            std::array<float, 2> yaw{}, landed{};
             std::array<bool, 2> down{};
             for (int f = 0; f < 11; ++f) {
-                const float turnNow = (5 - f) * step;
-                mc2ground::advanceAnchorYaw(yaw, down, track, (f + .5f) / 11.0f, kappaDeg, kappaDeg * step * (f ? -1 : 0));
-                for (int side = 0; side < 2; ++side) CHECK(yaw[side] == doctest::Approx(kappaDeg * turnNow));
+                mc2ground::advanceAnchorYaw(yaw, landed, down, track, (f + .5f) / 11.0f, kappaDeg * step * (f ? -1 : 0));
+                for (int side = 0; side < 2; ++side) CHECK(yaw[side] == doctest::Approx(-kappaDeg * f * step));
                 auto targets = track.feet[f];
                 std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
-                track.unturn(targets, yaws, f / 11.0f, kappaDeg, yaw);
+                track.unturn(targets, yaws, f / 11.0f, kappaDeg, yaw, landed);
                 for (int side = 0; side < 2; ++side) {
-                    CHECK(glm::length(rot(targets[side], kappa * f * step) + body(f * step) - rot(anchor[side], kappa * 5 * step)) < 1e-3f);
-                    CHECK(glm::dot(yaws[side], glm::angleAxis(kappa * (5 - f) * step, glm::vec3(0, 1, 0))) > .9999f);
+                    // The foot stays at the world place it touched down (feet[0] + body(0), a frame-0 world).
+                    CHECK(glm::length(rot(targets[side], kappa * f * step) + body(f * step) - track.feet[0][side] - body(0.0f)) < 1e-3f);
+                    CHECK(glm::dot(yaws[side], glm::angleAxis(-kappa * f * step, glm::vec3(0, 1, 0))) > .9999f);
                 }
             }
             auto still = track.feet[0];
             std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
-            track.unturn(still, yaws, 0, 0, {0, 0});
+            track.unturn(still, yaws, 0, 0, {0, 0}, {0, 0});
             CHECK(still == track.feet[0]);
         }
 }
@@ -767,11 +767,11 @@ TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate fo
         track.turn.push_back(g);
         track.contact.push_back({true, true});
     }
-    std::array<float, 2> yaw{};
-    std::array<bool, 2> down;
+    std::array<float, 2> yaw{}, landed{};
+    std::array<bool, 2> down{};
     for (int f = 0; f < n; ++f) {
         const float rate = f == 4 ? 150.0f : 0.0f;   // deg/s at 30 ticks a second, one unit a tick
-        mc2ground::advanceAnchorYaw(yaw, down, track, (f + .5f) / n, rate, rate / 30);
+        mc2ground::advanceAnchorYaw(yaw, landed, down, track, (f + .5f) / n, rate / 30);
         if (f < 4) continue;
         const float held = rate * track.turn[f];   // rate of this tick times travel since the anchor: the step is gone next tick
         for (int side = 0; side < 2; ++side) {
@@ -780,11 +780,11 @@ TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate fo
         }
         auto targets = track.feet[f];
         std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
-        track.unturn(targets, yaws, f / float(n), 0, yaw);
-        const float a = 5.0f * 3.14159265f / 180.0f, g = track.turn[f];
+        track.unturn(targets, yaws, f / float(n), 0, yaw, landed);
+        const float a = 5.0f * 3.14159265f / 180.0f, g = track.turn[f] - landed[0];
         const float chord = std::sin(a * .5f) / (a * .5f);
         for (int side = 0; side < 2; ++side) {
-            // The anchor keeps the world place it had at the step: turned back by exactly the step.
+            // The foot keeps the world place it landed on (feet[0]): turned back by exactly the step.
             CHECK(glm::length(targets[side] - (rot(track.feet[f][side] - glm::vec3(0, 0, g), a) + rot(glm::vec3(0, 0, g), a * .5f) * chord)) < 1e-5f);
             CHECK(std::abs(glm::dot(yaws[side], glm::angleAxis(a, glm::vec3(0, 1, 0)))) > .9999f);
         }
