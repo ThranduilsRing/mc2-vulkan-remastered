@@ -1310,7 +1310,7 @@ def pc_nightly(w, weekly, dry_run=False):
         cpu, game = nightly_gate.cpu_only(names)
         print(f"NIGHTLY NOT RUN (host lease held for {nightly_gate.LEASE_WAIT_S // 60} min): {', '.join(game)}", flush=True)
         cmd = nightly_gate.gate_cmd(weekly, cpu, base, window, proof)
-    env = dict(os.environ, TMP=nightly_gate.TMP_DIR, TEMP=nightly_gate.TMP_DIR, TMPDIR=nightly_gate.TMP_DIR)
+    env = nightly_gate.child_env()
     rc = subprocess.run(cmd, cwd=nightly_gate.ROOT, env=env, **console_child.child_kwargs()).returncode
     try:
         v = json.loads((dest / "gate-verdict.json").read_text(encoding="utf-8"))

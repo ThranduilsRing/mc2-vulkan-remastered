@@ -29,9 +29,18 @@ LEASE_WAIT_S = 60 * 60
 CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still run when the host lease stays held
 
 
+def child_env():
+    """Scheduled tasks do not inherit Git Bash's coreutils PATH."""
+    env = dict(os.environ, TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
+    if os.name == "nt":
+        usr_bin = os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "Git", "usr", "bin")
+        env["PATH"] = usr_bin + os.pathsep + env.get("PATH", "")
+    return env
+
+
 def git(*a, cwd=None):
     """git in `cwd` (default: the main repo, whose refs are the same ones the nightly worktree sees)."""
-    return subprocess.run(["git", "-C", cwd or MAIN_ROOT, *a], capture_output=True, text=True,
+    return subprocess.run(["git", "-C", cwd or MAIN_ROOT, *a], capture_output=True, text=True, env=child_env(),
                           **console_child.child_kwargs(redirected=True)).stdout.strip()
 
 
@@ -44,7 +53,7 @@ def refusal():
 
 def run_child(cmd, label):
     """One BELOW_NORMAL child in the nightly worktree; its rc (a failure is printed)."""
-    env = dict(os.environ, TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
+    env = child_env()
     os.makedirs(TMP_DIR, exist_ok=True)
     rc = subprocess.run(cmd, cwd=ROOT, env=env, **console_child.child_kwargs()).returncode
     if rc:
@@ -56,7 +65,7 @@ def prepare_worktree():
     """Create (once), move to nifty, configure (first use) and build (keeps the tree warm). -> reason string on failure, else None."""
     py = [sys.executable]
     if not os.path.isdir(ROOT):
-        out = subprocess.run(["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True,
+        out = subprocess.run(["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True, env=child_env(),
                              **console_child.child_kwargs(redirected=True))
         if out.returncode:
             return f"git worktree add {ROOT} failed: {out.stderr.strip()}"
@@ -237,7 +246,7 @@ def main(argv=None):
     print("[nightly_gate] " + " ".join(cmd))
     if args.dry_run:
         return 0
-    env = dict(os.environ, TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)  # never write to C: (lane rules)
+    env = child_env()
     os.makedirs(TMP_DIR, exist_ok=True)
     return subprocess.run(cmd, cwd=MAIN_ROOT, env=env, **console_child.child_kwargs()).returncode
 
