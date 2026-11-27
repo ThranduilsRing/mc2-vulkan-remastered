@@ -18,11 +18,16 @@ def sha256(p):
             h.update(c)
     return h.hexdigest()
 
-def clone(src, dst):
+def clone(src, dst, superseded=None):
+    """Copy (or hardlink, same drive) src to dst, leaving out every file the packs supersede whose sha256 still matches the manifest."""
+    superseded = superseded or {}
     for dp, dn, fn in os.walk(src):
         rel = Path(dp).relative_to(src)
         (dst / rel).mkdir(parents=True, exist_ok=True)
         for n in fn:
+            key = (rel / n).as_posix()
+            if key in superseded and sha256(Path(dp) / n) == superseded[key]:
+                continue
             try:
                 os.link(Path(dp) / n, dst / rel / n)
             except OSError:
@@ -36,7 +41,7 @@ def main(argv=None):
     install, packs = Path(a.install), Path(a.packs)
     man = json.loads((packs / 'pack-manifest.json').read_text())
     if a.clone_from and not a.dry_run:
-        clone(Path(a.clone_from), install)
+        clone(Path(a.clone_from), install, man['remove'])
     adds = [(rel, u) for rel, u in sorted(man['units'].items())]
     for rel, u in adds:
         print(f"ADD    {rel}  {u['bytes']} bytes  sha256={u['sha256'][:16]}")
