@@ -128,7 +128,7 @@ def test_the_in_mission_video_floor_is_an_absence_rule_for_mc2_10():
     play = "[VIDEO v1] event=play_requested name=MC2_10A\n"
     play += VEG_OK   # the vegetation floor also applies to mc2_10
 
-    def run(stem, text):
+    def run(stem, text, duration=30):
         s = parse_log(text + "[PERF_COUNTERS v1] frames=300 draws.props=12.5 draws.terrain=3\n"
                       "[CULL_PARITY v1] engaged=1 mismatches=0\n"
                       "[LIGHT_CONTRACT v1] checks=300 mismatches=0 max_delta=0\n")
@@ -136,13 +136,16 @@ def test_the_in_mission_video_floor_is_an_absence_rule_for_mc2_10():
         s.instr_banner_seen = s.smoke_banner_seen = s.mission_resolve_seen = True
         s.smoke_summary_result, s.mission_ready_ms, s.heartbeats_play, s.last_heartbeat_wall_s_play = "pass", 5000.0, 30, 30.5
         s.perf = PerfRow(avg_fps=60)
-        cfg = GateConfig(heartbeat_timeout_load_s=60, heartbeat_timeout_play_s=3, duration_s=30, stem=stem)
+        cfg = GateConfig(heartbeat_timeout_load_s=60, heartbeat_timeout_play_s=3, duration_s=duration, stem=stem)
         return evaluate(s, cfg, exit_code=0, walltime_s=31)
 
     assert run("mc2_10", play).passed
     gone = run("mc2_10", VEG_OK)
     assert not gone.passed and "video_floor_missing" in gone.buckets
     assert "video_floor_missing" not in run("mc2_17", VEG_OK).buckets   # the video rule belongs to mc2_10 only
+    assert run("mc2_10", VEG_OK, duration=1).passed
+    assert "shader_error" in run("mc2_10", VEG_OK + "Shader filename: failed to load shader\n", duration=1).buckets
+    assert "asset_load_fail" in run("mc2_10", VEG_OK + "[ASSET_LOAD v1] event=required_missing\n", duration=1).buckets
 
 
 def test_the_vegetation_floor_is_an_absence_rule_for_the_large_tier1_maps():
