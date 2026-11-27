@@ -1063,8 +1063,12 @@ void VulkanContext::waitIdle(std::string_view why) const {
     const auto idleT0 = std::chrono::steady_clock::now();
     const auto lock = lockSubmit(submitMutex_);
     flushPendingLocked();
-    const auto presentLock = lockSubmit(presentMutex_);   // device idle externally synchronizes every queue
-    const VkResult r = [&] { MC2_LOAD_SCOPE("gpuwait.deviceIdle"); return vkDeviceWaitIdle(device_); }();
+    // Device idle needs every queue externally synchronized, so it waits for the present queue's mutex. A driver-parked present holds that
+    // mutex; past 250 ms idle the graphics queue alone (under submitMutex_) instead of parking here.
+    std::unique_lock<std::timed_mutex> presentLock(presentMutex_, std::defer_lock);
+    const bool allQueues = presentLock.try_lock_for(std::chrono::milliseconds(250));
+    if (!allQueues) ctxlog("waitIdle(%.*s): present queue held by the driver; idling the graphics queue only", static_cast<int>(why.size()), why.data());
+    const VkResult r = [&] { MC2_LOAD_SCOPE("gpuwait.deviceIdle"); return allQueues ? vkDeviceWaitIdle(device_) : vkQueueWaitIdle(gfxQueue_); }();
     if (r == VK_SUCCESS) hostSyncedGfx_ = (std::max)(hostSyncedGfx_, tracker_.lastSubmitted(QueueKind::Graphics));   // an idle device is a host sync point for everything submitted
     {
         auto& hs = mc2_hitch2::stats();
@@ -1488,6 +1492,10 @@ void VulkanContext::destroy() {
     swapchainColorspace_ = false;
     hdrMetadata_ = false;
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::destroy");
+    if (present_thread::detail::g_wsiParkedAtTeardown.load()) {
+        ctxlog("destroy skipped: a present is still parked in the driver and uses the queue, mutex and device (process exiting).");
+        return;
+    }
     mc2::gpumem::finish();
     gpuprof::shutdown(*this);
     if (g_amdChecksExpected.load() && !g_amdCanarySeen.load())

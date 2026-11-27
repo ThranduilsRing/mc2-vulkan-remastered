@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <source_location>
 #include <string>
@@ -8,6 +9,20 @@
 namespace mc2vk::present_thread {
 namespace detail {
 inline constexpr uint64_t acquireTimeoutNs = 250ull * 1000 * 1000;
+// vkQueuePresentKHR gets the same bound; past it the call stays parked on its own thread and frames drop until the driver returns it.
+inline constexpr int presentBoundMs = 250;
+// Frame-top gate for the present body: true = the frame is dropped because the driver still holds the previous present, and nothing else
+// (rebuild, resize, waitIdle) may run. Otherwise the parked call's late result is merged and the frame proceeds.
+template<class Busy, class Drop, class Merge>
+bool parkedGate(Busy&& busy, Drop&& drop, Merge&& merge) {
+    if (busy()) { drop(); return true; }
+    merge();
+    return false;
+}
+// Teardown with the driver still holding a present: its thread uses the swapchain, semaphores, present mutex and device, so none may be
+// destroyed under it. The process is exiting; leaking them is the clean way out.
+constexpr bool leakWsiAtTeardown(bool parked) { return parked; }
+inline std::atomic<bool> g_wsiParkedAtTeardown{false};
 // Keep cumulative loss visible during long occlusions without flooding the log.
 inline bool noteAcquireDrop(uint64_t& dropped) {
     ++dropped;
