@@ -10,6 +10,53 @@ import nightly_gate  # noqa: E402
 import lane_merge_stage  # noqa: E402
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Git for Windows scheduled-task environment")
+def test_child_env_resolves_dirname_with_a_minimal_task_path(monkeypatch, tmp_path):
+    import shutil
+    from pathlib import Path
+    monkeypatch.setenv("PATH", os.path.join(os.environ["SystemRoot"], "System32"))
+    env = nightly_gate.child_env()
+    dirname = shutil.which("dirname", path=env["PATH"])
+    assert dirname and Path(dirname).parent.as_posix().endswith("Git/usr/bin")
+    assert env["TEMP"] == env["TMP"] == env["TMPDIR"] == nightly_gate.TMP_DIR
+    # Use usr/bin/bash directly: bin/bash's wrapper repairs PATH and would mask the regression.
+    monkeypatch.setattr(nightly_gate, "ROOT", str(tmp_path))
+    assert nightly_gate.run_child([str(Path(dirname).with_name("bash.exe")), "-c",
+                                   'test "$(dirname x)" = . && test "$(printf a:b | cut -d: -f2)" = b'], "coreutils") == 0
+
+
+def test_nightly_cache_root_and_scheduled_wrapper():
+    import configure_ninja
+    assert configure_ninja.root_in_fixed_list(nightly_gate.NIGHTLY_ROOT)
+    xml = open(os.path.join(ROOT, "scripts", "nightly_gate.task.xml"), encoding="utf-8").read()
+    assert r"<Arguments>-3 A:\Games\mc2-main\scripts\nightly_gate.py</Arguments>" in xml
+
+
+def test_no_capture_candidate_drops_unmanifested_seed_shaders(monkeypatch, tmp_path):
+    import deploy_payload as dp
+    import merge_gate
+    import shutil
+    seed, candidate = tmp_path / "seed", tmp_path / "candidate"
+    shaders = seed / "shaders" / "vulkan"
+    shaders.mkdir(parents=True)
+    live, retired = shaders / "live.spv", shaders / "water_reflection.comp.spv"
+    live.write_bytes(b"live")
+    retired.write_bytes(b"retired")
+    dp.write_manifest(str(seed), {"shaders/vulkan/live.spv": (dp.sha256_file(live), 4)}, "seed")
+    shutil.copytree(seed, candidate)
+    def fake_cook(target):
+        from pathlib import Path
+        textures = Path(target) / "data" / "textures"
+        for name in [f"mat{i}_normal.ktx2" for i in range(6)] + ["engine_normals.cookver"]:
+            (textures / name).write_bytes(b"cooked")
+    monkeypatch.setattr(dp, "ensure_engine_normal_cooks", fake_cook)
+    merge_gate.stage_published(candidate, seed, swap_payload=False)
+    assert {p.relative_to(candidate).as_posix() for p in (candidate / "shaders").rglob("*") if p.is_file()} == {
+        "shaders/vulkan/live.spv"}
+    assert (candidate / "shaders/vulkan/live.spv").read_bytes() == b"live"
+    assert retired.read_bytes() == b"retired"  # seed and its manifest are untouched
+
+
 def test_refuses_only_when_the_nightly_worktree_is_dirty(monkeypatch, tmp_path):
     """The gate runs in its own worktree: mc2-main's branch and dirty state never refuse the night."""
     monkeypatch.setattr(nightly_gate, "ROOT", str(tmp_path))
