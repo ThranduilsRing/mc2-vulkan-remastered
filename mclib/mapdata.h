@@ -183,7 +183,6 @@ class MapData
 		void newInit (long numVertices);
 
 		long update (void);
-		void makeLists (VertexPtr vertexList, long &numVerts, TerrainQuadPtr quadList, long &numTiles);
 
 
 		Stuff::Vector2DOf<float> getTopLeftVertex (void) 

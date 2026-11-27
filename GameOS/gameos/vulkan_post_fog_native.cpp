@@ -811,7 +811,7 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
     if (!sceneHasTerrain_ || !edgeFogEnabled_) { p.u_fogMax = 0.0f; p.u_atmoParams[0] = 0.0f; p.u_halfExtent = 0.0f; }
 }
 
-bool gosPostProcess::runVkPostFogNative()
+bool gosPostProcess::prepareVkPostFogNative()
 {
     ZoneScopedN("VKIsl.Post.Fog");
     if (mc2::options::lowCost()) return true;
@@ -967,13 +967,14 @@ bool gosPostProcess::runVkPostFogNative()
     // engages only when upstream left the shared GBuffer Vulkan-owned; otherwise decline
     // to the GL fog pass (native-or-decline). No GL<->VK semaphore handoff. ----
     if (!mc2vk::postchain::chain().open) vkResetCommandPool(s->device, frame.cpool.get(), 0);
-    VkCommandBuffer cb = mc2vk::postchain::acquire(frame.cbuf, s->sDepthRes->image.get(), nullptr);
+    // The later screen effects sample normals even when fog opens the chain.
+    auto* normal = vkPostScreenFxNativeEnabled() ? mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL) : nullptr;
+    VkCommandBuffer cb = mc2vk::postchain::acquire(frame.cbuf, s->sDepthRes->image.get(), normal ? normal->image.get() : VK_NULL_HANDLE);
     if (!cb) { setFallback("record_failed"); s->disabled = true; return false; }
     mc2vk::postchain::addTicket(&frame.ticket);
 
     if (!s->cloudUploaded) {
-        // Transfers and layout barriers are illegal inside the chain's render pass; beginPass reopens it below.
-        if (mc2vk::postchain::chain().rpOpen) { vkCmdEndRenderPass(cb); mc2vk::postchain::chain().rpOpen = false; }
+        // Upload before any scene-color render pass begins.
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         b.image = s->cloudImg.get(); b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, kCloudMips, 0, 1};
@@ -993,8 +994,6 @@ bool gosPostProcess::runVkPostFogNative()
         s->cloudUploaded = true;
     }
 
-    // Fog blends over the shadowed scene inside the chain's render pass; depth is already in the sampleable layout (read once for the chain).
-    MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
     const bool cloudDeck = fog.oob && mc2::options::current().cloudSeaQuality != 0;
     auto viewport = [&](uint32_t w, uint32_t h) {
         VkViewport vp{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
@@ -1002,8 +1001,7 @@ bool gosPostProcess::runVkPostFogNative()
         vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
     };
     if (cloudDeck) {
-        auto& chain = mc2vk::postchain::chain();
-        if (chain.rpOpen) { vkCmdEndRenderPass(cb); chain.rpOpen = false; }
+        MC2_VK_GPU_SCOPE(cloudScope, cb, "VKIsl.Post.CloudSea");
         VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
         begin.renderPass = s->cloudPass.get(); begin.framebuffer = s->cloudFb.get();
         begin.renderArea = {{0, 0}, {s->cloudWidth, s->cloudHeight}};
@@ -1014,8 +1012,29 @@ bool gosPostProcess::runVkPostFogNative()
         vkCmdDraw(cb, 3, 1, 0, 0);
         vkCmdEndRenderPass(cb);
     }
+    g_pf.renderUs = std::chrono::duration<double, std::micro>(clk::now() - t0).count();
+    return true;
+}
+
+bool gosPostProcess::runVkPostFogNative()
+{
+    if (mc2::options::lowCost()) return true;
+    using clk = std::chrono::steady_clock;
+    const auto t0 = clk::now();
+    auto* s = vkPostFogNative_.get();
+    auto& frame = s->frames[mc2vk::getOrCreateEngineVulkanContext().frameContext().slot];
+    const auto cb = mc2vk::postchain::chain().cb;
+    const int valleyOption = std::clamp(mc2::options::current().valleyFog, 0, 2);
+    const bool valleyWanted = sceneHasTerrain_ && valleyFogThickness_ > 0.0f && valleyOption > 0;
+    auto fog = RenderCore::vulkan::selectFogPasses(sceneHasTerrain_, edgeFogEnabled_, fogOobEnabled_, mapHalfExtent_, valleyWanted);
+    const auto ground = valleyWanted ? mc2_vk_ground_lighting_frame() : std::nullopt;
+    fog.valley = fog.valley && ground.has_value();
+    const bool cloudDeck = fog.oob && mc2::options::current().cloudSeaQuality != 0;
+    MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
-    viewport(s->width, s->height);
+    VkViewport vp{0.0f, 0.0f, static_cast<float>(s->width), static_cast<float>(s->height), 0.0f, 1.0f};
+    VkRect2D sc{{0, 0}, {static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height)}};
+    vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
     const auto fogDraws = fog.record([&](RenderCore::vulkan::PostprocessSubPassId pass) {
         if (pass==RenderCore::vulkan::PostprocessSubPassId::ValleyFog) {
             MC2_VK_GPU_SCOPE(valleyScope, cb, "VKIsl.Post.ValleyFog");
@@ -1035,7 +1054,7 @@ bool gosPostProcess::runVkPostFogNative()
     });
     gpuScope.end();
 
-    g_pf.renderUs = std::chrono::duration<double, std::micro>(clk::now() - t0).count();
+    g_pf.renderUs += std::chrono::duration<double, std::micro>(clk::now() - t0).count();
     ++g_pf.usedVulkan;
     g_pf.glSkipped += fogDraws;
     return true;

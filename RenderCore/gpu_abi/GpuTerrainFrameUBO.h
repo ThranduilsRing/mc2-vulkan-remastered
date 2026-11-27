@@ -70,7 +70,7 @@ struct TerrainFrameUBO {
     int32_t lodFadeEnabled;
     // VK-TERRAIN-SKIRT sub-slice (rung 4): skirt pull-down depth, mirrors GL
     // u_skirtDepth (gos_terrain_lod_chunk.cpp skirtDepths[i]). Read by
-    // terrain_tier1_skirt.vert only (the main-patch vert never reads it â€” main
+    // terrain_tier1_skirt.vert only (the main-patch vert never reads it — main
     // patches always draw with skirtDepth conceptually 0, same as GL's "draw main
     // patch (skirtDepth=0)" comment). Packed into the existing pad tail so the 512B
     // dynamic-alignment slot does NOT grow. LOCKSTEP with terrain_tier1_skirt.vert.

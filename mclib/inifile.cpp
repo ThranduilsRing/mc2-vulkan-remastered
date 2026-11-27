@@ -196,14 +196,7 @@ long FitIniFile::afterOpen (void)
 			if (line[count] != ']')
 				return SYNTAX_ERROR;
 
-			if (line[count] == '\n' || line[count] == '\0')
-			{
-				char error[256];
-				mc2::fmt::to_buf(error, "couldn't resolve block {} in file {}", mc2::fmt::safe(line), mc2::fmt::safe(getFilename()));
-				Assert( 0, 0, error );
-				return SYNTAX_ERROR;
-			}
-			
+
 			m_fileBlocks[currentBlockNum].blockId[count-1] = '\0';
 			
 			//----------------------------------------------------------------------

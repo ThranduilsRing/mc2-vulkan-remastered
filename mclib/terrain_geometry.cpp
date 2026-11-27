@@ -235,8 +235,7 @@ void Terrain::geometry (void)
 	// O(active-blocks x span) loop — never an O(nV) scan — so the retired O(n^2)
 	// slimReduce stays retired (guardrail: do NOT revive makeLists here).
 	// 8z-A1: s_activeABForce removed; chunk producer always runs under the flag.
-	static const bool s_lodChunkProd = (mc2TerrainLodChunkEnabled());
-	if (s_lodChunkProd && eye && objBlockInfo && objVertexActive && numObjBlocks > 0)
+	if (eye && objBlockInfo && objVertexActive && numObjBlocks > 0)
 	{
 		ZoneScopedN("Terrain::geometry chunkActiveProd");
 		GeoScope _gsChunk(GP_CHUNKPROD);
