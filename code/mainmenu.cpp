@@ -357,6 +357,8 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 		return false;
 	rulesCampaign = campaignFile;
 	introOver = true; // a relaunched campaign may open Rules before the splash animation finishes
+	// Rules returns before the normal menu update: bind its background art before the first render.
+	background.update();
 	bLoadCampaign = false;
 	bRulesDlg = true;
 	// A player who has never chosen starts a campaign from newCampaignDefaults (code/game_rules.h).
@@ -589,6 +591,16 @@ void MainMenu::update()
             status = RESTART;
         } else
             showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded: its campaign file is missing or damaged." );
+        return;
+    }
+    const auto launchedCampaign = PlayerFrontEnd::takeCampaignLaunch();
+    if (!launchedCampaign.empty() && LogisticsData::instance) {
+        skipIntro();
+        if (LogisticsData::instance->startNewCampaign(launchedCampaign.c_str())) {
+            LogisticsData::instance->setRules(prefs.gameRules);
+            status = endResult = RESTART;
+        } else
+            showCampaignRefusal(bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged.");
         return;
     }
     const auto pickedCampaign = PlayerFrontEnd::takeCampaignStart();
@@ -1157,7 +1169,7 @@ void MainMenu::render()
 		if ( bDrawBackground )
 		{
 			background.render();
-			intro.render();
+			if (!bRulesDlg) intro.render();
 			if ( !intro.allAnimObjectsDone() && !introOver && !bHostLeftDlg )
 				return;
 
