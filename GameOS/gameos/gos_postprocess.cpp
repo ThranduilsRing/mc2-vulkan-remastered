@@ -355,13 +355,11 @@ void gosPostProcess::finishWorldLighting()
 {
     if (!initialized_ || worldLightingFinished_) return;
     worldLightingFinished_ = true;
-    // Record the cloud prepass before the chain opens its scene-color pass.
-    const bool fogPrepared = prepareVkPostFogNative();
     if (vkPostScreenFxNativeEnabled()) {
         runVkPostScreenShadowStaticNative();
         runVkPostScreenFxNative();
     }
-    if (fogPrepared) runVkPostFogNative();
+    runVkPostFogNative();
     flushVkPostChain();
 }
 
