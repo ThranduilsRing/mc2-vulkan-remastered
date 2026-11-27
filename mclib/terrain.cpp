@@ -367,15 +367,7 @@ long Terrain::init (PacketFile* pakFile, int whichPacket, unsigned long visibleV
 	{
 		if (realVerticesMapSide < 60 || realVerticesMapSide > 2048)
 			STOP(("Terrain grid size %d out of supported range [60, 2048]", realVerticesMapSide));
-		// Check quads (vertices-1), not vertices, so partial-edge blocks are permitted
-		// under MC2_TERRAIN_LOD_CHUNK=1 (e.g. 120-vertex map: 119 quads, last block = 19).
-		if ((realVerticesMapSide - 1) % verticesBlockSide != 0) {
-			if (!mc2TerrainLodChunkEnabled())
-				STOP(("Terrain quad count %d not divisible by verticesBlockSide (%d)",
-				      realVerticesMapSide - 1, verticesBlockSide));
-			// Partial-edge blocks permitted under MC2_TERRAIN_LOD_CHUNK=1.
-			// quadCountX = min(verticesBlockSide, (realVerticesMapSide-1) - originX).
-		}
+		// Chunk terrain supports partial-edge blocks.
 	}
 	
 	init( realVerticesMapSide, pakFile, visibleVertices, percent, percentRange );	

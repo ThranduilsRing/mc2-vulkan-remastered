@@ -743,7 +743,9 @@ bool gosPostProcess::runVkPostFogNative()
     // engages only when upstream left the shared GBuffer Vulkan-owned; otherwise decline
     // to the GL fog pass (native-or-decline). No GL<->VK semaphore handoff. ----
     if (!mc2vk::postchain::chain().open) vkResetCommandPool(s->device, frame.cpool.get(), 0);
-    VkCommandBuffer cb = mc2vk::postchain::acquire(frame.cbuf, s->sDepthRes->image.get(), nullptr);
+    // The later screen effects sample normals even when fog opens the chain.
+    auto* normal = vkPostScreenFxNativeEnabled() ? mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL) : nullptr;
+    VkCommandBuffer cb = mc2vk::postchain::acquire(frame.cbuf, s->sDepthRes->image.get(), normal ? normal->image.get() : VK_NULL_HANDLE);
     if (!cb) { setFallback("record_failed"); s->disabled = true; return false; }
     mc2vk::postchain::addTicket(&frame.ticket);
 

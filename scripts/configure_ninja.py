@@ -46,7 +46,7 @@ LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_l
 SLOT_COUNT = 12
 from smoke_lib.paths import INSTALL_ROOT
 
-SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]
+SCCACHE_FIXED_ROOTS = (["A:/Games/mc2-main", "A:/Games/mc2-nightly"] + [f"A:/Games/mc2-slot{n:02d}" for n in range(1, SLOT_COUNT + 1)]  # drive-path: ok fixed PC cache identities
                        + [(INSTALL_ROOT + '/_precheck/tree')])
 
 

@@ -203,6 +203,7 @@ public:
     // destroyVkPostFogNative(): torn down from destroyFBOs() (resize; the shared
     // GBuffer it borrows is rebuilt) and destroy(). Defined in
     // vulkan_post_fog_native.cpp (Vulkan renderer).
+    bool  prepareVkPostFogNative();
     bool  runVkPostFogNative();
     void  destroyVkPostFogNative();
     struct VkPostFogNative;             // defined in vulkan_post_fog_native.cpp
