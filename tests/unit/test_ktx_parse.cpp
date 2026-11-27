@@ -7,7 +7,10 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 #include <vector>
 
@@ -380,4 +383,25 @@ TEST_CASE("ktx2: a Zstd-supercompressed RGBA8 chain decodes to exactly its sourc
     auto lying = file;   // a declared uncompressed length that the frame does not decode to is rejected
     putU64(lying, 96, 20);
     CHECK_FALSE(parse(lying.data(), lying.size()).image);
+}
+
+// Real packed textures against their source pixels: MC2_PACK_ROUNDTRIP=<dir of N.ktx2 + N.raw>, written by
+// `pack_assets.py rt-dump` (the raw file is the source's RGBA8 mip chain, level 0 first). Skipped when the variable is unset.
+TEST_CASE("ktx2: packed textures decode to their source pixels (MC2_PACK_ROUNDTRIP)") {
+    const char* dir = std::getenv("MC2_PACK_ROUNDTRIP");
+    if (!dir) return;
+    size_t checked = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        if (e.path().extension() != ".ktx2") continue;
+        auto slurp = [](const std::filesystem::path& p) {
+            std::ifstream f(p, std::ios::binary);
+            return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        };
+        const auto ktx = slurp(e.path()), raw = slurp(std::filesystem::path(e.path()).replace_extension(".raw"));
+        const auto r = parse(ktx.data(), ktx.size());
+        REQUIRE(r.image);
+        CHECK(r.image->pixels == raw);
+        ++checked;
+    }
+    CHECK(checked > 0);
 }

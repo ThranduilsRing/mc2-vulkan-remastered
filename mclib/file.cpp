@@ -292,6 +292,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 		// not as that stale value (a reopened File used to take the 'loose file opened' branch with no descriptor).
 		handle = opened.fd != -1 ? opened.fd : INVALID_HANDLE_VALUE;
 		const std::string looseOwner = opened.owner;
+		m_packedLoose = opened.pakBytes.has_value() && opened.packedLoose;
 		if (opened.pakBytes) {
 			length = physicalLength = static_cast<unsigned long>(opened.pakBytes->size());
 			m_ownedImage = std::move(*opened.pakBytes);
@@ -474,7 +475,33 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 {
 	// A RAM-image parent without a descriptor (a pak-backed File) has no handle to share: refuse it rather than _read() a dead fd.
 	if (_parent && _parent->fastFile == nullptr && _parent->inRAM && (_parent->handle == INVALID_HANDLE_VALUE || _parent->handle == CLOSED_HANDLE_VALUE))
-		return(PARENT_NULL);
+	{
+		// A pack member (a .pak packet archive inside an mc2pak) is a RAM image with no descriptor to share: the child is a RAM copy of
+		// its slice, read through its own image like any other RAM file.
+		const unsigned long at = _parent->getLogicalPosition();
+		if (_parent->getFileMode() != READ || at > _parent->getLength() || fileSize > _parent->getLength() - at)
+			return(PACKET_WRONG_SIZE);
+		parent = _parent;
+		physicalLength = fileSize;
+		parentOffset = at;
+		logicalPosition = 0;
+		{
+			const char* parentName = parent->getFilename();
+			m_fileName = parentName ? parentName : "";
+		}
+		fileMode = READ;
+		handle = INVALID_HANDLE_VALUE;
+		long added = parent->addChild(this);
+		if (added != NO_ERR)
+			return(added);
+		m_children.clear();
+		inRAM = TRUE;
+		m_ownedImage.assign(std::max<size_t>(fileSize, 1), 0);
+		if (fileSize)
+			memcpy(m_ownedImage.data(), parent->fileImage + at, fileSize);
+		fileImage = m_writableImage = m_ownedImage.data();
+		return(NO_ERR);
+	}
 	if (_parent && (_parent->fastFile == nullptr))
 	{
 		if (numChild == -1 && fileSize > _parent->getLength())
