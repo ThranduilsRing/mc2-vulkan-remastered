@@ -20,6 +20,7 @@
 //     actual speed, so planted feet stop sliding.
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <cmath>
 #include <string_view>
@@ -60,6 +61,35 @@ struct DistanceCurve {
         return modelScale > 0 ? advance(clipSec, moved / modelScale) : clipSec;
     }
 };
+
+// Root travel for a pack built before the pack tool wrote distanceCurves (the installed
+// MW5 packs): cumulative ground travel per 30 Hz sample along the declared +Z forward axis,
+// in source metres. Each sample takes its backward mid-stance foot; flight and toe-off take
+// the largest backward sweep. Same rule as tools/mw5_mechs/parity.py distance_curves.
+template<class Point>
+inline DistanceCurve footTravelCurve(const std::vector<std::array<Point, 2>>& feet, float duration, bool reverse) {
+    DistanceCurve curve;
+    curve.duration = duration;
+    if (feet.size() < 2 || !(duration > 0)) return curve;
+    float lo[2] = {feet[0][0].z, feet[0][1].z}, hi[2] = {lo[0], lo[1]};
+    for (const auto& f : feet)
+        for (int k = 0; k < 2; ++k) { lo[k] = std::min(lo[k], f[k].z); hi[k] = std::max(hi[k], f[k].z); }
+    const float direction = reverse ? 1.0f : -1.0f;
+    curve.distance.push_back(0.0f);
+    for (size_t f = 1; f < feet.size(); ++f) {
+        float travel = 0, planted = 0;
+        int contacts = 0;
+        for (int k = 0; k < 2; ++k) {
+            const float p = feet[f - 1][k].z, q = feet[f][k].z, delta = (q - p) * direction;
+            const float band = hi[k] - lo[k], mid = (p + q) * .5f;
+            travel = std::max(travel, delta);
+            if (delta > 0 && lo[k] + .25f * band < mid && mid < lo[k] + .75f * band) { planted += delta; ++contacts; }
+        }
+        const float step = contacts ? planted / contacts : travel;
+        curve.distance.push_back(curve.distance.back() + std::max(step, 1e-5f * std::max(1.0f, curve.distance.back())));
+    }
+    return curve;
+}
 
 // Samples are unscaled Y-up joint globals at 30 Hz, before the GPU axis conversion.
 template<class Point>
