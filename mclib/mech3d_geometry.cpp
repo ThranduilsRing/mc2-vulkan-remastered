@@ -48,7 +48,7 @@ struct StockDrift {
 	long gesture = -1;
 };
 std::map<const void*, StockDrift> s_stockDrift;
-void stockFootDrift(const void* actor, std::string_view chassis, long gesture, float frame, glm::vec3 root, const glm::vec3 (&foot)[2]) {
+void stockFootDrift(const void* actor, std::string_view chassis, long gesture, float frame, float frames, float fps, float declared, glm::vec3 root, const glm::vec3 (&foot)[2]) {
 	if (!mc2_diag::tagRequested("MECH_STRIDE")) return;
 	auto& audit = s_stockDrift[actor];
 	if (audit.gesture != gesture) { audit = StockDrift{}; audit.gesture = gesture; }
@@ -71,8 +71,8 @@ void stockFootDrift(const void* actor, std::string_view chassis, long gesture, f
 	if (std::chrono::duration<float>(now - audit.report).count() < 1) return;
 	const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
 	if (mc2_diag::tagRequested("MECH_STRIDE"))
-		mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} stock=1 gesture={} frame={:.1f} lock=0 contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
-			actor, chassis, gesture, frame, audit.contact[0], audit.contact[1],
+		mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} stock=1 gesture={} frame={:.1f} frames={:.0f} fps={:.1f} declared_wu_s={:.1f} lock=0 contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
+			actor, chassis, gesture, frame, frames, fps, declared, audit.contact[0], audit.contact[1],
 			audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm);
 	audit.report = now; audit.velocity = {};
 }
@@ -210,6 +210,7 @@ void Mech3DAppearance::tickImportedAnimation(bool advanceClock, bool preview)
 	motion.gestureId = static_cast<int>(unitAnim().currentGestureId);
 	motion.gestureFrames = mechType ? static_cast<float>(mechType->getNumFrames(motion.gestureId)) : 0.0f;
 	motion.gestureRate = unitAnim().mechFrameRate;
+	motion.gestureSpeed = mechType ? mechType->getEndVel(motion.gestureId) * worldUnitsPerMeter : 0.0f;
 	const auto& pos = preview ? position : simPosition_;
 	motion.px = pos.x; motion.py = pos.y; motion.pz = pos.z;
 	motion.legHeadingDeg = preview ? rotation : simRotation_;
@@ -642,7 +643,8 @@ void Mech3DAppearance::updateGeometry (void)
 		if (!imported && (gesture == 4 || gesture == 7 || gesture == 9) && mechType->numFootNodes >= 2 &&
 			mc2_diag::tagRequested("MECH_STRIDE")) {
 			const glm::vec3 foot[2] = {getNodePosition(mechType->getTotalNodes() - 1), getNodePosition(mechType->getTotalNodes() - 2)};
-			stockFootDrift(this, mechType->name, gesture, unitAnim().currentFrame, position, foot);
+			stockFootDrift(this, mechType->name, gesture, unitAnim().currentFrame,
+				static_cast<float>(mechType->getNumFrames(gesture)), mechType->getFrameRate(gesture), mechType->getEndVel(gesture) * worldUnitsPerMeter, position, foot);
 		}
 	}
 

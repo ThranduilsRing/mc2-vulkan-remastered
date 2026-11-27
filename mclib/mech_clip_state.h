@@ -313,6 +313,25 @@ inline float footDrift(float actualSpeed, float clipStrideSpeed) {
     return d < 0.0f ? -d : d;
 }
 
+// A forward gesture plays the pack's forward clip nearest the gesture's declared speed (EndVel, world units/s). An MW5
+// pack's WalkFwd is a slow amble (15 u/s for the Mad Cat) where MC2's walk gesture runs at 60 u/s, so it looped four
+// times a second with planted feet taking a quarter stride. Only a clip within kNearestForwardRatio of that speed
+// replaces the gesture's own; ties and clips without a measured speed keep it.
+inline constexpr float kNearestForwardRatio = 1.5f;
+template<class AuthoredSpeed>
+inline std::string_view nearestForwardClip(std::string_view gestureClip, float declaredSpeed, AuthoredSpeed authoredSpeed) {
+    const auto off = [&](std::string_view clip) {
+        const float speed = authoredSpeed(clip);
+        return speed > 1e-3f && declaredSpeed > 1e-3f ? std::fabs(std::log(declaredSpeed / speed)) : 1e30f;
+    };
+    std::string_view pick = gestureClip;
+    float best = std::min(off(gestureClip), std::log(kNearestForwardRatio));
+    for (std::string_view clip : {std::string_view("atlas_moveCoreWalkFwd"), std::string_view("atlas_moveCoreRunFwd"),
+                                  std::string_view("atlas_moveCoreSprintFwd")})
+        if (const float d = off(clip); d < best - 1e-3f) { best = d; pick = clip; }
+    return pick;
+}
+
 // Walk/run clips have different durations; preserve the planted leg on adoption.
 inline float locomotionPhase(float clipSec, float oldDuration, float newDuration) {
     return oldDuration > 0 && newDuration > 0 ? std::fmod(clipSec / oldDuration, 1.0f) * newDuration : 0.0f;

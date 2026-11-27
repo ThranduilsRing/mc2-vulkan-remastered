@@ -25,6 +25,7 @@ namespace mc2mechanim {
 struct MechMotion {
     int   gestureId = 0;
     float gestureFrames = 0.0f, gestureRate = 0.0f;
+    float gestureSpeed = 0.0f;  // declared speed of the current gesture (EndVel in world units/s); 0 = unknown
     float px = 0.0f, py = 0.0f, pz = 0.0f;
     float legHeadingDeg = 0.0f;
     float torsoYawDeg = 0.0f;  // sim-clamped chassis torso rotation

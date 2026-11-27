@@ -49,6 +49,7 @@ struct ImportedAnimEntry {
     std::map<std::string, float> strideSpeed;
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
     std::map<std::string, mc2ground::PlantTrack> plants;
+    mc2ground::Rig grounding;   // no leg roles here, so the sampled adoption keeps its entry time
     std::vector<aiMatrix4x4> invMWrest;
     float scale = 1;
 };
@@ -694,6 +695,53 @@ TEST_CASE("clip state: fades use longer prone transitions and advance outgoing c
     CHECK(advanceClipTime(0.5f, 0.1f, 2, 1, Mode::Loop) == doctest::Approx(0.7f));
     CHECK(advanceClipTime(0.9f, 0.1f, 2, 1, Mode::Loop) == doctest::Approx(0.1f));
     CHECK(advanceClipTime(0.9f, 0.1f, 2, 1, Mode::Once) == 1);
+}
+
+TEST_CASE("clip state: a forward gesture plays the forward clip nearest its declared speed") {
+    // MW5 Mad Cat, world units/s: its WalkFwd amble covers 14.9, its RunFwd 77.7, and the pack has no sprint. MC2 declares
+    // the Mad Cat at 12 m/s walking and 23 running (x 5.01 u/s), so the walk gesture played the amble at 4.03x.
+    const std::map<std::string, float> mw5{{"atlas_moveCoreWalkFwd", 14.93f}, {"atlas_moveCoreRunFwd", 77.66f}};
+    const auto speed = [&](std::string_view clip) {
+        const auto it = mw5.find(std::string(clip));
+        return it == mw5.end() ? 0.0f : it->second;
+    };
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 60.12f, speed) == "atlas_moveCoreRunFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreRunFwd", 115.23f, speed) == "atlas_moveCoreRunFwd");
+    // A pack whose clips carry their own gesture speeds (BT2018 Atlas: walk 40.4, run 78.8 u/s) keeps them.
+    const std::map<std::string, float> bt{{"atlas_moveCoreWalkFwd", 40.4f}, {"atlas_moveCoreRunFwd", 78.8f}};
+    const auto btSpeed = [&](std::string_view clip) {
+        const auto it = bt.find(std::string(clip));
+        return it == bt.end() ? 0.0f : it->second;
+    };
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 39.2f, btSpeed) == "atlas_moveCoreWalkFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreRunFwd", 75.1f, btSpeed) == "atlas_moveCoreRunFwd");
+    // A run clip 2.5x slow stays when nothing is within 3/2 of the declared speed; so does an unknown or unmeasured case.
+    CHECK(nearestForwardClip("atlas_moveCoreRunFwd", 155.0f, btSpeed) == "atlas_moveCoreRunFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 0.0f, speed) == "atlas_moveCoreWalkFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 60.12f, [](std::string_view) { return 0.0f; }) == "atlas_moveCoreWalkFwd");
+}
+
+TEST_CASE("clip grounding: adopting a locomotion clip continues the stance under a resting foot") {
+    // Alternating stances: each foot is down for 8 of 20 frames, sliding back a half unit a frame in the body's frame.
+    mc2ground::PlantTrack track;
+    const int n = 20;
+    track.feet.resize(n); track.contact.resize(n);
+    for (int f = 0; f < n; ++f) for (int side = 0; side < 2; ++side) {
+        const int since = side == 0 ? f : (f + 10) % n;
+        const bool down = since < 8;
+        track.contact[f][side] = down;
+        track.feet[f][side] = glm::vec3(side ? -2.0f : 2.0f, down ? 0.0f : 1.0f, down ? 3.0f - 0.5f * since : 9.0f);
+    }
+    const std::array<glm::vec3, 2> rest{glm::vec3(2.0f, 0.0f, 1.5f), glm::vec3(-2.0f, 0.0f, 1.5f)};
+    const float phase = mc2ground::adoptionPhase(track, rest);
+    CHECK(phase >= 0.0f);
+    const size_t f = static_cast<size_t>(phase * n) % n;
+    // The left foot keeps its stance where it stands (1.5 back, three frames in); the right one is mid-swing, so it lifts.
+    CHECK(f == 3);
+    CHECK(track.contact[f][0]);
+    CHECK_FALSE(track.contact[f][1]);
+    // A foot the track has down where the resting foot is not (a double-support frame) costs a step and loses.
+    CHECK(mc2ground::adoptionPhase(mc2ground::PlantTrack{}, rest) < 0.0f);
 }
 
 TEST_CASE("clip state: world distance follows rendered chassis scale") {
