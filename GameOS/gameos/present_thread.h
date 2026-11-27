@@ -8,6 +8,8 @@
 namespace mc2vk::present_thread {
 namespace detail {
 inline constexpr uint64_t acquireTimeoutNs = 250ull * 1000 * 1000;
+// vkQueuePresentKHR gets the same bound; past it the call stays parked on its own thread and frames drop until the driver returns it.
+inline constexpr int presentBoundMs = 250;
 // Keep cumulative loss visible during long occlusions without flooding the log.
 inline bool noteAcquireDrop(uint64_t& dropped) {
     ++dropped;

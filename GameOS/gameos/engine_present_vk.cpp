@@ -2868,6 +2868,18 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     // Acquire leaves the fence signaled until submit, so declines can retry.
     uint32_t imageIndex = 0;
     VkResult r;
+    // A present the driver still holds (window occluded, ghosted or changing fullscreen state) drops this frame without touching the swapchain;
+    // once it returns, a late failure becomes the next frame's WSI result and presenting resumes.
+    if (!offscreen) {
+        if (s.wsiPresent.busy()) {
+            static uint64_t dropped = 0;
+            if (present_thread::detail::noteAcquireDrop(dropped))
+                plog("[PRESENT_WAIT] present still parked in the driver; dropped_frames=%llu", static_cast<unsigned long long>(dropped));
+            return true;
+        }
+        const int late = s.wsiResult->exchange(VK_SUCCESS);
+        if (late != VK_SUCCESS) s.lastWsiResult = static_cast<VkResult>(late);
+    }
     { ZoneScopedN("VKIsl.Present.Acquire");   // VK-ISLAND-TRACY-1: vkAcquireNextImageKHR (can block on WSI)
       mc2::battlebench::NsScope benchAcquire(mc2::battlebench::PresAcquireNs, 0);
       const auto acqT0 = std::chrono::steady_clock::now();
@@ -2983,15 +2995,31 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         health_.fallback_reason = "blit submit failed";
         return false;
     }
-    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &renderSem;
-    pi.swapchainCount = 1;
-    pi.pSwapchains = &swapchain;
-    pi.pImageIndices = &imageIndex;
     { ZoneScopedN("VKIsl.Present.QueuePresent");
       mc2::battlebench::NsScope benchPresent(mc2::battlebench::PresQueuePresentNs);
-      s.lastWsiResult = offscreen ? VK_SUCCESS : ctx->present(presentQueue, pi); }
+      if (offscreen) {
+          s.lastWsiResult = VK_SUCCESS;
+      } else {
+          // The info's pointees are copied: the call may outlive this frame's locals while the driver holds it.
+          const VkSemaphore sem = renderSem;
+          const VkSwapchainKHR sc = swapchain;
+          const uint32_t idx = imageIndex;
+          const auto out = s.wsiResult;
+          const auto state = s.wsiPresent.run([ctx, presentQueue, sem, sc, idx, out] {
+              VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+              info.waitSemaphoreCount = 1;
+              info.pWaitSemaphores = &sem;
+              info.swapchainCount = 1;
+              info.pSwapchains = &sc;
+              info.pImageIndices = &idx;
+              out->store(ctx->present(presentQueue, info));
+          }, std::chrono::milliseconds(present_thread::detail::presentBoundMs));
+          if (state == present_thread::detail::BoundedCall::Result::Done) {
+              s.lastWsiResult = static_cast<VkResult>(s.wsiResult->exchange(VK_SUCCESS));
+          } else {
+              plog("[PRESENT_WAIT] vkQueuePresentKHR did not return in %d ms; frames drop until it does", present_thread::detail::presentBoundMs);
+          }
+      } }
     return true;
     });
 }
