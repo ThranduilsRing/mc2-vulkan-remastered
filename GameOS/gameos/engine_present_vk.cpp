@@ -3285,6 +3285,16 @@ void EnginePresentVk::destroy() {
         Impl& s = *impl_;
         if (s.dev) {
             s.ctx->waitIdle("present_destroy");
+            if (present_thread::detail::leakWsiAtTeardown(s.wsiPresent.busy())) {
+                // The driver still holds a present on the WSI thread (the idle above may have covered the graphics queue only): destroying the
+                // swapchain, semaphores, present mutex or device under it is undefined. Leak them; the process is exiting.
+                present_thread::detail::g_wsiParkedAtTeardown.store(true);
+                plog("[PRESENT_WAIT] teardown with a present parked in the driver: WSI objects and device left alive");
+                impl_ = nullptr;
+                window_ = nullptr;
+                created_ = false;
+                return;
+            }
             if (s.readbackToken) { s.ctx->readbacks().release(*s.ctx, s.readbackToken); s.readbackToken = {}; }   // idle: its copy is done, the slot rejoins the pool
         }
         shutdownImguiVulkanRenderer();

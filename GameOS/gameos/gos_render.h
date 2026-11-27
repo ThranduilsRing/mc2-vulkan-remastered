@@ -69,6 +69,13 @@ constexpr bool gos_BackgroundSkipsPresent(bool userVisible, bool cloaked) { retu
 // BackgroundMode=Pause is the player's explicit choice, so losing focus alone pauses too.
 constexpr bool gos_BackgroundPauses(bool skipsPresent, bool focused) { return skipsPresent || !focused; }
 
+// BackgroundMode=Pause bookkeeping: take the pause only when none is up (an F1-help or chat pause must not be toggled off), release only one we took.
+enum class BackgroundPause { None, Take, Release };
+constexpr BackgroundPause backgroundPauseAction(bool wantPause, bool tookPause, bool alreadyPaused) {
+    if (wantPause) return !tookPause && !alreadyPaused ? BackgroundPause::Take : BackgroundPause::None;
+    return tookPause ? BackgroundPause::Release : BackgroundPause::None;
+}
+
 // True while the game window cannot be seen (a user-facing window only: harness/offscreen runs are never "in background").
 bool gos_WindowInBackground();
 // True while the window is in the background or lacks input focus (same harness exemption); drives BackgroundMode=Pause.

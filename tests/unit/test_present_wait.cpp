@@ -254,6 +254,22 @@ TEST_CASE("present acquire: bounded timeout and cumulative drop reports survive 
     CHECK(reports == 5);
 }
 
+// Trigger paths: GameOS/gameos/gos_render.h, present_thread.h, code/missiongui_update.cpp, engine_present_vk.cpp.
+TEST_CASE("background pause: takes a pause only when none is up and releases only a pause it took") {
+    using A = BackgroundPause;
+    CHECK(backgroundPauseAction(true, false, false) == A::Take);
+    CHECK(backgroundPauseAction(true, false, true) == A::None);    // F1 help / server-migration pause already up: never touched
+    CHECK(backgroundPauseAction(true, true, true) == A::None);     // still held
+    CHECK(backgroundPauseAction(false, true, true) == A::Release);
+    CHECK(backgroundPauseAction(false, false, true) == A::None);   // a pause we did not take stays
+    CHECK(backgroundPauseAction(false, false, false) == A::None);
+}
+
+TEST_CASE("present teardown: a present still parked in the driver means leak the WSI objects and skip device destruction") {
+    CHECK(d::leakWsiAtTeardown(true));
+    CHECK(!d::leakWsiAtTeardown(false));
+}
+
 // Trigger paths: GameOS/gameos/gos_render.h, gos_render.cpp.
 TEST_CASE("background classification: only an unseen window skips present; focus loss alone pauses only on the player's choice") {
     CHECK(!gos_BackgroundSkipsPresent(true, false));    // visible but unfocused: keeps drawing
@@ -275,8 +291,10 @@ bool idleWithin(d::BoundedCall& call, std::chrono::milliseconds bound) {
 // queue mutex a parked vkQueuePresentKHR holds; the waitIdle inside the rebuild needs it (an unbounded wait would park the worker, as in life).
 struct FakeWsi {
     std::timed_mutex queue;
-    std::atomic<bool> release = false;
+    std::atomic<bool> release = false, locked = false;
     std::atomic<int> rebuilds = 0, drops = 0, presents = 0, rebuildBlocked = 0;
+    // The parked call holds the queue only once its thread ran: wait for that, never for time.
+    void waitParked() { while (!locked.load()) std::this_thread::yield(); }
     d::BoundedCall call;
     bool gated = true;
     void frame(bool displayChanged) {
@@ -286,7 +304,7 @@ struct FakeWsi {
             queue.unlock();
             ++rebuilds;
         }
-        if (call.run([&] { std::lock_guard g(queue); while (!release.load()) std::this_thread::yield(); }, 20ms) != d::BoundedCall::Result::Busy)
+        if (call.run([&] { std::lock_guard g(queue); locked = true; while (!release.load()) std::this_thread::yield(); }, 20ms) != d::BoundedCall::Result::Busy)
             ++presents;
     }
 };
@@ -329,6 +347,7 @@ TEST_CASE("bounded WSI call: destroying it while the driver still holds the call
 TEST_CASE("present body order: a parked present drops the frame before a displayChanged rebuild can wait on its queue") {
     FakeWsi w;
     w.frame(false);                    // present parks in the driver
+    w.waitParked();
     CHECK(w.call.busy());
     w.frame(true);                     // WM_DISPLAYCHANGE frame while parked
     w.frame(true);
@@ -348,6 +367,7 @@ TEST_CASE("present body order: without the frame-top gate the rebuild waits on t
     FakeWsi w;
     w.gated = false;
     w.frame(false);
+    w.waitParked();
     CHECK(w.call.busy());
     w.frame(true);
     CHECK(w.rebuildBlocked == 1);      // the worker would be parked here, holding submitMutex_, with main stuck in waitSealed

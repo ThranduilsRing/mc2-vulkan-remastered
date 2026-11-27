@@ -104,7 +104,7 @@ private:
         std::unique_lock lock(s->m);
         for (;;) {
             s->cv.wait(lock, [&] { return s->has || s->quit; });
-            if (!s->has) return;
+            if (s->quit || !s->has) return;   // a job queued after quit never runs
             Job job = std::move(s->job);
             s->has = false;
             s->running = true;
