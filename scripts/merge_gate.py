@@ -2443,7 +2443,8 @@ def main(argv=None):
             ap.error("real merge gates are orchestrator-only in mc2-main on claude/nifty-mendeleev or a claude/stage-<window> candidate; use --dry-run in lanes")
         if git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(top,exclude)README.md"):
             ap.error("commit tracked changes before running the merge gate")
-        if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps):
+        if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
+                     seed=args.install or CANDIDATE_SEED):
             return 1
     else:
         print('PLAN preflight (offline inputs, clean game/viewer HEAD, fresh save policy, known failures)')
