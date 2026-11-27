@@ -149,8 +149,17 @@ vec4 mc2WorldFog(vec3 worldPos, vec2 ndc) {
         ? mc2FogSmooth(mc2FogRamp(d, mc2FogDistance(6000.0), mc2FogDistance(12000.0)))
         : mc2FogSmooth(mc2FogRamp(d, mc2FogDistance(u_hazeStart), mc2FogDistance(u_hazeFull)));
     rangeHaze *= mc2FogRangeViewFactor(-normalize(wFar - wNear).z);
+    // The map's side wall and underside must never show: geometry below the sea plane that the view ray reaches
+    // without passing through the map's water is opaque, at any view angle.
+    float seal = smoothstep(0.85, 1.0, innerRamp);
+    if (wNear.z > u_waterElevation && worldPos.z < u_waterElevation) {
+        float t = (wNear.z - u_waterElevation) / max(wNear.z - worldPos.z, 1e-3);
+        vec2 crossXY = mix(wNear.xy, worldPos.xy, t);
+        seal = max(seal, step(u_halfExtent, max(abs(crossXY.x), abs(crossXY.y))));
+    }
     float stock = clamp(max(max(innerRamp, rangeHaze) * u_fogMax, outsideFill), 0.0, 1.0)
                   * horizonFactor;
+    stock = max(stock, seal);
     // Profiles 1-3 also fog past haze start above the horizon (horizonFactor not applied to the range term).
     float fogFactor = (u_fogProfile == 0) ? stock : max(stock, rangeHaze * u_fogMax);
     vec4 atmo = atmosphereLayer(wNear, worldPos);
