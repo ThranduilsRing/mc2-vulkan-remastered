@@ -10,6 +10,7 @@
 // Writes (saves, prefs, transcripts, crash bundles) are NOT in the index: they stay physical.
 // Keys are logical (lowercase, '/'); physical paths keep their on-disk case.
 #pragma once
+#include <memory>
 
 #include <cstddef>
 #include <cstdint>
@@ -95,8 +96,9 @@ void flushContentDigests(); // atomic snapshot beside the cook caches; failure o
 // Direct children of dirKey ("data/missions/") whose name ends in ext (".fit", case-insensitive; empty = all),
 // one entry per key, sorted by key.
 std::vector<Entry> enumerate(std::string_view dirKey, std::string_view ext = {}, bool recursive = false);
-// In-memory match cache. A missing owned key is absent, even if installed locally.
-void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view));
+// Match cache (memory or private disk files). Missing owned keys hide local extras.
+void setMatchData(std::map<std::string, std::vector<uint8_t>> files, bool (*owns)(std::string_view),
+                  bool (*localOnly)(std::string_view) = nullptr, std::string diskRoot = {}, std::shared_ptr<void> lease = {});
 void clearMatchData();
 bool matchDataActive();
 

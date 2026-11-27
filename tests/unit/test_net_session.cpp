@@ -5,6 +5,7 @@
 #include "../../mclib/vfs.h"
 #include <enet/enet.h>
 #include "../../mclib/file.h"
+#include "Gates/gate_cold.h"
 #include <chrono>
 #include <thread>
 using namespace mc2;
@@ -157,7 +158,7 @@ TEST_CASE("net session handshake accepts only identical protocol/executable/cont
 }
 
 TEST_CASE("net session rejects changed heat profile content without data sync") {
-    CHECK(net::protocolVersion == 7);
+    CHECK(net::protocolVersion == 8);
     net::Identity local, remote;
     local.mission = "mc2_01";
     const save::Bytes heatFit{1, 20, 60, 0};
@@ -353,7 +354,9 @@ TEST_CASE("net simulation transfer syncs changed missing and empty data and hide
         {"data/tgl/madcat.agl", {7}}};
     net::SimFiles installed{{"data/objects/compbas.csv", {9}},
         {"data/missions/mc2_01.fit", {1, 2}}, {"data/missions/local.abl", {99}},
-        {"data/tgl/madcat.glb", {55}}, {"data/tgl/client-only.glb", {99}}};
+        {"data/tgl/madcat.glb", {5}}, {"data/tgl/madcat.ini", {4}},
+        {"data/tgl/madcat.package.json", {6}}, {"data/tgl/madcat.agl", {7}},
+        {"data/tgl/client-only.glb", {99}}};
     net::SimTransfer host(true, source), client(false, installed);
     auto packet = host.begin();
     unsigned exchanges = 0;
@@ -366,8 +369,16 @@ TEST_CASE("net simulation transfer syncs changed missing and empty data and hide
         REQUIRE(host.error.empty());
     }
     CHECK(host.ready); CHECK(client.ready);
-    CHECK(client.files == source); CHECK(installed.at("data/objects/compbas.csv") == save::Bytes{9});
-    CHECK(net::simDataHash(client.files) == net::simDataHash(source));
+    CHECK(client.readFiles() == source); CHECK(installed.at("data/objects/compbas.csv") == save::Bytes{9});
+    CHECK(net::simDataHash(client.readFiles()) == net::simDataHash(source));
+    CHECK(client.files.at("data/objects/compbas.csv").empty());
+    CHECK(std::filesystem::file_size(std::filesystem::path(client.cacheRoot) / "data/objects/compbas.csv") == 150000);
+    vfs::setMatchData(client.files, net::simDataPath, nullptr, client.cacheRoot, client.cacheLease);
+    File cached;
+    REQUIRE(cached.open("data/objects/compbas.csv") == 0);
+    CHECK(cached.fileSize() == 150000);
+    unsigned char value = 0; CHECK(cached.read(&value, 1) == 1); CHECK(value == 7);
+    cached.close(); vfs::clearMatchData();
     CHECK(net::simDataHash(installed) != net::simDataHash(source));
 }
 
@@ -416,7 +427,7 @@ TEST_CASE("net simulation identical manifests exchange have need in bounded batc
     }
     CHECK(host.ready); CHECK(client.ready);
     CHECK(exchanges == 4); // three batches and the final digest, rather than 301 round trips
-    CHECK(client.files == files);
+    CHECK(client.readFiles() == files);
 }
 
 TEST_CASE("net simulation match cache takes precedence and is released") {
@@ -551,4 +562,39 @@ TEST_CASE("net timing waits for thirty consecutive sub-50ms frames on both peers
     CHECK_FALSE(host.receive({7, 0}, 9000));
     auto probe = host.frame(9001);
     REQUIRE(probe); CHECK(probe->kind == 3); CHECK(probe->value == 9001);
+}
+
+TEST_CASE("net simulation refuses untrusted legacy decoder inputs before requesting chunks") {
+    for (const auto* name : {"data/tgl/a.glb", "data/tgl/a.fbx", "data/tgl/a.tgl",
+            "data/tgl/a.agl", "data/tgl/a.ase", "data/tgl/a.bin", "data/tgl/a.ini",
+            "data/anim_overrides/a.json", "data/anim_overrides/a.ase"}) {
+        const net::SimFiles source{{name, {1, 2, 3}}};
+        for (const auto& installed : {net::SimFiles{}, net::SimFiles{{name, {9}}}}) {
+            net::SimTransfer host(true, source), client(false, installed);
+            CHECK(client.receive(host.begin()).empty());
+            CHECK(client.error.find("matching local") != std::string::npos);
+            CHECK_FALSE(client.ready);
+        }
+    }
+}
+
+TEST_CASE("net simulation identity includes resolved simulation gate values") {
+    gate::ScopedOverride<"MC2_MECH_SKEL_HEIGHT"> a("50");
+    const auto first = net::simCodeHash();
+    { gate::ScopedOverride<"MC2_MECH_SKEL_HEIGHT"> b("51"); CHECK(net::simCodeHash() != first); }
+    CHECK(net::simCodeHash() == first);
+}
+TEST_CASE("net simulation manifest truncation oversized counts and garbage stay bounded") {
+    net::SimTransfer host(true, {{"data/objects/a.fit", {1}}});
+    const auto packet = host.begin();
+    for (std::size_t n = 0; n < packet.size(); ++n) {
+        net::SimTransfer client(false, {});
+        CHECK(client.receive(std::span(packet).first(n)).empty());
+        CHECK_FALSE(client.error.empty());
+    }
+    for (auto bad : {save::Bytes(20, 255), packet}) {
+        bad[4] = 255;
+        net::SimTransfer client(false, {});
+        CHECK(client.receive(bad).empty()); CHECK_FALSE(client.error.empty());
+    }
 }

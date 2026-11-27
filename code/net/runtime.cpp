@@ -128,12 +128,17 @@ void readSimFile(const vfs::Entry& entry, SimFiles& files, std::size_t& total) {
     File file;
     if (file.open(entry.key.c_str()) != 0) fail("cannot open simulation data: " + entry.key);
     const auto size = file.fileSize();
-    total += size;
+    if (!localSimAsset(entry.key)) total += size;
     if (size > save::maxFileBytes || total > maxSimDataBytes || files.size() >= 8192)
         fail("simulation data exceeds transfer limit");
     save::Bytes bytes(size);
     if (size && file.read(bytes.data(), static_cast<long>(size)) != static_cast<long>(size))
         fail("cannot read simulation data: " + entry.key);
+    if (localSimAsset(entry.key)) {
+        const auto digest = save::sha256(bytes);
+        total += digest.size();
+        bytes = save::Bytes(digest.begin(), digest.end());
+    }
     files.emplace(entry.key, std::move(bytes));
 #endif
 }
@@ -150,10 +155,9 @@ void clearMatchData() {
 }
 void useMatchData(Session& transport, Identity& identity) {
 #ifndef MC2_NET_RUNTIME_TESTS
-    auto files = transport.matchFiles();
-    identity.content = simDataHash(files);
+    // The host content hash was authenticated by the transfer's final manifest.
+    identity.content = transport.mountMatchData();
     identity.components = {{"simulation-data", identity.content}};
-    vfs::setMatchData(std::move(files), simDataPath);
     matchDataMounted = true;
 #else
     (void)transport; (void)identity;

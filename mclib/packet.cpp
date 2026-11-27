@@ -149,8 +149,8 @@ int PacketFile::checkSumFile (void)
 //---------------------------------------------------------------------------
 long PacketFile::afterOpen (void)
 {
-    if (fileMode == READ && getLength() < 12) return PACKET_OUT_OF_RANGE;
-	if (!numPackets && getLength() >= 12)
+    if (fileMode == READ && getLength() < 8) return PACKET_OUT_OF_RANGE;
+	if (!numPackets && getLength() >= 8)
 	{
 		int firstPacketOffset;
 		unsigned int firstCheck = static_cast<unsigned int>(readInt());
@@ -196,11 +196,13 @@ long PacketFile::afterOpen (void)
 			if (read(MemoryPtr(m_seekTable.data()),(numPackets*sizeof(int))) != numPackets * sizeof(int))
                 return PACKET_OUT_OF_RANGE;
 
-            int previous = 8 + 4 * numPackets;
             for (const auto entry : m_seekTable) {
                 const int offset = GetPacketOffset(entry);
-                if (offset < previous || static_cast<unsigned long>(offset) > getLength()) { numPackets = 0; m_seekTable.clear(); return PACKET_OUT_OF_RANGE; }
-                previous = offset;
+                // Editors leave unused entries at zero and may write packets
+                // out of order. Validate the selected interval in seekPacket.
+                if (offset && (offset < 8 + 4 * numPackets || static_cast<unsigned long>(offset) > getLength())) {
+                    numPackets = 0; m_seekTable.clear(); return PACKET_OUT_OF_RANGE;
+                }
             }
 		}
 	}
@@ -457,10 +459,19 @@ int PacketFile::seekPacket (int packet)
     currentPacket = -1;
     packetUnpackedSize = 0;
 
-	if (packet == numPackets)
-		next = getLength();
-	else
-		next = readPacketOffset(packet);
+    next = getLength();
+    // A null entry has no payload. Editors may leave it at zero.
+    if (getStorageType() == STORAGE_TYPE_NUL) {
+        packetSize = packetUnpackedSize = 0;
+        packetBase = 0; currentPacket = selectedPacket;
+        return NO_ERR;
+    }
+    // Physical order need not equal packet number order. The next greater
+    // non-null start bounds this payload, including out-of-order editor writes.
+    for (const auto entry : m_seekTable) {
+        const int candidate = GetPacketOffset(entry);
+        if (GetPacketType(entry) != STORAGE_TYPE_NUL && candidate > offset && candidate < next) next = candidate;
+    }
 
     if (offset < 8 + 4 * numPackets || next < offset || static_cast<unsigned long>(next) > getLength()) return PACKET_OUT_OF_RANGE;
 	packetSize = next-offset;
@@ -474,14 +485,14 @@ int PacketFile::seekPacket (int packet)
 			// the first DWORD of a compressed packet is the unpacked length
 			if (packetSize < 4) return PACKET_OUT_OF_RANGE;
 			packetUnpackedSize = static_cast<unsigned int>(readInt());
-			if (packetUnpackedSize < 0 || packetUnpackedSize > 64 * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
+            if (packetUnpackedSize > 64 * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
 			break;
 
 		case STORAGE_TYPE_ZLIB:
 			// the first DWORD of a compressed packet is the unpacked length
 			if (packetSize < 4) return PACKET_OUT_OF_RANGE;
 			packetUnpackedSize = static_cast<unsigned int>(readInt());
-			if (packetUnpackedSize < 0 || packetUnpackedSize > 64 * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
+            if (packetUnpackedSize > 64 * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
 			break;
 
 		case STORAGE_TYPE_RAW:

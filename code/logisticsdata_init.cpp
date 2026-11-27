@@ -855,3 +855,16 @@ std::expected<void, long> LogisticsData::setCurrentMission( mc2::czstring missio
 	return result;
 }
 
+
+// Registry rebuilds replace the records and may reassign every package number.
+void LogisticsData::remapPackageChassis() {
+    for (const auto& variant : variants) {
+        auto* chassis = const_cast<LogisticsChassis*>(variant->getChassis());
+        if (!chassis->package) continue;
+        chassis->package = packageChassisByStem(std::filesystem::path(chassis->fileName).stem().string());
+        chassis->fitID = chassis->package ? chassis->package->objTypeNum : -1;
+        chassis->layoutCache.reset();
+        chassis->layoutCacheLoaded = false;
+    }
+}
+// MP_JOIN_REMAP_END

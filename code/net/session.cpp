@@ -1,5 +1,9 @@
 #include "session.h"
 #include "sim_code_identity.h"
+#include "Gates/gate_cold.h"
+#include "../../mclib/vfs.h"
+#include <filesystem>
+#include <fstream>
 #include <enet/enet.h>
 #include <charconv>
 #include <stdexcept>
@@ -99,9 +103,27 @@ bool simDataPath(std::string_view path) {
         if (path.starts_with(row.directory) && row.extensions.find(extension) != row.extensions.npos) return true;
     return false;
 }
+bool localSimAsset(std::string_view path) {
+    return path.starts_with("data/tgl/") || path.starts_with("data/anim_overrides/");
+}
 save::Digest simCodeHash() {
     constexpr std::string_view version = MC2_SIM_CODE_HASH;
-    return save::sha256(std::span(reinterpret_cast<const std::uint8_t*>(version.data()), version.size()));
+    save::Archive identity;
+    save::Bytes source(version.begin(), version.end()); identity(source);
+    for (const std::string_view name : {MC2_SIM_GATE_NAMES}) {
+        const auto info = gate::lookupName(name);
+        if (!info) throw std::runtime_error("unknown simulation gate");
+        save::Bytes key(name.begin(), name.end()); identity(key);
+        // Omit cache bookkeeping; retain the resolved value and classifications
+        // used by presence/state/rule-override readers of the same gate.
+        auto value = gate::detail::load(info->index) & ((1ull << 50) - 1); identity(value);
+        if (info->kind == gate::Kind::String) {
+            const auto text = gate::detail::strRead(info->index);
+            save::Bytes bytes(text.begin(), text.end()); identity(bytes);
+        }
+    }
+    if (!identity.good()) throw std::runtime_error("simulation configuration exceeds identity limit");
+    return save::sha256(identity.bytes());
 }
 save::Digest simDataHash(const SimFiles& files) {
     save::Archive a;
@@ -127,6 +149,20 @@ SimTransfer::SimTransfer(bool host, SimFiles source) : files(std::move(source)),
             throw std::runtime_error("invalid or oversized simulation data");
         installedDigests_.emplace(name, save::sha256(bytes));
     }
+    if (!host_) {
+        // A private install-local cache, held alive by the mounted VFS snapshot.
+        for (unsigned i = 0; ; ++i) {
+            const auto path = std::filesystem::absolute("cache/mp-" + std::to_string(enet_time_get()) + "-" + std::to_string(i));
+            std::filesystem::create_directories(path.parent_path());
+            if (!std::filesystem::create_directory(path)) continue;
+            cacheRoot = path.generic_string();
+            cacheLease = std::shared_ptr<void>(new std::filesystem::path(path), [](void* value) {
+                auto* root = static_cast<std::filesystem::path*>(value);
+                std::error_code ec; std::filesystem::remove_all(*root, ec); delete root;
+            });
+            break;
+        }
+    }
     if (files.size() > 8192) throw std::runtime_error("simulation manifest exceeds file limit");
     total_ = 0;
 }
@@ -139,8 +175,14 @@ void SimTransfer::entryFields(save::Archive& a, Entry& entry) {
 void SimTransfer::prepareChunk() {
     const auto& entry = needed_.front();
     name_ = entry.name; size_ = entry.size; digest_ = entry.digest; offset_ = 0;
-    incoming_.clear();
-    if (!host_) incoming_.reserve(size_);
+    incoming_.reset();
+    if (!host_) {
+        const auto path = std::filesystem::path(cacheRoot) / name_;
+        std::filesystem::create_directories(path.parent_path());
+        auto stream = std::make_shared<std::ofstream>(path, std::ios::binary | std::ios::trunc); // path-audit: loose-only; private match cache
+        if (!*stream) throw std::runtime_error("cannot create match cache file");
+        incoming_ = std::move(stream);
+    }
 }
 save::Bytes SimTransfer::next() {
     if (!needed_.empty()) { prepareChunk(); return chunk(); }
@@ -180,6 +222,7 @@ save::Bytes SimTransfer::chunk() {
     return a.bytes();
 }
 save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
+    try {
     if (!error.empty()) return {};
     auto bad = [&]() -> save::Bytes { error = "invalid simulation data transfer"; return {}; };
     if (ready || packet.size() > maxPacketBytes) return bad();
@@ -202,7 +245,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             needed_.pop_front();
             return next();
         }
-        if (phase_ == Phase::Finish && kind == simAck && a.finish()) { ready = true; return {}; }
+        if (phase_ == Phase::Finish && kind == simAck && a.finish()) { contentHash = simDataHash(files); ready = true; return {}; }
         return bad();
     }
     if (phase_ == Phase::Entry && kind == simEntry) {
@@ -221,7 +264,25 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             if (local != files.end()) {
                 auto& [name, bytes] = *local;
                 missing = bytes.size() != entry.size || installedDigests_.at(name) != entry.digest;
-                if (!missing) accepted_.emplace(name, std::move(bytes));
+                if (!missing) {
+                    if (localSimAsset(name)) accepted_.emplace(name, std::move(bytes));
+                    else {
+                        const auto path = std::filesystem::path(cacheRoot) / name;
+                        std::filesystem::create_directories(path.parent_path());
+                        std::ofstream output(path, std::ios::binary); // path-audit: loose-only; private match cache
+                        output.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+                        output.flush();
+                        if (!output) { error = "cannot write match cache"; return {}; }
+                        accepted_.emplace(name, save::Bytes{});
+                    }
+                }
+                save::Bytes{}.swap(bytes);
+            }
+            // These legacy decoders are not a network trust boundary. Never
+            // request their input unless the installed bytes already match.
+            if (missing && localSimAsset(entry.name)) {
+                error = "matching local model and animation assets required: " + entry.name;
+                return {};
             }
             needed.push_back(missing ? 1 : 0);
             if (missing) needed_.push_back(entry);
@@ -235,11 +296,20 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
     if (phase_ == Phase::Chunk && kind == simChunk) {
         save::Bytes bytes;
         a.sequence(bytes, simChunkBytes);
-        if (!a.finish() || bytes.size() > size_ - incoming_.size() || (bytes.empty() && size_)) return bad();
-        incoming_.insert(incoming_.end(), bytes.begin(), bytes.end());
-        if (incoming_.size() == size_) {
-            if (save::sha256(incoming_) != digest_) { error = "simulation data SHA-256 mismatch"; return {}; }
-            accepted_.emplace(name_, std::move(incoming_));
+        if (!a.finish() || bytes.size() > size_ - offset_ || (bytes.empty() && size_)) return bad();
+        incoming_->write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        if (!*incoming_) { error = "cannot write match cache"; return {}; }
+        offset_ += static_cast<std::uint32_t>(bytes.size());
+        if (offset_ == size_) {
+            incoming_->flush();
+            if (!*incoming_) { error = "cannot flush match cache"; return {}; }
+            incoming_.reset();
+            std::ifstream input(std::filesystem::path(cacheRoot) / name_, std::ios::binary); // path-audit: loose-only; private match cache
+            save::Bytes verified(size_);
+            if (!input.read(reinterpret_cast<char*>(verified.data()), size_) || save::sha256(verified) != digest_) {
+                error = "simulation data SHA-256 mismatch"; return {};
+            }
+            accepted_.emplace(name_, save::Bytes{});
             needed_.pop_front();
             if (needed_.empty()) phase_ = Phase::Entry;
             else prepareChunk();
@@ -250,10 +320,24 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
         save::Digest digest{};
         a(digest);
         if (!a.finish() || !manifest_.good() || digest != save::sha256(manifest_.bytes())) return bad();
-        files = std::move(accepted_); ready = true;
+        contentHash = digest; files = std::move(accepted_); ready = true;
         return simControl(simAck);
     }
     return bad();
+    } catch (const std::exception& exception) {
+        error = "simulation cache failure: " + std::string(exception.what()); return {};
+    }
+}
+SimFiles SimTransfer::readFiles() const {
+    auto result = files;
+    if (!cacheRoot.empty()) for (auto& [name, bytes] : result) {
+        if (localSimAsset(name)) continue;
+        std::ifstream input(std::filesystem::path(cacheRoot) / name, std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
+        if (!input || input.tellg() < 0 || input.tellg() > static_cast<std::streamoff>(save::maxFileBytes)) throw std::runtime_error("invalid match cache file");
+        bytes.resize(static_cast<std::size_t>(input.tellg())); input.seekg(0);
+        if (!input.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read match cache");
+    }
+    return result;
 }
 save::Bytes LobbyState::offer() {
     if (!hosting) return {};
@@ -578,7 +662,14 @@ bool Session::dataReady() const {
 SimFiles Session::matchFiles() const {
     std::lock_guard lock(impl_->mutex);
     if (!impl_->transfer || !impl_->transfer->ready) throw std::runtime_error("simulation data not ready");
-    return impl_->transfer->files;
+    return impl_->transfer->readFiles();
+}
+save::Digest Session::mountMatchData() {
+    std::lock_guard lock(impl_->mutex);
+    if (!impl_->transfer || !impl_->transfer->ready) throw std::runtime_error("simulation data not ready");
+    auto& transfer = *impl_->transfer;
+    vfs::setMatchData(std::move(transfer.files), simDataPath, localSimAsset, transfer.cacheRoot, transfer.cacheLease);
+    return transfer.contentHash;
 }
 Session::LoadSnapshot Session::loadSnapshot() const {
     std::lock_guard lock(impl_->mutex);

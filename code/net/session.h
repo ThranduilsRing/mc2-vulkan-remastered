@@ -1,16 +1,19 @@
 #pragma once
 #include "../save_archive.h"
 #include <memory>
+#include <iosfwd>
 #include <optional>
 #include <map>
 #include <deque>
 
 namespace mc2::net {
-inline constexpr std::uint32_t protocolVersion = 7;
+inline constexpr std::uint32_t protocolVersion = 8;
 inline constexpr std::size_t maxPacketBytes = 256 * 1024;
 using SimFiles = std::map<std::string, save::Bytes>;
 bool simDataPath(std::string_view path);
-inline constexpr std::size_t maxSimDataBytes = 2ull * 1024 * 1024 * 1024;
+bool localSimAsset(std::string_view path);
+// Twice the measured BT2018 sim set: 35,927,889 bytes, including model hash records.
+inline constexpr std::size_t maxSimDataBytes = 71855778;
 save::Digest simDataHash(const SimFiles& files);
 // Build-generated identity of the legacy simulation's source trees.
 save::Digest simCodeHash();
@@ -18,6 +21,10 @@ class SimTransfer {
 public:
     explicit SimTransfer(bool host, SimFiles files);
     save::Bytes begin();
+    SimFiles readFiles() const;
+    std::string cacheRoot;
+    std::shared_ptr<void> cacheLease;
+    save::Digest contentHash{};
     save::Bytes receive(std::span<const std::uint8_t> packet);
     bool ready = false;
     std::string error;
@@ -33,7 +40,7 @@ private:
     std::deque<Entry> needed_;
     std::string batchEnd_;
     std::string name_;
-    save::Bytes incoming_;
+    std::shared_ptr<std::ostream> incoming_;
     save::Digest digest_{};
     std::uint32_t size_ = 0, offset_ = 0;
     std::size_t total_ = 0;
@@ -107,6 +114,7 @@ public:
     void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {});
     bool dataReady() const;
     SimFiles matchFiles() const;
+    save::Digest mountMatchData();
     virtual std::vector<save::Bytes> pump();
     virtual void send(std::span<const std::uint8_t> packet);
     // Transport negotiated, and (in a mission) both LOADED markers sent and received.
