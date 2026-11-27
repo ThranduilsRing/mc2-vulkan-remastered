@@ -9,6 +9,7 @@
 #include "mech_grounding.h"
 #include "mw5_contact_passes.h"
 #include <chrono>
+#include <algorithm>
 #include "foot_grounding.h"
 #include "mech_model_delta.h"
 #include "unit_anim_state.h"
@@ -34,7 +35,7 @@
 namespace imported_runtime_test {
 // Only engine registration/presentation storage is replaced; selection, clocks,
 // distance matching and skeleton evaluation below are the production source.
-struct ActorAnimState : mc2::sim::ImportedAnimState {};
+struct ActorAnimState : mc2::sim::ImportedAnimState { float turnRate = 0.0f, groundSpeed = 0.0f; };
 struct ImportedAnimEntry {
     const aiScene* scene = nullptr;
     std::shared_ptr<const mc2skel::SkelPlan> plan;
@@ -698,17 +699,69 @@ TEST_CASE("clip state: world distance follows rendered chassis scale") {
     }
 }
 
-TEST_CASE("clip state: MW5 contact allowlist keeps only measured passing pairs") {
-    unsigned count = 0;
-    for (const auto& row : mc2ground::contactPasses)
-        for (unsigned i = 0; i < 5; ++i) count += (row.gaits >> i) & 1u;
-    CHECK(std::size(mc2ground::contactPasses) == 48);
-    CHECK(count == 198);
+TEST_CASE("clip grounding: a world-locked foot stays where it touched down through a constant turn") {
+    // One stance of 11 frames; the body yaws 40 degrees per model unit of travel (a tight walking turn).
+    mc2ground::PlantTrack track;
+    const float step = .1f;
+    const glm::vec3 anchor[2] = {glm::vec3(2, 0, 3), glm::vec3(-2, 0, 1)};
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    for (float direction : {1.0f, -1.0f})
+        for (float kappaDeg : {-40.0f, 40.0f}) {
+            track.direction = direction;
+            track.feet.clear(); track.turn.clear();
+            for (int f = 0; f < 11; ++f) {
+                const float g = (5 - f) * step;
+                track.feet.push_back({anchor[0] + glm::vec3(0, 0, direction * g), anchor[1] + glm::vec3(0, 0, direction * g)});
+                track.turn.push_back(g);
+            }
+            const float kappa = kappaDeg * 3.14159265f / 180.0f;
+            // The body's path: its heading turns kappa per unit of travel, so it is an arc through the anchor point.
+            const auto body = [&](float s) {
+                glm::vec3 c(0);
+                const int n = 4000;
+                const float ds = (s - 5 * step) / n;
+                for (int k = 0; k < n; ++k) c += rot(glm::vec3(0, 0, direction * ds), kappa * (5 * step + (k + .5f) * ds));
+                return c;
+            };
+            for (int f = 0; f < 11; ++f) {
+                auto targets = track.feet[f];
+                std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+                track.unturn(targets, yaws, f / 11.0f, kappaDeg);
+                for (int side = 0; side < 2; ++side) {
+                    CHECK(glm::length(rot(targets[side], kappa * f * step) + body(f * step) - rot(anchor[side], kappa * 5 * step)) < 1e-3f);
+                    CHECK(glm::dot(yaws[side], glm::angleAxis(kappa * (5 - f) * step, glm::vec3(0, 1, 0))) > .9999f);
+                }
+            }
+            auto still = track.feet[0];
+            std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+            track.unturn(still, yaws, 0, 0);
+            CHECK(still == track.feet[0]);
+        }
+}
+
+TEST_CASE("clip state: MW5 and BT2018 contact allowlists keep only measured passing pairs") {
+    unsigned mw5Rows = 0, mw5Bits = 0, btRows = 0, btBits = 0;
+    for (const auto& row : mc2ground::contactPasses) {
+        unsigned bits = 0;
+        for (unsigned i = 0; i < 5; ++i) bits += (row.gaits >> i) & 1u;
+        if (row.chassis.starts_with("mw5_")) { ++mw5Rows; mw5Bits += bits; }
+        else { ++btRows; btBits += bits; }
+    }
+    CHECK(mw5Rows == 48);
+    CHECK(mw5Bits == 198);
+    CHECK(btRows == 51);
+    CHECK(btBits == 236);
     CHECK(mc2ground::contactCurveAllowed("tgl/mw5_kitfox.glb", "atlas_moveCoreRunFwd"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/mw5_kitfox.glb", "atlas_moveCoreWalkLimpFwdRight"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/mw5_atlas.glb", "atlas_moveCoreRunFwd"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/mw5_archer.glb", "atlas_moveCoreRunFwd"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/unknown.glb", "atlas_moveCoreWalkFwd"));
+    CHECK(mc2ground::contactCurveAllowed("data/tgl/bt2018/atlas.glb", "atlas_moveCoreRunFwd"));
+    CHECK(mc2ground::contactCurveAllowed("data/tgl/bt2018/hunchback.glb", "atlas_moveCoreWalkFwd"));
+    CHECK_FALSE(mc2ground::contactCurveAllowed("data/tgl/bt2018/urbanmech.glb", "atlas_moveCoreWalkFwd"));
+    CHECK(mc2ground::contactCurveAllowed("data/tgl/bt2018/urbanmech.glb", "atlas_moveCoreRunFwd"));
 }
 
 // Both feet's joint globals per 30 Hz sample, as the importer samples a pack without distanceCurves.
@@ -752,6 +805,10 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             }
         const float scale = height / (high - low);
         auto ini = asset.path(); ini.replace_extension(".ini");
+        // BT2018 packs keep their ini one directory up, prefixed with the pack's folder name.
+        if (!std::filesystem::exists(ini))
+            ini = asset.path().parent_path().parent_path() /
+                (asset.path().parent_path().filename().string() + "_" + asset.path().stem().string() + ".ini");
         std::ifstream iniInput(ini);
         const std::string text((std::istreambuf_iterator<char>(iniInput)), {});
         std::vector<std::string> names;
@@ -762,6 +819,14 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             for (unsigned i = 0; i < node->mNumChildren; ++i) self(self, node->mChildren[i], index);
         };
         visit(visit, scene->mRootNode, -1);
+        // Only MW5 packs carry the measured contact table; BT packs take the contacts derived from their feet.
+        const bool measured = std::find(names.begin(), names.end(), "mw5_forward") != names.end();
+        const std::string family = measured ? "MW5" : "BT";
+        const auto hasClip = [&](std::string_view clip) {
+            for (unsigned a = 0; a < scene->mNumAnimations; ++a)
+                if (clip == scene->mAnimations[a]->mName.C_Str()) return true;
+            return false;
+        };
         const auto plan = mc2skel::BuildPlan(scene, names);
         const auto matrix = [](const mc2skel::GpuBone& b) {
             glm::mat4 m;
@@ -804,6 +869,12 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             Phase phase;
             const auto choice = select(gesture, speed, 0, 0, false, false, "", phase);
             REQUIRE(choice.locomotion);
+            if (!hasClip(choice.clip)) {
+                std::printf("%s_CONTACT %s %s reason=NO_CLIP\n", family.c_str(), asset.path().stem().string().c_str(), choice.clip);
+                continue;
+            }
+            const bool refine = mc2ground::contactCurveAllowed(asset.path().string(), choice.clip);
+            if (!measured && !refine) continue;   // as the engine: a BT pair outside the table keeps the stride-rate clock
             DistanceCurve curve;
             if (pkg.contains("distanceCurves") && pkg.at("distanceCurves").contains(choice.clip)) {
                 std::istringstream encoded(pkg.at("distanceCurves").at(choice.clip).get<std::string>());
@@ -832,7 +903,6 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             for (size_t f = 0; f < curve.distance.size(); ++f)
                 poses.push_back(samplePose(float(f) * curve.duration / float(curve.distance.size() - 1)));
             const auto packageDistance = curve.distance;
-            const bool refine = mc2ground::contactCurveAllowed(asset.path().string(), choice.clip);
             const auto plants = mc2ground::buildPlants(rig, poses, curve.distance, gesture == kGestureReverse, refine);
             if (!refine) CHECK(curve.distance == packageDistance);
             REQUIRE_FALSE(plants.feet.empty());
@@ -908,18 +978,18 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                     t = mc2clip::advanceClipTime(t, dt, rate, curve.duration, mc2clip::Mode::Loop);
                     at += gesture == kGestureReverse ? -moved : moved;
                 }
-                std::printf("MW5_RATE %s %s stance_cm=%.3f rate=%.3f\n", asset.path().stem().string().c_str(),
+                std::printf("%s_RATE %s %s stance_cm=%.3f rate=%.3f\n", family.c_str(), asset.path().stem().string().c_str(),
                     choice.clip, worst * 100, rate);
             }
-            std::printf("MW5_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f\n",
-                asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100);
+            std::printf("%s_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f\n",
+                family.c_str(), asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100);
             const char* reason = !contactFrames ? "NO_MEASURABLE_CONTACT" : peak < .02f ? "PASS" :
                 reachError > .0001f ? "REACH_CLAMP_RESIDUAL" : "PHASE_INTERPOLATION_DRIFT";
             // Keep the mean receipt, but use the median for the cost assertion:
             // compiler/merge-gate preemption is not time spent in this solver.
             std::sort(solveSamples.begin(), solveSamples.end());
             const double median20 = (solveSamples[299] + solveSamples[300]) * .5 * 1000 * 20;
-            std::printf("MW5_LOCK %s %s solve20_ms=%.4f median20_ms=%.4f reason=%s\n",
+            std::printf("%s_LOCK %s %s solve20_ms=%.4f median20_ms=%.4f reason=%s\n", family.c_str(),
                 asset.path().stem().string().c_str(), choice.clip, solveSeconds * 1000 * 20 / 600, median20, reason);
             CHECK(contactFrames > 0);
             CHECK(peak < .02f);
