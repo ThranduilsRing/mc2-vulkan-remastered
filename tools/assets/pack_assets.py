@@ -28,6 +28,7 @@ AUDIO_LEGACY = {'.wav', '.mp3', '.ogg'}
 # Not asset payload: process, config and tool files a release carries beside the packs.
 SYSTEM_EXT = {'.exe', '.dll', '.pdb', '.pyd', '.bat', '.cfg', '.log', '.txt', '.lib', '.py', '.json', '.md', '.sig', '.mc2pak', '.fst'}
 SYSTEM_TOP = {'3rdparty', 'tools', 'importer', 'docs', 'editor', 'shaders', 'cache', 'crashes', 'dev_shell_out', 'debug_state', 'paks'}
+PACKET_ARCHIVE = '.pak'   # object/mission/sound packet containers: File::open(parent) needs a disk file, so they stay on disk
 FIXED_TIME = (2026, 11, 27, 0, 0, 0)
 KTX2_MAGIC = b'\xabKTX 20\xbb\r\n\x1a\n'
 VK_RGBA8_UNORM = 37
@@ -311,6 +312,8 @@ def pack_units(root):
     for p, rel in walk(root):
         low = rel.lower()
         ext = p.suffix.lower()
+        if ext == PACKET_ARCHIVE:
+            continue   # already a packed archive; the engine opens its packets through the file's own descriptor
         if low.startswith('mods/'):
             parts = rel.split('/')
             if len(parts) < 3:
@@ -424,7 +427,8 @@ def gate(root, strict=False):
             parts = rel.split('/', 2)
             if len(parts) < 3 or not parts[2].lower().startswith('data/'):
                 continue   # mod manifests and non-data payload
-        offenders.append((rel, 'loose'))
+        if ext != PACKET_ARCHIVE:
+            offenders.append((rel, 'loose'))
     for pk in sorted(root.glob('mods/*/mod.mc2pak')) + sorted(root.glob('paks/*.mc2pak')):
         rp = pk.relative_to(root).as_posix()
         with zipfile.ZipFile(pk) as z:
