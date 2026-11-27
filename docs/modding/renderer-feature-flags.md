@@ -22,7 +22,7 @@ The full reference with implementation notes is in `docs/tier1_env_vars.md`. Thi
 |------|---------|-------------|
 | `MC2_SHADOW_ENABLE` | **on** | Vulkan shadow maps on terrain and objects |
 | `MC2_HDRI_SKY` | **on** | HDRI environment skybox |
-| `MC2_RENDER_WATER_FASTPATH` | off | GPU-accelerated water path; more accurate depth integration |
+| `MC2_RENDER_WATER_FASTPATH` | retired | GPU water fast path is always enabled; this flag has no effect |
 | `MC2_GPU_PARTICLES` | **on** | Native Card/CardCloud effects; `=0` suppresses these draws; CPU routes are retired |
 | `MC2_DISABLE_GOSFX` | off | Suppress gosFX effects for diagnosis |
 | `MC2_GPU_TRAIL_DISABLE` | off | Suppress missile trail ring buffers |
