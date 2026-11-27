@@ -293,9 +293,6 @@ void TerrainQuad::setupTextures (void)
 	// MUST stay UNCONDITIONAL (they are (i)/M2a - never move them inside the
 	// if (legacyWaterDraw) braces).
 	const bool legacyWaterDraw = !gos_terrain_indirect::WaterFastPathOwnsArmedDraw();
-	// Terrain LOD chunk Phase 3: cache env gate once per quad (hot path; avoid
-	// repeated getenv() in the per-vertex loop below).
-	const bool useLodChunkWaterGuard = (mc2TerrainLodChunkEnabled());
 
 	// PERF-SETUPTEXTURES-GPU-GATE-1: gate the recipe-cache lookup + member-field
 	// assignments when both GPU SOLID and GPU OVERLAY own this frame. In that state
@@ -541,25 +538,6 @@ void TerrainQuad::setupTextures (void)
 			}
 			} // legacyTerrainNeeded
 
-			{
-				// PR2c Stage 2c — gate off legacy enqueueTerrainMineState when
-				// the static-bake path is armed. Indirect path owns mine state
-				// for this frame; legacy reservation is unnecessary work.
-				//
-				// Terrain LOD chunk Phase 7A: also suppress when
-				// MC2_TERRAIN_LOD_CHUNK=1 — the new standalone mine enqueue
-				// (TerrainQuad::enqueueMinesFromGrid, called from
-				// Terrain::render()) owns mine state for the LOD path.
-				// Both guards are necessary: IsFrameMineArmed() handles the
-				// GPU static-bake retirement; the LOD flag handles the
-				// setupTextures-bypass retirement. Neither subsumes the other.
-				static const bool s_lodChunkActive =
-					(mc2TerrainLodChunkEnabled());
-				if (!gos_terrain_indirect::IsFrameMineArmed()
-				    && !s_lodChunkActive) {
-					enqueueTerrainMineState(*this);
-				}
-			}
 		}
 	}
 
@@ -643,16 +621,9 @@ void TerrainQuad::setupTextures (void)
 				}
 			}
 		};
-		if (useLodChunkWaterGuard) {
-			if (vertices[0]->lastWaterFrame != Terrain::gCurrentFrame) {
-				calcWaterVert0();
-				vertices[0]->lastWaterFrame = Terrain::gCurrentFrame;
-			}
-		} else {
-			if (!(vertices[0]->calcThisFrame & 2)) {
-				calcWaterVert0();
-				vertices[0]->calcThisFrame |= 2;
-			}
+		if (vertices[0]->lastWaterFrame != Terrain::gCurrentFrame) {
+			calcWaterVert0();
+			vertices[0]->lastWaterFrame = Terrain::gCurrentFrame;
 		}
 
 		auto calcWaterVert1 = [&]() {
@@ -704,16 +675,9 @@ void TerrainQuad::setupTextures (void)
 				}
 			}
 		};
-		if (useLodChunkWaterGuard) {
-			if (vertices[1]->lastWaterFrame != Terrain::gCurrentFrame) {
-				calcWaterVert1();
-				vertices[1]->lastWaterFrame = Terrain::gCurrentFrame;
-			}
-		} else {
-			if (!(vertices[1]->calcThisFrame & 2)) {
-				calcWaterVert1();
-				vertices[1]->calcThisFrame |= 2;
-			}
+		if (vertices[1]->lastWaterFrame != Terrain::gCurrentFrame) {
+			calcWaterVert1();
+			vertices[1]->lastWaterFrame = Terrain::gCurrentFrame;
 		}
 
 		auto calcWaterVert2 = [&]() {
@@ -765,16 +729,9 @@ void TerrainQuad::setupTextures (void)
 				}
 			}
 		};
-		if (useLodChunkWaterGuard) {
-			if (vertices[2]->lastWaterFrame != Terrain::gCurrentFrame) {
-				calcWaterVert2();
-				vertices[2]->lastWaterFrame = Terrain::gCurrentFrame;
-			}
-		} else {
-			if (!(vertices[2]->calcThisFrame & 2)) {
-				calcWaterVert2();
-				vertices[2]->calcThisFrame |= 2;
-			}
+		if (vertices[2]->lastWaterFrame != Terrain::gCurrentFrame) {
+			calcWaterVert2();
+			vertices[2]->lastWaterFrame = Terrain::gCurrentFrame;
 		}
 
 		auto calcWaterVert3 = [&]() {
@@ -826,16 +783,9 @@ void TerrainQuad::setupTextures (void)
 				}
 			}
 		};
-		if (useLodChunkWaterGuard) {
-			if (vertices[3]->lastWaterFrame != Terrain::gCurrentFrame) {
-				calcWaterVert3();
-				vertices[3]->lastWaterFrame = Terrain::gCurrentFrame;
-			}
-		} else {
-			if (!(vertices[3]->calcThisFrame & 2)) {
-				calcWaterVert3();
-				vertices[3]->calcThisFrame |= 2;
-			}
+		if (vertices[3]->lastWaterFrame != Terrain::gCurrentFrame) {
+			calcWaterVert3();
+			vertices[3]->lastWaterFrame = Terrain::gCurrentFrame;
 		}
 
 		if (clipped1 || clipped2)

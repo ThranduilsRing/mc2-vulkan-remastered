@@ -126,19 +126,16 @@ removed GL file paths and retired diagnostic knobs are not current test recipes.
 - **Water shoreline z-fight on zoom/elevation-change (NOT pan); water sits slightly low** (pre-existing). Interim fast-path fixes shipped 2026-05-17. *Status: MITIGATED, awaiting user field check* — commits `37557c8b6` (WATER-BIAS-LINEARIZE-1, far z-fight), `8ab474091` (WATER-FAR-BAND-ATTRIB-1), `a8ea67265` (SHORELINE-STAIRCASE-1), `3af9c6737` / `0e701f763` (shore mode 3). Full state: `memory/water_fastpath_interim_fixes_and_residuals.md`.
 - **Terrain transparency / flicker during fast pan** (pre-existing ring-buffer coherency race, NOT a regression). When the camera pans quickly, brief transparent patches appear on the terrain. Root cause documented at `GameOS/gameos/gos_terrain_indirect.cpp` ~line 2660-2668: the thin-record ring-buffer fence wait can expire, producing a RAW hazard where the CPU overwrites a slot the GPU may still be reading. Effect is masked when the camera is stationary (thin-record content is frame-to-frame identical under no-motion). To confirm this is NOT caused by tile-retirement (COLORMAP-TILES-RETIRE-1): launch with `MC2_SETUPTEXTURES_LEGACY_FORCE=1` and pan at the same speed — the artifact reproduces identically with the 400-tile path active. Diagnostic gate: `MC2_RING_TRACE=1` writes `ring_trace.log` with per-frame fence wait timings and MVP fingerprints.
 
-## Terrain LOD chunk renderer (NOW DEFAULT-ON, `MC2_TERRAIN_LOD_CHUNK=0` opts out)
+## Terrain LOD chunk renderer (always enabled)
 
-- **DEFAULT-ON since 2026-06-09 (`a7b090be`).** The chunk path is now the default
-  terrain renderer (single-source gate `mc2TerrainLodChunkEnabled()`); full tier1
-  5/5 PASS on the no-flag chunk path. Set `MC2_TERRAIN_LOD_CHUNK=0` for the legacy
-  tessellated path. **EDITOR:** now on the chunk path and rendering correctly (fixed
+- **Always enabled.** `mc2TerrainLodChunkEnabled()` is constant true;
+  `MC2_TERRAIN_LOD_CHUNK` is retired and cannot select the legacy renderer. **EDITOR:** now on the chunk path and rendering correctly (fixed
   2026-06-10) — the editor frame loop was building the chunk draw commands
   (`land->render()`) but never submitting them: `Terrain::flushDrawCommands()` lived
   only in `code/gamecam.cpp` (grep `Terrain::flushDrawCommands` — line drifts), so under the default-on chunk path (which suppresses
   the legacy per-quad draw) terrain rendered BLACK (only overlays drew). Fixed by
   mirroring the game's flush in `EditorCamera::render` (after shadow/compass, before
-  `renderLists()`). If terrain misbehaves, `MC2_TERRAIN_LOD_CHUNK=0` still falls back
-  to legacy.
+  `renderLists()`).
 - The chunk path reached parity with legacy (stitching/shadows/smooth-normal/
   material+colour/concrete+cement-atlas + all ImGui tunables). Full record + the
   3 load-bearing depth/MVP rules:
