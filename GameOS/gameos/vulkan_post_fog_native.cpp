@@ -139,8 +139,8 @@ struct FogOobParams {
     float u_horizonFadeStartSin;   // off 88
     float u_horizonFadeEndSin;     // off 92
     float u_cloudSea[4];           // off 96 altitude, thickness, billow, quality
-    float u_cloudSun[4];           // off 112 toward sun, sky radiance blue scale
-    float u_cloudMotion[4];        // off 128 seconds, map half extent, sky radiance red/green scales
+    float u_cloudSun[4];           // off 112 toward sun, scene light scale
+    float u_cloudMotion[4];        // off 128 seconds, map half extent, near/far fade
     float u_cloudLight[4];         // off 144 shared live sun colour
     float u_cloudAmbient[4];       // off 160 shared live ambient colour
 };
@@ -183,9 +183,7 @@ struct gosPostProcess::VkPostFogNative {
 
     // Match the engine frame ring so fog does not serialize next-frame setup.
     struct Frame {
-        // cloudSet is oobSet with binding 5 pointed at the noise view: the cloud pass renders into cloudResult, so that
-        // image cannot also be a sampled descriptor in the set bound while it is the color attachment.
-        VkDescriptorSet edgeSet = VK_NULL_HANDLE, oobSet = VK_NULL_HANDLE, valleySet = VK_NULL_HANDLE, cloudSet = VK_NULL_HANDLE;
+        VkDescriptorSet edgeSet = VK_NULL_HANDLE, oobSet = VK_NULL_HANDLE, valleySet = VK_NULL_HANDLE;
         VkCommandBuffer cbuf = VK_NULL_HANDLE;
         mc2vk::OwnedCommandPool cpool;   // per-frame-slot pool: vkResetCommandPool instead of per-cb reset
         mc2vk::OwnedBuffer edgeUbo, oobUbo, valleyUbo;
@@ -200,12 +198,6 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedSampler    cloudSampler;    // LINEAR/REPEAT
     mc2vk::OwnedBuffer     cloudUpload;
     bool                   cloudUploaded = false;
-    mc2vk::OwnedImage cloudResult;
-    mc2vk::OwnedImageView cloudResultView;
-    mc2vk::OwnedSampler cloudResultSampler;
-    mc2vk::OwnedRenderPass cloudPass;
-    mc2vk::OwnedFramebuffer cloudFb;
-    uint32_t cloudWidth = 0, cloudHeight = 0;
     mc2vk::OwnedRenderPass rpass;
     mc2vk::OwnedFramebuffer fb;
     mc2vk::OwnedDescriptorSetLayout dsl;
@@ -215,7 +207,6 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline   edgePipe;
     mc2vk::OwnedPipeline   oobPipe;
-    mc2vk::OwnedPipeline cloudPipe, cloudResolvePipe;
     mc2vk::OwnedShaderModule valleyFrag;
     mc2vk::OwnedPipeline   valleyPipe;
     mc2veg::GroundLighting groundLighting;   // set 1 of the valley fog: the terrain's frame UBO and live environment
@@ -475,38 +466,12 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!mc2vk::create(s->fb, s->device, [&](VkFramebuffer* h) { r = vkCreateFramebuffer(s->device, &fci, nullptr, h); return r; })) {
             vlog("vkCreateFramebuffer failed (%d).", static_cast<int>(r)); return false;
         }
-        // Every-frame cloud shading at 720p for 4K; full-resolution depth gates the resolve.
-        const uint32_t divisor = std::max(1, (h + 719) / 720);
-        s->cloudWidth = (w + divisor - 1) / divisor;
-        s->cloudHeight = (h + divisor - 1) / divisor;
-        if (!s->cloudResult.createSampled2D(s->allocator, s->device, att.format, s->cloudWidth, s->cloudHeight, 1,
-                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "postfog.cloudResult")) return false;
-        VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
-        vi.image = s->cloudResult.get(); vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = att.format;
-        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        if (!mc2vk::create(s->cloudResultView, s->device, [&](VkImageView* v) { return vkCreateImageView(s->device, &vi, nullptr, v); })) return false;
-        VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-        sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
-        sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-        if (!mc2vk::create(s->cloudResultSampler, s->device, [&](VkSampler* v) { return vkCreateSampler(s->device, &sci, nullptr, v); })) return false;
-        att.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        att.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        att.finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        deps[0].srcStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        deps[0].srcAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        deps[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        deps[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
-        if (!mc2vk::create(s->cloudPass, s->device, [&](VkRenderPass* v) { return vkCreateRenderPass(s->device, &rpci, nullptr, v); })) return false;
-        const VkImageView cloudAttachment = s->cloudResultView.get();
-        fci.renderPass = s->cloudPass.get(); fci.pAttachments = &cloudAttachment;
-        fci.width = s->cloudWidth; fci.height = s->cloudHeight;
-        if (!mc2vk::create(s->cloudFb, s->device, [&](VkFramebuffer* v) { return vkCreateFramebuffer(s->device, &fci, nullptr, v); })) return false;
     }
 
     // Descriptor layout / pool / 3 sets (subgraph interface: 0=sampler, 1=UBO, frag). VALLEY-FOG (ground-fog-4) adds
     // 2 = the fog-floor SSBO and 3 = the terrain static-shadow mask copy; the edge/oob shaders read neither.
     {
-        VkDescriptorSetLayoutBinding binds[6]{};
+        VkDescriptorSetLayoutBinding binds[5]{};
         binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -516,31 +481,30 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         binds[4] = binds[0]; binds[4].binding = 4;
-        binds[5] = binds[0]; binds[5].binding = 5;
-        lci.bindingCount = 6; lci.pBindings = binds;
+        lci.bindingCount = 5; lci.pBindings = binds;
         if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r)); return false;
         }
         VkDescriptorPoolSize sizes[3]{};
-        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 16 * mc2vk::kMaxFramesInFlight;
-        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 4 * mc2vk::kMaxFramesInFlight;
-        sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;         sizes[2].descriptorCount = 4 * mc2vk::kMaxFramesInFlight;
+        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 9 * mc2vk::kMaxFramesInFlight;
+        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;
+        sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;         sizes[2].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-        pci.maxSets = 4 * mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 3; pci.pPoolSizes = sizes;
+        pci.maxSets = 3 * mc2vk::kMaxFramesInFlight; pci.poolSizeCount = 3; pci.pPoolSizes = sizes;
         if (!mc2vk::create(s->pool, s->device, [&](VkDescriptorPool* h) { r = vkCreateDescriptorPool(s->device, &pci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorPool failed (%d).", static_cast<int>(r)); return false;
         }
     }
     for (auto& frame : s->frames) {
-        VkDescriptorSetLayout layouts[4] = { s->dsl.get(), s->dsl.get(), s->dsl.get(), s->dsl.get() };
-        VkDescriptorSet setsOut[4] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
+        VkDescriptorSetLayout layouts[3] = { s->dsl.get(), s->dsl.get(), s->dsl.get() };
+        VkDescriptorSet setsOut[3] = { VK_NULL_HANDLE, VK_NULL_HANDLE, VK_NULL_HANDLE };
         VkDescriptorSetAllocateInfo dsai{};
         dsai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dsai.descriptorPool = s->pool.get(); dsai.descriptorSetCount = 4; dsai.pSetLayouts = layouts;
+        dsai.descriptorPool = s->pool.get(); dsai.descriptorSetCount = 3; dsai.pSetLayouts = layouts;
         r = MC2_VK_ALLOC_SETS(s->device, &dsai, setsOut);
         if (r != VK_SUCCESS) { vlog("vkAllocateDescriptorSets failed (%d).", static_cast<int>(r)); return false; }
-        frame.edgeSet = setsOut[0]; frame.oobSet = setsOut[1]; frame.valleySet = setsOut[2]; frame.cloudSet = setsOut[3];
+        frame.edgeSet = setsOut[0]; frame.oobSet = setsOut[1]; frame.valleySet = setsOut[2];
 
         VkDescriptorImageInfo imgInfo{};
         imgInfo.sampler = s->depthSampler.get();
@@ -559,22 +523,6 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
             cloudWrites[i - 4].pImageInfo = &cloudInfo;
         }
         vkUpdateDescriptorSets(s->device, 2, cloudWrites, 0, nullptr);
-        VkDescriptorImageInfo resultInfo{s->cloudResultSampler.get(), s->cloudResultView.get(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet resultWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-        resultWrite.dstSet = frame.oobSet; resultWrite.dstBinding = 5; resultWrite.descriptorCount = 1;
-        resultWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; resultWrite.pImageInfo = &resultInfo;
-        vkUpdateDescriptorSets(s->device, 1, &resultWrite, 0, nullptr);
-        VkWriteDescriptorSet cloudSetWrites[4]{};
-        for (auto& w : cloudSetWrites) {
-            w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = frame.cloudSet; w.descriptorCount = 1;
-            w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &cloudInfo;
-        }
-        cloudSetWrites[0].dstBinding = 0; cloudSetWrites[0].pImageInfo = &imgInfo;
-        cloudSetWrites[1].dstBinding = 1; cloudSetWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-        cloudSetWrites[1].pImageInfo = nullptr; cloudSetWrites[1].pBufferInfo = &oobUboInfo;
-        cloudSetWrites[2].dstBinding = 3;
-        cloudSetWrites[3].dstBinding = 5;
-        vkUpdateDescriptorSets(s->device, 4, cloudSetWrites, 0, nullptr);
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = frame.edgeSet; writes[0].dstBinding = 0; writes[0].descriptorCount = 1;
         writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -654,18 +602,12 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
         cb.attachmentCount = 1; cb.pAttachments = &cba;
 
-        VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-        VkPipelineDynamicStateCreateInfo dynamic{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
-        dynamic.dynamicStateCount = 2; dynamic.pDynamicStates = dynamicStates;
-        auto make_pipeline = [&](VkShaderModule vmod, VkShaderModule fmod, mc2vk::OwnedPipeline& out, std::string_view name, VkBool32 resolve = VK_FALSE) -> bool {
+        auto make_pipeline = [&](VkShaderModule vmod, VkShaderModule fmod, mc2vk::OwnedPipeline& out, std::string_view name) -> bool {
             VkPipelineShaderStageCreateInfo stages[2]{};
             stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vmod; stages[0].pName = "main";
             stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
             stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = fmod; stages[1].pName = "main";
-            VkSpecializationMapEntry entry{0, 0, sizeof(resolve)};
-            VkSpecializationInfo specialization{1, &entry, sizeof(resolve), &resolve};
-            if (fmod == s->oobFrag.get()) stages[1].pSpecializationInfo = &specialization;
             VkGraphicsPipelineCreateInfo gp{};
             gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
             gp.stageCount = 2; gp.pStages = stages;
@@ -675,9 +617,8 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
             gp.pRasterizationState = &rs;
             gp.pMultisampleState = &ms;
             gp.pColorBlendState = &cb;
-            gp.pDynamicState = &dynamic;
             gp.layout = s->playout.get();
-            gp.renderPass = cba.blendEnable ? s->rpass.get() : s->cloudPass.get();
+            gp.renderPass = s->rpass.get();
             gp.subpass = 0;
             if (!mc2vk::create(out, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
                 vlog("vkCreateGraphicsPipelines failed."); return false;
@@ -688,9 +629,6 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!make_pipeline(s->edgeVert.get(), s->edgeFrag.get(), s->edgePipe, "postfog.edgePipe")) return false;
         if (!make_pipeline(s->oobVert.get(), s->oobFrag.get(), s->oobPipe, "postfog.oobPipe")) return false;
         if (!make_pipeline(s->edgeVert.get(), s->valleyFrag.get(), s->valleyPipe, "postfog.valleyPipe")) return false;
-        if (!make_pipeline(s->oobVert.get(), s->oobFrag.get(), s->cloudResolvePipe, "postfog.cloudResolvePipe", VK_TRUE)) return false;
-        cba.blendEnable = VK_FALSE;
-        if (!make_pipeline(s->oobVert.get(), s->oobFrag.get(), s->cloudPipe, "postfog.cloudPipe")) return false;
     }
 
     {
@@ -873,16 +811,16 @@ bool gosPostProcess::runVkPostFogNative()
     const bool haveHorizon = mc2_vk_sky_sample_info(&horizon) != 0;
     if (!horizon.imageView) return false;
     const float horizonYaw = haveHorizon ? skyYaw_ : std::numeric_limits<float>::quiet_NaN();
-    VkWriteDescriptorSet horizonWrites[3]{};
-    for (int i = 0; i < 3; ++i) {
+    VkWriteDescriptorSet horizonWrites[2]{};
+    for (int i = 0; i < 2; ++i) {
         auto& write = horizonWrites[i];
         write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-        write.dstSet = i == 0 ? frame.edgeSet : i == 1 ? frame.oobSet : frame.cloudSet;
+        write.dstSet = i == 0 ? frame.edgeSet : frame.oobSet;
         write.dstBinding = 4; write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         write.pImageInfo = &horizon;
     }
-    vkUpdateDescriptorSets(s->device, 3, horizonWrites, 0, nullptr);
+    vkUpdateDescriptorSets(s->device, 2, horizonWrites, 0, nullptr);
 
     // ---- UBOs ----
     EnvironmentUBO environment;
@@ -914,17 +852,16 @@ bool gosPostProcess::runVkPostFogNative()
         p.u_cloudSea[0] = waterElevation_ + cloudSeaAltitude_;
         p.u_cloudSea[1] = cloudSeaThickness_;
         p.u_cloudSea[2] = cloudSeaBillow_;
-        p.u_cloudSea[3] = static_cast<float>(mc2::options::current().cloudSeaQuality);
+        p.u_cloudSea[3] = 2.0f;
         std::memcpy(p.u_cloudSun, environment.sunDirLive, 3 * sizeof(float));
-        const auto skyRadiance = mc2::environment::skyRadianceScale(visualTuning_environment());
-        p.u_cloudSun[3] = skyRadiance[2];
+        p.u_cloudSun[3] = environment.sceneLight[0];
         std::memcpy(p.u_cloudLight, environment.sunLive, sizeof(p.u_cloudLight));
         std::memcpy(p.u_cloudAmbient, environment.ambLive, sizeof(p.u_cloudAmbient));
         p.u_cloudMotion[0] = static_cast<float>(SmokeMode::fixedTimestepEnabled()
             ? SmokeMode::fixedClockSeconds() : SDL_GetTicks64() * 0.001);
         p.u_cloudMotion[1] = mapHalfExtent_;
-        p.u_cloudMotion[2] = skyRadiance[0];
-        p.u_cloudMotion[3] = skyRadiance[1];
+        p.u_cloudMotion[2] = 3000.0f;
+        p.u_cloudMotion[3] = 8500.0f;
         if (void* m = frame.oobUbo.map()) {
             std::memcpy(m, &p, sizeof(p));
             frame.oobUbo.unmap();
@@ -972,8 +909,6 @@ bool gosPostProcess::runVkPostFogNative()
     mc2vk::postchain::addTicket(&frame.ticket);
 
     if (!s->cloudUploaded) {
-        // Transfers and layout barriers are illegal inside the chain's render pass; beginPass reopens it below.
-        if (mc2vk::postchain::chain().rpOpen) { vkCmdEndRenderPass(cb); mc2vk::postchain::chain().rpOpen = false; }
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
         b.image = s->cloudImg.get(); b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, kCloudMips, 0, 1};
@@ -994,28 +929,8 @@ bool gosPostProcess::runVkPostFogNative()
     }
 
     // Fog blends over the shadowed scene inside the chain's render pass; depth is already in the sampleable layout (read once for the chain).
-    MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
-    const bool cloudDeck = fog.oob && mc2::options::current().cloudSeaQuality != 0;
-    auto viewport = [&](uint32_t w, uint32_t h) {
-        VkViewport vp{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f};
-        VkRect2D sc{{0, 0}, {w, h}};
-        vkCmdSetViewport(cb, 0, 1, &vp); vkCmdSetScissor(cb, 0, 1, &sc);
-    };
-    if (cloudDeck) {
-        auto& chain = mc2vk::postchain::chain();
-        if (chain.rpOpen) { vkCmdEndRenderPass(cb); chain.rpOpen = false; }
-        VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
-        begin.renderPass = s->cloudPass.get(); begin.framebuffer = s->cloudFb.get();
-        begin.renderArea = {{0, 0}, {s->cloudWidth, s->cloudHeight}};
-        vkCmdBeginRenderPass(cb, &begin, VK_SUBPASS_CONTENTS_INLINE);
-        viewport(s->cloudWidth, s->cloudHeight);
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->cloudPipe.get());
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &frame.cloudSet, 0, nullptr);
-        vkCmdDraw(cb, 3, 1, 0, 0);
-        vkCmdEndRenderPass(cb);
-    }
     mc2vk::postchain::beginPass(s->rpass.get(), s->fb.get(), static_cast<uint32_t>(s->width), static_cast<uint32_t>(s->height));
-    viewport(s->width, s->height);
+    MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.Post.Fog");
     const auto fogDraws = fog.record([&](RenderCore::vulkan::PostprocessSubPassId pass) {
         if (pass==RenderCore::vulkan::PostprocessSubPassId::ValleyFog) {
             MC2_VK_GPU_SCOPE(valleyScope, cb, "VKIsl.Post.ValleyFog");
@@ -1027,7 +942,7 @@ bool gosPostProcess::runVkPostFogNative()
             return;
         }
         const bool edge=pass==RenderCore::vulkan::PostprocessSubPassId::EdgeFog;
-        const auto pipeline=edge ? s->edgePipe.get() : cloudDeck ? s->cloudResolvePipe.get() : s->oobPipe.get();
+        const auto pipeline=edge ? s->edgePipe.get() : s->oobPipe.get();
         const auto descriptor=edge ? frame.edgeSet : frame.oobSet;
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &descriptor, 0, nullptr);
