@@ -70,9 +70,10 @@ void stockFootDrift(const void* actor, std::string_view chassis, long gesture, f
 	audit.last = now;
 	if (std::chrono::duration<float>(now - audit.report).count() < 1) return;
 	const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
-	mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} stock=1 gesture={} frame={:.1f} lock=0 contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
-		actor, chassis, gesture, frame, audit.contact[0], audit.contact[1],
-		audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm);
+	if (mc2_diag::tagRequested("MECH_STRIDE"))
+		mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} stock=1 gesture={} frame={:.1f} lock=0 contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
+			actor, chassis, gesture, frame, audit.contact[0], audit.contact[1],
+			audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm);
 	audit.report = now; audit.velocity = {};
 }
 }
