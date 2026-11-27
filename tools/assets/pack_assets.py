@@ -282,16 +282,25 @@ def sha256_file(p):
             h.update(c)
     return h.hexdigest()
 
-def pack_zip(out, members):
-    """members: sorted list of (key, source Path). Deterministic ZIP with Zstandard entries (method 93)."""
+def pack_zip(out, members, unit):
+    """members: sorted list of (key, source Path). Deterministic mc2pak: ZIP64 + Zstandard entries (method 93), first entry the
+    stored mc2pak.json manifest the engine's PakZip requires. A pack of loose content has one synthetic source named for its unit
+    (no FST TOC to hash-bind to), carried in every entry's comment."""
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=3) as z:
+    name = unit.lower().replace('/', '_')
+    manifest = {'format': 1, 'sources': [{'name': name, 'size': 0, 'toc_hash': '0' * 16, 'entries': len(members)}]}
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=3, allowZip64=True) as z:
         z.comment = b'MechCommander 2 asset pack (ZIP container, Zstandard entries). Packed by tools/assets/pack_assets.py.'
+        mi = zipfile.ZipInfo('mc2pak.json', (1980, 1, 1, 0, 0, 0))
+        mi.compress_type = zipfile.ZIP_STORED
+        mi.external_attr = 0o100644 << 16
+        z.writestr(mi, json.dumps(manifest, separators=(',', ':')).encode())
         for key, src in members:
-            zi = zipfile.ZipInfo(key, FIXED_TIME)
+            zi = zipfile.ZipInfo(key, (1980, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_ZSTANDARD
-            zi.external_attr = 0o644 << 16
+            zi.external_attr = 0o100644 << 16
+            zi.comment = name.encode('utf-8')
             with open(src, 'rb') as f:
                 z.writestr(zi, f.read())
 
@@ -357,7 +366,7 @@ def build(root, out_root, jobs=4):
             manifest['remove'][rel] = sha256_file(root / rel)   # apply_pack deletes a superseded file only when it still has this hash
         members.sort(key=lambda t: t[0].lower())
         pk = out_root / pakrel
-        pack_zip(pk, members)
+        pack_zip(pk, members, name)
         manifest['units'][pakrel] = {'sha256': sha256_file(pk), 'bytes': pk.stat().st_size, 'files': len(members)}
         print(f'packed {pakrel}: {len(members)} files, {pk.stat().st_size >> 20} MB')
     manifest['remove'] = dict(sorted(manifest['remove'].items()))
