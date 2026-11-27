@@ -552,9 +552,8 @@ bool GenericAppearance::recalcBounds (void)
 		if (eye->usePerspective)
 		{
 			glm::vec3 Distance;
-			glm::vec3 eyePosition(eye->getCameraOrigin());
-			glm::vec3 objPosition;
-			mc2ToRender(objPosition, position);
+			glm::vec3 eyePosition(eye->getPosition());
+			glm::vec3 objPosition(position);
 	
 			Distance = objPosition - eyePosition;
 			float eyeDistance = glm::length(Distance);
@@ -589,7 +588,7 @@ bool GenericAppearance::recalcBounds (void)
 				Distance = glm::normalize(Distance);
 				
 				float cosine = glm::dot(Distance, eye->getLookVector());
-				if (eye->sphereInViewCone(cosine, OBBRadius, glm::length(objPosition - eyePosition)))
+ 				if (cosine > eye->cosHalfFOV)
 					setVisibilityGatesFromLegacy(true);
 				else
 					setVisibilityGatesFromLegacy(false);

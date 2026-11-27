@@ -646,7 +646,7 @@ bool GVAppearance::recalcBounds (void)
 				Distance = glm::normalize(Distance);
 				
 				float cosine = glm::dot(Distance, eye->getLookVector());
-				if (eye->sphereInViewCone(cosine, getRadius(), glm::length(objPosition - eyePosition)))
+ 				if (cosine > eye->cosHalfFOV)
 					setVisibilityGatesFromLegacy(true);
 				else
 					setVisibilityGatesFromLegacy(false);
