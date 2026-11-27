@@ -569,7 +569,7 @@ TEST_CASE("MPJoin/packet corpus rejects truncated tables offsets and oversized u
             REQUIRE(ram.open(path.c_str()) == NO_ERR);
             PacketFile packet;
             const auto result = packet.open(&ram, static_cast<unsigned long>(n));
-            if (result == NO_ERR) CHECK(packet.seekPacket(0) != NO_ERR);
+            if (result == NO_ERR) { INFO("prefix bytes=" << n << " header=" << words[1] << " entry=" << words[2]); CHECK(packet.seekPacket(0) != NO_ERR); }
             packet.close(); ram.close(); std::remove(path.c_str());
         }
     }
