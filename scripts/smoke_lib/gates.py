@@ -147,6 +147,9 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
 
     # Regression floors: a line the mission must print (logparse.PRESENCE_RULES). Only a run that reached play can be judged; a load failure has its own bucket.
     for rule in PRESENCE_RULES:
+        # A one-second mission-load sample ends before the scripted briefing video.
+        if cfg.duration_s == 1 and rule.bucket == "video_floor_missing":
+            continue
         # Replay's presentation-off arm never runs the mover cull pass.
         if rule.bucket == "cull_parity_missing" and cfg.presentation_disabled:
             continue
