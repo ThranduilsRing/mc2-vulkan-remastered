@@ -153,6 +153,7 @@ size_t estimateBytes(const Index& ix)
 }
 
 // "<name>.tga.ktx2" (also .png / .jpg) is the lossless pack of "<name>.tga": it is served at the original's key and rung.
+static std::atomic<LegacyKtx2Fn> g_legacyKtx2{nullptr};
 static std::string legacyLogicalKey(const std::string& k)
 {
 	for (const char* legacy : {".tga.ktx2", ".png.ktx2", ".jpg.ktx2"}) {
@@ -398,6 +399,8 @@ void buildLocked()
 }
 
 } // namespace
+
+void setLegacyKtx2Converter(LegacyKtx2Fn fn) { g_legacyKtx2.store(fn); }
 
 const char* providerName(Provider p)
 {
@@ -745,7 +748,10 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 			if (e.provider == Provider::Pak || e.pak) {
 				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; done = true; continue; }
 				if (const auto* pe = e.pak->find(e.member())) r.pakBytes = e.pak->read(*pe);
-				if (r.pakBytes && !e.packKey.empty()) r.pakBytes = legacyBytesFromKtx2(*r.pakBytes);
+				if (r.pakBytes && !e.packKey.empty()) {
+					auto fn = g_legacyKtx2.load();
+					r.pakBytes = fn ? fn(*r.pakBytes) : std::nullopt;
+				}
 				if (r.pakBytes) { r.layer = r.owner = "pak"; r.packedLoose = e.provider != Provider::Pak; done = true; }
 				continue;
 			}
