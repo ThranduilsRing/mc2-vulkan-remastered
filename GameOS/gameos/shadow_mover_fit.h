@@ -117,18 +117,16 @@ inline MoverSphere moverGroundFootprint(const float rows[16], float ground, floa
     return region;
 }
 
-// Texel-stable zoom, no stepped bands: the window keeps its size while the footprint stays within one 2^(1/16) step of it, so the texel size
-// (and with the snapped origin, the world texel phase of the shadow edges) holds while the camera pans or yaws; it still follows the footprint
-// continuously, never more than one step (4.4 %) coarser than exact.
 inline float moverRadiusBand(float radius, float& band) {
     radius=(std::max)(radius,4.0f);
-    constexpr float kStep=1.04427378f, kHalf=1.02189715f;   // 2^(1/16) and its square root
-    if (band == 0 || radius > band || (band > 4.0f * kHalf && radius * kStep < band)) band = radius * kHalf;
+    if (band == 0) band=std::exp2(std::ceil(std::log2(radius)));
+    while (radius > band) band*=2.0f;
+    while (band > 4.0f && radius < band*0.5f*0.85f) band*=0.5f;
     return band;
 }
 
-// XY uses the camera's ground footprint at its stable zoom; depth covers the admitted
-// casters and their ground reach, preserving D16 and coverage-grid precision.
+// XY uses a banded ground footprint; depth bounds must cover the entire map,
+// independently of which casters are visible.
 inline Window fitMoverWindow(std::span<const MoverSphere> spheres, const LightBasis& basis,
                              float ground, int mapSide, MoverSphere region) {
     Window w{};
