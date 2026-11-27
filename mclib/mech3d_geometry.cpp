@@ -18,6 +18,11 @@
 namespace {
 // FOOT-GROUNDING-1: draw frame of an imported mech (model space, Y up -> world) and its root, for the visual-ground read.
 struct FootGroundFrame { const glm::mat4* modelToWorld; glm::vec3 root; };
+void footWorld(void* ctx, const float modelXyz[3], float worldXyz[3]) {
+    const auto& frame = *static_cast<const FootGroundFrame*>(ctx);
+    const auto world = mc2foot::worldPoint(*frame.modelToWorld, modelXyz);
+    worldXyz[0] = world.x; worldXyz[1] = world.y; worldXyz[2] = world.z;
+}
 // Visual surface under a model-space point of the drawn pose against the surface under the root, within the 45-degree reach.
 float surfaceUnder (void* ctx, const float modelXyz[3])
 {
@@ -200,6 +205,7 @@ void Mech3DAppearance::updateGeometry (void)
 		mechShape->TransformMultiShape_HierarchyOnly(&origin, &yaw);
 		ground.under = &surfaceUnder;
 		ground.ctx = &frame;
+		ground.world = &footWorld;
 		mc2mechanim::CopyImportedActorPose(simulationShape_.get(), mechShape, unitAnim().imported, unitAnim().torsoRotation, &ground);
 	}
 	else mc2mechanim::CopyImportedActorPose(simulationShape_.get(), mechShape, unitAnim().imported, unitAnim().torsoRotation, nullptr);
