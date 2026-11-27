@@ -18,6 +18,7 @@
 #include "doctest.h"
 #include "xform_conventions.h"
 #include "axis_convert.h"
+#include "mech_selection_bounds.h"
 #include <stuff/stuff.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -38,6 +39,59 @@ glm::mat4 mechShapeToWorld(const glm::vec3& mc2Position, float yawDeg)
 }
 
 TEST_SUITE("MechUpAxis") {
+
+TEST_CASE("selection bounds frame stock and offset imported mesh across views") {
+    // Stock-sized centered box and pelvis-origin imported box with a calibrated
+    // scale/root offset. Reference follows GPU F = placement * modelDelta.
+    for (bool imported : {false, true}) {
+        const glm::vec3 lo(-12, imported ? -25.0f : 0.0f, -9), hi(14, 30, 11);
+        for (float yaw : {0.0f, 37.0f, 90.0f, 215.0f}) {
+            const glm::mat4 placement = mechShapeToWorld({120, -340, 7.5f}, yaw);
+            glm::mat4 delta(1);
+            if (imported) {
+                delta[0][0] = 1.7f; delta[1][1] = 1.7f; delta[2][2] = 1.7f;
+                delta[3] = glm::vec4(-24, 19, 8, 1);
+            }
+            float w[16], d[16];
+            for (int r = 0; r < 4; ++r)
+                for (int c = 0; c < 4; ++c) { w[r*4+c] = placement[c][r]; d[r*4+c] = delta[c][r]; }
+            const float lift = imported ? 23.0f : 0.0f;
+            for (float zoom : {0.5f, 1.0f, 3.0f}) {
+                for (float view : {0.0f, 0.7f, 2.1f}) {
+                    // Oblique camera, positive depth, perspective division.
+                    const auto project = [&](glm::vec3 p) {
+                        p -= glm::vec3(120, -340, 0);
+                        const float x = std::cos(view)*p.x - std::sin(view)*p.y;
+                        const float y = std::sin(view)*p.x + std::cos(view)*p.y;
+                        return zoom * glm::vec2(x, 0.6f*y - p.z) / (500.0f + y + 0.2f*p.z);
+                    };
+                    glm::vec2 actualLo(1e30f), actualHi(-1e30f), expectedLo(1e30f), expectedHi(-1e30f);
+                    mc2selection::placedBox(lo, hi, d, w, lift, 1, [&](glm::vec3 p) {
+                        actualLo = glm::min(actualLo, project(p)); actualHi = glm::max(actualHi, project(p));
+                    });
+                    for (int corner = 0; corner < 8; ++corner) {
+                        const glm::vec3 p(corner & 1 ? hi.x : lo.x, corner & 2 ? hi.y : lo.y, corner & 4 ? hi.z : lo.z);
+                        glm::vec3 world(placement * delta * glm::vec4(p, 1));
+                        world.y += lift;
+                        const auto screen = project(mc2ToRender(world));
+                        expectedLo = glm::min(expectedLo, screen); expectedHi = glm::max(expectedHi, screen);
+                    }
+                    for (int axis = 0; axis < 2; ++axis) {
+                        CHECK(actualLo[axis] == doctest::Approx(expectedLo[axis]));
+                        CHECK(actualHi[axis] == doctest::Approx(expectedHi[axis]));
+                    }
+                    for (float t : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+                        glm::vec3 world(placement * delta * glm::vec4(glm::mix(lo, hi, t), 1));
+                        world.y += lift;
+                        const auto screen = project(mc2ToRender(world));
+                        CHECK(screen.x >= actualLo.x - 1e-5f); CHECK(screen.x <= actualHi.x + 1e-5f);
+                        CHECK(screen.y >= actualLo.y - 1e-5f); CHECK(screen.y <= actualHi.y + 1e-5f);
+                    }
+                }
+            }
+        }
+    }
+}
 
 TEST_CASE("mech: a sky-facing surface has +1 in .z of mc2ToRender(normal), .y is north") {
     const glm::vec3 mc2Pos(120.0f, -340.0f, 7.5f);   // x east, y north, z elevation
