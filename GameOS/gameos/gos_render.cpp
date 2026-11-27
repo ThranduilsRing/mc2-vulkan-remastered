@@ -877,6 +877,16 @@ void get_window_size(RenderWindowHandle rw_handle, int* width, int* height)
     *height = rw->height_;
 }
 
+}  // namespace graphics
+
+bool gos_WindowInBackground()
+{
+    if (!g_sdl_window || gos_NoUserPresentRequested()) return false;
+    const Uint32 f = SDL_GetWindowFlags(g_sdl_window);
+    return (f & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0 || (f & SDL_WINDOW_INPUT_FOCUS) == 0;
+}
+
+namespace graphics {
 //==============================================================================
 void get_drawable_size(RenderWindowHandle rw_handle, int* width, int* height)
 {

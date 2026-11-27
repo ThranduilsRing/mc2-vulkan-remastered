@@ -29,6 +29,9 @@
 
 namespace mc2vk {
 
+// Runs once on the WSI present thread: Present role for the ownership checks, crash-bundle stack guard, Tracy name.
+void wsiThreadInit();
+
 struct EnginePresentVk::Impl {
     VulkanContext*   ctx   = nullptr;
     VkInstance       inst  = VK_NULL_HANDLE;
@@ -85,7 +88,7 @@ struct EnginePresentVk::Impl {
     VkResult lastWsiResult = VK_SUCCESS;
     // vkQueuePresentKHR runs on its own bounded thread: a driver that parks the call (occluded/ghosted/transitioning window) drops frames
     // instead of parking the present worker and main. wsiResult carries the result of a call that returned after its bound.
-    present_thread::detail::BoundedCall wsiPresent{[] { mc2::overlap::registerThread(mc2::overlap::Owner::Present); }};
+    present_thread::detail::BoundedCall wsiPresent{&wsiThreadInit};
     std::shared_ptr<std::atomic<int>> wsiResult = std::make_shared<std::atomic<int>>(VK_SUCCESS);
     // Shadow debug joins the tail after the composite.
     VkImageView     pendingShadowDebugView = VK_NULL_HANDLE;

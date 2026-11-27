@@ -90,11 +90,6 @@ public:
         st_->cv.notify_all();
         return st_->cv.wait_for(lock, bound, [&] { return st_->finished >= ticket; }) ? Result::Done : Result::Pending;
     }
-    // True once no call is parked, waiting at most `bound`.
-    bool waitIdle(Clock::duration bound) {
-        std::unique_lock lock(st_->m);
-        return st_->cv.wait_for(lock, bound, [&] { return !st_->has && !st_->running; });
-    }
 
 private:
     struct State {
