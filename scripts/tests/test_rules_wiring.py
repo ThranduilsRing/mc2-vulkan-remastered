@@ -112,3 +112,45 @@ def test_legacy_selection_and_exclusions_are_preserved():
     defaults = rules.split("inline GameRules newCampaignDefaults()", 1)[1].split("enum class Kind", 1)[0]
     assert 'r.ai' not in defaults   # the AI rule stays Stock until the smarter-AI sweep is green
     assert 'magic-ballistic-weapons,magic-gamesys-tweaks' in defaults
+
+
+def test_resumed_rules_binds_background_before_dialog_and_skips_intro_overlay():
+    menu = _text("code/mainmenu.cpp")
+    begin = menu.split("bool MainMenu::beginCampaignRules", 1)[1].split("int\tMainMenu::handleMessage", 1)[0]
+    assert begin.index("background.update();") < begin.index("bRulesDlg = true;")
+    assert "background.render();" in menu
+    assert "if (!bRulesDlg) intro.render();" in menu
+
+
+def test_launch_resumes_once_without_reopening_rules_and_preserves_harness_guard():
+    front = _text("GuiRuntime/PlayerFrontEnd.cpp")
+    prepare = front.split("bool prepareCampaignRules", 1)[1].split("bool relaunchForSave", 1)[0]
+    assert 'if (deps == activeModDeps()) return true;' in prepare
+    assert prepare.index('get<"MC2_LAUNCHER_ENV_JSON">()') < prepare.index('commitRelaunch(')
+    assert '"launch_campaign", fit' in prepare
+    assert 'settings.erase("launch_campaign")' in front
+    assert 'std::exchange(pendingLaunch, {})' in front
+    resumed = _text("code/mainmenu.cpp").split('const auto launchedCampaign', 1)[1].split('const auto pickedCampaign', 1)[0]
+    assert 'startNewCampaign(launchedCampaign.c_str())' in resumed
+    assert 'setRules(prefs.gameRules)' in resumed
+    assert 'beginCampaignRules' not in resumed
+
+
+def test_shared_launch_and_separate_defaults():
+    dialog = _text("code/gamerulesdialog.cpp")
+    assert 'modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false)' in dialog
+    assert 'modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false)' in dialog
+    assert 'owner->working.mods = mc2::rules::newCampaignDefaults().mods;' in dialog
+    defaults = dialog.split('else if ( who == kDefaults )', 1)[1].split('else if ( who == kPreset )', 1)[0]
+    assert 'working.mods = std::move(mods);' in defaults
+    page = _text("data/defs/ui/packages/default/game/mcl_gamerules.fit")
+    assert 'visibleText = "ACCEPT"' not in page
+    assert page.count('visibleText = "LAUNCH"') == 1
+
+    def rect_at(text):
+        return tuple(int(v) for v in re.match(r'(\d+),(\d+),(\d+),(\d+)"', text).groups())
+
+    panel = rect_at(page.split('rect = "', 1)[1])
+    launch = rect_at(page.split('visibleText = "LAUNCH"', 1)[0].rsplit('rect = "', 1)[1])
+    assert 'modsPanel.moveTo(kMountX + 640, kMountY)' in dialog
+    assert launch[0] == panel[0] and launch[0] + launch[2] == panel[0] + 640 + panel[2]
