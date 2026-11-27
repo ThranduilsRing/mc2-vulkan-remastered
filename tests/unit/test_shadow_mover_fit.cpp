@@ -3,6 +3,7 @@
 #include "gameos/shadow_mover_feed.h"
 #include "gameos/vulkan_shadow_island_live_algo.h"
 #include "gameos/local_light_shadow.h"
+#include "gameos/shadow_quality.h"
 #include <memory>
 #include <vector>
 
@@ -162,6 +163,29 @@ TEST_CASE("mover fit: footprint zoom bands keep world texel phase across yaw and
             CHECK(radius<old*0.5f*0.85f);
             CHECK(moverRadiusBand(static_cast<float>(radius)*1.05f,band)==band);
         }
+    }
+}
+
+TEST_CASE("mover fit: high resolves stock and oversized imported casters at gameplay zoom") {
+    const auto basis=lightBasis(normalized({1,1,1}));
+    const int side=qualityForLevel(2).mapSide;
+    CHECK(side==16384);
+    CHECK(qualityForLevel(1).mapSide==4096);
+    float band=0;
+    const MoverSphere region{{0,0,0},moverRadiusBand(800,band)};
+    float texel=0;
+    // Conservative stock/imported bounds must affect depth, never XY density.
+    for (float radius : {25.0f,100.0f,1000.0f}) {
+        const std::array casters{MoverSphere{{0,0,50},radius}};
+        const auto w=fitMoverWindow(casters,basis,0,side,region);
+        CHECK(w.texelWorld*0.2f<=0.026f);
+        CHECK(2*25.0f/w.texelWorld>=390);
+        if (texel) CHECK(w.texelWorld==texel);
+        texel=w.texelWorld;
+        const auto panned=fitMoverWindow(casters,basis,0,side,{{1,2,0},region.radius});
+        CHECK(panned.texelWorld==texel);
+        CHECK((panned.lx0-w.lx0)/texel==doctest::Approx(std::round((panned.lx0-w.lx0)/texel)));
+        CHECK((panned.ly0-w.ly0)/texel==doctest::Approx(std::round((panned.ly0-w.ly0)/texel)));
     }
 }
 
