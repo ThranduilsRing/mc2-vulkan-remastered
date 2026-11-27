@@ -16,6 +16,7 @@ void drawMainMenu(bool showCredits);
 void drawOptions();
 void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();
+std::string takeCampaignLaunch();
 std::string takeMissionStart();
 std::string takeSaveLoad();
 int restartIfRequested(int argc, char** argv);
