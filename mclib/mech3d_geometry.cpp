@@ -589,6 +589,26 @@ void Mech3DAppearance::updateGeometry (void)
 		} // end BodyXform zone
 	}
 
+    // Use the final draw pose, after palette grounding and visual root placement.
+    // The legacy rect above is only a visibility estimate for imported actors.
+    if (imported && eye && mechShape->GetNumShapes() > 0) {
+        struct Rect { Camera* camera; float left = 1e30f, top = 1e30f, right = -1e30f, bottom = -1e30f; } rect{eye};
+        const auto project = [](void* context, const float* xyz) {
+            auto& r = *static_cast<Rect*>(context);
+            Stuff::Vector4D screen;
+            glm::vec3 point(xyz[0], xyz[1], xyz[2]);
+            r.camera->projectForScreenXY(point, screen);
+            if (screen.w <= 1e-4f) return;
+            r.left = std::min(r.left, screen.x); r.right = std::max(r.right, screen.x);
+            r.top = std::min(r.top, screen.y); r.bottom = std::max(r.bottom, screen.y);
+        };
+        if (mc2mechanim::VisitImportedSelectionBounds(mechShape,
+                &mechShape->GetShapeRec(0)->shapeToWorld[0][0], &rect, project) && rect.left <= rect.right) {
+            upperLeft.x = rect.left; upperLeft.y = rect.top;
+            lowerRight.x = rect.right; lowerRight.y = rect.bottom;
+        }
+    }
+
 	if (visible && (sensorLevel > 4) && !InEditor && useNonWeaponEffects)
 	{
 		ZoneScopedN("Mech3D.UpdateGeometry.Effects");

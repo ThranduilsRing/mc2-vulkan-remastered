@@ -80,6 +80,11 @@ float ImportedGpuLift(const void* actorKey);
 // Which world translation component the lift targets (0/1/2 = Stuff.x/y/z).
 int ImportedGpuLiftAxis();
 
+// Conservative live mesh boxes, including palette, placement and grounding.
+// False for stock actors; callers retain their authored selection bounds.
+bool VisitImportedSelectionBounds(const void* actorKey, const float* rootToWorld,
+                                 void* context, void (*visit)(void*, const float*));
+
 // IMPORTED-ACTOR-STABLE-KEY-1: drop this actor's per-frame anim state (keyed by the
 // instance TG_MultiShape*). Call when that instance is destroyed/swapped (LOD change,
 // death-shape swap, final teardown) so a later allocation reusing the same address

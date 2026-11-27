@@ -17,6 +17,7 @@
 #include "assimp_importer.h"
 #include "unit_anim_state.h"
 #include "mech_model_delta.h"
+#include "mech_selection_bounds.h"
 #include "content_ir.h"
 #include "mech_texname_derive.h"  // GLB-TEXNAME-DERIVE-EXTRACT-1 pure name rules
 #include "Gates/gate.h"
@@ -1654,6 +1655,36 @@ float mc2mechanim::ImportedGpuLift(const void* actorKey) {
 }
 
 int mc2mechanim::ImportedGpuLiftAxis() { return mechImportGpuLiftAxis(); }
+
+bool mc2mechanim::VisitImportedSelectionBounds(const void* actorKey, const float* rootToWorld,
+                                               void* context, void (*visit)(void*, const float*)) {
+    for (const ImportedAnimEntry& e : g_importedAnims) {
+        if (!e.gpuMode) continue;
+        const auto actor = e.actors.find(actorKey);
+        if (actor == e.actors.end()) continue;
+        const auto& [key, state] = *actor;
+        const auto& delta = state.modelDelta;
+        bool visited = false;
+        for (size_t b = 0; b < e.boneSupport.size() && (b+1)*16 <= delta.size(); ++b) {
+            const auto& support = e.boneSupport[b];
+            if (support.empty()) continue;
+            // Axial support vertices contain the exact min/max of the rest VBO.
+            aiVector3D lo = support.front(), hi = lo;
+            for (const auto& p : support) {
+                lo.x = std::min(lo.x, p.x); lo.y = std::min(lo.y, p.y); lo.z = std::min(lo.z, p.z);
+                hi.x = std::max(hi.x, p.x); hi.y = std::max(hi.y, p.y); hi.z = std::max(hi.z, p.z);
+            }
+            mc2selection::placedBox(lo, hi, delta.data() + b*16, rootToWorld,
+                ImportedGpuLift(actorKey), ImportedGpuLiftAxis(), [&](const aiVector3D& p) {
+                    const float xyz[3] = {p.x, p.y, p.z};
+                    visit(context, xyz);
+                });
+            visited = true;
+        }
+        return visited;
+    }
+    return false;
+}
 
 // ORM replaces the imported grayscale AO in slot 6 when declared.
 const char* mc2mechanim::ImportedMechOrmTexName(const void* typeKey) {
