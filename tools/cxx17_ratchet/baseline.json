@@ -1713,7 +1713,7 @@
    "LG03": 2
   },
   "code/keyboardref.h": {},
-  "code/launcher_light_budget.h": {},
+  "code/missile_light_policy.h": {},
   "code/light.cpp": {
    "LG03": 2
   },
