@@ -1973,8 +1973,10 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         }
         // World lock through turns: each planted foot keeps the frame of its stance anchor.
         const auto plant = e.plants.find(s.activeClip);
-        if (s.locomotion && plant != e.plants.end())
-            mc2ground::advanceAnchorYaw(s.anchorYaw, s.anchorTurn, s.anchorDown, plant->second, s.clipTimeSec / s.durationSec, headingStep);
+        if (s.locomotion && plant != e.plants.end()) {
+            const auto& [name, track] = *plant;
+            mc2ground::advanceAnchorYaw(s.anchorYaw, s.anchorTurn, s.anchorDown, track, s.clipTimeSec / s.durationSec, headingStep);
+        }
     }
     if (preview) {
         preview->active = s.activeClip; preview->time = s.clipTimeSec; preview->duration = s.durationSec;
