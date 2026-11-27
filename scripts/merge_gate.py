@@ -742,6 +742,8 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
         ("harnesses", [py, "tools/build_contract_harnesses.py", "--run", "--unit", "-j", str(jobs)], {}),
+        ("mission-load", [py, "scripts/run_smoke.py", "--tier", "tier2", "--duration", "1",
+                          "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
         # Per window: day (mc2_01) + night (mc2_10) only (p29 cut 4); the five-map breadth is the weekly tier1-full row below.
         ("tier1", [py, "scripts/run_smoke.py", "--tier", "tier1", "--mission", "mc2_01", "--mission", "mc2_10", "--keep-logs", "--deploy", "0.4"],
          # sync = core validation plus synchronization validation (it caught the SpatialAA hazard fixed in c5cffa88f); no separate syncval launch.
@@ -1898,7 +1900,7 @@ def child_lease_reports(overrides):
 
 
 @contextmanager
-def game_batch():
+def game_batch(timeout_s=1200):
     """Reserve the existing host lease once for the serial game proof chain."""
     from smoke_lib import host_lease
     if os.environ.get(host_lease.BATCH_ENV):
@@ -1907,7 +1909,7 @@ def game_batch():
     tag = f"merge-gate-{os.getpid()}"
     started = time.monotonic()
     try:
-        pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=1200, exclusive=True)   # the PC fallback takes both lane GPUs
+        pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=timeout_s, exclusive=True)   # the PC fallback takes both lane GPUs
     finally:   # a hold that times out raises: that wait is lease wait too
         TIMINGS["host_lease_wait"] = TIMINGS.get("host_lease_wait", 0.0) + time.monotonic() - started
     try:
@@ -2074,6 +2076,9 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     print(f"[merge_gate] {name}: REUSED: {reused_capture}", flush=True)
                     from types import SimpleNamespace
                     result = SimpleNamespace(returncode=0, stdout=reused_capture)
+                elif name == "mission-load":
+                    with game_batch(timeout_s=600) as batch_env:
+                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
                 elif name.startswith(EXCLUSIVE_PREFIXES):
                     # Only stages that need a quiet host hold every slot, and only for that stage.
                     lease_started = time.monotonic()
