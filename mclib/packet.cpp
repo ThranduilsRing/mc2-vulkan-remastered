@@ -485,14 +485,14 @@ int PacketFile::seekPacket (int packet)
 			// the first DWORD of a compressed packet is the unpacked length
 			if (packetSize < 4) return PACKET_OUT_OF_RANGE;
 			packetUnpackedSize = static_cast<unsigned int>(readInt());
-            if (packetUnpackedSize > 64 * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
+            if (static_cast<unsigned int>(packetUnpackedSize) > 64u * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
 			break;
 
 		case STORAGE_TYPE_ZLIB:
 			// the first DWORD of a compressed packet is the unpacked length
 			if (packetSize < 4) return PACKET_OUT_OF_RANGE;
 			packetUnpackedSize = static_cast<unsigned int>(readInt());
-            if (packetUnpackedSize > 64 * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
+            if (static_cast<unsigned int>(packetUnpackedSize) > 64u * 1024 * 1024) { packetUnpackedSize = 0; return PACKET_OUT_OF_RANGE; }
 			break;
 
 		case STORAGE_TYPE_RAW:
