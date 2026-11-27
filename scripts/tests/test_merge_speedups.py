@@ -357,7 +357,7 @@ def test_gate_reports_all_failed_stages(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(gate, "check_capture_commit", lambda *a: None)  # synthetic launch commands
     monkeypatch.setenv("MC2_HOST_LEASE_PATH", str(tmp_path / "lease.json"))
     @contextmanager
-    def batch():
+    def batch(**kw):
         yield {"MC2_HOST_LEASE_BATCH": "fixture"}
     monkeypatch.setattr(gate, "game_batch", batch)
     monkeypatch.setattr(gate, "log_lease_holders", lambda: None)
