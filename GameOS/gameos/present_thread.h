@@ -10,6 +10,14 @@ namespace detail {
 inline constexpr uint64_t acquireTimeoutNs = 250ull * 1000 * 1000;
 // vkQueuePresentKHR gets the same bound; past it the call stays parked on its own thread and frames drop until the driver returns it.
 inline constexpr int presentBoundMs = 250;
+// Frame-top gate for the present body: true = the frame is dropped because the driver still holds the previous present, and nothing else
+// (rebuild, resize, waitIdle) may run. Otherwise the parked call's late result is merged and the frame proceeds.
+template<class Busy, class Drop, class Merge>
+bool parkedGate(Busy&& busy, Drop&& drop, Merge&& merge) {
+    if (busy()) { drop(); return true; }
+    merge();
+    return false;
+}
 // Keep cumulative loss visible during long occlusions without flooding the log.
 inline bool noteAcquireDrop(uint64_t& dropped) {
     ++dropped;

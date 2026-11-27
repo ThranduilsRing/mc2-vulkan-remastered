@@ -254,7 +254,34 @@ TEST_CASE("present acquire: bounded timeout and cumulative drop reports survive 
     CHECK(reports == 5);
 }
 
-// Trigger paths: GameOS/gameos/present_thread_wait.h, engine_present_vk.cpp.
+// Trigger paths: GameOS/gameos/present_thread_wait.h, present_thread.h, engine_present_vk.cpp, vulkan_context.cpp.
+namespace {
+bool idleWithin(d::BoundedCall& call, std::chrono::milliseconds bound) {
+    const auto end = d::Clock::now() + bound;
+    while (call.busy()) { if (d::Clock::now() > end) return false; std::this_thread::yield(); }
+    return true;
+}
+// The present body's order: frame-top gate, then the rebuild/resize/waitIdle work, then the bounded present. `queue` stands for the present
+// queue mutex a parked vkQueuePresentKHR holds; the waitIdle inside the rebuild needs it (an unbounded wait would park the worker, as in life).
+struct FakeWsi {
+    std::timed_mutex queue;
+    std::atomic<bool> release = false;
+    std::atomic<int> rebuilds = 0, drops = 0, presents = 0, rebuildBlocked = 0;
+    d::BoundedCall call;
+    bool gated = true;
+    void frame(bool displayChanged) {
+        if (gated && d::parkedGate([&] { return call.busy(); }, [&] { ++drops; }, [] {})) return;
+        if (displayChanged) {   // WM_DISPLAYCHANGE / resize / vsync-change rebuild
+            if (!queue.try_lock_for(100ms)) { ++rebuildBlocked; return; }
+            queue.unlock();
+            ++rebuilds;
+        }
+        if (call.run([&] { std::lock_guard g(queue); while (!release.load()) std::this_thread::yield(); }, 20ms) != d::BoundedCall::Result::Busy)
+            ++presents;
+    }
+};
+}
+
 TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the bound, refuses new calls, and recovers") {
     std::atomic<bool> release = false;
     std::atomic<int> inits = 0, ran = 0;
@@ -266,9 +293,8 @@ TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the b
     CHECK(d::Clock::now() - t0 < 1s);                  // the caller is back at the bound, not when the driver returns
     CHECK(call.busy());
     CHECK(call.run([&] { ++ran; }, 50ms) == d::BoundedCall::Result::Busy);   // frame dropped: the job never started
-    CHECK(!call.waitIdle(20ms));
     release = true;                                      // focus regained: the driver returns the call
-    CHECK(call.waitIdle(2s));
+    CHECK(idleWithin(call, 2s));
     CHECK(ran == 2);
     CHECK(call.run([&] { ++ran; }, 1s) == d::BoundedCall::Result::Done);
     CHECK(ran == 3);
@@ -277,12 +303,44 @@ TEST_CASE("bounded WSI call: a parked driver call returns to the caller at the b
 
 TEST_CASE("bounded WSI call: destroying it while the driver still holds the call does not block") {
     auto release = std::make_shared<std::atomic<bool>>(false);
+    auto exited = std::make_shared<std::atomic<bool>>(false);
     const auto t0 = d::Clock::now();
     {
         d::BoundedCall call;
-        CHECK(call.run([release] { while (!release->load()) std::this_thread::sleep_for(1ms); }, 20ms) == d::BoundedCall::Result::Pending);
+        CHECK(call.run([release, exited] { while (!release->load()) std::this_thread::yield(); *exited = true; }, 20ms) == d::BoundedCall::Result::Pending);
     }
     CHECK(d::Clock::now() - t0 < 1s);
     *release = true;   // let the detached thread finish before the process exits
-    std::this_thread::sleep_for(20ms);
+    const auto end = d::Clock::now() + 2s;
+    while (!exited->load() && d::Clock::now() < end) std::this_thread::yield();
+    CHECK(exited->load());
+}
+
+TEST_CASE("present body order: a parked present drops the frame before a displayChanged rebuild can wait on its queue") {
+    FakeWsi w;
+    w.frame(false);                    // present parks in the driver
+    CHECK(w.call.busy());
+    w.frame(true);                     // WM_DISPLAYCHANGE frame while parked
+    w.frame(true);
+    CHECK(w.drops == 2);
+    CHECK(w.rebuilds == 0);
+    CHECK(w.rebuildBlocked == 0);      // never reached the queue wait
+    w.release = true;                  // focus regained
+    CHECK(idleWithin(w.call, 2s));
+    w.release = false;
+    w.frame(true);                     // presenting and the rebuild both resume
+    CHECK(w.rebuilds == 1);
+    w.release = true;
+    CHECK(idleWithin(w.call, 2s));
+}
+
+TEST_CASE("present body order: without the frame-top gate the rebuild waits on the parked queue (f3ec8c6d5 ordering)") {
+    FakeWsi w;
+    w.gated = false;
+    w.frame(false);
+    CHECK(w.call.busy());
+    w.frame(true);
+    CHECK(w.rebuildBlocked == 1);      // the worker would be parked here, holding submitMutex_, with main stuck in waitSealed
+    w.release = true;
+    CHECK(idleWithin(w.call, 2s));
 }

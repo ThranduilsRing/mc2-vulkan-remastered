@@ -63,6 +63,10 @@ bool gos_NoUserPresentRequested();
 // FOCUS_GAINED re-arm defeat the previous fix.
 bool gos_WindowUserVisible(SDL_Window* window);
 
+// True while the game window is minimized, hidden or lacks input focus (a user-facing window only: harness/offscreen runs are never
+// "in background"). The host skips acquire/present for such a window and the mission may pause (BackgroundMode option).
+bool gos_WindowInBackground();
+
 // THE chokepoint predicate. True when this process must not grab, clip, confine
 // or warp the OS pointer. `reason` (optional) receives a static string naming
 // which condition fired, for one-shot diagnostics.
