@@ -704,7 +704,7 @@ def main():
                          "to wait for it (the lease is host-wide and covers every install)")
     ap.add_argument("--wait-timeout", type=float, default=None, metavar="SECONDS",
                     help="how long to wait for the host game lease (default 3600, or MC2_HOST_LEASE_TIMEOUT)")
-    ap.add_argument("--duration", type=int)
+    ap.add_argument("--duration", type=int, help="gameplay seconds; 0 exits after the first gameplay frame")
     ap.add_argument("--grace-s", type=int, default=120, metavar="SECONDS",
                     help="walltime grace beyond --duration, load included (default 120); only the GPU-assisted validation row raises it (its load is minutes long)")
     ap.add_argument("--runtime-bridge", action="store_true", help="dev-only loopback observation socket v1")
@@ -1480,6 +1480,10 @@ def main():
               "config error, not a pass.", file=sys.stderr)
         sys.exit(2)
 
+    if args.duration == 0:
+        load_order = {e.stem: i for i, e in enumerate(entries) if e.tier == "tier2"}
+        selected.sort(key=lambda e: load_order.get(e.stem, len(entries)))
+
     baseline_data = baselines.load(BASELINE_PATH)
     timestamp = dt.datetime.now().strftime("%Y-%m-%dT%H-%M-%S-%f") + f"-{os.getpid()}"
     artifact_dir = ARTIFACT_ROOT / timestamp
@@ -1643,7 +1647,7 @@ def main():
                 break
             continue
 
-        duration = args.duration or e.duration or DEFAULT_DURATION_S
+        duration = args.duration if args.duration is not None else (e.duration or DEFAULT_DURATION_S)
         tier = args.tier or "adhoc"
         # Infantry loads lazily after tick 2404; a short wall-clock tier run
         # missed its sim-worker render API call even with the audit armed.

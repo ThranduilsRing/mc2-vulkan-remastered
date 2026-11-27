@@ -17,9 +17,36 @@ def test_mission_load_wiring():
     command = gate.install_plan([row], Path("G:/mc2-installs/gate-mission-load-1"))[0][1]
     assert command[1] == "scripts/run_smoke.py"
     assert command[command.index("--exe") + 1].replace("\\", "/") == "G:/mc2-installs/gate-mission-load-1/mc2.exe"
-    assert command[command.index("--duration") + 1] == "1"
+    assert command[command.index("--duration") + 1] == "0"
     assert "--headless" not in command and "--keep-logs" in command
+    maps = {command[i + 1] for i, arg in enumerate(command) if arg == "--mission"}
+    assert maps == {"mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
+                    "mc2_10", "mc2_m09", "mc2_01", "mc2_24", "mc2_08", "mc2_14"}
+    nightly = next(s for s in steps if s[0] == "mission-load-all")
+    assert not gate.tier_includes(nightly[0], 0)
+    assert gate.tier_includes(nightly[0], 1)
+    command = nightly[1]
     tier = command[command.index("--tier") + 1]
     maps = {e.stem for e in parse_manifest(gate.ROOT / "tests/smoke/smoke_missions.txt") if e.tier == tier}
     assert maps == ({f"mc2_{i:02}" for i in range(1, 25)}
                     | {f"mc2_m{i:02}" for i in range(1, 11)} | {"mc2_m02a", "mc2_m02b"})
+
+
+def test_load_only_requires_gameplay_but_not_video_or_perf_window():
+    from smoke_lib.gates import GateConfig, evaluate
+    from smoke_lib.logparse import LogSummary
+
+    summary = LogSummary(instr_banner_seen=True, smoke_summary_result="pass",
+                         mission_ready_ms=1000, content_summaries=1)
+    summary.perf.samples = 1
+    cfg = GateConfig(duration_s=0, stem="mc2_10", diag_tags=frozenset(),
+                     window_ceilings={"stems": {"mc2_10": {"draws": 1}}})
+    result = evaluate(summary, cfg, exit_code=0, walltime_s=1)
+    assert result.passed and not result.warnings
+    summary.perf.samples = 0
+    assert "gameplay_frame_missing" in evaluate(summary, cfg, exit_code=0, walltime_s=1).buckets
+    summary.perf.samples = 1
+    summary.mission_ready_ms = None
+    assert "gameplay_frame_missing" in evaluate(summary, cfg, exit_code=0, walltime_s=1).buckets
+    summary.crash_handler_hit = True
+    assert not evaluate(summary, cfg, exit_code=1, walltime_s=1).passed
