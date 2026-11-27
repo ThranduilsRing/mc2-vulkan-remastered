@@ -562,11 +562,15 @@ TEST_CASE("MPJoin/packet corpus rejects truncated tables offsets and oversized u
         std::vector<char> bytes;
         for (auto word : words) for (unsigned shift = 0; shift < 32; shift += 8) bytes.push_back(static_cast<char>(word >> shift));
         for (std::size_t n = 1; n <= bytes.size(); ++n) {
+            const auto path = scratchPath("mpjoin-corpus.pak");
+            auto* disk = std::fopen(path.c_str(), "wb"); REQUIRE(disk);
+            REQUIRE(std::fwrite(bytes.data(), 1, n, disk) == n); std::fclose(disk);
             File ram;
-            REQUIRE(ram.open(bytes.data(), static_cast<int>(n)) == NO_ERR);
+            REQUIRE(ram.open(path.c_str()) == NO_ERR);
             PacketFile packet;
             const auto result = packet.open(&ram, static_cast<unsigned long>(n));
             if (result == NO_ERR) CHECK(packet.seekPacket(0) != NO_ERR);
+            packet.close(); ram.close(); std::remove(path.c_str());
         }
     }
 }
@@ -588,8 +592,11 @@ TEST_CASE("MPJoin/editor empty sparse and out-of-order packet tables remain read
     for (const auto& words : {std::vector<unsigned>{PACKET_FILE_VERSION, 8},
             std::vector<unsigned>{PACKET_FILE_VERSION, 20, 0xe0000000, 24, 20, 0x11111111, 0x22222222}}) {
         auto bytes = words;
+        const auto path = scratchPath("mpjoin-editor.pak");
+        auto* disk = std::fopen(path.c_str(), "wb"); REQUIRE(disk);
+        REQUIRE(std::fwrite(bytes.data(), 4, bytes.size(), disk) == bytes.size()); std::fclose(disk);
         File ram;
-        REQUIRE(ram.open(reinterpret_cast<char*>(bytes.data()), static_cast<int>(bytes.size() * 4)) == NO_ERR);
+        REQUIRE(ram.open(path.c_str()) == NO_ERR);
         PacketFile packet;
         REQUIRE(packet.open(&ram, static_cast<unsigned long>(bytes.size() * 4)) == NO_ERR);
         if (packet.getNumPackets()) {
@@ -597,5 +604,6 @@ TEST_CASE("MPJoin/editor empty sparse and out-of-order packet tables remain read
             CHECK(packet.seekPacket(1) == NO_ERR); CHECK(packet.getPacketSize() == 4);
             CHECK(packet.seekPacket(2) == NO_ERR); CHECK(packet.getPacketSize() == 4);
         } else CHECK(packet.getNumPackets() == 0);
+        packet.close(); ram.close(); std::remove(path.c_str());
     }
 }

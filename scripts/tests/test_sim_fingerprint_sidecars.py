@@ -101,8 +101,10 @@ def test_sim_code_identity_ignores_renderer_but_tracks_gate_axis_and_assimp(tmp_
     out = tmp_path / "generated" / "fingerprint.h"
 
     def identity():
+        # background-launch: allow CMake script-only fingerprint fixture; no game or console window.
+        from scripts import console_child
         subprocess.run([cmake, f"-DOUT={out}", f"-DSRC_DIR={root}", "-P",
-                        str(ROOT / "cmake/GenerateBuildFingerprint.cmake")], check=True, capture_output=True, text=True)
+                        str(ROOT / "cmake/GenerateBuildFingerprint.cmake")], check=True, capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
         return (out.parent / "sim_code_identity.h").read_text()
 
     first = identity()
