@@ -49,7 +49,6 @@
 #include <cstdio>
 #include <algorithm>
 
-extern float metersPerWorldUnit;
 namespace {
 // Source resolution belongs to the frontend: Assimp must see the same mod/FST bytes
 // as stock loading and cache identity, including external glTF buffers.
@@ -1669,7 +1668,7 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                     }
                     audit.last = now;
                     if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
-                        const float cm = metersPerWorldUnit * 100;
+                        const float cm = 100.0f / mc2mechscale::worldUnitsPerMetre;
                         mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
                             destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
                             mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate,
