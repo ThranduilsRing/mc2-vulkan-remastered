@@ -138,6 +138,11 @@ save::Digest simDataHash(const SimFiles& files) {
 namespace {
 constexpr std::uint32_t simEntry = 0x53494d01, simRequest = 0x53494d02,
     simChunk = 0x53494d03, simAck = 0x53494d04, simFinish = 0x53494d05;
+struct MatchCache {
+    std::filesystem::path root;
+    explicit MatchCache(std::filesystem::path path) : root(std::move(path)) {}
+    ~MatchCache() { std::error_code ec; std::filesystem::remove_all(root, ec); }
+};
 constexpr std::uint32_t simChunkBytes = 60 * 1024;
 constexpr std::size_t simTotalBytes = maxSimDataBytes;
 save::Bytes simControl(std::uint32_t kind) { save::Archive a; a(kind); return a.bytes(); }
@@ -156,10 +161,7 @@ SimTransfer::SimTransfer(bool host, SimFiles source) : files(std::move(source)),
             std::filesystem::create_directories(path.parent_path());
             if (!std::filesystem::create_directory(path)) continue;
             cacheRoot = path.generic_string();
-            cacheLease = std::shared_ptr<void>(new std::filesystem::path(path), [](void* value) {
-                auto* root = static_cast<std::filesystem::path*>(value);
-                std::error_code ec; std::filesystem::remove_all(*root, ec); delete root;
-            });
+            cacheLease = std::make_shared<MatchCache>(path);
             break;
         }
     }
