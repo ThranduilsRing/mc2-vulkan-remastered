@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <source_location>
 #include <string>
@@ -18,6 +19,10 @@ bool parkedGate(Busy&& busy, Drop&& drop, Merge&& merge) {
     merge();
     return false;
 }
+// Teardown with the driver still holding a present: its thread uses the swapchain, semaphores, present mutex and device, so none may be
+// destroyed under it. The process is exiting; leaking them is the clean way out.
+constexpr bool leakWsiAtTeardown(bool parked) { return parked; }
+inline std::atomic<bool> g_wsiParkedAtTeardown{false};
 // Keep cumulative loss visible during long occlusions without flooding the log.
 inline bool noteAcquireDrop(uint64_t& dropped) {
     ++dropped;

@@ -1492,6 +1492,10 @@ void VulkanContext::destroy() {
     swapchainColorspace_ = false;
     hdrMetadata_ = false;
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "VulkanContext::destroy");
+    if (present_thread::detail::g_wsiParkedAtTeardown.load()) {
+        ctxlog("destroy skipped: a present is still parked in the driver and uses the queue, mutex and device (process exiting).");
+        return;
+    }
     mc2::gpumem::finish();
     gpuprof::shutdown(*this);
     if (g_amdChecksExpected.load() && !g_amdCanarySeen.load())

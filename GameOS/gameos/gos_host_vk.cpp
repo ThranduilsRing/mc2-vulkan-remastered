@@ -275,7 +275,7 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
         if (vkpres.valid()) {
             int pdw = 0, pdh = 0;
             { ZoneScopedN("Host.PresentDrawableSize"); graphics::get_drawable_size(win, &pdw, &pdh); }
-            // A minimized, hidden or unfocused window gets no acquire/present at all (a zero drawable is the present path's "skip"): the driver
+            // A minimized, hidden or cloaked window (never one that merely lacks focus) gets no acquire/present at all (a zero drawable is the present path's "skip"): the driver
             // may park a present for a window it cannot show. The sim keeps running; the first visible frame presents at once.
             {
                 static unsigned long s_skipped = 0;

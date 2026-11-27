@@ -135,8 +135,11 @@ void MissionInterfaceManager::update (void)
 	{
 		static bool pausedByBackground = false;
 		const bool background = mc2::options::current().backgroundMode == 1 && gos_WindowUnfocused();
-		if (background && !pausedByBackground) pausedByBackground = (togglePauseWithoutMenu() == 1);
-		else if (!background && pausedByBackground) { pausedByBackground = false; if (bPausedWithoutMenu) togglePauseWithoutMenu(); }
+		switch (backgroundPauseAction(background, pausedByBackground, bPaused)) {
+		case BackgroundPause::Take: pausedByBackground = (togglePauseWithoutMenu() == 1); break;
+		case BackgroundPause::Release: pausedByBackground = false; if (bPausedWithoutMenu) togglePauseWithoutMenu(); break;
+		case BackgroundPause::None: break;
+		}
 	}
 	if (mission && mission->isActive())
 		updateMissionSupportPreloads();
