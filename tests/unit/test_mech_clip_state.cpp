@@ -35,7 +35,12 @@
 namespace imported_runtime_test {
 // Only engine registration/presentation storage is replaced; selection, clocks,
 // distance matching and skeleton evaluation below are the production source.
-struct ActorAnimState : mc2::sim::ImportedAnimState { float turnRate = 0.0f, groundSpeed = 0.0f; };
+struct ActorAnimState : mc2::sim::ImportedAnimState {
+    float turnRate = 0.0f, groundSpeed = 0.0f;
+    std::array<float, 2> anchorYaw{}, anchorMiss{}, anchorLift{};
+    std::array<bool, 2> anchorDown{};
+    float lockWeight = 1.0f;
+};
 struct ImportedAnimEntry {
     const aiScene* scene = nullptr;
     std::shared_ptr<const mc2skel::SkelPlan> plan;
@@ -43,6 +48,7 @@ struct ImportedAnimEntry {
     std::string pinnedClip, showcaseClip;
     std::map<std::string, float> strideSpeed;
     std::map<std::string, mc2clip::DistanceCurve> distanceCurves;
+    std::map<std::string, mc2ground::PlantTrack> plants;
     std::vector<aiMatrix4x4> invMWrest;
     float scale = 1;
 };
@@ -710,11 +716,12 @@ TEST_CASE("clip grounding: a world-locked foot stays where it touched down throu
     for (float direction : {1.0f, -1.0f})
         for (float kappaDeg : {-40.0f, 40.0f}) {
             track.direction = direction;
-            track.feet.clear(); track.turn.clear();
+            track.feet.clear(); track.turn.clear(); track.contact.clear();
             for (int f = 0; f < 11; ++f) {
                 const float g = (5 - f) * step;
                 track.feet.push_back({anchor[0] + glm::vec3(0, 0, direction * g), anchor[1] + glm::vec3(0, 0, direction * g)});
                 track.turn.push_back(g);
+                track.contact.push_back({true, true});
             }
             const float kappa = kappaDeg * 3.14159265f / 180.0f;
             // The body's path: its heading turns kappa per unit of travel, so it is an arc through the anchor point.
@@ -725,10 +732,16 @@ TEST_CASE("clip grounding: a world-locked foot stays where it touched down throu
                 for (int k = 0; k < n; ++k) c += rot(glm::vec3(0, 0, direction * ds), kappa * (5 * step + (k + .5f) * ds));
                 return c;
             };
+            // At a held rate the measured yaw since the anchor is rate times travel, tick after tick.
+            std::array<float, 2> yaw{};
+            std::array<bool, 2> down{};
             for (int f = 0; f < 11; ++f) {
+                const float turnNow = (5 - f) * step;
+                mc2ground::advanceAnchorYaw(yaw, down, track, (f + .5f) / 11.0f, kappaDeg, kappaDeg * step * (f ? -1 : 0));
+                for (int side = 0; side < 2; ++side) CHECK(yaw[side] == doctest::Approx(kappaDeg * turnNow));
                 auto targets = track.feet[f];
                 std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
-                track.unturn(targets, yaws, f / 11.0f, kappaDeg);
+                track.unturn(targets, yaws, f / 11.0f, kappaDeg, yaw);
                 for (int side = 0; side < 2; ++side) {
                     CHECK(glm::length(rot(targets[side], kappa * f * step) + body(f * step) - rot(anchor[side], kappa * 5 * step)) < 1e-3f);
                     CHECK(glm::dot(yaws[side], glm::angleAxis(kappa * (5 - f) * step, glm::vec3(0, 1, 0))) > .9999f);
@@ -736,9 +749,46 @@ TEST_CASE("clip grounding: a world-locked foot stays where it touched down throu
             }
             auto still = track.feet[0];
             std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
-            track.unturn(still, yaws, 0, 0);
+            track.unturn(still, yaws, 0, 0, {0, 0});
             CHECK(still == track.feet[0]);
         }
+}
+
+TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate for the rest of the stance") {
+    // Straight walking; at frame 4 the legs take a 5 degree course change in one tick (turn rate 150 deg/s), then none.
+    mc2ground::PlantTrack track;
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    const int n = 12;
+    for (int f = 0; f < n; ++f) {
+        const float g = (5.5f - f) * .2f;
+        track.feet.push_back({glm::vec3(2, 0, 3 + g), glm::vec3(-2, 0, 1 + g)});
+        track.turn.push_back(g);
+        track.contact.push_back({true, true});
+    }
+    std::array<float, 2> yaw{};
+    std::array<bool, 2> down;
+    for (int f = 0; f < n; ++f) {
+        const float rate = f == 4 ? 150.0f : 0.0f;   // deg/s at 30 ticks a second, one unit a tick
+        mc2ground::advanceAnchorYaw(yaw, down, track, (f + .5f) / n, rate, rate / 30);
+        if (f < 4) continue;
+        const float held = rate * track.turn[f];   // rate of this tick times travel since the anchor: the step is gone next tick
+        for (int side = 0; side < 2; ++side) {
+            CHECK(yaw[side] == doctest::Approx(5.0f));
+            CHECK(held == doctest::Approx(f == 4 ? 45.0f : 0.0f).epsilon(1e-4f));
+        }
+        auto targets = track.feet[f];
+        std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+        track.unturn(targets, yaws, f / float(n), 0, yaw);
+        const float a = 5.0f * 3.14159265f / 180.0f, g = track.turn[f];
+        const float chord = std::sin(a * .5f) / (a * .5f);
+        for (int side = 0; side < 2; ++side) {
+            // The anchor keeps the world place it had at the step: turned back by exactly the step.
+            CHECK(glm::length(targets[side] - (rot(track.feet[f][side] - glm::vec3(0, 0, g), a) + rot(glm::vec3(0, 0, g), a * .5f) * chord)) < 1e-5f);
+            CHECK(std::abs(glm::dot(yaws[side], glm::angleAxis(a, glm::vec3(0, 1, 0)))) > .9999f);
+        }
+    }
 }
 
 TEST_CASE("clip state: MW5 and BT2018 contact allowlists keep only measured passing pairs") {
@@ -811,22 +861,25 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                 (asset.path().parent_path().filename().string() + "_" + asset.path().stem().string() + ".ini");
         std::ifstream iniInput(ini);
         const std::string text((std::istreambuf_iterator<char>(iniInput)), {});
-        std::vector<std::string> names;
-        std::vector<int> parents;
-        const auto visit = [&](const auto& self, const aiNode* node, int parent) -> void {
-            const int index = static_cast<int>(names.size());
-            names.push_back(node->mName.C_Str()); parents.push_back(parent);
-            for (unsigned i = 0; i < node->mNumChildren; ++i) self(self, node->mChildren[i], index);
+        std::vector<std::string> nodes;
+        const auto visit = [&](const auto& self, const aiNode* node) -> void {
+            nodes.push_back(node->mName.C_Str());
+            for (unsigned i = 0; i < node->mNumChildren; ++i) self(self, node->mChildren[i]);
         };
-        visit(visit, scene->mRootNode, -1);
+        visit(visit, scene->mRootNode);
         // Only MW5 packs carry the measured contact table; BT packs take the contacts derived from their feet.
-        const bool measured = std::find(names.begin(), names.end(), "mw5_forward") != names.end();
+        const bool measured = std::find(nodes.begin(), nodes.end(), "mw5_forward") != nodes.end();
         const std::string family = measured ? "MW5" : "BT";
         const auto hasClip = [&](std::string_view clip) {
             for (unsigned a = 0; a < scene->mNumAnimations; ++a)
                 if (clip == scene->mAnimations[a]->mName.C_Str()) return true;
             return false;
         };
+        // As the engine: the plan and the rig know only the skin bones; leg roles resolve through the nodes.
+        std::vector<std::string> names;
+        std::vector<int> parents;
+        std::vector<std::array<float, 16>> invBind;
+        mc2skel::BuildSkeleton(scene, names, parents, invBind);
         const auto plan = mc2skel::BuildPlan(scene, names);
         const auto matrix = [](const mc2skel::GpuBone& b) {
             glm::mat4 m;
@@ -839,19 +892,18 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
         for (int side = 0; side < 2; ++side) {
             auto& leg = rig.legs[side];
             const std::string prefix = side ? "j_R" : "j_L";
-            auto index = [&](const std::string& name) { return static_cast<int>(std::find(names.begin(), names.end(), name) - names.begin()); };
-            leg.thigh = index(prefix + "Thigh"); leg.calf = index(prefix + "Calf"); leg.foot = index(prefix + "Foot");
-            REQUIRE(leg.foot < names.size());
+            const auto carrier = mc2skel::carryingBones(*plan, prefix + "Foot");
+            leg.thigh = mc2skel::carryingBones(*plan, prefix + "Thigh").bone;
+            leg.calf = mc2skel::carryingBones(*plan, prefix + "Calf").bone;
+            leg.foot = carrier.bone;
+            REQUIRE(leg.foot >= 0);
             leg.restFoot = matrix(rest[leg.foot]);
-            for (int b = 0; b < static_cast<int>(names.size()); ++b) {
-                int parent = b;
-                while (parent >= 0 && parent != leg.foot) parent = parents[parent];
-                if (parent == leg.foot && b != leg.foot) leg.children.push_back(b);
-            }
+            leg.children = carrier.below;
             for (unsigned m = 0; m < scene->mNumMeshes; ++m) {
                 const auto* mesh = scene->mMeshes[m];
                 if (!mesh->mNumBones) continue;
-                const int b = index(mesh->mBones[0]->mName.C_Str());
+                const int b = static_cast<int>(std::find(names.begin(), names.end(), mesh->mBones[0]->mName.C_Str()) - names.begin());
+                if (b == names.size()) continue;
                 if (b != leg.foot && std::find(leg.children.begin(), leg.children.end(), b) == leg.children.end()) continue;
                 for (unsigned v = 0; v < mesh->mNumVertices; ++v) {
                     const auto p = mesh->mBones[0]->mOffsetMatrix * mesh->mVertices[v];
@@ -959,7 +1011,10 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                         authored[k].push_back(glm::vec3(m[3], m[7], m[11]));
                     }
                 }
-                const float rate = mc2clip::strideRate(speed, mc2clip::measureStride(authored, curve.duration).speed() * scale);
+                const auto stride = mc2clip::measureStride(authored, curve.duration);
+                const float rate = mc2clip::strideRate(speed, stride.speed() * scale);
+                // Distance-matched cadence at the installed gesture speed, in cycles a second and in authored rates.
+                const float cadence = speed / (stride.speed() * scale * curve.duration);
                 float t = 0, at = 0, worst = 0, slide[2] = {};
                 glm::vec2 then[2] = {};
                 int was[2] = {-1, -1};
@@ -978,8 +1033,8 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                     t = mc2clip::advanceClipTime(t, dt, rate, curve.duration, mc2clip::Mode::Loop);
                     at += gesture == kGestureReverse ? -moved : moved;
                 }
-                std::printf("%s_RATE %s %s stance_cm=%.3f rate=%.3f\n", family.c_str(), asset.path().stem().string().c_str(),
-                    choice.clip, worst * 100, rate);
+                std::printf("%s_RATE %s %s stance_cm=%.3f rate=%.3f cadence_hz=%.3f authored_rate=%.2f\n", family.c_str(), asset.path().stem().string().c_str(),
+                    choice.clip, worst * 100, rate, cadence, cadence * curve.duration);
             }
             std::printf("%s_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f\n",
                 family.c_str(), asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100);
@@ -1054,6 +1109,42 @@ TEST_CASE("clip state: digitigrade contact-joint stride guard") {
     CHECK(StrideMeasurement{1, 1.425f}.speed() == 1.425f); // Jenner run, short stance
     CHECK(StrideMeasurement{1, 2.0f}.speed() == 2.0f);
     CHECK(StrideMeasurement{1, 2.01f}.speed() == 1.0f);
+}
+
+TEST_CASE("clip state: leg roles resolve to the skin bones that carry their rig nodes (MW5 _DM0 rig)") {
+    // root -> j_LThigh -> Knee_Left -> j_LCalf -> j_LFoot -> { Foot0_Left_DM0 (at the origin), toe (ahead) }
+    aiScene scene;
+    scene.mRootNode = new aiNode("Root");
+    auto* thigh = new aiNode("j_LThigh"); auto* knee = new aiNode("Knee_Left");
+    auto* calf = new aiNode("j_LCalf"); auto* foot = new aiNode("j_LFoot");
+    auto* thighSkin = new aiNode("Thigh_Left_DM0"); auto* calfSkin = new aiNode("Calf_Left_DM0");
+    auto* carrier = new aiNode("Foot0_Left_DM0"); auto* toe = new aiNode("ToeMiddle0_Left");
+    toe->mTransformation.a4 = 0.3f;
+    const auto link = [](aiNode* parent, std::initializer_list<aiNode*> children) {
+        parent->mNumChildren = static_cast<unsigned>(children.size());
+        parent->mChildren = new aiNode*[parent->mNumChildren];
+        unsigned i = 0;
+        for (aiNode* child : children) { parent->mChildren[i++] = child; child->mParent = parent; }
+    };
+    link(scene.mRootNode, {thigh}); link(thigh, {knee, thighSkin}); link(knee, {calf}); link(calf, {foot, calfSkin});
+    link(foot, {carrier, toe});
+    // An installed MW5 pack animates the j_ nodes and skins only the coincident _DM0 joints below them.
+    const auto mw5 = mc2skel::BuildPlan(&scene, {"Thigh_Left_DM0", "Calf_Left_DM0", "Foot0_Left_DM0", "ToeMiddle0_Left"});
+    const auto mw5Foot = mc2skel::carryingBones(*mw5, "j_LFoot");
+    CHECK(mw5Foot.bone == 2);
+    CHECK(mw5Foot.below == std::vector<int>{3});
+    CHECK(mc2skel::carryingBones(*mw5, "j_LCalf").bone == 1);
+    CHECK(mc2skel::carryingBones(*mw5, "j_LThigh").bone == 0);
+    CHECK(mc2skel::carryingBones(*mw5, "j_LCalf").below == std::vector<int>{2, 3});
+    CHECK(mc2skel::carryingBones(*mw5, "j_LAnkle").bone == -1);
+    CHECK(mc2skel::carryingBones(*mw5, "j_LAnkle").below.empty());
+    // A BT2018 rig skins the nodes themselves: the bone at the node, every bone below it follows.
+    const auto bt = mc2skel::BuildPlan(&scene, {"j_LThigh", "j_LCalf", "j_LFoot", "ToeMiddle0_Left"});
+    const auto btFoot = mc2skel::carryingBones(*bt, "j_LFoot");
+    CHECK(btFoot.bone == 2);
+    CHECK(btFoot.below == std::vector<int>{3});
+    CHECK(mc2skel::carryingBones(*bt, "j_LThigh").bone == 0);
+    CHECK(mc2skel::carryingBones(*bt, "j_LThigh").below == std::vector<int>{1, 2, 3});
 }
 
 TEST_CASE("clip state: presentation clocks follow root alpha without changing simulation") {

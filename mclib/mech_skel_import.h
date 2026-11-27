@@ -70,6 +70,12 @@ void EvaluateRestGpuBones(const aiScene* scene,
 struct SkelPlan;
 std::shared_ptr<const SkelPlan> BuildPlan(const aiScene* scene, const std::vector<std::string>& boneNames);
 
+// Skin bones that carry a rig node's part. `bone` poses in the node's place: the skin bone at the node, else a skin
+// bone one node below it that sits at the node's origin (an installed MW5 pack animates the j_LFoot node and skins
+// Foot0_Left_DM0 there). `below` lists every other skin bone under the node. bone is -1 when there is none.
+struct Carrier { int bone = -1; std::vector<int> below; };
+Carrier carryingBones(const SkelPlan& plan, std::string_view node);
+
 // Extra rotation in one node's local frame, after clip sampling, before FK.
 struct LocalRotation {
     int node = -1;

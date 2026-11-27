@@ -132,30 +132,46 @@ struct PlantTrack {
     std::vector<std::array<glm::quat, 2>> rotations;
     float direction = 1.0f;            // +1 forward clips, -1 reverse
     std::vector<float> turn;           // per frame: travel (model units) back to that frame's stance anchor, blended over swing
-    // World lock through a turn: since the frame's stance anchor the body yawed by kappa * turn[frame] (kappa = degrees
-    // of yaw per model unit of travel), so the anchor sits turned back by that angle and the travel since is the chord.
-    // A function of the clip phase and the actor's turn rate over its speed only: no previous-frame foot position.
-    void unturn(std::array<glm::vec3, 2>& targets, std::array<glm::quat, 2>& yaws, float phase, float kappa) const {
-        if (turn.empty() || kappa == 0.0f) return;
-        const float f = (phase - std::floor(phase)) * feet.size();
-        const size_t i = static_cast<size_t>(f) % feet.size(), j = (i + 1) % feet.size();
+    // World lock through a turn. Since the frame's stance anchor the body yawed while it travelled turn[frame] (model
+    // units) back to that anchor: at a held rate (kappa = degrees of yaw per model unit of travel) by kappa * turn[frame],
+    // so the anchor sits turned back by that angle and the travel since is the chord. In a foot's stance that angle is
+    // the one measured since its anchor (stanceYaw, see advanceAnchorYaw): a one-tick heading step is not held as if it
+    // had lasted the stance. Through the swing the foot passes from the frame of the stance it left to that of the next.
+    // A function of the clip phase and the body's yaw since the anchors only: no previous-frame foot position.
+    void unturn(std::array<glm::vec3, 2>& targets, std::array<glm::quat, 2>& yaws, float phase, float kappa,
+                const std::array<float, 2>& stanceYaw) const {
+        if (turn.empty()) return;
+        const size_t n = feet.size();
+        const float f = (phase - std::floor(phase)) * n;
+        const size_t i = static_cast<size_t>(f) % n, j = (i + 1) % n;
         const float t = f - std::floor(f);
         const auto rot = [](glm::vec3 v, float a) {
             return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
         };
+        const float turnNow = turn[i] + (turn[j] - turn[i]) * t;
         std::array<std::array<glm::vec3, 2>, 2> at;
+        std::array<std::array<glm::quat, 2>, 2> back;
         for (int k = 0; k < 2; ++k) {
             const size_t frame = k ? j : i;
-            const float yaw = kappa * turn[frame] * (3.14159265f / 180.0f);
-            const float chord = std::abs(yaw) < 1e-3f ? 1.0f : std::sin(yaw * .5f) / (yaw * .5f);
             const glm::vec3 travel(0.0f, 0.0f, direction * turn[frame]);
-            for (int side = 0; side < 2; ++side)
+            for (int side = 0; side < 2; ++side) {
+                float degrees = stanceYaw[side];
+                if (!contact.empty() && !contact[frame][side]) {
+                    int since = 0, until = 0;
+                    while (since < static_cast<int>(n) && !contact[(static_cast<int>(frame) - since + static_cast<int>(n)) % static_cast<int>(n)][side]) ++since;
+                    while (until < static_cast<int>(n) && !contact[(frame + until) % n][side]) ++until;
+                    const float w = static_cast<float>(since - 1) / std::max(1, since + until - 2);
+                    degrees = degrees * (1 - w) + kappa * turn[frame] * w;
+                } else degrees += kappa * (turn[frame] - turnNow);
+                const float yaw = degrees * (3.14159265f / 180.0f);
+                const float chord = std::abs(yaw) < 1e-3f ? 1.0f : std::sin(yaw * .5f) / (yaw * .5f);
                 at[k][side] = rot(feet[frame][side] - travel, yaw) + rot(travel, yaw * .5f) * chord;
+                back[k][side] = glm::angleAxis(yaw, glm::vec3(0, 1, 0));
+            }
         }
-        const glm::quat back = glm::angleAxis(kappa * (turn[i] + (turn[j] - turn[i]) * t) * (3.14159265f / 180.0f), glm::vec3(0, 1, 0));
         for (int side = 0; side < 2; ++side) {
             targets[side] = glm::mix(at[0][side], at[1][side], t);
-            yaws[side] = back * yaws[side];
+            yaws[side] = glm::slerp(back[0][side], back[1][side], t) * yaws[side];
         }
     }
     std::array<glm::quat, 2> sampleRotations(float phase) const {
@@ -174,6 +190,21 @@ struct PlantTrack {
         return out;
     }
 };
+
+// Per foot, the body's yaw since its stance anchor (degrees, unturn's kappa sign) and whether that foot is in a stance.
+// A touchdown starts from the rate of that tick (kappa * travel back to the anchor); every later tick adds the heading
+// the body actually turned, so the stance keeps the frame it was planted in when the rate changes.
+inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<bool, 2>& down, const PlantTrack& track,
+                             float phase, float kappa, float headingStep) {
+    if (track.contact.empty()) return;
+    const size_t n = track.contact.size();
+    const size_t f = static_cast<size_t>((phase - std::floor(phase)) * n) % n;
+    for (int side = 0; side < 2; ++side) {
+        const bool stance = track.contact[f][side] && track.contact[(f + 1) % n][side];
+        yaw[side] = stance && !down[side] ? kappa * track.turn[f] : yaw[side] + headingStep;
+        down[side] = stance;
+    }
+}
 
 inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm::mat4>>& poses,
                               std::vector<float>& distance, bool reverse, bool refineDistance = true) {
