@@ -574,7 +574,7 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 	if (matchOwns && matchOwns(k) && !(matchLocalOnly && matchLocalOnly(k) && matchData.contains(k))) {
         if (matchData.find(k) != matchData.end()) {
             Entry entry; entry.key = k; entry.provider = Provider::Mod; entry.mountName = "match-cache";
-        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = matchDiskRoot + "/" + k;
+        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = (std::filesystem::path(matchDiskRoot) / k).generic_string();
             entry.name = k.substr(k.rfind('/') + 1); out.push_back(std::move(entry));
         }
         return out;
@@ -677,7 +677,7 @@ uint64_t contentDigest(std::string_view path, bool verify)
             if (it == matchData.end()) return 0;
             const auto& [name, bytes] = *it;
             if (matchDiskRoot.empty()) return mc2::content::fastHash(bytes);
-            std::ifstream input(matchDiskRoot + "/" + k, std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
+            std::ifstream input((std::filesystem::path(matchDiskRoot) / k).generic_string(), std::ios::binary | std::ios::ate); // path-audit: loose-only; private match cache
             if (!input || input.tellg() < 0 || input.tellg() > 64 * 1024 * 1024) return 0;
             std::vector<uint8_t> data(static_cast<std::size_t>(input.tellg())); input.seekg(0);
             if (!input.read(reinterpret_cast<char*>(data.data()), data.size())) return 0;
@@ -882,7 +882,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
                 const auto& [name, bytes] = *it;
                 if (matchDiskRoot.empty()) r.pakBytes = probeOnly ? std::vector<uint8_t>{} : bytes;
                 else {
-                    r.physicalPath = matchDiskRoot + "/" + k;
+                    r.physicalPath = (std::filesystem::path(matchDiskRoot) / k).generic_string();
                     r.fd = _open(r.physicalPath.c_str(), _O_RDONLY | _O_BINARY); // path-audit: loose-only; private match cache
                 }
             }
@@ -1027,7 +1027,7 @@ std::vector<Entry> enumerate(std::string_view dirKey, std::string_view ext, bool
         if (!k.starts_with(dir) || (!recursive && k.find('/', dir.size()) != std::string::npos) ||
             (!e.empty() && !k.ends_with(e))) continue;
         Entry entry; entry.key = k; entry.provider = Provider::Mod; entry.mountName = "match-cache";
-        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = matchDiskRoot + "/" + k;
+        if (!matchDiskRoot.empty() && !(matchLocalOnly && matchLocalOnly(k))) entry.physicalPath = (std::filesystem::path(matchDiskRoot) / k).generic_string();
         entry.name = k.substr(k.rfind('/') + 1); out.push_back(std::move(entry));
     }
     std::ranges::sort(out, {}, &Entry::key);
