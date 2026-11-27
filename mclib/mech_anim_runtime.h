@@ -95,6 +95,7 @@ struct VisualGround {
     // root (world units), already limited by mc2foot::follow.
     float (*under)(void* ctx, const float modelXyz[3]);
     void* ctx;
+    void (*world)(void* ctx, const float modelXyz[3], float worldXyz[3]) = nullptr;
     float fallenLift = 0.0f;   // out: extra world lift so no low point of a fallen pose is under the surface
 };
 // ground: optional draw-side grounding (see VisualGround); nullptr keeps the shared flat floor.

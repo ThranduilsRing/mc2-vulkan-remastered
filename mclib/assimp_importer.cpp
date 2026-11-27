@@ -49,6 +49,7 @@
 #include <cstdio>
 #include <algorithm>
 
+extern float metersPerWorldUnit;
 namespace {
 // Source resolution belongs to the frontend: Assimp must see the same mod/FST bytes
 // as stock loading and cache identity, including external glTF buffers.
@@ -888,6 +889,14 @@ struct ActorAnimState : mc2::sim::ImportedAnimState {
 };
 
 struct ImportedAnimEntry {
+    std::string sourcePath;
+    struct Drift {
+        std::array<glm::vec3, 2> previous{}, touchdown{};
+        std::array<bool, 2> contact{};
+        std::array<float, 2> velocity{}, stance{};
+        std::chrono::steady_clock::time_point last{}, report{};
+    };
+    std::map<const void*, Drift> drift;
     std::unique_ptr<Assimp::Importer> imp;   // owns scene; freed with the entry (UnregisterImportedType)
     const aiScene*      scene = nullptr;
     TG_TypeShape*       shape = nullptr;   // merged slot-0 shape (listOfTypeVertices)
@@ -1304,6 +1313,7 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
         d = clipDurationSec(scene, e.initialClip);
     }
     e.scale = bake.scale;
+    e.sourcePath = path;
     e.simScale = bake.simScale;
     e.groundDy = groundDy;
     e.initialDuration = (d && *d > 1e-4f) ? *d : 1.0f;
@@ -1604,6 +1614,44 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
             if (mc2skel::EvaluateActorClipGpuBones(*entry.plan, draw, draw.lastGlobals, &twist)) {
                 groundActorPose(entry, draw, draw.lastGlobals, draw.lastFrame, ground);
                 if (ground) ground->fallenLift = fallenPoseLift(entry, draw, draw.lastGlobals, *ground);
+                if (ground && ground->world && mc2_diag::tagRequested("MECH_STRIDE")) {
+                    auto& audit = entry.drift[destination];
+                    const auto now = std::chrono::steady_clock::now();
+                    const float dt = std::chrono::duration<float>(now - audit.last).count();
+                    const auto track = entry.plants.find(draw.activeClip);
+                    const bool lock = draw.locomotion && track != entry.plants.end() && !track->second.feet.empty();
+                    for (int side = 0; side < 2; ++side) {
+                        const int bone = entry.grounding.legs[side].foot;
+                        if (bone < 0 || static_cast<size_t>(bone) >= draw.lastGlobals.size()) continue;
+                        const auto& m = draw.lastGlobals[bone].m;
+                        const auto model = entry.AS1 * aiVector3D(m[3], m[7], m[11]);
+                        glm::vec3 world;
+                        ground->world(ground->ctx, &model.x, &world.x);
+                        bool planted = false;
+                        if (lock) {
+                            const auto& contacts = track->second.contact;
+                            const float phase = draw.clipTimeSec / draw.durationSec;
+                            const size_t f = static_cast<size_t>((phase - std::floor(phase)) * contacts.size()) % contacts.size();
+                            planted = contacts[f][side] && contacts[(f + 1) % contacts.size()][side];
+                        }
+                        if (planted && audit.contact[side] && dt > 0 && dt < .5f) {
+                            audit.velocity[side] = std::max(audit.velocity[side], glm::length(world - audit.previous[side]) / dt);
+                            audit.stance[side] = std::max(audit.stance[side], glm::length(world - audit.touchdown[side]));
+                        } else audit.touchdown[side] = world;
+                        audit.previous[side] = world;
+                        audit.contact[side] = planted;
+                    }
+                    audit.last = now;
+                    if (std::chrono::duration<float>(now - audit.report).count() >= 1) {
+                        const float cm = metersPerWorldUnit * 100;
+                        mc2::fmt::print_err("[FOOT_DRIFT] actor={} chassis={} clip={} lock={} gpu={} curve={} scale={:.4f} rate={:.3f} phase={:.4f} contact={},{} velocity_cm_s={:.3f},{:.3f} stance_cm={:.3f},{:.3f}\n",
+                            destination, entry.sourcePath, draw.activeClip, lock, entry.gpuMode,
+                            mc2ground::contactCurveAllowed(entry.sourcePath, draw.activeClip), entry.scale, draw.playRate,
+                            draw.clipTimeSec / draw.durationSec, audit.contact[0], audit.contact[1],
+                            audit.velocity[0] * cm, audit.velocity[1] * cm, audit.stance[0] * cm, audit.stance[1] * cm);
+                        audit.report = now; audit.velocity = {}; audit.stance = {};
+                    }
+                }
             }
             if (entry.gpuMode) buildGpuModelDelta(entry, draw, draw.lastGlobals);
             else rebakeImportedPresentation(entry, draw.lastGlobals);
