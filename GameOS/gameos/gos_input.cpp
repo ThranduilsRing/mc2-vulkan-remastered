@@ -213,7 +213,8 @@ bool scriptActive() { return g_script.active; }
 void scriptCheckpointForRelaunch() {
     if (!g_script.active) return;
     if (FILE* f = fopen((g_script.path + ".resume").c_str(), "wb")) {
-        fprintf(f, "%ld\n", g_script.fileLinesRun);
+        const std::string line = std::to_string(g_script.fileLinesRun) + "\n";
+        fwrite(line.data(), 1, line.size(), f);
         fclose(f);
     }
 }
