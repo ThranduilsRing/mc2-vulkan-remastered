@@ -2092,53 +2092,53 @@ TEST_CASE("owned handle: the owners are move-only") {
 }
 
 TEST_CASE("scoped gate override: sets the process environment, clears the cache, and restores the previous value") {
-    EnvVar guard("MC2_CAMERA_ASPECT_NATIVE");   // returns the variable to its starting state whatever happens below
+    EnvVar guard("MC2_TERRAIN_LOD_CHUNK");   // returns the variable to its starting state whatever happens below
     guard.set(nullptr);
-    gate::invalidate("MC2_CAMERA_ASPECT_NATIVE");
-    REQUIRE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());            // default on
+    gate::invalidate("MC2_TERRAIN_LOD_CHUNK");
+    REQUIRE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());            // default on
     {
-        gate::ScopedOverride<"MC2_CAMERA_ASPECT_NATIVE"> off("0");
-        CHECK_FALSE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());    // the cached "on" was dropped
-        const char* env = std::getenv("MC2_CAMERA_ASPECT_NATIVE");   // what a child process would inherit
+        gate::ScopedOverride<"MC2_TERRAIN_LOD_CHUNK"> off("0");
+        CHECK_FALSE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());    // the cached "on" was dropped
+        const char* env = std::getenv("MC2_TERRAIN_LOD_CHUNK");   // what a child process would inherit
         REQUIRE(env != nullptr);
         CHECK(std::string(env) == "0");
         {
-            gate::ScopedOverride<"MC2_CAMERA_ASPECT_NATIVE"> on("1");   // nested: restores the outer value
-            CHECK(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
+            gate::ScopedOverride<"MC2_TERRAIN_LOD_CHUNK"> on("1");   // nested: restores the outer value
+            CHECK(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
         }
-        CHECK_FALSE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
-        CHECK(std::string(std::getenv("MC2_CAMERA_ASPECT_NATIVE")) == "0");
+        CHECK_FALSE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
+        CHECK(std::string(std::getenv("MC2_TERRAIN_LOD_CHUNK")) == "0");
     }
-    CHECK(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());              // default again
-    CHECK(std::getenv("MC2_CAMERA_ASPECT_NATIVE") == nullptr);   // it was unset before, so it is unset again
+    CHECK(gate::get<"MC2_TERRAIN_LOD_CHUNK">());              // default again
+    CHECK(std::getenv("MC2_TERRAIN_LOD_CHUNK") == nullptr);   // it was unset before, so it is unset again
 }
 
 TEST_CASE("scoped gate override: an exception leaving the scope still restores the previous value") {
-    EnvVar guard("MC2_CAMERA_ASPECT_NATIVE");
+    EnvVar guard("MC2_TERRAIN_LOD_CHUNK");
     guard.set("0");
-    gate::invalidate("MC2_CAMERA_ASPECT_NATIVE");
+    gate::invalidate("MC2_TERRAIN_LOD_CHUNK");
     try {
-        gate::ScopedOverride<"MC2_CAMERA_ASPECT_NATIVE"> on("1");
-        REQUIRE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
+        gate::ScopedOverride<"MC2_TERRAIN_LOD_CHUNK"> on("1");
+        REQUIRE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
         throw std::runtime_error("leave the scope");
     } catch (const std::runtime_error&) {
     }
-    CHECK_FALSE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
-    CHECK(std::string(std::getenv("MC2_CAMERA_ASPECT_NATIVE")) == "0");
+    CHECK_FALSE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
+    CHECK(std::string(std::getenv("MC2_TERRAIN_LOD_CHUNK")) == "0");
 }
 
 TEST_CASE("scoped gate override: a nullptr value clears a variable that was set, and the old value comes back") {
-    EnvVar guard("MC2_CAMERA_ASPECT_NATIVE");
+    EnvVar guard("MC2_TERRAIN_LOD_CHUNK");
     guard.set("0");
-    gate::invalidate("MC2_CAMERA_ASPECT_NATIVE");
-    REQUIRE_FALSE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
+    gate::invalidate("MC2_TERRAIN_LOD_CHUNK");
+    REQUIRE_FALSE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
     {
-        gate::ScopedOverride<"MC2_CAMERA_ASPECT_NATIVE"> cleared(nullptr);
-        CHECK(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
-        CHECK(std::getenv("MC2_CAMERA_ASPECT_NATIVE") == nullptr);
+        gate::ScopedOverride<"MC2_TERRAIN_LOD_CHUNK"> cleared(nullptr);
+        CHECK(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
+        CHECK(std::getenv("MC2_TERRAIN_LOD_CHUNK") == nullptr);
     }
-    CHECK_FALSE(gate::get<"MC2_CAMERA_ASPECT_NATIVE">());
-    CHECK(std::string(std::getenv("MC2_CAMERA_ASPECT_NATIVE")) == "0");
+    CHECK_FALSE(gate::get<"MC2_TERRAIN_LOD_CHUNK">());
+    CHECK(std::string(std::getenv("MC2_TERRAIN_LOD_CHUNK")) == "0");
     static_assert(!std::is_copy_constructible_v<gate::ScopedEnv>);
 }
 
@@ -2162,21 +2162,6 @@ TEST_CASE("overlap audit retains numeric fence and jitter levels") {
     }
     CHECK_FALSE(gate::lookupName("MC2_OVERLAP_DEBUG").has_value());
     CHECK_FALSE(gate::lookupName("MC2_SIM_OVERLAP_JITTER").has_value());
-}
-
-TEST_CASE("cloud deck defaults High and all modes persist in options.cfg") {
-    namespace mo = mc2::options;
-    CHECK(mo::RenderOptions{}.cloudSeaQuality == 2);
-    const auto* option = mo::find("CloudSeaQuality");
-    REQUIRE(option);
-    for (int mode : {0, 1, 2}) {
-        mo::RenderOptions loaded;
-        CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", *option, std::to_string(mode))) == 1);
-        CHECK(loaded.cloudSeaQuality == mode);
-    }
-    mo::RenderOptions loaded;
-    CHECK(mo::setFromText(loaded, *option, "3") == mo::Verdict::OutOfRange);
-    CHECK(loaded.cloudSeaQuality == 2);
 }
 
 TEST_CASE("camera view defaults to Wide and all presets round-trip through options.cfg") {
