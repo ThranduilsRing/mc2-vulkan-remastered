@@ -26,7 +26,7 @@
   <Actions Context="Author">
     <Exec>
       <Command>@PY@</Command>
-      <Arguments>-3 A:\Games\mc2-main\tools\laptop_gate.py nightly</Arguments>
+      <Arguments>-3 A:\Games\mc2-main\scripts\nightly_gate.py</Arguments>
       <WorkingDirectory>A:\Games\mc2-main</WorkingDirectory>
     </Exec>
   </Actions>
