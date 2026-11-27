@@ -254,6 +254,16 @@ TEST_CASE("present acquire: bounded timeout and cumulative drop reports survive 
     CHECK(reports == 5);
 }
 
+// Trigger paths: GameOS/gameos/gos_render.h, gos_render.cpp.
+TEST_CASE("background classification: only an unseen window skips present; focus loss alone pauses only on the player's choice") {
+    CHECK(!gos_BackgroundSkipsPresent(true, false));    // visible but unfocused: keeps drawing
+    CHECK(gos_BackgroundSkipsPresent(false, false));    // minimized / hidden / off every display
+    CHECK(gos_BackgroundSkipsPresent(true, true));      // cloaked (other virtual desktop)
+    CHECK(!gos_BackgroundPauses(false, true));          // focused and visible
+    CHECK(gos_BackgroundPauses(false, false));          // unfocused: Pause mode pauses
+    CHECK(gos_BackgroundPauses(true, true));
+}
+
 // Trigger paths: GameOS/gameos/present_thread_wait.h, present_thread.h, engine_present_vk.cpp, vulkan_context.cpp.
 namespace {
 bool idleWithin(d::BoundedCall& call, std::chrono::milliseconds bound) {

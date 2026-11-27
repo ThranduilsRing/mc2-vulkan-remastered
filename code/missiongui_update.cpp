@@ -134,7 +134,7 @@ void MissionInterfaceManager::update (void)
 	// never pauses (togglePauseWithoutMenu refuses while the net is active).
 	{
 		static bool pausedByBackground = false;
-		const bool background = mc2::options::current().backgroundMode == 1 && gos_WindowInBackground();
+		const bool background = mc2::options::current().backgroundMode == 1 && gos_WindowUnfocused();
 		if (background && !pausedByBackground) pausedByBackground = (togglePauseWithoutMenu() == 1);
 		else if (!background && pausedByBackground) { pausedByBackground = false; if (bPausedWithoutMenu) togglePauseWithoutMenu(); }
 	}
