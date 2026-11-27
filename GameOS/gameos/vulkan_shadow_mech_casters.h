@@ -18,6 +18,7 @@
 
 #include "vk_owned.h"
 #include "vk_frame_ring.h"
+#include "vk_rt_scene.h"
 #include "vulkan_mech_island.h"   // Mc2MechDrawRun
 #include "vulkan_mech_skin.h"
 
@@ -43,6 +44,12 @@ public:
     // Call right after stage(); a no-op when nothing was planned.
     void recordSkin(VkCommandBuffer cb);
 
+    // RT scene: true when recordMovers() will record this epoch.
+    bool moversPlanned() const;
+    // Records this epoch's mover BLASes and the frame TLAS from the pre-skin into `cb` (no render pass open), after recordSkin() and ahead of every
+    // receiver of the frame: the first recordMovers() of a frame.
+    void recordMovers(VkCommandBuffer cb);
+
     bool hasCasters() const { return !runs_.empty() && stagedEpoch_ != kNoEpoch; }
 
     // Binds the pipeline and draws every run into the open render pass of `cb`; `uboOffset` is this pass's slice of the frame UBO. The caller has set the
@@ -59,6 +66,7 @@ private:
 
     bool ensureBuffer(OwnedBuffer& buffer, VkDeviceSize& capacity, VkDeviceSize bytes, VkBufferUsageFlags usage, std::string_view name);
     void writeDescriptors(uint32_t parity);
+    void collectMovers(std::vector<mc2vk::rt::scene::MoverGeometry>& geos) const;
 
     VkDevice device_ = VK_NULL_HANDLE;
     VmaAllocator allocator_ = nullptr;
@@ -77,6 +85,9 @@ private:
     std::vector<Mc2MechDrawRun> runs_;   // the runs that passed validation this epoch
     MechSkinPass skin_;                  // compute pre-skin of the staged instances; the casters read its regions through the 0x80 instance flag
     std::vector<uint8_t> skinInstances_; // the instance records uploaded this epoch (the feed copy plus the pre-skin flags)
+    std::vector<uint32_t> moverKeys_;    // per staged instance: its mover key (0 = none)
+    std::vector<float> moverAnchors_;    // per staged instance: its root in MC2 world (xyz)
+    VkDeviceAddress indexAddress_ = 0;   // the shared IBO's device address: the mover BLASes' index input
     uint32_t skinParity_ = 0;
     uint64_t skinVboBytes_ = 0;
     // Indirect commands retain every skin draw, grouped only by vertex buffer.

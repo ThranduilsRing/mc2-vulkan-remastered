@@ -756,15 +756,7 @@ static void record_ray_movers(MechIsland* s, VkCommandBuffer cb, uint32_t par, c
             g.vertexCount = run.vertexCount;
             g.indices = ibo + static_cast<uint64_t>(run.firstIndex) * 4u;
             g.triangleCount = run.indexCount / 3;
-            if (inst && bones) {
-                uint32_t baseBone = 0;
-                std::memcpy(&baseBone, inst + static_cast<size_t>(i) * 64 + 4, sizeof(baseBone));
-                if (baseBone < feed.boneCount) {
-                    float t[3];
-                    std::memcpy(t, bones + static_cast<size_t>(baseBone) * 64 + 12 * sizeof(float), sizeof(t));
-                    mc2vk::rt::scene::stuffToWorld(t, g.anchor);
-                }
-            }
+            if (inst && bones) mc2vk::rt::scene::moverAnchor(inst, bones, feed.instanceCount, feed.boneCount, i, g.anchor);
             geos.push_back(g);
         }
     }

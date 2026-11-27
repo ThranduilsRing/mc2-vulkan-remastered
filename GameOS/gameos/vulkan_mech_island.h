@@ -117,6 +117,7 @@ struct Mc2MechShadowFeed {
     const void* iboCpu; uint64_t iboBytes;
     uint32_t    vertexStride;
     uint32_t    geomGen;
+    const uint32_t* motionKeys; // per instance: the mover key of the RT scene (the frame feed's), null = none
 };
 // Returns 0 when the shadows are off, the geometry is not finalized or there is nothing to draw (the same guards as the GL flushShadow).
 int mc2_mech_island_get_shadow_feed(Mc2MechShadowFeed* out);

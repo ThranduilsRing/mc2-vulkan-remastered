@@ -3,6 +3,7 @@
 #include "gameos/shadow_mover_feed.h"
 #include "gameos/vulkan_shadow_island_live_algo.h"
 #include "gameos/local_light_shadow.h"
+#include "gameos/shadow_quality.h"
 #include <memory>
 #include <vector>
 
@@ -123,28 +124,35 @@ TEST_CASE("mover coverage: packed intervals include receivers behind every caste
     CHECK(sizeof(frame) <= 16384); // Vulkan's minimum maxUniformBufferRange
 }
 
-TEST_CASE("mover fit: footprint zoom bands keep world texel phase across yaw and pan") {
+TEST_CASE("mover fit: footprint zoom follows the camera continuously and keeps world texel phase") {
     const auto basis=lightBasis(normalized({1,1,1}));
     const std::array bounds{MoverSphere{{-5000,-5000,0},200},MoverSphere{{5000,5000,800},200}};
     const Vec3 point=toLight(basis,{123,456,0});
+    constexpr float kStep=1.04427378f;   // the one ladder step (2^(1/16)): never a power-of-two band
     float band=0, previous=0;
-    for (int altitude=300;altitude<=3000;altitude+=10) {
-        const float a=static_cast<float>(altitude);
+    const auto footprint=[&](float a) {
         const float rows[16]{1/a,0,0,0, 0,1/a,0,0, 0,0,0,0.5f, 0,0,0,1};
         auto region=moverGroundFootprint(rows,0,5000);
         CHECK(region.radius == doctest::Approx(std::sqrt(2.0f)*a));
+        return region;
+    };
+    for (int altitude=300;altitude<=3000;altitude+=10) {
+        auto region=footprint(static_cast<float>(altitude));
         const float required=region.radius;
         region.radius=moverRadiusBand(required,band);
-        const auto reference=fitMoverWindow(bounds,basis,0,4096,region);
-        if (previous && previous!=band) {
-            CHECK(required>previous);
-            CHECK(band==2*previous);
-        }
+        CHECK(band>=required);                          // the window always covers the footprint
+        CHECK(band<=required*kStep*(1.0f+1e-4f));       // and is at most one step coarser than exact
+        CHECK(band>=previous);                          // zooming out never refines
         previous=band;
-        // A 90-degree yaw and pan use the same world lattice within this band.
+        // A 90-degree yaw and pan keep the footprint: same texel, same world lattice.
+        const float a=static_cast<float>(altitude);
         const float yawRows[16]{0,1/a,0,0.01f, -1/a,0,0,0.02f, 0,0,0,0.5f, 0,0,0,1};
         auto rotated=moverGroundFootprint(yawRows,0,5000,{0.02f*a,-0.01f*a,0});
+        const float wanted=rotated.radius;
         rotated.radius=moverRadiusBand(rotated.radius,band);
+        CHECK(band==previous);
+        CHECK(rotated.radius>=wanted);
+        const auto reference=fitMoverWindow(bounds,basis,0,4096,region);
         const auto window=fitMoverWindow(bounds,basis,0,4096,rotated);
         REQUIRE(window.texelWorld==reference.texelWorld);
         for (int axis=0;axis<2;++axis) {
@@ -156,12 +164,34 @@ TEST_CASE("mover fit: footprint zoom bands keep world texel phase across yaw and
         CHECK(window.dMin==reference.dMin); CHECK(window.dMax==reference.dMax);
     }
     for (int radius=3000;radius>=300;radius-=10) {
-        const float old=band;
-        moverRadiusBand(static_cast<float>(radius),band);
-        if (band!=old) {
-            CHECK(radius<old*0.5f*0.85f);
-            CHECK(moverRadiusBand(static_cast<float>(radius)*1.05f,band)==band);
-        }
+        const float old=band, r=static_cast<float>(radius);
+        CHECK(moverRadiusBand(r,band)>=r);
+        CHECK(band<=r*kStep*(1.0f+1e-4f));
+        CHECK(band<=old);                               // zooming in never coarsens
+        CHECK(moverRadiusBand(r*(1.0f+1e-4f),band)==band);   // and a float-rounding jitter does not rescale the texel
+    }
+    CHECK(moverRadiusBand(1.0f,band)>=4.0f);
+}
+
+TEST_CASE("mover fit: high keeps a 10 cm gameplay texel and caster bounds never change XY density") {
+    const auto basis=lightBasis(normalized({1,1,1}));
+    const int side=qualityForLevel(2).mapSide;
+    CHECK(side==4096);                                 // the raster mover map is the non-RT fallback: no 16384 brute force
+    CHECK(qualityForLevel(1).mapSide==4096);
+    float band=0;
+    const MoverSphere region{{0,0,0},moverRadiusBand(800,band)};
+    float texel=0;
+    // Conservative stock/imported bounds must affect depth, never XY density.
+    for (float radius : {25.0f,100.0f,1000.0f}) {
+        const std::array casters{MoverSphere{{0,0,50},radius}};
+        const auto w=fitMoverWindow(casters,basis,0,side,region);
+        CHECK(w.texelWorld*0.2f<=0.10f);               // 800 wu gameplay footprint: (2*800*1.022+16)/4096 = 0.408 wu = 8.2 cm (a 1024 band gave 10.1 cm)
+        if (texel) CHECK(w.texelWorld==texel);
+        texel=w.texelWorld;
+        const auto panned=fitMoverWindow(casters,basis,0,side,{{1,2,0},region.radius});
+        CHECK(panned.texelWorld==texel);
+        CHECK((panned.lx0-w.lx0)/texel==doctest::Approx(std::round((panned.lx0-w.lx0)/texel)).epsilon(0.001));
+        CHECK((panned.ly0-w.ly0)/texel==doctest::Approx(std::round((panned.ly0-w.ly0)/texel)).epsilon(0.001));
     }
 }
 
