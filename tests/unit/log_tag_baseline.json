@@ -5631,16 +5631,6 @@
    "ver": -1,
    "stream": "stdout",
    "keys": [
-    "frame",
-    "terrainNodes"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "LOADRACE",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
     "name",
     "apprNum",
     "mechType",
