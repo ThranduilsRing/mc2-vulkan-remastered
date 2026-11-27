@@ -10,6 +10,7 @@
 #include "../../RenderCore/TextureService.h"
 #include "mc2fmt.h"
 #include "gos_render.h"
+#include "diagnostic_trace.h"
 #include "gos_screenshot.h"
 #include "gos_visual_capture.h"
 #include "render_backend_select.h"
@@ -279,10 +280,10 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
             {
                 static unsigned long s_skipped = 0;
                 if (gos_WindowInBackground()) {
-                    if (s_skipped++ == 0) std::fprintf(stderr, "[PRESENT_WAIT] window in background: presents skipped\n");
+                    if (s_skipped++ == 0 && mc2_diag::tagRequested("PRESENT_WAIT")) std::fprintf(stderr, "[PRESENT_WAIT] window in background: presents skipped\n");
                     pdw = pdh = 0;
                 } else if (s_skipped) {
-                    std::fprintf(stderr, "[PRESENT_WAIT] window restored after %lu skipped presents\n", s_skipped);
+                    if (mc2_diag::tagRequested("PRESENT_WAIT")) std::fprintf(stderr, "[PRESENT_WAIT] window restored after %lu skipped presents\n", s_skipped);
                     s_skipped = 0;
                 }
             }
