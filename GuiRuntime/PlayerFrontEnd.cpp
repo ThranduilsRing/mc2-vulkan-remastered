@@ -871,7 +871,19 @@ int restartIfRequested(int argc, char** argv) {
     std::string command = GetCommandLineA();
     // A player's relaunch keeps the parent's priority (NORMAL); a harness parent started below normal stays below normal.
     const DWORD priority = relaunchPriorityClass(GetPriorityClass(GetCurrentProcess()), NORMAL_PRIORITY_CLASS);
-    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, priority, nullptr, nullptr, &si, &pi)) return 1;
+    // A harness reading this process's stdout/stderr pipe keeps reading the child: pass the standard handles on (a player's launch has none).
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
+    const bool pipes = out && out != INVALID_HANDLE_VALUE && GetFileType(out) == FILE_TYPE_PIPE;
+    if (pipes) {
+        SetHandleInformation(out, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        if (err && err != INVALID_HANDLE_VALUE) SetHandleInformation(err, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        si.dwFlags |= STARTF_USESTDHANDLES;
+        si.hStdOutput = out;
+        si.hStdError = err && err != INVALID_HANDLE_VALUE ? err : out;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    }
+    input::scriptCheckpointForRelaunch();   // a scripted child continues the input script where this process stopped
+    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, pipes ? TRUE : FALSE, priority, nullptr, nullptr, &si, &pi)) return 1;
     if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[CAMPAIGN_PICKER] relaunch child pid=%lu priority_class=0x%lx\n", static_cast<unsigned long>(pi.dwProcessId), static_cast<unsigned long>(priority));
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);

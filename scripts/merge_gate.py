@@ -260,7 +260,7 @@ def aux_device():
 
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
-DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "video-decode": 250,
+DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
                          "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191}
 
 
@@ -760,6 +760,11 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         # What a player does: scripted menu input (MC2_INPUT_SCRIPT) -> New Campaign mission 1 past the first comm video, and Load Game.
         # Real video decode and the real front end; every other smoke boots --mission under SmokeMode and skips both.
         ("player-path", [py, "scripts/run_player_path.py", "--install", install, "--out", str(proof / "player-path")], {}),
+        # The owner's first minutes, every merge (1127c passed the gate and still hung): cold start -> game rules/mods ACCEPT (relaunch) ->
+        # campaign -> purchase screen -> mech bay -> mission with the owner's mods -> alt-tab x3 -> save/load -> quit. Needs the owner's mod set in
+        # the gate install (docs/merge-queue-v2.md); FAILS on a MAIN_STALL, an unclean exit, a crash bundle, a blank screen or a frame over 250 ms.
+        ("playpath", [py, "scripts/run_player_path.py", "--install", install, "--scenario-dir", "tests/player_path_mods", "--scenario", "playpath",
+                      "--env", "MC2_LAUNCHER_ENV_JSON=1", "--out", str(proof / "playpath")], {}),
         # Real comm-video decode with the sim overlap worker ON (smoke mode skips the movie): red on a SIM_OVERLAP violation or no decode.
         ("video-decode", [py, "scripts/video_decode_smoke.py", "--exe", install + "/mc2.exe", "--out", str(proof / "video-decode")], {}),
     ]
