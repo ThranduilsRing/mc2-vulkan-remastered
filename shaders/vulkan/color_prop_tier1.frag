@@ -254,7 +254,10 @@ void main() {
 
         // GL DEFAULT PROP MODEL (static_prop.frag:346): tex_color * v_argb, where v_argb
         // is the VERTEX-BAKED lit color (base_light seed + ambient + sun*NdotL). NOT PBR.
-        rgb = albedo * max(vArgb, vec3(0.2 * uEnv.nightState.z));   // night floor: buildings and pads read instead of going pitch black
+        // Night lift: buildings and pads read instead of going pitch black. The lift fades out by twice its own size
+        // (smoothly, not a flat max floor), so the dark sides keep their gradient and the form they had.
+        vec3 nightLift = vec3(0.2 * uEnv.nightState.z);
+        rgb = albedo * (vArgb + nightLift * (vec3(1.0) - smoothstep(vec3(0.0), 2.0 * nightLift + 1e-5, vArgb)));
         // A packet GL alpha-tests although its type sits in the alpha-OFF group (its texture's alpha flag is set after the arrays
         // were built, e.g. the hex lattice props): GL's dither discard, its alpha-test light floor and its alpha-test shadow class.
         if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) {
