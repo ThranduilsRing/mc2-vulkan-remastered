@@ -403,6 +403,27 @@ void Build() {
         }
     }
 
+    // Water is one surface trimmed by the terrain depth test: a quad next to a wet quad stays eligible, so the cull never turns a
+    // coastline or river edge into a stair of dropped tiles (the depth test draws the real edge).
+    {
+        const long side1 = mapSide - 1;
+        std::vector<uint8_t> wet(g_recipes.size(), 0);
+        for (size_t i = 0; i < g_recipes.size(); ++i) {
+            const WaterRecipe& r = g_recipes[i];
+            wet[i] = ((r.flags & kFlagBitVisualWet) || (r.waterBits & 0x01010101u) ||
+                      std::min({r.v0e, r.v1e, r.v2e, r.v3e}) < Terrain::waterElevation) ? 1 : 0;
+        }
+        for (long y = 0; y < side1; ++y) for (long x = 0; x < side1; ++x) {
+            if (wet[static_cast<size_t>(y * side1 + x)]) continue;
+            bool nearWet = false;
+            for (long dy = -1; dy <= 1 && !nearWet; ++dy) for (long dx = -1; dx <= 1; ++dx) {
+                const long nx = x + dx, ny = y + dy;
+                if (nx >= 0 && ny >= 0 && nx < side1 && ny < side1 && wet[static_cast<size_t>(ny * side1 + nx)]) { nearWet = true; break; }
+            }
+            if (nearWet) g_recipes[static_cast<size_t>(y * side1 + x)].flags |= kFlagBitVisualWet;
+        }
+    }
+
     g_ready = true;
 
     // [WATER_MAT v1] positive-marker probe (env MC2_WATER_MATERIAL_PROBE; SEPARATE

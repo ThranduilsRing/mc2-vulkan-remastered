@@ -175,6 +175,9 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext();
     if(!ctx.valid() || w<=0 || h<=0) return 0;
     auto& slot=ctx.islandSlot(mc2vk::IslandSlot::Water);
+    // Every mission load prewarms water. The parked island still holds the previous mission's recipe table, native producer capacity,
+    // chunk eligibility and shore bake (recipeUploaded / native->ready() short-circuit), so a later mission drew with stale state.
+    if(slot) ctx.retireIsland(mc2vk::IslandSlot::Water);
     if(!slot) {
         MC2_LOAD_SCOPE("water.init");
         auto fresh=std::make_unique<WaterIsland>();
@@ -187,6 +190,7 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     if(!s->native) s->native=std::make_unique<mc2vk::NativeProducers>();
     if (![&] { MC2_LOAD_SCOPE("water.pipelines"); return s->native->prewarmPipelines(ctx); }()) return 0;
     if (![&] { MC2_LOAD_SCOPE("water.native"); return prepareNative(s, ctx); }()) return 0;
+    vlog("[VK_WATER_MISSION v1] recipes=%u cpu_recipes=%u", g_health.recipeCount, WaterStream::GetRecipeCount());
     if (![&] { MC2_LOAD_SCOPE("water.planarProps"); return mc2::waterplanar::prewarmProps(s->planarProps, w, h); }()) return 0;
     // The live planar terrain island is otherwise created inside the first drawn frame; its lazy creation stays the fallback.
     if (s->mapHasWater && reflect_live_active()) {
