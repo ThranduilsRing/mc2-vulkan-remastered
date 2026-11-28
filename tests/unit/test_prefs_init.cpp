@@ -83,4 +83,14 @@ TEST_CASE("fresh install ships non-weapon effects ON even from the minprefs fall
 	CHECK(d.get("orgprefs.cfg") == want);
 }
 
+TEST_CASE("an existing options.cfg keeps the owner's UseNonWeaponEffects value") {
+	Dir d;
+	const std::string owner = "b UseNonWeaponEffects = false\r\nb AsyncMouse = FALSE\r\n";
+	d.put("options.cfg", owner);
+	d.put("orgprefs.cfg", owner);
+	CHECK_FALSE(mc2::prefs::initPreferences(d.p));
+	CHECK(d.get("options.cfg") == owner);
+	CHECK(d.get("orgprefs.cfg") == owner);
+}
+
 }
