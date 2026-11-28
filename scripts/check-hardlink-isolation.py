@@ -156,6 +156,7 @@ VERDICT_EXIT = {
 MUTATED_ROOTS = (
     "", "shaders", "shaders_vk", "tools", "3rdparty/smaa", "3rdparty/cmaa2",
     "mods/mc2-industrial-kit", "mods/mc2-vehicle-kit", "mods/core_unlocks",
+    "mods/magic-ballistic-weapons", "mods/magic-gamesys-tweaks",   # shipped by example_mods_payload on every deploy
     "mods/sample_equipment", "mods/sample_bad_mod",
     "mods/sample_new_variant", "mods/sample_variant",
     "data/defs", "data/kit", "data/model_overrides",
@@ -169,6 +170,7 @@ MUTATED_ROOTS = (
 MUTATED_FILES = (
     "scripts/console_child.py", "scripts/smoke_lib/child_registry.py",
     "data/terrain_materials.json", "data/visual_tuning.json", "data/missions/mc2_13.biome.fit",
+    "data/missions/mc2_03.beauty/tree_decorations.json",
     "data/tgl/spotlight.ini", "data/tgl/marblecliff.ini", "data/tgl/MarbleCliffGLB.glb",
     # stock-tree-upscale: deploy-cooked 1024 sidecars beside the stock 128 TGAs (deploy_payload.tree_upscale_payload, pins in
     # data/kit/tree-upscale.json); every deploy may rewrite them, so they are never a shared seed inode.
