@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "utilities.h"
 #include "gameos_resource.hpp"
+#include "../../code/unit_name_slot.h"
 #include "utils/mc2log.h"
 
 #include <algorithm>
@@ -299,4 +300,25 @@ TEST_CASE("resource_strings/owning cLoadString preserves bounded rejection")
     CHECK(cLoadString(42, 5).empty());
     CHECK(fixture.diagnostics() ==
         "[RESOURCE_STRING v1] event=too_long id=42 source_length=5 capacity=5 copied=0\n");
+}
+
+TEST_CASE("resource_strings/slotOrFallback keeps only a name-like slot or one that already names the fallback")
+{
+    const std::string paragraph = "Long range missiles carry a heavy warhead and lock on from beyond the line of sight of most targets.";
+    {
+        Fixture fixture("Atlas");
+        CHECK(mc2::names::slotOrFallback(5, "Monster") == 5);
+    }
+    {
+        Fixture fixture(paragraph.c_str());
+        const int id = mc2::names::slotOrFallback(34212, "Monster");
+        CHECK(id != 34212);
+        CHECK(cLoadString(static_cast<unsigned int>(id)) == "Monster");
+        CHECK(mc2::names::slotOrFallback(34212, paragraph) == 34212);
+        CHECK(mc2::names::slotOrFallback(34212, "") == 34212);
+    }
+    {
+        Fixture fixture("undefined");
+        CHECK(mc2::names::slotOrFallback(7, "Monster") == mc2::names::slotOrFallback(34212, "Monster"));
+    }
 }

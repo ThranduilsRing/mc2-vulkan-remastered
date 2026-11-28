@@ -92,7 +92,9 @@ std::string mc2::names::resource(long id)
 
 int mc2::names::slotOrFallback(int slot, std::string_view fallback)
 {
-    if (slot > 0 && !mc2::names::resource(slot).empty())
+    // A slot shared with another mod's paragraph (34212, an ammunition description) is no name.
+    const std::string text = slot > 0 ? mc2::names::resource(slot) : std::string();
+    if (!text.empty() && (mc2::names::nameLike(text) || text == fallback))
         return slot;
     if (!mc2::names::usable(fallback))
         return slot;
