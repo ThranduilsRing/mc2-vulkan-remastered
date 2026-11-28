@@ -960,3 +960,6 @@ static void PrintRenderer(SDL_RendererInfo * info)
 
 
 }; // namespace graphics
+
+// The mission editor owns a visible child window and always presents (gos_render.cpp's background-present skip is the game's).
+bool gos_WindowInBackground() { return false; }
