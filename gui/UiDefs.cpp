@@ -938,11 +938,11 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
                     e.uvY = savedUvY;
                     drawUiRectElement(scaledRect(e.rect, xOffset, yOffset, s), e.borderColor, false);
                     renderTextElement(e, xOffset, yOffset, textCol, s);
-                    // Legacy data.outlineText: a hollow rect around the text rect in
-                    // the current state's text colour (the blue/orange box the OG
-                    // draws around the label).  Converter dropped this, so buttons
-                    // came out with no outline; borderColorArgb is 0 on these.
-                    if (e.textOutline) {
+                    // Legacy data.outlineText (a hollow rect around the label): a button WITHOUT art is
+                    // that box (BUY +5 T, price box), so it keeps it. On a button WITH art the rect lands
+                    // as a thin stray line inside the art's dark box, so it is not drawn
+                    // (owner 11-28: quit dialog, bay BACK / NEXT / ADD / REMOVE).
+                    if (e.textOutline && e.texturePath.empty()) {
                         const Rect& tr = e.hasTextRect ? e.textRect : e.rect;
                         drawUiRectElement(scaledRect(tr, xOffset, yOffset, s), textCol, false);
                     }

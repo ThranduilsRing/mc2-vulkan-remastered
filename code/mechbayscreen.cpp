@@ -6,6 +6,7 @@ MechBayScreen.cpp			: Implementation of the MechBayScreen component.
 \*************************************************************************************************/
 
 #include "mechbayscreen_internal.h"
+#include "logistics_blank_rects.h"
 #include <tracy/Tracy.hpp>
 
 
@@ -117,10 +118,12 @@ void MechBayScreen::init(FitIniFile* file)
 	// The difficulty line sits in the empty strip of the bottom bar between BACK and NEXT, in the style of an existing bay label.
 	difficultyText = textObjects[11];
 	const aButton* back = getButton( MB_MSG_PREV );
-	difficultyText.moveTo( back->globalX() + static_cast<long>(back->width()) + 14, back->globalY() + 12 );
-	difficultyText.resize( 440, 18 );
+	(void)back;
+	difficultyText.moveTo( 346, 196 );	// owner layout 11-28: the line sits under the team-weight panel
+	difficultyText.resize( 188, 20 );
 	file->readIdLong( "RayCenterX", weightCenterX );
 	file->readIdLong( "RayCenterY", weightCenterY );
+	weightCenterY = static_cast<long>( weightGroupY( static_cast<float>( weightCenterY ) ) + .5f );
 	file->readIdLong( "RayStartColor ", weightStartColor );
 	file->readIdLong( "RayEndColor ", weightEndColor );
 
@@ -336,6 +339,8 @@ void MechBayScreen::render(int xOffset, int yOffset)
 
 
 
+
+	mc2::logistics_blank::blankRects( mc2::logistics_blank::kBay, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( pDragMech )
 		dragIcon.render();

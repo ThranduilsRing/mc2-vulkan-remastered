@@ -9,6 +9,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 \*************************************************************************************************/
 
 #include"mechlabscreen.h"
+#include "logistics_blank_rects.h"
 #include <array>
 #include <string>
 #include <string_view>
@@ -1298,6 +1299,9 @@ void MechLabScreen::render(int xOffset, int yOffset)
 			static_cast<int>(16.f * tbSy), 0, "");
 	}
 
+
+	if ( locOn )
+		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( bSaveDlg )
 	{
