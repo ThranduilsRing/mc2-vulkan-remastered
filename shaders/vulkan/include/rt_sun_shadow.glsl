@@ -17,6 +17,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=8) uniform sampler2DArray sunAlphaOn0;
 layout(set=MC2_SUN_TLAS_SET, binding=9) uniform sampler2DArray sunAlphaOn1;
 layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
+layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers only, rebuilt per frame
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
 vec2 sunVertexUv(uint v) {
     return vec2(SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u], SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u + 1u]);
@@ -35,14 +36,18 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
     vec2 uv = sunVertexUv(sunUvIndex[i]) * (1.0 - bary.x - bary.y) + sunVertexUv(sunUvIndex[i + 1u]) * bary.x + sunVertexUv(sunUvIndex[i + 2u]) * bary.y;
     return sunAlphaAt(m.albedoLayer, fract(uv) * vec2(m.uvScaleX, m.uvScaleY), (m.flags & 1u) != 0u) >= m.alphaCut;   // kMatAlphaOn
 }
+// A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
+#define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
+// Static props (mask 0x04, the static TLAS) then movers (mask 0x02, the small per-frame TLAS): the union of the two is the one merged-TLAS ray.
 float rtPropSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {
     if (sunShadowFloor(0.4) >= 0.999 || dot(N, sun) <= 0.0) return 1.0;
+    const vec3 o = worldPos + N * 0.5, d = normalize(sun);
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT,
-        0x06, worldPos + N * 0.5, 0.5, normalize(sun), 512.0);
-    while (rayQueryProceedEXT(query))
-        if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)),
-                           uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
-            rayQueryConfirmIntersectionEXT(query);
-    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04, o, 0.5, d, 512.0);
+    SUN_QUERY_OCCLUDED(query)
+    if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+    rayQueryEXT movers;
+    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02, o, 0.5, d, 512.0);
+    SUN_QUERY_OCCLUDED(movers)
+    return rayQueryGetIntersectionTypeEXT(movers, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
 }

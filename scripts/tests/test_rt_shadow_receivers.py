@@ -24,7 +24,9 @@ def test_ground_receivers_keep_rt_and_mover_terms():
 
 def test_sun_ray_traces_props_and_movers():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
-    assert "0x06, worldPos" in text   # kMaskSunTrace = kMaskSunProp | kMaskMover
+    # kMaskSunTrace = kMaskSunProp | kMaskMover: the static TLAS traces the props (0x04), the per-frame mover TLAS the movers (0x02)
+    assert "sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04" in text
+    assert "sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02" in text
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 
 
