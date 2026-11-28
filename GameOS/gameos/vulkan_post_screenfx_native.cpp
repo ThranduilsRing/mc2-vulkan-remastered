@@ -764,7 +764,7 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     p.enableShadows = hasStaticShadow ? 1 : 0;
     p.debugMode = 0;
     const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
-    const bool useSun = sunTlas && s->sunPipe;
+    const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(frame.sunSet);
     if (useSun) frame.sunSet.writeTlas(s->device, 0, sunTlas);
     void* m = nullptr;
     if ((m = frame.shadowUbo.map()) != nullptr) {

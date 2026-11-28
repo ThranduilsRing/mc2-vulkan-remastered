@@ -188,6 +188,29 @@ TEST_CASE("static caster set: identical registration cancels a change and map re
     CHECK_FALSE(set.hasEvents());
 }
 
+TEST_CASE("static caster set: a settled prop re-registered with a small placement wobble stays static; a real move demotes") {
+    RecipeFeed feed;
+    feed.add(1, 10);
+    feed.add(2, 10);
+    feed.add(3, 10);
+    recipes[2][0].modelMatrix[3] = 0.5f;    // wobble
+    recipes[3][0].modelMatrix[3] = 40.0f;   // moved
+    int owner = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild();
+    set.add({&owner, 10, 1});
+    set.endRebuild();
+    set.settleLoadSnapshot();
+    set.ownerInvalidated(&owner, 1);
+    set.ownerRegistered(&owner, 2);
+    CHECK_FALSE(set.hasEvents());
+    CHECK(set.entries()[0].recipeIndex == 2);
+    set.ownerInvalidated(&owner, 2);
+    set.ownerRegistered(&owner, 3);
+    REQUIRE(set.hasEvents());
+    CHECK(set.takeEvents()[0].moverDemotion);
+}
+
 TEST_CASE("static caster set: pending removals follow gameplay handles") {
     RecipeFeed feed;
     feed.add(1, 30);

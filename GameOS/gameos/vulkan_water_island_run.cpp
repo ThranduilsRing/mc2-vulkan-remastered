@@ -2,6 +2,7 @@
 // VK water island: mc2_vk_water_island_run: the per-frame feed staging, draw and fence handling.
 // Declared in the class headers; shared names in vulkan_water_island_internal.h.
 #include "vulkan_water_island_internal.h"
+#include "vk_rt_scene.h"
 #include "load_scope.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -661,7 +662,17 @@ extern "C" int mc2_vk_water_island_run(
             vlog("WATER_MODULE selected=%s uploaded_visual_eligible=%d", earlyWater ? "early" : "standard", static_cast<int>(earlyWater));
             lastEarlyWater = static_cast<int>(earlyWater);
         }
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, earlyWater ? s->pipeEarly.get() : s->pipe.get());
+        VkPipeline shadePipe = earlyWater ? s->pipeEarly.get() : s->pipe.get();
+        VkDescriptorSet sunSet = VK_NULL_HANDLE;
+        if (s->sunReady) {
+            const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
+            if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par])) {
+                s->sunSets[par].writeTlas(s->device, 0, sunTlas);
+                sunSet = s->sunSets[par].set();
+                shadePipe = earlyWater ? s->pipeEarlySun.get() : s->pipeSun.get();
+            }
+        }
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
         if (profileMode >= 0) {
             vkCmdBeginQuery(cb, s->profileStats.get(), par, 0);
             vkCmdBeginQuery(cb, s->profileSamples.get(), par, VK_QUERY_CONTROL_PRECISE_BIT);
@@ -669,6 +680,7 @@ extern "C" int mc2_vk_water_island_run(
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &s->set[par], 2, uboOffsets);
         const auto groundSet = s->groundLighting.set(par);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 1, 1, &groundSet, 4, ground->offsets.data());
+        if (sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 2, 1, &sunSet, 0, nullptr);
         if (gos_GetWaterFsDebugMode() == 10 || gos_GetWaterFsDebugMode() == 11) {
             for (const auto& pipeline : s->debugWater) {
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.get());
@@ -678,7 +690,7 @@ extern "C" int mc2_vk_water_island_run(
             if (mc2::options::current().shorelineLook == 1) {
                 mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->absorption.get());
                 vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
-                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, earlyWater ? s->pipeEarly.get() : s->pipe.get());
+                mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, shadePipe);
             }
             mc2::battlebench::add(mc2::battlebench::DrawWater), vkCmdDrawIndirect(cb, s->native->drawArgs(par), 0, 1, 16);
         }

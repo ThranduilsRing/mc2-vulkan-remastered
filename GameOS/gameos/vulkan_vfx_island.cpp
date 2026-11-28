@@ -58,6 +58,8 @@
 #include "vk_vegetation_state.h"
 #include "gos_vegetation.h"
 #include "vk_vegetation_ground.h"
+#include "vk_rt_descriptors.h"
+#include "vk_rt_scene.h"
 
 #include <tracy/Tracy.hpp>   // VK-ISLAND-TRACY-1: per-frame CPU attribution zones
 
@@ -194,6 +196,11 @@ struct VfxIsland : mc2vk::IslandState {
     mc2vk::OwnedPipeline vegetationPipe;
     mc2vk::OwnedPipeline vegetationDepthPipe;   // depth pre-pass of the same draw (vfx_vegetation.frag kDepthOnly)
     mc2vk::OwnedPipeline vegetationFringePipe;
+    // RT prop sun shadow variants of the two shading pipelines (set 4 = TLAS); null without ray query
+    mc2vk::OwnedShaderModule vegShadeSunFrag;
+    mc2vk::OwnedPipeline vegetationSunPipe, vegetationSunFringePipe;
+    mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
+    bool sunReady = false;
     mc2vk::OwnedShaderModule vegVert;        // vfx_vegetation.vert: reads the GPU cull's survivor list
     mc2vk::OwnedPipelineLayout vegLayout;    // set 0 ring, set 1 atlas page, set 2 the vegetation state's draw set
     mc2vk::OwnedPipeline oneOnePipe;  // GL OneOne: (ONE, ONE), alpha ignored
@@ -326,7 +333,7 @@ std::optional<VkDescriptorSet> get_page(VfxIsland* s,uint32_t handle,uint32_t pa
 // VfxDrawGroup::additive values (LOCKSTEP with ADDITIVE_* in shaders/vulkan/vfx_particle.vert).
 inline constexpr uint32_t VFX_ADD_ALPHA = 0, VFX_ADD_SRC_ALPHA = 1, VFX_ADD_ONE_ONE = 2;
 
-mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bool oneOne = false, bool vegetation = false, unsigned tubeMode = 0, bool indexed = false, bool depthOnly = false, bool fringe = false) {
+mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bool oneOne = false, bool vegetation = false, unsigned tubeMode = 0, bool indexed = false, bool depthOnly = false, bool fringe = false, bool sunShadow = false) {
     VkPipelineVertexInputStateCreateInfo vin{};
     vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;  // procedural
     VkPipelineInputAssemblyStateCreateInfo ia{};
@@ -383,7 +390,7 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
     stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = vegetation ? s->vegVert.get() : s->vert.get(); stages[0].pName = "main";
     stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = vegetation ? (depthOnly ? s->vegFrag.get() : s->vegShadeFrag.get()) : s->frag.get(); stages[1].pName = "main";
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = vegetation ? (depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()) : s->frag.get(); stages[1].pName = "main";
     if (indexed) { stages[0].module = s->indexedVert.get(); stages[1].module = s->indexedFrag.get(); }
     const VkBool32 vegetationModes[]{depthOnly ? VK_TRUE : VK_FALSE, fringe ? VK_TRUE : VK_FALSE};
     const VkSpecializationMapEntry vegetationEntries[]{{0, 0, sizeof(VkBool32)}, {1, sizeof(VkBool32), sizeof(VkBool32)}};
@@ -539,16 +546,31 @@ bool init_island(VfxIsland* s, int w, int h) {
             if (!veg.ensureDrawLayout(ctx)) { setFallback("vegetation_draw_layout_failed"); return false; }
             s->vegVert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_vegetation.vert.spv"));
             if (!s->vegVert) { setFallback("spv_load_failed"); return false; }
-            const VkDescriptorSetLayout vegHandles[4] = { s->dsl.get(), s->spriteDsl.get(), veg.drawLayout(), s->groundLighting.layout() };
+            VkDescriptorSetLayout vegHandles[5] = { s->dsl.get(), s->spriteDsl.get(), veg.drawLayout(), s->groundLighting.layout(), VK_NULL_HANDLE };
+            if (ctx.rt().rayQuery && vegetationProps.limits.maxBoundDescriptorSets >= 5) {
+                s->sunReady = true;
+                for (auto& sunSet : s->sunSets)
+                    if (!sunSet.create(ctx, mc2vk::rt::kSunShadowBindings, 0, VK_SHADER_STAGE_FRAGMENT_BIT)) s->sunReady = false;
+                if (s->sunReady) {
+                    vegHandles[4] = s->sunSets[0].setLayout();
+                    s->vegShadeSunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "vfx_vegetation_shade_rt.frag.spv"));
+                    if (!s->vegShadeSunFrag) return false;
+                }
+            }
             VkPipelineLayoutCreateInfo vlci{};
             vlci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-            vlci.setLayoutCount = 4; vlci.pSetLayouts = vegHandles;
+            vlci.setLayoutCount = s->sunReady ? 5u : 4u; vlci.pSetLayouts = vegHandles;
             if (!mc2vk::create(s->vegLayout, s->device, [&](VkPipelineLayout* o) { return vkCreatePipelineLayout(s->device, &vlci, nullptr, o); })) { vlog("vkCreatePipelineLayout(vegetation) failed."); return false; }
         }
         if (GosVegetation::isEnabled()) {
             s->vegetationPipe = make_pipeline(s, w, h, false, false, true);
             s->vegetationDepthPipe = make_pipeline(s, w, h, false, false, true, 0, false, true);
             s->vegetationFringePipe = make_pipeline(s, w, h, false, false, true, 0, false, false, true);
+            if (s->sunReady) {
+                s->vegetationSunPipe = make_pipeline(s, w, h, false, false, true, 0, false, false, false, true);
+                s->vegetationSunFringePipe = make_pipeline(s, w, h, false, false, true, 0, false, false, true, true);
+                if (!s->vegetationSunPipe || !s->vegetationSunFringePipe) { setFallback("pipeline_create_failed"); return false; }
+            }
         }
         s->alphaPipe = make_pipeline(s, w, h, /*additive=*/false);
         s->addPipe   = make_pipeline(s, w, h, /*additive=*/true);
@@ -1047,12 +1069,19 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
             MC2_VK_GPU_SCOPE(depthScope, cb, "VKIsl.Vegetation.Depth");
             veg->drawIndirect(cb, vegPar);
         }
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegetationPipe.get());   // shading pass; the bound sets stay valid (same layout)
+        auto sunTlas = s->sunReady ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
+        if (sunTlas && !mc2vk::rt::scene::writeSunCutouts(s->sunSets[vegPar])) sunTlas = VK_NULL_HANDLE;
+        if (sunTlas) {
+            s->sunSets[vegPar].writeTlas(s->device, 0, sunTlas);
+            const VkDescriptorSet sunSet = s->sunSets[vegPar].set();
+            vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegLayout.get(), 4, 1, &sunSet, 0, nullptr);
+        }
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->vegetationSunPipe : s->vegetationPipe).get());   // shading pass; the bound sets stay valid (same layout)
         {
             MC2_VK_GPU_SCOPE(shadeScope, cb, "VKIsl.Vegetation.Shade");
             veg->drawIndirect(cb, vegPar);
         }
-        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->vegetationFringePipe.get());
+        mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (sunTlas ? s->vegetationSunFringePipe : s->vegetationFringePipe).get());
         veg->drawIndirect(cb, vegPar);
         mc2vk::dynrender::end(slotCtx, cb);
         gpuScope.end();
