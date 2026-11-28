@@ -2412,7 +2412,11 @@ bool EnginePresentVk::prewarmPipelines() {
     nativeCompositeArmed_ = armed;
     presentImageVkOwned_ = owned;
     health_.composite_vk_frames = composites;
-    if (!recorded || !submitted) return false;
+    if (!recorded || !submitted) {
+        health_.fallback_reason = std::string("prewarm: load composite ") + (recorded ? "submit" : "record") + " failed";
+        plog("prewarmPipelines failed: load composite recorded=%d submitted=%d", static_cast<int>(recorded), static_cast<int>(submitted));
+        return false;
+    }
     auto pendingHud = std::move(s.pendingHudDraws);
     // Degenerate off-screen triangles exercise the HUD's color and descriptor
     // paths without changing any pixels or borrowing a live UI texture identity.
