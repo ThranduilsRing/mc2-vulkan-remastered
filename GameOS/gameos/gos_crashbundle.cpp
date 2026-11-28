@@ -26,6 +26,7 @@
 #include "build_identity.h"  // Stable build identity declarations
 #include "mc2fmt.h"
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -41,6 +42,7 @@ void crashbundle_content_image(std::string_view, const void*, size_t) {}
 void crashbundle_mod(std::string_view, int) {}
 void crashbundle_save_point(std::string_view, std::string_view) {}
 extern "C" void crashbundle_device_lost(void) {}
+void crashbundle_note_vk(std::string_view, std::string_view) {}
 void crashbundle_fatal(std::string_view) {}
 void crashbundle_session_open() {}
 void crashbundle_session_close() {}
@@ -290,6 +292,45 @@ static void write_profile_json(void)
 }
 
 // ---------------------------------------------------------------------------
+// Last Vulkan state: flushed to debug_state/session_<pid>.vk on each change, so a session that dies with no handler still leaves the last
+// present result / allocation failure / device-lost flag for the next launch's report. The filter reads the static snapshot, no locks or allocation.
+// ---------------------------------------------------------------------------
+static char g_vkStateText[768];
+static std::mutex g_vkStateMutex;
+static bool g_vkStateClosed = false;
+static bool g_sentinelOpen = false;   // the frame-loop session is open (see the session sentinel below)
+
+static std::filesystem::path vk_state_path()
+{
+    return std::filesystem::path(g_cfg.exe_dir) / "debug_state" / ("session_" + std::to_string(GetCurrentProcessId()) + ".vk");
+}
+
+static mc2::crash::VkLastState g_vkState;
+
+// Caller holds g_vkStateMutex. Notes made before the session opens reach the file when it does.
+static void flush_vk_state()
+{
+    if (!g_cfg.initialized || g_vkStateClosed || !g_sentinelOpen) return;
+    try {
+        const std::string text = mc2::crash::formatVkState(g_vkState);
+        if (FILE* f = _wfopen(vk_state_path().c_str(), L"wb")) { fwrite(text.data(), 1, text.size(), f); fclose(f); }
+    } catch (...) {}
+}
+
+void crashbundle_note_vk(std::string_view key, std::string_view value)
+{
+    std::lock_guard<std::mutex> lock(g_vkStateMutex);
+    try {
+        if (!mc2::crash::setVkState(g_vkState, key, value.substr(0, 200))) return;
+        const std::string text = mc2::crash::formatVkState(g_vkState);
+        const size_t n = (std::min)(text.size(), sizeof g_vkStateText - 1);
+        memcpy(g_vkStateText, text.data(), n);
+        g_vkStateText[n] = '\0';
+        flush_vk_state();
+    } catch (...) {}
+}
+
+// ---------------------------------------------------------------------------
 // Stack walk into a stack buffer (produces the crash.txt body)
 // ---------------------------------------------------------------------------
 static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
@@ -321,6 +362,7 @@ static size_t format_crash_txt(EXCEPTION_POINTERS* ep, char* out, size_t cap)
     char mn[256];
     safe_copy_mission_name(mn, sizeof(mn));
     sbuff(out, cap, &pos, "Mission: %s\n", mn);
+    if (g_vkStateText[0]) sbuff(out, cap, &pos, "Last Vulkan state:\n%s", g_vkStateText);
     sbuff(out, cap, &pos, "\nStack:\n");
 
     HANDLE proc = GetCurrentProcess();
@@ -617,7 +659,6 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
 // Session sentinel (crash_session_sentinel.h): no exit without a record
 // ---------------------------------------------------------------------------
 static std::filesystem::path g_sentinel;
-static bool g_sentinelOpen = false;
 
 static uint64_t process_created(HANDLE process)
 {
@@ -658,6 +699,8 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
         const auto s = mc2::crash::parseSentinel(text);
         auto marker = path;
         marker.replace_extension(".stopped");
+        auto vkPath = path;
+        vkPath.replace_extension(".vk");
         bool alive = false;
         uint64_t created = 0;
         if (s) {
@@ -674,14 +717,22 @@ static void record_orphaned_sessions(const std::filesystem::path& dir)
                 stopped.assign(buf, fread(buf, 1, sizeof buf, f));
                 fclose(f);
             }
+            std::string vkState;   // the dead session's last Vulkan state (crashbundle_note_vk)
+            if (FILE* f = _wfopen(vkPath.c_str(), L"rb")) {
+                char buf[768];
+                vkState.assign(buf, fread(buf, 1, sizeof buf, f));
+                fclose(f);
+            }
             const std::string body = "Reason: unclean exit: session pid " + std::to_string(s->pid) +
                 " ended with no exit record and no crash bundle (no handler ran: external kill, stack overflow inside the handler, "
-                "or fast-fail)\nSession build: " + s->build + "\nSee debug_state/diagnostic_trace.jsonl for that pid's last events.";
+                "or fast-fail)\nSession build: " + s->build + "\nSee debug_state/diagnostic_trace.jsonl for that pid's last events." +
+                (vkState.empty() ? std::string() : "\nLast Vulkan state of that session:\n" + vkState);
             if (!mc2::crash::retireOrphanedSentinel(*s, mc2::crash::parseSentinel(stopped),
                     [&] { return write_exit_record(body, nullptr); })) continue;
         }
         std::filesystem::remove(path, ec);
         std::filesystem::remove(marker, ec);
+        std::filesystem::remove(vkPath, ec);
     }
 }
 
@@ -711,6 +762,8 @@ void crashbundle_session_open()
             g_sentinelOpen = fwrite(text.data(), 1, text.size(), f) == text.size();
             fclose(f);
         }
+        std::lock_guard<std::mutex> lock(g_vkStateMutex);
+        flush_vk_state();
     } catch (...) { return; }
     static const bool registered = (std::atexit(session_exit_check), true);
     (void)registered;
@@ -722,6 +775,9 @@ void crashbundle_session_close()
     g_sentinelOpen = false;
     std::error_code ec;
     std::filesystem::remove(g_sentinel, ec);
+    std::lock_guard<std::mutex> lock(g_vkStateMutex);
+    g_vkStateClosed = true;   // the session has its record (clean end or bundle): no later note may leave a stray .vk
+    std::filesystem::remove(vk_state_path(), ec);
 }
 
 void crashbundle_guard_thread_stack()
@@ -811,7 +867,8 @@ extern "C" void crashbundle_device_lost(void)
     if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0) return;
     build_crash_folder();
     char reason[2048];
-    const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\n", mc2::fmt::safe(MC2_BUILD_FP_LITERAL));
+    const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\nLast Vulkan state:\n{}", mc2::fmt::safe(MC2_BUILD_FP_LITERAL),
+                                       mc2::fmt::safe(g_vkStateText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     crashbundle_session_close();
     write_ring_snapshot();

@@ -7,9 +7,9 @@ engine's top-level window by pid, then for --cycles rounds: ShowWindow(SW_SHOWMI
 exits on its own at --duration.
 
 Verdict: PASS when the engine exits 0 after the cycles, and the log has no [PRESENT_THREAD] STALL line and no fatal backend line.
-The tool also counts the recovery lines: `[VK_PRESENT] present failure treated as transient` (the failure handoff) and
-`[VK_PRESENT] deferred init recovered` (the re-init). It reports both counts but requires neither, because a minimize that
-the swapchain rebuild absorbs is a pass too.
+FAIL on any `[VK_PRESENT] present failure treated as transient` (the failure handoff tears the present stack and every island
+down) or `[VK_PRESENT] deferred init recovered`: minimize/restore/resize must be absorbed by the swapchain rebuild. FAIL when
+the sky HDRI is imported more than once (`[VK_SKY] HDRI REAL import`): a resize must keep the 16k HDRI resident.
 
     py -3 tools/window_cycle.py --install G:/mc2-installs/<lane> [--mission mc2_01] [--out G:/mc2-tmp/<lane>/window_cycle]
 """
@@ -35,6 +35,7 @@ SIZES = ((1024, 600), (854, 480), (640, 400))
 
 TRANSIENT = "[VK_PRESENT] present failure treated as transient"
 RECOVERED = "[VK_PRESENT] deferred init recovered"
+SKY_HDRI_IMPORT = "[VK_SKY] HDRI REAL import"
 STALL = re.compile(r"\[PRESENT_THREAD\] STALL")
 FATAL = re.compile(r"fatalBackendFailure|\[RENDER_BACKEND\].*fatal|present worker never started|held >30s", re.I)
 
@@ -83,6 +84,7 @@ def main(argv=None) -> int:
     ap.add_argument("--duration", type=int, default=40, help="engine --duration seconds")
     ap.add_argument("--settle", type=float, default=12.0, help="seconds after the window appears before the first cycle")
     ap.add_argument("--cycles", type=int, default=3)
+    ap.add_argument("--menu", action="store_true", help="stay at the main menu (no mission, no smoke mode); the tool ends the engine after the cycles")
     ap.add_argument("--hold", type=float, default=1.2, help="seconds in each state (minimized, restored, resized)")
     ap.add_argument("--out", default=os.path.join(os.environ.get("TMP", "G:/mc2-tmp"), "window_cycle"))
     args = ap.parse_args(argv)
@@ -112,6 +114,9 @@ def main(argv=None) -> int:
     script.write_text("", encoding="utf-8")
     env["MC2_INPUT_SCRIPT"] = str(script)
     argv_exe = [str(exe), "--profile", "stock", "--mission", args.mission, "--duration", str(args.duration)]
+    if args.menu:
+        argv_exe = [str(exe), "--profile", "stock"]
+        env.pop("MC2_SMOKE_MODE", None)
     # show_window: start restored (offscreen), not minimized, so the first minimize is one this tool makes.
     with open(log_path, "w", encoding="utf-8", errors="replace") as fo:
         proc = nofocus.spawn(argv_exe, show_window=True, cwd=str(install), stdout=fo, stderr=subprocess.STDOUT, env=env)
@@ -141,7 +146,11 @@ def main(argv=None) -> int:
                 time.sleep(args.hold)
                 done += 1
                 print(f"window_cycle: cycle {done} minimize/restore/resize {w}x{h}", flush=True)
+            if args.menu:
+                proc.terminate()   # our own pid; the menu has no --duration exit
             rc = proc.wait(timeout=args.duration + 90)
+            if args.menu:
+                rc = 0
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
@@ -153,9 +162,11 @@ def main(argv=None) -> int:
     transient, recovered = text.count(TRANSIENT), text.count(RECOVERED)
     focus = text.count("cmd=focus lost")
     bundles = text.count("[CRASHBUNDLE]")
-    ok = rc == 0 and done == args.cycles and stalls == 0 and fatals == 0 and bundles == 0 and focus == done
+    hdri = text.count(SKY_HDRI_IMPORT)
+    ok = (rc == 0 and done == args.cycles and stalls == 0 and fatals == 0 and bundles == 0 and focus == done
+          and transient == 0 and recovered == 0 and hdri <= 1)
     print(f"window_cycle: {'PASS' if ok else 'FAIL'} exit={rc} cycles={done}/{args.cycles} focus_lost={focus} stall={stalls} "
-          f"fatal={fatals} crashbundle={bundles} transient={transient} recovered={recovered} log={log_path}")
+          f"fatal={fatals} crashbundle={bundles} transient={transient} recovered={recovered} sky_hdri_imports={hdri} log={log_path}")
     return 0 if ok else 1
 
 

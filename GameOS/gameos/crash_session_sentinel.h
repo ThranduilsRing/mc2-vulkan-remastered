@@ -51,4 +51,22 @@ bool retireOrphanedSentinel(const SessionSentinel& s, const std::optional<Sessio
     return writeRecord();
 }
 
+// The last Vulkan state a session wrote (present result, last allocation failure, device-lost flag); empty fields read "none".
+struct VkLastState {
+    std::string present, alloc, device;
+};
+
+inline std::string formatVkState(const VkLastState& v) {
+    auto f = [](std::string_view s) { return s.empty() ? std::string("none") : std::string(s); };
+    return "present=" + f(v.present) + "\nalloc=" + f(v.alloc) + "\ndevice=" + f(v.device) + "\n";
+}
+
+// Replace one field by key; an unknown key changes nothing. True when the stored value changed (the caller flushes only then).
+inline bool setVkState(VkLastState& v, std::string_view key, std::string_view value) {
+    std::string* field = key == "present" ? &v.present : key == "alloc" ? &v.alloc : key == "device" ? &v.device : nullptr;
+    if (!field || *field == value) return false;
+    field->assign(value);
+    return true;
+}
+
 }  // namespace mc2::crash

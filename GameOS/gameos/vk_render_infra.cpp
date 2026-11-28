@@ -821,6 +821,7 @@ void deviceLost() {
     }
     std::error_code ec; std::filesystem::create_directories("debug_state",ec); crashSnapshot("debug_state");
     mc2::fmt::print_err("[VK_BREADCRUMBS v1] device_lost snapshot=debug_state/gpu_breadcrumbs.txt\n");
+    crashbundle_note_vk("device", "VK_ERROR_DEVICE_LOST latched");
     crashbundle_device_lost();
 }
 bool deviceLostLatched() { return state().lossReported.load(); }

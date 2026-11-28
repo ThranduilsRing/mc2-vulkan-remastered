@@ -384,7 +384,16 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
     std::unique_ptr<mc2vk::IslandState>& slot = slotCtx.islandSlot(mc2vk::IslandSlot::Sky);
     if (slot) {
         const Island* parked = static_cast<const Island*>(slot.get());
-        if (parked->w != w || parked->h != h) slotCtx.retireIsland(mc2vk::IslandSlot::Sky);
+        if (parked->w != w || parked->h != h) {
+            // The pass is viewport-dynamic and only the shared scene views depend on the size, so a resize keeps the island and its 16k HDRI
+            // (about 1 GB, re-imported on every alt-tab/resize before). Only a changed attachment format needs a fresh pipeline.
+            Island* live = static_cast<Island*>(slot.get());
+            VkImageResource* const color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+            VkImageResource* const depth = mc2SharedSceneDepthGetResource();
+            if (color && depth && color->format == live->sceneFmt && depth->format == live->depthFmt) {
+                live->colorRes = color; live->depthRes = depth; live->w = w; live->h = h;
+            } else slotCtx.retireIsland(mc2vk::IslandSlot::Sky);
+        }
     }
     if (!slot) {
         auto fresh = std::make_unique<Island>();
