@@ -2466,6 +2466,16 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [
+    "RecoverAmount",
+    "RecoverCost"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "CONTENT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
     "kind",
     "path",
     "msg"
@@ -8562,6 +8572,27 @@
     "version",
     "capture_frame",
     "exit_after"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RECOVER",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "amount",
+    "cost"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RECOVER",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "part",
+    "amount",
+    "cost"
    ],
    "count": 1
   },
