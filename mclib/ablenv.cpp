@@ -104,6 +104,8 @@ static void readAblVariable(ABLFile* file, StackItem& slot, long size) {
 	const auto value = readAblRecord<mc2::save::AblVariableRecord>(file, mc2::save::tagAblVariable);
 	if (g_ablValueReadFailed)
 		return;
+	static int dbgCount = 0; ++dbgCount;
+	std::printf("[ABLDBGR] n=%d size=%ld got=%d bits=%d\n", dbgCount, size, (int)value.elements.size(), (int)value.bits);
 	if (size < 0 || !mc2::save::restoreAblVariable(value, slot, static_cast<size_t>(size)))
 		failAblValueRead("ABL: variable size differs from compiled declaration");
 }
@@ -685,6 +687,7 @@ void ABLModule::write (ABLFile* moduleFile, bool values) {
 
 	long numStatics = ModuleRegistry[handle].numStaticVars;
 	long* sizeList = ModuleRegistry[handle].sizeStaticVars;
+	if (values) std::printf("[ABLDBGM] write name=%s handle=%ld reg=%s statics=%ld\n", name, (long)handle, ModuleRegistry[handle].fileName, numStatics);
 	if (values) {
 		mc2::save::AblModuleRecord record{name, handle,
 			prevState ? prevState->name : "", state ? state->name : "", initCalled,
@@ -693,7 +696,7 @@ void ABLModule::write (ABLFile* moduleFile, bool values) {
 			record.orderFlags.push_back(static_cast<uint32_t>(orderCallFlags[w]));
 		writeAblRecord(moduleFile, std::move(record), mc2::save::tagAblModule);
 		for (long i = 0; i < numStatics; ++i)
-			writeAblRecord(moduleFile, mc2::save::captureAblVariable(staticData[i], sizeList[i]), mc2::save::tagAblVariable);
+			{ static int wn = 0; ++wn; std::printf("[ABLDBGW] n=%d i=%ld size=%ld\n", wn, i, sizeList[i]); writeAblRecord(moduleFile, mc2::save::captureAblVariable(staticData[i], sizeList[i]), mc2::save::tagAblVariable); }
 		return;
 	}
 	moduleFile->writeString(name);
@@ -784,6 +787,7 @@ void ABLModule::read (ABLFile* moduleFile, bool values) {
 	bool savedInitCalled = values ? record.initCalled : (moduleFile->readInt() == 1);
 
 	long numStatics = ModuleRegistry[handle].numStaticVars;
+	if (values) std::printf("[ABLDBGM] read name=%s handle=%ld reg=%s statics=%ld rec=%ld\n", name, (long)handle, ModuleRegistry[handle].fileName, numStatics, (long)record.statics);
 	if (values && record.statics != numStatics) {
 		failAblValueRead("ABL: static count differs from compiled module");
 		return;
