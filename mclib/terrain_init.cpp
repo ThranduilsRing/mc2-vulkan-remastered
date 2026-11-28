@@ -1285,7 +1285,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 		}
 		return;
 	}
-	auto num = [&](const char* key, float fallback) { float v = fallback; biome.readIdFloat(key, v); return v; };
+	auto num = [&](auto key, float fallback) { float v = fallback; biome.readIdFloat(key, v); return v; };
 	gos_SetTerrainTintRock(num("TintRockR", 0.36f), num("TintRockG", 0.37f), num("TintRockB", 0.40f));
 	gos_SetTerrainTintGrass(num("TintGrassR", 0.35f), num("TintGrassG", 0.42f), num("TintGrassB", 0.25f));
 	gos_SetTerrainTintDirt(num("TintDirtR", 0.48f), num("TintDirtG", 0.42f), num("TintDirtB", 0.33f));
