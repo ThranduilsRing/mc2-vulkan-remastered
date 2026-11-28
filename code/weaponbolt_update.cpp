@@ -11,6 +11,7 @@
 #include "Gates/gate.h"
 #include "impact_presentation.h"
 #include "missile_presentation.h"
+#include "diagnostic_trace.h"
 #include "tick_commit.h"
 #include "launcher_light_budget.h"
 
@@ -607,21 +608,33 @@ void WeaponBolt::updatePresentation()
 	
    	if (muzzleEffect && muzzleEffect->IsExecuted())
    	{
+		// The bolt's own position freezes when gameplay retires it; the flash keeps following the gun.
+		const glm::vec3 hardpoint = myOwner ? myOwner->getPositionFromHS(hotSpotNumber) : position;
+		const auto muzzle = muzzlePresentationFrame(myOwner ? &hardpoint : nullptr, position, visualTarget,
+			myOwner ? myOwner->getRotation() : 0.0f);
+		static const bool s_mgFxTrace = mc2_diag::tagRequested("MG_FX");
+		static int s_mgFxLines = 0;
+		if (s_mgFxTrace && myOwner && s_mgFxLines < 600) {
+			++s_mgFxLines;
+			const glm::vec3 v = myOwner->getVelocity();
+			mc2::fmt::print_out("[MG_FX v1] frame={:d} bolt={:d} effect={} alive={:d} owner_speed={:.2f} owner_rot={:.1f} fire_yaw={:.1f} drift_used={:.3f} drift_stale={:.3f}\n",
+				mc2::fmt::as_u32(g_mc2RenderFrame), mc2::fmt::as_i32(getWatchID(false)),
+				weaponEffects->GetEffectMuzzleFlashName(effectId), getExists() ? 1 : 0,
+				glm::length(glm::vec2(v)), myOwner->getRotation(), muzzle.yawDeg,
+				glm::length(muzzle.at - hardpoint), glm::length(position - hardpoint));
+		}
 		glm::vec3 mPosition;
-		mc2ToRender(mPosition, position);
-	
+		mc2ToRender(mPosition, muzzle.at);
+
 		glm::mat4 	shapeOrigin;
 		glm::mat4 	localToWorld;
 		glm::mat4 	localResult;
-			
+
 		mc2::math::buildRotation(shapeOrigin, mc2::math::Euler(0.0f,0.0f,0.0f));
 		mc2::math::buildTranslation(shapeOrigin, mPosition);
 
 		glm::quat effectRot;
-		if (myOwner)
-			effectRot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, myOwner->getRotation() * DEGREES_TO_RADS,0.0f));
-		else
-			effectRot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, 0.0f ,0.0f)); 
+		effectRot = mc2::math::quatFromEuler(mc2::math::Euler(0.0f, muzzle.yawDeg * DEGREES_TO_RADS, 0.0f));
 
 		localToWorld = mc2::math::multiply(gosFX::Effect_Into_Motion, effectRot);
 		localResult = localToWorld * shapeOrigin;
