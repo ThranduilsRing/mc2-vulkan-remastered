@@ -54,9 +54,9 @@
    "LG05": 80,
    "LG06": 130,
    "LG07": 0,
-   "LG08": 4,
+   "LG08": 6,
    "LG09": 6,
-   "LG10": 8,
+   "LG10": 9,
    "LG11": 35,
    "LG12a": 29,
    "LG12b": 14,
@@ -477,6 +477,7 @@
   "GameOS/gameos/gos_fx_native_bridge.cpp": {},
   "GameOS/gameos/gos_hdri.cpp": {
    "LG05": 1,
+   "LG10": 1,
    "LG17": 1
   },
   "GameOS/gameos/gos_hdri.h": {
@@ -695,6 +696,7 @@
   "GameOS/gameos/particle_stall_probe.h": {},
   "GameOS/gameos/present_imgui_snapshot.h": {},
   "GameOS/gameos/present_mode_select.h": {},
+  "GameOS/gameos/present_surface_policy.h": {},
   "GameOS/gameos/present_thread.cpp": {},
   "GameOS/gameos/present_thread.h": {},
   "GameOS/gameos/present_thread_wait.h": {},
@@ -852,7 +854,9 @@
   "GameOS/gameos/vk_gpu_profile.cpp": {},
   "GameOS/gameos/vk_gpu_profile.h": {},
   "GameOS/gameos/vk_gpu_timestamps.h": {},
-  "GameOS/gameos/vk_hdri_source.h": {},
+  "GameOS/gameos/vk_hdri_source.h": {
+   "LG08": 2
+  },
   "GameOS/gameos/vk_image_resource.cpp": {
    "LG06": 2
   },
@@ -3503,7 +3507,7 @@
    "LG20": 1
   }
  },
- "head": "f3dd30eb3",
+ "head": "d29f4a3ca",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
