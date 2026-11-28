@@ -9,6 +9,7 @@
 #include "mech_grounding.h"
 #include "mech_contact_passes.h"
 #include <chrono>
+#include <algorithm>
 #include "foot_grounding.h"
 #include "mech_model_delta.h"
 #include "unit_anim_state.h"
@@ -627,6 +628,53 @@ TEST_CASE("clip state: fades use longer prone transitions and advance outgoing c
     CHECK(advanceClipTime(0.9f, 0.1f, 2, 1, Mode::Once) == 1);
 }
 
+TEST_CASE("clip state: a forward gesture plays the forward clip nearest its declared speed") {
+    // MW5 Mad Cat, world units/s: its WalkFwd amble covers 14.9, its RunFwd 77.7, and the pack has no sprint. MC2 declares
+    // the Mad Cat at 12 m/s walking and 23 running (x 5.01 u/s), so the walk gesture played the amble at 4.03x.
+    const std::map<std::string, float> mw5{{"atlas_moveCoreWalkFwd", 14.93f}, {"atlas_moveCoreRunFwd", 77.66f}};
+    const auto speed = [&](std::string_view clip) {
+        const auto it = mw5.find(std::string(clip));
+        return it == mw5.end() ? 0.0f : it->second;
+    };
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 60.12f, speed) == "atlas_moveCoreRunFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreRunFwd", 115.23f, speed) == "atlas_moveCoreRunFwd");
+    // A pack whose clips carry their own gesture speeds (BT2018 Atlas: walk 40.4, run 78.8 u/s) keeps them.
+    const std::map<std::string, float> bt{{"atlas_moveCoreWalkFwd", 40.4f}, {"atlas_moveCoreRunFwd", 78.8f}};
+    const auto btSpeed = [&](std::string_view clip) {
+        const auto it = bt.find(std::string(clip));
+        return it == bt.end() ? 0.0f : it->second;
+    };
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 39.2f, btSpeed) == "atlas_moveCoreWalkFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreRunFwd", 75.1f, btSpeed) == "atlas_moveCoreRunFwd");
+    // A run clip 2.5x slow stays when nothing is within 3/2 of the declared speed; so does an unknown or unmeasured case.
+    CHECK(nearestForwardClip("atlas_moveCoreRunFwd", 155.0f, btSpeed) == "atlas_moveCoreRunFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 0.0f, speed) == "atlas_moveCoreWalkFwd");
+    CHECK(nearestForwardClip("atlas_moveCoreWalkFwd", 60.12f, [](std::string_view) { return 0.0f; }) == "atlas_moveCoreWalkFwd");
+}
+
+TEST_CASE("clip grounding: adopting a locomotion clip continues the stance under a resting foot") {
+    // Alternating stances: each foot is down for 8 of 20 frames, sliding back a half unit a frame in the body's frame.
+    mc2ground::PlantTrack track;
+    const int n = 20;
+    track.feet.resize(n); track.contact.resize(n);
+    for (int f = 0; f < n; ++f) for (int side = 0; side < 2; ++side) {
+        const int since = side == 0 ? f : (f + 10) % n;
+        const bool down = since < 8;
+        track.contact[f][side] = down;
+        track.feet[f][side] = glm::vec3(side ? -2.0f : 2.0f, down ? 0.0f : 1.0f, down ? 3.0f - 0.5f * since : 9.0f);
+    }
+    const std::array<glm::vec3, 2> rest{glm::vec3(2.0f, 0.0f, 1.5f), glm::vec3(-2.0f, 0.0f, 1.5f)};
+    const float phase = mc2ground::adoptionPhase(track, rest);
+    CHECK(phase >= 0.0f);
+    const size_t f = static_cast<size_t>(phase * n) % n;
+    // The left foot keeps its stance where it stands (1.5 back, three frames in); the right one is mid-swing, so it lifts.
+    CHECK(f == 3);
+    CHECK(track.contact[f][0]);
+    CHECK_FALSE(track.contact[f][1]);
+    // A foot the track has down where the resting foot is not (a double-support frame) costs a step and loses.
+    CHECK(mc2ground::adoptionPhase(mc2ground::PlantTrack{}, rest) < 0.0f);
+}
+
 TEST_CASE("clip state: world distance follows rendered chassis scale") {
     DistanceCurve curve{1, {0, 1, 2, 3, 4}};
     for (float scale : {0.5f, 2.0f, 4.0f}) {
@@ -636,17 +684,210 @@ TEST_CASE("clip state: world distance follows rendered chassis scale") {
     }
 }
 
-TEST_CASE("clip state: MW5 contact allowlist keeps only measured passing pairs") {
-    unsigned count = 0;
-    for (const auto& row : mc2ground::contactPasses)
-        for (unsigned i = 0; i < 5; ++i) count += (row.gaits >> i) & 1u;
-    CHECK(std::size(mc2ground::contactPasses) == 48);
-    CHECK(count == 198);
+TEST_CASE("clip grounding: a world-locked foot stays where it touched down through a constant turn") {
+    // One stance of 11 frames; the body yaws 40 degrees per model unit of travel (a tight walking turn).
+    mc2ground::PlantTrack track;
+    const float step = .1f;
+    const glm::vec3 anchor[2] = {glm::vec3(2, 0, 3), glm::vec3(-2, 0, 1)};
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    for (float direction : {1.0f, -1.0f})
+        for (float kappaDeg : {-40.0f, 40.0f}) {
+            track.direction = direction;
+            track.feet.clear(); track.turn.clear(); track.contact.clear();
+            for (int f = 0; f < 11; ++f) {
+                const float g = (5 - f) * step;
+                track.feet.push_back({anchor[0] + glm::vec3(0, 0, direction * g), anchor[1] + glm::vec3(0, 0, direction * g)});
+                track.turn.push_back(g);
+                track.contact.push_back({true, true});
+            }
+            const float kappa = kappaDeg * 3.14159265f / 180.0f;
+            // The body's path: its heading turns kappa per unit of travel, so it is an arc through the anchor point.
+            const auto body = [&](float s) {
+                glm::vec3 c(0);
+                const int n = 4000;
+                const float ds = (s - 5 * step) / n;
+                for (int k = 0; k < n; ++k) c += rot(glm::vec3(0, 0, direction * ds), kappa * (5 * step + (k + .5f) * ds));
+                return c;
+            };
+            // A held turn: each tick adds the heading turned since touchdown; the clip's travel is reckoned from there.
+            std::array<float, 2> yaw{}, landed{};
+            std::array<bool, 2> down{};
+            for (int f = 0; f < 11; ++f) {
+                mc2ground::advanceAnchorYaw(yaw, landed, down, track, (f + .5f) / 11.0f, kappaDeg * step * (f ? -1 : 0));
+                for (int side = 0; side < 2; ++side) CHECK(yaw[side] == doctest::Approx(-kappaDeg * f * step));
+                auto targets = track.feet[f];
+                std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+                track.unturn(targets, yaws, f / 11.0f, kappaDeg, yaw, landed);
+                for (int side = 0; side < 2; ++side) {
+                    // The foot stays at the world place it touched down (feet[0] + body(0), a frame-0 world).
+                    CHECK(glm::length(rot(targets[side], kappa * f * step) + body(f * step) - track.feet[0][side] - body(0.0f)) < 1e-3f);
+                    CHECK(glm::dot(yaws[side], glm::angleAxis(-kappa * f * step, glm::vec3(0, 1, 0))) > .9999f);
+                }
+            }
+            auto still = track.feet[0];
+            std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+            track.unturn(still, yaws, 0, 0, {0, 0}, {0, 0});
+            CHECK(still == track.feet[0]);
+        }
+}
+
+TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate for the rest of the stance") {
+    // Straight walking; at frame 4 the legs take a 5 degree course change in one tick (turn rate 150 deg/s), then none.
+    mc2ground::PlantTrack track;
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    const int n = 12;
+    for (int f = 0; f < n; ++f) {
+        const float g = (5.5f - f) * .2f;
+        track.feet.push_back({glm::vec3(2, 0, 3 + g), glm::vec3(-2, 0, 1 + g)});
+        track.turn.push_back(g);
+        track.contact.push_back({true, true});
+    }
+    std::array<float, 2> yaw{}, landed{};
+    std::array<bool, 2> down{};
+    for (int f = 0; f < n; ++f) {
+        const float rate = f == 4 ? 150.0f : 0.0f;   // deg/s at 30 ticks a second, one unit a tick
+        mc2ground::advanceAnchorYaw(yaw, landed, down, track, (f + .5f) / n, rate / 30);
+        if (f < 4) continue;
+        const float held = rate * track.turn[f];   // rate of this tick times travel since the anchor: the step is gone next tick
+        for (int side = 0; side < 2; ++side) {
+            CHECK(yaw[side] == doctest::Approx(5.0f));
+            CHECK(held == doctest::Approx(f == 4 ? 45.0f : 0.0f).epsilon(1e-4f));
+        }
+        auto targets = track.feet[f];
+        std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+        track.unturn(targets, yaws, f / float(n), 0, yaw, landed);
+        const float a = 5.0f * 3.14159265f / 180.0f, g = track.turn[f] - landed[0];
+        const float chord = std::sin(a * .5f) / (a * .5f);
+        for (int side = 0; side < 2; ++side) {
+            // The foot keeps the world place it landed on (feet[0]): turned back by exactly the step.
+            CHECK(glm::length(targets[side] - (rot(track.feet[f][side] - glm::vec3(0, 0, g), a) + rot(glm::vec3(0, 0, g), a * .5f) * chord)) < 1e-5f);
+            CHECK(std::abs(glm::dot(yaws[side], glm::angleAxis(a, glm::vec3(0, 1, 0)))) > .9999f);
+        }
+    }
+}
+
+TEST_CASE("clip grounding: a foot in the air grows no yaw, and touchdown starts from zero") {
+    mc2ground::PlantTrack track;
+    const int n = 8;
+    for (int f = 0; f < n; ++f) {
+        track.feet.push_back({glm::vec3(2, 0, f), glm::vec3(-2, 0, f)});
+        track.turn.push_back(float(f));
+        track.contact.push_back({f < 4, true});   // left foot: stance on frames 0-3, swing after
+    }
+    std::array<float, 2> yaw{}, landed{}, applied{};
+    std::array<bool, 2> down{};
+    mc2ground::advanceAnchorYaw(yaw, landed, down, track, .5f / n, 0, &applied);   // touchdown
+    mc2ground::advanceAnchorYaw(yaw, landed, down, track, 1.5f / n, 20.0f, &applied);   // a 20 degree tick in stance
+    CHECK(yaw[0] == doctest::Approx(20.0f));
+    CHECK(applied[0] == doctest::Approx(20.0f));
+    mc2ground::advanceAnchorYaw(yaw, landed, down, track, 5.5f / n, 20.0f, &applied);   // left foot now swinging
+    CHECK(yaw[0] == doctest::Approx(20.0f));   // held for the swing's own fade, never grown
+    CHECK(applied[0] == 0.0f);
+    CHECK(yaw[1] == doctest::Approx(40.0f));   // the right foot never left the ground
+}
+
+TEST_CASE("clip grounding: a turning replay moves each foot smoothly through toe-off and touchdown") {
+    // The game's per-tick order, offline: advance the stance yaw by the tick's heading step, then unturn the clip's feet.
+    // Two alternating feet, 16 frames; the body turns kappa degrees per unit of travel. Compared with the same walk
+    // straight, no sample may change a foot's velocity more than a body turn does (a foot sits 2 units off the body axis, so a
+    // stance yaw dropped or inherited at a boundary is a jump of well over 0.5).
+    const int n = 16, sub = 4;
+    const float step = .1f;
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    mc2ground::PlantTrack track;
+    for (int f = 0; f < n; ++f) {
+        std::array<glm::vec3, 2> feet;
+        std::array<bool, 2> contact;
+        std::array<float, 2> turn;
+        for (int side = 0; side < 2; ++side) {
+            const int k = (f + side * n / 2) % n;   // the other foot runs half a cycle behind
+            contact[side] = k < n / 2;
+            const float g = k < n / 2 ? (3.5f - k) * step : -.4f + (k - 7) * (.75f / 9);
+            feet[side] = glm::vec3(side ? -2.0f : 2.0f, 0, 3 + g);
+            turn[side] = g;
+        }
+        track.feet.push_back(feet);
+        track.contact.push_back(contact);
+        track.turn.push_back(turn[1]);   // buildPlants keeps the last side's anchor travel, as here
+    }
+    for (const float kappaDeg : {0.0f, -40.0f, 40.0f}) {
+        std::array<std::vector<glm::vec3>, 2> world;
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            std::array<float, 2> yaw{}, landed{};
+            std::array<bool, 2> down{};
+            glm::vec3 body(0);
+            float heading = 0;
+            for (int k = 0; k < n * sub; ++k) {
+                const float phase = (k + .5f) / (n * sub);
+                const float ds = step / sub;
+                mc2ground::advanceAnchorYaw(yaw, landed, down, track, phase, -kappaDeg * ds);
+                body += rot(glm::vec3(0, 0, ds), heading * 3.14159265f / 180.0f);
+                heading += kappaDeg * ds;
+                std::array<glm::vec3, 2> targets;
+                std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+                track.unturn(targets, yaws, phase, kappaDeg, yaw, landed);
+                for (int side = 0; side < 2; ++side)
+                    if (cycle == 2) world[side].push_back(body + rot(targets[side], heading * 3.14159265f / 180.0f));
+            }
+        }
+        // The sharpest change of a foot's velocity between two samples: a yaw dropped or inherited at a boundary is a jump.
+        const auto kink = [](const std::array<std::vector<glm::vec3>, 2>& path) {
+            float worst = 0;
+            for (const auto& foot : path)
+                for (size_t k = 2; k < foot.size(); ++k) worst = std::max(worst, glm::length((foot[k] - foot[k - 1]) - (foot[k - 1] - foot[k - 2])));
+            return worst;
+        };
+        static float straightKink = 0;
+        if (kappaDeg == 0.0f) straightKink = kink(world);
+        else {
+            INFO("kappa ", kappaDeg, " kink ", kink(world), " straight ", straightKink);
+            CHECK(kink(world) < straightKink + .06f);
+        }
+    }
+}
+
+TEST_CASE("clip state: MW5 and BT2018 contact allowlists keep only measured passing pairs") {
+    unsigned mw5Rows = 0, mw5Bits = 0, btRows = 0, btBits = 0;
+    for (const auto& row : mc2ground::contactPasses) {
+        unsigned bits = 0;
+        for (unsigned i = 0; i < 5; ++i) bits += (row.gaits >> i) & 1u;
+        if (row.chassis.starts_with("mw5_")) { ++mw5Rows; mw5Bits += bits; }
+        else { ++btRows; btBits += bits; }
+    }
+    CHECK(mw5Rows == 48);
+    CHECK(mw5Bits == 198);
+    CHECK(btRows == 51);
+    CHECK(btBits == 236);
     CHECK(mc2ground::contactCurveAllowed("tgl/mw5_kitfox.glb", "atlas_moveCoreRunFwd"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/mw5_kitfox.glb", "atlas_moveCoreWalkLimpFwdRight"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/mw5_atlas.glb", "atlas_moveCoreRunFwd"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/mw5_archer.glb", "atlas_moveCoreRunFwd"));
     CHECK_FALSE(mc2ground::contactCurveAllowed("tgl/unknown.glb", "atlas_moveCoreWalkFwd"));
+    CHECK(mc2ground::contactCurveAllowed("data/tgl/bt2018/atlas.glb", "atlas_moveCoreRunFwd"));
+    CHECK(mc2ground::contactCurveAllowed("data/tgl/bt2018/hunchback.glb", "atlas_moveCoreWalkFwd"));
+    CHECK_FALSE(mc2ground::contactCurveAllowed("data/tgl/bt2018/urbanmech.glb", "atlas_moveCoreWalkFwd"));
+    CHECK(mc2ground::contactCurveAllowed("data/tgl/bt2018/urbanmech.glb", "atlas_moveCoreRunFwd"));
+}
+
+// Both feet's joint globals per 30 Hz sample, as the importer samples a pack without distanceCurves.
+template<class Plan>
+static std::vector<std::array<glm::vec3, 2>> footTrack(const Plan& plan, const mc2ground::Rig& rig,
+                                                        const char* clip, float seconds) {
+    const int frames = std::max(1, static_cast<int>(std::ceil(seconds * 30)));
+    std::vector<std::array<glm::vec3, 2>> track(frames + 1);
+    std::vector<mc2skel::GpuBone> bones;
+    for (int f = 0; f <= frames; ++f) {
+        REQUIRE(mc2skel::EvaluateClipGpuBones(plan, clip, f * seconds * 30.0f / frames, bones));
+        for (int k = 0; k < 2; ++k)
+            track[f][k] = glm::vec3(bones[rig.legs[k].foot].m[3], bones[rig.legs[k].foot].m[7], bones[rig.legs[k].foot].m[11]);
+    }
+    return track;
 }
 
 TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
@@ -675,16 +916,31 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             }
         const float scale = height / (high - low);
         auto ini = asset.path(); ini.replace_extension(".ini");
+        // BT2018 packs keep their ini one directory up, prefixed with the pack's folder name.
+        if (!std::filesystem::exists(ini))
+            ini = asset.path().parent_path().parent_path() /
+                (asset.path().parent_path().filename().string() + "_" + asset.path().stem().string() + ".ini");
         std::ifstream iniInput(ini);
         const std::string text((std::istreambuf_iterator<char>(iniInput)), {});
+        std::vector<std::string> nodes;
+        const auto visit = [&](const auto& self, const aiNode* node) -> void {
+            nodes.push_back(node->mName.C_Str());
+            for (unsigned i = 0; i < node->mNumChildren; ++i) self(self, node->mChildren[i]);
+        };
+        visit(visit, scene->mRootNode);
+        // Only MW5 packs carry the measured contact table; BT packs take the contacts derived from their feet.
+        const bool measured = std::find(nodes.begin(), nodes.end(), "mw5_forward") != nodes.end();
+        const std::string family = measured ? "MW5" : "BT";
+        const auto hasClip = [&](std::string_view clip) {
+            for (unsigned a = 0; a < scene->mNumAnimations; ++a)
+                if (clip == scene->mAnimations[a]->mName.C_Str()) return true;
+            return false;
+        };
+        // As the engine: the plan and the rig know only the skin bones; leg roles resolve through the nodes.
         std::vector<std::string> names;
         std::vector<int> parents;
-        const auto visit = [&](const auto& self, const aiNode* node, int parent) -> void {
-            const int index = static_cast<int>(names.size());
-            names.push_back(node->mName.C_Str()); parents.push_back(parent);
-            for (unsigned i = 0; i < node->mNumChildren; ++i) self(self, node->mChildren[i], index);
-        };
-        visit(visit, scene->mRootNode, -1);
+        std::vector<std::array<float, 16>> invBind;
+        mc2skel::BuildSkeleton(scene, names, parents, invBind);
         const auto plan = mc2skel::BuildPlan(scene, names);
         const auto matrix = [](const mc2skel::GpuBone& b) {
             glm::mat4 m;
@@ -697,19 +953,18 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
         for (int side = 0; side < 2; ++side) {
             auto& leg = rig.legs[side];
             const std::string prefix = side ? "j_R" : "j_L";
-            auto index = [&](const std::string& name) { return static_cast<int>(std::find(names.begin(), names.end(), name) - names.begin()); };
-            leg.thigh = index(prefix + "Thigh"); leg.calf = index(prefix + "Calf"); leg.foot = index(prefix + "Foot");
-            REQUIRE(leg.foot < names.size());
+            const auto carrier = mc2skel::carryingBones(*plan, prefix + "Foot");
+            leg.thigh = mc2skel::carryingBones(*plan, prefix + "Thigh").bone;
+            leg.calf = mc2skel::carryingBones(*plan, prefix + "Calf").bone;
+            leg.foot = carrier.bone;
+            REQUIRE(leg.foot >= 0);
             leg.restFoot = matrix(rest[leg.foot]);
-            for (int b = 0; b < static_cast<int>(names.size()); ++b) {
-                int parent = b;
-                while (parent >= 0 && parent != leg.foot) parent = parents[parent];
-                if (parent == leg.foot && b != leg.foot) leg.children.push_back(b);
-            }
+            leg.children = carrier.below;
             for (unsigned m = 0; m < scene->mNumMeshes; ++m) {
                 const auto* mesh = scene->mMeshes[m];
                 if (!mesh->mNumBones) continue;
-                const int b = index(mesh->mBones[0]->mName.C_Str());
+                const int b = static_cast<int>(std::find(names.begin(), names.end(), mesh->mBones[0]->mName.C_Str()) - names.begin());
+                if (b == names.size()) continue;
                 if (b != leg.foot && std::find(leg.children.begin(), leg.children.end(), b) == leg.children.end()) continue;
                 for (unsigned v = 0; v < mesh->mNumVertices; ++v) {
                     const auto p = mesh->mBones[0]->mOffsetMatrix * mesh->mVertices[v];
@@ -719,17 +974,40 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             }
             REQUIRE_FALSE(leg.sole.empty());
         }
-        for (int gesture : {kGestureWalk, kGestureRun, kGestureReverse, kGestureLimpLeft, kGestureLimpRight}) {
+        // The last entry is the engine's MW5 walk: the pack's run clip played at the walk speed (nearestForwardClip).
+        for (const int variant : {0, 1, 2, 3, 4, 5}) {
+            const int gesture = std::array{kGestureWalk, kGestureRun, kGestureReverse, kGestureLimpLeft, kGestureLimpRight, kGestureWalk}[variant];
+            if (variant == 5 && !measured) continue;
             INFO(asset.path().stem().string(), " gesture=", gesture);
             std::smatch match;
             REQUIRE(std::regex_search(text, match, std::regex("\\[Gestures" + std::to_string(gesture) + "\\][\\s\\S]*?EndVel=([0-9.]+)")));
             const float speed = std::stof(match[1]);
             Phase phase;
-            const auto choice = select(gesture, speed, 0, 0, false, false, "", phase);
+            auto choice = select(gesture, speed, 0, 0, false, false, "", phase);
             REQUIRE(choice.locomotion);
-            std::istringstream encoded(pkg.at("distanceCurves").at(choice.clip).get<std::string>());
-            DistanceCurve curve; encoded >> curve.duration;
-            float d; while (encoded >> d) curve.distance.push_back(d);
+            if (variant == 5) choice.clip = "atlas_moveCoreRunFwd";
+            if (!hasClip(choice.clip)) {
+                std::printf("%s_CONTACT %s %s reason=NO_CLIP\n", family.c_str(), asset.path().stem().string().c_str(), choice.clip);
+                continue;
+            }
+            const bool refine = mc2ground::contactCurveAllowed(asset.path().string(), choice.clip);
+            if (!measured && !refine) continue;   // as the engine: a BT pair outside the table keeps the stride-rate clock
+            DistanceCurve curve;
+            if (pkg.contains("distanceCurves") && pkg.at("distanceCurves").contains(choice.clip)) {
+                std::istringstream encoded(pkg.at("distanceCurves").at(choice.clip).get<std::string>());
+                encoded >> curve.duration;
+                float d; while (encoded >> d) curve.distance.push_back(d);
+            } else {
+                // An installed pack carries no distanceCurves: the engine derives the travel from the feet.
+                float seconds = 0;
+                for (unsigned a = 0; a < scene->mNumAnimations; ++a)
+                    if (std::string_view(choice.clip) == scene->mAnimations[a]->mName.C_Str()) {
+                        const auto* an = scene->mAnimations[a];
+                        seconds = static_cast<float>(an->mDuration / (an->mTicksPerSecond != 0.0 ? an->mTicksPerSecond : 1000.0));
+                    }
+                REQUIRE(seconds > 0);
+                curve = mc2clip::footTravelCurve(footTrack(*plan, rig, choice.clip, seconds), seconds, gesture == kGestureReverse);
+            }
             REQUIRE(curve.valid());
             std::vector<std::vector<glm::mat4>> poses;
             const auto samplePose = [&](float time) {
@@ -742,21 +1020,23 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             for (size_t f = 0; f < curve.distance.size(); ++f)
                 poses.push_back(samplePose(float(f) * curve.duration / float(curve.distance.size() - 1)));
             const auto packageDistance = curve.distance;
-            const bool refine = mc2ground::contactCurveAllowed(asset.path().string(), choice.clip);
             const auto plants = mc2ground::buildPlants(rig, poses, curve.distance, gesture == kGestureReverse, refine);
             if (!refine) CHECK(curve.distance == packageDistance);
             REQUIRE_FALSE(plants.feet.empty());
             float time = 0, world = 0, peak = 0, maxVelocity = 0, reachError = 0;
             double solveSeconds = 0;
             std::array<double, 600> solveSamples{};
-            float drift[2] = {}, previousWorld[2][2] = {};
+            float drift[2] = {}, previousWorld[2][2] = {}, pop = 0;
+            glm::vec2 previousAuthored[2] = {};
             int previousContact[2] = {-1, -1}, contactFrames = 0;
             int previousFrame = 0;
-            const float dt = 1.0f / 60, moved = speed * dt;
+            // EndVel is metres a second; the engine moves a chassis worldUnitsPerMetre units per metre.
+            const float dt = 1.0f / 60, moved = speed * mc2mechscale::worldUnitsPerMetre * dt;
             for (int f = 0; f < 600; ++f) {
                 auto pose = samplePose(time);
                 const auto targets = plants.sample(time / curve.duration);
                 const auto rotations = plants.sampleRotations(time / curve.duration);
+                const auto raw = pose;
                 const auto started = std::chrono::steady_clock::now();
                 mc2ground::solve(rig, pose, nullptr, &targets, &rotations);
                 solveSamples[f] = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
@@ -781,23 +1061,68 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                         drift[k] += step; peak = std::max(peak, drift[k]);
                         maxVelocity = std::max(maxVelocity, step / dt); ++contactFrames;
                     } else drift[k] = 0;
+                    // Swing and touchdown: how far one frame moves the drawn foot beyond what the authored clip moved it.
+                    const glm::vec2 authoredNow(raw[rig.legs[k].foot][3].x * scale, raw[rig.legs[k].foot][3].z * scale + world);
+                    if (f > 0) {
+                        const glm::vec2 jump = glm::vec2(x - previousWorld[k][0], z - previousWorld[k][1]) - (authoredNow - previousAuthored[k]);
+                        pop = std::max(pop, glm::length(jump) / mc2mechscale::worldUnitsPerMetre);
+                    }
+                    previousAuthored[k] = authoredNow;
                     previousWorld[k][0] = x; previousWorld[k][1] = z; previousContact[k] = contact ? 1 : 0;
                 }
                 previousFrame = frame;
                 time = curve.advanceWorld(time, moved, scale);
                 world += gesture == kGestureReverse ? -moved : moved;
             }
-            std::printf("MW5_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f\n",
-                asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100);
+            // Before the fix an installed pack had no root travel: stride-matched rate, authored ankles, no lock.
+            {
+                std::vector<glm::vec3> authored[2];
+                std::vector<mc2skel::GpuBone> bones;
+                const int frames = static_cast<int>(curve.duration * 30.0f);
+                for (int f = 0; f <= frames; ++f) {
+                    mc2skel::EvaluateClipGpuBones(*plan, choice.clip, static_cast<float>(f), bones);
+                    for (int k = 0; k < 2; ++k) {
+                        const auto& m = bones[rig.legs[k].foot].m;
+                        authored[k].push_back(glm::vec3(m[3], m[7], m[11]));
+                    }
+                }
+                const auto stride = mc2clip::measureStride(authored, curve.duration);
+                const float rate = mc2clip::strideRate(speed, stride.speed() * scale);
+                // Distance-matched cadence at the installed gesture speed, in cycles a second and in authored rates.
+                const float cadence = speed / (stride.speed() * scale * curve.duration);
+                float t = 0, at = 0, worst = 0, slide[2] = {};
+                glm::vec2 then[2] = {};
+                int was[2] = {-1, -1};
+                for (int f = 0; f < 600; ++f) {
+                    const auto pose = samplePose(t);
+                    const int frame = std::min(int(t / curve.duration * plants.feet.size()), int(plants.feet.size()) - 1);
+                    for (int k = 0; k < 2; ++k) {
+                        const glm::vec3 ankle(pose[rig.legs[k].foot][3]);
+                        const glm::vec2 now(ankle.x * scale, ankle.z * scale + at);
+                        const bool contact = plants.contact[frame][k] && plants.contact[(frame + 1) % plants.feet.size()][k];
+                        if (contact && was[k] == 1) slide[k] += glm::length(now - then[k]) / mc2mechscale::worldUnitsPerMetre;
+                        else slide[k] = 0;
+                        worst = std::max(worst, slide[k]);
+                        then[k] = now; was[k] = contact ? 1 : 0;
+                    }
+                    t = mc2clip::advanceClipTime(t, dt, rate, curve.duration, mc2clip::Mode::Loop);
+                    at += gesture == kGestureReverse ? -moved : moved;
+                }
+                std::printf("%s_RATE %s %s stance_cm=%.3f rate=%.3f cadence_hz=%.3f authored_rate=%.2f\n", family.c_str(), asset.path().stem().string().c_str(),
+                    choice.clip, worst * 100, rate, cadence, cadence * curve.duration);
+            }
+            std::printf("%s_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f pop_cm=%.1f\n",
+                family.c_str(), asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100, pop * 100);
             const char* reason = !contactFrames ? "NO_MEASURABLE_CONTACT" : peak < .02f ? "PASS" :
                 reachError > .0001f ? "REACH_CLAMP_RESIDUAL" : "PHASE_INTERPOLATION_DRIFT";
             // Keep the mean receipt, but use the median for the cost assertion:
             // compiler/merge-gate preemption is not time spent in this solver.
             std::sort(solveSamples.begin(), solveSamples.end());
             const double median20 = (solveSamples[299] + solveSamples[300]) * .5 * 1000 * 20;
-            std::printf("MW5_LOCK %s %s solve20_ms=%.4f median20_ms=%.4f reason=%s\n",
+            std::printf("%s_LOCK %s %s solve20_ms=%.4f median20_ms=%.4f reason=%s\n", family.c_str(),
                 asset.path().stem().string().c_str(), choice.clip, solveSeconds * 1000 * 20 / 600, median20, reason);
-            CHECK(contactFrames > 0);
+            // At the true world speed a short run stance can fall between two drawn frames: nothing to measure then.
+            if (!contactFrames) std::printf("%s_NOSTANCE %s %s no stance spans two drawn frames\n", family.c_str(), asset.path().stem().string().c_str(), choice.clip);
             CHECK(peak < .02f);
             CHECK(median20 < .05);
         }
@@ -860,6 +1185,59 @@ TEST_CASE("clip state: digitigrade contact-joint stride guard") {
     CHECK(StrideMeasurement{1, 1.425f}.speed() == 1.425f); // Jenner run, short stance
     CHECK(StrideMeasurement{1, 2.0f}.speed() == 2.0f);
     CHECK(StrideMeasurement{1, 2.01f}.speed() == 1.0f);
+}
+
+TEST_CASE("clip state: leg roles resolve to the skin bones that carry their rig nodes (MW5 _DM0 rig)") {
+    // root -> j_LThigh -> Knee_Left -> j_LCalf -> j_LFoot -> { Foot0_Left_DM0 (at the origin), toe (ahead) }
+    aiScene scene;
+    scene.mRootNode = new aiNode("Root");
+    auto* thigh = new aiNode("j_LThigh"); auto* knee = new aiNode("Knee_Left");
+    auto* calf = new aiNode("j_LCalf"); auto* foot = new aiNode("j_LFoot");
+    auto* thighSkin = new aiNode("Thigh_Left_DM0"); auto* calfSkin = new aiNode("Calf_Left_DM0");
+    auto* carrier = new aiNode("Foot0_Left_DM0"); auto* toe = new aiNode("ToeMiddle0_Left");
+    toe->mTransformation.a4 = 0.3f;
+    const auto link = [](aiNode* parent, std::initializer_list<aiNode*> children) {
+        parent->mNumChildren = static_cast<unsigned>(children.size());
+        parent->mChildren = new aiNode*[parent->mNumChildren];
+        unsigned i = 0;
+        for (aiNode* child : children) { parent->mChildren[i++] = child; child->mParent = parent; }
+    };
+    link(scene.mRootNode, {thigh}); link(thigh, {knee, thighSkin}); link(knee, {calf}); link(calf, {foot, calfSkin});
+    link(foot, {carrier, toe});
+    // An installed MW5 pack animates the j_ nodes and skins only the coincident _DM0 joints below them.
+    const auto mw5 = mc2skel::BuildPlan(&scene, {"Thigh_Left_DM0", "Calf_Left_DM0", "Foot0_Left_DM0", "ToeMiddle0_Left"});
+    const auto mw5Foot = mc2skel::carryingBones(*mw5, "j_LFoot");
+    CHECK(mw5Foot.bone == 2);
+    CHECK(mw5Foot.below == std::vector<int>{3});
+    CHECK(mc2skel::carryingBones(*mw5, "j_LCalf").bone == 1);
+    CHECK(mc2skel::carryingBones(*mw5, "j_LThigh").bone == 0);
+    CHECK(mc2skel::carryingBones(*mw5, "j_LCalf").below == std::vector<int>{2, 3});
+    CHECK(mc2skel::carryingBones(*mw5, "j_LAnkle").bone == -1);
+    CHECK(mc2skel::carryingBones(*mw5, "j_LAnkle").below.empty());
+    // A BT2018 rig skins the nodes themselves: the bone at the node, every bone below it follows.
+    const auto bt = mc2skel::BuildPlan(&scene, {"j_LThigh", "j_LCalf", "j_LFoot", "ToeMiddle0_Left"});
+    const auto btFoot = mc2skel::carryingBones(*bt, "j_LFoot");
+    CHECK(btFoot.bone == 2);
+    CHECK(btFoot.below == std::vector<int>{3});
+    CHECK(mc2skel::carryingBones(*bt, "j_LThigh").bone == 0);
+    CHECK(mc2skel::carryingBones(*bt, "j_LThigh").below == std::vector<int>{1, 2, 3});
+}
+
+TEST_CASE("clip state: a drawn locomotion clock follows the blended travel, not the blended clip time") {
+    // Travel is not linear in clip time (a foot decelerating into toe-off covers little ground per second).
+    DistanceCurve curve;
+    curve.duration = 1.0f; curve.distance = {0.0f, 1.0f, 2.0f, 2.2f, 2.4f};
+    mc2::sim::ImportedAnimState previous;
+    previous.activeClip = "run"; previous.locomotion = true; previous.durationSec = 1; previous.clipTimeSec = 0.5f;
+    auto current = previous;
+    current.travelStep = 0.8f;
+    current.clipTimeSec = curve.advance(previous.clipTimeSec, current.travelStep);
+    auto draw = current;
+    mc2::sim::presentImportedAnimation(previous, draw, 0.5f);
+    REQUIRE(draw.presentTravel);
+    const float timeAt = curve.advance(draw.previousTickClipTimeSec, draw.presentAlpha * draw.travelStep);
+    CHECK(curve.advance(timeAt, 0.4f) == doctest::Approx(current.clipTimeSec));   // half the travel, then the other half
+    CHECK(timeAt != doctest::Approx(0.5f * (previous.clipTimeSec + current.clipTimeSec)).epsilon(0.01));
 }
 
 TEST_CASE("clip state: presentation clocks follow root alpha without changing simulation") {

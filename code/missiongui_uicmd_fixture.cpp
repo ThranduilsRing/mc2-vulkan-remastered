@@ -560,6 +560,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		else {
 			glm::vec3 pos(x, y, 0); if (land) pos.z = land->getTerrainElevation(pos);
 			eye->setPosition(pos, false); eye->setRotation(glm::vec3(pitch, yaw, altitude));
+			eye->tiltValue(pitch);   // setRotation leaves the projection constants stale: a low pitch never rendered
 			eye->freezeScriptedCameraForCapture(); result = "ok";
 			if (mc2::battlebench::output) std::fprintf(mc2::battlebench::output,
 				"{\"type\":\"view\",\"frame\":%llu,\"sim_s\":%.6f,\"pos\":[%.3f,%.3f],\"yaw\":%.3f,\"alt\":%.3f,\"pitch\":%.3f}\n",

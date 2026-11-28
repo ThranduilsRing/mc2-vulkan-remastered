@@ -212,6 +212,30 @@ std::shared_ptr<const SkelPlan> BuildPlan(const aiScene* scene, const std::vecto
     return p;
 }
 
+Carrier carryingBones(const SkelPlan& plan, std::string_view node) {
+    Carrier out;
+    int top = -1;
+    for (size_t i = plan.nodes.size(); i-- > 0;)   // the last node of that name owns it, as for a bone
+        if (node == plan.nodes[i]->mName.C_Str()) { top = static_cast<int>(i); break; }
+    if (top < 0) return out;
+    for (size_t b = 0; b < plan.boneNode.size(); ++b)
+        if (plan.boneNode[b] == top) { out.bone = static_cast<int>(b); break; }
+    int coincident = -1;
+    for (size_t b = 0; b < plan.boneNode.size(); ++b) {
+        const int at = plan.boneNode[b];
+        if (at == top) continue;
+        int a = at;
+        for (; a >= 0 && a != top; a = plan.parent[a]) {}
+        if (a != top) continue;
+        const aiMatrix4x4& m = plan.nodes[at]->mTransformation;
+        if (out.bone < 0 && coincident < 0 && plan.parent[at] == top && m.a4 * m.a4 + m.b4 * m.b4 + m.c4 * m.c4 < 1e-6f)
+            coincident = static_cast<int>(b);
+        else out.below.push_back(static_cast<int>(b));
+    }
+    if (out.bone < 0) out.bone = coincident;
+    return out;
+}
+
 namespace {
 std::optional<int> findAnim(const aiScene* scene, std::string_view clip) {
     for (unsigned a = 0; a < scene->mNumAnimations; ++a)
