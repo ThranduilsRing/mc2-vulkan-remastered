@@ -37,7 +37,7 @@
       "shadowSoftness": 1.0,
       "staticPropIblStrength": 0.55,
       "valleyFogThickness": 220,
-      "valleyFogSigma": 0.05,
+      "valleyFogSigma": 0.012,
       "valleyFogCoverage": 0.45,
       "valleyFogColorR": 0.86,
       "valleyFogColorG": 0.90,

@@ -47,13 +47,17 @@ float fogFloorAt(vec2 xy) {
 // 1 inside a bank, 0 in a gap. fbm (std about 0.16) is widened so the +-0.08 band around the threshold is a defined edge.
 float bankCoverage(vec2 xy) {
     float n = 0.5 + 1.8 * fbm(xy / fog.layer.w + vec2(0.85, 0.53) * (0.02 * fog.shape.z), 5);
-    return smoothstep(fog.layer.z - 0.08, fog.layer.z + 0.08, n);
+    return smoothstep(fog.layer.z - 0.30, fog.layer.z + 0.30, n);   // wide band: banks thin out gradually, no blob outline
 }
 
-// Extinction per wu at p: full softTop under the local top, zero at and above it.
+// Extinction per wu at p: peaks at the valley floor, falls off exponentially with height above it (scale height 35% of the
+// layer), ramps to zero over softTop under the layer top. Coverage thins the banks, it never gates them off.
 float valleyDensity(vec3 p) {
-    float under = smoothstep(0.0, fog.shape.y, fogFloorAt(p.xy) + fog.layer.x - p.z);
-    return under > 0.0 ? fog.layer.y * under * bankCoverage(p.xy) : 0.0;
+    float h = p.z - fogFloorAt(p.xy);
+    float top = fog.layer.x;
+    float under = smoothstep(0.0, fog.shape.y, top - h);
+    if (under <= 0.0) return 0.0;
+    return fog.layer.y * under * exp(-max(h, 0.0) / (0.35 * top)) * (0.25 + 0.75 * bankCoverage(p.xy));
 }
 
 // The lit surface of a bank: the top plus a rolling relief at half the coverage scale.
@@ -77,17 +81,23 @@ void main() {
     ray /= span;
     // Slab entry (wu from the camera): the camera itself, or where the ray crosses the highest fog top.
     float start = eye.z > maxTop ? (maxTop - eye.z) / ray.z : 0.0;
-    int samples = fog.shape.w < 1.5 ? 4 : 6;
+    int samples = fog.shape.w < 1.5 ? 6 : 10;
     float ds = (span - start) / float(samples);
-    float tau = 0.0;
-    vec3 lit = eye + ray * start;   // the last sample before the fog turns opaque: the surface the pixel sees
+    float tau = 0.0, wsum = 0.0;
+    vec3 litSum = vec3(0.0);   // density-weighted position of the fog the pixel sees: where it is lit and shadowed
+    // Spatial interleaved-gradient jitter of the sample offsets hides step banding (no history).
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     for (int i = 0; i < samples; ++i) {
-        vec3 p = eye + ray * (start + (float(i) + 0.5) * ds);
+        vec3 p = eye + ray * (start + (float(i) + jit) * ds);
         float rho = valleyDensity(p);
-        if (rho > 0.0 && tau < 1.0) lit = p;
+        float w = rho * ds * exp(-tau);
+        litSum += p * w;
+        wsum += w;
         tau += rho * ds;
     }
-    float alpha = 1.0 - exp(-tau);
+    vec3 lit = wsum > 0.0 ? litSum / wsum : eye + ray * start;
+    // Mist is thin: the scene always shows through (cap 0.8), reached smoothly.
+    float alpha = 0.8 * (1.0 - exp(-tau));
     if (alpha < 1e-3) { outFog = vec4(0.0); return; }
 
     // Sun on the top: forward differences of the relief 64 wu apart give the normal; slopes away from the sun sit in shade.
@@ -97,12 +107,11 @@ void main() {
     vec3 sunDir = uEnv.sunLiveDir.xyz;
     float ndl = dot(sunDir, sunDir) > 1e-6 ? max(dot(normal, normalize(sunDir)), 0.0) : 0.0;
     vec3 amb = uEnv.ambLive.rgb;
-    vec3 light = amb + uEnv.sunLive.rgb * fog.sunTint.rgb * (0.45 + 0.55 * ndl);
-    // The terrain's baked static shadow over the bank (one mask tap at the slab entry, indexed like ground_shadow.glsl):
-    // faint, fog scatters around it.
+    vec3 light = amb + uEnv.sunLive.rgb * fog.sunTint.rgb * (0.25 + 0.55 * ndl);
+    // The terrain's baked static shadow at the density-weighted lit point (indexed like ground_shadow.glsl): fog scatters
+    // around it, so shaded valleys sit darker. Deep fog is dimmer than the top.
     if (fog.sunTint.w > 0.0 && textureSize(staticMask, 0).x > 1) {
-        vec3 entry = eye + ray * start;
-        vec2 uv = vec2(entry.x + uT.halfMap, uT.halfMap - entry.y) / (128.0 * float(max(uT.mapSide - 1, 1)));
+        vec2 uv = vec2(lit.x + uT.halfMap, uT.halfMap - lit.y) / (128.0 * float(max(uT.mapSide - 1, 1)));
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
             float shadow = texture(staticMask, uv).r;
             light = amb + (light - amb) * mix(1.0, shadow, fog.sunTint.w);
@@ -110,6 +119,7 @@ void main() {
     }
     // A sunlit top is fogColor itself (brighter and bluer than the ground) while the scene light is at least 1; dimmer scenes
     // dim the fog with them. Clamped to the atmosphere layer's HDR white (fog_policy.hglsl atmosphereLayer).
+    light *= mix(0.72, 1.0, clamp((lit.z - fogFloorAt(lit.xy)) / max(fog.layer.x, 1.0), 0.0, 1.0));
     float white = max(max(light.r, light.g), max(light.b, 1.0));
-    outFog = vec4(min(fog.fogColor.rgb * light / white, vec3(1.2)), alpha);
+    outFog = vec4(min(fog.fogColor.rgb * light / white * 0.9, vec3(1.0)), alpha);
 }
