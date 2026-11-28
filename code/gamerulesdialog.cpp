@@ -18,7 +18,7 @@ std::unique_ptr<GameRulesDialog> GameRulesDialog::s_instance = nullptr;
 
 namespace {
 constexpr unsigned long kRowBase = 100;     // value button of row i sends 100 + i
-constexpr unsigned long kAccept = 90, kDefaults = 91, kPreset = 92, kBack = 93;
+constexpr unsigned long kLaunch = 90, kDefaults = 91, kPreset = 92, kBack = 93;
 
 std::string sliderKey( std::size_t row ) { return std::string( "game.mcl_gamerules.slider.row" ).append( std::to_string( row ) ); }
 std::string valueKey( std::size_t row ) { return std::string( "game.mcl_gamerules.text.value" ).append( std::to_string( row ) ); }
@@ -118,6 +118,8 @@ bool GameRulesDialog::init()
 	}
 	if (!d->modsPanel.tryInitDefsOnly("mcl_gamerules.fit")) return false;
 	d->modsPanel.owner = d.get();
+	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
+	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
 	d->setDefsElementVisible("game.mcl_gamerules.text.description", false);
 	if (addons().size() + 6 > kModRows) {
 		d->modsScroll.init(0, 0, 16, 360);
@@ -132,6 +134,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 {
 	working = start;
 	editMods = campaignStart;
+	setDefsElementText("game.mcl_gamerules.button.accept", campaignStart ? "LAUNCH" : "APPLY");
 	focusRow = -1;
 	showFocus = false;
 	moveFocus( 1 );
@@ -199,6 +202,11 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 		owner->refreshMods();
 		return 0;
 	}
+	if (who == kDefaults && owner->editMods) {
+		owner->working.mods = mc2::rules::newCampaignDefaults().mods;
+		owner->refreshMods();
+		return 0;
+	}
 	return owner->handleMessage(0, who);
 }
 
@@ -254,7 +262,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	{
 		auto mods = working.mods;
 		working = editMods ? mc2::rules::newCampaignDefaults() : mc2::rules::GameRules{};
-		if (!editMods) working.mods = std::move(mods);
+		working.mods = std::move(mods);
 	}
 	else if ( who == kPreset )
 	{
@@ -262,7 +270,7 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 		working = mc2::rules::battleTechPreset();
 		working.mods = std::move(mods);
 	}
-	else if ( who == kAccept || who == YES )
+	else if ( who == kLaunch || who == YES )
 	{
 		const auto addons = mc2::mods::catalogue("mods");
 		for ( const auto& addon : addons )
@@ -355,7 +363,7 @@ void GameRulesDialog::update()
 		if ( gos_GetKeyStatus( KEY_UP ) == KEY_RELEASED ) moveFocus( -1 );
 		else if ( gos_GetKeyStatus( KEY_DOWN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_TAB ) == KEY_RELEASED ) moveFocus( 1 );
 	}
-	if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED ) handleMessage( 0, kAccept );
+	if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED ) handleMessage( 0, kLaunch );
 	else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) handleMessage( 0, kBack );
 }
 

@@ -121,6 +121,7 @@ private:
 	int waterDetailSelection = -1;
 	int frameLimitSelection = -1;
 	int vsyncSelection = -1;
+	int backgroundSelection = -1;
 	aDropList		resolutionList;
 	aDropList		cardList;
 	bool			bExpanded;

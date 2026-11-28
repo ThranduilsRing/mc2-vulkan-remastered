@@ -62,6 +62,8 @@ void setInputFocus(bool focused);
 bool scriptMouseNorm(float* nx, float* ny, bool* buttons = nullptr);
 // True while an MC2_INPUT_SCRIPT is driving the pointer.
 bool scriptActive();
+// A front-end relaunch: record how many script lines ran, so the child resumes there instead of replaying the script.
+void scriptCheckpointForRelaunch();
 bool inputFocused(); // false while the window is unfocused
 
 // Set by the ImGui layer each frame after NewFrame(); gates game mouse input.

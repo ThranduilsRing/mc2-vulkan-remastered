@@ -13,6 +13,7 @@
 #include "gos_visual_capture.h"   // VK-VISUAL-CAPTURE-1
 #include "gos_screenshot.h"
 #include "gos_render.h"
+#include "gos_crashbundle.h"
 #include "Gates/gate_cold.h"   // gate::get<>() and str<>()
 #include "mc2fmt.h"
 #include "mc2_hitch_trace.h"   // frame-fence wait attribution for the hitch trace
@@ -67,6 +68,11 @@ extern uint32_t g_mc2RenderFrame;
 extern uint32_t g_mc2FxFireCaptureFrame;
 
 namespace mc2vk {
+void wsiThreadInit() {
+    mc2::overlap::registerThread(mc2::overlap::Owner::Present);
+    crashbundle_guard_thread_stack();
+    tracy::SetThreadName("PresentWSI");
+}
 namespace { std::atomic<bool> displayChanged{false}; }
 void notifyDisplayChanged() { displayChanged.store(true, std::memory_order_relaxed); }
 namespace {
@@ -212,9 +218,9 @@ bool chooseQueuesAndPresentMode(EnginePresentVk::Impl& s, std::string& reason) {
     s.requestedVsync = mc2::options::current().vsync;
     const int vsync = mc2::gate::isSet<"MC2_VSYNC">() ? (mc2::gate::get<"MC2_VSYNC">() ? 1 : 0) : s.requestedVsync;
     if (vsync == 1) {
-        s.presentMode = VK_PRESENT_MODE_FIFO_KHR;
+        s.presentMode = haveRelaxed ? VK_PRESENT_MODE_FIFO_RELAXED_KHR : VK_PRESENT_MODE_FIFO_KHR;
     } else if (vsync == 2) {
-        s.presentMode = haveMailbox ? VK_PRESENT_MODE_MAILBOX_KHR : VK_PRESENT_MODE_FIFO_KHR;
+        s.presentMode = haveMailbox ? VK_PRESENT_MODE_MAILBOX_KHR : haveImmediate ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
     } else if (haveImmediate) {
         s.presentMode = VK_PRESENT_MODE_IMMEDIATE_KHR;
     } else if (haveMailbox) {
@@ -2589,6 +2595,18 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         return true;   // nothing to present; try again next frame
     }
 
+    // A present the driver still holds (window occluded, ghosted or changing fullscreen state) drops the whole frame BEFORE any rebuild, resize or
+    // waitIdle: those wait on the queue the parked call owns, which would park this worker holding submitMutex_ and freeze main. Once the driver
+    // returns it, a late failure becomes this frame's WSI result and presenting resumes.
+    if (!s.offscreen && present_thread::detail::parkedGate([&] { return s.wsiPresent.busy(); }, [] {
+            static uint64_t dropped = 0;
+            if (present_thread::detail::noteAcquireDrop(dropped))
+                plog("[PRESENT_WAIT] present still parked in the driver; dropped_frames=%llu", static_cast<unsigned long long>(dropped));
+        }, [&] {
+            const int late = s.wsiResult->exchange(VK_SUCCESS);
+            if (late != VK_SUCCESS) s.lastWsiResult = static_cast<VkResult>(late);
+        })) return true;
+
     if (!s.offscreen && s.requestedVsync != mc2::options::current().vsync) {
         std::string reason;
         if (!chooseQueuesAndPresentMode(s, reason) || !rebuildSwapchain(s, drawableW, drawableH, health_, reason)) {
@@ -2983,15 +3001,32 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         health_.fallback_reason = "blit submit failed";
         return false;
     }
-    VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
-    pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &renderSem;
-    pi.swapchainCount = 1;
-    pi.pSwapchains = &swapchain;
-    pi.pImageIndices = &imageIndex;
     { ZoneScopedN("VKIsl.Present.QueuePresent");
       mc2::battlebench::NsScope benchPresent(mc2::battlebench::PresQueuePresentNs);
-      s.lastWsiResult = offscreen ? VK_SUCCESS : ctx->present(presentQueue, pi); }
+      if (offscreen) {
+          s.lastWsiResult = VK_SUCCESS;
+      } else {
+          // The info's pointees are copied: the call may outlive this frame's locals while the driver holds it.
+          const VkSemaphore sem = renderSem;
+          const VkSwapchainKHR sc = swapchain;
+          const uint32_t idx = imageIndex;
+          const auto out = s.wsiResult;
+          const auto state = s.wsiPresent.run([ctx, presentQueue, sem, sc, idx, out] {
+              VkPresentInfoKHR info{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+              info.waitSemaphoreCount = 1;
+              info.pWaitSemaphores = &sem;
+              info.swapchainCount = 1;
+              info.pSwapchains = &sc;
+              info.pImageIndices = &idx;
+              ZoneScopedN("VKIsl.Present.QueuePresent.Driver");
+              out->store(ctx->present(presentQueue, info));
+          }, std::chrono::milliseconds(present_thread::detail::presentBoundMs));
+          if (state == present_thread::detail::BoundedCall::Result::Done) {
+              s.lastWsiResult = static_cast<VkResult>(s.wsiResult->exchange(VK_SUCCESS));
+          } else {
+              plog("[PRESENT_WAIT] vkQueuePresentKHR did not return in %d ms; frames drop until it does", present_thread::detail::presentBoundMs);
+          }
+      } }
     return true;
     });
 }
@@ -3250,6 +3285,16 @@ void EnginePresentVk::destroy() {
         Impl& s = *impl_;
         if (s.dev) {
             s.ctx->waitIdle("present_destroy");
+            if (present_thread::detail::leakWsiAtTeardown(s.wsiPresent.busy())) {
+                // The driver still holds a present on the WSI thread (the idle above may have covered the graphics queue only): destroying the
+                // swapchain, semaphores, present mutex or device under it is undefined. Leak them; the process is exiting.
+                present_thread::detail::g_wsiParkedAtTeardown.store(true);
+                plog("[PRESENT_WAIT] teardown with a present parked in the driver: WSI objects and device left alive");
+                impl_ = nullptr;
+                window_ = nullptr;
+                created_ = false;
+                return;
+            }
             if (s.readbackToken) { s.ctx->readbacks().release(*s.ctx, s.readbackToken); s.readbackToken = {}; }   // idle: its copy is done, the slot rejoins the pool
         }
         shutdownImguiVulkanRenderer();

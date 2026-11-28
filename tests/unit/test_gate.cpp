@@ -1471,7 +1471,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 38);   // includes RtSunShadows, FrameRateLimit, VSync, valley fog and cloud sea quality
+    CHECK(mo::kOptionCount == 38);   // includes BackgroundMode, RtSunShadows, FrameRateLimit, VSync and valley fog
 }
 
 TEST_CASE("RT sun shadows default on and the player can persist Off") {
@@ -1702,7 +1702,7 @@ TEST_CASE("the render options serialize as one JSON object of all option values 
     namespace mo = mc2::options;
     mo::RenderOptions o{};
     const std::string d = mo::toJson(o);
-    CHECK(d.rfind("{\"FrameRateLimit\": 0, \"VSync\": 2, \"RemasteredBuildings\": false, \"PostCAS\": false, \"PostCASSharpness\": 0.5, \"TonemapMode\": 0, \"HdrOutput\": 0, ", 0) == 0);
+    CHECK(d.rfind("{\"FrameRateLimit\": 0, \"VSync\": 2, \"BackgroundMode\": 0, \"RemasteredBuildings\": false, \"PostCAS\": false, \"PostCASSharpness\": 0.5, \"TonemapMode\": 0, \"HdrOutput\": 0, ", 0) == 0);
     CHECK(d.find("\"SpatialAA\": 1, \"ShadowQuality\": 2") != std::string::npos);
     CHECK(d.find("\"StaticPropIblSunRotateFloor\": 0.45") != std::string::npos);
     CHECK(d.find("\"StaticPropPbr\": false") != std::string::npos);
@@ -2162,21 +2162,6 @@ TEST_CASE("overlap audit retains numeric fence and jitter levels") {
     }
     CHECK_FALSE(gate::lookupName("MC2_OVERLAP_DEBUG").has_value());
     CHECK_FALSE(gate::lookupName("MC2_SIM_OVERLAP_JITTER").has_value());
-}
-
-TEST_CASE("cloud deck defaults High and all modes persist in options.cfg") {
-    namespace mo = mc2::options;
-    CHECK(mo::RenderOptions{}.cloudSeaQuality == 2);
-    const auto* option = mo::find("CloudSeaQuality");
-    REQUIRE(option);
-    for (int mode : {0, 1, 2}) {
-        mo::RenderOptions loaded;
-        CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", *option, std::to_string(mode))) == 1);
-        CHECK(loaded.cloudSeaQuality == mode);
-    }
-    mo::RenderOptions loaded;
-    CHECK(mo::setFromText(loaded, *option, "3") == mo::Verdict::OutOfRange);
-    CHECK(loaded.cloudSeaQuality == 2);
 }
 
 TEST_CASE("camera view defaults to Wide and all presets round-trip through options.cfg") {

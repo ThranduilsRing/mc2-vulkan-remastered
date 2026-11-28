@@ -13,6 +13,7 @@
 #include "vk_depth_caster_pipeline.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "vk_island_util.h"
+#include "vk_rt_scene.h"
 #include "vulkan_context.h"
 
 #include <tracy/Tracy.hpp>
@@ -188,6 +189,9 @@ void ShadowMechCasters::stage(uint64_t epoch) {
             geomGen_ = gen;
             geomUploaded_ = true;
             iboIndexCount_ = feed.iboBytes / sizeof(uint32_t);
+            VkBufferDeviceAddressInfo address{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};
+            address.buffer = indexBuf_;
+            indexAddress_ = vkGetBufferDeviceAddress(device_, &address);
             if (mc2_diag::tagRequested("VK_SHADOW_MECH")) mc2::fmt::print_err("[VK_SHADOW_MECH] mech casters share the island geometry: {} vertices, {} indices (generation {}).\n", mc2::fmt::as_u64(feed.vboBytes / vertexStride_),
                                 mc2::fmt::as_u64(iboIndexCount_), geomGen_);
         }
@@ -223,6 +227,12 @@ void ShadowMechCasters::stage(uint64_t epoch) {
 
     // Pre-skin the staged instances once for every caster pass of this epoch; the flags go into the uploaded copy only.
     skinInstances_.assign(static_cast<const uint8_t*>(feed.instances64), static_cast<const uint8_t*>(feed.instances64) + instBytes);
+    if (mc2vk::rt::scene::sunMoversDemanded()) skin_.setRayInput(true);   // the pre-skin feeds the mover BLASes
+    moverKeys_.assign(feed.instanceCount, 0);
+    if (feed.motionKeys) std::copy_n(feed.motionKeys, feed.instanceCount, moverKeys_.begin());
+    moverAnchors_.assign(static_cast<size_t>(feed.instanceCount) * 3, 0.0f);
+    for (uint32_t i = 0; i < feed.instanceCount; ++i)
+        mc2vk::rt::scene::moverAnchor(feed.instances64, feed.bones64, feed.instanceCount, feed.boneCount, i, moverAnchors_.data() + static_cast<size_t>(i) * 3);
     skinParity_ = parity;
     skinVboBytes_ = feed.vboBytes;
     { ZoneScopedN("MechStage.SkinPlan"); skin_.plan(parity, runs_, std::span<const uint8_t>(static_cast<const uint8_t*>(feed.instances64), static_cast<size_t>(feed.instanceCount) * 64), skinInstances_, vertexCount); }
@@ -238,6 +248,45 @@ void ShadowMechCasters::recordSkin(VkCommandBuffer cb) {
     if (!skin_.active() || !hasCasters() || !geomUploaded_) return;
     MC2_VK_GPU_SCOPE(skinScope, cb, "VKIsl.Shadow.Skin");
     skin_.record(cb, vertexBuf_, skinVboBytes_, boneBuf_[skinParity_].get(), VK_WHOLE_SIZE, 0);
+}
+
+bool ShadowMechCasters::moversPlanned() const {
+    static thread_local std::vector<mc2vk::rt::scene::MoverGeometry> scratch;
+    scratch.clear();
+    collectMovers(scratch);
+    return !scratch.empty();
+}
+
+void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometry>& geos) const {
+    namespace scene = mc2vk::rt::scene;
+    if (!scene::sunMoversDemanded() || !skin_.active() || !hasCasters() || !geomUploaded_ || indexAddress_ == 0) return;
+    const VkDeviceAddress skinned = skin_.skinnedAddress();
+    if (skinned == 0) return;
+    for (uint32_t r = 0; r < runs_.size(); ++r) {
+        const Mc2MechDrawRun& run = runs_[r];
+        if (run.vertexCount == 0 || run.indexCount < 3) continue;
+        for (uint32_t k = 0; k < run.instanceCount; ++k) {
+            const uint32_t i = run.instanceBase + k;
+            const std::optional<uint32_t> region = skin_.region(r, k);
+            if (i >= moverKeys_.size() || moverKeys_[i] == 0 || !region) continue;
+            scene::MoverGeometry g;
+            g.key = moverKeys_[i];
+            g.vertices = skinned + static_cast<uint64_t>(*region) * MechSkinPass::kVertexStride;
+            g.vertexStride = MechSkinPass::kVertexStride;
+            g.vertexCount = run.vertexCount;
+            g.indices = indexAddress_ + static_cast<uint64_t>(run.firstIndex) * 4u;
+            g.triangleCount = run.indexCount / 3;
+            std::memcpy(g.anchor, moverAnchors_.data() + static_cast<size_t>(i) * 3, sizeof(g.anchor));
+            geos.push_back(g);
+        }
+    }
+}
+
+void ShadowMechCasters::recordMovers(VkCommandBuffer cb) {
+    if (!moversPlanned()) return;
+    std::vector<mc2vk::rt::scene::MoverGeometry> geos;
+    collectMovers(geos);
+    mc2vk::rt::scene::recordMovers(cb, getOrCreateEngineVulkanContext().frameContext().slot, geos);
 }
 
 uint32_t ShadowMechCasters::record(VkCommandBuffer cb, uint32_t parity, uint32_t uboOffset, const uint8_t* runMask, bool localLight, bool* pipelineBound) {

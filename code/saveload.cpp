@@ -550,6 +550,7 @@ void Mission::loadPrologue(MissionLoadFrame& f) {
 
 // The campaign a save names must still load: probe the logistics packet before the running mission is torn down.
 static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) {
+	savedAi = mc2::rules::current().ai;   // a save that never recorded the AI mode keeps the running one
 	if (loadFile.seekPacket(packet) != NO_ERR || loadFile.getPacketSize() <= 0)
 		return false;
 	const auto size = loadFile.getPacketSize();
@@ -577,7 +578,7 @@ static bool savedCampaignLoads(PacketFile& loadFile, int packet, long& savedAi) 
 		if (logisticsFile.open(probeName) == NO_ERR) {
 			LogisticsMissionInfo probe;
 			ok = probe.load(logisticsFile).has_value();
-			if (ok) savedAi = probe.getRules().ai;
+			if (ok && probe.rulesHadAi()) savedAi = probe.getRules().ai;
 			logisticsFile.close();
 		}
 	}

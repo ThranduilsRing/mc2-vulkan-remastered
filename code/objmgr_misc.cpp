@@ -757,11 +757,6 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					mechs[i]->applyAppearancePush();
 					mechs[i]->getAppearance()->flushSimEvents(); }
 					bool inView;
-					{
-					inView = mechs[i]->getAppearance()->recalcBounds();
-                    if (inView) ++moversInView; else ++moversOffscreen;
-					if (inView)
-						mechs[i]->windowsVisible = turn; }
 					
 					// Must force here as well.
 					glm::vec3 pos = mechs[i]->getPosition();
@@ -771,6 +766,11 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					{
 					int teamID = mechs[i]->getTeamId();
 					mechs[i]->getAppearance()->setObjectParameters(pos,rot,mechs[i]->drawFlags,teamID,Team::getRelation(teamID, Team::home->getId())); }
+					{
+					inView = mechs[i]->getAppearance()->recalcBounds();
+                    if (inView) ++moversInView; else ++moversOffscreen;
+					if (inView)
+						mechs[i]->windowsVisible = turn; }
 
 					MC2_WORLD_UPDATE("appearance_mechs", mechs[i]);
 
@@ -791,9 +791,6 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 				{
 					vehicles[i]->applyAppearancePush();
 					vehicles[i]->getAppearance()->flushSimEvents();
-					bool inView = vehicles[i]->getAppearance()->recalcBounds();
-                    if (inView) ++moversInView; else ++moversOffscreen;
-					vehicles[i]->windowsVisible = turn;
 
 					// Must force here as well.
 					glm::vec3 pos = vehicles[i]->getPosition();
@@ -804,6 +801,9 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					bool selected = vehicles[i]->isSelected();
 					int teamID = vehicles[i]->getTeamId();
 					vehicles[i]->getAppearance()->setObjectParameters(pos, rot, vehicles[i]->drawFlags, teamID, Team::getRelation(teamID, Team::home->getId()));
+					bool inView = vehicles[i]->getAppearance()->recalcBounds();
+                    if (inView) ++moversInView; else ++moversOffscreen;
+					vehicles[i]->windowsVisible = turn;
 					MC2_WORLD_UPDATE("appearance_vehicles", vehicles[i]);
 
 					vehicles[i]->getAppearance()->update( false );

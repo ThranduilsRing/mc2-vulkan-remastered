@@ -11,6 +11,8 @@
 #include "hover_name.h"
 #include "pick_query.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "../GameOS/gameos/gos_render.h"
+#include "Gates/render_options.h"
 
 namespace {
 
@@ -128,6 +130,17 @@ extern void updateMissionSupportPreloads();
 
 void MissionInterfaceManager::update (void)
 {
+	// BackgroundMode=Pause: pause the mission while the window is minimized/unfocused and release only the pause this took. Multiplayer
+	// never pauses (togglePauseWithoutMenu refuses while the net is active).
+	{
+		static bool pausedByBackground = false;
+		const bool background = mc2::options::current().backgroundMode == 1 && gos_WindowUnfocused();
+		switch (backgroundPauseAction(background, pausedByBackground, bPaused)) {
+		case BackgroundPause::Take: pausedByBackground = (togglePauseWithoutMenu() == 1); break;
+		case BackgroundPause::Release: pausedByBackground = false; if (bPausedWithoutMenu) togglePauseWithoutMenu(); break;
+		case BackgroundPause::None: break;
+		}
+	}
 	if (mission && mission->isActive())
 		updateMissionSupportPreloads();
 
