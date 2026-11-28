@@ -57,6 +57,8 @@ struct WaterCullFrame {
     uint32_t mapSide;
     int32_t  biasLegacy;
     int32_t  waterVertices = 6;
+    uint32_t frameIdx = 0;   // engine frame counter, for the health log only
+    uint32_t gateSkips = 0;  // frames since the last record the CPU chunk gate skipped (health log only)
 };
 
 // Result of one GL-vs-VK comparison (parity frames only).
@@ -116,7 +118,8 @@ private:
     const VulkanContext* ctx_ = nullptr;
     uint32_t numVertices_ = 0, recipeCount_ = 0, maxThin_ = 0;
     uint32_t eligibleBound_ = 0;
-    uint32_t lastVisible_ = 0, healthFrames_ = 0;
+    uint32_t lastVisible_ = 0, healthFrames_ = 0, lastAnomalyFrame_ = 0;
+    uint32_t healthFrameIdx_[kSlots] = {};   // the engine frame each slot's pending header belongs to
     bool healthPending_[kSlots] = {};   // slot `par`'s healthHdr_ holds a completed frame's header (read when the slot is recorded again, after its host wait)
     VkBuffer recipes_ = VK_NULL_HANDLE;
     bool lightOutCleared_ = false;
