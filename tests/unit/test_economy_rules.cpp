@@ -88,3 +88,11 @@ TEST_CASE("economy rules: vehicle salvage requires both toggles enemy ground and
     CHECK_FALSE(salvageVehicleEligible(true, true, true, true, true, true));
     CHECK_FALSE(salvageVehicleEligible(true, true, true, false, false, false));
 }
+
+TEST_CASE("economy rules: a pre-stockpile save moves its inventory vehicles to the stockpile, once") {
+    CHECK(migrateVehicleToStockpile(false, true, false, false));
+    CHECK_FALSE(migrateVehicleToStockpile(true, true, false, false));    // the save already has the stockpile block
+    CHECK_FALSE(migrateVehicleToStockpile(false, false, false, false));  // a mech stays in the bay
+    CHECK_FALSE(migrateVehicleToStockpile(false, true, true, false));    // a deployed (force group) vehicle stays
+    CHECK_FALSE(migrateVehicleToStockpile(false, true, false, true));    // bought vehicles are legitimate inventory
+}
