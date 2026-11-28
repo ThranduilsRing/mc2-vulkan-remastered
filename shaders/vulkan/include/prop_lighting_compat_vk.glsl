@@ -32,7 +32,11 @@ vec3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, vec3
     // A solid remake may replace stock alpha cards. Preserve their light floor
     // independently of coverage, without creating a redundant fringe draw.
     bool stockAlphaLighting = uPropMaterials.materials[uPacket.materialId].metadata.w != 0u;
-    if (alphaTest || stockAlphaLighting) lit = max(lit,vec3(0.21404114 * envAmbientKey())); // legacy 0.5 encoded floor
+    // At night the cutout floor (fences, walls: they glowed fully lit) and every other static prop share one dim floor, so
+    // buildings read as shapes and fences stop glowing: one lighting model for all statics.
+    float nightFloor = 0.06 * envAmbientKey();
+    float dayFloor = (alphaTest || stockAlphaLighting) ? 0.21404114 * envAmbientKey() : 0.0;   // legacy 0.5 encoded floor
+    lit = max(lit, vec3(mix(dayFloor, nightFloor, uEnv.nightState.z)));
     vec3 color = s.baseColor * lit * (1.0 - 0.65*s.metallic);
     vec3 V = uFrame.cameraWorldPos.xyz - vWorldPos;
     if (authoredOrm && dot(V,V) > 1e-8 && dot(vSunColor,vSunColor) > 0.0) {
