@@ -10,6 +10,11 @@ bool GuiRuntime::IsReadyForUiText()
     return g_imguiInitialized && s_frameActive && ImGui::GetCurrentContext() != nullptr;
 }
 
+void* GuiRuntime::FindUiFont(const char* family, int size)
+{
+    return findUiFont(family, size);
+}
+
 float GuiRuntime::GetMouseWheelDelta()
 {
     return IsReadyForUiText() ? ImGui::GetIO().MouseWheel : 0.0f;

@@ -55,7 +55,6 @@ CPrefs originalSettings;
 #include"mission.h"
 #include "mc2fmt.h"
 #include "imgui.h"
-#include "../GuiRuntime/GuiRuntime_internal.h"
 #include <algorithm>
 #include "brain_execution_policy.h"
 #include "game_rules.h"
@@ -651,7 +650,7 @@ void OptionsGraphics::drawPanel()
 	if (open)
 	{
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
-		ImFont* const font = gui_runtime_detail::findUiFont("agency", static_cast<int>(11.2f * ky));
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(11.2f * ky)));
 		ImGui::PushFont(font);
 		const auto comboOpen = [&](const char* id, const char* preview) {
 			if (!ImGui::BeginCombo(id, preview))
