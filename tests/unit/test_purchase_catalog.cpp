@@ -98,9 +98,13 @@ TEST_CASE("purchase_catalog/installed assets mount without selecting a campaign"
     CHECK_FALSE(mc2purchase::mountInstalled("assets", true, true));
     CHECK_FALSE(mc2purchase::mountInstalled("", false, false));
     // A stock campaign mounts only selected or bundled packs.
-    CHECK_FALSE(mc2purchase::mountForStock("mw5_mechs", ""));
-    CHECK_FALSE(mc2purchase::mountForStock("mw5_mechs", "bt2018_mechs"));
-    CHECK(mc2purchase::mountForStock("mw5_mechs", "bt2018_mechs; mw5_mechs"));
+    CHECK_FALSE(mc2purchase::mountForStock("sample_variant", ""));
+    CHECK_FALSE(mc2purchase::mountForStock("sample_variant", "bt2018_mechs"));
+    CHECK(mc2purchase::mountForStock("sample_variant", "bt2018_mechs; sample_variant"));
+    // The imported rosters are hidden from the add-on picker, so they mount by default.
+    CHECK(mc2purchase::mountForStock("bt2018_mechs", ""));
+    CHECK(mc2purchase::mountForStock("mw5_mechs", ""));
+    CHECK(mc2purchase::mountForStock("mw5-vehicles", ""));
     CHECK(mc2purchase::mountForStock("mc2-vehicle-kit", ""));
     CHECK(mc2purchase::identityMatches("pack-a", "Atlas", std::nullopt, "ATLAS"));
     CHECK_FALSE(mc2purchase::identityMatches("pack-b", "Atlas", std::string("pack-a"), "Atlas"));
