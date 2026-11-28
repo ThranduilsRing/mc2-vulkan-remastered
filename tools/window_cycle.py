@@ -7,9 +7,9 @@ engine's top-level window by pid, then for --cycles rounds: ShowWindow(SW_SHOWMI
 exits on its own at --duration.
 
 Verdict: PASS when the engine exits 0 after the cycles, and the log has no [PRESENT_THREAD] STALL line and no fatal backend line.
-The tool also counts the recovery lines: `[VK_PRESENT] present failure treated as transient` (the failure handoff) and
-`[VK_PRESENT] deferred init recovered` (the re-init). It reports both counts but requires neither, because a minimize that
-the swapchain rebuild absorbs is a pass too.
+FAIL on any `[VK_PRESENT] present failure treated as transient` (the failure handoff tears the present stack and every island
+down) or `[VK_PRESENT] deferred init recovered`: minimize/restore/resize must be absorbed by the swapchain rebuild. FAIL when
+the sky HDRI is imported more than once (`[VK_SKY] HDRI REAL import`): a resize must keep the 16k HDRI resident.
 
     py -3 tools/window_cycle.py --install G:/mc2-installs/<lane> [--mission mc2_01] [--out G:/mc2-tmp/<lane>/window_cycle]
 """
@@ -35,6 +35,7 @@ SIZES = ((1024, 600), (854, 480), (640, 400))
 
 TRANSIENT = "[VK_PRESENT] present failure treated as transient"
 RECOVERED = "[VK_PRESENT] deferred init recovered"
+SKY_HDRI_IMPORT = "[VK_SKY] HDRI REAL import"
 STALL = re.compile(r"\[PRESENT_THREAD\] STALL")
 FATAL = re.compile(r"fatalBackendFailure|\[RENDER_BACKEND\].*fatal|present worker never started|held >30s", re.I)
 
@@ -153,9 +154,11 @@ def main(argv=None) -> int:
     transient, recovered = text.count(TRANSIENT), text.count(RECOVERED)
     focus = text.count("cmd=focus lost")
     bundles = text.count("[CRASHBUNDLE]")
-    ok = rc == 0 and done == args.cycles and stalls == 0 and fatals == 0 and bundles == 0 and focus == done
+    hdri = text.count(SKY_HDRI_IMPORT)
+    ok = (rc == 0 and done == args.cycles and stalls == 0 and fatals == 0 and bundles == 0 and focus == done
+          and transient == 0 and recovered == 0 and hdri <= 1)
     print(f"window_cycle: {'PASS' if ok else 'FAIL'} exit={rc} cycles={done}/{args.cycles} focus_lost={focus} stall={stalls} "
-          f"fatal={fatals} crashbundle={bundles} transient={transient} recovered={recovered} log={log_path}")
+          f"fatal={fatals} crashbundle={bundles} transient={transient} recovered={recovered} sky_hdri_imports={hdri} log={log_path}")
     return 0 if ok else 1
 
 
