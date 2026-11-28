@@ -792,13 +792,15 @@ void main(void)
                 float breakDist = shelfBreak / shoreSlope;
                 float sets = (0.45 + 0.55 * smoothstep(-0.2, 0.8, sin(time * 0.55 + dot(WorldPos.xy, vec2(0.0021, 0.0013)))))
                            * smoothstep(0.46, 0.60, vnoise(WorldPos.xy / 240.0 + vec2(0.0, 0.02 * time)));   // alongshore sections
-                float reefPatch = smoothstep(0.35, 0.6, vnoise(WorldPos.xy / 90.0 + vec2(4.4, 2.0)));   // no unbroken coast-following streak
-                float reef = (1.0 - smoothstep(2.5, 4.0 + 1.5 * foamAA, abs(warpedShoreDistance - breakDist + 3.0 * sin(brokenPhase)) * min(shoreSlope / 0.08, 1.0))) * reefPatch
+                float reef = (1.0 - smoothstep(2.5, 4.0 + 1.5 * foamAA, abs(warpedShoreDistance - breakDist + 3.0 * sin(brokenPhase)) * min(shoreSlope / 0.08, 1.0)))
                            + 0.35 * smoothstep(0.0, 4.0, breakDist - shoreDistance) * exp(-max(breakDist - shoreDistance, 0.0) / 14.0);
                 reef *= smoothstep(50.0, 110.0, breakDist);   // only wide shelves break offshore: steep islands get no ring
                 // Advect the swash coverage with the foam and pulse it with each arriving wave.
                 float swashCoverage = (0.5 + 0.8 * vnoise(q)) * (0.65 + 0.35 * sin(swashPhase));
-                foamMix = clamp(edge * swashCoverage * holes * coastWeight + reef * sets * mix(holes, 1.0, 0.6) * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
+                // Continuous waterline: a thin unbroken ribbon (width wobbled only by the lace) so every shore reads as one line;
+                // the swash band above carries the breakup.
+                float waterline = (1.0 - smoothstep(1.2, 3.8 + foamAA, shoreDistance + (lace - 0.5) * 1.6)) * (0.55 + 0.2 * vnoise(q * 3.0)) * coastWeight;
+                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) + reef * sets * mix(holes, 1.0, 0.6) * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
             }
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
