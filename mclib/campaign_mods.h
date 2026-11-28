@@ -47,16 +47,23 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     return {};
 }
 // Preserve graphics/base layers; gameplay layers are owned entirely by campaign rules.
-inline std::string dependencies(std::string_view mounted, std::string_view selection, const std::vector<Addon>& addons) {
+// "@mc2x-mechs" (the MODS row MCO/MC2X MECHS) mounts the Omnitech and MC2X compatibility packs. `stockCampaign` (no campaign mod active) means those two
+// packs are mounted only by that choice, so switching it off unmounts them; under a campaign mod they stay as the campaign's own dependencies.
+inline constexpr std::string_view kMechPackToggle = "@mc2x-mechs";
+inline constexpr std::string_view kMechPacks[] = {"mco-compat", "mc2x-compat"};
+inline std::string dependencies(std::string_view mounted, std::string_view selection, const std::vector<Addon>& addons, bool stockCampaign = false) {
     std::string result;
     auto append = [&](std::string_view id) { if (!result.empty()) result += ','; result += id; };
+    const bool mechPacks = selected(selection, kMechPackToggle);
     for (const auto& id : split(selection)) if (!id.starts_with('@')) {
         if (!selected(result, id)) append(id);
         for (const auto& addon : addons) if (addon.id == id)
             for (const auto& layer : addon.layers) if (!selected(result, layer)) append(layer);
     }
+    if (mechPacks) for (const auto pack : kMechPacks) if (!selected(result, pack)) append(pack);
     for (const auto& id : split(mounted))
-        if (!selected(result, id) && std::none_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id; })) append(id);
+        if (stockCampaign && !mechPacks && (id == kMechPacks[0] || id == kMechPacks[1])) continue;
+        else if (!selected(result, id) && std::none_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id; })) append(id);
     return result;
 }
 } // namespace mc2::mods
