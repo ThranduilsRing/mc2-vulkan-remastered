@@ -54,10 +54,10 @@ jump to any mission.
 
 ## Run
 
-Run **`mc2.exe`**. The main menu's **Campaigns & mods** picker starts stock
-or installed community campaigns; **Graphics** contains saved engine/display
-options, presets, Remastered/Classic art and cheats. Content changes restart the
-game and resume the selected campaign.
+Run **`mc2.exe`**; it opens the main menu. **New Campaign** lists the stock
+campaign and every installed community campaign, and its Game Rules screen picks
+add-ons and cheats. **Options** holds graphics, display and Remastered/Classic art.
+Starting a campaign from another mod restarts the game into it and resumes there.
 
 Import uses the portable Python 3 CLI shipped under `tools/` (standard library only).
 From the installed game folder, probe then import your MC2, MC2X or MCO source:

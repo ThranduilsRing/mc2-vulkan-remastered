@@ -7,7 +7,7 @@ then asserts the effective-environment delta against AB-0 equals precisely
 the gate set named in the filename.
 
 Also flags the two failure modes that produced this lane:
-  * a blank `set VAR=` (deletes the variable, hands the gate to the JSON)
+  * a blank `set VAR=` on a presence-test variable left unhandled
   * a gate named in the filename that the file does not actually set
 
 Finally asserts the OTHER half of the read-me's claim -- that every arm shares
@@ -33,13 +33,6 @@ DST = sys.argv[1]
 _TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Gates", "gate_table.json")
 LIVE_GATES = {g["name"] for g in json.load(open(_TABLE, encoding="utf-8"))["gates"]}
 SET_RE = re.compile(r"^set\s+(MC2_[A-Z0-9_]+)=(.*)$", re.IGNORECASE)
-
-# Keys launcher_env.json can actually reach. A blank `set` is banned ONLY for
-# these -- derived from the shipped file, not from a blanket policy, because a
-# blank IS the correct "off" for a presence-test variable the JSON never names.
-JSON_PATH = os.path.join(DST, "launcher_env.json")
-JSON_KEYS = set(re.findall(r'"(MC2_[A-Z0-9_]+)"\s*:\s*"[^"]', open(JSON_PATH).read())) \
-    if os.path.exists(JSON_PATH) else set()
 
 # Presence-test readers: `=0` ENABLES, so a blank delete is REQUIRED.
 PRESENCE_TEST = {"MC2_TREE_DIAG_TRACE", "MC2_LOG"}
@@ -76,7 +69,6 @@ if base_blanks:
           f"{sorted(b for b in base_blanks if b in PRESENCE_TEST)}")
     if unexpected:
         print(f"  !! UNEXPECTED blank set: {unexpected}")
-print(f"  launcher_env.json keys a blank would hand back: {len(JSON_KEYS)}")
 
 # ---------------------------------------------------------------------------
 # THE COMMON BLOCK IS BYTE-IDENTICAL -- checked, not asserted.
@@ -223,11 +215,6 @@ for f in files:
         if not claimed:
             ok = False
             print(f"FAIL {name}: filename names no gate this file sets")
-    bad_blanks = [b for b in blanks if b in JSON_KEYS]
-    if bad_blanks:
-        ok = False
-        print(f"FAIL {name}: BLANK `set VAR=` deletes {bad_blanks}, which "
-              f"launcher_env.json DOES define -> hands the gate back to it")
     missing_pt = [p for p in PRESENCE_TEST if p not in blanks and p not in env]
     if missing_pt:
         ok = False
@@ -240,7 +227,7 @@ for f in files:
     if "MC2_LAUNCHER_ENV_JSON" not in env or env["MC2_LAUNCHER_ENV_JSON"] != "0":
         ok = False
         print(f"FAIL {name}: MC2_LAUNCHER_ENV_JSON is not exactly 0 -- the engine "
-              f"will apply launcher_env.json to every unset MC2_*")
+              f"will mount the content options.cfg names instead of the arm's")
     if not ok:
         FAIL += 1
     else:

@@ -12,10 +12,7 @@ def test_pipeline_warm_process_env_status_and_freshness(tmp_path, monkeypatch, c
     install.mkdir()
     exe = install / "mc2.exe"
     exe.write_bytes(b"exe")
-    (install / "launcher_env.json").write_text(json.dumps({
-        "MC2_CLOUD_SHADOW": "1", "MC2_TERRAIN_LOD_CHUNK": "64",
-        "MC2_COLORMAP_KTX2": "1", "ShadowQuality": "2", "last_campaign": "ignored",
-    }))
+    monkeypatch.delenv("MC2_OPTIONS_OVERRIDE", raising=False)
     monkeypatch.setattr(warm.deploy_payload, "_enumerate_matching_processes", lambda _: [(123, str(exe))])
     with pytest.raises(RuntimeError, match="pid=123"):
         warm.warm(install, ["mc2_01", "mc2_10"])
@@ -30,9 +27,7 @@ def test_pipeline_warm_process_env_status_and_freshness(tmp_path, monkeypatch, c
     def smoke(command, **kwargs):
         calls.append(command)
         env = kwargs["env"]
-        assert "MC2_CLOUD_SHADOW" not in env and "MC2_TERRAIN_LOD_CHUNK" not in env
-        assert "ShadowQuality=2" in env["MC2_OPTIONS_OVERRIDE"]
-        assert "last_campaign" not in env
+        assert "MC2_OPTIONS_OVERRIDE" not in env   # the install's own options.cfg decides
         assert env["MC2_SMOKE_FIXED_TIMESTEP"] == "0"
         assert "--headless" not in command
         assert "--no-lease" not in command
@@ -58,15 +53,7 @@ def test_pipeline_warm_process_env_status_and_freshness(tmp_path, monkeypatch, c
         warm.parse_metrics("[VK_PIPECACHE] status=warm")
 
 
-def test_pipeline_warm_explicit_launcher_override(tmp_path):
-    (tmp_path / "launcher_env.json").write_text('{"MC2_CLOUD_SHADOW":"1","ShadowQuality":"2"}')
-    env = warm.launcher_env(tmp_path, {"MC2_CLOUD_SHADOW": "0", "MC2_OPTIONS_OVERRIDE": "ShadowQuality=1"})
+def test_pipeline_warm_explicit_override_passes_through():
+    env = warm.warm_env({"MC2_CLOUD_SHADOW": "0", "MC2_OPTIONS_OVERRIDE": "ShadowQuality=1"})
     assert env["MC2_CLOUD_SHADOW"] == "0"
-    assert env["MC2_OPTIONS_OVERRIDE"] == "ShadowQuality=2,ShadowQuality=1"
-
-
-def test_pipeline_warm_ignores_launcher_gate_keys(tmp_path, monkeypatch):
-    monkeypatch.delenv("MC2_WATER_SKYTINT", raising=False)
-    (tmp_path / "launcher_env.json").write_text('{"MC2_WATER_SKYTINT":"1","MC2_FPS_CAP":"165"}')
-    env = warm.launcher_env(tmp_path, {})
-    assert "MC2_WATER_SKYTINT" not in env and "MC2_FPS_CAP" not in env
+    assert env["MC2_OPTIONS_OVERRIDE"] == "ShadowQuality=1"

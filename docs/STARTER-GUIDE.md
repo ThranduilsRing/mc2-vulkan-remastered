@@ -21,9 +21,10 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ## 2. Launch
 
-- Run **`mc2.exe`**. Open **Campaigns & mods** on the main menu, select a campaign,
-  then **Start campaign**. Changing content restarts and resumes the game.
-- Open **Graphics** for player settings, engine/display options and cheats.
+- Run **`mc2.exe`**; it opens the main menu. **New Campaign** lists the stock and
+  installed campaigns; its Game Rules screen picks add-ons and cheats. Starting a
+  campaign from another mod restarts the game into it.
+- Open **Options** for graphics and display settings.
 
 ---
 
@@ -49,7 +50,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 3. Run `py -3 tools/mc2_import/import_tool.py auto "SOURCE" --deploy .`.
    Linux: use `python3` in place of `py -3`. `--dry-run` previews, `--force` reimports,
    Ctrl+C cancels. Read warnings and missing-file counts before playing.
-4. Press **Refresh** in the in-game picker and select the new campaign.
+4. Start the game: the new campaign appears under **New Campaign**.
    Legacy installer EXEs must first be extracted/installed into a separate source folder.
 
 After importing, you can sanity-check assets without launching:
@@ -65,8 +66,8 @@ its pilot roster. All-OK means it's ready to play.
 
 ## 5. Play
 
-1. Pick a campaign in the launcher.
-2. (Optional) toggle Cheats.
+1. Main menu -> **New Campaign**, pick a campaign.
+2. (Optional) toggle add-ons and cheats on the Game Rules screen.
 3. Click **Launch**.
 4. In the Mech Bay: buy/assemble your lance, assign pilots, and **Launch Mission**. Support
    vehicles and copters auto-receive a vehicle pilot (they don't consume a roster

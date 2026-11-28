@@ -1,7 +1,7 @@
 # playpath (merge gate stage): the owner's first minutes with the owner's mod set. Cold start -> New Campaign -> Game Rules + MODS panel:
 # toggle one add-on, LAUNCH (the game relaunches straight into the campaign cinema; the child resumes this script) -> skip the cinema -> mission selection -> briefing -> mech bay -> purchase screen (buy 2) -> add mech -> pilots -> launch -> play -> 3 alt-tab
 # cycles by window message -> quick save / quick load -> close the window. FAILS on MAIN_STALL, a missing EXIT_REASON, a crash bundle, a
-# frame over 250 ms after load, a blank screen, an unresponsive window, a game that will not exit. Run with --env MC2_LAUNCHER_ENV_JSON=1 (the game writes launcher_env.json itself at the LAUNCH relaunch).
+# frame over 250 ms after load, a blank screen, an unresponsive window, a game that will not exit. Run with --env MC2_LAUNCHER_ENV_JSON=1 (the game writes options.cfg ActiveMod/ModDeps/StartOnBoot itself at the LAUNCH relaunch).
 # Coordinates are 800x600 canvas pixels (window 854x480). Not walked: mech walking orders.
 #! timeout 900
 #! watch
