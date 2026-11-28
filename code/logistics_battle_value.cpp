@@ -67,3 +67,28 @@ int variantValue(LogisticsVariant& variant) {
     return compute(layout, v, comps, *profile);
 }
 } // namespace mc2bv
+
+#include <cctype>
+#include "difficulty_estimate.h"
+#include "logisticsdata.h"
+#include "logisticsmech.h"
+#include "logisticspilot.h"
+
+namespace mc2bv {
+std::string lanceDifficultyLine() {
+    namespace dif = mc2::difficulty;
+    if (!LogisticsData::instance) return {};
+    const int mission = dif::missionIndex(LogisticsData::instance->getCurrentMission());
+    float lance = 0.0f;
+    for (LogisticsMech* mech : LogisticsData::instance->getForceGroup()) {
+        if (!mech) continue;
+        const LogisticsPilot* pilot = mech->getPilot();
+        lance += dif::mechStrength(variantValue(*mech->getVariant()), pilot ? pilot->getGunnery() : 50.0f, pilot ? pilot->getPiloting() : 50.0f);
+    }
+    const dif::Tier* tier = dif::tierFor(dif::ratio(lance, mission, LogisticsData::instance->rules().ai));
+    if (!tier) return {};
+    std::string text = std::string("DIFFICULTY: ") + tier->name + " - " + tier->line;
+    for (char& c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return text;
+}
+} // namespace mc2bv

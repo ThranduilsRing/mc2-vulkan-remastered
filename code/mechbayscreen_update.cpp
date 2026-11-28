@@ -106,18 +106,7 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 // WHAT: the lance-vs-mission line in the bay. WHY: the player sees what a lance of this strength faces before launching; stock campaign missions only.
 void MechBayScreen::updateDifficulty()
 {
-	namespace dif = mc2::difficulty;
-	const int mission = dif::missionIndex( LogisticsData::instance->getCurrentMission() );
-	float lance = 0.0f;
-	for ( LogisticsMech* mech : LogisticsData::instance->getForceGroup() )
-	{
-		if ( !mech ) continue;
-		const LogisticsPilot* pilot = mech->getPilot();
-		lance += dif::mechStrength( mc2bv::variantValue( *mech->getVariant() ), pilot ? pilot->getGunnery() : 50.0f, pilot ? pilot->getPiloting() : 50.0f );
-	}
-	const dif::Tier* tier = dif::tierFor( dif::ratio( lance, mission, LogisticsData::instance->rules().ai ) );
-	std::string text = tier ? std::string( "DIFFICULTY: " ) + tier->name + " - " + tier->line : std::string();
-	for ( char& c : text ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) );
+	const std::string text = mc2bv::lanceDifficultyLine();
 	if ( text != difficultyText.text ) difficultyText.setText( text );
 }
 
