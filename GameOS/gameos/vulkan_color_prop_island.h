@@ -77,6 +77,8 @@ void mc2_vk_color_prop_island_destroy();
 #include <span>
 struct GpuStaticPropInstance;
 void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances, bool resort = true);
+// Shadow casters and the RT scene: re-type tree chain instances to the chain's shadow tier, in place (order kept).
+void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instances);
 int mc2_static_prop_lod_skips_late(uint32_t typeID);
 #endif
 

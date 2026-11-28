@@ -324,6 +324,20 @@ TEST_CASE("prop_lod_state: hysteresis band keeps an instance on its LOD at a bou
     propLodAdvance(lod, 1000.f, d3, 0.08f); CHECK(lod == 2);
 }
 
+TEST_CASE("prop_lod_state: triangle budget moves dense tree tiers in, never out, and keeps them increasing") {
+    float dist[5] = {0.f, 269.f, 403.f, 1152.f, 1512.f};   // pine3 authored
+    const uint64_t tris[5] = {4180000, 1640000, 78000, 35000, 8800};
+    propLodApplyTriangleBudget(dist, tris, 1800.f);
+    CHECK(dist[1] == doctest::Approx(1080.f * std::sqrt(1800.f / 4180000.f)));
+    CHECK(dist[4] == doctest::Approx(1080.f * std::sqrt(1800.f / 35000.f)));
+    for (int k = 1; k < 5; ++k) CHECK(dist[k] > dist[k - 1]);
+    float sparse[3] = {0.f, 50.f, 60.f};
+    const uint64_t few[3] = {100, 1000000, 10};   // a sparse LOD0 keeps its authored switch; a denser LOD1 cannot fall below it
+    propLodApplyTriangleBudget(sparse, few, 1800.f);
+    CHECK(sparse[1] == 50.f);
+    CHECK(sparse[2] == doctest::Approx(50.5f));
+}
+
 TEST_CASE("prop_lod_state: zero key and stale erases preserve all value bits") {
     PropLodStateMap map;
     map.erase(0); CHECK(map.find(0) == nullptr);
