@@ -78,6 +78,8 @@ float4 projectWaterClip(float wx, float wy, uint vWaterBits)
 bool triangleVisible(float4 a, float4 b, float4 c)
 {
     if (a.w <= 1e-4 && b.w <= 1e-4 && c.w <= 1e-4) return false;
+    // A triangle crossing the camera plane has no valid side test (x < -w flips for w < 0): admit it, the rasterizer clips.
+    if (a.w <= 1e-4 || b.w <= 1e-4 || c.w <= 1e-4) return true;
     if (a.x < -a.w && b.x < -b.w && c.x < -c.w) return false;
     if (a.x >  a.w && b.x >  b.w && c.x >  c.w) return false;
     if (a.y < -a.w && b.y < -b.w && c.y < -c.w) return false;
