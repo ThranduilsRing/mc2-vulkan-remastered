@@ -47,7 +47,9 @@ from smoke_lib.paths import LEAN_SEED_ROOT
 def default_seed() -> Path:
     return Path(os.environ.get("MC2_LEAN_SEED", LEAN_SEED_ROOT))
 
-ROOT_FILES = ("options.cfg", "system.cfg", "prefs.cfg", "minprefs.cfg", "orgprefs.cfg")
+# options.cfg and launcher_env.json are per-install player state: a deploy never carries them from another install
+# (install-equivalence), so a fresh install starts from the shipped defaults.
+ROOT_FILES = ("system.cfg", "prefs.cfg", "minprefs.cfg", "orgprefs.cfg")
 # (prefix, excluded subdirectories under it). Backups and the random-map picker art are never read by a mission.
 TREES = (
     ("data/tgl/_aoktxtmp/", ()),

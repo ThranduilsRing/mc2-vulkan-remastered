@@ -29,8 +29,8 @@ def launcher_env(install: Path, inherited: dict) -> dict:
             continue
         text = str(int(value)) if isinstance(value, bool) else str(value)
         if key.startswith("MC2_"):
-            env.setdefault(key, text)
-        elif key in render_options_pin.keys():
+            continue  # install-equivalence: a warm run never inherits gate state from an install's launcher_env.json
+        if key in render_options_pin.keys():
             options.append(f"{key}={text}")
     # Existing explicit overrides retain the same precedence as a launcher run.
     env["MC2_OPTIONS_OVERRIDE"] = ",".join(options + [env.get("MC2_OPTIONS_OVERRIDE", "")])
