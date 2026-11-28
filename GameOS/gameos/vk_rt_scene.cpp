@@ -170,6 +170,7 @@ public:
     std::vector<VkAccelerationStructureInstanceKHR> instStage;
     AccelStructure moverTlas;
     bool moverTlasDirty = true;
+    bool moverTlasIsDummy = false;   // the per-frame mover TLAS holds only a mask-0 placeholder (no mover has a BLAS): the sun set still needs a valid TLAS
     ScratchArena moverScratch;
     uint64_t moverBuilds = 0, moverRefits = 0, moverRebuilds = 0, moverRetired = 0, moverLeft = 0, moverDropped = 0, moverFailed = 0;
     uint64_t lastLedgerFrame = 0, lastLiveFrame = 0, firstMoverFrame = 0;
@@ -205,7 +206,7 @@ public:
     uint64_t sunParamsVbo = 0;
     uint32_t sunParamsStride = 0;
     OwnedSampler sunSampler;
-    uint32_t matWait = 0, matProbeWait = 0, propsWithoutMaterial = 0;
+    uint32_t matWait = 0, matProbeWait = 0, propsWithoutMaterial = 0, deadInstances = 0, deadSway = 0, deadUntextured = 0, deadNoRow = 0;   // deadInstances: sun-dead instances left out of the last static TLAS
     bool matProbed = false;
 
     static bool exists() {
@@ -321,6 +322,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
                                         const std::vector<std::pair<uint32_t, AccelStructure>>& added, const std::vector<MaterialRow>& propRows,
                                         const std::vector<uint32_t>& typeRowBase, const std::vector<uint32_t>& uv, uint32_t& instanceCount,
                                         uint32_t& propCount, uint32_t& dropped) {
+    ZoneScopedN("RT.Scene.StaticTlas");
     retirePending(ctx, s);
     const size_t rowCount = 1 + propRows.size() + terrain.size();
     const bool sameRows = s.materials && propRows == s.propRows && terrain.size() == s.terrainBlas.size();
@@ -357,6 +359,10 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     std::vector<VkAccelerationStructureInstanceKHR> inst;
     inst.reserve(records.size());
     propCount = 0;
+    // The sun ray traces only kMaskSunTrace: with no other consumer the instances it can never hit stay out of the TLAS (and the mover TLAS's copy of it).
+    const bool sunOnly = (consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0;
+    uint32_t deadSkipped = 0;
+    s.deadSway = s.deadUntextured = s.deadNoRow = 0;
     for (const Record& r : records) {
         VkDeviceAddress blas = 0;
         if (r.key.kind == Kind::Terrain) blas = (r.key.ordinal < terrain.size() && terrain[r.key.ordinal]) ? terrain[r.key.ordinal].address() : 0;
@@ -376,10 +382,19 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
                 materials &= propRows[row].albedoLayer >= 0;
             }
             if (sunPropEligible(r.flags, materials)) mask |= kMaskSunProp;
+            else if ((r.flags & 4u) != 0) ++s.deadSway;
+            else ++s.deadUntextured;   // some packet has no albedo layer: opaque in the raster too (untextured samples vec4(1))
+        } else if (r.key.kind == Kind::StaticProp) {
+            ++s.deadNoRow;
+        }
+        propCount += r.key.kind == Kind::StaticProp ? 1u : 0u;
+        if (!tlasKeepsInstance(mask, sunOnly)) {
+            ++deadSkipped;
+            continue;
         }
         inst.push_back(makeInstance(blas, r.transform, customIndexOf(r.key), mask, sbt));
-        propCount += r.key.kind == Kind::StaticProp ? 1u : 0u;
     }
+    s.deadInstances = deadSkipped;
     instanceCount = static_cast<uint32_t>(inst.size());
     s.pendingInst = inst;   // the per-frame mover TLAS carries the same static instances once this snapshot publishes
     AccelStructure tlas;
@@ -392,7 +407,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     }
     // Membership changes always use BUILD, including the static publish on mover-less frames.
     BuildFlags flags;
-    flags.preferFastTrace = false;
+    flags.preferFastTrace = true;   // built once per membership change and traced every frame; the per-frame mover TLAS is the fast-build one
     bool ok = false;
     auto record = [&](VkCommandBuffer cmd) {
         recordBarrier(ctx, cmd, Phase::Upload, Phase::Tlas);
@@ -431,10 +446,10 @@ void logPublish(const State& s, std::string_view why, const BuildStats& st, doub
     for (const MaterialRow& r : s.propRows) cutouts += (r.flags & kMatCutout) ? 1u : 0u;
     MC2_EVENT(Vk, "VK_RT_SCENE", 1, "publish why={} tlas_instances={} terrain_tiles={} props={} prop_types={} dropped={} blas_bytes={} built_bytes={} "
          "tlas_bytes={} scratch_bytes={} instance_bytes={} material_bytes={} material_rows={} cutout_rows={} total_bytes={} blas_build_calls={} "
-         "batch_scratch_bytes={} build_ms={:.1f} sun_props={}",
+         "batch_scratch_bytes={} build_ms={:.1f} sun_props={} dead_skipped={} dead_sway={} dead_untextured={} dead_norow={}",
          why, s.tlasInstances, s.terrainBlas.size(), s.tlasProps, types, s.dropped, blasBytes, st.builtBytes, tlasBytes,
          s.scratch.capacity(), instanceBytes, s.materialBytes, 1 + s.propRows.size() + s.terrainBlas.size(), cutouts,
-         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps);
+         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow);
 }
 
 bool terrainOccluder(const State& s, uint32_t id, uint32_t prim, float x, float y, float z);
@@ -894,8 +909,8 @@ void logMoverLedger(const VulkanContext& ctx, State& s, uint64_t frame, uint32_t
     uint64_t blasBytes = 0, instBytes = 0;
     for (const Mover& m : s.movers) blasBytes += m.blas ? m.blas.size() : 0;
     for (size_t i = 0; i < s.moverInst.size(); ++i) instBytes += s.moverInst[i] ? static_cast<uint64_t>(s.moverInstCap[i]) * kInstanceBytes : 0;
-    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "movers live={} tlas_instances={} blas_bytes={} builds={} refits={} rebuilds={} retired={} left={} dropped={} failed={} "
-              "pending_retire={} pending_retire_bytes={} tlas_bytes={} instance_bytes={} scratch_bytes={}", live, instances, blasBytes, s.moverBuilds, s.moverRefits,
+    MC2_EVENT(Vk, "VK_RT_SCENE", 1, "movers live={} static_instances={} tlas_instances={} blas_bytes={} builds={} refits={} rebuilds={} retired={} left={} dropped={} failed={} "
+              "pending_retire={} pending_retire_bytes={} tlas_bytes={} instance_bytes={} scratch_bytes={}", live, s.staticInst.size(), instances, blasBytes, s.moverBuilds, s.moverRefits,
               s.moverRebuilds, s.moverRetired, s.moverLeft, s.moverDropped, s.moverFailed, ctx.deferred().size(), ctx.deferred().bytes(),
               s.moverTlas ? s.moverTlas.size() : 0, instBytes, s.moverScratch.capacity());
 }
@@ -917,7 +932,7 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
     VulkanContext* ctx = rayContext();
     if (!ctx || !ctx->rt().rayQuery || !mc2::options::current().rtSunShadows || !State::exists()) return nullptr;
     State& s = State::instance();
-    return (s.moverTlas ? s.moverTlas : s.tlas).get();
+    return (s.tlas ? s.tlas : s.moverTlas).get();   // no static snapshot (a map without props): the mover TLAS stands in
 }
 
 bool writeSunCutouts(RayQuerySet& set) {
@@ -949,6 +964,7 @@ bool writeSunCutouts(RayQuerySet& set) {
         sci.maxLod = 0.0f;
         if (!mc2vk::create(s.sunSampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); })) return false;
     }
+    set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // a frame without a mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
     set.writeBuffer(dev, 1, s.materials.get());
     set.writeBuffer(dev, 2, s.uvIndex.get());
     set.writeBuffer(dev, 3, s.sunParams.get());
@@ -1301,6 +1317,7 @@ static void updatePropsNow(uint64_t propVbo) {
 }
 
 void updateProps(uint64_t propVbo) {
+    ZoneScopedN("RT.Scene.UpdateProps");
     if (!demanded() || !propVbo) return;
     State& s = State::instance();
     if (!deferPropBuild(s.propGen != kNone, propVbo == s.propVbo)) updatePropsNow(propVbo);
@@ -1376,9 +1393,14 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (!ctx || cb == nullptr) return;
     if (geos.empty() && !State::exists()) return;
     State& s = State::instance();
+    ZoneScopedN("RT.Scene.RecordMovers");
     if (geos.empty() && s.movers.empty()) {
-        if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it may reference movers that left
-        return;
+        if (s.staticInst.empty()) {
+            if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it may reference movers that left
+            return;
+        }
+        if (s.moverTlas && s.moverTlasIsDummy && !s.moverTlasDirty) return;   // the placeholder stands
+        // else: no mover left (or none yet): the placeholder TLAS below replaces any TLAS that referenced movers that left
     }
     const VulkanContext::FrameContext fc = ctx->frameContext();
     const uint64_t frame = fc.frame;
@@ -1492,13 +1514,14 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     }
 
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty())) {
-        logMoverLedger(*ctx, s, frame, static_cast<uint32_t>(s.staticInst.size() + s.movers.size()));
+        logMoverLedger(*ctx, s, frame, static_cast<uint32_t>(s.movers.size()));
         return;
     }
 
     // This frame's skin writes, the previous frame's builds (WAW on the BLASes, scratch, TLAS) and its ray reads (WAR) -> this frame's builds.
     recordBarrier(*ctx, cmd, frameRebuildBarrier());
     if (!jobs.empty()) {
+        ZoneScopedN("RT.Scene.MoverBlas");
         BuildFlags flags;
         flags.allowUpdate = true;          // refit every frame
         flags.allowCompaction = false;     // never compacted (and forbidden with ALLOW_UPDATE on AMD proprietary: compactionAllowed)
@@ -1519,14 +1542,20 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     }
     recordBarrier(*ctx, cmd, Phase::Blas, Phase::Tlas);
 
-    // The frame TLAS: every static instance + every mover holding a BLAS (off-screen movers keep their last pose).
-    s.instStage.assign(s.staticInst.begin(), s.staticInst.end());
+    // The frame TLAS: the movers holding a BLAS only (off-screen movers keep their last pose); the static props live in their own TLAS.
+    ZoneNamedN(tlasZone, "RT.Scene.MoverTlas", true);
+    s.instStage.clear();
     float xf[12];
     moverTransform(xf);
     for (const Mover& m : s.movers) {
         const std::optional<uint32_t> index = moverCustomIndex(m.slot);
         if (!m.blas || !index) continue;
         s.instStage.push_back(makeInstance(m.blas.address(), xf, *index, kMaskMover));
+    }
+    s.moverTlasIsDummy = s.instStage.empty();
+    if (s.moverTlasIsDummy && !s.staticInst.empty()) {   // never traced into a hit: the sun set's mover binding needs a valid TLAS
+        s.instStage.push_back(s.staticInst.front());
+        s.instStage.back().mask = 0;
     }
     const uint32_t count = static_cast<uint32_t>(s.instStage.size());
     if (s.moverInst.size() < fc.framesInFlight) {

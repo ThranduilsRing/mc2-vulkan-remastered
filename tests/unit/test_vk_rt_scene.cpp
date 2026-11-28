@@ -47,6 +47,10 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK_FALSE(sunPropEligible(4, true)); // RT has no sway parity
     CHECK_FALSE(sunPropEligible(0, false)); // delayed material feed is not opaque proof
     CHECK((kMaskSunProp & (kMaskStatic | kMaskMover)) == 0);
+    CHECK(tlasKeepsInstance(kMaskStatic | kMaskSunProp, true));    // a sun-only TLAS keeps what the 0x06 ray can hit
+    CHECK(tlasKeepsInstance(kMaskMover, true));
+    CHECK_FALSE(tlasKeepsInstance(kMaskStatic, true));             // terrain and the untextured/other statics: dead for the sun ray
+    CHECK(tlasKeepsInstance(kMaskStatic, false));                  // the self-test keeps every instance
     float placement[16];
     model(0, 0, 0, placement);
     const PropPlacement props[] = {{1, 0x100001, placement, 4}, {1, 0x100001, placement, 0}};

@@ -17,6 +17,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=8) uniform sampler2DArray sunAlphaOn0;
 layout(set=MC2_SUN_TLAS_SET, binding=9) uniform sampler2DArray sunAlphaOn1;
 layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
+layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers only (mask 0x02), rebuilt per frame
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
 vec2 sunVertexUv(uint v) {
     return vec2(SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u], SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u + 1u]);
@@ -35,14 +36,22 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
     vec2 uv = sunVertexUv(sunUvIndex[i]) * (1.0 - bary.x - bary.y) + sunVertexUv(sunUvIndex[i + 1u]) * bary.x + sunVertexUv(sunUvIndex[i + 2u]) * bary.y;
     return sunAlphaAt(m.albedoLayer, fract(uv) * vec2(m.uvScaleX, m.uvScaleY), (m.flags & 1u) != 0u) >= m.alphaCut;   // kMatAlphaOn
 }
+// A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
+#define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
+// Static props (mask 0x04) trace the static TLAS, movers (mask 0x02) the small per-frame mover TLAS; 0x06 is the union (static first,
+// the movers only when the static ray is clear), so the large traversal runs once per ray whichever masks are asked for.
 bool rtSunRayBlocked(vec3 origin, vec3 dir, uint rayMask) {
-    rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, rayMask, origin, 0.5, dir, 512.0);
-    while (rayQueryProceedEXT(query))
-        if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)),
-                           uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
-            rayQueryConfirmIntersectionEXT(query);
-    return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+    if ((rayMask & 0x04u) != 0u) {
+        rayQueryEXT query;
+        rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04, origin, 0.5, dir, 512.0);
+        SUN_QUERY_OCCLUDED(query)
+        if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) return true;
+    }
+    if ((rayMask & 0x02u) == 0u) return false;
+    rayQueryEXT movers;
+    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02, origin, 0.5, dir, 512.0);
+    SUN_QUERY_OCCLUDED(movers)
+    return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 // Soft sun shadow: rays jittered over the sun disk (half-angle tan = moverFrame.sun.w, the raster mover penumbra's own
 // value). The Vogel pattern is rotated per 2 world-unit cell (>= one pixel at play zoom) by interleaved-gradient noise on
@@ -82,9 +91,8 @@ float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool 
     }
     return 1.0 - float(blocked) * 0.125;
 }
-// The static-prop (0x04) and mover (0x02) visibilities of one receiver, bit-identical to two rtSunVisibilityMasked calls
-// but with one traversal per ray while both are live: a ray the combined 0x06 mask does not hit is clear for both; only a
-// hit ray is split. Each visibility keeps its own four-ray early-out.
+// The static-prop (0x04) and mover (0x02) visibilities of one receiver, bit-identical to two rtSunVisibilityMasked calls; each
+// keeps its own four-ray early-out. Two TLASes: the static one is a single traversal per ray here, the mover one is tiny.
 void rtSunVisibilityPair(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, out float visStatic, out float visMover) {
     visStatic = 1.0; visMover = 1.0;
     if (dot(N, sun) <= 0.0) return;
@@ -93,14 +101,8 @@ void rtSunVisibilityPair(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, o
     bool sLive = true, mLive = true;
     for (int k = 0; k < 8; ++k) {
         vec3 d = rtSunRayDir(g, kSunRayOrder[k]);
-        if (sLive && mLive) {
-            if (rtSunRayBlocked(g.origin, d, 0x06u)) {
-                bool s = rtSunRayBlocked(g.origin, d, 0x04u);
-                bool m = !s || rtSunRayBlocked(g.origin, d, 0x02u);
-                bs += s ? 1 : 0; bm += m ? 1 : 0;
-            }
-        } else if (sLive) bs += rtSunRayBlocked(g.origin, d, 0x04u) ? 1 : 0;
-        else bm += rtSunRayBlocked(g.origin, d, 0x02u) ? 1 : 0;
+        if (sLive) bs += rtSunRayBlocked(g.origin, d, 0x04u) ? 1 : 0;
+        if (mLive) bm += rtSunRayBlocked(g.origin, d, 0x02u) ? 1 : 0;
         if (k == 3) {
             if (bs == 0 || bs == 4) { sLive = false; visStatic = bs == 0 ? 1.0 : 0.0; }
             if (bm == 0 || bm == 4) { mLive = false; visMover = bm == 0 ? 1.0 : 0.0; }
