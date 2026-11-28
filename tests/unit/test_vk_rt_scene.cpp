@@ -522,3 +522,60 @@ TEST_CASE("rt scene: a 3-node prop yields 3 instances under one recipe, an unkno
     REQUIRE(r.size() == 3);
     for (uint32_t i = 0; i < 3; ++i) CHECK(r[i].key.ordinal == i);
 }
+
+namespace {
+// 16x16 alpha plane: columns [0, split) pass the cut, the rest fail.
+AlphaCoverage halfPlane(uint32_t split) {
+    std::vector<uint8_t> px(16 * 16 * 4, 0);
+    for (uint32_t y = 0; y < 16; ++y)
+        for (uint32_t x = 0; x < 16; ++x) px[(y * 16 + x) * 4 + 3] = x < split ? 255 : 0;
+    return AlphaCoverage(px, 16, 16);
+}
+}  // namespace
+
+TEST_CASE("rt scene cutout classes: a triangle is opaque, dropped or mixed by the texels its uv box can sample") {
+    const AlphaCoverage a = halfPlane(8);
+    const float inLeft[6] = {0.05f, 0.1f, 0.25f, 0.1f, 0.05f, 0.4f};    // texels 0..4 (+1 margin): all pass
+    const float inRight[6] = {0.8f, 0.1f, 0.95f, 0.1f, 0.8f, 0.4f};    // texels 12..15: all fail
+    const float cross[6] = {0.3f, 0.1f, 0.7f, 0.1f, 0.3f, 0.4f};
+    CHECK(classifyCutoutTriangle(a, inLeft, 1.0f, 1.0f) == CutoutClass::Opaque);
+    CHECK(classifyCutoutTriangle(a, inRight, 1.0f, 1.0f) == CutoutClass::Transparent);
+    CHECK(classifyCutoutTriangle(a, cross, 1.0f, 1.0f) == CutoutClass::Mixed);
+}
+
+TEST_CASE("rt scene cutout classes: the one-texel margin keeps a triangle next to the cut edge mixed") {
+    const AlphaCoverage a = halfPlane(8);
+    const float touching[6] = {0.1f, 0.1f, 0.48f, 0.1f, 0.1f, 0.3f};   // u up to 0.48 = texel 7.7: its neighbour 8 fails
+    CHECK(classifyCutoutTriangle(a, touching, 1.0f, 1.0f) == CutoutClass::Mixed);
+    CHECK(classifyCutoutTriangle(a, touching, 1.0f, 1.0f, 0) == CutoutClass::Opaque);   // without the margin the box ends in texel 7
+}
+
+TEST_CASE("rt scene cutout classes: fract wrap, uv scale and clamp are covered") {
+    const AlphaCoverage a = halfPlane(8);
+    const float wrap[6] = {0.9f, 0.1f, 1.1f, 0.1f, 0.9f, 0.3f};         // spans the integer: texels 14..15 and 0..1
+    CHECK(classifyCutoutTriangle(a, wrap, 1.0f, 1.0f) == CutoutClass::Mixed);
+    const float period[6] = {-0.2f, 0.1f, 2.5f, 0.1f, 0.5f, 0.3f};      // wider than one period: the whole plane
+    CHECK(classifyCutoutTriangle(a, period, 1.0f, 1.0f) == CutoutClass::Mixed);
+    const float full[6] = {0.0f, 0.0f, 0.5f, 0.0f, 0.0f, 0.5f};
+    CHECK(classifyCutoutTriangle(a, full, 0.4f, 1.0f) == CutoutClass::Opaque);   // uv scale 0.4 crops the box to texels 0..4 (margin included): left half only
+    CHECK(classifyCutoutTriangle(a, full, 1.0f, 1.0f) == CutoutClass::Mixed);
+    const float negative[6] = {-0.95f, 0.1f, -0.8f, 0.1f, -0.95f, 0.3f};   // fract(-0.95) = 0.05 .. 0.2
+    CHECK(classifyCutoutTriangle(a, negative, 1.0f, 1.0f) == CutoutClass::Opaque);
+}
+
+TEST_CASE("rt scene cutout classes: a non-finite uv or a missing plane stays mixed; a plane that is all pass or all fail classifies whole") {
+    const AlphaCoverage a = halfPlane(8);
+    const float nanUv[6] = {std::nanf(""), 0.1f, 0.2f, 0.1f, 0.1f, 0.2f};
+    CHECK(classifyCutoutTriangle(a, nanUv, 1.0f, 1.0f) == CutoutClass::Mixed);
+    const float any[6] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+    CHECK(classifyCutoutTriangle(AlphaCoverage(), any, 1.0f, 1.0f) == CutoutClass::Mixed);
+    CHECK(classifyCutoutTriangle(halfPlane(16), any, 1.0f, 1.0f) == CutoutClass::Opaque);
+    CHECK(classifyCutoutTriangle(halfPlane(0), any, 1.0f, 1.0f) == CutoutClass::Transparent);
+    std::vector<uint8_t> edge(4 * 4 * 4, 0);
+    edge[(3 * 4 + 3) * 4 + 3] = 128;   // alpha 128 / 255 >= 0.5 passes; 127 does not
+    const AlphaCoverage e(edge, 4, 4);
+    const float corner[6] = {0.8f, 0.8f, 0.99f, 0.8f, 0.8f, 0.99f};
+    CHECK(classifyCutoutTriangle(e, corner, 1.0f, 1.0f) == CutoutClass::Mixed);   // the passing texel sits inside the box
+    edge[(3 * 4 + 3) * 4 + 3] = 127;
+    CHECK(classifyCutoutTriangle(AlphaCoverage(edge, 4, 4), corner, 1.0f, 1.0f) == CutoutClass::Transparent);
+}
