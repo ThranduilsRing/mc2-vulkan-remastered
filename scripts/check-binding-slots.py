@@ -108,9 +108,11 @@ def shader_lines(path, seen=None):
     return out
 
 
-def macro_states(lines):
-    """Resolve macros in order; fork unknown conditionals and merge only agreed values."""
-    defs, stack, states, active = {}, [], {}, True
+def macro_states(lines, defs0=None, absent=()):
+    """Resolve macros in order; fork unknown conditionals and merge only agreed values.
+
+    defs0 seeds a compile variant's -D defines; names in absent are known to be undefined in it."""
+    defs, stack, states, active = dict(defs0 or {}), [], {}, True
     for i, (line, _, _) in enumerate(lines, 1):
         pp = re.match(r'^\s*#\s*(\w+)\s*(.*)', line)
         if pp:
@@ -119,6 +121,7 @@ def macro_states(lines):
             if op in ('if', 'ifdef', 'ifndef'):
                 # Unknown feature conditions retain both branches for the census.
                 known = (arg not in defs if op == 'ifndef' else True if op == 'ifdef' and arg in defs
+                         else False if op == 'ifdef' and arg in absent
                          else bool(int(defs.get(arg, arg))) if op == 'if' and defs.get(arg, arg) in ('0', '1') else None)
                 stack.append([dict(defs), [], active, known, False])
                 active = active and known is not False
@@ -159,15 +162,37 @@ def macro_value(token, defs):
     return int(token) if token.isdigit() else None
 
 
+def rt_sun_variants(root):
+    """The ray-traced sun shadow compile variants (GameOS/gameos/CMakeLists.txt): {shader rel path: [-D defs]}.
+
+    Their sun TLAS descriptors live in their own set (-DMC2_SUN_TLAS_SET), which the plain compile never sees."""
+    text = read(os.path.join(root, "GameOS/gameos/CMakeLists.txt"))
+    alias = dict(re.findall(r'set\(MC2_VK_SHADER_SRC_ALIAS_(\w+)\s+(\w+)\)', text))
+    out = {}
+    for name, flags in re.findall(r'set\(MC2_VK_SHADER_DEFINES_(\w+)\s+([^)]*)\)', text):
+        defs = {k: v or "1" for k, v in re.findall(r'-D(\w+)(?:=(\S+))?', flags)}
+        if "MC2_RT_SUN_SHADOWS" not in defs:
+            continue
+        stem, ext = name.rsplit("_", 1)
+        out.setdefault(f"{GLSL_DIR}/{alias.get(name, stem)}.{ext}", []).append(defs)
+    return out
+
+
 def scan_glsl(root):
     """Census live Vulkan stages, including their buffer, sampler and image declarations."""
-    defines, blocks = {}, []
+    defines, blocks, seen_blocks = {}, [], set()
+    rt_variants = rt_sun_variants(root)
+    variants = []
     for p, rel in walk(root, [GLSL_DIR], GLSL_EXT):
         if not rel.endswith((".vert", ".frag", ".comp", ".tesc", ".tese", ".geom")):
             continue
+        # The plain compile has no ray-traced sun shadow; each RT variant adds its own -D defines.
+        variants.append((p, rel, {}, ("MC2_RT_SUN_SHADOWS",)))
+        variants.extend((p, rel, d, ()) for d in rt_variants.get(rel, []))
+    for p, rel, defs0, absent in variants:
         lines = shader_lines(p)
         text = '\n'.join(line for line, _, _ in lines)
-        states = macro_states(lines)
+        states = macro_states(lines, defs0, absent)
         branch_paths = compute_branch_paths(text)
         for m in RE_GLSL_BLOCK.finditer(text):
             layout, kind, block, resource = m.groups()
@@ -185,12 +210,16 @@ def scan_glsl(root):
                 raise ValueError(f"unresolved Vulkan set/binding in {rel}: {layout}")
             _, source, source_line = lines[line - 1]
             std = RE_STD.search(layout)
-            blocks.append({"file": rel, "line": source_line,
-                           "source": os.path.relpath(source, root).replace('\\', '/'), "kind": kind,
-                           "block": resource or block, "type": block if resource else kind,
-                           "binding_token": str(slot), "set": descriptor_set,
-                           "std": ("std" + std.group(1)) if std else None,
-                           "branch": branch_paths.get(line, {})})
+            entry = {"file": rel, "line": source_line,
+                     "source": os.path.relpath(source, root).replace(os.sep, '/'), "kind": kind,
+                     "block": resource or block, "type": block if resource else kind,
+                     "binding_token": str(slot), "set": descriptor_set,
+                     "std": ("std" + std.group(1)) if std else None,
+                     "branch": branch_paths.get(line, {})}
+            key = json.dumps(entry, sort_keys=True)
+            if key not in seen_blocks:  # a block shared by the plain compile and its RT variant counts once
+                seen_blocks.add(key)
+                blocks.append(entry)
     return defines, blocks
 
 
