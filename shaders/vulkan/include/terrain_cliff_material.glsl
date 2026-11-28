@@ -189,3 +189,60 @@ void crApply(vec3 macroN, vec3 wpDx, vec3 wpDy, vec3 planeLod, float blocked, in
     baseColor = mix(baseColor, rock, m);
     N = normalize(mix(N, normalize(macroN + tilt * uT.normalCliffStrength), m));
 }
+
+// TERRAIN-BIOME arid (concreteDetail bit 4): desert cliffs and ground, all world-anchored and driven by slope and height. Steep faces are an
+// exposed caprock: strata bands along world height with ledges that catch light, vertical joints, per-block facets and a darker weathered
+// face. The mid slope below is talus: scattered broken blocks on scree. Flats get wind ripples that fade with the pixel footprint.
+// Render-only: reads the macro normal and world position, never the sim heights. `px` = world units per pixel on the ground.
+float crHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void crDesert(vec3 macroN, float px, inout vec3 N, inout vec3 baseColor) {
+    vec3 wp = v_worldPos;
+    float nz = abs(macroN.z);
+    float face = 1.0 - smoothstep(0.30, 0.62, nz);                                // caprock / vertical face
+    float talus = smoothstep(0.40, 0.60, nz) * (1.0 - smoothstep(0.78, 0.92, nz)); // broken-block slope
+    float flats = smoothstep(0.90, 0.985, nz);
+    vec2 hn = normalize(macroN.xy + vec2(1e-4));                                  // outward horizontal direction of the face
+    vec2 hp = vec2(-hn.y, hn.x);                                                  // along the face
+    if (face > 0.01) {
+        float warp = wpn_value(wp.xy / 240.0) * 16.0 + wpn_value(wp.xy / 37.0) * 3.0;
+        float s = wp.z + warp;
+        float band = 0.5 + 0.5 * sin(s * 0.21) * (0.7 + 0.3 * sin(s * 0.047));     // thick beds, world anchored
+        float fine = sin(s * 1.9 + wpn_value(wp.xy / 11.0) * 3.0);                  // cross-bedding laminae
+        float u = dot(wp.xy, hp) / 15.0, v = s / 9.0;
+        vec2 cell = vec2(floor(u + 0.35 * sin(v * 1.7)), floor(v));
+        float blk = crHash(cell);
+        vec2 f = fract(vec2(u + 0.35 * sin(v * 1.7), v));
+        float joint = 1.0 - smoothstep(0.0, 0.07, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * (1.0 + 0.4 * blk));
+        float ledge = cos(s * 0.21) * 0.21 * (0.7 + 0.3 * sin(s * 0.047)) + fine * 0.10;
+        vec3 facet = vec3(hn * (blk - 0.5) * 0.8, 0.0) + vec3(hp * (crHash(cell + 7.0) - 0.5) * 0.7, 0.0);
+        vec3 tilt = vec3(0.0, 0.0, ledge * 1.6) + facet - vec3(hn * joint * 0.9, 0.0);   // strong normal: lit ledge tops, facets, recessed joints
+        vec3 faceN = normalize(macroN + tilt * (1.0 - smoothstep(1.0, 6.0, px)));
+        N = normalize(mix(N, faceN, face));
+        float tone = mix(0.55, 1.0, band) * (0.88 + 0.24 * blk) * (1.0 - 0.45 * joint) * (0.92 + 0.08 * fine);
+        baseColor *= mix(1.0, tone * 0.82, face);                                  // darker weathered face
+    }
+    if (talus > 0.01) {
+        vec2 g = wp.xy / 13.0;
+        vec2 gi = floor(g), gf = fract(g) - 0.5;
+        float h = crHash(gi);
+        vec2 off = (vec2(crHash(gi + 3.1), crHash(gi + 9.7)) - 0.5) * 0.4;
+        float r = length(gf - off);
+        float size = 0.18 + 0.22 * h;
+        float blockMask = step(0.38, h) * (1.0 - smoothstep(size * 0.7, size, r));
+        vec2 d = (gf - off) / max(r, 1e-3);
+        vec3 bumpN = normalize(macroN + vec3(-d * blockMask * 0.9 * (1.0 - smoothstep(1.0, 5.0, px)), 0.0));
+        N = normalize(mix(N, bumpN, talus * blockMask));
+        baseColor *= mix(1.0, mix(0.72, 0.48, h), talus * blockMask);              // blocks darker than the scree between them
+        baseColor *= 1.0 + 0.10 * talus * (crHash(floor(wp.xy / 3.0)) - 0.5);
+    }
+    if (flats > 0.01) {
+        const vec2 wind = vec2(0.8, 0.6);
+        float wl = 24.0;
+        float ph = dot(wp.xy, wind) / wl * 6.2831853 + 4.0 * wpn_value(wp.xy / 190.0) + 1.5 * wpn_value(wp.xy / 46.0);
+        float fade = 1.0 - smoothstep(wl * 0.12, wl * 0.4, px);                    // sub-pixel ripples would only shimmer
+        float slope = cos(ph) + 0.35 * cos(2.0 * ph);                              // asymmetric: gentle windward, steep lee
+        vec3 rip = normalize(vec3(-wind * slope * 0.30 * fade * flats, 1.0));
+        N = normalize(vec3(N.xy + rip.xy / rip.z * 0.5, N.z));
+        baseColor *= 1.0 + 0.05 * sin(ph) * fade * flats;
+    }
+}
