@@ -638,8 +638,8 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 1.f * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 2.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 0.9f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 1.8f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
@@ -650,7 +650,7 @@ void OptionsGraphics::drawPanel()
 	if (open)
 	{
 		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
-		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(11.2f * ky)));
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(9.2f * ky)));
 		ImGui::PushFont(font);
 		const auto comboOpen = [&](const char* id, const char* preview) {
 			if (!ImGui::BeginCombo(id, preview))
