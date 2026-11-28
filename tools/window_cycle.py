@@ -84,6 +84,7 @@ def main(argv=None) -> int:
     ap.add_argument("--duration", type=int, default=40, help="engine --duration seconds")
     ap.add_argument("--settle", type=float, default=12.0, help="seconds after the window appears before the first cycle")
     ap.add_argument("--cycles", type=int, default=3)
+    ap.add_argument("--menu", action="store_true", help="stay at the main menu (no mission, no smoke mode); the tool ends the engine after the cycles")
     ap.add_argument("--hold", type=float, default=1.2, help="seconds in each state (minimized, restored, resized)")
     ap.add_argument("--out", default=os.path.join(os.environ.get("TMP", "G:/mc2-tmp"), "window_cycle"))
     args = ap.parse_args(argv)
@@ -113,6 +114,9 @@ def main(argv=None) -> int:
     script.write_text("", encoding="utf-8")
     env["MC2_INPUT_SCRIPT"] = str(script)
     argv_exe = [str(exe), "--profile", "stock", "--mission", args.mission, "--duration", str(args.duration)]
+    if args.menu:
+        argv_exe = [str(exe), "--profile", "stock"]
+        env.pop("MC2_SMOKE_MODE", None)
     # show_window: start restored (offscreen), not minimized, so the first minimize is one this tool makes.
     with open(log_path, "w", encoding="utf-8", errors="replace") as fo:
         proc = nofocus.spawn(argv_exe, show_window=True, cwd=str(install), stdout=fo, stderr=subprocess.STDOUT, env=env)
@@ -142,7 +146,11 @@ def main(argv=None) -> int:
                 time.sleep(args.hold)
                 done += 1
                 print(f"window_cycle: cycle {done} minimize/restore/resize {w}x{h}", flush=True)
+            if args.menu:
+                proc.terminate()   # our own pid; the menu has no --duration exit
             rc = proc.wait(timeout=args.duration + 90)
+            if args.menu:
+                rc = 0
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
