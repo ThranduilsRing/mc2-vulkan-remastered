@@ -78,7 +78,7 @@ struct RenderOptions {
     int drawDistance = 0;
     // Analytic atmosphere (distance extinction + height fog, HG sun in-scatter): 0 Off, 1 Low (extinction only), 2 High.
     int atmosphereQuality = 2;
-    // Valley fog banks on the missions that have them (visual_tuning valleyFogThickness): 0 Off, 1 Low (thinner banks, 4 samples), 2 High. A player setting; ships ON.
+    // Valley fog banks on the missions that have them (visual_tuning valleyFogThickness): 0 Off, 1 Low (thinner banks, 4 samples), 2 High. A player setting; defaults High.
     int valleyFog = 2;
     // Ground ambient occlusion: terrain-shape AO (baked once per mission from the heightfield) and the ground material cavity; ambient only. A player setting; ships ON.
     bool groundAo = true;
