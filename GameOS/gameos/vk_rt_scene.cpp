@@ -176,7 +176,7 @@ public:
     std::vector<VkAccelerationStructureInstanceKHR> instStage;
     AccelStructure moverTlas;
     bool moverTlasDirty = true;
-    uint32_t moverLive = 0;          // mover instances in the last built frame TLAS (the sun ray skips mover work at 0)
+    uint32_t moverLive = 0;          // mover instances in the last built movers TLAS (the sun ray skips mover work at 0)
     ScratchArena moverScratch;
     uint64_t moverBuilds = 0, moverRefits = 0, moverRebuilds = 0, moverRetired = 0, moverLeft = 0, moverDropped = 0, moverFailed = 0;
     uint64_t lastLedgerFrame = 0, lastLiveFrame = 0, firstMoverFrame = 0;
@@ -364,7 +364,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
     std::vector<VkAccelerationStructureInstanceKHR> inst;
     inst.reserve(records.size());
     propCount = 0;
-    // The sun ray traces only kMaskSunTrace: with no other consumer the instances it can never hit stay out of the TLAS (and the mover TLAS's copy of it).
+    // The sun ray traces only kMaskSunTrace: with no other consumer the instances it can never hit stay out of the TLAS.
     const bool sunOnly = (consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0;
     uint32_t deadSkipped = 0;
     s.deadSway = s.deadUntextured = s.deadNoRow = 0;
@@ -937,7 +937,7 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
     VulkanContext* ctx = rayContext();
     if (!ctx || !ctx->rt().rayQuery || !mc2::options::current().rtSunShadows || !State::exists()) return nullptr;
     State& s = State::instance();
-    return (s.moverTlas ? s.moverTlas : s.tlas).get();   // the frame TLAS (static sun instances + live movers) once recorded, else the static snapshot
+    return (s.tlas ? s.tlas : s.moverTlas).get();   // no static snapshot (a map without props): the mover TLAS stands in
 }
 
 bool writeSunCutouts(RayQuerySet& set) {
@@ -965,6 +965,7 @@ bool writeSunCutouts(RayQuerySet& set) {
     const uint32_t params[4] = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent};
     if (!s.sunParams[fc.slot % s.sunParams.size()].upload(params, sizeof(params))) return false;
     const VkDevice dev = ctx->device();
+    set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // no mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
     if (!s.sunSampler) {
         VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
@@ -1610,10 +1611,9 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     }
     recordBarrier(*ctx, cmd, Phase::Blas, Phase::Tlas);
 
-    // The frame TLAS: every static sun instance (BLASes reused, only this instance list is rebuilt) + every mover holding a BLAS (off-screen movers keep
-    // their last pose): one traversal per sun ray.
+    // The movers-only TLAS: every mover holding a BLAS (off-screen movers keep their last pose); the static props live in their own TLAS, built once.
     ZoneNamedN(tlasZone, "RT.Scene.MoverTlas", true);
-    s.instStage.assign(s.staticInst.begin(), s.staticInst.end());
+    s.instStage.clear();
     float xf[12];
     moverTransform(xf);
     for (const Mover& m : s.movers) {
@@ -1621,7 +1621,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         if (!m.blas || !index) continue;
         s.instStage.push_back(makeInstance(m.blas.address(), xf, *index, kMaskMover));
     }
-    s.moverLive = static_cast<uint32_t>(s.instStage.size() - s.staticInst.size());
+    s.moverLive = static_cast<uint32_t>(s.instStage.size());
     const uint32_t count = static_cast<uint32_t>(s.instStage.size());
     if (s.moverInst.size() < fc.framesInFlight) {
         s.moverInst.resize(fc.framesInFlight);
@@ -1644,7 +1644,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (ok) ok = s.moverInst[fs].upload(s.instStage.data(), static_cast<VkDeviceSize>(count) * kInstanceBytes);
     if (ok) {
         BuildFlags flags;
-        flags.preferFastTrace = true;   // rebuilt every frame but traced by every receiver pixel's sun rays: trace speed outweighs the ~600-instance build
+        flags.preferFastTrace = false;   // a handful of movers, rebuilt whenever a pose changed: build speed wins
         const uint32_t capacity = s.moverInstCap[fs];
         ok = recordTlasRebuild(*ctx, cmd, instBase, count, capacity, flags, "rt_scene.mover_tlas", s.moverTlas, s.moverScratch);
         if (!ok && s.moverTlas) {   // too small: a new one sized for the capacity
