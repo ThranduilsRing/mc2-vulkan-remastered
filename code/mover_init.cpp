@@ -90,8 +90,8 @@ long Mover::loadGameSystem (FitIniFilePtr mechFile, float visualRange) {
 	// A modded 0/negative/non-finite value would stall recovery; fall back to the stock 5/5.
 	if (!mc2wreck::recoverTuningValid(Mover::recoverAmount, Mover::recoverCost))
 	{
-		fprintf(stderr, "[CONTENT] error: gamesys.fit RecoverAmount=%g RecoverCost=%g invalid; using stock 5/5\n",
-			static_cast<double>(Mover::recoverAmount), static_cast<double>(Mover::recoverCost));
+		mc2::fmt::print_err("[CONTENT] error: gamesys.fit RecoverAmount={} RecoverCost={} invalid; using stock 5/5\n",
+			Mover::recoverAmount, Mover::recoverCost);
 		Mover::recoverAmount = 5.0f;
 		Mover::recoverCost = 5.0f;
 	}
