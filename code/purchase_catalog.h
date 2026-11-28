@@ -14,8 +14,10 @@ inline bool mountInstalled(std::string_view type, bool campaign, bool units) {
 
 // A stock campaign mounts an installed pack only when the player selected it (MC2_MOD_DEPS, comma/semicolon
 // separated) or it is a bundled default; a pack that merely sits under mods/ never changes a stock mission.
+// The imported rosters are defaults: the add-on picker hides them (campaign_mod_catalogue.h), so nothing selects them.
 inline bool mountForStock(std::string_view id, std::string_view selectedDeps) {
     if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit") return true;
+    if (id == "bt2018_mechs" || id == "mw5_mechs" || id == "mw5-vehicles") return true;
     for (std::size_t start = 0; start <= selectedDeps.size();) {
         auto end = selectedDeps.find_first_of(",;", start);
         if (end == std::string_view::npos) end = selectedDeps.size();
