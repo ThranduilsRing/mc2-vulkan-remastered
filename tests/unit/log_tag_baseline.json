@@ -3947,6 +3947,77 @@
    "count": 2
   },
   {
+   "tag": "FOOT_DRIFT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "actor",
+    "chassis",
+    "clip",
+    "lock",
+    "gpu",
+    "curve",
+    "scale",
+    "rate",
+    "phase",
+    "contact",
+    "velocity_cm_s",
+    "stance_cm",
+    "turn_deg_s",
+    "peak_turn_deg_s",
+    "speed",
+    "weight",
+    "miss_cm",
+    "lift_cm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "FOOT_DRIFT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "actor",
+    "chassis",
+    "stock",
+    "gesture",
+    "frame",
+    "frames",
+    "fps",
+    "declared_wu_s",
+    "lock",
+    "contact",
+    "velocity_cm_s",
+    "stance_cm"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "FOOT_TRACE",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "a",
+    "f",
+    "dt",
+    "clip",
+    "t",
+    "rate",
+    "spd",
+    "w",
+    "o",
+    "L",
+    "R",
+    "c",
+    "m",
+    "tr",
+    "ay",
+    "at",
+    "ph"
+   ],
+   "count": 1
+  },
+  {
    "tag": "FRAMECAP",
    "ver": -1,
    "stream": "stderr",
@@ -9954,7 +10025,51 @@
    "stream": "stderr",
    "keys": [
     "wid",
+    "level",
+    "value"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SMARTER_AI",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "wid",
     "target"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SMARTER_AI",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "wid",
+    "target",
+    "level",
+    "tactic",
+    "morale"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SMARTER_AI",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "wid",
+    "to"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "SMARTER_AI",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "wid",
+    "value"
    ],
    "count": 1
   },
@@ -13741,11 +13856,14 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [
+    "frame",
+    "slot",
     "visible",
     "eligible_bound",
     "capacity",
     "over_bound",
-    "dropped"
+    "dropped",
+    "gate_skips"
    ],
    "count": 1
   },
@@ -13859,6 +13977,17 @@
     "alphaDeepByte"
    ],
    "count": 1
+  },
+  {
+   "tag": "WATER_FRAME",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "frame",
+    "slot",
+    "gate"
+   ],
+   "count": 2
   },
   {
    "tag": "WATER_GATE",

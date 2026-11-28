@@ -38,7 +38,7 @@
    "pointer_key": 2
   },
   "mclib/assimp_importer.cpp": {
-   "pointer_key": 1
+   "pointer_key": 2
   },
   "mclib/bdactor_diag.cpp": {
    "pointer_key": 1
@@ -47,6 +47,9 @@
    "pointer_key": 1
   },
   "mclib/fx/fx_render.h": {
+   "pointer_key": 1
+  },
+  "mclib/mech3d_geometry.cpp": {
    "pointer_key": 1
   },
   "mclib/mech3d_render.cpp": {
