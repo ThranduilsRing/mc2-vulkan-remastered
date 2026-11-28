@@ -372,7 +372,12 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
     TerrainIsland* s = parkedIsland();
     if (!s || !s->inited || s->disabled) return 0;    // terrain island not up: nothing to share state with
 
-    if (s->ovl && (s->ovl->w != w || s->ovl->h != h)) ovl_destroy(s);
+    if (s->w != w || s->h != h) {   // re-point the island's shared views before the overlay uses them (the overlay itself holds nothing sized)
+        if (!ensure_island_ready(w, h)) return 0;
+        s = parkedIsland();
+        if (!s || !s->inited || s->disabled) return 0;
+    }
+    if (s->ovl) s->ovl->w = w, s->ovl->h = h;
     if (!s->ovl) {
         s->ovl = std::make_unique<OvlState>();
         if (!ovl_init(s, s->ovl.get(), w, h)) {

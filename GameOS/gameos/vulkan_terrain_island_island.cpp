@@ -483,6 +483,7 @@ bool init_island(TerrainIsland* s, int w, int h) {
         setFallback("shared_gbuffer_not_ready");
         return false;
     }
+    s->sceneFmts[0] = s->colorRes->format; s->sceneFmts[1] = s->normalRes->format; s->sceneFmts[2] = s->depthRes->format;
     // Readiness gates (context + shared GBuffer) passed: any failure past this point is
     // a PERMANENT build failure -> the island declines for the session (item-2).
     g_terrainInitReachedBuild = 1;
