@@ -573,7 +573,7 @@ long Camera::update (void)
 					}
 					if (s_camTraceFile)
 					{
-						mc2::fmt::print(s_camTraceFile, "{:d},{:.3f},{:.2f},{:.2f},{:.3f},{:.4f},{:.4f},{:.4f},{:.6f},{:.6f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f}\n", mc2::fmt::as_u32(s_motionFrames), frameLength * 1000.0f, position.x, position.y, cameraRotation, cameraAltitude, dPos, dRot, projectionAngle, pitchGoal, cameraAltitudeDesired, actualPosition.x, actualPosition.y, actualPosition.z, cameraShiftZ, NearPlaneDistance, TerrainRuntime::sampleVisualHeight(actualPosition));
+						mc2::fmt::print(s_camTraceFile, "{:d},{:.3f},{:.2f},{:.2f},{:.3f},{:.4f},{:.4f},{:.4f},{:.6f},{:.6f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f}\n", mc2::fmt::as_u32(s_motionFrames), frameLength * 1000.0f, position.x, position.y, cameraRotation, cameraAltitude, dPos, dRot, projectionAngle, pitchGoal, cameraAltitudeDesired, -physicalPos.x, physicalPos.z, physicalPos.y, cameraShiftZ, NearPlaneDistance, TerrainRuntime::sampleVisualHeight(glm::vec3(-physicalPos.x, physicalPos.z, physicalPos.y)));
 						fflush(s_camTraceFile);
 					}
 				}
