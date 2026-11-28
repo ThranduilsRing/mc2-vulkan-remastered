@@ -313,7 +313,7 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
     // Toe-off rolls the ankle without moving the sole: a near-zero step lets the
     // distance-driven clock race through those frames, so keep each step a share of the mean.
     if (refineDistance && n > 0) {
-        const float floorStep = .25f * distance[n] / n;
+        const float floorStep = .5f * distance[n] / n;
         float run = 0;
         for (int f = 0; f < n; ++f) {
             const float step = std::max(distance[f + 1] - distance[f], floorStep);
