@@ -790,6 +790,9 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* brain = sections.find(mc2::save::tagBrain)) {
         if (!mc2::save::restoreBrainSection(brain->payload, brain->version)) reject("brain_section");
     } // default: no brain runtime; the first brain tick allocates it from the mission files, as a v1 load always did
+    if (const auto* techBrain = sections.find(mc2::save::tagTechBrain)) {
+        if (!mc2::save::restoreTechBrainSection(techBrain->payload, techBrain->version)) reject("techbrain_section");
+    } // default: fresh TechBrain state (a save from before TBR1 or with the option off)
     if (const auto* fix = sections.find(mc2::save::tagFix)) {
         const std::int32_t musicCount = (soundSystem && soundSystem->musicTrackCount() > 0)
             ? static_cast<std::int32_t>(soundSystem->musicTrackCount()) : std::numeric_limits<std::int32_t>::max();
