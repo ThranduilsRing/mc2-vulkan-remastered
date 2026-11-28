@@ -361,6 +361,7 @@ const float WAVE_PACKET_MIN  = 0.65;
 const float WAVE_PACKET_MAX  = 1.35;
 const float WAVE_PACKET_SPAN = 6.0;     // wavelengths per smooth packet, no corner or time-dependent reseeding
 const float WATER_ALPHA0     = 0.06;    // GGX alpha of the calm surface
+const float RIPPLE_OWNER_SCALE = 0.5;    // owner 11-27: small-ripple amplitude halved
 const float RIPPLE_SLOPE_VAR = 0.004;   // slope variance of the fine ripples once they fade with distance
 const float SUN_SPEC_GAIN    = 1.0;     // one energy-normalised sun/moon lobe at the default glint gain (0.30)
 const float LAMP_SPEC_GAIN   = 1.5;     // lamp/weapon pool-light specular scale at the default glint gain
@@ -619,10 +620,16 @@ void main(void)
     float swashPhase = time * 1.05 + dot(WorldPos.xy, vec2(0.003, 0.002));
     float swashFront = 18.0 + 14.0 * sin(swashPhase);
     // Positive phase velocity moves each broken crest toward decreasing shore distance.
-    float breakerPhase = shoreDistance * (6.2831853 / 145.0) + swashPhase;
+    // Owner 11-27: the crests read as contour lines. Domain-warp the distance phase with low-frequency noise, break the
+    // amplitude into patches and fade it out with depth, so no ridge follows the coast for more than a short run.
+    float shoreWarp = 70.0 * (vnoise(WorldPos.xy / 130.0 + 5.3) - 0.5) + 40.0 * (vnoise(WorldPos.xy / 47.0 + 9.1) - 0.5);
+    float warpedShoreDistance = shoreDistance + shoreWarp * smoothstep(8.0, 40.0, shoreDistance);
+    float bandPatch = smoothstep(0.30, 0.65, vnoise(WorldPos.xy / 160.0 + vec2(1.7, 8.2)));
+    float bandFade = 1.0 - smoothstep(30.0, 150.0, shoreDistance);
+    float breakerPhase = warpedShoreDistance * (6.2831853 / 145.0) + swashPhase;
     if (shorelineLook > 0 && debugMode != 3) {
         float keep = 1.0 - smoothstep(8.0, 24.0, footprint);
-        float amplitude = 0.10 * coastWeight;
+        float amplitude = 0.10 * coastWeight * mix(1.0, bandPatch * bandFade, smoothstep(8.0, 40.0, shoreDistance));
         waveSlope += shoreGrad / max(length(shoreGrad), 1e-4) * cos(breakerPhase) * amplitude * keep;
         waveVar += 0.5 * amplitude * amplitude * (1.0 - keep * keep);
     }
@@ -640,7 +647,7 @@ void main(void)
         vec2  warpP = WorldPos.xy + offshore * 70.0 * (vec2(vnoise(WorldPos.xy / 650.0), vnoise(WorldPos.xy / 650.0 + 23.0)) - 0.5);
         waveSlope *= 0.3 * gust; waveVar *= 0.09 * gust * gust;
         for (int i = 0; i < 10; ++i) {   // trains 8-9 (L 6.6-4.5) break the near glint into sparkle
-            float L = 90.0 * pow(0.69, float(i)), k = 6.2831853 / L, s = 0.055 * pow(0.84, float(i)) * (RIPPLE_GAIN / 0.22)
+            float L = 90.0 * pow(0.69, float(i)), k = 6.2831853 / L, s = RIPPLE_OWNER_SCALE * 0.055 * pow(0.84, float(i)) * (RIPPLE_GAIN / 0.22)
                     * mix(1.0, i < 3 ? mix(0.35, 1.4, gustBig) : gust, offshore);
             // Coarse and fine normal layers advect independently; keep the accepted coast field.
             int layer = i < 5 ? 0 : 1;
@@ -660,7 +667,7 @@ void main(void)
             if (i < 8) rippleCrest += s * k * keep * sin(ph);   // -Laplacian: crest convexity
             waveVar += 0.5 * s * s * (1.0 - keep * keep);
         }
-        rippleCrest /= 0.0675 * max(RIPPLE_GAIN / 0.22, 1e-3);   // sum of s*k over the trains: 1 where every crest meets
+        rippleCrest /= RIPPLE_OWNER_SCALE * 0.0675 * max(RIPPLE_GAIN / 0.22, 1e-3);   // sum of s*k over the trains: 1 where every crest meets
     }
     float foldingFoam = 0.0;
     if (shorelineLook == 2 && debugMode != 3 && F.debug.y < 0.5) {
@@ -785,12 +792,15 @@ void main(void)
                 float breakDist = shelfBreak / shoreSlope;
                 float sets = (0.45 + 0.55 * smoothstep(-0.2, 0.8, sin(time * 0.55 + dot(WorldPos.xy, vec2(0.0021, 0.0013)))))
                            * smoothstep(0.46, 0.60, vnoise(WorldPos.xy / 240.0 + vec2(0.0, 0.02 * time)));   // alongshore sections
-                float reef = (1.0 - smoothstep(2.5, 4.0 + 1.5 * foamAA, abs(shoreDistance - breakDist + 3.0 * sin(brokenPhase)) * min(shoreSlope / 0.08, 1.0)))
+                float reef = (1.0 - smoothstep(2.5, 4.0 + 1.5 * foamAA, abs(warpedShoreDistance - breakDist + 3.0 * sin(brokenPhase)) * min(shoreSlope / 0.08, 1.0)))
                            + 0.35 * smoothstep(0.0, 4.0, breakDist - shoreDistance) * exp(-max(breakDist - shoreDistance, 0.0) / 14.0);
                 reef *= smoothstep(50.0, 110.0, breakDist);   // only wide shelves break offshore: steep islands get no ring
                 // Advect the swash coverage with the foam and pulse it with each arriving wave.
                 float swashCoverage = (0.5 + 0.8 * vnoise(q)) * (0.65 + 0.35 * sin(swashPhase));
-                foamMix = clamp(edge * swashCoverage * holes * coastWeight + reef * sets * mix(holes, 1.0, 0.6) * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
+                // Continuous waterline: a thin unbroken ribbon (width wobbled only by the lace) so every shore reads as one line;
+                // the swash band above carries the breakup.
+                float waterline = (1.0 - smoothstep(1.2, 3.8 + foamAA, shoreDistance + (lace - 0.5) * 1.6)) * (0.55 + 0.2 * vnoise(q * 3.0)) * coastWeight;
+                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) + reef * sets * mix(holes, 1.0, 0.6) * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
             }
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
