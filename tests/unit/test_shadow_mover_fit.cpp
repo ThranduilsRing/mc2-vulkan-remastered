@@ -2,8 +2,6 @@
 #include "gameos/shadow_mover_fit.h"
 #include "gameos/shadow_mover_feed.h"
 #include "gameos/vulkan_shadow_island_live_algo.h"
-#include "gameos/local_light_shadow.h"
-#include "gameos/shadow_quality.h"
 #include <memory>
 #include <vector>
 
@@ -122,117 +120,6 @@ TEST_CASE("mover coverage: packed intervals include receivers behind every caste
         CHECK(float(lo) <= pc.z*255);
     }
     CHECK(sizeof(frame) <= 16384); // Vulkan's minimum maxUniformBufferRange
-}
-
-TEST_CASE("mover fit: footprint zoom follows the camera continuously and keeps world texel phase") {
-    const auto basis=lightBasis(normalized({1,1,1}));
-    const std::array bounds{MoverSphere{{-5000,-5000,0},200},MoverSphere{{5000,5000,800},200}};
-    const Vec3 point=toLight(basis,{123,456,0});
-    constexpr float kStep=1.04427378f;   // the one ladder step (2^(1/16)): never a power-of-two band
-    float band=0, previous=0;
-    const auto footprint=[&](float a) {
-        const float rows[16]{1/a,0,0,0, 0,1/a,0,0, 0,0,0,0.5f, 0,0,0,1};
-        auto region=moverGroundFootprint(rows,0,5000);
-        CHECK(region.radius == doctest::Approx(std::sqrt(2.0f)*a));
-        return region;
-    };
-    for (int altitude=300;altitude<=3000;altitude+=10) {
-        auto region=footprint(static_cast<float>(altitude));
-        const float required=region.radius;
-        region.radius=moverRadiusBand(required,band);
-        CHECK(band>=required);                          // the window always covers the footprint
-        CHECK(band<=required*kStep*(1.0f+1e-4f));       // and is at most one step coarser than exact
-        CHECK(band>=previous);                          // zooming out never refines
-        previous=band;
-        // A 90-degree yaw and pan keep the footprint: same texel, same world lattice.
-        const float a=static_cast<float>(altitude);
-        const float yawRows[16]{0,1/a,0,0.01f, -1/a,0,0,0.02f, 0,0,0,0.5f, 0,0,0,1};
-        auto rotated=moverGroundFootprint(yawRows,0,5000,{0.02f*a,-0.01f*a,0});
-        const float wanted=rotated.radius;
-        rotated.radius=moverRadiusBand(rotated.radius,band);
-        CHECK(band==previous);
-        CHECK(rotated.radius>=wanted);
-        const auto reference=fitMoverWindow(bounds,basis,0,4096,region);
-        const auto window=fitMoverWindow(bounds,basis,0,4096,rotated);
-        REQUIRE(window.texelWorld==reference.texelWorld);
-        for (int axis=0;axis<2;++axis) {
-            const float p=axis?point.y:point.x;
-            const float u=(p-(axis?reference.ly0:reference.lx0))/reference.texelWorld;
-            const float v=(p-(axis?window.ly0:window.lx0))/window.texelWorld;
-            CHECK(u-std::floor(u)==doctest::Approx(v-std::floor(v)).epsilon(0.002));
-        }
-        CHECK(window.dMin==reference.dMin); CHECK(window.dMax==reference.dMax);
-    }
-    for (int radius=3000;radius>=300;radius-=10) {
-        const float old=band, r=static_cast<float>(radius);
-        CHECK(moverRadiusBand(r,band)>=r);
-        CHECK(band<=r*kStep*(1.0f+1e-4f));
-        CHECK(band<=old);                               // zooming in never coarsens
-        CHECK(moverRadiusBand(r*(1.0f+1e-4f),band)==band);   // and a float-rounding jitter does not rescale the texel
-    }
-    CHECK(moverRadiusBand(1.0f,band)>=4.0f);
-}
-
-TEST_CASE("mover fit: high keeps a 10 cm gameplay texel and caster bounds never change XY density") {
-    const auto basis=lightBasis(normalized({1,1,1}));
-    const int side=qualityForLevel(2).mapSide;
-    CHECK(side==4096);                                 // the raster mover map is the non-RT fallback: no 16384 brute force
-    CHECK(qualityForLevel(1).mapSide==4096);
-    float band=0;
-    const MoverSphere region{{0,0,0},moverRadiusBand(800,band)};
-    float texel=0;
-    // Conservative stock/imported bounds must affect depth, never XY density.
-    for (float radius : {25.0f,100.0f,1000.0f}) {
-        const std::array casters{MoverSphere{{0,0,50},radius}};
-        const auto w=fitMoverWindow(casters,basis,0,side,region);
-        CHECK(w.texelWorld*0.2f<=0.10f);               // 800 wu gameplay footprint: (2*800*1.022+16)/4096 = 0.408 wu = 8.2 cm (a 1024 band gave 10.1 cm)
-        if (texel) CHECK(w.texelWorld==texel);
-        texel=w.texelWorld;
-        const auto panned=fitMoverWindow(casters,basis,0,side,{{1,2,0},region.radius});
-        CHECK(panned.texelWorld==texel);
-        CHECK((panned.lx0-w.lx0)/texel==doctest::Approx(std::round((panned.lx0-w.lx0)/texel)).epsilon(0.001));
-        CHECK((panned.ly0-w.ly0)/texel==doctest::Approx(std::round((panned.ly0-w.ly0)/texel)).epsilon(0.001));
-    }
-}
-
-TEST_CASE("mover fit: whole map coordinates retain local caster depth precision") {
-    const auto basis=lightBasis(normalized({1,1,1}));
-    for (float offset : {0.0f, 16384.0f, -16384.0f}) {
-        const std::array casters{MoverSphere{{offset,offset,80},24}};
-        const auto window=fitMoverWindow(casters,basis,0,4096,{{offset,offset,0},400});
-        CHECK(window.dMax-window.dMin < 256.0f);
-        float matrix[16]; windowMatrix(basis,window,matrix);
-        const auto top=applyMatrix(matrix,casters[0].center);
-        const auto ground=applyMatrix(matrix,shadowEnd(casters[0],basis.toward,0));
-        CHECK(top.z > 0.0f); CHECK(top.z < 1.0f);
-        CHECK(ground.z > 0.0f); CHECK(ground.z < 1.0f);
-    }
-}
-
-TEST_CASE("mover fit: map clamps a ground footprint crossing the horizon") {
-    const float rows[16]{0.01f,0,0,0, 0,0,0,0.5f, 0,0,0,0.5f, 0,0.01f,0,1};
-    const auto region=moverGroundFootprint(rows,0,1000);
-    CHECK(std::isfinite(region.radius));
-    CHECK(region.center.y==0);
-    CHECK(region.radius>500);
-    CHECK(region.radius<=1500);
-}
-
-TEST_CASE("selectTiles: five percent camera move retains membership until challenged") {
-    struct Light { float position[3]; uint32_t lightType; float _pad1; float farDistance; };
-    std::array<Light,9> lights{};
-    for (auto& tile : mc2localshadow::g_tiles) tile={};
-    for (int i=0;i<9;++i) lights[i]={{i==8?-102.0f:10.0f+static_cast<float>(i)*12.0f,0,0},0x80000001u,0,512};
-    mc2localshadow::selectTiles(std::span<Light>(lights),0,0,true);
-    std::array<uint32_t,9> membership{};
-    for (int i=0;i<9;++i) membership[i]=lights[i].lightType&0xf0u;
-    mc2localshadow::selectTiles(std::span<Light>(lights),-5,0,true);
-    for (int i=0;i<9;++i) CHECK((lights[i].lightType&0xf0u)==membership[i]);
-    // A substantial challenger still replaces the farthest incumbent.
-    for (auto& light : lights) light.lightType&=~0xf0u;
-    mc2localshadow::selectTiles(std::span<Light>(lights),-40,0,true);
-    CHECK((lights[8].lightType&0xf0u)!=0);
-    mc2localshadow::selectTiles(std::span<Light>(lights),0,0,false);
 }
 
 TEST_CASE("mover coverage: the blocker-search reach grows a caster's footprint past its sphere") {

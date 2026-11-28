@@ -400,9 +400,10 @@ public:
 
 	virtual long update (void)
 	{
-		float testMax = altitudeMaxForAngle(projectionAngle);
+		float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+		float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
-		float altitudePercent = std::clamp((cameraAltitude - AltitudeMinimum) / std::max(testMax - AltitudeMinimum, 1.0f), 0.0f, 1.0f);
+		float altitudePercent = (cameraAltitude - AltitudeMinimum) / (testMax - AltitudeMinimum);
 		Camera::NearPlaneDistance = MinNearPlane + ((MaxNearPlane - MinNearPlane) * altitudePercent);
 		Camera::FarPlaneDistance = MinFarPlane + ((MaxFarPlane - MinFarPlane) * altitudePercent);
 	

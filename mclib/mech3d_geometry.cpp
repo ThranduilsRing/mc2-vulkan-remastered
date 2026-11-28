@@ -1346,7 +1346,7 @@ bool Mech3DAppearance::leftArmRecalc (void)
 			Distance = glm::normalize(Distance);
 
 			float cosine = glm::dot(Distance, eye->getLookVector());
-			if (eye->sphereInViewCone(cosine, getRadius(), glm::length(objPosition - eyePosition)))
+			if (cosine > eye->cosHalfFOV)
 				leftArmInView = true;
 			else
 				leftArmInView = false;
@@ -1396,7 +1396,7 @@ bool Mech3DAppearance::rightArmRecalc (void)
 			Distance = glm::normalize(Distance);
 
 			float cosine = glm::dot(Distance, eye->getLookVector());
-			if (eye->sphereInViewCone(cosine, getRadius(), glm::length(objPosition - eyePosition)))
+			if (cosine > eye->cosHalfFOV)
 				rightArmInView = true;
 			else
 				rightArmInView = false;
