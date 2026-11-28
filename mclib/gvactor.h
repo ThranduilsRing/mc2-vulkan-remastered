@@ -28,6 +28,7 @@
 #include "mc2_czstring.h"
 #include "texture_assets.h"
 #include"vis_semantics.h"   // VISIBILITY-SEMANTICS-1
+#include "../GameOS/gameos/mover_hidden_keys.h"
 #include "sim_overlap.h"
 #include "math/mc2_xform.h"  // mc2::math::quatXYZW
 
@@ -196,7 +197,13 @@ class GVAppearance : public ObjectAppearance
 	public:
 
 		GVAppearanceType*							appearType;
-		
+
+		// A vehicle or infantry body that is not drawn must leave the RT mover scene too, or it keeps casting a shadow at its last pose.
+		virtual void publishBodyHidden (bool hidden)
+		{
+			if (gvShape) mc2::movers::hiddenKeys().set(mc2::movers::shapePointerKey(gvShape), hidden);
+		}
+
 		// gvShape is also rebound temporarily to renderShape during paint setup.
 		std::unique_ptr<TG_MultiShape> gvShapeOwner_;
 		std::unique_ptr<TG_MultiShape> gvShadowShapeOwner_;
