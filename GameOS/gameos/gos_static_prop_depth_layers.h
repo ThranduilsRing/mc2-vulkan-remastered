@@ -96,8 +96,9 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
         ti.n = {c.x / len, c.y / len, c.z / len};
         ti.lo = ti.hi = ti.p[0];
         for (int k = 1; k < 3; ++k) {
-            ti.lo = {std::min(ti.lo.x, ti.p[k].x), std::min(ti.lo.y, ti.p[k].y), std::min(ti.lo.z, ti.p[k].z)};
-            ti.hi = {std::max(ti.hi.x, ti.p[k].x), std::max(ti.hi.y, ti.p[k].y), std::max(ti.hi.z, ti.p[k].z)};
+            const V3& q = ti.p[k];
+            ti.lo = {q.x < ti.lo.x ? q.x : ti.lo.x, q.y < ti.lo.y ? q.y : ti.lo.y, q.z < ti.lo.z ? q.z : ti.lo.z};
+            ti.hi = {q.x > ti.hi.x ? q.x : ti.hi.x, q.y > ti.hi.y ? q.y : ti.hi.y, q.z > ti.hi.z ? q.z : ti.hi.z};
         }
         ti.ok = true;
         facing += dot(ti.n, vn) > 0 ? 1.0 : (dot(ti.n, vn) < 0 ? -1.0 : 0.0);
@@ -138,8 +139,9 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
             }
             auto [it, inserted] = last.try_emplace(key, t);
             if (!inserted) {
-                plan.drop[it->second] = 1;
-                it->second = t;
+                auto& [ignoredKey, kept] = *it;
+                plan.drop[kept] = 1;
+                kept = t;
                 ++plan.dropped;
             }
         }
@@ -166,7 +168,8 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
                     && std::fabs(dot(info[b].n, sub(info[a].p[k], info[b].p[0]))) <= planeTol;
             }
             if (!onPlane || !coplanarOverlap(info[a], info[b], slack)) continue;
-            earlier[std::max(a, b)].push_back(std::min(a, b));
+            if (a > b) earlier[a].push_back(b);
+            else earlier[b].push_back(a);
         }
     }
     std::vector<uint32_t> layer(n, 0);
