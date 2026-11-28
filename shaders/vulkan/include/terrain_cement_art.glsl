@@ -93,6 +93,7 @@ vec2 roadArtJoinInset(vec2 uv, ivec2 tile, int plane) {
     return o;
 }
 
+vec3 g_roadDbg = vec3(0.0); // TEMPDBG
 // Tile-level road art albedo and coverage, smoothly preserving the stock alpha shoulder.
 float shadeRoadArtTile(out vec3 outColor, out bool outPad) {
     outColor = vec3(0.0);
@@ -108,14 +109,16 @@ float shadeRoadArtTile(out vec3 outColor, out bool outPad) {
             int layer = int(road & 0xffffu);
             vec2 uvRaw = fract(vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y) / 128.0);
             vec2 uv = roadArtJoinInset(uvRaw, tile, plane);
+            g_roadDbg.g = (uvRaw != uv) ? 1.0 : 0.0; // TEMPDBG
             vec4 art = textureGrad(u_cementArt, vec3(uv, float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
             float coverage = smoothstep(0.3, 0.7, art.a);
             uint cw = uC.cementWordsF[index];
             if ((cw & 0xc0800000u) == 0xc0800000u) {
                 vec4 edge = concreteSample(uv, tile, plane, roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
-                coverage = edge.a;
+                coverage = edge.a; g_roadDbg.b = 1.0; // TEMPDBG
                 art.rgb = mix(edge.rgb, art.rgb, step(0.999, art.a));
             }
+            g_roadDbg.r = coverage; // TEMPDBG
             if (coverage > 0.0) {
                 outColor = roadArtAlbedo(art, road, cw, roadDx, roadDy, outPad);
                 return coverage;

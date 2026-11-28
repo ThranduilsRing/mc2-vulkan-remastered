@@ -235,6 +235,7 @@ void main() {
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
     vec3 roadAlbedo; bool roadPad;
     float roadCoverage = shadeRoadArtTile(roadAlbedo, roadPad);
+    if (kCsmDebugMode == 14) { fragColor = vec4(g_roadDbg, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; } // TEMPDBG
     float cdRoad = 0.0;   // CONCRETE-ROAD-PBR-DETAIL: the cement atlas texel is asphalt (roads, runway)
     vec3 base;
     float cookedBreakup = 0.5;
@@ -378,8 +379,9 @@ void main() {
 
     // SEABED-CEMENT-1: cement words that bake under the sea (the mc2_02 dark square) take the seabed look, blending
     // in with water depth from the waterline so a pad that reaches the shore still reads as a pad in the shallows.
+    float seaCover = smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
+    roadCoverage *= 1.0 - seaCover;
     if (cementHit || pureConcrete > 0.0) {
-        float seaCover = smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
         base = mix(base, seabedBase, seaCover);
         pureConcrete *= 1.0 - seaCover;
         cementHit = cementHit && seaCover < 0.5;
