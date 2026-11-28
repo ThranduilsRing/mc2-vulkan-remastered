@@ -11410,6 +11410,17 @@
    "count": 3
   },
   {
+   "tag": "TREE_LOD",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "area",
+    "tris",
+    "dist"
+   ],
+   "count": 1
+  },
+  {
    "tag": "TREE_LOD_STATS",
    "ver": -1,
    "stream": "stderr",
@@ -13372,6 +13383,18 @@
    "stream": "stderr",
    "keys": [
     "movers"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "need",
+    "headroom",
+    "physical_budget",
+    "types"
    ],
    "count": 1
   },

@@ -75,7 +75,7 @@
    "LG03": 0,
    "LG04": 0,
    "LG05": 4,
-   "LG06": 8,
+   "LG06": 10,
    "LG07": 0,
    "LG08": 0,
    "LG09": 0,
@@ -87,7 +87,7 @@
    "LG14": 0,
    "LG15": 0,
    "LG16": 0,
-   "LG17": 1,
+   "LG17": 3,
    "LG18": 0,
    "LG19": 0,
    "LG20": 3
@@ -144,9 +144,9 @@
    "LG03": 164,
    "LG04": 15,
    "LG05": 121,
-   "LG06": 69,
+   "LG06": 71,
    "LG07": 2,
-   "LG08": 1,
+   "LG08": 3,
    "LG09": 3,
    "LG10": 23,
    "LG11": 33,
@@ -1155,17 +1155,20 @@
   "GuiRuntime/GraphicsOptionsWindow_mech.cpp": {},
   "GuiRuntime/GraphicsOptionsWindow_passes.cpp": {},
   "GuiRuntime/GraphicsOptionsWindow_terrain.cpp": {},
+  "GuiRuntime/GraphicsPanelModel.h": {},
   "GuiRuntime/GuiRuntime.cpp": {
    "LG05": 1,
    "LG11": 1
   },
   "GuiRuntime/GuiRuntime.h": {
    "LG05": 1,
-   "LG06": 2
+   "LG06": 3,
+   "LG17": 1
   },
   "GuiRuntime/GuiRuntime_draw.cpp": {
-   "LG06": 2,
-   "LG10": 1
+   "LG06": 3,
+   "LG10": 1,
+   "LG17": 1
   },
   "GuiRuntime/GuiRuntime_internal.h": {
    "LG05": 1,
@@ -1433,6 +1436,7 @@
   "code/building_value_codec.h": {},
   "code/called_shot_floor.h": {},
   "code/camera_start_pick.h": {},
+  "code/campaign_preview.h": {},
   "code/capability.h": {},
   "code/carnage.cpp": {
    "LG03": 2
@@ -1553,6 +1557,7 @@
   "code/dwarrior.h": {},
   "code/dweaponbolt.h": {},
   "code/economy_rules.h": {},
+  "code/encyclopedia_lists.h": {},
   "code/environment_archive.h": {},
   "code/equipment_definition.h": {},
   "code/equipment_findings_text.h": {},
@@ -2158,6 +2163,8 @@
   "code/optionsarea.cpp": {
    "LG03": 1,
    "LG05": 2,
+   "LG06": 2,
+   "LG08": 2,
    "LG12a": 1,
    "LG12b": 1
   },
@@ -3509,7 +3516,7 @@
    "LG20": 1
   }
  },
- "head": "4cd5dd874",
+ "head": "285dcb040",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
