@@ -2,6 +2,8 @@
 
 Lost once in the GL retirement (overlay, decal and vegetation had no RT or mover term) and once in a revert (the mover bit of the sun ray mask).
 """
+import math
+import re
 from pathlib import Path
 
 SHADERS = Path(__file__).resolve().parents[2] / "shaders" / "vulkan"
@@ -18,15 +20,34 @@ def test_ground_receivers_keep_rt_and_mover_terms():
     for name, mover_term in RECEIVERS.items():
         text = (SHADERS / name).read_text(encoding="utf-8")
         assert "rt_sun_shadow.glsl" in text, name
-        assert "rtSunShadowFactor(" in text, name
+        applied = len(re.findall(r"rtSunShadowFactor(?:Ex)?\(", text))
+        assert applied == 1, (name, applied)   # the sun ray is applied once per receiver (a second call doubles the cost and the shadow)
         assert mover_term in text, name
 
 
 def test_sun_ray_traces_props_and_movers():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
-    assert "0x06u" in text and "0x02u" in text   # kMaskSunTrace = kMaskSunProp | kMaskMover; night traces movers only
+    assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04", text)   # props: the static TLAS
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02", text)   # movers: the per-frame TLAS
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
+
+
+def test_penumbra_ray_set_is_full_and_early_out_spans_it():
+    text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
+    order = [int(v) for v in re.search(r"kSunRayOrder\[8\] = int\[8\]\(([^)]*)\)", text).group(1).split(",")]
+    assert sorted(order) == list(range(8))   # every one of the 8 rays is traced for a penumbra texel, none dropped or doubled
+    radii = [math.sqrt((i + 0.5) / 8) for i in order[:4]]   # the four early-out rays decide lit / shadowed
+    assert min(radii) < 0.3 and max(radii) > 0.95 and sorted(radii)[2] > 0.7, radii   # inner to outer: no narrowed outer ring
+    assert len(re.findall(r"for \(int k = 0; k < 8; \+\+k\)", text)) == 2   # the masked and the pair loops, 8 rays each
+    assert len(re.findall(r"k == 3", text)) == 2
+
+
+def test_penumbra_rotation_is_cell_anchored_not_per_pixel():
+    text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
+    assert "floor(worldPos * 0.5)" in text   # 2 world-unit cells (>= one pixel at play zoom), not the old sub-pixel half-unit cell
+    assert "objectAnchored ? 0.0" in text   # mech receivers: no world pattern slides over a moving object
+    assert "rtSunShadowFactorEx(worldPos,N,moverFrame.sun.xyz,!prop)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
 
 
 def test_trees_and_water_trace_movers():
