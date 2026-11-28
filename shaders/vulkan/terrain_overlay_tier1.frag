@@ -10,7 +10,7 @@
 // Shares the terrain island's set 0 (UBO slot 0 + cement/pool/shadow bindings) via
 // include/terrain_frame_vk.glsl so the lighting inputs are the terrain's own.
 // NOT ported: the surfaceDebugMode / pathTint debug viz.
-#version 450
+#version 460
 #ifdef MC2_RT_SUN_SHADOWS
 #extension GL_EXT_ray_query : require
 #endif

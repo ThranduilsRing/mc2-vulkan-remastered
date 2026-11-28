@@ -6,7 +6,7 @@
 // Texcoord.x < -0.5, vertex-fog mix against the renderer fog colour. Pipeline: SRC_ALPHA /
 // ONE_MINUS_SRC_ALPHA on MRT0, depth test GEQUAL / no depth write, MRT1 REPLACED with
 // shadowHandled flat-up (0.5,0.5,1,1) (GL: SRC_ALPHA = 1 of that value => replace).
-#version 450
+#version 460
 #ifdef MC2_RT_SUN_SHADOWS
 #extension GL_EXT_ray_query : require
 #endif
