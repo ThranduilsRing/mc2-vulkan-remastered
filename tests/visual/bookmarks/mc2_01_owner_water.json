@@ -1,0 +1,12 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "Owner 11-27 water poses (foam outline, lagoon facets/dots, map-edge slab), derived from the owner screenshots. Capture one with: capture.py --bookmarks mc2_01_owner_water#<name>.",
+  "bookmarks": [
+    {"name": "owner_foam_island", "pos": [3300.0, 200.0, 410.0], "rot": 0.0, "proj": 85.0, "alt": 3200.0, "covers": ["water", "shoreline"]},
+    {"name": "owner_edge_slab", "pos": [2453.333, -1984.0, 411.0], "rot": -150.0, "proj": 25.0, "alt": 3500.0, "covers": ["water", "oob"]},
+    {"name": "owner_edge_south", "pos": [1500.0, -5800.0, 0.0], "rot": -150.0, "proj": 20.0, "alt": 1500.0, "covers": ["water", "oob"]},
+    {"name": "owner_map_overview", "pos": [0.0, 0.0, 0.0], "rot": 20.0, "proj": 30.0, "alt": 9000.0, "covers": ["water", "oob"]},
+    {"name": "owner_edge_south_hi", "pos": [1500.0, -5200.0, 0.0], "rot": -150.0, "proj": 35.0, "alt": 2000.0, "covers": ["water", "oob"]}
+  ]
+}

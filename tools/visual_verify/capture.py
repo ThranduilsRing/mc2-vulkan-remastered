@@ -88,10 +88,26 @@ def resolve_bookmarks(install: Path, wanted: "set[str] | None", out_dir: Path,
         return sorted(in_install.values()), [], []
     files, notes, missing = [], [], []
     for spec in sorted(wanted):
+        # "<set>#<pose>" captures ONE pose of a set: a copy of the file holding that pose (plus the _dup the engine's
+        # bookmark iterator needs) is written into out_dir, so one launch fires one shot.
+        spec, _, pose = spec.partition("#")
         stem = bookmark_sets.spec_stem(spec)
         src, _ = bookmark_sets.resolve_set(spec, install, repo_dir, ops_dir)
         if src is None:
             missing.append(spec)
+            continue
+        if pose:
+            doc = json.loads(src.read_text(encoding="utf-8"))
+            marks = [m for m in doc.get("bookmarks", []) if m.get("name") == pose]
+            if not marks:
+                missing.append(f"{spec}#{pose}")
+                continue
+            doc["bookmarks"] = [marks[0], {**marks[0], "name": pose + "_dup"}]
+            dst = Path(out_dir) / "_repo_bookmarks" / f"{stem}__{pose}.json"
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+            files.append(dst)
+            notes.append(f"bookmark {stem}#{pose}: single pose from {src} (copied to {dst})")
             continue
         if src.parent == install / "saved_bookmarks":
             files.append(src)
@@ -341,7 +357,7 @@ def main(argv=None) -> int:
                     help="release install dir (contains mc2.exe + saved_bookmarks/)")
     ap.add_argument("--bookmarks", default="all",
                     help="'all' or a comma-separated list of bookmark stems "
-                         "(e.g. mc2_10_saved_204523,mc2_01_saved_205644)")
+                         "(e.g. mc2_10_saved_204523,mc2_01_saved_205644); 'set#pose' = one pose of a set")
     ap.add_argument("--out", required=True, help="capture output dir")
     ap.add_argument("--frame", type=int, default=431,
                     help="deterministic trigger frame (default 431, the frame the "

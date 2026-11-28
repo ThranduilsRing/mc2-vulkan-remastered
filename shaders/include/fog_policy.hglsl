@@ -155,7 +155,10 @@ vec4 mc2WorldFog(vec3 worldPos, vec2 ndc) {
     if (wNear.z > u_waterElevation && worldPos.z < u_waterElevation) {
         float t = (wNear.z - u_waterElevation) / max(wNear.z - worldPos.z, 1e-3);
         vec2 crossXY = mix(wNear.xy, worldPos.xy, t);
-        seal = max(seal, step(u_halfExtent, max(abs(crossXY.x), abs(crossXY.y))));
+        // Ramp in over the edge-fog band instead of a hard step: the seal's boundary is where the sea plane's edge
+        // silhouettes the seabed, and a step drew that line as a hard-edged slab (owner 11-27).
+        float overshoot = max(abs(crossXY.x), abs(crossXY.y)) - u_halfExtent;
+        seal = max(seal, smoothstep(-mc2FogDistance(max(u_fogStart, 768.0)), 0.0, overshoot));
     }
     float stock = clamp(max(max(innerRamp, rangeHaze) * u_fogMax, outsideFill), 0.0, 1.0)
                   * horizonFactor;
