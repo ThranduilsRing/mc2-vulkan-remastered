@@ -824,8 +824,8 @@ void Mission::updateSoakKillEnemy() {
 			if (pTrade && newPilotName && Team::home && Commander::home)
 			{
 				// Mirror missiongui.cpp salvage-craft recovery verbatim.
-				while ((static_cast<MoverPtr>(pTrade))->recover() == false)
-					;
+				if (!mc2wreck::recoverBounded([&] { return static_cast<MoverPtr>(pTrade)->recover(); }))
+					mc2::fmt::print_out("[RECOVER] overrun soak-trade amount={} cost={}\n", Mover::recoverAmount, Mover::recoverCost);
 				if (pTrade->isDisabled())
 				{
 					pTrade->setStatus(OBJECT_STATUS_SHUTDOWN, true);
