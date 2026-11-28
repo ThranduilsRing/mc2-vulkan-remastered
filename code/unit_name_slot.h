@@ -5,8 +5,16 @@
 
 namespace mc2::names {
 
+// Runtime name IDs sit above every string-table ID and are valid for this session only: never save one.
+constexpr unsigned int kRuntimeNameBase = 0x7F000000u;
+inline bool isRuntimeNameId(long id) { return static_cast<unsigned long>(id) >= kRuntimeNameBase; }
+
 // The slot itself when it carries a name, otherwise a runtime ID for `fallback`; the slot unchanged when
 // there is no fallback either.
 int slotOrFallback(int slot, std::string_view fallback);
+
+// The label ID for a unit restored from a save: the saved authored slot, or `name` when that slot names
+// nothing. A save written before slots and labels were split holds a runtime ID; it labels by `name`.
+int displaySlot(int savedSlot, std::string_view name);
 
 } // namespace mc2::names

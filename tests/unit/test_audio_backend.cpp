@@ -24,6 +24,7 @@ extern bool gos_CreateAudio();
 #include <io.h>
 #endif
 extern void gos_DestroyAudio();
+extern void gosAudio_WaitForConversions();
 namespace {
 struct AudioDevice {
     std::string previous = SDL_getenv("SDL_AUDIODRIVER") ? SDL_getenv("SDL_AUDIODRIVER") : "";
@@ -33,15 +34,21 @@ struct AudioDevice {
 struct Clip {
     HGOSAUDIO handle = nullptr;
     std::array<short, 8192> pcm;
-    Clip() {
-        for (std::size_t frame = 0; frame < pcm.size() / 2; ++frame) {
+    explicit Clip(int channels = 2) {
+        const std::size_t frames = pcm.size() / 2; // mono uses the first half of the buffer
+        for (std::size_t frame = 0; frame < frames; ++frame) {
             const auto sample = static_cast<short>(12000 * std::sin(6.283185307179586 * 440 * static_cast<double>(frame) / 22050));
-            pcm[2 * frame] = pcm[2 * frame + 1] = sample;
+            if (channels == 1) pcm[frame] = sample;
+            else pcm[2 * frame] = pcm[2 * frame + 1] = sample;
         }
         gosAudio_Format format{};
-        format.wFormatTag = 1; format.nChannels = 2; format.nSamplesPerSec = 22050;
-        format.wBitsPerSample = 16; format.nBlockAlign = 4; format.nAvgBytesPerSec = 88200;
-        gosAudio_CreateResource(&handle, gosAudio_UserMemory, nullptr, &format, pcm.data(), static_cast<int>(sizeof(pcm)));
+        format.wFormatTag = 1; format.nChannels = static_cast<WORD>(channels); format.nSamplesPerSec = 22050;
+        format.wBitsPerSample = 16; format.nBlockAlign = static_cast<WORD>(2 * channels);
+        format.nAvgBytesPerSec = 22050u * 2u * static_cast<unsigned>(channels);
+        const int bytes = static_cast<int>(frames * 2 * static_cast<std::size_t>(channels));
+        gosAudio_CreateResource(&handle, gosAudio_UserMemory, nullptr, &format, pcm.data(), bytes);
+        // Conversion runs on the WAV worker; tests start playback on converted PCM.
+        gosAudio_WaitForConversions();
     }
     ~Clip() { gosAudio_DestroyResource(&handle); }
 };
@@ -131,6 +138,21 @@ TEST_CASE("AudioBackend/file WAV preserves user-memory PCM") {
     CHECK(actual->volume == expected->volume);
     CHECK(std::memcmp(actual->abuf, expected->abuf, actual->alen) == 0);
     gosAudio_DestroyResource(&loaded);
+}
+TEST_CASE("AudioBackend/mono user-memory PCM converts like its stereo duplicate") {
+    AudioDevice device;
+    REQUIRE(gos_CreateAudio());
+    Clip stereo(2), mono(1);
+    REQUIRE(stereo.handle != nullptr); REQUIRE(mono.handle != nullptr);
+    gosAudio_AssignResourceToChannel(0, stereo.handle);
+    gosAudio_AssignResourceToChannel(1, mono.handle);
+    gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+    gosAudio_SetChannelPlayMode(1, gosAudio_Loop);
+    auto* expected = Mix_GetChunk(0);
+    auto* actual = Mix_GetChunk(1);
+    REQUIRE(expected != nullptr); REQUIRE(actual != nullptr);
+    REQUIRE(actual->alen == expected->alen);
+    CHECK(std::memcmp(actual->abuf, expected->abuf, actual->alen) == 0);
 }
 TEST_CASE("AudioBackend/WAV handover is nonblocking and consumes complete PCM once") {
     AudioDevice device;
@@ -387,6 +409,40 @@ TEST_CASE("AudioBackend/music prebuffer does not decode the declared full track"
     std::array<short, MusicStream::ChunkBytes / 2 * MusicStream::PrebufferChunks> out{};
     CHECK(stream->read(std::as_writable_bytes(std::span(out))) == sizeof(out));
     for (short sample : out) CHECK(sample == 2345);
+}
+
+TEST_CASE("AudioBackend/music staging stays bounded over a long resampled track") {
+    const auto path = std::filesystem::temp_directory_path() /
+        ("mc2-stream-staging-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".wav");
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove(path); } } cleanup{path};
+    std::vector<short> pcm(22050 * 2 * 2);
+    for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = static_cast<short>(8000 * std::sin(0.05 * static_cast<double>(i / 2)));
+    const auto bytes = static_cast<Uint32>(pcm.size() * sizeof(short));
+    SDL_RWops* file = SDL_RWFromFile(path.string().c_str(), "wb");
+    REQUIRE(file);
+    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + bytes);
+    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
+    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
+    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
+    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, bytes);
+    SDL_RWwrite(file, pcm.data(), bytes, 1); SDL_RWclose(file);
+    // 22.05 -> 48 kHz float: decode batches never divide a chunk, the case that grew per track.
+    for (const bool floatOut : {true, false}) {
+        auto stream = MusicStream::open(path.string().c_str(), 48000, 2, floatOut);
+        REQUIRE(stream);
+        stream->setLoop(true);
+        std::vector<std::byte> chunk(MusicStream::ChunkBytes);
+        size_t total = 0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (total < 96u * MusicStream::ChunkBytes && std::chrono::steady_clock::now() < deadline) {
+            const int got = stream->read(chunk);
+            total += static_cast<size_t>(got);
+            if (got < MusicStream::ChunkBytes) std::this_thread::yield();
+        }
+        CHECK(total >= 96u * MusicStream::ChunkBytes);
+        CHECK(stream->pendingPeakBytes() > 0);
+        CHECK(stream->pendingPeakBytes() <= 2u * MusicStream::ChunkBytes);
+    }
 }
 
 TEST_CASE("AudioBackend/Microsoft ADPCM music decodes and loops as resident PCM") {

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <array>
 #include "mech_internal.h"
+#include "unit_name_slot.h"
 #include "component_rules.h"
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -1051,7 +1052,8 @@ void BattleMech::Load (MechData *data)
 	captureable                                           = data->captureable;                                         
 	notMineYet		                                      = data->notMineYet;                                          
 																												 
-	descID 			                                      = data->descID;                                              
+	descID 			                                      = data->descID;
+	displayDescID = mc2::names::displaySlot(descID, name);
 																												 
 	damageThisFrame                                       = data->damageThisFrame;                                     
 	sentCrippledMsg                                       = data->sentCrippledMsg;                                     

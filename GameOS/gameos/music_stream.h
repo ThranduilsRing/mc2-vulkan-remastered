@@ -31,6 +31,11 @@ public:
         result->outChannels_ = channels;
         result->floatOut_ = floatOut;
         result->resampler_ = std::make_unique<mc2audio::Resampler>(static_cast<int>(result->wav_.sampleRate), rate, channels);
+        // One decode batch resamples to at most ~0.9 chunk, so the unconsumed tail plus one
+        // batch always fits in two chunks and pending_ never reallocates for the whole track.
+        const double outFrameBytes = static_cast<double>(channels) * (floatOut ? sizeof(float) : sizeof(int16_t));
+        result->batchFrames_ = std::clamp(static_cast<int>(0.9 * ChunkBytes / outFrameBytes * result->wav_.sampleRate / rate), 1, 2048);
+        result->pending_.reserve(2 * ChunkBytes);
         for (int i = 0; i < PrebufferChunks; ++i) {
             result->free_.acquire();
             if (!result->produce()) return {};
@@ -55,6 +60,8 @@ public:
     }
     void setLoop(bool loop) { loop_ = loop; }
     bool ended() const { return ended_.load(); }
+    // Largest capacity the decode staging buffer reached (bounded, not track length).
+    size_t pendingPeakBytes() const { return pendingPeak_.load(std::memory_order_relaxed); }
     // Returns bytes copied. A short read is silence on underrun, never a decode.
     int read(std::span<std::byte> destination) {
         auto* out = reinterpret_cast<Uint8*>(destination.data());
@@ -85,15 +92,11 @@ private:
     struct Chunk { std::array<Uint8, ChunkBytes> pcm{}; int size = 0; int endOffset = -1; };
     void appendOutput() {
         const size_t at = pending_.size();
-        if (floatOut_) {
-            pending_.resize(at + scratch_.size() * sizeof(float));
-            std::memcpy(pending_.data() + at, scratch_.data(), scratch_.size() * sizeof(float));
-        } else {
-            pending_.resize(at + scratch_.size() * sizeof(int16_t));
-            auto* out = reinterpret_cast<int16_t*>(pending_.data() + at);
-            for (size_t i = 0; i < scratch_.size(); ++i) out[i] = mc2audio::floatToS16(scratch_[i]);
-        }
+        pending_.resize(at + scratch_.size() * (floatOut_ ? sizeof(float) : sizeof(int16_t)));
+        mc2audio::writeSamples(scratch_, floatOut_, pending_.data() + at);
         scratch_.clear();
+        if (pending_.capacity() > pendingPeak_.load(std::memory_order_relaxed))
+            pendingPeak_.store(pending_.capacity(), std::memory_order_relaxed);
     }
     bool produce() {
         const auto w = write_.load(std::memory_order_relaxed);
@@ -102,8 +105,8 @@ private:
         chunk.endOffset = -1;
         while (chunk.size < ChunkBytes) {
             const int remaining = ChunkBytes - chunk.size;
-            while (static_cast<int>(pending_.size() - pendingOffset_) < remaining && !eof_) {
-                const auto frames = drwav_read_pcm_frames_f32(&wav_, 2048, pcm_.data());
+            while (static_cast<int>(pending_.size()) < remaining && !eof_) {
+                const auto frames = drwav_read_pcm_frames_f32(&wav_, static_cast<drwav_uint64>(batchFrames_), pcm_.data());
                 if (frames) {
                     mc2audio::remapChannels(pcm_.data(), static_cast<size_t>(frames), static_cast<int>(wav_.channels), outChannels_, mapped_);
                     resampler_->push(mapped_.data(), static_cast<size_t>(frames), scratch_);
@@ -113,10 +116,10 @@ private:
                 }
                 appendOutput();
             }
-            const int count = std::min(remaining, static_cast<int>(pending_.size() - pendingOffset_));
-            std::memcpy(chunk.pcm.data() + chunk.size, pending_.data() + pendingOffset_, count);
-            pendingOffset_ += count;
-            if (pendingOffset_ == pending_.size()) { pending_.clear(); pendingOffset_ = 0; }
+            const int count = std::min(remaining, static_cast<int>(pending_.size()));
+            std::memcpy(chunk.pcm.data() + chunk.size, pending_.data(), count);
+            // Drop the consumed prefix; the tail is under one decode batch.
+            pending_.erase(pending_.begin(), pending_.begin() + count);
             chunk.size += count;
             cycleBytes_ += count;
             if (eof_ && pending_.empty()) {
@@ -134,7 +137,8 @@ private:
     drwav wav_{};
     std::unique_ptr<mc2audio::Resampler> resampler_;
     std::vector<Uint8> pending_;
-    size_t pendingOffset_ = 0;
+    int batchFrames_ = 2048;
+    std::atomic<size_t> pendingPeak_{0};
     std::vector<float> mapped_, scratch_;
     std::array<float, 2048 * 8> pcm_{};
     int outChannels_ = 2;

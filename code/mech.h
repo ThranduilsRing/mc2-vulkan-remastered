@@ -397,7 +397,9 @@ class BattleMech : public Mover {
 		bool				captureable;
 		bool				notMineYet;						//Used by logsitics to drop this mech if mission lost.
 
-		int32_t             descID;							//Used by Logistics to Desc.		
+		int32_t             descID;							//Used by Logistics to Desc.
+		// Display only, never saved: descID, or a runtime name ID when the authored slot names nothing.
+		int32_t             displayDescID = -1;
 //		long				variant;						// Now we have three longs storing a bytes worth of data well done SJ
 		
 		float				damageThisFrame;				// How much damage have we taken this frame.
@@ -422,7 +424,7 @@ class BattleMech : public Mover {
 
 		void operator = (BattleMech copy);
 
-		long getDescription() override { return descID; }
+		long getDescription() override { return displayDescID; }
 		
 		virtual void init (bool create);
 		

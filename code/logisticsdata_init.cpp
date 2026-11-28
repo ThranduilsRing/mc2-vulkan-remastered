@@ -619,6 +619,43 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// One line per load: the serial parse is on the startup (or first mech-bay) path, so its cost stays visible.
 	MC2_LOG(Io, Info, "logistics: parsed {} mech files in {} ms", mechJobs.size(),
 		std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - parseStart).count());
+	// Serial merge in original buildings.csv order.
+	for (auto& job : mechJobs) {
+		if (job.chassis) {
+			// One object fit per chassis, opened on the first unarmed variant and shared by the rest.
+			FitIniFile fit;
+			bool tried = false, opened = false;
+			for (auto& v : job.varList) {
+				// A chassis CSV with no weapons at all may be a vehicle armed from its object fit.
+				bool armed = false;
+				{
+					long n = 54;
+					LogisticsComponent* comps[54];
+					if (v->getComponents(n, comps) == 0)
+						for (long c = 0; c < n && !armed; ++c) armed = comps[c] && comps[c]->isWeapon();
+				}
+				if (!armed && !tried) {
+					tried = true;
+					const auto openStart = Clock::now();
+					const long packets = pakFile.getNumPackets();
+					if (job.fitID >= 0 && job.fitID < packets) {
+						if (NO_ERR == pakFile.seekPacket(job.fitID)) {
+							const int fileSize = pakFile.getPacketSize();
+							opened = fileSize && NO_ERR == fit.open(&pakFile, fileSize);
+						}
+					} else {
+						opened = openLooseChassisFit(fit, std::filesystem::path(job.path).stem().string());
+					}
+					auto& lap = laps[job.package ? 1 : 0];
+					const auto elapsed = Clock::now() - openStart;
+					lap.open += elapsed;
+					lap.maxStep = std::max(lap.maxStep, elapsed);
+				}
+				if (!armed && opened) v->addFitWeapons(fit);
+				variants.push_back(std::move(v));
+			}
+		}
+	}
 	if (mc2_diag::tagRequested("MECH_PARSE")) for (int group = 0; group < 2; ++group) {
 		const auto& lap = laps[group];
 		MC2_LOG(Io, Info, "[MECH_PARSE v1] kind={} files={} open_ms={} chassis_ms={} variant_ms={} max_step_ms={}",
@@ -629,36 +666,6 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 			std::chrono::duration_cast<std::chrono::milliseconds>(lap.maxStep).count());
 	}
 
-	// Serial merge in original buildings.csv order.
-	for (auto& job : mechJobs) {
-		if (job.chassis) {
-			for (auto& v : job.varList) {
-				// A chassis CSV with no weapons at all may be a vehicle armed from its object fit.
-				bool armed = false;
-				{
-					long n = 54;
-					LogisticsComponent* comps[54];
-					if (v->getComponents(n, comps) == 0)
-						for (long c = 0; c < n && !armed; ++c) armed = comps[c] && comps[c]->isWeapon();
-				}
-				if (!armed) {
-					FitIniFile fit;
-					const long packets = pakFile.getNumPackets();
-					bool opened = false;
-					if (job.fitID >= 0 && job.fitID < packets) {
-						if (NO_ERR == pakFile.seekPacket(job.fitID)) {
-							const int fileSize = pakFile.getPacketSize();
-							opened = fileSize && NO_ERR == fit.open(&pakFile, fileSize);
-						}
-					} else {
-						opened = openLooseChassisFit(fit, std::filesystem::path(job.path).stem().string());
-					}
-					if (opened) v->addFitWeapons(fit);
-				}
-				variants.push_back(std::move(v));
-			}
-		}
-	}
 
 	// ---- post-load diagnostics ----
 }
