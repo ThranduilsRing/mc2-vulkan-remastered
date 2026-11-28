@@ -3,6 +3,7 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
+#include "logistics_battle_value.h"
 #include <memory>
 #include "../mclib/texture_assets.h"
 #include "../RenderCore/KtxLoader.h"
@@ -660,6 +661,12 @@ void MissionBriefingScreen::begin()
 
 
 	addLBItem( blurb, 0xff005392, -1 );
+	// The lance-vs-mission difficulty (the same estimate as the mech bay line).
+	if ( const std::string difficulty = mc2bv::lanceDifficultyLine(); !difficulty.empty() )
+	{
+		addItem( IDS_MN_DIVIDER, 0xff005392, -1 );
+		addLBItem( difficulty.c_str(), 0xffffd23c, -1 );
+	}
 
 	// Route the objectives into the defs GuiList, then keep the listbox populated (the
 	// auto-cycle highlight logic reads its items) but move it off-screen so the legacy
