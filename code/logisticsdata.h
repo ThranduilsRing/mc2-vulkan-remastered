@@ -19,6 +19,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include <deque>
 #include <memory>
 #include "prewarm.h"
+#include "economy_rules.h"
 namespace mc2::rules { struct GameRules; }
 
 #include"logisticsmech.h"
@@ -106,6 +107,9 @@ public:
 	std::expected<void, int> removeMechFromForceGroup( int slot );
 
 	bool				canAddMechToForceGroup( LogisticsMech* pMech );
+	// Salvaged ground vehicles and infantry are held in a stockpile, never in the mech inventory (owner 11-27).
+	void stockVehicle( LogisticsVariant* pVar );
+	const mc2::rules::VehicleStockpile& vehicleStockpile() const { return vehicleStock; }
 	bool canAddWeapon(LogisticsComponent* component);
 	bool hasRecoveredWeapon(LogisticsComponent* component);
 	bool settleWeaponSupply(LogisticsVariant* target, bool commit);
@@ -303,6 +307,7 @@ private:
 	
 	VARIANT_LIST									variants;
 	MECH_LIST										inventory;
+	mc2::rules::VehicleStockpile					vehicleStock;
 	COMPONENT_LIST									components;
 	PILOT_LIST										pilots;
 	VEHICLE_LIST									vehicles;

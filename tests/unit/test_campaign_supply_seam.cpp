@@ -71,7 +71,8 @@ struct LogisticsData {
         for (auto& component : components) if (component.id == id) return component;
         return std::nullopt;
     }
-    void addMechToInventory(LogisticsVariant* variant, void*, int) { salvaged.push_back(variant->getChassis()->fitID); }
+    void addMechToInventory(LogisticsVariant*, void*, int) {}   // a wreck must never reach the mech bay
+    void stockVehicle(LogisticsVariant* variant) { salvaged.push_back(variant->getChassis()->fitID); }
     bool canAddWeapon(LogisticsComponent* component);
     bool hasRecoveredWeapon(LogisticsComponent* component);
     bool settleWeaponSupply(LogisticsVariant* target, bool commit);
