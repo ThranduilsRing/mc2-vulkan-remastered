@@ -158,6 +158,8 @@ struct PlantTrack {
                 const glm::vec3 travel(0.0f, 0.0f, direction * (turn[frame] - stanceTurn[side]));
                 // A stance keeps the frame of its touchdown; through the swing the foot passes back to the clip's own frame.
                 float degrees = stanceYaw[side];
+                // A contact frame that follows a swing frame is the next stance's touchdown, in the clip's own frame.
+                if (k == 1 && !contact.empty() && contact[frame][side] && !contact[i][side]) degrees = 0.0f;
                 if (!contact.empty() && !contact[frame][side]) {
                     int since = 0, until = 0;
                     while (since < static_cast<int>(n) && !contact[(static_cast<int>(frame) - since + static_cast<int>(n)) % static_cast<int>(n)][side]) ++since;
@@ -203,11 +205,11 @@ inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<float, 2>& to
     const size_t f = static_cast<size_t>((phase - std::floor(phase)) * n) % n;
     for (int side = 0; side < 2; ++side) {
         const bool stance = track.contact[f][side] && track.contact[(f + 1) % n][side];
-        // A foot in the air has no world anchor: it holds no yaw, so the touchdown frames never inherit the last stance's.
+        // A foot in the air grows no yaw: the swing keeps the last stance's, which unturn fades out frame by frame, and
+        // the next touchdown starts from zero.
         float step = 0.0f;
         if (stance && !down[side]) { yaw[side] = 0.0f; touchdown[side] = track.turn[f]; }
         else if (stance) { yaw[side] += headingStep; step = headingStep; }
-        else yaw[side] = 0.0f;
         if (applied) (*applied)[side] = step;
         down[side] = stance;
     }
