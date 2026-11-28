@@ -29,8 +29,21 @@ inline constexpr std::array<BindingDesc, 3> kSmokeBindings = {{
     {2, BindingKind::StorageBuffer, "results"},    // out: 1 x vec4 per ray (x = hit flag, y = t, z = primitive id, w = instance custom index)
 }};
 
-inline constexpr std::array<BindingDesc, 1> kSunShadowBindings = {{
+// shaders/vulkan/include/rt_sun_shadow.glsl: the TLAS plus the alpha-cutout test of the sun ray (the scene's material rows, uv index, the prop VBO address
+// and stride, and the colour-prop island's alpha-OFF (4..7) and alpha-ON (8..11) size buckets). scene::writeSunCutouts fills bindings 1..11.
+inline constexpr std::array<BindingDesc, 12> kSunShadowBindings = {{
     {0, BindingKind::AccelerationStructure, "tlas"},
+    {1, BindingKind::StorageBuffer, "materials"},
+    {2, BindingKind::StorageBuffer, "uv_index"},
+    {3, BindingKind::StorageBuffer, "vbo_params"},
+    {4, BindingKind::SampledImage, "alpha_off0"},
+    {5, BindingKind::SampledImage, "alpha_off1"},
+    {6, BindingKind::SampledImage, "alpha_off2"},
+    {7, BindingKind::SampledImage, "alpha_off3"},
+    {8, BindingKind::SampledImage, "alpha_on0"},
+    {9, BindingKind::SampledImage, "alpha_on1"},
+    {10, BindingKind::SampledImage, "alpha_on2"},
+    {11, BindingKind::SampledImage, "alpha_on3"},
 }};
 
 // shaders/vulkan/rt_scene_probe.comp.slang: the RT scene material probe (vk_rt_scene.cpp, MC2_VK_RT_SELFTEST). Push constants: kSceneProbePushBytes.

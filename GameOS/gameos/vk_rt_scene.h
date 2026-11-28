@@ -31,6 +31,10 @@
 #include <span>
 #include <vector>
 
+namespace mc2vk::rt {
+class RayQuerySet;
+}
+
 namespace mc2vk::rt::scene {
 
 enum class Kind : uint8_t { Terrain = 0, StaticProp = 1, Mover = 2 };
@@ -57,13 +61,13 @@ inline constexpr uint32_t kMechIdLast = 0x3FFFF;
 inline constexpr uint32_t kCustomIndexMask = 0xFFFFFF;   // VkAccelerationStructureInstanceKHR::instanceCustomIndex is 24 bits
 inline constexpr uint8_t kMaskStatic = 0x01;              // instance mask bit of terrain + static props
 inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mechs, vehicles): gameplay-hidden in the fog, so a consumer can exclude them
-inline constexpr uint8_t kMaskSunProp = 0x04;             // opaque, non-swaying props only; trees and cutouts retain raster shadows
+inline constexpr uint8_t kMaskSunProp = 0x04;             // non-swaying props, alpha cutouts included (the sun ray runs the alpha test); trees retain raster shadows
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskMover;
 static_assert(kMaskSunTrace == 0x06);
 
-constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials, bool hasCutout) {
-    return (instanceFlags & 4u) == 0 && hasMaterials && !hasCutout;
+constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
+    return (instanceFlags & 4u) == 0 && hasMaterials;
 }
 
 // MOVERS (part 2): one updatable BLAS per actor (a mech or a vehicle), built in the frame command buffer straight from the GPU skin output
@@ -261,6 +265,9 @@ void setConsumer(Consumer consumer, bool registered);
 // The frame TLAS once this frame's movers were recorded (props + every live mover at its drawn pose), else the static snapshot (props only).
 // Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
+// Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11) into `set`; false (set unusable this frame) until the prop materials, VBO and
+// colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
+bool writeSunCutouts(RayQuerySet& set);
 bool sunMoversDemanded();
 bool sunMoversReady();
 
