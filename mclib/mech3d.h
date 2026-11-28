@@ -29,6 +29,7 @@
 #include "mc2_czstring.h"
 #include "texture_assets.h"
 #include"vis_semantics.h"   // VISIBILITY-SEMANTICS-1
+#include "../GameOS/gameos/mover_hidden_keys.h"
 #include "sim_overlap.h"
 #include "sim_pose_kernel.h"
 
@@ -909,6 +910,13 @@ class Mech3DAppearance: public ObjectAppearance
 		virtual void setSensorLevel (long lvl)
 		{
 			sensorLevel = lvl;
+		}
+
+		// A mech whose body is not drawn (not visually identified) must also drop out of the RT mover scene, or it keeps casting a
+		// shadow at its last visible pose.
+		virtual void publishBodyHidden (bool hidden)
+		{
+			mc2::movers::hiddenKeys().set(mechRenderHandle.raw(), hidden);
 		}
 
 		// VISIBILITY-SEMANTICS-1: snapshot of everything the four separated
