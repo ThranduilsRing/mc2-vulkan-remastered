@@ -1,0 +1,43 @@
+#ifndef LOGISTICS_BLANK_RECTS_H
+#define LOGISTICS_BLANK_RECTS_H
+// WHAT: the white rectangles of the owner's 11-28 mech bay / mech lab layout mockups, as dark BLANK panels.
+// WHY: the owner cut those pieces away in Paint ("just replicate and replace it with blank for now"); each is an
+// 800x600-canvas rect (x, y, w, h) measured from the mockup, painted over whatever the screen drew there.
+// Pure data + one draw helper; both screens call blankRects() last in their render.
+
+#include "../GuiRuntime/GuiRuntime.h"
+
+namespace mc2::logistics_blank {
+
+struct Rect { float x, y, w, h; };
+
+inline constexpr Rect kBay[] = {
+    {259, 44, 178, 7},      // under RULES
+    {445, 88, 89, 15},      // under REMOVE 'MECH
+    {343, 214, 191, 84},    // under the difficulty line
+    {252, 550, 228, 15},    // help text tail
+    {115, 550, 5, 33},      // BACK
+    {680, 550, 8, 33},      // NEXT
+    {543, 521, 257, 3},     // strip under the storage panel
+};
+inline constexpr Rect kLab[] = {
+    {489, 59, 45, 45},      // right of REMOVE
+    {619, 62, 97, 16},      // left of AVAILABLE COMPONENTS
+    {357, 104, 177, 44},    // below ADD / REMOVE (where REMOVE stood)
+    {536, 114, 65, 21},
+    {212, 488, 54, 32},
+    {399, 490, 116, 36},
+    {21, 504, 98, 23},
+};
+
+// Canvas transform as returned by aObject::getCanvasTransform; offsets as passed to the screen's render.
+template <std::size_t N>
+inline void blankRects(const Rect (&rects)[N], float sx, float sy, float ox, float oy, int xOffset, int yOffset)
+{
+    for (const Rect& r : rects)
+        GuiRuntime::DrawUiRect((r.x + xOffset) * sx + ox, (r.y + yOffset) * sy + oy, r.w * sx, r.h * sy, 0xff000000, true);
+}
+
+} // namespace mc2::logistics_blank
+
+#endif

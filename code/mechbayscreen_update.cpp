@@ -64,7 +64,7 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 	 
 	float curArc = 180.f;
 	float curX = 50.f * cos( DEGREES_TO_RADS * curArc );
-	float curY = 50.f * sin( DEGREES_TO_RADS * curArc );
+	float curY = 50.f * kWeightGroupK * sin( DEGREES_TO_RADS * curArc );
 	for (int i= 0; i < numberOfBars + numRemoveBars; i++ )
 	{
 
@@ -73,7 +73,7 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 
 		curArc += 9.f;
 		curX = 50.f * cos( DEGREES_TO_RADS * curArc );
-		curY = 50.f * sin( DEGREES_TO_RADS * curArc );
+		curY = 50.f * kWeightGroupK * sin( DEGREES_TO_RADS * curArc );
 
 		v[2].x = curX + weightCenterX + xOffset;
 		v[2].y = curY + weightCenterY + yOffset;
