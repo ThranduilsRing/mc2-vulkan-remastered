@@ -401,7 +401,7 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	aObject::init( 0, 2, width, rect.bottom - rect.top );
 
 	pVariant = LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
-	isVehicleUnit = pVariant && pVariant->isVehicle();
+	isVehicleUnit = pVariant && pVariant->getChassis() && pVariant->getChassis()->isVehicle();
 	// Vehicles and infantry draw their own force-group icon, never a mech silhouette.
 	if ( isVehicleUnit )
 		icon = new VehicleIcon();
