@@ -14,8 +14,20 @@
 #include "hitch_stats.h"
 #include "vk_island_fail_policy.h"   // kVkAdmissionDenied
 #include "vulkan_context.h"
+#include "crash_content.h"   // crashbundle_note_vk
+#include "mc2fmt.h"
 
 namespace mc2vk {
+
+namespace {
+// A failed allocation names itself in the last-Vulkan-state file (an unclean exit's report; also the OOM that precedes a device loss).
+void noteAllocFailure(VkResult r, std::string_view name, VkDeviceSize bytes) {
+    char text[200];
+    mc2::fmt::to_buf(text, "{} ({}) {} bytes={}", vkResultName(static_cast<int32_t>(r)), static_cast<int>(r), name.substr(0, 80),
+                     static_cast<unsigned long long>(bytes));
+    crashbundle_note_vk("alloc", text);
+}
+}  // namespace
 
 bool OwnedBuffer::create(VmaAllocator allocator, VkDevice device, const VkBufferCreateInfo& info, const VmaAllocationCreateInfo& alloc, std::string_view name,
                          int i0, int i1, VkDeviceSize minAlignment) {
@@ -23,15 +35,15 @@ bool OwnedBuffer::create(VmaAllocator allocator, VkDevice device, const VkBuffer
     VkBuffer buffer = VK_NULL_HANDLE;
     VmaAllocation allocation = nullptr;
     VkBuffer probe=VK_NULL_HANDLE;
-    if (const VkResult r = vkCreateBuffer(device, &info, nullptr, &probe); r != VK_SUCCESS) { t_lastCreateFailure = r; return false; }
+    if (const VkResult r = vkCreateBuffer(device, &info, nullptr, &probe); r != VK_SUCCESS) { t_lastCreateFailure = r; noteAllocFailure(r, name, info.size); return false; }
     VkMemoryRequirements requirements{}; vkGetBufferMemoryRequirements(device,probe,&requirements);
     vkDestroyBuffer(device,probe,nullptr);
     infra::Admission admission(requirements.size,name);
-    if (!admission) { t_lastCreateFailure = static_cast<VkResult>(kVkAdmissionDenied); return false; }
+    if (!admission) { t_lastCreateFailure = static_cast<VkResult>(kVkAdmissionDenied); noteAllocFailure(t_lastCreateFailure, name, requirements.size); return false; }
     VmaAllocationInfo placed{};
     const VkResult r = minAlignment > 1 ? vmaCreateBufferWithAlignment(allocator, &info, &alloc, minAlignment, &buffer, &allocation, &placed)
                                         : vmaCreateBuffer(allocator, &info, &alloc, &buffer, &allocation, &placed);
-    if (r != VK_SUCCESS) { t_lastCreateFailure = r; return false; }
+    if (r != VK_SUCCESS) { t_lastCreateFailure = r; noteAllocFailure(r, name, info.size); return false; }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) {   // where the buffer landed (audit S2): DL = DEVICE_LOCAL, HV = HOST_VISIBLE, HC = HOST_CACHED
         VkMemoryPropertyFlags pf = 0;
         vmaGetMemoryTypeProperties(allocator, placed.memoryType, &pf);
@@ -161,12 +173,12 @@ bool OwnedImage::create(VmaAllocator allocator, VkDevice device, const VkImageCr
     VmaAllocation allocation = nullptr;
     if(!infra::imageSupported(info,name)) return false;
     VkImage probe=VK_NULL_HANDLE;
-    if (const VkResult r = vkCreateImage(device, &info, nullptr, &probe); r != VK_SUCCESS) { t_lastCreateFailure = r; return false; }
+    if (const VkResult r = vkCreateImage(device, &info, nullptr, &probe); r != VK_SUCCESS) { t_lastCreateFailure = r; noteAllocFailure(r, name, 0); return false; }
     VkMemoryRequirements requirements{}; vkGetImageMemoryRequirements(device,probe,&requirements);
     vkDestroyImage(device,probe,nullptr);
     infra::Admission admission(requirements.size,name);
-    if (!admission) { t_lastCreateFailure = static_cast<VkResult>(kVkAdmissionDenied); return false; }
-    if (const VkResult r = vmaCreateImage(allocator, &info, &alloc, &image, &allocation, nullptr); r != VK_SUCCESS) { t_lastCreateFailure = r; return false; }
+    if (!admission) { t_lastCreateFailure = static_cast<VkResult>(kVkAdmissionDenied); noteAllocFailure(t_lastCreateFailure, name, requirements.size); return false; }
+    if (const VkResult r = vmaCreateImage(allocator, &info, &alloc, &image, &allocation, nullptr); r != VK_SUCCESS) { t_lastCreateFailure = r; noteAllocFailure(r, name, requirements.size); return false; }
     image_ = image;
     allocation_ = allocation;
     allocator_ = allocator;
