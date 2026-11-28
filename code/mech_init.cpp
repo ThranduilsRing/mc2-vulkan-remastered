@@ -85,7 +85,7 @@ void BattleMech::init (bool create) {
 
 	captureable = false;
 	notMineYet = true;
-	descID = -1;
+	descID = displayDescID = -1;
 
 	exploding = false;
 	blipFrame = 0;
@@ -333,8 +333,8 @@ long BattleMech::init (FitIniFile* mechFile) {
 	result = mechFile->readIdInt("DescIndex", descID);
 	if (result != NO_ERR)
 		descID = -1;
-	else
-		descID = mc2::names::slotOrFallback(descID, name); // a placeholder slot must not label the unit "undefined"
+	// descID stays the authored slot (saved); only the label swaps to the name.
+	displayDescID = descID < 0 ? descID : mc2::names::slotOrFallback(descID, name); // a placeholder slot must not label the unit "undefined"
 
 	longName[0] = '\0';
 

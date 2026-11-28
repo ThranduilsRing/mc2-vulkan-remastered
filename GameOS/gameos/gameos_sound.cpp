@@ -183,6 +183,13 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
         format_ = AUDIO_S16SYS;
         rv = Mix_OpenAudioDevice(frequency_, format_, channels_, chunksize_, nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     }
+    // A 96/192 kHz device would double or quadruple every clip's PCM and the mixer's work for no
+    // audible gain over 22 kHz sources: mix at 48 kHz and let the device convert once.
+    int openedRate = 0;
+    if (rv != -1 && Mix_QuerySpec(&openedRate, nullptr, nullptr) && openedRate > 48000) {
+        Mix_CloseAudio();
+        rv = Mix_OpenAudioDevice(48000, format_, channels_, chunksize_, nullptr, 0);
+    }
     if (rv == -1) {
         PAUSE(("Failed to initialize SoundEngine: Mix_OpenAudio: %s\n", Mix_GetError()));
     } else {
@@ -323,40 +330,23 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
     }
 
     if (src_channels < 1 || src_freq < 1 || (src_fmt != AUDIO_U8 && src_fmt != AUDIO_S16LSB)) { *hgosaudio = nullptr; return; }
+    if (!g_sound_engine->wavWorker) { *hgosaudio = nullptr; return; }
     const bool eightBit = src_fmt == AUDIO_U8;
-    const size_t srcFrames = src_datasize / (static_cast<size_t>(src_channels) * (eightBit ? 1 : 2));
-    std::unique_ptr<uint8_t[]> audioDataOwner;
-    uint32_t audio_data_size = 0;
-    { ZoneScopedN("Audio.Stream.LoadFile.Convert");
-        // Decode to float, resample once with the band-limited kernel, store in the mixer format.
-        std::vector<float> decoded(srcFrames * src_channels);
-        if (eightBit) for (size_t i = 0; i < decoded.size(); ++i) decoded[i] = mc2audio::u8ToFloat(databuf[i]);
-        else for (size_t i = 0; i < decoded.size(); ++i) {
-            int16_t v; std::memcpy(&v, databuf + 2 * i, 2);
-            decoded[i] = mc2audio::s16ToFloat(v);
-        }
-        std::vector<float> mapped;
-        mc2audio::remapChannels(decoded.data(), srcFrames, src_channels, dst_channels, mapped);
-        decoded = {};
-        const auto out = mc2audio::resampleAll(mapped.data(), srcFrames, dst_channels, src_freq, dst_freq);
-        const bool toFloat = g_sound_engine->isFloat();
-        audio_data_size = static_cast<uint32_t>(out.size() * (toFloat ? sizeof(float) : sizeof(int16_t)));
-        audioDataOwner = std::make_unique_for_overwrite<uint8_t[]>(audio_data_size ? audio_data_size : 1);
-        if (toFloat) std::memcpy(audioDataOwner.get(), out.data(), audio_data_size);
-        else for (size_t i = 0; i < out.size(); ++i) {
-            const int16_t v = mc2audio::floatToS16(out[i]);
-            std::memcpy(audioDataOwner.get() + 2 * i, &v, 2);
-        }
-    }
-
-    ZoneScopedN("Audio.Stream.LoadFile.Publish");
-    gosAudio* paudio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, std::move(audioDataOwner), audio_data_size);
-    if(!paudio) {
-        PAUSE(("makeAudio: Failed to create audio resource\n"));
-        return;
-    }
+    // The game may free its buffer after this call; the copy is the only main-thread work.
+    // Decode, band-limited resample and format conversion run on the WAV worker, and the
+    // channel waits on the delivery exactly like a file WAV.
+    std::vector<uint8_t> bytes;
+    { ZoneScopedN("Audio.Stream.LoadFile.Copy"); bytes.assign(databuf, databuf + src_datasize); }
+    gosAudio* paudio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, {}, 0);
+    paudio->pending = g_sound_engine->wavWorker->requestPcm(std::move(bytes), eightBit, src_channels, src_freq,
+        dst_freq, dst_channels, g_sound_engine->isFloat());
     g_sound_engine->addAudio(paudio);
     *hgosaudio = paudio;
+}
+
+// Blocks until every queued WAV conversion is admitted-ready; tests use it for deterministic playback.
+void gosAudio_WaitForConversions() {
+    if (g_sound_engine && g_sound_engine->wavWorker) g_sound_engine->wavWorker->drain();
 }
 
 bool gosAudio_PreloadMusic(std::string_view path) {

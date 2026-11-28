@@ -41,8 +41,12 @@ public:
                 if (stopping_) return;
                 task = std::move(tasks_.front());
                 tasks_.pop_front();
+                busy_ = true;
             }
             task();
+            task = {};
+            { std::lock_guard lock(mutex_); busy_ = false; }
+            idle_.notify_all();
         }
     }) {}
     ~WavWorker() {
@@ -68,29 +72,65 @@ public:
             std::vector<float> source(static_cast<size_t>(wav.totalPCMFrameCount) * wav.channels);
             const auto frames = drwav_read_pcm_frames_f32(&wav, wav.totalPCMFrameCount, source.data());
             if (!frames) return chunk;
-            std::vector<float> mapped;
-            mc2audio::remapChannels(source.data(), static_cast<size_t>(frames), static_cast<int>(wav.channels), channels, mapped);
-            source = {};
-            const auto out = mc2audio::resampleAll(mapped.data(), static_cast<size_t>(frames), channels, static_cast<int>(wav.sampleRate), rate);
-            const size_t byteCount = out.size() * (floatOut ? sizeof(float) : sizeof(int16_t));
-            auto* pcm = static_cast<Uint8*>(SDL_malloc(byteCount ? byteCount : 1));
-            if (!pcm) return chunk;
-            if (floatOut) std::memcpy(pcm, out.data(), byteCount);
-            else for (size_t i = 0; i < out.size(); ++i) reinterpret_cast<int16_t*>(pcm)[i] = mc2audio::floatToS16(out[i]);
-            chunk.reset(Mix_QuickLoad_RAW(pcm, static_cast<Uint32>(byteCount)));
-            if (!chunk) { SDL_free(pcm); return chunk; }
-            chunk->allocated = 1; // Mix_FreeChunk releases the PCM
-            return chunk;
+            return convert(std::move(source), static_cast<size_t>(frames), static_cast<int>(wav.channels), static_cast<int>(wav.sampleRate), rate, channels, floatOut);
         });
+        return submit(std::move(task));
+    }
+    // Converts game-owned PCM (8-bit unsigned or 16-bit signed) off the main thread.
+    WavDelivery requestPcm(std::vector<uint8_t> bytes, bool eightBit, int srcChannels, int srcRate, int rate, int channels, bool floatOut) {
+        std::packaged_task<WavChunk()> task([bytes = std::move(bytes), eightBit, srcChannels, srcRate, rate, channels, floatOut]() mutable {
+            ZoneScopedN("Audio.Wav.Worker.Memory");
+            const auto raw = std::move(bytes); // freed before the result is published
+            const size_t frames = raw.size() / (static_cast<size_t>(srcChannels) * (eightBit ? 1 : 2));
+            std::vector<float> source(frames * srcChannels);
+            if (eightBit) for (size_t i = 0; i < source.size(); ++i) source[i] = mc2audio::u8ToFloat(raw[i]);
+            else for (size_t i = 0; i < source.size(); ++i) {
+                int16_t v; std::memcpy(&v, raw.data() + 2 * i, 2);
+                source[i] = mc2audio::s16ToFloat(v);
+            }
+            return convert(std::move(source), frames, srcChannels, srcRate, rate, channels, floatOut);
+        });
+        return submit(std::move(task));
+    }
+    // Returns once every submitted conversion has finished and released its inputs.
+    void drain() {
+        std::unique_lock lock(mutex_);
+        idle_.wait(lock, [this] { return tasks_.empty() && !busy_; });
+    }
+private:
+    // Resamples at the smaller channel count (mono clips filter one channel, not two), then
+    // maps channels; both steps are linear per frame, so the order leaves the samples unchanged.
+    static WavChunk convert(std::vector<float> source, size_t frames, int srcChannels, int srcRate, int rate, int channels, bool floatOut) {
+        WavChunk chunk(nullptr, Mix_FreeChunk);
+        std::vector<float> out;
+        if (srcChannels > channels) {
+            std::vector<float> mapped;
+            mc2audio::remapChannels(source.data(), frames, srcChannels, channels, mapped);
+            source = {};
+            out = mc2audio::resampleAll(mapped.data(), frames, channels, srcRate, rate);
+        } else {
+            const auto resampled = mc2audio::resampleAll(source.data(), frames, srcChannels, srcRate, rate);
+            source = {};
+            mc2audio::remapChannels(resampled.data(), resampled.size() / srcChannels, srcChannels, channels, out);
+        }
+        const size_t byteCount = out.size() * (floatOut ? sizeof(float) : sizeof(int16_t));
+        auto* pcm = static_cast<Uint8*>(SDL_malloc(byteCount ? byteCount : 1));
+        if (!pcm) return chunk;
+        mc2audio::writeSamples(out, floatOut, pcm);
+        chunk.reset(Mix_QuickLoad_RAW(pcm, static_cast<Uint32>(byteCount)));
+        if (!chunk) { SDL_free(pcm); return chunk; }
+        chunk->allocated = 1; // Mix_FreeChunk releases the PCM
+        return chunk;
+    }
+    WavDelivery submit(std::packaged_task<WavChunk()> task) {
         WavDelivery delivery{task.get_future()};
         { std::lock_guard lock(mutex_); tasks_.push_back(std::move(task)); }
         ready_.notify_one();
         return delivery;
     }
-private:
     std::mutex mutex_;
-    std::condition_variable ready_;
+    std::condition_variable ready_, idle_;
     std::deque<std::packaged_task<WavChunk()>> tasks_;
-    bool stopping_ = false;
+    bool stopping_ = false, busy_ = false;
     std::thread thread_;
 };
