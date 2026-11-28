@@ -2,6 +2,7 @@
 #include <string_view>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include "logisticserrors.h"
 
@@ -147,6 +148,19 @@ inline float nextSpeedClass(float speed) {
     for (int i = 0; i < 7; ++i)
         if (speed <= ladder[i]) return ladder[i + 1];
     return speed;
+}
+
+// Display speed of a chassis speed class. Stock classes map to fixed values; a mod chassis can carry any class
+// (the Omega is 17), so classes between or past the stock ones interpolate along the same curve. 0 for a
+// class that cannot move: nothing a unit lists may show a negative speed.
+inline std::optional<int> displaySpeed(long speed) {
+    constexpr long classes[] = {0, 5, 10, 15, 19, 23, 27, 31, 35};
+    constexpr long shown[] = {0, 17, 34, 54, 65, 86, 97, 119, 130};
+    constexpr int last = 8;
+    if (speed <= 0) return std::nullopt;
+    int i = 1;
+    while (i < last && speed > classes[i]) ++i;
+    return static_cast<int>(shown[i - 1] + (shown[i] - shown[i - 1]) * (speed - classes[i - 1]) / (classes[i] - classes[i - 1]));
 }
 
 inline bool defensive(float damage, unsigned char range) {

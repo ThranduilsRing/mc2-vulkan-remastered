@@ -1,3 +1,5 @@
+#include "unit_display_name.h"
+#include <filesystem>
 #include "tick_commit.h"
 //===========================================================================//
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
@@ -425,6 +427,14 @@ long MechWarrior::init (FitIniFile* warriorFile) {
 		descID = -1;
 
 	cLoadString( descID, name, MAXLEN_PILOT_NAME - 1);
+	if ( !mc2::names::usable( name ) )
+	{
+		// A mod pilot's slot is a placeholder: the profile's file name is the callsign.
+		const char* file = warriorFile->getFilename();
+		const std::string stem = file ? std::filesystem::path( file ).stem().string() : std::string();
+		strncpy( name, stem.c_str(), MAXLEN_PILOT_NAME - 1 );
+		name[MAXLEN_PILOT_NAME - 1] = '\0';
+	}
 		
 	result = warriorFile->readIdInt("NameIndex", nameIndex);
 	if (result != NO_ERR)

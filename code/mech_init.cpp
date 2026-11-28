@@ -3,6 +3,7 @@
 #include "mech_internal.h"
 #include "mc2fmt.h"
 #include "package_chassis.h"
+#include "unit_name_slot.h"
 #include <algorithm>
 #include <utility>
 
@@ -332,6 +333,8 @@ long BattleMech::init (FitIniFile* mechFile) {
 	result = mechFile->readIdInt("DescIndex", descID);
 	if (result != NO_ERR)
 		descID = -1;
+	else
+		descID = mc2::names::slotOrFallback(descID, name); // a placeholder slot must not label the unit "undefined"
 
 	longName[0] = '\0';
 

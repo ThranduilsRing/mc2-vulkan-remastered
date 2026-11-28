@@ -97,6 +97,23 @@ TEST_CASE("components/XL moves exactly one speed class") {
         CHECK(nextSpeedClass(base[i]) == base[i == 7 ? 7 : i + 1]);
 }
 
+TEST_CASE("components/display speed is positive for every moving class") {
+    using mc2::components::displaySpeed;
+    const long stock[] = {5, 10, 15, 19, 23, 27, 31, 35};
+    const int shown[] = {17, 34, 54, 65, 86, 97, 119, 130};
+    for (int i = 0; i < 8; ++i) CHECK(displaySpeed(stock[i]) == shown[i]);
+    // Mod chassis classes off the stock ladder (Omega 17, Fafnir 16, Kraken 18) used to show -1.
+    int previous = 0;
+    for (long c = 1; c <= 60; ++c) {
+        REQUIRE(displaySpeed(c).has_value());
+        CHECK(*displaySpeed(c) >= previous);
+        previous = *displaySpeed(c);
+    }
+    CHECK(displaySpeed(17).value() > 54);
+    CHECK(displaySpeed(17).value() < 65);
+    CHECK(!displaySpeed(0).has_value());
+}
+
 TEST_CASE("components/AMS honors cooldown ammo and damage") {
     using namespace mc2::components;
     CHECK(defensive(0, 255));

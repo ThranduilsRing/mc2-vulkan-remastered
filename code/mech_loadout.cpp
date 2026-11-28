@@ -7,6 +7,7 @@
 #include "package_chassis.h"
 #include "component_rules.h"
 #include "unit_display_name.h"
+#include "unit_name_slot.h"
 #include <optional>
 #include <tracy/Tracy.hpp>
 #include "armor_alloc.h"
@@ -140,6 +141,7 @@ long BattleMech::init (DWORD variantNum)
 
 	// The string table first, then the MechName above it: a mod row's slot can be a stock placeholder.
 	const std::string mechName = mc2::names::resolve( mc2::names::resource( descID ), name, "", "" );
+	descID = mc2::names::slotOrFallback( descID, mechName );
 	strncpy( thisMechName, mechName.c_str(), 127 );
 	thisMechName[127] = '\0';
 
