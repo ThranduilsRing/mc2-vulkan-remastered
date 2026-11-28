@@ -41,6 +41,7 @@ NAME_PATTERNS = (
 def _text_exception(name: str) -> bool:
     if name in {"tools/bt2018_extract/recon.py", "tools/bt2018_extract/bake_clips.py",
                 "tests/unit/test_torso_twist.cpp", "tools/content_pipeline/frontends/bt2018.py",
+                "mclib/mech_contact_passes.h",  # chassis-name table, not an asset
                 "tools/mw5_kit/extract/.gitignore", "tools/mw5_kit/extract/mw5extract.csproj",
                 "tools/mw5_kit/extract/native.cs", "tools/mw5_kit/extract/program.cs"}:
         return True
