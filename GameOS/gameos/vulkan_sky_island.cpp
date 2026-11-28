@@ -94,8 +94,7 @@ struct Island : mc2vk::IslandState {
     mc2vk::OwnedShaderModule vert, frag;
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline pipe;
-    mc2vk::OwnedImage hdriImg;          // declared before its view: the view is released first
-    mc2vk::OwnedImageView hdriView;
+    mc2vk::ResidentTextureRef hdriTex;  // shared with the water island (vk_hdri_source.h acquireSharedHdri)
 };
 
 bool g_sessionDeclined = false;
@@ -104,138 +103,35 @@ int  g_initReachedBuild = 0;
 struct Pending { bool valid = false; float invProj[16] = {}; float rot[9] = {}; float yaw = 0.f; uint64_t hdriGeneration = 0; };
 Pending g_pending;
 
-// The HDRI is replaced when the GL texture changes: the caller idles the GPU first.
-void destroy_hdri(Island* s) {
-    s->hdriView.reset();
-    s->hdriImg.reset();
-}
-
 void update_set(Island* s) {
     VkDescriptorImageInfo ii{};
-    ii.sampler = s->samp.get(); ii.imageView = s->hdriView.get(); ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    ii.sampler = s->samp.get(); ii.imageView = s->hdriTex.view(); ii.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkWriteDescriptorSet w{};
     w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w.dstSet = s->set; w.dstBinding = 0;
     w.descriptorCount = 1; w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &ii;
     vkUpdateDescriptorSets(s->device, 1, &w, 0, nullptr);
 }
 
-bool submit_once(Island* s, const std::function<void(VkCommandBuffer)>& record) {
-    VkCommandBufferAllocateInfo cbi{};
-    cbi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
-    cbi.commandPool = s->cpool[0].get(); cbi.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY; cbi.commandBufferCount = 1;
-    VkCommandBuffer cb = VK_NULL_HANDLE;
-    if (vkAllocateCommandBuffers(s->device, &cbi, &cb) != VK_SUCCESS) return false;
-    VkCommandBufferBeginInfo bi{}; bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-    vkBeginCommandBuffer(cb, &bi);
-    record(cb);
-    vkEndCommandBuffer(cb);
-    VkSubmitInfo si{}; si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
-    si.commandBufferCount = 1; si.pCommandBuffers = &cb;
-    const bool ok = mc2vk::submitAndWait(mc2vk::getOrCreateEngineVulkanContext(), si, 30ull * 1000 * 1000 * 1000, "sky copy-once");
-    vkFreeCommandBuffers(s->device, s->cpool[0].get(), 1, &cb);
-    return ok;
-}
-
-// Copy-once HDRI import from the engine's CPU copy (the water island's ensure_hdri does the same). Called before recording.
-// On failure/absence a 1x1 black dummy is bound (sky = black, the same as GL's "no HDRI" baseline).
+// HDRI import: the sky and water islands share ONE resident image per load generation (vk_hdri_source.h acquireSharedHdri; the residency
+// dedupes on the key). Called before recording. On failure/absence a 1x1 black dummy is bound (sky = black, the same as GL's "no HDRI" baseline).
 bool ensure_hdri(Island* s, uint64_t generation) {
     // Keyed on the CPU copy's load generation: a reloaded HDRI can come back under the same GL name.
-    if (s->hdriAttempted && s->hdriGeneration == generation) return static_cast<bool>(s->hdriView);
+    if (s->hdriAttempted && s->hdriGeneration == generation) return static_cast<bool>(s->hdriTex);
     s->hdriAttempted = true; s->hdriGeneration = generation; s->hdriReal = false;
-    if (s->hdriView || s->hdriImg) { mc2vk::getOrCreateEngineVulkanContext().waitIdle("hdri_replace"); destroy_hdri(s); }
-
-    VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
-    int w = 1, h = 1; uint32_t mips = 1;
-    std::vector<std::vector<unsigned char>> levels;
-    std::vector<std::pair<int,int>> dims;
-    bool haveReal = false;
-    if (generation != 0) {
-        uint64_t gotGeneration = 0;
-        const char* reason = "";
-        haveReal = mc2vk::hdriFromCpu(s->phys, fmt, levels, dims, gotGeneration, reason);
-        if (haveReal) { std::tie(w, h) = dims[0]; mips = static_cast<uint32_t>(levels.size()); }
-        else vlog("HDRI not imported (%s) -- black sky.", reason);
-    }
-    if (!haveReal) {
-        fmt = VK_FORMAT_R16G16B16A16_SFLOAT; w = 1; h = 1; mips = 1;
-        levels.assign(1, std::vector<unsigned char>(8, 0));
-        dims.assign(1, {1, 1});
-    }
-
-    // The image and its staging copy are admitted by OwnedImage/OwnedBuffer (residency ledger). A refused real HDRI degrades to the 1x1
-    // black dummy, the same as an absent one, instead of failing the island.
-    auto createImage = [&]() -> bool {
-        VkImageCreateInfo ii{};
-        ii.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
-        ii.imageType = VK_IMAGE_TYPE_2D; ii.format = fmt;
-        ii.extent = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1};
-        ii.mipLevels = mips; ii.arrayLayers = 1;
-        ii.samples = VK_SAMPLE_COUNT_1_BIT; ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ii.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        ii.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        VmaAllocationCreateInfo aci{}; aci.usage = VMA_MEMORY_USAGE_AUTO;
-        if (!s->hdriImg.create(s->allocator, s->device, ii, aci, "sky.hdri")) return false;
-        VkImageViewCreateInfo vi{};
-        vi.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-        vi.image = s->hdriImg.get(); vi.viewType = VK_IMAGE_VIEW_TYPE_2D; vi.format = fmt;
-        vi.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
-        return mc2vk::create(s->hdriView, s->device, [&](VkImageView* h) { return vkCreateImageView(s->device, &vi, nullptr, h); });
-    };
-    auto degradeToDummy = [&]() {
-        s->hdriView.reset(); s->hdriImg.reset();
-        haveReal = false; fmt = VK_FORMAT_R16G16B16A16_SFLOAT; w = 1; h = 1; mips = 1;
-        levels.assign(1, std::vector<unsigned char>(8, 0));
-        dims.assign(1, {1, 1});
-    };
-    std::vector<VkDeviceSize> offs;
-    mc2vk::OwnedBuffer staging;   // released on return; submit_once has waited for the copy by then
-    auto createStaging = [&]() -> bool {
-        offs.assign(levels.size(), 0);
-        VkDeviceSize total = 0;
-        for (size_t i = 0; i < levels.size(); ++i) { offs[i] = total; total += static_cast<VkDeviceSize>(((levels[i].size() + 15) & ~static_cast<size_t>(15))); }
-        VkBufferCreateInfo bci{};
-        bci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO; bci.size = total ? total : 16; bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
-        VmaAllocationCreateInfo aci{};
-        aci.usage = VMA_MEMORY_USAGE_AUTO; aci.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
-        return staging.create(s->allocator, s->device, bci, aci, "sky.staging");
-    };
-    bool admitted = createImage() && createStaging();
-    if (!admitted) {
-        if (!haveReal) return false;
-        vlog("HDRI (image or staging copy) refused by residency or allocation -- black sky.");
-        degradeToDummy();
-        if (!createImage() || !createStaging()) { s->hdriView.reset(); s->hdriImg.reset(); return false; }
-    }
-    {
-        void* p = staging.map();
-        if (!p) return false;
-        for (size_t i = 0; i < levels.size(); ++i) std::memcpy(static_cast<unsigned char*>(p) + offs[i], levels[i].data(), levels[i].size());
-        staging.unmap();
-    }
-    const bool ok = submit_once(s, [&](VkCommandBuffer cb) {
-        const auto& bctx = mc2vk::getOrCreateEngineVulkanContext();
-        const VkImageSubresourceRange hdriRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, mips, 0, 1};
-        mc2vk::sync::cmdImageBarrier(bctx, cb, s->hdriImg.get(), hdriRange,
-            VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_NONE, 0,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-        for (uint32_t i = 0; i < mips; ++i) {
-            VkBufferImageCopy c{};
-            c.bufferOffset = offs[i];
-            c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, i, 0, 1};
-            const auto& [dimW, dimH] = dims[i];
-            c.imageExtent = {static_cast<uint32_t>(dimW), static_cast<uint32_t>(dimH), 1};
-            vkCmdCopyBufferToImage(cb, staging.get(), s->hdriImg.get(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
-        }
-        mc2vk::sync::cmdImageBarrier(bctx, cb, s->hdriImg.get(), hdriRange,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    });
-    if (!ok) { vlog("HDRI upload submit failed."); return false; }
-    s->hdriReal = haveReal;
-    mc2vk::getOrCreateEngineVulkanContext().waitIdle("hdri_descriptors");
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    if (s->hdriTex) { ctx.waitIdle("hdri_replace"); s->hdriTex = {}; }
+    const char* reason = "";
+    mc2vk::SharedHdri hdri = mc2vk::acquireSharedHdri(s->phys, generation, &reason);
+    if (generation != 0 && !hdri.real) vlog("HDRI not imported (%s) -- black sky.", reason);
+    if (!hdri.texture) return false;
+    // Load-only barrier: decode, upload and publish before the first sky frame.
+    if (!ctx.textures().ready(hdri.texture.get())) ctx.textures().finishLoading();
+    if (!ctx.textures().ready(hdri.texture.get()) || hdri.texture.view() == VK_NULL_HANDLE) { vlog("HDRI image not resident -- no sky this frame."); s->hdriAttempted = false; return false; }
+    s->hdriTex = std::move(hdri.texture);
+    s->hdriReal = hdri.real;
+    ctx.waitIdle("hdri_descriptors");
     update_set(s);
-    vlog("HDRI %s import: %dx%d fmt=%d mips=%u source_version=%llu (copy-once).", haveReal ? "REAL" : "DUMMY", w, h, static_cast<int>(fmt), mips, static_cast<unsigned long long>(generation));
+    vlog("HDRI %s import: %dx%d fmt=%d mips=%u source_version=%llu (shared with water).", hdri.real ? "REAL" : "DUMMY", hdri.w, hdri.h, static_cast<int>(hdri.fmt), hdri.mips, static_cast<unsigned long long>(generation));
     return true;
 }
 
@@ -273,6 +169,7 @@ bool init_island(Island* s, int w, int h) {
         sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         sci.maxLod = VK_LOD_CLAMP_NONE;
+        mc2vk::hdriSamplerAniso(sci);
         if (!mc2vk::create(s->samp, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) { setFallback("sampler_failed"); return false; }
     }
     {   // scene pass formats: colour0 + depth LOAD/STORE (depth is read-only in use, stored unchanged); recorded with dynamic rendering, no VkRenderPass/VkFramebuffer
@@ -407,7 +304,7 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
     }
     Island* s = static_cast<Island*>(slot.get());
     if (s->disabled || !s->inited) return 0;
-    if (!ensure_hdri(s, p.hdriGeneration) || !s->hdriView) { setFallback("hdri_import_failed"); return 0; }
+    if (!ensure_hdri(s, p.hdriGeneration) || !s->hdriTex) { setFallback("hdri_import_failed"); return 0; }
 
     // GPU-FRONTIER-1: the slot follows the engine frame and the wait is on this island's own previous submit at that slot. The shared scene-color
     // fence ring this replaces flipped per island call, so every island waited on a submit made earlier in the SAME frame.

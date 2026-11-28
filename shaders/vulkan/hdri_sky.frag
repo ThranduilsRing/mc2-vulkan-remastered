@@ -45,5 +45,11 @@ void main()
     // SH and visible sky share mission/night/ambient-key radiance. Scene exposure
     // belongs to the common composite, after sky and world have been combined.
     vec3 radiance = vec3(pc.rotC0.w, pc.rotC1.w, pc.rotC2.w);
-    FragColor = vec4(texture(u_hdri, uv).rgb * radiance, 1.0);
+    // atan() wraps at the +-PI seam, which would make the implicit derivative huge for one pixel column and pick the 1x1 mip there. Take the
+    // u gradient from the shifted (continuous) copy of u when it is the smaller one.
+    vec2 gx = dFdx(uv), gy = dFdy(uv);
+    float uShift = fract(uv.x + 0.5);
+    if (abs(dFdx(uShift)) < abs(gx.x)) gx.x = dFdx(uShift);
+    if (abs(dFdy(uShift)) < abs(gy.x)) gy.x = dFdy(uShift);
+    FragColor = vec4(textureGrad(u_hdri, uv, gx, gy).rgb * radiance, 1.0);
 }
