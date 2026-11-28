@@ -234,7 +234,7 @@ void main() {
         // read pure black. VK omitted this -> alpha-test fences/cards rendered BLACK. Apply
         // the SAME floor verbatim before multiplying the albedo.
         materialAlbedo = texc.rgb; haveAlbedo = true;
-        rgb = texc.rgb * max(vArgb, vec3(0.5));
+        rgb = texc.rgb * max(vArgb, vec3(mix(0.5, 0.33, uEnv.nightState.z)));   // night: one dim floor shared with every static prop (below)
         rgb += vHighlight.rgb * vHighlight.a;
     } else if (uFrame.materialReady != 0 && (vLayer >= 0 || propHasObjectAlbedo(uPacket.materialId))) {
         // ALPHA-OFF group. Real albedo texture (GL_REPEAT restored via fract, then
@@ -254,12 +254,12 @@ void main() {
 
         // GL DEFAULT PROP MODEL (static_prop.frag:346): tex_color * v_argb, where v_argb
         // is the VERTEX-BAKED lit color (base_light seed + ambient + sun*NdotL). NOT PBR.
-        rgb = albedo * vArgb;
+        rgb = albedo * max(vArgb, vec3(0.33 * uEnv.nightState.z));   // night floor: buildings and pads read instead of going pitch black
         // A packet GL alpha-tests although its type sits in the alpha-OFF group (its texture's alpha flag is set after the arrays
         // were built, e.g. the hex lattice props): GL's dither discard, its alpha-test light floor and its alpha-test shadow class.
         if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) {
             cover = propCoverage(texOff.a, vLayer >= 0 ? textureQueryLod(uAlbedo[nonuniformEXT(bucketOff)], uvContinuous).y : 0.0);   // PROP-COVERAGE-1
-            rgb = albedo * max(vArgb, vec3(0.5));
+            rgb = albedo * max(vArgb, vec3(mix(0.5, 0.33, uEnv.nightState.z)));
             alphaTestClass = true;
         }
         rgb += vHighlight.rgb * vHighlight.a;

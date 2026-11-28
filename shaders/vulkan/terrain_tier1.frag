@@ -410,7 +410,8 @@ void main() {
     // flat natural ground relaxes those toward the wide neighbourhood brightness; hue and the bounded gain are the cliff delight's.
     if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 && moverFrame.light.x > 0.0) {
         float nightShare = (1.0 - pureConcrete) * moverFrame.light.x * (1.0 - delitShare);
-        float gainN = cliffDelightGain(dot(base, vec3(0.299, 0.587, 0.114)), cliffReferenceLumaR(v_worldPos.xy, 1536.0));
+        // No black-texel cutoff here (the cliff gain's would leave a hard edge around a blotch core): the gain is continuous in luma.
+        float gainN = clamp(cliffReferenceLumaR(v_worldPos.xy, 1536.0) / max(dot(base, vec3(0.299, 0.587, 0.114)), 0.012), 1.0, 3.0);
         base *= mix(1.0, gainN, nightShare);
     }
     vec3 baseColor = base;
