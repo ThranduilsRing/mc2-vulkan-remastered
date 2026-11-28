@@ -236,6 +236,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.nfhStrength    = feed.nfhStrength;
     u.concreteDetail = (detail && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
+    if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
     if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
