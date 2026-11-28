@@ -20,9 +20,12 @@
 #include "present_thread_wait.h"
 #include "engine_present_vk.h"
 #include "present_thread.h"
+#include "gos_crashbundle.h"
 #include <atomic>
 #include <chrono>
 #include <thread>
+
+extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scope (the stall watchdog below sits in namespace graphics)
 
 // FIXME: think how to make it better when different parts need window
 SDL_Window* g_sdl_window = nullptr;
@@ -248,8 +251,11 @@ void end_loading_events()
     s_loadPumps.phase = {};
 }
 
+static std::atomic<Uint64> s_lastLoadPumpMs{0};   // read by the hang watchdog: a load keeps the frame counter still on purpose
+
 void pump_loading_events()
 {
+    s_lastLoadPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed);
     auto& meter = mc2::loadpump::meter;
     if (SmokeMode::state().headless) {
         meter.service(SDL_GetTicks64(), true);
@@ -276,8 +282,20 @@ static void start_main_stall_watchdog()
 {
     std::thread([] {
         mc2::loadpump::StallWatch watch;
+        uint32_t lastFrame = 0;
+        Uint64 frameChangedMs = SDL_GetTicks64();
+        bool hangDumped = false;
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            // Hang dump: the frame counter (not the window pump, which the present worker keeps stamping) has not moved for 12 s
+            // and no loading pump ran in the last 4 s. One dump per stall; a moving frame re-arms it.
+            const Uint64 now = SDL_GetTicks64();
+            const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
+            if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; hangDumped = false; }
+            else if (frame > 0 && !hangDumped && now - frameChangedMs > 12000 && now - s_lastLoadPumpMs.load(std::memory_order_relaxed) > 4000) {
+                hangDumped = true;
+                crashbundle_hang_dump("frame counter stalled > 12 s outside loading");
+            }
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
             if (edge == mc2::loadpump::StallEdge::None || !mc2_diag::enabled()) continue;

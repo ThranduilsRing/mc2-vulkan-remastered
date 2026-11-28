@@ -138,6 +138,7 @@ inline void runBlock(NewPool* p, int idx) {
 
 void npWorker(NewPool* p, int workerId) {
     MC2_JOBS_THREAD_NAME("Jobs ", workerId);
+    mc2::overlap::guardThreadStack();   // a stack overflow here must still reach the crash filter
     t_isWorker     = true;
     t_isPoolThread = true;
     g_isFrameJobsWorker = true;
