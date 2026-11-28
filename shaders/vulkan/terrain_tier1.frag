@@ -235,8 +235,8 @@ void main() {
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
     }
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
-    vec3 roadColor;
-    float roadCoverage = shadeRoadArtTile(roadColor);
+    vec3 roadAlbedo; bool roadPad;
+    float roadCoverage = shadeRoadArtTile(roadAlbedo, roadPad);
     float cdRoad = 0.0;   // CONCRETE-ROAD-PBR-DETAIL: the cement atlas texel is asphalt (roads, runway)
     vec3 base;
     float cookedBreakup = 0.5;
@@ -279,6 +279,7 @@ void main() {
     // The overlay-sidecar composite (GL :626-642) is STILL DEFERRED (not fed here).
     // TS_useCement==0 (gate off / atlas or words not ready) -> whole block skipped ->
     // colormap base only, byte-identical to the colormap-only frame.
+    vec3 seabedBase = base;   // colormap look before any cement/road override
     if (TS_useCement != 0) {
         // CEMENT-MIP-EDGE-1: the road "outline". Derivatives come from the CONTINUOUS tile UV in uniform
         // control flow (a fract()ed UV would blow them up at every tile wrap).
@@ -375,6 +376,24 @@ void main() {
                 }
             }
         }
+    }
+
+    // SEABED-CEMENT-1: cement words that bake under the sea (the mc2_02 dark square) take the seabed look, blending
+    // in with water depth from the waterline so a pad that reaches the shore still reads as a pad in the shallows.
+    float seaCover = smoothstep(0.5, 3.0, uT.shorelineWaterElev - v_worldPos.z);
+    roadCoverage *= 1.0 - seaCover;
+    if (cementHit || pureConcrete > 0.0) {
+        base = mix(base, seabedBase, seaCover);
+        pureConcrete *= 1.0 - seaCover;
+        cementHit = cementHit && seaCover < 0.5;
+    }
+    // ROAD-PBR-1: road/pad art enters the terrain base material as albedo + coverage, flat-lit like a cement slab,
+    // so the terrain sun, static/RT/dynamic shadows, pool lights, wet sheen and fog apply once (no second composite).
+    if (roadCoverage > 0.0) {
+        base = mix(base, roadAlbedo, roadCoverage);
+        pureConcrete = mix(pureConcrete, 1.0, roadCoverage);
+        cdRoad = roadCoverage > 0.5 ? (roadPad ? 0.0 : 1.0) : cdRoad;
+        cementHit = cementHit || roadCoverage > 0.5;
     }
 
     // ★VK-TERRAIN-LIGHTING compose. Mirrors terrain_lod_chunk.frag:889-928 (the NdotL
@@ -548,6 +567,14 @@ void main() {
         vec3 cdSpec = vec3(0.0);
         vec2 cdWpDx = dFdx(v_worldPos.xy), cdWpDy = dFdy(v_worldPos.xy);   // uniform flow, late: nothing extra stays live through the detail-normal block
         if (!TS_authoredMaterialsOnly && (kPlanarReflection == 0 || kReflectCutDetail == 0) && TS_concreteDetail != 0 && pureConcrete > 0.0) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
+        if (roadCoverage > 0.0) {
+            // The road follows the real terrain: carry the macro tilt through the detail normal and take the sun
+            // relief relative to the flat slab the other cement receives (the albedo is unlit, unlike the colormap).
+            vec3 roadN = normalize(vec3(N.xy / max(N.z, 0.2) + baseNormal.xy / max(baseNormal.z, 0.2) * uT.nfhStrength, 1.0));
+            float roadRelief = clamp(max(dot(roadN, lightDir), normalLightFloor) / max(lightDir.z, normalLightFloor), 0.5, 1.5);
+            N = normalize(mix(N, roadN, roadCoverage));
+            normalLight *= mix(1.0, roadRelief, roadCoverage);
+        }
         gbufN = N;
 
         // Static ground mask and current-frame movers share the same visibility
@@ -704,10 +731,6 @@ void main() {
         lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
-    // Shade the receiver before compositing the authored road shoulder. Keeping
-    // uniform flow also preserves derivatives across partially covered edges.
-    lit = mix(lit, roadColor, roadCoverage);
-    gbufN = normalize(mix(gbufN, vec3(0.0, 0.0, 1.0), roadCoverage));
     fragColor = vec4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and
