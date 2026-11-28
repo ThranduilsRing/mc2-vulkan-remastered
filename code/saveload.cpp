@@ -275,7 +275,6 @@ void Mission::save (mc2::czstring saveFileName)
 	ABLFile ablFile;
 	ablFile.create(tmpName);
 
-	std::printf("[AIDBG] save current_ai=%ld\n", (long)mc2::rules::current().ai);
 	ABLi_saveEnvironment( &ablFile, true );
 
 	ablFile.close();
@@ -1100,7 +1099,6 @@ void Mission::load (mc2::czstring loadFileName)
 	// The environment recompiles its saved source names before loadLogistics publishes all rules.
 	// Select the saved library now, after validation, while the simulation is stopped.
 	auto savedRules = mc2::rules::current();
-	std::printf("[AIDBG] load current_ai=%ld saved_ai=%ld\n", (long)savedRules.ai, (long)f.savedAi);
 	savedRules.ai = f.savedAi;
 	mc2::rules::publish(savedRules);
 	loadDestroyAndRestore();
