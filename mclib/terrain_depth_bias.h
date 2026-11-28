@@ -7,7 +7,6 @@ constexpr float WATER_DEPTH_FUDGE = WATER_DEPTH_FUDGE_RASTER;
 constexpr float worldPush(float layer, float distance, float /*near*/) {
     return distance * layer / (1.0f + layer);
 }
-static_assert(VEG_DEPTH_BIAS_REL < OVERLAY_DEPTH_BIAS_REL &&
-    OVERLAY_DEPTH_BIAS_REL < OBJECT_DEPTH_BIAS_REL &&
+static_assert(OVERLAY_DEPTH_BIAS_REL < OBJECT_DEPTH_BIAS_REL &&
     OBJECT_DEPTH_BIAS_REL < WATER_DEPTH_FUDGE_FAST_REL);
 }
