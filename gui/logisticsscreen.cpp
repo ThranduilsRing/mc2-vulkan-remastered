@@ -1185,6 +1185,20 @@ bool LogisticsScreen::getDefsDeploymentSlots(const char* pageKey, std::array<std
 	return true;
 }
 
+bool LogisticsScreen::getDefsElementPageRect(const std::string& key, long& x, long& y, long& w, long& h)
+{
+	return defsUiPage && defsUiPage->isLoaded() && defsUiPage->getElementPageRect(key, x, y, w, h);
+}
+
+bool LogisticsScreen::placeOnDefsElement(aObject& widget, const std::string& key)
+{
+	long x = 0, y = 0, w = 0, h = 0;
+	if (!getDefsElementPageRect(key, x, y, w, h)) return false;
+	widget.moveTo(x, y);
+	widget.resize(w, h);
+	return true;
+}
+
 bool LogisticsScreen::getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h)
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;

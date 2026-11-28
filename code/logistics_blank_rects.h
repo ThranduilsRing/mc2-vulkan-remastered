@@ -15,8 +15,7 @@ struct Rect {
 };
 
 inline constexpr Rect kBay[] = {
-    {259, 44, 178, 7},      // under RULES
-    {445, 88, 89, 15},      // under REMOVE 'MECH
+    {355, 88, 179, 15},     // under ADD 'MECH / REMOVE 'MECH
     {343, 214, 191, 84},    // under the difficulty line
     {252, 550, 228, 15},    // help text tail
     {115, 550, 5, 33},      // BACK
@@ -26,7 +25,8 @@ inline constexpr Rect kBay[] = {
 inline constexpr Rect kLab[] = {
     {489, 59, 45, 45},      // right of REMOVE
     {619, 62, 97, 16},      // left of AVAILABLE COMPONENTS
-    {357, 104, 177, 44},    // below ADD / REMOVE (where REMOVE stood)
+    {422, 108, 112, 40},    // right of STRIP WEAPONS, below MAX ARMOR
+    {357, 134, 65, 14},     // below STRIP WEAPONS
     {536, 114, 65, 21},
     {212, 488, 54, 32},
     {399, 490, 116, 36},

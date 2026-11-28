@@ -28,6 +28,8 @@ class AttributeMeter
 	void render( long xOffset, long yOffset );
 
 	void init( FitIniFile* file, const char* headerName );
+	// New outer box (a re-laid-out page); a narrower box keeps every unit by narrowing the units.
+	void place( long left, long top, long width, long height );
 
 	void setValue( float val ){ percent = val < 0 ? 0 : val; }
 	void setAddedValue( float val ){ addedPercent = val < 0 ? 0 : val; }

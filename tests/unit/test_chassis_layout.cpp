@@ -407,6 +407,7 @@ struct LogisticsVariant {
     mc2::armor::Allocation armorAllocation(bool legacy = false) const;
     bool hasExplicitArmor() const { return chassis->armorEditable && layoutState.armorExplicit; }
     bool stepArmor(int location,int delta);
+    bool stripArmor(); bool fillArmor(); int stripWeapons();
     // Doubles for the plating buy/return in stepArmor: append / drop one component record.
     int addComponent(LogisticsComponent* c, long& x, long& y) {
         if (componentCount >= 54) return NEED_BIGGER_ARRAY;
@@ -508,6 +509,33 @@ TEST_CASE("chassis_layout: production armor edits preserve cost tonnage and plat
     CHECK(v.armorAllocation() == mc2::armor::Allocation{});
     v.layoutState.armorExplicit=false;
     CHECK(v.armorAllocation() == chassis.baseArmorLoc);
+}
+// Owner 11-28 mech lab mockup: STRIP WEAPONS, MAX ARMOR and STRIP ARMOR buttons, on the lab's working copy.
+TEST_CASE("chassis_layout: lab bulk edits strip weapons, fill armor to every limit and strip it to zero") {
+    using namespace deployment_seam;
+    LogisticsData database; database.components = {{25, COMPONENT_FORM_BULK, 32}}; LogisticsData::instance = &database;
+    Chassis chassis;
+    LogisticsComponent laser{41, COMPONENT_FORM_WEAPON_ENERGY}, sink{42, OTHER}, plating{25, COMPONENT_FORM_BULK, 32};
+    LogisticsVariant v; v.chassis = &chassis; v.componentCount = 3;
+    v.components[0] = {0, 0, CHEST, &laser}; v.components[1] = {1, 0, CHEST, &plating}; v.components[2] = {2, 0, CHEST, &sink};
+    CHECK(v.stripWeapons() == 2);
+    REQUIRE(v.componentCount == 1); CHECK(v.components[0].component == &plating); CHECK(v.getArmor() == 112);
+
+    CHECK(v.fillArmor());
+    const auto cap = v.armorCapacity(), full = v.armorAllocation();
+    for (int i = 0; i < 11; ++i) CHECK(mc2::armor::available(full, i, cap, 255 * 11) == 0);
+    CHECK(mc2::armor::total(full) == mc2::armor::total(cap));
+    for (int rear = 8; rear <= 10; ++rear) { CHECK(full[rear] > 0); CHECK(full[rear] < full[rear - 7]); }
+    CHECK(v.getArmor() >= mc2::armor::total(full));
+    CHECK_FALSE(v.fillArmor());
+
+    CHECK(v.stripArmor());
+    CHECK(v.componentCount == 0); CHECK(v.getArmor() == chassis.baseArmor);
+    CHECK(v.layoutState.armorExplicit); CHECK(v.armorAllocation() == mc2::armor::Allocation{});
+
+    chassis.armorEditable = false;
+    CHECK_FALSE(v.fillArmor()); CHECK_FALSE(v.stripArmor()); CHECK(v.componentCount == 0);
+    LogisticsData::instance = nullptr;
 }
 // Owner report 2026-11-23: "LAYOUT WARNING" on a Marauder MAD-3R BT with an Ultra AC and a machine gun in the
 // centre torso (hardpoints B + A). The MG's mount mask was Ballistic only, so both guns wanted the one B mount.

@@ -769,4 +769,40 @@ bool LogisticsVariant::stepArmor(int location, int delta) {
 	}
 	return true;
 }
+// Mech lab bulk edits (owner 11-28 lab mockup: STRIP ARMOR / MAX ARMOR / STRIP WEAPONS). They edit the lab's working
+// copy like the steppers do, so CANCEL discards them with every other change.
+bool LogisticsVariant::stripArmor() {
+	if (!chassis->armorEditable) return false;
+	for (long i = componentCount - 1; i >= 0; --i)
+		if (i < componentCount && components[i].component->getType() == COMPONENT_FORM_BULK)
+			(void)removeComponent(components[i].xCoord, components[i].yCoord);
+	layoutState.armor = {};
+	layoutState.armorExplicit = true;
+	return true;
+}
+bool LogisticsVariant::fillArmor() {
+	if (!chassis->armorEditable) return false;
+	// One point at a time to the location furthest below its stock share (the head, share 0, counts as .03), so a
+	// full sheet keeps the stock front/rear balance; stops when every location is at its limit or plating no longer fits.
+	bool full[11] = {}, any = false;
+	const auto fill = [](const mc2::armor::Allocation& a, int i) {
+		return static_cast<float>(a[i]) / (mc2::armor::shares[i] > 0.f ? mc2::armor::shares[i] : .03f);
+	};
+	for (;;) {
+		const auto a = armorAllocation();
+		int pick = -1;
+		for (int i = 0; i < 11; ++i)
+			if (!full[i] && (pick < 0 || fill(a, i) < fill(a, pick))) pick = i;
+		if (pick < 0) return any;
+		if (stepArmor(pick, 1)) any = true; else full[pick] = true;
+	}
+}
+int LogisticsVariant::stripWeapons() {
+	int removed = 0;
+	for (long i = componentCount - 1; i >= 0; --i)
+		if (i < componentCount && components[i].component->getType() != COMPONENT_FORM_BULK &&
+			removeComponent(components[i].xCoord, components[i].yCoord))
+			++removed;
+	return removed;
+}
 // Armor allocation end.
