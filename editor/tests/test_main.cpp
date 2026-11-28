@@ -4,6 +4,7 @@
 #include "ObjectCatalog.h"
 
 #include <iostream>
+#include <process.h>
 #include <fstream>
 #include <string_view>
 #include <vector>
@@ -65,8 +66,17 @@ int run(int argc, char** argv)
     }
 
     // Keep generated inputs and all relative scratch paths outside the source tree.
-    const auto output = std::filesystem::temp_directory_path() / "mc2-editor-tests" / executable.stem();
+    // One scratch directory per process: a run killed mid-save leaves an active save journal, and a shared
+    // directory made every later run (and any concurrent run) fail with recovery_required.
+    const auto scratchRoot = std::filesystem::temp_directory_path() / "mc2-editor-tests";
+    const auto output = scratchRoot / (executable.stem().string() + "-" + std::to_string(_getpid()));
+    std::error_code scratchError;
+    std::filesystem::remove_all(output, scratchError);
     std::filesystem::create_directories(output);
+    struct ScratchCleanup {
+        std::filesystem::path root, directory;
+        ~ScratchCleanup() { std::error_code ec; std::filesystem::current_path(root, ec); std::filesystem::remove_all(directory, ec); }
+    } scratchCleanup{scratchRoot, output};
     for (auto* path : {&fixtures.stockDirectory, &fixtures.byteGradeDirectory, &fixtures.placementBase,
         &fixtures.placementMods, &fixtures.placementGoldens, &fixtures.placementOutput})
         if (!path->empty()) *path = std::filesystem::absolute(*path);
@@ -177,4 +187,9 @@ int run(int argc, char** argv)
 }
 }
 
-int main(int argc, char** argv) { return editor::tests::run(argc, argv); }
+int main(int argc, char** argv)
+{
+    // An uncaught proof exception otherwise terminates silently with 0xC0000409.
+    try { return editor::tests::run(argc, argv); }
+    catch (const std::exception& error) { std::cerr << "editor test aborted: " << error.what() << '\n'; return 1; }
+}
