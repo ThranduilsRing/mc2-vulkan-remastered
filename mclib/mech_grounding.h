@@ -99,8 +99,10 @@ inline void solve(const Rig& rig, std::vector<glm::mat4>& pose, const float* leg
             const float flatY = (*planted)[side].y;
             const float planeXZLen = glm::length(glm::vec2(target.x - hip.x, target.z - hip.z));
             const float deepest = std::sqrt(std::max(0.0f, reach * reach - planeXZLen * planeXZLen));
-            if (std::abs(target.y - hip.y) > deepest)
-                target.y = std::clamp(hip.y + std::copysign(deepest, target.y - hip.y), std::min(target.y, flatY), std::max(target.y, flatY));
+            if (std::abs(target.y - hip.y) > deepest) {
+                const auto [low, high] = std::minmax(target.y, flatY);
+                target.y = std::clamp(hip.y + std::copysign(deepest, target.y - hip.y), low, high);
+            }
             const float planeY = target.y - hip.y;
             const float planeXZ = std::sqrt(std::max(0.0f, reach * reach - planeY * planeY));
             const float excess = planeXZLen - planeXZ;
