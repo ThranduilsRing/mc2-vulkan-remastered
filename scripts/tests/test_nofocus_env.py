@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every env the harness hands to a spawned game that carries MC2_NO_LAUNCHER must
-also carry MC2_LAUNCHER_ENV_JSON=0, or the engine loads launcher_env.json and the
+also carry MC2_LAUNCHER_ENV_JSON=0, or the engine mounts the content options.cfg names and the
 run no longer measures the default configuration.
 
 Run:
@@ -148,13 +148,9 @@ def test_harness_stop_marker_precedes_kill(tmp_path, monkeypatch, method):
     assert calls == ["stopped"]
 
 
-def test_capture_resolution_and_launcher_env_opt_in(monkeypatch, tmp_path):
+def test_capture_resolution_and_saved_content_opt_in(monkeypatch):
     monkeypatch.delenv("MC2_HARNESS_ALLOW_FOREGROUND", raising=False)
     env = nofocus.apply_env({"MC2_CAPTURE_RES": "3840x2160", "MC2_LAUNCHER_ENV_JSON": "1"})
     assert (env["MC2_WIDTH"], env["MC2_HEIGHT"]) == ("3840", "2160")
     assert env["MC2_DEV"] == "1" and env["MC2_WINDOW_OFFSCREEN"] == "1" and env["MC2_LAUNCHER_ENV_JSON"] == "1"
     assert nofocus.apply_env({})["MC2_WIDTH"] == "854"
-    src = tmp_path / "src.json"
-    src.write_text("{}")
-    nofocus.stage_launcher_env(tmp_path, src)
-    assert (tmp_path / "launcher_env.json").read_text() == "{}"

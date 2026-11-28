@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 from pathlib import Path
 import re
@@ -16,24 +15,12 @@ sys.path.insert(0, str(ROOT))
 # deploy_payload imports console_child as a top-level module, so scripts/ must be importable too.
 sys.path.insert(0, str(ROOT / "scripts"))
 from scripts import console_child, deploy_payload
-from scripts.smoke_lib import host_lease, nofocus, render_options_pin
+from scripts.smoke_lib import host_lease, nofocus
 
 
-def launcher_env(install: Path, inherited: dict) -> dict:
+def warm_env(inherited: dict) -> dict:
+    # The install's own options.cfg picks the render options, as on a player run; explicit overrides pass through.
     env = dict(inherited)
-    path = install / "launcher_env.json"
-    settings = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    options = []
-    for key, value in settings.items():
-        if not isinstance(value, (str, int, float, bool)):
-            continue
-        text = str(int(value)) if isinstance(value, bool) else str(value)
-        if key.startswith("MC2_"):
-            continue  # install-equivalence: a warm run never inherits gate state from an install's launcher_env.json
-        if key in render_options_pin.keys():
-            options.append(f"{key}={text}")
-    # Existing explicit overrides retain the same precedence as a launcher run.
-    env["MC2_OPTIONS_OVERRIDE"] = ",".join(options + [env.get("MC2_OPTIONS_OVERRIDE", "")])
     env.update(MC2_DIAG_VERBOSE="1", MC2_SMOKE_FIXED_TIMESTEP="0")
     env.pop("MC2_HEADLESS", None)
     return nofocus.apply_env(env)
@@ -70,7 +57,7 @@ def warm(install: Path, missions: list[str]) -> None:
     if not missions or any(not re.fullmatch(r"[A-Za-z0-9_-]+", m) for m in missions):
         raise RuntimeError("missions must be comma-separated mission stems")
     require_idle(install)
-    env = launcher_env(install, os.environ)
+    env = warm_env(os.environ)
     tag = f"pipeline-warm-{os.getpid()}"
     host_lease.hold(tag, ttl_s=1800, timeout_s=600)
     try:

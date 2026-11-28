@@ -67,9 +67,9 @@ The first also imports Omnitech's Exodus and MechWarrior 2 Mercenaries; select
 | Legacy Pictures of a Rebellion | `py -3 tools\import_campaign.py "<your Downloads folder>\Magic_MC2_archive\PicturesOfARebeliion"` |
 | Legacy TangoMaster | `py -3 tools\import_campaign.py "<your Downloads folder>\Magic_MC2_archive\TangoMaster"` |
 
-Start the game, open **Campaigns & mods**, press **Refresh**, choose the imported
-pack, choose the campaign in its dropdown, choose `mco-compat` for Omnitech or
-`mc2x-compat` for Wolfman, and click **Start campaign**. The game restarts to change
+Start the game, open **New Campaign** and choose the imported campaign; the game
+picks the compatibility base (`mco-compat` for Omnitech, `mc2x-compat` for Wolfman)
+from the pack's manifest, and **Launch** on Game Rules starts it. The game restarts to change
 content. The editor's mod picker also sees the imported folder.
 
 An unchanged repeat import says `unchanged`; it does not make duplicate mods.
