@@ -294,10 +294,16 @@ bool NativeProducers::record(VkCommandBuffer cb, uint32_t par, const gos_terrain
         if (void* p = healthHdr_[par].map()) { std::memcpy(hdr, p, 16); healthHdr_[par].unmap(); }
         lastVisible_ = hdr[0];
         // visible > eligible bound = the cull admitted quads the CPU bound says cannot exist; visible > capacity = records were dropped.
-        if ((healthFrames_++ % 64u) == 0 && mc2_diag::tagRequested("WATER"))
-            std::fprintf(stderr, "[WATER] health visible=%u eligible_bound=%u capacity=%u over_bound=%d dropped=%d\n", hdr[0], eligibleBound_, maxThin_,
-                         eligibleBound_ != 0 && hdr[0] > eligibleBound_, hdr[0] > maxThin_);
+        // Always on, rate limited: one line per 600 completed frames, and an anomaly (records dropped or over the CPU bound) at most once per 120 frames.
+        const bool dropped = hdr[0] > maxThin_, overBound = eligibleBound_ != 0 && hdr[0] > eligibleBound_;
+        const uint32_t frameDone = healthFrameIdx_[par];
+        const bool anomaly = (dropped || overBound) && frameDone - lastAnomalyFrame_ >= 120u;
+        if (anomaly) lastAnomalyFrame_ = frameDone;
+        if ((healthFrames_++ % 600u) == 0 || anomaly || mc2_diag::tagRequested("WATER_FRAME"))
+            std::fprintf(stderr, "[WATER] health frame=%u slot=%u visible=%u eligible_bound=%u capacity=%u over_bound=%d dropped=%d gate_skips=%u\n", frameDone, par, hdr[0], eligibleBound_, maxThin_,
+                         overBound, dropped, W.gateSkips);
     }
+    healthFrameIdx_[par] = W.frameIdx;
 
     // ---- stage scalar/light inputs; vertex inputs stay resident per retired slot ----
     VkTerrainLightingParams lp{};

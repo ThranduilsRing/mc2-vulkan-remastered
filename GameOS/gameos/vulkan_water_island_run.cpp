@@ -9,6 +9,7 @@
 #include "vk_one_shot.h"
 #include "vk_dynamic_rendering.h"
 #include "vk_barrier_batch_vk.h"
+#include <atomic>
 #include <cmath>
 #include <type_traits>
 #include "mc2fmt.h"
@@ -35,6 +36,8 @@ int gos_GetWaterFsDebugMode();
 void gos_SetWaterFsDebugMode(int);
 bool gos_WaterProfileRequested();
 void gos_RequestWaterProfile(bool);
+extern std::atomic<uint32_t> g_mc2FrameCounter;
+static uint32_t g_gateSkips = 0;   // frames the CPU chunk gate skipped since the last recorded cull (health log)
 
 bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool enabled, uint32_t par, const uint32_t (&offsets)[2]) {
     auto barrier=[&](VkImage image,VkImageAspectFlags aspect,VkImageLayout from,VkImageLayout to,
@@ -549,8 +552,13 @@ extern "C" int mc2_vk_water_island_run(
         s->reflectionValid = false;
         // No water this frame: the per-frame counters must not keep the last water frame's values (usedVulkan is a cumulative frame count and stays).
         g_health.waterVisible = 0; g_health.waterEligibleBound = 0; g_health.vkDraws = 0;
+        ++g_gateSkips;
+        if (mc2_diag::tagRequested("WATER_FRAME"))
+            std::fprintf(stderr, "[WATER_FRAME] frame=%u slot=%u gate=0\n", g_mc2FrameCounter.load(std::memory_order_relaxed), static_cast<unsigned>(par));
         return 0;
     }
+    if (mc2_diag::tagRequested("WATER_FRAME"))
+        std::fprintf(stderr, "[WATER_FRAME] frame=%u slot=%u gate=1\n", g_mc2FrameCounter.load(std::memory_order_relaxed), static_cast<unsigned>(par));
     s->planarTerrainRecord = {}; s->planarPropsRecord = {};
     if (reflectThisFrame) {
         mc2::waterplanar::Target target;
@@ -615,6 +623,7 @@ extern "C" int mc2_vk_water_island_run(
             std::memcpy(wf.mvp, nat->mvp, sizeof(wf.mvp));
             wf.frameCos = nat->frameCos; wf.waterElevation = nat->waterElevation; wf.shoreExt = nat->shoreExt;
             wf.mapSide = nat->mapSide; wf.biasLegacy = nat->biasLegacy;
+            wf.frameIdx = g_mc2FrameCounter.load(std::memory_order_relaxed); wf.gateSkips = g_gateSkips; g_gateSkips = 0;
             wf.waterVertices = mc2::options::current().shorelineLook == 2 ? 384 : 6;
             // D0 must include field-dry recipes: scene depth alone defines submersion.
             if (gos_GetWaterFsDebugMode() == 10) { wf.shoreExt = 1.0e9f; wf.frameCos = 0.0f; }
