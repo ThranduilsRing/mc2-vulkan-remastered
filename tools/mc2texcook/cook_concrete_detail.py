@@ -103,7 +103,11 @@ def main():
     ap.add_argument("--src", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--ktx-exe", default=KTX)
+    ap.add_argument("--size", type=int, default=1024, help="2048 writes concrete_detail_<pad|road>_2k.ktx2 for biomes whose rock layers are 2K (the array stacks equal sizes)")
     a = ap.parse_args()
+    global SIZE
+    SIZE = a.size
+    suffix = "_2k" if SIZE == 2048 else ""
     os.makedirs(a.out, exist_ok=True)
     for name, fn in (("pad", pad_maps), ("road", road_maps)):
         nx, ny, rough, ao = fn(a.src)
@@ -111,7 +115,7 @@ def main():
         with tempfile.TemporaryDirectory() as td:
             png = os.path.join(td, "concrete_detail_%s.png" % name)
             Image.fromarray(rgba, "RGBA").save(png)
-            out = os.path.join(a.out, "concrete_detail_%s.ktx2" % name)
+            out = os.path.join(a.out, "concrete_detail_%s%s.ktx2" % (name, suffix))
             if not pbr.cook_png_to_bc7(a.ktx_exe, png, out, "R8G8B8A8_UNORM", "linear", td, mips=True):
                 sys.exit("cook failed: " + name)
             print("wrote", out, os.path.getsize(out), "bytes")

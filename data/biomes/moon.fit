@@ -1,0 +1,20 @@
+FITini
+
+; Moon biome (data/missions/mc2_13.biome.fit: st Biome = "moon"). The authored-only moon keeps its colormap and detail normal; this set adds
+; the 2048 crater-rock layers on steep faces. The detail array stacks equal sizes, so DetailSize = 2048 also selects the 2K pad/road layers
+; (tools/mc2texcook/cook_concrete_detail.py --size 2048). Rock: Poly Haven rocks_ground_06 (CC0, Rob Tuytel), cook_cliff_rock.py --sets moon.
+[TerrainBiome]
+st CliffAlbedo = "data/terrain_layers/cliff_rock_moon_ah.ktx2"
+st CliffNra = "data/terrain_layers/cliff_rock_moon_nra.ktx2"
+f DetailSize = 2048
+f TintRockR = 0.36
+f TintRockG = 0.37
+f TintRockB = 0.40
+f TintGrassR = 0.35
+f TintGrassG = 0.42
+f TintGrassB = 0.25
+f TintDirtR = 0.48
+f TintDirtG = 0.42
+f TintDirtB = 0.33
+
+FITend

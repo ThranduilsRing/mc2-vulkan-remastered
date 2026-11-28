@@ -189,3 +189,86 @@ void crApply(vec3 macroN, vec3 wpDx, vec3 wpDy, vec3 planeLod, float blocked, in
     baseColor = mix(baseColor, rock, m);
     N = normalize(mix(N, normalize(macroN + tilt * uT.normalCliffStrength), m));
 }
+
+// TERRAIN-BIOME arid (concreteDetail bit 4): desert cliffs and ground, all world-anchored and driven by slope and height. Steep faces are an
+// exposed caprock: strata bands along world height with ledges that catch light, vertical joints, per-block facets and a darker weathered
+// face. The mid slope below is talus: scattered broken blocks on scree. Flats get wind ripples that fade with the pixel footprint.
+// Render-only: reads the macro normal and world position, never the sim heights. `px` = world units per pixel on the ground.
+float crHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void crDesert(vec3 macroN, float px, float wpxy, float rippleMask, inout vec3 N, inout vec3 baseColor) {
+    vec3 wp = v_worldPos;
+    float nz = abs(macroN.z);
+    float face = 1.0 - smoothstep(0.30, 0.62, nz);                                // caprock / vertical face
+    float talus = smoothstep(0.40, 0.60, nz) * (1.0 - smoothstep(0.78, 0.92, nz)); // broken-block slope
+    float flats = smoothstep(0.90, 0.985, nz);
+    vec2 hn = normalize(macroN.xy + vec2(1e-4));                                  // outward horizontal direction of the face
+    vec2 hp = vec2(-hn.y, hn.x);                                                  // along the face
+    if (face > 0.01) {
+        float warp = wpn_value(wp.xy / 240.0) * 16.0 + wpn_value(wp.xy / 37.0) * 3.0;
+        float s = wp.z + warp;
+        float band = 0.5 + 0.5 * sin(s * 0.21) * (0.7 + 0.3 * sin(s * 0.047));     // thick beds, world anchored
+        float fine = sin(s * 1.9 + wpn_value(wp.xy / 11.0) * 3.0);                  // cross-bedding laminae
+        float u = dot(wp.xy, hp) / 15.0, v = s / 9.0;
+        vec2 cell = vec2(floor(u + 0.35 * sin(v * 1.7)), floor(v));
+        float blk = crHash(cell);
+        vec2 f = fract(vec2(u + 0.35 * sin(v * 1.7), v));
+        float joint = 1.0 - smoothstep(0.0, 0.07, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * (1.0 + 0.4 * blk));
+        float ledge = cos(s * 0.21) * 0.21 * (0.7 + 0.3 * sin(s * 0.047)) + fine * 0.10;
+        vec3 facet = vec3(hn * (blk - 0.5) * 0.8, 0.0) + vec3(hp * (crHash(cell + 7.0) - 0.5) * 0.7, 0.0);
+        float cap = 1.0 - smoothstep(0.16, 0.46, nz);                               // steepest band: the vertical caprock
+        float streak = wpn_value(vec2(u * 0.55, s / 70.0));                         // desert-varnish streaks run down the face
+        vec3 tilt = vec3(0.0, 0.0, ledge * (2.4 + 1.2 * cap)) + facet * (1.0 + 0.6 * cap) - vec3(hn * joint * (1.1 + 0.5 * cap), 0.0);   // strong normal: lit ledge tops, facets, recessed joints
+        vec3 faceN = normalize(macroN + tilt * (1.0 - smoothstep(2.0, 9.0, px)));
+        N = normalize(mix(N, faceN, face));
+        float tone = mix(0.50, 1.0, band) * (0.86 + 0.28 * blk) * (1.0 - 0.55 * joint) * (0.92 + 0.08 * fine)
+                   * (1.0 + 0.55 * ledge) * (1.0 - 0.30 * smoothstep(0.55, 0.9, streak));   // ledge tops catch light, undersides and streaks go dark
+        baseColor *= mix(vec3(1.0), tone * mix(0.74, 0.58, cap) * vec3(1.0, 0.93, 0.86), face);  // darker, redder weathered caprock
+    }
+    if (talus > 0.01) {
+        // Scattered broken rock: two cell scales, each rock a jittered, rotated, elongated lump with a noise-ragged outline, in drifts.
+        // Rocks show mostly as lit and shaded flanks (normal bump); albedo shifts only slightly so no dark round spots form.
+        float rockTone = 0.0; vec2 bump = vec2(0.0);
+        for (int s = 0; s < 2; ++s) {
+            float cs = s == 0 ? 11.0 : 29.0;
+            vec2 g = wp.xy / cs + float(s) * 17.3;
+            vec2 gi = floor(g), gf = fract(g) - 0.5;
+            float h = crHash(gi + float(s) * 5.0);
+            vec2 off = (vec2(crHash(gi + 3.1), crHash(gi + 9.7)) - 0.5) * 0.5;
+            float a = crHash(gi + 21.0) * 6.2831853;
+            vec2 q = gf - off;
+            vec2 qr = vec2(cos(a) * q.x + sin(a) * q.y, -sin(a) * q.x + cos(a) * q.y);
+            qr.x *= 0.55 + 0.45 * crHash(gi + 4.4);                               // elongated along a random axis
+            float rag = 1.0 + 0.9 * (wpn_value(wp.xy / (cs * 0.23) + h * 40.0) - 0.5);
+            float r = length(qr) * rag;
+            float size = (s == 0 ? 0.14 : 0.20) + 0.16 * h;
+            float drift = smoothstep(0.50, 0.72, wpn_value(wp.xy / 110.0 + 4.0 + float(s) * 31.0));
+            float m = step(0.45, h) * drift * (1.0 - smoothstep(size * 0.55, size, r));
+            vec2 d = q / max(length(q), 1e-3);
+            bump += -d * m * (s == 0 ? 1.2 : 1.8);
+            rockTone = max(rockTone, m * (0.5 + 0.5 * crHash(gi + 8.8)));
+        }
+        N = normalize(mix(N, normalize(macroN + vec3(bump * (1.0 - smoothstep(1.0, 5.0, px)), 0.0)), talus));
+        baseColor *= mix(1.0, 0.93 + 0.07 * (crHash(floor(wp.xy / 3.0)) - 0.5) * 2.0, talus * rockTone);
+        baseColor *= 1.0 + 0.10 * talus * (crHash(floor(wp.xy / 3.0)) - 0.5);
+        baseColor *= mix(vec3(1.0), vec3(1.06, 1.03, 0.98), talus * (1.0 - rockTone));   // pale scree between the rocks
+    }
+    if (flats > 0.01 && rippleMask > 0.01) {
+        // Sparse, subtle wind ripples: two layers (different wavelength, wandering direction), crests curved by a domain warp and broken
+        // into patches by low-frequency noise, so the sand reads as dune-field patches and never as uniform corduroy. Faded well before the
+        // crests approach the pixel footprint (wpxy = world units per pixel on the ground).
+        vec2 rg = vec2(0.0);
+        for (int l = 0; l < 2; ++l) {
+            float seed = float(l) * 13.7;
+            float wl = l == 0 ? 21.0 : 37.0;
+            float fade = 1.0 - smoothstep(wl * 0.06, wl * 0.22, wpxy);
+            float dune = smoothstep(0.52, 0.74, wpn_value(wp.xy / 330.0 + seed)) * (l == 0 ? 1.0 : 0.7);
+            if (fade * dune <= 0.001) continue;
+            float ang = 0.9 + float(l) * 0.7 + 1.5 * (wpn_value(wp.xy / 850.0 + seed + 3.0) - 0.5);
+            vec2 d = vec2(cos(ang), sin(ang));
+            vec2 q = wp.xy + (vec2(wpn_value(wp.xy / 120.0 + seed), wpn_value(wp.xy / 120.0 + seed + 9.0)) - 0.5) * 80.0;
+            float ph = dot(q, d) / wl * 6.2831853 + 5.0 * wpn_value(wp.xy / 260.0 + seed + 5.0);
+            rg += d * (cos(ph) + 0.35 * cos(2.0 * ph)) * fade * dune;   // asymmetric crest: gentle windward, steep lee
+        }
+        N = normalize(vec3(N.xy - rg * 0.045 * flats * rippleMask, N.z));
+    }
+}

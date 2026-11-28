@@ -68,17 +68,17 @@
     {
      "lod": 1,
      "source": "island_tree_01/pristine_intact_lod1.glb",
-     "distance": 144.0
+     "distance": 288.0
     },
     {
      "lod": 2,
      "source": "island_tree_01/pristine_intact_lod2.glb",
-     "distance": 216.0
+     "distance": 432.0
     },
     {
      "lod": 3,
      "source": "island_tree_01/pristine_intact_lod3.glb",
-     "distance": 308.6
+     "distance": 617.2
     },
     {
      "lod": 4,
@@ -155,17 +155,17 @@
     {
      "lod": 1,
      "source": "island_tree_03/pristine_intact_lod1.glb",
-     "distance": 144.0
+     "distance": 288.0
     },
     {
      "lod": 2,
      "source": "island_tree_03/pristine_intact_lod2.glb",
-     "distance": 216.0
+     "distance": 432.0
     },
     {
      "lod": 3,
      "source": "island_tree_03/pristine_intact_lod3.glb",
-     "distance": 308.6
+     "distance": 617.2
     },
     {
      "lod": 4,
@@ -242,17 +242,17 @@
     {
      "lod": 1,
      "source": "jacaranda_tree/pristine_intact_lod1.glb",
-     "distance": 144.0
+     "distance": 288.0
     },
     {
      "lod": 2,
      "source": "jacaranda_tree/pristine_intact_lod2.glb",
-     "distance": 216.0
+     "distance": 432.0
     },
     {
      "lod": 3,
      "source": "jacaranda_tree/pristine_intact_lod3.glb",
-     "distance": 308.6
+     "distance": 617.2
     },
     {
      "lod": 4,
@@ -329,17 +329,17 @@
     {
      "lod": 1,
      "source": "tree_small_02/pristine_intact_lod1.glb",
-     "distance": 144.0
+     "distance": 288.0
     },
     {
      "lod": 2,
      "source": "tree_small_02/pristine_intact_lod2.glb",
-     "distance": 216.0
+     "distance": 432.0
     },
     {
      "lod": 3,
      "source": "tree_small_02/pristine_intact_lod3.glb",
-     "distance": 308.6
+     "distance": 617.2
     },
     {
      "lod": 4,
@@ -399,12 +399,12 @@
     {
      "lod": 1,
      "source": "conifer_pine1/pristine_intact_lod1.glb",
-     "distance": 67.2
+     "distance": 134.4
     },
     {
      "lod": 2,
      "source": "conifer_pine1/pristine_intact_lod2.glb",
-     "distance": 100.8
+     "distance": 201.6
     },
     {
      "lod": 3,
@@ -503,12 +503,12 @@
     {
      "lod": 1,
      "source": "conifer_pine2/pristine_intact_lod1.glb",
-     "distance": 108.0
+     "distance": 216.0
     },
     {
      "lod": 2,
      "source": "conifer_pine2/pristine_intact_lod2.glb",
-     "distance": 162.0
+     "distance": 324.0
     },
     {
      "lod": 3,
@@ -607,12 +607,12 @@
     {
      "lod": 1,
      "source": "conifer_pine3/pristine_intact_lod1.glb",
-     "distance": 134.4
+     "distance": 268.8
     },
     {
      "lod": 2,
      "source": "conifer_pine3/pristine_intact_lod2.glb",
-     "distance": 201.6
+     "distance": 403.2
     },
     {
      "lod": 3,
