@@ -8,6 +8,8 @@
 #include "../RenderCore/KtxLoader.h"
 #include "../GameOS/gameos/texture_decode.h"
 #include <filesystem>
+#include <unordered_map>
+#include "campaign_preview.h"
 #include"missionbriefingscreen.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "gos_crashbundle.h"
@@ -382,7 +384,49 @@ void MissionBriefingScreen::update()
 
 }
 
-long	MissionBriefingScreen::getMissionTGA( const char* missionName, bool swizzleForImGui )
+static long pakThumbnail( std::string_view pakFile, std::string_view missionName );
+
+// A preview texture from an image file (VFS or disk), upside down and opaque like the pak thumbnails. Authored previews must be square
+// 128..2048; a generated one (a terrain colour map) may be any size and is box-sampled to 256, once per file.
+static long previewTextureFromImage( std::string_view imagePath, bool generated )
+{
+	static std::unordered_map<std::string, long> generatedCache;
+	const std::string path( imagePath );
+	if ( generated )
+	{
+		if ( generatedCache.contains( path ) )
+			return generatedCache.at( path );
+	}
+	File imageFile;
+	if ( imageFile.open( path.c_str() ) != NO_ERR || imageFile.getLength() <= 0 || imageFile.getLength() > 64 * 1024 * 1024 )
+		return 0;
+	std::vector<uint8_t> bytes( imageFile.getLength() );
+	if ( imageFile.read( bytes.data(), static_cast<long>( bytes.size() ) ) != bytes.size() )
+		return 0;
+	auto image = mc2tex::decodeMemory( bytes.data(), bytes.size(), path.c_str(), gos_Texture_Solid, 0 );
+	if ( !image || image->width < 1 || image->height < 1 )
+		return 0;
+	if ( !generated && ( image->width != image->height || image->width < 128 || image->width > 2048 ) )
+		return 0;
+	const int side = generated ? 256 : image->width;
+	const int stride = image->layout == mc2tex::PixelLayout::RGB8 ? 3 : 4;
+	std::vector<DWORD> pixels( static_cast<size_t>( side ) * side );
+	for ( int y = 0; y < side; ++y )
+		for ( int x = 0; x < side; ++x )
+		{
+			const int sx = generated ? static_cast<int>( ( static_cast<int64_t>( x ) * 2 + 1 ) * image->width / ( side * 2 ) ) : x;
+			const int sy = generated ? static_cast<int>( ( static_cast<int64_t>( y ) * 2 + 1 ) * image->height / ( side * 2 ) ) : y;
+			const auto* p = image->pixels.data() + ( static_cast<size_t>( sy ) * image->width + sx ) * stride;
+			pixels[static_cast<size_t>( side - 1 - y ) * side + x] =
+				0xff000000u | ( static_cast<DWORD>( p[0] ) << 16 ) | ( static_cast<DWORD>( p[1] ) << 8 ) | p[2];
+		}
+	const long handle = mc2::textures::fromPixels( pixels.data(), gos_Texture_Solid, 0, side );
+	if ( generated )
+		generatedCache[path] = handle;
+	return handle;
+}
+
+long	MissionBriefingScreen::getMissionTGA( const char* missionName, bool swizzleForImGui, const mc2::campaign_preview::Plan* plan )
 {
 	if ( !missionName )
 		return 0;
@@ -392,35 +436,46 @@ long	MissionBriefingScreen::getMissionTGA( const char* missionName, bool swizzle
 	FullPathFileName path;
 	path.init( missionPath, missionName, ".pak" );
 
-    const std::string preview = "data/art/missionmaps/" + std::filesystem::path(missionName).stem().string() + ".png";
+    // A campaign in another mod folder names its own sources (code/campaign_preview.h); otherwise the mounted files answer.
+    const std::string preview = plan ? plan->png.generic_string() : "data/art/missionmaps/" + std::filesystem::path(missionName).stem().string() + ".png";
+    const std::string pak = plan ? plan->pak.generic_string() : std::string( path );
     // A campaign's own PAK beats a base preview, just as a mod atlas beats a split icon.
-    if (fileExists(preview.c_str()) && LookupModPriority(preview.c_str()) <= LookupModPriority(path)) {
-        File imageFile;
-        if (imageFile.open(preview.c_str()) == NO_ERR && imageFile.getLength() > 0 && imageFile.getLength() <= 16 * 1024 * 1024) {
-            std::vector<uint8_t> bytes(imageFile.getLength());
-            if (imageFile.read(bytes.data(), static_cast<long>(bytes.size())) == bytes.size()) {
-                auto image = mc2tex::decodeMemory(bytes.data(), bytes.size(), preview.c_str(), gos_Texture_Solid, 0);
-                if (image && image->width == image->height && image->width >= 128 && image->width <= 2048) {
-                    std::vector<DWORD> pixels(static_cast<size_t>(image->width) * image->height);
-                    const int stride = image->layout == mc2tex::PixelLayout::RGB8 ? 3 : 4;
-                    for (int y = 0; y < image->height; ++y)
-                        for (int x = 0; x < image->width; ++x) {
-                            const auto* p = image->pixels.data() + (static_cast<size_t>(y) * image->width + x) * stride;
-                            pixels[static_cast<size_t>(image->height - 1 - y) * image->width + x] =
-                                0xff000000u | (static_cast<DWORD>(p[0]) << 16) | (static_cast<DWORD>(p[1]) << 8) | p[2];
-                        }
-                    return mc2::textures::fromPixels(pixels.data(), gos_Texture_Solid, 0, image->width);
-                }
-            }
-        }
+    if ( !preview.empty() && fileExists(preview.c_str()) && ( plan || LookupModPriority(preview.c_str()) <= LookupModPriority(path) ) ) {
+        if ( const long handle = previewTextureFromImage( preview, false ) )
+            return handle;
     }
+    if ( !pak.empty() )
+        if ( const long handle = pakThumbnail( pak, missionName ) )
+            return handle;
+
+    // No authored thumbnail (MC2X mission paks keep metadata in packet 3): generate one from the mission's terrain colour map.
+    std::string colormap = plan ? plan->colormap.generic_string() : std::string();
+    if ( !plan )
+    {
+        FitIniFile fit;
+        FullPathFileName fitPath;
+        fitPath.init( missionPath, missionName, ".fit" );
+        char colorName[256] = "";
+        if ( NO_ERR == fit.open( fitPath ) && NO_ERR == fit.seekBlock( "ColorMap" ) )
+            fit.readIdString( "ColorMapName", colorName, sizeof( colorName ) - 1 );
+        const std::string base = std::string( "data/textures/" ) + ( colorName[0] ? colorName : std::filesystem::path( missionName ).stem().string().c_str() );
+        for ( const char* suffix : { ".burnin.jpg", ".burnin.tga", ".tga", ".jpg", ".png" } )
+            if ( colormap.empty() && fileExists( ( base + suffix ).c_str() ) )
+                colormap = base + suffix;
+    }
+    return colormap.empty() ? 0 : previewTextureFromImage( colormap, true );
+}
+
+// The 128x128 TGA thumbnail in packet 3 of a mission pak; 0 when the pak has none.
+static long pakThumbnail( std::string_view pakFile, std::string_view missionName )
+{
 
     // CreateFile lock-check removed: it used the raw path and bypassed the mod overlay,
     // causing preview to fail for campaign mod .pak files. PacketFile::open handles open failure.
 
 	// read the tga out of the pak file
 	PacketFile file;
-	if ( NO_ERR == file.open( path ) ) // in case file has just been created
+	if ( NO_ERR == file.open( std::string( pakFile ).c_str() ) ) // in case file has just been created
 	{
 		if ( file.getNumPackets() > 3 )
 		{
@@ -439,7 +494,7 @@ long	MissionBriefingScreen::getMissionTGA( const char* missionName, bool swizzle
 					char _cbbuf[256];
 					mc2::fmt::to_buf(_cbbuf,
 						"[MISSION] skipping thumbnail for '{}': packet3 size={:d} < TGA header",
-						mc2::fmt::safe(missionName), mc2::fmt::as_i32(size));
+						mc2::fmt::safe(std::string(missionName).c_str()), mc2::fmt::as_i32(size));
 					puts(_cbbuf); fflush(stdout); crashbundle_append(_cbbuf);
 				}
 				return 0;
@@ -459,7 +514,7 @@ long	MissionBriefingScreen::getMissionTGA( const char* missionName, bool swizzle
 					char _cbbuf[256];
 					mc2::fmt::to_buf(_cbbuf,
 						"[MISSION] skipping thumbnail for '{}': invalid dims {:d}x{:d}",
-						mc2::fmt::safe(missionName), mc2::fmt::as_i32(bmpWidth), mc2::fmt::as_i32(bmpHeight));
+						mc2::fmt::safe(std::string(missionName).c_str()), mc2::fmt::as_i32(bmpWidth), mc2::fmt::as_i32(bmpHeight));
 					puts(_cbbuf); fflush(stdout); crashbundle_append(_cbbuf);
 				}
 				mem.reset();

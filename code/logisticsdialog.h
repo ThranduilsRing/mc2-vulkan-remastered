@@ -6,6 +6,8 @@
 #include <string_view>
 #include "mc2_czstring.h"
 
+namespace mc2::campaign_preview { struct Plan; }
+
 // The menu's read-only campaign version preflight, also exercised by legacy fixtures.
 bool isCorrectVersionCampaignSave(std::string_view path);
 /*************************************************************************************************\
@@ -200,7 +202,7 @@ class LogisticsSaveDialog : public LogisticsDialog
 
 		void	initDialog(mc2::czstring path, bool bCampaign);
 		void	updateCampaignMissionInfo();
-		void	setMission( mc2::czstring path );
+		void	setMission( mc2::czstring path, const mc2::campaign_preview::Plan* plan = nullptr );
 		void	readCampaignNameFromFile(mc2::czstring fileName, std::span<char> resultName );
 		bool	isCorrectVersionSaveGame( char *fileName );
 
