@@ -131,7 +131,8 @@ bool ensure_hdri(Island* s, uint64_t generation) {
     s->hdriReal = hdri.real;
     ctx.waitIdle("hdri_descriptors");
     update_set(s);
-    vlog("HDRI %s import: %dx%d fmt=%d mips=%u source_version=%llu (shared with water).", hdri.real ? "REAL" : "DUMMY", hdri.w, hdri.h, static_cast<int>(hdri.fmt), hdri.mips, static_cast<unsigned long long>(generation));
+    const auto resident = s->hdriTex.extent();   // after the residency's refusals: what the sky samples
+    vlog("HDRI %s import: authored %dx%d resident %ux%u fmt=%d mips=%u source_version=%llu (shared with water).", hdri.real ? "REAL" : "DUMMY", hdri.w, hdri.h, resident.first, resident.second, static_cast<int>(hdri.fmt), hdri.mips, static_cast<unsigned long long>(generation));
     return true;
 }
 
