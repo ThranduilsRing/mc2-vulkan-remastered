@@ -652,6 +652,8 @@ set(SOURCES
     "gui/logisticsscreen.cpp"
     "code/logisticsvariant.cpp"
     "code/logisticsvariant_stats.cpp"
+    "code/logistics_battle_value.cpp"
+    "code/battle_value.cpp"
     "code/mainmenu.cpp"
     "code/mechbayscreen.cpp"
     "code/mechbayscreen_update.cpp"

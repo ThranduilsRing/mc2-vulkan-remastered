@@ -92,6 +92,7 @@ LogisticsComponent::LogisticsComponent()
 	iconX = iconY = 0;
 	bAvailable = 0;
 	recycleTime = 0.f;
+	battleRating = 0.f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -145,8 +146,9 @@ std::expected<int, int> LogisticsComponent::init( char* dataLine )
 	// weight
 	weight = extractFloat( pLine );
 	damage = extractFloat( pLine );
-	// ignore battle rating
+	// battle rating (feeds the battle value calculator)
 	extractString( pLine, pBuffer, 1024 );
+	battleRating = static_cast<float>( atof( pBuffer ) );
 	// cost
 	cost = extractInt( pLine );
 

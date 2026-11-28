@@ -1,97 +1,106 @@
 """Regenerates the per-mission enemy strength table in code/difficulty_estimate.h from the stock mission and object data.
 
-usage: py -3 tools/difficulty_table.py <mc2srcdata root> [--write]
+usage: py -3 tools/difficulty_table.py <mc2srcdata root> <mc2_bv_calibration evaluator exe>
 
-Strength unit = C-bills: a mech is its chassis C-Bills plus every component C-Bills of the placed variant (the same sum the mech lab
-prices a variant with); a vehicle, turret or infantry part is its BattleRating times the median C-bills-per-BR of the stock mechs.
+Strength unit = battle value from the existing calculator (code/battle_value.cpp, data/defs/rules/battle_value.fit), evaluated by the
+mc2_bv_calibration exe so all BV arithmetic stays in C++: a part with a component list (mech or vehicle csv) is its placed variant's
+compute(); a part with only a BattleRating (turret, infantry, truck) is the vehicle profile's vehicleValue().
 Every Part of the mission whose TeamID is not the player's (0) counts, spawn groups and reinforcements included.
+Also prints the median BV per authored BattleRating of the stock mechs, the calibration of VehiclePerRating in the profile.
 """
+import csv
+import io
 import re
 import statistics
+import subprocess
 import sys
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / 'scripts'))
+import bv_calibration_report as bvr  # noqa: E402
+import console_child  # noqa: E402
 
-def mech_variants(csv_path):
-    rows = [r.split(',') for r in csv_path.read_text(encoding='latin1').replace('\r', '').split('\n')]
-    chassis = 0
-    for r in rows:
-        if len(r) > 4 and r[3] == 'ChassisC-Bills':
-            chassis = int(float(r[4] or 0))
-    variants, cur = [], None
-    for r in rows:
-        if r and r[0] == 'VariantID':
-            cur = {'cost': chassis, 'br': 0.0}
-            variants.append(cur)
-        elif cur is not None and r and re.match(r'Item\d+MasterId', r[0]) and len(r) > 12:
-            try:
-                cur['cost'] += int(float(r[12] or 0))
-                cur['br'] += float(r[11] or 0)
-            except ValueError:
-                pass
-    chassis_br = 0
+REPO = HERE.parent
+
+
+def variant_ratings(rows):
+    """Authored BattleRating per variant: chassis BR plus every item BR (column 11)."""
+    chassis_br = 0.0
     for r in rows:
         if len(r) > 4 and r[3] == 'ChassisBR':
             chassis_br = float(r[4] or 0)
-    for v in variants:
-        v['br'] += chassis_br
-    return variants
+    out = []
+    for r in rows:
+        if r and r[0] == 'VariantID':
+            out.append(0.0)
+        elif out and r and re.match(r'Item\d+MasterId', r[0]) and len(r) > 12:
+            try:
+                out[-1] += float(r[11] or 0)
+            except ValueError:
+                pass
+    return [chassis_br + x for x in out]
+
+
+def evaluate(evaluator, lines):
+    res = subprocess.run([str(evaluator), str(REPO / 'data/defs/rules/battle_value.fit')], input='\n'.join(lines) + '\n', text=True,
+                         capture_output=True, check=True, **console_child.child_kwargs(redirected=True))
+    return [int(x) for x in res.stdout.split()]
 
 
 def main():
-    root = Path(sys.argv[1])
-    ratios, mechs = [], {}
+    root, evaluator = Path(sys.argv[1]), Path(sys.argv[2]).resolve()
+    tables = {}
     for p in (root / 'objects').glob('*.csv'):
-        try:
-            vs = mech_variants(p)
-        except Exception:
-            continue
-        if vs:
-            mechs[p.stem.lower()] = vs
-            ratios += [v['cost'] / v['br'] for v in vs if v['br'] > 0 and v['cost'] > 0]
-    per_br = round(statistics.median(ratios))
-    out = {}
-    unresolved = {}
+        text = p.read_text(encoding='latin1').replace('\r', '')
+        tables[p.stem.lower()] = list(csv.reader(io.StringIO(text)))
+    data = list(bvr.variants(tables))
+    values = evaluate(evaluator, [bvr.wire(v) for v in data])
+    mechs = {}
+    for v, bv in zip(data, values):
+        mechs.setdefault(v['stem'], []).append(bv)
+    ratios = []
+    for stem, bvs in mechs.items():
+        for bv, br in zip(bvs, variant_ratings(tables[stem])):
+            if br > 0 and bv > 0:
+                ratios.append(bv / br)
+    print('// median BV per BattleRating', round(statistics.median(ratios), 3))
+    ratings, parts_by_mission = {}, {}
     for n in range(1, 25):
         txt = (root / 'missions' / f'mc2_{n:02d}.fit').read_text(encoding='latin1').replace('\r', '')
-        parts = re.split(r'\n\[Part\d+\]\n', txt)[1:]
-        total, units = 0, 0
-        for b in parts:
+        parts = []
+        for b in re.split(r'\n\[Part\d+\]\n', txt)[1:]:
             b = b.split('\n\n')[0]
             team = re.search(r'TeamID = (\d+)', b)
-            if not team or int(team.group(1)) == 0:
+            csv_name = re.search(r'CSVFile = "([^"]*)"', b)
+            if not team or int(team.group(1)) == 0 or not csv_name:
                 continue
-            csv = re.search(r'CSVFile = "([^"]*)"', b)
-            if not csv:
-                continue
-            name = csv.group(1).lower()
+            name = csv_name.group(1).lower()
             var = int(re.search(r'VariantNumber = (\d+)', b).group(1)) if 'VariantNumber' in b else 0
-            cost = None
             if name in mechs:
-                vs = mechs[name]
-                cost = vs[min(var, len(vs) - 1)]['cost']
-            else:
-                for cand in (name, name + 'ry', name + 'carrier', name.replace('carrier', 'c')):
-                    f = root / 'objects' / f'{cand}.fit'
-                    if f.exists():
-                        m = re.search(r'BattleRating\s*=\s*(\d+)', f.read_text(encoding='latin1'))
-                        if m:
-                            cost = int(m.group(1)) * per_br
-                        break
-            if cost is None:   # no object file for the name: a generic vehicle, 25 BR
-                unresolved[name] = unresolved.get(name, 0) + 1
-                cost = 25 * per_br
-            total += cost
-            units += 1
-        out[n] = (units, total)
-    print('// cost per BR', per_br)
-    for n, (u, t) in out.items():
-        print(f'    {{{u}, {t}}},  // mc2_{n:02d}')
-    if unresolved:
-        print('// unresolved (not counted):', dict(sorted(unresolved.items(), key=lambda kv: -kv[1])[:15]), file=sys.stderr)
+                parts.append(('mech', mechs[name][min(var, len(mechs[name]) - 1)]))
+                continue
+            rating = None
+            for cand in (name, name + 'ry', name + 'carrier', name.replace('carrier', 'c')):
+                f = root / 'objects' / f'{cand}.fit'
+                if f.exists():
+                    m = re.search(r'BattleRating\s*=\s*(\d+)', f.read_text(encoding='latin1'))
+                    rating = int(m.group(1)) if m else None
+                    break
+            if rating is None:
+                rating = 25   # no object file for the name: a generic vehicle
+            ratings.setdefault(rating, None)
+            parts.append(('rating', rating))
+        parts_by_mission[n] = parts
+    rated = sorted(ratings)
+    vehicle_bv = dict(zip(rated, evaluate(evaluator, [f'V {r}' for r in rated]))) if rated else {}
+    for n, parts in parts_by_mission.items():
+        total = sum(v if kind == 'mech' else vehicle_bv[v] for kind, v in parts)
+        print(f'    {{{len(parts)}, {total}}},  // mc2_{n:02d}')
     for name in ('madcat', 'timberwolf', 'bushwacker', 'werewolf', 'vulture', 'atlas'):
         if name in mechs:
-            print('// variant costs', name, [v['cost'] for v in mechs[name]], file=sys.stderr)
+            print('// variant BV', name, mechs[name], file=sys.stderr)
 
 
 main()
