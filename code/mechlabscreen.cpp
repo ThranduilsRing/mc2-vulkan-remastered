@@ -684,6 +684,12 @@ void MechLabScreen::update()
 		attributeMeter.update();
 
 
+	// STRIP ARMOR / MAX ARMOR / STRIP WEAPONS belong to the location view (owner 11-28 lab mockup); the classic diagram keeps the stock page.
+	for ( const char* key : { "game.mcl_mc.button.strip_armor_button", "game.mcl_mc.button.max_armor_button", "game.mcl_mc.button.strip_weapons_button" } )
+	{
+		setDefsElementVisible( key, locationViewActive() );
+		setDefsElementDisabled( key, !locationViewActive() );
+	}
 	if ( !MPlayer || !ChatWindow::instance()->pointInside(userInput->getMouseX(), userInput->getMouseY()) )
 		LogisticsScreen::update();
 
@@ -1568,6 +1574,29 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 
 			updateDiagram();
 
+			break;
+
+		case MB_MSG_STRIP_ARMOR:
+		case MB_MSG_MAX_ARMOR:
+		case MB_MSG_STRIP_WEAPONS:
+			if ( pVariant && locationViewActive() && !pDragComponent )
+			{
+				if ( who != MB_MSG_STRIP_WEAPONS && MPlayer )	// same rule as the armor steppers
+				{
+					showDropRefusal( "Armor editing disabled in multiplayer" );
+					break;
+				}
+				const long heatBefore = pVariant->getHeat();
+				const long armorBefore = pVariant->getArmor();
+				if ( who == MB_MSG_STRIP_ARMOR ) pVariant->stripArmor();
+				else if ( who == MB_MSG_MAX_ARMOR ) pVariant->fillArmor();
+				else pVariant->stripWeapons();
+				pSelectedComponent = nullptr;
+				selI = selJ = -1;
+				if ( heatBefore != pVariant->getHeat() ) { oldHeat = heatBefore; heatTime = .0001f; }
+				if ( armorBefore != pVariant->getArmor() ) { oldArmor = armorBefore; armorTime = .0001f; }
+				updateDiagram();
+			}
 			break;
 
 		case MB_MSG_MAINMENU:

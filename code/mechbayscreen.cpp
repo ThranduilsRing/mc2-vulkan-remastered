@@ -53,6 +53,12 @@ void MechBayScreen::init(FitIniFile* file)
 	if ( classicStyle )
 		loadDefsPageVariant( fitPath.c_str(), "_classic" );
 
+	// The legacy widgets ride on their page elements: the owner's 11-28 page moves them, the classic page keeps the stock rects.
+	static constexpr const char* kRectKeys[] = { "rect.mech_storage_box", "rect.outline_pixel_line",
+		"rect.for_mech_picture_right_bracket", "rect.component_info_box" };
+	for ( int i = 0; i < 4 && i < rectCount && !classicStyle; ++i )
+		placeOnDefsElement( rects[i], std::string( "game.mcl_mb_layout." ) + kRectKeys[i] );
+
 	// initialize the list box
 	mechListBox.init();
 	mechListBox.setHelpID( IDS_HELP_MECHSTORAGE );
@@ -116,9 +122,19 @@ void MechBayScreen::init(FitIniFile* file)
 	attributeMeters[0].init( file, "AttributeMeter0" );
 	attributeMeters[1].init( file, "AttributeMeter1" );
 	attributeMeters[2].init( file, "AttributeMeter2" );
+	static constexpr const char* kMeterKeys[] = { "game.mcl_mb_layout.meter.for_armor", "game.mcl_mb_layout.meter.for_speed",
+		"game.mcl_mb_layout.meter.for_jump_distance" };
+	for ( int i = 0; i < 3 && !classicStyle; ++i )
+	{
+		long mx = 0, my = 0, mw = 0, mh = 0;
+		if ( getDefsElementPageRect( kMeterKeys[i], mx, my, mw, mh ) )
+			attributeMeters[i].place( mx, my, mw, mh );
+	}
 
 
 	dropWeightMeter.init( file, "DropWeightMeter" );
+	if ( !classicStyle )
+		placeOnDefsElement( dropWeightMeter, "game.mcl_mb_layout.list.list" );	// the gauge arc art
 	// The difficulty line sits in the empty strip of the bottom bar between BACK and NEXT, in the style of an existing bay label.
 	difficultyText = textObjects[11];
 	const aButton* back = getButton( MB_MSG_PREV );

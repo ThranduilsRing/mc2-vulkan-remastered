@@ -133,6 +133,9 @@ class LogisticsScreen : public aObject
 	bool getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h);
 	// The page's twelve deployment slots (<pageKey>.image.dep_team_combo_item_1..12), page-local x,y,w,h.
 	bool getDefsDeploymentSlots(const char* pageKey, std::array<std::array<long,4>,12>& slots);
+	// Page-local rect of element `key`; placeOnDefsElement moves a legacy widget onto it, so a re-laid-out page carries it along.
+	bool getDefsElementPageRect(const std::string& key, long& x, long& y, long& w, long& h);
+	bool placeOnDefsElement(aObject& widget, const std::string& key);
 	void drawDefsRect(float x, float y, float w, float h, unsigned int color, bool filled);
 
 	// GuiSlider value (0..maxValue) — seed from prefs, read back the user's drag.

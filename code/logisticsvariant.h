@@ -224,6 +224,9 @@ protected:
 		mc2::armor::Allocation armorCapacity() const;
 		bool hasExplicitArmor() const { return chassis->armorEditable && layoutState.armorExplicit; }
 		bool stepArmor(int location, int delta);
+		bool stripArmor();		// every location to 0, plating returned
+		bool fillArmor();		// every location to its limit, buying plating while the payload allows
+		int stripWeapons();		// removes every weapon and equipment item (armor plating stays); returns the count
 		bool restoreLocationRecord(mc2pkg::LocationVariant record);
 		bool isLayoutGrandfathered() const { return locationRecord().grandfathered; }
 
