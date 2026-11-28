@@ -92,6 +92,25 @@ inline void solve(const Rig& rig, std::vector<glm::mat4>& pose, const float* leg
         if (planted) {
             target = (*planted)[side];
             target.y = std::clamp(target.y + lift, hip.y - reach, hip.y + reach);
+            // A foot over a dip lifts the contact plane away from the flat one the stance anchor was chosen on, and the
+            // leg may not reach it: the clamp below would then drag the foot along with the body. The foot stays
+            // planted and rides only as deep into the dip as the leg allows (back toward the flat plane); past that the
+            // foot hands over to the authored ankle (which the clip itself plants), over a third of a leg.
+            const float flatY = (*planted)[side].y;
+            const float planeXZLen = glm::length(glm::vec2(target.x - hip.x, target.z - hip.z));
+            const float deepest = std::sqrt(std::max(0.0f, reach * reach - planeXZLen * planeXZLen));
+            if (std::abs(target.y - hip.y) > deepest) {
+                const auto [low, high] = std::minmax(target.y, flatY);
+                target.y = std::clamp(hip.y + std::copysign(deepest, target.y - hip.y), low, high);
+            }
+            const float planeY = target.y - hip.y;
+            const float planeXZ = std::sqrt(std::max(0.0f, reach * reach - planeY * planeY));
+            const float excess = planeXZLen - planeXZ;
+            if (excess > 0.0f) {
+                const float t = std::clamp(excess / (0.3f * reach), 0.0f, 1.0f), blend = t * t * (3.0f - 2.0f * t);
+                target.x += (ankle.x - target.x) * blend;
+                target.z += (ankle.z - target.z) * blend;
+            }
         }
         const float dy = target.y - hip.y;
         const float maxXZ = std::sqrt(std::max(0.0f, reach * reach - dy * dy));
