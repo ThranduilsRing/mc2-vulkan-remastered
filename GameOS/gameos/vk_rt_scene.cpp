@@ -35,6 +35,7 @@
 #include "vk_gpu_profile.h"
 #include <tracy/Tracy.hpp>
 #include "vk_rt_acceleration.h"
+#include "vk_render_infra.h"   // headroom() for the prop build back-off
 #include "vk_rt_selftest.h"
 #include "vulkan_color_prop_island.h"
 #include "vulkan_context.h"
@@ -195,6 +196,8 @@ public:
     std::vector<GpuStaticPropInstance> instances;   // the registry snapshot the records point into
     std::vector<uint32_t> objectIds;                // per instance
     uint64_t propVbo = 0, propGen = kNone, propGenFailed = kNone;
+    uint64_t propNeedFailed = 0;                    // bytes the last refused prop build asked for: no retry until the budget has that much room
+    bool propBackoffLogged = false;
     uint64_t terrainKeyLive = kNone, terrainKeyFailed = kNone;
     std::vector<ProbePoint> terrainProbe;
     uint32_t tlasInstances = 0, tlasProps = 0, dropped = 0;
@@ -1114,6 +1117,11 @@ static void updatePropsNow(uint64_t propVbo) {
         if (!s.frameCmd) probeMaterials(*ctx, s);   // frame builds must be submitted before a blocking diagnostic trace
         return;
     }
+    // After a refusal, a registry change alone does not rebuild every BLAS (a hitch per change): wait for the room the refused build needed.
+    if (s.propNeedFailed != 0 && mc2vk::infra::headroom() < s.propNeedFailed) {
+        s.propGenFailed = gen;
+        return;
+    }
     Mc2ShadowGeomFeed feed{};
     const void* vboCpu = nullptr;
     const void* iboCpu = nullptr;
@@ -1308,6 +1316,21 @@ static void updatePropsNow(uint64_t propVbo) {
         newUv.insert(newUv.end(), indices.begin(), indices.end());
     }
     const auto& uv = indices.empty() ? s.uvIndices : newUv;
+    // Headroom before any BLAS: the rebased IBO, the grown uv index and AS storage plus scratch (estimated at 64 bytes per triangle).
+    const uint64_t need = indices.size() * 4ull + newUv.size() * 4ull + indices.size() / 3 * 64ull;
+    auto refuse = [&](std::string_view why) {
+        s.propNeedFailed = need;
+        s.propGenFailed = gen;
+        if (!s.propBackoffLogged) {
+            s.propBackoffLogged = true;
+            MC2_EVENT(Vk, "VK_RT_SCENE", 1, "prop build refused ({}) need={} headroom={} physical_budget={} types={}; retried only once the budget has room",
+                      why, need, mc2vk::infra::headroom(), mc2vk::infra::physicalBudget(), types.size());
+        }
+    };
+    if (need > mc2vk::infra::headroom()) {
+        refuse("headroom");
+        return;
+    }
     OwnedBuffer ib;
     std::vector<AccelStructure> built;
     BuildStats st;
@@ -1345,7 +1368,7 @@ static void updatePropsNow(uint64_t propVbo) {
         std::swap(s.objectIds, ids);
         for (auto& [ty, a] : added)
             if (a) ctx->retire(std::move(a));
-        s.propGenFailed = gen;
+        refuse("build");
         MC2_EVENT(Vk, "VK_RT_SCENE", 1, "FAIL prop build gen={} types={} instances={} stage={} why={}; keeping the last snapshot", gen, types.size(), inst.size(), g_failStage, g_failWhy);
         return;
     }
@@ -1376,6 +1399,7 @@ static void updatePropsNow(uint64_t propVbo) {
     for (uint32_t ty : types) s.propTried[ty] = 1;
     s.propGen = gen;
     s.propGenFailed = kNone;
+    s.propNeedFailed = 0;
     s.tlasInstances = count;
     s.tlasProps = props;
     s.dropped = dropped;
@@ -1439,6 +1463,8 @@ void invalidateProps() {
     s.objectIds.clear();
     s.propVbo = 0;
     s.propGen = s.propGenFailed = kNone;
+    s.propNeedFailed = 0;
+    s.propBackoffLogged = false;
     s.tlasInstances = s.tlasProps = s.dropped = 0;
     s.probed = false;
     // The material table references the prop rows: it goes with the TLAS.

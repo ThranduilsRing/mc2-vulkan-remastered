@@ -124,6 +124,12 @@ void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances,
     if (any && resort) std::sort(instances.begin(), instances.end(), [](const GpuStaticPropInstance& a, const GpuStaticPropInstance& b) { return a.typeID < b.typeID; });
 }
 
+void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instances) {
+    if (s_lodMembers.empty()) return;
+    for (GpuStaticPropInstance& inst : instances)
+        if (s_lodMembers.contains(inst.typeID)) inst.typeID = s_lodMembers.at(inst.typeID).shadowType;
+}
+
 int mc2_static_prop_lod_skips_late(uint32_t typeID) {
     if (!s_lodMembers.contains(typeID)) return 0;
     const PropLodMember& m = s_lodMembers.at(typeID);
