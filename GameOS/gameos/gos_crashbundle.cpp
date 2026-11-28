@@ -42,7 +42,7 @@ void crashbundle_content_image(std::string_view, const void*, size_t) {}
 void crashbundle_mod(std::string_view, int) {}
 void crashbundle_save_point(std::string_view, std::string_view) {}
 extern "C" void crashbundle_device_lost(void) {}
-extern "C" void crashbundle_note_vk(const char*, const char*) {}
+void crashbundle_note_vk(std::string_view, std::string_view) {}
 void crashbundle_fatal(std::string_view) {}
 void crashbundle_session_open() {}
 void crashbundle_session_close() {}
@@ -317,12 +317,11 @@ static void flush_vk_state()
     } catch (...) {}
 }
 
-extern "C" void crashbundle_note_vk(const char* key, const char* value)
+void crashbundle_note_vk(std::string_view key, std::string_view value)
 {
-    if (!key || !value) return;
     std::lock_guard<std::mutex> lock(g_vkStateMutex);
     try {
-        if (!mc2::crash::setVkState(g_vkState, key, std::string_view(value).substr(0, 200))) return;
+        if (!mc2::crash::setVkState(g_vkState, key, value.substr(0, 200))) return;
         const std::string text = mc2::crash::formatVkState(g_vkState);
         const size_t n = (std::min)(text.size(), sizeof g_vkStateText - 1);
         memcpy(g_vkStateText, text.data(), n);

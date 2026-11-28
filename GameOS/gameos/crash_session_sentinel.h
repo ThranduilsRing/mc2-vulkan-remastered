@@ -57,7 +57,7 @@ struct VkLastState {
 };
 
 inline std::string formatVkState(const VkLastState& v) {
-    auto f = [](const std::string& s) { return s.empty() ? std::string("none") : s; };
+    auto f = [](std::string_view s) { return s.empty() ? std::string("none") : std::string(s); };
     return "present=" + f(v.present) + "\nalloc=" + f(v.alloc) + "\ndevice=" + f(v.device) + "\n";
 }
 
