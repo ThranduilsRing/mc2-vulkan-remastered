@@ -14,6 +14,15 @@ inline float zoomElevationTarget(float target, float bound, float amount, float 
     return target + (bound - target) * fraction;
 }
 
+// Eye lift over the terrain floor for a given clearance (eye height minus floor): zero at and above
+// the band, -clearance below -band, matching slopes at both edges so a zoom that sweeps the eye
+// across the floor changes eye height and pitch continuously.
+inline float floorLift(float clearance, float band) {
+    return clearance >= band ? 0.0f
+        : clearance <= -band ? -clearance
+        : (band - clearance) * (band - clearance) / (4.0f * band);
+}
+
 // The far-zoom scale approaches zero; a stalled frame must not fling the camera.
 inline float panStep(float increment, float scale, float dt, float baseFrameLength) {
     return increment / std::max(scale, 0.1f) * std::clamp(dt, 0.0f, 0.05f) / baseFrameLength;
