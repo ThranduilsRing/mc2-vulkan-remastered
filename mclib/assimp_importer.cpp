@@ -1641,8 +1641,8 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
             auto& draw = entry.actors[destination];
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
             if (draw.presentTravel)
-                if (const auto curve = entry.distanceCurves.find(draw.activeClip); curve != entry.distanceCurves.end())
-                    draw.clipTimeSec = curve->second.advanceWorld(draw.previousTickClipTimeSec,
+                if (const auto found = entry.distanceCurves.find(draw.activeClip); found != entry.distanceCurves.end())
+                    draw.clipTimeSec = std::get<1>(*found).advanceWorld(draw.previousTickClipTimeSec,
                         draw.presentAlpha * draw.travelStep, entry.scale);
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
@@ -1917,11 +1917,13 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
         // Forward gestures play the pack's forward clip nearest the gesture's declared speed (mc2clip::nearestForwardClip).
         if (motion.gestureId == mc2clip::kGestureWalk || motion.gestureId == mc2clip::kGestureRun)
             want.clip = mc2clip::nearestForwardClip(want.clip, motion.gestureSpeed, [&](std::string_view clip) {
-                const auto curve = e.distanceCurves.find(std::string(clip));
-                if (curve != e.distanceCurves.end() && curve->second.valid())
-                    return curve->second.distance.back() / curve->second.duration * e.scale;
+                const auto found = e.distanceCurves.find(std::string(clip));
+                if (found != e.distanceCurves.end() && std::get<1>(*found).valid()) {
+                    const auto& curve = std::get<1>(*found);
+                    return curve.distance.back() / curve.duration * e.scale;
+                }
                 const auto stride = e.strideSpeed.find(std::string(clip));
-                return stride != e.strideSpeed.end() ? stride->second : 0.0f;
+                return stride != e.strideSpeed.end() ? std::get<1>(*stride) : 0.0f;
             }).data();
         auto adopt = [&](const mc2clip::Choice& c, bool restart) {
             if (auto nd = clipDurationSec(e.scene, c.clip)) {
@@ -1941,7 +1943,7 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
                         const auto& m = bones[std::max(bone, 0)].m;
                         feet[side] = glm::vec3(m[3], m[7], m[11]);
                     }
-                    const float phase = solved ? mc2ground::adoptionPhase(plant->second, feet) : -1.0f;
+                    const float phase = solved ? mc2ground::adoptionPhase(std::get<1>(*plant), feet) : -1.0f;
                     if (phase >= 0.0f) entry = phase * *nd;
                 }
                 mc2skel::BeginActorClipFade(*e.plan, s);
