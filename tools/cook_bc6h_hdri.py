@@ -353,6 +353,7 @@ def cook(exr_path, ktx2_path, ktx_exe, texconv_exe):
             sys.exit(1)
 
     write_sun_metadata(ktx2_path, sun_azimuth)
+    add_mips(ktx2_path, texconv_exe)
     out_bytes = os.path.getsize(ktx2_path)
     cook_elapsed = time.perf_counter() - cook_start
     print(
@@ -363,7 +364,78 @@ def cook(exr_path, ktx2_path, ktx_exe, texconv_exe):
     )
 
 
+def add_mips(ktx2_path, texconv_exe, out_path=None):
+    """Rewrite a single-level BC6H KTX2 with its full mip chain (level 0 bytes kept; levels 1.. come from texconv)."""
+    with open(ktx2_path, 'rb') as f:
+        src = f.read()
+    fmt = struct.unpack_from('<I', src, 12)[0]
+    w, h = struct.unpack_from('<II', src, 20)
+    levels_in = struct.unpack_from('<I', src, 40)[0]
+    if fmt != VK_FORMAT_BC6H_UFLOAT_BLOCK or struct.unpack_from('<I', src, 44)[0] != 0:
+        raise SystemExit(f"{ktx2_path}: not an unsupercompressed BC6H UFLOAT KTX2")
+    if levels_in != 1:
+        print(f"{ktx2_path}: already has {levels_in} levels")
+        return
+    l0_off, l0_len = struct.unpack_from('<QQ', src, 80)
+    base = src[l0_off:l0_off + l0_len]
+    dfd_off, dfd_len, kvd_off, kvd_len = struct.unpack_from('<IIII', src, 48)
+    dds_hdr = bytearray(148)
+    dds_hdr[0:4] = b'DDS '
+    struct.pack_into('<IIIII', dds_hdr, 4, 124, 0x1007 | 0x20000 | 0x80000, h, w, l0_len)
+    struct.pack_into('<I', dds_hdr, 28, 1)
+    struct.pack_into('<II', dds_hdr, 76, 32, 4)
+    dds_hdr[84:88] = b'DX10'
+    struct.pack_into('<I', dds_hdr, 108, 0x1000)
+    struct.pack_into('<IIIII', dds_hdr, 128, 95, 3, 0, 1, 0)
+    with tempfile.TemporaryDirectory() as tmp:
+        dds_in = os.path.join(tmp, 'in.dds')
+        with open(dds_in, 'wb') as f:
+            f.write(dds_hdr + base)
+        out_dir = os.path.join(tmp, 'out')
+        os.mkdir(out_dir)
+        r = subprocess.run([texconv_exe, '-f', 'BC6H_UF16', '-m', '0', '-y', '-o', out_dir, dds_in],
+                           capture_output=True, text=True, env=dict(os.environ, OMP_NUM_THREADS="1"),
+                           **console_child.child_kwargs(redirected=True))
+        if r.returncode != 0:
+            raise SystemExit(f"texconv mip chain failed rc={r.returncode}: {r.stdout}{r.stderr}")
+        with open(os.path.join(out_dir, 'in.dds'), 'rb') as f:
+            dds = f.read()
+    n = struct.unpack_from('<I', dds, 28)[0]
+    sizes, lw, lh = [], w, h
+    for _ in range(n):
+        sizes.append(((lw + 3) // 4) * ((lh + 3) // 4) * 16)
+        lw, lh = max(1, lw // 2), max(1, lh // 2)
+    if sum(sizes) != len(dds) - 148 or sizes[0] != l0_len:
+        raise SystemExit(f"unexpected texconv chain: {n} mips, {len(dds) - 148} bytes vs {sum(sizes)}")
+    chain, at = [base], 148 + sizes[0]
+    for s in sizes[1:]:
+        chain.append(dds[at:at + s])
+        at += s
+    dfd, kvd = src[dfd_off:dfd_off + dfd_len], src[kvd_off:kvd_off + kvd_len]
+    new_dfd = 80 + 24 * n
+    new_kvd = new_dfd + dfd_len
+    payload = (new_kvd + kvd_len + 15) & ~15
+    offsets, at = [0] * n, payload  # KTX2 stores the smallest level first
+    for i in range(n - 1, -1, -1):
+        offsets[i] = at
+        at += sizes[i]
+    out = bytearray(src[:80])
+    struct.pack_into('<I', out, 40, n)
+    struct.pack_into('<IIII', out, 48, new_dfd, dfd_len, new_kvd, kvd_len)
+    for i in range(n):
+        out += struct.pack('<QQQ', offsets[i], sizes[i], sizes[i])
+    out += dfd + kvd + bytes(payload - (new_kvd + kvd_len))
+    for i in range(n - 1, -1, -1):
+        out += chain[i]
+    with open(out_path or ktx2_path, 'wb') as f:
+        f.write(out)
+    print(f"[cook_bc6h] {ktx2_path}: {n} mips, {len(out) / (1024 * 1024):.1f} MB")
+
+
 def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == '--add-mips':
+        add_mips(sys.argv[2], DEFAULT_TEXCONV_EXE, sys.argv[3] if len(sys.argv) > 3 else None)
+        return
     if len(sys.argv) < 3:
         print(f"Usage: {sys.argv[0]} <input.exr> <output.ktx2> [ktx.exe [texconv.exe]]",
               file=sys.stderr)

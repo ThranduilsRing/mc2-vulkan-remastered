@@ -9,7 +9,14 @@
 #include <volk.h>
 
 #include "gos_hdri.h"
+#include "gameos.hpp"
+#include "vulkan_context.h"
+#include "vk_texture_residency.h"
 #include "Gates/render_options.h"
+
+#include <algorithm>
+#include <functional>
+#include <memory>
 
 #include <cstdint>
 #include <utility>
@@ -20,7 +27,7 @@ namespace mc2vk {
 // The image of the current HDRI, or false with `reason` set: no HDRI, a malformed copy (sizes that do not match the format or
 // the mip chain), or a BC6H image on a device without BC support. `generation` is the copy's load generation (0 when false).
 inline bool hdriFromCpu(VkPhysicalDevice phys, VkFormat& fmt, std::vector<std::vector<unsigned char>>& levels,
-                        std::vector<std::pair<int, int>>& dims, uint64_t& generation, const char*& reason) {
+                        std::vector<std::pair<int, int>>& dims, uint64_t& generation, const char*& reason, bool copy = true) {
     levels.clear();
     dims.clear();
     generation = 0;
@@ -39,8 +46,11 @@ inline bool hdriFromCpu(VkPhysicalDevice phys, VkFormat& fmt, std::vector<std::v
         }
         fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
     } else {
-        const size_t blocks = static_cast<size_t>((w0 + 3) / 4) * static_cast<size_t>((h0 + 3) / 4);
-        if (img->levels.size() != 1 || img->levels[0].size() != blocks * 16) { reason = "BC6H mip 0 size mismatch"; return false; }
+        for (size_t i = 0; i < img->levels.size(); ++i) {
+            const int lw = (w0 >> i) > 0 ? (w0 >> i) : 1, lh = (h0 >> i) > 0 ? (h0 >> i) : 1;
+            const size_t blocks = static_cast<size_t>((lw + 3) / 4) * static_cast<size_t>((lh + 3) / 4);
+            if (img->dims[i].first != lw || img->dims[i].second != lh || img->levels[i].size() != blocks * 16) { reason = "BC6H level does not match the mip chain"; return false; }
+        }
         VkPhysicalDeviceFeatures feats{};
         vkGetPhysicalDeviceFeatures(phys, &feats);
         if (!feats.textureCompressionBC) { reason = "device lacks textureCompressionBC"; return false; }
@@ -57,7 +67,7 @@ inline bool hdriFromCpu(VkPhysicalDevice phys, VkFormat& fmt, std::vector<std::v
             ++first;
         }
     }
-    for (size_t i = first; i < img->levels.size(); ++i) levels.emplace_back(img->levels[i].begin(), img->levels[i].end());
+    if (copy) for (size_t i = first; i < img->levels.size(); ++i) levels.emplace_back(img->levels[i].begin(), img->levels[i].end());
     dims.assign(img->dims.begin() + first, img->dims.end());
     generation = img->generation;
     return true;
@@ -67,6 +77,48 @@ inline bool hdriFromCpu(VkPhysicalDevice phys, VkFormat& fmt, std::vector<std::v
 inline uint64_t hdriCpuGeneration() {
     const HdriCpuImage* img = gos_GetHdriCpuImage();
     return img ? img->generation : 0;
+}
+
+// Sky and water sample the HDRI through this sampler: anisotropic so the equirect's stretched footprints near the horizon and poles stay sharp.
+inline void hdriSamplerAniso(VkSamplerCreateInfo& sci) {
+    auto& ctx = getOrCreateEngineVulkanContext();
+    if (!mc2vk::profile::featureEnabled(ctx.profile(), "samplerAnisotropy")) return;
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+    sci.anisotropyEnable = VK_TRUE;
+    sci.maxAnisotropy = (std::min)(16.0f, props.limits.maxSamplerAnisotropy);
+}
+
+// ONE resident HDRI image per load generation for the sky island and the water island (each held its own copy: 128 MiB twice at 16K BC6H).
+// The residency dedupes on the key, so the first caller builds the bytes and the second gets the same texture; the image is freed when both
+// islands drop their refs (a new generation, or island teardown).
+struct SharedHdri { ResidentTextureRef texture; VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT; int w = 1, h = 1; uint32_t mips = 1; bool real = false; };
+inline SharedHdri acquireSharedHdri(VkPhysicalDevice phys, uint64_t generation, const char** failReason = nullptr) {
+    SharedHdri out;
+    std::vector<std::vector<unsigned char>> none;
+    std::vector<std::pair<int, int>> dims;
+    uint64_t got = 0;
+    const char* reason = "";
+    if (generation != 0 && hdriFromCpu(phys, out.fmt, none, dims, got, reason, false)) {
+        out.real = true; out.w = dims[0].first; out.h = dims[0].second; out.mips = static_cast<uint32_t>(dims.size());
+    } else if (generation != 0 && failReason) *failReason = reason;
+    if (!out.real) { out.fmt = VK_FORMAT_R16G16B16A16_SFLOAT; out.w = out.h = 1; out.mips = 1; }
+    RenderCore::TextureKey key;
+    key.source = RenderCore::makeTextureSourceId("hdri-cpu", out.real ? "shared" : "dummy", out.real ? got : 0);
+    key.format = static_cast<uint32_t>(out.fmt); key.hints = gosHint_MipmapFilter0;
+    const VkFormat fmt = out.fmt; const bool real = out.real; const int w = out.w, h = out.h; const uint32_t mips = out.mips;
+    out.texture = getOrCreateEngineVulkanContext().textures().acquireLazy(key, [=]() -> std::shared_ptr<const RenderCore::KtxImage> {
+        auto image = std::make_shared<RenderCore::KtxImage>();
+        image->width = w; image->height = h; image->vkFormat = static_cast<uint32_t>(fmt); image->mipCount = static_cast<int>(mips);
+        image->isCompressed = fmt == VK_FORMAT_BC6H_UFLOAT_BLOCK || fmt == VK_FORMAT_BC6H_SFLOAT_BLOCK;
+        image->blockSizeBytes = image->isCompressed ? 16u : 0u;
+        if (!real) { image->mipByteOffsets.push_back(0); image->pixels.assign(8, 0); return image; }
+        std::vector<std::vector<unsigned char>> levels; std::vector<std::pair<int, int>> d; VkFormat f; uint64_t g; const char* r = "";
+        if (!hdriFromCpu(phys, f, levels, d, g, r)) return nullptr;
+        for (auto& level : levels) { image->mipByteOffsets.push_back(image->pixels.size()); image->pixels.insert(image->pixels.end(), level.begin(), level.end()); }
+        return image;
+    }, {static_cast<uint32_t>(w), static_cast<uint32_t>(h), static_cast<uint32_t>(w), static_cast<uint32_t>(h)});
+    return out;
 }
 
 }  // namespace mc2vk

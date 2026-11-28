@@ -299,8 +299,14 @@ bool decodeHdriSnapshot(HdriDecodeInput input, float* outSunAzGL, bool* outSunVa
                 buildRgba16fChain(*outCpu, rgba.data(), nw, nh);
             } else {
                 outCpu->format = img.vkFormat == 144 ? HdriCpuImage::Format::Bc6hSfloat : HdriCpuImage::Format::Bc6hUfloat;
-                outCpu->levels.emplace_back(img.pixels.begin(), img.pixels.begin() + static_cast<std::ptrdiff_t>(count));
-                outCpu->dims.emplace_back(img.width, img.height);
+                // Every authored level: a single-level 16K sky sampled at 1:4..1:8 minification aliases and shimmers.
+                const size_t levelCount = std::max<size_t>(1, std::min<size_t>(img.mipByteOffsets.size(), static_cast<size_t>(std::max(1, img.mipCount))));
+                for (size_t i = 0; i < levelCount; ++i) {
+                    const size_t begin = i < img.mipByteOffsets.size() ? static_cast<size_t>(img.mipByteOffsets[i]) : 0;
+                    const size_t end = i + 1 < levelCount ? static_cast<size_t>(img.mipByteOffsets[i + 1]) : img.pixels.size();
+                    outCpu->levels.emplace_back(img.pixels.begin() + static_cast<std::ptrdiff_t>(begin), img.pixels.begin() + static_cast<std::ptrdiff_t>(end));
+                    outCpu->dims.emplace_back(std::max(1, img.width >> i), std::max(1, img.height >> i));
+                }
             }
             if (outSunAzGL && img.hasSunMetadata) {
                 if (img.sunAzimuth) {
