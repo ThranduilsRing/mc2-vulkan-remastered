@@ -118,6 +118,19 @@ inline constexpr Rule kRules[] = {
 // The AI rule value as button text ("Stock", "Magic Enhanced", "TechBrain: Veteran" ...).
 inline std::string_view aiLabel(long ai) { return detail::kAiLabels[ai < 0 ? 0 : ai > 5 ? 5 : ai]; }
 
+// The Game Rules dialog shows the AI as three boxes (Stock | Magic | TechBrain) plus a TechBrain level drop-down. The stored value (options.cfg
+// GameRulesAI, the [GameRules] save block) stays the single number above: 0 Stock, 1 Magic, 2..5 TechBrain level 0..3. These map both ways.
+enum class AiMode { Stock, Magic, TechBrain };
+inline constexpr long kTechBrainFirst = 2, kTechBrainLevels = 4;
+inline constexpr std::string_view kTechBrainLevelLabels[kTechBrainLevels] = {"Stock Enhanced", "Veteran", "Elite", "Legend"};
+inline AiMode aiMode(long ai) { return ai <= 0 ? AiMode::Stock : ai == 1 ? AiMode::Magic : AiMode::TechBrain; }
+inline long aiTechLevel(long ai) { return ai < kTechBrainFirst ? 0 : ai > kTechBrainFirst + kTechBrainLevels - 1 ? kTechBrainLevels - 1 : ai - kTechBrainFirst; }
+inline long aiFromChoice(AiMode mode, long techLevel) {
+    if (mode == AiMode::Stock) return 0;
+    if (mode == AiMode::Magic) return 1;
+    return kTechBrainFirst + (techLevel < 0 ? 0 : techLevel > kTechBrainLevels - 1 ? kTechBrainLevels - 1 : techLevel);
+}
+
 inline constexpr std::size_t kRuleCount = sizeof(kRules) / sizeof(kRules[0]);
 
 namespace detail {
