@@ -199,6 +199,37 @@ inline void migrateLegacySettings(nlohmann::json& settings, std::string& cfg) {
     }
 }
 
+// The settings file is the game's own saved choices (last_*, tex_pack_mod), not an environment block. The old external
+// launcher also left MC2_* gate keys and dead option names in it; they are dropped once. What the player actually chose
+// survives: the cheat gates become their UI add-ons (GameRulesMods in options.cfg) and MC2_FPS_CAP becomes FrameRateLimit.
+inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg) {
+    static constexpr std::pair<const char*, const char*> kCheats[] = {{"MC2_CHEAT_INFINITE_MONEY", "@infinite-money"},
+        {"MC2_CHEAT_SALVAGE_ALL", "@salvage-all"}, {"MC2_PURCHASE_ALL", "@purchase-all"}, {"MC2_JUMPJETS_ALL", "@jumpjets-all"}};
+    const auto on = [&](const char* key) {
+        const auto it = settings.find(key);
+        return it != settings.end() && it->is_string() && !it->get<std::string>().empty() && it->get<std::string>() != "0";
+    };
+    std::string missing;
+    for (const auto& [gate, addon] : kCheats)
+        if (on(gate) && cfg.find(addon) == std::string::npos) missing += std::string(",") + addon;
+    if (!missing.empty()) {
+        const auto key = cfg.find("GameRulesMods");
+        const auto open = key == std::string::npos ? key : cfg.find('"', key);
+        const auto close = open == std::string::npos ? open : cfg.find('"', open + 1);
+        if (close != std::string::npos) cfg.insert(close, close == open + 1 ? missing.substr(1) : missing);
+    }
+    if (const auto it = settings.find("MC2_FPS_CAP"); it != settings.end() && it->is_string()) {
+        const std::string cap = it->get<std::string>();
+        constexpr const char* caps[] = {"", "60", "120", "144", "165", "240"};
+        for (int i = 1; i < 6; ++i)
+            if (cap == caps[i]) cfg = mc2::options::cfg::set(std::move(cfg), *mc2::options::find("FrameRateLimit"), std::to_string(i));
+    }
+    for (auto it = settings.begin(); it != settings.end();) {
+        if (it.key().starts_with("MC2_") || it.key() == "ShadowCSM" || it.key() == "ShadowBoundedNearFit") it = settings.erase(it);
+        else ++it;
+    }
+}
+
 // ---- New Campaign menu: every installed campaign, stock + each mod (owner 11-23). ----
 // A list entry's hidden text is the plain FIT name for a campaign the running content already serves, and "<mod>::<fit>"
 // for one that needs a different mod layer ("::campaign" = stock with NO mod layer): picking it relaunches the game into that mod.
