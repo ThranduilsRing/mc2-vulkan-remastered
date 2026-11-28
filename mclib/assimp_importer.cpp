@@ -1640,6 +1640,10 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
             entry.actors[destination] = foundState;
             auto& draw = entry.actors[destination];
             static_cast<mc2::sim::ImportedAnimState&>(draw) = presentation;
+            if (draw.presentTravel)
+                if (const auto curve = entry.distanceCurves.find(draw.activeClip); curve != entry.distanceCurves.end())
+                    draw.clipTimeSec = curve->second.advanceWorld(draw.previousTickClipTimeSec,
+                        draw.presentAlpha * draw.travelStep, entry.scale);
             auto twist = entry.torsoTwist;
             twist.degrees = torsoYawDeg;
             if (mc2skel::EvaluateActorClipGpuBones(*entry.plan, draw, draw.lastGlobals, &twist)) {
@@ -1995,7 +1999,11 @@ bool sampleActorClip(const ImportedAnimEntry& e, ActorAnimState& s, float dt,
             time = curve.advanceWorld(time, speed * dt, e.scale);
             rate = 0;
         };
-        if (s.locomotion) matchDistance(s.activeClip, s.clipTimeSec, s.playRate);
+        s.travelStep = 0.0f;
+        if (s.locomotion) {
+            matchDistance(s.activeClip, s.clipTimeSec, s.playRate);
+            if (e.distanceCurves.contains(s.activeClip) && e.scale > 0) s.travelStep = speed * dt;
+        }
         if (!adopted) matchDistance(s.previousClip, s.previousClipTimeSec, s.previousPlayRate);
     }
     const bool holdAtEnd = (preview || e.pinnedClip.empty()) && s.mode == mc2clip::Mode::Once;

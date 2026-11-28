@@ -1195,6 +1195,23 @@ TEST_CASE("clip state: leg roles resolve to the skin bones that carry their rig 
     CHECK(mc2skel::carryingBones(*bt, "j_LThigh").below == std::vector<int>{1, 2, 3});
 }
 
+TEST_CASE("clip state: a drawn locomotion clock follows the blended travel, not the blended clip time") {
+    // Travel is not linear in clip time (a foot decelerating into toe-off covers little ground per second).
+    DistanceCurve curve;
+    curve.duration = 1.0f; curve.distance = {0.0f, 1.0f, 2.0f, 2.2f, 2.4f};
+    mc2::sim::ImportedAnimState previous;
+    previous.activeClip = "run"; previous.locomotion = true; previous.durationSec = 1; previous.clipTimeSec = 0.5f;
+    auto current = previous;
+    current.travelStep = 0.8f;
+    current.clipTimeSec = curve.advance(previous.clipTimeSec, current.travelStep);
+    auto draw = current;
+    mc2::sim::presentImportedAnimation(previous, draw, 0.5f);
+    REQUIRE(draw.presentTravel);
+    const float timeAt = curve.advance(draw.previousTickClipTimeSec, draw.presentAlpha * draw.travelStep);
+    CHECK(curve.advance(timeAt, 0.4f) == doctest::Approx(current.clipTimeSec));   // half the travel, then the other half
+    CHECK(timeAt != doctest::Approx(0.5f * (previous.clipTimeSec + current.clipTimeSec)).epsilon(0.01));
+}
+
 TEST_CASE("clip state: presentation clocks follow root alpha without changing simulation") {
     mc2::sim::ImportedAnimState previous;
     previous.activeClip = "walk"; previous.durationSec = 1; previous.playRate = 2;
