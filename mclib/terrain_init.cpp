@@ -562,6 +562,8 @@ void Terrain::lodShorelineMask() {
 				const std::string stemStr = std::filesystem::path(nm).stem().string();
 				const char* stem = stemStr.c_str();
 				mc2::fmt::to_buf(slPath, "data/missions/{}.beauty/shoreline_mask.png", mc2::fmt::safe(stem));
+				if (const auto modPath = LookupModAbsolutePath(slPath))
+					mc2::fmt::to_buf(slPath, "{}", mc2::fmt::safe(modPath));
 			}
 			FILE* sf = fopen(slPath, "rb");
 			if (!sf)
@@ -678,6 +680,8 @@ float shoreFieldHalfToFloat(uint16_t h) {
 bool loadShoreField(mc2::czstring stem, int mapSide, std::vector<float>& out, int& side) {
 	char path[600];
 	mc2::fmt::to_buf(path, "data/missions/{}.beauty/shore_field.r16f", mc2::fmt::safe(stem));
+	if (const auto modPath = LookupModAbsolutePath(path))
+		mc2::fmt::to_buf(path, "{}", mc2::fmt::safe(modPath));
 	FILE* f = fopen(path, "rb");  // path-audit: loose-only
 	if (!f) return false;
 	// Header: "SHF1", uint32 side, float32 water elevation, uint32 reserved; then side*side float16
@@ -763,6 +767,8 @@ void Terrain::lodWaterShore() {
 					return;
 				}
 				mc2::fmt::to_buf(wsPath, "data/missions/{}.beauty/visual_height_4x.r32", mc2::fmt::safe(stem));
+				if (const auto modPath = LookupModAbsolutePath(wsPath))
+					mc2::fmt::to_buf(wsPath, "{}", mc2::fmt::safe(modPath));
 			}
 			FILE* wf = fopen(wsPath, "rb");  // path-audit: loose-only
 			if (!wf)
