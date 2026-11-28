@@ -64,7 +64,7 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 	 
 	float curArc = 180.f;
 	float curX = 50.f * cos( DEGREES_TO_RADS * curArc );
-	float curY = 50.f * kWeightGroupK * sin( DEGREES_TO_RADS * curArc );
+	float curY = 50.f * ( classicStyle ? 1.f : kWeightGroupK ) * sin( DEGREES_TO_RADS * curArc );
 	for (int i= 0; i < numberOfBars + numRemoveBars; i++ )
 	{
 
@@ -73,7 +73,7 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 
 		curArc += 9.f;
 		curX = 50.f * cos( DEGREES_TO_RADS * curArc );
-		curY = 50.f * kWeightGroupK * sin( DEGREES_TO_RADS * curArc );
+		curY = 50.f * ( classicStyle ? 1.f : kWeightGroupK ) * sin( DEGREES_TO_RADS * curArc );
 
 		v[2].x = curX + weightCenterX + xOffset;
 		v[2].y = curY + weightCenterY + yOffset;
@@ -112,6 +112,25 @@ void MechBayScreen::updateDifficulty()
 
 void MechBayScreen::update()
 {
+	if ( styleReloadPending )
+		reloadStyle();
+	if ( !rulesOpen && !pDragMech && userInput->isLeftClick() &&
+		mc2::logistics_blank::kBayToggle.contains( static_cast<float>( userInput->getMouseX() ), static_cast<float>( userInput->getMouseY() ) ) )
+	{
+		const bool wantRedesigned = userInput->getMouseX() < mc2::logistics_blank::kBayToggle.x + mc2::logistics_blank::kBayToggle.w * .5f;
+		if ( wantRedesigned == classicStyle )
+		{
+			const auto previous = prefs.render;
+			prefs.render.mechLabLocations = wantRedesigned;
+			if ( !prefs.save() )
+				prefs.render = previous;
+			auto options = mc2::options::current();
+			options.mechLabLocations = wantRedesigned;
+			mc2::options::publish( options );
+			styleReloadPending = true;
+			return;
+		}
+	}
 	updateDifficulty();
 	if ( rulesOpen )
 	{

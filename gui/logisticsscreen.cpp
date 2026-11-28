@@ -336,6 +336,26 @@ bool LogisticsScreen::tryInitDefsOnly(const char* legacyFitPath)
 	return true;
 }
 
+bool LogisticsScreen::loadDefsPageVariant(const char* legacyFitPath, const char* variant)
+{
+	if (!UiDefs::gameOsUiDefsEnabled() || !legacyFitPath || !*legacyFitPath)
+		return false;
+	std::string path = UiDefs::replacementPathForLegacyFit(legacyFitPath);
+	const size_t dot = path.rfind(".fit");
+	if (path.empty() || dot == std::string::npos)
+		return false;
+	path.insert(dot, variant);
+	auto* page = new UiDefs::GameOSPage();
+	if (!page->load(path.c_str()))
+	{
+		delete page;
+		return false;
+	}
+	delete defsUiPage;
+	defsUiPage = page;
+	return true;
+}
+
 aButton* LogisticsScreen::getButton( long who )
 {
 	for ( int i = 0; i < buttonCount; i++ )
