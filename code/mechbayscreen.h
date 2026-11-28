@@ -48,6 +48,7 @@ public:
 	void init(FitIniFile* file);
 	virtual void render(int xOffset, int yOffset);
 	virtual void update();
+	void updateDifficulty();
 	virtual void begin();
 	virtual void end();
 	
@@ -70,6 +71,7 @@ private:
 	MechListBox			mechListBox;
 	aListBox			componentListBox;
 	aObject				dropWeightMeter;
+	aText				difficultyText;   // lance strength against the mission (code/difficulty_estimate.h)
 	aAnimation			addWeightAnim;
 	long				addWeightAmount;
 	aAnimation			removeWeightAnim;
