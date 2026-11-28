@@ -13300,6 +13300,7 @@
    "stream": "stderr",
    "keys": [
     "live",
+    "static_instances",
     "tlas_instances",
     "blas_bytes",
     "builds",
@@ -13471,7 +13472,14 @@
     "blas_build_calls",
     "batch_scratch_bytes",
     "build_ms",
-    "sun_props"
+    "sun_props",
+    "dead_skipped",
+    "dead_sway",
+    "dead_untextured",
+    "dead_norow",
+    "cutout_tris_opaque",
+    "cutout_tris_dropped",
+    "cutout_tris_mixed"
    ],
    "count": 1
   },
