@@ -52,7 +52,7 @@
    "LG03": 68,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 130,
+   "LG06": 131,
    "LG07": 0,
    "LG08": 6,
    "LG09": 6,
@@ -451,7 +451,7 @@
   },
   "GameOS/gameos/gameosmain_internal.h": {},
   "GameOS/gameos/gos_crashbundle.cpp": {
-   "LG06": 1,
+   "LG06": 2,
    "LG11": 3,
    "LG12b": 2,
    "LG18": 1
@@ -3507,7 +3507,7 @@
    "LG20": 1
   }
  },
- "head": "38e3c9873",
+ "head": "fcefe3ddf",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
