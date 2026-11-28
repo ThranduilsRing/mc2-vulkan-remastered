@@ -73,6 +73,10 @@ class LogisticsScreen : public aObject
 	// allocated.  Use instead of init() when ImGui is the sole UI layer.
 	bool tryInitDefsOnly(const char* legacyFitPath);
 
+	// Replace this screen's v2 page by a sibling file of the stock replacement (<stem><variant>.fit, e.g.
+	// mcl_mb_layout_classic.fit); the page key inside the file is unchanged, so every defs key keeps working.
+	bool loadDefsPageVariant(const char* legacyFitPath, const char* variant);
+
 	virtual void update();
 	virtual void render();
 

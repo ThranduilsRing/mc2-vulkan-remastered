@@ -48,6 +48,10 @@ void MechBayScreen::init(FitIniFile* file)
 	setLayoutNeeds( { "mcl_mb_layout.fit", 68, 24, 7, 0, 15, false } ); // stock element counts; see LayoutNeeds
 	LogisticsScreen::init( *file, "MechBayStatic", "MechBayTextEntry", "MechBayRect", "MechBayButton" );
 	defsHelpTextKey = "game.mcl_mb_layout.text.help_text";
+	fitPath = file->getFilename();
+	classicStyle = !mc2::options::current().mechLabLocations;
+	if ( classicStyle )
+		loadDefsPageVariant( fitPath.c_str(), "_classic" );
 
 	// initialize the list box
 	mechListBox.init();
@@ -118,12 +122,20 @@ void MechBayScreen::init(FitIniFile* file)
 	// The difficulty line sits in the empty strip of the bottom bar between BACK and NEXT, in the style of an existing bay label.
 	difficultyText = textObjects[11];
 	const aButton* back = getButton( MB_MSG_PREV );
-	(void)back;
-	difficultyText.moveTo( 346, 196 );	// owner layout 11-28: the line sits under the team-weight panel
-	difficultyText.resize( 188, 20 );
+	if ( classicStyle )
+	{
+		difficultyText.moveTo( back->globalX() + static_cast<long>(back->width()) + 14, back->globalY() + 12 );
+		difficultyText.resize( 440, 18 );
+	}
+	else
+	{
+		difficultyText.moveTo( 346, 196 );	// owner layout 11-28: the line sits under the team-weight panel
+		difficultyText.resize( 188, 20 );
+	}
 	file->readIdLong( "RayCenterX", weightCenterX );
 	file->readIdLong( "RayCenterY", weightCenterY );
-	weightCenterY = static_cast<long>( weightGroupY( static_cast<float>( weightCenterY ) ) + .5f );
+	if ( !classicStyle )
+		weightCenterY = static_cast<long>( weightGroupY( static_cast<float>( weightCenterY ) ) + .5f );
 	file->readIdLong( "RayStartColor ", weightStartColor );
 	file->readIdLong( "RayEndColor ", weightEndColor );
 
@@ -156,6 +168,20 @@ void MechBayScreen::init(FitIniFile* file)
 	}
 	setMech( nullptr, 0 );
 
+}
+
+void MechBayScreen::reloadStyle()
+{
+	styleReloadPending = false;
+	char path[256];
+	strcpy( path, artPath );
+	strcat( path, "mcl_mb_layout.fit" );
+	FitIniFile file;
+	if ( NO_ERR != file.open( path ) )
+		return;
+	init( &file );
+	file.close();
+	begin();
 }
 
 void MechBayScreen::begin()
@@ -340,7 +366,9 @@ void MechBayScreen::render(int xOffset, int yOffset)
 
 
 
-	mc2::logistics_blank::blankRects( mc2::logistics_blank::kBay, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
+	if ( !classicStyle )
+		mc2::logistics_blank::blankRects( mc2::logistics_blank::kBay, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
+	mc2::logistics_blank::drawStyleToggle( mc2::logistics_blank::kBayToggle, !classicStyle, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( pDragMech )
 		dragIcon.render();

@@ -64,6 +64,10 @@ private:
 	std::unique_ptr<LogisticsMechIcon[]>	pIcons;
 	aObject				dragIcon;
 	bool				dragLeft;
+	bool				classicStyle = false;		// stock bay layout (the LOCATIONS/CLASSIC switch; option MechLabLocations)
+	bool				styleReloadPending = false;
+	std::string			fitPath;
+	void				reloadStyle();
 	bool				rulesOpen = false;	// the Game Rules dialog is up over the bay (rules stay editable between missions)
 	long				forceGroupCount;
 
