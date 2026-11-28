@@ -21,6 +21,22 @@ TEST_CASE("missile presentation: moving target correction leaves flight and timi
     CHECK(missilePresentationPosition(launch, launch, launch, moved) == moved);
 }
 
+TEST_CASE("muzzle presentation: the flash rides the live hardpoint of a walking, turning mech") {
+    const glm::vec3 spawn(0, 0, 5);
+    for (int frame = 0; frame < 30; ++frame) {   // owner walks 2 units a frame and turns 3 deg a frame
+        const float r = 3.0f * frame;
+        const glm::vec3 gun(2.0f * frame, 0, 5);
+        const glm::vec3 aim = gun + 100.0f * glm::vec3(std::sin(glm::radians(r)), -std::cos(glm::radians(r)), 0);
+        const auto m = muzzlePresentationFrame(&gun, spawn, aim, -1.0f);
+        CHECK(glm::length(m.at - gun) == 0.0f);
+        CHECK(m.yawDeg == doctest::Approx(r).epsilon(1e-4));
+    }
+    const auto gone = muzzlePresentationFrame(nullptr, spawn, spawn + glm::vec3(-10, 0, 0), 0.0f);
+    CHECK(gone.at == spawn);
+    CHECK(gone.yawDeg == doctest::Approx(-90.0f));
+    CHECK(muzzlePresentationFrame(&spawn, spawn, spawn, 42.0f).yawDeg == 42.0f);
+}
+
 // ---- weaponPresentationAssetToEffectId: string -> effect id parse ----
 TEST_CASE("asset->effectId: empty and non-numeric -> absent; numeric -> value") {
     CHECK_FALSE(weaponPresentationAssetToEffectId(WeaponStringId()));        // empty
