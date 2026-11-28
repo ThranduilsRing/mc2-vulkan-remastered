@@ -203,3 +203,14 @@ MLR fallback; reproduce any remaining symptom through the current native routes.
 ## Asset / atlas pre-commit guards
 
 - **Do NOT upscale the icon atlases.** `code/mechicon.cpp` hardcodes `unitIconX/Y` (32/38) and reads source-pixel offsets against `s_MechTextures->width` / `s_pilotTextures->width`. Oversized source TGAs (upscaler `*_4x_gpu/` or Magic's Unofficial Expansion overlay) scramble icon sub-rectangles. Keep all 9 icon atlases at FST-archive resolution + `mcl_pr_pilotskillicons.tga`. Pre-commit guard: `sh scripts/check-asset-scale-callers.sh`.
+
+---
+
+## Camera: near-plane guard and map-edge clamp removed (camera-rollback-1), low-angle clip risk
+
+`c714c3e87` and `9e1affc7f` (camera-rollback-1) removed the near-plane guard and the map-edge clamp. The terrain-floor
+clamp in `mclib/camera_matrix.cpp:467-478` now samples only a 3x3 grid of visual heights (radius 32) around the eye, and the
+near plane sits 100-400 world units out. At low elevation angles (10-20 degrees, the cinematic shots) near the map edge
+the camera can therefore clip terrain or objects at the near plane, or dip under the map where the 3x3 samples miss.
+The camera code is frozen by the owner until about 2026-12-04; the guard and clamp come back in the camera lane after
+the freeze (review merge-1127f, P1-2).
