@@ -645,8 +645,6 @@ void main(void)
     // amplitude into patches and fade it out with depth, so no ridge follows the coast for more than a short run.
     float shoreWarp = 70.0 * (vnoise(WorldPos.xy / 130.0 + 5.3) - 0.5) + 40.0 * (vnoise(WorldPos.xy / 47.0 + 9.1) - 0.5);
     float warpedShoreDistance = shoreDistance + shoreWarp * smoothstep(8.0, 40.0, shoreDistance);
-    float bandPatch = smoothstep(0.30, 0.65, vnoise(WorldPos.xy / 160.0 + vec2(1.7, 8.2)));
-    float bandFade = 1.0 - smoothstep(30.0, 150.0, shoreDistance);
     float breakerPhase = warpedShoreDistance * (6.2831853 / 145.0) + swashPhase;
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.

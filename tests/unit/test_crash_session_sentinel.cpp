@@ -3,6 +3,9 @@
 // Trigger paths: GameOS/gameos/crash_session_sentinel.h, GameOS/gameos/gos_crashbundle.cpp.
 #include "doctest.h"
 #include "crash_session_sentinel.h"
+#include <atomic>
+#include <mutex>
+#include <thread>
 
 using namespace mc2::crash;
 
@@ -61,8 +64,17 @@ TEST_CASE("vk record close: the filter path never waits on a held lock and still
     std::atomic<bool> closed{false};
     int removed = 0;
     {
-        std::lock_guard<std::mutex> held(m);   // a faulting thread died holding it
+        // Another thread holds it (a faulting thread died holding it); try_lock on the owning thread would be UB.
+        std::atomic<bool> held{false}, release{false};
+        std::thread holder([&] {
+            std::lock_guard<std::mutex> g(m);
+            held = true;
+            while (!release) std::this_thread::yield();
+        });
+        while (!held) std::this_thread::yield();
         closeVkRecord(m, closed, false, [&] { ++removed; });
+        release = true;
+        holder.join();
     }
     CHECK(closed.load());
     CHECK(removed == 1);
