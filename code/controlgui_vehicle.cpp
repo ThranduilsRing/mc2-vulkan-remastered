@@ -9,6 +9,7 @@
 #include "gameos_resource.hpp"
 #include "Gates/gate.h"
 #include "tick_commit.h"
+#include <string>
 #include <utility>
 
 
@@ -443,12 +444,30 @@ void ControlGui::renderHelpText()
 		// instead of running as one banner across the whole mission view.
 		const long maxWidth = (std::max)( 320L, static_cast<long>( Environment.screenWidth ) / 3 );
 		const long maxHeight = 4 * static_cast<long>( helpFont.height( "A", maxWidth ) );
-		size_t len = strlen( buffer );
-		while ( len > 8 && static_cast<long>( helpFont.height( buffer, maxWidth ) ) > maxHeight )
+		// Fitting measures the wrapped text; the result is kept until the text or the box changes, and
+		// the cut point is binary-searched, so a hovered paragraph costs nothing per frame.
+		static std::string fitSource, fitResult;
+		static long fitWidth = -1, fitHeight = -1;
+		if ( fitWidth != maxWidth || fitHeight != maxHeight || fitSource != buffer )
 		{
-			len -= 4;
-			strcpy( buffer + len, "..." );
+			fitSource = buffer; fitWidth = maxWidth; fitHeight = maxHeight;
+			const auto fits = [&]( const std::string& text ) {
+				return static_cast<long>( helpFont.height( text.c_str(), maxWidth ) ) <= maxHeight; };
+			fitResult = fitSource;
+			if ( fitSource.size() > 8 && !fits( fitSource ) )
+			{
+				// Largest prefix that fits with "..." appended; at least 5 characters, as before.
+				size_t lo = 5, hi = fitSource.size() - 1;
+				while ( lo < hi )
+				{
+					const size_t mid = lo + ( hi - lo + 1 ) / 2;
+					if ( fits( fitSource.substr( 0, mid ) + "..." ) ) lo = mid; else hi = mid - 1;
+				}
+				fitResult = fitSource.substr( 0, lo ) + "...";
+			}
 		}
+		strncpy( buffer, fitResult.c_str(), 1023 );
+		buffer[1023] = 0;
 		DWORD width, height;
 		width = (std::min)( static_cast<long>( helpFont.width( buffer ) ), maxWidth );
 		height = helpFont.height( buffer, width + 8 );
