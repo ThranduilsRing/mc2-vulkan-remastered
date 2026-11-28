@@ -54,7 +54,7 @@ void main() {
         float decalStatic = uT.enableShadows!=0?terrainStaticShadow(WorldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
         if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
-            decalStatic=min(decalStatic,mix(sunShadowFloor(0.4),1.0,rtPropSunVisibility(WorldPos,shadowN,moverFrame.sun.xyz)));
+            decalStatic=min(decalStatic,rtSunShadowFactor(WorldPos,shadowN,moverFrame.sun.xyz));
 #endif
         c.rgb *= min(decalStatic,terrainDynamicShadow(WorldPos,shadowN));
     }

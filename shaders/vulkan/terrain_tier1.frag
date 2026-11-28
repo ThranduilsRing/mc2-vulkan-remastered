@@ -172,16 +172,17 @@ vec4 mv_sampleAntiTileArr(int layer, vec2 uv, float scale, vec2 dx, vec2 dy, flo
 // The stock burnin includes directional shade and cast shadows. Estimate its
 // low-frequency attenuation from a spatial neighbourhood, preserving hue.
 // Only steep natural terrain calls this; cement and flat ground stay exact.
-float cliffReferenceLuma(vec2 worldXY) {
+float cliffReferenceLumaR(vec2 worldXY, float radiusWU) {
     vec2 uv = vec2((worldXY.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
                    (uT.atlasTopLeftY - worldXY.y) * uT.atlasOneOverWorldUnits);
-    float o = 512.0 * uT.atlasOneOverWorldUnits;
+    float o = radiusWU * uT.atlasOneOverWorldUnits;
     vec3 reference = 0.25 * (textureLod(u_colormap, uv + vec2(o, 0), 0.0).rgb
                           + textureLod(u_colormap, uv - vec2(o, 0), 0.0).rgb
                           + textureLod(u_colormap, uv + vec2(0, o), 0.0).rgb
                           + textureLod(u_colormap, uv - vec2(0, o), 0.0).rgb);
     return dot(reference, vec3(0.299, 0.587, 0.114));
 }
+float cliffReferenceLuma(vec2 worldXY) { return cliffReferenceLumaR(worldXY, 512.0); }
 
 float mv_cliffRefLuma = 0.0;
 
@@ -424,6 +425,14 @@ void main() {
         float gain = cliffDelightGain(dot(base, vec3(0.299, 0.587, 0.114)), mv_cliffRefLuma);
         base *= mix(1.0, gain, delitShare);
     }
+    // The stock colormap carries sun-cast shadows baked into the burn-in (broad dark blotches). At night the sun is gone, so
+    // flat natural ground relaxes those toward the wide neighbourhood brightness; hue and the bounded gain are the cliff delight's.
+    if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 && moverFrame.light.x > 0.0) {
+        float nightShare = (1.0 - pureConcrete) * moverFrame.light.x * (1.0 - delitShare);
+        // No black-texel cutoff here (the cliff gain's would leave a hard edge around a blotch core): the gain is continuous in luma.
+        float gainN = clamp(cliffReferenceLumaR(v_worldPos.xy, 1536.0) / max(dot(base, vec3(0.299, 0.587, 0.114)), 0.012), 1.0, 3.0);
+        base *= mix(1.0, gainN, nightShare);
+    }
     vec3 baseColor = base;
     float F3pc = pureConcrete;
     if (!TS_authoredMaterialsOnly) {
@@ -586,7 +595,7 @@ void main() {
         float staticS=TS_enableShadows!=0?terrainStaticShadow(v_worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
-            staticS=min(staticS,mix(sunShadowFloor(0.4),1.0,rtPropSunVisibility(v_worldPos,shadowN,moverFrame.sun.xyz)));
+            staticS=min(staticS,rtSunShadowFactor(v_worldPos,shadowN,moverFrame.sun.xyz));
 #endif
         float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
         float shadow = min(mix(staticS, mix(1.0, staticS, cliffSun), cliffShare), dynS);
@@ -619,6 +628,13 @@ void main() {
             float aoShape = mv_macroGradientB;
             float aoMat = 1.0 - 0.45 * clamp(length(mv_cavityNormal.xy * uT.detailStrength) * 1.2, 0.0, 1.0);
             aoMat = mix(aoMat, mix(aoMat, mv_srcAoSum / max(mv_srcAoW, 1e-4), clamp(mv_srcAoW, 0.0, 1.0)), uT.groundAoSource);
+            // The turf's AO lattice (a hex-untiled texture stretched over ~100 m) is only resolved near: as it is minified
+            // it relaxes to the texture's mean (same average darkness) instead of drawing a polka lattice of dark dots.
+            float aoFade = 1.0 - smoothstep(0.0, 2.0, log2(max(mv_detailTexelGM * MATV_TILING.y, 1e-6)));
+            if (aoFade < 1.0) {
+                float srcMean = textureLod(u_matNormalArray, vec3(0.5, 0.5, float(MAT_LAYER_GRASS)), 12.0).b;
+                aoMat = mix(mix(0.9, srcMean, clamp(mv_srcAoW, 0.0, 1.0) * uT.groundAoSource), aoMat, aoFade);
+            }
             float aoAll = clamp(mix(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(mix(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
             g_groundAoMul = mix(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
