@@ -145,6 +145,8 @@ struct OvlState {
     // OWNED objects in creation order, released in reverse (pipelines before their layout, textures first).
     mc2vk::OwnedShaderModule vert[2], frag[2];
     mc2vk::OwnedPipeline pipe[2];
+    mc2vk::OwnedShaderModule sunFrag[2];   // RT prop sun shadow variants (set 2 = the terrain island's sun TLAS set)
+    mc2vk::OwnedPipeline sunPipe[2];
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedDescriptorSetLayout texDsl;
     mc2vk::DescPoolChain texPool;   // grows by kOvlTexPerPool textures when a mission needs more; reset (capacity kept) at mission unload
