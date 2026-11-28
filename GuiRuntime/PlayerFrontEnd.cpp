@@ -359,6 +359,7 @@ void migrateSettings() {
     auto migrated = settings;
     if (original.empty()) return;
     migrateLegacySettings(migrated, cfg);
+    if (mc2::gate::envPolicyActive()) retireEnvKeys(migrated, cfg);   // dev runs keep a staged file's gate keys
     if (migrated == settings || original.empty()) return;
     if (cfg != original) {
         std::ofstream stream("options.cfg.tmp", std::ios::binary | std::ios::trunc);
@@ -387,7 +388,11 @@ void loadSettings() {
     migrateSettings();
     const bool explicitMod = env(mc2::gate::name<"MC2_ACTIVE_MOD">()).has_value();
     for (const auto& [key, value] : settings.items())
-        if (key.starts_with("MC2_") && mc2::gate::lookupName(key) && value.is_string() && !env(key)) setEnv(key, value.get<std::string>());
+        if (key.starts_with("MC2_") && mc2::gate::lookupName(key) && value.is_string() && !env(key)) {
+            // Install equivalence: on a player run (a direct mc2.exe start) this file is saved choices only; its MC2_* keys never apply.
+            if (mc2::gate::envPolicyActive()) mc2::gate::noteIgnoredEnv(key);
+            else setEnv(key, value.get<std::string>());
+        }
     if (!explicitMod) {
         setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), text(settings, "last_campaign"));
         const auto deps = savedDependencies(settings);

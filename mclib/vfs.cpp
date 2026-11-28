@@ -899,7 +899,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
             std::ranges::find(manifest->capabilities, "package_chassis") != manifest->capabilities.end() ||
             std::filesystem::exists(data / "objects", packError) ||
             std::filesystem::exists(data / "defs" / "equipment", packError);
-        if (mc2purchase::mountInstalled(manifest->type, campaign, units))
+        if (mc2purchase::mountInstalled(manifest->type, campaign, units) &&
+            (!stockMode || mc2purchase::mountForStock(dir.path().filename().string(), mc2::gate::str<"MC2_MOD_DEPS">())))
             installedAssets.push_back(dir.path().filename().string());
     }
     std::sort(installedAssets.begin(), installedAssets.end());

@@ -113,6 +113,21 @@ private:
 // First line of main()/InitInstance: reads resolved after this are not "pre-main".
 void markMainEntered() noexcept;
 
+// ENV POLICY (install-equivalence): a player run serves the table default for every row that is not a player
+// setting, whatever the shell or launcher_env.json says, so an install behaves the same on every machine.
+// The game exe calls enableEnvPolicy() at the top of main(); MC2_DEV=1 in the shell opts a dev/lane run out.
+// Tests and tools never call it, so they keep reading the environment. The allowlist is the small set of rows
+// the launcher and the importer set in-process, plus the display rows.
+void enableEnvPolicy() noexcept;
+void setEnvPolicy(bool active) noexcept;                   // test hook: force on/off
+[[nodiscard]] bool envPolicyActive() noexcept;
+[[nodiscard]] bool envPolicyAllows(std::string_view name) noexcept;   // true for a non-MC2_ name, an unknown name and an allowlisted row
+void noteIgnoredEnv(std::string_view name);                // a launcher_env.json key the policy refused
+// The names (never values) the policy is ignoring: MC2_* rows set in the shell plus noted launcher keys, sorted, comma-joined.
+[[nodiscard]] std::string ignoredEnvNames();
+// Prints "[ENV_POLICY] ignored=A,B" (or "ignored=none") once; no-op when the policy is off.
+void reportEnvPolicy(std::FILE* out) noexcept;
+
 struct DumpOptions {
     bool all = false;           // every row, not only the ones the environment sets
     bool none = false;          // summary line only
