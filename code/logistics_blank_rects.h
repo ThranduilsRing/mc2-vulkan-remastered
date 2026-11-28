@@ -47,15 +47,16 @@ inline void drawStyleToggle(const Rect& t, bool on, float sx, float sy, float ox
     auto fill = [&](float x, float y, float w, float h, std::uint32_t color, bool filled) {
         GuiRuntime::DrawUiRect((x + xOffset) * sx + ox, (y + yOffset) * sy + oy, w * sx, h * sy, color, filled);
     };
-    auto text = [&](float x, const char* s) {
-        GuiRuntime::DrawUiText((x + xOffset) * sx + ox, (t.y + 2 + yOffset) * sy + oy, t.w * .5f * sx, t.h * sy, s, 0xffffffff,
-                               static_cast<int>(11 * sy), 2, "");
+    static constexpr const char* kLabels[] = {"LOCATIONS", "CLASSIC"};
+    auto text = [&](int half) {
+        GuiRuntime::DrawUiText((t.x + half * t.w * .5f + xOffset) * sx + ox, (t.y + 2 + yOffset) * sy + oy, t.w * .5f * sx,
+                               t.h * sy, kLabels[half], 0xffffffff, static_cast<int>(11 * sy), 2, "");
     };
     fill(t.x, t.y, t.w, t.h, 0xff15212c, true);
     fill(t.x + (on ? 0.f : t.w * .5f), t.y, t.w * .5f, t.h, 0xff2d6a8f, true);
     fill(t.x, t.y, t.w, t.h, 0xffd0d8e0, false);
-    text(t.x, "LOCATIONS");
-    text(t.x + t.w * .5f, "CLASSIC");
+    text(0);
+    text(1);
 }
 
 // Bay toggle, in the header strip left of RULES.

@@ -3845,7 +3845,7 @@ GuiText {
     legacyFontId = 27127
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 18
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3883,7 +3883,7 @@ GuiText {
     legacyFontId = 27127
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 18
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3921,7 +3921,7 @@ GuiText {
     legacyFontId = 27127
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 18
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -3959,7 +3959,7 @@ GuiText {
     legacyFontId = 27127
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 18
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
@@ -4118,7 +4118,7 @@ GuiText {
     legacyFontId = 27127
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 18
+    fontSize = 14
     bold = false
     italic = false
     textAlign = "left"
