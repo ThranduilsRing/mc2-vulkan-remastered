@@ -3,6 +3,7 @@
 #include "mechbayscreen_internal.h"
 #include "mc2fmt.h"
 #include "dropweight_rules.h"
+#include "logistics_battle_value.h"
 
 
 void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
@@ -112,7 +113,7 @@ void MechBayScreen::updateDifficulty()
 	{
 		if ( !mech ) continue;
 		const LogisticsPilot* pilot = mech->getPilot();
-		lance += dif::mechStrength( mech->getCost(), pilot ? pilot->getGunnery() : 50.0f, pilot ? pilot->getPiloting() : 50.0f );
+		lance += dif::mechStrength( mc2bv::variantValue( *mech->getVariant() ), pilot ? pilot->getGunnery() : 50.0f, pilot ? pilot->getPiloting() : 50.0f );
 	}
 	const dif::Tier* tier = dif::tierFor( dif::ratio( lance, mission, LogisticsData::instance->rules().ai ) );
 	std::string text = tier ? std::string( "DIFFICULTY: " ) + tier->name + " - " + tier->line : std::string();

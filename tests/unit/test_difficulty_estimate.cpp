@@ -8,7 +8,7 @@
 using namespace mc2::difficulty;
 
 namespace {
-constexpr long kMadCat = 114750;   // objects/madcat.csv chassis + components C-bills
+constexpr long kMadCat = 5536;   // Mad Cat Prime from the battle value calculator (test_battle_value golden)
 float fourMadCats(float skill = 50.0f) { return 4.0f * mechStrength(kMadCat, skill, skill); }
 std::string tierName(float lance, int mission, long ai = 0) { const Tier* t = tierFor(ratio(lance, mission, ai)); return t ? t->name : ""; }
 }  // namespace
@@ -25,15 +25,15 @@ TEST_CASE("difficulty: stock mission names map to table rows") {
 
 TEST_CASE("difficulty: calibration over all 24 stock missions with four Mad Cats") {
     const float lance = fourMadCats();
-    CHECK(lance == doctest::Approx(459000.0f));
+    CHECK(lance == doctest::Approx(22144.0f));
     int green = 0;
     for (int m = 0; m < kStockMissions; ++m) {
         CHECK(kMissions[m].units > 0);
-        CHECK(kMissions[m].cost > 0);
+        CHECK(kMissions[m].bv > 0);
         const std::string t = tierName(lance, m);
         if (t == "Green") ++green;
         // Four Mad Cats are generally easy, but never read Green or Regular against the late roster.
-        if (kMissions[m].cost > 1500000) CHECK((t == "Veteran" || t == "Elite" || t == "Kerensky's Wrath"));
+        if (kMissions[m].bv > 60000) CHECK((t == "Veteran" || t == "Elite" || t == "Kerensky's Wrath"));
     }
     CHECK(tierName(lance, 23) == "Veteran");   // the last mission is not easy
     CHECK(green >= 6);                         // the early campaign reads easy
@@ -41,7 +41,7 @@ TEST_CASE("difficulty: calibration over all 24 stock missions with four Mad Cats
 }
 
 TEST_CASE("difficulty: a lance of starting mechs reads Green on the first mission and hard on the last") {
-    const float start = mechStrength(54550, 50, 50) + mechStrength(29450, 50, 50) + mechStrength(29450, 50, 50);
+    const float start = mechStrength(1355, 50, 50) + mechStrength(809, 50, 50) + mechStrength(809, 50, 50);
     CHECK(tierName(start, 0) == "Green");
     CHECK(tierName(start, 23) == "Kerensky's Wrath");
 }

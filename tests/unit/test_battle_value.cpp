@@ -107,3 +107,11 @@ TEST_CASE("battle_value/profile and invalid input validation") {
     CHECK_THROWS_AS(mc2bv::compute({std::numeric_limits<double>::infinity(), 0}, {}, {}, p), std::invalid_argument);
     CHECK(mc2bv::compute({1e300, 0}, {}, {}, p) == std::numeric_limits<int>::max());
 }
+
+TEST_CASE("battle_value/vehicle profile rates a BattleRating on the mech scale") {
+    const auto p = profile();
+    CHECK(p.vehiclePerRating > 0);
+    CHECK(mc2bv::vehicleValue(0, p) == 0);
+    CHECK(mc2bv::vehicleValue(100, p) == 2 * mc2bv::vehicleValue(50, p));
+    CHECK_THROWS_AS(mc2bv::vehicleValue(-1, p), std::invalid_argument);
+}
