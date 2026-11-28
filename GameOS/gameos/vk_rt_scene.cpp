@@ -10,7 +10,7 @@
 #include <cmath>
 #include <initializer_list>
 #include <map>
-#include <memory>
+#include <set>
 #include <tuple>
 #include <cstdio>
 #include <cstring>
@@ -1189,7 +1189,8 @@ static void updatePropsNow(uint64_t propVbo) {
     auto position = [&](uint32_t v, float* o) { std::memcpy(o, static_cast<const uint8_t*>(vboCpu) + static_cast<size_t>(v) * feed.vertexStride, 12); };
     // The packet's alpha plane (CPU copy of the array the sun ray samples at mip 0), or null when it cannot be proved the same texels: Potato drops the top
     // mip from the GPU copy, and a compressed or malformed array is not read here.
-    std::map<std::tuple<uint32_t, uint32_t, int32_t>, std::unique_ptr<AlphaCoverage>> alphaCache;
+    std::map<std::tuple<uint32_t, uint32_t, int32_t>, AlphaCoverage> alphaCache;   // references stay valid across inserts
+    std::set<std::tuple<uint32_t, uint32_t, int32_t>> alphaTried;
     std::vector<uint32_t> droppedIdx;
     uint64_t triOpaque = 0, triMixed = 0, triDropped = 0;
     auto alphaFor = [&](const MaterialRow& r) -> const AlphaCoverage* {
@@ -1197,20 +1198,18 @@ static void updatePropsNow(uint64_t propVbo) {
         const uint32_t group = (r.flags & kMatAlphaOn) ? 1u : 0u, bucket = mc2::prop_buckets::bucketOf(r.albedoLayer);
         const int32_t layer = mc2::prop_buckets::layerOf(r.albedoLayer);
         const auto key = std::make_tuple(group, bucket, layer);
-        auto it = alphaCache.find(key);
-        if (it == alphaCache.end()) {
-            std::unique_ptr<AlphaCoverage> cov;
+        AlphaCoverage& cov = alphaCache[key];
+        if (auto [pos, fresh] = alphaTried.insert(key); fresh) {
             const auto& arrays = GpuStaticPropBatcher::instance().albedoArrays(group);
             if (bucket < arrays.size()) {
                 const mc2tex::TextureArrayCpu& a = arrays[bucket];
                 const size_t layerBytes = static_cast<size_t>(a.width) * a.height * 4u;
                 if (a.vkFormat == mc2tex::kVkFormatRgba8Unorm && !a.levels.empty() && layer < static_cast<int32_t>(a.layers) &&
                     a.levels[0].size() >= layerBytes * a.layers)
-                    cov = std::make_unique<AlphaCoverage>(std::span<const uint8_t>(a.levels[0].data() + layerBytes * static_cast<size_t>(layer), layerBytes), a.width, a.height, r.alphaCut);
+                    cov = AlphaCoverage(std::span<const uint8_t>(a.levels[0].data() + layerBytes * static_cast<size_t>(layer), layerBytes), a.width, a.height, r.alphaCut);
             }
-            it = alphaCache.emplace(key, std::move(cov)).first;
         }
-        return it->second && it->second->valid() ? it->second.get() : nullptr;
+        return cov.valid() ? &cov : nullptr;
     };
     for (size_t k = 0; k < types.size(); ++k) {
         const uint32_t ty = types[k];

@@ -28,6 +28,7 @@
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <mdspan>
 #include <optional>
 #include <span>
 #include <vector>
@@ -273,8 +274,8 @@ public:
     uint32_t height() const { return h_; }
     // Passing texels in [x0, x1] x [y0, y1] (inclusive, already inside the plane).
     uint32_t passing(int64_t x0, int64_t y0, int64_t x1, int64_t y1) const {
-        const size_t s = w_ + 1;
-        return sum_[(y1 + 1) * s + x1 + 1] - sum_[y0 * s + x1 + 1] - sum_[(y1 + 1) * s + x0] + sum_[y0 * s + x0];
+        const std::mdspan<const uint32_t, std::dextents<size_t, 2>> t(sum_.data(), h_ + 1u, w_ + 1u);
+        return t[y1 + 1, x1 + 1] - t[y0, x1 + 1] - t[y1 + 1, x0] + t[y0, x0];
     }
 private:
     uint32_t w_ = 0, h_ = 0;
