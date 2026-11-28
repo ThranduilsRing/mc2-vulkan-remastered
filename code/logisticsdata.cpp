@@ -8,6 +8,7 @@ LogisticsData.cpp			: Implementation of the LogisticsData component.
 
 #include "logisticsdata_internal.h"
 #include "mc2fmt.h"
+#include "encyclopedia_lists.h"
 #ifndef VIEWER
 #include "net/runtime.h"
 #endif
@@ -282,12 +283,13 @@ int	LogisticsData::getHelicopters( const LogisticsVariant** pChassis, int& count
 	count = 0;
 	for (auto & variant : variants)
 	{
-		if ( ((variant->getVariantID() >> 16 & 0xff) == 0) && 
-			variant->getName().find( "Prime" ) == std::string::npos && variant->isDesignerMech() )
+		// Vehicles have a purchase variant too and are listed by getVehicles(); without the chassis test each shows twice.
+		if ( isListedHelicopter( variant->getVariantID(), variant->getName().find( "Prime" ) != std::string::npos,
+			variant->isDesignerMech(), variant->getChassis()->isVehicle() ) )
 		{
 			if ( count < maxCount )
 				pChassis[count] = variant.get();
-			else 
+			else
 				retVal = NEED_BIGGER_ARRAY;
 
 			count++;

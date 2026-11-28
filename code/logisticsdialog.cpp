@@ -19,6 +19,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 
 #include"logisticsdialog.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
+#include "campaign_preview.h"
 #include "vfs.h"
 #include "mc2str.h"
 #include"abutton.h"
@@ -1179,6 +1180,15 @@ void LogisticsSaveDialog::update()
 
 void LogisticsSaveDialog::updateCampaignMissionInfo()
 {
+	// A row for a campaign in another mod folder ("<mod>::<fit>"): its FIT and mission art are not in the mounted files.
+	if ( selectedName.find( "::" ) != std::string::npos )
+	{
+		if ( const auto plan = mc2::campaign_preview::plan( "mods", selectedName ) )
+			setMission( plan->mission.c_str(), &*plan );
+		else
+			setMission( "" );
+		return;
+	}
 
 	FitIniFile file;
 	FullPathFileName path;
@@ -1289,12 +1299,12 @@ void LogisticsSaveDialog::updateMissionInfo()
 
 }
 
-void LogisticsSaveDialog::setMission( mc2::czstring fileName)
+void LogisticsSaveDialog::setMission( mc2::czstring fileName, const mc2::campaign_preview::Plan* plan )
 {
 	if ( strlen( fileName ) )
 	{
 
-		long textureHandle = MissionBriefingScreen::getMissionTGA( fileName, true );
+		long textureHandle = MissionBriefingScreen::getMissionTGA( fileName, true, plan );
 
 		setDefsElementTextureNode( kSvMapKey, textureHandle );
 		statics[MAP_STATIC].setTexture( textureHandle );
@@ -1305,8 +1315,9 @@ void LogisticsSaveDialog::setMission( mc2::czstring fileName)
 		FitIniFile file;
 
 		path.init( missionPath, fileName, ".fit" );
+		const std::string modFit = plan ? plan->missionFit.generic_string() : std::string();
 
-		if ( NO_ERR == file.open( path ) )
+		if ( NO_ERR == ( modFit.empty() ? file.open( path ) : file.open( modFit.c_str() ) ) )
 		{
 			char missionName[256];
 			missionName[0] = 0;
