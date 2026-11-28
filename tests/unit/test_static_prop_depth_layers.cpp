@@ -50,3 +50,21 @@ TEST_CASE("depth layers: edge-sharing neighbours and opposite-facing triangles a
     CHECK(p.lifted == 0);
     CHECK(p.dropped == 0);
 }
+
+namespace {
+struct Inst { float modelMatrix[16]; };
+Inst placed(float x, float z) { return {{1, 0, 0, x, 0, 1, 0, 0, 0, 0, 1, z, 0, 0, 0, 1}}; }
+}
+
+TEST_CASE("prop depth layers: an overlapping placement of the same type is scaled out, a distant one is not") {
+    std::vector<Inst> store = {placed(149.3f, -3520.0f), placed(234.7f, -3520.0f)};   // Metropolitan back-to-back lobbies
+    CHECK(mc2_prop::separateOverlappingPlacement(std::span<Inst>(store), 100.0f, 0.003f));
+    CHECK(store[1].modelMatrix[0] == doctest::Approx(1.003f));
+    CHECK(store[1].modelMatrix[3] == doctest::Approx(234.7f));   // origin stays put
+    store.push_back(placed(200.0f, -3520.0f));                    // overlaps both: one step above the scaled one
+    CHECK(mc2_prop::separateOverlappingPlacement(std::span<Inst>(store), 100.0f, 0.003f));
+    CHECK(store[2].modelMatrix[5] == doctest::Approx(1.006f));
+    store.push_back(placed(149.3f, -4032.0f));
+    CHECK_FALSE(mc2_prop::separateOverlappingPlacement(std::span<Inst>(store), 100.0f, 0.003f));
+    CHECK(store[3].modelMatrix[0] == 1.0f);
+}
