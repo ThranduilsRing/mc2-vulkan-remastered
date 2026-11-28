@@ -19,6 +19,15 @@
       "files": ["dry_riverbed_rock_2k.blend.zip (diff, nor_gl exr, rough exr, disp)"],
       "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
     },
+    "moon": {
+      "asset": "Rocks Ground 06 (rocks_ground_06)",
+      "author": "Poly Haven",
+      "licence": "CC0 1.0",
+      "licence_url": "https://polyhaven.com/license",
+      "source_url": "https://polyhaven.com/a/rocks_ground_06",
+      "files": ["rocks_ground_06_2k.blend.zip (diff, nor_gl exr, rough, disp)"],
+      "local": "C:/Users/Joe/Downloads/GameAsset/Terrain"
+    },
     "rocks05": {
       "asset": "Rocks Ground 05 (rocks_ground_05)",
       "author": "Poly Haven",
