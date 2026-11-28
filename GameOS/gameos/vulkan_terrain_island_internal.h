@@ -308,8 +308,11 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::OwnedSampler     concreteDetailSamp;
     bool          concreteDetailReady = false;
     bool          concreteDetailTried = false;
-    std::string   concreteDetailRockKey;        // TERRAIN-BIOME: "<albedo>|<nra>" of the rock pair last imported; empty = the stock rock
-    bool          cliffRockPresent = false;     // TERRAIN-CLIFF-ROCK: layers 2/3 of the concrete detail array hold the rock set
+    std::string   concreteDetailRockKey;        // TERRAIN-BIOME: "<albedo>|<nra>" of the rock pair RESIDENT in the bound array; empty = the stock rock (also after a biome fallback)
+    std::string   concreteDetailRockRequest;    // the rock pair the last import attempt asked for; gates re-import so a fallen-back biome is not retried every frame
+    std::string   concreteDetailPendingRockKey; // the pending array's rock pair; becomes concreteDetailRockKey at the swap
+    bool          concreteDetailPendingCliffRock = false;   // the pending array's cliffRockPresent; applied at the swap
+    bool          cliffRockPresent = false;     // TERRAIN-CLIFF-ROCK: layers 2/3 of the bound concrete detail array hold the rock set
     mc2vk::ResidentTextureRef concreteDetailPending;   // uploading; swapped in (and bound) only once the residency service reports it ready
 
     // Per-patch dynamic UBO (one 512B slot per LOD0 patch this frame; 512 is a multiple
