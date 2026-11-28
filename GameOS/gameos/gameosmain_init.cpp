@@ -29,6 +29,10 @@ void initDpiAwareness() {
                 SetProcessDPIAware();
         }
     }
+    // Alt-tab back can hold the window thread inside a blocking driver call for seconds (owner sessions: MAIN_STALL 4-11 s); Windows then swaps the game for a grey
+    // "Not responding" ghost and back. Without ghosting the last frame stays up until the thread returns. A real hang still leaves a
+    // MAIN_STALL record and a hang dump (gos_render.cpp watchdog).
+    DisableProcessWindowsGhosting();
 #endif
 }
 

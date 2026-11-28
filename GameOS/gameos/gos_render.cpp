@@ -278,6 +278,8 @@ void pump_loading_events()
 // ghost the user or Windows closes leaves no dump and no EXIT_REASON. A watchdog writes MAIN_STALL begin/end to the diagnostic trace.
 static std::atomic<Uint64> s_lastWindowPumpMs{0};
 void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed); }
+static std::atomic<const char*> s_mainPhase{"start"};
+void main_phase(std::string_view literal) { s_mainPhase.store(literal.data(), std::memory_order_relaxed); }   // literals only: NUL-terminated, static
 static void start_main_stall_watchdog()
 {
     std::thread([] {
@@ -285,6 +287,7 @@ static void start_main_stall_watchdog()
         uint32_t lastFrame = 0;
         Uint64 frameChangedMs = SDL_GetTicks64();
         bool hangDumped = false;
+        bool stallDumped = false;   // the first window-thread stall of a session also leaves all thread stacks (the alt-tab grey window)
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
             // Hang dump: the frame counter (not the window pump, which the present worker keeps stamping) has not moved for 12 s
@@ -298,10 +301,19 @@ static void start_main_stall_watchdog()
             }
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
-            if (edge == mc2::loadpump::StallEdge::None || !mc2_diag::enabled()) continue;
-            char data[96];
-            mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{}}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end", watch.gap);
-            mc2_diag::writeEvent("MAIN_STALL", 1, 0, data);
+            if (edge == mc2::loadpump::StallEdge::None) continue;
+            const char* phase = s_mainPhase.load(std::memory_order_relaxed);
+            if (edge == mc2::loadpump::StallEdge::Begin && !stallDumped) {
+                stallDumped = true;
+                char why[96];
+                mc2::fmt::to_buf(why, "window thread pumped no messages for {} ms (phase {})", watch.gap, phase);
+                crashbundle_hang_dump(why);
+            }
+            if (!mc2_diag::enabled()) continue;
+            char data[160];
+            mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{},\"phase\":\"{}\"}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end",
+                             watch.gap, phase);
+            mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
             mc2_diag::flush();
         }
     }).detach();
