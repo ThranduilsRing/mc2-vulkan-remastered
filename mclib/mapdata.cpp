@@ -245,14 +245,6 @@ void MapData::buildTerrainFaceCache (volatile float* progress, float progressRan
 	for (long i = 0; i < cacheCount; ++i)
 		terrainFaceCache[i].init();
 
-	// A pure-cement pad lying wholly below the water plane was hidden by the stock opaque sea; the transparent sea shows it as a flat grey
-	// square on the seabed. Such a quad takes an ordinary colormap slot instead (non-cement quads never read their slot for colour).
-	DWORD seabedSlot = 0xffffffff;
-	for (long i = 0; i < cacheCount && seabedSlot == 0xffffffff; ++i)
-		if (!Terrain::terrainTextures->isCement(blocks[i].textureData & 0x0000ffff))
-			seabedSlot = blocks[i].textureData & 0x0000ffff;
-
-	long diagPureCement = 0, diagPureCementWet1 = 0;
 	Vertex worldVertices[4];
 	for (long tileR = 0; tileR < cacheWidth; ++tileR)
 	{
@@ -263,23 +255,6 @@ void MapData::buildTerrainFaceCache (volatile float* progress, float progressRan
 			PostcompVertexPtr pVertex2 = pVertex1 + 1;
 			PostcompVertexPtr pVertex3 = pVertex1 + Terrain::realVerticesMapSide + 1;
 			PostcompVertexPtr pVertex4 = pVertex1 + Terrain::realVerticesMapSide;
-
-			if (Terrain::terrainTextures->isCement(pVertex1->textureData & 0x0000ffff) && !Terrain::terrainTextures->isAlpha(pVertex1->textureData & 0x0000ffff))
-			{
-				++diagPureCement;
-				if (pVertex1->elevation < waterDepth) ++diagPureCementWet1;
-			}
-			if (seabedSlot != 0xffffffff && waterDepth > 0.0f
-				&& Terrain::terrainTextures->isCement(pVertex1->textureData & 0x0000ffff)
-				&& !Terrain::terrainTextures->isAlpha(pVertex1->textureData & 0x0000ffff)
-				&& pVertex1->elevation < waterDepth && pVertex2->elevation < waterDepth
-				&& pVertex3->elevation < waterDepth && pVertex4->elevation < waterDepth)
-			{
-				pVertex1->textureData = (pVertex1->textureData & 0xffff0000) | seabedSlot;
-				static int s_logged = 0;
-				if (s_logged++ < 16)
-					std::fprintf(stderr, "[SUBMERGED_CEMENT v1] quad=(%ld,%ld) -> seabed slot %lu\n", tileR, tileC, static_cast<unsigned long>(seabedSlot));
-			}
 
 			fillWorldCacheVertex(worldVertices[0], pVertex1, tileR, tileC);
 			fillWorldCacheVertex(worldVertices[1], pVertex2, tileR, tileC + 1);
@@ -323,7 +298,6 @@ void MapData::buildTerrainFaceCache (volatile float* progress, float progressRan
 		if (progress && (cacheWidth > 0))
 			*progress += progressRange / static_cast<float>(cacheWidth);
 	}
-	std::fprintf(stderr, "[SUBMERGED_CEMENT v1] waterDepth=%.1f pureCement=%ld wet1=%ld seabedSlot=%lu\n", static_cast<double>(waterDepth), diagPureCement, diagPureCementWet1, static_cast<unsigned long>(seabedSlot));
 }
 
 //---------------------------------------------------------------------------
