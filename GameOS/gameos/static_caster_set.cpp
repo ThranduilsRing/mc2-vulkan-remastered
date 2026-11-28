@@ -122,6 +122,18 @@ bool sameLeaves(const std::vector<GpuStaticPropInstance>& a, const std::vector<G
     }
     return true;
 }
+// A re-sync of the same placed prop (selection, hover and light re-gathers re-register it): same leaves within a placement wobble far below any real move.
+bool samePlacement(const std::vector<GpuStaticPropInstance>& a, const std::vector<GpuStaticPropInstance>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i].typeID != b[i].typeID) return false;
+        for (int k = 0; k < 16; ++k) {
+            const bool translation = (k == 3 || k == 7 || k == 11);
+            if (std::fabs(a[i].modelMatrix[k] - b[i].modelMatrix[k]) > (translation ? 2.0f : 0.05f)) return false;
+        }
+    }
+    return true;
+}
 bool sameLeafTypes(const std::vector<GpuStaticPropInstance>& a, const std::vector<GpuStaticPropInstance>& b) {
     if (a.size() != b.size()) return false;
     for (size_t i = 0; i < a.size(); ++i) if (a[i].typeID != b[i].typeID) return false;
@@ -175,6 +187,7 @@ void StaticCasterSet::ownerRegistered(const void* owner, int32_t newRecipe) {
     if (recipeMask_.size() <= r) recipeMask_.resize(r + 1, 0);
     recipeMask_[r] = 1;
     if (sameLeaves(ev.before, ev.after)) return;   // a re-registration of the same leaves: nothing to rebake
+    if (!ev.before.empty() && samePlacement(ev.before, ev.after)) return;   // a re-sync, not a move: the baked shadow stays; never demote a settled prop to the mover map
     // An appearance swap (different typeIDs/leaf count: damage, destroyed, rubble) is not motion; only moves of the same shape count toward demotion.
     if (!ev.before.empty() && !sameLeafTypes(ev.before, ev.after)) churn_.erase(owner);
     else if (!ev.before.empty() && (settled_ || ++churn_[owner] >= kDemoteAfterChanges)) {
