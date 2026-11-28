@@ -53,6 +53,9 @@ namespace GuiRuntime {
                     int align,
                     const char* fontFamily);
 
+    // The UI face (family "agency", "roboto", ...) at the nearest loaded size, for windows that draw their own ImGui widgets; nullptr before init.
+    void* FindUiFont(const char* family, int size);
+
     bool IsReadyForUiText();
 
     // split text into the EXACT wrapped lines DrawUiText would

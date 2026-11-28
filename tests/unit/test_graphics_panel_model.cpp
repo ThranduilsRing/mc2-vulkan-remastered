@@ -1,0 +1,121 @@
+#include "doctest.h"
+#include "../../GuiRuntime/GraphicsPanelModel.h"
+#include "Gates/preferences_cfg.h"
+#include <cstring>
+#include <set>
+#include <string>
+
+namespace gp = mc2::options::gfxpanel;
+namespace mo = mc2::options;
+
+namespace {
+const mo::Option* findOption(const char* key) {
+    for (const auto& o : mo::kOptions) if (std::strcmp(o.key, key) == 0) return &o;
+    return nullptr;
+}
+bool isPreferenceKey(const char* key) {
+    mo::Preferences p;
+    bool found = false;
+    mo::forEachPreference(p, [&](const auto& k, auto&, char) { if (std::string(k) == key) found = true; });
+    return found;
+}
+}  // namespace
+
+TEST_CASE("graphics panel/every row edits a real config key and stays in its range") {
+    std::set<std::string> seen;
+    for (const auto& row : gp::kRows) {
+        CHECK(seen.insert(row.key).second);   // one row per key
+        const int targets = (row.rb ? 1 : 0) + (row.ri ? 1 : 0) + (row.rf ? 1 : 0) + (row.tb ? 1 : 0);
+        CHECK(targets == 1);
+        if (row.tb) {
+            CHECK(isPreferenceKey(row.key));
+        } else {
+            const mo::Option* o = findOption(row.key);
+            REQUIRE(o != nullptr);
+            if (row.rb) CHECK(o->b == row.rb);
+            if (row.ri) CHECK(o->l == row.ri);
+            if (row.rf) CHECK(o->f == row.rf);
+            if (row.ri) {
+                CHECK(row.count > 0);
+                CHECK(row.first >= o->lo);
+                CHECK(row.first + row.count - 1 <= o->hi);
+                CHECK(row.first + row.count - 1 == o->hi);   // every value the engine accepts is offered
+                for (int i = 0; i < row.count; ++i) CHECK(row.choices[i] != nullptr);
+            }
+            if (row.rf) { CHECK(row.lo >= o->lo); CHECK(row.hi <= o->hi); }
+        }
+    }
+}
+
+TEST_CASE("graphics panel/no player option without a row") {
+    // options.cfg render keys that are deliberately NOT on the tab: A/B probes and engine tuning, not player choices.
+    const std::set<std::string> notPlayerFacing = {
+        "TonemapMode", "HdrPeakNits", "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
+        "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
+        "MechLabLocations"};
+    std::set<std::string> rowKeys;
+    for (const auto& row : gp::kRows) rowKeys.insert(row.key);
+    for (const auto& o : mo::kOptions) CHECK((rowKeys.count(o.key) == 1 || notPlayerFacing.count(o.key) == 1));
+    for (const auto& k : notPlayerFacing) CHECK(findOption(k.c_str()) != nullptr);
+}
+
+TEST_CASE("graphics panel/presets map to values in range, High is the shipped default") {
+    for (int i = 0; i < 4; ++i) {
+        mo::RenderOptions r; gp::Toggles t;
+        gp::applyPreset(static_cast<gp::Preset>(i), r, t);
+        for (const auto& row : gp::kRows) {
+            if (!row.ri) continue;
+            const int v = r.*row.ri;
+            CHECK(v >= row.first);
+            CHECK(v < row.first + row.count);
+        }
+        CHECK(gp::detectPreset(r, t) == static_cast<gp::Preset>(i));
+    }
+    mo::RenderOptions def; gp::Toggles dt;
+    CHECK(gp::detectPreset(def, dt) == gp::Preset::High);
+    mo::RenderOptions high; gp::Toggles ht;
+    gp::applyPreset(gp::Preset::High, high, ht);
+    CHECK(high == def);   // DEFAULT = High changes nothing the shipped defaults did not already say
+}
+
+TEST_CASE("graphics panel/presets differ, never touch the player's own display choices, and any edit reads as Custom") {
+    mo::RenderOptions r; gp::Toggles t;
+    r.frameRateLimit = 3; r.vsync = 0; r.backgroundMode = 1; r.cameraView = 0; r.hdrOutput = 1; r.remasteredBuildings = true;
+    t.pilotVideos = false; t.hardwareMouse = false;
+    const auto before = r; const auto tBefore = t;
+    for (int i = 0; i < 4; ++i) {
+        gp::applyPreset(static_cast<gp::Preset>(i), r, t);
+        CHECK(r.frameRateLimit == before.frameRateLimit);
+        CHECK(r.vsync == before.vsync);
+        CHECK(r.backgroundMode == before.backgroundMode);
+        CHECK(r.cameraView == before.cameraView);
+        CHECK(r.hdrOutput == before.hdrOutput);
+        CHECK(r.remasteredBuildings == before.remasteredBuildings);
+        CHECK(t.pilotVideos == tBefore.pilotVideos);
+        CHECK(t.hardwareMouse == tBefore.hardwareMouse);
+        CHECK(gp::detectPreset(r, t) == static_cast<gp::Preset>(i));   // personal choices do not make it Custom
+    }
+    gp::applyPreset(gp::Preset::Ultra, r, t);
+    r.shadowQuality = 1;
+    CHECK(gp::detectPreset(r, t) == gp::Preset::Custom);
+    gp::applyPreset(gp::Preset::Low, r, t);
+    t.nonWeaponFx = true;
+    CHECK(gp::detectPreset(r, t) == gp::Preset::Custom);
+    // Each pair of presets differs in at least one value.
+    for (int a = 0; a < 4; ++a) for (int b = a + 1; b < 4; ++b) {
+        mo::RenderOptions ra, rb; gp::Toggles ta, tb;
+        gp::applyPreset(static_cast<gp::Preset>(a), ra, ta);
+        gp::applyPreset(static_cast<gp::Preset>(b), rb, tb);
+        CHECK((!(ra == rb) || !(ta == tb)));
+    }
+}
+
+TEST_CASE("graphics panel/rows round-trip through the value accessors") {
+    mo::RenderOptions r; gp::Toggles t;
+    for (const auto& row : gp::kRows) {
+        if (row.rf) continue;
+        const int top = row.rb || row.tb ? 1 : row.first + row.count - 1;
+        gp::setRowValue(row, r, t, top);
+        CHECK(gp::rowValue(row, r, t) == top);
+    }
+}

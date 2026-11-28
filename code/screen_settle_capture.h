@@ -14,6 +14,7 @@ inline constexpr int kPromotionCell = -4;
 inline constexpr ScreenCell kScreens[] = {
     {"mainmenu", -1, -1},
     {"game_rules", -5, -5},
+    {"options", -6, -6},
     {"loadgame", -3, -3},
     {"encyclopedia", -2, -2},
     {"promotion", kPromotionCell, kPromotionCell}, // post-mission panel, captured by promotionTick, not a grid cell

@@ -1,0 +1,128 @@
+// Options > GRAPHICS tab: the row table and the Low / Medium / High / Ultra presets.
+//
+// WHAT: every player-facing graphics option in one table (label, hover help, control, options.cfg key and the member it edits), plus the
+// preset values over those members. WHY: the tab is drawn from this table, and the unit test walks the same table to prove each preset
+// maps to values, each row has a real config key, and no player option is left without a row. Header-only like render_options.h.
+#pragma once
+#include "../Gates/render_options.h"
+
+namespace mc2::options::gfxpanel {
+
+// The stock toggles that live in the engine's Preferences (applied on ACCEPT), not in RenderOptions.
+struct Toggles {
+    bool pilotVideos = true;      // options.cfg PilotVideos
+    bool objectShadows = true;    // Shadows
+    bool nonWeaponFx = true;      // UseNonWeaponEffects
+    bool highObjectDetail = true; // HighObjectDetail
+    bool hardwareMouse = true;    // AsyncMouse
+    bool operator==(const Toggles&) const = default;
+};
+
+enum class Section { Display, Quality, Effects, Performance };
+enum class Ctl { Choice, Check, Slider };
+
+struct Row {
+    Section section;
+    const char* label;
+    const char* help;       // shown in the help box while the row is hovered
+    Ctl ctl;
+    const char* key;        // options.cfg key (RenderOptions rows: a mc2::options::kOptions key; Toggles rows: a Preferences key)
+    bool  RenderOptions::*rb = nullptr;
+    int   RenderOptions::*ri = nullptr;
+    float RenderOptions::*rf = nullptr;
+    bool  Toggles::*tb = nullptr;
+    int first = 0;          // Choice: the option value of choices[0] (choice i is value first + i)
+    int count = 0;          // Choice: number of entries
+    const char* choices[7] = {};
+    float lo = 0, hi = 1;   // Slider
+};
+
+inline constexpr Row kRows[] = {
+    // Display (Resolution, Video card and Display mode are drawn by the screen itself: they need the display mode list.)
+    {Section::Display, "Camera view", "Starting camera distance for the next mission.", Ctl::Choice, "CameraView", nullptr, &RenderOptions::cameraView, nullptr, nullptr, 0, 3, {"Stock", "Closer", "Wide"}},
+    {Section::Display, "HDR output", "Auto uses the display's HDR when it has it. Off forces standard output.", Ctl::Choice, "HdrOutput", nullptr, &RenderOptions::hdrOutput, nullptr, nullptr, 0, 2, {"Auto", "Off"}},
+    {Section::Display, "HDR paper white", "Brightness of white UI and text on an HDR display, in nits.", Ctl::Slider, "HdrPaperWhiteNits", nullptr, nullptr, &RenderOptions::hdrPaperWhiteNits, nullptr, 0, 0, {}, 80.f, 500.f},
+    {Section::Display, "Remastered buildings", "On uses the bundled remastered building art. Off keeps the classic art.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
+    {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
+    // Quality
+    {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
+    {Section::Quality, "Shadow quality", "Resolution and range of sun shadows.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
+    {Section::Quality, "Ray-traced sun shadows", "Sharp contact shadows under nearby props. Falls back to raster shadows on hardware without ray tracing.", Ctl::Check, "RtSunShadows", &RenderOptions::rtSunShadows},
+    {Section::Quality, "Rendering budget", "How much memory bandwidth and shader work the scene may use.", Ctl::Choice, "BaseQuality", nullptr, &RenderOptions::baseQuality, nullptr, nullptr, 0, 3, {"Potato", "Low", "Normal"}},
+    {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
+    {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
+    {Section::Quality, "Sharpening amount", "Strength of the sharpening.", Ctl::Slider, "PostCASSharpness", nullptr, nullptr, &RenderOptions::postCasSharpness, nullptr, 0, 0, {}, 0.f, 1.f},
+    {Section::Quality, "Draw distance", "How far terrain and objects are drawn before the haze takes them.", Ctl::Choice, "DrawDistance", nullptr, &RenderOptions::drawDistance, nullptr, nullptr, 0, 4, {"Stock", "Balanced", "Performance", "Extended"}},
+    // Effects
+    {Section::Effects, "Water reflections", "Quality of reflections on water. Off shows the sky only.", Ctl::Choice, "ReflectionQuality", nullptr, &RenderOptions::reflectionQuality, nullptr, nullptr, 0, 4, {"Off", "Low", "Medium", "High"}},
+    {Section::Effects, "Water detail", "Low uses a cheaper water surface.", Ctl::Choice, "WaterDetail", nullptr, &RenderOptions::waterDetail, nullptr, nullptr, 0, 2, {"Low", "High"}},
+    {Section::Effects, "Shoreline", "How water meets the shore.", Ctl::Choice, "ShorelineLook", nullptr, &RenderOptions::shorelineLook, nullptr, nullptr, 0, 3, {"Current", "Foam first", "Real waves"}},
+    {Section::Effects, "Atmosphere", "Distance haze and sun glow. Low keeps the haze only.", Ctl::Choice, "AtmosphereQuality", nullptr, &RenderOptions::atmosphereQuality, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
+    {Section::Effects, "Valley fog banks", "Low-lying fog on missions that have it.", Ctl::Choice, "ValleyFog", nullptr, &RenderOptions::valleyFog, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
+    {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
+    {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
+    {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
+    {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
+    {Section::Display, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
+    {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},
+    {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
+    // Performance
+    {Section::Performance, "Frame rate limit", "Caps the frame rate. Match display follows the monitor refresh rate.", Ctl::Choice, "FrameRateLimit", nullptr, &RenderOptions::frameRateLimit, nullptr, nullptr, 0, 7, {"Off", "60", "120", "144", "165", "240", "Match display"}},
+    {Section::Performance, "VSync", "Off may tear. On waits for the display. Fast is uncapped without tearing.", Ctl::Choice, "VSync", nullptr, &RenderOptions::vsync, nullptr, nullptr, 0, 3, {"Off", "On", "Fast"}},
+    {Section::Performance, "In background", "Keep running continues the mission when the window loses focus. Pause stops it.", Ctl::Choice, "BackgroundMode", nullptr, &RenderOptions::backgroundMode, nullptr, nullptr, 0, 2, {"Keep running", "Pause"}},
+    {Section::Performance, "High object detail", "Uses the detailed models for vehicles up close.", Ctl::Check, "HighObjectDetail", nullptr, nullptr, nullptr, &Toggles::highObjectDetail},
+    {Section::Performance, "Hardware mouse update", "Reads the mouse on its own thread for a smoother cursor.", Ctl::Check, "AsyncMouse", nullptr, nullptr, nullptr, &Toggles::hardwareMouse},
+};
+inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
+
+enum class Preset { Low, Medium, High, Ultra, Custom };
+inline constexpr const char* kPresetNames[] = {"Low", "Medium", "High", "Ultra", "Custom"};
+
+// The values a preset sets. Everything else (resolution, frame limit, VSync, HDR, camera, buildings, concrete, shoreline, pilot videos, mouse)
+// is the player's own choice and no preset touches it. High is the shipped default.
+struct PresetValues {
+    int shadowQuality, baseQuality, spatialAA, textureQuality, reflectionQuality, waterDetail, atmosphereQuality, valleyFog, impactDecals;
+    bool rtSunShadows, groundAo, vfxSoft, vfxLit, postCas, objectShadows, nonWeaponFx, highObjectDetail;
+};
+inline constexpr PresetValues kPresets[4] = {
+    // shadow base aa tex refl wat atmo valley decals | rt ao soft lit cas objShadow fx highObj
+    {0, 1, 1, 0, 1, 0, 1, 0, 1, false, false, false, false, false, true, false, false},  // Low
+    {1, 2, 1, 1, 2, 1, 2, 1, 1, false, true, false, false, false, true, true, true},     // Medium
+    {2, 2, 1, -1, 3, 1, 2, 2, 2, true, true, false, false, false, true, true, true},     // High (the shipped defaults)
+    {2, 2, 1, 3, 3, 1, 2, 2, 2, true, true, true, true, true, true, true, true},         // Ultra
+};
+
+inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
+    if (p == Preset::Custom) return;
+    const PresetValues& v = kPresets[static_cast<int>(p)];
+    r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
+    r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
+    r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
+    r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas;
+    t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
+}
+
+// The preset whose values the current settings match exactly, or Custom.
+inline Preset detectPreset(const RenderOptions& r, const Toggles& t) {
+    for (int i = 0; i < 4; ++i) {
+        RenderOptions r2 = r; Toggles t2 = t;
+        applyPreset(static_cast<Preset>(i), r2, t2);
+        if (r2 == r && t2 == t) return static_cast<Preset>(i);
+    }
+    return Preset::Custom;
+}
+
+// Value access for one row, as an int (bool rows 0/1). Sliders use the float member directly.
+inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {
+    if (row.rb) return r.*row.rb ? 1 : 0;
+    if (row.ri) return r.*row.ri;
+    if (row.tb) return t.*row.tb ? 1 : 0;
+    return 0;
+}
+inline void setRowValue(const Row& row, RenderOptions& r, Toggles& t, int v) {
+    if (row.rb) r.*row.rb = v != 0;
+    else if (row.ri) r.*row.ri = v;
+    else if (row.tb) t.*row.tb = v != 0;
+}
+
+}  // namespace mc2::options::gfxpanel
