@@ -341,9 +341,10 @@ namespace mc2vk::rt::scene {
 // the last consumer invalidates cached placements; feeds are sampled on demand.
 bool demanded();
 void setConsumer(Consumer consumer, bool registered);
-// The static snapshot TLAS (props only, built once per membership change); binding 0 of the sun set. Null while unavailable or disabled.
+// The frame TLAS once this frame's movers were recorded (static sun instances + every live mover at its drawn pose), else the static snapshot; binding 0 of the sun set.
+// Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
-// Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11) and the per-frame mover-only TLAS (12) into `set`; false (set unusable this frame) until the prop materials, VBO and
+// Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11; binding 3 also says whether any mover is in the TLAS) into `set`; false (set unusable this frame) until the prop materials, VBO and
 // colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
 bool writeSunCutouts(RayQuerySet& set);
 bool sunMoversDemanded();
