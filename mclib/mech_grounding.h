@@ -196,14 +196,19 @@ struct PlantTrack {
 // and whether that foot is in a stance. A touchdown starts from zero and every later tick adds the heading the body
 // actually turned: the stance keeps the frame the foot landed in, whatever the rate was or becomes.
 inline void advanceAnchorYaw(std::array<float, 2>& yaw, std::array<float, 2>& touchdown, std::array<bool, 2>& down,
-                             const PlantTrack& track, float phase, float headingStep) {
+                             const PlantTrack& track, float phase, float headingStep,
+                             std::array<float, 2>* applied = nullptr) {
     if (track.contact.empty()) return;
     const size_t n = track.contact.size();
     const size_t f = static_cast<size_t>((phase - std::floor(phase)) * n) % n;
     for (int side = 0; side < 2; ++side) {
         const bool stance = track.contact[f][side] && track.contact[(f + 1) % n][side];
+        // A foot in the air has no world anchor: it holds no yaw, so the touchdown frames never inherit the last stance's.
+        float step = 0.0f;
         if (stance && !down[side]) { yaw[side] = 0.0f; touchdown[side] = track.turn[f]; }
-        else yaw[side] += headingStep;
+        else if (stance) { yaw[side] += headingStep; step = headingStep; }
+        else yaw[side] = 0.0f;
+        if (applied) (*applied)[side] = step;
         down[side] = stance;
     }
 }
