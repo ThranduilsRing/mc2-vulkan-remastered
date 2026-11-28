@@ -689,7 +689,10 @@ void main() {
             // Both bands are zero outside (0, reach): aboveFade is 0 at the waterline and the smoothsteps are 0 past the runs, and
             // |fbm(.., 2)| <= 0.75, so the jittered run cannot re-enter. Skipping there is exact and saves the noise on most pixels.
             float shoreReach = max(uT.shorelineWetRun, uT.shorelineFoamRun) + abs(uT.shorelineEdgeJitter);
-            if (horizDist > 0.0 && horizDist < shoreReach) {
+            // horizDist projects the height through the MACRO slope, so a steep macro normal over a gentle detail normal puts
+            // hillsides far above the river inside the run. A pixel within the run of a <=20 deg shore (the slope guard below) is
+            // at most tan(20 deg) * run above the water; anything higher is not at the water's edge.
+            if (horizDist > 0.0 && horizDist < shoreReach && aboveWater < 0.4 * shoreReach) {
                 float horizDistJ = max(horizDist + fbm(v_worldPos.xy * 0.055, 2) * uT.shorelineEdgeJitter, 0.0);
                 float slWet  = 1.0 - smoothstep(0.0, max(uT.shorelineWetRun, 1e-4), horizDistJ);
                 float slFoam = 1.0 - smoothstep(0.0, max(uT.shorelineFoamRun, 1e-4), horizDistJ);
