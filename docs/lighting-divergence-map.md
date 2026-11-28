@@ -5,7 +5,7 @@
 > deliberately narrow numeric-floor pattern. Historical GL rows below are archival.
 
 > INTENTIONAL (ground-fog-4, 2026-11-26): `shaders/vulkan/valley_fog.frag` lights a fog
-> bank's top with `(0.45 + 0.55 * NdotL)`. Fog scatters light instead of receiving a
+> bank's top with `(0.25 + 0.55 * NdotL)` (floor lowered from 0.45 by the mc2_03 valley fog look change, 2026-11-27). Fog scatters light instead of receiving a
 > shadow, so the roll-off from the sun-facing top normal is the whole of its shading; the
 > one inline floor pinned in `inline_light_floor`.
 
