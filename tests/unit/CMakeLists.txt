@@ -773,6 +773,7 @@ set_source_files_properties(${MC2_WORKTREE_ROOT}/code/prefs_io.cpp test_preferen
 find_package(SDL2_mixer REQUIRED)
 target_sources(mc2_tests PRIVATE
     test_audio_backend.cpp
+    test_audio_resample.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_sound.cpp
 )
 set_source_files_properties(${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_sound.cpp test_audio_backend.cpp PROPERTIES
