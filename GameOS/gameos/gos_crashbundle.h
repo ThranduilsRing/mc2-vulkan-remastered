@@ -42,6 +42,8 @@ void crashbundle_trigger_test_crash(void);
 
 // Fatal-path bundle: appends `what` to the ring, then writes crash.txt, last_trace.txt and a minidump (stack = caller). The caller then aborts.
 void crashbundle_fatal(std::string_view what);
+// Live-process bundle (crash.txt + ring + all-thread minidump) for a stalled main thread; the process keeps running.
+void crashbundle_hang_dump(std::string_view why);
 
 // Session sentinel (crash_session_sentinel.h): open when the frame loop starts, close when it ends. A sentinel whose process is gone
 // becomes a crash record at the next launch; exit() with the sentinel still open writes one at once.

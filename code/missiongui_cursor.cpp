@@ -394,7 +394,7 @@ bool MissionInterfaceManager::canRecover( const glm::vec3& pos )
 	{
 		if ( Team::home->teamLineOfSight(pos, 0.0f) )
 		{
-			if ( target && (target->getObjectClass() == BATTLEMECH) && target->isDisabled() && !target->isDestroyed() )
+			if ( recoverRefusalFor( target ) == mc2wreck::RecoverRefusal::None )
 				return true;
 			else 
 				return false;
@@ -440,7 +440,8 @@ long MissionInterfaceManager::makeTargetCursor( bool lineOfSight, long moverCoun
 
 	else if ( controlGui.isAddingSalvage() && !paintingVtol[commanderID] )
 	{
-		if ( canSalvage(target) )
+		// Salvage-craft placement: same verdict as the click (canRecover), not the recovery-mover rule.
+		if ( target && lineOfSight && recoverRefusalFor( target ) == mc2wreck::RecoverRefusal::None )
 		{
 			currentCursor = mState_SALVAGE;
 			target->setTargeted(true);

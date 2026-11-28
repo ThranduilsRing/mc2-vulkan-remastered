@@ -554,6 +554,9 @@ public:
 		
 
 		bool	canSalvage( GameObject* pMover );
+		// Single recoverable() verdict behind the cursor, the click and the SALVAGE order.
+		static mc2wreck::RecoverRefusal recoverRefusalFor( GameObject* pObj );
+		void	explainRecoverRefusal();
 		bool	selectionIsHelicopters( );
 		void	drawHotKey( const char* string, const char* descStr, long x, long y );
 		void	drawHotKeys();

@@ -548,13 +548,31 @@ void MissionInterfaceManager::beginVtol (long supportID, long commanderID, glm::
 		controlGui.disableAllVehicleButtons();
 }
 
+mc2wreck::RecoverRefusal MissionInterfaceManager::recoverRefusalFor( GameObject* pObj )
+{
+	if ( !pObj )
+		return mc2wreck::RecoverRefusal::NotMech;
+	const bool isMech = pObj->getObjectClass() == BATTLEMECH;
+	const int cause = isMech ? static_cast<Mover*>(pObj)->causeOfDeath : -1;
+	return mc2wreck::recoverRefusal( isMech, pObj->isDisabled(), pObj->isDestroyed(), cause );
+}
+
+void MissionInterfaceManager::explainRecoverRefusal()
+{
+	// Help text for a refused salvage-craft click. A target off the line of sight has no wreck to explain.
+	const mc2wreck::RecoverRefusal why = recoverRefusalFor( target );
+	if ( why != mc2wreck::RecoverRefusal::None && target )
+		controlGui.setChatText( "", mc2wreck::recoverRefusalText( why ), 0xf0000000, 0xffffffff );
+}
+
 bool MissionInterfaceManager::canSalvage( GameObject* pMover )
 {
+	if ( !pMover )
+		return false;
 	bool lineOfSight = Team::home->teamLineOfSight(pMover->getPosition(),0.0f);
 
 	return (controlGui.forceGroupBar.getIconCount() < MAX_ICONS
-		&& target->isDisabled() && lineOfSight && 
-		target->getObjectClass() == BATTLEMECH ) ? 1 : 0;
+		&& lineOfSight && recoverRefusalFor( pMover ) == mc2wreck::RecoverRefusal::None ) ? 1 : 0;
 }
 
 void MissionInterfaceManager::doSalvage()

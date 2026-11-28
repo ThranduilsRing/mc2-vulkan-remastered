@@ -1445,8 +1445,10 @@ mc2::player::UnitIntent producePlayerIntent(MechWarrior* warrior,
         float nearest = 1e30f;
         for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
             auto* wreck = ObjectManager->getMover(i);
-            if (!wreck || !wreck->getExists() || !wreck->isDisabled() || wreck->isDestroyed()
-                || wreck->getObjectClass() != BATTLEMECH || wreck->recoverBuddyWID
+            if (!wreck || !wreck->getExists()
+                || !mc2wreck::recoverable(wreck->getObjectClass() == BATTLEMECH, wreck->isDisabled(),
+                       wreck->isDestroyed(), wreck->causeOfDeath)
+                || wreck->recoverBuddyWID
                 || !Team::home->teamLineOfSight(wreck->getPosition(), 0.0f)) continue;
             const float distance = unit->distanceFrom(wreck->getPosition());
             if (distance < nearest) {
