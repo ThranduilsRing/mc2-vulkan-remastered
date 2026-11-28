@@ -10,12 +10,12 @@ f PositionZ = 0.000000
 b Ready = TRUE
 b NightProfileApplied = TRUE
 b SunAmbientScaled = FALSE
-uc LightRed = 115
-uc LightGreen = 115
-uc LightBlue = 115
-uc AmbientBlue = 77
-uc AmbientGreen = 77
-uc AmbientRed = 77
+uc LightRed = 37
+uc LightGreen = 37
+uc LightBlue = 37
+uc AmbientBlue = 25
+uc AmbientGreen = 25
+uc AmbientRed = 25
 uc TerrainShadowColorEnabled = 0
 uc TerrainShadowBlue = 77
 uc TerrainShadowGreen = 77
@@ -1400,7 +1400,7 @@ ul VariantNum = 0
 
 [Weather]
 ul MaxRainDrops = 500
-f StartingRainLevel = 3.000000
+f StartingRainLevel = 3.065000
 l ChanceOfRain = 100
 f BaseLighteningChance = 0.040000
 
