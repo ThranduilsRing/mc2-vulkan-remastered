@@ -89,6 +89,7 @@ class LogisticsMissionInfo
 		// The game rules this campaign / skirmish plays under (code/game_rules.h). clear() resets them to today's behaviour; load() restores
 		// them from the optional [GameRules] block; LogisticsData seeds them from options.cfg at campaign / skirmish start.
 		const mc2::rules::GameRules& getRules() const { return rules; }
+		bool				rulesHadAi() const { return rulesHaveAi; }
 		mc2::rules::WeaponSupply weaponSupply;
 		void				setRules( const mc2::rules::GameRules& r ) { rules = r; mc2::rules::sanitize( rules ); }
 
@@ -233,6 +234,7 @@ class LogisticsMissionInfo
 
 		long					CBills;
 		mc2::rules::GameRules	rules;
+		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode
 		int						dropWeightPurchases = 0;	// bought +5 t steps; campaign-wide, saved only when > 0
 
 		void					clear();

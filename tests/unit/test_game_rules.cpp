@@ -140,6 +140,38 @@ TEST_CASE("game rules: campaign save round trip through LogisticsMissionInfo") {
     std::remove(path.c_str());
 }
 
+TEST_CASE("game rules: a save records the running AI mode, and a save without it reports none") {
+    const bool wasPublished = g_published;
+    const GameRules wasCurrent = g_current;
+    for (long ai : {1L, 0L}) {
+        GameRules running;
+        running.ai = ai;
+        publish(running);
+        LogisticsMissionInfo info;   // its own rules stay default: the running mode must still be saved
+        const std::string path = saveToFile(info, "game_rules_ai_mode");
+        LogisticsMissionInfo loaded;
+        FitIniFile in;
+        REQUIRE(in.open(path.c_str()) == NO_ERR);
+        CHECK(loaded.load(in).has_value());
+        in.close();
+        std::remove(path.c_str());
+        CHECK(loaded.rulesHadAi());
+        CHECK(loaded.getRules().ai == ai);
+    }
+    g_published = false;   // a save from before the mode was recorded
+    LogisticsMissionInfo info;
+    const std::string path = saveToFile(info, "game_rules_ai_old");
+    LogisticsMissionInfo loaded;
+    FitIniFile in;
+    REQUIRE(in.open(path.c_str()) == NO_ERR);
+    CHECK(loaded.load(in).has_value());
+    in.close();
+    std::remove(path.c_str());
+    CHECK_FALSE(loaded.rulesHadAi());
+    g_current = wasCurrent;
+    g_published = wasPublished;
+}
+
 TEST_CASE("game rules: an old save without GameRules loads with the defaults and default saves stay byte-identical") {
     LogisticsMissionInfo info;
     const std::string path = saveToFile(info, "game_rules_old_save");

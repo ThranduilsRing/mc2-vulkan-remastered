@@ -261,8 +261,8 @@ inline void loadCfgText(GameRules& g, std::string_view text) {
 inline constexpr const char* kFitBlock = "GameRules";
 
 template <class File>
-void writeFit(File& file, const GameRules& g) {
-    if (g == GameRules{}) return;
+void writeFit(File& file, const GameRules& g, bool force = false) {
+    if (!force && g == GameRules{}) return;   // force: a save that must record the AI mode even when every rule is a default
     file.writeBlock(kFitBlock);
     if (!g.mods.empty()) file.writeIdString("Mods", g.mods.c_str());   // "-" is written as stored: an explicit empty selection is never migrated
     for (const Rule& r : kRules) {
@@ -291,6 +291,13 @@ GameRules readFit(File& file) {
         }
     }
     return g;
+}
+
+// True when the block names the AI mode: a save written before the mode was recorded has no key and keeps the running mode.
+template <class File>
+bool fitHasAi(File& file) {
+    long v = 0;
+    return file.seekBlock(kFitBlock) == 0 && file.readIdLong("AI", v) == 0;
 }
 
 // Missing is not empty. A block without Mods (or no block) was saved before add-on selection and ran with `legacy`: the launcher
