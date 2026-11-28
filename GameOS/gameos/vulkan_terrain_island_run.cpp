@@ -1,6 +1,7 @@
 #include "../../mclib/camera.h"  // LightingState before the terrain headers introduce Windows min/max macros.
 extern bool g_terrainAuthoredMaterialsOnly;
 extern bool g_terrainAuthoredDetailNormal;
+extern bool g_terrainBiomeArid;   // mclib/terrain_init.cpp: the mission biome asks for the desert cliff/talus/ripple material
 #include "Gates/gate_cold.h"
 // VK terrain island: the extern C entry points: enabled / ready / prepare, the frame UBO and light-pool staging, and the per-frame run.
 // Declared in the class headers; shared names in vulkan_terrain_island_internal.h.
@@ -235,6 +236,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     u.nfhStrength    = feed.nfhStrength;
     u.concreteDetail = (detail && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
+    if (u.concreteDetail && g_terrainBiomeArid) u.concreteDetail |= 4;    // TERRAIN-BIOME (bit 4: arid cliff/talus/ripple material)
     u.concreteDetailStrength = 0.15f;   // normal gain over the cooked 2K sets; tuned in a viewed RTS-zoom montage
     u.detailTiling   = feed.detailTiling;
     u.detailStrength = feed.detailStrength;

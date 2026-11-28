@@ -16,5 +16,6 @@ f TintDirtR = 0.68
 f TintDirtG = 0.55
 f TintDirtB = 0.36
 f TintStrengthScale = 1.7
+f Arid = 1
 
 FITend
