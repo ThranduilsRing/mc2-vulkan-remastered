@@ -100,7 +100,7 @@ void main() {
     float ovlStatic=uT.enableShadows!=0?terrainStaticShadow(WorldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
     if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
-        ovlStatic=min(ovlStatic,mix(sunShadowFloor(0.4),1.0,rtPropSunVisibility(WorldPos,shadowN,moverFrame.sun.xyz)));
+        ovlStatic=min(ovlStatic,rtSunShadowFactor(WorldPos,shadowN,moverFrame.sun.xyz));
 #endif
     float shadow=min(ovlStatic,terrainDynamicShadow(WorldPos,shadowN));
     // CONCRETE-ROAD-PBR-DETAIL: MC2's own overlay colour stays; asphalt (roads, runway) or concrete (adopted cement tiles) detail

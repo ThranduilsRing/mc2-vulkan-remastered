@@ -46,9 +46,31 @@ void main() {
     // Converting a mech twice suppresses body reception through mechSoft.
     vec3 decodedNormal=normalize(normalData.rgb*2.0-1.0);
     vec3 N=prop?mc2ToRender(decodedNormal):decodedNormal;
+    if (prop) {
+        // A static prop's stored normal is the shading normal (smooth, normal-mapped): on a faceted rock it can face the
+        // sun where the facet does not, and the shadow lookup then lands inside the rock as dark facet-shaped wedges
+        // (the shadow terminator). The shadow lookups take the facet's own normal, rebuilt from the depth neighbours.
+        vec2 px = 1.0 / vec2(textureSize(sceneDepthTex, 0));
+        vec3 pr = vec3(0.0), pl = vec3(0.0), pu = vec3(0.0), pd = vec3(0.0);
+        float dr = texture(sceneDepthTex, TexCoord + vec2(px.x, 0.0)).r, dl = texture(sceneDepthTex, TexCoord - vec2(px.x, 0.0)).r;
+        float du = texture(sceneDepthTex, TexCoord - vec2(0.0, px.y)).r, dd = texture(sceneDepthTex, TexCoord + vec2(0.0, px.y)).r;
+        vec4 q;
+        q = u.inverseViewProj * vec4((TexCoord + vec2(px.x, 0.0)) * 2.0 - 1.0, dr, 1.0); pr = q.xyz / q.w;
+        q = u.inverseViewProj * vec4((TexCoord - vec2(px.x, 0.0)) * 2.0 - 1.0, dl, 1.0); pl = q.xyz / q.w;
+        q = u.inverseViewProj * vec4((TexCoord - vec2(0.0, px.y)) * 2.0 - 1.0, du, 1.0); pu = q.xyz / q.w;
+        q = u.inverseViewProj * vec4((TexCoord + vec2(0.0, px.y)) * 2.0 - 1.0, dd, 1.0); pd = q.xyz / q.w;
+        vec3 ex = (abs(dr - depth) < abs(dl - depth)) ? pr - worldPos : worldPos - pl;
+        vec3 ey = (abs(dd - depth) < abs(du - depth)) ? pd - worldPos : worldPos - pu;
+        vec3 Ng = cross(ex, ey);
+        if (dot(Ng, Ng) > 1e-12) {
+            Ng = normalize(Ng);
+            if (dot(Ng, N) < 0.0) Ng = -Ng;
+            if (dot(Ng, N) > 0.3) N = Ng;
+        }
+    }
     float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
-    shadow=min(shadow,mix(sunShadowFloor(0.4),1.0,rtPropSunVisibility(worldPos,N,moverFrame.sun.xyz)));
+    shadow=min(shadow,rtSunShadowFactor(worldPos,N,moverFrame.sun.xyz));
 #endif
     if (u.enableDynamicShadows!=0) {
         float v=moverVisibilityEx(worldPos,N,prop?1.0:0.0);
