@@ -9,6 +9,9 @@
 #include <chrono>
 #include <cmath>
 #include <initializer_list>
+#include <map>
+#include <memory>
+#include <tuple>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -22,7 +25,10 @@
 #include "Gates/render_options.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 #include "../../RenderWorld/RenderWorld.h"
+#include "gos_static_prop_batcher.h"
 #include "gos_static_prop_registry.h"
+#include "prop_array_buckets.h"
+#include "texture_decode.h"
 #include "mover_hidden_keys.h"
 #include "utils/mc2log.h"
 #include "vk_one_shot.h"
@@ -206,6 +212,7 @@ public:
     uint32_t sunParamsStride = 0;
     OwnedSampler sunSampler;
     uint32_t matWait = 0, matProbeWait = 0, propsWithoutMaterial = 0;
+    uint64_t cutoutTrisOpaque = 0, cutoutTrisDropped = 0, cutoutTrisMixed = 0;   // software-OMM classes of every published cutout triangle (vk_rt_scene.h)
     bool matProbed = false;
 
     static bool exists() {
@@ -431,10 +438,10 @@ void logPublish(const State& s, std::string_view why, const BuildStats& st, doub
     for (const MaterialRow& r : s.propRows) cutouts += (r.flags & kMatCutout) ? 1u : 0u;
     MC2_EVENT(Vk, "VK_RT_SCENE", 1, "publish why={} tlas_instances={} terrain_tiles={} props={} prop_types={} dropped={} blas_bytes={} built_bytes={} "
          "tlas_bytes={} scratch_bytes={} instance_bytes={} material_bytes={} material_rows={} cutout_rows={} total_bytes={} blas_build_calls={} "
-         "batch_scratch_bytes={} build_ms={:.1f} sun_props={}",
+         "batch_scratch_bytes={} build_ms={:.1f} sun_props={} cutout_tris_opaque={} cutout_tris_dropped={} cutout_tris_mixed={}",
          why, s.tlasInstances, s.terrainBlas.size(), s.tlasProps, types, s.dropped, blasBytes, st.builtBytes, tlasBytes,
          s.scratch.capacity(), instanceBytes, s.materialBytes, 1 + s.propRows.size() + s.terrainBlas.size(), cutouts,
-         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps);
+         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
 }
 
 bool terrainOccluder(const State& s, uint32_t id, uint32_t prim, float x, float y, float z);
@@ -1180,6 +1187,31 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<Target> allTris;
     const bool selftest = mc2::gate::get<"MC2_VK_RT_SELFTEST">();
     auto position = [&](uint32_t v, float* o) { std::memcpy(o, static_cast<const uint8_t*>(vboCpu) + static_cast<size_t>(v) * feed.vertexStride, 12); };
+    // The packet's alpha plane (CPU copy of the array the sun ray samples at mip 0), or null when it cannot be proved the same texels: Potato drops the top
+    // mip from the GPU copy, and a compressed or malformed array is not read here.
+    std::map<std::tuple<uint32_t, uint32_t, int32_t>, std::unique_ptr<AlphaCoverage>> alphaCache;
+    std::vector<uint32_t> droppedIdx;
+    uint64_t triOpaque = 0, triMixed = 0, triDropped = 0;
+    auto alphaFor = [&](const MaterialRow& r) -> const AlphaCoverage* {
+        if (r.albedoLayer < 0 || mc2::options::current().baseQuality == 0) return nullptr;
+        const uint32_t group = (r.flags & kMatAlphaOn) ? 1u : 0u, bucket = mc2::prop_buckets::bucketOf(r.albedoLayer);
+        const int32_t layer = mc2::prop_buckets::layerOf(r.albedoLayer);
+        const auto key = std::make_tuple(group, bucket, layer);
+        auto it = alphaCache.find(key);
+        if (it == alphaCache.end()) {
+            std::unique_ptr<AlphaCoverage> cov;
+            const auto& arrays = GpuStaticPropBatcher::instance().albedoArrays(group);
+            if (bucket < arrays.size()) {
+                const mc2tex::TextureArrayCpu& a = arrays[bucket];
+                const size_t layerBytes = static_cast<size_t>(a.width) * a.height * 4u;
+                if (a.vkFormat == mc2tex::kVkFormatRgba8Unorm && !a.levels.empty() && layer < static_cast<int32_t>(a.layers) &&
+                    a.levels[0].size() >= layerBytes * a.layers)
+                    cov = std::make_unique<AlphaCoverage>(std::span<const uint8_t>(a.levels[0].data() + layerBytes * static_cast<size_t>(layer), layerBytes), a.width, a.height, r.alphaCut);
+            }
+            it = alphaCache.emplace(key, std::move(cov)).first;
+        }
+        return it->second && it->second->valid() ? it->second.get() : nullptr;
+    };
     for (size_t k = 0; k < types.size(); ++k) {
         const uint32_t ty = types[k];
         rowBase[ty] = static_cast<uint32_t>(rows.size());
@@ -1192,26 +1224,61 @@ static void updatePropsNow(uint64_t propVbo) {
             if (tris == 0) continue;
             const MaterialRow row = propMaterialRow(packetMaterial(ty, p), uvBase + at, p);
             const bool cutout = (row.flags & kMatCutout) != 0;
-            perType[k].push_back({at, tris, !cutout});
-            // MC2_VK_RT_SELFTEST targets: every triangle of the type, narrowed to candidates after the packet loop.
-            for (uint32_t tri = 0; selftest && tri < tris; ++tri) {
-                float v[9];
-                for (int j = 0; j < 3; ++j) position(indices[at + 3 * tri + j], &v[3 * j]);
-                const float e1[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, e2[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
-                const float cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
-                const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
-                if (area > 0.0f) {
-                    Target tg;
-                    std::memcpy(tg.v, v, sizeof(v));
-                    tg.row = static_cast<uint32_t>(rows.size());
-                    tg.prim = tri;
-                    tg.area = area;
-                    tg.cutout = cutout;
-                    tg.valid = true;
-                    allTris.push_back(tg);
+            // Software opacity micromap: opaque triangles first (an OPAQUE geometry), then the mixed ones (NON-OPAQUE); transparent ones leave the BLAS.
+            uint32_t opaqueTris = 0, mixedTris = tris;
+            if (cutout) {
+                const AlphaCoverage* alpha = alphaFor(row);
+                if (alpha) {
+                    std::vector<uint32_t> opaqueIdx, mixedIdx;
+                    for (uint32_t tri = 0; tri < tris; ++tri) {
+                        float uv[6];
+                        for (int j = 0; j < 3; ++j) std::memcpy(&uv[2 * j], static_cast<const uint8_t*>(vboCpu) + static_cast<size_t>(indices[at + 3 * tri + j]) * feed.vertexStride + 24, 8);
+                        const CutoutClass c = classifyCutoutTriangle(*alpha, uv, row.uvScaleX, row.uvScaleY);
+                        auto& dst = c == CutoutClass::Opaque ? opaqueIdx : c == CutoutClass::Mixed ? mixedIdx : droppedIdx;
+                        dst.insert(dst.end(), indices.begin() + at + 3 * tri, indices.begin() + at + 3 * tri + 3);
+                    }
+                    indices.resize(at);
+                    indices.insert(indices.end(), opaqueIdx.begin(), opaqueIdx.end());
+                    indices.insert(indices.end(), mixedIdx.begin(), mixedIdx.end());
+                    opaqueTris = static_cast<uint32_t>(opaqueIdx.size() / 3);
+                    mixedTris = static_cast<uint32_t>(mixedIdx.size() / 3);
+                    triOpaque += opaqueTris;
+                    triMixed += mixedTris;
+                    triDropped += static_cast<uint32_t>(droppedIdx.size() / 3);
+                    droppedIdx.clear();
+                } else {
+                    triMixed += tris;
                 }
             }
-            rows.push_back(row);
+            // One geometry (and one material row, in geometry order) per non-empty part.
+            const uint32_t partFirst[2] = {at, at + 3 * opaqueTris}, partTris[2] = {opaqueTris, mixedTris};
+            for (uint32_t part = 0; part < 2; ++part) {
+                if (partTris[part] == 0) continue;
+                const bool opaquePart = !cutout || part == 0;
+                MaterialRow partRow = row;
+                partRow.firstIndex = uvBase + partFirst[part];
+                if (opaquePart) partRow.flags &= ~kMatCutout;
+                perType[k].push_back({partFirst[part], partTris[part], opaquePart});
+                // MC2_VK_RT_SELFTEST targets: every triangle of the type, narrowed to candidates after the packet loop.
+                for (uint32_t tri = 0; selftest && tri < partTris[part]; ++tri) {
+                    float v[9];
+                    for (int j = 0; j < 3; ++j) position(indices[partFirst[part] + 3 * tri + j], &v[3 * j]);
+                    const float e1[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, e2[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
+                    const float cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+                    const float area = 0.5f * std::sqrt(cx * cx + cy * cy + cz * cz);
+                    if (area > 0.0f) {
+                        Target tg;
+                        std::memcpy(tg.v, v, sizeof(v));
+                        tg.row = static_cast<uint32_t>(rows.size());
+                        tg.prim = tri;
+                        tg.area = area;
+                        tg.cutout = !opaquePart;
+                        tg.valid = true;
+                        allTris.push_back(tg);
+                    }
+                }
+                rows.push_back(partRow);
+            }
         }
         if (!allTris.empty()) {
             targets[k][0] = pickCandidates(allTris, false);
@@ -1267,6 +1334,9 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     if (s.tlas) ctx->retire(std::move(s.tlas));
     s.tlas = std::move(*tlas);
+    s.cutoutTrisOpaque += triOpaque;
+    s.cutoutTrisMixed += triMixed;
+    s.cutoutTrisDropped += triDropped;
     // The retained mover TLAS has the old membership, BLAS addresses and terrain row offsets.
     if (s.moverTlas)
         ctx->retire(std::move(s.moverTlas));
@@ -1359,6 +1429,7 @@ void invalidateProps() {
     if (s.uvIndex) ctx.retire(std::move(s.uvIndex));
     s.materialBytes = 0;
     s.propRows.clear();
+    s.cutoutTrisOpaque = s.cutoutTrisDropped = s.cutoutTrisMixed = 0;
     s.typeRowBase.clear();
     s.uvIndices.clear();
     s.typeTarget.clear();
