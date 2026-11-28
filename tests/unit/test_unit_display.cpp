@@ -386,6 +386,13 @@ TEST_CASE("unit display: the master list's NameID cell reads as a slot or as fre
     CHECK(std::string(text) == "Storm Crow Custom");
 }
 
+TEST_CASE("unit display: a paragraph in the name slot (MC2X Monster, slot 34212 shared with an ammunition description) yields to the authored name") {
+    const std::string ammo = "This ammunition supplies the Clan heavy Ultra autocannon. Ultra autocannons increase the firing rate of conventional autocannons and place greater demands on ammunition stocks.";
+    CHECK(mc2::names::resolve(ammo, "Monster", "Monster", "monster") == "Monster");
+    CHECK(mc2::names::resolve(ammo, "", "", "") == ammo);                  // nothing else to show: keep the text
+    CHECK(mc2::names::resolve("Atlas", "Monster", "", "") == "Atlas");      // a real slot still wins
+}
+
 TEST_CASE("unit display: a NameID cell is a slot only when the whole cell is one integer") {
     struct Ram : CSVFile {                                                  // a master list held in memory
         std::string held;                                                   // File::open borrows the buffer: it must outlive the reads
