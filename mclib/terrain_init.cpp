@@ -1249,6 +1249,58 @@ void Terrain::initColorMapLoad() {
 	}
 }
 
+// TERRAIN-BIOME: a mission names its look in its <mission>.biome.fit ([TerrainMaterials] st Biome = "desert"); the set
+// data/biomes/<set>.fit ([TerrainBiome]) carries the per-layer palette tints and the cliff rock texture pair. A mission without a
+// set (or with a missing one) renders the base game look, and the stock tints come back when a biome mission is left.
+bool g_terrainBiomeDetail2k = false;   // the set's rock pair is 2048: the pad/road layers of the detail array are the 2K cooks too
+bool g_terrainBiomeArid = false;   // the set asks for the arid cliff/talus/ripple shader material (concreteDetail bit 4)
+std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // empty = the stock cliff rock; read by the terrain island's detail import
+extern void gos_SetTerrainTintRock(float r, float g, float b);
+extern void gos_SetTerrainTintGrass(float r, float g, float b);
+extern void gos_SetTerrainTintDirt(float r, float g, float b);
+extern void gos_SetTerrainTintStrengthScale(float s);
+static void applyTerrainBiome(FitIniFile* mission) {
+	static bool tintsApplied = false;
+	g_terrainBiomeCliffAh.clear();
+	g_terrainBiomeCliffNra.clear();
+	g_terrainBiomeArid = false;
+	g_terrainBiomeDetail2k = false;
+	char set[64] = {};
+	FitIniFile biome;
+	std::string path;
+	if (mission && mission->seekBlock("TerrainMaterials") == NO_ERR && mission->readIdString("Biome", set, sizeof(set)) == NO_ERR && set[0]) {
+		path = "data/biomes/" + std::string(set) + ".fit";
+		if (biome.open(path.c_str()) != NO_ERR || biome.seekBlock("TerrainBiome") != NO_ERR) {
+			mc2::fmt::print_out("[TerrainBiome] set '{}' not found at {}; base look\n", mc2::fmt::safe(set), mc2::fmt::safe(path.c_str()));
+			path.clear();
+		}
+	}
+	if (path.empty()) {
+		if (tintsApplied) {
+			gos_SetTerrainTintRock(0.36f, 0.37f, 0.40f);
+			gos_SetTerrainTintGrass(0.35f, 0.42f, 0.25f);
+			gos_SetTerrainTintDirt(0.48f, 0.42f, 0.33f);
+			gos_SetTerrainTintStrengthScale(1.0f);
+			tintsApplied = false;
+		}
+		return;
+	}
+	auto num = [&](auto key, float fallback) { float v = fallback; biome.readIdFloat(key, v); return v; };
+	gos_SetTerrainTintRock(num("TintRockR", 0.36f), num("TintRockG", 0.37f), num("TintRockB", 0.40f));
+	gos_SetTerrainTintGrass(num("TintGrassR", 0.35f), num("TintGrassG", 0.42f), num("TintGrassB", 0.25f));
+	gos_SetTerrainTintDirt(num("TintDirtR", 0.48f), num("TintDirtG", 0.42f), num("TintDirtB", 0.33f));
+	gos_SetTerrainTintStrengthScale(num("TintStrengthScale", 1.0f));
+	tintsApplied = true;
+	g_terrainBiomeArid = num("Arid", 0.0f) > 0.5f;
+	g_terrainBiomeDetail2k = num("DetailSize", 1024.0f) >= 2048.0f;
+	char ah[256] = {}, nra[256] = {};
+	if (biome.readIdString("CliffAlbedo", ah, sizeof(ah)) == NO_ERR && biome.readIdString("CliffNra", nra, sizeof(nra)) == NO_ERR) {
+		g_terrainBiomeCliffAh = ah;
+		g_terrainBiomeCliffNra = nra;
+	}
+	mc2::fmt::print_out("[TerrainBiome] set={} cliff={}\n", mc2::fmt::safe(set), mc2::fmt::safe(ah[0] ? ah : "stock"));
+}
+
 // Select the terrain material profile for this mission.
 void Terrain::initMaterialProfile() {
 	g_terrainAuthoredMaterialsOnly = false;
@@ -1283,6 +1335,8 @@ void Terrain::initMaterialProfile() {
 			g_terrainAuthoredMaterialsOnly = true;
 			mc2::fmt::print_out("[TerrainMaterials] authored-only path={}\n", mc2::fmt::safe(biomePath.c_str()));
 		}
+		FitIniFile missionBiome;
+		applyTerrainBiome(missionBiome.open(biomePath.c_str()) == NO_ERR ? &missionBiome : nullptr);
 	}
 }
 
