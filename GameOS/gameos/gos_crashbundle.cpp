@@ -324,7 +324,7 @@ extern "C" void crashbundle_note_vk(const char* key, const char* value)
     try {
         if (!mc2::crash::setVkState(g_vkState, key, std::string_view(value).substr(0, 200))) return;
         const std::string text = mc2::crash::formatVkState(g_vkState);
-        const size_t n = std::min(text.size(), sizeof g_vkStateText - 1);
+        const size_t n = (std::min)(text.size(), sizeof g_vkStateText - 1);
         memcpy(g_vkStateText, text.data(), n);
         g_vkStateText[n] = '\0';
         flush_vk_state();
