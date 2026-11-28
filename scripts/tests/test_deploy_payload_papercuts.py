@@ -327,3 +327,16 @@ def test_mod_height_skip_validates_size_signature_and_continues(tmp_path, monkey
     calls.clear()
     dp.cook_mod_visual_heights(ROOT, tmp_path)
     assert calls == ["a", "b"]
+
+
+def test_remove_stale_leftovers_only_touches_enumerated_paths(tmp_path):
+    import deploy_payload as dp
+    for rel in ("glew32.dll", "options.cfg.old", "options.cfg", "launcher_env.json", "mc2.exe",
+                "data/textures/_txm_cache_bak/1.txm", "cache/prop-mesh/a.pmb", "dev_shell_out/x.txt"):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+    removed = dp.remove_stale_leftovers(str(tmp_path))
+    assert sorted(removed) == ["data/textures/_txm_cache_bak/", "dev_shell_out/", "glew32.dll", "options.cfg.old"]
+    assert (tmp_path / "options.cfg").exists() and (tmp_path / "launcher_env.json").exists()
+    assert (tmp_path / "mc2.exe").exists() and (tmp_path / "cache/prop-mesh/a.pmb").exists()

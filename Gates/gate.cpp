@@ -209,6 +209,7 @@ constexpr std::string_view kPlayerEnv[] = {
     "MC2_GLTF_YAW_DEG",
     "MC2_HEIGHT",
     "MC2_LAUNCHED",
+    "MC2_LOG",   // run-with-log.bat: more log text, no behaviour change
     "MC2_MOD_DEPS",
     "MC2_PROJECTILE_SPEED_MULT",
     "MC2_UNIT_DEFINITION_SOURCE",
