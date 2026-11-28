@@ -321,7 +321,8 @@ void SalvageMechScreen::updateSalvage()
 	for ( int i = 0; i < salvageListBox.GetItemCount(); i++ )
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
-		if ( item && item->isChecked() )
+		// Vehicles and infantry are salvage-only: they never enter the mech bay or mech inventory.
+		if ( item && mc2::rules::salvageEntersMechBay( item->isVehicle(), item->isChecked() ) )
 		{
 			LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
 		}
@@ -399,7 +400,13 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	long width = rect.right - rect.left;
 	aObject::init( 0, 2, width, rect.bottom - rect.top );
 
-	icon = new MechIcon();
+	pVariant = LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+	isVehicleUnit = pVariant && pVariant->isVehicle();
+	// Vehicles and infantry draw their own force-group icon, never a mech silhouette.
+	if ( isVehicleUnit )
+		icon = new VehicleIcon();
+	else
+		icon = new MechIcon();
 	icon->init( pMech );
 	icon->update();
 
@@ -415,8 +422,6 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	normalAnim = *s_normalAnim;
 	pressedAnim = *s_pressedAnim;
 	highlightAnim = *s_highlightAnim;
-
-	pVariant = LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 
 	if ( !pVariant )
 		return;
@@ -485,7 +490,7 @@ void SalvageListItem::update()
 	long mouseX = userInput->getMouseX();
 	long mouseY = userInput->getMouseY();
 
-	if ( !cheatInfiniteMoney() && costToSalvage > LogisticsData::instance->getCBills()
+	if ( !isVehicleUnit && !cheatInfiniteMoney() && costToSalvage > LogisticsData::instance->getCBills()
 		&& !isChecked() )
 	{
 		disable( );
@@ -494,7 +499,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed  );	
+				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
 				soundSystem->playDigitalSample( LOG_WRONGBUTTON );
 			}
 		}
@@ -502,12 +507,12 @@ void SalvageListItem::update()
 	else if ( !isChecked() && getState() == DISABLED )
 	{
 		setState( ENABLED );
-		checkButton->disable( 0 );
+		checkButton->disable( isVehicleUnit ? 1 : 0 );	// vehicles are listed, not purchasable
 		if ( pointInside( mouseX, mouseY ) && showWindow == true )
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed  );	
+				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
 			}
 		}
 	}
@@ -519,7 +524,7 @@ void SalvageListItem::update()
 		{
 			if ( userInput->isLeftClick() )
 			{
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed  );	
+				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );	
 				pressedAnim.begin();
 			}
 			// here's where you'd do the highlight thing
@@ -542,7 +547,7 @@ void SalvageListItem::update()
 			if ( !pressedAnim.isAnimating() )
 			{
 				pressedAnim.begin();
-				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed );	
+				SalvageMechArea::instance->setMech( pVariant, psBlue, psGreen, psRed, isVehicleUnit ? icon : nullptr );
 			}
 			pressedAnim.update();
 		}
@@ -678,14 +683,19 @@ void SalvageMechArea::update()
 	loadoutListBox.update();
 	mechCamera.update();
 }
-void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, long blue )
+void SalvageMechArea::setMech( LogisticsVariant* pMech, long red, long green, long blue, ForceGroupIcon* vehicleIcon )
 {
 	if ( pMech == unit )
 		return;
 	loadoutListBox.setMech( pMech );
+	unitIcon = vehicleIcon;
 	if ( pMech )
 	{
-		mechCamera.setMech( mc2::str::file_stem( pMech->getFileName() ).c_str(), red, green, blue );
+		// Vehicles and infantry never load into the mech viewer: their icon is drawn in its place.
+		if ( vehicleIcon )
+			mechCamera.setMech( nullptr );
+		else
+			mechCamera.setMech( mc2::str::file_stem( pMech->getFileName() ).c_str(), red, green, blue );
 
 		textObjects[NAME_TEXTID].setText( pMech->getName() );
 		char text[256];
@@ -746,7 +756,15 @@ void SalvageMechArea::render(long xOffset, long yOffset)
 			attributeMeter.render(xOffset, yOffset);
 		}
 
-		if ( !xOffset && !yOffset )
+		if ( unitIcon )
+		{
+			// Fit the unit icon as a centred square in the viewer panel.
+			const float w = mechCamera.bounds[2] - mechCamera.bounds[0], h = mechCamera.bounds[3] - mechCamera.bounds[1];
+			const float side = w < h ? w : h;
+			const float l = mechCamera.bounds[0] + (w - side) * .5f + xOffset, t = mechCamera.bounds[1] + (h - side) * .5f + yOffset;
+			unitIcon->renderUnitIcon( l, t, l + side, t + side );
+		}
+		else if ( !xOffset && !yOffset )
 		{
 			// PREVIEW-FBO-FIXED-800x600-1: composite via real-resolution ratio.
 			// UI-ASPECT-ANCHOR-1: canvas-aware composite transform (see aObject).

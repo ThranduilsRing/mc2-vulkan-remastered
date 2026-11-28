@@ -17,6 +17,8 @@
 namespace mc2::rules {
 
 inline long weaponSupplyCap(long mode) { return mode == 1 ? 2 : mode == 2 ? 1 : mode == 3 ? 3 : 0; }
+// Post-mission salvage list: a ticked row enters the mech bay only when it is a mech; vehicles and infantry are salvage-only.
+inline bool salvageEntersMechBay(bool vehicleUnit, bool ticked) { return ticked && !vehicleUnit; }
 inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air, bool disabled, bool destroyed) {
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }

@@ -64,6 +64,13 @@ TEST_CASE("economy rules: limited supply consumes purchases and retains stripped
     CHECK(supply.allows(2, {{7, 2}}));
 }
 
+TEST_CASE("economy rules: ticked vehicle or infantry salvage never enters the mech bay") {
+    CHECK(salvageEntersMechBay(false, true));
+    CHECK_FALSE(salvageEntersMechBay(false, false));
+    CHECK_FALSE(salvageEntersMechBay(true, true));
+    CHECK_FALSE(salvageEntersMechBay(true, false));
+}
+
 TEST_CASE("economy rules: vehicle salvage requires both toggles enemy ground and wreck") {
     CHECK(salvageVehicleEligible(true, true, true, false, true, false));
     CHECK(salvageVehicleEligible(true, true, true, false, false, true));
