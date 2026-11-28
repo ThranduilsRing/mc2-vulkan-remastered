@@ -498,6 +498,17 @@ TEST_CASE("rt scene movers: a hidden mech is published until it is seen again") 
     CHECK(k.empty());
 }
 
+TEST_CASE("rt scene movers: a hidden vehicle is keyed by its shape pointer, the key the mech batcher feeds the scene") {
+    int shape = 0;
+    const uint32_t key = mc2::movers::shapePointerKey(&shape);
+    CHECK((key & 0x80000000u) != 0u);
+    mc2::movers::HiddenKeys k;
+    k.set(key, true);
+    CHECK(k.contains(mc2::movers::shapePointerKey(&shape)));
+    k.set(key, false);
+    CHECK(k.empty());
+}
+
 TEST_CASE("rt scene: a 3-node prop yields 3 instances under one recipe, an unknown type still drops with a count") {
     float m[16];
     model(0, 0, 0, m);
