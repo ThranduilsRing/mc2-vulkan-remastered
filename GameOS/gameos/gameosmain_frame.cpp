@@ -44,17 +44,20 @@ void frameThrottleLogicEvents() {
                 gos_RenderUpdateDebugInput();
             } else {
                 // One logic pass per frame; Mission::update runs 0..N fixed 30 Hz sim ticks inside it (sim_tick_clock.h).
+                graphics::main_phase("game_logic");
                 Environment.DoGameLogic();
             }
         }
 
         {
             ZoneScopedN("Frame.ProcessEvents");
+            graphics::main_phase("process_events");
             process_events();
         }
 
         {
             ZoneScopedN("Frame.RendererHandleEvents");
+            graphics::main_phase("renderer_events");
 		    if (!SmokeMode::state().headless) gos_RendererHandleEvents();   // headless: no window to resize or fullscreen
         }
 }

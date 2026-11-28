@@ -38,6 +38,8 @@
 #include <cstring>
 #include <time.h>
 #include "gameosmain_internal.h"
+#include "focus_regain_meter.h"
+#include "present_thread.h"
 #include "utils/timing_math.h"
 
 // sebi 2026-04-22: unhandled-exception filter that symbolizes the stack via
@@ -131,6 +133,7 @@ static LONG WINAPI mc2_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
 #include <SDL2/SDL.h>
 #ifdef _WIN32
 #include <SDL2/SDL_system.h>
+#include <SDL2/SDL_syswm.h>
 #endif
 #include "gos_input.h"
 
@@ -215,6 +218,7 @@ static bool g_exit = false;
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
 static bool g_focus_lost = false;
+static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> first frame, first present, worst settle frame
 
 // Owned by gos_render.cpp; needed here to query SDL_WINDOW_MINIMIZED so the
 // background-throttle path can distinguish "window invisible" from merely
@@ -461,6 +465,8 @@ void process_events( void ) {
                 graphics::refresh_mouse_grab();
                 break;
             case SDL_WINDOWEVENT_FOCUS_GAINED:
+                graphics::main_phase("focus_gained");
+                s_focusMeter.gained(SDL_GetTicks64());
                 graphics::window_checkpoint("focus_gained_before");
                 graphics::window_checkpoint("focus_gained_after", true);
                 // Re-assert the mouse grab on focus regain. The initial
@@ -487,6 +493,8 @@ void process_events( void ) {
                 graphics::apply_os_cursor_policy("enter", !g_focus_lost);
                 break;
             case SDL_WINDOWEVENT_FOCUS_LOST:
+                graphics::main_phase("focus_lost");
+                s_focusMeter.lost(SDL_GetTicks64());
                 graphics::window_checkpoint("focus_lost");
                 // Release grab so Alt-Tab and other windows behave cleanly.
                 graphics::set_mouse_grab(false);
@@ -1161,6 +1169,7 @@ int main(int argc, char** argv)
 
     {
         ZoneScopedN("Frame.WaitSealed");
+        graphics::main_phase("wait_sealed");
         mc2vk::present_thread::waitSealed();   // charges mc2::battlebench::WaitSealedNs inside
     }
     gos::host::recoverAsyncPresentFailure();
@@ -1175,6 +1184,7 @@ int main(int argc, char** argv)
         }
         presentJoinPending = false;
     }
+    graphics::main_phase("logic_events");
     try { frameThrottleLogicEvents(); }
     catch (const mc2::net::SessionStopped&) { g_exit = true; break; }
         // Logic may have loaded another mission since the frame began.
@@ -1193,6 +1203,7 @@ int main(int argc, char** argv)
         RenderSnapshot snap;
         {
             ZoneScopedN("ExtractRenderSnapshot");
+            graphics::main_phase("extract");
             mc2::overlap::assertSimQuiescent("ExtractRenderSnapshot");
             snap = ExtractRenderSnapshot(packetSequence);
             mc2::overlap::extractRender();   // G7b K3: game render list + clock (zone ExtractRenderList)
@@ -1212,6 +1223,7 @@ int main(int argc, char** argv)
 #ifdef MC2_VULKAN
             vk_render_pass_timer::Arm();   // frame top, outside every submit lock (see Arm)
 #endif
+            graphics::main_phase("draw");
             draw_screen();
         }
         // Release copied containers and marker holders on Main before retiring
@@ -1232,6 +1244,7 @@ int main(int argc, char** argv)
             ZoneScopedN("Frame.WaitWorker");
             mc2::battlebench::WaitScope waitSim(mc2::battlebench::WaitSimNs);
             const auto joinT0 = std::chrono::steady_clock::now();
+            graphics::main_phase("wait_sim");
             mc2::overlap::waitWorker();
             mc2_hitch2::stats().simJoinNs.fetch_add(static_cast<uint64_t>(std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now() - joinT0).count()), std::memory_order_relaxed);
         }
@@ -1250,6 +1263,7 @@ int main(int argc, char** argv)
             projectz_overlay_begin_frame();
         }
 
+    graphics::main_phase("frame_probes");
     frameScreenshotOracle();
     frameLoadRaceVerdict();
     frameLoadRaceProbes();
@@ -1291,6 +1305,7 @@ int main(int argc, char** argv)
     }
     const bool asyncPresent = mc2vk::present_thread::enabled();
     if (asyncPresent) frameFrameCap(s_vsync_active, s_fps_cap_mission, s_fps_cap_menu, start_tick);
+    graphics::main_phase("swap");
     frameSwapWindow(win);   // the shared host present also ends the Vulkan frame and advances the handle-slot clock
     presentJoinPending = asyncPresent;
     if (benchFrameStart != mc2::battlebench::Clock::time_point{}) mc2::battlebench::endFrame(mc2::battlebench::milliseconds(benchFrameStart));
@@ -1327,6 +1342,15 @@ int main(int argc, char** argv)
 			frameRate = 30.0f;
 		else
 			frameRate = dt ? (1000.0f / static_cast<float>(dt)) : 0.0f;
+        if (s_focusMeter.frame(SDL_GetTicks64(), static_cast<uint64_t>(dt), mc2vk::present_thread::lastPresentedMs())) {
+            const auto& f = s_focusMeter;   // stdout is NUL in normal play: the trace event is the owner-session record
+            mc2::fmt::print_out("[FOCUS v1] regain_ms={} first_present_ms={} worst_frame_ms={} settle_frames={} away_ms={}\n",
+                f.regainMs, f.firstPresentMs, f.worstFrameMs, f.frames, f.awayMs);
+            char focusData[160];
+            mc2::fmt::to_buf(focusData, "{{\"regain_ms\":{},\"first_present_ms\":{},\"worst_frame_ms\":{},\"settle_frames\":{},\"away_ms\":{}}}",
+                f.regainMs, f.firstPresentMs, f.worstFrameMs, f.frames, f.awayMs);
+            mc2_diag::writeEvent("FOCUS", 1, g_mc2FrameCounter.load(std::memory_order_relaxed), focusData);
+        }
         mc2_hitch::EndFrame(s_hitchFrame, static_cast<double>(dt));
         if (g_mc2HitchEnabled && g_missionReadyTrace) {
             std::println(stderr, "[MISSION_FRAME] ready_tail_ms={:.3f} frame={}",
@@ -1365,6 +1389,13 @@ int main(int argc, char** argv)
 
 #ifdef _WIN32
     timeEndPeriod(1);
+    // A front-end relaunch (campaign or save in other mod layers): a black cover goes up behind the game window before teardown, so the
+    // desktop never shows between this window closing and the child's first frame.
+    if (!headless && g_sdl_window) {
+        SDL_SysWMinfo wm{};
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(g_sdl_window, &wm)) PlayerFrontEnd::coverForRestart(wm.info.win.window, gos_NoUserPresentRequested());
+    }
 #endif
 
     {   // stdout/stderr are NUL in normal play: the trace file is the durable record of why the loop ended
