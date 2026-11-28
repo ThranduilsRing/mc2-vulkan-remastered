@@ -20,6 +20,7 @@
 #include "mc2_hitch_trace.h"   // frame-fence wait attribution for the hitch trace
 #include "hitch_stats.h"
 #include "vk_island_util.h"
+#include "present_surface_policy.h"
 #include "vk_texture_residency.h"
 #include "vk_one_shot.h"
 #include "texture_decode.h"   // gos_GetTextureTexelsByGlName
@@ -2676,8 +2677,9 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
             // working swapchain and (via the failure handoff) tear the whole present stack and every island down on each alt-tab. Keep the chain,
             // skip the frame and rebuild once the surface has an extent again.
             VkSurfaceCapabilitiesKHR zeroCaps{};
-            if (!s.offscreen && vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &zeroCaps) == VK_SUCCESS &&
-                zeroCaps.currentExtent.width != 0xFFFFFFFFu && (zeroCaps.currentExtent.width == 0 || zeroCaps.currentExtent.height == 0)) {
+            const bool zeroCapsOk = !s.offscreen && vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &zeroCaps) == VK_SUCCESS;
+            if (mc2::present::decideSurfaceAction(s.offscreen, zeroCapsOk, zeroCaps.currentExtent.width, zeroCaps.currentExtent.height) ==
+                mc2::present::SurfaceAction::SkipFrame) {
                 s.lastWsiResult = VK_ERROR_OUT_OF_DATE_KHR;
                 return true;
             }
@@ -2704,6 +2706,13 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
     // Resize: if the GL drawable changed, rebuild the shared image + swapchain to
     // match the game window's new size (OS-driven resize / DPI change).
     if (drawableW != s.imgW || drawableH != s.imgH) {
+        // A minimize after main sampled the drawable leaves a zero surface extent: the rebuild would fail and the failure handoff would tear the
+        // whole present stack down (mc2_01 window_cycle). Skip the frame; the size is still pending next frame.
+        if (!s.offscreen) {
+            VkSurfaceCapabilitiesKHR zc{};
+            const bool zcOk = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &zc) == VK_SUCCESS;
+            if (mc2::present::decideSurfaceAction(false, zcOk, zc.currentExtent.width, zc.currentExtent.height) == mc2::present::SurfaceAction::SkipFrame) return true;
+        }
         const bool hadNativeComposite = (nativeCompositeArmed_);
         // VK-PRESENT-SINGLESUBMIT-1: (a) retire any in-flight prior submit before
         // buildSharedImage destroys the image it may still reference (the old
