@@ -1069,7 +1069,8 @@ bool mc2_vk_vfx_vegetation_run(const mc2veg::CullParams& params, const float* wo
             MC2_VK_GPU_SCOPE(depthScope, cb, "VKIsl.Vegetation.Depth");
             veg->drawIndirect(cb, vegPar);
         }
-        const auto sunTlas = s->sunReady ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
+        auto sunTlas = s->sunReady ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
+        if (sunTlas && !mc2vk::rt::scene::writeSunCutouts(s->sunSets[vegPar])) sunTlas = VK_NULL_HANDLE;
         if (sunTlas) {
             s->sunSets[vegPar].writeTlas(s->device, 0, sunTlas);
             const VkDescriptorSet sunSet = s->sunSets[vegPar].set();

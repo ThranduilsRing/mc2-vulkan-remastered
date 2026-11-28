@@ -765,7 +765,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     const auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
         {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)});
     const auto sunTlas = target ? nullptr : mc2vk::rt::scene::sunShadowTlas();
-    const bool useSun = sunTlas && s->sunPipe;
+    const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par]);
     s->sunSet = VK_NULL_HANDLE;
     if (useSun) {
         s->sunSets[par].writeTlas(s->device, 0, sunTlas);
