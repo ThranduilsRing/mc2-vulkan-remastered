@@ -1695,7 +1695,8 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                             draw.anchorMiss[1] * entry.scale * 100.0f / mc2mechscale::worldUnitsPerMetre,
                             draw.turnRate, draw.anchorYaw[0], draw.anchorYaw[1], draw.anchorTurn[0], draw.anchorTurn[1],
                             draw.clipTimeSec / draw.durationSec);
-                        mc2::fmt::print_err("[FOOT_TGT] f={} tL={:.3f},{:.3f},{:.3f} fL={:.3f},{:.3f},{:.3f} lL={:.3f} tR={:.3f},{:.3f},{:.3f} fR={:.3f},{:.3f},{:.3f} lR={:.3f}\n",
+                        mc2::fmt::print_err("[FOOT_TGT] f={} tL={:.3f},{:.3f},{:.3f} fL={:.3f},{:.3f},{:.3f} lL={:.3f} tR={:.3f},{:.3f},{:.3f} fR={:.3f},{:.3f},{:.3f} lR={:.3f}
+",
                             draw.lastFrame, g_dbgTarget[0].x, g_dbgTarget[0].y, g_dbgTarget[0].z, g_dbgFoot[0].x, g_dbgFoot[0].y, g_dbgFoot[0].z, g_dbgLift[0],
                             g_dbgTarget[1].x, g_dbgTarget[1].y, g_dbgTarget[1].z, g_dbgFoot[1].x, g_dbgFoot[1].y, g_dbgFoot[1].z, g_dbgLift[1]);
                     }
