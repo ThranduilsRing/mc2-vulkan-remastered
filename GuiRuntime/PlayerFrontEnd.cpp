@@ -488,7 +488,11 @@ bool relaunchForCampaign(std::string_view key) {
 }
 
 bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit) {
-    const auto deps = mc2::mods::dependencies(activeModDeps(), rules.mods, mc2::mods::catalogue("mods"));
+    auto deps = mc2::mods::dependencies(activeModDeps(), rules.mods, mc2::mods::catalogue("mods"));
+    // A campaign's own MC2X/MCO base is not a stock-campaign pick: keep it mounted.
+    if (!activeModId().empty())
+        for (const auto* base : {"mc2x-compat", "mco-compat"})
+            if (mc2::mods::selected(activeModDeps(), base) && !mc2::mods::selected(deps, base)) deps += (deps.empty() ? "" : ",") + std::string(base);
     if (deps == activeModDeps()) return true;
     // Without the saved-settings file (harness runs) the child cannot mount other layers and would relaunch forever: start on the mounted
     // ones, with no pack selection so the campaign's saves name the layers it really runs under.
