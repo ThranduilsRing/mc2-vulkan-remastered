@@ -114,10 +114,11 @@ void MechBayScreen::init(FitIniFile* file)
 
 
 	dropWeightMeter.init( file, "DropWeightMeter" );
-	// The difficulty line sits under the drop weight meter in the style of an existing bay label.
+	// The difficulty line sits in the empty strip of the bottom bar between BACK and NEXT, in the style of an existing bay label.
 	difficultyText = textObjects[11];
-	difficultyText.moveTo( dropWeightMeter.globalX(), dropWeightMeter.globalY() + static_cast<long>(dropWeightMeter.height()) + 6 );
-	difficultyText.resize( 420, 18 );
+	const aButton* back = getButton( MB_MSG_PREV );
+	difficultyText.moveTo( back->globalX() + static_cast<long>(back->width()) + 14, back->globalY() + 12 );
+	difficultyText.resize( 440, 18 );
 	file->readIdLong( "RayCenterX", weightCenterX );
 	file->readIdLong( "RayCenterY", weightCenterY );
 	file->readIdLong( "RayStartColor ", weightStartColor );
