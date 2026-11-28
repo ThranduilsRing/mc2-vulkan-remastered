@@ -1542,6 +1542,7 @@ static void rebakeImportedPresentation(ImportedAnimEntry& e, const std::vector<m
     ComputeBoundingBox(e.multi);
 }
 
+static glm::vec3 g_dbgTarget[2], g_dbgFoot[2]; static float g_dbgLift[2];
 namespace {
 void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
                       std::vector<mc2skel::GpuBone>& globals, unsigned frameStamp,
@@ -1594,6 +1595,7 @@ void groundActorPose(const ImportedAnimEntry& e, ActorAnimState& s,
             locking ? &rotations : nullptr);
         if (locking) for (int side = 0; side < 2; ++side) {
             s.anchorLift[side] = legLift[side];
+            g_dbgTarget[side] = targets[side]; g_dbgFoot[side] = glm::vec3(pose[e.grounding.legs[side].foot][3]); g_dbgLift[side] = legLift[side];
             s.anchorMiss[side] = glm::length(glm::vec3(pose[e.grounding.legs[side].foot][3]) - targets[side]);
         }
         if (s_mechSkelTrace && frameStamp % 6 == 0) {
@@ -1693,6 +1695,10 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                             draw.anchorMiss[1] * entry.scale * 100.0f / mc2mechscale::worldUnitsPerMetre,
                             draw.turnRate, draw.anchorYaw[0], draw.anchorYaw[1], draw.anchorTurn[0], draw.anchorTurn[1],
                             draw.clipTimeSec / draw.durationSec);
+                        mc2::fmt::print_err("[FOOT_TGT] f={} tL={:.3f},{:.3f},{:.3f} fL={:.3f},{:.3f},{:.3f} lL={:.3f} tR={:.3f},{:.3f},{:.3f} fR={:.3f},{:.3f},{:.3f} lR={:.3f}
+",
+                            draw.lastFrame, g_dbgTarget[0].x, g_dbgTarget[0].y, g_dbgTarget[0].z, g_dbgFoot[0].x, g_dbgFoot[0].y, g_dbgFoot[0].z, g_dbgLift[0],
+                            g_dbgTarget[1].x, g_dbgTarget[1].y, g_dbgTarget[1].z, g_dbgFoot[1].x, g_dbgFoot[1].y, g_dbgFoot[1].z, g_dbgLift[1]);
                     }
                     audit.last = now;
                     entry.driftPeakTurn = std::max(entry.driftPeakTurn, std::abs(draw.turnRate));
