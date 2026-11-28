@@ -23,6 +23,7 @@
 #include "vk_hdri_source.h"
 #include "vk_native_producers.h"   // STEP 3.4P: native compute producers
 #include "vulkan_context.h"
+#include "vk_rt_descriptors.h"
 #include "vk_vegetation_ground.h"
 #include "gos_terrain_water_stream.h"
 #include "terrain_field_store.h"   // the shore sidecars' CPU copies
@@ -249,6 +250,11 @@ struct WaterIsland : mc2vk::IslandState {
     mc2vk::OwnedShaderModule vert, frag, fragEarly;
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline pipe, pipeEarly, absorption;
+    // Water receives the movers' ray traced sun shadow (mechs are RT-only): pipe/pipeEarly again with water_geom_rt and the sun TLAS set 2.
+    mc2vk::OwnedShaderModule fragSun, fragEarlySun;
+    mc2vk::OwnedPipeline pipeSun, pipeEarlySun;
+    mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
+    bool sunReady = false;
     mc2vk::OwnedPipeline debugWater[3];
     mc2vk::OwnedCommandPool cpool[mc2vk::kMaxFramesInFlight];   // per-slot pools: vkResetCommandPool per frame; cpool[0] also serves the synchronous one-shot
 

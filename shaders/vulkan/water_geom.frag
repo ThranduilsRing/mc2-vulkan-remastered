@@ -11,7 +11,12 @@
 //
 // GBuffer1 = rc_gbuffer1_screenShadowEligible(vec3(0,0,1)) = vec4(0.5,0.5,1.0,0.0)
 // -- value inlined (render_contract.hglsl) so the VK shader needs no GL include.
-#version 450
+#version 460
+#ifdef MC2_RT_SUN_SHADOWS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_control_flow_attributes : require
 #ifdef WATER_EARLY_TESTS
@@ -25,6 +30,9 @@ layout(constant_id = 14) const int kWaterAbsorption = 0;
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
 #include "include/terrain_frame_vk.glsl"
+#ifdef MC2_RT_SUN_SHADOWS
+#include "include/rt_sun_shadow.glsl"
+#endif
 #include "../include/render_contract.hglsl"
 layout(set = 1, binding = 1, std430) readonly buffer TerrainHeightBuf { float heights[]; } uH;
 layout(set = 1, binding = 10, std430) readonly buffer TerrainVisualHeightBuf { float heightsFine[]; };
@@ -819,6 +827,9 @@ void main(void)
     // Beyond the ripple fade distance a mover shadow is sub-pixel on water: skip the blocker search + PCF there.
     if (debugMode != 4 && waveLOD > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
+#ifdef MC2_RT_SUN_SHADOWS
+        moverLit = min(moverLit, rtPropSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
+#endif
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);
         sunVis *= moverLit;
     }
