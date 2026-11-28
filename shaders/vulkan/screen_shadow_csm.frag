@@ -70,7 +70,7 @@ void main() {
     }
     float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
-    shadow=min(shadow,rtSunShadowFactorEx(worldPos,N,moverFrame.sun.xyz,!prop));
+    shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,!prop,shadow));
 #endif
     if (u.enableDynamicShadows!=0) {
         float v=moverVisibilityEx(worldPos,N,prop?1.0:0.0);
