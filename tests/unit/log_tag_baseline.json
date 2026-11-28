@@ -3993,31 +3993,6 @@
    "count": 1
   },
   {
-   "tag": "FOOT_TRACE",
-   "ver": -1,
-   "stream": "stderr",
-   "keys": [
-    "a",
-    "f",
-    "dt",
-    "clip",
-    "t",
-    "rate",
-    "spd",
-    "w",
-    "o",
-    "L",
-    "R",
-    "c",
-    "m",
-    "tr",
-    "ay",
-    "at",
-    "ph"
-   ],
-   "count": 1
-  },
-  {
    "tag": "FRAMECAP",
    "ver": -1,
    "stream": "stderr",
