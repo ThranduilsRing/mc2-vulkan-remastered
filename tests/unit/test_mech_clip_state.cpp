@@ -1129,7 +1129,7 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             std::printf("%s_LOCK %s %s solve20_ms=%.4f median20_ms=%.4f reason=%s\n", family.c_str(),
                 asset.path().stem().string().c_str(), choice.clip, solveSeconds * 1000 * 20 / 600, median20, reason);
             // At the true world speed a short run stance can fall between two drawn frames: nothing to measure then.
-            if (!contactFrames) WARN("no stance spans two drawn frames: ", asset.path().stem().string());
+            if (!contactFrames) std::printf("%s_NOSTANCE %s %s no stance spans two drawn frames\n", family.c_str(), asset.path().stem().string().c_str(), choice.clip);
             CHECK(peak < .02f);
             CHECK(median20 < .05);
         }
