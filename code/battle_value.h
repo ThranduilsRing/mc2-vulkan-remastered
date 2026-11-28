@@ -11,6 +11,7 @@ struct Profile {
     double armor{}, structure{}, defensiveEquipment{};
     double defenseSpeed{}, jump{}, offenseSpeed{};
     double unsustained{}, ammoPerShot{}, ammoCap{};
+    double vehiclePerRating{}; // vehicle profile: BV per authored BattleRating, for units without a component list
 };
 
 // Reject missing, duplicate, unknown, nonfinite or unsupported profile values.
@@ -37,4 +38,6 @@ struct Components {
 // Profile v1 allocates the sustainable heat budget by BR/heat efficiency.
 // Adding a weapon cannot reduce the value of weapons already installed.
 int compute(const Layout&, const Variant&, const Components&, const Profile&);
+// Vehicle profile: turrets, infantry and trucks carry only an authored BattleRating; this puts it on the mech BV scale.
+int vehicleValue(double battleRating, const Profile&);
 } // namespace mc2bv

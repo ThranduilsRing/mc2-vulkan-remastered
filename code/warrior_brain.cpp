@@ -574,6 +574,10 @@ long MechWarrior::runBrain (void) {
 		}
 	}
 
+	// The TechBrain option (AI rule 2..5): the TechBrain layer decides engagement, target, tactic, command and morale for ABL units.
+	if (mc2::rules::current().ai >= 2)
+		techBrainThink();
+
 	// UNCONDITIONAL housekeeping — runs for BOTH paths (preserves Legacy invariant).
 	CurGroup = nullptr;
 	CurObject = nullptr;

@@ -3,6 +3,7 @@
 #include "mechbayscreen_internal.h"
 #include "mc2fmt.h"
 #include "dropweight_rules.h"
+#include "logistics_battle_value.h"
 
 
 void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
@@ -98,10 +99,20 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 
 
 	dropWeightMeter.render(xOffset, yOffset);
+	if ( !difficultyText.text.empty() )
+		difficultyText.render( xOffset, yOffset );
+}
+
+// WHAT: the lance-vs-mission line in the bay. WHY: the player sees what a lance of this strength faces before launching; stock campaign missions only.
+void MechBayScreen::updateDifficulty()
+{
+	const std::string text = mc2bv::lanceDifficultyLine();
+	if ( text != difficultyText.text ) difficultyText.setText( text );
 }
 
 void MechBayScreen::update()
 {
+	updateDifficulty();
 	if ( rulesOpen )
 	{
 		GameRulesDialog* dlg = GameRulesDialog::instance();

@@ -76,3 +76,11 @@ void Mission::destroy(bool) {
     numParts = 0;
 }
 void AppearanceTypeList::destroy(void) {}
+
+// The keyboard adapter is the only UI dependency of the real preferences IO TU (code/prefs_io.cpp); every unit target that links the
+// archive needs it, so it lives with the other session stubs rather than in one test file.
+#include <string>
+class FitIniFile;
+int loadPreferenceHotKeys(FitIniFile&) { return 0; }
+int savePreferenceHotKeys(std::string&) { return 0; }
+unsigned long long preferenceHotKeysFingerprint() { return 0; }

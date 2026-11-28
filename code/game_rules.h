@@ -35,7 +35,7 @@ struct GameRules {
     // also what a save block without Mods means (see migrateLegacyMods).
     bool purchaseVehicles     = false;
     long weaponSupply         = 0;             // unlimited, limited 2 (initial choice), limited 1, limited 3
-    long ai                   = 0;             // 0 = Stock, 1 = Smarter (Magic ABL 1.45)
+    long ai                   = 0;             // 0 = Stock (original ABL), 1 = Magic Enhanced (Magic ABL 1.45), 2..5 = TechBrain at level 0..3 (code/techbrain_layer.h)
     long dropLimitMode        = kDropTonnage;   // what caps a drop: tonnage (today), battle value, or nothing (tonnage still shown as info)
     bool dropWeightPurchase   = false;          // the player may buy extra drop weight
     long dropWeightStep       = 5;              // tons (or BV points per ton-equivalent later) per purchase
@@ -96,7 +96,7 @@ inline constexpr std::string_view kHeatLabels[]    = {"Off", "MC2 Default (On)",
 inline constexpr std::string_view kAmmoLabels[]    = {"Off", "MC2 Default (On)", "Lethal"};
 inline constexpr std::string_view kCalledLabels[]  = {"Off", "MC2 Default (Floors)", "Classic"};
 inline constexpr std::string_view kSalvageLabels[] = {"Generous", "MC2 Default", "Scarce"};
-inline constexpr std::string_view kAiLabels[] = {"Stock", "Smarter (Magic AI)"};
+inline constexpr std::string_view kAiLabels[] = {"Stock", "Magic Enhanced", "TechBrain: Stock Enhanced", "TechBrain: Veteran", "TechBrain: Elite", "TechBrain: Legend"};
 inline constexpr std::string_view kSupplyLabels[] = {"MC2 Default (Unlimited)", "Limited (2)", "Limited (1)", "Limited (3)"};
 }  // namespace detail
 
@@ -111,9 +111,12 @@ inline constexpr Rule kRules[] = {
     detail::enumRule("Salvage",            &GameRules::salvage,          kSalvageScarce, detail::kSalvageLabels),
     detail::pctRule ("CBillMultiplier",    &GameRules::cbillMultiplier,  50, 200),
     detail::boolRule("PurchaseVehicles",   &GameRules::purchaseVehicles),
-    detail::enumRule("AI",                 &GameRules::ai,               1,              detail::kAiLabels),
+    detail::enumRule("AI",                 &GameRules::ai,               5,              detail::kAiLabels),
     detail::enumRule("WeaponSupply",       &GameRules::weaponSupply,     3,              detail::kSupplyLabels),
 };
+
+// The AI rule value as button text ("Stock", "Magic Enhanced", "TechBrain: Veteran" ...).
+inline std::string_view aiLabel(long ai) { return detail::kAiLabels[ai < 0 ? 0 : ai > 5 ? 5 : ai]; }
 
 inline constexpr std::size_t kRuleCount = sizeof(kRules) / sizeof(kRules[0]);
 

@@ -172,12 +172,12 @@ void GameRulesDialog::refreshRows()
 			setDefsElementText( valueKey( i ), std::to_string( v ) + ( r.kind == mc2::rules::Kind::Percent ? "%" : "" ) );
 			setDefsElementTextColor( valueKey( i ), ruleActive( r.key ) ? kActiveValueColor : kGreyColor );
 		}
-		const bool active = ruleActive( r.key ) && (r.key != "AI" || mc2::brainpolicy::profileInstalled());
+		const bool active = ruleActive( r.key );
 		setDefsElementText( rowKey( "text", i ), labelFor( r.key ) + ( active ? "" : "  (not yet active)" ) );
 		if ( !slider )	// setting text reveals an element, so a slider row's value button is never given any
 		{
 			// Upper case, like the labels: Agency's lower-case 'u' glyph renders a stray superscript ("est") over the letter.
-			std::string vt = r.key == "AI" && !mc2::brainpolicy::profileInstalled() ? "Stock (Smarter AI profile not installed)" : valueText( working, r );
+			std::string vt = r.key == "AI" && working.ai == 1 && !mc2::brainpolicy::profileInstalled() ? "Magic Enhanced (profile not installed: plays Stock)" : valueText( working, r );
 			for ( char& c : vt ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) );
 			setDefsElementText( rowKey( "button", i ), vt );
 			setDefsElementTextColor( rowKey( "button", i ), active ? kActiveValueColor : kGreyColor );
@@ -241,12 +241,12 @@ void GameRulesDialog::cycleRow( std::size_t row )
 {
 	if ( row >= mc2::rules::kRuleCount ) return;
 	const mc2::rules::Rule& r = mc2::rules::kRules[row];
-	if (r.key == "AI" && !mc2::brainpolicy::profileInstalled()) return;
 	long v = mc2::rules::getLong( working, r );
 	long step = 1;
 	if ( r.kind == mc2::rules::Kind::Percent ) step = 25;
 	else if ( r.kind == mc2::rules::Kind::Int && r.hi - r.lo >= 20 ) step = 5;
 	v = v + step > r.hi ? r.lo : v + step;
+	if (r.key == "AI" && v == 1 && !mc2::brainpolicy::profileInstalled()) v = 2;   // Magic Enhanced needs its installed profile
 	mc2::rules::setLong( working, r, v );
 	soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 }
@@ -354,9 +354,11 @@ void GameRulesDialog::update()
 		const int dir = gos_GetKeyStatus( KEY_LEFT ) == KEY_RELEASED ? -1 : ( gos_GetKeyStatus( KEY_RIGHT ) == KEY_RELEASED ? 1 : 0 );
 		if ( dir || gos_GetKeyStatus( KEY_UP ) == KEY_RELEASED || gos_GetKeyStatus( KEY_DOWN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_TAB ) == KEY_RELEASED )
 			showFocus = true;
-		if ( dir && (fr.key != "AI" || mc2::brainpolicy::profileInstalled()) )
+		if ( dir )
 		{
-			mc2::rules::setLong( working, fr, mc2::rules::nudgeValue( fr, mc2::rules::getLong( working, fr ), dir ) );
+			long nv = mc2::rules::nudgeValue( fr, mc2::rules::getLong( working, fr ), dir );
+			if ( fr.key == "AI" && nv == 1 && !mc2::brainpolicy::profileInstalled() ) nv = dir > 0 ? 2 : 0;   // Magic Enhanced needs its profile
+			mc2::rules::setLong( working, fr, nv );
 			soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 			refreshRows();
 		}

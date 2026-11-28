@@ -191,6 +191,22 @@ long	LogisticsData::save( FitIniFile& file )
 			(*pIter).save( file, pilotCount++ );
 		}
 
+	// The vehicle stockpile (an absent block loads as empty).
+	file.writeBlock( "VehicleStockpile" );
+	file.writeIdLong( "Kinds", static_cast<long>(vehicleStock.held.size()) );
+	{
+		int kind = 0;
+		for ( const auto& [name, n] : vehicleStock.held )
+		{
+			char key[32];
+			mc2::fmt::to_buf( key, "Name{:d}", mc2::fmt::as_i32(kind) );
+			file.writeIdString( key, name.c_str() );
+			mc2::fmt::to_buf( key, "Count{:d}", mc2::fmt::as_i32(kind) );
+			file.writeIdLong( key, n );
+			++kind;
+		}
+	}
+
 	int mechCount = 0;
 	// save the inventory
 	for ( auto mIter = inventory.begin(); mIter != inventory.end(); ++mIter )
@@ -207,6 +223,7 @@ long	LogisticsData::save( FitIniFile& file )
 void LogisticsData::resetCampaignRoster()
 {
 	clearInventory();
+	vehicleStock.held.clear();
 	deployedMechSnapshot.clear();
 	layoutNotes.clear();
 	clearPilots();
@@ -335,6 +352,23 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		}
 
 		loadMech( file, count );
+	}
+
+	vehicleStock.held.clear();
+	if ( NO_ERR == file.seekBlock( "VehicleStockpile" ) )
+	{
+		long kinds = 0;
+		file.readIdLong( "Kinds", kinds );
+		for ( long k = 0; k < kinds && k < 256; ++k )
+		{
+			char key[32]; char name[128] = {};
+			mc2::fmt::to_buf( key, "Name{:d}", mc2::fmt::as_i32(k) );
+			if ( file.readIdString( key, name, sizeof(name) ) != NO_ERR ) continue;
+			long n = 0;
+			mc2::fmt::to_buf( key, "Count{:d}", mc2::fmt::as_i32(k) );
+			file.readIdLong( key, n );
+			vehicleStock.add( name, n );
+		}
 	}
 
 	// A migrated variant that dropped components pays the full cost back, once per owned mech of that variant (equipment is
@@ -568,7 +602,7 @@ void	LogisticsData::setMissionCompleted( )
 		if (missionInfo->campaignOver()) { observation->Finish(); }
 	}
 	missionInfo->weaponSupply.bought.clear(); // a completed mission replenishes the purchase allowance
-	// Vehicle salvage uses the same inventory and bay as purchased vehicles.
+	// Salvaged vehicles go to the vehicle stockpile, not the mech bay.
 	for (int i = 0; i < ObjectManager->numVehicles; ++i) {
 		auto* vehicle = ObjectManager->getVehicle(i);
 		if (!mc2::rules::salvageVehicleEligible(
@@ -576,7 +610,7 @@ void	LogisticsData::setMissionCompleted( )
 			vehicle->isEnemy(Team::home), vehicle->getMoveType() == MOVETYPE_AIR, vehicle->isDisabled(), vehicle->isDestroyed())) continue;
 		for (auto& variant : variants) {
 			if (variant->getChassis()->isVehicle() && variant->getChassis()->fitID == vehicle->getTypeHandle()) {
-				addMechToInventory(variant.get(), nullptr, 0);
+				stockVehicle(variant.get());
 				break;
 			}
 		}

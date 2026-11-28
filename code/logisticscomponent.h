@@ -41,6 +41,7 @@ class LogisticsComponent
 		inline float getWeight() const { return weight; }
 		inline int getCost() const { return cost; }
 		inline float getHeat() const { return heat; }
+		inline float getBattleRating() const { return battleRating; }
 		inline const char* getName() const { return name.get(); }
 		inline const char* getFlavorText() const { return flavorText; }
 		inline int	getHelpID() const { return helpStringID; }
@@ -106,6 +107,7 @@ class LogisticsComponent
 		float weight;
 		int cost;
 		float heat;
+		float battleRating;
 		std::unique_ptr<char[]> name;
 		char* flavorText;
 
