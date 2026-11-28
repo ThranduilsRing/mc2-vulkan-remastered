@@ -1,3 +1,4 @@
+#include <memory>
 #include "game_rules.h"
 #define SALVAGEMECHAREA_CPP
 /*************************************************************************************************\
@@ -423,10 +424,7 @@ SalvageListItem::SalvageListItem( BattleMech* pMech )
 	pVariant = LogisticsData::instance->getVariant( pMech->variantName ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 	isVehicleUnit = pVariant && pVariant->getChassis() && pVariant->getChassis()->isVehicle();
 	// Vehicles and infantry draw their own force-group icon, never a mech silhouette.
-	if ( isVehicleUnit )
-		icon = new VehicleIcon();
-	else
-		icon = new MechIcon();
+	icon = ( isVehicleUnit ? std::unique_ptr<ForceGroupIcon>( std::make_unique<VehicleIcon>() ) : std::unique_ptr<ForceGroupIcon>( std::make_unique<MechIcon>() ) ).release();
 	icon->init( pMech );
 	icon->update();
 

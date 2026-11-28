@@ -1,4 +1,6 @@
 // TechBrain layer glue (see techbrain_layer.h): the per-warrior decision step for the player's TechBrain AI option.
+#include <algorithm>
+#include <memory>
 #include "warrior_internal.h"
 
 #include <array>
@@ -72,7 +74,7 @@ void MechWarrior::techBrainThink() {
 		if (rankCount < 65)
 			ranks[rankCount++] = {static_cast<std::uint64_t>(w->vehicleWID), static_cast<float>(v->getThreatRating()) + 25.0f * static_cast<float>(w->skills[MWS_GUNNERY] + w->skills[MWS_PILOTING]), true};
 	}
-	const std::uint64_t leader = tb::pickLeader(ranks.data(), rankCount);
+	const std::uint64_t leader = tb::pickLeader(std::span<const tb::Rank>(ranks.data(), static_cast<std::size_t>(rankCount)));
 
 	// Contacts, nearest first.
 	std::array<int, MAX_CONTACTS_PER_TEAM> contacts;
@@ -109,7 +111,7 @@ void MechWarrior::techBrainThink() {
 	tb::updateMorale(st.morale, in, lp.moraleScale);
 	st.lastAlliesAlive = alliesAlive;
 	st.leader = leader;
-	if (st.morale.state != before)
+	if (st.morale.state != before && mc2_diag::tagRequested("SMARTER_AI"))
 		mc2::fmt::print_err("[SMARTER_AI] morale wid={} level={} {}->{} value={:.2f}\n", vehicleWID, mc2::fmt::as_i32(level), mc2::fmt::as_i32(static_cast<int>(before)), mc2::fmt::as_i32(static_cast<int>(st.morale.state)), static_cast<double>(st.morale.value));
 
 	const float nearest = n > 0 ? cands[0].distance : 1.0e9f;
@@ -135,7 +137,7 @@ void MechWarrior::techBrainThink() {
 				setGeneralTacOrder(order);
 				st.tacticAt = now;
 				st.target = 0;
-				mc2::fmt::print_err("[SMARTER_AI] {} wid={} to=({:.0f},{:.0f})\n", mc2::fmt::safe(st.morale.state == tb::MoraleState::Routed ? "rout" : "retreat"), vehicleWID, static_cast<double>(to.x), static_cast<double>(to.y));
+				if (mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] {} wid={} to=({:.0f},{:.0f})\n", mc2::fmt::safe(st.morale.state == tb::MoraleState::Routed ? "rout" : "retreat"), vehicleWID, static_cast<double>(to.x), static_cast<double>(to.y));
 			}
 			st.ordered = st.morale.state;
 		}
@@ -144,7 +146,7 @@ void MechWarrior::techBrainThink() {
 	if (st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed) {
 		st.ordered = tb::MoraleState::Steady;   // rallied: engage again
 		st.target = 0;
-		mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
+		if (mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
 	}
 
 	if (n == 0) { st.seenAt = -1.0f; st.target = 0; return; }
@@ -168,7 +170,7 @@ void MechWarrior::techBrainThink() {
 		}, now);
 		for (int i = 0; t && i < n; ++i) if (cands[i].wid == t) { pick = i; break; }
 	}
-	if (pick < 0) pick = tb::pickTarget(cands.data(), n, lp.target);
+	if (pick < 0) pick = tb::pickTarget(std::span<const tb::Candidate>(cands.data(), static_cast<std::size_t>(n)), lp.target);
 	if (pick < 0) return;
 
 	// Tactic: a weighted pick per target change or reroll period; a shaken unit fights from a withdrawing posture.
@@ -178,7 +180,7 @@ void MechWarrior::techBrainThink() {
 		float wEff[tb::kTacticCount] = {};
 		applyPilotModulation(lp.weights, wEff, tb::kTacticCount, static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY])),
 			static_cast<int>(static_cast<unsigned char>(aggressiveness)), static_cast<int>(static_cast<unsigned char>(courage)));
-		const std::uint32_t bucket = static_cast<std::uint32_t>(std::max(now, 0.0f) / std::max(lp.tacticRerollSec, 1.0f));
+		const std::uint32_t bucket = static_cast<std::uint32_t>(std::clamp(now, 0.0f, 1.0e9f) / std::max(lp.tacticRerollSec, 1.0f));
 		st.tactic = selectTactic(wEff, tb::kTacticCount, tacticWang(static_cast<int>(vehicleWID), bucket, 0xDEADBEEFu));
 		st.tacticAt = now;
 	}
