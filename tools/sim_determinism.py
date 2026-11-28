@@ -177,6 +177,8 @@ def data_fingerprint(install: str = INSTALL_DIR, manifest: dict | None = None) -
             for fn in fns:
                 if tree == "data/tgl" and fn.endswith(".cookstamp"):
                     continue  # Texture provenance receipts do not affect simulation data.
+                if tree == "data/missions" and fn.endswith(".biome.fit"):
+                    continue  # Biome sidecars are render-only (terrain look), never read by the simulation.
                 full = os.path.join(dp, fn)
                 rel = os.path.relpath(full, install).replace(os.sep, "/")
                 size = os.path.getsize(full)
