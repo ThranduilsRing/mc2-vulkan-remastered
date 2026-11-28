@@ -144,11 +144,12 @@ void main() {
     // Card facing (yaw/tilt) shades each blade differently; sub-pixel it aliases, so grass settles on the ground normal.
     vec3 N = normalize(mix(rootN, cardN, 0.30*(1.0-v_vegData.y)*bladeFade));
     float staticS = uT.enableShadows != 0 ? terrainStaticShadow(v_shadowWorld) : 1.0;
+    float dynS = terrainDynamicShadow(v_shadowWorld, rootN);
 #ifdef MC2_RT_SUN_SHADOWS
     if (uT.enableShadows != 0 && v_shadowWorld.z >= uT.shorelineWaterElev)
-        staticS = min(staticS, rtSunShadowFactor(v_shadowWorld, rootN, moverFrame.sun.xyz));
+        staticS = min(staticS, rtSunShadowFactorCeil(v_shadowWorld, rootN, moverFrame.sun.xyz, false, min(staticS, dynS)));
 #endif
-    float shadow = min(staticS, terrainDynamicShadow(v_shadowWorld, rootN));
+    float shadow = min(staticS, dynS);
     float normalLight = computeNdotLBand(N, uEnv.sunDirLive.xyz);
     // Thin-leaf transmission, bounded and shadowed with direct light once.
     normalLight += 0.08 * max(dot(-cardN, uEnv.sunDirLive.xyz), 0.0) * (1.0-v_vegData.y);
