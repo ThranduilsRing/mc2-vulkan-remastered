@@ -122,7 +122,7 @@ static std::string ContentFloatKey(float value) {
 #include "mech_import_scale.h"
 #include "mech_clip_state.h"   // P9: gesture -> clip state machine + stride matching
 #include "mech_grounding.h"
-#include "mw5_contact_passes.h"
+#include "mech_contact_passes.h"
 #include "foot_grounding.h"
 
 // BT2018-SKEL-ENGINE-1A — bind-pose bake trace (default OFF). MC2_MECH_SKEL_TRACE=1.
