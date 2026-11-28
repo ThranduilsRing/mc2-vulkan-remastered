@@ -56,7 +56,13 @@ inline bool usable(std::string_view text) {
 	return true;
 }
 
+// Names are short. Two mods can point one string slot at different text (MC2X "Monster" and a stock
+// ammunition description share slot 34212); a paragraph in a name slot is the other mod's text.
+inline bool nameLike(std::string_view text) { return trimmed(text).size() <= 60; }
+
 inline std::string resolve(std::string_view resource, std::string_view freeText, std::string_view variant, std::string_view chassis) {
+	for (const std::string_view candidate : {resource, freeText, variant, chassis})
+		if (usable(candidate) && nameLike(candidate)) return std::string(candidate);
 	for (const std::string_view candidate : {resource, freeText, variant, chassis})
 		if (usable(candidate)) return std::string(candidate);
 	return {};

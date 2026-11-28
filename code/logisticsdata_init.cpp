@@ -2,6 +2,7 @@
 // LogisticsData: the front-end data load (components, pilots, variants, vehicles), the smart-load gate and the mission availability queries.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include <memory>
+#include <filesystem>
 #include <cstdio>
 #include "logisticsdata_internal.h"
 #include "mc2fmt.h"
@@ -631,8 +632,31 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	// Serial merge in original buildings.csv order.
 	for (auto& job : mechJobs) {
 		if (job.chassis) {
-			for (auto& v : job.varList)
+			for (auto& v : job.varList) {
+				// A chassis CSV with no weapons at all may be a vehicle armed from its object fit.
+				bool armed = false;
+				{
+					long n = 54;
+					LogisticsComponent* comps[54];
+					if (v->getComponents(n, comps) == 0)
+						for (long c = 0; c < n && !armed; ++c) armed = comps[c] && comps[c]->isWeapon();
+				}
+				if (!armed) {
+					FitIniFile fit;
+					const long packets = pakFile.getNumPackets();
+					bool opened = false;
+					if (job.fitID >= 0 && job.fitID < packets) {
+						if (NO_ERR == pakFile.seekPacket(job.fitID)) {
+							const int fileSize = pakFile.getPacketSize();
+							opened = fileSize && NO_ERR == fit.open(&pakFile, fileSize);
+						}
+					} else {
+						opened = openLooseChassisFit(fit, std::filesystem::path(job.path).stem().string());
+					}
+					if (opened) v->addFitWeapons(fit);
+				}
 				variants.push_back(std::move(v));
+			}
 		}
 	}
 

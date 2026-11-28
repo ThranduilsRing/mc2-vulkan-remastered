@@ -339,6 +339,12 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
         // (tools/bt2018_mechs/mod_icons.py); its sheet index numbers the mod's sheet, never a stock HUD cell.
         if ((icon = byChassis(base)) || (icon = byChassis(query.name))) pick.hud = icon;
     }
+    // A mod chassis numbers the MC2X sheet its mod ships. A template that draws from another sheet (the deployment
+    // slot) cannot serve that index, so take the cell from the mod's own sheet instead of a class silhouette (Omega drew Atlas).
+    if (!icon && modOwned(query.dataRank)) {
+        const std::string modSheet = "data/art/mc2x_mechicons.tga";
+        if (modSheet != sheet && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
+    }
     if (!icon) {
         if (const auto [position, inserted] = warned.insert("no-icon:" + query.stem); inserted && mc2_diag::tagRequested("ICON_REGISTRY"))
             mc2::fmt::print_err("[ICON_REGISTRY] no art for chassis {} index={} (class fallback)\n", query.stem, index);
