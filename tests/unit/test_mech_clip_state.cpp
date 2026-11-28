@@ -839,7 +839,7 @@ TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate fo
     }
 }
 
-TEST_CASE("clip grounding: a foot in the air holds no yaw, so touchdown never inherits the last stance's turn") {
+TEST_CASE("clip grounding: a foot in the air grows no yaw, and touchdown starts from zero") {
     mc2ground::PlantTrack track;
     const int n = 8;
     for (int f = 0; f < n; ++f) {
@@ -854,9 +854,71 @@ TEST_CASE("clip grounding: a foot in the air holds no yaw, so touchdown never in
     CHECK(yaw[0] == doctest::Approx(20.0f));
     CHECK(applied[0] == doctest::Approx(20.0f));
     mc2ground::advanceAnchorYaw(yaw, landed, down, track, 5.5f / n, 20.0f, &applied);   // left foot now swinging
-    CHECK(yaw[0] == 0.0f);
+    CHECK(yaw[0] == doctest::Approx(20.0f));   // held for the swing's own fade, never grown
     CHECK(applied[0] == 0.0f);
     CHECK(yaw[1] == doctest::Approx(40.0f));   // the right foot never left the ground
+}
+
+TEST_CASE("clip grounding: a turning replay moves each foot smoothly through toe-off and touchdown") {
+    // The game's per-tick order, offline: advance the stance yaw by the tick's heading step, then unturn the clip's feet.
+    // Two alternating feet, 16 frames; the body turns kappa degrees per unit of travel. Compared with the same walk
+    // straight, no sample may change a foot's velocity more than a body turn does (a foot sits 2 units off the body axis, so a
+    // stance yaw dropped or inherited at a boundary is a jump of well over 0.5).
+    const int n = 16, sub = 4;
+    const float step = .1f;
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    mc2ground::PlantTrack track;
+    for (int f = 0; f < n; ++f) {
+        std::array<glm::vec3, 2> feet;
+        std::array<bool, 2> contact;
+        std::array<float, 2> turn;
+        for (int side = 0; side < 2; ++side) {
+            const int k = (f + side * n / 2) % n;   // the other foot runs half a cycle behind
+            contact[side] = k < n / 2;
+            const float g = k < n / 2 ? (3.5f - k) * step : -.4f + (k - 7) * (.75f / 9);
+            feet[side] = glm::vec3(side ? -2.0f : 2.0f, 0, 3 + g);
+            turn[side] = g;
+        }
+        track.feet.push_back(feet);
+        track.contact.push_back(contact);
+        track.turn.push_back(turn[1]);   // buildPlants keeps the last side's anchor travel, as here
+    }
+    for (const float kappaDeg : {0.0f, -40.0f, 40.0f}) {
+        std::array<std::vector<glm::vec3>, 2> world;
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            std::array<float, 2> yaw{}, landed{};
+            std::array<bool, 2> down{};
+            glm::vec3 body(0);
+            float heading = 0;
+            for (int k = 0; k < n * sub; ++k) {
+                const float phase = (k + .5f) / (n * sub);
+                const float ds = step / sub;
+                mc2ground::advanceAnchorYaw(yaw, landed, down, track, phase, -kappaDeg * ds);
+                body += rot(glm::vec3(0, 0, ds), heading * 3.14159265f / 180.0f);
+                heading += kappaDeg * ds;
+                std::array<glm::vec3, 2> targets;
+                std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+                track.unturn(targets, yaws, phase, kappaDeg, yaw, landed);
+                for (int side = 0; side < 2; ++side)
+                    if (cycle == 2) world[side].push_back(body + rot(targets[side], heading * 3.14159265f / 180.0f));
+            }
+        }
+        // The sharpest change of a foot's velocity between two samples: a yaw dropped or inherited at a boundary is a jump.
+        const auto kink = [](const std::array<std::vector<glm::vec3>, 2>& path) {
+            float worst = 0;
+            for (const auto& foot : path)
+                for (size_t k = 2; k < foot.size(); ++k) worst = std::max(worst, glm::length((foot[k] - foot[k - 1]) - (foot[k - 1] - foot[k - 2])));
+            return worst;
+        };
+        static float straightKink = 0;
+        if (kappaDeg == 0.0f) straightKink = kink(world);
+        else {
+            INFO("kappa ", kappaDeg, " kink ", kink(world), " straight ", straightKink);
+            CHECK(kink(world) < straightKink + .06f);
+        }
+    }
 }
 
 TEST_CASE("clip state: MW5 and BT2018 contact allowlists keep only measured passing pairs") {
