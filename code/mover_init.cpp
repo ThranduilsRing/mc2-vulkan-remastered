@@ -86,6 +86,15 @@ long Mover::loadGameSystem (FitIniFilePtr mechFile, float visualRange) {
 
 	result = mechFile->readIdFloat("RecoverCost", Mover::recoverCost);
 	Assert(result == NO_ERR, 0, "Couldn't find RecoverCost in Mover:General block in gamesys.fit");
+
+	// A modded 0/negative/non-finite value would stall recovery; fall back to the stock 5/5.
+	if (!mc2wreck::recoverTuningValid(Mover::recoverAmount, Mover::recoverCost))
+	{
+		fprintf(stderr, "[CONTENT] error: gamesys.fit RecoverAmount=%g RecoverCost=%g invalid; using stock 5/5\n",
+			static_cast<double>(Mover::recoverAmount), static_cast<double>(Mover::recoverCost));
+		Mover::recoverAmount = 5.0f;
+		Mover::recoverCost = 5.0f;
+	}
 	
 	result = mechFile->readIdFloat("RefitVehicleInternalCost", Mover::refitCostArray[INTERNAL_REFIT_COST][REFIT_VEHICLE]);
 	Assert(result == NO_ERR, 0, "Couldn't find RefitVehicleInternalCost in Mover:General block in gamesys.fit");

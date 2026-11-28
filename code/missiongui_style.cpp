@@ -7,6 +7,7 @@
 #include "appearance_rng.h"
 #include "command_replay.h"
 #include "tick_commit.h"
+#include "mc2fmt.h"
 #include <algorithm>
 #include <string_view>
 #include <cstring>
@@ -219,9 +220,18 @@ void MissionInterfaceManager::updateVTol()
 							// -fs
 
 							//STAY in recover until its done.  I know it shouldn't be possible but trust me, its happening.
-							while ((mechToRecover[vtolNum])->recover() == false)
-								;
-
+							// Bounded: a modded RecoverAmount/RecoverCost of 0 would otherwise spin the main thread forever.
+							const bool recovered = mc2wreck::recoverBounded([&] { return mechToRecover[vtolNum]->recover(); });
+							if (!recovered)
+							{
+								mc2::fmt::print_out("[RECOVER] overrun part={} amount={} cost={}\n",
+									mc2::fmt::as_i32(mechToRecover[vtolNum]->getPartId()), Mover::recoverAmount, Mover::recoverCost);
+								mechRecoverSkipped[vtolNum] = true;	//RP refunded through the not-recovered path
+								if (MPlayer)
+									MPlayer->reinforcements[vtolNum][1] = -1;
+							}
+							else
+							{
 							if (mechToRecover[vtolNum]->isDisabled())
 							{
 								mechToRecover[vtolNum]->setStatus(OBJECT_STATUS_SHUTDOWN,true);
@@ -246,6 +256,7 @@ void MissionInterfaceManager::updateVTol()
 
 							if (MPlayer)
 								MPlayer->reinforcements[vtolNum][1] = -1;
+							}
 						}
 					}
 				}
@@ -430,6 +441,7 @@ void MissionInterfaceManager::updateOldStyle( bool shiftDn, bool altDn, bool ctr
 				(controlGui.isAddingSalvage() && !paintingVtol[commanderID] && !canRecover( wPos )))
 		{
 			soundSystem->playDigitalSample( INVALID_GUI );
+			explainRecoverRefusal();
 			return;
 		}
 		else if ( controlGui.isAddingAirstrike() && !paintingVtol[commanderID] ) // if we're painting the vtol, carry on
@@ -796,6 +808,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 				(controlGui.isAddingSalvage() && !paintingVtol[commanderID] && !canRecover( wPos )))
 		{
 			soundSystem->playDigitalSample( INVALID_GUI );
+			explainRecoverRefusal();
 			return;
 		}
 		else if ( controlGui.isAddingAirstrike() && !paintingVtol[commanderID] ) // if we're painting the vtol, carry on
@@ -872,6 +885,7 @@ void MissionInterfaceManager::updateAOEStyle(bool shiftDn, bool altDn, bool ctrl
 				(controlGui.isAddingSalvage() && !paintingVtol[commanderID] && !canRecover( wPos )))
 		{
 			soundSystem->playDigitalSample( INVALID_GUI );
+			explainRecoverRefusal();
 			return;
 		}
 		else if ( controlGui.isAddingAirstrike() && !paintingVtol[commanderID] ) // if we're painting the vtol, carry on
