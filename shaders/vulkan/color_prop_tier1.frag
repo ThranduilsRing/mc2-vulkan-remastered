@@ -176,7 +176,7 @@ float treeVisibility(vec3 N) {
         }
     }
 #ifdef MC2_RT_SUN_SHADOWS
-    if (kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtPropSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
+    if (kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtMoverSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
 #endif
     return visibility;
 }

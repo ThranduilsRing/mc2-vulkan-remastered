@@ -828,7 +828,7 @@ void main(void)
     if (debugMode != 4 && waveLOD > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
-        moverLit = min(moverLit, rtPropSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
+        moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
 #endif
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);
         sunVis *= moverLit;
