@@ -308,6 +308,7 @@ struct TerrainIsland : mc2vk::IslandState {
     mc2vk::OwnedSampler     concreteDetailSamp;
     bool          concreteDetailReady = false;
     bool          concreteDetailTried = false;
+    std::string   concreteDetailRockKey;        // TERRAIN-BIOME: "<albedo>|<nra>" of the rock pair last imported; empty = the stock rock
     bool          cliffRockPresent = false;     // TERRAIN-CLIFF-ROCK: layers 2/3 of the concrete detail array hold the rock set
     mc2vk::ResidentTextureRef concreteDetailPending;   // uploading; swapped in (and bound) only once the residency service reports it ready
 
