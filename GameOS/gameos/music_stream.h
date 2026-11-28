@@ -92,14 +92,8 @@ private:
     struct Chunk { std::array<Uint8, ChunkBytes> pcm{}; int size = 0; int endOffset = -1; };
     void appendOutput() {
         const size_t at = pending_.size();
-        if (floatOut_) {
-            pending_.resize(at + scratch_.size() * sizeof(float));
-            std::memcpy(pending_.data() + at, scratch_.data(), scratch_.size() * sizeof(float));
-        } else {
-            pending_.resize(at + scratch_.size() * sizeof(int16_t));
-            auto* out = reinterpret_cast<int16_t*>(pending_.data() + at);
-            for (size_t i = 0; i < scratch_.size(); ++i) out[i] = mc2audio::floatToS16(scratch_[i]);
-        }
+        pending_.resize(at + scratch_.size() * (floatOut_ ? sizeof(float) : sizeof(int16_t)));
+        mc2audio::writeSamples(scratch_, floatOut_, pending_.data() + at);
         scratch_.clear();
         if (pending_.capacity() > pendingPeak_.load(std::memory_order_relaxed))
             pendingPeak_.store(pending_.capacity(), std::memory_order_relaxed);

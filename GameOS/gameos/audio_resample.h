@@ -10,10 +10,12 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <numeric>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -74,8 +76,8 @@ inline std::shared_ptr<const ResampleKernel> makeKernel(int srcRate, int dstRate
             h[i] = sinc * win;
             sum += h[i];
         }
-        for (int i = 0; i < k->taps; ++i)
-            k->table[static_cast<size_t>(p) * k->taps + i] = static_cast<float>(h[i] / sum);
+        const std::span<float> row(k->table.data() + static_cast<size_t>(p) * k->taps, static_cast<size_t>(k->taps));
+        for (int i = 0; i < k->taps; ++i) row[i] = static_cast<float>(h[i] / sum);
     }
     slot = k;
     return slot;
@@ -126,13 +128,14 @@ private:
             const size_t pos = outIndex_ * M;
             const size_t i0 = pos / L, phase = pos % L;
             if ((i0 + N - consumedBase) * ch > buffer_.size()) break;
-            const float* h = &k.table[phase * N];
+            const float* h = k.table.data() + phase * N; // phase row of the [L][N] table
             const float* x = &buffer_[(i0 - consumedBase) * ch];
             const size_t at = out.size();
             out.resize(at + ch, 0.0f);
             for (size_t c = 0; c < ch; ++c) {
                 float acc = 0;
-                for (size_t i = 0; i < N; ++i) acc += h[i] * x[i * ch + c];
+                const float* xc = x + c; // channel c, stride ch
+                for (size_t i = 0; i < N; ++i) acc += h[i] * xc[i * ch];
                 out[at + c] = acc;
             }
             ++outIndex_;
@@ -171,12 +174,76 @@ inline int16_t floatToS16(float v) {
     return static_cast<int16_t>(std::clamp(static_cast<int>(std::lrintf(s)), -32768, 32767));
 }
 
-// Maps interleaved float frames between channel counts (mono duplicates, extra channels dropped).
+// Stores float samples in the mixer format (float, or S16 with clamping) at an unaligned byte address.
+inline void writeSamples(std::span<const float> in, bool floatOut, uint8_t* out) {
+    if (floatOut) { std::memcpy(out, in.data(), in.size_bytes()); return; }
+    for (size_t i = 0; i < in.size(); ++i) {
+        const int16_t v = floatToS16(in[i]);
+        std::memcpy(out + 2 * i, &v, sizeof v);
+    }
+}
+
+// Left/right weights of each source channel when folding 3-8 channels to stereo, in SDL2/WAVE order:
+// 3 = FL FR LFE, 4 = FL FR BL BR, 5 = FL FR LFE BL BR, 6 = FL FR FC LFE BL BR,
+// 7 = FL FR FC LFE BC SL SR, 8 = FL FR FC LFE BL BR SL SR. Center and surrounds at -3 dB, LFE dropped.
+inline void stereoDownmixWeights(int inCh, float* left, float* right) {
+    constexpr float h = 0.70710678f;
+    enum class Kind { FL, FR, FC, LFE, BC, SLEFT, SRIGHT };
+    using enum Kind;
+    static constexpr Kind layouts[6][8] = {
+        {FL, FR, LFE},
+        {FL, FR, SLEFT, SRIGHT},
+        {FL, FR, LFE, SLEFT, SRIGHT},
+        {FL, FR, FC, LFE, SLEFT, SRIGHT},
+        {FL, FR, FC, LFE, BC, SLEFT, SRIGHT},
+        {FL, FR, FC, LFE, SLEFT, SRIGHT, SLEFT, SRIGHT},
+    };
+    float sum = 0;
+    for (int c = 0; c < inCh; ++c) {
+        float l = 0, r = 0;
+        switch (layouts[inCh - 3][c]) {
+            case FL: l = 1; break;
+            case FR: r = 1; break;
+            case FC: l = r = h; break;
+            case LFE: break;
+            case BC: l = r = 0.5f; break;
+            case SLEFT: l = h; break;
+            case SRIGHT: r = h; break;
+        }
+        left[c] = l; right[c] = r; sum += l;
+    }
+    // Normalized so a fully correlated source cannot clip.
+    for (int c = 0; c < inCh; ++c) { left[c] /= sum; right[c] /= sum; }
+}
+
+// Maps interleaved float frames between channel counts: mono duplicates, 3-8 channels fold to stereo,
+// anything to mono averages; other reductions keep the leading channels.
 inline void remapChannels(const float* in, size_t frames, int inCh, int outCh, std::vector<float>& out) {
     out.resize(frames * outCh);
-    for (size_t f = 0; f < frames; ++f)
-        for (int c = 0; c < outCh; ++c)
-            out[f * outCh + c] = in[f * inCh + (inCh == 1 ? 0 : std::min(c, inCh - 1))];
+    if (inCh > outCh && outCh <= 2 && inCh <= 8) {
+        float left[8] = {}, right[8] = {};
+        if (inCh == 2) {
+            left[0] = left[1] = 0.5f;
+        } else {
+            stereoDownmixWeights(inCh, left, right);
+            // Mono is the mean of the stereo fold, so LFE stays out of it too.
+            if (outCh == 1) for (int c = 0; c < inCh; ++c) left[c] = 0.5f * (left[c] + right[c]);
+        }
+        for (size_t f = 0; f < frames; ++f) {
+            const std::span<const float> x(in + f * inCh, static_cast<size_t>(inCh));
+            const std::span<float> y(out.data() + f * outCh, static_cast<size_t>(outCh));
+            float l = 0, r = 0;
+            for (int c = 0; c < inCh; ++c) { l += left[c] * x[c]; r += right[c] * x[c]; }
+            y[0] = l;
+            if (outCh == 2) y[1] = r;
+        }
+        return;
+    }
+    for (size_t f = 0; f < frames; ++f) {
+        const std::span<const float> x(in + f * inCh, static_cast<size_t>(inCh));
+        const std::span<float> y(out.data() + f * outCh, static_cast<size_t>(outCh));
+        for (int c = 0; c < outCh; ++c) y[c] = x[std::min(c, inCh - 1)];
+    }
 }
 
 } // namespace mc2audio

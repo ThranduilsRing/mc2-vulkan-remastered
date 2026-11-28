@@ -119,3 +119,21 @@ TEST_CASE("AudioResample/sine sweep leaves energy above the source Nyquist below
         CHECK(db < -60.0);
     }
 }
+
+TEST_CASE("AudioResample/5.1 folds to stereo with center and surrounds, LFE out, no clip") {
+    // FL FR FC LFE BL BR
+    const float frames[4][6] = {{1, 0, 0, 0, 0, 0}, {0, 0, 1, 0, 0, 0}, {0, 0, 0, 1, 0, 0}, {1, 1, 1, 1, 1, 1}};
+    std::vector<float> stereo, mono;
+    mc2audio::remapChannels(&frames[0][0], 4, 6, 2, stereo);
+    mc2audio::remapChannels(&frames[0][0], 4, 6, 1, mono);
+    CHECK(stereo[0] > 0.3f); CHECK(stereo[1] == 0.0f);           // front left stays left
+    CHECK(stereo[2] > 0.2f); CHECK(stereo[2] == stereo[3]);      // center is in both sides
+    CHECK(stereo[4] == 0.0f); CHECK(stereo[5] == 0.0f);          // LFE is dropped
+    CHECK(stereo[6] == doctest::Approx(1.0f)); CHECK(stereo[7] == doctest::Approx(1.0f));
+    CHECK(mono[1] == doctest::Approx(stereo[2])); CHECK(mono[2] == 0.0f);
+    CHECK(mono[3] == doctest::Approx(1.0f));
+    std::vector<float> down;
+    const float pair[2] = {1.0f, 0.0f};
+    mc2audio::remapChannels(pair, 1, 2, 1, down);
+    CHECK(down[0] == doctest::Approx(0.5f));
+}

@@ -52,7 +52,7 @@
    "LG03": 68,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 131,
+   "LG06": 130,
    "LG07": 0,
    "LG08": 6,
    "LG09": 6,
@@ -63,9 +63,9 @@
    "LG13": 19,
    "LG14": 41,
    "LG15": 0,
-   "LG16": 5,
+   "LG16": 3,
    "LG17": 59,
-   "LG18": 17,
+   "LG18": 15,
    "LG19": 1,
    "LG20": 5
   },
@@ -314,9 +314,7 @@
    "LG12a": 1
   },
   "GameOS/gameos/asset_scale.h": {},
-  "GameOS/gameos/audio_resample.h": {
-   "LG16": 2
-  },
+  "GameOS/gameos/audio_resample.h": {},
   "GameOS/gameos/battle_bench.h": {},
   "GameOS/gameos/beam_lights.h": {},
   "GameOS/gameos/cement_layers.h": {},
@@ -356,7 +354,6 @@
    "LG06": 1
   },
   "GameOS/gameos/engine_present_vk_internal.h": {},
-  "GameOS/gameos/focus_regain_meter.h": {},
   "GameOS/gameos/gameos.cpp": {
    "LG03": 5,
    "LG09": 1
@@ -455,7 +452,7 @@
   },
   "GameOS/gameos/gameosmain_internal.h": {},
   "GameOS/gameos/gos_crashbundle.cpp": {
-   "LG06": 2,
+   "LG06": 1,
    "LG11": 3,
    "LG12b": 2,
    "LG18": 1
@@ -693,9 +690,7 @@
   "GameOS/gameos/mission_environment_gpu.cpp": {},
   "GameOS/gameos/mission_environment_gpu.h": {},
   "GameOS/gameos/mover_hidden_keys.h": {},
-  "GameOS/gameos/music_stream.h": {
-   "LG18": 1
-  },
+  "GameOS/gameos/music_stream.h": {},
   "GameOS/gameos/native_render_state.cpp": {},
   "GameOS/gameos/native_render_state.h": {},
   "GameOS/gameos/owned_handle.h": {},
@@ -709,7 +704,6 @@
   "GameOS/gameos/prop_array_buckets.h": {},
   "GameOS/gameos/prop_mesh_cache.cpp": {},
   "GameOS/gameos/prop_mesh_cache.h": {},
-  "GameOS/gameos/relaunch_handshake.h": {},
   "GameOS/gameos/render_backend_select.cpp": {
    "LG06": 2
   },
@@ -1056,9 +1050,7 @@
   "GameOS/gameos/water_planar_terrain.h": {},
   "GameOS/gameos/water_planar_view.h": {},
   "GameOS/gameos/water_shore_cells.h": {},
-  "GameOS/gameos/wav_worker.h": {
-   "LG18": 1
-  },
+  "GameOS/gameos/wav_worker.h": {},
   "GameOS/gameos/window_mode.h": {},
   "GameOS/include/build_identity.h": {},
   "GameOS/include/fileio.hpp": {},
@@ -3517,7 +3509,7 @@
    "LG20": 1
   }
  },
- "head": "833d1e9e0",
+ "head": "4cd5dd874",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

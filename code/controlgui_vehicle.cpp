@@ -451,7 +451,7 @@ void ControlGui::renderHelpText()
 		if ( fitWidth != maxWidth || fitHeight != maxHeight || fitSource != buffer )
 		{
 			fitSource = buffer; fitWidth = maxWidth; fitHeight = maxHeight;
-			const auto fits = [&]( const std::string& text ) {
+			const auto fits = [&]( std::string text ) {
 				return static_cast<long>( helpFont.height( text.c_str(), maxWidth ) ) <= maxHeight; };
 			fitResult = fitSource;
 			if ( fitSource.size() > 8 && !fits( fitSource ) )

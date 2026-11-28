@@ -116,8 +116,7 @@ private:
         const size_t byteCount = out.size() * (floatOut ? sizeof(float) : sizeof(int16_t));
         auto* pcm = static_cast<Uint8*>(SDL_malloc(byteCount ? byteCount : 1));
         if (!pcm) return chunk;
-        if (floatOut) std::memcpy(pcm, out.data(), byteCount);
-        else for (size_t i = 0; i < out.size(); ++i) reinterpret_cast<int16_t*>(pcm)[i] = mc2audio::floatToS16(out[i]);
+        mc2audio::writeSamples(out, floatOut, pcm);
         chunk.reset(Mix_QuickLoad_RAW(pcm, static_cast<Uint32>(byteCount)));
         if (!chunk) { SDL_free(pcm); return chunk; }
         chunk->allocated = 1; // Mix_FreeChunk releases the PCM
