@@ -1,7 +1,7 @@
 # playpath (merge gate stage): the owner's first minutes with the owner's mod set. Cold start -> New Campaign -> Game Rules + MODS panel:
-# toggle one add-on, ACCEPT (the game relaunches; the child resumes this script) -> ACCEPT again -> cinema -> mission selection -> briefing -> mech bay -> purchase screen (buy 2) -> add mech -> pilots -> launch -> play -> 3 alt-tab
+# toggle one add-on, LAUNCH (the game relaunches straight into the campaign cinema; the child resumes this script) -> skip the cinema -> mission selection -> briefing -> mech bay -> purchase screen (buy 2) -> add mech -> pilots -> launch -> play -> 3 alt-tab
 # cycles by window message -> quick save / quick load -> close the window. FAILS on MAIN_STALL, a missing EXIT_REASON, a crash bundle, a
-# frame over 250 ms after load, a blank screen, an unresponsive window, a game that will not exit. Run with --env MC2_LAUNCHER_ENV_JSON=1 (the game writes launcher_env.json itself at the mods ACCEPT).
+# frame over 250 ms after load, a blank screen, an unresponsive window, a game that will not exit. Run with --env MC2_LAUNCHER_ENV_JSON=1 (the game writes launcher_env.json itself at the LAUNCH relaunch).
 # Coordinates are 800x600 canvas pixels (window 854x480). Not walked: mech walking orders.
 #! timeout 900
 #! watch
@@ -9,7 +9,6 @@
 #! expect \[INPUT_SCRIPT v1\] resume skip_lines=
 #! expect \[SAVELOAD\] op=load
 #! nonblank rules
-#! nonblank child_rules
 #! nonblank mission_select
 #! nonblank purchase
 #! nonblank bay
@@ -34,15 +33,12 @@ click 554 435
 wait 200
 shot {out}/rules.tga
 wait 20
-click 613 350
+# MAGIC BALLISTIC WEAPONS row: a real add-on (the first six rows are cheats, which need no relaunch), shipped in the lean seed, so the
+# click and the relaunch do not depend on how many mech/vehicle packs are installed.
+click 613 326
 wait 30
-click 443 446
+click 400 509
 await \[INPUT_SCRIPT v1\] resume skip_lines= 120
-wait 300
-shot {out}/child_rules.tga
-wait 20
-key Return
-await (?i)\[VIDEO\] init: opened \S*cinema1 120
 wait 300
 key SPACE
 wait 400
