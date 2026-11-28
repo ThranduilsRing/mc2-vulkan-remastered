@@ -79,6 +79,7 @@ add_executable(mc2_tests
     test_sim_tick_cut.cpp  # SIM-TICK-CUT: terrain tick list + occupied-cell collision walk match the legacy scans
     test_present_handoff.cpp
     test_terrain_record_cache.cpp  # H8 terrain-submit-cut: record cache (static camera 0 rebuilds, one dirty = one)
+    test_present_mode_select.cpp  # VSync option to present mode: On is strict FIFO
     test_present_wait.cpp  # PRESENT-HARDEN: pumped bounded main waits, failure seen at seal, start-spaced cap pacing
     test_crash_session_sentinel.cpp  # ALTTAB-CRASH: a session that died with no handler is recorded at the next launch
     test_loading_pump_meter.cpp
