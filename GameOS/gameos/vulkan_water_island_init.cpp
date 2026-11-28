@@ -157,8 +157,15 @@ bool init_island(WaterIsland* s, int w, int h) {
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         if (!s->groundLighting.init(s->device, true)) return false;
-        const VkDescriptorSetLayout layouts[]{s->dsl.get(), s->groundLighting.layout()};
-        plci.setLayoutCount = 2; plci.pSetLayouts = layouts;
+        if (ctx.rt().rayQuery) {
+            s->fragSun = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom_rt.frag.spv"));
+            s->fragEarlySun = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "water_geom_early_rt.frag.spv"));
+            s->sunReady = s->fragSun && s->fragEarlySun;
+            for (auto& sunSet : s->sunSets)
+                if (!sunSet.create(ctx, mc2vk::rt::kSunShadowBindings, 0, VK_SHADER_STAGE_FRAGMENT_BIT)) s->sunReady = false;
+        }
+        const VkDescriptorSetLayout layouts[]{s->dsl.get(), s->groundLighting.layout(), s->sunReady ? s->sunSets[0].setLayout() : VK_NULL_HANDLE};
+        plci.setLayoutCount = s->sunReady ? 3 : 2; plci.pSetLayouts = layouts;
         if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); })) {
             vlog("vkCreatePipelineLayout failed."); return false;
         }
@@ -245,6 +252,14 @@ bool init_island(WaterIsland* s, int w, int h) {
             vlog("vkCreateGraphicsPipelines early water failed."); return false;
         }
         mc2vk::nameObject(s->device, s->pipeEarly.get(), "water.pipeEarly");
+        if (s->sunReady) {
+            stages[1].module = s->fragEarlySun.get();
+            bool ok = mc2vk::create(s->pipeEarlySun, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+            stages[1].module = s->fragSun.get();
+            ok = ok && mc2vk::create(s->pipeSun, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+            stages[1].module = s->fragEarly.get();
+            if (!ok) { vlog("vkCreateGraphicsPipelines sun water failed."); return false; }
+        }
         stages[1].module = s->frag.get();
         const int32_t absorption = 1;
         const VkSpecializationMapEntry absorptionEntry{14, 0, sizeof(absorption)};
