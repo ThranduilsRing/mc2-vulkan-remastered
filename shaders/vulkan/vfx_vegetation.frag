@@ -145,7 +145,7 @@ void main() {
     float staticS = uT.enableShadows != 0 ? terrainStaticShadow(v_shadowWorld) : 1.0;
 #ifdef MC2_RT_SUN_SHADOWS
     if (uT.enableShadows != 0 && v_shadowWorld.z >= uT.shorelineWaterElev)
-        staticS = min(staticS, mix(sunShadowFloor(0.4), 1.0, rtPropSunVisibility(v_shadowWorld, rootN, moverFrame.sun.xyz)));
+        staticS = min(staticS, rtSunShadowFactor(v_shadowWorld, rootN, moverFrame.sun.xyz));
 #endif
     float shadow = min(staticS, terrainDynamicShadow(v_shadowWorld, rootN));
     float normalLight = computeNdotLBand(N, uEnv.sunDirLive.xyz);

@@ -78,7 +78,7 @@ vec3 shadeRoadArt(vec4 art, uint road, uint cw, vec2 dx, vec2 dy) {
 #ifdef MC2_RT_SUN_SHADOWS
     // Same RT prop sun shadow as the ground it overlays, so a road/pad shoulder never drops a prop shadow.
     if (TS_enableShadows != 0 && v_worldPos.z >= uT.shorelineWaterElev)
-        staticRoad = min(staticRoad, mix(sunShadowFloor(0.4), 1.0, rtPropSunVisibility(v_worldPos, normal, moverFrame.sun.xyz)));
+        staticRoad = min(staticRoad, rtSunShadowFactor(v_worldPos, normal, moverFrame.sun.xyz));
 #endif
     float shadow = min(staticRoad, terrainDynamicShadow(v_worldPos, normal));
     vec3 spec = vec3(0);

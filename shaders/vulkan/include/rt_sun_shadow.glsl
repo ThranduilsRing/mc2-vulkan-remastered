@@ -35,9 +35,9 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
     vec2 uv = sunVertexUv(sunUvIndex[i]) * (1.0 - bary.x - bary.y) + sunVertexUv(sunUvIndex[i + 1u]) * bary.x + sunVertexUv(sunUvIndex[i + 2u]) * bary.y;
     return sunAlphaAt(m.albedoLayer, fract(uv) * vec2(m.uvScaleX, m.uvScaleY), (m.flags & 1u) != 0u) >= m.alphaCut;   // kMatAlphaOn
 }
-bool rtSunRayBlocked(vec3 origin, vec3 dir) {
+bool rtSunRayBlocked(vec3 origin, vec3 dir, uint rayMask) {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x06, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, rayMask, origin, 0.5, dir, 512.0);
     while (rayQueryProceedEXT(query))
         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)),
                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
@@ -48,8 +48,8 @@ bool rtSunRayBlocked(vec3 origin, vec3 dir) {
 // value). The Vogel pattern is rotated by a hash of the world position (quantised to half a world unit), so the noise
 // is anchored to the world: spatial only, nothing accumulates or swims with the camera. Four rays decide fully lit or
 // fully shadowed texels; only penumbra texels pay for the other four.
-float rtPropSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {
-    if (sunShadowFloor(0.4) >= 0.999 || dot(N, sun) <= 0.0) return 1.0;
+float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask) {
+    if (dot(N, sun) <= 0.0) return 1.0;
     vec3 L = normalize(sun);
     vec3 T = normalize(cross(L, abs(L.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
     vec3 B = cross(L, T);
@@ -64,8 +64,23 @@ float rtPropSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {
         float a = rot + 2.39996323 * float(i);
         float r = sqrt((float(i) + 0.5) * 0.125);
         vec3 d = normalize(L + tanT * r * (cos(a) * T + sin(a) * B));
-        if (rtSunRayBlocked(origin, d)) ++blocked;
+        if (rtSunRayBlocked(origin, d, rayMask)) ++blocked;
         if (i == 3 && (blocked == 0 || blocked == 4)) return blocked == 0 ? 1.0 : 0.0;
     }
     return 1.0 - float(blocked) * 0.125;
+}
+// Props and movers (mask 0x06) fade with the sun at night; a mover keeps the moon like the raster mover shadow (moverShadowFloor).
+// The two floors agree by day (one trace); at night only movers are traced, so props gain no moon shadow.
+float rtPropSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {
+    return sunShadowFloor(0.4) >= 0.999 ? 1.0 : rtSunVisibilityMasked(worldPos, N, sun, 0x06u);
+}
+float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibility, applied with moverShadowFloor
+    if (moverShadowFloor(0.4) >= 0.999) return 1.0;
+    return rtSunVisibilityMasked(worldPos, N, sun, sunShadowFloor(0.4) >= 0.999 ? 0x02u : 0x06u);
+}
+float rtSunShadowFactor(vec3 worldPos, vec3 N, vec3 sun) {      // floors applied
+    float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
+    if (abs(sf - mf) < 0.02) return mix(sf, 1.0, rtPropSunVisibility(worldPos, N, sun));
+    return min(sf >= 0.999 ? 1.0 : mix(sf, 1.0, rtSunVisibilityMasked(worldPos, N, sun, 0x04u)),
+               mf >= 0.999 ? 1.0 : mix(mf, 1.0, rtSunVisibilityMasked(worldPos, N, sun, 0x02u)));
 }
