@@ -158,13 +158,14 @@ inline Point retreatPoint(Point self, Point threat, Point post, MoraleState s) {
 }
 
 // ---- shared focus ----------------------------------------------------------------------------------------------------------------------
-// Which teammates attack which target: one note per unit, stale notes expire. Mission-ephemeral and never saved: it is rebuilt from the
-// decisions of the next second, so a loaded game loses nothing.
+// Which teammates attack which target: one note per unit, stale notes expire. Saved with the mission (TBR1 section) so a loaded game
+// decides exactly as the uninterrupted one would.
 class FocusBoard {
 public:
 	static constexpr int kSlots = 64;
 	static constexpr float kMaxAge = 3.0f;
 	void clear() { notes_.fill({}); }
+	template <class Archive> void serialize(Archive& a) { for (Note& n : notes_) a(n.unit, n.target, n.at); }
 	void note(std::uint64_t unit, std::uint64_t target, float now) {
 		Note* free = nullptr;
 		for (Note& n : notes_) {
@@ -190,7 +191,7 @@ private:
 	std::array<Note, kSlots> notes_{};
 };
 
-// Per-warrior TechBrain state. Ephemeral: never saved, rebuilt within a second of a load (morale restarts steady).
+// Per-warrior TechBrain state. Saved with the mission (TBR1 section); a save without the section loads fresh state.
 struct UnitState {
 	float seenAt = -1.0f;            // when the current contact run began, -1 = none seen
 	float nextThink = 0.0f;
@@ -204,7 +205,21 @@ struct UnitState {
 	float post[2] = {0, 0};
 	bool postSet = false;
 	MoraleState ordered = MoraleState::Steady;   // the morale state whose movement order is currently in force
+	// A unit the layer has never thought for (or placed a post for) is the default state and is not saved.
+	bool touched() const { return lastThink >= 0.0f || postSet; }
 };
+
+// One field list for both directions (save_archive.h Archive); a state value outside its enum rejects the record.
+template <class Archive> void serializeUnitState(Archive& a, UnitState& u) {
+	auto morale = static_cast<std::uint8_t>(u.morale.state), ordered = static_cast<std::uint8_t>(u.ordered);
+	a(u.seenAt, u.nextThink, u.tacticAt, u.lastThink, u.target, u.tactic, u.morale.value, morale, u.leader, u.lastAlliesAlive,
+	  u.post[0], u.post[1], u.postSet, ordered);
+	if (!a.reading() || !a.good()) return;
+	if (morale > static_cast<std::uint8_t>(MoraleState::Routed) || ordered > static_cast<std::uint8_t>(MoraleState::Routed) ||
+	    u.tactic < 0 || u.tactic >= kTacticCount) { a.reject("techbrain_unit"); return; }
+	u.morale.state = static_cast<MoraleState>(morale);
+	u.ordered = static_cast<MoraleState>(ordered);
+}
 
 // ---- unit kinds ------------------------------------------------------------------------------------------------------------------------
 // The same layer drives every enemy unit; the kind only reshapes its decisions (never its stats): which tactics it draws from, how fast it

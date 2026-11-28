@@ -102,6 +102,14 @@ TEST_CASE("battle_value/profile and invalid input validation") {
         std::istringstream in(text);
         CHECK_FALSE(mc2bv::readProfile(in).has_value());
     }
+    // A mod profile without VehiclePerRating defaults to 1.5 instead of failing closed.
+    std::ifstream stock(MC2_REPO_ROOT + "/data/defs/rules/battle_value.fit");
+    std::string line, legacy;
+    while (std::getline(stock, line)) if (line.find("VehiclePerRating") == std::string::npos) legacy += line + "\n";
+    std::istringstream legacyIn(legacy);
+    const auto lp = mc2bv::readProfile(legacyIn);
+    REQUIRE(lp.has_value());
+    CHECK(lp->vehiclePerRating == 1.5);
     CHECK_THROWS_AS(mc2bv::compute({-1, 0}, {}, {}, p), std::invalid_argument);
     CHECK_THROWS_AS(mc2bv::compute({}, {}, {{{1, 0, -1}}, 0}, p), std::invalid_argument);
     CHECK_THROWS_AS(mc2bv::compute({std::numeric_limits<double>::infinity(), 0}, {}, {}, p), std::invalid_argument);
