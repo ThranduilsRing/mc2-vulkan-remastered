@@ -126,3 +126,5 @@ mclib/txmmgr_render_phases.cpp::s_pbrRenderTrace < 64
 # lane 2 s45: capped VK ImGui skip diagnostic (one line per frame until kImguiLogCap); a skip counter, not a census
 GameOS/gameos/engine_present_vk.cpp::s_logged < kImguiLogCap
 GameOS/gameos/engine_present_vk.cpp::s_skipped++ < 3
+# camera zoom-sweep test driver (CAMERA_ZOOM_SWEEP): the 400..1200 frame window schedules scripted zoom input, it is not a log limiter
+mclib/camera_update.cpp::s_motionFrames < 1200
