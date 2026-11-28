@@ -10,12 +10,12 @@ f PositionZ = 0.000000
 b Ready = TRUE
 b NightProfileApplied = TRUE
 b SunAmbientScaled = FALSE
-uc LightRed = 37
-uc LightGreen = 37
-uc LightBlue = 37
-uc AmbientBlue = 25
-uc AmbientGreen = 25
-uc AmbientRed = 25
+uc LightRed = 115
+uc LightGreen = 115
+uc LightBlue = 115
+uc AmbientBlue = 77
+uc AmbientGreen = 77
+uc AmbientRed = 77
 uc TerrainShadowColorEnabled = 0
 uc TerrainShadowBlue = 77
 uc TerrainShadowGreen = 77
@@ -1400,7 +1400,7 @@ ul VariantNum = 0
 
 [Weather]
 ul MaxRainDrops = 500
-f StartingRainLevel = 3.065000
+f StartingRainLevel = 3.000000
 l ChanceOfRain = 100
 f BaseLighteningChance = 0.040000
 
@@ -1833,6 +1833,20 @@ st MissionFileName = "mc2_01"
 l CompletedMissions = 0
 
 [AdditionalPurchaseFiles]
+
+[GameRules]
+l DropLimitMode = 0
+b DropWeightPurchase = FALSE
+l DropWeightStep = 5
+l Heat = 1
+l AmmoExplosions = 1
+l CalledShots = 1
+l PilotSkillWeight = 100
+l Salvage = 1
+l CBillMultiplier = 100
+b PurchaseVehicles = FALSE
+l AI = 0
+l WeaponSupply = 0
 
 [Pilot0]
 st FileName = "pmwbubba"
