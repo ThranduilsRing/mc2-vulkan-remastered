@@ -44,6 +44,7 @@ void crashbundle_save_point(std::string_view, std::string_view) {}
 extern "C" void crashbundle_device_lost(void) {}
 void crashbundle_note_vk(std::string_view, std::string_view) {}
 void crashbundle_fatal(std::string_view) {}
+void crashbundle_hang_dump(std::string_view) {}
 void crashbundle_session_open() {}
 void crashbundle_session_close() {}
 void crashbundle_guard_thread_stack() {}
@@ -765,7 +766,7 @@ void crashbundle_session_open()
         std::lock_guard<std::mutex> lock(g_vkStateMutex);
         flush_vk_state();
     } catch (...) { return; }
-    static const bool registered = (std::atexit(session_exit_check), true);
+    static const bool registered = (std::atexit(session_exit_check), at_quick_exit(session_exit_check), true);
     (void)registered;
 }
 
@@ -860,6 +861,27 @@ static LONG WINAPI crashbundle_heap_corruption_handler(EXCEPTION_POINTERS* ep)
     if (ep->ExceptionRecord->ExceptionCode != kStatusHeapCorruption)
         return EXCEPTION_CONTINUE_SEARCH;
     return crashbundle_filter(ep);
+}
+
+// Main-thread stall: the watchdog thread writes a live-process bundle (all thread stacks in the minidump) so a hang that the
+// user or Windows later kills leaves evidence. The session stays open: the process is still running.
+void crashbundle_hang_dump(std::string_view why)
+{
+    static volatile LONG s_dumps = 0;
+    if (s_dumps >= 3) return;
+    if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0) return;
+    InterlockedIncrement(&s_dumps);
+    __try {
+        build_crash_folder();
+        char reason[512];
+        const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\n",
+                                           mc2::fmt::safe(std::string(why).c_str()),mc2::fmt::safe(MC2_BUILD_FP_LITERAL));
+        if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
+        write_ring_snapshot();
+        write_minidump(nullptr);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+    InterlockedExchange(&g_in_filter, 0);
 }
 
 extern "C" void crashbundle_device_lost(void)

@@ -198,8 +198,16 @@ void fenceRead(std::string_view site) {
     if (t_role == static_cast<int>(Owner::Main)) violation("main-read-live-sim-inside-render-fence", site);
 }
 
+void guardThreadStack() {
+#ifdef _WIN32
+    // Keep a stack reserve so the crash filter can still run after a stack overflow on this thread.
+    ULONG reserve = 64 * 1024;
+    SetThreadStackGuarantee(&reserve);
+#endif
+}
 void registerThread(Owner role) {
     t_role = static_cast<int>(role);
+    guardThreadStack();
     t_onSimWorker = role == Owner::Sim;
     if (role == Owner::Render) g_renderThread.store(true, std::memory_order_release);
 }
