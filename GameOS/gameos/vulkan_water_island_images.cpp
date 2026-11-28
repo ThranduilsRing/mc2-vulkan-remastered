@@ -346,41 +346,20 @@ bool ensure_hdri(WaterIsland* s, uint64_t hdriGeneration) {
         sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         sci.maxLod = VK_LOD_CLAMP_NONE;
         mc2vk::infra::materialSampler(sci);
+        mc2vk::hdriSamplerAniso(sci);
         s->sampBias = sci.mipLodBias;
         if (!mc2vk::create(s->hdriSampler, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) {
             vlog("hdri: vkCreateSampler failed."); return false;
         }
     }
 
-    VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
-    int w = 1, h = 1;
-    uint32_t mips = 1;
-    std::vector<std::vector<unsigned char>> levels;   // per-mip raw bytes
-    std::vector<std::pair<int,int>> levelDims;
-    bool haveReal = false;
-    if (generation != 0) {
-        uint64_t gotGeneration = 0;
-        const char* reason = "";
-        haveReal = mc2vk::hdriFromCpu(s->phys, fmt, levels, levelDims, gotGeneration, reason);
-        if (haveReal) { std::tie(w, h) = levelDims[0]; mips = static_cast<uint32_t>(levels.size()); }
-        else vlog("hdri: not imported (%s) -- SH-L2 fallback.", reason);
-    }
-    if (!haveReal) {
-        // 1x1 black RGBA16F dummy (keeps the statically-used binding valid;
-        // shader never reads it because the island patches u_waterHdriLod to -1).
-        fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
-        w = 1; h = 1; mips = 1;
-        levels.assign(1, std::vector<unsigned char>(8, 0));
-        levelDims.assign(1, {1, 1});
-    }
-
-    RenderCore::KtxImage image; image.width=w; image.height=h; image.vkFormat=static_cast<uint32_t>(fmt); image.mipCount=static_cast<int>(mips);
-    image.isCompressed=fmt==VK_FORMAT_BC6H_UFLOAT_BLOCK || fmt==VK_FORMAT_BC6H_SFLOAT_BLOCK;
-    image.blockSizeBytes=image.isCompressed ? 16u : 0u;
-    for (auto& level : levels) { image.mipByteOffsets.push_back(image.pixels.size()); image.pixels.insert(image.pixels.end(),level.begin(),level.end()); }
-    RenderCore::TextureKey key; key.source=RenderCore::makeTextureSourceId("hdri-cpu","water",RenderCore::textureContentHash(image.pixels.data(),image.pixels.size()));
-    key.format=static_cast<uint32_t>(fmt); key.hints=gosHint_MipmapFilter0;
-    auto texture=mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key,std::make_shared<const RenderCore::KtxImage>(std::move(image)),{static_cast<uint32_t>(w),static_cast<uint32_t>(h),static_cast<uint32_t>(w),static_cast<uint32_t>(h)});
+    // One resident image shared with the sky island (the residency dedupes on the key; the first island to ask builds the bytes).
+    const char* reason = "";
+    mc2vk::SharedHdri shared = mc2vk::acquireSharedHdri(s->phys, generation, &reason);
+    if (generation != 0 && !shared.real) vlog("hdri: not imported (%s) -- SH-L2 fallback.", reason);
+    const bool haveReal = shared.real;
+    const VkFormat fmt = shared.fmt; const int w = shared.w, h = shared.h; const uint32_t mips = shared.mips;
+    auto& texture = shared.texture;
     if (!texture) return false;
     s->hdriTexture=std::move(texture); s->hdriSourceReal=haveReal;
     s->hdriRealImported=false;
@@ -468,6 +447,7 @@ void refresh_hdri_sampler(WaterIsland* s) {
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         sci.maxLod = VK_LOD_CLAMP_NONE;
         mc2vk::infra::materialSampler(sci);
+        mc2vk::hdriSamplerAniso(sci);
         mc2vk::OwnedSampler fresh;
         if (!mc2vk::create(fresh, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) return;
         mc2vk::getOrCreateEngineVulkanContext().retire(std::move(s->hdriSampler));
