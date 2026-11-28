@@ -865,6 +865,7 @@ void import_concrete_detail(TerrainIsland* s) {
         if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
             vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
             kRockFiles[0] = kStockRockFiles[0]; kRockFiles[1] = kStockRockFiles[1];
+            kFiles = kFiles1k;   // the stock rock is 1024: the 2K pad/road no longer stack with it
             files = {kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
             array = concrete_bc7_array(files);
         }
@@ -900,7 +901,7 @@ void import_concrete_detail(TerrainIsland* s) {
         px.insert(px.end(), rgba.begin(), rgba.end());
         return true;
     };
-    for (const char* f : kFiles) {
+    for (const char* f : {kFiles[0], kFiles[1]}) {
         if (!appendLayer(f)) {
             vlog("CONCRETE-DETAIL: %s missing or unusable; concrete/road keep the base look.", f);
             return;
