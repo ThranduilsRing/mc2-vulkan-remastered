@@ -102,10 +102,18 @@ extern "C" int mc2_vk_terrain_island_ready() {
 bool ensure_island_ready(int w, int h) {
     if (w <= 0 || h <= 0) return false;
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
-    if (const TerrainIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h)) {
-        // Water owns the planar views of this main island's resident images.
-        slotCtx.retireIsland(mc2vk::IslandSlot::Water);
-        slotCtx.retireIsland(mc2vk::IslandSlot::Terrain);
+    if (TerrainIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h)) {
+        // Only the shared scene views depend on the size: a resize keeps the island with its resident images (concrete detail, colormap, ...)
+        // and re-points the views; only a changed attachment format needs fresh pipelines (water owns planar views of the resident images).
+        VkImageResource* const color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+        VkImageResource* const normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
+        VkImageResource* const depth = mc2SharedSceneDepthGetResource();
+        if (color && normal && depth && color->format == parked->sceneFmts[0] && normal->format == parked->sceneFmts[1] && depth->format == parked->sceneFmts[2]) {
+            parked->colorRes = color; parked->normalRes = normal; parked->depthRes = depth; parked->w = w; parked->h = h;
+        } else {
+            slotCtx.retireIsland(mc2vk::IslandSlot::Water);
+            slotCtx.retireIsland(mc2vk::IslandSlot::Terrain);
+        }
     }
     if (!islandSlot()) {
         auto fresh = std::make_unique<TerrainIsland>();
