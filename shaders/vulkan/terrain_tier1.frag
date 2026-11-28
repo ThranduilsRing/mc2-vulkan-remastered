@@ -704,10 +704,6 @@ void main() {
 
     // Shade the receiver before compositing the authored road shoulder. Keeping
     // uniform flow also preserves derivatives across partially covered edges.
-    // Road art that sits on the seabed (mc2_02 has one tile on a submerged pad) is not part of the sea floor look: the stock
-    // water hides it, here it read as a dark square through the water. It fades out over the first metres of depth.
-    if (TS_shorelineOn != 0 && kPlanarReflection == 0)
-        roadCoverage *= 1.0 - smoothstep(2.0, 10.0, uT.shorelineWaterElev - v_worldPos.z);
     lit = mix(lit, roadColor, roadCoverage);
     gbufN = normalize(mix(gbufN, vec3(0.0, 0.0, 1.0), roadCoverage));
     fragColor = vec4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
