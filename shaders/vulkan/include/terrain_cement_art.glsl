@@ -123,10 +123,7 @@ float shadeRoadArtTile(out vec3 outColor) {
         if ((road & 0x80000000u) != 0u) {
             int layer = int(road & 0xffffu);
             vec2 uv = fract(vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y) / 128.0);
-            // The array sampler repeats: a bilinear tap at the tile border would read the opposite edge of the layer (a dark/notched
-            // seam at every segment join that shifts with the pixel phase while panning). Keep taps inside the tile, as the decal inset did.
-            float artHalfTexel = 0.5 / float(textureSize(u_cementArt, 0).x);
-            vec4 art = textureGrad(u_cementArt, vec3(clamp(uv, artHalfTexel, 1.0 - artHalfTexel), float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
+            vec4 art = textureGrad(u_cementArt, vec3(uv, float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
             float coverage = smoothstep(0.3, 0.7, art.a);
             uint cw = uC.cementWordsF[index];
             if ((cw & 0xc0800000u) == 0xc0800000u) {
