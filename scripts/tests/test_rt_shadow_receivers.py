@@ -26,3 +26,12 @@ def test_sun_ray_traces_props_and_movers():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert "0x06, worldPos" in text   # kMaskSunTrace = kMaskSunProp | kMaskMover
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
+
+
+def test_trees_and_water_trace_movers():
+    cmake = (SHADERS.parents[1] / "GameOS" / "gameos" / "CMakeLists.txt").read_text(encoding="utf-8")
+    for name, variants in {"color_prop_tier1.frag": ["color_prop_tier1_rt"], "water_geom.frag": ["water_geom_rt", "water_geom_early_rt"]}.items():
+        text = (SHADERS / name).read_text(encoding="utf-8")
+        assert "rt_sun_shadow.glsl" in text and "rtPropSunVisibility(" in text, name   # mechs are RT-only: these receivers must trace them
+        for v in variants:
+            assert f"MC2_VK_SHADER_DEFINES_{v}_frag" in cmake and v in cmake, v
