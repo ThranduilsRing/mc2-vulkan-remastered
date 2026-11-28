@@ -1,0 +1,11 @@
+{
+ "schema_v": 1,
+ "mission": "mc2_01",
+ "_note": "Destroyed hangar shadow view-dependence pose (owner 11-27). Run with MC2_STATIC_PROP_BUILDING_SHADOW_REBAKE_TEST_DESTROY_AT_FRAME=200.",
+ "bookmarks": [
+  {"name": "hangar_low", "pos": [3174.0, -346.0, 0.0], "rot": -135.0, "proj": 22.0, "alt": 700.0, "covers": ["shadow"]},
+  {"name": "hangar_mid", "pos": [3174.0, -346.0, 0.0], "rot": -135.0, "proj": 45.0, "alt": 700.0, "covers": ["shadow"]},
+  {"name": "hangar_top", "pos": [3174.0, -346.0, 0.0], "rot": -135.0, "proj": 85.0, "alt": 700.0, "covers": ["shadow"]},
+  {"name": "hangar_low_b", "pos": [3174.0, -346.0, 0.0], "rot": 45.0, "proj": 22.0, "alt": 700.0, "covers": ["shadow"]}
+ ]
+}
