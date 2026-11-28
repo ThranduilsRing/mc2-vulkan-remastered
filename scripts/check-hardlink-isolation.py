@@ -161,6 +161,7 @@ MUTATED_ROOTS = (
     "mods/sample_new_variant", "mods/sample_variant",
     "data/defs", "data/kit", "data/model_overrides",
     "data/vegetation", "data/terrain_layers", "data/textures",
+    "data/biomes",    # TERRAIN-BIOME sets (desert, moon) GAME_DATA_PAYLOAD rewrites on every deploy
     "data/art/mechicons", "data/art/missionmaps", "data/art/ui", "data/art/pilots",
     "data/art/gui",   # campaign-globe (W147): the campaign chrome sheets (mcl_cm_*, mcl_mn_4) GAME_DATA_PAYLOAD rewrites on every deploy
     "data/fonts",     # game-rules-ui-2: the UI TTFs (data/fonts/ui) GAME_DATA_PAYLOAD rewrites on every deploy
@@ -170,6 +171,7 @@ MUTATED_ROOTS = (
 MUTATED_FILES = (
     "scripts/console_child.py", "scripts/smoke_lib/child_registry.py",
     "data/terrain_materials.json", "data/visual_tuning.json", "data/missions/mc2_13.biome.fit",
+    *(f"data/missions/{m}.biome.fit" for m in ("mc2_09", "mc2_14", "mc2_24", "mc2_m03", "mc2_m08", "mc2_m10")),   # TERRAIN-BIOME mission sidecars
     "data/missions/mc2_03.beauty/tree_decorations.json",
     "data/tgl/spotlight.ini", "data/tgl/marblecliff.ini", "data/tgl/MarbleCliffGLB.glb",
     # stock-tree-upscale: deploy-cooked 1024 sidecars beside the stock 128 TGAs (deploy_payload.tree_upscale_payload, pins in

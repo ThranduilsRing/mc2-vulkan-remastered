@@ -54,13 +54,15 @@ def test_concrete_detail_is_cooked_on_demand_only_when_absent(tmp_path, monkeypa
     calls = []
     cooker = lambda cmd, **kw: (calls.append(cmd), type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})())[1]
     dp.ensure_concrete_detail(str(tmp_path), cooker)
-    assert len(calls) == 1 and calls[0][-1].endswith("terrain_layers")
+    # one cook for the 1K pad/road pair, one for the 2K pair the moon array stacks with it (--size 2048)
+    assert len(calls) == 2 and calls[0][-1].endswith("terrain_layers")
+    assert "--size" not in calls[0] and calls[1][-2:] == ["--size", "2048"]
     for rel in dp.TERRAIN_LAYER_PAYLOAD:
         if "concrete_detail" in rel:
             (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / rel).write_bytes(b"x")
     dp.ensure_concrete_detail(str(tmp_path), cooker)
-    assert len(calls) == 1
+    assert len(calls) == 2
 
 
 def test_grass_turf_is_cooked_when_absent_or_older_than_its_cooker(tmp_path, monkeypatch, capsys):
