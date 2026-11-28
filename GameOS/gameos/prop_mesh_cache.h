@@ -9,7 +9,7 @@
 namespace mc2_prop::cache {
 inline constexpr uint32_t kVersion = 1, kVertexStride = 40;
 // Bump for packing, dedupe, meshoptimizer version/options or material encoding changes.
-inline constexpr uint32_t kProducer = 1; // meshoptimizer 1.3, cache/overdraw(1.05)/fetch
+inline constexpr uint32_t kProducer = 2; // meshoptimizer 1.3, cache/overdraw(1.05)/fetch, depth-layer dedupe/lift
 // 2048 types keeps roughly three mc2_01-sized sets; cap individual outlier types at 128 MiB.
 inline constexpr mc2cache::CacheKind kKind{"prop-", ".pmb", 2048, 128ull << 20};
 inline constexpr std::string_view kDirectory = "cache/prop-mesh";
