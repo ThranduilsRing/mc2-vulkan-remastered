@@ -557,9 +557,9 @@ long Camera::update (void)
 						rotateLeft(11.25f);
 				}
 				// Zoom sweep (tag CAMERA_ZOOM_SWEEP): hold-zoom in/out cycles, as the player's key/wheel path.
-				if (s_camZoom && s_motionFrames >= 400 && s_motionFrames < 880) {
-					const unsigned k = s_motionFrames - 400, phase = k / 60;   // 60 frames in, 60 out, repeated
-					if ((k & 1u) == 0u) {
+				if (s_camZoom && s_motionFrames >= 400 && s_motionFrames < 1200) {
+					const unsigned k = s_motionFrames - 400, phase = k / 100;   // 100 frames in, 100 out, a wheel notch every 4th frame
+					if ((k & 3u) == 0u) {
 						if ((phase & 1u) == 0u) ZoomIn(newScaleFactor);
 						else ZoomOut(newScaleFactor);
 					}
