@@ -73,4 +73,14 @@ TEST_CASE("hiprefs.cfg absent: minprefs.cfg is the fallback") {
 	CHECK(d.get("orgprefs.cfg") == "MIN\n");
 }
 
+TEST_CASE("fresh install ships non-weapon effects ON even from the minprefs fallback") {
+	Dir d;
+	fs::remove(d.p / "hiprefs.cfg");
+	d.put("minprefs.cfg", "b UseLocalShadows = false\r\nb UseNonWeaponEffects = false\r\nb AsyncMouse = FALSE\r\n");
+	CHECK(mc2::prefs::initPreferences(d.p));
+	const std::string want = "b UseLocalShadows = false\r\nb UseNonWeaponEffects = TRUE\r\nb AsyncMouse = FALSE\r\n";
+	CHECK(d.get("options.cfg") == want);
+	CHECK(d.get("orgprefs.cfg") == want);
+}
+
 }
