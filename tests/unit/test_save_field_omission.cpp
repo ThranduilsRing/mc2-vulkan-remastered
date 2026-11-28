@@ -95,10 +95,12 @@ TEST_CASE("save fields: ANIM independent member census") {
         imported = save_probe::patterned<T>(IMPORTED_MEMBERS);
         SAVE_FIELD_SHAPE(imported, activeClip, pendingClip, pendingStreak, turnStreak, havePrev,
             prevPx, prevPy, prevPz, prevHeading, clipTimeSec, durationSec, lastFrame, phase, mode, locomotion,
-            previousClip, previousClipTimeSec, fadeTimeSec, playRate, previousPlayRate, previousDurationSec, previousOnce, fadeSourceLocals);
+            previousClip, previousClipTimeSec, fadeTimeSec, playRate, previousPlayRate, previousDurationSec, previousOnce, fadeSourceLocals,
+            travelStep, presentAlpha, previousTickClipTimeSec, presentTravel);
         SAVE_FIELD_SHAPE(imported.phase, prevGesture, jumpStarted, landing);
         imported.phase = {0x15151515, true, true};
-        CHECK(save_probe::memberBytes<T>(IMPORTED_MEMBERS) + 9 == sizeof(T));
+        // travelStep, presentAlpha, previousTickClipTimeSec and presentTravel are presentation-only (never serialized).
+        CHECK(save_probe::memberBytes<T>(IMPORTED_MEMBERS) + 3 * sizeof(float) + sizeof(bool) + 12 == sizeof(T));
         CHECK(save_probe::roundtrip(imported, [](auto& a, auto& v) { a(v); }, IMPORTED_MEMBERS));
     }
     using T = UnitAnimState;
