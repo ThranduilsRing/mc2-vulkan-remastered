@@ -182,10 +182,6 @@ TEST_CASE("GameLog/long lines are untruncated and unused channels do not leak") 
     GameLog::cleanup();
 }
 
-// The keyboard adapter is the only UI dependency of the real preferences IO TU.
-int loadPreferenceHotKeys(FitIniFile&) { return 0; }
-int savePreferenceHotKeys(std::string&) { return 0; }
-unsigned long long preferenceHotKeysFingerprint() { return 0; }
 TEST_CASE("Preferences/real CPrefs load-save is byte identical and publishes startup volumes") {
     namespace fs = std::filesystem;
     const char* source = std::getenv("MC2_PREFS_TEST_CFG");
