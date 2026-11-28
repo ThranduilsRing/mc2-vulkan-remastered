@@ -225,20 +225,32 @@ void crDesert(vec3 macroN, float px, float wpxy, float rippleMask, inout vec3 N,
         baseColor *= mix(vec3(1.0), tone * mix(0.74, 0.58, cap) * vec3(1.0, 0.93, 0.86), face);  // darker, redder weathered caprock
     }
     if (talus > 0.01) {
-        vec2 g = wp.xy / 13.0;
-        vec2 gi = floor(g), gf = fract(g) - 0.5;
-        float h = crHash(gi);
-        vec2 off = (vec2(crHash(gi + 3.1), crHash(gi + 9.7)) - 0.5) * 0.4;
-        float r = length(gf - off);
-        float size = 0.18 + 0.22 * h;
-        float rubble = smoothstep(0.42, 0.62, wpn_value(wp.xy / 85.0 + 4.0));   // rubble comes in drifts, never as an even spotted pattern
-        float blockMask = step(0.30, h) * rubble * (1.0 - smoothstep(size * 0.7, size, r));
-        vec2 d = (gf - off) / max(r, 1e-3);
-        vec3 bumpN = normalize(macroN + vec3(-d * blockMask * 1.2 * (1.0 - smoothstep(1.0, 5.0, px)), 0.0));
-        N = normalize(mix(N, bumpN, talus * blockMask));
-        baseColor *= mix(1.0, mix(0.86, 0.66, h), talus * blockMask);              // blocks darker than the scree between them
+        // Scattered broken rock: two cell scales, each rock a jittered, rotated, elongated lump with a noise-ragged outline, in drifts.
+        // Rocks show mostly as lit and shaded flanks (normal bump); albedo shifts only slightly so no dark round spots form.
+        float rockTone = 0.0; vec2 bump = vec2(0.0);
+        for (int s = 0; s < 2; ++s) {
+            float cs = s == 0 ? 11.0 : 29.0;
+            vec2 g = wp.xy / cs + float(s) * 17.3;
+            vec2 gi = floor(g), gf = fract(g) - 0.5;
+            float h = crHash(gi + float(s) * 5.0);
+            vec2 off = (vec2(crHash(gi + 3.1), crHash(gi + 9.7)) - 0.5) * 0.5;
+            float a = crHash(gi + 21.0) * 6.2831853;
+            vec2 q = gf - off;
+            vec2 qr = vec2(cos(a) * q.x + sin(a) * q.y, -sin(a) * q.x + cos(a) * q.y);
+            qr.x *= 0.55 + 0.45 * crHash(gi + 4.4);                               // elongated along a random axis
+            float rag = 1.0 + 0.9 * (wpn_value(wp.xy / (cs * 0.23) + h * 40.0) - 0.5);
+            float r = length(qr) * rag;
+            float size = (s == 0 ? 0.14 : 0.20) + 0.16 * h;
+            float drift = smoothstep(0.50, 0.72, wpn_value(wp.xy / 110.0 + 4.0 + float(s) * 31.0));
+            float m = step(0.45, h) * drift * (1.0 - smoothstep(size * 0.55, size, r));
+            vec2 d = q / max(length(q), 1e-3);
+            bump += -d * m * (s == 0 ? 1.2 : 1.8);
+            rockTone = max(rockTone, m * (0.5 + 0.5 * crHash(gi + 8.8)));
+        }
+        N = normalize(mix(N, normalize(macroN + vec3(bump * (1.0 - smoothstep(1.0, 5.0, px)), 0.0)), talus));
+        baseColor *= mix(1.0, 0.93 + 0.07 * (crHash(floor(wp.xy / 3.0)) - 0.5) * 2.0, talus * rockTone);
         baseColor *= 1.0 + 0.10 * talus * (crHash(floor(wp.xy / 3.0)) - 0.5);
-        baseColor *= mix(vec3(1.0), vec3(1.10, 1.05, 0.97), talus * (1.0 - blockMask));   // pale scree between the dark blocks: a clear break from the face above
+        baseColor *= mix(vec3(1.0), vec3(1.06, 1.03, 0.98), talus * (1.0 - rockTone));   // pale scree between the rocks
     }
     if (flats > 0.01 && rippleMask > 0.01) {
         // Sparse, subtle wind ripples: two layers (different wavelength, wandering direction), crests curved by a domain warp and broken
