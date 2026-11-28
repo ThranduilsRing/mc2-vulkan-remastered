@@ -12,6 +12,7 @@ namespace {
 // water_cull_pack.comp.slang triangleVisible: the rule the GPU cull admits a triangle by.
 bool triangleVisible(const glm::vec4& a, const glm::vec4& b, const glm::vec4& c) {
     if (a.w <= 1e-4f && b.w <= 1e-4f && c.w <= 1e-4f) return false;
+    if (a.w <= 1e-4f || b.w <= 1e-4f || c.w <= 1e-4f) return true;   // crosses the camera plane: the rasterizer clips
     if (a.x < -a.w && b.x < -b.w && c.x < -c.w) return false;
     if (a.x >  a.w && b.x >  b.w && c.x >  c.w) return false;
     if (a.y < -a.w && b.y < -b.w && c.y < -c.w) return false;
@@ -57,6 +58,13 @@ TEST_CASE("water chunk frustum: behind the camera is outside, across the near pl
     CHECK_FALSE(wf::boxOutside(glm::value_ptr(m), -50, -300, 50, 300, 0, 2));  // straddles the eye plane
     CHECK_FALSE(wf::boxOutside(glm::value_ptr(m), -20, 300, 20, 360, 0, 2));   // straight ahead
     CHECK(wf::boxOutside(glm::value_ptr(m), 5000, 300, 5100, 360, 0, 2));      // far off to the side
+}
+
+TEST_CASE("water cull: a triangle crossing the camera plane is admitted, one wholly behind is not") {
+    const glm::vec4 front(0.0f, 0.0f, 0.5f, 1.0f), behindLeft(-9.0f, 0.0f, 0.5f, -1.0f), behindRight(9.0f, 0.0f, 0.5f, -2.0f);
+    CHECK(triangleVisible(front, behindLeft, behindRight));        // x < -w would flip for w < 0 and drop it
+    CHECK(triangleVisible(front, front, behindLeft));
+    CHECK_FALSE(triangleVisible(behindLeft, behindRight, behindLeft));
 }
 
 TEST_CASE("water chunk frustum: any-chunk walk ignores empty chunks and an empty list") {

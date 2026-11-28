@@ -768,7 +768,9 @@ void main(void)
         vec2 foamDx = dFdx(q), foamDy = dFdy(q);
         // Coastal look: the shelf-edge break sits where the turquoise turns blue, often beyond the coast band.
         float shelfBreak = shorelineLook == 1 ? 17.0 + 7.0 * vnoise(WorldPos.xy / 700.0) : 0.0;
-        if (coastWeight > 0.0 || abs(shoreDepth - shelfBreak) < 6.0) {
+        // Foam stays inside the coast band: a depth contour at the shelf-break depth far from any coast (a flat lagoon floor
+        // 16 deep) is not a shelf edge and drew foam rings floating in open water (owner 11-27, mc2_02).
+        if (coastWeight > 0.0) {
             vec4 foamTex = textureGrad(u_shoreFoam, fract(q), foamDx, foamDy);
             float lace = textureGrad(u_shoreFoam, fract(q*2.31+0.37), foamDx*2.31, foamDy*2.31).r;
             float brokenPhase = breakerPhase + (lace - 0.5) * 2.4;
@@ -781,7 +783,7 @@ void main(void)
             float contact = (1.0 - smoothstep(6.0, 26.0 + foamAA, shoreDistance))
                           * (0.35 + 0.25 * sin(swashPhase - 0.8));
             float holes = smoothstep(0.10, 0.64, foamTex.r * 0.72 + lace * 0.28);
-            foamMix = clamp((crest * 0.95 + retention * 0.65 + contact) * holes * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
+            foamMix = clamp((crest * 0.95 + retention * 0.65 + contact) * holes * coastWeight, 0.0, 0.94);
             if (shorelineLook == 1) {
                 // Coastal look (owner refs): sparse, thin foam. A bright lacy line at the waterline, and breakers only on
                 // the shelf edge offshore, in alongshore sections and wave sets, never a ring around every shore.
@@ -800,7 +802,7 @@ void main(void)
                 // Continuous waterline: a thin unbroken ribbon (width wobbled only by the lace) so every shore reads as one line;
                 // the swash band above carries the breakup.
                 float waterline = (1.0 - smoothstep(1.2, 3.8 + foamAA, shoreDistance + (lace - 0.5) * 1.6)) * (0.55 + 0.2 * vnoise(q * 3.0)) * coastWeight;
-                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) + reef * sets * mix(holes, 1.0, 0.6) * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
+                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) + reef * sets * mix(holes, 1.0, 0.6) * coastWeight, 0.0, 0.94);
             }
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
