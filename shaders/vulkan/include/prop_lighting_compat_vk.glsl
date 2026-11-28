@@ -10,9 +10,9 @@ vec3 propAddWindowEmission(vec3 encodedColor, vec3 emission) {
 vec3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, vec3 poolLight) {
     if ((vMaterialFlags & 2u) != 0u)
         return propEncodeColor(s.emission) + vHighlight.rgb * vHighlight.a;   // window emission already carries the albedo
-    // Night response shared by every static (fences, pads, buildings): albedo contrast is halved toward a dark mid
-    // tone, so pale cutout fences stop standing out against near-black buildings under the same dim light.
-    s.baseColor = mix(s.baseColor, vec3(0.15), 0.5 * uEnv.nightState.z);
+    // Night response shared by every static (fences, pads, buildings): only the pale albedos roll off, so pale cutout fences
+    // stop standing out against near-black buildings under the same dim light while the rest keep their contrast.
+    s.baseColor *= 1.0 - 0.4 * uEnv.nightState.z * smoothstep(0.3, 0.9, dot(s.baseColor, vec3(0.299, 0.587, 0.114)));
     vec3 nStuff = renderToMc2(s.normal);
     vec3 L = normalize(oneSunAuthFromLive() * uEnv.sunDirLive.xyz);   // authored sun direction (one-sun rule)
     float raw = dot(s.normal, L);

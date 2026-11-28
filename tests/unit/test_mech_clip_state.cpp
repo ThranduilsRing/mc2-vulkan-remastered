@@ -928,7 +928,6 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
         return a.path().stem() == "mw5_kitfox" && b.path().stem() != "mw5_kitfox";
     });
     for (const auto& asset : assets) {
-        if (const char* only = std::getenv("MW5_TEST_ONLY")) if (asset.path().stem() != only) continue;
         auto package = asset.path(); package.replace_extension(".package.json");
         std::ifstream input(package); nlohmann::json pkg; input >> pkg;
         const float height = mc2mechscale::targetHeight(pkg.at("chassisId").get<std::string>());
@@ -1159,7 +1158,7 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
         }
         ++chassis;
     }
-    CHECK(chassis >= (std::getenv("MW5_TEST_ONLY") ? 1 : 48));
+    CHECK(chassis >= 48);
 }
 
 TEST_CASE("clip state: BT2018 planted stride bone oracle") {
