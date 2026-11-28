@@ -84,51 +84,8 @@ inline bool propShadowReachesMover(MoverSphere prop, MoverSphere mover, Vec3 sun
     return d.x * d.x + d.y * d.y + d.z * d.z <= reach * reach;
 }
 
-// Clip the ground/map rectangle to the camera, including horizon-crossing views.
-// This also clamps far-row ground rays to the map rather than to camera altitude.
-inline MoverSphere moverGroundFootprint(const float rows[16], float ground, float halfMap, Vec3 focus = {}) {
-    std::vector<Vec3> polygon{{-halfMap,-halfMap,ground},{halfMap,-halfMap,ground},
-                              {halfMap,halfMap,ground},{-halfMap,halfMap,ground}};
-    const auto view = makeViewPlanes(rows);
-    for (const auto& plane : view.plane) {
-        std::vector<Vec3> clipped;
-        if (polygon.empty()) break;
-        Vec3 a = polygon.back();
-        const auto distance = [&](Vec3 p) { return plane[0]*p.x+plane[1]*p.y+plane[2]*p.z+plane[3]; };
-        float da = distance(a);
-        for (const auto b : polygon) {
-            const float db = distance(b);
-            if ((da >= 0) != (db >= 0)) {
-                const float t = da / (da-db);
-                clipped.push_back({a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),ground});
-            }
-            if (db >= 0) clipped.push_back(b);
-            a=b; da=db;
-        }
-        polygon=std::move(clipped);
-    }
-    // A circle about the focus rotates with the frustum; an XY bounding-box
-    // midpoint changes both the centre and the radius when yaw changes.
-    MoverSphere region{{focus.x,focus.y,ground},4};
-    for (const auto p : polygon) {
-        const Vec3 d{p.x-region.center.x,p.y-region.center.y,0};
-        region.radius=(std::max)(region.radius,std::sqrt(dot(d,d)));
-    }
-    return region;
-}
-
-// Texel-stable zoom, no stepped bands: the window keeps its size while the footprint stays within one 2^(1/16) step of it, so the texel size
-// (and with the snapped origin, the world texel phase of the shadow edges) holds while the camera pans or yaws; it still follows the footprint
-// continuously, never more than one step (4.4 %) coarser than exact.
-inline float moverRadiusBand(float radius, float& band) {
-    radius=(std::max)(radius,4.0f);
-    constexpr float kStep=1.04427378f, kHalf=1.02189715f;   // 2^(1/16) and its square root
-    if (band == 0 || radius > band || (band > 4.0f * kHalf && radius * kStep < band)) band = radius * kHalf;
-    return band;
-}
-
-// XY uses the camera's ground footprint at its stable zoom; depth covers the admitted
-// casters and their ground reach, preserving D16 and coverage-grid precision.
+// XY covers a rotation-invariant view region, never the set of visible casters.
+// Caster bounds affect depth only; changing visibility cannot change texel density.
 inline Window fitMoverWindow(std::span<const MoverSphere> spheres, const LightBasis& basis,
                              float ground, int mapSide, MoverSphere region) {
     Window w{};

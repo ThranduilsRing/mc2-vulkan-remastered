@@ -1,14 +1,12 @@
 // Camera: the camera transform: activation, orthogonal setup, line of sight, origin, GL matrices and projection constants.
 // Declared in the class headers; shared names in camera_internal.h.
 #include <algorithm>
-#include <cassert>
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "camera_internal.h"
 #include "camera_pick_hash.h"
 #include "terrain_runtime.h"
 #include "../RenderCore/TemporalInputs.h"
 #include <format>
-#include "mc2fmt.h"
 namespace {
 // XFORM-CONVENTION-HARNESS-1: the two canonical clip-space convention
 // matrices used to live here as anonymous-namespace free functions. They were
@@ -400,20 +398,6 @@ bool CameraLineOfSight (glm::vec3 position, glm::vec3 targetPosition)
 //------------------------------------------------------------
 void Camera::setCameraOrigin (void)
 {
-	// A failed invariant below keeps the previous frame's view instead of crashing the game.
-	const glm::vec3 lastLookVector = lookVector;
-	const glm::vec3 lastPhysicalPos = physicalPos;
-	const glm::mat4 lastCameraOrigin = cameraOrigin;
-	const glm::mat4 lastWorldToCamera = worldToCameraMatrix;
-	const glm::mat4 lastWorldToClip = worldToClip;
-	const glm::mat4 lastClipToWorld = clipToWorld;
-	const glm::vec3 lastActualPosition = actualPosition;
-	const auto lastCameraDirection = cameraDirection;
-	frameOfRef lastCameraFrame(cameraFrame);
-	const float lastNearPlane = NearPlaneDistance, lastFarPlane = FarPlaneDistance;
-	const glm::mat4 lastCameraToClip = cameraToClip, lastCameraToClipGL = cameraToClipGL;
-	// Projection and view are one transaction; snapshot before rebuilding either.
-	setOrthogonal();
 	if (!usePerspective)
 	{
 		//--------------------
@@ -482,18 +466,16 @@ void Camera::setCameraOrigin (void)
 			// aiming into the ground with the pre-lift pitch.
 			if (land)
 			{
-				// Bound the near plane for every tilt, including the repointed pose
-				// below. A fixed eye radius misses wide/long near planes and ridges.
-				const glm::mat4 inverseProjection = glm::inverse(cameraToClipGL);
-				float radius = 0.0f;
-				for (int y : {-1, 1}) for (int x : {-1, 1}) {
-					const glm::vec4 p = glm::vec4(static_cast<float>(x), static_cast<float>(y), 1.0f, 1.0f) * inverseProjection;
-					radius = std::max(radius, glm::length(glm::vec3(p) / p.w));
-				}
-				const glm::vec3 offsets[4] = {{-radius,-radius,-radius}, {radius,-radius,-radius},
-					{-radius,radius,-radius}, {radius,radius,-radius}};
-				const glm::vec3 eyePosition(-translation.x, translation.z, translation.y);
-				const float floor = TerrainRuntime::cameraClearanceHeight(eyePosition, offsets, std::max(AltitudeMinimum, 10.0f));
+				// Fixed bilinear samples keep the visual floor continuous across bake cells.
+				float terrainAtCam = Terrain::waterElevation;
+				constexpr float radius = 32.0f;
+				for (int y = -1; y <= 1; ++y)
+					for (int x = -1; x <= 1; ++x)
+					{
+						const glm::vec3 sample = actualPosition + glm::vec3(x * radius, y * radius, 0.0f);
+						terrainAtCam = std::max(terrainAtCam, TerrainRuntime::sampleVisualHeight(sample));
+					}
+				const float floor = terrainAtCam + std::max(AltitudeMinimum, 10.0f);
 				const float clearance = translation.y - floor;
 				// Spatial soft maximum: matching slopes at both band edges, always
 				// above the floor, with no frame history or delayed collision response.
@@ -524,9 +506,6 @@ void Camera::setCameraOrigin (void)
 		cameraFrame.rotate(rotationVector);
 	}
 
-	// View space looks down -Z (NearPlaneDistance is negative).
-	lookVector = glm::normalize(mc2::math::localBackwardInWorld(cameraOrigin));
-
 	//------------------------------------------------------------
 	// DO Exactly what MLR does to create its Internal Matrices.
 	glm::mat4 cameraToWorldMatrix(cameraOrigin);
@@ -537,39 +516,6 @@ void Camera::setCameraOrigin (void)
 	
 	if (usePerspective)
 		clipToWorld = glm::inverse(worldToClip);
-	bool validCamera = std::fabs(NearPlaneDistance) < FarPlaneDistance &&
-		glm::length(lookVector - mc2::math::localBackwardInWorld(cameraOrigin)) < 0.001f;
-	for (int c = 0; c < 4; ++c)
-		for (int r = 0; r < 4; ++r)
-			validCamera = validCamera && std::isfinite(worldToClip[c][r]);
-	if (!validCamera)
-	{
-		assert(false && "Camera invariant failed: projection or forward axis");
-		static unsigned invalidFrames = 0;
-		if (invalidFrames++ % 600u == 0u)
-			mc2::fmt::print_err("[CAMERA] invariant failed (projection or forward axis); keeping the last valid view (count {})\n", invalidFrames);
-		lookVector = lastLookVector;
-		physicalPos = lastPhysicalPos;
-		cameraOrigin = lastCameraOrigin;
-		worldToCameraMatrix = lastWorldToCamera;
-		worldToClip = lastWorldToClip;
-		clipToWorld = lastClipToWorld;
-		actualPosition = lastActualPosition;
-		cameraDirection = lastCameraDirection;
-		cameraFrame = lastCameraFrame;
-		NearPlaneDistance = lastNearPlane;
-		FarPlaneDistance = lastFarPlane;
-		cameraToClip = lastCameraToClip;
-		cameraToClipGL = lastCameraToClipGL;
-		return;
-	}
-	cacheFrustumPlanes(); // Lights and CPU visibility consume this before terrain::geometry.
-	static bool reportedNearFocus = false;
-	const glm::vec3 focus(-position.x, cameraShiftZ, position.y);
-	if (!reportedNearFocus && usePerspective && glm::length(physicalPos - focus) <= std::fabs(NearPlaneDistance)) {
-		mc2::fmt::print_err("Camera focus is inside the near plane\n");
-		reportedNearFocus = true;
-	}
 }
 
 //---------------------------------------------------------------------------
@@ -643,14 +589,20 @@ void Camera::calculateProjectionConstants (void)
 	screenCenter.y = screenResolution.y / 2.0;
 	screenCenter.z = screenResolution.z = 0.0f;
 	
-	setCameraOrigin(); // Establish the complete drawable/preview view and projection first.
 	if (usePerspective)
 	{
-		horizontalSphereClipConstant = 0.5f / std::fabs(cameraToClip[LEFT_AXIS][LEFT_AXIS]);
-		verticalSphereClipConstant = 0.5f / std::fabs(cameraToClip[UP_AXIS][UP_AXIS]);
-		cosHalfFOV = camera_frustum_math::coneCosine(camera_fov * DEGREES_TO_RADS,
-			verticalSphereClipConstant / horizontalSphereClipConstant);
+		float oneOverResMag = glm::length(screenResolution);
+		if (oneOverResMag > Stuff::SMALL)
+			oneOverResMag = 1.0f / oneOverResMag;
+
+		verticalSphereClipConstant = tan(screenResolution.y * oneOverResMag * camera_fov * 0.7071f * DEGREES_TO_RADS);
+		horizontalSphereClipConstant = tan(screenResolution.x * oneOverResMag * camera_fov * 0.7071f * DEGREES_TO_RADS);
+		
 	}
+
+	setOrthogonal();		//Setup the camera Clip matrix.
+
+	setCameraOrigin();
 
 	// Invalidate pick screen-rect cache when camera inputs change visually.
 	// Coarse grid: position snapped to 0.25 WU, rotation to 0.05 deg, fov to 0.1 deg.
@@ -677,6 +629,8 @@ void Camera::calculateTopViewConstants (void)
 	
 	screenCenter.x = screenResolution.x / 2.0;
 	screenCenter.y = screenResolution.y / 2.0;
+	
+	setOrthogonal();		//Setup the camera Clip matrix.
 	
 	setCameraOrigin();
 }

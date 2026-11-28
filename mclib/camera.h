@@ -46,9 +46,6 @@
 #include<stuff/stuff.hpp>
 #include "math/mc2_math.h"
 #include<float.h>   // FLT_MAX for trueSignedRhw sentinel
-#include "camera_frustum_math.h"
-extern float FOVMin;
-extern float FOVMax;
 #include<cmath>     // isfinite for MC2_PROJECTZ_FINITE_CHECK invariant
 #include<cstdlib>
 
@@ -369,8 +366,9 @@ class Camera
 		static float            AltitudeTight;
 		static float            AltitudeDefault;
 		// Coupled FOV / altitude / pitch looks (fid-1): 0 stock, 1 closer-wider, 2 BT-like. Altitude and pitch scale with the FOV
-		// so the subject keeps a similar size. The preset applies at mission load (a quickload keeps the saved camera).
+		// so the subject keeps a similar size; the owner's pick becomes kDefaultPreset.
 		static constexpr int    kPresetCount = 3;
+		static constexpr int    kDefaultPreset = mc2::options::RenderOptions{}.cameraView;
 		static float            DefaultFov;				//horizontal degrees
 		static float            DefaultPitchDelta;
 		static void				applyPreset (int preset);
@@ -1026,9 +1024,6 @@ class Camera
 		// mode validates pre-flip. Default: Legacy (conservative).
 		// Env MC2_SCREENXY_PREDICATE_MODE=Modern + MC2_PROJECTZ_BYPASS_MODE=Compare
 		// logs pixel-delta events when bypass screen.xy disagrees >1px.
-		bool projectSegmentForScreen(const glm::vec3& a, const glm::vec3& b,
-			Stuff::Vector4D& outA, Stuff::Vector4D& outB);
-
 		inline bool projectForScreenXY (glm::vec3& point,
 		                                Stuff::Vector4D& screen) {
 			ProjectZBypassMode bypassMode = projectZBypassMode();
@@ -1696,25 +1691,9 @@ class Camera
 			forceMovieEnd = true;
 		}
 		
-		static float altitudeMaxForAngle(float angle)
-		{
-			return camera_frustum_math::altitudeMaxForAngle(angle, MIN_PERSPECTIVE, MAX_PERSPECTIVE, AltitudeMaximumLo, AltitudeMaximumHi);
-		}
-
-		bool sphereInViewCone(float cosine, float radius, float distance) const
-		{
-			return camera_frustum_math::sphereInCone(cosine, cosHalfFOV, radius, distance);
-		}
-
-		bool sphereInFrustum(const glm::vec3& center, float radius) const
-		{
-			const float p[3]={center.x,center.y,center.z};
-			return camera_frustum_math::sphereInFrustum(cachedFrustumPlanes_,p,radius);
-		}
-
 		void setFieldOfView (float fov)
 		{
-			camera_fov = std::clamp(fov, FOVMin, FOVMax);
+			camera_fov = fov;
 		}
 
 		float getFieldOfView (void)
@@ -1724,7 +1703,7 @@ class Camera
 		
 		void setFieldOfViewGoal (float fov, float time)
 		{
-			goalFOV = std::clamp(fov, FOVMin, FOVMax);
+			goalFOV = fov;
 			goalFOVTime = time;
 		}
 		
@@ -1774,22 +1753,13 @@ class Camera
 		
 			cameraAltitude = rot.z;
 			cameraAltitude = std::max(cameraAltitude, AltitudeMinimum);
-			cameraAltitudeDesired = cameraAltitude;
-			altitudeVelocity = 0.0f;
 					
-			float testMax = altitudeMaxForAngle(projectionAngle);
+			float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
+			float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 		
 			newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 		}
 		
-		// Quickload: put back the saved pose after activate() reset it to the preset (pitch, rotation, altitude held, no easing).
-		void restoreSavedView (glm::vec3 rot)
-		{
-			setRotation(rot);
-			cameraAltitudeDesired = cameraAltitude;
-			pitchActive = false;
-		}
-
 		// VK-FIRST-BOOKMARK-POSE-1 (ported for CAMERA-PARK-1): neutralize every
 		// scripted camera-override source so a hard-set pose survives the NEXT
 		// Camera::update() byte-unchanged. Camera::update() re-asserts the

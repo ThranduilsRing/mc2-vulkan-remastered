@@ -492,7 +492,7 @@ void MissionInterfaceManager::update (void)
 				Stuff::Vector2DOf<long> sXY;
 				sXY.x = fmx; sXY.y = fmy;
 				glm::vec3 w;
-				if (eye->inverseProject(sXY,w)==0)
+				eye->inverseProject( sXY, w );
 				{
 					Mover* flMovers[32];
 					int nm = 0;
@@ -527,8 +527,8 @@ void MissionInterfaceManager::update (void)
 			Stuff::Vector2DOf<long> sXY;
 			sXY.x = fmx; sXY.y = fmy;
 			glm::vec3 w;
-			if (eye->inverseProject(sXY,w)==0)
-				g_tacticalOverview.flOnDragMove(w);
+			eye->inverseProject( sXY, w );
+			g_tacticalOverview.flOnDragMove( w );
 
 				// Spacing wheel: stretches/tightens the squad spread while
 				// drawing. Consume it so the overview zoom-on-wheel (later this
