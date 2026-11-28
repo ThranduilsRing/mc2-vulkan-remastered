@@ -3,6 +3,7 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
+#include "logistics_battle_value.h"
 #include <memory>
 #include "../mclib/texture_assets.h"
 #include "../RenderCore/KtxLoader.h"
@@ -569,6 +570,9 @@ void MissionBriefingScreen::begin()
 
 	}
 
+	// The lance-vs-mission difficulty (the same estimate as the mech bay line), right under the mission name where it is seen unscrolled.
+	if ( const std::string difficulty = mc2bv::lanceDifficultyLine(); !difficulty.empty() )
+		addLBItem( difficulty.c_str(), 0xffffd23c, -1 );
 	addItem(IDS_MN_DIVIDER, 0xff005392, -1);
 	addItem( IDS_MN_MISSION_OBJECTIVES, 0xff005392, -1 );
 	addItem(IDS_MN_DIVIDER, 0xff005392, -1);

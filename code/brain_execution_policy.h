@@ -14,8 +14,8 @@
 //             overrides ABL for the units it describes; every other unit keeps its ABL brain.
 //
 // MC2_BRAIN_POLICY=legacy forces Legacy (kill-switch); =techbrain forces TechBrain (test fixtures);
-// unset or "auto" uses the saved AI rule: Stock keeps ABL; Smarter enables authored TechBrain
-// policies; other units use Magic's ABL library 1.45.
+// unset or "auto" uses the saved AI rule: Stock keeps the original ABL untouched; Magic Enhanced uses Magic's ABL library 1.45 (and
+// authored TechBrain data where a mission has it); TechBrain (ai >= 2) runs the TechBrain layer in every mission.
 #include <cstdint>
 #include <string_view>
 #include <string>

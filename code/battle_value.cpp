@@ -17,7 +17,8 @@ void nonnegative(double value) {
 void validate(const Profile& p) {
     if (p.version != 1) throw std::invalid_argument("unsupported BV profile");
     for (double v : {p.armor, p.structure, p.defensiveEquipment, p.defenseSpeed,
-                     p.jump, p.offenseSpeed, p.unsustained, p.ammoPerShot, p.ammoCap})
+                     p.jump, p.offenseSpeed, p.unsustained, p.ammoPerShot, p.ammoCap,
+                     p.vehiclePerRating})
         nonnegative(v);
     if (p.unsustained >= 1) throw std::invalid_argument("BV heat discount must be below one");
 }
@@ -41,13 +42,13 @@ std::optional<Profile> readProfile(std::istream& input) {
         if (!inserted) return std::nullopt;
     }
     const std::vector<std::string> keys{"BvProfile", "Armor", "Structure", "DefensiveEquipment",
-        "DefenseSpeed", "Jump", "OffenseSpeed", "Unsustained", "AmmoPerShot", "AmmoCap"};
+        "DefenseSpeed", "Jump", "OffenseSpeed", "Unsustained", "AmmoPerShot", "AmmoCap", "VehiclePerRating"};
     if (values.size() != keys.size()) return std::nullopt;
     for (const auto& key : keys) if (!values.count(key)) return std::nullopt;
     if (values.at("BvProfile") != 1) return std::nullopt;
     Profile p{1, values.at("Armor"), values.at("Structure"), values.at("DefensiveEquipment"),
         values.at("DefenseSpeed"), values.at("Jump"), values.at("OffenseSpeed"),
-        values.at("Unsustained"), values.at("AmmoPerShot"), values.at("AmmoCap")};
+        values.at("Unsustained"), values.at("AmmoPerShot"), values.at("AmmoCap"), values.at("VehiclePerRating")};
     try { validate(p); } catch (const std::invalid_argument&) { return std::nullopt; }
     return p;
 }
@@ -88,6 +89,15 @@ int compute(const Layout& layout, const Variant& variant, const Components& comp
         return std::numeric_limits<int>::max();
     return static_cast<int>(std::floor(result + 0.5));
 }
+
+int vehicleValue(double battleRating, const Profile& p) {
+    validate(p);
+    nonnegative(battleRating);
+    const double result = battleRating * p.vehiclePerRating;
+    if (!std::isfinite(result) || result >= std::numeric_limits<int>::max())
+        return std::numeric_limits<int>::max();
+    return static_cast<int>(std::floor(result + 0.5));
+}
 } // namespace mc2bv
 
 // Offline report adapter: one numeric variant per line, no engine linkage.
@@ -102,6 +112,14 @@ int main(int argc, char** argv) {
     std::string line;
     while (std::getline(std::cin, line)) {
         std::istringstream in(line);
+        if (!line.empty() && line[0] == 'V') { // "V <BattleRating>": vehicle profile value
+            char tag{};
+            double rating{};
+            if (!(in >> tag >> rating)) return 2;
+            try { std::cout << mc2bv::vehicleValue(rating, *profile) << '\n'; }
+            catch (const std::invalid_argument&) { return 2; }
+            continue;
+        }
         mc2bv::Layout l;
         mc2bv::Variant v;
         mc2bv::Components c;

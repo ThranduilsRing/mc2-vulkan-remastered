@@ -265,6 +265,28 @@ TEST_CASE("BrainSavePolicy/sidecars select TechBrain only from a temporary mod o
         decide("data/missions/missing.fit", "data/missions/", "mc2_01");
         CHECK(current() == Policy::Legacy);
     }
+    SUBCASE("TechBrain option runs every mission, Stock and Magic Enhanced stay Legacy") {
+        auto tech = mc2::rules::GameRules{};
+        for (long ai = 2; ai <= 5; ++ai) {
+            tech.ai = ai;
+            mc2::rules::publish(tech);
+            decide("data/missions/missing.fit", "data/missions/", "mc2_01");
+            CHECK(techBrain());
+            decide("data/missions/missing.fit", "data/missions/", "mc2_17");
+            CHECK(techBrain());
+        }
+        for (long ai : {0L, 1L}) {
+            tech.ai = ai;
+            mc2::rules::publish(tech);
+            decide("data/missions/missing.fit", "data/missions/", "mc2_17");
+            CHECK(current() == Policy::Legacy);
+        }
+        tech.ai = 3;
+        mc2::rules::publish(tech);
+        mc2::gate::ScopedOverride<"MC2_BRAIN_POLICY"> forced("legacy");
+        decide("data/missions/missing.fit", "data/missions/", "mc2_01");
+        CHECK(current() == Policy::Legacy);
+    }
     SUBCASE("legacy kill switch overrides Smarter") {
         mc2::gate::ScopedOverride<"MC2_BRAIN_POLICY"> forced("legacy");
         decide("data/missions/missing.fit", "data/missions/", "mc2_01");

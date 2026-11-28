@@ -11,4 +11,5 @@ f OffenseSpeed = 0.005
 f Unsustained = 0.25
 f AmmoPerShot = 0.002
 f AmmoCap = 0.10
+f VehiclePerRating = 1.5  // vehicle profile: BV per authored BattleRating
 FITend
