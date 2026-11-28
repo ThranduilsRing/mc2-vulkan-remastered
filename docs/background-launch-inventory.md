@@ -87,8 +87,8 @@ in the background.
 | file | line | how an agent run stays in the background |
 | --- | --- | --- |
 | `run-editor.bat` | 20 | interactive user launcher. The MFC editor frame maximizes and takes focus on start and has no offscreen mode, so under CLAUDECODE (an agent shell) this refuses to run; agents use scripts/run_editor_smoke.py (nofocus.spawn). |
-| `run-mc2.bat` | 14 | interactive user launcher. When CLAUDECODE is set (an agent shell) it exports the no-focus env so the engine stays in the background: windowed, parked offscreen, no cursor grab, silent audio. |
-| `run-with-log.bat` | 27 | interactive user launcher. When CLAUDECODE is set (an agent shell) it exports the no-focus env so the engine stays in the background: windowed, parked offscreen, no cursor grab, silent audio. |
+| `run-mc2.bat` | 8 | interactive user launcher; agent runs go through scripts/run_smoke.py (nofocus), never this file. |
+| `run-with-log.bat` | 21 | interactive user launcher; agent runs go through scripts/run_smoke.py (nofocus), never this file. |
 
 Total shell launchers: 3
 
