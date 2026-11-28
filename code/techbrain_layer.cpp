@@ -1,0 +1,203 @@
+// TechBrain layer glue (see techbrain_layer.h): the per-warrior decision step for the player's TechBrain AI option.
+#include "warrior_internal.h"
+
+#include <array>
+#include <cmath>
+
+#include "brain_execution_policy.h"
+#include "brain_tactic_select.h"
+#include "game_rules.h"
+#include "mc2fmt.h"
+#include "tactic_table.h"
+#include "techbrain_layer.h"
+
+extern float scenarioTime;
+
+namespace tb = mc2::techbrain;
+
+namespace {
+
+tb::FocusBoard g_board;
+std::uint32_t g_boardGeneration = 0;
+
+float flatDistance(const glm::vec3& a, const glm::vec3& b) {
+	const float dx = a.x - b.x, dy = a.y - b.y;
+	return std::sqrt(dx * dx + dy * dy);
+}
+
+struct Ally {
+	MechWarrior* warrior;
+	std::uint64_t wid;
+	float distance;
+	bool alive;
+};
+
+}  // namespace
+
+void MechWarrior::techBrainThink() {
+	const int level = tb::levelFromAi(mc2::rules::current().ai);
+	MoverPtr me = getVehicle();
+	if (level < 0 || !mc2::brainpolicy::techBrain() || !me || me->isDisabled() || me->isDestroyed()) return;
+	if (me->getTeam() == Team::home) return;   // the player's side stays under the player
+	// A unit with an authored Brain{} runtime is driven by its OPORDs, not by this layer.
+	if (brainRuntime && brainRuntime->mode != BrainRuntimeMode::Legacy) return;
+	if (g_boardGeneration != mc2::brainpolicy::generation()) { g_board.clear(); g_boardGeneration = mc2::brainpolicy::generation(); }
+
+	const float now = scenarioTime;
+	tb::UnitState& st = techState;
+	if (now < st.nextThink) return;
+	const float dt = st.lastThink < 0.0f ? 0.0f : now - st.lastThink;
+	st.lastThink = now;
+	const tb::LevelParams& lp = tb::params(level);
+	const glm::vec3 pos = me->getPosition();
+	if (!st.postSet) { st.post[0] = pos.x; st.post[1] = pos.y; st.postSet = true; }
+
+	// Teammates in the lance cluster (leader election and morale) and every teammate for the lance-leader loss test.
+	constexpr float kCluster = 600.0f;
+	std::array<Ally, 64> allies;
+	std::array<tb::Rank, 65> ranks;
+	int allyCount = 0, rankCount = 0, alliesAlive = 0;
+	bool prevLeaderDead = false;
+	ranks[rankCount++] = {static_cast<std::uint64_t>(vehicleWID), static_cast<float>(me->getThreatRating()) + 25.0f * static_cast<float>(skills[MWS_GUNNERY] + skills[MWS_PILOTING]), true};
+	for (int i = 1; i <= MechWarrior::numWarriors && i < MAX_WARRIORS; ++i) {
+		MechWarrior* w = MechWarrior::warriorList[i];
+		MoverPtr v = w && w != this ? w->getVehicle() : nullptr;
+		if (!v || v->getTeam() != me->getTeam()) continue;
+		const bool alive = !v->isDestroyed() && !v->isDisabled();
+		const float d = flatDistance(pos, v->getPosition());
+		if (st.leader && w->vehicleWID == st.leader && !alive) prevLeaderDead = true;
+		if (!alive || d > kCluster) continue;
+		++alliesAlive;
+		if (allyCount < 64) allies[allyCount++] = {w, static_cast<std::uint64_t>(w->vehicleWID), d, true};
+		if (rankCount < 65)
+			ranks[rankCount++] = {static_cast<std::uint64_t>(w->vehicleWID), static_cast<float>(v->getThreatRating()) + 25.0f * static_cast<float>(w->skills[MWS_GUNNERY] + w->skills[MWS_PILOTING]), true};
+	}
+	const std::uint64_t leader = tb::pickLeader(ranks.data(), rankCount);
+
+	// Contacts, nearest first.
+	std::array<int, MAX_CONTACTS_PER_TEAM> contacts;
+	const long contactCount = me->getContacts(contacts.data(), (1 | 64), CONTACT_SORT_DISTANCE);
+	std::array<tb::Candidate, 8> cands;
+	std::array<GameObjectPtr, 8> candObjs;
+	int n = 0, enemiesNear = 0;
+	for (long i = 0; i < contactCount && n < 8; ++i) {
+		GameObjectPtr obj = ObjectManager->get(contacts[i]);
+		if (!obj) continue;
+		const float d = flatDistance(pos, obj->getPosition());
+		if (d <= 800.0f) ++enemiesNear;
+		float health = 1.0f, threat = 1.0f;
+		if (obj->isMover()) {
+			MoverPtr m = static_cast<MoverPtr>(obj);
+			health = std::clamp(m->getTotalEffectiveness(), 0.0f, 1.0f);
+			threat = static_cast<float>(m->getThreatRating()) + 1.0f;
+		}
+		cands[n] = {static_cast<std::uint64_t>(obj->getWatchID()), d, health, g_board.attackers(static_cast<std::uint64_t>(obj->getWatchID()), static_cast<std::uint64_t>(vehicleWID), now), threat};
+		candObjs[n] = obj;
+		++n;
+	}
+
+	// Morale.
+	tb::MoraleInputs in;
+	in.dt = dt;
+	in.effectiveness = std::clamp(me->getTotalEffectiveness(), 0.0f, 1.0f);
+	in.alliesNear = alliesAlive;
+	in.enemiesNear = enemiesNear;
+	in.leaderLost = prevLeaderDead && st.leader != static_cast<std::uint64_t>(vehicleWID);
+	in.alliesLost = st.lastAlliesAlive > alliesAlive && !in.leaderLost ? st.lastAlliesAlive - alliesAlive : 0;
+	in.courage = static_cast<int>(static_cast<unsigned char>(courage));
+	const tb::MoraleState before = st.morale.state;
+	tb::updateMorale(st.morale, in, lp.moraleScale);
+	st.lastAlliesAlive = alliesAlive;
+	st.leader = leader;
+	if (st.morale.state != before)
+		mc2::fmt::print_err("[SMARTER_AI] morale wid={} level={} {}->{} value={:.2f}\n", vehicleWID, mc2::fmt::as_i32(level), mc2::fmt::as_i32(static_cast<int>(before)), mc2::fmt::as_i32(static_cast<int>(st.morale.state)), static_cast<double>(st.morale.value));
+
+	const float nearest = n > 0 ? cands[0].distance : 1.0e9f;
+	st.nextThink = now + tb::thinkPeriod(nearest, level);
+
+	// Retreat or rout: withdraw together to the post, or flee alone; no orders from the lance, no engagement.
+	if (st.morale.state == tb::MoraleState::Retreating || st.morale.state == tb::MoraleState::Routed) {
+		if (st.ordered != st.morale.state || n > 0) {
+			const glm::vec3 threatPos = n > 0 ? candObjs[0]->getPosition() : pos;
+			const tb::Point to = tb::retreatPoint({pos.x, pos.y}, {threatPos.x, threatPos.y}, {st.post[0], st.post[1]}, st.morale.state);
+			if (st.ordered != st.morale.state || now - st.tacticAt > 4.0f) {
+				LocationNode node;
+				node.location = glm::vec3(to.x, to.y, 0.0f);
+				node.location.z = land ? land->getTerrainElevation(node.location) : 0.0f;
+				node.run = true;
+				node.next = nullptr;
+				TacticalOrder order;
+				order.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_MOVETO_POINT, false);
+				order.initWayPath(&node);
+				order.moveParams.wait = false;
+				order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+				order.pack(nullptr, nullptr);
+				setGeneralTacOrder(order);
+				st.tacticAt = now;
+				st.target = 0;
+				mc2::fmt::print_err("[SMARTER_AI] {} wid={} to=({:.0f},{:.0f})\n", mc2::fmt::safe(st.morale.state == tb::MoraleState::Routed ? "rout" : "retreat"), vehicleWID, static_cast<double>(to.x), static_cast<double>(to.y));
+			}
+			st.ordered = st.morale.state;
+		}
+		return;
+	}
+	if (st.ordered == tb::MoraleState::Retreating || st.ordered == tb::MoraleState::Routed) {
+		st.ordered = tb::MoraleState::Steady;   // rallied: engage again
+		st.target = 0;
+		mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
+	}
+
+	if (n == 0) { st.seenAt = -1.0f; st.target = 0; return; }
+	if (st.seenAt < 0.0f) st.seenAt = now;
+	if (!tb::reacted(now, st.seenAt, level)) { st.nextThink = now + 0.25f; return; }
+
+	// Target: the lance leader's target for a subordinate in command range, else a teammate's within coordination range, else own choice.
+	int pick = -1;
+	if (leader && leader != static_cast<std::uint64_t>(vehicleWID)) {
+		float leaderDistance = 1.0e9f;
+		for (int i = 0; i < allyCount; ++i) if (allies[i].wid == leader) leaderDistance = allies[i].distance;
+		if (leaderDistance <= lp.commandRadius) {
+			const std::uint64_t t = g_board.targetOf([&](std::uint64_t u) { return u == leader; }, now);
+			for (int i = 0; t && i < n; ++i) if (cands[i].wid == t) { pick = i; break; }
+		}
+	}
+	if (pick < 0 && lp.coordRadius > 0.0f) {
+		const std::uint64_t t = g_board.targetOf([&](std::uint64_t u) {
+			for (int i = 0; i < allyCount; ++i) if (allies[i].wid == u) return allies[i].distance <= lp.coordRadius;
+			return false;
+		}, now);
+		for (int i = 0; t && i < n; ++i) if (cands[i].wid == t) { pick = i; break; }
+	}
+	if (pick < 0) pick = tb::pickTarget(cands.data(), n, lp.target);
+	if (pick < 0) return;
+
+	// Tactic: a weighted pick per target change or reroll period; a shaken unit fights from a withdrawing posture.
+	const std::uint64_t targetWID = cands[pick].wid;
+	const bool targetChanged = targetWID != st.target;
+	if (targetChanged || now - st.tacticAt >= lp.tacticRerollSec) {
+		float wEff[tb::kTacticCount] = {};
+		applyPilotModulation(lp.weights, wEff, tb::kTacticCount, static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY])),
+			static_cast<int>(static_cast<unsigned char>(aggressiveness)), static_cast<int>(static_cast<unsigned char>(courage)));
+		const std::uint32_t bucket = static_cast<std::uint32_t>(std::max(now, 0.0f) / std::max(lp.tacticRerollSec, 1.0f));
+		st.tactic = selectTactic(wEff, tb::kTacticCount, tacticWang(static_cast<int>(vehicleWID), bucket, 0xDEADBEEFu));
+		st.tacticAt = now;
+	}
+	const int tactic = st.morale.state == tb::MoraleState::Shaken ? TACTIC_FIGHTING_WITHDRAW : st.tactic;
+	g_board.note(vehicleWID, targetWID, now);
+	if (!targetChanged && curTacOrder.code == TACTICAL_ORDER_ATTACK_OBJECT && curTacOrder.targetWID == targetWID &&
+	    static_cast<int>(curTacOrder.attackParams.tactic) == tactic)
+		return;
+	TacticalOrder order;
+	order.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_ATTACK_OBJECT, false);
+	order.targetWID = static_cast<decltype(order.targetWID)>(targetWID);
+	order.attackParams.type = ATTACK_TO_DESTROY;
+	order.attackParams.method = ATTACKMETHOD_RANGED;
+	order.attackParams.range = FIRERANGE_OPTIMAL;
+	order.attackParams.tactic = static_cast<TacticType>(tactic);
+	order.attackParams.pursue = true;
+	order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+	setGeneralTacOrder(order);
+	st.target = targetWID;
+	if (mc2_diag::tagRequested("SMARTER_AI"))
+		mc2::fmt::print_err("[SMARTER_AI] attack wid={} target={} level={} tactic={} morale={:.2f}\n", vehicleWID, targetWID, mc2::fmt::as_i32(level), mc2::fmt::safe(tactic_table::name(tactic)), static_cast<double>(st.morale.value));
+}

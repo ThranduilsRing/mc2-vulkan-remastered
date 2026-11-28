@@ -54,7 +54,18 @@ CPrefs originalSettings;
 
 #include"mission.h"
 #include "mc2fmt.h"
+#include "brain_execution_policy.h"
+#include "game_rules.h"
+#include <cctype>
+#include <string>
 
+// "AI: STOCK", "AI: MAGIC ENHANCED", "AI: TECHBRAIN: VETERAN" (upper case like the other option buttons).
+static std::string aiButtonText(long ai)
+{
+	std::string text = "AI: ";
+	for (const char c : mc2::rules::aiLabel(ai)) text += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+	return text;
+}
 
 constexpr int MSB_TAB0 = 200;
 constexpr int MSB_TAB1 = 201;
@@ -1039,8 +1050,9 @@ void OptionsGamePlay::init(long xOffset, long yOffset)
 int		OptionsGamePlay::handleMessage( unsigned long message, unsigned long fromWho )
 {
 	if (fromWho == 408 && !MPlayer && !mc2::net::active()) {
-		aiChoice = 1 - aiChoice;
-		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiChoice ? "AI: SMARTER (TECHBRAIN)" : "AI: STOCK");
+		aiChoice = (aiChoice + 1) % 6;
+		if (aiChoice == 1 && !mc2::brainpolicy::profileInstalled()) aiChoice = 2;   // Magic Enhanced needs its installed profile
+		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiButtonText(aiChoice));
 		return 1;
 	}
 	if ( fromWho >= MSG_GREEN && fromWho < MSG_ELITE+1 )
@@ -1181,7 +1193,7 @@ void OptionsGamePlay::begin()
 	reset(prefs);
 	if (LogisticsData::instance && !MPlayer && !mc2::net::active()) {
 		aiChoice = LogisticsData::instance->rules().ai;
-		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiChoice ? "AI: SMARTER (TECHBRAIN)" : "AI: STOCK");
+		setDefsElementText("game.mcl_optionsgameplay.button.ai", aiButtonText(aiChoice));
 	}
 
 	//Do NOT setup a camera in mission.
@@ -1239,7 +1251,7 @@ void OptionsGamePlay::end()
 void OptionsGamePlay::reset(const CPrefs& newPrefs)
 {
 	aiChoice = newPrefs.gameRules.ai;
-	setDefsElementText("game.mcl_optionsgameplay.button.ai", aiChoice ? "AI: SMARTER (TECHBRAIN)" : "AI: STOCK");
+	setDefsElementText("game.mcl_optionsgameplay.button.ai", aiButtonText(aiChoice));
 	setDefsElementVisible("game.mcl_optionsgameplay.button.ai", !MPlayer && !mc2::net::active());
 	for ( int i  = MSG_GREEN; i < MSG_ELITE + 1; i++ )
 	{
