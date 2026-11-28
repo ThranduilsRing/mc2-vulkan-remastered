@@ -7,6 +7,7 @@
 #include "gate_parse.h"
 #include "gate_row.h"
 
+#include <algorithm>
 #include <atomic>
 #include <charconv>
 #include <cmath>
@@ -193,7 +194,36 @@ std::uint64_t parseRow(const Row& r, const char* v) noexcept {
 
 namespace {
 
+std::atomic<bool> g_envPolicy{false};
+
+// Rows a player run still reads from the environment: the launcher exports these in-process from the
+// player's own settings (PlayerFrontEnd::loadSettings), the importer sets the glTF ones, and the display
+// rows are the Options screen's. Sorted for the binary search.
+constexpr std::string_view kPlayerEnv[] = {
+    "MC2_ACTIVE_MOD",
+    "MC2_DEV",
+    "MC2_DIRECT_FIRE_STRAIGHT",
+    "MC2_EQUIPMENT_DEFINITION_SOURCE",
+    "MC2_FORCE_43",
+    "MC2_GLTF_AXIS",
+    "MC2_GLTF_YAW_DEG",
+    "MC2_HEIGHT",
+    "MC2_LAUNCHED",
+    "MC2_MOD_DEPS",
+    "MC2_PROJECTILE_SPEED_MULT",
+    "MC2_UNIT_DEFINITION_SOURCE",
+    "MC2_UNIT_PROFILE_DATA",
+    "MC2_WIDTH",
+    "MC2_WINDOWED",
+};
+
+std::vector<std::string>& noted() {
+    static std::vector<std::string> v;
+    return v;
+}
+
 const char* envOf(const Row& r) noexcept {
+    if (g_envPolicy.load(std::memory_order_relaxed) && !envPolicyAllows(r.name)) return nullptr;
     // Row names come from string literals, so name.data() is NUL-terminated.
     return std::getenv(r.name.data());
 }
@@ -357,7 +387,58 @@ std::string strRead(std::size_t idx) {
 
 }  // namespace detail
 
-const char* envText(const char* name) noexcept { return std::getenv(name); }
+const char* envText(const char* name) noexcept {
+    if (detail::g_envPolicy.load(std::memory_order_relaxed) && name != nullptr && !envPolicyAllows(name)) return nullptr;
+    return std::getenv(name);
+}
+
+bool envPolicyActive() noexcept { return detail::g_envPolicy.load(std::memory_order_relaxed); }
+
+void setEnvPolicy(bool active) noexcept {
+    detail::g_envPolicy.store(active, std::memory_order_relaxed);
+    invalidateAll();
+}
+
+void enableEnvPolicy() noexcept {
+    const char* dev = std::getenv("MC2_DEV");
+    setEnvPolicy(!(dev != nullptr && std::strcmp(dev, "1") == 0));
+}
+
+bool envPolicyAllows(std::string_view name) noexcept {
+    if (!name.starts_with("MC2_") || !lookupName(name)) return true;
+    for (const auto& allowed : detail::kPlayerEnv)
+        if (allowed == name) return true;
+    return false;
+}
+
+void noteIgnoredEnv(std::string_view name) {
+    auto& v = detail::noted();
+    if (std::find(v.begin(), v.end(), name) == v.end()) v.emplace_back(name);
+}
+
+std::string ignoredEnvNames() {
+    std::vector<std::string> names = detail::noted();
+    if (char** env = detail::environBlock()) {
+        for (; *env != nullptr; ++env) {
+            const char* e = *env;
+            if (std::strncmp(e, "MC2_", 4) != 0) continue;
+            const char* eq = std::strchr(e, '=');
+            const std::string name(e, eq ? static_cast<std::size_t>(eq - e) : std::strlen(e));
+            if (!envPolicyAllows(name)) names.push_back(name);
+        }
+    }
+    std::sort(names.begin(), names.end());
+    names.erase(std::unique(names.begin(), names.end()), names.end());
+    std::string out;
+    for (const auto& n : names) out += (out.empty() ? "" : ",") + n;
+    return out;
+}
+
+void reportEnvPolicy(std::FILE* out) noexcept {
+    if (out == nullptr || !envPolicyActive()) return;
+    const std::string names = ignoredEnvNames();
+    std::fprintf(out, "[ENV_POLICY] ignored=%s\n", names.empty() ? "none" : names.c_str());
+}
 
 std::optional<BoolState> boolState(std::string_view name) noexcept {
     const auto info = lookupName(name);

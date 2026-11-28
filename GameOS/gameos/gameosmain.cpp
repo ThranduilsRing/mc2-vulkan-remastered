@@ -920,7 +920,9 @@ int main(int argc, char** argv)
     mc2::overlap::registerThread(mc2::overlap::Owner::Main);   // thread registry: this thread owns Main (and Render)
     initDpiAwareness();
 
+    mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1
     initLauncherEnv();
+    mc2::gate::reportEnvPolicy(stdout);
     try { mc2::net::configure(argc, argv); }
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
 
