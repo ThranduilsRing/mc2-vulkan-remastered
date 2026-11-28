@@ -76,6 +76,11 @@ long LogisticsData::getCurrentMissionId()
 	return missionInfo->getCurrentMissionId();
 }
 
+void LogisticsData::stockVehicle( LogisticsVariant* pVar )
+{
+	if ( pVar ) vehicleStock.add( pVar->getName() );
+}
+
 void LogisticsData::clearInventory()
 {
 	if ( currentlyModifiedMech )

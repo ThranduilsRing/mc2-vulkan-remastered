@@ -11,6 +11,8 @@
 #include <climits>
 #include <cstdint>
 #include <map>
+#include <string>
+#include <string_view>
 
 #include "game_rules.h"
 
@@ -19,6 +21,13 @@ namespace mc2::rules {
 inline long weaponSupplyCap(long mode) { return mode == 1 ? 2 : mode == 2 ? 1 : mode == 3 ? 3 : 0; }
 // Post-mission salvage list: a ticked row enters the mech bay only when it is a mech; vehicles and infantry are salvage-only.
 inline bool salvageEntersMechBay(bool vehicleUnit, bool ticked) { return ticked && !vehicleUnit; }
+// The vehicle stockpile: salvaged ground vehicles and infantry held by variant name. It is not the mech bay (no pilots, no loadout, never
+// deployed as a mech); it persists in the campaign save and is shown on the salvage screen.
+struct VehicleStockpile {
+    std::map<std::string, long> held;
+    void add(std::string_view name, long n = 1) { if (!name.empty() && n > 0) held[std::string(name)] += n; }
+    long total() const { long t = 0; for (const auto& [name, n] : held) t += n; return t; }
+};
 inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air, bool disabled, bool destroyed) {
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }

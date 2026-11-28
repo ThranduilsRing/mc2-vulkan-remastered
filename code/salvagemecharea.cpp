@@ -160,6 +160,23 @@ void SalvageMechScreen::init(FitIniFile* file)
 
 	salvageListBox.init( left, top, right - left, bottom - top );
 
+	// Vehicle stockpile line under the list: salvaged vehicles and infantry are kept here, not in the mech bay.
+	if ( const auto& stock = LogisticsData::instance->vehicleStockpile(); stock.total() > 0 )
+	{
+		std::string line = "VEHICLE STOCKPILE: " + std::to_string( stock.total() );
+		int shown = 0;
+		for ( const auto& [name, n] : stock.held )
+		{
+			if ( shown++ >= 3 ) { line += ", ...)"; break; }
+			line += (shown == 1 ? " (" : ", ") + name + " x" + std::to_string( n );
+			if ( shown == static_cast<int>(stock.held.size()) ) line += ")";
+		}
+		stockText = *SalvageListItem::variantNameText;
+		stockText.moveTo( left, bottom + 4 );
+		stockText.resize( right - left, 16 );
+		stockText.setText( line );
+	}
+
 	BattleMech** pSortedMechs = static_cast<BattleMech**>(_alloca( ObjectManager->numMechs * sizeof( BattleMech* ) ));
 	int count = 0;
 	for (int i = 0; i < ObjectManager->numMechs; i++ )
@@ -206,6 +223,8 @@ void SalvageMechScreen::render()
 	salvageListBox.move( xOffset, yOffset );
 	salvageListBox.render( );
 	salvageListBox.move( -xOffset, -yOffset );
+	if ( !stockText.text.empty() )
+		stockText.render( xOffset, yOffset );
 	
 	selMechArea.render(xOffset, yOffset);
 	
@@ -321,11 +340,12 @@ void SalvageMechScreen::updateSalvage()
 	for ( int i = 0; i < salvageListBox.GetItemCount(); i++ )
 	{
 		SalvageListItem* item = static_cast<SalvageListItem*>(salvageListBox.GetItem( i ));
-		// Vehicles and infantry are salvage-only: they never enter the mech bay or mech inventory.
-		if ( item && mc2::rules::salvageEntersMechBay( item->isVehicle(), item->isChecked() ) )
-		{
+		if ( !item || !item->isChecked() ) continue;
+		// Vehicles and infantry go to the vehicle stockpile, never the mech bay or mech inventory.
+		if ( mc2::rules::salvageEntersMechBay( item->isVehicle(), true ) )
 			LogisticsData::instance->addMechToInventory( item->getMech(), static_cast<LogisticsPilot*>(nullptr), 0 );
-		}
+		else
+			LogisticsData::instance->stockVehicle( item->getMech() );
 	}
 }
 

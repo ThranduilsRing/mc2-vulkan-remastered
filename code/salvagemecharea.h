@@ -74,6 +74,7 @@ public:
 private:
 
 	aListBox			salvageListBox;
+	aText				stockText;   // the vehicle stockpile line under the list
 
 	SalvageMechArea		selMechArea;
 	aAnimation			exitAnim;
