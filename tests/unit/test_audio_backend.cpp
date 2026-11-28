@@ -24,6 +24,7 @@ extern bool gos_CreateAudio();
 #include <io.h>
 #endif
 extern void gos_DestroyAudio();
+extern void gosAudio_WaitForConversions();
 namespace {
 struct AudioDevice {
     std::string previous = SDL_getenv("SDL_AUDIODRIVER") ? SDL_getenv("SDL_AUDIODRIVER") : "";
@@ -33,15 +34,21 @@ struct AudioDevice {
 struct Clip {
     HGOSAUDIO handle = nullptr;
     std::array<short, 8192> pcm;
-    Clip() {
-        for (std::size_t frame = 0; frame < pcm.size() / 2; ++frame) {
+    explicit Clip(int channels = 2) {
+        const std::size_t frames = pcm.size() / 2; // mono uses the first half of the buffer
+        for (std::size_t frame = 0; frame < frames; ++frame) {
             const auto sample = static_cast<short>(12000 * std::sin(6.283185307179586 * 440 * static_cast<double>(frame) / 22050));
-            pcm[2 * frame] = pcm[2 * frame + 1] = sample;
+            if (channels == 1) pcm[frame] = sample;
+            else pcm[2 * frame] = pcm[2 * frame + 1] = sample;
         }
         gosAudio_Format format{};
-        format.wFormatTag = 1; format.nChannels = 2; format.nSamplesPerSec = 22050;
-        format.wBitsPerSample = 16; format.nBlockAlign = 4; format.nAvgBytesPerSec = 88200;
-        gosAudio_CreateResource(&handle, gosAudio_UserMemory, nullptr, &format, pcm.data(), static_cast<int>(sizeof(pcm)));
+        format.wFormatTag = 1; format.nChannels = static_cast<WORD>(channels); format.nSamplesPerSec = 22050;
+        format.wBitsPerSample = 16; format.nBlockAlign = static_cast<WORD>(2 * channels);
+        format.nAvgBytesPerSec = 22050u * 2u * static_cast<unsigned>(channels);
+        const int bytes = static_cast<int>(frames * 2 * static_cast<std::size_t>(channels));
+        gosAudio_CreateResource(&handle, gosAudio_UserMemory, nullptr, &format, pcm.data(), bytes);
+        // Conversion runs on the WAV worker; tests start playback on converted PCM.
+        gosAudio_WaitForConversions();
     }
     ~Clip() { gosAudio_DestroyResource(&handle); }
 };
@@ -131,6 +138,21 @@ TEST_CASE("AudioBackend/file WAV preserves user-memory PCM") {
     CHECK(actual->volume == expected->volume);
     CHECK(std::memcmp(actual->abuf, expected->abuf, actual->alen) == 0);
     gosAudio_DestroyResource(&loaded);
+}
+TEST_CASE("AudioBackend/mono user-memory PCM converts like its stereo duplicate") {
+    AudioDevice device;
+    REQUIRE(gos_CreateAudio());
+    Clip stereo(2), mono(1);
+    REQUIRE(stereo.handle != nullptr); REQUIRE(mono.handle != nullptr);
+    gosAudio_AssignResourceToChannel(0, stereo.handle);
+    gosAudio_AssignResourceToChannel(1, mono.handle);
+    gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
+    gosAudio_SetChannelPlayMode(1, gosAudio_Loop);
+    auto* expected = Mix_GetChunk(0);
+    auto* actual = Mix_GetChunk(1);
+    REQUIRE(expected != nullptr); REQUIRE(actual != nullptr);
+    REQUIRE(actual->alen == expected->alen);
+    CHECK(std::memcmp(actual->abuf, expected->abuf, actual->alen) == 0);
 }
 TEST_CASE("AudioBackend/WAV handover is nonblocking and consumes complete PCM once") {
     AudioDevice device;
