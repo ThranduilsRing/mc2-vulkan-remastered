@@ -389,6 +389,40 @@ TEST_CASE("AudioBackend/music prebuffer does not decode the declared full track"
     for (short sample : out) CHECK(sample == 2345);
 }
 
+TEST_CASE("AudioBackend/music staging stays bounded over a long resampled track") {
+    const auto path = std::filesystem::temp_directory_path() /
+        ("mc2-stream-staging-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".wav");
+    struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove(path); } } cleanup{path};
+    std::vector<short> pcm(22050 * 2 * 2);
+    for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = static_cast<short>(8000 * std::sin(0.05 * static_cast<double>(i / 2)));
+    const auto bytes = static_cast<Uint32>(pcm.size() * sizeof(short));
+    SDL_RWops* file = SDL_RWFromFile(path.string().c_str(), "wb");
+    REQUIRE(file);
+    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + bytes);
+    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
+    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
+    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
+    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, bytes);
+    SDL_RWwrite(file, pcm.data(), bytes, 1); SDL_RWclose(file);
+    // 22.05 -> 48 kHz float: decode batches never divide a chunk, the case that grew per track.
+    for (const bool floatOut : {true, false}) {
+        auto stream = MusicStream::open(path.string().c_str(), 48000, 2, floatOut);
+        REQUIRE(stream);
+        stream->setLoop(true);
+        std::vector<std::byte> chunk(MusicStream::ChunkBytes);
+        size_t total = 0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (total < 96u * MusicStream::ChunkBytes && std::chrono::steady_clock::now() < deadline) {
+            const int got = stream->read(chunk);
+            total += static_cast<size_t>(got);
+            if (got < MusicStream::ChunkBytes) std::this_thread::yield();
+        }
+        CHECK(total >= 96u * MusicStream::ChunkBytes);
+        CHECK(stream->pendingPeakBytes() > 0);
+        CHECK(stream->pendingPeakBytes() <= 2u * MusicStream::ChunkBytes);
+    }
+}
+
 TEST_CASE("AudioBackend/Microsoft ADPCM music decodes and loops as resident PCM") {
     AudioDevice device;
     REQUIRE(gos_CreateAudio());
