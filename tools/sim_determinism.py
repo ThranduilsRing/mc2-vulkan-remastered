@@ -964,7 +964,7 @@ def main(argv=None) -> int:
     if args.cmd == "write-overlay":
         base = os.path.join(args.install, "data", "missions")
         declared = {f"data/missions/{fn}": _sha256(os.path.join(base, fn)) for fn in sorted(os.listdir(base))
-                    if fn.endswith((".fit", ".pak")) and os.path.isfile(os.path.join(base, fn))}
+                    if fn.endswith((".fit", ".pak")) and not fn.endswith(".biome.fit") and os.path.isfile(os.path.join(base, fn))}
         brain_files = [rel for rel in declared if rel.endswith("_ai.fit") or "_specials" in rel]
         if brain_files:
             print("sim_determinism: brain fixtures belong in temporary mod overlays, not the base install; "
