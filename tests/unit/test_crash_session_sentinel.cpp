@@ -43,3 +43,15 @@ TEST_CASE("session sentinel: failed record is retried and only a matching harnes
     CHECK_FALSE(retireOrphanedSentinel({38760, 0, ""}, SessionSentinel{38760, 0, ""}, failed));
     CHECK(writes == 6);
 }
+
+TEST_CASE("last Vulkan state: fields default to none, a change reports true, an unknown key or same value does not") {
+    VkLastState v;
+    CHECK(formatVkState(v) == "present=none\nalloc=none\ndevice=none\n");
+    CHECK(setVkState(v, "present", "-1000001004 at acquire"));
+    CHECK_FALSE(setVkState(v, "present", "-1000001004 at acquire"));
+    CHECK(setVkState(v, "alloc", "VK_ERROR_OUT_OF_DEVICE_MEMORY (-2) sky.hdri bytes=1073741824"));
+    CHECK(setVkState(v, "device", "VK_ERROR_DEVICE_LOST latched"));
+    CHECK_FALSE(setVkState(v, "bogus", "x"));
+    CHECK(formatVkState(v) == "present=-1000001004 at acquire\nalloc=VK_ERROR_OUT_OF_DEVICE_MEMORY (-2) sky.hdri bytes=1073741824\n"
+                              "device=VK_ERROR_DEVICE_LOST latched\n");
+}
