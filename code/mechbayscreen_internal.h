@@ -6,6 +6,7 @@
 #define MECHBAYSCREEN_INTERNAL_H
 
 #include"mechbayscreen.h"
+#include "difficulty_estimate.h"
 #include"logisticsmech.h"
 #include"logisticsdata.h"
 #include"logisticsmechicon.h"
