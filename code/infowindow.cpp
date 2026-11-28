@@ -33,6 +33,20 @@ InfoWindow.cpp			: Implementation of the InfoWindow component.
 #include"unitprofile.h"	// EQUIP-ADD-UI-NAME-1 (S3): equipmentAddUiTextForStringId
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include "unit_display_name.h"
+#include "cmponent.h"
+
+// HUD component text: the abbreviation slot, or the master list's name when a mod left the slot a placeholder.
+static void loadComponentAbbr( long masterID, char* buf, int cap )
+{
+	cLoadString( IDS_COMP_ABBR0 + masterID, buf, cap );
+	if ( mc2::names::usable( buf ) || !MasterComponent::masterList || masterID < 0 || masterID >= MasterComponent::numComponents )
+		return;
+	MasterComponent& m = MasterComponent::masterList[masterID];
+	const char* t = mc2::names::usable( m.getAbbreviation() ) ? m.getAbbreviation() : m.getName();
+	strncpy( buf, t ? t : "", cap - 1 );
+	buf[cap - 1] = 0;
+}
 
 long InfoWindow::SCROLLLEFT = 0;
 long InfoWindow::SCROLLRIGHT = 0;
@@ -1280,7 +1294,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 				continue;
 
 			char tmpName[256];
-			cLoadString( IDS_COMP_ABBR0 + names[k], tmpName, 255 );
+			loadComponentAbbr( names[k], tmpName, 255 );
 			out.push_back( { std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[k][0] ), mc2::fmt::as_i32( disabledCount[k][1] ), mc2::fmt::safe( tmpName ) ), textColors[j] } );
 
 			if ( ammo[k] != -1 )
@@ -1306,7 +1320,7 @@ void InfoWindow::extractLoadoutRows( std::vector<InfoLoadoutRow>& out ) const
 		if ( eqElem != 255 )
 		{
 			char tmpName[256];
-			cLoadString( IDS_COMP_ABBR0 + pUnit->inventory[eqElem].masterID, tmpName, 255 );
+			loadComponentAbbr( pUnit->inventory[eqElem].masterID, tmpName, 255 );
 			out.push_back( { std::string( tmpName ), 0xffc29b00u } );
 		}
 	}
@@ -1459,7 +1473,7 @@ void InfoWindow::drawScrollingStuff()
 						tmpName[255] = 0;
 					}
 					else
-						cLoadString( IDS_COMP_ABBR0 + names[i], tmpName, 255 );
+						loadComponentAbbr( names[i], tmpName, 255 );
 					capHeader = std::format( "{:d}/{:d}  {}", mc2::fmt::as_i32( disabledCount[i][0] ), mc2::fmt::as_i32( disabledCount[i][1] ), mc2::fmt::safe( tmpName ) );
 					componentFont.render( capHeader.c_str(), COMPONENTLEFT, curY, SCROLLLEFT - COMPONENTLEFT, height, textColors[j], 0, 0 );
 				}
@@ -1534,7 +1548,7 @@ void InfoWindow::drawScrollingStuff()
 				tmpName[255] = 0;
 			}
 			else
-				cLoadString( IDS_COMP_ABBR0 + hudInfo.equipmentMaster[curWeapon], tmpName, 255 );
+				loadComponentAbbr( hudInfo.equipmentMaster[curWeapon], tmpName, 255 );
 
 			if ( curY > NAMETOP )
 			{

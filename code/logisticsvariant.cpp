@@ -12,6 +12,7 @@ LogisticsVariant.cpp			: Implementation of the LogisticsVariant component.
 #include "mc2str.h"
 #include "package_chassis.h"
 #include "unit_display_name.h"
+#include "component_rules.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <filesystem>
 
@@ -239,34 +240,7 @@ std::optional<int> LogisticsChassis::getDisplaySpeed() const
 
 std::optional<int> LogisticsChassis::getDisplaySpeedForSpeed( long speed ) const
 {
-	switch( speed )
-	{
-	case 5:
-		return 17;
-		break;
-	case 10:
-		return 34;
-		break;
-	case 15:
-		return 54;
-		break;
-	case 19:
-		return 65;
-		break;
-	case 23:
-		return 86;
-		break;
-	case 27:
-		return 97;
-		break;
-	case 31:
-		return 119;
-		break;
-	case 35:
-		return 130;
-		break;
-	}
-	return std::nullopt;
+	return mc2::components::displaySpeed( speed );
 }
 
 std::optional<int> LogisticsChassis::getSensorID() const

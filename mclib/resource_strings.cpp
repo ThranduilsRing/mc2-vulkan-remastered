@@ -3,12 +3,19 @@
 #include "gameos_resource.hpp"
 #include "utils/mc2log.h"
 #include "../code/unit_display_name.h"
+#include "../code/unit_name_slot.h"
+#include <deque>
+#include <string>
 
 #include <cstring>
 
 HSTRRES gosResourceHandle = nullptr;
 
 namespace {
+
+// Runtime IDs above any string-table ID: id - kSlotBase indexes the names.
+constexpr unsigned int kSlotBase = 0x7F000000u;
+std::deque<std::string>& slotNames() { static std::deque<std::string> v; return v; }
 
 void report(mc2::czstring event, unsigned int id, size_t length, int capacity, size_t copied)
 {
@@ -19,6 +26,8 @@ void report(mc2::czstring event, unsigned int id, size_t length, int capacity, s
 
 const char* resource(unsigned int id, HSTRRES handle, int capacity)
 {
+    if (id >= kSlotBase && id - kSlotBase < slotNames().size())
+        return slotNames()[id - kSlotBase].c_str();
     if (!handle) {
         report("null_handle", id, 0, capacity, 0);
         return nullptr;
@@ -79,4 +88,18 @@ std::string mc2::names::resource(long id)
 {
     const std::string text = cLoadString(static_cast<unsigned int>(id), 1024);
     return mc2::names::usable(text) ? text : std::string();
+}
+
+int mc2::names::slotOrFallback(int slot, std::string_view fallback)
+{
+    if (slot > 0 && !mc2::names::resource(slot).empty())
+        return slot;
+    if (!mc2::names::usable(fallback))
+        return slot;
+    auto& names = slotNames();
+    for (size_t i = 0; i < names.size(); ++i)
+        if (names[i] == fallback)
+            return static_cast<int>(kSlotBase + i);
+    names.emplace_back(fallback);
+    return static_cast<int>(kSlotBase + names.size() - 1);
 }
