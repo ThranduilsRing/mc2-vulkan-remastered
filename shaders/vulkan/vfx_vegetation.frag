@@ -1,5 +1,5 @@
 // Opaque cutouts sharing the terrain's current lighting and shadow inputs.
-#version 450
+#version 460
 #ifdef MC2_RT_SUN_SHADOWS
 #extension GL_EXT_ray_query : require
 #endif
