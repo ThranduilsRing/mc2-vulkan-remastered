@@ -63,7 +63,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Impact decals", "Scorch marks from weapon impacts. Low keeps fewer and no unit scars.", Ctl::Choice, "ImpactDecals", nullptr, &RenderOptions::impactDecals, nullptr, nullptr, 0, 3, {"Off", "Low", "Full"}},
     {Section::Effects, "Soft particles", "Smoke and dust fade where they meet the scene.", Ctl::Check, "VfxSoftParticles", &RenderOptions::vfxSoftParticles},
     {Section::Effects, "Lit particles", "Smoke and dust take the scene lighting.", Ctl::Check, "VfxLitParticles", &RenderOptions::vfxLitParticles},
-    {Section::Effects, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
+    {Section::Display, "Concrete: stock look", "On uses the original overlay splotches. Off uses the new detailed concrete.", Ctl::Check, "StockOverlayConcrete", &RenderOptions::stockOverlayConcrete},
     {Section::Effects, "Object shadows", "Mechs, vehicles and buildings cast shadows.", Ctl::Check, "Shadows", nullptr, nullptr, nullptr, &Toggles::objectShadows},
     {Section::Effects, "Non-weapon effects", "Dust, wakes and footprints.", Ctl::Check, "UseNonWeaponEffects", nullptr, nullptr, nullptr, &Toggles::nonWeaponFx},
     // Performance
