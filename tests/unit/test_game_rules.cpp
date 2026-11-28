@@ -511,7 +511,7 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     fs::create_directories(root / "second/data/objects");
     fs::create_directories(root / "visual/data/effects");
     fs::create_directories(root / "campaign/data/missions");
-    for (const auto& id : {"first", "second", "visual", "campaign", "sample_equipment", "sample_variant", "sample_new_variant", "mc2x-compat", "mco-compat", "mw5_mechs", "mw5-vehicles", "bt2018_mechs"}) {
+    for (const auto& id : {"first", "second", "visual", "campaign", "sample_equipment", "sample_variant", "sample_new_variant", "mw5_mechs", "mw5-vehicles", "bt2018_mechs"}) {
         fs::create_directories(root / id);
         std::ofstream manifest(root / id / "mod.json");
         manifest << "{\"id\":\"" << id << "\",\"type\":\"" << (std::string(id) == "campaign" ? "campaign" : "assets")
@@ -524,11 +524,20 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
         fs::create_directories(root / id / "data/objects");
         std::ofstream(root / id / "data/objects/compbas.csv") << "hidden";
     }
+    for (const auto& id : {"mc2x-compat", "mco-compat"}) {
+        fs::create_directories(root / id / "data/objects");
+        std::ofstream(root / id / "mod.json") << "{\"id\":\"" << id << "\",\"type\":\"dependency\"}";
+        std::ofstream(root / id / "data/objects/base.csv") << id;
+    }
     const auto addons = mc2::mods::catalogue(root);
-    REQUIRE(addons.size() == 2);
+    REQUIRE(addons.size() == 4);
     CHECK(addons[0].description == "Test description");
-    CHECK(mc2::mods::conflict(addons[1], addons, "first").find("data/objects/compbas.csv") != std::string::npos);
-    CHECK(mc2::mods::conflict(addons[1], addons, "").empty());
+    // MC2X/MCO mechs and models are selectable for a stock campaign and reach the mounted deps.
+    CHECK(addons[1].id == "mc2x-compat");
+    CHECK(addons[2].id == "mco-compat");
+    CHECK(mc2::mods::dependencies("", "mc2x-compat", addons) == "mc2x-compat");
+    CHECK(mc2::mods::conflict(addons[3], addons, "first").find("data/objects/compbas.csv") != std::string::npos);
+    CHECK(mc2::mods::conflict(addons[3], addons, "").empty());
     CHECK(mc2::mods::dependencies("first,visual", "second,@purchase-all", addons) == "second,visual");
     CHECK(mc2::mods::dependencies("first,visual", "", addons) == "visual");
     CHECK(mc2::mods::split("../escape,first").size() == 1);
@@ -627,7 +636,7 @@ TEST_CASE("game rules: new-campaign defaults, legacy add-on migration and the ad
     CHECK(cfgEntries(GameRules{}).back().text == "\"\"");
     namespace fs = std::filesystem;
     const fs::path root = "game_rules_excluded_fixture";
-    for (const auto& id : {"mc2x-compat", "mco-compat", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_kit", "magic-brain-1.45", "magic-gamesys-tweaks"}) {
+    for (const auto& id : {"mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_kit", "magic-brain-1.45", "magic-gamesys-tweaks"}) {
         fs::create_directories(root / id / "data/defs/equipment");
         std::ofstream(root / id / "mod.json") << "{\"id\":\"" << id << "\",\"type\":\"assets\"}";
         std::ofstream(root / id / "data/defs/equipment/weapons.csv") << id;
