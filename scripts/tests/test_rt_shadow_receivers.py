@@ -43,8 +43,9 @@ def test_penumbra_ray_set_is_full_and_early_out_spans_it():
     angles = sorted((2.39996323 * i) % (2 * math.pi) for i in order[:4])   # the Vogel angle of each early-out ray
     gaps = [(angles[(j + 1) % 4] - angles[j]) % (2 * math.pi) for j in range(4)]
     assert max(gaps) < math.radians(120), [math.degrees(g) for g in gaps]   # no wedge of the disk left unsampled: a one-sided early-out truncates penumbrae
-    assert len(re.findall(r"for \(int k = 0; k < 8; \+\+k\)", text)) == 2   # the masked and the pair loops, 8 rays each
-    assert len(re.findall(r"k == 3", text)) == 2
+    assert len(re.findall(r"for \(int k = 0; k < 8; \+\+k\)", text)) == 1   # the static-prop penumbra loop, 8 rays
+    assert len(re.findall(r"k == 3", text)) == 1
+    assert "rtSunRayBlocked(g.origin, g.L, 0x02u)" in text   # movers: ONE hard unjittered ray along the true sun direction (owner 11-28: sharp mech shadows)
 
 
 def test_penumbra_rotation_is_cell_anchored_not_per_pixel():
