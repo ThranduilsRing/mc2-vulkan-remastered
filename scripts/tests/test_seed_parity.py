@@ -14,7 +14,7 @@ SHARED = {
     "data/tgl/_aoktxtmp/ao.uastc.ktx2": b"ao",
     "data/tgl/_aoktxtmp/nested/normal.pre.png": b"normal",
     "data/tgl/_aoktxtmp/work.tmp": b"temporary",
-    "options.cfg": b"b ShadowCSM = TRUE\n",
+    "system.cfg": b"b ShadowCSM = TRUE\n",
     "orgprefs.cfg": b"org",
     "data/textures/1.2.txm": b"transition",
     "data/textures/1.2.ktx2": b"bc7",
@@ -80,10 +80,10 @@ def test_check_names_missing_size_and_content_differences(tmp_path):
     assert sp.differing(inst, ref) == []
     sp.require_parity(inst, ref)
     (inst / "data/textures/1.2.txm").unlink()
-    (inst / "options.cfg").write_bytes(b"old")                        # size differs
+    (inst / "system.cfg").write_bytes(b"old")                        # size differs
     (inst / "data/textures/1.2.ktx2").write_bytes(b"bc8")             # same size, other bytes
     assert sp.differing(inst, ref) == [
-        ("content", "data/textures/1.2.ktx2"), ("missing", "data/textures/1.2.txm"), ("size", "options.cfg")]
+        ("content", "data/textures/1.2.ktx2"), ("missing", "data/textures/1.2.txm"), ("size", "system.cfg")]
     with pytest.raises(SystemExit) as exc:
         sp.require_parity(inst, ref)
     assert "missing data/textures/1.2.txm" in str(exc.value) and "--refresh-seed" in str(exc.value)
@@ -97,14 +97,14 @@ def test_files_outside_the_shared_set_never_fail_the_check(tmp_path):
 
 def test_refresh_copies_from_reference_and_never_writes_it(tmp_path):
     ref = tree(tmp_path / "v04", {**SHARED, **NOT_SHARED})
-    seed = tree(tmp_path / "seed", {"options.cfg": b"old", "mc2.exe": b"seed exe"})
+    seed = tree(tmp_path / "seed", {"system.cfg": b"old", "mc2.exe": b"seed exe"})
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in ref.rglob("*") if p.is_file()}
-    os.link(seed / "options.cfg", tmp_path / "other-install-options.cfg")   # a linked seed file is replaced, not rewritten
+    os.link(seed / "system.cfg", tmp_path / "other-install-system.cfg")   # a linked seed file is replaced, not rewritten
     assert sp.refresh_seed(seed, ref) == len(SHARED)
     assert sp.differing(seed, ref) == []
     assert (seed / "mc2.exe").read_bytes() == b"seed exe"                   # payload is not parity
     assert not (seed / "data/textures/_txm_cache_bak").exists()
-    assert (tmp_path / "other-install-options.cfg").read_bytes() == b"old"
+    assert (tmp_path / "other-install-system.cfg").read_bytes() == b"old"
     assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in ref.rglob("*") if p.is_file()}
     assert sp.refresh_seed(seed, ref) == 0
     with pytest.raises(SystemExit):
@@ -157,7 +157,7 @@ def test_v04_drift_after_the_snapshot_does_not_fail_a_lane_install_but_seed_drif
     sp.refresh_seed(seed, ref)
     assert sp.read_snapshot(seed) and set(sp.read_snapshot(seed)) == set(SHARED)
     sp.require_seed(seed)
-    (ref / "options.cfg").write_bytes(b"v0.4 drifted after the refresh")      # live v0.4 moves on: not a lane's problem
+    (ref / "system.cfg").write_bytes(b"v0.4 drifted after the refresh")      # live v0.4 moves on: not a lane's problem
     (ref / "data/textures/new.txm").write_bytes(b"new")
     sp.require_seed(seed)
     assert "matches its parity snapshot" in capsys.readouterr().out
@@ -171,7 +171,7 @@ def test_v04_drift_after_the_snapshot_does_not_fail_a_lane_install_but_seed_drif
 
 def test_seed_without_a_snapshot_falls_back_to_live_v04_and_names_the_refresh(tmp_path, monkeypatch, capsys):
     ref = tree(tmp_path / "v04", SHARED)
-    seed = tree(tmp_path / "seed", {**SHARED, "options.cfg": b"old"})
+    seed = tree(tmp_path / "seed", {**SHARED, "system.cfg": b"old"})
     monkeypatch.setenv("MC2_SEED_PARITY_REF", str(ref))
     with pytest.raises(SystemExit) as exc:
         sp.require_seed(seed)
@@ -216,7 +216,7 @@ def test_payload_refresh_after_game_and_editor_preserves_old_hardlinks(tmp_path,
     payload = {"mc2.exe": b"new game", "mc2.pdb": b"symbols", "runtime.dll": b"dll",
                "shaders/vulkan/main.spv": b"shader", "EditRel.exe": b"editor"}
     source = tree(tmp_path / "build", payload)
-    ref = tree(tmp_path / "v04", {"options.cfg": b"new options"})
+    ref = tree(tmp_path / "v04", {"system.cfg": b"new options"})
     monkeypatch.setattr(dp, "TARGET_PRESETS", {"game": {"target_dir": str(ref if shared else tmp_path / "other")}})
     import exe_fingerprint
     monkeypatch.setattr(exe_fingerprint, "extract", lambda p: {"present": True, "sha": "fixture"})

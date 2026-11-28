@@ -204,11 +204,16 @@ def declared_asset_paths():
     return _DECLARED
 
 
+PLAYER_STATE_FILES = ('options.cfg', 'launcher_env.json', 'imgui.ini', 'campaign-auto.log')
+
+
 def seed_member(rel, guard, manifest):
     """Only runtime data and manifested payload enter the lean seed projection."""
     low = rel.casefold()
     if low.startswith('mods/') and not low.startswith(('mods/mc2-industrial-kit/', 'mods/mc2-vehicle-kit/')):
         return False
+    if low in PLAYER_STATE_FILES or low.endswith(('.old', '.slim-2026-06-12')) or '.bak' in low:
+        return False  # per-install player state and stale leftovers never seed another install
     if low in declared_asset_paths():
         # Declared install assets (model_overrides cooks, data/tgl textures): deploy's asset parity requires them,
         # so a lane install without them fails its first deploy (11-14: three lanes BLOCKED on broadleaf-maple/cook.json).
@@ -222,7 +227,7 @@ def seed_member(rel, guard, manifest):
         # Startup reads prefs.cfg unconditionally; minprefs.cfg supplies the
         # first-run options/orgprefs defaults. Neither is deployed payload.
         return low.endswith(('.fst', '.pak')) or low in (
-            'options.cfg', 'system.cfg', 'prefs.cfg', 'minprefs.cfg', 'orgprefs.cfg')
+            'system.cfg', 'prefs.cfg', 'minprefs.cfg', 'orgprefs.cfg')
     if low.startswith(('cache/', 'crashes/', 'debug_state/', 'mods/')):
         return False
     if low.startswith('data/') and low.endswith('.cookstamp'):

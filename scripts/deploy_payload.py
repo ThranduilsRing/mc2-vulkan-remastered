@@ -2321,6 +2321,30 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
     return src_hashes
 
 
+#: Leftovers no current build loads (install-drift-audit 5.1.3). Deploy removes them from its target so an old install
+#: cannot carry stale loadable files. Top-level names only; directories are removed whole. Never player state or caches.
+STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "Mission Editor.pdb", "mc2.exe.bak-prebuffer",
+                   "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
+                   ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
+STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
+
+
+def remove_stale_leftovers(target_dir):
+    """Delete the enumerated stale files/dirs under target_dir; returns the relative paths removed."""
+    removed = []
+    for rel in STALE_TOP_LEVEL:
+        p = os.path.join(target_dir, rel)
+        if os.path.isfile(p):
+            os.unlink(p)
+            removed.append(rel)
+    for rel in STALE_DIRS:
+        p = os.path.join(target_dir, *rel.split("/"))
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p, ignore_errors=True)
+            removed.append(rel + "/")
+    return removed
+
+
 def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_target="game"):
     """Retire files the new payload (`keep`, its relpaths) no longer carries.
 
@@ -4146,6 +4170,9 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
+    gone = remove_stale_leftovers(target)
+    if gone:
+        log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
     write_manifest(target, hashes, src_commit)
     if reuse:
         # Preserve the verified external source inventory across code-only deploys.

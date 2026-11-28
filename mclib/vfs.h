@@ -81,6 +81,7 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 // Hash cost: one read per stamp miss, stats only on a hit. Never derived from
 // ComputeModDataSignature (file count + max mtime), which is a cache-staleness hint only.
 uint64_t contentDigest(std::string_view path, bool verify = false);
+void setDigestBuildKey(uint64_t key); // the running build's id: a memo written by another build is a miss (size+mtime alone can outlive a byte change)
 void flushContentDigests(); // atomic snapshot beside the cook caches; failure only costs another hash next run
 // Direct children of dirKey ("data/missions/") whose name ends in ext (".fit", case-insensitive; empty = all),
 // one entry per key, sorted by key.

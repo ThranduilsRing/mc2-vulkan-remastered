@@ -184,6 +184,25 @@ TEST_CASE("player settings/preset application replaces every quality field") {
     }
 }
 
+TEST_CASE("player settings/retireEnvKeys drops gate keys once and keeps what the player chose") {
+    nlohmann::json settings = {{"MC2_WATER_SKYTINT", "1"}, {"MC2_FPS_CAP", "165"}, {"MC2_CHEAT_INFINITE_MONEY", "1"},
+        {"MC2_JUMPJETS_ALL", "1"}, {"ShadowCSM", "1"}, {"ShadowBoundedNearFit", "1"}, {"last_campaign", "community"},
+        {"tex_pack_mod", ""}, {"last_addons", "core_unlocks"}};
+    std::string cfg = "[MechCommander2]\ns GameRulesMods = \"core_unlocks,@infinite-money\"\n";
+    PlayerFrontEnd::retireEnvKeys(settings, cfg);
+    CHECK(settings == nlohmann::json({{"last_campaign", "community"}, {"tex_pack_mod", ""}, {"last_addons", "core_unlocks"}}));
+    CHECK(cfg.find("@jumpjets-all") != std::string::npos);                       // cheat gate became its add-on
+    CHECK(cfg.find("@infinite-money,@jumpjets-all") != std::string::npos);       // already-present add-on not duplicated
+    mc2::options::RenderOptions options;
+    mc2::options::cfg::loadFromText(options, cfg);
+    CHECK(options.frameRateLimit == 4);                                          // 165 fps cap
+    const auto once = cfg;
+    auto again = settings;
+    PlayerFrontEnd::retireEnvKeys(again, cfg);
+    CHECK(again == settings);
+    CHECK(cfg == once);
+}
+
 TEST_CASE("player settings/legacy migration consumes invalid and unknown entries") {
     for (const auto& key : mc2::options::legacy::kLegacyKeys) {
         for (const auto& old : {"1", "0", "banana", ""}) {

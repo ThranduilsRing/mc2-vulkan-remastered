@@ -203,10 +203,14 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     const auto& mp=memory.memoryProperties; uint64_t available=0;
     // Unified memory: integrated/virtual device, or a single heap that is both the device and the host heap.
     const bool uma=p.deviceType==VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || p.deviceType==VK_PHYSICAL_DEVICE_TYPE_CPU || mp.memoryHeapCount==1;
-    for(uint32_t i=0;i<mp.memoryHeapCount;++i) if(mp.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)
+    uint64_t total=0;   // the card's size, independent of what other programs hold at launch
+    for(uint32_t i=0;i<mp.memoryHeapCount;++i) if(mp.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
         available+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,memoryBudget?mb.heapBudget[i]:0,memoryBudget?mb.heapUsage[i]:0,memoryBudget,uma);
+        total+=RenderCore::gpuHeapAvailable(mp.memoryHeaps[i].size,mp.memoryHeaps[i].size,0,true,uma);
+    }
     s.physicalBudget=RenderCore::gpuBudget(available,UINT64_MAX);
-    mc2::options::g_deviceVramBytes=available;   // texture tier Auto (Gates/render_options.h)
+    // Texture tier Auto (Gates/render_options.h) follows the card, not the free memory at launch: a program holding VRAM must not drop a player a tier.
+    mc2::options::g_deviceVramBytes=total;
     if(mc2_diag::tagRequested("TEXTURE_TIER")) std::fprintf(stderr,"[TEXTURE_TIER] vram_mib=%llu option=%d tier=%d\n",static_cast<unsigned long long>(available>>20),mc2::options::current().textureQuality,mc2::options::textureTier());
     s.budget=std::min(s.physicalBudget,RenderCore::gpuResidencyPolicy(mc2::options::current().shadowQuality).total);
     // Diagnostic clamp only: it cannot raise either the physical or preset budget.

@@ -12,6 +12,22 @@ inline bool mountInstalled(std::string_view type, bool campaign, bool units) {
     return type != "campaign" && type != "dependency" && !campaign && (type == "assets" || units);
 }
 
+// A stock campaign mounts an installed pack only when the player selected it (MC2_MOD_DEPS, comma/semicolon
+// separated) or it is a bundled default; a pack that merely sits under mods/ never changes a stock mission.
+inline bool mountForStock(std::string_view id, std::string_view selectedDeps) {
+    if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit") return true;
+    for (std::size_t start = 0; start <= selectedDeps.size();) {
+        auto end = selectedDeps.find_first_of(",;", start);
+        if (end == std::string_view::npos) end = selectedDeps.size();
+        auto item = selectedDeps.substr(start, end - start);
+        while (!item.empty() && (item.front() == ' ' || item.front() == '\t')) item.remove_prefix(1);
+        while (!item.empty() && (item.back() == ' ' || item.back() == '\t')) item.remove_suffix(1);
+        if (item == id) return true;
+        start = end + 1;
+    }
+    return false;
+}
+
 template<class File>
 void saveIdentity(File& file, std::string_view pack, std::string_view name) {
     file.writeIdString("PurchasePack", std::string(pack).c_str());

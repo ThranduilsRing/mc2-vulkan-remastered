@@ -127,6 +127,9 @@ SW_SHOWMINNOACTIVE = 7
 #: focus. `MC2_SMOKE_MODE` implies this var, so setting it here is additive
 #: and never contradicts a smoke run.
 NOFOCUS_ENV = {
+    # Developer mode: without it a player-run exe ignores every non-player MC2_* gate (Gates/gate_env_policy,
+    # [ENV_POLICY] log line), which would silently turn every harness knob into a no-op.
+    "MC2_DEV": "1",
     "MC2_NO_CURSOR_GRAB": "1",
     # NO-FULLSCREEN (the loudest symptom). An agent run must NEVER take the
     # display fullscreen: that is a mode change, it can alter desktop
@@ -250,6 +253,20 @@ def gpu_mismatch(out: dict, perf: bool, devices: "Sequence[str]", log_text: str 
     return f"GPU routing: the run asked for a device matching {want!r} but the engine used {bad[0]!r}" if bad else None
 
 
+def capture_resolution(env: dict) -> "Optional[tuple[str, str]]":
+    """Opt-in capture size from MC2_CAPTURE_RES=WxH (e.g. 3840x2160); None when unset or malformed. The window stays hidden off-screen."""
+    m = re.fullmatch(r"\s*(\d{3,5})[xX](\d{3,5})\s*", env.get("MC2_CAPTURE_RES", ""))
+    return (m.group(1), m.group(2)) if m else None
+
+
+def stage_launcher_env(install, source) -> None:
+    """Opt-in: copy `source` (a launcher_env.json, e.g. the owner's) into the lane's OWN install so a capture can reproduce an
+    owner-only gate state. Pair it with MC2_LAUNCHER_ENV_JSON=1 in the child env (apply_env keeps an explicit value); a
+    default harness run still ignores the file."""
+    import shutil
+    shutil.copyfile(source, os.path.join(os.fspath(install), "launcher_env.json"))
+
+
 def apply_env(env: "Optional[dict]" = None, *, small_window: bool = True,
               offscreen: bool = True, perf: bool = False) -> dict:
     """Return `env` (or a copy of os.environ) with the no-focus vars applied.
@@ -305,7 +322,10 @@ def apply_env(env: "Optional[dict]" = None, *, small_window: bool = True,
             "and scripts/mech_shot.py), which reads the Vulkan present image and is "
             "unaffected by where the window sits.")
     out.update(defaults)
-    if small_window:
+    res = capture_resolution(out)
+    if res:   # lane capture parity: reproduce a player's screen size off-screen (explicit size wins over the small default)
+        out["MC2_WIDTH"], out["MC2_HEIGHT"] = res
+    elif small_window:
         for k, v in SMALL_WINDOW_ENV.items():
             out.setdefault(k, v)
     if offscreen:
