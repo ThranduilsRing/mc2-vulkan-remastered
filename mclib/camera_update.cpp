@@ -558,8 +558,9 @@ long Camera::update (void)
 				}
 				// Zoom sweep (tag CAMERA_ZOOM_SWEEP): hold-zoom in/out cycles, as the player's key/wheel path.
 				if (s_camZoom && s_motionFrames >= 400 && s_motionFrames < 880) {
-					const unsigned phase = (s_motionFrames - 400) / 120;   // in, out, in, out
-					if ((s_motionFrames & 1u) == 0u) {
+					const unsigned k = s_motionFrames - 400, phase = k / 60;   // 4 azimuths x (60 frames in, 60 out)
+					if (k % 120 == 0) setCameraRotation(static_cast<float>(phase / 2 * 90), static_cast<float>(phase / 2 * 90));
+					if ((k & 1u) == 0u) {
 						if ((phase & 1u) == 0u) ZoomIn(getScaleFactor());
 						else ZoomOut(getScaleFactor());
 					}
