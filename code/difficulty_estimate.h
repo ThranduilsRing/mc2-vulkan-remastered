@@ -44,12 +44,13 @@ inline constexpr Tier kTiers[] = {
 };
 
 // "mc2_07" -> 6; -1 when the name is not one of the 24 stock missions.
+inline constexpr int kNoMission = -1;
 constexpr int missionIndex(std::string_view name) {
-    if (name.size() != 6 || name.substr(0, 4) != "mc2_") return -1;
+    if (name.size() != 6 || name.substr(0, 4) != "mc2_") return kNoMission;
     const char a = name[4], b = name[5];
-    if (a < '0' || a > '9' || b < '0' || b > '9') return -1;
+    if (a < '0' || a > '9' || b < '0' || b > '9') return kNoMission;
     const int n = (a - '0') * 10 + (b - '0');
-    return n >= 1 && n <= kStockMissions ? n - 1 : -1;
+    return n >= 1 && n <= kStockMissions ? n - 1 : kNoMission;
 }
 
 constexpr float skillFactor(float gunnery, float piloting) {   // skills 0..100

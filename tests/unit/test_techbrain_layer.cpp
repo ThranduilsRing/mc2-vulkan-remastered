@@ -36,20 +36,20 @@ TEST_CASE("techbrain: higher levels react faster, think faster and hold together
 
 TEST_CASE("techbrain: target choice per mode") {
     const Candidate c[] = {{1, 100, 1.0f, 0, 10}, {2, 140, 0.3f, 2, 5}, {3, 160, 0.9f, 0, 90}, {4, 900, 0.1f, 5, 99}};
-    CHECK(pickTarget(c, 4, TargetMode::Nearest) == 0);
-    CHECK(pickTarget(c, 4, TargetMode::Weakest) == 1);   // the weak one near the front
-    CHECK(pickTarget(c, 4, TargetMode::Focus) == 1);     // allies already attack it; 4 is out of reach
-    CHECK(pickTarget(c, 4, TargetMode::Threat) == 2);    // highest threat within reach
-    CHECK(pickTarget(c, 0, TargetMode::Nearest) == -1);
+    CHECK(pickTarget(c, TargetMode::Nearest) == 0);
+    CHECK(pickTarget(c, TargetMode::Weakest) == 1);   // the weak one near the front
+    CHECK(pickTarget(c, TargetMode::Focus) == 1);     // allies already attack it; 4 is out of reach
+    CHECK(pickTarget(c, TargetMode::Threat) == 2);    // highest threat within reach
+    CHECK(pickTarget({}, TargetMode::Nearest) == kNoTarget);
 }
 
 TEST_CASE("techbrain: leader election and succession") {
     Rank r[] = {{7, 50, true}, {3, 80, true}, {9, 80, true}};
-    CHECK(pickLeader(r, 3) == 3);   // tie goes to the lower wid
+    CHECK(pickLeader(r) == 3);   // tie goes to the lower wid
     r[1].alive = false;
-    CHECK(pickLeader(r, 3) == 9);   // the leader died: next best succeeds
+    CHECK(pickLeader(r) == 9);   // the leader died: next best succeeds
     r[2].alive = false; r[0].alive = false;
-    CHECK(pickLeader(r, 3) == 0);
+    CHECK(pickLeader(r) == 0);
 }
 
 TEST_CASE("techbrain: morale falls through shaken, retreat and rout and rallies with hysteresis") {

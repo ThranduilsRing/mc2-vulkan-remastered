@@ -1,4 +1,5 @@
 #pragma once
+#include <span>
 // TechBrain layer: the player-selected AI option "TechBrain" (GameRules::ai >= 2). Pure and engine free so the unit tests include it.
 //
 // WHAT: one deterministic decision layer over the stock ABL warriors. A TechBrain difficulty level scales how fast a unit reacts to a
@@ -60,8 +61,10 @@ struct Candidate {
 };
 
 // Index of the chosen candidate, -1 for none. Candidates are in ascending distance (the engine's contact sort); ties keep the nearer.
-inline int pickTarget(const Candidate* c, int n, TargetMode mode) {
-	if (n <= 0) return -1;
+inline constexpr int kNoTarget = -1;
+inline int pickTarget(std::span<const Candidate> c, TargetMode mode) {
+	const int n = static_cast<int>(c.size());
+	if (n <= 0) return kNoTarget;
 	const float window = mode == TargetMode::Nearest ? 0.0f : mode == TargetMode::Threat ? 2.0f : 1.5f;
 	const float reach = std::max(c[0].distance, 1.0f) * (1.0f + window);
 	int best = 0;
@@ -89,7 +92,8 @@ constexpr float thinkPeriod(float nearestEnemy, int level) {
 // ---- command ---------------------------------------------------------------------------------------------------------------------------
 struct Rank { std::uint64_t wid; float score; bool alive; };
 // Lance leader of a cluster: best score among the living, the lower wid on a tie; 0 when none lives.
-inline std::uint64_t pickLeader(const Rank* r, int n) {
+inline std::uint64_t pickLeader(std::span<const Rank> r) {
+	const int n = static_cast<int>(r.size());
 	std::uint64_t best = 0; float bestScore = 0;
 	for (int i = 0; i < n; ++i) {
 		if (!r[i].alive) continue;
