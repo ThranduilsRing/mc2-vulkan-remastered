@@ -535,6 +535,7 @@ set(SOURCES
     "code/brain_tactic_select.cpp"
     "code/fitblockwriter.cpp"
     "code/warrior_brain.cpp"
+    "code/techbrain_layer.cpp"
     "code/warrior_combat.cpp"
     "code/save_brain_section.cpp"
     "code/warrior_alarms.cpp"

@@ -63,6 +63,9 @@ void decide(std::string_view missionFitPath, std::string_view missionDir, std::s
 		why = "forced-legacy";
 	} else if (mc2::gate::is<"MC2_BRAIN_POLICY", "techbrain">()) {
 		p = Policy::TechBrain; why = "forced-techbrain";
+	} else if (mc2::rules::current().ai >= 2) {
+		// The TechBrain option: every mission, stock or modded, runs the TechBrain layer (code/techbrain_layer.h) over its ABL brains.
+		p = Policy::TechBrain; why = "player-techbrain";
 	} else if (mc2::rules::current().ai == 1 && magicCampaign(mc2::gate::str<"MC2_ACTIVE_MOD">())) {
 		why = profileInstalled("mods") ? "player-smarter-magic-1.45" : "player-smarter-magic-1.45 magic-profile-missing,stock-brain";
 		const std::string base = std::string(missionDir).append(missionName);

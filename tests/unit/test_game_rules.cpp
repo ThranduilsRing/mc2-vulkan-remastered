@@ -391,8 +391,13 @@ TEST_CASE("game rules: AI persists in options and campaign saves") {
     in.close();
     CHECK(loaded.getRules().ai == 1);
     CHECK(GameRules{}.ai == 0);
-    loadCfgText(back, "l GameRulesAI = 2\n");
+    loadCfgText(back, "l GameRulesAI = 6\n");   // out of range: the old value stays
     CHECK(back.ai == 1);
+    // An old Smarter save stores 1, which is now Magic Enhanced (same behaviour); the TechBrain levels are 2..5.
+    CHECK(mc2::rules::aiLabel(1) == "Magic Enhanced");
+    loadCfgText(back, "l GameRulesAI = 5\n");
+    CHECK(back.ai == 5);
+    CHECK(mc2::rules::aiLabel(5) == "TechBrain: Legend");
     std::remove(path.c_str());
 }
 

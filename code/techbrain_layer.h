@@ -1,0 +1,205 @@
+#pragma once
+// TechBrain layer: the player-selected AI option "TechBrain" (GameRules::ai >= 2). Pure and engine free so the unit tests include it.
+//
+// WHAT: one deterministic decision layer over the stock ABL warriors. A TechBrain difficulty level scales how fast a unit reacts to a
+//   contact, how it chooses its target, how far it coordinates with its team, which tactics it draws from and how well it holds together
+//   under fire. No level changes a unit's stats (armor, damage, speed, heat, the pilot's own gunnery): "harder" means better decisions only.
+// LEVELS (GameRules::ai = 2 + level; 0 and 1 are Stock and Magic Enhanced and never reach this file):
+//   0 Stock Enhanced  engages a detected enemy after a short pause, nearest target, StopAndFire only: stock movement and behaviour plus
+//                     the Magic-style rule that a seen enemy is always engaged.
+//   1 Veteran         faster reaction, prefers the weaker of the near targets, shares a target with nearby allies, mixes Joust/flanks.
+//   2 Elite           fast reaction, focus fire on what allies already attack, flanking tactics.
+//   3 Legend          near-instant reaction, threat-first targeting, wide coordination, rear flanks, hit-and-run, pursuit.
+// COMMAND: the best-ranked living unit of a cluster of teammates is its lance leader; subordinates near it adopt its target. When the leader
+//   dies the next best takes over (succession) and the lance takes a morale hit.
+// MORALE: 0..1 per unit. Steady -> Shaken (fights on) -> Retreating (ordered withdrawal to its post) -> Routed (flees alone, takes no
+//   orders). A unit rallies back when its morale recovers.
+// SCHEDULER: a unit thinks often in combat, less when an enemy is only near, rarely when idle.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+
+namespace mc2::techbrain {
+
+inline constexpr int kLevelCount = 4;
+inline constexpr int kTacticCount = 12;   // tactic_table.h values 0..11
+
+enum class TargetMode : std::uint8_t { Nearest, Weakest, Focus, Threat };
+
+struct LevelParams {
+	const char* name;
+	float reactionSec;    // time from first sighting of a contact to the first order against it
+	TargetMode target;
+	float coordRadius;    // allies within this range of a unit share its target; 0 = every unit decides alone
+	float thinkSec;       // minimum time between two decisions of one unit in combat
+	float tacticRerollSec;
+	float weights[kTacticCount];   // tactic_table.h order: None, FlankL, FlankR, FlankRear, StopAndFire, Turret, Joust, Indirect, HullDown, FightingWithdraw, Pursue, HitAndRun
+	float moraleScale;    // multiplier on every morale loss: higher levels hold together longer
+	float commandRadius;  // a subordinate within this range of its lance leader adopts the leader's target
+};
+
+inline constexpr LevelParams kLevels[kLevelCount] = {
+	{"Stock Enhanced", 1.5f, TargetMode::Nearest, 0.0f,   1.0f,  12.0f, {0, 0,     0,     0,    1.0f,  0, 0,     0, 0,    0, 0,    0},    1.0f,  300.0f},
+	{"Veteran",        1.0f, TargetMode::Weakest, 300.0f, 0.75f, 10.0f, {0, 0.1f,  0.1f,  0,    0.5f,  0, 0.2f,  0, 0.1f, 0, 0,    0},    0.85f, 400.0f},
+	{"Elite",          0.5f, TargetMode::Focus,   500.0f, 0.5f,  8.0f,  {0, 0.2f,  0.2f,  0.1f, 0.25f, 0, 0.15f, 0, 0,    0, 0,    0.1f}, 0.7f,  500.0f},
+	{"Legend",         0.2f, TargetMode::Threat,  700.0f, 0.35f, 6.0f,  {0, 0.15f, 0.15f, 0.2f, 0.1f,  0, 0.1f,  0, 0,    0, 0.1f, 0.2f}, 0.55f, 600.0f},
+};
+
+// The AI rule value for a TechBrain level: -1 when the rule is Stock or Magic Enhanced.
+inline constexpr long kAiStock = 0, kAiMagicEnhanced = 1, kAiTechBrainBase = 2;
+constexpr int levelFromAi(long ai) { return ai < kAiTechBrainBase ? -1 : static_cast<int>(std::min<long>(ai - kAiTechBrainBase, kLevelCount - 1)); }
+constexpr const LevelParams& params(int level) { return kLevels[std::clamp(level, 0, kLevelCount - 1)]; }
+
+struct Candidate {
+	std::uint64_t wid;
+	float distance;
+	float health;      // 0..1 remaining effectiveness
+	int   attackers;   // teammates currently attacking it
+	float threat;      // relative combat value
+};
+
+// Index of the chosen candidate, -1 for none. Candidates are in ascending distance (the engine's contact sort); ties keep the nearer.
+inline int pickTarget(const Candidate* c, int n, TargetMode mode) {
+	if (n <= 0) return -1;
+	const float window = mode == TargetMode::Nearest ? 0.0f : mode == TargetMode::Threat ? 2.0f : 1.5f;
+	const float reach = std::max(c[0].distance, 1.0f) * (1.0f + window);
+	int best = 0;
+	for (int i = 1; i < n; ++i) {
+		if (mode == TargetMode::Nearest || c[i].distance > reach) break;
+		const bool better =
+			mode == TargetMode::Weakest ? c[i].health < c[best].health - 0.05f :
+			mode == TargetMode::Focus   ? c[i].attackers > c[best].attackers :
+			                              c[i].threat * (1.5f - c[i].health) > c[best].threat * (1.5f - c[best].health);
+		if (better) best = i;
+	}
+	return best;
+}
+
+// A unit reacts once the pause since it first saw a contact has passed.
+constexpr bool reacted(float now, float seenAt, int level) { return seenAt >= 0.0f && now - seenAt >= params(level).reactionSec; }
+
+// ---- scheduler -------------------------------------------------------------------------------------------------------------------------
+// Seconds until a unit thinks again: combat (an enemy within 500 m) uses the level's period, alert (within 1200 m) twice that, idle five times.
+constexpr float thinkPeriod(float nearestEnemy, int level) {
+	const float base = params(level).thinkSec;
+	return nearestEnemy <= 500.0f ? base : nearestEnemy <= 1200.0f ? base * 2.0f : base * 5.0f;
+}
+
+// ---- command ---------------------------------------------------------------------------------------------------------------------------
+struct Rank { std::uint64_t wid; float score; bool alive; };
+// Lance leader of a cluster: best score among the living, the lower wid on a tie; 0 when none lives.
+inline std::uint64_t pickLeader(const Rank* r, int n) {
+	std::uint64_t best = 0; float bestScore = 0;
+	for (int i = 0; i < n; ++i) {
+		if (!r[i].alive) continue;
+		if (!best || r[i].score > bestScore || (r[i].score == bestScore && r[i].wid < best)) { best = r[i].wid; bestScore = r[i].score; }
+	}
+	return best;
+}
+
+// ---- morale ----------------------------------------------------------------------------------------------------------------------------
+enum class MoraleState : std::uint8_t { Steady, Shaken, Retreating, Routed };
+
+struct Morale {
+	float value = 1.0f;
+	MoraleState state = MoraleState::Steady;
+};
+
+struct MoraleInputs {
+	float dt = 0;               // seconds since the last update
+	float effectiveness = 1.0f; // own remaining effectiveness 0..1
+	int   alliesNear = 0;
+	int   enemiesNear = 0;
+	bool  leaderLost = false;   // the lance leader died since the last update
+	int   alliesLost = 0;       // teammates within sight destroyed since the last update
+	int   courage = 5;          // pilot courage 0..10
+};
+
+// Thresholds with hysteresis: a unit falls through Shaken, Retreating and Routed on the way down and rallies on the way up.
+inline MoraleState nextState(MoraleState s, float v) {
+	switch (s) {
+		case MoraleState::Steady:     return v < 0.55f ? MoraleState::Shaken : s;
+		case MoraleState::Shaken:     return v < 0.35f ? MoraleState::Retreating : v > 0.65f ? MoraleState::Steady : s;
+		case MoraleState::Retreating: return v < 0.15f ? MoraleState::Routed : v > 0.50f ? MoraleState::Shaken : s;
+		case MoraleState::Routed:     return v > 0.25f ? MoraleState::Retreating : s;
+	}
+	return s;
+}
+
+// One morale step. Losses are instant (leader, comrades), the ceiling follows the unit's own condition and the odds, and the value
+// recovers toward the ceiling. A routed unit that is no longer pressed recovers too, which is the rally.
+inline void updateMorale(Morale& m, const MoraleInputs& in, float scale) {
+	const float odds = std::clamp(0.1f * static_cast<float>(in.enemiesNear - in.alliesNear), 0.0f, 0.3f);
+	const float ceiling = std::clamp(0.25f + 0.75f * in.effectiveness - odds * scale + 0.02f * static_cast<float>(in.courage - 5), 0.0f, 1.0f);
+	m.value -= scale * ((in.leaderLost ? 0.25f : 0.0f) + 0.08f * static_cast<float>(in.alliesLost));
+	if (m.value > ceiling) m.value = std::max(ceiling, m.value - 0.5f * in.dt);
+	else m.value = std::min(ceiling, m.value + 0.03f * (1.0f + 0.1f * static_cast<float>(in.courage)) * in.dt);
+	m.value = std::clamp(m.value, 0.0f, 1.0f);
+	m.state = nextState(m.state, m.value);
+}
+
+struct Point { float x, y; };
+// Where a unit that is not steady goes. Retreating: back to its post (ordered, with the lance). Routed: straight away from the threat.
+inline Point retreatPoint(Point self, Point threat, Point post, MoraleState s) {
+	float dx = self.x - threat.x, dy = self.y - threat.y;
+	const float len = std::sqrt(dx * dx + dy * dy);
+	if (len > 0.001f) { dx /= len; dy /= len; } else { dx = 1.0f; dy = 0.0f; }
+	if (s == MoraleState::Retreating) {
+		// The post is only a refuge when it is farther from the threat than the unit; otherwise fall back along the escape line.
+		const float pdx = post.x - threat.x, pdy = post.y - threat.y;
+		if (pdx * pdx + pdy * pdy > len * len) return post;
+	}
+	return {self.x + dx * 500.0f, self.y + dy * 500.0f};
+}
+
+// ---- shared focus ----------------------------------------------------------------------------------------------------------------------
+// Which teammates attack which target: one note per unit, stale notes expire. Mission-ephemeral and never saved: it is rebuilt from the
+// decisions of the next second, so a loaded game loses nothing.
+class FocusBoard {
+public:
+	static constexpr int kSlots = 64;
+	static constexpr float kMaxAge = 3.0f;
+	void clear() { notes_.fill({}); }
+	void note(std::uint64_t unit, std::uint64_t target, float now) {
+		Note* free = nullptr;
+		for (Note& n : notes_) {
+			if (n.unit == unit) { n = {unit, target, now}; return; }
+			if (!free && (n.unit == 0 || now - n.at > kMaxAge)) free = &n;
+		}
+		if (free) *free = {unit, target, now};
+	}
+	int attackers(std::uint64_t target, std::uint64_t self, float now) const {
+		int count = 0;
+		for (const Note& n : notes_) count += n.unit && n.unit != self && n.target == target && now - n.at <= kMaxAge;
+		return count;
+	}
+	// The target a unit selected by `accept` currently attacks, 0 when none.
+	template <class Accept>
+	std::uint64_t targetOf(Accept&& accept, float now) const {
+		for (const Note& n : notes_)
+			if (n.unit && n.target && now - n.at <= kMaxAge && accept(n.unit)) return n.target;
+		return 0;
+	}
+private:
+	struct Note { std::uint64_t unit = 0, target = 0; float at = 0; };
+	std::array<Note, kSlots> notes_{};
+};
+
+// Per-warrior TechBrain state. Ephemeral: never saved, rebuilt within a second of a load (morale restarts steady).
+struct UnitState {
+	float seenAt = -1.0f;            // when the current contact run began, -1 = none seen
+	float nextThink = 0.0f;
+	float tacticAt = -1.0e9f;
+	float lastThink = -1.0f;
+	std::uint64_t target = 0;
+	int tactic = 0;
+	Morale morale;
+	std::uint64_t leader = 0;        // lance leader at the last think
+	int lastAlliesAlive = -1;
+	float post[2] = {0, 0};
+	bool postSet = false;
+	MoraleState ordered = MoraleState::Steady;   // the morale state whose movement order is currently in force
+};
+
+}  // namespace mc2::techbrain
