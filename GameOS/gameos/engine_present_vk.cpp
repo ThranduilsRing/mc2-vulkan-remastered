@@ -2377,11 +2377,21 @@ void EnginePresentVk::retireHudTextures(std::vector<uint32_t>&& handles) {
 bool EnginePresentVk::prewarmPipelines() {
     if (!created_ || !impl_) return false;
     Impl& s=*impl_;
-    const bool ready = ensureCompositeObjects(s) && ensureHdrEncode(s) && ensureHudColorObjects(s) && ensureHudTexObjects(s) &&
-        (!ImGui::GetCurrentContext() || ensureImguiVulkan(s)) &&
-        s.spatialAA.prepare(*s.ctx, s.scaledComposite.image ? s.scaledComposite : s.sharedImg,
-                            s.hdr && mc2::options::current().spatialAA != 0 ? 2 : mc2::options::current().spatialAA);
-    if (!ready) return false;
+    // A failure names its step: callers fold health_.fallback_reason into the failure log, which read "resize: " with no cause.
+    const char* failedStep = nullptr;
+    if (!ensureCompositeObjects(s)) failedStep = "composite objects";
+    else if (!ensureHdrEncode(s)) failedStep = "hdr encode";
+    else if (!ensureHudColorObjects(s)) failedStep = "hud color objects";
+    else if (!ensureHudTexObjects(s)) failedStep = "hud texture objects";
+    else if (ImGui::GetCurrentContext() && !ensureImguiVulkan(s)) failedStep = "imgui vulkan";
+    else if (!s.spatialAA.prepare(*s.ctx, s.scaledComposite.image ? s.scaledComposite : s.sharedImg,
+                                  s.hdr && mc2::options::current().spatialAA != 0 ? 2 : mc2::options::current().spatialAA))
+        failedStep = "spatial AA";
+    if (failedStep) {
+        health_.fallback_reason = std::string("prewarm: ") + failedStep;
+        plog("prewarmPipelines failed at %s", failedStep);
+        return false;
+    }
     // Pipeline creation alone leaves driver work for the first command recording.
     // This load-only composite is overwritten by the first scene; it never presents
     // or advances the frame clock, and the bounded submit retires its ring data.
@@ -2647,6 +2657,15 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         if (suboptimalOnly) {
             // keep going
         } else if (previous == VK_ERROR_OUT_OF_DATE_KHR || previous == VK_SUBOPTIMAL_KHR) {
+            // The window was minimized after main sampled its drawable: the surface reports a zero extent and a rebuild would fail, retire the
+            // working swapchain and (via the failure handoff) tear the whole present stack and every island down on each alt-tab. Keep the chain,
+            // skip the frame and rebuild once the surface has an extent again.
+            VkSurfaceCapabilitiesKHR zeroCaps{};
+            if (!s.offscreen && vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface.get(), &zeroCaps) == VK_SUCCESS &&
+                zeroCaps.currentExtent.width != 0xFFFFFFFFu && (zeroCaps.currentExtent.width == 0 || zeroCaps.currentExtent.height == 0)) {
+                s.lastWsiResult = VK_ERROR_OUT_OF_DATE_KHR;
+                return true;
+            }
             std::string reason;
             if (!rebuildSwapchain(s, drawableW, drawableH, health_, reason)) {
                 health_.fallback_reason = reason;
