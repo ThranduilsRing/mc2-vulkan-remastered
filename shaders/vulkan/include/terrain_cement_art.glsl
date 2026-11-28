@@ -74,8 +74,13 @@ vec3 shadeRoadArt(vec4 art, uint road, uint cw, vec2 dx, vec2 dy) {
     }
     color *= vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
     vec3 normal = vec3(0, 0, 1);
-    float shadow = min(TS_enableShadows != 0 ? terrainStaticShadow(v_worldPos) : 1.0,
-                       terrainDynamicShadow(v_worldPos, normal));
+    float staticRoad = TS_enableShadows != 0 ? terrainStaticShadow(v_worldPos) : 1.0;
+#ifdef MC2_RT_SUN_SHADOWS
+    // Same RT prop sun shadow as the ground it overlays, so a road/pad shoulder never drops a prop shadow.
+    if (TS_enableShadows != 0 && v_worldPos.z >= uT.shorelineWaterElev)
+        staticRoad = min(staticRoad, mix(sunShadowFloor(0.4), 1.0, rtPropSunVisibility(v_worldPos, normal, moverFrame.sun.xyz)));
+#endif
+    float shadow = min(staticRoad, terrainDynamicShadow(v_worldPos, normal));
     vec3 spec = vec3(0);
     if (TS_concreteDetail != 0) {
         MaterialDetail detail = cdEval(adoptAlbedo ? CD_LAYER_PAD : CD_LAYER_ROAD, v_worldPos.xy, dx, dy);
@@ -118,7 +123,10 @@ float shadeRoadArtTile(out vec3 outColor) {
         if ((road & 0x80000000u) != 0u) {
             int layer = int(road & 0xffffu);
             vec2 uv = fract(vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y) / 128.0);
-            vec4 art = textureGrad(u_cementArt, vec3(uv, float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
+            // The array sampler repeats: a bilinear tap at the tile border would read the opposite edge of the layer (a dark/notched
+            // seam at every segment join that shifts with the pixel phase while panning). Keep taps inside the tile, as the decal inset did.
+            float artHalfTexel = 0.5 / float(textureSize(u_cementArt, 0).x);
+            vec4 art = textureGrad(u_cementArt, vec3(clamp(uv, artHalfTexel, 1.0 - artHalfTexel), float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
             float coverage = smoothstep(0.3, 0.7, art.a);
             uint cw = uC.cementWordsF[index];
             if ((cw & 0xc0800000u) == 0xc0800000u) {
