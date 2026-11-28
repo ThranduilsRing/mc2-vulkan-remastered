@@ -125,6 +125,30 @@ vec2 mv_fineGrad(ivec2 p) {
                   mv_fineH(p + ivec2(0, 1)) - mv_fineH(p - ivec2(0, 1))) / 64.0;
 }
 
+// Bilinear height of the 32 wu visual grid at a world XY.
+float mv_fineHeightAt(vec2 w) {
+    vec2 fc = vec2(w.x + uT.halfMap, uT.halfMap - w.y) / 32.0;
+    ivec2 i0 = ivec2(floor(fc));
+    vec2 f = fc - vec2(i0);
+    return mix(mix(mv_fineH(i0), mv_fineH(i0 + ivec2(1, 0)), f.x), mix(mv_fineH(i0 + ivec2(0, 1)), mv_fineH(i0 + ivec2(1, 1)), f.x), f.y);
+}
+// Horizontal distance from a dry pixel to the water, walking downhill along the surface (8 wu steps, up to 112 wu);
+// 1e4 when the descent does not reach the water plane. The shoreline bands measure THIS, not a height-through-slope
+// projection, so a gentle hollow far above and far from the river is no beach.
+float mv_waterRun(vec2 w, float waterZ) {
+    vec2 g = vec2(mv_fineHeightAt(w + vec2(16.0, 0.0)) - mv_fineHeightAt(w - vec2(16.0, 0.0)),
+                  mv_fineHeightAt(w + vec2(0.0, 16.0)) - mv_fineHeightAt(w - vec2(0.0, 16.0)));
+    if (dot(g, g) < 1e-8) return 1e4;
+    vec2 dir = -normalize(g);
+    float prevH = mv_fineHeightAt(w);
+    for (int k = 1; k <= 14; ++k) {
+        float h = mv_fineHeightAt(w + dir * (8.0 * float(k)));
+        if (h <= waterZ) return 8.0 * (float(k) - 1.0 + (prevH - waterZ) / max(prevH - h, 1e-4));
+        prevH = h;
+    }
+    return 1e4;
+}
+
 float mv_macroGradientB = 0.0;
 vec3 mv_smoothTerrainNormal(vec2 worldXY) {
     vec2 cell = vec2(worldXY.x + uT.halfMap, uT.halfMap - worldXY.y) / 128.0;
@@ -667,6 +691,7 @@ void main() {
             float nzc        = clamp(abs(macroN.z), 0.0, 0.9995);
             float sinSlope   = max(sqrt(max(1.0 - nzc * nzc, 1e-6)), 0.03);
             float horizDist  = max(aboveWater, 0.0) * (nzc / sinSlope);
+            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < 0.4 * 120.0) horizDist = mv_waterRun(v_worldPos.xy, uT.shorelineWaterElev);
             // Coastal look (owner refs 1/4/6): a pale sand beach above the swash that continues under the shallows, where
             // the Beer-Lambert below turns it jade; gentle slopes only, so cliffs and quays keep their own colour.
             // Close up (ref 6) a dark wet strip follows the swash, and a lacy white swash sheet runs up the sand.
@@ -690,7 +715,10 @@ void main() {
             // Both bands are zero outside (0, reach): aboveFade is 0 at the waterline and the smoothsteps are 0 past the runs, and
             // |fbm(.., 2)| <= 0.75, so the jittered run cannot re-enter. Skipping there is exact and saves the noise on most pixels.
             float shoreReach = max(uT.shorelineWetRun, uT.shorelineFoamRun) + abs(uT.shorelineEdgeJitter);
-            if (horizDist > 0.0 && horizDist < shoreReach) {
+            // horizDist projects the height through the MACRO slope, so a steep macro normal over a gentle detail normal puts
+            // hillsides far above the river inside the run. A pixel within the run of a <=20 deg shore (the slope guard below) is
+            // at most tan(20 deg) * run above the water; anything higher is not at the water's edge.
+            if (horizDist > 0.0 && horizDist < shoreReach && aboveWater < 0.4 * shoreReach) {
                 float horizDistJ = max(horizDist + fbm(v_worldPos.xy * 0.055, 2) * uT.shorelineEdgeJitter, 0.0);
                 float slWet  = 1.0 - smoothstep(0.0, max(uT.shorelineWetRun, 1e-4), horizDistJ);
                 float slFoam = 1.0 - smoothstep(0.0, max(uT.shorelineFoamRun, 1e-4), horizDistJ);
