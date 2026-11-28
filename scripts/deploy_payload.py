@@ -494,7 +494,7 @@ GAME_DATA_PAYLOAD = [
     "data/missions/mc2_13.biome.fit",
     "data/biomes/desert.fit",
     "data/biomes/moon.fit",                         # TERRAIN-BIOME sets and the missions that name them
-    *[f"data/missions/{m}.biome.fit" for m in ("mc2_01", "mc2_09", "mc2_14", "mc2_24", "mc2_m03", "mc2_m08", "mc2_m10")],
+    *[f"data/missions/{m}.biome.fit" for m in ("mc2_09", "mc2_14", "mc2_24", "mc2_m03", "mc2_m08", "mc2_m10")],
     "data/visual_tuning.json",
     "data/missions/mc2_03.beauty/tree_decorations.json",
     # ImGui UI fonts (GuiRuntime resolves exe/data/fonts/ui first); without them every defs UI text falls back
