@@ -562,6 +562,7 @@ void main() {
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
     vec3 lit = base;
+    vec3 dbgPreShore = vec3(0.0);   // TEMP-DIAG
     vec3 gbufN = vec3(0.0, 0.0, 1.0);   // GBuffer1 rgb: the lit surface normal (flat-up when lighting is off)
     if (TS_lightingEnabled != 0) {
         vec3 lightDir = uEnv.sunDirLive.xyz;
@@ -695,6 +696,7 @@ void main() {
         // TERRAIN-SHORELINE-V3/V4 (terrain_lod_chunk.frag, after the edge feather): wet and foam bands measured as the
         // HORIZONTAL run from the waterline through the macro slope, with static fbm jitter on the run, a fade-in over the
         // first 1.5 wu above the water, the optional mask modulator, a 12-20 deg slope guard and a beach affinity term.
+        dbgPreShore = lit;   // TEMP-DIAG
         if (TS_shorelineOn != 0) {
             float aboveWater = v_worldPos.z - uT.shorelineWaterElev;
             vec3  macroN     = baseNormal;
@@ -806,7 +808,7 @@ void main() {
         lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
-    fragColor = vec4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
+    fragColor = vec4(kCsmDebugMode == 14 ? dbgPreShore : lit, 1.0);   // opaque in-place (a=1, NOT premult) TEMP-DIAG
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and
     // a=1.0 (handles own shadow, the class every consumer keys on; screen_shadow skips a>0.5 before reading rgb).
