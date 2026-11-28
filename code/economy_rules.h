@@ -28,6 +28,12 @@ struct VehicleStockpile {
     void add(std::string_view name, long n = 1) { if (!name.empty() && n > 0) held[std::string(name)] += n; }
     long total() const { long t = 0; for (const auto& [name, n] : held) t += n; return t; }
 };
+// A campaign save written before the stockpile (no VehicleStockpile block) holds its salvaged vehicles in the mech inventory. On load those
+// move to the stockpile: any inventory vehicle outside the force group. Not when the rules let the player buy vehicles (a bought one is
+// indistinguishable from a salvaged one there), and never for a save that already has the block.
+inline bool migrateVehicleToStockpile(bool stockpileBlockPresent, bool vehicleUnit, bool inForceGroup, bool purchaseVehicles) {
+    return !stockpileBlockPresent && vehicleUnit && !inForceGroup && !purchaseVehicles;
+}
 inline bool salvageVehicleEligible(bool all, bool vehicles, bool enemy, bool air, bool disabled, bool destroyed) {
     return all && vehicles && enemy && !air && (disabled || destroyed);
 }

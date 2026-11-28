@@ -355,7 +355,8 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	}
 
 	vehicleStock.held.clear();
-	if ( NO_ERR == file.seekBlock( "VehicleStockpile" ) )
+	const bool stockpileBlockPresent = NO_ERR == file.seekBlock( "VehicleStockpile" );
+	if ( stockpileBlockPresent )
 	{
 		long kinds = 0;
 		file.readIdLong( "Kinds", kinds );
@@ -369,6 +370,20 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 			file.readIdLong( key, n );
 			vehicleStock.add( name, n );
 		}
+	}
+	// A save from before the stockpile held its salvaged vehicles in the inventory: move them across, once (the re-save has the block).
+	for ( auto iter = inventory.begin(); iter != inventory.end(); )
+	{
+		LogisticsVariant* variant = (*iter)->getVariant();
+		if ( variant && mc2::rules::migrateVehicleToStockpile( stockpileBlockPresent, variant->getChassis()->isVehicle(),
+		                                            (*iter)->getForceGroup() != 0, rules().purchaseVehicles ) )
+		{
+			stockVehicle( (*iter)->getVariant() );
+			(*iter)->setPilot( nullptr );
+			iter = inventory.erase( iter );
+		}
+		else
+			++iter;
 	}
 
 	// A migrated variant that dropped components pays the full cost back, once per owned mech of that variant (equipment is
