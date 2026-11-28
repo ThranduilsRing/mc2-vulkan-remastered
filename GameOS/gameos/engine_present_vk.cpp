@@ -2412,8 +2412,10 @@ bool EnginePresentVk::prewarmPipelines() {
     nativeCompositeArmed_ = armed;
     presentImageVkOwned_ = owned;
     health_.composite_vk_frames = composites;
-    if (!recorded || !submitted) {
-        health_.fallback_reason = std::string("prewarm: load composite ") + (recorded ? "submit" : "record") + " failed";
+    // The load composite only primes driver work. After a resize the scene is still the previous size until the next scene frame, so the record
+    // legitimately declines then; that must not fail the resize (it tore the whole present stack and every island down on each alt-tab).
+    if (recorded && !submitted) {
+        health_.fallback_reason = std::string("prewarm: load composite ") + "submit failed";
         plog("prewarmPipelines failed: load composite recorded=%d submitted=%d", static_cast<int>(recorded), static_cast<int>(submitted));
         return false;
     }
