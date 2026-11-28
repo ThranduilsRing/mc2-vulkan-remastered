@@ -252,6 +252,7 @@ void MapData::buildTerrainFaceCache (volatile float* progress, float progressRan
 		if (!Terrain::terrainTextures->isCement(blocks[i].textureData & 0x0000ffff))
 			seabedSlot = blocks[i].textureData & 0x0000ffff;
 
+	long diagPureCement = 0, diagPureCementWet1 = 0;
 	Vertex worldVertices[4];
 	for (long tileR = 0; tileR < cacheWidth; ++tileR)
 	{
@@ -263,6 +264,11 @@ void MapData::buildTerrainFaceCache (volatile float* progress, float progressRan
 			PostcompVertexPtr pVertex3 = pVertex1 + Terrain::realVerticesMapSide + 1;
 			PostcompVertexPtr pVertex4 = pVertex1 + Terrain::realVerticesMapSide;
 
+			if (Terrain::terrainTextures->isCement(pVertex1->textureData & 0x0000ffff) && !Terrain::terrainTextures->isAlpha(pVertex1->textureData & 0x0000ffff))
+			{
+				++diagPureCement;
+				if (pVertex1->elevation < waterDepth) ++diagPureCementWet1;
+			}
 			if (seabedSlot != 0xffffffff && waterDepth > 0.0f
 				&& Terrain::terrainTextures->isCement(pVertex1->textureData & 0x0000ffff)
 				&& !Terrain::terrainTextures->isAlpha(pVertex1->textureData & 0x0000ffff)
@@ -317,6 +323,7 @@ void MapData::buildTerrainFaceCache (volatile float* progress, float progressRan
 		if (progress && (cacheWidth > 0))
 			*progress += progressRange / static_cast<float>(cacheWidth);
 	}
+	std::fprintf(stderr, "[SUBMERGED_CEMENT v1] waterDepth=%.1f pureCement=%ld wet1=%ld seabedSlot=%lu\n", static_cast<double>(waterDepth), diagPureCement, diagPureCementWet1, static_cast<unsigned long>(seabedSlot));
 }
 
 //---------------------------------------------------------------------------
