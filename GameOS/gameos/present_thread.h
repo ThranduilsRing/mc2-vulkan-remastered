@@ -75,8 +75,4 @@ bool takeFailure(std::string& reason);
 void pumpWindowMessages();
 // Main only, once a wait passed its hang bound: exits through fatalBackendFailure(reason) unless a debugger is attached (then it returns).
 void hungWait(std::string_view reason);
-// Present path: a frame reached the display (or an offscreen frame finished). The first one also releases a relaunch parent's cover window.
-void notePresented();
-// SDL ticks of the last notePresented() (0 = none yet); read by main's focus-regain meter.
-uint64_t lastPresentedMs();
 }

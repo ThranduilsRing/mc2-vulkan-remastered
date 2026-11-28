@@ -53,7 +53,6 @@ const std::unordered_set<std::string>& knownTags() {
         "DEVICE",
         "EXIT_REASON",  // {"reason":...} once when the frame loop ends (gameosmain.cpp); a trace with no EXIT_REASON ended in a crash or a hard exit.
         "MAIN_STALL",   // {"event":"begin"|"end",...}: the window thread pumped no messages for >=4 s (gos_render.cpp watchdog); a begin with no end = hung, then killed.
-        "FOCUS",        // [FOCUS v1] once per focus regain: regain/first-present/worst settle frame ms (gameosmain.cpp, focus_regain_meter.h).
         "SHADER_COMPILE",
         "CAPTURE_FOCUS",
         "COMPASS_SYNC",   // [COMPASS_SYNC]: per-frame compass camera position/yaw/pitch at the render-time refresh. Opt-in.
@@ -99,7 +98,6 @@ constexpr std::string_view kDefaultTags[] = {
     "DEVICE",
     "EXIT_REASON",
     "MAIN_STALL",
-    "FOCUS",
     "SHADER_COMPILE",
 };
 
