@@ -58,12 +58,13 @@ vec4 concreteSample(vec2 uv, ivec2 tile, int plane, vec2 dx, vec2 dy) {
     return vec4(mask.rgb / max(mask.a, 1e-4) * (1.0 - grime), smoothstep(cut - 0.5 * width, cut + 0.5 * width, mask.a));
 }
 
-// Permanent road art uses the former overlay's material response on the terrain
-// receiver. The caller blends the authored shoulder over shaded ground.
-vec3 shadeRoadArt(vec4 art, uint road, uint cw, vec2 dx, vec2 dy) {
+// Road/pad albedo only (no lighting): the caller feeds it to the terrain base material so terrain
+// normal, sun, static/RT/dynamic shadows, pool lights, wet sheen and fog apply once, as for a cement slab.
+vec3 roadArtAlbedo(vec4 art, uint road, uint cw, vec2 dx, vec2 dy, out bool padLayer) {
     bool adopt = (road & 0x00010000u) != 0u;
     bool cementTile = (cw & 0x80000000u) != 0u;
     bool adoptAlbedo = adopt && cementTile && (cw & 0x40000000u) == 0u;
+    padLayer = adoptAlbedo;
     vec3 color = art.rgb;
     if (adoptAlbedo) {
         uint layer = cw & 0xffffu;
@@ -72,47 +73,30 @@ vec3 shadeRoadArt(vec4 art, uint road, uint cw, vec2 dx, vec2 dy) {
     } else if (!adopt) {
         color *= vec3(0.82, 0.80, 0.76);
     }
-    color *= vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
-    vec3 normal = vec3(0, 0, 1);
-    float staticRoad = TS_enableShadows != 0 ? terrainStaticShadow(v_worldPos) : 1.0;
-#ifdef MC2_RT_SUN_SHADOWS
-    // Same RT prop sun shadow as the ground it overlays, so a road/pad shoulder never drops a prop shadow.
-    if (TS_enableShadows != 0 && v_worldPos.z >= uT.shorelineWaterElev)
-        staticRoad = min(staticRoad, mix(sunShadowFloor(0.4), 1.0, rtPropSunVisibility(v_worldPos, normal, moverFrame.sun.xyz)));
-#endif
-    float shadow = min(staticRoad, terrainDynamicShadow(v_worldPos, normal));
-    vec3 spec = vec3(0);
-    if (TS_concreteDetail != 0) {
-        MaterialDetail detail = cdEval(adoptAlbedo ? CD_LAYER_PAD : CD_LAYER_ROAD, v_worldPos.xy, dx, dy);
-        float diffuse;
-        cdShade(detail, normalize(uEnv.sunDirLive.xyz), uT.ambientDayGate, diffuse, spec);
-        color *= mix(1.0, detail.ao, 0.5) * detail.lum * diffuse;
-        normal = detail.n;
-    }
-    color = max((color + spec) * shadow, vec3(0));
-    if (!cementTile) {
-        float dist = distance(v_worldPos.xy, mc2ToRender(uT.cameraPosMC2.xyz).xy);
-        float fog = clamp(1.0 - exp(-dist * MC2_FOG_EXP_COEFFICIENT * exp(-max(v_worldPos.z, 0.0) * 0.002)), 0.0, 0.70);
-        color = mix(color, uEnv.sceneLight.x < 1.0 ? uEnv.ambLive.rgb : vec3(0.58, 0.65, 0.75), fog);
-    }
-    if (uT.numPoolLights > 0) {
-        float unusedContact = 0.0;
-        color += (uEnv.sceneLight.x < 1.0 ? vec3(0.3) : vec3(1.0)) * tlp_terrainPoolLight(v_worldPos, uT.numPoolLights,
-            uT.lightGridDim, vec2(uT.lightGridMinX, uT.lightGridMinY),
-            vec2(uT.lightGridInvCellX, uT.lightGridInvCellY),
-            uT.lightPoolSoft, uT.lightPoolMoverDim, uT.lightPoolMoverScale,
-            uT.lightPoolMoverMax, uT.lightPoolCompress, 0.0, unusedContact,
-            normal, vec3(0, 0, 1), false, 0.0);
-    }
-    if (uT.halfMap > 0.0)
-        color = mix(color, uEnv.sceneLight.x < 1.0 ? uEnv.ambLive.rgb : vec3(0.58, 0.65, 0.75),
-            smoothstep(uT.halfMap - mc2FogDistance(256.0), uT.halfMap - mc2FogDistance(32.0), max(abs(v_worldPos.x), abs(v_worldPos.y))));
-    return color;
+    return color * vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
 }
 
-// Tile-level road art coverage, smoothly preserving the stock alpha shoulder.
-float shadeRoadArtTile(out vec3 outColor) {
+// ROAD-JOIN-SEAM-1: the authored art carries a few darker/gapped edge texels on every tile edge. Where the
+// neighbouring tile across that edge is also road art, the edge band takes the nearest interior texel
+// (dilation), so a join reads as one continuous surface. Tile edges next to bare ground keep the authored art.
+bool roadArtJoined(int plane, ivec2 tile) {
+    if (any(lessThan(tile, ivec2(0))) || any(greaterThanEqual(tile, ivec2(uT.mapSide)))) return false;
+    return (uC.cementWordsF[plane + tile.x + tile.y * uT.mapSide] & 0x80000000u) != 0u;
+}
+vec2 roadArtJoinInset(vec2 uv, ivec2 tile, int plane) {
+    const float band = 0.024;   // ~3 world units of a 128 unit tile: the width of the authored edge strip
+    vec2 o = uv;
+    if (uv.x < band && roadArtJoined(plane, tile + ivec2(-1, 0))) o.x = band;
+    if (uv.x > 1.0 - band && roadArtJoined(plane, tile + ivec2(1, 0))) o.x = 1.0 - band;
+    if (uv.y < band && roadArtJoined(plane, tile + ivec2(0, -1))) o.y = band;
+    if (uv.y > 1.0 - band && roadArtJoined(plane, tile + ivec2(0, 1))) o.y = 1.0 - band;
+    return o;
+}
+
+// Tile-level road art albedo and coverage, smoothly preserving the stock alpha shoulder.
+float shadeRoadArtTile(out vec3 outColor, out bool outPad) {
     outColor = vec3(0.0);
+    outPad = false;
     vec2 roadDx = dFdx(v_worldPos.xy), roadDy = dFdy(v_worldPos.xy);
     int plane = uT.mapSide * uT.mapSide;
     if (TS_useCement != 0 && uC.cementWordsF.length() >= 2 * plane) {
@@ -122,7 +106,8 @@ float shadeRoadArtTile(out vec3 outColor) {
         uint road = uC.cementWordsF[plane + index];
         if ((road & 0x80000000u) != 0u) {
             int layer = int(road & 0xffffu);
-            vec2 uv = fract(vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y) / 128.0);
+            vec2 uvRaw = fract(vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y) / 128.0);
+            vec2 uv = roadArtJoinInset(uvRaw, tile, plane);
             vec4 art = textureGrad(u_cementArt, vec3(uv, float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
             float coverage = smoothstep(0.3, 0.7, art.a);
             uint cw = uC.cementWordsF[index];
@@ -132,7 +117,7 @@ float shadeRoadArtTile(out vec3 outColor) {
                 art.rgb = mix(edge.rgb, art.rgb, step(0.999, art.a));
             }
             if (coverage > 0.0) {
-                outColor = shadeRoadArt(art, road, uC.cementWordsF[index], roadDx, roadDy);
+                outColor = roadArtAlbedo(art, road, cw, roadDx, roadDy, outPad);
                 return coverage;
             }
         }
