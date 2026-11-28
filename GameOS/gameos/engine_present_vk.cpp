@@ -146,7 +146,7 @@ void presentNativeStrictAbort(const char* reason) {
 }
 
 // The last present/acquire result, recorded when it changes: an unclean exit's report names it (crashbundle_note_vk).
-void noteWsiResult(VkResult r, const char* where) {
+void noteWsiResult(VkResult r, std::string_view where) {
     static std::atomic<int> last{0};
     if (last.exchange(static_cast<int>(r)) == static_cast<int>(r)) return;
     char text[96];
