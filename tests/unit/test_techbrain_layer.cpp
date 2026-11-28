@@ -111,3 +111,44 @@ TEST_CASE("techbrain: scheduler periods and focus board") {
     b.clear();
     CHECK(b.attackers(88, 3, 1.0f) == 0);
 }
+
+TEST_CASE("techbrain: unit kinds reshape decisions, never stats") {
+    for (int l = 0; l < kLevelCount; ++l) {
+        for (int k = 0; k < kKindCount; ++k) {
+            float w[kTacticCount];
+            maskWeights(params(l).weights, static_cast<UnitKind>(k), w);
+            float sum = 0;
+            for (float x : w) { CHECK(x >= 0.0f); sum += x; }
+            CHECK(sum > 0.0f);   // a kind always has a tactic to draw
+        }
+        float v[kTacticCount];
+        maskWeights(params(l).weights, UnitKind::Vehicle, v);
+        CHECK(v[6] == 0.0f);   // vehicles never Joust
+        float a[kTacticCount];
+        maskWeights(params(l).weights, UnitKind::Air, a);
+        CHECK(a[8] == 0.0f);   // air never digs in
+    }
+    float s[kTacticCount];
+    maskWeights(params(3).weights, UnitKind::Support, s);
+    CHECK(s[4] == 1.0f);       // the fallback tactic; the glue never lets a support unit attack
+    CHECK_FALSE(policy(UnitKind::Support).attacks);
+    CHECK(policy(UnitKind::Mech).attacks);
+}
+
+TEST_CASE("techbrain: infantry hold their ground, support withdraws, air reacts first") {
+    CHECK(constrainMorale(MoraleState::Routed, UnitKind::Infantry) == MoraleState::Shaken);
+    CHECK(constrainMorale(MoraleState::Retreating, UnitKind::Infantry) == MoraleState::Shaken);
+    CHECK(constrainMorale(MoraleState::Routed, UnitKind::Mech) == MoraleState::Routed);
+    CHECK(constrainMorale(MoraleState::Steady, UnitKind::Infantry) == MoraleState::Steady);
+    CHECK(supportWithdraws(500.0f));
+    CHECK_FALSE(supportWithdraws(1500.0f));
+    for (int l = 0; l < kLevelCount; ++l) {
+        CHECK(reactedKind(10.0f, 9.0f - params(l).reactionSec * 0.5f, l, UnitKind::Air));
+        // faster than a mech at the same level
+        const float seen = 10.0f - params(l).reactionSec * 0.6f;
+        CHECK(reactedKind(10.0f, seen, l, UnitKind::Air));
+        CHECK_FALSE(reactedKind(10.0f, seen, l, UnitKind::Mech));
+    }
+    CHECK(policy(UnitKind::Infantry).coordScale < policy(UnitKind::Mech).coordScale);
+    CHECK(policy(UnitKind::Air).coordScale > policy(UnitKind::Mech).coordScale);
+}

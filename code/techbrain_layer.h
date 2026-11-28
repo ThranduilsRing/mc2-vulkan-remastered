@@ -206,4 +206,54 @@ struct UnitState {
 	MoraleState ordered = MoraleState::Steady;   // the morale state whose movement order is currently in force
 };
 
+// ---- unit kinds ------------------------------------------------------------------------------------------------------------------------
+// The same layer drives every enemy unit; the kind only reshapes its decisions (never its stats): which tactics it draws from, how fast it
+// reacts, how far it coordinates, whether it fights at all and whether it can be broken.
+//   Mech      the baseline above.
+//   Vehicle   ground vehicles: no Joust (no torso twist), no HullDown, no Indirect.
+//   Infantry  quick to see a contact, small coordination radius, goes to ground (HullDown) and flanks, holds its ground: never retreats or routes.
+//   Air       reacts first, wide coordination, strikes and breaks off: flanks, HitAndRun and Pursue only.
+//   Support   engineers, repair and logistics trucks: never engage; a threat within kSupportAlarm sends them back to their post.
+enum class UnitKind : std::uint8_t { Mech, Vehicle, Infantry, Air, Support };
+inline constexpr int kKindCount = 5;
+inline constexpr float kSupportAlarm = 900.0f;
+
+struct KindPolicy {
+	const char* name;
+	bool attacks;           // false: never engages, withdraws from a threat
+	bool holdsGround;       // true: morale never takes it past Shaken
+	float reactionScale;    // x LevelParams::reactionSec
+	float coordScale;       // x LevelParams::coordRadius
+	float tacticMask[kTacticCount];   // x level weights, same order as LevelParams::weights
+};
+
+inline constexpr KindPolicy kKinds[kKindCount] = {
+	{"Mech",     true,  false, 1.0f, 1.0f, {1, 1, 1, 1, 1,    1, 1, 1, 1, 1, 1, 1}},
+	{"Vehicle",  true,  false, 1.0f, 1.0f, {1, 1, 1, 1, 1,    1, 0, 0, 0, 1, 1, 1}},
+	{"Infantry", true,  true,  0.7f, 0.6f, {1, 1, 1, 0.5f, 1, 1, 0, 0, 2, 0, 0, 0}},
+	{"Air",      true,  false, 0.5f, 1.5f, {1, 1, 1, 1, 0.25f, 0, 0, 0, 0, 1, 1, 2}},
+	{"Support",  false, false, 0.5f, 0.0f, {0, 0, 0, 0, 0,    0, 0, 0, 0, 0, 0, 0}},
+};
+constexpr const KindPolicy& policy(UnitKind k) { return kKinds[static_cast<int>(k)]; }
+
+// The level's tactic weights reshaped by the kind. A kind whose mask removes every weighted tactic keeps StopAndFire.
+inline void maskWeights(const float* level, UnitKind k, float* out) {
+	const KindPolicy& p = policy(k);
+	float sum = 0.0f;
+	for (int i = 0; i < kTacticCount; ++i) { out[i] = level[i] * p.tacticMask[i]; sum += out[i]; }
+	if (sum <= 0.0f) { for (int i = 0; i < kTacticCount; ++i) out[i] = 0.0f; out[4] = 1.0f; }
+}
+
+constexpr bool reactedKind(float now, float seenAt, int level, UnitKind k) {
+	return seenAt >= 0.0f && now - seenAt >= params(level).reactionSec * policy(k).reactionScale;
+}
+
+// A unit that holds its ground is never broken: morale stops at Shaken. Returns the state to use.
+constexpr MoraleState constrainMorale(MoraleState s, UnitKind k) {
+	return policy(k).holdsGround && (s == MoraleState::Retreating || s == MoraleState::Routed) ? MoraleState::Shaken : s;
+}
+
+// A support unit's whole decision: withdraw while an enemy is within kSupportAlarm, otherwise stay put.
+constexpr bool supportWithdraws(float nearestEnemy) { return nearestEnemy <= kSupportAlarm; }
+
 }  // namespace mc2::techbrain

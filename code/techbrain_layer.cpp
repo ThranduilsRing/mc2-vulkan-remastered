@@ -34,6 +34,16 @@ struct Ally {
 	bool alive;
 };
 
+// Which decision profile a unit uses (code/techbrain_layer.h, unit kinds): chosen from the object, never from its stats.
+tb::UnitKind kindOf(MoverPtr me) {
+	if (me->getMoveType() == MOVETYPE_AIR) return tb::UnitKind::Air;
+	switch (me->getObjectClass()) {
+		case ELEMENTAL:     return tb::UnitKind::Infantry;
+		case GROUNDVEHICLE: return me->isRefit() || me->isRecover() ? tb::UnitKind::Support : tb::UnitKind::Vehicle;
+		default:            return tb::UnitKind::Mech;
+	}
+}
+
 }  // namespace
 
 void MechWarrior::techBrainThink() {
@@ -51,6 +61,8 @@ void MechWarrior::techBrainThink() {
 	const float dt = st.lastThink < 0.0f ? 0.0f : now - st.lastThink;
 	st.lastThink = now;
 	const tb::LevelParams& lp = tb::params(level);
+	const tb::UnitKind kind = kindOf(me);
+	const tb::KindPolicy& kp = tb::policy(kind);
 	const glm::vec3 pos = me->getPosition();
 	if (!st.postSet) { st.post[0] = pos.x; st.post[1] = pos.y; st.postSet = true; }
 
@@ -108,7 +120,14 @@ void MechWarrior::techBrainThink() {
 	in.alliesLost = st.lastAlliesAlive > alliesAlive && !in.leaderLost ? st.lastAlliesAlive - alliesAlive : 0;
 	in.courage = static_cast<int>(static_cast<unsigned char>(courage));
 	const tb::MoraleState before = st.morale.state;
-	tb::updateMorale(st.morale, in, lp.moraleScale);
+	if (kp.attacks) {
+		tb::updateMorale(st.morale, in, lp.moraleScale);
+		st.morale.state = tb::constrainMorale(st.morale.state, kind);
+	} else {   // support: the threat itself is the morale
+		const bool withdraw = n > 0 && tb::supportWithdraws(cands[0].distance);
+		st.morale.value = withdraw ? 0.3f : 1.0f;
+		st.morale.state = withdraw ? tb::MoraleState::Retreating : tb::MoraleState::Steady;
+	}
 	st.lastAlliesAlive = alliesAlive;
 	st.leader = leader;
 	if (st.morale.state != before && mc2_diag::tagRequested("SMARTER_AI"))
@@ -149,9 +168,10 @@ void MechWarrior::techBrainThink() {
 		if (mc2_diag::tagRequested("SMARTER_AI")) mc2::fmt::print_err("[SMARTER_AI] rally wid={} value={:.2f}\n", vehicleWID, static_cast<double>(st.morale.value));
 	}
 
+	if (!kp.attacks) return;   // a support unit only withdraws
 	if (n == 0) { st.seenAt = -1.0f; st.target = 0; return; }
 	if (st.seenAt < 0.0f) st.seenAt = now;
-	if (!tb::reacted(now, st.seenAt, level)) { st.nextThink = now + 0.25f; return; }
+	if (!tb::reactedKind(now, st.seenAt, level, kind)) { st.nextThink = now + 0.25f; return; }
 
 	// Target: the lance leader's target for a subordinate in command range, else a teammate's within coordination range, else own choice.
 	int pick = -1;
@@ -163,9 +183,9 @@ void MechWarrior::techBrainThink() {
 			for (int i = 0; t && i < n; ++i) if (cands[i].wid == t) { pick = i; break; }
 		}
 	}
-	if (pick < 0 && lp.coordRadius > 0.0f) {
+	if (pick < 0 && lp.coordRadius * kp.coordScale > 0.0f) {
 		const std::uint64_t t = g_board.targetOf([&](std::uint64_t u) {
-			for (int i = 0; i < allyCount; ++i) if (allies[i].wid == u) return allies[i].distance <= lp.coordRadius;
+			for (int i = 0; i < allyCount; ++i) if (allies[i].wid == u) return allies[i].distance <= lp.coordRadius * kp.coordScale;
 			return false;
 		}, now);
 		for (int i = 0; t && i < n; ++i) if (cands[i].wid == t) { pick = i; break; }
@@ -178,7 +198,9 @@ void MechWarrior::techBrainThink() {
 	const bool targetChanged = targetWID != st.target;
 	if (targetChanged || now - st.tacticAt >= lp.tacticRerollSec) {
 		float wEff[tb::kTacticCount] = {};
-		applyPilotModulation(lp.weights, wEff, tb::kTacticCount, static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY])),
+		float kindWeights[tb::kTacticCount];
+		tb::maskWeights(lp.weights, kind, kindWeights);
+		applyPilotModulation(kindWeights, wEff, tb::kTacticCount, static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY])),
 			static_cast<int>(static_cast<unsigned char>(aggressiveness)), static_cast<int>(static_cast<unsigned char>(courage)));
 		const std::uint32_t bucket = static_cast<std::uint32_t>(std::clamp(now, 0.0f, 1.0e9f) / std::max(lp.tacticRerollSec, 1.0f));
 		st.tactic = selectTactic(wEff, tb::kTacticCount, tacticWang(static_cast<int>(vehicleWID), bucket, 0xDEADBEEFu));
