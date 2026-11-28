@@ -195,6 +195,7 @@ Split commit: `9af8c3f04`.
 | Piece | What it holds |
 |---|---|
 | `logistics.cpp` | keeps the Logistics start / stop / update / render |
+| `logistics_battle_value.cpp` | (no description comment) |
 | `logistics_begin.cpp` | Logistics: beginMission, DoBeginMission, initializeLogData, the full-screen video player and the results host-left dialog. |
 | `logistics_internal.h` | shared include bundle, extern globals and declarations of the pieces |
 
