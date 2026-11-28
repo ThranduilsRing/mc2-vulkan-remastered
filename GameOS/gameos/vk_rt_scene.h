@@ -66,6 +66,9 @@ inline constexpr uint8_t kMaskSunProp = 0x04;             // non-swaying props, 
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskMover;
 static_assert(kMaskSunTrace == 0x06);
 
+// A TLAS built for the sun ray alone keeps only the instances that ray can hit; any other consumer (the self-test) keeps every instance.
+constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & kMaskSunTrace) != 0; }
+
 constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
     return (instanceFlags & 4u) == 0 && hasMaterials;
 }
@@ -262,10 +265,9 @@ namespace mc2vk::rt::scene {
 // the last consumer invalidates cached placements; feeds are sampled on demand.
 bool demanded();
 void setConsumer(Consumer consumer, bool registered);
-// The frame TLAS once this frame's movers were recorded (props + every live mover at its drawn pose), else the static snapshot (props only).
-// Null while unavailable or disabled.
+// The static snapshot TLAS (props only, built once per membership change); binding 0 of the sun set. Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
-// Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11) into `set`; false (set unusable this frame) until the prop materials, VBO and
+// Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11) and the per-frame mover-only TLAS (12) into `set`; false (set unusable this frame) until the prop materials, VBO and
 // colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
 bool writeSunCutouts(RayQuerySet& set);
 bool sunMoversDemanded();
