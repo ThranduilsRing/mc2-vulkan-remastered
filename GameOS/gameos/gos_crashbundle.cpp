@@ -778,8 +778,8 @@ static void session_close(bool mayBlock)
 {
     if (!g_sentinelOpen) return;
     g_sentinelOpen = false;
-    DeleteFileW(g_sentinelPathW);
-    mc2::crash::closeVkRecord(g_vkStateMutex, g_vkStateClosed, mayBlock, [] { DeleteFileW(g_vkPathW); });
+    _wremove(g_sentinelPathW);
+    mc2::crash::closeVkRecord(g_vkStateMutex, g_vkStateClosed, mayBlock, [] { _wremove(g_vkPathW); });
 }
 
 void crashbundle_session_close() { session_close(true); }

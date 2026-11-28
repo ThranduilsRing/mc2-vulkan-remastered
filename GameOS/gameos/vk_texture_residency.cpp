@@ -487,8 +487,10 @@ VkImageView TextureResidency::view(RenderCore::TextureHandle handle, bool arrayV
 }
 std::pair<uint32_t, uint32_t> TextureResidency::extent(RenderCore::TextureHandle handle) const {
     const auto it=residents_.find(handle.raw());
-    if (it==residents_.end() || !it->second.image || !service_.isLive(handle)) return {0,0};
-    return {it->second.image->width,it->second.image->height};
+    if (it==residents_.end()) return {0,0};
+    const auto& [raw,resident]=*it;
+    if (!resident.image || !service_.isLive(handle)) return {0,0};
+    return {resident.image->width,resident.image->height};
 }
 VkImage TextureResidency::image(RenderCore::TextureHandle handle) const {
     const auto it=residents_.find(handle.raw());
