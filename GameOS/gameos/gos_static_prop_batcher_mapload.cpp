@@ -169,6 +169,7 @@ void GpuStaticPropBatcher::onMapUnload() {
 // ---------------------------------------------------------------------------
 // Depth-layer lift per stacked layer, as a fraction of the type's bounding diagonal, clamped to mesh units.
 static constexpr float kLayerLiftPerDiag = 0.002f, kLayerLiftMin = 0.02f, kLayerLiftMax = 0.4f;
+static constexpr uint32_t kLayerMaxTris = 4000;
 
 void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiShape* multiShape) {
     // multiShape parameter introduced by 5327c4b API cleanup for upcoming
@@ -298,7 +299,13 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
         }
         const float diag = tv.empty() ? 0.0f : std::sqrt((hi[0]-lo[0])*(hi[0]-lo[0]) + (hi[1]-lo[1])*(hi[1]-lo[1]) + (hi[2]-lo[2])*(hi[2]-lo[2]));
         const float eps = std::clamp(diag * kLayerLiftPerDiag, kLayerLiftMin, kLayerLiftMax);
-        layers = mc2_prop::planDepthLayers<TG_TypeVertex, TG_TypeTriangle>(tv, std::span<const TG_TypeTriangle>(typeShape->listOfTypeTriangles, numTris), eps, eps * 2.0f);
+        // Foliage (alpha-test cards, dense tree meshes) stacks cards on purpose; its look is not touched.
+        if (!typeShape->alphaTestOn && numTris <= kLayerMaxTris)
+            layers = mc2_prop::planDepthLayers<TG_TypeVertex, TG_TypeTriangle>(tv, std::span<const TG_TypeTriangle>(typeShape->listOfTypeTriangles, numTris), eps, eps * 2.0f);
+        else {
+            layers.drop.assign(numTris, 0); layers.lift.assign(numTris, 0.0f);
+            layers.nx.assign(numTris, 0.0f); layers.ny.assign(numTris, 0.0f); layers.nz.assign(numTris, 0.0f);
+        }
         if (layers.dropped || layers.lifted)
             MC2_DIAGFE(stderr, "[PROP_ZFIGHT] type=%s tris=%u dropped=%u lifted=%u eps=%.4f\n", typeShape->getNodeId() ? typeShape->getNodeId() : "?", numTris, layers.dropped, layers.lifted, eps);
     }
