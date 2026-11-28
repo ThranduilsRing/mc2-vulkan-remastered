@@ -2256,8 +2256,7 @@
     "p95_ms",
     "p99_ms",
     "max_ms",
-    "over50",
-    "over10"
+    "over50"
    ],
    "count": 1
   },
@@ -3705,6 +3704,15 @@
    "count": 1
   },
   {
+   "tag": "ENV_POLICY",
+   "ver": -1,
+   "stream": "file",
+   "keys": [
+    "ignored"
+   ],
+   "count": 1
+  },
+  {
    "tag": "EQUIPMENT_PROBE",
    "ver": -1,
    "stream": "stderr",
@@ -5118,18 +5126,6 @@
    "stream": "stdout",
    "keys": [
     "object_admission_mode"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "INTRO_GLIDE",
-   "ver": -1,
-   "stream": "stderr",
-   "keys": [
-    "ms",
-    "eye_z",
-    "ground_z",
-    "margin"
    ],
    "count": 1
   },
@@ -11375,6 +11371,17 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "USER_CACHE",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "files",
+    "bytes",
+    "families"
+   ],
    "count": 1
   },
   {

@@ -16,9 +16,6 @@
   "GameOS/gameos/gos_mech_batcher.cpp": {
    "pointer_key": 1
   },
-  "GameOS/gameos/gos_mech_batcher_flush.cpp": {
-   "pointer_to_int": 1
-  },
   "GameOS/gameos/gos_mech_batcher_internal.h": {
    "pointer_key": 2
   },
@@ -30,6 +27,9 @@
   },
   "GameOS/gameos/light_pool_culling.h": {
    "pointer_key": 1
+  },
+  "GameOS/gameos/mover_hidden_keys.h": {
+   "pointer_to_int": 1
   },
   "GameOS/gameos/static_caster_set.h": {
    "pointer_key": 3
