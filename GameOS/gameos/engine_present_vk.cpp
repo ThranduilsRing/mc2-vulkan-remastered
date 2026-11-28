@@ -2066,6 +2066,15 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
     return true;
 }
 
+// Present resize runs after scene recording: until the next scene frame the shared scene colour is still the previous size.
+static bool sceneSizeMismatchesPresent(const EnginePresentVk::Impl& s) {
+    VkImageResource* scene = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+    if (!scene) return false;
+    const double scale = mc2::gate::get<"MC2_RENDER_SCALE">();
+    return scene->w != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgW * scale))) ||
+           scene->h != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgH * scale)));
+}
+
 // Arm the native composite against the present owner's actual image readiness.
 bool EnginePresentVk::beginNativeComposite() {
     ++health_.native_composite_requests;
@@ -2106,9 +2115,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
         return false;
     // Present resize runs after scene recording. Defer this transition frame
     // rather than recording with a framebuffer/AA target of the previous size.
-    const double scale = mc2::gate::get<"MC2_RENDER_SCALE">();
-    if (scene->w != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgW * scale))) ||
-        scene->h != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgH * scale))))
+    if (sceneSizeMismatchesPresent(s))
         return false;
     if (!ensureCompositeObjects(s))
         return false;
@@ -2414,8 +2421,10 @@ bool EnginePresentVk::prewarmPipelines() {
     health_.composite_vk_frames = composites;
     // The load composite only primes driver work. After a resize the scene is still the previous size until the next scene frame, so the record
     // legitimately declines then; that must not fail the resize (it tore the whole present stack and every island down on each alt-tab).
-    if (recorded && !submitted) {
-        health_.fallback_reason = std::string("prewarm: load composite ") + "submit failed";
+    // Any other decline (slot wait, command-buffer begin, missing scene) is a real failure.
+    const bool sizeDeclined = !recorded && sceneSizeMismatchesPresent(s);
+    if (!sizeDeclined && !(recorded && submitted)) {
+        health_.fallback_reason = std::string("prewarm: load composite ") + (recorded ? "submit failed" : "record failed");
         plog("prewarmPipelines failed: load composite recorded=%d submitted=%d", static_cast<int>(recorded), static_cast<int>(submitted));
         return false;
     }

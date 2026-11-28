@@ -1259,8 +1259,13 @@ extern void gos_SetTerrainTintRock(float r, float g, float b);
 extern void gos_SetTerrainTintGrass(float r, float g, float b);
 extern void gos_SetTerrainTintDirt(float r, float g, float b);
 extern void gos_SetTerrainTintStrengthScale(float s);
+extern void gos_GetTerrainTintRock(float* r, float* g, float* b);
+extern void gos_GetTerrainTintGrass(float* r, float* g, float* b);
+extern void gos_GetTerrainTintDirt(float* r, float* g, float* b);
+extern float gos_GetTerrainTintStrengthScale();
 static void applyTerrainBiome(FitIniFile* mission) {
 	static bool tintsApplied = false;
+	static float savedTints[10] = {};   // rock, grass, dirt RGB and strength scale live before the first biome
 	g_terrainBiomeCliffAh.clear();
 	g_terrainBiomeCliffNra.clear();
 	g_terrainBiomeArid = false;
@@ -1277,13 +1282,20 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	}
 	if (path.empty()) {
 		if (tintsApplied) {
-			gos_SetTerrainTintRock(0.36f, 0.37f, 0.40f);
-			gos_SetTerrainTintGrass(0.35f, 0.42f, 0.25f);
-			gos_SetTerrainTintDirt(0.48f, 0.42f, 0.33f);
-			gos_SetTerrainTintStrengthScale(1.0f);
+			// Back to what was live before the first biome (material-lib or renderer defaults), not hardcoded stock.
+			gos_SetTerrainTintRock(savedTints[0], savedTints[1], savedTints[2]);
+			gos_SetTerrainTintGrass(savedTints[3], savedTints[4], savedTints[5]);
+			gos_SetTerrainTintDirt(savedTints[6], savedTints[7], savedTints[8]);
+			gos_SetTerrainTintStrengthScale(savedTints[9]);
 			tintsApplied = false;
 		}
 		return;
+	}
+	if (!tintsApplied) {
+		gos_GetTerrainTintRock(&savedTints[0], &savedTints[1], &savedTints[2]);
+		gos_GetTerrainTintGrass(&savedTints[3], &savedTints[4], &savedTints[5]);
+		gos_GetTerrainTintDirt(&savedTints[6], &savedTints[7], &savedTints[8]);
+		savedTints[9] = gos_GetTerrainTintStrengthScale();
 	}
 	auto num = [&](auto key, float fallback) { float v = fallback; biome.readIdFloat(key, v); return v; };
 	gos_SetTerrainTintRock(num("TintRockR", 0.36f), num("TintRockG", 0.37f), num("TintRockB", 0.40f));

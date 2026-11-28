@@ -620,7 +620,7 @@ class MechWarrior {
 		ABLModulePtr			brain;
 		BrainTaskQueue*         brainTaskQueue = nullptr;   // MC2_BRAIN_TASKQ: saved by the BRN1 section
 		MechBrainRuntime*       brainRuntime = nullptr;    // MC2_BRAIN_RUNTIME: saved by the BRN1 section
-		mc2::techbrain::UnitState techState;               // the TechBrain option's per-unit state (code/techbrain_layer.h); never saved
+		mc2::techbrain::UnitState techState;               // the TechBrain option's per-unit state (code/techbrain_layer.h); saved by the TBR1 section
 		int32_t                 warriorBrainHandle;
 		SymTableNodePtr			brainAlarmCallback[NUM_PILOT_ALARMS];
 		char					debugStrings[NUM_PILOT_DEBUG_STRINGS][MAXLEN_PILOT_DEBUG_STRING];
@@ -1198,7 +1198,7 @@ class MechWarrior {
 		void setBrainRuntimeMode (BrainRuntimeMode fitMode);
 
 		// BRAIN-RUNTIME-1B: direct access for mission loader (public accessor).
-		MechBrainRuntime* getBrainRuntime () { return brainRuntime; }
+		MechBrainRuntime* getBrainRuntime () { return brainRuntime; }   mc2::techbrain::UnitState& techStateRef () { return techState; }   // TBR1 save section
 		void techBrainThink ();   // TechBrain option: one decision step (code/techbrain_layer.cpp)
 		// Save v2 BRN1 (B2): the task queue, and its lazily created twin used when a restore needs it before the first brain tick.
 		BrainTaskQueue* getBrainTaskQueue () { return brainTaskQueue; }
