@@ -22,6 +22,14 @@
 using namespace mc2::rules;
 
 namespace {
+// Other cases in the binary publish rules and leave them published; a save then records the running mode. These cases
+// assert the unpublished (default) save, so each runs with the rules unpublished and restores them after.
+struct Unpublished {
+    bool was = g_published;
+    GameRules current = g_current;
+    Unpublished() { g_published = false; }
+    ~Unpublished() { g_current = current; g_published = was; }
+};
 // Writes `info` the way LogisticsData::save does (the General block opened by the caller, then the campaign info) and returns the file text.
 std::string saveToFile(LogisticsMissionInfo& info, const char* name) {
     const std::string path = std::string(name) + ".fit";
@@ -405,6 +413,7 @@ TEST_CASE("game rules: numeric rules are snapping sliders and the presets land o
 }
 
 TEST_CASE("game rules: AI persists in options and campaign saves") {
+    const Unpublished unpublished;
     GameRules smarter;
     loadCfgText(smarter, "l GameRulesAI = 1\n");
     CHECK(smarter.ai == 1);
@@ -543,6 +552,7 @@ TEST_CASE("game rules: GameRules{} is the frozen legacy stock baseline (change a
 }
 
 TEST_CASE("game rules: new-campaign defaults, legacy add-on migration and the add-on exclusions") {
+    const Unpublished unpublished;
     // newCampaignDefaults differs in Mods only (AI stays Stock): old saves, an absent key and networked games stay on stock.
     auto stock = newCampaignDefaults();
     CHECK(stock.ai == 0);

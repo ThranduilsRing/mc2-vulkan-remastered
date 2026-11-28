@@ -17,6 +17,10 @@ WRITE = re.compile(r"(?:\.|->)\s*(?:localShapeToWorld|shapeToWorld|worldToShape)
                    r"(?:memcpy|memmove|copy)\s*\(\s*&?[\w\.\->\[\]]*(?:localShapeToWorld|shapeToWorld|worldToShape)")
 
 
+# &rec->shapeToWorld[0][0] hands out a read pointer (the imported-selection bounds visitor); it assigns nothing.
+ADDRESS_OF = re.compile(r"&\s*[\w\.\->()\[\]]*(?:shapeToWorld|worldToShape)\s*\[0\]\[0\]")
+
+
 def sources():
     for sub in ("mclib", "code", "GameOS"):
         for d, dirs, files in os.walk(os.path.join(ROOT, sub)):
@@ -35,7 +39,7 @@ def test_only_known_writers_touch_shape_matrices():
         with open(path, encoding="utf-8", errors="replace") as fh:
             for n, line in enumerate(fh, 1):
                 code = line.split("//", 1)[0]
-                if WRITE.search(code):
+                if WRITE.search(code) and not ADDRESS_OF.search(code):
                     offenders.append(f"{rel}:{n}: {line.strip()}")
     # gosfx/mlr use unrelated structs with the same member names and are skipped by directory.
     assert not offenders, "new writer of TG_ShapeRec shape matrices; keep the walk-key invariant:\n" + "\n".join(offenders)
