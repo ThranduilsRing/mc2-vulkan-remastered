@@ -43,7 +43,8 @@ def test_commented_floor_does_not_create_a_second_pin():
 
 def test_terrain_contact_distance_uses_one_coordinate_frame():
     source = (ROOT / 'shaders/vulkan/terrain_tier1.frag').read_text()
-    assert 'distance(v_worldPos,mc2ToRender(uT.cameraPosMC2.xyz))<1536.0' in source
+    # The 1536 contact range went with the RT prop-shadow camera range (d3b669502); the frame rule stays.
+    assert 'mc2ToRender(uT.cameraPosMC2.xyz)' in source
     assert 'distance(v_worldPos,uT.cameraPosMC2.xyz)' not in source
 
 

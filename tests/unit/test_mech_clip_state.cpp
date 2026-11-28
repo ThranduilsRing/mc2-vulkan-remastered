@@ -7,7 +7,7 @@
 #include "doctest.h"
 #include "mech_clip_state.h"
 #include "mech_grounding.h"
-#include "mw5_contact_passes.h"
+#include "mech_contact_passes.h"
 #include <chrono>
 #include "foot_grounding.h"
 #include "mech_model_delta.h"

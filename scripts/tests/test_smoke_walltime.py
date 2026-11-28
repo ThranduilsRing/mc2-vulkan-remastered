@@ -6,7 +6,7 @@ def test_pdb_grace_only_between_missions():
     import ast
     from pathlib import Path
     tree = ast.parse((Path(__file__).parents[1] / "run_smoke.py").read_text(encoding="utf-8"))
-    loop = next(n for n in ast.walk(tree) if isinstance(n, ast.For) and ast.unparse(n.iter) == "selected")
+    loop = next(n for n in ast.walk(tree) if isinstance(n, ast.For) and ast.unparse(n.iter) == "enumerate(selected)")
     grace = ast.Module(body=[loop.body[-1]], type_ignores=[])
     selected = [object(), object()]
     sleeps = []
