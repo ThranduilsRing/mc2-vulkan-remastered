@@ -735,7 +735,7 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 			view.mode = Mode::Full;
 			view.barColor = color;
 			view.barStatus = getTotalEffectiveness();
-			view.nameId = descID;
+			view.nameId = displayDescID;
 		}
 		else if ((cStat == CONTACT_SENSOR_QUALITY_1) || (cStat == CONTACT_SENSOR_QUALITY_2))
 		{
@@ -744,12 +744,12 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 		else if (cStat == CONTACT_SENSOR_QUALITY_3)
 		{
 			view.mode = Mode::SensorText;
-			view.nameId = mc2::hoverNameId(cStat, tonnage, descID);
+			view.nameId = mc2::hoverNameId(cStat, tonnage, displayDescID);
 		}
 		else if (cStat == CONTACT_SENSOR_QUALITY_4)
 		{
 			view.mode = Mode::SensorText;
-			view.nameId = mc2::hoverNameId(cStat, tonnage, descID);
+			view.nameId = mc2::hoverNameId(cStat, tonnage, displayDescID);
 		}
 	}
 	else if (isOnGui)
@@ -771,7 +771,7 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 		view.mode = Mode::Own;
 		view.barColor = color;
 		view.barStatus = getTotalEffectiveness();
-		view.nameId = descID;
+		view.nameId = displayDescID;
 		if (attackRange == FIRERANGE_CURRENT && !isDisabled())
 			view.flags |= mc2::render_view::FireIcon;
 	}

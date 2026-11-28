@@ -14,7 +14,7 @@ HSTRRES gosResourceHandle = nullptr;
 namespace {
 
 // Runtime IDs above any string-table ID: id - kSlotBase indexes the names.
-constexpr unsigned int kSlotBase = 0x7F000000u;
+constexpr unsigned int kSlotBase = mc2::names::kRuntimeNameBase;
 std::deque<std::string>& slotNames() { static std::deque<std::string> v; return v; }
 
 void report(mc2::czstring event, unsigned int id, size_t length, int capacity, size_t copied)
@@ -88,6 +88,14 @@ std::string mc2::names::resource(long id)
 {
     const std::string text = cLoadString(static_cast<unsigned int>(id), 1024);
     return mc2::names::usable(text) ? text : std::string();
+}
+
+int mc2::names::displaySlot(int savedSlot, std::string_view name)
+{
+    if (savedSlot < 0)
+        return savedSlot;
+    const int slot = isRuntimeNameId(savedSlot) ? 0 : savedSlot;
+    return slotOrFallback(slot, resolve(resource(slot), name, "", ""));
 }
 
 int mc2::names::slotOrFallback(int slot, std::string_view fallback)
