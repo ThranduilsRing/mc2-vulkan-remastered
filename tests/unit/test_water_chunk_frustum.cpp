@@ -22,12 +22,19 @@ bool triangleVisible(const glm::vec4& a, const glm::vec4& b, const glm::vec4& c)
 glm::mat4 camera(const glm::vec3& eye, const glm::vec3& at) {
     return glm::perspective(glm::radians(40.0f), 16.0f / 9.0f, 1.0f, 8000.0f) * glm::lookAt(eye, at, glm::vec3(0, 0, 1));
 }
+// The rule before 0327316de: wholly outside one common plane, with no special case for a box that crosses the eye plane.
+bool oldBoxOutside(const float* m, float minX, float minY, float maxX, float maxY, float elevation, float amplitude) {
+    uint32_t outside = 31;
+    for (uint32_t i = 0; i < 8; ++i)
+        outside &= wf::outsideMask(m, (i & 1) ? maxX : minX, (i & 2) ? maxY : minY, elevation + ((i & 4) ? amplitude : -amplitude));
+    return outside != 0;
+}
 }  // namespace
 
 TEST_CASE("water chunk frustum: whenever the cull admits a quad, the box test of a box containing it does not reject it") {
     std::mt19937 rng(12345);
     std::uniform_real_distribution<float> unit(-1.0f, 1.0f);
-    int admitted = 0;
+    int admitted = 0, oldWrong = 0;
     for (int trial = 0; trial < 3000; ++trial) {
         const glm::vec3 eye(unit(rng) * 2000, unit(rng) * 2000, 200 + 400 * (unit(rng) + 1));
         const glm::vec3 at(unit(rng) * 1500, unit(rng) * 1500, 0);
@@ -48,8 +55,10 @@ TEST_CASE("water chunk frustum: whenever the cull admits a quad, the box test of
         if (!gpu) continue;
         ++admitted;
         CHECK_FALSE(wf::boxOutside(glm::value_ptr(m), lo[0], lo[1], hi[0], hi[1], elevation, amplitude));
+        oldWrong += oldBoxOutside(glm::value_ptr(m), lo[0], lo[1], hi[0], hi[1], elevation, amplitude);
     }
     CHECK(admitted > 200);
+    CHECK(oldWrong > 0);   // the sweep reaches boxes the old rule wrongly rejected, so it fails if the eye-plane rule is lost
 }
 
 TEST_CASE("water chunk frustum: behind the camera is outside, across the near plane is not") {
@@ -58,6 +67,10 @@ TEST_CASE("water chunk frustum: behind the camera is outside, across the near pl
     CHECK_FALSE(wf::boxOutside(glm::value_ptr(m), -50, -300, 50, 300, 0, 2));  // straddles the eye plane
     CHECK_FALSE(wf::boxOutside(glm::value_ptr(m), -20, 300, 20, 360, 0, 2));   // straight ahead
     CHECK(wf::boxOutside(glm::value_ptr(m), 5000, 300, 5100, 360, 0, 2));      // far off to the side
+    // Off to the right and straddling the eye plane: every corner is right of its own w, but the corners behind the eye
+    // have a flipped sign, so the old common-plane rule rejected a box the GPU cull admits.
+    CHECK(oldBoxOutside(glm::value_ptr(m), 300, -50, 400, 50, 0, 2));
+    CHECK_FALSE(wf::boxOutside(glm::value_ptr(m), 300, -50, 400, 50, 0, 2));
 }
 
 TEST_CASE("water cull: a triangle crossing the camera plane is admitted, one wholly behind is not") {
