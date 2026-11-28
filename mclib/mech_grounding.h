@@ -232,7 +232,8 @@ inline float adoptionPhase(const PlantTrack& track, const std::array<glm::vec3, 
             const glm::vec2 delta(track.feet[f][side].x - feet[side].x, track.feet[f][side].z - feet[side].z);
             cost += down == resting[side] ? glm::length(delta) : std::max(step, 1e-3f);
         }
-        if (cost < best) { best = cost; phase = (f + 0.5f) / n; }
+        const bool cheaper = cost < best;
+        if (cheaper) { best = cost; phase = (f + 0.5f) / n; }
     }
     return phase;
 }
