@@ -1252,6 +1252,7 @@ void Terrain::initColorMapLoad() {
 // TERRAIN-BIOME: a mission names its look in its <mission>.biome.fit ([TerrainMaterials] st Biome = "desert"); the set
 // data/biomes/<set>.fit ([TerrainBiome]) carries the per-layer palette tints and the cliff rock texture pair. A mission without a
 // set (or with a missing one) renders the base game look, and the stock tints come back when a biome mission is left.
+bool g_terrainBiomeDetail2k = false;   // the set's rock pair is 2048: the pad/road layers of the detail array are the 2K cooks too
 bool g_terrainBiomeArid = false;   // the set asks for the arid cliff/talus/ripple shader material (concreteDetail bit 4)
 std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // empty = the stock cliff rock; read by the terrain island's detail import
 extern void gos_SetTerrainTintRock(float r, float g, float b);
@@ -1263,6 +1264,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	g_terrainBiomeCliffAh.clear();
 	g_terrainBiomeCliffNra.clear();
 	g_terrainBiomeArid = false;
+	g_terrainBiomeDetail2k = false;
 	char set[64] = {};
 	FitIniFile biome;
 	std::string path;
@@ -1290,6 +1292,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 	gos_SetTerrainTintStrengthScale(num("TintStrengthScale", 1.0f));
 	tintsApplied = true;
 	g_terrainBiomeArid = num("Arid", 0.0f) > 0.5f;
+	g_terrainBiomeDetail2k = num("DetailSize", 1024.0f) >= 2048.0f;
 	char ah[256] = {}, nra[256] = {};
 	if (biome.readIdString("CliffAlbedo", ah, sizeof(ah)) == NO_ERR && biome.readIdString("CliffNra", nra, sizeof(nra)) == NO_ERR) {
 		g_terrainBiomeCliffAh = ah;

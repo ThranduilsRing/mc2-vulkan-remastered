@@ -492,7 +492,8 @@ GAME_DATA_PAYLOAD = [
     "data/art/gui/mcl_mn_4.tga",
     "data/terrain_materials.json",
     "data/missions/mc2_13.biome.fit",
-    "data/biomes/desert.fit",                         # TERRAIN-BIOME sets and the missions that name them
+    "data/biomes/desert.fit",
+    "data/biomes/moon.fit",                         # TERRAIN-BIOME sets and the missions that name them
     *[f"data/missions/{m}.biome.fit" for m in ("mc2_01", "mc2_09", "mc2_14", "mc2_24", "mc2_m03", "mc2_m08", "mc2_m10")],
     "data/visual_tuning.json",
     "data/missions/mc2_03.beauty/tree_decorations.json",
@@ -548,6 +549,10 @@ TERRAIN_LAYER_PAYLOAD = [
     "data/terrain_layers/cliff_rock_nra.ktx2",
     "data/terrain_layers/cliff_rock_sandstone_ah.ktx2",   # TERRAIN-BIOME desert cliff (cook_cliff_rock.py --sets sandstone, procedural)
     "data/terrain_layers/cliff_rock_sandstone_nra.ktx2",
+    "data/terrain_layers/cliff_rock_moon_ah.ktx2",         # TERRAIN-BIOME moon crater rock, 2048 (cook_cliff_rock.py --sets moon)
+    "data/terrain_layers/cliff_rock_moon_nra.ktx2",
+    "data/terrain_layers/concrete_detail_pad_2k.ktx2",    # the 2K pad/road layers the moon array stacks with it (cook_concrete_detail.py --size 2048)
+    "data/terrain_layers/concrete_detail_road_2k.ktx2",
     "data/terrain_layers/grass_turf_normal.ktx2",     # GRASS-GROUND-NORMAL (cook_grass_turf.py), detail-normal layer 1
     "data/terrain_layers/dirt_sand_normal.ktx2",       # TERRAIN-NORMAL-UNIFORM (cook_dirt_sand.py), detail-normal layer 2
     "data/terrain_layers/forest_floor_normal.ktx2",    # TERRAIN-NORMAL-UNIFORM (cook_forest_floor.py), optional detail-normal layer 6
@@ -572,8 +577,12 @@ def cook_failed(msg):
 def ensure_concrete_detail(src_root, cooker=subprocess.run):
     """Cook data/terrain_layers/concrete_detail_{pad,road}.ktx2 when missing (soft: the engine fail-softs without them)."""
     out = os.path.join(src_root, "data", "terrain_layers")
-    if all(os.path.isfile(os.path.join(src_root, r)) for r in TERRAIN_LAYER_PAYLOAD if "concrete_detail" in r):
-        return
+    for two_k in (False, True):
+        if not all(os.path.isfile(os.path.join(src_root, r)) for r in TERRAIN_LAYER_PAYLOAD if "concrete_detail" in r and ("_2k" in r) == two_k):
+            cook_concrete_detail(src_root, out, two_k, cooker)
+
+
+def cook_concrete_detail(src_root, out, two_k, cooker):
     if not os.path.isdir(CONCRETE_DETAIL_SRC):
         log(f"[DEPLOY] WARN: concrete detail KTX2s absent and no cook source at {CONCRETE_DETAIL_SRC}: "
             "concrete/road detail will be missing from this install")
@@ -581,7 +590,7 @@ def ensure_concrete_detail(src_root, cooker=subprocess.run):
     os.makedirs(out, exist_ok=True)
     log("concrete detail KTX2s absent: cooking them (about 15 s)")
     try:
-        r = cooker([sys.executable, os.path.join(src_root, CONCRETE_DETAIL_COOK), "--src", CONCRETE_DETAIL_SRC, "--out", out],
+        r = cooker([sys.executable, os.path.join(src_root, CONCRETE_DETAIL_COOK), "--src", CONCRETE_DETAIL_SRC, "--out", out, *(["--size", "2048"] if two_k else [])],
                    capture_output=True, text=True, timeout=300, env=dict(os.environ, OMP_NUM_THREADS="1"), **console_child.child_kwargs(redirected=True))
     except subprocess.TimeoutExpired:
         cook_failed("concrete detail cook timed out after 300 s")
@@ -609,7 +618,7 @@ def ensure_cliff_rock(src_root, cooker=subprocess.run):
     log("cliff rock KTX2s absent: cooking them")
     try:
         r = cooker([sys.executable, os.path.join(src_root, CLIFF_ROCK_COOK), "--src", CLIFF_ROCK_SRC, "--out", out,
-                    "--sets", CLIFF_ROCK_SET + "," + CLIFF_ROCK_PROCEDURAL if have_src else CLIFF_ROCK_PROCEDURAL,
+                    "--sets", CLIFF_ROCK_SET + ",moon," + CLIFF_ROCK_PROCEDURAL if have_src else CLIFF_ROCK_PROCEDURAL,
                     *(["--select", CLIFF_ROCK_SET] if have_src else [])],
                    capture_output=True, text=True, timeout=300, env=dict(os.environ, OMP_NUM_THREADS="1"), **console_child.child_kwargs(redirected=True))
     except subprocess.TimeoutExpired:

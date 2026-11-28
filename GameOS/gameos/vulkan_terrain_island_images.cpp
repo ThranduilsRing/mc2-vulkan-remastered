@@ -27,6 +27,7 @@
 #include "../../code/job_system.h"
 #include "../../3rdparty/glm/glm/gtc/packing.hpp"
 
+extern bool g_terrainBiomeDetail2k;   // mclib/terrain_init.cpp: the biome's rock pair is 2048, so pad/road load their 2K cooks
 extern std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // mclib/terrain_init.cpp: the mission biome's cliff rock pair ("" = stock)
 
 // The field store names the atlas format with its own constants (its header stays free of the decoder); they are the same VkFormat numbers.
@@ -850,7 +851,9 @@ void import_concrete_detail(TerrainIsland* s) {
     if (s->concreteDetailTried) return;
     s->concreteDetailTried = true;                       // one attempt per rock set; a missing sidecar is the base game look
     s->concreteDetailRockKey = biomeRock;
-    static const char* const kFiles[2] = {"data/terrain_layers/concrete_detail_pad.ktx2", "data/terrain_layers/concrete_detail_road.ktx2"};
+    static const char* const kFiles1k[2] = {"data/terrain_layers/concrete_detail_pad.ktx2", "data/terrain_layers/concrete_detail_road.ktx2"};
+    static const char* const kFiles2k[2] = {"data/terrain_layers/concrete_detail_pad_2k.ktx2", "data/terrain_layers/concrete_detail_road_2k.ktx2"};
+    const char* const* kFiles = g_terrainBiomeDetail2k && !biomeRock.empty() ? kFiles2k : kFiles1k;   // the array stacks equal sizes
     static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
     const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
                                  biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};

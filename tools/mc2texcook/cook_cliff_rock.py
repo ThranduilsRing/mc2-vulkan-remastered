@@ -11,6 +11,7 @@ Sets (all CC0, sources and licences in tools/mc2texcook/cliff_rock_provenance.js
   marble    Poly Haven marble_cliff_01 (2k glTF: diff, nor_gl, arm) + marble_cliff_01_disp_4k.png
   riverbed  Poly Haven dry_riverbed_rock (2k: diff, nor_gl exr, rough exr, disp)
   rocks05   Poly Haven rocks_ground_05 (4k: diff, nor_gl exr, rough, disp)
+  moon      Poly Haven rocks_ground_06 (2k: diff, nor_gl exr, rough, disp), cooked at 2048 (SET_SIZE): the moon biome's crater rock
   sandstone procedural layered strata (no source files, nothing to license): the desert biome's cliff face
 
 Usage: py -3 tools/mc2texcook/cook_cliff_rock.py --src C:/Users/Joe/Downloads/GameAsset/Terrain --out data/terrain_layers --select marble
@@ -37,9 +38,14 @@ SETS = {
                                                 "arm": "textures/marble_cliff_01_arm_2k.jpg", "disp@": "marble_cliff_01_disp_4k.png"}),
     "riverbed": ("dry_riverbed_rock_2k.blend.zip", {"diff": "textures/dry_riverbed_rock_diff_2k.jpg", "nor": "textures/dry_riverbed_rock_nor_gl_2k.exr",
                                                     "rough": "textures/dry_riverbed_rock_rough_2k.exr", "disp": "textures/dry_riverbed_rock_disp_2k.png"}),
+    "moon": ("rocks_ground_06_2k.blend.zip", {"diff": "textures/rocks_ground_06_diff_2k.jpg", "nor": "textures/rocks_ground_06_nor_gl_2k.exr",
+                                              "rough": "textures/rocks_ground_06_rough_2k.jpg", "disp": "textures/rocks_ground_06_disp_2k.png"}),
     "rocks05": ("rocks_ground_05_4k.blend.zip", {"diff": "textures/rocks_ground_05_diff_4k.jpg", "nor": "textures/rocks_ground_05_nor_gl_4k.exr",
                                                  "rough": "textures/rocks_ground_05_rough_4k.jpg", "disp": "textures/rocks_ground_05_disp_4k.png"}),
 }
+
+
+SET_SIZE = {"moon": 2048}   # per-set texel size; every other set stays 1024 (the concrete detail array stacks equal sizes)
 
 
 def decode(data, name):
@@ -166,7 +172,9 @@ def main():
     ap.add_argument("--ktx-exe", default=KTX)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    global SIZE
     for name in [s for s in a.sets.split(",") if s]:
+        SIZE = SET_SIZE.get(name, 1024)
         ah, nra = cook_set(load_set(a.src, name))
         targets = [("cliff_rock_%s_ah.ktx2" % name, ah), ("cliff_rock_%s_nra.ktx2" % name, nra)]
         if name == a.select:
