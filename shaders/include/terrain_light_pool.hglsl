@@ -86,7 +86,10 @@ vec3 tlp_terrainPoolLight(vec3 wp, int numPoolLights,
         if (normalActive) {
             float lightFloor = max(0.2 * len, 1e-6);
             float macroLight = max(-dot(macroNormal, vtl), lightFloor);
-            plCol *= clamp(max(-dot(surfaceNormal, vtl), lightFloor) / macroLight, 0.5, 1.5);
+            // The detail normal's horizontal part scales with distance from the lamp and always tilts toward or away
+            // from it, so the full ratio draws the normal map as concentric swirls around every lamp. Keep the relief
+            // at 35% of its swing (owner option: raise toward 1.0 for more relief, with the swirl).
+            plCol *= 1.0 + 0.35 * (clamp(max(-dot(surfaceNormal, vtl), lightFloor) / macroLight, 0.5, 1.5) - 1.0);
         }
         if (mover) {
             // Mover-attached light (producer pad flag): dim vs buildings.
