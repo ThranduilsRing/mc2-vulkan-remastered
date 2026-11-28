@@ -443,6 +443,31 @@ TEST_CASE("imported grounding: soles contact, reverse knees and torso motion sur
     CHECK(glm::length(glm::vec3(repeated[2][3] - repeated[0][3])) <= reach);
 }
 
+TEST_CASE("imported grounding: a locked foot out of reach over a dip hands over to the authored ankle, not a drag") {
+    mc2ground::Rig rig;
+    std::vector<glm::mat4> pose(6, glm::mat4(1));
+    for (int side = 0; side < 2; ++side) {
+        auto& leg = rig.legs[side];
+        leg.thigh = side * 3; leg.calf = side * 3 + 1; leg.foot = side * 3 + 2;
+        pose[leg.thigh][3] = glm::vec4(side ? .3f : -.3f, 2, 0, 1);
+        pose[leg.calf][3] = glm::vec4(side ? .3f : -.3f, 1, -.1f, 1);
+        pose[leg.foot][3] = glm::vec4(side ? .3f : -.3f, .1f, 0, 1);
+        leg.sole.push_back({leg.foot, {0, -.1f, 0}});
+    }
+    const float lift[2] = {-.9f, 0};   // the left foot's ground is a dip below the root's
+    float lastError = 0;
+    // The locked target slides back behind the hip: the foot's distance to it may grow only smoothly, never jump
+    for (float back = 0.0f; back <= 1.0f; back += .02f) {
+        std::array<glm::vec3, 2> targets{glm::vec3(-.3f, .1f, -back), glm::vec3(.3f, .1f, 0)};
+        auto locked = pose;
+        mc2ground::solve(rig, locked, lift, &targets);
+        const float error = glm::length(glm::vec3(locked[2][3]) - targets[0] - glm::vec3(0, lift[0], 0));
+        if (back > 0) CHECK(std::abs(error - lastError) < .06f);
+        lastError = error;
+        if (back > .9f) CHECK(std::abs(locked[2][3][2]) < .45f);   // handed over: near the authored ankle (z 0), not at the target
+    }
+}
+
 TEST_CASE("imported grounding: a toe-down swing foot keeps its sole height and knee side") {
     mc2ground::Rig rig;
     std::vector<glm::mat4> pose(6, glm::mat4(1));
@@ -970,6 +995,7 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
         return a.path().stem() == "mw5_kitfox" && b.path().stem() != "mw5_kitfox";
     });
     for (const auto& asset : assets) {
+        if (const char* only = std::getenv("MW5_TEST_ONLY")) if (asset.path().stem() != only) continue;
         auto package = asset.path(); package.replace_extension(".package.json");
         std::ifstream input(package); nlohmann::json pkg; input >> pkg;
         const float height = mc2mechscale::targetHeight(pkg.at("chassisId").get<std::string>());
@@ -1092,7 +1118,9 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             const auto plants = mc2ground::buildPlants(rig, poses, curve.distance, gesture == kGestureReverse, refine);
             if (!refine) CHECK(curve.distance == packageDistance);
             REQUIRE_FALSE(plants.feet.empty());
-            float time = 0, world = 0, peak = 0, maxVelocity = 0, reachError = 0;
+            if (std::getenv("MW5_TEST_DUMP")) for (size_t f = 0; f < plants.feet.size(); ++f)
+                std::printf("PLANT %s f=%zu dist=%.3f cL=%d cR=%d turn=%.3f L=%.3f,%.3f,%.3f R=%.3f,%.3f,%.3f\n", choice.clip, f, curve.distance[f], int(plants.contact[f][0]), int(plants.contact[f][1]), plants.turn[f], plants.feet[f][0].x, plants.feet[f][0].y, plants.feet[f][0].z, plants.feet[f][1].x, plants.feet[f][1].y, plants.feet[f][1].z);
+            float time = 0, world = 0, peak = 0, maxVelocity = 0, reachError = 0, anyMiss = 0;
             double solveSeconds = 0;
             std::array<double, 600> solveSamples{};
             float drift[2] = {}, previousWorld[2][2] = {}, pop = 0;
@@ -1115,6 +1143,7 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                     const auto ankle = glm::vec3(pose[rig.legs[k].foot][3]);
                     const float x = ankle.x * scale, z = ankle.z * scale + world;
                     const bool contact = plants.contact[frame][k] && plants.contact[(frame + 1) % plants.feet.size()][k];
+                    anyMiss = std::max(anyMiss, glm::length(ankle - targets[k]) * scale / mc2mechscale::worldUnitsPerMetre);
                     if (contact) {
                         const glm::vec2 error(ankle.x - targets[k].x, ankle.z - targets[k].z);
                         reachError = std::max(reachError, glm::length(error) * scale / mc2mechscale::worldUnitsPerMetre);
@@ -1180,8 +1209,8 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
                 std::printf("%s_RATE %s %s stance_cm=%.3f rate=%.3f cadence_hz=%.3f authored_rate=%.2f\n", family.c_str(), asset.path().stem().string().c_str(),
                     choice.clip, worst * 100, rate, cadence, cadence * curve.duration);
             }
-            std::printf("%s_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f pop_cm=%.1f\n",
-                family.c_str(), asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100, pop * 100);
+            std::printf("%s_CONTACT %s %s stance_cm=%.3f peak_cm_s=%.3f contact_frames=%d speed=%.3f reach_cm=%.3f pop_cm=%.1f miss_any_cm=%.1f\n",
+                family.c_str(), asset.path().stem().string().c_str(), choice.clip, peak * 100, maxVelocity * 100, contactFrames, speed, reachError * 100, pop * 100, anyMiss * 100);
             const char* reason = !contactFrames ? "NO_MEASURABLE_CONTACT" : peak < .02f ? "PASS" :
                 reachError > .0001f ? "REACH_CLAMP_RESIDUAL" : "PHASE_INTERPOLATION_DRIFT";
             // Keep the mean receipt, but use the median for the cost assertion:
@@ -1197,7 +1226,7 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
         }
         ++chassis;
     }
-    CHECK(chassis >= 48);
+    CHECK(chassis >= (std::getenv("MW5_TEST_ONLY") ? 1 : 48));
 }
 
 TEST_CASE("clip state: BT2018 planted stride bone oracle") {
