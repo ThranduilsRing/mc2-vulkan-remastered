@@ -1456,6 +1456,20 @@ l CompletedMissions = 0
 
 [AdditionalPurchaseFiles]
 
+[GameRules]
+l DropLimitMode = 0
+b DropWeightPurchase = FALSE
+l DropWeightStep = 5
+l Heat = 1
+l AmmoExplosions = 1
+l CalledShots = 1
+l PilotSkillWeight = 100
+l Salvage = 1
+l CBillMultiplier = 100
+b PurchaseVehicles = FALSE
+l AI = 0
+l WeaponSupply = 0
+
 [Pilot0]
 st FileName = "pmwbubba"
 l Rank = 2
