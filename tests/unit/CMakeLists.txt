@@ -804,6 +804,9 @@ mc2_height_slice(imported_matrix mclib/assimp_importer.cpp "inline aiMatrix4x4 r
 mc2_height_slice(imported_los code/mover_combat.cpp "    float height = 15.0f;" "long Mover::clearWeaponFireChunks")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_node.inc" CONTENT "${imported_matrix}${imported_node}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_los.inc" CONTENT "glm::vec3 Mover::getLOSPosition() {\n${imported_los}")
+mc2_height_slice(imported_sample mclib/assimp_importer.cpp "bool sampleActorClip(" "// Build the GPU per-bone MODEL delta")
+mc2_height_slice(imported_duration mclib/assimp_importer.cpp "std::optional<float> clipDurationSec(" "// 1C/P9: per-frame clip choice")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/imported_sample.inc" CONTENT "${imported_duration}${imported_sample}")
 set_source_files_properties(test_mech_clip_state.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_flat code/logisticsvariant_stats.cpp
     "int\tLogisticsVariant::getComponents( long& count, long* array )"
