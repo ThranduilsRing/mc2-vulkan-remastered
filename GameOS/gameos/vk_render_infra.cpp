@@ -317,6 +317,7 @@ bool admit(uint64_t bytes) {
     auto& s=state(); std::lock_guard lock(s.mutex);
     return RenderCore::gpuFits(s.budget,s.live,s.pending,bytes);
 }
+uint64_t physicalBudget() { auto& s=state(); std::lock_guard lock(s.mutex); return s.physicalBudget; }
 uint64_t deferredBytes() {
     auto& s=state(); std::lock_guard lock(s.mutex);
     return s.deferredBytes;

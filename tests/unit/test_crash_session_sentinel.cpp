@@ -55,3 +55,21 @@ TEST_CASE("last Vulkan state: fields default to none, a change reports true, an 
     CHECK(formatVkState(v) == "present=-1000001004 at acquire\nalloc=VK_ERROR_OUT_OF_DEVICE_MEMORY (-2) sky.hdri bytes=1073741824\n"
                               "device=VK_ERROR_DEVICE_LOST latched\n");
 }
+
+TEST_CASE("vk record close: the filter path never waits on a held lock and still removes the file") {
+    std::mutex m;
+    std::atomic<bool> closed{false};
+    int removed = 0;
+    {
+        std::lock_guard<std::mutex> held(m);   // a faulting thread died holding it
+        closeVkRecord(m, closed, false, [&] { ++removed; });
+    }
+    CHECK(closed.load());
+    CHECK(removed == 1);
+    closed = false;
+    closeVkRecord(m, closed, true, [&] { ++removed; });   // normal path takes the lock and releases it
+    CHECK(closed.load());
+    CHECK(removed == 2);
+    CHECK(m.try_lock());
+    m.unlock();
+}

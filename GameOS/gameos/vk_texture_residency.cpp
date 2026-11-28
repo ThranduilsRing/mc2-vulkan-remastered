@@ -49,6 +49,7 @@ void attachUiImage(RenderCore::TextureHandle handle, std::shared_ptr<const Rende
 }
 
 VkImageView ResidentTextureRef::view() const { return owner_ ? owner_->view(handle_,arrayView_) : VK_NULL_HANDLE; }
+std::pair<uint32_t, uint32_t> ResidentTextureRef::extent() const { return owner_ ? owner_->extent(handle_) : std::pair<uint32_t, uint32_t>{0, 0}; }
 VkImage ResidentTextureRef::image() const { return owner_ ? owner_->image(handle_) : VK_NULL_HANDLE; }
 ResidentTextureRef::~ResidentTextureRef() { if (owner_) owner_->release(handle_); }
 ResidentTextureRef::ResidentTextureRef(ResidentTextureRef&& o) noexcept
@@ -195,7 +196,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     // arrays retain their layer count and all copies use the reduced base extent.
     const auto policy=RenderCore::gpuResidencyPolicy(mc2::options::current().shadowQuality);
     const auto maxEdge=std::min(floating?policy.terrainEdge:policy.textureEdge,deviceProps.limits.maxImageDimension2D);
-    if (w>maxEdge || h>maxEdge || static_cast<uint64_t>(expected)*2>policy.textureUpload || !infra::admit(static_cast<uint64_t>(expected)*2 + 128*1024)) {
+    if (w>maxEdge || h>maxEdge || static_cast<uint64_t>(expected)*2>RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()) || !infra::admit(static_cast<uint64_t>(expected)*2 + 128*1024)) {
         if (image.mipCount>1) {
             RenderCore::KtxImage reduced=image;
             const size_t skip=image.mipByteOffsets[1];
@@ -235,7 +236,7 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     OwnedBuffer staging;
     { ZoneScopedN("TextureResidency.Stage"); ZoneValue(static_cast<int64_t>(image.pixels.size()));
       if (!staging.createFilled(ctx_.allocator(),ctx_.device(),image.pixels.data(),image.pixels.size(),VK_BUFFER_USAGE_TRANSFER_SRC_BIT,vegetation ? "veg.stage.atlas" : "texture.service.staging")) return {}; }
-    auto resource=std::make_shared<Image>();
+    auto resource=std::make_shared<Image>(); resource->width=w; resource->height=h;
     { ZoneScopedN("TextureResidency.CreateImage"); if (arrayView) {
         VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO}; ci.imageType=VK_IMAGE_TYPE_2D; ci.format=VkFormat(image.vkFormat);
         ci.extent={w,h,1}; ci.mipLevels=static_cast<uint32_t>(image.mipCount); ci.arrayLayers=layers; ci.samples=VK_SAMPLE_COUNT_1_BIT;
@@ -483,6 +484,13 @@ VkImageView TextureResidency::view(RenderCore::TextureHandle handle, bool arrayV
     if (it!=residents_.end()) { const auto& [raw,found]=*it; resident=&found; }
     if (resident && resident->image && service_.isLive(handle)) return resident->image->view.get();
     return (arrayView || (resident && resident->arrayView)) ? arrayPlaceholder_->view.get() : placeholder_->view.get();
+}
+std::pair<uint32_t, uint32_t> TextureResidency::extent(RenderCore::TextureHandle handle) const {
+    const auto it=residents_.find(handle.raw());
+    if (it==residents_.end()) return {0,0};
+    const auto& [raw,resident]=*it;
+    if (!resident.image || !service_.isLive(handle)) return {0,0};
+    return {resident.image->width,resident.image->height};
 }
 VkImage TextureResidency::image(RenderCore::TextureHandle handle) const {
     const auto it=residents_.find(handle.raw());

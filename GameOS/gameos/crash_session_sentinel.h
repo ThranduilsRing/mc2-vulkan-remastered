@@ -2,8 +2,10 @@
 // Session sentinel: a file the game writes when its frame loop starts and deletes when the loop ends or a crash bundle is written.
 // A sentinel left behind by a process that is gone means the session died with no handler running (external kill, a stack overflow
 // that faulted inside the filter, a fast-fail): the next launch turns it into a crash record, so no exit is silent.
+#include <atomic>
 #include <charconv>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,6 +69,16 @@ inline bool setVkState(VkLastState& v, std::string_view key, std::string_view va
     if (!field || *field == value) return false;
     field->assign(value);
     return true;
+}
+
+// Ends the .vk record when the session is over. The crash filter must neither wait on a lock a faulting thread may hold nor allocate:
+// on that path (mayBlock=false) the closed flag is set without the lock and the file is removed whether or not the lock was won.
+template <typename RemoveFile>
+void closeVkRecord(std::mutex& m, std::atomic<bool>& closed, bool mayBlock, RemoveFile removeFile) {
+    std::unique_lock<std::mutex> lock(m, std::defer_lock);
+    if (mayBlock) lock.lock(); else lock.try_lock();
+    closed.store(true);
+    removeFile();
 }
 
 }  // namespace mc2::crash
