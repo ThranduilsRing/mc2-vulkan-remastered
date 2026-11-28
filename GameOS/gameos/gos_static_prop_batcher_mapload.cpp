@@ -503,6 +503,22 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
             mc2::fmt::print_err("[TREE_LOD] error: lod {} has no switch distance ({}); chain ends before it\n", mc2::fmt::as_i32(k), (distances[k]));
     }
     s_lodEvaluated.remember(base, resolved);
+    // Tree chains switch where the finer level would exceed one triangle per covered pixel (silhouette = LOD0 box side).
+    std::array<float, kMaxPropLods> budgeted{};
+    for (int k = 0; k < count; ++k) budgeted[k] = distances[k];
+    if (tree) {
+        std::array<uint64_t, kMaxPropLods> tris{};
+        for (int k = 0; k < count; ++k)
+            for (long i = 0, n = shapes[k] ? shapes[k]->GetNumShapes() : 0; i < n; ++i)
+                if (TG_TypeNodePtr node = shapes[k]->GetTypeNode(i); node && node->GetNodeType() == SHAPE_NODE)
+                    tris[k] += static_cast<TG_TypeShape*>(node)->GetNumTypeTriangles();
+        const auto& lo = shapes[0]->minBox; const auto& hi = shapes[0]->maxBox;
+        const float side = (std::max)(hi.x - lo.x, hi.z - lo.z), area = side * (hi.y - lo.y);
+        propLodApplyTriangleBudget(std::span<float>(budgeted.data(), count), std::span<const uint64_t>(tris.data(), count), area);
+        mc2::fmt::print_err("[TREE_LOD] budget area={} tris={} {} {} {} {} dist={} {} {} {}\n", area, mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]),
+            mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]), budgeted[1], budgeted[2], budgeted[3], budgeted[4]);
+    }
+    distances = std::span<const float>(budgeted.data(), count);
     for (size_t n = 0; n < base.size(); ++n) {
         if (base[n] == 0xFFFFFFFFu || s_lodGroups.count(base[n])) continue;
         PropLodGroup g{}; g.count = 1; g.tree = tree;
@@ -522,7 +538,9 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
         if (g.count > 1) {
             s_lodGroups.emplace(base[n], g);
             for (int k = 0; k < g.count; ++k) ++s_lodTargetUses[g.target[k]];
-            for (int k = 0; k < g.count; ++k) s_lodMembers[g.target[k]] = PropLodMember{g.target[g.count - 1], static_cast<uint8_t>(k)};
+            const int shadowTier = tree ? (std::min)(2, g.count - 1) : 0;
+            for (int k = 0; k < g.count; ++k)
+                s_lodMembers[g.target[k]] = PropLodMember{g.target[g.count - 1], static_cast<uint8_t>(k), g.target[(std::max)(k, shadowTier)]};
             mc2::fmt::print_err("[{}] group base={} lods={} d1={} d2={} d3={} d4={} box_y={}..{}\n", tag, mc2::fmt::as_u32(base[n]), mc2::fmt::as_i32(g.count),
                 (g.dist[1]), (g.dist[2]), (g.dist[3]), (g.dist[4]), shapes[0]->minBox.y, shapes[0]->maxBox.y);
         }

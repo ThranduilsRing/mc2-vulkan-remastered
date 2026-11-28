@@ -296,8 +296,9 @@ inline constexpr int kMaxPropLods = 5;   // LOD0-3 + far proxy for override tree
 struct PropLodGroup { uint32_t target[kMaxPropLods]; float dist[kMaxPropLods]; int count; bool tree; };
 extern std::unordered_map<uint32_t, PropLodGroup> s_lodGroups;
 extern std::unordered_map<uint32_t, unsigned> s_lodTargetUses;
-// Every type of a registered tree LOD chain (base included) -> its tier and the chain's far tier type.
-struct PropLodMember { uint32_t farType; uint8_t tier; };
+// Every type of a registered tree LOD chain (base included) -> its tier, the chain's far tier type and the type that casts its
+// shadows and RT hits (a tree chain's LOD2: the silhouette at shadow-map resolution, without LOD0's millions of triangles).
+struct PropLodMember { uint32_t farType; uint8_t tier; uint32_t shadowType; };
 extern std::unordered_map<uint32_t, PropLodMember> s_lodMembers;
 extern PropLodStateMap                            s_lodState;   // per-instance hysteresis memory, keyed by (typeID, position); flat table, no per-instance node lookup
 extern std::vector<RenderCore::StaticPropTypeDesc>        s_typeDescTable;

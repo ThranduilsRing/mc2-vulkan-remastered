@@ -13,6 +13,7 @@
 #include "../../RenderCore/StaticPropOrigin.h"
 #include "../../mclib/texture_assets.h"
 #include "water_planar_props.h"
+#include "vulkan_color_prop_island.h"   // mc2_static_prop_retype_shadow_tier
 #include <tracy/Tracy.hpp>
 
 void mc2::waterplanar::preparePropInstances(const View& reflected, std::span<const mc2hzb::PropBounds> bounds,
@@ -933,6 +934,7 @@ static size_t appendRecipeLeaves(const RecipeRange& rng, std::vector<GpuStaticPr
     const size_t end = begin + rng.count;
     if (rng.count == 0 || end > s_recipes.size()) return 0;
     out.insert(out.end(), s_recipes.begin() + static_cast<std::ptrdiff_t>(begin), s_recipes.begin() + static_cast<std::ptrdiff_t>(end));
+    mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance>(out.data() + out.size() - rng.count, rng.count));   // every caller is a shadow/RT feed
     return rng.count;
 }
 

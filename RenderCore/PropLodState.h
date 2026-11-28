@@ -115,6 +115,18 @@ inline float propLodProjectedDistance(const float* m, StaticPropOrigin renderOri
     return std::abs(m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15]) / rowY * viewportScale;
 }
 
+// Triangle budget for a tree chain: at projected distance d one world unit covers 1080/d pixels (the 2160p reference above), so a chain
+// whose silhouette spans `area` square world units covers area*(1080/d)^2 pixels. LOD k-1 is drawn only while it has at most one
+// triangle per covered pixel: the switch to LOD k moves in to that distance, never out past the authored one, and stays increasing.
+inline void propLodApplyTriangleBudget(std::span<float> dist, std::span<const uint64_t> tris, float area) {
+    if (!(area > 0.0f)) return;
+    for (size_t k = 1; k < dist.size() && k < tris.size(); ++k) {
+        if (dist[k] <= 0.0f || tris[k - 1] == 0) continue;
+        const float budget = 1080.0f * std::sqrt(area / static_cast<float>(tris[k - 1]));
+        dist[k] = (std::min)(dist[k], (std::max)(budget, dist[k - 1] * 1.01f));
+    }
+}
+
 // One hysteresis step: advance `lod` for camera distance d with a +-band so an instance never flickers at a boundary.
 inline void propLodAdvance(uint8_t& lod, float d, std::span<const float> dist, float band) {
     const int count = static_cast<int>(dist.size());
