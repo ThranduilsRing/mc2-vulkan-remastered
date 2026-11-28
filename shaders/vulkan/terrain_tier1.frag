@@ -470,6 +470,16 @@ void main() {
         float gainN = mix(1.0, clamp(lumWide / max(lumMid, 0.012), 1.0, 3.0), hueMatch);
         base *= mix(1.0, gainN, nightShare);
     }
+    // Sky floor. The colormap is prelit and the ground gets no other ambient, so a slope the bake left near black (MC2X valley
+    // walls) rendered black. A slope still sees the sky: its light cannot fall below the flat ground's ambient share (the 0.4
+    // shadow floor) times the visible sky hemisphere, on the albedo of the wide neighbourhood. Brighter ground is unchanged.
+    if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 && v_worldPos.z > uT.shorelineWaterElev) {
+        float slopeW = (1.0 - pureConcrete) * (1.0 - smoothstep(0.90, 0.98, abs(baseNormal.z)));
+        if (slopeW > 0.0) {
+            float skyFloor = 0.4 * 0.5 * (1.0 + abs(baseNormal.z)) * dot(colormapMeanColor(v_worldPos.xy, 1536.0), vec3(0.299, 0.587, 0.114));
+            base *= mix(1.0, clamp(skyFloor / max(dot(base, vec3(0.299, 0.587, 0.114)), 0.012), 1.0, 2.5), slopeW);
+        }
+    }
     vec3 baseColor = base;
     float F3pc = pureConcrete;
     if (!TS_authoredMaterialsOnly) {
@@ -702,7 +712,11 @@ void main() {
                 float mask = smoothstep(0.93, 0.975, nzc) * (cementHit ? 0.0 : 1.0) * (1.0 - F3pc) * (1.0 - materialSnow);
                 float beach = (1.0 - smoothstep(35.0, 80.0, horizDist + fbm(v_worldPos.xy * 0.011, 2) * 30.0))
                             * (1.0 - smoothstep(4.0, 40.0, -aboveWater)) * mask;
-                lit = mix(lit, mix(vec3(0.97, 0.92, 0.79), vec3(0.74, 0.77, 0.80), beachNight) * lumR, beach * mix(0.8, 0.4, beachNight));
+                // Sand is relative to the local ground: at most 10x its albedo. Stock beaches sit below that; a dark mod map's banks
+                // would otherwise carry a glowing white strip.
+                vec3 sand = mix(vec3(0.97, 0.92, 0.79), vec3(0.74, 0.77, 0.80), beachNight);
+                sand *= min(1.0, 10.0 * dot(baseColor, vec3(0.299, 0.587, 0.114)) / dot(sand, vec3(0.299, 0.587, 0.114)));
+                lit = mix(lit, sand * lumR, beach * mix(0.8, 0.4, beachNight));
                 mask *= 1.0 - beachNight;
                 float above = smoothstep(0.0, 0.3, aboveWater) * mask, near = 1.0;
                 float run = mix(8.0, 24.0, near) + 7.0 * sin(uT.shorelineTime * 1.05 + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
