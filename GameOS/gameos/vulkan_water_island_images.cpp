@@ -218,6 +218,27 @@ bool prepare_wave_packets(WaterIsland* s, uint32_t par) {
     return true;
 }
 
+// A viewport resize keeps the island: only the shared scene views and the full-size reflection images depend on the size. False when an
+// attachment format changed (the caller retires the island and builds a fresh one).
+bool resize_keep(WaterIsland* s, int w, int h) {
+    VkImageResource* const color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
+    VkImageResource* const normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
+    VkImageResource* const depth = mc2SharedSceneDepthGetResource();
+    if (!color || !normal || !depth || color->format != s->sceneFmts[0] || normal->format != s->sceneFmts[1] || depth->format != s->sceneDepthFmt) return false;
+    s->sColorRes = color; s->sNormalRes = normal; s->sDepthRes = depth; s->w = w; s->h = h;
+    auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
+    ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
+    ctx.retire(std::move(s->planarDepthView)); ctx.retire(std::move(s->planarDepthImage));
+    ctx.retire(std::move(s->coverageView)); ctx.retire(std::move(s->coverageImage));
+    ctx.retire(std::move(s->maskHorizontal)); ctx.retire(std::move(s->maskDepth));
+    ctx.retire(std::move(s->maskCompute)); ctx.retire(std::move(s->maskLayout));
+    ctx.retire(std::move(s->maskPool)); ctx.retire(std::move(s->maskDsl));
+    s->maskSet = VK_NULL_HANDLE; s->planarDepthInitialized = false;
+    s->reflectionInitialized = false; s->reflectionValid = false;
+    for (auto& dirty : s->imageDescriptorsDirty) dirty = true;
+    return init_reflection(s);
+}
+
 bool init_reflection(WaterIsland* s) {
     ZoneScopedN("VKIsl.Water.init_reflection"); MC2_HITCH_CAUSE("VKIsl.Water.init_reflection");
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};

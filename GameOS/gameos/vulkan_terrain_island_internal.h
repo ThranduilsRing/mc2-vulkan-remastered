@@ -181,6 +181,7 @@ struct TerrainIsland : mc2vk::IslandState {
     VkImageResource* colorRes  = nullptr;
     VkImageResource* normalRes = nullptr;
     VkImageResource* depthRes  = nullptr;
+    VkFormat sceneFmts[3] = {VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED, VK_FORMAT_UNDEFINED};   // formats the pipelines were built for (a resize keeps the island while they match)
     // VK-RUNG8-ITEM5: shared scene is VK-only (no GL interop view). Terrain is the
     // direct-chain first-owner; the former colorView/normalView/depthView are gone.
 
