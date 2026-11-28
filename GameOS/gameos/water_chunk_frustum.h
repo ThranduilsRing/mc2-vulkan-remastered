@@ -21,8 +21,14 @@ inline uint32_t outsideMask(const float* m, float x, float y, float z) {
 // True when the XY box [minX,maxX] x [minY,maxY], widened to z = elevation +/- amplitude, is wholly outside one plane.
 inline bool boxOutside(const float* m, float minX, float minY, float maxX, float maxY, float elevation, float amplitude) {
     uint32_t outside = 31;
-    for (uint32_t i = 0; i < 8; ++i)
-        outside &= outsideMask(m, (i & 1) ? maxX : minX, (i & 2) ? maxY : minY, elevation + ((i & 4) ? amplitude : -amplitude));
+    uint32_t behind = 0;   // corners on the camera side of the eye plane (the GPU cull's w <= 1e-4 rule)
+    for (uint32_t i = 0; i < 8; ++i) {
+        const float x = (i & 1) ? maxX : minX, y = (i & 2) ? maxY : minY, z = elevation + ((i & 4) ? amplitude : -amplitude);
+        behind += (m[3]*x + m[7]*y + m[11]*z + m[15]) <= 1e-4f;
+        outside &= outsideMask(m, x, y, z);
+    }
+    // A box crossing the eye plane has no valid side test (x < -w flips for w < 0): admit it, the rasterizer clips, as the GPU cull does.
+    if (behind != 0 && behind != 8) return false;
     return outside != 0;
 }
 
