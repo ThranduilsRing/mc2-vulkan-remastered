@@ -55,6 +55,7 @@ CPrefs originalSettings;
 #include"mission.h"
 #include "mc2fmt.h"
 #include "imgui.h"
+#include "../GuiRuntime/GuiRuntime_internal.h"
 #include <algorithm>
 #include "brain_execution_policy.h"
 #include "game_rules.h"
@@ -637,19 +638,28 @@ void OptionsGraphics::drawPanel()
 	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 0.8f * ky));
-	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 1.6f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 1.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 2.f * ky));
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
 	const bool open = ImGui::Begin("##options_graphics", nullptr,
 		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
-		ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoScrollbar);
+		ImGuiWindowFlags_NoBringToFrontOnFocus);
 	hoveredHelp = nullptr;
 	if (open)
 	{
-		const float fontScale = 9.6f * ky / ImGui::GetFontSize();
-		ImGui::SetWindowFontScale(fontScale);
+		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
+		ImFont* const font = gui_runtime_detail::findUiFont("agency", static_cast<int>(11.2f * ky));
+		ImGui::PushFont(font);
+		const auto comboOpen = [&](const char* id, const char* preview) {
+			if (!ImGui::BeginCombo(id, preview))
+				return false;
+			ImGui::PushFont(font);
+			return true;
+		};
+		const auto comboClose = [&]() { ImGui::PopFont(); ImGui::EndCombo(); };
 		auto opts = mc2::options::current();
 		bool changed = false;
 		const char* help = nullptr;
@@ -717,12 +727,11 @@ void OptionsGraphics::drawPanel()
 					{
 						int sel = resolutionList.GetSelectedItem();
 						if (sel < 0 || sel >= numResolutionModes) sel = 0;
-						if (ImGui::BeginCombo("##v", resolutionModesStr[sel].get()))
+						if (comboOpen("##v", resolutionModesStr[sel].get()))
 						{
-							ImGui::SetWindowFontScale(fontScale);
-							for (int i = 0; i < numResolutionModes; ++i)
+														for (int i = 0; i < numResolutionModes; ++i)
 								if (ImGui::Selectable(resolutionModesStr[i].get(), i == sel)) resolutionList.SelectItem(i);
-							ImGui::EndCombo();
+							comboClose();
 						}
 					}
 					endRow();
@@ -737,12 +746,11 @@ void OptionsGraphics::drawPanel()
 							};
 							int sel = cardList.GetSelectedItem();
 							if (sel < 0 || sel >= cards) sel = 0;
-							if (ImGui::BeginCombo("##v", cardName(sel).c_str()))
+							if (comboOpen("##v", cardName(sel).c_str()))
 							{
-							ImGui::SetWindowFontScale(fontScale);
-								for (int i = 0; i < cards; ++i)
+															for (int i = 0; i < cards; ++i)
 									if (ImGui::Selectable(cardName(i).c_str(), i == sel)) cardList.SelectItem(i);
-								ImGui::EndCombo();
+								comboClose();
 							}
 						}
 					}
@@ -769,12 +777,11 @@ void OptionsGraphics::drawPanel()
 					else if (row.ctl == gp::Ctl::Choice)
 					{
 						int idx = std::clamp(gp::rowValue(row, opts, toggles) - row.first, 0, row.count - 1);
-						if (ImGui::BeginCombo("##v", row.choices[idx]))
+						if (comboOpen("##v", row.choices[idx]))
 						{
-							ImGui::SetWindowFontScale(fontScale);
-							for (int c = 0; c < row.count; ++c)
+														for (int c = 0; c < row.count; ++c)
 								if (ImGui::Selectable(row.choices[c], c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
-							ImGui::EndCombo();
+							comboClose();
 						}
 					}
 					else
@@ -796,9 +803,10 @@ void OptionsGraphics::drawPanel()
 				help = "Could not save graphics settings.";
 		}
 		hoveredHelp = help;
+		ImGui::PopFont();
 	}
 	ImGui::End();
-	ImGui::PopStyleVar(7);
+	ImGui::PopStyleVar(8);
 	ImGui::PopStyleColor(16);
 }
 
