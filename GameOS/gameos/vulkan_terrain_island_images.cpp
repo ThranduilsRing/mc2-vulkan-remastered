@@ -841,16 +841,19 @@ void import_concrete_detail(TerrainIsland* s) {
         if (!tx.ready(s->concreteDetailPending.get())) return;
         s->concreteDetailTexture = std::move(s->concreteDetailPending);
         s->concreteDetailReady = true;
+        s->concreteDetailRockKey = std::move(s->concreteDetailPendingRockKey);   // the rock flags follow the bound array, not the upload
+        s->cliffRockPresent = s->concreteDetailPendingCliffRock;
         write_descriptors(s);
         vlog("CONCRETE-DETAIL: the pad + road detail array is resident and bound.");
         return;
     }
     // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
     const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
-    if (s->concreteDetailTried && s->concreteDetailRockKey != biomeRock) s->concreteDetailTried = false;
+    if (s->concreteDetailTried && s->concreteDetailRockRequest != biomeRock) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;
     s->concreteDetailTried = true;                       // one attempt per rock set; a missing sidecar is the base game look
-    s->concreteDetailRockKey = biomeRock;
+    s->concreteDetailRockRequest = biomeRock;
+    std::string loadedRockKey = biomeRock;               // what the imported array really holds: cleared when the biome pair fell back to the stock rock
     static const char* const kFiles1k[2] = {"data/terrain_layers/concrete_detail_pad.ktx2", "data/terrain_layers/concrete_detail_road.ktx2"};
     static const char* const kFiles2k[2] = {"data/terrain_layers/concrete_detail_pad_2k.ktx2", "data/terrain_layers/concrete_detail_road_2k.ktx2"};
     const char* const* kFiles = g_terrainBiomeDetail2k && !biomeRock.empty() ? kFiles2k : kFiles1k;   // the array stacks equal sizes
@@ -865,6 +868,7 @@ void import_concrete_detail(TerrainIsland* s) {
         if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
             vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
             kRockFiles[0] = kStockRockFiles[0]; kRockFiles[1] = kStockRockFiles[1];
+            loadedRockKey.clear();
             kFiles = kFiles1k;   // the stock rock is 1024: the 2K pad/road no longer stack with it
             files = {kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
             array = concrete_bc7_array(files);
@@ -880,7 +884,8 @@ void import_concrete_detail(TerrainIsland* s) {
             const int mips = array->mipCount;
             if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, std::move(array), {w, w, w, w}, n, true)) {
                 s->concreteDetailPending = std::move(tex);
-                s->cliffRockPresent = rock;
+                s->concreteDetailPendingCliffRock = rock;
+                s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
                 vlog("CONCRETE-DETAIL: imported pad + road%s BC7 detail array %ux%u x%u layers, %d authored mips.", rock ? " + cliff rock" : "", w, w, n, mips);
                 if (!rock) vlog("CLIFF-ROCK: rock set absent or unusable; steep faces keep the base look.");
                 return;
@@ -919,7 +924,8 @@ void import_concrete_detail(TerrainIsland* s) {
     auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquirePixels(static_cast<uint32_t>(w), static_cast<uint32_t>(h), VK_FORMAT_R8G8B8A8_UNORM, px.data(), px.size(), true, layers, true);
     if (tex) {
         s->concreteDetailPending = std::move(tex);
-        s->cliffRockPresent = rock;
+        s->concreteDetailPendingCliffRock = rock;
+        s->concreteDetailPendingRockKey = rock ? loadedRockKey : std::string();
         vlog("CONCRETE-DETAIL: imported pad + road%s detail array %dx%d x%u layers.", rock ? " + cliff rock" : "", w, h, layers);
     }
 }
