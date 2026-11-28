@@ -847,10 +847,14 @@ static bool record_pass(ShadowIsland* s, int size, const float* lightSpace16, fl
     vkCmdBindIndexBuffer(cb, s->ibo.get(), 0, VK_INDEX_TYPE_UINT32);
     if (drawCasters) {
     draw_static_runs(s, cb, s->instRuns);
-    // Only the mechs inside the view-swept set can land in the fitted map; none when their shadows are ray traced this frame.
-    if (!s->mover.rtMovers()) {
-        static std::vector<uint8_t> viewMask;
+    // Only the mechs inside the view-swept set can land in the fitted map; when their shadows are ray traced only the runs the TLAS lacks a mech of.
+    {
+        static std::vector<uint8_t> viewMask, outside;
         s->mover.runMaskView(g_shadowFrameEpoch,s->mech.runs(), viewMask);
+        if (s->mover.rtMovers()) {
+            s->mech.runsOutsideTlas(outside);
+            for (size_t r = 0; r < viewMask.size() && r < outside.size(); ++r) viewMask[r] &= outside[r];
+        }
         s->mech.record(cb, s->parity, dynamicOffset, viewMask.data());
     }
     }
