@@ -24,9 +24,11 @@
 #ifndef MC2_VK_RT_SCENE_H
 #define MC2_VK_RT_SCENE_H
 
+#include <cmath>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <mdspan>
 #include <optional>
 #include <span>
 #include <vector>
@@ -246,6 +248,80 @@ constexpr MaterialRow moverMaterialRow() {
     MaterialRow r;
     r.flags = kMatMover;
     return r;
+}
+
+// ---- software opacity micromap: whole-triangle cutout classes ----
+// WHAT: a cutout triangle whose every possibly-sampled texel passes the cut is OPAQUE (the hardware accepts it, no shader alpha loop), one whose every texel
+// fails is dropped from the BLAS, anything else stays NON-OPAQUE. WHY: the sun ray samples the alpha layer with a NEAREST, mip-0, clamp sampler at
+// fract(uv) * uvScale (rt_sun_shadow.glsl), so the sampled texel set of a triangle is bounded by its uv box; the classes therefore never change a shadow.
+enum class CutoutClass : uint8_t { Opaque, Transparent, Mixed };
+
+// Count of texels passing the cut over a W x H alpha plane (summed-area table, O(1) rectangle queries).
+class AlphaCoverage {
+public:
+    AlphaCoverage() = default;
+    // `rgba` is W * H * 4 bytes (R first); a texel passes when alpha / 255 >= cut, the shader's compare.
+    AlphaCoverage(std::span<const uint8_t> rgba, uint32_t w, uint32_t h, float cut = kAlphaCut) : w_(w), h_(h) {
+        if (w == 0 || h == 0 || rgba.size() < static_cast<size_t>(w) * h * 4) { w_ = h_ = 0; return; }
+        sum_.assign(static_cast<size_t>(w + 1) * (h + 1), 0u);
+        for (uint32_t y = 0; y < h; ++y) {
+            uint32_t row = 0;
+            for (uint32_t x = 0; x < w; ++x) {
+                row += (static_cast<float>(rgba[(static_cast<size_t>(y) * w + x) * 4 + 3]) / 255.0f >= cut) ? 1u : 0u;
+                sum_[static_cast<size_t>(y + 1) * (w + 1) + x + 1] = sum_[static_cast<size_t>(y) * (w + 1) + x + 1] + row;
+            }
+        }
+    }
+    bool valid() const { return w_ != 0; }
+    uint32_t width() const { return w_; }
+    uint32_t height() const { return h_; }
+    // Passing texels in [x0, x1] x [y0, y1] (inclusive, already inside the plane).
+    uint32_t passing(int64_t x0, int64_t y0, int64_t x1, int64_t y1) const {
+        const std::mdspan<const uint32_t, std::dextents<size_t, 2>> t(sum_.data(), h_ + 1u, w_ + 1u);
+        return t[y1 + 1, x1 + 1] - t[y0, x1 + 1] - t[y1 + 1, x0] + t[y0, x0];
+    }
+private:
+    uint32_t w_ = 0, h_ = 0;
+    std::vector<uint32_t> sum_;
+};
+
+// The fract() intervals a coordinate range [lo, hi] covers: one, two when it wraps an integer, the whole [0, 1] when it spans a period. False on NaN / inf.
+inline bool fractIntervals(float lo, float hi, float out[2][2], int& n) {
+    if (!(lo <= hi) || !(hi - lo < 1.0e9f) || !(lo > -1.0e9f)) return false;
+    const float fl = std::floor(lo), fh = std::floor(hi);
+    if (fl == fh) { out[0][0] = lo - fl; out[0][1] = hi - fl; n = 1; }
+    else if (fh == fl + 1.0f) { out[0][0] = lo - fl; out[0][1] = 1.0f; out[1][0] = 0.0f; out[1][1] = hi - fh; n = 2; }
+    else { out[0][0] = 0.0f; out[0][1] = 1.0f; n = 1; }
+    return true;
+}
+
+// Classifies one triangle given its three uvs (u0 v0 u1 v1 u2 v2). `margin` texels of slack on every side absorb the float error of the interpolated uv.
+inline CutoutClass classifyCutoutTriangle(const AlphaCoverage& alpha, const float uv[6], float scaleX, float scaleY, int32_t margin = 1) {
+    if (!alpha.valid()) return CutoutClass::Mixed;
+    float lo[2] = {uv[0], uv[1]}, hi[2] = {uv[0], uv[1]};
+    for (int k = 1; k < 3; ++k)
+        for (int a = 0; a < 2; ++a) {
+            lo[a] = uv[2 * k + a] < lo[a] ? uv[2 * k + a] : lo[a];
+            hi[a] = uv[2 * k + a] > hi[a] ? uv[2 * k + a] : hi[a];
+        }
+    float iu[2][2], iv[2][2];
+    int nu = 0, nv = 0;
+    if (!fractIntervals(lo[0], hi[0], iu, nu) || !fractIntervals(lo[1], hi[1], iv, nv)) return CutoutClass::Mixed;
+    const float sx = scaleX * static_cast<float>(alpha.width()), sy = scaleY * static_cast<float>(alpha.height());
+    const int64_t maxX = static_cast<int64_t>(alpha.width()) - 1, maxY = static_cast<int64_t>(alpha.height()) - 1;
+    uint64_t pass = 0, area = 0;
+    for (int a = 0; a < nu; ++a)
+        for (int b = 0; b < nv; ++b) {
+            int64_t x0 = static_cast<int64_t>(std::floor(iu[a][0] * sx)) - margin, x1 = static_cast<int64_t>(std::floor(iu[a][1] * sx)) + margin;
+            int64_t y0 = static_cast<int64_t>(std::floor(iv[b][0] * sy)) - margin, y1 = static_cast<int64_t>(std::floor(iv[b][1] * sy)) + margin;
+            x0 = x0 < 0 ? 0 : x0 > maxX ? maxX : x0;   // clamp-to-edge: an out-of-range read lands on the border texel, which the clamped box holds
+            x1 = x1 < 0 ? 0 : x1 > maxX ? maxX : x1;
+            y0 = y0 < 0 ? 0 : y0 > maxY ? maxY : y0;
+            y1 = y1 < 0 ? 0 : y1 > maxY ? maxY : y1;
+            pass += alpha.passing(x0, y0, x1, y1);
+            area += static_cast<uint64_t>(x1 - x0 + 1) * static_cast<uint64_t>(y1 - y0 + 1);
+        }
+    return pass == area ? CutoutClass::Opaque : pass == 0 ? CutoutClass::Transparent : CutoutClass::Mixed;
 }
 
 }  // namespace mc2vk::rt::scene
