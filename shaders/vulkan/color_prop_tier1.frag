@@ -296,6 +296,9 @@ void main() {
     }
     if (treeMaterial) {
         bool foliage = uPacket.packetAlphaTest != 0;
+        float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
+        // The ground plate's authored normals do not face the sky: light it as the ground it lies on.
+        outputNormalStuff = normalize(mix(outputNormalStuff, renderToMc2(vec3(0.0, 0.0, 1.0)), baseBlend));
         vec3 N = normalize(mc2ToRender(outputNormalStuff));
         vec3 Lauth = oneSunAuthFromLive() * uEnv.sunDirLive.xyz;   // authored sun direction (one-sun rule)
         vec3 L = Lauth / max(length(Lauth),1e-6);
@@ -303,7 +306,6 @@ void main() {
                        (uT.atlasTopLeftY-vWorldPos.y)*uT.atlasOneOverWorldUnits);
         vec3 macro = textureLod(u_colormap,uv,0.0).rgb;
         vec3 tint = macro / max(dot(macro,vec3(0.299,0.587,0.114)),0.01);
-        float baseBlend = clamp((1.0 - vTree.y) * 2.5, 0.0, 1.0);   // root plate / flare: see color_prop_tier1.vert
         vec3 treeAlbedo = mix(materialAlbedo, macro * 0.85, 0.85 * baseBlend);
         vec3 albedo = propDecodeColor(treeAlbedo * mix(vec3(1),tint,0.25));
         vec3 sh[9]; for (int k=0;k<9;++k) sh[k]=uEnv.shDiffuse[k].xyz;
@@ -330,9 +332,12 @@ void main() {
         vec3 direct = propDecodeColor(vMaterialSun) * (propNightSunWeight(wrap, N) + transmission * propNightDirectShare());
         // SH contains irradiance. Apply the same diffuse BRDF as other props;
         // clamping to albedo flattened every sufficiently lit leaf to one colour.
-        float forestSky = vTree.z;
-        float vis = vTree.w < 1.0 ? treeVisibility(N) : 1.0;
-        vec3 irradiance = incidentLight(max(ambient,vec3(0))*vTree.x*materialAO*forestSky, direct, vec3(1), vTree.w*mix(vis, 1.0, vTree.w)); // above the baked shadow line the crown is lit
+        // The root plate sits on the ground: it takes the terrain's lighting (full sky, real sun visibility, no forest
+        // bake floor) so it matches the ground around it instead of reading as a black patch under the canopy.
+        float forestSky = mix(vTree.z, 1.0, baseBlend);
+        float vis = (vTree.w < 1.0 || baseBlend > 0.0) ? treeVisibility(N) : 1.0;
+        float sunFactor = mix(vTree.w*mix(vis, 1.0, vTree.w), vis, baseBlend); // above the baked shadow line the crown is lit
+        vec3 irradiance = incidentLight(max(ambient,vec3(0))*vTree.x*materialAO*forestSky, direct, vec3(1), sunFactor);
         // Mission SH already carries the night sky. A second fixed fill overwhelms
         // that dim ambient on lighter foliage, independently of the mission light.
         rgb = propEncodeColor(albedo * (irradiance / 3.14159265));
