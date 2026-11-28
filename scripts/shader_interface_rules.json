@@ -29,7 +29,7 @@
      "needles": ["#ifdef VEGETATION_SHADE_EARLY_TESTS\n// Shade only: EQUAL, no depth/stencil writes; retain both cutout predicates below.\nlayout(early_fragment_tests) in;\n#endif", "if (kFringe ? (coverage <= 0.02 || coverage >= 1.0) : coverage < 1.0) discard;", "if (v_atlasLayer >= 4u && v_vegAux.x <= coverageRank) discard;"],
      "msg": "shade early tests must retain both shared cutout predicates"},
     {"id": "veg_shade_selection", "kind": "present", "files": ["GameOS/gameos/vulkan_vfx_island.cpp"],
-     "needles": ["depthOnly ? s->vegFrag.get() : s->vegShadeFrag.get()", "vfx_vegetation_shade.frag.spv"],
+     "needles": ["depthOnly ? s->vegFrag.get() : sunShadow ? s->vegShadeSunFrag.get() : s->vegShadeFrag.get()", "vfx_vegetation_shade.frag.spv"],
      "msg": "early tests must be selected only for shade"}
   ]
 }
