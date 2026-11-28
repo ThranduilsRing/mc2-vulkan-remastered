@@ -183,6 +183,14 @@ float cliffReferenceLumaR(vec2 worldXY, float radiusWU) {
     return dot(reference, vec3(0.299, 0.587, 0.114));
 }
 float cliffReferenceLuma(vec2 worldXY) { return cliffReferenceLumaR(worldXY, 512.0); }
+// Mean colour of the stock colormap over a footprint of about `footprintWU` world units, read from its mip chain (a filtered
+// neighbourhood mean, not point taps: no aliasing as the camera pans).
+vec3 colormapMeanColor(vec2 worldXY, float footprintWU) {
+    vec2 uv = vec2((worldXY.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
+                   (uT.atlasTopLeftY - worldXY.y) * uT.atlasOneOverWorldUnits);
+    float texelsPerWU = float(textureSize(u_colormap, 0).x) * uT.atlasOneOverWorldUnits;
+    return textureLod(u_colormap, uv, max(log2(max(footprintWU * texelsPerWU, 1.0)), 0.0)).rgb;
+}
 
 float mv_cliffRefLuma = 0.0;
 
@@ -429,8 +437,13 @@ void main() {
     // flat natural ground relaxes those toward the wide neighbourhood brightness; hue and the bounded gain are the cliff delight's.
     if (!TS_authoredMaterialsOnly && TS_colormapReady != 0 && moverFrame.light.x > 0.0) {
         float nightShare = (1.0 - pureConcrete) * moverFrame.light.x * (1.0 - delitShare);
-        // No black-texel cutoff here (the cliff gain's would leave a hard edge around a blotch core): the gain is continuous in luma.
-        float gainN = clamp(cliffReferenceLumaR(v_worldPos.xy, 1536.0) / max(dot(base, vec3(0.299, 0.587, 0.114)), 0.012), 1.0, 3.0);
+        // The baked sun shadow is a broad, hue-neutral darkening: the gain is the wide neighbourhood mean over the ~200 wu mean
+        // (not over the texel), so it flattens only what is dark at blotch scale and leaves tracks, burns and rocks their own
+        // contrast; a patch whose hue differs from its surroundings (dark soil) is not a shadow and is left alone.
+        vec3 meanMid = colormapMeanColor(v_worldPos.xy, 192.0), meanWide = colormapMeanColor(v_worldPos.xy, 1536.0);
+        float lumMid = dot(meanMid, vec3(0.299, 0.587, 0.114)), lumWide = dot(meanWide, vec3(0.299, 0.587, 0.114));
+        float hueMatch = 1.0 - smoothstep(0.08, 0.25, length(meanMid / max(lumMid, 0.012) - meanWide / max(lumWide, 0.012)));
+        float gainN = mix(1.0, clamp(lumWide / max(lumMid, 0.012), 1.0, 3.0), hueMatch);
         base *= mix(1.0, gainN, nightShare);
     }
     vec3 baseColor = base;
