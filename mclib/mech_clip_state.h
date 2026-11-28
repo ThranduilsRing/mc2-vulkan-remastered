@@ -20,6 +20,7 @@
 //     actual speed, so planted feet stop sliding.
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <cmath>
 #include <string_view>
@@ -60,6 +61,36 @@ struct DistanceCurve {
         return modelScale > 0 ? advance(clipSec, moved / modelScale) : clipSec;
     }
 };
+
+// Root travel for a pack built before the pack tool wrote distanceCurves (the installed
+// MW5 packs): cumulative ground travel per 30 Hz sample along the declared +Z forward axis,
+// in source metres. Each sample takes its backward mid-stance foot; flight and toe-off take
+// the largest backward sweep. Same rule as tools/mw5_mechs/parity.py distance_curves.
+template<class Point>
+inline DistanceCurve footTravelCurve(const std::vector<std::array<Point, 2>>& feet, float duration, bool reverse) {
+    DistanceCurve curve;
+    curve.duration = duration;
+    if (feet.size() < 2 || !(duration > 0)) return curve;
+    float lo[2] = {feet[0][0].z, feet[0][1].z}, hi[2] = {lo[0], lo[1]};
+    for (const auto& f : feet)
+        for (int k = 0; k < 2; ++k) { lo[k] = std::min(lo[k], f[k].z); hi[k] = std::max(hi[k], f[k].z); }
+    const float direction = reverse ? 1.0f : -1.0f;
+    curve.distance.push_back(0.0f);
+    for (size_t f = 1; f < feet.size(); ++f) {
+        float travel = 0, planted = 0;
+        int contacts = 0;
+        for (int k = 0; k < 2; ++k) {
+            const float p = feet[f - 1][k].z, q = feet[f][k].z, delta = (q - p) * direction;
+            const float band = hi[k] - lo[k], mid = (p + q) * .5f;
+            travel = std::max(travel, delta);
+            if (delta > 0 && lo[k] + .25f * band < mid && mid < lo[k] + .75f * band) { planted += delta; ++contacts; }
+        }
+        const float step = contacts ? planted / contacts : travel;
+        const float least = 1e-5f * (curve.distance.back() > 1.0f ? curve.distance.back() : 1.0f);
+        curve.distance.push_back(curve.distance.back() + (step > least ? step : least));
+    }
+    return curve;
+}
 
 // Samples are unscaled Y-up joint globals at 30 Hz, before the GPU axis conversion.
 template<class Point>
@@ -280,6 +311,25 @@ inline float footDrift(float actualSpeed, float clipStrideSpeed) {
     const float r = strideRate(actualSpeed, clipStrideSpeed);
     const float d = actualSpeed - r * clipStrideSpeed;
     return d < 0.0f ? -d : d;
+}
+
+// A forward gesture plays the pack's forward clip nearest the gesture's declared speed (EndVel, world units/s). An MW5
+// pack's WalkFwd is a slow amble (15 u/s for the Mad Cat) where MC2's walk gesture runs at 60 u/s, so it looped four
+// times a second with planted feet taking a quarter stride. Only a clip within kNearestForwardRatio of that speed
+// replaces the gesture's own; ties and clips without a measured speed keep it.
+inline constexpr float kNearestForwardRatio = 1.5f;
+template<class AuthoredSpeed>
+inline std::string_view nearestForwardClip(std::string_view gestureClip, float declaredSpeed, AuthoredSpeed authoredSpeed) {
+    const auto off = [&](std::string_view clip) {
+        const float speed = authoredSpeed(clip);
+        return speed > 1e-3f && declaredSpeed > 1e-3f ? std::fabs(std::log(declaredSpeed / speed)) : 1e30f;
+    };
+    std::string_view pick = gestureClip;
+    float best = std::min(off(gestureClip), std::log(kNearestForwardRatio));
+    for (std::string_view clip : {std::string_view("atlas_moveCoreWalkFwd"), std::string_view("atlas_moveCoreRunFwd"),
+                                  std::string_view("atlas_moveCoreSprintFwd")})
+        if (const float d = off(clip); d < best - 1e-3f) { best = d; pick = clip; }
+    return pick;
 }
 
 // Walk/run clips have different durations; preserve the planted leg on adoption.

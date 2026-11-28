@@ -25,6 +25,7 @@ namespace mc2mechanim {
 struct MechMotion {
     int   gestureId = 0;
     float gestureFrames = 0.0f, gestureRate = 0.0f;
+    float gestureSpeed = 0.0f;  // declared speed of the current gesture (EndVel in world units/s); 0 = unknown
     float px = 0.0f, py = 0.0f, pz = 0.0f;
     float legHeadingDeg = 0.0f;
     float torsoYawDeg = 0.0f;  // sim-clamped chassis torso rotation
@@ -100,6 +101,7 @@ struct VisualGround {
     // root (world units), already limited by mc2foot::follow.
     float (*under)(void* ctx, const float modelXyz[3]);
     void* ctx;
+    void (*world)(void* ctx, const float modelXyz[3], float worldXyz[3]) = nullptr;
     float fallenLift = 0.0f;   // out: extra world lift so no low point of a fallen pose is under the surface
 };
 // ground: optional draw-side grounding (see VisualGround); nullptr keeps the shared flat floor.
