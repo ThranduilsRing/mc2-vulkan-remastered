@@ -1,6 +1,7 @@
 #pragma once
 #include "mc2_czstring.h"
 #include "../../3rdparty/dr_wav.h"
+#include "audio_resample.h"
 #include <SDL2/SDL.h>
 #include <array>
 #include <algorithm>
@@ -10,25 +11,26 @@
 #include <semaphore>
 #include <span>
 #include <thread>
+#include <vector>
 
 // Each active music slot owns a decoder and a fixed queue. The mixer only copies
 // ready PCM; disk IO and conversion never run on the audio callback.
 class MusicStream {
 public:
     MusicStream() = default;
-    static constexpr int ChunkBytes = 4096;
+    static constexpr int ChunkBytes = 16384;
     static constexpr int QueueChunks = 8;
     static constexpr int PrebufferChunks = 4;
-    static std::unique_ptr<MusicStream> open(mc2::czstring path, int rate, int channels) {
+    static std::unique_ptr<MusicStream> open(mc2::czstring path, int rate, int channels, bool floatOut = false) {
         auto result = std::make_unique<MusicStream>();
         if (!drwav_init_file(&result->wav_, path, nullptr)) return {};
         result->opened_ = true;
         if (result->wav_.channels < 1 || result->wav_.channels > 8 ||
             result->wav_.sampleRate < 1000 || result->wav_.sampleRate > 384000 ||
             !result->wav_.totalPCMFrameCount) return {};
-        result->convert_ = SDL_NewAudioStream(AUDIO_S16SYS, static_cast<Uint8>(result->wav_.channels),
-            static_cast<int>(result->wav_.sampleRate), AUDIO_S16SYS, static_cast<Uint8>(channels), rate);
-        if (!result->convert_) return {};
+        result->outChannels_ = channels;
+        result->floatOut_ = floatOut;
+        result->resampler_ = std::make_unique<mc2audio::Resampler>(static_cast<int>(result->wav_.sampleRate), rate, channels);
         for (int i = 0; i < PrebufferChunks; ++i) {
             result->free_.acquire();
             if (!result->produce()) return {};
@@ -49,7 +51,6 @@ public:
         stop_ = true;
         free_.release();
         if (worker_.joinable()) worker_.join();
-        if (convert_) SDL_FreeAudioStream(convert_);
         if (opened_) drwav_uninit(&wav_);
     }
     void setLoop(bool loop) { loop_ = loop; }
@@ -82,6 +83,18 @@ public:
     }
 private:
     struct Chunk { std::array<Uint8, ChunkBytes> pcm{}; int size = 0; int endOffset = -1; };
+    void appendOutput() {
+        const size_t at = pending_.size();
+        if (floatOut_) {
+            pending_.resize(at + scratch_.size() * sizeof(float));
+            std::memcpy(pending_.data() + at, scratch_.data(), scratch_.size() * sizeof(float));
+        } else {
+            pending_.resize(at + scratch_.size() * sizeof(int16_t));
+            auto* out = reinterpret_cast<int16_t*>(pending_.data() + at);
+            for (size_t i = 0; i < scratch_.size(); ++i) out[i] = mc2audio::floatToS16(scratch_[i]);
+        }
+        scratch_.clear();
+    }
     bool produce() {
         const auto w = write_.load(std::memory_order_relaxed);
         auto& chunk = queue_[w % QueueChunks];
@@ -89,24 +102,27 @@ private:
         chunk.endOffset = -1;
         while (chunk.size < ChunkBytes) {
             const int remaining = ChunkBytes - chunk.size;
-            while (SDL_AudioStreamAvailable(convert_) < remaining && !eof_) {
-                std::array<drwav_int16, 2048 * 8> pcm;
-                const auto frames = drwav_read_pcm_frames_s16(&wav_, 2048, pcm.data());
+            while (static_cast<int>(pending_.size() - pendingOffset_) < remaining && !eof_) {
+                const auto frames = drwav_read_pcm_frames_f32(&wav_, 2048, pcm_.data());
                 if (frames) {
-                    if (SDL_AudioStreamPut(convert_, pcm.data(), static_cast<int>(frames * wav_.channels * 2)) < 0) return false;
+                    mc2audio::remapChannels(pcm_.data(), static_cast<size_t>(frames), static_cast<int>(wav_.channels), outChannels_, mapped_);
+                    resampler_->push(mapped_.data(), static_cast<size_t>(frames), scratch_);
                 } else {
                     eof_ = true;
-                    if (SDL_AudioStreamFlush(convert_) < 0) return false;
+                    resampler_->flush(scratch_);
                 }
+                appendOutput();
             }
-            const int count = SDL_AudioStreamGet(convert_, chunk.pcm.data() + chunk.size, remaining);
-            if (count < 0) return false;
+            const int count = std::min(remaining, static_cast<int>(pending_.size() - pendingOffset_));
+            std::memcpy(chunk.pcm.data() + chunk.size, pending_.data() + pendingOffset_, count);
+            pendingOffset_ += count;
+            if (pendingOffset_ == pending_.size()) { pending_.clear(); pendingOffset_ = 0; }
             chunk.size += count;
             cycleBytes_ += count;
-            if (eof_ && SDL_AudioStreamAvailable(convert_) == 0) {
+            if (eof_ && pending_.empty()) {
                 if (!cycleBytes_) return false;
                 if (firstCycle_) { chunk.endOffset = chunk.size; firstCycle_ = false; }
-                SDL_AudioStreamClear(convert_);
+                resampler_->reset();
                 if (!drwav_seek_to_pcm_frame(&wav_, 0)) return false;
                 cycleBytes_ = 0;
                 eof_ = false;
@@ -116,7 +132,13 @@ private:
         return true;
     }
     drwav wav_{};
-    SDL_AudioStream* convert_ = nullptr;
+    std::unique_ptr<mc2audio::Resampler> resampler_;
+    std::vector<Uint8> pending_;
+    size_t pendingOffset_ = 0;
+    std::vector<float> mapped_, scratch_;
+    std::array<float, 2048 * 8> pcm_{};
+    int outChannels_ = 2;
+    bool floatOut_ = false;
     bool opened_ = false, eof_ = false, firstCycle_ = true;
     size_t cycleBytes_ = 0;
     std::array<Chunk, QueueChunks> queue_;

@@ -86,6 +86,7 @@ namespace {
         int                   rate = 0;
         int                   channels = 0;
         std::atomic<bool>     active{false};
+        bool                  floatOut = false;   // mixer format is float32
     };
     VideoAudioState g_va;
 
@@ -93,14 +94,17 @@ namespace {
     {
         if (Mix_PausedMusic()) return; // Custom music hooks still run while music is paused.
         int16_t* out = reinterpret_cast<int16_t*>(stream);
-        int outSamples = len / static_cast<int>(sizeof(int16_t));
+        float* outF = reinterpret_cast<float*>(stream);
+        const bool toFloat = g_va.floatOut;
+        int outSamples = len / static_cast<int>(toFloat ? sizeof(float) : sizeof(int16_t));
         SDL_AtomicLock(&g_va.lock);
         int consumedSamples = 0;
         for (int i = 0; i < outSamples; ++i) {
             if (g_va.tail == g_va.head) {
-                out[i] = 0;   // underrun = silence
+                if (toFloat) outF[i] = 0.0f; else out[i] = 0;   // underrun = silence
             } else {
-                out[i] = g_va.ring[g_va.tail];
+                if (toFloat) outF[i] = g_va.ring[g_va.tail] * (1.0f / 32768.0f);
+                else out[i] = g_va.ring[g_va.tail];
                 ++consumedSamples;
                 g_va.tail = (g_va.tail + 1) % g_va.cap;
             }
@@ -1253,7 +1257,8 @@ bool SoundSystem::beginVideoPCMStream(int rate, int channels)
     if (g_va.active) return false;
     Uint16 mixFmt = 0; int mixRate = 0, mixCh = 0;
     if (Mix_QuerySpec(&mixRate, &mixFmt, &mixCh) == 0) return false;
-    if (mixFmt != AUDIO_S16SYS) return false;
+    if (mixFmt != AUDIO_S16SYS && mixFmt != AUDIO_F32SYS) return false;
+    g_va.floatOut = mixFmt == AUDIO_F32SYS;
     if (rate != mixRate || channels != mixCh) return false;
 
     g_va.rate = rate; g_va.channels = channels;
