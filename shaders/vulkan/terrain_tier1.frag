@@ -235,7 +235,6 @@ void main() {
     if (kPlanarReflection != 0 && v_worldPos.z < uT.shorelineWaterElev) discard;
     vec3 roadAlbedo; bool roadPad;
     float roadCoverage = shadeRoadArtTile(roadAlbedo, roadPad);
-    if (kCsmDebugMode == 14) { fragColor = vec4(g_roadDbg, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; } // TEMPDBG
     float cdRoad = 0.0;   // CONCRETE-ROAD-PBR-DETAIL: the cement atlas texel is asphalt (roads, runway)
     vec3 base;
     float cookedBreakup = 0.5;
