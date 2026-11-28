@@ -30,7 +30,7 @@ inline constexpr std::array<BindingDesc, 3> kSmokeBindings = {{
 }};
 
 // shaders/vulkan/include/rt_sun_shadow.glsl: the TLAS plus the alpha-cutout test of the sun ray (the scene's material rows, uv index, the prop VBO address
-// and stride, and the colour-prop island's alpha-OFF (4..7) and alpha-ON (8..11) size buckets). scene::writeSunCutouts fills bindings 1..11.
+// and stride, and the colour-prop island's alpha-OFF (4..7) and alpha-ON (8..11) size buckets). scene::writeSunCutouts fills bindings 1..11; binding 12 is the movers-only TLAS.
 inline constexpr std::array<BindingDesc, 13> kSunShadowBindings = {{
     {0, BindingKind::AccelerationStructure, "tlas"},
     {1, BindingKind::StorageBuffer, "materials"},
