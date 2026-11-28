@@ -1677,16 +1677,6 @@ void mc2mechanim::CopyImportedActorPose(const void* source, const void* destinat
                         audit.contact[side] = planted;
                         audit.miss[side] = std::max(audit.miss[side], draw.anchorMiss[side]);
                     }
-                    if (mc2_diag::tagRequested("FOOT_TRACE") && draw.locomotion) {
-                        const float zero[3] = {0, 0, 0};
-                        glm::vec3 origin;
-                        ground->world(ground->ctx, zero, &origin.x);
-                        mc2::fmt::print_err("[FOOT_TRACE] a={} f={} dt={:.5f} clip={} t={:.4f} rate={:.3f} spd={:.2f} w={:.2f} o={:.3f},{:.3f},{:.3f} L={:.3f},{:.3f},{:.3f} R={:.3f},{:.3f},{:.3f} c={}{}\n",
-                            destination, draw.lastFrame, dt, draw.activeClip, draw.clipTimeSec, draw.playRate, draw.groundSpeed,
-                            draw.lockWeight, origin.x, origin.y, origin.z, audit.previous[0].x, audit.previous[0].y,
-                            audit.previous[0].z, audit.previous[1].x, audit.previous[1].y, audit.previous[1].z,
-                            int(audit.contact[0]), int(audit.contact[1]));
-                    }
                     audit.last = now;
                     entry.driftPeakTurn = std::max(entry.driftPeakTurn, std::abs(draw.turnRate));
                     if (std::chrono::duration<float>(now - audit.report).count() >= 1 && mc2_diag::tagRequested("MECH_STRIDE")) {
