@@ -39,7 +39,7 @@ float rtPropSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {
     if (sunShadowFloor(0.4) >= 0.999 || dot(N, sun) <= 0.0) return 1.0;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT,
-        0x04, worldPos + N * 0.5, 0.5, normalize(sun), 512.0);
+        0x06, worldPos + N * 0.5, 0.5, normalize(sun), 512.0);
     while (rayQueryProceedEXT(query))
         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, false)),
                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)), rayQueryGetIntersectionBarycentricsEXT(query, false)))
