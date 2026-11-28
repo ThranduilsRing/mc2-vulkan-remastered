@@ -487,6 +487,19 @@ vec3 waterPoolLights(vec3 wp, vec3 N, vec3 V, float alpha2, out vec3 spec){
     return lpa_dither(min(pool, vec3(1.0)), wp);
 }
 
+// 1 when dry land lies within the shelf reach of p. The offshore breaker line belongs to a coast; the same depth contour round an
+// underwater bump in open sea (the shore field is depth-derived, so it cannot tell the two apart) must carry no foam.
+float waterLandNearby(vec2 p) {
+    float land = 0.0;
+    [[unroll]] for (int i = 0; i < 8; ++i) {
+        const float a = float(i) * 0.7853982;
+        const vec2 d = vec2(cos(a), sin(a));
+        land = max(land, step(F.f7.x - 0.5, waterRawCenter(p + d * 120.0)));
+        land = max(land, step(F.f7.x - 0.5, waterRawCenter(p + d * 260.0)));
+    }
+    return land;
+}
+
 void main(void)
 {
     int debugMode = int(F.debug.x);
@@ -795,6 +808,7 @@ void main(void)
                 float reef = (1.0 - smoothstep(2.5, 4.0 + 1.5 * foamAA, abs(warpedShoreDistance - breakDist + 3.0 * sin(brokenPhase)) * min(shoreSlope / 0.08, 1.0)))
                            + 0.35 * smoothstep(0.0, 4.0, breakDist - shoreDistance) * exp(-max(breakDist - shoreDistance, 0.0) / 14.0);
                 reef *= smoothstep(50.0, 110.0, breakDist);   // only wide shelves break offshore: steep islands get no ring
+                if (reef > 0.001 && hasVisual && hasField) reef *= waterLandNearby(WorldPos.xy);
                 // Advect the swash coverage with the foam and pulse it with each arriving wave.
                 float swashCoverage = (0.5 + 0.8 * vnoise(q)) * (0.65 + 0.35 * sin(swashPhase));
                 // Continuous waterline: a thin unbroken ribbon (width wobbled only by the lace) so every shore reads as one line;
