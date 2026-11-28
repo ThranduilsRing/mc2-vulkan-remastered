@@ -82,13 +82,12 @@ float shadeRoadArtTile(out vec3 outColor, out bool outPad) {
             int layer = int(road & 0xffffu);
             vec2 uv = fract(vec2(v_worldPos.x + uT.halfMap, uT.halfMap - v_worldPos.y) / 128.0);
             vec4 art = textureGrad(u_cementArt, vec3(uv, float(layer)), roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
-            float coverage = smoothstep(0.3, 0.7, art.a);
             uint cw = uC.cementWordsF[index];
-            if ((cw & 0xc0800000u) == 0xc0800000u) {
-                vec4 edge = concreteSample(uv, tile, plane, roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
-                coverage = edge.a;
-                art.rgb = mix(edge.rgb, art.rgb, step(0.999, art.a));
-            }
+            // Road over terrain takes the edge road over concrete already has (owner 11-28): the black transparent texels
+            // are divided out of the edge colour, so no dark outline, and joined neighbour taps keep the contour continuous.
+            vec4 edge = concreteSample(uv, tile, plane, roadDx * vec2(1, -1) / 128.0, roadDy * vec2(1, -1) / 128.0);
+            float coverage = edge.a;
+            art.rgb = mix(edge.rgb, art.rgb, step(0.999, art.a));
             if (coverage > 0.0) {
                 outColor = roadArtAlbedo(art, road, cw, roadDx, roadDy, outPad);
                 return coverage;
