@@ -43,6 +43,8 @@ std::optional<Profile> readProfile(std::istream& input) {
     }
     const std::vector<std::string> keys{"BvProfile", "Armor", "Structure", "DefensiveEquipment",
         "DefenseSpeed", "Jump", "OffenseSpeed", "Unsustained", "AmmoPerShot", "AmmoCap", "VehiclePerRating"};
+    // Mod profiles predating VehiclePerRating omit it: default, do not fail closed.
+    values.emplace("VehiclePerRating", 1.5);
     if (values.size() != keys.size()) return std::nullopt;
     for (const auto& key : keys) if (!values.count(key)) return std::nullopt;
     if (values.at("BvProfile") != 1) return std::nullopt;
