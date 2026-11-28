@@ -28,6 +28,9 @@ public:
     bool bind(VkDevice device, VkDescriptorSet set, VkImageView depth, bool ready, DescWriteStamp* stamp = nullptr) const;
     uint32_t actorCount() const { return actorCount_; }
     uint32_t visibleActorCount() const { return static_cast<uint32_t>(spheres_.size()-props_.size()); }
+    // Set before prepare() of the frame: the mechs are traced from the frame TLAS, the raster map keeps only the rigid prop casters.
+    void setRtMovers(bool on) { rtMovers_ = on; }
+    bool rtMovers() const { return rtMovers_; }
 
     // Per-frame mech actor spheres (MC2 frame) and the instance -> actor map, stamped with the frame epoch. Called once per frame before the local-light passes; prepare() reuses it.
     void refreshMechActors(uint64_t epoch, const float cameraRows[16], mc2shadow::Vec3 sun);
@@ -50,6 +53,7 @@ private:
     uint64_t heightVersion_ = ~0ull;
     float ground_ = 0, heightMax_ = 0, radiusBand_ = 0, extent_ = 0, mechRadius_ = 0;
     uint32_t mechGeneration_ = ~0u, actorCount_ = 0;
+    bool rtMovers_ = false;
     // The engine frame ticket covers ALL receivers, unlike the producer's fence.
     FrameAlloc active_{};
     uint64_t activeFrame_=~0ull;

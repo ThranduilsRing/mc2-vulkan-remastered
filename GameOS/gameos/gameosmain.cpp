@@ -406,7 +406,8 @@ void process_events( void ) {
         // (SDL_WINDOWEVENT_FOCUS_GAINED, always .window.event never .type),
         // which could never match and would have jammed this loop if the
         // FOCUS_LOST handler had ever actually fired.
-        if (g_focus_lost && event.type != SDL_WINDOWEVENT) {
+        // Closing always works: SDL_QUIT (WM_CLOSE, taskbar close) is never input.
+        if (g_focus_lost && event.type != SDL_WINDOWEVENT && event.type != SDL_QUIT) {
             continue;
         }
 

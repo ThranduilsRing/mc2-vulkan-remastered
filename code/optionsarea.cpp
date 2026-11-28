@@ -603,6 +603,12 @@ void OptionsGraphics::update()
 			setDefsListItems(kVsyncKey, {"Off", "On", "Fast"});
 			vsyncSelection = -1;
 		}
+		static const std::string kBackgroundKey = "game.mcl_optionsgraphics.combo.background";
+		if (getDefsListItemCount(kBackgroundKey) == 0) {
+			setDefsListItems(kBackgroundKey, {"Keep running", "Pause"});
+			backgroundSelection = -1;
+		}
+		if (backgroundSelection != water.backgroundMode) setDefsListSelection(kBackgroundKey, water.backgroundMode);
 		if (frameLimitSelection != water.frameRateLimit) setDefsListSelection(kLimitKey, water.frameRateLimit);
 		if (vsyncSelection != water.vsync) setDefsListSelection(kVsyncKey, water.vsync);
 		if (getDefsListItemCount(kReflectionKey) == 0) {
@@ -649,11 +655,13 @@ void OptionsGraphics::update()
 		const int detail = getDefsListSelection(kDetailKey);
 		const int limit = getDefsListSelection(kLimitKey);
 		const int vsync = getDefsListSelection(kVsyncKey);
+		const int background = getDefsListSelection(kBackgroundKey);
 		if (reflection >= 0 && reflection < 4 && detail >= 0 && detail < 2 &&
-			limit >= 0 && limit <= 6 && vsync >= 0 && vsync <= 2 &&
-			(reflection != 3 - water.reflectionQuality || detail != 1 - water.waterDetail || limit != water.frameRateLimit || vsync != water.vsync)) {
+			limit >= 0 && limit <= 6 && vsync >= 0 && vsync <= 2 && background >= 0 && background <= 1 &&
+			(background != water.backgroundMode || reflection != 3 - water.reflectionQuality || detail != 1 - water.waterDetail || limit != water.frameRateLimit || vsync != water.vsync)) {
 			water.frameRateLimit = limit;
 			water.vsync = vsync;
+			water.backgroundMode = background;
 			water.reflectionQuality = 3 - reflection;
 			water.waterDetail = 1 - detail;
 			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(water)) {
@@ -664,6 +672,7 @@ void OptionsGraphics::update()
 				setDefsListSelection(kDetailKey, 1 - water.waterDetail);
 				setDefsListSelection(kLimitKey, water.frameRateLimit);
 				setDefsListSelection(kVsyncKey, water.vsync);
+				setDefsListSelection(kBackgroundKey, water.backgroundMode);
 				setDefsElementText("game.mcl_optionsgraphics.text.water_status", "Could not save graphics settings.");
 			}
 		}
@@ -671,6 +680,7 @@ void OptionsGraphics::update()
 		waterDetailSelection = 1 - water.waterDetail;
 		frameLimitSelection = water.frameRateLimit;
 		vsyncSelection = water.vsync;
+		backgroundSelection = water.backgroundMode;
 		const int guiResSel  = getDefsListSelection(kResKey);
 		if (guiResSel >= 0 && guiResSel != resolutionList.GetSelectedItem())
 			resolutionList.SelectItem(guiResSel);

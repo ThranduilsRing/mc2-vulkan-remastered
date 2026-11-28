@@ -146,7 +146,7 @@ def test_merge_stage_budget_pin(paths, extra):
     planned = [s for s in scheduled if gate.tier_includes(s[0], 0)]
     steps, _ = gate.promote_for_diff(planned, scheduled, planned, paths, [], False)
     assert gate.promoted_stages(paths) == extra
-    assert {n for n, _, _ in steps} == {"contracts", "harnesses", "deploy", "tier1"} | extra
+    assert {n for n, _, _ in steps} == {"contracts", "harnesses", "deploy", "tier1", "playpath", "mission-load"} | extra
     assert gate.tier_includes("editor", 1)
 
 

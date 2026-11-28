@@ -67,23 +67,7 @@ void mc2::VkSceneRenderer::renderListsTerrainSolid (RenderSubmissions& submissio
 	{
 		ZoneScopedN("Render.TerrainSolid");
 
-		// MC2_LOAD_RACE_TRACE: terrain GPU-residency probe. The degraded
-		// mission-load state renders terrain flat/untextured; this latches the
-		// first frame on which terrain is fully GPU-resident. Two independent
-		// readiness sources, selected by which renderer is actually active
-		// (mc2TerrainLodChunkEnabled(), cached static bool -- cheap read, no walk):
-		//   - Default chunk/GPU-indirect path: submissions.masterVertexNodes[] is NEVER
-		//     populated with terrain nodes here (the legacy per-quad walk below
-		//     is suppressed on this path), so the old terrTotal>0 walk always
-		//     false-negatived (terrain_resident=N on every run, even healthy
-		//     ones). Reuse the SAME cached latches gos_terrain_indirect.cpp
-		//     already sets for its own "[LOADRACE] atlas first-resident" /
-		//     "[LOADRACE] gpu terrain first-arm" one-shot lines -- two long
-		//     compares, no new walk.
-		//   - Legacy per-quad path (MC2_TERRAIN_LOD_CHUNK=0): unchanged
-		//     submissions.masterVertexNodes walk (non-mutating isTextureNodeResident, so it
-		//     never forces an upload).
-		// Also refreshes g_loadRaceTerrainResidentNow each frame for the verdict.
+		// Chunk terrain residency comes from the cached atlas and GPU-arm latches.
 		{
 
 
@@ -93,38 +77,13 @@ void mc2::VkSceneRenderer::renderListsTerrainSolid (RenderSubmissions& submissio
 
 			if (g_loadRaceTrace)
 			{
-				bool fully;
-				long terrTotal = 0;
-				const bool chunkPath = mc2TerrainLodChunkEnabled();
-				if (chunkPath)
-				{
-					fully = (g_loadRaceAtlasFirstFrame >= 0) &&
-						(g_loadRaceArmFirstFrame >= 0);
-				}
-				else
-				{
-					long terrResident = 0;
-					for (long ti = 0; ti < submissions.nextAvailableVertexNode; ++ti)
-					{
-						const DWORD tf = submissions.masterVertexNodes[ti].flags;
-						if ((tf & MC2_DRAWSOLID) && (tf & MC2_ISTERRAIN) &&
-							submissions.masterVertexNodes[ti].vertices)
-						{
-							++terrTotal;
-							if (mc2::textures::isDecoded(submissions.masterVertexNodes[ti].textureIndex))
-								++terrResident;
-						}
-					}
-					fully = (terrTotal > 0) && (terrResident == terrTotal);
-				}
+				const bool fully = (g_loadRaceAtlasFirstFrame >= 0) &&
+					(g_loadRaceArmFirstFrame >= 0);
 				g_loadRaceTerrainResidentNow = fully;
 				if (fully && g_loadRaceTerrainFirstResidentFrame < 0)
 				{
 					g_loadRaceTerrainFirstResidentFrame = static_cast<long>(g_mc2FrameCounter.load(std::memory_order_relaxed));
-					if (chunkPath)
-						mc2::fmt::print_out("[LOADRACE] terrain first fully-resident frame={:d} (chunk path: atlas_frame={:d} arm_frame={:d})\n", mc2::fmt::as_i32(g_loadRaceTerrainFirstResidentFrame), mc2::fmt::as_i32(g_loadRaceAtlasFirstFrame), mc2::fmt::as_i32(g_loadRaceArmFirstFrame));
-					else
-						mc2::fmt::print_out("[LOADRACE] terrain first fully-resident frame={:d} (terrainNodes={:d})\n", mc2::fmt::as_i32(g_loadRaceTerrainFirstResidentFrame), mc2::fmt::as_i32(terrTotal));
+					mc2::fmt::print_out("[LOADRACE] terrain first fully-resident frame={:d} (chunk path: atlas_frame={:d} arm_frame={:d})\n", mc2::fmt::as_i32(g_loadRaceTerrainFirstResidentFrame), mc2::fmt::as_i32(g_loadRaceAtlasFirstFrame), mc2::fmt::as_i32(g_loadRaceArmFirstFrame));
 					std::fflush(stdout);
 				}
 			}
@@ -150,25 +109,8 @@ void mc2::VkSceneRenderer::renderListsTerrainSolid (RenderSubmissions& submissio
 			// back to flush() when DrawIndirect returns false (plan v2 advisor
 			// stop-the-line #1). A false return is a hard failure: logged, arming
 			// disabled process-wide; operator advice in event=hard_failure line.
-			// Phase 7.5 LOD chunk coexistence: when MC2_TERRAIN_LOD_CHUNK=1 the chunk
-			// path owns terrain rendering (flushDrawCommands in gamecam.cpp). Suppress
-			// DrawIndirect to prevent depth/color conflicts — both paths write the same
-			// world-space surface and the indirect path draws first (land->render),
-			// causing the coarser LOD chunk mesh to fail the depth test.
-			if (mc2TerrainLodChunkEnabled()) {
-				modernHandled = true;   // chunks handle it (existing)
-			} else {
-				// INDIRECT-BRIDGE-RETIRE-1: indirect-bridge SOLID terrain draw retired (deprecated branch,
-				// terrain_path.indirect proven 0 in default/smoke/capture/editor). LOD-chunk owns terrain.
-				// Do NOT DrawIndirect(); fire the telemetry counter as a regression tripwire. modernHandled
-				// MUST be true here: on armed frames setupTextures already fired SOLID gate-off so PatchStream
-				// has no SOLID records — a false value would fall through to the (now terrain-skipping) shared
-				// loop and could mis-fire the LegacyMLR tripwire. NOTE: DrawIndirect() itself is RETAINED
-				// (RenderWaterReflectionPass calls it internally, gos_terrain_indirect.cpp); only this
-				// txmmgr SOLID-draw caller is retired.
-				RenderCore::framegraph::noteTerrainPath(RenderCore::framegraph::TerrainPath::IndirectBridge);
-				modernHandled = true;
-			}
+			// Chunk terrain owns the armed SOLID draw.
+			modernHandled = true;
 		}
 
 		// RENDER-FRAME-PLAN-SCAFFOLD-1: tattle WHICH terrain-solid branch drew this
@@ -178,9 +120,7 @@ void mc2::VkSceneRenderer::renderListsTerrainSolid (RenderSubmissions& submissio
 		if (render_frame_plan::traceEnabled()) {
 			using namespace render_frame_plan;
 			const bool armed = gos_terrain_indirect::IsFrameSolidArmed();
-			if (modernHandled && armed && !mc2TerrainLodChunkEnabled())
-				trace(Phase::TerrainOpaque, "TerrainSolid", PathKind::ApplyPipeline, -1, "TerrainSolid");      // modern indirect bridge (routed)
-			else if (modernHandled && armed)
+			if (modernHandled && armed)
 				trace(Phase::TerrainOpaque, "TerrainSolidLODChunk", PathKind::ApplyPipeline, -1, "TerrainSolid");  // LOD-chunk, routed (ROUTING-1)
 			else if (modernHandled)
 				trace(Phase::TerrainOpaque, "TerrainSolidThin", PathKind::RawGL, -1, "None");                 // un-armed patch-stream flush

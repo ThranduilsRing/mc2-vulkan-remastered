@@ -9,7 +9,11 @@
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
+#include <cstdint>
+#include <functional>
 #include <future>
+#include <memory>
+#include <thread>
 
 namespace mc2vk::present_thread::detail {
 using Clock = std::chrono::steady_clock;
@@ -58,4 +62,61 @@ constexpr Clock::time_point presentNotBefore(Clock::time_point started, Clock::t
     const auto due = started + presentPeriod(fps);
     return due > now ? due : now;
 }
+
+// One blocking driver call (vkQueuePresentKHR) at a time on a thread of its own, so a driver that parks the call (occluded, ghosted or
+// fullscreen-transitioning window) can never park the present worker, and through the one-deep mailbox the main thread, for longer than `bound`.
+// While a call is still parked a new run() is refused (Busy) so the caller drops that frame; once the driver returns, the next run() proceeds,
+// which is the recovery on focus regain. The parked job's captures live in the shared state, so the object may be destroyed while it runs.
+class BoundedCall {
+public:
+    enum class Result { Done, Pending, Busy };
+    using Job = std::function<void()>;
+    explicit BoundedCall(Job threadInit = {}) : st_(std::make_shared<State>()) { st_->init = std::move(threadInit); }
+    BoundedCall(const BoundedCall&) = delete;
+    BoundedCall& operator=(const BoundedCall&) = delete;
+    ~BoundedCall() {
+        { std::lock_guard g(st_->m); st_->quit = true; }
+        st_->cv.notify_all();
+        if (th_.joinable()) th_.detach();   // a parked driver call may never return: never join it
+    }
+    bool busy() const { std::lock_guard g(st_->m); return st_->has || st_->running; }
+    Result run(Job job, Clock::duration bound) {
+        std::unique_lock lock(st_->m);
+        if (st_->has || st_->running) return Result::Busy;
+        st_->job = std::move(job);
+        st_->has = true;
+        const auto ticket = ++st_->issued;
+        if (!th_.joinable()) th_ = std::thread([s = st_] { loop(s); });
+        st_->cv.notify_all();
+        return st_->cv.wait_for(lock, bound, [&] { return st_->finished >= ticket; }) ? Result::Done : Result::Pending;
+    }
+
+private:
+    struct State {
+        std::mutex m;
+        std::condition_variable cv;
+        Job job, init;
+        bool has = false, running = false, quit = false;
+        uint64_t issued = 0, finished = 0;
+    };
+    static void loop(std::shared_ptr<State> s) {
+        if (s->init) s->init();
+        std::unique_lock lock(s->m);
+        for (;;) {
+            s->cv.wait(lock, [&] { return s->has || s->quit; });
+            if (s->quit || !s->has) return;   // a job queued after quit never runs
+            Job job = std::move(s->job);
+            s->has = false;
+            s->running = true;
+            lock.unlock();
+            job();
+            lock.lock();
+            s->running = false;
+            ++s->finished;
+            s->cv.notify_all();
+        }
+    }
+    std::shared_ptr<State> st_;
+    std::thread th_;
+};
 }  // namespace mc2vk::present_thread::detail

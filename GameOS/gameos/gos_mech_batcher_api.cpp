@@ -49,6 +49,7 @@ extern "C" int mc2_mech_island_get_shadow_feed(Mc2MechShadowFeed* out) {
     out->iboCpu = s_vkIboNativeCopy.data(); out->iboBytes = static_cast<uint64_t>(s_vkIboNativeCopy.size()) * sizeof(uint32_t);
     out->vertexStride = static_cast<uint32_t>(sizeof(GpuMechVertex));
     out->geomGen = s_vkMechGeomGen;
+    out->motionKeys = s_vkMechMotionKeys.size() == s_vkMechInstSnapshot.size() ? s_vkMechMotionKeys.data() : nullptr;
     return 1;
 }
 

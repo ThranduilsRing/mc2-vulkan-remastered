@@ -877,6 +877,33 @@ void get_window_size(RenderWindowHandle rw_handle, int* width, int* height)
     *height = rw->height_;
 }
 
+}  // namespace graphics
+
+bool gos_WindowInBackground()
+{
+    if (!g_sdl_window || gos_NoUserPresentRequested()) return false;
+    bool cloaked = false;
+#ifdef _WIN32
+    // DWMWA_CLOAKED (14): another virtual desktop or a shell-hidden window. dwmapi is loaded on demand so the link line stays unchanged.
+    static auto dwmGet = reinterpret_cast<HRESULT (WINAPI*)(HWND, DWORD, PVOID, DWORD)>(
+        [] { HMODULE m = LoadLibraryW(L"dwmapi.dll"); return m ? GetProcAddress(m, "DwmGetWindowAttribute") : nullptr; }());
+    SDL_SysWMinfo wm;
+    SDL_VERSION(&wm.version);
+    if (dwmGet && SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) {
+        DWORD value = 0;
+        cloaked = SUCCEEDED(dwmGet(wm.info.win.window, 14, &value, sizeof value)) && value != 0;
+    }
+#endif
+    return gos_BackgroundSkipsPresent(gos_WindowUserVisible(g_sdl_window), cloaked);
+}
+
+bool gos_WindowUnfocused()
+{
+    if (!g_sdl_window || gos_NoUserPresentRequested()) return false;
+    return gos_BackgroundPauses(gos_WindowInBackground(), (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_INPUT_FOCUS) != 0);
+}
+
+namespace graphics {
 //==============================================================================
 void get_drawable_size(RenderWindowHandle rw_handle, int* width, int* height)
 {

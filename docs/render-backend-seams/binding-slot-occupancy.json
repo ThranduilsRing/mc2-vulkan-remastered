@@ -1,6 +1,6 @@
 {
   "summary": {
-    "glsl_blocks_with_binding": 333,
+    "glsl_blocks_with_binding": 330,
     "native_pairs": 4,
     "fails": 0,
     "warns": 1
@@ -98,7 +98,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/fog_oob.frag",
-        "line": 25,
+        "line": 23,
         "role": "depthTex",
         "std": null,
         "type": "sampler2D",
@@ -111,7 +111,7 @@
         "line": 11,
         "role": "u_hdri",
         "std": null,
-        "type": "samplerCube",
+        "type": "sampler2D",
         "source": "shaders/vulkan/hdri_sky.frag",
         "branch": {}
       },
@@ -616,7 +616,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/edge_fog.frag",
-        "line": 97,
+        "line": 79,
         "role": "EdgeFogParams",
         "std": "std140",
         "type": "uniform",
@@ -628,7 +628,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/fog_oob.frag",
-        "line": 41,
+        "line": 35,
         "role": "FogOobParams",
         "std": "std140",
         "type": "uniform",
@@ -1705,7 +1705,7 @@
         "line": 184,
         "role": "u_hdri",
         "std": null,
-        "type": "samplerCube",
+        "type": "sampler2D",
         "source": "shaders/vulkan/water_geom.frag",
         "branch": {}
       },
@@ -2065,7 +2065,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/vfx_particle.frag",
-        "line": 97,
+        "line": 79,
         "role": "EdgeFogParams",
         "std": "std140",
         "type": "uniform",
@@ -2084,16 +2084,6 @@
         "std": null,
         "type": "sampler2DArray",
         "source": "shaders/vulkan/color_prop_tier1.frag",
-        "branch": {}
-      },
-      {
-        "side": "glsl",
-        "file": "shaders/vulkan/fog_oob.frag",
-        "line": 27,
-        "role": "cloudTex",
-        "std": null,
-        "type": "sampler2D",
-        "source": "shaders/vulkan/fog_oob.frag",
         "branch": {}
       },
       {
@@ -2265,16 +2255,6 @@
     "set0:binding4": [
       {
         "side": "glsl",
-        "file": "shaders/vulkan/fog_oob.frag",
-        "line": 26,
-        "role": "skyTex",
-        "std": null,
-        "type": "samplerCube",
-        "source": "shaders/vulkan/fog_oob.frag",
-        "branch": {}
-      },
-      {
-        "side": "glsl",
         "file": "shaders/vulkan/impact_decal.frag",
         "line": 5,
         "role": "ImpactFrame",
@@ -2398,16 +2378,6 @@
         "std": "std430",
         "type": "buffer",
         "source": "shaders/vulkan/color_prop_tier1.vert",
-        "branch": {}
-      },
-      {
-        "side": "glsl",
-        "file": "shaders/vulkan/fog_oob.frag",
-        "line": 28,
-        "role": "cloudResult",
-        "std": null,
-        "type": "sampler2D",
-        "source": "shaders/vulkan/fog_oob.frag",
         "branch": {}
       },
       {
@@ -2905,7 +2875,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/screen_shadow_csm.frag",
-        "line": 5,
+        "line": 6,
         "role": "sunPropTlas",
         "std": null,
         "type": "accelerationStructureEXT",
@@ -2947,7 +2917,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 5,
+        "line": 6,
         "role": "sunPropTlas",
         "std": null,
         "type": "accelerationStructureEXT",
@@ -3491,7 +3461,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_decal_tier1.frag",
-        "line": 5,
+        "line": 6,
         "role": "sunPropTlas",
         "std": null,
         "type": "accelerationStructureEXT",
@@ -3503,7 +3473,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_overlay_tier1.frag",
-        "line": 5,
+        "line": 6,
         "role": "sunPropTlas",
         "std": null,
         "type": "accelerationStructureEXT",

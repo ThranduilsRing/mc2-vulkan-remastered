@@ -10,6 +10,7 @@
 #include "../../RenderCore/TextureService.h"
 #include "mc2fmt.h"
 #include "gos_render.h"
+#include "diagnostic_trace.h"
 #include "gos_screenshot.h"
 #include "gos_visual_capture.h"
 #include "render_backend_select.h"
@@ -274,6 +275,18 @@ void presentOrSwap(graphics::RenderWindowHandle win, unsigned long frameCounter)
         if (vkpres.valid()) {
             int pdw = 0, pdh = 0;
             { ZoneScopedN("Host.PresentDrawableSize"); graphics::get_drawable_size(win, &pdw, &pdh); }
+            // A minimized, hidden or cloaked window (never one that merely lacks focus) gets no acquire/present at all (a zero drawable is the present path's "skip"): the driver
+            // may park a present for a window it cannot show. The sim keeps running; the first visible frame presents at once.
+            {
+                static unsigned long s_skipped = 0;
+                if (gos_WindowInBackground()) {
+                    if (s_skipped++ == 0 && mc2_diag::tagRequested("PRESENT_WAIT")) std::fprintf(stderr, "[PRESENT_WAIT] window in background: presents skipped\n");
+                    pdw = pdh = 0;
+                } else if (s_skipped) {
+                    if (mc2_diag::tagRequested("PRESENT_WAIT")) std::fprintf(stderr, "[PRESENT_WAIT] window restored after %lu skipped presents\n", s_skipped);
+                    s_skipped = 0;
+                }
+            }
             // T5 content verification: readback on a light cadence for
             // the first stretch (proves real, changing frame content
             // without a per-frame readback stall). A pinned PPM dump

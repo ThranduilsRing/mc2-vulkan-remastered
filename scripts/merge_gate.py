@@ -81,7 +81,7 @@ def stage_tier(name):
         return 2
     if name in ("tier1-full", "quiet", *("saveload-" + m for m in WEEKLY_SAVE_MAPS)):
         return 2   # p29 cuts 4 and 6: five-map breadth, the extra save maps and the quiet smoke are weekly
-    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("player-path",) else 0
+    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("player-path", "mission-load-all") else 0
 
 
 def tier_includes(name, tier):
@@ -260,7 +260,7 @@ def aux_device():
 
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
-DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "video-decode": 250,
+DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
                          "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191}
 
 
@@ -742,6 +742,13 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
         ("harnesses", [py, "tools/build_contract_harnesses.py", "--run", "--unit", "-j", str(jobs)], {}),
+        # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
+        ("mission-load", [py, "scripts/run_smoke.py", "--duration", "0",
+                          *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
+                                             "mc2_10", "mc2_m09", "mc2_01", "mc2_24", "mc2_08", "mc2_14") for arg in ("--mission", stem)],
+                          "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
+        ("mission-load-all", [py, "scripts/run_smoke.py", "--tier", "tier2", "--duration", "0",
+                          "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
         # Per window: day (mc2_01) + night (mc2_10) only (p29 cut 4); the five-map breadth is the weekly tier1-full row below.
         ("tier1", [py, "scripts/run_smoke.py", "--tier", "tier1", "--mission", "mc2_01", "--mission", "mc2_10", "--keep-logs", "--deploy", "0.4"],
          # sync = core validation plus synchronization validation (it caught the SpatialAA hazard fixed in c5cffa88f); no separate syncval launch.
@@ -753,6 +760,11 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         # What a player does: scripted menu input (MC2_INPUT_SCRIPT) -> New Campaign mission 1 past the first comm video, and Load Game.
         # Real video decode and the real front end; every other smoke boots --mission under SmokeMode and skips both.
         ("player-path", [py, "scripts/run_player_path.py", "--install", install, "--out", str(proof / "player-path")], {}),
+        # The owner's first minutes, every merge (1127c passed the gate and still hung): cold start -> game rules/mods ACCEPT (relaunch) ->
+        # campaign -> purchase screen -> mech bay -> mission with the owner's mods -> alt-tab x3 -> save/load -> quit. Needs the owner's mod set in
+        # the gate install (docs/merge-queue-v2.md); FAILS on a MAIN_STALL, an unclean exit, a crash bundle, a blank screen or a frame over 250 ms.
+        ("playpath", [py, "scripts/run_player_path.py", "--install", install, "--scenario-dir", "tests/player_path_mods", "--scenario", "playpath",
+                      "--env", "MC2_LAUNCHER_ENV_JSON=1", "--out", str(proof / "playpath")], {}),
         # Real comm-video decode with the sim overlap worker ON (smoke mode skips the movie): red on a SIM_OVERLAP violation or no decode.
         ("video-decode", [py, "scripts/video_decode_smoke.py", "--exe", install + "/mc2.exe", "--out", str(proof / "video-decode")], {}),
     ]
@@ -1221,6 +1233,14 @@ def stage_published(install, published=PUBLISHED, swap_payload=True):
     swap_payload=False (no capture-before will run): the frozen candidate payload stays intact, so a cached deployment is not downgraded
     and the deploy row's reuse check still hits (r7 finding 2)."""
     install, published = Path(install), Path(published)
+    if not swap_payload:
+        # Warm snapshots include unowned retired shaders from the seed. Only prune the private candidate;
+        # manifest-owned files still go through deploy's hash-checked retirement.
+        from deploy_payload import read_manifest
+        owned = read_manifest(str(install))
+        for shader in (install / "shaders").rglob("*"):
+            if shader.is_file() and shader.relative_to(install).as_posix() not in owned:
+                shader.unlink()
     if swap_payload:
         shutil.copy2(published / "mc2.exe", install / "mc2.exe")
     for name in ("shaders", "shaders_vk") if swap_payload else ():
@@ -1898,7 +1918,7 @@ def child_lease_reports(overrides):
 
 
 @contextmanager
-def game_batch():
+def game_batch(timeout_s=1200):
     """Reserve the existing host lease once for the serial game proof chain."""
     from smoke_lib import host_lease
     if os.environ.get(host_lease.BATCH_ENV):
@@ -1907,7 +1927,7 @@ def game_batch():
     tag = f"merge-gate-{os.getpid()}"
     started = time.monotonic()
     try:
-        pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=1200, exclusive=True)   # the PC fallback takes both lane GPUs
+        pid = host_lease.hold(tag, ttl_s=EXCLUSIVE_TTL_S, timeout_s=timeout_s, exclusive=True)   # the PC fallback takes both lane GPUs
     finally:   # a hold that times out raises: that wait is lease wait too
         TIMINGS["host_lease_wait"] = TIMINGS.get("host_lease_wait", 0.0) + time.monotonic() - started
     try:
@@ -2074,6 +2094,9 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     print(f"[merge_gate] {name}: REUSED: {reused_capture}", flush=True)
                     from types import SimpleNamespace
                     result = SimpleNamespace(returncode=0, stdout=reused_capture)
+                elif name in ("mission-load", "mission-load-all"):
+                    with game_batch(timeout_s=600) as batch_env:
+                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
                 elif name.startswith(EXCLUSIVE_PREFIXES):
                     # Only stages that need a quiet host hold every slot, and only for that stage.
                     lease_started = time.monotonic()
@@ -2438,7 +2461,8 @@ def main(argv=None):
             ap.error("real merge gates are orchestrator-only in mc2-main on claude/nifty-mendeleev or a claude/stage-<window> candidate; use --dry-run in lanes")
         if git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(top,exclude)README.md"):
             ap.error("commit tracked changes before running the merge gate")
-        if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps):
+        if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
+                     seed=args.install or CANDIDATE_SEED):
             return 1
     else:
         print('PLAN preflight (offline inputs, clean game/viewer HEAD, fresh save policy, known failures)')

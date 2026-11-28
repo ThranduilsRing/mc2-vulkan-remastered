@@ -60,7 +60,7 @@ struct Pack {
 };
 Json settings = Json::object();
 std::vector<Pack> packs;
-std::string campaign, base, texture, campaignFit, pendingStart, pendingMission, pendingLoad, error;
+std::string campaign, base, texture, campaignFit, pendingStart, pendingLaunch, pendingMission, pendingLoad, error;
 bool pickerOpen = false, scanned = false, restart = false, settingsChanged = false;
 std::map<std::string, std::optional<std::string>> inheritedEnv;
 
@@ -431,6 +431,8 @@ void loadSettings() {
     }
     pendingStart = text(settings, "start_campaign");
     if (!pendingStart.empty()) { settings.erase("start_campaign"); saveSettings(); }
+    pendingLaunch = text(settings, "launch_campaign");
+    if (!pendingLaunch.empty()) { settings.erase("launch_campaign"); saveSettings(); }
     pendingMission = text(settings, "start_mission");
     if (!pendingMission.empty()) { settings.erase("start_mission"); saveSettings(); }
     pendingLoad = text(settings, "start_load");
@@ -440,6 +442,7 @@ void loadSettings() {
 
 void requestCampaignStart(std::string fit) { pendingStart = std::move(fit); }
 std::string takeCampaignStart() { return std::exchange(pendingStart, {}); }
+std::string takeCampaignLaunch() { return std::exchange(pendingLaunch, {}); }
 std::string takeMissionStart() { return std::exchange(pendingMission, {}); }
 std::string takeSaveLoad() { return std::exchange(pendingLoad, {}); }
 
@@ -490,7 +493,7 @@ bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit) {
     // Without the saved-settings file (harness runs) the child cannot mount other layers and would relaunch forever: start on the mounted
     // ones, with no pack selection so the campaign's saves name the layers it really runs under.
     if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) { rules.mods.clear(); return true; }
-    commitRelaunch(activeModId(), {}, {}, deps, "start_campaign", fit);
+    commitRelaunch(activeModId(), {}, {}, deps, "launch_campaign", fit);
     return false; // also refuse starting with stale layers when saving/relaunching failed
 }
 
@@ -803,9 +806,6 @@ void drawOptions() {
             } else if (std::string_view(option.key) == "AtmosphereQuality") {
                 const char* labels[] = {"Off", "Low", "High"};
                 changed |= ImGui::Combo("Atmosphere (fog and sun haze)", &(draft.*option.l), labels, IM_ARRAYSIZE(labels));
-            } else if (std::string_view(option.key) == "CloudSeaQuality") {
-                const char* labels[] = {"Off", "Low", "High"};
-                changed |= ImGui::Combo("Cloud deck quality", &(draft.*option.l), labels, IM_ARRAYSIZE(labels));
             } else if (std::string_view(option.key) == "ValleyFog") {
                 const char* labels[] = {"Off", "Low", "High"};
                 changed |= ImGui::Combo("Valley fog banks", &(draft.*option.l), labels, IM_ARRAYSIZE(labels));
@@ -876,7 +876,19 @@ int restartIfRequested(int argc, char** argv) {
     std::string command = GetCommandLineA();
     // A player's relaunch keeps the parent's priority (NORMAL); a harness parent started below normal stays below normal.
     const DWORD priority = relaunchPriorityClass(GetPriorityClass(GetCurrentProcess()), NORMAL_PRIORITY_CLASS);
-    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, FALSE, priority, nullptr, nullptr, &si, &pi)) return 1;
+    // A harness reading this process's stdout/stderr pipe keeps reading the child: pass the standard handles on (a player's launch has none).
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
+    const bool pipes = out && out != INVALID_HANDLE_VALUE && GetFileType(out) == FILE_TYPE_PIPE;
+    if (pipes) {
+        SetHandleInformation(out, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        if (err && err != INVALID_HANDLE_VALUE) SetHandleInformation(err, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        si.dwFlags |= STARTF_USESTDHANDLES;
+        si.hStdOutput = out;
+        si.hStdError = err && err != INVALID_HANDLE_VALUE ? err : out;
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    }
+    input::scriptCheckpointForRelaunch();   // a scripted child continues the input script where this process stopped
+    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, pipes ? TRUE : FALSE, priority, nullptr, nullptr, &si, &pi)) return 1;
     if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[CAMPAIGN_PICKER] relaunch child pid=%lu priority_class=0x%lx\n", static_cast<unsigned long>(pi.dwProcessId), static_cast<unsigned long>(priority));
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
