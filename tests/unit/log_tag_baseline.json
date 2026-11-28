@@ -3950,6 +3950,19 @@
    "count": 1
   },
   {
+   "tag": "FOCUS",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "regain_ms",
+    "first_present_ms",
+    "worst_frame_ms",
+    "settle_frames",
+    "away_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "FONT_FALLBACK",
    "ver": 1,
    "stream": "log",
@@ -6456,6 +6469,23 @@
    "count": 1
   },
   {
+   "tag": "MG_FX",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "frame",
+    "bolt",
+    "effect",
+    "alive",
+    "owner_speed",
+    "owner_rot",
+    "fire_yaw",
+    "drift_used",
+    "drift_stale"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MIF_SPLIT",
    "ver": 1,
    "stream": "stdout",
@@ -8677,6 +8707,20 @@
     "count",
     "firstTypeID",
     "multi"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RELAUNCH_COVER",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "child_pid",
+    "end",
+    "cover_up_before_close_ms",
+    "child_first_present_ms",
+    "cover_down_after_present_ms",
+    "uncovered_ms"
    ],
    "count": 1
   },
