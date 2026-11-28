@@ -1,5 +1,10 @@
 // Opaque cutouts sharing the terrain's current lighting and shadow inputs.
-#version 450
+#version 460
+#ifdef MC2_RT_SUN_SHADOWS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 #ifdef VEGETATION_SHADE_EARLY_TESTS
 // Shade only: EQUAL, no depth/stencil writes; retain both cutout predicates below.
@@ -9,6 +14,9 @@ layout(early_fragment_tests) in;
 #define TERRAIN_RESOURCE_SET 3
 #include "../include/render_contract.hglsl"
 #include "include/terrain_frame_vk.glsl"
+#ifdef MC2_RT_SUN_SHADOWS
+#include "include/rt_sun_shadow.glsl"
+#endif
 #include "include/ground_lighting.glsl"
 #include "include/world_patch_noise.glsl"   // the ground's patch field and palette (terrain_tier1.frag uses the same)
 layout(set = 1, binding = 0) uniform sampler2DArray uAtlas;
@@ -135,6 +143,10 @@ void main() {
     // Card facing (yaw/tilt) shades each blade differently; sub-pixel it aliases, so grass settles on the ground normal.
     vec3 N = normalize(mix(rootN, cardN, 0.30*(1.0-v_vegData.y)*bladeFade));
     float staticS = uT.enableShadows != 0 ? terrainStaticShadow(v_shadowWorld) : 1.0;
+#ifdef MC2_RT_SUN_SHADOWS
+    if (uT.enableShadows != 0 && v_shadowWorld.z >= uT.shorelineWaterElev)
+        staticS = min(staticS, mix(sunShadowFloor(0.4), 1.0, rtPropSunVisibility(v_shadowWorld, rootN, moverFrame.sun.xyz)));
+#endif
     float shadow = min(staticS, terrainDynamicShadow(v_shadowWorld, rootN));
     float normalLight = computeNdotLBand(N, uEnv.sunDirLive.xyz);
     // Thin-leaf transmission, bounded and shadowed with direct light once.

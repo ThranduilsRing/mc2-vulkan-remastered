@@ -2,6 +2,7 @@
 // per static-prop type, one per terrain chunk, and the TLAS over the whole registry. Map-load builds block; prop updates use the frame queue. Replacements use new
 // owners and published only when the TLAS over it was built, then the replaced TLAS and BLASes retire through VulkanContext::retire.
 #include "vk_rt_scene.h"
+#include "vk_rt_descriptors.h"
 
 #include <algorithm>
 #include <array>
@@ -199,6 +200,10 @@ public:
     std::vector<std::array<std::vector<Target>, 2>> typeTarget;  // by typeID: [0] opaque, [1] cutout candidates (pickCandidates)
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
+    OwnedBuffer sunParams;                          // {vbo address, stride}: the sun ray's cutout test reads prop uvs through it
+    uint64_t sunParamsVbo = 0;
+    uint32_t sunParamsStride = 0;
+    OwnedSampler sunSampler;
     uint32_t matWait = 0, matProbeWait = 0, propsWithoutMaterial = 0;
     bool matProbed = false;
 
@@ -365,12 +370,11 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
             const uint32_t first = typeRowBase[r.typeId];
             uint32_t end = static_cast<uint32_t>(propRows.size());
             for (uint32_t base : typeRowBase) if (base > first && base < end) end = base;
-            bool cutout = false, materials = first < end;
+            bool materials = first < end;
             for (uint32_t row = first; row < end; ++row) {
-                cutout |= (propRows[row].flags & kMatCutout) != 0;
                 materials &= propRows[row].albedoLayer >= 0;
             }
-            if (sunPropEligible(r.flags, materials, cutout)) mask |= kMaskSunProp;
+            if (sunPropEligible(r.flags, materials)) mask |= kMaskSunProp;
         }
         inst.push_back(makeInstance(blas, r.transform, customIndexOf(r.key), mask, sbt));
         propCount += r.key.kind == Kind::StaticProp ? 1u : 0u;
@@ -915,6 +919,49 @@ VkAccelerationStructureKHR_T* sunShadowTlas() {
     return (s.moverTlas ? s.moverTlas : s.tlas).get();
 }
 
+bool writeSunCutouts(RayQuerySet& set) {
+    VulkanContext* ctx = rayContext();
+    if (!ctx || !State::exists()) return false;
+    State& s = State::instance();
+    if (!s.materials || !s.uvIndex || s.propVbo == 0 || s.propStride == 0) return false;
+    void* offViews[mc2::prop_buckets::kMaxBuckets]{};
+    void* onViews[mc2::prop_buckets::kMaxBuckets]{};
+    uint32_t gen = 0;
+    const bool off = mc2_color_prop_island_get_albedo_off_arrays(offViews, &gen) != 0;
+    const bool on = mc2_color_prop_island_get_alpha_arrays(onViews, &gen) != 0;
+    if (!off && !on) return false;
+    if (!s.sunParams || s.sunParamsVbo != s.propVbo || s.sunParamsStride != s.propStride) {
+        const uint32_t p[4] = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, 0};
+        OwnedBuffer fresh;
+        if (!fresh.createFilled(ctx->allocator(), ctx->device(), p, sizeof(p), kStorage, "rt_scene.sun_vbo_params")) return false;
+        if (s.sunParams) ctx->retire(std::move(s.sunParams));
+        s.sunParams = std::move(fresh);
+        s.sunParamsVbo = s.propVbo;
+        s.sunParamsStride = s.propStride;
+    }
+    const VkDevice dev = ctx->device();
+    if (!s.sunSampler) {
+        VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        sci.magFilter = sci.minFilter = VK_FILTER_NEAREST;
+        sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sci.maxLod = 0.0f;
+        if (!mc2vk::create(s.sunSampler, dev, [&](VkSampler* h) { return vkCreateSampler(dev, &sci, nullptr, h); })) return false;
+    }
+    set.writeBuffer(dev, 1, s.materials.get());
+    set.writeBuffer(dev, 2, s.uvIndex.get());
+    set.writeBuffer(dev, 3, s.sunParams.get());
+    const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
+    const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
+    for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {   // a missing bucket or array binds the nearest valid one
+        const VkImageView o = off && offViews[b] ? reinterpret_cast<VkImageView>(offViews[b]) : off0;
+        const VkImageView n = on && onViews[b] ? reinterpret_cast<VkImageView>(onViews[b]) : on0;
+        set.writeImage(dev, 4 + b, s.sunSampler.get(), o);
+        set.writeImage(dev, 8 + b, s.sunSampler.get(), n);
+    }
+    return true;
+}
+
 bool sunMoversReady() {
     if (!State::exists()) return false;
     const State& s = State::instance();
@@ -1314,6 +1361,8 @@ void invalidateProps() {
     s.uvIndices.clear();
     s.typeTarget.clear();
     s.propStride = 0;
+    if (s.sunParams) ctx.retire(std::move(s.sunParams));
+    s.sunParamsVbo = 0;
     s.matWait = s.matProbeWait = 0;
     s.matProbed = false;
 }

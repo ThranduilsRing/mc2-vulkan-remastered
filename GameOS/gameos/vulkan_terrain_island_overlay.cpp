@@ -215,12 +215,20 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
             o->frag[k] = load_spv(s->device, spv_dir() + fn[k]);
             if (!o->vert[k] || !o->frag[k]) return false;
         }
-        VkDescriptorSetLayout sets[2] = { s->dsl.get(), o->texDsl.get() };
+        VkDescriptorSetLayout sets[3] = { s->dsl.get(), o->texDsl.get(), s->sunSets[0].setLayout() };
+        const bool hasSun = sets[2] != VK_NULL_HANDLE;
+        if (hasSun) {
+            const char* sn[2] = {"terrain_overlay_tier1_rt.frag.spv", "terrain_decal_tier1_rt.frag.spv"};
+            for (int k = 0; k < 2; ++k) {
+                o->sunFrag[k] = load_spv(s->device, spv_dir() + sn[k]);
+                if (!o->sunFrag[k]) return false;
+            }
+        }
         VkPushConstantRange pcr{};
         pcr.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT; pcr.offset = 0; pcr.size = sizeof(OvlPC);
         VkPipelineLayoutCreateInfo plci{};
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-        plci.setLayoutCount = 2; plci.pSetLayouts = sets;
+        plci.setLayoutCount = hasSun ? 3u : 2u; plci.pSetLayouts = sets;
         plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
         if (!mc2vk::create(o->playout, s->device, [&](auto* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); })) return false;
 
@@ -255,18 +263,19 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
         dsci.dynamicStateCount = 2; dsci.pDynamicStates = dyn;
         const VkColorComponentFlags all = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; k < (hasSun ? 4 : 2); ++k) {
+            const bool sunVariant = k >= 2;   // k 2,3 = RT-shadow variants of kind 0,1
             // kind 0 (TerrainOverlay row): opaque, depth test + WRITE, GEQUAL.
             // kind 1 (TerrainDecal row):  SRC_ALPHA/ONE_MINUS_SRC_ALPHA on MRT0, depth test, NO write, GEQUAL.
             // MRT1 is replaced (GL: shadowHandled value with alpha 1 => SRC_ALPHA blend == replace).
             VkPipelineDepthStencilStateCreateInfo ds{};
             ds.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
             ds.depthTestEnable = VK_TRUE;
-            ds.depthWriteEnable = (k == 0) ? VK_TRUE : VK_FALSE;
+            ds.depthWriteEnable = ((k & 1) == 0) ? VK_TRUE : VK_FALSE;
             ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
             VkPipelineColorBlendAttachmentState cba[2]{};
             cba[0].colorWriteMask = all; cba[1].colorWriteMask = all;
-            if (k == 1) {
+            if ((k & 1) == 1) {
                 cba[0].blendEnable = VK_TRUE;
                 cba[0].srcColorBlendFactor = cba[0].srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
                 cba[0].dstColorBlendFactor = cba[0].dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
@@ -277,9 +286,9 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
             cb.attachmentCount = 2; cb.pAttachments = cba;
             VkPipelineShaderStageCreateInfo stages[2]{};
             stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = o->vert[k].get(); stages[0].pName = "main";
+            stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = o->vert[k & 1].get(); stages[0].pName = "main";
             stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-            stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = o->frag[k].get(); stages[1].pName = "main";
+            stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = sunVariant ? o->sunFrag[k & 1].get() : o->frag[k].get(); stages[1].pName = "main";
             VkGraphicsPipelineCreateInfo gp{};
             gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
             gp.stageCount = 2; gp.pStages = stages;
@@ -291,8 +300,9 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
             const VkPipelineRenderingCreateInfo prci = mc2vk::dynrender::pipelineInfo(2, sceneFmts, depthRes->format);
             gp.pNext = &prci;
             gp.layout = o->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
-            if (!mc2vk::create(o->pipe[k], s->device, [&](auto* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) return false;
-            mc2vk::nameObjectAt(s->device, o->pipe[k].get(), "terrain.overlayPipe", static_cast<int>(k));
+            auto& outPipe = sunVariant ? o->sunPipe[k & 1] : o->pipe[k];
+            if (!mc2vk::create(outPipe, s->device, [&](auto* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) return false;
+            mc2vk::nameObjectAt(s->device, outPipe.get(), sunVariant ? "terrain.overlaySunPipe" : "terrain.overlayPipe", static_cast<int>(k & 1));
         }
     }
     o->inited = true;
@@ -500,6 +510,8 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
                                     static_cast<uint32_t>(lpSpans[1].offset), static_cast<uint32_t>(lpSpans[2].offset)};
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, o->playout.get(), 0, 1, &s->set[par], 4, dynOffsets);
 
+    const bool useSunSet = s->sunSet != VK_NULL_HANDLE && o->sunPipe[0] && o->sunPipe[1];
+    if (useSunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, o->playout.get(), 2, 1, &s->sunSet, 0, nullptr);
     int boundKind = -1, boundSource = -1; VkBuffer boundBuffer = VK_NULL_HANDLE; VkDescriptorSet boundTex = VK_NULL_HANDLE;
     unsigned long drawn[2] = {0, 0}, verts = 0;
     uint32_t mineDraws = 0;
@@ -530,7 +542,7 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
             boundSource = sourceKind;
         }
         const int isStat = (it.kind & 4u) ? 1 : 0;
-        if (kind != boundKind) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, o->pipe[kind].get()); boundKind = kind; }
+        if (kind != boundKind) { mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (useSunSet ? o->sunPipe[kind] : o->pipe[kind]).get()); boundKind = kind; }
         VkBuffer vb = isStat ? o->statics[sourceKind].buffer.get() : vtxSpan.buffer;
         if (vb != boundBuffer) {
             VkDeviceSize vbOff = isStat ? 0 : vtxSpan.offset;

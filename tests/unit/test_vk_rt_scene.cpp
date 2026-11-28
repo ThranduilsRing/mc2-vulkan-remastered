@@ -41,19 +41,18 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK(d.needed(true));
     CHECK(d.set(Consumer::SunShadows, false));
     CHECK_FALSE(d.needed(true));
-    CHECK(sunPropEligible(0, true, false));
-    CHECK(sunPropEligible(1, true, false));
-    CHECK_FALSE(sunPropEligible(4, true, false)); // RT has no sway parity
-    CHECK_FALSE(sunPropEligible(0, true, true));  // alpha holes stay on raster
-    CHECK_FALSE(sunPropEligible(0, false, false)); // delayed material feed is not opaque proof
+    CHECK(sunPropEligible(0, true));
+    CHECK(sunPropEligible(1, true));
+    CHECK_FALSE(sunPropEligible(4, true)); // RT has no sway parity
+    CHECK_FALSE(sunPropEligible(0, false)); // delayed material feed is not opaque proof
     CHECK((kMaskSunProp & (kMaskStatic | kMaskMover)) == 0);
     float placement[16];
     model(0, 0, 0, placement);
     const PropPlacement props[] = {{1, 0x100001, placement, 4}, {1, 0x100001, placement, 0}};
     const auto records = buildRecords(props, 0);
     REQUIRE(records.size() == 2);
-    CHECK_FALSE(sunPropEligible(records[0].flags, true, false));
-    CHECK(sunPropEligible(records[1].flags, true, false));
+    CHECK_FALSE(sunPropEligible(records[0].flags, true));
+    CHECK(sunPropEligible(records[1].flags, true));
 }
 
 TEST_CASE("rt scene: a sun shadow ray traces the eligible props and every mover; a mover's root follows its base bone") {

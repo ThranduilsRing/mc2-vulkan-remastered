@@ -57,6 +57,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "../../RenderWorld/RenderWorld.h"   // OBJECT-ID-1: IsObjectIdBufferEnabled, objectIdRawForStaticPropRecipe
 #include "vulkan_color_prop_island.h"
 #include "vk_rt_scene.h"
+#include "vk_rt_descriptors.h"
 #include "texture_decode.h"
 #include "vk_texture_residency.h"
 #include "vk_vegetation_ground.h"
@@ -367,7 +368,13 @@ struct ColorPropIsland : mc2vk::IslandState {
     uint32_t groundMissingFrames = 0;       // consecutive frames without a live terrain frame; stale offsets/copies are dropped past a short grace
     bool groundCopied[mc2vk::kMaxFramesInFlight] = {false, false};   // this parity's own ground-lighting set holds a copy from a live terrain frame
     mc2vk::OwnedBuffer materialBuf;
-    mc2vk::OwnedShaderModule t1_vert, t1_frag;
+    mc2vk::OwnedShaderModule t1_vert, t1_frag, t1_sunFrag;
+    // Trees receive the movers' ray traced sun shadow (mechs are RT-only): the colour pipelines again with color_prop_tier1_rt.frag and the sun TLAS set 2.
+    // Index: 0 opaque, 1 opaque double-sided, 2 core, 3 core double-sided, 4 fringe, 5 fringe double-sided.
+    mc2vk::OwnedPipeline t1_sunPipes[6];
+    mc2vk::rt::RayQuerySet sunSets[mc2vk::kMaxFramesInFlight];
+    bool sunReady = false;
+    VkDescriptorSet sunSetNow = VK_NULL_HANDLE;   // this frame's TLAS + cutout set, or null (the plain pipelines draw)
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline t1_pipe;         // colour pass at depth EQUAL, no depth write (after the core depth pre-pass), 2 outputs, no blend
     mc2vk::OwnedPipeline t1_opaquePipe;   // t1_pipe with the FS discards compiled out (kOpaqueOnly), so early Z runs
@@ -1163,6 +1170,15 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         s->t1_vert = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "color_prop_tier1.vert.spv"));
         s->t1_frag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "color_prop_tier1.frag.spv"));
         if (!s->t1_vert || !s->t1_frag) { setFallback("tier1_spv_load_failed"); return false; }
+        {
+            auto& rtCtx = mc2vk::getOrCreateEngineVulkanContext();
+            if (rtCtx.rt().rayQuery) {
+                s->t1_sunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "color_prop_tier1_rt.frag.spv"));
+                s->sunReady = static_cast<bool>(s->t1_sunFrag);
+                for (auto& sunSet : s->sunSets)
+                    if (!sunSet.create(rtCtx, mc2vk::rt::kSunShadowBindings, 0, VK_SHADER_STAGE_FRAGMENT_BIT)) s->sunReady = false;
+            }
+        }
 
         // VK-FLIP-FIELD-REPORT-2 BLACK-FENCE FIX: per-PACKET albedo layer push constant
         // (2x int32 = layerOff, layerOn). GL's coalesce path samples texArrayLayer per
@@ -1193,8 +1209,8 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         treeSampler.addressModeU = treeSampler.addressModeV = treeSampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         treeSampler.compareEnable = VK_TRUE; treeSampler.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
         if (!mc2vk::create(s->treeShadowSampler, s->device, [&](VkSampler* out) { return vkCreateSampler(s->device, &treeSampler, nullptr, out); })) return false;
-        const VkDescriptorSetLayout propLayouts[]{s->dsl.get(), s->groundLighting.layout()};
-        plci.setLayoutCount = 2; plci.pSetLayouts = propLayouts;
+        const VkDescriptorSetLayout propLayouts[]{s->dsl.get(), s->groundLighting.layout(), s->sunReady ? s->sunSets[0].setLayout() : VK_NULL_HANDLE};
+        plci.setLayoutCount = s->sunReady ? 3 : 2; plci.pSetLayouts = propLayouts;
         plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
         if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { return vkCreatePipelineLayout(s->device, &plci, nullptr, h); })) {
             vlog("TIER-1 vkCreatePipelineLayout failed."); return false;
@@ -1318,16 +1334,22 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         gp.pNext = &t1Rendering;
         gp.layout = s->playout.get(); gp.renderPass = VK_NULL_HANDLE; gp.subpass = 0;
         // opaque = FS discards compiled out (kOpaqueOnly) so early Z runs; dbl = cull none + back-face lighting (kTwoSided).
-        auto makePipe = [&](mc2vk::OwnedPipeline& dst, std::string_view name, bool opaque, bool dbl, bool depthOnly = false) {
+        auto makePipe = [&](mc2vk::OwnedPipeline& dst, std::string_view name, bool opaque, bool dbl, bool depthOnly = false, int sunIdx = -1) {
             rs.cullMode = dbl ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT;
             specData[2] = opaque ? 1 : 0; specData[3] = dbl ? 1 : 0; specData[4] = depthOnly ? 1 : 0;
             if (!mc2vk::create(dst, s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); })) {
                 vlog("TIER-1 %s vkCreateGraphicsPipelines failed.", name.data()); setFallback("tier1_pipeline_failed"); return false;
             }
             mc2vk::nameObject(s->device, dst.get(), name.data());
+            if (sunIdx >= 0 && s->sunReady) {
+                stages[1].module = s->t1_sunFrag.get();
+                const bool ok = mc2vk::create(s->t1_sunPipes[sunIdx], s->device, [&](VkPipeline* h) { return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h); });
+                stages[1].module = s->t1_frag.get();
+                if (!ok) { vlog("TIER-1 %s sun variant failed.", name.data()); setFallback("tier1_pipeline_failed"); return false; }
+            }
             return true;
         };
-        if (!makePipe(s->t1_opaquePipe, "colorprop.tier1OpaquePipe", true, false) || !makePipe(s->t1_opaqueDblPipe, "colorprop.tier1OpaqueDblPipe", true, true)) return false;
+        if (!makePipe(s->t1_opaquePipe, "colorprop.tier1OpaquePipe", true, false, false, 0) || !makePipe(s->t1_opaqueDblPipe, "colorprop.tier1OpaqueDblPipe", true, true, false, 1)) return false;
         {   // Core depth pre-pass: the colour pass's discards and coverage cut, depth written, every colour output masked.
             const VkColorComponentFlags masks[3] = {cba[0].colorWriteMask, cba[1].colorWriteMask, cba[2].colorWriteMask};
             for (auto& a : cba) a.colorWriteMask = 0;
@@ -1337,7 +1359,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         }
         // Core colour pass: only the fragment that won the pre-pass depth (EQUAL, no write); the same discards, so a cut fragment never shades.
         ds.depthWriteEnable = VK_FALSE; ds.depthCompareOp = VK_COMPARE_OP_EQUAL;
-        if (!makePipe(s->t1_pipe, "colorprop.tier1Pipe", false, false) || !makePipe(s->t1_dblPipe, "colorprop.tier1DblPipe", false, true)) return false;
+        if (!makePipe(s->t1_pipe, "colorprop.tier1Pipe", false, false, false, 2) || !makePipe(s->t1_dblPipe, "colorprop.tier1DblPipe", false, true, false, 3)) return false;
         ds.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
         // PROP-COVERAGE-1 fringe pipeline: the second pass over the alpha-tested packets that
@@ -1356,7 +1378,7 @@ bool init_island(ColorPropIsland* s, int w, int h) {
         cba[1].blendEnable = VK_FALSE;
         cba[1].colorWriteMask = 0;
         cba[2].colorWriteMask = 0;   // a fringe blends coverage the core pass cut; it never owns the pixel id
-        if (!makePipe(s->t1_fringePipe, "colorprop.tier1FringePipe", false, false) || !makePipe(s->t1_fringeDblPipe, "colorprop.tier1FringeDblPipe", false, true)) return false;
+        if (!makePipe(s->t1_fringePipe, "colorprop.tier1FringePipe", false, false, false, 4) || !makePipe(s->t1_fringeDblPipe, "colorprop.tier1FringeDblPipe", false, true, false, 5)) return false;
         specData[2] = 0; specData[3] = 0;
 
         // Mirrored view: reverse front faces, keep alpha coverage and material quality.
@@ -1751,6 +1773,7 @@ struct PropRecPlan {
     uint64_t frame = 0;
     uint32_t mapGeneration = 0;
     VkImageView views[3], depthView; VkFormat depthFmt; VkPipeline cullPipe, opaquePipe, corePipe, fringePipe, opaqueDblPipe, coreDblPipe, fringeDblPipe, depthPipe = VK_NULL_HANDLE, depthDblPipe = VK_NULL_HANDLE;
+    VkDescriptorSet sunSet = VK_NULL_HANDLE;   // non-null: the six colour pipelines above are the sun variants and set 2 is bound
     VkPipelineLayout cullLayout, playout; VkDescriptorSet set, groundSet; VkBuffer vbo, ibo, cmdBuf;
     VkDeviceAddress pktAddr; uint32_t nDyn, dynOffsets[3], groundOffsets[4], runCount, drawLimit, listStart[kListCount + 1], counts[kListCount];
     float jx, jy; int w, h; bool hzbCulled;
@@ -1798,6 +1821,7 @@ static bool record_props_cmds(const PropRecPlan& plan, VkCommandBuffer cb) {
 
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 0, 1, &plan.set, plan.nDyn, plan.dynOffsets);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 1, 1, &plan.groundSet, 4, plan.groundOffsets);
+    if (plan.sunSet) vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, plan.playout, 2, 1, &plan.sunSet, 0, nullptr);
     VkDeviceSize vboOff = 0;
     vkCmdBindVertexBuffers(cb, 0, 1, &plan.vbo, &vboOff);
     vkCmdBindIndexBuffer(cb, plan.ibo, 0, VK_INDEX_TYPE_UINT32);
@@ -2085,6 +2109,17 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     plan.cullPipe = s->cullPipe.get(); plan.opaquePipe = s->t1_opaquePipe.get(); plan.corePipe = s->t1_pipe.get(); plan.fringePipe = s->t1_fringePipe.get();
     plan.opaqueDblPipe = s->t1_opaqueDblPipe.get(); plan.coreDblPipe = s->t1_dblPipe.get(); plan.fringeDblPipe = s->t1_fringeDblPipe.get();
     plan.depthPipe = s->t1_depthPipe.get(); plan.depthDblPipe = s->t1_depthDblPipe.get();
+    s->sunSetNow = VK_NULL_HANDLE;
+    if (!target && s->sunReady) {
+        const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
+        if (sunTlas && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par])) {
+            s->sunSets[par].writeTlas(s->device, 0, sunTlas);
+            s->sunSetNow = plan.sunSet = s->sunSets[par].set();
+            plan.opaquePipe = s->t1_sunPipes[0].get(); plan.opaqueDblPipe = s->t1_sunPipes[1].get();
+            plan.corePipe = s->t1_sunPipes[2].get(); plan.coreDblPipe = s->t1_sunPipes[3].get();
+            plan.fringePipe = s->t1_sunPipes[4].get(); plan.fringeDblPipe = s->t1_sunPipes[5].get();
+        }
+    }
     plan.cullLayout = s->cullLayout.get(); plan.playout = s->playout.get();
     plan.set = s->set[par]; plan.groundSet = s->groundLighting.set(par);
     const auto& geometry = geometrySource(s);
@@ -2674,6 +2709,7 @@ extern "C" void mc2_vk_color_prop_island_late_fringe() {
     // The fringe pipeline shares playout (set 1 = ground lighting); unbound set 1 is invalid and loses the device.
     const VkDescriptorSet lateGround = s->groundLighting.set(par);
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),1,1,&lateGround,4,s->lateGroundOffsets);
+    if (s->sunSetNow) vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),2,1,&s->sunSetNow,0,nullptr);
     VkDeviceSize offset = 0; const VkBuffer vertexBuffer = s->vbo.get();
     vkCmdBindVertexBuffers(cb,0,1,&vertexBuffer,&offset);
     vkCmdBindIndexBuffer(cb,s->ibo.get(),0,VK_INDEX_TYPE_UINT32);
@@ -2682,7 +2718,7 @@ extern "C" void mc2_vk_color_prop_island_late_fringe() {
     const VkBuffer cmdBuf = s->gpu[par].cmd.get();
     for (uint32_t d = 0; d < 2; ++d) {   // single-sided (CULL_BACK) then double-sided (cull none) late leaves
         if (lateCount[d] == 0) continue;
-        mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,d ? s->t1_fringeDblPipe.get() : s->t1_fringePipe.get());
+        mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->sunSetNow ? s->t1_sunPipes[4 + d].get() : d ? s->t1_fringeDblPipe.get() : s->t1_fringePipe.get());
         const PropPacketPush latePush{s->gpu[par].pkt.deviceAddress(), lateStart[d], lateDirect ? 1u : 0u};
         vkCmdPushConstants(cb,s->playout.get(),VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(latePush),&latePush);
         mc2::battlebench::add(mc2::battlebench::DrawProps);

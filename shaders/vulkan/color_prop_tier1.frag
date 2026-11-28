@@ -38,10 +38,14 @@
 // is indistinguishable from a correct one until someone trusts it.
 // Deleting these lines, or adding a second real write here, fails the check.
 // =============================================================================
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_buffer_reference : require
+#ifdef MC2_RT_SUN_SHADOWS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 layout(constant_id = 0) const int kBaseQuality = 2; // Potato / Low / Medium+High
 // 1 = the opaque core pipeline: its packets have no per-packet alpha-test bit (an alpha-ON type's trunk is one) and
 // are not fringe rows, so every discard below is dead for them. Compiling the discards out lets the driver run early Z.
@@ -139,6 +143,9 @@ float propCoverage(float a, float lod) {
 #include "include/terrain_frame_vk.glsl"
 #include "include/one_sun_vk.glsl"
 #include "include/ground_lighting.glsl"
+#ifdef MC2_RT_SUN_SHADOWS
+#include "include/rt_sun_shadow.glsl"   // mechs are not in the raster mover map: the sun ray traces them, as on the terrain
+#endif
 layout(set = 0, binding = 14) uniform sampler2DShadow uTreeObjectMap;
 #define MC2_OBJECT_TERRAIN_GRID 1
 #define MC2_OBJECT_SHORT_POOL (kBaseQuality == 2)
@@ -168,6 +175,9 @@ float treeVisibility(vec3 N) {
             visibility = min(visibility, mix(mix(taps.w,taps.z,f.x),mix(taps.x,taps.y,f.x),f.y));
         }
     }
+#ifdef MC2_RT_SUN_SHADOWS
+    if (kPlanarReflection == 0 && uT.enableShadows != 0) visibility = min(visibility, rtPropSunVisibility(vWorldPos, N, moverFrame.sun.xyz));
+#endif
     return visibility;
 }
 void main() {
