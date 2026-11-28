@@ -24,6 +24,12 @@ struct ImportedAnimState {
     float playRate = 1, previousPlayRate = 1, previousDurationSec = 1;
     bool previousOnce = false;
     std::vector<std::array<float, 16>> fadeSourceLocals; // interrupted fade, pre-twist node locals
+    // Presentation only, never serialized. A locomotion clip's clock runs on ground travel, and the clip's travel is not
+    // linear in clip time, so a drawn clock that blends the two ticks' clip times lands the planted foot off the body's
+    // blended position. The tick publishes the world travel of its step; the draw advances the previous tick's clock by
+    // that travel times the blend (presentImportedAnimation sets the rest).
+    float travelStep = 0, presentAlpha = 1, previousTickClipTimeSec = 0;
+    bool presentTravel = false;
     template<class Archive> void serialize(Archive& a) {
         if (a.reading()) fadeSourceLocals.clear();
         std::vector<uint8_t> active(activeClip.begin(), activeClip.end()), pending(pendingClip.begin(), pendingClip.end());
@@ -56,7 +62,11 @@ struct ImportedAnimState {
 };
 // Match root interpolation between the two published ticks, including clip wrap.
 inline void presentImportedAnimation(const ImportedAnimState& previous, ImportedAnimState& draw, float alpha) {
+    draw.presentTravel = false;
     if (previous.activeClip != draw.activeClip || previous.mode != draw.mode) return;
+    draw.presentTravel = draw.locomotion && previous.locomotion && draw.travelStep > 0;
+    draw.presentAlpha = std::clamp(alpha, 0.0f, 1.0f);
+    draw.previousTickClipTimeSec = previous.clipTimeSec;
     const auto sampleTime = [alpha](float from, float to, float duration, mc2clip::Mode mode) {
         if (mode == mc2clip::Mode::Loop && to < from) to += duration;
         float timeSec = from + (to - from) * std::clamp(alpha, 0.0f, 1.0f);
