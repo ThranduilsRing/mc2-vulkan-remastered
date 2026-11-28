@@ -1400,14 +1400,6 @@ void RegisterImportedAnim(mc2::czstring path, TG_TypeMultiShape* out, const Skel
             }
             e.plants[clip] = mc2ground::buildPlants(e.grounding, poses, curve.distance,
                 clip == "atlas_moveCoreWalkBwd", mc2ground::contactCurveAllowed(path, clip));
-            if (mc2_diag::tagRequested("FOOT_TRACE") && clip == "atlas_moveCoreRunFwd") {
-                const auto& tr = e.plants[clip];
-                for (size_t f = 0; f + 1 < curve.distance.size() && f < tr.contact.size(); ++f)
-                    mc2::fmt::print_err("[PLANT_CURVE] f={} step={:.4f} c={}{} footz={:.3f},{:.3f} footy={:.3f},{:.3f}\n", f,
-                        curve.distance[f + 1] - curve.distance[f], int(tr.contact[f][0]), int(tr.contact[f][1]),
-                        poses[f][e.grounding.legs[0].foot][3].z, poses[f][e.grounding.legs[1].foot][3].z,
-                        poses[f][e.grounding.legs[0].foot][3].y, poses[f][e.grounding.legs[1].foot][3].y);
-            }
         }
     }
     if (mechImportGpuEnabled() && !bake.rest.empty()) {
