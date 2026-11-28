@@ -3950,19 +3950,6 @@
    "count": 1
   },
   {
-   "tag": "FOCUS",
-   "ver": 1,
-   "stream": "stdout",
-   "keys": [
-    "regain_ms",
-    "first_present_ms",
-    "worst_frame_ms",
-    "settle_frames",
-    "away_ms"
-   ],
-   "count": 1
-  },
-  {
    "tag": "FONT_FALLBACK",
    "ver": 1,
    "stream": "log",
@@ -8707,20 +8694,6 @@
     "count",
     "firstTypeID",
     "multi"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "RELAUNCH_COVER",
-   "ver": 1,
-   "stream": "stdout",
-   "keys": [
-    "child_pid",
-    "end",
-    "cover_up_before_close_ms",
-    "child_first_present_ms",
-    "cover_down_after_present_ms",
-    "uncovered_ms"
    ],
    "count": 1
   },
