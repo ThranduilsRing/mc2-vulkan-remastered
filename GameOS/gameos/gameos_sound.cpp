@@ -18,6 +18,7 @@
 #include <cmath>
 #include "utils/vec.h"
 #include "mc2fmt.h"
+#include "audio_resample.h"
 #include "utils/mc2log.h"
 
 #if defined(_MSC_VER)
@@ -120,6 +121,7 @@ class SoundEngine {
         }
 
         SDL_AudioFormat getFormat() const { return format_; }
+        bool isFloat() const { return format_ == AUDIO_F32SYS; }
         int getNumChannels() const { return channels_; }
         int getFrequency() const { return frequency_; }
 
@@ -171,11 +173,22 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
     channels_ = b_stereo ? 2 : 1;
     chunksize_ = 1024;
 
-    int rv = Mix_OpenAudio(frequency_, format_, channels_, chunksize_);
-    if(rv == -1) {
-        PAUSE(("Failed to initialize SoundEngine: Mix_OpenAudio: %s\n", Mix_GetError()));
+    // Open at the device's own rate in float: every source is resampled once at load, so the
+    // mixer never converts and the device never re-converts. SDL picks the device rate when
+    // frequency changes are allowed; S16 is the fallback if the device refuses float.
+    chunksize_ = 2048;
+    format_ = AUDIO_F32SYS;
+    int rv = Mix_OpenAudioDevice(frequency_, format_, channels_, chunksize_, nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+    if (rv == -1) {
+        format_ = AUDIO_S16SYS;
+        rv = Mix_OpenAudioDevice(frequency_, format_, channels_, chunksize_, nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     }
-
+    if (rv == -1) {
+        PAUSE(("Failed to initialize SoundEngine: Mix_OpenAudio: %s\n", Mix_GetError()));
+    } else {
+        int rate = 0, ch = 0; Uint16 fmt = 0;
+        if (Mix_QuerySpec(&rate, &fmt, &ch)) { frequency_ = rate; format_ = fmt; channels_ = ch; }
+    }
 
     {
         int audio_rate;
@@ -230,7 +243,7 @@ SoundEngine* g_sound_engine = nullptr;
 bool gos_CreateAudio() {
     if(!g_sound_engine) {
         g_sound_engine = new SoundEngine();
-        return g_sound_engine->init(44100/2, true, true, true);
+        return g_sound_engine->init(48000, true, true, true);
     }
     return true;
 }
@@ -279,7 +292,7 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
 
         if (g_sound_engine->musicPaths.contains(file_name)) {
             std::unique_ptr<MusicStream> stream;
-            { ZoneScopedN("Audio.Stream.LoadFile.MusicOpen"); stream = MusicStream::open(file_name, dst_freq, dst_channels); }
+            { ZoneScopedN("Audio.Stream.LoadFile.MusicOpen"); stream = MusicStream::open(file_name, dst_freq, dst_channels, g_sound_engine->isFloat()); }
             if (!stream) { *hgosaudio = nullptr; return; }
             // A silent carrier lets SDL keep per-channel volume, pause and pan.
             auto silence = std::make_shared<uint8_t[]>(4096);
@@ -294,7 +307,7 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
 
         auto* audio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, {}, 0);
         audio->sourcePath = file_name;
-        audio->pending = g_sound_engine->wavWorker->request(file_name);
+        audio->pending = g_sound_engine->wavWorker->request(file_name, dst_freq, dst_channels, g_sound_engine->isFloat());
         g_sound_engine->addAudio(audio);
         *hgosaudio = audio;
         return;
@@ -309,74 +322,32 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
         src_datasize = size;
     }
 
-    uint32_t num_datapoints = src_datasize /(src_channels * ((SDL_AUDIO_MASK_BITSIZE & src_fmt) / 8));
-    uint32_t audio_data_size = num_datapoints * dst_channels * ((SDL_AUDIO_MASK_BITSIZE & dst_fmt) / 8);
-    double mul_k = static_cast<double>(dst_freq) / static_cast<double>(src_freq);
-    audio_data_size =static_cast<uint32_t>((audio_data_size * mul_k));
-
-    auto audioDataOwner = std::make_unique_for_overwrite<uint8_t[]>(audio_data_size);
-    uint8_t* audio_data = audioDataOwner.get();
-    memset(audio_data, 0, audio_data_size);
-    std::unique_ptr<uint8_t[]> tmpReqBufOwner;
-    uint8_t* tmp_req_buf = nullptr;
-
-    const bool needs_conversion = g_sound_engine->needsConversion(src_fmt, src_channels, src_freq);
+    if (src_channels < 1 || src_freq < 1 || (src_fmt != AUDIO_U8 && src_fmt != AUDIO_S16LSB)) { *hgosaudio = nullptr; return; }
+    const bool eightBit = src_fmt == AUDIO_U8;
+    const size_t srcFrames = src_datasize / (static_cast<size_t>(src_channels) * (eightBit ? 1 : 2));
+    std::unique_ptr<uint8_t[]> audioDataOwner;
+    uint32_t audio_data_size = 0;
     { ZoneScopedN("Audio.Stream.LoadFile.Convert");
-    if(needs_conversion) {
-
-		SDL_AudioCVT cvt = { 0 };
-
-        if(0 > SDL_BuildAudioCVT(&cvt,
-                    src_fmt, src_channels, src_freq,
-                    dst_fmt, dst_channels, dst_freq)) {
-
-            PAUSE(("SDL_BuildAudioCVT: Failed to build conversion structure : %s\n", SDL_GetError()));
-            audioDataOwner.reset();
-            *hgosaudio = nullptr;
-            return;
+        // Decode to float, resample once with the band-limited kernel, store in the mixer format.
+        std::vector<float> decoded(srcFrames * src_channels);
+        if (eightBit) for (size_t i = 0; i < decoded.size(); ++i) decoded[i] = mc2audio::u8ToFloat(databuf[i]);
+        else for (size_t i = 0; i < decoded.size(); ++i) {
+            int16_t v; std::memcpy(&v, databuf + 2 * i, 2);
+            decoded[i] = mc2audio::s16ToFloat(v);
         }
-
-        cvt.len = src_datasize;
-
-        gosASSERT(cvt.needed);
-        const uint32_t tmp_req_buf_size = cvt.len * cvt.len_mult;
-
-        if(src_datasize >= tmp_req_buf_size) {
-            cvt.buf = databuf;
-        } else {
-            tmpReqBufOwner = std::make_unique_for_overwrite<uint8_t[]>(tmp_req_buf_size);
-            tmp_req_buf = tmpReqBufOwner.get();
-            memcpy(tmp_req_buf, databuf, src_datasize);
-            cvt.buf = tmp_req_buf;
+        std::vector<float> mapped;
+        mc2audio::remapChannels(decoded.data(), srcFrames, src_channels, dst_channels, mapped);
+        decoded = {};
+        const auto out = mc2audio::resampleAll(mapped.data(), srcFrames, dst_channels, src_freq, dst_freq);
+        const bool toFloat = g_sound_engine->isFloat();
+        audio_data_size = static_cast<uint32_t>(out.size() * (toFloat ? sizeof(float) : sizeof(int16_t)));
+        audioDataOwner = std::make_unique_for_overwrite<uint8_t[]>(audio_data_size ? audio_data_size : 1);
+        if (toFloat) std::memcpy(audioDataOwner.get(), out.data(), audio_data_size);
+        else for (size_t i = 0; i < out.size(); ++i) {
+            const int16_t v = mc2audio::floatToS16(out[i]);
+            std::memcpy(audioDataOwner.get() + 2 * i, &v, 2);
         }
-
-        // conversion is in-place
-        if(0 > SDL_ConvertAudio(&cvt)) {
-            PAUSE(("Failed to convert audio: %s\n", SDL_GetError()));
-            audioDataOwner.reset();
-            *hgosaudio = nullptr;
-            tmpReqBufOwner.reset();
-            return;
-        }
-
-		// for some reason len_cvt may be less than required :-/
-        gosASSERT(cvt.len_cvt <= static_cast<int>(audio_data_size));
-		if(cvt.len_cvt < static_cast<int>(audio_data_size))
-            MC2_LOG(Audio, Debug, "cvt.len_cvt != audio_data_len {:d} != {:d}", mc2::fmt::as_i32(cvt.len_cvt), mc2::fmt::as_i32(audio_data_size));
-		if (cvt.len_cvt < static_cast<int>(audio_data_size))
-			audio_data_size = cvt.len_cvt;
-
-        // if conversion took place in original buffer
-        if(audio_data != cvt.buf) {
-            memcpy(audio_data, cvt.buf, audio_data_size);
-        }
-
-    } else {
-        memcpy(audio_data, databuf, audio_data_size);
     }
-
-    }
-    tmpReqBufOwner.reset();
 
     ZoneScopedN("Audio.Stream.LoadFile.Publish");
     gosAudio* paudio = gosAudio::makeAudio(dst_fmt, dst_channels, dst_freq, std::move(audioDataOwner), audio_data_size);
@@ -570,7 +541,7 @@ void __stdcall gosAudio_SetChannelPlayMode( int Channel, enum gosAudio_PlayMode 
                 if (!audio->musicPath.empty()) {
                     stream = audio->stream ? std::move(audio->stream) :
                         MusicStream::open(audio->musicPath.c_str(),
-                            g_sound_engine->getFrequency(), g_sound_engine->getNumChannels());
+                            g_sound_engine->getFrequency(), g_sound_engine->getNumChannels(), g_sound_engine->isFloat());
                     if (!stream) { ci->ePlayMode = gosAudio_Stop; break; }
                 }
                 int loops = stream || ci->ePlayMode == gosAudio_Loop ? -1 : 0;

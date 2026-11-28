@@ -7,6 +7,7 @@
 #include "alloc_probe.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_mixer.h>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -52,8 +53,18 @@ struct Capture {
     static void mix(void* context, Uint8* stream, int length) {
         auto& self = *static_cast<Capture*>(context);
         std::lock_guard lock(self.mutex);
-        const auto count = std::min(self.pcm.size() - self.count, static_cast<std::size_t>(length) / sizeof(short));
-        std::memcpy(self.pcm.data() + self.count, stream, count * sizeof(short));
+        int rate = 0, channels = 0; Uint16 format = 0;
+        Mix_QuerySpec(&rate, &format, &channels);
+        const bool isFloat = format == AUDIO_F32SYS;
+        const auto count = std::min(self.pcm.size() - self.count, static_cast<std::size_t>(length) / (isFloat ? sizeof(float) : sizeof(short)));
+        if (isFloat) {
+            for (std::size_t i = 0; i < count; ++i) {
+                float v; std::memcpy(&v, stream + i * sizeof(float), sizeof(float));
+                self.pcm[self.count + i] = static_cast<short>(std::clamp(v, -1.0f, 1.0f) * 32767.0f);
+            }
+        } else {
+            std::memcpy(self.pcm.data() + self.count, stream, count * sizeof(short));
+        }
         self.count += count;
         if (self.count == self.pcm.size()) self.ready.notify_one();
     }
