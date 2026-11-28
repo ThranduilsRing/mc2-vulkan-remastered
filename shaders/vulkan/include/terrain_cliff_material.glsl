@@ -231,11 +231,12 @@ void crDesert(vec3 macroN, float px, float wpxy, float rippleMask, inout vec3 N,
         vec2 off = (vec2(crHash(gi + 3.1), crHash(gi + 9.7)) - 0.5) * 0.4;
         float r = length(gf - off);
         float size = 0.18 + 0.22 * h;
-        float blockMask = step(0.38, h) * (1.0 - smoothstep(size * 0.7, size, r));
+        float rubble = smoothstep(0.42, 0.62, wpn_value(wp.xy / 85.0 + 4.0));   // rubble comes in drifts, never as an even spotted pattern
+        float blockMask = step(0.30, h) * rubble * (1.0 - smoothstep(size * 0.7, size, r));
         vec2 d = (gf - off) / max(r, 1e-3);
         vec3 bumpN = normalize(macroN + vec3(-d * blockMask * 1.2 * (1.0 - smoothstep(1.0, 5.0, px)), 0.0));
         N = normalize(mix(N, bumpN, talus * blockMask));
-        baseColor *= mix(1.0, mix(0.72, 0.48, h), talus * blockMask);              // blocks darker than the scree between them
+        baseColor *= mix(1.0, mix(0.86, 0.66, h), talus * blockMask);              // blocks darker than the scree between them
         baseColor *= 1.0 + 0.10 * talus * (crHash(floor(wp.xy / 3.0)) - 0.5);
         baseColor *= mix(vec3(1.0), vec3(1.10, 1.05, 0.97), talus * (1.0 - blockMask));   // pale scree between the dark blocks: a clear break from the face above
     }
