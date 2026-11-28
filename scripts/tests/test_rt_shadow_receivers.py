@@ -27,9 +27,10 @@ def test_ground_receivers_keep_rt_and_mover_terms():
 
 def test_sun_ray_traces_props_and_movers():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
-    assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, rayMask", text)   # props and movers: one TLAS, one traversal per ray
-    assert "sunMoverTlas" not in text   # no second (mover) traversal per ray
-    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 1
+    assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04", text)   # props: the static snapshot TLAS, never rebuilt per frame
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02", text)   # movers: the small movers-only TLAS
+    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 2   # one static, one mover
+    assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 
@@ -45,7 +46,7 @@ def test_penumbra_ray_set_is_full_and_early_out_spans_it():
     assert max(gaps) < math.radians(120), [math.degrees(g) for g in gaps]   # no wedge of the disk left unsampled: a one-sided early-out truncates penumbrae
     assert len(re.findall(r"for \(int k = 0; k < 8; \+\+k\)", text)) == 1   # the static-prop penumbra loop, 8 rays
     assert len(re.findall(r"k == 3", text)) == 1
-    assert "rtSunRayBlocked(g.origin, g.L, 0x02u)" in text   # movers: ONE hard unjittered ray along the true sun direction (owner 11-28: sharp mech shadows)
+    assert "rtSunMoverRayBlocked(g.origin, g.L)" in text   # movers: ONE hard unjittered ray along the true sun direction (owner 11-28: sharp mech shadows)
 
 
 def test_penumbra_rotation_is_cell_anchored_not_per_pixel():

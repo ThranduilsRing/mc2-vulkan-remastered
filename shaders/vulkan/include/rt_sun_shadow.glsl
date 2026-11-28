@@ -17,6 +17,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=8) uniform sampler2DArray sunAlphaOn0;
 layout(set=MC2_SUN_TLAS_SET, binding=9) uniform sampler2DArray sunAlphaOn1;
 layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
+layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers only (mask 0x02)
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
 vec2 sunVertexUv(uint v) {
     return vec2(SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u], SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u + 1u]);
@@ -37,15 +38,20 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 }
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
 #define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
-// One TLAS holds the static sun props (mask 0x04) and the live movers (mask 0x02, rebuilt per frame with the instance list), so a ray is one traversal
-// whatever masks it asks for; 0x06 is the union. With no mover in the TLAS the mover bit is dropped from every mask.
-bool rtSunRayBlocked(vec3 origin, vec3 dir, uint rayMask) {
-    rayMask &= sunMoversPresent != 0u ? 0x06u : 0x04u;
-    if (rayMask == 0u) return false;
+// Static props (mask 0x04) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
+// movers-only TLAS rebuilt when a pose changed. Penumbra rays are props only; a mover casts one hard ray (rtSunMoverVisibility).
+bool rtSunRayBlocked(vec3 origin, vec3 dir) {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, rayMask, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04, origin, 0.5, dir, 512.0);
     SUN_QUERY_OCCLUDED(query)
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+bool rtSunMoverRayBlocked(vec3 origin, vec3 dir) {
+    if (sunMoversPresent == 0u) return false;   // no mover in the movers TLAS: no traversal
+    rayQueryEXT movers;
+    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02, origin, 0.5, dir, 512.0);
+    SUN_QUERY_OCCLUDED(movers)
+    return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 // Soft sun shadow: rays jittered over the sun disk (half-angle tan = moverFrame.sun.w, the raster mover penumbra's own
 // value). The Vogel pattern is rotated per 2 world-unit cell (>= one pixel at play zoom) by interleaved-gradient noise on
@@ -75,22 +81,22 @@ vec3 rtSunRayDir(SunRing g, int i) {
     float r = sqrt((float(i) + 0.5) * 0.125);
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
-float rtSunVisibilityRing(SunRing g, uint rayMask) {
+float rtSunVisibilityRing(SunRing g) {
     int blocked = 0;
     for (int k = 0; k < 8; ++k) {
-        if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]), rayMask)) ++blocked;
+        if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
         if (k == 3 && (blocked == 0 || blocked == 4)) return blocked == 0 ? 1.0 : 0.0;
     }
     return 1.0 - float(blocked) * 0.125;
 }
 // Movers (mechs, vehicles) cast a SHARP shadow: one hard ray along the true sun direction, no jitter, no penumbra (owner 11-28). Static props keep the
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
-float rtSunMoverVisibility(SunRing g) { return rtSunRayBlocked(g.origin, g.L, 0x02u) ? 0.0 : 1.0; }
+float rtSunMoverVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
     if (dot(N, sun) <= 0.0) return 1.0;
     SunRing g = rtSunRing(worldPos, N, sun, objectAnchored);
     float v = 1.0;
-    if ((rayMask & 0x04u) != 0u) v = rtSunVisibilityRing(g, 0x04u);
+    if ((rayMask & 0x04u) != 0u) v = rtSunVisibilityRing(g);
     if ((rayMask & 0x02u) != 0u && v > 0.0) v = min(v, rtSunMoverVisibility(g));
     return v;
 }
@@ -108,7 +114,7 @@ float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored
     if (!needS && !needM) return f;
     if (dot(N, sun) <= 0.0) return f;
     SunRing g = rtSunRing(worldPos, N, sun, objectAnchored);
-    if (needS) f = min(f, mix(sf, 1.0, rtSunVisibilityRing(g, 0x04u)));
+    if (needS) f = min(f, mix(sf, 1.0, rtSunVisibilityRing(g)));
     if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
     return f;
 }
