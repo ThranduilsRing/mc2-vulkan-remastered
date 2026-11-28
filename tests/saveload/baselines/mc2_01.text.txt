@@ -4208,4 +4208,7 @@ b SpecialtySkill19 = FALSE
 b SpecialtySkill20 = FALSE
 b SpecialtySkill21 = FALSE
 b SpecialtySkill22 = FALSE
+
+[VehicleStockpile]
+l Kinds = 0
 FITend 
