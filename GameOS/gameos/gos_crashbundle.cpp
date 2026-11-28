@@ -865,21 +865,28 @@ static LONG WINAPI crashbundle_heap_corruption_handler(EXCEPTION_POINTERS* ep)
 
 // Main-thread stall: the watchdog thread writes a live-process bundle (all thread stacks in the minidump) so a hang that the
 // user or Windows later kills leaves evidence. The session stays open: the process is still running.
+static void hang_dump_body(const char* why)
+{
+    build_crash_folder();
+    char reason[512];
+    const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\n",
+                                       mc2::fmt::safe(why), mc2::fmt::safe(MC2_BUILD_FP_LITERAL));
+    if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
+    write_ring_snapshot();
+    write_minidump(nullptr);
+}
+
 void crashbundle_hang_dump(std::string_view why)
 {
     static volatile LONG s_dumps = 0;
     if (s_dumps >= 3) return;
     if (InterlockedCompareExchange(&g_in_filter, 1, 0) != 0) return;
     InterlockedIncrement(&s_dumps);
-    __try {
-        build_crash_folder();
-        char reason[512];
-        const int bytes = mc2::fmt::to_buf(reason, "Reason: main-thread hang watchdog: {}\nFingerprint: {}\n",
-                                           mc2::fmt::safe(std::string(why).c_str()),mc2::fmt::safe(MC2_BUILD_FP_LITERAL));
-        if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
-        write_ring_snapshot();
-        write_minidump(nullptr);
-    }
+    char text[128];
+    const size_t n = why.size() < sizeof text - 1 ? why.size() : sizeof text - 1;
+    memcpy(text, why.data(), n);
+    text[n] = 0;
+    __try { hang_dump_body(text); }
     __except (EXCEPTION_EXECUTE_HANDLER) {}
     InterlockedExchange(&g_in_filter, 0);
 }

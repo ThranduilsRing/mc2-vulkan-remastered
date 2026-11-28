@@ -25,6 +25,8 @@
 #include <chrono>
 #include <thread>
 
+extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scope (the stall watchdog below sits in namespace graphics)
+
 // FIXME: think how to make it better when different parts need window
 SDL_Window* g_sdl_window = nullptr;
 static bool g_mouse_grabbed = false;
@@ -249,7 +251,6 @@ void end_loading_events()
     s_loadPumps.phase = {};
 }
 
-extern std::atomic<uint32_t> g_mc2FrameCounter;
 static std::atomic<Uint64> s_lastLoadPumpMs{0};   // read by the hang watchdog: a load keeps the frame counter still on purpose
 
 void pump_loading_events()
