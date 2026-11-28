@@ -20,9 +20,6 @@ std::string takeCampaignLaunch();
 std::string takeMissionStart();
 std::string takeSaveLoad();
 int restartIfRequested(int argc, char** argv);
-// A relaunch is pending: put a black cover over `nativeWindow` (HWND) before the game window closes; restartIfRequested keeps it up until
-// the child's first frame. `harness` = an off-screen run: the cover never activates. No-op without a pending relaunch.
-void coverForRestart(void* nativeWindow, bool harness);
 
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
 struct CampaignMenuEntry { std::string key, text; };

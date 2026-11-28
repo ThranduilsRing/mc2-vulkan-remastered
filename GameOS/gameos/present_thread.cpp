@@ -11,8 +11,6 @@
 #include "../../mclib/battle_bench_wait.h"
 #include "Gates/gate.h"
 #include "diagnostic_trace.h"
-#include "relaunch_handshake.h"
-#include <SDL2/SDL.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -166,20 +164,6 @@ void pumpWindowMessages() {
 #endif
     }, graphics::note_window_pumped);
 }
-
-namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }
-void notePresented() {
-    const uint64_t now = SDL_GetTicks64();
-    if (s_lastPresentedMs.exchange(now ? now : 1, std::memory_order_relaxed) != 0) return;
-#ifdef _WIN32
-    // A relaunched child: tell the parent its first frame is up, so the parent drops its cover and exits (no desktop in between).
-    if (const HANDLE ev = OpenEventA(EVENT_MODIFY_STATE, FALSE, mc2::relaunch::presentedEventName(GetCurrentProcessId()).c_str())) {
-        SetEvent(ev);
-        CloseHandle(ev);
-    }
-#endif
-}
-uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_relaxed); }
 
 void start() {
     mc2::overlap::assertMainThread("present_thread::start");

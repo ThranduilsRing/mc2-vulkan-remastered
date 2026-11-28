@@ -5,9 +5,7 @@
 #include "PlayerSettings.h"
 #include "../mclib/ui_chrome_sheets.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
-#include "../GameOS/gameos/relaunch_handshake.h"
 #include <map>
-#include <thread>
 #include "GraphicsOptionsWindow.h"
 #include "GuiRuntime_internal.h"
 #include "imgui.h"
@@ -864,81 +862,8 @@ void drawOptions() {
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
 }
 
-#ifdef _WIN32
-// Relaunch cover: a black borderless window over the game's rect, owned by a thread of its own so it keeps pumping (never ghosts) while
-// main tears the engine down. It sits just below the game window, so nothing changes on screen until that window closes.
-namespace {
-struct Cover {
-    std::thread thread;
-    HANDLE close = nullptr;
-    ULONGLONG upMs = 0;
-    ~Cover() { if (thread.joinable()) { SetEvent(close); thread.join(); } }   // an exit path that never reached the handoff
-} cover;
-LRESULT CALLBACK coverProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
-    if (msg == WM_CLOSE) return 0;   // only the relaunch handoff takes it down
-    return DefWindowProcW(hwnd, msg, wp, lp);
-}
-}
-void coverForRestart(void* nativeWindow, bool harness) {
-    RECT r{};
-    if (!restart || cover.thread.joinable() || !nativeWindow || !GetWindowRect(static_cast<HWND>(nativeWindow), &r)) return;
-    const HWND game = static_cast<HWND>(nativeWindow);
-    cover.close = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (!cover.close || !ready) return;
-    cover.thread = std::thread([r, game, harness, ready] {
-        WNDCLASSW wc{};
-        wc.lpfnWndProc = coverProc;
-        wc.hInstance = GetModuleHandleW(nullptr);
-        wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-        wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
-        wc.lpszClassName = L"MC2RelaunchCover";
-        RegisterClassW(&wc);
-        // A player's cover may take activation when the game window closes, so no other app comes forward; a harness cover never does.
-        const HWND w = CreateWindowExW(WS_EX_TOOLWINDOW | (harness ? WS_EX_NOACTIVATE : 0), wc.lpszClassName, L"MechCommander 2", WS_POPUP,
-                                       r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, wc.hInstance, nullptr);
-        if (w) {
-            SetWindowPos(w, game, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            UpdateWindow(w);
-            cover.upMs = GetTickCount64();
-        }
-        SetEvent(ready);
-        while (w && MsgWaitForMultipleObjects(1, &cover.close, FALSE, INFINITE, QS_ALLINPUT) != WAIT_OBJECT_0) {
-            MSG m;
-            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
-        }
-        if (w) DestroyWindow(w);
-    });
-    WaitForSingleObject(ready, 2000);
-    CloseHandle(ready);
-}
-// Keep the cover up until the child presents its first frame (or exits, or the bound passes), then take it down and report the handoff.
-static void handOffCover(const PROCESS_INFORMATION& pi, HANDLE presented, ULONGLONG closedMs) {
-    if (!cover.thread.joinable()) return;
-    const HANDLE waits[2] = {presented, pi.hProcess};
-    const DWORD rc = presented ? WaitForMultipleObjects(2, waits, FALSE, mc2::relaunch::kCoverWaitMs) : WAIT_TIMEOUT;
-    const ULONGLONG presentedMs = GetTickCount64();
-    SetEvent(cover.close);
-    cover.thread.join();
-    CloseHandle(cover.close);
-    const ULONGLONG downMs = GetTickCount64();
-    const auto end = mc2::relaunch::coverEnd(rc, WAIT_OBJECT_0);
-    const ULONGLONG upMs = cover.upMs ? cover.upMs : downMs;
-    if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[RELAUNCH_COVER v1] child_pid=%lu end=%s cover_up_before_close_ms=%lld child_first_present_ms=%llu cover_down_after_present_ms=%llu uncovered_ms=%lld\n",
-                static_cast<unsigned long>(pi.dwProcessId), mc2::relaunch::coverEndName(end),
-                static_cast<long long>(closedMs) - static_cast<long long>(upMs), presentedMs - closedMs, downMs - presentedMs,
-                static_cast<long long>(mc2::relaunch::uncoveredMs(upMs, closedMs, presentedMs, downMs)));
-    std::fflush(stdout);
-}
-#else
-void coverForRestart(void*, bool) {}
-#endif
-
 int restartIfRequested(int argc, char** argv) {
     if (!restart) return 0;
-#ifdef _WIN32
-    const ULONGLONG closedMs = GetTickCount64();   // the game window is already destroyed here
-#endif
     // A child must reload saved choices, not mistake our injected values for shell overrides.
     const auto original = std::move(inheritedEnv);
     for (const auto& [key, value] : original) setEnv(key, value.value_or(""));
@@ -963,17 +888,8 @@ int restartIfRequested(int argc, char** argv) {
         si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
     }
     input::scriptCheckpointForRelaunch();   // a scripted child continues the input script where this process stopped
-    // Suspended until the first-frame event exists, so the child cannot present before the parent listens for it.
-    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, pipes ? TRUE : FALSE, priority | CREATE_SUSPENDED, nullptr, nullptr, &si, &pi)) {
-        handOffCover(PROCESS_INFORMATION{}, nullptr, closedMs);
-        return 1;
-    }
-    const HANDLE presented = cover.thread.joinable()
-        ? CreateEventA(nullptr, TRUE, FALSE, mc2::relaunch::presentedEventName(pi.dwProcessId).c_str()) : nullptr;
-    ResumeThread(pi.hThread);
+    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, pipes ? TRUE : FALSE, priority, nullptr, nullptr, &si, &pi)) return 1;
     if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[CAMPAIGN_PICKER] relaunch child pid=%lu priority_class=0x%lx\n", static_cast<unsigned long>(pi.dwProcessId), static_cast<unsigned long>(priority));
-    handOffCover(pi, presented, closedMs);
-    if (presented) CloseHandle(presented);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
 #else
