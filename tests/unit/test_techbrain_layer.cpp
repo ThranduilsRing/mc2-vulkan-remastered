@@ -152,3 +152,39 @@ TEST_CASE("techbrain: infantry hold their ground, support withdraws, air reacts 
     CHECK(policy(UnitKind::Infantry).coordScale < policy(UnitKind::Mech).coordScale);
     CHECK(policy(UnitKind::Air).coordScale > policy(UnitKind::Mech).coordScale);
 }
+
+#include "save_archive.h"
+
+TEST_CASE("techbrain: unit state and focus board round-trip through the save archive") {
+    UnitState u;
+    CHECK_FALSE(u.touched());
+    u.seenAt = 3.5f; u.nextThink = 9.25f; u.tacticAt = 4.0f; u.lastThink = 8.0f; u.target = 0x123456789ull; u.tactic = 6;
+    u.morale = {0.42f, MoraleState::Retreating}; u.leader = 77; u.lastAlliesAlive = 3; u.post[0] = 10.f; u.post[1] = -20.f;
+    u.postSet = true; u.ordered = MoraleState::Shaken;
+    CHECK(u.touched());
+    FocusBoard board;
+    board.note(5, 9, 10.0f);
+    board.note(6, 9, 11.0f);
+    mc2::save::Archive out;
+    board.serialize(out);
+    serializeUnitState(out, u);
+    REQUIRE(out.good());
+    mc2::save::Archive in(out.bytes());
+    FocusBoard board2;
+    UnitState u2;
+    board2.serialize(in);
+    serializeUnitState(in, u2);
+    CHECK(in.finish());
+    CHECK(u2.target == u.target); CHECK(u2.tactic == 6); CHECK(u2.morale.state == MoraleState::Retreating);
+    CHECK(u2.morale.value == u.morale.value); CHECK(u2.ordered == MoraleState::Shaken); CHECK(u2.post[1] == -20.f);
+    CHECK(u2.nextThink == 9.25f); CHECK(u2.lastAlliesAlive == 3); CHECK(u2.postSet);
+    CHECK(board2.attackers(9, 99, 11.5f) == 2);
+    // A state byte outside the enum is rejected, not cast.
+    auto bad = out.bytes();
+    bad[bad.size() - 1] = 9;   // the `ordered` byte is last
+    mc2::save::Archive in2(bad);
+    FocusBoard board3; UnitState u3;
+    board3.serialize(in2);
+    serializeUnitState(in2, u3);
+    CHECK_FALSE(in2.good());
+}

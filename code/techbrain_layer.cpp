@@ -10,6 +10,8 @@
 #include "brain_tactic_select.h"
 #include "game_rules.h"
 #include "mc2fmt.h"
+#include "save_archive.h"
+#include "save_brain_section.h"
 #include "tactic_table.h"
 #include "techbrain_layer.h"
 
@@ -225,3 +227,51 @@ void MechWarrior::techBrainThink() {
 	if (mc2_diag::tagRequested("SMARTER_AI"))
 		mc2::fmt::print_err("[SMARTER_AI] attack wid={} target={} level={} tactic={} morale={:.2f}\n", vehicleWID, targetWID, mc2::fmt::as_i32(level), mc2::fmt::safe(tactic_table::name(tactic)), static_cast<double>(st.morale.value));
 }
+
+// TBR1 save section: the focus board and every touched warrior's unit state. Absent in older saves (fresh state), empty when the layer never ran.
+namespace mc2::save {
+
+Bytes saveTechBrainSection() {
+	std::vector<std::uint32_t> ids;
+	for (std::uint32_t i = 0; i < MAX_WARRIORS; ++i) {
+		MechWarrior* w = MechWarrior::warriorList[i];
+		if (w && w->isUsed() && w->techStateRef().touched()) ids.push_back(i);
+	}
+	if (ids.empty()) return {};
+	Archive a;
+	g_board.serialize(a);
+	auto n = static_cast<std::uint32_t>(ids.size());
+	a(n);
+	for (std::uint32_t id : ids) {
+		a(id);
+		tb::serializeUnitState(a, MechWarrior::warriorList[id]->techStateRef());
+	}
+	return a.good() ? a.bytes() : Bytes{};
+}
+
+bool restoreTechBrainSection(std::span<const std::uint8_t> payload, std::uint32_t) {
+	if (tb::levelFromAi(mc2::rules::current().ai) < 0) return true;   // optional data must not wake the layer in a Stock or Magic mission
+	Archive a(payload);
+	tb::FocusBoard board;
+	board.serialize(a);
+	std::uint32_t n = 0;
+	a(n);
+	if (a.good() && n > MAX_WARRIORS) a.reject("techbrain_count");
+	struct Staged { std::uint32_t id = 0; tb::UnitState state; };
+	std::vector<Staged> staged;
+	for (std::uint32_t i = 0; a.good() && i < n; ++i) {
+		Staged s;
+		a(s.id);
+		if (!a.good()) break;
+		if (s.id >= MAX_WARRIORS || !MechWarrior::warriorList[s.id] || !MechWarrior::warriorList[s.id]->isUsed()) { a.reject("techbrain_warrior"); break; }
+		tb::serializeUnitState(a, s.state);
+		staged.push_back(s);
+	}
+	if (!a.finish()) return false;
+	g_board = board;
+	g_boardGeneration = mc2::brainpolicy::generation();   // the restored board is this session's: the next think must not clear it
+	for (const auto& s : staged) MechWarrior::warriorList[s.id]->techStateRef() = s.state;
+	return true;
+}
+
+}  // namespace mc2::save
