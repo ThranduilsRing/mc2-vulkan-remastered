@@ -25,6 +25,8 @@
 #include"simplecamera.h"
 #endif
 
+namespace mc2::campaign_preview { struct Plan; }
+
 inline constexpr auto MN_MSG_PLAY = 80;
 inline constexpr auto MN_MSG_STOP = 82;
 inline constexpr auto MN_MSG_PAUSE = 81;
@@ -51,7 +53,7 @@ class MissionBriefingScreen: public LogisticsScreen
 	virtual int			handleMessage( unsigned long, unsigned long );
 
 
-	static long	getMissionTGA( const char* missionName, bool swizzleForImGui = false );
+	static long	getMissionTGA( const char* missionName, bool swizzleForImGui = false, const mc2::campaign_preview::Plan* plan = nullptr );
 
 
 
