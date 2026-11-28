@@ -648,12 +648,6 @@ void main(void)
     float bandPatch = smoothstep(0.30, 0.65, vnoise(WorldPos.xy / 160.0 + vec2(1.7, 8.2)));
     float bandFade = 1.0 - smoothstep(30.0, 150.0, shoreDistance);
     float breakerPhase = warpedShoreDistance * (6.2831853 / 145.0) + swashPhase;
-    if (shorelineLook > 0 && debugMode != 3) {
-        float keep = 1.0 - smoothstep(8.0, 24.0, footprint);
-        float amplitude = 0.10 * coastWeight * mix(1.0, bandPatch * bandFade, smoothstep(8.0, 40.0, shoreDistance));
-        waveSlope += shoreGrad / max(length(shoreGrad), 1e-4) * cos(breakerPhase) * amplitude * keep;
-        waveVar += 0.5 * amplitude * amplitude * (1.0 - keep * keep);
-    }
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
     float rippleCrest = 0.0;
@@ -810,19 +804,12 @@ void main(void)
                 float swashW = mix(5.0, 34.0, 1.0 - smoothstep(1.5, 6.0, footprint)) * (0.8 + 0.2 * sin(swashPhase));
                 float edge = (1.0 - smoothstep(0.5 * swashW, swashW + foamAA, shoreDistance + (lace - 0.5) * 0.9 * swashW))
                            * (0.6 + 0.4 * smoothstep(0.25, 0.7, 0.5 + 0.5 * sin(shoreDistance * 0.6 - time * 1.5 + lace * 3.0)));
-                float breakDist = shelfBreak / shoreSlope;
-                float sets = (0.45 + 0.55 * smoothstep(-0.2, 0.8, sin(time * 0.55 + dot(WorldPos.xy, vec2(0.0021, 0.0013)))))
-                           * smoothstep(0.46, 0.60, vnoise(WorldPos.xy / 240.0 + vec2(0.0, 0.02 * time)));   // alongshore sections
-                float reef = (1.0 - smoothstep(2.5, 4.0 + 1.5 * foamAA, abs(warpedShoreDistance - breakDist + 3.0 * sin(brokenPhase)) * min(shoreSlope / 0.08, 1.0)))
-                           + 0.35 * smoothstep(0.0, 4.0, breakDist - shoreDistance) * exp(-max(breakDist - shoreDistance, 0.0) / 14.0);
-                reef *= smoothstep(50.0, 110.0, breakDist);   // only wide shelves break offshore: steep islands get no ring
-                if (reef > 0.001 && hasVisual && hasField) reef *= waterLandNearby(WorldPos.xy);
                 // Advect the swash coverage with the foam and pulse it with each arriving wave.
                 float swashCoverage = (0.5 + 0.8 * vnoise(q)) * (0.65 + 0.35 * sin(swashPhase));
                 // Continuous waterline: a thin unbroken ribbon (width wobbled only by the lace) so every shore reads as one line;
                 // the swash band above carries the breakup.
                 float waterline = (1.0 - smoothstep(1.2, 3.8 + foamAA, shoreDistance + (lace - 0.5) * 1.6)) * (0.55 + 0.2 * vnoise(q * 3.0)) * coastWeight;
-                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) + reef * sets * mix(holes, 1.0, 0.6) * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
+                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) , 0.0, 0.94);
             }
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
