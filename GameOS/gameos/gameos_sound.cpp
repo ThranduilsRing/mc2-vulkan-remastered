@@ -183,6 +183,13 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
         format_ = AUDIO_S16SYS;
         rv = Mix_OpenAudioDevice(frequency_, format_, channels_, chunksize_, nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     }
+    // A 96/192 kHz device would double or quadruple every clip's PCM and the mixer's work for no
+    // audible gain over 22 kHz sources: mix at 48 kHz and let the device convert once.
+    int openedRate = 0;
+    if (rv != -1 && Mix_QuerySpec(&openedRate, nullptr, nullptr) && openedRate > 48000) {
+        Mix_CloseAudio();
+        rv = Mix_OpenAudioDevice(48000, format_, channels_, chunksize_, nullptr, 0);
+    }
     if (rv == -1) {
         PAUSE(("Failed to initialize SoundEngine: Mix_OpenAudio: %s\n", Mix_GetError()));
     } else {
