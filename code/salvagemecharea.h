@@ -17,6 +17,7 @@ SalvageMechArea.h			: Interface for the SalvageMechArea component.
 
 class aButton;
 class MechIcon;
+class ForceGroupIcon;
 class BattleMech;
 class LogisticsVariant;
 
@@ -33,7 +34,7 @@ class SalvageMechArea : public LogisticsScreen
 	virtual ~SalvageMechArea();
 
 	void init( FitIniFile* file );
-	void setMech( LogisticsVariant* pMech, long red, long green, long blue );
+	void setMech( LogisticsVariant* pMech, long red, long green, long blue, ForceGroupIcon* vehicleIcon = nullptr );
 
 	virtual void render(long xOffset, long yOffset);
 	virtual void update();
@@ -42,6 +43,7 @@ class SalvageMechArea : public LogisticsScreen
 	protected:
 
 	LogisticsVariant*		unit;
+	ForceGroupIcon*		unitIcon = nullptr;	// vehicles/infantry: drawn instead of the 3D viewer
 
 	AttributeMeter		attributeMeters[3];
 	ComponentListBox	loadoutListBox;
@@ -96,6 +98,7 @@ public:
 
 	bool				isChecked();
 	LogisticsVariant*	getMech(){ return pVariant; }
+	bool				isVehicle() const { return isVehicleUnit; }
 
 	SalvageListItem( BattleMech* pUnit );
 
@@ -119,7 +122,8 @@ private:
 
 	int					salvageAmount;
 	float				costToSalvage;
-	MechIcon*			icon;
+	ForceGroupIcon*		icon;
+	bool				isVehicleUnit = false;	// salvage-only: never enters the mech bay
 	LogisticsVariant*	pVariant;
 	aAnimButton*		checkButton;
 
