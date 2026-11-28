@@ -193,11 +193,13 @@ void main() {
         forestSun = mix(0.02, 1.0, max(smoothstep(line - 0.05, line + 0.2, hn), 1.0 - smoothstep(0.0, 0.1, line)));
         forestSky = pow(1.0 - mix(bake.y, bake.z, smoothstep(0.3, 1.0, hn)), 3.0); // contrast: deep interior falls off fast
     }
+    // A trunk under its canopy still sees open sky between the crowns and bounce from the ground: never black in daylight.
+    if (tree && (inst.flags & 4u) == 0u) { forestSky = max(forestSky, 0.4); forestSun = max(forestSun, 0.2); }
     vTree.z = forestSky;
     vTree.w = forestSun;
-    // Root plate and flare (non-leaf geometry in the lowest ~5% of the tree) take the terrain colour so the base does not read as a pale
-    // slab on the ground. The weight rides in vTree.y (1 = plain tree .. 0.6 = full base blend); the tree test stays y > 0.5.
-    if (tree && (inst.flags & 4u) == 0u) {
+    // Root plate and flare (any geometry in the lowest ~5% of the tree; the stock ground plate rides the leaf packet) take the terrain
+    // colour so the base does not read as a black or pale slab on the ground. The weight rides in vTree.y (1 = plain tree .. 0.6 = full base blend); the tree test stays y > 0.5.
+    if (tree) {
         float treeHeight = abs(canopy.x) + 0.7 * abs(canopy.z);
         vTree.y = 1.0 - 0.4 * (1.0 - smoothstep(0.015, 0.06, abs(a_position.y) / max(treeHeight, 1.0)));
     }
