@@ -88,7 +88,7 @@ Release tokens inside the destructors of the owner types: every one runs once, f
 | post_fog | CommandBuffers | 1 | 0 |
 | post_screenfx | CommandBuffers | 1 | 0 |
 | shadow | CommandBuffers | 1 | 0 |
-| sky | CommandBuffers | 2 | 1 |
+| sky | CommandBuffers | 1 | 0 |
 | terrain | CommandBuffers | 3 | 1 |
 | vfx | CommandBuffers | 1 | 0 |
 | water | CommandBuffers | 1 | 0 |
