@@ -10,6 +10,7 @@
 #include "Gates/render_options.h"
 #include "camera_elevation.h"
 #include "diagnostic_trace.h"
+#include "terrain_runtime.h"
 
 extern bool useFog;
 
@@ -533,11 +534,13 @@ long Camera::update (void)
 			{
 				static int s_camTest = -1;
 				static int s_camTrace = -1;
+				static int s_camZoom = -1;
 				static unsigned s_camTestFrame = 0;
 				static FILE* s_camTraceFile = nullptr;
 				if (s_camTest < 0) {
 					s_camTest = mc2::gate::get<"MC2_CAM_SMOOTH_TEST">();
 					s_camTrace = mc2::gate::get<"MC2_TEST_SPAWN">() && mc2_diag::tagRequested("CAMERA_ELEVATION");
+					s_camZoom = mc2_diag::tagRequested("CAMERA_ZOOM_SWEEP");
 				}
 				if (s_camTest) {
 					s_camTestFrame++;
@@ -553,16 +556,24 @@ long Camera::update (void)
 						(s_camTestFrame % 3) == 0)
 						rotateLeft(11.25f);
 				}
+				// Zoom sweep (tag CAMERA_ZOOM_SWEEP): hold-zoom in/out cycles, as the player's key/wheel path.
+				if (s_camZoom && s_motionFrames >= 400 && s_motionFrames < 880) {
+					const unsigned phase = (s_motionFrames - 400) / 120;   // in, out, in, out
+					if ((s_motionFrames & 1u) == 0u) {
+						if ((phase & 1u) == 0u) ZoomIn(getScaleFactor());
+						else ZoomOut(getScaleFactor());
+					}
+				}
 				if (s_camTrace) {
 					if (!s_camTraceFile)
 					{
 						s_camTraceFile = fopen("cam_smooth_trace.csv", "w");
 						if (s_camTraceFile)
-							mc2::fmt::print(s_camTraceFile, "frame,dt_ms,px,py,rot,alt,dpos,drot,pitch,pitch_goal,alt_goal\n");
+							mc2::fmt::print(s_camTraceFile, "frame,dt_ms,px,py,rot,alt,dpos,drot,pitch,pitch_goal,alt_goal,ex,ey,ez,gz,near,eye_ground\n");
 					}
 					if (s_camTraceFile)
 					{
-						mc2::fmt::print(s_camTraceFile, "{:d},{:.3f},{:.2f},{:.2f},{:.3f},{:.4f},{:.4f},{:.4f},{:.6f},{:.6f},{:.4f}\n", mc2::fmt::as_u32(s_motionFrames), frameLength * 1000.0f, position.x, position.y, cameraRotation, cameraAltitude, dPos, dRot, projectionAngle, pitchGoal, cameraAltitudeDesired);
+						mc2::fmt::print(s_camTraceFile, "{:d},{:.3f},{:.2f},{:.2f},{:.3f},{:.4f},{:.4f},{:.4f},{:.6f},{:.6f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f},{:.4f}\n", mc2::fmt::as_u32(s_motionFrames), frameLength * 1000.0f, position.x, position.y, cameraRotation, cameraAltitude, dPos, dRot, projectionAngle, pitchGoal, cameraAltitudeDesired, actualPosition.x, actualPosition.y, actualPosition.z, cameraShiftZ, NearPlaneDistance, TerrainRuntime::sampleVisualHeight(actualPosition));
 						fflush(s_camTraceFile);
 					}
 				}
