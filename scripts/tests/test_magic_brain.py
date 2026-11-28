@@ -50,6 +50,7 @@ def test_payload_rewrites_stock_archive_only(tmp_path, monkeypatch):
     sys.path.insert(0, str(ROOT / 'scripts'))
     import deploy_payload
     import tools.mc2x_import.fst as fst
+    (tmp_path / 'mods/magic-brain-1.45').mkdir(parents=True)
     monkeypatch.setattr(deploy_payload.subprocess, 'run', lambda *a, **kw:
                         type('GitFiles', (), {'stdout': b''})())
     stock = b'coreAttack(0, 0);\r\n'
@@ -96,6 +97,7 @@ def test_abl_failure_fails_smoke(marker):
 def test_payload_refreshes_previously_trimmed_warriors(tmp_path, monkeypatch):
     import deploy_payload
     import tools.mc2x_import.fst as fst
+    (tmp_path / 'mods/magic-brain-1.45').mkdir(parents=True)
     monkeypatch.setattr(deploy_payload.subprocess, 'run', lambda *a, **kw:
                         type('GitFiles', (), {'stdout': b''})())
     stock = b'corePatrol(s, p, attack);'

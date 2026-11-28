@@ -25,7 +25,7 @@ inline bool copyPref(const std::filesystem::path& src, const std::filesystem::pa
 // whichever tier file seeded it: minprefs.cfg carries "UseNonWeaponEffects = false" for low-end hardware.
 inline void forceNonWeaponEffectsOn(const std::filesystem::path& cfg)
 {
-	std::ifstream in(cfg, std::ios::binary);
+	std::ifstream in(cfg, std::ios::binary);  // path-audit: loose-only (install-root cfg)
 	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 	in.close();
 	static const std::string key = "UseNonWeaponEffects";
