@@ -179,7 +179,9 @@ void LogisticsMechDisplay::setMech( LogisticsMech* pMech, bool bFromLB )
 				else
 					mechCamera.setMech(mc2::str::file_stem(pMech->getFileName()).c_str(), prefs.baseColor, prefs.highlightColor, prefs.highlightColor);
 				mechCamera.setScale( pMech->getVariant()->getChassis()->getScale() );
-				
+				if ( mechCamera.hasObject() )
+					mechCamera.setFramedPose( 0.9f, -35.f, 15.f );	// the mech bay's fit-to-panel framing: any chassis is centred, never clipped
+
 				componentListBox.setMech( pCurMech->getVariant() );
 				syncWeaponLoadout( this, componentListBox, "game.mcl_mechinfo.list.loadout" );
 

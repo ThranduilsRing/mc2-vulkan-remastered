@@ -683,3 +683,36 @@ int LogisticsVehicle::getComponents( long& count, LogisticsComponent** array )
 
 	return count;
 }
+
+// Ground vehicles whose chassis CSV lists no weapons (the MC2X campaign CSVs) are armed by the weapon
+// list in their object fit: take that list so the purchase screen shows the loadout the unit fights with.
+bool LogisticsVariant::addFitWeapons( FitIniFile& file )
+{
+	if ( NO_ERR != file.seekBlock( "VehicleDynamics" ) )
+		return false;
+	for ( long i = 0; i < componentCount; ++i )
+		if ( components[i].component && components[i].component->isWeapon() )
+			return false;
+	if ( NO_ERR != file.seekBlock( "InventoryInfo" ) )
+		return false;
+	unsigned char numWeapons = 0;
+	file.readIdUChar( "NumWeapons", numWeapons );
+	bool added = false;
+	char blockName[64];
+	for ( int i = 4; i < 4 + numWeapons && componentCount < 54; i++ )
+	{
+		mc2::fmt::to_buf( blockName, "Item:{:d}", mc2::fmt::as_i32( i ) );
+		unsigned char fitID = 0;
+		if ( NO_ERR != file.seekBlock( blockName ) || NO_ERR != file.readIdUChar( "MasterID", fitID ) )
+			continue;
+		LogisticsComponent* pComponent = LogisticsData::instance->getComponent( fitID ).transform( []( auto ref ) { return &ref.get(); } ).value_or( nullptr );
+		if ( !pComponent )
+			continue;
+		components[componentCount] = {};
+		components[componentCount].component = pComponent;
+		components[componentCount].location = CHEST;
+		componentCount++;
+		added = true;
+	}
+	return added;
+}

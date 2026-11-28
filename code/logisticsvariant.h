@@ -209,6 +209,7 @@ protected:
 		inline			bool isDesignerMech() const { return bDesignerMech; }
 		int				getComponents( long& count, long* array );
 		int				getComponents( long& count, LogisticsComponent** array );
+		bool			addFitWeapons( FitIniFile& file );
 
 		int				getHeat() const;
 		int				getMaxHeat() const;
