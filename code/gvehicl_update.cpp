@@ -788,6 +788,7 @@ void GroundVehicle::renderView (const mc2::render_view::RenderView& view)
 	if (visualSinkDepth >= std::max(32.0f, getExtentRadius() * 2.0f)) return;
 	appearance->contactView = view.contact;
 	appearance->setSensorLevel(view.contact.sensorLevel());
+	appearance->publishBodyHidden(!view.contact.model);
 	appearance->setAlphaValue(view.contact.model ? 0xff : 0);
 	using mc2::render_view::Mode;
 	switch (view.mode)

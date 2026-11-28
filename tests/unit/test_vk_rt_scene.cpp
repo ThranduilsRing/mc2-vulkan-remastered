@@ -6,6 +6,7 @@
 
 #define MC2_RT_PURE_ONLY
 #include "vk_rt_scene.h"
+#include "mover_hidden_keys.h"
 #include "terrain_diagonal.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 
@@ -484,6 +485,27 @@ TEST_CASE("rt scene movers: leave rules") {
     CHECK_FALSE(moverLeaves(true, true, kMoverUnseenFrames * 10));    // a live off-screen mech stays
     CHECK_FALSE(moverLeaves(false, false, kMoverUnseenFrames - 1));
     CHECK(moverLeaves(false, false, kMoverUnseenFrames));             // vehicles leave by timeout
+}
+
+TEST_CASE("rt scene movers: a hidden mech is published until it is seen again") {
+    mc2::movers::HiddenKeys k;
+    k.set(0x00100005u, true);
+    CHECK(k.contains(0x00100005u));
+    k.set(0x00100005u, false);
+    CHECK_FALSE(k.contains(0x00100005u));
+    k.set(0u, true);   // no handle: never published
+    CHECK(k.empty());
+}
+
+TEST_CASE("rt scene movers: a hidden vehicle is keyed by its shape pointer, the key the mech batcher feeds the scene") {
+    int shape = 0;
+    const uint32_t key = mc2::movers::shapePointerKey(&shape);
+    CHECK((key & 0x80000000u) != 0u);
+    mc2::movers::HiddenKeys k;
+    k.set(key, true);
+    CHECK(k.contains(mc2::movers::shapePointerKey(&shape)));
+    k.set(key, false);
+    CHECK(k.empty());
 }
 
 TEST_CASE("rt scene: a 3-node prop yields 3 instances under one recipe, an unknown type still drops with a count") {

@@ -233,10 +233,12 @@ void main() {
              ? waterElevation
              : min(velev, waterElevation + shoreBlendVS);
     float swell = shoreFlat ? 0.0 : swellHeight(vxy, F.f0.x) * smoothstep(8.0, 40.0, WaterThickness);
+    float swellApplied = 0.0;
     if (shoreFlat || WaterThickness >= 0.0) {
         vec3  toV = vec3(vxy, waterElevation) - F.f0.yzw;
         swell *= smoothstep(0.03, 0.12, abs(toV.z) / max(length(toV), 1.0));
         wz += swell;
+        swellApplied = swell;
     }
     vec3 worldPos = vec3(vxy, kWaterDbgPhysical != 0 ? waterElevation : wz);
     if (divisions > 1u && U.p3.z > 1.0) {
@@ -288,5 +290,9 @@ void main() {
     vec4 clip = U.worldToClipGL * vec4(worldPos, 1.0);
     // Test the water surface at its physical depth. A tile-dependent lift
     // occludes rocks above the waterline and exposes straight tile edges.
+    // The swell moves the surface on screen but not in depth: a unit standing or hovering at the waterline would otherwise
+    // flip above and below the moving swell (+/-0.9 wu) every frame. Its depth stays on the flat plane at this vertex.
+    vec4 clipFlat = U.worldToClipGL * vec4(worldPos - vec3(0.0, 0.0, swellApplied), 1.0);
+    clip.z = clipFlat.z / clipFlat.w * clip.w;
     gl_Position = clip;
 }
