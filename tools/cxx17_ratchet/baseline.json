@@ -3155,7 +3155,7 @@
   },
   "mclib/msl_transform.cpp": {},
   "mclib/mstates.h": {},
-  "mclib/mw5_contact_passes.h": {},
+  "mclib/mech_contact_passes.h": {},
   "mclib/object_admission_predicate.cpp": {},
   "mclib/object_admission_predicate.h": {},
   "mclib/object_light_row.h": {

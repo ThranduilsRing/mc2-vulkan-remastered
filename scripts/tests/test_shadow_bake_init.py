@@ -98,7 +98,7 @@ struct OwnedQueryPool {
     bool valid = false;
     explicit operator bool() const { return valid; }
 };
-static constexpr int kMaxFramesInFlight = 3, kSubTilesPerFrame = 2, kSlice = 256;
+static constexpr int kMaxFramesInFlight = 3, kSubTilesPerFrame = 2, kSlice = 256, kQueriesPerTile = 6;
 namespace mc2shadow {
 struct Quality { int level = 2; };
 static Quality shadowQuality() { return {}; }
@@ -117,7 +117,7 @@ static bool makeGpuReadBuffer(OwnedBuffer& b, int a, int d, size_t n, int u, con
     return makeHostBuffer(b, a, d, n, u, name);
 }
 static int vkCreateQueryPool(int, const VkQueryPoolCreateInfo* info, void*, int* out) {
-    assert(info->queryCount == 2 * kMaxFramesInFlight);
+    assert(info->queryCount == (2 + kQueriesPerTile * kSubTilesPerFrame) * kMaxFramesInFlight);
     *out = succeed(); return *out ? 0 : -1;
 }
 template<class F> bool create(OwnedQueryPool& pool, int, F call) {
