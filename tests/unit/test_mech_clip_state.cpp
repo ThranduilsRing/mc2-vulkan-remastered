@@ -450,21 +450,23 @@ TEST_CASE("imported grounding: a locked foot out of reach over a dip hands over 
         auto& leg = rig.legs[side];
         leg.thigh = side * 3; leg.calf = side * 3 + 1; leg.foot = side * 3 + 2;
         pose[leg.thigh][3] = glm::vec4(side ? .3f : -.3f, 2, 0, 1);
-        pose[leg.calf][3] = glm::vec4(side ? .3f : -.3f, 1, -.1f, 1);
+        pose[leg.calf][3] = glm::vec4(side ? .3f : -.3f, 1, -.5f, 1);
         pose[leg.foot][3] = glm::vec4(side ? .3f : -.3f, .1f, 0, 1);
         leg.sole.push_back({leg.foot, {0, -.1f, 0}});
     }
     const float lift[2] = {-.9f, 0};   // the left foot's ground is a dip below the root's
-    float lastError = 0;
-    // The locked target slides back behind the hip: the foot's distance to it may grow only smoothly, never jump
-    for (float back = 0.0f; back <= 1.0f; back += .02f) {
+    glm::vec3 last(0);
+    // The locked target slides back behind the hip (leg reach ~2.1): the foot keeps its place while the leg can reach it
+    // (riding higher out of the dip when it must), then hands over to the authored ankle; it never jumps between samples
+    for (float back = 0.0f; back <= 3.0f; back += .02f) {
         std::array<glm::vec3, 2> targets{glm::vec3(-.3f, .1f, -back), glm::vec3(.3f, .1f, 0)};
         auto locked = pose;
         mc2ground::solve(rig, locked, lift, &targets);
-        const float error = glm::length(glm::vec3(locked[2][3]) - targets[0] - glm::vec3(0, lift[0], 0));
-        if (back > 0) CHECK(std::abs(error - lastError) < .06f);
-        lastError = error;
-        if (back > .9f) CHECK(std::abs(locked[2][3][2]) < .45f);   // handed over: near the authored ankle (z 0), not at the target
+        const glm::vec3 foot(locked[2][3]);
+        if (back > 0) CHECK(glm::length(foot - last) < .08f);
+        if (back > .5f && back < .9f) CHECK(foot.z == doctest::Approx(-back).epsilon(1e-3));   // planted, not dragged
+        if (back > 2.8f) CHECK(foot.z > -2.15f);   // out of reach: the foot follows the authored ankle's side of the clamp
+        last = foot;
     }
 }
 
