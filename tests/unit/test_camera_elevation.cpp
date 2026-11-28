@@ -81,3 +81,28 @@ TEST_CASE("CameraElevation/per-frame before after pitch and altitude trace") {
         std::printf("elevation_trace,%d,0.016666667,46.125,%.6f,%.6f,%.6f\n", frame, pitch, beforeAlt, altitude);
     }
 }
+
+TEST_CASE("CameraElevation/zoom across a ridge keeps eye height monotonic and pitch continuous") {
+    // Low-angle view (20 deg) zooming in over a ridge that rises under the eye, then back out.
+    const float focusGround = 0.0f, pitch = 20.0f * 3.14159265f / 180.0f, band = 32.0f, minimum = 10.0f;
+    auto ridge = [](float d) { return 180.0f * std::exp(-((d - 900.0f) * (d - 900.0f)) / (2.0f * 250.0f * 250.0f)); };
+    auto eye = [&](float alt, float& eyePitch) {
+        const float d = alt * std::cos(pitch), ideal = focusGround + alt * std::sin(pitch);
+        const float lifted = ideal + mc2cam::floorLift(ideal - (ridge(d) + minimum), band);
+        eyePitch = std::atan2(lifted - focusGround, d) * 180.0f / 3.14159265f;
+        return lifted;
+    };
+    for (bool zoomIn : {true, false}) {
+        float alt = zoomIn ? 3000.0f : 150.0f, velocity = 0, ep, prevPitch, prevEye = eye(alt, prevPitch);
+        const float target = zoomIn ? 150.0f : 3000.0f;
+        for (int frame = 0; frame < 240; ++frame) {
+            alt = mc2cam::easeElevation(alt, target, velocity, 1.0f / 60, 60, 6000);
+            const float e = eye(alt, ep);
+            if (zoomIn) CHECK(e <= prevEye + 1e-3f); else CHECK(e >= prevEye - 1e-3f);
+            CHECK(std::fabs(ep - prevPitch) < 1.0f);
+            prevEye = e; prevPitch = ep;
+        }
+    }
+    for (float c = -2 * band; c < 2 * band; c += 0.25f)
+        CHECK(std::fabs(mc2cam::floorLift(c + 0.25f, band) - mc2cam::floorLift(c, band)) <= 0.25f * 1.0001f);
+}

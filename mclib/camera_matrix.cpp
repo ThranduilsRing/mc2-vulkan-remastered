@@ -4,6 +4,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "camera_internal.h"
 #include "camera_pick_hash.h"
+#include "camera_elevation.h"
 #include "terrain_runtime.h"
 #include "../RenderCore/TemporalInputs.h"
 #include <format>
@@ -482,8 +483,7 @@ void Camera::setCameraOrigin (void)
 				constexpr float band = 32.0f;
 				if (clearance < band)
 				{
-					translation.y += clearance <= -band ? -clearance
-						: (band - clearance) * (band - clearance) / (4.0f * band);
+					translation.y += mc2cam::floorLift(clearance, band);
 					actualPosition.z = translation.y - ELEVATION_BUFFER;
 
 					// Repoint at focus from clamped position.
