@@ -692,6 +692,10 @@ public:
 		virtual void setSensorLevel (long lvl)
 		{
 		}
+
+		virtual void publishBodyHidden (bool hidden)
+		{
+		}
 		
 		virtual void hitFront (void)
 		{

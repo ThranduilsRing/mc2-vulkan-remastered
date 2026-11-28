@@ -22,6 +22,7 @@
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 #include "../../RenderWorld/RenderWorld.h"
 #include "gos_static_prop_registry.h"
+#include "mover_hidden_keys.h"
 #include "utils/mc2log.h"
 #include "vk_one_shot.h"
 #include "vk_gpu_profile.h"
@@ -1294,6 +1295,7 @@ void invalidateProps() {
     s.queuedVbo = 0;
     if (s.tlas) ctx.retire(std::move(s.tlas));
     dropAllMovers(ctx, s);   // the mover TLAS references the prop BLASes too; the mech geometry goes away with the map
+    mc2::movers::hiddenKeys().clear();
     s.staticInst.clear();
     s.pendingInst.clear();
     retireEach(ctx, s.propBlas);
@@ -1338,6 +1340,11 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     // The first call of a frame records (the shadow island, ahead of every receiver); the mech island's call of the same frame has nothing to add.
     if (s.moverTlas && !s.moverTlasDirty && s.moverTlasFrame == frame) return;
 
+    // A mover the home team cannot see (no body drawn) leaves the TLAS now: off-screen movers keep their last pose, hidden ones must not.
+    if (!mc2::movers::hiddenKeys().empty())
+        for (size_t i = s.movers.size(); i-- > 0;)
+            if (mc2::movers::hiddenKeys().contains(s.movers[i].key)) dropMover(*ctx, s, i, "hidden");
+
     // Group this frame's runs by actor (stable: the run order is the actor's geometry order).
     std::vector<size_t> order(geos.size());
     std::iota(order.begin(), order.end(), size_t{0});
@@ -1354,6 +1361,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         const MoverGeometry& g = geos[i];
         if (g.key == 0 || g.vertices == 0 || g.indices == 0 || g.vertexCount == 0 || g.triangleCount == 0) continue;
         if (std::find(s.suppressed.begin(), s.suppressed.end(), g.key) != s.suppressed.end()) continue;
+        if (mc2::movers::hiddenKeys().contains(g.key)) continue;
         if (actors.empty() || actors.back().key != g.key) actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}});
         TriangleGeometry t;
         t.vertices = g.vertices;
