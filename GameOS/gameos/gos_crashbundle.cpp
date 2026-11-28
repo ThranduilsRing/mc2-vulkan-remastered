@@ -297,7 +297,9 @@ static void write_profile_json(void)
 // ---------------------------------------------------------------------------
 static char g_vkStateText[768];
 static std::mutex g_vkStateMutex;
-static bool g_vkStateClosed = false;
+static std::atomic<bool> g_vkStateClosed{false};
+static wchar_t g_sentinelPathW[1024];   // built at session open: the crash filter deletes by these without allocating
+static wchar_t g_vkPathW[1024];
 static bool g_sentinelOpen = false;   // the frame-loop session is open (see the session sentinel below)
 
 static std::filesystem::path vk_state_path()
@@ -757,6 +759,8 @@ void crashbundle_session_open()
     if (!g_cfg.initialized || g_sentinelOpen) return;
     try {
         g_sentinel = std::filesystem::path(g_cfg.exe_dir) / "debug_state" / ("session_" + std::to_string(GetCurrentProcessId()) + ".open");
+        wcsncpy_s(g_sentinelPathW, g_sentinel.c_str(), _TRUNCATE);
+        wcsncpy_s(g_vkPathW, vk_state_path().c_str(), _TRUNCATE);
         const std::string text = mc2::crash::formatSentinel({GetCurrentProcessId(), process_created(GetCurrentProcess()), MC2_BUILD_FP_LITERAL});
         if (FILE* f = _wfopen(g_sentinel.c_str(), L"wb")) {
             g_sentinelOpen = fwrite(text.data(), 1, text.size(), f) == text.size();
@@ -769,16 +773,16 @@ void crashbundle_session_open()
     (void)registered;
 }
 
-void crashbundle_session_close()
+// The session has its record (clean end or bundle): no later note may leave a stray .vk. The filter path never blocks or allocates.
+static void session_close(bool mayBlock)
 {
     if (!g_sentinelOpen) return;
     g_sentinelOpen = false;
-    std::error_code ec;
-    std::filesystem::remove(g_sentinel, ec);
-    std::lock_guard<std::mutex> lock(g_vkStateMutex);
-    g_vkStateClosed = true;   // the session has its record (clean end or bundle): no later note may leave a stray .vk
-    std::filesystem::remove(vk_state_path(), ec);
+    DeleteFileW(g_sentinelPathW);
+    mc2::crash::closeVkRecord(g_vkStateMutex, g_vkStateClosed, mayBlock, [] { DeleteFileW(g_vkPathW); });
 }
+
+void crashbundle_session_close() { session_close(true); }
 
 void crashbundle_guard_thread_stack()
 {
@@ -809,7 +813,7 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
 
         // 2) Write crash.txt
         write_file_all(g_crash_txtA, crashtxt, static_cast<DWORD>(n));
-        crashbundle_session_close();   // this bundle is the session's record
+        session_close(false);   // this bundle is the session's record
 
         // 3) Write last_trace.txt
         write_ring_snapshot();
@@ -870,7 +874,7 @@ extern "C" void crashbundle_device_lost(void)
     const int bytes = mc2::fmt::to_buf(reason, "Reason: Vulkan device lost\nFingerprint: {}\nLast Vulkan state:\n{}", mc2::fmt::safe(MC2_BUILD_FP_LITERAL),
                                        mc2::fmt::safe(g_vkStateText));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
-    crashbundle_session_close();
+    session_close(false);
     write_ring_snapshot();
     g_content.snapshot(g_crash_folderA);
     write_profile_json();
