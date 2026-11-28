@@ -1644,7 +1644,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (ok) ok = s.moverInst[fs].upload(s.instStage.data(), static_cast<VkDeviceSize>(count) * kInstanceBytes);
     if (ok) {
         BuildFlags flags;
-        flags.preferFastTrace = false;
+        flags.preferFastTrace = true;   // rebuilt every frame but traced by every receiver pixel's sun rays: trace speed outweighs the ~600-instance build
         const uint32_t capacity = s.moverInstCap[fs];
         ok = recordTlasRebuild(*ctx, cmd, instBase, count, capacity, flags, "rt_scene.mover_tlas", s.moverTlas, s.moverScratch);
         if (!ok && s.moverTlas) {   // too small: a new one sized for the capacity
