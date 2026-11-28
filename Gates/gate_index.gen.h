@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 407;
+inline constexpr std::size_t kGateCount = 408;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -82,6 +82,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_DEFS_ROOT", Kind::String, Rule::Std, {}},
     {"MC2_DESTROY_TRACE", Kind::Bool, Rule::Presence, {}},
     {"MC2_DETERMINISTIC_RNG", Kind::Bool, Rule::Lead0Kill, {}},
+    {"MC2_DEV", Kind::Bool, Rule::Exact1, {}},
     {"MC2_DEV_SHELL", Kind::Bool, Rule::Lead1, {}},
     {"MC2_DEV_SHELL_PORT", Kind::Int, Rule::Prefix, {}},
     {"MC2_DIAGNOSTIC_TRACE_FILE", Kind::String, Rule::Std, {}},

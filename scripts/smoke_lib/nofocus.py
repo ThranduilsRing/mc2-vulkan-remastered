@@ -127,6 +127,9 @@ SW_SHOWMINNOACTIVE = 7
 #: focus. `MC2_SMOKE_MODE` implies this var, so setting it here is additive
 #: and never contradicts a smoke run.
 NOFOCUS_ENV = {
+    # Developer mode: without it a player-run exe ignores every non-player MC2_* gate (Gates/gate_env_policy,
+    # [ENV_POLICY] log line), which would silently turn every harness knob into a no-op.
+    "MC2_DEV": "1",
     "MC2_NO_CURSOR_GRAB": "1",
     # NO-FULLSCREEN (the loudest symptom). An agent run must NEVER take the
     # display fullscreen: that is a mode change, it can alter desktop

@@ -2259,3 +2259,45 @@ TEST_CASE("tagRequested warns once per unknown tag and caches the parse") {
     CHECK(mc2_diag::unknownTagWarnings() - before == 3);
     CHECK_FALSE(mc2_diag::tagRequested("UNKNOWN_TAG_B"));
 }
+
+TEST_CASE("env policy: a player run serves defaults for non-player gates, a dev run honours them") {
+    EnvVar cap("MC2_FPS_CAP");
+    EnvVar tint("MC2_WATER_SKYTINT");
+    EnvVar mod("MC2_ACTIVE_MOD");
+    cap.set("165");
+    tint.set("1");
+    mod.set("some-pack");
+    gate::invalidateAll();
+    // Policy off (tests and tools): the environment is read.
+    gate::setEnvPolicy(false);
+    CHECK(gate::get<"MC2_FPS_CAP">() == 165);
+    CHECK(gate::get<"MC2_WATER_SKYTINT">());
+    // Player run: non-player rows serve defaults, the launcher's own rows still read the environment.
+    gate::setEnvPolicy(true);
+    CHECK(gate::get<"MC2_FPS_CAP">() == 90);
+    CHECK_FALSE(gate::get<"MC2_WATER_SKYTINT">());
+    CHECK(gate::envText("MC2_FPS_CAP") == nullptr);
+    CHECK(gate::str<"MC2_ACTIVE_MOD">() == "some-pack");
+    CHECK(gate::envPolicyAllows("MC2_ACTIVE_MOD"));
+    CHECK_FALSE(gate::envPolicyAllows("MC2_CHEAT_INFINITE_MONEY"));
+    CHECK(gate::envPolicyAllows("ShadowCSM"));   // not an MC2_ row
+    // Names (never values) of the ignored rows are reported.
+    const std::string ignored = gate::ignoredEnvNames();
+    CHECK(ignored.find("MC2_FPS_CAP") != std::string::npos);
+    CHECK(ignored.find("MC2_WATER_SKYTINT") != std::string::npos);
+    CHECK(ignored.find("165") == std::string::npos);
+    CHECK(ignored.find("MC2_ACTIVE_MOD") == std::string::npos);
+    gate::noteIgnoredEnv("MC2_CHEAT_SALVAGE_ALL");
+    CHECK(gate::ignoredEnvNames().find("MC2_CHEAT_SALVAGE_ALL") != std::string::npos);
+    // MC2_DEV=1 opts a dev/lane run out.
+    EnvVar dev("MC2_DEV");
+    dev.set("1");
+    gate::enableEnvPolicy();
+    CHECK_FALSE(gate::envPolicyActive());
+    CHECK(gate::get<"MC2_FPS_CAP">() == 165);
+    dev.set("0");
+    gate::enableEnvPolicy();
+    CHECK(gate::envPolicyActive());
+    gate::setEnvPolicy(false);
+    gate::invalidateAll();
+}

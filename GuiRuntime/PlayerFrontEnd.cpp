@@ -387,7 +387,11 @@ void loadSettings() {
     migrateSettings();
     const bool explicitMod = env(mc2::gate::name<"MC2_ACTIVE_MOD">()).has_value();
     for (const auto& [key, value] : settings.items())
-        if (key.starts_with("MC2_") && mc2::gate::lookupName(key) && value.is_string() && !env(key)) setEnv(key, value.get<std::string>());
+        if (key.starts_with("MC2_") && mc2::gate::lookupName(key) && value.is_string() && !env(key)) {
+            // Install equivalence: a player run never lets this file change a non-player gate.
+            if (mc2::gate::envPolicyActive() && !mc2::gate::envPolicyAllows(key)) mc2::gate::noteIgnoredEnv(key);
+            else setEnv(key, value.get<std::string>());
+        }
     if (!explicitMod) {
         setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), text(settings, "last_campaign"));
         const auto deps = savedDependencies(settings);
