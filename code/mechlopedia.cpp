@@ -1181,7 +1181,8 @@ void Mechlopedia::WeaponScreen::setWeapon ( LogisticsComponent* pComponent )
 			"game.mcl_en_wep.image.static_icon_of_weapon_gets_centered_here",
 			static_cast<const char*>(iconPath),
 			0, 0, cellX * 48, cellY * 32,
-			boxX + ( boxW - iconW ) / 2, boxY + ( boxH - iconH ) / 2, iconW, iconH );
+			boxX + ( boxW - iconW ) / 2, boxY + ( boxH - iconH ) / 2, iconW, iconH,
+			/*legacyUvSpace*/ true );   // the region is in the sheet's 48x32-cell space (size/uvScale), not the high-resolution texture's pixels
 	}
 
 }
