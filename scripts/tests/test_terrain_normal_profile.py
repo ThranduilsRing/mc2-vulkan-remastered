@@ -72,6 +72,8 @@ def test_normalgl_bump_lights_world_facing_side(angle, axis):
     hex_shader = (ROOT / "shaders/vulkan/include/terrain_hex_tiling.glsl").read_text()
     assert "vec2(1.0, -1.0) * (transpose(R)" in hex_shader
     assert "(c.rg * 2.0 - 1.0) * vec2(1.0, -1.0)" in hex_shader
-    assert detail.count("mv_detailDecode(") == 12
+    # Every detail tap decodes through the one helper (the count grows with new materials); no second decode.
+    assert detail.count("mv_detailDecode(") >= 12
+    assert detail.count("vec3(2.0, -2.0, 2.0)") == 1
     lamp = (ROOT / "shaders/vulkan/terrain_tier1.frag").read_text()
     assert "amount * mv_detailDecode(textureLod" in lamp
