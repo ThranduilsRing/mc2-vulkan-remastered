@@ -122,6 +122,12 @@ long MasterComponent::initEXCEL (char* dataLine, float baseSensorRange) {
 		strncpy(name, field, MAXLEN_COMPONENT_NAME - 1);
 		name[MAXLEN_COMPONENT_NAME - 1] = '\0';
 	}
+	// HUD weapon lists print the abbreviation: when its slot is a placeholder too, show the name.
+	if ( !mc2::names::usable( abbreviation ) )
+	{
+		strncpy(abbreviation, mc2::names::usable( name ) ? name : "", MAXLEN_COMPONENT_ABBREV - 1);
+		abbreviation[MAXLEN_COMPONENT_ABBREV - 1] = '\0';
+	}
 
 	field = strtok(nullptr, ",");
 	size = atof(field);

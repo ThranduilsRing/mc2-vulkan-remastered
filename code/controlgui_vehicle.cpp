@@ -439,12 +439,21 @@ void ControlGui::renderHelpText()
 		else
 			cLoadString( helpTextID, buffer, 1024 );
 
+		// A long (modded) description wraps inside a third of the screen and ends in "..." after four lines,
+		// instead of running as one banner across the whole mission view.
+		const long maxWidth = (std::max)( 320L, static_cast<long>( Environment.screenWidth ) / 3 );
+		const long maxHeight = 4 * static_cast<long>( helpFont.height( "A", maxWidth ) );
+		size_t len = strlen( buffer );
+		while ( len > 8 && static_cast<long>( helpFont.height( buffer, maxWidth ) ) > maxHeight )
+		{
+			len -= 4;
+			strcpy( buffer + len, "..." );
+		}
 		DWORD width, height;
-		width = helpFont.width( buffer );
-		height = helpFont.height( buffer, width );
+		width = (std::min)( static_cast<long>( helpFont.width( buffer ) ), maxWidth );
+		height = helpFont.height( buffer, width + 8 );
 
-		gos_TextStringLength( &width, &height, buffer );
-		gos_TextSetRegion( HELPAREA_LEFT, HELPAREA_BOTTOM - 3 * height, Environment.screenWidth, Environment.screenHeight );
+		gos_TextSetRegion( HELPAREA_LEFT, HELPAREA_BOTTOM - 3 * height, HELPAREA_LEFT + maxWidth, Environment.screenHeight );
 		drawShadowText( 0xffffffff, 0xff000000, helpFont.getTempHandle(),
 			HELPAREA_LEFT, HELPAREA_BOTTOM - height, true, buffer, false, 
 			helpFont.getSize() );
