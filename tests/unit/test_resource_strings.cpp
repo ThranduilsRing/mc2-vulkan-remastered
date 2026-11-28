@@ -318,6 +318,18 @@ TEST_CASE("resource_strings/slotOrFallback keeps only a name-like slot or one th
         CHECK(mc2::names::slotOrFallback(34212, "") == 34212);
     }
     {
+        // Save/load: the record keeps the authored slot; the restored label is the mod name, also from
+        // a legacy save that stored the session-local runtime ID.
+        Fixture fixture(paragraph.c_str());
+        const int authored = 34212;
+        const int label = mc2::names::slotOrFallback(authored, "Monster");
+        CHECK(mc2::names::isRuntimeNameId(label));
+        CHECK_FALSE(mc2::names::isRuntimeNameId(authored));
+        CHECK(cLoadString(static_cast<unsigned int>(mc2::names::displaySlot(authored, "Monster"))) == "Monster");
+        CHECK(cLoadString(static_cast<unsigned int>(mc2::names::displaySlot(label, "Monster"))) == "Monster");
+        CHECK(mc2::names::displaySlot(-1, "Monster") == -1);
+    }
+    {
         Fixture fixture("undefined");
         CHECK(mc2::names::slotOrFallback(7, "Monster") == mc2::names::slotOrFallback(34212, "Monster"));
     }
