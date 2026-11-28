@@ -11,6 +11,7 @@
 #include "mech_run_cache.h"
 #include "gos_profiler.h"
 #include "vk_render_infra.h"
+#include "mover_hidden_keys.h"
 
 // ---------------------------------------------------------------------------
 // submitActor (Task 6) — bone staging + texture capture
@@ -431,7 +432,7 @@ void MechFlushFrame::writeInstances() {
             s_vkMechInstSnapshot.push_back(inst);
             // Motion-history key: the actor handle, else (ground vehicles carry none) a hash of the live shape pointer.
             s_vkMechMotionKeys.push_back(d.objectIdRaw ? d.objectIdRaw
-                : static_cast<uint32_t>(reinterpret_cast<uintptr_t>(d.mechShape) >> 4) | 0x80000000u);
+                : mc2::movers::shapePointerKey(d.mechShape));
         }
         drawCalls.push_back(dc);
         ++dcIdx;

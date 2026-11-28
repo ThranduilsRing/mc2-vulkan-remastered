@@ -38,6 +38,12 @@ private:
     std::vector<uint32_t> keys_;
 };
 
+// The RT mover key of an actor with no render handle (a ground vehicle or infantry): a hash of its live shape pointer, the same key the mech
+// batcher feeds the RT scene, so a hidden vehicle drops out of the TLAS like a hidden mech.
+inline uint32_t shapePointerKey(const void* shape) {
+    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(shape) >> 4) | 0x80000000u;
+}
+
 inline HiddenKeys& hiddenKeys() {
     static HiddenKeys keys;
     return keys;
