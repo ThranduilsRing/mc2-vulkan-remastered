@@ -46,6 +46,8 @@ public:
 
     // RT scene: true when recordMovers() will record this epoch.
     bool moversPlanned() const;
+    // Per run: 1 when any of its mechs is not in the frame TLAS (no mover key or skin region), so the raster map must still draw the run.
+    void runsOutsideTlas(std::vector<uint8_t>& mask) const;
     // Records this epoch's mover BLASes and the frame TLAS from the pre-skin into `cb` (no render pass open), after recordSkin() and ahead of every
     // receiver of the frame: the first recordMovers() of a frame.
     void recordMovers(VkCommandBuffer cb);

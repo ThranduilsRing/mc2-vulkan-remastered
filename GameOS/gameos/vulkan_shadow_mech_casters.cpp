@@ -257,6 +257,18 @@ bool ShadowMechCasters::moversPlanned() const {
     return !scratch.empty();
 }
 
+void ShadowMechCasters::runsOutsideTlas(std::vector<uint8_t>& mask) const {
+    mask.assign(runs_.size(), 0);
+    const bool traced = mc2vk::rt::scene::sunMoversDemanded() && skin_.active() && geomUploaded_ && indexAddress_ != 0 && skin_.skinnedAddress() != 0;
+    for (uint32_t r = 0; r < runs_.size(); ++r) {
+        const Mc2MechDrawRun& run = runs_[r];
+        for (uint32_t k = 0; k < run.instanceCount && !mask[r]; ++k) {
+            const uint32_t i = run.instanceBase + k;
+            mask[r] = !traced || run.vertexCount == 0 || run.indexCount < 3 || i >= moverKeys_.size() || moverKeys_[i] == 0 || !skin_.region(r, k);
+        }
+    }
+}
+
 void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometry>& geos) const {
     namespace scene = mc2vk::rt::scene;
     if (!scene::sunMoversDemanded() || !skin_.active() || !hasCasters() || !geomUploaded_ || indexAddress_ == 0) return;
