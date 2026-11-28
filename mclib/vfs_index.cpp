@@ -69,6 +69,8 @@ std::map<std::string, std::pair<DigestStamp, uint64_t>> g_digestMemo;
 bool g_digestLoaded = false, g_digestDirty = false;
 constexpr mc2cache::CacheKind digestKind{"digests-", ".memo", 1, 16 * 1024 * 1024};
 constexpr std::string_view digestDir = "cache/vfs";
+uint32_t g_digestBuildKey = 0;
+uint32_t digestVersion() { return 1u ^ g_digestBuildKey; }
 
 // One bounded, checksummed snapshot. A partial or incompatible snapshot is a miss in its entirety.
 void loadDigestsLocked()
@@ -79,7 +81,7 @@ void loadDigestsLocked()
 	if (!bytes || bytes->size() < 16) return;
 	const std::span<const uint8_t> data(*bytes);
 	if (mc2cache::getLE(data, 0, 8) != mc2::content::fastHash(data.subspan(8)) ||
-	    mc2cache::getLE(data, 8, 4) != 1) return;
+	    mc2cache::getLE(data, 8, 4) != digestVersion()) return;
 	size_t pos = 16;
 	const auto count = mc2cache::getLE(data, 12, 4);
 	decltype(g_digestMemo) loaded;
@@ -457,13 +459,19 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 	return out;
 }
 
+void setDigestBuildKey(uint64_t key)
+{
+	std::lock_guard<std::mutex> dl(g_digestMutex);
+	g_digestBuildKey = static_cast<uint32_t>(key ^ (key >> 32));
+}
+
 void flushContentDigests()
 {
 	std::lock_guard<std::mutex> dl(g_digestMutex);
 	if (!g_digestDirty) return;
 	std::vector<uint8_t> bytes;
 	mc2cache::putLE(bytes, 0, 8);
-	mc2cache::putLE(bytes, 1, 4);
+	mc2cache::putLE(bytes, digestVersion(), 4);
 	mc2cache::putLE(bytes, g_digestMemo.size(), 4);
 	for (const auto& [name, memo] : g_digestMemo) {
 		const auto& [stamp, digest] = memo;

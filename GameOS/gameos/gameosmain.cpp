@@ -25,6 +25,10 @@
 #include "gos_static_prop_batcher.h"   // batcher_getSortedPacketCount — explicit, do not rely on transitive
 #include "../../RenderCore/MaterialGpu.h"  // RenderCore::MaterialGpu for g_dpSelProp albedoTex fill
 #include "build_identity.h"          // Stable build identity declarations
+#include "prop_mesh_cache.h"          // setBuildKey
+#include "user_cache_sweep.h"         // sweepUserCache
+#include "../../mclib/fast_hash.h"
+#include "../../mclib/vfs.h"          // setDigestBuildKey
 #include "../../RenderCore/ResolutionContract.h"  // META-FIX design D: MC2_RES_ASSERT audit
 #include "vk_shared_gbuffer_gate.h"        // mc2vkgate::umbrellaOn (the VK umbrella adapter)
 #include <stdio.h>
@@ -920,9 +924,23 @@ int main(int argc, char** argv)
     mc2::overlap::registerThread(mc2::overlap::Owner::Main);   // thread registry: this thread owns Main (and Render)
     initDpiAwareness();
 
+    {   // cache keys that outlive a build carry the build id (install-drift-audit 5.2)
+        const auto fp = std::string_view(MC2_BUILD_FP_LITERAL);
+        const uint64_t buildKey = mc2::content::fastHash({reinterpret_cast<const uint8_t*>(fp.data()), fp.size()});
+        mc2_prop::cache::setBuildKey(buildKey);
+        mc2::vfs::setDigestBuildKey(buildKey);
+    }
     mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1
     initLauncherEnv();
     mc2::gate::reportEnvPolicy(stdout);
+    if (mc2::gate::envPolicyActive()) {   // player runs only: dev/lane runs (MC2_DEV=1) never delete from the shared user cache
+        std::array<char, 1024> userDir{};
+        if (gos_GetUserDataDirectory(userDir)) {
+            const auto swept = mc2cache::sweepUserCache(userDir.data());
+            if (swept.removedFiles) std::printf("[USER_CACHE] swept files=%llu bytes=%llu families=%zu\n", static_cast<unsigned long long>(swept.removedFiles),
+                static_cast<unsigned long long>(swept.removedBytes), swept.removedFamilies.size());
+        }
+    }
     try { mc2::net::configure(argc, argv); }
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
 

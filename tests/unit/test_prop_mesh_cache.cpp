@@ -89,3 +89,45 @@ TEST_CASE("prop_mesh_cache/key covers every consumed field and both flags indepe
     v.pop_back(); CHECK(hash(v, t) != original);
     t.pop_back(); CHECK(hash(copyV, t) != original);
 }
+
+#include "user_cache_sweep.h"
+#include <fstream>
+TEST_CASE("user cache sweep removes unknown families and bounds the total, only under cache/") {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "mc2_user_cache_sweep_test";
+    fs::remove_all(root);
+    auto put = [&](const char* rel, size_t n) {
+        fs::create_directories((root / rel).parent_path());
+        std::ofstream(root / rel, std::ios::binary) << std::string(n, 'x');
+    };
+    put("cache/terrain/ground_classes/a.bin", 100);
+    put("cache/terrain/macro-1.tsf", 50);
+    put("cache/oldfamily/b.bin", 10);
+    put("cache/shadow/shadow-1.tsm", 40);
+    put("savegame/keep.fit", 5);
+    const auto r = mc2cache::sweepUserCache(root, 1000);
+    CHECK(r.removedFamilies.size() == 2);
+    CHECK_FALSE(fs::exists(root / "cache/terrain/ground_classes"));
+    CHECK_FALSE(fs::exists(root / "cache/oldfamily"));
+    CHECK(fs::exists(root / "cache/terrain/macro-1.tsf"));
+    CHECK(fs::exists(root / "savegame/keep.fit"));
+    // Size bound: the oldest file goes first.
+    fs::last_write_time(root / "cache/terrain/macro-1.tsf", fs::file_time_type::clock::now() - std::chrono::hours(48));
+    mc2cache::sweepUserCache(root, 60);
+    CHECK_FALSE(fs::exists(root / "cache/terrain/macro-1.tsf"));
+    CHECK(fs::exists(root / "cache/shadow/shadow-1.tsm"));
+    CHECK(fs::exists(root / "savegame/keep.fit"));
+    fs::remove_all(root);
+}
+
+TEST_CASE("prop mesh key changes with the build key") {
+    struct V { struct { float x, y, z; } position, normal; uint32_t aRGBLight; };
+    struct T { uint32_t Vertices[3]; uint32_t localTextureHandle; struct { float u0, v0, u1, v1, u2, v2; } uvdata; };
+    const std::vector<V> v(3);
+    const std::vector<T> t(1);
+    const auto before = mc2_prop::cache::key<V, T>(v, t, false, false);
+    mc2_prop::cache::setBuildKey(0x1234);
+    CHECK(mc2_prop::cache::key<V, T>(v, t, false, false) != before);
+    mc2_prop::cache::setBuildKey(0);
+    CHECK(mc2_prop::cache::key<V, T>(v, t, false, false) == before);
+}
