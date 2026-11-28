@@ -54,6 +54,8 @@ CPrefs originalSettings;
 
 #include"mission.h"
 #include "mc2fmt.h"
+#include "imgui.h"
+#include <algorithm>
 #include "brain_execution_policy.h"
 #include "game_rules.h"
 #include <cctype>
@@ -76,14 +78,6 @@ constexpr int MSG_NEAR = 101;
 constexpr int MSG_FAR = 102;
 constexpr int MSG_TAB = 312;
 
-constexpr int MSG_TERRAIN_DETAIL = 301;
-constexpr int MSG_PILOT_VIDS = 302;
-constexpr int MSG_OBJECT_DETAIL = 303;
-constexpr int MSG_SHADOWS = 304;
-constexpr int MSG_NON_WEAPON = 305;
-constexpr int MSG_LOCAL_SHADOWS = 306;
-constexpr int MSG_ASYNC_MOUSE = 307;
-constexpr int MSG_HARDWARE_RASTERIZER = 308;
 constexpr int MSG_RESET = 309;
 
 constexpr int MSG_GREEN = 400;
@@ -565,23 +559,11 @@ int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWh
 {
 	if ( fromWho == MSG_RESET )
 	{
-		reset(originalSettings);
-	}
-	else
-	{
-		switch ( fromWho )
-		{
-			case MSG_PILOT_VIDS:
-			case MSG_TERRAIN_DETAIL:
-			case MSG_OBJECT_DETAIL:
-			case MSG_SHADOWS:
-			case MSG_NON_WEAPON:
-			case MSG_LOCAL_SHADOWS:
-			case MSG_ASYNC_MOUSE:
-			case MSG_HARDWARE_RASTERIZER:
-				getButton( fromWho )->press( !getButton( fromWho )->isPressed() );
-				break;
-		}
+		// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
+		auto opts = mc2::options::current();
+		mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
+		if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
+			mc2::options::publish( opts );
 	}
 	return 1;
 }
@@ -594,110 +576,246 @@ void OptionsGraphics::render()
 		resolutionList.render();
 		cardList.render();
 	}
+	else
+		drawPanel();
+}
+
+// The v2 page keeps only the DEFAULT button and the help box; every other element of the old tab is replaced by drawPanel().
+void OptionsGraphics::hideLegacyElements()
+{
+	if (legacyHidden)
+		return;
+	static const char* const kHidden[] = {
+		"button.check_box_pilot_videos", "button.check_box_terrain_detail", "button.check_box_shadows",
+		"button.check_box_high_object_detail", "button.check_box_local_shadows", "button.check_box_non_weapon_fx",
+		"button.check_box_hardware_rasterizer", "button.check_box_use_async_mouse",
+		"text.resolution_header", "text.video_card_header",
+		"rect.pilot_videos", "rect.shadows", "rect.local_shadows", "rect.hardware_rasterizer", "rect.detail_textures",
+		"rect.high_object_detail", "rect.nonweapon_effects", "rect.hardware_mouse_update", "rect.resolution", "rect.video_card",
+		"metadata.resolution_drop_down", "metadata.video_card_selection_drop_down",
+		"text.water_reflections", "text.water_detail", "combo.water_reflections", "combo.water_detail",
+		"text.frame_limit", "text.vsync", "combo.frame_limit", "combo.vsync", "text.background", "combo.background",
+		"text.water_status", "combo.resolution", "combo.video_card"};
+	bool any = false;
+	for (const char* suffix : kHidden)
+		any |= setDefsElementVisible(std::string("game.mcl_optionsgraphics.") + suffix, false);
+	legacyHidden = any;
+}
+
+// Options > GRAPHICS: presets on top, then Display / Quality / Effects / Performance as label-left, control-right rows (the layout idea of
+// BATTLETECH 2018's options screen, in MC2's colours). The row table and presets are GuiRuntime/GraphicsPanelModel.h.
+void OptionsGraphics::drawPanel()
+{
+	namespace gp = mc2::options::gfxpanel;
+	if (!ImGui::GetCurrentContext())
+		return;
+	float rx, ry, rw, rh;
+	if (!getDefsElementScreenRect("game.mcl_optionsgraphics.text.help_text", rx, ry, rw, rh) || rw <= 0.f || rh <= 0.f)
+		return;
+	// The help text sits at page-local (51,306,505,55); the tab area is page-local (0,0,610,297).
+	const float kx = rw / 505.f, ky = rh / 55.f;
+	const float px = rx - 51.f * kx, py = ry - 306.f * ky, pw = 610.f * kx, ph = 297.f * ky;
+
+	ImGui::SetNextWindowPos(ImVec2(px, py));
+	ImGui::SetNextWindowSize(ImVec2(pw, ph));
+	const ImVec4 amber(1.f, 0.54f, 0.f, 1.f), amberDim(1.f, 0.54f, 0.f, 0.45f), field(0.055f, 0.08f, 0.13f, 1.f);
+	ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.f, 0.f, 0.f, 0.f));
+	ImGui::PushStyleColor(ImGuiCol_Text, amber);
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, field);
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.1f, 0.14f, 0.22f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.12f, 0.17f, 0.26f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Border, amberDim);
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, amber);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrab, amber);
+	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(1.f, 0.7f, 0.2f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Button, field);
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.5f, 0.28f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.03f, 0.04f, 0.07f, 0.98f));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.3f, 0.17f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0.45f, 0.25f, 0.f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_Separator, amberDim);
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.f * kx, 2.f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabMinSize, 4.f * kx);
+	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.f * kx, 0.9f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f * kx, 1.8f * ky));
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.f);
+	const bool open = ImGui::Begin("##options_graphics", nullptr,
+		ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings |
+		ImGuiWindowFlags_NoBringToFrontOnFocus);
+	hoveredHelp = nullptr;
+	if (open)
+	{
+		// MC2's UI face (the page's "Agency" slot), sized from the panel scale; popups open at the default size, so they push it again.
+		ImFont* const font = static_cast<ImFont*>(GuiRuntime::FindUiFont("agency", static_cast<int>(9.2f * ky)));
+		ImGui::PushFont(font);
+		const auto comboOpen = [&](const char* id, const char* preview) {
+			if (!ImGui::BeginCombo(id, preview))
+				return false;
+			ImGui::PushFont(font);
+			return true;
+		};
+		const auto comboClose = [&]() { ImGui::PopFont(); ImGui::EndCombo(); };
+		auto opts = mc2::options::current();
+		bool changed = false;
+		const char* help = nullptr;
+
+		// Presets row.
+		{
+			const gp::Preset active = gp::detectPreset(opts, toggles);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("PRESETS");
+			const float bw = 62.f * kx;
+			for (int i = 0; i < 5; ++i)
+			{
+				ImGui::SameLine(i == 0 ? 70.f * kx : 0.f, i == 0 ? -1.f : 4.f * kx);
+				const bool on = (static_cast<int>(active) == i);
+				ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.6f, 0.32f, 0.f, 1.f) : field);
+				ImGui::PushStyleColor(ImGuiCol_Text, on ? ImVec4(1.f, 1.f, 1.f, 1.f) : amber);
+				if (ImGui::Button(gp::kPresetNames[i], ImVec2(bw, 0.f)) && i < 4)
+				{
+					gp::applyPreset(static_cast<gp::Preset>(i), opts, toggles);
+					changed = true;
+				}
+				ImGui::PopStyleColor(2);
+				if (ImGui::IsItemHovered())
+					help = i < 4 ? "Sets every quality and effect option below at once. Resolution, frame rate and display choices are not changed."
+					             : "Shown when your options do not match a preset exactly.";
+			}
+		}
+
+		const float colGap = 8.f * kx;
+		const float colW = (ImGui::GetContentRegionAvail().x - colGap) * 0.5f;
+		const float labelW = colW * 0.50f;
+		const float rowTop0 = ImGui::GetCursorPosY();
+		static const char* const kSectionNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE"};
+		// Column 0: Display, Quality. Column 1: Effects, Performance.
+		for (int col = 0; col < 2; ++col)
+		{
+			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
+			ImGui::BeginGroup();
+			for (int sec = col * 2; sec < col * 2 + 2; ++sec)
+			{
+				ImGui::TextUnformatted(kSectionNames[sec]);
+				{
+					const ImVec2 a = ImGui::GetItemRectMin();
+					const float y = ImGui::GetItemRectMax().y + 0.5f * ky;
+					ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, y), ImVec2(a.x + colW, y), ImGui::GetColorU32(amberDim), 1.f);
+					ImGui::Dummy(ImVec2(0.f, 1.2f * ky));
+				}
+				const auto beginRow = [&](const char* label, const char* rowHelp) {
+					ImGui::PushID(label);
+					const ImVec2 a = ImGui::GetCursorScreenPos();
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextUnformatted(label);
+					ImGui::SameLine(0.f, 0.f);
+					ImGui::SetCursorScreenPos(ImVec2(a.x + labelW, a.y));
+					ImGui::SetNextItemWidth(colW - labelW);
+					if (ImGui::IsMouseHoveringRect(a, ImVec2(a.x + colW, a.y + ImGui::GetFrameHeight())) && ImGui::IsWindowHovered())
+						help = rowHelp;
+				};
+				const auto endRow = [&]() { ImGui::PopID(); };
+
+				if (sec == 0)
+				{
+					beginRow("Resolution", "Screen resolution. Applied when you press ACCEPT.");
+					if (numResolutionModes > 0)
+					{
+						int sel = resolutionList.GetSelectedItem();
+						if (sel < 0 || sel >= numResolutionModes) sel = 0;
+						if (comboOpen("##v", resolutionModesStr[sel].get()))
+						{
+														for (int i = 0; i < numResolutionModes; ++i)
+								if (ImGui::Selectable(resolutionModesStr[i].get(), i == sel)) resolutionList.SelectItem(i);
+							comboClose();
+						}
+					}
+					endRow();
+					beginRow("Video card", "Graphics adapter used by the game. Applied when you press ACCEPT.");
+					{
+						const int cards = cardList.ListBox().GetItemCount();
+						if (cards > 0)
+						{
+							const auto cardName = [&](int i) {
+								aTextListItem* t = dynamic_cast<aTextListItem*>(cardList.ListBox().GetItem(i));
+								return t ? std::string(t->getText()) : std::string();
+							};
+							int sel = cardList.GetSelectedItem();
+							if (sel < 0 || sel >= cards) sel = 0;
+							if (comboOpen("##v", cardName(sel).c_str()))
+							{
+															for (int i = 0; i < cards; ++i)
+									if (ImGui::Selectable(cardName(i).c_str(), i == sel)) cardList.SelectItem(i);
+								comboClose();
+							}
+						}
+					}
+					endRow();
+					beginRow("Display mode", "Windowed or full screen. Applied when you press ACCEPT.");
+					{
+						int mode = fullScreenSel ? 1 : 0;
+						static const char* const kModes[] = {"Windowed", "Fullscreen"};
+						if (ImGui::Combo("##v", &mode, kModes, 2)) fullScreenSel = mode != 0;
+					}
+					endRow();
+				}
+				for (int i = 0; i < gp::kRowCount; ++i)
+				{
+					const gp::Row& row = gp::kRows[i];
+					if (static_cast<int>(row.section) != sec)
+						continue;
+					beginRow(row.label, row.help);
+					if (row.ctl == gp::Ctl::Check)
+					{
+						bool v = gp::rowValue(row, opts, toggles) != 0;
+						if (ImGui::Checkbox("##v", &v)) { gp::setRowValue(row, opts, toggles, v ? 1 : 0); changed = true; }
+					}
+					else if (row.ctl == gp::Ctl::Choice)
+					{
+						int idx = std::clamp(gp::rowValue(row, opts, toggles) - row.first, 0, row.count - 1);
+						if (comboOpen("##v", row.choices[idx]))
+						{
+														for (int c = 0; c < row.count; ++c)
+								if (ImGui::Selectable(row.choices[c], c == idx)) { gp::setRowValue(row, opts, toggles, row.first + c); changed = true; }
+							comboClose();
+						}
+					}
+					else
+					{
+						float& v = opts.*row.rf;
+						changed |= ImGui::SliderFloat("##v", &v, row.lo, row.hi, row.hi > 10.f ? "%.0f" : "%.2f");
+					}
+					endRow();
+				}
+			}
+			ImGui::EndGroup();
+		}
+
+		if (changed)
+		{
+			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(opts))
+				mc2::options::publish(opts);
+			else
+				help = "Could not save graphics settings.";
+		}
+		hoveredHelp = help;
+		ImGui::PopFont();
+	}
+	ImGui::End();
+	ImGui::PopStyleVar(8);
+	ImGui::PopStyleColor(16);
 }
 
 void OptionsGraphics::update()
 {
 	if (hasDefsUiPage()) {
-		static const std::string kResKey  = "game.mcl_optionsgraphics.combo.resolution";
-		static const std::string kCardKey = "game.mcl_optionsgraphics.combo.video_card";
-		static const std::string kReflectionKey = "game.mcl_optionsgraphics.combo.water_reflections";
-		static const std::string kDetailKey = "game.mcl_optionsgraphics.combo.water_detail";
-		auto water = mc2::options::current();
-		static const std::string kLimitKey = "game.mcl_optionsgraphics.combo.frame_limit";
-		static const std::string kVsyncKey = "game.mcl_optionsgraphics.combo.vsync";
-		if (getDefsListItemCount(kLimitKey) == 0) {
-			setDefsListItems(kLimitKey, {"Off", "60", "120", "144", "165", "240", "Match display"});
-			frameLimitSelection = -1;
-		}
-		if (getDefsListItemCount(kVsyncKey) == 0) {
-			setDefsListItems(kVsyncKey, {"Off", "On", "Fast"});
-			vsyncSelection = -1;
-		}
-		static const std::string kBackgroundKey = "game.mcl_optionsgraphics.combo.background";
-		if (getDefsListItemCount(kBackgroundKey) == 0) {
-			setDefsListItems(kBackgroundKey, {"Keep running", "Pause"});
-			backgroundSelection = -1;
-		}
-		if (backgroundSelection != water.backgroundMode) setDefsListSelection(kBackgroundKey, water.backgroundMode);
-		if (frameLimitSelection != water.frameRateLimit) setDefsListSelection(kLimitKey, water.frameRateLimit);
-		if (vsyncSelection != water.vsync) setDefsListSelection(kVsyncKey, water.vsync);
-		if (getDefsListItemCount(kReflectionKey) == 0) {
-			setDefsListItems(kReflectionKey, {"High", "Medium", "Low", "Off"});
-			waterReflectionSelection = -1;
-		}
-		if (getDefsListItemCount(kDetailKey) == 0) {
-			setDefsListItems(kDetailKey, {"High", "Low"});
-			waterDetailSelection = -1;
-		}
-		// Refresh from the shared live values after edits in Ctrl+Shift+G.
-		if (waterReflectionSelection != 3 - water.reflectionQuality)
-			setDefsListSelection(kReflectionKey, 3 - water.reflectionQuality);
-		if (waterDetailSelection != 1 - water.waterDetail)
-			setDefsListSelection(kDetailKey, 1 - water.waterDetail);
-
-		// Safety net: begin() may have run before the v2 page was ready, or the
-		// page may have been reloaded.  Populate items if the combo is empty.
-		if (getDefsListItemCount(kResKey) == 0 && numResolutionModes > 0) {
-			std::vector<std::string> resItems;
-			resItems.reserve(numResolutionModes);
-			for (int i = 0; i < numResolutionModes; ++i)
-				resItems.push_back(resolutionModesStr[i].get());
-			setDefsListItems(kResKey, resItems);
-			setDefsListSelection(kResKey, resolutionList.GetSelectedItem());
-		}
-		if (getDefsListItemCount(kCardKey) == 0) {
-			const int cardCount = cardList.ListBox().GetItemCount();
-			if (cardCount > 0) {
-				std::vector<std::string> cardItems;
-				cardItems.reserve(cardCount);
-				for (int i = 0; i < cardCount; ++i) {
-					aListItem* item = cardList.ListBox().GetItem(i);
-					aTextListItem* titem = dynamic_cast<aTextListItem*>(item);
-					cardItems.push_back(titem ? std::string(titem->getText()) : std::string());
-				}
-				setDefsListItems(kCardKey, cardItems);
-				setDefsListSelection(kCardKey, cardList.GetSelectedItem());
-			}
-		}
-
+		hideLegacyElements();
+		setDefsElementText("game.mcl_optionsgraphics.text.help_text",
+			hoveredHelp ? hoveredHelp : "Graphics settings are saved automatically and apply live.");
 		LogisticsScreen::update();
-		const int reflection = getDefsListSelection(kReflectionKey);
-		const int detail = getDefsListSelection(kDetailKey);
-		const int limit = getDefsListSelection(kLimitKey);
-		const int vsync = getDefsListSelection(kVsyncKey);
-		const int background = getDefsListSelection(kBackgroundKey);
-		if (reflection >= 0 && reflection < 4 && detail >= 0 && detail < 2 &&
-			limit >= 0 && limit <= 6 && vsync >= 0 && vsync <= 2 && background >= 0 && background <= 1 &&
-			(background != water.backgroundMode || reflection != 3 - water.reflectionQuality || detail != 1 - water.waterDetail || limit != water.frameRateLimit || vsync != water.vsync)) {
-			water.frameRateLimit = limit;
-			water.vsync = vsync;
-			water.backgroundMode = background;
-			water.reflectionQuality = 3 - reflection;
-			water.waterDetail = 1 - detail;
-			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(water)) {
-				mc2::options::publish(water);
-			} else {
-				water = mc2::options::current();
-				setDefsListSelection(kReflectionKey, 3 - water.reflectionQuality);
-				setDefsListSelection(kDetailKey, 1 - water.waterDetail);
-				setDefsListSelection(kLimitKey, water.frameRateLimit);
-				setDefsListSelection(kVsyncKey, water.vsync);
-				setDefsListSelection(kBackgroundKey, water.backgroundMode);
-				setDefsElementText("game.mcl_optionsgraphics.text.water_status", "Could not save graphics settings.");
-			}
-		}
-		waterReflectionSelection = 3 - water.reflectionQuality;
-		waterDetailSelection = 1 - water.waterDetail;
-		frameLimitSelection = water.frameRateLimit;
-		vsyncSelection = water.vsync;
-		backgroundSelection = water.backgroundMode;
-		const int guiResSel  = getDefsListSelection(kResKey);
-		if (guiResSel >= 0 && guiResSel != resolutionList.GetSelectedItem())
-			resolutionList.SelectItem(guiResSel);
-		const int guiCardSel = getDefsListSelection(kCardKey);
-		if (guiCardSel >= 0 && guiCardSel != cardList.GetSelectedItem())
-			cardList.SelectItem(guiCardSel);
 		return;
 	}
 
@@ -743,38 +861,16 @@ void OptionsGraphics::begin()
 {
 	helpTextArrayID = 1;
 	reset(prefs);
-
-	if (hasDefsUiPage()) {
-		static const std::string kResKey  = "game.mcl_optionsgraphics.combo.resolution";
-		static const std::string kCardKey = "game.mcl_optionsgraphics.combo.video_card";
-
-		std::vector<std::string> resItems;
-		for (int i = 0; i < numResolutionModes; ++i)
-			resItems.push_back(resolutionModesStr[i].get());
-		setDefsListItems(kResKey, resItems);
-		setDefsListSelection(kResKey, resolutionList.GetSelectedItem());
-
-		std::vector<std::string> cardItems;
-		for (int i = 0; i < cardList.ListBox().GetItemCount(); ++i) {
-			aListItem* item = cardList.ListBox().GetItem(i);
-			aTextListItem* titem = dynamic_cast<aTextListItem*>(item);
-			cardItems.push_back(titem ? std::string(titem->getText()) : std::string());
-		}
-		setDefsListItems(kCardKey, cardItems);
-		setDefsListSelection(kCardKey, cardList.GetSelectedItem());
-	}
+	legacyHidden = false;
 }
 void OptionsGraphics::end()
 {
-	prefs.useWaterInterestTexture = getButton( MSG_TERRAIN_DETAIL )->isPressed(  );
-
-	prefs.pilotVideos = getButton( MSG_PILOT_VIDS )->isPressed();
-	prefs.useHighObjectDetail = getButton( MSG_OBJECT_DETAIL )->isPressed();
-	prefs.useShadows = getButton( MSG_SHADOWS )->isPressed();
-	prefs.useNonWeaponEffects = getButton( MSG_NON_WEAPON )->isPressed();
-	prefs.useLocalShadows = getButton( MSG_LOCAL_SHADOWS )->isPressed();
-	prefs.asyncMouse = getButton( MSG_ASYNC_MOUSE )->isPressed();
-	prefs.renderer = getButton( MSG_HARDWARE_RASTERIZER )->isPressed() ? 0 : 3;
+	prefs.pilotVideos = toggles.pilotVideos;
+	prefs.useHighObjectDetail = toggles.highObjectDetail;
+	prefs.useShadows = toggles.objectShadows;
+	prefs.useNonWeaponEffects = toggles.nonWeaponFx;
+	prefs.asyncMouse = toggles.hardwareMouse;
+	prefs.fullScreen = fullScreenSel;
 
 	int sel = resolutionList.GetSelectedItem();
 	if ( sel > -1 )
@@ -845,21 +941,19 @@ void OptionsGraphics::end()
     numResolutionModes = 0;
 
 	int index = cardList.GetSelectedItem( );
-	if ( (index != -1) && (prefs.renderer != 3))
+	if ( index != -1 )
 		prefs.renderer = index;
 
 }
 void OptionsGraphics::reset(const CPrefs& newPrefs)
 {
 	
-	getButton( MSG_TERRAIN_DETAIL )->press( newPrefs.useWaterInterestTexture );
-	getButton( MSG_PILOT_VIDS )->press( newPrefs.pilotVideos );
-	getButton( MSG_OBJECT_DETAIL )->press( newPrefs.useHighObjectDetail );
-	getButton( MSG_SHADOWS )->press( newPrefs.useShadows );
-	getButton( MSG_NON_WEAPON )->press( newPrefs.useNonWeaponEffects );
-	getButton( MSG_LOCAL_SHADOWS )->press( newPrefs.useLocalShadows );
-	getButton( MSG_ASYNC_MOUSE )->press( newPrefs.asyncMouse );
-	getButton( MSG_HARDWARE_RASTERIZER )->press( (newPrefs.renderer != 3) );
+	toggles.pilotVideos = newPrefs.pilotVideos;
+	toggles.highObjectDetail = newPrefs.useHighObjectDetail;
+	toggles.objectShadows = newPrefs.useShadows;
+	toggles.nonWeaponFx = newPrefs.useNonWeaponEffects;
+	toggles.hardwareMouse = newPrefs.asyncMouse;
+	fullScreenSel = newPrefs.fullScreen;
 
     // find index of mode
     int index = -1;

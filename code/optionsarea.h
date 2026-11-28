@@ -17,6 +17,7 @@ OptionsArea.h			: Interface for the OptionsArea component.
 #endif
 
 #include "mc2_czstring.h"
+#include "../GuiRuntime/GraphicsPanelModel.h"
 #include <memory>
 #include"alistbox.h"
 #include"attributemeter.h"
@@ -117,11 +118,12 @@ public:
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 
 private:
-	int waterReflectionSelection = -1;
-	int waterDetailSelection = -1;
-	int frameLimitSelection = -1;
-	int vsyncSelection = -1;
-	int backgroundSelection = -1;
+	void drawPanel();
+	void hideLegacyElements();
+	mc2::options::gfxpanel::Toggles toggles;	// stock toggles, written to prefs on ACCEPT
+	bool fullScreenSel = false;
+	bool legacyHidden = false;
+	const char* hoveredHelp = nullptr;
 	aDropList		resolutionList;
 	aDropList		cardList;
 	bool			bExpanded;
