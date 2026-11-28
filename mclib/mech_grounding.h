@@ -304,6 +304,18 @@ inline PlantTrack buildPlants(const Rig& rig, const std::vector<std::vector<glm:
             }
         distance[f + 1] = distance[f] + std::max(1e-5f, contacts ? travel / contacts : authoredDistance[f + 1] - authoredDistance[f]);
     }
+    // Toe-off rolls the ankle without moving the sole: a near-zero step lets the
+    // distance-driven clock race through those frames, so keep each step a share of the mean.
+    if (refineDistance && n > 0) {
+        const float floorStep = .5f * distance[n] / n;
+        float run = 0;
+        for (int f = 0; f < n; ++f) {
+            const float step = std::max(distance[f + 1] - distance[f], floorStep);
+            distance[f] = run;
+            run += step;
+        }
+        distance[n] = run;
+    }
     const auto originalRotations = track.rotations;
     for (int side = 0; side < 2; ++side) {
         std::vector<glm::vec3> correction(3 * n);
