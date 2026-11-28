@@ -180,4 +180,33 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
     return plan;
 }
 
+// Two placements of one prop type that overlap (Metropolitan's back-to-back hangars share 43 units of a flat roof) put
+// coplanar copies of the same surfaces in one place, and the winner flips with the camera. The newest placement is
+// scaled about its own origin by (1 + step) per placement it overlaps, so its shared surfaces sit just outside the
+// earlier ones'. `store[last]` is the new instance; `radius` bounds the type's local geometry around its origin.
+// Returns true when the instance was scaled.
+template <class Inst>
+inline bool separateOverlappingPlacement(std::span<Inst> store, float radius, float step)
+{
+    if (store.size() < 2 || radius <= 0.0f) return false;
+    Inst& n = store.back();
+    const float* m = n.modelMatrix;   // row-major, translation in column 3
+    uint32_t layer = 0;
+    for (size_t i = 0; i + 1 < store.size(); ++i) {
+        const float* o = store[i].modelMatrix;
+        const float dx = o[3] - m[3], dy = o[7] - m[7], dz = o[11] - m[11];
+        if (dx * dx + dy * dy + dz * dz >= 4.0f * radius * radius) continue;
+        // Earlier placements already carry their own scale; sit one step above the largest one overlapped.
+        const float s = std::sqrt(o[0] * o[0] + o[4] * o[4] + o[8] * o[8]);
+        const float base = std::sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
+        const uint32_t l = base > 0.0f ? static_cast<uint32_t>(std::lround(std::max(0.0f, s / base - 1.0f) / step)) + 1u : 1u;
+        layer = std::max(layer, l);
+    }
+    if (layer == 0) return false;
+    const float k = 1.0f + step * static_cast<float>(layer);
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c) n.modelMatrix[r * 4 + c] *= k;
+    return true;
+}
+
 } // namespace mc2_prop
