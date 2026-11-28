@@ -100,7 +100,8 @@ void main() {
     // Stable per-instance value and warm/cool jitter, so a patch is not one flat tone.
     float jitter = fract(v_vegData.x * 7.31);
     albedo *= mix(0.80, 1.16, jitter) * mix(woody ? vec3(1.08,1.04,0.78) : vec3(1.05,0.98,0.88), vec3(0.93,1.03,1.01), v_vegData.x);
-    if ((v_flags & 128u) != 0u) albedo = mix(albedo,macro*vec3(1.03,1.03,1.08),0.65);
+    // Snow-biome cards keep their own colour with a light dusting; 0.65 of the white ground turned trees into white ghosts (owner 11-27).
+    if ((v_flags & 128u) != 0u) albedo = mix(albedo,macro*vec3(1.03,1.03,1.08),0.15);
     // Grass blades: olive-dark roots under the canopy, light straw tips, and the
     // gust band brightens bent blades (their sheen faces up) so waves read from above.
     float tip = 1.0 - v_vegData.y;
