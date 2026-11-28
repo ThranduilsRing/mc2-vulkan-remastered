@@ -24,6 +24,12 @@ constexpr GpuResidencyPolicy gpuResidencyPolicy(int quality) {
     // bake and mech/light feeds exceeded 2 GiB on 24 GiB cards and were refused. 8 GiB is the sanity ceiling.
     return {8192 * gpuMiB, 256 * gpuMiB, vegetationResidentCeiling, 16384, 4096};
 }
+// Per-texture upload admission (resident image + its staging copy). q1 and below keep the fixed preset; q2 scales with the device budget like `total`
+// (an eighth of it, 1 GiB at most) so a 24 GB card is never capped at the 256 MiB floor: the 16K BC6H HDRI chain is 171 MiB and needs 342 MiB admitted.
+constexpr uint64_t textureUploadCap(const GpuResidencyPolicy& policy, int quality, uint64_t physicalBudget) {
+    if (quality < 2) return policy.textureUpload;
+    return (std::max)(policy.textureUpload, (std::min)(1024 * gpuMiB, physicalBudget / 8));
+}
 constexpr uint64_t gpuBudget(uint64_t available, uint64_t ceiling) {
     // Absolute slack for other processes/driver: 10%, at least 256 MiB, never more than a quarter of a small heap.
     const uint64_t margin = (std::min)((std::max)(256 * gpuMiB, available / 10), available / 4);
