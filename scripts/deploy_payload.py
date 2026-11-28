@@ -492,6 +492,8 @@ GAME_DATA_PAYLOAD = [
     "data/art/gui/mcl_mn_4.tga",
     "data/terrain_materials.json",
     "data/missions/mc2_13.biome.fit",
+    "data/biomes/desert.fit",                         # TERRAIN-BIOME sets and the missions that name them
+    *[f"data/missions/{m}.biome.fit" for m in ("mc2_01", "mc2_09", "mc2_14", "mc2_24", "mc2_m03", "mc2_m08", "mc2_m10")],
     "data/visual_tuning.json",
     "data/missions/mc2_03.beauty/tree_decorations.json",
     # ImGui UI fonts (GuiRuntime resolves exe/data/fonts/ui first); without them every defs UI text falls back
@@ -544,7 +546,9 @@ TERRAIN_LAYER_PAYLOAD = [
     "data/terrain_layers/concrete_detail_road.ktx2",
     "data/terrain_layers/cliff_rock_ah.ktx2",          # TERRAIN-CLIFF-ROCK (cook_cliff_rock.py --select riverbed)
     "data/terrain_layers/cliff_rock_nra.ktx2",
-    "data/terrain_layers/grass_turf_normal.ktx2",      # GRASS-GROUND-NORMAL (cook_grass_turf.py), detail-normal layer 1
+    "data/terrain_layers/cliff_rock_sandstone_ah.ktx2",   # TERRAIN-BIOME desert cliff (cook_cliff_rock.py --sets sandstone, procedural)
+    "data/terrain_layers/cliff_rock_sandstone_nra.ktx2",
+    "data/terrain_layers/grass_turf_normal.ktx2",     # GRASS-GROUND-NORMAL (cook_grass_turf.py), detail-normal layer 1
     "data/terrain_layers/dirt_sand_normal.ktx2",       # TERRAIN-NORMAL-UNIFORM (cook_dirt_sand.py), detail-normal layer 2
     "data/terrain_layers/forest_floor_normal.ktx2",    # TERRAIN-NORMAL-UNIFORM (cook_forest_floor.py), optional detail-normal layer 6
 ]
@@ -590,6 +594,7 @@ def ensure_concrete_detail(src_root, cooker=subprocess.run):
 CLIFF_ROCK_COOK = "tools/mc2texcook/cook_cliff_rock.py"
 CLIFF_ROCK_SRC = "C:/Users/Joe/Downloads/GameAsset/Terrain"
 CLIFF_ROCK_SET = "riverbed"
+CLIFF_ROCK_PROCEDURAL = "sandstone"   # the desert biome's cliff: generated, needs no source folder
 
 
 def ensure_cliff_rock(src_root, cooker=subprocess.run):
@@ -597,14 +602,15 @@ def ensure_cliff_rock(src_root, cooker=subprocess.run):
     out = os.path.join(src_root, "data", "terrain_layers")
     if all(os.path.isfile(os.path.join(src_root, r)) for r in TERRAIN_LAYER_PAYLOAD if "cliff_rock" in r):
         return
-    if not os.path.isdir(CLIFF_ROCK_SRC):
-        log(f"[DEPLOY] WARN: cliff rock KTX2s absent and no cook source at {CLIFF_ROCK_SRC}: cliffs keep the base look")
-        return
+    have_src = os.path.isdir(CLIFF_ROCK_SRC)
+    if not have_src:
+        log(f"[DEPLOY] WARN: cliff rock KTX2s absent and no cook source at {CLIFF_ROCK_SRC}: only the procedural sandstone is cooked")
     os.makedirs(out, exist_ok=True)
     log("cliff rock KTX2s absent: cooking them")
     try:
         r = cooker([sys.executable, os.path.join(src_root, CLIFF_ROCK_COOK), "--src", CLIFF_ROCK_SRC, "--out", out,
-                    "--sets", CLIFF_ROCK_SET, "--select", CLIFF_ROCK_SET],
+                    "--sets", CLIFF_ROCK_SET + "," + CLIFF_ROCK_PROCEDURAL if have_src else CLIFF_ROCK_PROCEDURAL,
+                    *(["--select", CLIFF_ROCK_SET] if have_src else [])],
                    capture_output=True, text=True, timeout=300, env=dict(os.environ, OMP_NUM_THREADS="1"), **console_child.child_kwargs(redirected=True))
     except subprocess.TimeoutExpired:
         cook_failed("cliff rock cook timed out after 300 s")

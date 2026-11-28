@@ -27,6 +27,8 @@
 #include "../../code/job_system.h"
 #include "../../3rdparty/glm/glm/gtc/packing.hpp"
 
+extern std::string g_terrainBiomeCliffAh, g_terrainBiomeCliffNra;   // mclib/terrain_init.cpp: the mission biome's cliff rock pair ("" = stock)
+
 // The field store names the atlas format with its own constants (its header stays free of the decoder); they are the same VkFormat numbers.
 static_assert(mc2terrain::ColormapAtlas::kRgba8 == mc2tex::kVkFormatRgba8Unorm && mc2terrain::ColormapAtlas::kBc7Unorm == mc2tex::kVkFormatBc7Unorm
               && mc2terrain::ColormapAtlas::kBc7Srgb == mc2tex::kVkFormatBc7Srgb, "colormap atlas formats drifted from the decoder's VkFormat values");
@@ -842,15 +844,27 @@ void import_concrete_detail(TerrainIsland* s) {
         vlog("CONCRETE-DETAIL: the pad + road detail array is resident and bound.");
         return;
     }
+    // TERRAIN-BIOME: the mission's biome names its own cliff rock pair; a mission that wants another pair than the resident one re-imports.
+    const std::string biomeRock = g_terrainBiomeCliffAh.empty() ? std::string() : g_terrainBiomeCliffAh + "|" + g_terrainBiomeCliffNra;
+    if (s->concreteDetailTried && s->concreteDetailRockKey != biomeRock) s->concreteDetailTried = false;
     if (s->concreteDetailTried) return;
-    s->concreteDetailTried = true;                       // one attempt per run; a missing sidecar is the base game look
+    s->concreteDetailTried = true;                       // one attempt per rock set; a missing sidecar is the base game look
+    s->concreteDetailRockKey = biomeRock;
     static const char* const kFiles[2] = {"data/terrain_layers/concrete_detail_pad.ktx2", "data/terrain_layers/concrete_detail_road.ktx2"};
-    static const char* const kRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    static const char* const kStockRockFiles[2] = {"data/terrain_layers/cliff_rock_ah.ktx2", "data/terrain_layers/cliff_rock_nra.ktx2"};
+    const char* kRockFiles[2] = {biomeRock.empty() ? kStockRockFiles[0] : g_terrainBiomeCliffAh.c_str(),
+                                 biomeRock.empty() ? kStockRockFiles[1] : g_terrainBiomeCliffNra.c_str()};
     // Preferred: one BC7 array holding every layer's authored mip chain, uploaded as-is (no decode, no runtime mips).
     // A layer that is not BC7 with a full chain at the first layer's size (a mod file) sends the whole set down the decode path below.
     {
         std::vector<const char*> files{kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
         auto array = concrete_bc7_array(files);
+        if (!array && !biomeRock.empty()) {   // the biome's pair is absent or unusable: the stock rock beats no rock
+            vlog("CLIFF-ROCK: biome rock %s unusable; using the stock rock.", kRockFiles[0]);
+            kRockFiles[0] = kStockRockFiles[0]; kRockFiles[1] = kStockRockFiles[1];
+            files = {kFiles[0], kFiles[1], kRockFiles[0], kRockFiles[1]};
+            array = concrete_bc7_array(files);
+        }
         if (!array) { files.resize(2); array = concrete_bc7_array(files); }
         if (array) {
             const bool rock = files.size() == 4;

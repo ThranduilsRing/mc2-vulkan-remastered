@@ -11,6 +11,7 @@ Sets (all CC0, sources and licences in tools/mc2texcook/cliff_rock_provenance.js
   marble    Poly Haven marble_cliff_01 (2k glTF: diff, nor_gl, arm) + marble_cliff_01_disp_4k.png
   riverbed  Poly Haven dry_riverbed_rock (2k: diff, nor_gl exr, rough exr, disp)
   rocks05   Poly Haven rocks_ground_05 (4k: diff, nor_gl exr, rough, disp)
+  sandstone procedural layered strata (no source files, nothing to license): the desert biome's cliff face
 
 Usage: py -3 tools/mc2texcook/cook_cliff_rock.py --src C:/Users/Joe/Downloads/GameAsset/Terrain --out data/terrain_layers --select marble
 """
@@ -65,7 +66,54 @@ def blur_wrap(a, sigma):
     return cv2.GaussianBlur(np.tile(a, (3, 3)), (0, 0), sigma)[n:2 * n, n:2 * n]
 
 
+def noise_wrap(rng, sigma, aspect=1.0):
+    """Tileable value noise at one scale, 0..1; aspect > 1 stretches it vertically (joint lines)."""
+    a = rng.random((SIZE, SIZE), dtype=np.float32)
+    n = SIZE
+    b = cv2.GaussianBlur(np.tile(a, (3, 3)), (0, 0), sigmaX=sigma, sigmaY=sigma * aspect)[n:2 * n, n:2 * n]
+    return (b - b.min()) / max(float(b.max() - b.min()), 1e-6)
+
+
+def gen_sandstone():
+    """Tileable layered sandstone: hard bands stand proud, soft bands erode and pit, thin vertical joints, warm banded colour.
+    Rows run top-down and the strata are horizontal (the shader maps image up = world up)."""
+    rng = np.random.default_rng(11271)
+    yy = (np.arange(SIZE, dtype=np.float32) + 0.5) / SIZE
+    warp = (noise_wrap(rng, 60.0) - 0.5) * 0.05 + (noise_wrap(rng, 22.0) - 0.5) * 0.03 + (noise_wrap(rng, 5.0) - 0.5) * 0.012
+    v = (yy[:, None] + warp) % 1.0
+    k = 17                                    # irregular band boundaries around the circle, each with a hardness and a colour
+    widths = rng.uniform(0.4, 1.6, k).astype(np.float32)
+    edges = np.concatenate([[0.0], np.cumsum(widths) / widths.sum()])
+    hard = rng.uniform(0.15, 1.0, k).astype(np.float32)
+    colour = rng.integers(0, 5, k)
+    idx = np.clip(np.searchsorted(edges, v, side="right") - 1, 0, k - 1)
+    band_h = hard[idx]
+    band_h = cv2.GaussianBlur(np.tile(band_h, (3, 1)), (0, 0), sigmaX=0.1, sigmaY=2.5)[SIZE:2 * SIZE]   # sloped lip, not a step
+    grain = noise_wrap(rng, 1.2)
+    pits = noise_wrap(rng, 5.0)
+    joint = cv2.GaussianBlur((np.abs(noise_wrap(rng, 3.0, aspect=30.0) - 0.5) < 0.004).astype(np.float32), (0, 0), 1.2) * 2.0
+    joint = np.clip(joint, 0.0, 1.0)
+    frac = (v - edges[idx]) / np.maximum(edges[idx + 1] - edges[idx], 1e-4)   # 0 at a band's top, 1 at its foot: weathered slope inside a band
+    h = band_h * 0.55 + (1.0 - frac) * 0.22 * band_h + (pits - 0.5) * 0.6 * (1.1 - band_h) + (grain - 0.5) * 0.16 - joint * 0.2
+    h = cv2.GaussianBlur(h.astype(np.float32), (0, 0), 0.8)
+    h = np.clip((h - np.percentile(h, 1)) / max(float(np.percentile(h, 99) - np.percentile(h, 1)), 1e-4), 0.0, 1.0)
+    pal = np.array([(0.80, 0.60, 0.40), (0.68, 0.45, 0.29), (0.86, 0.72, 0.52), (0.60, 0.38, 0.25), (0.75, 0.54, 0.36)], np.float32)
+    col = pal[colour][idx] * (0.80 + 0.40 * grain)[:, :, None] * (0.85 + 0.30 * h)[:, :, None] * (1.0 - 0.35 * joint)[:, :, None]
+    diff = np.clip(col, 0.0, 1.0) ** (1.0 / 2.2)                         # encoded sRGB like the scans
+    gx = np.roll(h, -1, axis=1) - np.roll(h, 1, axis=1)
+    gy = np.roll(h, -1, axis=0) - np.roll(h, 1, axis=0)                  # grows downwards (row order)
+    n3 = np.dstack([-gx * 9.0, gy * 9.0, np.ones_like(h)])               # GL normal: +y = image up
+    n3 /= np.linalg.norm(n3, axis=2, keepdims=True)
+    rough = np.clip(0.80 + 0.15 * grain - 0.1 * band_h, 0.0, 1.0)
+    return {"diff": diff.astype(np.float32), "disp": h, "nor": (n3 * 0.5 + 0.5).astype(np.float32), "rough": rough.astype(np.float32)}
+
+
+PROCEDURAL = {"sandstone": gen_sandstone}   # no source files: nothing to license
+
+
 def load_set(src, name):
+    if name in PROCEDURAL:
+        return PROCEDURAL[name]()
     pack, files = SETS[name]
     m = {}
     with zipfile.ZipFile(os.path.join(src, pack)) as z:
@@ -111,9 +159,9 @@ def write_ktx(ktx_exe, rgba, out):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--src", required=True)
+    ap.add_argument("--src", default="", help="Poly Haven source folder (not needed for the procedural sets)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--sets", default=",".join(SETS))
+    ap.add_argument("--sets", default=",".join(list(SETS) + list(PROCEDURAL)))
     ap.add_argument("--select", default="", help="also write this set under the engine's names")
     ap.add_argument("--ktx-exe", default=KTX)
     a = ap.parse_args()
