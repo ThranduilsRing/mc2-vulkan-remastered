@@ -52,11 +52,12 @@ void main() {
         const vec3 shadowN = vec3(0.0, 0.0, 1.0);
         vec3 lightDir3 = uEnv.sunDirLive.xyz;
         float decalStatic = uT.enableShadows!=0?terrainStaticShadow(WorldPos):1.0;
+        float decalDyn = terrainDynamicShadow(WorldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
-            decalStatic=min(decalStatic,rtSunShadowFactor(WorldPos,shadowN,moverFrame.sun.xyz));
+            decalStatic=min(decalStatic,rtSunShadowFactorCeil(WorldPos,shadowN,moverFrame.sun.xyz,false,min(decalStatic,decalDyn)));
 #endif
-        c.rgb *= min(decalStatic,terrainDynamicShadow(WorldPos,shadowN));
+        c.rgb *= min(decalStatic,decalDyn);
     }
     c.rgb *= uEnv.sceneLight.x * uEnv.sceneLight.yzw;   // LOCAL-LIGHTS-4: same night scale as the ground under it
 

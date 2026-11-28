@@ -98,11 +98,12 @@ void main() {
     vec3 lightDir3 = normalize(uEnv.sunDirLive.xyz);
     const vec3 shadowN = vec3(0.0, 0.0, 1.0);                  // flat-up, matches GL overlay
     float ovlStatic=uT.enableShadows!=0?terrainStaticShadow(WorldPos):1.0;
+    float ovlDyn=terrainDynamicShadow(WorldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
     if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
-        ovlStatic=min(ovlStatic,rtSunShadowFactor(WorldPos,shadowN,moverFrame.sun.xyz));
+        ovlStatic=min(ovlStatic,rtSunShadowFactorCeil(WorldPos,shadowN,moverFrame.sun.xyz,false,min(ovlStatic,ovlDyn)));
 #endif
-    float shadow=min(ovlStatic,terrainDynamicShadow(WorldPos,shadowN));
+    float shadow=min(ovlStatic,ovlDyn);
     // CONCRETE-ROAD-PBR-DETAIL: MC2's own overlay colour stays; asphalt (roads, runway) or concrete (adopted cement tiles) detail
     // adds occlusion, relative sun shading and a roughness sheen.
     vec3 cdSpec = vec3(0.0);
