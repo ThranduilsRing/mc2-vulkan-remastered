@@ -19,8 +19,8 @@ std::unique_ptr<GameRulesDialog> GameRulesDialog::s_instance = nullptr;
 
 namespace {
 constexpr unsigned long kRowBase = 100;     // value button of row i sends 100 + i
-constexpr unsigned long kAiStock = 120, kAiMagic = 121, kAiTech = 122, kAiLevel = 123, kAiOption = 124;	// AI boxes, the level drop-down and its 4 entries (kAiOption + level)
-const char* const kAiKeys[] = { "ai_stock", "ai_magic", "ai_tech", "ai_level", "ai_opt0", "ai_opt1", "ai_opt2", "ai_opt3" };
+constexpr unsigned long kAiStock = 120, kAiMagic = 121, kAiTech = 122, kAiOption = 123;	// the three AI boxes (the third is the TechBrain level drop-down) and its 4 entries (kAiOption + level)
+const char* const kAiKeys[] = { "ai_stock", "ai_magic", "ai_tech", "ai_opt0", "ai_opt1", "ai_opt2", "ai_opt3" };
 std::string aiKey( std::string_view name ) { return std::string( "game.mcl_gamerules.button." ).append( name ); }
 std::string upper( std::string_view v ) { std::string t( v ); for ( char& c : t ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) ); return t; }
 constexpr unsigned long kLaunch = 90, kDefaults = 91, kPreset = 92, kBack = 93;
@@ -235,7 +235,7 @@ void GameRulesDialog::refreshRows()
 	refreshAi();
 }
 
-// The AI rule as Stock | Magic | TechBrain boxes plus a TechBrain level drop-down (enabled only while TechBrain is picked). The stored value is the one
+// The AI rule as three boxes, Stock | Magic | TechBrain: the third reads "TECHBRAIN: <level>" and is the level drop-down. The stored value is the one
 // GameRules::ai number (game_rules.h aiMode/aiTechLevel/aiFromChoice).
 void GameRulesDialog::refreshAi()
 {
@@ -256,8 +256,7 @@ void GameRulesDialog::refreshAi()
 	};
 	box( "ai_stock", "STOCK", mode == mc2::rules::AiMode::Stock, true );
 	box( "ai_magic", "MAGIC", mode == mc2::rules::AiMode::Magic, magicOk || mode == mc2::rules::AiMode::Magic );
-	box( "ai_tech", "TECHBRAIN", tech, true );
-	box( "ai_level", upper( mc2::rules::kTechBrainLevelLabels[techLevel] ), tech, tech );
+	box( "ai_tech", "TECHBRAIN: " + upper( mc2::rules::kTechBrainLevelLabels[techLevel] ), tech, true );
 	for ( long l = 0; l < mc2::rules::kTechBrainLevels; ++l )
 	{
 		const std::string name = "ai_opt" + std::to_string( l );
@@ -266,7 +265,12 @@ void GameRulesDialog::refreshAi()
 		setDefsElementVisible( aiKey( name ), aiOpen );
 	}
 	// The open list covers the row below and the BACK button: hide what it covers.
-	if ( ai + 1 < kPageRows ) setDefsElementVisible( rowKey( "button", ai + 1 ), !aiOpen && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
+	if ( ai + 1 < kPageRows )
+	{
+		const bool covered = aiOpen || aiHold > 0;	// a hidden button still hit-tests, so it is also disabled while covered
+		setDefsElementVisible( rowKey( "button", ai + 1 ), !covered && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
+		setDefsElementDisabled( rowKey( "button", ai + 1 ), covered );
+	}
 	setDefsElementVisible( "game.mcl_gamerules.button.back", !aiOpen );
 }
 
@@ -346,15 +350,20 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 	if ( who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels )
 	{
 		using mc2::rules::AiMode;
-		if ( who == kAiLevel ) aiOpen = !aiOpen;
+		if ( who == kAiTech )	// selects TechBrain and opens (or closes) the level list
+		{
+			const bool wasTech = mc2::rules::aiMode( working.ai ) == AiMode::TechBrain;
+			working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel );
+			aiOpen = wasTech ? !aiOpen : true;
+		}
 		else
 		{
 			aiOpen = false;
 			if ( who == kAiStock ) working.ai = mc2::rules::aiFromChoice( AiMode::Stock, techLevel );
 			else if ( who == kAiMagic ) { if ( mc2::brainpolicy::profileInstalled() ) working.ai = mc2::rules::aiFromChoice( AiMode::Magic, techLevel ); }
-			else if ( who == kAiTech ) working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel );
 			else { techLevel = static_cast<long>( who - kAiOption ); working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel ); }
 		}
+		aiHold = 8;
 		soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 		refreshRows();
 		return 0;
@@ -433,6 +442,7 @@ void GameRulesDialog::update()
 	if ( bDone ) return;
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
+	if ( aiHold > 0 && --aiHold == 0 ) refreshAi();
 	LogisticsScreen::update();
 	modsPanel.update();
 	if (addons().size() + kBuiltins > kModRows) {
@@ -495,14 +505,14 @@ void GameRulesDialog::render()
 		drawDefsRect( x + frac * ( w - thumbW ) + ( thumbW - tickW ) * 0.5f, y - h * 0.22f, tickW, h * 0.3f, 0xffc66600, true );
 		if ( showFocus && static_cast<int>( i ) == focusRow ) drawDefsRect( x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 0xff5C96C2, false );
 	}
-	// Selected AI box: a tinted fill and outline over the button; the drop-down gets an arrow while it is usable.
+	// Selected AI box: a tinted fill and outline over the button; the TechBrain box always carries the drop-down arrow.
 	{
 		const mc2::rules::AiMode mode = mc2::rules::aiMode( working.ai );
 		const char* const names[] = { "ai_stock", "ai_magic", "ai_tech" };
 		float x, y, w, h;
 		const int sel = static_cast<int>( mode );
 		if ( getDefsElementScreenRect( aiKey( names[sel] ), x, y, w, h ) ) { drawDefsRect( x, y, w, h, 0x405C96C2, true ); drawDefsRect( x, y, w, h, 0xffc66600, false ); }
-		if ( mode == mc2::rules::AiMode::TechBrain && getDefsElementScreenRect( aiKey( "ai_level" ), x, y, w, h ) )
+		if ( getDefsElementScreenRect( aiKey( "ai_tech" ), x, y, w, h ) )
 		{
 			const float aw = h * 0.40f, ah = h * 0.06f, cx = x + w - h * 0.45f, cy = y + h * 0.42f;
 			for ( int k = 0; k < 5; ++k ) drawDefsRect( cx - aw * 0.5f * ( 1.0f - k * 0.2f ), cy + k * ah, aw * ( 1.0f - k * 0.2f ), ah, 0xffffffff, true );
