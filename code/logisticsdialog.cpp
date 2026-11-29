@@ -1181,7 +1181,18 @@ void LogisticsSaveDialog::update()
 void LogisticsSaveDialog::updateCampaignMissionInfo()
 {
 	// A row for a campaign in another mod folder ("<mod>::<fit>"): its FIT and mission art are not in the mounted files.
-	if ( selectedName.find( "::" ) != std::string::npos )
+	// The stock row of a mod session ("::campaign") has no mod folder: the mounted files hold the base FIT (kept under kStockCampaignKey when a mod shadows campaign.fit).
+	std::string campaignFit = selectedName;
+	if ( selectedName == PlayerFrontEnd::kStockNoModKey )
+	{
+		campaignFit = "campaign";
+		if ( mc2::vfs::lookup( mc2::vfs::kStockCampaignKey ) )
+		{
+			campaignFit = std::string( mc2::vfs::kStockCampaignKey.substr( mc2::vfs::kStockCampaignKey.rfind( '/' ) + 1 ) );
+			campaignFit.resize( campaignFit.size() - 4 );
+		}
+	}
+	else if ( selectedName.find( "::" ) != std::string::npos )
 	{
 		if ( const auto plan = mc2::campaign_preview::plan( "mods", selectedName ) )
 			setMission( plan->mission.c_str(), &*plan );
@@ -1192,7 +1203,7 @@ void LogisticsSaveDialog::updateCampaignMissionInfo()
 
 	FitIniFile file;
 	FullPathFileName path;
-	path.init( campaignPath, selectedName.c_str(), ".fit" );
+	path.init( campaignPath, campaignFit.c_str(), ".fit" );
 	if ( NO_ERR != file.open( path ) )
 	{
 		Assert( 0, 0, "coudln't find the campaign file\n" );
