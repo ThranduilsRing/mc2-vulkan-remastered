@@ -711,7 +711,11 @@ void main() {
                 float above = smoothstep(0.0, 0.3, aboveWater) * mask, near = 1.0;
                 float run = mix(8.0, 24.0, near) + 7.0 * sin(uT.shorelineTime * 1.05 + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
                 float lace = fbm(v_worldPos.xy * 0.15 + uT.shorelineTime * vec2(0.12, 0.05), 2);
-                lit *= 1.0 - mix(0.15, 0.4, near) * above * (1.0 - smoothstep(run, run + 10.0, horizDist + fbm(v_worldPos.xy * 0.04, 2) * 5.0));
+                // One wet-to-dry gradient: the submerged sand is as wet as the swash strip and dries up the beach. A wet
+                // strip above the waterline only read as pale/dark/pale rings around the islands (owner paradise 11-29).
+                float wet = mask * (1.0 - smoothstep(4.0, 40.0, -aboveWater))
+                          * (1.0 - smoothstep(0.0, run + 30.0, horizDist + fbm(v_worldPos.xy * 0.04, 2) * 5.0));
+                lit *= 1.0 - 0.3 * wet;
                 // Stranded froth on the draining film: glsl-studies liquids/lib/08 `residual` (MIT-adapted), the water
                 // shader's swash front re-derived on the sand side so both agree on phase.
                 if (horizDist < 60.0 && aboveWater > 0.0) {

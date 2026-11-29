@@ -279,14 +279,16 @@ vec2 gsRiverSlope(vec2 wp, vec2 flowDir, vec2 nin, float t, float shoreDist, flo
     vec2 perp = vec2(-flowDir.y, flowDir.x);
     vec2 p = vec2(dot(wp, perp), -dot(wp, flowDir)) / kRiverScale;
     float px = max(footprint / kRiverScale, 0.003), e = max(0.0028, px);
-    float keep = 1.0 - smoothstep(0.25, 0.6, px * 35.0 * 0.16);
+    float keep = 1.0 - smoothstep(0.25, 0.6, px * 64.0 * 0.16);   // the fastest train (1.83 x 35) sets the fade
     // 15: flow-scrolled sine bands; 04: the rivulet ripple phase.
     vec2 g = vec2(0.0);
     for (int k = 0; k < 4; ++k) {
         vec2 q = p + (k == 0 ? vec2(e, 0.0) : k == 1 ? vec2(-e, 0.0) : k == 2 ? vec2(0.0, e) : vec2(0.0, -e));
         float flow = q.y + t * 0.55;
         float h = 0.008 * sin(flow * 19.0 + 3.2 * gs_noise2(q * vec2(3.0, 2.0))) + 0.0045 * sin(flow * 32.0 + q.x * 10.0 + 1.3 * sin(7.0 * q.x));
-        float phase = 35.0 * q.y + 11.0 * q.x * q.x + 4.0 * sin(6.0 * q.x + 2.0 * q.y) + 5.2 * t;
+        // The study's 11 x^2 front curvature assumed x centred on its stream; on world x (|x| ~ 150 here) it made a
+        // sub-texel chirp that speckled every patch the flow test picks up (owner paradise 11-29 dark blob).
+        float phase = 35.0 * q.y + 3.0 * sin(2.0 * q.x) + 4.0 * sin(6.0 * q.x + 2.0 * q.y) + 5.2 * t;
         h += (sin(phase) + 0.38 * sin(1.83 * phase + 2.4 * q.x)) * 0.006;
         float sg = k < 2 ? (k == 0 ? 1.0 : -1.0) : (k == 2 ? 1.0 : -1.0);
         if (k < 2) g.x += sg * h; else g.y += sg * h;
@@ -600,7 +602,7 @@ float waterLandNearby(vec2 p) {
 void main(void)
 {
     int debugMode = int(F.debug.x);
-    if (debugMode == 7) { FragColor = vec4(0.0); GBuffer1 = vec4(0.0); return; }
+    if (debugMode == 7) { FragColor = vec4(kWaterAbsorption != 0 ? 1.0 : 0.0); GBuffer1 = vec4(0.0); return; }   // hidden: the absorption multiply passes 1
     // o_isWater==1 base-water branch (reflection/HDRI OFF -> skipped).
     float time    = F.f0.x;
     vec3  camPos  = F.f0.yzw;
@@ -798,7 +800,7 @@ void main(void)
             float land = 0.0;
             for (int i = 0; i < 3; ++i) {
                 float reach = 80.0 * float(1 << i);
-                land = max(land, step(F.f7.x - waterFineHeight(WorldPos.xy + nin * reach), 0.0));
+                land = max(land, smoothstep(0.0, 4.0, waterFineHeight(WorldPos.xy + nin * reach) - F.f7.x));   // soft: a step drew the flow patch's edge
             }
             vec2 tang = vec2(-nin.y, nin.x);
             float along = dot(tang, normalize(vec2(0.55, -0.84)));
