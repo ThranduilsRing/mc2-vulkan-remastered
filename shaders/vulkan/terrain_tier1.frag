@@ -697,7 +697,6 @@ void main() {
             // Close up (ref 6) a dark wet strip follows the swash, and a lacy white swash sheet runs up the sand.
             // Night (scene light below 1, day exactly 1): a gentle cool-grey sand strip, no wet strip, a dim swash.
             float beachNight = clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0);
-            float dbgBeach = 0.0, dbgSwash = 0.0;   // TEMP-DIAG
             if (TS_shorelineOn == 2 && horizDist < 110.0 && aboveWater > -40.0) {
                 float lumR = clamp(dot(lit, vec3(0.299, 0.587, 0.114)) / max(dot(baseColor, vec3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
                 // Steep banks keep their own colour: a ledge whose mean rise from the waterline exceeds the beach slope is no beach.
@@ -715,7 +714,6 @@ void main() {
                 float swash = (1.0 - smoothstep(run * 0.75, run * 0.75 + 2.0, horizDist + lace * 8.0)) * smoothstep(-0.3, 0.1, lace)
                             * above * near * min(uT.shorelineFoamStrength, 1.0);   // white swash = shore foam (kShoreFoam)
                 lit = mix(lit, vec3(0.90, 0.93, 0.92) * lumR, swash * 0.85);
-                dbgBeach = beach; dbgSwash = swash;   // TEMP-DIAG
             }
             // Both bands are zero outside (0, reach): aboveFade is 0 at the waterline and the smoothsteps are 0 past the runs, and
             // |fbm(.., 2)| <= 0.75, so the jittered run cannot re-enter. Skipping there is exact and saves the noise on most pixels.
@@ -776,8 +774,6 @@ void main() {
                     lit = mix(lit, vec3(0.92) * foamLight, clamp(foamAmt, 0.0, 1.0) * (1.0 - F3pc));
                 }
             }
-            if (kCsmDebugMode == 15) { fragColor = vec4(dbgBeach, smoothstep(0.93, 0.975, nzc), clamp(horizDist / 110.0, 0.0, 1.0), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }   // TEMP-DIAG
-            if (kCsmDebugMode == 16) { fragColor = vec4(dbgSwash, clamp(aboveWater / 48.0, 0.0, 1.0), nzc, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }   // TEMP-DIAG
         }
     }
 
