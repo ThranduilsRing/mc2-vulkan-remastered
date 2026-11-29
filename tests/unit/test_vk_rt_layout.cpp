@@ -248,3 +248,23 @@ TEST_CASE("rt frame rebuild barrier: upload and compute inputs plus the previous
     CHECK(b.dstStage == up.dstStage);
     CHECK(b.dstAccess == up.dstAccess);
 }
+
+TEST_CASE("rt blas pool: slices are 256-aligned, never overlap, and a full pool refuses") {
+    uint64_t cursor = 0;
+    const uint64_t cap = 4096;
+    uint64_t prevEnd = 0;
+    for (const uint64_t sz : {uint64_t{1}, uint64_t{300}, uint64_t{256}, uint64_t{1000}}) {
+        REQUIRE(poolSliceFits(cursor, cap, sz));
+        const uint64_t off = poolSliceOffset(cursor);
+        CHECK(off % kAsStorageAlignment == 0);
+        CHECK(off >= prevEnd);
+        prevEnd = cursor = off + asStorageBytes(sz);
+    }
+    CHECK(prevEnd <= cap);
+    CHECK_FALSE(poolSliceFits(cursor, cap, 3000));
+    CHECK(poolCapacityFor(0) == kAsPoolMinBytes);
+    CHECK(poolCapacityFor(3u << 20) == (3u << 20));
+    CHECK(poolCapacityFor(1ull << 40) == kAsPoolBytes);
+    CHECK(poolsEntry(kAsPoolMaxEntry));
+    CHECK_FALSE(poolsEntry(kAsPoolMaxEntry + 1));
+}
