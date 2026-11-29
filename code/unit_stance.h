@@ -43,7 +43,7 @@ inline const char* name(UnitStance s) { return s == UnitStance::Aggressive ? "Ag
 
 // STNC v1: count, then (warrior index, stance) for every non-Default unit. Empty when nothing is set.
 inline constexpr std::uint32_t kSectionVersion = 1;
-inline save::Bytes saveSection(const std::array<UnitStance, kMaxSlots>& t = table()) {
+inline save::Bytes saveSection(const std::array<UnitStance, kMaxSlots>& t) {
     std::vector<std::pair<std::uint32_t, std::uint8_t>> set_;
     for (std::size_t i = 0; i < t.size(); ++i)
         if (t[i] != UnitStance::Default) set_.emplace_back(static_cast<std::uint32_t>(i), static_cast<std::uint8_t>(t[i]));
@@ -54,8 +54,9 @@ inline save::Bytes saveSection(const std::array<UnitStance, kMaxSlots>& t = tabl
     for (auto& [i, s] : set_) { a(i); a(s); }
     return a.good() ? a.bytes() : save::Bytes{};
 }
+inline save::Bytes saveSection() { return saveSection(table()); }
 // False leaves the table untouched (parsed into staging first).
-inline bool restoreSection(std::span<const std::uint8_t> payload, std::array<UnitStance, kMaxSlots>& out = table()) {
+inline bool restoreSection(std::span<const std::uint8_t> payload, std::array<UnitStance, kMaxSlots>& out) {
     save::Archive a(payload);
     std::uint32_t n = 0;
     a(n);
@@ -72,5 +73,6 @@ inline bool restoreSection(std::span<const std::uint8_t> payload, std::array<Uni
     out = staged;
     return true;
 }
+inline bool restoreSection(std::span<const std::uint8_t> payload) { return restoreSection(payload, table()); }
 
 }  // namespace mc2::stance
