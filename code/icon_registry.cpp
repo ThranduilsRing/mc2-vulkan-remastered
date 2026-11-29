@@ -344,7 +344,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     // slot) cannot serve that index, so take the cell from the mod's own sheet instead of a class silhouette (Omega drew Atlas).
     if (!icon && modOwned(query.dataRank)) {
         const std::string modSheet = "data/art/mc2x_mechicons.tga";
-        if (modSheet != sheet && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
+        if ((modSheet != sheet || subject.vehicle) && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
     }
     if (!icon) {
         if (const auto [position, inserted] = warned.insert("no-icon:" + query.stem); inserted && mc2_diag::tagRequested("ICON_REGISTRY"))
