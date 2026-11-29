@@ -524,6 +524,8 @@ void EditorCheckTglAssets()
 BOOL EditorMFCApp::InitInstance()
 {
 	::SetProcessDPIAware(); // Scale MFC dialog units and Segoe UI to the system DPI.
+	// A path on an empty removable drive (card reader, MRU entry) fails quietly instead of the system "insert a disk" box.
+	::SetErrorMode(::GetErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
 	editor_set_default_env_vars();
 
 	// EditRel builds with DISABLE_GAMEOS_MAIN, so none of gameosmain's gate hooks run here.
@@ -660,6 +662,16 @@ BOOL EditorMFCApp::InitInstance()
 
 	if (EditorBackgroundLaunch())
 		EarlyTrace("editor: background launch (MC2_NO_ACTIVATE/MC2_WINDOW_OFFSCREEN) -- minimized, no focus");
+	if (EditorBackgroundLaunch())
+	{
+		// Background launch: minimized without focus, and any restore lands off the visible desktop.
+		WINDOWPLACEMENT wp{sizeof(WINDOWPLACEMENT)};
+		pFrame->GetWindowPlacement(&wp);
+		const LONG w = wp.rcNormalPosition.right - wp.rcNormalPosition.left, h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+		wp.rcNormalPosition = {-32000, -32000, -32000 + w, -32000 + h};
+		wp.showCmd = SW_SHOWMINNOACTIVE;
+		pFrame->SetWindowPlacement(&wp);
+	}
 	pFrame->ShowWindow(EditorBackgroundLaunch() ? SW_SHOWMINNOACTIVE : SW_MAXIMIZE);
 	pFrame->UpdateWindow();
 	pFrame->DrawMenuBar();

@@ -466,8 +466,13 @@ int EditorInterface::PaintTerrain( int type )
 
 }
 
+bool EditorBackgroundLaunch();   // EditorMFC.cpp
+
 int EditorInterface::SaveAs()
 {
+	// An automated (background) launch never shows the file dialog on the owner's desktop.
+	if ( EditorBackgroundLaunch() )
+		return IDCANCEL;
 	int retVal = IDOK;
 	CFileDialog	fileDlg( 0,  "pak", nullptr, OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR, szPAKFilter );
 
