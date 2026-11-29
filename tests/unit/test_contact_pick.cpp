@@ -206,11 +206,13 @@ TEST_CASE("pick occlusion: box intersection rejects misses and behind-eye boxes"
 TEST_CASE("contact pick: mover hover uses concrete description rather than GameObject sentinel")
 {
     const auto root = std::filesystem::path(MC2_REPO_ROOT);
-    for (const char* file : {"code/mech.h", "code/gvehicl.h"}) {
+    // Mechs label by displayDescID (the authored slot or a runtime name ID); vehicles by descID.
+    for (const auto& [file, body] : {std::pair{"code/mech.h", "getDescription() override { return displayDescID; }"},
+                                     std::pair{"code/gvehicl.h", "getDescription() override { return descID; }"}}) {
         std::ifstream input(root / file);
         REQUIRE(input.good());
         const std::string text(std::istreambuf_iterator<char>(input), {});
-        CHECK(text.find("getDescription() override { return descID; }") != std::string::npos);
+        CHECK(text.find(body) != std::string::npos);
     }
     // Stock, BT2018, MW5 and vehicles all resolve through the same hover path.
     for (bool vehicle : {false, true}) {
