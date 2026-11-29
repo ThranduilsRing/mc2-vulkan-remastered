@@ -816,7 +816,8 @@ void main(void)
             float x = (0.55 + 1.6 * (1.0 - bph)) - d;
             float hh = sin(3.14159265 * bph) * exp(-1.8 * max(x, 0.0));
             float plunge = 0.5 + 0.5 * sin(0.95 * tS - 0.39 * along * S * 0.1);
-            float breakZone = smoothstep(0.2, 0.45, d) * (1.0 - smoothstep(1.6, 2.4, d)) * sin(3.14159265 * bph);
+            // Only the near surf zone, one thin crest: the study's whole-roller foam sheet is too much on a steep MC2 shelf.
+            float breakZone = 0.45 * smoothstep(0.2, 0.45, d) * (1.0 - smoothstep(0.7, 1.1, d)) * sin(3.14159265 * bph);
             float brk = 0.0;
             vec3  brkCol = swashCol;
             if (breakZone > 0.0) {
