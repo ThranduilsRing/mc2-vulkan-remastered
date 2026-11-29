@@ -60,11 +60,24 @@ inline bool usable(std::string_view text) {
 // ammunition description share slot 34212); a paragraph in a name slot is the other mod's text.
 inline bool nameLike(std::string_view text) { return trimmed(text).size() <= 60; }
 
+// Authored one-word names run a suffix into the chassis ("MarauderIIC"): a run of two or more capitals after a
+// lowercase letter starts its own word.
+inline std::string spaced(std::string_view text) {
+	std::string out;
+	const auto upper = [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; };
+	for (size_t i = 0; i < text.size(); ++i) {
+		if (i > 0 && i + 1 < text.size() && upper(text[i]) && upper(text[i + 1]) && std::islower(static_cast<unsigned char>(text[i - 1])))
+			out += ' ';
+		out += text[i];
+	}
+	return out;
+}
+
 inline std::string resolve(std::string_view resource, std::string_view freeText, std::string_view variant, std::string_view chassis) {
 	for (const std::string_view candidate : {resource, freeText, variant, chassis})
-		if (usable(candidate) && nameLike(candidate)) return std::string(candidate);
+		if (usable(candidate) && nameLike(candidate)) return spaced(candidate);
 	for (const std::string_view candidate : {resource, freeText, variant, chassis})
-		if (usable(candidate)) return std::string(candidate);
+		if (usable(candidate)) return spaced(candidate);
 	return {};
 }
 

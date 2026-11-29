@@ -21,6 +21,8 @@ MechPurchaseScreen.cpp			: Implementation of the MechPurchaseScreen component.
 #include"../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
 #include "imgui.h"
+#include "../GameOS/gameos/ui_texture.h"
+#include "../mclib/texture_assets.h"
 #include "../GameOS/gameos/gos_input.h"
 
 MechPurchaseScreen* MechPurchaseScreen::s_instance = nullptr;
@@ -619,7 +621,7 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 	{
 		// The font atlas already follows display DPI; scale only relative to the 1080p canvas.
 		ImGui::SetWindowFontScale(sy * .75f * 1080.f / ImGui::GetIO().DisplaySize.y);
-		ImGui::TextUnformatted("F6: source  Space: open/close\nF7: next mech  F8: buy");
+		// F6 source / Space open-close / F7 next mech / F8 buy: keyboard-only, no on-screen hint.
 		const auto* keys = input::getKeyboardInfo();
 		if (!purchaseGroups.empty()) {
 			if (keys->last_state_[SDL_SCANCODE_F6] == static_cast<int>(input::KS_PRESSED))
@@ -655,8 +657,23 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 				ImGui::PushID(static_cast<int>(i));
 				const bool buyable = LogisticsData::instance->canPurchaseMech(mech->getVariant()).has_value();
 				const std::string label = std::format("{}\n{:.0f} t   {} C-Bills", mech->getName(), mech->getMaxWeight(), mech->getCost());
+				// The row carries the chassis icon the legacy list drew; the label sits right of it.
+				const float iconH = ImGui::GetTextLineHeight() * 2.f, iconW = iconH * 0.85f;
+				const ImVec2 rowPos = ImGui::GetCursorScreenPos();
 				if (!buyable) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.5f, 1));
-				if (ImGui::Selectable(label.c_str(), purchaseSelection == mech, ImGuiSelectableFlags_AllowDoubleClick))
+				const bool picked = ImGui::Selectable("##row", purchaseSelection == mech, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, iconH));
+				{
+					aObject icon;
+					MechListBox::initIcon(mech, icon);
+					float u0, v0, u1, v1;
+					icon.getUVs(u0, v0, u1, v1);
+					const DWORD sourceId = mc2::textures::sourceId(icon.getTextureHandle());
+					const uint64_t tex = sourceId && sourceId != 0xffffffff ? gos_GetUiTextureId(sourceId) : 0;
+					auto* dl = ImGui::GetWindowDrawList();
+					if (tex) dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(tex)), rowPos, ImVec2(rowPos.x + iconW, rowPos.y + iconH), ImVec2(u0, v0), ImVec2(u1, v1));
+					dl->AddText(ImVec2(rowPos.x + iconW + 4.f, rowPos.y), ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+				}
+				if (picked)
 				{
 					purchaseSelection = mech;
 					inventoryListBox.SelectItem(-1);
