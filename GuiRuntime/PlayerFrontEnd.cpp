@@ -384,7 +384,10 @@ std::string activeModDeps() { return env(mc2::gate::name<"MC2_MOD_DEPS">()).valu
 std::vector<CampaignMenuEntry> otherModCampaigns() {
     // Rescanned on every menu open (cheap: a few small FITs); import sources stay hidden while the importer reports them.
     std::vector<CampaignMenuEntry> result;
-    for (auto& entry : modCampaignEntries(scanModCampaigns("mods"), activeModId(), importSourceHidden))
+    const auto mods = scanModCampaigns("mods");
+    for (auto& entry : modCampaignEntries(mods, activeModId(), importSourceHidden))
+        result.push_back({std::move(entry.key), std::move(entry.text)});
+    for (auto& entry : modMissionEntries(mods, importSourceHidden))
         result.push_back({std::move(entry.key), std::move(entry.text)});
     return result;
 }
@@ -410,7 +413,13 @@ bool relaunchForCampaign(std::string_view key) {
     scan();
     campaign = mod;
     autoBase();
+    if (fit.starts_with(kMissionKeyPrefix)) return commitRelaunch(mod, dependencies(), "mission", fit.substr(kMissionKeyPrefix.size()));
     return commitRelaunch(mod, dependencies(), "campaign", fit);
+}
+
+std::string activeBase() {
+    scan();
+    return base;
 }
 
 bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit) {

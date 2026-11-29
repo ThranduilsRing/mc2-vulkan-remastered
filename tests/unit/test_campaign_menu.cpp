@@ -61,6 +61,26 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, tagged wi
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/a mission pack offers each playable mission, even while it is mounted") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_mission_menu_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "keid" / "mod.json", "{\"id\":\"keid\",\"type\":\"campaign\"}");
+    put(root / "keid" / "data" / "missions" / "urbie.fit", "[MissionSettings]\n");
+    put(root / "keid" / "data" / "missions" / "notes.fit", "[Other]\n");
+    campaignMod(root, "alpha", "Alpha Campaign");
+    put(root / "alpha" / "data" / "missions" / "m1.fit", "[MissionSettings]\n");
+    const auto entries = modMissionEntries(scanModCampaigns(root));
+    REQUIRE(entries.size() == 1);
+    CHECK(entries[0].key == "keid::mission:urbie");
+    CHECK(entries[0].text == "Single mission: urbie [keid]");
+    std::string mod, fit;
+    REQUIRE(splitCampaignKey(entries[0].key, mod, fit));
+    CHECK((mod == "keid" && fit == "mission:urbie"));
+    CHECK(modMissionEntries(scanModCampaigns(root), [](std::string_view id) { return id == "keid"; }).empty());
+    fs::remove_all(root.parent_path());
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...

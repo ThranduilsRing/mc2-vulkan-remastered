@@ -524,13 +524,17 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
         fs::create_directories(root / id / "data/objects");
         std::ofstream(root / id / "data/objects/compbas.csv") << "hidden";
     }
+    // The art add-on ("visual") is a player choice like the gameplay ones; a texture pack is not (Graphics Options owns it).
+    fs::create_directories(root / "hires");
+    std::ofstream(root / "hires/mod.json") << "{\"id\":\"hires\",\"type\":\"assets\",\"radioGroup\":\"texture-quality\"}";
     const auto addons = mc2::mods::catalogue(root);
-    REQUIRE(addons.size() == 2);
+    REQUIRE(addons.size() == 3);
+    CHECK(addons[2].id == "visual");
     CHECK(addons[0].description == "Test description");
     CHECK(mc2::mods::conflict(addons[1], addons, "first").find("data/objects/compbas.csv") != std::string::npos);
     CHECK(mc2::mods::conflict(addons[1], addons, "").empty());
-    CHECK(mc2::mods::dependencies("first,visual", "second,@purchase-all", addons) == "second,visual");
-    CHECK(mc2::mods::dependencies("first,visual", "", addons) == "visual");
+    CHECK(mc2::mods::dependencies("first,hires", "second,visual,@purchase-all", addons) == "second,visual,hires");
+    CHECK(mc2::mods::dependencies("first,visual,hires", "", addons) == "hires");
     CHECK(mc2::mods::split("../escape,first").size() == 1);
     std::string selection;
     mc2::mods::toggle(selection, "first");

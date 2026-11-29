@@ -43,15 +43,12 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         if (!json.is_object()) continue;
         const auto type = json.value("type", std::string{});
         if (type == "campaign" || !json.value("campaign", std::string{}).empty()) continue;
-        // Texture/model/effect-only packs belong to graphics. Bundled art stays automatic.
-        if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit" || type == "textures" || type == "texture") continue;
+        // Texture packs belong to Graphics Options, bundled art stays automatic and compatibility bases are picked from the
+        // campaign. Other art add-ons (models, effects) are player choices here and mount through the same selected-layers path.
+        if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit" || type == "textures" || type == "texture" || type == "dependency" ||
+            json.value("radioGroup", std::string{}) == "texture-quality") continue;
         std::set<std::string> visited;
         auto keys = files(root, id, visited);
-        const bool gameplay = json.contains("env") || std::any_of(keys.begin(), keys.end(), [](const auto& key) {
-            return key.starts_with("data/objects/") || key.starts_with("data/missions/") || key.starts_with("data/defs/equipment/") ||
-                   key.starts_with("data/defs/units/") || key.starts_with("data/pilots/") || key.starts_with("data/purchase/");
-        });
-        if (!gameplay) continue;
         out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end())});
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
