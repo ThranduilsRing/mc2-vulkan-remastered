@@ -1103,6 +1103,16 @@ namespace MC2Strings
 
     }
 
+    void ReloadForModLayers()
+    {
+        // Overlay strings only add and remap, so the previous layers' text and legacy-id remaps would outlive them: rebuild from stock.
+        const unsigned long long revision = State().revision;
+        State() = CatalogState();
+        State().revision = revision + 1;
+        Load();
+        LoadModFits();
+    }
+
     bool CompileMessage(std::string_view text, std::span<const ArgKind> signature, CompiledMessage& out, std::string* why)
     {
         out.pieces.clear();

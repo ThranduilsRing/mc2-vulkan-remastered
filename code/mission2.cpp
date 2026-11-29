@@ -99,6 +99,13 @@ extern __int64 MCTimeLOSCalc;
 extern float OneOverProcessorSpeed;
 #endif
 
+void Mission::reloadAppearanceTypes()
+{
+	if ( mission )
+		mission->appearanceTypes.reset();
+	appearanceTypeList = nullptr;
+	initBareMinimum();
+}
 
 void Mission::initBareMinimum()
 {

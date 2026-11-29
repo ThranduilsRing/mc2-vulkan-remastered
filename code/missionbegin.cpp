@@ -561,14 +561,6 @@ void MissionBegin::begin()
 		return;
 	}
 	
-	std::unique_ptr<MissionSelectionScreen>		pMissionSelectionScreen;
-	std::unique_ptr<MechBayScreen>				pMechBayScreen;
-	std::unique_ptr<PilotReadyScreen>			pPilotSelectionScreen;
-	std::unique_ptr<MechLabScreen>				pMechLabScreen;
-	std::unique_ptr<MechPurchaseScreen>			pPurchaseMechScreen;
-	std::unique_ptr<MissionBriefingScreen>		pBriefingScreen;
-	std::unique_ptr<LoadScreenWrapper>			pLoadScreen;
-
 	bDone = 0;
 
 	char path[256];
@@ -600,7 +592,24 @@ void MissionBegin::begin()
 	file.close();
 	}
 
-	
+	buildScreens();
+	if ( singlePlayerScreens[0][1] )
+		singlePlayerScreens[0][1]->begin();
+}
+
+void MissionBegin::buildScreens()
+{
+	std::unique_ptr<MissionSelectionScreen>		pMissionSelectionScreen;
+	std::unique_ptr<MechBayScreen>				pMechBayScreen;
+	std::unique_ptr<PilotReadyScreen>			pPilotSelectionScreen;
+	std::unique_ptr<MechLabScreen>				pMechLabScreen;
+	std::unique_ptr<MechPurchaseScreen>			pPurchaseMechScreen;
+	std::unique_ptr<MissionBriefingScreen>		pBriefingScreen;
+	std::unique_ptr<LoadScreenWrapper>			pLoadScreen;
+
+	char path[256];
+	FitIniFile file;
+
 	// initialize mission selection
 	{ ZoneScopedN("MissionBegin::begin missionSelection");
 	pMissionSelectionScreen = std::make_unique<MissionSelectionScreen>();
@@ -778,9 +787,34 @@ void MissionBegin::begin()
 			screens[i][j] = singlePlayerScreens[i][j].get();
 		}
 	}
+}
 
-	singlePlayerScreens[0][1]->begin();
+void MissionBegin::dropScreens()
+{
+	// A mod-layer switch: the screens hold pointers into the logistics catalog and art read from the old layers, so they go before the
+	// catalog reloads and restoreScreens() makes them again after. The main menu (the caller's owner) stays.
+	if ( curScreenX > -1 && curScreenY > -1 && screens[curScreenX][curScreenY] )
+		screens[curScreenX][curScreenY]->end();
+	for ( int i = 0; i < DIM_SCREEN_X; i++ )
+		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
+		{
+			screens[i][j] = nullptr;
+			singlePlayerScreens[i][j].reset();
+		}
+	delete LogisticsMechIcon::s_pTemplateIcon;
+	LogisticsMechIcon::s_pTemplateIcon = nullptr;
+}
 
+void MissionBegin::restoreScreens()
+{
+	buildScreens();
+	if ( curScreenX > -1 )
+	{
+		curScreenX = 0;
+		curScreenY = 1;
+	}
+	if ( singlePlayerScreens[0][1] )
+		singlePlayerScreens[0][1]->begin();
 }
 
 void MissionBegin::init()

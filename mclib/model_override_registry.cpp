@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include "../RenderCore/SurfaceMaterial.h"
@@ -385,10 +386,16 @@ static std::vector<std::string> activeModJsonDeps(std::string_view activeMod) {
     return deps;
 }
 
+static std::unique_ptr<std::once_flag>& modelOverridesLoad() {
+    static auto once = std::make_unique<std::once_flag>();
+    return once;
+}
+void ModelOverrideRegistry::reloadForModLayers() { modelOverridesLoad() = std::make_unique<std::once_flag>(); }
+
 ModelOverrideRegistry& ModelOverrideRegistry::instance() {
     static ModelOverrideRegistry g;
-    static std::once_flag once;
-    std::call_once(once, [] {
+    std::call_once(*modelOverridesLoad(), [] {
+        g = ModelOverrideRegistry();
         // Every provider (kits, install, each mounted mod; content packs ride MC2_MOD_DEPS beside any
         // campaign mod) merges its own models.json in VFS priority order, so the highest-priority
         // provider wins a duplicate key and every other key survives. Source paths are relative to
