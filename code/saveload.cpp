@@ -1,5 +1,6 @@
 #include "save_archive.h"
 #include "../GameOS/gameos/crash_content.h"
+#include "../GameOS/gameos/gos_render.h"
 #include "save_exactness.h"
 #include "net/runtime.h"
 #include "saved_objects_check.h"
@@ -1071,6 +1072,7 @@ void Mission::loadMissionSettings(MissionLoadFrame& f) {
 void Mission::load (mc2::czstring loadFileName)
 {
 	if (mc2::net::active()) return;
+	const graphics::HangLoadScope openLoad;	// a quick load holds the frame counter still on purpose
 	struct SimulationPhase {
 		bool previous = simPresentationPass;
 		SimulationPhase() { simPresentationPass = false; }
