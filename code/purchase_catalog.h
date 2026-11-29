@@ -145,10 +145,11 @@ inline bool matchesCategory(Category c, bool vehicle, float tons) {
     case Category::All: return true;
     case Category::Mechs: return !vehicle;
     case Category::Vehicles: return vehicle;
-    case Category::Light: return tons < 40.f;
-    case Category::Medium: return tons >= 40.f && tons < 60.f;
-    case Category::Heavy: return tons >= 60.f && tons < 80.f;
-    case Category::Assault: return tons >= 80.f;
+    // the weight bands are mech classes: a vehicle shows only under ALL and VEHICLES
+    case Category::Light: return !vehicle && tons < 40.f;
+    case Category::Medium: return !vehicle && tons >= 40.f && tons < 60.f;
+    case Category::Heavy: return !vehicle && tons >= 60.f && tons < 80.f;
+    case Category::Assault: return !vehicle && tons >= 80.f;
     }
     return true;
 }

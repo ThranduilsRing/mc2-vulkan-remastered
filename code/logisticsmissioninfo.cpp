@@ -75,6 +75,7 @@ void LogisticsMissionInfo::clear()
 	currentMissionName = mc2::str::from_c( missionName );
 	groupCount = 0;
 	CBills = 0;
+	dropWeight = {};
 	rules = mc2::rules::GameRules{};
 	rulesHaveAi = false;
 	weaponSupply = {};
@@ -368,15 +369,18 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 	// reset rp
 	file.readIdLong( "CBills", CBills );
 
-	// bought drop weight (absent in older saves = none)
+	// bought drop weight (absent = none). It is held aside until the current mission is chosen below: it applies to that mission or is refunded.
 	long dwPurchases = 0;
 	long dwSpent = 0;
 	file.readIdLong( "DropWeightPurchases", dwPurchases );
 	file.readIdLong( "DropWeightSpent", dwSpent );
+	dropweight::Ledger savedDropWeight;
+	savedDropWeight.count = static_cast<int>( std::clamp( dwPurchases, 0L, 1000L ) );
+	savedDropWeight.mission = objective_text::readPlain( file, "DropWeightMission" ).value_or( std::string() );
+	// a save from before 11-29 names no mission: its campaign-long purchases are refunded at the price they were bought for
+	savedDropWeight.spent = savedDropWeight.mission.empty() ? dropweight::legacyPriceSum( savedDropWeight.count )
+	                                                        : std::clamp( dwSpent, 0L, dropweight::priceSum( savedDropWeight.count ) );
 	dropWeight = {};
-	dropWeight.count = static_cast<int>( std::clamp( dwPurchases, 0L, 1000L ) );
-	dropWeight.spent = std::max( dwSpent, 0L );
-	dropWeight.mission = objective_text::readPlain( file, "DropWeightMission" ).value_or( std::string() );
 
 	// set the current mission group
 	file.readIdLong( "Group", currentStage );
@@ -434,8 +438,19 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 
 
 
-	if ( const MissionInfo* pNext = pGroup->at( count ) )
+	// The mission the drop weight was bought for is the one the player had picked: select it again while it is still open in this stage.
+	const MissionInfo* pNext = pGroup->at( count );
+	for ( const auto& info : pGroup->infos )
+		if ( !savedDropWeight.mission.empty() && !info->completed && !info->hidden &&
+			 mc2::str::iequals( mc2::str::erase_first( info->fileName, ".fit" ), savedDropWeight.mission ) )
+			pNext = info.get();
+	if ( pNext )
 		setNextMission( pNext->fileName.c_str() );
+
+	if ( !savedDropWeight.mission.empty() && savedDropWeight.mission == currentMissionName )
+		dropWeight = std::move( savedDropWeight );
+	else
+		CBills += savedDropWeight.spent;	// bought for a mission that is gone (completed, or another stage): refunded
 
 
 	playerName = objective_text::readPlain( file, "PlayerName", MAX_PLAYER_NAME_LENGTH - 1 ).value_or( std::string() );

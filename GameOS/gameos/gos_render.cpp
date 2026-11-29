@@ -380,7 +380,7 @@ static void start_main_stall_watchdog()
             sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks64(), g_openLoads.load(std::memory_order_relaxed) > 0, s_lastLoadPumpMs.load(std::memory_order_relaxed));
+            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks64(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
             if (hang.step(SDL_GetTicks64(), frame, loadMs))
                 crashbundle_hang_dump("frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);

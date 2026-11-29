@@ -9,6 +9,7 @@
 
 #include "warrior_internal.h"
 #include "mc2fmt.h"
+#include "unit_stance.h"
 
 
 
@@ -1175,6 +1176,7 @@ MechWarrior* MechWarrior::newWarrior (void) {
 
 void MechWarrior::freeWarrior (MechWarrior* warrior) {
 
+	mc2::stance::set(warrior->getIndex(), mc2::stance::UnitStance::Default);	// the slot's next pilot starts without this one's stance
 	warrior->clear();
 }
 

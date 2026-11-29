@@ -292,14 +292,15 @@ void scan() {
         packs.push_back(std::move(pack));
     }
 }
-void autoBase() {
-    if (campaign.empty()) { base.clear(); return; }
-    for (const auto& pack : packs) if (pack.id == campaign && !pack.dependencies.empty()) {
-        for (const auto& dep : pack.dependencies) if (dep == "mco-compat" || dep == "mc2x-compat") { base = dep; return; }
+// The compatibility base a campaign mod asks for: its declared compat dependency, else what its mission scripts need.
+std::string baseFor(std::string_view mod) {
+    if (mod.empty()) return {};
+    for (const auto& pack : packs) if (pack.id == mod && !pack.dependencies.empty()) {
+        for (const auto& dep : pack.dependencies) if (dep == "mco-compat" || dep == "mc2x-compat") return dep;
     }
-    for (const auto& pack : packs) if (pack.id == campaign && pack.kind == "assets") { base.clear(); return; }
+    for (const auto& pack : packs) if (pack.id == mod && pack.kind == "assets") return {};
     bool high = false, magic = false;
-    const auto missions = fs::path("mods") / campaign / "data" / "missions";
+    const auto missions = fs::path("mods") / mod / "data" / "missions";
     for (const auto& dir : {missions, missions / "warriors"}) {
         for (const auto& file : files(dir)) {
             const auto ext = file.extension().string();
@@ -313,8 +314,9 @@ void autoBase() {
             high |= hasHighObjectNumber(source);
         }
     }
-    base = magic ? "mco-compat" : high ? "mc2x-compat" : "";
+    return magic ? "mco-compat" : high ? "mc2x-compat" : "";
 }
+void autoBase() { base = baseFor(campaign); }
 std::string dependencies() {
     return pickerDependencies(packs, campaign, base, texture);
 }
@@ -410,12 +412,9 @@ std::string activeBase() {
 
 ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from) {
     // A campaign's own MC2X/MCO base is not a stock-campaign pick: it stays mounted and replaces any other compat base. The base is
-    // the one that campaign mod asks for (autoBase), not whichever base happens to be mounted.
+    // the one that campaign mod asks for (baseFor), not whichever base happens to be mounted; the front end's own picks are left as they are.
     scan();
-    campaign = from.mod;
-    autoBase();
-    return {from.mod, mc2::mods::withCampaignBase(mc2::mods::dependencies(from.deps, rules.mods, mc2::mods::catalogue("mods")),
-                                                  from.mod.empty() ? std::string{} : base)};
+    return {from.mod, mc2::mods::withCampaignBase(mc2::mods::dependencies(from.deps, rules.mods, mc2::mods::catalogue("mods")), baseFor(from.mod))};
 }
 
 static void drawCommunityCredits() {

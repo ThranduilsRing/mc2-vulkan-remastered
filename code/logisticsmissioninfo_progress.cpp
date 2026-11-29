@@ -168,8 +168,13 @@ std::expected<void, long> LogisticsMissionInfo::setNextMission( mc2::czstring mi
 							CBills -= pInfo->additionalCBills;
 					}
 		
+					// drop weight bought for the mission being left is given back, like its additional C-Bills above
+					std::string nextName = mc2::str::erase_first( (*iter)->fileName, ".fit" );
+					if ( nextName != currentMissionName )
+						CBills += dropWeight.refund( currentMissionName );
+
 					currentMission = count;
-					currentMissionName = mc2::str::erase_first( (*iter)->fileName, ".fit" );
+					currentMissionName = std::move( nextName );
 					CBills += (*iter)->additionalCBills;
 				}
 
