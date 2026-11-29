@@ -116,7 +116,7 @@ TEST_CASE("reader/team flag gaps duplicates oversized IDs and default values mat
         "st BooleanString3 = \"missing-value\"\r\n"
         "st BooleanString4 = \"wrong-value-type\"\r\nl BooleanValue4 = 1\r\n"
         "st BooleanString5 = \"noncanonical\"\r\nb BooleanValue5 = yes\r\n"
-        "st BooleanString6 = \"\r\nline\r\nflag\"\r\nb BooleanValue6 = TRUE\r\n"
+        "st BooleanString6 = \"line\r\nflag\"\r\nb BooleanValue6 = TRUE\r\n"
         "b BooleanValue7 = TRUE\r\n"
         "st BooleanString8 = \"hidden\"\r\nb BooleanValue8 = TRUE\r\n"
         "[Team1BooleanFlags]\r\nst BooleanString0 = \"ALPHA\"\r\nb BooleanValue0 = FALSE\r\n");
@@ -494,9 +494,9 @@ TEST_CASE("reader/action text limits and imported quotes have explicit disk and 
         for (const auto& [wire, expected] : std::vector<std::pair<std::string, std::optional<std::string>>>{
                 {"\"" + std::string(2001, 'x') + "\"", std::nullopt},
                 {"\"one\"two\"", std::string("one")},
-                {"\"one\r\ntwo\"", std::string("onetwo")},
-                {"\"one\ntwo\"", std::string("onetwo")},
-                {"\"\r\nhello\r\nul Count = 1\"", std::string("hello\r\nul Count = 1")}}) {
+                {"\"one\r\ntwo\"", std::string("one\r\ntwo")},
+                {"\"one\ntwo\"", std::string("one\r\ntwo")},
+                {"\"\r\nhello\r\nul Count = 1\"", std::string("\r\nhello\r\nul Count = 1")}}) {
             const auto raw = "FITini\r\n[Text]\r\nst " + key + " = " + wire + "\r\n[End]\r\nul End = 0\r\nFITend\r\n";
             const auto rawPath = output / "imported.fit";
             { std::ofstream out(rawPath, std::ios::binary); out << raw; }
@@ -520,7 +520,7 @@ TEST_CASE("reader/action text limits and imported quotes have explicit disk and 
     const auto lf = std::string("FITini\n[Text]\nst Message = \"a\n\nb\"\n[End]\nul End = 0\nFITend\n");
     FitIniFile reader; REQUIRE(reader.open(lf.data(), static_cast<int>(lf.size())) == NO_ERR);
     REQUIRE(reader.seekBlock("Text") == NO_ERR);
-    CHECK(objective_text::read(reader, "Message") == std::optional<std::string>{"a\r\nb"});
+    CHECK(objective_text::read(reader, "Message") == std::optional<std::string>{"a\r\n\r\nb"});
 }
 
 TEST_CASE("reader/embedded boolean declarations cannot override created or edited action values")
@@ -574,11 +574,11 @@ TEST_CASE("reader/created actions require all six literal payloads in both lists
     struct Expected { ActionSpecies species; const char* name; const char* key; Scalar value; const char* wire; const char* runtime; };
     const Expected cases[] = {
         {ActionSpecies::wav, "PlayWAV", "WAVFileName", std::string("../Audio/cue.wav"), "st WAVFileName = \"../Audio/cue.wav\"\r\n", "../Audio/cue.wav"},
-        {ActionSpecies::text, "DisplayTextMessage", "Message", std::string("first\n\nlast\n"), "st Message = \"\r\nfirst\r\n\r\nlast\r\n\"\r\n", "first\r\n\r\nlast\r\n"},
+        {ActionSpecies::text, "DisplayTextMessage", "Message", std::string("first\n\nlast\n"), "st Message = \"first\r\n\r\nlast\r\n\"\r\n", "first\r\n\r\nlast\r\n"},
         {ActionSpecies::technology, "MakeNewTechnologyAvailable", "PurchaseFileName", std::string("../Tech/new.fit"), "st PurchaseFileName = \"../Tech/new.fit\"\r\n", "../Tech/new.fit"},
         {ActionSpecies::bik, "PlayBIK", "AVIFileName", std::string("../Video/intro.bik"), "st AVIFileName = \"../Video/intro.bik\"\r\n", "../Video/intro.bik"},
         {ActionSpecies::resourceText, "DisplayResourceTextMessage", "ResourceStringID", std::int64_t{-17}, "ul ResourceStringID = -17\r\n", nullptr},
-        {ActionSpecies::flag, "SetBooleanFlag", "FlagID", std::string("created\nflag"), "st FlagID = \"\r\ncreated\r\nflag\"\r\nb Value = FALSE\r\n", "created\r\nflag"}};
+        {ActionSpecies::flag, "SetBooleanFlag", "FlagID", std::string("created\nflag"), "st FlagID = \"created\r\nflag\"\r\nb Value = FALSE\r\n", "created\r\nflag"}};
     const auto& widgets = editor::tests::inputs().byteGradeDirectory;
     const auto output = std::filesystem::path("scratch/e6c-created-reader") /
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -721,13 +721,13 @@ TEST_CASE("reader/objective prefixes and imported multiline semantics match FitI
     const auto start = multiline.find("st Title", multiline.find("[Team0Objective1]")); REQUIRE(start != multiline.npos);
     const auto quote = multiline.find('"', start), end = multiline.find('"', quote + 1); REQUIRE(end != multiline.npos);
     multiline.replace(quote + 1, end - quote - 1, "first\r\nsecond\r\nthird");
-    CHECK(memoryText(multiline, "Title") == "firstsecond\r\nthird");
+    CHECK(memoryText(multiline, "Title") == "first\r\nsecond\r\nthird");
     std::ifstream pak(widgets / "fixture.pak", std::ios::binary);
     const std::string raw{std::istreambuf_iterator<char>(pak), {}};
     const auto span = std::as_bytes(std::span(raw));
     auto imported = MissionDocument::decode(multiline, {span.begin(), span.end()}, "multiline", {}, editor::tests::inputs().markerObjects); REQUIRE(imported);
     CHECK(imported->fitBytes() == multiline);
-    CHECK(imported->objectiveScalar(imported->objectives()[1].section, "Title")->value == Scalar{std::string("firstsecond\nthird")});
+    CHECK(imported->objectiveScalar(imported->objectives()[1].section, "Title")->value == Scalar{std::string("first\nsecond\nthird")});
 }
 
 TEST_CASE("reader/exported four-list boolean payloads obey ID precedence and defaults on disk and RAM")
