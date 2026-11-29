@@ -611,6 +611,7 @@ void WeaponBolt::updatePresentation()
 			myOwner ? myOwner->getRotation() : 0.0f);
 		static const bool s_mgFxTrace = mc2_diag::tagRequested("MG_FX");
 		static int s_mgFxLines = 0;
+		extern uint32_t g_mc2RenderFrame;
 		if (s_mgFxTrace && myOwner && s_mgFxLines < 600) {
 			++s_mgFxLines;
 			const glm::vec3 v = myOwner->getVelocity();
