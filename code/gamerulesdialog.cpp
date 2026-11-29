@@ -265,7 +265,12 @@ void GameRulesDialog::refreshAi()
 		setDefsElementVisible( aiKey( name ), aiOpen );
 	}
 	// The open list covers the row below and the BACK button: hide what it covers.
-	if ( ai + 1 < kPageRows ) setDefsElementVisible( rowKey( "button", ai + 1 ), !aiOpen && aiHold == 0 && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
+	if ( ai + 1 < kPageRows )
+	{
+		const bool covered = aiOpen || aiHold > 0;	// a hidden button still hit-tests, so it is also disabled while covered
+		setDefsElementVisible( rowKey( "button", ai + 1 ), !covered && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
+		setDefsElementDisabled( rowKey( "button", ai + 1 ), covered );
+	}
 	setDefsElementVisible( "game.mcl_gamerules.button.back", !aiOpen );
 }
 
