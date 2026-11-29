@@ -110,7 +110,7 @@ void Mission::updateMissionTest(bool report) {
                     (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos))
                     enemy = m;
             }
-            const bool log = (gotoTick++ % 60) == 0 && mc2_diag::tagRequested("ATTACK_RANGE");
+            const bool log = (gotoTick++ % 60) == 0;
             for (long i = 0; enemy && i < Team::home->getRosterSize(); ++i) {
                 auto* mover = Team::home->getMover(i);
                 if (!mover || mover->isDisabled() || mover->isDestroyed() || !mover->getPilot()) continue;
@@ -127,7 +127,7 @@ void Mission::updateMissionTest(bool report) {
                     order.pack(nullptr, nullptr);
                     mover->handleTacticalOrder(order);
                 }
-                if (log) {
+                if (log && mc2_diag::tagRequested("ATTACK_RANGE")) {
                     int cycling = 0;
                     for (long w = mover->numOther; w < mover->numOther + mover->numWeapons; ++w)
                         cycling += mover->inventory[w].readyTime > scenarioTime ? 1 : 0;
