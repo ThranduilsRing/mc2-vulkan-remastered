@@ -39,6 +39,7 @@ private:
 	} modsPanel;
 	mcScrollBar modsScroll;
 	int modOffset = 0, highlightedMod = 0;
+	std::string modNotice;	// confirm line after a toggle with a warning (compat-core on a stock campaign)
 	void refreshMods();
 	void refreshRows();
 	void cycleRow( std::size_t row );

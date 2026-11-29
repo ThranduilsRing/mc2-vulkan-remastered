@@ -984,6 +984,11 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
             i = j + 1;
         }
     }
+    // A campaign naming mc2x-compat/mco-compat gets the shared compat-core those extras depend on, below them.
+    mc2::mods::expandDependencies(deps, [&](std::string_view dep) {
+        const auto dj = ReadModJson((std::filesystem::path(absRoot) / dep / "mod.json").string().c_str());
+        return dj ? dj->deps : std::vector<std::string>{};
+    });
     // Shipped art is the lowest mod layer; campaign and user add-ons win.
     std::erase(deps, "mc2-industrial-kit");
     if (industrialKit)
