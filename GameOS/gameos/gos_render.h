@@ -156,6 +156,8 @@ void                set_native_cursor       (SDL_Cursor* cursor, bool visible);
 // Main-thread checkpoints during synchronous loads; queues input without running game logic.
 void                pump_loading_events     ();
 void                note_window_pumped      ();   // the window thread just serviced its message queue (MAIN_STALL watchdog)
+void                note_real_pump          ();   // ... through SDL_PumpEvents/SDL_PollEvent (HUNG real_pump_gap_ms)
+void                main_phase              (std::string_view literal);   // main-loop breadcrumb named in MAIN_STALL/HUNG (a string literal)
 // Independent lazy logistics scope; includes entry and exit gaps.
 void                begin_variant_load      ();
 void                end_variant_load        ();
