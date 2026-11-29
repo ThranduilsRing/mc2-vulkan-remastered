@@ -91,7 +91,7 @@ std::string modId(std::size_t i) { return i < kBuiltins ? builtins[i].id : addon
 std::string modName(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].name;
 	const auto& a = addons()[i - kBuiltins];
-	if (a.id == kCompatCore) return "MC2X/MCO MECHS AND MODELS";
+	if (a.id == kCompatCore) return "MCO/MC2X MECHS";
 	if (a.id == "mc2x-compat") return "MC2X MECHS AND MODELS";   // fallback rows when compat-core is not installed
 	if (a.id == "mco-compat") return "MCO MECHS AND MODELS";
 	if (a.id == "core_unlocks") return "RARE WEAPONS";
@@ -290,7 +290,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
 		if (i >= kBuiltins && !on && !mc2::mods::conflict(addons()[i - kBuiltins], addons(), owner->working.mods).empty()) return 0;
 		mc2::mods::toggle(owner->working.mods, modId(i));
-		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MC2X/MCO MECHS AND MODELS ON. ") + compatCoreWarning() : std::string{};
+		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MCO/MC2X MECHS ON. ") + compatCoreWarning() : std::string{};
 		owner->highlightedMod = static_cast<int>(i);
 		owner->refreshMods();
 		return 0;

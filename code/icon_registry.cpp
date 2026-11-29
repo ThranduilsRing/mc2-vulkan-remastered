@@ -69,9 +69,45 @@ Pixels load(std::string path, bool hud = false) {
     return out;
 }
 
+// A pack's copy of the stock list sheet (compat-core ships its MC2X sheet under that name) is laid out differently
+// from the stock one: it cannot be sliced by the stock template's cells. The pack's chassis use its own
+// mc2x_mechicons.tga; stock chassis read the install's stock sheet, registered below as "stock/<path>".
+bool packCopyOfStockSheet(std::string_view path) {
+    return path == "data/art/mcui_gn_mechicons.tga" && modOwned(LookupModPriority(std::string(path).c_str()));
+}
+
+// The stock sheet's own pixels from the fast files, bypassing a mod's replacement.
+void addStockSheet(std::string_view view, int cw, int ch) {
+    const std::string path(view);
+    if (!packCopyOfStockSheet(path) || sourceScale.contains("stock/" + path)) return;
+    for (long i = 0; i < numFastFiles; ++i) {
+        const auto* info = fastFiles[i]->getFilesInfo();
+        for (long j = 0; j < fastFiles[i]->getNumFiles(); ++j) {
+            if (canonical(info[j].pfe->name) != path) continue;
+            const long handle = fastFiles[i]->openFast(info[j].pfe->hash, info[j].pfe->name);
+            if (handle < 0) return;
+            std::vector<uint8_t> bytes(static_cast<size_t>(fastFiles[i]->sizeFast(handle)));
+            const bool read = !bytes.empty() && fastFiles[i]->readFast(handle, bytes.data(), static_cast<DWORD>(bytes.size())) == static_cast<long>(bytes.size());
+            fastFiles[i]->closeFast(handle);
+            if (!read) return;
+            auto image = mc2tex::decodeMemory(bytes.data(), bytes.size(), path.c_str(), gos_Texture_Alpha, 0);
+            if (!image || image->pixels.size() < static_cast<size_t>(image->width) * image->height * 4) return;
+            std::vector<uint32_t> data(static_cast<size_t>(image->width) * image->height);
+            for (size_t k = 0; k < data.size(); ++k) {
+                const auto* p = image->pixels.data() + k * 4;
+                data[k] = (static_cast<uint32_t>(p[3]) << 24) | (static_cast<uint32_t>(p[0]) << 16) | (static_cast<uint32_t>(p[1]) << 8) | p[2];
+            }
+            sourceScale["stock/" + path] = {1.f, 1.f};
+            registry.sheet("stock/" + path, data, image->width, image->height, cw, ch);
+            return;
+        }
+    }
+}
+
 void addSheet(std::string path, int cw, int ch, int stripRows = 0) {
     graphics::pump_loading_events();
     if (!stripRows && sourceScale.contains(path)) return;
+    if (!stripRows && packCopyOfStockSheet(path)) { addStockSheet(path, cw, ch); sourceScale[path] = {1.f, 1.f}; return; }
     auto src = load(path, stripRows != 0);
     if (src.data.empty()) return;
     if (stripRows) {
@@ -311,6 +347,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     const char* name = mc2::textures::name(source.getTextureHandle());
     const std::string sheet = canonical(name ? name : "missing");
     init(sheet, static_cast<int>(source.width()), static_cast<int>(source.height()));
+    if (subject.vehicle && index <= 0) index = -1;   // no vehicle cell: the vehicle silhouette below, never sheet cell 0 (a mech)
     Query query;
     query.stem = canonical(std::filesystem::path(subject.file).stem().string());
     query.name = canonical(subject.name);
@@ -339,11 +376,15 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
         // (tools/bt2018_mechs/mod_icons.py); its sheet index numbers the mod's sheet, never a stock HUD cell.
         if ((icon = byChassis(base)) || (icon = byChassis(query.name))) pick.hud = icon;
     }
+    // A stock chassis under a pack's replacement of the stock sheet: the stock sheet's own cell.
+    if (!icon && !modOwned(query.dataRank) && modOwned(query.sheetRank) && !subject.vehicle) {
+        icon = registry.find(legacyKey("stock/" + sheet, index)); pick.own = icon != nullptr;
+    }
     // A mod chassis numbers the MC2X sheet its mod ships. A template that draws from another sheet (the deployment
     // slot) cannot serve that index, so take the cell from the mod's own sheet instead of a class silhouette (Omega drew Atlas).
     if (!icon && modOwned(query.dataRank)) {
         const std::string modSheet = "data/art/mc2x_mechicons.tga";
-        if (modSheet != sheet && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
+        if ((modSheet != sheet || subject.vehicle) && modOwned(LookupModPriority(modSheet.c_str()))) { icon = registry.find(legacyKey(modSheet, index)); pick.own = icon != nullptr; }
     }
     if (!icon) {
         if (const auto [position, inserted] = warned.insert("no-icon:" + query.stem); inserted && mc2_diag::tagRequested("ICON_REGISTRY"))
@@ -393,6 +434,9 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
         mc2::fmt::print_out("[ICON_REGISTRY] tiered mod HUD icon {} overrides the single-source icon\n", tiered);
     }
     const Icon* found = registry.lookupHud(pick.key, tiered, singleRank, tieredRank, key, LookupModPriority(sheet.c_str()));
+    // A stock chassis under a pack's replacement of the stock sheet: the stock sheet's own cell.
+    if (!found && !back && !modOwned(LookupModPriority(("data/objects/" + stem + ".csv").c_str())) && modOwned(LookupModPriority(canonical(sheet).c_str())))
+        found = registry.find(legacyKey("stock/" + canonical(sheet), index));
     // MC2X transport indices also name bay pictures; MCO supplies loose chassis pictures.
     if (!found && !back) {
         const std::string bay = "mech/" + stem;

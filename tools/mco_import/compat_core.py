@@ -275,7 +275,7 @@ def build(mc2x, mco, stock_pak, stock_buildings, out):
     extras = {f.tag: extra_files(f, core_files) for f in families}
     report["core_files"] = len(core_files)
     report["extra_files"] = {k: len(v) for k, v in extras.items()}
-    write_pack(out / CORE_ID, {"id": CORE_ID, "name": "MC2X/MCO Mechs and Models", "type": "dependency", "version": "1.0",
+    write_pack(out / CORE_ID, {"id": CORE_ID, "name": "MCO/MC2X Mechs", "type": "dependency", "version": "1.0",
                                "description": "Every MC2X and MCO mech, vehicle and model with one shared object table."}, core_files)
     (out / CORE_ID / "compat_core_report.json").write_text(json.dumps(report, indent=2) + "\n")
     for fam, pack_id, name in ((families[1], "mc2x-compat", "MC2X Campaign Rules"), (families[0], "mco-compat", "MCO Campaign Rules")):
