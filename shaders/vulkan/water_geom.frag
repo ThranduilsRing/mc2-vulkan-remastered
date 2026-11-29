@@ -856,8 +856,6 @@ void main(void)
         FragColor = vec4(1.0, 0.0, 1.0, 1.0); GBuffer1 = vec4(0.0); return;
     }
     if (kReflectionCoverage != 0) { FragColor = vec4(1.0); GBuffer1 = vec4(0.0); return; }
-    if (debugMode == 8) { FragColor = vec4(coastWeight, hasField ? 1.0 : 0.0, tent ? 1.0 : 0.0, 1.0); GBuffer1 = vec4(0.0); return; }
-    if (debugMode == 9) { FragColor = vec4(clamp(shoreDistance / 200.0, 0.0, 1.0), clamp(length(shoreGrad) * 10.0, 0.0, 1.0), clamp(footprint / 16.0, 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }
     // Option A: material-local response. Shore coverage/bands and reflection tracing stay independent.
     float reactivePixelWidth = max(length(shoreDx), length(shoreDy));
     vec3 reactive = (debugMode == 3 || F.debug.y > 0.5) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
