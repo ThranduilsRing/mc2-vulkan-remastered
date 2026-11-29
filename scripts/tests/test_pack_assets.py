@@ -50,3 +50,31 @@ def test_lossless_roundtrip_gray_png_named_tga_and_alias(tmp_path):
         assert pa.zread(z, other) == z.read(tiers[0])
         kind = [pa.read_ktx2_levels(z.read(n))[0] for n in z.namelist() if n.endswith(".ktx2")]
     assert set(kind) == {37}                                   # lossless RGBA8 only, never BCn
+
+
+def _served(z):
+    """Every logical name a pack serves: stored members plus mc2pak.aliases rows, '<name>.tga.ktx2' read as '<name>.tga'."""
+    names = [n for n in z.namelist() if not n.startswith("mc2pak.")]
+    if "mc2pak.aliases" in z.namelist():
+        names += [ln.split("\t")[0] for ln in z.read("mc2pak.aliases").decode().splitlines()]
+    return {n.lower()[:-5] if n.lower().endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2")) else n.lower() for n in names}
+
+
+def test_stock_rebuild_serves_every_source_name(tmp_path):
+    """The rebuilt stock pack serves every name the FST mirror did, its duplicate-content aliases included (they fell to the FSTs)."""
+    src = tmp_path / "inst"
+    (src / "paks").mkdir(parents=True)
+    rgba = np.random.default_rng(5).integers(0, 255, (8, 8, 4), dtype=np.uint8)
+    buf = io.BytesIO()
+    PIL.fromarray(rgba, "RGBA").save(buf, "TGA")
+    with zipfile.ZipFile(src / "paks/stock.mc2pak", "w") as z:
+        z.writestr("mc2pak.json", b'{"format":1,"sources":[{"name":"tgl.fst"}]}')
+        z.writestr("data/tgl/A.tga", buf.getvalue())
+        z.writestr("data/x.fit", b"FITini\n")
+        z.writestr("mc2pak.aliases", "data/tgl/b.tga\tdata/tgl/a.tga\ttgl.fst\ndata/y.fit\tdata/x.fit\ttgl.fst\n")
+    man = {"skipped": [], "converted": {}, "units": {}}
+    pa.build_stock(src, tmp_path / "out", man, 1)
+    with zipfile.ZipFile(src / "paks/stock.mc2pak") as a, zipfile.ZipFile(tmp_path / "out/paks/stock.mc2pak") as b:
+        assert _served(a) <= _served(b)
+        assert pa.zread(b, "data/tgl/b.tga.ktx2") == b.read("data/tgl/A.tga.ktx2")
+        assert pa.zread(b, "data/y.fit") == b"FITini\n"
