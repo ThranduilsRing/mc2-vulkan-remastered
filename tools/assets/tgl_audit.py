@@ -63,8 +63,9 @@ def render(rows):
             continue
         e = [x['err'] for x in r if x['err']]
         fm = Counter(f"vk{x['fmt']} {x['w']}x{x['h']} mips{x['mips']}" for x in r).most_common(4)
+        mean = f"{sum(x[0] for x in e) / len(e):.1f}" if e else "-"
         out.append(f"| {c} | {meaning[c]} | {len(r)} | {'; '.join(f'{k} x{n}' for k, n in fm)} | {sum(x['bytes'] for x in r)} | "
-                   f"{(sum(x[0] for x in e) / len(e)):.1f} | {max((x[0] for x in e), default='-')} | {sum(1 for x in e if x[0] == 0)} / {len(e)} |")
+                   f"{mean} | {max((x[0] for x in e), default='-')} | {sum(1 for x in e if x[0] == 0)} / {len(e)} |")
     return '\n'.join(out) + '\n'
 
 
