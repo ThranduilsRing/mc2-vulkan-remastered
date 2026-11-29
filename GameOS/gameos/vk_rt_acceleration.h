@@ -237,8 +237,8 @@ public:
         uint64_t offset = 0;
     };
     // A slice for a structure of `asSize` bytes; `wantedBytes` (the summed slice sizes still to place, this one included) sizes a new pool. False on an
-    // allocation failure (the caller falls back to a dedicated buffer).
-    bool allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t wantedBytes, std::string_view name, Slice& out);
+    // allocation failure (nullopt: the caller falls back to a dedicated buffer).
+    std::optional<Slice> allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t wantedBytes);
     void retireAll(VulkanContext& ctx);
     uint32_t poolCount() const noexcept { return pools_; }
     uint64_t poolBytes() const noexcept { return poolBytes_; }
