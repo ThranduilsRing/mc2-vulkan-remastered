@@ -2915,15 +2915,15 @@
    "owners": []
   },
   "UiDefs::GameOSPage": {
-   "delete": 3,
+   "delete": 5,
    "delete_array": 0,
    "files": {
     "gui/logisticsscreen.cpp": {
-     "delete": 3,
-     "new": 2
+     "delete": 5,
+     "new": 3
     }
    },
-   "new": 2,
+   "new": 3,
    "new_array": 0,
    "owners": [
     "LogisticsScreen"
