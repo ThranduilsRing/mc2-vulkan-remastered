@@ -657,10 +657,20 @@ void BattleMech::applyAppearancePush (void)
 		static_cast<Mech3DAppearance*>(appearance)->setVisualState(vs);
 	}
 
-	if (appearancePush.hasAlpha)
-		appearance->setAlphaValue(alphaValue);
-	if (appearancePush.sensorLevel >= 0)
-		appearance->setSensorLevel(appearancePush.sensorLevel);
+	if (getTeamId() != Team::home->getId())
+	{
+		// Fog of war draws the held contact, as renderView does. The tick's raw contact fade written here made the
+		// presentation update between tick and draw see a different alpha/sensor level than the draw: enemies flickered.
+		appearance->setAlphaValue(contactView.model ? 0xff : 0);
+		appearance->setSensorLevel(contactView.sensorLevel());
+	}
+	else
+	{
+		if (appearancePush.hasAlpha)
+			appearance->setAlphaValue(alphaValue);
+		if (appearancePush.sensorLevel >= 0)
+			appearance->setSensorLevel(appearancePush.sensorLevel);
+	}
 
 	// FORCE-ALL-VISIBLE-1: single chokepoint, after every contact branch and before the appearance is drawn. No-op unless
 	// MC2_FORCE_ALL_VISIBLE.
