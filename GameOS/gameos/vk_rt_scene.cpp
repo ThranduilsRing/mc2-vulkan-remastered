@@ -385,13 +385,15 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
             const uint32_t first = typeRowBase[r.typeId];
             uint32_t end = static_cast<uint32_t>(propRows.size());
             for (uint32_t base : typeRowBase) if (base > first && base < end) end = base;
-            bool materials = first < end;
+            bool materials = first < end, cutout = false;   // cutout: a row of the type keeps kMatCutout, so the type's BLAS has a NON-OPAQUE geometry
             for (uint32_t row = first; row < end; ++row) {
                 materials &= propRows[row].albedoLayer >= 0;
+                cutout |= (propRows[row].flags & kMatCutout) != 0;
             }
-            if (sunPropEligible(r.flags, materials)) mask |= kMaskSunProp;
-            else if ((r.flags & 4u) != 0) ++s.deadSway;
-            else ++s.deadUntextured;   // some packet has no albedo layer: opaque in the raster too (untextured samples vec4(1))
+            const bool eligible = sunPropEligible(r.flags, materials);
+            mask |= sunPropMask(eligible, cutout);
+            if (!eligible && (r.flags & 4u) != 0) ++s.deadSway;
+            else if (!eligible) ++s.deadUntextured;   // some packet has no albedo layer: opaque in the raster too (untextured samples vec4(1))
         } else if (r.key.kind == Kind::StaticProp) {
             ++s.deadNoRow;
         }
@@ -449,15 +451,18 @@ void logPublish(const State& s, std::string_view why, const BuildStats& st, doub
     // Byte ledger: every resident RT byte by kind. instance_bytes is the TLAS build input (64 per instance, uploaded per build, retired after it).
     // material_bytes: the material table + the uv-index buffer (resident with the TLAS).
     const uint64_t tlasBytes = s.tlas ? s.tlas.size() : 0, instanceBytes = static_cast<uint64_t>(s.tlasInstances) * kInstanceBytes;
-    uint32_t cutouts = 0, sunProps = 0;
-    for (const auto& instance : s.staticInst) sunProps += (instance.mask & kMaskSunProp) != 0 ? 1u : 0u;
+    uint32_t cutouts = 0, sunProps = 0, cutoutProps = 0;
+    for (const auto& instance : s.staticInst) {
+        sunProps += (instance.mask & (kMaskSunProp | kMaskCutout)) != 0 ? 1u : 0u;
+        cutoutProps += (instance.mask & kMaskCutout) != 0 ? 1u : 0u;
+    }
     for (const MaterialRow& r : s.propRows) cutouts += (r.flags & kMatCutout) ? 1u : 0u;
     MC2_EVENT(Vk, "VK_RT_SCENE", 1, "publish why={} tlas_instances={} terrain_tiles={} props={} prop_types={} dropped={} blas_bytes={} built_bytes={} "
          "tlas_bytes={} scratch_bytes={} instance_bytes={} material_bytes={} material_rows={} cutout_rows={} total_bytes={} blas_build_calls={} "
-         "batch_scratch_bytes={} build_ms={:.1f} sun_props={} dead_skipped={} dead_sway={} dead_untextured={} dead_norow={} cutout_tris_opaque={} cutout_tris_dropped={} cutout_tris_mixed={}",
+         "batch_scratch_bytes={} build_ms={:.1f} sun_props={} cutout_props={} dead_skipped={} dead_sway={} dead_untextured={} dead_norow={} cutout_tris_opaque={} cutout_tris_dropped={} cutout_tris_mixed={}",
          why, s.tlasInstances, s.terrainBlas.size(), s.tlasProps, types, s.dropped, blasBytes, st.builtBytes, tlasBytes,
          s.scratch.capacity(), instanceBytes, s.materialBytes, 1 + s.propRows.size() + s.terrainBlas.size(), cutouts,
-         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
+         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps, cutoutProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
 }
 
 bool terrainOccluder(const State& s, uint32_t id, uint32_t prim, float x, float y, float z);

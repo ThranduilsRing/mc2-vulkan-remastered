@@ -13,8 +13,8 @@ Inputs: `rt-accel-structure-research-1127.md` (what we build), `raster-frontier-
 ## 0. Ground rules for reading this catalogue
 
 **What exists today (facts from the repo):**
-- One consumer: `Consumer::SunShadows` (plus `SelfTest`). Inline `rayQueryEXT`, `TerminateOnFirstHit`, tMax 512, instance mask 0x06 (mover + sun-eligible static prop).
-- Static props: one BLAS per prop type, fast-trace, 257-476 instances. Cutout packets are NON-OPAQUE and run a shader alpha loop (`sunCutoutKeeps`).
+- One consumer: `Consumer::SunShadows` (plus `SelfTest`). Inline `rayQueryEXT`, `TerminateOnFirstHit`, tMax 512, instance mask 0x0E (mover 0x02 + opaque prop set 0x04 + alpha-cut set 0x08, `rt-alpha-set-1`).
+- Static props: one BLAS per prop type, fast-trace, 257-476 instances. Two disjoint instance-mask sets: every geometry OPAQUE (0x04) and the alpha-cut set (0x08: a type with NON-OPAQUE mixed triangles), the only one that returns candidates to the shader alpha loop (`sunCutoutKeeps`).
 - Mechs and vehicles: one refit BLAS per actor, refit every drawn frame, rebuild every 120 refits. Measured `RT.TLAS.Build` 0.089 ms + `RT.BLAS.Build` 0.019 ms.
 - NOT in the acceleration structure: trees (sway), terrain (tiles exist in code but `terrain_tiles=0`), water, vegetation cards, decals, overlays.
 - Mover material rows are untextured (no albedo), so movers answer visibility only, not shading. Hit shading needs material rows for movers.
