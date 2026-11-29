@@ -8,19 +8,30 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../mclib/campaign_mods.h"
+#include "../3rdparty/include/nlohmann/json.hpp"
+#include <filesystem>
+#include <fstream>
 
 mc2::economy::Profile LogisticsData::economyProfile() const
 {
-	// The mounted campaign mod and its add-on layers (MC2_MOD_DEPS): empty for the stock campaign, whatever add-ons it mounts.
-	static std::string cachedMod, cachedDeps;
+	// The mounted campaign mod and the dependencies its OWN mod.json declares: empty for the stock campaign, and a player-selected
+	// add-on (MC2_MOD_DEPS) never switches the economy on for a campaign that did not ask for it.
+	static std::string cachedMod;
 	static mc2::economy::Profile cached;
 	static bool have = false;
-	const std::string mod = PlayerFrontEnd::activeModId(), deps = PlayerFrontEnd::activeModDeps();
-	if ( !have || mod != cachedMod || deps != cachedDeps )
+	const std::string mod = PlayerFrontEnd::activeModId();
+	if ( !have || mod != cachedMod )
 	{
 		cachedMod = mod;
-		cachedDeps = deps;
-		cached = mc2::economy::profileFor( mod, mc2::mods::split( deps ) );
+		std::vector<std::string> deps;
+		if ( !mod.empty() )
+		{
+			std::ifstream manifest( std::filesystem::path( "mods" ) / mod / "mod.json" );
+			const auto json = nlohmann::json::parse( manifest, nullptr, false );
+			if ( json.is_object() && json.contains( "dependencies" ) && json["dependencies"].is_array() )
+				for ( const auto& dep : json["dependencies"] ) if ( dep.is_string() ) deps.push_back( dep.get<std::string>() );
+		}
+		cached = mc2::economy::profileFor( mod, deps );
 		have = true;
 	}
 	return cached;
@@ -79,12 +90,11 @@ long LogisticsData::sellResourcePoints()
 {
 	if ( !economyProfile().rpExchange )
 		return 0;
-	const long gained = static_cast<long>( mc2::economy::cbillsForRp( getResourcePoints() ) );
+	const long gained = static_cast<long>( rpLedger.sell( getResourcePoints() ) );
 	if ( gained <= 0 )
 		return 0;
-	setResourcePoints( 0 );
-	addCBills( static_cast<int>( gained ) );
-	if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] sold RP for {} C-Bills, balance {}", gained, getCBills());
+	setResourcePoints( 0 );   // ledger only; the campaign balance changes when the mission is won
+	if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] sold RP for {} C-Bills, pending {}", gained, rpLedger.pending);
 	return gained;
 }
 
@@ -93,11 +103,10 @@ long LogisticsData::buyResourcePoints()
 	if ( !economyProfile().rpExchange )
 		return 0;
 	std::int64_t rp = 0;
-	const std::int64_t spent = mc2::economy::buyChunk( getCBills(), rp );
+	const std::int64_t spent = rpLedger.buy( getCBills(), rp );
 	if ( rp <= 0 )
 		return 0;
-	decrementCBills( static_cast<int>( spent ) );
 	setResourcePoints( getResourcePoints() + static_cast<long>( rp ) );
-	if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] bought {} RP for {} C-Bills, balance {}", rp, spent, getCBills());
+	if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] bought {} RP for {} C-Bills, pending {}", rp, spent, rpLedger.pending);
 	return static_cast<long>( rp );
 }

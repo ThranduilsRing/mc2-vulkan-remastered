@@ -570,3 +570,16 @@ TEST_CASE("MPJoin/packet corpus rejects truncated tables offsets and oversized u
         }
     }
 }
+
+TEST_CASE("FitIniFile: a string whose opening quote ends its line has no leading line break")
+{
+    std::string text = "FITini\r\n[Block]\r\nst Body = \"\r\nfirst line\r\nsecond\"\r\nst Inline = \"one\r\ntwo\"\r\nFITend\r\n";
+    FitIniFile fit;
+    REQUIRE(fit.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+    REQUIRE(fit.seekBlock("Block") == NO_ERR);
+    char s[128] = {};
+    REQUIRE(fit.readIdString("Body", s, sizeof(s) - 1) == NO_ERR);
+    CHECK(s[0] == 'f');
+    REQUIRE(fit.readIdString("Inline", s, sizeof(s) - 1) == NO_ERR);
+    CHECK(s[0] == 'o');
+}

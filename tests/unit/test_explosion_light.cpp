@@ -4,11 +4,16 @@
 #include "../../code/missile_light_policy.h"
 using mc2::explosion_light::scale;
 
-TEST_CASE("missile light: every missile in a salvo lights the ground") {
-    for (int missiles = 0; missiles < 200; ++missiles)
-        CHECK(mc2::missileFlightLightAllowed(true, false));
+TEST_CASE("missile light: a missile lights the ground until it hits; non-missiles always do") {
+    // Full truth table (missile, hitTarget): a missile that hit hands its light to the impact flash.
+    CHECK(mc2::missileFlightLightAllowed(true, false));
     CHECK_FALSE(mc2::missileFlightLightAllowed(true, true));
+    CHECK(mc2::missileFlightLightAllowed(false, false));
     CHECK(mc2::missileFlightLightAllowed(false, true));
+    // No per-launcher cap: the verdict does not depend on how many missiles are already in the air.
+    int lit = 0;
+    for (int salvage = 0; salvage < 200; ++salvage) lit += mc2::missileFlightLightAllowed(true, salvage % 2 == 1) ? 1 : 0;
+    CHECK(lit == 100);
 }
 
 TEST_CASE("explosion light: class and geometry scale the pool without a white plateau") {

@@ -92,6 +92,8 @@ std::string modName(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].name;
 	const auto& a = addons()[i - kBuiltins];
 	if (a.id == kCompatCore) return "MC2X/MCO MECHS AND MODELS";
+	if (a.id == "mc2x-compat") return "MC2X MECHS AND MODELS";   // fallback rows when compat-core is not installed
+	if (a.id == "mco-compat") return "MCO MECHS AND MODELS";
 	if (a.id == "core_unlocks") return "RARE WEAPONS";
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
 	if (a.id == "sample_new_variant") return "ATLAS SAMPLER";
@@ -104,6 +106,7 @@ std::string modDescription(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].description;
 	const auto& a = addons()[i - kBuiltins];
 	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + compatCoreWarning();
+	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Adds the " + std::string(a.id == "mc2x-compat" ? "MC2X" : "MCO") + " mechs, vehicles and models to the stock campaign.";
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";

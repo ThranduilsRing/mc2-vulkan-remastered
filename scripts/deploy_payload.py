@@ -1004,6 +1004,39 @@ def magic_brain_payload(src_root, target):
     return items
 
 
+def compat_core_payload(src_root, target):
+    """mods/compat-core plus the split mc2x-compat / mco-compat extras (tools/mco_import/compat_core.py), built once from the
+    full MC2X/MCO packs and cached. Skipped with a log line when no source packs exist (bare test roots, an already-split mods dir)."""
+    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or r"A:/Games/mc2-opengl/mc2-win64-v0.4/mods")  # drive-path: ok owner install default, MC2_COMPAT_PACKS_DIR overrides
+    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or r"A:/Games/mc2-opengl/mc2-win64-v0.4"))  # drive-path: ok owner install default, MC2_COMPAT_STOCK overrides
+                  if (p / "art.fst").is_file() and (p / "data/objects/object2.pak").is_file()), None)
+    mc2x, mco = packs / "mc2x-compat", packs / "mco-compat"
+    tool = Path(src_root) / "tools/mco_import/compat_core.py"
+    if not tool.is_file() or not (mc2x / "data").is_dir() or not (mco / "data").is_dir() or stock is None:
+        log("[DEPLOY] compat-core skipped: no full mc2x-compat/mco-compat source packs or stock install")
+        return []
+    for pack in (mc2x, mco):
+        if "compat-core" in (json.loads((pack / "mod.json").read_text(encoding="utf-8")).get("dependencies") or []):
+            log("[DEPLOY] compat-core skipped: source packs are already split")
+            return []
+    out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
+    report = out / "compat-core" / "compat_core_report.json"
+    if not report.is_file() or report.stat().st_mtime < tool.stat().st_mtime:
+        out.mkdir(parents=True, exist_ok=True)
+        log(f"[DEPLOY] building compat-core -> {out}")
+        subprocess.run([sys.executable, str(tool), "build", "--mc2x", str(mc2x), "--mco", str(mco), "--stock", str(stock),
+                        "--out", str(out)], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    items = []
+    for mod in ("compat-core", "mc2x-compat", "mco-compat"):
+        for dirpath, _dirs, files in os.walk(out / mod):
+            for fn in sorted(files):
+                if fn == "compat_core_report.json": continue   # offline build report, not a runtime asset
+                sp = os.path.join(dirpath, fn)
+                items.append((sp, "mods/" + mod + "/" + os.path.relpath(sp, out / mod).replace(os.sep, "/"), "support"))
+    log(f"[DEPLOY] compat-core: {len(items)} files -> mods/compat-core, mc2x-compat, mco-compat")
+    return items
+
+
 FFMPEG_DLLS = [
     "avcodec-61.dll",
     "avformat-61.dll",
@@ -4044,6 +4077,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
                                   build64_root=args.build64_root, code_only=reuse,
                                   no_example_mods=getattr(args, "no_example_mods", False))
         items.extend(magic_brain_payload(src_root, target))
+        if not getattr(args, "no_example_mods", False):
+            items.extend(compat_core_payload(src_root, target))
     if exe_name != "mc2":
         with deploy_phase("viewer payload", 120):
             items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root))

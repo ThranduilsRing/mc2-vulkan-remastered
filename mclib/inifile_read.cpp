@@ -650,6 +650,12 @@ long FitIniFile::readIdString (std::string_view varName, char *result, unsigned 
 		long errorCode = copyString(result,equalSign,bufferSize);
 		if (errorCode != NO_ERR)
 			return(errorCode);
+		// A string whose opening quote ends its line starts on the next one: drop that one line break.
+		if (result[0] == '\n' || (result[0] == '\r' && result[1] == '\n'))
+		{
+			const size_t skip = result[0] == '\r' ? 2 : 1;
+			memmove(result, result + skip, strlen(result + skip) + 1);
+		}
 	}
 	else
 	{
