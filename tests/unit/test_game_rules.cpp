@@ -549,6 +549,37 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     fs::remove_all(root);
 }
 
+TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {
+    namespace fs = std::filesystem;
+    const fs::path root = "game_rules_mod_overlap_fixture";
+    // Real v0.4 overlap: mc2x-compat and magic-ballistic-weapons both ship these two object tables.
+    const auto put = [&](const char* id, const char* type, const char* file) {
+        fs::create_directories(root / id / "data/objects");
+        std::ofstream(root / id / "mod.json") << "{\"id\":\"" << id << "\",\"type\":\"" << type << "\"}";
+        std::ofstream(root / id / "data/objects" / file) << id;
+    };
+    for (const char* f : {"compbas.csv", "effects.csv"}) {
+        put("mc2x-compat", "dependency", f);
+        put("mco-compat", "dependency", f);
+        put("magic-ballistic-weapons", "assets", f);
+        put("other-weapons", "assets", f);
+    }
+    const auto addons = mc2::mods::catalogue(root);
+    REQUIRE(addons.size() == 4);
+    const auto& magic = addons[0];
+    const auto& mc2x = addons[1];
+    REQUIRE(magic.id == "magic-ballistic-weapons");
+    REQUIRE(mc2x.id == "mc2x-compat");
+    CHECK(mc2::mods::conflict(magic, addons, "mc2x-compat").empty());
+    CHECK(mc2::mods::conflict(mc2x, addons, "magic-ballistic-weapons").empty());
+    // The add-on mounts ahead of the base whatever order the player ticked them in.
+    CHECK(mc2::mods::dependencies("", "mc2x-compat,magic-ballistic-weapons", addons) == "magic-ballistic-weapons,mc2x-compat");
+    // Real conflicts stay blocked: two add-ons, two compat bases.
+    CHECK_FALSE(mc2::mods::conflict(magic, addons, "other-weapons").empty());
+    CHECK_FALSE(mc2::mods::conflict(mc2x, addons, "mco-compat").empty());
+    fs::remove_all(root);
+}
+
 TEST_CASE("game rules: GameRules{} is the frozen legacy stock baseline (change a value only with a save migration)") {
     const GameRules g;
     CHECK(g.mods.empty());

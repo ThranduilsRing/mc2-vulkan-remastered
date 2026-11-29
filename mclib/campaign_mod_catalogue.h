@@ -52,7 +52,7 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
                    key.starts_with("data/defs/units/") || key.starts_with("data/pilots/") || key.starts_with("data/purchase/");
         });
         if (!gameplay) continue;
-        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end())});
+        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency"});
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     return out;
