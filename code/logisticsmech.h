@@ -75,6 +75,7 @@ class LogisticsMech
 		bool			isClanMech() const { return pVariant && pVariant->getHouseID() >= 4; }
 
 		LogisticsVariant* getVariant() { return pVariant; }
+		const LogisticsVariant* getVariant() const { return pVariant; }
 
 	
 

@@ -270,7 +270,7 @@ void MechPurchaseScreen::render( int xOffset, int yOffset )
 
 //-------------------------------------------------------------------------------------------------
 
-bool MechPurchaseScreen::matchesCategory( LogisticsMech* pMech ) const
+bool MechPurchaseScreen::matchesCategory( const LogisticsMech* pMech ) const
 {
 	return mc2purchase::matchesCategory( purchaseCategory, pMech->getVariant()->getChassis()->isVehicle(), pMech->getMaxWeight() );
 }
@@ -595,7 +595,7 @@ bool MechPurchaseScreen::selectFirstBuyableMech()
 		if (!group.open) continue;
 		for (const auto i : mc2purchase::validItems(group, purchaseMechs.size()))
 		{
-			if (LogisticsData::instance->canPurchaseMech(purchaseMechs[i]->getVariant()))
+			if (matchesCategory(purchaseMechs[i].get()) && LogisticsData::instance->canPurchaseMech(purchaseMechs[i]->getVariant()))
 			{
 				purchaseSelection = purchaseMechs[i].get();
 				return true;
@@ -637,9 +637,16 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 				purchaseCategory = cat;
 				fillStorageList();
 				inventoryListBox.SelectItem(inventoryListBox.GetItemCount() ? 0 : -1);
+				if (purchaseSelection && !matchesCategory(purchaseSelection)) { purchaseSelection = nullptr; setMech(nullptr); }	// no hidden pick for F8
 			}
 			if (active) ImGui::PopStyleColor();
 		}
+		// The rows a group shows: its valid items in the active category (F7 cycles them, the header counts them).
+		const auto shown = [&](const mc2purchase::Group& group) {
+			auto items = mc2purchase::validItems(group, purchaseMechs.size());
+			std::erase_if(items, [&](std::size_t i) { return !matchesCategory(purchaseMechs[i].get()); });
+			return items;
+		};
 		// F6 source / Space open-close / F7 next mech / F8 buy: keyboard-only, no on-screen hint.
 		const auto* keys = input::getKeyboardInfo();
 		if (!purchaseGroups.empty()) {
@@ -648,7 +655,7 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			if (keys->last_state_[SDL_SCANCODE_SPACE] == static_cast<int>(input::KS_PRESSED))
 				purchaseGroups[purchaseKeyboardGroup].open = !purchaseGroups[purchaseKeyboardGroup].open;
 			auto& group = purchaseGroups[purchaseKeyboardGroup];
-			const auto valid = mc2purchase::validItems(group, purchaseMechs.size());
+			const auto valid = shown(group);
 			if (keys->last_state_[SDL_SCANCODE_F7] == static_cast<int>(input::KS_PRESSED) && !valid.empty()) {
 				auto selected = std::find_if(valid.begin(), valid.end(), [&](auto i) { return purchaseMechs[i].get() == purchaseSelection; });
 				if (selected == valid.end() || ++selected == valid.end()) selected = valid.begin();
@@ -656,7 +663,7 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 				purchaseSelection = purchaseMechs[*selected].get();
 				inventoryListBox.SelectItem(-1); setMech(purchaseSelection);
 			}
-			if (keys->last_state_[SDL_SCANCODE_F8] == static_cast<int>(input::KS_PRESSED) && purchaseSelection)
+			if (keys->last_state_[SDL_SCANCODE_F8] == static_cast<int>(input::KS_PRESSED) && purchaseSelection && matchesCategory(purchaseSelection))
 				addMech(purchaseSelection);
 		}
 		for (std::size_t g = 0; g < purchaseGroups.size(); ++g)
@@ -665,15 +672,14 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			ImGui::PushID(group.source.c_str());
 			ImGui::PushID(group.vehicle ? 1 : 0);
 			ImGui::SetNextItemOpen(group.open, ImGuiCond_Always);
-			const std::string title = std::format("{}{} ({})", g == purchaseKeyboardGroup ? "> " : "", purchaseGroupNames[g], group.items.size());
+			const std::string title = std::format("{}{} ({})", g == purchaseKeyboardGroup ? "> " : "", purchaseGroupNames[g], shown(group).size());
 			group.open = ImGui::CollapsingHeader(title.c_str());
 			if (!group.open && purchaseSelection)
 				for (const auto i : mc2purchase::validItems(group, purchaseMechs.size()))
 					if (purchaseSelection == purchaseMechs[i].get()) { purchaseSelection = nullptr; setMech(nullptr); }
-			if (group.open) for (const auto i : mc2purchase::validItems(group, purchaseMechs.size()))
+			if (group.open) for (const auto i : shown(group))
 			{
 				auto* mech = purchaseMechs[i].get();
-				if (!matchesCategory(mech)) continue;
 				ImGui::PushID(static_cast<int>(i));
 				const bool buyable = LogisticsData::instance->canPurchaseMech(mech->getVariant()).has_value();
 				// The row carries the chassis icon the legacy list drew; the label sits right of it.
