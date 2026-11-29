@@ -27,7 +27,9 @@ void mc2PrewarmMissionPipelines();
 
 namespace mc2vk::infra {
 void init(VkDevice device, VkPhysicalDevice physical, uint32_t extCacheKey);   // extCacheKey: the tier key in effect (0 = none), part of the pipeline cache file name
-void materialSampler(VkSamplerCreateInfo& info);
+// The texture class whose player anisotropy option (Options > Graphics > ADVANCED) a material sampler follows; None keeps it isotropic.
+enum class SamplerClass : uint8_t { None, Terrain, Props, Mechs };
+void materialSampler(VkSamplerCreateInfo& info, SamplerClass cls = SamplerClass::None);
 bool materialBiasStale(float usedBias);   // the sampler was built at usedBias; the effective resolve state has since changed
 void materialBiasTick();                  // once per present frame: logs [VK_PRESENT] material_mip_bias on every change
 void shutdown();

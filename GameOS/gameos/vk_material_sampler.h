@@ -7,7 +7,7 @@
 
 namespace mc2vk::infra {
 // Build a trilinear material sampler at the current effective bias (recorded in usedBias).
-bool makeMaterialSampler(VkDevice device, OwnedSampler& samp, VkSamplerAddressMode address, float& usedBias);
+bool makeMaterialSampler(VkDevice device, OwnedSampler& samp, VkSamplerAddressMode address, float& usedBias, SamplerClass cls = SamplerClass::None);
 struct SamplerRebuild { OwnedSampler* samp; std::function<bool()> make; };
 // When the effective resolve state changed since usedBias: retire each live sampler (freed after its in-flight frames) and rebuild it.
 // True = rebuilt, the owner rewrites its descriptor sets.

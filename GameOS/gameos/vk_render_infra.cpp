@@ -69,16 +69,41 @@ float effectiveMipBias(bool& provider) {
     const RenderCore::IUpscalerProvider* up =
         (scale == 1.0f && mc2::options::current().temporalAA()) ? RenderCore::effectiveUpscaler() : nullptr;
     provider = up != nullptr;
-    return up ? up->mipLodBias(scale) : RenderCore::temporal::mipBias(scale, false);
+    const auto& o = mc2::options::current();
+    // Owners rebuild only when this value changes, so the per-class anisotropy levels ride in it as a sub-1/64 mip offset
+    // (invisible), next to the player's own mip bias.
+    const float filterKey = static_cast<float>(o.texAnisoTerrain * 25 + o.texAnisoProps * 5 + o.texAnisoMechs) / 8192.0f;
+    return (up ? up->mipLodBias(scale) : RenderCore::temporal::mipBias(scale, false)) + o.texMipBias + filterKey;
+}
+int anisoLevel(SamplerClass cls) {
+    const auto& o = mc2::options::current();
+    switch (cls) {
+    case SamplerClass::Terrain: return o.texAnisoTerrain;
+    case SamplerClass::Props: return o.texAnisoProps;
+    case SamplerClass::Mechs: return o.texAnisoMechs;
+    default: return 0;
+    }
 }
 }  // namespace
-void materialSampler(VkSamplerCreateInfo& info) { bool provider; info.mipLodBias = effectiveMipBias(provider); }
+void materialSampler(VkSamplerCreateInfo& info, SamplerClass cls) {
+    bool provider; info.mipLodBias = effectiveMipBias(provider);
+    if (cls == SamplerClass::None) return;   // the owner sets its own filtering
+    const int level = std::clamp(anisoLevel(cls), 0, 4);
+    auto& ctx = getOrCreateEngineVulkanContext();
+    info.anisotropyEnable = VK_FALSE; info.maxAnisotropy = 1.0f;
+    if (level > 0 && ctx.featureEnabled("samplerAnisotropy")) {
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(ctx.physicalDevice(), &props);
+        info.anisotropyEnable = VK_TRUE;
+        info.maxAnisotropy = std::min(static_cast<float>(1 << level), props.limits.maxSamplerAnisotropy);
+    }
+}
 // Samplers bake the bias at creation: an owner whose sampler was built at `used` rebuilds it (retire the old one, rewrite its sets)
 // when the effective resolve state has since changed.
 bool materialBiasStale(float used) { bool provider; return used != effectiveMipBias(provider); }
-bool makeMaterialSampler(VkDevice device, OwnedSampler& samp, VkSamplerAddressMode address, float& usedBias) {
+bool makeMaterialSampler(VkDevice device, OwnedSampler& samp, VkSamplerAddressMode address, float& usedBias, SamplerClass cls) {
     VkSamplerCreateInfo sci{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
-    materialSampler(sci);
+    materialSampler(sci, cls);
     usedBias = sci.mipLodBias;
     sci.magFilter = sci.minFilter = VK_FILTER_LINEAR;
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;

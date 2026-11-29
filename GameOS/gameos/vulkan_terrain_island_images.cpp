@@ -124,7 +124,7 @@ bool create_colormap_sampler(TerrainIsland* s) {
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;   // the macro colour has a chain; weights/others are single-level and read LOD 0
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE; // GL_CLAMP_TO_EDGE
     sci.maxLod = VK_LOD_CLAMP_NONE;
-    mc2vk::infra::materialSampler(sci);
+    mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Terrain);
     s->sampBias = sci.mipLodBias;
     return mc2vk::create(s->colormapSamp, s->device, [&](auto* h) { return vkCreateSampler(s->device, &sci, nullptr, h); });
 }
@@ -323,7 +323,7 @@ bool create_cement_sampler(TerrainIsland* s) {
     if (s->cementSamp) return true;
     VkSamplerCreateInfo sci{};
     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    mc2vk::infra::materialSampler(sci);
+    mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Terrain);
     s->sampBias = sci.mipLodBias;
     sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;   // GL_LINEAR
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
@@ -333,10 +333,6 @@ bool create_cement_sampler(TerrainIsland* s) {
     // CLAMP_TO_EDGE equals the old half-texel inset at lod 0.
     sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     sci.maxLod = VK_LOD_CLAMP_NONE;
-    VkPhysicalDeviceProperties props{};
-    vkGetPhysicalDeviceProperties(s->phys, &props);
-    sci.anisotropyEnable = mc2vk::profile::featureEnabled(mc2vk::getOrCreateEngineVulkanContext().profile(), "samplerAnisotropy") ? VK_TRUE : VK_FALSE;
-    sci.maxAnisotropy = std::min(16.0f, props.limits.maxSamplerAnisotropy);
     return mc2vk::create(s->cementSamp, s->device, [&](auto* h) { return vkCreateSampler(s->device, &sci, nullptr, h); });
 }
 
@@ -549,7 +545,7 @@ bool create_matnormal_sampler(TerrainIsland* s) {
     if (s->matNormalSamp) return true;
     VkSamplerCreateInfo sci{};
     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    mc2vk::infra::materialSampler(sci);
+    mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Terrain);
     s->sampBias = sci.mipLodBias;
     sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;   // GL_LINEAR (mag)
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
@@ -804,7 +800,7 @@ bool create_concrete_detail_sampler(TerrainIsland* s) {
     if (s->concreteDetailSamp) return true;
     VkSamplerCreateInfo sci{};
     sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    mc2vk::infra::materialSampler(sci);
+    mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Terrain);
     s->sampBias = sci.mipLodBias;
     sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
     sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;

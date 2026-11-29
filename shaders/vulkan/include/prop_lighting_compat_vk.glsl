@@ -7,7 +7,7 @@ vec3 propAddWindowEmission(vec3 encodedColor, vec3 emission) {
     return propEncodeColor(propDecodeColor(encodedColor) + emission);
 }
 // Reuse the legacy path's pool walk when blending authored coverage.
-vec3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, vec3 poolLight) {
+vec3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, vec3 poolLight, float kernelVar) {
     if ((vMaterialFlags & 2u) != 0u)
         return propEncodeColor(s.emission) + vHighlight.rgb * vHighlight.a;   // window emission already carries the albedo
     // Night response shared by every static (fences, pads, buildings): only the pale albedos roll off, so pale cutout fences
@@ -48,7 +48,7 @@ vec3 propAuthoredColor(SurfaceMaterial s, bool alphaTest, bool authoredOrm, vec3
         if (dot(H,H) > 1e-8) {
             H = normalize(H);
             float nh = max(dot(s.normal,H),0.0), nv = max(dot(s.normal,V),0.0);
-            float a2 = pow(s.roughness,4.0);
+            float a2 = min(pow(s.roughness,4.0) + min(2.0*kernelVar,0.18), 1.0);   // specular AA: Kaplanyan-Hoffman roughness floor, saturated
             float d = nh*nh*(a2-1.0)+1.0;
             float D = a2 / max(3.14159265*d*d,1e-5);
             float k = (s.roughness+1.0)*(s.roughness+1.0)/8.0;

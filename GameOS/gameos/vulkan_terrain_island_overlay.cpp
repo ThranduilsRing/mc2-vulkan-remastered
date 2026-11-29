@@ -175,7 +175,7 @@ bool ovl_init(TerrainIsland* s, OvlState* o, int w, int h) {
         sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         sci.minLod = 0.0f; sci.maxLod = 16.0f;
-        mc2vk::infra::materialSampler(sci);
+        mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Terrain);
         o->sampBias = sci.mipLodBias;
         if (!mc2vk::create(o->samp, s->device, [&](auto* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) return false;
         VkDescriptorSetLayoutBinding b{};
@@ -462,7 +462,7 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
         sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
         sci.minLod = 0.0f; sci.maxLod = 16.0f;
-        mc2vk::infra::materialSampler(sci);
+        mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Terrain);
         mc2vk::OwnedSampler fresh;
         if (mc2vk::create(fresh, s->device, [&](auto* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) {
             rctx.retire(std::move(o->samp));
