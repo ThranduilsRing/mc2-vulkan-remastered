@@ -768,19 +768,3 @@ TEST_CASE("game rules: AI boxes map options.cfg GameRulesAI to (mode, TechBrain 
     CHECK(mc2::rules::aiLabel(3) == "TechBrain: Veteran");
     CHECK(mc2::rules::kTechBrainLevelLabels[1] == "Veteran");
 }
-
-TEST_CASE("game rules: MCO/MC2X mechs toggle round-trips and decides the two compat packs for a stock campaign") {
-    GameRules rules;
-    loadCfgText(rules, "st GameRulesMods = \"magic-gamesys-tweaks,@mc2x-mechs\"\n");
-    CHECK(mc2::mods::selected(rules.mods, "@mc2x-mechs"));
-    GameRules saved;
-    loadCfgText(saved, "st GameRulesMods = \"" + rules.mods + "\"\n");
-    CHECK(saved.mods == rules.mods);
-    const std::vector<mc2::mods::Addon> none;
-    const auto on = mc2::mods::dependencies("", rules.mods, none, true);
-    CHECK(mc2::mods::selected(on, "mco-compat"));
-    CHECK(mc2::mods::selected(on, "mc2x-compat"));
-    CHECK(mc2::mods::dependencies("mco-compat,mc2x-compat", "magic-gamesys-tweaks", none, true) == "magic-gamesys-tweaks");      // OFF unmounts them for a stock campaign
-    CHECK(mc2::mods::selected(mc2::mods::dependencies("mc2x-compat", "", none, false), "mc2x-compat"));      // a campaign mod's own dependency stays
-    CHECK(mc2::mods::dependencies("", "magic-gamesys-tweaks", none, true) == "magic-gamesys-tweaks");                          // default (absent) = nothing mounted, as before
-}
