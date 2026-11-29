@@ -607,7 +607,7 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 
 		unsigned long c1, c2, c3;
 		tmp->getColors(c1, c2, c3);
-		tmp->appearance()->resetPaintScheme(c1, c2, c3);
+		tmp->setColors(c1, c2, c3);   // the game's paint order: (highlight1, highlight2, base)
 	}
 	
 	int cellRow = 0;
@@ -630,6 +630,12 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 	info->appearance()->setInView( true );
 	info->appearance()->rotation = rotation;
 	info->appearance()->teamId = isAlignable( info->id ) ? alignment : EDITOR_TEAMNONE;
+	if (auto* unit = dynamic_cast<Unit*>(info))
+	{
+		unsigned long c1, c2, c3;   // repaint now the team is known (player units take the player scheme)
+		unit->getColors(c1, c2, c3);
+		unit->setColors(c1, c2, c3);
+	}
 	if ( scale != 1.0 )
 		info->appearance()->scale( scale );
 
