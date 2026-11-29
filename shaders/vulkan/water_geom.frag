@@ -26,9 +26,9 @@ layout(early_fragment_tests) in;
 layout(constant_id = 11) const int kReflectionCoverage = 0;
 layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
-// White shore foam (waterline, swash, breakers, wash) is off (owner 11-28); twin of kShoreFoam in gos_postprocess.h.
-// Open-water whitecaps and actor wakes are not shore foam and stay.
-const bool kShoreFoam = false;
+// Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
+// Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
+const float kSwashScale = 100.0;
 #define PREC highp
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
@@ -643,12 +643,6 @@ void main(void)
                       * smoothstep(0.04, 0.08, length(shoreGrad));
     float swashPhase = time * 1.05 + dot(WorldPos.xy, vec2(0.003, 0.002));
     float swashFront = 18.0 + 14.0 * sin(swashPhase);
-    // Positive phase velocity moves each broken crest toward decreasing shore distance.
-    // Owner 11-27: the crests read as contour lines. Domain-warp the distance phase with low-frequency noise, break the
-    // amplitude into patches and fade it out with depth, so no ridge follows the coast for more than a short run.
-    float shoreWarp = 70.0 * (vnoise(WorldPos.xy / 130.0 + 5.3) - 0.5) + 40.0 * (vnoise(WorldPos.xy / 47.0 + 9.1) - 0.5);
-    float warpedShoreDistance = shoreDistance + shoreWarp * smoothstep(8.0, 40.0, shoreDistance);
-    float breakerPhase = warpedShoreDistance * (6.2831853 / 145.0) + swashPhase;
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
     float rippleCrest = 0.0;
@@ -774,7 +768,8 @@ void main(void)
     float nearShore = (1.0 - smoothstep(36.0, 100.0, shoreDistance)) * shelfFade;
     float foam = 1.0 - smoothstep(2.0, 6.0 + foamAA, abs(shoreDistance - washReach));
     float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * 0.10;
-    float foamMix = kShoreFoam ? (foam * 0.42 * foamBreakup + wash) * nearShore : 0.0;
+    float foamMix = 0.0;
+    vec3  swashFoamCol = vec3(0.72, 0.80, 0.78);
     if (shorelineLook > 0) {
         foamMix = 0.0;
         shoreRipple = 0.0;
@@ -784,34 +779,60 @@ void main(void)
         vec2 foamDx = dFdx(q), foamDy = dFdy(q);
         // Coastal look: the shelf-edge break sits where the turquoise turns blue, often beyond the coast band.
         float shelfBreak = shorelineLook == 1 ? 17.0 + 7.0 * vnoise(WorldPos.xy / 700.0) : 0.0;
-        if (kShoreFoam && (coastWeight > 0.0 || abs(shoreDepth - shelfBreak) < 6.0)) {
-            vec4 foamTex = textureGrad(u_shoreFoam, fract(q), foamDx, foamDy);
-            float lace = textureGrad(u_shoreFoam, fract(q*2.31+0.37), foamDx*2.31, foamDy*2.31).r;
-            float brokenPhase = breakerPhase + (lace - 0.5) * 2.4;
-            float crest = smoothstep(0.15, 0.92, sin(brokenPhase));
-            if (shorelineLook == 2) crest = max(crest, foldingFoam);
-            // A long-lived tail behind each breaker collects in shallow pockets, then dissipates.
-            float age = fract((brokenPhase - 1.5707963) / 6.2831853);
-            float retention = sin(3.14159265 * age) * exp(-age * 3.8) * 2.5
-                            * (1.0 - smoothstep(8.0, 55.0, shoreDistance));
-            float contact = (1.0 - smoothstep(6.0, 26.0 + foamAA, shoreDistance))
-                          * (0.35 + 0.25 * sin(swashPhase - 0.8));
-            float holes = smoothstep(0.10, 0.64, foamTex.r * 0.72 + lace * 0.28);
-            foamMix = clamp((crest * 0.95 + retention * 0.65 + contact) * holes * max(coastWeight, smoothstep(0.03, 0.07, length(shoreGrad)) * step(abs(shoreDepth - shelfBreak), 6.0)), 0.0, 0.94);
-            if (shorelineLook == 1) {
-                // Coastal look (owner refs): sparse, thin foam. A bright lacy line at the waterline, and breakers only on
-                // the shelf edge offshore, in alongshore sections and wave sets, never a ring around every shore.
-                // Close up (refs 5/6) the line widens into a swash band whose ragged edge the lace texture cuts.
-                float swashW = mix(5.0, 34.0, 1.0 - smoothstep(1.5, 6.0, footprint)) * (0.8 + 0.2 * sin(swashPhase));
-                float edge = (1.0 - smoothstep(0.5 * swashW, swashW + foamAA, shoreDistance + (lace - 0.5) * 0.9 * swashW))
-                           * (0.6 + 0.4 * smoothstep(0.25, 0.7, 0.5 + 0.5 * sin(shoreDistance * 0.6 - time * 1.5 + lace * 3.0)));
-                // Advect the swash coverage with the foam and pulse it with each arriving wave.
-                float swashCoverage = (0.5 + 0.8 * vnoise(q)) * (0.65 + 0.35 * sin(swashPhase));
-                // Continuous waterline: a thin unbroken ribbon (width wobbled only by the lace) so every shore reads as one line;
-                // the swash band above carries the breakup.
-                float waterline = (1.0 - smoothstep(1.2, 3.8 + foamAA, shoreDistance + (lace - 0.5) * 1.6)) * (0.55 + 0.2 * vnoise(q * 3.0)) * coastWeight;
-                foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) , 0.0, 0.94);
+        if (coastWeight > 0.0) {
+            // glsl-studies 08 swash: the study's shore frame is (along-shore p.x, distance d behind the moving wet front).
+            const float S = kSwashScale;
+            vec2  tang = vec2(-beachward.y, beachward.x);
+            vec2  p = WorldPos.xy / S;
+            float along = dot(p, tang), across = dot(p, beachward);
+            float tS = time + 4.25;
+            float phase = 0.84 * tS + 0.13 * sin(2.6 * along);
+            float excursion = -0.34 * cos(phase) - 0.085 * cos(2.0 * phase + 0.35);
+            // The water mesh ends at the mean shoreline: bias the run-up so the front stays on the water side of it.
+            float d = shoreDistance / S - (excursion + 0.34) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
+            float dpx = foamAA / S;
+            vec2  flow = vec2(along, d) + 0.076 * vec2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
+            float cluster = gs_terrain(vec2(7.0, 19.0) * flow + vec2(0.07 * tS, 0.0));
+            float cells = gs_bubbleWalls(flow * vec2(20.0, 31.0) + 1.8 * gs_terrain(18.0 * flow));
+            float fineKeep = 1.0 - smoothstep(0.35, 0.9, dpx * 69.0);
+            float fine = fineKeep > 0.0 ? gs_bubbleWalls(flow * 69.0 + 0.7 * tS) : 1.0;
+            float lip = exp(-abs(d - 0.024) / 0.055);
+            float foamArea = exp(-4.0 * abs(d - 0.15)) * smoothstep(0.34, 0.67, cluster);
+            float thickness = 0.039 + 0.24 * foamArea + 0.39 * lip;
+            float sw = (1.0 - smoothstep(thickness, thickness + 0.12 + 31.0 * dpx, cells)) * (0.90 * lip + 0.82 * foamArea);
+            sw += 0.41 * foamArea * (1.0 - smoothstep(0.07, 0.19, fine)) * fineKeep;
+            sw += 0.40 * lip * smoothstep(0.33, 0.66, gs_terrain(87.0 * p - 0.4 * tS));
+            float retreat = smoothstep(-0.13, 0.36, sin(phase));
+            sw *= 1.0 - 0.13 * retreat * (1.0 - foamArea);
+            float aa = max(0.002, 1.5 * dpx);
+            float front = smoothstep(-aa, aa, d);
+            sw = clamp(sw, 0.0, 1.0) * front;
+            shore *= mix(1.0, front, coastWeight);   // the retreating film uncovers the bed
+            vec3 swashCol = mix(vec3(0.69, 0.80, 0.76), vec3(0.98, 0.97, 0.89), 0.33 + 0.6 * gs_terrain(70.0 * p));
+            // glsl-studies 13 shore break: a breaker line runs in toward the swash front per alongshore section; the
+            // crest/lip/toe shaping, bubble froth and colours are the study's.
+            float bph = fract(0.11 * tS + 0.37 * gs_noise2(vec2(along * 1.3, 0.0)));
+            float x = (0.55 + 1.6 * (1.0 - bph)) - d;
+            float hh = sin(3.14159265 * bph) * exp(-1.8 * max(x, 0.0));
+            float plunge = 0.5 + 0.5 * sin(0.95 * tS - 0.39 * along * S * 0.1);
+            float breakZone = smoothstep(0.2, 0.45, d) * (1.0 - smoothstep(1.6, 2.4, d)) * sin(3.14159265 * bph);
+            float brk = 0.0;
+            vec3  brkCol = swashCol;
+            if (breakZone > 0.0) {
+                float crestBand = smoothstep(0.49, 0.83, hh * 1.25) * smoothstep(-0.76, -0.09, x);
+                float lipB = smoothstep(0.34, 0.61, x) * (1.0 - smoothstep(0.79, 1.03, x)) * (0.72 + 0.28 * gs_terrain(p * 90.0 + vec2(0.2 * tS, -0.6 * tS)));
+                float toe = smoothstep(0.05, 0.77, x) * exp(-0.68 * abs(x - 0.95));
+                vec2  froth = vec2(along * 0.78 + x * 0.57, x * 0.45) + 0.085 * vec2(gs_terrain(p * 70.0 + tS * 0.30), gs_terrain(p * 90.0 - 0.27 * tS));
+                float clusters = gs_terrain(7.0 * froth + vec2(0.57 * tS, -0.68 * tS));
+                float bubbles = gs_terrain(41.0 * froth + 1.9 * clusters + vec2(0.38 * tS, -0.47 * tS));
+                float fb = clamp(1.18 * crestBand + 0.96 * lipB + toe * (0.20 + 0.95 * plunge), 0.0, 1.0);
+                brk = smoothstep(0.18, 0.78, fb * 0.89 + 0.55 * clusters + 0.44 * bubbles - 0.40) * breakZone;
+                brkCol = mix(vec3(0.59, 0.71, 0.67), vec3(0.99, 0.98, 0.88), 0.20 + 0.74 * bubbles);
             }
+            float foamAll = max(sw, brk);
+            foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight;
+            swashFoamCol = mix(swashCol, brkCol, brk / max(foamAll, 1e-4));
+            col *= 1.0 - 0.11 * smoothstep(0.13, 0.49, foamAll) * (1.0 - smoothstep(0.56, 0.91, foamAll)) * coastWeight;
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
             float cap = textureGrad(u_shoreFoam, fract(q * 3.1), foamDx * 3.1, foamDy * 3.1).r;
@@ -821,8 +842,8 @@ void main(void)
     }
     vec3 foamLight = max(vertexLightRGB, vec3(SKY_AMBIENT * nightSky));
     col *= 1.0 + shoreRipple * nearShore;
-    if (shorelineLook == 0) col = mix(col, vec3(0.72, 0.80, 0.78) * foamLight, foamMix);
-    col = mix(col, vec3(0.72, 0.80, 0.78) * foamLight, reactive.z);
+    if (shorelineLook == 0) col = mix(col, swashFoamCol * foamLight, foamMix);
+    col = mix(col, vec3(0.83, 0.91, 0.84) * foamLight, reactive.z);   // Kelvin wake foam colour (glsl-studies 07)
     // Static shadow on the light the surface scatters and glints (the reflected sky is untouched), with the receivers' 0.4 floor.
     // sunVis carries the same shadows (no floor) to the sun specular.
     float sunVis = 1.0;
@@ -951,7 +972,7 @@ void main(void)
         // Foam covers the prelit seabed: match its mission lighting at night.
         // Leave the daytime arithmetic unchanged.
         if (coastNight > 0.0) foamLight *= uEnv.sceneLight.x * uEnv.sceneLight.yzw;
-        vec3 premul = (col * shore * (1.0 - foamA) + mix(vec3(0.86, 0.90, 0.88), vec3(0.62, 0.66, 0.70), coastNight) * foamLight * foamA);
+        vec3 premul = (col * shore * (1.0 - foamA) + mix(swashFoamCol, vec3(0.62, 0.66, 0.70), coastNight) * foamLight * foamA);
         if (F.f8.x != 0.0 && F.f8.z > 0.0) {
             float hz = clamp(edgeHazeAmount(WorldPos.xy, F.f8.z) * F.f8.y, 0.0, 1.0);
             premul *= 1.0 - hz; wa *= 1.0 - hz;
@@ -972,7 +993,7 @@ void main(void)
         waterA = mix(waterA, shore * WATER_MAX_ALPHA * clearVeil, coastWeight);
         // Surface foam covers reflection and remains visible where the water column is clear.
         float foamA = foamMix * shore;
-        col = (col * waterA * (1.0 - foamA) + vec3(0.78, 0.84, 0.80) * foamLight * foamA)
+        col = (col * waterA * (1.0 - foamA) + swashFoamCol * foamLight * foamA)
             / max(waterA * (1.0 - foamA) + foamA, 1e-5);
         waterA = waterA * (1.0 - foamA) + foamA;
     }

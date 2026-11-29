@@ -18,6 +18,12 @@ using glm::exp;
 using glm::sqrt;
 using glm::sin;
 using glm::abs;
+using glm::mat2;
+using glm::floor;
+using glm::fract;
+using glm::mix;
+using glm::cos;
+using glm::pow;
 #define WR_INLINE inline
 #else
 #define WR_INLINE
@@ -26,11 +32,45 @@ using glm::abs;
 // Peak normal slope / foam weight of a ring or wake crest (owner 2026-11-10: the first values, 0.035/0.028, were
 // barely visible). The caller clamps the summed slope to kSlopeMax and the foam weight to kCrestMax.
 #ifdef __cplusplus
-constexpr float kRingSlope = 0.30f, kRingCrest = 0.55f, kWakeSlope = 0.32f, kWakeCrest = 0.45f;
-constexpr float kSlopeMax = 0.60f, kCrestMax = 0.75f;
+constexpr float kRingSlope = 0.30f, kRingCrest = 0.55f;
+constexpr float kSlopeMax = 0.60f, kCrestMax = 0.97f;
 #else
-const float kRingSlope = 0.30, kRingCrest = 0.55, kWakeSlope = 0.32, kWakeCrest = 0.45;
-const float kSlopeMax = 0.60, kCrestMax = 0.75;
+const float kRingSlope = 0.30, kRingCrest = 0.55;
+const float kSlopeMax = 0.60, kCrestMax = 0.97;
+#endif
+
+
+// MIT-adapted from gokayfem/glsl-studies liquids/lib 07/08 (Hoskins "Hash without Sine" hash, value noise, 4-octave
+// fbm). See shaders/PROVENANCE and THIRD_PARTY_NOTICES.md. Shared by the Kelvin wake and the shoreline swash.
+WR_INLINE float gs_hash(vec2 p) {
+    vec3 q = fract(vec3(p.x, p.y, p.x) * vec3(0.1031f, 0.1030f, 0.0973f));
+    q += dot(q, vec3(q.y, q.z, q.x) + 33.33f);
+    return fract((q.x + q.y) * q.z);
+}
+WR_INLINE float gs_noise2(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0f - 2.0f * f);
+    return mix(mix(gs_hash(i), gs_hash(i + vec2(1.0f, 0.0f)), f.x),
+               mix(gs_hash(i + vec2(0.0f, 1.0f)), gs_hash(i + vec2(1.0f, 1.0f)), f.x), f.y);
+}
+WR_INLINE float gs_terrain(vec2 p) {
+    mat2 m = mat2(1.62f, 1.19f, -1.19f, 1.62f);
+    return 0.54f * gs_noise2(p) + 0.27f * gs_noise2(m * p + 7.1f) + 0.13f * gs_noise2(m * (m * p) + 19.0f)
+         + 0.06f * gs_noise2(m * (m * (m * p)) - 8.3f);
+}
+
+#ifndef __cplusplus
+// glsl-studies liquids/lib/08 bubbleWalls: Voronoi F2-F1 border distance (the foam cell walls).
+float gs_bubbleWalls(vec2 p) {
+    vec2 cell = floor(p), f = fract(p);
+    float d1 = 5.0, d2 = 5.0;
+    for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 id = vec2(i, j), q = id + 0.13 + 0.74 * vec2(gs_hash(cell + id), gs_hash(cell + id + 19.0)) - f;
+        float dd = dot(q, q);
+        if (dd < d1) { d2 = d1; d1 = dd; } else d2 = min(d2, dd);
+    }
+    return sqrt(d2) - sqrt(d1);
+}
 #endif
 
 // Compact support also bounds the CPU tile footprint (224 world units).
@@ -54,18 +94,41 @@ WR_INLINE vec3 wr_profile(vec2 d, vec2 velocity, float radius, float age,
     float crest = exp(-ring * ring / (2.0f * crestW * crestW)) * kRingCrest;
     float speed = length(velocity);
     if (vehicle > 0.5f && speed > 3.0f) {
+        // Kelvin ship wake, MIT-adapted from gokayfem/glsl-studies liquids/lib/07 (constants verbatim). The mover frame
+        // is the study's boat frame (+y forward) in hull units: the study hull is 0.444 long, ours is 2*radius.
         vec2 heading = velocity / speed;
-        float behind = -dot(d, heading);
         vec2 side = vec2(-heading.y, heading.x);
-        float across = dot(d, side);
-        float extent = min(180.0f, radius * 2.0f + speed * 0.7f);
-        float wakeFade = smoothstep(0.0f, 12.0f, behind)
-                       * (1.0f - smoothstep(extent * 0.55f, extent, behind));
-        float edge = abs(across) - (radius * 0.35f + behind * 0.38f);
-        float wake = exp(-edge * edge / (2.0f * width * width)) * wakeFade;
-        float signAcross = across < 0.0f ? -1.0f : 1.0f;
-        slope += (side * signAcross + heading * 0.38f) * (sin(edge / width) * wake * kWakeSlope);
-        crest += exp(-edge * edge / (2.0f * crestW * crestW)) * wakeFade * kWakeCrest;
+        float unit = 4.5f * radius;
+        float qx = dot(d, side) / unit, qy = dot(d, heading) / unit;
+        float ax = abs(qx), aft = max(-qy, 0.01f), ratio = ax / aft;
+        float root = sqrt(max(0.0f, 1.0f - 8.0f * ratio * ratio));
+        float k1 = 2.0f * ratio / (1.0f + root), k2 = min(4.0f, (1.0f + root) / max(0.006f, 4.0f * ratio));
+        float spd = 30.0f / speed;
+        float K = 33.0f * clamp(spd * spd, 0.25f, 2.5f);   // study's 33 is g/U^2: wavelength grows with speed squared
+        float c1 = sqrt(1.0f + k1 * k1), c2 = sqrt(1.0f + k2 * k2);
+        float modulation = gs_terrain(7.0f * vec2(qx, qy) + vec2(0.12f * age, 0.0f));
+        float pa = K * c1 * (aft - ax * k1);
+        float pb = K * c2 * (aft - ax * k2) + 0.48f * (modulation - 0.5f);
+        float pixel = pixelWidth / unit;
+        float filterA = exp(-0.12f * pow(K * pixel * (1.0f + k1 * k1), 2.0f));
+        float filterB = exp(-0.12f * pow(K * pixel * (1.0f + k2 * k2), 2.0f));
+        float fan = smoothstep(0.04f, 0.24f, aft) * (1.0f - smoothstep(0.32f, 0.38f, ratio)) / (1.0f + 0.40f * aft);
+        // Analytic gradient of the study's height (stationary phase: the amplitude gradient is dropped).
+        float ampA = 0.012f * 33.0f * fan * filterA * cos(pa) * c1;
+        float ampB = 0.008f * 33.0f * fan * (0.61f + 0.66f * modulation) * smoothstep(0.08f, 0.31f, ratio) * filterB * cos(pb) * c2;
+        float hx = -(qx < 0.0f ? -1.0f : 1.0f) * (ampA * k1 + ampB * k2), hy = -(ampA + ampB);
+        slope += side * hx + heading * hy;
+        // Churn stream and V bow foam lines.
+        float af = max(0.0f, -qy - 0.15f);
+        float churnWidth = 0.025f + 0.078f * sqrt(af);
+        float swirl = qx + 0.034f * sqrt(af) * sin(12.0f * af - 2.8f * age);
+        float stirred = exp(-swirl * swirl / (churnWidth * churnWidth)) * exp(-1.3f * af) * smoothstep(0.0f, 0.065f, af);
+        vec2 f = vec2(qx * 48.0f, af * 24.0f - 4.0f * age);
+        float turbulent = gs_terrain(f + 2.2f * vec2(gs_noise2(f * 0.28f), gs_noise2(f * 0.24f + 3.0f)));
+        float bow = exp(-abs(ax - (0.055f + 0.26f * max(0.0f, 0.10f - qy))) / (0.008f + 0.006f * af + 0.7f * pixel))
+                  * smoothstep(-0.70f, -0.13f, qy) * (1.0f - smoothstep(0.04f, 0.15f, qy));
+        float foam = stirred * smoothstep(0.25f, 0.66f, turbulent) + bow * (0.30f + 0.62f * turbulent);
+        crest += clamp(1.30f * foam, 0.0f, 0.97f);
     }
     return vec3(slope * fade, crest * fade);
 }

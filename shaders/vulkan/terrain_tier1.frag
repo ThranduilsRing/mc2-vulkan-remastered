@@ -59,6 +59,7 @@ layout(constant_id = 31) const int kSp_shorelineHasMask = -1;
 #include "include/concrete_detail_vk.glsl"
 #include "include/world_patch_noise.glsl"   // GROUND-MOTTLE-REF3: shared world patch field (vegetation colours from it too)
 #include "../include/axis.hglsl"   // mc2ToRender: the POM view vector is built in the MC2 world frame
+#include "../include/water_reactive.hglsl"   // gs_terrain / gs_bubbleWalls (glsl-studies 08 stranded froth)
 #include "../include/edge_haze.hglsl"   // edgeHazeAmount + EDGE_HAZE_SKY, shared with GL
 
 layout(location = 0) in vec3 v_worldPos;
@@ -711,9 +712,25 @@ void main() {
                 float run = mix(8.0, 24.0, near) + 7.0 * sin(uT.shorelineTime * 1.05 + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
                 float lace = fbm(v_worldPos.xy * 0.15 + uT.shorelineTime * vec2(0.12, 0.05), 2);
                 lit *= 1.0 - mix(0.15, 0.4, near) * above * (1.0 - smoothstep(run, run + 10.0, horizDist + fbm(v_worldPos.xy * 0.04, 2) * 5.0));
-                float swash = (1.0 - smoothstep(run * 0.75, run * 0.75 + 2.0, horizDist + lace * 8.0)) * smoothstep(-0.3, 0.1, lace)
-                            * above * near * min(uT.shorelineFoamStrength, 1.0);   // white swash = shore foam (kShoreFoam)
-                lit = mix(lit, vec3(0.90, 0.93, 0.92) * lumR, swash * 0.85);
+                // Stranded froth on the draining film: glsl-studies liquids/lib/08 `residual` (MIT-adapted), the water
+                // shader's swash front re-derived on the sand side so both agree on phase.
+                if (horizDist < 60.0 && aboveWater > 0.0) {
+                    const float S = 100.0;
+                    vec2  p = v_worldPos.xy / S, down = normalize(macroN.xy + vec2(1e-4)), tang = vec2(-down.y, down.x);
+                    float along = dot(p, tang), across = dot(p, down), tS = uT.shorelineTime + 4.25;
+                    float phase = 0.84 * tS + 0.13 * sin(2.6 * along);
+                    float exc = -0.34 * cos(phase) - 0.085 * cos(2.0 * phase + 0.35);
+                    float d = -horizDist / S - (exc + 0.34) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
+                    vec2  flow = vec2(along, d) + 0.076 * vec2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
+                    float cluster = gs_terrain(vec2(7.0, 19.0) * flow + vec2(0.07 * tS, 0.0));
+                    float retreat = smoothstep(-0.13, 0.36, sin(phase));
+                    float residual = exp(-abs(d + 0.050) / 0.064) * retreat * smoothstep(0.52, 0.70, cluster);
+                    if (residual > 0.01) {
+                        float cells = gs_bubbleWalls(flow * vec2(20.0, 31.0) + 1.8 * gs_terrain(18.0 * flow));
+                        residual *= 1.0 - smoothstep(0.045, 0.16, cells);
+                        lit = mix(lit, vec3(0.82, 0.84, 0.74) * lumR, 0.55 * residual * above);
+                    }
+                }
             }
             // Both bands are zero outside (0, reach): aboveFade is 0 at the waterline and the smoothsteps are 0 past the runs, and
             // |fbm(.., 2)| <= 0.75, so the jittered run cannot re-enter. Skipping there is exact and saves the noise on most pixels.
