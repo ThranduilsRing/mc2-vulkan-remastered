@@ -2141,21 +2141,9 @@
    "stream": "stdout",
    "keys": [
     "mod",
-    "campaign",
-    "deps",
-    "restart"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "CAMPAIGN_PICKER",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
-    "mod",
     "deps"
    ],
-   "count": 1
+   "count": 2
   },
   {
    "tag": "CAMPAIGN_PICKER",
@@ -3950,6 +3938,19 @@
    "count": 1
   },
   {
+   "tag": "FOCUS",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "regain_ms",
+    "first_present_ms",
+    "worst_frame_ms",
+    "settle_frames",
+    "away_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "FONT_FALLBACK",
    "ver": 1,
    "stream": "log",
@@ -4887,6 +4888,15 @@
     "handle",
     "serial",
     "kind",
+    "frame"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "HUNG",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
     "frame"
    ],
    "count": 1
@@ -5974,6 +5984,15 @@
     "uvMode"
    ],
    "count": 1
+  },
+  {
+   "tag": "MAIN_STALL",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "frame"
+   ],
+   "count": 2
   },
   {
    "tag": "MATERIAL_GPU",
@@ -10043,6 +10062,15 @@
    "count": 1
   },
   {
+   "tag": "SLOW_FRAME",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "frame"
+   ],
+   "count": 1
+  },
+  {
    "tag": "SMARTER_AI",
    "ver": -1,
    "stream": "stderr",
@@ -11156,6 +11184,13 @@
    "count": 1
   },
   {
+   "tag": "TEST_HANG",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 2
+  },
+  {
    "tag": "TEXLOAD",
    "ver": -1,
    "stream": "stdout",
@@ -11255,6 +11290,13 @@
     "totalUnpinCalls",
     "leakedPins"
    ],
+   "count": 1
+  },
+  {
+   "tag": "TEX_STALE_COOK",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
    "count": 1
   },
   {
