@@ -2125,6 +2125,13 @@
    "count": 3
   },
   {
+   "tag": "BRIEFING",
+   "ver": -1,
+   "stream": "log",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "BUILD_FINGERPRINT",
    "ver": 1,
    "stream": "stdout",

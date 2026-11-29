@@ -143,8 +143,8 @@
    "LG02": 0,
    "LG03": 164,
    "LG04": 15,
-   "LG05": 124,
-   "LG06": 73,
+   "LG05": 122,
+   "LG06": 72,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -1621,7 +1621,7 @@
   "code/gameplay_pick.cpp": {},
   "code/gameplay_pick.h": {},
   "code/gamerulesdialog.cpp": {
-   "LG06": 2
+   "LG06": 1
   },
   "code/gamerulesdialog.h": {},
   "code/gamesound.cpp": {
@@ -1918,12 +1918,9 @@
   },
   "code/mechlopedia.h": {},
   "code/mechpurchasescreen.cpp": {
-   "LG03": 2,
-   "LG05": 1
+   "LG03": 2
   },
-  "code/mechpurchasescreen.h": {
-   "LG05": 1
-  },
+  "code/mechpurchasescreen.h": {},
   "code/media_cue_archive.h": {},
   "code/missile_light_policy.h": {},
   "code/missile_presentation.h": {},
@@ -2212,6 +2209,7 @@
   "code/qualified_id.h": {
    "LG17": 1
   },
+  "code/radar_filter.h": {},
   "code/radio.cpp": {},
   "code/radio.h": {},
   "code/render_resource_owners.h": {},
@@ -3532,7 +3530,7 @@
    "LG20": 1
   }
  },
- "head": "5ae1c2a2a",
+ "head": "3b105c9a5",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
