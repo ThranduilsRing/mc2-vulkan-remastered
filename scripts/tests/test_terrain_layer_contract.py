@@ -28,8 +28,8 @@ def test_options_draft_reload_and_failed_save_contract():
                         "static bool dirty = false;"):
         assert declaration in body
     assert ('if (!seen || (!dirty && *seen != mc2::options::current())) { '
-            'draft = {}; mc2::options::cfg::loadFromText(draft, '
-            'mc2::options::cfg::readTextFile("options.cfg")); '
+            'draft = {}; savedCfg = mc2::options::cfg::readTextFile(cfgPath().c_str()); '
+            'mc2::options::cfg::loadFromText(draft, savedCfg); '
             'seen = mc2::options::current(); }') in body
     # Failure preserves dirty/draft for retry; only successful publication syncs seen.
     assert ('dirty |= changed; const bool committed = mc2::options::cfg::editCommitted('

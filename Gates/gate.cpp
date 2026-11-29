@@ -196,7 +196,7 @@ namespace {
 
 std::atomic<bool> g_envPolicy{false};
 
-// Rows a player run still reads from the environment: the launcher exports these in-process from the
+// Rows a player run still reads from the environment: the game exports these in-process from the
 // player's own settings (PlayerFrontEnd::loadSettings), the importer sets the glTF ones, and the display
 // rows are the Options screen's. Sorted for the binary search.
 constexpr std::string_view kPlayerEnv[] = {
@@ -208,7 +208,6 @@ constexpr std::string_view kPlayerEnv[] = {
     "MC2_GLTF_AXIS",
     "MC2_GLTF_YAW_DEG",
     "MC2_HEIGHT",
-    "MC2_LAUNCHED",
     "MC2_LOG",   // run-with-log.bat: more log text, no behaviour change
     "MC2_MOD_DEPS",
     "MC2_PROJECTILE_SPEED_MULT",

@@ -1,29 +1,27 @@
 #include "../mclib/campaign_mod_catalogue.h"
 #include "PlayerFrontEnd.h"
 #include "GuiRuntime_internal.h"
-#include "PlayerOptionRows.h"
 #include "PlayerSettings.h"
+#include "QualityPresets.h"
 #include "../mclib/ui_chrome_sheets.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
-#include <map>
+#include "../code/net/user_paths.h"
 #include "GraphicsOptionsWindow.h"
-#include "GuiRuntime_internal.h"
 #include "imgui.h"
 #include "gameos.hpp"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_cfg.h"
-#include "Gates/render_options_legacy_env.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
 #include <SDL.h>
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
+#include <map>
 #include <chrono>
 #include <iterator>
 #include <optional>
@@ -43,25 +41,22 @@ namespace PlayerFrontEnd {
 namespace fs = std::filesystem;
 using Json = nlohmann::json;
 bool (*saveRenderOptions)(const mc2::options::RenderOptions&) = nullptr;
-void (*applyRuleToggles)(std::string_view) = nullptr;
-// The Cheats rows and Faster weapons are campaign toggles too: the @ ids (code/game_rules.h) their rows switch on.
-static const std::pair<const char*, const char*> kRuleRows[] = {{mc2::gate::name<"MC2_CHEAT_INFINITE_MONEY">(), "@infinite-money"},
-    {mc2::gate::name<"MC2_CHEAT_SALVAGE_ALL">(), "@salvage-all"}, {mc2::gate::name<"MC2_PURCHASE_ALL">(), "@purchase-all"},
-    {mc2::gate::name<"MC2_JUMPJETS_ALL">(), "@jumpjets-all"}, {"last_faster_weapons", "@faster-weapons"}};
+bool (*saveContentSettings)(const std::vector<std::pair<std::string, std::string>>&) = nullptr;
 namespace {
+// options.cfg keys the game owns for its content: the mod layers it mounts at start, the one-shot start a relaunch hands its child,
+// and the generated unit/equipment definitions choice. Empty values are stored as "-" (an empty quoted string reads back as absent).
+constexpr const char* kActiveModKey = "ActiveMod";
+constexpr const char* kModDepsKey = "ModDeps";
+constexpr const char* kStartKey = "StartOnBoot";
+constexpr const char* kGeneratedKey = "GeneratedDefinitions";
 struct Pack {
-    std::string id, name, description, credits, author, kind, group;
-    Json env = Json::object();
+    std::string id, kind, group;
     std::vector<std::string> dependencies;
     bool enabled = false;
-    std::string problem;
-    std::vector<std::string> missions;
-    std::map<std::string, CampaignInfo> campaigns;
 };
-Json settings = Json::object();
 std::vector<Pack> packs;
-std::string campaign, base, texture, campaignFit, pendingStart, pendingLaunch, pendingMission, pendingLoad, error;
-bool pickerOpen = false, scanned = false, restart = false, settingsChanged = false;
+std::string campaign, base, texture, pendingStart, pendingLaunch, pendingMission, pendingLoad, error;
+bool restart = false;
 std::map<std::string, std::optional<std::string>> inheritedEnv;
 
 struct ImportLaunchResult {
@@ -214,20 +209,33 @@ std::string text(const Json& json, std::string_view key, std::string_view fallba
     const auto it = json.find(key);
     return it != json.end() && it->is_string() ? it->get<std::string>() : std::string(fallback);
 }
-bool saveSettings() {
-    std::ofstream stream("launcher_env.json.tmp", std::ios::binary | std::ios::trunc);
-    stream << settings.dump(2) << '\n';
-    stream.close();
-    if (!stream) { error = "Could not save settings."; return false; }
+std::string cfgPath() { return mc2::net::userFile("options.cfg"); }
+// A content key's value in options.cfg text ("" when absent or "-").
+std::string cfgValue(std::string_view cfg, std::string_view key) {
+    auto value = mc2::options::cfg::get(cfg, key).value_or("");
+    if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+    return loadModField(value);
+}
+std::string setCfgValue(std::string cfg, std::string_view key, std::string_view value) {
+    if (cfg.empty()) cfg = "FITini \r\n\r\n[MechCommander2]\r\n\r\nFITend \r\n";
+    return mc2::options::cfg::setRaw(std::move(cfg), "MechCommander2", key, 's', "\"" + saveModField(value) + "\"");
+}
+// Start-up only, before CPrefs reads options.cfg; later writes go through saveContentSettings so CPrefs keeps them.
+bool writeCfg(std::string_view target, std::string_view cfg) {
+    const std::string path(target);
+    const auto temporary = path + ".tmp";
+    {
+        std::ofstream stream(temporary, std::ios::binary | std::ios::trunc);
+        stream << cfg;
+        if (!stream.flush()) return false;
+    }
 #ifdef _WIN32
-    const bool ok = MoveFileExA("launcher_env.json.tmp", "launcher_env.json", MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    return MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 #else
     std::error_code ec;
-    fs::rename("launcher_env.json.tmp", "launcher_env.json", ec);
-    const bool ok = !ec;
+    fs::rename(temporary, path, ec);
+    return !ec;
 #endif
-    if (!ok) error = "Could not replace launcher_env.json.";
-    return ok;
 }
 std::vector<fs::path> files(const fs::path& path) {
     std::vector<fs::path> result;
@@ -237,95 +245,40 @@ std::vector<fs::path> files(const fs::path& path) {
     std::sort(result.begin(), result.end());
     return result;
 }
-std::vector<std::string> campaigns(std::string_view id) {
-    std::vector<std::string> result;
-    for (const auto& pack : packs) if (pack.id == id && pack.kind == "assets") return {"campaign"};
-    const fs::path root = id.empty() ? fs::path("data") : fs::path("mods") / id / "data";
-    for (const auto& file : files(root / "campaign"))
-        if (file.extension() == ".fit" || file.extension() == ".FIT") result.push_back(file.stem().string());
-    // Stock campaign.fit is shipped in the FastFiles, invisible to directory iteration.
-    if (id.empty() && std::find(result.begin(), result.end(), "campaign") == result.end()) result.insert(result.begin(), "campaign");
-    return result;
-}
 bool importSourceHidden(std::string_view view) {
     const std::string id(view);
     return importStatus.contains("sources") && importStatus["sources"].contains(id) && !importStatus["sources"][id].contains("error");
 }
-void autoBase();
+// The installed packs and which of them the mounted layers enable: what a relaunch needs to pick a campaign's base and keep
+// the mounted texture pack and add-ons.
 void scan() {
     packs.clear();
-    campaign = env(mc2::gate::name<"MC2_ACTIVE_MOD">()).value_or("");
-    base = text(settings, "last_base");
-    texture = text(settings, "tex_pack_mod");
-    const auto deps = env(mc2::gate::name<"MC2_MOD_DEPS">()).value_or("");
+    campaign = activeModId();
+    base.clear();
+    texture.clear();
+    const auto deps = activeModDeps();
     for (const auto& dir : files("mods")) {
         std::error_code ec;
         if (!fs::is_directory(dir, ec)) continue;
         const auto id = dir.filename().string();
         if (id.empty() || id[0] == '.') continue;
         std::ifstream manifest(dir / "mod.json");
-        const bool manifestExists = manifest.is_open();
-        const auto json = manifestExists ? Json::parse(manifest, nullptr, false) : Json::object();
+        const auto json = manifest.is_open() ? Json::parse(manifest, nullptr, false) : Json::object();
+        const auto object = json.is_object() ? json : Json::object();
+        bool campaigns = false, missions = false;
+        for (const auto& file : files(dir / "data" / "campaign")) campaigns |= file.extension() == ".fit" || file.extension() == ".FIT";
+        for (const auto& file : files(dir / "data" / "missions")) missions |= file.extension() == ".fit" || file.extension() == ".FIT";
         Pack pack;
         pack.id = id;
-        bool archives = false;
-        for (const auto& file : files(dir)) archives |= file.extension() == ".fst";
-        pack.problem = packProblem(json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
-        for (const auto& file : files(dir / "data" / "missions")) {
-            auto ext = file.extension().string();
-            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (ext != ".fit") continue;
-            std::ifstream input(file);
-            const std::string source((std::istreambuf_iterator<char>(input)), {});
-            if (source.find("[MissionSettings]") != std::string::npos) pack.missions.push_back(file.stem().string());
-        }
-        for (const auto& file : files(dir / "data" / "campaign")) {
-            if (file.extension() != ".fit" && file.extension() != ".FIT") continue;
-            std::ifstream input(file);
-            const std::string source((std::istreambuf_iterator<char>(input)), {});
-            pack.campaigns.emplace(file.stem().string(), campaignInfo(source));
-        }
-        std::string fitTitle;
-        if (!pack.campaigns.empty()) {
-            const auto& [fit, info] = *pack.campaigns.begin();
-            fitTitle = info.title;
-        }
-        pack.name = campaignTitle(text(json, "name"), fitTitle, id);
-        pack.description = text(json, "description");
-        pack.credits = text(json, "credits");
-        pack.author = text(json, "author");
-        pack.kind = text(json, "type");
-        pack.group = text(json, "radioGroup");
-        if (json.contains("env") && json["env"].is_object()) pack.env = json["env"];
-        pack.kind = packKind(pack.kind, id, !pack.campaigns.empty(), !pack.missions.empty());
-        if (pack.problem.empty() && pack.kind == "campaign" && pack.campaigns.empty() && pack.missions.empty())
-            pack.problem = "No campaign FIT or playable mission FIT found; import the complete campaign.";
-        if (pack.problem.empty() && json.contains("dependencies")) for (const auto& dep : json["dependencies"]) {
-            pack.dependencies.push_back(dep.get<std::string>());
-            if (!fs::is_directory(fs::path("mods") / dep.get<std::string>() / "data", ec)) {
-                pack.problem = "Missing dependency: " + dep.get<std::string>() + "; import its compatibility or add-on pack first.";
-                break;
-            }
-        }
-        pack.problem = packImportProblem(std::move(pack.problem), importStatus, id);
+        pack.kind = packKind(text(object, "type"), id, campaigns, missions);
+        pack.group = text(object, "radioGroup");
+        if (object.contains("dependencies") && object["dependencies"].is_array())
+            for (const auto& dep : object["dependencies"]) if (dep.is_string()) pack.dependencies.push_back(dep.get<std::string>());
         pack.enabled = contains(deps, id);
         if (pack.enabled && pack.kind == "dependency") base = id;
         if (pack.enabled && pack.group == "texture-quality") texture = id;
         packs.push_back(std::move(pack));
     }
-    std::stable_sort(packs.begin(), packs.end(), [](const Pack& a, const Pack& b) {
-        return (a.kind == "campaign") > (b.kind == "campaign");
-    });
-    if (const auto valid = validSavedCampaign(packs, campaign, importSourceHidden); valid != campaign) {
-        campaign = valid;
-        autoBase();
-        settings["last_campaign"] = campaign;
-        settings["last_base"] = base;
-        saveSettings();
-    }
-    const auto fits = campaigns(campaign);
-    campaignFit = fits.empty() ? "" : fits.front();
-    scanned = true;
 }
 void autoBase() {
     if (campaign.empty()) { base.clear(); return; }
@@ -353,90 +306,69 @@ void autoBase() {
 std::string dependencies() {
     return pickerDependencies(packs, campaign, base, texture);
 }
-void migrateSettings() {
-    auto cfg = mc2::options::cfg::readTextFile("options.cfg");
-    const auto original = cfg;
-    auto migrated = settings;
-    if (original.empty()) return;
-    migrateLegacySettings(migrated, cfg);
-    if (mc2::gate::envPolicyActive()) retireEnvKeys(migrated, cfg);   // dev runs keep a staged file's gate keys
-    if (migrated == settings || original.empty()) return;
-    if (cfg != original) {
-        std::ofstream stream("options.cfg.tmp", std::ios::binary | std::ios::trunc);
-        stream << cfg;
-        stream.close();
-        if (!stream) { error = "Could not migrate options.cfg."; return; }
-#ifdef _WIN32
-        if (!MoveFileExA("options.cfg.tmp", "options.cfg", MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return;
-#else
-        std::error_code ec;
-        fs::rename("options.cfg.tmp", "options.cfg", ec);
-        if (ec) return;
-#endif
-    }
-    const auto previous = settings;
-    settings = std::move(migrated);
-    if (!saveSettings()) settings = previous;
-    else if (env(mc2::gate::name<"MC2_LOG">())) std::printf("[PLAYER_SETTINGS] migrated legacy player settings\n");
+// One-time migration from the retired launcher's launcher_env.json (left on disk untouched): its option rows and cheats go into
+// options.cfg, its content choice becomes ActiveMod/ModDeps, and the generated-definitions choice becomes GeneratedDefinitions.
+void migrateLauncherFile(std::string& cfg) {
+    auto settings = readJson("launcher_env.json");
+    if (settings.empty() || cfg.empty()) return;
+    migrateLegacySettings(settings, cfg);
+    retireEnvKeys(settings, cfg);
+    cfg = setCfgValue(std::move(cfg), kActiveModKey, text(settings, "last_campaign"));
+    cfg = setCfgValue(std::move(cfg), kModDepsKey, savedDependencies(settings));
+    if (text(settings, "last_data_driven") == "1") cfg = setCfgValue(std::move(cfg), kGeneratedKey, "1");
+    std::printf("[PLAYER_SETTINGS] migrated launcher_env.json into options.cfg\n");
 }
 }
 
 void loadSettings() {
-    // Keep shell/harness overrides. Existing installs retain the launcher's file.
-    settings = readJson("launcher_env.json");
-    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">() || mc2::gate::isSet<"MC2_LAUNCHED">()) return;
-    migrateSettings();
-    const bool explicitMod = env(mc2::gate::name<"MC2_ACTIVE_MOD">()).has_value();
-    for (const auto& [key, value] : settings.items())
-        if (key.starts_with("MC2_") && mc2::gate::lookupName(key) && value.is_string() && !env(key)) {
-            // Install equivalence: on a player run (a direct mc2.exe start) this file is saved choices only; its MC2_* keys never apply.
-            if (mc2::gate::envPolicyActive()) mc2::gate::noteIgnoredEnv(key);
-            else setEnv(key, value.get<std::string>());
-        }
-    if (!explicitMod) {
-        setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), text(settings, "last_campaign"));
-        const auto deps = savedDependencies(settings);
-        if (!env(mc2::gate::name<"MC2_MOD_DEPS">())) setEnv(mc2::gate::name<"MC2_MOD_DEPS">(), deps);
+    // Harness runs (MC2_LAUNCHER_ENV_JSON=0) mount what their environment names and never read the player's saved content.
+    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return;
+    const auto path = cfgPath();
+    auto cfg = mc2::options::cfg::readTextFile(path.c_str());
+    const auto original = cfg;
+    if (!mc2::options::cfg::get(cfg, kActiveModKey)) migrateLauncherFile(cfg);
+    const auto start = cfgValue(cfg, kStartKey);
+    if (!start.empty()) cfg = setCfgValue(std::move(cfg), kStartKey, "");
+    if (cfg != original && !writeCfg(path, cfg)) error = "Could not update options.cfg.";
+    if (!env(mc2::gate::name<"MC2_ACTIVE_MOD">())) {
+        setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), cfgValue(cfg, kActiveModKey));
+        if (!env(mc2::gate::name<"MC2_MOD_DEPS">())) setEnv(mc2::gate::name<"MC2_MOD_DEPS">(), cfgValue(cfg, kModDepsKey));
     }
-    const bool faster = text(settings, "last_faster_weapons") == "1";
-    const bool generated = text(settings, "last_data_driven") == "1";
-    for (const auto& [key, value] : {std::pair{mc2::gate::name<"MC2_DIRECT_FIRE_STRAIGHT">(), faster ? "1" : ""},
-         {mc2::gate::name<"MC2_PROJECTILE_SPEED_MULT">(), faster ? "2" : ""}, {mc2::gate::name<"MC2_UNIT_PROFILE_DATA">(), generated ? "1" : ""},
+    const bool generated = cfgValue(cfg, kGeneratedKey) == "1";
+    for (const auto& [key, value] : {std::pair{mc2::gate::name<"MC2_UNIT_PROFILE_DATA">(), generated ? "1" : ""},
          {mc2::gate::name<"MC2_UNIT_DEFINITION_SOURCE">(), generated ? "generated" : ""}, {mc2::gate::name<"MC2_EQUIPMENT_DEFINITION_SOURCE">(), generated ? "generated" : ""}})
         if (!env(key)) setEnv(key, value);
     // Apply packs in VFS precedence order; only original shell overrides survive.
     std::vector<std::string> activePacks;
-    const auto deps = env(mc2::gate::name<"MC2_MOD_DEPS">()).value_or("");
-    for (std::size_t start = 0; start < deps.size();) {
-        const auto end = deps.find_first_of(",;", start);
-        const auto id = deps.substr(start, end - start);
+    const auto deps = activeModDeps();
+    for (std::size_t first = 0; first < deps.size();) {
+        const auto end = deps.find_first_of(",;", first);
+        const auto id = deps.substr(first, end - first);
         if (std::find(activePacks.begin(), activePacks.end(), id) == activePacks.end()) activePacks.push_back(id);
         if (end == std::string::npos) break;
-        start = end + 1;
+        first = end + 1;
     }
-    activePacks.push_back(env(mc2::gate::name<"MC2_ACTIVE_MOD">()).value_or(""));
+    activePacks.push_back(activeModId());
     for (const auto& id : activePacks) {
         if (id.empty() || (id != activePacks.back() && !contains(deps, id))) continue;
         const auto json = readJson(fs::path("mods") / id / "mod.json");
         if (!json.contains("env") || !json["env"].is_object()) continue;
         for (const auto& [key, value] : json["env"].items()) {
-            const auto original = inheritedEnv.find(key);
-            bool shellOverride;
-            if (original != inheritedEnv.end()) {
-                const auto& [name, inherited] = *original;
-                shellOverride = inherited.has_value();
-            } else shellOverride = env(key).has_value();
+            bool shellOverride = env(key).has_value();
+            if (const auto inherited = inheritedEnv.find(key); inherited != inheritedEnv.end()) {
+                const auto& [name, saved] = *inherited;
+                shellOverride = saved.has_value();
+            }
             if (key.starts_with("MC2_") && value.is_string() && !shellOverride) setEnv(key, value.get<std::string>());
         }
     }
-    pendingStart = text(settings, "start_campaign");
-    if (!pendingStart.empty()) { settings.erase("start_campaign"); saveSettings(); }
-    pendingLaunch = text(settings, "launch_campaign");
-    if (!pendingLaunch.empty()) { settings.erase("launch_campaign"); saveSettings(); }
-    pendingMission = text(settings, "start_mission");
-    if (!pendingMission.empty()) { settings.erase("start_mission"); saveSettings(); }
-    pendingLoad = text(settings, "start_load");
-    if (!pendingLoad.empty()) { settings.erase("start_load"); saveSettings(); }
+    // The one-shot start a relaunch asked for: "<kind>:<value>".
+    const auto colon = start.find(':');
+    const auto kind = start.substr(0, colon), value = colon == std::string::npos ? std::string() : start.substr(colon + 1);
+    if (kind == "campaign") pendingStart = value;
+    else if (kind == "launch") pendingLaunch = value;
+    else if (kind == "mission") pendingMission = value;
+    else if (kind == "load") pendingLoad = value;
     mc2::gate::invalidateAll();
 }
 
@@ -450,29 +382,24 @@ std::string activeModId() { return env(mc2::gate::name<"MC2_ACTIVE_MOD">()).valu
 std::string activeModDeps() { return env(mc2::gate::name<"MC2_MOD_DEPS">()).value_or(""); }
 
 std::vector<CampaignMenuEntry> otherModCampaigns() {
-    // Rescanned on every menu open (cheap: a few small FITs); the picker's import-source filter applies when a scan is live.
+    // Rescanned on every menu open (cheap: a few small FITs); import sources stay hidden while the importer reports them.
     std::vector<CampaignMenuEntry> result;
     for (auto& entry : modCampaignEntries(scanModCampaigns("mods"), activeModId(), importSourceHidden))
         result.push_back({std::move(entry.key), std::move(entry.text)});
     return result;
 }
 
-// Record the content choice in launcher_env.json (the game's own saved-settings file) and relaunch; the child mounts it before the menu.
-static bool commitRelaunch(std::string_view mod, std::string_view modBase, std::string_view modTexture, std::string_view deps,
-                           std::string_view pendingKey, std::string_view pendingValue) {
+// Record the content choice in options.cfg and relaunch; the child mounts it before the menu and runs the one-shot start.
+static bool commitRelaunch(std::string_view mod, std::string_view deps, std::string_view startKind, std::string_view startValue) {
     if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return false; // the child would never read the choice and would relaunch again
-    settings["last_campaign"] = std::string(mod);
-    settings["last_base"] = std::string(modBase);
-    settings["tex_pack_mod"] = std::string(modTexture);
-    settings["last_addons"] = std::string(deps);
-    settings[std::string(pendingKey)] = std::string(pendingValue);
-    if (!saveSettings()) return false;
-    // A saved choice supersedes a startup mod override (same as the Campaigns & mods picker).
+    if (!saveContentSettings || !saveContentSettings({{kActiveModKey, std::string(mod)}, {kModDepsKey, std::string(deps)},
+                                                      {kStartKey, std::string(startKind) + ":" + std::string(startValue)}})) return false;
+    // The saved choice supersedes a startup mod override.
     inheritedEnv[mc2::gate::name<"MC2_ACTIVE_MOD">()] = std::nullopt;
     inheritedEnv[mc2::gate::name<"MC2_MOD_DEPS">()] = std::nullopt;
     restart = true;
     if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[CAMPAIGN_PICKER] relaunch mod=%s deps=%s %s=%s\n", std::string(mod).c_str(), std::string(deps).c_str(),
-                std::string(pendingKey).c_str(), std::string(pendingValue).c_str());
+                std::string(startKind).c_str(), std::string(startValue).c_str());
     gos_TerminateApplication();
     return true;
 }
@@ -480,27 +407,25 @@ static bool commitRelaunch(std::string_view mod, std::string_view modBase, std::
 bool relaunchForCampaign(std::string_view key) {
     std::string mod, fit;
     if (!splitCampaignKey(key, mod, fit)) return false;
-    if (!scanned) scan();
+    scan();
     campaign = mod;
-    campaignFit = fit;
     autoBase();
-    return commitRelaunch(mod, base, texture, dependencies(), "start_campaign", fit);
+    return commitRelaunch(mod, dependencies(), "campaign", fit);
 }
 
 bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit) {
     const auto deps = mc2::mods::dependencies(activeModDeps(), rules.mods, mc2::mods::catalogue("mods"));
     if (deps == activeModDeps()) return true;
-    // Without the saved-settings file (harness runs) the child cannot mount other layers and would relaunch forever: start on the mounted
+    // Without the saved content (harness runs) the child cannot mount other layers and would relaunch forever: start on the mounted
     // ones, with no pack selection so the campaign's saves name the layers it really runs under.
     if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) { rules.mods.clear(); return true; }
-    commitRelaunch(activeModId(), {}, {}, deps, "launch_campaign", fit);
+    commitRelaunch(activeModId(), deps, "launch", fit);
     return false; // also refuse starting with stale layers when saving/relaunching failed
 }
 
 bool relaunchForSave(bool recorded, std::string_view savedMod, std::string_view savedDeps, std::string_view saveFile) {
     if (!saveNeedsRelaunch(recorded, savedMod, savedDeps, activeModId(), activeModDeps())) return false;
-    // The saved deps already list the base and texture packs; the loader folds last_base/tex_pack_mod in, so leave them empty.
-    return commitRelaunch(savedMod, {}, {}, std::string(savedDeps), "start_load", std::string(saveFile));
+    return commitRelaunch(savedMod, savedDeps, "load", saveFile);
 }
 
 static void drawCommunityCredits() {
@@ -564,221 +489,32 @@ static void drawCommunityCredits() {
 void drawMainMenu(bool showCredits) {
     if (!ImGui::GetCurrentContext()) return;
     if (showCredits) drawCommunityCredits();
-    static bool bootScreen = false;
-    if (!bootScreen) {
-        const auto screen = mc2::gate::str<"MC2_BOOT_TO_SCREEN">();
-        pickerOpen = screen == "campaigns";
-        if (screen == "graphics") GraphicsOptionsWindow::setOpen(true);
-        bootScreen = true;
-    }
-    const auto* viewport = ImGui::GetMainViewport();
-    const float toolsScale = std::clamp(viewport->WorkSize.y / 1080.0f, 1.0f, 4.0f);
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10 * toolsScale,
-        viewport->WorkPos.y + 25 * toolsScale), ImGuiCond_Always, ImVec2(1, 0));
+    // Community campaigns dropped into mods/ are converted in the background; the New Campaign list shows them once done.
     if (!importStarted) startImport();
     if (const auto result = importJob.launchResult(); result && *result)
-        importError = "Could not start campaign importer (code " + std::to_string(*result) + "). Python 3.12 or newer is required; see campaign-auto.log.";
+        std::printf("[PLAYER_SETTINGS] campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
     static Uint32 nextImportRead = 0;
     if (importJob.valid() && SDL_GetTicks() >= nextImportRead) {
         nextImportRead = SDL_GetTicks() + 250;
         importStatus = readJson("mods/.campaign-auto.json");
         if (const auto result = importJob.poll()) {
-            const auto code = *result;
-            if (code) {
-                std::ifstream log("campaign-auto.log");
-                const std::string detail((std::istreambuf_iterator<char>(log)), {});
-                importError = "Automatic campaign import failed (code " + std::to_string(code) + "; Python 3 required): " + detail.substr(detail.size() > 2000 ? detail.size() - 2000 : 0);
-            }
+            if (*result) std::printf("[PLAYER_SETTINGS] automatic campaign import failed (code %d); see campaign-auto.log\n", *result);
             importStatus = readJson("mods/.campaign-auto.json");
-            scan();
         }
     }
-    // Owner 11-16: no box behind the buttons; the buttons keep their own frames.
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
-    ImGui::Begin("Campaign tools", nullptr, ImGuiWindowFlags_NoNav | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings);
-    if (ImGui::Button("Campaigns & mods")) pickerOpen = !pickerOpen;
-    ImGui::SameLine();
-    if (ImGui::Button("Graphics")) GraphicsOptionsWindow::setOpen(true);
-    ImGui::End();
-    ImGui::PopStyleColor();
-    if (!pickerOpen) return;
-    if (!scanned) scan();
-    const float scale = std::clamp(viewport->WorkSize.y / 1080.0f, 0.75f, 2.0f);
-    ImGui::PushFont(gui_runtime_detail::findUiFont("agency", static_cast<int>(22 * scale)));
-    const ImVec4 amber(0.94f, 0.66f, 0.24f, 1), dark(0.06f, 0.055f, 0.04f, 1), hover(0.34f, 0.24f, 0.10f, 1);
-    for (const auto col : {ImGuiCol_Text, ImGuiCol_CheckMark, ImGuiCol_SliderGrab, ImGuiCol_Border}) ImGui::PushStyleColor(col, amber);
-    for (const auto col : {ImGuiCol_WindowBg, ImGuiCol_ChildBg, ImGuiCol_PopupBg, ImGuiCol_FrameBg, ImGuiCol_TitleBg, ImGuiCol_TitleBgActive}) ImGui::PushStyleColor(col, dark);
-    for (const auto col : {ImGuiCol_Button, ImGuiCol_Header, ImGuiCol_FrameBgHovered, ImGuiCol_ButtonHovered, ImGuiCol_HeaderHovered, ImGuiCol_FrameBgActive, ImGuiCol_ButtonActive, ImGuiCol_HeaderActive}) ImGui::PushStyleColor(col, hover);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(22 * scale, 18 * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(14 * scale, 10 * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10 * scale, 6 * scale));
-    auto popPickerStyle = [] { ImGui::PopStyleVar(3); ImGui::PopStyleColor(18); ImGui::PopFont(); };
-    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f, viewport->WorkPos.y + viewport->WorkSize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(900 * scale, 0), ImVec2(900 * scale, viewport->WorkSize.y * 0.85f));
-    if (!ImGui::Begin("Campaigns & mods", &pickerOpen, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) { ImGui::End(); popPickerStyle(); return; }
-    if (ImGui::Button("Refresh") && !importJob.valid()) { scan(); startImport(); }
-    ImGui::SameLine();
-    ImGui::TextUnformatted("Installed campaigns, missions and add-ons");
-    if (importJob.valid()) ImGui::TextWrapped("%s", text(importStatus, "message", "Starting automatic campaign import...").c_str());
-    if (!importError.empty()) ImGui::TextWrapped("%s", importError.c_str());
-    if (importStatus.contains("sources")) for (const auto& [source, result] : importStatus["sources"].items())
-        if (result.contains("error")) ImGui::TextWrapped("%s: %s", source.c_str(), text(result, "error").c_str());
-    auto select = [&](std::string_view id) {
-        campaign = id;
-        autoBase();
-        const auto fits = campaigns(id);
-        campaignFit = fits.empty() ? "" : fits.front();
-    };
-    auto importSource = importSourceHidden;
-    ImGui::BeginTable("##campaignLayout", 2, ImGuiTableFlags_SizingStretchProp);
-    ImGui::TableSetupColumn("Library", ImGuiTableColumnFlags_WidthFixed, 300 * scale);
-    ImGui::TableSetupColumn("Details");
-    ImGui::TableNextColumn();
-    ImGui::SeparatorText("INSTALLED MODS");
-    const auto choices = campaignChoices(packs, campaigns(""), importSource);
-    if (ImGui::BeginListBox("##packs", ImVec2(-1, 375 * scale))) {
-        if (ImGui::Selectable("Stock campaign", campaign.empty())) select("");
-        for (const auto& pack : packs) {
-            if (importSource(pack.id)) continue;
-            ImGui::PushID(pack.id.c_str());
-            if (pack.kind == "campaign" && !pack.campaigns.empty()) {
-                for (const auto& [fit, info] : pack.campaigns) {
-                    const auto title = campaignChoiceTitle(choices, pack.id, fit, campaignTitle("", info.title, fit));
-                    if (ImGui::Selectable(title.c_str(), campaign == pack.id && campaignFit == fit)) { select(pack.id); campaignFit = fit; }
-                }
-            } else if (ImGui::Selectable(pack.name.c_str(), campaign == pack.id)) select(pack.id);
-            if (!pack.problem.empty()) ImGui::TextWrapped("%s", pack.problem.c_str());
-            ImGui::PopID();
-        }
-        ImGui::EndListBox();
-    }
-    ImGui::TableNextColumn();
-    if (campaign.empty()) { ImGui::SeparatorText("MechCommander 2"); ImGui::TextWrapped("The original campaign. Command your mercenary company through the Inner Sphere."); }
-    for (const auto& pack : packs) if (pack.id == campaign) {
-        ImGui::SeparatorText(pack.name.c_str());
-        ImGui::TextWrapped("%s", pack.description.c_str());
-        if (!pack.author.empty()) ImGui::TextWrapped("Author: %s", pack.author.c_str());
-        if (!pack.credits.empty()) ImGui::TextWrapped("Credits: %s", pack.credits.c_str());
-        const auto fit = pack.campaigns.find(campaignFit);
-        if (fit != pack.campaigns.end()) {
-            const auto& [name, info] = *fit;
-            if (info.missions) ImGui::Text("Missions: %d", info.missions);
-        }
-        ImGui::TextWrapped("Folder: %s (%s)", pack.id.c_str(), pack.kind.c_str());
-        if (pack.kind == "assets") ImGui::TextWrapped("Start the stock campaign with this add-on, or enable it below alongside another campaign.");
-        if (!pack.problem.empty()) ImGui::TextWrapped("%s", pack.problem.c_str());
-    }
-    if (!base.empty()) ImGui::TextWrapped("Required base: %s", base.c_str());
-    if (!texture.empty()) ImGui::TextWrapped("Texture pack: %s", texture.c_str());
-    std::string selectedTitle = campaign.empty() && campaignFit == "campaign" ? "Stock campaign" : campaignFit;
-    for (const auto& pack : packs) if (pack.id == campaign && pack.campaigns.contains(campaignFit))
-        selectedTitle = campaignChoiceTitle(choices, pack.id, campaignFit, campaignTitle("", pack.campaigns.at(campaignFit).title, campaignFit));
-    ImGui::SeparatorText("CAMPAIGN SETUP");
-    ImGui::PushItemWidth(235 * scale);
-    if (ImGui::BeginCombo("Campaign", selectedTitle.c_str())) {
-        for (const auto& choice : choices) {
-            ImGui::PushID(choice.pack.c_str());
-            ImGui::PushID(choice.fit.c_str());
-            if (ImGui::Selectable(choice.title.c_str(), campaign == choice.pack && campaignFit == choice.fit)) {
-                selectCampaign(choice, campaign, campaignFit);
-                autoBase();
-            }
-            ImGui::PopID();
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-    }
-    if (ImGui::BeginCombo("Compatibility base", base.empty() ? "None" : base.c_str())) {
-        if (ImGui::Selectable("None", base.empty())) base.clear();
-        for (const auto& pack : packs) if (pack.kind == "dependency")
-            if (ImGui::Selectable(pack.name.c_str(), base == pack.id)) base = pack.id;
-        ImGui::EndCombo();
-    }
-    if (ImGui::BeginCombo("Texture pack", texture.empty() ? "None" : texture.c_str())) {
-        if (ImGui::Selectable("None", texture.empty())) texture.clear();
-        for (const auto& pack : packs) if (pack.group == "texture-quality")
-            if (ImGui::Selectable(pack.name.c_str(), texture == pack.id)) texture = pack.id;
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
-    if (ImGui::TreeNodeEx("Add-ons", ImGuiTreeNodeFlags_DefaultOpen)) {
-        for (auto& pack : packs) if (pack.kind != "campaign" && pack.kind != "dependency" && pack.group != "texture-quality")
-        {
-            ImGui::BeginDisabled(!packToggleAllowed(pack.enabled, pack.problem));
-            ImGui::Checkbox(pack.name.c_str(), &pack.enabled);
-            ImGui::EndDisabled();
-        }
-        ImGui::TreePop();
-    }
-    ImGui::EndTable();
-    ImGui::Separator();
-    const auto deps = dependencies();
-    const bool contentChanged = settingsChanged || campaign != env(mc2::gate::name<"MC2_ACTIVE_MOD">()).value_or("") || deps != env(mc2::gate::name<"MC2_MOD_DEPS">()).value_or("");
-    const bool missingBase = !base.empty() && std::none_of(packs.begin(), packs.end(), [](const Pack& p) { return p.id == base; });
-    if (missingBase) ImGui::TextWrapped("Required base %s is missing. Import the compatibility pack first.", base.c_str());
-    std::string problem;
-    const Pack* selected = nullptr;
-    for (const auto& pack : packs) {
-        if (pack.id == campaign) selected = &pack;
-        if (packSelected(pack.id, campaign, deps) && !pack.problem.empty()) problem = pack.problem;
-    }
-    const bool single = selected && campaignFit.empty() && !selected->missions.empty();
-    static std::string mission;
-    if (single) {
-        if (std::find(selected->missions.begin(), selected->missions.end(), mission) == selected->missions.end()) mission = selected->missions.front();
-        if (ImGui::BeginCombo("Single mission", mission.c_str())) {
-            for (const auto& name : selected->missions) if (ImGui::Selectable(name.c_str(), mission == name)) mission = name;
-            ImGui::EndCombo();
-        }
-    }
-    if (!problem.empty()) ImGui::TextWrapped("%s", problem.c_str());
-    else if (campaignFit.empty() && !single) ImGui::TextUnformatted("No campaign or playable mission found; compatibility packs are used with a campaign.");
-    ImGui::BeginDisabled(!campaignStartAllowed(importJob.valid(), !campaignFit.empty() || single, missingBase, problem));
-    const char* startLabel = single ? "Start single mission" : selected && selected->kind == "assets" ? "Start stock campaign with add-on" : "Start campaign";
-    if (ImGui::Button(startLabel)) {
-        settings["last_campaign"] = campaign;
-        settings["last_base"] = base;
-        settings["tex_pack_mod"] = texture;
-        settings["last_addons"] = deps;
-        if (contentChanged) settings[single ? "start_mission" : "start_campaign"] = single ? mission : campaignFit;
-        if (saveSettings()) {
-            if (contentChanged) {
-                // Selecting content in the picker supersedes a startup mod override.
-                inheritedEnv[mc2::gate::name<"MC2_ACTIVE_MOD">()] = std::nullopt;
-                inheritedEnv[mc2::gate::name<"MC2_MOD_DEPS">()] = std::nullopt;
-                restart = true;
-                gos_TerminateApplication();
-            } else if (single) pendingMission = mission;
-            else pendingStart = campaignFit;
-            std::printf("[CAMPAIGN_PICKER] start mod=%s campaign=%s deps=%s restart=%d\n", campaign.c_str(), campaignFit.c_str(), deps.c_str(), static_cast<int>(contentChanged));
-            pickerOpen = false;
-        }
-    }
-    ImGui::EndDisabled();
-    if (ImGui::TreeNode("Import community campaigns")) {
-        ImGui::TextWrapped("Import a downloaded ZIP, extracted installer or legacy install folder. Import the full Omnitech or MC2X base before its campaign add-ons, then Refresh here.");
-        ImGui::TextUnformatted("py -3 tools/import_campaign.py \"SOURCE\" --deploy .");
-        if (selected) {
-            const auto command = "py -3 tools/import_campaign.py \"" + fs::absolute(fs::path("mods") / selected->id).string() + "\" --deploy .";
-            if (ImGui::Button("Copy import command for selected folder")) ImGui::SetClipboardText(command.c_str());
-        }
-        ImGui::TextWrapped("Run the command from this game folder. Requires Python 3. On Linux replace py -3 with python3. Source files are preserved. For installer EXEs, extract into a separate source folder first.");
-        ImGui::TreePop();
-    }
-    if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
-    ImGui::End();
-    popPickerStyle();
 }
 
 void drawOptions() {
-    if (!ImGui::CollapsingHeader("Player settings (saved; restart required)", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (!ImGui::CollapsingHeader("Player settings", ImGuiTreeNodeFlags_DefaultOpen)) return;
     static mc2::options::RenderOptions draft;
     static std::optional<mc2::options::RenderOptions> seen;
     static bool dirty = false;
     static bool wasEditing = false;
+    static std::string savedCfg;
     if (!seen || (!dirty && *seen != mc2::options::current())) {
         draft = {};
-        mc2::options::cfg::loadFromText(draft, mc2::options::cfg::readTextFile("options.cfg"));
+        savedCfg = mc2::options::cfg::readTextFile(cfgPath().c_str());
+        mc2::options::cfg::loadFromText(draft, savedCfg);
         seen = mc2::options::current();
     }
     bool changed = false;
@@ -786,7 +522,6 @@ void drawOptions() {
         if (ImGui::Button(preset.label)) {
             preset.apply(draft);
             changed = true;
-            for (int i = 0; i < 6; ++i) settings[k_presetKeys[i]] = preset.values[i];
         }
         ImGui::SameLine();
     }
@@ -817,31 +552,6 @@ void drawOptions() {
             } else changed |= ImGui::SliderInt(label, &(draft.*option.l), static_cast<int>(option.lo), static_cast<int>(option.hi));
         } else changed |= ImGui::SliderFloat(label, &(draft.*option.f), static_cast<float>(option.lo), static_cast<float>(option.hi));
     }
-    if (ImGui::TreeNode("Engine and display options")) {
-        for (const auto& row : k_envVars) {
-            if (row.cfg) continue;
-            std::string value = text(settings, row.key, env(row.key).value_or(""));
-            if (row.isBool) {
-                bool on = value.empty() ? row.defaultVal && row.defaultVal[0] == '1' : value != "0";
-                if (ImGui::Checkbox(row.label, &on)) settings[row.key] = on ? "1" : row.offVal ? row.offVal : "";
-            } else {
-                std::array<char, 256> buffer{};
-                std::snprintf(buffer.data(), buffer.size(), "%s", !settings.contains(row.key) && value.empty() && row.defaultVal ? row.defaultVal : value.c_str());
-                if (ImGui::InputText(row.label, buffer.data(), buffer.size())) settings[row.key] = buffer.data();
-            }
-        }
-        static constexpr const char* frameKeys[] = {mc2::gate::name<"MC2_FPS_CAP">(), mc2::gate::name<"MC2_VSYNC">()};
-        for (const auto* key : frameKeys) {
-            std::array<char, 32> value{};
-            std::snprintf(value.data(), value.size(), "%s", text(settings, key, env(key).value_or("")).c_str());
-            if (ImGui::InputText(key, value.data(), value.size())) settings[key] = value.data();
-        }
-        for (const auto& key : {"last_faster_weapons", "last_data_driven"}) {
-            bool on = text(settings, key) == "1";
-            if (ImGui::Checkbox(key == std::string_view("last_faster_weapons") ? "Faster weapons" : "Generated unit/equipment definitions", &on)) settings[key] = on ? "1" : "0";
-        }
-        ImGui::TreePop();
-    }
     dirty |= changed;
     const bool committed = mc2::options::cfg::editCommitted(changed, ImGui::IsAnyItemActive(), wasEditing);
     if (ImGui::Button("Save player settings") || (dirty && committed)) {
@@ -850,15 +560,38 @@ void drawOptions() {
             mc2::options::publish(draft);
             seen = mc2::options::current();
             dirty = false;
-            if (saveSettings()) {
-                settingsChanged = true; error = "Saved. Restart the game to apply player settings.";
-                std::string ids;
-                for (const auto& [key, id] : kRuleRows) if (text(settings, key) == "1") { ids += id; ids += ','; }
-                if (applyRuleToggles) applyRuleToggles(ids);
-            }
+            error.clear();
         }
     }
     ImGui::TextWrapped("SMAA 1x is the default, without history or jitter. FSR 3.1 native AA is an optional temporal mode.");
+    // Content choices the game reads at start: the texture pack layer and the generated unit/equipment definitions.
+    ImGui::SeparatorText("Next start");
+    if (packs.empty()) scan();
+    const auto savedDeps = mc2::options::cfg::get(savedCfg, kModDepsKey) ? cfgValue(savedCfg, kModDepsKey) : activeModDeps();
+    std::string pack;
+    for (const auto& p : packs) if (p.group == "texture-quality" && contains(savedDeps, p.id)) pack = p.id;
+    if (ImGui::BeginCombo("Texture pack", pack.empty() ? "None" : pack.c_str())) {
+        std::optional<std::string> picked;
+        if (ImGui::Selectable("None", pack.empty())) picked = std::string();
+        for (const auto& p : packs) if (p.group == "texture-quality" && ImGui::Selectable(p.id.c_str(), p.id == pack)) picked = p.id;
+        ImGui::EndCombo();
+        if (picked && *picked != pack) {
+            std::string deps;
+            for (const auto& id : mc2::mods::split(savedDeps)) {
+                const bool texturePack = std::any_of(packs.begin(), packs.end(), [&](const Pack& p) { return p.id == id && p.group == "texture-quality"; });
+                if (!texturePack) { if (!deps.empty()) deps += ','; deps += id; }
+            }
+            if (!picked->empty()) { if (!deps.empty()) deps += ','; deps += *picked; }
+            const auto mod = mc2::options::cfg::get(savedCfg, kActiveModKey) ? cfgValue(savedCfg, kActiveModKey) : activeModId();
+            if (saveContentSettings && saveContentSettings({{kActiveModKey, mod}, {kModDepsKey, deps}})) seen.reset();
+            else error = "Could not save options.cfg.";
+        }
+    }
+    bool generated = cfgValue(savedCfg, kGeneratedKey) == "1";
+    if (ImGui::Checkbox("Generated unit/equipment definitions", &generated)) {
+        if (saveContentSettings && saveContentSettings({{kGeneratedKey, generated ? "1" : "0"}})) seen.reset();
+        else error = "Could not save options.cfg.";
+    }
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
 }
 
@@ -867,9 +600,6 @@ int restartIfRequested(int argc, char** argv) {
     // A child must reload saved choices, not mistake our injected values for shell overrides.
     const auto original = std::move(inheritedEnv);
     for (const auto& [key, value] : original) setEnv(key, value.value_or(""));
-    // The child must run loadSettings in full to mount the requested mod and consume start_campaign/start_load: a parent started by
-    // a launcher carries MC2_LAUNCHED, which makes loadSettings return before any of that, so the child does not inherit it.
-    setEnv(mc2::gate::name<"MC2_LAUNCHED">(), "");
 #ifdef _WIN32
     STARTUPINFOA si{}; si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};
