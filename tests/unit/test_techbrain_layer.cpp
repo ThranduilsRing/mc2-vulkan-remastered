@@ -188,3 +188,9 @@ TEST_CASE("techbrain: unit state and focus board round-trip through the save arc
     serializeUnitState(in2, u3);
     CHECK_FALSE(in2.good());
 }
+
+TEST_CASE("techbrain: a powered-down unit is left to its mission script") {
+    // mc2_02 UrbanMech: an attack order while shut down set its target first, so the scripted power-up never ran.
+    CHECK(thinksWhile(true));
+    CHECK_FALSE(thinksWhile(false));
+}

@@ -82,6 +82,7 @@
 #include <cerrno>
 #include "tacorder_wire.h"
 #include "tactic_table.h"
+#include "unit_stance.h"
 
 // The table's legacy flag bits are the move.h flags (bit 22 is FLANK_RIGHT, bit 23 FLANK_LEFT) and its mask is the legacy mask.
 static_assert(tactic_table::to_params(TACTIC_FLANK_RIGHT) == static_cast<unsigned long>(TACORDER_PARAM_TACTIC_FLANK_RIGHT));
@@ -978,6 +979,11 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 					
 				if (!target->isDestroyed())
 				{
+					{	// Player stance: the stored order itself carries the stanced pursue/range, so movement and fire logic read it.
+						const auto stanced = mc2::stance::apply(mc2::stance::get(warrior->getIndex()), {static_cast<long>(attackParams.range), attackParams.pursue});
+						attackParams.range = static_cast<FireRangeType>(stanced.range);
+						attackParams.pursue = stanced.pursue;
+					}
 					unsigned long params = TACORDER_PARAM_NONE;
 					if (attackParams.obliterate)
 						params |= TACORDER_PARAM_OBLITERATE;

@@ -52,6 +52,11 @@ inline constexpr long kAiStock = 0, kAiMagicEnhanced = 1, kAiTechBrainBase = 2;
 constexpr int levelFromAi(long ai) { return ai < kAiTechBrainBase ? -1 : static_cast<int>(std::min<long>(ai - kAiTechBrainBase, kLevelCount - 1)); }
 constexpr const LevelParams& params(int level) { return kLevels[std::clamp(level, 0, kLevelCount - 1)]; }
 
+// A unit that is shut down, shutting down or starting up is left to its mission script. Owner 11-28 (mc2_02 UrbanMech): a
+// scripted ambusher powers up only on its first TARGETED/ATTACK_ORDER event with no current target; a TechBrain attack order
+// given while it was still powered down set that target first, so the power-up never ran and the unit stood inactive.
+constexpr bool thinksWhile(bool poweredUp) { return poweredUp; }
+
 struct Candidate {
 	std::uint64_t wid;
 	float distance;

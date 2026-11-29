@@ -7,6 +7,7 @@
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "goal_area_memo.h"
+#include "attack_goal_rules.h"
 
 
 glm::vec3 Mover::calcOffsetMoveGoal (glm::vec3 target) {
@@ -398,14 +399,14 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 
 		long fireRange = static_cast<long>(pilot->getCurTacOrder()->attackParams.range);
 		if (/*!playerMove && */(fireRange != FIRERANGE_SHORT) && (fireRange != FIRERANGE_MEDIUM) && (fireRange != FIRERANGE_LONG)) {
-			long firstIndex = rangedCellsIndices[maxCellRange + 1][0];
-			long lastIndex = rangedCellsIndices[MAX_ATTACK_CELLRANGE - 1][1];
-			for (long i = firstIndex; i < lastIndex; i++) {
-				long r = goalCell[0] - mapCellUL[0] + rangedCells[i][0];
-				long c = goalCell[1] - mapCellUL[1] + rangedCells[i][1];
-				if (inMapBounds(r, c, GOALMAP_CELL_DIM, GOALMAP_CELL_DIM))
-					goalMap[goalMapRowStart[r] + c] -= 500;
-			}
+			// Every cell of the window, by its true distance to the target (attack_goal_rules.h).
+			const float maxRangeCells = getMaxFireRange() / metersPerCell;
+			for (long r = 0; r < GOALMAP_CELL_DIM; r++)
+				for (long c = 0; c < GOALMAP_CELL_DIM; c++) {
+					const float dr = static_cast<float>(r - (goalCell[0] - mapCellUL[0]));
+					const float dc = static_cast<float>(c - (goalCell[1] - mapCellUL[1]));
+					goalMap[goalMapRowStart[r] + c] -= mc2::attack_goal::outOfRangePenalty(std::sqrt(dr * dr + dc * dc), maxRangeCells);
+				}
 		}
 
 		startTime = GetCycles();
