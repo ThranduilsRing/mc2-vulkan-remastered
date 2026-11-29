@@ -643,7 +643,10 @@ void main(void)
     ivec2 shoreOrigin = ivec2(0);
     float fineCenter = 0.0;
     bool tent = true;
-    if (hasVisual && hasField) {
+    // Any map with the fine visual surface reads shore depth from it, cooked SDF or not: without the SDF (mod maps) the
+    // fallback was the per-vertex thickness, whose gradient is constant per 128-wu triangle, so the coast band, swash
+    // frame and ripple field switched per triangle (owner paradise 11-29: big triangle facets, light-blue wedges).
+    if (hasVisual) {
         vec2 grid = clamp(vec2(WorldPos.x - 32.0 + uT.halfMap, uT.halfMap - (WorldPos.y + 32.0)) / 32.0,
                           vec2(0.0), vec2(uT.visualSide - 1));
         shoreOrigin = min(ivec2(floor(grid)), ivec2(uT.visualSide - 2));
@@ -666,9 +669,9 @@ void main(void)
         fieldThick = F.f7.x - fineCenter;
     }
     // Raster depth still owns coverage, including patch stitching and morph.
-    float softnessThick = hasVisual && !hasField ? F.f7.x - waterFineHeight(WorldPos.xy) : fieldThick;
+    float softnessThick = fieldThick;
     const float fieldThickFw = fwidth(fieldThick);
-    PREC float tintThick = hasField ? max(fieldThick, 0.0) : max(WaterThickness, 0.0);   // negative where the feathered mesh overhangs land: it pushed the scatter term below zero (black band)
+    PREC float tintThick = (hasField || hasVisual) ? max(fieldThick, 0.0) : max(WaterThickness, 0.0);   // negative where the feathered mesh overhangs land: it pushed the scatter term below zero (black band)
     if (kWaterAbsorption != 0) {
         if (tintThick <= 0.0) discard;
         // Multiply every submerged receiver, not just the seabed. Keep the
@@ -676,6 +679,10 @@ void main(void)
         vec3 eye = normalize(viewVec);
         vec3 transmission = exp(-vec3(0.07, 0.022, 0.024) * tintThick
                                 * (1.0 + 1.0 / max(abs(eye.z), 0.25)));
+        // The colour draw dissolves into the map-edge haze; the absorption must too, or it darkens the hazed seabed
+        // in reef-shaped patches at the far edge (owner paradise 11-29).
+        if (F.f8.x != 0.0 && F.f8.z > 0.0)
+            transmission = mix(transmission, vec3(1.0), clamp(edgeHazeAmount(WorldPos.xy, F.f8.z) * F.f8.y, 0.0, 1.0));
         FragColor = vec4(transmission, 1.0 - min(transmission.r, min(transmission.g, transmission.b)));
         GBuffer1 = vec4(0.0);
         return;
@@ -683,7 +690,7 @@ void main(void)
     // Recover horizontal shore distance from the depth field already sampled above.
     // World-space gradients keep the wash width stable across camera zoom and shore slopes.
     // Derivatives precede coverage discard so helper lanes remain defined at the coast.
-    float shoreDepth = hasField ? fieldThick : WaterThickness;
+    float shoreDepth = (hasField || hasVisual) ? fieldThick : WaterThickness;
     vec2 shoreDx = dFdx(WorldPos.xy), shoreDy = dFdy(WorldPos.xy);
     vec2 depthD = vec2(dFdx(shoreDepth), dFdy(shoreDepth));
     float shoreDet = shoreDx.x * shoreDy.y - shoreDx.y * shoreDy.x;
@@ -693,7 +700,7 @@ void main(void)
     // The fine surface is a 32-unit bilinear grid: its screen gradient jumps per triangle and the contour of its
     // depth is a polygon. Take shoreDepth and its gradient from a 3x3 tent blur of the same height (C1, rounded
     // contours, continuous gradient); coverage and tint keep the raw fine height.
-    if (hasVisual && hasField && tent) {
+    if (hasVisual && tent) {
         const float gh = 32.0;
         vec2 wp = WorldPos.xy;
         float h00 = waterCachedHeight(wp + vec2(-gh, -gh), shoreOrigin, shoreRaw, shoreSurface);
@@ -709,7 +716,7 @@ void main(void)
         shoreGrad = -vec2((h20 + 2.0 * h21 + h22) - (h00 + 2.0 * h01 + h02),
                           (h02 + 2.0 * h12 + h22) - (h00 + 2.0 * h10 + h20)) / (8.0 * gh);
     }
-    if (hasVisual && hasField && !tent) shoreGrad = vec2(0.0);
+    if (hasVisual && !tent) shoreGrad = vec2(0.0);
     float shoreSlope = max(length(shoreGrad), 0.08);
     float shoreDistance = max(shoreDepth, 0.0) / shoreSlope;
     float foamAA = max(max(length(shoreDx), length(shoreDy)), 1.0);
@@ -786,7 +793,7 @@ void main(void)
     if (debugMode != 3 && F.debug.y < 0.5) {
         float openAmt = 1.0 - coastWeight;
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
-        if (hasVisual && hasField && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
+        if (hasVisual && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
             vec2 nin = shoreGrad / length(shoreGrad);
             float land = 0.0;
             for (int i = 0; i < 3; ++i) {
