@@ -738,8 +738,9 @@ def selftest():
         assert gate(src) == 1, 'gate must fail on loose content'
         build(src, packs, 1)
         assert verify(src, packs) == 0
-        here = Path(__file__).resolve().parent / 'apply_pack.py'
-        assert subprocess.call([sys.executable, str(here), str(dst), str(packs), '--clone-from', str(src)]) == 0
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import apply_pack
+        assert apply_pack.main([str(dst), str(packs), '--clone-from', str(src)]) == 0
         assert gate(dst) == 0, 'gate must pass on the packed install'
         assert gate(dst, True) == 0, 'strict gate must pass on a fully converted install'
         assert not (dst / 'data/tgl/128/a.tga').exists() and (dst / 'paks/loose.mc2pak').is_file()

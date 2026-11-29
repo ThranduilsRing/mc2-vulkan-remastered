@@ -2434,7 +2434,7 @@ def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_t
             candidates.append(resolved.relative_to(root).as_posix())
         for candidate in candidates:
             parts = candidate.replace("\\", "/").casefold().split("/")
-            if (candidate.replace("\\", "/").casefold() == PAK_REL  # ensure_stock_pak owns the pak: a failed repack keeps the old one
+            if (candidate.replace("\\", "/").casefold().startswith("paks/")  # ensure_stock_pak / pack_target own the packs: a failed repack keeps the old ones
                     or any(p in {"mods", "savegame", "captures", "_pngcap", "_rdoc"} for p in parts)
                     or parts[-1].endswith(".rdc")
                     or parts[-1] in {"options.cfg", "prefs.cfg"}
@@ -3356,6 +3356,9 @@ def main():
                     "Use as the final step of any OTHER deploy path "
                     "(deploy-editor.sh, manual recipe) so the CSV manifest "
                     "that --verify-only checks does not go stale.")
+    ap.add_argument("--no-pack", action="store_true",
+                    help="skip the default pack step (loose data/ and mods/*/data/ become paks/loose.mc2pak and mods/<id>/mod.mc2pak, "
+                    "lossless KTX2 textures, duplicate-content members stored once, lossy BC7 sidecars of stock TGAs dropped)")
     ap.add_argument("--packed-gate", action="store_true",
                     help="release gate: fail (exit 8) when the target carries loose or legacy-format content (tools/assets/pack_assets.py gate); no copy")
     ap.add_argument("--check-only", action="store_true",
@@ -3473,7 +3476,7 @@ def main():
     pdb_name = os.path.splitext(exe_name)[0] + ".pdb"
 
     if args.packed_gate:
-        if subprocess.call([sys.executable, os.path.join(src_root, "tools", "assets", "pack_assets.py"), "gate", target]) != 0:
+        if pack_tools(src_root)[0].gate(target) != 0:
             fail("RELEASE GATE: loose or legacy-format assets in the payload (offenders listed above)", 8)
         log("release gate: payload is packed")
         return
@@ -3911,6 +3914,51 @@ def ensure_stock_pak(src_root, target, hashes):
     write_pak_status(target, status)
 
 
+def pack_tools(src_root):
+    """(pack_assets, apply_pack): tools/assets, imported in-process (they are pure Python; the pack builder needs Python 3.14)."""
+    sys.path.insert(0, os.path.join(src_root, "tools", "assets"))
+    import apply_pack
+    import pack_assets
+    return pack_assets, apply_pack
+
+
+def pack_target(src_root, target, hashes):
+    """Default pack step: everything the engine loads from loose data/ (and each mod's data/) goes into paks/loose.mc2pak and
+    mods/<id>/mod.mc2pak as lossless KTX2 (RGBA8, Zstd, full mips; identical members stored once through mc2pak.aliases); the loose
+    files they supersede are removed (sha256-checked), and so are the lossy BC7 sidecars of stock TGAs. paks/pack-manifest.json
+    records what was superseded so asset parity does not sync it back from an unpacked reference. Already packed = no-op.
+    Returns a status string; a failure leaves the target as it was (loose) and says so loudly."""
+    pa, ap = pack_tools(src_root)
+    if pa.gate(target) == 0:
+        return "OK already packed"
+    scratch = Path(os.environ.get("MC2_LANE_SCRATCH") or tempfile.gettempdir()) / f"deploy-packs-{os.getpid()}"
+    try:
+        jobs = max(1, min(kit_payload_jobs(), 8))
+        pa.build(target, scratch, jobs)
+        if pa.verify(target, scratch) != 0:
+            return "FAIL pack round trip mismatch (target left loose)"
+        manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))
+        if ap.main([str(target), str(scratch)]) != 0:
+            return "FAIL apply_pack (target may be partly packed; rerun the deploy)"
+        shutil.copyfile(scratch / "pack-manifest.json", Path(target) / "paks" / "pack-manifest.json")
+        for rel in manifest["remove"]:
+            hashes.pop(rel, None)
+        for rel in [*manifest["units"], "paks/pack-manifest.json"]:
+            digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
+            hashes[rel] = (digest, size, None, stamp)
+        return (f"OK packed {len(manifest['units'])} packs, {len(manifest['converted'])} textures converted, "
+                f"{len(manifest['dropped'])} dropped, {len(manifest['remove'])} loose files superseded")
+    except Exception as exc:  # the loose install still works; the release gate (--packed-gate) names what is unpacked
+        return f"FAIL {type(exc).__name__}: {exc}"
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def kit_payload_jobs():
+    import kit_payload
+    return kit_payload.jobs_limit()
+
+
 def write_pak_status(target, status):
     path = Path(target) / PAK_STATUS_NAME
     try:
@@ -4244,6 +4292,12 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
+    if not reuse and not args.no_pack and exe_name != EDITOR_EXE:
+        with deploy_phase("pack assets", 3600):
+            pack_status = pack_target(src_root, target, hashes)
+        log(f"[PACK_DEPLOY] {pack_status}")
+        if pack_status.startswith("FAIL") and args.target == "game":
+            fail(f"pack step failed on the game target: {pack_status}", 8)
     gone = remove_stale_leftovers(target)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
