@@ -268,7 +268,7 @@ void MechPurchaseScreen::render( int xOffset, int yOffset )
 
 //-------------------------------------------------------------------------------------------------
 
-bool MechPurchaseScreen::matchesCategory( const LogisticsMech* pMech ) const
+bool MechPurchaseScreen::matchesCategory( LogisticsMech* pMech ) const
 {
 	return mc2purchase::matchesCategory( purchaseCategory, pMech->getVariant()->getChassis()->isVehicle(), pMech->getMaxWeight() );
 }
