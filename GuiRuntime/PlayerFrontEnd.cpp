@@ -55,7 +55,7 @@ struct Pack {
     bool enabled = false;
 };
 std::vector<Pack> packs;
-std::string campaign, base, texture, pendingStart, pendingLaunch, pendingMission, pendingLoad, error;
+std::string campaign, base, texture, pendingStart, pendingLaunch, pendingLoad, error;
 bool restart = false;
 std::map<std::string, std::optional<std::string>> inheritedEnv;
 
@@ -367,7 +367,6 @@ void loadSettings() {
     const auto kind = start.substr(0, colon), value = colon == std::string::npos ? std::string() : start.substr(colon + 1);
     if (kind == "campaign") pendingStart = value;
     else if (kind == "launch") pendingLaunch = value;
-    else if (kind == "mission") pendingMission = value;
     else if (kind == "load") pendingLoad = value;
     mc2::gate::invalidateAll();
 }
@@ -375,7 +374,6 @@ void loadSettings() {
 void requestCampaignStart(std::string fit) { pendingStart = std::move(fit); }
 std::string takeCampaignStart() { return std::exchange(pendingStart, {}); }
 std::string takeCampaignLaunch() { return std::exchange(pendingLaunch, {}); }
-std::string takeMissionStart() { return std::exchange(pendingMission, {}); }
 std::string takeSaveLoad() { return std::exchange(pendingLoad, {}); }
 
 std::string activeModId() { return env(mc2::gate::name<"MC2_ACTIVE_MOD">()).value_or(""); }
@@ -389,9 +387,9 @@ std::vector<CampaignMenuEntry> otherModCampaigns() {
     return result;
 }
 
-std::vector<CampaignMenuEntry> otherModMissions() {
+std::vector<CampaignMenuEntry> packMissions() {
     std::vector<CampaignMenuEntry> result;
-    for (auto& entry : modMissionEntries(scanModCampaigns("mods"), activeModId(), importSourceHidden))
+    for (auto& entry : modMissionEntries(scanModCampaigns("mods"), importSourceHidden))
         result.push_back({std::move(entry.key), std::move(entry.text)});
     return result;
 }
@@ -417,7 +415,6 @@ bool relaunchForCampaign(std::string_view key) {
     scan();
     campaign = mod;
     autoBase();
-    if (fit.starts_with(kMissionKeyPrefix)) return commitRelaunch(mod, dependencies(), "mission", fit.substr(kMissionKeyPrefix.size()));
     return commitRelaunch(mod, dependencies(), "campaign", fit);
 }
 

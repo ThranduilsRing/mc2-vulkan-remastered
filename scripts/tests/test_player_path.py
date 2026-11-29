@@ -41,6 +41,8 @@ def test_env_strips_smoke_and_boot_shortcuts(monkeypatch, tmp_path):
     assert not any(k in env for k in ("MC2_SMOKE_MODE", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION", "MC2_BOOT_VIDEO"))
     assert env["MC2_INPUT_SCRIPT"].endswith("s.script") and env["MC2_LOG"] == "1" and env["MC2_SIM_OVERLAP"] == "0"
     assert "FIRST60" in env["MC2_DIAG_TAGS"].split(",")
+    # a scenario without `#! watch` still learns a relaunched child's pid (a lost child left solo_pick orphaned, 11-28)
+    assert "CAMPAIGN_PICKER" in env["MC2_DIAG_TAGS"].split(",")
 
 
 def test_refuses_owner_install(capsys):
