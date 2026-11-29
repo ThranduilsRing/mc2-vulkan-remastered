@@ -1451,7 +1451,7 @@ class Camera
 		mc2::lighting::LightingState bakeReferenceLighting (void) const;
 		// The mission lighting inputs the game and the editor publish each frame (sun direction pushed to the terrain, colours,
 		// flat light and authored-sun relights from currentLighting()); one producer so the editor lights a mission like the game.
-		RenderCore::LegacyMissionLighting missionLightingInputs (void) const;
+		RenderCore::LegacyMissionLighting missionLightingInputs (void);
 		void captureBakeReference(FitIniFile* file);
 		void saveBakeReference(FitIniFile* file) const;
 		void restoreSunOverride(FitIniFile* file);
