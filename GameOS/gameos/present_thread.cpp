@@ -161,7 +161,9 @@ void pumpWindowMessages() {
     detail::serviceWindow(std::this_thread::get_id() == mainThread.load(std::memory_order_relaxed), [] {
 #ifdef _WIN32
         MSG m;
-        PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);   // runs sent messages only; posted input stays for SDL
+        // Runs sent messages; posted input stays queued for SDL. No PM_QS_SENDMESSAGE: a sent-only peek after SDL's pump makes Windows
+        // call the thread hung ("Not Responding") 5 s after the last message it retrieved, however often main pumps.
+        PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE);
 #endif
     }, graphics::note_window_pumped);
 }
