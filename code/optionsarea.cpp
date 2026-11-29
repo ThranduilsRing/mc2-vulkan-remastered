@@ -555,15 +555,30 @@ void OptionsGraphics::init(long xOffset, long yOffset)
 	
 }
 
+extern void gos_SetPostFxOptions(int casEnabled, float casSharpness, int tonemapMode);   // GameOS/gameos/gos_postprocess.cpp
+namespace {
+// Publish, then push the post-FX options (sharpening, tone mapping) that the post-process holds outside RenderOptions, so they apply live too.
+void publishGraphics( const mc2::options::RenderOptions& opts )
+{
+	mc2::options::publish( opts );
+	const auto& live = mc2::options::current();
+	gos_SetPostFxOptions( live.postCas ? 1 : 0, live.postCasSharpness, live.tonemapMode );
+}
+}  // namespace
+
 int		OptionsGraphics::handleMessage( unsigned long message, unsigned long fromWho )
 {
 	if ( fromWho == MSG_RESET )
 	{
 		// DEFAULT is the High preset (the shipped defaults). Resolution, display and frame pacing stay as the player set them.
+		// On the ADVANCED page DEFAULT resets that page's rows only.
 		auto opts = mc2::options::current();
-		mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
+		if ( advancedPage )
+			mc2::options::gfxpanel::resetAdvanced( opts );
+		else
+			mc2::options::gfxpanel::applyPreset( mc2::options::gfxpanel::Preset::High, opts, toggles );
 		if ( PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions( opts ) )
-			mc2::options::publish( opts );
+			publishGraphics( opts );
 	}
 	return 1;
 }
@@ -663,7 +678,24 @@ void OptionsGraphics::drawPanel()
 		bool changed = false;
 		const char* help = nullptr;
 
-		// Presets row.
+		// Presets row (main page) with the ADVANCED button; the ADVANCED page shows only its title and BACK.
+		const float advW = 80.f * kx;
+		const auto pageButton = [&]() {
+			ImGui::SameLine(ImGui::GetContentRegionMax().x - advW);
+			const bool back = advancedPage;
+			if (ImGui::Button(back ? "BACK" : "ADVANCED", ImVec2(advW, 0.f)))
+				advancedPage = !advancedPage;
+			if (ImGui::IsItemHovered())
+				help = back ? "Back to the main graphics options."
+				            : "Per-texture filtering (anisotropic), texture sharpness, prop specular AA and tone mapping.";
+		};
+		if (advancedPage)
+		{
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted("ADVANCED");
+			pageButton();
+		}
+		else
 		{
 			const gp::Preset active = gp::detectPreset(opts, toggles);
 			ImGui::AlignTextToFramePadding();
@@ -685,19 +717,21 @@ void OptionsGraphics::drawPanel()
 					help = i < 4 ? "Sets every quality and effect option below at once. Resolution, frame rate and display choices are not changed."
 					             : "Shown when your options do not match a preset exactly.";
 			}
+			pageButton();
 		}
 
 		const float colGap = 8.f * kx;
 		const float colW = (ImGui::GetContentRegionAvail().x - colGap) * 0.5f;
 		const float labelW = colW * 0.50f;
 		const float rowTop0 = ImGui::GetCursorPosY();
-		static const char* const kSectionNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE"};
-		// Column 0: Display, Quality. Column 1: Effects, Performance.
+		static const char* const kSectionNames[] = {"DISPLAY", "QUALITY", "EFFECTS", "PERFORMANCE", "TEXTURE FILTERING", "SHADING"};
+		// Main page: column 0 Display, Quality; column 1 Effects, Performance. ADVANCED: column 0 Texture filtering, column 1 Shading.
+		const int secPerCol = advancedPage ? 1 : 2, secBase = advancedPage ? 4 : 0;
 		for (int col = 0; col < 2; ++col)
 		{
 			ImGui::SetCursorPos(ImVec2(ImGui::GetStyle().WindowPadding.x + col * (colW + colGap), rowTop0));
 			ImGui::BeginGroup();
-			for (int sec = col * 2; sec < col * 2 + 2; ++sec)
+			for (int sec = secBase + col * secPerCol; sec < secBase + (col + 1) * secPerCol; ++sec)
 			{
 				ImGui::TextUnformatted(kSectionNames[sec]);
 				{
@@ -797,7 +831,7 @@ void OptionsGraphics::drawPanel()
 		if (changed)
 		{
 			if (PlayerFrontEnd::saveRenderOptions && PlayerFrontEnd::saveRenderOptions(opts))
-				mc2::options::publish(opts);
+				publishGraphics(opts);
 			else
 				help = "Could not save graphics settings.";
 		}
@@ -862,6 +896,7 @@ void OptionsGraphics::begin()
 	helpTextArrayID = 1;
 	reset(prefs);
 	legacyHidden = false;
+	advancedPage = false;
 }
 void OptionsGraphics::end()
 {

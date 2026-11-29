@@ -124,6 +124,7 @@ private:
 	bool fullScreenSel = false;
 	bool legacyHidden = false;
 	const char* hoveredHelp = nullptr;
+	bool advancedPage = false;   // ADVANCED graphics page (per-class texture filtering, shading) instead of the main rows
 	aDropList		resolutionList;
 	aDropList		cardList;
 	bool			bExpanded;

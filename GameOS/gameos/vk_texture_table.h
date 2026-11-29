@@ -9,7 +9,8 @@ class VulkanContext;
 class TextureResidency;
 enum class TexSampler : uint32_t {
     RepeatBiased, ClampBiased, ClampBiasedLod16, RepeatBaseLevel,
-    ClampAniso8Biased, RepeatBiasedLod0
+    ClampAniso8Biased, RepeatBiasedLod0,
+    MechMaterial   // RepeatBiased at the player's mech anisotropy (Options > Graphics > ADVANCED)
 };
 inline constexpr uint32_t kTexSamplerCount = 16;
 
