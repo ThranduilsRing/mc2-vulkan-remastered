@@ -967,6 +967,13 @@ void main(void)
             sunVis *= staticLit;
         }
     }
+    if (debugMode == 8) {   // TEMP-DIAG: R raster mover map, G RT movers, B static mask
+        float dg = 1.0;
+#ifdef MC2_RT_SUN_SHADOWS
+        dg = rtSunVisibilityMasked(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz, 0x02u, false);
+#endif
+        FragColor = vec4(moverVisibility(WorldPos,vec3(0.0,0.0,1.0)), dg, sunVis, 1.0); GBuffer1 = vec4(0.0); return;
+    }
     // WATER-VISUAL-FIRST-SLICE sky tint (strength 0 default -> mix returns col; GL line 328).
     // Beyond the ripple fade distance a mover shadow is sub-pixel on water: skip the blocker search + PCF there.
     if (debugMode != 4 && waveLOD > 0.0) {
