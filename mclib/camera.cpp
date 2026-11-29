@@ -1139,7 +1139,7 @@ void Camera::flatLight(const mc2::lighting::LightingState& s, float intensity, u
 	for (int c = 0; c < 3; ++c) out[c] = mc2::lighting::flatLightByte(s.sun[c], s.amb[c], intensity, floorV);
 }
 
-RenderCore::LegacyMissionLighting Camera::missionLightingInputs() const
+RenderCore::LegacyMissionLighting Camera::missionLightingInputs()
 {
 	// Light direction in raw MC2 world space (x, y, elevation): the terrain shader's normals are tangent space with Z up.
 	// The sun, ambient and fog come from the LightingState producer: the camera's light members through the mission's
