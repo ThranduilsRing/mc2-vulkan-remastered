@@ -660,7 +660,7 @@ void	LogisticsData::setMissionCompleted( )
 		const auto s = mc2::economy::settleMission( profile, getCBills(), getResourcePoints(), pendingSalaries, pendingMaintenance );
 		const int delta = static_cast<int>( s.balance ) - getCBills();
 		if ( delta > 0 ) addCBills( delta ); else if ( delta < 0 ) decrementCBills( -delta );
-		MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] mission end: RP {} -> {} C-Bills, salaries {}, maintenance {}, unpaid {}, balance {}",
+		if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] mission end: RP {} -> {} C-Bills, salaries {}, maintenance {}, unpaid {}, balance {}",
 			s.rpConverted, s.rpCbills, s.salaries, s.maintenance, s.unpaid, s.balance);
 		setResourcePoints( 0 );
 		pendingSalaries = pendingMaintenance = 0;
