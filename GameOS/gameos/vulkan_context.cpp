@@ -28,6 +28,7 @@
 #include "gpu_memory_report.h"
 #include "vk_rt_selftest.h"
 #include "present_thread.h"
+#include "present_thread_wait.h"
 #include "../../mclib/sim_overlap.h"
 #ifndef _WIN32
 #define NO_SDL_VULKAN_TYPEDEFS
@@ -1068,7 +1069,16 @@ void VulkanContext::waitIdle(std::string_view why) const {
     std::unique_lock<std::timed_mutex> presentLock(presentMutex_, std::defer_lock);
     const bool allQueues = presentLock.try_lock_for(std::chrono::milliseconds(250));
     if (!allQueues) ctxlog("waitIdle(%.*s): present queue held by the driver; idling the graphics queue only", static_cast<int>(why.size()), why.data());
-    const VkResult r = [&] { MC2_LOAD_SCOPE("gpuwait.deviceIdle"); return allQueues ? vkDeviceWaitIdle(device_) : vkQueueWaitIdle(gfxQueue_); }();
+    // On main (e.g. a scene-target resize) the idle runs pumped: the window thread keeps answering Windows while the GPU drains. Both
+    // queue locks stay held by this thread for the whole wait, so the helper thread is the only one touching the queues.
+    const VkResult r = [&] {
+        MC2_LOAD_SCOPE("gpuwait.deviceIdle");
+        const auto idle = [&] { return allQueues ? vkDeviceWaitIdle(device_) : vkQueueWaitIdle(gfxQueue_); };
+        if (present_thread::onWorker()) return idle();
+        VkResult out = VK_SUCCESS;
+        present_thread::detail::workPumping([&] { out = idle(); }, present_thread::pumpWindowMessages);
+        return out;
+    }();
     if (r == VK_SUCCESS) hostSyncedGfx_ = (std::max)(hostSyncedGfx_, tracker_.lastSubmitted(QueueKind::Graphics));   // an idle device is a host sync point for everything submitted
     {
         auto& hs = mc2_hitch2::stats();

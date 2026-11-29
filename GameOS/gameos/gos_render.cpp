@@ -22,6 +22,9 @@
 #include "present_thread.h"
 #include "gos_crashbundle.h"
 #include "hung_watch.h"
+#include <format>
+#include <iterator>
+#include <string>
 #ifdef PLATFORM_WINDOWS
 #include <psapi.h>
 #endif
@@ -289,7 +292,25 @@ void note_real_pump() {
     s_lastWindowPumpMs.store(now, std::memory_order_relaxed);
 }
 static std::atomic<const char*> s_mainPhase{"start"};
-void main_phase(std::string_view literal) { s_mainPhase.store(literal.data(), std::memory_order_relaxed); }   // literals only: NUL-terminated, static
+static mc2::hung::PhaseClock s_phaseClock;   // main thread only
+static double phase_now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+void main_phase(std::string_view literal) {   // literals only: NUL-terminated, static
+    s_mainPhase.store(literal.data(), std::memory_order_relaxed);
+    s_phaseClock.enter(literal.data(), phase_now_ms());
+}
+void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked)
+{
+    s_phaseClock.charge(phase_now_ms());
+    if (frameMs >= mc2::hung::PhaseClock::kSlowFrameMs && mc2_diag::enabled()) {
+        std::string data = std::format("{{\"frame_ms\":{},\"present\":\"{}\",\"parked\":{},\"phases\":{{", frameMs, asyncPresent ? "async" : "inline",
+                                       parked ? "true" : "false");
+        for (int i = 0; i < s_phaseClock.count; ++i)
+            std::format_to(std::back_inserter(data), "{}\"{}\":{:.1f}", i ? "," : "", s_phaseClock.names[i], s_phaseClock.ms[i]);
+        data += "}}";
+        mc2_diag::writeEvent("SLOW_FRAME", 1, frame, data.c_str());
+    }
+    s_phaseClock.clear();
+}
 
 // HUNG v1: Windows' own "not responding" verdict on our window, sampled every watchdog tick; MAIN_STALL kind=watchdog_late when the
 // watchdog itself ran late (a process-wide freeze, e.g. paging). Rows only, never a dump.

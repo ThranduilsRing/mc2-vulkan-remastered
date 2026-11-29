@@ -169,6 +169,9 @@ void pumpWindowMessages() {
 namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }
 void notePresented() { const uint64_t now = SDL_GetTicks64(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); }
 uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_relaxed); }
+namespace { std::atomic<bool> s_presentParked{false}; }
+void notePresentParked(bool parked) { s_presentParked.store(parked, std::memory_order_relaxed); }
+bool presentParked() { return s_presentParked.load(std::memory_order_relaxed); }
 
 void start() {
     mc2::overlap::assertMainThread("present_thread::start");
@@ -266,7 +269,8 @@ void stop() {
         quitting = true;
     }
     changed.notify_all();
-    worker.join();
+    // The inline rollback stops a worker that stalled >5 s; it may still sit in a WSI call that waits on this (the window) thread.
+    detail::workPumping([] { worker.join(); }, pumpWindowMessages);
     running = false;
     mc2::overlap::setRenderWorkerOwns(false);
     mc2::overlap::setPresentWorkerRegistered(false);

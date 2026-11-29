@@ -33,6 +33,22 @@ TEST_CASE("HUNG v1: watchdog lateness, and the late row only past 2 s") {
     CHECK(w.lateRow());
 }
 
+TEST_CASE("SLOW_FRAME: time per phase within a frame, a revisited phase adds up, clear keeps the running phase") {
+    static const char draw[] = "draw", swap[] = "swap";
+    mc2::hung::PhaseClock c;
+    c.enter(draw, 0);
+    c.enter(swap, 300);
+    c.enter(draw, 350);
+    c.charge(600);
+    REQUIRE(c.count == 2);
+    CHECK(c.ms[0] == 550);
+    CHECK(c.ms[1] == 50);
+    c.clear();
+    c.charge(700);
+    CHECK(c.count == 1);
+    CHECK(c.ms[0] == 100);
+}
+
 TEST_CASE("FOCUS v1: reports once, after the first present and the settle window") {
     mc2::focus::RegainMeter m;
     m.lost(1000);

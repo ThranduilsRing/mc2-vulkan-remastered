@@ -3074,7 +3074,9 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
               s.lastWsiResult = static_cast<VkResult>(s.wsiResult->exchange(VK_SUCCESS));
               noteWsiResult(s.lastWsiResult, "present");
               if (s.lastWsiResult == VK_SUCCESS || s.lastWsiResult == VK_SUBOPTIMAL_KHR) present_thread::notePresented();
+              present_thread::notePresentParked(false);
           } else {
+              present_thread::notePresentParked(true);
               plog("[PRESENT_WAIT] vkQueuePresentKHR did not return in %d ms; frames drop until it does", present_thread::detail::presentBoundMs);
           }
       } }
