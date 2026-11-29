@@ -4160,10 +4160,10 @@ GuiList {
     textAlign = "left"
     textAnchor = "upper_left"
     wrapText = true
-    uvX = 110
-    uvY = 196
-    uvWidth = 115
-    uvHeight = 60
+    uvX = 111
+    uvY = 197
+    uvWidth = 114
+    uvHeight = 59
     legacyRayCenterX = 435
     legacyRayCenterY = 238
     legacyRayStartColor = "0xffC8E100"
