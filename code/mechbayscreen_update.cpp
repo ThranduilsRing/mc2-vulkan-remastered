@@ -210,21 +210,14 @@ void MechBayScreen::update()
 	getButton( MB_MSG_NEXT )->disable( overLimit );
 	setDefsElementDisabled( "game.mcl_mb_layout.button.next_button", overLimit );
 
-	// +5 T and -5 T either side of the gauge (MCO's + and -), the next step's price between them. +5 T is greyed when
+	// +5 T and -5 T either side of the gauge (MCO's + and -). +5 T is greyed when
 	// unaffordable; -5 T gives the last step back, greyed with nothing bought or while the lance would exceed the limit
 	// without it. All hidden in multiplayer.
 	mc2::fmt::to_buf( str, "+{:d} T", mc2::fmt::as_i32( LogisticsData::instance->rules().dropWeightStep ) );
 	setDefsElementText( "game.mcl_mb_layout.button.buy_drop_weight_button", str );
 	const long price = LogisticsData::instance->getDropWeightPrice();
-	const int bought = LogisticsData::instance->getDropWeightPurchases() * LogisticsData::instance->rules().dropWeightStep;
-	if ( bought > 0 )
-		mc2::fmt::to_buf( str, "{:d} C-BILLS\n+{:d} T", mc2::fmt::as_i32( price ), mc2::fmt::as_i32( bought ) );
-	else
-		mc2::fmt::to_buf( str, "{:d} C-BILLS", mc2::fmt::as_i32( price ) );
-	setDefsElementText( "game.mcl_mb_layout.button.drop_weight_price_box", str );
 	setDefsElementDisabled( "game.mcl_mb_layout.button.buy_drop_weight_button", LogisticsData::instance->getCBills() < price );
 	setDefsElementVisible( "game.mcl_mb_layout.button.buy_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
-	setDefsElementVisible( "game.mcl_mb_layout.button.drop_weight_price_box", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 	mc2::fmt::to_buf( str, "-{:d} T", mc2::fmt::as_i32( LogisticsData::instance->rules().dropWeightStep ) );
 	setDefsElementText( "game.mcl_mb_layout.button.refund_drop_weight_button", str );
 	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", !LogisticsData::instance->canRefundDropWeight() );
