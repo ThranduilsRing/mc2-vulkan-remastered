@@ -455,7 +455,7 @@ long Mech3DAppearance::render (long depthFixup)
 	mc2::waterreactive::buffer().submit(reinterpret_cast<uintptr_t>(this), scenarioTime,
 		position.x, position.y, getRadius() * 0.35f,
 		presentedAnimation().wakeRequested && status == OBJECT_STATUS_NORMAL && !isHelicopter && presentedAnimation().currentGestureId != 20,
-		visible && mechShouldRender && mc2_vis::meshDrawn(buildVisState()), false);
+		visible && mechShouldRender && mc2_vis::meshDrawn(buildVisState()), true);
 	if (mechShouldRender)
 	{
 		// The native batch has no per-instance fade alpha. Stock hides sensor
