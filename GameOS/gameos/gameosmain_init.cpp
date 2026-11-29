@@ -1,4 +1,4 @@
-// main: the start-up helpers -- DPI awareness, the launcher hand-off and launcher_env.json, the instrumentation banner,
+// main: the start-up helpers -- DPI awareness, the player's saved content and relaunch start, the instrumentation banner,
 // the pre-window resolution and the Vulkan backend bring-up. The orchestrator is in gameosmain.cpp.
 #include "gameosmain_internal.h"
 #include "../../code/net/user_paths.h"
@@ -33,7 +33,7 @@ void initDpiAwareness() {
 }
 
 // Load the player settings before any renderer or campaign data.
-void initLauncherEnv() { PlayerFrontEnd::loadSettings(); }
+void initPlayerSettings() { PlayerFrontEnd::loadSettings(); }
 
 
 // Read the instrumentation gates, initialise the object recon and emit the [INSTR v1] banner.

@@ -3,13 +3,16 @@
 #include "../code/game_rules.h"
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace PlayerFrontEnd {
 // The game owns CPrefs; the shared UI also links into tools without CPrefs.
 extern bool (*saveRenderOptions)(const mc2::options::RenderOptions&);
-// The game writes the Options Cheats rows and Faster weapons into the campaign rules: `ids` lists the @ toggles that are on.
-extern void (*applyRuleToggles)(std::string_view ids);
+// The game writes string keys into options.cfg through CPrefs (key, value; "" is stored as "-"), so a later CPrefs save keeps them.
+extern bool (*saveContentSettings)(const std::vector<std::pair<std::string, std::string>>& values);
+// Start-up: mount the content options.cfg names (ActiveMod / ModDeps), run a relaunch's one-shot start (StartOnBoot), and migrate
+// the retired launcher's launcher_env.json once.
 void loadSettings();
 bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit);
 void drawMainMenu(bool showCredits);

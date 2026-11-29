@@ -932,7 +932,7 @@ int main(int argc, char** argv)
         mc2::vfs::setDigestBuildKey(buildKey);
     }
     mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1
-    initLauncherEnv();
+    initPlayerSettings();
     mc2::gate::reportEnvPolicy(stdout);
     if (mc2::gate::envPolicyActive()) {   // player runs only: dev/lane runs (MC2_DEV=1) never delete from the shared user cache
         std::array<char, 1024> userDir{};
@@ -945,7 +945,7 @@ int main(int argc, char** argv)
     try { mc2::net::configure(argc, argv); }
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
 
-    // The launcher_env.json values were just applied: forget every gate a static initialiser cached.
+    // The saved content choice was just applied: forget every gate a static initialiser cached.
     mc2::gate::invalidateAll();
 
     // Make stdout line-buffered (was fully buffered on Windows when redirected, hiding

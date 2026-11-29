@@ -25,20 +25,7 @@ inline bool contains(std::string_view list, std::string_view id) {
     }
     return false;
 }
-inline bool packToggleAllowed(bool enabled, std::string_view problem) { return enabled || problem.empty(); }
-inline bool packSelected(std::string_view id, std::string_view campaign, std::string_view deps) {
-    return id == campaign || contains(deps, id);
-}
-inline std::string packImportProblem(std::string problem, const nlohmann::json& status, std::string_view id) {
-    if (status.contains("sources") && status["sources"].contains(id)) {
-        const auto& entry = status["sources"][id];
-        if (entry.contains("error") && entry["error"].is_string()) return "Import failed: " + entry["error"].get<std::string>();
-    }
-    return problem;
-}
-inline bool campaignStartAllowed(bool importing, bool playable, bool missingBase, std::string_view problem) {
-    return !importing && playable && !missingBase && problem.empty();
-}
+// The layers a relaunch mounts for `campaign`: enabled add-ons, the texture pack, the base, and every dependency they name.
 template<class Packs>
 std::string pickerDependencies(const Packs& packs, std::string_view campaign, std::string_view base, std::string_view texture) {
     std::string deps;
@@ -123,27 +110,6 @@ std::vector<CampaignChoice> campaignChoices(const Packs& packs, const std::vecto
     }
     return choices;
 }
-// Label for one pack FIT in the picker list and dropdown (identical string in both).
-inline const std::string& campaignChoiceTitle(const std::vector<CampaignChoice>& choices, std::string_view pack,
-                                              std::string_view fit, const std::string& fallback) {
-    for (const auto& choice : choices) if (choice.pack == pack && choice.fit == fit) return choice.title;
-    return fallback;
-}
-// A saved last_campaign that is hidden (import source) or no longer installed falls back to stock ("").
-template<class Packs>
-std::string validSavedCampaign(const Packs& packs, std::string_view saved,
-                               const std::function<bool(std::string_view)>& hidden = {}) {
-    if (saved.empty()) return {};
-    for (const auto& pack : packs) if (pack.id == saved) return hidden && hidden(saved) ? std::string() : std::string(saved);
-    return {};
-}
-inline void selectCampaign(const CampaignChoice& choice, std::string& pack, std::string& fit) {
-    pack = choice.pack;
-    fit = choice.fit;
-}
-inline bool unrecognisedCampaign(std::string_view name, bool hasCampaignFit) {
-    return name.empty() && !hasCampaignFit;
-}
 inline std::string packKind(std::string_view declared, std::string_view id, bool campaign, bool missions) {
     if (!declared.empty()) return std::string(declared);
     if (id.find("-compat") != std::string_view::npos) return "dependency";
@@ -199,12 +165,13 @@ inline void migrateLegacySettings(nlohmann::json& settings, std::string& cfg) {
     }
 }
 
-// The settings file is the game's own saved choices (last_*, tex_pack_mod), not an environment block. The old external
-// launcher also left MC2_* gate keys and dead option names in it; they are dropped once. What the player actually chose
-// survives: the cheat gates become their UI add-ons (GameRulesMods in options.cfg) and MC2_FPS_CAP becomes FrameRateLimit.
+// The retired launcher's launcher_env.json, migrated once: its MC2_* gate keys and dead option names are dropped. What the player
+// actually chose survives: the cheat gates and Faster weapons become their rule toggles (GameRulesMods in options.cfg) and
+// MC2_FPS_CAP becomes FrameRateLimit.
 inline void retireEnvKeys(nlohmann::json& settings, std::string& cfg) {
     static constexpr std::pair<const char*, const char*> kCheats[] = {{"MC2_CHEAT_INFINITE_MONEY", "@infinite-money"},
-        {"MC2_CHEAT_SALVAGE_ALL", "@salvage-all"}, {"MC2_PURCHASE_ALL", "@purchase-all"}, {"MC2_JUMPJETS_ALL", "@jumpjets-all"}};
+        {"MC2_CHEAT_SALVAGE_ALL", "@salvage-all"}, {"MC2_PURCHASE_ALL", "@purchase-all"}, {"MC2_JUMPJETS_ALL", "@jumpjets-all"},
+        {"last_faster_weapons", "@faster-weapons"}};
     const auto on = [&](const char* key) {
         const auto it = settings.find(key);
         return it != settings.end() && it->is_string() && !it->get<std::string>().empty() && it->get<std::string>() != "0";

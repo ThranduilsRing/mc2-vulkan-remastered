@@ -621,7 +621,7 @@ void MainMenu::update()
 	// the New-Campaign menu action) and request RESTART, which enters MissionBegin;
 	// MissionBegin then jumps straight to the mech bay (see its RESTART handler) so
 	// the LOGISTICS capture can dump the bay/purchase/loadout/launch screens with no
-	// clicks. Requires MC2_ACTIVE_MOD + MC2_MOD_DEPS set (as the launcher does).
+	// clicks. Requires MC2_ACTIVE_MOD + MC2_MOD_DEPS set (as options.cfg ActiveMod/ModDeps do).
 	{
 		static bool s_bootToBayFired = false;
 		const std::string bootCampText = mc2::gate::str<"MC2_BOOT_TO_BAY">();   // "" when unset or empty
