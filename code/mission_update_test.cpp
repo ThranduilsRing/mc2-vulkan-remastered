@@ -107,7 +107,7 @@ void Mission::updateMissionTest(bool report) {
             for (long i = 0; i < ObjectManager->getNumMovers() && !enemy; ++i) {
                 auto* m = ObjectManager->getMover(i);
                 if (m && m->getTeam() && !Team::home->isFriendly(m->getTeam()) && !m->isDestroyed() && !m->isDisabled() &&
-                    std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos)
+                    (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos))
                     enemy = m;
             }
             const bool log = (gotoTick++ % 60) == 0 && mc2_diag::tagRequested("ATTACK_RANGE");
@@ -131,9 +131,13 @@ void Mission::updateMissionTest(bool report) {
                     int cycling = 0;
                     for (long w = mover->numOther; w < mover->numOther + mover->numWeapons; ++w)
                         cycling += mover->inventory[w].readyTime > scenarioTime ? 1 : 0;
-                    mc2::fmt::print_err("[ATTACK_RANGE v1] status t={:.1f} wid={} name={} target={} dist={:.0f} opt={:.0f} max={:.0f} cycling={}/{}\n",
+                    glm::vec3 goal{0.0f};
+                    const bool hasGoal = mover->getPilot()->getMoveGlobalGoal(goal);
+                    const glm::vec3 p = mover->getPosition(), e = enemy->getPosition();
+                    mc2::fmt::print_err("[ATTACK_RANGE v1] status t={:.1f} wid={} name={} target={} twid={} dist={:.0f} opt={:.0f} max={:.0f} cycling={}/{} pos={:.0f},{:.0f} tpos={:.0f},{:.0f} goal={}{:.0f},{:.0f}\n",
                         scenarioTime, static_cast<long>(mover->getWatchID()), mc2::fmt::safe(mover->getName()), mc2::fmt::safe(enemy->getName()),
-                        mover->distanceFrom(enemy->getPosition()), mover->getOptimalFireRange(), mover->getMaxFireRange(), cycling, mover->numWeapons);
+                        static_cast<long>(enemy->getWatchID()), mover->distanceFrom(e), mover->getOptimalFireRange(), mover->getMaxFireRange(),
+                        cycling, mover->numWeapons, p.x, p.y, e.x, e.y, hasGoal ? "" : "none:", goal.x, goal.y);
                 }
             }
             return;
