@@ -1471,7 +1471,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 39);   // includes BackgroundMode, RtSunShadows, FrameRateLimit, VSync and valley fog
+    CHECK(mo::kOptionCount == 44);   // includes BackgroundMode, RtSunShadows, FrameRateLimit, VSync, valley fog, CursorSize and the advanced texture rows
 }
 
 TEST_CASE("RT sun shadows default on and the player can persist Off") {
@@ -2196,6 +2196,29 @@ TEST_CASE("spatial AA defaults on and all five modes round-trip through options.
     CHECK(mo::setFromText(loaded, option, "5") == mo::Verdict::OutOfRange);
     CHECK(mo::setFromText(loaded, option, "-1") == mo::Verdict::OutOfRange);
     CHECK(loaded.spatialAA == 1);
+}
+
+TEST_CASE("advanced graphics options ship at best look and round-trip through options.cfg") {
+    namespace mo = mc2::options;
+    const mo::RenderOptions d;
+    CHECK(d.texAnisoTerrain == 4); CHECK(d.texAnisoProps == 4); CHECK(d.texAnisoMechs == 4);   // 16x
+    CHECK(d.texMipBias == 0.0f); CHECK(d.propSpecularAA);
+    for (const char* key : {"TexAnisoTerrain", "TexAnisoProps", "TexAnisoMechs"}) {
+        const auto& option = *mo::find(key);
+        for (int level = 0; level <= 4; ++level) {
+            mo::RenderOptions loaded;
+            CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", option, std::to_string(level))) == 1);
+            CHECK(loaded.*option.l == level);
+        }
+        mo::RenderOptions loaded;
+        CHECK(mo::setFromText(loaded, option, "5") == mo::Verdict::OutOfRange);
+    }
+    mo::RenderOptions loaded;
+    CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", *mo::find("TexMipBias"), "-0.5")) == 1);
+    CHECK(loaded.texMipBias == -0.5f);
+    CHECK(mo::setFromText(loaded, *mo::find("TexMipBias"), "2") == mo::Verdict::OutOfRange);
+    CHECK(mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\nFITend\n", *mo::find("PropSpecularAA"), "FALSE")) == 1);
+    CHECK_FALSE(loaded.propSpecularAA);
 }
 
 // mc2_diag::tagRequested parses a set MC2_DIAG_TAGS through function-local tag sets, and atexit summaries (perf counters, LIGHT_CONTRACT) call it

@@ -17,7 +17,8 @@ bool TextureTable::rebuildSamplers() {
         const bool clamp = kind == TexSampler::ClampBiased || kind == TexSampler::ClampBiasedLod16 ||
                            kind == TexSampler::ClampAniso8Biased;
         if (i < 2 || i >= 6) {
-            if (!infra::makeMaterialSampler(ctx_.device(), next[i], clamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT, bias_)) return false;
+            if (!infra::makeMaterialSampler(ctx_.device(), next[i], clamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT, bias_,
+                                           kind == TexSampler::MechMaterial ? infra::SamplerClass::Mechs : infra::SamplerClass::None)) return false;
             continue;
         }
         // Match makeMaterialSampler, with the additional policies used by other islands.

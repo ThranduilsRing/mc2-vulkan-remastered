@@ -293,7 +293,7 @@ bool init_island(Island* s, int w, int h) {
         sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
         sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
         sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR; sci.maxLod=s->preview ? 0.0f : VK_LOD_CLAMP_NONE;
-        if (!s->preview) mc2vk::infra::materialSampler(sci);
+        if (!s->preview) mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Props);
         s->sampBias = sci.mipLodBias;
         sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
         if (!mc2vk::create(s->samp, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) { setFallback("sampler_failed"); return false; }
@@ -551,7 +551,7 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
             sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
             sci.magFilter = VK_FILTER_LINEAR; sci.minFilter = VK_FILTER_LINEAR;
             sci.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR; sci.maxLod = VK_LOD_CLAMP_NONE;
-            mc2vk::infra::materialSampler(sci);
+            mc2vk::infra::materialSampler(sci, mc2vk::infra::SamplerClass::Props);
             sci.addressModeU = sci.addressModeV = sci.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
             mc2vk::OwnedSampler fresh;
             if (mc2vk::create(fresh, s->device, [&](VkSampler* h) { return vkCreateSampler(s->device, &sci, nullptr, h); })) {

@@ -652,14 +652,14 @@ AlbedoTarget cp_target_on(ColorPropIsland* s, uint32_t bucket = 0) {
 
 bool cp_make_albedo_sampler(ColorPropIsland* s, mc2vk::OwnedSampler* samp, uint32_t mipLevels) {
     (void)mipLevels;
-    return *samp || mc2vk::infra::makeMaterialSampler(s->device, *samp, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, s->sampBias);
+    return *samp || mc2vk::infra::makeMaterialSampler(s->device, *samp, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, s->sampBias, mc2vk::infra::SamplerClass::Props);
 }
 
 // FSR/AA resolve state changed: rebuild the biased samplers and rewrite every parity's sets once.
 void cp_refresh_samplers(ColorPropIsland* s) {
     ZoneScopedN("VKIsl.Props.RefreshSamplers");
     const auto albedo = [s](mc2vk::OwnedSampler* p) { return [s, p] { return cp_make_albedo_sampler(s, p, 0); }; };
-    const auto detail = [s] { return mc2vk::infra::makeMaterialSampler(s->device, s->detailSampler, VK_SAMPLER_ADDRESS_MODE_REPEAT, s->sampBias); };
+    const auto detail = [s] { return mc2vk::infra::makeMaterialSampler(s->device, s->detailSampler, VK_SAMPLER_ADDRESS_MODE_REPEAT, s->sampBias, mc2vk::infra::SamplerClass::Props); };
     if (!mc2vk::infra::refreshSamplers(s->sampBias, {{&s->albedoSamp, albedo(&s->albedoSamp)}, {&s->albedoOnSamp, albedo(&s->albedoOnSamp)}, {&s->detailSampler, detail}})) return;
     mc2vk::bumpDescEpoch();
     write_descriptors(s, -1);
@@ -791,7 +791,7 @@ bool cp_import_authored(ColorPropIsland* s, const Mc2ColorPropMaterialFeed* feed
         return cp_upload_albedo_array(s, target, VK_FORMAT_R8G8B8A8_UNORM, 1,1,1,1, cp_texel_image(neutral));
     };
     if (!feed && !s->imageSource) mc2vk::getOrCreateEngineVulkanContext().waitIdle("color_prop_authored_materials");
-    if (!s->detailSampler && !mc2vk::infra::makeMaterialSampler(s->device, s->detailSampler, VK_SAMPLER_ADDRESS_MODE_REPEAT, s->sampBias)) return false;
+    if (!s->detailSampler && !mc2vk::infra::makeMaterialSampler(s->device, s->detailSampler, VK_SAMPLER_ADDRESS_MODE_REPEAT, s->sampBias, mc2vk::infra::SamplerClass::Props)) return false;
     const uint8_t normal[4] = {128,128,255,255}, orm[4] = {255,255,0,255};
     mc2vk::ResidentTextureRef nextNormal, nextOrm;
     mc2vk::OwnedBuffer nextTable;
@@ -2507,8 +2507,9 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         // The eye's night state lights the hot-colour tags; without the feed the island stays on its daytime arm.
         u.hotTableReady = s->hotReady ? 1 : 0;   // the shader reads the table only when the real one is bound
         for (int k = 0; k < 4; ++k) u.cameraWorldPos[k] = haveLightFeed ? lightFeed.cameraWorldPos[k] : 0.0f;
-        // Diagnostic selector in the unused eye-position component; xyz stays the lighting eye.
-        u.cameraWorldPos[3] = static_cast<float>(static_cast<int>(mc2::gate::get<"MC2_PROP_DEBUG_VIEW">()));
+        // Diagnostic selector (bits 0-7) and PropSpecularAA off (bit 8) in the unused eye-position component; xyz stays the lighting eye.
+        u.cameraWorldPos[3] = static_cast<float>((static_cast<int>(mc2::gate::get<"MC2_PROP_DEBUG_VIEW">()) & 255) |
+                                                 (mc2::options::current().propSpecularAA ? 0 : 256));
         if (target && target->cameraPos) {
             u.cameraWorldPos[0] = target->cameraPos[0];
             u.cameraWorldPos[1] = -target->cameraPos[2];

@@ -180,7 +180,24 @@ float treeVisibility(vec3 N) {
 #endif
     return visibility;
 }
+// Isotropic mip level (texels) of a UV footprint: the coverage cut must follow the box-filtered alpha the footprint averages,
+// not the finer level an anisotropic sampler picks along the short axis (that kept minified fences opaque: slabs).
+float propIsoLod(vec2 gx, vec2 gy, vec2 ts) {
+    gx *= ts; gy *= ts;
+    return max(0.5 * log2(max(max(dot(gx, gx), dot(gy, gy)), 1e-12)), 0.0);
+}
+// Gradients with the same isotropic footprint: an anisotropic sampler then filters exactly like trilinear (tree canopy alpha).
+void propIsoGrad(inout vec2 gx, inout vec2 gy, vec2 ts) {
+    float rho = exp2(propIsoLod(gx, gy, ts));
+    gx = vec2(rho / ts.x, 0.0); gy = vec2(0.0, rho / ts.y);
+}
 void main() {
+    // Every derivative before the first discard, in uniform control flow.
+    vec2 uvGradX = dFdx(vUv * vUvScale), uvGradY = dFdy(vUv * vUvScale);
+    // Specular AA (player option PropSpecularAA, bit 8 of cameraWorldPos.w clears it): screen-space normal variance for propAuthoredColor.
+    vec3 geomN = normalize(vNormalStuff);
+    vec3 dNx = dFdx(geomN), dNy = dFdy(geomN);
+    float kernelVar = (int(uFrame.cameraWorldPos.w) & 256) != 0 ? 0.0 : 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
     if (abs(vLodBlend) >= 2.0) {
         // Pixel-sized cells anchored to the instance's projected origin. A pan
         // translates both ends equally; both LODs share the origin and seed.
@@ -216,15 +233,14 @@ void main() {
         // kept the lattice bars opaque and dark where GL reads see-through.
         // FENCE-UVSCALE-1: the crop to this packet's sub-region of the group's max-dims layer mirrors GL's
         // `fract(v_uv) * vec2(uvScaleX, uvScaleY)`.
-        vec2  uvContinuousOn = vUv * vUvScale;
         vec2  uvSampledOn = fract(vUv) * vUvScale;
         const int bucketOn = propBucketOf(vLayerOn);
         vec2  tsOn = vec2(textureSize(uAlbedoOn[nonuniformEXT(bucketOn)], 0).xy);
-        vec2  duv1 = dFdx(uvContinuousOn) * tsOn;
-        vec2  duv2 = dFdy(uvContinuousOn) * tsOn;
-        float lodOn = 0.5 * log2(max(max(dot(duv1, duv1), dot(duv2, duv2)), 1e-12));
-        lodOn = max(lodOn, 0.0);
-        vec4 texc = textureLod(uAlbedoOn[nonuniformEXT(bucketOn)], vec3(uvSampledOn, float(propBucketLayer(vLayerOn))), lodOn);
+        float lodOn = propIsoLod(uvGradX, uvGradY, tsOn);
+        // Gradient sampling so the player's prop anisotropy applies; tree cards keep the isotropic footprint (canopy alpha unchanged).
+        vec2 gxOn = uvGradX, gyOn = uvGradY;
+        if (vTree.y > 0.5) propIsoGrad(gxOn, gyOn, tsOn);
+        vec4 texc = textureGrad(uAlbedoOn[nonuniformEXT(bucketOn)], vec3(uvSampledOn, float(propBucketLayer(vLayerOn))), gxOn, gyOn);
         // kOpaqueOnly: an opaque packet of an alpha-mixed type (a trunk): same sample, light floor and class, no cut.
         // An opaque packet routed to the alpha core list for ordering (after an alpha-tested one) samples uncut too.
         if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) cover = propCoverage(texc.a, lodOn);   // PROP-COVERAGE-1 (replaces the Bayer screen-door dither)
@@ -242,10 +258,12 @@ void main() {
         // static_prop.frag:206 `fract(v_uv) * vec2(uvScaleX, uvScaleY)` verbatim;
         // uvScale defaults to 1.0 for the common single-texture types so this is a
         // no-op there).
-        vec2 uvContinuous = vUv * vUvScale;
         const int bucketOff = vLayer >= 0 ? propBucketOf(vLayer) : 0;
+        const vec2 tsOff = vec2(textureSize(uAlbedo[nonuniformEXT(bucketOff)], 0).xy);
+        vec2 gxOff = uvGradX, gyOff = uvGradY;
+        if (vTree.y > 0.5) propIsoGrad(gxOff, gyOff, tsOff);   // tree cards: isotropic, as for the alpha-ON group
         vec4 texOff = vLayer >= 0 ? textureGrad(uAlbedo[nonuniformEXT(bucketOff)], vec3(fract(vUv) * vUvScale, float(propBucketLayer(vLayer))),
-                                               dFdx(uvContinuous), dFdy(uvContinuous)) : vec4(1.0);
+                                               gxOff, gyOff) : vec4(1.0);
         vec3 albedo = texOff.rgb;
         vec3 objectAlbedo;
         if (propAlbedoOverride(uPacket.materialId, objectAlbedo)) albedo = objectAlbedo;
@@ -261,7 +279,7 @@ void main() {
         // A packet GL alpha-tests although its type sits in the alpha-OFF group (its texture's alpha flag is set after the arrays
         // were built, e.g. the hex lattice props): GL's dither discard, its alpha-test light floor and its alpha-test shadow class.
         if (kOpaqueOnly == 0 && uPacket.packetAlphaTest != 0) {
-            cover = propCoverage(texOff.a, vLayer >= 0 ? textureQueryLod(uAlbedo[nonuniformEXT(bucketOff)], uvContinuous).y : 0.0);   // PROP-COVERAGE-1
+            cover = propCoverage(texOff.a, vLayer >= 0 ? propIsoLod(uvGradX, uvGradY, tsOff) : 0.0);   // PROP-COVERAGE-1
             rgb = albedo * max(vArgb, vec3(mix(0.5, 0.33, uEnv.nightState.z)));
             alphaTestClass = true;
         }
@@ -289,7 +307,7 @@ void main() {
             if (materialCoverage > 0.0) {
                 materialAO = mix(1.0, surface.ao, materialCoverage);
                 if (!treeMaterial) rgb = mix(rgb, propAuthoredColor(surface, alphaTestClass,
-                              propHasAuthoredOrm(uPacket.materialId), poolLight), materialCoverage);
+                              propHasAuthoredOrm(uPacket.materialId), poolLight, kernelVar), materialCoverage);
                 outputNormalStuff = mix(vNormalStuff, renderToMc2(surface.normal), materialCoverage);
             }
         }
@@ -364,7 +382,7 @@ void main() {
     if ((vMaterialFlags & 128u) != 0u) rgb *= uintBitsToFloat(vTeam);
     // Material inputs only: bypass prop lighting, windows and ORM coverage for inspection.
     // Missing maps use the same class scalars and geometric normal as normal rendering.
-    int debugView = int(uFrame.cameraWorldPos.w);
+    int debugView = int(uFrame.cameraWorldPos.w) & 255;
     if (debugView != 0 && haveAlbedo) {
         vec3 debugNormal = normalize(mc2ToRender(vNormalStuff));
         vec3 rawNormal = vec3(0.5, 0.5, 1.0);
