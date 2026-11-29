@@ -168,6 +168,8 @@ public:
 	// fileHeight explicitly for a non-square atlas, instead of asystem auto-
 	// detecting it for every atlas (which shifts UVs on unrelated GUI panels).
 	unsigned long		getTextureHandle() const { return textureHandle; }
+	// The quad's texture rect, for callers that draw it themselves (ImGui rows).
+	void				getUVs( float& u0, float& v0, float& u1, float& v1 ) const { u0 = location[0].u; v0 = location[0].v; u1 = location[2].u; v1 = location[2].v; }
 	int				getID() const { return ID; }
 	void			setID(int newID) { ID = newID; }
 
