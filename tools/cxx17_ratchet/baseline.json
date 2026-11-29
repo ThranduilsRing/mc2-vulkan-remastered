@@ -143,7 +143,7 @@
    "LG02": 0,
    "LG03": 164,
    "LG04": 15,
-   "LG05": 122,
+   "LG05": 124,
    "LG06": 71,
    "LG07": 2,
    "LG08": 3,
@@ -1916,9 +1916,12 @@
   },
   "code/mechlopedia.h": {},
   "code/mechpurchasescreen.cpp": {
-   "LG03": 2
+   "LG03": 2,
+   "LG05": 1
   },
-  "code/mechpurchasescreen.h": {},
+  "code/mechpurchasescreen.h": {
+   "LG05": 1
+  },
   "code/media_cue_archive.h": {},
   "code/missile_light_policy.h": {},
   "code/missile_presentation.h": {},
@@ -3527,7 +3530,7 @@
    "LG20": 1
   }
  },
- "head": "789071e4e",
+ "head": "e45c8ba1f",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
