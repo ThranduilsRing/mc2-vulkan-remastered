@@ -76,6 +76,7 @@ struct Island : mc2vk::IslandState {
     bool inited = false, disabled = false;
     int  waitStrikes = 0;
     int  w = 0, h = 0;
+    unsigned long long sceneGen = 0;   // shared scene targets colorRes/depthRes belong to
     VkPhysicalDevice phys = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE; uint32_t gfxFamily = UINT32_MAX;
     VkQueue queue = VK_NULL_HANDLE; VmaAllocator allocator = VK_NULL_HANDLE;
@@ -137,7 +138,7 @@ bool ensure_hdri(Island* s, uint64_t generation) {
 }
 
 bool init_island(Island* s, int w, int h) {
-    s->w = w; s->h = h;
+    s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
     g_initReachedBuild = 0;
     if (!mc2vk::ensureEngineVulkanContext()) { setFallback("engine_vk_context_birth_failed"); return false; }
@@ -282,14 +283,14 @@ extern "C" int mc2_vk_sky_island_run(int w, int h) {
     std::unique_ptr<mc2vk::IslandState>& slot = slotCtx.islandSlot(mc2vk::IslandSlot::Sky);
     if (slot) {
         const Island* parked = static_cast<const Island*>(slot.get());
-        if (parked->w != w || parked->h != h) {
+        if (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration()) {
             // The pass is viewport-dynamic and only the shared scene views depend on the size, so a resize keeps the island and its 16k HDRI
             // (about 1 GB, re-imported on every alt-tab/resize before). Only a changed attachment format needs a fresh pipeline.
             Island* live = static_cast<Island*>(slot.get());
             VkImageResource* const color = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
             VkImageResource* const depth = mc2SharedSceneDepthGetResource();
             if (color && depth && color->format == live->sceneFmt && depth->format == live->depthFmt) {
-                live->colorRes = color; live->depthRes = depth; live->w = w; live->h = h;
+                live->colorRes = color; live->depthRes = depth; live->w = w; live->h = h; live->sceneGen = mc2SharedSceneColorGeneration();
             } else slotCtx.retireIsland(mc2vk::IslandSlot::Sky);
         }
     }

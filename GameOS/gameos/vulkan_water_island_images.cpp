@@ -225,7 +225,7 @@ bool resize_keep(WaterIsland* s, int w, int h) {
     VkImageResource* const normal = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
     VkImageResource* const depth = mc2SharedSceneDepthGetResource();
     if (!color || !normal || !depth || color->format != s->sceneFmts[0] || normal->format != s->sceneFmts[1] || depth->format != s->sceneDepthFmt) return false;
-    s->sColorRes = color; s->sNormalRes = normal; s->sDepthRes = depth; s->w = w; s->h = h;
+    s->sColorRes = color; s->sNormalRes = normal; s->sDepthRes = depth; s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
     ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
     ctx.retire(std::move(s->planarDepthView)); ctx.retire(std::move(s->planarDepthImage));
