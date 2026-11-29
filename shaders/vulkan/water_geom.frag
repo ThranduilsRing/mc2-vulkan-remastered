@@ -788,8 +788,9 @@ void main(void)
             float tS = time + 4.25;
             float phase = 0.84 * tS + 0.13 * sin(2.6 * along);
             float excursion = -0.34 * cos(phase) - 0.085 * cos(2.0 * phase + 0.35);
-            // The water mesh ends at the mean shoreline: bias the run-up so the front stays on the water side of it.
-            float d = shoreDistance / S - (excursion + 0.34) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
+            // The water mesh ends at the mean shoreline and MC2 shores are steep: the run-up keeps the study's shape (both
+            // harmonics) at 0.3 of its amplitude, biased so the front stays on the water side of the shoreline.
+            float d = shoreDistance / S - (0.30 * excursion + 0.13) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
             float dpx = foamAA / S;
             vec2  flow = vec2(along, d) + 0.076 * vec2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
             float cluster = gs_terrain(vec2(7.0, 19.0) * flow + vec2(0.07 * tS, 0.0));

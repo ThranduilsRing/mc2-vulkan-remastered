@@ -720,7 +720,7 @@ void main() {
                     float along = dot(p, tang), across = dot(p, down), tS = uT.shorelineTime + 4.25;
                     float phase = 0.84 * tS + 0.13 * sin(2.6 * along);
                     float exc = -0.34 * cos(phase) - 0.085 * cos(2.0 * phase + 0.35);
-                    float d = -horizDist / S - (exc + 0.34) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
+                    float d = -horizDist / S - (0.30 * exc + 0.13) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
                     vec2  flow = vec2(along, d) + 0.076 * vec2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
                     float cluster = gs_terrain(vec2(7.0, 19.0) * flow + vec2(0.07 * tS, 0.0));
                     float retreat = smoothstep(-0.13, 0.36, sin(phase));
