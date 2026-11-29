@@ -147,14 +147,14 @@ bool LogisticsData::buyDropWeight()
 
 bool LogisticsData::canRefundDropWeight() const
 {
-	return dropweight::canRefund( missionInfo->getDropWeightPurchases(), getCurrentDropWeight(), missionInfo->getCurrentDropWeight() );
+	return dropweight::canRefundStep( missionInfo->getDropWeightPurchases(), getCurrentDropWeight(), getMaxDropWeight(), rules().dropWeightStep );
 }
 
 long LogisticsData::refundDropWeight()
 {
 	if ( !canRefundDropWeight() )
 		return 0;
-	const long back = missionInfo->refundDropWeight();
+	const long back = missionInfo->refundDropWeightStep();
 	missionInfo->incrementCBills( static_cast<int>( back ) );
 	return back;
 }

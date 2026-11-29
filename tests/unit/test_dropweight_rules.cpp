@@ -73,8 +73,40 @@ TEST_CASE("drop weight refund returns everything spent this mission and empties 
     CHECK(cbills == 100000);
 }
 
-TEST_CASE("drop weight refund is refused while the lance exceeds the base limit") {
-    CHECK_FALSE(dropweight::canRefund(0, 100, 190));	// nothing bought
-    CHECK(dropweight::canRefund(2, 190, 190));		// fits the base limit after the refund
-    CHECK_FALSE(dropweight::canRefund(2, 195, 190));	// would be over the base limit
+TEST_CASE("-5 T refunds the LAST step at exactly its price, never more than was paid") {
+    dropweight::Ledger l;
+    CHECK(l.refundLast("m0101") == 0);	// nothing bought
+    for (int n = 0; n < 3; ++n) l.add("m0101", dropweight::priceForNext(n));
+    CHECK(l.refundLast("m0102") == 0);	// another mission's ledger is untouched
+    CHECK(l.countFor("m0101") == 3);
+    CHECK(l.refundLast("m0101") == dropweight::priceForNext(2));	// the last step's price, not the first one's
+    CHECK(l.countFor("m0101") == 2);
+    CHECK(l.spentFor("m0101") == dropweight::priceForNext(0) + dropweight::priceForNext(1));
+    // the next +5 T is offered at that same price again: buy back what was just stepped out of
+    CHECK(dropweight::priceForNext(l.countFor("m0101")) == dropweight::priceForNext(2));
+    // a ledger that paid less than today's curve gets back only what it paid
+    dropweight::Ledger clamped{2, 6000, "m0101"};
+    CHECK(clamped.refundLast("m0101") == 6000);
+    CHECK(clamped.countFor("m0101") == 1);
+    CHECK(clamped.spentFor("m0101") == 0);
+    CHECK(clamped.refundLast("m0101") == 0);
+    CHECK(clamped.countFor("m0101") == 0);
+    // buy every step, then step back out one at a time: price-neutral
+    dropweight::Ledger all;
+    long cbills = 100000;
+    for (int n = 0; n < 6; ++n) { const long p = dropweight::priceForNext(n); cbills -= p; all.add("m0101", p); }
+    for (int n = 6; n > 0; --n) cbills += all.refundLast("m0101");
+    CHECK(cbills == 100000);
+    CHECK(all.countFor("m0101") == 0);
+    CHECK(all.spentFor("m0101") == 0);
+}
+
+TEST_CASE("-5 T is greyed with nothing bought or while the lance would exceed the limit without that step") {
+    CHECK_FALSE(dropweight::canRefundStep(0, 100, 200, 5));	// nothing bought
+    CHECK(dropweight::canRefundStep(2, 195, 200, 5));			// 195 t fits 195 once one step is gone
+    CHECK_FALSE(dropweight::canRefundStep(2, 196, 200, 5));	// 196 t would be over 195
+    CHECK(dropweight::canRefundStep(1, 190, 195, 5));			// 190 t still fits the base 190
+    CHECK_FALSE(dropweight::canRefundStep(1, 191, 195, 5));	// 191 t would be over the base 190
+    CHECK(dropweight::canRefundStep(1, 190, 200, 10));			// a 10 t rule steps back to 190
+    CHECK_FALSE(dropweight::canRefundStep(1, 191, 200, 10));
 }
