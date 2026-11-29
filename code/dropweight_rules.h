@@ -65,7 +65,18 @@ struct Ledger
 		return back;
 	}
 
-	// Undo everything bought for `current`; returns the C-Bills to give back in full.
+	// Undo the LAST +5 t step bought for `current` (the -5 T button): returns what that step cost, never more than was paid.
+	// The first step (count 1) returns everything left, so nothing is stranded.
+	long refundLast(std::string_view current)
+	{
+		if (mission != current || count <= 0) return 0;
+		const long back = count == 1 ? spent : std::min(spent, priceForNext(count - 1));
+		--count;
+		spent -= back;
+		return back;
+	}
+
+	// Undo everything bought for `current` (the mission is left): returns the C-Bills to give back in full.
 	long refund(std::string_view current)
 	{
 		if (mission != current) return 0;
@@ -76,10 +87,10 @@ struct Ledger
 	}
 };
 
-// The refund drops the limit to the mission's base: refuse it while the lance would then be over the base limit.
-inline bool canRefund(int boughtSteps, long currentTons, long baseTons)
+// -5 T is offered while a step is bought and the lance still fits the limit once that step is gone.
+inline bool canRefundStep(int boughtSteps, long currentTons, long maxTons, long tonsPerStep)
 {
-	return boughtSteps > 0 && !overLimit(currentTons, baseTons);
+	return boughtSteps > 0 && !overLimit(currentTons, maxTons - tonsPerStep);
 }
 
 }
