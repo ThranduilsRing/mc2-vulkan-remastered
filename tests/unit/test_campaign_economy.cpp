@@ -3,6 +3,9 @@
 
 #include "campaign_economy.h"
 
+#include <map>
+#include <string>
+
 using namespace mc2::economy;
 
 TEST_CASE("campaign economy: only campaigns that declare it get a profile") {
@@ -92,25 +95,55 @@ TEST_CASE("campaign economy: briefing tabs from the MCO blurbs") {
     CHECK(only4.hasTactical());
 }
 
-TEST_CASE("campaign economy: RP exchange ledger cannot mint C-Bills across abort/loss/retry") {
-    std::int64_t campaign = 5000, rp = 4000;
-    for (int attempt = 0; attempt < 3; ++attempt) {   // abort/loss/retry: the mission restores its RP, the ledger is discarded
-        RpLedger l;
-        CHECK(l.sell(rp) == 4000);
-        CHECK(l.effective(campaign) == 9000);
-        l.discard();
-        CHECK(campaign == 5000);
-    }
-    RpLedger l;                                       // buy then lose: nothing was charged
+// A stand-in for the FitIniFile the in-mission save writes the ledger to (the ledger is templated on the file type).
+struct FakeSaveFile {
+    std::map<std::string, long> v;
+    void writeIdLong(const char* k, long x) { v[k] = x; }
+    long readIdLong(const char* k, long& x) { auto it = v.find(k); if (it == v.end()) return 1; x = it->second; return 0; }
+};
+
+TEST_CASE("campaign economy: RP exchange ledger cannot mint or lose C-Bills across abort/loss/retry or save/load") {
+    const std::int64_t rp = 4000;
+    // Abort/loss/retry: the mission restores its RP and the ledger is discarded, so the campaign balance never moves.
+    RpLedger l;
+    CHECK(l.sell(rp) == 4000);
+    CHECK(l.effective(5000) == 9000);
+    l.discard();
+    CHECK(l.effective(5000) == 5000);
     std::int64_t bought = 0;
-    CHECK(l.buy(campaign, bought) == 4 * bought);
+    CHECK(l.buy(5000, bought) == 4 * bought);
     CHECK(l.pending == -4 * bought);
     l.discard();
-    CHECK(campaign == 5000);
-    RpLedger w;                                       // win: lands exactly once
+    CHECK(l.commit() == 0);
+    // Win: lands exactly once.
+    RpLedger w;
     w.sell(rp);
-    campaign += w.commit();
-    CHECK(campaign == 9000);
-    campaign += w.commit();
-    CHECK(campaign == 9000);
+    CHECK(w.commit() == 4000);
+    CHECK(w.commit() == 0);
+
+    // Sell, save, quit, load in a new process: the sale is still pending and lands on the win (it was lost before).
+    RpLedger sold; FakeSaveFile file;
+    sold.sell(rp); sold.save(file);
+    RpLedger afterLoad; afterLoad.load(file);
+    CHECK(afterLoad.pending == 4000);
+    CHECK(afterLoad.commit() == 4000);
+
+    // Buy, save, quit, load: the charge for the bought RP survives, so the RP is not free (it was before).
+    RpLedger bou; FakeSaveFile file2;
+    bou.buy(5000, bought); bou.save(file2);
+    RpLedger afterLoad2; afterLoad2.load(file2);
+    CHECK(afterLoad2.pending == -4 * bought);
+
+    // Quick load in the same process: the load REPLACES the pending value, so quick-save, sell, quick-load, repeat mints nothing.
+    RpLedger live; FakeSaveFile quick;
+    live.save(quick);                                  // quick save with nothing pending: nothing is written
+    CHECK(quick.v.empty());
+    for (int i = 0; i < 3; ++i) { live.sell(rp); live.load(quick); }
+    CHECK(live.commit() == 0);
+
+    // A save from before the ledger existed has no key: pending 0.
+    RpLedger old; old.pending = 123; FakeSaveFile none;
+    old.load(none);
+    CHECK(old.pending == 0);
 }
+

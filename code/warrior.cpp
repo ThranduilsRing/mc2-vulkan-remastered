@@ -10,6 +10,7 @@
 #include "warrior_internal.h"
 #include "mc2fmt.h"
 #include "unit_stance.h"
+#include "net/runtime.h"
 
 
 
@@ -1191,6 +1192,22 @@ void MechWarrior::changeAttackRange( long newRange )
 		order.pack( nullptr, nullptr );
 		getVehicle()->handleTacticalOrder( order );
 	}
+}
+
+// The stance is otherwise read only when an attack order is created or executed; a unit already pursuing keeps the order it was given.
+void MechWarrior::applyStanceToAttackOrder( void )
+{
+	if ( curTacOrder.code != TACTICAL_ORDER_ATTACK_OBJECT && curTacOrder.code != TACTICAL_ORDER_ATTACK_POINT )
+		return;
+	const auto stanced = mc2::stance::apply( mc2::stance::getFor( getIndex(), onHomeTeam(), mc2::net::active() ),
+		{ static_cast<long>(curTacOrder.attackParams.range), curTacOrder.attackParams.pursue } );
+	if ( stanced.range == static_cast<long>(curTacOrder.attackParams.range) && stanced.pursue == curTacOrder.attackParams.pursue )
+		return;
+	TacticalOrder order = curTacOrder;
+	order.attackParams.range = static_cast<FireRangeType>(stanced.range);
+	order.attackParams.pursue = stanced.pursue;
+	order.pack( nullptr, nullptr );
+	getVehicle()->handleTacticalOrder( order );
 }
 
 void MechWarrior::shutdown (void) {

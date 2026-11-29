@@ -91,12 +91,7 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
 }
 // Solo Missions: a pack's mission plays with the pack layered over the session's mods (its mod.json deps join through the mount); a
 // stock row plays on the session's layers.
-PlayerFrontEnd::ModLayers soloLayers(std::string_view pack) {
-    const auto session = PlayerFrontEnd::sessionLayers();
-    if (pack.empty() || pack == session.mod) return session;
-    if (session.mod.empty()) return {std::string(pack), session.deps};
-    return {std::string(pack), session.deps.empty() ? session.mod : session.mod + "," + session.deps};
-}
+PlayerFrontEnd::ModLayers soloLayers(std::string_view pack) { return PlayerFrontEnd::soloLayers(pack, PlayerFrontEnd::sessionLayers()); }
 // A Game List row of other layers ("<mod>::<fit>") mounts them in this session and becomes its campaign FIT; false = an unusable key.
 // The layers the picked campaign's Game Rules ACCEPT starts from (unset: the mounted ones, for a boot-started campaign).
 std::optional<PlayerFrontEnd::ModLayers> rulesFrom;
