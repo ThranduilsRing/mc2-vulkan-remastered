@@ -34,6 +34,9 @@ inline constexpr int MB_MSG_BUY_SELL = 56;
 inline constexpr int MB_MSG_MAINMENU = 57;
 inline constexpr int MB_MSG_RULES = 58;	// legacyId of the defs-only RULES button in the title bar (opens the Game Rules dialog)
 inline constexpr int MB_MSG_BUY_WEIGHT = 59;	// defs-only button (no legacy aButton)
+inline constexpr int MB_MSG_STRIP_ARMOR = 60;	// mech lab defs-only buttons (owner 11-28 lab mockup, location view)
+inline constexpr int MB_MSG_MAX_ARMOR = 61;
+inline constexpr int MB_MSG_STRIP_WEAPONS = 62;
 
 
 class MechBayScreen : public LogisticsScreen
@@ -64,6 +67,10 @@ private:
 	std::unique_ptr<LogisticsMechIcon[]>	pIcons;
 	aObject				dragIcon;
 	bool				dragLeft;
+	bool				classicStyle = false;		// stock bay layout (the LOCATIONS/CLASSIC switch; option MechLabLocations)
+	bool				styleReloadPending = false;
+	std::string			fitPath;
+	void				reloadStyle();
 	bool				rulesOpen = false;	// the Game Rules dialog is up over the bay (rules stay editable between missions)
 	long				forceGroupCount;
 

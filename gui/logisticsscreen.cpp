@@ -336,6 +336,26 @@ bool LogisticsScreen::tryInitDefsOnly(const char* legacyFitPath)
 	return true;
 }
 
+bool LogisticsScreen::loadDefsPageVariant(const char* legacyFitPath, const char* variant)
+{
+	if (!UiDefs::gameOsUiDefsEnabled() || !legacyFitPath || !*legacyFitPath)
+		return false;
+	std::string path = UiDefs::replacementPathForLegacyFit(legacyFitPath);
+	const size_t dot = path.rfind(".fit");
+	if (path.empty() || dot == std::string::npos)
+		return false;
+	path.insert(dot, variant);
+	auto* page = new UiDefs::GameOSPage();
+	if (!page->load(path.c_str()))
+	{
+		delete page;
+		return false;
+	}
+	delete defsUiPage;
+	defsUiPage = page;
+	return true;
+}
+
 aButton* LogisticsScreen::getButton( long who )
 {
 	for ( int i = 0; i < buttonCount; i++ )
@@ -1162,6 +1182,20 @@ bool LogisticsScreen::getDefsDeploymentSlots(const char* pageKey, std::array<std
 		const std::string key = std::string(pageKey) + ".image.dep_team_combo_item_" + std::to_string(i + 1);
 		if (!defsUiPage->getElementPageRect(key, slots[i][0], slots[i][1], slots[i][2], slots[i][3])) return false;
 	}
+	return true;
+}
+
+bool LogisticsScreen::getDefsElementPageRect(const std::string& key, long& x, long& y, long& w, long& h)
+{
+	return defsUiPage && defsUiPage->isLoaded() && defsUiPage->getElementPageRect(key, x, y, w, h);
+}
+
+bool LogisticsScreen::placeOnDefsElement(aObject& widget, const std::string& key)
+{
+	long x = 0, y = 0, w = 0, h = 0;
+	if (!getDefsElementPageRect(key, x, y, w, h)) return false;
+	widget.moveTo(x, y);
+	widget.resize(w, h);
 	return true;
 }
 

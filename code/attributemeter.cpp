@@ -11,6 +11,7 @@
 #include"asystem.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "mc2fmt.h"
+#include <algorithm>
 
 extern long helpTextID;
 extern long helpTextHeaderID;
@@ -148,6 +149,15 @@ void AttributeMeter::render( long xOffset, long yOffset )
 
 }
 
+void AttributeMeter::place( long left, long top, long width, long height )
+{
+	if ( width != outsideRect.right - outsideRect.left && numBars > 0 )
+		unitWidth = std::max( 1L, ( width - 4 * skipWidth ) / numBars - skipWidth );
+	outsideRect.left = left;
+	outsideRect.top = top;
+	outsideRect.right = left + width;
+	outsideRect.bottom = top + height;
+}
 
 void AttributeMeter::init( FitIniFile* file, const char* headerName )
 {
