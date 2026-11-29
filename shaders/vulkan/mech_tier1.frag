@@ -37,9 +37,9 @@ layout(early_fragment_tests) in;
 
 #define MC2_TEX_SET 2
 #include "include/texture_table_vk.glsl"
-#define uAlbedo MC2_TEX(uRun.albedoAo & 65535u, MC2_SAMP_REPEAT_BIASED)
-#define uMechAo MC2_TEX(uRun.albedoAo >> 16, MC2_SAMP_REPEAT_BIASED)
-#define uMechNrm MC2_TEX(uRun.normal, MC2_SAMP_REPEAT_BIASED)
+#define uAlbedo MC2_TEX(uRun.albedoAo & 65535u, MC2_SAMP_MECH_MATERIAL)
+#define uMechAo MC2_TEX(uRun.albedoAo >> 16, MC2_SAMP_MECH_MATERIAL)
+#define uMechNrm MC2_TEX(uRun.normal, MC2_SAMP_MECH_MATERIAL)
 
 #define PREC highp
 // MECH_PREVIEW (mech_preview.frag.spv, baked from this source with -DMECH_PREVIEW=1): the

@@ -18,7 +18,8 @@ struct Toggles {
     bool operator==(const Toggles&) const = default;
 };
 
-enum class Section { Display, Quality, Effects, Performance };
+// Filtering and Shading are the ADVANCED page (its own two columns); the first four are the main page.
+enum class Section { Display, Quality, Effects, Performance, Filtering, Shading };
 enum class Ctl { Choice, Check, Slider };
 
 struct Row {
@@ -46,7 +47,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     // Quality
     {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
-    {Section::Quality, "Shadow quality", "Resolution and range of sun shadows.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
+    {Section::Quality, "Shadow quality", "Resolution and range of sun shadows. Applies after a restart.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
     {Section::Quality, "Ray-traced sun shadows", "Sharp contact shadows under nearby props. Falls back to raster shadows on hardware without ray tracing.", Ctl::Check, "RtSunShadows", &RenderOptions::rtSunShadows},
     {Section::Quality, "Rendering budget", "How much memory bandwidth and shader work the scene may use.", Ctl::Choice, "BaseQuality", nullptr, &RenderOptions::baseQuality, nullptr, nullptr, 0, 3, {"Potato", "Low", "Normal"}},
     {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
@@ -72,6 +73,13 @@ inline constexpr Row kRows[] = {
     {Section::Performance, "In background", "Keep running continues the mission when the window loses focus. Pause stops it.", Ctl::Choice, "BackgroundMode", nullptr, &RenderOptions::backgroundMode, nullptr, nullptr, 0, 2, {"Keep running", "Pause"}},
     {Section::Performance, "High object detail", "Uses the detailed models for vehicles up close.", Ctl::Check, "HighObjectDetail", nullptr, nullptr, nullptr, &Toggles::highObjectDetail},
     {Section::Performance, "Hardware mouse update", "Reads the mouse on its own thread for a smoother cursor.", Ctl::Check, "AsyncMouse", nullptr, nullptr, nullptr, &Toggles::hardwareMouse},
+    // ADVANCED: texture filtering per class (anisotropic, live), and shading.
+    {Section::Filtering, "Terrain", "Anisotropic filtering of ground detail, roads and cement. Keeps the ground sharp at low camera angles.", Ctl::Choice, "TexAnisoTerrain", nullptr, &RenderOptions::texAnisoTerrain, nullptr, nullptr, 0, 5, {"Trilinear", "2x", "4x", "8x", "16x"}},
+    {Section::Filtering, "Props and buildings", "Anisotropic filtering of buildings, fences, trees and other props.", Ctl::Choice, "TexAnisoProps", nullptr, &RenderOptions::texAnisoProps, nullptr, nullptr, 0, 5, {"Trilinear", "2x", "4x", "8x", "16x"}},
+    {Section::Filtering, "Mechs and vehicles", "Anisotropic filtering of mech and vehicle textures.", Ctl::Choice, "TexAnisoMechs", nullptr, &RenderOptions::texAnisoMechs, nullptr, nullptr, 0, 5, {"Trilinear", "2x", "4x", "8x", "16x"}},
+    {Section::Filtering, "Texture LOD bias", "Below 0 picks sharper texture levels (may shimmer); above 0 softer. 0 is the default.", Ctl::Slider, "TexMipBias", nullptr, nullptr, &RenderOptions::texMipBias, nullptr, 0, 0, {}, -1.f, 1.f},
+    {Section::Shading, "Prop specular AA", "Smooths sparkle in prop highlights on bevels and thin edges.", Ctl::Check, "PropSpecularAA", &RenderOptions::propSpecularAA},
+    {Section::Shading, "Tone mapping", "How bright highlights roll off. Off keeps the original look.", Ctl::Choice, "TonemapMode", nullptr, &RenderOptions::tonemapMode, nullptr, nullptr, 0, 4, {"Off", "AgX", "Hable", "Reinhard"}},
 };
 inline constexpr int kRowCount = static_cast<int>(sizeof(kRows) / sizeof(kRows[0]));
 
@@ -100,6 +108,17 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
     r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
+}
+
+// DEFAULT on the ADVANCED page: every advanced row back to the shipped default (presets never touch these rows).
+inline void resetAdvanced(RenderOptions& r) {
+    const RenderOptions d;
+    for (const Row& row : kRows) {
+        if (row.section != Section::Filtering && row.section != Section::Shading) continue;
+        if (row.rb) r.*row.rb = d.*row.rb;
+        if (row.ri) r.*row.ri = d.*row.ri;
+        if (row.rf) r.*row.rf = d.*row.rf;
+    }
 }
 
 // The preset whose values the current settings match exactly, or Custom.

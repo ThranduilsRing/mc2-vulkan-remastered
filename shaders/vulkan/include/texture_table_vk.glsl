@@ -11,6 +11,7 @@ layout(set = MC2_TEX_SET, binding = 2) uniform texture2DArray gTexArr[];
 #define MC2_SAMP_REPEAT_BASE_LEVEL 3
 #define MC2_SAMP_CLAMP_ANISO8_BIASED 4
 #define MC2_SAMP_REPEAT_BIASED_LOD0 5
+#define MC2_SAMP_MECH_MATERIAL 6
 #define MC2_TEX(i, s) sampler2D(gTex[nonuniformEXT(i)], gSamp[s])
 #define MC2_TEXARR(i, s) sampler2DArray(gTexArr[nonuniformEXT(i)], gSamp[s])
 #endif

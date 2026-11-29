@@ -50,7 +50,7 @@ TEST_CASE("graphics panel/every row edits a real config key and stays in its ran
 TEST_CASE("graphics panel/no player option without a row") {
     // options.cfg render keys that are deliberately NOT on the tab: A/B probes and engine tuning, not player choices.
     const std::set<std::string> notPlayerFacing = {
-        "TonemapMode", "HdrPeakNits", "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
+        "HdrPeakNits", "WaterReflections", "ShorelineLegacySuppress", "CpuPhongRetire", "StaticPropAmbient",
         "StaticPropIblSh", "StaticPropIblSunRotate", "StaticPropIblSunRotateFloor", "StaticPropPbr", "SunAxisFix", "SunElevationFix",
         "MechLabLocations"};
     std::set<std::string> rowKeys;
@@ -118,4 +118,15 @@ TEST_CASE("graphics panel/rows round-trip through the value accessors") {
         gp::setRowValue(row, r, t, top);
         CHECK(gp::rowValue(row, r, t) == top);
     }
+}
+
+TEST_CASE("graphics panel/ADVANCED DEFAULT resets only the advanced rows") {
+    mo::RenderOptions r; gp::Toggles t;
+    gp::applyPreset(gp::Preset::Low, r, t);
+    r.texAnisoTerrain = 0; r.texAnisoProps = 1; r.texAnisoMechs = 2; r.texMipBias = -0.75f; r.propSpecularAA = false; r.tonemapMode = 1;
+    gp::resetAdvanced(r);
+    const mo::RenderOptions d;
+    CHECK(r.texAnisoTerrain == d.texAnisoTerrain); CHECK(r.texAnisoProps == d.texAnisoProps); CHECK(r.texAnisoMechs == d.texAnisoMechs);
+    CHECK(r.texMipBias == d.texMipBias); CHECK(r.propSpecularAA == d.propSpecularAA); CHECK(r.tonemapMode == d.tonemapMode);
+    CHECK(gp::detectPreset(r, t) == gp::Preset::Low);   // the main page's preset is untouched
 }

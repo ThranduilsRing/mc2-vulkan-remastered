@@ -82,6 +82,14 @@ struct RenderOptions {
     int valleyFog = 2;
     // Ground ambient occlusion: terrain-shape AO (baked once per mission from the heightfield) and the ground material cavity; ambient only. A player setting; ships ON.
     bool groundAo = true;
+    // Advanced texture filtering, per texture class: anisotropy level 0 trilinear, 1..4 = 2x/4x/8x/16x (clamped to the device). Ships at 16x.
+    int texAnisoTerrain = 4;
+    int texAnisoProps = 4;
+    int texAnisoMechs = 4;
+    // Player mip LOD bias added to every world-material sampler (negative = sharper, may shimmer). 0 = engine bias only.
+    float texMipBias = 0.0f;
+    // Prop specular anti-aliasing: widen the authored-prop highlight by the screen-space normal variance (no sparkle on bevels).
+    bool propSpecularAA = true;
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -141,6 +149,11 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
+    detail::longOpt ("TexAnisoTerrain",               &RenderOptions::texAnisoTerrain, 0, 4),
+    detail::longOpt ("TexAnisoProps",                 &RenderOptions::texAnisoProps, 0, 4),
+    detail::longOpt ("TexAnisoMechs",                 &RenderOptions::texAnisoMechs, 0, 4),
+    detail::floatOpt("TexMipBias",                    &RenderOptions::texMipBias, -1.0, 1.0),
+    detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
