@@ -173,6 +173,7 @@ MUTATED_FILES = (
     "data/terrain_materials.json", "data/visual_tuning.json", "data/missions/mc2_13.biome.fit",
     *(f"data/missions/{m}.biome.fit" for m in ("mc2_09", "mc2_14", "mc2_24", "mc2_m03", "mc2_m08", "mc2_m10")),   # TERRAIN-BIOME mission sidecars
     "data/missions/mc2_03.beauty/tree_decorations.json",
+    "data/art/asset_sizes.csv",   # rewritten by every deploy (deploy_payload GAME_DATA_PAYLOAD)
     "data/tgl/spotlight.ini", "data/tgl/marblecliff.ini", "data/tgl/MarbleCliffGLB.glb",
     # stock-tree-upscale: deploy-cooked 1024 sidecars beside the stock 128 TGAs (deploy_payload.tree_upscale_payload, pins in
     # data/kit/tree-upscale.json); every deploy may rewrite them, so they are never a shared seed inode.

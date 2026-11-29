@@ -199,6 +199,7 @@ long	LogisticsData::save( FitIniFile& file )
 		file.writeIdLong( "PendingSalaries", pendingSalaries );
 		file.writeIdLong( "PendingMaintenance", pendingMaintenance );
 	}
+	rpLedger.save( file );   // the unsettled in-mission RP exchange: the RP it moved is in the same save
 	if ( !hiredPilots.empty() )
 	{
 		file.writeIdLong( "HiredPilotCount", static_cast<long>(hiredPilots.size()) );
@@ -354,6 +355,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	pendingSalaries = pendingMaintenance = 0;
 	file.readIdLong( "PendingSalaries", pendingSalaries );
 	file.readIdLong( "PendingMaintenance", pendingMaintenance );
+	rpLedger.load( file );
 	hiredPilots.clear();
 	{
 		long hiredCount = 0;

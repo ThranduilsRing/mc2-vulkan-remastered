@@ -1523,6 +1523,7 @@ class MechWarrior {
 		}
 
 		void changeAttackRange( long newRange );
+		void applyStanceToAttackOrder( void );   // a stance change reaches an attack order already in force
 
 		long setAttackTarget (GameObjectPtr object);
 
