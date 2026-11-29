@@ -137,6 +137,7 @@ struct MechIsland : mc2vk::IslandState {
     bool inited   = false;
 
     int w = 0, h = 0;
+    unsigned long long sceneGen = 0;   // shared scene targets the borrowed pointers belong to
 
     // Borrowed from the shared engine context (NOT owned).
     VkInstance       instance  = VK_NULL_HANDLE;
@@ -334,7 +335,7 @@ MechRunPC resolve_run(MechIsland* s, const Mc2MechDrawRun& run, uint32_t par) {
 }
 
 bool init_island(MechIsland* s, int w, int h) {
-    s->w = w; s->h = h;
+    s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
     g_mechInitReachedBuild = 0;  // reset; flips to 1 after readiness gates pass
 
@@ -912,7 +913,7 @@ extern "C" int mc2_vk_mech_island_run(int w, int h) {
     }
 
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
-    if (const MechIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h)) slotCtx.retireIsland(mc2vk::IslandSlot::Mech);
+    if (const MechIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration())) slotCtx.retireIsland(mc2vk::IslandSlot::Mech);
     if (!islandSlot()) {
         auto fresh = std::make_unique<MechIsland>();
         (void)mc2vk::takeLastCreateFailure();

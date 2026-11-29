@@ -220,6 +220,7 @@ struct VfxIsland : mc2vk::IslandState {
     uint32_t         callInFrame = 0;
 
     int  w = 0, h = 0;
+    unsigned long long sceneGen = 0;   // shared scene targets the borrowed pointers belong to
     bool inited = false;
     bool disabled = false;
 };
@@ -420,7 +421,7 @@ mc2vk::OwnedPipeline make_pipeline(VfxIsland* s, int w, int h, bool additive, bo
 }
 
 bool init_island(VfxIsland* s, int w, int h) {
-    s->w = w; s->h = h;
+    s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
 
     if (!mc2vk::ensureEngineVulkanContext()) { setFallback("engine_vk_context_birth_failed"); return false; }
@@ -646,7 +647,7 @@ VfxIsland* acquire_island(int w, int h) {
     std::unique_ptr<mc2vk::IslandState>& slot = slotCtx.islandSlot(mc2vk::IslandSlot::Vfx);
     if (slot) {
         const VfxIsland* parked = static_cast<const VfxIsland*>(slot.get());
-        if (parked->w != w || parked->h != h) slotCtx.retireIsland(mc2vk::IslandSlot::Vfx);
+        if (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration()) slotCtx.retireIsland(mc2vk::IslandSlot::Vfx);
     }
     if (!slot) {
         auto fresh = std::make_unique<VfxIsland>();
