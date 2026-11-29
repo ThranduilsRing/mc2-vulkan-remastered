@@ -236,7 +236,10 @@ void MissionBriefingScreen::update()
 
 	if ( userInput->isLeftClick() )
 	{
-		const float mx = static_cast<float>( userInput->getMouseX() ), my = static_cast<float>( userInput->getMouseY() );
+		float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+		aObject::getCanvasTransform( csx, csy, cox, coy );
+		// The mouse is in the 800x600 logical canvas; the hit rects are screen pixels.
+		const float mx = cox + static_cast<float>( userInput->getMouseX() ) * csx, my = coy + static_cast<float>( userInput->getMouseY() ) * csy;
 		for ( int t = 0; t < tabHitCount; t++ )
 		{
 			const TabHit& h = tabHits[t];

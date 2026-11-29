@@ -481,7 +481,10 @@ bool PilotReadyScreen::updateHirePanel()
 {
 	if ( hireHits.empty() )
 		return false;
-	const float mx = static_cast<float>( userInput->getMouseX() ), my = static_cast<float>( userInput->getMouseY() );
+	float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+	aObject::getCanvasTransform( csx, csy, cox, coy );
+	// The mouse is in the 800x600 logical canvas; the hit rects are screen pixels.
+	const float mx = cox + static_cast<float>( userInput->getMouseX() ) * csx, my = coy + static_cast<float>( userInput->getMouseY() ) * csy;
 	// Hovering a pilot for hire shows the full pilot panel (portrait, rank, skills) for that pilot.
 	for ( const HireHit& h : hireHits )
 		if ( h.kind == 0 && h.pilot && mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h )
