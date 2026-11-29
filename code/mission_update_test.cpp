@@ -136,7 +136,7 @@ void Mission::updateMissionTest(bool report) {
                     order.pack(nullptr, nullptr);
                     mover->handleTacticalOrder(order);
                 }
-                if (log && mc2_diag::tagRequested("ATTACK_RANGE")) {
+                if (log && mc2_diag::tagRequested("MISSION_GOTO")) {
                     int cycling = 0;
                     for (long w = mover->numOther; w < mover->numOther + mover->numWeapons; ++w)
                         cycling += mover->inventory[w].readyTime > scenarioTime ? 1 : 0;
