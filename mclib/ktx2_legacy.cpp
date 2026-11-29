@@ -70,7 +70,8 @@ std::vector<uint8_t> encodePng(const uint8_t* rgba, uint32_t w, uint32_t h, int 
 
 std::vector<uint8_t> encodeTga(const uint8_t* rgba, uint32_t w, uint32_t h, int bpp, uint8_t desc) {
     std::vector<uint8_t> o(18, 0);
-    o[2] = 2; o[12] = uint8_t(w); o[13] = uint8_t(w >> 8); o[14] = uint8_t(h); o[15] = uint8_t(h >> 8); o[16] = uint8_t(bpp); o[17] = desc;
+    o[2] = bpp == 8 ? 3 : 2;   // 8-bit grayscale masks are stored with R = G = B
+    o[12] =uint8_t(w); o[13] = uint8_t(w >> 8); o[14] = uint8_t(h); o[15] = uint8_t(h >> 8); o[16] = uint8_t(bpp); o[17] = desc;
     const int bytes = bpp / 8;
     o.reserve(18 + static_cast<size_t>(w) * h * bytes);
     const bool topDown = (desc & 0x20) != 0;
@@ -78,6 +79,7 @@ std::vector<uint8_t> encodeTga(const uint8_t* rgba, uint32_t w, uint32_t h, int 
         const uint32_t y = topDown ? row : h - 1 - row;
         for (uint32_t x = 0; x < w; ++x) {
             const uint8_t* s = rgba + (static_cast<size_t>(y) * w + x) * 4;
+            if (bytes == 1) { o.push_back(s[0]); continue; }
             o.push_back(s[2]); o.push_back(s[1]); o.push_back(s[0]);
             if (bytes == 4) o.push_back(s[3]);
         }
