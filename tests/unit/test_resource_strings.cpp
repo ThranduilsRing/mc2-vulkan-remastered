@@ -327,7 +327,12 @@ TEST_CASE("resource_strings/slotOrFallback keeps only a name-like slot or one th
         CHECK_FALSE(mc2::names::isRuntimeNameId(authored));
         CHECK(cLoadString(static_cast<unsigned int>(mc2::names::displaySlot(authored, "Monster"))) == "Monster");
         CHECK(cLoadString(static_cast<unsigned int>(mc2::names::displaySlot(label, "Monster"))) == "Monster");
-        CHECK(mc2::names::displaySlot(-1, "Monster") == -1);
+        // An MCO row with free text (reads 0) or no ID (-1) in the slot cell still labels by its name.
+        for (const int none : {-1, 0}) {
+            const int id = mc2::names::displaySlot(none, "Monster");
+            CHECK(mc2::names::isRuntimeNameId(id));
+            CHECK(cLoadString(static_cast<unsigned int>(id)) == "Monster");
+        }
     }
     {
         Fixture fixture("undefined");

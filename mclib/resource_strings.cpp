@@ -92,9 +92,8 @@ std::string mc2::names::resource(long id)
 
 int mc2::names::displaySlot(int savedSlot, std::string_view name)
 {
-    if (savedSlot < 0)
-        return savedSlot;
-    const int slot = isRuntimeNameId(savedSlot) ? 0 : savedSlot;
+    // A missing, blank or runtime slot names nothing: the unit labels by its name (a mod row can carry free text or no ID).
+    const int slot = savedSlot < 0 || isRuntimeNameId(savedSlot) ? 0 : savedSlot;
     return slotOrFallback(slot, resolve(resource(slot), name, "", ""));
 }
 
