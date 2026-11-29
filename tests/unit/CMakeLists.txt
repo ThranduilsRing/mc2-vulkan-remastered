@@ -339,6 +339,7 @@ add_executable(mc2_tests
     test_screen_settle_capture.cpp  # MC2_SHOT_SCREEN settle trigger state machine; header-only
     test_tgl_force_z.cpp  # forceZ reverse-Z mirror, both render paths
     test_static_prop_selflit.cpp  # self-lit two-sided card predicate (stock coil yes, imported override no)
+    test_static_prop_depth_layers.cpp  # prop depth layers: duplicate drop, stacked-layer lift
     test_ktx_parse.cpp  # the KTX2 container parser every sidecar texture goes through (bounds on hostile files)
     ${MC2_WORKTREE_ROOT}/RenderCore/KtxLoader.cpp
     ${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp

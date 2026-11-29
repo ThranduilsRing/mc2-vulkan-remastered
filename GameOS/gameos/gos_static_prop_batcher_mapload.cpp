@@ -2,10 +2,12 @@
 // Declared in the class headers; shared names in gos_static_prop_batcher_internal.h.
 #include "mc2_czstring.h"
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include "gos_static_prop_batcher_internal.h"
 #include "static_caster_set.h"
 #include "gos_static_prop_selflit.h"
+#include "gos_static_prop_depth_layers.h"
 #include "../../RenderCore/StaticPropVertexIndex.h"
 #include "../../mclib/texture_assets.h"
 #include "mc2fmt.h"
@@ -165,6 +167,10 @@ void GpuStaticPropBatcher::onMapUnload() {
 // trivial 0..N*3-1 index buffer. baseVertex points at the start of this
 // type's vertex run in the shared VBO. Packet indexCount = runTris * 3.
 // ---------------------------------------------------------------------------
+// Depth-layer lift per stacked layer, as a fraction of the type's bounding diagonal, clamped to mesh units.
+static constexpr float kLayerLiftPerDiag = 0.002f, kLayerLiftMin = 0.02f, kLayerLiftMax = 0.4f;
+static constexpr uint32_t kLayerMaxTris = 4000;
+
 void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiShape* multiShape) {
     // multiShape parameter introduced by 5327c4b API cleanup for upcoming
     // alpha-test self-awareness work (Path 4 — texture-name-based material
@@ -282,6 +288,27 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     {
     MC2_LOAD_SCOPE("cook.prop.dedupe");
     auto vertexIndices = mc2_prop::makeVertexIndex(numTris, selfLitTwoSided);
+    // Same-facing triangles stacked on one surface z-fight (roof glass + mullion layer): drop exact duplicates, lift later layers.
+    mc2_prop::DepthLayerPlan layers;
+    {
+        const std::span<const TG_TypeVertex> tv(typeShape->listOfTypeVertices, typeShape->numTypeVertices);
+        float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (const TG_TypeVertex& v : tv) {
+            const float p[3] = {v.position.x, v.position.y, v.position.z};
+            for (int a = 0; a < 3; ++a) { lo[a] = std::min(lo[a], p[a]); hi[a] = std::max(hi[a], p[a]); }
+        }
+        const float diag = tv.empty() ? 0.0f : std::sqrt((hi[0]-lo[0])*(hi[0]-lo[0]) + (hi[1]-lo[1])*(hi[1]-lo[1]) + (hi[2]-lo[2])*(hi[2]-lo[2]));
+        const float eps = std::clamp(diag * kLayerLiftPerDiag, kLayerLiftMin, kLayerLiftMax);
+        // Foliage (alpha-test cards, dense tree meshes) stacks cards on purpose; its look is not touched.
+        if (!typeShape->alphaTestOn && numTris <= kLayerMaxTris)
+            layers = mc2_prop::planDepthLayers<TG_TypeVertex, TG_TypeTriangle>(tv, std::span<const TG_TypeTriangle>(typeShape->listOfTypeTriangles, numTris), eps, eps * 2.0f);
+        else {
+            layers.drop.assign(numTris, 0); layers.lift.assign(numTris, 0.0f);
+            layers.nx.assign(numTris, 0.0f); layers.ny.assign(numTris, 0.0f); layers.nz.assign(numTris, 0.0f);
+        }
+        if (layers.dropped || layers.lifted)
+            MC2_DIAGFE(stderr, "[PROP_ZFIGHT] type=%s tris=%u dropped=%u lifted=%u eps=%.4f\n", typeShape->getNodeId() ? typeShape->getNodeId() : "?", numTris, layers.dropped, layers.lifted, eps);
+    }
     uint32_t runStart = 0;
     while (runStart < numTris) {
         const DWORD runTextureIdx =
@@ -294,8 +321,12 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
 
         const uint32_t packetFirstIndex = static_cast<uint32_t>(s_stagingIbo.size());
 
+        uint32_t keptTris = 0;
         for (uint32_t t = runStart; t < runEnd; ++t) {
+            if (layers.drop[t]) continue;
+            ++keptTris;
             const TG_TypeTriangle& tri = typeShape->listOfTypeTriangles[t];
+            const float lift = selfLitTwoSided ? 0.0f : layers.lift[t];
 
             const float cornerU[3] = { tri.uvdata.u0, tri.uvdata.u1, tri.uvdata.u2 };
             const float cornerV[3] = { tri.uvdata.v0, tri.uvdata.v1, tri.uvdata.v2 };
@@ -314,9 +345,12 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
                 const TG_TypeVertex& src = typeShape->listOfTypeVertices[localVertIdx];
 
                 uint8_t vert[kVertexStride] = {};
-                std::memcpy(vert +  0, &src.position.x, 4);
-                std::memcpy(vert +  4, &src.position.y, 4);
-                std::memcpy(vert +  8, &src.position.z, 4);
+                {
+                    const float px = src.position.x + lift * layers.nx[t], py = src.position.y + lift * layers.ny[t], pz = src.position.z + lift * layers.nz[t];
+                    std::memcpy(vert +  0, &px, 4);
+                    std::memcpy(vert +  4, &py, 4);
+                    std::memcpy(vert +  8, &pz, 4);
+                }
                 {
                     const float nx = src.normal.x * nSign, ny = src.normal.y * nSign, nz = src.normal.z * nSign;
                     std::memcpy(vert + 12, &nx, 4);
@@ -345,9 +379,10 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
             }
         }
 
+        if (keptTris == 0) { runStart = runEnd; continue; }
         GpuStaticPropPacket pkt{};
         pkt.firstIndex    = packetFirstIndex;
-        pkt.indexCount    = (runEnd - runStart) * 3 * (selfLitTwoSided ? 2u : 1u);
+        pkt.indexCount    = keptTris * 3 * (selfLitTwoSided ? 2u : 1u);
         pkt.baseVertex    = static_cast<int32_t>(baseVertex);
         // Store the texture slot index, not the handle. MC2 updates the
         // handle each frame via SetTextureHandle; resolving it at draw
