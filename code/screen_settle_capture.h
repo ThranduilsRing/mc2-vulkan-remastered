@@ -15,6 +15,7 @@ inline constexpr ScreenCell kScreens[] = {
     {"mainmenu", -1, -1},
     {"game_rules", -5, -5},
     {"options", -6, -6},
+    {"options_advanced", -6, -6},   // Options > Graphics opened on its ADVANCED page
     {"loadgame", -3, -3},
     {"encyclopedia", -2, -2},
     {"promotion", kPromotionCell, kPromotionCell}, // post-mission panel, captured by promotionTick, not a grid cell
