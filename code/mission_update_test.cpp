@@ -3,6 +3,7 @@
 // Dev mission test: reports cached objective states and submits normal player orders.
 #include "player_unit_intent.h"
 #include "brain_special_dispatch.h"
+#include "unit_stance.h"
 #include "brain_execution_policy.h"
 
 namespace {
@@ -102,7 +103,14 @@ void Mission::updateMissionTest(bool report) {
         static int gotoTick = 0;
         // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
         if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
-            const std::string want = gotoSpec.substr(7);
+            std::string want = gotoSpec.substr(7);
+            // "attack:<name>:aggressive|defensive" also sets that stance on the whole lance (the right-click menu's effect, headless).
+            mc2::stance::UnitStance stance = mc2::stance::UnitStance::Default;
+            if (const auto colon = want.rfind(':'); colon != std::string::npos) {
+                const std::string_view tail = std::string_view(want).substr(colon + 1);
+                stance = tail == "aggressive" ? mc2::stance::UnitStance::Aggressive : tail == "defensive" ? mc2::stance::UnitStance::Defensive : stance;
+                want.resize(colon);
+            }
             Mover* enemy = nullptr;
             for (long i = 0; i < ObjectManager->getNumMovers() && !enemy; ++i) {
                 auto* m = ObjectManager->getMover(i);
@@ -114,6 +122,7 @@ void Mission::updateMissionTest(bool report) {
             for (long i = 0; enemy && i < Team::home->getRosterSize(); ++i) {
                 auto* mover = Team::home->getMover(i);
                 if (!mover || mover->isDisabled() || mover->isDestroyed() || !mover->getPilot()) continue;
+                mc2::stance::set(mover->getPilot()->getIndex(), stance);
                 const TacticalOrder* cur = mover->getPilot()->getCurTacOrder();
                 if (!cur || cur->code != TACTICAL_ORDER_ATTACK_OBJECT || cur->targetWID != enemy->getWatchID()) {
                     TacticalOrder order;
