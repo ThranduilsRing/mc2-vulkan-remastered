@@ -3,6 +3,7 @@
 // Dev mission test: reports cached objective states and submits normal player orders.
 #include "player_unit_intent.h"
 #include "brain_special_dispatch.h"
+#include "unit_stance.h"
 #include "brain_execution_policy.h"
 
 namespace {
@@ -100,6 +101,64 @@ void Mission::updateMissionTest(bool report) {
         // Used to settle "do the enemies react when the player is inside their radius".
         const std::string gotoSpec = mc2::gate::str<"MC2_PLAY_MISSION_GOTO">();
         static int gotoTick = 0;
+        // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
+        if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
+            std::string want = gotoSpec.substr(7);
+            // "attack:<name>:aggressive|defensive" also sets that stance on the whole lance (the right-click menu's effect, headless).
+            mc2::stance::UnitStance stance = mc2::stance::UnitStance::Default;
+            if (const auto colon = want.rfind(':'); colon != std::string::npos) {
+                const std::string_view tail = std::string_view(want).substr(colon + 1);
+                stance = tail == "aggressive" ? mc2::stance::UnitStance::Aggressive : tail == "defensive" ? mc2::stance::UnitStance::Defensive : stance;
+                want.resize(colon);
+            }
+            Mover* enemy = nullptr;
+            for (long i = 0; i < ObjectManager->getNumMovers() && !enemy; ++i) {
+                auto* m = ObjectManager->getMover(i);
+                if (m && m->getTeam() && !Team::home->isFriendly(m->getTeam()) && !m->isDestroyed() && !m->isDisabled() &&
+                    (std::to_string(m->getWatchID()) == want || std::string_view(m->getName() ? m->getName() : "").find(want) != std::string_view::npos))
+                    enemy = m;
+            }
+            const bool log = (gotoTick++ % 60) == 0;
+            if (!enemy && log && mc2_diag::tagRequested("MISSION_GOTO")) {
+                int shown = 0;
+                for (long i = 0; i < ObjectManager->getNumMovers() && shown < 12; ++i) {
+                    auto* m = ObjectManager->getMover(i);
+                    if (m && m->getTeam() && !Team::home->isFriendly(m->getTeam()) && ++shown)
+                        mc2::fmt::print_err("[MISSION_GOTO v1] attack candidate wid={} name={} dead={} disabled={}\n", static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->isDestroyed() ? 1 : 0, m->isDisabled() ? 1 : 0);
+                }
+            }
+            for (long i = 0; enemy && i < Team::home->getRosterSize(); ++i) {
+                auto* mover = Team::home->getMover(i);
+                if (!mover || mover->isDisabled() || mover->isDestroyed() || !mover->getPilot()) continue;
+                mc2::stance::set(mover->getPilot()->getIndex(), stance);
+                const TacticalOrder* cur = mover->getPilot()->getCurTacOrder();
+                if (!cur || cur->code != TACTICAL_ORDER_ATTACK_OBJECT || cur->targetWID != enemy->getWatchID()) {
+                    TacticalOrder order;
+                    order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_ATTACK_OBJECT);
+                    order.targetWID = enemy->getWatchID();
+                    order.attackParams.type = ATTACK_TO_DESTROY;
+                    order.attackParams.method = ATTACKMETHOD_RANGED;
+                    order.attackParams.range = static_cast<FireRangeType>(mover->attackRange);
+                    order.attackParams.pursue = true;
+                    order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+                    order.pack(nullptr, nullptr);
+                    mover->handleTacticalOrder(order);
+                }
+                if (log && mc2_diag::tagRequested("MISSION_GOTO")) {
+                    int cycling = 0;
+                    for (long w = mover->numOther; w < mover->numOther + mover->numWeapons; ++w)
+                        cycling += mover->inventory[w].readyTime > scenarioTime ? 1 : 0;
+                    glm::vec3 goal{0.0f};
+                    const bool hasGoal = mover->getPilot()->getMoveGlobalGoal(goal);
+                    const glm::vec3 p = mover->getPosition(), e = enemy->getPosition();
+                    mc2::fmt::print_err("[ATTACK_RANGE v1] status t={:.1f} wid={} name={} target={} twid={} dist={:.0f} opt={:.0f} max={:.0f} cycling={}/{} pos={:.0f},{:.0f} tpos={:.0f},{:.0f} goal={}{:.0f},{:.0f}\n",
+                        scenarioTime, static_cast<long>(mover->getWatchID()), mc2::fmt::safe(mover->getName()), mc2::fmt::safe(enemy->getName()),
+                        static_cast<long>(enemy->getWatchID()), mover->distanceFrom(e), mover->getOptimalFireRange(), mover->getMaxFireRange(),
+                        cycling, mover->numWeapons, p.x, p.y, e.x, e.y, hasGoal ? "" : "none:", goal.x, goal.y);
+                }
+            }
+            return;
+        }
         float gx = 0.0f, gy = 0.0f;
         if (!gotoSpec.empty() && eye && !eye->inMovieMode && std::sscanf(gotoSpec.c_str(), "%f,%f", &gx, &gy) == 2 &&
             (gotoTick++ % 900) == 0) {
@@ -196,7 +255,7 @@ void Mission::updateMissionTest(bool report) {
         test.finished = true;
         return;
     }
-    if (!destination || scenarioTime < test.nextOrder) return;
+    if (!destination || scenarioTime < test.nextOrder || mc2::gate::str<"MC2_PLAY_MISSION_GOTO">().starts_with("attack:")) return;
     test.nextOrder = scenarioTime + 2.0f;
     glm::vec3 location{destination->MarkerX(), destination->MarkerY(), 0.0f};
     GameObjectPtr objectiveTarget = nullptr;

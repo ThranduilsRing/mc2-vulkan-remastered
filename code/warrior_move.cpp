@@ -3,6 +3,7 @@
 #include "warrior_internal.h"
 #include "mc2fmt.h"
 #include "mission.h"
+#include "attack_goal_rules.h"
 
 
 long MechWarrior::setMoveGoal (unsigned long type, glm::vec3* location, GameObjectPtr obj) {
@@ -1046,7 +1047,7 @@ bool MechWarrior::movementDecisionTree (void) {
 				float recalcDelta = Terrain::worldUnitsPerVertex * metersPerWorldUnit;
 				if ((curTacOrder.attackParams.tactic != TACTIC_STOP_AND_FIRE) && (curTacOrder.attackParams.tactic != TACTIC_TURRET) && ((attackRangeDelta > recalcDelta) || (attackRangeDelta < -recalcDelta))) {
 					recalcPath = true;
-					moveParams = MOVEPARAM_SOMEWHERE_ELSE;
+					moveParams = mc2::attack_goal::forceNewCell(attackRangeDelta, weaponsStatusResult >= 0) ? MOVEPARAM_SOMEWHERE_ELSE : MOVEPARAM_NONE;
 					}
 				else if ((curTacOrder.attackParams.tactic != TACTIC_TURRET) && (weaponsStatusResult == WEAPONS_STATUS_OUT_OF_RANGE)) {
 					recalcPath = true;
@@ -1132,6 +1133,11 @@ bool MechWarrior::movementDecisionTree (void) {
 							recalcPath = true;
 							moveParams = MOVEPARAM_SOMEWHERE_ELSE + MOVEPARAM_RANDOM_OPTIMAL;
 						}
+				if (recalcPath && mc2_diag::tagRequested("ATTACK_RANGE"))
+					mc2::fmt::print_err("[ATTACK_RANGE v1] t={:.1f} wid={} name={} home={} dist={:.0f} desired={:.0f} situation={:.0f} min={:.0f} opt={:.0f} max={:.0f} wsr={} code={} range={}\n",
+						scenarioTime, static_cast<long>(myVehicle->getWatchID()), mc2::fmt::safe(myVehicle->getName()), myVehicle->getTeam() == Team::home ? 1 : 0, distanceToTarget, desiredAttackRange,
+						getSituationFireRange(), myVehicle->getMinFireRange(), myVehicle->getOptimalFireRange(), myVehicle->getMaxFireRange(),
+						weaponsStatusResult, static_cast<int>(curTacOrder.code), static_cast<int>(curTacOrder.attackParams.range));
 				if (recalcPath && (curTacOrder.attackParams.tactic != TACTIC_TURRET)) {
 					if (target) {
 						setMoveGoal(target->getWatchID(), &targetPosition, target);

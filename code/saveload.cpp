@@ -4,6 +4,7 @@
 #include "net/runtime.h"
 #include "saved_objects_check.h"
 #include "save_sections.h"
+#include "unit_stance.h"
 #include "save_identity.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <optional>
@@ -386,6 +387,8 @@ void Mission::save (mc2::czstring saveFileName)
         sections.add(mc2::save::tagBrain, mc2::save::brainSectionVersion, false, std::move(brain));
     if (auto techBrain = mc2::save::saveTechBrainSection(); !techBrain.empty())
         sections.add(mc2::save::tagTechBrain, mc2::save::techBrainSectionVersion, false, std::move(techBrain));
+    if (auto stances = mc2::stance::saveSection(); !stances.empty())
+        sections.add(mc2::save::tagStance, mc2::stance::kSectionVersion, false, std::move(stances));
     if (auto fix = captureFixSection(); !fix.empty())
         sections.add(mc2::save::tagFix, mc2::save::fixSectionVersion, false, std::move(fix));
     mc2::save::Bytes container;

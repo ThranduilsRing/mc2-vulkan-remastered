@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include "missiongui_shared_internal.h"
 #include "unit_animation_tick.h"
+#include "unit_stance.h"
 #include "vtol_simulation.h"
 #include "save_archive.h"
 #include "appearance_rng.h"
@@ -1208,10 +1209,77 @@ void MissionInterfaceManager::orderMenuBeginFrame()
     }
 }
 
+// Stance menu (owner 11-28: "right click on my lance and select like basic 'defensive, aggressive, default' stances"): right-click release
+// over a selected own unit (classic profile, where right-click is otherwise unused) opens a popup; the choice applies to every selected unit.
+static constexpr const char* kStancePopup = "Unit stance";
+static void stanceMenuService(bool overGui, bool lrProfile, GameObject* target, bool orderMenuOpen)
+{
+    using mc2::stance::UnitStance;
+    static std::vector<decltype(std::declval<GameObject>().getWatchID())> s_ids;
+    auto stanceOf = [](Mover* m) { return m && m->getPilot() ? mc2::stance::get(m->getPilot()->getIndex()) : UnitStance::Default; };
+    auto isOwn = [](GameObject* o) { return o && o->isMover() && !o->isDestroyed() && commanderIsHome(static_cast<Mover*>(o)->getCommander()); };
+    // Dev proof: MC2_PLAY_MISSION_GOTO=stancemenu selects the home lance and opens the popup once, for a backbuffer capture.
+    static bool s_forcedDone = false;
+    const bool forced = !s_forcedDone && scenarioTime > 6.0f && mc2::gate::str<"MC2_PLAY_MISSION_GOTO">() == "stancemenu";
+    if (!ImGui::IsPopupOpen(kStancePopup)) {
+        s_ids.clear();
+        if (forced) {
+            s_forcedDone = true;
+            for (long i = 0; i < Team::home->getRosterSize(); ++i) {
+                auto* mover = Team::home->getMover(i);
+                if (commanderIsHome(mover->getCommander())) { mover->setSelected(true); s_ids.push_back(mover->getWatchID()); }
+            }
+            ImGui::OpenPopup(kStancePopup);
+        }
+        if (isOwn(target) && !overGui && !lrProfile && !orderMenuOpen && !MPlayer && !ImGui::GetIO().WantCaptureMouse) {
+            if (const UnitStance cur = stanceOf(static_cast<Mover*>(target)); cur != UnitStance::Default)
+                ImGui::SetTooltip("Stance: %s", mc2::stance::name(cur));
+        }
+        if (forced) goto draw;
+        if (!isOwn(target) || overGui || lrProfile || orderMenuOpen || MPlayer || !userInput->rightMouseReleased() ||
+            userInput->wasRightDrag() || !static_cast<Mover*>(target)->isSelected())
+            return;
+        for (long i = 0; i < Team::home->getRosterSize(); ++i) {
+            auto* mover = Team::home->getMover(i);
+            if (mover->isSelected() && commanderIsHome(mover->getCommander())) s_ids.push_back(mover->getWatchID());
+        }
+        if (s_ids.empty()) return;
+        ImGui::OpenPopup(kStancePopup);
+        orderMenuLogLine("stance open");
+    }
+draw:
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImVec4(0.035f, 0.065f, 0.075f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.35f, 0.55f, 0.55f, 1));
+    if (ImGui::BeginPopup(kStancePopup, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav)) {
+        bool same = true;
+        std::vector<Mover*> movers;
+        for (auto id : s_ids)
+            if (auto* o = ObjectManager->getByWatchID(id); o && o->isMover() && !o->isDestroyed()) movers.push_back(static_cast<Mover*>(o));
+        for (auto* m : movers) same = same && stanceOf(m) == stanceOf(movers.front());
+        const UnitStance cur = movers.empty() || !same ? UnitStance::Default : stanceOf(movers.front());
+        ImGui::Text("Stance (%zu unit%s)", movers.size(), movers.size() == 1 ? "" : "s");
+        ImGui::Separator();
+        const std::pair<const char*, UnitStance> rows[] = {{"Default", UnitStance::Default}, {"Aggressive - close in, keep firing", UnitStance::Aggressive}, {"Defensive - hold ground, never chase", UnitStance::Defensive}};
+        for (const auto& [label, stance] : rows) {
+            if (ImGui::MenuItem(label, nullptr, same && cur == stance)) {
+                for (auto* m : movers)
+                    if (m->getPilot()) mc2::stance::set(m->getPilot()->getIndex(), stance);
+                char line[96];
+                std::snprintf(line, sizeof line, "stance set %s units=%zu", mc2::stance::name(stance), movers.size());
+                orderMenuLogLine(line);
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleColor(2);
+}
+
 void MissionInterfaceManager::orderMenuService(bool overGui)
 {
     using namespace mc2::order_menu;
     if (!GuiRuntime::FrameActive()) return;
+    stanceMenuService(overGui, useLeftRightMouseProfile, target, orderMenu.isOpen());
     static bool s_logRows = false;
     if (!orderMenu.isOpen()) {
         if (!userInput->rightMouseReleased() || !target) return;

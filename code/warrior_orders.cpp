@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in warrior_internal.h.
 #include "warrior_internal.h"
 #include "tactic_table.h"
+#include "unit_stance.h"
 #include "mc2format.h"
 #include <array>
 
@@ -430,6 +431,13 @@ long MechWarrior::orderAttackObject (bool unitOrder, long origin, GameObjectPtr 
 		range = FIRERANGE_CURRENT;
 		pursue = false;
 		jump = false;
+	}
+
+	{	// Player stance (right-click menu): Defensive holds ground, Aggressive closes; a hold-position order stays as it is.
+		static_assert(MAX_WARRIORS <= static_cast<int>(mc2::stance::kMaxSlots));
+		const auto stanced = mc2::stance::apply(mc2::stance::get(index), {range, pursue});
+		range = stanced.range;
+		pursue = stanced.pursue;
 	}
 
 	if (!target) {
