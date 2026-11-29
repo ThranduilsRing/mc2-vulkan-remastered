@@ -33,16 +33,31 @@ void LogisticsData::removeMechsInForceGroup()
 	// survives the delete below and can be used by setMissionCompleted() as a fallback
 	// for mod-purchased variants whose name is absent from the loaded variants list.
 	deployedMechSnapshot.clear();
+	long deployedSalaries = 0, deployedMaintenance = 0;
+	bool anyDeployed = false;
 	for ( auto si = inventory.begin(); si != inventory.end(); ++si )
 	{
 		if ( (*si)->getForceGroup() )
 		{
+			anyDeployed = true;
+			if ( !isVehicleUnit( si->get() ) )
+			{
+				deployedMaintenance += mc2::economy::mechMaintenance( (*si)->getCost() );
+				if ( const LogisticsPilot* p = (*si)->getPilot() )
+					deployedSalaries += mc2::economy::pilotSalary( p->getGunnery(), p->getPiloting() );
+			}
 			DeployedMechSnapshot snap;
 			snap.variantName = (*si)->getName(); // a copy: variantName == LogisticsVariant::getName()
 			snap.pVariant    = (*si)->getVariant();
 			snap.fitID       = (*si)->getFitID();
 			deployedMechSnapshot.push_back( snap );
 		}
+	}
+
+	if ( anyDeployed )
+	{
+		pendingSalaries = deployedSalaries;       // charged when the mission completes (setMissionCompleted)
+		pendingMaintenance = deployedMaintenance;
 	}
 
 	if ( !std::ssize(inventory) )
@@ -176,6 +191,19 @@ long	LogisticsData::save( FitIniFile& file )
 	file.writeIdLong( "PilotCount", static_cast<long>(std::ssize(pilots)) );
 	file.writeIdLong( "InventoryCount", static_cast<long>(std::ssize(inventory)) );
 	file.writeIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
+	// Campaign economy (code/campaign_economy.h): the fees of the deployed mission and the pilots hired from the pool. Absent in older saves.
+	if ( pendingSalaries || pendingMaintenance )
+	{
+		file.writeIdLong( "PendingSalaries", pendingSalaries );
+		file.writeIdLong( "PendingMaintenance", pendingMaintenance );
+	}
+	if ( !hiredPilots.empty() )
+	{
+		file.writeIdLong( "HiredPilotCount", static_cast<long>(hiredPilots.size()) );
+		long hiredIndex = 0;
+		for ( const std::string& hired : hiredPilots )
+			file.writeIdString( std::format( "HiredPilot{}", hiredIndex++ ).c_str(), hired.c_str() );
+	}
 	// The mod layers this campaign runs under: loading it from another mod relaunches into these (mainmenu reads them
 	// from [General]). Written before missionInfo->save, which ends in its own [AdditionalPurchaseFiles]/[GameRules] blocks.
 	file.writeIdString( "ActiveMod", PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ).c_str() );
@@ -302,6 +330,20 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );
 	file.readIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
+	pendingSalaries = pendingMaintenance = 0;
+	file.readIdLong( "PendingSalaries", pendingSalaries );
+	file.readIdLong( "PendingMaintenance", pendingMaintenance );
+	hiredPilots.clear();
+	{
+		long hiredCount = 0;
+		file.readIdLong( "HiredPilotCount", hiredCount );
+		for ( long i = 0; i < std::clamp( hiredCount, 0L, 4096L ); ++i )
+		{
+			char hiredName[256] = {};
+			if ( NO_ERR == file.readIdString( std::format( "HiredPilot{}", i ).c_str(), hiredName, 255 ) && hiredName[0] )
+				hiredPilots.insert( hiredName );
+		}
+	}
 
 	char tmp[64];
 
@@ -610,6 +652,18 @@ void	LogisticsData::setMissionCompleted( )
 				pObjective->ObserveCBills(beforeObjective, getCBills());
 			}
 		}
+	}
+
+	// Campaign economy (MCO / MC2X; empty profile = stock: no change): unspent RP become C-Bills, then salaries and maintenance are paid.
+	if ( const auto profile = economyProfile(); profile.any() )
+	{
+		const auto s = mc2::economy::settleMission( profile, getCBills(), getResourcePoints(), pendingSalaries, pendingMaintenance );
+		const int delta = static_cast<int>( s.balance ) - getCBills();
+		if ( delta > 0 ) addCBills( delta ); else if ( delta < 0 ) decrementCBills( -delta );
+		MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] mission end: RP {} -> {} C-Bills, salaries {}, maintenance {}, unpaid {}, balance {}",
+			s.rpConverted, s.rpCbills, s.salaries, s.maintenance, s.unpaid, s.balance);
+		setResourcePoints( 0 );
+		pendingSalaries = pendingMaintenance = 0;
 	}
 
 	if (observation) {

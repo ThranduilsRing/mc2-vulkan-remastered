@@ -1,0 +1,123 @@
+// code/campaign_economy.h -- pure rules for the campaign-economy features of the Magic builds (MCO, MC2X) and the extra briefing text
+// of MCO missions. Standard library only.
+//
+// What the originals did (read from MCORel.exe / MC2XGame.exe, version.txt, the mc2x strings table; Magic's exes are the only source):
+//   * Unspent Resource Points convert to C-Bills 1:1 when the mission ends ("UNSPENT RESOURCE POINTS %ld CONVERTED TO %ld CBills",
+//     MCO 0.093, MC2X option AutoCBills).
+//   * MC2X also has two in-mission buttons: "Down to Resource Points" (10000 C-Bills, or all of them when fewer) and "Up to CBills"
+//     (every RP). Both 1:1 in the original; the owner asked for a steep penalty on buying RP, so buying costs kCbillsPerBoughtRp.
+//   * MCO charges pilot salaries and mech maintenance after each mission (version.txt 0.342) and has a Pilot Hire screen. The salary
+//     and maintenance formulas live in the exe as float sums the data files do not name: the numbers below are this port's
+//     reconstruction (maintenance = 1% of the mech's price, as the exe's 0.01 factor over the mech price sum; salary from the skills).
+//   * MCO missions carry Blurb3 (story continuation), Blurb4 ("tactical information") and Blurb5 (story) next to stock's Blurb/Blurb2.
+#pragma once
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace mc2::economy {
+
+// Which features a campaign switches on. A campaign declares them by being (or depending on) the MCO / MC2X compat base.
+struct Profile {
+    bool rpExchange   = false;  // RP -> C-Bills at mission end, C-Bills -> RP on request (MCO and MC2X)
+    bool pilotFees    = false;  // salaries and maintenance charged after each mission (MCO)
+    bool pilotHiring  = false;  // the Pilot Hire list (MCO)
+    bool operator==(const Profile&) const = default;
+    bool any() const { return rpExchange || pilotFees || pilotHiring; }
+};
+
+namespace detail {
+inline bool ieq(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+}
+inline bool istarts(std::string_view a, std::string_view prefix) { return a.size() >= prefix.size() && ieq(a.substr(0, prefix.size()), prefix); }
+}  // namespace detail
+
+// activeMod: the played campaign's mod folder id (empty = the stock campaign); dependencies: that mod.json's "dependencies" ids.
+// The stock campaign never gets a profile, even with the MCO/MC2X mechs add-on selected: that add-on only adds content.
+inline Profile profileFor(std::string_view activeMod, const std::vector<std::string>& dependencies) {
+    if (activeMod.empty()) return {};
+    bool mco = detail::istarts(activeMod, "mco"), mc2x = detail::istarts(activeMod, "mc2x");
+    for (const auto& dep : dependencies) {
+        mco = mco || detail::ieq(dep, "mco-compat");
+        mc2x = mc2x || detail::ieq(dep, "mc2x-compat");
+    }
+    Profile p;
+    if (mco) p = {true, true, true};
+    else if (mc2x) p.rpExchange = true;
+    return p;
+}
+
+// Resource Points <-> C-Bills.
+inline constexpr std::int64_t kCbillsPerRetiredRp = 1;   // each unspent RP is worth this many C-Bills at mission end (and for "Up to CBills")
+inline constexpr std::int64_t kCbillsPerBoughtRp  = 4;   // each RP bought with C-Bills costs this many (the steep penalty)
+inline constexpr std::int64_t kBuyChunkCbills     = 10000;  // the original "Down to Resource Points" button spends this much per press
+
+inline std::int64_t cbillsForRp(std::int64_t rp) { return rp > 0 ? rp * kCbillsPerRetiredRp : 0; }
+// RP a stake of C-Bills buys; whole RP only, the remainder stays with the player.
+inline std::int64_t rpForCbills(std::int64_t cbills) { return cbills > 0 ? cbills / kCbillsPerBoughtRp : 0; }
+inline std::int64_t costOfRp(std::int64_t rp) { return rp > 0 ? rp * kCbillsPerBoughtRp : 0; }
+// One press of "buy RP": a chunk, or everything the player has when that is less. Returns the C-Bills spent; rpBought gets what they bought.
+inline std::int64_t buyChunk(std::int64_t cbillsAvailable, std::int64_t& rpBought) {
+    const std::int64_t stake = std::min(cbillsAvailable > 0 ? cbillsAvailable : 0, kBuyChunkCbills);
+    rpBought = rpForCbills(stake);
+    return costOfRp(rpBought);
+}
+
+// Fees. Whole C-Bills, rounded to nearest (halves up); never negative.
+inline std::int64_t mechMaintenance(std::int64_t mechPrice) { return mechPrice > 0 ? (mechPrice + 50) / 100 : 0; }
+inline std::int64_t pilotSalary(float gunnery, float piloting) {
+    const double skill = std::max(0.f, gunnery) + std::max(0.f, piloting);
+    return static_cast<std::int64_t>(skill * 20.0 + 0.5);
+}
+inline std::int64_t hireCost(std::int64_t salary) { return salary > 0 ? salary * 10 : 0; }   // a one-time fee, ten missions of pay
+
+// What the end of a mission settles: the balance after fees, what was charged, and what could not be paid.
+struct Settlement {
+    std::int64_t salaries = 0, maintenance = 0, rpConverted = 0, rpCbills = 0;
+    std::int64_t balance = 0;      // C-Bills after the settlement; never below zero
+    std::int64_t unpaid = 0;       // fees that exceeded the money (the debt is forgiven; the player starts the next mission at zero)
+};
+inline Settlement settleMission(const Profile& p, std::int64_t cbills, std::int64_t unspentRp, std::int64_t salaries, std::int64_t maintenance) {
+    Settlement s;
+    s.balance = cbills;
+    if (p.rpExchange && unspentRp > 0) { s.rpConverted = unspentRp; s.rpCbills = cbillsForRp(unspentRp); s.balance += s.rpCbills; }
+    if (p.pilotFees) {
+        s.salaries = std::max<std::int64_t>(0, salaries);
+        s.maintenance = std::max<std::int64_t>(0, maintenance);
+        const std::int64_t fees = s.salaries + s.maintenance;
+        s.unpaid = std::max<std::int64_t>(0, fees - s.balance);
+        s.balance = std::max<std::int64_t>(0, s.balance - fees);
+    }
+    return s;
+}
+
+// The extra briefing text of an MCO mission (its .fit [MissionSettings] Blurb3/4/5). Empty tabs are not offered.
+struct BriefingTabs {
+    std::string story;      // Blurb3 (the journal's next entry) then Blurb5 (the background)
+    std::string tactical;   // Blurb4
+    bool hasStory() const { return !story.empty(); }
+    bool hasTactical() const { return !tactical.empty(); }
+    bool any() const { return hasStory() || hasTactical(); }
+};
+inline std::string trimBlurb(std::string_view text) {
+    const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    while (!text.empty() && blank(text.front())) text.remove_prefix(1);
+    while (!text.empty() && blank(text.back())) text.remove_suffix(1);
+    std::string out;
+    for (const char c : text) if (c != '\r') out.push_back(c);
+    return out;
+}
+inline BriefingTabs briefingTabs(std::string_view blurb3, std::string_view blurb4, std::string_view blurb5) {
+    BriefingTabs t;
+    const std::string cont = trimBlurb(blurb3), background = trimBlurb(blurb5);
+    t.story = cont.empty() ? background : background.empty() ? cont : cont + "\n\n" + background;
+    t.tactical = trimBlurb(blurb4);
+    return t;
+}
+
+}  // namespace mc2::economy

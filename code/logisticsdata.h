@@ -20,6 +20,8 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include <memory>
 #include "prewarm.h"
 #include "economy_rules.h"
+#include "campaign_economy.h"
+#include <set>
 namespace mc2::rules { struct GameRules; }
 
 #include"logisticsmech.h"
@@ -134,6 +136,19 @@ public:
 	int					getCBills();
 	void				addCBills( int amount );
 	void				decrementCBills( int amount );
+
+	// Campaign economy of the Magic builds (MCO fees and pilot hiring, MC2X/MCO RP <-> C-Bills); code/campaign_economy.h has the rules.
+	// The profile is empty for the stock campaign and every campaign that does not declare it, so nothing below changes their play.
+	mc2::economy::Profile economyProfile() const;
+	long				projectedSalaries();        // of the current force group
+	long				projectedMaintenance();
+	std::vector<LogisticsPilot*> hirablePilots();    // pool pilots not on offer this mission, not yet hired
+	long				hireCostOf( const LogisticsPilot& pilot ) const;
+	bool				hirePilot( LogisticsPilot& pilot );   // false when not affordable or not hirable
+	long				sellResourcePoints();       // all RP -> C-Bills; returns the C-Bills gained
+	long				buyResourcePoints();        // one chunk of C-Bills -> RP at the penalty rate; returns the RP gained
+	long				pendingSalaries = 0, pendingMaintenance = 0;   // deployed mission's fees, settled in setMissionCompleted
+	std::set<std::string> hiredPilots;
 
 	int					comparePilots( LogisticsPilot* p1, LogisticsPilot* p2, long weight );
 	int					getCurrentDropWeight() const;

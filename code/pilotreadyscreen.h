@@ -1,6 +1,7 @@
 #ifndef PILOTREADYSCREEN_H
 #define PILOTREADYSCREEN_H
 #include <memory>
+#include <vector>
 
 /*************************************************************************************************\
 PilotReadyScreen.h : Header file for pilot selection
@@ -76,6 +77,13 @@ private:
 	PilotReadyScreen& operator=( const PilotReadyScreen& );
 
 	float				launchFadeTime;
+
+	// MCO pilot hiring: a button under the title strip opens a list of the pool pilots with their hire cost; campaigns that do not declare it never see either.
+	bool				hireOpen = false;
+	struct HireHit { float x = 0, y = 0, w = 0, h = 0; LogisticsPilot* pilot = nullptr; int kind = 0; };   // kind 0 row, 1 open button, 2 close
+	std::vector<HireHit> hireHits;
+	void				drawHirePanel();
+	bool				updateHirePanel();   // true when the click was taken
 
 
 

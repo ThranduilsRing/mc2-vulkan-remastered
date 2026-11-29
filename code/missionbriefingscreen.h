@@ -25,6 +25,8 @@
 #include"simplecamera.h"
 #endif
 
+#include "campaign_economy.h"
+
 namespace mc2::campaign_preview { struct Plan; }
 
 inline constexpr auto MN_MSG_PLAY = 80;
@@ -79,6 +81,14 @@ class MissionBriefingScreen: public LogisticsScreen
 	void		syncObjectivesToDefs( bool setItems );
 	void		setupDropZone( float fX, float fY, float mapWidth, float mapHeight );
 
+	// MCO missions carry a story and a tactical-information text next to the briefing: tabs over the text list, only for missions that have them.
+	mc2::economy::BriefingTabs briefingTabs;
+	int			activeTab = 0;                // 0 briefing, 1 story, 2 tactical information
+	struct TabHit { int id = 0; float x = 0, y = 0, w = 0, h = 0; };
+	TabHit		tabHits[3];
+	int			tabHitCount = 0;
+	void		drawBriefingTabs();
+	void		applyBriefingTab();
 
 	float		runTime;
 	bool		bClicked;

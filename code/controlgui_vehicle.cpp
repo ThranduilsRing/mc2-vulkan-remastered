@@ -22,6 +22,20 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 		? ( hudTabRegistry.activeTab()->buttonCommand == VEHICLE_TAB )
 		: ( ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0 );
 
+	if ( vehicleTabActive && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
+	{
+		for ( int slot = 0; slot < 2; ++slot )
+		{
+			const GUI_RECT r = rpExchangeRect( slot );
+			if ( mouseX >= r.left && mouseX < r.right && mouseY >= r.top && mouseY < r.bottom )
+			{
+				if ( slot == 0 ) LogisticsData::instance->sellResourcePoints();
+				else LogisticsData::instance->buyResourcePoints();
+				soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );
+			}
+		}
+	}
+
 	// One lookup per frame, reused for the hover text and the greyout below.
 	const bool noPilots = LogisticsData::instance && !LogisticsData::instance->gotPilotsLeft();
 
@@ -220,8 +234,27 @@ void ControlGui::renderVehicleTab()
 		vehicleFont.render( buffer, left, top, 0, 0, 0xff5c96c2, 0, 0 );
 	}
 
+	// RP <-> C-Bills exchange (MC2X / MCO campaigns only): two small buttons under the RP readout.
+	if ( LogisticsData::instance->economyProfile().rpExchange && !MPlayer )
+	{
+		struct { const char* label; int slot; } btns[2] = { { "TO CBILLS", 0 }, { "BUY RP", 1 } };
+		for ( const auto& b : btns )
+		{
+			const GUI_RECT r = rpExchangeRect( b.slot );
+			drawRect( r, 0xff001a2e );
+			drawEmptyRect( r, 0xff005392, 0xff005392 );
+			vehicleFont.render( b.label, r.left, r.top + 2, r.right - r.left, r.bottom - r.top, 0xff5c96c2, 0, 1 );
+		}
+		mc2::fmt::to_buf( buffer, "{:d} CB", mc2::fmt::as_i32( LogisticsData::instance->getCBills() ) );
+		vehicleFont.render( buffer, left, top + 36, 0, 0, 0xff5c96c2, 0, 0 );
+	}
+}
 
-
+GUI_RECT ControlGui::rpExchangeRect( int slot )
+{
+	const long w = 64, h = 16;
+	const long left = RPLEFT + slot * ( w + 4 ), top = RPTOP + 16;
+	return GUI_RECT{ left, top, left + w, top + h };
 }
 
 void ControlGui::handleVehicleClick( int ID )
