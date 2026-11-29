@@ -67,7 +67,8 @@ int LogisticsData::getPurchasableMechs( LogisticsVariant** array, int& count )
 	count = 0;
 	for (auto & variant : instance->variants)
 	{
-		if ( variant->isAvailable() && mc2purchase::purchasable(variant->getChassis()->isVehicle(), rules().purchaseVehicles) )
+		if ( mc2purchase::listed( variant->isAvailable(), mc2purchase::neverSold( mc2purchase::unitTable(), std::filesystem::path(variant->getFileName()).stem().string() ),
+				variant->getChassis()->isVehicle(), rules().purchaseVehicles, variant->authored ) )
 		{
 			if ( count >= arraySize )
 			{
@@ -93,7 +94,7 @@ std::expected<void, int> LogisticsData::purchaseMech( LogisticsVariant* pVariant
 {
 	if ( !pVariant )
 		return std::unexpected(-1);
-	if ( !mc2purchase::purchasable(pVariant->getChassis()->isVehicle(), rules().purchaseVehicles) )
+	if ( !mc2purchase::purchasable(pVariant->getChassis()->isVehicle(), rules().purchaseVehicles, pVariant->authored) )
 		return std::unexpected(INVALID_ID);
 
 	int RP = pVariant->getCost();
@@ -114,7 +115,7 @@ std::expected<void, int> LogisticsData::canPurchaseMech( LogisticsVariant* pVar 
 {
 	if ( !pVar )
 		return std::unexpected(INVALID_ID);
-	if ( !mc2purchase::purchasable(pVar->getChassis()->isVehicle(), rules().purchaseVehicles) )
+	if ( !mc2purchase::purchasable(pVar->getChassis()->isVehicle(), rules().purchaseVehicles, pVar->authored) )
 		return std::unexpected(INVALID_ID);
 
 	if ( cheatInfiniteMoney() )
