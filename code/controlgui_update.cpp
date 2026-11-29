@@ -33,7 +33,10 @@ void ControlGui::update( bool bPaused, bool bLOS )
 	// path). Same fixture pattern as MC2_BOOT_PAUSED (missiongui.cpp). Registered
 	// Trace, default unset -> byte-identical.
 	{
-		static const long s_bootInfo = static_cast<long>(mc2::gate::get<"MC2_BOOT_INFO">());
+		// A negative N selects the first enemy mover instead (enemy info panel capture).
+		static const long s_bootInfoRaw = static_cast<long>(mc2::gate::get<"MC2_BOOT_INFO">());
+		static const bool s_bootEnemy = s_bootInfoRaw < 0;
+		static const long s_bootInfo = s_bootEnemy ? -s_bootInfoRaw : s_bootInfoRaw;
 		if ( s_bootInfo > 0 && infoWnd && ObjectManager && Team::home )
 		{
 			extern std::atomic<uint32_t> g_mc2FrameCounter;
@@ -43,7 +46,7 @@ void ControlGui::update( bool bPaused, bool bLOS )
 				for ( int i = 0; i < ObjectManager->numMovers; i++ )
 				{
 					MoverPtr m = ObjectManager->getMover( i );
-					if ( m && m->getTeamId() == Team::home->id && m->getExists() )
+					if ( m && ( m->getTeamId() == Team::home->id ) != s_bootEnemy && m->getExists() )
 					{
 						s_infoDone = true;
 						infoWnd->setUnit( m );

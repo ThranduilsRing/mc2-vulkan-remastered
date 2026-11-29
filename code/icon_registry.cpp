@@ -402,6 +402,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
         if (!found) found = registry.find(legacyKey("data/art/mc2x_mechicons.tga", index));
     }
     // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
+    const bool silhouette = !found;
     if (!found) {
         const bool air = stem.find("copter") != std::string::npos || stem.find("vtol") != std::string::npos;
         const bool foot = stem.find("trooper") != std::string::npos || stem.find("armor") != std::string::npos || stem.find("elemental") != std::string::npos;
@@ -409,6 +410,14 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     }
     const auto& icon = found ? *found : resolve(key);
     resampleIcon(icon, dest, stride, width, height);
+    // The back paperdoll keeps only the rear-torso key colour (MechIcon::setDrawBack): the silhouette's own blues would all be
+    // cleared, leaving specks, so its opaque pixels take that colour.
+    if (silhouette && back)
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x) {
+                uint32_t& pixel = dest[static_cast<size_t>(y) * stride + x];
+                if ((pixel >> 24) >= 0x80 && (pixel & 0xffffff) != 0) pixel = 0xff505050;
+            }
 }
 
 const Icon* pilotIcon(long index, std::string_view legacySheet) {
