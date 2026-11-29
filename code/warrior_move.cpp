@@ -3,6 +3,7 @@
 #include "warrior_internal.h"
 #include "mc2fmt.h"
 #include "mission.h"
+#include "attack_goal_rules.h"
 
 
 long MechWarrior::setMoveGoal (unsigned long type, glm::vec3* location, GameObjectPtr obj) {
@@ -1046,7 +1047,7 @@ bool MechWarrior::movementDecisionTree (void) {
 				float recalcDelta = Terrain::worldUnitsPerVertex * metersPerWorldUnit;
 				if ((curTacOrder.attackParams.tactic != TACTIC_STOP_AND_FIRE) && (curTacOrder.attackParams.tactic != TACTIC_TURRET) && ((attackRangeDelta > recalcDelta) || (attackRangeDelta < -recalcDelta))) {
 					recalcPath = true;
-					moveParams = MOVEPARAM_SOMEWHERE_ELSE;
+					moveParams = mc2::attack_goal::forceNewCell(attackRangeDelta, weaponsStatusResult >= 0) ? MOVEPARAM_SOMEWHERE_ELSE : MOVEPARAM_NONE;
 					}
 				else if ((curTacOrder.attackParams.tactic != TACTIC_TURRET) && (weaponsStatusResult == WEAPONS_STATUS_OUT_OF_RANGE)) {
 					recalcPath = true;

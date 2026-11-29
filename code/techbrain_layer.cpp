@@ -53,6 +53,7 @@ void MechWarrior::techBrainThink() {
 	MoverPtr me = getVehicle();
 	if (level < 0 || !mc2::brainpolicy::techBrain() || !me || me->isDisabled() || me->isDestroyed()) return;
 	if (me->getTeam() == Team::home) return;   // the player's side stays under the player
+	if (!tb::thinksWhile(me->getStatus() == OBJECT_STATUS_NORMAL)) return;
 	// A unit with an authored Brain{} runtime is driven by its OPORDs, not by this layer.
 	if (brainRuntime && brainRuntime->mode != BrainRuntimeMode::Legacy) return;
 	if (g_boardGeneration != mc2::brainpolicy::generation()) { g_board.clear(); g_boardGeneration = mc2::brainpolicy::generation(); }
