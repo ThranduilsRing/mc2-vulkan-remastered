@@ -111,8 +111,9 @@ struct LoadingPumpStats {
 // Loads that keep the frame counter still on purpose (a mission load, a quick load in a running mission): while one is open the hang
 // dump is held off. Header-only so the editor shell, which replaces gos_render.cpp, links.
 inline std::atomic<int> g_openLoads{0};
+inline std::atomic<std::uint32_t> g_loadScopeSerial{0};   // the newest scope opened (LoadHold caps each one on its own)
 struct HangLoadScope {
-    HangLoadScope() { g_openLoads.fetch_add(1, std::memory_order_relaxed); }
+    HangLoadScope() { g_loadScopeSerial.fetch_add(1, std::memory_order_relaxed); g_openLoads.fetch_add(1, std::memory_order_relaxed); }
     ~HangLoadScope() { g_openLoads.fetch_sub(1, std::memory_order_relaxed); }
     HangLoadScope(const HangLoadScope&) = delete;
     HangLoadScope& operator=(const HangLoadScope&) = delete;

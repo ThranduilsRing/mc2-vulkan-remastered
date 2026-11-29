@@ -47,10 +47,10 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 namespace ml = mc2::mechlab_loc;
 // The weapon's real range as numbers, "min - max" in game units (MC2X shows e.g. "20 - 280"): its range class's span from
 // gamesys.fit [WeaponRanges] (compiled-in defaults until a mission loads them).
-extern float WeaponRanges[5][2];
+extern float WeaponRanges[NUM_WEAPON_RANGE_TYPES][2];
 static std::string weaponRangeNumbers(int rangeType)
 {
-	if (rangeType < 0 || rangeType > 2) return {};
+	if (rangeType < WEAPON_RANGE_SHORT || rangeType > WEAPON_RANGE_LONG) return {};
 	return std::format("{:.0f} - {:.0f}", WeaponRanges[rangeType][0], WeaponRanges[rangeType][1]);
 }
 static bool isPackageChassis(const LogisticsVariant* v) { return v && v->getChassis() && v->getChassis()->getPackage(); }

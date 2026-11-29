@@ -214,4 +214,7 @@ TEST_CASE("purchase categories filter by unit type and weight band") {
     CHECK(matchesCategory(Category::Heavy, false, 75.f));
     CHECK(matchesCategory(Category::Assault, false, 80.f));
     CHECK_FALSE(matchesCategory(Category::Assault, false, 75.f));
+    // a vehicle is never in a mech weight band
+    CHECK_FALSE(matchesCategory(Category::Light, true, 20.f));
+    CHECK_FALSE(matchesCategory(Category::Assault, true, 90.f));
 }
