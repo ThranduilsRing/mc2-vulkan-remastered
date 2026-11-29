@@ -624,6 +624,9 @@ long FitIniFile::readIdString (std::string_view varName, char *result, unsigned 
 		// strings can span more than one line, make sure there is another equal sign
 		if ( pFirstEqual && !strstr( pFirstEqual+1, "\"" ) ) 
 		{
+			// The first line keeps its line break, like every continuation line below.
+			if ( strlen( line ) + 1 < sizeof( line ) )
+				strcat( equalSign, "\n" );
 			long curLen = static_cast<long>(strlen( equalSign ));
 			char tmpLine[2048];
 			do

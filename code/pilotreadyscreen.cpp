@@ -415,11 +415,126 @@ void PilotReadyScreen::render(int xOffset, int yOffset )
 	if ( pDragPilot )
 		dragIcon.render();
 
+	if ( !xOffset && !yOffset )
+		drawHirePanel();
 }
 
 
+// All hire UI is laid out on the page's 800x600 canvas and mapped to the screen with the canvas transform.
+void PilotReadyScreen::drawHirePanel()
+{
+	hireHits.clear();
+	const auto profile = LogisticsData::instance->economyProfile();
+	if ( !profile.pilotHiring || MPlayer )
+		return;
+	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
+	aObject::getCanvasTransform( sx, sy, ox, oy );
+	auto X = [&]( float v ) { return ox + v * sx; };
+	auto Y = [&]( float v ) { return oy + v * sy; };
+	auto fs = [&]( float v ) { return static_cast<int>( v * sy + 0.5f ); };
+	auto text = [&]( float x, float y, float w, float h, std::string_view s, unsigned color, float size, int align )
+	{ GuiRuntime::DrawUiText( X( x ), Y( y ), w * sx, h * sy, std::string( s ).c_str(), color, fs( size ), align, "Agency Regular" ); };
+
+	LogisticsData& ld = *LogisticsData::instance;
+	const long salaries = ld.projectedSalaries(), maintenance = ld.projectedMaintenance();
+	const long balance = ld.getCBills() - salaries - maintenance;
+	// The fee readout sits in the empty message strip at the bottom of the page, clear of the title borders.
+	text( 150, 546, 470, 20, std::format( "SALARIES {}     MAINTENANCE {}", salaries, maintenance ), 0xff7fd0ff, 18, 0 );
+	text( 150, 568, 470, 20, std::format( "PROJECTED BALANCE {} C-BILLS", balance ), balance < 0 ? 0xffd04040 : 0xffffffff, 18, 0 );
+
+	// open button
+	GuiRuntime::DrawUiRect( X( 552 ), Y( 60 ), 226 * sx, 20 * sy, hireOpen ? 0xff005392 : 0xff001a2e, true );
+	GuiRuntime::DrawUiRect( X( 552 ), Y( 60 ), 226 * sx, 20 * sy, 0xff005392, false );
+	text( 552, 62, 226, 20, "HIRE PILOTS", 0xffffffff, 16, 1 );
+	hireHits.push_back( { X( 552 ), Y( 60 ), 226 * sx, 20 * sy, nullptr, 1 } );
+	if ( !hireOpen )
+		return;
+
+	const auto list = ld.hirablePilots();
+	// Six pilots per page keep the pilot info panel below the list visible while hovering a row.
+	const size_t perPage = 6, pages = std::max<size_t>( 1, ( list.size() + perPage - 1 ) / perPage );
+	hirePage = std::clamp( hirePage, 0, static_cast<int>( pages ) - 1 );
+	const float rowH = 24, panelX = 160, panelY = 90, panelW = 480;
+	const float panelH = 70 + rowH * static_cast<float>( perPage ) + 8;
+	GuiRuntime::DrawUiRect( X( panelX ), Y( panelY ), panelW * sx, panelH * sy, 0xf0000c1a, true );
+	GuiRuntime::DrawUiRect( X( panelX ), Y( panelY ), panelW * sx, panelH * sy, 0xff005392, false );
+	text( panelX + 10, panelY + 6, panelW - 20, 22, "PILOTS FOR HIRE", 0xffffffff, 20, 0 );
+	text( panelX + 10, panelY + 6, panelW - 20, 22, std::format( "BALANCE {} C-BILLS", ld.getCBills() ), 0xff5C96C2, 16, 2 );
+	text( panelX + 10, panelY + 34, 200, 16, "NAME", 0xff5C96C2, 14, 0 );
+	text( panelX + 220, panelY + 34, 110, 16, "GUNNERY / PILOTING", 0xff5C96C2, 14, 1 );
+	text( panelX + 340, panelY + 34, 130, 16, "COST (C-BILLS)", 0xff5C96C2, 14, 2 );
+	if ( list.empty() )
+		text( panelX + 10, panelY + 60, panelW - 20, 20, "No pilots are waiting to be hired.", 0xff5C96C2, 16, 0 );
+	float y = panelY + 58;
+	for ( size_t i = static_cast<size_t>( hirePage ) * perPage; i < std::min( list.size(), ( static_cast<size_t>( hirePage ) + 1 ) * perPage ); ++i )
+	{
+		LogisticsPilot* p = list[i];
+		const long cost = ld.hireCostOf( *p );
+		const bool afford = cost <= ld.getCBills();
+		const unsigned color = afford ? 0xffffffff : 0xff6a7f8f;
+		GuiRuntime::DrawUiRect( X( panelX + 6 ), Y( y ), ( panelW - 12 ) * sx, ( rowH - 2 ) * sy, 0xff00203a, true );
+		text( panelX + 10, y + 2, 200, rowH, p->getName(), color, 16, 0 );
+		text( panelX + 220, y + 2, 110, rowH, std::format( "{:.0f} / {:.0f}", p->getGunnery(), p->getPiloting() ), color, 16, 1 );
+		text( panelX + 340, y + 2, 130, rowH, std::format( "{}", cost ), afford ? 0xff7fd0ff : 0xffd04040, 16, 2 );
+		hireHits.push_back( { X( panelX + 6 ), Y( y ), ( panelW - 12 ) * sx, ( rowH - 2 ) * sy, p, 0 } );
+		y += rowH;
+	}
+	y = panelY + 58 + rowH * static_cast<float>( perPage ) + 6;
+	text( panelX + 10, y, 250, 18, "Click a pilot to hire. Hover for details.", 0xff5C96C2, 13, 0 );
+	text( panelX + 300, y, 80, 18, std::format( "PAGE {}/{}", hirePage + 1, pages ), 0xff5C96C2, 14, 1 );
+	const auto button = [&]( float bx, std::string_view label, int kind )
+	{
+		GuiRuntime::DrawUiRect( X( bx ), Y( y - 2 ), 44 * sx, 20 * sy, 0xff001a2e, true );
+		GuiRuntime::DrawUiRect( X( bx ), Y( y - 2 ), 44 * sx, 20 * sy, 0xff005392, false );
+		text( bx, y, 44, 18, label, 0xffffffff, 14, 1 );
+		hireHits.push_back( { X( bx ), Y( y - 2 ), 44 * sx, 20 * sy, nullptr, kind } );
+	};
+	button( panelX + 390, "PREV", 3 );
+	button( panelX + 436, "NEXT", 4 );
+}
+
+bool PilotReadyScreen::updateHirePanel()
+{
+	if ( hireHits.empty() )
+		return false;
+	float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+	aObject::getCanvasTransform( csx, csy, cox, coy );
+	// The mouse is in the 800x600 logical canvas; the hit rects are screen pixels.
+	const float mx = cox + static_cast<float>( userInput->getMouseX() ) * csx, my = coy + static_cast<float>( userInput->getMouseY() ) * csy;
+	// Hovering a pilot for hire shows the full pilot panel (portrait, rank, skills) for that pilot.
+	for ( const HireHit& h : hireHits )
+		if ( h.kind == 0 && h.pilot && mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h )
+		{
+			if ( h.pilot != pCurPilot )
+				setPilot( h.pilot );
+			break;
+		}
+	if ( !userInput->isLeftClick() )
+		return false;
+	for ( const HireHit& h : hireHits )
+	{
+		if ( mx < h.x || mx >= h.x + h.w || my < h.y || my >= h.y + h.h )
+			continue;
+		if ( h.kind == 1 )
+			hireOpen = !hireOpen;
+		else if ( h.kind == 3 )
+			hirePage = std::max( 0, hirePage - 1 );
+		else if ( h.kind == 4 )
+			++hirePage;   // clamped when drawn
+		else if ( h.kind == 0 && h.pilot && LogisticsData::instance->hirePilot( *h.pilot ).has_value() )
+		{
+			pilotListBox.AddItem( std::make_unique<LogisticsPilotListBoxItem>( h.pilot ).release() );
+			soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );
+		}
+		return true;
+	}
+	return false;
+}
+
 void PilotReadyScreen::update()
 {
+	if ( updateHirePanel() )
+		return;
 	if ( MPlayer )
 	{
 		if ( MPlayer->playersReadyToLoad() )

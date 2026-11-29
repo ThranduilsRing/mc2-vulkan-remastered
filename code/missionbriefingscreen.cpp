@@ -157,7 +157,10 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 
 	// Re-sync objective line colours each frame so the auto-cycling selection (which
 	// recolours the hidden listbox items) shows in the defs GuiList.
-	syncObjectivesToDefs( false );
+	if ( activeTab == 0 )
+		syncObjectivesToDefs( false );
+	if ( briefingTabs.any() && xOffset == 0 && yOffset == 0 )
+		drawBriefingTabs();
 
 	// Draw the objective markers on the defs minimap (ImGui layer, on top of the map
 	// image), aligned to the scaled map rect. The legacy gos objectiveButtons are kept
@@ -230,6 +233,24 @@ void MissionBriefingScreen::update()
 
 	int oldSel = missionListBox.GetSelectedItem();
 	missionListBox.update();
+
+	if ( userInput->isLeftClick() )
+	{
+		float csx = 1.f, csy = 1.f, cox = 0.f, coy = 0.f;
+		aObject::getCanvasTransform( csx, csy, cox, coy );
+		// The mouse is in the 800x600 logical canvas; the hit rects are screen pixels.
+		const float mx = cox + static_cast<float>( userInput->getMouseX() ) * csx, my = coy + static_cast<float>( userInput->getMouseY() ) * csy;
+		for ( int t = 0; t < tabHitCount; t++ )
+		{
+			const TabHit& h = tabHits[t];
+			if ( mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h && h.id != activeTab )
+			{
+				activeTab = h.id;
+				applyBriefingTab();
+				soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );
+			}
+		}
+	}
 
 	if ( userInput->isLeftClick() )
 	{
@@ -716,6 +737,31 @@ void MissionBriefingScreen::begin()
 
 	addLBItem( blurb, 0xff005392, -1 );
 
+	// MCO's extra briefing text: Blurb3 / Blurb4 / Blurb5 (story continuation, tactical information, story). Stock missions have none.
+	auto readBlurb = [&]( std::string_view key ) -> std::string
+	{
+		char text[4096];
+		text[0] = 0;
+		const std::string id( key );
+		fitFile.seekBlock( "MissionSettings" );
+		if ( NO_ERR != fitFile.readIdString( id.c_str(), text, 4095 ) )
+			return {};
+		bool useString = false;
+		if ( NO_ERR == fitFile.readIdBoolean( ( id + "UseResourceString" ).c_str(), useString ) && useString )
+		{
+			unsigned long stringId = 0;
+			if ( NO_ERR == fitFile.readIdULong( (std::string( key ) + "ResourceStringID").c_str(), stringId ) )
+				cLoadString( stringId, text, 4095 );
+		}
+		return text;
+	};
+	{
+		const std::string b3 = readBlurb( "Blurb3" ), b4 = readBlurb( "Blurb4" ), b5 = readBlurb( "Blurb5" );
+		briefingTabs = mc2::economy::briefingTabs( b3, b4, b5 );
+	}
+	activeTab = 0;
+	tabHitCount = 0;
+
 	// Route the objectives into the defs GuiList, then keep the listbox populated (the
 	// auto-cycle highlight logic reads its items) but move it off-screen so the legacy
 	// aListBox doesn't render over the defs list.
@@ -821,6 +867,69 @@ void MissionBriefingScreen::syncObjectivesToDefs( bool setItems )
 	if ( setItems )
 		setDefsListItems( "game.mcl_mn.list.mission_objectives", objLines );
 	setDefsListItemColors( "game.mcl_mn.list.mission_objectives", objColors );
+}
+
+// The tab row sits on the strip above the text list (the stock page leaves it blank); each tab is a blue-outlined button in the
+// page's own colours, the selected one filled.
+void MissionBriefingScreen::drawBriefingTabs()
+{
+	float lx, ly, lw, lh;
+	tabHitCount = 0;
+	if ( !getDefsElementScreenRect( "game.mcl_mn.list.mission_objectives", lx, ly, lw, lh ) || lw <= 0.f )
+		return;
+	const float scale = lw / 340.f;                     // the page lays the list out 340 wide
+	const float tabH = 22.f * scale, gap = 4.f * scale, y = ly - tabH - 4.f * scale;
+	struct Tab { int id; const char* label; };
+	Tab tabs[3];
+	int n = 0;
+	tabs[n++] = { 0, "BRIEFING" };
+	if ( briefingTabs.hasStory() )
+		tabs[n++] = { 1, "STORY" };
+	if ( briefingTabs.hasTactical() )
+		tabs[n++] = { 2, "TACTICAL INFO" };
+	// The page's own list header ("M...") starts just left of the strip: black it out so no fragment peeks past the first tab.
+	GuiRuntime::DrawUiRect( lx - 10.f * scale, y, 10.f * scale, tabH, 0xff000000, true );
+	const float tabW = ( lw - gap * ( n - 1 ) ) / n;
+	for ( int i = 0; i < n; i++ )
+	{
+		const float x = lx + i * ( tabW + gap );
+		const bool active = tabs[i].id == activeTab;
+		GuiRuntime::DrawUiRect( x, y, tabW, tabH, active ? 0xff005392 : 0xff001a2e, true );
+		GuiRuntime::DrawUiRect( x, y, tabW, tabH, 0xff005392, false );
+		GuiRuntime::DrawUiText( x, y + 2.f * scale, tabW, tabH, tabs[i].label, active ? 0xffffffff : 0xff5C96C2,
+			static_cast<int>( 16.f * scale + 0.5f ), 1, "Agency Regular" );
+		tabHits[tabHitCount++] = { tabs[i].id, x, y, tabW, tabH };
+	}
+}
+
+// Fill the text list with the selected tab's text (the briefing tab restores the objectives list).
+void MissionBriefingScreen::applyBriefingTab()
+{
+	if ( activeTab == 0 )
+	{
+		syncObjectivesToDefs( true );
+		return;
+	}
+	const std::string& body = activeTab == 1 ? briefingTabs.story : briefingTabs.tactical;
+	std::string clean;
+	for ( const char c : body )
+		if ( c != '\x5c' )   // the briefing text format's line-continuation backslash is dropped
+			clean.push_back( c );
+	std::vector<std::string> lines;
+	std::vector<unsigned int> colors;
+	std::vector<std::string> wrapped;
+	if ( wrapDefsListText( "game.mcl_mn.list.mission_objectives", clean, wrapped ) )
+	{
+		for ( const std::string& line : wrapped )
+		{
+			lines.push_back( line );
+			colors.push_back( 0xff005392 );
+		}
+	}
+	else
+		appendWrapped( lines, colors, clean, 0xff005392, 88 );
+	setDefsListItems( "game.mcl_mn.list.mission_objectives", lines );
+	setDefsListItemColors( "game.mcl_mn.list.mission_objectives", colors );
 }
 
 void MissionBriefingScreen::addObjectiveButton( float fX, float fY, int count, int priority,

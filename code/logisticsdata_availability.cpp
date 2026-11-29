@@ -251,7 +251,9 @@ long LogisticsData::updateAvailability()
 
 	for (auto & pilot : pilots)
 	{
-		
+		// A pilot hired from the pool (MCO) stays on the roster whatever the purchase file lists.
+		if ( hiredPilots.contains( pilot.getFileName() ) )
+			pilot.setAvailable( true );
 		if ( pilot.bAvailable )
 			newPilotAvailableCount++;
 	}
