@@ -1,5 +1,6 @@
 #include "save_archive.h"
 #include "save_sections.h"
+#include "unit_stance.h"
 #include "save_brain_section.h"
 #include "brain_execution_policy.h"
 #include "save_fix_section.h"
@@ -793,6 +794,10 @@ static void applySaveSections(std::string_view fileName, const mc2::save::Sectio
     if (const auto* techBrain = sections.find(mc2::save::tagTechBrain)) {
         if (!mc2::save::restoreTechBrainSection(techBrain->payload, techBrain->version)) reject("techbrain_section");
     } // default: fresh TechBrain state (a save from before TBR1 or with the option off)
+    mc2::stance::clearAll();
+    if (const auto* stances = sections.find(mc2::save::tagStance)) {
+        if (!mc2::stance::restoreSection(stances->payload)) reject("stance_section");
+    } // default: every unit Default (a save from before stances)
     if (const auto* fix = sections.find(mc2::save::tagFix)) {
         const std::int32_t musicCount = (soundSystem && soundSystem->musicTrackCount() > 0)
             ? static_cast<std::int32_t>(soundSystem->musicTrackCount()) : std::numeric_limits<std::int32_t>::max();
