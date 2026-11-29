@@ -342,6 +342,7 @@ def main(argv=None) -> int:
     ap.add_argument("--scenario", default="all", help="scenario name (tests/player_path/<name>.pp), comma list, or all")
     ap.add_argument("--out", default="", help="evidence root (default G:/mc2-proofs/player-path/<stamp>)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--env", action="append", default=[], metavar="K=V", help="extra engine env (e.g. MC2_SIM_OVERLAP=0)")
+    ap.add_argument("--fresh-options", action="store_true", help="delete <install>/options.cfg before each scenario (the gate install only): rules/mods a scenario ACCEPTs are saved there and must not steer the next one")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--scenario-dir", default="", help="directory of .pp scenarios (default tests/player_path; mod-only scripts live in tests/player_path_mods so the stock sweeps never run them)")
     a = ap.parse_args(argv)
@@ -367,6 +368,8 @@ def main(argv=None) -> int:
     root = Path(a.out) if a.out else DEFAULT_PROOFS / time.strftime("%Y%m%d-%H%M%S")
     results = []
     for n in want:
+        if a.fresh_options:
+            (inst / "options.cfg").unlink(missing_ok=True)
         r = run_scenario(exe, parse_scenario(scen_dir / f"{n}.pp"), root / n, extra)
         results.append(r)
         print(f"[PLAYER_PATH] {n}: {r['result']} wall={r['wall_s']}s videos={len(r['videos_opened'])} {'; '.join(r['problems'])}", flush=True)

@@ -1,7 +1,7 @@
 # mods_save: MCO campaign to the mech bay, MAIN MENU -> SAVE GAME (a campaign .fit save made in a mod layer set; mods_load.pp loads it from a fresh stock session).
 #! timeout 400
 #! needs mods/MechCommanderOmnitech
-#! forbid \[CRASHBUNDLE\]
+#! expect \[SCREENSHOT v1\] wrote \S*save_done\.tga
 #! forbid \[CRASHBUNDLE\]
 #! forbid smoke mode active
 await \[INPUT_SCRIPT v1\] frame=0 script= 60
