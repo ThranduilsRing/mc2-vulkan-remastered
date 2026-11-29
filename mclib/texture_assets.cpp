@@ -404,6 +404,21 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
         }
     }
     if (!source->bytes && open!=NO_ERR) {
+        // A pack's loading-screen fit names art for a resolution it does not ship (MC2X: mcl_loadingscreen_1024_N), and its pilot
+        // strip (mc2x_low2): draw the stock art of another size / the stock pilot strip rather than a 1x1 placeholder.
+        const std::string_view name(path);
+        std::vector<std::string> alternates;
+        if (const auto at=name.find("mcl_loadingscreen_"); at!=std::string_view::npos) {
+            const auto digits=name.find('_',at+18);
+            if (digits!=std::string_view::npos)
+                for (const char* res : {"1280","1600","1920","1680","640"})
+                    alternates.push_back(std::string(name.substr(0,at+18))+res+std::string(name.substr(digits)));
+        } else if (const auto at=name.find("mc2x_low2"); at!=std::string_view::npos)
+            alternates.push_back(std::string(name.substr(0,at))+"mcui_low2"+std::string(name.substr(at+9)));
+        for (const auto& alternate : alternates) {
+            File probe;
+            if (probe.open(alternate.c_str())==NO_ERR) { probe.close(); return load(alternate.c_str(),format,hints,variant,lifetime); }
+        }
         source->bytes=std::make_shared<const Bytes>(Bytes{255,0,255,255});
         source->width=source->height=source->logicalWidth=source->logicalHeight=1;
         provider="missing";
