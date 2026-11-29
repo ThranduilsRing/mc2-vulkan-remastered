@@ -1,7 +1,7 @@
 // Player unit stances (owner 11-28: "right click on my lance and select like basic 'defensive, aggressive, default' stances so they stop running away").
 // WHAT: a per-unit attack posture applied wherever a home unit receives an attack order (MechWarrior::orderAttackObject, which the player's
 //   attack order and the retaliation brain both reach). Default leaves the order as issued. Defensive never pursues: the unit fires from where
-//   it stands. Aggressive closes to the optimal ring and pursues, unless the player explicitly chose a short, medium or long range.
+//   it stands. Aggressive closes to the optimal ring and pursues, unless the order names a range (short, medium, long, longest, ramming).
 // Pure and engine free so the unit tests include it; saved in the optional STNC section (absent = every unit Default).
 #pragma once
 #include <array>
@@ -14,7 +14,8 @@ namespace mc2::stance {
 enum class UnitStance : std::uint8_t { Default = 0, Aggressive = 1, Defensive = 2 };
 
 inline constexpr std::size_t kMaxSlots = 4096;      // warrior index space; orders cover MAX_WARRIORS (static_assert at the use site)
-inline constexpr long kRangeDefault = -4, kRangeOptimal = -1, kRangeShort = 0, kRangeMedium = 1, kRangeLong = 2, kRangeCurrent = 3;
+inline constexpr long kRangeDefault = -4, kRangeRamming = -3, kRangeLongest = -2, kRangeOptimal = -1, kRangeShort = 0, kRangeMedium = 1, kRangeLong = 2,
+                      kRangeCurrent = 3;
 
 struct AttackParams { long range; bool pursue; };
 
@@ -24,7 +25,8 @@ constexpr AttackParams apply(UnitStance stance, AttackParams in) {
     case UnitStance::Defensive:
         return {in.range, false};
     case UnitStance::Aggressive: {
-        const bool explicitRange = in.range == kRangeShort || in.range == kRangeMedium || in.range == kRangeLong;
+        const bool explicitRange = in.range == kRangeShort || in.range == kRangeMedium || in.range == kRangeLong || in.range == kRangeRamming ||
+                                   in.range == kRangeLongest;   // a ramming or longest-range attack is a choice too
         return {explicitRange ? in.range : kRangeOptimal, true};
     }
     default:
@@ -38,7 +40,10 @@ inline std::array<UnitStance, kMaxSlots>& table() {
 }
 inline UnitStance get(long index) { return index > 0 && index < static_cast<long>(kMaxSlots) ? table()[static_cast<std::size_t>(index)] : UnitStance::Default; }
 inline void set(long index, UnitStance s) { if (index > 0 && index < static_cast<long>(kMaxSlots)) table()[static_cast<std::size_t>(index)] = s; }
-inline void clearAll() { table().fill(UnitStance::Default); }
+inline void clearAll() { table().fill(UnitStance::Default); }   // every mission start: a warrior index is reused by other units next mission
+// Only the single-player home team carries a stance: an enemy can sit on a slot a home pilot set, and coop orders must match on every peer.
+constexpr UnitStance effective(UnitStance s, bool homeTeam, bool netActive) { return homeTeam && !netActive ? s : UnitStance::Default; }
+inline UnitStance getFor(long index, bool homeTeam, bool netActive) { return effective(get(index), homeTeam, netActive); }
 inline const char* name(UnitStance s) { return s == UnitStance::Aggressive ? "Aggressive" : s == UnitStance::Defensive ? "Defensive" : "Default"; }
 
 // STNC v1: count, then (warrior index, stance) for every non-Default unit. Empty when nothing is set.
