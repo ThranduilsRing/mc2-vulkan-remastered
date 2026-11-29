@@ -1093,7 +1093,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         const auto inStock = [](std::string_view k) {
             const std::string path(k);
             long handle = -1;
-            return _access(path.c_str(), 4) == 0 || FastFileFind(path.c_str(), handle) != nullptr;
+            std::error_code ec;
+            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
         };
         for (auto it = g_modIndex.begin(); it != g_modIndex.end(); ) {
             const auto& [k, entry] = *it;
