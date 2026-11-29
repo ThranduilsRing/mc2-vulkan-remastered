@@ -26,6 +26,7 @@ struct RenderOptions {
     int vsync = 2; // 0 Off (tears), 1 On (FIFO), 2 Fast (MAILBOX, uncapped without tearing: the default)
     int backgroundMode = 0; // a window that is not visible (minimized/hidden/cloaked) skips presents; 0 keep running, 1 also pause the mission when unfocused
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
+    int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
@@ -141,6 +142,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("ValleyFog",                     &RenderOptions::valleyFog, 0, 2),
     detail::longOpt ("CameraView",                    &RenderOptions::cameraView, 0, 2),
     detail::boolOpt ("GroundAo",                      &RenderOptions::groundAo),
+    detail::longOpt ("CursorSize",                    &RenderOptions::cursorSize, 0, 3),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
