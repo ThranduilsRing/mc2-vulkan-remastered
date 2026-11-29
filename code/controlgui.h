@@ -474,6 +474,7 @@ class ControlGui
 
 		void updateVehicleTab( int mouseX, int mouseY, bool bLOS );
 		void renderVehicleTab();
+		static GUI_RECT rpExchangeRect( int slot );   // the MC2X/MCO RP exchange buttons under the RP readout
 		void RenderObjectives();
 		void renderResults();
 		void handleVehicleClick( int ID );

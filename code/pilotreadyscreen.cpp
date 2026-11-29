@@ -414,11 +414,93 @@ void PilotReadyScreen::render(int xOffset, int yOffset )
 	if ( pDragPilot )
 		dragIcon.render();
 
+	if ( !xOffset && !yOffset )
+		drawHirePanel();
 }
 
 
+// All hire UI is laid out on the page's 800x600 canvas and mapped to the screen with the canvas transform.
+void PilotReadyScreen::drawHirePanel()
+{
+	hireHits.clear();
+	const auto profile = LogisticsData::instance->economyProfile();
+	if ( !profile.pilotHiring || MPlayer )
+		return;
+	float sx = 1.f, sy = 1.f, ox = 0.f, oy = 0.f;
+	aObject::getCanvasTransform( sx, sy, ox, oy );
+	auto X = [&]( float v ) { return ox + v * sx; };
+	auto Y = [&]( float v ) { return oy + v * sy; };
+	auto fs = [&]( float v ) { return static_cast<int>( v * sy + 0.5f ); };
+	auto text = [&]( float x, float y, float w, float h, const std::string& s, unsigned color, float size, int align )
+	{ GuiRuntime::DrawUiText( X( x ), Y( y ), w * sx, h * sy, s.c_str(), color, fs( size ), align, "Agency Regular" ); };
+
+	LogisticsData& ld = *LogisticsData::instance;
+	const long salaries = ld.projectedSalaries(), maintenance = ld.projectedMaintenance();
+	const long balance = ld.getCBills() - salaries - maintenance;
+	text( 10, 44, 330, 16, std::format( "SALARIES {}   MAINTENANCE {}   PROJECTED BALANCE {}", salaries, maintenance, balance ),
+		balance < 0 ? 0xffd04040 : 0xff5C96C2, 13, 0 );
+
+	// open button
+	GuiRuntime::DrawUiRect( X( 552 ), Y( 60 ), 226 * sx, 20 * sy, hireOpen ? 0xff005392 : 0xff001a2e, true );
+	GuiRuntime::DrawUiRect( X( 552 ), Y( 60 ), 226 * sx, 20 * sy, 0xff005392, false );
+	text( 552, 62, 226, 20, "HIRE PILOTS", 0xffffffff, 16, 1 );
+	hireHits.push_back( { X( 552 ), Y( 60 ), 226 * sx, 20 * sy, nullptr, 1 } );
+	if ( !hireOpen )
+		return;
+
+	const auto list = ld.hirablePilots();
+	const float rowH = 24, panelX = 160, panelY = 90, panelW = 480;
+	const float panelH = 70 + rowH * static_cast<float>( std::max<size_t>( list.size(), 1 ) );
+	GuiRuntime::DrawUiRect( X( panelX ), Y( panelY ), panelW * sx, panelH * sy, 0xf0000c1a, true );
+	GuiRuntime::DrawUiRect( X( panelX ), Y( panelY ), panelW * sx, panelH * sy, 0xff005392, false );
+	text( panelX + 10, panelY + 6, panelW - 20, 22, "PILOTS FOR HIRE", 0xffffffff, 20, 0 );
+	text( panelX + 10, panelY + 6, panelW - 20, 22, std::format( "BALANCE {} C-BILLS", ld.getCBills() ), 0xff5C96C2, 16, 2 );
+	text( panelX + 10, panelY + 34, 200, 16, "NAME", 0xff5C96C2, 14, 0 );
+	text( panelX + 220, panelY + 34, 110, 16, "GUNNERY / PILOTING", 0xff5C96C2, 14, 1 );
+	text( panelX + 340, panelY + 34, 130, 16, "COST (C-BILLS)", 0xff5C96C2, 14, 2 );
+	if ( list.empty() )
+		text( panelX + 10, panelY + 60, panelW - 20, 20, "No pilots are waiting to be hired.", 0xff5C96C2, 16, 0 );
+	float y = panelY + 58;
+	for ( LogisticsPilot* p : list )
+	{
+		const long cost = ld.hireCostOf( *p );
+		const bool afford = cost <= ld.getCBills();
+		const unsigned color = afford ? 0xffffffff : 0xff6a7f8f;
+		GuiRuntime::DrawUiRect( X( panelX + 6 ), Y( y ), ( panelW - 12 ) * sx, ( rowH - 2 ) * sy, 0xff00203a, true );
+		text( panelX + 10, y + 2, 200, rowH, p->getName(), color, 16, 0 );
+		text( panelX + 220, y + 2, 110, rowH, std::format( "{:.0f} / {:.0f}", p->getGunnery(), p->getPiloting() ), color, 16, 1 );
+		text( panelX + 340, y + 2, 130, rowH, std::format( "{}", cost ), afford ? 0xff7fd0ff : 0xffd04040, 16, 2 );
+		hireHits.push_back( { X( panelX + 6 ), Y( y ), ( panelW - 12 ) * sx, ( rowH - 2 ) * sy, p, 0 } );
+		y += rowH;
+	}
+	text( panelX + 10, y + 8, panelW - 20, 16, "Click a pilot to hire. Click HIRE PILOTS again to close.", 0xff5C96C2, 13, 0 );
+}
+
+bool PilotReadyScreen::updateHirePanel()
+{
+	if ( hireHits.empty() || !userInput->isLeftClick() )
+		return false;
+	const float mx = static_cast<float>( userInput->getMouseX() ), my = static_cast<float>( userInput->getMouseY() );
+	for ( const HireHit& h : hireHits )
+	{
+		if ( mx < h.x || mx >= h.x + h.w || my < h.y || my >= h.y + h.h )
+			continue;
+		if ( h.kind == 1 )
+			hireOpen = !hireOpen;
+		else if ( h.kind == 0 && h.pilot && LogisticsData::instance->hirePilot( *h.pilot ) )
+		{
+			pilotListBox.AddItem( std::make_unique<LogisticsPilotListBoxItem>( h.pilot ).release() );
+			soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );
+		}
+		return true;
+	}
+	return false;
+}
+
 void PilotReadyScreen::update()
 {
+	if ( updateHirePanel() )
+		return;
 	if ( MPlayer )
 	{
 		if ( MPlayer->playersReadyToLoad() )
