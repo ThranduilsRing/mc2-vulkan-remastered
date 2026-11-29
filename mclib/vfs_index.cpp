@@ -154,13 +154,11 @@ size_t estimateBytes(const Index& ix)
 
 // "<name>.tga.ktx2" (also .png / .jpg) is the lossless pack of "<name>.tga": it is served at the original's key and rung.
 static std::atomic<LegacyKtx2Fn> g_legacyKtx2{nullptr};
-static std::string legacyLogicalKey(const std::string& k)
+static std::string legacyLogicalKey(std::string_view k)
 {
-	for (const char* legacy : {".tga.ktx2", ".png.ktx2", ".jpg.ktx2"}) {
-		const size_t n = strlen(legacy);
-		if (k.size() > n && k.compare(k.size() - n, n, legacy) == 0) return k.substr(0, k.size() - 5);
-	}
-	return k;
+	for (const std::string_view legacy : {".tga.ktx2", ".png.ktx2", ".jpg.ktx2"})
+		if (k.size() > legacy.size() && k.ends_with(legacy)) return std::string(k.substr(0, k.size() - 5));
+	return std::string(k);
 }
 
 void buildLocked()
@@ -325,16 +323,17 @@ void buildLocked()
 	// Packed overrides (tools/assets/pack_assets.py): paks/loose.mc2pak replaces the loose data/ tree and each active mod's
 	// mod.mc2pak replaces its loose data/. They keep the loose / mod rung of the chain, so precedence is unchanged.
 	{
-		auto modRank = [](const std::string& id) {
-			const auto pr = internal::modPriority().find(id.substr(0, id.rfind("#scratch")));
-			return pr == internal::modPriority().end() ? 0 : pr->second;
+		auto modRank = [](std::string_view id) {
+			const auto& priorities = internal::modPriority();
+			const auto pr = priorities.find(std::string(id.substr(0, id.rfind("#scratch"))));
+			return pr == priorities.end() ? 0 : std::get<1>(*pr);
 		};
-		auto mountPack = [&](const std::string& file, Provider prov, const std::string& mount) {
+		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount) {
 			std::error_code ec;
 			if (!std::filesystem::is_regular_file(file, ec)) return;
-			auto pak = std::make_shared<PakZip>(file);
+			auto pak = std::make_shared<PakZip>(file.string());
 			if (!pak->valid()) {
-				mc2::fmt::print_out("[PAK] rejected {}: not a valid pack\n", mc2::fmt::safe(file.c_str()));
+				mc2::fmt::print_out("[PAK] rejected {}: not a valid pack\n", mc2::fmt::safe(file.string().c_str()));
 				return;
 			}
 			size_t count = 0;
@@ -349,18 +348,18 @@ void buildLocked()
 					                            : (pos->provider > Provider::Mod || (pos->provider == Provider::Mod && modRank(pos->mountName) > modRank(mount))))
 						break;
 				}
-				Entry e; e.key = logical; e.provider = prov; e.mountName = mount;
+				Entry e; e.key = logical; e.provider = prov; e.mountName = std::string(mount);
 				if (logical != k) e.packKey = k;
 				e.name = logical.substr(logical.find_last_of('/') + 1); e.pak = pak;
 				chain.insert(pos, std::move(e)); ++count;
 			}
 			++mounts;
-			mc2::fmt::print_out("[VFS] mount pack name={} files={}\n", mc2::fmt::safe(file.c_str()), count);
+			mc2::fmt::print_out("[VFS] mount pack name={} files={}\n", mc2::fmt::safe(file.string().c_str()), count);
 		};
 		mountPack("paks/loose.mc2pak", Provider::Loose, "loose");
 		if (!internal::modsAbsRoot().empty())
-			for (const auto& idPriority : internal::modPriority())
-				if (idPriority.first.find('#') == std::string::npos) mountPack(internal::modsAbsRoot() + idPriority.first + "/mod.mc2pak", Provider::Mod, idPriority.first);
+			for (const auto& [modId, priority] : internal::modPriority())
+				if (modId.find('#') == std::string::npos) mountPack(std::filesystem::path(internal::modsAbsRoot()) / modId / "mod.mc2pak", Provider::Mod, modId);
 		for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
 			chain[i].source.authorityRank = static_cast<unsigned>(i);
 			chain[i].shadowed = static_cast<unsigned>(chain.size() - i - 1);

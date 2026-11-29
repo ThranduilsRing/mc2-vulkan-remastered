@@ -385,10 +385,10 @@ TEST_CASE("ktx2: a Zstd-supercompressed RGBA8 chain decodes to exactly its sourc
     CHECK_FALSE(parse(lying.data(), lying.size()).image);
 }
 
-// Real packed textures against their source pixels: MC2_PACK_ROUNDTRIP=<dir of N.ktx2 + N.raw>, written by
+// Real packed textures against their source pixels: PACK_ROUNDTRIP_DIR=<dir of N.ktx2 + N.raw>, written by
 // `pack_assets.py rt-dump` (the raw file is the source's RGBA8 mip chain, level 0 first). Skipped when the variable is unset.
-TEST_CASE("ktx2: packed textures decode to their source pixels (MC2_PACK_ROUNDTRIP)") {
-    const char* dir = std::getenv("MC2_PACK_ROUNDTRIP");
+TEST_CASE("ktx2: packed textures decode to their source pixels (PACK_ROUNDTRIP_DIR)") {
+    const char* dir = std::getenv("PACK_ROUNDTRIP_DIR");
     if (!dir) return;
     size_t checked = 0;
     for (const auto& e : std::filesystem::directory_iterator(dir)) {
