@@ -43,6 +43,8 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         if (!json.is_object()) continue;
         const auto type = json.value("type", std::string{});
         if (type == "campaign" || !json.value("campaign", std::string{}).empty()) continue;
+        // Per-campaign extras (mc2x-compat/mco-compat over compat-core) mount with their campaign, never as a pick.
+        if (json.value("hidden", false)) continue;
         // Texture/model/effect-only packs belong to graphics. Bundled art stays automatic.
         if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit" || type == "textures" || type == "texture") continue;
         std::set<std::string> visited;
