@@ -17,7 +17,7 @@ void campaignMod(const fs::path& root, const std::string& id, const std::string&
 }
 }
 
-// Trigger: GuiRuntime/PlayerSettings.h, GuiRuntime/PlayerFrontEnd.h, code/logisticsdialog.cpp campaign list, code/mainmenu.cpp relaunch.
+// Trigger: GuiRuntime/PlayerSettings.h, GuiRuntime/PlayerFrontEnd.h, code/logisticsdialog.cpp campaign list, code/mainmenu.cpp layer switch.
 TEST_CASE("campaign menu/lists stock and every installed mod campaign, tagged with its mod") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_campaign_menu_fixture" / "mods";
@@ -92,23 +92,25 @@ TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     for (const char* value : {"", "alpha", "mco-compat,mc2-vehicle-kit"})
         CHECK(loadModField(saveModField(value)) == value);
     CHECK(saveModField("") == "-");
-    // ... and only a recorded save made under other layers relaunches; an old save with no record loads as before.
-    CHECK(saveNeedsRelaunch(true, "alpha", "", "", ""));
-    CHECK(saveNeedsRelaunch(true, "", "", "alpha", ""));
-    CHECK(saveNeedsRelaunch(true, "alpha", "mco-compat", "alpha", ""));
-    CHECK_FALSE(saveNeedsRelaunch(true, "alpha", "mco-compat", "alpha", "mco-compat"));
-    CHECK_FALSE(saveNeedsRelaunch(true, "", "", "", ""));
-    CHECK_FALSE(saveNeedsRelaunch(false, "alpha", "", "", ""));
 }
 
-TEST_CASE("campaign menu/a relaunched child keeps the parent's priority class") {
+TEST_CASE("campaign menu/a layer switch applies the mounted layers' mod.json settings, the campaign mod last") {
     using namespace PlayerFrontEnd;
-    CHECK(relaunchPriorityClass(0x20, 0x20) == 0x20);   // player parent NORMAL -> NORMAL
-    CHECK(relaunchPriorityClass(0x4000, 0x20) == 0x4000);   // below-normal harness parent stays below normal
-    CHECK(relaunchPriorityClass(0, 0x20) == 0x20);   // unknown -> NORMAL
+    const fs::path root = fs::temp_directory_path() / "mc2_layer_env_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "addon" / "mod.json", "{\"env\":{\"MC2_A\":\"addon\",\"MC2_B\":\"addon\",\"OTHER\":\"x\",\"MC2_N\":1}}");
+    put(root / "camp" / "mod.json", "{\"env\":{\"MC2_B\":\"camp\"}}");
+    put(root / "plain" / "mod.json", "{\"id\":\"plain\"}");
+    using Env = std::vector<std::pair<std::string, std::string>>;
+    const std::string a = std::string("MC2") + "_A", b = std::string("MC2") + "_B";
+    CHECK(layerEnv(root, "camp", "addon;plain,addon") == Env{{a, "addon"}, {b, "camp"}});   // non-MC2_ and non-string skipped
+    CHECK(layerEnv(root, "", "addon") == Env{{a, "addon"}, {b, "addon"}});
+    CHECK(layerEnv(root, "missing", "").empty());   // a layer with no manifest sets nothing
+    CHECK(layerEnv(root, "", "").empty());          // stock
+    fs::remove_all(root.parent_path());
 }
 
-TEST_CASE("campaign menu/a pre-layer-key save relaunches into its migrated packs only when they differ") {
+TEST_CASE("campaign menu/a pre-layer-key save loads under its migrated packs") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_save_relaunch_fixture" / "mods";
     fs::remove_all(root.parent_path());
@@ -123,8 +125,6 @@ TEST_CASE("campaign menu/a pre-layer-key save relaunches into its migrated packs
     CHECK(layers == "magic-gamesys-tweaks");
     const auto mod = saveLoadMod(false, "", "alpha");
     CHECK(mod == "alpha");
-    CHECK(saveNeedsRelaunch(true, mod, layers, "alpha", ""));             // mounted without those packs: relaunch
-    CHECK_FALSE(saveNeedsRelaunch(true, mod, layers, "alpha", layers));   // already mounted: no relaunch
     // A recorded save names its own mod ("-" = none).
     CHECK(saveLoadMod(true, "-", "alpha").empty());
     CHECK(saveLoadMod(true, "beta", "alpha") == "beta");

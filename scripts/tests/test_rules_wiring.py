@@ -122,21 +122,6 @@ def test_resumed_rules_binds_background_before_dialog_and_skips_intro_overlay():
     assert "if (!bRulesDlg) intro.render();" in menu
 
 
-def test_launch_resumes_once_without_reopening_rules_and_preserves_harness_guard():
-    front = _text("GuiRuntime/PlayerFrontEnd.cpp")
-    prepare = front.split("bool prepareCampaignRules", 1)[1].split("bool relaunchForSave", 1)[0]
-    assert 'if (deps == activeModDeps()) return true;' in prepare
-    assert prepare.index('get<"MC2_LAUNCHER_ENV_JSON">()') < prepare.index('commitRelaunch(')
-    assert '"launch", fit' in prepare
-    assert 'if (!start.empty()) cfg = setCfgValue(std::move(cfg), kStartKey, "");' in front   # the one-shot start runs once
-    assert 'else if (kind == "launch") pendingLaunch = value;' in front
-    assert 'std::exchange(pendingLaunch, {})' in front
-    resumed = _text("code/mainmenu.cpp").split('const auto launchedCampaign', 1)[1].split('const auto pickedCampaign', 1)[0]
-    assert 'startNewCampaign(launchedCampaign.c_str())' in resumed
-    assert 'setRules(prefs.gameRules)' in resumed
-    assert 'beginCampaignRules' not in resumed
-
-
 def test_shared_launch_and_separate_defaults():
     dialog = _text("code/gamerulesdialog.cpp")
     assert 'modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false)' in dialog

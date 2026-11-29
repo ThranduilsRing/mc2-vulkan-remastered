@@ -45,6 +45,10 @@ class MissionBegin
 
 		void begin();
 		void end();
+		// A mod-layer switch at the main menu: drop the logistics screens before the catalog reloads, build them from the new layers after
+		// (the grid as begin() leaves it at start-up: mission selection begun).
+		void dropScreens();
+		void restoreScreens();
 		// The tutorial brain lives on the ABL pools: whoever closes ABL first frees it (BUGS row 76).
 		void adoptLogisticsBrain(std::unique_ptr<ABLModule> brain) { logisticsBrain = std::move(brain); }
 		void releaseLogisticsBrain() { logisticsBrain.reset(); }
@@ -118,6 +122,7 @@ class MissionBegin
 		bool						animJustBegun;
 
 		void						setUpMultiplayerLogisticsScreens();
+		void						buildScreens();
 
 		//-----------------------------------------------
 		// Tutorial Data

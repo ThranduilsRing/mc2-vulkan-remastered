@@ -75,7 +75,11 @@ class Logistics
 		void render (void);
 
 		void setResultsHostLeftDlg( mc2::czstring pName );
-		
+		// A mod-layer switch at the main menu (code/mainmenu.cpp): every front-end screen that points into the logistics catalog goes
+		// before the catalog reloads from the new layers and is built again after it.
+		void dropScreensForModLayers (void);
+		void buildScreensForModLayers (void);
+
 		void setLogisticsState (long state)
 		{
 			prevState = logisticsState;

@@ -47,6 +47,12 @@ extern CPrefs prefs;
 #include "file.h"
 #include "Gates/gate_name.h"
 #include "../GameOS/gameos/MC2Strings.h"
+#include "logistics.h"
+#include "mission.h"
+#include "model_override_registry.h"
+#include "anim_override_registry.h"
+#include "fx_def_registry.h"
+#include "texture_assets.h"
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
@@ -58,23 +64,44 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
     if (inserted && mc2_diag::tagRequested("COOP_UI"))
         std::fprintf(stderr, "[COOP_UI] %.*s %.3f %.3f\n", static_cast<int>(name.size()), name.data(), (left + right) * 400 / width, (top + bottom) * 300 / height);
 }
-// Every installed pack is playable from Solo Missions in this session (owner 11-28): the picked pack mission plays with the pack
-// layered over the session's mods (its mod.json deps join through the mount), and a stock pick restores the session's layers.
-void mountSoloPack(std::string_view pack) {
-    static const std::string sessionMod = PlayerFrontEnd::activeModId(), sessionDeps = PlayerFrontEnd::activeModDeps();
-    static std::string mounted = sessionMod;
-    const std::string want = pack.empty() ? sessionMod : std::string(pack);
-    if (want == mounted) return;
-    std::string deps = sessionDeps;
-    if (want != sessionMod && !sessionMod.empty()) deps = sessionDeps.empty() ? sessionMod : sessionMod + "," + sessionDeps;
-    _putenv_s(mc2::gate::name<"MC2_ACTIVE_MOD">(), want.c_str());
-    _putenv_s(mc2::gate::name<"MC2_MOD_DEPS">(), deps.c_str());
-    mc2::gate::invalidateAll();
+// Every installed campaign, pack and save plays in this session (owner 11-28: no relaunch). Mounting other layers rebuilds what was
+// read from the old ones and kept: the VFS index, the string catalog, the model/anim/effect override registries, the appearance types,
+// cached textures, the logistics catalog and every front-end screen pointing into it. Object types, compbas, gamesys, ABL brains and
+// terrain load per mission. Not rebuilt: sound banks and fonts, and the gates the game reads once into statics.
+bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mechlopedia) {
+    if (layers == PlayerFrontEnd::ModLayers{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}) return false;
+    if (logistics) logistics->dropScreensForModLayers();
+    std::unique_ptr<Mechlopedia>(std::exchange(mechlopedia, nullptr)).reset();
+    PlayerFrontEnd::mountLayers(layers);
     InitModSearchPaths("./mods/");
-    MC2Strings::LoadModFits();
-    mounted = want;
-    if (mc2_diag::tagRequested("CAMPAIGN_PICKER"))
-        std::printf("[CAMPAIGN_PICKER] solo mounted mod=%s deps=%s\n", want.c_str(), deps.c_str());
+    MC2Strings::ReloadForModLayers();
+    ModelOverrideRegistry::reloadForModLayers();
+    AnimOverrideRegistry::reloadForModLayers();
+    mc2fxdefs::EffectDefRegistry::reloadForModLayers();
+    Mission::reloadAppearanceTypes();
+    mc2::textures::flushSources(false);
+    if (LogisticsData::instance) LogisticsData::instance->reloadForModLayers();
+    if (logistics) logistics->buildScreensForModLayers();
+    MC2_LOG(Io, Info, "mod layers switched in session: mod={} deps={}", layers.mod, layers.deps);
+    return true;
+}
+// Solo Missions: a pack's mission plays with the pack layered over the session's mods (its mod.json deps join through the mount); a
+// stock row plays on the session's layers.
+PlayerFrontEnd::ModLayers soloLayers(std::string_view pack) {
+    const auto session = PlayerFrontEnd::sessionLayers();
+    if (pack.empty() || pack == session.mod) return session;
+    if (session.mod.empty()) return {std::string(pack), session.deps};
+    return {std::string(pack), session.deps.empty() ? session.mod : session.mod + "," + session.deps};
+}
+// A Game List row of other layers ("<mod>::<fit>") mounts them in this session and becomes its campaign FIT; false = an unusable key.
+bool mountCampaign(std::string& campaignFile, Mechlopedia*& mechlopedia) {
+    if (!PlayerFrontEnd::isCrossModKey(campaignFile)) return true;
+    PlayerFrontEnd::ModLayers layers;
+    std::string fit;
+    if (!PlayerFrontEnd::campaignLayers(campaignFile, layers, fit)) return false;
+    switchModLayers(layers, mechlopedia);
+    campaignFile = std::move(fit);
+    return true;
 }
 void coopProofItem(std::string_view name) {
     const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -272,7 +299,6 @@ int MainMenu::init( FitIniFile& file )
 
 void MainMenu::begin()
 {
-	mountSoloPack( {} );	// back from a pack's solo mission: campaigns, loads and stock missions run on the session's layers
 	status = RUNNING;
 	promptToQuit = 0;
 	beginAnim.begin();
@@ -350,16 +376,16 @@ void MainMenu::setDrawBackground( bool bNewDrawBackground )
 	}
 }
 
-// A campaign save made under other mod layers than the mounted ones: save the choice and relaunch into them (true = relaunching).
-static bool saveNeedsOtherMod( FitIniFile& file, mc2::czstring saveFile )
+// The mod layers a campaign save was made under (mounted in this session before it loads).
+static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
 {
 	char mod[256] = {}, deps[1024] = {};
 	const bool recorded = file.seekBlock( "General" ) == NO_ERR && file.readIdString( "ActiveMod", mod, sizeof(mod) - 1 ) == NO_ERR &&
 		file.readIdString( "ModDeps", deps, sizeof(deps) - 1 ) == NO_ERR;
 	// An older save names its packs only through the legacy rules migration (no Mods key): load it under the layers those rules need.
 	const auto rules = mc2::rules::readFit( file, mc2::rules::legacyCampaignMods );
-	const std::string layers = mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) );
-	return PlayerFrontEnd::relaunchForSave( true, PlayerFrontEnd::saveLoadMod( recorded, mod, PlayerFrontEnd::activeModId() ), layers, saveFile );
+	return { PlayerFrontEnd::saveLoadMod( recorded, mod, PlayerFrontEnd::activeModId() ),
+		mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) ) };
 }
 
 // A campaign that cannot start or load: tell the player with the existing one-button dialog (the host-left dialog slot) instead of silently doing nothing.
@@ -378,7 +404,7 @@ bool MainMenu::beginCampaignRules( std::string_view campaignFile )
 	if ( MPlayer || mc2::net::active() || !GameRulesDialog::init() )
 		return false;
 	rulesCampaign = campaignFile;
-	introOver = true; // a relaunched campaign may open Rules before the splash animation finishes
+	introOver = true; // a boot-started campaign may open Rules before the splash animation finishes
 	// Rules returns before the normal menu update: bind its background art before the first render.
 	background.update();
 	bLoadCampaign = false;
@@ -409,20 +435,16 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 				if ( LogisticsSaveDialog::instance()->isDone() )
 				{
 					// a missing campaign file is logged by startNewCampaign; stay on the menu instead of RESTART
-					if ( PlayerFrontEnd::isCrossModKey( LogisticsSaveDialog::instance()->getFileName() ) )
+					std::string campaignFile = LogisticsSaveDialog::instance()->getFileName();
+					if ( !mountCampaign( campaignFile, mechlopedia ) )
 					{
-						// A campaign of another mod: the choice is saved and the game relaunches into that mod, which starts it.
-						if ( !PlayerFrontEnd::relaunchForCampaign( LogisticsSaveDialog::instance()->getFileName() ) )
-						{
-							endAnim.end();
-							beginAnim.begin();
-							bLoadCampaign = false;
-							showCampaignRefusal( bHostLeftDlg, "This campaign needs another mod and the choice could not be saved." );
-						}
+						endAnim.end();
+						beginAnim.begin();
+						showCampaignRefusal( bHostLeftDlg, "This campaign's mod is not installed." );
 					}
-					else if ( beginCampaignRules( LogisticsSaveDialog::instance()->getFileName() ) )
+					else if ( beginCampaignRules( campaignFile ) )
 						;	// the Game Rules dialog takes over; ACCEPT starts the campaign
-					else if ( LogisticsData::instance->startNewCampaign( LogisticsSaveDialog::instance()->getFileName().c_str()) )
+					else if ( LogisticsData::instance->startNewCampaign( campaignFile.c_str()) )
 						status = RESTART;
 					else
 					{
@@ -595,28 +617,6 @@ void MainMenu::update()
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
 	}
     if (!introMovie) mc2::prewarm::pumpMain(4.0, mc2::prewarm::Screen::MainMenu, !bDrawBackground);
-    const auto pickedLoad = PlayerFrontEnd::takeSaveLoad();
-    if (!pickedLoad.empty() && LogisticsData::instance) {
-        // The game relaunched into the mod layers a campaign save was made under: load it now.
-        skipIntro();
-        FitIniFile saveFile;
-        if (NO_ERR == saveFile.open(pickedLoad.c_str(), READ, 50, true) && LogisticsData::instance->load(saveFile)) {
-            saveFile.close();
-            status = RESTART;
-        } else
-            showCampaignRefusal( bHostLeftDlg, "This saved game could not be loaded: its campaign file is missing or damaged." );
-        return;
-    }
-    const auto launchedCampaign = PlayerFrontEnd::takeCampaignLaunch();
-    if (!launchedCampaign.empty() && LogisticsData::instance) {
-        skipIntro();
-        if (LogisticsData::instance->startNewCampaign(launchedCampaign.c_str())) {
-            LogisticsData::instance->setRules(prefs.gameRules);
-            status = endResult = RESTART;
-        } else
-            showCampaignRefusal(bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged.");
-        return;
-    }
     const auto pickedCampaign = PlayerFrontEnd::takeCampaignStart();
     if (!pickedCampaign.empty() && LogisticsData::instance) {
         skipIntro();
@@ -801,7 +801,7 @@ void MainMenu::update()
 				mc2::rules::GameRules chosen = dlg->rules();
 				prefs.gameRules = chosen;	// remembered as the next new campaign's starting point
 				(void)prefs.save();
-				if ( !PlayerFrontEnd::prepareCampaignRules( chosen, rulesCampaign ) ) return;
+				switchModLayers( PlayerFrontEnd::rulesLayers( chosen ), mechlopedia );	// the MODS rows' add-ons, mounted in this session
 				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str() ) )
 				{
 					LogisticsData::instance->setRules( chosen );
@@ -864,19 +864,16 @@ void MainMenu::update()
 			}
 			else if ( bLoadCampaign )
 			{
-				if ( PlayerFrontEnd::isCrossModKey( LogisticsSaveDialog::instance()->getFileName() ) )
+				std::string campaignFile = LogisticsSaveDialog::instance()->getFileName();
+				if ( !mountCampaign( campaignFile, mechlopedia ) )
 				{
-					// A campaign of another mod: the choice is saved and the game relaunches into that mod, which starts it.
-					if ( !PlayerFrontEnd::relaunchForCampaign( LogisticsSaveDialog::instance()->getFileName() ) )
-					{
-						endAnim.end();
-						beginAnim.begin();
-						showCampaignRefusal( bHostLeftDlg, "This campaign needs another mod and the choice could not be saved." );
-					}
+					endAnim.end();
+					beginAnim.begin();
+					showCampaignRefusal( bHostLeftDlg, "This campaign's mod is not installed." );
 				}
-				else if ( beginCampaignRules( LogisticsSaveDialog::instance()->getFileName() ) )
+				else if ( beginCampaignRules( campaignFile ) )
 					;	// the Game Rules dialog takes over; ACCEPT starts the campaign
-				else if ( LogisticsData::instance->startNewCampaign( LogisticsSaveDialog::instance()->getFileName().c_str()) )
+				else if ( LogisticsData::instance->startNewCampaign( campaignFile.c_str()) )
 					status = endResult = RESTART;
 				else
 				{
@@ -902,14 +899,8 @@ void MainMenu::update()
 					LogisticsSaveDialog::instance()->end();
 					bSave = bLoad = 0;
 				}
-				else if ( saveNeedsOtherMod( file, name ) )
-				{
-					// Saved under another mod layer: relaunch into it, which loads the save. The old game exits.
-					LogisticsSaveDialog::instance()->end();
-					bSave = bLoad = 0;
-					file.close();
-				}
-				else if ( !LogisticsData::instance->load( file ) )
+				// A save made under other mod layers loads after they are mounted in this session.
+				else if ( ( switchModLayers( saveLayers( file ), mechlopedia ), !LogisticsData::instance->load( file ) ) )
 				{
 					// the save could not be loaded (logged by load; a campaign-file failure changes no state): stay on the menu
 					endAnim.end();
@@ -962,7 +953,7 @@ void MainMenu::update()
 				{
 					std::string pack, stem;
 					const bool packMission = PlayerFrontEnd::splitPackMission( pName, pack, stem );
-					mountSoloPack( pack );	// a stock row restores the session's layers
+					switchModLayers( soloLayers( pack ), mechlopedia );	// a stock row plays on the session's layers
 					LogisticsData::instance->setSingleMission( packMission ? stem.c_str() : pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules
 					status = SKIPONENEXT;

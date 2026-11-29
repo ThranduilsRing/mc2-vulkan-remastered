@@ -108,6 +108,8 @@ namespace MC2Strings
     // Call this from mechcmd2.cpp after InitModSearchPaths() has populated the
     // mod index — MC2Strings::Load() may have fired first with an empty index.
     void LoadModFits();
+    // A mod-layer switch in this session (after InitModSearchPaths): the catalog rebuilt from stock plus the new layers' text.
+    void ReloadForModLayers();
 
     const char* Get(mc2::czstring key);
 

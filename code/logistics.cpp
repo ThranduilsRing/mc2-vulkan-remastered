@@ -58,6 +58,20 @@ void Logistics::destroy (void)
 }	
 		
 //----------------------------------------------------------------------------------
+void Logistics::dropScreensForModLayers (void)
+{
+	missionResults.reset();	// built again by the next mission's results
+	if (missionBegin)
+		missionBegin->dropScreens();
+}
+
+void Logistics::buildScreensForModLayers (void)
+{
+	if (missionBegin)
+		missionBegin->restoreScreens();
+}
+
+//----------------------------------------------------------------------------------
 void Logistics::releaseAblModules (void)
 {
 	if (missionBegin)

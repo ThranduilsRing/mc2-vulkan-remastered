@@ -55,9 +55,11 @@ struct Pack {
     bool enabled = false;
 };
 std::vector<Pack> packs;
-std::string campaign, base, texture, pendingStart, pendingLaunch, pendingLoad, error;
-bool restart = false;
+std::string campaign, base, texture, pendingStart, error;
 std::map<std::string, std::optional<std::string>> inheritedEnv;
+std::optional<ModLayers> session;
+// The mod.json settings the mounted layers set, with the value each key had before (restored by the next layer switch).
+std::map<std::string, std::optional<std::string>> layerEnvPrior;
 
 struct ImportLaunchResult {
 #ifdef _WIN32
@@ -184,6 +186,16 @@ void setEnv(std::string_view key, std::string_view value) {
     if (value.empty()) unsetenv(std::string(key).c_str());
     else setenv(std::string(key).c_str(), std::string(value).c_str(), 1);
 #endif
+}
+// The mounted layers' mod.json "env" settings; a key the player's shell set before start-up keeps the shell's value.
+void applyLayerEnv() {
+    for (const auto& [key, value] : layerEnv("mods", activeModId(), activeModDeps())) {
+        if (const auto inherited = inheritedEnv.find(key); inherited != inheritedEnv.end()) {
+            if (const auto& [name, saved] = *inherited; saved) continue;
+        } else if (env(key)) continue;
+        layerEnvPrior.try_emplace(key, env(key));
+        setEnv(key, value);
+    }
 }
 Json readJson(const fs::path& path) {
 #ifdef _WIN32
@@ -327,8 +339,8 @@ void loadSettings() {
     auto cfg = mc2::options::cfg::readTextFile(path.c_str());
     const auto original = cfg;
     if (!mc2::options::cfg::get(cfg, kActiveModKey)) migrateLauncherFile(cfg);
-    const auto start = cfgValue(cfg, kStartKey);
-    if (!start.empty()) cfg = setCfgValue(std::move(cfg), kStartKey, "");
+    // A one-shot start an older build's mod relaunch left behind: content switches in-session now, so it is only cleared.
+    if (!cfgValue(cfg, kStartKey).empty()) cfg = setCfgValue(std::move(cfg), kStartKey, "");
     if (cfg != original && !writeCfg(path, cfg)) error = "Could not update options.cfg.";
     if (!env(mc2::gate::name<"MC2_ACTIVE_MOD">())) {
         setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), cfgValue(cfg, kActiveModKey));
@@ -338,46 +350,32 @@ void loadSettings() {
     for (const auto& [key, value] : {std::pair{mc2::gate::name<"MC2_UNIT_PROFILE_DATA">(), generated ? "1" : ""},
          {mc2::gate::name<"MC2_UNIT_DEFINITION_SOURCE">(), generated ? "generated" : ""}, {mc2::gate::name<"MC2_EQUIPMENT_DEFINITION_SOURCE">(), generated ? "generated" : ""}})
         if (!env(key)) setEnv(key, value);
-    // Apply packs in VFS precedence order; only original shell overrides survive.
-    std::vector<std::string> activePacks;
-    const auto deps = activeModDeps();
-    for (std::size_t first = 0; first < deps.size();) {
-        const auto end = deps.find_first_of(",;", first);
-        const auto id = deps.substr(first, end - first);
-        if (std::find(activePacks.begin(), activePacks.end(), id) == activePacks.end()) activePacks.push_back(id);
-        if (end == std::string::npos) break;
-        first = end + 1;
-    }
-    activePacks.push_back(activeModId());
-    for (const auto& id : activePacks) {
-        if (id.empty() || (id != activePacks.back() && !contains(deps, id))) continue;
-        const auto json = readJson(fs::path("mods") / id / "mod.json");
-        if (!json.contains("env") || !json["env"].is_object()) continue;
-        for (const auto& [key, value] : json["env"].items()) {
-            bool shellOverride = env(key).has_value();
-            if (const auto inherited = inheritedEnv.find(key); inherited != inheritedEnv.end()) {
-                const auto& [name, saved] = *inherited;
-                shellOverride = saved.has_value();
-            }
-            if (key.starts_with("MC2_") && value.is_string() && !shellOverride) setEnv(key, value.get<std::string>());
-        }
-    }
-    // The one-shot start a relaunch asked for: "<kind>:<value>".
-    const auto colon = start.find(':');
-    const auto kind = start.substr(0, colon), value = colon == std::string::npos ? std::string() : start.substr(colon + 1);
-    if (kind == "campaign") pendingStart = value;
-    else if (kind == "launch") pendingLaunch = value;
-    else if (kind == "load") pendingLoad = value;
+    applyLayerEnv();
     mc2::gate::invalidateAll();
 }
 
 void requestCampaignStart(std::string fit) { pendingStart = std::move(fit); }
 std::string takeCampaignStart() { return std::exchange(pendingStart, {}); }
-std::string takeCampaignLaunch() { return std::exchange(pendingLaunch, {}); }
-std::string takeSaveLoad() { return std::exchange(pendingLoad, {}); }
 
 std::string activeModId() { return env(mc2::gate::name<"MC2_ACTIVE_MOD">()).value_or(""); }
 std::string activeModDeps() { return env(mc2::gate::name<"MC2_MOD_DEPS">()).value_or(""); }
+
+ModLayers sessionLayers() {
+    if (!session) session = ModLayers{activeModId(), activeModDeps()};
+    return *session;
+}
+
+bool mountLayers(const ModLayers& layers) {
+    (void)sessionLayers();   // the layers the session started with, before the first switch replaces them
+    if (layers.mod == activeModId() && layers.deps == activeModDeps()) return false;
+    // The previous layers' mod.json settings go back to what they were before those layers set them.
+    for (const auto& [key, prior] : std::exchange(layerEnvPrior, {})) setEnv(key, prior.value_or(""));
+    setEnv(mc2::gate::name<"MC2_ACTIVE_MOD">(), layers.mod);
+    setEnv(mc2::gate::name<"MC2_MOD_DEPS">(), layers.deps);
+    applyLayerEnv();
+    mc2::gate::invalidateAll();
+    return true;
+}
 
 std::vector<CampaignMenuEntry> otherModCampaigns() {
     // Rescanned on every menu open (cheap: a few small FITs); import sources stay hidden while the importer reports them.
@@ -394,28 +392,15 @@ std::vector<CampaignMenuEntry> packMissions() {
     return result;
 }
 
-// Record the content choice in options.cfg and relaunch; the child mounts it before the menu and runs the one-shot start.
-static bool commitRelaunch(std::string_view mod, std::string_view deps, std::string_view startKind, std::string_view startValue) {
-    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return false; // the child would never read the choice and would relaunch again
-    if (!saveContentSettings || !saveContentSettings({{kActiveModKey, std::string(mod)}, {kModDepsKey, std::string(deps)},
-                                                      {kStartKey, std::string(startKind) + ":" + std::string(startValue)}})) return false;
-    // The saved choice supersedes a startup mod override.
-    inheritedEnv[mc2::gate::name<"MC2_ACTIVE_MOD">()] = std::nullopt;
-    inheritedEnv[mc2::gate::name<"MC2_MOD_DEPS">()] = std::nullopt;
-    restart = true;
-    if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[CAMPAIGN_PICKER] relaunch mod=%s deps=%s %s=%s\n", std::string(mod).c_str(), std::string(deps).c_str(),
-                std::string(startKind).c_str(), std::string(startValue).c_str());
-    gos_TerminateApplication();
-    return true;
-}
-
-bool relaunchForCampaign(std::string_view key) {
-    std::string mod, fit;
+bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {
+    std::string mod;
     if (!splitCampaignKey(key, mod, fit)) return false;
+    // The mounted texture pack and add-ons stay; the campaign's compatibility base replaces the mounted one.
     scan();
     campaign = mod;
     autoBase();
-    return commitRelaunch(mod, dependencies(), "campaign", fit);
+    layers = {mod, dependencies()};
+    return true;
 }
 
 std::string activeBase() {
@@ -423,21 +408,10 @@ std::string activeBase() {
     return base;
 }
 
-bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit) {
+ModLayers rulesLayers(const mc2::rules::GameRules& rules) {
     // A campaign's own MC2X/MCO base is not a stock-campaign pick: it stays mounted and replaces any other compat base.
-    const auto deps = mc2::mods::withCampaignBase(mc2::mods::dependencies(activeModDeps(), rules.mods, mc2::mods::catalogue("mods")),
-                                                  activeModId().empty() ? std::string{} : activeBase());
-    if (deps == activeModDeps()) return true;
-    // Without the saved content (harness runs) the child cannot mount other layers and would relaunch forever: start on the mounted
-    // ones, with no pack selection so the campaign's saves name the layers it really runs under.
-    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) { rules.mods.clear(); return true; }
-    commitRelaunch(activeModId(), deps, "launch", fit);
-    return false; // also refuse starting with stale layers when saving/relaunching failed
-}
-
-bool relaunchForSave(bool recorded, std::string_view savedMod, std::string_view savedDeps, std::string_view saveFile) {
-    if (!saveNeedsRelaunch(recorded, savedMod, savedDeps, activeModId(), activeModDeps())) return false;
-    return commitRelaunch(savedMod, savedDeps, "load", saveFile);
+    return {activeModId(), mc2::mods::withCampaignBase(mc2::mods::dependencies(activeModDeps(), rules.mods, mc2::mods::catalogue("mods")),
+                                                       activeModId().empty() ? std::string{} : activeBase())};
 }
 
 static void drawCommunityCredits() {
@@ -605,40 +579,5 @@ void drawOptions() {
         else error = "Could not save options.cfg.";
     }
     if (!error.empty()) ImGui::TextWrapped("%s", error.c_str());
-}
-
-int restartIfRequested(int argc, char** argv) {
-    if (!restart) return 0;
-    // A child must reload saved choices, not mistake our injected values for shell overrides.
-    const auto original = std::move(inheritedEnv);
-    for (const auto& [key, value] : original) setEnv(key, value.value_or(""));
-#ifdef _WIN32
-    STARTUPINFOA si{}; si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    std::string command = GetCommandLineA();
-    // A player's relaunch keeps the parent's priority (NORMAL); a harness parent started below normal stays below normal.
-    const DWORD priority = relaunchPriorityClass(GetPriorityClass(GetCurrentProcess()), NORMAL_PRIORITY_CLASS);
-    // A harness reading this process's stdout/stderr pipe keeps reading the child: pass the standard handles on (a player's launch has none).
-    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE), err = GetStdHandle(STD_ERROR_HANDLE);
-    const bool pipes = out && out != INVALID_HANDLE_VALUE && GetFileType(out) == FILE_TYPE_PIPE;
-    if (pipes) {
-        SetHandleInformation(out, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        if (err && err != INVALID_HANDLE_VALUE) SetHandleInformation(err, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        si.dwFlags |= STARTF_USESTDHANDLES;
-        si.hStdOutput = out;
-        si.hStdError = err && err != INVALID_HANDLE_VALUE ? err : out;
-        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    }
-    input::scriptCheckpointForRelaunch();   // a scripted child continues the input script where this process stopped
-    if (!CreateProcessA(nullptr, command.data(), nullptr, nullptr, pipes ? TRUE : FALSE, priority, nullptr, nullptr, &si, &pi)) return 1;
-    if (mc2_diag::tagRequested("CAMPAIGN_PICKER")) std::printf("[CAMPAIGN_PICKER] relaunch child pid=%lu priority_class=0x%lx\n", static_cast<unsigned long>(pi.dwProcessId), static_cast<unsigned long>(priority));
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-#else
-    (void)argc;
-    execv("/proc/self/exe", argv);
-    return 1;
-#endif
-    return 0;
 }
 }

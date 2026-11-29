@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include "Gates/gate.h"
@@ -156,6 +157,12 @@ const AnimOverrideRecord* AnimOverrideRegistry::resolve(
     return nullptr;
 }
 
+static std::unique_ptr<std::once_flag>& animOverridesLoad() {
+    static auto once = std::make_unique<std::once_flag>();
+    return once;
+}
+void AnimOverrideRegistry::reloadForModLayers() { animOverridesLoad() = std::make_unique<std::once_flag>(); }
+
 AnimOverrideRegistry& AnimOverrideRegistry::instance() {
     if (mc2::vfs::matchDataActive()) {
         static AnimOverrideRegistry match;
@@ -168,8 +175,8 @@ AnimOverrideRegistry& AnimOverrideRegistry::instance() {
         return match;
     }
     static AnimOverrideRegistry g;
-    static std::once_flag once;
-    std::call_once(once, []{
+    std::call_once(*animOverridesLoad(), []{
+        g = AnimOverrideRegistry();
         int base = g.loadFromFile("data/anim_overrides/anims.json", "data/anim_overrides");
         if (base > 0) {
             mc2::fmt::print_err("[ANIMOVERRIDE] base registry: {:d} override(s)\n", mc2::fmt::as_i32(base));

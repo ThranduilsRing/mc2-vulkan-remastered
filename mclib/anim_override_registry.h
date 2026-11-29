@@ -42,6 +42,7 @@ public:
     // active mod's manifest (MC2_ACTIVE_MOD) on first use. Cheap no-op when
     // neither manifest exists.
     static AnimOverrideRegistry& instance();
+    static void reloadForModLayers();   // in-session mod-layer switch: the next instance() reads the newly mounted mod
 private:
     std::vector<AnimOverrideRecord> records_;
     std::string manifestDir_;

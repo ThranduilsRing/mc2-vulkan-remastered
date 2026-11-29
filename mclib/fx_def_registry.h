@@ -94,6 +94,7 @@ public:
     // mod's data/effects/defs/ (MC2_ACTIVE_MOD) on first use. Cheap no-op
     // when neither directory exists.
     static EffectDefRegistry& instance();
+    static void reloadForModLayers();   // in-session mod-layer switch: the next instance() reads the newly mounted mod
 
 private:
     std::vector<EffectDef> defs_;

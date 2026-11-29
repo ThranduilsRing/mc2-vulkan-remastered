@@ -95,6 +95,7 @@ public:
     int count() const { return static_cast<int>(records_.size()); }
     const std::string& manifestDir() const { return manifestDir_; }
     static ModelOverrideRegistry& instance();
+    static void reloadForModLayers();   // in-session mod-layer switch: the next instance() merges the newly mounted providers
 private:
     struct Selection { std::string mission, appearance, condition; };
     std::vector<ModelOverrideRecord> records_;
