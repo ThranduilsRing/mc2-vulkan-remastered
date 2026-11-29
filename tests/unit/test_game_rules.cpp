@@ -747,3 +747,40 @@ TEST_CASE("game rules: weapon supply and vehicle toggle persist with campaign in
     file.close();
     std::remove(path.c_str());
 }
+
+TEST_CASE("game rules: AI boxes map options.cfg GameRulesAI to (mode, TechBrain level) and back") {
+    using mc2::rules::AiMode;
+    struct Row { long stored; AiMode mode; long level; };
+    // 0 Stock, 1 Magic, 2..5 TechBrain levels 0..3 (Stock Enhanced, Veteran, Elite, Legend): the owner's existing values keep their selection.
+    for (const Row& r : {Row{0, AiMode::Stock, 0}, Row{1, AiMode::Magic, 0}, Row{2, AiMode::TechBrain, 0}, Row{3, AiMode::TechBrain, 1},
+                         Row{4, AiMode::TechBrain, 2}, Row{5, AiMode::TechBrain, 3}}) {
+        GameRules loaded;
+        loadCfgText(loaded, "l GameRulesAI = " + std::to_string(r.stored) + "\n");
+        CHECK(loaded.ai == r.stored);
+        CHECK(mc2::rules::aiMode(loaded.ai) == r.mode);
+        CHECK(mc2::rules::aiTechLevel(loaded.ai) == r.level);
+        CHECK(mc2::rules::aiFromChoice(r.mode, r.level) == r.stored);
+    }
+    CHECK(mc2::rules::aiFromChoice(AiMode::Stock, 3) == 0);    // the level is ignored unless TechBrain is picked
+    CHECK(mc2::rules::aiFromChoice(AiMode::Magic, 3) == 1);
+    CHECK(mc2::rules::aiFromChoice(AiMode::TechBrain, 9) == 5);
+    CHECK(mc2::rules::aiFromChoice(AiMode::TechBrain, -1) == 2);
+    CHECK(mc2::rules::aiLabel(3) == "TechBrain: Veteran");
+    CHECK(mc2::rules::kTechBrainLevelLabels[1] == "Veteran");
+}
+
+TEST_CASE("game rules: MCO/MC2X mechs toggle round-trips and decides the two compat packs for a stock campaign") {
+    GameRules rules;
+    loadCfgText(rules, "st GameRulesMods = \"magic-gamesys-tweaks,@mc2x-mechs\"\n");
+    CHECK(mc2::mods::selected(rules.mods, "@mc2x-mechs"));
+    GameRules saved;
+    loadCfgText(saved, "st GameRulesMods = \"" + rules.mods + "\"\n");
+    CHECK(saved.mods == rules.mods);
+    const std::vector<mc2::mods::Addon> none;
+    const auto on = mc2::mods::dependencies("", rules.mods, none, true);
+    CHECK(mc2::mods::selected(on, "mco-compat"));
+    CHECK(mc2::mods::selected(on, "mc2x-compat"));
+    CHECK(mc2::mods::dependencies("mco-compat,mc2x-compat", "magic-gamesys-tweaks", none, true) == "magic-gamesys-tweaks");      // OFF unmounts them for a stock campaign
+    CHECK(mc2::mods::selected(mc2::mods::dependencies("mc2x-compat", "", none, false), "mc2x-compat"));      // a campaign mod's own dependency stays
+    CHECK(mc2::mods::dependencies("", "magic-gamesys-tweaks", none, true) == "magic-gamesys-tweaks");                          // default (absent) = nothing mounted, as before
+}

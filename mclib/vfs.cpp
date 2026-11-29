@@ -998,6 +998,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     for (const auto& pack : installedAssets)
         if (pack != envMod && std::ranges::find(deps, pack) == deps.end()) deps.push_back(pack);
     std::erase(deps, "magic-brain-1.45"); // Stock cannot mount the profile even as an explicit dependency.
+    for (const auto pack : mc2::mods::kMechPacks)   // the MODS row MCO/MC2X MECHS decides these two for a stock campaign
+        mc2::fmt::print_out("[mod] mech pack {}: {}\n", std::string(pack), std::ranges::find(deps, pack) != deps.end() ? "mounted" : "not mounted");
     // Priority order: base data < dep[N-1] < ... < dep[0] < active mod.
     // Index is first-wins, so scan highest priority first.
     // Duplicates: winner keeps its slot; loser is logged when MC2_LOG_FILE_RESOLVE=1.
