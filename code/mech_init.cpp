@@ -334,7 +334,7 @@ long BattleMech::init (FitIniFile* mechFile) {
 	if (result != NO_ERR)
 		descID = -1;
 	// descID stays the authored slot (saved); only the label swaps to the name.
-	displayDescID = descID < 0 ? descID : mc2::names::slotOrFallback(descID, name); // a placeholder slot must not label the unit "undefined"
+	displayDescID = mc2::names::displaySlot(descID, name); // a placeholder slot must not label the unit "undefined"
 
 	longName[0] = '\0';
 
