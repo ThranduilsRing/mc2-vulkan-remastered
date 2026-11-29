@@ -165,15 +165,21 @@ void GpuStaticPropBatcher::appendPersistentStaticRange(const GpuStaticPropInstan
         // Overlapping placements of one type z-fight on their shared coplanar surfaces; separate them (small types only:
         // dense scatter like trees never shares authored surfaces and would make this quadratic).
         const TG_TypeShape* src = s_types[typeID].source;
-        float radius = 0.0f;
+        float lo[3] = {}, hi[3] = {};
+        bool bounded = false;
         if (src && src->numTypeVertices <= kOverlapMaxVerts && store.size() + (j - i) >= 2 && store.size() + (j - i) <= kOverlapMaxPlacements)
             for (uint32_t v = 0; v < src->numTypeVertices; ++v) {
                 const auto& p = src->listOfTypeVertices[v].position;
-                radius = std::max(radius, std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z));
+                const float q[3] = {p.x, p.y, p.z};
+                for (int a = 0; a < 3; ++a) {
+                    lo[a] = bounded ? std::min(lo[a], q[a]) : q[a];
+                    hi[a] = bounded ? std::max(hi[a], q[a]) : q[a];
+                }
+                bounded = true;
             }
         for (uint32_t k = i; k < j; ++k) {
             store.push_back(arr[k]);
-            if (radius > 0.0f) mc2_prop::separateOverlappingPlacement(std::span<GpuStaticPropInstance>(store), radius, kOverlapScaleStep);
+            if (bounded) mc2_prop::separateOverlappingPlacement(std::span<GpuStaticPropInstance>(store), lo, hi, kOverlapScaleStep);
         }
         i = j;
     }

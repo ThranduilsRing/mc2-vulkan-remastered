@@ -157,7 +157,7 @@ void run() {
 }
 
 void pumpWindowMessages() {
-    graphics::pump_loading_events();
+    graphics::pump_window_events();
     detail::serviceWindow(std::this_thread::get_id() == mainThread.load(std::memory_order_relaxed), [] {
 #ifdef _WIN32
         MSG m;

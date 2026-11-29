@@ -227,6 +227,9 @@ void set_native_cursor(SDL_Cursor* cursor, bool visible)
 }
 
 static LoadingPumpStats s_loadPumps;
+// The hang watchdog's load clock: a load keeps the frame counter still on purpose. Only load checkpoints stamp it, never the
+// pumped waits on a worker or the GPU, so a wait that never ends still reaches the hang dump.
+static std::atomic<Uint64> s_lastLoadPumpMs{0};
 
 void loading_work(const std::function<void()>& work)
 {
@@ -235,6 +238,7 @@ void loading_work(const std::function<void()>& work)
         return;
     }
     mc2vk::present_thread::detail::workPumping(work, [] {
+        s_lastLoadPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed);   // the load work is still running
         mc2vk::present_thread::pumpWindowMessages();
     });
 }
@@ -258,11 +262,14 @@ void end_loading_events()
     s_loadPumps.phase = {};
 }
 
-static std::atomic<Uint64> s_lastLoadPumpMs{0};   // read by the hang watchdog: a load keeps the frame counter still on purpose
-
 void pump_loading_events()
 {
     s_lastLoadPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed);
+    pump_window_events();
+}
+
+void pump_window_events()
+{
     auto& meter = mc2::loadpump::meter;
     if (SmokeMode::state().headless) {
         meter.service(SDL_GetTicks64(), true);
@@ -286,7 +293,17 @@ void pump_loading_events()
 static std::atomic<Uint64> s_lastWindowPumpMs{0};
 static std::atomic<Uint64> s_lastRealPumpMs{0};   // only SDL_PumpEvents/SDL_PollEvent: what Windows' hung verdict actually sees
 void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed); }
+#ifdef PLATFORM_WINDOWS
+static std::atomic<HWND> s_watchHwnd{nullptr};   // set on the window thread: SDL_GetWindowWMInfo is not safe off it
+#endif
 void note_real_pump() {
+#ifdef PLATFORM_WINDOWS
+    if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
+        SDL_SysWMinfo wm{};
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) s_watchHwnd.store(wm.info.win.window, std::memory_order_relaxed);
+    }
+#endif
     const Uint64 now = SDL_GetTicks64();
     s_lastRealPumpMs.store(now, std::memory_order_relaxed);
     s_lastWindowPumpMs.store(now, std::memory_order_relaxed);
@@ -318,12 +335,7 @@ void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool 
 static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
 {
 #ifdef PLATFORM_WINDOWS
-    static HWND hwnd = nullptr;
-    if (!hwnd && g_sdl_window) {
-        SDL_SysWMinfo wm{};
-        SDL_VERSION(&wm.version);
-        if (SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) hwnd = wm.info.win.window;
-    }
+    const HWND hwnd = s_watchHwnd.load(std::memory_order_relaxed);
     PROCESS_MEMORY_COUNTERS pmc{};
     pmc.cb = sizeof(pmc);
     const uint64_t pf = GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)) ? pmc.PageFaultCount : 0;
@@ -361,21 +373,14 @@ static void start_main_stall_watchdog()
     std::thread([] {
         mc2::loadpump::StallWatch watch;
         mc2::hung::Watch hungWatch;
-        uint32_t lastFrame = 0;
-        Uint64 frameChangedMs = SDL_GetTicks64();
-        bool hangDumped = false;
+        mc2::hung::HangClock hang{0, SDL_GetTicks64()};
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
             sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
-            // Hang dump: the frame counter has not moved for 12 s and no loading pump ran in the last 4 s. The window pump stamp is no
-            // use here: main's bounded waits refresh it with a sent-messages-only peek while the frame is stuck. One dump per stall.
-            const Uint64 now = SDL_GetTicks64();
+            // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-            if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; hangDumped = false; }
-            else if (frame > 0 && !hangDumped && now - frameChangedMs > 12000 && now - s_lastLoadPumpMs.load(std::memory_order_relaxed) > 4000) {
-                hangDumped = true;
+            if (hang.step(SDL_GetTicks64(), frame, s_lastLoadPumpMs.load(std::memory_order_relaxed)))
                 crashbundle_hang_dump("frame counter stalled > 12 s outside loading");
-            }
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
             if (edge == mc2::loadpump::StallEdge::None) continue;
@@ -1030,6 +1035,9 @@ void destroy_window(RenderWindowHandle rw_handle)
     delete rw;
 
     g_sdl_window = nullptr;
+#ifdef PLATFORM_WINDOWS
+    s_watchHwnd.store(nullptr, std::memory_order_relaxed);
+#endif
 }
 
 //==============================================================================

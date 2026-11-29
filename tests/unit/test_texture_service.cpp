@@ -350,6 +350,19 @@ TEST_CASE("TextureService: adopt retain dimensions and generation exhaustion") {
     CHECK(fresh.index() != h.index());
 }
 
+TEST_CASE("TextureService: an unstamped sidecar is stale only under a newer and wider source") {
+    uint8_t ktx[24] = {0xAB, 'K', 'T', 'X'}; ktx[20] = 128;
+    uint8_t tga[24] = {}; tga[12] = 0x00; tga[13] = 0x02;   // 512
+    uint8_t png[24] = {0x89, 'P', 'N', 'G'}; png[18] = 0x01;   // 256
+    CHECK(imageHeaderWidth(ktx) == 128);
+    CHECK(imageHeaderWidth(tga) == 512);
+    CHECK(imageHeaderWidth(png) == 256);
+    CHECK(imageHeaderWidth(std::span<const uint8_t>(tga, 12)) == 0);
+    CHECK(staleUnstampedCook(true, 512, 128));
+    CHECK_FALSE(staleUnstampedCook(true, 128, 128));   // an install copy touched the mtime only
+    CHECK_FALSE(staleUnstampedCook(false, 512, 128));
+}
+
 TEST_CASE("TextureService: provider precedence and cooked cache versions") {
     CHECK_FALSE(preferCookedSource(true, 0, 1000000, true)); // mod TGA beats base KTX
     CHECK(preferCookedSource(false, 1000000, 1000001, false)); // FST KTX only
