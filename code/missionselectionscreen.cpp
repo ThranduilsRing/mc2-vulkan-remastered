@@ -16,6 +16,7 @@ MissionSelectionScreen.cpp			: Implementation of the MissionSelectionScreen comp
 #include"mc2movie.h"
 #include"gamesound.h"
 #include "mc2fmt.h"
+#include "utils/mc2log.h"
 
 constexpr int VIDEO_RECT = 7;
 constexpr int MAP_RECT = 3;
@@ -458,6 +459,7 @@ int MissionSelectionScreen::handleMessage( unsigned long msg, unsigned long who 
 void MissionSelectionScreen::setMission( int whichOne )
 {
 	LogisticsData::instance->setCurrentMission( missionNames[whichOne] );
+	MC2_LOG( Ui, Info, "[MISSION_SELECT] marker={:d} mission={}", mc2::fmt::as_i32( whichOne ), mc2::fmt::safe( missionNames[whichOne] ) );
 
 	char text[64];
 	(*std::format_to_n( text, sizeof(text) - 1, "{:d} ", mc2::fmt::as_i32(LogisticsData::instance->getCBills()) ).out = '\0');
