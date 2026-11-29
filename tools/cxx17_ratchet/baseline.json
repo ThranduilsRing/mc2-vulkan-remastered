@@ -144,7 +144,7 @@
    "LG03": 164,
    "LG04": 15,
    "LG05": 124,
-   "LG06": 71,
+   "LG06": 73,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -1620,7 +1620,9 @@
   },
   "code/gameplay_pick.cpp": {},
   "code/gameplay_pick.h": {},
-  "code/gamerulesdialog.cpp": {},
+  "code/gamerulesdialog.cpp": {
+   "LG06": 2
+  },
   "code/gamerulesdialog.h": {},
   "code/gamesound.cpp": {
    "LG03": 1
@@ -3530,7 +3532,7 @@
    "LG20": 1
   }
  },
- "head": "e45c8ba1f",
+ "head": "5ae1c2a2a",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
