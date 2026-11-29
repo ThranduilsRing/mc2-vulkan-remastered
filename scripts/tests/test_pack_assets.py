@@ -32,8 +32,8 @@ def test_lossless_roundtrip_gray_png_named_tga_and_alias(tmp_path):
     (src / "data/tgl/512").mkdir(parents=True)
     (src / "data/tgl/1024").mkdir(parents=True)
     rgba = rng.integers(0, 255, (16, 16, 4), dtype=np.uint8)
-    _tga(src / "data/tgl/512/t.tga", rgba, "RGBA")
-    _tga(src / "data/tgl/1024/t.tga", rgba, "RGBA")           # the 512 / 1024 tier duplicate
+    _tga(src / "data/tgl/512/T.tga", rgba, "RGBA")
+    _tga(src / "data/tgl/1024/T.tga", rgba, "RGBA")           # the 512 / 1024 tier duplicate
     _tga(src / "data/mask.tga", rng.integers(0, 255, (8, 8), dtype=np.uint8), "L")   # 8-bit gray TGA
     buf = io.BytesIO()
     PIL.fromarray(rgba, "RGBA").save(buf, "PNG")
@@ -41,12 +41,12 @@ def test_lossless_roundtrip_gray_png_named_tga_and_alias(tmp_path):
     pa.build(src, out, 1)
     assert pa.verify(src, out) == 0
     man = __import__("json").loads((out / "pack-manifest.json").read_text())
-    assert set(man["converted"]) >= {"data/mask.tga", "data/menu.tga", "data/tgl/512/t.tga"} and not man["skipped"]
+    assert set(man["converted"]) >= {"data/mask.tga", "data/menu.tga", "data/tgl/512/T.tga"} and not man["skipped"]
     with zipfile.ZipFile(out / "paks/loose.mc2pak") as z:
-        tiers = [n for n in z.namelist() if n.endswith("t.tga.ktx2")]
+        tiers = [n for n in z.namelist() if n.lower().endswith("t.tga.ktx2")]
         assert len(tiers) == 1                                 # stored once; the other tier rides mc2pak.aliases
-        other = ({"data/tgl/1024/t.tga.ktx2", "data/tgl/512/t.tga.ktx2"} - set(tiers)).pop()
-        assert other in z.read("mc2pak.aliases").decode()
+        other = ({"data/tgl/1024/T.tga.ktx2", "data/tgl/512/T.tga.ktx2"} - set(tiers)).pop()
+        assert other.lower() in z.read("mc2pak.aliases").decode()   # the engine keys are lowercase
         assert pa.zread(z, other) == z.read(tiers[0])
         kind = [pa.read_ktx2_levels(z.read(n))[0] for n in z.namelist() if n.endswith(".ktx2")]
     assert set(kind) == {37}                                   # lossless RGBA8 only, never BCn

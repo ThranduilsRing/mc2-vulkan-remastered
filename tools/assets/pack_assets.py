@@ -356,14 +356,16 @@ def pack_zip(out, members, unit, manifest_json=None):
         mi.compress_type = zipfile.ZIP_STORED
         mi.external_attr = 0o100644 << 16
         z.writestr(mi, manifest_json)
-        by_hash, aliases = {}, []
+        by_hash, aliases, stored_lower = {}, [], set()
         for key, src, comment in members:
             data = src if isinstance(src, bytes) else Path(src).read_bytes()
             digest = hashlib.sha256(data).digest()
             if data and not own_manifest and digest in by_hash:   # identical bytes (the 512 / 1024 tree tiers): one stored copy, the name rides mc2pak.aliases
-                aliases.append(f"{key}\t{by_hash[digest]}\t{(comment or name.encode()).decode()}\n")
+                if key.lower() not in stored_lower:   # a case-only twin of a stored member is the same name to the engine
+                    aliases.append(f"{key.lower()}\t{by_hash[digest].lower()}\t{(comment or name.encode()).decode()}\n")
                 continue
             by_hash[digest] = key
+            stored_lower.add(key.lower())
             zi = zipfile.ZipInfo(key, (1980, 1, 1, 0, 0, 0))
             zi.compress_type = zipfile.ZIP_ZSTANDARD
             zi.external_attr = 0o100644 << 16
@@ -591,8 +593,9 @@ def zread(z, key):
     except KeyError:
         for line in z.read('mc2pak.aliases').decode().splitlines():
             name, target, _src = line.split('\t')
-            if name == key:
-                return z.read(target)
+            if name.lower() == key.lower():   # the engine keys are lowercase; the stored member keeps its case
+                lower = {i.filename.lower(): i.filename for i in z.infolist()}
+                return z.read(lower[target.lower()])
         raise
 
 def verify(root, out_root):
