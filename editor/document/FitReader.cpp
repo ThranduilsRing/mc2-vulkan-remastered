@@ -31,6 +31,8 @@ std::expected<std::string, LoadError> textValue(std::string_view bytes, std::str
     assembled.erase(0, separator + 1);
     const auto open = assembled.find('"');
     if (open == assembled.npos) return std::unexpected(LoadError{"literal", "reader_string_buffer_limit", at});
+    // The game keeps the first line's break like every continuation line.
+    if (assembled.find('"', open + 1) == assembled.npos && assembled.size() + 1 < 2048) assembled += '\n';
     while (assembled.find('"', open + 1) == assembled.npos && at < end) {
         const auto next = line(bytes, at, 2047);
         if (assembled.size() + next.size() + 1 >= 2048) break;

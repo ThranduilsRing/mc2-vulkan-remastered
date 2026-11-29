@@ -272,7 +272,7 @@ std::expected<void, LoadError> CommandHistory::setObjectiveFlag(NodeId id, std::
     if (flagID) {
         std::string text = *flagID;
         if (text.find('\n') != text.npos) {
-            std::string wire = "\r\n";
+            std::string wire;
             for (const auto c : text) { if (c == '\n') wire += '\r'; wire += c; }
             text = std::move(wire);
         }

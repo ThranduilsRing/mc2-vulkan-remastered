@@ -414,7 +414,7 @@ TEST_CASE("objectives/LF blank lines match the RAM reader")
 {
     const auto fit = messageFixture("\"a\n\nb\"");
     auto doc = MissionDocument::decode(fit, packet(), "lf", {}); REQUIRE(doc);
-    CHECK(doc->objectives()[0].entries[1][0].payload[0] == Scalar{std::string("a\nb")});
+    CHECK(doc->objectives()[0].entries[1][0].payload[0] == Scalar{std::string("a\n\nb")});
     CHECK(doc->fitBytes() == fit);
 }
 
@@ -750,11 +750,11 @@ TEST_CASE("objectives/imported multiline lexemes remain exact through no-op edit
         std::vector<std::string> logs;
         auto doc = MissionDocument::decode(original, packet(), "multiline", [&](const auto& line) { logs.push_back(line); }); REQUIRE(doc);
         const auto id = doc->objectives()[0].section;
-        CHECK(doc->objectiveScalar(id, "Title")->value == Scalar{std::string("firstsecond\nthird")});
+        CHECK(doc->objectiveScalar(id, "Title")->value == Scalar{std::string("first\nsecond\nthird")});
         CHECK(doc->fitBytes() == original);
         CommandHistory history(*doc);
         REQUIRE(history.setObjectiveScalar(id, "Priority", std::int64_t{2})); REQUIRE(history.undo());
-        REQUIRE(history.setObjectiveScalar(id, "Title", std::string("firstsecond\r\nthird")));
+        REQUIRE(history.setObjectiveScalar(id, "Title", std::string("first\r\nsecond\r\nthird")));
         CHECK(doc->fitBytes() == original); CHECK(history.canRedo());
         REQUIRE(history.redo()); REQUIRE(history.undo()); CHECK(doc->fitBytes() == original);
         CHECK(logs.empty());
