@@ -5,6 +5,7 @@
 #include "logisticsmech.h"
 #include "campaign_economy.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../mclib/campaign_mods.h"
 
