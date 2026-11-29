@@ -713,7 +713,7 @@ void main() {
                 float lace = fbm(v_worldPos.xy * 0.15 + uT.shorelineTime * vec2(0.12, 0.05), 2);
                 lit *= 1.0 - mix(0.15, 0.4, near) * above * (1.0 - smoothstep(run, run + 10.0, horizDist + fbm(v_worldPos.xy * 0.04, 2) * 5.0));
                 float swash = (1.0 - smoothstep(run * 0.75, run * 0.75 + 2.0, horizDist + lace * 8.0)) * smoothstep(-0.3, 0.1, lace)
-                            * above * near;
+                            * above * near * min(uT.shorelineFoamStrength, 1.0);   // white swash = shore foam (kShoreFoam)
                 lit = mix(lit, vec3(0.90, 0.93, 0.92) * lumR, swash * 0.85);
                 dbgBeach = beach; dbgSwash = swash;   // TEMP-DIAG
             }
