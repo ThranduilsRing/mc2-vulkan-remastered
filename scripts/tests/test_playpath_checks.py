@@ -59,7 +59,7 @@ def test_child_pids_finds_a_spawned_process_by_parent_and_image():
     # the fallback that follows a relaunched game whose pid line never reached the harness (11-28 orphan)
     import os
     import subprocess
-    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)  # background-launch: allow idle python child, no window, killed in the finally
     try:
         assert child.pid in ppc.child_pids(os.getpid(), Path(sys.executable).name.lower())
         assert child.pid not in ppc.child_pids(os.getpid())   # default image is mc2.exe
