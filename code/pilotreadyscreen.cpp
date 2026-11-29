@@ -431,8 +431,8 @@ void PilotReadyScreen::drawHirePanel()
 	auto X = [&]( float v ) { return ox + v * sx; };
 	auto Y = [&]( float v ) { return oy + v * sy; };
 	auto fs = [&]( float v ) { return static_cast<int>( v * sy + 0.5f ); };
-	auto text = [&]( float x, float y, float w, float h, const std::string& s, unsigned color, float size, int align )
-	{ GuiRuntime::DrawUiText( X( x ), Y( y ), w * sx, h * sy, s.c_str(), color, fs( size ), align, "Agency Regular" ); };
+	auto text = [&]( float x, float y, float w, float h, std::string_view s, unsigned color, float size, int align )
+	{ GuiRuntime::DrawUiText( X( x ), Y( y ), w * sx, h * sy, std::string( s ).c_str(), color, fs( size ), align, "Agency Regular" ); };
 
 	LogisticsData& ld = *LogisticsData::instance;
 	const long salaries = ld.projectedSalaries(), maintenance = ld.projectedMaintenance();
@@ -487,7 +487,7 @@ bool PilotReadyScreen::updateHirePanel()
 			continue;
 		if ( h.kind == 1 )
 			hireOpen = !hireOpen;
-		else if ( h.kind == 0 && h.pilot && LogisticsData::instance->hirePilot( *h.pilot ) )
+		else if ( h.kind == 0 && h.pilot && LogisticsData::instance->hirePilot( *h.pilot ).has_value() )
 		{
 			pilotListBox.AddItem( std::make_unique<LogisticsPilotListBoxItem>( h.pilot ).release() );
 			soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );

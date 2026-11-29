@@ -144,7 +144,7 @@ public:
 	long				projectedMaintenance();
 	std::vector<LogisticsPilot*> hirablePilots();    // pool pilots not on offer this mission, not yet hired
 	long				hireCostOf( const LogisticsPilot& pilot ) const;
-	bool				hirePilot( LogisticsPilot& pilot );   // false when not affordable or not hirable
+	std::optional<long>	hirePilot( LogisticsPilot& pilot );   // the cost paid; nullopt when not affordable or not hirable
 	long				sellResourcePoints();       // all RP -> C-Bills; returns the C-Bills gained
 	long				buyResourcePoints();        // one chunk of C-Bills -> RP at the penalty rate; returns the RP gained
 	long				pendingSalaries = 0, pendingMaintenance = 0;   // deployed mission's fees, settled in setMissionCompleted
