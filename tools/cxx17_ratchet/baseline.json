@@ -143,13 +143,13 @@
    "LG02": 0,
    "LG03": 164,
    "LG04": 15,
-   "LG05": 121,
+   "LG05": 122,
    "LG06": 71,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
    "LG10": 23,
-   "LG11": 34,
+   "LG11": 35,
    "LG12a": 25,
    "LG12b": 37,
    "LG13": 0,
@@ -1376,6 +1376,7 @@
   "code/artlry.h": {
    "LG04": 1
   },
+  "code/attack_goal_rules.h": {},
   "code/attributemeter.cpp": {
    "LG06": 1
   },
@@ -1687,7 +1688,9 @@
    "LG05": 4
   },
   "code/icon_decode_cache.h": {},
-  "code/icon_registry.cpp": {},
+  "code/icon_registry.cpp": {
+   "LG11": 1
+  },
   "code/icon_registry.h": {},
   "code/impact_presentation.cpp": {},
   "code/impact_presentation.h": {},
@@ -2340,6 +2343,9 @@
   "code/unit_profile_findings_text.h": {},
   "code/unit_profile_validator.h": {
    "LG14": 1
+  },
+  "code/unit_stance.h": {
+   "LG05": 1
   },
   "code/unitdesg.h": {},
   "code/unitprofile.cpp": {
@@ -3519,7 +3525,7 @@
    "LG20": 1
   }
  },
- "head": "7bb3183ce",
+ "head": "80357bca2",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

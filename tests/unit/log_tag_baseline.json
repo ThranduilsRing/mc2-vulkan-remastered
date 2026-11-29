@@ -567,6 +567,47 @@
    "count": 1
   },
   {
+   "tag": "ATTACK_RANGE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "wid",
+    "name",
+    "home",
+    "dist",
+    "desired",
+    "situation",
+    "min",
+    "opt",
+    "max",
+    "wsr",
+    "code",
+    "range"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "ATTACK_RANGE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "t",
+    "wid",
+    "name",
+    "target",
+    "twid",
+    "dist",
+    "opt",
+    "max",
+    "cycling",
+    "pos",
+    "tpos",
+    "goal"
+   ],
+   "count": 1
+  },
+  {
    "tag": "AUDIO_CUE",
    "ver": -1,
    "stream": "stderr",
@@ -2132,26 +2173,6 @@
     "rot",
     "proj",
     "alt"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "CAMPAIGN_PICKER",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
-    "mod",
-    "deps"
-   ],
-   "count": 2
-  },
-  {
-   "tag": "CAMPAIGN_PICKER",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
-    "pid",
-    "priority_class"
    ],
    "count": 1
   },
@@ -5124,15 +5145,6 @@
    "count": 1
   },
   {
-   "tag": "INPUT_SCRIPT",
-   "ver": 1,
-   "stream": "stdout",
-   "keys": [
-    "skip_lines"
-   ],
-   "count": 1
-  },
-  {
    "tag": "INSTR",
    "ver": 1,
    "stream": "buffer",
@@ -6627,6 +6639,18 @@
     "mech",
     "from",
     "to"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_GOTO",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "wid",
+    "name",
+    "dead",
+    "disabled"
    ],
    "count": 1
   },
