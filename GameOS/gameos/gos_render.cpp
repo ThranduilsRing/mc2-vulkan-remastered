@@ -296,7 +296,7 @@ static mc2::hung::PhaseClock s_phaseClock;   // main thread only
 static double phase_now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 void main_phase(std::string_view literal) {   // literals only: NUL-terminated, static
     s_mainPhase.store(literal.data(), std::memory_order_relaxed);
-    s_phaseClock.enter(literal.data(), phase_now_ms());
+    s_phaseClock.enter(literal, phase_now_ms());
 }
 void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked)
 {
