@@ -1,5 +1,6 @@
 #include "render_view.h"
 #include "tacmap_footprint.h"
+#include "radar_filter.h"
 #include <algorithm>
 #include "Gates/preferences_legacy.h"
 #include "../GameOS/gameos/ui_texture.h"
@@ -476,6 +477,13 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 		MoverPtr mover = ObjectManager->getMover(i);
 		if (mover && mover->getExists() && !(mover->isDestroyed() || mover->isDisabled()))
 		{
+			// Foot infantry / powered armor: IsSensorContact=FALSE ground vehicles (nullSignature set) and ELEMENTAL class.
+			{
+				const ObjectClass cls = mover->getObjectClass();
+				const bool foot = cls == ELEMENTAL || (cls == GROUNDVEHICLE && mover->hasNullSignature());
+				if (!mc2::radar::listsOnRadar(foot))
+					continue;
+			}
 			SensorSystem* pSensor = mover->getSensorSystem();
 			float range = pSensor ? pSensor->getRange() : 0;
 			if (mover->getTeamId() == Team::home->id)
