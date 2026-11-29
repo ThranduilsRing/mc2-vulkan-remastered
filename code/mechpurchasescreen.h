@@ -64,7 +64,7 @@ class MechPurchaseScreen: public LogisticsScreen
 		bool				acceptPressed;
 
 		mc2purchase::Category	purchaseCategory = mc2purchase::Category::All;	// the active unit-type filter (both lists)
-		bool				matchesCategory( const LogisticsMech* pMech ) const;
+		bool				matchesCategory( LogisticsMech* pMech ) const;
 		void				fillStorageList();
 
 
