@@ -500,6 +500,16 @@ TEST_CASE("PacketFile rejects a negative packet index instead of reading seekTab
 	remove(path.c_str());
 }
 
+TEST_CASE("FIT multi-line quoted string keeps the line break after its first line") {
+    const std::string text = "FITini\r\n[B]\r\nst Name = \"one\r\ntwo\r\nthree\"\r\nl End = 0\r\nFITend\r\n";
+    FitIniFile fit;
+    REQUIRE(fit.open(text.data(), static_cast<int>(text.size())) == NO_ERR);
+    REQUIRE(fit.seekBlock("B") == NO_ERR);
+    char out[64] = {};
+    REQUIRE(fit.readIdString("Name", out, sizeof(out)) == NO_ERR);
+    CHECK(std::string(out) == "one\ntwo\nthree");
+}
+
 TEST_CASE("MPJoin/FIT hostile strings arrays truncation and garbage stay bounded") {
     const std::string corpus[] = {
         "garbage", "FITini\n[", "FITini\n[" + std::string(300, 'x') + "]\nFITend\n",

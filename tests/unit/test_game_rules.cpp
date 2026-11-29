@@ -557,6 +557,11 @@ TEST_CASE("game rules: an MCO campaign session with MC2X selected mounts only mc
     CHECK(mc2::mods::withCampaignBase("magic-ballistic-weapons,mc2x-compat", "mco-compat") == "magic-ballistic-weapons,mco-compat");
     CHECK(mc2::mods::withCampaignBase("mc2x-compat,mco-compat", "mco-compat") == "mco-compat");
     CHECK(mc2::mods::withCampaignBase("mc2x-compat", "") == "mc2x-compat");   // stock campaign: the player's pick stays
+    // The shared compat-core is not a per-campaign base: the one-base rule keeps it, and expandDependencies then mounts it below the extra.
+    CHECK(mc2::mods::withCampaignBase("compat-core,mc2x-compat", "mco-compat") == "compat-core,mco-compat");
+    auto stacked = mc2::mods::split(mc2::mods::withCampaignBase("compat-core,mc2x-compat", "mco-compat"));
+    mc2::mods::expandDependencies(stacked, [](const std::string& id) { return id == "mco-compat" ? std::vector<std::string>{"compat-core"} : std::vector<std::string>{}; });
+    CHECK(stacked == std::vector<std::string>{"mco-compat", "compat-core"});
 }
 
 TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {
