@@ -103,7 +103,7 @@ def test_legacy_selection_and_exclusions_are_preserved():
     prefs = _text("code/prefs_io.cpp")
     catalogue = _text("mclib/campaign_mod_catalogue.h")
     migration = prefs.split("std::string mc2::rules::legacyCampaignMods()", 1)[1].split("extern int", 1)[0]
-    assert "launcherModDefaults()" in migration
+    assert "envModDefaults()" in migration
     assert "installedAddons()" in migration
     assert "selected(mounted" not in migration
     assert 'g.mods.empty()' in rules
@@ -127,8 +127,9 @@ def test_launch_resumes_once_without_reopening_rules_and_preserves_harness_guard
     prepare = front.split("bool prepareCampaignRules", 1)[1].split("bool relaunchForSave", 1)[0]
     assert 'if (deps == activeModDeps()) return true;' in prepare
     assert prepare.index('get<"MC2_LAUNCHER_ENV_JSON">()') < prepare.index('commitRelaunch(')
-    assert '"launch_campaign", fit' in prepare
-    assert 'settings.erase("launch_campaign")' in front
+    assert '"launch", fit' in prepare
+    assert 'if (!start.empty()) cfg = setCfgValue(std::move(cfg), kStartKey, "");' in front   # the one-shot start runs once
+    assert 'else if (kind == "launch") pendingLaunch = value;' in front
     assert 'std::exchange(pendingLaunch, {})' in front
     resumed = _text("code/mainmenu.cpp").split('const auto launchedCampaign', 1)[1].split('const auto pickedCampaign', 1)[0]
     assert 'startNewCampaign(launchedCampaign.c_str())' in resumed

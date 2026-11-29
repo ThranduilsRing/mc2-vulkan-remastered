@@ -12,7 +12,7 @@ static const std::vector<mc2::mods::Addon>& installedAddons() {
     static const auto addons = mc2::mods::catalogue("mods");
     return addons;
 }
-std::string mc2::rules::launcherModDefaults() {
+std::string mc2::rules::envModDefaults() {
     std::string ids;
     const auto& addons = installedAddons();
     for (const auto& addon : addons)
@@ -23,11 +23,11 @@ std::string mc2::rules::launcherModDefaults() {
         if (on) mc2::mods::toggle(ids, id);
     return ids;
 }
-// Before add-on selection, every installed catalogue add-on auto-mounted. Preserve those layers plus the launcher toggles.
+// Before add-on selection, every installed catalogue add-on auto-mounted. Preserve those layers plus the environment toggles.
 std::string mc2::rules::legacyCampaignMods() {
-    // Without the saved-settings file (harness runs) the layers are fixed by the environment: keep the toggles, name no other packs.
-    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return launcherModDefaults();
-    std::string ids = launcherModDefaults();
+    // Without the saved content choice (harness runs) the layers are fixed by the environment: keep the toggles, name no other packs.
+    if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return envModDefaults();
+    std::string ids = envModDefaults();
     for (const auto& addon : installedAddons())
         if (addon.id != "mc2x-compat" && addon.id != "mco-compat" && !mc2::mods::selected(ids, addon.id)) mc2::mods::toggle(ids, addon.id);
     return ids;
@@ -44,7 +44,7 @@ std::vector<mc2::options::PreferenceValue> CPrefs::snapshotValues() const {
     const auto defaults = mc2::rules::cfgEntries(mc2::rules::newCampaignDefaults());
     const auto current = mc2::rules::cfgEntries(gameRules);
     for (std::size_t i = 0; i < current.size(); ++i) {
-        if ((current[i].key != "GameRulesMods" || mc2::rules::launcherModDefaults().empty()) && current[i].text == defaults[i].text && !mc2::options::cfg::get(sourceText_, current[i].key).has_value()) continue;
+        if ((current[i].key != "GameRulesMods" || mc2::rules::envModDefaults().empty()) && current[i].text == defaults[i].text && !mc2::options::cfg::get(sourceText_, current[i].key).has_value()) continue;
         out.push_back({current[i].key, current[i].text, current[i].type});
     }
     return out;
@@ -73,8 +73,8 @@ int CPrefs::load(mc2::czstring name) {
     mc2::options::cfg::loadFromText(render, sourceText_, &rejects);
     for (const auto& reject : rejects)
         mc2::options::logRejectedOption(reject.key, reject.text, reject.why, mc2::options::find(reject.key));
-    if (!mc2::options::cfg::get(sourceText_, "GameRulesMods") || mc2::gate::isSet<"MC2_LAUNCHED">()) {
-        gameRules.mods = mc2::rules::launcherModDefaults();   // the launcher's preselection, on top of the new-campaign defaults
+    if (!mc2::options::cfg::get(sourceText_, "GameRulesMods")) {
+        gameRules.mods = mc2::rules::envModDefaults();   // the environment's preselection, on top of the new-campaign defaults
         for (const auto& id : mc2::mods::split(mc2::rules::newCampaignDefaults().mods))
             if (!mc2::mods::selected(gameRules.mods, id)) mc2::mods::toggle(gameRules.mods, id);
     }
@@ -95,6 +95,25 @@ std::expected<void, int> CPrefs::save() {
         savePreferenceHotKeys(text);
 #endif
     if (loadedDefault_ && text == sourceText_ && !sourceText_.empty()) return {};
+    if (auto written = writeText(std::move(text)); !written) return written;
+    loadedValues_ = values;
+#ifndef VIEWER
+    loadedKeyboard_ = preferenceHotKeysFingerprint();
+#endif
+    return {};
+}
+
+std::expected<void, int> CPrefs::saveStrings(const std::vector<std::pair<std::string, std::string>>& values) {
+    // A first save creates the file the way save() does; the strings then go into its [MechCommander2] block.
+    if (sourceText_.empty()) if (auto saved = save(); !saved) return saved;
+    std::string text = sourceText_;
+    for (const auto& [key, value] : values)
+        text = mc2::options::cfg::setRaw(std::move(text), "MechCommander2", key, 's', "\"" + (value.empty() ? std::string("-") : value) + "\"");
+    if (text == sourceText_) return {};
+    return writeText(std::move(text));
+}
+
+std::expected<void, int> CPrefs::writeText(std::string text) {
     // Keep the existing recoverable backup, and never expose a partially written file to the next startup.
     const auto current = mc2::net::userFile("options.cfg");
     const auto temporary = mc2::net::userFile("options.cfg.tmp");
@@ -111,9 +130,6 @@ std::expected<void, int> CPrefs::save() {
         std::rename(backup.c_str(), current.c_str());
         return std::unexpected(-1);
     }
-    sourceText_ = std::move(text); loadedValues_ = values; loadedDefault_ = true;
-#ifndef VIEWER
-    loadedKeyboard_ = preferenceHotKeysFingerprint();
-#endif
+    sourceText_ = std::move(text); loadedDefault_ = true;
     return {};
 }

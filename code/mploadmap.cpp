@@ -18,6 +18,8 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "mc2fmt.h"
 #include "vfs.h"
 #include "save_select.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include <memory>
 
 #ifndef GAMESOUND_H
 #include"gamesound.h"
@@ -170,6 +172,32 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 
 	if ( bSeedSingle )
 	{
+		// Missions of every installed mission pack, "<name> [<pack>]"; picking one plays it in this session (mainmenu.cpp).
+		for ( const auto& other : PlayerFrontEnd::packMissions() )
+		{
+			std::string text = other.text, pack, stem;
+			FitIniFile fit;
+			if ( PlayerFrontEnd::splitPackMission( other.key, pack, stem ) &&
+				 NO_ERR == fit.open( ("mods/" + pack + "/data/missions/" + stem + ".fit").c_str() ) && NO_ERR == fit.seekBlock( "MissionSettings" ) )
+			{
+				char name[256] = {};
+				bool useResource = false;
+				unsigned long id = 0;
+				if ( NO_ERR == fit.readIdBoolean( "MissionNameUseResourceString", useResource ) && useResource && NO_ERR == fit.readIdULong( "MissionNameResourceStringID", id ) )
+					cLoadString( id, name, 255 );
+				else
+					fit.readIdString( "MissionName", name, 255 );
+				if ( name[0] )
+					text = std::string( name ) + " [" + pack + "]";
+			}
+			auto pEntry = std::make_unique<aLocalizedListItem>();
+			*pEntry = templateItem;
+			pEntry->resize( mapList.width() - mapList.getScrollBarWidth() - 30, pEntry->height() );
+			pEntry->setHiddenText( other.key.c_str() );
+			pEntry->setText( text.c_str() );
+			pEntry->sizeToText();
+			mapList.AddItem( pEntry.release() );
+		}
 		seedFromCampaign();
 
 	}

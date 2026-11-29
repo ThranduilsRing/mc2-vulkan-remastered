@@ -120,10 +120,10 @@ def build_env(extra: dict, script: Path, watch: bool = False) -> dict:
     env["MC2_LOG"] = "1"                      # stdout is live; otherwise it goes to NUL and no marker survives
     env["MC2_NO_CURSOR_GRAB"] = "1"
     tags = env.get("MC2_DIAG_TAGS") or "GPU_CULL,LIGHTBAKE_PROOF,ANIM_GATE,TerrainLOD_prod,CONFIG,BUILD,DEVICE,SHADER_COMPILE"
-    if tags != "*" and "FIRST60" not in tags.split(","):
-        tags += ",FIRST60"
+    if tags != "*":   # FIRST60 marks the mission; CAMPAIGN_PICKER prints a relaunched child's pid, without which the run loses the child
+        tags = ",".join(dict.fromkeys(tags.split(",") + ["FIRST60", "CAMPAIGN_PICKER"]))
     if watch and tags != "*":   # the trace tags a hang or silent death leaves behind
-        tags = ",".join(dict.fromkeys(tags.split(",") + ["MAIN_STALL", "EXIT_REASON", "HITCH", "CAMPAIGN_PICKER", "PRESENT_THREAD"]))
+        tags = ",".join(dict.fromkeys(tags.split(",") + ["MAIN_STALL", "EXIT_REASON", "HITCH", "PRESENT_THREAD"]))
     env["MC2_DIAG_TAGS"] = tags
     env["MC2_INPUT_SCRIPT"] = str(script)
     env.update(extra)
@@ -196,6 +196,12 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             return True
         if not children:
             time.sleep(1.0)   # the relaunch line may still be in the pipe
+        if not children or not children[-1].alive():
+            # a relaunch whose pid line never arrived: follow the newest game's own mc2.exe child, so it is driven and ended, never orphaned
+            known = {c.pid for c in children}
+            for pid in ppc.child_pids(children[-1].pid if children else proc.pid):
+                if pid not in known:
+                    children.append(ppc.Proc(pid))
         return bool(children) and children[-1].alive()
 
     def cur_pid() -> int:

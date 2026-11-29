@@ -166,7 +166,7 @@ void process_events( void );
 
 // Helpers of main() (gameosmain_init.cpp / gameosmain_frame.cpp).
 void initDpiAwareness();
-void initLauncherEnv();
+void initPlayerSettings();
 void initInstrBanner();
 void initRenderOptionsFromConfig();
 void initResolutionFromConfig();

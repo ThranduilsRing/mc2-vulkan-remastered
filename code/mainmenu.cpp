@@ -44,6 +44,9 @@ struct DDSURFACEDESC2 {
 #include <set>
 extern CPrefs prefs;
 #include "screen_settle_capture.h"
+#include "file.h"
+#include "Gates/gate_name.h"
+#include "../GameOS/gameos/MC2Strings.h"
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
@@ -54,6 +57,24 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
     const auto [position, inserted] = reported.emplace(name);
     if (inserted && mc2_diag::tagRequested("COOP_UI"))
         std::fprintf(stderr, "[COOP_UI] %.*s %.3f %.3f\n", static_cast<int>(name.size()), name.data(), (left + right) * 400 / width, (top + bottom) * 300 / height);
+}
+// Every installed pack is playable from Solo Missions in this session (owner 11-28): the picked pack mission plays with the pack
+// layered over the session's mods (its mod.json deps join through the mount), and a stock pick restores the session's layers.
+void mountSoloPack(std::string_view pack) {
+    static const std::string sessionMod = PlayerFrontEnd::activeModId(), sessionDeps = PlayerFrontEnd::activeModDeps();
+    static std::string mounted = sessionMod;
+    const std::string want = pack.empty() ? sessionMod : std::string(pack);
+    if (want == mounted) return;
+    std::string deps = sessionDeps;
+    if (want != sessionMod && !sessionMod.empty()) deps = sessionDeps.empty() ? sessionMod : sessionMod + "," + sessionDeps;
+    _putenv_s(mc2::gate::name<"MC2_ACTIVE_MOD">(), want.c_str());
+    _putenv_s(mc2::gate::name<"MC2_MOD_DEPS">(), deps.c_str());
+    mc2::gate::invalidateAll();
+    InitModSearchPaths("./mods/");
+    MC2Strings::LoadModFits();
+    mounted = want;
+    if (mc2_diag::tagRequested("CAMPAIGN_PICKER"))
+        std::printf("[CAMPAIGN_PICKER] solo mounted mod=%s deps=%s\n", want.c_str(), deps.c_str());
 }
 void coopProofItem(std::string_view name) {
     const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
@@ -251,6 +272,7 @@ int MainMenu::init( FitIniFile& file )
 
 void MainMenu::begin()
 {
+	mountSoloPack( {} );	// back from a pack's solo mission: campaigns, loads and stock missions run on the session's layers
 	status = RUNNING;
 	promptToQuit = 0;
 	beginAnim.begin();
@@ -572,14 +594,6 @@ void MainMenu::update()
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
 	}
-    const auto pickedMission = PlayerFrontEnd::takeMissionStart();
-    if (!pickedMission.empty() && LogisticsData::instance) {
-        skipIntro();
-        LogisticsData::instance->setSingleMission(pickedMission.c_str());
-        LogisticsData::instance->setRules(prefs.gameRules);
-        status = SKIPONENEXT;
-        return;
-    }
     if (!introMovie) mc2::prewarm::pumpMain(4.0, mc2::prewarm::Screen::MainMenu, !bDrawBackground);
     const auto pickedLoad = PlayerFrontEnd::takeSaveLoad();
     if (!pickedLoad.empty() && LogisticsData::instance) {
@@ -621,7 +635,7 @@ void MainMenu::update()
 	// the New-Campaign menu action) and request RESTART, which enters MissionBegin;
 	// MissionBegin then jumps straight to the mech bay (see its RESTART handler) so
 	// the LOGISTICS capture can dump the bay/purchase/loadout/launch screens with no
-	// clicks. Requires MC2_ACTIVE_MOD + MC2_MOD_DEPS set (as the launcher does).
+	// clicks. Requires MC2_ACTIVE_MOD + MC2_MOD_DEPS set (as options.cfg ActiveMod/ModDeps do).
 	{
 		static bool s_bootToBayFired = false;
 		const std::string bootCampText = mc2::gate::str<"MC2_BOOT_TO_BAY">();   // "" when unset or empty
@@ -946,7 +960,10 @@ void MainMenu::update()
 				const char* pName = singleLoadDlg.getMapFileName();
 				if (pName)
 				{
-					LogisticsData::instance->setSingleMission( pName );
+					std::string pack, stem;
+					const bool packMission = PlayerFrontEnd::splitPackMission( pName, pack, stem );
+					mountSoloPack( pack );	// a stock row restores the session's layers
+					LogisticsData::instance->setSingleMission( packMission ? stem.c_str() : pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules
 					status = SKIPONENEXT;
 				}

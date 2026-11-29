@@ -146,17 +146,12 @@ NOFOCUS_ENV = {
     # It is a long-shipped gate, so this works on already-deployed exes with
     # no rebuild.
     "MC2_WINDOWED": "1",
-    # No launcher window. gameosmain.cpp main() hands a directly-started mc2.exe
-    # off to mc2-launcher.exe (a visible GUI) unless it sees one of a handful of
-    # "automation" env vars -- and MC2_NO_CURSOR_GRAB / MC2_WINDOW_OFFSCREEN are
-    # NOT among them. A harness that deliberately runs WITHOUT MC2_SMOKE_MODE (the
-    # menu canary pops it) therefore spawned the launcher window. MC2_NO_LAUNCHER
-    # is the long-shipped escape, so it works on already-deployed exes.
+    # Marks an automated run for the backend selection (render_backend_select.cpp) when a
+    # harness deliberately runs WITHOUT MC2_SMOKE_MODE (the menu canary pops it).
     "MC2_NO_LAUNCHER": "1",
-    # MC2_NO_LAUNCHER makes the engine read launcher_env.json next to the exe and
-    # apply its MC2_* keys (shadow size, FPS cap, PBR, cheats...), so a harness run
-    # would stop measuring the default configuration. MC2_LAUNCHER_ENV_JSON=0 is the
-    # engine's kill-switch for that read; normal front-end captures explicitly opt in.
+    # The game mounts the content options.cfg names (ActiveMod/ModDeps) and runs a relaunch's
+    # StartOnBoot; a harness run mounts what its environment names instead. Player-path runs
+    # that exercise the relaunch explicitly opt in with MC2_LAUNCHER_ENV_JSON=1.
     "MC2_LAUNCHER_ENV_JSON": "0",
 }
 
@@ -257,14 +252,6 @@ def capture_resolution(env: dict) -> "Optional[tuple[str, str]]":
     """Opt-in capture size from MC2_CAPTURE_RES=WxH (e.g. 3840x2160); None when unset or malformed. The window stays hidden off-screen."""
     m = re.fullmatch(r"\s*(\d{3,5})[xX](\d{3,5})\s*", env.get("MC2_CAPTURE_RES", ""))
     return (m.group(1), m.group(2)) if m else None
-
-
-def stage_launcher_env(install, source) -> None:
-    """Opt-in: copy `source` (a launcher_env.json, e.g. the owner's) into the lane's OWN install so a capture can reproduce an
-    owner-only gate state. Pair it with MC2_LAUNCHER_ENV_JSON=1 in the child env (apply_env keeps an explicit value); a
-    default harness run still ignores the file."""
-    import shutil
-    shutil.copyfile(source, os.path.join(os.fspath(install), "launcher_env.json"))
 
 
 def apply_env(env: "Optional[dict]" = None, *, small_window: bool = True,

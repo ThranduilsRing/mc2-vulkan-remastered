@@ -5,65 +5,7 @@
 #include <cstring>
 #include <map>
 
-TEST_CASE("campaign picker/all pack FIT pairs select independently including stock") {
-    using namespace PlayerFrontEnd;
-    struct Pack { std::string id, kind; std::map<std::string, CampaignInfo> campaigns; };
-    const std::vector<Pack> packs{{"exodus", "campaign", {{"campaign", {"Exodus"}}, {"bonus", {"Bonus"}}}},
-        {"fox", "campaign", {{"campaign", {"Desert Fox"}}}},
-        {"base", "dependency", {{"hidden", {"Hidden"}}}}, {"mechs", "assets", {}}};
-    const auto choices = campaignChoices(packs);
-    REQUIRE(choices.size() == 4);
-    CHECK((choices[0].pack.empty() && choices[0].fit == "campaign"));
-    CHECK((choices[1].pack == "exodus" && choices[1].fit == "bonus"));
-    CHECK((choices[2].pack == "exodus" && choices[2].fit == "campaign" && choices[2].title == "Exodus"));
-    CHECK((choices[3].pack == "fox" && choices[3].fit == "campaign" && choices[3].title == "Desert Fox"));
-    std::string pack, fit;
-    for (const auto& choice : choices) {
-        selectCampaign(choice, pack, fit);
-        CHECK((pack == choice.pack && fit == choice.fit));
-    }
-    CHECK(campaignChoices(std::vector<Pack>{}).size() == 1);
-}
-
-// Trigger: GuiRuntime/PlayerSettings.h and PlayerFrontEnd.cpp selection/restart handling.
-TEST_CASE("campaign picker/discovered stock FITs retain archived fallback and deduplicate") {
-    using namespace PlayerFrontEnd;
-    struct Pack { std::string id, kind; std::map<std::string, CampaignInfo> campaigns; };
-    const auto choices = campaignChoices(std::vector<Pack>{}, {"campaign", "second", "second"});
-    REQUIRE(choices.size() == 2);
-    CHECK((choices[0].pack.empty() && choices[0].fit == "campaign"));
-    CHECK((choices[1].pack.empty() && choices[1].fit == "second" && choices[1].title == "second"));
-    std::string pack = "addon", fit;
-    selectCampaign(choices[1], pack, fit);
-    CHECK((pack.empty() && fit == "second"));
-}
-
-TEST_CASE("campaign picker/duplicate titles get the pack title, unique titles stay") {
-    using namespace PlayerFrontEnd;
-    struct Pack { std::string id, kind, name; std::map<std::string, CampaignInfo> campaigns; };
-    const std::vector<Pack> packs{{"dead-end", "campaign", "Dead End / Metropolitan",{{"campaign", {"Metropolitan"}}}},
-        {"driftwood", "campaign", "Driftwood", {{"campaign", {"Metropolitan"}}}},
-        {"fox", "campaign", "Fox Pack", {{"campaign", {"Desert Fox"}}}}};
-    const auto choices = campaignChoices(packs);
-    REQUIRE(choices.size() == 4);
-    CHECK(choices[0].title == "Stock campaign");
-    CHECK(choices[1].title == "Metropolitan (Dead End)");
-    CHECK(choices[2].title == "Metropolitan (Driftwood)");
-    CHECK(choices[3].title == "Desert Fox");
-    CHECK(campaignChoiceTitle(choices, "driftwood", "campaign", "x") == "Metropolitan (Driftwood)");
-}
-
-TEST_CASE("campaign picker/disable invalid enabled addon") {
-    using namespace PlayerFrontEnd;
-    CHECK(packToggleAllowed(true, "Missing dependency"));
-    CHECK_FALSE(packToggleAllowed(false, "Missing dependency"));
-    CHECK(packToggleAllowed(false, ""));
-    CHECK(packSelected("broken", "", "broken"));
-    CHECK_FALSE(packSelected("broken", "", ""));
-    CHECK(packSelected("broken", "broken", ""));
-    CHECK_FALSE(packSelected("broken", "", "broken_other"));
-}
-TEST_CASE("campaign picker/restart preserves selected unchecked dependencies") {
+TEST_CASE("content selection/relaunch keeps enabled add-ons, base, texture pack and their dependencies") {
     using namespace PlayerFrontEnd;
     struct Pack {
         std::string id, kind, group;
@@ -80,26 +22,11 @@ TEST_CASE("campaign picker/restart preserves selected unchecked dependencies") {
     CHECK(savedDependencies({{"last_addons", "extra"}, {"last_base", "base"}, {"tex_pack_mod", "texture"}}) == "extra,texture,base");
     CHECK(pickerDependencies(packs, "", "", "") == "extra,required");
 }
-TEST_CASE("campaign picker/failed import blocks Start with its error") {
-    using namespace PlayerFrontEnd;
-    const nlohmann::json status{{"sources", {{"raw", {{"error", "Missing demo01.pak"}}}}}};
-    const auto problem = packImportProblem("", status, "raw");
-    CHECK(problem == "Import failed: Missing demo01.pak");
-    CHECK_FALSE(campaignStartAllowed(false, true, false, problem));
-    CHECK(campaignStartAllowed(false, true, false, packImportProblem("", status, "other")));
-    CHECK_FALSE(campaignStartAllowed(true, true, false, ""));
-    CHECK_FALSE(campaignStartAllowed(false, false, false, ""));
-    CHECK_FALSE(campaignStartAllowed(false, true, true, ""));
-    CHECK(packImportProblem("Invalid mod.json", {}, "raw") == "Invalid mod.json");
-}
-TEST_CASE("campaign picker/title precedence and unrecognised folders") {
+TEST_CASE("campaign menu/title precedence and FIT campaign names") {
     using namespace PlayerFrontEnd;
     CHECK(campaignTitle("Manifest title", "Desert Fox", "installer") == "Manifest title");
     CHECK(campaignTitle("", "Desert Fox", "installer") == "Desert Fox");
     CHECK(campaignTitle("", "", "carver_probe") == "carver_probe");
-    CHECK(unrecognisedCampaign("", false));
-    CHECK_FALSE(unrecognisedCampaign("Named mod", false));
-    CHECK_FALSE(unrecognisedCampaign("", true));
     const auto fit = campaignInfo("FITini\r\n[Campaign]\r\nst CampaignName = \"Exodus\"\r\n"
         "[Group0]\nl MissionCount = 2\n[Group0Mission0]\nst FileName = \"m1\"\n[Group0Mission1]\n");
     CHECK(fit.title == "Exodus");
@@ -109,7 +36,21 @@ TEST_CASE("campaign picker/title precedence and unrecognised folders") {
     CHECK(campaignInfo("[Campaign]\nst CampaignName = \"Unterminated\n").title.empty());
 }
 
-TEST_CASE("launcher presets scale shadow quality with overall quality") {
+TEST_CASE("campaign menu/duplicate titles get the pack title, import sources are not listed") {
+    using namespace PlayerFrontEnd;
+    struct Pack { std::string id, kind, name; std::map<std::string, CampaignInfo> campaigns; };
+    const std::vector<Pack> packs{{"dead-end", "campaign", "Dead End / Metropolitan",{{"campaign", {"Metropolitan"}}}},
+        {"driftwood", "campaign", "Driftwood", {{"campaign", {"Metropolitan"}}}},
+        {"fox", "campaign", "Fox Pack", {{"campaign", {"Desert Fox"}}}}, {"mcosetup628(1)", "campaign", "", {{"campaign", {"Exodus"}}}}};
+    const auto choices = campaignChoices(packs, {}, [](std::string_view id) { return id == "mcosetup628(1)"; });
+    REQUIRE(choices.size() == 4);
+    CHECK(choices[0].title == "Stock campaign");
+    CHECK(choices[1].title == "Metropolitan (Dead End)");
+    CHECK(choices[2].title == "Metropolitan (Driftwood)");
+    CHECK(choices[3].title == "Desert Fox");
+}
+
+TEST_CASE("quality presets scale shadow quality with overall quality") {
     for (int quality = 0; quality < 3; ++quality) {
         CHECK(k_gfxPresets[quality].shadQual == quality);
         CHECK(k_gfxPresets[quality].aa == (quality == 2));
@@ -117,7 +58,7 @@ TEST_CASE("launcher presets scale shadow quality with overall quality") {
 }
 
 // Trigger: GuiRuntime/PlayerSettings.h and PlayerFrontEnd.cpp discovery/manifest handling.
-TEST_CASE("campaign picker/asset mission and malformed manifest discovery") {
+TEST_CASE("campaign menu/asset mission and malformed manifest discovery") {
     using namespace PlayerFrontEnd;
     using Json = nlohmann::json;
     CHECK(packKind("assets", "magic-gamesys-tweaks", false, false) == "assets");
@@ -286,25 +227,6 @@ TEST_CASE("TextureQuality option row: range -1..3, default Auto, text form valid
     CHECK(setFromText(o, *opt, "high") == Verdict::Garbage);
 }
 
-TEST_CASE("campaign picker/import-source folders are not listed as campaigns") {
-    using namespace PlayerFrontEnd;
-    struct Pack { std::string id, kind; std::map<std::string, CampaignInfo> campaigns; };
-    const std::vector<Pack> packs{{"exodus-dca4afc8", "campaign", {{"campaign", {"Exodus"}}}},
-        {"mcosetup628(1)", "campaign", {{"campaign", {"Exodus"}}}}};  // manifest-less source folder
-    const auto choices = campaignChoices(packs, {}, [](std::string_view id) { return id == "mcosetup628(1)"; });
-    REQUIRE(choices.size() == 2);
-    CHECK(choices[1].pack == "exodus-dca4afc8");
-}
-
-TEST_CASE("campaign picker/saved import-source campaign resets to stock") {
-    using namespace PlayerFrontEnd;
-    struct Pack { std::string id; };
-    const std::vector<Pack> packs{{"exodus-dca4afc8"}, {"mcosetup628(1)"}};
-    const auto hidden = [](std::string_view id) { return id == "mcosetup628(1)"; };
-    CHECK(validSavedCampaign(packs, "mcosetup628(1)", hidden).empty());
-    CHECK(validSavedCampaign(packs, "exodus-dca4afc8", hidden) == "exodus-dca4afc8");
-    CHECK(validSavedCampaign(packs, "gone", hidden).empty());
-}
 
 TEST_CASE("frame pacing/options persist and caps resolve") {
     using namespace mc2::options;
