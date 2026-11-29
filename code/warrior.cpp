@@ -449,8 +449,7 @@ long MechWarrior::init (FitIniFile* warriorFile) {
 		photoIndex = 0;
 
 	strcpy( callsign, name );
-    const int len = strlen( callsign );
-	for ( int i = 0; i < len; i ++ )
+	if (callsign[0] != '\0')
 		CharUpper( callsign );
 		
 	result = warriorFile->readIdUChar("OldPilot",oldPilot);
@@ -911,6 +910,8 @@ void MechWarrior::destroy (void) {
 
 	// Queued waypoint markers are owned appearances; mission end used to sweep them up with the appearance heap.
 	clearTacOrderQueue();
+	// Non-owning view: init/Load delete failed radios; GameSoundSystem owns registered radios.
+	radio = nullptr;
 
 	if (brain) {
 		delete brain;

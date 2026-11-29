@@ -81,6 +81,22 @@ TEST_CASE("missing loose asset falls back but same-size mod edits keep priority"
     CHECK_FALSE(looseAssetDiffers(path, stock));
 }
 
+TEST_CASE("loose asset comparison preserves binary bytes across chunk boundaries") {
+    ModFixture fixture;
+    std::string bytes(65543, 'x');
+    bytes[65535] = '\0';
+    bytes[65536] = static_cast<char>(0xff);
+    const std::vector<unsigned char> stock(bytes.begin(), bytes.end());
+    const auto path = fixture.write("binary.tgl", bytes);
+    CHECK_FALSE(looseAssetDiffers(path, stock));
+    for (const auto index : {size_t{0}, size_t{65535}, size_t{65536}, bytes.size() - 1}) {
+        auto changed = bytes;
+        changed[index] ^= 1;
+        fixture.write("binary.tgl", changed);
+        CHECK(looseAssetDiffers(path, stock));
+    }
+}
+
 TEST_CASE("invalid override merge preserves stock fallback and earlier valid records") {
     ModFixture fixture;
     ModelOverrideRegistry registry;

@@ -291,14 +291,15 @@ LogisticsVariant::LogisticsVariant( const LogisticsChassis* pChassis , bool Desi
 
 
 }
+void LogisticsVariant::releaseChassisRef()
+{
+	if ( chassis && --chassis->refCount == 0 )
+		delete chassis;
+	chassis = nullptr;
+}
 LogisticsVariant::~LogisticsVariant()
 {
-	chassis->refCount--;
-
-	if ( chassis->refCount == 0 )
-		delete chassis;
-
-	chassis = nullptr;
+	releaseChassisRef();
 }
 
 LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )
@@ -327,6 +328,7 @@ LogisticsVariant& LogisticsVariant::operator=( const LogisticsVariant& src )
 {
 	if ( &src != this )
 	{
+		releaseChassisRef();
 		chassis = src.chassis;
 		availableToUser = src.availableToUser;
 		componentCount = src.componentCount;
@@ -339,8 +341,9 @@ LogisticsVariant& LogisticsVariant::operator=( const LogisticsVariant& src )
 
 		variantName = src.variantName;
 		
-		ID = (chassis->refCount << 16) | chassis->ID;
-		chassis->refCount++;
+		ID = chassis ? (chassis->refCount << 16) | chassis->ID : -1;
+		if (chassis)
+			chassis->refCount++;
 
 		bDesignerMech = 0;
 

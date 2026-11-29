@@ -283,6 +283,7 @@ protected:
 		int					fileID; // in csv file
 		
 		LogisticsChassis*	chassis;
+		void				releaseChassisRef();	// drop this variant's chassis share
 		std::string			variantName;	// in file
 		
 		long				componentCount;

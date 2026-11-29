@@ -275,7 +275,8 @@ bool StaticCasterSet::isMoverOwner(const void* owner) const {
 }
 
 void StaticCasterSet::appendMoverLeaves(std::vector<GpuStaticPropInstance>& leaves, uint64_t frame) const {
-    std::vector<uint32_t> order(movers_.size());
+    static thread_local std::vector<uint32_t> order;
+    order.resize(movers_.size());
     for (uint32_t i=0;i<order.size();++i) order[i]=i;
     std::sort(order.begin(),order.end(),[this](uint32_t a,uint32_t b) { return movers_[a].gameHandle<movers_[b].gameHandle; });
     for (uint32_t i:order)

@@ -16,6 +16,7 @@
 #include<gameos.hpp>
 #include "tga_scratch.h"
 #include "content_error.h"
+#include <limits>
 //---------------------------------------------------------------------------
 using RGB = struct _RGB
 {
@@ -77,13 +78,20 @@ void tgaCopy (MemoryPtr dest, MemoryPtr src, long size)
 //---------------------------------------------------------------------------
 void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 {
+	if (!ourRAM || width <= 0 || height <= 0 ||
+	    static_cast<std::size_t>(width) > std::numeric_limits<std::size_t>::max() / 4 /
+	        static_cast<std::size_t>(height)) return;
+	const std::size_t destBytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4;
+	const auto clearFailure = [&] { memset(ourRAM, 0, destBytes); };
 	std::vector<unsigned char> bytes;
 	TGAFileHeader info{};
-	if (!mc2::tga::loadTga(*tgaFile, bytes, info, "loadTGATexture")) return;
+	if (!tgaFile || !mc2::tga::loadTga(*tgaFile, bytes, info, "loadTGATexture")) { clearFailure(); return; }
+	const char* filename = tgaFile->getFilename();
 	const TGAFileHeader* header = &info;
-	if (width <= 0 || height <= 0 || header->width != width || header->height != height ||
+	if (header->width != width || header->height != height ||
 	    (header->pixel_depth != 24 && header->pixel_depth != 32)) {
-		mc2::content::error(mc2::content::Kind::Texture, tgaFile->getFilename(), "invalid TGA dimensions or depth");
+		mc2::content::error(mc2::content::Kind::Texture, filename ? filename : "", "invalid TGA dimensions or depth");
+		clearFailure();
 		return;
 	}
 	MemoryPtr tgaBuffer = bytes.data();
@@ -94,6 +102,7 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 		{
 			//------------------------------------------------
 			// If palette, use entries to create 24Bit image.
+			clearFailure();
 		}
 		break;
 
@@ -103,7 +112,7 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 			// This is just a bitmap.  Copy it into ourRAM.
 			MemoryPtr image = tgaBuffer + sizeof(TGAFileHeader);
 
-			if (!mc2::tga::tgaPixelsPresent(bytes, info, "loadTGATexture")) return;
+			if (!mc2::tga::tgaPixelsPresent(bytes, info, "loadTGATexture")) { clearFailure(); return; }
 			if (header->pixel_depth == 32)
 				memcpy(ourRAM,image,width * height * 4);
 			else
@@ -136,6 +145,7 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 		{
 			//------------------------------------------------
 			// If palette, use entries to create 24Bit image.
+			clearFailure();
 		}
 		break;
 
@@ -145,8 +155,8 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 			const std::size_t pixels = static_cast<std::size_t>(width) * height;
 			if (!mc2::tga::decodeRle(ourRAM, pixels * 4, image, bytes.size() - sizeof(TGAFileHeader),
 			                         pixels, header->pixel_depth)) {
-				memset(ourRAM, 0, pixels * 4);
-				mc2::content::error(mc2::content::Kind::Texture, tgaFile->getFilename(), "invalid TGA RLE packet");
+				clearFailure();
+				mc2::content::error(mc2::content::Kind::Texture, filename ? filename : "", "invalid TGA RLE packet");
 				return;
 			}
 
@@ -172,6 +182,7 @@ void loadTGATexture (FilePtr tgaFile, MemoryPtr ourRAM, long width, long height)
 			}
 		}
 		break;
+		default: clearFailure(); break;
 	}
 
 

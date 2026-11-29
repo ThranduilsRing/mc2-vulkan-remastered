@@ -1,6 +1,7 @@
 // MechWarrior: target priority list, attacker/target bookkeeping and weapons-status queries.
 // Declared in the class headers; shared names in warrior_internal.h.
 #include <algorithm>
+#include <vector>
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "warrior_internal.h"
 #include "sim_trace.h"
@@ -409,19 +410,15 @@ GameObjectPtr MechWarrior::calcTurretThreats (float threatRange, long minThreat)
 
 	minThreat = std::max<long>(minThreat, 1);
 
-	long turretThreat[256];
-	long turretControlThreat[256];
-	for (int i = 0; i < ObjectManager->getNumTurretControls(); i++)
-		turretControlThreat[i] = 0;
-	for (int i = 0; i < ObjectManager->getNumTurrets(); i++)
-		turretThreat[i] = 0;
+	static thread_local std::vector<long> turretControlThreat;
+	turretControlThreat.assign(ObjectManager->getNumTurretControls(), 0);
 	unsigned long vehicleWID = getVehicle()->getWatchID();
 	for (int i = 0; i < ObjectManager->getNumTurrets(); i++) {
 		Turret* turret = ObjectManager->getTurret(i);
-		if (!turret->isDisabled() && (turret->targetWID == vehicleWID)) {
-			turretThreat[i] += turret->getThreatRating();
-			if (turret->parent)		//Pop-up turrets do NOT have parents!!
-				turretControlThreat[(static_cast<BuildingPtr>(ObjectManager->getByWatchID(turret->parent)))->listID] += turret->getThreatRating();
+		if (turret->parent && !turret->isDisabled() && (turret->targetWID == vehicleWID)) {
+			if (auto* control = dynamic_cast<Building*>(ObjectManager->getByWatchID(turret->parent)))
+				if (control->listID >= 0 && control->listID < ObjectManager->getNumTurretControls())
+					turretControlThreat[control->listID] += turret->getThreatRating();
 		}
 	}
 

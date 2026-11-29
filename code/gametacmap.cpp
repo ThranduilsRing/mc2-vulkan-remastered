@@ -453,6 +453,8 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 
 					}
 
+					if (count == MAX_MOVERS)
+						return count;
 					colors[count] = colorBlip;
 					ringColors[count] = colorRing;
 					ranges[count] = pSensor->getRange();
@@ -512,6 +514,8 @@ int GameTacMap::extractBlips( unsigned long* colors, unsigned long* ringColors,
 			else
 				continue;
 
+			if (count == MAX_MOVERS)
+				return count;
 			colors[count] = colorBlip;
 			ringColors[count] = colorRing;
 			ranges[count] = range;

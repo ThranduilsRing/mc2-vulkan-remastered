@@ -434,7 +434,7 @@ long MechWarrior::calcTacOrder (long goalAction,
 			newTacOrder.attackParams.type = ATTACK_NONE;
 			newTacOrder.attackParams.method = ATTACKMETHOD_RAMMING;
 			newTacOrder.attackParams.pursue = true;
-			newTacOrder.moveParams.fromArea = globalPath[numSteps - 2].thruArea;
+			newTacOrder.moveParams.fromArea = numSteps >= 2 ? globalPath[numSteps - 2].thruArea : -1;
 			newTacOrder.moveParams.wayPath.mode[0] = newestTacOrder.moveParams.wayPath.mode[0];
 			newTacOrder.moveParams.jump = newestTacOrder.moveParams.jump;
 			newTacOrder.moveParams.keepMoving = newestTacOrder.moveParams.keepMoving;
