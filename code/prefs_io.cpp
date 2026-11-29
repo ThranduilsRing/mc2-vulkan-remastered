@@ -29,7 +29,7 @@ std::string mc2::rules::legacyCampaignMods() {
     if (!mc2::gate::get<"MC2_LAUNCHER_ENV_JSON">()) return launcherModDefaults();
     std::string ids = launcherModDefaults();
     for (const auto& addon : installedAddons())
-        if (!mc2::mods::selected(ids, addon.id)) mc2::mods::toggle(ids, addon.id);
+        if (addon.id != "mc2x-compat" && addon.id != "mco-compat" && !mc2::mods::selected(ids, addon.id)) mc2::mods::toggle(ids, addon.id);
     return ids;
 }
 extern int loadPreferenceHotKeys(FitIniFile&);

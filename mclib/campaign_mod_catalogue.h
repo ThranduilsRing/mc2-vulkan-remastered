@@ -32,9 +32,9 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
     for (std::filesystem::directory_iterator it(root, ec), end; it != end && !ec; it.increment(ec)) {
         if (!it->is_directory(ec)) continue;
         const auto id = it->path().filename().string();
-        // Worked examples, compatibility dependencies, imported rosters and graphics
-        // are not player gameplay choices. Campaign dependencies mount automatically.
-        if (id.starts_with("sample_") || id == "mc2x-compat" || id == "mco-compat" ||
+        // Worked examples, imported rosters and graphics are not player gameplay choices. The MC2X/MCO
+        // compatibility bases stay listed: the player picks them as "MC2X/MCO mechs and models" for a stock campaign.
+        if (id.starts_with("sample_") ||
             id == "mw5_mechs" || id == "mw5-vehicles" || id == "bt2018_mechs") continue;
         if (id == "magic-brain-1.45") continue; // the AI rule owns the profile (vfs refuses to mount it as an add-on)
         if (split(id).size() != 1 || id.starts_with('.')) continue;
@@ -52,7 +52,7 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
                    key.starts_with("data/defs/units/") || key.starts_with("data/pilots/") || key.starts_with("data/purchase/");
         });
         if (!gameplay) continue;
-        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end())});
+        out.push_back({id, json.value("name", id), json.value("description", std::string{}), std::move(keys), std::vector<std::string>(visited.begin(), visited.end()), type == "dependency"});
     }
     std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     return out;
