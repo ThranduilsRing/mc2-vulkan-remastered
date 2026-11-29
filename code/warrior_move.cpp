@@ -1132,6 +1132,11 @@ bool MechWarrior::movementDecisionTree (void) {
 							recalcPath = true;
 							moveParams = MOVEPARAM_SOMEWHERE_ELSE + MOVEPARAM_RANDOM_OPTIMAL;
 						}
+				if (recalcPath && mc2_diag::tagRequested("ATTACK_RANGE"))
+					mc2::fmt::print_err("[ATTACK_RANGE v1] t={:.1f} wid={} home={} dist={:.0f} desired={:.0f} situation={:.0f} min={:.0f} opt={:.0f} max={:.0f} wsr={} code={} range={}\n",
+						scenarioTime, static_cast<long>(myVehicle->getWatchID()), myVehicle->getTeam() == Team::home ? 1 : 0, distanceToTarget, desiredAttackRange,
+						getSituationFireRange(), myVehicle->getMinFireRange(), myVehicle->getOptimalFireRange(), myVehicle->getMaxFireRange(),
+						weaponsStatusResult, static_cast<int>(curTacOrder.code), static_cast<int>(curTacOrder.attackParams.range));
 				if (recalcPath && (curTacOrder.attackParams.tactic != TACTIC_TURRET)) {
 					if (target) {
 						setMoveGoal(target->getWatchID(), &targetPosition, target);
