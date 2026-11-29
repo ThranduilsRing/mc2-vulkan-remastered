@@ -661,18 +661,10 @@ BOOL EditorMFCApp::InitInstance()
 	}
 
 	if (EditorBackgroundLaunch())
-		EarlyTrace("editor: background launch (MC2_NO_ACTIVATE/MC2_WINDOW_OFFSCREEN) -- minimized, no focus");
-	if (EditorBackgroundLaunch())
-	{
-		// Background launch: minimized without focus, and any restore lands off the visible desktop.
-		WINDOWPLACEMENT wp{sizeof(WINDOWPLACEMENT)};
-		pFrame->GetWindowPlacement(&wp);
-		const LONG w = wp.rcNormalPosition.right - wp.rcNormalPosition.left, h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
-		wp.rcNormalPosition = {-32000, -32000, -32000 + w, -32000 + h};
-		wp.showCmd = SW_SHOWMINNOACTIVE;
-		pFrame->SetWindowPlacement(&wp);
-	}
-	pFrame->ShowWindow(EditorBackgroundLaunch() ? SW_SHOWMINNOACTIVE : SW_MAXIMIZE);
+		EarlyTrace("editor: background launch (MC2_NO_ACTIVATE/MC2_WINDOW_OFFSCREEN) -- parked at -32000, no focus");
+	// Background launch: shown (not minimized: a minimized frame without a taskbar button parks on the
+	// desktop's bottom-left) without focus; MainFrame::OnWindowPosChanging keeps every position at -32000.
+	pFrame->ShowWindow(EditorBackgroundLaunch() ? SW_SHOWNOACTIVATE : SW_MAXIMIZE);
 	pFrame->UpdateWindow();
 	pFrame->DrawMenuBar();
 
