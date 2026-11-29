@@ -22,13 +22,19 @@ void main() {
         float cosAlt2 = horiz * horiz;                  // |L| = 1, so cos^2(alt) = |L.xy|^2
         // Vertical half-height of the (widened, kTerrainConeScale in shadow_bake_math.h) sun disk per unit of horizontal distance.
         float cone = kTerrainConeScale * uB.sun.w / max(cosAlt2, 0.05);
+        // A face that rises toward the sun at a good part of the sun ray's slope (a cliff at grazing light) is shaded by its smooth N.L; the 32 wu facets of
+        // the displaced mesh alternately face and miss the sun there and self-shadow it as diamond blotches. Near blockers are ignored on such a face
+        // only (its rise over 128 wu, relative to the ray's); flat and sun-facing ground keeps every terrain shadow.
+        float rise = (bakeTerrainHeight(xy + dir * 64.0) - bakeTerrainHeight(xy - dir * 64.0)) / 128.0;
+        float graze = smoothstep(0.25, 0.6, rise / max(tanAlt, 1e-3));
         float stepLen = uB.march.y;
         float dist = stepLen * (0.5 + bakeHash(t));
         for (int i = 0; i < 96; ++i) {
             float rayZ = bakeTerrainRayHeight(z, dist, tanAlt);
             if (rayZ > uB.march.x || dist > uB.march.w) break;
             float h = bakeTerrainHeight(xy + dir * dist);
-            vis = min(vis, bakeTerrainMarchVisibility(rayZ, h, dist, cone));
+            float v = bakeTerrainMarchVisibility(rayZ, h, dist, cone);
+            vis = min(vis, mix(v, 1.0, graze * (1.0 - smoothstep(128.0, 256.0, dist))));
             if (vis <= 0.0) break;
             stepLen *= uB.march.z;
             dist += stepLen;
