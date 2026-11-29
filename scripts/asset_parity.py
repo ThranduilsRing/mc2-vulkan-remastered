@@ -326,6 +326,12 @@ def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
         row = index.get(_norm(rel))
         if row is not None and _sha(ref / row[0]) == digest:
             del index[_norm(rel)]
+    # A packed install (deploy_payload pack_target) holds these files inside paks/loose.mc2pak and mods/*/mod.mc2pak: the loose
+    # copies the packs supersede, and the lossy BC7 sidecars they drop, are not missing and must not be synced back from v0.4.
+    packed = install / "paks" / "pack-manifest.json"
+    if packed.is_file():
+        for rel in json.loads(packed.read_text(encoding="utf-8")).get("remove", {}):
+            index.pop(_norm(rel), None)
     result = Result(total=len(index))
     result.extra = sorted(rel for key, (rel, _size) in reference_index(install).items()
                           if key not in index and key not in skip
