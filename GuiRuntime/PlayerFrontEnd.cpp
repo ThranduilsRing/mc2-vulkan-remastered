@@ -384,10 +384,14 @@ std::string activeModDeps() { return env(mc2::gate::name<"MC2_MOD_DEPS">()).valu
 std::vector<CampaignMenuEntry> otherModCampaigns() {
     // Rescanned on every menu open (cheap: a few small FITs); import sources stay hidden while the importer reports them.
     std::vector<CampaignMenuEntry> result;
-    const auto mods = scanModCampaigns("mods");
-    for (auto& entry : modCampaignEntries(mods, activeModId(), importSourceHidden))
+    for (auto& entry : modCampaignEntries(scanModCampaigns("mods"), activeModId(), importSourceHidden))
         result.push_back({std::move(entry.key), std::move(entry.text)});
-    for (auto& entry : modMissionEntries(mods, importSourceHidden))
+    return result;
+}
+
+std::vector<CampaignMenuEntry> otherModMissions() {
+    std::vector<CampaignMenuEntry> result;
+    for (auto& entry : modMissionEntries(scanModCampaigns("mods"), activeModId(), importSourceHidden))
         result.push_back({std::move(entry.key), std::move(entry.text)});
     return result;
 }
