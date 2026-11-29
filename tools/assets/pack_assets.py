@@ -339,7 +339,7 @@ def sha256_file(p):
             h.update(c)
     return h.hexdigest()
 
-def pack_zip(out, members, unit, manifest_json=None):
+def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
     """members: sorted list of (key, Path | bytes, comment | None). Deterministic mc2pak: ZIP64 + Zstandard entries (method 93), first
     entry the stored mc2pak.json manifest the engine's PakZip requires. A pack of loose content has one synthetic source named for its
     unit (no FST TOC to hash-bind to), carried in every entry's comment; the stock pack passes its own manifest and per-entry sources."""
@@ -371,6 +371,7 @@ def pack_zip(out, members, unit, manifest_json=None):
             zi.external_attr = 0o100644 << 16
             zi.comment = comment if comment is not None else name.encode('utf-8')
             z.writestr(zi, data)
+        aliases += carried_aliases
         if aliases:
             ai = zipfile.ZipInfo('mc2pak.aliases', (1980, 1, 1, 0, 0, 0))
             ai.compress_type = zipfile.ZIP_STORED
@@ -554,6 +555,8 @@ def build_stock(root, out_root, manifest, jobs):
     work, metas, passthrough = [], [], []
     with zipfile.ZipFile(src) as z:
         man_bytes = z.read('mc2pak.json')
+        # The source pack's alias rows (duplicate FST members) are names the engine serves: they survive the rebuild.
+        src_aliases = z.read('mc2pak.aliases').decode().splitlines() if 'mc2pak.aliases' in z.namelist() else []
         for i in z.infolist():
             if i.filename.startswith('mc2pak.'):
                 continue
@@ -578,9 +581,19 @@ def build_stock(root, out_root, manifest, jobs):
         members.append((i.filename + '.ktx2', Path(job['dst']), i.comment))
     members.sort(key=lambda t: t[0].lower())
     out = out_root / 'paks' / 'stock.mc2pak'
-    pack_zip(out, members, 'stock', man_bytes)
+    pack_zip(out, members, 'stock', man_bytes, carried_stock_aliases(src_aliases, {k.lower() for k, _s, _c in members}))
     manifest['units']['paks/stock.mc2pak'] = {'sha256': sha256_file(out), 'bytes': out.stat().st_size, 'files': len(members)}
     print(f'packed paks/stock.mc2pak: {len(members)} files, {out.stat().st_size >> 20} MB', flush=True)
+
+def carried_stock_aliases(lines, stored):
+    """Source alias rows for the rebuilt stock pack; a row whose target became '<target>.ktx2' follows it under '<name>.ktx2'."""
+    out = []
+    for line in lines:
+        name, target, fst = line.split('\t')
+        if target.lower() + '.ktx2' in stored:
+            name, target = name + '.ktx2', target + '.ktx2'
+        out.append(f'{name.lower()}\t{target.lower()}\t{fst}\n')
+    return out
 
 def z_read(path, name):
     with zipfile.ZipFile(path) as z:

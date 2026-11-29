@@ -479,7 +479,10 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 		// A pack member (a .pak packet archive inside an mc2pak) is a RAM image with no descriptor to share: the child is a RAM copy of
 		// its slice, read through its own image like any other RAM file.
 		const unsigned long at = _parent->getLogicalPosition();
-		if (_parent->getFileMode() != READ || at > _parent->getLength() || fileSize > _parent->getLength() - at)
+		// A packet may be LZ/zlib stored (object2.pak): its unpacked size exceeds the stored slice and readPacket unpacks it, as the
+		// descriptor path below does; a raw slice copy only for plain files.
+		const bool packet = _parent->getFileClass() == PACKETFILE;
+		if (_parent->getFileMode() != READ || at > _parent->getLength() || (!packet && fileSize > _parent->getLength() - at))
 			return(PACKET_WRONG_SIZE);
 		parent = _parent;
 		physicalLength = fileSize;
@@ -497,7 +500,9 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 		m_children.clear();
 		inRAM = TRUE;
 		m_ownedImage.assign(std::max<size_t>(fileSize, 1), 0);
-		if (fileSize)
+		if (packet)
+			(static_cast<PacketFilePtr>(_parent))->readPacket((static_cast<PacketFilePtr>(_parent))->getCurrentPacket(), m_ownedImage.data());
+		else if (fileSize)
 			memcpy(m_ownedImage.data(), parent->fileImage + at, fileSize);
 		fileImage = m_writableImage = m_ownedImage.data();
 		return(NO_ERR);
