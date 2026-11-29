@@ -437,8 +437,9 @@ void PilotReadyScreen::drawHirePanel()
 	LogisticsData& ld = *LogisticsData::instance;
 	const long salaries = ld.projectedSalaries(), maintenance = ld.projectedMaintenance();
 	const long balance = ld.getCBills() - salaries - maintenance;
-	text( 10, 44, 330, 16, std::format( "SALARIES {}   MAINTENANCE {}   PROJECTED BALANCE {}", salaries, maintenance, balance ),
-		balance < 0 ? 0xffd04040 : 0xff5C96C2, 13, 0 );
+	// The fee readout sits in the empty message strip at the bottom of the page, clear of the title borders.
+	text( 150, 546, 470, 20, std::format( "SALARIES {}     MAINTENANCE {}", salaries, maintenance ), 0xff7fd0ff, 18, 0 );
+	text( 150, 568, 470, 20, std::format( "PROJECTED BALANCE {} C-BILLS", balance ), balance < 0 ? 0xffd04040 : 0xffffffff, 18, 0 );
 
 	// open button
 	GuiRuntime::DrawUiRect( X( 552 ), Y( 60 ), 226 * sx, 20 * sy, hireOpen ? 0xff005392 : 0xff001a2e, true );
@@ -478,9 +479,19 @@ void PilotReadyScreen::drawHirePanel()
 
 bool PilotReadyScreen::updateHirePanel()
 {
-	if ( hireHits.empty() || !userInput->isLeftClick() )
+	if ( hireHits.empty() )
 		return false;
 	const float mx = static_cast<float>( userInput->getMouseX() ), my = static_cast<float>( userInput->getMouseY() );
+	// Hovering a pilot for hire shows the full pilot panel (portrait, rank, skills) for that pilot.
+	for ( const HireHit& h : hireHits )
+		if ( h.kind == 0 && h.pilot && mx >= h.x && mx < h.x + h.w && my >= h.y && my < h.y + h.h )
+		{
+			if ( h.pilot != pCurPilot )
+				setPilot( h.pilot );
+			break;
+		}
+	if ( !userInput->isLeftClick() )
+		return false;
 	for ( const HireHit& h : hireHits )
 	{
 		if ( mx < h.x || mx >= h.x + h.w || my < h.y || my >= h.y + h.h )

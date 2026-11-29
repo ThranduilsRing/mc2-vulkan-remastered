@@ -4,6 +4,7 @@
 #include "logisticspilot.h"
 #include "logisticsmech.h"
 #include "campaign_economy.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../mclib/campaign_mods.h"
 
@@ -69,6 +70,7 @@ std::optional<long> LogisticsData::hirePilot( LogisticsPilot& pilot )
 	decrementCBills( static_cast<int>( cost ) );
 	pilot.setAvailable( true );
 	hiredPilots.insert( pilot.getFileName() );
+	if (mc2_diag::tagRequested("CAMPAIGN_ECONOMY")) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] hired {} for {} C-Bills, balance {}", pilot.getName(), cost, getCBills());
 	return cost;
 }
 
@@ -81,6 +83,7 @@ long LogisticsData::sellResourcePoints()
 		return 0;
 	setResourcePoints( 0 );
 	addCBills( static_cast<int>( gained ) );
+	if (mc2_diag::tagRequested("CAMPAIGN_ECONOMY")) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] sold RP for {} C-Bills, balance {}", gained, getCBills());
 	return gained;
 }
 
@@ -94,5 +97,6 @@ long LogisticsData::buyResourcePoints()
 		return 0;
 	decrementCBills( static_cast<int>( spent ) );
 	setResourcePoints( getResourcePoints() + static_cast<long>( rp ) );
+	if (mc2_diag::tagRequested("CAMPAIGN_ECONOMY")) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] bought {} RP for {} C-Bills, balance {}", rp, spent, getCBills());
 	return static_cast<long>( rp );
 }
