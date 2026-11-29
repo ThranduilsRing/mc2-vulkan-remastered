@@ -243,6 +243,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         // BUILDING-GLASS-1: enclosed rectangular windows of a solid cutout wall become opaque dark glass (both groups: a stock
         // texture whose alpha flag is set late sits in the alpha-OFF array yet is still cut per packet).
         for (size_t k = 0; k < layerTexels.size(); ++k) {
+            if (mc2::load::checkpoint) mc2::load::checkpoint();   // per-layer CPU passes: the load progress keeps pumping
             const auto& u = uniques[members[k]];
             if (u.tree) continue;
             bool anyClear = false;
@@ -255,13 +256,15 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         }
         std::vector<float> keepCoverage(members.size(), -1.0f);
         if (group == 1u)
-            for (size_t k = 0; k < layerTexels.size(); ++k)
+            for (size_t k = 0; k < layerTexels.size(); ++k) {
+                if (mc2::load::checkpoint) mc2::load::checkpoint();
                 // Leaf atlases have separate tiny leaves, so erosion mistakes them for wire.
                 if (uniques[members[k]].tree || mc2::vegetation::isSolidCutout(layerTexels[k], cpuArray.width, cpuArray.height,
                                                    static_cast<uint32_t>(std::min(uniques[members[k]].w, uniques[members[k]].h)))) {
                     keepCoverage[k] = mc2::vegetation::cutoutCoverage(layerTexels[k]);
                     mc2::vegetation::dilateCutoutRgb(layerTexels[k], cpuArray.width, cpuArray.height);
                 }
+            }
 
         int maxLevel = 0;
         {
@@ -283,6 +286,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
             for (size_t k = 0; k < layerTexels.size(); ++k) std::memcpy(level.data() + k * layerBytes, layerTexels[k].data(), layerBytes);
             if (lvl + 1u < levelCount)
                 for (size_t k = 0; k < layerTexels.size(); ++k) {
+                    if (mc2::load::checkpoint) mc2::load::checkpoint();
                     if (keepCoverage[k] < 0.0f) { layerTexels[k] = mc2tex::boxDownsampleRgba8(layerTexels[k], lw, lh); continue; }
                     layerTexels[k] = mc2::vegetation::downsampleCutoutRgba8(layerTexels[k], lw, lh);
                     // A tree layer is cut at a fixed 0.5 in the colour, depth and shadow passes (color_prop_tier1.frag propCoverage), so its
