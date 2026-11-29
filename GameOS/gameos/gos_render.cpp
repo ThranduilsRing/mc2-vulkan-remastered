@@ -21,6 +21,10 @@
 #include "engine_present_vk.h"
 #include "present_thread.h"
 #include "gos_crashbundle.h"
+#include "hung_watch.h"
+#ifdef PLATFORM_WINDOWS
+#include <psapi.h>
+#endif
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -270,25 +274,72 @@ void pump_loading_events()
     s_loadPumps.pumped(stamp);
     // Pump only: do not consume quit/focus/input events or reenter the game mid-load.
     SDL_PumpEvents();
-    note_window_pumped();
+    note_real_pump();
     meter.service(SDL_GetTicks64(), false);
 }
 
 // unfocused-not-responding breadcrumb: a window thread that pumps nothing for 4 s is about to be ghosted ("not responding"), and a
 // ghost the user or Windows closes leaves no dump and no EXIT_REASON. A watchdog writes MAIN_STALL begin/end to the diagnostic trace.
 static std::atomic<Uint64> s_lastWindowPumpMs{0};
+static std::atomic<Uint64> s_lastRealPumpMs{0};   // only SDL_PumpEvents/SDL_PollEvent: what Windows' hung verdict actually sees
 void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed); }
+void note_real_pump() {
+    const Uint64 now = SDL_GetTicks64();
+    s_lastRealPumpMs.store(now, std::memory_order_relaxed);
+    s_lastWindowPumpMs.store(now, std::memory_order_relaxed);
+}
+static std::atomic<const char*> s_mainPhase{"start"};
+void main_phase(std::string_view literal) { s_mainPhase.store(literal.data(), std::memory_order_relaxed); }   // literals only: NUL-terminated, static
+
+// HUNG v1: Windows' own "not responding" verdict on our window, sampled every watchdog tick; MAIN_STALL kind=watchdog_late when the
+// watchdog itself ran late (a process-wide freeze, e.g. paging). Rows only, never a dump.
+static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
+{
+#ifdef PLATFORM_WINDOWS
+    static HWND hwnd = nullptr;
+    if (!hwnd && g_sdl_window) {
+        SDL_SysWMinfo wm{};
+        SDL_VERSION(&wm.version);
+        if (SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) hwnd = wm.info.win.window;
+    }
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof(pmc);
+    const uint64_t pf = GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)) ? pmc.PageFaultCount : 0;
+    const Uint64 now = SDL_GetTicks64();
+    const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
+    if (!mc2_diag::enabled() || (edge == mc2::hung::Edge::None && !hw.lateRow())) return;
+    const Uint64 stamp = s_lastWindowPumpMs.load(std::memory_order_relaxed), real = s_lastRealPumpMs.load(std::memory_order_relaxed);
+    const char* phase = s_mainPhase.load(std::memory_order_relaxed);
+    char data[256];
+    if (edge != mc2::hung::Edge::None) {
+        mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"ms\":{},\"hung_ms\":{},\"phase\":\"{}\",\"stamp_gap_ms\":{},\"real_pump_gap_ms\":{},\"pf_delta\":{},\"watchdog_late_ms\":{}}}",
+            edge == mc2::hung::Edge::Begin ? "begin" : "end", now, hw.hungMs, phase, stamp ? now - stamp : 0, real ? now - real : 0, hw.pfDelta, hw.lateMs);
+        mc2_diag::writeEvent("HUNG", 1, frame, data);
+    }
+    if (hw.lateRow()) {
+        mc2::fmt::to_buf(data, "{{\"event\":\"watchdog_late\",\"watchdog_late_ms\":{},\"phase\":\"{}\",\"real_pump_gap_ms\":{}}}",
+            hw.lateMs, phase, real ? now - real : 0);
+        mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
+    }
+    mc2_diag::flush();
+#else
+    (void)hw; (void)frame;
+#endif
+}
+
 static void start_main_stall_watchdog()
 {
     std::thread([] {
         mc2::loadpump::StallWatch watch;
+        mc2::hung::Watch hungWatch;
         uint32_t lastFrame = 0;
         Uint64 frameChangedMs = SDL_GetTicks64();
         bool hangDumped = false;
         for (;;) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            // Hang dump: the frame counter (not the window pump, which the present worker keeps stamping) has not moved for 12 s
-            // and no loading pump ran in the last 4 s. One dump per stall; a moving frame re-arms it.
+            std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
+            sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
+            // Hang dump: the frame counter has not moved for 12 s and no loading pump ran in the last 4 s. The window pump stamp is no
+            // use here: main's bounded waits refresh it with a sent-messages-only peek while the frame is stuck. One dump per stall.
             const Uint64 now = SDL_GetTicks64();
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
             if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; hangDumped = false; }
@@ -299,9 +350,10 @@ static void start_main_stall_watchdog()
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
             if (edge == mc2::loadpump::StallEdge::None || !mc2_diag::enabled()) continue;
-            char data[96];
-            mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{}}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end", watch.gap);
-            mc2_diag::writeEvent("MAIN_STALL", 1, 0, data);
+            char data[160];
+            mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{},\"phase\":\"{}\"}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end",
+                             watch.gap, s_mainPhase.load(std::memory_order_relaxed));
+            mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
             mc2_diag::flush();
         }
     }).detach();
@@ -453,10 +505,13 @@ void window_checkpoint(std::string_view why, bool restore)
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
-    // Repair only fullscreen, preserving Z order and the owner's active app.
-    if (restore && !window_offscreen_requested() &&
+    // Repair only fullscreen, preserving Z order and the owner's active app. A window already on the monitor rect needs no SetWindowPos:
+    // the call sends synchronous messages and can wait on other processes on every alt-tab back.
+    RECT current{};
+    const RECT& r = monitor.rcMonitor;
+    const bool onMonitor = GetWindowRect(hwnd, &current) && EqualRect(&current, &r);
+    if (restore && !onMonitor && !window_offscreen_requested() &&
         (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_FULLSCREEN)) {
-        const RECT& r = monitor.rcMonitor;
         SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
     }

@@ -11,6 +11,7 @@
 #include "../../mclib/battle_bench_wait.h"
 #include "Gates/gate.h"
 #include "diagnostic_trace.h"
+#include <SDL2/SDL.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -164,6 +165,10 @@ void pumpWindowMessages() {
 #endif
     }, graphics::note_window_pumped);
 }
+
+namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }
+void notePresented() { const uint64_t now = SDL_GetTicks64(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); }
+uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_relaxed); }
 
 void start() {
     mc2::overlap::assertMainThread("present_thread::start");
