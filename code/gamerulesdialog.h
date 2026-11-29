@@ -2,7 +2,7 @@
 #define GAMERULESDIALOG_H
 // The Game Rules dialog: one row per entry of the mc2::rules::kRules descriptor table (code/game_rules.h), no per-rule code.
 // Reached from New Campaign (picker -> rules -> startNewCampaign). Page: data/defs/ui/packages/default/game/mcl_gamerules.fit
-// (a defs-only screen: it has no legacy FIT). An enum/bool row's value button cycles the rule; a numeric row is a snapping slider (drag, click, left/right); LAUNCH / DEFAULTS / BATTLETECH PRESET / BACK.
+// (a defs-only screen: it has no legacy FIT). An enum/bool row's value button cycles the rule (the AI row is three boxes + a TechBrain level drop-down; PurchaseVehicles lives on the MODS panel); a numeric row is a snapping slider (drag, click, left/right); LAUNCH / DEFAULTS / BATTLETECH PRESET / BACK.
 #include <memory>
 #include "logisticsdialog.h"
 #include "game_rules.h"
@@ -42,12 +42,15 @@ private:
 	std::string modNotice;	// confirm line after a toggle with a warning (compat-core on a stock campaign)
 	void refreshMods();
 	void refreshRows();
+	void refreshAi();
 	void cycleRow( std::size_t row );
 	void pollSliders();
 	void moveFocus( int dir );
 
 	long lastSlider[kPageRows] = {};	// last slider position the dialog applied (the page slider is re-set to the snapped notch)
 	int focusRow = -1;				// slider row the left/right keys move
+	long techLevel = 1;				// the TechBrain level the drop-down shows (kept while Stock/Magic is picked); Veteran first
+	bool aiOpen = false;			// the TechBrain level list is dropped down
 	bool editMods = false;
 	bool showFocus = false;			// the focus outline appears only after keyboard use
 

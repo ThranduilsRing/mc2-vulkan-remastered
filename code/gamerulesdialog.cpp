@@ -19,6 +19,10 @@ std::unique_ptr<GameRulesDialog> GameRulesDialog::s_instance = nullptr;
 
 namespace {
 constexpr unsigned long kRowBase = 100;     // value button of row i sends 100 + i
+constexpr unsigned long kAiStock = 120, kAiMagic = 121, kAiTech = 122, kAiLevel = 123, kAiOption = 124;	// AI boxes, the level drop-down and its 4 entries (kAiOption + level)
+const char* const kAiKeys[] = { "ai_stock", "ai_magic", "ai_tech", "ai_level", "ai_opt0", "ai_opt1", "ai_opt2", "ai_opt3" };
+std::string aiKey( std::string_view name ) { return std::string( "game.mcl_gamerules.button." ).append( name ); }
+std::string upper( std::string_view v ) { std::string t( v ); for ( char& c : t ) c = static_cast<char>( std::toupper( static_cast<unsigned char>( c ) ) ); return t; }
 constexpr unsigned long kLaunch = 90, kDefaults = 91, kPreset = 92, kBack = 93;
 
 std::string sliderKey( std::size_t row ) { return std::string( "game.mcl_gamerules.slider.row" ).append( std::to_string( row ) ); }
@@ -68,6 +72,7 @@ struct ModText { const char* id; const char* name; const char* description; };
 constexpr ModText builtins[] = {
 	{"@faster-weapons", "FASTER WEAPONS", "Straight shots travel twice as fast."},
 	{"@purchase-all", "PURCHASE ALL", "Buy any available mech or component."},
+	{"@purchase-vehicles", "  VEHICLES", "Also buy ground vehicles in the vehicle bay."},
 	{"@infinite-money", "INFINITE MONEY", "Spend freely without running out of C-Bills."},
 	{"@salvage-all", "SALVAGE EVERYTHING", "Recover every salvageable enemy mech."},
 	{"@salvage-vehicles", "  VEHICLES", "Also recover wrecked enemy ground vehicles into the vehicle bay."},
@@ -79,10 +84,13 @@ std::string compatCoreWarning() {
 	return "Makes most stock missions trivial. Recommended: AI set to " + std::string(mc2::rules::aiLabel(4)) + " or " +
 	       std::string(mc2::rules::aiLabel(5).substr(mc2::rules::aiLabel(5).find(": ") + 2)) + ".";
 }
-std::string modId(std::size_t i) { return i < 6 ? builtins[i].id : addons()[i - 6].id; }
+constexpr std::size_t kBuiltins = 7;
+// "@purchase-vehicles" is a row of this list but not a mod: it shows and edits the stored GameRules::purchaseVehicles rule (options.cfg GameRulesPurchaseVehicles).
+bool modOn(const mc2::rules::GameRules& g, const std::string& id) { return id == "@purchase-vehicles" ? g.purchaseVehicles : mc2::mods::selected(g.mods, id); }
+std::string modId(std::size_t i) { return i < kBuiltins ? builtins[i].id : addons()[i - kBuiltins].id; }
 std::string modName(std::size_t i) {
-	if (i < 6) return builtins[i].name;
-	const auto& a = addons()[i - 6];
+	if (i < kBuiltins) return builtins[i].name;
+	const auto& a = addons()[i - kBuiltins];
 	if (a.id == kCompatCore) return "MC2X/MCO MECHS AND MODELS";
 	if (a.id == "core_unlocks") return "RARE WEAPONS";
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
@@ -93,8 +101,8 @@ std::string modName(std::size_t i) {
 	return a.name.substr(0, a.name.find(" ("));
 }
 std::string modDescription(std::size_t i) {
-	if (i < 6) return builtins[i].description;
-	const auto& a = addons()[i - 6];
+	if (i < kBuiltins) return builtins[i].description;
+	const auto& a = addons()[i - kBuiltins];
 	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + compatCoreWarning();
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
@@ -104,10 +112,25 @@ std::string modDescription(std::size_t i) {
 	if (a.id == "magic-gamesys-tweaks") return "Retuned ranges, sensors and pilot skills.";
 	return "Adds gameplay content for this campaign.";
 }
+// PurchaseVehicles stays a kRules entry (options.cfg and the save block persist it) but lives on the MODS panel; the rules page skips it.
+bool ruleOnRulesPage( std::size_t rule ) { return mc2::rules::kRules[rule].key != "PurchaseVehicles"; }
+std::size_t ruleOfSlot( std::size_t slot )
+{
+	std::size_t n = 0;
+	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i )
+		if ( ruleOnRulesPage( i ) && n++ == slot ) return i;
+	return mc2::rules::kRuleCount;
+}
+std::size_t slotOfRule( std::size_t rule )
+{
+	std::size_t n = 0;
+	for ( std::size_t i = 0; i < rule; ++i ) n += ruleOnRulesPage( i ) ? 1 : 0;
+	return n;
+}
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
 std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
-bool lockedBase(std::size_t i) { return i >= 6 && !campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase; }
+bool lockedBase(std::size_t i) { return i >= kBuiltins && !campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase; }
 }  // namespace
 
 GameRulesDialog::GameRulesDialog() = default;
@@ -133,10 +156,11 @@ bool GameRulesDialog::init()
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
 	d->setDefsElementVisible("game.mcl_gamerules.text.description", false);
-	if (addons().size() + 6 > kModRows) {
+	for ( const char* k : kAiKeys ) { d->setDefsElementVisible( aiKey( k ), false ); d->modsPanel.setDefsElementVisible( aiKey( k ), false ); }
+	if (addons().size() + kBuiltins > kModRows) {
 		d->modsScroll.init(0, 0, 16, 360);
 		d->modsScroll.setOrange();
-		d->modsScroll.SetScrollMax(static_cast<float>(addons().size() + 6 - kModRows));
+		d->modsScroll.SetScrollMax(static_cast<float>(addons().size() + kBuiltins - kModRows));
 	}
 	s_instance = std::move( d );
 	return true;
@@ -172,15 +196,16 @@ void GameRulesDialog::refreshRows()
 	setDefsElementText( "game.mcl_gamerules.text.title", "GAME RULES" );
 	for ( std::size_t i = 0; i < kPageRows; ++i )
 	{
-		const bool used = i < mc2::rules::kRuleCount;
+		const std::size_t ri = ruleOfSlot( i );
+		const bool used = ri < mc2::rules::kRuleCount;
 		setDefsElementVisible( rowKey( "text", i ), used );
-		const bool slider = used && mc2::rules::isSlider( mc2::rules::kRules[i] );
+		const bool slider = used && mc2::rules::isSlider( mc2::rules::kRules[ri] );
 		if ( !used )
 		{
 			setDefsElementVisible( rowKey( "button", i ), false );
 			continue;
 		}
-		const mc2::rules::Rule& r = mc2::rules::kRules[i];
+		const mc2::rules::Rule& r = mc2::rules::kRules[ri];
 		if ( slider )
 		{
 			lastSlider[i] = mc2::rules::sliderFromValue( r, mc2::rules::getLong( working, r ) );
@@ -204,16 +229,59 @@ void GameRulesDialog::refreshRows()
 		setDefsElementVisible( sliderKey( i ), slider );
 		setDefsElementVisible( valueKey( i ), slider );
 	}
+	refreshAi();
+}
+
+// The AI rule as Stock | Magic | TechBrain boxes plus a TechBrain level drop-down (enabled only while TechBrain is picked). The stored value is the one
+// GameRules::ai number (game_rules.h aiMode/aiTechLevel/aiFromChoice).
+void GameRulesDialog::refreshAi()
+{
+	std::size_t ai = kPageRows;
+	for ( std::size_t i = 0; i < mc2::rules::kRuleCount; ++i ) if ( mc2::rules::kRules[i].key == "AI" ) ai = slotOfRule( i );
+	const mc2::rules::AiMode mode = mc2::rules::aiMode( working.ai );
+	if ( mode == mc2::rules::AiMode::TechBrain ) techLevel = mc2::rules::aiTechLevel( working.ai );
+	const bool magicOk = mc2::brainpolicy::profileInstalled();
+	const bool tech = mode == mc2::rules::AiMode::TechBrain;
+	if ( !tech ) aiOpen = false;
+	setDefsElementVisible( rowKey( "button", ai ), false );
+	const unsigned int sel = 0xffffffff, norm = kActiveValueColor;
+	auto box = [&]( const char* name, const std::string& text, bool selected, bool enabled ) {
+		setDefsElementText( aiKey( name ), text );
+		setDefsElementTextColor( aiKey( name ), !enabled ? kGreyColor : selected ? sel : norm );
+		setDefsElementDisabled( aiKey( name ), !enabled );
+		setDefsElementVisible( aiKey( name ), true );
+	};
+	box( "ai_stock", "STOCK", mode == mc2::rules::AiMode::Stock, true );
+	box( "ai_magic", "MAGIC", mode == mc2::rules::AiMode::Magic, magicOk || mode == mc2::rules::AiMode::Magic );
+	box( "ai_tech", "TECHBRAIN", tech, true );
+	box( "ai_level", upper( mc2::rules::kTechBrainLevelLabels[techLevel] ), tech, tech );
+	for ( long l = 0; l < mc2::rules::kTechBrainLevels; ++l )
+	{
+		const std::string name = "ai_opt" + std::to_string( l );
+		setDefsElementText( aiKey( name ), upper( mc2::rules::kTechBrainLevelLabels[l] ) );
+		setDefsElementTextColor( aiKey( name ), l == techLevel ? sel : norm );
+		setDefsElementVisible( aiKey( name ), aiOpen );
+	}
+	// The open list covers the row below and the BACK button: hide what it covers.
+	if ( ai + 1 < kPageRows ) setDefsElementVisible( rowKey( "button", ai + 1 ), !aiOpen && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
+	setDefsElementVisible( "game.mcl_gamerules.button.back", !aiOpen );
 }
 
 int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 {
 	if (who >= kRowBase && who < kRowBase + kModRows) {
 		const auto i = who - kRowBase + owner->modOffset;
-		if (!owner->editMods || i >= addons().size() + 6 || lockedBase(i)) return 0;
+		if (i >= addons().size() + kBuiltins || lockedBase(i)) return 0;
+		if (!owner->editMods && modId(i) != "@purchase-vehicles") return 0;
 		if (modId(i) == "@salvage-vehicles" && !mc2::mods::selected(owner->working.mods, "@salvage-all")) return 0;
+		if (modId(i) == "@purchase-vehicles") {	// a rule, not a mod: editable wherever the rules dialog is, as the Game Rules row was
+			owner->working.purchaseVehicles = !owner->working.purchaseVehicles;
+			owner->highlightedMod = static_cast<int>(i);
+			owner->refreshMods();
+			return 0;
+		}
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
-		if (i >= 6 && !on && !mc2::mods::conflict(addons()[i - 6], addons(), owner->working.mods).empty()) return 0;
+		if (i >= kBuiltins && !on && !mc2::mods::conflict(addons()[i - kBuiltins], addons(), owner->working.mods).empty()) return 0;
 		mc2::mods::toggle(owner->working.mods, modId(i));
 		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MC2X/MCO MECHS AND MODELS ON. ") + compatCoreWarning() : std::string{};
 		owner->highlightedMod = static_cast<int>(i);
@@ -234,18 +302,18 @@ void GameRulesDialog::refreshMods()
 	modsPanel.setDefsElementVisible("game.mcl_gamerules.button.preset", false);
 	for (std::size_t row = 0; row < kPageRows; ++row) {
 		const auto i = row + modOffset;
-		const bool used = row < kModRows && i < addons().size() + 6;
+		const bool used = row < kModRows && i < addons().size() + kBuiltins;
 		modsPanel.setDefsElementVisible(sliderKey(row), false);
 		modsPanel.setDefsElementVisible(valueKey(row), false);
 		modsPanel.setDefsElementVisible(rowKey("text", row), used);
 		modsPanel.setDefsElementVisible(rowKey("button", row), used);
 		if (!used) continue;
-		const bool on = mc2::mods::selected(working.mods, modId(i));
-		auto why = i < 6 ? std::string{} : mc2::mods::conflict(addons()[i - 6], addons(), working.mods);
+		const bool on = modOn(working, modId(i));
+		auto why = i < kBuiltins ? std::string{} : mc2::mods::conflict(addons()[i - kBuiltins], addons(), working.mods);
 		why = why.substr(0, why.find(": "));
 		for (std::size_t other = 0; other < addons().size(); ++other)
-			if (why == addons()[other].name) { why = modName(other + 6); break; }
-		const bool enabled = editMods && !lockedBase(i) && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
+			if (why == addons()[other].name) { why = modName(other + kBuiltins); break; }
+		const bool enabled = (editMods || modId(i) == "@purchase-vehicles") && !lockedBase(i) && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
 		modsPanel.setDefsElementText(rowKey("text", row), modName(i) + (why.empty() ? "" : " (conflicts with " + why + ")"));
 		modsPanel.setDefsElementTextColor(rowKey("text", row), enabled ? kActiveColor : kGreyColor);
 		modsPanel.setDefsElementText(rowKey("button", row), on ? "ON" : "OFF");
@@ -272,9 +340,27 @@ void GameRulesDialog::cycleRow( std::size_t row )
 int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 {
 	if ( bDone ) return 0;
-	if ( who >= kRowBase && who < kRowBase + mc2::rules::kRuleCount )
+	if ( who >= kAiStock && who < kAiOption + mc2::rules::kTechBrainLevels )
 	{
-		if ( !mc2::rules::isSlider( mc2::rules::kRules[who - kRowBase] ) ) cycleRow( who - kRowBase );
+		using mc2::rules::AiMode;
+		if ( who == kAiLevel ) aiOpen = !aiOpen;
+		else
+		{
+			aiOpen = false;
+			if ( who == kAiStock ) working.ai = mc2::rules::aiFromChoice( AiMode::Stock, techLevel );
+			else if ( who == kAiMagic ) { if ( mc2::brainpolicy::profileInstalled() ) working.ai = mc2::rules::aiFromChoice( AiMode::Magic, techLevel ); }
+			else if ( who == kAiTech ) working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel );
+			else { techLevel = static_cast<long>( who - kAiOption ); working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel ); }
+		}
+		soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
+		refreshRows();
+		return 0;
+	}
+	aiOpen = false;
+	if ( who >= kRowBase && who < kRowBase + kPageRows )
+	{
+		const std::size_t ri = ruleOfSlot( who - kRowBase );
+		if ( ri < mc2::rules::kRuleCount && !mc2::rules::isSlider( mc2::rules::kRules[ri] ) ) cycleRow( ri );
 	}
 	else if ( who == kDefaults )
 	{
@@ -346,7 +432,7 @@ void GameRulesDialog::update()
 	userInput->setMouseCursor( mState_NORMAL );
 	LogisticsScreen::update();
 	modsPanel.update();
-	if (addons().size() + 6 > kModRows) {
+	if (addons().size() + kBuiltins > kModRows) {
 		float x, y, w, h, sx, sy, ox, oy;
 		if (modsPanel.getDefsElementScreenRect(rowKey("button", 0), x, y, w, h)) {
 			aObject::getCanvasTransform(sx, sy, ox, oy);
@@ -358,7 +444,7 @@ void GameRulesDialog::update()
 		if (offset != modOffset) { modOffset = offset; refreshMods(); }
 	}
 	const auto mouse = ImGui::GetIO().MousePos;
-	for (std::size_t row = 0; row < kModRows && row + modOffset < addons().size() + 6; ++row) {
+	for (std::size_t row = 0; row < kModRows && row + modOffset < addons().size() + kBuiltins; ++row) {
 		float x, y, w, h;
 		if (modsPanel.getDefsElementScreenRect(rowKey("text", row), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * h / 32 && mouse.y >= y && mouse.y <= y + h) {
 			if (highlightedMod != static_cast<int>(row) + modOffset) modNotice.clear();   // the toggle confirm line lasts until the pointer moves on
@@ -385,7 +471,7 @@ void GameRulesDialog::update()
 		else if ( gos_GetKeyStatus( KEY_DOWN ) == KEY_RELEASED || gos_GetKeyStatus( KEY_TAB ) == KEY_RELEASED ) moveFocus( 1 );
 	}
 	if ( gos_GetKeyStatus( KEY_RETURN ) == KEY_RELEASED ) handleMessage( 0, kLaunch );
-	else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) handleMessage( 0, kBack );
+	else if ( gos_GetKeyStatus( KEY_ESCAPE ) == KEY_RELEASED ) { if ( aiOpen ) { aiOpen = false; refreshAi(); } else handleMessage( 0, kBack ); }
 }
 
 void GameRulesDialog::render()
@@ -406,9 +492,22 @@ void GameRulesDialog::render()
 		drawDefsRect( x + frac * ( w - thumbW ) + ( thumbW - tickW ) * 0.5f, y - h * 0.22f, tickW, h * 0.3f, 0xffc66600, true );
 		if ( showFocus && static_cast<int>( i ) == focusRow ) drawDefsRect( x - 2.0f, y - 2.0f, w + 4.0f, h + 4.0f, 0xff5C96C2, false );
 	}
+	// Selected AI box: a tinted fill and outline over the button; the drop-down gets an arrow while it is usable.
+	{
+		const mc2::rules::AiMode mode = mc2::rules::aiMode( working.ai );
+		const char* const names[] = { "ai_stock", "ai_magic", "ai_tech" };
+		float x, y, w, h;
+		const int sel = static_cast<int>( mode );
+		if ( getDefsElementScreenRect( aiKey( names[sel] ), x, y, w, h ) ) { drawDefsRect( x, y, w, h, 0x405C96C2, true ); drawDefsRect( x, y, w, h, 0xffc66600, false ); }
+		if ( mode == mc2::rules::AiMode::TechBrain && getDefsElementScreenRect( aiKey( "ai_level" ), x, y, w, h ) )
+		{
+			const float aw = h * 0.40f, ah = h * 0.06f, cx = x + w - h * 0.45f, cy = y + h * 0.42f;
+			for ( int k = 0; k < 5; ++k ) drawDefsRect( cx - aw * 0.5f * ( 1.0f - k * 0.2f ), cy + k * ah, aw * ( 1.0f - k * 0.2f ), ah, 0xffffffff, true );
+		}
+	}
 	gos_SetHudScaleExempt( false );
 	modsPanel.render(0, 0);
-	if (addons().size() + 6 > kModRows) {
+	if (addons().size() + kBuiltins > kModRows) {
 		aObject::beginGuiBridgeCanvas();
 		modsScroll.render();
 		aObject::endGuiBridge();
