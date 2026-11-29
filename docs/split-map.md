@@ -207,6 +207,7 @@ Split commit: `009e31493`.
 |---|---|
 | `logisticsdata.cpp` | keeps the constructor / destructor, the campaign and multiplayer start and the small accessors |
 | `logisticsdata_availability.cpp` | LogisticsData: updateAvailability, the front-end state dump and the availability append. |
+| `logisticsdata_economy.cpp` | LogisticsData: the campaign economy of the Magic builds (MCO fees and pilot hiring, MC2X/MCO RP <-> C-Bills). |
 | `logisticsdata_init.cpp` | LogisticsData: the front-end data load (components, pilots, variants, vehicles), the smart-load gate and the mission availability queries. |
 | `logisticsdata_inventory.cpp` | LogisticsData: components, mech purchase and sale, force groups, inventory lists and the vehicle pilot (with the infinite-money cheat gate). |
 | `logisticsdata_modify.cpp` | LogisticsData: current-mission accessors, mech modification accept / cancel, and the encrypt / decrypt helpers. |
