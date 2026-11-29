@@ -20,16 +20,25 @@ void drawOptions();
 void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();
 std::string takeCampaignLaunch();
-std::string takeMissionStart();
 std::string takeSaveLoad();
 int restartIfRequested(int argc, char** argv);
 
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
 struct CampaignMenuEntry { std::string key, text; };
 std::vector<CampaignMenuEntry> otherModCampaigns();   // campaigns that need a different mod layer; key = "<mod>::<fit>"
-std::vector<CampaignMenuEntry> otherModMissions();    // Solo Missions of unmounted mission packs; key = "<mod>::mission:<stem>"
+std::vector<CampaignMenuEntry> packMissions();        // Solo Missions of every installed mission pack; key = "<mod>::mission:<stem>"
 inline constexpr std::string_view kStockNoModKey = "::campaign";   // stock campaign with no mod layer mounted
 inline bool isCrossModKey(std::string_view key) { return key.find("::") != std::string_view::npos; }
+// A packMissions() key -> its pack and mission stem; false (both empty) for a stock Solo Missions row.
+inline bool splitPackMission(std::string_view key, std::string& pack, std::string& stem) {
+    constexpr std::string_view sep = "::mission:";
+    const auto at = key.find(sep);
+    pack.clear(); stem.clear();
+    if (at == 0 || at == std::string_view::npos || at + sep.size() >= key.size()) return false;
+    pack = key.substr(0, at);
+    stem = key.substr(at + sep.size());
+    return true;
+}
 // A campaign save's General block records the mounted layers as ActiveMod / ModDeps ("-" = none, an empty quoted string reads back as absent).
 inline std::string saveModField(std::string_view value) { return value.empty() ? std::string("-") : std::string(value); }
 inline std::string loadModField(std::string_view value) { return value == "-" ? std::string() : std::string(value); }
