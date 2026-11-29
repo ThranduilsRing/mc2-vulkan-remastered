@@ -58,7 +58,7 @@ TerrainShorelineKnobs gos_TerrainShorelineKnobs() {
     if (gosPostProcess* pp = getGosPostProcess()) k.waterElevation = pp->getWaterElevation();
     k.timeSeconds  = gos_GetShaderClockSeconds();
     k.strength     = mc2::gate::get<"MC2_TERRAIN_SHORELINE_STRENGTH">();
-    k.foamStrength = 1.0f;
+    k.foamStrength = kShoreFoam ? 1.0f : 0.0f;
     // Band widths are HORIZONTAL runs from the waterline (wet 16 wu, foam 5 wu by default); the legacy _HEIGHT names
     // are aliases read only while the _RUN name is unset.
     k.wetRun  = mc2::gate::isSet<"MC2_TERRAIN_SHORELINE_WET_RUN">()  ? mc2::gate::get<"MC2_TERRAIN_SHORELINE_WET_RUN">()

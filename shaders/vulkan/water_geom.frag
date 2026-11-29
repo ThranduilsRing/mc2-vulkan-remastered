@@ -26,6 +26,9 @@ layout(early_fragment_tests) in;
 layout(constant_id = 11) const int kReflectionCoverage = 0;
 layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
+// White shore foam (waterline, swash, breakers, wash) is off (owner 11-28); twin of kShoreFoam in gos_postprocess.h.
+// Open-water whitecaps and actor wakes are not shore foam and stay.
+const bool kShoreFoam = false;
 #define PREC highp
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
@@ -771,7 +774,7 @@ void main(void)
     float nearShore = (1.0 - smoothstep(36.0, 100.0, shoreDistance)) * shelfFade;
     float foam = 1.0 - smoothstep(2.0, 6.0 + foamAA, abs(shoreDistance - washReach));
     float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * 0.10;
-    float foamMix = (foam * 0.42 * foamBreakup + wash) * nearShore;
+    float foamMix = kShoreFoam ? (foam * 0.42 * foamBreakup + wash) * nearShore : 0.0;
     if (shorelineLook > 0) {
         foamMix = 0.0;
         shoreRipple = 0.0;
@@ -781,7 +784,7 @@ void main(void)
         vec2 foamDx = dFdx(q), foamDy = dFdy(q);
         // Coastal look: the shelf-edge break sits where the turquoise turns blue, often beyond the coast band.
         float shelfBreak = shorelineLook == 1 ? 17.0 + 7.0 * vnoise(WorldPos.xy / 700.0) : 0.0;
-        if (coastWeight > 0.0 || abs(shoreDepth - shelfBreak) < 6.0) {
+        if (kShoreFoam && (coastWeight > 0.0 || abs(shoreDepth - shelfBreak) < 6.0)) {
             vec4 foamTex = textureGrad(u_shoreFoam, fract(q), foamDx, foamDy);
             float lace = textureGrad(u_shoreFoam, fract(q*2.31+0.37), foamDx*2.31, foamDy*2.31).r;
             float brokenPhase = breakerPhase + (lace - 0.5) * 2.4;
