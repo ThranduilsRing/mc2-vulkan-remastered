@@ -255,23 +255,9 @@ public:
 			// CPU look" symptom. Mirrors code/gamecam.cpp:178-185 exactly.
 			glm::vec3 camOrig = getCameraOrigin();
 			gos_SetTerrainCameraPos(camOrig.x, camOrig.y, camOrig.z);
-			gos_SetTerrainLightDir(lightDirection.x, lightDirection.y, lightDirection.z);
-			// Publish the same mission and prop lighting inputs as GameCamera.
-			RenderCore::LegacyMissionLighting lighting;
-			lighting.cameraDirection = lighting.effectiveDirection = {lightDirection.x, lightDirection.y, lightDirection.z};
-			const DWORD sun = getLightColor(0), ambient = getLightColor(1);
-			for (int i = 0; i < 3; ++i) {
-				const int shift = 16 - 8 * i;
-				lighting.directionalColor[i] = float((sun >> shift) & 255u) / 255.0f;
-				lighting.ambientColor[i] = float((ambient >> shift) & 255u) / 255.0f;
-			}
-			const float intensity = std::clamp(lightDirection.z, 0.0f, 1.0f);
-			lighting.flatLight = {getLightRed(intensity)/255.0f, getLightGreen(intensity)/255.0f, getLightBlue(intensity)/255.0f};
-			lighting.authoredPitch = getDayLightPitch();
-			lighting.night = getIsNight();
-			lighting.nightFactor = getNightFactor();
-			lighting.daylightLevel = terrain_daylight::level(lighting.authoredPitch, lighting.night, lighting.nightFactor);
-			lighting.skyNumber = gos_GetSkyNumber();
+			// The same mission lighting producer as GameCamera::renderTerrainSceneState (sun through the time-of-day state, flat light,
+			// authored-sun ratios and relights), then the same publish.
+			const RenderCore::LegacyMissionLighting lighting = missionLightingInputs();
 			const auto& resolved = GameAdapters::Environment::publishLighting(lighting);
 			gos_SetTerrainMissionFlatLight(resolved.flatLight[0], resolved.flatLight[1], resolved.flatLight[2]);
 			extern void gos_SetNightState(bool, float);
