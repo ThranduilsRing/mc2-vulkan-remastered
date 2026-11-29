@@ -76,6 +76,8 @@ std::string modId(std::size_t i) { return i < 6 ? builtins[i].id : addons()[i - 
 std::string modName(std::size_t i) {
 	if (i < 6) return builtins[i].name;
 	const auto& a = addons()[i - 6];
+	if (a.id == "mc2x-compat") return "MC2X MECHS AND MODELS";
+	if (a.id == "mco-compat") return "MCO MECHS AND MODELS";
 	if (a.id == "core_unlocks") return "RARE WEAPONS";
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
 	if (a.id == "sample_new_variant") return "ATLAS SAMPLER";
@@ -87,6 +89,7 @@ std::string modName(std::size_t i) {
 std::string modDescription(std::size_t i) {
 	if (i < 6) return builtins[i].description;
 	const auto& a = addons()[i - 6];
+	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Adds the mechs and models from this pack to the stock campaign.";
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";

@@ -103,6 +103,10 @@ TEST_CASE("purchase_catalog/installed assets mount without selecting a campaign"
     CHECK(mc2purchase::mountForStock("sample_variant", "bt2018_mechs; sample_variant"));
     // The imported rosters are hidden from the add-on picker, so they mount by default.
     CHECK(mc2purchase::mountForStock("bt2018_mechs", ""));
+    // The MCO/MC2X bases are dependency packs: not auto-mounted, but a picker selection (MC2_MOD_DEPS) mounts them for stock.
+    CHECK_FALSE(mc2purchase::mountForStock("mc2x-compat", ""));
+    CHECK(mc2purchase::mountForStock("mc2x-compat", "mc2x-compat"));
+    CHECK(mc2purchase::mountForStock("mco-compat", "extra,mco-compat"));
     CHECK(mc2purchase::mountForStock("mw5_mechs", ""));
     CHECK(mc2purchase::mountForStock("mw5-vehicles", ""));
     CHECK(mc2purchase::mountForStock("mc2-vehicle-kit", ""));
