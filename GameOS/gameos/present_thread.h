@@ -79,4 +79,7 @@ void hungWait(std::string_view reason);
 void notePresented();
 // SDL ticks of the last notePresented() (0 = none yet).
 uint64_t lastPresentedMs();
+// vkQueuePresentKHR outlived its bound and is still parked on its own thread (SLOW_FRAME row).
+void notePresentParked(bool parked);
+bool presentParked();
 }

@@ -1150,6 +1150,7 @@ int main(int argc, char** argv)
         vkCtx.beginFrame();   // frame 1 of the completion tracker
     }
     if (!headless) mc2vk::present_thread::start();
+    if (!headless) mc2::overlap::setWaitPump(mc2vk::present_thread::pumpWindowMessages);
 #endif
     bool presentJoinPending = false;
     crashbundle_session_open();   // closed below with EXIT_REASON; left open, the next launch records an unclean exit
@@ -1341,6 +1342,8 @@ int main(int argc, char** argv)
 			frameRate = 30.0f;
 		else
 			frameRate = dt ? (1000.0f / static_cast<float>(dt)) : 0.0f;
+        graphics::end_frame_phases(static_cast<uint64_t>(dt), g_mc2FrameCounter.load(std::memory_order_relaxed), mc2vk::present_thread::enabled(),
+                                   mc2vk::present_thread::presentParked());
         if (s_focusMeter.frame(SDL_GetTicks64(), static_cast<uint64_t>(dt), mc2vk::present_thread::lastPresentedMs())) {
             const auto& f = s_focusMeter;   // stdout is NUL in normal play: the trace event is the owner-session record
             mc2::fmt::print_out("[FOCUS v1] regain_ms={} first_present_ms={} worst_frame_ms={} settle_frames={} away_ms={}\n",

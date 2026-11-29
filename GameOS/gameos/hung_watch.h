@@ -28,4 +28,26 @@ struct Watch {
     }
     bool lateRow() const { return lateMs > kLateRowMs; }
 };
+
+// SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.
+struct PhaseClock {
+    static constexpr std::uint64_t kSlowFrameMs = 500;
+    static constexpr int kMax = 16;
+    const char* current = nullptr;
+    double sinceMs = 0;
+    int count = 0;
+    const char* names[kMax]{};
+    double ms[kMax]{};
+    void charge(double nowMs) {
+        if (current) {
+            int i = 0;
+            while (i < count && names[i] != current) ++i;
+            if (i == count && count < kMax) { names[count] = current; ms[count++] = 0; }
+            if (i < count) ms[i] += nowMs - sinceMs;
+        }
+        sinceMs = nowMs;
+    }
+    void enter(const char* phase, double nowMs) { charge(nowMs); current = phase; }
+    void clear() { count = 0; }   // after charge(now) and reading names/ms at the frame end
+};
 }

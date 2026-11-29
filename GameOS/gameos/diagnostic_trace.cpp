@@ -55,6 +55,7 @@ const std::unordered_set<std::string>& knownTags() {
         "MAIN_STALL",   // {"event":"begin"|"end",...}: the window thread pumped no messages for >=4 s (gos_render.cpp watchdog); a begin with no end = hung, then killed. event "watchdog_late": the watchdog itself woke >2 s late.
         "HUNG",         // HUNG v1 {"event":"begin"|"end",...}: Windows' IsHungAppWindow verdict on the game window changed (gos_render.cpp watchdog).
         "FOCUS",        // [FOCUS v1] once per focus regain: regain/first-present/worst settle frame ms (gameosmain.cpp, focus_regain_meter.h).
+        "SLOW_FRAME",   // {"frame_ms","present","parked","phases":{name:ms}} per main frame >= 500 ms (gos_render.cpp end_frame_phases).
         "SHADER_COMPILE",
         "CAPTURE_FOCUS",
         "COMPASS_SYNC",   // [COMPASS_SYNC]: per-frame compass camera position/yaw/pitch at the render-time refresh. Opt-in.
@@ -102,6 +103,7 @@ constexpr std::string_view kDefaultTags[] = {
     "MAIN_STALL",
     "HUNG",
     "FOCUS",
+    "SLOW_FRAME",
     "SHADER_COMPILE",
 };
 
