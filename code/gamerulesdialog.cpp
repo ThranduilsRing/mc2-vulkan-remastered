@@ -73,8 +73,11 @@ constexpr ModText builtins[] = {
 	{"@jumpjets-all", "JUMP JETS FOR ALL", "Fit jump jets to any mech."}
 };
 constexpr std::string_view kCompatCore = "compat-core";
-// Owner 11-28: recommend, never force. Names match the AI rule and the gameplay difficulty buttons.
-constexpr const char* kCompatCoreWarning = "Makes most stock missions trivial. Recommended with AI set to TechBrain: Legend on ELITE difficulty.";
+// Owner 11-28: recommend, never force. The level names come from the AI rule's own labels so the text cannot drift.
+std::string compatCoreWarning() {
+	return "Makes most stock missions trivial. Recommended: AI set to " + std::string(mc2::rules::aiLabel(4)) + " or " +
+	       std::string(mc2::rules::aiLabel(5).substr(mc2::rules::aiLabel(5).find(": ") + 2)) + ".";
+}
 std::string modId(std::size_t i) { return i < 6 ? builtins[i].id : addons()[i - 6].id; }
 std::string modName(std::size_t i) {
 	if (i < 6) return builtins[i].name;
@@ -91,7 +94,7 @@ std::string modName(std::size_t i) {
 std::string modDescription(std::size_t i) {
 	if (i < 6) return builtins[i].description;
 	const auto& a = addons()[i - 6];
-	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + kCompatCoreWarning;
+	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + compatCoreWarning();
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
@@ -203,7 +206,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
 		if (i >= 6 && !on && !mc2::mods::conflict(addons()[i - 6], addons(), owner->working.mods).empty()) return 0;
 		mc2::mods::toggle(owner->working.mods, modId(i));
-		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MC2X/MCO MECHS AND MODELS ON. ") + kCompatCoreWarning : std::string{};
+		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MC2X/MCO MECHS AND MODELS ON. ") + compatCoreWarning() : std::string{};
 		owner->highlightedMod = static_cast<int>(i);
 		owner->refreshMods();
 		return 0;
