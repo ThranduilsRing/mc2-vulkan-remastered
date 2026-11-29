@@ -53,3 +53,16 @@ def test_scenario_directives(tmp_path):
     f.write_text("#! watch\n#! nonblank a\n#! needs mods/x\nfocuscycle 3\nmark done\n", encoding="utf-8")
     sc = parse_scenario(f)
     assert sc["watch"] and sc["nonblank"] == ["a"] and sc["needs"] == ["mods/x"] and sc["steps"][0] == "focuscycle 3"
+
+
+def test_child_pids_finds_a_spawned_process_by_parent_and_image():
+    # the fallback that follows a relaunched game whose pid line never reached the harness (11-28 orphan)
+    import os
+    import subprocess
+    child = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    try:
+        assert child.pid in ppc.child_pids(os.getpid(), Path(sys.executable).name.lower())
+        assert child.pid not in ppc.child_pids(os.getpid())   # default image is mc2.exe
+    finally:
+        child.kill()
+        child.wait()
