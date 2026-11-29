@@ -119,6 +119,14 @@ void Mission::updateMissionTest(bool report) {
                     enemy = m;
             }
             const bool log = (gotoTick++ % 60) == 0;
+            if (!enemy && log && mc2_diag::tagRequested("MISSION_GOTO")) {
+                int shown = 0;
+                for (long i = 0; i < ObjectManager->getNumMovers() && shown < 12; ++i) {
+                    auto* m = ObjectManager->getMover(i);
+                    if (m && m->getTeam() && !Team::home->isFriendly(m->getTeam()) && ++shown)
+                        mc2::fmt::print_err("[MISSION_GOTO v1] attack candidate wid={} name={} dead={} disabled={}\n", static_cast<long>(m->getWatchID()), mc2::fmt::safe(m->getName()), m->isDestroyed() ? 1 : 0, m->isDisabled() ? 1 : 0);
+                }
+            }
             for (long i = 0; enemy && i < Team::home->getRosterSize(); ++i) {
                 auto* mover = Team::home->getMover(i);
                 if (!mover || mover->isDisabled() || mover->isDestroyed() || !mover->getPilot()) continue;
