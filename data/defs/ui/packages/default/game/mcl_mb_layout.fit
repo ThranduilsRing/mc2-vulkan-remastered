@@ -3013,7 +3013,7 @@ GuiButton {
     hitRect = "480,113,40,14"
     textRect = "480,113,40,14"
     textRectMode = "explicit_legacy"
-    visibleText = "BUY\n+5 T"
+    visibleText = "REFUND"
     font = "Agency Regular"
     fontStyle = "Regular"
     fontSize = 10

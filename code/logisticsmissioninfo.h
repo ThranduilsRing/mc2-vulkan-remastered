@@ -83,7 +83,7 @@ class LogisticsMissionInfo
 		void				decrementCBills(int amount) { CBills -= amount; }
 		// Bought drop weight applies to the current mission only (dropweight::Ledger reads empty in any other mission).
 		int					getDropWeightPurchases() const { return dropWeight.countFor( currentMissionName ); }
-		void				addDropWeightPurchase( long price ) { dropWeight.add( currentMissionName, price ); }
+		void				addDropWeightPurchase( long price ) { CBills += dropWeight.add( currentMissionName, price ); }	// a ledger left from another mission is refunded
 		long				refundDropWeight() { return dropWeight.refund( currentMissionName ); }
 
 		const std::string& 	getCampaignName( ) const { return campaignName; }

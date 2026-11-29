@@ -23,6 +23,24 @@ inline long priceForNext(int n)
 	return static_cast<long>(std::floor(p / 100.0 + 0.5)) * 100L;
 }
 
+// The C-Bills n purchases cost from the first one: a loaded ledger's `spent` is clamped to it.
+inline long priceSum(int n)
+{
+	long sum = 0;
+	for (int i = 0; i < n; ++i) sum += priceForNext(i);
+	return sum;
+}
+
+// Saves before 11-29 kept bought weight for the rest of the campaign at the first curve (first purchase 25,000) and named no mission:
+// loading one refunds what those purchases cost.
+inline long legacyPriceSum(int n)
+{
+	long sum = 0;
+	for (int i = 0; i < n; ++i)
+		sum += static_cast<long>(std::floor(250.0 * (1.0 + kLogK * std::log(1.0 + i)) + 0.5)) * 100L;
+	return sum;
+}
+
 // The lance is never trimmed for the player: over the limit only blocks the screen buttons.
 inline bool overLimit(long currentTons, long maxTons) { return currentTons > maxTons; }
 
@@ -37,12 +55,14 @@ struct Ledger
 	int countFor(std::string_view current) const { return mission == current ? count : 0; }
 	long spentFor(std::string_view current) const { return mission == current ? spent : 0; }
 
-	// Record one purchase for `current`; a ledger left from another mission is dropped first.
-	void add(std::string_view current, long price)
+	// Record one purchase for `current`. A ledger left from another mission is refunded first: returns those C-Bills to give back.
+	[[nodiscard]] long add(std::string_view current, long price)
 	{
-		if (mission != current) { count = 0; spent = 0; mission.assign(current); }
+		long back = 0;
+		if (mission != current) { back = spent; count = 0; spent = 0; mission.assign(current); }
 		++count;
 		spent += price;
+		return back;
 	}
 
 	// Undo everything bought for `current`; returns the C-Bills to give back in full.
