@@ -75,4 +75,11 @@ bool takeFailure(std::string& reason);
 void pumpWindowMessages();
 // Main only, once a wait passed its hang bound: exits through fatalBackendFailure(reason) unless a debugger is attached (then it returns).
 void hungWait(std::string_view reason);
+// Present path: a frame reached the display (or an offscreen frame finished); read by main's focus-regain meter.
+void notePresented();
+// SDL ticks of the last notePresented() (0 = none yet).
+uint64_t lastPresentedMs();
+// vkQueuePresentKHR outlived its bound and is still parked on its own thread (SLOW_FRAME row).
+void notePresentParked(bool parked);
+bool presentParked();
 }

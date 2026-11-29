@@ -249,11 +249,21 @@ void runOnWorker(std::function<void()> job) {
     g_worker.cv.notify_all();
 }
 
+static std::atomic<void (*)()> g_waitPump{nullptr};
+void setWaitPump(void (*pump)()) { g_waitPump.store(pump, std::memory_order_relaxed); }
 void waitWorker() {
     g_renderFence.store(false, std::memory_order_release);
     if (g_inFlight.load(std::memory_order_acquire)) {
+        // The sim join runs every frame on the window thread: a long tick must not read as "not responding" to Windows.
         std::unique_lock<std::mutex> lk(g_worker.m);
-        g_worker.cv.wait(lk, [] { return !g_inFlight.load(std::memory_order_acquire); });
+        const auto done = [] { return !g_inFlight.load(std::memory_order_acquire); };
+        while (!g_worker.cv.wait_for(lk, std::chrono::milliseconds(25), done)) {
+            if (const auto pump = g_waitPump.load(std::memory_order_relaxed)) {
+                lk.unlock();
+                pump();
+                lk.lock();
+            }
+        }
     }
 }
 
