@@ -630,7 +630,7 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			const bool active = cat == purchaseCategory;
 			if (c % 4) ImGui::SameLine();
 			if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.12f, 1));
-			if (ImGui::Button(mc2purchase::categoryLabel(cat), ImVec2(62 * sx, 0)) && !active)
+			if (ImGui::Button(mc2purchase::categoryLabel(cat), ImVec2(50 * sx, 0)) && !active)
 			{
 				purchaseCategory = cat;
 				fillStorageList();
