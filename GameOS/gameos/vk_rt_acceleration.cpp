@@ -150,23 +150,64 @@ bool recordBuild(const VulkanContext& ctx, VkCommandBuffer cmd, VkAccelerationSt
 
 std::string takeLastRecordFailure() { return std::exchange(t_lastRecordFailure, std::string{}); }
 
-std::optional<AccelStructure> createAccelStructure(const VulkanContext& ctx, VkAccelerationStructureTypeKHR type, VkDeviceSize size, std::string_view name) {
+std::optional<AsStoragePool::Slice> AsStoragePool::allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t wantedBytes) {
+    const uint64_t bytes = asStorageBytes(asSize);
+    if (!current_ || !poolSliceFits(cursor_, capacity_, asSize)) {
+        const uint64_t cap = std::max(poolCapacityFor(wantedBytes), alignUp(bytes, kAsPoolMinBytes));
+        auto fresh = std::make_shared<OwnedBuffer>();
+        if (!fresh->createDeviceLocal(ctx.allocator(), ctx.device(), cap,
+                                      VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, "rt_blas_pool", -1, -1,
+                                      kAsStorageAlignment) ||
+            fresh->deviceAddress() % kAsStorageAlignment != 0)
+            return std::nullopt;
+        if (current_) retired_.push_back(std::move(current_));   // full: kept alive by its structures; the arena only needs its own ref until retireAll
+        current_ = std::move(fresh);
+        capacity_ = cap;
+        cursor_ = 0;
+        ++pools_;
+        poolBytes_ += cap;
+    }
+    Slice out{current_, poolSliceOffset(cursor_)};
+    cursor_ = out.offset + bytes;
+    usedBytes_ += bytes;
+    ++slices_;
+    return out;
+}
+
+void AsStoragePool::retireAll(VulkanContext& ctx) {
+    if (current_) ctx.retire(std::move(current_), capacity_);
+    for (auto& b : retired_) ctx.retire(std::move(b));
+    retired_.clear();
+    current_.reset();
+    capacity_ = cursor_ = 0;
+    pools_ = slices_ = 0;
+    poolBytes_ = usedBytes_ = 0;
+}
+
+std::optional<AccelStructure> createAccelStructure(const VulkanContext& ctx, VkAccelerationStructureTypeKHR type, VkDeviceSize size, std::string_view name,
+                                                   AsStoragePool* pool, uint64_t poolWanted) {
     if (!ctx.rt().accel) return std::nullopt;
     AccelStructure out;
     const VkDeviceSize bytes = asStorageBytes(size);
-    if (!out.buffer_.createDeviceLocal(ctx.allocator(), ctx.device(), bytes,
+    std::optional<AsStoragePool::Slice> slice;
+    if (pool && type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR && poolsEntry(size)) slice = pool->allocate(ctx, size, poolWanted);
+    const bool pooled = slice.has_value();
+    if (pooled) {
+        out.pool_ = std::move(slice->buffer);
+    } else if (!out.buffer_.createDeviceLocal(ctx.allocator(), ctx.device(), bytes,
                                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, name, -1, -1,
                                        kAsStorageAlignment)) {
         failWith("as_storage_alloc bytes={} result={}", bytes, static_cast<int>(takeLastCreateFailure()));
         return std::nullopt;
     }
-    if (out.buffer_.deviceAddress() % kAsStorageAlignment != 0) {
-        failWith("as_storage_align addr=0x{:x} addr%256={}", out.buffer_.deviceAddress(), out.buffer_.deviceAddress() % kAsStorageAlignment);
+    const VkDeviceAddress storageAddr = (pooled ? out.pool_->deviceAddress() + slice->offset : out.buffer_.deviceAddress());
+    if (storageAddr % kAsStorageAlignment != 0) {
+        failWith("as_storage_align addr=0x{:x} addr%256={}", storageAddr, storageAddr % kAsStorageAlignment);
         return std::nullopt;
     }
     VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
-    ci.buffer = out.buffer_.get();
-    ci.offset = 0;
+    ci.buffer = pooled ? out.pool_->get() : out.buffer_.get();
+    ci.offset = pooled ? slice->offset : 0;
     ci.size = size;
     ci.type = type;
     const VkDevice device = ctx.device();
@@ -297,7 +338,7 @@ uint32_t AccelStructure::buildFlagBits() const noexcept {
 }
 
 bool recordBlasJobs(const VulkanContext& ctx, VkCommandBuffer cmd, std::span<BlasJob> jobs, const BuildFlags& flags, std::string_view name, ScratchArena& scratch,
-                    uint32_t* groupsOut, VkDeviceSize* scratchOut) {
+                    uint32_t* groupsOut, VkDeviceSize* scratchOut, AsStoragePool* pool) {
     ZoneScopedN("RT.BLAS.Record");
     MC2_VK_GPU_SCOPE(blasScope, cmd, "RT.BLAS.Build");
     if (groupsOut) *groupsOut = 0;
@@ -320,6 +361,7 @@ bool recordBlasJobs(const VulkanContext& ctx, VkCommandBuffer cmd, std::span<Bla
     std::vector<std::vector<GeometrySignature>> sigs(n);
     std::vector<AccelStructure> created(n);
     std::vector<uint8_t> live(n, 0);
+    std::vector<uint64_t> asSize(n, 0);   // new structures: created after the size pass, so a pool is sized for the whole batch
     size_t at = 0;
     for (size_t i = 0; i < n; ++i) {
         BlasJob& j = jobs[i];
@@ -351,14 +393,27 @@ bool recordBlasJobs(const VulkanContext& ctx, VkCommandBuffer cmd, std::span<Bla
         } else {
             VkAccelerationStructureBuildSizesInfoKHR sizes{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
             vkGetAccelerationStructureBuildSizesKHR(ctx.device(), VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, primitives.data(), &sizes);
-            std::optional<AccelStructure> as = createAccelStructure(ctx, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, sizes.accelerationStructureSize, name);
-            if (!as) continue;
-            created[i] = std::move(*as);
+            asSize[i] = sizes.accelerationStructureSize;
             need[i] = sizes.buildScratchSize ? sizes.buildScratchSize : 1;
             updateScratch[i] = sizes.updateScratchSize;
             sigs[i] = sig;
         }
         live[i] = 1;
+    }
+    uint64_t pooledWanted = 0;
+    if (pool)
+        for (size_t i = 0; i < n; ++i)
+            if (live[i] && !jobs[i].refit && poolsEntry(asSize[i])) pooledWanted += asStorageBytes(asSize[i]);
+    for (size_t i = 0; i < n; ++i) {
+        if (!live[i] || jobs[i].refit) continue;
+        std::optional<AccelStructure> as = createAccelStructure(ctx, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, asSize[i], name, pool, pooledWanted);
+        if (poolsEntry(asSize[i])) pooledWanted -= std::min(pooledWanted, asStorageBytes(asSize[i]));
+        if (!as) {
+            live[i] = 0;
+            need[i] = 0;
+            continue;
+        }
+        created[i] = std::move(*as);
     }
     const uint64_t align = ctx.rtCaps().minAccelerationStructureScratchOffsetAlignment;
     const uint64_t peak = scratchBatchPlan(need, align, kScratchBatchBudget, offsets, group);
