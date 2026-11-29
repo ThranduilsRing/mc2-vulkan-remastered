@@ -28,6 +28,7 @@ BEGIN_MESSAGE_MAP(MainFrame, CFrameWnd)
 	ON_WM_CREATE()
 	ON_WM_SETFOCUS()
 	ON_WM_CLOSE()
+	ON_WM_WINDOWPOSCHANGING()
 	//}}AFX_MSG_MAP
 END_MESSAGE_MAP()
 
@@ -122,8 +123,20 @@ BOOL MainFrame::PreCreateWindow(CREATESTRUCT& cs)
 	// The dialog bar and view created in OnCreate move keyboard focus into the frame, which would
 	// otherwise activate it; a no-activate frame can never become the foreground window.
 	if (EditorBackgroundLaunch())
+	{
 		cs.dwExStyle |= WS_EX_NOACTIVATE;
+		cs.x = cs.y = -32000;
+	}
 	return TRUE;
+}
+
+// Background launch: every move (create, restore, resize, and the minimize parking a frame without a
+// taskbar button gets at the desktop's bottom-left) lands at (-32000,-32000), on no monitor.
+void MainFrame::OnWindowPosChanging(WINDOWPOS *pos)
+{
+	CFrameWnd::OnWindowPosChanging(pos);
+	if (EditorBackgroundLaunch() && !(pos->flags & SWP_NOMOVE))
+		pos->x = pos->y = -32000;
 }
 
 /////////////////////////////////////////////////////////////////////////////

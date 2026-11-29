@@ -60,6 +60,7 @@ protected:
 	afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);
 	afx_msg void OnSetFocus(CWnd *pOldWnd);
 	afx_msg void OnClose();
+	afx_msg void OnWindowPosChanging(WINDOWPOS *pos);
 	//}}AFX_MSG
 	DECLARE_MESSAGE_MAP()
 };
