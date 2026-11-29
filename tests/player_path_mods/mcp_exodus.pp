@@ -10,7 +10,7 @@ wait 150
 mark seed=2002
 shot {out}/01_bay.tga
 wait 10
-click 665 277
+click 665 479
 wait 120
 shot {out}/02_purchase.tga
 wait 10
@@ -279,7 +279,7 @@ await \[SOAK\] parked screen=2,1 200
 wait 150
 shot {out}/21_bay_after_mission.tga
 wait 10
-click 665 277
+click 665 479
 wait 120
 shot {out}/22_purchase_after.tga
 wait 10

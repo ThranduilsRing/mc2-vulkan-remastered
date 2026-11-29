@@ -48,7 +48,7 @@ click 722 565
 wait 300
 click 722 565
 wait 300
-click 665 277
+click 665 479
 wait 150
 shot {out}/purchase.tga
 wait 10
