@@ -301,13 +301,14 @@ void main_phase(std::string_view literal) {   // literals only: NUL-terminated, 
 void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked)
 {
     s_phaseClock.charge(phase_now_ms());
-    if (frameMs >= mc2::hung::PhaseClock::kSlowFrameMs && mc2_diag::enabled()) {
+    if (frameMs >= mc2::hung::PhaseClock::kSlowFrameMs) {
         std::string data = std::format("{{\"frame_ms\":{},\"present\":\"{}\",\"parked\":{},\"phases\":{{", frameMs, asyncPresent ? "async" : "inline",
                                        parked ? "true" : "false");
         for (int i = 0; i < s_phaseClock.count; ++i)
             std::format_to(std::back_inserter(data), "{}\"{}\":{:.1f}", i ? "," : "", s_phaseClock.names[i], s_phaseClock.ms[i]);
         data += "}}";
-        mc2_diag::writeEvent("SLOW_FRAME", 1, frame, data.c_str());
+        mc2::fmt::print_out("[SLOW_FRAME v1] frame={} {}\n", frame, data);   // stdout too: harness logs see it when the trace is off
+        if (mc2_diag::enabled()) mc2_diag::writeEvent("SLOW_FRAME", 1, frame, data.c_str());
     }
     s_phaseClock.clear();
 }
@@ -332,10 +333,13 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
     const bool trace = mc2_diag::enabled();   // stdout gets the same row (harness logs; the trace may be off)
     const Uint64 stamp = s_lastWindowPumpMs.load(std::memory_order_relaxed), real = s_lastRealPumpMs.load(std::memory_order_relaxed);
     const char* phase = s_mainPhase.load(std::memory_order_relaxed);
-    char data[256];
+    char data[320];
     if (edge != mc2::hung::Edge::None) {
-        mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"ms\":{},\"hung_ms\":{},\"phase\":\"{}\",\"stamp_gap_ms\":{},\"real_pump_gap_ms\":{},\"pf_delta\":{},\"watchdog_late_ms\":{}}}",
-            edge == mc2::hung::Edge::Begin ? "begin" : "end", now, hw.hungMs, phase, stamp ? now - stamp : 0, real ? now - real : 0, hw.pfDelta, hw.lateMs);
+        // owner_tid: the thread Windows judges; window_tid: the thread that created the SDL window and runs process_events.
+        const DWORD ownerTid = hwnd ? GetWindowThreadProcessId(hwnd, nullptr) : 0;
+        mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"ms\":{},\"hung_ms\":{},\"phase\":\"{}\",\"stamp_gap_ms\":{},\"real_pump_gap_ms\":{},\"pf_delta\":{},\"watchdog_late_ms\":{},\"owner_tid\":{},\"window_tid\":{}}}",
+            edge == mc2::hung::Edge::Begin ? "begin" : "end", now, hw.hungMs, phase, stamp ? now - stamp : 0, real ? now - real : 0, hw.pfDelta, hw.lateMs,
+            static_cast<unsigned long>(ownerTid), static_cast<unsigned long>(g_window_thread));
         mc2::fmt::print_out("[HUNG v1] frame={} {}\n", frame, data);
         if (trace) mc2_diag::writeEvent("HUNG", 1, frame, data);
     }
