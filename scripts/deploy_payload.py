@@ -1007,8 +1007,8 @@ def magic_brain_payload(src_root, target):
 def compat_core_payload(src_root, target):
     """mods/compat-core plus the split mc2x-compat / mco-compat extras (tools/mco_import/compat_core.py), built once from the
     full MC2X/MCO packs and cached. Skipped with a log line when no source packs exist (bare test roots, an already-split mods dir)."""
-    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or r"A:/Games/mc2-opengl/mc2-win64-v0.4/mods")
-    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or r"A:/Games/mc2-opengl/mc2-win64-v0.4"))
+    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or r"A:/Games/mc2-opengl/mc2-win64-v0.4/mods")  # drive-path: ok owner install default, MC2_COMPAT_PACKS_DIR overrides
+    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or r"A:/Games/mc2-opengl/mc2-win64-v0.4"))  # drive-path: ok owner install default, MC2_COMPAT_STOCK overrides
                   if (p / "art.fst").is_file() and (p / "data/objects/object2.pak").is_file()), None)
     mc2x, mco = packs / "mc2x-compat", packs / "mco-compat"
     tool = Path(src_root) / "tools/mco_import/compat_core.py"

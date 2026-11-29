@@ -11,6 +11,8 @@
 #include <unordered_map>
 #include "campaign_preview.h"
 #include"missionbriefingscreen.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
+#include "../GameOS/gameos/utils/mc2log.h"
 #include "../GuiRuntime/GuiRuntime.h"
 #include "gos_crashbundle.h"
 #include"mechbayscreen.h"
@@ -746,7 +748,7 @@ void MissionBriefingScreen::begin()
 		fitFile.seekBlock( "MissionSettings" );
 		if ( const long err = fitFile.readIdString( id.c_str(), text, 4095 ); NO_ERR != err )
 		{
-			if ( static_cast<unsigned long>( err ) == BUFFER_TOO_SMALL ) MC2_LOG(Ui, Warn, "[BRIEFING] {} is longer than 4095 bytes and is dropped", key);
+			if ( static_cast<unsigned long>( err ) == BUFFER_TOO_SMALL && mc2_diag::tagRequested( "BRIEFING" ) ) MC2_LOG(Ui, Warn, "[BRIEFING] {} is longer than 4095 bytes and is dropped", key);
 			return {};
 		}
 		bool useString = false;
