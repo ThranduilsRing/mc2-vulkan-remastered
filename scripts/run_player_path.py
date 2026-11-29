@@ -336,6 +336,15 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     return res
 
 
+# --fresh-options deletes options.cfg: never on the owner's play install, the golden copy or an owner-test install.
+OWNER_OPTION_INSTALLS = ("mc2-win64-v0.4", "mc2-win64-v0.4c")
+
+
+def owner_options_install(inst) -> bool:
+    p = Path(inst).resolve()
+    return p.name.lower() in OWNER_OPTION_INSTALLS or any(part.lower().startswith("owner-test") for part in p.parts)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--install", required=True, help="install dir holding mc2.exe (a lane install; never the owner's)")
@@ -359,6 +368,9 @@ def main(argv=None) -> int:
     inst = Path(a.install)
     if "owner-test" in str(inst).replace("\\", "/"):
         print("refusing to launch the owner's install", file=sys.stderr)
+        return 2
+    if a.fresh_options and owner_options_install(inst):
+        print(f"refusing --fresh-options on {inst}: it would delete the owner's options.cfg", file=sys.stderr)
         return 2
     exe = inst / "mc2.exe"
     if not exe.exists():

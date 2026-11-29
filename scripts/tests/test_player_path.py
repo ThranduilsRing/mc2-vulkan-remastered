@@ -49,6 +49,28 @@ def test_refuses_owner_install(capsys):
     assert pp.main(["--install", "G:/mc2-installs/owner-test-2026-10-26"]) == 2
 
 
+def test_fresh_options_refuses_the_owner_installs(tmp_path):
+    for inst in ("A:/Games/mc2-opengl/mc2-win64-v0.4", "A:/Games/mc2-opengl/mc2-win64-v0.4c", "A:/Games/mc2-opengl/mc2-win64-v0.4/"):
+        assert pp.owner_options_install(inst), inst
+        assert pp.main(["--install", inst, "--scenario", "load_game", "--fresh-options"]) == 2
+    lane = tmp_path / "pc-lane-01"
+    lane.mkdir()
+    (lane / "options.cfg").write_text("keep", encoding="utf-8")
+    assert not pp.owner_options_install(lane)
+    assert pp.main(["--install", str(lane), "--scenario", "load_game", "--fresh-options"]) == 2   # no mc2.exe: refused later
+    assert (lane / "options.cfg").exists()
+
+
+def test_gate_runs_the_mco_walks_only_where_mco_is_staged(tmp_path):
+    import merge_gate as gate
+    steps = [("playpath", ["py", "scripts/run_player_path.py", "--scenario", "playpath"], {})]
+    assert gate.install_plan(steps, tmp_path)[0][1][-1] == "playpath"
+    (tmp_path / "mods" / "MechCommanderOmnitech").mkdir(parents=True)
+    assert gate.install_plan(steps, tmp_path)[0][1][-1] == "playpath,mods_save,mods_load,mods_switch"
+    for n in gate.MCO_PLAYPATHS:
+        assert (ROOT / "tests" / "player_path_mods" / f"{n}.pp").exists() and not (pp.SCEN_DIR / f"{n}.pp").exists()
+
+
 def test_save_redirect_is_required_and_per_run(tmp_path):
     import pytest
     with pytest.raises(SystemExit):
