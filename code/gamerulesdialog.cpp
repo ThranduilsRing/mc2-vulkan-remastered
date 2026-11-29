@@ -164,6 +164,9 @@ bool GameRulesDialog::init()
 		d->modsScroll.init(0, 0, 16, 360);
 		d->modsScroll.setOrange();
 		d->modsScroll.SetScrollMax(static_cast<float>(addons().size() + kBuiltins - kModRows));
+		// A scroll bar reports every arrow click to its parent; without one an arrow click crashed (owner 11-29).
+		// Parent only, not a child: the dialog places, updates and renders the bar itself.
+		d->modsScroll.setParent(&d->modsPanel);
 	}
 	s_instance = std::move( d );
 	return true;
@@ -274,8 +277,10 @@ void GameRulesDialog::refreshAi()
 	setDefsElementVisible( "game.mcl_gamerules.button.back", !aiOpen );
 }
 
-int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
+int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned long who)
 {
+	// modsScroll's arrows and tab: the bar already moved, update() reads the position. Its ids (101/102) overlap the row ids.
+	if (message == aMSG_SCROLLUP || message == aMSG_SCROLLDOWN || message == aMSG_SCROLLTO) return 0;
 	if (who >= kRowBase && who < kRowBase + kModRows) {
 		const auto i = who - kRowBase + owner->modOffset;
 		if (i >= addons().size() + kBuiltins || lockedBase(i)) return 0;
