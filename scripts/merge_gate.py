@@ -996,6 +996,10 @@ def affected_plan(steps, paths, full=False):
     return [s for s in selected if s[0] in offline] + [s for s in selected if s[0] not in offline]
 
 
+MCO_MOD = "MechCommanderOmnitech"
+MCO_PLAYPATHS = ("mods_save", "mods_load", "mods_switch")   # tests/player_path_mods; save before load (load uses the save's fixture)
+
+
 def install_plan(steps, install):
     old = "A:/Games/mc2-opengl/mc2-win64-v0.4"
     result = []
@@ -1006,6 +1010,10 @@ def install_plan(steps, install):
         if name in ("tier1", "tier1-full"):
             idx = command.index("--deploy")
             command[idx:idx + 2] = ["--exe", str(install / "mc2.exe")]
+        if name == "playpath" and (Path(install) / "mods" / MCO_MOD).is_dir():
+            # The MCO save/load/switch walks join where MCO is staged; their `#! needs` fails an install without it.
+            idx = command.index("--scenario") + 1
+            command[idx] += "," + ",".join(MCO_PLAYPATHS)
         if name in MOD_BATTERY_STAGES:
             # Candidate names are random and their siblings are deleted at exit.
             # Keep the existing incremental payload cache across windows, scoped
