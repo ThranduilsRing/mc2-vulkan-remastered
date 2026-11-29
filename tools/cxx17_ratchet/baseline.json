@@ -567,6 +567,7 @@
   },
   "GameOS/gameos/gos_static_prop_batcher_state.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_submit.cpp": {},
+  "GameOS/gameos/gos_static_prop_depth_layers.h": {},
   "GameOS/gameos/gos_static_prop_finalize_frame.h": {},
   "GameOS/gameos/gos_static_prop_killswitch.h": {},
   "GameOS/gameos/gos_static_prop_registry.cpp": {
@@ -1728,6 +1729,7 @@
   "code/logistics_battle_value.cpp": {},
   "code/logistics_battle_value.h": {},
   "code/logistics_begin.cpp": {},
+  "code/logistics_blank_rects.h": {},
   "code/logistics_csv.h": {},
   "code/logistics_internal.h": {},
   "code/logistics_save_version.h": {},
@@ -3516,7 +3518,7 @@
    "LG20": 1
   }
  },
- "head": "285dcb040",
+ "head": "990f3ed69",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
