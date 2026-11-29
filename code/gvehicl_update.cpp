@@ -680,10 +680,19 @@ void GroundVehicle::applyAppearancePush (void)
 	if (appearancePush.hasStatus)
 		appearance->setObjStatus(appearancePush.status);
 
-	if (appearancePush.hasAlpha)
-		appearance->setAlphaValue(alphaValue);
-	if (appearancePush.sensorLevel >= 0)
-		appearance->setSensorLevel(appearancePush.sensorLevel);
+	if (getTeamId() != Team::home->getId())
+	{
+		// Fog of war draws the held contact, as renderView does (see BattleMech::applyAppearancePush).
+		appearance->setAlphaValue(contactView.model ? 0xff : 0);
+		appearance->setSensorLevel(contactView.sensorLevel());
+	}
+	else
+	{
+		if (appearancePush.hasAlpha)
+			appearance->setAlphaValue(alphaValue);
+		if (appearancePush.sensorLevel >= 0)
+			appearance->setSensorLevel(appearancePush.sensorLevel);
+	}
 
 	if (gvPush.visible)
 	{

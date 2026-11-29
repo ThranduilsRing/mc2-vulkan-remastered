@@ -18,17 +18,32 @@ constexpr ContactVisibility contactVisibility(int quality, bool visualOverride =
             detected, visual};
 }
 // Presentation only: contact/LOS and saved mover state remain authoritative.
+// Hysteresis: a contact stays shown for a hold period after it was last seen, and the shown state (model, sensor icon,
+// nothing) changes at most once per hold period, so a unit whose LOS flickers at acquisition or at a ridge does not
+// pop between model and icon.
 struct DisplayContactHold {
+    static constexpr float kHold = 1.0f;
     float lastSeen = -2.0f;
     float lastDetected = -2.0f;
-    ContactVisibility detected;
+    float lastChange = -2.0f;
+    int shownLevel = 0; // 0 nothing, 1 sensor icon, 2 model
+    ContactVisibility detected, shown;
     ContactVisibility update(ContactVisibility contact, float now) {
         if (now < lastSeen) lastSeen = -2.0f;
         if (now < lastDetected) lastDetected = -2.0f;
+        if (now < lastChange) { lastChange = -2.0f; shownLevel = 0; shown = {}; }
         if (contact.blip) { lastDetected = now; detected = contact; }
         if (contact.model) lastSeen = now;
-        if (now - lastSeen < 1.0f) return contactVisibility(CONTACT_VISUAL);
-        return !contact.blip && now - lastDetected < 1.0f ? detected : contact;
+        const ContactVisibility want = now - lastSeen < kHold ? contactVisibility(CONTACT_VISUAL)
+            : !contact.blip && now - lastDetected < kHold ? detected : contact;
+        const int level = want.model ? 2 : want.blip ? 1 : 0;
+        if (level != shownLevel) {
+            if (now - lastChange < kHold) return shown;
+            shownLevel = level;
+            lastChange = now;
+        }
+        shown = want;
+        return want;
     }
 };
 } // namespace mc2

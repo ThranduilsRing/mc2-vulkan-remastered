@@ -3,6 +3,7 @@
 #include "../../mclib/terrain_ray_pick.h"
 #include "../../mclib/contact_visibility.h"
 #include "../../mclib/pick_occlusion.h"
+#include <cmath>
 #include <filesystem>
 #include "../../code/pick_query.h"
 #include <fstream>
@@ -84,6 +85,27 @@ TEST_CASE("contact visibility: sensor edge lingers without granting visual ident
     }
 }
 
+TEST_CASE("contact visibility: flickering LOS changes the shown state at most once per hold period")
+{
+    mc2::DisplayContactHold hold;
+    const auto visual = mc2::contactVisibility(CONTACT_VISUAL), sensor = mc2::contactVisibility(CONTACT_SENSOR_QUALITY_1);
+    CHECK(hold.update(visual, 0.0f).model); // first acquisition is immediate
+    int last = 2;
+    float lastChange = 0.0f;
+    for (int frame = 1; frame < 60 * 20; ++frame) {
+        const float t = frame / 60.0f;
+        // LOS pulses 0.1 s on every 1.1-1.7 s, sensor contact in between (the mc2_01 acquisition pattern).
+        const float phase = std::fmod(t, 1.1f + 0.2f * static_cast<float>(frame / 120 % 4));
+        const auto shown = hold.update(phase < 0.1f ? visual : sensor, t);
+        const int level = shown.model ? 2 : shown.blip ? 1 : 0;
+        if (level != last) {
+            CHECK(t - lastChange >= mc2::DisplayContactHold::kHold - 1e-4f);
+            last = level;
+            lastChange = t;
+        }
+    }
+}
+
 TEST_CASE("contact visibility: production consumers read the shared snapshot")
 {
     const auto root = std::filesystem::path(MC2_REPO_ROOT);
@@ -98,6 +120,7 @@ TEST_CASE("contact visibility: production consumers read the shared snapshot")
         CHECK(text.find("appearance->contactView = view.contact") != std::string::npos);
         CHECK(text.find("setSensorLevel(view.contact.sensorLevel())") != std::string::npos);
         CHECK(text.find("setAlphaValue(view.contact.model ? 0xff : 0)") != std::string::npos);
+        CHECK(text.find("setAlphaValue(contactView.model ? 0xff : 0)") != std::string::npos); // tick push agrees with the draw
         CHECK(text.find("if (contactView.shadow)") != std::string::npos);
     }
     for (const char* file : {"mclib/mech3d_render.cpp", "mclib/gvactor_render.cpp"}) {
