@@ -270,6 +270,16 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
         const time_t cookedTime = cooked.getFileMTime();
         if (sourceTime > cookedTime) return false;
     }
+    // Base install, both loose, no mod owner: a newer loose source (MC2X's 512 px tgl/128/fx01.tga) beats a sidecar
+    // without a stock cookstamp (a stale 128 px fx01.ktx2). A stock-stamped sidecar stays exempt: install mtimes lie.
+    if (exists && !sourceMod && !cookedMod && sourceRank == cookedRank && original.isLoadedFromDisk() &&
+        cooked.isLoadedFromDisk() && original.getFilename() && cooked.getFilename() &&
+        original.getFileMTime() > cooked.getFileMTime() &&
+        !verifiedLooseStockAsset(cooked.getFilename())) {
+        mc2::fmt::print_out("[TEX_STALE_COOK] loose source {} is newer than unstamped sidecar {}; using the source\n",
+                            std::string(source).c_str(), std::string(sidecar).c_str());
+        return false;
+    }
     const long size = cooked.fileSize();
     if (size <= 0 || size > 256 * 1024 * 1024) return false;
     std::vector<uint8_t> bytes(size);
