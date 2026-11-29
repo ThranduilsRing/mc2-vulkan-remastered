@@ -1676,9 +1676,10 @@ const char* File::getFilename (void) const
 //---------------------------------------------------------------------------
 time_t File::getFileMTime (void)
 {
-	time_t mTime;
+	time_t mTime = 0;
 
-	if (isOpen())
+	// A pack / FST member has no OS handle (_fstat on -1 trips the CRT invalid-parameter handler): no stamp, the epoch.
+	if (isOpen() && handle != -1 && fastFile == nullptr)
 	{
 		struct _stat st;
 		_fstat(handle,&st);
