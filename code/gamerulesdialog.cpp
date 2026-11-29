@@ -73,12 +73,17 @@ constexpr ModText builtins[] = {
 	{"@salvage-vehicles", "  VEHICLES", "Also recover wrecked enemy ground vehicles into the vehicle bay."},
 	{"@jumpjets-all", "JUMP JETS FOR ALL", "Fit jump jets to any mech."}
 };
+constexpr std::string_view kCompatCore = "compat-core";
+// Owner 11-28: recommend, never force. The level names come from the AI rule's own labels so the text cannot drift.
+std::string compatCoreWarning() {
+	return "Makes most stock missions trivial. Recommended: AI set to " + std::string(mc2::rules::aiLabel(4)) + " or " +
+	       std::string(mc2::rules::aiLabel(5).substr(mc2::rules::aiLabel(5).find(": ") + 2)) + ".";
+}
 std::string modId(std::size_t i) { return i < 6 ? builtins[i].id : addons()[i - 6].id; }
 std::string modName(std::size_t i) {
 	if (i < 6) return builtins[i].name;
 	const auto& a = addons()[i - 6];
-	if (a.id == "mc2x-compat") return "MC2X MECHS AND MODELS";
-	if (a.id == "mco-compat") return "MCO MECHS AND MODELS";
+	if (a.id == kCompatCore) return "MC2X/MCO MECHS AND MODELS";
 	if (a.id == "core_unlocks") return "RARE WEAPONS";
 	if (a.id == "sample_equipment") return "HOT MEDIUM LASER";
 	if (a.id == "sample_new_variant") return "ATLAS SAMPLER";
@@ -90,7 +95,7 @@ std::string modName(std::size_t i) {
 std::string modDescription(std::size_t i) {
 	if (i < 6) return builtins[i].description;
 	const auto& a = addons()[i - 6];
-	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Adds the mechs and models from this pack to the stock campaign.";
+	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + compatCoreWarning();
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
@@ -210,6 +215,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
 		if (i >= 6 && !on && !mc2::mods::conflict(addons()[i - 6], addons(), owner->working.mods).empty()) return 0;
 		mc2::mods::toggle(owner->working.mods, modId(i));
+		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MC2X/MCO MECHS AND MODELS ON. ") + compatCoreWarning() : std::string{};
 		owner->highlightedMod = static_cast<int>(i);
 		owner->refreshMods();
 		return 0;
@@ -245,7 +251,7 @@ void GameRulesDialog::refreshMods()
 		modsPanel.setDefsElementText(rowKey("button", row), on ? "ON" : "OFF");
 		modsPanel.setDefsElementDisabled(rowKey("button", row), !enabled);
 	}
-	modsPanel.setDefsElementText("game.mcl_gamerules.text.description", editMods ? modDescription(highlightedMod) : "Start a new campaign to change mods.");
+	modsPanel.setDefsElementText("game.mcl_gamerules.text.description", !editMods ? std::string("Start a new campaign to change mods.") : !modNotice.empty() ? modNotice : modDescription(highlightedMod));
 
 }
 
@@ -355,6 +361,7 @@ void GameRulesDialog::update()
 	for (std::size_t row = 0; row < kModRows && row + modOffset < addons().size() + 6; ++row) {
 		float x, y, w, h;
 		if (modsPanel.getDefsElementScreenRect(rowKey("text", row), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * h / 32 && mouse.y >= y && mouse.y <= y + h) {
+			if (highlightedMod != static_cast<int>(row) + modOffset) modNotice.clear();   // the toggle confirm line lasts until the pointer moves on
 			highlightedMod = static_cast<int>(row) + modOffset;
 			refreshMods();
 		}
