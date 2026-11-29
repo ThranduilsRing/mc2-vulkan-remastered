@@ -41,7 +41,10 @@ std::expected<std::string, LoadError> textValue(std::string_view bytes, std::str
     }
     const auto close = assembled.find('"', open + 1);
     if (close == assembled.npos) return std::unexpected(LoadError{"literal", "reader_string_buffer_limit", at});
-    return assembled.substr(open + 1, close - open - 1);
+    auto text = assembled.substr(open + 1, close - open - 1);
+    // The game drops the one line break after an opening quote that ends its line (mclib/inifile_read.cpp readIdString).
+    if (text.starts_with('\n')) text.erase(0, 1);
+    return text;
 }
 }
 
