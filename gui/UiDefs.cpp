@@ -927,6 +927,10 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
                     }
                     }
 
+                    // A selected campaign mission marker stays full bright: no flash-in dim, no hover pulse.
+                    if ((e.btnState == UiElement::BtnState::Pressed || e.btnState == UiElement::BtnState::HighlightPressed) &&
+                        e.key.starts_with("game.mcl_cm_op") && e.legacyAnimateBmp && e.legacyPressedAnimKFCount > 0)
+                        artTint = e.legacyPressedAnimKF[e.legacyPressedAnimKFCount - 1].color;
                     const int savedUvX = e.uvX;
                     const int savedUvY = e.uvY;
                     e.uvX = stateUvX;
