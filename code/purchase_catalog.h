@@ -92,18 +92,47 @@ inline int missionNumber(std::string_view path) {
     return n >= 1 && n <= 24 ? n : 0;
 }
 
+inline bool sameStem(std::string_view a, std::string_view b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+        const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c; };
+        return lower(x) == lower(y);
+    });
+}
+
 inline bool unlocked(std::string_view chassis, int mission, const std::vector<Unlock>& table) {
     // Every installed MW5 chassis is purchasable from the start, including vehicles.
     if (chassis.substr(0, 4) == "mw5_") return true;
     return std::any_of(table.begin(), table.end(), [&](const Unlock& row) {
-        return row.chassis == chassis && mission >= row.mission && row.mission > 0;
+        return sameStem(row.chassis, chassis) && mission >= row.mission && row.mission > 0;
     });
 }
 
 inline bool supplementalAvailable(std::string_view chassis, bool package, int mission,
     const std::vector<Unlock>& table) {
-    const bool listed = std::any_of(table.begin(), table.end(), [&](const Unlock& row) { return row.chassis == chassis; });
+    const bool listed = std::any_of(table.begin(), table.end(), [&](const Unlock& row) { return sameStem(row.chassis, chassis); });
     return unlocked(chassis, mission, table) || (package && !listed);
+}
+
+// data/defs/purchase/unlocks.fit as one table: the unlock missions above, the chassis that are vehicles (their CSV carries
+// no vehicle component) with the campaign's own icon cell, and the objects that are never sold (dropships, warships, turrets).
+struct UnitTable {
+    std::vector<Unlock> unlocks;
+    struct Vehicle { std::string chassis; long icon = 0; };
+    std::vector<Vehicle> vehicles;
+    std::vector<std::string> notForSale;
+};
+inline const UnitTable::Vehicle* tableVehicle(const UnitTable& t, std::string_view chassis) {
+    for (const auto& v : t.vehicles) if (sameStem(v.chassis, chassis)) return &v;
+    return nullptr;
+}
+inline bool neverSold(const UnitTable& t, std::string_view chassis) {
+    return std::any_of(t.notForSale.begin(), t.notForSale.end(), [&](std::string_view s) { return sameStem(s, chassis); });
+}
+// The purchase list's row rule (owner 11-29): only what the player can buy now. An unavailable (locked) unit, a dropship or other
+// object that is never sold, and a vehicle the rules and the campaign do not sell are all absent; a vehicle the campaign's own purchase
+// file lists is sold whatever the stock vehicle rule says.
+inline bool listed(bool available, bool neverSold, bool vehicle, bool purchaseVehicles, bool authored) {
+    return available && !neverSold && (!vehicle || purchaseVehicles || authored);
 }
 
 
@@ -117,8 +146,9 @@ struct Item {
     float tonnage = 0;
     bool vehicle = false;
 };
-inline bool purchasable(bool vehicle, bool purchaseVehicles) {
-    return !vehicle || purchaseVehicles;
+// A vehicle the campaign's own purchase file lists is sold whatever the stock vehicle rule says.
+inline bool purchasable(bool vehicle, bool purchaseVehicles, bool authored = false) {
+    return !vehicle || purchaseVehicles || authored;
 }
 
 inline long vehiclePrice(long ratedPrice, float tons, long perTon, long minimum) {
@@ -195,4 +225,5 @@ inline std::vector<Group> group(const std::vector<Item>& items, std::string_view
 
 // Engine adapter, kept out of the pure grouping/availability rules above.
 std::string chassisSource(std::string_view csvPath);
+const UnitTable& unitTable();   // data/defs/purchase/unlocks.fit, read once per VFS generation
 }

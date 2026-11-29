@@ -470,7 +470,7 @@ TEST_CASE("game rules: campaign mods persist and override launcher choices") {
 // new-campaign paths read newCampaignDefaults(); GameRules{} stays the old-save and networked baseline.
 TEST_CASE("game rules: new campaigns default to the Magic packs and old saves keep theirs") {
     const GameRules fresh = newCampaignDefaults();
-    CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks"}));
+    CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks", "compat-core"}));
     CHECK(fresh.ai == 0);
     GameRules stock = fresh;
     stock.mods.clear();

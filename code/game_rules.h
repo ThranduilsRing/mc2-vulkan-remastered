@@ -69,7 +69,7 @@ inline GameRules battleTechPreset() {
 // stays the old-save and networked baseline, so an old save without a Mods key plays exactly as before.
 inline GameRules newCampaignDefaults() {
     GameRules r;
-    r.mods = "magic-ballistic-weapons,magic-gamesys-tweaks";
+    r.mods = "magic-ballistic-weapons,magic-gamesys-tweaks,compat-core";
     return r;
 }
 
