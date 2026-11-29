@@ -37,10 +37,12 @@ struct Addon {
     std::string id, name, description;
     std::set<std::string> files;
     std::vector<std::string> layers;
+    bool base = false; // type=dependency compat base (MC2X/MCO): mounts below every other add-on
 };
 inline std::string conflict(const Addon& candidate, const std::vector<Addon>& addons, std::string_view selection) {
     for (const auto& other : addons) {
         if (other.id == candidate.id || !selected(selection, other.id)) continue;
+        if (other.base != candidate.base) continue; // base vs add-on: dependencies() mounts the add-on above, it wins per file
         for (const auto& key : candidate.files)
             if (other.files.contains(key)) return other.name + ": " + key;
     }
@@ -50,7 +52,10 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
 inline std::string dependencies(std::string_view mounted, std::string_view selection, const std::vector<Addon>& addons) {
     std::string result;
     auto append = [&](std::string_view id) { if (!result.empty()) result += ','; result += id; };
-    for (const auto& id : split(selection)) if (!id.starts_with('@')) {
+    auto isBase = [&](std::string_view id) { return std::any_of(addons.begin(), addons.end(), [&](const auto& a) { return a.id == id && a.base; }); };
+    // Priority is highest-first: add-ons ahead of the compat bases, so e.g. magic weapons override the base's compbas/effects.
+    for (const bool basePass : {false, true})
+    for (const auto& id : split(selection)) if (!id.starts_with('@') && isBase(id) == basePass) {
         if (!selected(result, id)) append(id);
         for (const auto& addon : addons) if (addon.id == id)
             for (const auto& layer : addon.layers) if (!selected(result, layer)) append(layer);
