@@ -42,6 +42,7 @@ struct DDSURFACEDESC2 {
 #include "diagnostic_trace.h"
 #include "utils/mc2log.h"
 #include <set>
+#include <optional>
 extern CPrefs prefs;
 #include "screen_settle_capture.h"
 #include "file.h"
@@ -53,6 +54,8 @@ extern CPrefs prefs;
 #include "anim_override_registry.h"
 #include "fx_def_registry.h"
 #include "texture_assets.h"
+#include "../GameOS/gameos/gos_render.h"
+#include "weaponfx.h"
 
 namespace {
 bool& coopOpen = mc2::net::lobbyVisible();
@@ -66,7 +69,7 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
 }
 // Every installed campaign, pack and save plays in this session (owner 11-28: no relaunch). Mounting other layers rebuilds what was
 // read from the old ones and kept: the VFS index, the string catalog, the model/anim/effect override registries, the appearance types,
-// cached textures, the logistics catalog and every front-end screen pointing into it. Object types, compbas, gamesys, ABL brains and
+// the weapon effect table, cached textures, the logistics catalog and every front-end screen pointing into it. Object types, compbas, gamesys, ABL brains and
 // terrain load per mission. Not rebuilt: sound banks and fonts, and the gates the game reads once into statics.
 bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mechlopedia) {
     if (layers == PlayerFrontEnd::ModLayers{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}) return false;
@@ -79,6 +82,7 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
     AnimOverrideRegistry::reloadForModLayers();
     mc2fxdefs::EffectDefRegistry::reloadForModLayers();
     Mission::reloadAppearanceTypes();
+    if (weaponEffects) { weaponEffects->destroy(); weaponEffects->init("Effects"); }   // kept from boot into the next mission
     mc2::textures::flushSources(false);
     if (LogisticsData::instance) LogisticsData::instance->reloadForModLayers();
     if (logistics) logistics->buildScreensForModLayers();
@@ -94,12 +98,18 @@ PlayerFrontEnd::ModLayers soloLayers(std::string_view pack) {
     return {std::string(pack), session.deps.empty() ? session.mod : session.mod + "," + session.deps};
 }
 // A Game List row of other layers ("<mod>::<fit>") mounts them in this session and becomes its campaign FIT; false = an unusable key.
+// The layers the picked campaign's Game Rules ACCEPT starts from (unset: the mounted ones, for a boot-started campaign).
+std::optional<PlayerFrontEnd::ModLayers> rulesFrom;
 bool mountCampaign(std::string& campaignFile, Mechlopedia*& mechlopedia) {
-    if (!PlayerFrontEnd::isCrossModKey(campaignFile)) return true;
+    const bool crossMod = PlayerFrontEnd::isCrossModKey(campaignFile);
+    // A row of the session's own campaign plays on the session's layers: a Solo Missions pack mounted since then does not stay.
+    rulesFrom = PlayerFrontEnd::rulesStart(crossMod, {PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}, PlayerFrontEnd::sessionLayers());
+    if (!crossMod) return true;
     PlayerFrontEnd::ModLayers layers;
     std::string fit;
     if (!PlayerFrontEnd::campaignLayers(campaignFile, layers, fit)) return false;
     switchModLayers(layers, mechlopedia);
+    rulesFrom = layers;
     campaignFile = std::move(fit);
     return true;
 }
@@ -299,6 +309,12 @@ int MainMenu::init( FitIniFile& file )
 
 void MainMenu::begin()
 {
+	// No load is open at the main menu: one left open would hold the hang dump off and keep loading_work pumping.
+	if ( !graphics::loading_phase().empty() )
+		graphics::end_loading_events();
+	rulesFrom.reset();
+	if ( const int open = graphics::g_openLoads.load( std::memory_order_relaxed ); open != 0 )	// RAII scopes: only an incompatible quick load
+		MC2_LOG( Io, Warn, "main menu: {} hang-hold load scope(s) open (LoadHold caps them at 60 s)", open );	// reaches here inside one
 	status = RUNNING;
 	promptToQuit = 0;
 	beginAnim.begin();
@@ -801,7 +817,8 @@ void MainMenu::update()
 				mc2::rules::GameRules chosen = dlg->rules();
 				prefs.gameRules = chosen;	// remembered as the next new campaign's starting point
 				(void)prefs.save();
-				switchModLayers( PlayerFrontEnd::rulesLayers( chosen ), mechlopedia );	// the MODS rows' add-ons, mounted in this session
+				const PlayerFrontEnd::ModLayers mounted{ PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps() };
+				switchModLayers( PlayerFrontEnd::rulesLayers( chosen, std::exchange( rulesFrom, std::nullopt ).value_or( mounted ) ), mechlopedia );	// + the MODS rows' add-ons
 				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str() ) )
 				{
 					LogisticsData::instance->setRules( chosen );
