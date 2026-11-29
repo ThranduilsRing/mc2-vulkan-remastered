@@ -43,6 +43,8 @@ inline std::vector<Addon> catalogue(const std::filesystem::path& root) {
         if (!json.is_object()) continue;
         const auto type = json.value("type", std::string{});
         if (type == "campaign" || !json.value("campaign", std::string{}).empty()) continue;
+        // Per-campaign extras (mc2x-compat/mco-compat over compat-core) mount with their campaign, never as a pick.
+        if (json.value("hidden", false)) continue;
         // Texture packs belong to Graphics Options and bundled art stays automatic. Other art add-ons (models, effects) and the
         // MC2X/MCO compatibility bases are player choices here and mount through the same selected-layers path.
         if (id == "mc2-industrial-kit" || id == "mc2-vehicle-kit" || type == "textures" || type == "texture" ||

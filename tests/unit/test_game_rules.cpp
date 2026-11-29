@@ -584,6 +584,39 @@ TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (r
     fs::remove_all(root);
 }
 
+TEST_CASE("game rules: compat-core is the one MODS pick; the hidden extras mount over it with their campaign") {
+    namespace fs = std::filesystem;
+    const fs::path root = "game_rules_compat_core_fixture";
+    const auto put = [&](const char* id, const char* json) {
+        fs::create_directories(root / id / "data/objects");
+        std::ofstream(root / id / "mod.json") << json;
+        std::ofstream(root / id / "data/objects/object2.pak") << id;
+    };
+    put("compat-core", R"({"id":"compat-core","type":"dependency"})");
+    put("mc2x-compat", R"({"id":"mc2x-compat","type":"dependency","hidden":true,"dependencies":["compat-core"]})");
+    put("mco-compat", R"({"id":"mco-compat","type":"dependency","hidden":true,"dependencies":["compat-core"]})");
+    const auto addons = mc2::mods::catalogue(root);
+    REQUIRE(addons.size() == 1);
+    CHECK(addons[0].id == "compat-core");
+    CHECK(addons[0].base);
+    const auto sub = [](const std::string& id) {
+        return id == "mc2x-compat" || id == "mco-compat" ? std::vector<std::string>{"compat-core"} : std::vector<std::string>{};
+    };
+    // Campaign manifest names its extra: the core follows right below it.
+    std::vector<std::string> deps{"cveg", "mc2x-compat"};
+    mc2::mods::expandDependencies(deps, sub);
+    CHECK(deps == std::vector<std::string>{"cveg", "mc2x-compat", "compat-core"});
+    // A stock pick of the core saved in the rules, then an MCO campaign: the extra still wins over the core.
+    deps = {"compat-core", "mco-compat"};
+    mc2::mods::expandDependencies(deps, sub);
+    CHECK(deps == std::vector<std::string>{"mco-compat", "compat-core"});
+    // A dependency cycle terminates.
+    deps = {"a", "b"};
+    mc2::mods::expandDependencies(deps, [](const std::string& id) { return std::vector<std::string>{id == "a" ? "b" : "a"}; });
+    CHECK(deps.size() == 2);
+    fs::remove_all(root);
+}
+
 TEST_CASE("game rules: GameRules{} is the frozen legacy stock baseline (change a value only with a save migration)") {
     const GameRules g;
     CHECK(g.mods.empty());
