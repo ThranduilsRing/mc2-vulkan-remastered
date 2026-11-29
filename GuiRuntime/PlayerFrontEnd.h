@@ -56,6 +56,8 @@ ModLayers sessionLayers();                             // the layers this sessio
 bool mountLayers(const ModLayers& layers);
 // A otherModCampaigns() key (or "::campaign" = stock with no mod layer) -> the layers its campaign runs under and its campaign FIT.
 bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit);
-// The mounted campaign mod with the add-ons a new campaign's Game Rules MODS rows ask for.
-ModLayers rulesLayers(const mc2::rules::GameRules& rules);
+// `from` (the picked campaign's layers) with the add-ons a new campaign's Game Rules MODS rows ask for, and that campaign mod's own base.
+ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from);
+// A cross-mod row starts from the layers it mounted; a row of the session's own campaign from the session's layers (not a solo pack's).
+inline ModLayers rulesStart(bool crossModKey, const ModLayers& mounted, const ModLayers& session) { return crossModKey ? mounted : session; }
 }

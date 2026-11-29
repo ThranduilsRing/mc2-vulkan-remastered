@@ -130,3 +130,10 @@ TEST_CASE("campaign menu/a pre-layer-key save loads under its migrated packs") {
     CHECK(saveLoadMod(true, "beta", "alpha") == "beta");
     fs::remove_all(root.parent_path());
 }
+
+TEST_CASE("new campaign rules: a row of the session's campaign starts from the session layers, not a solo pack mounted since") {
+    using namespace PlayerFrontEnd;
+    const ModLayers session{"", "hd-textures"}, soloPack{"sniper-pack", "hd-textures"}, crossMod{"MechCommanderOmnitech", "mco-compat"};
+    CHECK(rulesStart(false, soloPack, session) == session);
+    CHECK(rulesStart(true, crossMod, session) == crossMod);
+}

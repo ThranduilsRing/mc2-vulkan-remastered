@@ -408,10 +408,14 @@ std::string activeBase() {
     return base;
 }
 
-ModLayers rulesLayers(const mc2::rules::GameRules& rules) {
-    // A campaign's own MC2X/MCO base is not a stock-campaign pick: it stays mounted and replaces any other compat base.
-    return {activeModId(), mc2::mods::withCampaignBase(mc2::mods::dependencies(activeModDeps(), rules.mods, mc2::mods::catalogue("mods")),
-                                                       activeModId().empty() ? std::string{} : activeBase())};
+ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from) {
+    // A campaign's own MC2X/MCO base is not a stock-campaign pick: it stays mounted and replaces any other compat base. The base is
+    // the one that campaign mod asks for (autoBase), not whichever base happens to be mounted.
+    scan();
+    campaign = from.mod;
+    autoBase();
+    return {from.mod, mc2::mods::withCampaignBase(mc2::mods::dependencies(from.deps, rules.mods, mc2::mods::catalogue("mods")),
+                                                  from.mod.empty() ? std::string{} : base)};
 }
 
 static void drawCommunityCredits() {

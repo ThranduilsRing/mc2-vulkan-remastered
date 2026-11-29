@@ -44,6 +44,19 @@ struct HangClock {
     }
 };
 
+// The load stamp HangClock reads: an open HangLoadScope (a quick load) holds the dump off, but for at most kCapMs, so a load that hangs
+// or never closes still dumps. Otherwise the last load checkpoint.
+struct LoadHold {
+    static constexpr std::uint64_t kCapMs = 60000;
+    bool open = false;
+    std::uint64_t openSinceMs = 0;
+    std::uint64_t stamp(std::uint64_t now, bool scopeOpen, std::uint64_t lastPumpMs) {
+        if (!scopeOpen) { open = false; return lastPumpMs; }
+        if (!open) { open = true; openSinceMs = now; }
+        return now - openSinceMs < kCapMs ? now : lastPumpMs;
+    }
+};
+
 // SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.
 struct PhaseClock {
     static constexpr std::uint64_t kSlowFrameMs = 500;
