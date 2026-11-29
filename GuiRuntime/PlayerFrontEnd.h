@@ -11,17 +11,13 @@ namespace PlayerFrontEnd {
 extern bool (*saveRenderOptions)(const mc2::options::RenderOptions&);
 // The game writes string keys into options.cfg through CPrefs (key, value; "" is stored as "-"), so a later CPrefs save keeps them.
 extern bool (*saveContentSettings)(const std::vector<std::pair<std::string, std::string>>& values);
-// Start-up: mount the content options.cfg names (ActiveMod / ModDeps), run a relaunch's one-shot start (StartOnBoot), and migrate
-// the retired launcher's launcher_env.json once.
+// Start-up: mount the content options.cfg names (ActiveMod / ModDeps) with its layers' mod.json settings, and migrate the retired
+// launcher's launcher_env.json once.
 void loadSettings();
-bool prepareCampaignRules(mc2::rules::GameRules& rules, std::string_view fit);
 void drawMainMenu(bool showCredits);
 void drawOptions();
 void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();
-std::string takeCampaignLaunch();
-std::string takeSaveLoad();
-int restartIfRequested(int argc, char** argv);
 
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
 struct CampaignMenuEntry { std::string key, text; };
@@ -49,8 +45,17 @@ inline std::string saveLoadMod(bool recorded, std::string_view modField, std::st
 std::string activeModId();                           // the mounted campaign mod ("" = stock)
 std::string activeModDeps();                           // the mounted add-on layers (MC2_MOD_DEPS)
 std::string activeBase();                              // the mounted compatibility base ("" = none), shown read-only in Game Rules
-// Picking a key from otherModCampaigns() (or "::campaign" = stock with no mod layer): save the choice, relaunch the game into it.
-bool relaunchForCampaign(std::string_view key);
-// A campaign save records the mod layers it was made under; when they differ from the mounted ones, relaunch into them and load it there.
-bool relaunchForSave(bool recorded, std::string_view savedMod, std::string_view savedDeps, std::string_view saveFile);
+// The mod layers a game runs under: the campaign mod (MC2_ACTIVE_MOD, "" = stock) and the add-ons over it (MC2_MOD_DEPS).
+struct ModLayers {
+    std::string mod, deps;
+    bool operator==(const ModLayers&) const = default;
+};
+ModLayers sessionLayers();                             // the layers this session started with (Solo Missions' stock rows play on them)
+// Mount other layers in this session (owner 11-28: no relaunch): the environment, the previous layers' mod.json settings reverted and
+// the new ones applied, gates re-read. false = already mounted. The game rebuilds what it read from the old layers (code/mainmenu.cpp).
+bool mountLayers(const ModLayers& layers);
+// A otherModCampaigns() key (or "::campaign" = stock with no mod layer) -> the layers its campaign runs under and its campaign FIT.
+bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit);
+// The mounted campaign mod with the add-ons a new campaign's Game Rules MODS rows ask for.
+ModLayers rulesLayers(const mc2::rules::GameRules& rules);
 }

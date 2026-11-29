@@ -1435,6 +1435,6 @@ int main(int argc, char** argv)
         return getValidateTelemetry().exitCode;
 
     if (mc2::net::exitStatus()) return mc2::net::exitStatus();
-    return PlayerFrontEnd::restartIfRequested(argc, argv);
+    return 0;
 }
 #endif // DISABLE_GAMEOS_MAIN

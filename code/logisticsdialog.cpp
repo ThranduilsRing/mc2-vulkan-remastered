@@ -678,7 +678,7 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 		// The base-game campaign comes first. A mod that ships its own campaign.fit replaces "campaign", so the index
 		// keeps the base one under kStockCampaignKey (absent when nothing shadows it); otherwise it is added below.
 		// Owner 11-23: the list shows stock + every installed mod campaign. An entry outside the mounted layers has the hidden
-		// text "<mod>::<fit>" (stock with no mod layer: "::campaign"); picking it relaunches the game into that mod (mainmenu).
+		// text "<mod>::<fit>" (stock with no mod layer: "::campaign"); picking it mounts that mod in this session (mainmenu).
 		std::vector<std::string> campaignNames;
 		std::string stockAlias( mc2::vfs::kStockCampaignKey.substr( mc2::vfs::kStockCampaignKey.rfind( '/' ) + 1 ) );
 		stockAlias.resize( stockAlias.size() - 4 );
@@ -1003,7 +1003,7 @@ void LogisticsSaveDialog::update()
 
 	if ( bCampaign && PlayerFrontEnd::isCrossModKey( fileName ) )
 	{
-		// A campaign of another mod layer: there is no FIT in the mounted files, the start relaunches into it.
+		// A campaign of another mod layer: there is no FIT in the mounted files, the start mounts it first.
 		getButton( YES )->disable( false );
 	}
 	else if ( (bLoad || bCampaign) && !fileName.empty() )

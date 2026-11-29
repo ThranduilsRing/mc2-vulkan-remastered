@@ -632,6 +632,8 @@ class Mission
 		static void resetTeamsAndCommanders();
 
 		static void initBareMinimum();
+		// A mod-layer switch at the main menu (no appearance alive): appearance types read from the old layers go, initBareMinimum starts again.
+		static void reloadAppearanceTypes();
 		
 		static void initTGLForMission();
 		static void initTGLForLogistics();

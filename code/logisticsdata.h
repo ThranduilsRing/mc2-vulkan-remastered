@@ -231,6 +231,9 @@ public:
 
 	// false (and a logged error) when the campaign file is missing or unusable; missing file: no state change
 	bool				startNewCampaign( mc2::czstring fileName = "campaign");
+	// An in-session mod-layer switch: everything read from the old layers (components, pilots, variants, vehicles, buildings, the
+	// campaign tree) is dropped and the front-end data loads again from the new ones. Every screen's pointer into it is stale after.
+	void				reloadForModLayers();
 	void				startMultiPlayer();
 	void				setPurchaseFile( mc2::czstring fileName );
 

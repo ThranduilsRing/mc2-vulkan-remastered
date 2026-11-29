@@ -176,7 +176,7 @@ long	LogisticsData::save( FitIniFile& file )
 	file.writeIdLong( "PilotCount", static_cast<long>(std::ssize(pilots)) );
 	file.writeIdLong( "InventoryCount", static_cast<long>(std::ssize(inventory)) );
 	file.writeIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
-	// The mod layers this campaign runs under: loading it from another mod relaunches into these (mainmenu reads them
+	// The mod layers this campaign runs under: loading it under other layers mounts these in-session first (mainmenu reads them
 	// from [General]). Written before missionInfo->save, which ends in its own [AdditionalPurchaseFiles]/[GameRules] blocks.
 	file.writeIdString( "ActiveMod", PlayerFrontEnd::saveModField( PlayerFrontEnd::activeModId() ).c_str() );
 	file.writeIdString( "ModDeps", PlayerFrontEnd::saveModField( mc2::mods::dependencies(PlayerFrontEnd::activeModDeps(), rules().mods, mc2::mods::catalogue("mods")) ).c_str() );
@@ -219,7 +219,7 @@ long	LogisticsData::save( FitIniFile& file )
 
 // WHAT: returns the roster to what a cold start has (stock pilots, designer variants, nothing owned). WHY: a campaign start, a save load and a
 // single mission each rebuilt only part of it, so a player variant, a deployed-mech snapshot (raw pointers into the variants erased here) or a layout note
-// of the previous session reached the next one. The mod layers are fixed per process (a mod switch relaunches), so pilots.csv and buildings.csv re-read the same set.
+// of the previous session reached the next one. A mod-layer switch rebuilds the whole catalog first (reloadForModLayers), so pilots.csv here re-reads the mounted set.
 void LogisticsData::resetCampaignRoster()
 {
 	clearInventory();
@@ -230,6 +230,25 @@ void LogisticsData::resetCampaignRoster()
 	initPilots();
 	clearVariants();
 	MC2_LOG(Io, Info, "logistics: roster reset pilots={} variants={} inventory={}", std::ssize( pilots ), std::ssize( variants ), std::ssize( inventory ));
+}
+
+void LogisticsData::reloadForModLayers()
+{
+	mc2::prewarm::service().cancelMain( m_phaseBJob );
+	m_phaseBJob.reset();
+	resetCampaignRoster();
+	modifiedVariant.reset();
+	oldVariant = nullptr;
+	variants.clear();
+	vehicles.clear();
+	buildings.clear();
+	components.clear();
+	vehiclePilot.reset();
+	vehiclePilotTried = false;
+	missionInfo.reset();
+	m_phaseAComplete = m_phaseBComplete = false;
+	initFast();
+	MC2_LOG(Io, Info, "logistics: catalog reloaded for the mounted mod layers");
 }
 
 void LogisticsData::clearVariants()
