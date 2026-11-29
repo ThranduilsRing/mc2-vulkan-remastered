@@ -150,7 +150,7 @@ bool recordBuild(const VulkanContext& ctx, VkCommandBuffer cmd, VkAccelerationSt
 
 std::string takeLastRecordFailure() { return std::exchange(t_lastRecordFailure, std::string{}); }
 
-bool AsStoragePool::allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t wantedBytes, std::string_view name, Slice& out) {
+std::optional<AsStoragePool::Slice> AsStoragePool::allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t wantedBytes) {
     const uint64_t bytes = asStorageBytes(asSize);
     if (!current_ || !poolSliceFits(cursor_, capacity_, asSize)) {
         const uint64_t cap = std::max(poolCapacityFor(wantedBytes), alignUp(bytes, kAsPoolMinBytes));
@@ -159,7 +159,7 @@ bool AsStoragePool::allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t
                                       VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, "rt_blas_pool", -1, -1,
                                       kAsStorageAlignment) ||
             fresh->deviceAddress() % kAsStorageAlignment != 0)
-            return false;
+            return std::nullopt;
         if (current_) retired_.push_back(std::move(current_));   // full: kept alive by its structures; the arena only needs its own ref until retireAll
         current_ = std::move(fresh);
         capacity_ = cap;
@@ -167,13 +167,11 @@ bool AsStoragePool::allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t
         ++pools_;
         poolBytes_ += cap;
     }
-    out.buffer = current_;
-    out.offset = poolSliceOffset(cursor_);
+    Slice out{current_, poolSliceOffset(cursor_)};
     cursor_ = out.offset + bytes;
     usedBytes_ += bytes;
     ++slices_;
-    (void)name;
-    return true;
+    return out;
 }
 
 void AsStoragePool::retireAll(VulkanContext& ctx) {
@@ -191,24 +189,25 @@ std::optional<AccelStructure> createAccelStructure(const VulkanContext& ctx, VkA
     if (!ctx.rt().accel) return std::nullopt;
     AccelStructure out;
     const VkDeviceSize bytes = asStorageBytes(size);
-    AsStoragePool::Slice slice;
-    const bool pooled = pool && type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR && poolsEntry(size) && pool->allocate(ctx, size, poolWanted, name, slice);
+    std::optional<AsStoragePool::Slice> slice;
+    if (pool && type == VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR && poolsEntry(size)) slice = pool->allocate(ctx, size, poolWanted);
+    const bool pooled = slice.has_value();
     if (pooled) {
-        out.pool_ = std::move(slice.buffer);
+        out.pool_ = std::move(slice->buffer);
     } else if (!out.buffer_.createDeviceLocal(ctx.allocator(), ctx.device(), bytes,
                                        VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, name, -1, -1,
                                        kAsStorageAlignment)) {
         failWith("as_storage_alloc bytes={} result={}", bytes, static_cast<int>(takeLastCreateFailure()));
         return std::nullopt;
     }
-    const VkDeviceAddress storageAddr = (pooled ? out.pool_->deviceAddress() + slice.offset : out.buffer_.deviceAddress());
+    const VkDeviceAddress storageAddr = (pooled ? out.pool_->deviceAddress() + slice->offset : out.buffer_.deviceAddress());
     if (storageAddr % kAsStorageAlignment != 0) {
         failWith("as_storage_align addr=0x{:x} addr%256={}", storageAddr, storageAddr % kAsStorageAlignment);
         return std::nullopt;
     }
     VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
     ci.buffer = pooled ? out.pool_->get() : out.buffer_.get();
-    ci.offset = pooled ? slice.offset : 0;
+    ci.offset = pooled ? slice->offset : 0;
     ci.size = size;
     ci.type = type;
     const VkDevice device = ctx.device();
