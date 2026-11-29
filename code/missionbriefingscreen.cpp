@@ -735,15 +735,16 @@ void MissionBriefingScreen::begin()
 	addLBItem( blurb, 0xff005392, -1 );
 
 	// MCO's extra briefing text: Blurb3 / Blurb4 / Blurb5 (story continuation, tactical information, story). Stock missions have none.
-	auto readBlurb = [&]( const char* key ) -> std::string
+	auto readBlurb = [&]( std::string_view key ) -> std::string
 	{
 		char text[4096];
 		text[0] = 0;
+		const std::string id( key );
 		fitFile.seekBlock( "MissionSettings" );
-		if ( NO_ERR != fitFile.readIdString( key, text, 4095 ) )
+		if ( NO_ERR != fitFile.readIdString( id.c_str(), text, 4095 ) )
 			return {};
 		bool useString = false;
-		if ( NO_ERR == fitFile.readIdBoolean( (std::string( key ) + "UseResourceString").c_str(), useString ) && useString )
+		if ( NO_ERR == fitFile.readIdBoolean( ( id + "UseResourceString" ).c_str(), useString ) && useString )
 		{
 			unsigned long stringId = 0;
 			if ( NO_ERR == fitFile.readIdULong( (std::string( key ) + "ResourceStringID").c_str(), stringId ) )
@@ -907,7 +908,7 @@ void MissionBriefingScreen::applyBriefingTab()
 	const std::string& body = activeTab == 1 ? briefingTabs.story : briefingTabs.tactical;
 	std::string clean;
 	for ( const char c : body )
-		if ( c != '\\' )
+		if ( c != '\x5c' )   // the briefing text format's line-continuation backslash is dropped
 			clean.push_back( c );
 	std::vector<std::string> lines;
 	std::vector<unsigned int> colors;

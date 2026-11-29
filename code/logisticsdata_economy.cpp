@@ -59,17 +59,17 @@ long LogisticsData::hireCostOf( const LogisticsPilot& pilot ) const
 	return static_cast<long>( mc2::economy::hireCost( mc2::economy::pilotSalary( pilot.getGunnery(), pilot.getPiloting() ) ) );
 }
 
-bool LogisticsData::hirePilot( LogisticsPilot& pilot )
+std::optional<long> LogisticsData::hirePilot( LogisticsPilot& pilot )
 {
 	if ( !economyProfile().pilotHiring || pilot.bAvailable || pilot.isDead() )
-		return false;
+		return std::nullopt;
 	const long cost = hireCostOf( pilot );
 	if ( cost > getCBills() )
-		return false;
+		return std::nullopt;
 	decrementCBills( static_cast<int>( cost ) );
 	pilot.setAvailable( true );
 	hiredPilots.insert( pilot.getFileName() );
-	return true;
+	return cost;
 }
 
 long LogisticsData::sellResourcePoints()

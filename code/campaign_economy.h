@@ -71,7 +71,7 @@ inline std::int64_t buyChunk(std::int64_t cbillsAvailable, std::int64_t& rpBough
 // Fees. Whole C-Bills, rounded to nearest (halves up); never negative.
 inline std::int64_t mechMaintenance(std::int64_t mechPrice) { return mechPrice > 0 ? (mechPrice + 50) / 100 : 0; }
 inline std::int64_t pilotSalary(float gunnery, float piloting) {
-    const double skill = std::max(0.f, gunnery) + std::max(0.f, piloting);
+    const double skill = std::clamp(gunnery, 0.f, 1e6f) + std::clamp(piloting, 0.f, 1e6f);
     return static_cast<std::int64_t>(skill * 20.0 + 0.5);
 }
 inline std::int64_t hireCost(std::int64_t salary) { return salary > 0 ? salary * 10 : 0; }   // a one-time fee, ten missions of pay
