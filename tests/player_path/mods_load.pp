@@ -1,9 +1,10 @@
-# mods_load: a save made in the MCO campaign (mods_save.pp; mco.fit staged in the out dir's savegame/), loaded from a fresh stock session:
+# mods_load: a save made in the MCO campaign (mods_save.pp; fixtures/mco.fit, made by mods_save, copied in by the setup line), loaded from a fresh stock session:
 # main menu -> LOAD GAME -> the save -> LOAD -> mech bay -> deploy the saved mech -> mission 1 -> [FIRST60 v1].
 #! timeout 500
 #! needs mods/MechCommanderOmnitech
 #! expect \[FIRST60 v1\]
 #! forbid \[CRASHBUNDLE\]
+setup save mco.fit mco
 await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
 key SPACE
