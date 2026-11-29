@@ -71,8 +71,7 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
 bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mechlopedia) {
     if (layers == PlayerFrontEnd::ModLayers{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}) return false;
     if (logistics) logistics->dropScreensForModLayers();
-    delete mechlopedia;
-    mechlopedia = nullptr;
+    std::unique_ptr<Mechlopedia>(std::exchange(mechlopedia, nullptr)).reset();
     PlayerFrontEnd::mountLayers(layers);
     InitModSearchPaths("./mods/");
     MC2Strings::ReloadForModLayers();

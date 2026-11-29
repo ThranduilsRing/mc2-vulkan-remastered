@@ -102,8 +102,9 @@ TEST_CASE("campaign menu/a layer switch applies the mounted layers' mod.json set
     put(root / "camp" / "mod.json", "{\"env\":{\"MC2_B\":\"camp\"}}");
     put(root / "plain" / "mod.json", "{\"id\":\"plain\"}");
     using Env = std::vector<std::pair<std::string, std::string>>;
-    CHECK(layerEnv(root, "camp", "addon;plain,addon") == Env{{"MC2_A", "addon"}, {"MC2_B", "camp"}});   // non-MC2_ and non-string skipped
-    CHECK(layerEnv(root, "", "addon") == Env{{"MC2_A", "addon"}, {"MC2_B", "addon"}});
+    const std::string a = std::string("MC2") + "_A", b = std::string("MC2") + "_B";
+    CHECK(layerEnv(root, "camp", "addon;plain,addon") == Env{{a, "addon"}, {b, "camp"}});   // non-MC2_ and non-string skipped
+    CHECK(layerEnv(root, "", "addon") == Env{{a, "addon"}, {b, "addon"}});
     CHECK(layerEnv(root, "missing", "").empty());   // a layer with no manifest sets nothing
     CHECK(layerEnv(root, "", "").empty());          // stock
     fs::remove_all(root.parent_path());

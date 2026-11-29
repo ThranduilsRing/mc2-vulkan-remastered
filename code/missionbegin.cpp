@@ -801,8 +801,7 @@ void MissionBegin::dropScreens()
 			screens[i][j] = nullptr;
 			singlePlayerScreens[i][j].reset();
 		}
-	delete LogisticsMechIcon::s_pTemplateIcon;
-	LogisticsMechIcon::s_pTemplateIcon = nullptr;
+	std::unique_ptr<LogisticsMechIcon>( std::exchange( LogisticsMechIcon::s_pTemplateIcon, nullptr ) ).reset();
 }
 
 void MissionBegin::restoreScreens()

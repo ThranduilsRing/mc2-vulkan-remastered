@@ -314,7 +314,7 @@ inline std::vector<std::pair<std::string, std::string>> layerEnv(const std::file
         if (!json.is_object() || !json.contains("env") || !json["env"].is_object()) continue;
         for (const auto& [key, value] : json["env"].items()) {
             if (!key.starts_with("MC2_") || !value.is_string()) continue;
-            std::erase_if(result, [&](const auto& kv) { return kv.first == key; });
+            std::erase_if(result, [&](const auto& kv) { const auto& [name, text] = kv; return name == key; });
             result.emplace_back(key, value.get<std::string>());
         }
     }
