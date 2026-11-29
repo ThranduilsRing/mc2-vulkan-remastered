@@ -132,6 +132,7 @@ struct LogisticsVariant {
     LogisticsChassis* chassis = nullptr;
     int availableToUser = 1, componentCount = 0, components[4] = {}, ID = -1;
     int bDesignerMech = 0, fileID = 0;
+    int layoutState = 0;
     std::string variantName;
     ~LogisticsVariant();
     LogisticsVariant& operator=(const LogisticsVariant&);
