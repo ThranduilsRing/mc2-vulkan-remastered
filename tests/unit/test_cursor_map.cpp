@@ -38,6 +38,23 @@ TEST_CASE("cursor reload: reuse same art, reload on size, path, name or reset") 
     Environment.screenWidth = 1920; artPath = "art/";
 }
 
+TEST_CASE("cursor size: factors, nearest enlarge keeps hard edges and the hotspot pixel") {
+    CHECK(mc2::cursorScaleFactor(0) == 1.0f);
+    CHECK(mc2::cursorScaleFactor(1) == 1.5f);
+    CHECK(mc2::cursorScaleFactor(2) == 2.0f);
+    CHECK(mc2::cursorScaleFactor(3) == 3.0f);
+    CHECK(mc2::cursorScaleFactor(9) == 1.0f);
+    // 2x2 image, one distinct pixel per cell; 3x enlarge: each source pixel becomes a 3x3 block, no new colours.
+    const std::vector<uint8_t> src = {1,0,0,255, 2,0,0,255, 3,0,0,255, 4,0,0,255};
+    const auto big = mc2::scaleCursorNearest(src, 2, 2, 6, 6);
+    REQUIRE(big.size() == 6u * 6u * 4u);
+    for (int y = 0; y < 6; ++y)
+        for (int x = 0; x < 6; ++x)
+            CHECK(big[(y * 6 + x) * 4] == 1 + (y / 3) * 2 + (x / 3));
+    // Hotspot pixel (1,1) of the source scales to (3,3), the first pixel of its enlarged block.
+    CHECK(big[(3 * 6 + 3) * 4] == 4);
+}
+
 TEST_CASE("cursor image: magenta becomes alpha zero and other pixels survive") {
     std::array<uint8_t, 20> pixels{255,0,255,255, 255,0,254,255, 20,30,40,128,
                                   255,0,255,0, 40,50,60,0};

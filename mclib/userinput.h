@@ -134,6 +134,8 @@ class MouseCursorData
 		
 		std::unique_ptr<StaticInfo[]> cursorInfos;	// gotta be pointer, so destructor is called before texmgr quits
 		mc2::CursorShapes<SDL_Cursor*> nativeCursors;
+		float builtScale = 1.0f;			// CursorSize the native cursors were built at
+		void buildNative (float scale);
 
 		char mouseHS[MAX_MOUSE_STATES][2];
 		unsigned long numFrames[MAX_MOUSE_STATES];
