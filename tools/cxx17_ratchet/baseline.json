@@ -1439,6 +1439,7 @@
   "code/building_value_codec.h": {},
   "code/called_shot_floor.h": {},
   "code/camera_start_pick.h": {},
+  "code/campaign_economy.h": {},
   "code/campaign_preview.h": {},
   "code/capability.h": {},
   "code/carnage.cpp": {
@@ -1716,7 +1717,6 @@
    "LG03": 2
   },
   "code/keyboardref.h": {},
-  "code/missile_light_policy.h": {},
   "code/light.cpp": {
    "LG03": 2
   },
@@ -1755,6 +1755,7 @@
    "LG06": 1,
    "LG11": 2
   },
+  "code/logisticsdata_economy.cpp": {},
   "code/logisticsdata_init.cpp": {
    "LG03": 1,
    "LG12a": 2
@@ -1919,6 +1920,7 @@
   },
   "code/mechpurchasescreen.h": {},
   "code/media_cue_archive.h": {},
+  "code/missile_light_policy.h": {},
   "code/missile_presentation.h": {},
   "code/mission.cpp": {
    "LG03": 9,
@@ -3525,7 +3527,7 @@
    "LG20": 1
   }
  },
- "head": "80357bca2",
+ "head": "789071e4e",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
