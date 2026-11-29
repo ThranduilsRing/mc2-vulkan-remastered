@@ -50,7 +50,7 @@ private:
 	long lastSlider[kPageRows] = {};	// last slider position the dialog applied (the page slider is re-set to the snapped notch)
 	int focusRow = -1;				// slider row the left/right keys move
 	long techLevel = 1;				// the TechBrain level the drop-down shows (kept while Stock/Magic is picked); Veteran first
-	bool aiPicked = false;			// an AI box/level was clicked this update: the row it uncovers must not take the same click
+	int aiHold = 0;					// frames after an AI pick that the row under the closed list stays hidden, so the same click cannot also hit it
 	bool aiOpen = false;			// the TechBrain level list is dropped down
 	bool editMods = false;
 	bool showFocus = false;			// the focus outline appears only after keyboard use
