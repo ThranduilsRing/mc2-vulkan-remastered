@@ -852,7 +852,6 @@ void main(void)
         col += vertexLightRGB * sunVis * vec3(0.05, 0.26, 0.25) * smoothstep(0.55, 0.95, rippleCrest) * (0.03 + 0.5 * back);
     }
     float reflAmount = 0.0;
-    float dbgGeoA = 0.0;   // TEMP-DIAG
 
     // ---- RUNG-6.5 WATER-REFLECTION PORT (WATER-SKY-REFLECTION-1 + WATER-HDRI-REFL-1) ----
     // Sky setup and Fresnel retain the GL material math; spatial geometry is
@@ -908,7 +907,6 @@ void main(void)
         // Schlick reflectance at distance; coverage fades smoothly to that sky.
         float geometryMix=clamp(fres*u_waterReflStrength,0.0,REFL_MAX);
         float totalMix=mix(reflMix,geometryMix,geometry.a);
-        dbgGeoA = geometry.a;   // TEMP-DIAG
         col=col*(1.0-totalMix)+reflectCol*(reflMix*(1.0-geometry.a))+geometry.rgb*geometryMix;
         reflAmount=totalMix;
         //PORT-END:waterReflMix
@@ -944,14 +942,6 @@ void main(void)
     if (kWaterDbgPass == 3) {
         FragColor = vec4(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 1.0);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
-    }
-    if (debugMode >= 8) {   // TEMP-DIAG metro-banks-water-1
-        vec3 d = debugMode == 11 ? vec3(isnan(shoreDepth) ? 1.0 : 0.0, isnan(fineCenter) ? 1.0 : 0.0, isnan(shoreGrad.x) ? 1.0 : 0.0)
-               : debugMode == 12 ? vec3(tent ? 1.0 : 0.0, hasField ? 1.0 : 0.0, clamp(-shoreDepth / 24.0, 0.0, 1.0))
-               : debugMode == 8 ? vec3(foamMix, reflAmount, coastWeight)
-               : debugMode == 9 ? vec3(dbgGeoA, float(shorelineLook) * 0.5, clamp(shoreDistance / 100.0, 0.0, 1.0))
-                                : vec3(clamp(shoreDepth / 24.0, 0.0, 1.0), clamp(length(shoreGrad) * 5.0, 0.0, 1.0), clamp(shoreDistance / 200.0, 0.0, 1.0));
-        FragColor = vec4(d, 1.0); GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
     }
     if (shorelineLook == 1) {
         // Coastal look: col is premultiplied radiance (in-scatter + reflection + glints) over the absorbed scene; only
