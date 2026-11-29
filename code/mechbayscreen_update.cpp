@@ -224,6 +224,10 @@ void MechBayScreen::update()
 	setDefsElementDisabled( "game.mcl_mb_layout.button.buy_drop_weight_button", LogisticsData::instance->getCBills() < price );
 	setDefsElementVisible( "game.mcl_mb_layout.button.buy_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 	setDefsElementVisible( "game.mcl_mb_layout.button.drop_weight_price_box", dropweight::purchaseAvailable( MPlayer != nullptr ) );
+	// REFUND: all of this mission's purchases back in full; greyed with nothing bought or while the lance would exceed the base limit.
+	setDefsElementText( "game.mcl_mb_layout.button.refund_drop_weight_button", "REFUND" );
+	setDefsElementDisabled( "game.mcl_mb_layout.button.refund_drop_weight_button", !LogisticsData::instance->canRefundDropWeight() );
+	setDefsElementVisible( "game.mcl_mb_layout.button.refund_drop_weight_button", dropweight::purchaseAvailable( MPlayer != nullptr ) );
 
 
 	// update drag and drop
@@ -456,6 +460,13 @@ int	MechBayScreen::handleMessage( unsigned long message, unsigned long who )
 
 	case MB_MSG_BUY_WEIGHT:
 		if ( !MPlayer && LogisticsData::instance->buyDropWeight() )
+			soundSystem->playDigitalSample( LOG_SELECT );
+		else
+			soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+		break;
+
+	case MB_MSG_REFUND_WEIGHT:
+		if ( !MPlayer && LogisticsData::instance->refundDropWeight() > 0 )
 			soundSystem->playDigitalSample( LOG_SELECT );
 		else
 			soundSystem->playDigitalSample( LOG_WRONGBUTTON );

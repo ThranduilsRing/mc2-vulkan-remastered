@@ -198,3 +198,20 @@ TEST_CASE("purchase_catalog/large packs retain every variant and stable ties") {
     REQUIRE(groups[0].items.size() == 600);
     for (std::size_t i = 0; i < 600; ++i) CHECK(groups[0].items[i] == i);
 }
+
+TEST_CASE("purchase categories filter by unit type and weight band") {
+    using mc2purchase::Category;
+    using mc2purchase::matchesCategory;
+    CHECK(matchesCategory(Category::All, true, 5.f));
+    CHECK(matchesCategory(Category::Mechs, false, 55.f));
+    CHECK_FALSE(matchesCategory(Category::Mechs, true, 55.f));
+    CHECK(matchesCategory(Category::Vehicles, true, 20.f));
+    CHECK_FALSE(matchesCategory(Category::Vehicles, false, 20.f));
+    CHECK(matchesCategory(Category::Light, false, 35.f));
+    CHECK(matchesCategory(Category::Medium, false, 40.f));
+    CHECK(matchesCategory(Category::Medium, false, 55.f));
+    CHECK(matchesCategory(Category::Heavy, false, 60.f));
+    CHECK(matchesCategory(Category::Heavy, false, 75.f));
+    CHECK(matchesCategory(Category::Assault, false, 80.f));
+    CHECK_FALSE(matchesCategory(Category::Assault, false, 75.f));
+}
