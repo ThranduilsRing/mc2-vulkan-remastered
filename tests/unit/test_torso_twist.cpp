@@ -70,12 +70,16 @@ TEST_CASE("torso twist: scaled bind survives missing channel and rotation keys")
     const auto plan = mc2skel::BuildPlan(&fixture.scene, fixture.names);
     std::vector<mc2skel::GpuBone> single, blended;
     REQUIRE(mc2skel::EvaluateClipGpuBones(*plan, "atlas_torsoTwistLeft", 0, single));
-    CHECK(std::memcmp(single[0].m, &expected, sizeof(expected)) == 0);
+    // Emitted bones are centred on the skeleton root anchor (x and z).
+    // The pelvis root is identity, so the anchor is the spine bind translation.
+    auto anchored = [&](const aiMatrix4x4& m) { auto a = m; a.a4 -= pos.x; a.c4 -= pos.z; return a; };
+    const aiMatrix4x4 expectedAnchored = anchored(expected);
+    CHECK(std::memcmp(single[0].m, &expectedAnchored, sizeof(expected)) == 0);
     for (float weight : {0.0f, 0.5f, 1.0f}) {
         REQUIRE(mc2skel::EvaluateClipBlendGpuBones(*plan, "atlas_torsoTwistLeft", 0,
             "atlas_torsoTwistRight", 0, weight, blended));
-        const auto& bind = weight == 0.0f ? expected :
-            weight == 1.0f ? spine->mTransformation : midpoint;
+        const auto bind = anchored(weight == 0.0f ? expected :
+            weight == 1.0f ? spine->mTransformation : midpoint);
         float values[16];
         std::memcpy(values, &bind, sizeof(bind));
         for (int k = 0; k < 16; ++k) CHECK(blended[0].m[k] == doctest::Approx(values[k]));
