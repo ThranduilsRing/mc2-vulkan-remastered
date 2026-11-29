@@ -501,13 +501,13 @@ void drawMainMenu(bool showCredits) {
     // Community campaigns dropped into mods/ are converted in the background; the New Campaign list shows them once done.
     if (!importStarted) startImport();
     if (const auto result = importJob.launchResult(); result && *result)
-        std::printf("[PLAYER_SETTINGS] campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
+        std::printf("Campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
     static Uint32 nextImportRead = 0;
     if (importJob.valid() && SDL_GetTicks() >= nextImportRead) {
         nextImportRead = SDL_GetTicks() + 250;
         importStatus = readJson("mods/.campaign-auto.json");
         if (const auto result = importJob.poll()) {
-            if (*result) std::printf("[PLAYER_SETTINGS] automatic campaign import failed (code %d); see campaign-auto.log\n", *result);
+            if (*result) std::printf("Automatic campaign import failed (code %d); see campaign-auto.log\n", *result);
             importStatus = readJson("mods/.campaign-auto.json");
         }
     }
