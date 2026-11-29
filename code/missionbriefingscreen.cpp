@@ -744,8 +744,11 @@ void MissionBriefingScreen::begin()
 		text[0] = 0;
 		const std::string id( key );
 		fitFile.seekBlock( "MissionSettings" );
-		if ( NO_ERR != fitFile.readIdString( id.c_str(), text, 4095 ) )
+		if ( const long err = fitFile.readIdString( id.c_str(), text, 4095 ); NO_ERR != err )
+		{
+			if ( static_cast<unsigned long>( err ) == BUFFER_TOO_SMALL ) MC2_LOG(Ui, Warn, "[BRIEFING] {} is longer than 4095 bytes and is dropped", key);
 			return {};
+		}
 		bool useString = false;
 		if ( NO_ERR == fitFile.readIdBoolean( ( id + "UseResourceString" ).c_str(), useString ) && useString )
 		{

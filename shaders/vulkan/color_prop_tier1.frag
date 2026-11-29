@@ -195,7 +195,7 @@ void main() {
     // Every derivative before the first discard, in uniform control flow.
     vec2 uvGradX = dFdx(vUv * vUvScale), uvGradY = dFdy(vUv * vUvScale);
     // Specular AA (player option PropSpecularAA, bit 8 of cameraWorldPos.w clears it): screen-space normal variance for propAuthoredColor.
-    vec3 geomN = normalize(vNormalStuff);
+    vec3 geomN = normalize(vNormalStuff + vec3(1e-6));
     vec3 dNx = dFdx(geomN), dNy = dFdy(geomN);
     float kernelVar = (int(uFrame.cameraWorldPos.w) & 256) != 0 ? 0.0 : 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
     if (abs(vLodBlend) >= 2.0) {
