@@ -218,3 +218,61 @@ TEST_CASE("purchase categories filter by unit type and weight band") {
     CHECK_FALSE(matchesCategory(Category::Light, true, 20.f));
     CHECK_FALSE(matchesCategory(Category::Assault, true, 90.f));
 }
+
+// Owner 11-29: the MCO/MC2X chassis unlock along the stock campaign by weight class (first stock light/medium mission 1, heavy 3, assault 4),
+// and the purchase list shows only what can be bought now.
+namespace {
+mc2purchase::UnitTable shippedTable() {
+    FitIniFile file;
+    REQUIRE(file.open((std::string(MC2_REPO_ROOT) + "/data/defs/purchase/unlocks.fit").c_str()) == NO_ERR);
+    mc2purchase::UnitTable table;
+    const auto rows = [&](const char* block, const char* value, auto add) {
+        REQUIRE(file.seekBlock(block) == NO_ERR);
+        for (int i = 0; ; ++i) {
+            char stem[256];
+            long number = 0;
+            if (file.readIdString(("Unit" + std::to_string(i)).c_str(), stem, sizeof(stem)) != NO_ERR) break;
+            if (*value) REQUIRE(file.readIdLong((value + std::to_string(i)).c_str(), number) == NO_ERR);
+            add(std::string(stem), number);
+        }
+    };
+    rows("Unlocks", "Mission", [&](std::string s, long m) { table.unlocks.push_back({s, m}); });
+    rows("Vehicles", "Icon", [&](std::string s, long i) { table.vehicles.push_back({s, i}); });
+    rows("NotForSale", "", [&](std::string s, long) { table.notForSale.push_back(s); });
+    return table;
+}
+}
+
+TEST_CASE("purchase_catalog/compat chassis unlock by weight class along the stock campaign") {
+    const auto table = shippedTable();
+    const auto sold = [&](const char* chassis, int mission) { return mc2purchase::supplementalAvailable(chassis, true, mission, table.unlocks); };
+    CHECK(sold("locust", 1));            // light, 20 t: first stock light chassis is sold at mission 1
+    CHECK(sold("hunchbackiic", 1));      // medium, 50 t: mission 1
+    CHECK_FALSE(sold("warhammer", 2));   // heavy, 70 t: stock's first heavy is mission 3
+    CHECK(sold("warhammer", 3));
+    CHECK_FALSE(sold("battlemaster", 3));   // assault, 85 t: mission 4
+    CHECK(sold("battlemaster", 4));
+    CHECK_FALSE(sold("direwolf", 1));
+    CHECK(sold("BattleMaster", 24));     // chassis stems compare without case
+    for (const auto& row : table.unlocks) CHECK(row.mission >= 1);
+}
+
+TEST_CASE("purchase_catalog/list shows only units the player can buy now") {
+    const auto table = shippedTable();
+    const auto never = [&](const char* chassis) { return mc2purchase::neverSold(table, chassis); };
+    for (const char* ship : {"fortress", "warship", "lion", "union", "overlord", "leopard", "jfbroadsword"}) CHECK(never(ship));
+    CHECK_FALSE(never("warhammer"));
+    // a dropship is never listed, even when every unit is made available; a locked mech is not listed; an unlocked one is
+    CHECK_FALSE(mc2purchase::listed(true, never("fortress"), false, true, false));
+    CHECK_FALSE(mc2purchase::listed(false, never("warhammer"), false, true, false));
+    CHECK(mc2purchase::listed(true, never("warhammer"), false, false, false));
+    // a vehicle needs the vehicle rule or the campaign's own purchase file
+    CHECK_FALSE(mc2purchase::listed(true, false, true, false, false));
+    CHECK(mc2purchase::listed(true, false, true, true, false));
+    CHECK(mc2purchase::listed(true, false, true, false, true));
+    // DEE's "mechs" that are vehicles carry the campaign's own icon cell
+    const auto* shock = mc2purchase::tableVehicle(table, "ShockMaster");
+    REQUIRE(shock);
+    CHECK(shock->icon == 27);
+    CHECK(mc2purchase::tableVehicle(table, "warhammer") == nullptr);
+}

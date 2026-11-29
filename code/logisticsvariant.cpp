@@ -11,6 +11,7 @@ LogisticsVariant.cpp			: Implementation of the LogisticsVariant component.
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "package_chassis.h"
+#include "purchase_catalog.h"
 #include "unit_display_name.h"
 #include "component_rules.h"
 #include "../GameOS/gameos/utils/mc2log.h"
@@ -171,7 +172,10 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 	//  (2) rotor/air units (scoutcopter etc.) reuse the mech chassis layout verbatim, so the
 	//      only logistics-visible tell is the chassis filename token "copter".
 	{
-		bool isVeh = (package && package->vehicle) || chassisCsvHasVehicleComponent( *file );
+		const auto* tableVehicle = mc2purchase::tableVehicle( mc2purchase::unitTable(), std::filesystem::path( fileName ).stem().string() );
+		bool isVeh = (package && package->vehicle) || chassisCsvHasVehicleComponent( *file ) || tableVehicle;
+		// The campaign's own vehicle icon cell (0: none, drawn as a vehicle silhouette); the CSV's index is a mech sheet cell.
+		if ( tableVehicle ) iconPictureIndex = tableVehicle->icon;
 		if ( !isVeh && fileName.find( "copter" ) != std::string::npos )
 			isVeh = true;
 		bIsVehicle = isVeh;

@@ -311,6 +311,7 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     const char* name = mc2::textures::name(source.getTextureHandle());
     const std::string sheet = canonical(name ? name : "missing");
     init(sheet, static_cast<int>(source.width()), static_cast<int>(source.height()));
+    if (subject.vehicle && index <= 0) index = -1;   // no vehicle cell: the vehicle silhouette below, never sheet cell 0 (a mech)
     Query query;
     query.stem = canonical(std::filesystem::path(subject.file).stem().string());
     query.name = canonical(subject.name);

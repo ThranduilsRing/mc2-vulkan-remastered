@@ -174,6 +174,7 @@ protected:
 		int		compareWeight( LogisticsVariant* );
 		
 		inline bool			isAvailable() const { return (availableToUser && !bHidden); }
+		bool				authored = false;	// listed by the mission's own purchase file (not added by the unlock table)
 		unsigned long	getID() const { return ID; }
 		float			getMaxWeight() const { return chassis->maxWeight; }
 		long			getChassisName() const { return chassis->chassisNameID; }

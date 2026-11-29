@@ -10,6 +10,7 @@
 #include "unitprofile.h"
 #include "equipment_registry.h"
 #include <filesystem>
+#include "vfs.h"
 
 #include <format>
 #include <string>
@@ -19,6 +20,36 @@ std::string mc2purchase::chassisSource(std::string_view csvPath)
 	const auto* package = packageChassisByStem(std::filesystem::path(csvPath).stem().string());
 	const char* owner = LookupModOwner(std::string(csvPath).c_str());
 	return source(package ? package->modId : std::string_view{}, owner ? owner : "");
+}
+
+const mc2purchase::UnitTable& mc2purchase::unitTable()
+{
+	static UnitTable table;
+	static uint64_t seen = ~0ull;
+	if ( seen == mc2::vfs::generation() ) return table;
+	seen = mc2::vfs::generation();
+	table = {};
+	FitIniFile file;
+	if ( file.open("data/defs/purchase/unlocks.fit") != NO_ERR ) return table;
+	// Unit<n> names the stem in every block; the second key is the block's value (Mission, Icon) or absent (NotForSale).
+	const auto rows = [&](std::string_view block, std::string_view value, auto add) {
+		if ( file.seekBlock(std::string(block).c_str()) != NO_ERR ) return;
+		for ( int i = 0; ; ++i ) {
+			char key[32], stem[256];
+			mc2::fmt::to_buf(key, "Unit{:d}", i);
+			if ( file.readIdString(key, stem, sizeof(stem)) != NO_ERR ) break;
+			long number = 0;
+			if ( !value.empty() ) {
+				mc2::fmt::to_buf(key, "{}{:d}", std::string(value), i);
+				if ( file.readIdLong(key, number) != NO_ERR ) continue;
+			}
+			add(std::string(stem), number);
+		}
+	};
+	rows("Unlocks", "Mission", [&](std::string stem, long mission) { table.unlocks.push_back({std::move(stem), mission}); });
+	rows("Vehicles", "Icon", [&](std::string stem, long icon) { table.vehicles.push_back({std::move(stem), icon}); });
+	rows("NotForSale", "", [&](std::string stem, long) { table.notForSale.push_back(std::move(stem)); });
+	return table;
 }
 
 long LogisticsData::updateAvailability()
@@ -201,21 +232,12 @@ long LogisticsData::updateAvailability()
 	}
 
 	// Stock additions follow the purchase-file mission; MW5 chassis are always available.
-	std::vector<mc2purchase::Unlock> unlocks;
-	FitIniFile unlockFile;
-	if (unlockFile.open("data/defs/purchase/unlocks.fit") == NO_ERR && unlockFile.seekBlock("Unlocks") == NO_ERR)
-		for (int i = 0; ; ++i) {
-			char key[32], stem[256];
-			mc2::fmt::to_buf(key, "Unit{:d}", i);
-			if (unlockFile.readIdString(key, stem, sizeof(stem)) != NO_ERR) break;
-			mc2::fmt::to_buf(key, "Mission{:d}", i);
-			long mission = 0;
-			if (unlockFile.readIdLong(key, mission) == NO_ERR) unlocks.push_back({stem, mission});
-		}
+	const auto& unlocks = mc2purchase::unitTable().unlocks;
 	const int purchaseMission = mc2purchase::missionNumber(purchaseFileName);
 	for (auto & variant : variants)
 	{
 		const auto stem = std::filesystem::path(variant->getFileName()).stem().string();
+		variant->authored = variant->isAvailable();
 		if ( variant->isAvailable() || !(s_purchaseAll || mc2purchase::supplementalAvailable(stem,
 			!mc2purchase::chassisSource(variant->getFileName()).empty(), purchaseMission, unlocks)) )
 			continue;
