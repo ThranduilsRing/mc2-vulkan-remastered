@@ -744,30 +744,19 @@ void main(void)
     if (shorelineLook == 1 && debugMode != 3) {
         // Open water (owner refs 1-3): wind gusts roughen patches of tens to hundreds of metres (cat's paws) between
         // glassy slicks, at two scales; a gentle domain warp bends the wavefronts so direction and wavelength vary.
-        // The coast band keeps the uniform field (shores unchanged).
-        float offshore = 1.0 - coastWeight;
+        // One field from open water right up to the shallows (owner 11-29): nothing here varies with shore distance.
         vec2  gp = WorldPos.xy + vec2(0.0, 6.0) * time;
         float gustBig = smoothstep(0.3, 0.7, vnoise(gp / 900.0 + 3.1)), gustSmall = smoothstep(0.25, 0.75, vnoise(gp / 260.0 + 11.7));
-        float gust = mix(1.0, mix(0.06, 1.6, gustBig * (0.35 + 0.65 * gustSmall)), offshore);
-        vec2  warpP = WorldPos.xy + offshore * 70.0 * (vec2(vnoise(WorldPos.xy / 650.0), vnoise(WorldPos.xy / 650.0 + 23.0)) - 0.5);
+        float gust = mix(0.06, 1.6, gustBig * (0.35 + 0.65 * gustSmall));
+        vec2  warpP = WorldPos.xy + 70.0 * (vec2(vnoise(WorldPos.xy / 650.0), vnoise(WorldPos.xy / 650.0 + 23.0)) - 0.5);
         waveSlope *= 0.3 * gust; waveVar *= 0.09 * gust * gust;
         for (int i = 0; i < 10; ++i) {   // trains 8-9 (L 6.6-4.5) break the near glint into sparkle
             float L = 90.0 * pow(0.69, float(i)), k = 6.2831853 / L, s = RIPPLE_OWNER_SCALE * 0.055 * pow(0.84, float(i)) * (RIPPLE_GAIN / 0.22)
-                    * mix(1.0, i < 3 ? mix(0.35, 1.4, gustBig) : gust, offshore);
-            // Coarse and fine normal layers advect independently; keep the accepted coast field.
-            int layer = i < 5 ? 0 : 1;
-            vec2 drift = layer == 0 ? vec2(4.1, 1.7) : vec2(-2.3, 3.6);
-            vec2 layerP = warpP - offshore * drift * time;
-            vec2 lattice = layerP / (layer == 0 ? 310.0 : 95.0) + float(layer) * 13.7;
-            vec2 f = fract(lattice);
-            vec2 uv = (mod(floor(lattice), 32.0) + f * f * (3.0 - 2.0 * f) + 0.5)
-                    / packetSize;
-            float envelope = textureLod(u_wavePackets, vec3(uv, 2), 0)[2 + layer];
-            s *= mix(1.0, mix(0.35, 1.65, envelope), offshore);
-            float angle = 0.7 + 2.39996 * float(i) + offshore * float(layer) * 0.83;
+                    * (i < 3 ? mix(0.35, 1.4, gustBig) : gust);
+            float angle = 0.7 + 2.39996 * float(i);
             vec2  d = vec2(cos(angle), sin(angle));
             float keep = smoothstep(2.0, 6.0, L / max(footprint, 1e-3));
-            float ph = k * dot(d, layerP + float(i) * vec2(31.0, 17.0)) - sqrt(WAVE_G * k) * time;
+            float ph = k * dot(d, warpP + float(i) * vec2(31.0, 17.0)) - sqrt(WAVE_G * k) * time;
             waveSlope += d * (s * keep * cos(ph));
             if (i < 8) rippleCrest += s * k * keep * sin(ph);   // -Laplacian: crest convexity
             waveVar += 0.5 * s * s * (1.0 - keep * keep);
