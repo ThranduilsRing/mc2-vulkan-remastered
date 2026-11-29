@@ -291,15 +291,15 @@ LogisticsVariant::LogisticsVariant( const LogisticsChassis* pChassis , bool Desi
 
 
 }
-template <class C> static void releaseChassisRef( C*& c )
+void LogisticsVariant::releaseChassisRef()
 {
-	if ( c && --c->refCount == 0 )
-		delete c;
-	c = nullptr;
+	if ( chassis && --chassis->refCount == 0 )
+		delete chassis;
+	chassis = nullptr;
 }
 LogisticsVariant::~LogisticsVariant()
 {
-	releaseChassisRef( chassis );
+	releaseChassisRef();
 }
 
 LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )
@@ -328,7 +328,7 @@ LogisticsVariant& LogisticsVariant::operator=( const LogisticsVariant& src )
 {
 	if ( &src != this )
 	{
-		releaseChassisRef( chassis );
+		releaseChassisRef();
 		chassis = src.chassis;
 		availableToUser = src.availableToUser;
 		componentCount = src.componentCount;

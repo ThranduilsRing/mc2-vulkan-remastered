@@ -874,7 +874,7 @@ set_source_files_properties(test_radio_ownership.cpp PROPERTIES INCLUDE_DIRECTOR
 mc2_height_slice(best_target code/ablmc2_camera.cpp "GameObjectPtr calcBestTarget (" "// ABL runs on the sim worker;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/best_target.inc" CONTENT "${best_target}")
 # Exercise the production variant ownership bodies with counted chassis lifetimes.
-mc2_height_slice(variant_destroy code/logisticsvariant.cpp "template <class C> static void releaseChassisRef(" "LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )")
+mc2_height_slice(variant_destroy code/logisticsvariant.cpp "void LogisticsVariant::releaseChassisRef()" "LogisticsVariant::LogisticsVariant( const LogisticsVariant& src )")
 mc2_height_slice(variant_assign code/logisticsvariant.cpp "LogisticsVariant& LogisticsVariant::operator=" "bool LogisticsVariant::operator==")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/variant_lifetime.inc" CONTENT "${variant_destroy}\n${variant_assign}")
 set_source_files_properties(test_logistics_csv_harness.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")

@@ -134,6 +134,7 @@ struct LogisticsVariant {
     int bDesignerMech = 0, fileID = 0;
     int layoutState = 0;
     std::string variantName;
+    void releaseChassisRef();
     ~LogisticsVariant();
     LogisticsVariant& operator=(const LogisticsVariant&);
 };
