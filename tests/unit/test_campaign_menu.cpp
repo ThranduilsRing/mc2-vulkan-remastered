@@ -61,6 +61,31 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, tagged wi
     fs::remove_all(root.parent_path());
 }
 
+// Trigger: code/mploadmap.cpp Solo Missions list, code/mainmenu.cpp in-session pack mount.
+TEST_CASE("campaign menu/Solo Missions offers each playable mission of every installed mission pack") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_mission_menu_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    put(root / "keid" / "mod.json", "{\"id\":\"keid\",\"type\":\"campaign\"}");
+    put(root / "keid" / "data" / "missions" / "urbie.fit", "[MissionSettings]\n");
+    put(root / "keid" / "data" / "missions" / "notes.fit", "[Other]\n");
+    campaignMod(root, "alpha", "Alpha Campaign");
+    put(root / "alpha" / "data" / "missions" / "m1.fit", "[MissionSettings]\n");
+    const auto entries = modMissionEntries(scanModCampaigns(root));
+    REQUIRE(entries.size() == 1);   // alpha has a campaign FIT, notes.fit is not a mission
+    CHECK(entries[0].key == "keid::mission:urbie");
+    CHECK(entries[0].text == "urbie [keid]");
+    CHECK(isCrossModKey(entries[0].key));
+    std::string pack, stem;
+    REQUIRE(splitPackMission(entries[0].key, pack, stem));
+    CHECK((pack == "keid" && stem == "urbie"));
+    CHECK_FALSE(splitPackMission("mc2_01", pack, stem));   // a stock row
+    CHECK((pack.empty() && stem.empty()));
+    CHECK_FALSE(splitPackMission("keid::campaign", pack, stem));
+    CHECK(modMissionEntries(scanModCampaigns(root), [](std::string_view id) { return id == "keid"; }).empty());
+    fs::remove_all(root.parent_path());
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...

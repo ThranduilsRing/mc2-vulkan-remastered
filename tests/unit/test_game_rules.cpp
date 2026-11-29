@@ -529,8 +529,12 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
         std::ofstream(root / id / "mod.json") << "{\"id\":\"" << id << "\",\"type\":\"dependency\"}";
         std::ofstream(root / id / "data/objects/base.csv") << id;
     }
+    // The art add-on ("visual") is a player choice like the gameplay ones; a texture pack is not (Graphics Options owns it).
+    fs::create_directories(root / "hires");
+    std::ofstream(root / "hires/mod.json") << "{\"id\":\"hires\",\"type\":\"assets\",\"radioGroup\":\"texture-quality\"}";
     const auto addons = mc2::mods::catalogue(root);
-    REQUIRE(addons.size() == 4);
+    REQUIRE(addons.size() == 5);
+    CHECK(addons[4].id == "visual");
     CHECK(addons[0].description == "Test description");
     // MC2X/MCO mechs and models are selectable for a stock campaign and reach the mounted deps.
     CHECK(addons[1].id == "mc2x-compat");
@@ -538,8 +542,8 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     CHECK(mc2::mods::dependencies("", "mc2x-compat", addons) == "mc2x-compat");
     CHECK(mc2::mods::conflict(addons[3], addons, "first").find("data/objects/compbas.csv") != std::string::npos);
     CHECK(mc2::mods::conflict(addons[3], addons, "").empty());
-    CHECK(mc2::mods::dependencies("first,visual", "second,@purchase-all", addons) == "second,visual");
-    CHECK(mc2::mods::dependencies("first,visual", "", addons) == "visual");
+    CHECK(mc2::mods::dependencies("first,hires", "second,visual,@purchase-all", addons) == "second,visual,hires");
+    CHECK(mc2::mods::dependencies("first,visual,hires", "", addons) == "hires");
     CHECK(mc2::mods::split("../escape,first").size() == 1);
     std::string selection;
     mc2::mods::toggle(selection, "first");

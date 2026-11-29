@@ -1,4 +1,5 @@
 #include "../mclib/campaign_mod_catalogue.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include "brain_execution_policy.h"
 #define GAMERULESDIALOG_CPP
 // GameRulesDialog: see gamerulesdialog.h. Rows are generated from mc2::rules::kRules; the page (mcl_gamerules.fit) supplies kPageRows slots.
@@ -99,6 +100,7 @@ std::string modDescription(std::size_t i) {
 	return "Adds gameplay content for this campaign.";
 }
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
+std::string modsTitle = "MODS";
 }  // namespace
 
 GameRulesDialog::GameRulesDialog() = default;
@@ -145,6 +147,10 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	modsPanel.moveTo(kMountX + 640, kMountY);
 	modOffset = highlightedMod = 0;
 	modsScroll.SetScrollPos(0);
+	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
+	std::string base = PlayerFrontEnd::activeBase();
+	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+	modsTitle = "MODS  -  BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
 	bDone = false;
 	refreshRows();
@@ -215,7 +221,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 
 void GameRulesDialog::refreshMods()
 {
-	modsPanel.setDefsElementText("game.mcl_gamerules.text.title", "MODS");
+	modsPanel.setDefsElementText("game.mcl_gamerules.text.title", modsTitle);
 	modsPanel.setDefsElementVisible("game.mcl_gamerules.button.preset", false);
 	for (std::size_t row = 0; row < kPageRows; ++row) {
 		const auto i = row + modOffset;

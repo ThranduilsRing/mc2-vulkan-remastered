@@ -253,7 +253,17 @@ TEST_CASE("Preferences/fresh options.cfg writes no GameRules key until one diffe
     REQUIRE(fresh.save().has_value());
     CPrefs off; REQUIRE(off.load() == 0);
     CHECK(off.gameRules.mods.empty());
-    mc2::gate::ScopedOverride<"MC2_LAUNCHED"> launcher("1");
+    // Content keys written through saveStrings survive a later save that rewrites the file.
+    REQUIRE(fresh.saveStrings({{"ActiveMod", "exodus"}, {"ModDeps", ""}, {"StartOnBoot", "launch:campaign"}}).has_value());
+    fresh.gameRules.heat = mc2::rules::kHeatHarsh;
+    REQUIRE(fresh.save().has_value());
+    const auto content = mc2::options::cfg::readTextFile("options.cfg");
+    CHECK(mc2::options::cfg::get(content, "ActiveMod") == std::optional<std::string>("\"exodus\""));
+    CHECK(mc2::options::cfg::get(content, "ModDeps") == std::optional<std::string>("\"-\""));
+    CHECK(mc2::options::cfg::get(content, "StartOnBoot") == std::optional<std::string>("\"launch:campaign\""));
+    CHECK(content.find("GameRulesHeat") != std::string::npos);
+    fresh.gameRules.heat = mc2::rules::kHeatMC2;
+    fs::remove("options.cfg");   // no stored rules: the environment's toggles preselect on top of the new-campaign defaults
     mc2::gate::ScopedOverride<"MC2_CHEAT_INFINITE_MONEY"> money("1");
     CPrefs preselected; REQUIRE(preselected.load() == 0);
     CHECK(mc2::mods::selected(preselected.gameRules.mods, "@infinite-money"));
