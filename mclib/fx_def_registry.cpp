@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -351,10 +352,16 @@ int EffectDefRegistry::applyAll(mc2::particles::SpecLibrary* lib) const {
     return applied;
 }
 
+static std::unique_ptr<std::once_flag>& effectDefsLoad() {
+    static auto once = std::make_unique<std::once_flag>();
+    return once;
+}
+void EffectDefRegistry::reloadForModLayers() { effectDefsLoad() = std::make_unique<std::once_flag>(); }
+
 EffectDefRegistry& EffectDefRegistry::instance() {
     static EffectDefRegistry g;
-    static std::once_flag once;
-    std::call_once(once, [] {
+    std::call_once(*effectDefsLoad(), [] {
+        g = EffectDefRegistry();
         int base = g.loadFromDir("data/effects/defs");
         if (base > 0) {
             mc2::fmt::print_err("[FXDEF] base registry: {:d} def(s)\n", mc2::fmt::as_i32(base));

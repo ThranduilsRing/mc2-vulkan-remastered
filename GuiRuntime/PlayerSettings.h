@@ -295,14 +295,31 @@ inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaign
     }
     return result;
 }
-// A save records the mod layers it was made under; false = an old save with no record (loads as before).
-inline bool saveNeedsRelaunch(bool recorded, std::string_view savedMod, std::string_view savedDeps,
-                              std::string_view activeMod, std::string_view activeDeps) {
-    return recorded && (savedMod != activeMod || savedDeps != activeDeps);
+// The MC2_* settings the mounted layers' mod.json "env" blocks ask for: the add-ons in MC2_MOD_DEPS order, then the campaign mod
+// (a later layer wins a key). Applied at start-up and again on every in-session layer switch (PlayerFrontEnd::mountLayers).
+inline std::vector<std::pair<std::string, std::string>> layerEnv(const std::filesystem::path& modsRoot, std::string_view mod,
+                                                                 std::string_view deps) {
+    std::vector<std::string> layers;
+    for (std::size_t first = 0; first <= deps.size();) {
+        const auto end = std::min(deps.find_first_of(",;", first), deps.size());
+        const std::string id(deps.substr(first, end - first));
+        if (!id.empty() && std::find(layers.begin(), layers.end(), id) == layers.end()) layers.push_back(id);
+        first = end + 1;
+    }
+    if (!mod.empty()) layers.emplace_back(mod);
+    std::vector<std::pair<std::string, std::string>> result;
+    for (const auto& id : layers) {
+        std::ifstream manifest(modsRoot / id / "mod.json");
+        const auto json = manifest ? nlohmann::json::parse(manifest, nullptr, false) : nlohmann::json();
+        if (!json.is_object() || !json.contains("env") || !json["env"].is_object()) continue;
+        for (const auto& [key, value] : json["env"].items()) {
+            if (!key.starts_with("MC2_") || !value.is_string()) continue;
+            std::erase_if(result, [&](const auto& kv) { return kv.first == key; });
+            result.emplace_back(key, value.get<std::string>());
+        }
+    }
+    return result;
 }
-
-// A relaunched child keeps the parent's priority class (a player's NORMAL, a below-normal harness run stays below normal); 0 = unknown.
-inline unsigned long relaunchPriorityClass(unsigned long parent, unsigned long normal) { return parent ? parent : normal; }
 
 inline bool hasHighObjectNumber(std::string_view source) {
     for (std::size_t at = source.find("objectnumber"); at != std::string_view::npos;
