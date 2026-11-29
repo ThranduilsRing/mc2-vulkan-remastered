@@ -94,7 +94,7 @@ std::string objectivePayloadWire(const ObjectiveFieldSpec& field, const Scalar& 
     auto encoded = value;
     // The game keeps every line break, so multiline text starts on the opening line.
     if (auto* text = std::get_if<std::string>(&encoded); text && text->find('\n') != text->npos) {
-        std::string wire;
+        std::string wire = text->starts_with('\n') ? "\r\n" : "";   // the game drops one break after the opening quote
         for (const char c : *text) { if (c == '\n') wire += '\r'; wire += c; }
         *text = std::move(wire);
     }
@@ -327,7 +327,7 @@ std::expected<void, LoadError> CommandHistory::setObjectiveScalar(NodeId id, std
     const auto requested = value;
     if (auto* text = std::get_if<std::string>(&value); text && text->find('\n') != text->npos) {
         // FIT text uses CRLF for lossless disk/RAM reads and starts on the opening line.
-        std::string wire;
+        std::string wire = text->starts_with('\n') ? "\r\n" : "";   // the game drops one break after the opening quote
         for (const char c : *text) { if (c == '\n') wire += '\r'; wire += c; }
         *text = std::move(wire);
     }

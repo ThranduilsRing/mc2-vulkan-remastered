@@ -496,7 +496,7 @@ TEST_CASE("reader/action text limits and imported quotes have explicit disk and 
                 {"\"one\"two\"", std::string("one")},
                 {"\"one\r\ntwo\"", std::string("one\r\ntwo")},
                 {"\"one\ntwo\"", std::string("one\r\ntwo")},
-                {"\"\r\nhello\r\nul Count = 1\"", std::string("\r\nhello\r\nul Count = 1")}}) {
+                {"\"\r\nhello\r\nul Count = 1\"", std::string("hello\r\nul Count = 1")}}) {   // the game drops the break after an opening quote that ends its line
             const auto raw = "FITini\r\n[Text]\r\nst " + key + " = " + wire + "\r\n[End]\r\nul End = 0\r\nFITend\r\n";
             const auto rawPath = output / "imported.fit";
             { std::ofstream out(rawPath, std::ios::binary); out << raw; }
