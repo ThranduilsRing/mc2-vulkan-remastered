@@ -50,7 +50,9 @@ constexpr int MAX_MISSIONS_IN_GROUP = 6;
 constexpr int MSG_FIRST_MISSION = 100, RP_TEXT = 4;
 constexpr int MB_MSG_NEXT = 1, MB_MSG_PREV = 2, MN_MSG_PLAY = 3,
               MN_MSG_STOP = 4, MN_MSG_PAUSE = 5, MB_MSG_MAINMENU = 6;
-namespace mc2::fmt { int as_i32(int v) { return v; } }
+namespace mc2::fmt { int as_i32(int v) { return v; } const char* safe(const char* s) { return s; } }
+#define MC2_LOG(cat, lvl, ...) ((void)0)
+enum { Ui, Info };
 struct Input {
     int x = -1, y = 10; bool clicked = false;
     int getMouseX() { return x; } int getMouseY() { return y; }
