@@ -78,3 +78,15 @@ def test_stock_rebuild_serves_every_source_name(tmp_path):
         assert _served(a) <= _served(b)
         assert pa.zread(b, "data/tgl/b.tga.ktx2") == b.read("data/tgl/A.tga.ktx2")
         assert pa.zread(b, "data/y.fit") == b"FITini\n"
+
+
+def test_packed_install_declared_assets_are_owned_by_the_pack(tmp_path):
+    """A declared intentional asset the pack superseded is not 'absent': capture and parity accept the packed install."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import asset_parity
+    (tmp_path / "paks").mkdir()
+    (tmp_path / "paks/pack-manifest.json").write_text('{"remove": {"data/art/x.tga": "loose superseded"}}')
+    assert asset_parity.packed_superseded(tmp_path) == {"data/art/x.tga"}
+    asset_parity.owned_paths(tmp_path, {}, {"data/art/x.tga": "0" * 64})
+    with pytest.raises(ValueError):
+        asset_parity.owned_paths(tmp_path, {}, {"data/art/y.tga": "0" * 64})

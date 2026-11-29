@@ -112,6 +112,12 @@ def manifest_assets(install: Path | str) -> tuple[dict[str, str], str | None]:
     return {row["relpath"]: row["sha256"] for row in entries}, commits.pop()
 
 
+def packed_superseded(install: Path | str) -> set[str]:
+    """Loose files a packed install holds inside its packs (paks/pack-manifest.json 'remove'; sha256-checked before removal)."""
+    path = Path(install) / "paks" / "pack-manifest.json"
+    return set(json.loads(path.read_text(encoding="utf-8")).get("remove", {})) if path.is_file() else set()
+
+
 def owned_paths(install: Path | str, payload: dict[str, str] | None = None,
                 declared: dict[str, str] | None = None) -> set[str]:
     """Only exact manifest/declaration bytes are owned, in deploy and capture alike."""
@@ -121,8 +127,9 @@ def owned_paths(install: Path | str, payload: dict[str, str] | None = None,
         declared = intentional_changes(commit) if declared is None else declared
     expected = dict(payload)
     expected.update(declared or {})
+    packed = packed_superseded(install)
     bad = [f"{rel} ({_why(install / rel, sha)})" for rel, sha in (declared or {}).items()
-           if not (install / rel).is_file() or _sha(install / rel) != sha]
+           if rel not in packed and (not (install / rel).is_file() or _sha(install / rel) != sha)]
     if bad:
         raise ValueError(_bad_message("INTENTIONAL ASSET hash mismatch", bad))
     if declared:
@@ -136,6 +143,9 @@ def owned_paths(install: Path | str, payload: dict[str, str] | None = None,
         path = (install / rel).resolve()
         if not path.is_relative_to(install.resolve()) or not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ValueError(f"invalid owned payload path/hash: {rel}")
+        if rel in packed:
+            owned.add(low)
+            continue
         if not path.is_file() or _sha(path) != sha:
             bad.append(f"{rel} ({_why(path, sha)})")
             continue
@@ -328,10 +338,8 @@ def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
             del index[_norm(rel)]
     # A packed install (deploy_payload pack_target) holds these files inside paks/loose.mc2pak and mods/*/mod.mc2pak: the loose
     # copies the packs supersede, and the lossy BC7 sidecars they drop, are not missing and must not be synced back from v0.4.
-    packed = install / "paks" / "pack-manifest.json"
-    if packed.is_file():
-        for rel in json.loads(packed.read_text(encoding="utf-8")).get("remove", {}):
-            index.pop(_norm(rel), None)
+    for rel in packed_superseded(install):
+        index.pop(_norm(rel), None)
     result = Result(total=len(index))
     result.extra = sorted(rel for key, (rel, _size) in reference_index(install).items()
                           if key not in index and key not in skip
