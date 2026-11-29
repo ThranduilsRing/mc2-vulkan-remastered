@@ -859,3 +859,5 @@ st Unit27 = "union"
 st Unit28 = "union2"
 st Unit29 = "unionc"
 st Unit30 = "warship"
+
+// end (the FIT reader drops a block's last line)
