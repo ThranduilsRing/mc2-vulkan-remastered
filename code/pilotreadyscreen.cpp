@@ -481,7 +481,7 @@ void PilotReadyScreen::drawHirePanel()
 	y = panelY + 58 + rowH * static_cast<float>( perPage ) + 6;
 	text( panelX + 10, y, 250, 18, "Click a pilot to hire. Hover for details.", 0xff5C96C2, 13, 0 );
 	text( panelX + 300, y, 80, 18, std::format( "PAGE {}/{}", hirePage + 1, pages ), 0xff5C96C2, 14, 1 );
-	const auto button = [&]( float bx, const char* label, int kind )
+	const auto button = [&]( float bx, std::string_view label, int kind )
 	{
 		GuiRuntime::DrawUiRect( X( bx ), Y( y - 2 ), 44 * sx, 20 * sy, 0xff001a2e, true );
 		GuiRuntime::DrawUiRect( X( bx ), Y( y - 2 ), 44 * sx, 20 * sy, 0xff005392, false );
