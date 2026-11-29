@@ -4,6 +4,7 @@
 #include "../GameOS/gameos/load_scope.h"
 #include "Gates/gate.h"
 #include "../GameOS/gameos/static_caster_set.h"   // the shadow bake's caster set
+#include "vfs.h"   // flushContentDigests
 
 
 // --------------------------------------------------------------------------
@@ -385,6 +386,9 @@ void EditorObjectMgr::primeAllBuildingAppearanceTypes()
 		}
 	}
 
+	// The override imports' source digests land in the memo after the terrain flush; persist them so the next load
+	// stats the sources instead of re-reading every GLB to hash it.
+	mc2::vfs::flushContentDigests();
 	EditorObjMgrTrace("EditorObjectMgr::primeAllBuildingAppearanceTypes exit nPrimed=%ld", nPrimed);
 }
 

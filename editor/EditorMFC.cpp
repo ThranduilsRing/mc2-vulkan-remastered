@@ -169,6 +169,7 @@ bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exi
 // to a TGA after N rendered frames with a mission loaded, then let the smoke exit timer end the run.
 // Backend-neutral: the GL backend reads the back buffer, Vulkan asks the present path for its readback.
 std::string  g_cliCapturePath;
+std::string  g_cliCameraPose;   // -camera-pose=x,y,rot,proj,alt (applied once after the load)
 bool         g_cliSmokeCamera = false;
 int          g_cliCaptureFrame       = 150;
 const char*  EditorCliCapturePath()  { return g_cliCapturePath.c_str(); }
@@ -452,6 +453,10 @@ static void s_cli_parse(const char* cmd)
 		else if (s_cli_starts_with(tok, "-capture=", &rest) || s_cli_starts_with(tok, "--capture=", &rest))
 		{
 			g_cliCapturePath = rest;
+		}
+		else if (s_cli_starts_with(tok, "-camera-pose=", &rest) || s_cli_starts_with(tok, "--camera-pose=", &rest))
+		{
+			g_cliCameraPose = rest;
 		}
 		else if (s_cli_starts_with(tok, "-capture-frame=", &rest) || s_cli_starts_with(tok, "--capture-frame=", &rest))
 		{
@@ -1112,6 +1117,20 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 				saved ? 1 : 0, g_cliSmokeSavePath.c_str());
 			fflush(stderr);
 			EarlyTrace(saved ? "OnIdle: smoke-save OK" : "OnIdle: smoke-save FAILED");
+		}
+
+		// -camera-pose=x,y,rot,proj,alt: the game's bookmark pose (gos_visual_capture apply_bookmark), so an editor
+		// capture frames the same view as a game capture of the same mission.
+		if (!g_cliCameraPose.empty() && ok && eye)
+		{
+			float x = 0, y = 0, rot = 0, proj = 0, alt = 0;
+			if (sscanf(g_cliCameraPose.c_str(), "%f,%f,%f,%f,%f", &x, &y, &rot, &proj, &alt) == 5)
+			{
+				eye->setPosition(glm::vec3(x, y, 0.0f), false);
+				eye->setRotation(glm::vec3(proj, rot, alt));
+			}
+			fprintf(stderr, "[EDITOR_CLI v1] event=camera-pose pose=\"%s\"\n", g_cliCameraPose.c_str());
+			fflush(stderr);
 		}
 
 		// -smoke-outliner: exercise the read-only Scene Outliner. Open the panel,
