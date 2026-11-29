@@ -196,6 +196,12 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             return True
         if not children:
             time.sleep(1.0)   # the relaunch line may still be in the pipe
+        if not children or not children[-1].alive():
+            # a relaunch whose pid line never arrived: follow the newest game's own mc2.exe child, so it is driven and ended, never orphaned
+            known = {c.pid for c in children}
+            for pid in ppc.child_pids(children[-1].pid if children else proc.pid):
+                if pid not in known:
+                    children.append(ppc.Proc(pid))
         return bool(children) and children[-1].alive()
 
     def cur_pid() -> int:

@@ -66,6 +66,35 @@ class Proc:
             self.handle = None
 
 
+class _ProcessEntry(ctypes.Structure):
+    _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                ("szExeFile", wintypes.WCHAR * 260)]
+
+
+_k32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+_k32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+_k32.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+_k32.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ProcessEntry)]
+
+
+def child_pids(parent: int, image: str = "mc2.exe") -> list:
+    """Live processes whose parent is `parent`: a relaunched game the harness never saw a pid line for (11-28 orphan, PID 15988)."""
+    snap = _k32.CreateToolhelp32Snapshot(0x2, 0)   # TH32CS_SNAPPROCESS
+    if not snap or snap == wintypes.HANDLE(-1).value:
+        return []
+    out, entry = [], _ProcessEntry()
+    entry.dwSize = ctypes.sizeof(_ProcessEntry)
+    ok = _k32.Process32FirstW(snap, ctypes.byref(entry))
+    while ok:
+        if entry.th32ParentProcessID == parent and entry.th32ProcessID != parent and entry.szExeFile.lower() == image:
+            out.append(int(entry.th32ProcessID))
+        ok = _k32.Process32NextW(snap, ctypes.byref(entry))
+    _k32.CloseHandle(snap)
+    return out
+
+
 def find_window(pid: int):
     """The engine's top-level SDL window of `pid`, or None."""
     found = []
