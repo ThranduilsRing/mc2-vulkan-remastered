@@ -1,5 +1,6 @@
 #include "RenderCore/PropLodState.h"
 #include "GameOS/gameos/static_prop_recipe_admission.h"
+#include "GameOS/gameos/gos_static_prop_depth_layers.h"
 #include "doctest.h"
 #include <cstdint>
 #include <random>
@@ -40,7 +41,13 @@ std::atomic<uint32_t> g_mc2FrameCounter{0};
 PropLodStateMap s_lodState;
 std::unordered_map<uint32_t, PropLodSlots> s_persistentLodSlots;
 std::unordered_map<uint32_t, std::vector<GpuStaticPropInstance>> s_persistentStaticStore;
-std::vector<int> s_types(1);
+// Overlap-separation stand-ins: a null source keeps the production slice on the no-separation path.
+struct TG_TypeVertexStub { struct { float x, y, z; } position; };
+struct TG_TypeShape { DWORD numTypeVertices = 0; TG_TypeVertexStub* listOfTypeVertices = nullptr; };
+struct PropTypeStub { const TG_TypeShape* source = nullptr; };
+std::vector<PropTypeStub> s_types(1);
+constexpr float kOverlapScaleStep = 0.003f;
+constexpr uint32_t kOverlapMaxVerts = 4000, kOverlapMaxPlacements = 256;
 uint64_t s_persistentStaticGen = 0, s_staticBaseBuiltGen = 0;
 // Non-LOD resources touched by onMapUnload; no graphics service is invoked.
 std::vector<int> s_coalescePinnedNodes, s_packetTexArrayLayer, s_packetUvScaleX, s_packetUvScaleY,
