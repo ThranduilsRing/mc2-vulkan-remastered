@@ -782,7 +782,8 @@ void main(void)
     vec2  riverFlow = vec2(0.0, -1.0);
     float riverAmt = 0.0;
     if (debugMode != 3 && F.debug.y < 0.5) {
-        float openAmt = 1.0 - coastWeight;
+        // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
+        float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
         if (hasVisual && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
             vec2 nin = shoreGrad / length(shoreGrad);
@@ -971,7 +972,10 @@ void main(void)
     if (debugMode != 4 && waveLOD > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
-        moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
+        // Movers only: static props already shade the water through u_staticMask (smooth). Their 8-ray penumbra here
+        // speckled a far tree's wide penumbra into a dotted blob offshore (owner 11-29).
+        if (moverShadowFloor(0.4) < 0.999)
+            moverLit = min(moverLit, rtSunVisibilityMasked(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz, 0x02u, false));   // mechs are RT-only
 #endif
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);
         sunVis *= moverLit;
