@@ -260,7 +260,7 @@ TEST_CASE("purchase_catalog/compat chassis unlock by weight class along the stoc
 TEST_CASE("purchase_catalog/list shows only units the player can buy now") {
     const auto table = shippedTable();
     const auto never = [&](const char* chassis) { return mc2purchase::neverSold(table, chassis); };
-    for (const char* ship : {"fortress", "warship", "lion", "union", "overlord", "leopard", "jfbroadsword"}) CHECK(never(ship));
+    for (const char* ship : {"fortress", "warship", "lion", "union", "overlord", "leopard", "jfbroadsword"}) { INFO(ship, " of ", table.notForSale.size()); CHECK(never(ship)); }
     CHECK_FALSE(never("warhammer"));
     // a dropship is never listed, even when every unit is made available; a locked mech is not listed; an unlocked one is
     CHECK_FALSE(mc2purchase::listed(true, never("fortress"), false, true, false));

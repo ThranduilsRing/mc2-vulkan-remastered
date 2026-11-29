@@ -116,7 +116,9 @@ def main():
     out += ["", "// Dropships, warships, turrets and scripted objects: never offered for purchase.", "[NotForSale]"]
     for i, stem in enumerate(sorted(nfs)):
         out += [f'st Unit{i} = "{stem}"']
-    table.write_text("\n".join(out) + "\n", encoding="utf-8")
+    out += ["", "// end (the FIT reader drops a block's last line)"]
+    with open(table, "w", encoding="utf-8", newline="\n") as f:   # the repo stores LF
+        f.write("\n".join(out) + "\n")
     print(f"{len(rows)} unlock rows, {len(vehicles)} vehicles, {len(nfs)} not for sale")
     if a.md:
         md = ["# MCO/MC2X/BT2018 mechs: stock campaign unlock table", "",

@@ -601,6 +601,7 @@ static std::optional<ModJson> ReadModJson(const char* jsonPath) {
 
 std::string ModDisplayName(std::string_view modId) {
     if (modId.empty()) return "MechCommander 2";
+    if (modId == "compat-core") return "MCO/MC2X";   // the pack on disk may still carry its old name
     const std::string path = (std::filesystem::path(g_modsAbsRoot) / std::string(modId) / "mod.json").generic_string();
     const auto manifest = ReadModJson(path.c_str());
     return manifest && !manifest->name.empty() ? manifest->name : std::string(modId);
