@@ -58,6 +58,18 @@ inline std::string withCampaignBase(std::string_view deps, std::string_view camp
     if (!campaignBase.empty() && !selected(out, campaignBase)) append(campaignBase);
     return out;
 }
+// A mounted dependency's own dependencies mount right below it (the MC2X/MCO extras over the shared compat-core),
+// moved down if a selection listed them higher. Order is highest priority first; a cycle stops after a bounded move count.
+template <class SubDeps> inline void expandDependencies(std::vector<std::string>& deps, SubDeps&& subDeps) {
+    for (std::size_t i = 0, moves = 0; i < deps.size() && moves < 64; ++i)
+        for (const auto& sub : subDeps(std::string(deps[i]))) {
+            const auto self = deps.begin() + static_cast<std::ptrdiff_t>(i);
+            const auto at = std::find(deps.begin(), deps.end(), sub);
+            if (at == self || (at != deps.end() && at > self)) continue;
+            if (at != deps.end()) { deps.erase(at); --i; ++moves; }
+            deps.insert(deps.begin() + static_cast<std::ptrdiff_t>(i) + 1, sub);
+        }
+}
 // Preserve graphics/base layers; gameplay layers are owned entirely by campaign rules.
 inline std::string dependencies(std::string_view mounted, std::string_view selection, const std::vector<Addon>& addons) {
     std::string result;
