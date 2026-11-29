@@ -1129,8 +1129,6 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 				eye->setPosition(glm::vec3(x, y, 0.0f), false);
 				eye->setRotation(glm::vec3(proj, rot, alt));
 			}
-			fprintf(stderr, "[EDITOR_CLI v1] event=camera-pose pose=\"%s\"\n", g_cliCameraPose.c_str());
-			fflush(stderr);
 		}
 
 		// -smoke-outliner: exercise the read-only Scene Outliner. Open the panel,
