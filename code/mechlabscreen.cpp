@@ -11,6 +11,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 #include"mechlabscreen.h"
 #include "logistics_blank_rects.h"
 #include <array>
+#include <format>
 #include <string>
 #include <string_view>
 #include "Gates/gate.h"
@@ -44,6 +45,14 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 #include "../GameOS/gameos/input_capture_policy.h"
 
 namespace ml = mc2::mechlab_loc;
+// The weapon's real range as numbers, "min - max" in game units (MC2X shows e.g. "20 - 280"): its range class's span from
+// gamesys.fit [WeaponRanges] (compiled-in defaults until a mission loads them).
+extern float WeaponRanges[5][2];
+static std::string weaponRangeNumbers(int rangeType)
+{
+	if (rangeType < 0 || rangeType > 2) return {};
+	return std::format("{:.0f} - {:.0f}", WeaponRanges[rangeType][0], WeaponRanges[rangeType][1]);
+}
 static bool isPackageChassis(const LogisticsVariant* v) { return v && v->getChassis() && v->getChassis()->getPackage(); }
 static std::string dropRefusal;
 static float dropRefusalTime = 0.f;
@@ -1153,7 +1162,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		line(86, value, 0xffe8eef4);
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
 		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
-		mc2::fmt::to_buf(value, "Range {}  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], pCurComponent->getRecycleTime());
+		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType()), pCurComponent->getRecycleTime());
 		line(99, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
@@ -1789,7 +1798,7 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 			std::array<uint32_t, 3> rangeColors = {0xff6e7c00, 0xff005392,0xffa21600  };
 
 			showJumpJetItems( 0 );
-			textObjects[7].setText( pCurComponent->getRangeType() + IDS_SHORT_RANGE );
+			textObjects[7].setText( weaponRangeNumbers( pCurComponent->getRangeType() ).c_str() );
 			textObjects[7].setColor( rangeColors[pCurComponent->getRangeType()] );
 
 

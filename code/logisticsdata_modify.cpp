@@ -141,8 +141,22 @@ bool LogisticsData::buyDropWeight()
 	if ( !dropweight::purchaseAvailable( MPlayer != nullptr ) || missionInfo->getCBills() < price )
 		return false;
 	missionInfo->decrementCBills( static_cast<int>( price ) );
-	missionInfo->addDropWeightPurchase();
+	missionInfo->addDropWeightPurchase( price );
 	return true;
+}
+
+bool LogisticsData::canRefundDropWeight() const
+{
+	return dropweight::canRefund( missionInfo->getDropWeightPurchases(), getCurrentDropWeight(), missionInfo->getCurrentDropWeight() );
+}
+
+long LogisticsData::refundDropWeight()
+{
+	if ( !canRefundDropWeight() )
+		return 0;
+	const long back = missionInfo->refundDropWeight();
+	missionInfo->incrementCBills( static_cast<int>( back ) );
+	return back;
 }
 
 int LogisticsData::getCurrentDropWeight() const

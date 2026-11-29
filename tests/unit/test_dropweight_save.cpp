@@ -25,9 +25,10 @@ TEST_CASE("purchased drop weight survives campaign save and load") {
         info.groups = std::make_unique<LogisticsMissionInfo::MissionGroup[]>(1);
         info.groups[0].infos.push_back(std::make_unique<LogisticsMissionInfo::MissionInfo>());
         info.currentMission = 0;
-        info.addDropWeightPurchase();
-        info.addDropWeightPurchase();
-        info.addDropWeightPurchase();
+        info.currentMissionName = "m0101";
+        info.addDropWeightPurchase(5000);
+        info.addDropWeightPurchase(8800);
+        info.addDropWeightPurchase(10300);
         FitIniFile out;
         REQUIRE(out.create(save) == NO_ERR);
         out.writeBlock("General");
@@ -40,7 +41,13 @@ TEST_CASE("purchased drop weight survives campaign save and load") {
         REQUIRE(in.open(save) == NO_ERR);
         REQUIRE(info.load(in).has_value());
         in.close();
+        // save mid-logistics keeps the count and the refund for that mission; any other mission reads 0
+        CHECK(info.dropWeight.mission == "m0101");
+        CHECK(info.dropWeight.spent == 24100);
+        info.currentMissionName = "m0101";
         CHECK(info.getDropWeightPurchases() == 3);
+        info.currentMissionName = "m0102";
+        CHECK(info.getDropWeightPurchases() == 0);
     }
     {   // no purchases: the key is not written and a load reads 0
         LogisticsMissionInfo info;
