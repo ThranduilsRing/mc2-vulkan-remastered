@@ -97,15 +97,15 @@ def main():
             chassis.setdefault(p.stem.lower(), p)
     rows, vehicles, nfs = [], [], []
     for stem, p in sorted(chassis.items()):
-        if stem in listed or stem in stock: continue
+        if stem in stock: continue
         tons = tonnage(p)
         cls, icon, special = classes.get(stem, (2, 0, ""))
-        if stem in NOT_FOR_SALE or (tons is not None and (tons <= 1 or tons >= 150)):
+        if stem in NOT_FOR_SALE or (stem not in listed and tons is not None and (tons <= 1 or tons >= 150)):
             nfs.append(stem); continue
         if tons is None: continue
         b = band(tons)
         is_vehicle = cls == 3 or special == "HELICOPTER"
-        rows.append((first[b], stem, tons, b, is_vehicle))
+        if stem not in listed: rows.append((first[b], stem, tons, b, is_vehicle))   # the hand-written rows keep their missions
         if is_vehicle: vehicles.append((stem, icon))
     out = [head, MARKER]
     for i, (m, stem, *_rest) in enumerate(sorted(rows), top):
