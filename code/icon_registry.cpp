@@ -72,12 +72,13 @@ Pixels load(std::string path, bool hud = false) {
 // A pack's copy of the stock list sheet (compat-core ships its MC2X sheet under that name) is laid out differently
 // from the stock one: it cannot be sliced by the stock template's cells. The pack's chassis use its own
 // mc2x_mechicons.tga; stock chassis read the install's stock sheet, registered below as "stock/<path>".
-bool packCopyOfStockSheet(const std::string& path) {
-    return path == "data/art/mcui_gn_mechicons.tga" && modOwned(LookupModPriority(path.c_str()));
+bool packCopyOfStockSheet(std::string_view path) {
+    return path == "data/art/mcui_gn_mechicons.tga" && modOwned(LookupModPriority(std::string(path).c_str()));
 }
 
 // The stock sheet's own pixels from the fast files, bypassing a mod's replacement.
-void addStockSheet(const std::string& path, int cw, int ch) {
+void addStockSheet(std::string_view view, int cw, int ch) {
+    const std::string path(view);
     if (!packCopyOfStockSheet(path) || sourceScale.contains("stock/" + path)) return;
     for (long i = 0; i < numFastFiles; ++i) {
         const auto* info = fastFiles[i]->getFilesInfo();
