@@ -299,6 +299,8 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 			if (m_ownedImage.empty()) m_ownedImage.resize(1);
 			fileImage = m_writableImage = m_ownedImage.data();
 			inRAM = TRUE; logicalPosition = 0;
+			// A pack member keeps the child slots a loose file gets: a packet archive (object2.pak) opens each packet as a child.
+			m_children.assign(numChild > 0 ? static_cast<size_t>(numChild) : 0, nullptr);
 			crashbundle_content_image(m_fileName.c_str(), m_ownedImage.data(), length);
 			return NO_ERR;
 		}
