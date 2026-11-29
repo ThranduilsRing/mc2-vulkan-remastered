@@ -213,8 +213,9 @@ inline bool splitCampaignKey(std::string_view key, std::string& mod, std::string
 struct ModCampaigns {
     std::string id, name, kind, problem;
     std::map<std::string, CampaignInfo> campaigns;
+    std::vector<std::string> missions;   // playable mission FIT stems ([MissionSettings]) of a pack with no campaign FIT
 };
-// Reads mods/<id>/mod.json and mods/<id>/data/campaign/*.fit. Plain folders only; FST archives are the importer's job.
+// Reads mods/<id>/mod.json, data/campaign/*.fit and data/missions/*.fit. Plain folders only; FST archives are the importer's job.
 inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& modsRoot) {
     namespace fs = std::filesystem;
     std::vector<ModCampaigns> result;
@@ -241,6 +242,17 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             mod.campaigns.emplace(i->path().stem().string(), campaignInfo(std::string(std::istreambuf_iterator<char>(input), {})));
         }
         ec.clear();
+        if (mod.campaigns.empty()) {
+            for (fs::directory_iterator i(dir / "data" / "missions", ec), end; !ec && i != end; i.increment(ec)) {
+                const auto ext = i->path().extension().string();
+                if (ext != ".fit" && ext != ".FIT") continue;
+                std::ifstream input(i->path());
+                if (std::string(std::istreambuf_iterator<char>(input), {}).find("[MissionSettings]") != std::string::npos)
+                    mod.missions.push_back(i->path().stem().string());
+            }
+            std::sort(mod.missions.begin(), mod.missions.end());
+            ec.clear();
+        }
         const auto text = [&](std::string_view key) { return json.is_object() && json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : std::string(); };
         std::string fitTitle;
         if (!mod.campaigns.empty()) {
@@ -248,7 +260,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             fitTitle = info.title;
         }
         mod.name = campaignTitle(text("name"), fitTitle, id);
-        mod.kind = packKind(text("type"), id, !mod.campaigns.empty(), false);
+        mod.kind = packKind(text("type"), id, !mod.campaigns.empty(), !mod.missions.empty());
         result.push_back(std::move(mod));
     }
     return result;
@@ -267,6 +279,18 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
     for (const auto& choice : campaignChoices(mods, {}, unusable)) {
         if (choice.pack.empty() || choice.pack == activeMod) continue;
         result.push_back({campaignKey(choice.pack, choice.fit), choice.title + " [" + choice.pack + "]"});
+    }
+    return result;
+}
+// Single-mission packs (campaign packs with playable missions but no campaign FIT): one entry per mission, mounted pack included.
+inline constexpr std::string_view kMissionKeyPrefix = "mission:";
+inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaigns>& mods,
+                                                   const std::function<bool(std::string_view)>& hidden = {}) {
+    std::vector<MenuCampaign> result;
+    for (const auto& mod : mods) {
+        if (mod.kind != "campaign" || !mod.problem.empty() || (hidden && hidden(mod.id))) continue;
+        for (const auto& mission : mod.missions)
+            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), "Single mission: " + mission + " [" + mod.id + "]"});
     }
     return result;
 }
