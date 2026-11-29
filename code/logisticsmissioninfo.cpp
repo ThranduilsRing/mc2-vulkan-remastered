@@ -123,7 +123,7 @@ std::expected<void, long> LogisticsMissionInfo::init( FitIniFile& file )
 	}
 
 	result = file.readIdLong( "CBills", CBills );
-	dropWeightPurchases = 0;
+	dropWeight = {};
 
 	finalVideoName = objective_text::readPlain( file, "FinalVideo" ).value_or( std::string() );
 
@@ -370,8 +370,13 @@ std::expected<void, long> LogisticsMissionInfo::load( FitIniFile& file )
 
 	// bought drop weight (absent in older saves = none)
 	long dwPurchases = 0;
+	long dwSpent = 0;
 	file.readIdLong( "DropWeightPurchases", dwPurchases );
-	dropWeightPurchases = static_cast<int>( std::clamp( dwPurchases, 0L, 1000L ) );
+	file.readIdLong( "DropWeightSpent", dwSpent );
+	dropWeight = {};
+	dropWeight.count = static_cast<int>( std::clamp( dwPurchases, 0L, 1000L ) );
+	dropWeight.spent = std::max( dwSpent, 0L );
+	dropWeight.mission = objective_text::readPlain( file, "DropWeightMission" ).value_or( std::string() );
 
 	// set the current mission group
 	file.readIdLong( "Group", currentStage );
@@ -473,8 +478,12 @@ void LogisticsMissionInfo::save( FitIniFile& file )
 
 	// save the rp
 	file.writeIdLong( "CBills", CBills );
-	if ( dropWeightPurchases > 0 )
-		file.writeIdLong( "DropWeightPurchases", dropWeightPurchases );
+	if ( dropWeight.count > 0 )
+	{
+		file.writeIdLong( "DropWeightPurchases", dropWeight.count );
+		file.writeIdLong( "DropWeightSpent", dropWeight.spent );
+		file.writeIdString( "DropWeightMission", dropWeight.mission.c_str() );
+	}
 
 	// save the current mission group
 	file.writeIdLong( "Group", currentStage );

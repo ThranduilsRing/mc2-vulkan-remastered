@@ -37,6 +37,7 @@ inline constexpr int MB_MSG_BUY_WEIGHT = 59;	// defs-only button (no legacy aBut
 inline constexpr int MB_MSG_STRIP_ARMOR = 60;	// mech lab defs-only buttons (owner 11-28 lab mockup, location view)
 inline constexpr int MB_MSG_MAX_ARMOR = 61;
 inline constexpr int MB_MSG_STRIP_WEAPONS = 62;
+inline constexpr int MB_MSG_REFUND_WEIGHT = 63;	// defs-only button under the gauge: undo this mission's drop-weight purchases
 
 
 class MechBayScreen : public LogisticsScreen

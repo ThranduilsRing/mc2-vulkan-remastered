@@ -319,6 +319,7 @@ void LogisticsMissionInfo::setMissionComplete( )
 	lastStage = currentStage;
 	lastMission = currentMission;
 	lastMissionName = currentMissionName;
+	dropWeight = {};	// bought drop weight was for the mission just finished
 
 	MissionGroup* pGroup = &groups[currentStage];
 	if ( pGroup && currentMission > -1 )
