@@ -2177,6 +2177,13 @@
    "count": 1
   },
   {
+   "tag": "CAMPAIGN_ECONOMY",
+   "ver": -1,
+   "stream": "log",
+   "keys": [],
+   "count": 4
+  },
+  {
    "tag": "CAPTURE_FOCUS",
    "ver": 1,
    "stream": "stderr",
