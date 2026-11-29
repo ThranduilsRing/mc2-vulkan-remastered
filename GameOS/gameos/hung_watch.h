@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string_view>
 
 // WHAT: the HUNG v1 trace rows: edges of Windows' own "not responding" verdict (IsHungAppWindow) sampled by the hang watchdog, and how
 // late the watchdog itself woke up.
@@ -47,7 +48,7 @@ struct PhaseClock {
         }
         sinceMs = nowMs;
     }
-    void enter(const char* phase, double nowMs) { charge(nowMs); current = phase; }
+    void enter(std::string_view phase, double nowMs) { charge(nowMs); current = phase.data(); }   // a literal: compared by address
     void clear() { count = 0; }   // after charge(now) and reading names/ms at the frame end
 };
 }
