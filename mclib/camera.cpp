@@ -16,6 +16,7 @@
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "lighting_state.h"
 #include "lighting_tod_json.h"
+#include "../GameOS/gameos/utils/terrain_daylight.h"
 #include "../GameOS/gameos/visual_tuning_profile.h"
 #include "mc2fmt.h"
 
@@ -1136,6 +1137,58 @@ void Camera::flatLight(const mc2::lighting::LightingState& s, float intensity, u
 {
 	const long floorV = mc2NightAmbientFloor();
 	for (int c = 0; c < 3; ++c) out[c] = mc2::lighting::flatLightByte(s.sun[c], s.amb[c], intensity, floorV);
+}
+
+RenderCore::LegacyMissionLighting Camera::missionLightingInputs() const
+{
+	// Light direction in raw MC2 world space (x, y, elevation): the terrain shader's normals are tangent space with Z up.
+	// The sun, ambient and fog come from the LightingState producer: the camera's light members through the mission's
+	// optional time-of-day curve; with no curve exactly those members.
+	const mc2::lighting::LightingState lighting = currentLighting();
+	gos_SetTerrainLightDir(lighting.sunDir[0], lighting.sunDir[1], lighting.sunDir[2]);
+	RenderCore::LegacyMissionLighting inputs;
+	inputs.cameraDirection = {lighting.sunDir[0], lighting.sunDir[1], lighting.sunDir[2]};
+	gos_GetTerrainLightDir(&inputs.effectiveDirection[0], &inputs.effectiveDirection[1], &inputs.effectiveDirection[2]);
+	// With a time-of-day curve the sun and ambient colours come from the state; without one they are the world-light rows
+	// (recoloured per frame by the actors, so they are the legacy value, not a stable state).
+	const auto packRgb = [](const uint8_t c[3]) { return (static_cast<DWORD>(c[0]) << 16) | (static_cast<DWORD>(c[1]) << 8) | c[2]; };
+	const bool liveLighting = lighting.mode == mc2::lighting::Mode::Live;
+	const DWORD directional = liveLighting ? packRgb(lighting.sun) : getLightColor(0);
+	const DWORD ambient = liveLighting ? packRgb(lighting.amb) : getLightColor(1);
+	for (int i = 0; i < 3; ++i) {
+		const int shift = 16 - 8 * i;
+		inputs.directionalColor[i] = static_cast<float>((directional >> shift) & 255u) / 255.0f;
+		inputs.ambientColor[i] = static_cast<float>((ambient >> shift) & 255u) / 255.0f;
+	}
+	const float flatIntensity = std::clamp(lighting.sunDir[2], 0.0f, 1.0f);
+	unsigned char flatBytes[3];
+	flatLight(lighting, flatIntensity, flatBytes);   // getLightRed/Green/Blue's arithmetic on the state's bytes
+	inputs.flatLight = {flatBytes[0]/255.0f, flatBytes[1]/255.0f, flatBytes[2]/255.0f};
+	// Prelit art (ground, decals, grass) is scaled by live/authored flat light; cement stays on the live flat light. The
+	// camera's own colour members (what the authored capture saw), not the per-frame rescaled world-light rows.
+	const unsigned char liveSun[3] = {lighting.sun[0], lighting.sun[1], lighting.sun[2]};
+	const unsigned char liveAmb[3] = {lighting.amb[0], lighting.amb[1], lighting.amb[2]};
+	float r[3];
+	mc2_FlatLightRatio(flatIntensity, liveSun, liveAmb, r);
+	inputs.flatRatio = {r[0], r[1], r[2]};
+	// Night SH already uses live ambient, so the remaining relight stays day-only.
+	if (!getIsNight()) {
+		inputs.ambientRatio = mc2_AmbientRatio(liveAmb);
+		float o[19];
+		mc2_OneSun(inputs.effectiveDirection.data(), lighting.pitch, lighting.yaw, liveSun, liveAmb, flatIntensity, r, o);
+		for (int c = 0; c < 3; ++c) {
+			for (int k = 0; k < 3; ++k) inputs.authFromLive[c][k] = o[c * 3 + k];
+			inputs.pitchUndo[c] = o[9 + c]; inputs.ambRelight[c] = o[12 + c]; inputs.sunRelight[c] = o[15 + c];
+		}
+		inputs.authoredValid = o[18] != 0.0f;
+	}
+	inputs.sunZ = flatIntensity;
+	inputs.authoredPitch = getDayLightPitch();
+	inputs.night = getIsNight();
+	inputs.nightFactor = getNightFactor();
+	inputs.daylightLevel = terrain_daylight::level(inputs.authoredPitch, inputs.night, inputs.nightFactor);
+	inputs.skyNumber = gos_GetSkyNumber();
+	return inputs;
 }
 
 bool Camera::save( FitIniFile* file )
