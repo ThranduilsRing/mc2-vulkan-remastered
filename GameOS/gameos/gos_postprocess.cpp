@@ -168,7 +168,7 @@ gosPostProcess::gosPostProcess()
     , cloudOctaves_(4)
     , sceneHasTerrain_(false)
     , prevFrameHadTerrain_(false)
-    , shorelineEnabled_(true)
+    , shorelineEnabled_(kShoreFoam)
 {
     memset(inverseViewProj_, 0, sizeof(inverseViewProj_));
     memset(viewProj_, 0, sizeof(viewProj_));

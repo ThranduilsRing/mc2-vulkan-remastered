@@ -36,6 +36,10 @@ struct EdgeFogParams {
 };
 static_assert(sizeof(EdgeFogParams) == 176, "EdgeFogParams std140 offsets drifted");
 
+// White shoreline foam (owner 11-28: "just turn off the seashore foam for now"): the screen-space shoreline pass and the
+// terrain foam band and swash sheet follow this; the water shader's twin is kShoreFoam in water_geom.frag. Wet sand stays.
+inline constexpr bool kShoreFoam = false;
+
 class gosPostProcess {
 public:
     gosPostProcess();
