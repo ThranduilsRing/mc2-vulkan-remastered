@@ -7,6 +7,7 @@
 #include "mission_internal.h"
 #include "command_replay.h"
 #include "net/runtime.h"
+#include "unit_stance.h"
 #include "mission_init_frame.h"
 #include "mission_commander_team.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -53,6 +54,7 @@ static bool devShellSimSpeed(mc2::czstring paramsJson,
 void Mission::initPrologue(MissionInitFrame& f) {
 	auto& missionName = f.missionName;
 	mission_phase_begin();
+	mc2::stance::clearAll();	// stances belong to the mission that set them (a save restores its own in applySaveSections)
 
 	// SIM-SPEED-BUTTON-1: HUD-set sim speed is scoped to the mission that set
 	// it — every mission starts back at the MC2_SIM_SPEED env seed (1.0 when

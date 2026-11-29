@@ -3,6 +3,7 @@
 #include "missiongui_shared_internal.h"
 #include "unit_animation_tick.h"
 #include "unit_stance.h"
+#include "net/runtime.h"
 #include "vtol_simulation.h"
 #include "save_archive.h"
 #include "appearance_rng.h"
@@ -1231,12 +1232,12 @@ static void stanceMenuService(bool overGui, bool lrProfile, GameObject* target, 
             }
             ImGui::OpenPopup(kStancePopup);
         }
-        if (isOwn(target) && !overGui && !lrProfile && !orderMenuOpen && !MPlayer && !ImGui::GetIO().WantCaptureMouse) {
+        if (isOwn(target) && !overGui && !lrProfile && !orderMenuOpen && !MPlayer && !mc2::net::active() && !ImGui::GetIO().WantCaptureMouse) {
             if (const UnitStance cur = stanceOf(static_cast<Mover*>(target)); cur != UnitStance::Default)
                 ImGui::SetTooltip("Stance: %s", mc2::stance::name(cur));
         }
         if (forced) goto draw;
-        if (!isOwn(target) || overGui || lrProfile || orderMenuOpen || MPlayer || !userInput->rightMouseReleased() ||
+        if (!isOwn(target) || overGui || lrProfile || orderMenuOpen || MPlayer || mc2::net::active() || !userInput->rightMouseReleased() ||
             userInput->wasRightDrag() || !static_cast<Mover*>(target)->isSelected())
             return;
         for (long i = 0; i < Team::home->getRosterSize(); ++i) {
