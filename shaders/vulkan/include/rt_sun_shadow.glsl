@@ -1,5 +1,5 @@
-// Non-swaying props (scene::kMaskSunProp), alpha-cutout props included. Raster retains trees and the other casters.
-// Cutout candidates run the raster's own cut (color_prop_tier1.frag; rt_scene_probe.comp.slang is the reference): fract(uv) * uvScale on the packet's
+// Non-swaying props, two instance-mask sets (scene::kMaskSunProp 0x04 = every geometry OPAQUE, scene::kMaskCutout 0x08 = has a NON-OPAQUE geometry). Raster retains trees and the other casters.
+// The ray traces both sets; only the cutout set returns candidates, so the cut below runs for alpha-cutout geometry alone. Cutout candidates run the raster's own cut (color_prop_tier1.frag; rt_scene_probe.comp.slang is the reference): fract(uv) * uvScale on the packet's
 // alpha layer at mip 0, kept when alpha >= the threshold. Host bindings: vk_rt_descriptors.h kSunShadowBindings.
 #ifndef MC2_SUN_TLAS_SET
 #define MC2_SUN_TLAS_SET 1
@@ -38,11 +38,11 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 }
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
 #define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
-// Static props (mask 0x04) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
+// Static props (mask 0x0C = opaque set | alpha-cut set) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
 // movers-only TLAS rebuilt when a pose changed. Penumbra rays are props only; a mover casts one hard ray (rtSunMoverVisibility).
 bool rtSunRayBlocked(vec3 origin, vec3 dir) {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x04, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x0C, origin, 0.5, dir, 512.0);
     SUN_QUERY_OCCLUDED(query)
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }

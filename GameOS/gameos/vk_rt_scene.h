@@ -63,10 +63,21 @@ inline constexpr uint32_t kMechIdLast = 0x3FFFF;
 inline constexpr uint32_t kCustomIndexMask = 0xFFFFFF;   // VkAccelerationStructureInstanceKHR::instanceCustomIndex is 24 bits
 inline constexpr uint8_t kMaskStatic = 0x01;              // instance mask bit of terrain + static props
 inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mechs, vehicles): gameplay-hidden in the fog, so a consumer can exclude them
-inline constexpr uint8_t kMaskSunProp = 0x04;             // non-swaying props, alpha cutouts included (the sun ray runs the alpha test); trees retain raster shadows
+// RT-ALPHA-SET: the sun-eligible static props are two disjoint sets. kMaskSunProp is the opaque set (every geometry OPAQUE: a ray never leaves the
+// traversal for it); kMaskCutout the alpha-cut set (a type with a NON-OPAQUE geometry, the mixed cutout triangles of the software opacity micromap).
+// The sun ray traces both and runs the alpha test on the cutout set only; a consumer that skips the alpha test leaves kMaskCutout out. Trees retain
+// raster shadows.
+inline constexpr uint8_t kMaskSunProp = 0x04;
+inline constexpr uint8_t kMaskCutout = 0x08;
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
-inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskMover;
-static_assert(kMaskSunTrace == 0x06);
+inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
+static_assert(kMaskSunTrace == 0x0E);
+static_assert((kMaskSunProp & kMaskCutout) == 0);
+
+// The sun bits of a static prop's instance mask: none when the type is not sun-eligible, else its set.
+constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {
+    return eligible ? static_cast<uint8_t>(hasCutoutGeometry ? kMaskCutout : kMaskSunProp) : 0;
+}
 
 // A TLAS built for the sun ray alone keeps only the instances that ray can hit; any other consumer (the self-test) keeps every instance.
 constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & kMaskSunTrace) != 0; }

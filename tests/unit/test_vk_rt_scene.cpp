@@ -47,7 +47,7 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK_FALSE(sunPropEligible(4, true)); // RT has no sway parity
     CHECK_FALSE(sunPropEligible(0, false)); // delayed material feed is not opaque proof
     CHECK((kMaskSunProp & (kMaskStatic | kMaskMover)) == 0);
-    CHECK(tlasKeepsInstance(kMaskStatic | kMaskSunProp, true));    // a sun-only TLAS keeps what the 0x06 ray can hit
+    CHECK(tlasKeepsInstance(kMaskStatic | kMaskSunProp, true));    // a sun-only TLAS keeps what the 0x0E ray can hit
     CHECK(tlasKeepsInstance(kMaskMover, true));
     CHECK_FALSE(tlasKeepsInstance(kMaskStatic, true));             // terrain and the untextured/other statics: dead for the sun ray
     CHECK(tlasKeepsInstance(kMaskStatic, false));                  // the self-test keeps every instance
@@ -60,9 +60,29 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK(sunPropEligible(records[1].flags, true));
 }
 
+TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {
+    CHECK(kMaskSunProp == 0x04);
+    CHECK(kMaskCutout == 0x08);
+    CHECK((kMaskSunProp & kMaskCutout) == 0);
+    CHECK((kMaskSunProp | kMaskCutout) == 0x0C);       // the sun ray's cull mask over the static props
+    CHECK(sunPropMask(true, true) == kMaskCutout);     // a type with a NON-OPAQUE geometry joins the alpha-cut set only
+    CHECK(sunPropMask(true, false) == kMaskSunProp);   // every geometry OPAQUE: the opaque set, a ray never leaves the traversal
+    CHECK(sunPropMask(false, true) == 0);              // not sun-eligible (sway, no materials): no sun bit, whatever its geometry
+    CHECK(sunPropMask(false, false) == 0);
+    CHECK(tlasKeepsInstance(kMaskStatic | sunPropMask(true, true), true));
+    CHECK_FALSE(tlasKeepsInstance(kMaskStatic | sunPropMask(false, true), true));
+    for (int cutout = 0; cutout < 2; ++cutout) {        // what each cull mask sees of a sun-eligible prop instance
+        const uint8_t m = static_cast<uint8_t>(kMaskStatic | sunPropMask(true, cutout != 0));
+        CHECK((m & 0x0C) != 0);                         // the sun ray: both sets
+        CHECK(((m & kMaskSunProp) != 0) == (cutout == 0));   // a consumer skipping the alpha test: the opaque set only
+        CHECK(((m & kMaskCutout) != 0) == (cutout != 0));
+    }
+}
+
 TEST_CASE("rt scene: a sun shadow ray traces the eligible props and every mover; a mover's root follows its base bone") {
-    CHECK(kMaskSunTrace == 0x06);                       // the literal rt_sun_shadow.glsl traces
+    CHECK(kMaskSunTrace == 0x0E);                       // the literals rt_sun_shadow.glsl traces: props 0x0C, movers 0x02
     CHECK((kMaskSunTrace & kMaskSunProp) != 0);
+    CHECK((kMaskSunTrace & kMaskCutout) != 0);
     CHECK((kMaskSunTrace & kMaskMover) != 0);
     CHECK((kMaskSunTrace & kMaskStatic) == 0);          // terrain and the other static props keep their baked / raster shadow
     alignas(16) uint8_t instances[2 * 64]{}, bones[2 * 64]{};
