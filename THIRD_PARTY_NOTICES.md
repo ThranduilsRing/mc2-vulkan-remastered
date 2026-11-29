@@ -46,7 +46,7 @@ coastal-water.glsl and ocean.glsl (golden-angle ripple trains with footprint fil
 seabed attenuation with in-scatter, artistic caustic web, crest translucency). The MIT notice applies to those adapted portions.
 
 ## glsl-studies (shoreline swash, shore break, Kelvin wake)
-MIT License, copyright (c) 2026 Gokay Aydogan. Source: https://github.com/gokayfem/glsl-studies (liquids/lib 07, 08, 13). Not vendored: the water shaders
+MIT License, copyright (c) 2026 Gokay Aydogan. Source: https://github.com/gokayfem/glsl-studies (liquids/lib 01, 02, 04, 07, 08, 12, 13, 15 and volumes/lib 09). Not vendored: the water shaders
 shaders/vulkan/water_geom.frag, shaders/vulkan/terrain_tier1.frag and shaders/include/water_reactive.hglsl port their swash, shore-break foam and Kelvin wake maths.
 
 ```text

@@ -28,7 +28,7 @@ layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
 // Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
 // Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
-const float kSwashScale = 100.0;
+const float kSwashScale = 100.0, kSwashAmp = 0.30;
 #define PREC highp
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
@@ -243,6 +243,89 @@ vec4 bakedReflection(vec3 origin, vec3 ray) {
 #include "../include/water_reactive.hglsl"
 #include "../include/water_shallow.hglsl"
 
+// ---- glsl-studies ports (MIT, shaders/PROVENANCE): constants and maths verbatim, lengths rescaled to world units ----
+// liquids 12 deep-water swell: one study unit is kSwellScale world units; the study clock runs at kSwellClock.
+const float kSwellScale = 14.0, kSwellClock = 0.4, kSwellGain = 0.30;
+float gsElevation(vec2 p, float t) {
+    float a = 0.72 * p.y + 0.28 * p.x - 0.91 * t + 0.32 * sin(0.19 * p.y - 0.23 * p.x);
+    float b = 0.46 * p.y - 0.34 * p.x - 0.72 * t;
+    float group = 0.84 + 0.17 * cos(0.12 * p.y + 0.11 * p.x - 0.20 * t);
+    return group * (0.58 * sin(a) - 0.091 * cos(2.0 * a)) + 0.24 * sin(b)
+         + 0.11 * sin(1.23 * p.y + 0.39 * p.x - 1.16 * t + 1.1 * sin(b)) + 0.047 * sin(1.67 * p.x - 0.54 * p.y - 1.39 * t);
+}
+float gsSmallWaves(vec2 p, float t, float fineKeep) {
+    vec2 q = p + vec2(0.13 * sin(0.91 * p.y + 0.52 * t), 0.11 * sin(1.23 * p.x));
+    float primary = gs_terrain(q * vec2(3.3, 6.8) - vec2(0.67, 1.0) * 0.66 * t);
+    float fine = gs_noise2(q * vec2(12.4, 17.2) + vec2(0.85 * t, -1.9 * t));
+    return 0.045 * primary + 0.009 * fine * fineKeep;
+}
+// Slope of the swell plus the capillary layer; the central-difference step is the pixel footprint and the small waves
+// are damped with the study's exp(-0.023 dist) (dist in study units) and by the pixel size (no shimmer at grazing).
+vec2 gsSwellSlope(vec2 wp, float time, float footprint, float viewDist) {
+    float t = time * kSwellClock + 7.38;
+    vec2 p = wp / kSwellScale;
+    float px = max(footprint / kSwellScale, 0.004);
+    vec2 e = vec2(px, 0.0);
+    vec2 slope = vec2(gsElevation(p + e, t) - gsElevation(p - e, t), gsElevation(p + e.yx, t) - gsElevation(p - e.yx, t)) / (2.0 * px);
+    float keep1 = 1.0 - smoothstep(0.12, 0.30, px * 6.8), keep2 = 1.0 - smoothstep(0.12, 0.30, px * 17.2);
+    vec2 rough = vec2(gsSmallWaves(p + e, t, keep2) - gsSmallWaves(p - e, t, keep2),
+                      gsSmallWaves(p + e.yx, t, keep2) - gsSmallWaves(p - e.yx, t, keep2)) / (2.0 * px);
+    return kSwellGain * (slope + rough * keep1 * exp(-0.023 * viewDist / kSwellScale));
+}
+// liquids 04 rivulet (flow ripples, bank meniscus) and 15 river riffle (flow bands, bow ridge and wake behind obstacles).
+// Study frame: x across the stream, y upstream (the flow runs toward -y).
+const float kRiverScale = 40.0;
+vec2 gsRiverSlope(vec2 wp, vec2 flowDir, vec2 nin, float t, float shoreDist, float footprint) {
+    vec2 perp = vec2(-flowDir.y, flowDir.x);
+    vec2 p = vec2(dot(wp, perp), -dot(wp, flowDir)) / kRiverScale;
+    float px = max(footprint / kRiverScale, 0.003), e = max(0.0028, px);
+    float keep = 1.0 - smoothstep(0.25, 0.6, px * 35.0 * 0.16);
+    // 15: flow-scrolled sine bands; 04: the rivulet ripple phase.
+    vec2 g = vec2(0.0);
+    for (int k = 0; k < 4; ++k) {
+        vec2 q = p + (k == 0 ? vec2(e, 0.0) : k == 1 ? vec2(-e, 0.0) : k == 2 ? vec2(0.0, e) : vec2(0.0, -e));
+        float flow = q.y + t * 0.55;
+        float h = 0.008 * sin(flow * 19.0 + 3.2 * gs_noise2(q * vec2(3.0, 2.0))) + 0.0045 * sin(flow * 32.0 + q.x * 10.0 + 1.3 * sin(7.0 * q.x));
+        float phase = 35.0 * q.y + 11.0 * q.x * q.x + 4.0 * sin(6.0 * q.x + 2.0 * q.y) + 5.2 * t;
+        h += (sin(phase) + 0.38 * sin(1.83 * phase + 2.4 * q.x)) * 0.006;
+        float sg = k < 2 ? (k == 0 ? 1.0 : -1.0) : (k == 2 ? 1.0 : -1.0);
+        if (k < 2) g.x += sg * h; else g.y += sg * h;
+    }
+    g = g / (2.0 * e) * keep;
+    // study (x, y) gradient -> world: y points upstream (-flowDir)
+    vec2 slope = perp * g.x - flowDir * g.y;
+    // 04 meniscus at the bank and 15 bow ridge along it, as slope along the inward normal.
+    float sd = shoreDist / kRiverScale, w = max(0.018, 1.5 * px);
+    float z = (sd - 0.24) / 0.095;
+    float ridge = 0.029 * exp(-z * z) * (-2.0 * z / 0.095);
+    float meniscus = -sign(sd - 0.016) / w * 0.023 * exp(-abs(sd - 0.016) / w);
+    return slope + nin * (ridge + meniscus);
+}
+// 15 bow ridge upstream of a wading obstacle (a fresh mover stamp) and the wake chirp behind it.
+float gsObstacleHeight(vec2 d, float t) {
+    float flank = sqrt(d.x * d.x + 0.008);
+    float bow = d.y + 0.66 * flank - 0.24;
+    float h = 0.029 * exp(-(bow / 0.095) * (bow / 0.095) - (flank / 0.46) * (flank / 0.46));
+    float wake = 0.5 * flank + d.y;
+    return h + 0.014 * sin(43.0 * wake + 0.6 * sin(2.1 * t)) * exp(-(wake / 0.38) * (wake / 0.38) - (flank / 0.49) * (flank / 0.49));
+}
+vec2 gsObstacleSlope(vec2 delta, vec2 flowDir, float radius, float t) {
+    float S = 2.0 * radius;
+    vec2 perp = vec2(-flowDir.y, flowDir.x);
+    vec2 d = vec2(dot(delta, perp), -dot(delta, flowDir)) / S;
+    const float e = 0.0028;
+    vec2 g = vec2(gsObstacleHeight(d + vec2(e, 0.0), t) - gsObstacleHeight(d - vec2(e, 0.0), t),
+                  gsObstacleHeight(d + vec2(0.0, e), t) - gsObstacleHeight(d - vec2(0.0, e), t)) / (2.0 * e);
+    return perp * g.x - flowDir * g.y;
+}
+// volumes 09 underwater shimmer: the sun-ray crossing point q on the surface picks the caustic filament.
+float gsCausticFilament(vec2 q, float t) {
+    float wave = sin(7.0 * q.x + 2.0 * sin(4.0 * q.y + t * 0.4)) + cos(6.0 * q.y + 0.6 * t);
+    float secondary = sin(4.9 * q.y - 2.1 * q.x + 0.29 * t) + 0.66 * cos(6.0 * q.x - 0.23 * t);
+    return 0.83 * exp(-17.0 * wave * wave) + 0.31 * exp(-23.0 * secondary * secondary);
+}
+const float kCausticScale = 10.0, kCausticGain = 0.45;
+
 struct ReactiveStamp { vec4 positionRadiusAge; vec4 velocityType; };
 layout(set = 0, binding = 13, std430) readonly buffer WaterReactive {
     ReactiveStamp stamps[128];
@@ -250,7 +333,7 @@ layout(set = 0, binding = 13, std430) readonly buffer WaterReactive {
     uint indices[32768];   // 1024 tiles x kPerTile (RenderCore/water_reactive.h)
 } R;
 
-vec3 reactiveWater(vec2 worldXY, float pixelWidth) {
+vec3 reactiveWater(vec2 worldXY, float pixelWidth, vec2 flowDir, float riverAmt, float time) {
     ivec2 cell = ivec2(floor(worldXY / 256.0));
     uint tile = (uint(cell.y) & 31u) * 32u + (uint(cell.x) & 31u);
     vec3 result = vec3(0.0);
@@ -260,6 +343,9 @@ vec3 reactiveWater(vec2 worldXY, float pixelWidth) {
         if (dot(delta, delta) < 224.0 * 224.0)
             result += wr_profile(delta, s.velocityType.xy, s.positionRadiusAge.z,
                                  s.positionRadiusAge.w, s.velocityType.z, pixelWidth);
+        // Wading movers split a river's flow (glsl-studies 15): only the newest stamps of a mover's trail.
+        if (riverAmt > 0.0 && s.velocityType.z > 0.5 && s.velocityType.z < 1.5 && s.positionRadiusAge.w < 0.5)
+            result.xy += gsObstacleSlope(delta, flowDir, s.positionRadiusAge.z, time) * (riverAmt * (1.0 - smoothstep(0.2, 0.5, s.positionRadiusAge.w)));
     }
     return wr_combine(result);
 }
@@ -692,6 +778,30 @@ void main(void)
                 + 0.5 * dot(fftSlope, fftSlope) * coastWeight * coastWeight * (1.0 - resolved * resolved);
         waveSlope = waveSlope * retained + fftSlope * resolved * coastWeight;
     }
+    // glsl-studies 12 swell and 04/15 river flow. Open water takes the swell; narrow water (land within reach across the
+    // channel) takes the flow. MC2 carries no river-flow data: the flow follows the bank, signed by a fixed world direction
+    // and fading to still where the channel runs across it (continuous: no seam).
+    vec2  riverFlow = vec2(0.0, -1.0);
+    float riverAmt = 0.0;
+    if (debugMode != 3 && F.debug.y < 0.5) {
+        float openAmt = 1.0 - coastWeight;
+        if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
+        if (hasVisual && hasField && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
+            vec2 nin = shoreGrad / length(shoreGrad);
+            float land = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                float reach = 80.0 * float(1 << i);
+                land = max(land, step(F.f7.x - waterFineHeight(WorldPos.xy + nin * reach), 0.0));
+            }
+            vec2 tang = vec2(-nin.y, nin.x);
+            float along = dot(tang, normalize(vec2(0.55, -0.84)));
+            riverAmt = land * smoothstep(0.08, 0.35, abs(along)) * smoothstep(0.0, 3.0, shoreDepth);
+            if (riverAmt > 0.0) {
+                riverFlow = tang * (along < 0.0 ? -1.0 : 1.0);
+                waveSlope += gsRiverSlope(WorldPos.xy, riverFlow, nin, time * 0.6, shoreDistance, footprint) * riverAmt;
+            }
+        }
+    }
     PREC vec3  waveN     = normalize(vec3(-waveSlope, 1.0));  // world-XZ wave trains only: no screen-space or noise gradient
     PREC vec3  vdir      = normalize(cameraPos.xyz - WorldPos);  // MC2 Z-up
     // Specular AA: the normal's own screen-space variance (Kaplanyan-Hoffman) on top of the unresolved train variance.
@@ -741,7 +851,7 @@ void main(void)
     if (kReflectionCoverage != 0) { FragColor = vec4(1.0); GBuffer1 = vec4(0.0); return; }
     // Option A: material-local response. Shore coverage/bands and reflection tracing stay independent.
     float reactivePixelWidth = max(length(shoreDx), length(shoreDy));
-    vec3 reactive = (debugMode == 3 || F.debug.y > 0.5) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth) * waveLOD;
+    vec3 reactive = (debugMode == 3 || F.debug.y > 0.5) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
 
     // Night: the scattered light, sky ambient floor, glint, sky tint and reflected sky take the mission's night
     // dim (f3.z, 0 by day), so open water reads as dark as the ground around it instead of daylight teal.
@@ -790,7 +900,7 @@ void main(void)
             float excursion = -0.34 * cos(phase) - 0.085 * cos(2.0 * phase + 0.35);
             // The water mesh ends at the mean shoreline and MC2 shores are steep: the run-up keeps the study's shape (both
             // harmonics) at 0.3 of its amplitude, biased so the front stays on the water side of the shoreline.
-            float d = shoreDistance / S - (0.30 * excursion + 0.13) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
+            float d = shoreDistance / S - (kSwashAmp * excursion + 0.13) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
             float dpx = foamAA / S;
             vec2  flow = vec2(along, d) + 0.076 * vec2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
             float cluster = gs_terrain(vec2(7.0, 19.0) * flow + vec2(0.07 * tS, 0.0));
@@ -960,6 +1070,17 @@ void main(void)
         }
     }
 
+    // glsl-studies volumes 09: sun filaments on the shallow bed (surface crossing of the sun ray, flat-water refraction).
+    vec3 causticAdd = vec3(0.0);
+    if (debugMode != 3 && tintThick > 0.0 && tintThick < 140.0) {
+        vec3 Lc = normalize(vec3(uEnv.sunDirLive.xy, max(uEnv.sunDirLive.z, 0.12)));
+        vec3 sr = refract(-Lc, vec3(0.0, 0.0, 1.0), 0.75), vr = refract(-vdir, vec3(0.0, 0.0, 1.0), 0.75);
+        vec2 bedXY = WorldPos.xy + vr.xy * (tintThick / max(-vr.z, 0.1));
+        vec2 qs = (bedXY + sr.xy * (tintThick / min(sr.z, -0.1))) / kCausticScale;
+        float fade = exp(-tintThick / 30.0) * (1.0 - smoothstep(1.5, 5.0, footprint));
+        causticAdd = vertexLightRGB * vec3(1.0, 0.97, 0.85) * (sunVis * kCausticGain * fade * gsCausticFilament(qs, time));
+    }
+
     // (The local pools cross the shoreline too: they were added after the sky reflection above, so the reflected sky
     // cannot erase lamps, and fog/shore alpha below still attenuate them.)
     if (kWaterDbgPass == 3) {
@@ -979,7 +1100,7 @@ void main(void)
             float hz = clamp(edgeHazeAmount(WorldPos.xy, F.f8.z) * F.f8.y, 0.0, 1.0);
             premul *= 1.0 - hz; wa *= 1.0 - hz;
         }
-        FragColor = vec4(premul, wa);
+        FragColor = vec4(premul + causticAdd * (1.0 - wa), wa);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875);
         return;
     }
@@ -1009,7 +1130,7 @@ void main(void)
     // water-only target (pipeline blend ONE / ONE_MINUS_SRC_ALPHA). GL then premult-over-
     // composites onto MainColor (GL_ONE / GL_ONE_MINUS_SRC_ALPHA) == GL's native one-stage
     // col*a + bg*(1-a) blend, bit-exact. (Straight-alpha two-stage double-applied alpha.)
-    FragColor = vec4(col * waterA, waterA);
+    FragColor = vec4(col * waterA + causticAdd * (1.0 - waterA), waterA);
     // Water class: still > 0.75 (shadow-handled, terrain-class for screen shadow / shoreline / decals) but distinct,
     // so the motion pass can mark water in the reactive mask. Only A is written (pipeline mask), rgb stays.
     GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875);

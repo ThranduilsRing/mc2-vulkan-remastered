@@ -122,6 +122,17 @@ public:
                                   {vx, vy, vehicle ? 1.0f : 0.0f, 0}}, key};
     }
 
+    // A weapon hit on water (stamp type 2: the splash crown). One-shot, not tied to a mover.
+    void submitImpact(float now, float x, float y, float radius) {
+        if (!std::isfinite(now) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(radius)) return;
+        advance(now);
+        if (count_ == kCapacity) {
+            for (uint32_t i = 1; i < count_; ++i) events_[i - 1] = events_[i];
+            --count_;
+        }
+        events_[count_++] = {Stamp{{x, y, std::clamp(radius, 8.0f, 40.0f), 0}, {0, 0, 2.0f, 0}}, 0};
+    }
+
     void snapshot(float now, GpuFrame& out) {
         advance(now);
         // water_geom.frag:109-110 reads only indices below counts[tile], then their live stamps.
