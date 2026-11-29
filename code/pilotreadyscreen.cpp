@@ -107,7 +107,8 @@ void PilotReadyScreen::init(FitIniFile* file)
 			count++;
 		}
 
-		y+= pIcons[i].height();
+		if (count > 0)
+			y+= pIcons[count - 1].height();
 		y += 5;
 		x = 0;
 	}

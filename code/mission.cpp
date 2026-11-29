@@ -1235,6 +1235,9 @@ void Mission::destroy (bool initLogistics)
 	}
 
 	closeABL();
+	std::free(parts);
+	parts = nullptr;
+	numParts = 0;
 
 
 

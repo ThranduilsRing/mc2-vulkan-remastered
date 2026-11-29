@@ -121,6 +121,8 @@ class Radio
 	
 		~Radio (void)
 		{
+			if (radioID >= 0 && radioID < MAX_RADIOS && radioList[radioID] == this)
+				radioList[radioID] = nullptr;
 			destroy();
 		}
 	

@@ -35,6 +35,7 @@
 
 //------------------------------------------------------------------------------------------
 // Macro Definitions
+#include <cerrno>
 extern bool useSound;
 
 PacketFilePtr 		Radio::noiseFile = nullptr;
@@ -100,6 +101,11 @@ Radio::Radio()
 //-------------------------------------------------------------------------------
 long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 {
+	// Only successful registration transfers ownership to GameSoundSystem.
+	if (!useSound || !soundSystem)
+		return ENODEV;
+	if (currentRadio >= MAX_RADIOS)
+		return ENOSPC;
 	FullPathFileName pilotAudioPath;
 	pilotAudioPath.init(CDsoundPath,fileName,".pak");
 
@@ -117,7 +123,11 @@ long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 		messagesFile[radioID] = soundSystem->radioMessageFiles[radioID].get();
 		result = messagesFile[radioID]->open(pilotAudioPath);
 	}
-	gosASSERT(result == NO_ERR);
+	if (result != NO_ERR) {
+		messagesFile[radioID] = nullptr;
+		soundSystem->radioMessageFiles[radioID].reset();
+		return result;
+	}
 	
 	if (!noiseFile)
 	{
@@ -127,16 +137,20 @@ long Radio::init (char *fileName, unsigned long heapSize, char *movie)
 		noiseFile = soundSystem->radioNoiseFile.get();
 			
 		result = noiseFile->open(noisePath);
-		gosASSERT(result == NO_ERR);
+		if (result != NO_ERR) {
+			noiseFile = nullptr;
+			soundSystem->radioNoiseFile.reset();
+			return result;
+		}
 	}
 		
 	// load message parameters
 	if (!messageInfoLoaded)
 	{
-		if (loadMessageInfo() == NO_ERR)
-			messageInfoLoaded = TRUE;
-		else
-			Fatal(0, "Unable to load message info.");
+		result = loadMessageInfo();
+		if (result != NO_ERR)
+			return result;
+		messageInfoLoaded = TRUE;
 	}
 	
 	radioList[currentRadio] = this;
@@ -224,6 +238,7 @@ long i, roll, callsign, fragmentNum, dropOut = 0;
 	fragmentNum = 0;
 	if (messageInfo[msgType].pilotIdentifiesSelf)
 	{
+		dropOut = 0;
 		if (messageInfo[RADIO_CALLSIGN].styleCount > 1)
 		{
 			roll = mc2_appearance_rng::randomNumber(100);	// which callsign style: presentation, so the appearance stream

@@ -122,3 +122,44 @@ TEST_CASE("logistics_csv_harness/demo_intentional_fail" * doctest::should_fail()
 }
 
 }
+namespace variant_lifetime_test {
+int destroyed = 0;
+struct LogisticsChassis {
+    int refCount = 1, ID = 7;
+    ~LogisticsChassis() { ++destroyed; }
+};
+struct LogisticsVariant {
+    LogisticsChassis* chassis = nullptr;
+    int availableToUser = 1, componentCount = 0, components[4] = {}, ID = -1;
+    int bDesignerMech = 0, fileID = 0;
+    int layoutState = 0;
+    std::string variantName;
+    void releaseChassisRef();
+    ~LogisticsVariant();
+    LogisticsVariant& operator=(const LogisticsVariant&);
+};
+#include "variant_lifetime.inc"
+TEST_CASE("logistics variant ownership: empty, shared, replaced and self assigned chassis") {
+    destroyed = 0;
+    {
+        LogisticsVariant empty, source, target;
+        source.chassis = new LogisticsChassis;
+        source.componentCount = 1;
+        source.components[0] = 42;
+        target.chassis = new LogisticsChassis;
+        target = source;
+        CHECK(destroyed == 1);
+        CHECK(source.chassis->refCount == 2);
+        CHECK(target.components[0] == 42);
+        target = source;
+        CHECK(source.chassis->refCount == 2);
+        target = target;
+        CHECK(source.chassis->refCount == 2);
+        target = empty;
+        CHECK(target.chassis == nullptr);
+        CHECK(target.ID == -1);
+        CHECK(source.chassis->refCount == 1);
+    }
+    CHECK(destroyed == 2);
+}
+}

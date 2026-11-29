@@ -28,8 +28,14 @@ std::string replaceAll(std::string_view text, std::string_view from, std::string
 ReadStatus readText(FitIniFile& file, mc2::czstring key, unsigned long maxLength, std::string& value)
 {
 	value.clear();
-	std::string buffer(maxLength + 1, '\0');
-	const long result = file.readIdString(key, buffer.data(), static_cast<unsigned long>(buffer.size()));
+	char local[kMaxTextLength + 1] = {};
+	std::string overflow;
+	char* buffer = local;
+	if (maxLength > kMaxTextLength) {
+		overflow.resize(maxLength + 1, '\0');
+		buffer = overflow.data();
+	}
+	const long result = file.readIdString(key, buffer, maxLength + 1);
 	if (result == BUFFER_TOO_SMALL) {
 		MC2_LOG(Io, Warn, "fit: the value of '{}' is longer than {} characters and is ignored", key, maxLength);
 		return ReadStatus::TooLong;
@@ -37,7 +43,7 @@ ReadStatus readText(FitIniFile& file, mc2::czstring key, unsigned long maxLength
 	if (result != NO_ERR) {
 		return ReadStatus::Absent;
 	}
-	value = buffer.c_str();
+	value = buffer;
 	return ReadStatus::Read;
 }
 

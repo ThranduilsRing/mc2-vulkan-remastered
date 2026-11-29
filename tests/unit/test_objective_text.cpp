@@ -118,6 +118,11 @@ TEST_CASE("readPlain: the value as stored, absent and over-long are empty option
 	CHECK_FALSE(objective_text::readPlain(f.fit, "Absent").has_value());
 	CHECK_FALSE(objective_text::readPlain(f.fit, "Long", 9).has_value());                     // 10 characters, limit 9
 	CHECK(objective_text::readPlain(f.fit, "Long", 10) == std::optional<std::string>("0123456789"));
+	CHECK(objective_text::readPlain(f.fit, "Empty", 0) == std::optional<std::string>(""));
+	CHECK_FALSE(objective_text::readPlain(f.fit, "Long", 0).has_value());
+	CHECK(objective_text::readPlain(f.fit, "Long", objective_text::kMaxTextLength + 1) ==
+		std::optional<std::string>("0123456789"));
+	CHECK_FALSE(objective_text::readPlain(f.fit, "Absent", objective_text::kMaxTextLength + 1).has_value());
 }
 
 TEST_CASE("a flag reference is its ID, else its decimal index")
