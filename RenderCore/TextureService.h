@@ -11,6 +11,7 @@
 #include <cassert>
 #include <functional>
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <mutex>
 #include <memory>
@@ -81,6 +82,18 @@ struct TextureDimensions {
 // Choose provider before representation: a mod TGA beats base KTX even in prefer-cooked mode.
 inline bool preferCookedSource(bool sourceExists, int sourcePriority, int cookedPriority, bool preferCooked) {
     return !sourceExists || cookedPriority < sourcePriority || (cookedPriority == sourcePriority && preferCooked);
+}
+// Base-level width from the first 24 bytes of a KTX2, PNG or (no magic) TGA file; 0 when too short.
+inline uint32_t imageHeaderWidth(std::span<const uint8_t> b) {
+    if (b.size() < 24) return 0;
+    const auto at = [&](size_t i) { return static_cast<uint32_t>(b[i]); };
+    if (b[0] == 0xAB && b[1] == 'K' && b[2] == 'T' && b[3] == 'X') return at(20) | at(21) << 8 | at(22) << 16 | at(23) << 24;
+    if (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return at(16) << 24 | at(17) << 16 | at(18) << 8 | at(19);
+    return at(12) | at(13) << 8;
+}
+// An unstamped loose sidecar is stale only when its source is newer AND wider: an install copy can make any mtime newer.
+inline bool staleUnstampedCook(bool sourceNewer, uint32_t sourceWidth, uint32_t cookedWidth) {
+    return sourceNewer && sourceWidth > cookedWidth;
 }
 inline uint64_t textureContentHash(const uint8_t* bytes, size_t size) {
     uint64_t hash = 1469598103934665603ull;

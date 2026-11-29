@@ -48,6 +48,16 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     }
     return {};
 }
+inline bool compatBase(std::string_view id) { return id == "mc2x-compat" || id == "mco-compat"; }
+// A campaign's own compat base is the only one mounted: another under it stacks two bases (an MCO session with MC2X picked).
+// No campaign base (stock campaign): the player's pick stays.
+inline std::string withCampaignBase(std::string_view deps, std::string_view campaignBase) {
+    std::string out;
+    auto append = [&](std::string_view id) { if (!out.empty()) out += ','; out += id; };
+    for (const auto& id : split(deps)) if (campaignBase.empty() || !compatBase(id) || id == campaignBase) append(id);
+    if (!campaignBase.empty() && !selected(out, campaignBase)) append(campaignBase);
+    return out;
+}
 // Preserve graphics/base layers; gameplay layers are owned entirely by campaign rules.
 inline std::string dependencies(std::string_view mounted, std::string_view selection, const std::vector<Addon>& addons) {
     std::string result;

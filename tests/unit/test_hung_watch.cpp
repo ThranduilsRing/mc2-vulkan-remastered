@@ -62,3 +62,16 @@ TEST_CASE("FOCUS v1: reports once, after the first present and the settle window
     CHECK(m.worstFrameMs == 380);
     CHECK_FALSE(m.frame(8200, 16, 8190));
 }
+
+TEST_CASE("hang dump: a pumped wait on a never-finishing worker trips the predicate, load checkpoints hold it off") {
+    mc2::hung::HangClock stuck{0, 0};
+    CHECK_FALSE(stuck.step(0, 7, 0));
+    bool dumped = false;
+    // The wait pumps the window every tick, but only a load checkpoint feeds lastLoadMs: it stays at the start.
+    for (std::uint64_t now = 500; now <= 13000 && !dumped; now += 500) dumped = stuck.step(now, 7, 0);
+    CHECK(dumped);
+    CHECK_FALSE(stuck.step(13500, 7, 0));   // one dump per stall
+    mc2::hung::HangClock loading{0, 0};
+    loading.step(0, 7, 0);
+    for (std::uint64_t now = 500; now <= 30000; now += 500) CHECK_FALSE(loading.step(now, 7, now - 1000));
+}

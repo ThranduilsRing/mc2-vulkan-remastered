@@ -101,6 +101,8 @@ std::string modDescription(std::size_t i) {
 }
 constexpr unsigned int kActiveColor = 0xffc66600, kGreyColor = 0xff6b6b6b, kActiveValueColor = 0xff5C96C2;
 std::string modsTitle = "MODS";
+std::string campaignBase;   // the running campaign's own compat base: the other compat row is locked off
+bool lockedBase(std::size_t i) { return i >= 6 && !campaignBase.empty() && mc2::mods::compatBase(modId(i)) && modId(i) != campaignBase; }
 }  // namespace
 
 GameRulesDialog::GameRulesDialog() = default;
@@ -149,6 +151,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	modsScroll.SetScrollPos(0);
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
 	std::string base = PlayerFrontEnd::activeBase();
+	campaignBase = PlayerFrontEnd::activeModId().empty() ? std::string{} : base;
 	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
 	modsTitle = "MODS  -  BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
@@ -202,7 +205,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long, unsigned long who)
 {
 	if (who >= kRowBase && who < kRowBase + kModRows) {
 		const auto i = who - kRowBase + owner->modOffset;
-		if (!owner->editMods || i >= addons().size() + 6) return 0;
+		if (!owner->editMods || i >= addons().size() + 6 || lockedBase(i)) return 0;
 		if (modId(i) == "@salvage-vehicles" && !mc2::mods::selected(owner->working.mods, "@salvage-all")) return 0;
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
 		if (i >= 6 && !on && !mc2::mods::conflict(addons()[i - 6], addons(), owner->working.mods).empty()) return 0;
@@ -236,7 +239,7 @@ void GameRulesDialog::refreshMods()
 		why = why.substr(0, why.find(": "));
 		for (std::size_t other = 0; other < addons().size(); ++other)
 			if (why == addons()[other].name) { why = modName(other + 6); break; }
-		const bool enabled = editMods && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
+		const bool enabled = editMods && !lockedBase(i) && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
 		modsPanel.setDefsElementText(rowKey("text", row), modName(i) + (why.empty() ? "" : " (conflicts with " + why + ")"));
 		modsPanel.setDefsElementTextColor(rowKey("text", row), enabled ? kActiveColor : kGreyColor);
 		modsPanel.setDefsElementText(rowKey("button", row), on ? "ON" : "OFF");

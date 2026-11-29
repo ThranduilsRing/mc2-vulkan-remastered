@@ -109,9 +109,9 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
 
     // 1) Exact duplicates: same corner positions in the same cyclic order. The last authored copy is kept.
     {
-        struct Key {
-            int64_t q[9];
-            bool operator==(const Key& o) const { return std::equal(q, q + 9, o.q); }
+        struct Key {   // corner positions, then texture index and corner UVs (a copy with other art is not a duplicate)
+            int64_t q[16];
+            bool operator==(const Key& o) const { return std::equal(q, q + 16, o.q); }
         };
         struct KeyHash {
             size_t operator()(const Key& k) const {
@@ -132,10 +132,16 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
                 return std::lexicographical_compare(ka, ka + 3, kb, kb + 3);
             };
             for (int k = 1; k < 3; ++k) if (lessV(k, start)) start = k;
-            Key key;
+            Key key{};
             for (int k = 0; k < 3; ++k) {
                 const auto& p = info[t].p[(start + k) % 3];
                 key.q[k * 3 + 0] = quant(p.x); key.q[k * 3 + 1] = quant(p.y); key.q[k * 3 + 2] = quant(p.z);
+            }
+            if constexpr (requires { tris[t].localTextureHandle; tris[t].uvdata.u0; }) {
+                const auto& uv = tris[t].uvdata;
+                const float u[3] = {uv.u0, uv.u1, uv.u2}, v[3] = {uv.v0, uv.v1, uv.v2};
+                key.q[9] = static_cast<int64_t>(tris[t].localTextureHandle);
+                for (int k = 0; k < 3; ++k) { key.q[10 + k * 2] = quant(u[(start + k) % 3]); key.q[11 + k * 2] = quant(v[(start + k) % 3]); }
             }
             auto [it, inserted] = last.try_emplace(key, t);
             if (!inserted) {
@@ -186,25 +192,46 @@ inline DepthLayerPlan planDepthLayers(std::span<const Vertex> verts, std::span<c
 // Two placements of one prop type that overlap (Metropolitan's back-to-back hangars share 43 units of a flat roof) put
 // coplanar copies of the same surfaces in one place, and the winner flips with the camera. The newest placement is
 // scaled about its own origin by (1 + step) per placement it overlaps, so its shared surfaces sit just outside the
-// earlier ones'. `store[last]` is the new instance; `radius` bounds the type's local geometry around its origin.
-// Returns true when the instance was scaled.
+// earlier ones'. The new instance takes the lowest layer (0 = as placed, 1 = 1 + step, 2 = 1 + 2 * step) that no placement
+// its world box overlaps holds, so a chain of placements alternates instead of growing. `store[last]` is the new instance;
+// `lo`/`hi` are the type's local bounds. Returns true when the instance was scaled.
 template <class Inst>
-inline bool separateOverlappingPlacement(std::span<Inst> store, float radius, float step)
+inline bool separateOverlappingPlacement(std::span<Inst> store, const float (&lo)[3], const float (&hi)[3], float step)
 {
-    if (store.size() < 2 || radius <= 0.0f) return false;
+    if (store.size() < 2) return false;
     Inst& n = store.back();
-    const float* m = n.modelMatrix;   // row-major, translation in column 3
-    uint32_t layer = 0;
+    const auto worldBox = [&](const float* m, float* wlo, float* whi) {   // row-major, translation in column 3
+        for (int r = 0; r < 3; ++r) {
+            wlo[r] = whi[r] = m[r * 4 + 3];
+            for (int c = 0; c < 3; ++c) {
+                const float a = m[r * 4 + c] * lo[c], b = m[r * 4 + c] * hi[c];
+                wlo[r] += std::min(a, b); whi[r] += std::max(a, b);
+            }
+        }
+    };
+    const float* m = n.modelMatrix;
+    float nlo[3], nhi[3];
+    worldBox(m, nlo, nhi);
+    const float base = std::sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
+    bool used[3] = {};
     for (size_t i = 0; i + 1 < store.size(); ++i) {
         const float* o = store[i].modelMatrix;
-        const float dx = o[3] - m[3], dy = o[7] - m[7], dz = o[11] - m[11];
-        if (dx * dx + dy * dy + dz * dz >= 4.0f * radius * radius) continue;
-        // Earlier placements already carry their own scale; sit one step above the largest one overlapped.
+        float olo[3], ohi[3];
+        worldBox(o, olo, ohi);
+        // Positive overlap on every axis the type has extent on; the margin keeps layer growth from turning a touch into overlap.
+        bool overlap = true;
+        for (int r = 0; r < 3 && overlap; ++r) {
+            const float extent = nhi[r] - nlo[r], margin = 2.0f * step * extent + 1e-4f;
+            const float lower = std::max(nlo[r], olo[r]);
+            const float upper = std::min(nhi[r], ohi[r]);
+            overlap = upper - lower > (extent > 1e-4f ? margin : -margin);
+        }
+        if (!overlap) continue;
         const float s = std::sqrt(o[0] * o[0] + o[4] * o[4] + o[8] * o[8]);
-        const float base = std::sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
-        const uint32_t l = base > 0.0f ? static_cast<uint32_t>(std::lround(std::max(0.0f, s / base - 1.0f) / step)) + 1u : 1u;
-        layer = std::max(layer, l);
+        const long l = base > 0.0f ? std::lround(std::max(0.0f, s / base - 1.0f) / step) : 0;
+        used[std::min(l, 2L)] = true;
     }
+    const int layer = !used[0] ? 0 : !used[1] ? 1 : 2;
     if (layer == 0) return false;
     const float k = 1.0f + step * static_cast<float>(layer);
     for (int r = 0; r < 3; ++r)

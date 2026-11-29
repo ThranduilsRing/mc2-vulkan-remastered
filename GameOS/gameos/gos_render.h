@@ -155,6 +155,7 @@ void                apply_os_cursor_policy  (std::string_view why, bool focused)
 void                set_native_cursor       (SDL_Cursor* cursor, bool visible);
 // Main-thread checkpoints during synchronous loads; queues input without running game logic.
 void                pump_loading_events     ();
+void                pump_window_events      ();   // the same pump for waits: not a load checkpoint, the hang watchdog keeps counting
 void                note_window_pumped      ();   // the window thread just serviced its message queue (MAIN_STALL watchdog)
 void                note_real_pump          ();   // ... through SDL_PumpEvents/SDL_PollEvent (HUNG real_pump_gap_ms)
 void                main_phase              (std::string_view literal);   // main-loop breadcrumb named in MAIN_STALL/HUNG (a string literal)
