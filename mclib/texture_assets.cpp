@@ -245,6 +245,40 @@ static bool tryReadTgaLogicalSize(File& textureFile, mc2::czstring name, DWORD& 
 	return logicalWidth && logicalHeight;
 }
 
+// Base install, both loose, no mod owner: a newer, wider loose source (MC2X's 512 px tgl/128/fx01.tga) beats a sidecar without a
+// stock cookstamp (a stale 128 px fx01.ktx2). A stock-stamped sidecar stays exempt: install mtimes lie. Decided and logged once
+// per sidecar.
+static bool staleLooseCook(File& original, File& cooked, mc2::czstring source, mc2::czstring sidecar)
+{
+    static std::mutex lock;
+    static std::unordered_map<std::string, bool> decided;
+    const std::string key = cooked.getFilename();
+    {
+        std::lock_guard guard(lock);
+        if (const auto found = decided.find(key); found != decided.end()) {
+            const auto& [path, verdict] = *found;
+            return verdict;
+        }
+    }
+    unsigned char src[24] = {}, ktx[24] = {};
+    const bool read = original.read(static_cast<MemoryPtr>(src), sizeof(src)) == sizeof(src) &&
+                      cooked.read(static_cast<MemoryPtr>(ktx), sizeof(ktx)) == sizeof(ktx);
+    original.seek(0);
+    cooked.seek(0);
+    const uint32_t sourceWidth = RenderCore::imageHeaderWidth(src), cookedWidth = RenderCore::imageHeaderWidth(ktx);
+    const bool stale = read && RenderCore::staleUnstampedCook(original.getFileMTime() > cooked.getFileMTime(), sourceWidth, cookedWidth) &&
+                       !verifiedLooseStockAsset(cooked.getFilename());
+    {
+        std::lock_guard guard(lock);
+        const auto [slot, inserted] = decided.emplace(key, stale);
+        if (!inserted) return stale;   // a parallel load decided and logged it
+    }
+    if (stale)
+        mc2::fmt::print_out("[TEX_STALE_COOK] loose source {} ({} px) is newer and wider than unstamped sidecar {} ({} px); using the source\n",
+                            std::string(source).c_str(), sourceWidth, std::string(sidecar).c_str(), cookedWidth);
+    return stale;
+}
+
 static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool prefer, RenderCore::KtxImage& out, std::string* resolvedProvider = nullptr)
 {
     ZoneScopedN("TextureSource.Cooked.Total");
@@ -270,16 +304,9 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
         const time_t cookedTime = cooked.getFileMTime();
         if (sourceTime > cookedTime) return false;
     }
-    // Base install, both loose, no mod owner: a newer loose source (MC2X's 512 px tgl/128/fx01.tga) beats a sidecar
-    // without a stock cookstamp (a stale 128 px fx01.ktx2). A stock-stamped sidecar stays exempt: install mtimes lie.
     if (exists && !sourceMod && !cookedMod && sourceRank == cookedRank && original.isLoadedFromDisk() &&
-        cooked.isLoadedFromDisk() && original.getFilename() && cooked.getFilename() &&
-        original.getFileMTime() > cooked.getFileMTime() &&
-        !verifiedLooseStockAsset(cooked.getFilename())) {
-        mc2::fmt::print_out("[TEX_STALE_COOK] loose source {} is newer than unstamped sidecar {}; using the source\n",
-                            std::string(source).c_str(), std::string(sidecar).c_str());
+        cooked.isLoadedFromDisk() && original.getFilename() && cooked.getFilename() && staleLooseCook(original, cooked, source, sidecar))
         return false;
-    }
     const long size = cooked.fileSize();
     if (size <= 0 || size > 256 * 1024 * 1024) return false;
     std::vector<uint8_t> bytes(size);

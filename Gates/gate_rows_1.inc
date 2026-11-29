@@ -69,7 +69,6 @@ L(Lead1, "MC2_IMGUI_DEMO", Bool, false, "code", "", "", verified),
 L(Lead0Kill, "MC2_IMGUI_INSPECTOR", Bool, true, "code", "", "ImGui inspector panel (GuiRuntime/EditorInspector.cpp).", registry(Feature, "MC2_FEATURE_IMGUI_INSPECTOR", 7, true) | verified),
 G("MC2_INPUT_SCRIPT", String, "", "code", "", "Player-path harness only: file of scripted input commands (click/key/wait) fed into the engine input state; inert when unset.", passthrough | verified),
 L(Presence, "MC2_JUMPJETS_ALL", Bool, false, "code", "", "", verified),
-L(Presence, "MC2_LAUNCHED", Bool, false, "gameos", "", ""),
 L(Lead0Kill, "MC2_LAUNCHER_ENV_JSON", Bool, true, "gameos", "", "", verified),
 // LegacyLitMc2Frame (VEHICLE-NIGHT-LIT-1)
 // history: docs/gate-history.md#MC2_LEGACY_LIT_MC2_FRAME

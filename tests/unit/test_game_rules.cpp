@@ -553,6 +553,12 @@ TEST_CASE("game rules: campaign mod conflicts and campaign-only ladder selection
     fs::remove_all(root);
 }
 
+TEST_CASE("game rules: an MCO campaign session with MC2X selected mounts only mco-compat") {
+    CHECK(mc2::mods::withCampaignBase("magic-ballistic-weapons,mc2x-compat", "mco-compat") == "magic-ballistic-weapons,mco-compat");
+    CHECK(mc2::mods::withCampaignBase("mc2x-compat,mco-compat", "mco-compat") == "mco-compat");
+    CHECK(mc2::mods::withCampaignBase("mc2x-compat", "") == "mc2x-compat");   // stock campaign: the player's pick stays
+}
+
 TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {
     namespace fs = std::filesystem;
     const fs::path root = "game_rules_mod_overlap_fixture";

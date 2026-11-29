@@ -30,6 +30,20 @@ struct Watch {
     bool lateRow() const { return lateMs > kLateRowMs; }
 };
 
+// Hang dump verdict: the frame counter still for kFrameMs and no load checkpoint for kLoadMs, once per stall. `lastLoadMs` comes from
+// load checkpoints only: a pumped wait on a sim worker or the GPU keeps the window answering but must not hide a hang (11-29 review).
+struct HangClock {
+    static constexpr std::uint64_t kFrameMs = 12000, kLoadMs = 4000;
+    std::uint32_t lastFrame = 0;
+    std::uint64_t frameChangedMs = 0;
+    bool dumped = false;
+    bool step(std::uint64_t now, std::uint32_t frame, std::uint64_t lastLoadMs) {
+        if (frame != lastFrame) { lastFrame = frame; frameChangedMs = now; dumped = false; return false; }
+        if (frame == 0 || dumped || now - frameChangedMs <= kFrameMs || now - lastLoadMs <= kLoadMs) return false;
+        return dumped = true;
+    }
+};
+
 // SLOW_FRAME row: main-loop time per main_phase breadcrumb within one frame. Phases are string literals, compared by address.
 struct PhaseClock {
     static constexpr std::uint64_t kSlowFrameMs = 500;

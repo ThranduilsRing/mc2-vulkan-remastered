@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 409;
+inline constexpr std::size_t kGateCount = 408;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -158,7 +158,6 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_IMGUI_INSPECTOR", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_INPUT_SCRIPT", Kind::String, Rule::Std, {}},
     {"MC2_JUMPJETS_ALL", Kind::Bool, Rule::Presence, {}},
-    {"MC2_LAUNCHED", Kind::Bool, Rule::Presence, {}},
     {"MC2_LAUNCHER_ENV_JSON", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_LIGHTBAKE_REBAKE_ON_READY", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_LIGHTING_SHADOW_PREDICATE_MODE", Kind::Enum, Rule::Std, "|Legacy|Modern"},
