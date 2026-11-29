@@ -358,10 +358,12 @@ int GameRulesDialog::handleMessage( unsigned long, unsigned long who )
 			else if ( who == kAiMagic ) { if ( mc2::brainpolicy::profileInstalled() ) working.ai = mc2::rules::aiFromChoice( AiMode::Magic, techLevel ); }
 			else { techLevel = static_cast<long>( who - kAiOption ); working.ai = mc2::rules::aiFromChoice( AiMode::TechBrain, techLevel ); }
 		}
+		aiPicked = true;
 		soundSystem->playDigitalSample( LOG_MAINMENUBUTTON );
 		refreshRows();
 		return 0;
 	}
+	if ( aiPicked ) return 0;
 	aiOpen = false;
 	if ( who >= kRowBase && who < kRowBase + kPageRows )
 	{
@@ -436,6 +438,7 @@ void GameRulesDialog::update()
 	if ( bDone ) return;
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
+	aiPicked = false;
 	LogisticsScreen::update();
 	modsPanel.update();
 	if (addons().size() + kBuiltins > kModRows) {
