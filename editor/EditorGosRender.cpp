@@ -318,6 +318,7 @@ void set_native_cursor(SDL_Cursor*, bool) {}
 void pump_loading_events() {
     if (mc2::load::checkpoint) mc2::load::checkpoint();
 }
+void pump_window_events() { pump_loading_events(); }   // the wait pump: the editor has no hang watchdog to keep counting
 void note_window_pumped() {}   // the editor has no MAIN_STALL watchdog; MFC owns the message pump
 void loading_work(const std::function<void()>& work) {
     if (mc2::load::checkpoint)
