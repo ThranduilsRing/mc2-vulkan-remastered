@@ -582,7 +582,7 @@ void main(void)
     // Raster depth still owns coverage, including patch stitching and morph.
     float softnessThick = hasVisual && !hasField ? F.f7.x - waterFineHeight(WorldPos.xy) : fieldThick;
     const float fieldThickFw = fwidth(fieldThick);
-    PREC float tintThick = hasField ? max(fieldThick, 0.0) : WaterThickness;
+    PREC float tintThick = hasField ? max(fieldThick, 0.0) : max(WaterThickness, 0.0);   // negative where the feathered mesh overhangs land: it pushed the scatter term below zero (black band)
     if (kWaterAbsorption != 0) {
         if (tintThick <= 0.0) discard;
         // Multiply every submerged receiver, not just the seabed. Keep the
