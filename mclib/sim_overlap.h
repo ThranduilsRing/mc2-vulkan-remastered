@@ -22,6 +22,7 @@ void joinTail();   // main thread: wait for the sim worker to finish (no-op if n
 // Sim worker.
 void runOnWorker(std::function<void()> job);   // main thread only; one job at a time
 void waitWorker();                             // main thread only; returns once the job has finished
+void setWaitPump(void (*pump)());              // waitWorker calls it every 25 ms while it waits (the window thread keeps answering Windows)
 void shutdownWorker();                         // main thread only, at exit: waits out any job, stops and joins the worker
 bool jobInFlight();                            // true between runOnWorker and the worker finishing the job
 bool onSimWorker();                            // true on the sim worker thread

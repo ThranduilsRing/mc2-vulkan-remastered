@@ -3053,6 +3053,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
       mc2::battlebench::NsScope benchPresent(mc2::battlebench::PresQueuePresentNs);
       if (offscreen) {
           s.lastWsiResult = VK_SUCCESS;
+          present_thread::notePresented();
       } else {
           // The info's pointees are copied: the call may outlive this frame's locals while the driver holds it.
           const VkSemaphore sem = renderSem;
@@ -3072,7 +3073,10 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
           if (state == present_thread::detail::BoundedCall::Result::Done) {
               s.lastWsiResult = static_cast<VkResult>(s.wsiResult->exchange(VK_SUCCESS));
               noteWsiResult(s.lastWsiResult, "present");
+              if (s.lastWsiResult == VK_SUCCESS || s.lastWsiResult == VK_SUBOPTIMAL_KHR) present_thread::notePresented();
+              present_thread::notePresentParked(false);
           } else {
+              present_thread::notePresentParked(true);
               plog("[PRESENT_WAIT] vkQueuePresentKHR did not return in %d ms; frames drop until it does", present_thread::detail::presentBoundMs);
           }
       } }

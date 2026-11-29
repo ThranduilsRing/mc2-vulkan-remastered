@@ -3,6 +3,8 @@
 // The orchestrator is in gameosmain.cpp.
 #include "gameosmain_internal.h"
 #include <atomic>
+#include <chrono>
+#include <thread>
 #include "mc2fmt.h"
 #include "gos_host_vk.h"
 #include "present_thread.h"
@@ -16,6 +18,17 @@ void frameThrottleLogicEvents() {
         // Explicit diagnostic injection, after startup has reached real mission frames.
         static const auto crashFrame = mc2::gate::get<"MC2_TEST_CRASH_FRAME">();
         if (crashFrame > 0 && g_mc2FrameCounter.load(std::memory_order_relaxed) >= crashFrame) crashbundle_trigger_test_crash();
+        // Forced hang: main pumps nothing for 6 s once, long enough for Windows' 5 s "not responding" verdict (one HUNG begin/end pair).
+        static const auto hangFrame = mc2::gate::get<"MC2_TEST_MAIN_HANG_FRAME">();
+        static bool hangDone = false;
+        if (hangFrame > 0 && !hangDone && g_mc2FrameCounter.load(std::memory_order_relaxed) >= hangFrame) {
+            hangDone = true;
+            graphics::main_phase("test_hang");
+            mc2::fmt::print_out("[TEST_HANG] main sleeps 6000 ms at frame {}\n", g_mc2FrameCounter.load(std::memory_order_relaxed));
+            fflush(stdout);
+            std::this_thread::sleep_for(std::chrono::seconds(6));
+            mc2::fmt::print_out("[TEST_HANG] main resumed\n");
+        }
         // Throttle when the window is actually invisible (minimized / hidden),
         // NOT merely when it lacks keyboard focus. Plain focus loss happens
         // constantly during normal play (clicking a chat window, opening
@@ -44,17 +57,20 @@ void frameThrottleLogicEvents() {
                 gos_RenderUpdateDebugInput();
             } else {
                 // One logic pass per frame; Mission::update runs 0..N fixed 30 Hz sim ticks inside it (sim_tick_clock.h).
+                graphics::main_phase("game_logic");
                 Environment.DoGameLogic();
             }
         }
 
         {
             ZoneScopedN("Frame.ProcessEvents");
+            graphics::main_phase("process_events");
             process_events();
         }
 
         {
             ZoneScopedN("Frame.RendererHandleEvents");
+            graphics::main_phase("renderer_events");
 		    if (!SmokeMode::state().headless) gos_RendererHandleEvents();   // headless: no window to resize or fullscreen
         }
 }

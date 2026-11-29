@@ -11,6 +11,7 @@
 #include "../../mclib/battle_bench_wait.h"
 #include "Gates/gate.h"
 #include "diagnostic_trace.h"
+#include <SDL2/SDL.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -160,10 +161,19 @@ void pumpWindowMessages() {
     detail::serviceWindow(std::this_thread::get_id() == mainThread.load(std::memory_order_relaxed), [] {
 #ifdef _WIN32
         MSG m;
-        PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);   // runs sent messages only; posted input stays for SDL
+        // Runs sent messages; posted input stays queued for SDL. No PM_QS_SENDMESSAGE: a sent-only peek after SDL's pump makes Windows
+        // call the thread hung ("Not Responding") 5 s after the last message it retrieved, however often main pumps.
+        PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE);
 #endif
     }, graphics::note_window_pumped);
 }
+
+namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }
+void notePresented() { const uint64_t now = SDL_GetTicks64(); s_lastPresentedMs.store(now ? now : 1, std::memory_order_relaxed); }
+uint64_t lastPresentedMs() { return s_lastPresentedMs.load(std::memory_order_relaxed); }
+namespace { std::atomic<bool> s_presentParked{false}; }
+void notePresentParked(bool parked) { s_presentParked.store(parked, std::memory_order_relaxed); }
+bool presentParked() { return s_presentParked.load(std::memory_order_relaxed); }
 
 void start() {
     mc2::overlap::assertMainThread("present_thread::start");
@@ -261,7 +271,8 @@ void stop() {
         quitting = true;
     }
     changed.notify_all();
-    worker.join();
+    // The inline rollback stops a worker that stalled >5 s; it may still sit in a WSI call that waits on this (the window) thread.
+    detail::workPumping([] { worker.join(); }, pumpWindowMessages);
     running = false;
     mc2::overlap::setRenderWorkerOwns(false);
     mc2::overlap::setPresentWorkerRegistered(false);
