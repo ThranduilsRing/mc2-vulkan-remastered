@@ -3,6 +3,13 @@
 #include "gos_static_prop_batcher_internal.h"
 #include "mc2fmt.h"
 #include "../../RenderCore/StaticPropOrigin.h"
+#include "gos_static_prop_depth_layers.h"
+#include <cmath>
+
+// Overlapping same-type placements: per-overlap scale step (0.3% puts a 60-unit roof 0.18 units out, well above depth
+// resolution at RTS range and below anything visible) and the limits that keep the pass cheap and off scatter types.
+static constexpr float kOverlapScaleStep = 0.003f;
+static constexpr uint32_t kOverlapMaxVerts = 4000, kOverlapMaxPlacements = 256;
 
 // ---------------------------------------------------------------------------
 // Slice 2, Stage 2.A — new method and free-function definitions
@@ -155,7 +162,19 @@ void GpuStaticPropBatcher::appendPersistentStaticRange(const GpuStaticPropInstan
         // NOTE: do NOT reserve(size + n) here — for single-leaf runs that sets
         // capacity to EXACTLY size+1 per call, defeating geometric growth (the 2a
         // reserve-O(N^2) regression). push_back grows geometrically; dirty-only.
-        for (uint32_t k = i; k < j; ++k) store.push_back(arr[k]);
+        // Overlapping placements of one type z-fight on their shared coplanar surfaces; separate them (small types only:
+        // dense scatter like trees never shares authored surfaces and would make this quadratic).
+        const TG_TypeShape* src = s_types[typeID].source;
+        float radius = 0.0f;
+        if (src && src->numTypeVertices <= kOverlapMaxVerts && store.size() + (j - i) >= 2 && store.size() + (j - i) <= kOverlapMaxPlacements)
+            for (uint32_t v = 0; v < src->numTypeVertices; ++v) {
+                const auto& p = src->listOfTypeVertices[v].position;
+                radius = std::max(radius, std::sqrt(p.x * p.x + p.y * p.y + p.z * p.z));
+            }
+        for (uint32_t k = i; k < j; ++k) {
+            store.push_back(arr[k]);
+            if (radius > 0.0f) mc2_prop::separateOverlappingPlacement(std::span<GpuStaticPropInstance>(store), radius, kOverlapScaleStep);
+        }
         i = j;
     }
 }
