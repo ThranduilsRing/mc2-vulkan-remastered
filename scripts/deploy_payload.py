@@ -1030,6 +1030,7 @@ def compat_core_payload(src_root, target):
     for mod in ("compat-core", "mc2x-compat", "mco-compat"):
         for dirpath, _dirs, files in os.walk(out / mod):
             for fn in sorted(files):
+                if fn == "compat_core_report.json": continue   # offline build report, not a runtime asset
                 sp = os.path.join(dirpath, fn)
                 items.append((sp, "mods/" + mod + "/" + os.path.relpath(sp, out / mod).replace(os.sep, "/"), "support"))
     log(f"[DEPLOY] compat-core: {len(items)} files -> mods/compat-core, mc2x-compat, mco-compat")
