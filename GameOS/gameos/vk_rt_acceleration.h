@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 
 namespace mc2vk::rt {
@@ -26,6 +27,21 @@ inline constexpr uint32_t kInstanceBytes = 64;
 inline constexpr uint64_t kInstanceAddressAlignment = 16;
 
 constexpr uint64_t asStorageBytes(uint64_t asSize) { return alignUp(asSize ? asSize : 1, kAsStorageAlignment); }
+
+// POOLED BLAS STORAGE: small static BLASes are suballocated from shared pool buffers instead of one buffer each (a buffer per structure costs a
+// device allocation and allocator padding each). Each structure's slice starts on a kAsStorageAlignment
+// multiple; a pool is a bump arena (no per-slice free: the pool buffer lives until its last structure and the arena's own reference are released).
+inline constexpr uint64_t kAsPoolBytes = 128ull << 20;       // the largest pool
+inline constexpr uint64_t kAsPoolMinBytes = 1ull << 20;      // the smallest pool (a batch that needs less still gets one)
+inline constexpr uint64_t kAsPoolMaxEntry = 32ull << 20;     // a structure bigger than this keeps a dedicated buffer
+constexpr uint64_t poolSliceOffset(uint64_t cursor) { return alignUp(cursor, kAsStorageAlignment); }
+constexpr bool poolSliceFits(uint64_t cursor, uint64_t capacity, uint64_t asSize) { return poolSliceOffset(cursor) + asStorageBytes(asSize) <= capacity; }
+// The capacity of a new pool serving `wantedBytes` of structures (summed slice sizes still to place): rounded up to 1 MB, within [kAsPoolMinBytes, kAsPoolBytes].
+constexpr uint64_t poolCapacityFor(uint64_t wantedBytes) {
+    const uint64_t r = alignUp(wantedBytes ? wantedBytes : 1, kAsPoolMinBytes);
+    return r < kAsPoolMinBytes ? kAsPoolMinBytes : (r > kAsPoolBytes ? kAsPoolBytes : r);
+}
+constexpr bool poolsEntry(uint64_t asSize) { return asStorageBytes(asSize) <= kAsPoolMaxEntry; }
 
 // The scratch address handed to a build must be a multiple of minAccelerationStructureScratchOffsetAlignment, and a buffer's own base address only
 // promises the buffer alignment, so the buffer is over-allocated by one alignment step and the build uses the aligned address inside it.
@@ -211,6 +227,32 @@ private:
     std::vector<OwnedBuffer> stale_;
 };
 
+// Suballocates AS storage from shared pool buffers. A slice's buffer is held by shared_ptr: the structure that owns the slice keeps it alive, so
+// retiring every structure through VulkanContext::retire (GPU finished) frees a pool once its last structure is gone; retireAll drops the arena's own
+// reference the same way. Main/render thread only.
+class AsStoragePool {
+public:
+    struct Slice {
+        std::shared_ptr<OwnedBuffer> buffer;
+        uint64_t offset = 0;
+    };
+    // A slice for a structure of `asSize` bytes; `wantedBytes` (the summed slice sizes still to place, this one included) sizes a new pool. False on an
+    // allocation failure (nullopt: the caller falls back to a dedicated buffer).
+    std::optional<Slice> allocate(const VulkanContext& ctx, uint64_t asSize, uint64_t wantedBytes);
+    void retireAll(VulkanContext& ctx);
+    uint32_t poolCount() const noexcept { return pools_; }
+    uint64_t poolBytes() const noexcept { return poolBytes_; }
+    uint64_t usedBytes() const noexcept { return usedBytes_; }
+    uint32_t slices() const noexcept { return slices_; }
+
+private:
+    std::shared_ptr<OwnedBuffer> current_;
+    std::vector<std::shared_ptr<OwnedBuffer>> retired_;   // filled pools: the arena's own references
+    uint64_t capacity_ = 0, cursor_ = 0;
+    uint32_t pools_ = 0, slices_ = 0;
+    uint64_t poolBytes_ = 0, usedBytes_ = 0;
+};
+
 struct TriangleGeometry {
     VkDeviceAddress vertices = 0;
     uint32_t vertexStride = 12;
@@ -254,10 +296,12 @@ public:
     uint32_t buildFlagBits() const noexcept;
     std::span<const GeometrySignature> signature() const noexcept { return signature_; }
     // For VulkanContext::retire (the GPU may still read it): marks the backing allocation as retiring in the ownership ledger.
-    void markDeferred() { buffer_.markDeferred(); }
+    void markDeferred() { buffer_.markDeferred(); }   // a pooled slice has no buffer of its own: the pool's reference retires with it
+    bool pooled() const noexcept { return static_cast<bool>(pool_); }
 
 private:
-    friend std::optional<AccelStructure> createAccelStructure(const VulkanContext&, VkAccelerationStructureTypeKHR, VkDeviceSize, std::string_view);
+    friend std::optional<AccelStructure> createAccelStructure(const VulkanContext&, VkAccelerationStructureTypeKHR, VkDeviceSize, std::string_view,
+                                                              AsStoragePool*, uint64_t);
     friend bool recordBlasBuild(const VulkanContext&, VkCommandBuffer, const TriangleGeometry&, const BuildFlags&, std::string_view, AccelStructure&, ScratchArena&);
     friend bool recordBlasBuildBatch(const VulkanContext&, VkCommandBuffer, const std::vector<TriangleGeometry>&, const BuildFlags&, std::string_view,
                                      std::vector<AccelStructure>&, ScratchArena&, uint32_t*, VkDeviceSize*);
@@ -269,8 +313,9 @@ private:
                                   AccelStructure&, ScratchArena&);
     friend bool recordCompactCopy(const VulkanContext&, VkCommandBuffer, const AccelStructure&, VkDeviceSize, std::string_view, AccelStructure&);
     friend bool recordBlasJobs(const VulkanContext&, VkCommandBuffer, std::span<BlasJob>, const BuildFlags&, std::string_view, ScratchArena&, uint32_t*,
-                               VkDeviceSize*);
+                               VkDeviceSize*, AsStoragePool*);
     OwnedBuffer buffer_;                             // declared before handle_ so the handle is destroyed first
+    std::shared_ptr<OwnedBuffer> pool_;              // a pooled slice's buffer (buffer_ is then empty); also before handle_
     OwnedAccelStruct handle_;
     VkDeviceAddress address_ = 0;
     VkDeviceSize size_ = 0;                          // the structure's size (VkAccelerationStructureBuildSizesInfoKHR::accelerationStructureSize)
@@ -282,7 +327,10 @@ private:
 };
 
 // Creates an empty structure of `size` bytes (handle + BDA storage buffer). Used by the build entry points and by the compact copy.
-std::optional<AccelStructure> createAccelStructure(const VulkanContext& ctx, VkAccelerationStructureTypeKHR type, VkDeviceSize size, std::string_view name);
+// `pool` (BLAS only, size within kAsPoolMaxEntry): the storage is a slice of a shared pool sized for `poolWanted` bytes still to place; a pool allocation
+// failure falls back to a dedicated buffer.
+std::optional<AccelStructure> createAccelStructure(const VulkanContext& ctx, VkAccelerationStructureTypeKHR type, VkDeviceSize size, std::string_view name,
+                                                   AsStoragePool* pool = nullptr, uint64_t poolWanted = 0);
 
 // Records a BLAS build of one triangle geometry into `cmd`: size query, structure + scratch creation, vkCmdBuildAccelerationStructuresKHR. The geometry
 // buffers must carry SHADER_DEVICE_ADDRESS | ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY usage and be visible to the build (see Phase::Upload). Scratch
@@ -307,8 +355,9 @@ GeometrySignature signatureOf(const TriangleGeometry& geometry);
 // Records every job in `jobs` (per-frame skinned movers: one BLAS per mover, one geometry per draw run) batched per scratchBatchPlan over `scratch`,
 // a Blas -> Tlas barrier between groups. A job whose structure cannot be created, or a refit whose signature does not match, is skipped (ok false).
 // False (nothing recorded) only when the scratch cannot be reserved. The caller owes the Blas -> Tlas barrier after the last group.
+// `pool` (optional): new structures of at most kAsPoolMaxEntry are suballocated from it (the static props); the rest keep dedicated buffers.
 bool recordBlasJobs(const VulkanContext& ctx, VkCommandBuffer cmd, std::span<BlasJob> jobs, const BuildFlags& flags, std::string_view name, ScratchArena& scratch,
-                    uint32_t* groupsOut = nullptr, VkDeviceSize* scratchOut = nullptr);
+                    uint32_t* groupsOut = nullptr, VkDeviceSize* scratchOut = nullptr, AsStoragePool* pool = nullptr);
 
 // Records a TLAS build over `instanceCount` VkAccelerationStructureInstanceKHR (kInstanceBytes each, 16-byte-aligned address) at `instances`.
 bool recordTlasBuild(const VulkanContext& ctx, VkCommandBuffer cmd, VkDeviceAddress instances, uint32_t instanceCount, const BuildFlags& flags,

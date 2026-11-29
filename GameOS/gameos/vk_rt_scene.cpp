@@ -164,6 +164,7 @@ struct Mover {
 class State final : public IslandState {
 public:
     ScratchArena scratch;
+    AsStoragePool propPool;                         // storage of the static prop BLASes (shared pool buffers, not one buffer each)
     VkCommandBuffer frameCmd = VK_NULL_HANDLE;
     bool frameWork = false;
     uint64_t queuedVbo = 0;
@@ -259,7 +260,7 @@ const char* g_failStage = "none";   // the last scene-build failure point, print
 std::string g_failWhy;   // the failed check and its values (takeLastRecordFailure), printed after the stage
 
 bool buildStatic(VulkanContext& ctx, State& s, const std::vector<std::vector<TriangleGeometry>>& geos, std::string_view name, std::vector<AccelStructure>& out,
-                 BuildStats& st) {
+                 BuildStats& st, AsStoragePool* pool = nullptr) {
     out.clear();
     out.resize(geos.size());
     if (std::all_of(geos.begin(), geos.end(), [](const std::vector<TriangleGeometry>& g) { return g.empty(); })) return true;
@@ -274,7 +275,7 @@ bool buildStatic(VulkanContext& ctx, State& s, const std::vector<std::vector<Tri
         // One build call per scratch group, each BLAS on its own scratch sub-range (scratchBatchPlan), instead of one call and one barrier per BLAS.
         uint32_t calls = 0;
         VkDeviceSize span = 0;
-        if (!recordBlasJobs(ctx, cmd, jobs, BuildFlags{}, name, s.scratch, &calls, &span)) {
+        if (!recordBlasJobs(ctx, cmd, jobs, BuildFlags{}, name, s.scratch, &calls, &span, pool)) {
             g_failStage = "blas_record";
             ok = false;
             return;
@@ -439,13 +440,27 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
 
 void logPublish(const State& s, std::string_view why, const BuildStats& st, double ms) {
     uint64_t blasBytes = 0;
-    uint32_t types = 0;
-    for (const AccelStructure& a : s.terrainBlas) blasBytes += a ? a.size() : 0;
+    uint32_t types = 0, blasCount = 0, blasBuffers = 0;
+    uint64_t allocBytes = 0, separateBytes = 0;   // allocBytes: AS storage actually allocated; separateBytes: what one buffer per structure would take
+    for (const AccelStructure& a : s.terrainBlas)
+        if (a) {
+            blasBytes += a.size();
+            ++blasCount, ++blasBuffers;
+            allocBytes += asStorageBytes(a.size());
+            separateBytes += asStorageBytes(a.size());
+        }
     for (const AccelStructure& a : s.propBlas)
         if (a) {
             blasBytes += a.size();
-            ++types;
+            ++types, ++blasCount;
+            separateBytes += asStorageBytes(a.size());
+            if (!a.pooled()) {
+                ++blasBuffers;
+                allocBytes += asStorageBytes(a.size());
+            }
         }
+    blasBuffers += s.propPool.poolCount();
+    allocBytes += s.propPool.poolBytes();
     // Byte ledger: every resident RT byte by kind. instance_bytes is the TLAS build input (64 per instance, uploaded per build, retired after it).
     // material_bytes: the material table + the uv-index buffer (resident with the TLAS).
     const uint64_t tlasBytes = s.tlas ? s.tlas.size() : 0, instanceBytes = static_cast<uint64_t>(s.tlasInstances) * kInstanceBytes;
@@ -454,10 +469,12 @@ void logPublish(const State& s, std::string_view why, const BuildStats& st, doub
     for (const MaterialRow& r : s.propRows) cutouts += (r.flags & kMatCutout) ? 1u : 0u;
     MC2_EVENT(Vk, "VK_RT_SCENE", 1, "publish why={} tlas_instances={} terrain_tiles={} props={} prop_types={} dropped={} blas_bytes={} built_bytes={} "
          "tlas_bytes={} scratch_bytes={} instance_bytes={} material_bytes={} material_rows={} cutout_rows={} total_bytes={} blas_build_calls={} "
+         "blas_count={} blas_buffers={} blas_alloc_bytes={} blas_separate_bytes={} prop_pools={} prop_pool_bytes={} prop_pool_used={} "
          "batch_scratch_bytes={} build_ms={:.1f} sun_props={} dead_skipped={} dead_sway={} dead_untextured={} dead_norow={} cutout_tris_opaque={} cutout_tris_dropped={} cutout_tris_mixed={}",
          why, s.tlasInstances, s.terrainBlas.size(), s.tlasProps, types, s.dropped, blasBytes, st.builtBytes, tlasBytes,
          s.scratch.capacity(), instanceBytes, s.materialBytes, 1 + s.propRows.size() + s.terrainBlas.size(), cutouts,
-         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, st.scratchSpan, ms, sunProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
+         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, blasCount, blasBuffers, allocBytes, separateBytes,
+         s.propPool.poolCount(), s.propPool.poolBytes(), s.propPool.usedBytes(), st.scratchSpan, ms, sunProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
 }
 
 bool terrainOccluder(const State& s, uint32_t id, uint32_t prim, float x, float y, float z);
@@ -1350,7 +1367,7 @@ static void updatePropsNow(uint64_t propVbo) {
                     g.opaque = pg.opaque;
                     geos[i].push_back(g);
                 }
-            ok = buildStatic(*ctx, s, geos, "rt_scene.prop", built, st);
+            ok = buildStatic(*ctx, s, geos, "rt_scene.prop", built, st, &s.propPool);
         }
     }
     if (ib) ctx->retire(std::move(ib));
@@ -1458,6 +1475,7 @@ void invalidateProps() {
     s.staticInst.clear();
     s.pendingInst.clear();
     retireEach(ctx, s.propBlas);
+    s.propPool.retireAll(ctx);   // every structure above holds its own reference to a pool buffer, so a pool outlives the GPU's use of its last structure
     s.propTried.clear();
     s.instances.clear();
     s.objectIds.clear();
