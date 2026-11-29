@@ -3934,7 +3934,7 @@ def pack_target(src_root, target, hashes):
     scratch = Path(os.environ.get("MC2_LANE_SCRATCH") or tempfile.gettempdir()) / f"deploy-packs-{os.getpid()}"
     try:
         jobs = max(1, min(kit_payload_jobs(), 8))
-        pa.build(target, scratch, jobs)
+        pa.build(target, scratch, jobs, None, PAK_CACHE_ROOT / "pack-convert")  # unchanged stock FST key / loose inputs reuse the converted packs
         if pa.verify(target, scratch) != 0:
             return "FAIL pack round trip mismatch (target left loose)"
         manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))

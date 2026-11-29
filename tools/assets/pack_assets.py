@@ -12,7 +12,7 @@ Needs Python 3.14 (compression.zstd, zipfile Zstandard) and numpy + PIL. Determi
 import sys
 if sys.version_info < (3, 14):
     sys.exit("pack_assets: Python 3.14 or newer is required (ZIP Zstandard)")
-import argparse, hashlib, json, os, struct, zipfile
+import argparse, hashlib, json, os, shutil, struct, zipfile
 from collections import Counter
 from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
@@ -443,11 +443,44 @@ def stock_twin(z, idx, key):
                 return None
     return None
 
-def build(root, out_root, jobs=4, srcindex=None):
+def converter_fingerprint():
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+
+def loose_cache_key(root, units, srcindex):
+    """Everything the loose packs are made from: each unit member's bytes, the earlier pack a re-pack keeps, the converter and the source index."""
+    h = hashlib.sha256(converter_fingerprint().encode())
+    h.update(str(srcindex).encode() + (b'|' + Path(srcindex).read_bytes() if srcindex and Path(srcindex).is_file() else b''))
+    for (name, pakrel), files in sorted(units.items()):
+        h.update(f'\n{name}|{pakrel}'.encode())
+        for rel, key in sorted(files):
+            h.update(f'\n{rel}|{key}|{sha256_file(root / rel)}'.encode())
+        old = root / pakrel   # only what an earlier pack holds beyond the loose files matters: the rest is rebuilt from them
+        if old.is_file():
+            mine = {k.lower() for _r, k in files}
+            with zipfile.ZipFile(old) as oz:
+                for i in sorted(oz.infolist(), key=lambda i: i.filename):
+                    base = i.filename.lower()[:-5] if i.filename.lower().endswith('.ktx2') else i.filename.lower()
+                    if i.filename.lower() not in mine and base not in mine:
+                        h.update(f'|old|{i.filename}|{i.CRC}|{i.file_size}'.encode())
+    return h.hexdigest()[:32]
+
+def build(root, out_root, jobs=4, srcindex=None, cache=None):
+    """cache: a directory that keeps the converted loose packs (keyed by their inputs) and the converted stock pak (keyed by its FST
+    manifest), so a deploy whose inputs did not change reuses them instead of re-converting."""
     root, out_root = Path(root), Path(out_root)
+    cache = Path(cache) if cache else None
     idx = load_srcindex(srcindex)
     units = pack_units(root)
     manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {}}
+    loose_dir = cache / 'loose' / loose_cache_key(root, units, srcindex) if cache else None
+    if loose_dir and (loose_dir / 'part.json').is_file():
+        manifest = json.loads((loose_dir / 'part.json').read_text(encoding='utf-8'))
+        for pakrel in manifest['units']:
+            (out_root / pakrel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(loose_dir / pakrel, out_root / pakrel)
+        print(f'loose packs reused from cache {loose_dir.name}', flush=True)
+        build_stock(root, out_root, manifest, jobs, cache)
+        return _finish(out_root, manifest)
     stage = out_root / '_stage'
     work, meta = [], []
     stock_pak = root / 'paks' / 'stock.mc2pak'
@@ -539,14 +572,21 @@ def build(root, out_root, jobs=4, srcindex=None):
         pack_zip(pk, members, name)
         manifest['units'][pakrel] = {'sha256': sha256_file(pk), 'bytes': pk.stat().st_size, 'files': len(members)}
         print(f'packed {pakrel}: {len(members)} files, {pk.stat().st_size >> 20} MB', flush=True)
-    build_stock(root, out_root, manifest, jobs)
+    if loose_dir:
+        for pakrel in manifest['units']:
+            (loose_dir / pakrel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(out_root / pakrel, loose_dir / pakrel)
+        (loose_dir / 'part.json').write_text(json.dumps(manifest), encoding='utf-8')   # written last: a half-written entry is a miss
+    build_stock(root, out_root, manifest, jobs, cache)
+    shutil.rmtree(stage, ignore_errors=True)
+    _finish(out_root, manifest)
+
+def _finish(out_root, manifest):
     manifest['remove'] = dict(sorted(manifest['remove'].items()))
     (out_root / 'pack-manifest.json').write_text(json.dumps(manifest, indent=0))
-    import shutil
-    shutil.rmtree(stage, ignore_errors=True)
     print(f"converted {len(manifest['converted'])}, lossy-only {len(manifest['lossy_only'])}, skipped {len(manifest['skipped'])}, dropped {len(manifest['dropped'])}")
 
-def build_stock(root, out_root, manifest, jobs):
+def build_stock(root, out_root, manifest, jobs, cache=None):
     """paks/stock.mc2pak mirrors the FST archives (its manifest hash-binds it to them). Rebuild it with each TGA / PNG / JPG member
     replaced by its lossless '<name>.tga.ktx2'; every other member, its source comment and the manifest stay byte-for-byte."""
     src = root / 'paks' / 'stock.mc2pak'
@@ -557,6 +597,19 @@ def build_stock(root, out_root, manifest, jobs):
         man_bytes = z.read('mc2pak.json')
         # The source pack's alias rows (duplicate FST members) are names the engine serves: they survive the rebuild.
         src_aliases = z.read('mc2pak.aliases').decode().splitlines() if 'mc2pak.aliases' in z.namelist() else []
+        hit = None
+        if cache:   # the stock pak's manifest hash-binds it to the FST set: unchanged key = unchanged source pak
+            hit = cache / 'stock' / hashlib.sha256(converter_fingerprint().encode() + man_bytes).hexdigest()[:32]
+            if (hit / 'part.json').is_file():
+                part = json.loads((hit / 'part.json').read_text(encoding='utf-8'))
+                out = out_root / 'paks' / 'stock.mc2pak'
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(hit / 'stock.mc2pak', out)
+                manifest['converted'].update(part['converted'])
+                manifest['skipped'] += part['skipped']
+                manifest['units']['paks/stock.mc2pak'] = {'sha256': sha256_file(out), 'bytes': out.stat().st_size, 'files': part['files']}
+                print(f'packed paks/stock.mc2pak reused from cache {hit.name}', flush=True)
+                return
         for i in z.infolist():
             if i.filename.startswith('mc2pak.'):
                 continue
@@ -584,6 +637,12 @@ def build_stock(root, out_root, manifest, jobs):
     pack_zip(out, members, 'stock', man_bytes, carried_stock_aliases(src_aliases, {k.lower() for k, _s, _c in members}))
     manifest['units']['paks/stock.mc2pak'] = {'sha256': sha256_file(out), 'bytes': out.stat().st_size, 'files': len(members)}
     print(f'packed paks/stock.mc2pak: {len(members)} files, {out.stat().st_size >> 20} MB', flush=True)
+    if hit:
+        hit.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, hit / 'stock.mc2pak')
+        part = {'files': len(members), 'skipped': [e for e in manifest['skipped'] if str(e['path']).startswith('stock.mc2pak:')],
+                'converted': {k: v for k, v in manifest['converted'].items() if k.startswith('stock.mc2pak:')}}
+        (hit / 'part.json').write_text(json.dumps(part), encoding='utf-8')
 
 def carried_stock_aliases(lines, stored):
     """Source alias rows for the rebuilt stock pack; a row whose target became '<target>.ktx2' follows it under '<name>.ktx2'."""
