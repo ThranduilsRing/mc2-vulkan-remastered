@@ -884,6 +884,8 @@ void MissionBriefingScreen::drawBriefingTabs()
 		tabs[n++] = { 1, "STORY" };
 	if ( briefingTabs.hasTactical() )
 		tabs[n++] = { 2, "TACTICAL INFO" };
+	// The page's own list header ("M...") starts just left of the strip: black it out so no fragment peeks past the first tab.
+	GuiRuntime::DrawUiRect( lx - 10.f * scale, y, 10.f * scale, tabH, 0xff000000, true );
 	const float tabW = ( lw - gap * ( n - 1 ) ) / n;
 	for ( int i = 0; i < n; i++ )
 	{
