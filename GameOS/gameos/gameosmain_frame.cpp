@@ -24,7 +24,10 @@ void frameThrottleLogicEvents() {
         if (hangFrame > 0 && !hangDone && g_mc2FrameCounter.load(std::memory_order_relaxed) >= hangFrame) {
             hangDone = true;
             graphics::main_phase("test_hang");
+            mc2::fmt::print_out("[TEST_HANG] main sleeps 6000 ms at frame {}\n", g_mc2FrameCounter.load(std::memory_order_relaxed));
+            fflush(stdout);
             std::this_thread::sleep_for(std::chrono::seconds(6));
+            mc2::fmt::print_out("[TEST_HANG] main resumed\n");
         }
         // Throttle when the window is actually invisible (minimized / hidden),
         // NOT merely when it lacks keyboard focus. Plain focus loss happens

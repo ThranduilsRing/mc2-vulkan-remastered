@@ -328,21 +328,25 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
     const uint64_t pf = GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)) ? pmc.PageFaultCount : 0;
     const Uint64 now = SDL_GetTicks64();
     const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
-    if (!mc2_diag::enabled() || (edge == mc2::hung::Edge::None && !hw.lateRow())) return;
+    if (edge == mc2::hung::Edge::None && !hw.lateRow()) return;
+    const bool trace = mc2_diag::enabled();   // stdout gets the same row (harness logs; the trace may be off)
     const Uint64 stamp = s_lastWindowPumpMs.load(std::memory_order_relaxed), real = s_lastRealPumpMs.load(std::memory_order_relaxed);
     const char* phase = s_mainPhase.load(std::memory_order_relaxed);
     char data[256];
     if (edge != mc2::hung::Edge::None) {
         mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"ms\":{},\"hung_ms\":{},\"phase\":\"{}\",\"stamp_gap_ms\":{},\"real_pump_gap_ms\":{},\"pf_delta\":{},\"watchdog_late_ms\":{}}}",
             edge == mc2::hung::Edge::Begin ? "begin" : "end", now, hw.hungMs, phase, stamp ? now - stamp : 0, real ? now - real : 0, hw.pfDelta, hw.lateMs);
-        mc2_diag::writeEvent("HUNG", 1, frame, data);
+        mc2::fmt::print_out("[HUNG v1] frame={} {}\n", frame, data);
+        if (trace) mc2_diag::writeEvent("HUNG", 1, frame, data);
     }
     if (hw.lateRow()) {
         mc2::fmt::to_buf(data, "{{\"event\":\"watchdog_late\",\"watchdog_late_ms\":{},\"phase\":\"{}\",\"real_pump_gap_ms\":{}}}",
             hw.lateMs, phase, real ? now - real : 0);
-        mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
+        mc2::fmt::print_out("[MAIN_STALL] frame={} {}\n", frame, data);
+        if (trace) mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
     }
-    mc2_diag::flush();
+    fflush(stdout);
+    if (trace) mc2_diag::flush();
 #else
     (void)hw; (void)frame;
 #endif
@@ -370,10 +374,13 @@ static void start_main_stall_watchdog()
             }
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
-            if (edge == mc2::loadpump::StallEdge::None || !mc2_diag::enabled()) continue;
+            if (edge == mc2::loadpump::StallEdge::None) continue;
             char data[160];
             mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{},\"phase\":\"{}\"}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end",
                              watch.gap, s_mainPhase.load(std::memory_order_relaxed));
+            mc2::fmt::print_out("[MAIN_STALL] frame={} {}\n", frame, data);
+            fflush(stdout);
+            if (!mc2_diag::enabled()) continue;
             mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
             mc2_diag::flush();
         }
