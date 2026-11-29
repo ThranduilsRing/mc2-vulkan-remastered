@@ -10,6 +10,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 
 #include"optionsarea.h"
 #include "Gates/gate.h"
+#include "Gates/gate_cold.h"   // str<>()
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include"prefs.h"
@@ -896,7 +897,7 @@ void OptionsGraphics::begin()
 	helpTextArrayID = 1;
 	reset(prefs);
 	legacyHidden = false;
-	advancedPage = false;
+	advancedPage = mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options_advanced";   // front-end screenshot of the ADVANCED page
 }
 void OptionsGraphics::end()
 {

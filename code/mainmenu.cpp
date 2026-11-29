@@ -745,7 +745,7 @@ void MainMenu::update()
 	bLoadShown = bLoad && endAnim.isDone();
 	if ( !introMovie && !bLoad && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadgame" )
 		handleMessage( 0, MM_MSG_LOAD );
-	if ( !introMovie && !bOptions && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "options" )
+	if ( !introMovie && !bOptions && mc2::gate::str<"MC2_BOOT_TO_SCREEN">().starts_with( "options" ) )
 		handleMessage( 0, MM_MSG_OPTIONS );
 	if ( endAnim.isDone() )
 	{
