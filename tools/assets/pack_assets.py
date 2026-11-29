@@ -346,6 +346,7 @@ def pack_zip(out, members, unit, manifest_json=None):
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
     name = unit.lower().replace('/', '_')
+    own_manifest = manifest_json is not None   # the stock pack mirrors the FSTs one to one: no aliases there
     if manifest_json is None:
         manifest_json = json.dumps({'format': 1, 'sources': [{'name': name, 'size': 0, 'toc_hash': '0' * 16, 'entries': len(members)}]},
                                    separators=(',', ':')).encode()
@@ -359,7 +360,7 @@ def pack_zip(out, members, unit, manifest_json=None):
         for key, src, comment in members:
             data = src if isinstance(src, bytes) else Path(src).read_bytes()
             digest = hashlib.sha256(data).digest()
-            if data and manifest_json is None and digest in by_hash:   # identical bytes (the 512 / 1024 tree tiers): one stored copy, the name rides mc2pak.aliases
+            if data and not own_manifest and digest in by_hash:   # identical bytes (the 512 / 1024 tree tiers): one stored copy, the name rides mc2pak.aliases
                 aliases.append(f"{key}\t{by_hash[digest]}\t{(comment or name.encode()).decode()}\n")
                 continue
             by_hash[digest] = key
@@ -637,7 +638,7 @@ def legacy_roundtrip(ktx2, source_path, ref_rgba):
     if src.suffix.lower() != '.tga':
         return True
     head = src.read_bytes()[:18]
-    if head[:4] == PNG_MAGIC:
+    if head[:4] == PNG_MAGIC[:4]:
         return True   # a PNG named .tga: rebuilt as a PNG
     bpp, desc = head[16], head[17]
     rows = a if desc & 0x20 else a[::-1]
