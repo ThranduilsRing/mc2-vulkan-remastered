@@ -5,6 +5,7 @@
 #include <string_view>
 #include <functional>
 #include <algorithm>
+#include <atomic>
 
 // SMOKE-NO-CURSOR-STEAL-1: true when this process must NOT touch the OS cursor
 // (no SDL_WarpMouseInWindow, no window mouse-grab, no Win32 ClipCursor).
@@ -106,6 +107,15 @@ struct LoadingPumpStats {
         }
         lastPump = now;
     }
+};
+// Loads that keep the frame counter still on purpose (a mission load, a quick load in a running mission): while one is open the hang
+// dump is held off. Header-only so the editor shell, which replaces gos_render.cpp, links.
+inline std::atomic<int> g_openLoads{0};
+struct HangLoadScope {
+    HangLoadScope() { g_openLoads.fetch_add(1, std::memory_order_relaxed); }
+    ~HangLoadScope() { g_openLoads.fetch_sub(1, std::memory_order_relaxed); }
+    HangLoadScope(const HangLoadScope&) = delete;
+    HangLoadScope& operator=(const HangLoadScope&) = delete;
 };
 void begin_loading_events();
 void loading_events_phase(std::string_view phase);

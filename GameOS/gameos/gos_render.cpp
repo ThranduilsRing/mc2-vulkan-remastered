@@ -247,6 +247,7 @@ std::string_view loading_phase() { return s_loadPumps.phase; }
 
 void begin_loading_events()
 {
+    g_openLoads.fetch_add(1, std::memory_order_relaxed);
     s_loadPumps.begin(SDL_GetTicks64());
 }
 
@@ -256,6 +257,7 @@ void loading_events_phase(std::string_view phase) {
 
 void end_loading_events()
 {
+    if (g_openLoads.load(std::memory_order_relaxed) > 0) g_openLoads.fetch_sub(1, std::memory_order_relaxed);
     pump_loading_events();
     mc2::fmt::print_out("[LOAD_PUMP] max_gap_ms={} phase={}\n", s_loadPumps.maxGap,
         s_loadPumps.maxPhase.empty() ? "no_window" : s_loadPumps.maxPhase);
@@ -379,7 +381,8 @@ static void start_main_stall_watchdog()
             sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-            if (hang.step(SDL_GetTicks64(), frame, s_lastLoadPumpMs.load(std::memory_order_relaxed)))
+            const Uint64 loadMs = g_openLoads.load(std::memory_order_relaxed) > 0 ? SDL_GetTicks64() : s_lastLoadPumpMs.load(std::memory_order_relaxed);
+            if (hang.step(SDL_GetTicks64(), frame, loadMs))
                 crashbundle_hang_dump("frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
