@@ -75,3 +75,19 @@ TEST_CASE("hang dump: a pumped wait on a never-finishing worker trips the predic
     loading.step(0, 7, 0);
     for (std::uint64_t now = 500; now <= 30000; now += 500) CHECK_FALSE(loading.step(now, 7, now - 1000));
 }
+
+TEST_CASE("hang dump: an open quick-load scope holds the dump off for at most 60 s") {
+    mc2::hung::LoadHold hold;
+    mc2::hung::HangClock clock{0, 0};
+    clock.step(0, 7, 0);
+    bool dumped = false;
+    std::uint64_t at = 0;
+    for (std::uint64_t now = 500; now <= 70000 && !dumped; now += 500) {
+        dumped = clock.step(now, 7, hold.stamp(now, true, 0));   // the scope never closes, no load checkpoint
+        at = now;
+    }
+    CHECK(dumped);
+    CHECK(at >= 500 + mc2::hung::LoadHold::kCapMs);
+    CHECK(hold.stamp(80000, false, 1234) == 1234);   // closed: the last checkpoint
+    CHECK(hold.stamp(80500, true, 1234) == 80500);   // a new scope gets a fresh cap
+}

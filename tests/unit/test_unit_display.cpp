@@ -432,3 +432,10 @@ TEST_CASE("unit display: a NameID cell is a slot only when the whole cell is one
 }
 
 }
+
+TEST_CASE("unit display: spaced splits a run-in capital suffix only") {
+    using mc2::names::spaced;
+    CHECK(spaced("UrbanMech") == "UrbanMech");
+    CHECK(spaced("MarauderIIC") == "Marauder IIC");
+    CHECK(spaced("ERPPC") == "ERPPC");
+}

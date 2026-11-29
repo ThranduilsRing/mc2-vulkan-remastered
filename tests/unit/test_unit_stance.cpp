@@ -35,3 +35,18 @@ TEST_CASE("unit stance: save round trip; empty table saves nothing; bad entries 
     CHECK_FALSE(restoreSection(bad, copy));
     CHECK(copy == untouched);
 }
+
+TEST_CASE("unit stance: only the home team outside coop carries a stance; a mission start clears every slot") {
+    clearAll();
+    set(7, UnitStance::Defensive);
+    CHECK(getFor(7, true, false) == UnitStance::Defensive);
+    CHECK(getFor(7, false, false) == UnitStance::Default);   // an enemy reusing the slot fights as issued
+    CHECK(getFor(7, true, true) == UnitStance::Default);     // coop: the order is the same on every peer
+    const auto order = apply(getFor(7, false, false), {kRangeShort, true});
+    CHECK(order.pursue);
+    CHECK(order.range == kRangeShort);
+    clearAll();
+    CHECK(get(7) == UnitStance::Default);
+    CHECK(apply(UnitStance::Aggressive, {kRangeRamming, false}).range == kRangeRamming);   // a ramming / longest order keeps its range
+    CHECK(apply(UnitStance::Aggressive, {kRangeLongest, false}).range == kRangeLongest);
+}
