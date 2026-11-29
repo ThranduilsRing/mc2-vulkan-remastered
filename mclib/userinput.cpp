@@ -50,7 +50,9 @@
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "../RenderCore/KtxLoader.h"
+#include "Gates/render_options.h"
 #include <algorithm>
+#include <cmath>
 
 //---------------------------------------------------------------------------
 UserInput *userInput = nullptr;
@@ -144,7 +146,19 @@ void MouseCursorData::initCursors (mc2::czstring cursorFileName)
 	}
 
 	cursorFile.close();
-	nativeCursors.create(std::span<const unsigned long>(numFrames, numCursors), [this](size_t shape, size_t frame) -> SDL_Cursor* {
+	buildNative(mc2::cursorScaleFactor(mc2::options::current().cursorSize));
+}
+
+//---------------------------------------------------------------------------
+// The OS cursors at the player's CursorSize: nearest-scaled pixels, hotspot scaled with them.
+void MouseCursorData::buildNative (float scale)
+{
+	graphics::set_native_cursor(nullptr, false);
+	for (const auto& shape : nativeCursors.shapes)
+		for (SDL_Cursor* cursor : shape) if (cursor) SDL_FreeCursor(cursor);
+	nativeCursors.shapes.clear();
+	builtScale = scale;
+	nativeCursors.create(std::span<const unsigned long>(numFrames, numCursors), [this, scale](size_t shape, size_t frame) -> SDL_Cursor* {
 		const auto& info = cursorInfos[shape];
 		const auto image = mc2::textures::image(info.textureHandle);
 		if (!image || info.uWidth <= 0 || info.vHeight <= 0 || !info.textureWidth) return nullptr;
@@ -173,11 +187,17 @@ void MouseCursorData::initCursors (mc2::czstring cursorFileName)
 				std::copy_n(pixels->data() + src, 4, rgba.data() + dst);
 			}
 		mc2::keyCursorPixels(rgba);
-		SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(rgba.data(), static_cast<int>(info.uWidth),
-			static_cast<int>(info.vHeight), 32, static_cast<int>(info.uWidth * 4), SDL_PIXELFORMAT_RGBA32);
+		int cw = static_cast<int>(info.uWidth), ch = static_cast<int>(info.vHeight);
+		int hx = mouseHS[shape][0], hy = mouseHS[shape][1];
+		if (scale != 1.0f) {
+			const int dw = static_cast<int>(std::lround(cw * scale)), dh = static_cast<int>(std::lround(ch * scale));
+			rgba = mc2::scaleCursorNearest(rgba, cw, ch, dw, dh);
+			cw = dw; ch = dh;
+			hx = static_cast<int>(std::lround(hx * scale)); hy = static_cast<int>(std::lround(hy * scale));
+		}
+		SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(rgba.data(), cw, ch, 32, cw * 4, SDL_PIXELFORMAT_RGBA32);
 		if (!surface) return nullptr;
-		SDL_Cursor* cursor = SDL_CreateColorCursor(surface, static_cast<unsigned char>(mouseHS[shape][0]),
-			static_cast<unsigned char>(mouseHS[shape][1]));
+		SDL_Cursor* cursor = SDL_CreateColorCursor(surface, hx, hy);
 		SDL_FreeSurface(surface);
 		if (mc2_diag::tagRequested("CURSOR")) {
 			if (!cursor) MC2_LOG(Ui, Warn, "[CURSOR] native creation failed shape={} frame={}: {}", shape, frame, SDL_GetError());
@@ -257,6 +277,15 @@ void UserInput::syncNativeCursor()
 //---------------------------------------------------------------------------
 void UserInput::update (void)
 {
+	if (cursors && cursors->numCursors)
+	{
+		const float want = mc2::cursorScaleFactor(mc2::options::current().cursorSize);
+		if (want != cursors->builtScale)
+		{
+			cursors->buildNative(want);
+			syncNativeCursor();
+		}
+	}
 	if (mc2UseAsyncMouse && !mc2MouseThreadStarted)
 		MouseTimerInit();
 		
@@ -617,8 +646,17 @@ void UserInput::setMouseScale (float scaleFactor)
 static gos_VERTEX* s_cursorCaptureQuad = nullptr;
 static unsigned long s_cursorCaptureTex = 0;
 static bool s_cursorCaptured = false;
-static void emitCursorSprite (StaticInfo& ci)
+static void emitCursorSprite (StaticInfo& ci, float rawX, float rawY, float scale)
 {
+	// Enlarge about the pointer (the hotspot), so the click point stays under the tip.
+	gos_VERTEX saved[4];
+	memcpy(saved, ci.location, sizeof(saved));
+	if (scale != 1.0f)
+		for (auto& v : ci.location)
+		{
+			v.x = rawX + (v.x - rawX) * scale;
+			v.y = rawY + (v.y - rawY) * scale;
+		}
 	if (s_cursorCaptureQuad)
 	{
 		memcpy(s_cursorCaptureQuad, ci.location, 4 * sizeof(gos_VERTEX));
@@ -627,6 +665,7 @@ static void emitCursorSprite (StaticInfo& ci)
 	}
 	else
 		ci.render();
+	memcpy(ci.location, saved, sizeof(saved));
 }
 bool UserInput::captureCursorQuad (gos_VERTEX quad[4], unsigned long& gosTex)
 {
@@ -680,6 +719,8 @@ void UserInput::render (void)						//Last thing rendered.  Draws Mouse.
 			// HUD-inverse transform belongs only on the click-reception side.
 			long mouseX = getRawMouseX();
 			long mouseY = getRawMouseY();
+			const float rawX = static_cast<float>(mouseX), rawY = static_cast<float>(mouseY);
+			const float cursorScale = mc2::cursorScaleFactor(mc2::options::current().cursorSize);
 			mouseX -= cursors->getMouseHSX( mouseState );
 			mouseY -= cursors->getMouseHSY( mouseState );
 	
@@ -703,7 +744,7 @@ void UserInput::render (void)						//Last thing rendered.  Draws Mouse.
 				float newV2 = newV + (cursors->cursorInfos[mouseState].height() + .1)/cursors->cursorInfos[mouseState].textureWidth;
 	
 				cursors->cursorInfos[mouseState].setNewUVs( newU, newV, newU2, newV2 );
-				emitCursorSprite( cursors->cursorInfos[mouseState] );
+				emitCursorSprite( cursors->cursorInfos[mouseState], rawX, rawY, cursorScale );
 				cursors->cursorInfos[mouseState].u = oldU;
 				cursors->cursorInfos[mouseState].v = oldV;
 
@@ -711,7 +752,7 @@ void UserInput::render (void)						//Last thing rendered.  Draws Mouse.
 
 			}
 			else
-				emitCursorSprite( cursors->cursorInfos[mouseState] );
+				emitCursorSprite( cursors->cursorInfos[mouseState], rawX, rawY, cursorScale );
 		}
 	}
 }	

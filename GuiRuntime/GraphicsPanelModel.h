@@ -42,6 +42,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "Camera view", "Starting camera distance for the next mission.", Ctl::Choice, "CameraView", nullptr, &RenderOptions::cameraView, nullptr, nullptr, 0, 3, {"Stock", "Closer", "Wide"}},
     {Section::Display, "HDR output", "Auto uses the display's HDR when it has it. Off forces standard output.", Ctl::Choice, "HdrOutput", nullptr, &RenderOptions::hdrOutput, nullptr, nullptr, 0, 2, {"Auto", "Off"}},
     {Section::Display, "HDR paper white", "Brightness of white UI and text on an HDR display, in nits.", Ctl::Slider, "HdrPaperWhiteNits", nullptr, nullptr, &RenderOptions::hdrPaperWhiteNits, nullptr, 0, 0, {}, 80.f, 500.f},
+    {Section::Display, "Cursor size", "Size of the mouse cursor. Applies at once.", Ctl::Choice, "CursorSize", nullptr, &RenderOptions::cursorSize, nullptr, nullptr, 0, 4, {"1x", "1.5x", "2x", "3x"}},
     {Section::Display, "Remastered buildings", "On uses the bundled remastered building art. Off keeps the classic art.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     // Quality
