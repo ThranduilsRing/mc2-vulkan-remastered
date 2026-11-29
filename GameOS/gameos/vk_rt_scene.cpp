@@ -473,8 +473,8 @@ void logPublish(const State& s, std::string_view why, const BuildStats& st, doub
          "batch_scratch_bytes={} build_ms={:.1f} sun_props={} dead_skipped={} dead_sway={} dead_untextured={} dead_norow={} cutout_tris_opaque={} cutout_tris_dropped={} cutout_tris_mixed={}",
          why, s.tlasInstances, s.terrainBlas.size(), s.tlasProps, types, s.dropped, blasBytes, st.builtBytes, tlasBytes,
          s.scratch.capacity(), instanceBytes, s.materialBytes, 1 + s.propRows.size() + s.terrainBlas.size(), cutouts,
-         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, blasCount, blasBuffers, allocBytes, separateBytes,
-         s.propPool.poolCount(), s.propPool.poolBytes(), s.propPool.usedBytes(), st.buildCalls, st.scratchSpan, ms, sunProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
+         blasBytes + tlasBytes + s.scratch.capacity() + instanceBytes + s.materialBytes, st.buildCalls, blasCount, blasBuffers, allocBytes, separateBytes,
+         s.propPool.poolCount(), s.propPool.poolBytes(), s.propPool.usedBytes(), st.scratchSpan, ms, sunProps, s.deadInstances, s.deadSway, s.deadUntextured, s.deadNoRow, s.cutoutTrisOpaque, s.cutoutTrisDropped, s.cutoutTrisMixed);
 }
 
 bool terrainOccluder(const State& s, uint32_t id, uint32_t prim, float x, float y, float z);
