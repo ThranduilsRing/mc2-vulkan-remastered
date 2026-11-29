@@ -86,7 +86,7 @@ std::string compatCoreWarning() {
 }
 constexpr std::size_t kBuiltins = 7;
 // "@purchase-vehicles" is a row of this list but not a mod: it shows and edits the stored GameRules::purchaseVehicles rule (options.cfg GameRulesPurchaseVehicles).
-bool modOn(const mc2::rules::GameRules& g, const std::string& id) { return id == "@purchase-vehicles" ? g.purchaseVehicles : mc2::mods::selected(g.mods, id); }
+bool modOn(const mc2::rules::GameRules& g, std::string_view id) { return id == "@purchase-vehicles" ? g.purchaseVehicles : mc2::mods::selected(g.mods, id); }
 std::string modId(std::size_t i) { return i < kBuiltins ? builtins[i].id : addons()[i - kBuiltins].id; }
 std::string modName(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].name;
