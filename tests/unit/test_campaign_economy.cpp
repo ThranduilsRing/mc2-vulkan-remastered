@@ -91,3 +91,26 @@ TEST_CASE("campaign economy: briefing tabs from the MCO blurbs") {
     CHECK(!only4.hasStory());
     CHECK(only4.hasTactical());
 }
+
+TEST_CASE("campaign economy: RP exchange ledger cannot mint C-Bills across abort/loss/retry") {
+    std::int64_t campaign = 5000, rp = 4000;
+    for (int attempt = 0; attempt < 3; ++attempt) {   // abort/loss/retry: the mission restores its RP, the ledger is discarded
+        RpLedger l;
+        CHECK(l.sell(rp) == 4000);
+        CHECK(l.effective(campaign) == 9000);
+        l.discard();
+        CHECK(campaign == 5000);
+    }
+    RpLedger l;                                       // buy then lose: nothing was charged
+    std::int64_t bought = 0;
+    CHECK(l.buy(campaign, bought) == 4 * bought);
+    CHECK(l.pending == -4 * bought);
+    l.discard();
+    CHECK(campaign == 5000);
+    RpLedger w;                                       // win: lands exactly once
+    w.sell(rp);
+    campaign += w.commit();
+    CHECK(campaign == 9000);
+    campaign += w.commit();
+    CHECK(campaign == 9000);
+}

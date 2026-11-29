@@ -328,8 +328,12 @@ LogisticsVariant& LogisticsVariant::operator=( const LogisticsVariant& src )
 {
 	if ( &src != this )
 	{
+		// Take the new reference before dropping the old one: the two may be the same chassis.
+		LogisticsChassis* const next = src.chassis;
+		if ( next )
+			next->refCount++;
 		releaseChassisRef();
-		chassis = src.chassis;
+		chassis = next;
 		availableToUser = src.availableToUser;
 		componentCount = src.componentCount;
 		layoutState = src.layoutState;
@@ -341,9 +345,7 @@ LogisticsVariant& LogisticsVariant::operator=( const LogisticsVariant& src )
 
 		variantName = src.variantName;
 		
-		ID = chassis ? (chassis->refCount << 16) | chassis->ID : -1;
-		if (chassis)
-			chassis->refCount++;
+		ID = chassis ? ((chassis->refCount - 1) << 16) | chassis->ID : -1;
 
 		bDesignerMech = 0;
 

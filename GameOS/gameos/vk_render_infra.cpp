@@ -87,6 +87,11 @@ int anisoLevel(SamplerClass cls) {
 }  // namespace
 void materialSampler(VkSamplerCreateInfo& info, SamplerClass cls) {
     bool provider; info.mipLodBias = effectiveMipBias(provider);
+    {   // a bias beyond the device limit is invalid usage: clamp to +/- maxSamplerLodBias
+        VkPhysicalDeviceProperties lim{};
+        vkGetPhysicalDeviceProperties(getOrCreateEngineVulkanContext().physicalDevice(), &lim);
+        info.mipLodBias = std::clamp(info.mipLodBias, -lim.limits.maxSamplerLodBias, lim.limits.maxSamplerLodBias);
+    }
     if (cls == SamplerClass::None) return;   // the owner sets its own filtering
     const int level = std::clamp(anisoLevel(cls), 0, 4);
     auto& ctx = getOrCreateEngineVulkanContext();

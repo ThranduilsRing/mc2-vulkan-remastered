@@ -147,6 +147,7 @@ public:
 	std::optional<long>	hirePilot( LogisticsPilot& pilot );   // the cost paid; nullopt when not affordable or not hirable
 	long				sellResourcePoints();       // all RP -> C-Bills; returns the C-Bills gained
 	long				buyResourcePoints();        // one chunk of C-Bills -> RP at the penalty rate; returns the RP gained
+	mc2::economy::RpLedger rpLedger;            // in-mission RP exchange, committed on a win and discarded otherwise
 	long				pendingSalaries = 0, pendingMaintenance = 0;   // deployed mission's fees, settled in setMissionCompleted
 	std::set<std::string> hiredPilots;
 
