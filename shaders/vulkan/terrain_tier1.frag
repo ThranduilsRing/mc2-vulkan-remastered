@@ -700,7 +700,10 @@ void main() {
             float dbgBeach = 0.0, dbgSwash = 0.0;   // TEMP-DIAG
             if (TS_shorelineOn == 2 && horizDist < 110.0 && aboveWater > -40.0) {
                 float lumR = clamp(dot(lit, vec3(0.299, 0.587, 0.114)) / max(dot(baseColor, vec3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
-                float mask = smoothstep(0.93, 0.975, nzc) * (cementHit ? 0.0 : 1.0) * (1.0 - F3pc) * (1.0 - materialSnow);
+                // Steep banks keep their own colour: a ledge whose mean rise from the waterline exceeds the beach slope is no beach.
+                float bankRise = max(aboveWater, 0.0) / max(horizDist, 1.0);
+                float mask = smoothstep(0.93, 0.975, nzc) * (1.0 - smoothstep(0.23, 0.39, bankRise))
+                           * (cementHit ? 0.0 : 1.0) * (1.0 - F3pc) * (1.0 - materialSnow);
                 float beach = (1.0 - smoothstep(35.0, 80.0, horizDist + fbm(v_worldPos.xy * 0.011, 2) * 30.0))
                             * (1.0 - smoothstep(4.0, 40.0, -aboveWater)) * mask;
                 lit = mix(lit, mix(vec3(0.97, 0.92, 0.79), vec3(0.74, 0.77, 0.80), beachNight) * lumR, beach * mix(0.8, 0.4, beachNight));

@@ -943,7 +943,9 @@ void main(void)
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
     }
     if (debugMode >= 8) {   // TEMP-DIAG metro-banks-water-1
-        vec3 d = debugMode == 8 ? vec3(foamMix, reflAmount, coastWeight)
+        vec3 d = debugMode == 11 ? vec3(isnan(shoreDepth) ? 1.0 : 0.0, isnan(fineCenter) ? 1.0 : 0.0, isnan(shoreGrad.x) ? 1.0 : 0.0)
+               : debugMode == 12 ? vec3(tent ? 1.0 : 0.0, hasField ? 1.0 : 0.0, clamp(-shoreDepth / 24.0, 0.0, 1.0))
+               : debugMode == 8 ? vec3(foamMix, reflAmount, coastWeight)
                : debugMode == 9 ? vec3(dbgGeoA, float(shorelineLook) * 0.5, clamp(shoreDistance / 100.0, 0.0, 1.0))
                                 : vec3(clamp(shoreDepth / 24.0, 0.0, 1.0), clamp(length(shoreGrad) * 5.0, 0.0, 1.0), clamp(shoreDistance / 200.0, 0.0, 1.0));
         FragColor = vec4(d, 1.0); GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
