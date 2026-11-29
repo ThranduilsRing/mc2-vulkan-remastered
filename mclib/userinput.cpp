@@ -188,7 +188,7 @@ void MouseCursorData::buildNative (float scale)
 			}
 		mc2::keyCursorPixels(rgba);
 		int cw = static_cast<int>(info.uWidth), ch = static_cast<int>(info.vHeight);
-		int hx = mouseHS[shape][0], hy = mouseHS[shape][1];
+		int hx = static_cast<unsigned char>(mouseHS[shape][0]), hy = static_cast<unsigned char>(mouseHS[shape][1]);
 		if (scale != 1.0f) {
 			const int dw = static_cast<int>(std::lround(cw * scale)), dh = static_cast<int>(std::lround(ch * scale));
 			rgba = mc2::scaleCursorNearest(rgba, cw, ch, dw, dh);

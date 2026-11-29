@@ -76,6 +76,18 @@ inline std::int64_t pilotSalary(float gunnery, float piloting) {
 }
 inline std::int64_t hireCost(std::int64_t salary) { return salary > 0 ? salary * 10 : 0; }   // a one-time fee, ten missions of pay
 
+// In-mission RP exchange, held out of the campaign balance until the mission is WON. Selling/buying RP moves this ledger and the RP
+// pool only; abort, loss and retry discard it (the mission restores its RP), so the exchange can never be repeated for money.
+struct RpLedger {
+    std::int64_t pending = 0;   // C-Bills gained (+) or spent (-) by the exchange this mission
+    std::int64_t effective(std::int64_t campaignCbills) const { return campaignCbills + pending; }
+    std::int64_t sell(std::int64_t rp) { const std::int64_t g = cbillsForRp(rp); pending += g; return g; }
+    // One buy press against the visible balance; returns the C-Bills spent, rpBought gets the RP.
+    std::int64_t buy(std::int64_t campaignCbills, std::int64_t& rpBought) { const std::int64_t s = buyChunk(effective(campaignCbills), rpBought); pending -= s; return s; }
+    std::int64_t commit() { const std::int64_t p = pending; pending = 0; return p; }   // win: fold into the campaign balance
+    void discard() { pending = 0; }                                                     // abort / loss / retry
+};
+
 // What the end of a mission settles: the balance after fees, what was charged, and what could not be paid.
 struct Settlement {
     std::int64_t salaries = 0, maintenance = 0, rpConverted = 0, rpCbills = 0;
