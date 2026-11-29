@@ -26,8 +26,8 @@ int restartIfRequested(int argc, char** argv);
 
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
 struct CampaignMenuEntry { std::string key, text; };
-// Campaigns that need a different mod layer (key = "<mod>::<fit>") and every mission pack's single missions ("<mod>::mission:<stem>").
-std::vector<CampaignMenuEntry> otherModCampaigns();
+std::vector<CampaignMenuEntry> otherModCampaigns();   // campaigns that need a different mod layer; key = "<mod>::<fit>"
+std::vector<CampaignMenuEntry> otherModMissions();    // Solo Missions of unmounted mission packs; key = "<mod>::mission:<stem>"
 inline constexpr std::string_view kStockNoModKey = "::campaign";   // stock campaign with no mod layer mounted
 inline bool isCrossModKey(std::string_view key) { return key.find("::") != std::string_view::npos; }
 // A campaign save's General block records the mounted layers as ActiveMod / ModDeps ("-" = none, an empty quoted string reads back as absent).

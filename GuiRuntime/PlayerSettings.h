@@ -282,15 +282,16 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
     }
     return result;
 }
-// Single-mission packs (campaign packs with playable missions but no campaign FIT): one entry per mission, mounted pack included.
+// Solo Missions screen: the missions of single-mission packs (campaign packs with playable missions but no campaign FIT)
+// that are not mounted; the mounted pack's missions are already in the screen's own list. Picking one relaunches into the pack.
 inline constexpr std::string_view kMissionKeyPrefix = "mission:";
-inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaigns>& mods,
+inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaigns>& mods, std::string_view activeMod,
                                                    const std::function<bool(std::string_view)>& hidden = {}) {
     std::vector<MenuCampaign> result;
     for (const auto& mod : mods) {
-        if (mod.kind != "campaign" || !mod.problem.empty() || (hidden && hidden(mod.id))) continue;
+        if (mod.kind != "campaign" || mod.id == activeMod || !mod.problem.empty() || (hidden && hidden(mod.id))) continue;
         for (const auto& mission : mod.missions)
-            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), "Single mission: " + mission + " [" + mod.id + "]"});
+            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), mission + " [" + mod.id + "]"});
     }
     return result;
 }

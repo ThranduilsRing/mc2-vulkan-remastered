@@ -61,7 +61,8 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, tagged wi
     fs::remove_all(root.parent_path());
 }
 
-TEST_CASE("campaign menu/a mission pack offers each playable mission, even while it is mounted") {
+// Trigger: code/mploadmap.cpp Solo Missions list, code/mainmenu.cpp solo relaunch.
+TEST_CASE("campaign menu/Solo Missions offers each playable mission of an unmounted mission pack") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_mission_menu_fixture" / "mods";
     fs::remove_all(root.parent_path());
@@ -70,14 +71,16 @@ TEST_CASE("campaign menu/a mission pack offers each playable mission, even while
     put(root / "keid" / "data" / "missions" / "notes.fit", "[Other]\n");
     campaignMod(root, "alpha", "Alpha Campaign");
     put(root / "alpha" / "data" / "missions" / "m1.fit", "[MissionSettings]\n");
-    const auto entries = modMissionEntries(scanModCampaigns(root));
-    REQUIRE(entries.size() == 1);
+    const auto entries = modMissionEntries(scanModCampaigns(root), "");
+    REQUIRE(entries.size() == 1);   // alpha has a campaign FIT, notes.fit is not a mission
     CHECK(entries[0].key == "keid::mission:urbie");
-    CHECK(entries[0].text == "Single mission: urbie [keid]");
+    CHECK(entries[0].text == "urbie [keid]");
+    CHECK(isCrossModKey(entries[0].key));
     std::string mod, fit;
     REQUIRE(splitCampaignKey(entries[0].key, mod, fit));
     CHECK((mod == "keid" && fit == "mission:urbie"));
-    CHECK(modMissionEntries(scanModCampaigns(root), [](std::string_view id) { return id == "keid"; }).empty());
+    CHECK(modMissionEntries(scanModCampaigns(root), "keid").empty());   // mounted: the screen's own list has them
+    CHECK(modMissionEntries(scanModCampaigns(root), "", [](std::string_view id) { return id == "keid"; }).empty());
     fs::remove_all(root.parent_path());
 }
 

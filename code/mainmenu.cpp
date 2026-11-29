@@ -944,7 +944,13 @@ void MainMenu::update()
 			if ( singleLoadDlg.getStatus() == YES )
 			{
 				const char* pName = singleLoadDlg.getMapFileName();
-				if (pName)
+				if ( pName && PlayerFrontEnd::isCrossModKey( pName ) )
+				{
+					// A mission of a pack that is not mounted: the choice is saved and the game relaunches into the pack, which starts it.
+					if ( !PlayerFrontEnd::relaunchForCampaign( pName ) )
+						showCampaignRefusal( bHostLeftDlg, "This mission needs another mod and the choice could not be saved." );
+				}
+				else if (pName)
 				{
 					LogisticsData::instance->setSingleMission( pName );
 					LogisticsData::instance->setRules( prefs.gameRules );	// solo remembers the last chosen rules

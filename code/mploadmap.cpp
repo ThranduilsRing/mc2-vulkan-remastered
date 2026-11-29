@@ -18,6 +18,8 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "mc2fmt.h"
 #include "vfs.h"
 #include "save_select.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include <memory>
 
 #ifndef GAMESOUND_H
 #include"gamesound.h"
@@ -170,6 +172,17 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 
 	if ( bSeedSingle )
 	{
+		// Missions of single-mission packs that are not mounted; picking one relaunches into its pack (mainmenu.cpp).
+		for ( const auto& other : PlayerFrontEnd::otherModMissions() )
+		{
+			auto pEntry = std::make_unique<aLocalizedListItem>();
+			*pEntry = templateItem;
+			pEntry->resize( mapList.width() - mapList.getScrollBarWidth() - 30, pEntry->height() );
+			pEntry->setHiddenText( other.key.c_str() );
+			pEntry->setText( other.text.c_str() );
+			pEntry->sizeToText();
+			mapList.AddItem( pEntry.release() );
+		}
 		seedFromCampaign();
 
 	}
