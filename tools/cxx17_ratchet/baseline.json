@@ -80,7 +80,7 @@
    "LG08": 0,
    "LG09": 0,
    "LG10": 2,
-   "LG11": 3,
+   "LG11": 2,
    "LG12a": 0,
    "LG12b": 0,
    "LG13": 0,
@@ -149,7 +149,7 @@
    "LG08": 3,
    "LG09": 3,
    "LG10": 23,
-   "LG11": 33,
+   "LG11": 34,
    "LG12a": 25,
    "LG12b": 37,
    "LG13": 0,
@@ -354,6 +354,7 @@
    "LG06": 1
   },
   "GameOS/gameos/engine_present_vk_internal.h": {},
+  "GameOS/gameos/focus_regain_meter.h": {},
   "GameOS/gameos/gameos.cpp": {
    "LG03": 5,
    "LG09": 1
@@ -665,6 +666,7 @@
   "GameOS/gameos/hitch_stats.h": {},
   "GameOS/gameos/hud_command_merge.h": {},
   "GameOS/gameos/hud_texture_mips.h": {},
+  "GameOS/gameos/hung_watch.h": {},
   "GameOS/gameos/ibl_sh_runtime.h": {},
   "GameOS/gameos/input_capture_policy.h": {},
   "GameOS/gameos/light_feed_sync.h": {},
@@ -1178,7 +1180,7 @@
   },
   "GuiRuntime/GuiWindowPolicy.h": {},
   "GuiRuntime/PlayerFrontEnd.cpp": {
-   "LG11": 2
+   "LG11": 1
   },
   "GuiRuntime/PlayerFrontEnd.h": {},
   "GuiRuntime/PlayerSettings.h": {
@@ -2063,7 +2065,7 @@
   "code/mploadmap.cpp": {
    "LG03": 3,
    "LG05": 1,
-   "LG11": 2,
+   "LG11": 3,
    "LG12b": 3
   },
   "code/mploadmap.h": {},
@@ -3517,7 +3519,7 @@
    "LG20": 1
   }
  },
- "head": "990f3ed69",
+ "head": "7bb3183ce",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
