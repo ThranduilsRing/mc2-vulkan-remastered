@@ -405,7 +405,8 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
     const bool silhouette = !found;
     if (!found) {
         const bool air = stem.find("copter") != std::string::npos || stem.find("vtol") != std::string::npos;
-        const bool foot = stem.find("trooper") != std::string::npos || stem.find("armor") != std::string::npos || stem.find("elemental") != std::string::npos;
+        const bool foot = stem.find("trooper") != std::string::npos || stem.find("battlearmor") != std::string::npos ||   // not "armored..." vehicles
+ stem.find("elemental") != std::string::npos;
         found = registry.find("hud/" + side + "/" + (air ? "mediumcopter" : foot ? "infantry" : "bushwacker"));
     }
     const auto& icon = found ? *found : resolve(key);
@@ -429,7 +430,8 @@ const Icon* pilotIcon(long index, std::string_view legacySheet) {
         // grid's eject-button cell: wrap onto the stock portraits instead.
         long stock = 0;
         while (namedPriority.contains(std::format("pilot/{:02}", stock + 1))) ++stock;
-        key = std::format("pilot/{:02}", index % (stock + 1));
+        const long first = namedPriority.contains("pilot/00") ? 0 : 1;   // never wrap onto a pilot/00 the sheet does not have
+        if (const long count = stock + 1 - first; count > 0) key = std::format("pilot/{:02}", first + index % count);
         icon = namedPriority.contains(key) ? registry.find(key) : nullptr;
     }
     if (!icon) return nullptr;
