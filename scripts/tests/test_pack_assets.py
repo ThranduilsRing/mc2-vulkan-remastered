@@ -90,3 +90,32 @@ def test_packed_install_declared_assets_are_owned_by_the_pack(tmp_path):
     asset_parity.owned_paths(tmp_path, {}, {"data/art/x.tga": "0" * 64})
     with pytest.raises(ValueError):
         asset_parity.owned_paths(tmp_path, {}, {"data/art/y.tga": "0" * 64})
+
+
+def _stock_inst(path):
+    path.mkdir(parents=True)
+    (path / "paks").mkdir()
+    (path / "data").mkdir()
+    buf = io.BytesIO()
+    PIL.fromarray(np.random.default_rng(7).integers(0, 255, (8, 8, 4), dtype=np.uint8), "RGBA").save(buf, "TGA")
+    with zipfile.ZipFile(path / "paks/stock.mc2pak", "w") as z:
+        z.writestr("mc2pak.json", b'{"format":1,"sources":[{"name":"a.fst"}]}')
+        z.writestr("data/s.tga", buf.getvalue())
+    (path / "data/l.tga").write_bytes(buf.getvalue())
+
+
+def test_pack_cache_reuses_unchanged_stock_and_loose_packs(tmp_path, capsys):
+    inst, cache = tmp_path / "inst", tmp_path / "cache"
+    _stock_inst(inst)
+    pa.build(inst, tmp_path / "o1", 1, None, cache)
+    first = capsys.readouterr().out
+    assert "reused" not in first
+    pa.build(inst, tmp_path / "o2", 1, None, cache)
+    second = capsys.readouterr().out
+    assert "loose packs reused" in second and "stock.mc2pak reused" in second
+    for rel in ("paks/loose.mc2pak", "paks/stock.mc2pak", "pack-manifest.json"):
+        assert (tmp_path / "o1" / rel).read_bytes() == (tmp_path / "o2" / rel).read_bytes()
+    (inst / "data/l.tga").write_bytes(b"x" * 0 + (inst / "data/l.tga").read_bytes() + b"\0")   # a changed loose input misses
+    pa.build(inst, tmp_path / "o3", 1, None, cache)
+    third = capsys.readouterr().out
+    assert "loose packs reused" not in third and "stock.mc2pak reused" in third
