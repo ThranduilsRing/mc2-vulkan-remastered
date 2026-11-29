@@ -124,6 +124,35 @@ inline bool purchasable(bool vehicle, bool purchaseVehicles) {
 inline long vehiclePrice(long ratedPrice, float tons, long perTon, long minimum) {
     return ratedPrice > 0 ? ratedPrice : std::max(minimum, static_cast<long>(tons * perTon));
 }
+// The unit-type category grid on the purchase screen (owner 11-28, after MC2X's Unit Purchasing sorting): one active category filters
+// both the storage and the available list. The classes follow the stock MC2 weight bands.
+enum class Category { All, Mechs, Vehicles, Light, Medium, Heavy, Assault };
+inline constexpr int kCategoryCount = 7;
+inline const char* categoryLabel(Category c) {
+    switch (c) {
+    case Category::All: return "ALL";
+    case Category::Mechs: return "MECHS";
+    case Category::Vehicles: return "VEHICLES";
+    case Category::Light: return "LIGHT";
+    case Category::Medium: return "MEDIUM";
+    case Category::Heavy: return "HEAVY";
+    case Category::Assault: return "ASSAULT";
+    }
+    return "";
+}
+inline bool matchesCategory(Category c, bool vehicle, float tons) {
+    switch (c) {
+    case Category::All: return true;
+    case Category::Mechs: return !vehicle;
+    case Category::Vehicles: return vehicle;
+    case Category::Light: return tons < 40.f;
+    case Category::Medium: return tons >= 40.f && tons < 60.f;
+    case Category::Heavy: return tons >= 60.f && tons < 80.f;
+    case Category::Assault: return tons >= 80.f;
+    }
+    return true;
+}
+
 struct Group {
     std::string source;
     std::vector<std::size_t> items;

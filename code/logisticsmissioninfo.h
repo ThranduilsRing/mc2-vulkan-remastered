@@ -19,6 +19,7 @@ LogisticsMissionInfo.h			: Interface for the LogisticsMissionInfo component.
 #include <memory>
 #include "game_rules.h"
 #include "economy_rules.h"
+#include "dropweight_rules.h"
 
 inline constexpr int MAX_PLAYER_NAME_LENGTH = 64;
 
@@ -80,8 +81,10 @@ class LogisticsMissionInfo
 		int					getCBills() const { return CBills; }
 		void				incrementCBills(int amount) { CBills += amount; }
 		void				decrementCBills(int amount) { CBills -= amount; }
-		int					getDropWeightPurchases() const { return dropWeightPurchases; }
-		void				addDropWeightPurchase() { ++dropWeightPurchases; }
+		// Bought drop weight applies to the current mission only (dropweight::Ledger reads empty in any other mission).
+		int					getDropWeightPurchases() const { return dropWeight.countFor( currentMissionName ); }
+		void				addDropWeightPurchase( long price ) { dropWeight.add( currentMissionName, price ); }
+		long				refundDropWeight() { return dropWeight.refund( currentMissionName ); }
 
 		const std::string& 	getCampaignName( ) const { return campaignName; }
 		const std::string&	getCampaignDisplayName() const { return campaignDisplayName; }
@@ -235,7 +238,7 @@ class LogisticsMissionInfo
 		long					CBills;
 		mc2::rules::GameRules	rules;
 		bool					rulesHaveAi = false;	// the loaded save recorded the AI mode
-		int						dropWeightPurchases = 0;	// bought +5 t steps; campaign-wide, saved only when > 0
+		dropweight::Ledger		dropWeight;	// bought +5 t steps for one mission; saved only when > 0
 
 		void					clear();
 		bool					bMultiplayer;

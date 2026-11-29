@@ -2999,6 +2999,43 @@ GuiButton {
 }
 
 GuiButton {
+    key = "game.mcl_mb_layout.button.refund_drop_weight_button"
+    pageKey = "game.mcl_mb_layout"
+    legacyComment = "refund this mission's drop weight (top right of the weight panel; message 63)"
+    role = "button"
+    layer = "control"
+    rect = "480,113,40,14"
+    legacyLocalRect = "480,113,40,14"
+    legacyRectSource = "xywh"
+    uiPackage = "default"
+    rectModel = "legacy_imgui.modern_rect_v1"
+    controlRect = "480,113,40,14"
+    hitRect = "480,113,40,14"
+    textRect = "480,113,40,14"
+    textRectMode = "explicit_legacy"
+    visibleText = "BUY\n+5 T"
+    font = "Agency Regular"
+    fontStyle = "Regular"
+    fontSize = 10
+    bold = false
+    italic = false
+    textAlign = "center"
+    textAnchor = "center"
+    wrapText = true
+    normalTextColorArgb = "0xffc8e100"
+    colorArgb = "0xffc8e100"
+    fillColorArgb = "0x00000000"
+    borderColorArgb = "0x00000000"
+    pressedTextColorArgb = "0xffffffff"
+    highlightTextColorArgb = "0xffffffff"
+    disabledTextColorArgb = "0xff5a6400"
+    legacyId = 63
+    legacyTextOutline = "TRUE"
+    legacyAnimateBmp = 0
+    legacyAnimateText = 0
+}
+
+GuiButton {
     key = "game.mcl_mb_layout.button.drop_weight_price_box"
     pageKey = "game.mcl_mb_layout"
     legacyComment = "drop weight price box (right of gauge; display only)"

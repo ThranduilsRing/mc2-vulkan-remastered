@@ -270,6 +270,28 @@ void MechPurchaseScreen::render( int xOffset, int yOffset )
 
 //-------------------------------------------------------------------------------------------------
 
+bool MechPurchaseScreen::matchesCategory( LogisticsMech* pMech ) const
+{
+	return mc2purchase::matchesCategory( purchaseCategory, pMech->getVariant()->getChassis()->isVehicle(), pMech->getMaxWeight() );
+}
+
+// The storage list: one row per variant held (outside the force groups), restricted to the active category.
+void MechPurchaseScreen::fillStorageList()
+{
+	inventoryListBox.removeAllItems(true);
+	for ( auto& mechElem : LogisticsData::instance->getInventory() )
+	{
+		if ( mechElem->getForceGroup() || !matchesCategory( mechElem ) )
+			continue;
+		bool bFound = false;
+		for ( int i = 0; i < inventoryListBox.GetItemCount(); i++ )
+			if ( (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech()->getVariant() == mechElem->getVariant() )
+				bFound = true;
+		if ( !bFound )
+			inventoryListBox.AddItem( new MechListBoxItem( mechElem, 1 ) );
+	}
+}
+
 void MechPurchaseScreen::begin()
 {
 
@@ -286,30 +308,10 @@ void MechPurchaseScreen::begin()
 
 
 	for (auto & mechElem : mechList)
-		{
-			if ( mechElem->getForceGroup() )
-				continue;
-		
+		if ( !mechElem->getForceGroup() )
 			prevInventory.push_back( *mechElem );
-			
-	
-			bool bFound = 0;
-
-			for ( int i = 0; i < inventoryListBox.GetItemCount(); i++ )
-			{
-				if ( (static_cast<MechListBoxItem*>(inventoryListBox.GetItem(i)))->getMech()->getVariant()
-					== mechElem->getVariant() )
-					bFound = true;
-			}
-
-			if ( !bFound )
-			{
-				MechListBoxItem* item = new MechListBoxItem( mechElem, 1 );
-				inventoryListBox.AddItem( item );	
-
-			}
-
-		}
+	purchaseCategory = mc2purchase::Category::All;
+	fillStorageList();
 
 	MechListBoxItem* item = static_cast<MechListBoxItem*>(inventoryListBox.GetItem( 0 ));
 	if ( item )
@@ -549,6 +551,8 @@ void MechPurchaseScreen::addMech( LogisticsMech* pMech )
 			}
 		}
 
+		if ( !matchesCategory( pMech ) )
+			return;
 		MechListBoxItem* pItem = new MechListBoxItem( pMech, 1 );
 		inventoryListBox.AddItem( pItem );
 }
@@ -621,6 +625,21 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 	{
 		// The font atlas already follows display DPI; scale only relative to the 1080p canvas.
 		ImGui::SetWindowFontScale(sy * .75f * 1080.f / ImGui::GetIO().DisplaySize.y);
+		// Unit-type category grid (4 per row); the active category is green.
+		for (int c = 0; c < mc2purchase::kCategoryCount; ++c)
+		{
+			const auto cat = static_cast<mc2purchase::Category>(c);
+			const bool active = cat == purchaseCategory;
+			if (c % 4) ImGui::SameLine();
+			if (active) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.18f, 0.55f, 0.12f, 1));
+			if (ImGui::Button(mc2purchase::categoryLabel(cat), ImVec2(50 * sx, 0)) && !active)
+			{
+				purchaseCategory = cat;
+				fillStorageList();
+				inventoryListBox.SelectItem(inventoryListBox.GetItemCount() ? 0 : -1);
+			}
+			if (active) ImGui::PopStyleColor();
+		}
 		// F6 source / Space open-close / F7 next mech / F8 buy: keyboard-only, no on-screen hint.
 		const auto* keys = input::getKeyboardInfo();
 		if (!purchaseGroups.empty()) {
@@ -654,12 +673,13 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 			if (group.open) for (const auto i : mc2purchase::validItems(group, purchaseMechs.size()))
 			{
 				auto* mech = purchaseMechs[i].get();
+				if (!matchesCategory(mech)) continue;
 				ImGui::PushID(static_cast<int>(i));
 				const bool buyable = LogisticsData::instance->canPurchaseMech(mech->getVariant()).has_value();
-				const std::string label = std::format("{}\n{:.0f} t   {} C-Bills", mech->getName(), mech->getMaxWeight(), mech->getCost());
 				// The row carries the chassis icon the legacy list drew; the label sits right of it.
 				const float iconH = ImGui::GetTextLineHeight() * 2.f, iconW = iconH * 0.85f;
 				const ImVec2 rowPos = ImGui::GetCursorScreenPos();
+				const std::string label = std::format("{}  {}\n{:.0f} t   {} C-Bills", mech->getChassisDisplayName(), mech->getName(), mech->getMaxWeight(), mech->getCost());
 				if (!buyable) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.5f, 1));
 				const bool picked = ImGui::Selectable("##row", purchaseSelection == mech, ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, iconH));
 				{

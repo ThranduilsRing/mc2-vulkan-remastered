@@ -157,6 +157,8 @@ public:
 	int					getDropWeightPurchases() const;
 	long				getDropWeightPrice() const;		// C-Bills for the next +5 t
 	bool				buyDropWeight();					// false when it cannot be afforded
+	bool				canRefundDropWeight() const;		// something bought AND the lance fits the base limit
+	long				refundDropWeight();					// undo this mission's purchases, refund in full; returns the C-Bills (0 = refused)
 
 	std::expected<void, long> loadMech( FitIniFile& file, int& count );
 
