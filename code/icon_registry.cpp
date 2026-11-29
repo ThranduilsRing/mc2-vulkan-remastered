@@ -401,14 +401,28 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
             found = registry.find(bay);
         if (!found) found = registry.find(legacyKey("data/art/mc2x_mechicons.tga", index));
     }
+    // No art for this chassis on this side: a class silhouette (as the front lookup does), never the missing-texture checkerboard.
+    if (!found) {
+        const bool air = stem.find("copter") != std::string::npos || stem.find("vtol") != std::string::npos;
+        const bool foot = stem.find("trooper") != std::string::npos || stem.find("armor") != std::string::npos || stem.find("elemental") != std::string::npos;
+        found = registry.find("hud/" + side + "/" + (air ? "mediumcopter" : foot ? "infantry" : "bushwacker"));
+    }
     const auto& icon = found ? *found : resolve(key);
     resampleIcon(icon, dest, stride, width, height);
 }
 
 const Icon* pilotIcon(long index, std::string_view legacySheet) {
     init();
-    const std::string key = std::format("pilot/{:02}", index);
+    std::string key = std::format("pilot/{:02}", index);
     const Icon* icon = namedPriority.contains(key) ? registry.find(key) : nullptr;
+    if (!icon && index >= 0 && !legacySheet.empty() && !modOwned(cachedSheetRank(legacySheet))) {
+        // MC2X rosters number portraits past the stock set and a pack without its own portrait grid would draw the stock
+        // grid's eject-button cell: wrap onto the stock portraits instead.
+        long stock = 0;
+        while (namedPriority.contains(std::format("pilot/{:02}", stock + 1))) ++stock;
+        key = std::format("pilot/{:02}", index % (stock + 1));
+        icon = namedPriority.contains(key) ? registry.find(key) : nullptr;
+    }
     if (!icon) return nullptr;
     // Lower VFS rank wins: a mod that replaces the old portrait grid keeps drawing through it.
     if (!legacySheet.empty() && namedPriority.at(key) > cachedSheetRank(legacySheet)) {
