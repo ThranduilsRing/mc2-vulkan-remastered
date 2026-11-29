@@ -1019,21 +1019,35 @@ def compat_core_payload(src_root, target):
         if "compat-core" in (json.loads((pack / "mod.json").read_text(encoding="utf-8")).get("dependencies") or []):
             log("[DEPLOY] compat-core skipped: source packs are already split")
             return []
+    if all((Path(target) / "mods" / m).exists() for m in ("compat-core", "mc2x-compat", "mco-compat")):
+        log("[DEPLOY] compat-core skipped: all three pack folders already in the target, left untouched")
+        return []
     out = Path(os.environ.get("MC2_LANE_SCRATCH") or (Path(src_root) / "build")) / "compat-core-build"
-    report = out / "compat-core" / "compat_core_report.json"
+    report =out / "compat-core" / "compat_core_report.json"
     if not report.is_file() or report.stat().st_mtime < tool.stat().st_mtime:
         out.mkdir(parents=True, exist_ok=True)
         log(f"[DEPLOY] building compat-core -> {out}")
         subprocess.run([sys.executable, str(tool), "build", "--mc2x", str(mc2x), "--mco", str(mco), "--stock", str(stock),
                         "--out", str(out)], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
-    items = []
+    return compat_core_items(out, target)
+
+
+def compat_core_items(out, target):
+    """Payload rows for the built compat-core packs. Mod installs in a target are the owner's: a pack whose mods/<pack> folder already
+    exists there (the full unsplit mc2x-compat/mco-compat, or an earlier compat-core) is never written, replaced or deleted; only
+    folders that are new in the target are added. The unsplit packs stay self-sufficient, so compat-core mounts fine beside them."""
+    items, shipped = [], []
     for mod in ("compat-core", "mc2x-compat", "mco-compat"):
+        if (Path(target) / "mods" / mod).exists():
+            log(f"[DEPLOY] compat-core: mods/{mod} already in the target, left untouched")
+            continue
+        shipped.append(mod)
         for dirpath, _dirs, files in os.walk(out / mod):
             for fn in sorted(files):
                 if fn == "compat_core_report.json": continue   # offline build report, not a runtime asset
                 sp = os.path.join(dirpath, fn)
                 items.append((sp, "mods/" + mod + "/" + os.path.relpath(sp, out / mod).replace(os.sep, "/"), "support"))
-    log(f"[DEPLOY] compat-core: {len(items)} files -> mods/compat-core, mc2x-compat, mco-compat")
+    log(f"[DEPLOY] compat-core: {len(items)} files -> {', '.join('mods/' + m for m in shipped) or 'nothing new'}")
     return items
 
 
