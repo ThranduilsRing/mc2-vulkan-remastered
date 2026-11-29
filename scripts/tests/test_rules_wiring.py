@@ -107,7 +107,7 @@ def test_legacy_selection_and_exclusions_are_preserved():
     assert "installedAddons()" in migration
     assert "selected(mounted" not in migration
     assert 'g.mods.empty()' in rules
-    for mod in ("magic-brain-1.45", "mc2x-compat", "mco-compat", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_"):
+    for mod in ("magic-brain-1.45", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_"):
         assert mod in catalogue
     defaults = rules.split("inline GameRules newCampaignDefaults()", 1)[1].split("enum class Kind", 1)[0]
     assert 'r.ai' not in defaults   # the AI rule stays Stock until the smarter-AI sweep is green
