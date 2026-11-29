@@ -92,9 +92,9 @@ std::span<const ActionSpec> actionSchema(bool creation)
 std::string objectivePayloadWire(const ObjectiveFieldSpec& field, const Scalar& value)
 {
     auto encoded = value;
-    // FIT assembles multiline text differently unless the opening line is empty.
+    // The game keeps every line break, so multiline text starts on the opening line.
     if (auto* text = std::get_if<std::string>(&encoded); text && text->find('\n') != text->npos) {
-        std::string wire = "\r\n";
+        std::string wire;
         for (const char c : *text) { if (c == '\n') wire += '\r'; wire += c; }
         *text = std::move(wire);
     }
@@ -326,8 +326,8 @@ std::expected<void, LoadError> CommandHistory::setObjectiveScalar(NodeId id, std
         std::string_view(document_.field(*old->source)->name) : key;
     const auto requested = value;
     if (auto* text = std::get_if<std::string>(&value); text && text->find('\n') != text->npos) {
-        // FIT text needs an empty opening line and CRLF for lossless disk/RAM reads.
-        std::string wire = "\r\n";
+        // FIT text uses CRLF for lossless disk/RAM reads and starts on the opening line.
+        std::string wire;
         for (const char c : *text) { if (c == '\n') wire += '\r'; wire += c; }
         *text = std::move(wire);
     }
