@@ -1,8 +1,8 @@
-#include "AuthoredMissionState.h"
 //-------------------------------------------------------------------------------------------------
 // MissionPicker.cpp -- see MissionPicker.h.
 //-------------------------------------------------------------------------------------------------
 #include "stdafx.h"
+#include "AuthoredMissionState.h"
 #include "resource.h"
 #include "MissionPicker.h"
 #include "ModPicker.h"
