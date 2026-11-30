@@ -1,8 +1,6 @@
 #include <algorithm>
 #include "render_view.h"
 #include "campaign_economy.h"
-#include "Gates/gate.h"
-#include "../GameOS/gameos/gos_dev_shell.h"
 #include "../GameOS/gameos/ui_texture.h"
 #include "../mclib/texture_assets.h"
 // ControlGui: objective start, results, the ImGui objectives / timer / video panels and the legacy objective rows.
@@ -192,9 +190,9 @@ int ControlGui::gatherObjectiveRows(ObjectiveUiRow* rows, int maxRows)
             rows[n++] = {row.description, row.primary, row.color, row.status == OS_SUCCESSFUL,
                 row.status == OS_FAILED, row.points};
         }
-    // Unspent RP -> C-Bills at a win (MCO / MC2X campaigns): its own results line, counted in the total like an objective.
+    // Unspent RP -> C-Bills when the mission is won (MCO / MC2X campaigns): its own results line, counted in the total like an objective.
     const auto& hud = mc2::render_view::hud();
-    if (renderStatusInfo && hud.rpCbills > 0 && hud.objectiveStatus == OS_SUCCESSFUL && n < maxRows)
+    if (renderStatusInfo && hud.rpCbills > 0 && (hud.objectiveStatus == OS_SUCCESSFUL || hud.won) && n < maxRows)
         rows[n++] = {mc2::economy::rpResultsLabel(hud.resourcePoints), false, static_cast<long>(0xffffffffu), true, false,
             static_cast<long>(hud.rpCbills), mc2::economy::rpResultsAmount(hud.rpCbills)};
     return n;
@@ -766,10 +764,6 @@ void ControlGui::RenderObjectives()
 					{
 						playedObjectiveClick[objectiveNum] = true;
 						soundSystem->playDigitalSample(LOG_KILLMARKER);
-						// RESULTS-CAPTURE-1: one shot once the RP -> C-Bills line is on screen with its total (MC2_SHOT_RESULTS + MC2_DEV_SHELL=1).
-						static const bool s_shotResults = mc2::gate::get<"MC2_SHOT_RESULTS">();
-						if ( s_shotResults && !objRows[r].amount.empty() )
-							gos_dev_shell::scheduleScreenshot( "results_rp" );
 					}
 				}
 

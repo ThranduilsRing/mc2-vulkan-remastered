@@ -478,6 +478,7 @@ void ControlGui::extractHudSnapshot()
     hud.resourcePoints = LogisticsData::instance ? LogisticsData::instance->getResourcePoints() : 0;
     hud.rpCbills = LogisticsData::instance ? static_cast<long>(mc2::economy::rpPayout( LogisticsData::instance->economyProfile(), hud.resourcePoints )) : 0;
     hud.ended = mission && mission->terminationCounterStarted;
+    hud.won = hud.ended && mission->terminationResult == mis_PLAYER_WIN_BIG;
     hud.objectiveStatus = OS_SUCCESSFUL;
     hud.objectiveCount = Team::home ? Team::home->objectives.Count() : 0;
     if (!Team::home || !ObjectManager) return;
