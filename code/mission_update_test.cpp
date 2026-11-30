@@ -283,6 +283,14 @@ void Mission::updateMissionTest(bool report) {
     glm::vec3 location{destination->MarkerX(), destination->MarkerY(), 0.0f};
     GameObjectPtr objectiveTarget = nullptr;
     bool captureObjective = false;
+    std::vector<long> captureTargets;
+    for (auto* objective : Team::home->objectives) {
+        if (objective->ReportedStatus() != OS_UNDETERMINED) continue;
+        for (auto* condition : objective->m_conditionList)
+            if (condition->Species() == CAPTURE_UNIT)
+                if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition))
+                    captureTargets.push_back(specific->UnitWatchID());
+    }
     bool extracting = false;
     for (auto* condition : destination->m_conditionList) {
         if (condition->Status() == OS_SUCCESSFUL) continue;
@@ -381,6 +389,7 @@ void Mission::updateMissionTest(bool report) {
                 auto* enemy = ObjectManager->get(contacts[c]);
                 if (!enemy || !enemy->getExists() || enemy->isDisabled() || enemy->isDestroyed()
                     || (captureObjective && enemy == objectiveTarget)
+                    || mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)
                     || !mover->isEnemy(enemy->getTeam()) || !mover->lineOfSight(enemy)) continue;
                 const float distance = mover->distanceFrom(enemy->getPosition());
                 if (distance > std::max(300.0f, mover->getMaxFireRange())) continue;

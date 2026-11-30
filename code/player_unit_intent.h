@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace mc2::player {
+inline bool protectedCaptureTarget(long target, const std::vector<long>& required) {
+    return target != 0 && std::find(required.begin(), required.end(), target) != required.end();
+}
 inline std::array<glm::vec3, 3> jumpApproaches(glm::vec3 position, glm::vec3 goal, float range) {
     auto direction = goal - position;
     direction.z = 0;

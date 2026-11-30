@@ -4,6 +4,16 @@
 #include "techbrain_layer.h"
 #include "player_unit_intent.h"
 
+TEST_CASE("player captures: future convoy targets are protected during side fights") {
+    const std::vector<long> convoy{1, 2, 3, 4, 5, 6, 7, 8};
+    // Target 1 is being captured; a different squad must not shoot target 3.
+    for (long target : convoy)
+        CHECK(mc2::player::protectedCaptureTarget(target, convoy));
+    CHECK_FALSE(mc2::player::protectedCaptureTarget(9, convoy)); // armed escort
+    CHECK_FALSE(mc2::player::protectedCaptureTarget(0, convoy));
+    CHECK_FALSE(mc2::player::protectedCaptureTarget(3, {}));
+}
+
 TEST_CASE("player jumps: bounded forward and lateral approaches preserve elevation") {
     const glm::vec3 start{10, 20, 30};
     const auto distant = mc2::player::jumpApproaches(start, {1010, 20, 900}, 640);
