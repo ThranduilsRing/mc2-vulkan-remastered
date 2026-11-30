@@ -717,7 +717,7 @@ void MechLabScreen::update()
 		setDefsElementVisible( key, false );
 		setDefsElementDisabled( key, true );
 	}
-	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.for_add_arrow", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
+	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
 		setDefsElementVisible(key, !locationViewActive());
 	if (locationViewActive()) {
 		mechList.update();
@@ -1185,6 +1185,8 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55})
 		if (i < staticCount) statics[i].showGUIWindow(false);
 	LogisticsScreen::render(xOffset, yOffset );
+	if ( locationViewActive() )
+		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 	if (pCurComponent) {
 		const float infoX = locationViewActive() ? 430.f : 245.f;
 		const float infoW = locationViewActive() ? 170.f : 110.f;
@@ -1374,9 +1376,6 @@ void MechLabScreen::render(int xOffset, int yOffset)
 			static_cast<int>(16.f * tbSy), 0, "");
 	}
 
-
-	if ( locOn )
-		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( bSaveDlg )
 	{
