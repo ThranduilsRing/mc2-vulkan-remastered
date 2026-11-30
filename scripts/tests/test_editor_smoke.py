@@ -31,6 +31,11 @@ class EditorCpuPickResizeTests(unittest.TestCase):
         self.assertNotIn("GetClientRect", body)
         self.assertIn("EditorObjectMgr_ConsiderScreenPick(*iter, clickX, clickY", body)
         self.assertNotIn("inverseProject(", body)
+        camera = (SCRIPT.parents[1] / "mclib/camera.h").read_text()
+        for wrapper in ("projectForSelectionPicking", "projectForScreenXY"):
+            projection = camera.split(f"inline bool {wrapper} (", 1)[1].split("inline bool ", 1)[0]
+            self.assertNotIn("gos_GetViewport(", projection)
+            self.assertIn("vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY", projection)
 
 
 class ShadowEditGradingTests(unittest.TestCase):
