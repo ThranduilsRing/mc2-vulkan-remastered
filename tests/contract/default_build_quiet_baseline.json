@@ -9,6 +9,7 @@
     "MISSION_PICK": {"status": "keep", "reason": "Mission Editor only (editor/MissionPicker.cpp, user-driven): one line per mission opened through the picker with open and save paths; never printed by mc2.exe or the game loop."},
     "MISSION_SAVE": {"status": "keep", "reason": "Mission Editor only (editor/MissionPicker.cpp, user-driven): one line per save with the file-system winner (proof that the loose override wins); never printed by mc2.exe or the game loop."},
     "MISSION_REVERT": {"status": "keep", "reason": "Mission Editor only (editor/MissionPicker.cpp, user-driven): one line per Revert to shipped; never printed by mc2.exe or the game loop."},
+    "LOGISTICS_START": {"status": "keep", "reason": "Once per New Campaign: starting mission, C-Bills, owned mechs and whether logistics opens; tests/player_path new_campaign/load_game expect it (stock mission 1 quickstarts with its lance and 80000 C-Bills, campaign-start-bug-1)."},
     "WATER_QUALITY": {"status": "keep", "reason": "Owner-requested water-quality-options-1 mission-load receipt of effective reflection/detail settings and the legacy material switch; one line per mission load."},
     "COMMAND_REPLAY": {"status": "keep", "reason": "Error-only: tools/command_replay.py requires record_failed reason= to reject a refused fixture during opt-in recording; silent outside a failed recording."},
     "AUDIO_START": {"status": "keep", "reason": "Owner-requested audio-double-2 per-start path/channel/caller evidence; AudioBackend/start log counts plays but not pause or resume tests the count."},
