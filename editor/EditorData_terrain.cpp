@@ -202,6 +202,12 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		bIsLoading = false;
 		return false;
 	};
+	// The picker mounts the campaign and dependencies through the game's VFS.
+	// Re-read both catalogs after old actors are gone and before decoding Parts.
+	FullPathFileName buildings, objects;
+	buildings.init(artPath, "Buildings", ".csv");
+	objects.init(objectPath, "Object2", ".pak");
+	EditorObjectMgr::instance()->init(buildings, objects);
 	land = new Terrain( );
 	EditorDataTrace("EditorData::initTerrainFromPCV: after new Terrain land=%p", land);
 

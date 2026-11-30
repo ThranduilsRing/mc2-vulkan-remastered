@@ -84,7 +84,12 @@ EditorObjectMgr::~EditorObjectMgr()
 	if ( appearanceTypeList )
 		delete appearanceTypeList;
 	appearanceTypeList = nullptr;
+	clearCatalog();
+	s_instance = nullptr;
+}
 
+void EditorObjectMgr::clearCatalog()
+{
 	for( auto groupIter = groups.begin(); groupIter != groups.end(); groupIter++ )
 	{
 
@@ -106,7 +111,13 @@ EditorObjectMgr::~EditorObjectMgr()
 			}
 		}
 	}
-	s_instance = nullptr;
+	groups.clear();
+	for (auto& bldg : dropZoneGroup.buildings)
+		if (bldg.varNames) {
+			for (int i = 0; i < 16; ++i) free(bldg.varNames[i]);
+			free(bldg.varNames);
+		}
+	dropZoneGroup.buildings.clear();
 }
 
 void EditorObjectMgr::clear()
@@ -162,6 +173,7 @@ void EditorObjectMgr::clear()
 
 void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFileName )
 {
+	clearCatalog();
 	File lstFile;
 
 	lstFile.open( const_cast< char* >(bldgListFileName) );
