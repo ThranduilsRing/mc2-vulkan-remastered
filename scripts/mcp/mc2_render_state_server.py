@@ -30,15 +30,15 @@ from mcp.server.fastmcp import FastMCP
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import proc  # noqa: E402
+import paths  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
-_DEPLOY_DIR = Path(os.environ.get("MC2_DEPLOY_DIR", "A:/Games/mc2-opengl/mc2-win64-v0.4"))
-_EDITOR_DEPLOY_DIR = Path(os.environ.get(
-    "MC2_EDITOR_DEPLOY_DIR",
-    "A:/Games/mc2-opengl/mc2-win64-v0.4"))
+_DEPLOY_DIR = Path(os.environ.get("MC2_DEPLOY_DIR", paths.OWNER_INSTALL))
+_EDITOR_DEPLOY_DIR = Path(os.environ.get("MC2_EDITOR_DEPLOY_DIR", paths.OWNER_INSTALL))
 _STATE_DIR = _DEPLOY_DIR / "debug_state"
 _LATEST = _STATE_DIR / "latest_render_state.json"
 _HISTORY_SLOTS = 8
@@ -120,13 +120,7 @@ def _pid_alive(pid: int | None) -> bool | None:
     if pid is None:
         return None
     try:
-        import subprocess
-        r = subprocess.run(
-            ["tasklist", "/fi", f"PID eq {pid}", "/nh", "/fo", "CSV"],
-            capture_output=True, text=True, timeout=3,
-            **nofocus.hidden_kwargs()
-        )
-        return str(pid) in r.stdout
+        return proc.pid_alive(pid)
     except Exception:
         return None
 
@@ -731,19 +725,15 @@ def run_capture_baseline(mission: str = "mc2_01", duration: int = 30) -> str:
     # Pre-check: refuse to run if mc2.exe is already running (smoke lock is concurrency-safe
     # but a running game produces unreliable frames and the smoke lock may fail to acquire).
     try:
-        import subprocess as _sp
-        _chk = _sp.run(
-            ["tasklist", "/fi", "IMAGENAME eq mc2.exe", "/nh", "/fo", "CSV"],
-            capture_output=True, text=True, timeout=5,
-        )
-        if "mc2.exe" in _chk.stdout:
-            return json.dumps({
+        running = bool(proc.find(name="mc2.exe"))
+    except Exception:
+        running = False  # If the inventory cannot be read, proceed (don't block on check failure)
+    if running:
+        return json.dumps({
                 "error": "mc2_already_running",
                 "message": "mc2.exe is already running. Close the game before running a capture baseline.",
-                "action": "Close mc2.exe first, then retry.",
-            })
-    except Exception:
-        pass  # If tasklist fails, proceed (don't block on check failure)
+            "action": "Close mc2.exe first, then retry.",
+        })
 
     # run_smoke.py contract: missions are passed as repeated --mission (there is
     # no --missions flag and no 'adhoc' tier), and --kill-existing is forbidden

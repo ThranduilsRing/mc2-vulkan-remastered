@@ -26,6 +26,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bootstrap_worktree_build import cache_args, find_cmake  # noqa: E402
 import console_child  # noqa: E402
+import proc  # noqa: E402
 import hashlib  # noqa: E402
 
 VS = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools"
@@ -91,15 +92,12 @@ def ensure_cache_server(root, env_extra):
     if server_base_dirs(shown) != {_norm_root(r) for r in SCCACHE_FIXED_ROOTS} or wanted_dir not in shown.replace("\\", "/"):
         if os.name == "nt":
             try:
-                inventory = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                                           timeout=15, **console_child.child_kwargs(redirected=True))
-            except (OSError, subprocess.TimeoutExpired):
-                # run() kills and reaps the child on timeout. An unknown inventory
-                # must never authorize a restart while another lane may compile.
+                active = proc.names()
+            except OSError:
+                # An unknown inventory must never authorize a restart while another lane may compile.
                 print("[sccache] restart deferred: process inventory unavailable", flush=True)
                 return
-            active = inventory.stdout.lower()
-            if inventory.returncode or any('"' + name + '"' in active for name in ("ninja.exe", "cl.exe", "link.exe")):
+            if active & {"ninja.exe", "cl.exe", "link.exe"}:
                 print("[sccache] restart deferred: a ninja/cl/link process is running", flush=True)
                 return
         subprocess.run([SCCACHE_EXE, "--stop-server"], env=env, capture_output=True, **console_child.child_kwargs(redirected=True))

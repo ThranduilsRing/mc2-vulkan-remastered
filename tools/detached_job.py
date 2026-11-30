@@ -23,7 +23,6 @@ from pathlib import Path
 
 from verified import ledger_lock
 
-DEFAULT_JOBS = "G:/mc2-tmp/jobs"  # drive-path: ok PC-only detached job state (MC2_JOBS_DIR overrides)
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
@@ -31,7 +30,9 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
 def jobs_dir():
-    return os.environ.get("MC2_JOBS_DIR") or DEFAULT_JOBS
+    _scripts_on_path()
+    import paths
+    return os.environ.get("MC2_JOBS_DIR") or str(paths.TMP / "jobs")
 
 
 def state_path(name):
@@ -58,10 +59,14 @@ def write_state(st):
         os.replace(tmp, path)
 
 
+def _scripts_on_path():
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+
+
 def pid_alive(pid):
     if not pid:
         return False
-    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    _scripts_on_path()
     from smoke_lib.child_registry import pid_alive as _alive
     return _alive(int(pid))
 
@@ -141,16 +146,9 @@ def run(cmd, name=None, log=None, timeout=None, cwd=None):
 
 
 def _kill_tree(pid):
-    if os.name == "nt":
-        # background-launch: allow runs in the detached supervisor (no console of its own); taskkill only
-        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                       creationflags=CREATE_NO_WINDOW)
-    else:
-        import signal
-        try:
-            os.killpg(int(pid), signal.SIGKILL)
-        except OSError:
-            pass
+    _scripts_on_path()
+    import proc
+    proc.kill_tree(pid)
 
 
 def supervise(path):
