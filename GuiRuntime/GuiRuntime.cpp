@@ -310,13 +310,13 @@ void GuiRuntime::Init() {
     }
 
     loadUiFonts(io);
-    io.FontDefault = findUiFont("roboto", 17);
     editorStyleDefaults();
 
     ImGui_ImplSDL2_InitForVulkan(graphics::getSDLWindow());
     io.Fonts->Build();
 
     g_imguiInitialized = true;
+    io.FontDefault = findUiFont("roboto", 17);
     s_useSDL2Backend = true;
 }
 
