@@ -51,11 +51,14 @@ bool TextureTable::init() {
         {1, VK_DESCRIPTOR_TYPE_SAMPLER, kTexSamplerCount, stages, nullptr},
         {2, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, capacity_, stages, nullptr}
     };
-    const VkDescriptorBindingFlags flags[]{VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT, 0, VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT};
+    const VkDescriptorBindingFlags image = VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT |
+                                           (updateAfterBind_ ? VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT : 0u);
+    const VkDescriptorBindingFlags flags[]{image, 0, image};
     VkDescriptorSetLayoutBindingFlagsCreateInfo bindingFlags{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO};
     bindingFlags.bindingCount = 3; bindingFlags.pBindingFlags = flags;
     VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
     info.pNext = &bindingFlags; info.bindingCount = 3; info.pBindings = bindings;
+    if (updateAfterBind_) info.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
     if (!create(layout_, ctx_.device(), [&](VkDescriptorSetLayout* h) { return vkCreateDescriptorSetLayout(ctx_.device(), &info, nullptr, h); })) return false;
     const VkDescriptorPoolSize sizes[]{
         {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2 * capacity_ * kMaxFramesInFlight},
@@ -63,6 +66,7 @@ bool TextureTable::init() {
     };
     VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
     pool.maxSets = kMaxFramesInFlight; pool.poolSizeCount = 2; pool.pPoolSizes = sizes;
+    if (updateAfterBind_) pool.flags = VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT;
     if (!create(pool_, ctx_.device(), [&](VkDescriptorPool* h) { return vkCreateDescriptorPool(ctx_.device(), &pool, nullptr, h); })) return false;
     std::array<VkDescriptorSetLayout, kMaxFramesInFlight> layouts; layouts.fill(layout_.get());
     VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};

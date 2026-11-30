@@ -127,6 +127,7 @@ struct DeviceCaps {
     bool runtimeDescriptorArray = false;
     bool shaderSampledImageArrayNonUniformIndexing = false;
     bool descriptorBindingPartiallyBound = false;
+    bool descriptorBindingSampledImageUpdateAfterBind = false;   // lets the texture table use the update-after-bind limits (Intel: 200 plain)
     bool dynamicRendering = false;
     bool synchronization2 = false;
     // A core 1.0 feature (VkPhysicalDeviceFeatures): the terrain, water, VFX and legacy-shape pipelines write two colour attachments with a different blend
@@ -248,6 +249,7 @@ inline Evaluation evaluate(const DeviceCaps& c, bool wantPresent) {
         e.enabledFeatures.push_back("shaderSampledImageArrayNonUniformIndexing");
         e.enabledFeatures.push_back("descriptorBindingPartiallyBound");
         if (c.shaderSampledImageArrayDynamicIndexing) e.enabledFeatures.push_back("shaderSampledImageArrayDynamicIndexing");
+        if (c.descriptorBindingSampledImageUpdateAfterBind) e.enabledFeatures.push_back("descriptorBindingSampledImageUpdateAfterBind");
     }
 
     const Route dr = detail::routeFor(c, kUseApi13, kExtDynamicRendering, c.dynamicRendering);

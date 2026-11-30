@@ -18,7 +18,8 @@ inline constexpr uint32_t kTexSamplerCount = 16;
 class TextureTable {
 public:
     TextureTable(VulkanContext& ctx, TextureResidency& residency, RenderCore::TextureDescriptorTable& slots,
-                 uint32_t capacity) : ctx_(ctx), residency_(residency), slots_(slots), capacity_(capacity) {}
+                 uint32_t capacity, bool updateAfterBind = false)
+        : ctx_(ctx), residency_(residency), slots_(slots), capacity_(capacity), updateAfterBind_(updateAfterBind) {}
     bool init();
     void beginFrame(uint32_t frameSlot);
     uint32_t resolve(RenderCore::TexSlot token);
@@ -32,6 +33,7 @@ private:
     TextureResidency& residency_;
     RenderCore::TextureDescriptorTable& slots_;
     uint32_t capacity_;
+    bool updateAfterBind_;   // the plain per-stage limit is too small for the table (Intel): layout and pool use update-after-bind
     float bias_ = 0;
     uint64_t stale_ = 0;
     uint64_t begunFrame_ = UINT64_MAX;
