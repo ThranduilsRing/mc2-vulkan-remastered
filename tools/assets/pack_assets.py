@@ -509,9 +509,9 @@ def build(root, out_root, jobs=4, srcindex=None, cache=None):
     manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {}}
     loose_dir = cache / 'loose' / loose_cache_key(root, units, srcindex) if cache else None
     with pak_cache_entry(loose_dir) if loose_dir else nullcontext(None) as reserve:
-        return _build_loose(root, out_root, jobs, srcindex, cache, units, manifest, loose_dir, reserve)
+        return _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve)
 
-def _build_loose(root, out_root, jobs, srcindex, cache, units, manifest, loose_dir, reserve):
+def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve):
     if loose_dir and (loose_dir / 'part.json').is_file():
         manifest = json.loads((loose_dir / 'part.json').read_text(encoding='utf-8'))
         for pakrel in manifest['units']:
