@@ -276,13 +276,14 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         mod.author = first == std::string::npos ? "Unknown (credits not supplied)" : mod.author.substr(first);
         mod.group = text("campaign_group");
         const auto deps = json.is_object() ? json.value("dependencies", nlohmann::json::array()) : nlohmann::json::array();
-        // Magic's Omnitech original: an older import carries tag "Magic" or the stock campaign/tutorial layout beside its own campaign.
-        const bool magic = !id.starts_with("MC2X-") && (text("tag") == "Magic" || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end())
-                            && mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
+        // Magic's own: an older import carries tag "Magic" or the stock campaign/tutorial layout beside its own campaign; the Omnitech
+        // package (raw folder or its import) ships its MW2 Mercs FIT beside Exodus.
+        const bool omni = std::find(deps.begin(), deps.end(), "mco-compat") != deps.end();
+        const bool magic = !id.starts_with("MC2X-") && (text("tag") == "Magic" || omni)
+                           && ((mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign")) || mod.campaigns.contains("mw2mercs"));
         if (magic) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }
         else if (mod.group.empty() && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
-        else if (mod.group.empty() && (id.starts_with("MCO-") || id.starts_with("MechCommanderOmnitech") || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end()))
-            mod.group = "MechCommander Omnitech";
+        else if (mod.group.empty() && (id.starts_with("MCO-") || omni)) mod.group = "MechCommander Omnitech";
         if (id == "MechCommanderOmnitech" && !manifestExists) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }   // MCO itself: Magic's
         mod.tag = id == "keid-v" ? "Keid-V" : std::string();
         const auto dash = description.find(" - ");
@@ -302,7 +303,6 @@ struct MenuCampaign {
     int missions = 0;
     bool manifest = false;
 };
-inline constexpr char kGenericAuthor[] = "Original campaign authors (see the supplied campaign credits)";   // the importer's placeholder
 // The Omnitech FIT misspells its MW2 campaign ("MechWarriror2Mercs"); the list and the importer write MechWarrior 2 Mercenaries.
 inline std::string campaignSpelling(std::string title) {
     for (const auto& [typo, name] : {std::pair{"MechWarriror2Mercs", "MechWarrior 2 Mercenaries"}, std::pair{"MechWarriror", "MechWarrior"}})
@@ -344,16 +344,13 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
         }
     }
     // One campaign installed from several folders (the raw Omnitech folder and its import) is one row: the import's, the edition the game
-    // makes of that folder. A kept row whose author is only the importer's placeholder takes the author of the row it replaces.
+    // makes of that folder.
     std::vector<MenuCampaign> one;
     for (auto& entry : result) {
         const auto same = [&](const MenuCampaign& other) { return other.text == entry.text && other.size == entry.size && other.hash == entry.hash; };
         const auto prior = std::find_if(one.begin(), one.end(), same);
         if (prior == one.end()) { one.push_back(std::move(entry)); continue; }
-        const bool replace = !prior->manifest && entry.manifest;   // the import (with its manifest) supersedes a raw folder's row
-        auto& kept = replace ? entry : *prior;
-        if (kept.author == kGenericAuthor) kept.author = (replace ? *prior : entry).author;
-        if (replace) *prior = std::move(entry);
+        if (!prior->manifest && entry.manifest) *prior = std::move(entry);   // the import (with its manifest) supersedes a raw folder's row
     }
     result = std::move(one);
     // Rows of one title whose campaign data differs are editions (the two builds of Exodus): each names the real difference, its mission
