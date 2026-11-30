@@ -566,6 +566,7 @@ def test_campaign_object_holes_without_loose_objects(tmp_path):
         "name,group,id,type,fitid\nUnavailable,0,0,VEHICLE,2092\n")
     table(ref / "objects/object2.pak")
     imp.fill_campaign_object_slots(source, out, [str(ref)])
+    imp.import_logistics_art(source, out)
     assert not out.exists()
 
 

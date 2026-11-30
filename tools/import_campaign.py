@@ -625,7 +625,8 @@ def import_logistics_art(root, out):
     sys.path.insert(0, str(Path(__file__).resolve().parent / "mco_import"))
     from build_mco_compat import build_mech_names_fit, _MECH_ICON_MAP
     objects = out / "data/objects"
-    build_mech_names_fit(str(objects), str(out / "data/defs/text/en_us"))
+    if objects.is_dir():
+        build_mech_names_fit(str(objects), str(out / "data/defs/text/en_us"))
     art = root / "data/art"
     icons = {p.stem.lower(): p for p in (art / "mechicons").glob("*.[tT][gG][aA]")}
     for path in objects.glob("*.csv"):
