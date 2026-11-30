@@ -3,7 +3,7 @@
 // WHAT: the white rectangles of the owner's 11-28 mech bay / mech lab layout mockups, as dark BLANK panels.
 // WHY: the owner cut those pieces away in Paint ("just replicate and replace it with blank for now"); each is an
 // 800x600-canvas rect (x, y, w, h) measured from the mockup, painted over whatever the screen drew there.
-// Pure data + one draw helper; both screens call blankRects() last in their render.
+// Pure data + one draw helper; the lab draws its selected weapon header above these masks.
 
 #include "../GuiRuntime/GuiRuntime.h"
 
@@ -30,7 +30,6 @@ inline constexpr Rect kLab[] = {
     {536, 114, 65, 21},
     {212, 488, 54, 32},
     {399, 490, 116, 36},
-    {21, 504, 98, 23},
 };
 
 // Canvas transform as returned by aObject::getCanvasTransform; offsets as passed to the screen's render.

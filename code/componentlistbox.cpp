@@ -211,6 +211,7 @@ void ComponentListItem::assignAnimation( FitIniFile& file, int whichChild, char 
 
 void ComponentListItem::render( )
 {
+	const int refusal = componentRefusal;
 	aListItem::render();
 
 	// draw rects, these aren't children
@@ -231,7 +232,7 @@ void ComponentListItem::render( )
 		if ( pChildAnims[i] )
 		{
 			long color = pChildAnims[i]->getCurrentColor( pChildAnims[i]->getState() );
-			if (mc2::options::current().mechLabLocations) color = MechLabScreen::instance()->canAddComponent(pComponent) ? 0xff373737 : 0xffc66600;
+			if (mc2::options::current().mechLabLocations) color = refusal ? 0xff373737 : 0xffc66600;
 			child(i)->setColor( color );
 			if ( i == 3 ) weightText.setColor( color );
 			if ( i == 5 ) weightIcon.setColor( color );
@@ -239,7 +240,7 @@ void ComponentListItem::render( )
 	}
 
 
-	if ( MechLabScreen::instance()->canAddComponent( pComponent ) )
+	if ( refusal )
 	{
 		icon.setColor( 0xff404040 );
 	}
@@ -252,6 +253,7 @@ void	ComponentListItem::update()
 {
 
 	int bCanAdd = MechLabScreen::instance()->canAddComponent( pComponent );
+	componentRefusal = bCanAdd;
 	for (auto & animation : animations)
 	{
 		animation.update();
