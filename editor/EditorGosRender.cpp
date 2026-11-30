@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 /***************************************************************
 * FILENAME: EditorGosRender.cpp
 * DESCRIPTION: Hosts the remastered SDL/OpenGL renderer inside the MFC Editor window.
@@ -637,15 +638,15 @@ void limit_editor_frame()
         s_capFps = 60;
         s_capFps = mc2::gate::get<"MC2_EDITOR_FPS_CAP">();   // row default 60
         timeBeginPeriod(1);       // 1ms Sleep() granularity (editor main() skips gameosmain's call)
-        s_lastMs = timeGetTime();
+        s_lastMs = mc2::time::ticks32();
         return;                   // first frame: just stamp
     }
     if (s_capFps <= 0) return;    // uncapped
     const DWORD targetMs = (DWORD)(1000 / s_capFps);   // 60 -> 16ms (~62fps)
-    DWORD elapsed = timeGetTime() - s_lastMs;
+    DWORD elapsed = mc2::time::ticks32() - s_lastMs;
     if (elapsed < targetMs)
         ::Sleep(targetMs - elapsed);
-    s_lastMs = timeGetTime();
+    s_lastMs = mc2::time::ticks32();
 }
 
 //==============================================================================

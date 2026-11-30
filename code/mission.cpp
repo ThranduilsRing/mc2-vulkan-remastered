@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -512,7 +513,7 @@ bool Mission::tickBudgetSpent(uint64_t begin) {
 // mission_update.cpp, which is sim code and may not read the wall clock.
 double Mission::pollRealFrameSeconds(float harnessFrameSeconds) {
 	const bool firstFrame = (LastTimeGetTime == 0xffffffff);
-	const DWORD now = timeGetTime();
+	const DWORD now = mc2::time::ticks32();
 	const double seconds = SmokeMode::fixedTimestepEnabled() ? static_cast<double>(harnessFrameSeconds)
 		: (firstFrame ? 0.0 : static_cast<double>(now - LastTimeGetTime) / 1000.0);
 	LastTimeGetTime = now;

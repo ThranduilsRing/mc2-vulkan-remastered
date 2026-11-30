@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "mc2_czstring.h"
 #include <memory>
 #include "../../mclib/sim_overlap.h"
@@ -127,7 +128,7 @@ double __stdcall gos_GetHiResTime()
     double time_sec = ts.tv_sec + (static_cast<double>(ts.tv_nsec))/10.0e+9;
     return time_sec;
 #else
-	return (static_cast<double>(timeGetTime())) * 0.001;
+	return (static_cast<double>(mc2::time::ticks32())) * 0.001;
 #endif
 }
 
