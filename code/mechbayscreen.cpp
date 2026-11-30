@@ -134,6 +134,13 @@ void MechBayScreen::init(FitIniFile* file)
 
 
 	dropWeightMeter.init( file, "DropWeightMeter" );
+	{
+		// The arc art's neighbours in its sheet are the magenta key; bilinear sampling at the rect edge drew them as thin pink lines.
+		float u0, v0, u1, v1;
+		dropWeightMeter.getUVs( u0, v0, u1, v1 );
+		const float fw = 115.f / ( u1 - u0 );	// the sheet's logical width: the art is 115 texels wide
+		dropWeightMeter.setUVs( u0 * fw - .1f + 1.f, v0 * fw - .1f + 1.f, u1 * fw - .1f - 1.f, v1 * fw - .1f - 1.f );
+	}
 	if ( !classicStyle )
 		placeOnDefsElement( dropWeightMeter, "game.mcl_mb_layout.list.list" );	// the gauge arc art
 	// The difficulty line sits in the empty strip of the bottom bar between BACK and NEXT, in the style of an existing bay label.
