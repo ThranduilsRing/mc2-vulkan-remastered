@@ -113,7 +113,7 @@ protected:
 		client_ = client.Size();
 		const int width = GetPrivateProfileIntA("OpenMission", "Width", minimum_.cx, sizeFile_.c_str());
 		const int height = GetPrivateProfileIntA("OpenMission", "Height", minimum_.cy, sizeFile_.c_str());
-		SetWindowPos(nullptr, 0, 0, std::max(width, minimum_.cx), std::max(height, minimum_.cy), SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+		SetWindowPos(nullptr, 0, 0, std::max<LONG>(width, minimum_.cx), std::max<LONG>(height, minimum_.cy), SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
 		if (EditorBackgroundLaunch())
 		{
 			ModifyStyleEx(0, WS_EX_NOACTIVATE);
