@@ -35,7 +35,7 @@ static std::vector<std::function<bool()>> s_foregroundCursorFns;
 namespace gui_runtime_detail {
 
 bool s_frameActive = false;
-bool s_useSDL2Backend = false;
+bool s_useSDL3Backend = false;
 std::unordered_map<std::string, ImFont*> s_uiFonts;
 static ImGuiStyle s_unscaledStyle;
 
@@ -237,7 +237,7 @@ void GuiRuntime::Init() {
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     // Stop the ImGui SDL backend from managing the OS
     // cursor (it calls SDL_ShowCursor/SDL_SetCursor every frame over its
-    // windows). MC2 hides the OS cursor (SDL_ShowCursor(SDL_DISABLE)) and draws
+    // windows). MC2 hides the OS cursor (SDL_HideCursor()) and draws
     // its own in-game cursor sprite; without this flag the ImGui menu re-shows
     // the Windows arrow on top of the in-game cursor.
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
@@ -271,11 +271,11 @@ void GuiRuntime::Init() {
     ImGui::StyleColorsDark();
     s_unscaledStyle = ImGui::GetStyle();
 
-    ImGui_ImplSDL2_InitForVulkan(graphics::getSDLWindow());
+    ImGui_ImplSDL3_InitForVulkan(graphics::getSDLWindow());
     io.Fonts->Build();
 
     g_imguiInitialized = true;
-    s_useSDL2Backend = true;
+    s_useSDL3Backend = true;
 }
 
 void GuiRuntime::Shutdown() {
@@ -296,7 +296,7 @@ void GuiRuntime::Shutdown() {
     if (ImGui::GetCurrentContext() == nullptr) {
         s_imguiContext = nullptr;
         s_uiFonts.clear();
-        s_useSDL2Backend = false;
+        s_useSDL3Backend = false;
         return;
     }
     // ImGui backend shutdown accesses internal context state (Viewports) that can
@@ -306,15 +306,15 @@ void GuiRuntime::Shutdown() {
 #if defined(_WIN32)
     __try {
 #endif
-        if (s_useSDL2Backend)
-            ImGui_ImplSDL2_Shutdown();
+        if (s_useSDL3Backend)
+            ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
 #if defined(_WIN32)
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
 #endif
     s_imguiContext = nullptr;
     s_uiFonts.clear();
-    s_useSDL2Backend = false;
+    s_useSDL3Backend = false;
 }
 
 // --- Dockspace -------------------------------------------------------------------
@@ -415,8 +415,8 @@ void GuiRuntime::NewFrame() {
 #endif
     // Keep SDL's OS capture/warp path disabled even when synthetic input is active.
     if (gos_NoUserPresentRequested()) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
-    if (s_useSDL2Backend)
-        ImGui_ImplSDL2_NewFrame();
+    if (s_useSDL3Backend)
+        ImGui_ImplSDL3_NewFrame();
 
     // The foreign editor child uses physical client pixels at scale one.
     ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
@@ -431,7 +431,7 @@ void GuiRuntime::NewFrame() {
     // Win32 input polling
     // The GL child HWND uses a custom WndProc (MC2EditorGLChild) that SDL does
     // not subclass, so SDL never generates SDL_Events for mouse/keyboard input.
-    // ImGui_ImplSDL2 therefore cannot feed the ImGui IO queue automatically.
+    // ImGui_ImplSDL3 therefore cannot feed the ImGui IO queue automatically.
     //
     // Solution: poll Win32 state here, directly before ImGui::NewFrame(), so
     // that when NewFrame runs it has accurate mouse position and can set
@@ -443,10 +443,10 @@ void GuiRuntime::NewFrame() {
         // Those client coords ARE the ImGui display coords (1:1 mapping).
         SDL_Window* sdlWin = graphics::getSDLWindow();
         if (sdlWin) {
-            SDL_SysWMinfo wmInfo;
-            SDL_VERSION(&wmInfo.version);
-            if (SDL_GetWindowWMInfo(sdlWin, &wmInfo)) {
-                HWND glHwnd = wmInfo.info.win.window;
+            SDL_PropertiesID wmInfo = 0;
+            
+            if (((wmInfo = SDL_GetWindowProperties(sdlWin)) != 0)) {
+                HWND glHwnd = static_cast<HWND>(SDL_GetPointerProperty(wmInfo, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
                 POINT cursorPt;
                 if (::GetCursorPos(&cursorPt) && ::IsWindow(glHwnd)) {
                     ::ScreenToClient(glHwnd, &cursorPt);
