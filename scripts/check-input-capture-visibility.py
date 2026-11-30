@@ -325,7 +325,8 @@ def capture_hits(code: str):
     """[(offset, token)] for every capture API CALL / token in stripped code."""
     hits = []
     for api in CAPTURE_APIS:
-        for m in re.finditer(r"\b" + re.escape(api) + r"\s*\(", code):
+        # ImGui::SetCursorPos moves the layout cursor inside a window, not the OS pointer.
+        for m in re.finditer(r"(?<!ImGui::)\b" + re.escape(api) + r"\s*\(", code):
             hits.append((m.start(), api))
     for tok in CAPTURE_TOKENS:
         for m in re.finditer(r"\b" + re.escape(tok) + r"\b", code):

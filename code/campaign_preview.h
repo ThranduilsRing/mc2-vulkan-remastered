@@ -36,7 +36,7 @@ inline std::string fitValue(std::string_view text, std::string_view block, std::
 }
 
 inline std::string slurp(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
+    std::ifstream f(p, std::ios::binary);   // path-audit: loose-only; a campaign preview inside a mod folder is never packed.
     return std::string(std::istreambuf_iterator<char>(f), {});
 }
 

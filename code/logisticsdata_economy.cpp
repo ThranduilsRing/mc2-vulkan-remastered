@@ -26,7 +26,7 @@ mc2::economy::Profile LogisticsData::economyProfile() const
 		std::vector<std::string> deps;
 		if ( !mod.empty() )
 		{
-			std::ifstream manifest( std::filesystem::path( "mods" ) / mod / "mod.json" );
+			std::ifstream manifest( std::filesystem::path( "mods" ) / mod / "mod.json" );	// path-audit: loose-only; mod manifests are loose files.
 			const auto json = nlohmann::json::parse( manifest, nullptr, false );
 			if ( json.is_object() && json.contains( "dependencies" ) && json["dependencies"].is_array() )
 				for ( const auto& dep : json["dependencies"] ) if ( dep.is_string() ) deps.push_back( dep.get<std::string>() );
