@@ -678,6 +678,11 @@ def resolution_lines(env, dirs, bookmarks) -> list:
     return out
 
 
+def capture_stem(spec):
+    source, _, pose = spec.partition("#")
+    return bookmark_sets.spec_stem(source) + (f"__{pose}" if pose else "")
+
+
 def evidence_problems(a_dir: Path, b_dir: Path, bookmarks) -> list:
     """One line per bookmark whose A or B image is missing, empty or undecodable. An empty bookmark list is itself a
     problem: a comparison of nothing must never exit 0."""
@@ -706,7 +711,7 @@ def discover_bookmarks(a_dir: Path, b_dir: Path) -> list:
     names = set()
     for d in (a_dir, b_dir):
         if d.is_dir():
-            names |= {p.name for p in d.iterdir() if p.is_dir()}
+            names |= {p.name for p in d.iterdir() if p.is_dir() and not p.name.startswith("_")}
     return sorted(names)
 
 
@@ -1533,9 +1538,9 @@ def main(argv=None):
         stamp_identity(out / "b", identities[1])
         for line in capture_commit_report(identities[0]["commit"], identities[1]["commit"], worktree_head()):
             print(line, flush=True)
-        for line in resolution_lines(env, (("A", out / "a"), ("B", out / "b")), [bookmark_sets.spec_stem(s) for s in a.bookmarks.split(",") if s.strip()]):
+        for line in resolution_lines(env, (("A", out / "a"), ("B", out / "b")), [capture_stem(s) for s in a.bookmarks.split(",") if s.strip()]):
             print(line, flush=True)
-        compare(out / "a", out / "b", out / "cmp", crops, [bookmark_sets.spec_stem(s) for s in a.bookmarks.split(",") if s.strip()],
+        compare(out / "a", out / "b", out / "cmp", crops, [capture_stem(s) for s in a.bookmarks.split(",") if s.strip()],
                 cross_base=bool(bad), exe_a_base_mismatch=exe_a_base_mismatch, exe_a_swap=exe_a_swap, hud=a.hud,
                 data_parity=dpar, identity_receipt=identity_receipt, exe_sha256=exe_recs)
         rc = 1 if getattr(compare, "problems", None) else 0
