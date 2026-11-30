@@ -62,7 +62,11 @@ TEST_CASE("GPU residency: physical headroom, preset ceiling and overlap admissio
     CHECK(gpuResidencyPolicy(0).total==512*gpuMiB);
     CHECK(gpuResidencyPolicy(0).textureUpload >= 96*gpuMiB); // HD 630 frame ring, including flight copies
     CHECK(gpuResidencyPolicy(0).vegetation==0);
-    CHECK(gpuResidencyPolicy(1).total==1024*gpuMiB);
+    // GTX 1050 Ti mc2_01: the old 1 GiB cap refused the prop VBO while its staging copy was live.
+    const auto mediumBudget = gpuBudget(3442*gpuMiB, gpuResidencyPolicy(1).total);
+    CHECK(mediumBudget < 3442*gpuMiB);
+    CHECK(gpuFits(mediumBudget,725062512,0,422984688));
+    CHECK_FALSE(gpuFits(1024*gpuMiB,725062512,0,422984688));
     CHECK(gpuResidencyPolicy(2).total==8192*gpuMiB);
     CHECK(textureUploadCap(gpuResidencyPolicy(2),2,7*1024*gpuMiB)>=2*172*gpuMiB);   // a 24 GB card admits the 16K BC6H HDRI (171 MiB + staging)
     CHECK(textureUploadCap(gpuResidencyPolicy(1),1,7*1024*gpuMiB)==gpuResidencyPolicy(1).textureUpload);   // lower tiers keep the fixed preset
