@@ -26,7 +26,7 @@ REQUIRED = INPUT_CASES + (
 )
 
 
-def grade(input_log, audio_log="", video_log=""):
+def grade(input_log, audio_log="", video_log="", comm_log=""):
     rows = dict.fromkeys(REQUIRED, "NOT RUN")
     observed = re.findall(r"\[SDL_ACCEPT\] ([\w-]+) (PASS|FAIL)", input_log)
     for name, verdict in observed:
@@ -34,15 +34,18 @@ def grade(input_log, audio_log="", video_log=""):
             # A later PASS must not hide an earlier failed observation.
             rows[name] = "FAIL" if verdict == "FAIL" or rows[name] == "FAIL" else "PASS"
     cases = re.search(r"test cases:\s*(\d+)\s*\|\s*(\d+) passed\s*\|\s*(\d+) failed", audio_log)
-    if cases:
+    if cases and "AudioBackend PCM:" in audio_log:
         rows["sfx-music"] = "PASS" if int(cases[1]) > 0 and cases[1] == cases[2] and cases[3] == "0" else "FAIL"
     # Clock observations must include >1 second of progression, not just a
     # zero/zero startup sample. Separate movie classes remain separate rows.
-    sync = re.findall(r"sync: video_pts=([\d.]+) audio_pts=([\d.]+) offset_ms=([-\d.]+)", video_log)
-    offsets = [float(s[2]) for s in sync]
-    if len(sync) >= 2 and float(sync[-1][1]) - float(sync[0][1]) >= 1:
-        rows["cinematic-av-sync"] = "PASS" if max(map(abs, offsets)) <= 100 and "master clock fallback" not in video_log else "FAIL"
-    return {"rows": rows, "sync_samples": len(sync), "max_abs_offset_ms": max(map(abs, offsets), default=None)}
+    clocks = {}
+    for name, log in (("cinematic-av-sync", video_log), ("comm-av-sync", comm_log)):
+        sync = re.findall(r"sync: video_pts=([\d.]+) audio_pts=([\d.]+) offset_ms=([-\d.]+)", log)
+        offsets = [float(s[2]) for s in sync]
+        if len(sync) >= 2 and any(float(b[1]) - float(a[1]) >= 1 for a, b in zip(sync, sync[1:])):
+            rows[name] = "PASS" if max(map(abs, offsets)) <= 100 and "master clock fallback" not in log else "FAIL"
+        clocks[name] = {"samples": len(sync), "max_abs_offset_ms": max(map(abs, offsets), default=None)}
+    return {"rows": rows, "clocks": clocks}
 
 
 def main():
@@ -54,6 +57,7 @@ def main():
     check.add_argument("--input-log", type=Path, required=True)
     check.add_argument("--audio-log", type=Path)
     check.add_argument("--video-log", type=Path)
+    check.add_argument("--comm-log", type=Path)
     check.add_argument("--baseline", type=Path)
     check.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
@@ -64,7 +68,7 @@ def main():
         return 0
     def read(path):
         return path.read_text(encoding="utf-8", errors="replace") if path else ""
-    result = grade(read(args.input_log), read(args.audio_log), read(args.video_log))
+    result = grade(read(args.input_log), read(args.audio_log), read(args.video_log), read(args.comm_log))
     if args.baseline:
         baseline = json.loads(read(args.baseline))["rows"]
         result["differences"] = {name: {"baseline": baseline.get(name), "candidate": verdict}
