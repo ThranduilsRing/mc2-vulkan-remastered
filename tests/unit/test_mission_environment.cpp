@@ -351,8 +351,8 @@ TEST_CASE("MissionEnvironment/loose building and texture overlays beat bundled k
         input.close();
         files.put(std::string("mods/env-a/") + key, "mounted user building");
         InitModSearchPaths("mods");
-        REQUIRE(LookupModOwner(key));
-        CHECK(std::string(LookupModOwner(key)) == "env-a");
+        // Stock campaign + add-ons: the stock-props guard keeps the stock (loose) building over a pack override.
+        CHECK(LookupModOwner(key) == nullptr);
     }
 }
 
