@@ -7,6 +7,7 @@
 #include "save_sections.h"
 #include "unit_stance.h"
 #include "save_identity.h"
+#include "../mclib/campaign_mod_catalogue.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <optional>
 #include <span>
@@ -29,7 +30,6 @@
 #include "save_layout_guard.h"
 #include "mc2fmt.h"
 #include "mission_load_frame.h"
-#include "mc2_dialog.h"
 #include "logistics.h"
 #include "missionbegin.h"
 #include "../GameAdapters/MechRenderAdapter.h"
@@ -666,8 +666,17 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		// The running mission is the only one a quickload can resume in place: refuse another mission's (or mod's) save before teardown.
 		const std::string campaignText = f.saveV2 ? savedPacketText(loadFile, static_cast<int>(f.sectionsPacket) - 3) : std::string{};
 		const std::string modNow = PlayerFrontEnd::saveModField(PlayerFrontEnd::activeModId());
-		if (!mc2::save::savedIdentityMatches(savedPacketText(loadFile, 2), missionFileName, campaignText, modNow,
-			PlayerFrontEnd::saveModField(PlayerFrontEnd::activeModDeps()))) {
+		// Match the effective layers written by LogisticsData::save, including campaign-rule add-ons.
+		const std::string depsNow = PlayerFrontEnd::saveModField(mc2::mods::dependencies(
+			PlayerFrontEnd::activeModDeps(), LogisticsData::instance->rules().mods, mc2::mods::catalogue("mods")));
+		const std::string missionText = savedPacketText(loadFile, 2);
+		MC2_LOG(Io, Info, "save identity side=saved MissionName=\"{}\" ActiveMod=\"{}\" ModDeps=\"{}\"",
+			mc2::save::fitStringValue(missionText, "MissionName").value_or("<missing>"),
+			mc2::save::fitStringValue(campaignText, "ActiveMod").value_or("<missing>"),
+			mc2::save::fitStringValue(campaignText, "ModDeps").value_or("<missing>"));
+		MC2_LOG(Io, Info, "save identity side=running MissionName=\"{}\" ActiveMod=\"{}\" ModDeps=\"{}\"",
+			mc2::fmt::safe(missionFileName), modNow, depsNow);
+		if (!mc2::save::savedIdentityMatches(missionText, missionFileName, campaignText, modNow, depsNow)) {
 			mc2::fmt::print_err("[SAVE v2] event=reject reason=other_mission running={} file={}\n", mc2::fmt::safe(missionFileName), mc2::fmt::safe(loadFileName));
 			f.incompatibleSave = true;
 			f.otherMissionRefused = true;
@@ -1084,21 +1093,21 @@ void Mission::load (mc2::czstring loadFileName)
 
 	auto showIncompatibleSave = [&] {
 		if (f.incompatibleSave) {
-			char message[1024]{};
-			char title[256]{};
+			char message[128]{};
 			if (f.campaignRefused)
 				mc2::fmt::to_buf(message, "This saved game could not be loaded: its campaign file is missing or damaged.");
 			else if (f.otherMissionRefused)
-				mc2::fmt::to_buf(message, "Quick Load only resumes the mission it was saved in. This quick save is from a different mission or mod; load it from the Load Game menu.");
+				mc2::fmt::to_buf(message, "Quick Load refused: different mission or mod. Use Load Game to change missions.");
 			else
 				cLoadString(IDS_QUICKSAVE_VERSION_WRONG, message, sizeof(message) - 1);
-			cLoadString(IDS_GAME_ERROR, title, sizeof(title) - 1);
-			mc2MessageBox(message, title, MB_OK | MB_ICONWARNING, IDOK);
-			// Time spent in the dialog must not reach scenarioTime on the next update.
-			LastTimeGetTime = timeGetTime();
+			MC2_LOG(Io, Warn, "save rejected: {}", message);
+			if (missionInterface)
+				missionInterface->getControlGui()->setChatText("", message, 0, 0xffffffff);
 		}
 	};
 	if (openSaveFile(f)) {
+		extern bool g_resaveAfterQuickload;
+		g_resaveAfterQuickload = false;
 		loadRestoreInput(f);
 		showIncompatibleSave();
 		return;
