@@ -3939,7 +3939,7 @@ def pack_target(src_root, target, hashes):
     try:
         jobs = max(1, min(kit_payload_jobs(), 8))
         pa.build(target, scratch, jobs, None, PAK_CACHE_ROOT / "pack-convert")  # unchanged stock FST key / loose inputs reuse the converted packs
-        if pa.verify(target, scratch) != 0:
+        if pa.verify(target, scratch, jobs) != 0:
             return "FAIL pack round trip mismatch (target left loose)"
         manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))
         if ap.main([str(target), str(scratch)]) != 0:
