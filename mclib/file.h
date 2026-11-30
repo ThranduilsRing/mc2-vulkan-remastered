@@ -178,6 +178,7 @@ class File
 		// so File::write on it fails with BAD_WRITE_ERR instead of scribbling on the caller's const memory.
 		unsigned char*			m_writableImage;
 		std::vector<unsigned char>	m_ownedImage;
+		bool					m_packedLoose = false;
 
 	public:
 
@@ -217,7 +218,8 @@ class File
 
 			virtual long open (File *_parent, unsigned long fileSize, long numChildren = 50);
 			
-			bool isLoadedFromDisk(void) const { return (handle != -1) && (fastFile == nullptr); }
+			// A loose or mod pack (paks/loose.mc2pak, mods/<id>/mod.mc2pak) stands in for the loose tree, so its members read as disk files.
+			bool isLoadedFromDisk(void) const { return ((handle != -1) && (fastFile == nullptr)) || m_packedLoose; }
 
 			void deleteFile (void);
 

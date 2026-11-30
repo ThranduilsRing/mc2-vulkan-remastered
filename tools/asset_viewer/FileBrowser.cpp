@@ -1,8 +1,10 @@
 #include "FileBrowser.h"
 #include "TextureDecoderRegistry.h"
 #include "TextureExtensions.h"
+#include "TextureDecoder.h"
 #include "imgui.h"
 #include <algorithm>
+#include <cctype>
 #include <string>
 #include <filesystem>
 #include <system_error>
@@ -131,6 +133,19 @@ void FileBrowser::refresh()
         std::string name = it->path().filename().string();
         if (IsSupportedTextureFile(name)) entries_.push_back(name);
     }
+    // One entry per stem: a stem's cooked .ktx2 sidecar (or "<name>.tga.ktx2" pack form) is the same texture as its source, which wins.
+    auto stemOf = [](const std::string& n) {
+        std::string s = fs::path(n).stem().string();
+        if (TextureExtLower(n) == "ktx2" && fs::path(s).has_extension()) s = fs::path(s).stem().string();
+        std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return s;
+    };
+    std::stable_sort(entries_.begin(), entries_.end(), [&](const std::string& a, const std::string& b) {
+        const std::string sa = stemOf(a), sb = stemOf(b);
+        return sa != sb ? sa < sb : (TextureExtLower(a) == "ktx2") < (TextureExtLower(b) == "ktx2");
+    });
+    entries_.erase(std::unique(entries_.begin(), entries_.end(), [&](const std::string& a, const std::string& b) { return stemOf(a) == stemOf(b); }),
+                   entries_.end());
     if (ec) scanError_ = std::string("Scan error: ") + ec.message();
     else if (entries_.empty() && scanError_.empty()) {
         std::string extList;

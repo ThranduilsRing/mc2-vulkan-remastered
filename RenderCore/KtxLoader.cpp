@@ -26,6 +26,7 @@
 #pragma warning(disable: 4244)  // vendored decoder: bit-math int->uint8 stores, not ours to rewrite
 #endif
 #include "../3rdparty/bcdec/bcdec.h"
+#include "../3rdparty/basisu/zstd/zstd.h"
 #ifdef _MSC_VER
 #pragma warning(pop)
 #endif
@@ -93,7 +94,9 @@ KtxParseResult ktxParse(std::span<const uint8_t> file)
     const uint32_t levels = readU32(h + 28);
     const uint32_t supercompression = readU32(h + 32);
     // A Basis payload (vkFormat 0, or BasisLZ / Zstd supercompression) is transcoded to BC blocks by the vendored transcoder.
-    if (vkFormat == 0 || supercompression != 0) return ktxParseBasis(file);
+    // Lossless RGBA8 with Zstd supercompression (the packed-asset format) is decoded here; every other supercompressed file is Basis.
+    const bool zstdRgba8 = supercompression == 2 && (vkFormat == kVkFormatR8G8B8A8Unorm || vkFormat == kVkFormatR8G8B8A8Srgb);
+    if (vkFormat == 0 || (supercompression != 0 && !zstdRgba8)) return ktxParseBasis(file);
 
     const bool isRgba8 = vkFormat == kVkFormatR8G8B8A8Unorm || vkFormat == kVkFormatR8G8B8A8Srgb;
     const bool isBc6h = vkFormat == kVkFormatBc6hUfloat || vkFormat == kVkFormatBc6hSfloat;
@@ -105,7 +108,7 @@ KtxParseResult ktxParse(std::span<const uint8_t> file)
     const uint32_t blockSize = isBc1 ? 8u : blockCompressed ? 16u : 0u;   // both 4x4 blocks of 16 bytes
     if (!isRgba8 && !blockCompressed) { r.error = "unsupported vkFormat"; return r; }
     // typeSize is 1 for both the 8-bit RGBA formats and the block formats.
-    if (typeSize != 1 || depth != 0 || layers > 1 || faces != 1 || supercompression != 0) {
+    if (typeSize != 1 || depth != 0 || layers > 1 || faces != 1 || (supercompression != 0 && !zstdRgba8)) {
         r.error = "not a stored 2D single-layer single-face image";
         return r;
     }
@@ -144,9 +147,10 @@ KtxParseResult ktxParse(std::span<const uint8_t> file)
         const uint8_t* e = bytes + kLevelIndexOffset + std::size_t{lvl} * kLevelEntryBytes;
         const uint64_t offset = readU64(e);
         const uint64_t length = readU64(e + 8);
-        if (length != levelBytes(width, height, lvl, blockSize)) { r.error = "level byte length does not match the format"; return r; }
+        const uint64_t rawLength = readU64(e + 16);   // uncompressed length; == length when stored
+        if (rawLength != levelBytes(width, height, lvl, blockSize)) { r.error = "level byte length does not match the format"; return r; }
         if (offset > size || length > size - offset) { r.error = "level data runs past the end of the file"; return r; }
-        if (readU64(e + 16) != length || offset < kLevelIndexOffset + levels * kLevelEntryBytes) {
+        if ((!zstdRgba8 && rawLength != length) || offset < kLevelIndexOffset + levels * kLevelEntryBytes) {
             r.error = "invalid stored length or level overlaps header"; return r;
         }
         for (uint32_t prior = 0; prior < lvl; ++prior) {
@@ -155,12 +159,21 @@ KtxParseResult ktxParse(std::span<const uint8_t> file)
             if (offset < po + pl && po < offset + length) { r.error = "overlapping levels"; return r; }
         }
         img.mipByteOffsets[lvl] = total;
-        total += length;
+        total += rawLength;
     }
     img.pixels.resize(static_cast<std::size_t>(total));
     for (uint32_t lvl = 0; lvl < levels; ++lvl) {
         const uint8_t* e = bytes + kLevelIndexOffset + std::size_t{lvl} * kLevelEntryBytes;
-        std::memcpy(img.pixels.data() + img.mipByteOffsets[lvl], bytes + readU64(e), static_cast<std::size_t>(readU64(e + 8)));
+        uint8_t* dst = img.pixels.data() + img.mipByteOffsets[lvl];
+        if (zstdRgba8) {
+            const size_t rawLen = static_cast<size_t>(readU64(e + 16));
+            if (ZSTD_decompress(dst, rawLen, bytes + readU64(e), static_cast<size_t>(readU64(e + 8))) != rawLen) {
+                r.error = "zstd level decode failed";
+                return r;
+            }
+        } else {
+            std::memcpy(dst, bytes + readU64(e), static_cast<std::size_t>(readU64(e + 8)));
+        }
     }
     img.width = static_cast<int>(width);
     img.height = static_cast<int>(height);
