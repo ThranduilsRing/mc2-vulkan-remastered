@@ -6,8 +6,8 @@
 #include <errno.h>
 #include <string.h>
 
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_ttf.h>
+#include <SDL3/SDL.h>
+#include <SDL3_ttf/SDL_ttf.h>
 
 static const uint32_t NUM_GLYPHS = 255 - 32;
 static const uint32_t START_GLYPH = 32;
@@ -170,7 +170,7 @@ int main(int argc, char** argv)
     const Uint32 black = SDL_MapRGBA(fontTexture->format, 0,0,0, 0);
     const Uint32 white = SDL_MapRGBA(fontTexture->format, 255,255,255, 255);
 
-    SDL_FillRect(fontTexture, 0, black);
+    SDL_FillSurfaceRect(fontTexture, 0, black);
 
     int x = 0;
     int y = 0;

@@ -51,7 +51,7 @@
                                // lookupAtPixel always read back 0.
 #include "editorinterface.h"
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include "Gates/gate.h"
 #include "Gates/render_options_publish.h"
 
@@ -403,11 +403,11 @@ LRESULT CALLBACK GameOSWinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
     {
         SDL_Event ev;
         ev.type = (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN)
-                      ? SDL_KEYDOWN : SDL_KEYUP;
+                      ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
         ev.key.keysym.scancode = static_cast<SDL_Scancode>(MapVirtualKey(
             static_cast<UINT>(wParam), MAPVK_VK_TO_VSC));
         ev.key.keysym.sym      = SDL_GetKeyFromScancode(ev.key.keysym.scancode);
-        ev.key.keysym.mod      = KMOD_NONE;
+        ev.key.keysym.mod      = SDL_KMOD_NONE;
         SDL_PushEvent(&ev);
         break;
     }
@@ -534,21 +534,21 @@ DWORD __stdcall RunGameOSLogic()
 #endif
         switch (event.type)
         {
-        case SDL_KEYDOWN:
-        case SDL_KEYUP:
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
             input::handleKeyEvent(&event);
             break;
 
-        case SDL_MOUSEMOTION:
+        case SDL_EVENT_MOUSE_MOTION:
             input::handleMouseMotion(&event);
             break;
 
-        case SDL_MOUSEWHEEL:
+        case SDL_EVENT_MOUSE_WHEEL:
             input::handleMouseWheel(&event);
             break;
 
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
             input::handleMouseButton(&event);
             break;
         }

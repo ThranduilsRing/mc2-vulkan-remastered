@@ -715,7 +715,7 @@ void LoadScreen::render( int x, int y )
 	// Keep the stock localized label and colour; only the trailing dots vary with wall time.
 	std::string label = text.text;
 	while (!label.empty() && (label.back() == '.' || label.back() == ' ')) label.pop_back();
-	label += " " + std::string(graphics::loading_dots(SDL_GetTicks64()), '.');
+	label += " " + std::string(graphics::loading_dots(SDL_GetTicks()), '.');
 	const int boxWidth = std::max(static_cast<int>(text.width()), static_cast<int>(text.font.width("Terrain textures")));
 	const int boxX = std::clamp(static_cast<int>(text.x() + (text.width() - boxWidth) / 2), 0,
 	                          std::max(0, Environment.screenWidth - boxWidth));
@@ -733,7 +733,7 @@ void LoadScreen::render( int x, int y )
 		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
 			static Uint64 lastShot = 0;
 			static unsigned shot = 0;
-			const auto now = SDL_GetTicks64();
+			const auto now = SDL_GetTicks();
 			if (shot < 5 && now - lastShot >= 350) {
 				const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
 				if (gos::screenshot::request(path.c_str())) lastShot = now;

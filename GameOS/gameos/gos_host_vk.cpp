@@ -18,7 +18,7 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "../../RenderWorld/RenderWorld.h"   // advanceFrame: the handle-slot clock
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <string>
 #include <string_view>
 #include <cstdio>

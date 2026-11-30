@@ -2,8 +2,8 @@
 #include "gos_profiler.h"
 #include "../../3rdparty/dr_wav.h"
 #include "audio_resample.h"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_mixer.h>
+#include <SDL3/SDL.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <climits>
 #include <cstdlib>
 #include <cstring>

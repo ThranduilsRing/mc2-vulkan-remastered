@@ -43,7 +43,7 @@
 #endif
 #include <windows.h>
 #ifdef PLATFORM_WINDOWS
-#include <SDL2/SDL_syswm.h>
+#include <SDL3/SDL_syswm.h>
 #endif
 #else
 #include <unistd.h>

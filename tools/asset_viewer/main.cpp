@@ -5,7 +5,7 @@
 #include "build_identity.h"
 #include <cstdio>
 #include <cstring>
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "tool_vk_gpu.h"
 #include "imgui.h"
 #include "backends/imgui_impl_sdl2.h"
@@ -103,7 +103,7 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (toolvk::captureRequested()) winFlags |= SDL_WINDOW_HIDDEN;
     SDL_Window* window = SDL_CreateWindow(
         "MC2 Asset Viewer",
@@ -147,13 +147,13 @@ int main(int argc, char* argv[])
             while (SDL_PollEvent(&event))
             {
                 ImGui_ImplSDL2_ProcessEvent(&event);
-                if (event.type == SDL_QUIT)
+                if (event.type == SDL_EVENT_QUIT)
                     running = false;
                 if (event.type == SDL_WINDOWEVENT &&
-                    event.window.event == SDL_WINDOWEVENT_CLOSE &&
+                    event.window.event == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                     event.window.windowID == SDL_GetWindowID(window))
                     running = false;
-                if (event.type == SDL_DROPFILE){ app.onFileDropped(event.drop.file); SDL_free(event.drop.file); }
+                if (event.type == SDL_EVENT_DROP_FILE){ app.onFileDropped(event.drop.file); SDL_free(event.drop.file); }
             }
 
             if (!toolvk::begin(vk)) { SDL_Delay(10); continue; }

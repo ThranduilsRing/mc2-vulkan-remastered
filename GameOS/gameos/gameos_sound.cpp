@@ -11,8 +11,8 @@
 #include <utility>
 #include <string>
 #include <unordered_set>
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_mixer.h>
+#include <SDL3/SDL.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -121,7 +121,7 @@ class SoundEngine {
         }
 
         SDL_AudioFormat getFormat() const { return format_; }
-        bool isFloat() const { return format_ == AUDIO_F32SYS; }
+        bool isFloat() const { return format_ == SDL_AUDIO_F32; }
         int getNumChannels() const { return channels_; }
         int getFrequency() const { return frequency_; }
 
@@ -166,9 +166,9 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
 
     frequency_ = frequency;
     if(b_fmt_16_bit) {
-        format_ = b_fmt_signed ? AUDIO_S16LSB : AUDIO_U16LSB;
+        format_ = b_fmt_signed ? SDL_AUDIO_S16LE : AUDIO_U16LSB;
     } else {
-        format_ = b_fmt_signed ? AUDIO_S8 : AUDIO_U8;
+        format_ = b_fmt_signed ? SDL_AUDIO_S8 : SDL_AUDIO_U8;
     }
     channels_ = b_stereo ? 2 : 1;
     chunksize_ = 1024;
@@ -177,10 +177,10 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
     // mixer never converts and the device never re-converts. SDL picks the device rate when
     // frequency changes are allowed; S16 is the fallback if the device refuses float.
     chunksize_ = 2048;
-    format_ = AUDIO_F32SYS;
+    format_ = SDL_AUDIO_F32;
     int rv = Mix_OpenAudioDevice(frequency_, format_, channels_, chunksize_, nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     if (rv == -1) {
-        format_ = AUDIO_S16SYS;
+        format_ = SDL_AUDIO_S16;
         rv = Mix_OpenAudioDevice(frequency_, format_, channels_, chunksize_, nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
     }
     // A 96/192 kHz device would double or quadruple every clip's PCM and the mixer's work for no
@@ -323,15 +323,15 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
         gosASSERT(res_type == gosAudio_UserMemory);
         src_freq = ga_wf->nSamplesPerSec;
         // WAV spec: 8-bit PCM is UNSIGNED (silence=128), 16-bit PCM is signed.
-        src_fmt = ga_wf->wBitsPerSample==8 ? AUDIO_U8 : AUDIO_S16LSB;
+        src_fmt = ga_wf->wBitsPerSample==8 ? SDL_AUDIO_U8 : SDL_AUDIO_S16LE;
         src_channels = ga_wf->nChannels;
         databuf = static_cast<uint8_t*>(data);
         src_datasize = size;
     }
 
-    if (src_channels < 1 || src_freq < 1 || (src_fmt != AUDIO_U8 && src_fmt != AUDIO_S16LSB)) { *hgosaudio = nullptr; return; }
+    if (src_channels < 1 || src_freq < 1 || (src_fmt != SDL_AUDIO_U8 && src_fmt != SDL_AUDIO_S16LE)) { *hgosaudio = nullptr; return; }
     if (!g_sound_engine->wavWorker) { *hgosaudio = nullptr; return; }
-    const bool eightBit = src_fmt == AUDIO_U8;
+    const bool eightBit = src_fmt == SDL_AUDIO_U8;
     // The game may free its buffer after this call; the copy is the only main-thread work.
     // Decode, band-limited resample and format conversion run on the WAV worker, and the
     // channel waits on the delivery exactly like a file WAV.

@@ -17,7 +17,7 @@
 #define S_ISREG(x) ((_S_IFREG & (x)) != 0)
 #endif
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "mc2fmt.h"

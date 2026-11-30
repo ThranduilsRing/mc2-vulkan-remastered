@@ -130,9 +130,9 @@ static LONG WINAPI mc2_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
 }
 #endif
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #ifdef _WIN32
-#include <SDL2/SDL_system.h>
+#include <SDL3/SDL_system.h>
 #endif
 #include "gos_input.h"
 
@@ -230,11 +230,11 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 // the symbol. Toggled at runtime via RAlt+0 (see handle_key_down).
 
 static void handle_key_down( SDL_Keysym* keysym ) {
-    const bool alt_debug = (keysym->mod & KMOD_ALT) != 0;
+    const bool alt_debug = (keysym->mod & SDL_KMOD_ALT) != 0;
     switch( keysym->sym ) {
         case SDLK_ESCAPE:
             // Documented quit is RAlt+Escape (docs/modding-guide.md). LAlt+Esc is the Windows window-cycle shortcut and must not end the game.
-            if((keysym->mod & KMOD_RALT) != 0)
+            if((keysym->mod & SDL_KMOD_RALT) != 0)
                 request_exit("ralt_escape");
             break;
         case 'd':
@@ -369,7 +369,7 @@ static void handle_key_down( SDL_Keysym* keysym ) {
             // RAlt+Shift+C: deliberate crash-bundle smoke test.
             // Must be gated with both ALT and SHIFT to avoid colliding with
             // normal gameplay 'c' bindings.
-            if (alt_debug && (keysym->mod & KMOD_SHIFT) != 0) {
+            if (alt_debug && (keysym->mod & SDL_KMOD_SHIFT) != 0) {
                 crashbundle_trigger_test_crash();
             }
             break;
@@ -394,8 +394,8 @@ void process_events( void ) {
 #ifdef MC2_VULKAN
         // Observe display notifications before the unfocused-input filter.
         const bool displayChange = event.type == SDL_DISPLAYEVENT ||
-            (event.type == SDL_WINDOWEVENT && (event.window.event == SDL_WINDOWEVENT_MOVED ||
-                                              event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED));
+            (event.type == SDL_WINDOWEVENT && (event.window.event == SDL_EVENT_WINDOW_MOVED ||
+                                              event.window.event == SDL_EVENT_WINDOW_DISPLAY_CHANGED));
         if (displayChange) mc2vk::notifyDisplayChanged();
 #endif
 #ifdef MC2_IMGUI
@@ -406,33 +406,33 @@ void process_events( void ) {
         // While unfocused, drop input events but let window events through
         // so FOCUS_GAINED can propagate to the switch below and clear the
         // flag. The prior form compared event.type against a subevent value
-        // (SDL_WINDOWEVENT_FOCUS_GAINED, always .window.event never .type),
+        // (SDL_EVENT_WINDOW_FOCUS_GAINED, always .window.event never .type),
         // which could never match and would have jammed this loop if the
         // FOCUS_LOST handler had ever actually fired.
-        // Closing always works: SDL_QUIT (WM_CLOSE, taskbar close) is never input.
-        if (g_focus_lost && event.type != SDL_WINDOWEVENT && event.type != SDL_QUIT) {
+        // Closing always works: SDL_EVENT_QUIT (WM_CLOSE, taskbar close) is never input.
+        if (g_focus_lost && event.type != SDL_WINDOWEVENT && event.type != SDL_EVENT_QUIT) {
             continue;
         }
 
         switch( event.type ) {
-        case SDL_KEYDOWN:
+        case SDL_EVENT_KEY_DOWN:
             handle_key_down( &event.key.keysym );
             // fallthrough
-        case SDL_KEYUP:
+        case SDL_EVENT_KEY_UP:
             input::handleKeyEvent(&event);
             break;
-        case SDL_QUIT:
+        case SDL_EVENT_QUIT:
             request_exit("sdl_quit");   // WM_CLOSE / Alt+F4 / the OS closing a ghosted window
             break;
         case SDL_WINDOWEVENT:
             // Window subevents live in event.window.event, not event.type.
-            // The prior top-level cases `SDL_WINDOWEVENT_RESIZED` (enum
-            // value 5) and `SDL_WINDOWEVENT_FOCUS_LOST` (value 13) never
+            // The prior top-level cases `SDL_EVENT_WINDOW_RESIZED` (enum
+            // value 5) and `SDL_EVENT_WINDOW_FOCUS_LOST` (value 13) never
             // actually fired because event.type for any window-related
             // event is SDL_WINDOWEVENT (0x200). Fixed to dispatch properly.
             switch (event.window.event) {
-            case SDL_WINDOWEVENT_RESIZED:
-            case SDL_WINDOWEVENT_SIZE_CHANGED: {
+            case SDL_EVENT_WINDOW_RESIZED:
+            case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
                 float w = static_cast<float>(event.window.data1);
                 float h = static_cast<float>(event.window.data2);
 
@@ -460,12 +460,12 @@ void process_events( void ) {
                 MC2_LOG(Core, Debug, "resize event: w: {:f} h:{:f}", w, h);
                 break;
             }
-            case SDL_WINDOWEVENT_MOVED:
+            case SDL_EVENT_WINDOW_MOVED:
                 graphics::refresh_mouse_grab();
                 break;
-            case SDL_WINDOWEVENT_FOCUS_GAINED:
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
                 graphics::main_phase("focus_gained");
-                s_focusMeter.gained(SDL_GetTicks64());
+                s_focusMeter.gained(SDL_GetTicks());
                 graphics::window_checkpoint("focus_gained_before");
                 graphics::window_checkpoint("focus_gained_after", true);
                 // Re-assert the mouse grab on focus regain. The initial
@@ -488,12 +488,12 @@ void process_events( void ) {
                 g_focus_lost = false;
                 input::setInputFocus(true);
                 break;
-            case SDL_WINDOWEVENT_ENTER:
+            case SDL_EVENT_WINDOW_MOUSE_ENTER:
                 graphics::apply_os_cursor_policy("enter", !g_focus_lost);
                 break;
-            case SDL_WINDOWEVENT_FOCUS_LOST:
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
                 graphics::main_phase("focus_lost");
-                s_focusMeter.lost(SDL_GetTicks64());
+                s_focusMeter.lost(SDL_GetTicks());
                 graphics::window_checkpoint("focus_lost");
                 // Release grab so Alt-Tab and other windows behave cleanly.
                 graphics::set_mouse_grab(false);
@@ -503,14 +503,14 @@ void process_events( void ) {
                 break;
             }
             break;
-        case SDL_MOUSEMOTION:
+        case SDL_EVENT_MOUSE_MOTION:
             input::handleMouseMotion(&event); 
             break;
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
             //input::handleMouseButton(&event);
             break;
-        case SDL_MOUSEWHEEL:
+        case SDL_EVENT_MOUSE_WHEEL:
             input::handleMouseWheel(&event);
             break;
         }
@@ -779,7 +779,7 @@ void graphics::redraw_loading_screen()
     if (!g_loadingWindow || !g_loadingDraw || loading_phase().empty()) return;
     static Uint64 lastDraw = 0;
     static bool drawing = false;
-    const auto now = SDL_GetTicks64();
+    const auto now = SDL_GetTicks();
     if (drawing || now - lastDraw < 100) return;
     lastDraw = now;
     drawing = true;
@@ -816,7 +816,7 @@ extern "C" void mission_load_pump()
     graphics::pump_loading_events();
     if (SmokeMode::state().headless) return;
     static mc2::loadpump::CursorThrottle cursorThrottle;
-    if (!cursorThrottle.due(SDL_GetTicks64())) return;
+    if (!cursorThrottle.due(SDL_GetTicks())) return;
     graphics::redraw_loading_screen();
     // The sprite cannot advance during synchronous loading; use the OS arrow.
     // The central policy preserves the unattended harness cursor guard.
@@ -844,7 +844,7 @@ extern "C" void mission_phase_begin()
     if (!graphics::loading_phase().empty())   // a load that returned early (a multiplayer drop) never reached mission_phase_report
         graphics::end_loading_events();
     graphics::begin_loading_events();
-    mc2::loadpump::meter.mission.begin(SDL_GetTicks64(), "mission_load_start", SmokeMode::state().headless);
+    mc2::loadpump::meter.mission.begin(SDL_GetTicks(), "mission_load_start", SmokeMode::state().headless);
     mission_load_pump();
     g_missionTraceFrames = 5;
     g_missionReadyTrace = 0;
@@ -861,8 +861,8 @@ extern "C" void mission_phase_mark(mc2::czstring name)
     mission_load_pump();
     graphics::loading_events_phase(name);
     auto& pumpScope = mc2::loadpump::meter.mission;
-    pumpScope.mark(SDL_GetTicks64(), name);
-    if (strcmp(name, "mission_ready") == 0) pumpScope.end(SDL_GetTicks64());
+    pumpScope.mark(SDL_GetTicks(), name);
+    if (strcmp(name, "mission_ready") == 0) pumpScope.end(SDL_GetTicks());
     const Uint64 now = SDL_GetPerformanceCounter();
     const double freq = static_cast<double>(SDL_GetPerformanceFrequency());
     const double elapsed = static_cast<double>((now - g_mission_t0)) / freq;
@@ -1286,7 +1286,7 @@ int main(int argc, char** argv)
         ? (mc2::gate::isNonEmpty<"MC2_FPS_CAP">() ? mc2::gate::get<"MC2_FPS_CAP">() : 0) : -1;
     const auto& pacing = mc2::options::current();
     SDL_DisplayMode displayMode{};
-    const int displayIndex = g_sdl_window ? SDL_GetWindowDisplayIndex(g_sdl_window) : 0;
+    const int displayIndex = g_sdl_window ? SDL_GetDisplayForWindow(g_sdl_window) : 0;
     if (pacing.frameRateLimit == 6) SDL_GetDesktopDisplayMode(displayIndex >= 0 ? displayIndex : 0, &displayMode);
     const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayMode.refresh_rate, fpsCapIsSet, fpsCapSet, false);
     const int s_fps_cap_mission = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayMode.refresh_rate, fpsCapIsSet, fpsCapSet, true);
@@ -1345,7 +1345,7 @@ int main(int argc, char** argv)
 			frameRate = dt ? (1000.0f / static_cast<float>(dt)) : 0.0f;
         graphics::end_frame_phases(static_cast<uint64_t>(dt), g_mc2FrameCounter.load(std::memory_order_relaxed), mc2vk::present_thread::enabled(),
                                    mc2vk::present_thread::presentParked());
-        if (s_focusMeter.frame(SDL_GetTicks64(), static_cast<uint64_t>(dt), mc2vk::present_thread::lastPresentedMs())) {
+        if (s_focusMeter.frame(SDL_GetTicks(), static_cast<uint64_t>(dt), mc2vk::present_thread::lastPresentedMs())) {
             const auto& f = s_focusMeter;   // stdout is NUL in normal play: the trace event is the owner-session record
             mc2::fmt::print_out("[FOCUS v1] regain_ms={} first_present_ms={} worst_frame_ms={} settle_frames={} away_ms={}\n",
                 f.regainMs, f.firstPresentMs, f.worstFrameMs, f.frames, f.awayMs);

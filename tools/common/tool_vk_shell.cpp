@@ -1,8 +1,8 @@
 // tool_vk_shell -- see tool_vk_shell.h.
 #include "tool_vk_shell.h"
 
-#include <SDL.h>
-#include <SDL_vulkan.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 #include "backends/imgui_impl_sdl2.h"
 #include "backends/imgui_impl_vulkan.h"
 #include "imgui.h"

@@ -34,7 +34,7 @@
 #define NO_SDL_VULKAN_TYPEDEFS
 #include <span>
 #include <string_view>
-#include <SDL2/SDL_vulkan.h>
+#include <SDL3/SDL_vulkan.h>
 #endif
 #include <tracy/Tracy.hpp>
 #include "mc2_diag_verbose.h"

@@ -66,7 +66,7 @@
 
 // Fixed-timestep clock so the animated OOB FBM time matches the GL path under smoke.
 #include "gos_smoke.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cmath>

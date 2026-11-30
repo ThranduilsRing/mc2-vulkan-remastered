@@ -1,7 +1,7 @@
 #ifndef GAMEOS_GRAPHICS_H
 #define GAMEOS_GRAPHICS_H
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <string_view>
 #include <functional>
 #include <algorithm>

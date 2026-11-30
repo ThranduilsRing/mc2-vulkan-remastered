@@ -13,7 +13,7 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_cfg.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>

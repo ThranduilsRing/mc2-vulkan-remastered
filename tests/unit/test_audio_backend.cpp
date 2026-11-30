@@ -5,8 +5,8 @@
 #include "../../GameOS/gameos/music_stream.h"
 #include "../../GameOS/gameos/wav_worker.h"
 #include "alloc_probe.h"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_mixer.h>
+#include <SDL3/SDL.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -62,7 +62,7 @@ struct Capture {
         std::lock_guard lock(self.mutex);
         int rate = 0, channels = 0; Uint16 format = 0;
         Mix_QuerySpec(&rate, &format, &channels);
-        const bool isFloat = format == AUDIO_F32SYS;
+        const bool isFloat = format == SDL_AUDIO_F32;
         const auto count = std::min(self.pcm.size() - self.count, static_cast<std::size_t>(length) / (isFloat ? sizeof(float) : sizeof(short)));
         if (isFloat) {
             for (std::size_t i = 0; i < count; ++i) {
@@ -110,14 +110,14 @@ TEST_CASE("AudioBackend/file WAV preserves user-memory PCM") {
     const auto path = std::filesystem::temp_directory_path() / "mc2-file-pcm.wav";
     struct Remove { std::filesystem::path p; ~Remove() { std::filesystem::remove(p); } } cleanup{path};
     const auto name = path.string();
-    auto* file = SDL_RWFromFile(name.c_str(), "wb");
+    auto* file = SDL_IOFromFile(name.c_str(), "wb");
     REQUIRE(file != nullptr);
-    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + sizeof(original.pcm));
-    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
-    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
-    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
-    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, sizeof(original.pcm));
-    SDL_RWwrite(file, original.pcm.data(), sizeof(original.pcm), 1); SDL_RWclose(file);
+    SDL_WriteIO(file, "RIFF", 1, 4); SDL_WriteU32LE(file, 36 + sizeof(original.pcm));
+    SDL_WriteIO(file, "WAVEfmt ", 1, 8); SDL_WriteU32LE(file, 16);
+    SDL_WriteU16LE(file, 1); SDL_WriteU16LE(file, 2); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 88200); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 16);
+    SDL_WriteIO(file, "data", 1, 4); SDL_WriteU32LE(file, sizeof(original.pcm));
+    SDL_WriteIO(file, original.pcm.data(), sizeof(original.pcm), 1); SDL_CloseIO(file);
     HGOSAUDIO loaded = nullptr;
     gosAudio_CreateResource(&loaded, gosAudio_StreamedFile, name.c_str());
     REQUIRE(loaded != nullptr);
@@ -263,14 +263,14 @@ TEST_CASE("AudioBackend/two music slots stream independently across catalog rele
     const auto name = path.string();
     REQUIRE(gosAudio_PreloadMusic(name.c_str())); // Registration does no file IO.
     Clip original;
-    SDL_RWops* file = SDL_RWFromFile(name.c_str(), "wb");
+    SDL_IOStream* file = SDL_IOFromFile(name.c_str(), "wb");
     REQUIRE(file != nullptr);
-    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + sizeof(original.pcm));
-    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
-    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
-    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
-    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, sizeof(original.pcm));
-    SDL_RWwrite(file, original.pcm.data(), sizeof(original.pcm), 1); SDL_RWclose(file);
+    SDL_WriteIO(file, "RIFF", 1, 4); SDL_WriteU32LE(file, 36 + sizeof(original.pcm));
+    SDL_WriteIO(file, "WAVEfmt ", 1, 8); SDL_WriteU32LE(file, 16);
+    SDL_WriteU16LE(file, 1); SDL_WriteU16LE(file, 2); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 88200); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 16);
+    SDL_WriteIO(file, "data", 1, 4); SDL_WriteU32LE(file, sizeof(original.pcm));
+    SDL_WriteIO(file, original.pcm.data(), sizeof(original.pcm), 1); SDL_CloseIO(file);
     REQUIRE(gosAudio_PreloadMusic(name.c_str()));
     REQUIRE(gosAudio_PreloadMusic(name.c_str()));
     HGOSAUDIO first = nullptr, second = nullptr;
@@ -331,14 +331,14 @@ TEST_CASE("AudioBackend/stream prebuffers bounded chunks and loops without a gap
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove(path); } } cleanup{path};
     // Three stereo frames force multiple EOF boundaries inside one mixer buffer.
     const std::array<short, 6> samples{1000,2000,3000,4000,5000,6000};
-    SDL_RWops* file = SDL_RWFromFile(path.string().c_str(), "wb");
+    SDL_IOStream* file = SDL_IOFromFile(path.string().c_str(), "wb");
     REQUIRE(file != nullptr);
-    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + sizeof(samples));
-    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
-    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
-    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
-    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, sizeof(samples));
-    SDL_RWwrite(file, samples.data(), sizeof(samples), 1); SDL_RWclose(file);
+    SDL_WriteIO(file, "RIFF", 1, 4); SDL_WriteU32LE(file, 36 + sizeof(samples));
+    SDL_WriteIO(file, "WAVEfmt ", 1, 8); SDL_WriteU32LE(file, 16);
+    SDL_WriteU16LE(file, 1); SDL_WriteU16LE(file, 2); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 88200); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 16);
+    SDL_WriteIO(file, "data", 1, 4); SDL_WriteU32LE(file, sizeof(samples));
+    SDL_WriteIO(file, samples.data(), sizeof(samples), 1); SDL_CloseIO(file);
     auto stream = MusicStream::open(path.string().c_str(), 22050, 2);
     REQUIRE(stream);
     auto other = MusicStream::open(path.string().c_str(), 22050, 2);
@@ -386,20 +386,20 @@ TEST_CASE("AudioBackend/music prebuffer does not decode the declared full track"
     const auto path = std::filesystem::temp_directory_path() /
         ("mc2-stream-bounded-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".wav");
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove(path); } } cleanup{path};
-    SDL_RWops* file = SDL_RWFromFile(path.string().c_str(), "wb");
+    SDL_IOStream* file = SDL_IOFromFile(path.string().c_str(), "wb");
     REQUIRE(file);
     constexpr Uint32 declaredBytes = 1024u * 1024u * 1024u;
-    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + declaredBytes);
-    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
-    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
-    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
-    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, declaredBytes);
+    SDL_WriteIO(file, "RIFF", 1, 4); SDL_WriteU32LE(file, 36 + declaredBytes);
+    SDL_WriteIO(file, "WAVEfmt ", 1, 8); SDL_WriteU32LE(file, 16);
+    SDL_WriteU16LE(file, 1); SDL_WriteU16LE(file, 2); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 88200); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 16);
+    SDL_WriteIO(file, "data", 1, 4); SDL_WriteU32LE(file, declaredBytes);
     // A sparse one-GiB catalog track: bounded startup only touches the first queue.
     std::array<short, 32768> pcm;
     pcm.fill(2345);
-    SDL_RWwrite(file, pcm.data(), sizeof(pcm), 1);
-    REQUIRE(SDL_RWseek(file, 44 + declaredBytes - 1, RW_SEEK_SET) > 0);
-    SDL_RWwrite(file, "\0", 1, 1); SDL_RWclose(file);
+    SDL_WriteIO(file, pcm.data(), sizeof(pcm), 1);
+    REQUIRE(SDL_SeekIO(file, 44 + declaredBytes - 1, SDL_IO_SEEK_SET) > 0);
+    SDL_WriteIO(file, "\0", 1, 1); SDL_CloseIO(file);
     const ScopedLeakCheck allocations;
     auto stream = MusicStream::open(path.string().c_str(), 22050, 2);
     REQUIRE(stream);
@@ -418,14 +418,14 @@ TEST_CASE("AudioBackend/music staging stays bounded over a long resampled track"
     std::vector<short> pcm(22050 * 2 * 2);
     for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = static_cast<short>(8000 * std::sin(0.05 * static_cast<double>(i / 2)));
     const auto bytes = static_cast<Uint32>(pcm.size() * sizeof(short));
-    SDL_RWops* file = SDL_RWFromFile(path.string().c_str(), "wb");
+    SDL_IOStream* file = SDL_IOFromFile(path.string().c_str(), "wb");
     REQUIRE(file);
-    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 36 + bytes);
-    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 16);
-    SDL_WriteLE16(file, 1); SDL_WriteLE16(file, 2); SDL_WriteLE32(file, 22050);
-    SDL_WriteLE32(file, 88200); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 16);
-    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, bytes);
-    SDL_RWwrite(file, pcm.data(), bytes, 1); SDL_RWclose(file);
+    SDL_WriteIO(file, "RIFF", 1, 4); SDL_WriteU32LE(file, 36 + bytes);
+    SDL_WriteIO(file, "WAVEfmt ", 1, 8); SDL_WriteU32LE(file, 16);
+    SDL_WriteU16LE(file, 1); SDL_WriteU16LE(file, 2); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 88200); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 16);
+    SDL_WriteIO(file, "data", 1, 4); SDL_WriteU32LE(file, bytes);
+    SDL_WriteIO(file, pcm.data(), bytes, 1); SDL_CloseIO(file);
     // 22.05 -> 48 kHz float: decode batches never divide a chunk, the case that grew per track.
     for (const bool floatOut : {true, false}) {
         auto stream = MusicStream::open(path.string().c_str(), 48000, 2, floatOut);
@@ -451,21 +451,21 @@ TEST_CASE("AudioBackend/Microsoft ADPCM music decodes and loops as resident PCM"
     const auto path = std::filesystem::temp_directory_path() /
         ("mc2-stream-adpcm-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".wav");
     struct Cleanup { std::filesystem::path path; ~Cleanup() { std::filesystem::remove(path); } } cleanup{path};
-    SDL_RWops* file = SDL_RWFromFile(path.string().c_str(), "wb");
+    SDL_IOStream* file = SDL_IOFromFile(path.string().c_str(), "wb");
     REQUIRE(file);
-    SDL_RWwrite(file, "RIFF", 1, 4); SDL_WriteLE32(file, 90);
-    SDL_RWwrite(file, "WAVEfmt ", 1, 8); SDL_WriteLE32(file, 50);
-    SDL_WriteLE16(file, 2); SDL_WriteLE16(file, 1); SDL_WriteLE32(file, 22050);
-    SDL_WriteLE32(file, 44100); SDL_WriteLE16(file, 8); SDL_WriteLE16(file, 4);
-    SDL_WriteLE16(file, 32); SDL_WriteLE16(file, 4); SDL_WriteLE16(file, 7);
+    SDL_WriteIO(file, "RIFF", 1, 4); SDL_WriteU32LE(file, 90);
+    SDL_WriteIO(file, "WAVEfmt ", 1, 8); SDL_WriteU32LE(file, 50);
+    SDL_WriteU16LE(file, 2); SDL_WriteU16LE(file, 1); SDL_WriteU32LE(file, 22050);
+    SDL_WriteU32LE(file, 44100); SDL_WriteU16LE(file, 8); SDL_WriteU16LE(file, 4);
+    SDL_WriteU16LE(file, 32); SDL_WriteU16LE(file, 4); SDL_WriteU16LE(file, 7);
     const std::array<short, 14> coefficients{256,0, 512,-256, 0,0, 192,64, 240,0, 460,-208, 392,-232};
-    for (short coefficient : coefficients) SDL_WriteLE16(file, static_cast<Uint16>(coefficient));
-    SDL_RWwrite(file, "fact", 1, 4); SDL_WriteLE32(file, 4); SDL_WriteLE32(file, 4);
-    SDL_RWwrite(file, "data", 1, 4); SDL_WriteLE32(file, 8);
+    for (short coefficient : coefficients) SDL_WriteU16LE(file, static_cast<Uint16>(coefficient));
+    SDL_WriteIO(file, "fact", 1, 4); SDL_WriteU32LE(file, 4); SDL_WriteU32LE(file, 4);
+    SDL_WriteIO(file, "data", 1, 4); SDL_WriteU32LE(file, 8);
     const Uint8 predictor = 0, codes = 0;
-    SDL_RWwrite(file, &predictor, 1, 1); SDL_WriteLE16(file, 16);
-    SDL_WriteLE16(file, 1000); SDL_WriteLE16(file, 1000); SDL_RWwrite(file, &codes, 1, 1);
-    SDL_RWclose(file);
+    SDL_WriteIO(file, &predictor, 1, 1); SDL_WriteU16LE(file, 16);
+    SDL_WriteU16LE(file, 1000); SDL_WriteU16LE(file, 1000); SDL_WriteIO(file, &codes, 1, 1);
+    SDL_CloseIO(file);
     auto stream = MusicStream::open(path.string().c_str(), 22050, 2);
     REQUIRE(stream);
     stream->setLoop(true);

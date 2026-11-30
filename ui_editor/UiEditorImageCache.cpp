@@ -17,7 +17,7 @@
 
 #include "UiEditorImageCache.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../tools/common/tool_vk_gpu.h"
 
 #include "utils/Image.h"
@@ -78,11 +78,11 @@ namespace
 
 	bool FileExists(const std::string& path)
 	{
-		SDL_RWops* rw = SDL_RWFromFile(path.c_str(), "rb");
+		SDL_IOStream* rw = SDL_IOFromFile(path.c_str(), "rb");
 		if (rw == nullptr)
 			return false;
 
-		SDL_RWclose(rw);
+		SDL_CloseIO(rw);
 		return true;
 	}
 

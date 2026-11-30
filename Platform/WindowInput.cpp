@@ -14,7 +14,7 @@
 #include <tracy/Tracy.hpp>
 
 #include <cassert>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include "gos_input.h"
 
 // The one SDL window, owned by gos_render (gos_render.cpp / EditorGosRender.cpp). Platform reads it through
@@ -311,7 +311,7 @@ uint32_t GetKey()
 
             const bool shift_pressed = !!(ki->last_state_[SDL_SCANCODE_LSHIFT] || ki->last_state_[SDL_SCANCODE_RSHIFT]);
             const bool register_mod = /*caps_pressed ^ */shift_pressed; 
-            if(c >= SDLK_a && c<=SDLK_z && register_mod)
+            if(c >= SDLK_A && c<=SDLK_Z && register_mod)
             {
                 c-=32;
             }
@@ -423,7 +423,7 @@ int GetWindowDisplayIndex()
 {
     SDL_Window* w = window();
     assert(w);
-    return SDL_GetWindowDisplayIndex(w);
+    return SDL_GetDisplayForWindow(w);
 }
 
 int GetNumDisplayModes(int displayIndex)
