@@ -69,7 +69,9 @@ def main():
         print(args.script)
         return 0
     def read(path):
-        return path.read_text(encoding="utf-8", errors="replace") if path else ""
+        data = path.read_bytes() if path else b""
+        encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+        return data.decode(encoding, errors="replace")
     result = grade(read(args.input_log), read(args.audio_log), read(args.video_log), read(args.comm_log))
     if args.baseline:
         baseline = json.loads(read(args.baseline))["rows"]
