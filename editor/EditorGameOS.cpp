@@ -503,9 +503,10 @@ static void EditorViewportCaptureTick()
             const bool edgeInside=GuiRuntime::EditorScenePoint(ex,ey);
             const bool edgeHit=edgeInside && EditorInterface_SelectObjectAtScreenPoint(ex,ey,false);
             auto picked=mgr->getSelectedObjectList();
+            if (mc2_diag::tagRequested("EDITOR_DOCK_PICK"))
             fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=edge scene=%d,%d edgeDistance=%.1f ok=%d expected=\"%s\" picked=\"%s\"\n",ex,ey,bestEdge,
                 edgeHit && picked.size() && *picked.begin()==edge,edge->getDisplayName(),picked.size()?(*picked.begin())->getDisplayName():"none");
-        } else fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=edge ok=0 no visible candidate\n");
+        } else if (mc2_diag::tagRequested("EDITOR_DOCK_PICK")) fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=edge ok=0 no visible candidate\n");
         struct CursorProbe : BuildingBrush {
             using BuildingBrush::BuildingBrush;
             glm::vec3 position() const { return pCursor->position; }
@@ -514,6 +515,7 @@ static void EditorViewportCaptureTick()
         brush.update(w/3,h/2);
         Stuff::Vector4D projected;
         const bool groundProjected=EditorObjectMgr_ProjectScreenXY_GL(brush.position(),projected);
+        if (mc2_diag::tagRequested("EDITOR_DOCK_PICK"))
         fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=brush scene=%d,%d projected=%.2f,%.2f ok=%d\n",w/3,h/2,
             groundProjected?projected.x:-1.f,groundProjected?projected.y:-1.f,
             groundProjected && fabsf(projected.x-w/3)<24 && fabsf(projected.y-h/2)<24);
