@@ -905,47 +905,24 @@ void main(void)
             float d = shoreDistance / S - (kSwashAmp * excursion + 0.13) + 0.058 * (gs_terrain(vec2(11.0 * along, 4.0 * across)) - 0.5);
             float dpx = foamAA / S;
             vec2  flow = vec2(along, d) + 0.076 * vec2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
-            float cluster = gs_terrain(vec2(7.0, 19.0) * flow + vec2(0.07 * tS, 0.0));
             float cells = gs_bubbleWalls(flow * vec2(20.0, 31.0) + 1.8 * gs_terrain(18.0 * flow));
-            float fineKeep = 1.0 - smoothstep(0.35, 0.9, dpx * 69.0);
-            float fine = fineKeep > 0.0 ? gs_bubbleWalls(flow * 69.0 + 0.7 * tS) : 1.0;
+            // Only the waterline lip: the study's foam-area sheet just offshore of it drew fine hatching across the
+            // shallow strip (owner 11-29 "these perpendicular stripes too").
             float lip = exp(-abs(d - 0.024) / 0.055);
-            float foamArea = exp(-4.0 * abs(d - 0.15)) * smoothstep(0.34, 0.67, cluster);
-            float thickness = 0.039 + 0.24 * foamArea + 0.39 * lip;
-            float sw = (1.0 - smoothstep(thickness, thickness + 0.12 + 31.0 * dpx, cells)) * (0.90 * lip + 0.82 * foamArea);
-            sw += 0.41 * foamArea * (1.0 - smoothstep(0.07, 0.19, fine)) * fineKeep;
+            float thickness = 0.039 + 0.39 * lip;
+            float sw = (1.0 - smoothstep(thickness, thickness + 0.12 + 31.0 * dpx, cells)) * 0.90 * lip;
             sw += 0.40 * lip * smoothstep(0.33, 0.66, gs_terrain(87.0 * p - 0.4 * tS));
             float retreat = smoothstep(-0.13, 0.36, sin(phase));
-            sw *= 1.0 - 0.13 * retreat * (1.0 - foamArea);
+            sw *= 1.0 - 0.13 * retreat;
             float aa = max(0.002, 1.5 * dpx);
             float front = smoothstep(-aa, aa, d);
             sw = clamp(sw, 0.0, 1.0) * front;
             shore *= mix(1.0, front, coastWeight);   // the retreating film uncovers the bed
-            vec3 swashCol = mix(vec3(0.69, 0.80, 0.76), vec3(0.98, 0.97, 0.89), 0.33 + 0.6 * gs_terrain(70.0 * p));
-            // glsl-studies 13 shore break: a breaker line runs in toward the swash front per alongshore section; the
-            // crest/lip/toe shaping, bubble froth and colours are the study's.
-            float bph = fract(0.11 * tS + 0.37 * gs_noise2(vec2(along * 1.3, 0.0)));
-            float x = (0.55 + 1.6 * (1.0 - bph)) - d;
-            float hh = sin(3.14159265 * bph) * exp(-1.8 * max(x, 0.0));
-            float plunge = 0.5 + 0.5 * sin(0.95 * tS - 0.39 * along * S * 0.1);
-            // Only the near surf zone, one thin crest: the study's whole-roller foam sheet is too much on a steep MC2 shelf.
-            float breakZone = 0.45 * smoothstep(0.2, 0.45, d) * (1.0 - smoothstep(0.7, 1.1, d)) * sin(3.14159265 * bph);
-            float brk = 0.0;
-            vec3  brkCol = swashCol;
-            if (breakZone > 0.0) {
-                float crestBand = smoothstep(0.49, 0.83, hh * 1.25) * smoothstep(-0.76, -0.09, x);
-                float lipB = smoothstep(0.34, 0.61, x) * (1.0 - smoothstep(0.79, 1.03, x)) * (0.72 + 0.28 * gs_terrain(p * 90.0 + vec2(0.2 * tS, -0.6 * tS)));
-                float toe = smoothstep(0.05, 0.77, x) * exp(-0.68 * abs(x - 0.95));
-                vec2  froth = vec2(along * 0.78 + x * 0.57, x * 0.45) + 0.085 * vec2(gs_terrain(p * 70.0 + tS * 0.30), gs_terrain(p * 90.0 - 0.27 * tS));
-                float clusters = gs_terrain(7.0 * froth + vec2(0.57 * tS, -0.68 * tS));
-                float bubbles = gs_terrain(41.0 * froth + 1.9 * clusters + vec2(0.38 * tS, -0.47 * tS));
-                float fb = clamp(1.18 * crestBand + 0.96 * lipB + toe * (0.20 + 0.95 * plunge), 0.0, 1.0);
-                brk = smoothstep(0.18, 0.78, fb * 0.89 + 0.55 * clusters + 0.44 * bubbles - 0.40) * breakZone;
-                brkCol = mix(vec3(0.59, 0.71, 0.67), vec3(0.99, 0.98, 0.88), 0.20 + 0.74 * bubbles);
-            }
-            float foamAll = max(sw, brk);
+            // (The glsl-studies 13 shore-break line is removed: its froth drew fine streaks perpendicular to the shore
+            // across the shallow strip, owner 11-29.)
+            float foamAll = sw;
             foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight;
-            swashFoamCol = mix(swashCol, brkCol, brk / max(foamAll, 1e-4));
+            swashFoamCol = mix(vec3(0.69, 0.80, 0.76), vec3(0.98, 0.97, 0.89), 0.33 + 0.6 * gs_terrain(70.0 * p));
             col *= 1.0 - 0.11 * smoothstep(0.13, 0.49, foamAll) * (1.0 - smoothstep(0.56, 0.91, foamAll)) * coastWeight;
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
