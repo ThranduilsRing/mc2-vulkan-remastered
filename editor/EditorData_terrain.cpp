@@ -5,6 +5,7 @@
 #include "mc2str.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/vk_render_infra.h"
+#include "../GameOS/gameos/gos_static_prop_registry.h"
 #include "texture_assets.h"
 #include "Gates/gate.h"
 #include <commctrl.h>
@@ -362,6 +363,14 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	EditorBridge::finalizeMissionGeometry();
 	loading.stage("Preparing vegetation", 80);
 	GameAdapters::Vegetation::missionLoaded(land, nullptr);   // biome view: scatter grass/ground patches as in game                   // steps 11-13 — game lines 3136-3143
+	// As in Mission::init: the load barrier below bakes the static shadows, and the forest light bake
+	// runs here, both against the load-time sun, which the first frame would otherwise set too late.
+	{
+		const glm::vec3 sun = eye->sunDirection();
+		gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
+		MC2_LOAD_SCOPE("editor.forestOcclusion");
+		GpuStaticPropRegistry::bakeForestOcclusion(sun.x, sun.y, sun.z);
+	}
 	{
 		MC2_LOAD_SCOPE("editor.prewarmRenderResources");
 		loading.stage("Preparing renderer", 90);

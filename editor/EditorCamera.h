@@ -311,7 +311,10 @@ public:
 
 			// Submit terrain chunk commands before post-processing; the chunk path
 			// suppresses legacy per-quad draws, so an unflushed buffer leaves terrain black.
-			Terrain::flushDrawCommands();
+			// As in GameCamera::render: renderLists flushes terrain after the mover shadow pass,
+			// so terrain receives this frame's mech and vehicle shadows; flush here only without it.
+			if (drawOldWay || !mc2::renderSubmissions().active())
+				Terrain::flushDrawCommands();
 			EditorRenderTimer_Mark("terrainFlush");
 
 			/* The editor interface needs to be drawn last, as it draws things "on top" of the
