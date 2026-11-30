@@ -17,7 +17,7 @@ float mv_cliffHeight(vec2 uv, float lod) {
     return textureLod(u_matNormalArray, vec3(uv, float(MAT_LAYER_MARBLE_CLIFF)), lod).a;
 }
 vec2 mv_cliffParallaxPlane(vec2 uv, vec2 viewPlane, float depth, float steps, float lod) {
-    if ((kPlanarReflection != 0 && kReflectCutPom != 0) || depth <= 0.0) return uv;
+    if (TERRAIN_CUT_POM || depth <= 0.0) return uv;
     float nSteps = clamp(steps, 8.0, 32.0);
     float layerDepth = 1.0 / nSteps;
     vec2 P = -viewPlane * depth;   // negative: the parallax shifts toward the eye
@@ -68,7 +68,7 @@ void mv_cliffMaterial(vec3 macroN, vec3 planeLod, float blocked, inout vec3 N, i
     uvZ = mix(uvZ, mv_cliffParallaxPlane(uvZ, vpZ, depth, steps, planeLod.z), clamp(wn.z * 1.5, 0.0, 1.0));
 
     float hX0 = mv_cliffHeight(uvX, planeLod.x), hY0 = mv_cliffHeight(uvY, planeLod.y), hZ0 = mv_cliffHeight(uvZ, planeLod.z);
-    if (kPlanarReflection == 0 || kReflectCutDetail == 0) {
+    if (!TERRAIN_CUT_DETAIL) {
     vec3 nX = textureLod(u_matNormalArray, vec3(uvX, float(MAT_LAYER_MARBLE_CLIFF)), planeLod.x).rgb * 2.0 - 1.0;
     vec3 nY = textureLod(u_matNormalArray, vec3(uvY, float(MAT_LAYER_MARBLE_CLIFF)), planeLod.y).rgb * 2.0 - 1.0;
     vec3 nZ = textureLod(u_matNormalArray, vec3(uvZ, float(MAT_LAYER_MARBLE_CLIFF)), planeLod.z).rgb * 2.0 - 1.0;
