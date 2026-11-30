@@ -8,7 +8,6 @@
 #! expect (?i)\[VIDEO\] init: opened \S*v1a
 #! expect \[FIRST60 v1\]
 #! differ pan_a pan_b 0.05
-#! needs mods/mw5_mechs
 #! forbid smoke mode active
 await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
@@ -26,35 +25,7 @@ key Return
 await (?i)\[VIDEO\] init: opened \S*cinema1 120
 wait 300
 key SPACE
-# Installed MW5/BT2018 packs mount in the stock campaign, so mission 1 opens logistics (LogisticsData::skipLogistics): walk it as
-# playpath does. Mission select NEXT -> briefing NEXT -> mech bay BUY/SELL -> buy (F8) -> ACCEPT -> add the mech -> NEXT -> pilot -> LAUNCH.
-wait 400
-click 722 565
-wait 300
-click 722 565
-wait 300
-click 665 479
-wait 150
-key F8
-wait 60
-key F8
-wait 60
-click 730 565
-wait 150
-click 662 111
-wait 40
-click 433 78
-wait 60
-click 722 565
-wait 200
-click 198 141
-wait 40
-click 596 259
-wait 40
-click 449 88
-wait 40
-click 722 565
-await \[FIRST60 v1\] 150
+await \[FIRST60 v1\] 120
 wait 30
 shot {out}/pan_a.tga
 wait 240

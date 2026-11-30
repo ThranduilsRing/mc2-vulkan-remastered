@@ -579,7 +579,7 @@ TEST_CASE("FitIniFile: a string whose opening quote ends its line has no leading
     REQUIRE(fit.seekBlock("Block") == NO_ERR);
     char s[128] = {};
     REQUIRE(fit.readIdString("Body", s, sizeof(s) - 1) == NO_ERR);
-    CHECK(s[0] == 'f');
+    CHECK(std::string(s) == "first line\nsecond");
     REQUIRE(fit.readIdString("Inline", s, sizeof(s) - 1) == NO_ERR);
-    CHECK(s[0] == 'o');
+    CHECK(std::string(s) == "one\ntwo");
 }

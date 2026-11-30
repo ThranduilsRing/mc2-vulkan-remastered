@@ -417,6 +417,13 @@ ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from)
     return {from.mod, mc2::mods::withCampaignBase(mc2::mods::dependencies(from.deps, rules.mods, mc2::mods::catalogue("mods")), baseFor(from.mod))};
 }
 
+ModLayers soloLayers(std::string_view pack, const ModLayers& session) {
+    if (pack.empty() || pack == session.mod) return session;
+    scan();
+    const std::string deps = session.mod.empty() ? session.deps : session.deps.empty() ? session.mod : session.mod + "," + session.deps;
+    return {std::string(pack), mc2::mods::withCampaignBase(deps, baseFor(pack))};
+}
+
 static void drawCommunityCredits() {
     const auto* vp = ImGui::GetMainViewport();
     int bx = 0, by = 0, bw = static_cast<int>(vp->Size.x), bh = static_cast<int>(vp->Size.y);

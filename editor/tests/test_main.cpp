@@ -5,6 +5,14 @@
 
 #include <iostream>
 #include <process.h>
+#include <chrono>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include <fstream>
 #include <string_view>
 #include <vector>
@@ -16,6 +24,29 @@ namespace editor::tests {
 namespace {
 // The main stack owns fixture paths; doctest callbacks borrow them only during the run.
 const TestInputs* activeInputs{};
+
+// A run killed by a fast-fail (0xC0000409) or a harness kill never reaches ScratchCleanup, so every later run sweeps the dead
+// processes' directories: "<stem>-<pid>" whose pid is no longer a live process, or that is a day old (pid reuse).
+void sweepStaleScratch(const std::filesystem::path& scratchRoot, const std::string& stem)
+{
+    std::error_code ec;
+    const auto now = std::filesystem::file_time_type::clock::now();
+    for (const auto& entry : std::filesystem::directory_iterator(scratchRoot, ec)) {
+        const auto name = entry.path().filename().string();
+        if (!entry.is_directory(ec) || name.rfind(stem + "-", 0) != 0) continue;
+        const unsigned long pid = std::strtoul(name.c_str() + stem.size() + 1, nullptr, 10);
+        bool alive = false;
+        if (pid && pid != static_cast<unsigned long>(_getpid())) {
+            if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
+                DWORD code = 0;
+                alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
+                CloseHandle(h);
+            }
+        }
+        const bool old = now - entry.last_write_time(ec) > std::chrono::hours(24);
+        if (!alive || old) std::filesystem::remove_all(entry.path(), ec);
+    }
+}
 }
 
 const TestInputs& inputs() { return *activeInputs; }
@@ -71,6 +102,7 @@ int run(int argc, char** argv)
     const auto scratchRoot = std::filesystem::temp_directory_path() / "mc2-editor-tests";
     const auto output = scratchRoot / (executable.stem().string() + "-" + std::to_string(_getpid()));
     std::error_code scratchError;
+    sweepStaleScratch(scratchRoot, executable.stem().string());
     std::filesystem::remove_all(output, scratchError);
     std::filesystem::create_directories(output);
     struct ScratchCleanup {

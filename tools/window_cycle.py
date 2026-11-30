@@ -146,11 +146,13 @@ def main(argv=None) -> int:
                 time.sleep(args.hold)
                 done += 1
                 print(f"window_cycle: cycle {done} minimize/restore/resize {w}x{h}", flush=True)
-            if args.menu:
+            forced = False
+            if args.menu and proc.poll() is None:
                 proc.terminate()   # our own pid; the menu has no --duration exit
+                forced = True
             rc = proc.wait(timeout=args.duration + 90)
-            if args.menu:
-                rc = 0
+            if forced:
+                rc = 0   # only our own terminate is a clean exit; an engine that died on its own keeps its code
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()

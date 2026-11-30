@@ -245,7 +245,7 @@ void ControlGui::renderVehicleTab()
 			drawEmptyRect( r, 0xff005392, 0xff005392 );
 			vehicleFont.render( b.label, r.left, r.top + 2, r.right - r.left, r.bottom - r.top, 0xff5c96c2, 0, 1 );
 		}
-		mc2::fmt::to_buf( buffer, "{:d} CB", mc2::fmt::as_i32( LogisticsData::instance->getCBills() ) );
+		mc2::fmt::to_buf( buffer, "{:d} CB", mc2::fmt::as_i32( LogisticsData::instance->rpLedger.effective( LogisticsData::instance->getCBills() ) ) );   // the sale/buy shows now, it lands on a win
 		vehicleFont.render( buffer, left, top + 36, 0, 0, 0xff5c96c2, 0, 0 );
 	}
 }

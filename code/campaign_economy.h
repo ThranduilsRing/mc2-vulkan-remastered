@@ -86,6 +86,9 @@ struct RpLedger {
     std::int64_t buy(std::int64_t campaignCbills, std::int64_t& rpBought) { const std::int64_t s = buyChunk(effective(campaignCbills), rpBought); pending -= s; return s; }
     std::int64_t commit() { const std::int64_t p = pending; pending = 0; return p; }   // win: fold into the campaign balance
     void discard() { pending = 0; }                                                     // abort / loss / retry
+    // The in-mission save keeps the ledger beside the RP it moved, so a load restores both halves of the exchange. F is a FitIniFile.
+    template <class F> void save(F& f) const { if (pending) f.writeIdLong("RpLedgerPending", static_cast<long>(pending)); }
+    template <class F> void load(F& f) { long v = 0; f.readIdLong("RpLedgerPending", v); pending = v; }   // absent (older save) = 0
 };
 
 // What the end of a mission settles: the balance after fees, what was charged, and what could not be paid.
