@@ -19,6 +19,27 @@ TEST_CASE("campaign economy: only campaigns that declare it get a profile") {
     CHECK(!profileFor("keid-v", {}).any());
 }
 
+TEST_CASE("campaign economy: imported campaigns with hashed ids get the rule from their declared compat base") {
+    // An import's id carries a content hash, so nothing in the name names the rules: only the manifest dependency does.
+    const Profile mco = profileFor("mercenary-s-star-6666df88", {"mco-compat"});
+    CHECK(mco == Profile{true, true, true});
+    CHECK(profileFor("mercenary-s-star-6666df88", {}) == Profile{});                // the same files without the declaration: no rule
+    CHECK(profileFor("day-of-heroes-f867a61a", {"mco-compat"}) == Profile{true, true, true});
+    const Profile mc2x = profileFor("day-of-heroes-f867a61a", {"mc2x-compat"});
+    CHECK(mc2x == Profile{true, false, false});
+    // The conversion, and the results line that shows it, are the same figure as the settlement pays.
+    CHECK(rpPayout(mco, 50000) == 50000);                                           // no campaign declares a rate: 1:1
+    CHECK(rpPayout(mc2x, 50000) == 50000);
+    CHECK(rpPayout(profileFor("mercenary-s-star-6666df88", {}), 50000) == 0);
+    CHECK(rpPayout(mco, 0) == 0);
+    CHECK(rpResultsLabel(50000) + " " + rpResultsAmount(rpPayout(mco, 50000)) == "RESOURCE POINTS: 50000 -> +50000");
+    const auto s = settleMission(mco, 72000, 50000, 12000, 800);
+    CHECK(s.rpConverted == 50000);
+    CHECK(s.rpCbills == rpPayout(mco, 50000));
+    CHECK(s.balance == 72000 + 50000 - 12800);                                      // the RP lands, then the fees are paid
+    CHECK(settleMission(mc2x, 300000, 50000, 12000, 800).balance == 350000);        // MC2X: the RP, no fees
+}
+
 TEST_CASE("campaign economy: RP to C-Bills is 1:1 and buying RP carries the penalty") {
     CHECK(cbillsForRp(0) == 0);
     CHECK(cbillsForRp(1234) == 1234);

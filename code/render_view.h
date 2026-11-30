@@ -161,10 +161,11 @@ struct HudSnapshot {
     bool home = false, ended = false;
     int objectiveStatus = 0, objectiveCount = 0;
     long resourcePoints = 0;
+    long rpCbills = 0;      // what the unspent RP become at a win (0: the campaign has no such rule)
     float timeLimit = 0;
     void clear() {   // keeps vector capacity (recycled frames)
         movers.clear(); roster.clear(); sensors.clear(); coverage.clear(); objectives.clear(); blips.clear(); vtols.clear();
-        home = ended = false; objectiveStatus = objectiveCount = 0; resourcePoints = 0; timeLimit = 0;
+        home = ended = false; objectiveStatus = objectiveCount = 0; resourcePoints = rpCbills = 0; timeLimit = 0;
     }
     const HudMover& mover(const GameObject* object) const {
         for (const auto& row : movers) if (row.object == object) return row;
