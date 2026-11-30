@@ -677,11 +677,11 @@ void LogisticsSaveDialog::rebuildCampaignList()
     updateMissionInfo();
 }
 
-bool LogisticsSaveDialog::toggleClickedGroup()
+bool LogisticsSaveDialog::toggleClickedGroup( long row )
 {
-    const long clicked = gameListBox.GetSelectedItem();
-    if (clicked < 0 || clicked >= gameListBox.GetItemCount()) return false;
-    const std::string_view key = static_cast<aLocalizedListItem*>(gameListBox.GetItem(clicked))->getHiddenText();
+	if ( row < 0 || row >= gameListBox.GetItemCount() )
+		return false;
+	const std::string_view key = static_cast<aLocalizedListItem*>( gameListBox.GetItem( row ) )->getHiddenText();
     if (!key.starts_with(kGroupRow)) return false;
     const std::string group(key.substr(kGroupRow.size()));
     if (std::erase(openCampaignGroups, group) == 0) openCampaignGroups.push_back(group);
@@ -1050,7 +1050,9 @@ void LogisticsSaveDialog::update()
 		// mcl_sm.fit currently has no GuiList, so defsItem == -1 and we fall
 		// through to the legacy click block below.
 		const int defsItem = getDefsListSelection( "game.mcl_sm.list.game_list" );
-		if ( defsItem >= 0 && defsItem < gameListBox.GetItemCount() &&
+		// A group header row toggles its campaigns instead of becoming the selection.
+		const bool groupToggled = defsItem != gameListBox.GetSelectedItem() && toggleClickedGroup( defsItem );
+		if ( !groupToggled && defsItem >= 0 && defsItem < gameListBox.GetItemCount() &&
 			 defsItem != gameListBox.GetSelectedItem() )
 		{
 			gameListBox.SelectItem( defsItem );
@@ -1073,7 +1075,7 @@ void LogisticsSaveDialog::update()
 			if ( gameListBox.pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 			{
 				int item = gameListBox.GetSelectedItem();
-				if ( item != -1 && !toggleClickedGroup() )
+				if ( item != -1 && !toggleClickedGroup( item ) )
 				{
 					for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 						gameListBox.GetItem( i )->setColor( edits[0].getColor() );
@@ -1095,7 +1097,7 @@ void LogisticsSaveDialog::update()
 		{
 			// get selected item
 			int item = gameListBox.GetSelectedItem();
-			if ( item != -1 && !toggleClickedGroup() )
+			if ( item != -1 && !toggleClickedGroup( item ) )
 			{
 				for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 				{
