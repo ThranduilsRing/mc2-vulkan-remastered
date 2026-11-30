@@ -6,6 +6,7 @@
 #include "../GameOS/gameos/static_caster_set.h"   // the shadow bake's caster set
 #include "vfs.h"   // flushContentDigests
 #include "../GameOS/gameos/gos_terrain_lod_chunk.h"   // forest-floor tree positions
+#include "../code/dobjtype.h"   // TREEBUILDING_TYPE
 
 
 // --------------------------------------------------------------------------
@@ -418,12 +419,14 @@ EditorObject* EditorObjectMgr::findObjectByStaticRecipeIndex(int32_t recipeIndex
 
 void EditorObjectMgr::registerStaticPropsForMissionLoad()
 {
-	// Tree placements drive the terrain forest-floor mask, as GameObjectManager::loadTerrainObjects uploads them in the game.
+	// Tree placements drive the terrain forest-floor mask, as GameObjectManager::loadTerrainObjects uploads them in the game:
+	// terrain-object trees only; a tree building (TREEBUILDING_TYPE) lives in the game's building list and is not uploaded.
 	{
 		std::vector<float> treeXY;
 		for (const EditorObject* obj : buildings)
 		{
-			if (!obj || !obj->appearance() || ((obj->getID() >> 24) & 0xff) != TREED_TYPE)
+			if (!obj || !obj->appearance() || ((obj->getID() >> 24) & 0xff) != TREED_TYPE
+				|| getObjectTypeNum(obj->getID()) == TREEBUILDING_TYPE)
 				continue;
 			treeXY.push_back(obj->getPosition().x);
 			treeXY.push_back(obj->getPosition().y);
