@@ -5,6 +5,43 @@
 #include "player_unit_intent.h"
 #include "capture_blast.inc"
 
+namespace capture_support {
+struct Enemy {
+    int team = 1;
+    bool exists = true, disabled = false, destroyed = false;
+    int* getTeam() { return team < 0 ? nullptr : &team; }
+    bool getExists() const { return exists; }
+    bool isDisabled() const { return disabled; }
+    bool isDestroyed() const { return destroyed; }
+    glm::vec3 getPosition() const { return {}; }
+    float distanceFrom(const glm::vec3& p) const { return glm::length(p); }
+};
+struct Home {
+    bool isFriendly(const int* team) const { return *team == 0; }
+    bool teamLineOfSight(glm::vec3, float) const { return true; }
+};
+struct Team { inline static Home value; inline static Home* home = &value; };
+}
+
+TEST_CASE("player support: recovered enemies no longer block safe purchases") {
+    using namespace capture_support;
+    struct Contact { long wid = 0; };
+    struct { std::vector<Contact> enemies{{}}; } test;
+    struct Manager { Enemy enemy; Enemy* getByWatchID(long) { return &enemy; } } manager;
+    auto* ObjectManager = &manager;
+#include "capture_support_safe.inc"
+    CHECK_FALSE(safe({}, 300));
+    manager.enemy.team = 0; // Same historical contact, now recovered by the player.
+    CHECK(safe({}, 300));
+    manager.enemy.team = -1;
+    CHECK(safe({}, 300));
+    manager.enemy.team = 1;
+    manager.enemy.disabled = true;
+    CHECK(safe({}, 300));
+    manager.enemy.disabled = false;
+    CHECK(safe({1000, 0, 0}, 300));
+}
+
 TEST_CASE("player captures: recover required disabled mechs without a player loss") {
     constexpr int BATTLEMECH = 1;
     struct Wreck {

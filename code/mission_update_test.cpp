@@ -476,7 +476,8 @@ void Mission::updateMissionTest(bool report) {
                 ownStrength += std::max(1.0f, static_cast<float>(ally->getThreatRating()));
         for (const auto& contact : test.enemies) {
             auto* enemy = ObjectManager->getByWatchID(contact.wid);
-            if (enemy && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
+            if (enemy && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
+                && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
                 && enemy->distanceFrom(position) < 600 && Team::home->teamLineOfSight(enemy->getPosition(), 0.0f))
                 enemyStrength += std::max(1.0f, static_cast<float>(enemy->getThreatRating()));
         }
@@ -484,7 +485,8 @@ void Mission::updateMissionTest(bool report) {
         const auto safe = [&](const glm::vec3& point, float radius) {
             for (const auto& contact : test.enemies) {
                 auto* enemy = ObjectManager->getByWatchID(contact.wid);
-                if (enemy && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
+                if (enemy && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
+                    && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
                     && Team::home->teamLineOfSight(enemy->getPosition(), 0.0f)
                     && enemy->distanceFrom(point) < radius) return false;
             }
