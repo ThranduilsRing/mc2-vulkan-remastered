@@ -213,7 +213,7 @@ include_directories(${CMAKE_SOURCE_DIR})
 #add_definitions(-DBGR)
 add_library(mclib ${SOURCES})
 target_sources(mclib PRIVATE pak_zip.cpp pak_zip.h)
-target_link_libraries(mclib PUBLIC basisu_transcoder)
+target_link_libraries(mclib PUBLIC basisu_transcoder ZLIB::ZLIB)
 target_sources(mclib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../code/save_archive.cpp)
 mc2_enable_pch(mclib)
 
