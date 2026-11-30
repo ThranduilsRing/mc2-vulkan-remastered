@@ -26,6 +26,8 @@ void report(mc2::czstring event, unsigned int id, size_t length, int capacity, s
 
 const char* resource(unsigned int id, HSTRRES handle, int capacity)
 {
+    if (id == 0)
+        return nullptr;
     if (id >= kSlotBase && id - kSlotBase < slotNames().size())
         return slotNames()[id - kSlotBase].c_str();
     if (!handle) {

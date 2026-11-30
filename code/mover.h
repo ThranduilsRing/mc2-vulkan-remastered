@@ -761,11 +761,7 @@ struct _MoverData : public GameObjectData
 }; using MoverData = _MoverData;
 
 
-enum MoveType {
-	MOVETYPE_GROUND,
-	MOVETYPE_AIR,
-	NUM_MOVETYPES
-};
+#include "mover_move_type.h"
 
 class LogisticsPilot;
 
