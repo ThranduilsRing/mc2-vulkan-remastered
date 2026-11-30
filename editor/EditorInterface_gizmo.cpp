@@ -120,11 +120,12 @@ void EditorInterface::renderGizmo()
 		ImGuizmo::TRANSLATE, ImGuizmo::WORLD, glm::value_ptr(cubeObject),
 		eye->getCameraAltitude(), cubeMin, ImVec2(100, 100), 0x70303030);
 	if (cubeView != oldCubeView) {
-		const glm::vec3 back = glm::normalize(glm::vec3(glm::inverse(cubeView)[2]));
+		const float handedness = projection[2][3] < 0.f ? 1.f : -1.f;
+		const glm::vec3 back = glm::normalize(glm::vec3(glm::inverse(cubeView)[2])) * handedness;
 		const float pitch = glm::degrees(asinf(std::clamp(back.y, -1.f, 1.f)));
 		const float heading = glm::degrees(atan2f(back.x, back.z));
 		eye->setCameraRotation(heading, heading);
-		eye->tiltDown(pitch - eye->getProjectionAngle());
+		eye->tiltValue(std::min(pitch, MAX_PERSPECTIVE));
 	}
 
 	ImGui::SetNextWindowPos(ImVec2(float(x + 10), float(y + 10)));
