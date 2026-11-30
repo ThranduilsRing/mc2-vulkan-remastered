@@ -64,7 +64,7 @@ uint overlayCementWord(vec2 wp) {
 vec3 overlayCementAlbedo(uint cw, vec2 wp, vec2 dx, vec2 dy) {
     uint cLayerIdx = cw & 0xFFFFu;
     vec2 cTileUV   = fract(vec2(wp.x, -wp.y) / uT.cementWUPT);
-    return textureGrad(u_cementArt, vec3(cTileUV, float(cLayerIdx)), dx * vec2(1, -1) / uT.cementWUPT, dy * vec2(1, -1) / uT.cementWUPT).rgb * vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
+    return textureGrad(u_cementArt, vec3(cTileUV, float(cLayerIdx)), dx * vec2(1, -1) / uT.cementWUPT, dy * vec2(1, -1) / uT.cementWUPT).rgb * cementReceiverLight();
 }
 
 void main() {
@@ -79,7 +79,7 @@ void main() {
     }
     vec4 tex_color = texture(tex1, Texcoord);
     vec2 cdWpDx = dFdx(WorldPos.xy), cdWpDy = dFdy(WorldPos.xy);   // CONCRETE-ROAD-PBR-DETAIL: uniform-flow derivatives
-    vec3 missionFlat = vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
+    vec3 missionFlat = cementReceiverLight();
 
     uint ovCw          = overlayCementWord(WorldPos.xy);
     bool ovCementTile  = (ovCw & 0x80000000u) != 0u;          // bit 31 valid

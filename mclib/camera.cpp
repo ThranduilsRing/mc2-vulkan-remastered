@@ -625,6 +625,15 @@ long Camera::init (FitIniFilePtr cameraFile )
 
 	terrainLightNight = false;
 	terrainLightCalc = true;
+	// Mission weather contributes to the initial light before either host starts rendering.
+	if (!missionLightName.empty() && cameraFile->seekBlock("Weather") == NO_ERR) {
+		unsigned long drops = 0;
+		float rain = 0.0f;
+		if (cameraFile->readIdULong("MaxRainDrops", drops) == NO_ERR && drops > 0 &&
+			cameraFile->readIdFloat("StartingRainLevel", rain) == NO_ERR && rain > 1.0f)
+			setRainLight(rain);
+		cameraFile->seekBlock("Cameras");
+	}
 	
 //	if (ready)
 //	{
