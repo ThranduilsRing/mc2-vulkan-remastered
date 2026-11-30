@@ -80,3 +80,21 @@ def test_campaign_resolver_uses_named_campaign_instead_of_bundled_stock(tmp_path
     assert cfg["fit"] == "exodus"
     assert cfg["expected_missions"] == 30
     assert resolver.pick_primary_fit(["campaign", "exodus"]) == "campaign"
+def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
+    import pytest
+    import sweep_campaign as sweep
+
+    monkeypatch.setenv("MC2_BOOT_TO_SCREEN", "loadgame")
+    monkeypatch.setattr(sweep, "resolve", lambda *args: {
+        "active_mod": "example", "mc2_mod_deps_string": "", "fit": "campaign"})
+    captured = {}
+
+    def spawn(*args, **kwargs):
+        captured.update(kwargs["env"])
+        raise RuntimeError("environment captured")
+
+    monkeypatch.setattr(sweep.nofocus, "spawn", spawn)
+    with pytest.raises(RuntimeError, match="environment captured"):
+        sweep.play_campaign(tmp_path / "mc2.exe", "example", tmp_path / "proofs")
+    assert captured["MC2_BOOT_TO_SCREEN"] == "loadgame"
+    assert "MC2_BOOT_TO_BAY" not in captured
