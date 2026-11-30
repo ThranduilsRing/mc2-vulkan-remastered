@@ -15,6 +15,13 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "gos_screenshot.h"
+#include "gameos.hpp"
+#ifdef MC2_IMGUI
+#include "imgui_internal.h"
+#include "imgui_impl_sdl2.h"
+#endif
+
+extern SDL_Window* g_sdl_window;
 
 #ifdef PLATFORM_WINDOWS
 #include <windows.h>   // GetAsyncKeyState, GetSystemMetrics, SM_SWAPBUTTON
@@ -63,6 +70,7 @@ static void applyInputFocus(bool focused) {
 // Inert (one cached string test per frame) when the variable is unset.
 // ---------------------------------------------------------------------------------------------------------------------
 namespace {
+void runSDLAcceptance();
 struct ScriptPlayer {
     std::string path;
     bool inited = false, active = false;
@@ -167,6 +175,7 @@ struct ScriptPlayer {
             const std::string p = line.substr(line.find(' ') + 1);
             gos::screenshot::request(p.c_str());
         }
+        else if (v == "sdlcheck") runSDLAcceptance();
         else if (v != "mark")
             mc2::fmt::print_out("[INPUT_SCRIPT v1] frame={:d} unknown command\n", mc2::fmt::as_i32(static_cast<int>(frame)));
     }
@@ -450,5 +459,169 @@ void updateKeyboardState() {
     }
 #endif
 }
+
+namespace {
+// Runs only when requested by the existing off-screen input script. Exercise
+// production polling and GOS queries, then restore the player's complete state.
+void runSDLAcceptance() {
+    const auto keyboard = g_keyboard_info;
+    const auto mouse = g_mouse_info;
+    const auto pointer = g_pointer_capture;
+    const auto script = g_script;
+    const bool wantsMouse = s_imguiWantsMouse, wantsKeyboard = s_imguiWantsKeyboard;
+    const bool hoversMouse = s_imguiHoversMouse, modal = s_gameModalActive;
+    bool blocked[512];
+    memcpy(blocked, s_blockedKeys, sizeof(blocked));
+    memset(s_blockedKeys, 0, sizeof(s_blockedKeys));
+    memset(g_script.keys, 0, sizeof(g_script.keys));
+    s_imguiWantsMouse = s_imguiWantsKeyboard = s_imguiHoversMouse = s_gameModalActive = false;
+    g_keyboard_info = KeyboardInfo{};
+    g_mouse_info = MouseInfo{};
+    g_pointer_capture = capture::PointerCapture{};
+    applyInputFocus(true);
+    // Nested mouse polling must not execute the next player command.
+    g_script.waitFrames = 1000;
+    auto check = [](const char* name, bool ok) {
+        printf("[SDL_ACCEPT] %s %s\n", name, ok ? "PASS" : "FAIL");
+    };
+#ifdef MC2_IMGUI
+    if (ImGui::GetCurrentContext() && ImGui::GetIO().BackendPlatformUserData) {
+        const int queued = GImGui->InputEventsQueue.Size;
+        SDL_Event text = {};
+        text.type = SDL_TEXTINPUT;
+        text.text.windowID = SDL_GetWindowID(g_sdl_window);
+        strcpy(text.text.text, "z");
+        const bool handled = ImGui_ImplSDL2_ProcessEvent(&text);
+        check("text-input", handled && GImGui->InputEventsQueue.Size == queued + 1 &&
+            GImGui->InputEventsQueue.back().Type == ImGuiInputEventType_Text &&
+            GImGui->InputEventsQueue.back().Text.Char == 'z');
+        GImGui->InputEventsQueue.resize(queued);
+    }
+#endif
+    auto key = [](SDL_Scancode sc, bool down) { g_script.keys[sc] = down; updateKeyboardState(); };
+    key(SDL_SCANCODE_A, true);
+    const DWORD a = gos_GetKey();
+    check("key-edge-repeat", a == ((KEY_A << 8) | 'a') && gos_GetKey() == a && g_keyboard_info.last_state_[SDL_SCANCODE_A] == 1);
+    gos_KeyboardFlush();
+    check("flush-held", gos_GetKey() == 0 && g_keyboard_info.last_state_[SDL_SCANCODE_A] == 1);
+    updateKeyboardState();
+    check("key-held", gos_GetKey() == 0 && g_keyboard_info.last_state_[SDL_SCANCODE_A] == 2);
+    key(SDL_SCANCODE_A, false);
+    check("key-release", g_keyboard_info.last_state_[SDL_SCANCODE_A] == 3);
+    updateKeyboardState();
+    check("key-free", g_keyboard_info.last_state_[SDL_SCANCODE_A] == 0);
+    g_script.keys[SDL_SCANCODE_B] = true;
+    key(SDL_SCANCODE_A, true);
+    check("key-tie", gos_GetKey() == a);
+    key(SDL_SCANCODE_A, false);
+    key(SDL_SCANCODE_B, false);
+    key(SDL_SCANCODE_LSHIFT, true);
+    key(SDL_SCANCODE_A, true);
+    check("key-shift", gos_GetKey() == ((KEY_A << 8) | 'A'));
+    key(SDL_SCANCODE_A, false);
+    key(SDL_SCANCODE_LSHIFT, false);
+    key(SDL_SCANCODE_RETURN, true);
+    check("key-return", gos_GetKey() == ((KEY_RETURN << 8) | '\r'));
+    key(SDL_SCANCODE_RETURN, false);
+    key(SDL_SCANCODE_ESCAPE, true);
+    check("key-escape", gos_GetKey() == ((KEY_ESCAPE << 8) | 27));
+    key(SDL_SCANCODE_ESCAPE, false);
+    key(SDL_SCANCODE_A, true);
+    applyInputFocus(false);
+    updateKeyboardState();
+    check("focus-loss", gos_GetKey() == 0 && g_keyboard_info.last_state_[SDL_SCANCODE_A] == 0);
+    applyInputFocus(true);
+    updateKeyboardState();
+    check("focus-regain", gos_GetKey() == a);
+    key(SDL_SCANCODE_A, false);
+    SDL_Event event = {};
+    event.type = SDL_MOUSEMOTION;
+    event.motion.x = 120; event.motion.y = 75; event.motion.xrel = 7; event.motion.yrel = -3;
+    handleMouseMotion(&event);
+    check("mouse-absolute-relative", g_mouse_info.x_ == 120 && g_mouse_info.y_ == 75 && g_mouse_info.rel_x_ == 7 && g_mouse_info.rel_y_ == -3);
+    event.motion.xrel = 2;
+    handleMouseMotion(&event);
+    check("mouse-last-motion", g_mouse_info.rel_x_ == 2);
+    event = {};
+    event.type = SDL_MOUSEWHEEL; event.wheel.y = -2;
+    handleMouseWheel(&event);
+    check("mouse-wheel", g_mouse_info.wheel_vert_ == -2);
+    beginUpdateMouseState();
+    check("mouse-frame-reset", g_mouse_info.wheel_vert_ == 0 && g_mouse_info.rel_x_ == 0);
+    g_script.btn[0] = true; g_script.btn[1] = false;
+    updateMouseState();
+    check("mouse-down", g_mouse_info.button_state_[0] == KS_PRESSED);
+    updateMouseState();
+    check("mouse-held", g_mouse_info.button_state_[0] == KS_HELD);
+    setImguiWantsMouse(true);
+    updateMouseState();
+    check("mouse-capture", g_mouse_info.button_state_[0] == KS_FREE);
+    setImguiWantsMouse(false);
+    updateMouseState();
+    check("mouse-capture-held", g_mouse_info.button_state_[0] == KS_FREE);
+    g_script.btn[0] = false;
+    updateMouseState();
+    g_script.btn[0] = true;
+    updateMouseState();
+    check("mouse-capture-rearm", g_mouse_info.button_state_[0] == KS_PRESSED);
+    g_script.btn[0] = false;
+    updateMouseState();
+    check("mouse-up", g_mouse_info.button_state_[0] == KS_RELEASED);
+    bool fiveButtons = true;
+    for (int button = 1; button <= 5; ++button) {
+        event = {};
+        event.type = SDL_MOUSEBUTTONDOWN;
+        event.button.button = static_cast<Uint8>(button);
+        handleMouseButton(&event);
+        // Characterize the existing inverted event transient separately from
+        // polling, which is the actual game button path above.
+        fiveButtons &= g_mouse_info.button_state_[button - 1] == KS_RELEASED;
+        event.type = SDL_MOUSEBUTTONUP;
+        handleMouseButton(&event);
+        fiveButtons &= g_mouse_info.button_state_[button - 1] == KS_PRESSED;
+    }
+    check("mouse-five-buttons", fiveButtons);
+    int width = 0, height = 0;
+    SDL_GetWindowSize(g_sdl_window, &width, &height);
+    g_script.mouseSet = false;
+    g_mouse_info.x_ = width * .5f; g_mouse_info.y_ = height * .5f;
+    const auto drawableWidth = Environment.drawableWidth, drawableHeight = Environment.drawableHeight;
+    Environment.drawableWidth = width * 2; Environment.drawableHeight = height * 2;
+    float nx = 0, ny = 0;
+    gos_GetMouseInfo(&nx, &ny, nullptr, nullptr, nullptr, nullptr);
+    check("dpi-scaling", width > 0 && height > 0 && nx > .499f && nx < .501f && ny > .499f && ny < .501f);
+    Environment.drawableWidth = drawableWidth; Environment.drawableHeight = drawableHeight;
+    // A never-shown window exercises SDL's resize and fullscreen state without
+    // moving the game onto a monitor or changing the desktop display mode.
+    SDL_Window* hidden = SDL_CreateWindow("SDL acceptance", -32000, -32000, 320, 200, SDL_WINDOW_HIDDEN);
+    if (hidden) {
+        Uint32 id = SDL_GetWindowID(hidden);
+        SDL_SetWindowSize(hidden, 400, 240);
+        SDL_GetWindowSize(hidden, &width, &height);
+        check("window-resize", width == 400 && height == 240 && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
+        const bool entered = SDL_SetWindowFullscreen(hidden, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 &&
+            (SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
+        const bool left = SDL_SetWindowFullscreen(hidden, 0) == 0 && !(SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN);
+        check("fullscreen-toggle", entered && left && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
+        SDL_DestroyWindow(hidden);
+        // The game window handler has no window-ID filter. Do not let this
+        // isolated probe's window events resize the real presentation surface.
+        SDL_FilterEvents([](void* data, SDL_Event* queued) -> int {
+            return queued->type != SDL_WINDOWEVENT || queued->window.windowID != *static_cast<Uint32*>(data);
+        }, &id);
+    } else {
+        check("window-resize", false);
+        check("fullscreen-toggle", false);
+    }
+    g_keyboard_info = keyboard;
+    g_mouse_info = mouse;
+    g_pointer_capture = pointer;
+    g_script = script;
+    s_imguiWantsMouse = wantsMouse; s_imguiWantsKeyboard = wantsKeyboard;
+    s_imguiHoversMouse = hoversMouse; s_gameModalActive = modal;
+    memcpy(s_blockedKeys, blocked, sizeof(blocked));
+    fflush(stdout);
+}
+} // namespace
 
 } // namespace
