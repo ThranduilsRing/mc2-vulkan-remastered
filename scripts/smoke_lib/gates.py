@@ -47,7 +47,6 @@ class GateConfig:
     heartbeat_timeout_load_s: int = 60
     heartbeat_timeout_play_s: int = 3
     duration_s: int = 120
-    headless: bool = False
     allow_asset_oob: bool = False
     # Per-mission downgrades for registered marker buckets
     # (bucket name -> True), sourced from the manifest override key

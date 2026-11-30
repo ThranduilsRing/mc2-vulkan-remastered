@@ -417,7 +417,6 @@ def run_one(cfg: RunConfig) -> RunResult:
         heartbeat_timeout_load_s=cfg.heartbeat_timeout_load_s,
         heartbeat_timeout_play_s=cfg.heartbeat_timeout_play_s,
         duration_s=cfg.duration,
-        headless=cfg.headless,
         allow_asset_oob=cfg.allow_asset_oob,
         marker_overrides=cfg.marker_overrides,
         validation_requested=vk_validation.requested(env),
