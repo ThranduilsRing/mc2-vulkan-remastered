@@ -58,7 +58,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tests/smoke/object_visual_diff.py` | 123 | `nofocus.run` | offscreen |
 | `tests/smoke/scene_resize.py` | 37 | `nofocus.spawn` | offscreen |
 | `tools/campaign_save_roundtrip.py` | 192 | `nofocus.spawn` | offscreen |
-| `tools/import_campaign.py` | 329 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
+| `tools/import_campaign.py` | 330 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
 | `tools/mod_smoke.py` | 1064 | `nofocus.run` | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
