@@ -37,6 +37,7 @@ G("MC2_UI_DEFS_IGNORE_PACKAGE_VERSION", Bool, false, "editor", "", "", verified)
 // history: docs/gate-history.md#MC2_UI_IMGUI_PAUSE
 // history: docs/gate-history.md#MC2_UI_IMGUI_TIMER
 // history: docs/gate-history.md#MC2_UI_IMGUI_VIDEO
+G("MC2_UI_SCRIPT", String, "", "GuiRuntime", "", "Shared ImGui exercise script path; no script means no synthetic input.", passthrough | verified),
 G("MC2_UNIT_DEFINITION_SOURCE", Enum, "legacy", "code", "", "", passthrough | tokens("legacy|generated") | verified),
 // history: docs/gate-history.md#MC2_UNIT_PROFILE_DATA
 L(Lead0, "MC2_UNIT_PROFILE_DATA", Bool, false, "unclassified", "", "UNIT-PROFILE-ARC: data-driven unit+equipment definition source (code/unitprofile.cpp).", passthrough | registry(Feature, "MC2_FEATURE_UNIT_PROFILE_DATA", -1, false) | verified),
