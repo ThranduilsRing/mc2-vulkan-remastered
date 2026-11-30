@@ -1037,6 +1037,7 @@ void main(void)
                 geometry=texture(u_waterReflection,reflectionUV);
             }
         }
+        if (debugMode == 13) { FragColor = vec4(geometry.rgb * 4.0 + vec3(0.0, 0.0, geometry.a * 0.25), 1.0); GBuffer1 = vec4(0.0); return; }
         //PORT-BEGIN:waterReflMix
         PREC float fres = REFL_F0 + (1.0 - REFL_F0) * pow(1.0 - max(dot(waveN, vdir), 0.0), 5.0);
         if (shorelineLook == 1) {   // coastal look: exact unpolarised air-to-water Fresnel (IOR 1.333)
