@@ -34,6 +34,7 @@ enum class Tile : uint8_t {
     BlastGround,       // crater bowl, raised rim, ejecta rays, charred centre
     PpcScorch,         // discharge starburst with branching burn lines
     SplashScorch,      // soft soot blot
+    CraterAC, CraterPPC, CraterLRM,
     Count
 };
 inline constexpr uint32_t kTileCount = static_cast<uint32_t>(Tile::Count);
@@ -271,6 +272,7 @@ public:
         float      intensity = 1.0f;
         float      sizeScale = 1.0f;
         float      extent = 0.0f;
+        float      retireTime = -1.0f;
         float      local[3] = {0, 0, 0};   // hit point in the anchor frame at spawn (world space for World anchors)
         float      localDir[3] = {0, 0, -1};
     };
@@ -311,6 +313,18 @@ public:
             return i;
         }
 
+        // Keep at most 48 terrain craters; start fading the oldest at 40.
+        uint32_t craters = 0, oldest = capacity_;
+        for (uint32_t i = 0; i < capacity_; ++i) {
+            const auto& d = d_[i];
+            if (!d.live || !d.recipe.crater || d.anchorKind != AnchorKind::World || craterFor(d.weapon) == 0) continue;
+            ++craters;
+            if (oldest == capacity_ || d.spawnTime < d_[oldest].spawnTime) oldest = i;
+        }
+        if (r.crater && e.anchorKind == AnchorKind::World && craterFor(e.weapon) > 0 && craters >= 40) {
+            if (d_[oldest].retireTime < 0) d_[oldest].retireTime = e.time;
+            if (craters >= 48) { d_[oldest].live = false; ++stats_.evicted; }
+        }
         uint32_t slot = capacity_;
         for (uint32_t i = 0; i < capacity_ && slot == capacity_; ++i) if (!d_[i].live) slot = i;
         if (slot == capacity_) {   // full: evict the decal with the least remaining life (fraction), lowest index on ties
@@ -341,7 +355,8 @@ public:
         const float life = std::max(0.001f, d.recipe.lifetime);
         if (age >= life) return 0.0f;
         const float t = std::clamp((age - 0.7f * life) / (0.3f * life), 0.0f, 1.0f);
-        return d.intensity * (1.0f - t * t * (3.0f - 2.0f * t));
+        const float retirement = d.retireTime < 0 ? 1.f : std::clamp(1.f - (now - d.retireTime), 0.f, 1.f);
+        return d.intensity * (1.0f - t * t * (3.0f - 2.0f * t)) * retirement;
     }
     // Heat: the glow cools exponentially from the moment of the (last merged) hit.
     static float heat(const Decal& d, float now) {
@@ -369,8 +384,8 @@ public:
             for (uint32_t i = 0; i < capacity_ && n < maxOut; ++i) {
                 const Decal& d = d_[i];
                 if (!d.live) continue;
-                const bool hot = heat(d, now) * d.recipe.glow > kHotThreshold ||
-                    (d.recipe.crater && d.anchorKind == AnchorKind::World && craterFor(d.weapon) > 0.0f && now - d.spawnTime < 10.0f);
+                const bool hot = !(d.recipe.crater && d.anchorKind == AnchorKind::World && craterFor(d.weapon) > 0.f) &&
+                    heat(d, now) * d.recipe.glow > kHotThreshold;
                 if ((pass == 0) != hot) continue;
                 AnchorPose pose = d.anchorKind == AnchorKind::World ? AnchorPose{} : resolve(d.anchorKind, d.anchorId);
                 if (!pose.valid) continue;
@@ -423,9 +438,12 @@ public:
         g.v[3][3] = crater > 0.0f ? crater + std::clamp(now - d.spawnTime, 0.0f, 9.99f) * .1f : 0.0f;
         g.v[4][3] = static_cast<float>(r.tileHit);
         g.v[5][3] = static_cast<float>(r.tileGround);
+        if (crater > 0.f) {
+            g.v[5][3] = static_cast<float>(Tile::CraterAC) + crater - 1.f;
+        }
         g.v[6][3] = static_cast<float>(r.affect);
         g.v[7][0] = r.glowColor[0]; g.v[7][1] = r.glowColor[1]; g.v[7][2] = r.glowColor[2];
-        g.v[7][3] = r.glow;
+        g.v[7][3] = crater > 0.f ? 0.f : r.glow;
     }
 
 private:
