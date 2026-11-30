@@ -100,102 +100,6 @@ TEST_CASE("chassis_layout: stock variant ops retain typed mounts after strip") {
     record.items.push_back(before);
     CHECK(moveLocationItem(omni,record,{energy},0,4).verdict == PlaceVerdict::Legal);
     CHECK(moveLocationItem(omni,record,{energy},0,6).verdict == PlaceVerdict::Legal);
-    const auto missing = stockWeaponLayout({}, false, false);
-    CHECK(checkPlace(missing,{}, {energy,4,-1,0},4).verdict == PlaceVerdict::Legal);
-    CHECK(checkPlace(stockWeaponLayout({},false),{}, {energy,4,-1,0},4).verdict == PlaceVerdict::NoFreeHardpoint);
-}
-
-TEST_CASE("chassis_layout: installed stock and mod CSV strip readd and classic save") {
-    const auto install = mc2::gate::str<"MC2_GATE_INSTALL">();
-    if (install.empty()) { MESSAGE("installed corpus unavailable; MC2_GATE_INSTALL unset"); return; }
-    const auto base = std::filesystem::path(install);
-    const auto stock = base / "data/objects";
-    std::vector<std::filesystem::path> paths;
-    for (const auto& dir : {stock, base / "mods"})
-        for (const auto& e : std::filesystem::recursive_directory_iterator(dir))
-            if (e.path().extension() == ".csv") paths.push_back(e.path());
-    std::map<std::filesystem::path, std::map<int, LayoutComponent>> catalogs;
-    const auto catalog = [&](const std::filesystem::path& path) -> const auto& {
-        auto& out = catalogs[path];
-        if (out.empty()) for (auto row : csv(path)) {
-            if (row.empty() || row[0].empty() || !std::isdigit(static_cast<unsigned char>(row[0][0]))) continue;
-            row.resize(std::max<std::size_t>(29,row.size())); auto c = csvComponent(row); out[c.id] = c;
-        }
-        return out;
-    };
-    int chassis = 0, variants = 0, fallback = 0, roundtrips = 0, unresolved = 0;
-    const auto savedPath = std::filesystem::temp_directory_path() / "mc2_hardpoint_classic.fit";
-    for (const auto& path : paths) {
-        const auto rows = csv(path);
-        if (rows.size() < 3 || rows[0].empty() || rows[0][0] != "BaseChassisInfo") continue;
-        CAPTURE(path); ++chassis;
-        auto compPath = path.parent_path() / "compbas.csv";
-        if (!std::filesystem::exists(compPath)) compPath = stock / "compbas.csv";
-        const auto& comp = catalog(compPath);
-        const auto cell = [&](std::size_t r, std::size_t c) { return r < rows.size() && c < rows[r].size() ? rows[r][c] : std::string{}; };
-        const bool omni = stockOmniMech(cell(2,1));
-        const bool known = cell(100,0) == "ComponentPlacement";
-        fallback += !known;
-        std::array<std::vector<unsigned>,8> slots;
-        std::vector<LocationVariant> loadouts; std::vector<std::vector<LayoutComponent>> specs;
-        for (std::size_t off = 0; cell(off+19,0) == "VariantInfo"; off += 97) {
-            LocationVariant record; record.version = 2; std::vector<LayoutComponent> cs;
-            std::array<std::vector<unsigned>,8> mounts;
-            for (int item = 0; item < 71; ++item) {
-                const auto idCell = cell(off+25+item,4); if (idCell.empty()) continue;
-                const int id = static_cast<int>(numeric(idCell)); if (id < 0 || id == 255) continue;
-                CAPTURE(id);
-                // The engine ignores IDs absent from the mounted component catalog on CSV load.
-                if (!comp.count(id)) { ++unresolved; continue; }
-                auto c = comp.at(id); int loc = -1, slot = -1;
-                static constexpr int body[]{0,4,5,2,3,1,6,7};
-                for (int s=0;s<12 && loc<0;++s) for (int col=0;col<8 && loc<0;++col)
-                    if (!cell(off+101+s,1+col).empty() && numeric(cell(off+101+s,1+col)) == item) { loc=body[col]; slot=s; }
-                if (loc >= 0 && c.mountMask) mounts[loc].push_back(c.mountMask);
-                record.items.push_back({id,static_cast<int>(numeric(cell(off+25+item,2))),static_cast<int>(numeric(cell(off+25+item,3))),1,loc,slot,0}); cs.push_back(c);
-            }
-            for (int loc=0;loc<8;++loc) for (unsigned mask : {Energy,Ballistic,Missile})
-                while (std::count(slots[loc].begin(),slots[loc].end(),mask) < std::count(mounts[loc].begin(),mounts[loc].end(),mask)) slots[loc].push_back(mask);
-            loadouts.push_back(record); specs.push_back(cs);
-        }
-        const auto layout = stockWeaponLayout(slots,omni,known);
-        for (std::size_t v=0;v<loadouts.size();++v) {
-            ++variants; CAPTURE(v); std::vector<LocationItem> readded;
-            for (std::size_t i=0;i<specs[v].size();++i) {
-                const auto& item=loadouts[v].items[i]; const auto& c=specs[v][i];
-                if (!c.mountMask) continue;
-                const int loc = item.location < 0 ? 0 : item.location;
-                readded.push_back({c,loc,item.slot,0});
-                CHECK(matchLocationMounts(layout,readded,loc).has_value());
-            }
-            // One classic-view edit round trip; the rest of this corpus proves mounts, including vehicles.
-            if (path.parent_path() != stock || path.stem() != "hollander" || v != 0) continue;
-            ++roundtrips;
-            FitIniFile saved; REQUIRE(saved.create(savedPath.string().c_str()) == NO_ERR); saved.writeBlock("Variant0");
-            REQUIRE(writeLocationVariant(saved,loadouts[v])); saved.close();
-            REQUIRE(saved.open(savedPath.string().c_str()) == NO_ERR); REQUIRE(saved.seekBlock("Variant0") == NO_ERR);
-            const auto restored=readLocationVariant(saved); REQUIRE(restored); CHECK(restored->version == 2);
-            REQUIRE(restored->items.size() == loadouts[v].items.size());
-            for (std::size_t i=0;i<restored->items.size();++i) {
-                const auto& a=restored->items[i]; const auto& b=loadouts[v].items[i];
-                CHECK(a.id==b.id); CHECK(a.x==b.x); CHECK(a.y==b.y); CHECK(a.location==b.location); CHECK(a.slot==b.slot);
-            }
-            saved.close(); std::filesystem::remove(savedPath);
-        }
-    }
-    CHECK(chassis > 4000); CHECK(variants >= chassis); CHECK(roundtrips == 1);
-    std::cout << "HARDPOINT_CORPUS chassis=" << chassis << " variants=" << variants << " missing_table=" << fallback << " unresolved_ids=" << unresolved << '\n';
-}
-
-TEST_CASE("chassis_layout: Sarna classification covers every shipped mech") {
-    // misc.fst chassis identities, including the Talon alias; allegiance is deliberately absent.
-    for (const auto* name : {"BloodAsp","Cougar","Madcat","MenShen","Ryoken","ShadowCat","Thor","Uller","Vulture","Mad Cat"})
-        CHECK(stockOmniMech(name));
-    for (const auto* name : {"Anubis","Atlas","Bushwacker","Catapult","Cyclops","Enfield","Flea","Highlander","Hollander",
-        "Hunchback","Jagermech","LaoHu","Raven","ShaYu","Shootist","Starslayer","Urbanmech","Werewolf","Wolfhound","Zeus"})
-        CHECK_FALSE(stockOmniMech(name));
-    CHECK(stockOmniMech("MW5 Shadow Cat")); CHECK(stockOmniMech("Hauptmann"));
-    CHECK_FALSE(stockOmniMech("Mad Cat MkII")); CHECK_FALSE(stockOmniMech("unknown mod chassis"));
 }
 
 TEST_CASE("chassis_layout: refusal precedence and hard limits") {
@@ -356,7 +260,7 @@ TEST_CASE("chassis_layout: installed stock variants production save round trip")
         }
         chassis += found;
     }
-    CHECK(chassis >= 68); CHECK(variants >= 146);
+    CHECK(chassis == 68); CHECK(variants == 146);
     std::cout << "INSTALLED_CHASSIS_CORPUS chassis=" << chassis << " variants=" << variants << " items=" << items << '\n';
 }
 
@@ -501,7 +405,6 @@ struct Chassis {
     mc2pkg::PackageChassis package;
     std::string fileName = "fixture";
     bool armorEditable = true;
-    bool omniMech = false;
     int baseCost = 100, maxWeight = 100, baseArmor = 80, maxArmor = 432;
     mc2::armor::Allocation baseArmorLoc{9,11,9,9,8,8,9,9,4,2,2};
     std::array<int, 8> structure{3,31,21,21,17,17,21,21};
@@ -656,10 +559,6 @@ TEST_CASE("chassis_layout: lab bulk edits strip weapons, fill armor to every lim
 
     chassis.armorEditable = false;
     CHECK_FALSE(v.fillArmor()); CHECK_FALSE(v.stripArmor()); CHECK(v.componentCount == 0);
-    chassis.armorEditable = true; chassis.omniMech = true;
-    const auto fixed = v.armorAllocation();
-    CHECK_FALSE(v.stepArmor(1,1)); CHECK_FALSE(v.fillArmor()); CHECK_FALSE(v.stripArmor());
-    CHECK(v.armorAllocation() == fixed); CHECK(v.componentCount == 0);
     LogisticsData::instance = nullptr;
 }
 // Owner report 2026-11-23: "LAYOUT WARNING" on a Marauder MAD-3R BT with an Ultra AC and a machine gun in the

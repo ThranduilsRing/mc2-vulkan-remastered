@@ -78,8 +78,6 @@ public:
 	mc2::armor::Allocation baseArmorLoc{};
 	std::array<int, 8> structure{};
 	bool armorEditable = false;
-	bool omniMech = false;
-	bool stockMountsKnown = false;
 	std::array<std::vector<unsigned>, 8> stockWeaponSlots;
 
 protected:

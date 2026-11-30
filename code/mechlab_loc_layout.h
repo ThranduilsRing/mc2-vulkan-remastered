@@ -109,8 +109,8 @@ inline Rect armorValueRect(int p, bool rear) {
 inline Rect itemRowRect(int p, int k, int) {
     const auto r = panelRect(p);
     return {r.x+2,r.y+equipmentY(p)+k*(torso(p) ? 9.f : kRowItemH),r.w-4,torso(p) ? 9.f : kRowItemH};
-}// LOCATIONS | CLASSIC switch, right-aligned in the title bar.
-inline Rect toggleRect() { return {292, 16, 134, 15}; }
+}// LOCATIONS | CLASSIC switch, above the panels.
+inline Rect toggleRect() { return {217, 113, 134, 15}; }   // stock x: stays clear of REMOVE
 inline Rect actionRect(int i) { return {195.f + (i % 2) * 69, 59.f + (i / 2) * 18, 66, 17}; }
 inline int actionId(int i) { static constexpr int ids[]{52,53,60,61,62}; return ids[i]; }
 

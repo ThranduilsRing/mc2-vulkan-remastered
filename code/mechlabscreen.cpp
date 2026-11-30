@@ -290,8 +290,7 @@ int MechLabScreen::init( FitIniFile& file )
 		ml::kPreview.x + ml::kPreview.w, ml::kPreview.y + ml::kPreview.h);
 	textObjects[11].moveTo(240, 488);
 	textObjects[12].moveTo(240, 506);
-	textObjects[4].moveTo(27, 497);
-	textObjects[4].resize(100, 23);
+	textObjects[4].moveTo(27, 499);
 	textObjects[5].moveTo(130, 497);
 	// Legacy FIT indices differ from the generated page's Static20/Static32.
 	for (int i : {21, 33}) {
@@ -717,19 +716,12 @@ void MechLabScreen::update()
 		setDefsElementVisible( key, false );
 		setDefsElementDisabled( key, true );
 	}
-	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
+	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.for_add_arrow", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
 		setDefsElementVisible(key, !locationViewActive());
 	if (locationViewActive()) {
 		mechList.update();
 		const int selected = static_cast<int>(mechList.GetSelectedItem());
 		if (selected >= 0 && selected < static_cast<int>(labMechs.size()) && labMechs[selected] != LogisticsData::instance->getMechToModify()) {
-			auto original = LogisticsData::instance->getVariant(varName.c_str());
-			if (pVariant && (!original || !(original->get() == *pVariant))) {
-				for (std::size_t i = 0; i < labMechs.size(); ++i)
-					if (labMechs[i] == LogisticsData::instance->getMechToModify()) mechList.SelectItem(static_cast<long>(i));
-				handleMessage(0, MB_MSG_NEXT); // Existing accept/cancel flow keeps edits on cancellation.
-				return;
-			}
 			if (LogisticsData::instance->setMechToModify(labMechs[selected])) { pVariant = nullptr; begin(); return; }
 		}
 		if (!mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
@@ -1182,53 +1174,38 @@ void MechLabScreen::render(int xOffset, int yOffset)
 
 	for (int i : {6, 7, 8, 9, 10, 13, 15, 16}) textObjects[i].showGUIWindow(false);
 	// Bounded by the FIT's StaticCount (56 in the shipped mcl_mc.fit); statics[55] is the heat icon the update path shows.
-	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55})
+	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54})
 		if (i < staticCount) statics[i].showGUIWindow(false);
 	LogisticsScreen::render(xOffset, yOffset );
-	if ( locationViewActive() )
-		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 	if (pCurComponent) {
-		const float infoX = locationViewActive() ? 430.f : 245.f;
-		const float infoW = locationViewActive() ? 170.f : 110.f;
-		const float iconX = locationViewActive() ? 357.f : 195.f;
-		const float iconW = locationViewActive() ? 68.f : 44.f;
-		const float scale = std::min(iconW / (pCurComponent->getComponentWidth() * 48.f),
-			64.f / (pCurComponent->getComponentHeight() * 32.f));
-		headerIcon.resize(pCurComponent->getComponentWidth() * 48.f * scale,
-			pCurComponent->getComponentHeight() * 32.f * scale);
-		headerIcon.moveTo(iconX + xOffset, 60 + yOffset);
-		aObject::beginGuiBridge(tbSx, tbSy, tbOx, tbOy);
-		headerIcon.render();
-		aObject::endGuiBridge();
 		auto line = [&](float y, std::string_view value, std::uint32_t color) {
-			GuiRuntime::DrawUiText((infoX + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				infoW * tbSx, 12 * tbSy, value.data(), locationViewActive() ? 0xffc66600 : color, static_cast<int>(10 * tbSy), 0, "");
+			GuiRuntime::DrawUiText(((locationViewActive() ? 357 : 195) + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
+				150 * tbSx, 12 * tbSy, value.data(), locationViewActive() ? 0xffc66600 : color, static_cast<int>(10 * tbSy), 0, "");
 		};
 		char value[96];
 		line(60, pCurComponent->getName(), 0xffe8eef4);
 		mc2::fmt::to_buf(value, "Cost {}", pCurComponent->getCost());
-		line(76, value, 0xffffd060);
+		line(73, value, 0xffffd060);
 		if (pCurComponent->getType() == COMPONENT_FORM_HEATSINK)
 			mc2::fmt::to_buf(value, "Cooling +{:.1f}", pCurComponent->getDamage());
 		else
 			mc2::fmt::to_buf(value, "Heat {:.1f}  Damage {:.1f}", pCurComponent->getHeat(), pCurComponent->getDamage());
-		line(92, value, 0xffe8eef4);
+		line(86, value, 0xffe8eef4);
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
 		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
 		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType()), pCurComponent->getRecycleTime());
-		line(110, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
+		line(99, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
-			x += infoX;
-			const float width = (infoW - 5) * .5f;
+			if (locationViewActive()) x += 162;
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				width * tbSx, 2 * tbSy, 0xff25323e, true);
+				70 * tbSx, 2 * tbSy, 0xff25323e, true);
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				width * tbSx * std::clamp(fraction, 0.f, 1.f), 2 * tbSy, color, true);
+				70 * tbSx * std::clamp(fraction, 0.f, 1.f), 2 * tbSy, color, true);
 		};
-		meter(0, 104, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
-		meter((infoW + 5) * .5f, 104, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
+		meter(195, 97, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
+		meter(270, 97, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
 		if (pCurComponent->getType() != COMPONENT_FORM_HEATSINK)
-			meter(0, 122, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
+			meter(195, 110, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
 	}
 
 	if ( MPlayer && ChatWindow::instance() )
@@ -1376,6 +1353,9 @@ void MechLabScreen::render(int xOffset, int yOffset)
 			static_cast<int>(16.f * tbSy), 0, "");
 	}
 
+
+	if ( locOn )
+		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( bSaveDlg )
 	{
@@ -1710,12 +1690,6 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 	char text[64];
 	if ( pCurComponent )
 	{
-		FullPathFileName iconPath;
-		iconPath.init(artPath, pCurComponent->getIconFileName(), "tga");
-		headerIcon.setTexture(iconPath);
-		headerIcon.setComponent(*pCurComponent);
-		headerIcon.setUVs(0.f, 0.f, pCurComponent->getComponentWidth() * 48.f, pCurComponent->getComponentHeight() * 32.f);
-		headerIcon.setColor(0xffffffff);
 		textObjects[6].setText( pComponent->getName() );
 
 
@@ -2783,7 +2757,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 			locationFrame.render();
 		}
 	};
-	static constexpr const char* labels[]{"ADD","REMOVE","STRIP ARMOR","MAX ARMOR","STRIP WEAPONS"};
+	static constexpr const char* labels[]{"ADD","REMOVE","strip armor","max armor","strip weapons"};
 	for (int i=0; i<5; ++i) {
 		const auto r = ml::actionRect(i); fill(r,0xff000000); frame(r);
 		const bool enabled = i >= 2 || getButton(ml::actionId(i))->isEnabled();
