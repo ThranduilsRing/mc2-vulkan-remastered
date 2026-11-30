@@ -4367,7 +4367,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
-    if not reuse and not args.no_pack and exe_name != EDITOR_EXE:
+    if not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE:
         with deploy_phase("pack assets", 3600):
             pack_status = pack_target(src_root, target, hashes)
         log(f"[PACK_DEPLOY] {pack_status}")
