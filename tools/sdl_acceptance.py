@@ -23,12 +23,13 @@ INPUT_CASES = (
 REQUIRED = INPUT_CASES + (
     "text-input", "mouse-five-buttons", "dpi-scaling", "window-resize",
     "fullscreen-toggle", "sfx-music", "cinematic-av-sync", "comm-av-sync",
+    "window-hidden-resize", "fullscreen-hidden-toggle",
 )
 
 
 def grade(input_log, audio_log="", video_log="", comm_log=""):
     rows = dict.fromkeys(REQUIRED, "NOT RUN")
-    observed = re.findall(r"\[SDL_ACCEPT\] ([\w-]+) (PASS|FAIL)", input_log)
+    observed = re.findall(r"\[INPUT_SCRIPT v1\] frame=\d+ cmd=mark SDL_ACCEPT ([\w-]+) (PASS|FAIL)", input_log)
     for name, verdict in observed:
         if name in rows:
             # A later PASS must not hide an earlier failed observation.
