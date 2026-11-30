@@ -20,7 +20,6 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"logisticsdialog.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "campaign_preview.h"
-#include "imgui.h"
 #include "vfs.h"
 #include "mc2str.h"
 #include"abutton.h"
@@ -630,71 +629,10 @@ void LogisticsSaveDialog::beginCampaign()
 }
 
 
-namespace {
-// A group header row's hidden text. Every campaign key carries "::" (isCrossModKey), so this prefix never collides.
-constexpr std::string_view kGroupRow = "group:";
-}
-
-void LogisticsSaveDialog::rebuildCampaignList()
-{
-    gameListBox.removeAllItems(true);
-    const auto add = [&](std::string_view key, std::string_view label) {
-        auto item = std::make_unique<aLocalizedListItem>();
-        *item = templateItem;
-        item->setText(label);
-        const std::string keyText(key);
-        item->setHiddenText(keyText.c_str());
-        item->setColor(edits[0].getColor());
-        gameListBox.AddItem(item.release());
-    };
-    // Standalone campaigns, then one header per family whose campaigns it shows while open (the mech bay list's
-    // source headers, MechPurchaseScreen::renderPurchaseGroups), all rows in the list's own font and colour.
-    add(std::string(PlayerFrontEnd::kStockNoModKey), "[Stock] Carver V");
-    add("::tutorial", "[Stock] Training Sims");
-    for (const auto& entry : campaignEntries)
-        if (entry.group.empty()) add(entry.key, entry.text);
-    std::vector<std::string> groups;
-    for (const auto& entry : campaignEntries)
-        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
-    for (const auto& group : groups) {
-        const auto isOpen = [&] { return std::find(openCampaignGroups.begin(), openCampaignGroups.end(), group) != openCampaignGroups.end(); };
-        const long count = std::count_if(campaignEntries.begin(), campaignEntries.end(), [&](const auto& entry) { return entry.group == group; });
-        add(std::string(kGroupRow) + group, (isOpen() ? "- " : "+ ") + group + " (" + std::to_string(count) + ")");
-        if (!isOpen()) continue;
-        for (const auto& entry : campaignEntries)
-            if (entry.group == group) add(entry.key, "    " + entry.text);
-    }
-    // Keep the selected campaign; a row whose group just closed falls back to the first row.
-    long select = 0;
-    for (long i = 0; i < gameListBox.GetItemCount(); i++)
-        if (selectedName == static_cast<aLocalizedListItem*>(gameListBox.GetItem(i))->getHiddenText()) { select = i; break; }
-    gameListBox.SelectItem(select);
-    setDefsListSelection("game.mcl_sm.list.game_list", static_cast<int>(select));
-    if (auto* item = static_cast<aLocalizedListItem*>(gameListBox.GetItem(select))) {
-        selectedName = item->getHiddenText();
-        setDefsEditText(kSvEditKey, item->getText());
-        edits[0].setEntry(item->getText());
-    }
-    updateMissionInfo();
-}
-
-bool LogisticsSaveDialog::toggleClickedGroup( long row )
-{
-	if ( row < 0 || row >= gameListBox.GetItemCount() )
-		return false;
-	const std::string_view key = static_cast<aLocalizedListItem*>( gameListBox.GetItem( row ) )->getHiddenText();
-    if (!key.starts_with(kGroupRow)) return false;
-    const std::string group(key.substr(kGroupRow.size()));
-    if (std::erase(openCampaignGroups, group) == 0) openCampaignGroups.push_back(group);
-    rebuildCampaignList();
-    return true;
-}
-
 void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 {
 	gameListBox.removeAllItems( true );
-	campaignEntries = PlayerFrontEnd::otherModCampaigns();
-	if (bCampaign) { openCampaignGroups.clear(); rebuildCampaignList(); return; }
+	const std::string activeMod = bCampaign ? PlayerFrontEnd::activeModId() : std::string();
 
 	if ( !bCampaign )
 	{
@@ -731,6 +669,123 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 			} while (FindNextFile(searchHandle,&findResult) != 0);
 
 			FindClose(searchHandle);
+		}
+	}
+	else
+	{
+		// Campaigns come from the merged VFS index (mods + loose + FST); "campaign" and "tutorial"
+		// are added below in their fixed positions. Enumerated at menu time only.
+		// The base-game campaign comes first. A mod that ships its own campaign.fit replaces "campaign", so the index
+		// keeps the base one under kStockCampaignKey (absent when nothing shadows it); otherwise it is added below.
+		// Owner 11-23: the list shows stock + every installed mod campaign. An entry outside the mounted layers has the hidden
+		// text "<mod>::<fit>" (stock with no mod layer: "::campaign"); picking it mounts that mod in this session (mainmenu).
+		std::vector<std::string> campaignNames;
+		std::string stockAlias( mc2::vfs::kStockCampaignKey.substr( mc2::vfs::kStockCampaignKey.rfind( '/' ) + 1 ) );
+		stockAlias.resize( stockAlias.size() - 4 );
+		if ( mc2::vfs::lookup( mc2::vfs::kStockCampaignKey ) )
+			campaignNames.push_back( stockAlias );
+		for ( const auto& campEntry : mc2::vfs::enumerate( "data/campaign/", ".fit" ) )
+		{
+			std::string fname = campEntry.name;
+			if ( fname.size() > 4 )
+				fname.resize( fname.size() - 4 );	// strip ".fit"
+			if ( _stricmp( fname.c_str(), "campaign" ) == 0 || _stricmp( fname.c_str(), "tutorial" ) == 0 ||
+				_stricmp( fname.c_str(), stockAlias.c_str() ) == 0 )
+				continue;
+			campaignNames.push_back( std::move( fname ) );
+		}
+		for ( const std::string& fname : campaignNames )
+		{
+
+			// Tolerant name read: a malformed mod campaign falls back to its file name, never asserts.
+			char campaignName[1024];
+			campaignName[0] = '\0';
+			FullPathFileName fullPath;
+			fullPath.init( campaignPath, fname.c_str(), ".fit" );
+			FitIniFile file;
+			if ( NO_ERR == file.open( const_cast<char*>(static_cast<const char*>(fullPath)) ) )
+			{
+				if ( NO_ERR == file.seekBlock( "Campaign" ) )
+				{
+					long lName = 0;
+					if ( NO_ERR == file.readIdLong( "NameID", lName ) )
+						cLoadString( lName, campaignName, 1023 );
+					else
+						file.readIdString( "CampaignName", campaignName, 1023 );
+				}
+				file.close();
+			}
+			if ( campaignName[0] == '\0' )
+				strncpy( campaignName, fname.c_str(), 1023 );
+
+			// The shadowed base campaign runs with no mod layer; the mounted mod's own campaigns carry its tag.
+			const bool isStock = _stricmp( fname.c_str(), stockAlias.c_str() ) == 0;
+			std::string shown( campaignName );
+			if ( !isStock && !activeMod.empty() )
+				shown += " [" + activeMod + "]";
+
+			auto pEntry = std::make_unique<aLocalizedListItem>();
+			*pEntry = s_instance->templateItem;
+			pEntry->setText( shown.c_str() );
+			pEntry->setHiddenText( isStock ? std::string( PlayerFrontEnd::kStockNoModKey ).c_str() : fname.c_str() );
+			pEntry->setColor( edits[0].getColor() );
+			gameListBox.AddItem( pEntry.release() );
+		}
+	}
+
+	//Check for the two we KNOW are there but may be in fast files.
+	// Campaign and tutorial
+	if (bCampaign)
+	{
+		FullPathFileName path;
+		path.init( campaignPath, "campaign", ".fit" );
+
+		//All of this will work in the fastfiles.
+		if (fileExists(path))
+		{
+			auto pEntry = std::make_unique<aLocalizedListItem>();
+			*pEntry = s_instance->templateItem;
+			char campaignName[1024];
+			readCampaignNameFromFile( "campaign", std::span(campaignName).first(1023) );
+			// With a mod mounted this is the mod's campaign.fit when it shadows the base one (the stock alias above exists),
+			// otherwise it is the base campaign, which must run with no mod layer.
+			const bool stockShadowed = static_cast<bool>( mc2::vfs::lookup( mc2::vfs::kStockCampaignKey ) );
+			const bool baseWithMod = !activeMod.empty() && !stockShadowed;
+			std::string shown( campaignName );
+			if ( !activeMod.empty() && stockShadowed )
+				shown += " [" + activeMod + "]";
+			pEntry->setText( shown.c_str() );
+
+			pEntry->setHiddenText( baseWithMod ? std::string( PlayerFrontEnd::kStockNoModKey ).c_str() : "campaign" );
+			pEntry->setColor( edits[0].getColor() );
+			gameListBox.AddItem( pEntry.release() );
+		}
+
+		path.init(campaignPath, "tutorial", ".fit" );
+			
+		//All of this will work in the fastfiles.
+		if (fileExists(path))
+		{
+			auto pEntry = std::make_unique<aLocalizedListItem>();
+			*pEntry = s_instance->templateItem;
+			char campaignName[1024];
+			readCampaignNameFromFile( "tutorial", std::span(campaignName).first(1023) );
+			pEntry->setText( campaignName );
+
+			pEntry->setHiddenText( "tutorial" );
+			pEntry->setColor( edits[0].getColor() );
+			gameListBox.AddItem( pEntry.release() );
+		}
+
+		// Campaigns of every other installed mod (names read from their campaign FITs by the front end).
+		for ( const auto& other : PlayerFrontEnd::otherModCampaigns() )
+		{
+			auto pEntry = std::make_unique<aLocalizedListItem>();
+			*pEntry = s_instance->templateItem;
+			pEntry->setText( other.text.c_str() );
+			pEntry->setHiddenText( other.key.c_str() );
+			pEntry->setColor( edits[0].getColor() );
+			gameListBox.AddItem( pEntry.release() );
 		}
 	}
 }
@@ -1051,9 +1106,7 @@ void LogisticsSaveDialog::update()
 		// mcl_sm.fit currently has no GuiList, so defsItem == -1 and we fall
 		// through to the legacy click block below.
 		const int defsItem = getDefsListSelection( "game.mcl_sm.list.game_list" );
-		// A group header row toggles its campaigns instead of becoming the selection.
-		const bool groupToggled = defsItem != gameListBox.GetSelectedItem() && toggleClickedGroup( defsItem );
-		if ( !groupToggled && defsItem >= 0 && defsItem < gameListBox.GetItemCount() &&
+		if ( defsItem >= 0 && defsItem < gameListBox.GetItemCount() &&
 			 defsItem != gameListBox.GetSelectedItem() )
 		{
 			gameListBox.SelectItem( defsItem );
@@ -1076,7 +1129,7 @@ void LogisticsSaveDialog::update()
 			if ( gameListBox.pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 			{
 				int item = gameListBox.GetSelectedItem();
-				if ( item != -1 && !toggleClickedGroup( item ) )
+				if ( item != -1 )
 				{
 					for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 						gameListBox.GetItem( i )->setColor( edits[0].getColor() );
@@ -1098,7 +1151,7 @@ void LogisticsSaveDialog::update()
 		{
 			// get selected item
 			int item = gameListBox.GetSelectedItem();
-			if ( item != -1 && !toggleClickedGroup( item ) )
+			if ( item != -1 )
 			{
 				for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 				{
@@ -1130,10 +1183,10 @@ void LogisticsSaveDialog::updateCampaignMissionInfo()
 	// A row for a campaign in another mod folder ("<mod>::<fit>"): its FIT and mission art are not in the mounted files.
 	// The stock row of a mod session ("::campaign") has no mod folder: the mounted files hold the base FIT (kept under kStockCampaignKey when a mod shadows campaign.fit).
 	std::string campaignFit = selectedName;
-	if ( selectedName == PlayerFrontEnd::kStockNoModKey || selectedName == "::tutorial" )
+	if ( selectedName == PlayerFrontEnd::kStockNoModKey )
 	{
-		campaignFit = selectedName == "::tutorial" ? "tutorial" : "campaign";
-		if ( campaignFit == "campaign" && mc2::vfs::lookup( mc2::vfs::kStockCampaignKey ) )
+		campaignFit = "campaign";
+		if ( mc2::vfs::lookup( mc2::vfs::kStockCampaignKey ) )
 		{
 			campaignFit = std::string( mc2::vfs::kStockCampaignKey.substr( mc2::vfs::kStockCampaignKey.rfind( '/' ) + 1 ) );
 			campaignFit.resize( campaignFit.size() - 4 );
@@ -1175,20 +1228,6 @@ void LogisticsSaveDialog::updateCampaignMissionInfo()
 }
 void LogisticsSaveDialog::updateMissionInfo()
 {
-    std::string mod = PlayerFrontEnd::activeModId();
-    if (bCampaign) mod = selectedName.substr(0, selectedName.find("::"));
-    else if (bLoad && !selectedName.empty()) {
-        FullPathFileName path;
-        path.init(savePath, selectedName.c_str(), ".fit", true);
-        FitIniFile save;
-        char recorded[256] = {};
-        if (save.open(path) == NO_ERR && save.seekBlock("General") == NO_ERR &&
-            save.readIdString("ActiveMod", recorded, 255) == NO_ERR) mod = recorded;
-        if (mod == "-") mod.clear();
-    }
-    campaignAuthor = mod.empty() ? "Microsoft / FASA Interactive" : "Unknown (credits not supplied)";
-    for (const auto& entry : campaignEntries) if (entry.key.starts_with(mod + "::")) { campaignAuthor = entry.author; break; }
-
 	if ( selectedName.empty() )
 	{
 		setDefsElementTextureNode( kSvMapKey, 0 );
@@ -1409,22 +1448,6 @@ void LogisticsSaveDialog::render()
 	}
 
 	LogisticsScreen::render( static_cast<int>(xOffset), static_cast<int>(yOffset) );
-
-    if ((bCampaign || bLoad) && ImGui::GetCurrentContext() && enterAnim.isDone() && !exitAnim.isAnimating()) {
-        float x, y, w, h;
-        if (getDefsElementScreenRect("game.mcl_sm.button.delete_button", x, y, w, h)) {
-            ImGui::SetNextWindowPos(ImVec2(x, y - h));
-            ImGui::SetNextWindowSize(ImVec2(w, h));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-            ImGui::Begin("##campaign_author", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs);
-            ImGui::SetWindowFontScale(h / 48.0f);
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
-            ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
-            ImGui::PopStyleColor();
-            ImGui::End();
-            ImGui::PopStyleVar();
-        }
-    }
 
 	if ( bPromptOverwrite || bDeletePrompt )
 	{
