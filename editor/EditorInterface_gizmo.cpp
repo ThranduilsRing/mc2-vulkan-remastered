@@ -126,7 +126,7 @@ void EditorInterface::renderGizmo()
 		const float pitch = glm::degrees(asinf(std::clamp(back.y, -1.f, 1.f)));
 		const float heading = glm::degrees(atan2f(back.x, back.z));
 		eye->setCameraRotation(heading, heading);
-		eye->tiltValue(std::min(pitch, 89.f));
+		eye->tiltValue(std::min(pitch, Camera::MAX_PERSPECTIVE));
 	}
 
 	ImGui::SetNextWindowPos(ImVec2(float(x + 10), float(y + 10)));
