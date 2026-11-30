@@ -1,6 +1,8 @@
 #include <algorithm>
 #include "render_view.h"
 #include "campaign_economy.h"
+#include "Gates/gate.h"
+#include "../GameOS/gameos/gos_dev_shell.h"
 #include "../GameOS/gameos/ui_texture.h"
 #include "../mclib/texture_assets.h"
 // ControlGui: objective start, results, the ImGui objectives / timer / video panels and the legacy objective rows.
@@ -764,6 +766,10 @@ void ControlGui::RenderObjectives()
 					{
 						playedObjectiveClick[objectiveNum] = true;
 						soundSystem->playDigitalSample(LOG_KILLMARKER);
+						// RESULTS-CAPTURE-1: one shot once the RP -> C-Bills line is on screen with its total (MC2_SHOT_RESULTS + MC2_DEV_SHELL=1).
+						static const bool s_shotResults = mc2::gate::get<"MC2_SHOT_RESULTS">();
+						if ( s_shotResults && !objRows[r].amount.empty() )
+							gos_dev_shell::scheduleScreenshot( "results_rp" );
 					}
 				}
 
