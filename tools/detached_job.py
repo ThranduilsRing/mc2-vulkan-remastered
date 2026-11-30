@@ -23,7 +23,6 @@ from pathlib import Path
 
 from verified import ledger_lock
 
-DEFAULT_JOBS = "G:/mc2-tmp/jobs"  # drive-path: ok PC-only detached job state (MC2_JOBS_DIR overrides)
 DETACHED_PROCESS = 0x00000008
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CREATE_NO_WINDOW = 0x08000000
@@ -31,7 +30,9 @@ CREATE_BREAKAWAY_FROM_JOB = 0x01000000
 
 
 def jobs_dir():
-    return os.environ.get("MC2_JOBS_DIR") or DEFAULT_JOBS
+    _scripts_on_path()
+    import paths
+    return os.environ.get("MC2_JOBS_DIR") or str(paths.TMP / "jobs")
 
 
 def state_path(name):
