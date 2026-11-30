@@ -88,3 +88,11 @@ def test_second_lock_fails_fast_names_holder_then_succeeds_after_close(tmp_path)
     first.close()
     assert second.acquire(0)
     second.close()
+
+
+def test_warm_base_fails_loudly_when_host_busy(tmp_path, monkeypatch):
+    monkeypatch.setattr(ninja_build, 'warm_should_yield', lambda: True)
+    monkeypatch.setattr(ninja_build.subprocess, 'run', lambda *a, **k: pytest.fail('checkout changed'))
+    with pytest.raises(SystemExit, match='--base was not switched') as exc:
+        ninja_build.warm(str(tmp_path), ['--base', 'ref'], 't')
+    assert exc.value.code != 0

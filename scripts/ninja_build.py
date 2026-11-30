@@ -76,6 +76,8 @@ def warm(root, argv, tree):
 
 def _warm_locked(root, argv, tree, base):
     if warm_should_yield():
+        if base:
+            sys.exit('warm: host busy; --base was not switched and no build was started; retry when idle')
         print('warm: skipped for foreground build or gate', flush=True)
         return
     if base:
