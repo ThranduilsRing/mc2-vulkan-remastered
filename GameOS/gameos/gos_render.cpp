@@ -893,7 +893,7 @@ bool get_desktop_display_mode(int display_index, int* width, int* height, int* b
 {
     assert(width && height && bpp);
 
-    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(static_cast<SDL_DisplayID>(display_index));
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display_index ? static_cast<SDL_DisplayID>(display_index) : SDL_GetPrimaryDisplay());
     if (!mode) {
         MC2_LOG(Render, Error, "SDL_GetDesktopDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
         return false;

@@ -77,6 +77,7 @@ struct ScriptPlayer {
     long readOff = 0;
     std::string partial;
     std::deque<std::string> q;
+    std::deque<std::string> textEvents;
     int waitFrames = 0;
     long frame = 0;
     bool mouseSet = false;
@@ -167,7 +168,8 @@ struct ScriptPlayer {
             extern SDL_Window* g_sdl_window;
             event.type = SDL_EVENT_TEXT_INPUT;
             event.text.windowID = g_sdl_window ? SDL_GetWindowID(g_sdl_window) : 0;   // ImGui drops events for an unknown window
-            (*std::format_to_n(event.text.text, sizeof(event.text.text) - 1, "{}", std::string_view(a)).out = '\0');
+            textEvents.emplace_back(a);
+            event.text.text = textEvents.back().c_str();
             SDL_PushEvent(&event);
         }
         else if (v == "shot" && n >= 2) {   // a TGA of the next presented frame (the Vulkan readback the capture harness trusts)
@@ -181,6 +183,7 @@ struct ScriptPlayer {
     void tick() {
         if (!inited) init();
         if (!active) return;
+        textEvents.clear(); // process_events consumed the previous frame before this tick
         ++frame;
         if (waitFrames > 0) { --waitFrames; return; }
         if (q.empty()) pull();

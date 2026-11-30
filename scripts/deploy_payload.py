@@ -2392,7 +2392,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 #: Leftovers no current build loads (install-drift-audit 5.1.3). Deploy removes them from its target so an old install
 #: cannot carry stale loadable files. Top-level names only; directories are removed whole. Never player state or caches.
 #: Mission Editor.pdb is editor payload again (editor_only_payload), so it is not listed: merge Q's editor deploy deleted it.
-STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
+STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2.dll", "SDL2_mixer.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")

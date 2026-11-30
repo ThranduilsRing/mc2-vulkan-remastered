@@ -89,7 +89,7 @@ CAPTURE_APIS = (
     "SwitchToThisWindow",
     # SDL pointer confinement / movement / focus
     "SDL_SetWindowMouseGrab", "SDL_SetWindowGrab", "SDL_SetWindowKeyboardGrab",
-    "SDL_SetRelativeMouseMode", "SDL_CaptureMouse", "SDL_SetWindowMouseRect",
+    "SDL_SetWindowRelativeMouseMode", "SDL_CaptureMouse", "SDL_SetWindowMouseRect",
     "SDL_WarpMouseInWindow", "SDL_WarpMouseGlobal",
     "SDL_RaiseWindow", "SDL_SetWindowInputFocus", "SDL_FlashWindow",
 )
@@ -486,9 +486,9 @@ def check(read=None):
             f"cursor' became separate answers to the same question.")
 
     # ImGui's vendored SDL backend controls the pointer independently of GameOS.
-    backend = "3rdparty/imgui/backends/imgui_impl_sdl2.cpp"
+    backend = "3rdparty/imgui/backends/imgui_impl_sdl3.cpp"
     code = get(backend) or ""
-    for fn in ("ImGui_ImplSDL2_UpdateMouseData", "ImGui_ImplSDL2_UpdateMouseCursor"):
+    for fn in ("ImGui_ImplSDL3_UpdateMouseData", "ImGui_ImplSDL3_UpdateMouseCursor"):
         span = function_body(code, fn)
         body = code[span[0]:span[1]] if span else ""
         calls = capture_hits(body) + [(m.start(), "SDL_ShowCursor")
@@ -502,7 +502,7 @@ def check(read=None):
     if not re.search(r"if\s*\(gos_NoUserPresentRequested\(\)\)\s*io\.ConfigFlags\s*\|=\s*ImGuiConfigFlags_NoMouse\s*;", gui):
         problems.append("GuiRuntime/GuiRuntime.cpp: unattended ImGui must set NoMouse before backend frames.")
     render = get("GameOS/gameos/gos_render.cpp") or ""
-    if not re.search(r"if\s*\(!gos_UnattendedRunRequested\(\)\)\s*\{\s*if\s*\([^{}]*\)\s*SDL_ShowCursor\(SDL_ENABLE\);\s*else\s*SDL_ShowCursor\(SDL_DISABLE\);", render):
+    if not re.search(r"if\s*\(!gos_UnattendedRunRequested\(\)\)\s*\{\s*if\s*\([^{}]*\)\s*SDL_ShowCursor\(\);\s*else\s*SDL_HideCursor\(\);", render):
         problems.append("GameOS/gameos/gos_render.cpp: unattended startup must not hide the OS cursor.")
 
     return problems
@@ -557,7 +557,7 @@ def selftest() -> int:
     else:
         print("  PASS  baseline clean")
 
-    backend = "3rdparty/imgui/backends/imgui_impl_sdl2.cpp"
+    backend = "3rdparty/imgui/backends/imgui_impl_sdl3.cpp"
     source = reader({})(backend)
     grade("ImGui capture/warp guard removed",
           {backend: source.replace("io.ConfigFlags & ImGuiConfigFlags_NoMouse", "false")},
