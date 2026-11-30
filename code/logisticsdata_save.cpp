@@ -680,14 +680,15 @@ void	LogisticsData::setMissionCompleted( )
 	// Campaign economy (MCO / MC2X; empty profile = stock: no change): unspent RP become C-Bills, then salaries and maintenance are paid.
 	if ( const auto profile = economyProfile(); profile.any() )
 	{
+		const int cbillsBefore = getCBills();
 		const std::int64_t exchanged = rpLedger.commit();   // a win: the in-mission RP exchange lands in the balance now
 		if ( exchanged > 0 ) addCBills( static_cast<int>( std::min<std::int64_t>( exchanged, INT_MAX ) ) );
 		else if ( exchanged < 0 ) decrementCBills( static_cast<int>( std::min<std::int64_t>( -exchanged, INT_MAX ) ) );
 		const auto s = mc2::economy::settleMission( profile, getCBills(), getResourcePoints(), pendingSalaries, pendingMaintenance );
 		const int delta = static_cast<int>( std::clamp<std::int64_t>( s.balance, 0, INT_MAX ) ) - getCBills();
 		if ( delta > 0 ) addCBills( delta ); else if ( delta < 0 ) decrementCBills( -delta );
-		if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] mission end: RP {} -> {} C-Bills, salaries {}, maintenance {}, unpaid {}, balance {}",
-			s.rpConverted, s.rpCbills, s.salaries, s.maintenance, s.unpaid, s.balance);
+		if ( mc2_diag::tagRequested( "CAMPAIGN_ECONOMY" ) ) MC2_LOG(Core, Info, "[CAMPAIGN_ECONOMY] mission end: C-Bills {} -> {}, RP {} -> {} C-Bills, salaries {}, maintenance {}, unpaid {}",
+			cbillsBefore, getCBills(), s.rpConverted, s.rpCbills, s.salaries, s.maintenance, s.unpaid);
 		setResourcePoints( 0 );
 		pendingSalaries = pendingMaintenance = 0;
 	}
