@@ -124,8 +124,8 @@ TEST_CASE("save fields: BRN1 task and runtime scalar census") {
         &T::varStore, &T::specialIndex, &T::playerObjective, &T::playerLastContact,
         &T::playerBestDistance, &T::playerProgressTime, &T::playerFightSince,
         &T::playerBypassUntil, &T::playerRecoverUntil, &T::playerRegroupUntil,
-        &T::playerRecoveries, &T::playerHealthTarget, &T::playerTargetHealth,
-        &T::waitStates, &T::pendingIntents, &T::pendingIntentCount) + 29 == sizeof(T));
+        &T::playerRecoveries, &T::playerProgressPosition, &T::playerHealthTarget, &T::playerTargetHealth,
+        &T::waitStates, &T::pendingIntents, &T::pendingIntentCount) + 25 == sizeof(T));
     auto sample = save_probe::patterned<T>(BRAIN_SCALARS);
     SAVE_FIELD_SHAPE(sample, mode, activeOpordSlot, opordFallbackPolicy, completionFlags,
         tacticWeights, weightsNormalized, selectedTactic, pendingEventMask, pad,
@@ -135,7 +135,7 @@ TEST_CASE("save fields: BRN1 task and runtime scalar census") {
         patrolWaypointIndex, patrolWaypoints, patrolLoop, patrolActive, patrolStarted,
         engageRadius, engageTargetWID, guardHold, playerObjective, playerLastContact,
         playerBestDistance, playerProgressTime, playerFightSince, playerBypassUntil,
-        playerRecoverUntil, playerRegroupUntil, playerRecoveries, playerHealthTarget,
+        playerRecoverUntil, playerRegroupUntil, playerRecoveries, playerProgressPosition, playerHealthTarget,
         playerTargetHealth, opordType, opordCursor, swAttackerHelpRadius, swDefenderHelpRadius,
         swRequestHelp, swReturnToPost, swWakeOnAttack, swPoweredDown, postPos, postSet,
         sentryAsleep, sentryWoken, scoutObserveOnly, escortTargetWID, escortMoving,

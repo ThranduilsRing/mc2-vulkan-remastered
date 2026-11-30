@@ -179,30 +179,26 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gat
     """Verdict on a play-path run from the diagnostic trace of its processes (parent and relaunched children)."""
     mine = [e for e in events if e.get("pid") in pids]
     problems = []
-    stalls = []
-    stalls_soft = []
+    nightly = os.environ.get("MC2_GATE_NIGHTLY") == "1"
     for e in mine:
         if e.get("tag") == "MAIN_STALL" and (e.get("data") or {}).get("event") == "begin":
-            stalls.append(f"MAIN_STALL begin gap_ms={(e.get('data') or {}).get('gap_ms')} pid={e.get('pid')} frame={e.get('frame')}")
+            message = f"MAIN_STALL begin gap_ms={(e.get('data') or {}).get('gap_ms')} pid={e.get('pid')} frame={e.get('frame')}"
+            if not nightly and e.get("frame") == 0:
+                print(f"WARN: {message} (startup)", flush=True)
+            else:
+                problems.append(message)
     reasons = {e.get("pid"): (e.get("data") or {}).get("reason") for e in mine if e.get("tag") == "EXIT_REASON"}
     for pid in sorted(pids):
         if pid not in reasons:
             problems.append(f"no EXIT_REASON record for pid {pid} (hard exit, hang-kill or crash)")
-    nightly = os.environ.get("MC2_GATE_NIGHTLY") == "1"
-    # Per-merge gates (not nightly) report stalls and slow frames as WARN lines; a concurrent gate load only ever relaxes the frame limit.
     for ms in hitch_ms:
-        if ms > HITCH_LIMIT_MS:
-            stalls_soft.append(f"frame {ms:.0f} ms > {HITCH_LIMIT_MS:.0f} ms after load")
-    if nightly:
-        problems += stalls
-        if gate_load:
-            for w in stalls_soft:
-                print(f"WARN: {w} (concurrent gate load)", flush=True)
+        if ms <= HITCH_LIMIT_MS:
+            continue
+        message = f"frame {ms:.0f} ms > {HITCH_LIMIT_MS:.0f} ms after load"
+        if gate_load and ms <= 1000:
+            print(f"WARN: {message} (explicit merge hitch policy)", flush=True)
         else:
-            problems += stalls_soft
-    else:
-        for w in stalls + stalls_soft:
-            print(f"WARN: {w}", flush=True)
+            problems.append(message)
     problems += [f"crash bundle {d}" for d in crash_dirs]
     return problems
 
