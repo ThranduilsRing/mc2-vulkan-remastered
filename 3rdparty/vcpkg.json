@@ -1,0 +1,15 @@
+{
+  "name": "mc2-sdl-dependencies",
+  "version-string": "1",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "dependencies": [
+    {
+      "name": "sdl3",
+      "features": [
+        "vulkan"
+      ]
+    },
+    "sdl3-mixer",
+    "sdl3-ttf"
+  ]
+}

@@ -615,14 +615,14 @@ target_sources(mc2_tests PRIVATE
 target_compile_features(mc2_tests PRIVATE cxx_std_23)
 target_include_directories(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils
-    ${MC2_WORKTREE_ROOT}/3rdparty/include/SDL2
+    ${MC2_WORKTREE_ROOT}/3rdparty/include/SDL3
 )
 find_package(Threads REQUIRED)
 if(WIN32)
     list(PREPEND CMAKE_PREFIX_PATH "${MC2_WORKTREE_ROOT}/3rdparty" "${MC2_WORKTREE_ROOT}/3rdparty/cmake")
     list(PREPEND CMAKE_LIBRARY_PATH "${MC2_WORKTREE_ROOT}/3rdparty/lib/x64")
 endif()
-find_package(SDL2 CONFIG REQUIRED COMPONENTS SDL2)
+find_package(SDL3 CONFIG REQUIRED COMPONENTS SDL3)
 # KtxBasis.cpp needs the vendored transcoder; this standalone project must build it itself (a bare
 # "basisu_transcoder" is only a -l flag here: "ld.lld: unable to find library -lbasisu_transcoder" on the box).
 if(NOT TARGET basisu_transcoder)
@@ -634,17 +634,17 @@ if(NOT TARGET mc2_zstd_compress)
 endif()
 target_link_libraries(mc2_tests PRIVATE
     Threads::Threads
-    SDL2::SDL2
+    SDL3::SDL3
     basisu_transcoder
     mc2_zstd_compress
 )
 if(WIN32)
-    # The CPU surface tests use SDL2; no graphics context is created.
+    # The CPU surface tests use SDL3; no graphics context is created.
     add_custom_command(TARGET mc2_tests POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:SDL2::SDL2>"
+            "$<TARGET_FILE:SDL3::SDL3>"
             "$<TARGET_FILE_DIR:mc2_tests>"
-        COMMENT "Copy SDL2 for CPU surface tests"
+        COMMENT "Copy SDL3 for CPU surface tests"
         VERBATIM
     )
 endif()
@@ -777,7 +777,7 @@ set_source_files_properties(${MC2_WORKTREE_ROOT}/code/prefs_io.cpp test_preferen
     INCLUDE_DIRECTORIES "${MC2_WORKTREE_ROOT}/gui;${MC2_WORKTREE_ROOT}/netlib;${MC2_WORKTREE_ROOT}/3rdparty/tracy")
 
 # Exercise the shipped mixer with SDL's dummy device: no game, window, or hardware audio.
-find_package(SDL2_mixer REQUIRED)
+find_package(SDL3_mixer REQUIRED)
 target_sources(mc2_tests PRIVATE
     test_audio_backend.cpp
     test_audio_resample.cpp
@@ -785,11 +785,11 @@ target_sources(mc2_tests PRIVATE
 )
 set_source_files_properties(${MC2_WORKTREE_ROOT}/GameOS/gameos/gameos_sound.cpp test_audio_backend.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${MC2_WORKTREE_ROOT}/3rdparty/tracy")
-target_link_libraries(mc2_tests PRIVATE SDL2_mixer::SDL2_mixer)
+target_link_libraries(mc2_tests PRIVATE SDL3_mixer::SDL3_mixer)
 if(WIN32)
     add_custom_command(TARGET mc2_tests POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "$<TARGET_FILE:SDL2_mixer::SDL2_mixer>" "$<TARGET_FILE_DIR:mc2_tests>"
+            "$<TARGET_FILE:SDL3_mixer::SDL3_mixer>" "$<TARGET_FILE_DIR:mc2_tests>"
         VERBATIM)
 endif()
 
@@ -1142,7 +1142,7 @@ if(MC2_UNIT_ONLY_SOURCES)
     if(WIN32)
         add_custom_command(TARGET mc2_tests_selected POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE:SDL2::SDL2>" "$<TARGET_FILE:SDL2_mixer::SDL2_mixer>"
+                "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE:SDL3_mixer::SDL3_mixer>"
                 "$<TARGET_FILE_DIR:mc2_tests_selected>")
     endif()
     mc2_asan_runtime(mc2_tests_selected)

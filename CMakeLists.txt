@@ -80,8 +80,8 @@ endforeach()
 list(APPEND CMAKE_MODULE_PATH
     "${MC2_SOURCE_DIR_CMAKE}/3rdparty/cmake"
 )
-# may have to help find_package bydetting path to FindSDL2.cmake
-#set(SDL2_DIR "${CMAKE_PREFIX_PATH}/cmake")
+# may have to help find_package bydetting path to FindSDL3.cmake
+#set(SDL3_DIR "${CMAKE_PREFIX_PATH}/cmake")
 
 if(NOT MSVC)
     # CXX17-1 2026-05-24: removed dead -std=c++0x (project standard now set via
@@ -236,13 +236,16 @@ if(NOT MC2_ASAN)
     endif()
 endif()
 
-find_package(SDL2 REQUIRED CONFIG REQUIRED COMPONENTS SDL2)
 if(WIN32)
-    find_package(SDL2 REQUIRED CONFIG REQUIRED COMPONENTS SDL2main)
+    list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/3rdparty/sdl3")
 endif()
-find_package(SDL2_mixer REQUIRED)
+find_package(SDL3 CONFIG REQUIRED)
+set(SDL3_LIBRARIES SDL3::SDL3)
+get_target_property(SDL3_INCLUDE_DIRS SDL3::Headers INTERFACE_INCLUDE_DIRECTORIES)
+include_directories(${SDL3_INCLUDE_DIRS})
+find_package(SDL3_mixer REQUIRED)
 #required by text_tool
-find_package(SDL2_ttf REQUIRED)
+find_package(SDL3_ttf REQUIRED)
 find_package(ZLIB REQUIRED)
 
 list(APPEND CMAKE_MODULE_PATH "${MC2_SOURCE_DIR_CMAKE}/cmake")
@@ -252,8 +255,8 @@ include_directories("${CMAKE_BINARY_DIR}/generated")
 # mclib/ holds the sim-safe header-only helpers (mc2fmt.h, mc2_czstring.h); outside GameOS/ so the sim include firewall allows them
 include_directories("${CMAKE_SOURCE_DIR}/mclib")
 
-message("Found SDL2 package ${SDL2_LIBRARIES}" )
-message("SDL2 prefix: ${SDL2_PREFIX}")
+message("Found SDL3 package ${SDL3_LIBRARIES}" )
+message("SDL3 prefix: ${SDL3_PREFIX}")
 message("Zlib library found in ${ZLIB}")
 
 
@@ -445,11 +448,11 @@ endif()
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx" "./out/tools/mc2fx")
 endif()
-# mc2fx_preview — GUI curve previewer (SDL2+GL+ImGui; reuses mc2fx_core).
+# mc2fx_preview — GUI curve previewer (SDL3+GL+ImGui; reuses mc2fx_core).
 if(ENABLE_MC2FX_PREVIEW AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx_preview/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx_preview" "./out/tools/mc2fx_preview")
 endif()
-# mc2weapon_gui — ImGui weapon editor (SDL2+GL+ImGui; CSV-only, no engine).
+# mc2weapon_gui — ImGui weapon editor (SDL3+GL+ImGui; CSV-only, no engine).
 if(ENABLE_MC2WEAPON_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2weapon_gui/CMakeLists.txt")
     add_subdirectory("./tools/mc2weapon_gui" "./out/tools/mc2weapon_gui")
 endif()
@@ -790,14 +793,14 @@ target_include_directories(gameos_main PRIVATE
 target_include_directories(gui_runtime PRIVATE
     "${CMAKE_SOURCE_DIR}/3rdparty/volk"
     ${Vulkan_INCLUDE_DIR})
-target_link_libraries(mc2 mclib fx_trace particles gosfx mlr stuff gui gameos gameos_main windows ZLIB::ZLIB ${SDL2_LIBRARIES} SDL2_mixer::SDL2_mixer ${ADDITIONAL_LIBS} renderworld gameadapters editorbridge imgui gui_runtime mc2_gate)
+target_link_libraries(mc2 mclib fx_trace particles gosfx mlr stuff gui gameos gameos_main windows ZLIB::ZLIB ${SDL3_LIBRARIES} SDL3_mixer::SDL3_mixer ${ADDITIONAL_LIBS} renderworld gameadapters editorbridge imgui gui_runtime mc2_gate)
 
 if(MC2_IMGUI)
     target_compile_definitions(mc2 PRIVATE MC2_IMGUI=1)
     target_compile_definitions(gui_runtime PRIVATE MC2_IMGUI=1)
     target_compile_definitions(gameos PRIVATE MC2_IMGUI=1)
     target_compile_definitions(gameos_main PRIVATE MC2_IMGUI=1)
-    # gameosmain.cpp includes imgui_impl_sdl2.h when MC2_IMGUI is set
+    # gameosmain.cpp includes imgui_impl_sdl3.h when MC2_IMGUI is set
     target_include_directories(gameos_main PRIVATE
         "${CMAKE_SOURCE_DIR}/3rdparty/imgui"
         "${CMAKE_SOURCE_DIR}/3rdparty/imgui/backends"
@@ -842,19 +845,19 @@ add_custom_command(TARGET mc2 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:crashpad_handler>" "$<TARGET_FILE_DIR:mc2>")
 
-# Other runtime DLLs (SDL2/ZLIB/mc2res). Same rationale as the
+# Other runtime DLLs (SDL3/ZLIB/mc2res). Same rationale as the
 # editor target — without these mc2.exe fails at launch with a
 # missing-DLL error after a clean build. Root floor is CMake 3.10, so
 # TARGET_RUNTIME_DLLS (3.21+) is unavailable; we use TARGET_FILE for
-# imported targets whose IMPORTED_LOCATION is the .dll (SDL2/SDL2_mixer/
+# imported targets whose IMPORTED_LOCATION is the .dll (SDL3/SDL3_mixer/
 # mc2res) and explicit filenames for ZLIB (their IMPORTED_LOCATION
 # points at the .lib import library). vcpkg colocates all DLLs next to
-# SDL2.dll, so anchor on $<TARGET_FILE_DIR:SDL2::SDL2>.
+# SDL3.dll, so anchor on $<TARGET_FILE_DIR:SDL3::SDL3>.
 set(_mc2_runtime_dll_targets "")
 if(WIN32)
     set(_mc2_runtime_dll_targets
-        SDL2::SDL2
-        SDL2_mixer::SDL2_mixer
+        SDL3::SDL3
+        SDL3_mixer::SDL3_mixer
         mc2res_64
     )
     foreach(_t IN LISTS _mc2_runtime_dll_targets)
@@ -868,7 +871,7 @@ if(WIN32)
     foreach(_dll_name zlib1.dll)
         add_custom_command(TARGET mc2 POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "$<TARGET_FILE_DIR:SDL2::SDL2>/${_dll_name}"
+                    "$<TARGET_FILE_DIR:SDL3::SDL3>/${_dll_name}"
                     "$<TARGET_FILE_DIR:mc2>"
             VERBATIM
         )
@@ -1077,7 +1080,7 @@ if(MC2_BUILD_TESTS)
     if(WIN32)
         foreach(_dll zlib1.dll)
             add_custom_command(TARGET mc2_authored_order_seam POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE_DIR:SDL2::SDL2>/${_dll}" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE_DIR:SDL3::SDL3>/${_dll}" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
         endforeach()
     endif()
 endif()
