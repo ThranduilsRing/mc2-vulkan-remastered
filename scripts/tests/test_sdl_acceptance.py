@@ -25,8 +25,16 @@ def test_empty_or_failed_audio_is_not_accepted():
 
 
 def test_sync_requires_progress_and_bounded_offset():
-    trace = "sync: video_pts=0.000 audio_pts=0.000 offset_ms=0.000\n"
+    trace = "audio=1\n[AUDIO_START] channel=video-pcm\nsync: video_pts=0.000 audio_pts=0.000 offset_ms=0.000\n"
     assert acceptance.grade("", video_log=trace)["rows"]["cinematic-av-sync"] == "NOT RUN"
     trace += "sync: video_pts=2.000 audio_pts=1.800 offset_ms=200.000\n"
     assert acceptance.grade("", video_log=trace)["rows"]["cinematic-av-sync"] == "FAIL"
     assert acceptance.grade("", video_log=trace)["rows"]["comm-av-sync"] == "NOT RUN"
+
+
+def test_silent_wall_clock_cannot_prove_audio_sync():
+    trace = "sync: video_pts=0.000 audio_pts=0.000 offset_ms=0.000\nsync: video_pts=2.000 audio_pts=2.000 offset_ms=0.000\n"
+    assert acceptance.grade("", video_log=trace)["rows"]["cinematic-av-sync"] == "NOT RUN"
+    trace = "audio=1\n[AUDIO_START] channel=video-pcm\n" + trace
+    assert acceptance.grade("", comm_log=trace)["rows"]["comm-av-sync"] == "PASS"
+    assert acceptance.grade("", comm_log=trace + "master clock fallback")["rows"]["comm-av-sync"] == "FAIL"

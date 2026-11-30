@@ -42,7 +42,8 @@ def grade(input_log, audio_log="", video_log="", comm_log=""):
     for name, log in (("cinematic-av-sync", video_log), ("comm-av-sync", comm_log)):
         sync = re.findall(r"sync: video_pts=([\d.]+) audio_pts=([\d.]+) offset_ms=([-\d.]+)", log)
         offsets = [float(s[2]) for s in sync]
-        if len(sync) >= 2 and any(float(b[1]) - float(a[1]) >= 1 for a, b in zip(sync, sync[1:])):
+        has_audio = "audio=1" in log and re.search(r"\[AUDIO_START\].*channel=video-pcm", log)
+        if has_audio and len(sync) >= 2 and any(float(b[1]) - float(a[1]) >= 1 for a, b in zip(sync, sync[1:])):
             rows[name] = "PASS" if max(map(abs, offsets)) <= 100 and "master clock fallback" not in log else "FAIL"
         clocks[name] = {"samples": len(sync), "max_abs_offset_ms": max(map(abs, offsets), default=None)}
     return {"rows": rows, "clocks": clocks}
