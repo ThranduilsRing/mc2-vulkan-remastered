@@ -13820,6 +13820,17 @@
    "count": 1
   },
   {
+   "tag": "VK_TEXTURE_SERVICE",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "plain_slots",
+    "update_after_bind",
+    "capacity"
+   ],
+   "count": 1
+  },
+  {
    "tag": "VK_TIMELINE",
    "ver": 1,
    "stream": "stderr",
