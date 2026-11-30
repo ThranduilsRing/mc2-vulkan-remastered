@@ -1087,6 +1087,22 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
             else { ++it; }
         }
         mc2::fmt::print_out("[mod] stock-AI guard: dropped {:d} dep ABL override(s) under data/missions/\n", mc2::fmt::as_size(erased));
+        // STOCK-PROPS GUARD: packs mounted for a stock campaign add mechs/vehicles but never re-skin stock props/buildings.
+        size_t propsKept = 0;
+        const auto inPack = [&](std::string_view k) { return g_modIndex.contains(std::string(k)); };
+        const auto inStock = [](std::string_view k) {
+            const std::string path(k);
+            long handle = -1;
+            std::error_code ec;
+            return std::filesystem::exists(path, ec) || FastFileFind(path.c_str(), handle) != nullptr;
+        };
+        for (auto it = g_modIndex.begin(); it != g_modIndex.end(); ) {
+            const auto& [k, entry] = *it;
+            if (entry.modId != "mc2-industrial-kit" && entry.modId != "mc2-vehicle-kit" && mc2::mods::replacesStockProp(k, inPack, inStock)) {
+                it = g_modIndex.erase(it); ++propsKept;
+            } else ++it;
+        }
+        mc2::fmt::print_out("[mod] stock-props guard: kept {:d} stock data/tgl prop/building file(s) over pack overrides\n", mc2::fmt::as_size(propsKept));
         fflush(stdout);
     }
 
