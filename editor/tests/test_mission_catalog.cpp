@@ -70,7 +70,7 @@ TEST_CASE("missions/the catalogue finds missions and campaigns by content and gr
     install.files["data/missions/readme.fit"] = "FITini\n[Notes]\nst Text = \"not a mission\"\n";   // has no [Terrain]
     install.files["data/missions/readme.pak"] = "PAK";
     install.files["data/missions/warriors_only.fit"] = missionFit("No Pak Beside It");              // no .pak: not a mission
-    install.files["data/campaign/campaign.fit"] = campaignFit("", {"mc2_01", "MC2_02", "gone_01"}, true);
+    install.files["data/campaign/campaign.fit"] = campaignFit("", {"mc2_01", "Mc2_02", "gone_01"}, true);
     install.packedKeys.insert("data/campaign/campaign.fit");
     install.files["data/campaign/tutorial.fit"] = campaignFit("Tutorial", {"tut_01"});
     install.packedKeys.insert("data/campaign/tutorial.fit");
