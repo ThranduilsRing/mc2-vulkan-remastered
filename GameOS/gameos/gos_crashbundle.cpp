@@ -557,6 +557,10 @@ static BYTE* write_wstr(BYTE* p, const WCHAR* s)
     return p + 2;
 }
 
+// A fatal backend exit (device lost) writes the bundle without this dialog: fatalBackendFailure hides the fullscreen game
+// window, shows its own bounded message and terminates, so the process never sits on a modal box behind an exclusive window.
+static volatile LONG g_suppress_dialog = 0;
+
 static void show_crash_dialog(mc2::czstring crash_txt_path,
                               const WCHAR* folder_path_w,
                               const char* folder_path_a)
@@ -569,6 +573,7 @@ static void show_crash_dialog(mc2::czstring crash_txt_path,
     // there until he clicked it. Second, independent guard: the call site also
     // takes the fast-exit branch (crashbundle_init sets crash_fast_exit for an
     // unattended run), and either one alone is sufficient.
+    if (g_suppress_dialog) return;
     if (g_cfg.unattended) {
         static const char kMsg[] = "[CRASH] dialog suppressed (unattended run)\n";
         fwrite(kMsg, 1, sizeof(kMsg) - 1, stderr);
@@ -1003,6 +1008,7 @@ extern "C" void crashbundle_init(void)
     mc2::setFatalBackendSink([](std::string_view why) {
         char line[480];
         const int n = mc2::fmt::to_buf(line, "fatal backend exit 3: {}", why);
+        InterlockedExchange(&g_suppress_dialog, 1);
         crashbundle_fatal(std::string_view(line, n > 0 ? std::min<size_t>(static_cast<size_t>(n), sizeof line - 1) : 0));
     });
 }
