@@ -839,6 +839,8 @@ mc2_height_slice(capture_blast code/mission_update_test.cpp "bool captureSafeBla
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_blast.inc" CONTENT "${capture_blast}")
 mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool recoverCapture =" "    auto* supportGui =")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_recovery.inc" CONTENT "${capture_recovery}")
+mc2_height_slice(capture_structure code/mission_update_test.cpp "        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)" "        break;\n    }\n    const bool recoverCapture =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_structure.inc" CONTENT "${capture_structure}")
 mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
 mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")
