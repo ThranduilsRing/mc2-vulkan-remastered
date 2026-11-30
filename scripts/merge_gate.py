@@ -81,7 +81,7 @@ def stage_tier(name):
         return 2
     if name in ("tier1-full", "quiet", *("saveload-" + m for m in WEEKLY_SAVE_MAPS)):
         return 2   # p29 cuts 4 and 6: five-map breadth, the extra save maps and the quiet smoke are weekly
-    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("player-path", "mission-load-all") else 0
+    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("playpath", "player-path", "mission-load-13", "mission-load-all") else 0
 
 
 def tier_includes(name, tier):
@@ -262,7 +262,7 @@ def aux_device():
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
 DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
                          "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191,
-                         "mission-load": 452}
+                         "mission-load": 160, "mission-load-13": 505}
 
 #: Anti-regrowth charter (speed-paredown-1, owner 11-29 "We do this every week"): every gate row names its wall cost (s, merge Q
 #: 11-29 or the last measured run) and the defect class it catches. A new row without an entry fails test_gate_row_charter: a
@@ -276,7 +276,8 @@ ROW_CHARTER = {
     "unit-msvc-build": (300, "MSVC-only unit build break"),
     "tier1": (136, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters"),
     "tier1-full": (304, "runtime: five-map breadth (weekly)"),
-    "mission-load": (452, "mission load crash/timeout on the 13 slowest maps (runs on the clone, beside tier1's chain)"),
+    "mission-load": (160, "mission load crash/timeout on four canary maps"),
+    "mission-load-13": (505, "mission load crash/timeout on the 13 slowest maps (nightly)"),
     "mission-load-all": (1200, "mission load crash on every map (nightly)"),
     "quiet": (90, "default-build log spam (weekly)"),
     "player-path": (180, "front-end walk: new campaign, logistics, load game (promoted on front-end paths)"),
@@ -293,7 +294,7 @@ ROW_CHARTER = {
 
 #: Read-only game rows that may run on worker B's install clone (second GPU) beside the stock chain, like determinism:
 #: mission-load only boots maps (--exe is remapped to the clone), so it no longer serialises 452 s behind tier1 on worker A.
-CLONE_SAFE_ROWS = ("mission-load",)
+CLONE_SAFE_ROWS = ("mission-load", "mission-load-13")
 
 
 def row_charter(name):
@@ -816,8 +817,11 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
         ("harnesses", [py, "tools/build_contract_harnesses.py", "--compile-cache", "--run", "--unit", "-j", str(jobs)], {}),
-        # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
         ("mission-load", [py, "scripts/run_smoke.py", "--duration", "0",
+                          *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18") for arg in ("--mission", stem)],
+                          "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
+        # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
+        ("mission-load-13", [py, "scripts/run_smoke.py", "--duration", "0",
                           *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
                                              "mc2_10", "mc2_m09", "mc2_01", "mc2_24", "mc2_08", "mc2_14") for arg in ("--mission", stem)],
                           "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
