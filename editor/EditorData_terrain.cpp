@@ -101,6 +101,7 @@ static void EditorDataWarmTerrain(const char* where)
 bool EditorData::initTerrainFromPCV( const char* fileName )
 {
 	if (bIsLoading) return false;
+	EditorFit::lastRejection.clear();
 	mc2::load::begin();
 	struct LoadReport {
 		ULONGLONG start = GetTickCount64();

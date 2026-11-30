@@ -389,6 +389,37 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			}
 		}
 	}
+	// CSV catalogs omit valid pak objects (for example Gnome and Elemental).
+	Group extra;
+	strcpy(extra.name, "Pak objects");
+	for (long packet = 0; packet < objectFile.getNumPackets(); ++packet)
+	{
+		const auto identity = mc2::objects::readPacketIdentity(objectFile, packet);
+		if (!identity) continue;
+		const long cls = identity->objectTypeNum;
+		if (cls != 0 && cls != 1 && cls != 2 && cls != 3 && cls != 18) continue;
+		bool found = false;
+		for (const Group& g : groups)
+			for (const Building& b : g.buildings)
+				if (b.fitID == packet || (b.objectTypeNum == cls && _stricmp(b.appearanceName, identity->appearance) == 0)) found = true;
+		for (const Building& b : extra.buildings)
+			if (b.objectTypeNum == cls && _stricmp(b.appearanceName, identity->appearance) == 0) found = true;
+		if (found) continue;
+		Building b{};
+		b.fitID = packet;
+		b.objectTypeNum = cls;
+		b.type = cls == 2 ? MECH_TYPE : cls == 3 ? GV_TYPE : cls == 0 ? TREED_TYPE : BLDG_TYPE;
+		b.scale = 1.0f;
+		b.specialType = UNSPECIAL;
+		strcpy(b.name, identity->appearance);
+		strcpy(b.fileName, identity->appearance);
+		strcpy(b.appearanceName, identity->appearance);
+		strcpy(b.tgaName, "NONE");
+		extra.buildings.push_back(b);
+		if (extra.buildings.size() == 200) { groups.push_back(extra); extra.buildings.clear(); }
+	}
+	if (!extra.buildings.empty()) groups.push_back(extra);
+
 }
 
 
@@ -590,7 +621,7 @@ EditorObject* EditorObjectMgr::addDropZone( const glm::vec3& position, int align
 
 EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned long group,
 									 unsigned long indexWithinGroup, int alignment, float rotation,
-									 float scale, bool bSnapToCell )
+									 float scale, bool bSnapToCell, bool missionPart )
 {
 	if ( group == 255 )
 		return addDropZone( position, alignment, 0 );
@@ -600,7 +631,14 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 	
 	EditorObject* info = nullptr;
 	
-	if ( specialType == NAV_MARKER )
+	if ( missionPart )
+	{
+		Unit* unit = new Unit(alignment);
+		units.push_back(unit);
+		info = unit;
+		info->appearInfo->appearance = getAppearance(group, indexWithinGroup);
+	}
+	else if ( specialType == NAV_MARKER )
 	{
 		info = new NavMarker;	
 		buildings.push_back( info );
