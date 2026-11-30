@@ -96,37 +96,10 @@ Panel impactPanel() {
             [field](float v) { tune_mode::impactLook().*field = v; }, lo, hi});
     };
     using L = tune_mode::ImpactLook;
-    add("Bowl depth / radius", &L::depth, 0, .5f); add("Raised rim / radius", &L::rim, 0, .2f);
-    add("Rim scallop", &L::scallop, 0, .15f); add("Ejecta reach", &L::ejecta, 1.2f, 3);
-    add("Crater parallax", &L::parallax, 0, 2); add("Crater normal", &L::normal, 0, 2);
-    add("Crater soot", &L::soot, 0, 1); add("Ejecta rubble", &L::rubble, 0, .6f);
-    add("Impact flash", &L::flash, 0, 12); add("Impact plasma", &L::plasma, 0, 12);
-    add("Impact smoke", &L::smoke, 0, 3); add("Impact sparks", &L::sparks, 0, 12);
-    add("Shock cell frequency", &L::cellFrequency, 1, 30); add("Shock cell damping", &L::cellDamping, 0, 2);
-    add("Shock cell width", &L::cellWidth, .01f, .2f); add("Impact duration (s)", &L::duration, .1f, 3);
-    add("AC crater radius", &L::acRadius, .1f, .65f); add("PPC crater radius", &L::ppcRadius, .1f, .65f);
-    add("LRM crater radius", &L::lrmRadius, .05f, .3f); add("LRM cluster spread", &L::spread, .1f, .65f);
-    auto group = [&](std::string_view label, float* values, float hi) {
-        for (int i = 0; i < 4; ++i) {
-            // Own labels: live rows retain them across frames.
-            static std::deque<std::string> labels;
-            labels.push_back(std::string(label) + " " + std::to_string(i));
-            float* value = values + i;
-            p.live.push_back({labels.back().c_str(), [value] { return *value; }, [value](float v) { *value = v; }, .001f, hi});
-        }
-    };
-    auto& look = tune_mode::impactLook();
-    group("Jet radius/flare/bulge/min", look.jet, 1);
-    group("Cone base/angle/damping/phase", look.cone, 2);
-    group("Phase speed/expand/diamond/cool", look.motion, 10);
-    group("Fire R/G/B/plasma minor", look.warm, 4);
-    group("Compression R/G/B/plasma green", look.compression, 12);
-    group("Fire rise/shape/decay/min", look.fire, 8);
-    group("Dust rise/noise XY/noise Z/decay", look.dust, 8);
-    group("Sparks count/sharpness/speed/ring", look.spark, 100);
-    group("Sparks R/G/B/axial falloff", look.sparkColor, 12);
-    group("Rim hi/lo/rubble noise/ray gain", look.geology, 16);
-    group("Ejecta rays frequency/offset/floor/gain", look.rays, 20);
+    add("Crater normal", &L::normal, 0, 2);
+    add("Mild scorch", &L::soot, 0, 1);
+    add("Light smoke", &L::smoke, 0, .15f);
+    add("Smoke duration (s)", &L::duration, .1f, 2);
     return p;
 }
 

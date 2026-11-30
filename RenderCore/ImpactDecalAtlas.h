@@ -70,6 +70,23 @@ inline void hole(Texel& t, float u, float v, float cx, float cy, float r, uint32
 }
 
 inline Texel paint(Tile tile, float u, float v) {
+    if (tile == Tile::CraterAC || tile == Tile::CraterPPC || tile == Tile::CraterLRM) {
+        Texel out{};
+        out.albedo = 1.f;
+        const int count = tile == Tile::CraterLRM ? 5 : 1;
+        const float scale = count == 5 ? .32f : tile == Tile::CraterPPC ? 1.f : .8f;
+        for (int i = 0; i < count; ++i) {
+            const float a = static_cast<float>(i) * 2.4f;
+            const float spread = count == 5 ? .48f : 0.f;
+            const Texel t = paint(Tile::BlastGround, (u - spread * std::cos(a)) / scale,
+                (v - spread * std::sin(a)) / scale);
+            out.height += t.height * scale * t.coverage;
+            out.albedo *= 1.f - .28f * (1.f - t.albedo) * t.coverage;
+            out.charAmt = std::max(out.charAmt, .25f * t.charAmt);
+            out.coverage = std::max(out.coverage, t.coverage);
+        }
+        return out;
+    }
     Texel t;
     const float d = std::sqrt(u * u + v * v), th = std::atan2(v, u);
     const uint32_t salt = static_cast<uint32_t>(tile) * 1013u + 17u;
