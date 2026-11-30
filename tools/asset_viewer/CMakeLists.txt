@@ -17,20 +17,6 @@ cmake_minimum_required(VERSION 3.20)
 # viewer then links mc2_tglloader as a private dependency.
 # ---------------------------------------------------------------------------
 
-# zlib — FastFile/PacketFile/lzdecomp decompression. Prebuilt; search the
-# vendored 3rdparty paths (worktree first, then the parent repo's copy).
-find_library(MC2_ZLIB
-    NAMES zlib zlibstatic
-    PATHS
-        "${CMAKE_SOURCE_DIR}/3rdparty/3rdparty/lib/x64"
-        "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64"
-        "A:/Games/mc2-opengl-src/3rdparty/3rdparty/lib/x64"
-    NO_DEFAULT_PATH
-)
-if(NOT MC2_ZLIB)
-    message(FATAL_ERROR "zlib.lib not found — copy 3rdparty/3rdparty/lib/x64/zlib.lib from a built tree")
-endif()
-
 add_library(mc2_tglloader STATIC
     engine_stubs.cpp
     asset_viewer_game_stubs.cpp
@@ -126,7 +112,7 @@ target_include_directories(mc2_tglloader PUBLIC
 )
 
 # mc2_gate: the mclib TUs compiled here read their gates through the typed registry.
-target_link_libraries(mc2_tglloader PRIVATE ${MC2_ZLIB} mc2_gate basisu_transcoder mc2_zstd_compress)
+target_link_libraries(mc2_tglloader PRIVATE ZLIB::ZLIB mc2_gate basisu_transcoder mc2_zstd_compress)
 
 # ---------------------------------------------------------------------------
 # End mc2_tglloader

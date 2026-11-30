@@ -240,12 +240,12 @@ endif()
 if(WIN32)
     list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/3rdparty/sdl3")
 endif()
+find_package(ZLIB REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 set(SDL3_LIBRARIES SDL3::SDL3)
 find_package(SDL3_mixer REQUIRED)
 #required by text_tool
 find_package(SDL3_ttf REQUIRED)
-find_package(ZLIB REQUIRED)
 
 list(APPEND CMAKE_MODULE_PATH "${MC2_SOURCE_DIR_CMAKE}/cmake")
 find_package(FFmpegLGPL REQUIRED)
@@ -264,9 +264,11 @@ get_filename_component(COM_PATH1 "./GameOS/include" ABSOLUTE)
 get_filename_component(COM_PATH2 "./GameOS/gameos" ABSOLUTE)
 
 set(COMMON_INCLUDE_DIRS  ${COM_PATH1} ${COM_PATH2})
-set(THIRDPARTY_INCLUDE_DIRS "")
+# SDL's SDK also contains zlib headers; keep them paired with our zlib target.
+set(THIRDPARTY_INCLUDE_DIRS "$<TARGET_PROPERTY:ZLIB::ZLIB,INTERFACE_INCLUDE_DIRECTORIES>")
 foreach(MC2_PREFIX_PATH_ENTRY IN LISTS CMAKE_PREFIX_PATH)
-    if(NOT "${MC2_PREFIX_PATH_ENTRY}" STREQUAL "")
+    if(NOT "${MC2_PREFIX_PATH_ENTRY}" STREQUAL "" AND
+       NOT "${MC2_PREFIX_PATH_ENTRY}" STREQUAL "${CMAKE_SOURCE_DIR}/3rdparty/sdl3")
         file(TO_CMAKE_PATH "${MC2_PREFIX_PATH_ENTRY}" MC2_PREFIX_PATH_ENTRY_CMAKE)
         list(APPEND THIRDPARTY_INCLUDE_DIRS "${MC2_PREFIX_PATH_ENTRY_CMAKE}/include")
     endif()
@@ -873,7 +875,7 @@ if(WIN32)
     foreach(_dll_name zlib1.dll)
         add_custom_command(TARGET mc2 POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "$<TARGET_FILE_DIR:SDL3::SDL3>/${_dll_name}"
+                    "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64/${_dll_name}"
                     "$<TARGET_FILE_DIR:mc2>"
             VERBATIM
         )
@@ -1082,7 +1084,7 @@ if(MC2_BUILD_TESTS)
     if(WIN32)
         foreach(_dll zlib1.dll)
             add_custom_command(TARGET mc2_authored_order_seam POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE_DIR:SDL3::SDL3>/${_dll}" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64/${_dll}" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
         endforeach()
     endif()
 endif()
