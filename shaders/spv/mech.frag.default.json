@@ -6,8 +6,8 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "204de3f43127bdd0ff614e171f6709bf160ba586cac086d4f1d5f8ceef9bfe51",
-  "spirv_sha256": "551678ebe041ced606d19f20eb1398a6aa6ca69c7a01986be35ae7ba09b69f07",
+  "source_sha256": "f1d1af6acea74eb6a57ddc050c35ae0108622e3ca5ec18c6d945a6384f90ed49",
+  "spirv_sha256": "e4f71320c7c23e80b006eb1d226e8f53f2bd03d277e30782df6e01a2d5e2d516",
   "bindings": {
     "ubos": [
       {
@@ -32,7 +32,7 @@
         "binding": 26
       },
       {
-        "type": "_1869",
+        "type": "_1870",
         "name": "MoverShadowFrame",
         "block_size": 14544,
         "set": 0,
@@ -65,7 +65,7 @@
         "binding": 13
       },
       {
-        "type": "_1877",
+        "type": "_1878",
         "name": "TerrainCementBuf",
         "readonly": true,
         "block_size": 0,
@@ -1023,7 +1023,7 @@
         }
       ]
     },
-    "_1869": {
+    "_1870": {
       "name": "MoverShadowFrame",
       "members": [
         {
@@ -1071,7 +1071,7 @@
         }
       ]
     },
-    "_1877": {
+    "_1878": {
       "name": "TerrainCementBuf",
       "members": [
         {

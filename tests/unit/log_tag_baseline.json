@@ -7908,6 +7908,33 @@
   {
    "tag": "PATH",
    "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "event",
+    "t",
+    "wid",
+    "name",
+    "step",
+    "door",
+    "team",
+    "area0",
+    "open0",
+    "offmap0",
+    "type0",
+    "team0",
+    "area1",
+    "open1",
+    "offmap1",
+    "type1",
+    "team1",
+    "start_area",
+    "blocked"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "PATH",
+   "ver": 1,
    "stream": "stdout",
    "keys": [
     "simframe",
@@ -14480,6 +14507,13 @@
     "bounds"
    ],
    "count": 1
+  },
+  {
+   "tag": "WIREFRAME_TWIN",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 2
   },
   {
    "tag": "WORLD_ORDER",
