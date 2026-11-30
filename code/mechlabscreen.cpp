@@ -722,6 +722,13 @@ void MechLabScreen::update()
 		mechList.update();
 		const int selected = static_cast<int>(mechList.GetSelectedItem());
 		if (selected >= 0 && selected < static_cast<int>(labMechs.size()) && labMechs[selected] != LogisticsData::instance->getMechToModify()) {
+			auto original = LogisticsData::instance->getVariant(varName.c_str());
+			if (pVariant && (!original || !(original->get() == *pVariant))) {
+				for (std::size_t i = 0; i < labMechs.size(); ++i)
+					if (labMechs[i] == LogisticsData::instance->getMechToModify()) mechList.SelectItem(static_cast<long>(i));
+				handleMessage(0, MB_MSG_NEXT); // Existing accept/cancel flow keeps edits on cancellation.
+				return;
+			}
 			if (LogisticsData::instance->setMechToModify(labMechs[selected])) { pVariant = nullptr; begin(); return; }
 		}
 		if (!mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
