@@ -448,7 +448,7 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
 
 // One-time init: fetch shared GBuffer, build LOAD renderpass/framebuffer/pipeline.
 bool init_island(TerrainIsland* s, int w, int h) {
-    s->w = w; s->h = h;
+    s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
     g_terrainInitReachedBuild = 0;  // reset; flips to 1 after readiness gates pass
 

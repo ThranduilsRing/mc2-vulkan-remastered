@@ -168,6 +168,7 @@ struct TerrainIsland : mc2vk::IslandState {
     bool inited   = false;
 
     int w = 0, h = 0;
+    unsigned long long sceneGen = 0;   // shared scene targets colorRes/normalRes/depthRes belong to
 
     // Borrowed from the shared engine context (NOT owned).
     VkInstance       instance  = VK_NULL_HANDLE;

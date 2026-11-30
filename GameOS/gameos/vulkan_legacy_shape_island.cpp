@@ -138,6 +138,7 @@ struct Island : mc2vk::IslandState {
     mc2vk::OwnedImage previewNormal, previewDepth;
     mc2vk::OwnedImageView previewNormalView, previewDepthView;
     int  w = 0, h = 0;
+    unsigned long long sceneGen = 0;   // shared scene targets colorRes/normalRes/depthRes belong to
     VkInstance instance = VK_NULL_HANDLE; VkPhysicalDevice phys = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE; uint32_t gfxFamily = UINT32_MAX;
     VkQueue queue = VK_NULL_HANDLE; VmaAllocator allocator = VK_NULL_HANDLE;
@@ -238,7 +239,7 @@ TexEntry* get_tex(Island* s,uint32_t texNode,uint32_t gosHandle) {
 }
 
 bool init_island(Island* s, int w, int h) {
-    s->w = w; s->h = h;
+    s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
     g_initReachedBuild = 0;
 
@@ -475,7 +476,7 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
     if ((!g_previewDispatch && draws.empty()) || w <= 0 || h <= 0) return 0;
 
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
-    if (const Island* parked = parkedIsland(); parked && (parked->w != w || parked->h != h ||
+    if (const Island* parked = parkedIsland(); parked && (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration() ||
         (parked->preview && !RenderCore::textureService().isLive(parked->previewColor.get())))) slotCtx.retireIsland(g_previewDispatch ? mc2vk::IslandSlot::Preview : mc2vk::IslandSlot::LegacyShape);
     if (!islandSlot()) {
         auto fresh = std::make_unique<Island>();

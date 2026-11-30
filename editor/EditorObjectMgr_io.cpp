@@ -3,6 +3,7 @@
 #include "EditorObjectMgr_internal.h"
 #include <algorithm>
 #include "mc2fmt.h"
+#include "../GameOS/gameos/load_scope.h"
 
 
 bool EditorObjectMgr::save( PacketFile& PakFile, int whichPacket )
@@ -136,6 +137,7 @@ bool EditorObjectMgr::load( PacketFile& PakFile, int whichPacket )
 
 	for ( int i = 0; i < count; ++i )
 	{
+		if (mc2::load::checkpoint) mc2::load::checkpoint();   // the load progress pumps between objects
 		int id = file.readLong();
 
 		glm::vec3 vector;
