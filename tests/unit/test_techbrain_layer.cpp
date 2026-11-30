@@ -5,6 +5,33 @@
 #include "player_unit_intent.h"
 #include "capture_blast.inc"
 
+TEST_CASE("player captures: recover required disabled mechs without a player loss") {
+    constexpr int BATTLEMECH = 1;
+    struct Wreck {
+        int type = BATTLEMECH;
+        bool disabled = true, destroyed = false;
+        int getObjectClass() const { return type; }
+        bool isDisabled() const { return disabled; }
+        bool isDestroyed() const { return destroyed; }
+    } wreck;
+    const auto needsRecovery = [&](bool captureObjective, bool lostUnit, Wreck* objectiveTarget) {
+#include "capture_recovery.inc"
+        return lostUnit || recoverCapture;
+    };
+    CHECK(needsRecovery(true, false, &wreck));
+    CHECK_FALSE(needsRecovery(false, false, &wreck));
+    CHECK_FALSE(needsRecovery(true, false, nullptr));
+    wreck.disabled = false;
+    CHECK_FALSE(needsRecovery(true, false, &wreck));
+    wreck.disabled = true;
+    wreck.destroyed = true;
+    CHECK_FALSE(needsRecovery(true, false, &wreck));
+    wreck.destroyed = false;
+    wreck.type = 2;
+    CHECK_FALSE(needsRecovery(true, false, &wreck));
+    CHECK(needsRecovery(false, true, nullptr));
+}
+
 TEST_CASE("player captures: wait for explosive escorts to separate from the convoy") {
     const std::vector<glm::vec3> convoy{{0, 0, 0}, {1000, 0, 0}};
     CHECK_FALSE(captureSafeBlast({40, 0, 0}, 50, convoy));

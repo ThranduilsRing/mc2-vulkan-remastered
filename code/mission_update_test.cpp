@@ -479,9 +479,13 @@ void Mission::updateMissionTest(bool report) {
             auto* unit = ObjectManager->getByWatchID(wid);
             return !unit || !unit->getExists() || unit->isDisabled() || unit->isDestroyed();
         });
-        if (gui && !purchased && lostUnit) {
+        const bool recoverCapture = captureObjective && objectiveTarget
+            && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
+            && !objectiveTarget->isDestroyed();
+        if (gui && !purchased && (lostUnit || recoverCapture)) {
             for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                 auto* wreck = ObjectManager->getMover(i);
+                if (recoverCapture && wreck != objectiveTarget) continue;
                 if (!wreck || !wreck->getExists() || !wreck->isDisabled() || wreck->isDestroyed()
                     || wreck->getObjectClass() != BATTLEMECH || wreck->recoverBuddyWID
                     || !safe(wreck->getPosition(), 300)) continue;
