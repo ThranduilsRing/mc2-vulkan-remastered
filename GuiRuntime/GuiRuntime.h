@@ -155,6 +155,8 @@ namespace GuiRuntime {
     void SetEditorPanelsVisible(bool visible);
     bool EditorSceneRect(int& x, int& y, int& w, int& h);
     bool EditorScenePoint(int& x, int& y);
+    // Scene-local pixel viewport, shared by editor mouse consumers and projection.
+    void EditorSceneViewport(float* w, float* h, float* x, float* y);
 
 }
 

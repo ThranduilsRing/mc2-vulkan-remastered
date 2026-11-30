@@ -95,7 +95,7 @@ namespace
 		ModernClipResult r = eye->projectModernClipGL( world );
 		if ( r.clip.w <= 1e-4f ) return false;
 		float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-		gos_GetViewport( &vmx, &vmy, &vax, &vay );
+		GuiRuntime::EditorSceneViewport( &vmx, &vmy, &vax, &vay );
 		const float ndcX = r.clip.x / r.clip.w;
 		const float ndcY = r.clip.y / r.clip.w;
 		sx = vax + ( ndcX * 0.5f + 0.5f ) * vmx;
@@ -407,14 +407,17 @@ static void patrolFlush()
 	// non-HUD gos_DrawLines, which made every patrol disappear after GL removal.
 	ImDrawList* draw = ImGui::GetBackgroundDrawList();
 	float w, h, x, y;
-	gos_GetViewport(&w, &h, &x, &y);
+	GuiRuntime::EditorSceneViewport(&w, &h, &x, &y);
+	int ox=0, oy=0, sw=static_cast<int>(w), sh=static_cast<int>(h);
+	GuiRuntime::EditorSceneRect(ox,oy,sw,sh);
+	x=static_cast<float>(ox); y=static_cast<float>(oy);
 	draw->PushClipRect(ImVec2(x, y), ImVec2(x + w, y + h), true);
 	for (size_t i = 0; i + 1 < s_patrolVerts.size(); i += 2)
 	{
 		const auto& a = s_patrolVerts[i];
 		const auto& b = s_patrolVerts[i + 1];
 		const auto c = a.argb;
-		draw->AddLine(ImVec2(a.x, a.y), ImVec2(b.x, b.y),
+		draw->AddLine(ImVec2(x+a.x, y+a.y), ImVec2(x+b.x, y+b.y),
 			IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, c >> 24));
 	}
 	draw->PopClipRect();

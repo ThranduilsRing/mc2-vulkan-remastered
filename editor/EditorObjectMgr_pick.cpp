@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in EditorObjectMgr_internal.h.
 #include "EditorObjectMgr_internal.h"
 #include "Gates/gate.h"
+#include "GuiRuntime.h"
 
 
 static void EditorObjectMgr_ConsiderScreenCenter(EditorObject* pObject, int screenX, int screenY, float& bestDistanceSq, EditorObject*& pBestObject)
@@ -134,7 +135,7 @@ bool EditorObjectMgr_ProjectScreenXY_GL(const glm::vec3& wp, Stuff::Vector4D& sp
 	if (r.clip.w <= 1e-4f)            // at/behind the near plane (SIGNED w)
 		return false;
 	float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-	gos_GetViewport(&vmx, &vmy, &vax, &vay);
+	GuiRuntime::EditorSceneViewport(&vmx, &vmy, &vax, &vay);
 	const float ndcX = r.clip.x / r.clip.w;
 	const float ndcY = r.clip.y / r.clip.w;
 	sp.x = vax + (ndcX * 0.5f + 0.5f) * vmx;
@@ -256,21 +257,9 @@ EditorObject* EditorObjectMgr::getObjectAtScreenPosition( int screenX, int scree
 	if (!eye)
 		return nullptr;
 
-	// MFC clicks are client pixels; forward projections use viewport pixels.
-	// Normalise like gameplay picking when the editor client has been resized.
-	float clickX = (float)screenX;
-	float clickY = (float)screenY;
-	if (auto* view = EditorInterface::instance(); view && view->GetSafeHwnd())
-	{
-		CRect clientRect;
-		view->GetClientRect(&clientRect);
-		const float clientWidth = (float)std::max(1, int(clientRect.Width()));
-		const float clientHeight = (float)std::max(1, int(clientRect.Height()));
-		float vmx = 1.f, vmy = 1.f, vax = 0.f, vay = 0.f;
-		gos_GetViewport(&vmx, &vmy, &vax, &vay);
-		clickX = vax + (float)screenX / clientWidth * vmx;
-		clickY = vay + (float)screenY / clientHeight * vmy;
-	}
+	// Callers already converted client pixels with EditorScenePoint.
+	const float clickX = static_cast<float>(screenX);
+	const float clickY = static_cast<float>(screenY);
 
 	// Base click slop in pixels (objects with a larger projected radius widen it).
 	const float pixelFloor = 12.0f;
