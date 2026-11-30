@@ -32,9 +32,9 @@ code and the proof of a finished conversion, not a leak detector.
 | light_feed | 2 | 0 | 0 | +0 | 0 | - |
 | context | 2 | 5 | 4 | +1 | 9 | CommandPool 1/0 |
 | textures | 2 | 0 | 0 | +0 | 0 | - |
-| render_infra | 2 | 11 | 10 | +1 | 21 | Pipeline 4/5, PipelineCache 2/1, Sampler 1/0 |
+| render_infra | 2 | 12 | 10 | +2 | 22 | PipelineCache 2/1, Sampler 1/0 |
 
-Total over all islands: created 18, released 14, imbalance +4.
+Total over all islands: created 19, released 14, imbalance +5.
 
 ## Files
 
@@ -43,7 +43,7 @@ Total over all islands: created 18, released 14, imbalance +4.
 | `vulkan_color_prop_island.cpp` | 1 | 0 | +1 |
 | `engine_present_vk_imgui.cpp` | 1 | 0 | +1 |
 | `vulkan_context.cpp` | 5 | 4 | +1 |
-| `vk_render_infra.cpp` | 11 | 10 | +1 |
+| `vk_render_infra.cpp` | 12 | 10 | +2 |
 
 ## Conversion order
 
@@ -51,7 +51,7 @@ Converted (the shared context is the root owner of the instance, device and allo
 
 1. color_prop (1 manual tokens)
 2. present (1 manual tokens)
-3. render_infra (21 manual tokens)
+3. render_infra (22 manual tokens)
 
 ## Owner types (`vk_owned.h/.cpp`)
 
