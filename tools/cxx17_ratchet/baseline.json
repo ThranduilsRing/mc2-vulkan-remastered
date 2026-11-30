@@ -182,7 +182,7 @@
    "LG17": 0,
    "LG18": 0,
    "LG19": 1,
-   "LG20": 0
+   "LG20": 1
   },
   "mclib": {
    "LG01": 0,
@@ -190,9 +190,9 @@
    "LG03": 306,
    "LG04": 12,
    "LG05": 102,
-   "LG06": 50,
+   "LG06": 56,
    "LG07": 2,
-   "LG08": 4,
+   "LG08": 9,
    "LG09": 2,
    "LG10": 9,
    "LG11": 54,
@@ -2427,6 +2427,9 @@
   "editor/EditorTaskRunner.cpp": {
    "LG19": 1
   },
+  "editor/tests/test_mission_catalog.cpp": {
+   "LG20": 1
+  },
   "mclib/abl.h": {
    "LG17": 3
   },
@@ -2909,6 +2912,10 @@
   },
   "mclib/memfunc.h": {
    "LG17": 2
+  },
+  "mclib/mission_catalog.h": {
+   "LG06": 6,
+   "LG08": 5
   },
   "mclib/mission_codec.h": {},
   "mclib/mission_light_profile.h": {},
@@ -3530,7 +3537,7 @@
    "LG20": 1
   }
  },
- "head": "c570ef79e",
+ "head": "fd1514eda",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
