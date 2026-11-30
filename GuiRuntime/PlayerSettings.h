@@ -51,9 +51,12 @@ inline std::string savedDependencies(const nlohmann::json& settings) {
 struct CampaignInfo {
     std::string title;
     int missions = 0;
+    std::size_t hash = 0, size = 0;   // of the whole FIT: the same campaign data in two mod folders
 };
 inline CampaignInfo campaignInfo(std::string_view source) {
     CampaignInfo result;
+    result.hash = std::hash<std::string_view>{}(source);
+    result.size = source.size();
     bool campaignSection = false;
     while (!source.empty()) {
         const auto end = source.find('\n');
@@ -217,6 +220,7 @@ struct ModCampaigns {
     std::map<std::string, CampaignInfo> campaigns;
     std::vector<std::string> missions;   // playable mission FIT stems ([MissionSettings]) of a pack with no campaign FIT
     std::string tag, group, author;
+    bool manifest = false;
 };
 // Reads mods/<id>/mod.json, data/campaign/*.fit and data/missions/*.fit. Plain folders only; FST archives are the importer's job.
 inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& modsRoot) {
@@ -235,6 +239,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         const auto json = manifestExists ? nlohmann::json::parse(manifest, nullptr, false) : nlohmann::json::object();
         ModCampaigns mod;
         mod.id = id;
+        mod.manifest = manifestExists;
         bool archives = false;
         for (fs::directory_iterator i(dir, ec), end; !ec && i != end; i.increment(ec)) archives |= i->path().extension() == ".fst";
         mod.problem = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
@@ -276,7 +281,9 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
                             && mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
         if (magic) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }
         else if (mod.group.empty() && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
-        else if (mod.group.empty() && (id.starts_with("MCO-") || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end())) mod.group = "MechCommander Omnitech";
+        else if (mod.group.empty() && (id.starts_with("MCO-") || id.starts_with("MechCommanderOmnitech") || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end()))
+            mod.group = "MechCommander Omnitech";
+        if (id == "MechCommanderOmnitech" && !manifestExists) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }   // MCO itself: Magic's
         mod.tag = id == "keid-v" ? "Keid-V" : std::string();
         const auto dash = description.find(" - ");
         if (dash != std::string::npos && by != std::string::npos) {
@@ -291,7 +298,17 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
 }
 struct MenuCampaign {
     std::string key, text, group, author;
+    std::size_t hash = 0, size = 0;
+    int missions = 0;
+    bool manifest = false;
 };
+inline constexpr char kGenericAuthor[] = "Original campaign authors (see the supplied campaign credits)";   // the importer's placeholder
+// The Omnitech FIT misspells its MW2 campaign ("MechWarriror2Mercs"); the list and the importer write MechWarrior 2 Mercenaries.
+inline std::string campaignSpelling(std::string title) {
+    for (const auto& [typo, name] : {std::pair{"MechWarriror2Mercs", "MechWarrior 2 Mercenaries"}, std::pair{"MechWarriror", "MechWarrior"}})
+        for (auto at = title.find(typo); at != std::string::npos; at = title.find(typo)) title.replace(at, std::string_view(typo).size(), name);
+    return title;
+}
 // Campaigns of installed mods other than the one that is mounted. Mods with a manifest problem or in `hidden` (import sources) are left out.
 inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaigns>& mods, std::string_view activeMod,
                                                   const std::function<bool(std::string_view)>& hidden = {}) {
@@ -322,15 +339,38 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
             const auto suffix = title.find(" (MC2X");
             if (suffix != std::string::npos) title.resize(suffix);
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
-            result.push_back({campaignKey(mod.id, fit), mod.tag.empty() ? title : "[" + mod.tag + "] " + title, mod.group, mod.author});
+            result.push_back({campaignKey(mod.id, fit), campaignSpelling(mod.tag.empty() ? title : "[" + mod.tag + "] " + title), mod.group, mod.author,
+                              info.hash, info.size, info.missions, mod.manifest});
         }
     }
-    // A row whose title another row shares too (the two editions of Exodus) carries its mod's name.
+    // One campaign installed from several folders (the raw Omnitech folder and its import) is one row: the import's, the edition the game
+    // makes of that folder. A kept row whose author is only the importer's placeholder takes the author of the row it replaces.
+    std::vector<MenuCampaign> one;
     for (auto& entry : result) {
-        if (std::count_if(result.begin(), result.end(), [&](const MenuCampaign& other) { return other.text == entry.text; }) < 2) continue;
-        const auto mod = std::find_if(mods.begin(), mods.end(), [&](const ModCampaigns& m) { return entry.key.starts_with(m.id + "::"); });
-        if (mod != mods.end() && mod->name != entry.text) entry.text += " (" + mod->name + ")";
+        const auto same = [&](const MenuCampaign& other) { return other.text == entry.text && other.size == entry.size && other.hash == entry.hash; };
+        const auto prior = std::find_if(one.begin(), one.end(), same);
+        if (prior == one.end()) { one.push_back(std::move(entry)); continue; }
+        const bool replace = !prior->manifest && entry.manifest;   // the import (with its manifest) supersedes a raw folder's row
+        auto& kept = replace ? entry : *prior;
+        if (kept.author == kGenericAuthor) kept.author = (replace ? *prior : entry).author;
+        if (replace) *prior = std::move(entry);
     }
+    result = std::move(one);
+    // Rows of one title whose campaign data differs are editions (the two builds of Exodus): each names the real difference, its mission
+    // count where the editions differ there, else its mod's name.
+    std::vector<std::string> titles;
+    for (const auto& entry : result) titles.push_back(entry.text);
+    for (std::size_t i = 0; i < result.size(); ++i) {
+        std::size_t same = 0;
+        bool counted = false;
+        for (std::size_t j = 0; j < result.size(); ++j)
+            if (titles[j] == titles[i]) { ++same; counted |= result[j].missions != result[i].missions; }
+        if (same < 2) continue;
+        const auto mod = std::find_if(mods.begin(), mods.end(), [&](const ModCampaigns& m) { return result[i].key.starts_with(m.id + "::"); });
+        const auto name = mod != mods.end() ? campaignSpelling(mod->name) : std::string();
+        result[i].text += " (" + (counted ? std::to_string(result[i].missions) + (result[i].missions == 1 ? " mission" : " missions") : name) + ")";
+    }
+    std::stable_sort(result.begin(), result.end(), [](const MenuCampaign& a, const MenuCampaign& b) { return a.text < b.text; });   // the list reads by title
     return result;
 }
 // Solo Missions screen: the missions of every installed single-mission pack (campaign packs with playable missions but no campaign

@@ -99,8 +99,8 @@ TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsi
         if (entry.key == "keid-v::campaign") { CHECK(entry.text == "[Keid-V] Young Clan Rebellion"); CHECK(entry.author == "SirRunOn"); CHECK(entry.group.empty()); }
         if (entry.key == "other-mod::campaign") { CHECK(entry.text == "Other Campaign"); CHECK(entry.group.empty()); }
         if (entry.key == "MC2X-DEE::tutorial") { CHECK(entry.group == "MC2X"); CHECK(entry.text == "Metropolitan - Dead End"); CHECK(entry.author == "Wolfman"); }
-        if (entry.key == "exodus-original::exodus") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Exodus"); CHECK(entry.author == "Magic"); }
-        if (entry.key == "exodus-mco::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Exodus (Exodus / MechWarrior2Mercs)"); }
+        if (entry.key == "exodus-original::exodus") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Exodus (0 missions)"); CHECK(entry.author == "Magic"); }
+        if (entry.key == "exodus-mco::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Exodus (1 mission)"); }
         if (entry.key == "clan-wars::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Clan Wars"); CHECK(entry.author == "nicosuave"); }
         if (entry.key == "laskos::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Lasko's Legion"); CHECK(entry.author == "Mechlab"); }
         if (entry.key == "magic-expansion::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Magic Expansion"); CHECK(entry.author == "Magic"); }
@@ -110,8 +110,8 @@ TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsi
     REQUIRE(closed.size() == 6);
     CHECK((closed[0].key == kStockNoModKey && closed[0].text == "Carver V"));
     CHECK((closed[1].key == "::tutorial" && closed[1].text == "Training Sims"));
-    CHECK((closed[2].key == "keid-v::campaign" && closed[2].text == "[Keid-V] Young Clan Rebellion"));
-    CHECK((closed[3].key == "other-mod::campaign" && closed[3].text == "Other Campaign"));
+    CHECK((closed[2].key == "other-mod::campaign" && closed[2].text == "Other Campaign"));
+    CHECK((closed[3].key == "keid-v::campaign" && closed[3].text == "[Keid-V] Young Clan Rebellion"));
     CHECK((closed[4].key == "group:MC2X" && closed[4].text == "+ MC2X (2)"));
     CHECK((closed[5].key == "group:MechCommander Omnitech" && closed[5].text == "+ MechCommander Omnitech (5)"));
     const auto open = campaignListRows(entries, both);
@@ -119,30 +119,33 @@ TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsi
     CHECK((open[4].text == "- MC2X (2)" && open[6].key == "MC2X-DEE::tutorial" && open[6].text == "    Metropolitan - Dead End"));
     CHECK((open[7].text == "- MechCommander Omnitech (5)" && open[8].key == "clan-wars::campaign" && open[11].key == "laskos::campaign"));
     CHECK((open[12].key == "magic-expansion::campaign" && open[12].text == "    Magic Expansion"));
-    CHECK((open[9].key == "exodus-mco::campaign" && open[9].text == "    Exodus (Exodus / MechWarrior2Mercs)"));
-    CHECK((open[10].key == "exodus-original::exodus" && open[10].text == "    Exodus"));
+    CHECK((open[9].key == "exodus-original::exodus" && open[9].text == "    Exodus (0 missions)"));
+    CHECK((open[10].key == "exodus-mco::campaign" && open[10].text == "    Exodus (1 mission)"));
     fs::remove_all(root);
 }
 
 // Trigger: GuiRuntime/PlayerSettings.h modCampaignEntries, code/mainmenu.cpp mountCampaign.
 // The seven installed campaign mods as their manifests and campaign FIT headers read: each Game List row loads exactly the file it names.
-// The gate's raw Omnitech folder (no manifest) listed one row "Exodus" that loaded mw2mercs.fit and hid campaign.fit (155000 C-bills).
+// The gate's raw Omnitech folder (no manifest) is Magic's and sits in the Omnitech family; installed twice from identical files (raw
+// folder and its import) a campaign is one row, the import's. Two builds of one campaign that differ (29 and 30 missions) both stay, named.
 TEST_CASE("campaign menu/each Game List row loads exactly the campaign file it names: the seven installed campaign mods") {
     using namespace PlayerFrontEnd;
     const fs::path root = fs::temp_directory_path() / "mc2_campaign_rows_fixture";
     fs::remove_all(root);
-    const auto fit = [](const fs::path& file, const char* name, const char* cbills) {
-        put(file, std::string("[Campaign]\nb NameUseResourceString = FALSE\nst CampaignName = \"") + name + "\"\nl CBills = " + cbills + "\n[Group0Mission0]\n");
+    const auto fit = [](const fs::path& file, const char* name, const char* cbills, int missions = 1) {
+        std::string text = std::string("[Campaign]\nb NameUseResourceString = FALSE\nst CampaignName = \"") + name + "\"\nl CBills = " + cbills + "\n";
+        for (int i = 0; i < missions; ++i) text += "[Group" + std::to_string(i) + "Mission0]\n";
+        put(file, text);
     };
     const auto campaign = [&](const char* mod, const char* stem) { return root / mod / "data" / "campaign" / (std::string(stem) + ".fit"); };
-    fit(campaign("MechCommanderOmnitech", "campaign"), "Exodus", "155000");   // the gate's raw folder: no manifest
+    fit(campaign("MechCommanderOmnitech", "campaign"), "Exodus", "155000", 29);   // the gate's raw folder: no manifest
     fit(campaign("MechCommanderOmnitech", "mw2mercs"), "MechWarriror2Mercs", "60000");
-    fit(campaign("exodus-dca4afc8", "campaign"), "Exodus", "155000");         // its import
+    fit(campaign("exodus-dca4afc8", "campaign"), "Exodus", "155000", 29);         // its import: the same files
     fit(campaign("exodus-dca4afc8", "mw2mercs"), "MechWarriror2Mercs", "60000");
-    put(root / "exodus-dca4afc8/mod.json", R"json({"id":"exodus-dca4afc8","name":"Exodus / MechWarriror2Mercs","type":"campaign","dependencies":["mco-compat"]})json");
+    put(root / "exodus-dca4afc8/mod.json", R"json({"id":"exodus-dca4afc8","name":"Exodus / MechWarriror2Mercs","author":"Original campaign authors (see the supplied campaign credits)","type":"campaign","dependencies":["mco-compat"]})json");
     put(campaign("exodus-fdb13205", "campaign"), "[Campaign]\nl CBills = 80000\nl NameID = 60021\n");   // Magic's original: the stock layout beside its own
     put(campaign("exodus-fdb13205", "tutorial"), "[Campaign]\nl NameID = 60022\n");
-    fit(campaign("exodus-fdb13205", "exodus"), "Exodus", "50000");
+    fit(campaign("exodus-fdb13205", "exodus"), "Exodus", "50000", 30);            // its 2002 build: one mission more than the Omnitech's
     put(root / "exodus-fdb13205/mod.json", R"json({"id":"exodus-fdb13205","name":"Exodus","type":"campaign","dependencies":["mco-compat"]})json");
     fit(campaign("MC2X-DWE", "campaign"), "Driftwood", "300000");
     put(root / "MC2X-DWE/mod.json", R"json({"id":"MC2X-DWE","name":"Driftwood (MC2X DWE)","type":"campaign","dependencies":["mc2x-compat"]})json");
@@ -154,12 +157,12 @@ TEST_CASE("campaign menu/each Game List row loads exactly the campaign file it n
     put(campaign("magic-expansion-ea22d07b", "tutorial"), "[Campaign]\n");
     put(root / "magic-expansion-ea22d07b/mod.json", R"json({"id":"magic-expansion-ea22d07b","name":"Magic Expansion","type":"campaign","dependencies":["mco-compat"]})json");
     const auto entries = modCampaignEntries(scanModCampaigns(root), "");
-    struct Row { const char* key, *text; };
-    const Row expected[] = {{"MC2X-DWE::campaign", "Driftwood"}, {"MechCommanderOmnitech::campaign", "Exodus"},
-        {"MechCommanderOmnitech::mw2mercs", "MechWarriror2Mercs (Exodus)"}, {"clan-wars-9e856f02::clan wars", "Clan Wars"},
-        {"exodus-dca4afc8::campaign", "Exodus (Exodus / MechWarriror2Mercs)"}, {"exodus-dca4afc8::mw2mercs", "MechWarriror2Mercs"},
-        {"exodus-fdb13205::exodus", "Exodus"}, {"keid-v::ycr", "[Keid-V] Young Clan Rebellion"}, {"magic-expansion-ea22d07b::campaign", "Magic Expansion"}};
-    REQUIRE(entries.size() == std::size(expected));
+    struct Row { const char* key, *text, *author; };
+    const Row expected[] = {{"clan-wars-9e856f02::clan wars", "Clan Wars", "nicosuave"}, {"MC2X-DWE::campaign", "Driftwood", "Unknown (credits not supplied)"},
+        {"exodus-dca4afc8::campaign", "Exodus (29 missions)", "Magic"}, {"exodus-fdb13205::exodus", "Exodus (30 missions)", "Magic"},
+        {"magic-expansion-ea22d07b::campaign", "Magic Expansion", "Magic"}, {"exodus-dca4afc8::mw2mercs", "MechWarrior 2 Mercenaries", "Magic"},
+        {"keid-v::ycr", "[Keid-V] Young Clan Rebellion", "SirRunOn"}};
+    REQUIRE(entries.size() == std::size(expected));   // the raw folder's two rows are its import's; rows read by title
     for (std::size_t i = 0; i < entries.size(); ++i) {
         INFO(entries[i].key << " -> " << entries[i].text);
         std::string mod, stem;
@@ -167,15 +170,18 @@ TEST_CASE("campaign menu/each Game List row loads exactly the campaign file it n
         std::ifstream file(campaign(mod.c_str(), stem.c_str()));
         const auto source = std::string(std::istreambuf_iterator<char>(file), {});
         REQUIRE(!source.empty());   // the key names an installed campaign file
-        CHECK((entries[i].key == expected[i].key && entries[i].text == expected[i].text));
-        const auto named = campaignInfo(source).title;
+        CHECK((entries[i].key == expected[i].key && entries[i].text == expected[i].text && entries[i].author == expected[i].author));
+        CHECK((i == 1 ? entries[i].group == "MC2X" : i == 6 ? entries[i].group.empty() : entries[i].group == "MechCommander Omnitech"));
+        const auto named = campaignSpelling(campaignInfo(source).title);   // the Omnitech FIT's misspelling is written out
         const auto untagged = entries[i].text.substr(entries[i].text.starts_with("[") ? entries[i].text.find("] ") + 2 : 0);
-        CHECK((named.empty() ? entries[i].key == expected[8].key : untagged.starts_with(named)));   // the row names that file's campaign
-        if (i == 1 || i == 2) CHECK(source.find(i == 1 ? "l CBills = 155000" : "l CBills = 60000") != std::string::npos);
+        CHECK((named.empty() ? entries[i].key == expected[4].key : untagged.starts_with(named)));   // the row names that file's campaign
+        if (i == 2 || i == 5) CHECK(source.find(i == 2 ? "l CBills = 155000" : "l CBills = 60000") != std::string::npos);
     }
     const auto closed = campaignListRows(entries, {});
-    REQUIRE(closed.size() == 7);
-    CHECK((closed[2].key == "MechCommanderOmnitech::campaign" && closed[2].text == "Exodus"));   // the third row, where mods_switch clicks
+    REQUIRE(closed.size() == 5);
+    CHECK((closed[4].key == "group:MechCommander Omnitech" && closed[4].text == "+ MechCommander Omnitech (5)"));   // the family header, where mods_switch clicks
+    const auto open = campaignListRows(entries, {"MechCommander Omnitech"});
+    CHECK((open[5].key == "clan-wars-9e856f02::clan wars" && open[6].key == "exodus-dca4afc8::campaign" && open[6].text == "    Exodus (29 missions)"));
     fs::remove_all(root);
 }
 

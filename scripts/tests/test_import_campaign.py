@@ -315,9 +315,10 @@ def test_misspelled_title_corrected_in_manifest_and_fit(sample):
     fit.write_bytes(fit.read_bytes().replace(b"Synthetic Campaign", b"MechWarriror2Mercs"))
     result = imp.import_campaign(source, deploy)
     out = deploy / "mods" / result["mod"]
-    assert result["campaigns"][0]["name"] == "MechWarrior2Mercs"
-    assert json.loads((out / "mod.json").read_text())["name"] == "MechWarrior2Mercs"
-    assert b"MechWarrior2Mercs" in (out / "data/campaign/demo.fit").read_bytes()
+    assert result["campaigns"][0]["name"] == "MechWarrior 2 Mercenaries"
+    assert json.loads((out / "mod.json").read_text())["name"] == "MechWarrior 2 Mercenaries"
+    assert b"MechWarrior 2 Mercenaries" in (out / "data/campaign/demo.fit").read_bytes()
+    assert imp.spelled("MechWarriror") == "MechWarrior" and imp.spelled("Exodus") == "Exodus"
 
 
 def test_folder_zip_same_identity_idempotent_and_read_only(sample, tmp_path):
