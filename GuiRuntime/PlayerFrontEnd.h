@@ -70,6 +70,7 @@ inline std::vector<CampaignListRow> campaignListRows(const Entries& entries, con
     std::vector<std::string> groups;
     for (const auto& entry : entries)
         if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
+    std::sort(groups.begin(), groups.end());   // MC2X above MechCommander Omnitech, whatever campaign sorts first
     for (const auto& group : groups) {
         const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return entry.group == group; });
         rows.push_back({std::string(kGroupRow) + group, (open(group) ? "- " : "+ ") + group + " (" + std::to_string(count) + ")"});

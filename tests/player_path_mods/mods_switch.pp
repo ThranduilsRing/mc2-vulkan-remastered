@@ -1,6 +1,8 @@
-# mods_switch: New Campaign -> an MCO row (Exodus) -> Rules ACCEPT -> logistics (buy a mech) -> FIRST60 -> ESC to main menu -> stock row -> FIRST60.
-# Needs mods/MechCommanderOmnitech + mods/mco-compat in the install (copied from E:/mc2-ref/campaign-mods). Canvas pixels as in new_campaign.pp;
-# picker rows read off a capture: Carver V 248, Training 267, Exodus 283, VechWarrior2Mercs 300.
+# mods_switch: New Campaign -> the Omnitech family header -> its "Exodus" row (the raw folder's import, exodus-dca4afc8::campaign) -> Rules ACCEPT
+# -> logistics (buy a mech) -> FIRST60 -> ESC to main menu -> stock row -> FIRST60.
+# Needs mods/MechCommanderOmnitech + mods/mco-compat in the install (copied from E:/mc2-ref/campaign-mods; its import appears beside it).
+# Canvas pixels as in new_campaign.pp; picker rows read off a capture with mods/keid-v and one MC2X pack installed:
+# Carver V 249, Training 266, [Keid-V] 283, + MC2X 300, + MechCommander Omnitech 317; open: Clan Wars 334, Exodus 351.
 #! timeout 600
 #! needs mods/MechCommanderOmnitech
 #! expect \[FIRST60 v1\]
@@ -14,7 +16,9 @@ move 300 300
 wait 20
 click 401 135
 wait 150
-click 229 283
+click 229 317
+wait 30
+click 229 351
 wait 30
 click 554 435
 wait 200
