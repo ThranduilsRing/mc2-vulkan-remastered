@@ -3599,7 +3599,7 @@ def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True)
 
 
 def dll_source_dirs(src_root):
-    """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2), the ffmpeg
+    """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2, zlib1), the ffmpeg
     bin dir, and the Visual Studio redist CRT (msvcp140*, vcruntime140*). No other worktree is consulted."""
     dirs = [os.path.join(src_root, "3rdparty", "lib", "x64"),
             os.path.join(src_root, "3rdparty", "ffmpeg-lgpl-win64", "bin"),
@@ -3794,8 +3794,7 @@ PAK_REL = "paks/stock.mc2pak"
 def _pak_cache_lock(path, wait=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
-        deadline = time.monotonic() + (PAK_PACK_TIMEOUT_S if wait else 0)
-        progress = time.monotonic() + 10
+        deadline = time.monotonic() + (10 if wait else 0)
         while True:
             try:
                 if os.name == "nt":
@@ -3809,9 +3808,6 @@ def _pak_cache_lock(path, wait=True):
             except OSError:
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"pak cache entry in use: {path}")
-                if time.monotonic() >= progress:
-                    print(f"[pak cache] waiting for pack holder: {path}", flush=True)
-                    progress = time.monotonic() + 30
                 time.sleep(0.05)
         yield
 

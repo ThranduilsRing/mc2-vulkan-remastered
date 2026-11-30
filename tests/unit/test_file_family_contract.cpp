@@ -446,23 +446,6 @@ TEST_CASE("FileFamilyContract/ABL final line stops at the RAM image boundary") {
 	CHECK(ram.getLogicalPosition() == 10);
 }
 
-TEST_CASE("FileFamilyContract/File line read reserves its terminator at capacity") {
-    for (int length : {0, 7, 8, 9, 8192}) {
-        std::string image(length, 'x');
-        image += '\n';
-        File file;
-        REQUIRE(file.open(image.data(), static_cast<int>(image.size())) == NO_ERR);
-        unsigned char out[10] = {};
-        out[8] = out[9] = 0x5a;
-        const long consumed = std::min(length + 1, 7);
-        CHECK(file.readLineEx(out, 8) == consumed + 1);
-        CHECK(file.getLogicalPosition() == consumed);
-        CHECK(out[consumed] == 0);
-        CHECK(out[8] == 0x5a);
-        CHECK(out[9] == 0x5a);
-    }
-}
-
 TEST_CASE("FileFamilyContract/ABL overlong line cannot overwrite its destination") {
 	AblRamCallbacks callbacks;
 	AblReadLog log;

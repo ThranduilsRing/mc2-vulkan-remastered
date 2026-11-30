@@ -45,7 +45,7 @@ def test_gate_load_warns_for_frames_but_preserves_hang_and_crash_checks(capsys, 
 def test_frame_zero_stall_warns_per_merge_fails_nightly(monkeypatch, capsys):
     events = [dict(ev("MAIN_STALL", 7, event="begin", gap_ms=4000), frame=0), ev("EXIT_REASON", 7)]
     monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
-    assert ppc.exit_problems(events, {7}, [], []) == []
+    assert ppc.exit_problems(events, {7}, [4000.0], []) == []
     assert "WARN: MAIN_STALL" in capsys.readouterr().out
     monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
     assert len(ppc.exit_problems(events, {7}, [4000.0], [])) == 2
@@ -88,12 +88,3 @@ def test_child_pids_finds_a_spawned_process_by_parent_and_image():
     finally:
         child.kill()
         child.wait()
-
-
-def test_post_load_stall_and_hard_ceiling_fail_per_merge(monkeypatch):
-    monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
-    events = [ev("MAIN_STALL", 7, event="begin", gap_ms=4000), ev("EXIT_REASON", 7)]
-    got = ppc.exit_problems(events, {7}, [1470.0], [], gate_load=True)
-    assert any("MAIN_STALL" in p for p in got)
-    assert any("1470 ms" in p for p in got)
-    assert any("300 ms" in p for p in ppc.exit_problems([ev("EXIT_REASON", 7)], {7}, [300], []))

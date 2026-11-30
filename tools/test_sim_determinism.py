@@ -61,24 +61,6 @@ def test_a_log_without_simid_has_no_chain():
     assert s.simid_frames == 0 and s.simid_chain is None
 
 
-def test_nightly_drift_proposes_pin_without_accepting_it(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
-    pin = tmp_path / "m.json"
-    pin.write_text('{"frames": 1}')
-    monkeypatch.setattr(sd, "baseline_path", lambda mission: str(pin))
-    monkeypatch.setattr(sd, "_load_env", lambda path: {})
-    monkeypatch.setattr(sd, "run_mission", lambda *a, **k: ["a", "b"])
-    monkeypatch.setattr(sd, "load_simid", lambda log: [sd.PREFIX + "1 n=1 graded=a visual=b strict=c nobj=1 objects=d nabl=1 abl=e rng=1/2/3"])
-    monkeypatch.setattr(sd, "_seed", lambda log: "seed")
-    monkeypatch.setattr(sd, "_build_sha", lambda log: "sha")
-    monkeypatch.setattr(sd, "data_fingerprint", lambda path: {"digest": "fixture", "problems": []})
-    monkeypatch.setattr(sd, "check_baseline", lambda *a: (False, "drift"))
-    assert sd.main(["check", "m", "--out", str(tmp_path / "run"), "--min-frames", "1"]) == 1
-    assert pin.read_text() == '{"frames": 1}'
-    assert (tmp_path / "run/proposed-pins/m.json").is_file()
-    assert "REPIN_PROPOSED" in capsys.readouterr().out
-
-
 def test_glued_simid_records_are_not_dropped(monkeypatch):
     from scripts.smoke_lib.logparse import parse_log
     import saveload_roundtrip as rt

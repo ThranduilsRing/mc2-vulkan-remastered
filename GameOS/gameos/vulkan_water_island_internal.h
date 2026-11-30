@@ -131,7 +131,6 @@ struct WaterIsland : mc2vk::IslandState {
     bool disabled = false;
     int  waitStrikes = 0;
     bool inited   = false;
-    bool lowQuality = false;
     bool useInterop = false;
     bool tier1    = false;   // rung 6: in-place shared scene GBuffer co-write
 

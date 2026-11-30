@@ -16,7 +16,6 @@ int g_waterInitReachedBuild = 0;
 // gbuffer1 + depth images, recipe/thin/UBO buffers, render pass, pipeline.
 bool init_island(WaterIsland* s, int w, int h) {
     s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
-    s->lowQuality = mc2::options::current().baseQuality < 2;
     ++g_health.attempted;
     g_waterInitReachedBuild = 0;
 
@@ -230,7 +229,7 @@ bool init_island(WaterIsland* s, int w, int h) {
         stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = s->vert.get(); stages[0].pName = "main";
         stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get(); stages[1].pName = "main";
-        int32_t waterSpecData[2]{0, s->lowQuality ? 1 : 0};
+        int32_t waterSpecData[2]{0, mc2::options::current().baseQuality < 2 ? 1 : 0};
         const VkSpecializationMapEntry waterEntries[2]{{14, 0, sizeof(int32_t)}, {15, sizeof(int32_t), sizeof(int32_t)}};
         const VkSpecializationInfo waterSpec{2, waterEntries, sizeof(waterSpecData), waterSpecData};
         stages[1].pSpecializationInfo = &waterSpec;
