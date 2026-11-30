@@ -913,9 +913,12 @@ void main(void)
             float lip = exp(-abs(d - 0.024) / 0.055);
             float foamArea = exp(-4.0 * abs(d - 0.15)) * smoothstep(0.34, 0.67, cluster);
             float thickness = 0.039 + 0.24 * foamArea + 0.39 * lip;
-            float sw = (1.0 - smoothstep(thickness, thickness + 0.12 + 31.0 * dpx, cells)) * (0.90 * lip + 0.82 * foamArea);
-            sw += 0.41 * foamArea * (1.0 - smoothstep(0.07, 0.19, fine)) * fineKeep;
-            sw += 0.40 * lip * smoothstep(0.33, 0.66, gs_terrain(87.0 * p - 0.4 * tS));
+            float swA = (1.0 - smoothstep(thickness, thickness + 0.12 + 31.0 * dpx, cells)) * (0.90 * lip + (debugMode == 25 ? 0.0 : 0.82) * foamArea);
+            float swB = 0.41 * foamArea * (1.0 - smoothstep(0.07, 0.19, fine)) * fineKeep;
+            float swC = 0.40 * lip * smoothstep(0.33, 0.66, gs_terrain(87.0 * p - 0.4 * tS));
+            if (debugMode == 24) swB = 0.0;
+            if (debugMode == 26) swC = 0.0;
+            float sw = swA + swB + swC;
             float retreat = smoothstep(-0.13, 0.36, sin(phase));
             sw *= 1.0 - 0.13 * retreat * (1.0 - foamArea);
             float aa = max(0.002, 1.5 * dpx);
@@ -945,9 +948,10 @@ void main(void)
                 brkCol = mix(vec3(0.59, 0.71, 0.67), vec3(0.99, 0.98, 0.88), 0.20 + 0.74 * bubbles);
             }
             if (debugMode == 19) { sw = 0.0; brk = 0.0; }
-            if (debugMode == 21) brk = 0.0;
+            if (debugMode == 21 || (debugMode >= 24 && debugMode <= 26)) brk = 0.0;
             if (debugMode == 22) sw = 0.0;
             dbgStage = vec3(sw, brk, lip) * coastWeight;
+            if (debugMode == 27) dbgStage = vec3(swA, swB, swC) * front * coastWeight;
             float foamAll = max(sw, brk);
             foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight;
             swashFoamCol = mix(swashCol, brkCol, brk / max(foamAll, 1e-4));
@@ -1095,7 +1099,7 @@ void main(void)
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
     }
     if (debugMode == 16) { FragColor = vec4(riverAmt, clamp(foamMix, 0.0, 1.0), clamp(4.0 * dot(causticAdd, vec3(0.333)), 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }
-    if (debugMode == 23) { FragColor = vec4(clamp(dbgStage, 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }   // R swash sheet, G shore break, B lip
+    if (debugMode == 23 || debugMode == 27) { FragColor = vec4(clamp(dbgStage, 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }   // R swash sheet, G shore break, B lip
     if (shorelineLook == 1) {
         // Coastal look: col is premultiplied radiance (in-scatter + reflection + glints) over the absorbed scene; only
         // the reflected share hides it. Foam covers both; fog scales the added light by its own coverage.
