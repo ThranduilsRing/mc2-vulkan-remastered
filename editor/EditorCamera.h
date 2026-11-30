@@ -111,6 +111,10 @@ public:
 			missionView.reset();
 			compass = NULL;
 			drawCompass = false;
+			DWORD compassSize = sizeof(drawCompass);
+			gos_LoadDataFromRegistry("CompassStatus", &drawCompass, &compassSize);
+			if (!compassSize)
+				drawCompass = false;
 			cameraLineChanged = 0;
 			theSky = NULL;
 			// Zoom range is set per-frame in render() (Camera::init resets these).
@@ -477,6 +481,7 @@ public:
 			if (userInput->getKeyDown(KEY_BACKSLASH) && !userInput->ctrl() && !userInput->alt() && !userInput->shift())
 			{
 				drawCompass ^= true;
+				gos_SaveDataToRegistry("CompassStatus", &drawCompass, sizeof(drawCompass));
 				cameraLineChanged = turn;
 			}
 		}
