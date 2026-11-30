@@ -1219,7 +1219,15 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		// (selected=0, type=none). Facts -> [ESMOKE v1] at exit.
 		if (g_cliSmokeInspector)
 		{
-			SceneOutliner::SelectFirstObject();   // no-op/false on empty map
+			auto* mgr = EditorObjectMgr::instance();
+            auto buildings = mgr->getBuildings();
+            for (auto it=buildings.begin(); it!=buildings.end(); ++it) {
+                if (!*it) continue;
+                mgr->unselectAll();
+                mgr->select(**it,true);
+                break;
+            }
+            if (g_cliSmokeFrameSelection) EditorInterface::frameSelectedObjects();
 			InspectorPanel::Open();
 			bool had = InspectorPanel::GetSelectionSummary(
 				g_cliSmokeInspectorType, sizeof(g_cliSmokeInspectorType));

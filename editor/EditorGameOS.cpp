@@ -459,6 +459,24 @@ static void EditorViewportCaptureTick()
     const char* path = EditorCliCapturePath();
     if (g_captureDone || !path || !path[0] || !land) return;
     if (++s_frames < EditorCliCaptureFrame()) return;
+    extern bool g_cliSmokeFrameSelection;
+    if (!s_queued && g_cliSmokeFrameSelection) {
+        extern bool EditorInterface_SelectObjectAtScreenPoint(int,int,bool);
+        auto* mgr=EditorObjectMgr::instance();
+        auto selected=mgr->getSelectedObjectList();
+        EditorObject* expected=selected.size() ? *selected.begin() : nullptr;
+        int x=0,y=0,w=Environment.screenWidth,h=Environment.screenHeight;
+        GuiRuntime::EditorSceneRect(x,y,w,h);
+        int px=x+w/2, py=y+h/2;
+        const int windowX=px, windowY=py;
+        const bool inside=GuiRuntime::EditorScenePoint(px,py);
+        const bool hit=inside && EditorInterface_SelectObjectAtScreenPoint(px,py,false);
+        selected=mgr->getSelectedObjectList();
+        const bool same=hit && selected.size() && *selected.begin()==expected;
+        fprintf(stderr,"[EDITOR_DOCK_PICK v1] rect=%d,%d,%d,%d window=%d,%d scene=%d,%d hit=%d same=%d ok=%d\n",
+            x,y,w,h,windowX,windowY,px,py,hit,same,same && expected!=nullptr);
+        fflush(stderr);
+    }
     if (!s_queued) s_queued = gos::screenshot::request(path, EditorCaptureDone);
 }
 
