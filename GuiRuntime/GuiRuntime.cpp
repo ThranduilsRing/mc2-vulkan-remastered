@@ -39,6 +39,49 @@ bool s_useSDL2Backend = false;
 std::unordered_map<std::string, ImFont*> s_uiFonts;
 static ImGuiStyle s_unscaledStyle;
 
+// Shared defaults and live controls use the same ImGuiStyle instance.
+static void editorStyleDefaults() {
+    ImGui::StyleColorsDark();
+    auto& style = ImGui::GetStyle();
+    style.WindowPadding = ImVec2(12,12);
+    style.FramePadding = ImVec2(10,6);
+    style.ItemSpacing = ImVec2(8,7);
+    style.ItemInnerSpacing = ImVec2(6,5);
+    style.WindowRounding = 6;
+    style.FrameRounding = 4;
+    style.GrabRounding = 4;
+    style.TabRounding = 4;
+    style.ScrollbarRounding = 6;
+    style.WindowBorderSize = 1;
+    style.FrameBorderSize = 1;
+    style.DockingSeparatorSize = 5;
+    auto* c = style.Colors;
+    c[ImGuiCol_Text] = ImVec4(.88f,.90f,.92f,1);
+    c[ImGuiCol_WindowBg] = ImVec4(.075f,.09f,.11f,1);
+    c[ImGuiCol_ChildBg] = c[ImGuiCol_WindowBg];
+    c[ImGuiCol_PopupBg] = ImVec4(.10f,.12f,.14f,1);
+    c[ImGuiCol_Border] = ImVec4(.23f,.27f,.30f,1);
+    c[ImGuiCol_FrameBg] = ImVec4(.12f,.15f,.18f,1);
+    c[ImGuiCol_Button] = ImVec4(.17f,.21f,.25f,1);
+    c[ImGuiCol_ButtonHovered] = ImVec4(.25f,.35f,.40f,1);
+    c[ImGuiCol_ButtonActive] = ImVec4(.29f,.46f,.49f,1);
+    c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_ButtonHovered];
+    c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonActive];
+    c[ImGuiCol_TitleBg] = c[ImGuiCol_WindowBg];
+    c[ImGuiCol_TitleBgActive] = ImVec4(.12f,.18f,.21f,1);
+    c[ImGuiCol_Tab] = c[ImGuiCol_FrameBg];
+    c[ImGuiCol_TabSelected] = c[ImGuiCol_TitleBgActive];
+    c[ImGuiCol_TabHovered] = c[ImGuiCol_ButtonHovered];
+    c[ImGuiCol_Header] = c[ImGuiCol_Button];
+    c[ImGuiCol_HeaderHovered] = c[ImGuiCol_ButtonHovered];
+    c[ImGuiCol_HeaderActive] = c[ImGuiCol_ButtonActive];
+    c[ImGuiCol_CheckMark] = ImVec4(.53f,.77f,.73f,1);
+    c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark];
+    c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_ButtonActive];
+    c[ImGuiCol_DockingEmptyBg] = c[ImGuiCol_WindowBg];
+    s_unscaledStyle = style;
+}
+
 static bool isEnabled() {
     static int cached = -1;
     if (cached < 0) {
@@ -257,8 +300,8 @@ void GuiRuntime::Init() {
     }
 
     loadUiFonts(io);
-    ImGui::StyleColorsDark();
-    s_unscaledStyle = ImGui::GetStyle();
+    io.FontDefault = findUiFont("roboto", 17);
+    editorStyleDefaults();
 
     ImGui_ImplSDL2_InitForVulkan(graphics::getSDLWindow());
     io.Fonts->Build();
@@ -330,6 +373,14 @@ bool GuiRuntime::EditorScenePoint(int& x, int& y) {
     if (!EditorSceneRect(ox,oy,w,h)) return true;
     x -= ox; y -= oy;
     return x >= 0 && y >= 0 && x < w && y < h;
+}
+void GuiRuntime::DrawEditorStyle() {
+    if (ImGui::Begin("Editor Style")) {
+        ImGui::TextUnformatted("Shared editor / tune appearance");
+        ImGui::ShowStyleEditor();
+        s_unscaledStyle = ImGui::GetStyle();
+    }
+    ImGui::End();
 }
 static void BuildEditorDockspace() {
     if (!s_editorMode) return;

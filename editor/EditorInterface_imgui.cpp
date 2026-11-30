@@ -187,7 +187,7 @@ void EditorInterface::renderToolbarImGui()
 			dpi = ::GetDpiForWindow(m_hWnd);
 		float guess = (dpi > 0 ? (float)dpi / 96.0f : 1.0f);
 		// Bias up a touch (these panels read small even at 100%) and clamp.
-		guess *= 1.25f;
+		guess *= 1.0f;
 		s_uiScale = (guess < 1.0f) ? 1.0f : (guess > 3.0f ? 3.0f : guess);
 	}
 	// Apply the master scale before any window is drawn this frame.
@@ -237,6 +237,7 @@ void EditorInterface::renderToolbarImGui()
 	}
 
 
+	GuiRuntime::DrawEditorStyle();
 	const float toolbarW = 195.0f * s_uiScale;
 	// SetNextWindowPos pulls a window OUT of the DockBuilder assignment (floats it), so
 	// skip it under autodock -- the Tools panel then docks into the right column.
