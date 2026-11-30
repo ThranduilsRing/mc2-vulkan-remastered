@@ -930,3 +930,12 @@ def test_exodus_mw2mercs_pack_id_stable_across_title_typo_fix(tmp_path):
         p.write_bytes(f'[Campaign]\nst CampaignName = "{name}"\n[Group0Mission0]\nst FileName = "{first}"\n'.encode())
     _, _, campaigns = imp.inspect_source(root)
     assert hashlib.sha256(json.dumps(campaigns, sort_keys=True).encode()).hexdigest()[:8] == "dca4afc8"
+
+
+def test_campaign_family_and_author_metadata(sample):
+    source, deploy = sample
+    (source / "readme.txt").write_text("Campaign credits\nBy: Example Author\n")
+    result = imp.import_campaign(source, deploy)
+    metadata = json.loads((deploy / "mods" / result["mod"] / "mod.json").read_text())
+    assert metadata["author"] == "Example Author"
+    assert metadata["campaign_group"] == "MC2X"

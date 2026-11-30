@@ -487,9 +487,19 @@ def import_campaign(source, deploy):
             raw = fit.read_bytes()
             if b"MechWarriror" in raw:
                 fit.write_bytes(raw.replace(b"MechWarriror", b"MechWarrior"))
+        magic = compat == "mco-compat" and any(c["fit"] == "tutorial" for c in campaigns) and any(c["fit"] == "campaign" for c in campaigns)
+        group = "" if magic else {"mco-compat": "MechCommander Omnitech", "mc2x-compat": "MC2X"}.get(compat, "")
+        author = "Original campaign authors (see the supplied campaign credits)"
+        for path in (root / "readme.txt", root / "credits.txt"):
+            if not path.is_file():
+                continue
+            by = re.search(r"(?:By:|Author:)\s*([^\r\n]+)", path.read_text(encoding="latin1"), re.I)
+            if by:
+                author = by[1].strip()
+                break
         metadata = {"id": mod_id, "name": primary["name"].replace("MechWarriror", "MechWarrior"),
                     "description": "Imported community campaigns: " + ", ".join(c["name"] for c in campaigns),
-                    "author": "Original campaign authors (see the supplied campaign credits)",
+                    "author": author, "campaign_group": group, **({"tag": "Magic"} if magic else {}),
                     "credits": "Original campaign authors retain all content credits; imported from a user-supplied download.",
                     "type": "campaign", "version": "1.0", "dependencies": [compat] if compat else []}
         (out / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
