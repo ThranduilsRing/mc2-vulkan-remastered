@@ -298,6 +298,8 @@ extern "C" int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out)
         out->shorelineStrength = k.strength;          out->shorelineFoamStrength = k.foamStrength;
         out->shorelineWetRun = k.wetRun;              out->shorelineFoamRun = k.foamRun;
         out->shorelineEdgeJitter = k.edgeJitter;
+        out->shoreSwashSpeed = k.swashSpeed;          out->shoreSwashRun = k.swashRun;
+        out->shoreSwashRunAmp = k.swashRunAmp;
         const auto& mask = fields->shorelineMask();
         const bool have = !mask.texels.empty() && mask.width > 0 && mask.height > 0;
         out->shorelineMaskRgba    = have ? mask.texels.data() : nullptr;

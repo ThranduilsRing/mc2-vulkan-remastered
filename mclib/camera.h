@@ -1465,6 +1465,7 @@ class Camera
 		// Flat light for z `intensity` from a given state (Camera::getLightRed/Green/Blue arithmetic on its bytes).
 		void flatLight (const mc2::lighting::LightingState& s, float intensity, unsigned char out[3]) const;
 		mc2::lighting::LightingState lightMembers (void) const;   // the members as a state (the legacy, no-curve result)
+		void retuneSunKeys (void);   // tune mode: re-apply the live sun keys over the authored sun
 		unsigned char killSavedAmbient[3] = {0, 0, 0};
 		// Re-write the sun/ambient (and, with a curve, pitch/yaw/direction/fog) members from the composed state. The one writer.
 		void publishLight (void);

@@ -9,6 +9,7 @@ See hudimguipanel.h for the coordinate / exemption-bracket / pin-to-legacy contr
 #include <gameos.hpp>
 #include "../GuiRuntime/GuiRuntime.h"
 #include "imgui.h"
+#include "../GameOS/gameos/tune_mode_state.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -56,7 +57,8 @@ static void hudToDrawable( float hx, float hy, float& dx, float& dy )
 	const float drawH = ( Environment.drawableHeight > 0 ) ? static_cast<float>(Environment.drawableHeight) : sh;
 
 	int bx = 0, by = 0, bw = 0, bh = 0;
-	if ( !gos_ComputeHudCanvasBox( static_cast<int>(drawW), static_cast<int>(drawH), &bx, &by, &bw, &bh ) )
+	if ( !tune_mode::activeSceneRect(static_cast<int>(drawW), static_cast<int>(drawH), bx, by, bw, bh) &&
+		!gos_ComputeHudCanvasBox( static_cast<int>(drawW), static_cast<int>(drawH), &bx, &by, &bw, &bh ) )
 	{
 		bx = 0; by = 0; bw = static_cast<int>(drawW); bh = static_cast<int>(drawH);
 	}

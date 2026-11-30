@@ -55,7 +55,7 @@ struct MissionEnvironment {
     float buildingSpillIntensityScale = 1.0f;
     struct Output {
         float exposureMultiplier = 1;
-        std::optional<float> exposureEV = 0;
+        std::optional<float> exposureEV = 0.0f;
         std::array<float, 3> grade{1, 1, 1};
         std::array<float, 3> shadows{1, 1, 1};
         std::array<float, 3> highlights{1, 1, 1};
