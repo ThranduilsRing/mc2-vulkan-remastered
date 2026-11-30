@@ -121,11 +121,18 @@ TEST_CASE("MissionEnvironment/tune sun rows resolve current mission values and r
     for (size_t i = 0; i < baseline.size(); ++i) {
         CHECK(visualTuning_value(keys[i]) == baseline[i]);
         CHECK(visualTuning_defaultValue(keys[i]) == baseline[i]);
-        CHECK(visualTuning_savedValue(keys[i]) == baseline[i]);
+        CHECK(visualTuning_savedValue(keys[i]) == -1000.f);
         REQUIRE(visualTuning_setLive(keys[i], baseline[i] + 0.5f));
         REQUIRE(visualTuning_setLive(keys[i], *visualTuning_savedValue(keys[i])));
         CHECK(visualTuning_value(keys[i]) == baseline[i]);
     }
+    visualTuning_setSunBaseline({180.f, 28.75f, 115.f, 115.f, 115.f, 1.f});
+    REQUIRE(visualTuning_setLive("sunPitch", 50.f));
+    REQUIRE(visualTuning_setLive("sunPitch", *visualTuning_defaultValue("sunPitch")));
+    CHECK(visualTuning_value("sunPitch") == 180.f);
+    REQUIRE(visualTuning_setLive("sunPitch", 60.f));
+    REQUIRE(visualTuning_setLive("sunPitch", *visualTuning_savedValue("sunPitch")));
+    CHECK(visualTuning_value("sunPitch") == 180.f);
     visualTuning_applyProfile("next-mission");
     CHECK_FALSE(visualTuning_value("sunYaw"));
 }
