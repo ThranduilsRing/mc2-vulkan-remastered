@@ -1,6 +1,7 @@
 // Editor: ImGui key mapping and the toolbar, companion, info, place and mission-tools panels.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
+#include "Gates/gate_name.h"
 #include "document/MissionPackage.h"
 
 
@@ -348,7 +349,7 @@ void EditorInterface::renderToolbarImGui()
 	SceneOutliner::Draw();
 
 	if (ImGui::Button("Inspector", ImVec2(-1.f, 0.f)))
-		InspectorPanel::Toggle();
+		InspectorPanel::Open();
 	InspectorPanel::Draw();
 
 	if (ImGui::Button("Objectives", ImVec2(-1.f, 0.f)))
@@ -1090,6 +1091,7 @@ void EditorInterface::renderMissionToolsImGui()
 		char cmd[1100];
 		snprintf(cmd, sizeof(cmd), "\"%s\" -mission \"%s\"", s_gameExe, missionPath);
 		spec.commandLine = cmd;
+		spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
 		// cwd = the game exe's directory (best effort; "" inherits if unknown).
 		std::string exeDir(s_gameExe);
 		size_t slash = exeDir.find_last_of("/\\");

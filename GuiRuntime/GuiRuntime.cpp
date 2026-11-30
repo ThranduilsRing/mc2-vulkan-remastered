@@ -1,6 +1,8 @@
 
 
 #include "GuiRuntime_internal.h"
+#include "UiScript.h"
+#include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
 #include <optional>
@@ -436,7 +438,7 @@ void GuiRuntime::NewFrame() {
     // Solution: poll Win32 state here, directly before ImGui::NewFrame(), so
     // that when NewFrame runs it has accurate mouse position and can set
     // WantCaptureMouse correctly for this frame's message dispatch.
-    if (s_editorMode) {
+    if (s_editorMode && !ui_script::enabled()) {
         ImGuiIO& io = ImGui::GetIO();
 
         // Mouse position: convert cursor screen coords to GL child HWND client coords.
@@ -526,6 +528,7 @@ void GuiRuntime::NewFrame() {
     // pointer must hit-test like a real one, so lift it for NewFrame only.
     const bool liftNoMouse = input::scriptActive() && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
     if (liftNoMouse) ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
+    ui_script::frame();
     ImGui::NewFrame();
     if (liftNoMouse) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (!s_editorMode) {
