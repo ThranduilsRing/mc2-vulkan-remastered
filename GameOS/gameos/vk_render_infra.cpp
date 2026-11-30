@@ -516,6 +516,7 @@ struct Recipe {
     // Specialization constants per stage (kept for the Wireframe twin: the fill pipeline's constants, re-wired by wire()).
     std::vector<std::vector<VkSpecializationMapEntry>> specMaps; std::vector<std::vector<unsigned char>> specBytes; std::vector<VkSpecializationInfo> specs;
     VkPipeline line=VK_NULL_HANDLE;   // Wireframe twin (scene debug view), built lazily by wireframeTwin()
+    bool wireLogged=false, wireFailed=false;   // MC2_DIAG_VERBOSE report once per pipeline; a failed line pipeline is not retried
     uint64_t hash=0;
     void stage(VkPipelineShaderStageCreateInfo info) {
         if(info.pNext || info.pSpecializationInfo || !info.pName || std::strcmp(info.pName,"main")) reloadable=false;
@@ -788,14 +789,22 @@ VkPipeline wireframeTwin(VkPipeline fill) {
     if(it==pipelineTokens().end()) return fill;
     const auto& [handle,token]=*it;
     Recipe& r=*recipes().at(token);
-    if(r.isCompute || r.retired || !r.sceneColour()) return fill;
-    if(!r.line) {
+    if(r.isCompute || r.retired || !r.sceneColour()) {
+        // MC2_DIAG_VERBOSE: which scene pipelines stay filled (once per pipeline).
+        const bool report=mc2::gate::get<"MC2_DIAG_VERBOSE">() && !r.isCompute && !r.retired && !r.wireLogged;
+        if(report) { r.wireLogged=true; mc2::fmt::print_err("[WIREFRAME_TWIN] stays filled: dynamic rendering {} colour attachments {} vertex attributes {} blend attachments {}\n",
+            mc2::fmt::as_u32(r.rendering.sType!=0),mc2::fmt::as_u32(r.rendering.colorAttachmentCount),mc2::fmt::as_u32(r.vi.vertexAttributeDescriptionCount),mc2::fmt::as_u32(r.attachments.size())); }
+        return fill;
+    }
+    if(!r.line && !r.wireFailed) {
         // The capture keeps the driver compile and the recipe storage under the infra mutex: a dev view, once per pipeline bound.
         r.wire();
         VkGraphicsPipelineCreateInfo g=r.g;
         VkPipelineRasterizationStateCreateInfo rs=r.rs; rs.polygonMode=VK_POLYGON_MODE_LINE; g.pRasterizationState=&rs;
         VkPipeline twin=VK_NULL_HANDLE;
-        if(vkCreateGraphicsPipelines(s.dev,s.cache,1,&g,nullptr,&twin)==VK_SUCCESS) r.line=twin;
+        const VkResult result=vkCreateGraphicsPipelines(s.dev,s.cache,1,&g,nullptr,&twin);
+        if(result==VK_SUCCESS) r.line=twin;
+        else { r.wireFailed=true; if(mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[WIREFRAME_TWIN] line pipeline failed: result {}\n",mc2::fmt::as_u32(result)); }
     }
     return r.line ? r.line : fill;
 }

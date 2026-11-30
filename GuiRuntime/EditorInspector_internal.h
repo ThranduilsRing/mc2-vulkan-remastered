@@ -120,7 +120,6 @@ const char* pickKindName(InspectorPickKind k);
 constexpr const char* kSceneDebugSettings = "debug_state/debug_view.txt";   // install-relative dev settings
 void drawFeaturesWindow();
 void drawSceneDebugView();
-void loadSceneDebugViewOnce();
 void drawCameraBookmarkSave();
 void drawCopyAll(const RenderWorld::LookupResult& lk);
 void drawRenderExplain(const RenderWorld::LookupResult& lk);
