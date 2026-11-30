@@ -95,6 +95,9 @@ def test_seed_install_copies_from_reference_and_fails_clearly(tmp_path):
     with pytest.raises(SystemExit) as e:
         ab.seed_install(inst, "bm1", ref)
     assert "burnin" in str(e.value)
+    (inst / 'paks').mkdir()
+    (inst / 'paks/pack-manifest.json').write_text(json.dumps({'remove': {'data/textures/x.burnin.dds': 'a' * 64}}))
+    ab.seed_install(inst, 'bm1', ref)  # packed burnins need no loose overlay
 
 
 def test_ensure_saved_bookmarks_copies_when_missing(tmp_path):
@@ -145,6 +148,9 @@ def test_stage_exe_swap_replaces_exe_pdb_and_shaders(tmp_path, monkeypatch):
         "\n".join(f"{p},{hashlib.sha256((b / p).read_bytes()).hexdigest()},{(b / p).stat().st_size},{'b' * 40}"
                   for p in ["mc2.exe", "shaders/vulkan/x.spv", "shaders/include/y.glsl"]))
     aexe_dir = tmp_path / "aexe"
+    (b / 'Mission Editor.exe').write_bytes(b'editor')
+    with (b / ab.MANIFEST).open('a') as stream:
+        stream.write(f'\nMission Editor.exe,{hashlib.sha256(b"editor").hexdigest()},6,{"b" * 40}\n')
     (aexe_dir / "shaders/vulkan").mkdir(parents=True)
     (aexe_dir / "mc2.exe").write_bytes(b"Aexe")
     (aexe_dir / "mc2.pdb").write_bytes(b"Apdb")
@@ -161,6 +167,8 @@ def test_stage_exe_swap_replaces_exe_pdb_and_shaders(tmp_path, monkeypatch):
     ident = ab.payload_identity(dest)  # the rewritten manifest verifies the swapped bytes
     assert ident["payload"]["mc2.exe"] == hashlib.sha256(b"Aexe").hexdigest()
     assert set(ident["payload"]) == {"mc2.exe", "shaders/vulkan/x.spv", "shaders/vulkan/z.spv"}
+    assert 'Mission Editor.exe' not in ident['manifest']
+    assert 'Mission Editor.exe' in ab.read_manifest(b)[0]  # source manifest was not modified
 
 
 def test_exe_a_swap_mode_stages_and_records(tmp_path, monkeypatch):

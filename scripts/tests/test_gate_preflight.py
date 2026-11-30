@@ -144,6 +144,10 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
     (scenarios / 'playpath.pp').write_text('#! needs mods/required\nmark done\n')
     if broken != 'playpath' and broken != 'missing_install':
         (tmp_path / 'candidate/mods/required').mkdir(parents=True)
+    if broken != 'missing_install':
+        for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
+            if broken != 'playpath' or mod == 'mw5_mechs':
+                (tmp_path / 'candidate/mods' / mod).mkdir(parents=True)
     steps.append(('playpath', ['play', '--scenario-dir', 'scenarios', '--scenario', 'playpath'], {}))
     if scheduled_deploy:
         steps.append(('deploy', ['deploy'], {'MC2_GATE_SKIP_REASON': 'reuse'} if scheduled_deploy == 'skipped' else {}))
@@ -153,6 +157,8 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
     output = capsys.readouterr().out
     assert checked == ([] if broken == 'missing_install' else ['candidate', 'seed'])
     failed = broken is not None and not (broken == 'seed_parity' and scheduled_deploy is not True)
+    if broken == 'playpath':
+        assert 'playpath missing mods/bt2018_mechs' in output
     assert 'fix:' in output if failed else 'preflight PASS' in output
     if broken == 'missing_install':
         assert f'scripts/make-isolated-deploy.py --from "{(tmp_path / "seed").as_posix()}" --to "{(tmp_path / "candidate").as_posix()}"' in output

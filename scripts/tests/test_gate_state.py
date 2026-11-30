@@ -438,6 +438,58 @@ def test_runtime_tree_reuse_after_relink(journal, monkeypatch, change):
     assert state.reused == (["tier1"] if change == "tests" else [])
 
 
+@pytest.mark.parametrize('relink', [False, True])
+def test_merge_r_pin_commit_resumes_only_failed_harnesses(journal, monkeypatch, relink, capsys):
+    import hashlib
+    import exe_fingerprint
+    root, exe = journal[0].parent, journal[1]
+    monkeypatch.setattr(gate, 'ROOT', root)
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(root), *args], text=True,
+                                       **gate.console_child.child_kwargs(redirected=True)).strip()
+    git('init', '-q')
+    git('config', 'user.name', 'gate test')
+    git('config', 'user.email', 'gate@test.invalid')
+    (root / 'code').mkdir()
+    (root / 'code/game.cpp').write_text('runtime')
+    (root / 'tests/unit').mkdir(parents=True)
+    pin = root / 'tests/unit/test_environment_gpu.cpp'
+    pin.write_text('old pin')
+    def commit():
+        git('add', 'code/game.cpp', 'tests/unit/test_environment_gpu.cpp')
+        git('commit', '-qm', 'pins')
+        return git('rev-parse', 'HEAD')
+    old = commit()
+    exe.write_bytes(b'engine MC2FP1|' + old.encode() + b'|0|lane|2026-11-30T00:00:00Z|source|FP1END')
+    monkeypatch.setattr(gate, 'git', git)
+    install = root / 'install'
+    install.mkdir()
+    def deploy(head):
+        (install / 'mc2.exe').write_bytes(exe.read_bytes())
+        (install / '.deployed_manifest.csv').write_text(
+            'manifest_version,v1\nrelpath,sha256,bytes,src_commit\n'
+            f'mc2.exe,{hashlib.sha256(exe.read_bytes()).hexdigest()},{exe.stat().st_size},{head}\n')
+    deploy(old)
+    steps = [('tier1', ['smoke', '--exe', str(install / 'mc2.exe'), *evidence(journal, 'tier1')], {}),
+             ('saveload-m', ['save', '--install', str(install), *evidence(journal, 'save')], {}),
+             ('harnesses', ['harnesses'], {})]
+    assert run_state(journal, monkeypatch, steps,
+                     lambda cmd, **kw: types.SimpleNamespace(returncode=int(cmd[0] == 'harnesses')), head=old)[0] == 1
+    pin.write_text('fixed pin')
+    new = commit()
+    if relink:
+        exe.write_bytes(exe.read_bytes().replace(old.encode(), new.encode()))
+    deploy(new)
+    monkeypatch.setattr(exe_fingerprint, 'extract', lambda *a: dict(present=True, dirty=False, sha=new))
+    seen = []
+    def retry(cmd, **kw):
+        seen.append(cmd[0])
+        return types.SimpleNamespace(returncode=0)
+    result, state = run_state(journal, monkeypatch, steps, retry, head=new, resume=True)
+    assert result == 0 and seen == ['harnesses'] and state.reused == ['tier1', 'saveload-m']
+    assert 'reuse refused: HEAD/runtime inputs changed' in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("layout", ["out", "compare-only", "artifact-root", "none"])
 def test_resume_refuses_row_whose_evidence_file_was_deleted(journal, monkeypatch, layout):
     """W116 item 4: a runtime row is reused only while every evidence file it recorded still hashes the same."""
