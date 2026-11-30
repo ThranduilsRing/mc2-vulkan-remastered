@@ -248,26 +248,32 @@ def _warm_slot(path, no_warm):
     print(f"[lane_slot] install {slot_install(path)} (deploy with --allow-new-target)")
     if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):
         import scratch_reap  # noqa: PLC0415
-        dirs = scratch_reap.ensure_slot_scratch(os.path.basename(norm(path)))
-        os.environ["MC2_LANE_SCRATCH"] = dirs[0]
-        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level G:/mc2-tmp-* dirs): {dirs[0]} and {dirs[1]}")
-        print(f"export MC2_LANE_SCRATCH={dirs[0]}")
+        # Only the G: root is printed: lanes never write to E: (the legacy E: root is reaped, never handed out).
+        scratch = scratch_reap.ensure_slot_scratch(os.path.basename(norm(path)))[0]
+        os.environ["MC2_LANE_SCRATCH"] = scratch
+        print(f"[lane_slot] scratch (ALL lane scratch goes here; no new top-level G:/mc2-tmp-* dirs; never E:): {scratch}")
+        print(f"export MC2_LANE_SCRATCH={scratch}")
     # Warm the slot's own tree at the branch tip (no --base: that would detach the branch we just created). The warm build holds
     # the tree's build lock (scripts/ninja_build.py), so the lane's own build waits for it; its PID is recorded in <tree>/warm.pid.
     if no_warm:
         print("[lane_slot] --no-warm: no background build started")
     else:
-        r = subprocess.run([sys.executable, f"{path}/scripts/ninja_build.py", "--warm"], cwd=path, stdin=subprocess.DEVNULL,
-                           capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
-        sys.stdout.write(r.stdout)
-        m = re.search(r"warm: pid (\d+) building (\S+)", r.stdout)
-        if m:
-            with open(f"{path}/{m.group(2)}/warm.pid", "w") as f:
-                f.write(m.group(1) + "\n")
-        else:
-            print("[lane_slot] WARNING: warm build did not report a pid: " + (r.stderr.strip() or r.stdout.strip()), file=sys.stderr)
+        _start_warm(path)
     print(path)
     return path
+
+
+def _start_warm(path):
+    """Start the background incremental build of the slot's tree at its current HEAD (pid in <tree>/warm.pid)."""
+    r = subprocess.run([sys.executable, f"{path}/scripts/ninja_build.py", "--warm"], cwd=path, stdin=subprocess.DEVNULL,
+                       capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    sys.stdout.write(r.stdout)
+    m = re.search(r"warm: pid (\d+) building (\S+)", r.stdout)
+    if m:
+        with open(f"{path}/{m.group(2)}/warm.pid", "w") as f:
+            f.write(m.group(1) + "\n")
+    else:
+        print("[lane_slot] WARNING: warm build did not report a pid: " + (r.stderr.strip() or r.stdout.strip()), file=sys.stderr)
 
 
 def slot_install(path):
@@ -294,7 +300,7 @@ def slot_path(arg):
     return arg
 
 
-def release(path, discard=False):
+def release(path, discard=False, warm=False):
     path = slot_path(path)
     if norm(path) not in {norm(p) for p in SLOT_PATHS}:
         sys.exit(f"release: {path} is not a slot")
@@ -316,6 +322,11 @@ def release(path, discard=False):
             scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
         except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
             print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
+    if warm:  # a free slot stays WARM: the next lane's first build is incremental from the play tip, not a cold tree
+        try:
+            _start_warm(path)
+        except Exception as e:  # noqa: BLE001 -- a failed warm never blocks a release
+            print(f"[lane_slot] WARNING: warm build not started: {e}", file=sys.stderr)
     return []
 
 
@@ -440,6 +451,7 @@ def main(argv=None):
     r = sub.add_parser("release")
     r.add_argument("slot")
     r.add_argument("--discard", action="store_true", help="drop uncommitted changes after saving their diff to " + STRAY_DIR)
+    r.add_argument("--no-warm", action="store_true", help="do not start the background warm build at the detached tip")
     sub.add_parser("status")
     g = sub.add_parser("gc", help="delete unclaimed merged/aged installs and slot scratch, or reclaim below 30 GiB free")
     g.add_argument("--hours", type=float, default=72)
@@ -447,7 +459,7 @@ def main(argv=None):
     if args.cmd == "acquire":
         acquire(args.branch, args.base, args.reset_branch, args.no_warm)
     elif args.cmd == "release":
-        release(args.slot, args.discard)
+        release(args.slot, args.discard, warm=not args.no_warm)
     elif args.cmd == "gc":
         gc(args.hours)
     else:
