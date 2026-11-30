@@ -1060,6 +1060,7 @@ void main(void)
     // WATER-WAVES-GLINT: sun (moon at night, half strength) specular on the wave normal, after the reflection mix so
     // the glints sit on top of the reflected sky. The sun altitude takes the shadow clamp (mc2_10 authors a horizon sun),
     // and the radiance is the vertex sun light, so sunset tints the glitter path and shadows remove it.
+    if (debugMode == 15) { FragColor = vec4(riverAmt, coastWeight, length(waveSlope) * 2.0, 1.0); GBuffer1 = vec4(0.0); return; }
     if (debugMode == 14) { FragColor = vec4(sunVis, length(reactive.xy) * 4.0, reactive.z, 1.0); GBuffer1 = vec4(0.0); return; }
     {
         float glintScale = GLINT_GAIN / 0.30;
