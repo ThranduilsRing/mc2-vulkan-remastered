@@ -163,6 +163,7 @@ vec3 propPoolLight(vec3 albedo) {
 #include "include/prop_sh_l2.glsl"
 #include "include/prop_material_vk.glsl"
 #include "include/prop_lighting_compat_vk.glsl"
+#include "include/debug_view_vk.glsl"
 
 float treeVisibility(vec3 N) {
     float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);
@@ -211,6 +212,7 @@ void main() {
         if (vLodBlend > 0.0 ? rank >= blend : rank < blend) discard;
     }
     if (kPlanarReflection != 0 && vWorldPos.z < uT.shorelineWaterElev) discard;
+    if (dvHidden(vTree.y > 0.5 ? DV_TREES : DV_PROPS)) discard;   // scene debug view: trees / props hidden
     vec3 rgb;
     vec3 materialAlbedo = vec3(0);
     vec3 poolLight = vec3(0);
@@ -249,8 +251,8 @@ void main() {
         // color at max(litRgb, vec3(0.5)) so the dark, light-facing-falloff side doesn't
         // read pure black. VK omitted this -> alpha-test fences/cards rendered BLACK. Apply
         // the SAME floor verbatim before multiplying the albedo.
-        materialAlbedo = texc.rgb; haveAlbedo = true;
-        rgb = texc.rgb * max(vArgb, vec3(mix(0.5, 0.33, uEnv.nightState.z)));   // night: one dim floor shared with every static prop (below)
+        materialAlbedo = dvAlbedo(texc.rgb); haveAlbedo = true;
+        rgb = materialAlbedo * max(vArgb, vec3(mix(0.5, 0.33, uEnv.nightState.z)));   // night: one dim floor shared with every static prop (below)
         rgb += vHighlight.rgb * vHighlight.a;
     } else if (uFrame.materialReady != 0 && (vLayer >= 0 || propHasObjectAlbedo(uPacket.materialId))) {
         // ALPHA-OFF group. Real albedo texture (GL_REPEAT restored via fract, then
@@ -267,7 +269,7 @@ void main() {
         vec3 albedo = texOff.rgb;
         vec3 objectAlbedo;
         if (propAlbedoOverride(uPacket.materialId, objectAlbedo)) albedo = objectAlbedo;
-        albedo = propTeamTint(uPacket.materialId, albedo, vTeam);
+        albedo = dvAlbedo(propTeamTint(uPacket.materialId, albedo, vTeam));
         materialAlbedo = albedo; haveAlbedo = true;
 
         // GL DEFAULT PROP MODEL (static_prop.frag:346): tex_color * v_argb, where v_argb
@@ -412,6 +414,8 @@ void main() {
             rgb = validMaterial ? vec3(h & 255u, (h >> 8) & 255u, (h >> 16) & 255u) / 255.0 : vec3(0);
         }
     }
+    vec3 dvRgb;
+    if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
     oColor = vec4(rgb, cover);
     // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects
     // between TWO shadow classes off the packet's alpha-test bit:

@@ -17,6 +17,7 @@
 #define PREC highp
 #endif
 #include "include/terrain_frame_vk.glsl"
+#include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"
 #endif
@@ -63,6 +64,7 @@ void main() {
 
     // Opaque screen fog owns distance/height attenuation.
 
+    if (dvMode() == 1 || dvMode() >= 3 || dvHidden(DV_TERRAIN)) discard;   // scene debug views: the ground decals are texture detail (clay, normals, lighting)
     FragColor = c;
     GBuffer1  = vec4(0.5, 0.5, 1.0, 1.0);
 }

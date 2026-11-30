@@ -14,6 +14,7 @@ layout(early_fragment_tests) in;
 #define TERRAIN_RESOURCE_SET 3
 #include "../include/render_contract.hglsl"
 #include "include/terrain_frame_vk.glsl"
+#include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"
 #endif
@@ -155,7 +156,11 @@ void main() {
     normalLight += 0.08 * max(dot(-cardN, uEnv.sunDirLive.xyz), 0.0) * (1.0-v_vegData.y);
     // Grass tips are thin enough to glow when backlit (either card face).
     if (grass) normalLight += 0.10 * bladeFade * tip * tip * abs(dot(cardN, uEnv.sunDirLive.xyz));
+    const vec3 dvSrcAlbedo = albedo;
+    albedo = dvAlbedo(albedo);   // scene debug views: clay / lighting only
     vec3 lit = uT.lightingEnabled != 0 ? shadeGround(albedo, rootN, normalLight, shadow, 0.0, v_worldPos, rootN, false, 0.0) : albedo;
+    vec3 dvRgb;
+    if (dvUnlit(dvSrcAlbedo, N, dvRgb)) lit = dvRgb;
     o_color = vec4(lit, kFringe ? coverage : 1.0);
     o_normal = rc_gbuffer1_shadowHandled(N);
     o_normal.a = 0.9375; // Grass remains shadow-handled (>0.5), distinct from solid trees for ground UI.

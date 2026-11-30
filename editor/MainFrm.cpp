@@ -16,6 +16,7 @@
 #include "EditorMFC.h"
 
 #include "MainFrm.h"
+#include "EditorDebugView.h"
 
 
 /////////////////////////////////////////////////////////////////////////////
@@ -30,6 +31,8 @@ BEGIN_MESSAGE_MAP(MainFrame, CFrameWnd)
 	ON_WM_CLOSE()
 	ON_WM_WINDOWPOSCHANGING()
 	//}}AFX_MSG_MAP
+	ON_CBN_SELCHANGE(IDC_DEBUG_VIEW_COMBO, OnDebugViewChange)
+	ON_BN_CLICKED(IDC_DEBUG_VIEW_SHOW, OnDebugViewShow)
 END_MESSAGE_MAP()
 
 static UINT indicators[] =
@@ -95,6 +98,15 @@ int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	}
 #endif
 
+	// View dropdown (debug view modes) and the Show... category toggles, on the shared renderer state.
+	EditorDebugView::Load();
+	if (CComboBox* combo = static_cast<CComboBox*>(m_wndDlgBar.GetDlgItem(IDC_DEBUG_VIEW_COMBO)))
+	{
+		for (int i = 0; i < EditorDebugView::ModeCount(); ++i)
+			combo->AddString(EditorDebugView::ModeLabel(i));
+		combo->SetCurSel(EditorDebugView::CurrentMode());
+	}
+
 	if (!m_wndStatusBar.Create(this) ||
 		!m_wndStatusBar.SetIndicators(indicators,
 		  sizeof(indicators)/sizeof(UINT)))
@@ -107,6 +119,29 @@ int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 	DrawMenuBar();
 
 	return 0;
+}
+
+void MainFrame::OnDebugViewChange()
+{
+	if (CComboBox* combo = static_cast<CComboBox*>(m_wndDlgBar.GetDlgItem(IDC_DEBUG_VIEW_COMBO)))
+		EditorDebugView::SetMode(combo->GetCurSel());
+	m_wndView.Invalidate(FALSE);
+	m_wndView.SetFocus();   // the arrow keys keep driving the camera, not the dropdown
+}
+
+// Checkable list of the scene categories; picking one toggles it.
+void MainFrame::OnDebugViewShow()
+{
+	CWnd* button = m_wndDlgBar.GetDlgItem(IDC_DEBUG_VIEW_SHOW);
+	CMenu menu;
+	if (!button || !menu.CreatePopupMenu()) return;
+	for (int i = 0; i < EditorDebugView::CategoryCount(); ++i)
+		menu.AppendMenu(MF_STRING | (EditorDebugView::CategoryVisible(i) ? MF_CHECKED : MF_UNCHECKED), i + 1, EditorDebugView::CategoryLabel(i));
+	CRect rc;
+	button->GetWindowRect(&rc);
+	const int picked = static_cast<int>(menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, rc.left, rc.bottom, this));
+	if (picked > 0) EditorDebugView::ToggleCategory(picked - 1);
+	m_wndView.Invalidate(FALSE);
 }
 
 BOOL MainFrame::PreCreateWindow(CREATESTRUCT& cs)
