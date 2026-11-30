@@ -128,7 +128,8 @@ bool TextureResidency::init() {
         if (f12.descriptorBindingSampledImageUpdateAfterBind && uab > capacity_ &&
             p12.maxPerStageDescriptorUpdateAfterBindSamplers >= kTexSamplerCount + reserve &&
             p12.maxDescriptorSetUpdateAfterBindSamplers >= kTexSamplerCount + reserve) { capacity_ = uab; updateAfterBind = true; }
-        MC2_LOG(Vk, Info, "[VK_TEXTURE_SERVICE v1] plain_slots={} update_after_bind={} capacity={}", plain, updateAfterBind ? 1 : 0, capacity_);
+        if (mc2_diag::tagRequested("VK_TEXTURE_SERVICE"))
+            MC2_LOG(Vk, Info, "[VK_TEXTURE_SERVICE v1] plain_slots={} update_after_bind={} capacity={}", plain, updateAfterBind ? 1 : 0, capacity_);
     }
     if (mc2_diag::tagRequested("VK_CAPABILITY"))
     std::fprintf(stderr, "[VK_CAPABILITY] maxPerStageDescriptorSampledImages=%u maxPerStageDescriptorSamplers=%u maxDescriptorSetSampledImages=%u maxDescriptorSetSamplers=%u maxPerStageResources=%u\n",
