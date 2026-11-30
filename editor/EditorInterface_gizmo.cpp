@@ -1,5 +1,5 @@
 #include "EditorInterface_internal.h"
-#include "ImGuizmo.h"
+#include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "diagnostic_trace.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
