@@ -58,7 +58,7 @@ It sets its own priority to BELOW_NORMAL before polling; children inherit it.
 No PowerShell script or execution-policy change is needed. An installed Python
 executable can be supplied as the command file's first argument.
 
-The host helper defaults to `Kaitlyn@192.168.68.107` and the key under the SSH
+The host helper defaults to `Kaitlyn@192.168.68.70` (override with env `MC2_LAPTOP_HOST`, also read by `tools/laptop_gate.py`) and the key under the SSH
 `HOME` directory (on the main host, `C:\SPB_Data`, distinct from USERPROFILE).
 Use `--host` or `--key` before the subcommand to override those defaults.
 

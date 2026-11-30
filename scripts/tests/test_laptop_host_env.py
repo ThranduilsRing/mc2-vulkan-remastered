@@ -1,0 +1,23 @@
+"""MC2_LAPTOP_HOST overrides the laptop address; the default is the 11-29 DHCP address."""
+import importlib
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import laptop_gate  # noqa: E402
+
+
+def test_host_default_and_env_override(monkeypatch, capsys):
+    monkeypatch.delenv("MC2_LAPTOP_HOST", raising=False)
+    assert importlib.reload(laptop_gate).HOST == "Kaitlyn@192.168.68.70"
+    monkeypatch.setenv("MC2_LAPTOP_HOST", "Kaitlyn@10.0.0.9")
+    mod = importlib.reload(laptop_gate)
+    assert mod.HOST == "Kaitlyn@10.0.0.9"
+    monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: type("R", (), {"returncode": 255})())
+    assert mod.laptop_reachable() is False
+    assert "laptop not reachable at Kaitlyn@10.0.0.9; set MC2_LAPTOP_HOST" in capsys.readouterr().err
+    monkeypatch.delenv("MC2_LAPTOP_HOST")
+    importlib.reload(mod)
