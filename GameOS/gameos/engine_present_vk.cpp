@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include "engine_present_vk.h"
-#include "GuiRuntime.h"
+#include "../../GuiRuntime/GuiRuntime.h"
 #include "present_mode_select.h"
 #include "hud_command_merge.h"
 #include "hud_texture_mips.h"
