@@ -11,7 +11,7 @@ int variantValue(LogisticsVariant& variant);
 
 #include <string>
 namespace mc2bv {
-// "DIFFICULTY: <tier> - <line>" for the player's deployed lance against the current stock mission (the mech bay and the briefing share it);
+// "ESTIMATED DIFFICULTY: <tier>" for the player's deployed lance against the current stock mission (the mech bay and the briefing share it);
 // empty when there is no estimate (a non-stock mission, no lance or no profile).
 std::string lanceDifficultyLine();
 } // namespace mc2bv
