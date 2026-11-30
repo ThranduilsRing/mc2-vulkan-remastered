@@ -157,11 +157,25 @@ def tree_uses_cache(root, tree):
         return False
 
 
-def under_vcvars(cmdline, env_extra=None):
+def under_vcvars(cmdline, env_extra=None, stop_when=None):
     """Run a command line inside the MSVC x64 environment (cl/link on PATH)."""
     env = dict(os.environ, **env_extra) if env_extra else None
-    return subprocess.run(f'call "{VCVARS}" >nul 2>&1 && {cmdline}', shell=True, env=env,
-                          **console_child.child_kwargs()).returncode
+    command = f'call "{VCVARS}" >nul 2>&1 && {cmdline}'
+    if stop_when is None:
+        return subprocess.run(command, shell=True, env=env, **console_child.child_kwargs()).returncode
+    # This child and its compiler/linker descendants belong to this warm build.
+    with subprocess.Popen(command, shell=True, env=env, **console_child.child_kwargs()) as child:
+        while True:
+            try:
+                return child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                if stop_when():
+                    subprocess.run(['taskkill', '/PID', str(child.pid), '/T', '/F'],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   **console_child.child_kwargs(redirected=True))
+                    child.wait()
+                    print('[warm] yielded to foreground build or gate', flush=True)
+                    return 75  # cooperative yield; callers must not run post-build repairs
 
 
 def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):

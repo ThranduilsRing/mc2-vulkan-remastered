@@ -177,7 +177,7 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             path = Path(directory) / f"ticket-{number:020d}.lock"
             ticket = _lock_file(path)
             record = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "requested": want,
-                      "created": time.time(), "state": "waiter"}
+                      "created": time.time(), "state": "waiter", "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
             _write_ticket(ticket, record)
         while True:
             with _queue_lock(directory):

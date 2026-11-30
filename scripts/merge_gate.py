@@ -420,6 +420,11 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     errors = []
     rebuild = f"cd {ROOT.as_posix()} && py -3 scripts/ninja_build.py"   # the gate never builds; deploy refuses a stale exe ~10 min in
     install = Path(install)
+    scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+    fresh = scheduled_deploy and not (install / '.deployed_manifest.csv').is_file()
+    if fresh:
+        # Validate the bytes that will seed the candidate; deployment owns its HEAD identity.
+        install = Path(seed)
     if not install.is_dir():
         print(f'[merge_gate] preflight FAIL: gate install missing: {install}; fix: '
               f'py -3 scripts/make-isolated-deploy.py --from "{Path(seed).as_posix()}" --to "{install.as_posix()}"', flush=True)
@@ -430,7 +435,6 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
                       'MC2_ASSET_STORE, or selected install')
     fingerprint = None
-    scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
     if scheduled_deploy:
         import seed_parity
         try:
@@ -441,7 +445,7 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         if name != 'playpath' or env.get('MC2_GATE_SKIP_REASON'):
             continue
         for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
-            if not (install / 'mods' / mod).is_dir():
+            if not ((CANDIDATE_MODS_SOURCE / mod) if fresh else (install / 'mods' / mod)).is_dir():
                 errors.append(f'playpath missing mods/{mod}; fix: hardlink it from the existing merge-gate install into {install}')
         from run_player_path import parse_scenario
         scenarios = command[command.index('--scenario') + 1].split(',')
@@ -449,7 +453,8 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         for scenario in scenarios:
             try:
                 for rel in parse_scenario(directory / (scenario + '.pp'))['needs']:
-                    if not (install / rel).exists():
+                    required = CANDIDATE_MODS_SOURCE / rel.removeprefix('mods/') if fresh and rel.startswith('mods/') else install / rel
+                    if not required.exists():
                         errors.append(f'playpath missing {rel}; fix: stage the required mod in {install}')
             except OSError as exc:
                 errors.append(f'playpath scenario: {exc}; fix: restore the scenario inputs')
@@ -1497,6 +1502,14 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
         steps = settle_capture_reference(steps, restore=True)
     if install is not None:
         if not dry_run:
+            if (any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+                    and not (Path(install) / '.deployed_manifest.csv').is_file()):
+                rc = run_child([sys.executable, str(ROOT / 'scripts/make-isolated-deploy.py'),
+                                '--from', str(CANDIDATE_SEED), '--to', str(install)], cwd=ROOT, env=os.environ.copy())
+                if rc.returncode:
+                    return rc.returncode
+                if any(n == 'playpath' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps):
+                    stage_candidate_mods(install)
             swap = any(n.startswith("capture-before") and not e.get("MC2_GATE_SKIP_REASON") for n, _, e in steps)
             stage_published(install, swap_payload=swap)
         rc = execute_parallel(steps, head, dry_run, keep_going, farm_determinism=farm_determinism)
@@ -2586,7 +2599,7 @@ def main(argv=None):
         if git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(top,exclude)README.md"):
             ap.error("commit tracked changes before running the merge gate")
         if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
-                     seed=args.install or CANDIDATE_SEED):
+                     seed=CANDIDATE_SEED):
             return 1
     else:
         print('PLAN preflight (offline inputs, clean game/viewer HEAD, fresh save policy, known failures)')

@@ -143,6 +143,9 @@ def test_deploy_skips_repack_only_for_identical_inputs(tmp_path, monkeypatch, ch
         monkeypatch.setattr(pa, 'converter_fingerprint', lambda: 'new')
     elif change == 'fst':
         monkeypatch.setattr(dp, 'stock_pak_key', lambda *a: 'changed')
+    if change == 'none':
+        monkeypatch.setattr(dp, '_mc2pak_python', lambda: pytest.fail('seeded stock pack was rebuilt'))
+        assert 'repack skipped' in dp._ensure_stock_pak(str(inst), inst, hashes)
     def build(*a):
         if change == 'none':
             pytest.fail('unchanged install repacked')
@@ -151,6 +154,24 @@ def test_deploy_skips_repack_only_for_identical_inputs(tmp_path, monkeypatch, ch
     status = dp.pack_target(str(inst), inst, hashes)
     assert ('repack skipped' in status) == (change == 'none')
     assert (inst / 'data/l.tga').exists() == (change != 'none')
+
+
+def test_apply_replaces_hardlinked_pack_and_manifest(tmp_path):
+    import apply_pack as ap
+    src, install, seed = (tmp_path / n for n in ('packs', 'install', 'seed'))
+    for path in (src, install / 'paks', seed): path.mkdir(parents=True)
+    payload = b'new pack'
+    (src / 'paks').mkdir()
+    (src / 'paks/loose.mc2pak').write_bytes(payload)
+    for name in ('loose.mc2pak', 'pack-manifest.json'):
+        (seed / name).write_bytes(b'old seed')
+        __import__('os').link(seed / name, install / 'paks' / name)
+    (src / 'pack-manifest.json').write_text(json.dumps(dict(remove={}, units={
+        'paks/loose.mc2pak': dict(bytes=len(payload), sha256=ap.sha256(src / 'paks/loose.mc2pak'))})))
+    assert ap.main([str(install), str(src)]) == 0
+    ap.atomic_copy(src / 'pack-manifest.json', install / 'paks/pack-manifest.json')
+    assert (install / 'paks/loose.mc2pak').read_bytes() == payload
+    assert all(p.read_bytes() == b'old seed' for p in seed.iterdir())
 
 
 def test_changed_loose_input_reconverts_only_that_texture_and_parallel_verify(tmp_path, monkeypatch):
