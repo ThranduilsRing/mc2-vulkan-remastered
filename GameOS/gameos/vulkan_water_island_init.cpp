@@ -14,7 +14,7 @@ int g_waterInitReachedBuild = 0;
 // One-time init: borrow the shared device, build the exportable color seam,
 // gbuffer1 + depth images, recipe/thin/UBO buffers, render pass, pipeline.
 bool init_island(WaterIsland* s, int w, int h) {
-    s->w = w; s->h = h;
+    s->w = w; s->h = h; s->sceneGen = mc2SharedSceneColorGeneration();
     ++g_health.attempted;
     g_waterInitReachedBuild = 0;
 

@@ -372,7 +372,7 @@ extern "C" int mc2_vk_overlay_run(int w, int h) {
     TerrainIsland* s = parkedIsland();
     if (!s || !s->inited || s->disabled) return 0;    // terrain island not up: nothing to share state with
 
-    if (s->w != w || s->h != h) {   // re-point the island's shared views before the overlay uses them (the overlay itself holds nothing sized)
+    if (s->w != w || s->h != h || s->sceneGen != mc2SharedSceneColorGeneration()) {   // re-point the island's shared views before the overlay uses them (the overlay itself holds nothing sized)
         if (!ensure_island_ready(w, h)) return 0;
         s = parkedIsland();
         if (!s || !s->inited || s->disabled) return 0;
