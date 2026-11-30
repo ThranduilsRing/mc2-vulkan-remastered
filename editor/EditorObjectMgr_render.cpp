@@ -103,6 +103,31 @@ void EditorObjectMgr::update()
 		}
 }
 
+// The game's Mission::init light prewarm (code/objmgr_io.cpp prewarmStaticPropLightBakes) over the editor's object list: the
+// camera's active lights are primed first (the sun is not yet active before the first Camera::update), then every latched
+// static prop bakes its permanent light slot through the shared BldgAppearance/TreeAppearance::prewarmStaticLightBake.
+int EditorObjectMgr::prewarmStaticPropLightBakes()
+{
+	if (!eye || eye->getNumLights() == 0) return -1;
+	eye->primeActiveLightsForPrewarm();
+	int attempted = 0, baked = 0, remaining = 0;
+	for (EditorObject* o : buildings)
+	{
+		if (!o || !o->appearance()) continue;
+		ObjectAppearance* a = o->appearance();
+		if (!a->isStaticRegistered() || !a->needsPrewarmBake()) continue;
+		++attempted;
+		if (a->prewarmStaticLightBake(eye)) ++baked;
+	}
+	for (EditorObject* o : buildings)
+		if (o && o->appearance() && o->appearance()->needsPrewarmBake()) ++remaining;
+	if (remaining == 0) g_editorStaticPrewarmPending = false;
+	fprintf(stderr, "[EDITOR_STATIC_PREWARM] attempted=%d baked=%d remaining=%d done=%d\n",
+	        attempted, baked, remaining, g_editorStaticPrewarmPending ? 0 : 1);
+	fflush(stderr);
+	return remaining;
+}
+
 void EditorObjectMgr::render()
 {
 	// S2.5 (2026-05-25): actor walk only. Frame-level orchestration
@@ -112,43 +137,10 @@ void EditorObjectMgr::render()
 	// batcher; the flush happens later via mc2::VkSceneRenderer::renderLists(mc2::renderSubmissions()).
 	// See docs/superpowers/plans/2026-05-25-editor-rebuild.md S2 followup.
 
-	// the editor registers static props (registerStatic
-	// arms needsFullBakeNextFrame) but, unlike the game's Mission::init -> objmgr
-	// prewarmStaticPropLightBakes, NEVER drains the H4 latch. A static editor scene
-	// never re-bakes in-view, so a prop's per-instance lightDataIndex is captured by
-	// markVisible() while still stale (latch armed / slot not yet baked) and, being
-	// static, is never re-captured -> STABLE wrong light on the same few props:
-	// RED when the stale slot aliases a neighbour's live row (e.g. an LRM unit's
-	// pulsing highlight), BLACK when it lands on a zero/empty slot. Drain the latch
-	// here -- once the camera has lights and BEFORE the buildings/trees render loop
-	// below captures slots -- by baking each latched prop's correct light slot
-	// (prewarmStaticLightBake sets cachedGpuLightIndex + clears the latch,
-	// bdactor.cpp:4131-4135). Retries each frame until lights are up and all latched
-	// props are baked; then one-shot done.
-	{
-		if (g_editorStaticPrewarmPending && eye && eye->getNumLights() > 0)
-		{
-			int attempted = 0, baked = 0, remaining = 0;
-			for (auto it = buildings.begin(); it != buildings.end(); it++)
-			{
-				EditorObject* o = *it;
-				if (!o || !o->appearance()) continue;
-				ObjectAppearance* a = o->appearance();
-				if (!a->isStaticRegistered() || !a->needsPrewarmBake()) continue;
-				++attempted;
-				if (a->prewarmStaticLightBake(eye)) ++baked;
-			}
-			for (auto it = buildings.begin(); it != buildings.end(); it++)
-			{
-				EditorObject* o = *it;
-				if (o && o->appearance() && o->appearance()->needsPrewarmBake()) ++remaining;
-			}
-			if (remaining == 0) g_editorStaticPrewarmPending = false;
-			fprintf(stderr, "[EDITOR_STATIC_PREWARM] attempted=%d baked=%d remaining=%d done=%d\n",
-			        attempted, baked, remaining, g_editorStaticPrewarmPending ? 0 : 1);
-			fflush(stderr);
-		}
-	}
+	// A prop still latched after the load prewarm (no lights at load) bakes here, BEFORE the buildings/trees
+	// render loop below captures its light slot (a stale slot stays wrong on a static scene).
+	if (g_editorStaticPrewarmPending)
+		prewarmStaticPropLightBakes();
 
 	static long s_emrFrame = 0;
 	++s_emrFrame;
