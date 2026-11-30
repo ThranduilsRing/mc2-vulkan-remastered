@@ -61,6 +61,14 @@ def test_constant_pairs_no_launcher_with_json_kill_switch():
     assert nofocus.NOFOCUS_ENV.get("MC2_LAUNCHER_ENV_JSON") == "0"
 
 
+@pytest.mark.parametrize("present,mode", [("1", "0"), ("0", "1")])
+def test_fullscreen_requires_user_present_opt_in(monkeypatch, present, mode):
+    monkeypatch.setenv("MC2_HARNESS_ALLOW_FOREGROUND", present)
+    env = nofocus.apply_env({"MC2_WINDOWED": "0", "MC2_WINDOW_OFFSCREEN": "0"})
+    assert env["MC2_WINDOWED"] == mode
+    assert env["MC2_NO_CURSOR_GRAB"] == "1"
+
+
 @pytest.mark.parametrize("default,expected", [(False, "3"), (True, None)])
 def test_engine_default_workers_reaches_child_unset(monkeypatch, default, expected):
     from unittest.mock import Mock
