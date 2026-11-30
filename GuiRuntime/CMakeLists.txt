@@ -9,6 +9,7 @@ add_library(gui_runtime STATIC
     GraphicsOptionsWindow_passes.cpp
     GraphicsOptionsWindow_terrain.cpp
     TuneMode.cpp
+    ${CMAKE_SOURCE_DIR}/3rdparty/ImGuizmo/ImGuizmo.cpp
 )
 
 target_include_directories(gui_runtime PUBLIC
