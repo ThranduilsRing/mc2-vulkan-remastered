@@ -283,7 +283,12 @@ def promote(root: str, window: str, verdict_path: str | None = None) -> int:
     required = merge_gate.laptop_sim_rows(paths)
     why.extend(sim_evidence_problems(vpath, cand, required))
     if verdict.get("head") != cand:
-        why.append(f"verdict head {str(verdict.get('head'))[:9]} is not the candidate {cand[:9]}")
+        from deploy_payload import tests_only_since   # a tests/tooling-only commit after the gate keeps its verdict
+        kept = tests_only_since(str(root), verdict.get("head"), cand)
+        if kept is None:
+            why.append(f"verdict head {str(verdict.get('head'))[:9]} is not the candidate {cand[:9]}")
+        else:
+            print(f"[promote] verdict {str(verdict.get('head'))[:9]} kept for {cand[:9]} (tests/tooling only since): " + " ".join(kept))
     if _git_util.git(root, "merge-base", "--is-ancestor", old, cand, merge_stderr=True).returncode != 0:
         why.append(f"nifty {old[:9]} is not an ancestor of the candidate (not a fast-forward)")
     elsewhere = checked_out_elsewhere(root, NIFTY)
