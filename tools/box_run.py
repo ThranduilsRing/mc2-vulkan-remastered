@@ -698,6 +698,9 @@ def lane_key(abbrev, sha, repo=None):
     if repo is not None:
         slot = re.fullmatch(r"mc2-slot(\d{2})", Path(repo).resolve().name, re.I)
         if slot:
+            from configure_ninja import SLOT_COUNT
+            if not 1 <= int(slot.group(1)) <= SLOT_COUNT:
+                sys.exit(f"box_run: {slot.group(0)} is retiring; no box lane may be allocated")
             return f"box-lane-{slot.group(1)}"
     return f"detached-{sha[:8]}" if abbrev in ("", "HEAD") else abbrev.replace("/", "_")
 
