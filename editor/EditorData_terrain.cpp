@@ -274,6 +274,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		return rejectDocument();
 	}
 	mc2SetMissionLightProfileName(std::filesystem::path(fileName).stem().string());   // as Mission::init, before the profile applies
+	eye->allowTimeOfDay = true;   // as Mission::init: the mission camera takes a sidecar timeOfDay curve
 	eye->init( &file );
 	EditorDataTrace("EditorData::initTerrainFromPCV: after eye init");
 
@@ -387,6 +388,8 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	// Watch editor-startup.log for:
 	//   "[GPUPROPS] finalize: N types, M packets"   -- N > 0 required
 	EditorBridge::finalizeMissionGeometry();
+	// As Mission::init: the static props bake their light slots right after the geometry is final, with the camera's lights primed.
+	{ MC2_LOAD_SCOPE("editor.prewarmStaticPropLightBakes"); EditorObjectMgr::instance()->prewarmStaticPropLightBakes(); }
 	loading.stage("Preparing vegetation", 80);
 	GameAdapters::Vegetation::missionLoaded(land, nullptr);   // biome view: scatter grass/ground patches as in game                   // steps 11-13 — game lines 3136-3143
 	// As in Mission::init: the load barrier below bakes the static shadows, and the forest light bake
@@ -1565,6 +1568,7 @@ bool EditorData::initTerrainFromTGA( int mapSize, int min, int max, int terrain 
 	EditorObjectMgr::instance()->registerStaticPropsForMissionLoad();
 	EditorObjectMgr::instance()->primeAllBuildingAppearanceTypes();
 	EditorBridge::finalizeMissionGeometry();
+	EditorObjectMgr::instance()->prewarmStaticPropLightBakes();   // as Mission::init, after the geometry is final
 	GameAdapters::Vegetation::missionLoaded(land, nullptr);   // biome view: scatter grass/ground patches as in game
 
 	EditorDataWarmTerrain("initTerrainFromTGA");

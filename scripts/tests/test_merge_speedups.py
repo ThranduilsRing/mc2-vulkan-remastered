@@ -248,6 +248,16 @@ def test_merge_ratchets_scan_worktree_before_verify():
     assert lm.verify_env(ROOT)["MC2_NINJA_TREE"] == "build64-ninja" and lm.verify_env(ROOT)["MC2_UNIT_BUILD_DIR"] == os.path.join(ROOT, "build-cc-tests")
 
 
+def test_verify_keeps_selected_warm_tree_and_refuses_cold_build(tmp_path, monkeypatch):
+    monkeypatch.setenv('MC2_NINJA_TREE', 'warm-slot-tree')
+    assert lm.verify_env(str(tmp_path))['MC2_NINJA_TREE'] == 'warm-slot-tree'
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'scripts/ninja_build.py').touch()
+    monkeypatch.setattr(lm, 'run_logged', lambda *a, **kw: pytest.fail('cold build launched'))
+    verdict, rows = lm.verify_merged(str(tmp_path), 'build')
+    assert verdict == 'FAIL' and 'warm Ninja tree missing' in rows[0][2]
+
+
 def test_merge_build_width_is_the_build_pool_not_the_lane_count(tmp_path, monkeypatch):
     pool = tmp_path / "BUILD_POOL"
     pool.write_text("7 3\n")
@@ -558,7 +568,7 @@ def test_window_never_publishes_to_v04(monkeypatch, tmp_path, failure):
     monkeypatch.setattr(gate, "execute_parallel", lambda steps, *a, **k: checked.extend(steps) or int(failure))
     monkeypatch.setattr(gate, "execute", lambda steps, *a, **k: published.extend(steps) or 0)
     assert gate.execute_window(gate.plan(6), "head", keep_going=True) == int(failure)
-    assert not published and staged == [tmp_path]
+    assert [n for n, _, _ in published] == ['harnesses'] and staged == [tmp_path]
     before = next(c for n, c, _ in checked if n == "capture-before")
     assert str(tmp_path).replace("\\", "/") in " ".join(before).replace("\\", "/")
     assert next(c for n, c, _ in checked if n == "deploy")[-2:] == [str(tmp_path), "--allow-new-target"]
@@ -732,6 +742,8 @@ def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys
 @pytest.mark.parametrize("returncode", [0, 7])
 def test_lane_verify_tees_output_and_keeps_failure_tail(tmp_path, capsys, returncode, monkeypatch):
     monkeypatch.setattr(lm, "git_out", lambda *a: "")
+    (tmp_path / 'build64-ninja').mkdir()
+    (tmp_path / 'build64-ninja/build.ninja').touch()
     script = tmp_path / "scripts/ninja_build.py"
     script.parent.mkdir()
     script.write_text("import sys\nprint('build-start', flush=True)\nfor n in range(20): print(n)\n"
@@ -1161,7 +1173,23 @@ def test_gate_reuses_only_fresh_same_head_unit_receipt(tmp_path, monkeypatch, fr
     monkeypatch.setattr(gate, "execute", lambda steps, *a: seen.extend(steps) or 0)
     assert gate.main(["--dry-run", "--proofs-dir", str(tmp_path / "proof")]) == 0   # the box route has its own python-only split
     cmd = next(c for n, c, _ in seen if n == "harnesses")
-    assert "--unit" in cmd and "--python-only" not in cmd
+    assert "--unit" in cmd and "--compile-cache" in cmd and "--python-only" not in cmd
+
+
+@pytest.mark.parametrize('failure', [False, True])
+def test_window_runs_harness_and_unit_before_install_or_runtime(monkeypatch, failure):
+    import merge_gate as gate
+    calls = []
+    monkeypatch.setattr(gate, 'execute', lambda steps, *a, **k: calls.append([s[0] for s in steps]) or int(failure))
+    monkeypatch.setattr(gate, 'stage_published', lambda *a, **k: calls.append('stage'))
+    monkeypatch.setattr(gate, 'settle_capture_reference', lambda steps, **k: steps)
+    def runtime(steps, *a, **k):
+        calls.append([s[0] for s in steps])
+        return 0
+    monkeypatch.setattr(gate, 'execute_parallel', runtime)
+    steps = [('tier1', ['smoke'], {}), ('harnesses', ['harnesses'], {})]
+    assert gate.execute_window(steps, 'head', keep_going=True, install='unused') == int(failure)
+    assert calls == ([['harnesses']] if failure else [['harnesses'], 'stage', ['tier1']])
 
 
 def test_art_selection_handles_git_quoted_unicode_paths(tmp_path, monkeypatch):

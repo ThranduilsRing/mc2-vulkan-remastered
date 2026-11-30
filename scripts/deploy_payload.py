@@ -2391,18 +2391,21 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 
 #: Leftovers no current build loads (install-drift-audit 5.1.3). Deploy removes them from its target so an old install
 #: cannot carry stale loadable files. Top-level names only; directories are removed whole. Never player state or caches.
-STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "Mission Editor.pdb", "mc2.exe.bak-prebuffer",
+#: Mission Editor.pdb is editor payload again (editor_only_payload), so it is not listed: merge Q's editor deploy deleted it.
+STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
 
 
-def remove_stale_leftovers(target_dir):
-    """Delete the enumerated stale files/dirs under target_dir; returns the relative paths removed."""
+def remove_stale_leftovers(target_dir, keep=()):
+    """Delete the enumerated stale files/dirs under target_dir; returns the relative paths removed. A path the deploy's own
+    manifest lists (`keep`, e.g. the editor deploy's Mission Editor.pdb) is payload, never a leftover."""
     removed = []
+    kept = {k.replace("\\", "/").lower() for k in keep}
     for rel in STALE_TOP_LEVEL:
         p = os.path.join(target_dir, rel)
-        if os.path.isfile(p):
+        if os.path.isfile(p) and rel.lower() not in kept:
             os.unlink(p)
             removed.append(rel)
     for rel in STALE_DIRS:
@@ -3592,14 +3595,17 @@ def require_head_exe(exe, head, root=None):
     return fp
 
 
-def viewer_payload(build_dir, build64_root, head, root=None):
-    """Ship the rebuilt viewer and its complete runtime closure, never an install's old exe."""
+def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True):
+    """Ship the rebuilt viewer and its complete runtime closure, never an install's old exe. A dirty viewer is refused only
+    under require_clean (v0.4 / the gate); a lane diag deploy only warns, like the main exe, so it needs no commit."""
     b64 = find_build_root(build_dir, build64_root)
     cfg = "" if is_single_config(build_dir, b64) else os.path.basename(build_dir)
     directory = os.path.join(b64, "out", "tools", "asset_viewer", cfg)
     exe = os.path.join(directory, "mc2_asset_viewer.exe")
     if require_head_exe(exe, head, root)["dirty"]:
-        fail(f"REFUSING dirty viewer build: {exe}; commit first and rebuild")
+        if require_clean:
+            fail(f"REFUSING dirty viewer build: {exe}; commit first and rebuild")
+        log(f"WARNING (dirty build): viewer {exe}")
     # Include loader-library objects too: a partial build must not ship an old link.
     for root, _dirs, files in os.walk(os.path.join(b64, "out", "tools", "asset_viewer")):
         for name in files:
@@ -3664,6 +3670,32 @@ def seed_build_dlls(build_dir, src_root, names=None):
     return copied
 
 
+#: Paths a post-gate commit may touch and keep the gate verdict (merge Q: a tests-only fix forced a rebuild and a full re-gate).
+#: None of them is built into mc2.exe, shipped, or run by the deploy (the tools/ cookers are: they stay out); the exe sha check
+#: below still applies.
+VERDICT_KEEP_GLOBS = ("scripts/tests/*", "tests/unit/*", "tools/*/test_*.py", "tools/test_*.py", "tools/*/tests/*",
+                      "tools/lane_*.py", "scripts/merge_gate*.py", "docs/*.md")
+VERDICT_KEEP_EXCLUDE = ("tools/terrain_gen/*",)   # editor payload
+
+
+def tests_only_since(src_root, gated, head):
+    """The paths changed from `gated` (an ancestor of `head`) when every one is test/tooling-only (VERDICT_KEEP_GLOBS), else None."""
+    import fnmatch
+    if not gated or not head:
+        return None
+    try:
+        if subprocess.run(["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True,
+                          **console_child.child_kwargs(redirected=True)).returncode:
+            return None
+        out = subprocess.run(["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
+                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    ok = all(any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_GLOBS)
+             and not any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_EXCLUDE) for p in out)
+    return sorted(out) if out and ok else None
+
+
 def verdict_exe_refusal(src_root, exe_src, head, verdict_path=None):
     """Why the v0.4 publish must stop: the exe on disk is not the one the gate PASSed for HEAD (verdict artifacts.exe_sha256), else None.
 
@@ -3676,8 +3708,12 @@ def verdict_exe_refusal(src_root, exe_src, head, verdict_path=None):
         want = (v.get("artifacts") or {}).get("exe_sha256")
     except (OSError, ValueError, AttributeError):
         return f"no readable gate verdict at {path}"
-    if v.get("verdict") != "PASS" or v.get("head") != head:
+    kept = tests_only_since(src_root, v.get("head"), head) if v.get("verdict") == "PASS" and v.get("head") != head else None
+    if v.get("verdict") != "PASS" or (v.get("head") != head and kept is None):
         return f"{'gate verdict ' + path if verdict_path else 'newest gate verdict'} is {v.get('verdict')} for {str(v.get('head'))[:9]}, not PASS for HEAD {head[:9]}"
+    if kept:
+        log(f"gate verdict {str(v.get('head'))[:9]} kept for HEAD {head[:9]}: only tests/tooling changed since; re-run just: "
+            + " ".join(kept))
     have = sha256_file(exe_src) if os.path.isfile(exe_src) else None
     if not want or have != want:
         return f"exe sha256 {str(have)[:12]} is not the gated {str(want)[:12]} (rebuilt after the gate?)"
@@ -3926,6 +3962,18 @@ def pack_tools(src_root):
     return pack_assets, apply_pack
 
 
+def pack_input_hash(src_root, target, pa, manifest):
+    inputs = dict(manifest.get("remove", {}))
+    for rel in inputs:
+        if (Path(target) / rel).is_file():
+            inputs[rel] = sha256_file(Path(target) / rel)
+    for files in pa.pack_units(Path(target)).values():
+        for rel, _ in files:
+            inputs[rel] = sha256_file(Path(target) / rel)
+    return hashlib.sha256(json.dumps([pa.converter_fingerprint(), stock_pak_key(src_root, target),
+                                     inputs], sort_keys=True).encode()).hexdigest()
+
+
 def pack_target(src_root, target, hashes):
     """Default pack step: everything the engine loads from loose data/ (and each mod's data/) goes into paks/loose.mc2pak and
     mods/<id>/mod.mc2pak as lossless KTX2 (RGBA8, Zstd, full mips; identical members stored once through mc2pak.aliases); the loose
@@ -3933,13 +3981,31 @@ def pack_target(src_root, target, hashes):
     records what was superseded so asset parity does not sync it back from an unpacked reference. Already packed = no-op.
     Returns a status string; a failure leaves the target as it was (loose) and says so loudly."""
     pa, ap = pack_tools(src_root)
-    if pa.gate(target) == 0:
-        return "OK already packed"
+    receipt = Path(target) / ".pack-inputs.json"
+    manifest_path = Path(target) / "paks/pack-manifest.json"
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        saved = json.loads(receipt.read_text(encoding="utf-8"))
+        key = pack_input_hash(src_root, target, pa, previous)
+        if (set(saved["outputs"]) == {*previous["units"], "paks/pack-manifest.json"}
+                and saved["inputs"] == key and all(sha256_file(Path(target) / rel) == digest
+                                                  for rel, digest in saved["outputs"].items())):
+            for rel in previous["remove"]:
+                (Path(target) / rel).unlink(missing_ok=True)
+                hashes.pop(rel, None)
+            for rel in saved["outputs"]:
+                digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
+                hashes[rel] = (digest, size, None, stamp)
+            return "OK unchanged packed inputs (repack skipped)"
+    except (OSError, ValueError, KeyError):
+        pass
     scratch = Path(os.environ.get("MC2_LANE_SCRATCH") or tempfile.gettempdir()) / f"deploy-packs-{os.getpid()}"
     try:
+        if pa.gate(target) == 0:
+            return "OK already packed"
         jobs = max(1, min(kit_payload_jobs(), 8))
         pa.build(target, scratch, jobs, None, PAK_CACHE_ROOT / "pack-convert")  # unchanged stock FST key / loose inputs reuse the converted packs
-        if pa.verify(target, scratch) != 0:
+        if pa.verify(target, scratch, jobs) != 0:
             return "FAIL pack round trip mismatch (target left loose)"
         manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))
         if ap.main([str(target), str(scratch)]) != 0:
@@ -3950,6 +4016,10 @@ def pack_target(src_root, target, hashes):
         for rel in [*manifest["units"], "paks/pack-manifest.json"]:
             digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
             hashes[rel] = (digest, size, None, stamp)
+        receipt.write_text(json.dumps({"inputs": pack_input_hash(src_root, target, pa, manifest),
+                                       "outputs": {rel: hashes[rel][0] for rel in
+                                                   [*manifest["units"], "paks/pack-manifest.json"]}}, sort_keys=True),
+                           encoding="utf-8")
         return (f"OK packed {len(manifest['units'])} packs, {len(manifest['converted'])} textures converted, "
                 f"{len(manifest['dropped'])} dropped, {len(manifest['remove'])} loose files superseded")
     except Exception as exc:  # the loose install still works; the release gate (--packed-gate) names what is unpacked
@@ -4155,7 +4225,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             items.extend(compat_core_payload(src_root, target))
     if exe_name != "mc2":
         with deploy_phase("viewer payload", 120):
-            items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root))
+            items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root,
+                                        require_clean=bool(getattr(args, "require_clean", True))))
     import kit_payload
     from smoke_lib import render_options_pin
     kit_manifest = None
@@ -4302,7 +4373,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         log(f"[PACK_DEPLOY] {pack_status}")
         if pack_status.startswith("FAIL") and args.target == "game":
             fail(f"pack step failed on the game target: {pack_status}", 8)
-    gone = remove_stale_leftovers(target)
+    gone = remove_stale_leftovers(target, keep=hashes)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
     write_manifest(target, hashes, src_commit)

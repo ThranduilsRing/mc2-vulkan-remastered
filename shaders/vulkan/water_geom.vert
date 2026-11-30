@@ -75,6 +75,8 @@ layout(set = 0, binding = 1, std140) uniform WaterFsParams {
     vec4 f5;
     vec4 f6;
     vec4 f7;
+    vec4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
+    vec4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
 } F;
 layout(set=0,binding=14,std430) readonly buffer WaterShoreSurface { float shoreSurface[]; };
 float shoreBed(vec2 p) {

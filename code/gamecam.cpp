@@ -1,4 +1,5 @@
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -234,6 +235,10 @@ void GameCamera::destroy (void)
 
 // Fill the view uniforms, register the main scene view and compare them with the legacy MVP.
 void GameCamera::renderViewUniforms() {
+	if (tune_mode::active()) {   // tune-mode statistics strip: the pose in bookmark units
+		const glm::vec3 p = getPosition();
+		tune_mode::setCameraPose({true, {p.x, p.y, p.z}, getCameraRotation(), getProjectionAngle(), getCameraAltitude()});
+	}
 	// F1-4B: Fill vu and register EngineView unconditionally (pure CPU, no GL).
 	// Upload UBO only when MC2_VIEW_UNIFORMS gate is on.
 	{
@@ -410,29 +415,14 @@ static unsigned g_cameraLightChanged = 0;
 unsigned mc2CameraLightChangedCount() { return g_cameraLightChanged; }
 
 void GameCamera::renderTerrainSceneState() {
-	// Camera position in MC2 world space for TCS distance LOD
-	glm::vec3 camOrig = getCameraOrigin();
-	gos_SetTerrainCameraPos(camOrig.x, camOrig.y, camOrig.z);
+	// Camera position, mission lighting, flat light, night state, daylight level and the prop light contract: the one producer the
+	// editor shares (GameAdapters::Environment::publishFrameLightState).
+	GameAdapters::Environment::publishFrameLightState(*this);
 
-	// Sun direction, colours, flat light and authored-sun relights: the one producer the editor shares (Camera::missionLightingInputs).
-	const RenderCore::LegacyMissionLighting inputs = missionLightingInputs();
-	const auto& resolved = GameAdapters::Environment::publishLighting(inputs);
-	gos_SetTerrainMissionFlatLight(resolved.flatLight[0],resolved.flatLight[1],resolved.flatLight[2]);
-	{
-		extern void gos_SetNightState(bool,float);
-		gos_SetNightState(resolved.night,resolved.nightFactor);
-		extern void gos_SetTerrainDaylightLevel(float);
-		gos_SetTerrainDaylightLevel(resolved.daylightLevel);
-	}
-
-	// Prop light contract (prop_light_contract.h): S/A/F/Dspec for the colour-prop shader, plus the
-	// [LIGHT_CONTRACT v1] report and the camera_light_changed counter (S or A differs from the first frame).
+	// The [LIGHT_CONTRACT v1] report and the camera_light_changed counter (S or A differs from the first frame).
 	{
 		int S[3], A[3], F; float D[3];
 		getPropLightContract(S, A, F, D);
-		float Sf[3] = {static_cast<float>(S[0]), static_cast<float>(S[1]), static_cast<float>(S[2])}, Af[3] = {static_cast<float>(A[0]), static_cast<float>(A[1]), static_cast<float>(A[2])};
-		extern void gos_SetPropLightContract(const float*, const float*, float, const float*);
-		gos_SetPropLightContract(Sf, Af, static_cast<float>(F), D);
 		static int s_first[6]; static bool s_haveFirst = false; static unsigned s_frames = 0;
 		const int now[6] = {S[0], S[1], S[2], A[0], A[1], A[2]};
 		if (!s_haveFirst) { std::copy_n(now, 6, s_first); s_haveFirst = true; }

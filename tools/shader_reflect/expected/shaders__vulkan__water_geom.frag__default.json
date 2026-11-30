@@ -899,6 +899,27 @@
           "name": "groundAoSource",
           "offset": 556,
           "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreSwashSpeed",
+          "offset": 560,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreSwashRun",
+          "offset": 564,
+          "type": "float"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "shoreSwashRunAmp",
+          "offset": 568,
+          "type": "float"
         }
       ],
       "name": "TerrainFrameUBO"
@@ -1009,6 +1030,20 @@
           "matrix_stride": null,
           "name": "debug",
           "offset": 224,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "swash",
+          "offset": 240,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "foam",
+          "offset": 256,
           "type": "vec4"
         }
       ],

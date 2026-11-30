@@ -2,6 +2,7 @@
 #include "doctest.h"
 #include "mclib/appearance_rng.h"
 #include "mclib/det_rng.h"
+#include "mclib/daprtype.h"
 
 #include <vector>
 #include "unit_anim_state.h"
@@ -10,6 +11,13 @@
 #include "unit_animation_tick.h"
 
 namespace ar = mc2_appearance_rng;
+
+TEST_CASE("terrain definitions select the same appearance for palette and mission props") {
+    CHECK(terrainObjectAppearanceClass(true, false) == BLDG_TYPE); // runway lamps, barricades
+    CHECK(terrainObjectAppearanceClass(false, true) == TREED_TYPE); // natural trees
+    CHECK(terrainObjectAppearanceClass(true, true) == BLDG_TYPE); // TerrainObjectData wins
+    CHECK(terrainObjectAppearanceClass(false, false) == BLDG_TYPE); // buildings
+}
 
 // Trigger paths: code/mission_update.cpp, mclib/unit_animation_tick.h.
 TEST_CASE("presentation animation pause holds phase and resumes without catchup") {

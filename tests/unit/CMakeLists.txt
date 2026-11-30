@@ -108,6 +108,7 @@ add_executable(mc2_tests
     test_mission_environment.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/visual_tuning_profile.cpp
     ${MC2_WORKTREE_ROOT}/GameAdapters/MissionEnvironmentAdapter.cpp
+    mission_environment_light_stubs.cpp
     test_hashing.cpp
     test_projection.cpp     # currently scope-stopped; placeholder skipped case
     test_argb_pack.cpp

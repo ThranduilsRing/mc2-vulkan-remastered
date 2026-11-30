@@ -2,6 +2,7 @@
 
 #include "GuiRuntime_internal.h"
 #include "GuiWindowPolicy.h"
+#include "TuneMode.h"
 #include <optional>
 #include "mc2fmt.h"
 #include "../GameOS/gameos/debug_renderer.h"
@@ -660,6 +661,7 @@ void GuiRuntime::Render() {
     EditorInspector::drawImGui();
     GraphicsOptionsWindow::draw();
     DrawCliffDecalPanel();
+    TuneMode::draw();
 
     // When the front-end 16:9
     // canvas is active and smaller than the display, paint the flank pads

@@ -126,6 +126,23 @@ def test_viewer_payload_provenance_runtime_and_shaders(tmp_path, monkeypatch, si
         dp.viewer_payload(str(output), None, "a" * 40)
 
 
+def test_dirty_viewer_refused_only_under_require_clean(tmp_path, monkeypatch):
+    directory = tmp_path / "build64-ninja/out/tools/asset_viewer"
+    directory.mkdir(parents=True)
+    (tmp_path / "build64-ninja/build.ninja").touch()
+    (directory / "mc2_asset_viewer.exe").write_bytes(b"MZ")
+    (directory / "shaders_vk").mkdir()
+    for name in ("mesh_lit.vert", "mesh_lit.frag", "pbr_sphere.vert", "pbr_sphere.frag"):
+        (directory / "shaders_vk" / (name + ".spv")).write_bytes(b"spv")
+    monkeypatch.setattr(dp, "require_head_exe", lambda *a, **k: {"dirty": True})
+    monkeypatch.setattr(dp, "_pe_imports", lambda path: set())
+    output = str(tmp_path / "build64-ninja")
+    with pytest.raises(SystemExit):
+        dp.viewer_payload(output, None, "a" * 40)                      # v0.4 / gate
+    items = dp.viewer_payload(output, None, "a" * 40, require_clean=False)   # lane diag deploy
+    assert "mc2_asset_viewer.exe" in {rel for _, rel, _ in items}
+
+
 def test_completeness_checks_installed_viewer(tmp_path, monkeypatch):
     (tmp_path / EXE).write_bytes(b"MZ")
     (tmp_path / "mc2_asset_viewer.exe").write_bytes(b"MZ")

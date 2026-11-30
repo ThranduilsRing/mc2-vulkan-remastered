@@ -704,13 +704,16 @@ def verify_env(root: str) -> dict:
 
     The orchestrator owns this worktree exclusively during a merge window.
     """
-    return dict(os.environ, MC2_BUILD_JOBS=build_pool_jobs(), CONTRACTS_JOBS=host_jobs(), MC2_NINJA_TREE="build64-ninja", MC2_UNIT_BUILD_DIR=os.path.join(root, "build-cc-tests"))
+    return dict(os.environ, MC2_BUILD_JOBS=build_pool_jobs(), CONTRACTS_JOBS=host_jobs(), MC2_NINJA_TREE=os.environ.get("MC2_NINJA_TREE") or "build64-ninja", MC2_UNIT_BUILD_DIR=os.path.join(root, "build-cc-tests"))
 
 
 def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, list[tuple[str, int, str]]]:
     """Build beside scoped Python suites; the gate owns the single native test run."""
     if mode == "none":
         return "SKIPPED", []
+    tree = verify_env(root)["MC2_NINJA_TREE"]
+    if runner is None and Path(root, "scripts/ninja_build.py").is_file() and not Path(root, tree, "build.ninja").is_file():
+        return "FAIL", [("build", 1, f"warm Ninja tree missing: {root}/{tree}; use the assigned slot's existing tree")]
     from concurrent.futures import ThreadPoolExecutor
     if base is None:
         try:

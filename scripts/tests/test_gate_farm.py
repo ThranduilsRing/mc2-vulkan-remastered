@@ -287,6 +287,38 @@ def test_stock_takes_all_saves_after_tier1_and_mods(tmp_path, monkeypatch):
     assert sum(p.endswith('install') for p in seen) == 4
 
 
+@pytest.mark.parametrize('with_determinism', [True, False])
+def test_mission_load_runs_on_the_clone_beside_the_stock_chain(tmp_path, monkeypatch, with_determinism):
+    """speed-paredown-1: mission-load (452 s, read-only) leaves worker A's serial chain for worker B's clone."""
+    playpath_started = threading.Event()
+    seen = {}
+    @contextmanager
+    def copy(install):
+        yield tmp_path / 'clone'
+    def child(command, **kw):
+        seen[command[0]] = command
+        if command[0] == 'playpath':
+            playpath_started.set()
+        elif command[0] == 'mission-load':
+            assert playpath_started.wait(2), 'mission-load must overlap the stock chain'
+        return SimpleNamespace(returncode=0)
+    monkeypatch.delenv('MC2_HOST_LEASE_BATCH', raising=False)
+    monkeypatch.setattr(gate, 'git', lambda *a: 'head')
+    monkeypatch.setattr(gate, 'log_lease_holders', lambda: None)
+    monkeypatch.setattr(gate, 'stock_copy', copy)
+    monkeypatch.setattr(gate, 'run_child', child)
+    install = tmp_path / 'install'
+    steps = [('deploy', ['deploy'], {}), ('tier1', ['tier1'], {}),
+             ('mission-load', ['mission-load', '--exe', str(install / 'mc2.exe')], {}),
+             ('playpath', ['playpath', '--install', str(install)], {})]
+    if with_determinism:   # a non-sim diff schedules no determinism row: mission-load alone still takes the clone
+        steps.append(('determinism-mc2_24', ['determinism', '--install', str(install)], {}))
+    assert gate.execute_parallel(steps, 'head') == 0
+    exe = seen['mission-load'][seen['mission-load'].index('--exe') + 1]
+    assert Path(exe).parent == tmp_path / 'clone'
+    assert seen['playpath'][-1] == str(install)
+
+
 def test_mad_flags_compares_the_raw_value_not_the_rounded_print(tmp_path):
     (tmp_path / 'summary.json').write_text('{"rows": [{"bookmark": "a", "mad": 0.0539}]}')
     out = 'bookmark | MAD | %>24\na | 0.05 | 0\n[ab] wrote ' + str(tmp_path) + '\n'

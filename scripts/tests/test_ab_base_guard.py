@@ -25,7 +25,9 @@ def test_gate_stages_published_runtime_and_declared_mod_identity(tmp_path, monke
     pub.mkdir()
     inst.mkdir()
     payload = {"mc2.exe": b"old", "SDL2.dll": b"sdl", "mc2res_64.dll": b"res",
-               "crashpad_handler.exe": b"handler", "mods/example/mod.json": b"{}"}
+               "crashpad_handler.exe": b"handler", "mods/example/mod.json": b"{}",
+               "paks/loose.mc2pak": b"packed", "paks/pack-manifest.json": json.dumps(
+                   {'remove': {'data/x.tga': hashlib.sha256(b'loose').hexdigest()}}).encode()}
     header = [["manifest_version", "v1"], ["relpath", "sha256", "bytes", "src_commit", "timestamp", "mtime_ns"]]
     published_rows = []
     for rel, content in payload.items():
@@ -34,7 +36,9 @@ def test_gate_stages_published_runtime_and_declared_mod_identity(tmp_path, monke
         src.write_bytes(content)
         published_rows.append([rel, hashlib.sha256(content).hexdigest(), len(content), "old", "t", 0])
         if rel != "mods/example/mod.json":
-            (inst / rel).write_bytes(b"stale")
+            dst = inst / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(b"stale")
     for target, rows in ((pub, published_rows), (inst, [["sdl2.dll", "stale", 5, "seed", "t", 0],
                                                     ["data/keep.fit", "keep", 4, "seed", "t", 0]])):
         with (target / ab.MANIFEST).open("w", newline="") as stream:
@@ -43,7 +47,10 @@ def test_gate_stages_published_runtime_and_declared_mod_identity(tmp_path, monke
         for name in [f"mat{i}_normal.ktx2" for i in range(6)] + ["engine_normals.cookver"]:
             (Path(target) / "data/textures" / name).touch()
     monkeypatch.setattr(deploy_payload, "ensure_engine_normal_cooks", cook)
+    (inst / 'data').mkdir()
+    (inst / 'data/x.tga').write_bytes(b'loose')
     merge_gate.stage_published(inst, pub)
+    assert not (inst / 'data/x.tga').exists()
     assert all((inst / rel).read_bytes() == content for rel, content in payload.items())
     with (inst / ab.MANIFEST).open(newline="") as stream:
         rows = list(csv.reader(stream))[2:]

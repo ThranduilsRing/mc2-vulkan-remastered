@@ -151,6 +151,7 @@ struct TerrainShorelineKnobs {
     float timeSeconds = 0.f;     // shader clock (foam animation)
     float strength = 1.f, foamStrength = 1.f;
     float wetRun = 16.f, foamRun = 5.f, edgeJitter = 4.f;   // world units
+    float swashSpeed = 1.05f, swashRun = 24.f, swashRunAmp = 7.f;   // swash sheet phase speed, run and swing (wu)
 };
 TerrainShorelineKnobs gos_TerrainShorelineKnobs();
 

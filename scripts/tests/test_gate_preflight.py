@@ -69,10 +69,15 @@ def test_committed_save_references_use_current_policy():
 
 
 @pytest.mark.parametrize('broken', [None, 'game', 'viewer', 'camera', 'duplicate', 'equivalent', 'policy', 'seed_identity', 'candidate_identity',
-                                    'missing_install', 'intentional', 'fingerprint', 'fingerprint_problem'])
+                                    'missing_install', 'intentional', 'fingerprint', 'fingerprint_problem', 'seed_parity', 'playpath'])
 @pytest.mark.parametrize('scheduled_deploy', [False, True, 'skipped'])
 def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deploy):
     monkeypatch.setattr(gate, 'ROOT', tmp_path)
+    import seed_parity
+    def parity(seed):
+        if broken == 'seed_parity':
+            raise SystemExit('stale seed')
+    monkeypatch.setattr(seed_parity, 'require_seed', parity)
     import asset_parity
     import sim_determinism
     ref = tmp_path / 'reference'
@@ -134,20 +139,32 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
     steps = [('capture-after', ['capture', '--bookmarks', 'day'], {}),
              ('saveload-m', ['save', '--mission', 'm', '--mask', 'mask.json'], {}),
              ('determinism-m', ['sim', 'check', 'm'], {})]
+    scenarios = tmp_path / 'scenarios'
+    scenarios.mkdir()
+    (scenarios / 'playpath.pp').write_text('#! needs mods/required\nmark done\n')
+    if broken != 'playpath' and broken != 'missing_install':
+        (tmp_path / 'candidate/mods/required').mkdir(parents=True)
+    if broken != 'missing_install':
+        for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
+            if broken != 'playpath' or mod == 'mw5_mechs':
+                (tmp_path / 'candidate/mods' / mod).mkdir(parents=True)
+    steps.append(('playpath', ['play', '--scenario-dir', 'scenarios', '--scenario', 'playpath'], {}))
     if scheduled_deploy:
         steps.append(('deploy', ['deploy'], {'MC2_GATE_SKIP_REASON': 'reuse'} if scheduled_deploy == 'skipped' else {}))
     assert gate.preflight('a' * 40, tmp_path / 'candidate', 92,
                           steps, seed=tmp_path / 'seed') == int(broken is not None and not (
-                              scheduled_deploy is True and broken in ('fingerprint', 'fingerprint_problem')))
+                              broken == 'seed_parity' and scheduled_deploy is not True))
     output = capsys.readouterr().out
     assert checked == ([] if broken == 'missing_install' else ['candidate', 'seed'])
-    failed = broken is not None and not (scheduled_deploy is True and broken in ('fingerprint', 'fingerprint_problem'))
+    failed = broken is not None and not (broken == 'seed_parity' and scheduled_deploy is not True)
+    if broken == 'playpath':
+        assert 'playpath missing mods/bt2018_mechs' in output
     assert 'fix:' in output if failed else 'preflight PASS' in output
     if broken == 'missing_install':
         assert f'scripts/make-isolated-deploy.py --from "{(tmp_path / "seed").as_posix()}" --to "{(tmp_path / "candidate").as_posix()}"' in output
     elif broken == 'intentional':
         assert 'intentional assets unresolved' in output and 'v0.4' not in output
-    elif broken in ('fingerprint', 'fingerprint_problem') and scheduled_deploy is not True:
+    elif broken in ('fingerprint', 'fingerprint_problem'):
         assert 'determinism-m install data fingerprint' in output and 'saveload-m install data fingerprint' in output
         assert 'deploy the declared payload' in output
 

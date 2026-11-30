@@ -33,6 +33,7 @@ def slot(tmp_path, monkeypatch):
     _git(r, "add", "a.txt")
     _git(r, "commit", "-qm", "init")
     _git(r, "branch", "-M", lane_slot.NIFTY)
+    _git(r, "branch", lane_slot.PLAY)
     _git(r, "switch", "-qc", "claude/lane-x")
     monkeypatch.setenv("MC2_LANE_REGISTRY_PATH", str(tmp_path / "reg.json"))
     monkeypatch.setattr(lane_slot, "MAIN_ROOT", r)
@@ -57,6 +58,34 @@ def test_release_and_reacquire_keep_install_and_scratch(slot):
     assert lane_slot.release(slot) == []
     lane_slot.acquire("claude/lane-x", no_warm=True)
     assert all((p / "retained").read_text() == "cached" for p in (install, scratch))
+
+
+def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch):
+    warmed = []
+    _git(slot, "switch", lane_slot.PLAY)
+    Path(slot, "a.txt").write_text("play tip\n")
+    _git(slot, "commit", "-qam", "play advances")
+    play = lane_slot.git(slot, "rev-parse", "HEAD")[1]
+    _git(slot, "switch", "claude/lane-x")
+    monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(subprocess.run(
+        ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True,
+        **console_child.child_kwargs(redirected=True)).returncode))
+    lane_slot.main(["release", slot])
+    assert warmed == [1]                                   # started once, on the detached (released) HEAD
+    assert lane_slot.git(slot, "rev-parse", "HEAD")[1] == play
+    lane_slot.acquire("claude/lane-x", no_warm=True)
+    lane_slot.main(["release", slot, "--no-warm"])
+    assert warmed == [1]
+
+
+def test_acquire_prints_no_e_drive_scratch(slot, monkeypatch, capsys):
+    import scratch_reap
+    monkeypatch.setattr(scratch_reap, "ensure_slot_scratch", lambda s: ["G:/mc2-tmp/" + s, "E:/mc2-tmp/" + s])
+    monkeypatch.setattr(lane_slot, "slot_install", lambda p: "G:/mc2-installs/x")
+    slot01 = slot[: -len(Path(slot).name)] + "mc2-slot01"
+    lane_slot._warm_slot(slot01, True)
+    out = capsys.readouterr().out
+    assert "G:/mc2-tmp/mc2-slot01" in out and "E:/" not in out
 
 
 def test_two_branches_acquire_the_same_slot_install(slot, capsys):
