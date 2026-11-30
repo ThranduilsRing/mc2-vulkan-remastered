@@ -664,8 +664,10 @@ DWORD __stdcall RunGameOSLogic()
     }
     GuiRuntime::NewFrame();
     if (g_imguiInitialized) {
-        if (EditorInterface::instance())
+        if (EditorInterface::instance()) {
             EditorInterface::instance()->renderToolbarImGui();
+            EditorInterface::instance()->renderGizmo();
+        }
     }
 #endif
     int sceneX=0, sceneY=0, sceneW=Environment.screenWidth, sceneH=Environment.screenHeight;
