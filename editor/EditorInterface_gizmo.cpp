@@ -9,8 +9,8 @@
 namespace {
 ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
 bool local = false, snap = true, changed = false, objectHovered = false;
-struct DragObject { EditorObject* object; glm::vec3 position; float yaw; };
-std::vector<DragObject> dragObjects;
+struct GizmoObjectStart { EditorObject* object; glm::vec3 position; float yaw; };
+std::vector<GizmoObjectStart> dragObjects;
 std::unique_ptr<ModifyBuildingAction> dragAction;
 glm::mat4 dragStart(1.f), manipulated(1.f);
 ImVec2 cubeMin, cubeMax;
@@ -48,7 +48,7 @@ void EditorInterface::updateGizmoDrag(const glm::mat4& delta)
 {
 	if (!dragAction) return;
 	const float yaw = glm::degrees(atan2f(delta[0][1], delta[0][0]));
-	for (const DragObject& item : dragObjects) {
+	for (const GizmoObjectStart& item : dragObjects) {
 		const glm::vec3 p = glm::vec3(delta * glm::vec4(item.position, 1.f));
 		if (glm::length(p - item.position) > .001f || fabsf(yaw) > .001f) changed = true;
 		applyObjectTransform(item.object, p.x, p.y, item.yaw + yaw, dragAction.get());
@@ -126,7 +126,7 @@ void EditorInterface::renderGizmo()
 		const float pitch = glm::degrees(asinf(std::clamp(back.y, -1.f, 1.f)));
 		const float heading = glm::degrees(atan2f(back.x, back.z));
 		eye->setCameraRotation(heading, heading);
-		eye->tiltValue(std::min(pitch, MAX_PERSPECTIVE));
+		eye->tiltValue(std::min(pitch, 89.f));
 	}
 
 	ImGui::SetNextWindowPos(ImVec2(float(x + 10), float(y + 10)));
