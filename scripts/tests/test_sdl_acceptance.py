@@ -13,9 +13,16 @@ def test_missing_observations_never_pass():
 
 
 def test_repeated_pass_cannot_hide_failure():
-    result = acceptance.grade("[SDL_ACCEPT] key-held PASS\n[SDL_ACCEPT] key-held FAIL\n[SDL_ACCEPT] key-held PASS\n")
+    result = acceptance.grade("[INPUT_SCRIPT v1] frame=1 cmd=mark SDL_ACCEPT key-held PASS\n[INPUT_SCRIPT v1] frame=2 cmd=mark SDL_ACCEPT key-held FAIL\n[INPUT_SCRIPT v1] frame=3 cmd=mark SDL_ACCEPT key-held PASS\n")
     assert result["rows"]["key-held"] == "FAIL"
     assert result["rows"]["text-input"] == "NOT RUN"
+
+
+def test_hidden_window_does_not_prove_game_presentation_recovery():
+    rows = acceptance.grade("[INPUT_SCRIPT v1] frame=1 cmd=mark SDL_ACCEPT window-hidden-resize PASS\n")["rows"]
+    assert rows["window-hidden-resize"] == "PASS"
+    assert rows["window-resize"] == "NOT RUN"
+    assert rows["fullscreen-toggle"] == "NOT RUN"
 
 
 def test_empty_or_failed_audio_is_not_accepted():

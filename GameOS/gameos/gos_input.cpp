@@ -482,7 +482,7 @@ void runSDLAcceptance() {
     // Nested mouse polling must not execute the next player command.
     g_script.waitFrames = 1000;
     auto check = [](std::string_view name, bool ok) {
-        mc2::fmt::print_out("[SDL_ACCEPT] {} {}\n", name, ok ? "PASS" : "FAIL");
+        g_script.exec(std::format("mark SDL_ACCEPT {} {}", name, ok ? "PASS" : "FAIL"));
     };
 #ifdef MC2_IMGUI
     if (ImGui::GetCurrentContext() && ImGui::GetIO().BackendPlatformUserData) {
@@ -608,11 +608,11 @@ void runSDLAcceptance() {
         Uint32 id = SDL_GetWindowID(hidden);
         SDL_SetWindowSize(hidden, 400, 240);
         SDL_GetWindowSize(hidden, &width, &height);
-        check("window-resize", width == 400 && height == 240 && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
+        check("window-hidden-resize", width == 400 && height == 240 && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
         const bool entered = SDL_SetWindowFullscreen(hidden, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 &&
             (SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
         const bool left = SDL_SetWindowFullscreen(hidden, 0) == 0 && !(SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN);
-        check("fullscreen-toggle", entered && left && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
+        check("fullscreen-hidden-toggle", entered && left && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
         SDL_DestroyWindow(hidden);
         // The game window handler has no window-ID filter. Do not let this
         // isolated probe's window events resize the real presentation surface.
@@ -620,8 +620,8 @@ void runSDLAcceptance() {
             return queued->type != SDL_WINDOWEVENT || queued->window.windowID != *static_cast<Uint32*>(data);
         }, &id);
     } else {
-        check("window-resize", false);
-        check("fullscreen-toggle", false);
+        check("window-hidden-resize", false);
+        check("fullscreen-hidden-toggle", false);
     }
     g_keyboard_info = keyboard;
     g_mouse_info = mouse;
