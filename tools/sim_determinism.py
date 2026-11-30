@@ -98,6 +98,8 @@ INSTALL_DIR = "A:/Games/mc2-opengl/mc2-win64-v0.4"
 #: alone is 4 GB, and a changed model is a changed size or name in practice).
 FINGERPRINT_ARCHIVES = ("mission.fst", "tgl.fst", "effect.fst", "misc.fst", "camera.fst")
 FINGERPRINT_TREES = ("data/tgl", "data/objects", "data/effects", "data/missions", "data/warriors")
+#: data/tgl file types the deploy's pack step moves into paks/*.mc2pak (render-only art), so the stock digest leaves them out.
+PACKED_RENDER_ONLY_EXTS = (".tga", ".ktx2", ".png", ".glb")
 #: The loose files a baseline run is allowed on top of the stock data (the fixtures tests need), by content hash. A baseline pins the
 #: stock archives and trees plus exactly this overlay, never a lane's working install; `write-overlay` regenerates it from an install.
 OVERLAY_MANIFEST = os.path.join(BASELINE_DIR, "data_overlay.json")
@@ -177,6 +179,8 @@ def data_fingerprint(install: str = INSTALL_DIR, manifest: dict | None = None) -
             for fn in fns:
                 if tree == "data/tgl" and fn.endswith(".cookstamp"):
                     continue  # Texture provenance receipts do not affect simulation data.
+                if tree == "data/tgl" and fn.lower().endswith(PACKED_RENDER_ONLY_EXTS):
+                    continue  # Textures and glb models are render-only and live in the packs on a deployed install: loose or packed digests agree.
                 if tree == "data/missions" and fn.endswith(".biome.fit"):
                     continue  # Biome sidecars are render-only (terrain look), never read by the simulation.
                 full = os.path.join(dp, fn)
