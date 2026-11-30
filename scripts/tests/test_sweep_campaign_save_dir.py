@@ -65,3 +65,18 @@ def test_playthrough_capture_waits_for_simulation_and_camera():
     assert sc.playthrough_capture("a", pilot(20), stages) == "screenshot play_a\n"
     assert not sc.playthrough_capture("a", pilot(30), stages)
     assert sc.playthrough_capture("b", pilot(10), stages).startswith("camera ")
+
+
+def test_campaign_resolver_uses_named_campaign_instead_of_bundled_stock(tmp_path):
+    import json
+    import resolve_campaign_config as resolver
+    mod = tmp_path / "mods" / "exodus"
+    campaign = mod / "data/campaign"
+    campaign.mkdir(parents=True)
+    (mod / "mod.json").write_text(json.dumps({"name": "Exodus", "dependencies": []}))
+    (campaign / "campaign.fit").write_text('st CampaignName = "Carver V"\nl MissionCount = 24\n')
+    (campaign / "exodus.fit").write_text('st CampaignName = "  EXODUS "\nl MissionCount = 30\n')
+    cfg = resolver.resolve_one("exodus", tmp_path / "mods", tmp_path)
+    assert cfg["fit"] == "exodus"
+    assert cfg["expected_missions"] == 30
+    assert resolver.pick_primary_fit(["campaign", "exodus"]) == "campaign"

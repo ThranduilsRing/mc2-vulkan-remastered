@@ -174,17 +174,30 @@ def find_campaign_fits(mod_dir: Path) -> list[str]:
     return sorted(fits)
 
 
-def pick_primary_fit(fits: list[str]) -> str | None:
+def pick_primary_fit(fits: list[str], mod_dir: Path | None = None, name: str = "") -> str | None:
     """Pick the primary campaign fit.
 
     If exactly one: return it.
-    If multiple: prefer 'campaign' (stock MCO pattern), else return the first alphabetically.
+    If multiple: prefer a unique CampaignName matching mod.json's name, then 'campaign'.
     The sweep runner SHOULD verify this against actual campaign content for multi-fit mods.
     """
     if not fits:
         return None
     if len(fits) == 1:
         return fits[0]
+    if mod_dir and name:
+        wanted = " ".join(name.casefold().split())
+        matching = []
+        for fit in fits:
+            try:
+                text = (mod_dir / "data/campaign" / (fit + ".fit")).read_text(encoding="latin1")
+            except OSError:
+                continue
+            title = re.search(r'(?im)^\s*st\s+CampaignName\s*=\s*"([^"]*)"', text)
+            if title and " ".join(title[1].casefold().split()) == wanted:
+                matching.append(fit)
+        if len(matching) == 1:
+            return matching[0]
     if "campaign" in fits:
         return "campaign"
     return fits[0]
@@ -279,7 +292,7 @@ def resolve_one(folder_name: str, mods_dir: Path, deploy_dir: Path) -> dict:
 
     # Campaign .fit
     campaign_fits = find_campaign_fits(mod_dir)
-    primary_fit = pick_primary_fit(campaign_fits)
+    primary_fit = pick_primary_fit(campaign_fits, mod_dir, (mod_json or {}).get("name", ""))
 
     # Mission count
     expected_missions = None
