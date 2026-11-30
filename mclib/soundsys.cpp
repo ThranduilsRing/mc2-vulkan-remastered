@@ -1302,6 +1302,12 @@ void SoundSystem::pushVideoPCMSamples(const int16_t* samples, int frameCount)
     SDL_UnlockSpinlock(&g_va.lock);
 }
 
+void SoundSystem::pauseVideoPCMStream(bool paused) {
+    if (g_va.active) {
+        if (paused) MIX_PauseTrack(g_va.track); else MIX_ResumeTrack(g_va.track);
+    }
+}
+
 void SoundSystem::endVideoPCMStream()
 {
     if (!g_va.active) return;
