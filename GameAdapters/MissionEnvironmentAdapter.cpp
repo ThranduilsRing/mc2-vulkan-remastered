@@ -54,7 +54,8 @@ void publishFrameLightState(Camera& cam) {
     gos_SetTerrainDaylightLevel(resolved.daylightLevel);
     int S[3], A[3], F; float D[3];
     cam.getPropLightContract(S, A, F, D);
-    const float Sf[3] = {float(S[0]), float(S[1]), float(S[2])}, Af[3] = {float(A[0]), float(A[1]), float(A[2])};
-    gos_SetPropLightContract(Sf, Af, float(F), D);
+    float Sf[3], Af[3];
+    for (int c = 0; c < 3; ++c) { Sf[c] = static_cast<float>(S[c]); Af[c] = static_cast<float>(A[c]); }
+    gos_SetPropLightContract(Sf, Af, static_cast<float>(F), D);
 }
 } // namespace GameAdapters::Environment
