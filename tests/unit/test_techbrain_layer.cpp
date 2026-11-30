@@ -4,6 +4,23 @@
 #include "techbrain_layer.h"
 #include "player_unit_intent.h"
 
+TEST_CASE("player jumps: bounded forward and lateral approaches preserve elevation") {
+    const glm::vec3 start{10, 20, 30};
+    const auto distant = mc2::player::jumpApproaches(start, {1010, 20, 900}, 640);
+    CHECK(distant[0].x == doctest::Approx(522));
+    CHECK(distant[0].y == doctest::Approx(20));
+    CHECK(distant[1].y == doctest::Approx(532));
+    CHECK(distant[2].y == doctest::Approx(-492));
+    for (const auto& landing : distant) {
+        CHECK(glm::distance(start, landing) < 640);
+        CHECK(landing.z == start.z);
+    }
+    const auto near = mc2::player::jumpApproaches(start, {110, 20, 0}, 640);
+    CHECK(near[0].x == doctest::Approx(110));
+    const auto arrived = mc2::player::jumpApproaches(start, start, 640);
+    CHECK(arrived[0] == start);
+}
+
 TEST_CASE("player flag objectives: follow an available producer of the required value") {
     using namespace mc2::player;
     const std::vector<FlagProducer> producers{
