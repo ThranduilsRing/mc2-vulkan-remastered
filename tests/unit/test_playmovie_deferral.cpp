@@ -30,6 +30,8 @@ struct OpenProbe {
     int opensWithoutRender = 0;   // video_open reached by a thread that does not own Render (the real call would abort)
     void reset() { *this = OpenProbe{}; }
 } probe;
+std::string storedChat;
+std::string measuredChat;
 }
 
 // Seam: the decoder/device end. The real video_open calls gos_NewEmptyTexture, whose first line is
@@ -68,10 +70,15 @@ TeamPtr Team::home = nullptr;
 long MultiPlayer::colors[MAX_COLORS] = {};
 long ControlGui::hiResOffsetX = 0;
 long ControlGui::hiResOffsetY = 0;
+namespace mc2::textures { void commitTickTextures() {} }
+const char* __stdcall gos_GetResourceString(HSTRRES, DWORD) { return ""; }
+std::optional<std::size_t> gos_ResourceStringLength(HSTRRES, DWORD) { return 0; }
 gosEnum_KeyStatus gos_GetKeyStatus(gosEnum_KeyIndex) { return KEY_FREE; }
 std::string objectiveObservationQuote(std::string_view) { return {}; }
 CObjectives::Observation* objectiveObservation() { return nullptr; }
-void objectiveObservationSink(std::string_view, std::string_view, std::string_view, mc2::czstring) {}
+void objectiveObservationSink(std::string_view kind, std::string_view, std::string_view, mc2::czstring text) {
+    if (kind == "chat") storedChat = text;
+}
 void CObjectives::Observation::SinkResult(std::string_view, std::string_view, std::string_view, std::string_view, unsigned long long) {}
 const SmokeMode::State& SmokeMode::state() { static SmokeMode::State st{}; return st; }
 bool ControlGui::hudTabsGateOn() const { return false; }
@@ -93,7 +100,10 @@ int MissionInterfaceManager::getHotKey(int, gosEnum_KeyIndex&, bool&, bool&, boo
 int MissionInterfaceManager::togglePauseWithoutMenu() { return 0; }
 long SoundSystem::playDigitalSample(unsigned long, glm::vec3, bool) { return 0; }
 unsigned long aFont::height() const { return 0; }
-unsigned long aFont::height(const char*, int) const { return 0; }
+unsigned long aFont::height(const char* text, int) const {
+    if (std::strcmp(text, "A") != 0) measuredChat = text;
+    return 1;
+}
 unsigned long aFont::width(const char*) const { return 0; }
 float aObject::width() const { return 0; }
 float aObject::height() const { return 0; }
@@ -108,6 +118,18 @@ void aEdit::update() {}
 void aEdit::render() {}
 void aObject::move(float, float) {}
 void aText::render() {}
+
+TEST_CASE("ControlGui chat bounds long mission messages and player names") {
+    alignas(ControlGui) static unsigned char storage[sizeof(ControlGui)];
+    std::memset(storage, 0, sizeof storage);
+    auto* gui = reinterpret_cast<ControlGui*>(storage);
+    gui->setChatText(std::string(300, 'N').c_str(), std::string(1024, 'M').c_str(), 7, 9);
+    CHECK(storedChat == std::string(127, 'M'));
+    CHECK(measuredChat == storedChat);
+    gui->setChatText("Pilot", "Short message", 7, 9);
+    CHECK(storedChat == "Short message");
+    CHECK(measuredChat == storedChat);
+}
 
 TEST_CASE("VideoDecodeBudget bounds catch-up and demux work between UI updates") {
     const VideoDecodeBudget::Clock::time_point start{};
