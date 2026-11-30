@@ -151,7 +151,7 @@ public:
 				s_ecrFrame, active ? 1 : 0, (long)turn, drawOldWay ? 1 : 0);
 
 
-		gos_GetViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
+		GuiRuntime::EditorSceneViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
 		//--------------------------------------------------------
 		// S2.13-surgical: screenResolution + calculateProjectionConstants
 		// formerly set here. Hoisted to EditorInterface::update() BEFORE
