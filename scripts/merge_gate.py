@@ -267,29 +267,31 @@ DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full
 #: Anti-regrowth charter (speed-paredown-1, owner 11-29 "We do this every week"): every gate row names its wall cost (s, merge Q
 #: 11-29 or the last measured run) and the defect class it catches. A new row without an entry fails test_gate_row_charter: a
 #: row that cannot name a defect class it catches does not join the gate. Keys ending in "-" cover a row family.
+OWNER_CRITICAL = {"deploy", "tier1", "mission-load", "saveload-mc2_01"}
 ROW_CHARTER = {
     "deploy": (855, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
-    "contracts": (246, "static contracts: shader/layout ABI, gate registry, ratchets"),
-    "harnesses": (66, "C++ doctest + contract harness regressions"),
+    "contracts": (110, "static contracts: shader/layout ABI, gate registry, ratchets", "2026-11-30, 1130s pins"),
+    "harnesses": (50, "C++ doctest + contract harness regressions", "2026-11-30, 1130s stubs"),
     "editor": (200, "Mission Editor build/test break (non-blocking; promoted on editor paths)"),
     "pytest": (120, "tooling regressions in the scripts/tools suite"),
     "unit-msvc-build": (300, "MSVC-only unit build break"),
-    "tier1": (136, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters"),
+    "tier1": (150, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters", "2026-11-28, 1128g"),
     "tier1-full": (304, "runtime: five-map breadth (weekly)"),
     "mission-load": (160, "mission load crash/timeout on four canary maps"),
     "mission-load-13": (505, "mission load crash/timeout on the 13 slowest maps (nightly)"),
     "mission-load-all": (1200, "mission load crash on every map (nightly)"),
     "quiet": (90, "default-build log spam (weekly)"),
     "player-path": (180, "front-end walk: new campaign, logistics, load game (promoted on front-end paths)"),
-    "playpath": (438, "owner first-minutes hangs: present/occluded window, mod relaunch stalls, alt-tab, save/load (promote-1127c)"),
+    "playpath": (200, "front-end and mods_switch campaign routing", "2026-11-30, 1130t mods_switch"),
     "video-decode": (250, "video decode (weekly)"),
     "capture-": (70, "owner-sheet captures (nightly)"),
     "compare-": (30, "capture A/B drift (nightly)"),
     "determinism-": (91, "sim determinism drift (promoted on sim paths)"),
-    "saveload-": (64, "save/load round trip (caught 1122l ActiveMod/ModDeps; promoted on sim/save paths)"),
+    "saveload-": (85, "save/load round trip heap corruption", "2026-11-27, 1127e"),
     "mods": (876, "full mod battery (weekly)"),
     "mods-slim": (900, "one short load per mod (nightly, non-blocking)"),
 }
+ROW_CHARTER = {name: entry if len(entry) == 3 else (*entry, None) for name, entry in ROW_CHARTER.items()}
 
 
 #: Read-only game rows that may run on worker B's install clone (second GPU) beside the stock chain, like determinism:
@@ -298,7 +300,7 @@ CLONE_SAFE_ROWS = ("mission-load", "mission-load-13")
 
 
 def row_charter(name):
-    """(seconds, defect class) for a gate row, or None when the row never stated why it is in the gate."""
+    """(seconds, defect class, last real catch) for a gate row, or None when undeclared."""
     return ROW_CHARTER.get(name) or next((v for k, v in ROW_CHARTER.items() if k.endswith("-") and name.startswith(k)), None)
 
 
@@ -1643,8 +1645,8 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
     return data
 
 
-#: Owner 11-29: "Merges should not take more than an hour". The per-merge gate gets 30 min of it (wall, excluding host lease wait).
-GATE_BUDGET_SECONDS = 30 * 60
+#: Per-merge gate wall budget, excluding host lease wait (11-30 pare-down).
+GATE_BUDGET_SECONDS = 12 * 60
 #: Read by the orchestrator tick: an over-budget gate names its slowest rows here, so the next pare-down starts from data.
 GATE_OVERRUN_FILE = Path(os.environ.get("MC2_GATE_OVERRUN_FILE", "A:/Games/mc2-ops/gate-time-overrun.txt"))
 
