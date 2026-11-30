@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 #include "gos_static_prop_batcher_internal.h"
+#include "gos_render.h"
 #include "static_caster_set.h"
 #include "gos_static_prop_selflit.h"
 #include "gos_static_prop_depth_layers.h"
@@ -254,6 +255,7 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     // remain separate, while dense imported meshes keep GPU vertex-cache reuse.
     const bool laps = mc2_diag::tagRequested("LOAD_LAPS") || mc2::gate::get<"MC2_DEBUG_STATE_DUMP">();
     uint64_t blobKey;
+    graphics::pump_loading_events();   // one cook/read/append per type: keep the loading meter alive across ~1300 types
     {
         MC2_LOAD_SCOPE("cook.prop.key");
         blobKey = mc2_prop::cache::key(std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices),

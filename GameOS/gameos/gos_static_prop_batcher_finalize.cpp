@@ -9,6 +9,7 @@
 #include "vulkan_color_prop_island.h"   // mc2_static_prop_geometry_cpu
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
+#include "gos_render.h"
 #include "prop_array_buckets.h"
 #include "../../mclib/fast_hash.h"
 #include "cook_cache.h"
@@ -705,8 +706,11 @@ void GpuStaticPropBatcher::finalizeGeometry() {
 
     StaticPropFinalizeFrame f;
     finalizePrologue();
+    graphics::pump_loading_events();
     publishGeometry();
+    graphics::pump_loading_events();
     buildAuthoredMaterials();
+    graphics::pump_loading_events();
 
     //
     // Step 5.1 — §CRITICAL-C invariant (pure documentation):
@@ -732,7 +736,9 @@ void GpuStaticPropBatcher::finalizeGeometry() {
     if (prepareMaterialLayout(f)) return;
 
     if (buildTextureArrays(f)) return;
+    graphics::pump_loading_events();
     buildPerPacketDrawTables(f);
+    graphics::pump_loading_events();
 
     if (reportMaterialCache(f)) return;
 
