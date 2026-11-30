@@ -299,13 +299,40 @@ def sidecar_agrees(rgba, sidecar_bytes, floor):
     return p >= floor, p
 
 def convert_one(job):
-    """job: dict(kind, src (path | bytes), ext, dst, sidecar (bytes | None), srgb, marker_wanted). Returns a result dict or None (kept)."""
+    """job: dict(kind, src (path | bytes), ext, dst, sidecar (bytes | None), srgb, marker_wanted). Returns a result dict or None (kept).
+    With job['tex_cache'] the result is content-addressed (converter + options + source and sidecar bytes): an unchanged texture is
+    copied from the cache instead of re-converted, so one changed data file no longer re-converts all ~11k textures."""
     try:
+        if job.get('tex_cache'):
+            return _convert_cached(job)
         return _convert(job)
     except Unsupported as e:
         return {'skip': str(e)}
     except Exception as e:   # undecodable source (truncated file): stays as it is and the gate reports it
         return {'skip': f'{type(e).__name__}: {e}'}
+
+def _convert_cached(job):
+    h = hashlib.sha256(f"{job['conv_fp']}|{job['ext']}|{job.get('srgb', False)}|{job.get('legacy_alias')}|".encode())
+    h.update(Path(job['src']).read_bytes())
+    if job.get('sidecar_path'):
+        h.update(b'|sidecar|' + Path(job['sidecar_path']).read_bytes())
+    entry = Path(job['tex_cache']) / h.hexdigest()[:2] / h.hexdigest()
+    res_path, ktx_path = entry.with_suffix('.json'), entry.with_suffix('.ktx2')
+    if res_path.is_file() and ktx_path.is_file():
+        res = json.loads(res_path.read_text(encoding='utf-8'))
+        Path(job['dst']).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ktx_path, job['dst'])
+        if hashlib.sha256(Path(job['dst']).read_bytes()).hexdigest() == res.get('ktx2_sha256'):
+            return res
+    res = _convert(job)
+    entry.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ktx_path.with_suffix(f'.{os.getpid()}.tmp')
+    shutil.copyfile(job['dst'], tmp)
+    os.replace(tmp, ktx_path)
+    tmp = res_path.with_suffix(f'.{os.getpid()}.tmp')
+    tmp.write_text(json.dumps(res), encoding='utf-8')
+    os.replace(tmp, res_path)   # written last: a half-written entry is a miss
+    return res
 
 def _convert(job):
     res = {}
@@ -528,6 +555,10 @@ def build(root, out_root, jobs=4, srcindex=None, cache=None):
                     meta.append((name, pakrel, rel, key, 'indexed-source', found[0]))
                 else:
                     manifest['lossy_only'].append({'path': rel, 'format': f'ktx2 vk{fmt} {w}x{h}', 'reason': 'no lossless source found'})
+    if cache:
+        conv_fp = converter_fingerprint()
+        for job in work:
+            job.update(tex_cache=str(cache / 'tex'), conv_fp=conv_fp)
     with ProcessPoolExecutor(jobs) as ex:
         results = list(ex.map(convert_one, work, chunksize=8))
     done = {}
@@ -620,6 +651,10 @@ def build_stock(root, out_root, manifest, jobs, cache=None):
                 metas.append(i)
             else:
                 passthrough.append((i.filename, data, i.comment))
+    if cache:
+        conv_fp = converter_fingerprint()
+        for job in work:
+            job.update(tex_cache=str(cache / 'tex'), conv_fp=conv_fp)
     with ProcessPoolExecutor(jobs) as ex:
         results = list(ex.map(convert_one, work, chunksize=8))
     members = list(passthrough)
@@ -670,15 +705,29 @@ def zread(z, key):
                 return z.read(lower[target.lower()])
         raise
 
-def verify(root, out_root):
+def verify(root, out_root, jobs=1):
     """Round trip, from the SOURCE: every converted texture decodes (KTX2 Zstd -> RGBA8 mips) to exactly the source's pixels and mip chain,
-    and the legacy bytes the engine rebuilds decode to the same pixels."""
+    and the legacy bytes the engine rebuilds decode to the same pixels. Every texture is still checked; jobs only splits the list
+    across processes (a serial verify was ~200 s of every v0.4 deploy)."""
     root, out_root = Path(root), Path(out_root)
-    man = json.loads((out_root / 'pack-manifest.json').read_text())
-    bad = n = 0
+    items = sorted(json.loads((out_root / 'pack-manifest.json').read_text())['converted'].items())
+    jobs = max(1, min(int(jobs or 1), len(items) or 1))
+    if jobs == 1:
+        n, bad = _verify_chunk(root, out_root, items)
+    else:
+        with ProcessPoolExecutor(jobs) as ex:
+            parts = list(ex.map(_verify_chunk, [root] * jobs, [out_root] * jobs, [items[i::jobs] for i in range(jobs)]))
+        n, bad = sum(p[0] for p in parts), sorted(r for p in parts for r in p[1])
+    for rel in bad:
+        print('MISMATCH', rel)
+    print(f'verify: {n} textures, {len(bad)} mismatches')
+    return 1 if bad else 0
+
+def _verify_chunk(root, out_root, items):
+    bad, n = [], 0
     zips = {}
     stock = zipfile.ZipFile(root / 'paks' / 'stock.mc2pak') if (root / 'paks' / 'stock.mc2pak').is_file() else None
-    for rel, c in sorted(man['converted'].items()):
+    for rel, c in items:
         pakrel, key = c['ktx2'].split(':', 1)
         z = zips.get(pakrel) or zips.setdefault(pakrel, zipfile.ZipFile(out_root / pakrel))
         data = zread(z, key)
@@ -699,10 +748,9 @@ def verify(root, out_root):
             ok = ok and legacy_roundtrip(data, root / rel, ref_rgba)
         ok = ok and len(ref) == len(raws) and all(r.tobytes() == x for r, x in zip(ref, raws))
         if not ok:
-            print('MISMATCH', rel); bad += 1
+            bad.append(rel)
         n += 1
-    print(f'verify: {n} textures, {bad} mismatches')
-    return 1 if bad else 0
+    return n, bad
 
 def legacy_roundtrip(ktx2, source_path, ref_rgba):
     """Rebuild TGA bytes from the KTX2 the way mclib/ktx2_legacy.cpp does and decode them: same pixels and same header fields."""
