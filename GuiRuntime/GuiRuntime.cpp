@@ -419,7 +419,7 @@ static void BuildEditorDockspace() {
             "AI / Brain / Orders", "Asset Browser", "Objectives Overview", "Campaign Overview",
             "Telemetry", "Gameplay Debugger", "Playtest Results", "Undo History", "Command Palette",
             "Beauty Sidecar Preview", "Debug Overlays", "Task Monitor", "Foliage Detail",
-            "Renderer Features", "Mission Save Readiness", "Editor Style", "Editor Status",
+            "Renderer Features", "GPU Passes", "Frame Inspector", "Mission Save Readiness", "Editor Style", "Editor Status",
             "Graphics Options  [Ctrl+Shift+G]"})
         ImGui::DockBuilderDockWindow(name, right);
     ImGui::DockBuilderFinish(s_editorDockId);
