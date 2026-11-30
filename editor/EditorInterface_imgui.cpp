@@ -193,37 +193,16 @@ void EditorInterface::renderToolbarImGui()
 	// Apply the master scale before any window is drawn this frame.
 	io.FontGlobalScale = s_uiScale;
 
-	// --- Collapsible panels -------------------------------------------------------
-	// The full-window scene (RTT off, the exact-picking path) means the docked panel
-	// column OVERLAYS the map's right edge. Let the user collapse it to reveal the
-	// whole map. Toggle with backtick (`) or the always-visible button (top-right).
-	// The status HUD and the toggle button stay visible when collapsed.
-	// A -camera-pose capture frames the scene like a game bookmark, so it starts with the panels collapsed.
-	extern std::string g_cliCameraPose;
-	static bool s_panelsVisible = g_cliCameraPose.empty();
-	{
-		static bool s_togPrev = false;
-		const bool tog = (::GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;   // backtick `
-		if (tog && !s_togPrev && !io.WantTextInput)
-			s_panelsVisible = !s_panelsVisible;
-		s_togPrev = tog;
-	}
-
+	bool s_panelsVisible = GuiRuntime::EditorPanelsVisible();
+	if (ImGui::IsKeyPressed(ImGuiKey_GraveAccent) && !io.WantTextInput)
+		s_panelsVisible = !s_panelsVisible;
+	GuiRuntime::SetEditorPanelsVisible(s_panelsVisible);
+	if (!s_panelsVisible) return;
 	// Status HUD (top-left) — always visible, even when panels are collapsed.
 	{
-		ImGui::SetNextWindowPos( ImVec2( 8.f, 8.f ), ImGuiCond_Always );
-		ImGui::SetNextWindowBgAlpha( 0.35f );
 		extern const char* EditorStartupWarning();
 		extern void EditorClearStartupWarning();
-		const bool hudHasWarning = ( EditorStartupWarning() != nullptr );
-		ImGuiWindowFlags hudFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoNav |
-			ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize |
-			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
-		// Accept input only while the dismissable warning banner is showing (its "x"
-		// button must be clickable); otherwise the HUD is a passthrough overlay.
-		if ( !hudHasWarning )
-			hudFlags |= ImGuiWindowFlags_NoInputs;
-		if ( ImGui::Begin( "##statushud", nullptr, hudFlags ) )
+		if ( ImGui::Begin("Editor Status") )
 		{
 			const char* mod = ModPicker::ActiveMod();
 			ImGui::Text( "Mod: %s", ( mod && mod[0] ) ? mod : "None (stock)" );
@@ -257,23 +236,6 @@ void EditorInterface::renderToolbarImGui()
 		ImGui::End();
 	}
 
-	// Always-visible collapse toggle (top-right overlay; never docked).
-	{
-		ImGui::SetNextWindowPos( ImVec2( io.DisplaySize.x - 160.f * s_uiScale, 8.f ), ImGuiCond_Always );
-		ImGui::SetNextWindowBgAlpha( 0.35f );
-		ImGuiWindowFlags tf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
-			ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-		if ( ImGui::Begin( "##panelToggle", nullptr, tf ) )
-		{
-			if ( ImGui::Button( s_panelsVisible ? "Hide Panels (`)" : "Show Panels (`)" ) )
-				s_panelsVisible = !s_panelsVisible;
-		}
-		ImGui::End();
-	}
-
-	if ( !s_panelsVisible )
-		return;   // collapsed: skip the Tools window + all docked panels (HUD + toggle stay)
 
 	const float toolbarW = 195.0f * s_uiScale;
 	// SetNextWindowPos pulls a window OUT of the DockBuilder assignment (floats it), so
@@ -649,7 +611,7 @@ void EditorInterface::renderObjectCompanionPanel()
 	// the editor, and ignored DPI. ImGuiCond_Always on the position keeps it reliably
 	// on the left each time it pops (it is a transient per-brush context palette).
 	const float w = 240.0f * s_uiScale;
-	ImGui::SetNextWindowPos(ImVec2(16.0f * s_uiScale, 360.0f * s_uiScale), ImGuiCond_Always);
+
 	ImGui::SetNextWindowSize(ImVec2(w, 0.f), ImGuiCond_Once);
 	ImGui::Begin("Objects", nullptr, ImGuiWindowFlags_NoScrollbar);
 
@@ -849,16 +811,7 @@ void EditorInterface::renderObjectInfoPanel()
 	// The panel reads as a docked left column. A true dock would shift the
 	// scene origin and break object picking, so this overlay covers only the
 	// left strip. Fixed position and size ignore stale imgui.ini placement.
-	ImGuiIO& objIo = ImGui::GetIO();
-	const float w    = 270.0f * s_uiScale;
-	const float topY = 26.0f * s_uiScale;   // clear the main menu bar
-	ImGui::SetNextWindowPos(ImVec2(0.0f, topY), ImGuiCond_Always);
-	ImGui::SetNextWindowSize(ImVec2(w, objIo.DisplaySize.y - topY), ImGuiCond_Always);
-	ImGui::SetNextWindowBgAlpha(0.92f);
-	ImGui::Begin("Object", nullptr,
-		ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-		ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-		ImGuiWindowFlags_NoFocusOnAppearing);
+	ImGui::Begin("Object");
 
 	EditorObjectMgr* mgr = EditorObjectMgr::instance();
 	int sel = mgr ? mgr->getSelectionCount() : 0;

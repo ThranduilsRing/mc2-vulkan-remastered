@@ -970,7 +970,8 @@ void EditorInterface::update()
 		GetCursorPos( &pt );
 		ScreenToClient( &pt );
 		
-		curBrush->update( pt.x, pt.y );
+		int updateX=(int)pt.x, updateY=(int)pt.y;
+		if (GuiRuntime::EditorScenePoint(updateX,updateY)) curBrush->update(updateX,updateY);
 	}
 }
 
@@ -1065,6 +1066,7 @@ void EditorInterface::render()
 		// coords. Offset a copy; the edge-scroll logic below stays in full-window
 		// space (it compares against Width()).
 		int brushX = (int)pt.x, brushY = (int)pt.y;
+		GuiRuntime::EditorScenePoint(brushX,brushY);
 		curBrush->render( brushX, brushY );
 		renderTerrainSelection();
 

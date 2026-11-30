@@ -256,17 +256,6 @@ void GuiRuntime::Init() {
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     }
 
-    // Auto-dock: make the CODE-defined layout authoritative. With a saved imgui.ini,
-    // a window's stale per-window float state (Pos + DockId=0) can survive the
-    // DockBuilder rebuild and keep that panel floating (the "Tools floats" symptom).
-    // Disabling ini persistence under autodock means every launch starts from the
-    // clean built layout with ALL panels docked. (MC2_EDITOR_AUTODOCK=0 keeps the
-    // saved layout.) In-session re-docks still work; they just don't persist.
-    if (s_editorMode) {
-        if (mc2::gate::get<"MC2_EDITOR_AUTODOCK">())
-            io.IniFilename = nullptr;
-    }
-
     loadUiFonts(io);
     ImGui::StyleColorsDark();
     s_unscaledStyle = ImGui::GetStyle();
@@ -318,94 +307,58 @@ void GuiRuntime::Shutdown() {
 }
 
 // --- Dockspace -------------------------------------------------------------------
-bool GuiRuntime::AutoDockActive() {
-    if (!s_editorMode) return false;   // GAME: nothing auto-docks
-    static int s = -1;
-    if (s < 0) {
-        s = mc2::gate::get<"MC2_EDITOR_AUTODOCK">() ? 1 : 0;
-    }
-    return s != 0;
+namespace {
+bool s_editorPanelsVisible = true;
+ImGuiID s_editorDockId = 0;
 }
-
-
-
-
-
-
-
-static bool dockEnabled() {
-    if (!s_editorMode) return false;   // GAME: no editor dockspace -> windows float
+bool GuiRuntime::AutoDockActive() { return s_editorMode; }
+bool GuiRuntime::EditorPanelsVisible() { return s_editorPanelsVisible; }
+void GuiRuntime::SetEditorPanelsVisible(bool visible) { s_editorPanelsVisible = visible; }
+bool GuiRuntime::EditorSceneRect(int& x, int& y, int& w, int& h) {
+    if (!s_editorMode || !s_editorPanelsVisible || !s_editorDockId) return false;
+    const auto* node = ImGui::DockBuilderGetCentralNode(s_editorDockId);
+    if (!node) return false;
+    const auto* vp = ImGui::GetMainViewport();
+    x = static_cast<int>(node->Pos.x - vp->Pos.x);
+    y = static_cast<int>(node->Pos.y - vp->Pos.y);
+    w = std::max(1, static_cast<int>(node->Size.x));
+    h = std::max(1, static_cast<int>(node->Size.y));
     return true;
 }
-
-// Panels overlay the full native scene; the central node passes input through.
+bool GuiRuntime::EditorScenePoint(int& x, int& y) {
+    int ox=0, oy=0, w=0, h=0;
+    if (!EditorSceneRect(ox,oy,w,h)) return true;
+    x -= ox; y -= oy;
+    return x >= 0 && y >= 0 && x < w && y < h;
+}
 static void BuildEditorDockspace() {
-    if (!dockEnabled()) return;
-
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGuiID dockId = ImGui::DockSpaceOverViewport(0, vp, ImGuiDockNodeFlags_PassthruCentralNode);
-
-    // Auto-dock: every launch, force ALL editor panels into a FIXED-width right column
-    // so nothing floats. The column width equals the scene's reserved panel strip
-    // (full window - fixed scene width) so the panels sit exactly beside the map, not
-    // over it. Re-docks on every process start (the user wants a clean docked layout,
-    // not scattered floaters); in-session re-docks still work until next launch.
-    // MC2_EDITOR_AUTODOCK=0 disables (saved imgui.ini layout wins).
-    static int s_autodock = -1;
-    if (s_autodock < 0) {
-        s_autodock = mc2::gate::get<"MC2_EDITOR_AUTODOCK">() ? 1 : 0;
-    }
-    static bool s_built = false;
-    static int  s_focusToolsFrames = 0;  // >0: re-issue SetWindowFocus("Tools") after autodock build
-    if (!s_built) {
-        s_built = true;
-        if (s_autodock) {
-            // Right-column width = the reserved panel strip (vpW - fixed scene width).
-            // Falls back to 0.26 of the window until the fixed rect is known (frame 1).
-            float vpW = vp->Size.x > 1.0f ? vp->Size.x : 1.0f;
-            float panelPx = vpW * 0.26f;
-            panelPx = std::max(panelPx, 64.0f);
-            panelPx = std::min(panelPx, vpW - 256.0f);
-            float ratio = panelPx / vpW;
-
-            ImGui::DockBuilderRemoveNode(dockId);
-            ImGui::DockBuilderAddNode(dockId, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
-            ImGui::DockBuilderSetNodeSize(dockId, vp->Size);
-            ImGuiID rightId = 0, centerId = 0;
-            ImGui::DockBuilderSplitNode(dockId, ImGuiDir_Right, ratio, &rightId, &centerId);
-            // EXACT ImGui::Begin titles (grep-verified). The HUD overlay (##statushud)
-            // and the tiny "MC2 Editor" status line are intentionally left as overlays.
-            static const char* kPanels[] = {
-                "Tools", "Mission Tools", "Place Tool", "Map Generator", "Objects",
-                "Object Inspector", "Inspector", "AI / Brain / Orders",
-                "Scene Outliner", "Asset Browser",
-                "Debug Overlays", "Task Monitor", "Foliage Detail", "Renderer Features",
-                "Mission Save Readiness", "Graphics Options  [Ctrl+Shift+G]"
-            };
-            for (auto & kPanel : kPanels)
-                ImGui::DockBuilderDockWindow(kPanel, rightId);
-            ImGui::DockBuilderFinish(dockId);
-
-            // All panels share the right-column node, so they render as a tab strip.
-            // ImGui's default selected-tab heuristic lands on "Debug Overlays", which
-            // confuses users who expect to land on the editing Tools. Force "Tools" to
-            // be the active tab on launch (only under autodock so a saved imgui.ini
-            // layout with AUTODOCK=0 still wins).
-            s_focusToolsFrames = 3;  // reinforce a few frames; panels Begin() after us
-        }
-    }
-
-    // Apply the deferred "select Tools tab" request. SetWindowFocus(name) is a request
-    // resolved when "Tools" next Begin()s (later this frame), so a single call on the
-    // build frame can be lost to a panel grabbing focus during its own submission.
-    // Re-issue for a few frames after the dock is built, then stop touching focus so
-    // the user's tab selection sticks.
-    if (s_focusToolsFrames > 0) {
-        ImGui::SetWindowFocus("Tools");
-        --s_focusToolsFrames;
-    }
-
-
+    if (!s_editorMode) return;
+    const auto* vp = ImGui::GetMainViewport();
+    s_editorDockId = ImGui::GetID("MC2EditorDock");
+    const bool build = !ImGui::DockBuilderGetNode(s_editorDockId);
+    ImGui::DockSpaceOverViewport(s_editorDockId, vp,
+        ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode |
+        (s_editorPanelsVisible ? 0 : ImGuiDockNodeFlags_KeepAliveOnly));
+    if (!build) return;
+    ImGui::DockBuilderRemoveNode(s_editorDockId);
+    ImGui::DockBuilderAddNode(s_editorDockId, ImGuiDockNodeFlags_DockSpace |
+        ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode);
+    ImGui::DockBuilderSetNodeSize(s_editorDockId, vp->Size);
+    ImGuiID center=s_editorDockId, left=0, right=0, lower=0;
+    ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.19f, &left, &center);
+    ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.27f, &right, &center);
+    ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.38f, &lower, &left);
+    for (const char* name : {"Object", "Inspector", "Object Inspector"})
+        ImGui::DockBuilderDockWindow(name, left);
+    ImGui::DockBuilderDockWindow("Scene Outliner", lower);
+    for (const char* name : {"Tools", "Mission Tools", "Place Tool", "Map Generator", "Objects",
+            "AI / Brain / Orders", "Asset Browser", "Objectives Overview", "Campaign Overview",
+            "Telemetry", "Gameplay Debugger", "Playtest Results", "Undo History", "Command Palette",
+            "Beauty Sidecar Preview", "Debug Overlays", "Task Monitor", "Foliage Detail",
+            "Renderer Features", "Mission Save Readiness", "Editor Style", "Editor Status",
+            "Graphics Options  [Ctrl+Shift+G]"})
+        ImGui::DockBuilderDockWindow(name, right);
+    ImGui::DockBuilderFinish(s_editorDockId);
 }
 
 void GuiRuntime::NewFrame() {
