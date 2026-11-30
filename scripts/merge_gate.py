@@ -761,7 +761,7 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         # Real video decode and the real front end; every other smoke boots --mission under SmokeMode and skips both.
         ("player-path", [py, "scripts/run_player_path.py", "--install", install, "--fresh-options", "--out", str(proof / "player-path")], {}),
         # The owner's first minutes, every merge (1127c passed the gate and still hung): cold start -> game rules/mods ACCEPT (relaunch) ->
-        # campaign -> purchase screen -> mech bay -> mission with the owner's mods -> alt-tab x3 -> save/load -> quit. Needs the owner's mod set in
+        # campaign mission 1 (quickstart, the stock lance) with the owner's mods -> alt-tab x3 -> save/load -> quit. Needs the owner's mod set in
         # the gate install (docs/merge-queue-v2.md); FAILS on a MAIN_STALL, an unclean exit, a crash bundle, a blank screen or a frame over 250 ms.
         ("playpath", [py, "scripts/run_player_path.py", "--install", install, "--scenario-dir", "tests/player_path_mods", "--scenario", "playpath", "--fresh-options",
                       "--env", "MC2_LAUNCHER_ENV_JSON=1", "--out", str(proof / "playpath")], {}),

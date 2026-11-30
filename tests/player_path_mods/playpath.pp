@@ -1,5 +1,5 @@
 # playpath (merge gate stage): the owner's first minutes with the owner's mod set. Cold start -> New Campaign -> Game Rules + MODS panel:
-# toggle one add-on, LAUNCH (the add-on mounts in this session, no relaunch) -> skip the cinema -> mission selection -> briefing -> mech bay -> purchase screen (buy 2) -> add mech -> pilots -> launch -> play -> 3 alt-tab
+# toggle one add-on, LAUNCH (the add-on mounts in this session, no relaunch) -> skip the cinema -> mission 1 (quickstart, the stock lance) -> play -> 3 alt-tab
 # cycles by window message -> quick save / quick load -> close the window. FAILS on MAIN_STALL, a missing EXIT_REASON, a crash bundle, a
 # frame over 250 ms after load, a blank screen, an unresponsive window, a game that will not exit. Run with --env MC2_LAUNCHER_ENV_JSON=1.
 # Coordinates are 800x600 canvas pixels (window 854x480). Not walked: mech walking orders.
@@ -9,10 +9,6 @@
 #! expect mod layers switched in session
 #! expect \[SAVELOAD\] op=load
 #! nonblank rules
-#! nonblank mission_select
-#! nonblank purchase
-#! nonblank bay
-#! nonblank pilots
 #! nonblank play0
 #! nonblank after_focus
 #! nonblank after_load
@@ -41,40 +37,7 @@ click 400 509
 await mod layers switched in session 120
 wait 300
 key SPACE
-wait 400
-shot {out}/mission_select.tga
-wait 10
-click 722 565
-wait 300
-click 722 565
-wait 300
-click 665 479
-wait 150
-shot {out}/purchase.tga
-wait 10
-key F8
-wait 60
-key F8
-wait 60
-click 730 565
-wait 150
-click 662 111
-wait 40
-click 433 78
-wait 60
-shot {out}/bay.tga
-wait 10
-click 722 565
-wait 200
-click 198 141
-wait 40
-click 596 259
-wait 40
-click 449 88
-wait 40
-shot {out}/pilots.tga
-wait 10
-click 722 565
+# Stock mission 1 quickstarts with its own lance (PlayLogistics=0): no logistics screens until mission 2.
 await \[FIRST60 v1\] 150
 wait 700
 shot {out}/play0.tga
