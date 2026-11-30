@@ -2121,8 +2121,11 @@ def ensure_engine_normal_cooks(target_dir, cooker=subprocess.run):
 
 def verify_engine_normals_present(target_dir):
     """A code-only deploy skips the cook; the target must still hold all six normals and a current cook stamp (asset_parity does not check them)."""
+    from asset_parity import packed_superseded
+    packed = packed_superseded(target_dir)  # the reuse receipt already validates the containing packs
     tex = os.path.join(target_dir, "data", "textures")
-    problems = [f"mat{i}_normal.ktx2 missing" for i in range(6) if not os.path.isfile(os.path.join(tex, f"mat{i}_normal.ktx2"))]
+    problems = [f"mat{i}_normal.ktx2 missing" for i in range(6)
+                if not os.path.isfile(os.path.join(tex, f"mat{i}_normal.ktx2")) and f"data/textures/mat{i}_normal.ktx2" not in packed]
     try:
         with open(os.path.join(tex, "engine_normals.cookver"), encoding="utf-8") as f:
             found = f.read().strip()

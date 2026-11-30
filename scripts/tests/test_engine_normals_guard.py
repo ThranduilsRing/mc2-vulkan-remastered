@@ -1,5 +1,6 @@
 """A code-only deploy still verifies the deploy-owned engine normals (asset_parity no longer does)."""
 import sys
+import json
 from pathlib import Path
 
 import pytest
@@ -34,3 +35,18 @@ def test_stale_cookver_fails(tmp_path, capsys):
     with pytest.raises(SystemExit):
         dp.verify_engine_normals_present(str(install))
     assert "engine_normals.cookver" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_packed_normals_are_present_but_missing_members_still_fail(tmp_path, missing):
+    install = make_install(tmp_path)
+    packed = [f"data/textures/mat{i}_normal.ktx2" for i in range(6)]
+    for rel in packed:
+        (install / rel).unlink()
+    (install / "paks").mkdir()
+    (install / "paks/pack-manifest.json").write_text(json.dumps({"remove": packed[1:] if missing else packed}))
+    if missing:
+        with pytest.raises(SystemExit):
+            dp.verify_engine_normals_present(str(install))
+    else:
+        dp.verify_engine_normals_present(str(install))
