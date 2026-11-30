@@ -6,6 +6,7 @@
 #include "sim_overlap.h"
 
 #include "../RenderCore/ImpactDecals.h"
+#include "../RenderCore/water_reactive.h"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
 #include "bldng.h"
@@ -272,7 +273,10 @@ void extract() {
             e.anchorId = 0;
             bool water = false;
             e.material = terrainMaterial(e.pos, water);
-            if (water) return;
+            if (water) {   // glsl-studies 01 splash crown on the water material (stamp type 2)
+                mc2::waterreactive::buffer().submitImpact(scenarioTime, e.pos[0], e.pos[1], 6.0f + 2.0f * e.magnitude);
+                return;
+            }
         }
         const impact::AnchorPose pose = resolveAnchor(e.anchorKind, e.anchorId);
         if (!pose.valid) return;
