@@ -630,11 +630,6 @@ void LogisticsSaveDialog::beginCampaign()
 }
 
 
-namespace {
-// A group header row's hidden text. Every campaign key carries "::" (isCrossModKey), so this prefix never collides.
-constexpr std::string_view kGroupRow = "group:";
-}
-
 void LogisticsSaveDialog::rebuildCampaignList()
 {
     gameListBox.removeAllItems(true);
@@ -647,23 +642,9 @@ void LogisticsSaveDialog::rebuildCampaignList()
         item->setColor(edits[0].getColor());
         gameListBox.AddItem(item.release());
     };
-    // Standalone campaigns, then one header per family whose campaigns it shows while open (the mech bay list's
+    // Stock and standalone campaigns, then one header per family whose campaigns it shows while open (the mech bay list's
     // source headers, MechPurchaseScreen::renderPurchaseGroups), all rows in the list's own font and colour.
-    add(std::string(PlayerFrontEnd::kStockNoModKey), "[Stock] Carver V");
-    add("::tutorial", "[Stock] Training Sims");
-    for (const auto& entry : campaignEntries)
-        if (entry.group.empty()) add(entry.key, entry.text);
-    std::vector<std::string> groups;
-    for (const auto& entry : campaignEntries)
-        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
-    for (const auto& group : groups) {
-        const auto isOpen = [&] { return std::find(openCampaignGroups.begin(), openCampaignGroups.end(), group) != openCampaignGroups.end(); };
-        const long count = std::count_if(campaignEntries.begin(), campaignEntries.end(), [&](const auto& entry) { return entry.group == group; });
-        add(std::string(kGroupRow) + group, (isOpen() ? "- " : "+ ") + group + " (" + std::to_string(count) + ")");
-        if (!isOpen()) continue;
-        for (const auto& entry : campaignEntries)
-            if (entry.group == group) add(entry.key, "    " + entry.text);
-    }
+    for (const auto& row : PlayerFrontEnd::campaignListRows(campaignEntries, openCampaignGroups)) add(row.key, row.text);
     // Keep the selected campaign; a row whose group just closed falls back to the first row.
     long select = 0;
     for (long i = 0; i < gameListBox.GetItemCount(); i++)
@@ -683,8 +664,8 @@ bool LogisticsSaveDialog::toggleClickedGroup( long row )
 	if ( row < 0 || row >= gameListBox.GetItemCount() )
 		return false;
 	const std::string_view key = static_cast<aLocalizedListItem*>( gameListBox.GetItem( row ) )->getHiddenText();
-    if (!key.starts_with(kGroupRow)) return false;
-    const std::string group(key.substr(kGroupRow.size()));
+    if (!key.starts_with(PlayerFrontEnd::kGroupRow)) return false;
+    const std::string group(key.substr(PlayerFrontEnd::kGroupRow.size()));
     if (std::erase(openCampaignGroups, group) == 0) openCampaignGroups.push_back(group);
     rebuildCampaignList();
     return true;
