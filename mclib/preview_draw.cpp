@@ -147,7 +147,7 @@ static bool spotlightDrawn(bool lightsOut, BYTE alphaValue)
 
 void TG_Shape::ReserveCpuDraw (BYTE alphaValue, bool hud, bool clamped, bool spotlightsOnly)
 {
-	if ((hud && !S_stricmp(myType->getNodeId(), "compassplane")) || !renderTGLShapes || !numVertices || !eye || (spotlightsOnly && !isSpotlight))
+	if (hud || !renderTGLShapes || !numVertices || !eye || (spotlightsOnly && !isSpotlight))
 		return;
 	if (isSpotlight && !spotlightDrawn(lightsOut, alphaValue))
 		return;
@@ -155,7 +155,7 @@ void TG_Shape::ReserveCpuDraw (BYTE alphaValue, bool hud, bool clamped, bool spo
 	const TG_TinyTexture* textures = materialTextures();
 	if (!textures && !isWindow && !isSpotlight)
 		return;
-	const DWORD addFlags = cpuDrawFlags(theShape->alphaTestOn, false, clamped);
+	const DWORD addFlags = cpuDrawFlags(theShape->alphaTestOn, hud, clamped);
 	for (DWORD j = 0; j < numTriangles; j++)
 	{
 		if (!isSpotlight && textures && theShape->listOfTypeTriangles[j].localTextureHandle >= theShape->numTextures)
@@ -357,7 +357,7 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 		gos_SetRenderState(gos_State_Filter, theShape->filterOn ? gos_FilterBiLinear : gos_FilterNone);
 		gos_SetRenderState(gos_State_ZWrite, 1);
 	}
-	const DWORD addFlags = cpuDrawFlags(theShape->alphaTestOn, compass, clamped);
+	const DWORD addFlags = cpuDrawFlags(theShape->alphaTestOn, hud, clamped);
 	const float forcedZ = (forceZ >= 0.0f && forceZ < 1.0f) ? mc2_tgl::forceZClipDepth(forceZ) : -1.0f;
 
 	const glm::vec3 camPosition = view.cameraValid ? mc2::math::getTranslation(view.cameraOrigin) : glm::vec3(0.0f);
@@ -415,10 +415,10 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 				projectClip(farClipped[k], out[1]);
 				projectClip(farClipped[k + 1], out[2]);
 				if (compass) for (auto& v : out) v.frgb = 0x434f4d50;
-				if (!hud && forcedZ >= 0.0f)
+				if (!compass && forcedZ >= 0.0f)
 					out[0].z = out[1].z = out[2].z = forcedZ;
-				if (compass) {
-					// Only the compass composites as HUD; world markers retain scene depth.
+				if (hud) {
+					// World-projected HUD shapes composite after grass, water and scene effects.
 					const bool exempt = gos_GetHudScaleExempt();
 					gos_SetHudScaleExempt(true);
 					gos_SetRenderState(gos_State_IsHUD, 1);
