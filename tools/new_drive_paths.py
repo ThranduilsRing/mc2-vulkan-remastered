@@ -140,7 +140,7 @@ def check_ratchet(root: Path, baseline: Path = BASELINE) -> list[str]:
 
 def write_baseline(root: Path, baseline: Path = BASELINE) -> int:
     counts = {path: len(sites) for path, sites in sorted(ratchet_sites(root).items())}
-    baseline.write_text(json.dumps(counts, indent=1) + "\n", encoding="utf-8")
+    baseline.write_text(json.dumps(counts, indent=1) + "\n", encoding="utf-8", newline="\n")
     return len(counts)
 
 
