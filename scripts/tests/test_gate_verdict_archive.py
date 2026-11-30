@@ -1,6 +1,7 @@
 import json
 import os
 import sys
+import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -19,3 +20,13 @@ def test_resume_archives_each_prior_verdict(tmp_path):
 def test_gate_deploy_step_is_full_verify():
     text = open(os.path.join(ROOT, "scripts", "merge_gate.py"), encoding="utf-8").read()
     assert '"--require-clean", "--full-verify"]' in text
+
+
+def test_third_window_launch_refused_but_row_rerun_allowed(tmp_path):
+    for run in range(2):
+        (tmp_path / "gate-verdict.json").write_text(json.dumps({"branch": "lane"}))
+        if not run:
+            merge_gate.archive_prior_verdict(tmp_path, "lane")
+    with pytest.raises(ValueError, match="max 2 launches"):
+        merge_gate.archive_prior_verdict(tmp_path, "lane")
+    assert merge_gate.archive_prior_verdict(tmp_path, "lane", stages=True)

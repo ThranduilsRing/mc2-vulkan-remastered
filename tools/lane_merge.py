@@ -1496,6 +1496,16 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     steps += [("stock_mission_data", py + [os.path.join(root, "scripts", "check-stock-mission-data.py"), "--no-data", "--quiet"])]
     # The gate's path-scoped contracts own these rows; pre-gate checks only deploy inputs.
     steps = [(label, cmd) for label, cmd in steps if label not in PRE_GATE_CONTRACT_ROWS]
+    board = Path(root, "scripts/check-contracts.sh")
+    if board.is_file():
+        import contracts_cache as cc
+        import merge_gate
+        base = git_out(root, "rev-parse", "claude/play-1113").strip()
+        paths = lines(git_out(root, "diff", "--name-only", base, "HEAD"))
+        rows = cc.affected_rows(root, paths) & set(re.findall(r'^run_check(?:_tri)?\s+"([^"]+)"', board.read_text(encoding="utf-8"), re.M))
+        steps += [("harnesses", py + [os.path.join(root, "tools/build_contract_harnesses.py"), "--compile-cache", "--run", "--unit"])]
+        if rows:
+            steps += [("contracts", [merge_gate.git_bash(), "scripts/check-contracts.sh", "--rows", "|".join(sorted(rows))])]
     exe = exe or os.path.join(root, "build64-ninja", "mc2.exe")
     if os.path.isfile(exe) and exe_matches_head(root, os.path.relpath(os.path.dirname(exe), root)) is False:
         print("pre-gate: exe-fingerprint: FAIL\nthe built exe embeds a different sha than HEAD; rebuild (scripts/ninja_build.py) before the gate", flush=True)

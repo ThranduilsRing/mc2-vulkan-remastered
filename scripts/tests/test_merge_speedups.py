@@ -568,7 +568,7 @@ def test_window_never_publishes_to_v04(monkeypatch, tmp_path, failure):
     monkeypatch.setattr(gate, "execute_parallel", lambda steps, *a, **k: checked.extend(steps) or int(failure))
     monkeypatch.setattr(gate, "execute", lambda steps, *a, **k: published.extend(steps) or 0)
     assert gate.execute_window(gate.plan(6), "head", keep_going=True) == int(failure)
-    assert [n for n, _, _ in published] == ['harnesses'] and staged == [tmp_path]
+    assert [n for n, _, _ in published] == ['contracts', 'harnesses'] and staged == [tmp_path]
     before = next(c for n, c, _ in checked if n == "capture-before")
     assert str(tmp_path).replace("\\", "/") in " ".join(before).replace("\\", "/")
     assert next(c for n, c, _ in checked if n == "deploy")[-2:] == [str(tmp_path), "--allow-new-target"]
