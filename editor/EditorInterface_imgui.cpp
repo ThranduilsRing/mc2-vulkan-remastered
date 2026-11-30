@@ -273,7 +273,7 @@ void EditorInterface::renderToolbarImGui()
 		ImGui::TextDisabled("Project: %s", EditorModProject::Id());
 	ImGui::Separator();
 
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.30f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 	if (ImGui::Button("Generate Map", ImVec2(-1.f, 0.f)))
 		MapGeneratorDialog::Open();
 	ImGui::PopStyleColor();
@@ -390,7 +390,7 @@ void EditorInterface::renderToolbarImGui()
 		for (int i = 0; i < nModes; ++i)
 		{
 			const bool on = (s_toolMode == modes[i].mode);
-			if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+			if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(modes[i].label, ImVec2(colW, 0.f)))
 			{
 				s_toolMode = modes[i].mode;
@@ -432,7 +432,7 @@ void EditorInterface::renderToolbarImGui()
 			const bool running = EditorPlaytest::IsRunning();
 			if (running)
 			{
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.25f, 0.25f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 				if (ImGui::Button("Stop Playtest", ImVec2(-1.f, 0.f)))
 					EditorPlaytest::Stop();
 				ImGui::PopStyleColor();
@@ -441,7 +441,7 @@ void EditorInterface::renderToolbarImGui()
 			{
 				const bool can = EditorPlaytest::CanPlaytest();
 				if (!can) ImGui::BeginDisabled();
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.30f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 				if (ImGui::Button("Playtest", ImVec2(-1.f, 0.f)))
 					EditorPlaytest::Start();
 				ImGui::PopStyleColor();
@@ -458,7 +458,7 @@ void EditorInterface::renderToolbarImGui()
 	{
 		const bool active = (currentBrushMenuID == tools[i].cmdId);
 		if (active)
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 		if (ImGui::Button(tools[i].label, ImVec2(-1.f, 0.f)))
 			handleNewMenuMessage(tools[i].cmdId);  // direct call (reliable; these are brush switches, no dialogs)
 		if (active)
@@ -475,7 +475,7 @@ void EditorInterface::renderToolbarImGui()
 		{
 			const bool sactive = hb && (int)hb->getMode() == sm[i].mode;
 			if (sactive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.20f, 0.70f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(sm[i].label, ImVec2(-1.f, 0.f)))
 				setSculptBrush(sm[i].mode);
 			if (sactive)
@@ -497,7 +497,7 @@ void EditorInterface::renderToolbarImGui()
 		{
 			const bool sactive = st && (int)st->getType() == sd[i].type;
 			if (sactive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.70f, 0.85f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(sd[i].label, ImVec2(-1.f, 0.f)))
 				setStampBrush(sd[i].type);
 			if (sactive)
@@ -528,7 +528,7 @@ void EditorInterface::renderToolbarImGui()
 			// last material we installed (TerrainBrush exposes no type getter).
 			const bool pactive = tb && (m_paintMaterialType == pm[i].type);
 			if (pactive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.55f, 0.20f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(pm[i].label, ImVec2(-1.f, 0.f)))
 				setPaintMaterialBrush(pm[i].type);
 			if (pactive)
@@ -656,7 +656,7 @@ void EditorInterface::renderObjectCompanionPanel()
 		{
 			const bool active = (i == activeIdx);
 			if (active)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			ImGui::PushID(i);
 			if (ImGui::Button(names[i] ? names[i] : "?", ImVec2(-1.f, 0.f)))
 			{
@@ -732,7 +732,7 @@ void EditorInterface::renderObjectCompanionPanel()
 							}
 							const bool isActive = (g == group && i == activeIdx);
 							if (isActive)
-								ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+								ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 							ImGui::PushID(ecoID++);
 							if (ImGui::Button(pMgr->getBuildingName(g, i), ImVec2(-1.f, 0.f)))
 							{
@@ -797,21 +797,9 @@ void EditorInterface::renderObjectCompanionPanel()
 }
 
 // ---------------------------------------------------------------------------
-// Object info panel (left-pinned overlay): shows the FIRST selected object's
-// identity/position and the common manipulation actions (locate, rotate,
-// inspector, delete). Overlay (NOT a dockspace split) on purpose -- a left dock
-// would shift the scene viewport origin and break mouse picking; an overlay
-// window floats over the viewport without reflowing it. Selection retrieval
-// mirrors InspectorPanel's null-safe path (EditorObjectMgr::instance() +
-// getSelectedObjectList()); every deref is guarded since the editor god-class
-// crashes easily on a half-built selection.
-// ---------------------------------------------------------------------------
+// Current selection and manipulation actions live in the left dock.
 void EditorInterface::renderObjectInfoPanel()
 {
-	// Left "current object" DOCK COLUMN. Pinned flush-left, full viewport height so
-	// The panel reads as a docked left column. A true dock would shift the
-	// scene origin and break object picking, so this overlay covers only the
-	// left strip. Fixed position and size ignore stale imgui.ini placement.
 	ImGui::Begin("Object");
 
 	EditorObjectMgr* mgr = EditorObjectMgr::instance();
@@ -871,7 +859,7 @@ void EditorInterface::renderObjectInfoPanel()
 	if (ImGui::Button("Open Inspector (full detail)", ImVec2(-1.f, 0.f)))
 		InspectorPanel::Open();
 
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.25f, 0.25f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 	if (ImGui::Button("Delete", ImVec2(-1.f, 0.f)))
 		mgr->deleteSelectedObjects();
 	ImGui::PopStyleColor();

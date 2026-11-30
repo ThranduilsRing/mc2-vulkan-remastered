@@ -1,6 +1,7 @@
 
 
 #include "GuiRuntime_internal.h"
+#include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
 #include <optional>
@@ -169,21 +170,30 @@ static std::optional<std::filesystem::path> resolveFontFile(std::string_view fil
 static void loadFontFamily(ImGuiIO& io, std::string_view familyName, std::string_view filename)
 {
     const auto fontPath = resolveFontFile(filename);
+    std::vector<unsigned char> packed;
     if (!fontPath) {
-        if (traceEnabled())
-            mc2::fmt::print_err("[IMGUI_FONT] missing {} for family={}; using ImGui default\n", filename, familyName);
-        return;
+        File file;
+        const std::string key = "data/fonts/ui/" + std::string(filename);
+        if (file.open(key.c_str()) != 0) return;
+        packed.resize(file.getLength());
+        if (packed.empty() || file.read(packed.data(), static_cast<long>(packed.size())) != static_cast<long>(packed.size())) return;
     }
 
     const int sizes[] = {8, 10, 12, 14, 16, 17, 18, 20, 22, 24, 28, 32, 36, 48};
     for (int size : sizes) {
-        ImFont* font = io.Fonts->AddFontFromFileTTF(fontPath->string().c_str(), static_cast<float>(size));
+        ImFont* font = nullptr;
+        if (fontPath) font = io.Fonts->AddFontFromFileTTF(fontPath->string().c_str(), static_cast<float>(size));
+        else {
+            void* bytes = ImGui::MemAlloc(packed.size());
+            std::memcpy(bytes, packed.data(), packed.size());
+            font = io.Fonts->AddFontFromMemoryTTF(bytes, static_cast<int>(packed.size()), static_cast<float>(size));
+        }
         if (font)
             s_uiFonts[fontKey(familyName, size)] = font;
     }
 
     if (traceEnabled())
-        mc2::fmt::print_err("[IMGUI_FONT] loaded family={} file={}\n", familyName, fontPath->string().c_str());
+        mc2::fmt::print_err("[IMGUI_FONT] loaded family={} file={}\n", familyName, fontPath ? fontPath->string().c_str() : "mc2pak");
 }
 
 static void loadUiFonts(ImGuiIO& io)
@@ -387,9 +397,12 @@ static void BuildEditorDockspace() {
     const auto* vp = ImGui::GetMainViewport();
     s_editorDockId = ImGui::GetID("MC2EditorDock");
     const bool build = !ImGui::DockBuilderGetNode(s_editorDockId);
+    static int focusTools=0;
+    if (build) focusTools=3;
     ImGui::DockSpaceOverViewport(s_editorDockId, vp,
         ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode |
         (s_editorPanelsVisible ? 0 : ImGuiDockNodeFlags_KeepAliveOnly));
+    if (focusTools>0) { ImGui::SetWindowFocus("Tools"); --focusTools; }
     if (!build) return;
     ImGui::DockBuilderRemoveNode(s_editorDockId);
     ImGui::DockBuilderAddNode(s_editorDockId, ImGuiDockNodeFlags_DockSpace |
