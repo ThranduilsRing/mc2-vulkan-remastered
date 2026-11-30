@@ -381,7 +381,7 @@ void gosPostProcess::endScene()
     int editorX=0, editorY=0, editorW=0, editorH=0;
     if (GuiRuntime::EditorSceneRect(editorX,editorY,editorW,editorH)) {
         x=editorX; w=editorW; h=editorH;
-        y=Environment.screenHeight-(editorY+editorH);
+        y=editorY; // Vulkan viewport and ImGui dock coordinates are top-left based.
     }
     int mode=gos_GetSelectedViewMode();
     if (mode==1 && !sceneObjectIdReady()) mode=0;
