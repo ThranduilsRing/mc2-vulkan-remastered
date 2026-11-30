@@ -32,7 +32,8 @@
       "name": "clang-cl-dev",
       "inherits": "windows-alltargets",
       "binaryDir": "${sourceDir}/build-clangcl-alltargets",
-      "toolchainFile": "${sourceDir}/cmake/clangcl-toolchain.cmake"
+      "toolchainFile": "${sourceDir}/cmake/clangcl-toolchain.cmake",
+      "cacheVariables": {"MC2_EDITOR": "OFF"}
     },
     {
       "name": "clang-cl-nmake",
