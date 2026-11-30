@@ -481,59 +481,6 @@ const float NEAR_ALPHA0      = 0.04;    // GGX alpha of the calm surface close t
 // A second broad GGX lobe added energy across the channel even outside the primary glitter path.
 const float NEAR_SKY_LIFT     = 0.4;    // reflected-sky brightening at full near gloss
 
-// waterWaveBreakup (F.f9.w; 0 = legacy path verbatim): static world-XY value noise, smooth, no time term.
-float waveBreakNoise(vec2 q){
-    vec2 c = floor(q), f = fract(q);
-    f = f * f * (3.0 - 2.0 * f);
-    vec4 h = fract(sin(vec4(dot(c, vec2(127.1, 311.7)), dot(c + vec2(1, 0), vec2(127.1, 311.7)),
-                            dot(c + vec2(0, 1), vec2(127.1, 311.7)), dot(c + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5453);
-    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
-}
-
-PREC vec2 waterWaveSlope(PREC vec2 p, float t, float footprint, float gain, float packetSize, out float unresolvedVar){
-    PREC vec2 s = vec2(0.0);
-    unresolvedVar = 0.0;
-    const float brk = F.f9.w;
-    float brkGain = 1.0, brkRot = 0.0;
-    if (brk > 0.0) {
-        // Calmer and choppier patches (about 1700 wu) and a few degrees of wind rotation (about 2600 wu), stationary.
-        brkGain = 1.0 + brk * (2.0 * waveBreakNoise(p / 1700.0 + vec2(3.7, 9.1)) - 1.0);
-        brkRot  = brk * 0.2 * (2.0 * waveBreakNoise(p / 2600.0 + vec2(41.3, 5.9)) - 1.0);
-    }
-    for (int i = 0; i < WAVE_TRAINS; ++i) {
-        vec4  w = kWaveTrain[i];
-        float brkA = 1.0;
-        if (brk > 0.0 && i >= 2) {
-            float cr = cos(brkRot), sr = sin(brkRot);
-            w.xy = vec2(w.x * cr - w.y * sr, w.x * sr + w.y * cr);
-            brkA = brkGain;
-        }
-        float k = 6.2831853 / w.z;
-        float r = smoothstep(WAVE_RESOLVE_LO, WAVE_RESOLVE_HI, w.z / max(footprint, 1e-3));
-        // Independent packet envelopes break the global lattice without noise-gradient normals.
-        // Long swells retain their vertex-stage phase and amplitude; unresolved packet energy
-        // goes into roughness using the very same local amplitude as the resolved normal.
-        float packet = 1.0;
-        if (i >= 2) {
-            float scale = WAVE_PACKET_SPAN * w.z;
-            vec2 offset = float(i) * vec2(19.19, 7.73);
-            vec2 lattice = p / scale + offset;
-            vec2 origin = floor(vec2(-uT.halfMap) / scale + offset);
-            vec2 f = fract(lattice);
-            vec2 uv = (floor(lattice) - origin + f * f * (3.0 - 2.0 * f) + 0.5) / packetSize;
-            float noise = textureLod(u_wavePackets, vec3(uv, (i - 2) / 4), 0)[(i - 2) % 4];
-            packet = mix(WAVE_PACKET_MIN, WAVE_PACKET_MAX, noise);
-        }
-        float a = w.w * gain * packet * brkA;
-        unresolvedVar += 0.5 * a * a * (1.0 - r * r);
-        if (r > 0.0) {
-            PREC float ph = k * dot(w.xy, p) - sqrt(WAVE_G * k) * t + float(i) * 2.39996;
-            s += w.xy * (a * r * cos(ph));
-        }
-    }
-    return s;
-}
-
 // GGX with height-correlated Smith visibility and Schlick Fresnel (water F0): energy-normalised lobe, times N.L.
 float waterGgxSpec(vec3 N, vec3 V, vec3 L, float alpha2){
     float NdotL = dot(N, L);
@@ -737,38 +684,14 @@ void main(void)
     float      waveVar = 0.0;
     PREC vec2  waveSlope = vec2(0.0);
     float packetSize = float(textureSize(u_wavePackets, 0).x);
-    if (debugMode != 3) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, waveVar);
     int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
     float swashPhase = time * F.swash.x + dot(WorldPos.xy, vec2(0.003, 0.002));
     float swashFront = F.swash.y + F.swash.z * sin(swashPhase);
-    // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
-    // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
+    // The procedural sine-wave normal lattice is removed (owner 11-30).
     float rippleCrest = 0.0;
-    if (shorelineLook == 1 && debugMode != 3) {
-        // Open water (owner refs 1-3): wind gusts roughen patches of tens to hundreds of metres (cat's paws) between
-        // glassy slicks, at two scales; a gentle domain warp bends the wavefronts so direction and wavelength vary.
-        // One field from open water right up to the shallows (owner 11-29): nothing here varies with shore distance.
-        vec2  gp = WorldPos.xy + vec2(0.0, 6.0) * time;
-        float gustBig = smoothstep(0.3, 0.7, vnoise(gp / 900.0 + 3.1)), gustSmall = smoothstep(0.25, 0.75, vnoise(gp / 260.0 + 11.7));
-        float gust = mix(0.06, 1.6, gustBig * (0.35 + 0.65 * gustSmall));
-        vec2  warpP = WorldPos.xy + 70.0 * (vec2(vnoise(WorldPos.xy / 650.0), vnoise(WorldPos.xy / 650.0 + 23.0)) - 0.5);
-        waveSlope *= 0.3 * gust; waveVar *= 0.09 * gust * gust;
-        for (int i = 0; i < 10; ++i) {   // trains 8-9 (L 6.6-4.5) break the near glint into sparkle
-            float L = 90.0 * pow(0.69, float(i)), k = 6.2831853 / L, s = RIPPLE_OWNER_SCALE * 0.055 * pow(0.84, float(i)) * (RIPPLE_GAIN / 0.22)
-                    * (i < 3 ? mix(0.35, 1.4, gustBig) : gust);
-            float angle = 0.7 + 2.39996 * float(i);
-            vec2  d = vec2(cos(angle), sin(angle));
-            float keep = smoothstep(2.0, 6.0, L / max(footprint, 1e-3));
-            float ph = k * dot(d, warpP + float(i) * vec2(31.0, 17.0)) - sqrt(WAVE_G * k) * time;
-            waveSlope += d * (s * keep * cos(ph));
-            if (i < 8) rippleCrest += s * k * keep * sin(ph);   // -Laplacian: crest convexity
-            waveVar += 0.5 * s * s * (1.0 - keep * keep);
-        }
-        rippleCrest /= RIPPLE_OWNER_SCALE * 0.0675 * max(RIPPLE_GAIN / 0.22, 1e-3);   // sum of s*k over the trains: 1 where every crest meets
-    }
     float foldingFoam = 0.0;
     if (shorelineLook == 2 && debugMode != 3 && F.debug.y < 0.5) {
         vec3 dx=(fftShore(WorldPos.xy+vec2(1,0),shoreDepth)-fftShore(WorldPos.xy-vec2(1,0),shoreDepth))*0.5;

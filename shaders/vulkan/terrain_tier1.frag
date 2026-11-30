@@ -713,9 +713,6 @@ void main() {
                 float bankRise = max(aboveWater, 0.0) / max(horizDist, 1.0);
                 float mask = smoothstep(0.93, 0.975, nzc) * (1.0 - smoothstep(0.23, 0.39, bankRise))
                            * (cementHit ? 0.0 : 1.0) * (1.0 - F3pc) * (1.0 - materialSnow);
-                float beach = (1.0 - smoothstep(35.0, 80.0, horizDist + fbm(v_worldPos.xy * 0.011, 2) * 30.0))
-                            * (1.0 - smoothstep(4.0, 40.0, -aboveWater)) * mask;
-                lit = mix(lit, mix(vec3(0.97, 0.92, 0.79), vec3(0.74, 0.77, 0.80), beachNight) * lumR, beach * mix(0.8, 0.4, beachNight));
                 mask *= 1.0 - beachNight;
                 float above = smoothstep(0.0, 0.3, aboveWater) * mask, near = 1.0;
                 float run = mix(8.0, uT.shoreSwashRun, near) + uT.shoreSwashRunAmp * sin(uT.shorelineTime * uT.shoreSwashSpeed + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
@@ -727,7 +724,7 @@ void main() {
                 lit *= 1.0 - 0.3 * wet;
                 // Stranded froth on the draining film: glsl-studies liquids/lib/08 `residual` (MIT-adapted), the water
                 // shader's swash front re-derived on the sand side so both agree on phase.
-                if (horizDist < 60.0 && aboveWater > 0.0) {
+                if (uT.shorelineFoamStrength > 0.0 && horizDist < 60.0 && aboveWater > 0.0 && aboveWater < 1.0) {
                     const float S = 100.0;
                     vec2  p = v_worldPos.xy / S, down = normalize(macroN.xy + vec2(1e-4)), tang = vec2(-down.y, down.x);
                     float along = dot(p, tang), across = dot(p, down), tS = uT.shorelineTime + 4.25;
@@ -741,7 +738,7 @@ void main() {
                     if (residual > 0.01) {
                         float cells = gs_bubbleWalls(flow * vec2(20.0, 31.0) + 1.8 * gs_terrain(18.0 * flow));
                         residual *= 1.0 - smoothstep(0.045, 0.16, cells);
-                        lit = mix(lit, vec3(0.82, 0.84, 0.74) * lumR, 0.55 * residual * above);
+                        lit = mix(lit, vec3(0.82, 0.84, 0.74) * lumR, clamp(uT.shorelineFoamStrength * 0.55 * residual * above, 0.0, 1.0));
                     }
                 }
             }
