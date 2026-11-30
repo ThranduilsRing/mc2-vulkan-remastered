@@ -425,7 +425,9 @@ void EditorObjectMgr::registerStaticPropsForMissionLoad()
 		for (const EditorObject* obj : buildings)
 		{
 			const int id = obj ? static_cast<int>(obj->getID()) : 0;
-			if (!obj || !obj->appearance() || !EOM_DECODE_INBOUNDS(id) || !groups[getGroup(id)].buildings[getIndexInGroup(id)].terrainTree)
+			if (!obj || !obj->appearance() || static_cast<size_t>(getGroup(id)) >= groups.size()
+				|| static_cast<size_t>(getIndexInGroup(id)) >= groups[getGroup(id)].buildings.size()
+				|| !groups[getGroup(id)].buildings[getIndexInGroup(id)].terrainTree)
 				continue;
 			treeXY.push_back(obj->getPosition().x);
 			treeXY.push_back(obj->getPosition().y);
