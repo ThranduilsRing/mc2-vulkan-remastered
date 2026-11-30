@@ -2391,18 +2391,21 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 
 #: Leftovers no current build loads (install-drift-audit 5.1.3). Deploy removes them from its target so an old install
 #: cannot carry stale loadable files. Top-level names only; directories are removed whole. Never player state or caches.
-STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "Mission Editor.pdb", "mc2.exe.bak-prebuffer",
+#: Mission Editor.pdb is editor payload again (editor_only_payload), so it is not listed: merge Q's editor deploy deleted it.
+STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
 
 
-def remove_stale_leftovers(target_dir):
-    """Delete the enumerated stale files/dirs under target_dir; returns the relative paths removed."""
+def remove_stale_leftovers(target_dir, keep=()):
+    """Delete the enumerated stale files/dirs under target_dir; returns the relative paths removed. A path the deploy's own
+    manifest lists (`keep`, e.g. the editor deploy's Mission Editor.pdb) is payload, never a leftover."""
     removed = []
+    kept = {k.replace("\\", "/").lower() for k in keep}
     for rel in STALE_TOP_LEVEL:
         p = os.path.join(target_dir, rel)
-        if os.path.isfile(p):
+        if os.path.isfile(p) and rel.lower() not in kept:
             os.unlink(p)
             removed.append(rel)
     for rel in STALE_DIRS:
@@ -3592,14 +3595,17 @@ def require_head_exe(exe, head, root=None):
     return fp
 
 
-def viewer_payload(build_dir, build64_root, head, root=None):
-    """Ship the rebuilt viewer and its complete runtime closure, never an install's old exe."""
+def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True):
+    """Ship the rebuilt viewer and its complete runtime closure, never an install's old exe. A dirty viewer is refused only
+    under require_clean (v0.4 / the gate); a lane diag deploy only warns, like the main exe, so it needs no commit."""
     b64 = find_build_root(build_dir, build64_root)
     cfg = "" if is_single_config(build_dir, b64) else os.path.basename(build_dir)
     directory = os.path.join(b64, "out", "tools", "asset_viewer", cfg)
     exe = os.path.join(directory, "mc2_asset_viewer.exe")
     if require_head_exe(exe, head, root)["dirty"]:
-        fail(f"REFUSING dirty viewer build: {exe}; commit first and rebuild")
+        if require_clean:
+            fail(f"REFUSING dirty viewer build: {exe}; commit first and rebuild")
+        log(f"WARNING (dirty build): viewer {exe}")
     # Include loader-library objects too: a partial build must not ship an old link.
     for root, _dirs, files in os.walk(os.path.join(b64, "out", "tools", "asset_viewer")):
         for name in files:
@@ -4155,7 +4161,8 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             items.extend(compat_core_payload(src_root, target))
     if exe_name != "mc2":
         with deploy_phase("viewer payload", 120):
-            items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root))
+            items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root,
+                                        require_clean=bool(getattr(args, "require_clean", True))))
     import kit_payload
     from smoke_lib import render_options_pin
     kit_manifest = None
@@ -4302,7 +4309,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         log(f"[PACK_DEPLOY] {pack_status}")
         if pack_status.startswith("FAIL") and args.target == "game":
             fail(f"pack step failed on the game target: {pack_status}", 8)
-    gone = remove_stale_leftovers(target)
+    gone = remove_stale_leftovers(target, keep=hashes)
     if gone:
         log(f"removed {len(gone)} stale leftover(s): {', '.join(gone)}")
     write_manifest(target, hashes, src_commit)
