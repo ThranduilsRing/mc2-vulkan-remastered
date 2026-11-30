@@ -68,7 +68,8 @@ def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch
     play = lane_slot.git(slot, "rev-parse", "HEAD")[1]
     _git(slot, "switch", "claude/lane-x")
     monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(subprocess.run(
-        ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True).returncode))
+        ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True,
+        **console_child.child_kwargs(redirected=True)).returncode))
     lane_slot.main(["release", slot])
     assert warmed == [1]                                   # started once, on the detached (released) HEAD
     assert lane_slot.git(slot, "rev-parse", "HEAD")[1] == play
