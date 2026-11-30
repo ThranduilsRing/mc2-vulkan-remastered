@@ -64,7 +64,7 @@ vec3 roadArtAlbedo(vec4 art, uint road, uint cw, vec2 dx, vec2 dy, out bool padL
     } else if (!adopt) {
         color *= vec3(0.82, 0.80, 0.76);
     }
-    return color * vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
+    return color * cementReceiverLight();
 }
 
 // Tile-level road art albedo and coverage, smoothly preserving the stock alpha shoulder.
