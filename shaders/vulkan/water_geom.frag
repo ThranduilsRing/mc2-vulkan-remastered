@@ -1111,6 +1111,8 @@ void main(void)
             float hz = clamp(edgeHazeAmount(WorldPos.xy, F.f8.z) * F.f8.y, 0.0, 1.0);
             premul *= 1.0 - hz; wa *= 1.0 - hz;
         }
+        if (debugMode == 11) { FragColor = vec4(col, 1.0); GBuffer1 = vec4(0.0); return; }
+        if (debugMode == 12) { FragColor = vec4(premul + causticAdd * (1.0 - wa), 1.0); GBuffer1 = vec4(0.0); return; }
         FragColor = vec4(premul + causticAdd * (1.0 - wa), wa);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875);
         return;
