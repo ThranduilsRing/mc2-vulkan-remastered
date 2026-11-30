@@ -28,7 +28,7 @@ void cpuDrawKey(const TG_TinyTexture* textures, const TG_TypeTriangle& tri, bool
 		flags = MC2_ISSPOTLGT;
 		return;
 	}
-	if (isWindow && !textures)
+	if (isWindow)
 	{
 		node = 0xffffffff;
 		flags = MC2_DRAWALPHA;
