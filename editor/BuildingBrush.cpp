@@ -253,6 +253,7 @@ bool BuildingBrush::BuildingAction::redo()
 		if (pObj)
 		{
 			(*pObj).CastAndCopy((*(*iter)));
+			EditorObjectMgr::instance()->objectSelectionChanged();
 			// Undo retired the shared snapshot's recipe. CastAndCopy replaces the
 			// temporary appearance addBuilding just registered with that snapshot.
 			const int type = (pObj->getID() >> 24) & 0xff;
