@@ -1,8 +1,8 @@
 #include "EditorInterface_internal.h"
 #include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "diagnostic_trace.h"
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
+#include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
+#include "../3rdparty/glm/glm/gtc/type_ptr.hpp"
 #include <memory>
 #include <vector>
 
