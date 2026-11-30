@@ -481,8 +481,8 @@ void runSDLAcceptance() {
     applyInputFocus(true);
     // Nested mouse polling must not execute the next player command.
     g_script.waitFrames = 1000;
-    auto check = [](const char* name, bool ok) {
-        printf("[SDL_ACCEPT] %s %s\n", name, ok ? "PASS" : "FAIL");
+    auto check = [](std::string_view name, bool ok) {
+        mc2::fmt::print_out("[SDL_ACCEPT] {} {}\n", name, ok ? "PASS" : "FAIL");
     };
 #ifdef MC2_IMGUI
     if (ImGui::GetCurrentContext() && ImGui::GetIO().BackendPlatformUserData) {
