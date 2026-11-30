@@ -3467,58 +3467,6 @@
    "count": 1
   },
   {
-   "tag": "EDITOR_DOCK_PICK",
-   "ver": 1,
-   "stream": "stderr",
-   "keys": [
-    "kind",
-    "ok"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "EDITOR_DOCK_PICK",
-   "ver": 1,
-   "stream": "stderr",
-   "keys": [
-    "kind",
-    "scene",
-    "edgeDistance",
-    "ok",
-    "expected",
-    "picked"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "EDITOR_DOCK_PICK",
-   "ver": 1,
-   "stream": "stderr",
-   "keys": [
-    "kind",
-    "scene",
-    "projected",
-    "ok"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "EDITOR_DOCK_PICK",
-   "ver": 1,
-   "stream": "stderr",
-   "keys": [
-    "rect",
-    "window",
-    "scene",
-    "hit",
-    "same",
-    "ok",
-    "expected",
-    "picked"
-   ],
-   "count": 1
-  },
-  {
    "tag": "EDITOR_DOCUMENT",
    "ver": 1,
    "stream": "stderr",
@@ -4314,19 +4262,6 @@
    "keys": [
     "event",
     "frames"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "GIZMO",
-   "ver": -1,
-   "stream": "stderr",
-   "keys": [
-    "delta",
-    "one_action",
-    "undo",
-    "expected",
-    "actual"
    ],
    "count": 1
   },
@@ -5140,6 +5075,15 @@
     "frames",
     "invProj_walks",
     "invProj_cacheHits"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "IMGUI_FONT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "family"
    ],
    "count": 1
   },
