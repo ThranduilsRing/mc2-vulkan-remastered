@@ -43,6 +43,7 @@ def load_window_ceilings(path: Path = PERF_CEILINGS_PATH) -> dict:
 
 @dataclass
 class GateConfig:
+    headless: bool = False
     heartbeat_timeout_load_s: int = 60
     heartbeat_timeout_play_s: int = 3
     duration_s: int = 120
@@ -206,7 +207,8 @@ def evaluate(s: LogSummary, cfg: GateConfig, *,
         if walltime_s - last > cfg.heartbeat_timeout_load_s:
             buckets.append("heartbeat_freeze_load")
             details.append(f"last load heartbeat at {last:.1f}s wallclock")
-    elif s.mission_ready_ms is not None and cfg.duration_s != 0:
+    # Play heartbeats come from the render loop, which headless runs never enter.
+    elif s.mission_ready_ms is not None and cfg.duration_s != 0 and not cfg.headless:
         last = s.last_heartbeat_wall_s_play
         # A clean mission stops emitting play heartbeats during renderer teardown.
         # Keep timeout/crash checks and any gap BEFORE mission_quit fully enforced.

@@ -244,15 +244,11 @@ def sccache_server_pids():
     """PIDs of every running sccache.exe (the persistent cache server runs cl/link for the builds; Windows only)."""
     if os.name != "nt":
         return []
-    import subprocess
-    import console_child
+    import proc
     try:
-        out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq sccache.exe", "/FO", "CSV", "/NH"], capture_output=True, text=True,
-                             timeout=15, **console_child.child_kwargs(redirected=True)).stdout
-    except (OSError, subprocess.SubprocessError):
+        return [p.pid for p in proc.find(name="sccache.exe")]
+    except OSError:
         return []
-    rows = [ln.replace('"', "").split(",") for ln in out.splitlines()]
-    return [int(r[1]) for r in rows if len(r) > 1 and r[1].strip().isdigit()]
 
 
 def pin_pid(pid, mode="compile"):

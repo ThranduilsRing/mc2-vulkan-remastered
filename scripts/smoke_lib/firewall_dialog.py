@@ -1,7 +1,6 @@
 """Read-only warning for Windows Firewall notifications belonging to this exe."""
 from __future__ import annotations
 
-import json
 import re
 import subprocess
 import sys
@@ -9,9 +8,9 @@ import time
 from pathlib import Path
 
 try:
-    from ..console_child import child_kwargs
+    from .. import proc
 except ImportError:    # top-level smoke_lib with scripts/ on sys.path
-    from console_child import child_kwargs
+    import proc
 
 
 def matching_pids(rows, exe: Path) -> set[int]:
@@ -28,16 +27,9 @@ def matching_pids(rows, exe: Path) -> set[int]:
 
 
 def query(exe: Path) -> set[int]:
-    command = (
-        "Get-CimInstance Win32_Process -Filter \"Name = 'rundll32.exe'\" "
-        "-ErrorAction Stop | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
-    )
-    result = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
-        capture_output=True, text=True, timeout=5, check=True,
-        **child_kwargs(redirected=True))
-    rows = json.loads(result.stdout or "[]")
-    return matching_pids([rows] if isinstance(rows, dict) else (rows or []), exe)
+    rows = [{"ProcessId": p.pid, "CommandLine": proc.command_line(p) or None}
+            for p in proc.find(name="rundll32.exe")]
+    return matching_pids(rows, exe)
 
 
 class Guard:

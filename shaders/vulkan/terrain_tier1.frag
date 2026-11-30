@@ -338,14 +338,14 @@ void main() {
             vec2 cTileUV  = fract(vec2(v_worldPos.x, -v_worldPos.y) / uT.cementWUPT);
             // CEMENT-ARRAY-1: one array layer per cell, so the tile UV samples directly (no cell borders to inset).
             vec4 cementTexel = textureGrad(u_cementArt, vec3(cTileUV, float(cLayerIdx)), cGx, cGy); cdRoad = 1.0 - smoothstep(0.20, 0.30, dot(cementTexel.rgb, vec3(0.299, 0.587, 0.114)));
-            vec3 cementColor = cementTexel.rgb * vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);  // CEMENT-NIGHT-LIGHT-1
+            vec3 cementColor = cementTexel.rgb * cementReceiverLight();  // CEMENT-NIGHT-LIGHT-1
             // CEMENT-ALPHA-LAND-1 (terrain_lod_chunk.frag:1009-1015): OWN_ALPHA transition.
             // Word bit23 => the atlas cell carries its own coverage in alpha; composite OVER base.
             bool cementOwnAlpha = (cw & 0x00800000u) != 0u;
             if (isTransition && cementOwnAlpha) {
                 vec4 edge = concreteSample(cTileUV, ivec2(ctX, ctY), 0, cGx, cGy);
                 float cOwnA = edge.a;
-                cementColor = mix(edge.rgb * vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB), cementColor, step(0.999, cementTexel.a));
+                cementColor = mix(edge.rgb * cementReceiverLight(), cementColor, step(0.999, cementTexel.a));
                 base = mix(base, cementColor, cOwnA);
                 pureConcrete = cOwnA;
                 cementHit = cOwnA > 0.5;
@@ -410,7 +410,7 @@ void main() {
                 bool dnTransition = (dnw & 0x40000000u) != 0u;
                 if (dnValid && !dnTransition) {
                     uint dLayerIdx = dnw & 0xFFFFu;
-                    base = textureGrad(u_cementArt, vec3(dTileUV, float(dLayerIdx)), cGx, cGy).rgb * vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);  // CEMENT-NIGHT-LIGHT-1
+                    base = textureGrad(u_cementArt, vec3(dTileUV, float(dLayerIdx)), cGx, cGy).rgb * cementReceiverLight();  // CEMENT-NIGHT-LIGHT-1
                     pureConcrete = 1.0;
                     cementHit = true;   // as GL's diag-connect branch
                 }

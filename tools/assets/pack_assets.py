@@ -17,6 +17,9 @@ from collections import Counter
 from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from contextlib import nullcontext
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+from deploy_payload import pak_cache_entry
 
 import numpy as np
 from PIL import Image
@@ -317,6 +320,10 @@ def _convert_cached(job):
     if job.get('sidecar_path'):
         h.update(b'|sidecar|' + Path(job['sidecar_path']).read_bytes())
     entry = Path(job['tex_cache']) / h.hexdigest()[:2] / h.hexdigest()
+    with pak_cache_entry(entry.parent) as reserve:
+        return _convert_cached_locked(job, entry, reserve)
+
+def _convert_cached_locked(job, entry, reserve):
     res_path, ktx_path = entry.with_suffix('.json'), entry.with_suffix('.ktx2')
     if res_path.is_file() and ktx_path.is_file():
         res = json.loads(res_path.read_text(encoding='utf-8'))
@@ -327,6 +334,7 @@ def _convert_cached(job):
     res = _convert(job)
     entry.parent.mkdir(parents=True, exist_ok=True)
     tmp = ktx_path.with_suffix(f'.{os.getpid()}.tmp')
+    reserve(Path(job['dst']).stat().st_size + len(json.dumps(res)))
     shutil.copyfile(job['dst'], tmp)
     os.replace(tmp, ktx_path)
     tmp = res_path.with_suffix(f'.{os.getpid()}.tmp')
@@ -500,6 +508,10 @@ def build(root, out_root, jobs=4, srcindex=None, cache=None):
     units = pack_units(root)
     manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {}}
     loose_dir = cache / 'loose' / loose_cache_key(root, units, srcindex) if cache else None
+    with pak_cache_entry(loose_dir) if loose_dir else nullcontext(None) as reserve:
+        return _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve)
+
+def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, loose_dir, reserve):
     if loose_dir and (loose_dir / 'part.json').is_file():
         manifest = json.loads((loose_dir / 'part.json').read_text(encoding='utf-8'))
         for pakrel in manifest['units']:
@@ -604,6 +616,7 @@ def build(root, out_root, jobs=4, srcindex=None, cache=None):
         manifest['units'][pakrel] = {'sha256': sha256_file(pk), 'bytes': pk.stat().st_size, 'files': len(members)}
         print(f'packed {pakrel}: {len(members)} files, {pk.stat().st_size >> 20} MB', flush=True)
     if loose_dir:
+        reserve(sum((out_root / rel).stat().st_size for rel in manifest['units']) + len(json.dumps(manifest)))
         for pakrel in manifest['units']:
             (loose_dir / pakrel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(out_root / pakrel, loose_dir / pakrel)
@@ -618,6 +631,17 @@ def _finish(out_root, manifest):
     print(f"converted {len(manifest['converted'])}, lossy-only {len(manifest['lossy_only'])}, skipped {len(manifest['skipped'])}, dropped {len(manifest['dropped'])}")
 
 def build_stock(root, out_root, manifest, jobs, cache=None):
+    src = root / 'paks' / 'stock.mc2pak'
+    if not src.is_file():
+        return
+    entry = None
+    if cache:
+        with zipfile.ZipFile(src) as z:
+            entry = cache / 'stock' / hashlib.sha256(converter_fingerprint().encode() + z.read('mc2pak.json')).hexdigest()[:32]
+    with pak_cache_entry(entry) if entry else nullcontext(None) as reserve:
+        return _build_stock(root, out_root, manifest, jobs, cache, reserve)
+
+def _build_stock(root, out_root, manifest, jobs, cache, reserve):
     """paks/stock.mc2pak mirrors the FST archives (its manifest hash-binds it to them). Rebuild it with each TGA / PNG / JPG member
     replaced by its lossless '<name>.tga.ktx2'; every other member, its source comment and the manifest stay byte-for-byte."""
     src = root / 'paks' / 'stock.mc2pak'
@@ -673,6 +697,7 @@ def build_stock(root, out_root, manifest, jobs, cache=None):
     manifest['units']['paks/stock.mc2pak'] = {'sha256': sha256_file(out), 'bytes': out.stat().st_size, 'files': len(members)}
     print(f'packed paks/stock.mc2pak: {len(members)} files, {out.stat().st_size >> 20} MB', flush=True)
     if hit:
+        reserve(out.stat().st_size + len(json.dumps(manifest)))
         hit.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out, hit / 'stock.mc2pak')
         part = {'files': len(members), 'skipped': [e for e in manifest['skipped'] if str(e['path']).startswith('stock.mc2pak:')],

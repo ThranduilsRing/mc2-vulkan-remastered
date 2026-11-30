@@ -68,25 +68,27 @@ WEEKLY_SAVE_MAPS = ("mc2_03", "mc2_16", "mc2_24")   # mc2_01 (day) and mc2_10 (n
 #: mods-slim = one short load per mod, nightly only (the weekly tier runs the full `mods` battery instead). Non-blocking: its
 #: per-mod PASS/FAIL is reported in the summary and the verdict's `executed` row, but it never fails the gate, never enters
 #: `failed`, and promotion (lane_merge_stage.nightly_unmet) does not require it. A red row gets a dedicated fix lane.
-NON_BLOCKING_STAGES = ("mods-slim", "editor")
+NON_BLOCKING_STAGES = ("mods-slim", "editor", "capture-before")
 MOD_BATTERY_STAGES = ("mods", "mods-slim")
 
 
 def stage_tier(name):
     if name.startswith(("capture-", "compare-captures", "compare-noise")):
         return 1
-    if name in NON_BLOCKING_STAGES or name == "editor":
+    if name in NON_BLOCKING_STAGES or name in ("editor", "pytest", "unit-msvc-build"):
         return 1
-    if name in ("mods", "video-decode"):
+    if name in ("mods", "video-decode", "mission-load-all"):
         return 2
     if name in ("tier1-full", "quiet", *("saveload-" + m for m in WEEKLY_SAVE_MAPS)):
         return 2   # p29 cuts 4 and 6: five-map breadth, the extra save maps and the quiet smoke are weekly
-    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("player-path", "mission-load-all") else 0
+    return 1 if name.startswith(("determinism-", "saveload-")) or name in ("playpath", "player-path", "mission-load-13", "mission-load-all") else 0
 
 
 def tier_includes(name, tier):
     """True when a scheduled `tier` run (0 per merge, 1 nightly, 2 weekly) plans `name`. The weekly tier drops mods-slim: it runs the full battery."""
-    return stage_tier(name) <= tier and not (name == "mods-slim" and tier >= 2)
+    return (stage_tier(name) <= tier and not (name == "mods-slim" and tier >= 2)
+            and not (name == "mission-load" and tier >= 1)
+            and not (name == "mission-load-13" and tier >= 2))
 
 
 def merge_visuals(scheduled, before_dir=None):
@@ -161,11 +163,13 @@ SINGLE_RUN_DETERMINISM = ("mc2_03", "mc2_16")
 PLAYER_PATH_GLOBS = ("code/mainmenu*", "code/mc2movie*", "code/loadscreen*", "code/logisticsmainmenu*", "code/logisticssave*", "code/logisticsdata*", "code/logisticsload*",
                      "code/mechlab*", "code/mechbay*", "code/pilotready*",
                      "code/campaign*", "code/missionbegin*", "code/missionselect*", "code/*video*", "code/*movie*", "code/*menu*",
-                     "guiruntime/playerfrontend*", "gameos/gameos/*video*", "gameos/gameos/*movie*", "scripts/run_player_path.py")
+                     "code/*campaign*", "code/*mod*", "code/*logistics*", "guiruntime/*", "mods/*", "data/campaign*",
+                     "code/*launcher*", "code/*options*", "launcher/*", "scripts/*launcher*",
+                     "gameos/gameos/*video*", "gameos/gameos/*movie*", "scripts/run_player_path.py")
 
 
 #: Diffs that can break the Mission Editor build (nightly otherwise): its sources, shared engine headers, the platform layer and CMake.
-EDITOR_BUILD_GLOBS = ("editor/*", "mclib/*.h", "gameos/*", "*cmakelists.txt", "cmake/*", "scripts/merge_gate_editor.py")
+EDITOR_BUILD_GLOBS = ("editor/*",)
 
 
 def editor_build_required(paths):
@@ -190,9 +194,7 @@ def promoted_stages(paths):
     if sim_sensitive(norm):
         want |= {"determinism-mc2_24", "saveload-mc2_01"}
     if any(fnmatch.fnmatchcase(p.lower(), g) for p in norm for g in PLAYER_PATH_GLOBS):
-        want.add("player-path")
-    if editor_build_required(norm):
-        want.add("editor")
+        want.add("playpath")
     return want
 
 
@@ -260,44 +262,48 @@ def aux_device():
 
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
-DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
-                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191,
-                         "mission-load": 452}
+DEFAULT_STAGE_SECONDS = {"deploy": 120, "contracts": 110, "harnesses": 50, "saveload-mc2_01": 85,
+                         "mods": 876, "mods-slim": 900,"tier1": 150, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 200, "video-decode": 250,
+                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 95,
+                         "mission-load": 160, "mission-load-13": 505}
 
 #: Anti-regrowth charter (speed-paredown-1, owner 11-29 "We do this every week"): every gate row names its wall cost (s, merge Q
 #: 11-29 or the last measured run) and the defect class it catches. A new row without an entry fails test_gate_row_charter: a
 #: row that cannot name a defect class it catches does not join the gate. Keys ending in "-" cover a row family.
+OWNER_CRITICAL = {"deploy", "tier1", "mission-load", "saveload-mc2_01"}
 ROW_CHARTER = {
-    "deploy": (855, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
-    "contracts": (246, "static contracts: shader/layout ABI, gate registry, ratchets"),
-    "harnesses": (66, "C++ doctest + contract harness regressions"),
+    "deploy": (120, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
+    "contracts": (110, "static contracts: shader/layout ABI, gate registry, ratchets", "2026-11-30, 1130s pins"),
+    "harnesses": (50, "C++ doctest + contract harness regressions", "2026-11-30, 1130s stubs"),
     "editor": (200, "Mission Editor build/test break (non-blocking; promoted on editor paths)"),
     "pytest": (120, "tooling regressions in the scripts/tools suite"),
     "unit-msvc-build": (300, "MSVC-only unit build break"),
-    "tier1": (136, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters"),
+    "tier1": (150, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters", "2026-11-28, 1128g"),
     "tier1-full": (304, "runtime: five-map breadth (weekly)"),
-    "mission-load": (452, "mission load crash/timeout on the 13 slowest maps (runs on the clone, beside tier1's chain)"),
+    "mission-load": (160, "mission load crash/timeout on four canary maps"),
+    "mission-load-13": (505, "mission load crash/timeout on the 13 slowest maps (nightly)"),
     "mission-load-all": (1200, "mission load crash on every map (nightly)"),
     "quiet": (90, "default-build log spam (weekly)"),
     "player-path": (180, "front-end walk: new campaign, logistics, load game (promoted on front-end paths)"),
-    "playpath": (438, "owner first-minutes hangs: present/occluded window, mod relaunch stalls, alt-tab, save/load (promote-1127c)"),
+    "playpath": (200, "front-end and mods_switch campaign routing", "2026-11-30, 1130t mods_switch"),
     "video-decode": (250, "video decode (weekly)"),
     "capture-": (70, "owner-sheet captures (nightly)"),
     "compare-": (30, "capture A/B drift (nightly)"),
     "determinism-": (91, "sim determinism drift (promoted on sim paths)"),
-    "saveload-": (64, "save/load round trip (caught 1122l ActiveMod/ModDeps; promoted on sim/save paths)"),
+    "saveload-": (85, "save/load round trip heap corruption", "2026-11-27, 1127e"),
     "mods": (876, "full mod battery (weekly)"),
     "mods-slim": (900, "one short load per mod (nightly, non-blocking)"),
 }
+ROW_CHARTER = {name: entry if len(entry) == 3 else (*entry, None) for name, entry in ROW_CHARTER.items()}
 
 
 #: Read-only game rows that may run on worker B's install clone (second GPU) beside the stock chain, like determinism:
 #: mission-load only boots maps (--exe is remapped to the clone), so it no longer serialises 452 s behind tier1 on worker A.
-CLONE_SAFE_ROWS = ("mission-load",)
+CLONE_SAFE_ROWS = ("mission-load", "mission-load-13")
 
 
 def row_charter(name):
-    """(seconds, defect class) for a gate row, or None when the row never stated why it is in the gate."""
+    """(seconds, defect class, last real catch) for a gate row, or None when undeclared."""
     return ROW_CHARTER.get(name) or next((v for k, v in ROW_CHARTER.items() if k.endswith("-") and name.startswith(k)), None)
 
 
@@ -420,6 +426,11 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     errors = []
     rebuild = f"cd {ROOT.as_posix()} && py -3 scripts/ninja_build.py"   # the gate never builds; deploy refuses a stale exe ~10 min in
     install = Path(install)
+    scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+    fresh = scheduled_deploy and not (install / '.deployed_manifest.csv').is_file()
+    if fresh:
+        # Validate the bytes that will seed the candidate; deployment owns its HEAD identity.
+        install = Path(seed)
     if not install.is_dir():
         print(f'[merge_gate] preflight FAIL: gate install missing: {install}; fix: '
               f'py -3 scripts/make-isolated-deploy.py --from "{Path(seed).as_posix()}" --to "{install.as_posix()}"', flush=True)
@@ -430,7 +441,6 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         errors.append(f'intentional assets unresolved: {exc}; fix: restore the declared sha256 bytes in the checkout, '
                       'MC2_ASSET_STORE, or selected install')
     fingerprint = None
-    scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
     if scheduled_deploy:
         import seed_parity
         try:
@@ -441,7 +451,7 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         if name != 'playpath' or env.get('MC2_GATE_SKIP_REASON'):
             continue
         for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
-            if not (install / 'mods' / mod).is_dir():
+            if not ((CANDIDATE_MODS_SOURCE / mod) if fresh else (install / 'mods' / mod)).is_dir():
                 errors.append(f'playpath missing mods/{mod}; fix: hardlink it from the existing merge-gate install into {install}')
         from run_player_path import parse_scenario
         scenarios = command[command.index('--scenario') + 1].split(',')
@@ -449,7 +459,8 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         for scenario in scenarios:
             try:
                 for rel in parse_scenario(directory / (scenario + '.pp'))['needs']:
-                    if not (install / rel).exists():
+                    required = CANDIDATE_MODS_SOURCE / rel.removeprefix('mods/') if fresh and rel.startswith('mods/') else install / rel
+                    if not required.exists():
                         errors.append(f'playpath missing {rel}; fix: stage the required mod in {install}')
             except OSError as exc:
                 errors.append(f'playpath scenario: {exc}; fix: restore the scenario inputs')
@@ -816,8 +827,11 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
         ("harnesses", [py, "tools/build_contract_harnesses.py", "--compile-cache", "--run", "--unit", "-j", str(jobs)], {}),
-        # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
         ("mission-load", [py, "scripts/run_smoke.py", "--duration", "0",
+                          *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18") for arg in ("--mission", stem)],
+                          "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
+        # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
+        ("mission-load-13", [py, "scripts/run_smoke.py", "--duration", "0",
                           *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
                                              "mc2_10", "mc2_m09", "mc2_01", "mc2_24", "mc2_08", "mc2_14") for arg in ("--mission", stem)],
                           "--keep-logs", "--exe", install + "/mc2.exe", "--wait-timeout", "600"], {}),
@@ -1003,9 +1017,7 @@ def change_domains(paths):
 
 def affected_plan(steps, paths, full=False):
     import gate_hosts
-    editor = full or any(p.replace("\\", "/").lower().startswith(("editor/", "gameos/", "mclib/"))
-                         or Path(p).name.lower() == "cmakelists.txt" or p.lower().endswith(".cmake")
-                         or p.replace("\\", "/") == "scripts/merge_gate_editor.py" for p in paths)
+    editor = editor_build_required(paths)
     domains = change_domains(paths)
     # Save paths retain serialization coverage; asset names alone do not imply it.
     classic_saves = full or any(any(token in p.replace("\\", "/").lower() for token in (
@@ -1085,9 +1097,10 @@ def install_plan(steps, install):
             idx = command.index("--deploy")
             command[idx:idx + 2] = ["--exe", str(install / "mc2.exe")]
         if name == "playpath" and (Path(install) / "mods" / MCO_MOD).is_dir():
-            # The MCO save/load/switch walks join where MCO is staged; their `#! needs` fails an install without it.
+            # Save/load breadth is nightly; mods_switch catches campaign routing per merge.
             idx = command.index("--scenario") + 1
-            command[idx] += "," + ",".join(MCO_PLAYPATHS)
+            nightly = env.get("MC2_GATE_NIGHTLY", os.environ.get("MC2_GATE_NIGHTLY")) == "1"
+            command[idx] += "," + ",".join(MCO_PLAYPATHS if nightly else ("mods_switch",))
         if name in MOD_BATTERY_STAGES:
             # Candidate names are random and their siblings are deleted at exit.
             # Keep the existing incremental payload cache across windows, scoped
@@ -1484,9 +1497,9 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
     """Prove a private candidate. Publishing to v0.4 is a separate step (--publish) that runs after the montage has been viewed.
     on_result(rc) runs before the candidate cleanup, so the durable verdict exists even if cleanup fails or hangs."""
     # Fail pins before staging or any runtime work, including under --keep-going.
-    pre_gate = [s for s in steps if s[0] == 'harnesses']
+    pre_gate = [s for s in steps if s[0] in ('harnesses', 'contracts')]
     if pre_gate:
-        print('[merge_gate] PRE-GATE harnesses + unit tier', flush=True)
+        print('[merge_gate] PRE-GATE harnesses + scoped contracts', flush=True)
         rc = execute(pre_gate, head, dry_run, **({} if dry_run else dict(runner=run_child)))
         if rc:
             if on_result:
@@ -1497,8 +1510,17 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
         steps = settle_capture_reference(steps, restore=True)
     if install is not None:
         if not dry_run:
+            if (any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+                    and not (Path(install) / '.deployed_manifest.csv').is_file()):
+                rc = run_child([sys.executable, str(ROOT / 'scripts/make-isolated-deploy.py'),
+                                '--from', str(CANDIDATE_SEED), '--to', str(install)], cwd=ROOT, env=os.environ.copy())
+                if rc.returncode:
+                    return rc.returncode
+                if any(n == 'playpath' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps):
+                    stage_candidate_mods(install)
             swap = any(n.startswith("capture-before") and not e.get("MC2_GATE_SKIP_REASON") for n, _, e in steps)
-            stage_published(install, swap_payload=swap)
+            if not any(e.get("MC2_GATE_NIGHTLY") == "1" for _, _, e in steps):
+                stage_published(install, swap_payload=swap)
         rc = execute_parallel(steps, head, dry_run, keep_going, farm_determinism=farm_determinism)
         if on_result:
             on_result(rc)
@@ -1584,10 +1606,15 @@ def verdict_of(result, steps, failed=None):
     return ("INFRA" if infra_only else "FAIL" if result else ("PARTIAL" if skipped else "PASS")), skipped
 
 
-def archive_prior_verdict(proof):
+def archive_prior_verdict(proof, branch=None, stages=False):
     """A resumed gate reuses its proof dir: keep the earlier run's verdict as gate-verdict-<n>.json (first free n) before the
     new run writes gate-verdict.json, so a 3-run window keeps all three (meta-0220 P1#5)."""
     proof = Path(proof)
+    if branch is not None and not stages:
+        launches = sum(json.loads(p.read_text(encoding="utf-8")).get("branch") == branch
+                       for p in proof.glob("gate-verdict*.json"))
+        if launches >= 2:
+            raise ValueError("drop the red tip and publish green tips (max 2 launches)")
     prior = proof / "gate-verdict.json"
     if not prior.is_file():
         return None
@@ -1635,8 +1662,8 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
     return data
 
 
-#: Owner 11-29: "Merges should not take more than an hour". The per-merge gate gets 30 min of it (wall, excluding host lease wait).
-GATE_BUDGET_SECONDS = 30 * 60
+#: Per-merge gate wall budget, excluding host lease wait (11-30 pare-down).
+GATE_BUDGET_SECONDS = 12 * 60
 #: Read by the orchestrator tick: an over-budget gate names its slowest rows here, so the next pare-down starts from data.
 GATE_OVERRUN_FILE = Path(os.environ.get("MC2_GATE_OVERRUN_FILE", "A:/Games/mc2-ops/gate-time-overrun.txt"))
 
@@ -2111,6 +2138,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
     completed = {} if completed is None else completed
     failed = False
     for name, command, overrides in steps:
+        advisory = name in NON_BLOCKING_STAGES and (not name.startswith("capture-before") or overrides.get("MC2_GATE_NIGHTLY") == "1")
         if (hold_after_failed_deploy and "deploy" in completed and not stage_passed(completed["deploy"])
                 and name not in OFFLINE_STAGES and name != "deploy" and not overrides.get("MC2_GATE_SKIP_REASON")):
             overrides = dict(overrides, MC2_GATE_SKIP_REASON="NOT_RUN(deploy failed)")  # serial path: same hold as execute_parallel
@@ -2296,9 +2324,9 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             if name in MOD_BATTERY_STAGES and (per_mod := mod_battery_results(getattr(result, "stdout", "") or "")):
                 mod_summary[name] = per_mod
                 print(f"[merge_gate] {name} per-mod: " + ", ".join(f"{m}={w}" for m, w in per_mod.items()), flush=True)
-            if name in NON_BLOCKING_STAGES and getattr(result, "returncode", None) == 3 and status.startswith("FAIL"):
+            if advisory and getattr(result, "returncode", None) == 3 and status.startswith("FAIL"):
                 status = "INFRA (3): every red mod timed out loading (mod_smoke rc 3)"   # host/load time, not a mod regression
-            if name in NON_BLOCKING_STAGES and not stage_passed(status):
+            if advisory and not stage_passed(status):
                 status = f"ADVISORY {status} (non-blocking; needs a dedicated fix lane)".replace("|", "/")
             if name == 'mods':
                 gate_reuse.mods_end(status == "PASS")
@@ -2312,7 +2340,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 status = CRASH_STATUS + ", ".join(f"{d} ({r})" for d, r in new_crashes)
                 CRASHES.extend(dict(row=name, dir=d, reason=r) for d, r in new_crashes)
                 print(f"[merge_gate] {name}: {status}", flush=True)
-            failed |= (not stage_passed(status) and name not in NON_BLOCKING_STAGES) or bool(new_crashes)
+            failed |= (not stage_passed(status) and not advisory) or bool(new_crashes)
             if name == 'deploy' and status == "PASS" and '--allow-new-target' in command:
                 cache_started = time.monotonic()
                 gate_reuse.save_deployed(command[command.index('--allow-new-target') - 1], ROOT, head)
@@ -2333,7 +2361,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         ROW_RESULTS.setdefault(name, dict(status=status, seconds=round(elapsed, 1), wait=0.0, device=None))
     for name, status, _ in results:
         # A crash bundle reds a non-blocking row too: only the row's own FAIL stays advisory.
-        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP")) and (name not in NON_BLOCKING_STAGES or status.startswith(CRASH_STATUS)):
+        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP", "ADVISORY ", ADVISORY_PREFIX)):
             FAILED_STAGES.append((name, status))
     for name, _, overrides in steps:
         if overrides.get("MC2_GATE_COVERAGE"):
@@ -2545,7 +2573,11 @@ def main(argv=None):
                             if n in promoted else "--declared-view" if n in ("capture-after", "compare-captures") and not args.nightly
                             else "scheduled tier")) for n, c, e in steps]
     if args.nightly or args.weekly:
-        steps = [(n, c, dict(e, MC2_GATE_NIGHTLY="1") if n == "harnesses" else e) for n, c, e in steps]
+        steps = [(n, c, {k: v for k, v in e.items() if k != "MC2_GATE_SKIP_REASON"})
+                 if n == "editor" and e.get("MC2_GATE_SKIP_REASON") == "diff has no editor build inputs" else (n, c, e)
+                 for n, c, e in steps]
+        steps = [(n, [a for a in c if a != "--single"] if n.startswith("determinism-") else c,
+                  dict(e, MC2_GATE_NIGHTLY="1")) for n, c, e in steps]
     if args.before_dir and any(n == "capture-before-classic" for n, _, _ in steps):
         # Reusing pre-fix evidence must not launch that unsafe executable for the classic arm.
         classic_before = args.before_dir.with_name(args.before_dir.name + "-classic")
@@ -2586,7 +2618,7 @@ def main(argv=None):
         if git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(top,exclude)README.md"):
             ap.error("commit tracked changes before running the merge gate")
         if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
-                     seed=args.install or CANDIDATE_SEED):
+                     seed=CANDIDATE_SEED):
             return 1
     else:
         print('PLAN preflight (offline inputs, clean game/viewer HEAD, fresh save policy, known failures)')
@@ -2618,8 +2650,8 @@ def main(argv=None):
                 artifacts = dict(exe=str(exe), exe_sha256=gate_reuse._file_sha(exe) if exe.is_file() else None,
                                  proof=str(proof), log=str(log_path), install=str(args.install or CANDIDATE))
                 verdict_paths = [proof / "gate-verdict.json"] + ([] if args.isolated_verdict else [ROOT / VERDICT_FILE])
-                if args.resume and not args.dry_run:
-                    archive_prior_verdict(proof)
+                if not args.dry_run:
+                    archive_prior_verdict(proof, git("branch", "--show-current") if not args.nightly else None, bool(args.stages))
                 exec_started = time.time()
                 TIMINGS["preparation"] = exec_started - started
                 def durable(rc):

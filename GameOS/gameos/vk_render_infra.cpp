@@ -12,6 +12,7 @@
 #include "vk_material_sampler.h"
 #include "../../RenderCore/TemporalInputs.h"
 #include "../../RenderCore/UpscalerProvider.h"
+#include "../../RenderCore/EngineView.h"
 extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "vk_texture_residency.h"
 #include "imgui.h"
@@ -512,12 +513,21 @@ struct Recipe {
     std::vector<VkPipelineColorBlendAttachmentState> attachments; std::vector<VkDynamicState> dynamics;
     std::vector<VkFormat> formats; std::vector<VkSampleMask> sampleMasks;
     std::vector<VkPipelineShaderStageCreateInfo> stages; std::vector<Shader> shaders;
+    // Specialization constants per stage (kept for the Wireframe twin: the fill pipeline's constants, re-wired by wire()).
+    std::vector<std::vector<VkSpecializationMapEntry>> specMaps; std::vector<std::vector<unsigned char>> specBytes; std::vector<VkSpecializationInfo> specs;
+    VkPipeline line=VK_NULL_HANDLE;   // Wireframe twin (scene debug view), built lazily by wireframeTwin()
+    bool wireLogged=false, wireFailed=false;   // MC2_DIAG_VERBOSE report once per pipeline; a failed line pipeline is not retried
     uint64_t hash=0;
     void stage(VkPipelineShaderStageCreateInfo info) {
         if(info.pNext || info.pSpecializationInfo || !info.pName || std::strcmp(info.pName,"main")) reloadable=false;
         auto it=state().shaders.find(info.module);
         if(it==state().shaders.end()) { reloadable=false; shaders.emplace_back(); }
         else { const auto& [module,sh]=*it; shaders.push_back(sh); hash^=sh.hash; }
+        specMaps.emplace_back(); specBytes.emplace_back();
+        if(const VkSpecializationInfo* si=info.pSpecializationInfo) {
+            specMaps.back().assign(si->pMapEntries,si->pMapEntries+si->mapEntryCount);
+            specBytes.back().assign(static_cast<const unsigned char*>(si->pData),static_cast<const unsigned char*>(si->pData)+si->dataSize);
+        }
         info.pName="main"; info.pSpecializationInfo=nullptr; info.pNext=nullptr; stages.push_back(info);
     }
     void capture(const VkGraphicsPipelineCreateInfo& in) {
@@ -548,6 +558,12 @@ struct Recipe {
     }
     void wire() {
         g.pStages=stages.data(); c.stage=stages.front();
+        specs.resize(stages.size());
+        for(size_t i=0;i<stages.size();++i) {
+            if(specMaps[i].empty()) { stages[i].pSpecializationInfo=nullptr; continue; }
+            specs[i]=VkSpecializationInfo{static_cast<uint32_t>(specMaps[i].size()),specMaps[i].data(),specBytes[i].size(),specBytes[i].data()};
+            stages[i].pSpecializationInfo=&specs[i];
+        }
         if(g.pVertexInputState) { vi.pVertexBindingDescriptions=bindings.data(); vi.pVertexAttributeDescriptions=attributes.data(); g.pVertexInputState=&vi; }
         if(g.pInputAssemblyState) g.pInputAssemblyState=&ia;
         if(g.pTessellationState) g.pTessellationState=&tess;
@@ -558,6 +574,12 @@ struct Recipe {
         if(g.pColorBlendState) { blend.pAttachments=attachments.data(); g.pColorBlendState=&blend; }
         if(g.pDynamicState) { dyn.pDynamicStates=dynamics.data(); g.pDynamicState=&dyn; }
         if(rendering.sType) { rendering.pColorAttachmentFormats=formats.data(); g.pNext=&rendering; }
+    }
+    // A scene pipeline: geometry (vertex attributes) rasterized into colour through dynamic rendering. Post, present and HUD
+    // pipelines use a render pass; depth-only casters write no colour.
+    bool sceneColour() const {
+        return rendering.sType && rendering.colorAttachmentCount && vi.vertexAttributeDescriptionCount &&
+               std::any_of(attachments.begin(),attachments.end(),[](const VkPipelineColorBlendAttachmentState& a){ return a.colorWriteMask!=0; });
     }
 };
 auto& recipes() { static auto* r=std::make_unique<std::unordered_map<uint64_t,std::unique_ptr<Recipe>>>().release(); return *r; }
@@ -755,9 +777,36 @@ void setSceneViewport(VkCommandBuffer cb, uint32_t w, uint32_t h) {
     vkCmdSetViewport(cb, 0, 1, &vp);
 }
 void bind(VkCommandBuffer cb,VkPipelineBindPoint point,VkPipeline pipeline) {
+    // Scene debug view Wireframe: a scene pipeline binds its line-fill twin (built from the recipe on first use).
+    const VkPipeline bound = point==VK_PIPELINE_BIND_POINT_GRAPHICS && RenderCore::sceneDebugView().mode==RenderCore::ViewMode::Wireframe ? wireframeTwin(pipeline) : pipeline;
     auto& s=state(); std::lock_guard lock(s.mutex); auto it=pipelineTokens().find(pipeline);
     if(it!=pipelineTokens().end()) { const auto& [handle,token]=*it; breadcrumb("bind","pipeline",recipes().at(token)->hash); }
-    vkCmdBindPipeline(cb,point,pipeline);
+    vkCmdBindPipeline(cb,point,bound);
+}
+VkPipeline wireframeTwin(VkPipeline fill) {
+    auto& s=state(); if(!s.dev) return fill;
+    std::lock_guard lock(s.mutex); const auto it=pipelineTokens().find(fill);
+    if(it==pipelineTokens().end()) return fill;
+    const auto& [handle,token]=*it;
+    Recipe& r=*recipes().at(token);
+    if(r.isCompute || r.retired || !r.sceneColour()) {
+        // MC2_DIAG_VERBOSE: which scene pipelines stay filled (once per pipeline).
+        const bool report=mc2::gate::get<"MC2_DIAG_VERBOSE">() && !r.isCompute && !r.retired && !r.wireLogged;
+        if(report) { r.wireLogged=true; mc2::fmt::print_err("[WIREFRAME_TWIN] stays filled: dynamic rendering {} colour attachments {} vertex attributes {} blend attachments {}\n",
+            mc2::fmt::as_u32(r.rendering.sType!=0),mc2::fmt::as_u32(r.rendering.colorAttachmentCount),mc2::fmt::as_u32(r.vi.vertexAttributeDescriptionCount),mc2::fmt::as_u32(r.attachments.size())); }
+        return fill;
+    }
+    if(!r.line && !r.wireFailed) {
+        // The capture keeps the driver compile and the recipe storage under the infra mutex: a dev view, once per pipeline bound.
+        r.wire();
+        VkGraphicsPipelineCreateInfo g=r.g;
+        VkPipelineRasterizationStateCreateInfo rs=r.rs; rs.polygonMode=VK_POLYGON_MODE_LINE; g.pRasterizationState=&rs;
+        VkPipeline twin=VK_NULL_HANDLE;
+        const VkResult result=vkCreateGraphicsPipelines(s.dev,s.cache,1,&g,nullptr,&twin);
+        if(result==VK_SUCCESS) r.line=twin;
+        else { r.wireFailed=true; if(mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[WIREFRAME_TWIN] line pipeline failed: result {}\n",mc2::fmt::as_u32(result)); }
+    }
+    return r.line ? r.line : fill;
 }
 uint64_t adoptPipeline(VkDevice,VkPipeline pipeline) {
     auto& s=state(); std::lock_guard lock(s.mutex); auto it=pipelineTokens().find(pipeline);
@@ -773,6 +822,7 @@ VkPipeline currentPipeline(uint64_t token) {
 void destroyOwnedPipeline(uint64_t token) {
     auto& s=state(); std::lock_guard lock(s.mutex); auto it=recipes().find(token); if(it==recipes().end()) return;
     const auto& [key,recipe]=*it; const auto pipeline=recipe->original;
+    if(recipe->line) getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,recipe->line));   // Wireframe twin: a frame may still bind it
     pipelineTokens().erase(pipeline); recipes().erase(it); vkDestroyPipeline(s.dev,pipeline,nullptr);
 }
 void deferPipeline(uint64_t token) {

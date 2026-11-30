@@ -10,7 +10,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | file | line | call | window |
 | --- | --- | --- | --- |
 | `scripts/camera_sweep_smoke.py` | 101 | `nofocus.spawn` | desktop-composite |
-| `scripts/game_auto.py` | 133 | `nofocus.spawn` | desktop-composite |
+| `scripts/game_auto.py` | 129 | `nofocus.spawn` | desktop-composite |
 | `scripts/mech_shot.py` | 87 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 171 | `nofocus.spawn` | offscreen |
 | `scripts/mechbay_preview_harness.py` | 185 | `nofocus.spawn` | offscreen |
@@ -18,14 +18,14 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/renderdoc_capture.py` | 265 | `subprocess.run` **raw, allowed:** renderdoccmd convert is a console file converter, not the game; windowless via hidden_kwargs | offscreen |
 | `scripts/run_battle_bench.py` | 503 | `subprocess.call` **raw, allowed:** re-runs this same bench script (python child); it launches the game through its own offscreen path | offscreen |
 | `scripts/run_editor_capture.py` | 46 | `nofocus.spawn` | offscreen |
-| `scripts/run_editor_playtest_smoke.py` | 246 | `nofocus.spawn` | offscreen |
+| `scripts/run_editor_playtest_smoke.py` | 219 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_smoke.py` | 910 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_smoke.py` | 1222 | `nofocus.spawn` | offscreen |
 | `scripts/run_editor_smoke.py` | 1748 | `nofocus.spawn` | offscreen |
 | `scripts/run_mp_loopback_proof.py` | 139 | `nofocus.spawn` | offscreen |
 | `scripts/run_player_path.py` | 178 | `nofocus.spawn` | offscreen |
-| `scripts/run_smoke.py` | 421 | `nofocus.spawn` | offscreen |
-| `scripts/run_smoke_asan.py` | 203 | `nofocus.spawn` | offscreen |
+| `scripts/run_smoke.py` | 396 | `nofocus.spawn` | offscreen |
+| `scripts/run_smoke_asan.py` | 195 | `nofocus.spawn` | offscreen |
 | `scripts/run_tool_capture.py` | 108 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 564 | `nofocus.spawn` | offscreen |
 | `scripts/run_visual_capture.py` | 938 | `nofocus.spawn` | offscreen |
@@ -48,7 +48,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/tests/test_launcher_save_dir.py` | 59 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_launcher_save_dir.py` | 76 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_nofocus_env.py` | 47 | `nofocus.spawn` | offscreen |
-| `scripts/tests/test_nofocus_env.py` | 78 | `nofocus.spawn` | offscreen |
+| `scripts/tests/test_nofocus_env.py` | 86 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 67 | `nofocus.run` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 179 | `nofocus.run` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 343 | `nofocus.run` | offscreen |
@@ -58,7 +58,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tests/smoke/object_visual_diff.py` | 123 | `nofocus.run` | offscreen |
 | `tests/smoke/scene_resize.py` | 37 | `nofocus.spawn` | offscreen |
 | `tools/campaign_save_roundtrip.py` | 192 | `nofocus.spawn` | offscreen |
-| `tools/import_campaign.py` | 329 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
+| `tools/import_campaign.py` | 330 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
 | `tools/mod_smoke.py` | 1064 | `nofocus.run` | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |

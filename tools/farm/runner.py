@@ -16,6 +16,7 @@ sys.path.append(str(runner_dir))  # queue_lock.py sits next to runner.py (also w
 if len(runner_dir.parents) > 1:
     sys.path.append(str(runner_dir.parents[1] / 'scripts'))
 import console_child
+import proc
 import queue_lock
 
 
@@ -53,16 +54,14 @@ def run_job(path, root):
                 if child.poll() is None:
                     # Only this job's PID and descendants; never kill by image name.
                     if os.name == 'nt':
-                        subprocess.run(['taskkill', '/PID', str(child.pid), '/T', '/F'],
-                                       stdout=log, stderr=subprocess.STDOUT, check=False,
-                                       **console_child.child_kwargs(redirected=True))
+                        proc.kill_tree(child.pid)
                     else:
                         child.kill()
                     child.wait()
     except Exception as exc:
         result['error'] = f'{type(exc).__name__}: {exc}'
     if job.get('type') == 'mod-smoke':
-        # The child cannot run finally after taskkill /T /F. Collect before completion.
+        # The child cannot run finally after its tree is killed. Collect before completion.
         result['artifacts_collected'] = False
         try:
             for folder in ('crashes', 'debug_state', 'savegame'):

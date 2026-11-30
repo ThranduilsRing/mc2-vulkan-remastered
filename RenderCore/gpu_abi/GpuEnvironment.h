@@ -40,7 +40,7 @@ struct EnvironmentUBO {
     float   cementSky[4];         // @vec4 rgb cement/overlay sky; w water SKY_AMBIENT
     float   lightingParams[4];    // @vec4 mode (0 Fixed, 1 Live), todWeight (0 Fixed), fog full distance, reserved
     float   nightState[4];        // @vec4 night flag, night factor, mission darkness, reserved
-    float   debugView[4];         // @vec4 x = scene debug view (RenderCore::sceneDebugShaderCode: 0 lit, 1 clay, 2 albedo, 3 normals, 4 lighting only); y = hidden RenderCore::kScene* category bits; zw reserved
+    float   debugView[4];         // @vec4 x = scene debug view (RenderCore::sceneDebugShaderCode: 0 lit, 1 clay, 2 albedo, 3 normals, 4 lighting only, 5 wireframe); y = hidden RenderCore::kScene* category bits; zw reserved
 };
 
 #include "GpuEnvironment.layout.gen.h"

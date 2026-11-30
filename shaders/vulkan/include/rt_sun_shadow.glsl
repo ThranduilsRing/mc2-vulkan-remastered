@@ -40,9 +40,15 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 #define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
 // Static props (mask 0x0C = opaque set | alpha-cut set) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
 // movers-only TLAS rebuilt when a pose changed. Penumbra rays are props only; a mover casts one hard ray (rtSunMoverVisibility).
+// Scene debug view (where debug_view_vk.glsl is in scope): a hidden category stops casting. Its hidden bits share the mask positions (props 0x04, trees 0x08).
+#ifdef DEBUG_VIEW_VK_GLSL
+#define RT_SUN_PROP_MASK (0x0C & ~uint(uEnv.debugView.y))
+#else
+#define RT_SUN_PROP_MASK 0x0C
+#endif
 bool rtSunRayBlocked(vec3 origin, vec3 dir) {
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x0C, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, RT_SUN_PROP_MASK, origin, 0.5, dir, 512.0);
     SUN_QUERY_OCCLUDED(query)
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }

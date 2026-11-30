@@ -149,6 +149,15 @@ std::string compile(Fixture& fixture, const std::string& name, bool library) {
 
 }
 
+TEST_CASE("ABLCompile/source line beyond the legacy 2048 byte limit compiles") {
+	Sources sources;
+	// Keep the assignment past the old boundary so truncation cannot pass silently.
+	sources["longline.abl"] = "module longline;\nvar\nstatic integer result;\ncode\n"
+		+ std::string(4096, ' ') + "result = 1;\nendmodule.\n";
+	Fixture fixture(sources);
+	CHECK(compile(fixture, "longline.abl", false).empty());
+}
+
 TEST_CASE("MagicBrain/every campaign warrior compiles FixABL'd against the Magic library with the real compiler") {
 	namespace fs = std::filesystem;
 	const fs::path install = fs::is_regular_file("mission.fst") ? fs::current_path() : fs::path("A:/Games/mc2-opengl/mc2-win64-v0.4c");

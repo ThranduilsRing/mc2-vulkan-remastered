@@ -3,6 +3,7 @@
 #include "../mclib/camera.h"
 #include "../GameOS/include/gameos.hpp"
 #include <filesystem>
+#include "mc2_diag_verbose.h"
 
 // GameOS terrain/prop light setters without a public header (gameos_graphics_tparams.cpp, gos_static_prop_batcher_shadow.cpp).
 void gos_SetNightState(bool isNight, float nightFactor);
@@ -57,5 +58,18 @@ void publishFrameLightState(Camera& cam) {
     float Sf[3], Af[3];
     for (int c = 0; c < 3; ++c) { Sf[c] = static_cast<float>(S[c]); Af[c] = static_cast<float>(A[c]); }
     gos_SetPropLightContract(Sf, Af, static_cast<float>(F), D);
+    static unsigned diagnosticFrame = 0;
+    if (mc2::gate::get<"MC2_DEBUG_STATE_DUMP">() && ++diagnosticFrame == 100) {
+        MC2_DIAGFE(stderr, "[PARITY_LIGHT_INPUT] environment=%s\n", visualTuning_environmentJson().c_str());
+        MC2_DIAGFE(stderr, "[PARITY_LIGHT_INPUT] prop_sun=%d,%d,%d ambient=%d,%d,%d falloff=%d direction=%g,%g,%g lights=%ld\n",
+            S[0], S[1], S[2], A[0], A[1], A[2], F, D[0], D[1], D[2], cam.getNumLights());
+        for (long i = 0; i < cam.getNumLights(); ++i) {
+            const auto light = cam.getWorldLight(i);
+            if (!light) continue;
+            MC2_DIAGFE(stderr, "[PARITY_LIGHT_INPUT] light=%ld type=%lu active=%d rgb=%08lx intensity=%g position=%g,%g,%g falloff=%g,%g\n",
+                i, light->lightType, light->active, light->GetaRGB(), light->intensity,
+                light->position.x, light->position.y, light->position.z, light->closeDistance, light->farDistance);
+        }
+    }
 }
 } // namespace GameAdapters::Environment

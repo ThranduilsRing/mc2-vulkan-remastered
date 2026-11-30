@@ -22,11 +22,10 @@ target_include_directories(vfx_lifecycle_tests PRIVATE
     "${MC2_WORKTREE_ROOT}/tests/unit")
 mc2_link_gate(vfx_lifecycle_tests)
 mc2_asan_runtime(vfx_lifecycle_tests)
+target_link_libraries(vfx_lifecycle_tests PRIVATE ZLIB::ZLIB)
 if(WIN32)
-    target_link_libraries(vfx_lifecycle_tests PRIVATE Psapi "${MC2_WORKTREE_ROOT}/3rdparty/lib/x64/zlib.lib")
+    target_link_libraries(vfx_lifecycle_tests PRIVATE Psapi)
 else()
-    find_package(ZLIB REQUIRED)
-    target_link_libraries(vfx_lifecycle_tests PRIVATE ZLIB::ZLIB)
     target_sources(vfx_lifecycle_tests PRIVATE
         "${MC2_WORKTREE_ROOT}/GameOS/src/platform_winuser.cpp"
         "${MC2_WORKTREE_ROOT}/GameOS/src/platform_stdlib.cpp"
