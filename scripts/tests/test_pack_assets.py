@@ -126,4 +126,5 @@ def test_only_vfs_readable_content_is_packed():
     assert pa.packable("data/tgl/128/T.tga") and pa.packable("data/tgl/m.glb") and pa.packable("data/textures/a.ktx2")
     assert not pa.packable("data/missions/mc2_01.beauty/shoreline_mask.png")
     assert not pa.packable("data/missions/mc2_01.beauty/visual_height_4x.r32")
+    assert not pa.packable("data/model_overrides/tree/detail/0_orm.ktx2")
     assert not pa.packable("data/visual_tuning.json") and not pa.packable("mods/k/data/x.tga")
