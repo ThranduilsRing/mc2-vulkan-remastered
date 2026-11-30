@@ -89,6 +89,23 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 	result = file->readLong( 4, 2, houseID );
 	ID |= ((houseID << 8) & 0x0000ff00);
 	gosASSERT( result == NO_ERR );
+	// Prime CSV critical table: repeated entries are one weapon, not extra mounts.
+	static constexpr int body[]{0,4,5,2,3,1,6,7};
+	std::vector<long> seen;
+	for (int loc = 0; loc < 8; ++loc) for (int slot = 0; slot < 12; ++slot) {
+		long item = -1, id = 255;
+		if (file->readLong(102 + slot, 2 + loc, item) != NO_ERR || item < 0 || item >= 71 ||
+			std::find(seen.begin(), seen.end(), item) != seen.end()) continue;
+		seen.push_back(item);
+		if (file->readLong(26 + item, 5, id) != NO_ERR) continue;
+		auto component = LogisticsData::instance->getComponent(id);
+		if (!component) continue;
+		const int type = component->get().getType();
+		const unsigned mask = type == COMPONENT_FORM_WEAPON_BALLISTIC ? mc2pkg::Ballistic :
+			type == COMPONENT_FORM_WEAPON_MISSILE ? mc2pkg::Missile :
+			type == COMPONENT_FORM_WEAPON_ENERGY || type == COMPONENT_FORM_WEAPON ? mc2pkg::Energy : 0;
+		if (mask) stockWeaponSlots[body[loc]].push_back(mask);
+	}
 
 	for ( int row = 9; row < 12; ++row )
 	{
@@ -591,6 +608,37 @@ mc2pkg::LocationVariant LogisticsVariant::locationRecord() const {
 	if (record.version < 2) mc2pkg::mapLegacyLocations(layout, record, specs, package);
 	else mc2pkg::validateLocations(layout, record, specs);
 	return record;
+}
+
+std::optional<int> LogisticsVariant::stockWeaponLocation(LogisticsComponent* component, int location) const {
+	if (!component || chassis->getPackage()) return std::nullopt;
+	const auto candidate = layoutComponent(*component);
+	if (!candidate.mountMask) return location >= 0 ? std::optional<int>{location} : std::nullopt;
+	const auto layout = mc2pkg::stockWeaponLayout(chassis->stockWeaponSlots, chassis->getHouseID() >= 4);
+	const auto record = locationRecord();
+	std::vector<mc2pkg::LocationItem> items;
+	for (int i = 0; i < componentCount; ++i)
+		items.push_back({layoutComponent(*components[i].component), record.items[i].location, record.items[i].slot, 0});
+	for (int loc = 0; loc < 8; ++loc) {
+		if (location >= 0 && loc != location) continue;
+		if (std::count_if(items.begin(),items.end(),[&](const auto& item) { return item.location == loc; }) >= 12) continue;
+		auto all = items;
+		all.push_back({candidate,loc,-1,0});
+		if ((chassis->getHouseID() >= 4 || (candidate.allowed & (1u << loc))) && mc2pkg::matchLocationMounts(layout, all, loc)) return loc;
+	}
+	return std::nullopt;
+}
+
+int LogisticsVariant::addComponentAtLocation(LogisticsComponent* component, long& x, long& y, int location) {
+	if (layoutComponent(*component).mountMask && !stockWeaponLocation(component, location)) return NO_COMPATIBLE_MOUNT;
+	const int result = addComponent(component, x, y);
+	if (!result) {
+		auto& added = components[componentCount - 1];
+		added.bodyLocation = location; added.bodySlot = 0; added.layoutHardpoint = 0;
+		while (std::any_of(components, components + componentCount - 1, [&](const auto& item) { return item.bodyLocation == location && item.bodySlot == added.bodySlot; })) ++added.bodySlot;
+		layoutState.version = 2; layoutState.edited = true;
+	}
+	return result;
 }
 
 bool LogisticsVariant::restoreLocationRecord(mc2pkg::LocationVariant record) {

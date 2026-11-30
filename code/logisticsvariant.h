@@ -78,6 +78,7 @@ public:
 	mc2::armor::Allocation baseArmorLoc{};
 	std::array<int, 8> structure{};
 	bool armorEditable = false;
+	std::array<std::vector<unsigned>, 8> stockWeaponSlots;
 
 protected:
 
@@ -229,6 +230,8 @@ protected:
 		bool fillArmor();		// every location to its limit, buying plating while the payload allows
 		int stripWeapons();		// removes every weapon and equipment item (armor plating stays); returns the count
 		bool restoreLocationRecord(mc2pkg::LocationVariant record);
+		std::optional<int> stockWeaponLocation(LogisticsComponent*, int location = -1) const;
+		int addComponentAtLocation(LogisticsComponent*, long& x, long& y, int location);
 		bool isLayoutGrandfathered() const { return locationRecord().grandfathered; }
 
 		const LogisticsChassis* getChassis() const { return chassis; }
