@@ -272,6 +272,7 @@ int MechLabScreen::init( FitIniFile& file )
 	mechList.move(0, -25);
 	path.init(artPath, "mcl_mc_3", ".tga");
 	locationFrame.setTexture(path);
+	locationFrame.setColor(0xffffffff);
 
 	// Grid drawing, selection and drag conversion consume these same rects.
 	for (int i = 7; i <= 11; ++i) {
@@ -2760,7 +2761,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	for (int i=0; i<5; ++i) {
 		const auto r = ml::actionRect(i); fill(r,0xff000000); frame(r);
 		const bool enabled = i >= 2 || getButton(ml::actionId(i))->isEnabled();
-		text({r.x+3,r.y+5,r.w-6,r.h-8},labels[i],enabled ? 0xffc66600 : 0xff808890,12,2);
+		text({r.x+3,r.y+2,r.w-6,r.h-4},labels[i],enabled ? 0xffc66600 : 0xff808890,11,2);
 	}
 	const auto allocation = pVariant->armorAllocation(MPlayer != nullptr);
 	const auto cap = pVariant->armorCapacity();
@@ -2880,6 +2881,6 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		: std::snprintf(mass,sizeof mass,"EQUIPMENT %.1f t",static_cast<double>(mc2pkg::massUsed(placed)));
 	if (mn > 0) std::snprintf(mass+mn,sizeof mass-mn," | TOTAL %.1f / %.1f t",static_cast<double>(pVariant->getWeight()),static_cast<double>(pVariant->getMaxWeight()));
 	text(strip,std::string(mass)+(special ? " | "+std::to_string(special)+" special: CLASSIC" : ""),0xffffd060,9,2);
-	text({405,488,190,15},std::format("ARMOR {}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);
-	text({405,506,190,15},std::format("HEAT {}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
+	text({285,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);
+	text({285,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
 }
