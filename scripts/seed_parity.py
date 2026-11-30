@@ -99,8 +99,11 @@ def reference_files(ref: Path) -> dict[str, int]:
                 rel = p.relative_to(ref).as_posix()
                 if is_parity(rel):
                     out[rel] = p.stat().st_size
+    packed = asset_parity.packed_superseded(ref)   # a packed reference holds these inside its packs, not loose
     for rel, expected in declared_assets().items():
         path = ref / rel
+        if not path.is_file() and rel in packed:
+            continue
         if not path.is_file():
             raise SystemExit(f"{PREFIX} FAIL: missing declared asset {ref / rel}")
         if _sha(path) != expected:
