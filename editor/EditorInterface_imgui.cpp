@@ -1,7 +1,7 @@
 // Editor: ImGui key mapping and the toolbar, companion, info, place and mission-tools panels.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
-#include "Gates/gate_cold.h"
+#include "Gates/gate_name.h"
 #include "document/MissionPackage.h"
 
 
