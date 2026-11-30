@@ -7,7 +7,13 @@
 #include "brain_execution_policy.h"
 #include "jump_target.h"
 
+extern float worldUnitsPerMeter;
 namespace {
+bool captureSafeBlast(const glm::vec3& position, float radius, const std::vector<glm::vec3>& protectedPositions) {
+    return std::none_of(protectedPositions.begin(), protectedPositions.end(), [&](const auto& required) {
+        return glm::distance(position, required) <= radius;
+    });
+}
 long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0, bool jump = false) {
     auto* object = ObjectManager->getByWatchID(intent.unitWatchId);
     if (!object || !object->isMover()) return 1;
@@ -291,6 +297,17 @@ void Mission::updateMissionTest(bool report) {
                 if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition))
                     captureTargets.push_back(specific->UnitWatchID());
     }
+    std::vector<glm::vec3> capturePositions;
+    for (long wid : captureTargets)
+        if (auto* required = ObjectManager->getByWatchID(wid))
+            capturePositions.push_back(required->getPosition());
+    const auto captureSafeTarget = [&](GameObjectPtr enemy) {
+        if (mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)) return false;
+        if (enemy->getObjectClass() != GROUNDVEHICLE) return true;
+        auto* type = static_cast<GroundVehicleType*>(enemy->getObjectType());
+        return type->explDmg <= 0 || captureSafeBlast(enemy->getPosition(),
+            (type->explRad + 100.0f) * worldUnitsPerMeter, capturePositions);
+    };
     bool extracting = false;
     for (auto* condition : destination->m_conditionList) {
         if (condition->Status() == OS_SUCCESSFUL) continue;
@@ -389,7 +406,7 @@ void Mission::updateMissionTest(bool report) {
                 auto* enemy = ObjectManager->get(contacts[c]);
                 if (!enemy || !enemy->getExists() || enemy->isDisabled() || enemy->isDestroyed()
                     || (captureObjective && enemy == objectiveTarget)
-                    || mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)
+                    || !captureSafeTarget(enemy)
                     || !mover->isEnemy(enemy->getTeam()) || !mover->lineOfSight(enemy)) continue;
                 const float distance = mover->distanceFrom(enemy->getPosition());
                 if (distance > std::max(300.0f, mover->getMaxFireRange())) continue;
@@ -516,10 +533,14 @@ void Mission::updateMissionTest(bool report) {
         auto intent = producePlayerIntent(mover->getPilot(), location,
             extracting ? squads[index].targetWatchId
                 : objectiveTarget && !captureObjective ? objectiveTarget->getWatchID() : 0, squads[index], scenarioTime);
-        if (captureObjective && objectiveTarget && intent.targetWatchId == objectiveTarget->getWatchID()) {
+        auto* intentTarget = ObjectManager->getByWatchID(intent.targetWatchId);
+        if ((captureObjective && objectiveTarget && intent.targetWatchId == objectiveTarget->getWatchID())
+            || (intent.goal == mc2::player::Goal::Attack && intentTarget && !captureSafeTarget(intentTarget))) {
             intent = {static_cast<long>(mover->getWatchID()), mc2::player::Goal::Move, location};
             intent.posture = mc2::player::Posture::Advance;
         }
+        auto* lastTarget = mover->getPilot()->getLastTarget();
+        if (lastTarget && !captureSafeTarget(lastTarget)) mover->getPilot()->setLastTarget(nullptr);
         // Keep the force outside its own pending strike, including moving/capturing units.
         if (scenarioTime < test.airstrikeUntil && !mover->isRefit() && !mover->isRecover()
             && !mover->isGuardTower()) {
