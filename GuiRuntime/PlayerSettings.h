@@ -269,19 +269,18 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         mod.author = first == std::string::npos ? "Unknown (credits not supplied)" : mod.author.substr(first);
         mod.group = text("campaign_group");
         const auto deps = json.is_object() ? json.value("dependencies", nlohmann::json::array()) : nlohmann::json::array();
-        // Older Magic imports share the Omnitech base, but retain the original stock campaign/tutorial layout.
-        const bool magic = !id.starts_with("MC2X-") && std::find(deps.begin(), deps.end(), "mco-compat") != deps.end() && mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
-        if (mod.group.empty() && !magic && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
-        if (mod.group.empty() && !magic && (id.starts_with("MCO-") || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end())) mod.group = "MechCommander Omnitech";
-        mod.tag = text("tag");
-        if (mod.tag.empty()) mod.tag = magic ? "Magic" : (id.find('-') == std::string::npos ? id : mod.name);
+        // Magic's Omnitech original: an older import carries tag "Magic" or the stock campaign/tutorial layout beside its own campaign.
+        const bool magic = !id.starts_with("MC2X-") && (text("tag") == "Magic" || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end())
+                            && mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
+        if (magic) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }
+        else if (mod.group.empty() && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
+        else if (mod.group.empty() && (id.starts_with("MCO-") || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end())) mod.group = "MechCommander Omnitech";
+        mod.tag = id == "keid-v" ? "Keid-V" : std::string();
         const auto dash = description.find(" - ");
-        if (text("tag").empty() && dash != std::string::npos && by != std::string::npos) mod.tag = description.substr(0, dash);
         if (dash != std::string::npos && by != std::string::npos) {
             mod.name = description.substr(dash + 3, by - dash - 3);
             const auto end = mod.name.find(" campaign");
             if (end != std::string::npos) mod.name.resize(end);
-            std::replace(mod.tag.begin(), mod.tag.end(), ' ', '-');
         }
         mod.kind = packKind(text("type"), id, !mod.campaigns.empty(), !mod.missions.empty());
         result.push_back(std::move(mod));
@@ -301,8 +300,11 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
     };
     for (const auto& mod : mods) {
         if (mod.kind != "campaign" || mod.id == activeMod || unusable(mod.id)) continue;
+        // A mod that ships the stock campaign and tutorial beside its own campaigns (Magic's Omnitech original) repeats the plain
+        // stock rows with those two, alone or in its family: only its own campaigns are listed.
+        const bool stockLayout = mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
         for (const auto& [fit, info] : mod.campaigns) {
-            if (fit == "tutorial" && mod.group.empty()) continue;
+            if ((stockLayout && (fit == "tutorial" || fit == "campaign")) || (fit == "tutorial" && mod.group.empty())) continue;
             std::string title = info.title.empty() ? mod.name : info.title;
             if (mod.group.empty()) {
                 if (fit == "campaign" && mod.campaigns.size() > (mod.campaigns.contains("tutorial") ? 2u : 1u)) continue;
@@ -311,8 +313,14 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
             const auto suffix = title.find(" (MC2X");
             if (suffix != std::string::npos) title.resize(suffix);
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
-            result.push_back({campaignKey(mod.id, fit), mod.group.empty() ? "[" + mod.tag + "] " + title : title, mod.group, mod.author});
+            result.push_back({campaignKey(mod.id, fit), mod.tag.empty() ? title : "[" + mod.tag + "] " + title, mod.group, mod.author});
         }
+    }
+    // A row whose title another row shares too (the two editions of Exodus) carries its mod's name.
+    for (auto& entry : result) {
+        if (std::count_if(result.begin(), result.end(), [&](const MenuCampaign& other) { return other.text == entry.text; }) < 2) continue;
+        const auto mod = std::find_if(mods.begin(), mods.end(), [&](const ModCampaigns& m) { return entry.key.starts_with(m.id + "::"); });
+        if (mod != mods.end() && mod->name != entry.text) entry.text += " (" + mod->name + ")";
     }
     return result;
 }
