@@ -73,7 +73,9 @@ inline CampaignInfo campaignInfo(std::string_view source) {
         const auto quote = line.find_first_not_of(" \t", equal + 1);
         if (quote == std::string_view::npos || line[quote] != '"') continue;
         const auto close = line.find('"', quote + 1);
-        if (close != std::string_view::npos) result.title = line.substr(quote + 1, close - quote - 1);
+        if (close == std::string_view::npos) continue;
+        result.title = line.substr(quote + 1, close - quote - 1);
+        for (auto at = result.title.find("\\'"); at != std::string_view::npos; at = result.title.find("\\'", at)) result.title.erase(at, 1);
     }
     return result;
 }
@@ -300,16 +302,19 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
     };
     for (const auto& mod : mods) {
         if (mod.kind != "campaign" || mod.id == activeMod || unusable(mod.id)) continue;
-        // A mod that ships the stock campaign and tutorial beside its own campaigns (Magic's Omnitech original) repeats the plain
-        // stock rows with those two, alone or in its family: only its own campaigns are listed.
-        const bool stockLayout = mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
+        // The untitled stock campaign and tutorial shipped in a mod folder repeat the plain stock rows: beside campaigns of the
+        // mod's own (Magic's Omnitech original) they are left out; alone (Magic Expansion) the mod is the campaign and keeps its name.
+        const auto campaign = mod.campaigns.find("campaign"), tutorial = mod.campaigns.find("tutorial");
+        const bool stockPair = campaign != mod.campaigns.end() && tutorial != mod.campaigns.end()
+                               && campaign->second.title.empty() && tutorial->second.title.empty();
         for (const auto& [fit, info] : mod.campaigns) {
-            if ((stockLayout && (fit == "tutorial" || fit == "campaign")) || (fit == "tutorial" && mod.group.empty())) continue;
-            std::string title = info.title.empty() ? mod.name : info.title;
+            if (fit == "tutorial" && (mod.group.empty() || stockPair)) continue;
+            const bool whole = stockPair && fit == "campaign" && mod.campaigns.size() == 2;
+            std::string title = info.title.empty() || whole ? mod.name : info.title;
             if (mod.group.empty()) {
                 if (fit == "campaign" && mod.campaigns.size() > (mod.campaigns.contains("tutorial") ? 2u : 1u)) continue;
                 title = mod.name;
-            }
+            } else if (stockPair && fit == "campaign" && !whole) continue;
             const auto suffix = title.find(" (MC2X");
             if (suffix != std::string::npos) title.resize(suffix);
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
