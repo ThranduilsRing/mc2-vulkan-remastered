@@ -1256,7 +1256,7 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
                     && restored->getAlignment() == team && restored->appearance()->rotation == yaw;
                 const bool redone = history->Redo() && mgr->getBuildings().size() + 1 == count;
                 const bool cleanup = history->Undo() && mgr->getBuildings().size() == count;
-                fprintf(stderr, "[EDITOR_CLI v1] event=delete_undo_unit delete=%d undo=%d properties=%d redo=%d cleanup=%d\n",
+                fprintf(stderr, "Delete/Undo manager check: delete=%d undo=%d properties=%d redo=%d cleanup=%d\n",
                     deleted, undone, properties, redone, cleanup);
                 target = mgr->getObjectAtLocation(pos.x, pos.y);
                 if (target) { mgr->unselectAll(); mgr->select(*target,true); }
