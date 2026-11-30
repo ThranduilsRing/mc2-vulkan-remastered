@@ -1587,10 +1587,15 @@ def verdict_of(result, steps, failed=None):
     return ("INFRA" if infra_only else "FAIL" if result else ("PARTIAL" if skipped else "PASS")), skipped
 
 
-def archive_prior_verdict(proof):
+def archive_prior_verdict(proof, branch=None, stages=False):
     """A resumed gate reuses its proof dir: keep the earlier run's verdict as gate-verdict-<n>.json (first free n) before the
     new run writes gate-verdict.json, so a 3-run window keeps all three (meta-0220 P1#5)."""
     proof = Path(proof)
+    if branch is not None and not stages:
+        launches = sum(json.loads(p.read_text(encoding="utf-8")).get("branch") == branch
+                       for p in proof.glob("gate-verdict*.json"))
+        if launches >= 2:
+            raise ValueError("drop the red tip and publish green tips (max 2 launches)")
     prior = proof / "gate-verdict.json"
     if not prior.is_file():
         return None
@@ -2621,8 +2626,8 @@ def main(argv=None):
                 artifacts = dict(exe=str(exe), exe_sha256=gate_reuse._file_sha(exe) if exe.is_file() else None,
                                  proof=str(proof), log=str(log_path), install=str(args.install or CANDIDATE))
                 verdict_paths = [proof / "gate-verdict.json"] + ([] if args.isolated_verdict else [ROOT / VERDICT_FILE])
-                if args.resume and not args.dry_run:
-                    archive_prior_verdict(proof)
+                if not args.dry_run:
+                    archive_prior_verdict(proof, git("branch", "--show-current") if not args.nightly else None, bool(args.stages))
                 exec_started = time.time()
                 TIMINGS["preparation"] = exec_started - started
                 def durable(rc):
