@@ -20,7 +20,7 @@ ROOT = NIGHTLY_ROOT   # where merge_gate.py / gate_wait.py / the build run
 sys.path.insert(0, HERE)
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
 
-from smoke_lib.paths import PROOF_ROOT
+from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
 
 PROOF_ROOT = (PROOF_ROOT + '/merge-gate')
 NIFTY = "claude/play-1113"
@@ -229,7 +229,7 @@ def gate_cmd(weekly, names, base, window, proof):
     py = [sys.executable]
     return py + [f"{ROOT}/scripts/gate_wait.py", "--timeout", "7200", "--log", f"{proof}/gate_wait.log", "--"] + py + [
         f"{ROOT}/scripts/merge_gate.py", "--weekly" if weekly else "--nightly", "--proofs-dir", proof, "--isolated-verdict",
-        "--base", base, "--keep-going", "--install", "G:/mc2-installs/merge-gate",
+        "--base", base, "--keep-going", "--install", INSTALL_ROOT + "/merge-gate",
         *(["--window", str(window)] if window else []), "--stages"] + names
 
 
