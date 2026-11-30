@@ -6,6 +6,8 @@
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/vk_render_infra.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
+#include "../GameOS/gameos/gos_smoke.h"
+#include "../GameAdapters/SkyRenderAdapter.h"
 #include "texture_assets.h"
 #include "Gates/gate.h"
 #include <commctrl.h>
@@ -366,6 +368,10 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	// As in Mission::init: the load barrier below bakes the static shadows, and the forest light bake
 	// runs here, both against the load-time sun, which the first frame would otherwise set too late.
 	{
+		// The mission sky selects the HDRI the sky, water and image light upload at the load barrier.
+		long skyNumber = 1;
+		if (file.seekBlock("TheSky") == NO_ERR && file.readIdLong("SkyNumber", skyNumber) != NO_ERR) skyNumber = 1;
+		GameAdapters::Sky::setSkyNumber(static_cast<int>(skyNumber));
 		const glm::vec3 sun = eye->sunDirection();
 		gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
 		MC2_LOAD_SCOPE("editor.forestOcclusion");
@@ -705,6 +711,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	tacMapBmp = (DWORD*)((BYTE*)pMemory);
 	
 	setMapName( lowerFileName );
+	SmokeMode::markMissionReady();   // as in the game's first mission frame: props re-bake their light against the live scene
 
 	EditorDataWarmTerrain("initTerrainFromPCV");
 
