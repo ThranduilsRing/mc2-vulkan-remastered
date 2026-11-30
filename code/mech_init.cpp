@@ -192,7 +192,7 @@ void BattleMech::init (bool create, ObjectTypePtr _type) {
 }
 
 float BattleMech::getStatusRating (void) {
-
+	if (!getPilot()) return 0.0f;
 	float weaponEffect = weaponEffectiveness / maxWeaponEffectiveness;
 
 	float armorHead = armor[MECH_ARMOR_LOCATION_HEAD].curArmor / armor[MECH_ARMOR_LOCATION_HEAD].maxArmor * 0.6 + 0.4;
