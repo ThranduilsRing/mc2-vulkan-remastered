@@ -91,6 +91,7 @@
     "scripts/check-capture-determinism.py": "python wrapper that starts the harness (run_smoke / run_visual_capture); the engine launch downstream goes through nofocus.spawn",
     "scripts/check-default-build-quiet.py": "runs scripts/run_smoke.py under sys.executable through console_child.child_kwargs for a fresh default smoke, only under --fresh-smoke with an explicit --exe (the merge_gate quiet stage; the offline contracts row never reaches it); the smoke harness owns the engine launch, host lease and background window policy",
     "scripts/check-vk-pipeline-layout.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
+    "scripts/proc.py": "the portable process layer: the program is whatever console tool the caller names (git, ninja, python); never the game, which starts only through nofocus.spawn. On Windows the spawn IS console_child.child_kwargs",
     "scripts/configure_ninja.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "scripts/deploy_payload.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",
     "scripts/mcp/mc2_render_state_server.py": "program is a variable (git, ninja, glslang, ktx, blender, cook tools, python); launch-site audit 2026-10-10: console tool, not the game",

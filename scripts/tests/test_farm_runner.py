@@ -481,6 +481,7 @@ def test_deployed_runner_replaces_interrupted_and_requeued_jobs(tmp_path):
     helper = tmp_path / 'harness/scripts'
     helper.mkdir(parents=True)
     shutil.copy2(console_child.__file__, helper / 'console_child.py')
+    shutil.copy2(Path(console_child.__file__).with_name('proc.py'), helper / 'proc.py')
     jobs = tmp_path / 'jobs'
     jobs.mkdir()
     (jobs / 'old.running').write_text('{}')

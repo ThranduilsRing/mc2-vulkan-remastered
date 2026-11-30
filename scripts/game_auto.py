@@ -32,12 +32,12 @@ import ctypes
 import os
 import sys
 import time
-import subprocess
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parent_watchdog import ParentWatch  # noqa: E402
+import proc  # noqa: E402
 # do_click/do_rclick/do_move genuinely NEED to move the pointer -- that is this
 # tool's whole job -- but without save/restore they leave it wherever the last
 # scripted action dropped it, and leave any ClipCursor the game installed held.
@@ -108,12 +108,7 @@ def running() -> bool:
     if pid is None:
         return False
     try:
-        out = subprocess.check_output(
-            ["tasklist", "/FI", f"PID eq {pid}", "/NH"],
-            stderr=subprocess.DEVNULL,
-            text=True, timeout=15, **nofocus.hidden_kwargs(),
-        )
-        return "mc2.exe" in out
+        return proc.pid_name(pid).casefold() == "mc2.exe"
     except Exception:
         return False
 
@@ -142,8 +137,7 @@ def kill():
     if pid is None:
         print("nothing launched by this tool")
         return
-    subprocess.run(["taskkill", "/F", "/PID", str(pid)], stderr=subprocess.DEVNULL,
-                   stdout=subprocess.DEVNULL, **nofocus.hidden_kwargs())
+    proc.kill(pid)
     os.remove(PID_FILE)
     print("killed")
 
