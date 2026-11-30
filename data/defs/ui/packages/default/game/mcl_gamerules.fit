@@ -1047,10 +1047,10 @@ GuiText {
     textRect = "130,472,540,32"
     visibleText = ""
     font = "Agency Regular"
-    fontSize = 17
+    fontSize = 15
     textAlign = "left"
     textAnchor = "left"
-    wrapText = false
+    wrapText = true
     colorArgb = "0xffc66600"
 }
 

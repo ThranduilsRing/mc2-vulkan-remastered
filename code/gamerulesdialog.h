@@ -48,6 +48,7 @@ private:
 	void moveFocus( int dir );
 
 	long lastSlider[kPageRows] = {};	// last slider position the dialog applied (the page slider is re-set to the snapped notch)
+	int highlightedRule = 5;
 	int focusRow = -1;				// slider row the left/right keys move
 	long techLevel = 1;				// the TechBrain level the drop-down shows (kept while Stock/Magic is picked); Veteran first
 	int aiHold = 0;					// frames after an AI pick that the row under the closed list stays hidden, so the same click cannot also hit it
