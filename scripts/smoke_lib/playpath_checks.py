@@ -190,7 +190,7 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gat
             continue
         message = f"frame {ms:.0f} ms > {HITCH_LIMIT_MS:.0f} ms after load"
         if gate_load:
-            print(f"WARN: {message} (concurrent gate load)", flush=True)
+            print(f"WARN: {message} (explicit merge hitch policy)", flush=True)
         else:
             problems.append(message)
     problems += [f"crash bundle {d}" for d in crash_dirs]
