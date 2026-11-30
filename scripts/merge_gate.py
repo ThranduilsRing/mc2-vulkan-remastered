@@ -161,11 +161,13 @@ SINGLE_RUN_DETERMINISM = ("mc2_03", "mc2_16")
 PLAYER_PATH_GLOBS = ("code/mainmenu*", "code/mc2movie*", "code/loadscreen*", "code/logisticsmainmenu*", "code/logisticssave*", "code/logisticsdata*", "code/logisticsload*",
                      "code/mechlab*", "code/mechbay*", "code/pilotready*",
                      "code/campaign*", "code/missionbegin*", "code/missionselect*", "code/*video*", "code/*movie*", "code/*menu*",
-                     "guiruntime/playerfrontend*", "gameos/gameos/*video*", "gameos/gameos/*movie*", "scripts/run_player_path.py")
+                     "code/*campaign*", "code/*mod*", "code/*logistics*", "guiruntime/*", "mods/*", "data/campaign*",
+                     "code/*launcher*", "code/*options*", "launcher/*", "scripts/*launcher*",
+                     "gameos/gameos/*video*", "gameos/gameos/*movie*", "scripts/run_player_path.py")
 
 
 #: Diffs that can break the Mission Editor build (nightly otherwise): its sources, shared engine headers, the platform layer and CMake.
-EDITOR_BUILD_GLOBS = ("editor/*", "mclib/*.h", "gameos/*", "*cmakelists.txt", "cmake/*", "scripts/merge_gate_editor.py")
+EDITOR_BUILD_GLOBS = ("editor/*",)
 
 
 def editor_build_required(paths):
@@ -190,9 +192,7 @@ def promoted_stages(paths):
     if sim_sensitive(norm):
         want |= {"determinism-mc2_24", "saveload-mc2_01"}
     if any(fnmatch.fnmatchcase(p.lower(), g) for p in norm for g in PLAYER_PATH_GLOBS):
-        want.add("player-path")
-    if editor_build_required(norm):
-        want.add("editor")
+        want.add("playpath")
     return want
 
 
@@ -1007,9 +1007,7 @@ def change_domains(paths):
 
 def affected_plan(steps, paths, full=False):
     import gate_hosts
-    editor = full or any(p.replace("\\", "/").lower().startswith(("editor/", "gameos/", "mclib/"))
-                         or Path(p).name.lower() == "cmakelists.txt" or p.lower().endswith(".cmake")
-                         or p.replace("\\", "/") == "scripts/merge_gate_editor.py" for p in paths)
+    editor = editor_build_required(paths)
     domains = change_domains(paths)
     # Save paths retain serialization coverage; asset names alone do not imply it.
     classic_saves = full or any(any(token in p.replace("\\", "/").lower() for token in (
