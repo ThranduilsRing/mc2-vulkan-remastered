@@ -273,6 +273,7 @@ public:
 			char				forestId;
 			float				scale;
 			bool				isHoverCraft;
+			char				appearanceName[64];	// its Object2.pak packet's AppearanceName
 			~Building();
 		};
 
@@ -295,6 +296,7 @@ public:
 		LINK_LIST						links;
 		DROP_LIST						dropZones;
 		FOREST_LIST						forests;
+		char							catalogPakPath[256] = {};		// Object2.pak the catalog was read from
 
 		void addToSelection(EditorObject* object);
 		void removeFromSelection(EditorObject* object);
