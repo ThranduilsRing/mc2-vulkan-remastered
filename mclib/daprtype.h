@@ -30,6 +30,12 @@ inline constexpr int MECH_TYPE = 0x0d;
 inline constexpr int BLDG_TYPE = 0x0e;
 inline constexpr int TREED_TYPE = 0x0f;
 
+// The palette's TREE category also contains lamps and props; definitions decide the runtime class.
+inline constexpr int terrainObjectAppearanceClass(bool hasTerrainObjectData, bool hasTreeData)
+{
+    return !hasTerrainObjectData && hasTreeData ? TREED_TYPE : BLDG_TYPE;
+}
+
 inline constexpr int BUILDING_APPR_TYPE = 0x10;
 inline constexpr int TREE_APPR_TYPE = 0x11;
 inline constexpr int VEHICLE_APPR_TYPE = 0x12;
