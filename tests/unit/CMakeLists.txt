@@ -334,6 +334,7 @@ add_executable(mc2_tests
     test_vk_rt_scene.cpp  # RT scene records/keys, prop transform, terrain surface chunks, packet rebase; no Vulkan
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/vk_rt_scene_math.cpp
     test_debug_line_project.cpp  # debug overlay segment projection; header-only
+    test_scene_debug_view.cpp  # shared scene debug view: mode/category table, wireframe option, dev settings file; header-only
     test_camera_pick_hash.cpp  # pick revision hash: altitude / shift each move it; header-only
     test_hitch_fence.cpp # hitch trace Vulkan fence-wait record; header-only, no Vulkan
     test_hitch_stats.cpp # hitch_stats.h direct fence-wait and staged-byte counters

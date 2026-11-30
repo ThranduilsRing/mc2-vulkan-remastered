@@ -249,6 +249,7 @@ void EditorInspector::clear() {
 // above, run in the original order.
 void EditorInspector::drawImGui() {
     if (!isEnabled()) return;
+    loadSceneDebugViewOnce();
 
     // Ctrl+Shift+I toggles the panel regardless of current open state.
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_I))
