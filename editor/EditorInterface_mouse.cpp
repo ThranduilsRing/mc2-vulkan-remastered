@@ -9,6 +9,8 @@
 
 void EditorInterface::handleLeftButtonDown( int PosX, int PosY )
 {
+	if (!GuiRuntime::EditorScenePoint(PosX, PosY)) return;
+
 	if ( !eye || !eye->active  )
 		return;
 
@@ -130,6 +132,8 @@ void EditorInterface::handleLeftButtonDown( int PosX, int PosY )
 
 void EditorInterface::handleMouseMove( int PosX, int PosY )
 {
+	if (!GuiRuntime::EditorScenePoint(PosX, PosY)) return;
+
 	if (  !eye || !eye->active  )
 		return;
 
@@ -434,6 +438,8 @@ void EditorInterface::notifyObjectDeleted( const EditorObject* pObj )
 
 void EditorInterface::handleLeftButtonUp( int PosX, int PosY )
 {
+	if (!GuiRuntime::EditorScenePoint(PosX, PosY)) return;
+
 	if (UnitBrainPanel::WaypointPlaceActive())
 	{
 		UnitBrainPanel::FinishRouteDrag();
@@ -715,6 +721,7 @@ void EditorInterface::OnLButtonUp(UINT nFlags, CPoint point)
 		// not depend on the old terrain inverse-project path.
 		// RTT: the picker unprojects, so feed it viewport-local coords.
 		int selX = (int)point.x, selY = (int)point.y;
+		if (!GuiRuntime::EditorScenePoint(selX, selY)) return;
 		if (EditorInterface_SelectObjectAtScreenPoint(selX, selY, toggle))
 		{
 			if (EditorInterface_ShouldOpenSettingsForClick(selX, selY))
@@ -756,8 +763,9 @@ void EditorInterface::OnLButtonUp(UINT nFlags, CPoint point)
 		int pickPx = (int)point.x, pickPy = (int)point.y;
 		CRect clientRect;
 		GetClientRect(&clientRect);
-		const int normW = std::max(1, int(clientRect.Width()));
-		const int normH = std::max(1, int(clientRect.Height()));
+		int normX=0, normY=0, normW=std::max(1, int(clientRect.Width())), normH=std::max(1, int(clientRect.Height()));
+		GuiRuntime::EditorSceneRect(normX,normY,normW,normH);
+		if (!GuiRuntime::EditorScenePoint(pickPx,pickPy)) return;
 		const int winW = normW, winH = normH;
 
 		GameplayPickRequest req{};

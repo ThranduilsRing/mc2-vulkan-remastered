@@ -561,20 +561,7 @@ DWORD __stdcall RunGameOSLogic()
     // renderer frame, then swap the embedded WGL window.
 
 
-    const int viewport_w = Environment.drawableWidth;
-    const int viewport_h = Environment.drawableHeight;
-
-    // Route rendering through the scene FBO so the object-ID buffer
-    // (COLOR_ATTACHMENT2) is populated — required for Ctrl+Shift+LMB pick.
-    // Without beginScene the editor rendered directly to FBO 0; lookupAtPixel
-    // always read 0 from the scene FBO that was never written.
-    // Mirrors gameosmain.cpp: resize → beginScene → clear → clearGBuffer1.
     gosPostProcess* pp_editor = getGosPostProcess();
-    if (pp_editor) {
-        pp_editor->resize(viewport_w, viewport_h);
-        pp_editor->beginScene();  // binds sceneFBO_, sets MRT w/ COLOR_ATTACHMENT2
-    }
-
 
     // Minimal per-frame GL state: depth test on and clear buffers.
     // Do NOT set up fixed-function projection/modelview matrices here —
@@ -617,6 +604,14 @@ DWORD __stdcall RunGameOSLogic()
             EditorInterface::instance()->renderToolbarImGui();
     }
 #endif
+    int sceneX=0, sceneY=0, sceneW=Environment.screenWidth, sceneH=Environment.screenHeight;
+    GuiRuntime::EditorSceneRect(sceneX,sceneY,sceneW,sceneH);
+    Environment.drawableWidth = sceneW;
+    Environment.drawableHeight = sceneH;
+    if (pp_editor) {
+        pp_editor->resize(sceneW, sceneH);
+        pp_editor->beginScene();
+    }
     EditorFramePhase_Begin();
 
     // Both hosts share the world-render dispatch so their render order stays
