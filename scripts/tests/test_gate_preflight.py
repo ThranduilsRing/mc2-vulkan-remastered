@@ -71,7 +71,7 @@ def test_committed_save_references_use_current_policy():
 @pytest.mark.parametrize('broken', [None, 'game', 'viewer', 'camera', 'duplicate', 'equivalent', 'policy', 'seed_identity', 'candidate_identity',
                                     'missing_install', 'intentional', 'fingerprint', 'fingerprint_problem', 'seed_parity', 'playpath'])
 @pytest.mark.parametrize('scheduled_deploy', [False, True, 'skipped'])
-def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deploy):
+def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deploy, fresh=False):
     monkeypatch.setattr(gate, 'ROOT', tmp_path)
     import seed_parity
     def parity(seed):
@@ -114,6 +114,7 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
             continue
         bookmarks = tmp_path / folder / 'saved_bookmarks'
         bookmarks.mkdir(parents=True)
+        (tmp_path / folder / '.deployed_manifest.csv').write_text('fixture manifest')
         if broken != 'camera' or folder != 'seed':
             pose = dict(pos=[1, 2, 3], rot=10, proj=20, alt=30)
             other = dict(pose, name='renamed', rot=10 if broken == 'duplicate' else 40)
@@ -151,22 +152,43 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
     steps.append(('playpath', ['play', '--scenario-dir', 'scenarios', '--scenario', 'playpath'], {}))
     if scheduled_deploy:
         steps.append(('deploy', ['deploy'], {'MC2_GATE_SKIP_REASON': 'reuse'} if scheduled_deploy == 'skipped' else {}))
+    if fresh:
+        (tmp_path / 'candidate/.deployed_manifest.csv').unlink()
+        monkeypatch.setattr(gate, 'CANDIDATE_MODS_SOURCE', tmp_path / 'candidate/mods')
     assert gate.preflight('a' * 40, tmp_path / 'candidate', 92,
                           steps, seed=tmp_path / 'seed') == int(broken is not None and not (
                               broken == 'seed_parity' and scheduled_deploy is not True))
     output = capsys.readouterr().out
-    assert checked == ([] if broken == 'missing_install' else ['candidate', 'seed'])
+    assert checked == (['seed'] if fresh or (broken == 'missing_install' and scheduled_deploy is True)
+                       else [] if broken == 'missing_install' else ['candidate', 'seed'])
     failed = broken is not None and not (broken == 'seed_parity' and scheduled_deploy is not True)
     if broken == 'playpath':
         assert 'playpath missing mods/bt2018_mechs' in output
     assert 'fix:' in output if failed else 'preflight PASS' in output
-    if broken == 'missing_install':
+    if broken == 'missing_install' and scheduled_deploy is not True:
         assert f'scripts/make-isolated-deploy.py --from "{(tmp_path / "seed").as_posix()}" --to "{(tmp_path / "candidate").as_posix()}"' in output
     elif broken == 'intentional':
         assert 'intentional assets unresolved' in output and 'v0.4' not in output
     elif broken in ('fingerprint', 'fingerprint_problem'):
         assert 'determinism-m install data fingerprint' in output and 'saveload-m install data fingerprint' in output
         assert 'deploy the declared payload' in output
+
+
+def test_fresh_gate_checks_seed_before_scheduled_deploy(tmp_path, monkeypatch, capsys):
+    test_preflight_inputs(tmp_path, monkeypatch, capsys, None, True, fresh=True)
+
+
+def test_fresh_gate_is_seeded_before_staging(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    install = tmp_path / 'new-install'
+    seen = []
+    monkeypatch.setattr(gate, 'settle_capture_reference', lambda s, **kw: s)
+    monkeypatch.setattr(gate, 'run_child', lambda c, **kw: seen.append(c) or SimpleNamespace(returncode=0))
+    monkeypatch.setattr(gate, 'stage_published', lambda *a, **kw: seen.append('stage'))
+    monkeypatch.setattr(gate, 'execute_parallel', lambda *a, **kw: 0)
+    assert gate.execute_window([('deploy', ['deploy'], {})], 'head', install=install) == 0
+    assert seen[0][-4:] == ['--from', str(gate.CANDIDATE_SEED), '--to', str(install)]
+    assert seen[1] == 'stage'
 
 
 def test_deploy_bytes_verified_before_runtime(tmp_path, monkeypatch):

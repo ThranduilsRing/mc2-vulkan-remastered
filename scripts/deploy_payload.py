@@ -4010,7 +4010,7 @@ def pack_target(src_root, target, hashes):
         manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))
         if ap.main([str(target), str(scratch)]) != 0:
             return "FAIL apply_pack (target may be partly packed; rerun the deploy)"
-        shutil.copyfile(scratch / "pack-manifest.json", Path(target) / "paks" / "pack-manifest.json")
+        ap.atomic_copy(scratch / "pack-manifest.json", manifest_path)
         for rel in manifest["remove"]:
             hashes.pop(rel, None)
         for rel in [*manifest["units"], "paks/pack-manifest.json"]:
@@ -4072,6 +4072,20 @@ def _ensure_stock_pak(src_root, target, hashes):
         if key is None:
             log("WARN [PAK_DEPLOY] no system.cfg [FastFiles] / FST set to pack; FST only")
             return "SKIP no FST set"
+        # A seeded packed install already contains the converted stock pack. Replacing
+        # it with the raw FST pack would invalidate the loose-pack receipt and repack.
+        try:
+            saved = json.loads((Path(target) / '.pack-inputs.json').read_text(encoding='utf-8'))
+            manifest = json.loads((Path(target) / 'paks/pack-manifest.json').read_text(encoding='utf-8'))
+            pa, _ = pack_tools(src_root)
+            dst = Path(target) / PAK_REL
+            if (saved['inputs'] == pack_input_hash(src_root, target, pa, manifest)
+                    and sha256_file(dst) == saved['outputs'][PAK_REL]):
+                digest, size, stamp = hash_with_stamp(dst, sha256_file)
+                hashes[PAK_REL] = (digest, size, None, stamp)
+                return 'OK unchanged seeded stock pack (repack skipped)'
+        except (OSError, ValueError, KeyError):
+            pass
         py = _mc2pak_python()
         if py is None:
             return fail_status("Python 3.14 is not available (tools/mc2pak.py needs ZIP Zstandard)")

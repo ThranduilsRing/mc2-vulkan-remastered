@@ -1484,6 +1484,7 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
         print(regen_fail, flush=True)
         failed.append("regenerate-all")
     steps = [
+        ("unit-link", py + [os.path.join(root, "tools", "build_contract_harnesses.py"), "--compile-cache", "--unit-only"]),
         ("background-launch", py + [os.path.join(root, "scripts", "check-background-launch.py"), "--quiet"]),
         # --rebuild: the form the laptop contracts row runs (it compiles tools/gate_dump and diffs its JSON against the C++ defaults;
         # W147 run 3: MC2_VEGETATION_MAX json 5M vs C++ 10M passed here without it and failed there).
