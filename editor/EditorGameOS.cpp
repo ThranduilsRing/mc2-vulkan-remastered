@@ -476,7 +476,7 @@ DWORD __stdcall RunGameOSLogic()
     const int cameraPhase = cameraFrame / 45;
     extern bool g_cliSmokeLowAngle;
     if (g_cliSmokeLowAngle && eye && land)
-        eye->tiltDown(90.0f);   // clamps at the lowest pitch
+        eye->tiltValue(20.0f);   // 20 deg above the horizon (clamped to the camera minimum)
     if (g_cliSmokeCamera && eye && land) {
         if (cameraPhase == 1) eye->moveRight(20.0f);
         if (cameraPhase == 2) eye->ZoomOut(0.01f * eye->getScaleFactor());
