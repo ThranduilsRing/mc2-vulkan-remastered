@@ -19,8 +19,9 @@ def test_repeated_pass_cannot_hide_failure():
 
 
 def test_empty_or_failed_audio_is_not_accepted():
-    assert acceptance.grade("", "test cases: 0 | 0 passed | 0 failed")["rows"]["sfx-music"] == "FAIL"
-    assert acceptance.grade("", "test cases: 12 | 11 passed | 1 failed")["rows"]["sfx-music"] == "FAIL"
+    assert acceptance.grade("", "AudioBackend PCM: test cases: 0 | 0 passed | 0 failed")["rows"]["sfx-music"] == "FAIL"
+    assert acceptance.grade("", "AudioBackend PCM: test cases: 12 | 11 passed | 1 failed")["rows"]["sfx-music"] == "FAIL"
+    assert acceptance.grade("", "test cases: 12 | 12 passed | 0 failed")["rows"]["sfx-music"] == "NOT RUN"
 
 
 def test_sync_requires_progress_and_bounded_offset():
@@ -28,3 +29,4 @@ def test_sync_requires_progress_and_bounded_offset():
     assert acceptance.grade("", video_log=trace)["rows"]["cinematic-av-sync"] == "NOT RUN"
     trace += "sync: video_pts=2.000 audio_pts=1.800 offset_ms=200.000\n"
     assert acceptance.grade("", video_log=trace)["rows"]["cinematic-av-sync"] == "FAIL"
+    assert acceptance.grade("", video_log=trace)["rows"]["comm-av-sync"] == "NOT RUN"
