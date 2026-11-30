@@ -795,11 +795,14 @@ bool VulkanContext::init(bool wantPresent) {
     }
 
     // ---- logical device ----
-    const float priorities[] = {1.0f, 1.0f};
+    // One queue: present shares the graphics queue. A second present queue in the same family (taken whenever the family has
+    // more than one queue: NVIDIA; AMD exposes one) left a present-tail submit waiting forever on its acquire semaphore on a
+    // GTX 1050 Ti in the front end, which Windows turned into a TDR and VK_ERROR_DEVICE_LOST.
+    const float priorities[] = {1.0f};
     VkDeviceQueueCreateInfo qci{};
     qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     qci.queueFamilyIndex = gfxFamily_;
-    qci.queueCount = wantPresent && qfs[gfxFamily_].queueCount > 1 ? 2u : 1u;
+    qci.queueCount = 1u;
     qci.pQueuePriorities = priorities;
 
     // Every device extension comes from the profile, in table order: the swapchain of a present window, the KHR routes of dynamic rendering /
