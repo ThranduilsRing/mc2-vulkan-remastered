@@ -304,9 +304,8 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
         if (mod.kind != "campaign" || mod.id == activeMod || unusable(mod.id)) continue;
         // The untitled stock campaign and tutorial shipped in a mod folder repeat the plain stock rows: beside campaigns of the
         // mod's own (Magic's Omnitech original) they are left out; alone (Magic Expansion) the mod is the campaign and keeps its name.
-        const auto campaign = mod.campaigns.find("campaign"), tutorial = mod.campaigns.find("tutorial");
-        const bool stockPair = campaign != mod.campaigns.end() && tutorial != mod.campaigns.end()
-                               && campaign->second.title.empty() && tutorial->second.title.empty();
+        const bool stockPair = mod.campaigns.contains("campaign") && mod.campaigns.contains("tutorial")
+                               && mod.campaigns.at("campaign").title.empty() && mod.campaigns.at("tutorial").title.empty();
         for (const auto& [fit, info] : mod.campaigns) {
             if (fit == "tutorial" && (mod.group.empty() || stockPair)) continue;
             const bool whole = stockPair && fit == "campaign" && mod.campaigns.size() == 2;
