@@ -193,11 +193,17 @@ void onWeaponImpact(long masterId, bool isBeam, bool areaEffect, float damage,
                     const glm::vec3& from, const glm::vec3& hit, unsigned long targetWID) {
     int form = 1;
     bool artillery = false, inferno = false;
+    bool crater = false;
     if (MasterComponent::masterList && masterId >= 0 && masterId < MasterComponent::numComponents) {
         MasterComponent& mc = MasterComponent::masterList[masterId];
         form = static_cast<int>(mc.getForm()) - static_cast<int>(COMPONENT_FORM_WEAPON_ENERGY);
         artillery = mc.getWeaponArtillery();
         inferno = mc.getWeaponInferno();
+        crater = (mc.getForm() == COMPONENT_FORM_WEAPON_ENERGY && !isBeam &&
+                (containsNoCase(mc.getName(), "PPC") || containsNoCase(mc.getAbbreviation(), "PPC"))) ||
+            (mc.getForm() == COMPONENT_FORM_WEAPON_MISSILE && mc.getWeaponAmmoType() == WEAPON_AMMO_LRM) ||
+            (mc.getForm() == COMPONENT_FORM_WEAPON_BALLISTIC &&
+                (containsNoCase(mc.getName(), "autocannon") || containsNoCase(mc.getAbbreviation(), "AC")));
     }
     impact::Event e;
     e.tick = static_cast<uint32_t>(turn);
@@ -209,6 +215,7 @@ void onWeaponImpact(long masterId, bool isBeam, bool areaEffect, float damage,
     e.anchorId = static_cast<uint32_t>(targetWID);
     e.anchorKind = targetWID ? impact::AnchorKind::Static : impact::AnchorKind::World;   // refined on the presentation side
     e.weapon = impact::classifyWeapon(form, isBeam, areaEffect, artillery, inferno);
+    e.crater = crater;
     e.magnitude = damage;
     pushImpact(e);
 }
@@ -283,7 +290,8 @@ void extract() {
         }
         const impact::AnchorPose pose = resolveAnchor(e.anchorKind, e.anchorId);
         if (!pose.valid) return;
-        const impact::Recipe recipe = impact::recipeFor(e.weapon, e.material, e.magnitude);
+        impact::Recipe recipe = impact::recipeFor(e.weapon, e.material, e.magnitude);
+        recipe.crater = e.crater;
         const std::optional<uint32_t> slot = g_pool.spawn(e, recipe, pose);
         static int s_logs = 0;   // receipt of the first spawns: what the library chose for what the sim reported
         if (s_logs < 16) {
