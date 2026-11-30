@@ -33,6 +33,7 @@ import configure_ninja  # noqa: E402
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
 
 NIFTY = "claude/nifty-mendeleev"
+PLAY = "claude/play-1113"
 MAX_SLOTS = configure_ninja.SLOT_COUNT
 SLOT_PATHS = [f"A:/Games/mc2-slot{n:02d}" for n in range(1, MAX_SLOTS + 1)]
 MAIN_ROOT = "A:/Games/mc2-main"
@@ -311,9 +312,9 @@ def release(path, discard=False, warm=False):
         if not discard:
             sys.exit(f"release: {path} has uncommitted changes; commit them, or pass --discard to archive the diff under {STRAY_DIR} and drop them")
         print(f"[lane_slot] discarded uncommitted changes, diff saved to {discard_dirty(path)}")
-    rc, _, err = git(path, "switch", "--detach", NIFTY)
+    rc, _, err = git(path, "switch", "--detach", PLAY)
     if rc:
-        sys.exit("release: detach at nifty failed: " + err)
+        sys.exit("release: detach at play tip failed: " + err)
     dropped = drop_claims(path)
     print(f"released {path} (was {info['branch']}); registry claims dropped: {dropped or 'none'}; install and build tree kept")
     if re.fullmatch(r"mc2-slot\d\d", os.path.basename(norm(path))):  # the slot's own scratch roots go with the release

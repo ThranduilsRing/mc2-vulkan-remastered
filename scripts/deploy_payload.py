@@ -3961,6 +3961,18 @@ def pack_tools(src_root):
     return pack_assets, apply_pack
 
 
+def pack_input_hash(src_root, target, pa, manifest):
+    inputs = dict(manifest.get("remove", {}))
+    for rel in inputs:
+        if (Path(target) / rel).is_file():
+            inputs[rel] = sha256_file(Path(target) / rel)
+    for files in pa.pack_units(Path(target)).values():
+        for rel, _ in files:
+            inputs[rel] = sha256_file(Path(target) / rel)
+    return hashlib.sha256(json.dumps([pa.converter_fingerprint(), stock_pak_key(src_root, target),
+                                     inputs], sort_keys=True).encode()).hexdigest()
+
+
 def pack_target(src_root, target, hashes):
     """Default pack step: everything the engine loads from loose data/ (and each mod's data/) goes into paks/loose.mc2pak and
     mods/<id>/mod.mc2pak as lossless KTX2 (RGBA8, Zstd, full mips; identical members stored once through mc2pak.aliases); the loose
@@ -3968,10 +3980,28 @@ def pack_target(src_root, target, hashes):
     records what was superseded so asset parity does not sync it back from an unpacked reference. Already packed = no-op.
     Returns a status string; a failure leaves the target as it was (loose) and says so loudly."""
     pa, ap = pack_tools(src_root)
-    if pa.gate(target) == 0:
-        return "OK already packed"
+    receipt = Path(target) / ".pack-inputs.json"
+    manifest_path = Path(target) / "paks/pack-manifest.json"
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        saved = json.loads(receipt.read_text(encoding="utf-8"))
+        key = pack_input_hash(src_root, target, pa, previous)
+        if (set(saved["outputs"]) == {*previous["units"], "paks/pack-manifest.json"}
+                and saved["inputs"] == key and all(sha256_file(Path(target) / rel) == digest
+                                                  for rel, digest in saved["outputs"].items())):
+            for rel in previous["remove"]:
+                (Path(target) / rel).unlink(missing_ok=True)
+                hashes.pop(rel, None)
+            for rel in saved["outputs"]:
+                digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
+                hashes[rel] = (digest, size, None, stamp)
+            return "OK unchanged packed inputs (repack skipped)"
+    except (OSError, ValueError, KeyError):
+        pass
     scratch = Path(os.environ.get("MC2_LANE_SCRATCH") or tempfile.gettempdir()) / f"deploy-packs-{os.getpid()}"
     try:
+        if pa.gate(target) == 0:
+            return "OK already packed"
         jobs = max(1, min(kit_payload_jobs(), 8))
         pa.build(target, scratch, jobs, None, PAK_CACHE_ROOT / "pack-convert")  # unchanged stock FST key / loose inputs reuse the converted packs
         if pa.verify(target, scratch, jobs) != 0:
@@ -3985,6 +4015,10 @@ def pack_target(src_root, target, hashes):
         for rel in [*manifest["units"], "paks/pack-manifest.json"]:
             digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
             hashes[rel] = (digest, size, None, stamp)
+        receipt.write_text(json.dumps({"inputs": pack_input_hash(src_root, target, pa, manifest),
+                                       "outputs": {rel: hashes[rel][0] for rel in
+                                                   [*manifest["units"], "paks/pack-manifest.json"]}}, sort_keys=True),
+                           encoding="utf-8")
         return (f"OK packed {len(manifest['units'])} packs, {len(manifest['converted'])} textures converted, "
                 f"{len(manifest['dropped'])} dropped, {len(manifest['remove'])} loose files superseded")
     except Exception as exc:  # the loose install still works; the release gate (--packed-gate) names what is unpacked

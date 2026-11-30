@@ -33,6 +33,7 @@ def slot(tmp_path, monkeypatch):
     _git(r, "add", "a.txt")
     _git(r, "commit", "-qm", "init")
     _git(r, "branch", "-M", lane_slot.NIFTY)
+    _git(r, "branch", lane_slot.PLAY)
     _git(r, "switch", "-qc", "claude/lane-x")
     monkeypatch.setenv("MC2_LANE_REGISTRY_PATH", str(tmp_path / "reg.json"))
     monkeypatch.setattr(lane_slot, "MAIN_ROOT", r)
@@ -61,10 +62,16 @@ def test_release_and_reacquire_keep_install_and_scratch(slot):
 
 def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch):
     warmed = []
+    _git(slot, "switch", lane_slot.PLAY)
+    Path(slot, "a.txt").write_text("play tip\n")
+    _git(slot, "commit", "-qam", "play advances")
+    play = lane_slot.git(slot, "rev-parse", "HEAD")[1]
+    _git(slot, "switch", "claude/lane-x")
     monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(subprocess.run(
         ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True).returncode))
     lane_slot.main(["release", slot])
     assert warmed == [1]                                   # started once, on the detached (released) HEAD
+    assert lane_slot.git(slot, "rev-parse", "HEAD")[1] == play
     lane_slot.acquire("claude/lane-x", no_warm=True)
     lane_slot.main(["release", slot, "--no-warm"])
     assert warmed == [1]

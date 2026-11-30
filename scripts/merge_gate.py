@@ -431,8 +431,27 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
                       'MC2_ASSET_STORE, or selected install')
     fingerprint = None
     scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+    if scheduled_deploy:
+        import seed_parity
+        try:
+            seed_parity.require_seed(Path(seed))
+        except (OSError, ValueError, SystemExit) as exc:
+            errors.append(f'seed parity: {exc}; fix: refresh the lane seed')
     for name, command, env in steps:
-        if scheduled_deploy or env.get('MC2_GATE_SKIP_REASON') or not name.startswith(('determinism-', 'saveload-')):
+        if name != 'playpath' or env.get('MC2_GATE_SKIP_REASON'):
+            continue
+        from run_player_path import parse_scenario
+        scenarios = command[command.index('--scenario') + 1].split(',')
+        directory = ROOT / command[command.index('--scenario-dir') + 1]
+        for scenario in scenarios:
+            try:
+                for rel in parse_scenario(directory / (scenario + '.pp'))['needs']:
+                    if not (install / rel).exists():
+                        errors.append(f'playpath missing {rel}; fix: stage the required mod in {install}')
+            except OSError as exc:
+                errors.append(f'playpath scenario: {exc}; fix: restore the scenario inputs')
+    for name, command, env in steps:
+        if env.get('MC2_GATE_SKIP_REASON') or not name.startswith(('determinism-', 'saveload-')):
             continue
         mission = command[command.index('--mission') + 1] if '--mission' in command else name.split('-', 1)[1]
         baseline = (ROOT / ('tests/saveload/baselines' if name.startswith('saveload-') else 'tests/smoke/sim_determinism')
@@ -1288,12 +1307,18 @@ def stage_published(install, published=PUBLISHED, swap_payload=True):
                 shader.unlink()
     if swap_payload:
         shutil.copy2(published / "mc2.exe", install / "mc2.exe")
-    for name in ("shaders", "shaders_vk") if swap_payload else ():
+    for name in ("shaders", "shaders_vk", "paks") if swap_payload else ():
         if (published / name).is_dir():
             shutil.rmtree(install / name, ignore_errors=True)
             shutil.copytree(published / name, install / name)
     if swap_payload:
         # Capture-before needs the published runtime and declared example mods, including stale seed files.
+        pack_manifest = published / 'paks/pack-manifest.json'
+        if pack_manifest.is_file():
+            for rel, digest in json.loads(pack_manifest.read_text(encoding='utf-8')).get('remove', {}).items():
+                loose = install / rel
+                if loose.is_file() and sha256_path(loose) == digest:
+                    loose.unlink()
         sources = list(published.glob("*.dll"))
         handler = published / "crashpad_handler.exe"
         if handler.is_file():
@@ -1334,11 +1359,14 @@ def _forget_swapped_rows(install, published=PUBLISHED):
         return
     with path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.reader(stream))
+    from asset_parity import packed_superseded
+    superseded = packed_superseded(published)
     def swapped(rel):
         rel = rel.casefold()
         return (rel in ("mc2.exe", "crashpad_handler.exe") or
+                rel in superseded or
                 ("/" not in rel and rel.endswith(".dll")) or
-                rel.startswith(("shaders/", "shaders_vk/", "mods/")))
+                rel.startswith(("shaders/", "shaders_vk/", "mods/", "paks/")))
 
     keep = rows[:2] + [r for r in rows[2:] if r and not swapped(r[0])]
     with (Path(published) / ".deployed_manifest.csv").open(newline="", encoding="utf-8") as stream:
