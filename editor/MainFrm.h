@@ -62,6 +62,8 @@ protected:
 	afx_msg void OnClose();
 	afx_msg void OnWindowPosChanging(WINDOWPOS *pos);
 	//}}AFX_MSG
+	afx_msg void OnDebugViewChange();
+	afx_msg void OnDebugViewShow();
 	DECLARE_MESSAGE_MAP()
 };
 

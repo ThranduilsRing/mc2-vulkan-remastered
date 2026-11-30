@@ -9,6 +9,7 @@
 #include "../GameOS/gameos/shadow_mover_feed.h"
 #include "../GameOS/gameos/vk_rt_scene.h"
 #include <cstring>
+#include "../RenderCore/EngineView.h"
 
 extern bool     g_loadRaceTrace;
 extern long     g_loadRaceTerrainFirstResidentFrame;
@@ -226,7 +227,7 @@ void mc2::VkSceneRenderer::renderListsGpuStaticProps (RenderSubmissions& submiss
 			// then co-writes the skinned mechs IN-PLACE into the shared GBuffer. Fail-soft (island 0)
 			// = mechs dropped this frame, no corruption.
 
-			if (mc2_vk_mech_island_enabled()) {
+			if (mc2_vk_mech_island_enabled() && RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs)) {
 				ZoneScopedN("Render.GpuMechs.VkTier1");
 				if (gosPostProcess* ppVkMech = getGosPostProcess()) {
 					(void)mc2_vk_mech_island_run(ppVkMech->getWidth(), ppVkMech->getHeight());

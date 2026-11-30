@@ -80,6 +80,7 @@
 #include <vector>
 #include "../../mclib/battle_bench_wait.h"
 #include "vk_island_fail_policy.h"
+#include "../../RenderCore/EngineView.h"
 
 extern void gos_GetTerrainLightDir(float* x, float* y, float* z);
 float mc2NightLightFactor();   // mclib/camera.cpp: 0 day/evening .. 1 full night
@@ -626,6 +627,7 @@ bool gosPostProcess::runVkPostFogNative()
 {
     ZoneScopedN("VKIsl.Post.Fog");
     if (mc2::options::lowCost()) return true;
+    if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneFogPost)) return true;   // scene debug view: fog hidden
     // VALLEY-FOG (ground-fog-4): banks on missions keyed with a thickness (visual_tuning valleyFogThickness), scaled by the
     // player's ValleyFog option. The pass reads the terrain's lighting set, published once the terrain drew this frame.
     const int valleyOption = std::clamp(mc2::options::current().valleyFog, 0, 2);

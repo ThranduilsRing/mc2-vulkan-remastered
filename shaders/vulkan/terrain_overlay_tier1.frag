@@ -23,6 +23,7 @@
 #include "../include/axis.hglsl"   // mc2ToRender: cameraPosMC2 is in Stuff space
 #include "../include/edge_haze.hglsl"
 #include "include/terrain_frame_vk.glsl"
+#include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"
 #endif
@@ -129,6 +130,7 @@ void main() {
                                       uT.lightPoolMoverMax, uT.lightPoolCompress,
                                       0.0, moverContactUnused, surfaceN, shadowN, false, 0.0);
     }
+    if (dvMode() == 1 || dvMode() >= 3 || dvHidden(DV_TERRAIN)) discard;   // scene debug views: the ground decals are texture detail (clay, normals, lighting)
     FragColor = c;
     GBuffer1  = vec4(0.5, 0.5, 1.0, 1.0);                      // rc_gbuffer1_shadowHandled_flatUp
 }
