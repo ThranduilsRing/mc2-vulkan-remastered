@@ -979,30 +979,6 @@ mc2::lighting::LightingState Camera::lightMembers() const
 	return s;
 }
 
-// Tune mode live sun edit: the keys are absolute, so they are applied over the authored sun the load started from (an
-// absent key returns that channel to the mission's own sun). Day suns only, as at load. Ambient is rebuilt from the
-// authored bytes too, so dragging or restoring the scale never compounds it.
-void Camera::retuneSunKeys()
-{
-	if (!s_authoredSun.valid) return;
-	mc2::lighting::LightingState base = lightMembers();
-	base.pitch = s_authoredSun.pitch;
-	base.yaw = s_authoredSun.hasYaw ? s_authoredSun.yaw : lightYaw;
-	for (int i = 0; i < 3; ++i) base.sun[i] = s_authoredSun.sun[i];
-	std::optional<float> rgb[3] = {visualTuning_sunValue("sunColorR"), visualTuning_sunValue("sunColorG"), visualTuning_sunValue("sunColorB")};
-	if (rgb[0] || rgb[1] || rgb[2])   // one channel dragged: the others keep the authored colour
-		for (int i = 0; i < 3; ++i) if (!rgb[i]) rgb[i] = static_cast<float>(s_authoredSun.sun[i]);
-	for (int i = 0; i < 3; ++i) base.amb[i] = s_authoredSun.amb[i];
-	const mc2::lighting::SunKeys keys{visualTuning_sunValue("sunPitch"), visualTuning_sunValue("sunYaw"), rgb[0], rgb[1], rgb[2], visualTuning_sunValue("sunAmbientScale")};
-	const mc2::lighting::LightingState keyed = mc2::lighting::applySunKeys(base, keys, false);
-	sunAmbientScaled = keys.ambientScale.has_value();
-	lightPitch = dayLightPitch = keyed.pitch;
-	lightYaw = keyed.yaw;
-	lightDirection.x = keyed.sunDir[0]; lightDirection.y = keyed.sunDir[1]; lightDirection.z = keyed.sunDir[2];
-	lightRed = dayLightRed = keyed.sun[0]; lightGreen = dayLightGreen = keyed.sun[1]; lightBlue = dayLightBlue = keyed.sun[2];
-	ambientRed = dayAmbientRed = keyed.amb[0]; ambientGreen = dayAmbientGreen = keyed.amb[1]; ambientBlue = dayAmbientBlue = keyed.amb[2];
-}
-
 // The published members are the cache: only publishLight evaluates the live curve.
 // Actor readers copy this small state; the no-curve result remains exactly the legacy members.
 mc2::lighting::LightingState Camera::currentLighting() const
@@ -1164,6 +1140,30 @@ void Camera::flatLight(const mc2::lighting::LightingState& s, float intensity, u
 {
 	const long floorV = mc2NightAmbientFloor();
 	for (int c = 0; c < 3; ++c) out[c] = mc2::lighting::flatLightByte(s.sun[c], s.amb[c], intensity, floorV);
+}
+
+// Tune mode live sun edit: the keys are absolute, so they are applied over the authored sun the load started from (an
+// absent key returns that channel to the mission's own sun). Day suns only, as at load. Ambient is rebuilt from the
+// authored bytes too, so dragging or restoring the scale never compounds it.
+void Camera::retuneSunKeys()
+{
+	if (!s_authoredSun.valid) return;
+	mc2::lighting::LightingState base = lightMembers();
+	base.pitch = s_authoredSun.pitch;
+	base.yaw = s_authoredSun.hasYaw ? s_authoredSun.yaw : lightYaw;
+	for (int i = 0; i < 3; ++i) base.sun[i] = s_authoredSun.sun[i];
+	std::optional<float> rgb[3] = {visualTuning_sunValue("sunColorR"), visualTuning_sunValue("sunColorG"), visualTuning_sunValue("sunColorB")};
+	if (rgb[0] || rgb[1] || rgb[2])   // one channel dragged: the others keep the authored colour
+		for (int i = 0; i < 3; ++i) if (!rgb[i]) rgb[i] = static_cast<float>(s_authoredSun.sun[i]);
+	for (int i = 0; i < 3; ++i) base.amb[i] = s_authoredSun.amb[i];
+	const mc2::lighting::SunKeys keys{visualTuning_sunValue("sunPitch"), visualTuning_sunValue("sunYaw"), rgb[0], rgb[1], rgb[2], visualTuning_sunValue("sunAmbientScale")};
+	const mc2::lighting::LightingState keyed = mc2::lighting::applySunKeys(base, keys, false);
+	sunAmbientScaled = keys.ambientScale.has_value();
+	lightPitch = dayLightPitch = keyed.pitch;
+	lightYaw = keyed.yaw;
+	lightDirection.x = keyed.sunDir[0]; lightDirection.y = keyed.sunDir[1]; lightDirection.z = keyed.sunDir[2];
+	lightRed = dayLightRed = keyed.sun[0]; lightGreen = dayLightGreen = keyed.sun[1]; lightBlue = dayLightBlue = keyed.sun[2];
+	ambientRed = dayAmbientRed = keyed.amb[0]; ambientGreen = dayAmbientGreen = keyed.amb[1]; ambientBlue = dayAmbientBlue = keyed.amb[2];
 }
 
 RenderCore::LegacyMissionLighting Camera::missionLightingInputs()
