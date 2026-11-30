@@ -297,7 +297,7 @@ def _run_deploy_harness(tmp_path, monkeypatch, *, skip_kit, reuse, previous):
     monkeypatch.setattr(dp, "write_manifest", fake_write)
     args = types.SimpleNamespace(allow_stale_exe=False, build64_root=None, require_clean=False, classic_assets=False,
                                  full_verify=False, allow_stale_pdb=False, preserve=[], skip_kit=skip_kit,
-                                 allow_new_target=False, no_asset_sync=False, target="lane", no_example_mods=False)
+                                 allow_new_target=False, no_asset_sync=False, target="lane", no_example_mods=False, no_pack=True)
     dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2.exe", "mc2.pdb")
     return target, written, order, seen
 

@@ -33,29 +33,17 @@ def _digest(inst):
     return sim.data_fingerprint(str(inst), {"overlay": {}, "stock_digest": ""})["stock_digest"]
 
 
-def test_deploy_upscale_leaves_the_stock_digest_where_the_stock_cook_put_it(tmp_path, monkeypatch):
-    _pins(tmp_path, monkeypatch, bytes=len(UPSCALED), stock_bytes=len(STOCK))
-    stock = _digest(_install(tmp_path / "a", STOCK))
-    assert _digest(_install(tmp_path / "b", UPSCALED)) == stock
-    # The stock entry stays counted: an install without the sidecar, or with another size, is a different stock part.
-    assert _digest(_install(tmp_path / "c")) != stock
-    assert _digest(_install(tmp_path / "d", b"x" * 7)) != stock
-    # Anything else loose in the tree still moves it: only the pinned stems are exempt.
-    inst = _install(tmp_path / "e", UPSCALED)
-    (inst / "data" / "tgl" / "128" / "a_oak.ktx2").write_bytes(b"not pinned")
-    assert _digest(inst) != stock
-
-
-def test_pin_without_stock_size_counts_the_file_as_it_is(tmp_path, monkeypatch):
-    _pins(tmp_path, monkeypatch, bytes=len(UPSCALED))
-    assert _digest(_install(tmp_path / "a", STOCK)) != _digest(_install(tmp_path / "b", UPSCALED))
-
-
-def test_right_size_wrong_content_moves_the_digest(tmp_path, monkeypatch):
-    _pins(tmp_path, monkeypatch, bytes=len(UPSCALED), stock_bytes=len(STOCK))
-    stock = _digest(_install(tmp_path / "a", STOCK))
-    assert _digest(_install(tmp_path / "b", UPSCALED)) == stock
-    assert _digest(_install(tmp_path / "c", b"x" * len(UPSCALED))) != stock
+def test_packed_render_only_art_is_outside_the_stock_digest(tmp_path):
+    # tga/ktx2/png/glb under data/tgl live in the packs on a deployed install: loose or packed, the digest agrees.
+    loose = _install(tmp_path / "a", STOCK)
+    (loose / "data" / "tgl" / "128" / "a_oak.png").write_bytes(b"png")
+    (loose / "data" / "tgl" / "a_oak.glb").write_bytes(b"glb")
+    packed = tmp_path / "b" / "inst"
+    (packed / "data" / "tgl" / "128").mkdir(parents=True)
+    assert _digest(loose) == _digest(packed)
+    # Everything else loose still moves it.
+    (loose / "data" / "tgl" / "a_oak.ini").write_bytes(b"ini")
+    assert _digest(loose) != _digest(packed)
 
 
 def test_case_variant_path_still_matches_the_pin(tmp_path, monkeypatch):
