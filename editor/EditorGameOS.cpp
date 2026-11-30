@@ -476,8 +476,9 @@ static void EditorViewportCaptureTick()
         selected=mgr->getSelectedObjectList();
         const bool same=hit && selected.size() && *selected.begin()==expected;
         if (mc2_diag::tagRequested("EDITOR_DOCK_PICK"))
-        fprintf(stderr,"[EDITOR_DOCK_PICK v1] rect=%d,%d,%d,%d window=%d,%d scene=%d,%d hit=%d same=%d ok=%d\n",
-            x,y,w,h,windowX,windowY,px,py,hit,same,same && expected!=nullptr);
+        fprintf(stderr,"[EDITOR_DOCK_PICK v1] rect=%d,%d,%d,%d window=%d,%d scene=%d,%d hit=%d same=%d ok=%d expected=\"%s\" picked=\"%s\"\n",
+            x,y,w,h,windowX,windowY,px,py,hit,same,same && expected!=nullptr,
+            expected ? expected->getDisplayName() : "none", selected.size() ? (*selected.begin())->getDisplayName() : "none");
         fflush(stderr);
     }
     if (!s_queued) s_queued = gos::screenshot::request(path, EditorCaptureDone);

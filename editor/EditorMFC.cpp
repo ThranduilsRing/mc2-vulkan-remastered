@@ -1222,12 +1222,14 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		{
 			auto* mgr = EditorObjectMgr::instance();
             auto buildings = mgr->getBuildings();
+            EditorObject* target = nullptr;
             for (auto it=buildings.begin(); it!=buildings.end(); ++it) {
                 if (!*it) continue;
-                mgr->unselectAll();
-                mgr->select(**it,true);
-                break;
+                if (!target) target = *it;
+                // The stock capture fixture needs a visible building, not a small prop occluded by the hangar.
+                if (strcmp((*it)->getDisplayName(), "Hangar") == 0) { target = *it; break; }
             }
+            if (target) { mgr->unselectAll(); mgr->select(*target,true); }
             if (g_cliSmokeFrameSelection) EditorInterface::frameSelectedObjects();
 			InspectorPanel::Open();
 			bool had = InspectorPanel::GetSelectionSummary(
