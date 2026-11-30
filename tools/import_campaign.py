@@ -139,11 +139,6 @@ def primary_campaign(campaigns, source_name):
     return primary
 
 
-def spelled(text):
-    """Display spelling of a campaign title: the Omnitech FIT's "MechWarriror2Mercs" is MechWarrior 2 Mercenaries."""
-    return text.replace("MechWarriror2Mercs", "MechWarrior 2 Mercenaries").replace("MechWarriror", "MechWarrior")
-
-
 def pack_strings(root, deploy, mod_id):
     if (root / "mc2xres.dll").is_file():
         sys.path.insert(0, str(Path(__file__).resolve().parent / "mc2x_import"))
@@ -516,6 +511,10 @@ def import_campaign(source, deploy):
         for item in pending + [mod_id]:
             (staged / "mods" / item).rename(mods / item)
         return {"status": "installed", "mod": mod_id, "compat": compat, "campaigns": campaigns}
+
+def spelled(text):
+    """Display spelling of a campaign title: the Omnitech FIT's "MechWarriror2Mercs" is MechWarrior 2 Mercenaries."""
+    return text.replace("MechWarriror2Mercs", "MechWarrior 2 Mercenaries").replace("MechWarriror", "MechWarrior")
 
 def auto_import(deploy):
     """Discover raw installs; persist progress and source stamps outside their folders."""
