@@ -117,6 +117,9 @@ extern bool renderObjects;
 extern bool renderTrees;
 extern bool justResaveAllMaps;
 void EditorObjMgrTrace(const char* fmt, ...);
+// True while EditorObjectMgr::load places a mission's objects: their light bakes wait for the first render with final mission lights.
+inline bool g_editorObjectLoadInProgress = false;
+inline bool g_editorStaticPrewarmPending = true;   // re-armed by every load; the render drain clears it once every latch is baked
 
 // Forward decl: GL-correct world->screen projection (defined below). Used by the
 // pick helpers, which precede the definition.

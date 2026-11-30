@@ -676,7 +676,9 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 		// registerStatic arms the light-bake latch. The load-time drain is one-shot,
 		// so objects placed after loading need an explicit bake to become static
 		// and visible to the GPU batcher.
-		if ( eye && eye->getNumLights() > 0 )
+		// A mission load leaves the latch armed: the render drain bakes every prop once, against the final mission
+		// lights and transform, as the game's Mission::init prewarm does (a bake here kept the load-time light forever).
+		if ( eye && eye->getNumLights() > 0 && !g_editorObjectLoadInProgress )
 			a->prewarmStaticLightBake( eye );
 	}
 
