@@ -26,6 +26,8 @@ layout(early_fragment_tests) in;
 layout(constant_id = 11) const int kReflectionCoverage = 0;
 layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
+// Low compiles out shoreline detail and geometry reflections; other presets retain the full shader.
+layout(constant_id = 15) const int kLowWater = 0;
 // Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
 // Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
 const float kSwashScale = 100.0, kSwashAmp = 0.30;
@@ -661,7 +663,7 @@ void main(void)
         int record = uT.visualSide * uT.visualSide + 2 * (shoreOrigin.x + shoreOrigin.y * uT.visualSide);
         float threshold = heightsFine[record], flat4 = heightsFine[record + 1];
         bool full = debugMode != 5 && (hiresBlendW() != 1.0 || flat4 == 0.0);
-        tent = debugMode != 5 && (hiresBlendW() != 1.0 || F.f7.x < threshold); // partial far blend mixes coarse heights: thresholds bound only the fine surface
+        tent = kLowWater == 0 && debugMode != 5 && (hiresBlendW() != 1.0 || F.f7.x < threshold); // partial far blend mixes coarse heights: thresholds bound only the fine surface
         if (full && !tent) {
             fineCenter = waterFineHeight(WorldPos.xy);
         } else if (full) {
@@ -734,20 +736,20 @@ void main(void)
     // (default 0.22) and the glint strength follows the glint gain (default 0.30). Low/Potato keeps flat geometry:
     // every train goes to roughness. Before the coverage discard so the normal's derivatives stay defined.
     float      footprint = (uT._lightPad1 != 0) ? 1e9 : max(length(shoreDx), length(shoreDy));
-    float      waveVar = 0.0;
+    float      waveVar = kLowWater != 0 ? 0.02 : 0.0;
     PREC vec2  waveSlope = vec2(0.0);
     float packetSize = float(textureSize(u_wavePackets, 0).x);
-    if (debugMode != 3) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, waveVar);
+    if (kLowWater == 0 && debugMode != 3) waveSlope = waterWaveSlope(WorldPos.xy, time, footprint, RIPPLE_GAIN / 0.22, packetSize, waveVar);
     int shorelineLook = max(int(F.f3.w + 0.5) - 1, 0);
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
     float swashPhase = time * F.swash.x + dot(WorldPos.xy, vec2(0.003, 0.002));
-    float swashFront = F.swash.y + F.swash.z * sin(swashPhase);
+    float swashFront = F.swash.y + (kLowWater == 0 ? F.swash.z * sin(swashPhase) : 0.0);
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
     float rippleCrest = 0.0;
-    if (shorelineLook == 1 && debugMode != 3) {
+    if (kLowWater == 0 && shorelineLook == 1 && debugMode != 3) {
         // Open water (owner refs 1-3): wind gusts roughen patches of tens to hundreds of metres (cat's paws) between
         // glassy slicks, at two scales; a gentle domain warp bends the wavefronts so direction and wavelength vary.
         // One field from open water right up to the shallows (owner 11-29): nothing here varies with shore distance.
@@ -770,7 +772,7 @@ void main(void)
         rippleCrest /= RIPPLE_OWNER_SCALE * 0.0675 * max(RIPPLE_GAIN / 0.22, 1e-3);   // sum of s*k over the trains: 1 where every crest meets
     }
     float foldingFoam = 0.0;
-    if (shorelineLook == 2 && debugMode != 3 && F.debug.y < 0.5) {
+    if (kLowWater == 0 && shorelineLook == 2 && debugMode != 3 && F.debug.y < 0.5) {
         vec3 dx=(fftShore(WorldPos.xy+vec2(1,0),shoreDepth)-fftShore(WorldPos.xy-vec2(1,0),shoreDepth))*0.5;
         vec3 dy=(fftShore(WorldPos.xy+vec2(0,1),shoreDepth)-fftShore(WorldPos.xy-vec2(0,1),shoreDepth))*0.5;
         float jacobian=(1.0+dx.x)*(1.0+dy.y)-dx.y*dy.x;
@@ -787,7 +789,7 @@ void main(void)
     // and fading to still where the channel runs across it (continuous: no seam).
     vec2  riverFlow = vec2(0.0, -1.0);
     float riverAmt = 0.0;
-    if (debugMode != 3 && F.debug.y < 0.5) {
+    if (kLowWater == 0 && debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
         if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
@@ -859,7 +861,7 @@ void main(void)
     if (kReflectionCoverage != 0) { FragColor = vec4(1.0); GBuffer1 = vec4(0.0); return; }
     // Option A: material-local response. Shore coverage/bands and reflection tracing stay independent.
     float reactivePixelWidth = max(length(shoreDx), length(shoreDy));
-    vec3 reactive = (debugMode == 3 || F.debug.y > 0.5) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
+    vec3 reactive = (kLowWater != 0 || debugMode == 3 || F.debug.y > 0.5) ? vec3(0.0) : reactiveWater(WorldPos.xy, reactivePixelWidth, riverFlow, riverAmt, time * 0.6) * waveLOD;
 
     // Night: the scattered light, sky ambient floor, glint, sky tint and reflected sky take the mission's night
     // dim (f3.z, 0 by day), so open water reads as dark as the ground around it instead of daylight teal.
@@ -874,7 +876,7 @@ void main(void)
     float washReach = 18.0;
     float shoreRipple = 0.0;
     float foamBreakup = 1.0;
-    if (F.f3.w > 0.5 && shorelineLook == 0) {
+    if (kLowWater == 0 && F.f3.w > 0.5 && shorelineLook == 0) {
         float coastPhase = dot(WorldPos.xy, vec2(0.003, 0.002));
         washReach = 12.0 + 30.0 * (0.5 + 0.5 * sin(time * 1.25 + coastPhase));
         shoreRipple = sin(shoreDistance * 0.18 + time * 1.8 + coastPhase) * 0.045;
@@ -888,7 +890,7 @@ void main(void)
     float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * 0.10;
     float foamMix = 0.0;
     vec3  swashFoamCol = vec3(0.72, 0.80, 0.78);
-    if (shorelineLook > 0) {
+    if (kLowWater == 0 && shorelineLook > 0) {
         foamMix = 0.0;
         shoreRipple = 0.0;
         vec2 beachward = -shoreGrad / max(length(shoreGrad), 1e-4);
@@ -955,7 +957,7 @@ void main(void)
     }
     // WATER-VISUAL-FIRST-SLICE sky tint (strength 0 default -> mix returns col; GL line 328).
     // Beyond the ripple fade distance a mover shadow is sub-pixel on water: skip the blocker search + PCF there.
-    if (debugMode != 4 && waveLOD > 0.0) {
+    if (kLowWater == 0 && debugMode != 4 && waveLOD > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
         moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
@@ -1000,10 +1002,10 @@ void main(void)
         reflectCol = skyReflCol;   // default reflection = sky (fallback/base)
         //PORT-END:waterReflSetup
         vec4 geometry=vec4(0);
-        if (debugMode != 1 && F.DEEP_COLOR.w < -0.5) {
+        if (kLowWater == 0 && debugMode != 1 && F.DEEP_COLOR.w < -0.5) {
             geometry = bakedReflection(WorldPos, rdir);
             geometry.rgb *= vec3(F.bake.zw, F.SHALLOW_COLOR.w);
-        } else if (F.DEEP_COLOR.w > 0.5) {
+        } else if (kLowWater == 0 && F.DEEP_COLOR.w > 0.5) {
             vec2 reflectionUV=gl_FragCoord.xy/u_waterScreenSize + reactive.xy*0.015;
             if (all(greaterThan(reflectionUV,vec2(0))) && all(lessThan(reflectionUV,vec2(1)))) {
                 vec2 extent=ceil(u_waterScreenSize/F.DEEP_COLOR.w)/u_waterScreenSize;
@@ -1057,7 +1059,7 @@ void main(void)
 
     // glsl-studies volumes 09: sun filaments on the shallow bed (surface crossing of the sun ray, flat-water refraction).
     vec3 causticAdd = vec3(0.0);
-    if (debugMode != 3 && tintThick > 0.0 && tintThick < 140.0) {
+    if (kLowWater == 0 && debugMode != 3 && tintThick > 0.0 && tintThick < 140.0) {
         vec3 Lc = normalize(vec3(uEnv.sunDirLive.xy, max(uEnv.sunDirLive.z, 0.12)));
         vec3 sr = refract(-Lc, vec3(0.0, 0.0, 1.0), 0.75), vr = refract(-vdir, vec3(0.0, 0.0, 1.0), 0.75);
         vec2 bedXY = WorldPos.xy + vr.xy * (tintThick / max(-vr.z, 0.1));
