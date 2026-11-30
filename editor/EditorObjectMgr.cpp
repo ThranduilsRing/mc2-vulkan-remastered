@@ -681,7 +681,10 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 		// A mission load leaves the latch armed: the render drain bakes every prop once, against the final mission
 		// lights and transform, as the game's Mission::init prewarm does (a bake here kept the load-time light forever).
 		if ( eye && eye->getNumLights() > 0 && !g_editorObjectLoadInProgress )
+		{
+			eye->primeActiveLightsForPrewarm();   // as the game's prewarm: the bake reads the active light list
 			a->prewarmStaticLightBake( eye );
+		}
 	}
 
 	return info;

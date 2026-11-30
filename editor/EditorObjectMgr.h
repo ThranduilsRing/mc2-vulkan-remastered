@@ -228,6 +228,9 @@ public:
 	// Mirrors GameObjectManager::registerStaticPropsForMissionLoad().
 	// Call after load() and before GpuStaticPropBatcher::finalizeGeometry().
 	void registerStaticPropsForMissionLoad();
+	// Mirrors the game's prewarmStaticPropLightBakes (Mission::init, after finalizeGeometry): -1 without camera lights,
+	// else the number of props still latched.
+	int prewarmStaticPropLightBakes();
 
 	// Returns the Unit whose Mech3DAppearance was registered with the given
 	// RenderWorld handle via syncSpawn. Used by the ImGui mech inspector fallback.
