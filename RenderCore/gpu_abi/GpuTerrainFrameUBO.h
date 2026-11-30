@@ -160,7 +160,11 @@ struct TerrainFrameUBO {
     float groundAoShape;
     float groundAoMaterial;
     float groundAoSource;  // 0..1: material AO from the detail-normal cavity proxy (0) to the cooked source AO where a layer carries it (1)
-    int32_t _pad[116];  // @cpp_only slot tail padding to the 1024B stride
+    // Tune-mode shoreline swash (owner 11-29): phase speed, sheet run (wu) and its swing (wu); defaults = the former constants.
+    float shoreSwashSpeed;
+    float shoreSwashRun;
+    float shoreSwashRunAmp;
+    int32_t _pad[113];  // @cpp_only slot tail padding to the 1024B stride
 };
 
 #include "GpuTerrainFrameUBO.layout.gen.h"

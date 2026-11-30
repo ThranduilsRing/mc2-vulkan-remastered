@@ -102,4 +102,7 @@ static_assert(offsetof(TerrainFrameUBO, normalCementStrength) == 544, "normalCem
 static_assert(offsetof(TerrainFrameUBO, groundAoShape) == 548, "groundAoShape offset");
 static_assert(offsetof(TerrainFrameUBO, groundAoMaterial) == 552, "groundAoMaterial offset");
 static_assert(offsetof(TerrainFrameUBO, groundAoSource) == 556, "groundAoSource offset");
-static_assert(offsetof(TerrainFrameUBO, _pad) == 560, "_pad offset");
+static_assert(offsetof(TerrainFrameUBO, shoreSwashSpeed) == 560, "shoreSwashSpeed offset");
+static_assert(offsetof(TerrainFrameUBO, shoreSwashRun) == 564, "shoreSwashRun offset");
+static_assert(offsetof(TerrainFrameUBO, shoreSwashRunAmp) == 568, "shoreSwashRunAmp offset");
+static_assert(offsetof(TerrainFrameUBO, _pad) == 572, "_pad offset");

@@ -4,6 +4,7 @@
 #include <string>
 #include <utility>
 #include "text_fit.h"
+#include "tune_mode_state.h"
 #include "mc2fmt.h"
 #include "mc2_diag_verbose.h"
 #include "utils/mc2log.h"
@@ -477,7 +478,10 @@ void gosRenderer::flushHUDBatch()
     //     (getMouseHudX/Y), which inverts this transform.
     {
         int bx = 0, by = 0, bw = 0, bh = 0;
-        const bool menuCanvas = gos_ComputeUiCanvasBox(
+        // Tune mode: the whole game layer (chrome, world overlays, cursor) follows the scene into the central viewport,
+        // matching the viewport-relative mouse normalize; like the menu canvas, every call is remapped.
+        const bool menuCanvas = tune_mode::activeSceneRect(
+            Environment.drawableWidth, Environment.drawableHeight, bx, by, bw, bh) || gos_ComputeUiCanvasBox(
             Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
         const bool hudCanvas = !menuCanvas && gos_ComputeHudCanvasBox(
             Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
