@@ -3,6 +3,7 @@
 //-------------------------------------------------------------------------------------------------
 #include "stdafx.h"
 #include "EditorDebugView.h"
+#include "resource.h"
 #include "newsinglemission.h"   // EditorInstallPath
 #include "../RenderCore/EngineView.h"
 
