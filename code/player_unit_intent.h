@@ -1,10 +1,20 @@
 #pragma once
 #include "../mclib/math/glm_config.h"
 #include <optional>
+#include <array>
+#include <algorithm>
 #include <string_view>
 #include <vector>
 
 namespace mc2::player {
+inline std::array<glm::vec3, 3> jumpApproaches(glm::vec3 position, glm::vec3 goal, float range) {
+    auto direction = goal - position;
+    direction.z = 0;
+    const float length = glm::length(direction);
+    const auto step = length > 0 ? direction * (std::min(length, range * 0.8f) / length) : glm::vec3{};
+    const glm::vec3 side{-step.y, step.x, 0};
+    return {position + step, position + side, position - side};
+}
 struct FlagProducer {
     std::string_view flag;
     bool value = true;

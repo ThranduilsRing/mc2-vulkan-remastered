@@ -5,9 +5,10 @@
 #include "brain_special_dispatch.h"
 #include "unit_stance.h"
 #include "brain_execution_policy.h"
+#include "jump_target.h"
 
 namespace {
-long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0) {
+long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0, bool jump = false) {
     auto* object = ObjectManager->getByWatchID(intent.unitWatchId);
     if (!object || !object->isMover()) return 1;
     auto* mover = static_cast<Mover*>(object);
@@ -18,7 +19,8 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
         : powerUp ? TACTICAL_ORDER_POWERUP : captureTarget ? TACTICAL_ORDER_CAPTURE
         : intent.goal == mc2::player::Goal::Attack ? TACTICAL_ORDER_ATTACK_OBJECT
         : intent.goal == mc2::player::Goal::Repair ? TACTICAL_ORDER_REFIT
-        : intent.goal == mc2::player::Goal::Recover ? TACTICAL_ORDER_RECOVER : TACTICAL_ORDER_MOVETO_POINT);
+        : intent.goal == mc2::player::Goal::Recover ? TACTICAL_ORDER_RECOVER
+        : jump ? TACTICAL_ORDER_JUMPTO_POINT : TACTICAL_ORDER_MOVETO_POINT);
     if (cancelSupport || powerUp) {
         // Service owns shutdown; resume normal commands only after native cancellation/power-up.
     } else if (captureTarget) {
@@ -48,7 +50,8 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
         order.moveParams.wayPath.curPoint = 0;
         glm::vec3 location;
         // Give native routing the destination, including detours around blocked terrain.
-        if (MoverGroup::calcMoveGoals(intent.location, 1, &location) != 1) return 1;
+        if (jump) location = intent.location;
+        else if (MoverGroup::calcMoveGoals(intent.location, 1, &location) != 1) return 1;
         order.moveParams.wayPath.points[0] = location.x;
         order.moveParams.wayPath.points[1] = location.y;
         order.moveParams.wayPath.points[2] = location.z;
@@ -550,11 +553,25 @@ void Mission::updateMissionTest(bool report) {
             && intent.goal == mc2::player::Goal::Move && intent.posture == mc2::player::Posture::Advance
             && !mover->isRefit() && !mover->isRecover() && !mover->isGuardTower()
             && !recovering ? objectiveTarget->getWatchID() : 0;
-        const long result = applyPlayerIntent(*this, intent, capture);
+        if (mover->isJumping()) { ++issued; continue; }
+        bool jump = false;
+        if (recovering && mover->canJump() && !capture && intent.goal == mc2::player::Goal::Move) {
+            for (const auto& landing : mc2::player::jumpApproaches(mover->getPosition(), location, mover->getJumpRange())) {
+                if (!Terrain::IsGameSelectTerrainPosition(landing)) continue;
+                int row, col;
+                land->worldToCell(landing, row, col);
+                if (!jumpTargetValid(true, GameMap->getPassable(row, col), mover->getPosition(), landing, mover->getJumpRange())) continue;
+                intent.location = landing;
+                intent.location.z = land->getTerrainElevation(landing);
+                jump = true;
+                break;
+            }
+        }
+        const long result = applyPlayerIntent(*this, intent, capture, jump);
         if (result) ++rejected;
         else ++issued;
-        mc2::fmt::print_err("[PLAYER_ORDER v1] time={:.2f} wid={} result={} long_range={} capture={}\n",
-            scenarioTime, mover->getWatchID(), result, intent.longRange, capture);
+        mc2::fmt::print_err("[PLAYER_ORDER v1] time={:.2f} wid={} result={} long_range={} capture={} jump={}\n",
+            scenarioTime, mover->getWatchID(), result, intent.longRange, capture, jump);
     }
     mc2::fmt::print_err("[MISSION_COMMANDER v1] producer=TechBrain time={:.2f} issued={} rejected={} retreating={} focus={} goal_target={} x={} y={}\n",
         scenarioTime, issued, rejected, retreating, focus, objectiveTarget ? objectiveTarget->getWatchID() : 0, location.x, location.y);
