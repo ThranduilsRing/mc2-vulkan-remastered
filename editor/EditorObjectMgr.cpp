@@ -853,9 +853,10 @@ bool EditorObjectMgr::getBuildingFromID( int fitID, unsigned long& group, unsign
 	// Not a catalog FitID: resolve it the way the game does, through its Object2.pak packet,
 	// and take the catalog row of the same class and appearance (mod alias packets).
 	PacketFile pak;
-	mc2::objects::PacketIdentity packet;
-	if ( !catalogPakPath[0] || pak.open( catalogPakPath ) != NO_ERR
-		|| !mc2::objects::readPacketIdentity( pak, fitID, packet ) )
+	if ( !catalogPakPath[0] || pak.open( catalogPakPath ) != NO_ERR )
+		return false;
+	const auto packet = mc2::objects::readPacketIdentity( pak, fitID );
+	if ( !packet )
 		return false;
 	group = 0;
 	for ( const Group& g : groups )
@@ -863,7 +864,7 @@ bool EditorObjectMgr::getBuildingFromID( int fitID, unsigned long& group, unsign
 		index = 0;
 		for ( const Building& b : g.buildings )
 		{
-			if ( b.objectTypeNum == packet.objectTypeNum && _stricmp( b.appearanceName, packet.appearance ) == 0
+			if ( b.objectTypeNum == packet->objectTypeNum && _stricmp( b.appearanceName, packet->appearance ) == 0
 				&& ( canBeMech || ( b.type != GV_TYPE && b.type != MECH_TYPE ) ) )
 				return true;
 			index++;
