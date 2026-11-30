@@ -382,8 +382,8 @@ bool mountLayers(const ModLayers& layers) {
 std::vector<CampaignMenuEntry> otherModCampaigns() {
     // Rescanned on every menu open (cheap: a few small FITs); import sources stay hidden while the importer reports them.
     std::vector<CampaignMenuEntry> result;
-    for (auto& entry : modCampaignEntries(scanModCampaigns("mods"), activeModId(), importSourceHidden))
-        result.push_back({std::move(entry.key), std::move(entry.text)});
+    for (auto& entry : modCampaignEntries(scanModCampaigns("mods"), "", importSourceHidden))
+        result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group), std::move(entry.author)});
     return result;
 }
 
