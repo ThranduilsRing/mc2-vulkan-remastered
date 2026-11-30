@@ -70,6 +70,23 @@ template <class SubDeps> inline void expandDependencies(std::vector<std::string>
             deps.insert(deps.begin() + static_cast<std::ptrdiff_t>(i) + 1, sub);
         }
 }
+// A stock campaign keeps its stock props and buildings: a pack mounted for it adds mechs and vehicles, but never
+// replaces a stock data/tgl model, ini or animation of a non-mover. Mover = mech arms, an .agl or an object-table row.
+template <class InPack, class InStock> inline bool replacesStockProp(std::string_view key, InPack&& inPack, InStock&& inStock) {
+    constexpr std::string_view dir = "data/tgl/";
+    if (!key.starts_with(dir) || !inStock(key)) return false;
+    auto stem = key.substr(dir.size());
+    stem = stem.substr(0, stem.find('.'));
+    std::vector<std::string> bases{std::string(stem)};
+    for (std::string_view suffix : {"damx", "dam", "x", "enc", "l1", "l2", "leftarm", "rightarm"})
+        if (stem.size() > suffix.size() && stem.ends_with(suffix)) bases.emplace_back(stem.substr(0, stem.size() - suffix.size()));
+    if (const auto fall = stem.find("fall"); fall != std::string_view::npos && fall > 0) bases.emplace_back(stem.substr(0, fall));
+    for (const auto& base : bases) {
+        const std::string tgl = std::string(dir) + base, csv = "data/objects/" + base + ".csv";
+        if (inPack(tgl + "leftarm.tgl") || inStock(tgl + "leftarm.tgl") || inPack(tgl + ".agl") || inPack(csv) || inStock(csv)) return false;
+    }
+    return true;
+}
 // Preserve graphics/base layers; gameplay layers are owned entirely by campaign rules.
 inline std::string dependencies(std::string_view mounted, std::string_view selection, const std::vector<Addon>& addons) {
     std::string result;

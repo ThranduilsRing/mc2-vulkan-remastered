@@ -16,6 +16,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -562,6 +563,25 @@ TEST_CASE("game rules: an MCO campaign session with MC2X selected mounts only mc
     auto stacked = mc2::mods::split(mc2::mods::withCampaignBase("compat-core,mc2x-compat", "mco-compat"));
     mc2::mods::expandDependencies(stacked, [](const std::string& id) { return id == "mco-compat" ? std::vector<std::string>{"compat-core"} : std::vector<std::string>{}; });
     CHECK(stacked == std::vector<std::string>{"mco-compat", "compat-core"});
+}
+
+TEST_CASE("game rules: a stock campaign keeps stock props, while pack mechs and vehicles stay") {
+    const std::set<std::string> pack{"data/tgl/atlasleftarm.tgl", "data/tgl/anihilator.agl", "data/objects/apc.csv"};
+    const std::set<std::string> stock{"data/tgl/hangar.tgl", "data/tgl/hangardamx.tgl", "data/tgl/atlas.tgl", "data/tgl/atlasdam.tgl",
+                                      "data/tgl/anihilator.tgl", "data/tgl/anihilatorfallbackwarddam.tgl", "data/tgl/apc.tgl", "data/tgl/apcx.tgl"};
+    const auto inPack = [&](std::string_view k) { return pack.contains(std::string(k)); };
+    const auto inStock = [&](std::string_view k) { return stock.contains(std::string(k)); };
+    const auto drops = [&](std::string_view k) { return mc2::mods::replacesStockProp(k, inPack, inStock); };
+    CHECK(drops("data/tgl/hangar.tgl"));
+    CHECK(drops("data/tgl/hangardamx.tgl"));
+    CHECK(!drops("data/tgl/atlas.tgl"));
+    CHECK(!drops("data/tgl/atlasdam.tgl"));
+    CHECK(!drops("data/tgl/anihilator.tgl"));
+    CHECK(!drops("data/tgl/anihilatorfallbackwarddam.tgl"));
+    CHECK(!drops("data/tgl/apc.tgl"));
+    CHECK(!drops("data/tgl/apcx.tgl"));
+    CHECK(!drops("data/tgl/newmech.tgl"));      // a pack addition has no stock file to protect
+    CHECK(!drops("data/textures/hangar.tga"));  // only tgl models are covered
 }
 
 TEST_CASE("game rules: compat base and add-on overlap resolves by mount order (real mc2x-compat vs magic overlap)") {
