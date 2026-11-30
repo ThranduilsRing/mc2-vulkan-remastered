@@ -87,7 +87,7 @@ std::string lanceDifficultyLine() {
     }
     const dif::Tier* tier = dif::tierFor(dif::ratio(lance, mission, LogisticsData::instance->rules().ai));
     if (!tier) return {};
-    std::string text = std::string("DIFFICULTY: ") + tier->name + " - " + tier->line;
+    std::string text = std::string("ESTIMATED DIFFICULTY: ") + tier->name;
     for (char& c : text) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return text;
 }

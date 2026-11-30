@@ -34,14 +34,14 @@ inline constexpr std::array<MissionStrength, kStockMissions> kMissions = {{
 
 inline constexpr float kAiMultiplier[6] = {1.0f, 1.1f, 1.1f, 1.25f, 1.4f, 1.6f};
 
-struct Tier { const char* name; float minRatio; const char* line; };
+struct Tier { const char* name; float minRatio; };
 // From easiest to hardest; a ratio at or above minRatio takes the first matching row.
 inline constexpr Tier kTiers[] = {
-    {"Green",            1.8f, "Your lance outclasses the opposition."},
-    {"Regular",          1.2f, "A fair fight for a well-run lance."},
-    {"Veteran",          0.8f, "Expect losses without careful play."},
-    {"Elite",            0.5f, "The opposition has the edge. Bring everything."},
-    {"Kerensky's Wrath", 0.0f, "Overwhelming odds. This is a last stand."},
+    {"Green",            1.8f},
+    {"Regular",          1.2f},
+    {"Veteran",          0.8f},
+    {"Elite",            0.5f},
+    {"Ace", 0.0f},
 };
 
 // "mc2_07" -> 6; -1 when the name is not one of the 24 stock missions.

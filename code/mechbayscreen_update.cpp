@@ -436,6 +436,13 @@ void MechBayScreen::update()
 	if ( MPlayer && ChatWindow::instance() )
 		ChatWindow::instance()->update();
 
+	if ( !difficultyText.text.empty() && difficultyText.pointInside( mouseX, mouseY ) &&
+		( !MPlayer || !ChatWindow::instance()->pointInside( mouseX, mouseY ) ) )
+	{
+		const char* help = "Estimated from BattleValue 2.0 calculations of your lance against enemy strength.";
+		textObjects[helpTextArrayID].setText( help );
+		setDefsElementText( defsHelpTextKey, help );
+	}
 
 
 }

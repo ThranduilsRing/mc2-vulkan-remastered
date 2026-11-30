@@ -788,3 +788,11 @@ TEST_CASE("game rules: AI boxes map options.cfg GameRulesAI to (mode, TechBrain 
     CHECK(mc2::rules::aiLabel(3) == "TechBrain: Veteran");
     CHECK(mc2::rules::kTechBrainLevelLabels[1] == "Veteran");
 }
+
+TEST_CASE("game rules: every rule value has player help") {
+    for (const auto& r : mc2::rules::kRules)
+        for (long v = r.lo; v <= r.hi; ++v) {
+            INFO(r.key, " value ", v);
+            CHECK_FALSE(mc2::rules::ruleDescription(r, v).empty());
+        }
+}
