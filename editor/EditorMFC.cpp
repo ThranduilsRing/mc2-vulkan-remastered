@@ -263,6 +263,7 @@ static void EarlyTraceBegin()
 #include "ModPicker.h"
 #include "EditorModProject.h"
 #include "EditorPlaytest.h"   // -playtest end-to-end smoke
+#include "UiScript.h"
 #include "EditorTaskRunner.h" // ShutdownKillRunning() on editor exit
 #include "resource.h"   // ID_FOLIAGE_* for the -smoke-foliage-menu WM_COMMAND drive
 #include "EditorDebugView.h"   // -debug-view= / -debug-hide= capture overrides
@@ -960,7 +961,7 @@ static void s_smoke_thread(std::stop_token stop)
 		DWORD now = ::GetTickCount();
 		if (g_cliSmokeWorkDone && loadTick == 0)
 			loadTick = now;
-		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u);
+		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u) && !ui_script::active();
 		bool absBackstop = (now - start) >= 180000u;   // never-loaded safety exit
 		if (loadedDone || absBackstop)
 		{
@@ -1219,7 +1220,42 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		// (selected=0, type=none). Facts -> [ESMOKE v1] at exit.
 		if (g_cliSmokeInspector)
 		{
-			SceneOutliner::SelectFirstObject();   // no-op/false on empty map
+			auto* mgr = EditorObjectMgr::instance();
+            auto buildings = mgr->getBuildings();
+            EditorObject* target = nullptr;
+            for (auto it=buildings.begin(); it!=buildings.end(); ++it) {
+                if (!*it) continue;
+                if (!target) target = *it;
+                // The stock capture fixture needs a visible building, not a small prop occluded by the hangar.
+                if (strcmp((*it)->getDisplayName(), "Hangar") == 0) { target = *it; break; }
+            }
+            if (target) { mgr->unselectAll(); mgr->select(*target,true); }
+            // In-engine manager regression: preserve the fixture for the UI script.
+            if (target && target->appearance() && ActionUndoMgr::instance) {
+                const auto count = mgr->getBuildings().size();
+                const auto pos = target->getPosition();
+                const auto id = target->getID();
+                const auto forest = target->getForestID();
+                const auto team = target->getAlignment();
+                const auto yaw = target->appearance()->rotation;
+                auto* history = ActionUndoMgr::instance;
+                const int actions = history->GetActionCount();
+                mgr->deleteSelectedObjects();
+                const bool deleted = mgr->getBuildings().size() + 1 == count
+                    && history->GetActionCount() == actions + 1;
+                const bool undone = history->Undo() && mgr->getBuildings().size() == count;
+                auto* restored = mgr->getObjectAtLocation(pos.x, pos.y);
+                const bool properties = restored && restored->getID() == id
+                    && restored->getPosition() == pos && restored->getForestID() == forest
+                    && restored->getAlignment() == team && restored->appearance()->rotation == yaw;
+                const bool redone = history->Redo() && mgr->getBuildings().size() + 1 == count;
+                const bool cleanup = history->Undo() && mgr->getBuildings().size() == count;
+                fprintf(stderr, "Delete/Undo manager check: delete=%d undo=%d properties=%d redo=%d cleanup=%d\n",
+                    deleted, undone, properties, redone, cleanup);
+                target = mgr->getObjectAtLocation(pos.x, pos.y);
+                if (target) { mgr->unselectAll(); mgr->select(*target,true); }
+            }
+            if (g_cliSmokeFrameSelection) EditorInterface::frameSelectedObjects();
 			InspectorPanel::Open();
 			bool had = InspectorPanel::GetSelectionSummary(
 				g_cliSmokeInspectorType, sizeof(g_cliSmokeInspectorType));

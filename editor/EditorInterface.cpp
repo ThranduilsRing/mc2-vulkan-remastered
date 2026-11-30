@@ -712,10 +712,7 @@ int EditorInterface::Erase()
 	if ( selecting && ( EditorObjectMgr::instance()->hasSelection() ||
 		land->hasSelection() ) )
 	{
-		Eraser tmp;
-		Action* pRetAction = tmp.applyToSelection( );
-		if ( pRetAction )
-			undoMgr.AddAction( pRetAction );
+		EditorObjectMgr::instance()->deleteSelectedObjects();
 	}
 	else if (0 == dynamic_cast<Eraser *>(curBrush))
 	{

@@ -921,6 +921,8 @@ void Start()
 		}
 	}
 	spec.commandLine     = cmd;
+	// The exercise belongs to the editor process, not its playtest child.
+	spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
 	spec.workingDirectory = exeDir;
 	spec.onSuccessMainThread = &OnFinished;
 	spec.onFailureMainThread = &OnFinished;
