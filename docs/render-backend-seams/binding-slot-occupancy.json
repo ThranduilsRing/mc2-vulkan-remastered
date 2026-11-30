@@ -917,7 +917,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 172,
+        "line": 175,
         "role": "WaterFsParams",
         "std": "std140",
         "type": "uniform",
@@ -1163,7 +1163,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 333,
+        "line": 338,
         "role": "WaterReactive",
         "std": "std430",
         "type": "buffer",
@@ -1195,7 +1195,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 47,
+        "line": 50,
         "role": "WaterShoreSurface",
         "std": "std430",
         "type": "buffer",
@@ -1205,7 +1205,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.vert",
-        "line": 79,
+        "line": 81,
         "role": "WaterShoreSurface",
         "std": "std430",
         "type": "buffer",
@@ -1341,7 +1341,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 207,
+        "line": 212,
         "role": "u_wavePackets",
         "std": null,
         "type": "sampler2DArray",
@@ -1387,7 +1387,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 208,
+        "line": 213,
         "role": "u_shoreFoam",
         "std": null,
         "type": "sampler2D",
@@ -1702,7 +1702,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 196,
+        "line": 201,
         "role": "u_hdri",
         "std": null,
         "type": "sampler2D",
@@ -2244,7 +2244,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 200,
+        "line": 205,
         "role": "u_shoreHeightTex",
         "std": null,
         "type": "sampler2D",
@@ -2361,7 +2361,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 201,
+        "line": 206,
         "role": "u_shoreMask",
         "std": null,
         "type": "sampler2D",
@@ -2664,7 +2664,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 204,
+        "line": 209,
         "role": "u_staticMask",
         "std": null,
         "type": "sampler2D",
@@ -2745,7 +2745,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 205,
+        "line": 210,
         "role": "u_waterReflection",
         "std": null,
         "type": "sampler2D",
@@ -2836,7 +2836,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 206,
+        "line": 211,
         "role": "u_waterReflectHeight",
         "std": null,
         "type": "sampler2D",
@@ -3027,7 +3027,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 41,
+        "line": 44,
         "role": "TerrainHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -3063,7 +3063,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 42,
+        "line": 45,
         "role": "TerrainVisualHeightBuf",
         "std": "std430",
         "type": "buffer",

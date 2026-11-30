@@ -13759,6 +13759,15 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "modules"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_SHADER_RELOAD",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "pipelines",
     "shader",
     "old",

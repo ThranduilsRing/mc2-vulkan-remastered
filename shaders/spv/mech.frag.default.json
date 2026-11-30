@@ -6,14 +6,14 @@
   "specializationParams": [],
   "artifact": "mech.frag.default.dbbae7d3.spv",
   "spv_dir": "shaders/spv",
-  "source_sha256": "a3e4aaed8ac90db12d5789ee599636da73fa19e3f3bef5d3987495f5355718e7",
-  "spirv_sha256": "0626776d41f9692530793e1579c60397191dc3013804b3f16ccb55811e10f82a",
+  "source_sha256": "204de3f43127bdd0ff614e171f6709bf160ba586cac086d4f1d5f8ceef9bfe51",
+  "spirv_sha256": "551678ebe041ced606d19f20eb1398a6aa6ca69c7a01986be35ae7ba09b69f07",
   "bindings": {
     "ubos": [
       {
         "type": "_833",
         "name": "TerrainFrameUBO",
-        "block_size": 560,
+        "block_size": 572,
         "set": 1,
         "binding": 0
       },
@@ -765,6 +765,21 @@
           "name": "groundAoSource",
           "type": "float",
           "offset": 556
+        },
+        {
+          "name": "shoreSwashSpeed",
+          "type": "float",
+          "offset": 560
+        },
+        {
+          "name": "shoreSwashRun",
+          "type": "float",
+          "offset": 564
+        },
+        {
+          "name": "shoreSwashRunAmp",
+          "type": "float",
+          "offset": 568
         }
       ]
     },
