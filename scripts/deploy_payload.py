@@ -65,6 +65,8 @@ import threading
 import zipfile
 from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
+import proc  # noqa: E402
+import paths  # noqa: E402
 
 try:
     import psutil
@@ -1007,8 +1009,8 @@ def magic_brain_payload(src_root, target):
 def compat_core_payload(src_root, target):
     """mods/compat-core plus the split mc2x-compat / mco-compat extras (tools/mco_import/compat_core.py), built once from the
     full MC2X/MCO packs and cached. Skipped with a log line when no source packs exist (bare test roots, an already-split mods dir)."""
-    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or r"A:/Games/mc2-opengl/mc2-win64-v0.4/mods")  # drive-path: ok owner install default, MC2_COMPAT_PACKS_DIR overrides
-    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or r"A:/Games/mc2-opengl/mc2-win64-v0.4"))  # drive-path: ok owner install default, MC2_COMPAT_STOCK overrides
+    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or paths.OWNER_INSTALL / "mods")
+    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or paths.OWNER_INSTALL))
                   if (p / "art.fst").is_file() and (p / "data/objects/object2.pak").is_file()), None)
     mc2x, mco = packs / "mc2x-compat", packs / "mco-compat"
     tool = Path(src_root) / "tools/mco_import/compat_core.py"
@@ -1592,60 +1594,14 @@ def _same_path(a, b):
         return _norm(a) == _norm(b)
 
 
-def _proc_exe_paths_psutil(exe_name):
-    """Yield (pid, exe_path_or_None) for every process whose name matches exe_name.
-
-    exe_path is None when the path cannot be read (access denied, zombie, etc.).
-    """
-    name_lower = exe_name.lower()
-    for proc in psutil.process_iter(["pid", "name"]):
-        try:
-            if proc.info["name"] and proc.info["name"].lower() == name_lower:
-                try:
-                    yield proc.pid, proc.exe()
-                except (psutil.AccessDenied, psutil.ZombieProcess, OSError):
-                    yield proc.pid, None
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            pass
-
-
-def _proc_exe_paths_wmic(exe_name):
-    """Fallback when psutil is unavailable: query WMIC for ExecutablePath.
-
-    Yields (pid, exe_path_or_None).  pid is int when parseable, else str.
-    """
-    results = []
-    try:
-        out = subprocess.run(
-            ["wmic", "process", "where",
-             f"name='{exe_name}'", "get", "ProcessId,ExecutablePath", "/FORMAT:CSV"],
-            capture_output=True, text=True, timeout=30,
-            **console_child.child_kwargs(redirected=True),
-        )
-        for line in out.stdout.splitlines():
-            line = line.strip()
-            if not line or line.lower().startswith("node"):
-                continue
-            parts = line.split(",")
-            # CSV columns: Node, ExecutablePath, ProcessId
-            if len(parts) >= 3:
-                exe_path = parts[1].strip() or None
-                pid_str = parts[2].strip()
-                try:
-                    pid = int(pid_str)
-                except ValueError:
-                    pid = pid_str
-                results.append((pid, exe_path))
-    except Exception:
-        pass
-    return results
-
-
 def _enumerate_matching_processes(exe_name):
-    """Return list of (pid, exe_path_or_None) for all running processes named exe_name."""
-    if _PSUTIL_OK:
-        return list(_proc_exe_paths_psutil(exe_name))
-    return _proc_exe_paths_wmic(exe_name)
+    """Return list of (pid, exe_path_or_None) for all running processes named exe_name.
+
+    An inventory that cannot be read is an empty list: the file-lock probe is the safety net."""
+    try:
+        return [(p.pid, proc.exe_path(p) or None) for p in proc.find(name=exe_name)]
+    except OSError:
+        return []
 
 
 def _check_running_processes(target_exe_resolved, exe_name):
@@ -1735,7 +1691,7 @@ def check_locks(target_dir, exe_name, wait_s=0.0):
     target_exe = os.path.join(target_dir, exe_name)
     target_exe_resolved = os.path.normcase(os.path.abspath(target_exe))
 
-    # Step 1: path-aware running-process check (psutil / wmic). A game running from this folder is waited for (bounded, visible countdown): it is
+    # Step 1: path-aware running-process check (proc.find). A game running from this folder is waited for (bounded, visible countdown): it is
     # normally a smoke run that ends by itself; this script never ends it.
     err = _check_running_processes(target_exe_resolved, exe_name)
     if err and wait_s > 0:
@@ -1763,7 +1719,7 @@ def check_locks(target_dir, exe_name, wait_s=0.0):
     if sys.platform == "win32" and is_file_locked_windows(target_exe):
         fail(
             f"target exe is LOCKED by an unidentified process: {target_exe}\n"
-            "  psutil/wmic found no matching process by name, but the file "
+            "  the process inventory found no matching process by name, but the file "
             "cannot be opened for writing. Close any process holding it and re-run. "
             "This script will NEVER taskkill automatically.",
             code=2,
