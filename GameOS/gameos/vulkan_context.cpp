@@ -894,6 +894,7 @@ bool VulkanContext::init(bool wantPresent) {
         en12.runtimeDescriptorArray = featureEnabled("runtimeDescriptorArray") ? VK_TRUE : VK_FALSE;
         en12.shaderSampledImageArrayNonUniformIndexing = featureEnabled("shaderSampledImageArrayNonUniformIndexing") ? VK_TRUE : VK_FALSE;
         en12.descriptorBindingPartiallyBound = featureEnabled("descriptorBindingPartiallyBound") ? VK_TRUE : VK_FALSE;
+        en12.descriptorBindingSampledImageUpdateAfterBind = featureEnabled("descriptorBindingSampledImageUpdateAfterBind") ? VK_TRUE : VK_FALSE;
         const bool drCore = route("dynamic_rendering") == profile::Route::Core;
         const bool s2Core = route("synchronization2") == profile::Route::Core;
         if (featureEnabled("dynamicRendering")) (drCore ? en13.dynamicRendering : enDr.dynamicRendering) = VK_TRUE;
