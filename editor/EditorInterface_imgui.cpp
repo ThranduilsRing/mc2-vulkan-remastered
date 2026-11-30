@@ -186,6 +186,7 @@ void EditorInterface::renderToolbarImGui()
 		if (m_hWnd && ::IsWindow(m_hWnd))
 			dpi = ::GetDpiForWindow(m_hWnd);
 		float guess = (dpi > 0 ? (float)dpi / 96.0f : 1.0f);
+		guess = std::min(guess, io.DisplaySize.y / 1080.0f);
 		// Bias up a touch (these panels read small even at 100%) and clamp.
 		guess *= 1.0f;
 		s_uiScale = (guess < 1.0f) ? 1.0f : (guess > 3.0f ? 3.0f : guess);
