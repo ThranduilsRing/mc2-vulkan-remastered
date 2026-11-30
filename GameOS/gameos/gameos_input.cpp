@@ -1,3 +1,4 @@
+#include <memory>
 #include "gameos.hpp"
 
 #include <SDL3/SDL.h> // can avoid inluding this here if move MouseInfo struct to separate file
@@ -135,7 +136,8 @@ bool gos_WindowUserVisible(SDL_Window* window)
     if (ww <= 0 || wh <= 0)
         return false;
 
-    const int numDisplays = SDL_GetNumVideoDisplays();
+    int numDisplays = 0;
+    std::unique_ptr<SDL_DisplayID, decltype(&SDL_free)> displays(SDL_GetDisplays(&numDisplays), SDL_free);
     if (numDisplays <= 0) {
         // Cannot enumerate displays -> cannot prove invisibility. Answer
         // "visible" so an SDL hiccup never silently disables the grab for a
@@ -148,7 +150,7 @@ bool gos_WindowUserVisible(SDL_Window* window)
     const SDL_Rect winRect = { wx, wy, ww, wh };
     for (int i = 0; i < numDisplays; ++i) {
         SDL_Rect bounds;
-        if (SDL_GetDisplayBounds(i, &bounds) != 0)
+        if (!SDL_GetDisplayBounds(displays.get()[i], &bounds))
             continue;
         if (SDL_HasRectIntersection(&winRect, &bounds) == true)
             return true;

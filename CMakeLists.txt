@@ -1,4 +1,5 @@
 cmake_minimum_required (VERSION 3.10)
+cmake_policy(SET CMP0079 NEW)
 project(mc2 VERSION 0.5.2)
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
@@ -241,8 +242,6 @@ if(WIN32)
 endif()
 find_package(SDL3 CONFIG REQUIRED)
 set(SDL3_LIBRARIES SDL3::SDL3)
-get_target_property(SDL3_INCLUDE_DIRS SDL3::Headers INTERFACE_INCLUDE_DIRECTORIES)
-include_directories(${SDL3_INCLUDE_DIRS})
 find_package(SDL3_mixer REQUIRED)
 #required by text_tool
 find_package(SDL3_ttf REQUIRED)
@@ -793,6 +792,9 @@ target_include_directories(gameos_main PRIVATE
 target_include_directories(gui_runtime PRIVATE
     "${CMAKE_SOURCE_DIR}/3rdparty/volk"
     ${Vulkan_INCLUDE_DIR})
+foreach(_sdl_target gameos gameos_editor gameos_main mclib windows gui_runtime)
+    target_link_libraries(${_sdl_target} PUBLIC SDL3::SDL3 SDL3_mixer::SDL3_mixer)
+endforeach()
 target_link_libraries(mc2 mclib fx_trace particles gosfx mlr stuff gui gameos gameos_main windows ZLIB::ZLIB ${SDL3_LIBRARIES} SDL3_mixer::SDL3_mixer ${ADDITIONAL_LIBS} renderworld gameadapters editorbridge imgui gui_runtime mc2_gate)
 
 if(MC2_IMGUI)

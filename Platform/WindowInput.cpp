@@ -298,7 +298,7 @@ uint32_t GetKey()
 
     if(ki->first_pressed_!=-1) {
         SDL_Scancode sc = static_cast<SDL_Scancode>(ki->first_pressed_);
-        SDL_Keycode kc = SDL_GetKeyFromScancode(sc);
+        SDL_Keycode kc = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
         unsigned char c = 0;
         // check if it represents a character:
         if(!(kc & SDLK_SCANCODE_MASK) && isascii(kc)) {
@@ -428,19 +428,21 @@ int GetWindowDisplayIndex()
 
 int GetNumDisplayModes(int displayIndex)
 {
-    return SDL_GetNumDisplayModes(displayIndex);
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayIndex, &count);
+    SDL_free(modes);
+    return count;
 }
 
 bool GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* height, int* bpp)
 {
     assert(width && height && bpp);
 
-    SDL_DisplayMode dm;
-    if (SDL_GetDisplayMode(displayIndex, modeIndex, &dm) != 0) {
-        MC2_LOG(Render, Error, "SDL_GetDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
-
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayIndex, &count);
+    if (!modes || modeIndex < 0 || modeIndex >= count) { SDL_free(modes); return false; }
+    const SDL_DisplayMode dm = *modes[modeIndex];
+    SDL_free(modes);
     *width = dm.w;
     *height = dm.h;
     *bpp = SDL_BITSPERPIXEL(dm.format);

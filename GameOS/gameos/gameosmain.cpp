@@ -131,6 +131,7 @@ static LONG WINAPI mc2_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
 #endif
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #ifdef _WIN32
 #include <SDL3/SDL_system.h>
 #endif
@@ -186,7 +187,7 @@ static LONG WINAPI mc2_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
 #ifdef MC2_IMGUI
 #include "../../GuiRuntime/GuiRuntime.h"
 #include "../../GuiRuntime/EditorInspector.h"     // TERRAIN-SPINE-0
-#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdl3.h"
 #endif
 #include "mc2_hitch_trace.h"
 #include "gos_render_pass_timer.h"
@@ -229,9 +230,9 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 // data-tool executables that link mclib but not gameos_main still resolve
 // the symbol. Toggled at runtime via RAlt+0 (see handle_key_down).
 
-static void handle_key_down( SDL_Keysym* keysym ) {
+static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     const bool alt_debug = (keysym->mod & SDL_KMOD_ALT) != 0;
-    switch( keysym->sym ) {
+    switch( keysym->key ) {
         case SDLK_ESCAPE:
             // Documented quit is RAlt+Escape (docs/modding-guide.md). LAlt+Esc is the Windows window-cycle shortcut and must not end the game.
             if((keysym->mod & SDL_KMOD_RALT) != 0)
@@ -377,8 +378,9 @@ static void handle_key_down( SDL_Keysym* keysym ) {
 }
 
 #if defined(_WIN32) && defined(MC2_VULKAN)
-static void SDLCALL displayMessageHook(void*, void*, unsigned int message, Uint64, Sint64) {
-    if (message == WM_DISPLAYCHANGE) mc2vk::notifyDisplayChanged();
+static bool SDLCALL displayMessageHook(void*, MSG* message) {
+    if (message->message == WM_DISPLAYCHANGE) mc2vk::notifyDisplayChanged();
+    return true;
 }
 #endif
 
@@ -393,14 +395,13 @@ void process_events( void ) {
     while (SDL_PollEvent(&event)) {
 #ifdef MC2_VULKAN
         // Observe display notifications before the unfocused-input filter.
-        const bool displayChange = event.type == SDL_DISPLAYEVENT ||
-            (event.type == SDL_WINDOWEVENT && (event.window.event == SDL_EVENT_WINDOW_MOVED ||
-                                              event.window.event == SDL_EVENT_WINDOW_DISPLAY_CHANGED));
+        const bool displayChange = (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) ||
+            event.type == SDL_EVENT_WINDOW_MOVED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED;
         if (displayChange) mc2vk::notifyDisplayChanged();
 #endif
 #ifdef MC2_IMGUI
         if (g_imguiInitialized) {
-            ImGui_ImplSDL2_ProcessEvent(&event);
+            ImGui_ImplSDL3_ProcessEvent(&event);
         }
 #endif
         // While unfocused, drop input events but let window events through
@@ -410,13 +411,13 @@ void process_events( void ) {
         // which could never match and would have jammed this loop if the
         // FOCUS_LOST handler had ever actually fired.
         // Closing always works: SDL_EVENT_QUIT (WM_CLOSE, taskbar close) is never input.
-        if (g_focus_lost && event.type != SDL_WINDOWEVENT && event.type != SDL_EVENT_QUIT) {
+        if (g_focus_lost && !(event.type >= SDL_EVENT_WINDOW_FIRST && event.type <= SDL_EVENT_WINDOW_LAST) && event.type != SDL_EVENT_QUIT) {
             continue;
         }
 
         switch( event.type ) {
         case SDL_EVENT_KEY_DOWN:
-            handle_key_down( &event.key.keysym );
+            handle_key_down( &event.key );
             // fallthrough
         case SDL_EVENT_KEY_UP:
             input::handleKeyEvent(&event);
@@ -424,13 +425,6 @@ void process_events( void ) {
         case SDL_EVENT_QUIT:
             request_exit("sdl_quit");   // WM_CLOSE / Alt+F4 / the OS closing a ghosted window
             break;
-        case SDL_WINDOWEVENT:
-            // Window subevents live in event.window.event, not event.type.
-            // The prior top-level cases `SDL_EVENT_WINDOW_RESIZED` (enum
-            // value 5) and `SDL_EVENT_WINDOW_FOCUS_LOST` (value 13) never
-            // actually fired because event.type for any window-related
-            // event is SDL_WINDOWEVENT (0x200). Fixed to dispatch properly.
-            switch (event.window.event) {
             case SDL_EVENT_WINDOW_RESIZED:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
                 float w = static_cast<float>(event.window.data1);
@@ -501,8 +495,6 @@ void process_events( void ) {
                 g_focus_lost = true;
                 input::setInputFocus(false);
                 break;
-            }
-            break;
         case SDL_EVENT_MOUSE_MOTION:
             input::handleMouseMotion(&event); 
             break;
@@ -597,9 +589,8 @@ static void mc2resFrameAudit(int viewport_w, int viewport_h)
             {
                 s_oracleFrames = 0;
                 bool desktopSmaller = false;
-                SDL_DisplayMode dm;
-                if (SDL_GetDesktopDisplayMode(0, &dm) == 0)
-                    desktopSmaller = (dm.w < s_reqW || dm.h < s_reqH);
+                const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+                if (dm) desktopSmaller = (dm->w < s_reqW || dm->h < s_reqH);
                 mc2::fmt::to_buf(resDetail,
                          "drawable={}x{} requested={}x{} (MC2_WINDOWED)",
                          viewport_w, viewport_h, s_reqW, s_reqH);
@@ -1287,7 +1278,9 @@ int main(int argc, char** argv)
     const auto& pacing = mc2::options::current();
     SDL_DisplayMode displayMode{};
     const int displayIndex = g_sdl_window ? SDL_GetDisplayForWindow(g_sdl_window) : 0;
-    if (pacing.frameRateLimit == 6) SDL_GetDesktopDisplayMode(displayIndex >= 0 ? displayIndex : 0, &displayMode);
+    if (pacing.frameRateLimit == 6) {
+        if (const auto* mode = SDL_GetDesktopDisplayMode(displayIndex ? displayIndex : SDL_GetPrimaryDisplay())) displayMode = *mode;
+    }
     const int s_fps_cap_menu = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayMode.refresh_rate, fpsCapIsSet, fpsCapSet, false);
     const int s_fps_cap_mission = mc2::options::effectiveFrameCap(pacing.frameRateLimit, displayMode.refresh_rate, fpsCapIsSet, fpsCapSet, true);
     bool s_vsync_active = false;
