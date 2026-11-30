@@ -58,9 +58,15 @@ vec2 impactHeight(vec2 q, float kind) {
 vec4 impactVolume(vec3 start, vec3 stepDir, float age, float kind) {
     float t = age / F.cells.w;
     if (t > 3.) return vec4(0);
+    vec3 invRay = 1. / (mix(vec3(-1.), vec3(1.), greaterThanEqual(stepDir, vec3(0))) * max(abs(stepDir), vec3(1e-6)));
+    vec3 a = (-1. - start) * invRay, b = (1. - start) * invRay;
+    vec3 lo = min(a, b), hi = max(a, b);
+    float enter = max(0., max(lo.x, max(lo.y, lo.z))), leave = min(hi.x, min(hi.y, hi.z));
+    if (leave <= enter) return vec4(0);
+    float stride = (leave - enter) / 16.;
     vec3 emission = vec3(0); float density = 0.;
     for (int j = 0; j < 16; ++j) {
-        vec3 p = start + stepDir * (float(j) + .5) * .125;
+        vec3 p = start + stepDir * (enter + (float(j) + .5) * stride);
         if (any(greaterThan(abs(p), vec3(1)))) continue;
         float z = -p.z;
         if (z < 0.) continue;
@@ -73,15 +79,15 @@ vec4 impactVolume(vec3 start, vec3 stepDir, float age, float kind) {
             float cone = F.cone.x + F.cone.y * abs(fract(phase / 6.2831853) - .5) * 2.;
             float diamonds = exp(-pow((r - cone - t * F.motion.z) / F.cells.z, 2.)) * exp(-F.cone.z * x);
             vec3 plasma = kind == 2. ? vec3(F.warm.w, F.compression.w, F.effect.y) : vec3(F.effect.y, F.compression.w, F.warm.w);
-            emission += core * (plasma + diamonds * F.compression.rgb) * exp(-t * F.motion.w) * .125;
+            emission += core * (plasma + diamonds * F.compression.rgb) * exp(-t * F.motion.w) * stride;
             float fire = exp(-dot(q, q) / max(F.fire.w, t)) * exp(-pow(x - t * F.fire.x, 2.) * F.fire.y) * exp(-t * F.fire.z);
-            emission += F.effect.x * fire * F.warm.rgb * .125;
+            emission += F.effect.x * fire * F.warm.rgb * stride;
             float noise = impactNoise(q * F.dust.y + vec2(x * F.dust.z, t));
             float smoke = exp(-dot(q, q) / max(.1, t)) * exp(-pow(x - t * F.dust.x, 2.)) * noise;
-            density += F.effect.z * smoke * (1. - exp(-t * F.motion.w)) * exp(-t * F.dust.w) * .125;
+            density += F.effect.z * smoke * (1. - exp(-t * F.motion.w)) * exp(-t * F.dust.w) * stride;
             float spark = pow(max(0., cos(atan(q.y, q.x) * F.spark.x + noise)), F.spark.y) *
                 exp(-pow(r - t * F.spark.z, 2.) * F.spark.w) * exp(-x * F.sparkColor.w - t * F.fire.z);
-            emission += F.effect.w * spark * F.sparkColor.rgb * .125;
+            emission += F.effect.w * spark * F.sparkColor.rgb * stride;
         }
     }
     return vec4(emission, density);
