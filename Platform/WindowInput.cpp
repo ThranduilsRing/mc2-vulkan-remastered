@@ -419,17 +419,30 @@ void TerminateApplication()
 ////////////////////////////////////////////////////////////////////////////////
 // R1-window: display queries (bodies unchanged from gos_render.cpp graphics::get_*; the window comes from g_sdl_window,
 // which is the window the renderer's handle wraps).
+static SDL_DisplayID displayId(int index) {
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    const SDL_DisplayID id = displays && index >= 0 && index < count ? displays[index] : 0;
+    SDL_free(displays);
+    return id;
+}
 int GetWindowDisplayIndex()
 {
     SDL_Window* w = window();
     assert(w);
-    return SDL_GetDisplayForWindow(w);
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    const SDL_DisplayID current = SDL_GetDisplayForWindow(w);
+    int index = -1;
+    for (int i = 0; displays && i < count; ++i) if (displays[i] == current) { index = i; break; }
+    SDL_free(displays);
+    return index;
 }
 
 int GetNumDisplayModes(int displayIndex)
 {
     int count = 0;
-    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayIndex, &count);
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayId(displayIndex), &count);
     SDL_free(modes);
     return count;
 }
@@ -439,7 +452,7 @@ bool GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* hei
     assert(width && height && bpp);
 
     int count = 0;
-    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayIndex, &count);
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayId(displayIndex), &count);
     if (!modes || modeIndex < 0 || modeIndex >= count) { SDL_free(modes); return false; }
     const SDL_DisplayMode dm = *modes[modeIndex];
     SDL_free(modes);

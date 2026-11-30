@@ -90,7 +90,7 @@ class SoundEngine {
         std::array<bool, 32> waiting{};
         std::array<gosAudio_PlayMode, 32> waitingMode{};
         std::unique_ptr<WavWorker> wavWorker;
-        SoundEngine():frequency_(0), format_(0), channels_(0), chunksize_(0), is_initialized_(false) {} 
+        SoundEngine():frequency_(0), format_(SDL_AUDIO_UNKNOWN), channels_(0), chunksize_(0), is_initialized_(false) {}
         std::array<const void*, 32> startCaller{};
         bool init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool b_stereo);
         void destroy();
@@ -423,7 +423,8 @@ void __stdcall gosAudio_SetChannelSlider( int Channel, enum gosAudio_Properties 
             // Center leaves both sides at full gain; either extreme silences only its opposite side.
             const auto left = static_cast<Uint8>(255.0f * (pan > 0.0f ? 1.0f - pan : 1.0f));
             const auto right = static_cast<Uint8>(255.0f * (pan < 0.0f ? 1.0f + pan : 1.0f));
-            Mix_SetPanning(Channel, left, right);
+            const MIX_StereoGains gains{left / 255.0f, right / 255.0f};
+            MIX_SetTrackStereo(g_sound_engine->tracks[Channel], &gains);
             break;
         }
         case gosAudio_Frequency:
