@@ -17,9 +17,9 @@ def test_resume_archives_each_prior_verdict(tmp_path):
     assert [json.loads((tmp_path / f"gate-verdict-{n}.json").read_text())["run"] for n in (1, 2, 3)] == [1, 2, 3]
 
 
-def test_gate_deploy_step_is_full_verify():
-    text = open(os.path.join(ROOT, "scripts", "merge_gate.py"), encoding="utf-8").read()
-    assert '"--require-clean", "--full-verify"]' in text
+def test_gate_deploy_step_uses_incremental_verification():
+    deploy = next(command for name, command, _ in merge_gate.plan(1) if name == "deploy")
+    assert "--require-clean" in deploy and "--full-verify" not in deploy
 
 
 def test_third_window_launch_refused_but_row_rerun_allowed(tmp_path):

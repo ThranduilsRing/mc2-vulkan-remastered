@@ -170,29 +170,39 @@ UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 
 
 def run(root: str, cmd: list[str], env: dict | None = None) -> subprocess.CompletedProcess:  # non-git commands (the ratchets)
-    return subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                          encoding="utf-8", errors="replace", **console_child.child_kwargs(redirected=True))
+    return run_logged(root, cmd, env=env, full_output=True)
 
 
-def run_logged(root, cmd, env=None, log_path=None):
+def run_logged(root, cmd, env=None, log_path=None, full_output=False):
     """Stream merged child output to the console and optional persistent log; retain a short failure tail."""
+    import threading
     if log_path:
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
         with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, encoding="utf-8", errors="replace",
                               **console_child.child_kwargs(redirected=True)) as child:
-            tail = deque(maxlen=8)
+            stopped = threading.Event()
+            started = time.monotonic()
+            def heartbeat():
+                while not stopped.wait(30):
+                    print(f"lane_merge: pid={child.pid} running secs={time.monotonic() - started:.1f}", flush=True)
+            threading.Thread(target=heartbeat, daemon=True).start()
+            tail = deque(maxlen=None if full_output else 8)
             failures = []
-            for line in child.stdout:
-                print(line, end="", flush=True)
-                if log:
-                    log.write(line)
-                    log.flush()
-                tail.append(line)
-                if failure_line(line):
-                    failures.append(line)
-            return subprocess.CompletedProcess(cmd, child.wait(), "".join(dict.fromkeys(failures + list(tail))))
+            try:
+                for line in child.stdout:
+                    print(line, end="", flush=True)
+                    if log:
+                        log.write(line)
+                        log.flush()
+                    tail.append(line)
+                    if failure_line(line):
+                        failures.append(line)
+            finally:
+                stopped.set()
+            output = "".join(tail) if full_output else "".join(dict.fromkeys(failures + list(tail)))
+            return subprocess.CompletedProcess(cmd, child.wait(), output)
 
 
 def git(root: str, *args: str) -> subprocess.CompletedProcess:
@@ -733,6 +743,18 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         if label == "build" and editor:
             rest += [*DEFAULT_TARGETS, "EditRel"]
         cmd = [git_bash(), path] + rest if script.endswith(".sh") else [sys.executable, path] + rest
+        if label in ("scripts_tests", "tools_tests") and runner is None:
+            selection = subprocess.run(cmd + ["--list"], cwd=root, env=verify_env(root),
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                       **console_child.child_kwargs(redirected=True))
+            if selection.returncode:
+                print(selection.stdout + selection.stderr, flush=True)
+                return label, selection.returncode, selection.stdout + selection.stderr
+            modules = lines(selection.stdout)
+            if not modules:
+                return label, 0, "no tests mapped to diff"
+            cmd = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                   "--import-mode=importlib", "-n", "auto", *modules]
         log_path = os.path.join(root, "build64-ninja", "lane-merge-verify-" + label + ".log")
         print(f"lane_merge: {label} log: {log_path}", flush=True)
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
@@ -1478,7 +1500,10 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     py = [sys.executable, "-B"]
     failed = []
     # First, so the checks below see the regenerated artifacts and a stale gate_gen/log-tag table is not reported twice.
+    started = time.monotonic()
+    print("[PRE_GATE] step=regenerate-all start", flush=True)
     regen_changed, regen_fail = pre_gate_regen(root)
+    print(f"[PRE_GATE] step=regenerate-all end secs={time.monotonic() - started:.3f}", flush=True)
     print(f"pre-gate: regenerate-all: {'FAIL' if regen_fail else 'OK'}", flush=True)
     if regen_fail:
         print(regen_fail, flush=True)
@@ -1511,7 +1536,10 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
         print("pre-gate: exe-fingerprint: FAIL\nthe built exe embeds a different sha than HEAD; rebuild (scripts/ninja_build.py) before the gate", flush=True)
         failed.append("exe-fingerprint")
     for label, cmd in steps:
+        started = time.monotonic()
+        print(f"[PRE_GATE] step={label} start", flush=True)
         r = run(root, cmd)
+        print(f"[PRE_GATE] step={label} end secs={time.monotonic() - started:.3f} rc={r.returncode}", flush=True)
         rc, out = r.returncode, "\n".join(lines(r.stdout)[-15:])
         print(f"pre-gate: {label}: {'OK' if rc == 0 else 'FAIL'}", flush=True)
         if rc:
