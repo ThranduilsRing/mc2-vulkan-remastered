@@ -105,10 +105,19 @@ void frame() {
         if (auto* window = ImGui::FindWindowByName(step.window.c_str())) ImGui::FocusWindow(window);
     if (step.op == "wait") { if (age > step.frames) finish("found"); }
     else if (step.op == "click" || step.op == "drag") {
-        if (!phase && step.item == "@title") {
+        if (!phase && (step.item == "@title" || step.item.rfind("@point:", 0) == 0)) {
             if (auto* window = ImGui::FindWindowByName(step.window.c_str())) {
                 ImGui::FocusWindow(window);
-                position = ImVec2(window->Pos.x + window->Size.x * 0.5f, window->Pos.y + 8.f); found = true;
+                if (step.item == "@title") {
+                    position = ImVec2(window->Pos.x + window->Size.x * 0.5f, window->Pos.y + 8.f); found = true;
+                } else {
+                    std::istringstream point(step.item.substr(7));
+                    char comma = 0;
+                    float x = 0, y = 0;
+                    if (point >> x >> comma >> y && comma == ',') {
+                        position = ImVec2(window->Pos.x + x, window->Pos.y + y); found = true;
+                    }
+                }
             }
         }
         if (phase || found) io.AddMousePosEvent(position.x, position.y);
