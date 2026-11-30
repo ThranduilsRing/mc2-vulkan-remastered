@@ -70,6 +70,26 @@ def test_gate_gen_without_rebuild_is_reported_as_differing():
     assert lm.command_parity(str(ROOT), same, None) == "no contracts row"
 
 
+def test_pre_gate_runs_harnesses_and_scoped_contracts_and_refuses_red(tmp_path, monkeypatch):
+    import contracts_cache
+    board = tmp_path / "scripts/check-contracts.sh"
+    board.parent.mkdir()
+    board.write_text('run_check "gate_gen_check" command\n')
+    monkeypatch.setattr(lm, "pre_gate_regen", lambda root: ([], None))
+    monkeypatch.setattr(lm, "git_out", lambda *a: "base")
+    monkeypatch.setattr(contracts_cache, "affected_rows", lambda *a: {"gate_gen_check"})
+    monkeypatch.setattr(lm, "data_fingerprint_check", lambda *a, **k: ("OK", ""))
+    monkeypatch.setattr(lm, "cooked_outputs_check", lambda *a: ("OK", ""))
+    seen = []
+    def run(root, command, **kwargs):
+        seen.append(command)
+        return _r(1 if "--rows" in command else 0)
+    monkeypatch.setattr(lm, "run", run)
+    assert lm.pre_gate(str(tmp_path)) == 1
+    assert any("--run" in c and "--unit" in c for c in seen)
+    assert any(c[-2:] == ["--rows", "gate_gen_check"] for c in seen)
+
+
 # 2) host capabilities ----------------------------------------------------------------------------------------------------------
 
 def test_laptop_has_no_mfc_and_the_editor_stage_is_skipped_there():
