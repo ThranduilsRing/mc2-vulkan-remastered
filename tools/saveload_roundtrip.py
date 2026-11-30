@@ -727,12 +727,13 @@ def cmd_fixture(args) -> int:
     ok, lines = check_baseline_record(base, rec)
     if (not ok and os.environ.get("MC2_GATE_NIGHTLY") == "1"
             and rec["resave_identical"] and not rec["data_fingerprint"]["problems"]):
-        with open(path, "w", encoding="utf-8") as fh:
+        proposed = os.path.join(dest, "proposed-pins")
+        os.makedirs(proposed, exist_ok=True)
+        with open(os.path.join(proposed, os.path.basename(path)), "w", encoding="utf-8") as fh:
             json.dump(rec, fh, indent=1)
-        with open(text_ref_path(args.mission), "w", encoding="utf-8") as fh:
+        with open(os.path.join(proposed, os.path.basename(text_ref_path(args.mission))), "w", encoding="utf-8") as fh:
             fh.write(decoded_text(first))
-        ok, lines = check_baseline_record(rec, rec)
-        print("saveload_roundtrip: nightly re-pin from identical saves")
+        print(f"saveload_roundtrip: REPIN_PROPOSED {proposed}")
     if not ok:
         lines += ["FIT text diff against the stored reference:"] + text_diff(args.mission, first)
     print(("saveload_roundtrip check: PASS" if ok else "saveload_roundtrip check: FAIL") + "\n" + "\n".join(lines))
