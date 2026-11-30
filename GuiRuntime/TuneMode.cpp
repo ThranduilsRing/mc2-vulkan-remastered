@@ -95,7 +95,7 @@ std::vector<Panel>& rightPanels() {
             // Sun keys (-1000 = absent: the mission's own sun). Colour bytes are the intensity.
             {"Sun pitch (deg)", "sunPitch", 26, 90}, {"Sun yaw (deg)", "sunYaw", -360, 360},
             {"Sun red (0-255)", "sunColorR", 0, 255}, {"Sun green (0-255)", "sunColorG", 0, 255},
-            {"Sun blue (0-255)", "sunColorB", 0, 255}, {"Sun ambient scale (on load)", "sunAmbientScale", 0, 2},
+            {"Sun blue (0-255)", "sunColorB", 0, 255}, {"Sun ambient scale", "sunAmbientScale", 0, 2},
             {"Building spill", "buildingSpillIntensityScale", 0, 2}, {"Prop IBL strength", "staticPropIblStrength", 0, 3},
             {"Mech specular", "mechSpecularStrength", 0, 1}, {"VFX brightness", "vfxBrightness", 0, 4},
             {"VFX additive", "vfxAdditiveBrightness", 0, 4}, {"VFX lit strength", "vfxLitStrength", 0, 1}}, {}, {}},
