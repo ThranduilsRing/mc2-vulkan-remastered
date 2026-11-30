@@ -105,7 +105,12 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
 
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
             io.AddMouseButtonEvent(0, true);
-            if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || EditorGizmoWantsMouse()) {
+            if (EditorGizmoWantsMouse()) {
+                ::SetCapture(childHwnd);
+                s_lbFwdToMfc = false;
+                return true;
+            }
+            if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
                 s_lbFwdToMfc = false;
                 return true;   // ImGui owns this click; do not forward to MFC
             }
@@ -113,6 +118,7 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
             break;
         case WM_LBUTTONUP:
             io.AddMouseButtonEvent(0, false);
+            if (::GetCapture() == childHwnd) ::ReleaseCapture();
             if (!s_lbFwdToMfc) return true;
             s_lbFwdToMfc = false;
             break;

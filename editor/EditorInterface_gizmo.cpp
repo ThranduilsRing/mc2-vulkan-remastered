@@ -83,10 +83,13 @@ void EditorInterface::renderGizmo()
 	glm::vec3 center(0.f);
 	int count = 0;
 	float yaw = 0.f;
+	float angleStep = 45.f;
 	for (EditorObject* obj : selection) {
 		if (!obj || !obj->appearance() || obj->getForestID() != -1) continue;
 		center += obj->getPosition();
 		yaw = obj->appearance()->rotation;
+		if (obj->getSpecialType() == EditorObjectMgr::WALL || EditorObjectMgr::instance()->getFitID(obj->getID()) == 33)
+			angleStep = 90.f;
 		++count;
 	}
 	if (currentBrushID == IDS_SELECT && count) {
@@ -96,7 +99,7 @@ void EditorInterface::renderGizmo()
 			manipulated = glm::rotate(manipulated, glm::radians(yaw), glm::vec3(0, 0, 1));
 			dragStart = manipulated;
 		}
-		const float step = operation == ImGuizmo::TRANSLATE ? Terrain::worldUnitsPerCell : rotationInc;
+		const float step = operation == ImGuizmo::TRANSLATE ? Terrain::worldUnitsPerCell : angleStep;
 		const float steps[3] = {step, step, step};
 		// Placement remains terrain-locked: expose XY translation and yaw only.
 		const auto op = operation == ImGuizmo::TRANSLATE
