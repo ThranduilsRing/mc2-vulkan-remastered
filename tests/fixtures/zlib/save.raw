@@ -1,0 +1,3257 @@
+FITini 
+FITini 
+
+[Cameras]
+f ProjectionAngle = 29.250000
+f PositionX = -4400.495605
+f PositionY = 3073.436279
+f PositionZ = 0.000000
+b Ready = TRUE
+uc LightRed = 255
+uc LightGreen = 255
+uc LightBlue = 255
+uc AmbientBlue = 183
+uc AmbientGreen = 195
+uc AmbientRed = 213
+uc TerrainShadowColorEnabled = 0
+uc TerrainShadowBlue = 255
+uc TerrainShadowGreen = 255
+uc TerrainShadowRed = 255
+uc DayLightRed = 255
+uc DayLightGreen = 255
+uc DayLightBlue = 255
+uc DayAmbientBlue = 186
+uc DayAmbientGreen = 198
+uc DayAmbientRed = 216
+uc SunsetLightRed = 205
+uc SunsetLightGreen = 84
+uc SunsetLightBlue = 31
+uc NightLightRed = 64
+uc NightLightGreen = 64
+uc NightLightBlue = 64
+uc NightAmbientBlue = 32
+uc NightAmbientGreen = 32
+uc NightAmbientRed = 32
+uc SeenBlue = 255
+uc SeenGreen = 0
+uc SeenRed = 0
+uc BaseBlue = 47
+uc BaseGreen = 47
+uc BaseRed = 47
+f LightDirPitch = 80.000000
+f DayLightPitch = 80.000000
+f DayToNightTime = -1.000000
+f LightDirYaw = -60.000000
+f NewScale = 0.440237
+f StartRotation = -84.014603
+f[3] LODScales = 1.00, 0.50, 0.30,
+f ElevationAdjustFactor = 200.000000
+f ZoomMax = 1.000000
+f ZoomMin = 0.100000
+f FOVMax = 0.000000
+f FOVMin = 0.000000
+f FogStart = -200.000000
+f FogFull = -200.000000
+ul FogColor = 14601661
+f FogTransparency = 0.000000
+l UserMin = 0
+l UserMax = 500
+l BaseTerrain = 2
+
+[Water]
+f Elevation = -150.000000
+f Frequency = 0.000000
+f Ampliture = 0.000000
+ul AlphaShallow = 335544320
+ul AlphaMiddle = -939524096
+ul AlphaDeep = -16777216
+f AlphaDepth = 5.000000
+f ShallowDepth = 80.000000
+
+[Terrain]
+l UserMin = 0
+l UserMax = 500
+f TerrainMinX = -7680.000000
+f TerrainMinY = 7680.000000
+uc Noise = 2
+uc Threshold = 2
+f DetailTextureTilingFactor = 150.000000
+f WaterTextureTilingFactor = 48.000000
+f WaterDetailTilingFactor = 45.000000
+
+[MissionSettings]
+st MissionName = "darkgray_m02_matt_001"
+b SoloMission = TRUE
+f TimeLimit = -1.000000
+l ResourcePoints = 10000
+uc scenarioTuneNum = 1
+l OperationId = -1
+l MissionId = -1
+l ABLScriptHandle = 3
+b Active = TRUE
+f ActualTime = 1247.415894
+f RunningTime = 0.000000
+f ScenarioTime = 1247.415894
+f DropZoneX = -1.000000
+f DropZoneY = -1.000000
+f DropZoneZ = 0.000000
+
+[Parts]
+ul NumParts = 64
+
+[Part1]
+l ObjectWID = 0
+ul ObjectNumber = 0
+ul BaseColor = 0
+ul HighlightColor1 = 0
+ul HighlightColor2 = 0
+l Active = 0
+l Exists = 0
+b Destroyed = FALSE
+f PositionX = 0.000000
+f PositionY = 0.000000
+f PositionZ = 0.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 0
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 0
+l SquadId = 0
+c MyIcon = 0
+ul ControlType = 0
+ul ControlDataType = 0
+st ObjectProfile = ""
+ul Pilot = 0
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part2]
+l ObjectWID = 0
+ul ObjectNumber = 652
+ul BaseColor = -10585224
+ul HighlightColor1 = -3101632
+ul HighlightColor2 = -3101632
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 5994.667480
+f PositionY = -6336.000488
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 180.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 0
+l SquadId = -66
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM207300"
+ul Pilot = 1
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part3]
+l ObjectWID = 17
+ul ObjectNumber = 81
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3306.666504
+f PositionY = 5397.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 4
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 2
+st ObjectProfile = "pv20500"
+ul Pilot = 2
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part4]
+l ObjectWID = 18
+ul ObjectNumber = 941
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 234.666901
+f PositionY = 6293.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 6
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 3
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part5]
+l ObjectWID = 19
+ul ObjectNumber = 941
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2922.666504
+f PositionY = 5312.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 45.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 6
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 4
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part6]
+l ObjectWID = 20
+ul ObjectNumber = 925
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4074.666748
+f PositionY = 5482.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 18
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 5
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part7]
+l ObjectWID = 21
+ul ObjectNumber = 928
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4202.666504
+f PositionY = 5696.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 18
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 6
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part8]
+l ObjectWID = 22
+ul ObjectNumber = 629
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4543.999512
+f PositionY = 5653.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 18
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 7
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part9]
+l ObjectWID = 23
+ul ObjectNumber = 629
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3861.333252
+f PositionY = 5781.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 18
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 8
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part10]
+l ObjectWID = 24
+ul ObjectNumber = 926
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4287.999512
+f PositionY = 5482.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 18
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 9
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part11]
+l ObjectWID = 25
+ul ObjectNumber = 629
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3605.333252
+f PositionY = 5653.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 20
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 10
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part12]
+l ObjectWID = 26
+ul ObjectNumber = 629
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3520.000000
+f PositionY = 5440.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 20
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 11
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part13]
+l ObjectWID = 27
+ul ObjectNumber = 631
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3648.000000
+f PositionY = 5440.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 20
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 12
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part14]
+l ObjectWID = 28
+ul ObjectNumber = 54
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3477.333252
+f PositionY = 5610.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 20
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 13
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part15]
+l ObjectWID = 29
+ul ObjectNumber = 15
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3605.333252
+f PositionY = 5525.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 20
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 14
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part16]
+l ObjectWID = 30
+ul ObjectNumber = 876
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1727.999756
+f PositionY = 5098.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 21
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 15
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part17]
+l ObjectWID = 31
+ul ObjectNumber = 92
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1813.333130
+f PositionY = 5184.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 21
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 16
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part18]
+l ObjectWID = 32
+ul ObjectNumber = 631
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1813.333130
+f PositionY = 5013.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 21
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 17
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part19]
+l ObjectWID = 33
+ul ObjectNumber = 631
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1941.333130
+f PositionY = 5141.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 21
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 18
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part20]
+l ObjectWID = 34
+ul ObjectNumber = 942
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1941.333130
+f PositionY = 4970.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 21
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 19
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part21]
+l ObjectWID = 35
+ul ObjectNumber = 939
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -533.333130
+f PositionY = 5525.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 29
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 20
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part22]
+l ObjectWID = 36
+ul ObjectNumber = 631
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1301.333130
+f PositionY = 6037.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -45.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 29
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 21
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part23]
+l ObjectWID = 37
+ul ObjectNumber = 942
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1685.333130
+f PositionY = 6250.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 29
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 22
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part24]
+l ObjectWID = 38
+ul ObjectNumber = 942
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -575.999817
+f PositionY = 6592.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 29
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 23
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part25]
+l ObjectWID = 39
+ul ObjectNumber = 92
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3306.666504
+f PositionY = 5184.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 30
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 24
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part26]
+l ObjectWID = 40
+ul ObjectNumber = 547
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 448.000244
+f PositionY = 5312.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 34
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 2
+st ObjectProfile = "pv20500"
+ul Pilot = 25
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part27]
+l ObjectWID = 41
+ul ObjectNumber = 547
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -3178.666504
+f PositionY = 4757.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 37
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 2
+st ObjectProfile = "pv20500"
+ul Pilot = 26
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part28]
+l ObjectWID = 42
+ul ObjectNumber = 547
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1386.666382
+f PositionY = 5141.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 38
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 2
+st ObjectProfile = "pv20500"
+ul Pilot = 27
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part29]
+l ObjectWID = 43
+ul ObjectNumber = 547
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1727.999756
+f PositionY = 5312.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 39
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 2
+st ObjectProfile = "pv20500"
+ul Pilot = 28
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part30]
+l ObjectWID = 44
+ul ObjectNumber = 328
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 1514.666992
+f PositionY = 6208.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 41
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 29
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part31]
+l ObjectWID = 45
+ul ObjectNumber = 647
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 1386.666992
+f PositionY = 6378.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 41
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 30
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part32]
+l ObjectWID = 46
+ul ObjectNumber = 629
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 1429.333618
+f PositionY = 6293.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 41
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 31
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part33]
+l ObjectWID = 47
+ul ObjectNumber = 330
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 1301.333618
+f PositionY = 5952.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 41
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 32
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part34]
+l ObjectWID = 48
+ul ObjectNumber = 330
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 1301.333618
+f PositionY = 6165.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 41
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 33
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part35]
+l ObjectWID = 49
+ul ObjectNumber = 43
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -21.333105
+f PositionY = 5994.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 45
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 34
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part36]
+l ObjectWID = 50
+ul ObjectNumber = 92
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -149.333115
+f PositionY = 6122.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 45
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 35
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part37]
+l ObjectWID = 51
+ul ObjectNumber = 43
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -63.999771
+f PositionY = 6250.666504
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 45
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 36
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part38]
+l ObjectWID = 52
+ul ObjectNumber = 54
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -319.999786
+f PositionY = 6165.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 45
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 37
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part39]
+l ObjectWID = 53
+ul ObjectNumber = 944
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -277.333099
+f PositionY = 5952.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 45
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 38
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part40]
+l ObjectWID = 54
+ul ObjectNumber = 143
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2197.333252
+f PositionY = 4543.999512
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 53
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 39
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part41]
+l ObjectWID = 55
+ul ObjectNumber = 330
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2282.666504
+f PositionY = 4586.666992
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 53
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 40
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part42]
+l ObjectWID = 56
+ul ObjectNumber = 330
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2197.333496
+f PositionY = 4629.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 53
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 41
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part43]
+l ObjectWID = 57
+ul ObjectNumber = 629
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2282.666504
+f PositionY = 4671.999512
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 53
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 42
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part44]
+l ObjectWID = 58
+ul ObjectNumber = 330
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2240.000000
+f PositionY = 4714.666992
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 53
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 43
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part45]
+l ObjectWID = 59
+ul ObjectNumber = 875
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2538.666504
+f PositionY = 5312.000000
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 83
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 44
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part46]
+l ObjectWID = 60
+ul ObjectNumber = 935
+ul BaseColor = -12957386
+ul HighlightColor1 = -8323328
+ul HighlightColor2 = -8323328
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2453.333252
+f PositionY = 5397.333008
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 83
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 45
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part47]
+l ObjectWID = 61
+ul ObjectNumber = 932
+ul BaseColor = -10585224
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = TRUE
+f PositionX = -5141.333008
+f PositionY = -6762.667480
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 103
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 46
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part48]
+l ObjectWID = 62
+ul ObjectNumber = 652
+ul BaseColor = -10585224
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = TRUE
+f PositionX = -5013.333008
+f PositionY = -6762.667480
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 104
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 47
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part49]
+l ObjectWID = 63
+ul ObjectNumber = 48
+ul BaseColor = -10585224
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = TRUE
+f PositionX = -5013.333008
+f PositionY = -6506.667480
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 1
+l CommanderId = 1
+l SquadId = 105
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 48
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part50]
+l ObjectWID = 1
+ul ObjectNumber = 143
+ul BaseColor = -16744193
+ul HighlightColor1 = -1777245
+ul HighlightColor2 = -1777245
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -2026.666504
+f PositionY = -405.333588
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 135.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 32
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 49
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part51]
+l ObjectWID = 2
+ul ObjectNumber = 402
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -234.666458
+f PositionY = 533.333130
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 180.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 50
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part52]
+l ObjectWID = 3
+ul ObjectNumber = 478
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -5056.000000
+f PositionY = -5866.666992
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 180.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 51
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part53]
+l ObjectWID = 4
+ul ObjectNumber = 478
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4415.999512
+f PositionY = -5866.666992
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 180.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 52
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part54]
+l ObjectWID = 5
+ul ObjectNumber = 225
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4330.666504
+f PositionY = -6080.000488
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 0.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 53
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part55]
+l ObjectWID = 6
+ul ObjectNumber = 225
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4373.333008
+f PositionY = -6208.000488
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 54
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part56]
+l ObjectWID = 7
+ul ObjectNumber = 658
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -4671.999512
+f PositionY = -6080.000488
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 180.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 55
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part57]
+l ObjectWID = 8
+ul ObjectNumber = 642
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -490.666443
+f PositionY = 533.333130
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 55
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 56
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part58]
+l ObjectWID = 9
+ul ObjectNumber = 50
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1685.333130
+f PositionY = -149.333557
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 66
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 57
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part59]
+l ObjectWID = 10
+ul ObjectNumber = 50
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = -1685.333130
+f PositionY = -362.666901
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 66
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 58
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part60]
+l ObjectWID = 11
+ul ObjectNumber = 117
+ul BaseColor = -128
+ul HighlightColor1 = -65536
+ul HighlightColor2 = -65536
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 2709.333496
+f PositionY = -6037.333984
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -45.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 76
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 59
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part61]
+l ObjectWID = 12
+ul ObjectNumber = 117
+ul BaseColor = -128
+ul HighlightColor1 = -65536
+ul HighlightColor2 = -65536
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 2538.666992
+f PositionY = -6122.667480
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -180.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 77
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 60
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part62]
+l ObjectWID = 13
+ul ObjectNumber = 117
+ul BaseColor = -128
+ul HighlightColor1 = -65536
+ul HighlightColor2 = -65536
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 2666.666992
+f PositionY = -6165.333984
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = 78
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 61
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part63]
+l ObjectWID = 14
+ul ObjectNumber = 18
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 3349.333496
+f PositionY = -6208.000488
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = -90.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = -5
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 62
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Part64]
+l ObjectWID = 15
+ul ObjectNumber = 35
+ul BaseColor = -1777245
+ul HighlightColor1 = -16744193
+ul HighlightColor2 = -16744193
+l Active = 1
+l Exists = 1
+b Destroyed = FALSE
+f PositionX = 2794.666992
+f PositionY = -6250.667480
+f PositionZ = -1.000000
+f Velocity = 0.000000
+f Rotation = 45.000000
+l GestureId = 2
+c Alignment = 0
+c TeamId = 0
+l CommanderId = 2
+l SquadId = -5
+c MyIcon = 0
+ul ControlType = 2
+ul ControlDataType = 1
+st ObjectProfile = "PM101100"
+ul Pilot = 63
+b Captureable = FALSE
+ul VariantNum = 0
+
+[Weather]
+ul MaxRainDrops = 0
+f StartingRainLevel = 0.000000
+l ChanceOfRain = 0
+f BaseLighteningChance = 0.000000
+
+[TheSky]
+l SkyNumber = 6
+
+[Objectives Version]
+ul Version = 3
+
+[Team0Objectives]
+ul NumObjectives = 28
+
+[Team0BooleanFlags]
+st BooleanString0 = "playerLeavesStart"
+b BooleanValue0 = TRUE
+st BooleanString1 = "foundRebelChief"
+b BooleanValue1 = TRUE
+st BooleanString2 = "APCstarted"
+b BooleanValue2 = TRUE
+st BooleanString3 = "startAttack"
+b BooleanValue3 = TRUE
+st BooleanString4 = "installedRelay"
+b BooleanValue4 = TRUE
+st BooleanString5 = "enableExtract"
+b BooleanValue5 = TRUE
+st BooleanString6 = "RebelChiefAtExtract"
+b BooleanValue6 = TRUE
+st BooleanString7 = "chiefExtracted"
+b BooleanValue7 = TRUE
+
+[Team0Objective0]
+st Title = "1 Find General Lewin in the city"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "1. Find General Lewin as fast as possible (city)"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 1
+ul ResourcePoints = 20000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = -1173.000000
+f MarkerY = -576.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 2
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = "Monsoon"
+l ModelType = 13
+l BaseColor = -16744193
+l HighlightColor = -1777245
+l HighlightColor2 = -1777245
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective0Condition0]
+ul ConditionSpecies = 18
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = -2026.000000
+f TargetCenterY = -362.000000
+f TargetRadius = 300.000000
+
+[Team0Objective0Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "foundRebelChief"
+b Value = TRUE
+
+[Team0Objective0Action1]
+ul ActionSpecies = 1
+st ActionSpeciesString = "PlayWAV"
+st WAVFileName = "./data\sound\redrockoutpost4.wav"
+
+[Team0Objective1]
+st Title = "2 guard rebel chief"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "2. Protect General Lewin"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 1
+ul ResourcePoints = 70000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = 2010.000000
+f MarkerY = -6165.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = "foundRebelChief"
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 2
+ul NumActions = 2
+ul NumFailureConditions = 1
+ul NumFailureActions = 0
+st ObjectiveModel = "Monsoon"
+l ModelType = 13
+l BaseColor = -16744193
+l HighlightColor = -1777245
+l HighlightColor2 = -1777245
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective1Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "chiefDead"
+b Value = FALSE
+
+[Team0Objective1Condition1]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "RebelChiefAtExtract"
+b Value = TRUE
+
+[Team0Objective1Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "chiefExtracted"
+b Value = TRUE
+
+[Team0Objective1Action1]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> General Lewin :
+-That's it, I'm leaving this battlefield now! Thank you for your effort Commander, but we'll have to prove that we are worth the sacrifice others did for us! I'll destroy my vehicle now. This might give us some extra time until they can figure out I'm not part of the debris. And every hour will help us.Commander, we'll see us later!"
+
+[Team0Objective1FailureCondition0]
+ul FailureConditionSpecies = 22
+st FailureConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "chiefDead"
+b Value = TRUE
+
+[Team0Objective2]
+st Title = "3 Extract"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "3. Extraction now possible"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 1
+ul ResourcePoints = 1000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = 6080.000000
+f MarkerY = -5653.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = TRUE
+st ActivateFlagID = "enableExtract"
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = "ExtractionMarker"
+l ModelType = 14
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = 942.970947
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective2Condition0]
+ul ConditionSpecies = 21
+st ConditionSpeciesString = "MoveAllSurvivingMechsToArea"
+f TargetCenterX = 6080.000000
+f TargetCenterY = -5653.000000
+f TargetRadius = 300.000000
+
+[Team0Objective3]
+st Title = "a) Defend armed outpost if possible (right)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "a) Defend armed outpost"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 10000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = 5184.000000
+f MarkerY = 1600.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 1
+ul NumFailureActions = 0
+st ObjectiveModel = "GaussTurret"
+l ModelType = 14
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective3Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "enableExtract"
+b Value = TRUE
+
+[Team0Objective3FailureCondition0]
+ul FailureConditionSpecies = 4
+st FailureConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 280
+
+[Team0Objective4]
+st Title = "b) activate tango blue system"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "b) Activate missile defence system"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 80000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = 3349.000000
+f MarkerY = -6250.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 2
+ul NumActions = 0
+ul NumFailureConditions = 2
+ul NumFailureActions = 0
+st ObjectiveModel = "S_TurretControl"
+l ModelType = 14
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 0.800000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective4Condition0]
+ul ConditionSpecies = 15
+st ConditionSpeciesString = "CaptureSpecificStructure"
+l BuildingWID = 281
+
+[Team0Objective4Condition1]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "installedRelay"
+b Value = TRUE
+
+[Team0Objective4FailureCondition0]
+ul FailureConditionSpecies = 15
+st FailureConditionSpeciesString = "CaptureSpecificStructure"
+l BuildingWID = 281
+
+[Team0Objective4FailureCondition1]
+ul FailureConditionSpecies = 22
+st FailureConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "installedRelay"
+b Value = FALSE
+
+[Team0Objective5]
+st Title = "c) Hold power generators (#5)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "c) Hold the power generation facility"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 80000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = -4842.000000
+f MarkerY = -6378.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 1
+ul NumFailureActions = 0
+st ObjectiveModel = "L_TurretGenerator"
+l ModelType = 14
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective5Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "enableExtract"
+b Value = TRUE
+
+[Team0Objective5FailureCondition0]
+ul FailureConditionSpecies = 4
+st FailureConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 282
+
+[Team0Objective6]
+st Title = "d) Defend armed outpost if possible (upper left)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "d) Defend armed outpost"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = -3434.000000
+f MarkerY = 1941.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 1
+ul NumFailureActions = 0
+st ObjectiveModel = "LongTomTurret"
+l ModelType = 14
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 0.800000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 2
+b ChangedStatus = TRUE
+
+[Team0Objective6Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "enableExtract"
+b Value = TRUE
+
+[Team0Objective6FailureCondition0]
+ul FailureConditionSpecies = 4
+st FailureConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 283
+
+[Team0Objective7]
+st Title = "e) find and install new relay units for base1 turrets"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "e) Guard the APC's, looking for new relay units"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 30000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = TRUE
+f MarkerX = 6378.000000
+f MarkerY = 2538.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = TRUE
+st ActivateFlagID = "foundRebelChief"
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 2
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = "APC"
+l ModelType = 13
+l BaseColor = -128
+l HighlightColor = -65536
+l HighlightColor2 = -65536
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = 40.642685
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective7Condition0]
+ul ConditionSpecies = 4
+st ConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 284
+
+[Team0Objective7Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "installedRelay"
+b Value = TRUE
+
+[Team0Objective7Action1]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> General Lewin:
+- Commander, capture the missile defense turret-controls NOW!"
+
+[Team0Objective8]
+st Title = "txt_abl_: Timer2 - 16 min -(extract now!)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: Timer2 - 16 min (extract now)"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 2
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective8Condition0]
+ul ConditionSpecies = 23
+st ConditionSpeciesString = "ElapsedMissionTime"
+f Time = 960.000000
+
+[Team0Objective8Condition1]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "enableExtract"
+b Value = FALSE
+
+[Team0Objective8Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "enableExtract"
+b Value = TRUE
+
+[Team0Objective9]
+st Title = "HIDDEN: start main JF attack"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: start main JF attack"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = TRUE
+st ActivateFlagID = "playerLeavesStart"
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 2
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = 29.596390
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective9Condition0]
+ul ConditionSpecies = 23
+st ConditionSpeciesString = "ElapsedMissionTime"
+f Time = 120.000000
+
+[Team0Objective9Condition1]
+ul ConditionSpecies = 23
+st ConditionSpeciesString = "ElapsedMissionTime"
+f Time = 180.000000
+
+[Team0Objective9Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "startAttack"
+b Value = TRUE
+
+[Team0Objective10]
+st Title = "HIDDEN: Timer1  - 17 min (# 10)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: Timer1  - 17 min"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 2
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective10Condition0]
+ul ConditionSpecies = 23
+st ConditionSpeciesString = "ElapsedMissionTime"
+f Time = 720.000000
+
+[Team0Objective10Condition1]
+ul ConditionSpecies = 23
+st ConditionSpeciesString = "ElapsedMissionTime"
+f Time = 1020.000000
+
+[Team0Objective11]
+st Title = "txt_abl_: enemys move to base 1"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: enemy units attack base 1"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 0
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 1
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective11FailureAction0]
+ul FailureActionSpecies = 2
+st FailureActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- They are coming! Sir, we need to make sure that the Falcons can't attack General Lewin with long range missiles. Even some misplaced shots could make this into a bad ending.
+- So we should disable all mechs with long range capabilities first!"
+
+[Team0Objective12]
+st Title = "HIDDEN: city defense destroyed"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: city defense destroyed"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 2
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 1
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 2
+b ChangedStatus = TRUE
+
+[Team0Objective12Condition0]
+ul ConditionSpecies = 16
+st ConditionSpeciesString = "GuardSpecificUnit"
+l MoverWID = 2
+
+[Team0Objective12Condition1]
+ul ConditionSpecies = 16
+st ConditionSpeciesString = "GuardSpecificUnit"
+l MoverWID = 8
+
+[Team0Objective12FailureAction0]
+ul FailureActionSpecies = 1
+st FailureActionSpeciesString = "PlayWAV"
+st WAVFileName = "./data\sound\redalert1.wav"
+
+[Team0Objective13]
+st Title = "HIDDEN: rebel chief is dead"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: rebel chief is dead"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 1
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective13Condition0]
+ul ConditionSpecies = 16
+st ConditionSpeciesString = "GuardSpecificUnit"
+l MoverWID = 1
+
+[Team0Objective13FailureAction0]
+ul FailureActionSpecies = 4
+st FailureActionSpeciesString = "SetBooleanFlag"
+st FlagID = "chiefDead"
+b Value = TRUE
+
+[Team0Objective14]
+st Title = "HIDDEN: player leaves start"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: player leaves start"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective14Condition0]
+ul ConditionSpecies = 18
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = -2496.000000
+f TargetCenterY = 2965.000000
+f TargetRadius = 12300.000000
+
+[Team0Objective14Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "playerLeavesStart"
+b Value = TRUE
+
+[Team0Objective15]
+st Title = "HIDDEN: start APC's (#15)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: start APC's"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective15Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "foundRebelChief"
+b Value = TRUE
+
+[Team0Objective15Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "APCstarted"
+b Value = TRUE
+
+[Team0Objective16]
+st Title = "kill all"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "Destroy all remaining enemy forces."
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 100000
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = FALSE
+b ActivateOnFlag = TRUE
+st ActivateFlagID = "enableExtract"
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = "Madcat"
+l ModelType = 13
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = 942.970947
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective16Condition0]
+ul ConditionSpecies = 0
+st ConditionSpeciesString = "DestroyAllEnemyUnits"
+
+[Team0Objective17]
+st Title = "txt_abl_: player near city"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: player moves to city"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective17Condition0]
+ul ConditionSpecies = 18
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = -896.000000
+f TargetCenterY = 3968.000000
+f TargetRadius = 5000.000000
+
+[Team0Objective17Action0]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- Sir, we got support from Warter. Several nice and shiny artillery systems. Placing them on important  strategic points could cause a lot of damage to the Falcons. 
+- We can deploy them from our dropship if necessary, you just need to decide where you want them. 
+- Every minute that we can delay the Falcons is a minute more to stay alive."
+
+[Team0Objective18]
+st Title = "HIDDEN: RebelChief at extraction point"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: RebelChief at extraction point"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective18Condition0]
+ul ConditionSpecies = 4
+st ConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 285
+
+[Team0Objective18Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "RebelChiefAtExtract"
+b Value = TRUE
+
+[Team0Objective19]
+st Title = "HIDDEN: turretcontrolls capped"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "HIDDEN: turretcontrolls capped"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective19Condition0]
+ul ConditionSpecies = 4
+st ConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 286
+
+[Team0Objective20]
+st Title = "txt_abl_player at western base (#20)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "txt_player at western base"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective20Condition0]
+ul ConditionSpecies = 18
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = -5098.000000
+f TargetCenterY = -6421.000000
+f TargetRadius = 600.000000
+
+[Team0Objective20Action0]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- Sir, these deactivated mechs could help us to protect the power generators. The Raven is a good choice for finding the Falcons before they find us. 
+- And deploying some Artillery could make this place a bit more like home."
+
+[Team0Objective21]
+st Title = "txt_foundGeneralLewin"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "txt_foundGeneralLewin"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 3
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective21Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "foundRebelChief"
+b Value = TRUE
+
+[Team0Objective21Action0]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- General Lewin. Here's the first officer from the Rollins Rockers speaking. We were sent by Commander Warter to get you out of this city!
+- The Falcons are planning to attack the conference. And if our high orbital cameras are right they are many and can arrive any minute. You need to get the hell out of here NOW! 
+- Follow us, we can escape if we get moving now!
+
+>> General Lewin:
+- Hello and thank you for the warning, but I need to stay with my forces! 
+- The resistance is still fragile and needs my guidance and expertise. There are many good man and woman in this building. We can not abandon them and we wouldn't be fast enough if we evacuate the whole city. We need to fight or die if that's what we are supposed to do. 
+- The Gods will guide us.
+- I cannot follow you, I'm sorry."
+
+[Team0Objective21Action1]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- General, we gathered information from a mobile Falcon HQ. They will attack soon and with many troops. Believe us, staying here wouldn't help anybody. The Falcons will try to get you and ignore everyone else for the moment.
+- So your survival is important. We know about the disabled tango-blue system in the southern base. Do you have any knowledge of how to reactivate it?
+
+>> General Lewin:
+- Wait, I need to talk to my fellow officers (…)
+- Okay, I will move with you to the southern base.
+- We'll send out APCs to a crash site near the dry riverbed. A place where a big dropship crashed down a century ago. There, we should find everything to re-enable the base defense system.
+- Make sure that our weapons are powered when the Falcons arrive. Don't lose the power generators! Without them the tango-blue system is as worthy as a hand full of hot sand against the Falcons.
+- My troops will stay in the City and fight the intruders to gain us, no... gain YOU some time.
+- Don't waste their efforts!
+- Now go and get the tango-blue online as fast as possible!
+- Don't capture the Turret controls before my techs have repaired the system or it will overload and blow up! I will send you a message as soon as you are allowed to get in control of it."
+
+[Team0Objective21Action2]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- Well, those were the words I was hoping to hear, General!
+- Now let's get to work! Time to start kicking some Falcons from this way too dusty Planet."
+
+[Team0Objective22]
+st Title = "txt_onAPCdead"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "txt_onAPCdead"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 3
+ul NumActions = 0
+ul NumFailureConditions = 0
+ul NumFailureActions = 1
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 2
+b ChangedStatus = TRUE
+
+[Team0Objective22Condition0]
+ul ConditionSpecies = 16
+st ConditionSpeciesString = "GuardSpecificUnit"
+l MoverWID = 13
+
+[Team0Objective22Condition1]
+ul ConditionSpecies = 16
+st ConditionSpeciesString = "GuardSpecificUnit"
+l MoverWID = 11
+
+[Team0Objective22Condition2]
+ul ConditionSpecies = 16
+st ConditionSpeciesString = "GuardSpecificUnit"
+l MoverWID = 12
+
+[Team0Objective22FailureAction0]
+ul FailureActionSpecies = 2
+st FailureActionSpeciesString = "DisplayTextMessage"
+st Message = ">> General Lewin:
+- Commander, protect the APCs at all costs. If we lose them the southern base defense system won’t be repaired in time. 
+- And if you don't want to fight the Falcons off this planet with your bare hands you should bring at least one APC back to the base."
+
+[Team0Objective23]
+st Title = "debuging (#23)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "debuging (destroy start position wood house)"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective23Condition0]
+ul ConditionSpecies = 4
+st ConditionSpeciesString = "DestroySpecificStructure"
+l BuildingWID = 287
+
+[Team0Objective23Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "enableExtract_bla"
+b Value = TRUE
+
+[Team0Objective24]
+st Title = "quickload fix for finishing the mission (extract now)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "quickload fix for finishing the mission  (extract now)"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 3
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective24Condition0]
+ul ConditionSpecies = 3
+st ConditionSpeciesString = "DestroySpecificEnemyUnit"
+l MoverWID = 20
+
+[Team0Objective24Condition1]
+ul ConditionSpecies = 3
+st ConditionSpeciesString = "DestroySpecificEnemyUnit"
+l MoverWID = 60
+
+[Team0Objective24Condition2]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "enableExtract"
+b Value = FALSE
+
+[Team0Objective24Action0]
+ul ActionSpecies = 4
+st ActionSpeciesString = "SetBooleanFlag"
+st FlagID = "enableExtract"
+b Value = TRUE
+
+[Team0Objective25]
+st Title = "txt _ able to extract (rebel chief) (#25)"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = "txt _ able to extract  (rebel chief will move to extraction point NOW)"
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 0.000000
+f MarkerY = 0.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+st ObjectiveModel = ""
+l ModelType = 0
+l BaseColor = -1
+l HighlightColor = -1
+l HighlightColor2 = -1
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective25Condition0]
+ul ConditionSpecies = 22
+st ConditionSpeciesString = "BooleanFlagIsSet"
+st FlagID = "enableExtract"
+b Value = TRUE
+
+[Team0Objective25Action0]
+ul ActionSpecies = 2
+st ActionSpeciesString = "DisplayTextMessage"
+st Message = ">> 1. Officer:
+- Ok, we're now able to extract, Sir! A light weight dropship will be there in a few minutes. We need to protect General Lewin as long as necessary. 
+- And if we're able to, we should destroy all Falcons in this area. To get the other people out too
+- But if the Falcons are too strong, we should get out of here. I suggest a less bouncing performance... this time!"
+
+[Team0Objective26]
+st Title = "Nav Marker 0"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = ""
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = 6549.333008
+f MarkerY = 3136.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+l ModelType = 0
+l BaseColor = 0
+l HighlightColor = 0
+l HighlightColor2 = 0
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = FALSE
+l ResolvedStatus = 0
+b ChangedStatus = FALSE
+
+[Team0Objective26Condition0]
+ul ConditionSpecies = 18
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = 6549.333008
+f TargetCenterY = 3136.000000
+f TargetRadius = 256.000000
+
+[Team0Objective26Action0]
+ul ActionSpecies = 6
+st ActionSpeciesString = "_RemoveStructure"
+l BuildingWID = 288
+
+[Team0Objective27]
+st Title = "Nav Marker 1"
+b TitleUseResourceString = FALSE
+ul TitleResourceStringID = 0
+st Description = ""
+b DescriptionUseResourceString = FALSE
+ul DescriptionResourceStringID = 0
+ul Priority = 2
+ul ResourcePoints = 0
+b PreviousPrimaryObjectiveMustBeComplete = FALSE
+b AllPreviousPrimaryObjectivesMustBeComplete = FALSE
+b DisplayMarker = FALSE
+f MarkerX = -1984.000000
+f MarkerY = -448.000000
+b HiddenTrigger = TRUE
+b ActivateOnFlag = FALSE
+st ActivateFlagID = ""
+b ResetStatusOnFlag = FALSE
+st ResetStatusFlagID = ""
+ul NumConditions = 1
+ul NumActions = 1
+ul NumFailureConditions = 0
+ul NumFailureActions = 0
+l ModelType = 1919903346
+l BaseColor = 1668178285
+l HighlightColor = 774778469
+l HighlightColor2 = 1768453152
+f ModelScale = 1.000000
+b IsActive = TRUE
+f ActivationTime = -1.000000
+b IsResolved = TRUE
+l ResolvedStatus = 1
+b ChangedStatus = TRUE
+
+[Team0Objective27Condition0]
+ul ConditionSpecies = 18
+st ConditionSpeciesString = "MoveAnyUnitToArea"
+f TargetCenterX = -1984.000000
+f TargetCenterY = -448.000000
+f TargetRadius = 256.000000
+
+[Team0Objective27Action0]
+ul ActionSpecies = 6
+st ActionSpeciesString = "_RemoveStructure"
+l BuildingWID = 289
+
+[Script]
+st ScenarioScript = "darkgray_m02_matt"
+FITend 

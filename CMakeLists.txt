@@ -243,7 +243,7 @@ endif()
 find_package(SDL2_mixer REQUIRED)
 #required by text_tool
 find_package(SDL2_ttf REQUIRED)
-find_package(ZLIB REQUIRED)
+include(cmake/Mc2Zlib.cmake)
 
 list(APPEND CMAKE_MODULE_PATH "${MC2_SOURCE_DIR_CMAKE}/cmake")
 find_package(FFmpegLGPL REQUIRED)
@@ -254,7 +254,7 @@ include_directories("${CMAKE_SOURCE_DIR}/mclib")
 
 message("Found SDL2 package ${SDL2_LIBRARIES}" )
 message("SDL2 prefix: ${SDL2_PREFIX}")
-message("Zlib library found in ${ZLIB}")
+message(STATUS "Zlib ${ZLIB_VERSION_STRING}: ${ZLIB_LIBRARIES}")
 
 
 
@@ -313,15 +313,8 @@ if(ENABLE_ASSIMP_IMPORTER)
     set(ASSIMP_BUILD_GLTF_IMPORTER            ON  CACHE BOOL "" FORCE)
     set(ASSIMP_WARNINGS_AS_ERRORS             OFF CACHE BOOL "" FORCE)
     set(BUILD_SHARED_LIBS                     OFF CACHE BOOL "" FORCE)
-    # Assimp's Compression.cpp uses Z_TREES (zlib >= 1.2.4); our system zlib
-    # is 1.2.3. Force Assimp to build + use its own bundled zlib.
-    # ASSIMP_BUILD_ZLIB alone isn't enough — Assimp's CMakeLists.txt skips its
-    # own zlib if ZLIB_FOUND is already true, which it is because the root
-    # find_package(ZLIB) ran at line 131. Reset ZLIB_FOUND in this scope so
-    # Assimp's contrib/zlib path (line 586 in vendored CMakeLists.txt) wins.
-    # The engine's own ZLIB::ZLIB target is unaffected (already created).
-    set(ASSIMP_BUILD_ZLIB                     ON  CACHE BOOL "" FORCE)
-    set(ZLIB_FOUND FALSE)
+    # Reuse the engine's pinned zlib instead of Assimp's bundled copy.
+    set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
     # [ASSIMP-PDB-SLIM-1] Build vendored assimp WITHOUT MSVC debug info. Statically
     # linked assimp (FBX+GLTF+OpenDDL+zlib parsers) contributed ~39 MB to mc2.pdb,
     # yet the importer is runtime-gated OFF by default and assimp is 3rdparty we do
@@ -865,14 +858,6 @@ if(WIN32)
         )
     endforeach()
 
-    foreach(_dll_name zlib1.dll)
-        add_custom_command(TARGET mc2 POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                    "$<TARGET_FILE_DIR:SDL2::SDL2>/${_dll_name}"
-                    "$<TARGET_FILE_DIR:mc2>"
-            VERBATIM
-        )
-    endforeach()
 endif()
 
 # ASan runtime DLL must sit next to mc2.exe. Without it the exe fails to
@@ -1074,10 +1059,4 @@ if(MC2_BUILD_TESTS)
         add_custom_command(TARGET mc2_authored_order_seam POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${_t}>" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
     endforeach()
-    if(WIN32)
-        foreach(_dll zlib1.dll)
-            add_custom_command(TARGET mc2_authored_order_seam POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE_DIR:SDL2::SDL2>/${_dll}" "$<TARGET_FILE_DIR:mc2_authored_order_seam>")
-        endforeach()
-    endif()
 endif()
