@@ -784,7 +784,7 @@ void main(void)
     if (debugMode != 3 && F.debug.y < 0.5) {
         // The swell runs right up to the swash zone (owner 11-29: no calm band along the coast); the swash takes over there.
         float openAmt = 1.0 - (1.0 - smoothstep(8.0, 40.0, shoreDistance)) * smoothstep(0.04, 0.08, length(shoreGrad));
-        if (openAmt > 0.0) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
+        if (openAmt > 0.0 && debugMode != 20) waveSlope += gsSwellSlope(WorldPos.xy, time, footprint, length(viewVec)) * openAmt;
         if (hasVisual && coastWeight > 0.0 && length(shoreGrad) > 0.04) {
             vec2 nin = shoreGrad / length(shoreGrad);
             float land = 0.0;
@@ -800,7 +800,7 @@ void main(void)
             riverAmt = land * nearBank * smoothstep(0.08, 0.35, abs(along)) * smoothstep(0.0, 3.0, shoreDepth);
             if (riverAmt > 0.0) {
                 riverFlow = tang * (along < 0.0 ? -1.0 : 1.0);
-                waveSlope += gsRiverSlope(WorldPos.xy, riverFlow, nin, time * 0.6, shoreDistance, footprint) * riverAmt;
+                if (debugMode != 17) waveSlope += gsRiverSlope(WorldPos.xy, riverFlow, nin, time * 0.6, shoreDistance, footprint) * riverAmt;
             }
         }
     }
@@ -943,6 +943,7 @@ void main(void)
                 brk = smoothstep(0.18, 0.78, fb * 0.89 + 0.55 * clusters + 0.44 * bubbles - 0.40) * breakZone;
                 brkCol = mix(vec3(0.59, 0.71, 0.67), vec3(0.99, 0.98, 0.88), 0.20 + 0.74 * bubbles);
             }
+            if (debugMode == 19) { sw = 0.0; brk = 0.0; }
             float foamAll = max(sw, brk);
             foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight;
             swashFoamCol = mix(swashCol, brkCol, brk / max(foamAll, 1e-4));
@@ -1074,7 +1075,7 @@ void main(void)
 
     // glsl-studies volumes 09: sun filaments on the shallow bed (surface crossing of the sun ray, flat-water refraction).
     vec3 causticAdd = vec3(0.0);
-    if (debugMode != 3 && tintThick > 0.0 && tintThick < 140.0) {
+    if (debugMode != 3 && debugMode != 18 && tintThick > 0.0 && tintThick < 140.0) {
         vec3 Lc = normalize(vec3(uEnv.sunDirLive.xy, max(uEnv.sunDirLive.z, 0.12)));
         vec3 sr = refract(-Lc, vec3(0.0, 0.0, 1.0), 0.75), vr = refract(-vdir, vec3(0.0, 0.0, 1.0), 0.75);
         vec2 bedXY = WorldPos.xy + vr.xy * (tintThick / max(-vr.z, 0.1));
@@ -1089,6 +1090,7 @@ void main(void)
         FragColor = vec4(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 1.0);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
     }
+    if (debugMode == 16) { FragColor = vec4(riverAmt, clamp(foamMix, 0.0, 1.0), clamp(4.0 * dot(causticAdd, vec3(0.333)), 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }
     if (shorelineLook == 1) {
         // Coastal look: col is premultiplied radiance (in-scatter + reflection + glints) over the absorbed scene; only
         // the reflected share hides it. Foam covers both; fog scales the added light by its own coverage.
