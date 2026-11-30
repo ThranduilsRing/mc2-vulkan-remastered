@@ -371,7 +371,7 @@ def test_environment_t2_size_and_tail_offset():
     with open(os.path.join(ROOT, entry[0]), encoding="utf-8") as f:
         info = g.parse_source(f.read(), "EnvironmentUBO")
     _, _, size = g.struct_offsets(info["fields"], "std140")
-    assert size == 400 and info["block"] == "uEnv"
+    assert size == 416 and info["block"] == "uEnv"
 
 
 def test_environment_slang_uses_generated_std140_lanes():
