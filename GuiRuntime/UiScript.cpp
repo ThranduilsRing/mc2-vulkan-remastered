@@ -4,6 +4,7 @@
 #include "gos_screenshot.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
+#include "diagnostic_trace.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -26,11 +27,13 @@ std::vector<ImGuiKey> held;
 
 void finish(std::string_view result) {
     const auto& step = steps[index];
-    std::fprintf(stderr, "[UI_SCRIPT] step=%zu item=%s/%s result=%.*s\n", index + 1, step.window.c_str(), step.item.c_str(), static_cast<int>(result.size()), result.data());
+    if (enabled() || mc2_diag::tagRequested("UI_SCRIPT"))
+        std::fprintf(stderr, "[UI_SCRIPT] step=%zu item=%s/%s result=%.*s\n", index + 1, step.window.c_str(), step.item.c_str(), static_cast<int>(result.size()), result.data());
     ++index; phase = 0; age = 0; found = false;
     if (index == steps.size()) {
         running = false; mc2UiItemHook = nullptr;
-        std::fprintf(stderr, "[UI_SCRIPT] complete steps=%zu\n", index);
+        if (enabled() || mc2_diag::tagRequested("UI_SCRIPT"))
+            std::fprintf(stderr, "[UI_SCRIPT] complete steps=%zu\n", index);
     }
 }
 
@@ -81,7 +84,9 @@ void frame() {
         std::ifstream input(path);
         auto script = parse(input);
         if (!input.is_open() || !script.error.empty()) {
-            std::fprintf(stderr, "[UI_SCRIPT] result=missing script=%s error=%s\n", path.c_str(), script.error.c_str()); return;
+            if (enabled() || mc2_diag::tagRequested("UI_SCRIPT"))
+                std::fprintf(stderr, "[UI_SCRIPT] result=missing script=%s error=%s\n", path.c_str(), script.error.c_str());
+            return;
         }
         steps = std::move(script.steps);
         running = !steps.empty();
