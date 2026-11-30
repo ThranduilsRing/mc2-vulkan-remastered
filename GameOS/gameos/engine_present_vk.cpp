@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include "engine_present_vk.h"
+#include "../../GuiRuntime/GuiRuntime.h"
 #include "present_mode_select.h"
 #include "hud_command_merge.h"
 #include "hud_texture_mips.h"
@@ -2082,8 +2083,10 @@ static bool sceneSizeMismatchesPresent(const EnginePresentVk::Impl& s) {
     VkImageResource* scene = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
     if (!scene) return false;
     const double scale = mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">());
-    return scene->w != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgW * scale))) ||
-           scene->h != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgH * scale)));
+    int x=0, y=0, w=static_cast<int>(s.imgW), h=static_cast<int>(s.imgH);
+    GuiRuntime::EditorSceneRect(x,y,w,h);
+    return scene->w != static_cast<uint32_t>((std::max)(1L, std::lround(w * scale))) ||
+           scene->h != static_cast<uint32_t>((std::max)(1L, std::lround(h * scale)));
 }
 
 // Arm the native composite against the present owner's actual image readiness.
@@ -2223,6 +2226,9 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     if (scaled) {
         vp.x *= static_cast<float>(scene->w) / s.imgW; vp.y *= static_cast<float>(scene->h) / s.imgH;
         vp.width *= static_cast<float>(scene->w) / s.imgW; vp.height *= static_cast<float>(scene->h) / s.imgH;
+        int dockX=0, dockY=0, dockW=0, dockH=0;
+        if (GuiRuntime::EditorSceneRect(dockX,dockY,dockW,dockH))
+            vp = {0.0f, 0.0f, static_cast<float>(scene->w), static_cast<float>(scene->h), 0.0f, 1.0f};
         sc = {{static_cast<int32_t>(vp.x), static_cast<int32_t>(vp.y)}, {static_cast<uint32_t>(vp.width), static_cast<uint32_t>(vp.height)}};
     }
     vkCmdSetViewport(cc, 0, 1, &vp);
@@ -2237,8 +2243,8 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     const bool cubicUpscale = mc2::options::current().baseQuality >= 2;
     float pc[32] = {
         exposure,
-        1.0f / static_cast<float>(upscale ? scene->w : s.imgW),
-        1.0f / static_cast<float>(upscale ? scene->h : s.imgH),
+        1.0f / static_cast<float>(scaled || upscale ? scene->w : s.imgW),
+        1.0f / static_cast<float>(scaled || upscale ? scene->h : s.imgH),
         0.0f,
         0.0f,
         0.0f,

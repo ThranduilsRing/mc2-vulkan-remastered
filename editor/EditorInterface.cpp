@@ -285,6 +285,10 @@ void EditorInterface::updateCameraInput()
 			ScreenToClient( &cp );
 			RECT rc;
 			GetClientRect( &rc );
+            int vx=0,vy=0,vw=rc.right,vh=rc.bottom;
+            if (GuiRuntime::EditorSceneRect(vx,vy,vw,vh)) {
+                rc.left=vx; rc.top=vy; rc.right=vx+vw; rc.bottom=vy+vh;
+            }
 			const int margin = 24;
 			if ( cp.x >= rc.left && cp.x < rc.right && cp.y >= rc.top && cp.y < rc.bottom )
 			{
@@ -970,7 +974,8 @@ void EditorInterface::update()
 		GetCursorPos( &pt );
 		ScreenToClient( &pt );
 		
-		curBrush->update( pt.x, pt.y );
+		int updateX=(int)pt.x, updateY=(int)pt.y;
+		if (GuiRuntime::EditorScenePoint(updateX,updateY)) curBrush->update(updateX,updateY);
 	}
 }
 
@@ -1065,7 +1070,7 @@ void EditorInterface::render()
 		// coords. Offset a copy; the edge-scroll logic below stays in full-window
 		// space (it compares against Width()).
 		int brushX = (int)pt.x, brushY = (int)pt.y;
-		curBrush->render( brushX, brushY );
+		if (GuiRuntime::EditorScenePoint(brushX,brushY)) curBrush->render(brushX,brushY);
 		renderTerrainSelection();
 
 		if ( painting && !dragging )
@@ -1074,12 +1079,13 @@ void EditorInterface::render()
 			ScreenToClient( &pt );
 			int PosX = (int)pt.x;
 			int PosY = (int)pt.y;
+			GuiRuntime::EditorScenePoint(PosX,PosY);
 
 			int scrollLf = (PosX <= (screenScrollLeft));
-			int scrollRt = (PosX >= (Width() - screenScrollRight));
+			int scrollRt = (PosX >= (Environment.drawableWidth - screenScrollRight));
 			
 			int scrollUp = (PosY <= (screenScrollUp));
-			int scrollDn = (PosY >= (Height() - screenScrollDown));
+			int scrollDn = (PosY >= (Environment.drawableHeight - screenScrollDown));
 
 			float frameFactor = frameLength / baseFrameLength;
 			float scrollFactor = scrollInc / eye->getScaleFactor() * frameFactor;
