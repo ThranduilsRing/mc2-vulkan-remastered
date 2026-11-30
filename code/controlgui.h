@@ -64,6 +64,7 @@ struct ObjectiveUiRow
 	bool		succeeded;	// Status == OS_SUCCESSFUL
 	bool		failed;		// Status == OS_FAILED
 	long		points;		// ResourcePoints()
+	std::string	amount;		// the right-hand figure when it is not the points; empty otherwise
 };
 //*************************************************************************************************
 
