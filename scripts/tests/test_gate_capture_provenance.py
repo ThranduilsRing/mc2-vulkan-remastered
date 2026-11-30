@@ -28,6 +28,7 @@ def test_nightly_published_head_skips_only_baseline_rows(monkeypatch, tmp_path, 
     assert "MC2_GATE_SKIP_REASON" not in steps[0][2]
     if commit == head:
         staged = []
+        (tmp_path / ".deployed_manifest.csv").write_text("")   # a deployed install: no seed copy
         monkeypatch.setattr(gate, "stage_published", lambda install, swap_payload: staged.append(swap_payload))
         monkeypatch.setattr(gate, "execute_parallel", lambda *a, **k: 0)
         assert gate.execute_window(result, head, install=tmp_path) == 0
@@ -37,6 +38,7 @@ def test_nightly_published_head_skips_only_baseline_rows(monkeypatch, tmp_path, 
 @pytest.mark.parametrize("capture", [True, False])
 def test_explicit_install_stages_published_before_capture(monkeypatch, tmp_path, capture):
     events = []
+    (tmp_path / ".deployed_manifest.csv").write_text("")   # a deployed install: no seed copy
     steps = [("capture-before" if capture else "deploy", ["capture", "--install", str(tmp_path)], {})]
     monkeypatch.setattr(gate, "stage_published", lambda install, swap_payload: events.append(("stage", install, swap_payload)))
     monkeypatch.setattr(gate, "execute_parallel", lambda *a, **k: events.append(("execute", a[0])) or 0)

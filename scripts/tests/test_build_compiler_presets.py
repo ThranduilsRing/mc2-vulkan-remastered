@@ -358,6 +358,7 @@ def test_external_doctest_output_uses_source_checkout(monkeypatch, tmp_path):
 def test_warm_detaches_the_build_and_refuses_a_dirty_base_switch(monkeypatch, tmp_path, capsys):
     sys.path.insert(0, str(ROOT / "scripts"))
     import ninja_build as nb
+    monkeypatch.setattr(nb, "warm_should_yield", lambda: False)   # other lanes' builds and gates must not decide this test
     (tmp_path / "tree").mkdir()
     (tmp_path / "tree" / "build.ninja").write_text("")
     git = []

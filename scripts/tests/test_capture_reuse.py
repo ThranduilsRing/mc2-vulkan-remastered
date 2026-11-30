@@ -143,6 +143,8 @@ def test_previous_after_set_is_found_through_the_real_gate_plan(tmp_path, monkey
     # Execution restores the set the plan found.
     monkeypatch.setattr(gate, "stage_published", lambda *a, **k: None)
     ran = []
+    monkeypatch.setattr(gate, "execute", lambda steps, *a, **k: 0)   # the pre-gate rows (harnesses, contracts) belong to the real repo
+    (candidate / ".deployed_manifest.csv").write_text("")   # a deployed install: no seed copy
     monkeypatch.setattr(gate, "execute_parallel", lambda steps, *a, **k: ran.extend(steps) or 0)
     assert gate.execute_window(second, "head", install=candidate) == 0
     assert capture_reuse.verify_artifacts(before) is None
