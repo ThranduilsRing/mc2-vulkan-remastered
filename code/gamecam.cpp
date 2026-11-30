@@ -1,4 +1,5 @@
 #include "../GameOS/gameos/hitch_stats.h"
+#include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
 #include "vk_scene_renderer.h"
 #include <atomic>
@@ -234,6 +235,10 @@ void GameCamera::destroy (void)
 
 // Fill the view uniforms, register the main scene view and compare them with the legacy MVP.
 void GameCamera::renderViewUniforms() {
+	if (tune_mode::active()) {   // tune-mode statistics strip: the pose in bookmark units
+		const glm::vec3 p = getPosition();
+		tune_mode::setCameraPose({true, {p.x, p.y, p.z}, getCameraRotation(), getProjectionAngle(), getCameraAltitude()});
+	}
 	// F1-4B: Fill vu and register EngineView unconditionally (pure CPU, no GL).
 	// Upload UBO only when MC2_VIEW_UNIFORMS gate is on.
 	{

@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../GameOS/gameos/visual_tuning_profile.h"
 #include "../../GameOS/gameos/mission_environment_gpu.h"
+#include "../../GameOS/gameos/tune_mode_state.h"
 #include "../../mclib/lighting_tod_json.h"
 #include "Gates/gate_cold.h"
 #include "Gates/render_options.h"
@@ -51,6 +52,64 @@ void gos_SetTerrainClassGrass(float a,float b,float c,float d) { grass={a,b,c,d}
 void gos_GetTerrainClassGrass(float* a,float* b,float* c,float* d) { *a=grass[0];*b=grass[1];*c=grass[2];*d=grass[3]; }
 void gos_SetTerrainClassDirt(float a,float b,float c,float d) { dirt={a,b,c,d}; }
 void gos_GetTerrainClassDirt(float* a,float* b,float* c,float* d) { *a=dirt[0];*b=dirt[1];*c=dirt[2];*d=dirt[3]; }
+namespace { float waterAbs=0.022f, waterAlpha=0.87f, waterRipple=0.22f, waterGlint=0.30f;
+std::array<float,3> waterDeep{}, waterShallow{}, waterSky{}; }
+float gos_GetWaterAbsorptionDensity() { return waterAbs; } void gos_SetWaterAbsorptionDensity(float v) { waterAbs=v; }
+float gos_GetWaterMaxAlpha() { return waterAlpha; } void gos_SetWaterMaxAlpha(float v) { waterAlpha=v; }
+float gos_GetWaterRippleGain() { return waterRipple; } void gos_SetWaterRippleGain(float v) { waterRipple=v; }
+float gos_GetWaterGlintGain() { return waterGlint; } void gos_SetWaterGlintGain(float v) { waterGlint=v; }
+void gos_GetWaterDeepColor(float* c) { for (int i=0;i<3;++i) c[i]=waterDeep[i]; } void gos_SetWaterDeepColor(float r,float g,float b) { waterDeep={r,g,b}; }
+void gos_GetWaterShallowColor(float* c) { for (int i=0;i<3;++i) c[i]=waterShallow[i]; } void gos_SetWaterShallowColor(float r,float g,float b) { waterShallow={r,g,b}; }
+void gos_GetWaterSkyTintColor(float* c) { for (int i=0;i<3;++i) c[i]=waterSky[i]; } void gos_SetWaterSkyTintColor(float r,float g,float b) { waterSky={r,g,b}; }
+extern float g_shoreWetRun;
+
+TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back on the next mission load") {
+    TempProfile file(R"({"defaults":{"exposure":1.1},"missions":{"other":{"exposure":1.4}}})");
+    mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
+    visualTuning_applyProfile("paradise");
+    CHECK(waterRipple==0.22f); CHECK(waterDeep==std::array<float,3>{0.03f,0.13f,0.20f}); CHECK(g_shoreWetRun==16.0f);
+    REQUIRE(visualTuning_setLive("waterRippleGain",0.5f));
+    REQUIRE(visualTuning_setLive("waterDeepColorG",0.25f));
+    REQUIRE(visualTuning_setLive("shoreWetRun",24.0f));
+    REQUIRE(visualTuning_setLive("terrainNormalFlatStrength",1.5f));
+    CHECK_FALSE(visualTuning_setLive("shoreWetRun",0.0f));      // band width divides: refused, value kept
+    CHECK_FALSE(visualTuning_setLive("noSuchKey",1.0f));
+    CHECK(waterRipple==0.5f); CHECK(waterDeep[1]==0.25f); CHECK(g_shoreWetRun==24.0f);   // live: applied at once
+    CHECK(visualTuning_value("terrainNormalFlatStrength")==1.5f);
+    // The water panel saves only its keys into this mission's entry; the terrain edit stays unsaved.
+    REQUIRE(visualTuning_saveKeys({"waterRippleGain","waterDeepColorR","waterDeepColorG","waterDeepColorB","shoreWetRun"},false));
+    CHECK(visualTuning_savedValue("waterRippleGain")==0.5f);
+    CHECK(visualTuning_savedValue("terrainNormalFlatStrength")==1.0f);
+    std::ifstream input(file.path); nlohmann::json saved; input>>saved;
+    CHECK(saved["missions"]["other"]["exposure"]==1.4);
+    CHECK(saved["defaults"]["exposure"]==1.1);
+    CHECK_FALSE(saved["missions"]["paradise"].contains("terrainNormalFlatStrength"));
+    CHECK(saved["missions"]["paradise"]["shoreWetRun"].get<float>()==24.0f);
+    // A fresh mission load reads the saved look back; another mission keeps the defaults.
+    visualTuning_applyProfile("other");
+    CHECK(waterRipple==0.22f); CHECK(g_shoreWetRun==16.0f);
+    visualTuning_applyProfile("paradise");
+    CHECK(waterRipple==0.5f); CHECK(waterDeep[1]==0.25f); CHECK(g_shoreWetRun==24.0f);
+    CHECK(visualTuning_value("terrainNormalFlatStrength")==1.0f);
+    // Reset returns to the engine defaults (the former constants); defaults save into the "defaults" block.
+    CHECK(visualTuning_defaultValue("waterRippleGain")==0.22f);
+    REQUIRE(visualTuning_setLive("waterMaxAlpha",0.6f));
+    REQUIRE(visualTuning_saveKeys({"waterMaxAlpha"},true));
+    std::ifstream again(file.path); nlohmann::json saved2; again>>saved2;
+    CHECK(saved2["defaults"]["waterMaxAlpha"].get<float>()==0.6f);
+    CHECK(saved2["defaults"]["exposure"]==1.1);
+}
+
+TEST_CASE("MissionEnvironment/tune mode scene rect keeps the output aspect inside the central viewport") {
+    int x=0,y=0,w=0,h=0;
+    REQUIRE(tune_mode::sceneRect(3840,2160,{0.22f,0.05f,0.56f,0.95f},x,y,w,h));
+    CHECK(w==static_cast<int>(3840*0.56f)); CHECK(h==static_cast<int>(2160*0.56f));
+    CHECK(x>=static_cast<int>(3840*0.22f)); CHECK(x+w<=3840-static_cast<int>(3840*0.22f)+1);
+    CHECK(y>=static_cast<int>(2160*0.05f)); CHECK(y+h<=2160);
+    REQUIRE(tune_mode::sceneRect(1920,1080,{},x,y,w,h));
+    CHECK(x==0); CHECK(y==0); CHECK(w==1920); CHECK(h==1080);   // full frac = the untouched full view
+    CHECK_FALSE(tune_mode::sceneRect(0,1080,{},x,y,w,h));
+}
 
 TEST_CASE("MissionEnvironment/material normal classes resolve and reject invalid controls") {
     const auto profile = source(R"({"defaults":{"terrainNormalFlatPeriod":384,"terrainNormalFlatStrength":1.5,"terrainNormalSlopePeriod":240,"terrainNormalSlopeStrength":2,"terrainNormalCliffPeriod":256,"terrainNormalCliffStrength":1.2,"terrainNormalCementPeriod":64,"terrainNormalCementStrength":0.8},"missions":{"bad":{"terrainNormalFlatPeriod":0,"terrainNormalSlopeStrength":5},"override":{"terrainNormalFlatPeriod":512}}})");

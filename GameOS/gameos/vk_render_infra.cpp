@@ -559,6 +559,52 @@ auto& pipelineTokens() { static auto* r=std::make_unique<std::unordered_map<VkPi
 uint64_t nextPipelineToken=0;
 struct RetiredPipeline { VkDevice device; VkPipeline handle; ~RetiredPipeline() { if(handle) vkDestroyPipeline(device,handle,nullptr); }
     RetiredPipeline(VkDevice d,VkPipeline p):device(d),handle(p){} RetiredPipeline(RetiredPipeline&& o) noexcept:device(o.device),handle(std::exchange(o.handle,VK_NULL_HANDLE)){} };
+// Swaps every live pipeline that uses any module in `updates` (matched by .spv file name), all or nothing, so define variants
+// of one source publish together. Caller holds state().mutex; runs at the render-thread frame boundary.
+bool swapModules(const std::vector<Shader>& updates,std::string& why,size_t& swapped) {
+    auto& s=state();
+    auto updateFor=[&](std::string_view path) -> const Shader* {
+        const auto name=std::filesystem::path(path).filename();
+        for(const auto& u:updates) if(std::filesystem::path(u.path).filename()==name) return &u;
+        return nullptr;
+    };
+    struct Pending { Recipe* recipe; VkPipeline pipeline; std::vector<Shader> shaders; };
+    std::vector<Pending> pending; bool ok=true; size_t affected=0;
+    for(auto& [handle,r]:recipes()) {
+        if(r->retired) continue;
+        bool match=false; for(auto& shader:r->shaders) if(updateFor(shader.path)) { match=true; }
+        if(!match) continue; ++affected;
+        if(!r->reloadable || !ok) { ok=false; break; }
+        auto updated=r->shaders; std::vector<VkShaderModule> modules; r->wire();
+        for(size_t i=0;i<updated.size();++i) {
+            if(const Shader* u=updateFor(updated[i].path)) { updated[i].code=u->code; updated[i].hash=u->hash; }
+            VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize=updated[i].code.size()*4; ci.pCode=updated[i].code.data(); VkShaderModule m=VK_NULL_HANDLE;
+            if(vkCreateShaderModule(s.dev,&ci,nullptr,&m)!=VK_SUCCESS) { ok=false; break; }
+            modules.push_back(m); r->stages[i].module=m;
+        }
+        r->wire(); VkPipeline replacement=VK_NULL_HANDLE;
+        if(ok) ok=(r->isCompute?vkCreateComputePipelines(s.dev,s.cache,1,&r->c,nullptr,&replacement):vkCreateGraphicsPipelines(s.dev,s.cache,1,&r->g,nullptr,&replacement))==VK_SUCCESS;
+        for(auto m:modules) vkDestroyShaderModule(s.dev,m,nullptr);
+        if(replacement) pending.push_back({r.get(),replacement,std::move(updated)});
+        if(!ok) break;
+    }
+    if(!ok || !affected) { for(auto& p:pending) vkDestroyPipeline(s.dev,p.pipeline,nullptr); why=!affected?"no_live_pipeline":"stale_ABI_or_pipeline_creation"; return false; }
+    // Later pipeline variants built from the original modules pick up the newest code too (LatestStages).
+    for(auto& p:pending) for(auto& shader:p.shaders) if(const Shader* u=updateFor(shader.path)) {
+        s.overrides[shader.path]=Shader{shader.path,u->code,u->hash}; breadcrumb("shader",shader.path,u->hash);
+    }
+    // All stages of every affected pipeline succeeded. Publish together at the render-thread frame boundary.
+    for(auto& p:pending) {
+        const VkPipeline old=p.recipe->original;
+        const uint64_t token=pipelineTokens().at(old); pipelineTokens().erase(old); pipelineTokens()[p.pipeline]=token;
+        getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,old));
+        p.recipe->original=p.pipeline; p.recipe->shaders=std::move(p.shaders); p.recipe->hash=0;
+        for(auto& shader:p.recipe->shaders) p.recipe->hash^=shader.hash;
+        breadcrumb("pipeline","reloaded",p.recipe->hash);
+    }
+    s.dirty=true; swapped=pending.size();
+    return true;
+}
 void reload() {
     static auto lastPoll = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
@@ -604,42 +650,24 @@ void reload() {
     if(!in || code[0]!=0x07230203 || hashBytes(code.data(),code.size()*4)!=expectedNew) { fail("candidate_hash"); return; }
     in.close(); // Windows CRT file handles must close before candidate cleanup.
     auto& s=state(); std::lock_guard lock(s.mutex);
-    struct Pending { Recipe* recipe; VkPipeline pipeline; std::vector<Shader> shaders; };
-    std::vector<Pending> pending; bool ok=true; size_t affected=0;
-    for(auto& [handle,r]:recipes()) {
-        if(r->retired) continue;
-        bool match=false; for(auto& shader:r->shaders) if(shader.path==path) { match=true; }
-        if(!match) continue; ++affected;
-        if(!r->reloadable || !ok) { ok=false; break; }
-        auto updated=r->shaders; std::vector<VkShaderModule> modules; r->wire();
-        for(size_t i=0;i<updated.size();++i) {
-            if(updated[i].path==path) { updated[i].code=code; updated[i].hash=expectedNew; }
-            VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO}; ci.codeSize=updated[i].code.size()*4; ci.pCode=updated[i].code.data(); VkShaderModule m=VK_NULL_HANDLE;
-            if(vkCreateShaderModule(s.dev,&ci,nullptr,&m)!=VK_SUCCESS) { ok=false; break; }
-            modules.push_back(m); r->stages[i].module=m;
-        }
-        r->wire(); VkPipeline replacement=VK_NULL_HANDLE;
-        if(ok) ok=(r->isCompute?vkCreateComputePipelines(s.dev,s.cache,1,&r->c,nullptr,&replacement):vkCreateGraphicsPipelines(s.dev,s.cache,1,&r->g,nullptr,&replacement))==VK_SUCCESS;
-        for(auto m:modules) vkDestroyShaderModule(s.dev,m,nullptr);
-        if(replacement) pending.push_back({r.get(),replacement,std::move(updated)});
-        if(!ok) break;
-    }
-    if(!ok || !affected) { for(auto& p:pending) vkDestroyPipeline(s.dev,p.pipeline,nullptr); fail(!affected?"no_live_pipeline":"stale_ABI_or_pipeline_creation"); return; }
+    std::string why; size_t swapped=0;
+    if(!swapModules({Shader{path,code,expectedNew}},why,swapped)) { fail(why); return; }
     // Publish in memory; the deployed SPIR-V and its manifest stay reproducible.
     std::filesystem::remove(candidate,fileError);
-    s.overrides[path]=Shader{path,code,expectedNew};
-    breadcrumb("shader",path,expectedNew);
-    // All stages of every affected pipeline succeeded. Publish together at the render-thread frame boundary.
-    for(auto& p:pending) {
-        const VkPipeline old=p.recipe->original;
-        const uint64_t token=pipelineTokens().at(old); pipelineTokens().erase(old); pipelineTokens()[p.pipeline]=token;
-        getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,old));
-        p.recipe->original=p.pipeline; p.recipe->shaders=std::move(p.shaders); p.recipe->hash=0;
-        for(auto& shader:p.recipe->shaders) p.recipe->hash^=shader.hash;
-        breadcrumb("pipeline","reloaded",p.recipe->hash);
-    }
-    s.dirty=true;
-    mc2::fmt::print_err("[VK_SHADER_RELOAD v1] success pipelines={:d} shader={} old={:016x} new={:016x} retirement=graphics_timeline\n",mc2::fmt::as_size(pending.size()),path.c_str(),mc2::fmt::as_u64(expectedOld),mc2::fmt::as_u64(expectedNew)); std::fflush(stderr);
+    mc2::fmt::print_err("[VK_SHADER_RELOAD v1] success pipelines={:d} shader={} old={:016x} new={:016x} retirement=graphics_timeline\n",mc2::fmt::as_size(swapped),path.c_str(),mc2::fmt::as_u64(expectedOld),mc2::fmt::as_u64(expectedNew)); std::fflush(stderr);
+}
+// In-game tune mode request: compiled SPIR-V per module, applied at the next frame() under the same all-or-nothing swap.
+struct ModuleRequest { std::mutex mutex; std::vector<Shader> modules; bool pending=false; std::string status="idle"; };
+ModuleRequest& moduleRequest() { static auto* r=std::make_unique<ModuleRequest>().release(); return *r; }
+void applyModuleRequest() {
+    auto& q=moduleRequest(); std::vector<Shader> modules;
+    { std::lock_guard l(q.mutex); if(!q.pending) return; q.pending=false; modules.swap(q.modules); }
+    for(auto& m:modules) m.hash=hashBytes(m.code.data(),m.code.size()*4);
+    auto& s=state(); std::string why; size_t swapped=0; bool ok;
+    { std::lock_guard lock(s.mutex); ok=swapModules(modules,why,swapped); }
+    std::string status=ok?"reloaded "+std::to_string(swapped)+" pipelines from "+std::to_string(modules.size())+" modules":"failure_keeps_old "+why;
+    mc2::fmt::print_err("[VK_SHADER_RELOAD v1] tune modules={:d} {}\n",mc2::fmt::as_size(modules.size()),status); std::fflush(stderr);
+    std::lock_guard l(q.mutex); q.status=std::move(status);
 }
 // Some owners keep their original shader modules for later pipeline variants. Those variants must use the latest reload too.
 struct LatestStages {
@@ -668,6 +696,13 @@ void shader(VkShaderModule module,std::string_view path,std::span<const uint32_t
 void forgetShader(VkShaderModule module) {
     auto& s=state(); std::lock_guard lock(s.mutex); s.shaders.erase(module);
 }
+void requestModuleReload(std::vector<std::pair<std::string,std::vector<uint32_t>>> modules) {
+    auto& q=moduleRequest(); std::lock_guard l(q.mutex);
+    q.modules.clear();
+    for(auto& [name,code]:modules) q.modules.push_back(Shader{std::move(name),std::move(code),0});
+    q.pending=true; q.status="pending";
+}
+std::string moduleReloadStatus() { auto& q=moduleRequest(); std::lock_guard l(q.mutex); return q.status; }
 VkResult graphics(VkDevice dev,VkPipelineCache,uint32_t n,const VkGraphicsPipelineCreateInfo* info,const VkAllocationCallbacks* allocator,VkPipeline* out,uint64_t frame) {
     if (frame == UINT64_MAX) frame = getOrCreateEngineVulkanContext().tracker().frameNo();
     auto& s=state(); std::unique_lock lock(s.mutex); const auto begin=std::chrono::steady_clock::now();
@@ -740,7 +775,7 @@ void deferPipeline(uint64_t token) {
     if(it!=recipes().end()) { auto& [key,recipe]=*it; recipe->retired=true; }
 }
 void frame() {
-    auto& s=state(); if(!s.dev) return; reload();
+    auto& s=state(); if(!s.dev) return; reload(); applyModuleRequest();
     if(s.measureFrames) {
         const auto now=std::chrono::steady_clock::now();
         if(s.firstFrameStarted) s.firstFrames.push_back(std::chrono::duration<double,std::milli>(now-s.previousFrame).count());

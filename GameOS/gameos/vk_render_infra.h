@@ -1,6 +1,9 @@
 #pragma once
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 // Layout does not depend on MC2_VULKAN: no Vulkan type is a member, so every target sees the same class.
 namespace mc2vk::infra {
 // Holds admission across driver allocation; a failed allocation returns its reservation.
@@ -15,6 +18,10 @@ public:
 private:
     uint64_t bytes_ = 0;
 };
+// Tune-mode hot reload: {spv file name, SPIR-V words} per module. Every live pipeline using any of them is rebuilt at the next
+// frame(), all or nothing (define variants of one source publish together); a failure keeps the old pipelines.
+void requestModuleReload(std::vector<std::pair<std::string, std::vector<uint32_t>>> modules);
+std::string moduleReloadStatus();   // "idle", "pending", "reloaded ..." or "failure_keeps_old <reason>"
 }
 // Game-side load hook; no Vulkan types cross into the simulation target.
 void mc2PrewarmMissionPipelines();
