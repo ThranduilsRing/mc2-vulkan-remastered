@@ -160,10 +160,12 @@ def test_missing_verdict_path_refuses_even_with_default_pass(tmp_path):
 
 def test_tests_only_commit_after_the_gate_keeps_the_verdict(tmp_path):
     import subprocess
+    import console_child
     r = str(tmp_path / "r")
     def g(*a):
-        return subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, text=True).stdout.strip()
-    subprocess.run(["git", "init", "-q", r], check=True)
+        return subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, text=True,
+                              **console_child.child_kwargs(redirected=True)).stdout.strip()
+    subprocess.run(["git", "init", "-q", r], check=True, **console_child.child_kwargs())
     g("config", "user.email", "t@t"); g("config", "user.name", "t")
     for rel in ("code/a.cpp", "scripts/tests/test_x.py", "tools/mc2texcook/cook.py"):
         p = Path(r, rel); p.parent.mkdir(parents=True, exist_ok=True); p.write_text("1\n")

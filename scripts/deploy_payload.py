@@ -3684,10 +3684,11 @@ def tests_only_since(src_root, gated, head):
     if not gated or not head:
         return None
     try:
-        if subprocess.run(["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True).returncode:
+        if subprocess.run(["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True,
+                          **console_child.child_kwargs(redirected=True)).returncode:
             return None
         out = subprocess.run(["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
-                             check=True).stdout.split()
+                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
     except (OSError, subprocess.CalledProcessError):
         return None
     ok = all(any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_GLOBS)
