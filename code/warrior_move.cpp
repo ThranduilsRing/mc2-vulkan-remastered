@@ -4,6 +4,7 @@
 #include "mc2fmt.h"
 #include "mission.h"
 #include "attack_goal_rules.h"
+#include "../mclib/path_work.h"
 
 
 long MechWarrior::setMoveGoal (unsigned long type, glm::vec3* location, GameObjectPtr obj) {
@@ -624,8 +625,21 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 
 		GlobalPathStepPtr globalStep = &moveOrders.globalPath[curGlobalStep];
 		GlobalMapDoorPtr globalDoor = &GlobalMoveMap[myVehicle->getMoveLevel()]->doors[globalStep->goalDoor];
-		if (curGlobalStep < (numGlobalSteps - 1))
-			if (!globalDoor->open) {
+		if (curGlobalStep < (numGlobalSteps - 1)) {
+			const GlobalMapPtr globalMap = GlobalMoveMap[myVehicle->getMoveLevel()];
+			const bool startOffMap = globalMap->areas[startArea].offMap;
+			if (!globalDoor->open && mc2_diag::tagRequested("PATH")) {
+				const GlobalMapAreaPtr doorAreas = globalMap->areas;
+				const long door0 = globalDoor->area[0];
+				const long door1 = globalDoor->area[1];
+				mc2::fmt::print_err("[PATH v1] event=global_door_closed t={:.1f} wid={} name={} step={}/{} door={} team={} area0={} open0={} offmap0={} type0={} team0={} area1={} open1={} offmap1={} type1={} team1={} start_area={} blocked={}\n",
+					scenarioTime, static_cast<long>(myVehicle->getWatchID()), mc2::fmt::safe(myVehicle->getName()), curGlobalStep, numGlobalSteps,
+					static_cast<long>(globalStep->goalDoor), static_cast<long>(globalDoor->teamID),
+					door0, doorAreas[door0].open ? 1 : 0, doorAreas[door0].offMap ? 1 : 0, static_cast<long>(std::to_underlying(doorAreas[door0].type)), static_cast<long>(doorAreas[door0].teamID),
+					door1, doorAreas[door1].open ? 1 : 0, doorAreas[door1].offMap ? 1 : 0, static_cast<long>(std::to_underlying(doorAreas[door1].type)), static_cast<long>(doorAreas[door1].teamID),
+					startArea, mc2::path_work::doorClosedForStep(curGlobalStep, globalDoor->open, startOffMap) ? 1 : 0);
+			}
+			if (mc2::path_work::doorClosedForStep(curGlobalStep, globalDoor->open, startOffMap)) {
 				LastMoveCalcErr = MOVEPATH_ERR_LR_DOOR_CLOSED;
 				setMoveWayPath(nullptr, 0);
 				setMoveTimeOfLastStep(scenarioTime);
@@ -634,6 +648,7 @@ long MechWarrior::calcMovePath (long selectionIndex, unsigned long moveParams) {
 				triggerAlarm(PILOT_ALARM_NO_MOVEPATH, LastMoveCalcErr);
 				return(LastMoveCalcErr);
 			}
+		}
 		
 		long numSteps = 0;
 		if (curGlobalStep < (numGlobalSteps - 2)) {
