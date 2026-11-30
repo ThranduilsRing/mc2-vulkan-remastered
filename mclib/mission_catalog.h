@@ -124,7 +124,9 @@ struct DirSource : Source {
         return out;
     }
     std::optional<std::string> read(std::string_view key, size_t maxBytes = 0) const override {
-        std::ifstream in(root / std::string(key), std::ios::binary);
+        auto path = std::string(key);
+        std::replace(path.begin(), path.end(), '\\', '/');
+        std::ifstream in((root / path).lexically_normal(), std::ios::binary); // path-audit: loose-only; DirSource reads this folder, never another mounted layer.
         if (!in) return std::nullopt;
         if (!maxBytes) { std::ostringstream text; text << in.rdbuf(); return text.str(); }
         std::string text(maxBytes, 'x');

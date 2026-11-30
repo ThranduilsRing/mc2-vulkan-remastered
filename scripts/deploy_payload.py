@@ -243,7 +243,8 @@ def record_deploy_inputs(target, inputs, hashes, items):
     for src, rel, kind in items:
         if kind not in ("exe", "pdb", "shader", "dll"):
             s = Path(src).stat()
-            sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], hashes[rel][0]]
+            digest = hashes[rel][0] if rel in hashes else sha256_file(src)
+            sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], digest]
     value = dict(inputs=inputs, manifest=sha256_file(Path(target) / MANIFEST_NAME),
                  outputs=outputs, hashes=inventory, sources=sources)
     pending = None
@@ -4410,7 +4411,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         log(f"deployed SPIR-V audit OK: {spv_n} .spv identical to the build, descriptor/push ABI matches")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
-    ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
+    if reuse:
+        require_pak_ok(target)  # the reuse receipt already checked the pack's recorded stamp and sampled bytes
+    else:
+        ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
     if not reuse and not args.no_pack and exe_name != EDITOR_EXE:
         with deploy_phase("pack assets", 3600):
             pack_status = pack_target(src_root, target, hashes)
@@ -4427,7 +4431,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         value = json.loads((Path(target) / REUSE_NAME).read_text())
         value["sources"] = old_reuse["sources"]
         (Path(target) / REUSE_NAME).write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
-    elif kit_manifest and inputs is not None:
+    elif inputs is not None:
         record_deploy_inputs(target, inputs, hashes, items)
     log("deploy COMPLETE â€” payload verified, manifest written")
 
