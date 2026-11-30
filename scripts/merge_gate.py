@@ -86,7 +86,9 @@ def stage_tier(name):
 
 def tier_includes(name, tier):
     """True when a scheduled `tier` run (0 per merge, 1 nightly, 2 weekly) plans `name`. The weekly tier drops mods-slim: it runs the full battery."""
-    return stage_tier(name) <= tier and not (name == "mods-slim" and tier >= 2)
+    return (stage_tier(name) <= tier and not (name == "mods-slim" and tier >= 2)
+            and not (name == "mission-load" and tier >= 1)
+            and not (name == "mission-load-13" and tier >= 2))
 
 
 def merge_visuals(scheduled, before_dir=None):
