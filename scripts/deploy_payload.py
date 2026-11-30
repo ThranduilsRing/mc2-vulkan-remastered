@@ -4390,6 +4390,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             if args.target == "game":  # v0.4 must ship precooked trees; lane installs keep the soft warning
                 fail(f"tree model precook failed: {exc}")
             log(f"WARN: tree model precook failed: {exc}; runtime will cook missing models")
+            inputs = None  # a retry must not reuse a deploy whose cook did not finish
     installed = os.path.join(target, exe_name)
     require_head_exe(installed, source_head, src_root)
     if sha256_file(installed) != sha256_file(os.path.join(build_dir, exe_name)):

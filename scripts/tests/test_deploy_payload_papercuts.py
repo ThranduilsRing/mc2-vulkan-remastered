@@ -254,7 +254,8 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     registry = target / "data/model_overrides/models.json"
     registry.parent.mkdir(parents=True)
     registry.write_text("{}")
-    monkeypatch.setattr(kit_payload, "finish_trees", lambda *a, **kw: (_ for _ in ()).throw(ValueError("bad tree")))
+    monkeypatch.setattr(kit_payload, "finish_trees", lambda *a, **kw:
+                        (_ for _ in ()).throw(ValueError("bad tree")) if kit_enabled or target_name == "game" else None)
     # This synthetic deploy tests phase logging, independently of the host's stock assets.
     monkeypatch.setattr(asset_parity, "enforce", lambda *a, **kw: None)
     monkeypatch.setattr(dp.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=b"" if "ls-files" in a[0] else ""))
@@ -274,10 +275,10 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2", "mc2.pdb")
     assert all((target / rel).read_bytes() == b"owner bytes" for rel in probes)
     out = capsys.readouterr().out
-    assert "WARN: tree model precook failed: bad tree" in out
+    assert ("WARN: tree model precook failed: bad tree" in out) == kit_enabled
     assert all(f"phase {phase} seconds=" in out for phase in ("hash/verify", "copy", "stock receipts", "kit cook"))
     assert phases == (["stock", "cook", "cook"] if kit_enabled else [])
-    assert len(recorded) == 1  # reuse evidence is required even with RemasteredBuildings off
+    assert len(recorded) == (0 if kit_enabled else 1)  # failed cooks cannot publish reusable evidence
 
 
 
