@@ -320,6 +320,8 @@ protected:
 	bool m_value;
 public:
 	CBooleanFlagIsSet(int alignment) : CObjectiveCondition(alignment) { m_flagID = "flag0"; m_value = true; }
+	std::string_view FlagID() const { return m_flagID; }
+	bool FlagValue() const { return m_value; }
 	condition_species_type Species() { return BOOLEAN_FLAG_IS_SET; }
 	bool Read( FitIniFile* missionFile );
 	bool Save( FitIniFile* file );
@@ -428,6 +430,8 @@ private:
 	bool m_value;
 public:
 	CSetBooleanFlag(int alignment) : CObjectiveAction(alignment) { m_flagID = "flag0"; m_value = true; }
+	std::string_view FlagID() const { return m_flagID; }
+	bool FlagValue() const { return m_value; }
 	action_species_type Species() { return SET_BOOLEAN_FLAG; }
 	bool Init() { return true; }
 	bool Read( FitIniFile* missionFile );
