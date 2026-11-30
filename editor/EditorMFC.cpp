@@ -1140,8 +1140,10 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 			// .pak still carries the terrain + object packets, so it reloads fine in
 			// the editor (the load-back phase of the smoke).
 			// An empty path (-smoke-save=) saves where the editor itself would: the loaded mission's own save target.
-			if (g_cliSmokeSavePath.empty() && EditorData::getMapName()) g_cliSmokeSavePath = EditorData::getMapName();
-			bool saved = EditorData::instance->save((char*)g_cliSmokeSavePath.c_str(), true);
+			// and does the full save the Save command does.
+			const bool ownTarget = g_cliSmokeSavePath.empty();
+			if (ownTarget && EditorData::getMapName()) g_cliSmokeSavePath = EditorData::getMapName();
+			bool saved = EditorData::instance->save((char*)g_cliSmokeSavePath.c_str(), !ownTarget);
 			g_cliSmokeSaveOk = saved ? 1 : 0;
 			fprintf(stderr, "[EDITOR_CLI v1] event=save ok=%d path=\"%s\"\n",
 				saved ? 1 : 0, g_cliSmokeSavePath.c_str());

@@ -267,16 +267,18 @@ void AnnounceSave(const char* pakPath)
 	std::error_code ec;
 	const fs::path pak = fs::absolute(pakPath, ec);
 	// The index learns the new loose files so the game's next lookup finds them ahead of the pack.
-	const fs::path data = InstallRoot() / "data";
-	const auto rel = pak.lexically_relative(data);
+	// Windows paths compare without case (the loader lower-cases the map name).
+	const std::string dataRoot = lower((InstallRoot() / "data").generic_string()) + "/";
+	const std::string saved = pak.generic_string();
 	std::string key;
-	if (!rel.empty() && *rel.begin() != "..")
+	if (lower(saved).starts_with(dataRoot))
 	{
-		key = "data/" + rel.generic_string();
+		const fs::path rel = saved.substr(dataRoot.size());
+		key = lower("data/" + rel.generic_string());
 		mc2::vfs::noteWrite(key);
 		fs::path fit = rel;
 		fit.replace_extension(".fit");
-		mc2::vfs::noteWrite("data/" + fit.generic_string());
+		mc2::vfs::noteWrite(lower("data/" + fit.generic_string()));
 	}
 	const auto winner = key.empty() ? std::optional<mc2::vfs::Entry>() : mc2::vfs::lookup(key);
 	std::printf("[MISSION_SAVE v1] path=%s winner=%s\n", pak.string().c_str(), winner ? mc2::vfs::providerName(winner->provider) : "mod-or-external");
