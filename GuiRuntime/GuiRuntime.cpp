@@ -378,6 +378,14 @@ bool GuiRuntime::EditorSceneRect(int& x, int& y, int& w, int& h) {
     h = std::max(1, static_cast<int>(node->Size.y));
     return true;
 }
+void GuiRuntime::EditorSceneViewport(float* w, float* h, float* x, float* y) {
+    gos_GetViewport(w,h,x,y);
+    int ox=0, oy=0, sw=0, sh=0;
+    if (EditorSceneRect(ox,oy,sw,sh)) {
+        *w=static_cast<float>(sw); *h=static_cast<float>(sh);
+        *x=0; *y=0;
+    }
+}
 bool GuiRuntime::EditorScenePoint(int& x, int& y) {
     int ox=0, oy=0, w=0, h=0;
     if (!EditorSceneRect(ox,oy,w,h)) return true;

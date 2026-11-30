@@ -215,7 +215,7 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 			if ( r.clip.w <= 1e-4f )            // at/behind the near plane (signed w)
 				return false;
 			float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-			vmx=(float)Environment.drawableWidth; vmy=(float)Environment.drawableHeight;
+			GuiRuntime::EditorSceneViewport(&vmx, &vmy, &vax, &vay);
 			const float ndcX = r.clip.x / r.clip.w;
 			const float ndcY = r.clip.y / r.clip.w;
 			outSx = vax + (ndcX * 0.5f + 0.5f) * vmx;
@@ -756,7 +756,7 @@ void EditorInterface::OnLButtonUp(UINT nFlags, CPoint point)
 		// Normalising through the window width handles both the match and the
 		// mismatch case: editorMouseX = point.x * vMulX / windowWidth.
 		float vmx = 1.f, vmy = 1.f, vax = 0.f, vay = 0.f;
-		gos_GetViewport(&vmx, &vmy, &vax, &vay);
+		GuiRuntime::EditorSceneViewport(&vmx, &vmy, &vax, &vay);
 		// RTT: the scene renders in the central-node sub-rect. Normalise through the
 		// viewport rect (offset + dims), not the full window — else the click maps
 		// full-window width onto the shrunk scene and diverges (the "2x" bug). When

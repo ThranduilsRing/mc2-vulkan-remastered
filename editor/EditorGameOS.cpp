@@ -52,6 +52,7 @@
                                // Without this the editor rendered directly to FBO 0 and
                                // lookupAtPixel always read back 0.
 #include "editorinterface.h"
+#include "BuildingBrush.h"
 
 #include <SDL2/SDL.h>
 #include "Gates/gate.h"
@@ -460,7 +461,8 @@ static void EditorViewportCaptureTick()
     static bool s_queued = false;
     const char* path = EditorCliCapturePath();
     if (g_captureDone || !path || !path[0] || !land) return;
-    if (++s_frames < EditorCliCaptureFrame()) return;
+    if (++s_frames == EditorCliCaptureFrame()-1) ImGui::SetWindowFocus("Editor Style");
+    if (s_frames < EditorCliCaptureFrame()) return;
     extern bool g_cliSmokeFrameSelection;
     if (!s_queued && g_cliSmokeFrameSelection) {
         extern bool EditorInterface_SelectObjectAtScreenPoint(int,int,bool);
@@ -479,6 +481,43 @@ static void EditorViewportCaptureTick()
         fprintf(stderr,"[EDITOR_DOCK_PICK v1] rect=%d,%d,%d,%d window=%d,%d scene=%d,%d hit=%d same=%d ok=%d expected=\"%s\" picked=\"%s\"\n",
             x,y,w,h,windowX,windowY,px,py,hit,same,same && expected!=nullptr,
             expected ? expected->getDisplayName() : "none", selected.size() ? (*selected.begin())->getDisplayName() : "none");
+        if (mc2_diag::tagRequested("EDITOR_DOCK_PICK")) {
+        // Exercise a second visible object close to a dock edge using the same picker.
+        extern bool EditorObjectMgr_ProjectScreenXY_GL(const glm::vec3&, Stuff::Vector4D&);
+        EditorObject* edge=nullptr;
+        Stuff::Vector4D edgeScreen;
+        float bestEdge=static_cast<float>(w);
+        for (auto* object : mgr->getBuildings()) {
+            if (!object || object==expected || !object->appearance()) continue;
+            auto world=object->getPosition();
+            world.z+=0.5f*object->appearance()->getTopZ();
+            Stuff::Vector4D screen;
+            if (!EditorObjectMgr_ProjectScreenXY_GL(world,screen)) continue;
+            if (screen.x<24 || screen.x>w-24 || screen.y<24 || screen.y>h-24) continue;
+            const float distance=std::min(screen.x,static_cast<float>(w)-screen.x);
+            if (distance>=bestEdge || mgr->getObjectAtScreenPosition(static_cast<int>(screen.x),static_cast<int>(screen.y))!=object) continue;
+            bestEdge=distance; edge=object; edgeScreen=screen;
+        }
+        if (edge) {
+            int ex=x+static_cast<int>(edgeScreen.x), ey=y+static_cast<int>(edgeScreen.y);
+            const bool edgeInside=GuiRuntime::EditorScenePoint(ex,ey);
+            const bool edgeHit=edgeInside && EditorInterface_SelectObjectAtScreenPoint(ex,ey,false);
+            auto picked=mgr->getSelectedObjectList();
+            fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=edge scene=%d,%d edgeDistance=%.1f ok=%d expected=\"%s\" picked=\"%s\"\n",ex,ey,bestEdge,
+                edgeHit && picked.size() && *picked.begin()==edge,edge->getDisplayName(),picked.size()?(*picked.begin())->getDisplayName():"none");
+        } else fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=edge ok=0 no visible candidate\n");
+        struct CursorProbe : BuildingBrush {
+            using BuildingBrush::BuildingBrush;
+            glm::vec3 position() const { return pCursor->position; }
+        };
+        CursorProbe brush(mgr->getGroup(expected->getID()),mgr->getIndexInGroup(expected->getID()),0);
+        brush.update(w/3,h/2);
+        Stuff::Vector4D projected;
+        const bool groundProjected=EditorObjectMgr_ProjectScreenXY_GL(brush.position(),projected);
+        fprintf(stderr,"[EDITOR_DOCK_PICK v1] kind=brush scene=%d,%d projected=%.2f,%.2f ok=%d\n",w/3,h/2,
+            groundProjected?projected.x:-1.f,groundProjected?projected.y:-1.f,
+            groundProjected && fabsf(projected.x-w/3)<24 && fabsf(projected.y-h/2)<24);
+        }
         fflush(stderr);
     }
     if (!s_queued) s_queued = gos::screenshot::request(path, EditorCaptureDone);
