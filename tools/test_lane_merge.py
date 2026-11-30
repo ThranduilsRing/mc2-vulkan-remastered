@@ -1120,6 +1120,8 @@ def test_pre_gate_runs_the_early_rows(env, monkeypatch, capsys):
     assert "pre-gate: sim_include_firewall" not in out
     assert "pre-gate: background-launch: FAIL" in out
     assert "PRE-GATE FAIL: background-launch" in out
+    assert "[PRE_GATE] step=regenerate-all start" in out
+    assert "[PRE_GATE] step=background-launch end secs=" in out
 
 
 def test_pre_gate_fails_on_a_stale_exe_fingerprint(env, monkeypatch, capsys):

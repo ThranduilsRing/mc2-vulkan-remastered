@@ -239,7 +239,8 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
         monkeypatch.setattr(dp, name, lambda *a, **kw: None)
     monkeypatch.setattr(dp, "git_head", lambda *a: "head")
     monkeypatch.setattr(dp, "deploy_inputs", lambda *a: {})
-    monkeypatch.setattr(dp, "record_deploy_inputs", lambda *a: None)
+    recorded = []
+    monkeypatch.setattr(dp, "record_deploy_inputs", lambda *a: recorded.append(a))
     monkeypatch.setattr(dp, "require_head_exe", lambda *a: {"dirty": False})
     monkeypatch.setattr(dp, "check_install_complete", lambda *a: [])
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda *a: {})
@@ -276,6 +277,7 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     assert "WARN: tree model precook failed: bad tree" in out
     assert all(f"phase {phase} seconds=" in out for phase in ("hash/verify", "copy", "stock receipts", "kit cook"))
     assert phases == (["stock", "cook", "cook"] if kit_enabled else [])
+    assert len(recorded) == 1  # reuse evidence is required even with RemasteredBuildings off
 
 
 
