@@ -751,7 +751,8 @@ VkPipeline wireframeTwin(VkPipeline fill) {
     auto& s=state(); if(!s.dev) return fill;
     std::lock_guard lock(s.mutex); const auto it=pipelineTokens().find(fill);
     if(it==pipelineTokens().end()) return fill;
-    Recipe& r=*recipes().at(it->second);
+    const auto& [handle,token]=*it;
+    Recipe& r=*recipes().at(token);
     if(r.isCompute || r.retired || !r.sceneColour()) return fill;
     if(!r.line) {
         // The capture keeps the driver compile and the recipe storage under the infra mutex: a dev view, once per pipeline bound.

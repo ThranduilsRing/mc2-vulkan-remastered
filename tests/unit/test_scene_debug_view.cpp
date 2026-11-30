@@ -49,7 +49,7 @@ TEST_CASE("scene debug view: the wireframe option exists only where the device c
     CHECK(sceneDebugModeCount() == 5);
     CHECK(sceneDebugModeSupported(4));
     CHECK_FALSE(sceneDebugModeSupported(5));
-    CHECK(sceneDebugModeFromKey("Wireframe") == 5);             // known, but unsupported
+    CHECK(sceneDebugModeFromKey("Wireframe").value_or(-1) == 5);             // known, but unsupported
     sceneWireframeSupported() = true;
     CHECK(sceneDebugModeCount() == 6);
     CHECK(sceneDebugModeSupported(5));
@@ -62,8 +62,8 @@ TEST_CASE("scene debug view: settings file round trip and hide-key lists") {
     sceneWireframeSupported() = true;
     resetState();
     std::remove(kFile);
-    CHECK(sceneDebugModeFromKey("CLAY") == 1);                  // case-insensitive keys
-    CHECK(sceneDebugModeFromKey("nope") == -1);
+    CHECK(sceneDebugModeFromKey("CLAY").value_or(-1) == 1);                  // case-insensitive keys
+    CHECK_FALSE(sceneDebugModeFromKey("nope").has_value());
     sceneDebugHideKeys("props, TREES, unknown");
     CHECK(sceneDebugView().visible == (kSceneAllCategories & ~(kSceneProps | kSceneTrees)));
     sceneDebugHideKeys("none");                                 // an unknown key hides nothing
