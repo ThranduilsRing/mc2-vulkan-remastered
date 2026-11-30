@@ -365,6 +365,12 @@ Admission::Admission(uint64_t bytes,std::string_view name) {
         const auto [loggedIt,firstRefusal]=s.refusedLogged.insert(std::string(name)); // once per resource name; the count stays in denials
         if(firstRefusal) std::fprintf(stderr,"[VK_RESIDENCY v1] refused=%.*s bytes=%llu live=%llu pending=%llu budget=%llu fallback=%s\n",
             static_cast<int>(name.size()),name.data(),bytes,s.live,s.pending,s.budget,fallbacks[category(name)]);
+        if(firstRefusal && mc2_diag::tagEnabled("LOAD_TRACE")) {
+            char json[320];
+            std::snprintf(json,sizeof json,"{\"stage\":\"vk_residency_refused\",\"name\":\"%.*s\",\"bytes\":%llu,\"live\":%llu,\"budget\":%llu}",
+                static_cast<int>(std::min<size_t>(name.size(),120)),name.data(),static_cast<unsigned long long>(bytes),static_cast<unsigned long long>(s.live),static_cast<unsigned long long>(s.budget));
+            mc2_diag::writeEvent("LOAD_TRACE",1,0,json);
+        }
     }
 }
 Admission::~Admission() {

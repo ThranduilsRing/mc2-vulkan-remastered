@@ -1,3 +1,4 @@
+#include "gos_render.h"   // graphics::pump_loading_events
 #include "../../mclib/camera.h"
 #include "vulkan_mover_shadow.h"
 #include "shadow_quality.h"
@@ -84,6 +85,7 @@ bool MoverShadowState::cacheGeometry(const Mc2ShadowGeomFeed& feed, const void* 
     const auto* ib = static_cast<const uint32_t*>(indices);
     const uint64_t nv = feed.vboBytes / feed.vertexStride, ni = feed.iboBytes / sizeof(uint32_t);
     for (uint32_t t=0;t<feed.typeCount;++t) {
+        ::graphics::pump_loading_events();   // per-type scan of the whole static-prop geometry
         auto& bounds = bounds_[t];
         for (uint32_t k=0;k<feed.typePacketCount[t];++k) {
             const uint32_t pk = feed.typeFirstPacket[t]+k;

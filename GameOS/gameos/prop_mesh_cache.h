@@ -10,13 +10,10 @@ namespace mc2_prop::cache {
 inline constexpr uint32_t kVersion = 1, kVertexStride = 40;
 // Bump for packing, dedupe, meshoptimizer version/options or material encoding changes.
 inline constexpr uint32_t kProducer = 3; // meshoptimizer 1.3, cache/overdraw(1.05)/fetch, depth-layer dedupe/lift
-// 2048 types keeps roughly three mc2_01-sized sets; cap individual outlier types at 128 MiB.
-inline constexpr mc2cache::CacheKind kKind{"prop-", ".pmb", 2048, 128ull << 20};
+// 8192 types keeps several 900-type maps (one MC2X map adds ~922); cap individual outlier types at 128 MiB.
+// The key is content only, so the cache survives deploys: a producer change bumps kVersion/kProducer.
+inline constexpr mc2cache::CacheKind kKind{"prop-", ".pmb", 8192, 128ull << 20};
 inline constexpr std::string_view kDirectory = "cache/prop-mesh";
-// The running build's id, mixed into every key so a producer change that forgot to bump kVersion/kProducer cannot
-// serve another build's mesh. 0 (tests, tools) keeps the pure content key.
-inline uint64_t g_buildKey = 0;
-inline void setBuildKey(uint64_t k) { g_buildKey = k; }
 struct Packet {
     uint32_t firstIndex, indexCount, textureSlot, materialFlags;
 };
@@ -37,7 +34,6 @@ uint64_t key(std::span<const Vertex> vertices, std::span<const Triangle> triangl
         mc2cache::putLE(header, v, 4);
     mc2cache::putLE(header, vertices.size(), 8);
     mc2cache::putLE(header, triangles.size(), 8);
-    mc2cache::putLE(header, g_buildKey, 8);
     auto hash = mc2::content::fastHash(header);
     for (const auto& v : vertices) {
         const std::array<uint32_t, 7> fields{std::bit_cast<uint32_t>(v.position.x), std::bit_cast<uint32_t>(v.position.y),

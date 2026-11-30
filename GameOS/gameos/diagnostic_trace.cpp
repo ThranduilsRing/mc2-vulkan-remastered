@@ -33,6 +33,7 @@ const std::unordered_set<std::string>& knownTags() {
     static const auto* tags = std::make_unique<std::unordered_set<std::string>>(std::initializer_list<std::string>{
         "ABL_NEWPOWER_PART",
         "ALPHA_HEAT", // alpha-order heat events (arm/charge/cold/ui). Opt-in.
+        "LOAD_TRACE", // load-stall facts persisted in the owner-install trace by default: prop staging, static-prop registration, VK_RESIDENCY refusals, TREE_LOD errors (load-stall-1).
         "LOAD_LAPS", // one-shot [LOAD_LAPS v1] line per mission load (terrain_objects sub-laps). Opt-in.
         "SUPPORT_PRELOAD_LATE", // late mech-class types registered by the support warm and the shared-buffer rebuild that absorbs them. Opt-in.
         "SUPPORT_CRAFT", // Bounded recovery-craft appearance, geometry and native draw trace. Opt-in.
@@ -92,6 +93,7 @@ const std::unordered_set<std::string>& knownTags() {
 // Default tag whitelist (used when MC2_DIAG_TAGS is unset). A constant array, so tagRequested() can read it from the destructors of other static-duration
 // objects (the Vulkan shutdown trace) without touching a function-local static of this file that may already be destroyed.
 constexpr std::string_view kDefaultTags[] = {
+    "LOAD_TRACE",
     "GPU_CULL",
     "LIGHTBAKE_PROOF",
     "ANIM_GATE",

@@ -934,10 +934,9 @@ int main(int argc, char** argv)
     mc2::overlap::registerThread(mc2::overlap::Owner::Main);   // thread registry: this thread owns Main (and Render)
     initDpiAwareness();
 
-    {   // cache keys that outlive a build carry the build id (install-drift-audit 5.2)
+    {   // the vfs digest cache key carries the build id (install-drift-audit 5.2); the prop-mesh cache is content-keyed and survives deploys
         const auto fp = std::string_view(MC2_BUILD_FP_LITERAL);
         const uint64_t buildKey = mc2::content::fastHash({reinterpret_cast<const uint8_t*>(fp.data()), fp.size()});
-        mc2_prop::cache::setBuildKey(buildKey);
         mc2::vfs::setDigestBuildKey(buildKey);
     }
     mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1

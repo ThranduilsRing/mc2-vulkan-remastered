@@ -1,5 +1,6 @@
 // vulkan_shadow_bake.cpp -- see the header. Built with the Vulkan renderer.
 
+#include "gos_render.h"   // graphics::pump_loading_events
 #include "vulkan_shadow_bake.h"
 #include "vulkan_shadow_bake_internal.h"
 
@@ -217,8 +218,10 @@ bool ShadowBake::prewarmProducts() {
 bool ShadowBake::prewarmTypeBounds(const ShadowBakeInputs& in) {
     if (!inited_ || !typeBounds_.empty() || in.vbo == VK_NULL_HANDLE) return true;
     ZoneScopedN("ShadowBake.PrewarmGeomHash");
-    (void)geometryHash(in);
-    return computeTypeBounds(in);
+    // Pure CPU scans of the whole prop geometry: run beside the window pump so the loading meter keeps moving.
+    bool ok = false;
+    ::graphics::loading_work([&] { (void)geometryHash(in); ok = computeTypeBounds(in); });
+    return ok;
 }
 
 void ShadowBake::releaseTransients() {
@@ -431,6 +434,7 @@ bool ShadowBake::computeTypeBounds(const ShadowBakeInputs& in) {
     const size_t types = (std::min)(in.typeFirstPacket.size(), in.typePacketCount.size());
     typeBounds_.assign(types, TypeBounds{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}, false});
     for (size_t t = 0; t < types; ++t) {
+        ::graphics::pump_loading_events();   // the meter is not starved by a long per-type scan
         TypeBounds& tb = typeBounds_[t];
         for (uint32_t k = 0; k < in.typePacketCount[t]; ++k) {
             const uint32_t pk = in.typeFirstPacket[t] + k;

@@ -2,6 +2,7 @@
 // and the per-packet layer tables. The orchestrator is in gos_static_prop_batcher_finalize.cpp.
 #include <algorithm>
 #include "load_scope.h"
+#include "gos_render.h"
 #include "gos_static_prop_batcher_internal.h"
 #include "../../mclib/texture_assets.h"
 #include "gos_static_prop_finalize_frame.h"
@@ -233,6 +234,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         };
         for (size_t k = 0; k < members.size(); ++k) {
             MC2_LOAD_SCOPE("props.finalizeTextureLayer");
+            graphics::pump_loading_events();
             const auto& u = uniques[members[k]];
             blitRows(layerTexels[k], cpuArray.width, u.rgba->data(), static_cast<uint32_t>(u.w), static_cast<uint32_t>(u.h));
             if (u.tree) mc2::vegetation::toneFoliageRgb(layerTexels[k], kTreeFoliageTone);
@@ -279,6 +281,7 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         cpuArray.levels.assign(levelCount, {});
         for (uint32_t lvl = 0; lvl < levelCount; ++lvl) {
             MC2_LOAD_SCOPE("props.finalizeTextureMip");
+            graphics::pump_loading_events();
             const uint32_t lw = mc2tex::mipExtent(cpuArray.width, lvl), lh = mc2tex::mipExtent(cpuArray.height, lvl);
             const size_t layerBytes = static_cast<size_t>(lw) * lh * 4u;
             std::vector<uint8_t>& level = cpuArray.levels[lvl];

@@ -9,6 +9,7 @@
 #include "vulkan_color_prop_island.h"   // mc2_static_prop_geometry_cpu
 #include "mc2fmt.h"
 #include "diagnostic_trace.h"
+#include "gos_render.h"
 #include "prop_array_buckets.h"
 #include "../../mclib/fast_hash.h"
 #include "cook_cache.h"
@@ -99,6 +100,13 @@ void GpuStaticPropBatcher::publishGeometry() {
             l.types, l.tris, l.outVerts, l.dedupeMs, l.meshoptMs, l.lodCalls, l.lodMs,
             s_sharedVboBytes, mc2::content::fastHash(s_stagingVbo), s_stagingIbo.size(), iboHash, packetsHash,
             s_lodGroups.size(), mc2::content::fastHash(bytes), l.blobHits, l.blobMisses, l.blobBytes);
+    }
+    if (mc2_diag::tagEnabled("LOAD_TRACE")) {
+        const auto& l = s_propStagingLaps;
+        char json[320];
+        mc2::fmt::to_buf(json, "{{\"stage\":\"prop_staging\",\"types\":{},\"tris\":{},\"dedupe_ms\":{:.3f},\"meshopt_ms\":{:.3f},\"lodgroup_ms\":{:.3f},\"blob_hits\":{},\"blob_misses\":{},\"blob_bytes\":{}}}",
+            l.types, l.tris, l.dedupeMs, l.meshoptMs, l.lodMs, l.blobHits, l.blobMisses, l.blobBytes);
+        mc2_diag::writeEvent("LOAD_TRACE", 1, 0, json);
     }
     s_stagingVbo.shrink_to_fit();
     s_stagingIbo.shrink_to_fit();
@@ -698,8 +706,11 @@ void GpuStaticPropBatcher::finalizeGeometry() {
 
     StaticPropFinalizeFrame f;
     finalizePrologue();
+    graphics::pump_loading_events();
     publishGeometry();
+    graphics::pump_loading_events();
     buildAuthoredMaterials();
+    graphics::pump_loading_events();
 
     //
     // Step 5.1 — §CRITICAL-C invariant (pure documentation):
@@ -725,7 +736,9 @@ void GpuStaticPropBatcher::finalizeGeometry() {
     if (prepareMaterialLayout(f)) return;
 
     if (buildTextureArrays(f)) return;
+    graphics::pump_loading_events();
     buildPerPacketDrawTables(f);
+    graphics::pump_loading_events();
 
     if (reportMaterialCache(f)) return;
 

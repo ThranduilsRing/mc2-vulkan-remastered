@@ -15,6 +15,8 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 
+#include "gos_render.h"   // graphics::pump_loading_events
+#include "load_scope.h"
 #include <span>
 #include <string_view>
 #include <bit>
@@ -1603,7 +1605,8 @@ extern "C" int mc2_vk_color_prop_island_enabled() {
 static bool prepare_mission_resources(ColorPropIsland* s) {
     ZoneScopedN("VKIsl.Props.MissionResources");
     if (s->imageSource && !s->imageSource->geomUploaded) return false;
-    if (!upload_geometry_once(s)) { setFallback("geometry_not_ready"); return false; }
+    { MC2_LOAD_SCOPE("props.geometry"); if (!upload_geometry_once(s)) { setFallback("geometry_not_ready"); return false; } }
+    ::graphics::pump_loading_events();
 
     // VK-P11 STATIC-PROP MATERIAL: copy-once import the alpha-OFF albedo 2D_ARRAY +
     // per-type layer table once geometry is finalized. Fail-soft: any miss (feed not
@@ -1645,6 +1648,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 bool imported = buckets > 0;
                 for (uint32_t b = 0; imported && b < buckets; ++b) {
                     s->materialReady = false;
+                    ::graphics::pump_loading_events();
                     imported = cp_import_albedo_array(s, cp_target_off(s, b), mf.arrayKeyOff, &mf.albedoOff[b]);
                 }
                 s->materialReady = imported;
@@ -1701,6 +1705,7 @@ static bool prepare_mission_resources(ColorPropIsland* s) {
                 bool imported = buckets > 0;
                 for (uint32_t b = 0; imported && b < buckets; ++b) {
                     s->materialReadyOn = false;
+                    ::graphics::pump_loading_events();
                     imported = cp_import_albedo_array(s, cp_target_on(s, b), mf.arrayKeyOn, &mf.albedoOn[b]);
                 }
                 s->materialReadyOn = imported;
@@ -1733,11 +1738,13 @@ extern "C" int mc2_vk_color_prop_island_prewarm(int w,int h) {
         slot=std::move(fresh);
     }
     auto* s = static_cast<ColorPropIsland*>(slot.get());
-    if (!prepare_mission_resources(s)) return 0;
+    { MC2_LOAD_SCOPE("props.resources"); if (!prepare_mission_resources(s)) return 0; }
+    ::graphics::pump_loading_events();
     // Build the initial RT scene behind the load barrier, after geometry and
     // material routing are resident, rather than blocking the first prop frame.
-    mc2vk::rt::scene::updateProps(s->vbo.deviceAddress());
-    if (auto* post = getGosPostProcess()) post->prewarmVkHzb(s->mapGeneration);
+    { MC2_LOAD_SCOPE("props.rtScene"); mc2vk::rt::scene::updateProps(s->vbo.deviceAddress()); }
+    ::graphics::pump_loading_events();
+    { MC2_LOAD_SCOPE("props.hzb"); if (auto* post = getGosPostProcess()) post->prewarmVkHzb(s->mapGeneration); }
     return 1;
 }
 

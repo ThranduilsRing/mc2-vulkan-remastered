@@ -39,4 +39,7 @@ std::optional<std::vector<uint8_t>> readEntry(std::string_view dir, const CacheK
 // Atomic write of the entry, then the kind's LRU sweep. False when the directory or the file cannot be written.
 bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::span<const uint8_t> bytes);
 
+// Directory scans writeEntry has run (a test pins that a burst of writes does not rescan per write).
+uint32_t sweepCountForTest();
+
 }  // namespace mc2cache
