@@ -260,8 +260,9 @@ def aux_device():
 
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
-DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
-                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191,
+DEFAULT_STAGE_SECONDS = {"deploy": 120, "contracts": 110, "harnesses": 50, "saveload-mc2_01": 85,
+                         "mods": 876, "mods-slim": 900,"tier1": 150, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 200, "video-decode": 250,
+                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 95,
                          "mission-load": 160, "mission-load-13": 505}
 
 #: Anti-regrowth charter (speed-paredown-1, owner 11-29 "We do this every week"): every gate row names its wall cost (s, merge Q
@@ -269,7 +270,7 @@ DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full
 #: row that cannot name a defect class it catches does not join the gate. Keys ending in "-" cover a row family.
 OWNER_CRITICAL = {"deploy", "tier1", "mission-load", "saveload-mc2_01"}
 ROW_CHARTER = {
-    "deploy": (855, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
+    "deploy": (120, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
     "contracts": (110, "static contracts: shader/layout ABI, gate registry, ratchets", "2026-11-30, 1130s pins"),
     "harnesses": (50, "C++ doctest + contract harness regressions", "2026-11-30, 1130s stubs"),
     "editor": (200, "Mission Editor build/test break (non-blocking; promoted on editor paths)"),
@@ -2122,6 +2123,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
     completed = {} if completed is None else completed
     failed = False
     for name, command, overrides in steps:
+        advisory = name in NON_BLOCKING_STAGES and (not name.startswith("capture-before") or overrides.get("MC2_GATE_NIGHTLY") == "1")
         if (hold_after_failed_deploy and "deploy" in completed and not stage_passed(completed["deploy"])
                 and name not in OFFLINE_STAGES and name != "deploy" and not overrides.get("MC2_GATE_SKIP_REASON")):
             overrides = dict(overrides, MC2_GATE_SKIP_REASON="NOT_RUN(deploy failed)")  # serial path: same hold as execute_parallel
@@ -2307,9 +2309,9 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             if name in MOD_BATTERY_STAGES and (per_mod := mod_battery_results(getattr(result, "stdout", "") or "")):
                 mod_summary[name] = per_mod
                 print(f"[merge_gate] {name} per-mod: " + ", ".join(f"{m}={w}" for m, w in per_mod.items()), flush=True)
-            if (name in NON_BLOCKING_STAGES and (not name.startswith("capture-before") or overrides.get("MC2_GATE_NIGHTLY") == "1")) and getattr(result, "returncode", None) == 3 and status.startswith("FAIL"):
+            if advisory and getattr(result, "returncode", None) == 3 and status.startswith("FAIL"):
                 status = "INFRA (3): every red mod timed out loading (mod_smoke rc 3)"   # host/load time, not a mod regression
-            if (name in NON_BLOCKING_STAGES and (not name.startswith("capture-before") or overrides.get("MC2_GATE_NIGHTLY") == "1")) and not stage_passed(status):
+            if advisory and not stage_passed(status):
                 status = f"ADVISORY {status} (non-blocking; needs a dedicated fix lane)".replace("|", "/")
             if name == 'mods':
                 gate_reuse.mods_end(status == "PASS")
@@ -2323,7 +2325,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 status = CRASH_STATUS + ", ".join(f"{d} ({r})" for d, r in new_crashes)
                 CRASHES.extend(dict(row=name, dir=d, reason=r) for d, r in new_crashes)
                 print(f"[merge_gate] {name}: {status}", flush=True)
-            failed |= (not stage_passed(status) and (name not in NON_BLOCKING_STAGES or (name.startswith("capture-before") and overrides.get("MC2_GATE_NIGHTLY") != "1"))) or bool(new_crashes)
+            failed |= (not stage_passed(status) and not advisory) or bool(new_crashes)
             if name == 'deploy' and status == "PASS" and '--allow-new-target' in command:
                 cache_started = time.monotonic()
                 gate_reuse.save_deployed(command[command.index('--allow-new-target') - 1], ROOT, head)
@@ -2344,7 +2346,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         ROW_RESULTS.setdefault(name, dict(status=status, seconds=round(elapsed, 1), wait=0.0, device=None))
     for name, status, _ in results:
         # A crash bundle reds a non-blocking row too: only the row's own FAIL stays advisory.
-        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP")) and ((name not in NON_BLOCKING_STAGES or (name.startswith("capture-before") and overrides.get("MC2_GATE_NIGHTLY") != "1")) or status.startswith(CRASH_STATUS)):
+        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP")) and (not status.startswith(ADVISORY_PREFIX) or status.startswith(CRASH_STATUS)):
             FAILED_STAGES.append((name, status))
     for name, _, overrides in steps:
         if overrides.get("MC2_GATE_COVERAGE"):
@@ -2556,6 +2558,9 @@ def main(argv=None):
                             if n in promoted else "--declared-view" if n in ("capture-after", "compare-captures") and not args.nightly
                             else "scheduled tier")) for n, c, e in steps]
     if args.nightly or args.weekly:
+        steps = [(n, c, {k: v for k, v in e.items() if k != "MC2_GATE_SKIP_REASON"})
+                 if n == "editor" and e.get("MC2_GATE_SKIP_REASON") == "diff has no editor build inputs" else (n, c, e)
+                 for n, c, e in steps]
         steps = [(n, [a for a in c if a != "--single"] if n.startswith("determinism-") else c,
                   dict(e, MC2_GATE_NIGHTLY="1")) for n, c, e in steps]
     if args.before_dir and any(n == "capture-before-classic" for n, _, _ in steps):

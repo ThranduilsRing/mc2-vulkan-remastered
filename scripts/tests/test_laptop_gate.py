@@ -693,7 +693,7 @@ def test_reachable_laptop_keeps_the_laptop_run(pc, capsys, monkeypatch):
 
 
 @pytest.mark.parametrize("mode, rc, line, rows", [
-    ("accepted", 0, "nightly PASS: ", "all"), ("lease-held", 1, "nightly FAIL: ", ["contracts", "deploy"]),
+    ("accepted", 0, "nightly PASS: ", "all"), ("lease-held", 1, "nightly FAIL: ", ["deploy", "contracts", "harnesses"]),
     ("no-verdict", 1, "nightly FAIL: ", "all"), ("unprepared", 1, "nightly FAIL: ", [])])
 def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc(pc, capsys, monkeypatch, mode, rc, line, rows):
     import nightly_gate
@@ -729,7 +729,7 @@ def test_nightly_cli_dry_run_prints_the_host_plan_without_detaching(pc, monkeypa
     monkeypatch.setattr(laptop_gate, "detach_self", lambda a: pytest.fail("a dry run detached"))
     assert laptop_gate.main() == 0
     out = capsys.readouterr().out
-    assert "NIGHTLY host=pc reason=laptop-unreachable" in out and "--stages contracts " in out
+    assert "NIGHTLY host=pc reason=laptop-unreachable" in out and "--stages capture-before " in out
 
 
 def test_published_head_baseline_skip_is_met_and_any_other_unrun_row_is_not(monkeypatch):
