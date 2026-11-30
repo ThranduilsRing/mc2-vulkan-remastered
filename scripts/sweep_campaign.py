@@ -53,6 +53,9 @@ class PlaythroughReceipt:
     def feed(self, line):
         if "[SOAK] autowin" in line or "[SOAK] kill-enemy" in line:
             raise RuntimeError("forced-win evidence invalidates this run")
+        initial = re.search(r"\[LOGISTICS_START v1\].* mission=(\S+)", line)
+        if not self.mission and initial:
+            self.mission = initial[1]
         launch = re.search(r"\[SOAK\] launch mission=(\S+)", line)
         if launch or "campaign-complete" in line:
             if self.pending:
