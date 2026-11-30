@@ -166,7 +166,7 @@ namespace
 		AddPathVariants(candidates, std::string("../../") + path);
 		AddPathVariants(candidates, std::string("../../../") + path);
 
-		char* basePath = SDL_GetBasePath();
+		const char* basePath = SDL_GetBasePath();
 		if (basePath != nullptr)
 		{
 			const std::string base = NormalizeSlashes(basePath);
@@ -174,7 +174,7 @@ namespace
 			AddPathVariants(candidates, base + "../" + path);
 			AddPathVariants(candidates, base + "../../" + path);
 			AddPathVariants(candidates, base + "../../../" + path);
-			SDL_free(basePath);
+			
 		}
 
 		return candidates;

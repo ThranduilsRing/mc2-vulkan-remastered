@@ -255,7 +255,7 @@ void __stdcall gosAudio_CreateResource( HGOSAUDIO* hgosaudio, enum gosAudio_Reso
     uint8_t* databuf = nullptr;
     uint32_t src_datasize = 0;
 
-    SDL_AudioFormat src_fmt = 0;
+    SDL_AudioFormat src_fmt = SDL_AUDIO_UNKNOWN;
     int src_channels = 0;
     int src_freq = 0;
 

@@ -391,7 +391,7 @@ void handleKeyEvent(const SDL_Event* event) {
     const int scancode = static_cast<int>(event->key.scancode);
     if (!isDialogKey(scancode) && (s_imguiWantsKeyboard || (scancode >= 0 && scancode < 512 && s_blockedKeys[scancode]))) return;
     KeyboardInfo* ki = &g_keyboard_info;
-    if(event->key.state == SDL_PRESSED) {
+    if(event->key.down) {
         ki->key_pressed_ = true;
     } else {
         ki->key_released_ = true;

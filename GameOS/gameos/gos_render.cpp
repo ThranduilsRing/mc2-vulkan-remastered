@@ -659,7 +659,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // canvas box, mouse normalize, camera aspect) re-derives from
         // Environment.drawableWidth/Height each frame, so a live resize just
         // works once the SIZE_CHANGED handler refreshes those values.
-        Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+        SDL_WindowFlags winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
         {
             // ISSUE-49 residual: also honor the engine's windowed boot state
             // (windowed_hint = Environment.fullScreen == 0, set from
@@ -680,7 +680,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // under one name, shared with the cursor-capture policy so activation
         // and capture cannot disagree about whether a run is unattended.
         if (gos_UnattendedRunRequested()) {
-            SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
+            SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
         }
 
         // NOFOCUS-HARDEN-1: geometry correct AT CREATION, not repaired after.
