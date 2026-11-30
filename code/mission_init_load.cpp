@@ -1052,8 +1052,10 @@ void Mission::initFinalizeGeometry() {
 	{ ZoneScopedN("Mission::init prewarmStaticPropLightBakes"); MC2_LOAD_SCOPE("Mission::init prewarmStaticPropLightBakes");
 	  eye->primeActiveLightsForPrewarm();
 	  prewarmStaticPropLightBakes(*ObjectManager, eye); }
+	graphics::pump_loading_events();
 	{ ZoneScopedN("Mission::init buildStaticShadowCasterSet"); MC2_LOAD_SCOPE("Mission::init buildStaticShadowCasterSet");
 	  ObjectManager->buildStaticShadowCasterSet(); }
+	graphics::pump_loading_events();
 	mission_phase_mark("gpu_finalize_ready"); // LOAD-PHASE-FACTS-1: geometry finalize + indirect-buffer build + light-bake prewarm done
 
 	// Vegetation card system — notify adapter that terrain + move map are ready.
@@ -1061,6 +1063,7 @@ void Mission::initFinalizeGeometry() {
 	// both completed above). No-op when MC2_VEGETATION_CARDS is unset.
 	const auto vegetationStart = std::chrono::steady_clock::now();
 	{ MC2_LOAD_SCOPE("finalize.vegetation"); GameAdapters::Vegetation::missionLoaded(land, GameMap); }
+	graphics::pump_loading_events();
 	if (mc2_diag::tagRequested("LOAD_TIMING"))
 		mc2::fmt::print_out("[LOAD_TIMING] load=Vegetation::missionLoaded elapsed_ms={:.3f}\n",
 			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - vegetationStart).count());
@@ -1071,18 +1074,23 @@ void Mission::initFinalizeGeometry() {
     // Bake reference = the state at load (Camera::bakeReferenceLighting): the forest bake and the shadow bake read the load-time sun.
     { const glm::vec3 sun = eye->sunDirection(); gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
       MC2_LOAD_SCOPE("finalize.forestOcclusion"); GpuStaticPropRegistry::bakeForestOcclusion(sun.x, sun.y, sun.z); } // forest light bake needs the sun
+	graphics::pump_loading_events();
     // Effect specifications register their images before actors spawn. Admit
     // those images now, including effects first seen later along the camera path.
     { ZoneScopedN("TextureSource.PrewarmEffectTextures"); MC2_LOAD_SCOPE("TextureSource.PrewarmEffectTextures");
       if (auto* pool = MidLevelRenderer::MLRTexturePool::Instance) pool->ForceLoadImages(); }
+	graphics::pump_loading_events();
 
 	if (missionCamera) missionCamera->prepareCompass();
 	gos_SetHudScaleActive(true);
 	gos_SetHudCanvasActive(true);
 	if (missionInterface) missionInterface->getControlGui()->prepareHudFrame();
 	{ MC2_LOAD_SCOPE("finalize.prewarmCpuTextures"); mc2::textures::prewarmCpuTextures(); }
+	graphics::pump_loading_events();
 	{ MC2_LOAD_SCOPE("finalize.prewarmFirstFrame"); prewarmMoverGpuTextures(*ObjectManager); prewarmHudSheets(); }
+	graphics::pump_loading_events();
     { MC2_LOAD_SCOPE("finalize.prewarmPipelines"); mc2PrewarmMissionPipelines(); }
+	graphics::pump_loading_events();
 	mission_phase_mark("render_prewarm_ready");
 }
 

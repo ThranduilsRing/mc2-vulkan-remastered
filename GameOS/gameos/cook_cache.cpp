@@ -7,6 +7,8 @@
 #include <chrono>
 #include <cstdio>
 #include <functional>
+#include <map>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -19,6 +21,16 @@
 #endif
 
 namespace mc2cache {
+
+namespace {
+// Per (dir, kind): entries known after the last directory scan. A map load writes hundreds of entries; rescanning the
+// directory per write made that O(n^2). The scan runs on the first write and again only once the count passes maxFiles.
+std::mutex g_sweepMutex;
+std::map<std::string, size_t> g_knownEntries;
+std::atomic<uint32_t> g_sweepCount{0};
+}  // namespace
+
+uint32_t sweepCountForTest() { return g_sweepCount.load(); }
 
 std::filesystem::path entryPath(std::string_view dir, const CacheKind& kind, uint64_t key) {
     char hex[20];
@@ -77,6 +89,15 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
 #endif
     if (ec) { fs::remove(tmp, ec); return false; }
     // Bound disk use per kind: keep the newest maxFiles entries, sweep this kind's stale temp files.
+    const std::string tracker = std::string(dir) + '|' + std::string(kind.prefix);
+    {
+        std::lock_guard lock(g_sweepMutex);
+        if (const auto it = g_knownEntries.find(tracker); it != g_knownEntries.end()) {
+            auto& [name, known] = *it;
+            if (++known <= kind.maxFiles) return true;
+        }
+    }
+    g_sweepCount.fetch_add(1);
     std::vector<std::pair<fs::file_time_type, fs::path>> entries;
     for (const auto& e : fs::directory_iterator(dirPath, ec)) {
         if (e.path().filename().string().rfind(std::string(kind.prefix), 0) != 0) continue;
@@ -99,6 +120,10 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
         });
         for (size_t i = kind.maxFiles; i < entries.size(); ++i)
             if (const auto& victim = std::get<1>(entries[i]); victim != path) fs::remove(victim, ec);
+    }
+    {
+        std::lock_guard lock(g_sweepMutex);
+        g_knownEntries[tracker] = std::min(entries.size(), kind.maxFiles);
     }
     return true;
 }

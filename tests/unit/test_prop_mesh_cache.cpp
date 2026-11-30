@@ -120,14 +120,22 @@ TEST_CASE("user cache sweep removes unknown families and bounds the total, only 
     fs::remove_all(root);
 }
 
-TEST_CASE("prop mesh key changes with the build key") {
+TEST_CASE("prop mesh key is content-only and a write burst scans the directory once") {
     struct V { struct { float x, y, z; } position, normal; uint32_t aRGBLight; };
     struct T { uint32_t Vertices[3]; uint32_t localTextureHandle; struct { float u0, v0, u1, v1, u2, v2; } uvdata; };
-    const std::vector<V> v(3);
+    std::vector<V> v(3);
     const std::vector<T> t(1);
-    const auto before = mc2_prop::cache::key<V, T>(v, t, false, false);
-    mc2_prop::cache::setBuildKey(0x1234);
-    CHECK(mc2_prop::cache::key<V, T>(v, t, false, false) != before);
-    mc2_prop::cache::setBuildKey(0);
-    CHECK(mc2_prop::cache::key<V, T>(v, t, false, false) == before);
+    // No build id is mixed in: the same content keys the same across deploys. A content change still changes it.
+    CHECK(mc2_prop::cache::key<V, T>(v, t, false, false) == mc2_prop::cache::key<V, T>(v, t, false, false));
+    v[0].position.x = 1.f;
+    CHECK(mc2_prop::cache::key<V, T>(v, t, false, false) != mc2_prop::cache::key<V, T>(std::vector<V>(3), t, false, false));
+
+    namespace fs = std::filesystem;
+    const auto dir = (fs::temp_directory_path() / "mc2-prop-burst").string();
+    fs::remove_all(dir);
+    const std::vector<uint8_t> bytes{1, 2, 3};
+    const auto before = mc2cache::sweepCountForTest();
+    for (uint64_t k = 1; k <= 50; ++k) REQUIRE(mc2cache::writeEntry(dir, mc2_prop::cache::kKind, k, bytes));
+    CHECK(mc2cache::sweepCountForTest() - before == 1);
+    fs::remove_all(dir);
 }

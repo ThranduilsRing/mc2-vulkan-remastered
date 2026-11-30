@@ -1,4 +1,5 @@
 // Cooked BC4 shadow products: key, encoding, transfer and cache persistence.
+#include "gos_render.h"   // graphics::pump_loading_events
 #include "vulkan_shadow_bake_internal.h"
 #include <array>
 #include "vulkan_color_prop_island.h"
@@ -18,6 +19,7 @@ std::optional<uint64_t> ShadowBake::geometryHash(const ShadowBakeInputs& in) {
     uint64_t vbBytes = 0, ibBytes = 0;
     if (in.vbo == VK_NULL_HANDLE || !mc2_static_prop_geometry_cpu(&vb, &vbBytes, &ib, &ibBytes) || !vb || !ib) return std::nullopt;
     uint64_t g = mc2shadow::hashWords(vb, static_cast<size_t>(vbBytes));
+    ::graphics::pump_loading_events();
     g = mc2shadow::hashWords(ib, static_cast<size_t>(ibBytes), g);
     g = mc2shadow::fnv1a(in.packets.data(), in.packets.size_bytes(), g);
     geomHash_ = mc2shadow::fnv1a(in.typeFirstPacket.data(), in.typeFirstPacket.size_bytes(), g);
