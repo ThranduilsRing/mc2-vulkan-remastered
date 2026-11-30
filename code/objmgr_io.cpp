@@ -415,7 +415,7 @@ void GameObjectManager::registerStaticPropsForMissionLoad() {
 	ZoneScopedN("GameObjectManager::registerStaticPropsForMissionLoad"); MC2_LOAD_SCOPE("GameObjectManager::registerStaticPropsForMissionLoad");
 	if (!GpuStaticPropRegistry::isMissionLoadRegEnabled()) return;
 	const bool laps = mc2_diag::tagRequested("LOAD_LAPS");
-	const auto lapStart = laps ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+	const auto lapStart = std::chrono::steady_clock::now();   // also feeds the default LOAD_TRACE event
 	auto arrayStart = lapStart;
 	double arrayMs[4]{};
 
@@ -470,6 +470,12 @@ void GameObjectManager::registerStaticPropsForMissionLoad() {
 	{ ZoneScopedN("StaticPropRegistration gates"); MC2_LOAD_SCOPE("StaticPropRegistration gates");
 	for (long i = 0; i < numGates; ++i)
 		registerOne(gates[i]);
+	}
+	if (mc2_diag::tagEnabled("LOAD_TRACE")) {
+		char json[200];
+		mc2::fmt::to_buf(json, "{{\"stage\":\"static_prop_registration\",\"total_ms\":{:.3f}}}",
+			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - lapStart).count());
+		mc2_diag::writeEvent("LOAD_TRACE", 1, 0, json);
 	}
 	if (mc2_diag::tagRequested("LOAD_LAPS")) {
 		arrayMs[3] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - arrayStart).count();
@@ -555,6 +561,7 @@ void prewarmStaticPropLightBakes(GameObjectManager& objects, Camera* cam)
 			mc2::fmt::print_err("STATIC_REG_PREWARM_TRACE: obj={:016X} recipeIdx={:d}\n",
 				mc2::fmt::as_ptr(static_cast<void*>(obj)), mc2::fmt::as_i32(app->getStaticRecipeIndex()));
 		}
+		graphics::pump_loading_events();   // one bake per object; the meter must not freeze across a few thousand
 		if (app->prewarmStaticLightBake(cam)) {
 			++baked;
 		} else {

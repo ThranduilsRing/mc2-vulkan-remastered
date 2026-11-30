@@ -57,6 +57,7 @@
 #include "terrain_overlay_tiles.h"
 #include <chrono>
 #include "../GameOS/gameos/load_scope.h"
+#include "../GameOS/gameos/gos_render.h"
 
 // Terrain texture state is singleton, like nextAvailable and TERRAIN_TXM_SIZE.
 static mc2::TerrainCacheKey txmSources;
@@ -72,6 +73,7 @@ static bool txmInputsVerified = false;
 static void hashTxmInput(mc2::czstring name, bool verify = false)
 {
 	MC2_LOAD_SCOPE("txm.hashInput");
+	graphics::pump_loading_events();   // a cold digest of every input pumped nothing: the meter froze
 	if (!verify) txmInputNames.emplace_back(name);
 	const uint64_t digest = mc2::vfs::contentDigest(name, verify);
 	std::array<uint8_t, 8> bytes;
@@ -1435,6 +1437,7 @@ static bool txmCacheIsOtherEdge (const std::vector<unsigned char>& bytes, long w
 long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 {
 	MC2_LOAD_SCOPE("txm.createTransition");
+	graphics::pump_loading_events();   // one composite cook per call; the throttle keeps this cheap
 	long result = -1;
 	long txmResult = 0;
 
