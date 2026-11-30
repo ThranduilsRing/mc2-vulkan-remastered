@@ -3595,7 +3595,7 @@ def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True)
 
 
 def dll_source_dirs(src_root):
-    """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2, zlib1), the ffmpeg
+    """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2), the ffmpeg
     bin dir, and the Visual Studio redist CRT (msvcp140*, vcruntime140*). No other worktree is consulted."""
     dirs = [os.path.join(src_root, "3rdparty", "lib", "x64"),
             os.path.join(src_root, "3rdparty", "ffmpeg-lgpl-win64", "bin"),
