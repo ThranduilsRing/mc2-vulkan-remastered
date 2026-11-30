@@ -14,7 +14,7 @@ INPUT_CASES = (
     "key-edge-repeat", "flush-held", "key-held", "key-release", "key-free",
     "key-tie", "key-shift", "key-return", "key-escape", "focus-loss",
     "focus-regain", "mouse-absolute-relative", "mouse-last-motion",
-    "mouse-wheel", "mouse-frame-reset", "mouse-down", "mouse-held",
+    "mouse-wheel", "mouse-frame-reset", "mouse-focus-quarantine", "mouse-down", "mouse-held",
     "mouse-capture", "mouse-capture-held", "mouse-capture-rearm", "mouse-up",
 )
 # These require separate observations beyond the state-polling probe. Keeping

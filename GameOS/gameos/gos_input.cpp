@@ -550,6 +550,11 @@ void runSDLAcceptance() {
     check("mouse-frame-reset", g_mouse_info.wheel_vert_ == 0 && g_mouse_info.rel_x_ == 0);
     g_script.btn[0] = true; g_script.btn[1] = false;
     updateMouseState();
+    check("mouse-focus-quarantine", g_mouse_info.button_state_[0] == KS_FREE);
+    g_script.btn[0] = false;
+    updateMouseState();
+    g_script.btn[0] = true;
+    updateMouseState();
     check("mouse-down", g_mouse_info.button_state_[0] == KS_PRESSED);
     updateMouseState();
     check("mouse-held", g_mouse_info.button_state_[0] == KS_HELD);
