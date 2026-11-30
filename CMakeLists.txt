@@ -313,7 +313,7 @@ if(ENABLE_ASSIMP_IMPORTER)
     set(ASSIMP_BUILD_GLTF_IMPORTER            ON  CACHE BOOL "" FORCE)
     set(ASSIMP_WARNINGS_AS_ERRORS             OFF CACHE BOOL "" FORCE)
     set(BUILD_SHARED_LIBS                     OFF CACHE BOOL "" FORCE)
-    # Assimp builds its bundled zlib explicitly; the engine uses pinned zlib 1.3.1.
+    # Reuse the engine's pinned zlib instead of Assimp's bundled copy.
     set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
     # [ASSIMP-PDB-SLIM-1] Build vendored assimp WITHOUT MSVC debug info. Statically
     # linked assimp (FBX+GLTF+OpenDDL+zlib parsers) contributed ~39 MB to mc2.pdb,

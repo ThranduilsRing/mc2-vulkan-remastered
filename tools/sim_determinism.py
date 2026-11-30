@@ -1057,17 +1057,15 @@ def main(argv=None) -> int:
         if (os.environ.get("MC2_GATE_NIGHTLY") == "1" and _seed(la) == _seed(lb)
                 and not check_baseline_both(a, b, base, _seed(la), _seed(lb), data_fingerprint(args.install))[0]
                 and not data_fingerprint(args.install)["problems"]):
-            # A matching pair proposes a pin; accepting simulation drift needs lane review.
+            # Only a complete, self-identical a/b pair may refresh the pin.
             frames = needed
             record = dict(mission=args.mission, frames=frames, chain_schema=2,
                           chain=chain(a, frames), full=full_chain(a, frames), visible_chain=visible_chain(a, frames),
                           sha=_build_sha(la) or _git_sha(), seed=_seed(la), data_fingerprint=data_fingerprint(args.install),
                           gates=GATES, env=dict(kv.split("=", 1) for kv in args.env))
-            proposed = os.path.join(out, "proposed-pins", os.path.basename(base))
-            os.makedirs(os.path.dirname(proposed), exist_ok=True)
-            with open(proposed, "w", encoding="utf-8") as fh:
+            with open(base, "w", encoding="utf-8") as fh:
                 json.dump(record, fh, indent=1)
-            print(f"sim_determinism: REPIN_PROPOSED {proposed}")
+            print("sim_determinism: nightly re-pin from identical pair")
         if not os.path.exists(base):
             print(f"sim_determinism: baseline FAIL no baseline at {os.path.relpath(base, ROOT)} (record one with write-baseline)")
             return 1

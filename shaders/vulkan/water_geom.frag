@@ -26,7 +26,7 @@ layout(early_fragment_tests) in;
 layout(constant_id = 11) const int kReflectionCoverage = 0;
 layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
-// Low compiles out shoreline detail; reflection quality remains the player's choice.
+// Low compiles out shoreline detail and geometry reflections; other presets retain the full shader.
 layout(constant_id = 15) const int kLowWater = 0;
 // Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
 // Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
@@ -995,10 +995,10 @@ void main(void)
         reflectCol = skyReflCol;   // default reflection = sky (fallback/base)
         //PORT-END:waterReflSetup
         vec4 geometry=vec4(0);
-        if (debugMode != 1 && F.DEEP_COLOR.w < -0.5) {
+        if (kLowWater == 0 && debugMode != 1 && F.DEEP_COLOR.w < -0.5) {
             geometry = bakedReflection(WorldPos, rdir);
             geometry.rgb *= vec3(F.bake.zw, F.SHALLOW_COLOR.w);
-        } else if (F.DEEP_COLOR.w > 0.5) {
+        } else if (kLowWater == 0 && F.DEEP_COLOR.w > 0.5) {
             vec2 reflectionUV=gl_FragCoord.xy/u_waterScreenSize + reactive.xy*0.015;
             if (all(greaterThan(reflectionUV,vec2(0))) && all(lessThan(reflectionUV,vec2(1)))) {
                 vec2 extent=ceil(u_waterScreenSize/F.DEEP_COLOR.w)/u_waterScreenSize;

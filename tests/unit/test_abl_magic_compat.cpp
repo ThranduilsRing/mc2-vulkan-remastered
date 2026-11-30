@@ -151,9 +151,9 @@ std::string compile(Fixture& fixture, const std::string& name, bool library) {
 
 TEST_CASE("ABLCompile/source line beyond the legacy 2048 byte limit compiles") {
 	Sources sources;
-	// Split the identifier at the old boundary: neither half is a valid assignment.
+	// Keep the assignment past the old boundary so truncation cannot pass silently.
 	sources["longline.abl"] = "module longline;\nvar\nstatic integer result;\ncode\n"
-		+ std::string(2045, ' ') + "result = 1;\nendmodule.\n";
+		+ std::string(4096, ' ') + "result = 1;\nendmodule.\n";
 	Fixture fixture(sources);
 	CHECK(compile(fixture, "longline.abl", false).empty());
 }

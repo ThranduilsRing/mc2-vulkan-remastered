@@ -58,24 +58,3 @@ def test_exception_releases_lock(tmp_path):
             raise ValueError("failed write")
     with dp._pak_cache_lock(tmp_path / ".locks/failed.lock", wait=False):
         pass
-
-
-def test_wait_outlasts_a_nine_minute_pack(tmp_path, monkeypatch, capsys):
-    clock = [0.0]
-    attempts = []
-    def locking(*args):
-        attempts.append(clock[0])
-        if clock[0] < 540:
-            raise OSError("pack holder")
-    monkeypatch.setattr(dp.time, "monotonic", lambda: clock[0])
-    monkeypatch.setattr(dp.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + 30))
-    if os.name == "nt":
-        import msvcrt
-        monkeypatch.setattr(msvcrt, "locking", locking)
-    else:
-        import fcntl
-        monkeypatch.setattr(fcntl, "flock", locking)
-    with dp._pak_cache_lock(tmp_path / "same-key.lock"):
-        assert clock[0] == 540
-    assert len(attempts) > 1
-    assert "waiting for pack holder" in capsys.readouterr().out

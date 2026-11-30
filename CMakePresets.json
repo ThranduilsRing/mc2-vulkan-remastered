@@ -23,7 +23,9 @@
         "GLEW_INCLUDE_DIR": "${sourceDir}/3rdparty/include",
         "GLEW_LIBRARY": "${sourceDir}/3rdparty/lib/x64/glew32.lib",
         "GLEW_SHARED_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32.lib",
-        "GLEW_STATIC_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32s.lib"
+        "GLEW_STATIC_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32s.lib",
+        "ZLIB_INCLUDE_DIR": "${sourceDir}/3rdparty/include",
+        "ZLIB_LIBRARY": "${sourceDir}/3rdparty/lib/x64/zlib.lib"
       }
     },
     {
