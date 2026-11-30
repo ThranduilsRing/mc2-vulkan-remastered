@@ -522,7 +522,7 @@ def test_remote_nightly_builds_nifty_and_runs_contracts_plus_tier(tmp_path, monk
     monkeypatch.setattr(laptop_gate.subprocess, "run", git)
     monkeypatch.setattr(laptop_gate, "run", lambda cmd, log, **kw: (runs.append(cmd) or (0, 0)))
     laptop_gate._r_run("nightly-2026-11-12", ["--weekly" if weekly else "--nightly", "--base", "b" * 40])
-    assert any("claude/nifty-mendeleev" in cmd for cmd in git_calls)
+    assert any("claude/play-1113" in cmd for cmd in git_calls)
     cmd = runs[-1]
     import merge_gate
     args = merge_gate.build_parser().parse_args(cmd[2:])
@@ -555,7 +555,7 @@ def test_scheduled_cli_uses_dated_evidence_instead_of_window(monkeypatch, tmp_pa
     monkeypatch.setattr(laptop_gate, "detach_self", lambda a: got.update(window=a.window, args=a.gate_args) or 0)
     assert laptop_gate.main() == 0
     assert got["window"].startswith("nightly-")
-    assert laptop_gate.gate_branch(got["window"]) == "claude/nifty-mendeleev"
+    assert laptop_gate.gate_branch(got["window"]) == "claude/play-1113"
     assert any(a in got["args"] for a in ("--nightly", "--weekly"))
 
 

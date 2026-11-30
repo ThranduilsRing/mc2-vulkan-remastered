@@ -77,7 +77,7 @@ def stage_tier(name):
         return 1
     if name in NON_BLOCKING_STAGES or name == "editor":
         return 1
-    if name in ("mods", "video-decode"):
+    if name in ("mods", "video-decode", "mission-load-all"):
         return 2
     if name in ("tier1-full", "quiet", *("saveload-" + m for m in WEEKLY_SAVE_MAPS)):
         return 2   # p29 cuts 4 and 6: five-map breadth, the extra save maps and the quiet smoke are weekly
@@ -2556,7 +2556,8 @@ def main(argv=None):
                             if n in promoted else "--declared-view" if n in ("capture-after", "compare-captures") and not args.nightly
                             else "scheduled tier")) for n, c, e in steps]
     if args.nightly or args.weekly:
-        steps = [(n, c, dict(e, MC2_GATE_NIGHTLY="1")) for n, c, e in steps]
+        steps = [(n, [a for a in c if a != "--single"] if n.startswith("determinism-") else c,
+                  dict(e, MC2_GATE_NIGHTLY="1")) for n, c, e in steps]
     if args.before_dir and any(n == "capture-before-classic" for n, _, _ in steps):
         # Reusing pre-fix evidence must not launch that unsafe executable for the classic arm.
         classic_before = args.before_dir.with_name(args.before_dir.name + "-classic")
