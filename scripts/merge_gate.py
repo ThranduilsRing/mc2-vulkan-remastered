@@ -1282,7 +1282,9 @@ def stage_published(install, published=PUBLISHED, swap_payload=True):
     # capture-after reads the sidecars, a real pixel difference (W100: MAD 0.40 / 0.14 with an identical rendering path).
     from deploy_payload import ensure_engine_normal_cooks
     ensure_engine_normal_cooks(str(install))
-    absent = [n for n in [f"mat{i}_normal.ktx2" for i in range(6)] + ["engine_normals.cookver"] if not (textures / n).is_file()]
+    # A packed install carries the sidecars and their TGAs in the pack: a layer with no loose TGA has nothing to cook from.
+    absent = [n for n in [f"mat{i}_normal.ktx2" for i in range(6)] + ["engine_normals.cookver"]
+              if not (textures / n).is_file() and (n.endswith(".cookver") or (textures / n.replace(".ktx2", ".tga")).is_file())]
     if absent:  # ensure_engine_normal_cooks only logs a WARN on failure; a candidate without them gives a false pixel diff
         raise RuntimeError(f"stage_published: detail-normal cook left {', '.join(absent)} missing in {textures}")
 
