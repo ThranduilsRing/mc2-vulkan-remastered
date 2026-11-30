@@ -254,6 +254,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 
 	if ( pComponent->getType() == COMPONENT_FORM_BULK )
 	{
+		if (chassis->omniMech) return NO_MORE_ARMOR;
 		int pts = static_cast<int>(pComponent->getDamage());
 		if ( getArmor() + ( pts > 0 ? pts : 32 ) > getMaxArmor() )
 			return NO_MORE_ARMOR;
@@ -382,6 +383,8 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 	if ( !found )
 		return std::unexpected(-1);
 	const auto* info = &found->get();
+	if (chassis->omniMech && info->component && info->component->getType() == COMPONENT_FORM_BULK)
+		return std::unexpected(NO_MORE_ARMOR);
 
 	if ( info->component && info->component->getType() == COMPONENT_FORM_HEATSINK )
 	{
@@ -400,7 +403,8 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 
 	componentCount --;
 	if (hasExplicitArmor()) layoutState.armor = armorAllocation();
-	layoutState.version = 1;
+	// Retain physical placements after editing a version-2 (including classic-view) loadout.
+	layoutState.version = std::max(layoutState.version, 1);
 	layoutState.edited = true;
 
 	return {};
@@ -413,6 +417,9 @@ int		LogisticsVariant::addComponent( LogisticsComponent* pComponent, long& xCoor
 
 	if ( retVal == 0 )
 	{
+		// Materialise old-save locations before the add promotes the record to v2.
+		if (!chassis->getPackage() && layoutState.version < 2 && !restoreLocationRecord(locationRecord()))
+			return ADD_COMPONENT_FAILED;
 		const auto location = chassis->getPackage() ? std::optional<int>{} : stockWeaponLocation(pComponent);
 		if ( addComponent( pComponent->getID(), xCoord, yCoord ) )
 		{
