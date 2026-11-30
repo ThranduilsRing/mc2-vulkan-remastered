@@ -52,6 +52,13 @@ layout(set = TERRAIN_RESOURCE_SET, binding = 19) uniform sampler2D u_localShadow
 #define TLP_CEMENT_WORD(i) uC.cementWordsF[i]
 #define TLP_POOL_BUDGET uT._lightPad0   // per-cell pool light cap, 0 = unlimited
 #include "../../include/terrain_light_pool.hglsl"
+// Night ground uses a prelit receiver scale; the weather-dimmed camera ambient
+// makes unbaked cement much darker than the neighbouring burnin. Share the ground
+// receiver scale at night, retaining the existing flat light exactly by day.
+vec3 cementReceiverLight() {
+    return mix(vec3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB),
+               uEnv.sceneLight.x * uEnv.sceneLight.yzw, moverFrame.light.x);
+}
 #ifndef TERRAIN_OBJECT_RECEIVER
 #include "ground_shadow.glsl"
 #endif
