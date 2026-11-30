@@ -113,6 +113,10 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		}
 	} loadReport;
 	EditorDataTrace("EditorData::initTerrainFromPCV: enter fileName=%s", fileName ? fileName : "<null>");
+	// A mission opened from the picker saves to its loose override, never back into the pack it came from.
+	extern std::string g_editorSaveTarget;
+	std::string saveTarget;
+	saveTarget.swap(g_editorSaveTarget);
 	if (!fileName || !fileName[0]) return false;
 	EditorFit::MissionTextReader file;
 	const auto previousMissionName = instance->MissionName();
@@ -669,7 +673,13 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	BYTE* pMemory = (BYTE*)malloc(ramSize * 4 );
 	tacMapBmp = (DWORD*)((BYTE*)pMemory);
 	
-	setMapName( lowerFileName );
+	if (saveTarget.empty())
+		setMapName( lowerFileName );
+	else
+	{
+		_strlwr(saveTarget.data());
+		setMapName( saveTarget.c_str() );
+	}
 
 	EditorDataWarmTerrain("initTerrainFromPCV");
 

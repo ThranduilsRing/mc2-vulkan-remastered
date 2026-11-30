@@ -18,6 +18,7 @@
 #include <mutex>
 #include <chrono>
 #include "../GameOS/gameos/gos_crashbundle.h"
+#include "MissionPicker.h"
 #include "Gates/gate_name.h"
 #include "Gates/gate_cold.h"  // gate reads below, and markMainEntered / invalidateAll / dumpConfig: EditRel has no gameosmain
 
@@ -32,6 +33,10 @@
 // g_cliFrameCounter via extern declarations to drive the WM_CLOSE post.
 // ---------------------------------------------------------------------------
 std::string g_cliMissionPath;
+// -pick=<name>[@mod]: open that mission through the mission picker's catalogue (packs, loose, mods) instead of a file path.
+// -pick-ui=<name>[@mod]: only preselect it when the picker dialog opens.
+std::string g_cliPickMission;
+std::string g_cliPickUi;
 long        g_cliFramesLimit     = 0;     // 0 = no auto-close
 bool        g_cliExitOnLoadFail  = false;
 long        g_cliFrameCounter    = 0;     // bumped by EditorCamera::render
@@ -303,6 +308,15 @@ static void s_cli_parse(const char* cmd)
 		if (s_cli_flag_match(tok, "-mission", "--mission"))
 		{
 			if (i + 1 < argv.size()) { g_cliMissionPath = argv[++i]; }
+		}
+		else if (s_cli_starts_with(tok, "-pick=", &rest))
+		{
+			g_cliPickMission = rest;
+			g_cliMissionPath = "(pick)";   // keeps the start dialog away; OnIdle resolves the pick once the file system is mounted
+		}
+		else if (s_cli_starts_with(tok, "-pick-ui=", &rest))
+		{
+			g_cliPickUi = rest;
 		}
 		else if (s_cli_starts_with(tok, "-mission=", &rest) ||
 		         s_cli_starts_with(tok, "--mission=", &rest))
@@ -1074,6 +1088,17 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		else
 		{
 			EarlyTrace("OnIdle: S-CLI auto-load: enter");
+			if (!g_cliPickMission.empty())
+			{
+				mc2::missions::Mission picked;
+				g_cliMissionPath = "data/missions/__pick_not_found__.pak";
+				if (MissionPicker::Find(MissionPicker::Scan(), g_cliPickMission, picked))
+				{
+					MissionPicker::Apply(picked);
+					g_cliMissionPath = g_editorPreselectMission;
+					g_editorPreselectMission.clear();
+				}
+			}
 			ok = EditorData::initTerrainFromPCV(g_cliMissionPath.c_str());
 			EarlyTrace(ok ? "OnIdle: S-CLI auto-load: OK" : "OnIdle: S-CLI auto-load: FAILED");
 		}
@@ -1114,6 +1139,8 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 			// MOVE rebuild + tac-map packet) that stalls headless on large maps. The
 			// .pak still carries the terrain + object packets, so it reloads fine in
 			// the editor (the load-back phase of the smoke).
+			// An empty path (-smoke-save=) saves where the editor itself would: the loaded mission's own save target.
+			if (g_cliSmokeSavePath.empty() && EditorData::getMapName()) g_cliSmokeSavePath = EditorData::getMapName();
 			bool saved = EditorData::instance->save((char*)g_cliSmokeSavePath.c_str(), true);
 			g_cliSmokeSaveOk = saved ? 1 : 0;
 			fprintf(stderr, "[EDITOR_CLI v1] event=save ok=%d path=\"%s\"\n",

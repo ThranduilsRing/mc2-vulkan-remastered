@@ -2,6 +2,7 @@
 // Editor: the Editor object (init, destroy, resave-all, render, update), the message map, the New menu and mission open/save prompts.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
+#include "MissionPicker.h"
 #include "MapGeneratorDialog.h"
 #include "EditorRenderTimer.h"
 
@@ -195,7 +196,7 @@ void Editor::init( char* loader )
 						if (EditorInterface::instance()) EditorInterface::instance()->SetBusyMode();
 						bOK = EditorData::initTerrainFromPCV( preset.c_str() );
 						if (EditorInterface::instance()) EditorInterface::instance()->UnsetBusyMode();
-						if ( bOK )
+						if ( bOK && GetFileAttributesA( preset.c_str() ) != INVALID_FILE_ATTRIBUTES )
 							EditorRecent::Push( preset.c_str() );
 						else
 							resolved = false;   // re-show the startup dialog on failure
@@ -294,10 +295,9 @@ void Editor::destroy (void)
 	EditorShutdownTrace("[EDITOR_SHUTDOWN] phase=Editor_destroy_enter");
 	MapGeneratorDialog::Close();
 
-	if (EditorInterface::instance())
-	{
-		EditorInterface::instance()->terminate();
-	}
+	// The data goes first: terminate() deletes the active brush, and SelectionBrush::~SelectionBrush calls land->unselectAll().
+	// A land that outlives its MapData (no mission open, or a failed load) made that a read of null at close.
+	// clear() destroys and nulls land, so the brush then finds nothing to unselect.
 
 	/*
 	EditorData::clear()
@@ -308,6 +308,11 @@ void Editor::destroy (void)
 	*/
 	EditorData::clear();
 	EditorShutdownTrace("[EDITOR_SHUTDOWN] phase=Editor_destroy_data_cleared");
+
+	if (EditorInterface::instance())
+	{
+		EditorInterface::instance()->terminate();
+	}
 
 	if ( eye )
 		delete eye;
@@ -1273,6 +1278,24 @@ int EditorInterface::FileOpen()
 	if (IDCANCEL == res) {
 		return false;
 	}
+
+	// The picker lists every mission the game can load; "Browse files" keeps the free browser.
+	extern std::string g_cliPickUi;
+	const int picked = MissionPicker::Run( this, g_cliPickUi.c_str() );
+	if ( IDOK == picked )
+	{
+		SetBusyMode();
+		std::string key;
+		key.swap( g_editorPreselectMission );
+		EditorData::initTerrainFromPCV( key.c_str() );
+		tacMap.UpdateMap();
+		syncScrollBars();
+		PlaySound("SystemDefault",nullptr,SND_ASYNC);
+		UnsetBusyMode();
+		return true;
+	}
+	if ( IDC_MP_BROWSE != picked )
+		return true;
 
 	const char* project = EditorModProject::SaveDirOverride();
 	const std::string folder = project ? project : EditorInstallPath("data/missions");

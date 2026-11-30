@@ -573,11 +573,8 @@ BEGIN
     PUSHBUTTON      "&Map Generator",ID_MAPGENERATOR,211,58,181,26
     PUSHBUTTON      "&Edit Mission...",ID_LOAD_MISSION,18,96,181,26
     LTEXT           "Browse local mission maps (.pak)",IDC_STATIC,211,103,181,14
-    LTEXT           "Stock campaign",IDC_STATIC,18,137,96,12
-    COMBOBOX        IDC_MI_STOCK_COMBO,118,133,81,150,CBS_DROPDOWNLIST | CBS_SORT |
-                    WS_VSCROLL | WS_TABSTOP
-    PUSHBUTTON      "Edit &Stock Campaign Mission",IDC_MI_STOCK_OPEN,211,131,181,26
-    LTEXT           "Creates a new copy in user-missions; stock stays intact.",IDC_MI_STOCK_HINT,18,161,374,16
+    LTEXT           "Every mission in this install: stock, packs, mods.",IDC_MI_STOCK_HINT,18,137,181,24
+    PUSHBUTTON      "Pick &Install Mission...",IDC_MI_STOCK_OPEN,211,131,181,26
     LTEXT           "Mod",IDC_STATIC,18,187,40,12
     COMBOBOX        IDC_MI_MOD_COMBO,62,183,137,120,CBS_DROPDOWNLIST |
                     WS_VSCROLL | WS_TABSTOP
@@ -587,6 +584,19 @@ BEGIN
                     WS_VSCROLL | WS_TABSTOP
     PUSHBUTTON      "Open &Recent",IDC_MI_RECENT_OPEN,211,215,181,26
     PUSHBUTTON      "Cancel",IDCANCEL,310,250,82,22
+END
+
+IDD_MISSION_PICKER DIALOGEX 0, 0, 380, 270
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME
+CAPTION "Open Mission"
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    CONTROL         "",IDC_MP_TREE,"SysTreeView32",0x27 | WS_BORDER | WS_TABSTOP,8,8,364,200
+    LTEXT           "",IDC_MP_INFO,8,212,364,26
+    DEFPUSHBUTTON   "&Open",IDOK,8,244,60,18
+    PUSHBUTTON      "&Revert to shipped",IDC_MP_REVERT,74,244,84,18
+    PUSHBUTTON      "&Browse files...",IDC_MP_BROWSE,164,244,70,18
+    PUSHBUTTON      "Cancel",IDCANCEL,312,244,60,18
 END
 
 IDD_MISSION_SETTINGS DIALOG DISCARDABLE  0, 0, 513, 284

@@ -10,7 +10,7 @@
 #include "newsinglemission.h"
 #include "ModPicker.h"
 #include "EditorRecent.h"
-#include "LauncherMissions.h"
+#include "MissionPicker.h"
 #include <filesystem>
 #include <string>
 
@@ -80,13 +80,6 @@ BOOL NewSingleMission::OnInitDialog()
 		ModifyStyleEx(0, WS_EX_NOACTIVATE);
 		SetWindowPos(nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
 	}
-	CComboBox* stock = (CComboBox*)GetDlgItem(IDC_MI_STOCK_COMBO);
-	stock->ResetContent();
-	for (const auto& name : editor::launcher::campaignMissions(EditorInstallPath("data/missions")))
-		stock->AddString(name.c_str());
-	stock->SetCurSel(0);
-	if (!stock->GetCount())
-		SetDlgItemText(IDC_MI_STOCK_HINT, "No loose stock missions. Add mc2_01.pak + mc2_01.fit to data/missions.");
 
 	// Populate the Mod combo: "None (stock)" + every folder under mods/. Pick the
 	// mod BEFORE loading a mission so its data/* shadows base data/* (mod missions'
@@ -183,24 +176,14 @@ void NewSingleMission::OnModMission()
 
 void NewSingleMission::OnStockMission()
 {
-	CString selected;
-	CComboBox* stock = (CComboBox*)GetDlgItem(IDC_MI_STOCK_COMBO);
-	if (stock->GetCurSel() < 0)
-	{
-		AfxMessageBox("No loose campaign missions in this install. Put matching mc2_01.pak and mc2_01.fit (optionally mc2_01.abl) in data/missions. Packed mission.fst is not used by this entry point.");
-		return;
-	}
-	stock->GetLBText(stock->GetCurSel(), selected);
-	std::error_code error;
-	const auto copy = editor::launcher::copyCampaign(EditorInstallPath(""), (const char*)selected, error);
-	if (error || copy.empty())
-	{
-		AfxMessageBox("Could not create an editable mission copy. Check the loose mission files and user-missions folder permissions.");
-		return;
-	}
-	ModPicker::Activate("");
-	g_editorPreselectMission = copy.string();
-	EndDialog(ID_LOAD_MISSION);
+	// Every mission the game can load (packs, loose files, mods); opening reads through the game's file system.
+	extern std::string g_cliPickUi;
+	g_editorPreselectMission.clear();
+	const int result = MissionPicker::Run(this, g_cliPickUi.c_str());
+	if (result == IDOK)
+		EndDialog(ID_LOAD_MISSION);
+	else if (result == IDC_MP_BROWSE)
+		OnLoadMission();
 }
 
 void NewSingleMission::OnNewmission()
