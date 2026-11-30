@@ -160,7 +160,8 @@ def fill_campaign_object_slots(root, out, refs):
     for name, kind, fid in parse_buildings(str(buildings)):
         if fid < 1188 or (fid < len(slots) and slots[fid][0] != NUL):
             continue
-        definition = find_loose_fit(str(root / "data/objects"), name)
+        definition = (find_loose_fit(str(root / "data/objects"), name)
+                      if (root / "data/objects").is_dir() else None)
         if kind != "MECH" and definition is None:
             continue
         payload = mech_stub(name) if kind == "MECH" else Path(definition).read_bytes()
