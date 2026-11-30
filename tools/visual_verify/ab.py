@@ -1042,8 +1042,8 @@ def _swap_spv_rows(rows, dest, shaders_parent, commit, exe_name, exe_path):
     for row in rows:
         if not row:
             continue
-        if row[0].casefold() == 'mission editor.exe':
-            continue  # This staged game A/B does not prove the source install's editor build.
+        if row[0].casefold() == "mission editor.exe":
+            continue  # A game-only stage must not claim the source install's editor commit.
         if row[0] == exe_name:
             row[1:4] = [hashlib.sha256(exe_path.read_bytes()).hexdigest(), str(exe_path.stat().st_size), commit]
         elif row[0] in spv:
