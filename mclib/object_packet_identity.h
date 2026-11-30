@@ -5,7 +5,7 @@
 // Shared by the game and the editor so both read a packet's chassis identity the same way.
 #include "inifile.h"
 #include "packet.h"
-#include <cstring>
+#include <optional>
 
 namespace mc2::objects {
 
@@ -15,21 +15,23 @@ struct PacketIdentity
 	char appearance[64] = {};   // ObjectType/AppearanceName
 };
 
-inline bool readPacketIdentity(PacketFile& pak, long packet, PacketIdentity& out)
+inline std::optional<PacketIdentity> readPacketIdentity(PacketFile& pak, long packet)
 {
-	out = PacketIdentity{};
 	if (packet < 0 || packet >= pak.getNumPackets() || pak.seekPacket(packet) != NO_ERR)
-		return false;
+		return std::nullopt;
 	const long size = pak.getPacketSize();
 	FitIniFile fit;
 	if (size <= 0 || fit.open(&pak, size) != NO_ERR)
-		return false;
+		return std::nullopt;
+	PacketIdentity out;
 	if (fit.seekBlock("ObjectClass") == NO_ERR)
 		fit.readIdLong("ObjectTypeNum", out.objectTypeNum);
 	if (fit.seekBlock("ObjectType") == NO_ERR)
 		fit.readIdString("AppearanceName", out.appearance, sizeof(out.appearance) - 1);
 	fit.close();
-	return out.objectTypeNum >= 0 && out.appearance[0];
+	if (out.objectTypeNum < 0 || !out.appearance[0])
+		return std::nullopt;
+	return out;
 }
 
 } // namespace mc2::objects
