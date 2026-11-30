@@ -31,4 +31,5 @@ inline Script parse(std::istream& input) {
 }
 void frame();
 bool enabled();
+bool active();
 }

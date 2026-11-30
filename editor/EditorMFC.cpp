@@ -265,6 +265,7 @@ static void EarlyTraceBegin()
 #include "ModPicker.h"
 #include "EditorModProject.h"
 #include "EditorPlaytest.h"   // -playtest end-to-end smoke
+#include "UiScript.h"
 #include "EditorTaskRunner.h" // ShutdownKillRunning() on editor exit
 #include "resource.h"   // ID_FOLIAGE_* for the -smoke-foliage-menu WM_COMMAND drive
 #include "EditorDebugView.h"   // -debug-view= / -debug-hide= capture overrides
@@ -966,7 +967,7 @@ static void s_smoke_thread(std::stop_token stop)
 		DWORD now = mc2::time::ticks32();
 		if (g_cliSmokeWorkDone && loadTick == 0)
 			loadTick = now;
-		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u);
+		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u) && !ui_script::active();
 		bool absBackstop = (now - start) >= 180000u;   // never-loaded safety exit
 		if (loadedDone || absBackstop)
 		{

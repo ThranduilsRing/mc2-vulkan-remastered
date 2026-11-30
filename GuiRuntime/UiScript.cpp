@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <string_view>
+#include <atomic>
 #ifdef PLATFORM_WINDOWS
 #include <SDL.h>
 #include <SDL_syswm.h>
@@ -21,7 +22,8 @@ namespace {
 std::vector<Step> steps;
 size_t index = 0;
 int phase = 0, age = 0;
-bool running = false, found = false;
+std::atomic<bool> running{false};
+bool found = false;
 ImVec2 position;
 std::vector<ImGuiKey> held;
 
@@ -75,6 +77,7 @@ bool enabled() {
     static const bool configured = mc2::gate::isNonEmpty<"MC2_UI_SCRIPT">();
     return configured;
 }
+bool active() { return running.load(); }
 void frame() {
     static bool initialized = false;
     if (!initialized) {
