@@ -160,7 +160,8 @@ def fill_campaign_object_slots(root, out, refs):
     for name, kind, fid in parse_buildings(str(buildings)):
         if fid < 1188 or (fid < len(slots) and slots[fid][0] != NUL):
             continue
-        definition = find_loose_fit(str(root / "data/objects"), name)
+        definition = (find_loose_fit(str(root / "data/objects"), name)
+                      if (root / "data/objects").is_dir() else None)
         if kind != "MECH" and definition is None:
             continue
         payload = mech_stub(name) if kind == "MECH" else Path(definition).read_bytes()
@@ -624,7 +625,8 @@ def import_logistics_art(root, out):
     sys.path.insert(0, str(Path(__file__).resolve().parent / "mco_import"))
     from build_mco_compat import build_mech_names_fit, _MECH_ICON_MAP
     objects = out / "data/objects"
-    build_mech_names_fit(str(objects), str(out / "data/defs/text/en_us"))
+    if objects.is_dir():
+        build_mech_names_fit(str(objects), str(out / "data/defs/text/en_us"))
     art = root / "data/art"
     icons = {p.stem.lower(): p for p in (art / "mechicons").glob("*.[tT][gG][aA]")}
     for path in objects.glob("*.csv"):
