@@ -450,6 +450,7 @@ find_package(Vulkan REQUIRED)
 set_source_files_properties(test_surface_format.cpp PROPERTIES INCLUDE_DIRECTORIES "${Vulkan_INCLUDE_DIR}")
 
 target_include_directories(mc2_tests PRIVATE
+    $<TARGET_PROPERTY:ZLIB::ZLIB,INTERFACE_INCLUDE_DIRECTORIES>
     ${MC2_WORKTREE_ROOT}/3rdparty/imgui
     ${MC2_WORKTREE_ROOT}           # for "RenderCore/RenderPassContract.h" style includes
     ${MC2_WORKTREE_ROOT}/mclib
@@ -459,7 +460,7 @@ target_include_directories(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/RenderWorld
     ${MC2_WORKTREE_ROOT}/RenderCore
     ${MC2_WORKTREE_ROOT}/code     # UNIT-PROFILE-SEAM-1: capability.h / unitprofile.h
-    ${MC2_WORKTREE_ROOT}/3rdparty/include  # MINIMAL-VIABLE-HARNESS-1: zlib.h (ffile/packet)
+    ${MC2_WORKTREE_ROOT}/3rdparty/include
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
