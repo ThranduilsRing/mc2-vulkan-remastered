@@ -48,7 +48,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/tests/test_launcher_save_dir.py` | 59 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_launcher_save_dir.py` | 76 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_nofocus_env.py` | 47 | `nofocus.spawn` | offscreen |
-| `scripts/tests/test_nofocus_env.py` | 78 | `nofocus.spawn` | offscreen |
+| `scripts/tests/test_nofocus_env.py` | 86 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 67 | `nofocus.run` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 179 | `nofocus.run` | offscreen |
 | `scripts/tests/test_shadow_bake_init.py` | 343 | `nofocus.run` | offscreen |
