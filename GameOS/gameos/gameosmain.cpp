@@ -1095,6 +1095,7 @@ int main(int argc, char** argv)
     startup_phase("native_device_ready");
     if (headless) gos_CreateRendererHeadless(w, h); else gos_CreateRenderer(win, w, h);
     startup_phase("renderer_created");
+    EditorInspector::loadSceneDebugViewOnce();   // the saved scene debug view applies from the first frame, dev ImGui or not
 #ifdef MC2_IMGUI
     if (!headless) {
     GuiRuntime::Init();

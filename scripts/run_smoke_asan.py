@@ -42,9 +42,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from smoke_lib import child_registry, nofocus  # noqa: E402
+import proc  # noqa: E402
+import paths  # noqa: E402
 
 ASAN_BUILD_DIR = ROOT / "build64-asan" / "RelWithDebInfo"
-DEPLOY_SRC = Path(r"A:/Games/mc2-opengl/mc2-win64-v0.4")
+DEPLOY_SRC = paths.OWNER_INSTALL
 ASAN_EXE_NAME = "mc2-asan.exe"
 ASAN_RUNTIME_DLL = "clang_rt.asan_dynamic-x86_64.dll"
 DEFAULT_MISSION = "mc2_01"
@@ -58,19 +60,9 @@ ERROR_PATTERNS = [
 
 def _running_mc2_asan() -> list[int]:
     try:
-        out = subprocess.check_output(
-            ["tasklist", "/FI", f"IMAGENAME eq {ASAN_EXE_NAME}", "/NH", "/FO", "CSV"],
-            text=True, stderr=subprocess.DEVNULL, timeout=15,
-            **nofocus.hidden_kwargs())
+        return [p.pid for p in proc.find(name=ASAN_EXE_NAME)]
     except Exception:
         return []
-    pids = []
-    for line in out.splitlines():
-        if ASAN_EXE_NAME in line:
-            parts = [p.strip('"') for p in line.split(",")]
-            if len(parts) > 1 and parts[1].isdigit():
-                pids.append(int(parts[1]))
-    return pids
 
 
 def _deploy_asan_binary(src_dir: Path, dst_dir: Path) -> tuple[Path, Path]:

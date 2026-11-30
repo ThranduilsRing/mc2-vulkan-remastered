@@ -156,6 +156,8 @@ def test_stage_exe_swap_replaces_exe_pdb_and_shaders(tmp_path, monkeypatch):
     (aexe_dir / "mc2.pdb").write_bytes(b"Apdb")
     (aexe_dir / "shaders/vulkan/x.spv").write_bytes(b"Aspv")
     (aexe_dir / "shaders/vulkan/z.spv").write_bytes(b"Zspv")  # a shader the B install did not ship
+    with (b / ab.MANIFEST).open("a") as stream:
+        stream.write(f"\nmission editor.exe,unused,0,{'b' * 40}\n")
     monkeypatch.setattr(ab, "exe_commit", lambda *args: "c" * 40)
     dest = tmp_path / "a"
     ab.stage_exe_swap(b, aexe_dir / "mc2.exe", dest)
@@ -165,6 +167,7 @@ def test_stage_exe_swap_replaces_exe_pdb_and_shaders(tmp_path, monkeypatch):
     assert not (dest / "shaders/include/y.glsl").exists()  # B's shader the swapped build does not ship
     assert (dest / "data.bin").read_bytes() == b"d"        # data stays B's (hardlinked)
     ident = ab.payload_identity(dest)  # the rewritten manifest verifies the swapped bytes
+    assert "mission editor.exe" not in ab.read_manifest(dest)[0]
     assert ident["payload"]["mc2.exe"] == hashlib.sha256(b"Aexe").hexdigest()
     assert set(ident["payload"]) == {"mc2.exe", "shaders/vulkan/x.spv", "shaders/vulkan/z.spv"}
     assert 'Mission Editor.exe' not in ident['manifest']

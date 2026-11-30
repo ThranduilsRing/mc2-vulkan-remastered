@@ -46,9 +46,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from smoke_lib import nofocus  # noqa: E402
+import proc  # noqa: E402
+import paths  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
-DEFAULT_EXE = r"A:\Games\mc2-opengl\mc2-win64-v0.4\Mission Editor.exe"
+DEFAULT_EXE = str(paths.OWNER_INSTALL / "Mission Editor.exe")
 ARTIFACT_ROOT = REPO / "tests" / "smoke" / "editor"
 
 # Strong crash signatures (the editor trace is verbose; weak tokens false-positive).
@@ -57,37 +59,8 @@ CRASH_TOKENS = ("unhandled exception", "access violation", "stack overflow", "fa
 
 def _running_mc2() -> list[tuple[int, str]]:
     """(pid, image_path) of any live mc2.exe (path may be '' if unqueryable)."""
-    # Primary: wmic gives pid + full image path in one shot.
     try:
-        out = subprocess.check_output(
-            ["wmic", "process", "where", "name='mc2.exe'",
-             "get", "ProcessId,ExecutablePath", "/FORMAT:CSV"],
-            text=True, stderr=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs())
-        procs = []
-        for line in out.splitlines():
-            parts = line.strip().split(",")
-            # CSV: Node,ExecutablePath,ProcessId
-            if len(parts) >= 3 and parts[-1].isdigit():
-                procs.append((int(parts[-1]), parts[1].strip()))
-        return procs
-    except Exception:
-        pass
-    # Fallback: PowerShell (wmic removed on newer Windows).
-    try:
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command",
-             "Get-Process mc2 -ErrorAction SilentlyContinue | "
-             "ForEach-Object { \"$($_.Id)|$($_.Path)\" }"],
-            text=True, stderr=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs())
-        procs = []
-        for line in out.splitlines():
-            if "|" in line:
-                pid_s, path = line.split("|", 1)
-                if pid_s.strip().isdigit():
-                    procs.append((int(pid_s.strip()), path.strip()))
-        return procs
+        return [(p.pid, proc.exe_path(p)) for p in proc.find(name="mc2.exe")]
     except Exception:
         return []
 

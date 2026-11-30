@@ -78,7 +78,11 @@ def main(argv=None, ops=OPS, root=ROOT):
         a, b = text.index('Tips, in order'), text.index('Run every ratchet')
         body = 'Tips, in order:\n' + ''.join(f'{i}. {t}\n' for i, t in enumerate(tips, 1))
         body += 'Merge with `py -3 tools/lane_merge.py --batch ...`; generated-file conflicts are union/regenerate; real code conflicts get minimal resolution, and say how.\n'
-        body += f'Before any gate run: `py -3 scripts/merge_gate.py --preflight --window {n}`. Run the gate with `--window {n}`; rebuild every shipped executable after the last commit if preflight requests it.\n'
+        body += f'Before any gate run: `py -3 tools/lane_merge.py --pre-gate` must PASS, then `py -3 scripts/merge_gate.py --base {base} --keep-going --install G:/mc2-installs/merge-gate --window {n}` (12 min gate budget, no --full). Use only the persistent install; rebuild shipped executables if preflight requests it.\n'  # drive-path: ok owner-mandated PC window command
+        body += ('No in-window A/B, hand-run full pytest or fresh stage install. Editor build/deploy only for editor/ paths; editor tests nightly. '
+                 'Run pipeline_warm in the background after hand-back. Runtime red: one base-exe rerun of the failed row (10 min max); '
+                 'if base passes, drop the tip and relaunch runtime rows only. Max 2 launches: publish green tips; no product fixes in-window. '
+                 'Keep Opus review, conditional saveload and mods_switch, tier1 crash/hang, deploy fingerprint and owner-file md5 checks.\n')
         if extra:
             body += extra + '\n'
         body += ('DISK CLEANUP IS PART OF THIS WINDOW (owner 2026-10-26, hard rule): after the gate, for EVERY tip you merged, '

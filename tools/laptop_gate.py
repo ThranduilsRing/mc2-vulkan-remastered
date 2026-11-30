@@ -235,7 +235,7 @@ def scheduled(window):
 
 
 def gate_branch(window):
-    return "claude/nifty-mendeleev" if scheduled(window) else "claude/stage-" + window
+    return "claude/play-1113" if scheduled(window) else "claude/stage-" + window
 
 
 def r_run(window, extra):
@@ -290,7 +290,7 @@ def _r_run(window, extra):
             base = extra[extra.index("--base") + 1] if "--base" in extra else nightly_gate.nightly_base()
             if not base:
                 raise RuntimeError("nightly needs a previous nifty-green window as --base")
-            cmd += ["--isolated-verdict", "--base", base, "--stages", "contracts",
+            cmd += ["--isolated-verdict", "--install", G + "/mc2-installs/merge-gate", "--keep-going", "--base", base, "--stages",
                     *nightly_gate.stage_names("--weekly" in extra)]
         if window_number(window) is not None:
             cmd += ["--window", str(window_number(window))]
@@ -1293,7 +1293,7 @@ def pc_nightly(w, weekly, dry_run=False):
     worktree with --isolated-verdict. merge_gate's own rows take the host lease (lane GPU slots, never the owner's game) and nothing
     is published, so A:/Games/mc2-opengl is only read. The verdict lands where pull_nightly puts the laptop's."""
     import nightly_gate
-    names = ["contracts", *nightly_gate.stage_names(weekly)]
+    names = nightly_gate.stage_names(weekly)
     base = nightly_gate.nightly_base()
     if not base:
         sys.exit("nightly needs a previous nifty-green window as --base")

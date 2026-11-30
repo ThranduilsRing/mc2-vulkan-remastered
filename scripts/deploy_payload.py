@@ -65,6 +65,8 @@ import threading
 import zipfile
 from contextlib import contextmanager
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
+import proc  # noqa: E402
+import paths  # noqa: E402
 
 try:
     import psutil
@@ -1007,8 +1009,8 @@ def magic_brain_payload(src_root, target):
 def compat_core_payload(src_root, target):
     """mods/compat-core plus the split mc2x-compat / mco-compat extras (tools/mco_import/compat_core.py), built once from the
     full MC2X/MCO packs and cached. Skipped with a log line when no source packs exist (bare test roots, an already-split mods dir)."""
-    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or r"A:/Games/mc2-opengl/mc2-win64-v0.4/mods")  # drive-path: ok owner install default, MC2_COMPAT_PACKS_DIR overrides
-    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or r"A:/Games/mc2-opengl/mc2-win64-v0.4"))  # drive-path: ok owner install default, MC2_COMPAT_STOCK overrides
+    packs = Path(os.environ.get("MC2_COMPAT_PACKS_DIR") or paths.OWNER_INSTALL / "mods")
+    stock = next((p for p in (Path(target), Path(os.environ.get("MC2_COMPAT_STOCK") or paths.OWNER_INSTALL))
                   if (p / "art.fst").is_file() and (p / "data/objects/object2.pak").is_file()), None)
     mc2x, mco = packs / "mc2x-compat", packs / "mco-compat"
     tool = Path(src_root) / "tools/mco_import/compat_core.py"
@@ -1592,60 +1594,14 @@ def _same_path(a, b):
         return _norm(a) == _norm(b)
 
 
-def _proc_exe_paths_psutil(exe_name):
-    """Yield (pid, exe_path_or_None) for every process whose name matches exe_name.
-
-    exe_path is None when the path cannot be read (access denied, zombie, etc.).
-    """
-    name_lower = exe_name.lower()
-    for proc in psutil.process_iter(["pid", "name"]):
-        try:
-            if proc.info["name"] and proc.info["name"].lower() == name_lower:
-                try:
-                    yield proc.pid, proc.exe()
-                except (psutil.AccessDenied, psutil.ZombieProcess, OSError):
-                    yield proc.pid, None
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            pass
-
-
-def _proc_exe_paths_wmic(exe_name):
-    """Fallback when psutil is unavailable: query WMIC for ExecutablePath.
-
-    Yields (pid, exe_path_or_None).  pid is int when parseable, else str.
-    """
-    results = []
-    try:
-        out = subprocess.run(
-            ["wmic", "process", "where",
-             f"name='{exe_name}'", "get", "ProcessId,ExecutablePath", "/FORMAT:CSV"],
-            capture_output=True, text=True, timeout=30,
-            **console_child.child_kwargs(redirected=True),
-        )
-        for line in out.stdout.splitlines():
-            line = line.strip()
-            if not line or line.lower().startswith("node"):
-                continue
-            parts = line.split(",")
-            # CSV columns: Node, ExecutablePath, ProcessId
-            if len(parts) >= 3:
-                exe_path = parts[1].strip() or None
-                pid_str = parts[2].strip()
-                try:
-                    pid = int(pid_str)
-                except ValueError:
-                    pid = pid_str
-                results.append((pid, exe_path))
-    except Exception:
-        pass
-    return results
-
-
 def _enumerate_matching_processes(exe_name):
-    """Return list of (pid, exe_path_or_None) for all running processes named exe_name."""
-    if _PSUTIL_OK:
-        return list(_proc_exe_paths_psutil(exe_name))
-    return _proc_exe_paths_wmic(exe_name)
+    """Return list of (pid, exe_path_or_None) for all running processes named exe_name.
+
+    An inventory that cannot be read is an empty list: the file-lock probe is the safety net."""
+    try:
+        return [(p.pid, proc.exe_path(p) or None) for p in proc.find(name=exe_name)]
+    except OSError:
+        return []
 
 
 def _check_running_processes(target_exe_resolved, exe_name):
@@ -1735,7 +1691,7 @@ def check_locks(target_dir, exe_name, wait_s=0.0):
     target_exe = os.path.join(target_dir, exe_name)
     target_exe_resolved = os.path.normcase(os.path.abspath(target_exe))
 
-    # Step 1: path-aware running-process check (psutil / wmic). A game running from this folder is waited for (bounded, visible countdown): it is
+    # Step 1: path-aware running-process check (proc.find). A game running from this folder is waited for (bounded, visible countdown): it is
     # normally a smoke run that ends by itself; this script never ends it.
     err = _check_running_processes(target_exe_resolved, exe_name)
     if err and wait_s > 0:
@@ -1763,7 +1719,7 @@ def check_locks(target_dir, exe_name, wait_s=0.0):
     if sys.platform == "win32" and is_file_locked_windows(target_exe):
         fail(
             f"target exe is LOCKED by an unidentified process: {target_exe}\n"
-            "  psutil/wmic found no matching process by name, but the file "
+            "  the process inventory found no matching process by name, but the file "
             "cannot be opened for writing. Close any process holding it and re-run. "
             "This script will NEVER taskkill automatically.",
             code=2,
@@ -3831,6 +3787,78 @@ PAK_CACHE_ROOT = Path(os.environ.get("MC2_PAK_CACHE", (INSTALL_ROOT + '/_pak-cac
 PAK_REL = "paks/stock.mc2pak"
 
 
+@contextmanager
+def _pak_cache_lock(path, wait=True):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        deadline = time.monotonic() + (10 if wait else 0)
+        while True:
+            try:
+                if os.name == "nt":
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(f"pak cache entry in use: {path}")
+                time.sleep(0.05)
+        yield
+
+
+def prune_pak_cache(group, reserve=0):
+    """Cap a cache's immediate entry directories; locked entries are never removed."""
+    group = Path(group)
+    count_cap = max(1, int(os.environ.get("MC2_PAK_CACHE_MAX_ENTRIES", "4")))
+    byte_cap = max(0, int(float(os.environ.get("MC2_PAK_CACHE_MAX_GB", "25")) * 2**30))
+    with _pak_cache_lock(group / ".locks" / "sweep.lock"):
+        entries = []
+        for entry in group.iterdir():
+            if entry.is_dir() and entry.name not in {".locks", "pack-convert"}:
+                size = 0
+                for path in entry.rglob("*"):
+                    try:
+                        if path.is_file():
+                            size += path.stat().st_size
+                    except FileNotFoundError:  # another writer atomically published a temporary file
+                        pass
+                entries.append((entry.stat().st_mtime_ns, entry, size))
+        total, count, removed = sum(e[2] for e in entries), len(entries), 0
+        for _, entry, size in sorted(entries):
+            if (count <= count_cap and total + reserve <= byte_cap
+                    and (not reserve or shutil.disk_usage(group).free >= 30 * 2**30 + reserve)):
+                break
+            try:
+                with _pak_cache_lock(group / ".locks" / (entry.name + ".lock"), wait=False):
+                    shutil.rmtree(entry)
+            except TimeoutError:
+                continue
+            count, total, removed = count - 1, total - size, removed + 1
+        if removed or (not reserve and group.name != "tex"):
+            log(f"[PAK_CACHE] eviction group={group} evicted={removed} retained={count} bytes={total}")
+        if reserve and shutil.disk_usage(group).free < 30 * 2**30 + reserve:
+            raise OSError(f"pak cache write refused: {group} would leave less than 30 GiB free")
+
+
+@contextmanager
+def pak_cache_entry(entry):
+    """Hold the entry through reads/writes; yield a reservation check for each write."""
+    entry = Path(entry)
+    try:
+        with _pak_cache_lock(entry.parent / ".locks" / (entry.name + ".lock")):
+            entry.mkdir(parents=True, exist_ok=True)
+            os.utime(entry, None)  # hits refresh LRU even when no files are written
+            try:
+                yield lambda size: prune_pak_cache(entry.parent, reserve=size)
+            finally:
+                os.utime(entry, None)
+    finally:
+        prune_pak_cache(entry.parent)
+
+
 def _mc2pak_python():
     """The interpreter that can run tools/mc2pak.py (ZIP Zstandard needs Python 3.14), or None."""
     if sys.version_info >= (3, 14):
@@ -4011,7 +4039,7 @@ def pack_target(src_root, target, hashes):
         manifest = json.loads((scratch / "pack-manifest.json").read_text(encoding="utf-8"))
         if ap.main([str(target), str(scratch)]) != 0:
             return "FAIL apply_pack (target may be partly packed; rerun the deploy)"
-        shutil.copyfile(scratch / "pack-manifest.json", Path(target) / "paks" / "pack-manifest.json")
+        ap.atomic_copy(scratch / "pack-manifest.json", manifest_path)
         for rel in manifest["remove"]:
             hashes.pop(rel, None)
         for rel in [*manifest["units"], "paks/pack-manifest.json"]:
@@ -4073,71 +4101,87 @@ def _ensure_stock_pak(src_root, target, hashes):
         if key is None:
             log("WARN [PAK_DEPLOY] no system.cfg [FastFiles] / FST set to pack; FST only")
             return "SKIP no FST set"
+        # A seeded packed install already contains the converted stock pack. Replacing
+        # it with the raw FST pack would invalidate the loose-pack receipt and repack.
+        try:
+            saved = json.loads((Path(target) / '.pack-inputs.json').read_text(encoding='utf-8'))
+            manifest = json.loads((Path(target) / 'paks/pack-manifest.json').read_text(encoding='utf-8'))
+            pa, _ = pack_tools(src_root)
+            dst = Path(target) / PAK_REL
+            if (saved['inputs'] == pack_input_hash(src_root, target, pa, manifest)
+                    and sha256_file(dst) == saved['outputs'][PAK_REL]):
+                digest, size, stamp = hash_with_stamp(dst, sha256_file)
+                hashes[PAK_REL] = (digest, size, None, stamp)
+                return 'OK unchanged seeded stock pack (repack skipped)'
+        except (OSError, ValueError, KeyError):
+            pass
         py = _mc2pak_python()
         if py is None:
             return fail_status("Python 3.14 is not available (tools/mc2pak.py needs ZIP Zstandard)")
         cache = PAK_CACHE_ROOT / key
-        pak = cache / "stock.mc2pak"
-        digest_file = cache / "stock.mc2pak.sha256"
-        hit = pak.is_file() and digest_file.is_file()
-        if hit and sha256_file(pak) != digest_file.read_text().strip():
-            log(f"WARN [PAK_DEPLOY] cached pak digest mismatch key={key}; repacking")
-            hit = False
-        if not hit:
-            cache.mkdir(parents=True, exist_ok=True)
-            partial = cache / f"stock.{os.getpid()}.partial"
-            started = time.perf_counter()
-            fsts_before = fst_snapshot(target)
-            log(f"[PAK_DEPLOY] cache miss key={key}: packing (about 9 minutes)")
-            # Outside the bounded deploy clock: a timeout here must fall back to FST (rc 0, manifest written), never os._exit(8).
-            try:
-                with phase_paused():
-                    r = subprocess.run([*py, str(Path(src_root) / "tools/mc2pak.py"), "pack", "--install", str(target),
-                                        "--out", str(partial)], capture_output=True, text=True, timeout=PAK_PACK_TIMEOUT_S,
-                                       **console_child.child_kwargs(redirected=True))
-            except subprocess.TimeoutExpired:
-                partial.unlink(missing_ok=True)
-                return fail_status(f"mc2pak pack timed out after {PAK_PACK_TIMEOUT_S}s")
-            if r.returncode != 0 or not partial.is_file():
-                partial.unlink(missing_ok=True)
-                return fail_status(f"mc2pak pack failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[-300:]}")
-            defect = ("a source FST changed while packing (size or mtime differs from before the pack)"
-                      if fst_snapshot(target) != fsts_before else pak_defect(partial, target))
-            if defect:
-                partial.unlink(missing_ok=True)
-                return fail_status(f"packed pak refused, not cached ({defect})")
-            digest_file.write_text(sha256_file(partial))
-            os.replace(partial, pak)
-            log(f"[PAK_DEPLOY] packed {pak.stat().st_size} bytes in {time.perf_counter() - started:.1f}s")
-        else:
-            defect = pak_defect(pak, target)
-            if defect:  # a cache entry packed from an incomplete FST set (older tool) must not be copied or reused
-                pak.unlink(missing_ok=True)
-                digest_file.unlink(missing_ok=True)
-                return fail_status(f"cached pak refused and dropped ({defect})")
-            log(f"[PAK_DEPLOY] cache hit key={key}")
-        dst = Path(target) / PAK_REL
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        want = digest_file.read_text().strip()
-        row = pak_copy_current(dst, pak, want)  # (digest, size, stamp) when the installed pak is already the private copy: hashed once
-        if row is None:
-            # Always a private copy: the engine maps the pak, and a hardlinked mapped pak makes every install sharing it
-            # undeletable (WinError 5) while any one game runs.
-            tmp = dst.with_name(f".stock.mc2pak.new-{os.getpid()}")
-            tmp.unlink(missing_ok=True)
-            shutil.copy2(pak, tmp)
-            if sha256_file(tmp) != want:  # a bad copy never replaces the pak that is there
+        with pak_cache_entry(cache) as reserve:
+            pak = cache / "stock.mc2pak"
+            digest_file = cache / "stock.mc2pak.sha256"
+            hit = pak.is_file() and digest_file.is_file()
+            if hit and sha256_file(pak) != digest_file.read_text().strip():
+                log(f"WARN [PAK_DEPLOY] cached pak digest mismatch key={key}; repacking")
+                hit = False
+            if not hit:
+                cache.mkdir(parents=True, exist_ok=True)
+                reserve(max(1, sum(path.stat().st_size for _, path in (registered_fsts(target) or [])) * 2))
+                partial = cache / f"stock.{os.getpid()}.partial"
+                started = time.perf_counter()
+                fsts_before = fst_snapshot(target)
+                log(f"[PAK_DEPLOY] cache miss key={key}: packing (about 9 minutes)")
+                # Outside the bounded deploy clock: a timeout here must fall back to FST (rc 0, manifest written), never os._exit(8).
+                try:
+                    with phase_paused():
+                        r = subprocess.run([*py, str(Path(src_root) / "tools/mc2pak.py"), "pack", "--install", str(target),
+                                            "--out", str(partial)], capture_output=True, text=True, timeout=PAK_PACK_TIMEOUT_S,
+                                           **console_child.child_kwargs(redirected=True))
+                except subprocess.TimeoutExpired:
+                    partial.unlink(missing_ok=True)
+                    return fail_status(f"mc2pak pack timed out after {PAK_PACK_TIMEOUT_S}s")
+                if r.returncode != 0 or not partial.is_file():
+                    partial.unlink(missing_ok=True)
+                    return fail_status(f"mc2pak pack failed rc={r.returncode}: {(r.stderr or r.stdout).strip()[-300:]}")
+                defect = ("a source FST changed while packing (size or mtime differs from before the pack)"
+                          if fst_snapshot(target) != fsts_before else pak_defect(partial, target))
+                if defect:
+                    partial.unlink(missing_ok=True)
+                    return fail_status(f"packed pak refused, not cached ({defect})")
+                digest_file.write_text(sha256_file(partial))
+                os.replace(partial, pak)
+                log(f"[PAK_DEPLOY] packed {pak.stat().st_size} bytes in {time.perf_counter() - started:.1f}s")
+            else:
+                defect = pak_defect(pak, target)
+                if defect:  # a cache entry packed from an incomplete FST set (older tool) must not be copied or reused
+                    pak.unlink(missing_ok=True)
+                    digest_file.unlink(missing_ok=True)
+                    return fail_status(f"cached pak refused and dropped ({defect})")
+                log(f"[PAK_DEPLOY] cache hit key={key}")
+            dst = Path(target) / PAK_REL
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            want = digest_file.read_text().strip()
+            row = pak_copy_current(dst, pak, want)  # (digest, size, stamp) when the installed pak is already the private copy: hashed once
+            if row is None:
+                # Always a private copy: the engine maps the pak, and a hardlinked mapped pak makes every install sharing it
+                # undeletable (WinError 5) while any one game runs.
+                tmp = dst.with_name(f".stock.mc2pak.new-{os.getpid()}")
                 tmp.unlink(missing_ok=True)
-                return fail_status("copy of the cached pak does not match its digest")
-            replace_file(str(tmp), str(dst))
-            row = hash_with_stamp(dst, sha256_file)
-        # The row's hash is of the destination itself (the stamp is taken with it), never the cache's digest unverified.
-        got, size, stamp = row
-        if got != want:
-            return fail_status(f"installed pak sha256 {got[:16]} != cached {want[:16]}")
-        hashes[PAK_REL] = (got, size, None, stamp)
-        log(f"[PAK_DEPLOY] OK {PAK_REL} key={key} sha256={hashes[PAK_REL][0][:16]}")
-        return f"OK key={key}"
+                shutil.copy2(pak, tmp)
+                if sha256_file(tmp) != want:  # a bad copy never replaces the pak that is there
+                    tmp.unlink(missing_ok=True)
+                    return fail_status("copy of the cached pak does not match its digest")
+                replace_file(str(tmp), str(dst))
+                row = hash_with_stamp(dst, sha256_file)
+            # The row's hash is of the destination itself (the stamp is taken with it), never the cache's digest unverified.
+            got, size, stamp = row
+            if got != want:
+                return fail_status(f"installed pak sha256 {got[:16]} != cached {want[:16]}")
+            hashes[PAK_REL] = (got, size, None, stamp)
+            log(f"[PAK_DEPLOY] OK {PAK_REL} key={key} sha256={hashes[PAK_REL][0][:16]}")
+            return f"OK key={key}"
     except Exception as exc:  # noqa: BLE001 -- the FSTs still ship; a pak failure never fails the deploy
         return fail_status(f"pak step failed ({type(exc).__name__}: {exc})")
 

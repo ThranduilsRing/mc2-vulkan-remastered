@@ -1,4 +1,5 @@
 #include "../../RenderCore/TextureService.h"
+#include "../../RenderCore/EngineView.h"
 #include "load_scope.h"
 // vulkan_context.cpp
 //
@@ -875,6 +876,11 @@ bool VulkanContext::init(bool wantPresent) {
     }
     VkPhysicalDeviceVulkan13Features en13{};
     en13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
+    // Scene debug view Wireframe (RenderCore::ViewMode::Wireframe): line-fill pipelines need fillModeNonSolid. Enabled where the
+    // device has it; RenderCore hides the option elsewhere.
+    VkPhysicalDeviceFeatures debugViewAvail{};
+    vkGetPhysicalDeviceFeatures(phys_, &debugViewAvail);
+    RenderCore::sceneWireframeSupported() = debugViewAvail.fillModeNonSolid == VK_TRUE;
     VkPhysicalDeviceDynamicRenderingFeaturesKHR enDr{};
     enDr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
     VkPhysicalDeviceSynchronization2FeaturesKHR enS2{};
@@ -886,6 +892,7 @@ bool VulkanContext::init(bool wantPresent) {
         enableFeatures.features.shaderSampledImageArrayDynamicIndexing = featureEnabled("shaderSampledImageArrayDynamicIndexing") ? VK_TRUE : VK_FALSE;
         enableFeatures.features.multiDrawIndirect = featureEnabled("multiDrawIndirect") ? VK_TRUE : VK_FALSE;
         enableFeatures.features.drawIndirectFirstInstance = featureEnabled("drawIndirectFirstInstance") ? VK_TRUE : VK_FALSE;
+        enableFeatures.features.fillModeNonSolid = debugViewAvail.fillModeNonSolid;
         en11.shaderDrawParameters = featureEnabled("shaderDrawParameters") ? VK_TRUE : VK_FALSE;
         en12.drawIndirectCount = featureEnabled("drawIndirectCount") ? VK_TRUE : VK_FALSE;
         en12.timelineSemaphore = featureEnabled("timelineSemaphore") ? VK_TRUE : VK_FALSE;

@@ -16,7 +16,8 @@ def test_clean_run_passes():
     assert ppc.exit_problems(events, {7, 8}, [12.0, 40.0], []) == []
 
 
-def test_main_stall_missing_exit_slow_frame_and_crash_fail():
+def test_main_stall_missing_exit_slow_frame_and_crash_fail(monkeypatch):
+    monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
     events = [ev("MAIN_STALL", 7, event="begin", gap_ms=50800), ev("EXIT_REASON", 7, reason="game_request")]
     got = ppc.exit_problems(events, {7, 8}, [300.0], ["crash_x"])
     assert any("MAIN_STALL" in p for p in got)
@@ -27,6 +28,26 @@ def test_main_stall_missing_exit_slow_frame_and_crash_fail():
 
 def test_other_processes_events_are_ignored():
     assert ppc.exit_problems([ev("MAIN_STALL", 99, event="begin", gap_ms=9000)], set(), [], []) == []
+
+
+def test_gate_load_warns_for_frames_but_preserves_hang_and_crash_checks(capsys, monkeypatch):
+    monkeypatch.setenv('MC2_GATE_NIGHTLY', '1')
+    events = [ev('EXIT_REASON', 7, reason='game_request')]
+    assert ppc.exit_problems(events, {7}, [267], [], gate_load=True) == []
+    assert 'WARN: frame 267 ms' in capsys.readouterr().out
+    events.append(ev('MAIN_STALL', 7, event='begin', gap_ms=50800))
+    got = ppc.exit_problems(events, {7, 8}, [267], ['crash_x'], gate_load=True)
+    assert len(got) == 3 and any('MAIN_STALL' in p for p in got)
+    assert any('EXIT_REASON' in p for p in got) and any('crash bundle' in p for p in got)
+
+
+def test_frame_zero_stall_warns_per_merge_fails_nightly(monkeypatch, capsys):
+    events = [dict(ev("MAIN_STALL", 7, event="begin", gap_ms=4000), frame=0), ev("EXIT_REASON", 7)]
+    monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
+    assert ppc.exit_problems(events, {7}, [4000.0], []) == []
+    assert "WARN: MAIN_STALL" in capsys.readouterr().out
+    monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
+    assert len(ppc.exit_problems(events, {7}, [4000.0], [])) == 2
 
 
 def test_hitch_skips_the_load_frame():

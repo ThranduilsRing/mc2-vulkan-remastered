@@ -31,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from smoke_lib import nofocus  # noqa: E402
 import mc2_env_pin as env_pin  # noqa: E402
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
+from proc import kill_tree as _kill_tree  # noqa: E402
+import paths  # noqa: E402
 import asset_parity  # noqa: E402
 import bookmark_sets  # noqa: E402  (scripts/bookmark_sets.py: shared bookmark-set resolver, also used by capture.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -40,7 +42,7 @@ import cooked_outputs  # noqa: E402  (tools/cooked_outputs.py: the PC-cooked out
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DEFAULT_INSTALL = "A:/Games/mc2-opengl/mc2-win64-v0.4"
+DEFAULT_INSTALL = str(paths.OWNER_INSTALL)
 THRESH = 24
 
 
@@ -544,7 +546,7 @@ def run_capture(install, bookmarks, out, env_extra, hud=False, allow_asset_drift
     except BaseException:
         # Interrupted: end only the capture.py this call launched (and its tree), never another lane's game.
         if sys.platform == "win32":
-            subprocess.call(["taskkill", "/F", "/T", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # background-launch: allow console tool, output discarded
+            _kill_tree(proc.pid)
         else:
             proc.kill()
         raise
@@ -676,6 +678,11 @@ def resolution_lines(env, dirs, bookmarks) -> list:
     return out
 
 
+def capture_stem(spec):
+    source, _, pose = spec.partition("#")
+    return bookmark_sets.spec_stem(source) + (f"__{pose}" if pose else "")
+
+
 def evidence_problems(a_dir: Path, b_dir: Path, bookmarks) -> list:
     """One line per bookmark whose A or B image is missing, empty or undecodable. An empty bookmark list is itself a
     problem: a comparison of nothing must never exit 0."""
@@ -704,7 +711,7 @@ def discover_bookmarks(a_dir: Path, b_dir: Path) -> list:
     names = set()
     for d in (a_dir, b_dir):
         if d.is_dir():
-            names |= {p.name for p in d.iterdir() if p.is_dir()}
+            names |= {p.name for p in d.iterdir() if p.is_dir() and not p.name.startswith("_")}
     return sorted(names)
 
 
@@ -1040,8 +1047,8 @@ def _swap_spv_rows(rows, dest, shaders_parent, commit, exe_name, exe_path):
     for row in rows:
         if not row:
             continue
-        if row[0].casefold() == 'mission editor.exe':
-            continue  # This staged game A/B does not prove the source install's editor build.
+        if row[0].casefold() == "mission editor.exe":
+            continue  # A game-only stage must not claim the source install's editor commit.
         if row[0] == exe_name:
             row[1:4] = [hashlib.sha256(exe_path.read_bytes()).hexdigest(), str(exe_path.stat().st_size), commit]
         elif row[0] in spv:
@@ -1531,9 +1538,9 @@ def main(argv=None):
         stamp_identity(out / "b", identities[1])
         for line in capture_commit_report(identities[0]["commit"], identities[1]["commit"], worktree_head()):
             print(line, flush=True)
-        for line in resolution_lines(env, (("A", out / "a"), ("B", out / "b")), [bookmark_sets.spec_stem(s) for s in a.bookmarks.split(",") if s.strip()]):
+        for line in resolution_lines(env, (("A", out / "a"), ("B", out / "b")), [capture_stem(s) for s in a.bookmarks.split(",") if s.strip()]):
             print(line, flush=True)
-        compare(out / "a", out / "b", out / "cmp", crops, [bookmark_sets.spec_stem(s) for s in a.bookmarks.split(",") if s.strip()],
+        compare(out / "a", out / "b", out / "cmp", crops, [capture_stem(s) for s in a.bookmarks.split(",") if s.strip()],
                 cross_base=bool(bad), exe_a_base_mismatch=exe_a_base_mismatch, exe_a_swap=exe_a_swap, hud=a.hud,
                 data_parity=dpar, identity_receipt=identity_receipt, exe_sha256=exe_recs)
         rc = 1 if getattr(compare, "problems", None) else 0

@@ -141,6 +141,7 @@ void setVfxPassSnapshot(const VfxPassSnapshot& vs);
 
 void flushDebugHighlight();
 void drawImGui();                                 // called by GuiRuntime::Render() each frame
+void loadSceneDebugViewOnce();                    // the saved scene debug view (debug_state/debug_view.txt), at game startup
 void clear();                                     // clear selection
 
 }  // namespace EditorInspector

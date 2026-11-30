@@ -254,20 +254,11 @@ def kill_if_orphan(pid: int, **kw) -> "tuple[bool, str]":
     ok, why = may_kill(pid, **kw)
     if not ok:
         return False, why
-    import subprocess
     try:
-        from . import nofocus
+        from .. import proc
     except ImportError:
-        from smoke_lib import nofocus
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/PID", str(pid)], stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       **nofocus.hidden_kwargs())
-    else:
-        import signal
-        try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        import proc
+    proc.kill(pid)
     forget(pid)
     return True, why
 

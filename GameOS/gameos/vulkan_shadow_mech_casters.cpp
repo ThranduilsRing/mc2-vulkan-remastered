@@ -15,6 +15,7 @@
 #include "vk_island_util.h"
 #include "vk_rt_scene.h"
 #include "vulkan_context.h"
+#include "../../RenderCore/EngineView.h"
 
 #include <tracy/Tracy.hpp>
 #include <algorithm>
@@ -272,6 +273,8 @@ void ShadowMechCasters::runsOutsideTlas(std::vector<uint8_t>& mask) const {
 void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometry>& geos) const {
     namespace scene = mc2vk::rt::scene;
     if (!scene::sunMoversDemanded() || !skin_.active() || !hasCasters() || !geomUploaded_ || indexAddress_ == 0) return;
+    // Scene debug view: hidden mechs cast no ray-traced sun shadow.
+    if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs)) return;
     const VkDeviceAddress skinned = skin_.skinnedAddress();
     if (skinned == 0) return;
     for (uint32_t r = 0; r < runs_.size(); ++r) {

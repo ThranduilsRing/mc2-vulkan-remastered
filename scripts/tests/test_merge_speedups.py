@@ -568,7 +568,7 @@ def test_window_never_publishes_to_v04(monkeypatch, tmp_path, failure):
     monkeypatch.setattr(gate, "execute_parallel", lambda steps, *a, **k: checked.extend(steps) or int(failure))
     monkeypatch.setattr(gate, "execute", lambda steps, *a, **k: published.extend(steps) or 0)
     assert gate.execute_window(gate.plan(6), "head", keep_going=True) == int(failure)
-    assert [n for n, _, _ in published] == ['harnesses'] and staged == [tmp_path]
+    assert [n for n, _, _ in published] == ['contracts', 'harnesses'] and staged == [tmp_path]
     before = next(c for n, c, _ in checked if n == "capture-before")
     assert str(tmp_path).replace("\\", "/") in " ".join(before).replace("\\", "/")
     assert next(c for n, c, _ in checked if n == "deploy")[-2:] == [str(tmp_path), "--allow-new-target"]
@@ -1278,13 +1278,15 @@ def test_pre_gate_runs_every_step_and_prints_one_verdict(monkeypatch, capsys, tm
 
     def fake_run(root, cmd, env=None):
         ran.append(os.path.basename(cmd[2]))
+        if ran[-1] == 'build_contract_harnesses.py':
+            assert '--unit-only' in cmd and '--compile-cache' in cmd and '--run' not in cmd
         return _r(1, "background launch failed")
     monkeypatch.setattr(lm, "run", fake_run)
     monkeypatch.setattr(lm, "data_fingerprint_check", lambda root: ("OK", ""))
     assert lm.pre_gate(str(tmp_path), str(exe)) == 1
     out = capsys.readouterr().out
-    assert ran == ["check-background-launch.py"]
-    assert out.strip().splitlines()[-1] == "PRE-GATE FAIL: background-launch"
+    assert ran == ["build_contract_harnesses.py", "check-background-launch.py"]
+    assert out.strip().splitlines()[-1] == "PRE-GATE FAIL: unit-link, background-launch"
     monkeypatch.setattr(lm, "run", lambda root, cmd, env=None: _r(0))
     assert lm.pre_gate(str(tmp_path), str(tmp_path / "none.exe")) == 0
     assert "PRE-GATE PASS\n" in capsys.readouterr().out

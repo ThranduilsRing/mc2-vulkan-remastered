@@ -413,6 +413,7 @@ def run_one(cfg: RunConfig) -> RunResult:
     vegetation_expected = (options["ShadowQuality"] != 0 and options.get("BaseQuality", 2) == 2
                            and vegetation_cards_on(env))
     gcfg = GateConfig(
+        headless=cfg.headless,
         heartbeat_timeout_load_s=cfg.heartbeat_timeout_load_s,
         heartbeat_timeout_play_s=cfg.heartbeat_timeout_play_s,
         duration_s=cfg.duration,

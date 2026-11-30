@@ -358,6 +358,7 @@ def test_external_doctest_output_uses_source_checkout(monkeypatch, tmp_path):
 def test_warm_detaches_the_build_and_refuses_a_dirty_base_switch(monkeypatch, tmp_path, capsys):
     sys.path.insert(0, str(ROOT / "scripts"))
     import ninja_build as nb
+    monkeypatch.setattr(nb, "warm_should_yield", lambda: False)   # other lanes' builds and gates must not decide this test
     (tmp_path / "tree").mkdir()
     (tmp_path / "tree" / "build.ninja").write_text("")
     git = []
@@ -384,17 +385,22 @@ def test_compile_cache_never_restarts_during_another_build(monkeypatch, active):
     calls = []
     def child(cmd, **kw):
         calls.append(cmd)
-        return SimpleNamespace(stdout='"' + active + '"' if cmd[0] == "tasklist" else "old cache",
-                               returncode=1 if cmd[0] == "tasklist" and active == "inventory-error" else 0)
+        return SimpleNamespace(stdout="old cache", returncode=0)
+    def names():
+        if active == "inventory-error":
+            raise cn.proc.InventoryUnavailable("snapshot failed")
+        return {"sccache.exe", active}
     monkeypatch.setattr(cn.subprocess, "run", child)
+    monkeypatch.setattr(cn.proc, "names", names)
     cn.ensure_cache_server("A:/Games/test", {"SCCACHE_DIR": "G:/mc2-build/compile-cache"})
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert not any("--stop-server" in c for c in calls)
 
 
 def test_compile_cache_restarts_when_idle_and_location_changed(monkeypatch):
     cn = bat.cn
     monkeypatch.setattr(cn, "pin_cache_server", lambda: None)
+    monkeypatch.setattr(cn.proc, "names", lambda: set())
     calls = []
     def child(cmd, **kw):
         calls.append(cmd)
@@ -404,7 +410,7 @@ def test_compile_cache_restarts_when_idle_and_location_changed(monkeypatch):
     assert calls[-2:] == [[cn.SCCACHE_EXE, "--stop-server"], [cn.SCCACHE_EXE, "--start-server"]]
 
 
-@pytest.mark.parametrize("failure", ["timeout", "oserror"])
+@pytest.mark.parametrize("failure", ["psutil", "oserror"])
 def test_compile_cache_defers_restart_when_inventory_unavailable(monkeypatch, capsys, failure):
     cn = bat.cn
     if cn.os.name != "nt":
@@ -412,15 +418,13 @@ def test_compile_cache_defers_restart_when_inventory_unavailable(monkeypatch, ca
     calls = []
     def child(cmd, **kw):
         calls.append(cmd)
-        if cmd[0] == "tasklist":
-            assert kw["timeout"] == 15
-            if failure == "timeout":
-                raise cn.subprocess.TimeoutExpired(cmd, kw["timeout"])
-            raise OSError("inventory unavailable")
         return SimpleNamespace(stdout="old cache", returncode=0)
+    def names():
+        raise cn.proc.InventoryUnavailable("snapshot failed") if failure == "psutil" else OSError("inventory unavailable")
     monkeypatch.setattr(cn.subprocess, "run", child)
+    monkeypatch.setattr(cn.proc, "names", names)
     cn.ensure_cache_server("A:/Games/mc2-slot10", cn.compile_cache_env("A:/Games/mc2-slot10"))
-    assert len(calls) == 2
+    assert len(calls) == 1
     assert "restart deferred" in capsys.readouterr().out
 
 
@@ -443,6 +447,7 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
         calls.append(cmd)
         return SimpleNamespace(stdout=shown if cmd[-1] == "-s" else "", returncode=0)
     monkeypatch.setattr(cn.subprocess, "run", child)
+    monkeypatch.setattr(cn.proc, "names", lambda: set())
     monkeypatch.setattr(cn, "pin_cache_server", lambda: None)
     cn.ensure_cache_server("A:/Games/mc2-slot10", cn.compile_cache_env("A:/Games/mc2-slot10"))
     if mismatch:
@@ -451,15 +456,14 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
         assert calls == [[cn.SCCACHE_EXE, "-s"]]
 
 
-def test_cache_server_pinning_bounds_tasklist_timeout(monkeypatch):
+def test_cache_server_pinning_tolerates_an_unavailable_inventory(monkeypatch):
     import lint_slots
-    import subprocess
+    import proc
     if lint_slots.os.name != "nt":
         pytest.skip("Windows process inventory")
-    def timeout(cmd, **kw):
-        assert cmd[0] == "tasklist" and kw["timeout"] == 15
-        raise subprocess.TimeoutExpired(cmd, kw["timeout"])
-    monkeypatch.setattr(subprocess, "run", timeout)
+    def boom(*_, **__):
+        raise proc.InventoryUnavailable("snapshot failed")
+    monkeypatch.setattr(proc, "find", boom)
     assert lint_slots.sccache_server_pids() == []
 
 

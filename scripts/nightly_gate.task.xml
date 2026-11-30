@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Daily 04:30: laptop_gate.py nightly builds published nifty on the farm laptop (Sundays weekly).
+<!-- Daily 04:30: laptop_gate.py nightly builds claude/play-1113 on the farm laptop (Sundays weekly).
+     Persistent G:/mc2-installs/merge-gate; capture-before advisory. Until two green nights the orchestrator also runs PC nightly after the last daily window.
      Nightly stages: deploy + tier-1 rows + the slim, non-blocking mods-slim check (one short load per mod, reported per mod,
      never fails the gate); Sundays run the full mods battery instead. The PC provisions and pulls; a laptop that does not
      answer one ssh probe moves the same rows to the PC (A:/Games/mc2-nightly, under the host lease).

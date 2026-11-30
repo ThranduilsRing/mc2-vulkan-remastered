@@ -143,6 +143,7 @@ float propCoverage(float a, float lod) {
 #include "include/terrain_frame_vk.glsl"
 #include "include/one_sun_vk.glsl"
 #include "include/ground_lighting.glsl"
+#include "include/debug_view_vk.glsl"   // before rt_sun_shadow.glsl: a hidden category drops out of the sun ray's instance mask
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"   // mechs are not in the raster mover map: the sun ray traces them, as on the terrain
 #endif
@@ -163,7 +164,6 @@ vec3 propPoolLight(vec3 albedo) {
 #include "include/prop_sh_l2.glsl"
 #include "include/prop_material_vk.glsl"
 #include "include/prop_lighting_compat_vk.glsl"
-#include "include/debug_view_vk.glsl"
 
 float treeVisibility(vec3 N) {
     float visibility = kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : moverVisibility(vWorldPos, N);

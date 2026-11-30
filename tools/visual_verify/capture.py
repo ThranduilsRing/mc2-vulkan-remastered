@@ -56,12 +56,12 @@ ROOT = _THIS.parents[2]  # repo root (tools/visual_verify/capture.py -> up 2)
 sys.path.insert(0, str(_THIS.parent))  # sibling ab also resolves when capture is imported by a driver
 sys.path.insert(0, str(ROOT / "scripts"))
 import run_visual_capture as rvc  # noqa: E402  (the hardened launcher we build on)
+import proc  # noqa: E402
 import asset_parity  # noqa: E402  (ASSET-PARITY-1: refuse an install whose data/assets/*.fst drifted from v0.4)
 import mc2_env_pin as env_pin  # noqa: E402  (CAPTURE-ENV-PIN-1 declared-env parsing)
 import manifest_schema as ms  # noqa: E402  (unified identity + binary provenance)
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
-from smoke_lib import nofocus  # noqa: E402
 import bookmark_sets  # noqa: E402  (scripts/bookmark_sets.py: the shared bookmark-set resolver)
 
 
@@ -163,27 +163,12 @@ def _running_mc2_from(install: Path) -> "list[tuple[int, str]]":
     if os.name != "nt":
         return hits
     try:
-        import subprocess
-        # WMIC is deprecated but universally present; fall back to tasklist paths.
-        out = subprocess.run(
-            ["powershell", "-NoProfile", "-Command",
-             "Get-CimInstance Win32_Process -Filter \"Name='mc2.exe'\" | "
-             "Select-Object ProcessId,ExecutablePath | ConvertTo-Json -Compress"],
-            capture_output=True, text=True, timeout=30,
-            **nofocus.hidden_kwargs())
-        txt = (out.stdout or "").strip()
-        if not txt:
-            return hits
-        data = json.loads(txt)
-        if isinstance(data, dict):
-            data = [data]
         target = str(install.resolve()).lower()
-        for row in data:
-            exep = (row.get("ExecutablePath") or "")
-            pid = int(row.get("ProcessId") or 0)
+        for p in proc.find(name="mc2.exe"):
+            exep = proc.exe_path(p)
             if exep and target in exep.replace("\\", "/").lower():
-                hits.append((pid, exep))
-    except Exception as e:
+                hits.append((p.pid, exep))
+    except OSError as e:
         print(f"[vv-capture] WARN mc2 pre-flight scan failed: {e}", file=sys.stderr)
     return hits
 

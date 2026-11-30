@@ -398,6 +398,12 @@ void BuildCementCatalogAtlas() {
         auto image = mc2::textures::image(nodeIdx);
         if (!image || image->width != txmSize || image->height != txmSize ||
             image->vkFormat != 37 || image->pixels.size() < static_cast<size_t>(txmSize) * txmSize * 4) continue;
+        // Empty catalog cells are holes in the cement layer, not opaque black pads.
+        // Leave their baked ground texture and markings visible.
+        bool covered = false;
+        for (size_t i = 3; i < static_cast<size_t>(txmSize) * txmSize * 4; i += 4)
+            covered = covered || image->pixels[i] != 0;
+        if (!covered) continue;
         // Record-but-don't-break past atlas budget cap: we still want the
         // diag totals to reflect TRUE counts for tier1.  Atlas allocation
         // gated on size below to avoid memory blowup.

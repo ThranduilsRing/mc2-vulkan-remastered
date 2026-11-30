@@ -170,10 +170,13 @@ def test_snapshot_plan_copies_saved_bookmarks_privately(tmp_path):
     bm = src / 'saved_bookmarks/mc2_01.json'
     bm.parent.mkdir(parents=True)
     bm.write_text('{"mission": "mc2_01"}')
+    (src / '.pack-inputs.json').write_text('{"inputs": "verified pack inputs"}')
     guard = iso._load_guard()
     links, copies, _, _ = iso.plan(src, guard)
     assert 'saved_bookmarks/mc2_01.json' in {r for r, _ in copies}
     assert 'saved_bookmarks/mc2_01.json' not in {r for r, _ in links}
+    assert '.pack-inputs.json' in {r for r, _ in copies}
+    assert iso.seed_member('.pack-inputs.json', guard, {})
 
 
 def test_stale_inventory_still_copies_saved_bookmarks(tmp_path, monkeypatch):
@@ -195,7 +198,9 @@ def test_stale_inventory_still_copies_saved_bookmarks(tmp_path, monkeypatch):
         links=[r for r in links if not r[0].startswith('saved_bookmarks/')],
         copies=[r for r in copies if not r[0].startswith('saved_bookmarks/')])))
     monkeypatch.setattr(iso, 'plan', lambda *a: pytest.fail('stale seed re-walked'))
+    (src / '.pack-inputs.json').write_text('{"inputs": "packed"}')
     links2, copies2, _, _ = iso.seed_plan(src, guard, seed)
+    assert '.pack-inputs.json' in {r for r, _ in copies2}
     assert ('saved_bookmarks/mc2_01.json', bm.stat().st_size) in copies2
     assert not any(r.startswith('saved_bookmarks/') for r, _ in links2)
 

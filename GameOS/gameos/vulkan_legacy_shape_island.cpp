@@ -18,6 +18,7 @@
 #include <volk.h>
 #include "Gates/gate.h"
 #include "../../RenderCore/TemporalInputs.h"
+#include "../../RenderCore/EngineView.h"
 extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include "Gates/gate_cold.h"   // str<>()
 #include "ui_texture.h"
@@ -500,11 +501,18 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
     if (s->disabled || !s->inited) return 0;
 
     // Resolve textures BEFORE recording; total the vertex bytes.
+    // Scene debug view: a node draws for its largest contributor (mc2LegacyNodeOwner): vehicles follow Mechs, shapes (sandbags, tents,
+    // blob shadows) follow Props; light cones and effects always draw.
+    const bool propsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneProps);
+    const bool mechsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);
     struct Resolved { TexEntry* t; const Mc2LegacyMlrDraw* d; VkDeviceSize byteOff; };
     std::vector<Resolved> list;
     list.reserve(draws.size());
     VkDeviceSize totalBytes = 0;
     for (const Mc2LegacyMlrDraw& d : draws) {
+        const uint32_t owner = mc2LegacyNodeOwner(d);
+        if (!s->preview && (owner <= MC2_LEGACY_VEHICLE_DECLINED ? !mechsVisible
+                : (owner != MC2_LEGACY_EFFECT && owner != MC2_LEGACY_CONE && !propsVisible))) continue;
         TexEntry* t = get_tex(s, d.texNode, d.gosTexHandle);
         list.push_back({t ? t : &s->dummyTex, &d, totalBytes});
         totalBytes += static_cast<VkDeviceSize>(d.vertexCount) * kVertexStride;

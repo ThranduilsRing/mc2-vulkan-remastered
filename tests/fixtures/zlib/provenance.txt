@@ -1,0 +1,6 @@
+Decoded once with repository 3rdparty/lib/x64/zlib1.dll, zlibVersion()=1.2.3.
+Official zlib 1.3.1 tar.gz SHA256: 9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+fst: G:/mc2-installs/pc-lane-06/misc.fst version=0xfaddecaf entry=0 offset=11446 compressed=1815 decoded=14519 sha256=47e6767e3fb0b509ecee82a49ed689a8f855122bf8ff2cc250f40ecfba137a29
+pak: A:/Games/mc2-opengl/mc2-win64-v0.4/data/missions/gaea_peaks_01.pak entry=3 offset=468444 compressed=12845 decoded=65554 sha256=42d1cca2d64d351329aa60ed2b3ce6b28dcbe5e449332f029dc8deb9d7eea1e9
+save: A:/Games/mc2-opengl/mc2-win64-v0.4/mods/dark-gray-border-worlds-8dea68f3/data/savegame/mc2xquick.ims entry=2 offset=80053 compressed=8122 decoded=78529 sha256=fa39db11de3589258e6541a970c63c46f64939d41d994ecb32b7476f83d29670
+mod: G:/mc2-installs/pc-lane-06/mods/magic-expansion-ea22d07b/data/missions/mc2_01.pak entry=1 offset=69197 compressed=9217 decoded=40004 sha256=6485ca22d4626f9b015781f79d19da4491bae851b631c8ed140da3f1ac0c0dbe

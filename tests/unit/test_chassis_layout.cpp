@@ -78,6 +78,30 @@ LayoutComponent csvComponent(const std::vector<std::string>& row) {
 }
 }
 
+TEST_CASE("chassis_layout: stock variant ops retain typed mounts after strip") {
+    std::array<std::vector<unsigned>,8> slots;
+    slots[4] = {Ballistic}; slots[5] = {Energy}; slots[2] = {Missile,Missile};
+    const auto standard = stockWeaponLayout(slots, false);
+    auto energy = weapon();
+    LocationVariant record; record.version = 2;
+    record.items.push_back({energy.id,0,0,1,5,0,0});
+    const auto before = record.items[0];
+    CHECK(moveLocationItem(standard,record,{energy},0,4).verdict == PlaceVerdict::NoFreeHardpoint);
+    CHECK(record.items[0].location == before.location);
+    CHECK(moveLocationItem(standard,record,{energy},0,0).verdict == PlaceVerdict::NoFreeHardpoint);
+    record.items.clear();
+    CHECK(checkPlace(standard,{}, {energy,5,-1,0},5).verdict == PlaceVerdict::Legal);
+    CHECK(checkPlace(standard,{}, {energy,4,-1,0},4).verdict == PlaceVerdict::NoFreeHardpoint);
+    std::vector<LocationItem> installed{{energy,5,0,0}};
+    CHECK(checkPlace(standard,installed,{energy,5,-1,0},5).verdict == PlaceVerdict::NoFreeHardpoint);
+    auto ballistic = energy; ballistic.mountMask = Ballistic;
+    CHECK(checkPlace(standard,{}, {ballistic,4,-1,0},4).verdict == PlaceVerdict::Legal);
+    const auto omni = stockWeaponLayout(slots,true);
+    record.items.push_back(before);
+    CHECK(moveLocationItem(omni,record,{energy},0,4).verdict == PlaceVerdict::Legal);
+    CHECK(moveLocationItem(omni,record,{energy},0,6).verdict == PlaceVerdict::Legal);
+}
+
 TEST_CASE("chassis_layout: refusal precedence and hard limits") {
     auto l = roomy(); auto c = weapon(); LocationItem candidate{c, 4, -1, 0};
     CHECK(checkPlace(l, {}, candidate, 4).verdict == PlaceVerdict::Legal);

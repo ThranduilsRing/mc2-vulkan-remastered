@@ -1,5 +1,5 @@
 # The owned document and SDL shell have no MFC or engine allocation dependencies.
-find_package(ZLIB REQUIRED)
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Mc2Zlib.cmake)
 add_library(editor_document STATIC
     document/MissionDocument.cpp
     document/ObjectiveFields.cpp
@@ -212,7 +212,7 @@ target_include_directories(EditRel PRIVATE
 find_package(SDL3 REQUIRED CONFIG REQUIRED COMPONENTS SDL3)
 find_package(SDL3_mixer REQUIRED)
 find_package(SDL3_ttf REQUIRED)
-find_package(ZLIB REQUIRED)
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Mc2Zlib.cmake)
 
 target_link_libraries(EditRel PRIVATE
     editor_document

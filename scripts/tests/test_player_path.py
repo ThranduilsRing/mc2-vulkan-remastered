@@ -66,6 +66,8 @@ def test_gate_runs_the_mco_walks_only_where_mco_is_staged(tmp_path):
     steps = [("playpath", ["py", "scripts/run_player_path.py", "--scenario", "playpath"], {})]
     assert gate.install_plan(steps, tmp_path)[0][1][-1] == "playpath"
     (tmp_path / "mods" / "MechCommanderOmnitech").mkdir(parents=True)
+    assert gate.install_plan(steps, tmp_path)[0][1][-1] == "playpath,mods_switch"
+    steps = [(n, c, dict(e, MC2_GATE_NIGHTLY="1")) for n, c, e in steps]
     assert gate.install_plan(steps, tmp_path)[0][1][-1] == "playpath,mods_save,mods_load,mods_switch"
     for n in gate.MCO_PLAYPATHS:
         assert (ROOT / "tests" / "player_path_mods" / f"{n}.pp").exists() and not (pp.SCEN_DIR / f"{n}.pp").exists()

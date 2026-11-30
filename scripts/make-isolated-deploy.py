@@ -185,7 +185,7 @@ def private_copy_rel(rel: str) -> bool:
     inode would let a lane's writes reach the source install (v0.4).
     paks/: the engine maps the pak; a shared inode makes every linked install undeletable while one game runs.
     """
-    return rel.casefold().startswith(('saved_bookmarks/', 'paks/'))
+    return rel == '.pack-inputs.json' or rel.casefold().startswith(('saved_bookmarks/', 'paks/'))
 
 
 def root_binary_rel(rel: str) -> bool:
@@ -218,7 +218,7 @@ def seed_member(rel, guard, manifest):
         # Declared install assets (model_overrides cooks, data/tgl textures): deploy's asset parity requires them,
         # so a lane install without them fails its first deploy (11-14: three lanes BLOCKED on broadleaf-maple/cook.json).
         return True
-    if low in manifest or low == '.deployed_manifest.csv':
+    if low in manifest or low in ('.deployed_manifest.csv', '.pack-inputs.json'):
         # PDBs are deploy/debug outputs, never runtime seed inputs.
         return not low.endswith('.pdb')
     if seed_parity.is_parity(low):
@@ -491,6 +491,9 @@ def seed_plan(src, guard, seed, use_cache=True):
             # inventory written before this rule knew them cannot carry them:
             # pick up whatever the source has, as private copies.
             known = {r.casefold() for r, _ in links + copies}
+            receipt = src / '.pack-inputs.json'
+            if receipt.is_file() and receipt.name not in known:
+                copies.append((receipt.name, receipt.stat().st_size))
             bm_root = src / 'saved_bookmarks'
             if bm_root.is_dir():
                 for p in sorted(bm_root.rglob('*')):

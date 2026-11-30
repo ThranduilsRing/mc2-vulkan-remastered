@@ -111,6 +111,8 @@ inline Rect itemRowRect(int p, int k, int) {
     return {r.x+2,r.y+equipmentY(p)+k*(torso(p) ? 9.f : kRowItemH),r.w-4,torso(p) ? 9.f : kRowItemH};
 }// LOCATIONS | CLASSIC switch, above the panels.
 inline Rect toggleRect() { return {217, 113, 134, 15}; }   // stock x: stays clear of REMOVE
+inline Rect actionRect(int i) { return {195.f + (i % 2) * 69, 59.f + (i / 2) * 18, 66, 17}; }
+inline int actionId(int i) { static constexpr int ids[]{52,53,60,61,62}; return ids[i]; }
 
 // Panel under a legacy-canvas point. Doll is not a drop target but is hit-testable.
 inline std::optional<int> panelAt(float lx, float ly) {

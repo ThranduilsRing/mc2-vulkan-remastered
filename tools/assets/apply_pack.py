@@ -8,7 +8,7 @@ sha256-checked against the manifest (a file that changed since the pack was buil
 sha256-verified after the copy. --dry-run lists every add and remove and changes nothing. --clone-from first makes <install> a
 hardlink clone of SRC (same drive; no extra space), so the source install stays untouched.
 """
-import argparse, hashlib, json, os, shutil, sys
+import argparse, hashlib, json, os, shutil, sys, tempfile
 from pathlib import Path
 
 def sha256(p):
@@ -17,6 +17,20 @@ def sha256(p):
         for c in iter(lambda: f.read(1 << 20), b''):
             h.update(c)
     return h.hexdigest()
+
+
+def atomic_copy(src, dst, digest=None):
+    """Publish a private inode; an install may share the old inode with its seed."""
+    dst = Path(dst)
+    with tempfile.NamedTemporaryFile(dir=dst.parent, delete=False) as stream:
+        pending = Path(stream.name)
+    try:
+        shutil.copyfile(src, pending)
+        if digest is not None and sha256(pending) != digest:
+            raise ValueError(f'{dst}: sha256 mismatch before replacement')
+        os.replace(pending, dst)
+    finally:
+        pending.unlink(missing_ok=True)
 
 def clone(src, dst, superseded=None):
     """Copy (or hardlink, same drive) src to dst, leaving out every file the packs supersede whose sha256 still matches the manifest."""
@@ -61,7 +75,7 @@ def main(argv=None):
     for rel, u in adds:
         dst = install / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(packs / rel, dst)
+        atomic_copy(packs / rel, dst, u['sha256'])
         if sha256(dst) != u['sha256']:
             print(f'FAIL   {rel}: sha256 mismatch after copy'); return 1
     # prune directories the removals emptied

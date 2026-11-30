@@ -3,6 +3,7 @@
 #include "vk_owned.h"
 #include "vulkan_water_island_internal.h"
 #include "vk_dynamic_rendering.h"
+#include "Gates/render_options.h"
 int gos_GetWaterFsDebugMode();
 
 
@@ -228,6 +229,10 @@ bool init_island(WaterIsland* s, int w, int h) {
         stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT; stages[0].module = s->vert.get(); stages[0].pName = "main";
         stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT; stages[1].module = s->frag.get(); stages[1].pName = "main";
+        int32_t waterSpecData[2]{0, mc2::options::current().baseQuality < 2 ? 1 : 0};
+        const VkSpecializationMapEntry waterEntries[2]{{14, 0, sizeof(int32_t)}, {15, sizeof(int32_t), sizeof(int32_t)}};
+        const VkSpecializationInfo waterSpec{2, waterEntries, sizeof(waterSpecData), waterSpecData};
+        stages[1].pSpecializationInfo = &waterSpec;
         VkGraphicsPipelineCreateInfo gp{};
         gp.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
         gp.stageCount = 2; gp.pStages = stages;
@@ -261,10 +266,7 @@ bool init_island(WaterIsland* s, int w, int h) {
             if (!ok) { vlog("vkCreateGraphicsPipelines sun water failed."); return false; }
         }
         stages[1].module = s->frag.get();
-        const int32_t absorption = 1;
-        const VkSpecializationMapEntry absorptionEntry{14, 0, sizeof(absorption)};
-        const VkSpecializationInfo absorptionSpec{1, &absorptionEntry, sizeof(absorption), &absorption};
-        stages[1].pSpecializationInfo = &absorptionSpec;
+        waterSpecData[0] = 1;
         ds.depthWriteEnable = VK_FALSE;
         cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
         cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;
@@ -273,7 +275,7 @@ bool init_island(WaterIsland* s, int w, int h) {
         if (!mc2vk::create(s->absorption, s->device, [&](VkPipeline* h) {
             return mc2vk::infra::graphics(s->device, VK_NULL_HANDLE, 1, &gp, nullptr, h);
         })) return false;
-        stages[1].pSpecializationInfo = nullptr;
+        waterSpecData[0] = 0;
         ds.depthWriteEnable = VK_TRUE;
         cba[0].srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
         cba[0].dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;

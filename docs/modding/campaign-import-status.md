@@ -30,7 +30,8 @@ use engine commit `3eb71ee7f09759e6bb028b8b4ed76e211df9c7a8`; the external proof
 | Wolfman Driftwood (DWE) | wolfman-MC2X-DWE.exe / MC2X DWE G (R03) | Same | Older edition import/repeat PASS; runtime and revised R03 NOT RUN |
 | Wolfman The Houdini Project (HPE) | wolfman-MC2X-HPE.exe | Same | Import/repeat PASS; runtime NOT RUN |
 | Wolfman Mother's Clan (MCE) | wolfman-MC2X-MCE.exe / MC2X MCE G | Same | Older edition import/repeat PASS; runtime and newer edition NOT RUN |
-| Wolfman Rebirth of the White Company (RWC/WRC) | wolfman-MC2X-RWC.exe / wolfman-MC2X-WRC-G | Same | Older edition import/repeat PASS; runtime and newer edition NOT RUN |
+| Wolfman Rebirth of the White Company (RWC) | wolfman-MC2X-RWC.exe | Same | Import/repeat PASS; runtime NOT RUN; WRC-G is a different campaign |
+| Wolfman Warlords of the Rim Colonies (WRC-G) | wolfman-MC2X-WRC-G.exe | Same | 2026-11-30 checksum PASS; extraction blocked: Clickteam installer, unsupported by innoextract and 7-Zip; import/runtime NOT RUN |
 | Wolfman Triple Campaign Edition (TCE) | wolfman-MC2X-TCE.exe | Same; includes Dark Rain, Pictures of a Rebellion, TangoMaster | Import/repeat PASS; runtime NOT RUN |
 | Wolfman TangoMaster (TME-G) | wolfman-MC2X-TME-G | Full separate install; CVE-G base first | NOT RUN: standalone edition absent locally |
 | Wolfman UpRise (URE-G) | wolfman-MC2X-URE-G | Same | NOT RUN: download absent locally |
@@ -56,3 +57,36 @@ MC2X design releases are engine revisions, not additional campaign names.
 See [player instructions](IMPORT-CAMPAIGNS.md). Per-import errors, first-mission
 results and screenshots belong to the lane's external RESULT.html; absence of a
 screen capture must not be interpreted as a successful mission launch.
+
+## Owner install imports, 2026-11-30
+
+Target: `A:/Games/mc2-opengl/mc2-win64-v0.4`; mission checks use only the
+`G:/mc2-installs/pc-lane-10` copy. Receipts: `G:/mc2-proofs/campaign-import-3/`.
+All eight 2026-11-29 downloads passed their SHA256 sidecars. No installers ran.
+Existing editions, saves, options, launcher environment and mod selection were retained.
+
+| Download | Import status / mod folder | Campaign FITs | Mission 1 proof |
+|---|---|---|---|
+| CarverVRedux.2.exe | Installed: `carver-v-marik-intervention-4d783818` | `carver5redux` | PASS: `acb_carver_01`, 0 content errors; `carver-final/`; earlier terrain crash did not reproduce headless |
+| Borderworlds v1.4 ZIP | Installed: `dark-gray-border-worlds-8dea68f3` | `campaign_dark_gray_borderworlds`, `campaign`, `mc2xtest1`, `mc2xtest2` | PASS: `darkgray_m00_prolog_001`, 0 content errors; `borderworlds-final/` |
+| Warlords of the Rim Colonies WRC-G | Blocked extraction; no new mod | Unavailable | NOT RUN |
+| UpRise URE-G | Blocked extraction; no new mod | Unavailable | NOT RUN |
+| REAP original REAP-G | Blocked extraction; existing REAP3 retained | Unavailable | NOT RUN |
+| TangoMaster TME-G | Blocked extraction; existing legacy/TCE editions retained | Unavailable | NOT RUN |
+| Corona Crisis R70 | Blocked extraction; no new mod | Unavailable | NOT RUN |
+| Driftwood R03 DWE-G | Blocked extraction; existing MC2X-DWE retained | Unavailable | NOT RUN |
+| Mother's Clan MCE-G | Blocked extraction; existing MC2X-MCE retained | Unavailable | NOT RUN |
+
+The seven blocked EXEs use Clickteam Install Creator, not Inno Setup.
+Portable innoextract 1.9 and 7-Zip 24.09 could not extract their campaign payloads;
+per-package `*-extract.log` and `*-7z.log` retain both failures. A compatible
+Clickteam extractor or separately extracted campaign folders are still required.
+
+Mission checks use engine `089e9b607c8a5906bab594e4c8349887e2b801e7`.
+Initial ten-tick runs loaded both missions cleanly but the harness incorrectly
+required a render heartbeat in headless mode. The tested harness fix removes
+only that requirement; final receipts retain crash, timeout and content checks.
+Duration-zero requires a rendered frame and cannot serve as a headless load check;
+that diagnostic was stopped. Rendered gameplay remains NOT RUN.
+The protected options.cfg and launcher_env.json MD5s match their supplied values.
+Scratch deletion was rejected by automatic approval review (blocked by policy).

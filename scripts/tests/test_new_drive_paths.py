@@ -1,4 +1,5 @@
 """tools/new_drive_paths.py: a diff may not add a hardcoded A:/ E:/ G:/ path to scripts/ or tools/ Python code (the laptop gate has no E:)."""
+import json
 import os
 import subprocess
 import sys
@@ -52,3 +53,43 @@ def test_pc_write_roots_use_g():
     assert paths.PROOF_ROOT == "G:/mc2-proofs"
     assert paths.CRASH_ROOT == "G:/mc2-crashes"
     assert paths.SCRATCH_ROOT == "G:/mc2-tmp"
+
+
+def _tree(root, files):
+    for rel, src in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(src, encoding="utf-8")
+
+
+def test_ratchet_counts_every_drive_letter_including_test_files(tmp_path):
+    _tree(tmp_path, {
+        "scripts/a.py": '"""E:/docstring"""\nX = "C:/Windows"\nY = r"D:\\x"\n'
+                        'import os\nE = os.environ.get("R", "A:/env-default")\nM = "G:/mc2-tmp"  # drive-path: ok PC-only\n',
+        "tools/b.py": 'Z = "e:/lower-case"\n',
+        "tests/smoke/harness.py": 'T = "A:/Games/x"\n',
+        "tests/t/test_c.py": 'T = "A:/Games/x"\n',
+        "tools/lane_x.py": 'L = "A:/Games/x"\n',
+        "tools/node_modules/d.py": 'N = "E:/x"\n',
+        "docs/e.md": 'N = "E:/x"\n',
+    })
+    assert ndp.ratchet_sites(tmp_path) == {"scripts/a.py": [2, 3], "tests/smoke/harness.py": [1]}
+
+
+def test_ratchet_fails_on_a_new_site_and_on_an_unknown_file(tmp_path):
+    baseline = tmp_path / "baseline.json"
+    _tree(tmp_path, {"scripts/a.py": 'X = "A:/x"\n'})
+    assert ndp.check_ratchet(tmp_path, baseline) == ["scripts/a.py: 1 hardcoded drive path(s), baseline allows 0 (lines 1)"]
+    assert ndp.write_baseline(tmp_path, baseline) == 1
+    assert ndp.check_ratchet(tmp_path, baseline) == []
+    _tree(tmp_path, {"scripts/a.py": 'X = "A:/x"\nX2 = "A:/y"\n', "scripts/new.py": 'N = "G:/mc2-tmp"\n'})
+    bad = ndp.check_ratchet(tmp_path, baseline)
+    assert [b.split(":")[0] for b in bad] == ["scripts/a.py", "scripts/new.py"]
+    _tree(tmp_path, {"scripts/a.py": 'X = 1\n', "scripts/new.py": 'N = 1\n'})   # a drop never fails
+    assert ndp.check_ratchet(tmp_path, baseline) == []
+    assert ndp.write_baseline(tmp_path, baseline) == 0 and json.loads(baseline.read_text(encoding="utf-8")) == {}
+
+
+def test_real_tree_is_within_the_ratchet_baseline():
+    assert ndp.check_ratchet(ndp.ROOT) == []
+    assert "scripts/paths.py" not in json.loads(ndp.BASELINE.read_text(encoding="utf-8"))   # its defaults are marked

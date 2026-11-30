@@ -1,5 +1,6 @@
 #ifndef MECHLABSCREEN_H
 #define MECHLABSCREEN_H
+class LogisticsMech;
 #include <memory>
 #include <optional>
 /*************************************************************************************************\
@@ -54,7 +55,7 @@ class MechLabScreen: public LogisticsScreen
 		virtual int	handleMessage( unsigned long, unsigned long );
 
 		void	setComponent( LogisticsComponent* pComponent, bool bMessageFromLB = 0 );
-		int		addComponent( LogisticsComponent* pComponent, long& x, long& y );
+		int		addComponent( LogisticsComponent* pComponent, long& x, long& y, int panel = -1 );
 		void	beginDrag( LogisticsComponent* pComponent );
 		void	endDrag( );
 
@@ -84,6 +85,9 @@ class MechLabScreen: public LogisticsScreen
 
 		ComponentIconListBox	componentListBox;
 		aComboBox				variantList;
+		aComboBox mechList;
+		std::vector<LogisticsMech*> labMechs;
+		aObject locationFrame;
 
 		AttributeMeter attributeMeters[MECH_LAB_ATTRIBUTE_METER_COUNT];
 

@@ -55,17 +55,8 @@ target_include_directories(mc2fx_corelib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../mc2fx"
 )
 
-find_library(MC2FXP_ZLIB
-    NAMES zlib zlibstatic
-    PATHS
-        "${CMAKE_SOURCE_DIR}/3rdparty/3rdparty/lib/x64"
-        "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64"
-        "A:/Games/mc2-opengl-src/3rdparty/3rdparty/lib/x64"
-    NO_DEFAULT_PATH
-)
-if(MC2FXP_ZLIB)
-    target_link_libraries(mc2fx_corelib PRIVATE ${MC2FXP_ZLIB})
-endif()
+target_link_libraries(mc2fx_corelib PRIVATE ZLIB::ZLIB)
+
 if(WIN32)
     target_link_libraries(mc2fx_corelib PRIVATE Psapi)  # Tracy
 endif()

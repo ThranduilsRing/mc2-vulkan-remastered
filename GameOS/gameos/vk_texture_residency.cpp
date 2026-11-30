@@ -213,7 +213,10 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     if (expected!=image.pixels.size()) return {};
     // Admit upload overlap as well as the resident image. Drop authored top mips before refusing;
     // arrays retain their layer count and all copies use the reduced base extent.
-    const auto policy=RenderCore::gpuResidencyPolicy(mc2::options::current().shadowQuality);
+    // The BC6H sky can have only its 16K base level: Medium must admit it rather than retry a missing sky every frame.
+    const bool mediumHdri=mc2::options::current().shadowQuality==1 &&
+        (image.vkFormat==VK_FORMAT_BC6H_UFLOAT_BLOCK || image.vkFormat==VK_FORMAT_BC6H_SFLOAT_BLOCK);
+    const auto policy=RenderCore::gpuResidencyPolicy(mediumHdri ? 2 : mc2::options::current().shadowQuality);
     const auto maxEdge=std::min(floating?policy.terrainEdge:policy.textureEdge,deviceProps.limits.maxImageDimension2D);
     if (w>maxEdge || h>maxEdge || static_cast<uint64_t>(expected)*2>RenderCore::textureUploadCap(policy,mc2::options::current().shadowQuality,infra::physicalBudget()) || !infra::admit(static_cast<uint64_t>(expected)*2 + 128*1024)) {
         if (image.mipCount>1) {

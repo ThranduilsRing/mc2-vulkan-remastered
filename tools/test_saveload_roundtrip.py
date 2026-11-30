@@ -198,6 +198,24 @@ def test_a_positive_round_trip_passes(tmp_path, monkeypatch, capsys):
     assert "resave: PASS" in capsys.readouterr().out
 
 
+def test_nightly_repins_only_identical_successful_saves(tmp_path, monkeypatch):
+    monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
+    monkeypatch.setattr(rt, "BASELINE_DIR", str(tmp_path))
+    first, second = _save(tmp_path / "a.ims"), _save(tmp_path / "b.ims")
+    fp = {"sha": "x", "dirty": 0}
+    record = rt.baseline_record("m", 10, 20, first, second, fp)
+    record["overall"] = "stale"
+    path = tmp_path / "m.json"
+    path.write_text(json.dumps(record))
+    monkeypatch.setattr(rt.sd, "data_fingerprint", lambda *a, **k: {"digest": "fixture", "problems": []})
+    monkeypatch.setattr(rt, "run_fixture", lambda *a, **k: (str(tmp_path), first, second, fp, 3))
+    assert rt.main(["check", "--mission", "m"]) == 1
+    assert json.loads(path.read_text())["overall"] == "stale"
+    monkeypatch.setattr(rt, "run_fixture", lambda *a, **k: (str(tmp_path), first, second, fp, 0))
+    assert rt.main(["check", "--mission", "m"]) == 0
+    assert json.loads(path.read_text())["overall"] != "stale"
+
+
 def test_check_fails_when_the_run_has_no_resave_even_under_first_save_only(tmp_path, monkeypatch, capsys):
     """WHY: --first-save-only waives the lossy re-save's content, never its existence: with no re-save the check compared nothing."""
     first, resave = _save(tmp_path / "a.ims"), _save(tmp_path / "b.ims")

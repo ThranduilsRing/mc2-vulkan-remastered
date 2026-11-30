@@ -51,6 +51,21 @@ def test_heartbeat_freeze_play():
     v = evaluate(s, CFG, exit_code=0, walltime_s=31)
     assert "heartbeat_freeze_play" in v.buckets
 
+def test_headless_needs_no_render_heartbeat_but_still_checks_failures():
+    s = _base()
+    s.heartbeats_play = 0
+    s.last_heartbeat_wall_s_play = None
+    cfg = GateConfig(headless=True, duration_s=30)
+    assert evaluate(s, cfg, exit_code=0, walltime_s=31).passed
+    assert "heartbeat_freeze_play" in evaluate(s, CFG, exit_code=0, walltime_s=31).buckets
+    assert not evaluate(s, cfg, exit_code=1, walltime_s=31).passed
+    assert "timeout" in evaluate(s, cfg, exit_code=0, walltime_s=31, killed_by_timeout=True).buckets
+    s.smoke_summary_result = None
+    assert not evaluate(s, cfg, exit_code=0, walltime_s=31).passed
+    s.smoke_summary_result = "pass"
+    s.shader_errors = 1
+    assert "shader_error" in evaluate(s, cfg, exit_code=0, walltime_s=31).buckets
+
 def test_clean_shutdown_is_not_a_play_heartbeat_freeze():
     s = _base()
     s.mission_quit_wall_s = 31.0

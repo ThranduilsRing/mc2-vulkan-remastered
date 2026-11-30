@@ -22,7 +22,7 @@ inline constexpr char CHAR_EOF = '\x7f';
 
 inline constexpr int MAX_INCLUDE_DEPTH = 6;
 inline constexpr int MAXLEN_FILENAME = 256;
-inline constexpr int MAXLEN_SOURCELINE = 2048;
+inline constexpr int MAXLEN_SOURCELINE = 8192;
 inline constexpr int MAXLEN_PRINTLINE = 80;
 #define	MAXLEN_TOKENSTRING			MAXLEN_SOURCELINE
 inline constexpr int MAX_LINES_PER_PAGE = 50;

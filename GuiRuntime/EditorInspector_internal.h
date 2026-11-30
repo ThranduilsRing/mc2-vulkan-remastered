@@ -20,9 +20,11 @@ extern "C" void mc2_save_camera_bookmark(char* outPath, int outPathLen);
 #include "draw_packet_emitter.h"              // g_dpSelectedRecipeIndex
 #include "../RenderCore/RendererFeatureRegistry.h"
 #include "../RenderCore/RenderPassContract.h"  // Descriptive table.
+#include "../RenderCore/EngineView.h"          // scene debug view (shared with the editor)
 #include "RenderDebugView.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
+#include <filesystem>
 
 // Terrain tunable C-API used to be forward-declared here for an inline
 // Terrain Pass tunables panel; those controls were moved to
@@ -115,7 +117,9 @@ extern bool s_featuresOpen;
 const char* pickKindName(InspectorPickKind k);
 
 // drawImGui sections (EditorInspector_sections.cpp).
+constexpr const char* kSceneDebugSettings = "debug_state/debug_view.txt";   // install-relative dev settings
 void drawFeaturesWindow();
+void drawSceneDebugView();
 void drawCameraBookmarkSave();
 void drawCopyAll(const RenderWorld::LookupResult& lk);
 void drawRenderExplain(const RenderWorld::LookupResult& lk);

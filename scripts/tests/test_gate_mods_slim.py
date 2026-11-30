@@ -134,19 +134,21 @@ def test_nightly_without_a_window_keeps_the_slim_row(monkeypatch):
 @pytest.mark.parametrize("paths,extra", [
     (["docs/notes.md"], set()),
     (["code/mission_update.cpp"], {"determinism-mc2_24", "saveload-mc2_01"}),
-    (["code/mc2movie.cpp"], {"player-path"}),
-    (["code/logisticscomponent.cpp"], set()),
-    (["code/logisticscomponent.cpp", "code/mechlabscreen.cpp"], {"player-path"}),
-    (["code/campaign.cpp"], {"player-path"}),
+    (["code/mc2movie.cpp"], {"playpath"}),
+    (["code/logisticscomponent.cpp"], {"playpath"}),
+    (["code/logisticscomponent.cpp", "code/mechlabscreen.cpp"], {"playpath"}),
+    (["code/campaign.cpp"], {"playpath"}),
     (["code/mission_update.cpp", "code/mainmenu.cpp", "data/defs/ui.fit"],
-     {"determinism-mc2_24", "saveload-mc2_01", "player-path"}),
+     {"determinism-mc2_24", "saveload-mc2_01", "playpath"}),
+    (["GameOS/gameos/vulkan_renderer.cpp"], set()),
+    (["GuiRuntime/PlayerFrontEnd.cpp", "code/logisticsdialog.cpp"], {"playpath"}),
 ])
 def test_merge_stage_budget_pin(paths, extra):
     scheduled = gate.plan(1)
     planned = [s for s in scheduled if gate.tier_includes(s[0], 0)]
     steps, _ = gate.promote_for_diff(planned, scheduled, planned, paths, [], False)
     assert gate.promoted_stages(paths) == extra
-    assert {n for n, _, _ in steps} == {"contracts", "harnesses", "deploy", "tier1", "playpath", "mission-load"} | extra
+    assert {n for n, _, _ in steps} == {"contracts", "harnesses", "deploy", "tier1", "mission-load"} | extra
     assert gate.tier_includes("editor", 1)
 
 
@@ -156,8 +158,12 @@ def test_gate_row_charter_names_cost_and_defect_class():
     missing = sorted(n for n in names if not gate.row_charter(n))
     assert not missing, f"gate rows without a ROW_CHARTER entry (seconds, defect class): {missing}"
     for name in names:
-        seconds, defect = gate.row_charter(name)
+        seconds, defect, last_catch = gate.row_charter(name)
         assert seconds > 0 and len(defect) > 10, name
+        if gate.stage_tier(name) == 0 and name not in gate.OWNER_CRITICAL:
+            import datetime
+            assert last_catch, name
+            assert (datetime.date.today() - datetime.date.fromisoformat(last_catch.split(",")[0])).days <= 21, name
 
 
 def test_mission_load_runs_on_the_clone_worker(monkeypatch):
@@ -185,10 +191,10 @@ def test_gate_budget_is_advisory_and_excludes_lease_wait(monkeypatch, capsys, tm
     out = tmp_path / "gate-time-overrun.txt"
     monkeypatch.setattr(gate, "GATE_OVERRUN_FILE", out)
     monkeypatch.setattr(gate, "ROW_RESULTS", {"tier1": {"seconds": 900}, "deploy": {"seconds": 855}, "contracts": {"seconds": 246}})
-    assert not gate.gate_budget(0, 1900, 200)            # host lease wait is excluded
+    assert not gate.gate_budget(0, 800, 200)            # host lease wait is excluded
     assert not gate.gate_budget(1, 2500, 0)              # nightly/weekly have no per-merge budget
     assert "[GATE_BUDGET]" not in capsys.readouterr().out and not out.exists()
-    assert gate.gate_budget(0, 1900, 0, "abc123")
+    assert gate.gate_budget(0, 800, 0, "abc123")
     text = capsys.readouterr().out
     assert "[GATE_BUDGET] OVER" in text and "[GATE_TIME] tier1=900s, deploy=855s, contracts=246s" in text
     line = out.read_text()
@@ -208,12 +214,12 @@ def test_child_lease_wait_is_excluded_from_gate_budget(tmp_path, monkeypatch, ca
         child = tmp_path / "new"
         child.mkdir()
         (child / "report.json").write_text(json.dumps({"host_wait": {"lease_wait_s": 200}}))
-        return types.SimpleNamespace(returncode=0, stdout="", gate_elapsed=1300)
+        return types.SimpleNamespace(returncode=0, stdout="", gate_elapsed=800)
     assert gate.execute([("tier1", ["smoke"], {"MC2_SMOKE_ARTIFACT_ROOT": str(tmp_path)})],
                         "head", runner=runner) == 0
     assert gate.TIMINGS["host_lease_wait"] == 200
     assert gate.ROW_RESULTS["tier1"]["host_lease_wait"] == 200
-    gate.gate_budget(0, 1300, gate.TIMINGS["host_lease_wait"])
+    gate.gate_budget(0, 800, gate.TIMINGS["host_lease_wait"])
     assert "[GATE_BUDGET] OVER" not in capsys.readouterr().out
 
 
@@ -272,7 +278,7 @@ def test_child_lease_timeout_wait_is_excluded_from_gate_budget(tmp_path, monkeyp
                         "head", runner=runner) != 0   # the row stays red
     assert gate.TIMINGS["host_lease_wait"] == pytest.approx(1200, abs=10)
     assert gate.ROW_RESULTS["tier1"]["host_lease_wait"] == pytest.approx(1200, abs=10)
-    gate.gate_budget(0, 1300, gate.TIMINGS["host_lease_wait"])
+    gate.gate_budget(0, 800, gate.TIMINGS["host_lease_wait"])
     assert "[GATE_BUDGET] OVER" not in capsys.readouterr().out
 
 
@@ -295,7 +301,7 @@ def test_gate_own_lease_timeout_is_lease_wait(tmp_path, monkeypatch, capsys):
     assert not ran
     assert gate.TIMINGS["host_lease_wait"] == pytest.approx(1200, abs=10)
     assert gate.ROW_RESULTS["capture-after"]["host_lease_wait"] == pytest.approx(1200, abs=10)
-    gate.gate_budget(0, 1300, gate.TIMINGS["host_lease_wait"])
+    gate.gate_budget(0, 800, gate.TIMINGS["host_lease_wait"])
     assert "[GATE_BUDGET] OVER" not in capsys.readouterr().out
 
 

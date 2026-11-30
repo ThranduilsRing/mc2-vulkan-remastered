@@ -38,7 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from smoke_lib import fingerprint, nofocus  # noqa: E402
+from smoke_lib import fingerprint, nofocus, host_lease  # noqa: E402
 from smoke_lib import via_menu  # noqa: E402
 from smoke_lib import playpath_checks as ppc  # noqa: E402
 
@@ -301,7 +301,8 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     if sc["watch"]:
         pids = {proc.pid} | {c.pid for c in children}
         new_crashes = ppc.own_crash_dirs(crashes, crashes0, pids)
-        problems += ppc.exit_problems(ppc.trace_events(trace, trace0), pids, ppc.hitch_ms(text), new_crashes)
+        problems += ppc.exit_problems(ppc.trace_events(trace, trace0), pids, ppc.hitch_ms(text), new_crashes,
+                                     gate_load=host_lease.gate_window_blocks())
     for name in sc["nonblank"]:
         bp = ppc.blank_problem(out / f"{name}.tga")
         if bp:

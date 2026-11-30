@@ -125,7 +125,7 @@ def test_a_held_host_lease_runs_the_cpu_rows_only():
     assert got == [5, "rel"]
     cpu, game = nightly_gate.cpu_only(["deploy", "player-path", "determinism-mc2_01", "contracts"])
     assert cpu == ["deploy", "contracts"] and game == ["player-path", "determinism-mc2_01"]
-    assert nightly_gate.LEASE_WAIT_S == 3600
+    assert nightly_gate.LEASE_WAIT_S == 600
 
 
 def test_merge_gate_and_nightly_agree_on_the_worktree():

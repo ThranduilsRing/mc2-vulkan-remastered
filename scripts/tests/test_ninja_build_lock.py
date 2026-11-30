@@ -28,6 +28,7 @@ def test_warm_base_takes_the_tree_lock_before_switching_the_checkout(tmp_path, m
 def test_warm_base_holds_the_lock_while_switching(tmp_path, monkeypatch):
     import subprocess
     seen = []
+    monkeypatch.setattr(ninja_build, 'warm_should_yield', lambda: False)
 
     def fake_run(cmd, **k):
         if "switch" in cmd:
@@ -44,6 +45,39 @@ def test_warm_base_holds_the_lock_while_switching(tmp_path, monkeypatch):
     after = ninja_build.TreeLock(str(tmp_path), "t")
     assert after.acquire(0)   # released again once the detached build is launched
     after.close()
+
+
+def test_warm_yields_to_gate_and_foreground_tickets(monkeypatch):
+    import build_tokens
+    from smoke_lib import host_lease
+    monkeypatch.setattr(host_lease, 'gate_window_blocks', lambda: False)
+    snapshot = dict(holders=[], waiters=[])
+    monkeypatch.setattr(build_tokens, 'status', lambda: snapshot)
+    assert not ninja_build.warm_should_yield()
+    snapshot['holders'] = [dict(pid=os.getpid() + 1, warm=True)]
+    assert not ninja_build.warm_should_yield()
+    snapshot['waiters'] = [dict(pid=os.getpid() + 2, warm=False)]
+    assert ninja_build.warm_should_yield()
+    snapshot['waiters'] = []
+    monkeypatch.setattr(host_lease, 'gate_window_blocks', lambda: True)
+    assert ninja_build.warm_should_yield()
+
+
+def test_warm_monitor_stops_only_its_child_tree(monkeypatch):
+    import configure_ninja as config
+    calls = []
+    class Child:
+        pid = 424242
+        def __enter__(self): return self
+        def __exit__(self, *args): pass
+        def wait(self, timeout=None):
+            if timeout:
+                raise config.subprocess.TimeoutExpired('ninja', timeout)
+            return 0
+    monkeypatch.setattr(config.subprocess, 'Popen', lambda *a, **k: Child())
+    monkeypatch.setattr(config.subprocess, 'run', lambda cmd, **k: calls.append(cmd))
+    assert config.under_vcvars('ninja', stop_when=lambda: True) == 75
+    assert calls == [['taskkill', '/PID', '424242', '/T', '/F']]
 
 
 def test_second_lock_fails_fast_names_holder_then_succeeds_after_close(tmp_path):

@@ -47,6 +47,19 @@ struct ChassisLayout {
 std::optional<ChassisLayout> readChassisLayout(FitIniFile&, std::string* error = nullptr);
 std::optional<ChassisLayout> loadChassisLayout(std::string_view path, std::string* error = nullptr);
 
+inline ChassisLayout stockWeaponLayout(const std::array<std::vector<unsigned>,8>& slots, bool omni) {
+    ChassisLayout layout;
+    layout.payload = std::numeric_limits<double>::max();
+    for (int loc = 0; loc < 8; ++loc) {
+        layout.locations[loc].slots = 4096;
+        const int count = omni ? 12 : static_cast<int>(slots[loc].size());
+        for (int n = 0; n < count; ++n)
+            layout.locations[loc].hardpoints.push_back({omni ? 31u : slots[loc][n],
+                hardpointKey(std::string(locationNames[loc]) + "." + std::to_string(n)), {}});
+    }
+    return layout;
+}
+
 enum class EquipmentKind { Other, Weapon, Ammo, Sensor, Electronics, JumpJet, XLEngine, Fixed, HeatSink, Armor };
 struct LayoutComponent {
     int id = 0, size = 1, width = 1, height = 1;
@@ -251,6 +264,7 @@ inline void mapLegacyLocations(const ChassisLayout& layout, LocationVariant& rec
     std::array<int, 4> pairedFixed{};
     for (std::size_t i = 0; i < record.items.size(); ++i) {
         auto& item = record.items[i]; const auto& c = components[i];
+        if (item.location >= 0 && item.slot >= 0) continue;
         if (c.kind == EquipmentKind::Fixed) {
             if (c.id == 1) { item.location = 1; item.slot = 0; }
             else if (c.id == 22) { item.location = 1; item.slot = 1; }

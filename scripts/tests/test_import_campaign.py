@@ -553,6 +553,23 @@ def test_new_compat_keeps_its_component_table(sample, monkeypatch, missing_table
     assert (deploy / "mods/mc2x-compat/data/objects/compbas.csv").read_bytes() == b"authored ammo"
 
 
+def test_omnitech_campaign_eula_selects_mco(sample):
+    source, _ = sample
+    (source / "MCO EULA campaigns.txt").write_text("MCO campaign license")
+    assert imp.legacy.classify(str(source))["needs_compat"] == "mco-compat"
+
+
+def test_campaign_object_holes_without_loose_objects(tmp_path):
+    source, out, ref = tmp_path / "source", tmp_path / "out", tmp_path / "ref"
+    (source / "data/art").mkdir(parents=True)
+    (source / "data/art/buildings.csv").write_text(
+        "name,group,id,type,fitid\nUnavailable,0,0,VEHICLE,2092\n")
+    table(ref / "objects/object2.pak")
+    imp.fill_campaign_object_slots(source, out, [str(ref)])
+    imp.import_logistics_art(source, out)
+    assert not out.exists()
+
+
 def test_campaign_object_holes_use_authored_definitions(tmp_path):
     sys.path.insert(0, str(ROOT / "tools/mco_import"))
     from build_object2 import read_pak, write_pak, RAW, NUL

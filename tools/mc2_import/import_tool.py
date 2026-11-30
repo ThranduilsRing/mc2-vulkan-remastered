@@ -156,6 +156,8 @@ def _scan_fst_for_signals(fst_path, want_magic, want_objnum, file_cap=60):
 def _detect_family(folder, kind):
     """Return (family, max_objnum, has_mc2xres, signals[]).
     family in {MCO, MC2X, STOCK}."""
+    if _isfile(folder, "MCO EULA campaigns.txt"):
+        return "MCO", 0, False, ["Omnitech campaign EULA"]
     signals = []
     has_mc2xres = _isfile(folder, "mc2xres.dll")
     if has_mc2xres:

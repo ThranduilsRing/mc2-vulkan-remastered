@@ -522,12 +522,12 @@ def test_remote_nightly_builds_nifty_and_runs_contracts_plus_tier(tmp_path, monk
     monkeypatch.setattr(laptop_gate.subprocess, "run", git)
     monkeypatch.setattr(laptop_gate, "run", lambda cmd, log, **kw: (runs.append(cmd) or (0, 0)))
     laptop_gate._r_run("nightly-2026-11-12", ["--weekly" if weekly else "--nightly", "--base", "b" * 40])
-    assert any("claude/nifty-mendeleev" in cmd for cmd in git_calls)
+    assert any("claude/play-1113" in cmd for cmd in git_calls)
     cmd = runs[-1]
     import merge_gate
     args = merge_gate.build_parser().parse_args(cmd[2:])
     assert args.isolated_verdict and args.base == "b" * 40
-    assert args.stages == ["contracts", *nightly_gate.stage_names(weekly)]
+    assert args.stages == nightly_gate.stage_names(weekly)
     assert args.weekly == weekly
     assert laptop_gate.gate_env()["MC2_STOCK_MISSIONS_DIR"] == laptop_gate.STOCK_MISSIONS
 
@@ -555,7 +555,7 @@ def test_scheduled_cli_uses_dated_evidence_instead_of_window(monkeypatch, tmp_pa
     monkeypatch.setattr(laptop_gate, "detach_self", lambda a: got.update(window=a.window, args=a.gate_args) or 0)
     assert laptop_gate.main() == 0
     assert got["window"].startswith("nightly-")
-    assert laptop_gate.gate_branch(got["window"]) == "claude/nifty-mendeleev"
+    assert laptop_gate.gate_branch(got["window"]) == "claude/play-1113"
     assert any(a in got["args"] for a in ("--nightly", "--weekly"))
 
 
@@ -664,7 +664,7 @@ def test_unreachable_laptop_prints_the_pc_plan_with_the_tier_stages_and_runs_not
     from types import SimpleNamespace
     monkeypatch.setattr(nightly_gate, "prepare_worktree", lambda: pytest.fail("a dry run prepared the PC tree"))
     assert laptop_gate.nightly(SimpleNamespace(window="nightly-2026-11-27", gate_args=["--weekly" if weekly else "--nightly"]), dry_run=True) == 0
-    tier = ["contracts", *nightly_gate.stage_names(weekly)]
+    tier = nightly_gate.stage_names(weekly)
     assert "determinism-mc2_01" in tier and ("mods" in tier) == weekly and ("mods-slim" in tier) != weekly
     out = capsys.readouterr().out
     assert out.startswith("NIGHTLY host=pc reason=laptop-unreachable\nNIGHTLY plan: ")
@@ -693,7 +693,7 @@ def test_reachable_laptop_keeps_the_laptop_run(pc, capsys, monkeypatch):
 
 
 @pytest.mark.parametrize("mode, rc, line, rows", [
-    ("accepted", 0, "nightly PASS: ", "all"), ("lease-held", 1, "nightly FAIL: ", ["contracts", "deploy"]),
+    ("accepted", 0, "nightly PASS: ", "all"), ("lease-held", 1, "nightly FAIL: ", ["deploy", "contracts", "harnesses"]),
     ("no-verdict", 1, "nightly FAIL: ", "all"), ("unprepared", 1, "nightly FAIL: ", [])])
 def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc(pc, capsys, monkeypatch, mode, rc, line, rows):
     import nightly_gate
@@ -715,7 +715,7 @@ def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc
         assert not gates and v["verdict"] == "INFRA" and "is dirty" in v["reason"]
         return
     child, = gates
-    names = ["contracts", *nightly_gate.stage_names(False)] if rows == "all" else rows
+    names = nightly_gate.stage_names(False) if rows == "all" else rows
     assert child.argv == nightly_gate.gate_cmd(False, names, "b" * 40, None, dest.as_posix())
     assert child.kw["cwd"] == nightly_gate.ROOT and child.kw["env"]["TMP"] == nightly_gate.TMP_DIR
     if sys.platform == "win32":   # BELOW_NORMAL is console_child's mark: the child went through it
@@ -729,7 +729,7 @@ def test_nightly_cli_dry_run_prints_the_host_plan_without_detaching(pc, monkeypa
     monkeypatch.setattr(laptop_gate, "detach_self", lambda a: pytest.fail("a dry run detached"))
     assert laptop_gate.main() == 0
     out = capsys.readouterr().out
-    assert "NIGHTLY host=pc reason=laptop-unreachable" in out and "--stages contracts " in out
+    assert "NIGHTLY host=pc reason=laptop-unreachable" in out and "--stages capture-before " in out
 
 
 def test_published_head_baseline_skip_is_met_and_any_other_unrun_row_is_not(monkeypatch):

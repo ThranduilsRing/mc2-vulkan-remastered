@@ -17,6 +17,9 @@ cmake_minimum_required(VERSION 3.20)
 # viewer then links mc2_tglloader as a private dependency.
 # ---------------------------------------------------------------------------
 
+# Pinned zlib source is shared with the engine.
+
+
 add_library(mc2_tglloader STATIC
     engine_stubs.cpp
     asset_viewer_game_stubs.cpp

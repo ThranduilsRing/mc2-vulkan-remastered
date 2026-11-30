@@ -52,6 +52,9 @@ VkResult compute(VkDevice, VkPipelineCache, uint32_t, const VkComputePipelineCre
 void shader(VkShaderModule, std::string_view path, std::span<const uint32_t> code);
 void forgetShader(VkShaderModule);
 void bind(VkCommandBuffer, VkPipelineBindPoint, VkPipeline);
+// Scene debug view Wireframe (RenderCore::ViewMode::Wireframe): the line-fill twin of a scene pipeline, built from its
+// recipe on first use; other pipelines (post, HUD, depth-only) come back unchanged.
+VkPipeline wireframeTwin(VkPipeline fill);
 // Dynamic full-target viewport carrying this frame's temporal-AA jitter (zero with no consumer); scissor stays baked.
 void setSceneViewport(VkCommandBuffer, uint32_t w, uint32_t h);
 uint64_t adoptPipeline(VkDevice, VkPipeline);

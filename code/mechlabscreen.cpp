@@ -164,6 +164,7 @@ MechLabScreen::~MechLabScreen()
 	}
 
 	variantList.destroy();
+	mechList.destroy();
 
 	componentListBox.destroy();
 }
@@ -264,6 +265,14 @@ int MechLabScreen::init( FitIniFile& file )
 	variantList.ListBox().setOrange(true);
 	variantList.setParent( this );
 	variantList.setHelpID( IDS_HELP_MC_VARIANT_DROP_DOWN_LIST_BOX );
+	mechList.init(&comboFile, "VariantComboBox");
+	mechList.setReadOnly(true);
+	mechList.ListBox().setOrange(true);
+	mechList.setParent(this);
+	mechList.move(0, -25);
+	path.init(artPath, "mcl_mc_3", ".tga");
+	locationFrame.setTexture(path);
+	locationFrame.setColor(0xffffffff);
 
 	// Grid drawing, selection and drag conversion consume these same rects.
 	for (int i = 7; i <= 11; ++i) {
@@ -344,6 +353,14 @@ void MechLabScreen::begin()
 	componentCount = 0;
 	bSaveDlg = 0;
 	status = RUNNING;
+	mechList.ListBox().removeAllItems(true);
+	labMechs.clear();
+	for (auto& mech : LogisticsData::instance->getInventory()) {
+		if (mech->getVariant()->getChassis()->isVehicle()) continue;
+		labMechs.push_back(mech);
+		mechList.AddItem(mech->getChassisDisplayName().c_str(), 0xffc66600);
+		if (mech == LogisticsData::instance->getMechToModify()) mechList.SelectItem(static_cast<long>(labMechs.size()-1));
+	}
 	bDragLeft= 0;
 	bErrorDlg = 0;
 
@@ -696,8 +713,22 @@ void MechLabScreen::update()
 	// STRIP ARMOR / MAX ARMOR / STRIP WEAPONS belong to the location view (owner 11-28 lab mockup); the classic diagram keeps the stock page.
 	for ( const char* key : { "game.mcl_mc.button.strip_armor_button", "game.mcl_mc.button.max_armor_button", "game.mcl_mc.button.strip_weapons_button" } )
 	{
-		setDefsElementVisible( key, locationViewActive() );
-		setDefsElementDisabled( key, !locationViewActive() );
+		setDefsElementVisible( key, false );
+		setDefsElementDisabled( key, true );
+	}
+	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.for_add_arrow", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
+		setDefsElementVisible(key, !locationViewActive());
+	if (locationViewActive()) {
+		mechList.update();
+		const int selected = static_cast<int>(mechList.GetSelectedItem());
+		if (selected >= 0 && selected < static_cast<int>(labMechs.size()) && labMechs[selected] != LogisticsData::instance->getMechToModify()) {
+			if (LogisticsData::instance->setMechToModify(labMechs[selected])) { pVariant = nullptr; begin(); return; }
+		}
+		if (!mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
+			for (int i = 0; i < 5; ++i) if (ml::actionRect(i).contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY()))) {
+				const int id = ml::actionId(i);
+				if (i >= 2 || getButton(id)->isEnabled()) handleMessage(0,id);
+			}
 	}
 	if ( !MPlayer || !ChatWindow::instance()->pointInside(userInput->getMouseX(), userInput->getMouseY()) )
 		LogisticsScreen::update();
@@ -1148,8 +1179,8 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	LogisticsScreen::render(xOffset, yOffset );
 	if (pCurComponent) {
 		auto line = [&](float y, std::string_view value, std::uint32_t color) {
-			GuiRuntime::DrawUiText((195 + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				150 * tbSx, 12 * tbSy, value.data(), color, static_cast<int>(10 * tbSy), 0, "");
+			GuiRuntime::DrawUiText(((locationViewActive() ? 357 : 195) + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
+				150 * tbSx, 12 * tbSy, value.data(), locationViewActive() ? 0xffc66600 : color, static_cast<int>(10 * tbSy), 0, "");
 		};
 		char value[96];
 		line(60, pCurComponent->getName(), 0xffe8eef4);
@@ -1165,6 +1196,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType()), pCurComponent->getRecycleTime());
 		line(99, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
+			if (locationViewActive()) x += 162;
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
 				70 * tbSx, 2 * tbSy, 0xff25323e, true);
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
@@ -1284,6 +1316,13 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	variantList.move( xOffset, yOffset );
 	variantList.render();
 	variantList.move( -xOffset, -yOffset );
+	if (locationViewActive()) {
+		if (mechList.ListBox().isShowing()) {
+			auto& list = mechList.ListBox();
+			GuiRuntime::DrawUiRect(list.globalX()*tbSx+tbOx, list.globalY()*tbSy+tbOy, list.width()*tbSx, list.height()*tbSy, 0xff101820, true);
+		}
+		mechList.move(xOffset,yOffset); mechList.render(); mechList.move(-xOffset,-yOffset);
+	}
 	aObject::endTextBridge();
 
 	if ( pDragComponent )
@@ -1924,7 +1963,7 @@ int MechLabScreen::canAddComponent( LogisticsComponent* pComponent )
 }
 
 
-int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& y )
+int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& y, int panel )
 {
 	if ( !pComponent )
 		return -1;
@@ -1956,7 +1995,7 @@ int MechLabScreen::addComponent( LogisticsComponent* pComponent, long& x, long& 
 	}
 	
 	if ( pComponent )
-		retVal = pVariant->addComponent( pComponent, x, y );
+		retVal = panel >= 0 && !isPackageChassis(pVariant) ? pVariant->addComponentAtLocation(pComponent,x,y,panel) : pVariant->addComponent(pComponent,x,y);
 
 	// Every entry (drop, double-click, Add button) says why it was refused.
 	if ( retVal != NO_ERR )
@@ -2396,8 +2435,12 @@ void gatherPanelItems(LogisticsVariant* v, int panel, std::vector<LocItem>& out)
 		if (!pc) {
 			long x = -1, y = -1;
 			const int refusal = v->canAddComponent(cand, x, y);
-			s_locLegal[p] = !refusal;
+			const int type = cand->getType();
+			const bool weapon = type == COMPONENT_FORM_WEAPON || type == COMPONENT_FORM_WEAPON_ENERGY || type == COMPONENT_FORM_WEAPON_BALLISTIC || type == COMPONENT_FORM_WEAPON_MISSILE;
+			s_locLegal[p] = !refusal && (!weapon || v->stockWeaponLocation(cand,p).has_value());
 			if (refusal) s_locReason[p] = mc2::components::placementRefusal(refusal);
+			if (weapon && !v->stockWeaponLocation(cand,p))
+				s_locReason[p] = std::string("no ") + (type == COMPONENT_FORM_WEAPON_BALLISTIC ? "ballistic" : type == COMPONENT_FORM_WEAPON_MISSILE ? "missile" : "energy") + " hardpoint in " + ml::panelTitle(p);
 		}
 		else if (cand->getType() == COMPONENT_FORM_JUMPJET) {
 			long x = -1, y = -1;
@@ -2459,7 +2502,9 @@ std::optional<MechLabScreen::PlacedAt> MechLabScreen::placeInPanel( LogisticsCom
 	}
 	long x = place.x, y = place.y;
 	if ( !pc )
-	{	// stock chassis have no slot table: any panel drop uses the legacy grid auto-placement and the item shows where the layout record puts it
+	{
+		refreshLocationVerdicts(pVariant,pComponent);
+		if (!s_locLegal[panel]) { showDropRefusal(s_locReason[panel]); return std::nullopt; }
 		x = y = -1;
 		const int refusal = pVariant->canAddComponent( pComponent, x, y );
 		if ( refusal )
@@ -2475,7 +2520,7 @@ std::optional<MechLabScreen::PlacedAt> MechLabScreen::placeInPanel( LogisticsCom
 		soundSystem->playDigitalSample( LOG_WRONGBUTTON );
 		return std::nullopt;
 	}
-	if ( 0 != addComponent( pComponent, x, y ) )
+	if (0 != addComponent(pComponent,x,y,panel))
 		return std::nullopt;
 	// the placed INSTANCE: its cell is what Remove, selection and the highlight use (several copies share one component)
 	std::vector<LocItem> items;
@@ -2679,6 +2724,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		r = screen(r); GuiRuntime::DrawUiRect(r.x,r.y,r.w,r.h,color,filled);
 	};
 	auto text = [&](ml::Rect r, std::string value, std::uint32_t color = 0xffa0b0c0, float size = 8.f, int align = 0) {
+		if (locationViewActive() && color != 0xff808890) color = 0xffc66600;
 		r = screen(r);
 		const int pixels = static_cast<int>(size*tbSy);
 		std::vector<std::string> lines;
@@ -2699,6 +2745,24 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	text({toggle.x,toggle.y+2,toggle.w*.5f,toggle.h},"LOCATIONS",0xffffffff,11,2);
 	text({toggle.x+toggle.w*.5f,toggle.y+2,toggle.w*.5f,toggle.h},"CLASSIC",0xffffffff,11,2);
 	if (!on) return;
+	// Nine-slice the stock yellow/black button brackets, preserving their corners.
+	auto frame = [&](ml::Rect r) {
+		const float u[]{0,5,171,176}, v[]{80,85,117,122};
+		const float x[]{r.x,r.x+2,r.x+r.w-2,r.x+r.w}, y[]{r.y,r.y+2,r.y+r.h-2,r.y+r.h};
+		for (int row=0; row<3; ++row) for (int col=0; col<3; ++col) {
+			if (row == 1 && col == 1) continue;
+			locationFrame.setUVs(u[col],v[row],u[col+1],v[row+1]);
+			locationFrame.moveTo(static_cast<long>(x[col])+xOffset,static_cast<long>(y[row])+yOffset);
+			locationFrame.resize(static_cast<long>(x[col+1]-x[col]),static_cast<long>(y[row+1]-y[row]));
+			locationFrame.render();
+		}
+	};
+	static constexpr const char* labels[]{"ADD","REMOVE","strip armor","max armor","strip weapons"};
+	for (int i=0; i<5; ++i) {
+		const auto r = ml::actionRect(i); fill(r,0xff000000); frame(r);
+		const bool enabled = i >= 2 || getButton(ml::actionId(i))->isEnabled();
+		text({r.x+3,r.y+2,r.w-6,r.h-4},labels[i],enabled ? 0xffc66600 : 0xff808890,11,2);
+	}
 	const auto allocation = pVariant->armorAllocation(MPlayer != nullptr);
 	const auto cap = pVariant->armorCapacity();
 	const int pool = pVariant->getArmor();
@@ -2716,7 +2780,8 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		const auto r = ml::panelRect(p);
 		fill(r,0xe8101820);
 		const bool candidate = pDragComponent || pInspectedComponent || componentListBox.GetSelectedItem() != -1;
-		fill(r,candidate ? (s_locLegal[p] ? 0xff40ff80 : 0xffff4040) : p == s_locHover ? 0xffd0d8e0 : 0xff5a6a78,false);
+		if (candidate) fill(r,s_locLegal[p] ? 0xff40ff80 : 0xffff4040,false);
+		frame(r);
 		text({r.x+3,r.y+1,r.w-6,11},ml::panelTitle(p),0xffffffff,9);
 		for (bool rear : {false,true}) {
 			if (rear && !ml::torso(p)) continue;
@@ -2736,7 +2801,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		}
 		const float statY = r.y+(ml::torso(p) ? 38.f : 25.f);
 		text({r.x+3,statY,r.w-6,10},"AVL "+std::to_string(mc2::armor::available(allocation,p,cap,pool)));
-		text({r.x+3,statY+10,r.w-6,10},"STRUCTURE "+std::to_string(pVariant->getChassis()->structure[p]),0xff808890);
+		text({r.x+3,statY+10,r.w-6,10},"STRUCTURE "+std::to_string(pVariant->getChassis()->structure[p]));
 		std::vector<LocItem> items; gatherPanelItems(pVariant,p,items);
 		const int count = static_cast<int>(items.size());
 		const int first = ml::clampScroll(count,s_locView.scroll[p],p);
@@ -2791,7 +2856,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 			text({rr.x+rr.w-23,rr.y,22,rr.h},weight,0xffa0b0c0,7,2);
 		}
 	}
-	const auto r = ml::summaryRect(); fill(r,0xe8101820); fill(r,0xff5a6a78,false);
+	const auto r = ml::summaryRect(); fill(r,0xe8101820); frame(r);
 	text({r.x+3,r.y+2,r.w-6,11},pVariant->getName(),0xffffffff,9);
 	text({r.x+3,r.y+14,r.w-6,10},"COST "+std::to_string(pVariant->getCost()));
 	text({r.x+3,r.y+24,r.w-6,10},"ARMOR "+std::to_string(mc2::armor::total(allocation))+" / "+std::to_string(pool));
@@ -2816,4 +2881,6 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		: std::snprintf(mass,sizeof mass,"EQUIPMENT %.1f t",static_cast<double>(mc2pkg::massUsed(placed)));
 	if (mn > 0) std::snprintf(mass+mn,sizeof mass-mn," | TOTAL %.1f / %.1f t",static_cast<double>(pVariant->getWeight()),static_cast<double>(pVariant->getMaxWeight()));
 	text(strip,std::string(mass)+(special ? " | "+std::to_string(special)+" special: CLASSIC" : ""),0xffffd060,9,2);
+	text({285,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);
+	text({285,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
 }

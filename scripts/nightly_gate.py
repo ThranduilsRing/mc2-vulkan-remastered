@@ -20,12 +20,12 @@ ROOT = NIGHTLY_ROOT   # where merge_gate.py / gate_wait.py / the build run
 sys.path.insert(0, HERE)
 import console_child  # noqa: E402  (BELOW_NORMAL + CREATE_NO_WINDOW for every child)
 
-from smoke_lib.paths import PROOF_ROOT
+from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
 
 PROOF_ROOT = (PROOF_ROOT + '/merge-gate')
-NIFTY = "claude/nifty-mendeleev"
+NIFTY = "claude/play-1113"
 TMP_DIR = "G:/mc2-tmp"
-LEASE_WAIT_S = 60 * 60
+LEASE_WAIT_S = 10 * 60
 CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still run when the host lease stays held
 
 
@@ -205,7 +205,7 @@ def stage_names(weekly):
     import merge_gate
     tier = 2 if weekly else 1
     return [n for n, _c, _e in merge_gate.plan(1)
-            if n == "deploy" or (merge_gate.stage_tier(n) >= 1 and merge_gate.tier_includes(n, tier))]
+            if merge_gate.tier_includes(n, tier)]
 
 
 def required_stages(names):
@@ -229,7 +229,8 @@ def gate_cmd(weekly, names, base, window, proof):
     py = [sys.executable]
     return py + [f"{ROOT}/scripts/gate_wait.py", "--timeout", "7200", "--log", f"{proof}/gate_wait.log", "--"] + py + [
         f"{ROOT}/scripts/merge_gate.py", "--weekly" if weekly else "--nightly", "--proofs-dir", proof, "--isolated-verdict",
-        "--base", base, *(["--window", str(window)] if window else []), "--stages"] + names
+        "--base", base, "--keep-going", "--install", INSTALL_ROOT + "/merge-gate",
+        *(["--window", str(window)] if window else []), "--stages"] + names
 
 
 def main(argv=None):

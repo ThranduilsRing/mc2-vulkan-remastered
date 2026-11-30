@@ -174,6 +174,9 @@ def refresh_seed(seed: Path, ref: Path, dry_run: bool = False) -> int:
                 raise SystemExit(f"{PREFIX} FAIL: payload manifest mismatch {src}")
             if not dst.is_file() or dst.stat().st_size != src.stat().st_size or _sha(dst) != row["sha256"]:
                 todo.add(rel)
+    if ((ref / '.pack-inputs.json').is_file() and
+            (not (seed / '.pack-inputs.json').is_file() or _sha(ref / '.pack-inputs.json') != _sha(seed / '.pack-inputs.json'))):
+        todo.add('.pack-inputs.json')
     for rel in sorted(todo):
         if not dry_run:
             _atomic_copy(contained_path(ref, rel), contained_path(seed, rel))

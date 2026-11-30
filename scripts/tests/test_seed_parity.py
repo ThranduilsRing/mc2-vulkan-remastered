@@ -274,6 +274,14 @@ def test_payload_refresh_after_game_and_editor_preserves_old_hardlinks(tmp_path,
     sp.require_seed(seed)
 
 
+def test_seed_refresh_preserves_pack_reuse_receipt(tmp_path):
+    ref = tree(tmp_path / 'ref', {**SHARED, '.pack-inputs.json': b'{"inputs":"packed"}'})
+    seed = tree(tmp_path / 'seed', SHARED)
+    assert sp.refresh_seed(seed, ref) == 1
+    assert (seed / '.pack-inputs.json').read_bytes() == (ref / '.pack-inputs.json').read_bytes()
+    assert sp.refresh_seed(seed, ref) == 0
+
+
 def test_failed_atomic_copy_keeps_seed_file_and_cleans_temp(tmp_path, monkeypatch):
     # Trigger path: scripts/seed_parity.py.
     source = tree(tmp_path / "ref", {"mc2.exe": b"new"})

@@ -62,3 +62,18 @@ def test_main_accepts_the_hud_flag():
     with pytest.raises(SystemExit) as exc:
         ab.main(["--hud"])
     assert str(exc.value) == "--bookmarks required"
+
+
+def test_single_pose_capture_is_compared(tmp_path):
+    stem = ab.capture_stem("mc2_01_water#water_oblique_low")
+    assert stem == "mc2_01_water__water_oblique_low"
+    assert ab.capture_stem("mc2_01_water") == "mc2_01_water"
+    for side in ("a", "b"):
+        d = tmp_path / side / stem
+        d.mkdir(parents=True)
+        _png(d / "mc2_01_water_oblique_low.png", (10, 20, 30))
+        (tmp_path / side / "_repo_bookmarks").mkdir()
+    assert ab.discover_bookmarks(tmp_path / "a", tmp_path / "b") == [stem]
+    rows = ab.compare(tmp_path / "a", tmp_path / "b", tmp_path / "cmp", [])
+    assert len(rows) == 1
+    assert not ab.compare.problems
