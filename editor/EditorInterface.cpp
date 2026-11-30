@@ -62,8 +62,6 @@ void EditorInterface::handleKeyDown( int Key )
 	bool shiftDn = GetAsyncKeyState( KEY_LSHIFT ) ? true : false;
 	bool ctrlDn = GetAsyncKeyState( KEY_LCONTROL ) ? true : false;
 	long altDn = GetAsyncKeyState( KEY_LMENU ) ? true : false;
-	if (!shiftDn && !ctrlDn && !altDn && (Key == KEY_W || Key == KEY_E || Key == KEY_R))
-		setGizmoOperation(Key);
 
 	if ( Key == KEY_SPACE )
 	{
