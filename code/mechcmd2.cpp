@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "vk_scene_renderer.h"
 #include "render_submissions.h"
 #include "Gates/preferences_legacy.h"
@@ -343,7 +344,7 @@ void __stdcall InitializeGameEngine()
 			gos_srand(seed);
 			SetSimMissionSeed(seed);   // pre-mission ABL seedRandom(-1) reseeds from the startup seed
 		} else {
-			gos_srand(timeGetTime());
+			gos_srand(mc2::time::ticks32());
 		}
 	}
 
