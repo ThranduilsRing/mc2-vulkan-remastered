@@ -603,7 +603,10 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 		if (terrainAngularSpheres.size() != static_cast<size_t>(getMaxObjects() + 1))
 			terrainAngularSpheres.assign(getMaxObjects() + 1, {});
 		auto& dirty = mc2::terrainDirtyQueue();
-		const glm::mat4 worldToClip = eye ? eye->getWorldToClip() : glm::mat4{0.0f};
+		mc2::AngularCullView cullView;
+		if (eye)
+			cullView = {eye->getWorldToClip(), eye->getCameraOrigin(), Camera::cameraFrame.i, Camera::cameraFrame.j,
+				Camera::cameraFrame.k, eye->verticalSphereClipConstant, eye->horizontalSphereClipConstant};
 		const float nightFactor = eye ? eye->nightFactor : 0.0f;
 		const bool isNight = eye && eye->isNight;
 		// A resident static holds no frame lights or effects, so the continuous nightFactor (which
@@ -613,7 +616,7 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 		const bool fullInvalidate = TerrainRuntime::g_heightEpoch != terrainPresentationHeightEpoch ||
 			mc2::terrainNightFullInvalidate(terrainPresentationNightFactor, nightFactor, terrainPresentationIsNight, isNight);
 		if (fullInvalidate) std::fill(terrainAngularSpheres.begin(), terrainAngularSpheres.end(), mc2::AngularSphere{});
-		if (fullInvalidate || nightFactor != terrainPresentationNightFactor || worldToClip != terrainPresentationWorldToClip) {
+		if (fullInvalidate || nightFactor != terrainPresentationNightFactor || cullView != terrainPresentationCullView) {
 			ZoneScopedN("Presentation.Terrain.Invalidate"); MC2_HITCH_CAUSE("Presentation.Terrain.Invalidate");
 			auto bind = [this](long h) {
 				if (objList[h] && objList[h]->getAppearance()) objList[h]->getAppearance()->terrainPresentationHandle = h;
@@ -644,7 +647,7 @@ void GameObjectManager::updateAppearancesOnly( bool terrain, bool movers, bool o
 					});
 				}
 			}
-			terrainPresentationWorldToClip = worldToClip;
+			terrainPresentationCullView = cullView;
 			terrainPresentationHeightEpoch = TerrainRuntime::g_heightEpoch;
 			terrainPresentationNightFactor = nightFactor;
 			terrainPresentationIsNight = isNight;

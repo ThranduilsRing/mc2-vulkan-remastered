@@ -232,7 +232,7 @@ void GameObjectManager::setNumObjects (long nMechs,
 	mc2::terrainDirtyQueue().reset(getMaxObjects() + 1);
 	staticResident.reset(getMaxObjects() + 1);
 	blockWasActive.assign(Terrain::numObjBlocks, 0);
-	terrainPresentationWorldToClip = glm::mat4{0.0f};
+	terrainPresentationCullView = {};
 	terrainAngularSpheres.clear();
 	terrainPresentationHeightEpoch = ~uint64_t{0};
 	terrainPresentationNightFactor = -1.0f;
