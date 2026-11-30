@@ -272,6 +272,7 @@ public:
 			char				forestId;
 			float				scale;
 			bool				isHoverCraft;
+			bool				terrainTree = false;   // the game makes it a TERROBJ_TREE (feeds the forest-floor mask)
 			~Building();
 		};
 

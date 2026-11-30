@@ -258,7 +258,9 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			bldgFile.seekBlock("General");				
 			bldg.isHoverCraft = false;
 			bldgFile.readIdBoolean("HoverCraft", bldg.isHoverCraft);
-			bldgFile.seekBlock("ObjectType");				
+			// The game's TerrainObjectType::init: a TreeData block without TerrainObjectData makes a TERROBJ_TREE.
+			bldg.terrainTree = bldgFile.seekBlock("TerrainObjectData") != NO_ERR && bldgFile.seekBlock("TreeData") == NO_ERR;
+			bldgFile.seekBlock("ObjectType");
 			char tmpBuf[2000];
 			strcpy(tmpBuf, "");
 			bldgFile.readIdString("Name", tmpBuf, 1000);
