@@ -145,12 +145,12 @@ TEST_CASE("EnvironmentGpu/night switch dims the full baked daylight, not just it
 
     // Pin the production caller as well: the ratio must precede the day-only
     // SH relight guard, otherwise this helper's night branch is unreachable.
-    std::ifstream caller(std::filesystem::path(MC2_REPO_ROOT) / "code/gamecam.cpp");
+    std::ifstream caller(std::filesystem::path(MC2_REPO_ROOT) / "mclib/camera.cpp");
     REQUIRE(caller.good());
     const std::string source{std::istreambuf_iterator<char>(caller), {}};
-    const auto begin = source.find("void GameCamera::renderTerrainSceneState()");
+    const auto begin = source.find("RenderCore::LegacyMissionLighting Camera::missionLightingInputs()");
     const auto call = source.find("mc2_FlatLightRatio(flatIntensity", begin);
-    const auto guard = source.find("if (!eye->getIsNight())", begin);
+    const auto guard = source.find("if (!getIsNight())", begin);
     REQUIRE(call != std::string::npos);
     REQUIRE(guard != std::string::npos);
     CHECK(call < guard);

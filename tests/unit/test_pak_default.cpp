@@ -86,8 +86,10 @@ TEST_CASE("pakdefault/ReadArchiveBytes returns the pak bytes") {
     CHECK(mc2::vfs::pakIo.pakOpens.load() == opens + 1);
     CHECK(ReadArchiveBytes(kKey, 2).empty());                 // over the caller's cap
 }
-TEST_CASE("pakdefault/a pak-backed File cannot be a parent") {
+TEST_CASE("pakdefault/a pak-backed File is a parent: the child is a RAM copy of its slice (packet archives in a pack)") {
     Scratch s;
     File parent; REQUIRE(parent.open(kKey) == NO_ERR);
-    File child; CHECK(child.open(&parent, 1, -1) != NO_ERR);
+    File child; CHECK(child.open(&parent, 1, -1) == NO_ERR);
+    CHECK(child.getLength() == 1);
+    CHECK(File().open(&parent, 100, -1) != NO_ERR);          // a slice past the member is still refused
 }
