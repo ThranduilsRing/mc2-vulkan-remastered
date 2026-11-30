@@ -75,6 +75,9 @@ def warm(root, argv, tree):
 
 
 def _warm_locked(root, argv, tree, base):
+    if warm_should_yield():
+        print('warm: skipped for foreground build or gate', flush=True)
+        return
     if base:
         dirty = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
                                **console_child.child_kwargs(redirected=True)).stdout.strip()
@@ -175,14 +178,26 @@ def pool_jobs(argv):
     idx = next(i for i, a in enumerate(argv) if a.startswith("-j"))
     want = int(argv[idx][2:] or "2")
     # Keep one ticket for the entire wait; retrying timed-out acquisitions would lose FIFO position.
-    tokens = build_tokens.acquire(want, on_wait=lambda total: print(
+    tokens = build_tokens.acquire(want, **({'timeout_s': 0} if os.environ.get('_MC2_WARM_BUILD') == '1' else {}), on_wait=lambda total: print(
         f"[build-tokens] host pool of {total} jobs is busy; queued FIFO (scripts/build_tokens.py status)", flush=True))
+    if not len(tokens):
+        sys.exit('warm: skipped because build pool is busy')
     width = max(1, min(want, len(tokens)))  # a small build reserves the floor without adding workers
     if tokens.waited_s >= 1:
         print(f"[build-tokens] waited {tokens.waited_s:.0f}s, running -j{width}", flush=True)
     argv = list(argv)
     argv[idx] = "-j" + str(width)
     return argv, tokens
+
+
+def warm_should_yield():
+    from smoke_lib import host_lease
+    import build_tokens
+    if host_lease.gate_window_blocks():
+        return True
+    snapshot = build_tokens.status()
+    return any(row['pid'] != os.getpid() and not row.get('warm')
+               for row in snapshot['holders'] + snapshot['waiters'])
 
 
 def build_warning(root, tree):
@@ -264,6 +279,10 @@ def main():
     started = None
     if "--warm-run" in argv:
         argv.remove("--warm-run")
+        os.environ['_MC2_WARM_BUILD'] = '1'
+        if warm_should_yield():
+            print('warm: skipped for foreground build or gate', flush=True)
+            return
         started = time.monotonic()
     if not any(not a.startswith("-") for a in argv):
         argv += DEFAULT_TARGETS
@@ -276,6 +295,10 @@ def main():
     if tree != DEFAULT_TREE and not os.path.exists(f"{root}/{tree}/build.ninja"):
         configure(root, tree)
     dry_run = "-n" in argv
+    # Register foreground demand before waiting on a tree held by a warm build.
+    tokens = None
+    if not dry_run and os.environ.get("MC2_BUILD_TOKENS", "1") != "0":
+        argv, tokens = pool_jobs(argv)
     lock = None
     if not dry_run:   # one build per tree: a lane's own build waits for the slot's warm build instead of racing it (sccache / LNK1104)
         lock = TreeLock(root, tree)
@@ -297,11 +320,14 @@ def main():
     env = compile_cache_env(root) if tree_uses_cache(root, tree) else None  # sccache tree (the default; configure_ninja.py --no-compile-cache opts out)
     if env:
         ensure_cache_server(root, env)
-    tokens = None
-    if not dry_run and os.environ.get("MC2_BUILD_TOKENS", "1") != "0":
-        argv, tokens = pool_jobs(argv)
     command = subprocess.list2cmdline([NINJA, "-C", f"{root}/{tree}"] + argv)
-    rc = under_vcvars(command, env)
+    rc = under_vcvars(command, env, stop_when=warm_should_yield) if started is not None else under_vcvars(command, env)
+    if started is not None and rc == 75:
+        if tokens is not None:
+            tokens.close()
+        if lock is not None:
+            lock.close()
+        return 0
     if rc == 0 and not dry_run and drop_oversize_pdb(root, tree):
         rc = under_vcvars(command, env)  # Fresh full symbols from the same objects; no second compile.
     if rc == 0 and not dry_run:   # fresh build.ninja (cmake regenerated it): drop shader outputs whose source is gone

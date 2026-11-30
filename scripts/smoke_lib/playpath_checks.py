@@ -174,7 +174,7 @@ def trace_size(path: Path) -> int:
         return 0
 
 
-def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list) -> list:
+def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gate_load=False) -> list:
     """Verdict on a play-path run from the diagnostic trace of its processes (parent and relaunched children)."""
     mine = [e for e in events if e.get("pid") in pids]
     problems = []
@@ -185,7 +185,14 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list) -> 
     for pid in sorted(pids):
         if pid not in reasons:
             problems.append(f"no EXIT_REASON record for pid {pid} (hard exit, hang-kill or crash)")
-    problems += [f"frame {ms:.0f} ms > {HITCH_LIMIT_MS:.0f} ms after load" for ms in hitch_ms if ms > HITCH_LIMIT_MS]
+    for ms in hitch_ms:
+        if ms <= HITCH_LIMIT_MS:
+            continue
+        message = f"frame {ms:.0f} ms > {HITCH_LIMIT_MS:.0f} ms after load"
+        if gate_load:
+            print(f"WARN: {message} (concurrent gate load)", flush=True)
+        else:
+            problems.append(message)
     problems += [f"crash bundle {d}" for d in crash_dirs]
     return problems
 
