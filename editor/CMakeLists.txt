@@ -41,7 +41,6 @@ function(add_editor_shell target)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:${target}>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64/zlib1.dll" "$<TARGET_FILE_DIR:${target}>"
         VERBATIM)
 endfunction()
 
@@ -291,15 +290,6 @@ foreach(_t IN LISTS _editor_runtime_dll_targets)
     add_custom_command(TARGET EditRel POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:${_t}>" "$<TARGET_FILE_DIR:EditRel>"
-        VERBATIM
-    )
-endforeach()
-
-foreach(_dll_name zlib1.dll)
-    add_custom_command(TARGET EditRel POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64/${_dll_name}"
-                "$<TARGET_FILE_DIR:EditRel>"
         VERBATIM
     )
 endforeach()

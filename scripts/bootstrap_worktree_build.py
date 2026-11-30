@@ -40,9 +40,9 @@ CMAKE_BT = ("C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Comm
             "IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe")
 
 # Untracked prebuilt-dependency dirs a fresh worktree lacks. Copied from a donor.
-DEP_DIRS = ["sdl3", "cmake", "lib", "include", "ffmpeg-lgpl-win64"]
+DEP_DIRS = ["cmake", "lib", "include", "ffmpeg-lgpl-win64"]
 # Sentinel that proves a worktree's 3rdparty deps are populated.
-DONOR_SENTINEL = os.path.join("3rdparty", "sdl3", "lib", "SDL3.lib")
+DONOR_SENTINEL = os.path.join("3rdparty", "lib", "x64", "SDL2.lib")
 
 
 def log(m):
@@ -138,8 +138,6 @@ def cache_args(worktree):
         # -DMC2_VULKAN=OFF, so the native lane always selects it explicitly.
         "-DMC2_VULKAN=ON",
         f"-DCMAKE_PREFIX_PATH={tp}/cmake",
-        f"-DZLIB_INCLUDE_DIR={tp}/include",
-        f"-DZLIB_LIBRARY={tp}/lib/x64/zlib.lib",
     ]
 
 

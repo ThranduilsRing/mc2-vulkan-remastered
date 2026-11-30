@@ -181,6 +181,22 @@ def test_seed_build_dlls_from_3rdparty_and_redist(tmp_path):
     assert dp.seed_build_dlls(str(build), str(ROOT)) == []  # idempotent
 
 
+def test_seed_build_dlls_prefers_this_builds_vcpkg(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp.sys, "platform", "win32")
+    build, legacy = tmp_path / "build", tmp_path / "legacy"
+    sdk = build / "vcpkg_installed" / "x64-windows" / "bin"
+    sdk.mkdir(parents=True)
+    legacy.mkdir()
+    for name in ("SDL3.dll", "freetype.dll"):
+        (sdk / name).write_bytes(b"pinned SDK")
+        (legacy / name).write_bytes(b"stale SDK")
+    monkeypatch.setattr(dp, "dll_source_dirs", lambda _: [str(legacy)])
+    names = ["SDL3.dll", "freetype.dll"]
+    assert dp.seed_build_dlls(str(build), "unused", names) == names
+    assert all((build / name).read_bytes() == b"pinned SDK" for name in names)
+    assert dp.seed_build_dlls(str(build), "unused", names) == []
+
+
 def test_dll_sources_are_this_repo_or_the_toolchain():
     for d in dp.dll_source_dirs(str(ROOT)):
         norm = d.replace("\\", "/")
