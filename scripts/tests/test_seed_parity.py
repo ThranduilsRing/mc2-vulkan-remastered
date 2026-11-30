@@ -68,6 +68,15 @@ def test_declared_assets_checked_repaired_and_snapshotted(tmp_path, monkeypatch,
         sp.refresh_seed(seed, ref)
 
 
+def test_declared_asset_inside_a_packed_reference_is_not_missing(tmp_path, monkeypatch):
+    ref = tree(tmp_path / "v04", SHARED)
+    monkeypatch.setattr(sp, "declared_assets", lambda: {"data/tgl/128/maple.tga": "0" * 64})
+    with pytest.raises(SystemExit, match="missing declared asset"):
+        sp.reference_files(ref)
+    monkeypatch.setattr(sp.asset_parity, "packed_superseded", lambda install: {"data/tgl/128/maple.tga"})
+    assert "data/tgl/128/maple.tga" not in sp.reference_files(ref)
+
+
 def test_parity_classification():
     assert all(sp.is_parity(rel) for rel in SHARED)
     assert not any(sp.is_parity(rel) for rel in NOT_SHARED)
