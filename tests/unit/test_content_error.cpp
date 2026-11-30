@@ -1,5 +1,15 @@
 #include "doctest.h"
 #include "content_error.h"
+#include "../../code/mover_move_type.h"
+
+TEST_CASE("content_error/MC2X drone uses air path map without losing its type") {
+    CHECK(MOVETYPE_DRONE == 2);
+    CHECK(moveLevelForType(MOVETYPE_GROUND) == 0);
+    CHECK(moveLevelForType(MOVETYPE_AIR) == 2);
+    CHECK(moveLevelForType(MOVETYPE_DRONE) == 2);
+    CHECK(moveLevelForType(-1) == -1);
+    CHECK(moveLevelForType(NUM_MOVETYPES) == -1);
+}
 
 TEST_CASE("content_error/stock and broken fixture counts") {
     using namespace mc2::content;
