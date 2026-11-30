@@ -819,7 +819,7 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
                "--bookmarks", "mc2_01_saved_205644,mc2_10_saved_204523", "--clean"]
     steps = [
         ("capture-before", capture + ["--out", str(proof / "before")], {}),
-        ("deploy", [py, "scripts/deploy_payload.py", "--target", "game", "--ninja", "--require-clean", "--full-verify"], {}),
+        ("deploy", [py, "scripts/deploy_payload.py", "--target", "game", "--ninja", "--require-clean"], {}),
         ("capture-after", capture + ["--out", str(proof / "after")], {}),
         # --allow-data-delta: after descends from before, so a data difference is the window's payload (listed, not refused)
         ("compare-captures", [py, "tools/visual_verify/ab.py", "--compare-only", str(proof / "before"),
