@@ -630,26 +630,46 @@ void LogisticsSaveDialog::beginCampaign()
 }
 
 
+namespace {
+// A group header row's hidden text. Every campaign key carries "::" (isCrossModKey), so this prefix never collides.
+constexpr std::string_view kGroupRow = "group:";
+}
+
 void LogisticsSaveDialog::rebuildCampaignList()
 {
     gameListBox.removeAllItems(true);
-    const auto add = [&](std::string_view key, std::string_view label) {
+    const auto add = [&](const std::string& key, const std::string& label) {
         auto item = std::make_unique<aLocalizedListItem>();
         *item = templateItem;
-        item->setText(label.data());
-        item->setHiddenText(key.data());
+        item->setText(label.c_str());
+        item->setHiddenText(key.c_str());
         item->setColor(edits[0].getColor());
         gameListBox.AddItem(item.release());
     };
-    if (campaignGroup.empty()) {
-        add(std::string(PlayerFrontEnd::kStockNoModKey), "[Stock] Carver V");
-        add("::tutorial", "[Stock] Training Sims");
-    }
+    // Standalone campaigns, then one header per family whose campaigns it shows while open (the mech bay list's
+    // source headers, MechPurchaseScreen::renderPurchaseGroups), all rows in the list's own font and colour.
+    add(std::string(PlayerFrontEnd::kStockNoModKey), "[Stock] Carver V");
+    add("::tutorial", "[Stock] Training Sims");
     for (const auto& entry : campaignEntries)
-        if (entry.group == campaignGroup) add(entry.key, entry.text);
-    gameListBox.SelectItem(0);
-    setDefsListSelection("game.mcl_sm.list.game_list", 0);
-    if (auto* item = static_cast<aLocalizedListItem*>(gameListBox.GetItem(0))) {
+        if (entry.group.empty()) add(entry.key, entry.text);
+    std::vector<std::string> groups;
+    for (const auto& entry : campaignEntries)
+        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
+    for (const auto& group : groups) {
+        const auto isOpen = [&] { return std::find(openCampaignGroups.begin(), openCampaignGroups.end(), group) != openCampaignGroups.end(); };
+        const long count = std::count_if(campaignEntries.begin(), campaignEntries.end(), [&](const auto& entry) { return entry.group == group; });
+        add(std::string(kGroupRow) + group, (isOpen() ? "- " : "+ ") + group + " (" + std::to_string(count) + ")");
+        if (!isOpen()) continue;
+        for (const auto& entry : campaignEntries)
+            if (entry.group == group) add(entry.key, "    " + entry.text);
+    }
+    // Keep the selected campaign; a row whose group just closed falls back to the first row.
+    long select = 0;
+    for (long i = 0; i < gameListBox.GetItemCount(); i++)
+        if (selectedName == static_cast<aLocalizedListItem*>(gameListBox.GetItem(i))->getHiddenText()) { select = i; break; }
+    gameListBox.SelectItem(select);
+    setDefsListSelection("game.mcl_sm.list.game_list", static_cast<int>(select));
+    if (auto* item = static_cast<aLocalizedListItem*>(gameListBox.GetItem(select))) {
         selectedName = item->getHiddenText();
         setDefsEditText(kSvEditKey, item->getText());
         edits[0].setEntry(item->getText());
@@ -657,11 +677,23 @@ void LogisticsSaveDialog::rebuildCampaignList()
     updateMissionInfo();
 }
 
+bool LogisticsSaveDialog::toggleClickedGroup()
+{
+    const long clicked = gameListBox.GetSelectedItem();
+    if (clicked < 0 || clicked >= gameListBox.GetItemCount()) return false;
+    const std::string_view key = static_cast<aLocalizedListItem*>(gameListBox.GetItem(clicked))->getHiddenText();
+    if (!key.starts_with(kGroupRow)) return false;
+    const std::string group(key.substr(kGroupRow.size()));
+    if (std::erase(openCampaignGroups, group) == 0) openCampaignGroups.push_back(group);
+    rebuildCampaignList();
+    return true;
+}
+
 void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 {
 	gameListBox.removeAllItems( true );
 	campaignEntries = PlayerFrontEnd::otherModCampaigns();
-	if (bCampaign) { campaignGroup.clear(); rebuildCampaignList(); return; }
+	if (bCampaign) { openCampaignGroups.clear(); rebuildCampaignList(); return; }
 
 	if ( !bCampaign )
 	{
@@ -1041,7 +1073,7 @@ void LogisticsSaveDialog::update()
 			if ( gameListBox.pointInside( userInput->getMouseX(), userInput->getMouseY() ) )
 			{
 				int item = gameListBox.GetSelectedItem();
-				if ( item != -1 )
+				if ( item != -1 && !toggleClickedGroup() )
 				{
 					for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 						gameListBox.GetItem( i )->setColor( edits[0].getColor() );
@@ -1063,7 +1095,7 @@ void LogisticsSaveDialog::update()
 		{
 			// get selected item
 			int item = gameListBox.GetSelectedItem();
-			if ( item != -1 )
+			if ( item != -1 && !toggleClickedGroup() )
 			{
 				for ( int i = 0; i < gameListBox.GetItemCount(); i++ )
 				{
@@ -1377,33 +1409,6 @@ void LogisticsSaveDialog::render()
 
     if ((bCampaign || bLoad) && ImGui::GetCurrentContext() && enterAnim.isDone() && !exitAnim.isAnimating()) {
         float x, y, w, h;
-        if (getDefsElementScreenRect("game.mcl_sm.list.game_list", x, y, w, h)) {
-            const float scale = h / 137.0f;
-            ImGui::SetNextWindowPos(ImVec2(x, y + h + 2 * scale));
-            ImGui::SetNextWindowSize(ImVec2(w, 24 * scale));
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.04f, 0.04f, 0.06f, 1));
-            ImGui::Begin("##campaign_pack", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground);
-            ImGui::SetWindowFontScale(scale);
-            if (bCampaign) {
-                ImGui::SetNextItemWidth(w);
-                if (ImGui::BeginCombo("##pack", campaignGroup.empty() ? "Standalone campaigns" : campaignGroup.c_str())) {
-                    std::vector<std::string> groups{ "" };
-                    for (const auto& entry : campaignEntries)
-                        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
-                    for (const auto& group : groups)
-                        if (ImGui::Selectable(group.empty() ? "Standalone campaigns" : group.c_str(), group == campaignGroup)) {
-                            campaignGroup = group;
-                            rebuildCampaignList();
-                        }
-                    ImGui::EndCombo();
-                }
-            }
-            ImGui::End();
-            ImGui::PopStyleColor(2);
-            ImGui::PopStyleVar();
-        }
         if (getDefsElementScreenRect("game.mcl_sm.button.delete_button", x, y, w, h)) {
             ImGui::SetNextWindowPos(ImVec2(x, y - h));
             ImGui::SetNextWindowSize(ImVec2(w, h));

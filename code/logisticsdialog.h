@@ -199,8 +199,10 @@ class LogisticsSaveDialog : public LogisticsDialog
 
 		aListBox	gameListBox;
         std::vector<PlayerFrontEnd::CampaignMenuEntry> campaignEntries;
-        std::string campaignGroup, campaignAuthor;
+        std::vector<std::string> openCampaignGroups;   // group headers expanded in the list, like the mech bay source headers
+        std::string campaignAuthor;
         void rebuildCampaignList();
+        bool toggleClickedGroup();   // the clicked row is a group header: toggle it, rebuild, true
 
 		std::string	selectedName;
 
