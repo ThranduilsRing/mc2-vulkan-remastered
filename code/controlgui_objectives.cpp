@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "render_view.h"
+#include "campaign_economy.h"
 #include "../GameOS/gameos/ui_texture.h"
 #include "../mclib/texture_assets.h"
 // ControlGui: objective start, results, the ImGui objectives / timer / video panels and the legacy objective rows.
@@ -189,6 +190,11 @@ int ControlGui::gatherObjectiveRows(ObjectiveUiRow* rows, int maxRows)
             rows[n++] = {row.description, row.primary, row.color, row.status == OS_SUCCESSFUL,
                 row.status == OS_FAILED, row.points};
         }
+    // Unspent RP -> C-Bills at a win (MCO / MC2X campaigns): its own results line, counted in the total like an objective.
+    const auto& hud = mc2::render_view::hud();
+    if (renderStatusInfo && hud.rpCbills > 0 && hud.objectiveStatus == OS_SUCCESSFUL && n < maxRows)
+        rows[n++] = {mc2::economy::rpResultsLabel(hud.resourcePoints), false, static_cast<long>(0xffffffffu), true, false,
+            static_cast<long>(hud.rpCbills), mc2::economy::rpResultsAmount(hud.rpCbills)};
     return n;
 }
 
@@ -349,6 +355,10 @@ void ControlGui::renderObjectivesImGui()
 			char total[64];
 			int amount = row.succeeded ? row.points : 0;
 			mc2::fmt::to_buf(total, "{:d}", mc2::fmt::as_i32(amount));
+			if ( !row.amount.empty() ) {
+				strncpy( total, row.amount.c_str(), 63 );
+				total[63] = 0;
+			}
 			const float totalW = TextWidth( total );
 			ShadowText( AX( static_cast<float>(OBJECTIVESTOTALRIGHT) ) - totalW, AY( static_cast<float>(yPos) ), 0xffffffff, total );
 
@@ -870,6 +880,10 @@ void ControlGui::renderObjective( const ObjectiveUiRow& row, long xPos, long yPo
 		char total[64];
 		int amount = row.succeeded ? row.points : 0;
 		mc2::fmt::to_buf(total, "{:d}", mc2::fmt::as_i32(amount));
+		if ( !row.amount.empty() ) {
+			strncpy( total, row.amount.c_str(), 63 );
+			total[63] = 0;
+		}
 		width = guiFont.width( total );
 		
 		// draw total

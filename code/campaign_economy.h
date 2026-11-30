@@ -58,6 +58,11 @@ inline constexpr std::int64_t kCbillsPerBoughtRp  = 4;   // each RP bought with 
 inline constexpr std::int64_t kBuyChunkCbills     = 10000;  // the original "Down to Resource Points" button spends this much per press
 
 inline std::int64_t cbillsForRp(std::int64_t rp) { return rp > 0 ? rp * kCbillsPerRetiredRp : 0; }
+// The C-Bills a mission's unspent RP turn into at a win; 0 for a campaign without the rule. The results screen and the settlement share it.
+inline std::int64_t rpPayout(const Profile& p, std::int64_t unspentRp) { return p.rpExchange ? cbillsForRp(unspentRp) : 0; }
+// The results screen's own line for that payout, in the overlay's two columns: the label and the right-aligned figure.
+inline std::string rpResultsLabel(std::int64_t unspentRp) { return "RESOURCE POINTS: " + std::to_string(unspentRp) + " ->"; }
+inline std::string rpResultsAmount(std::int64_t cbills) { return "+" + std::to_string(cbills); }
 // RP a stake of C-Bills buys; whole RP only, the remainder stays with the player.
 inline std::int64_t rpForCbills(std::int64_t cbills) { return cbills > 0 ? cbills / kCbillsPerBoughtRp : 0; }
 inline std::int64_t costOfRp(std::int64_t rp) { return rp > 0 ? rp * kCbillsPerBoughtRp : 0; }
@@ -100,7 +105,7 @@ struct Settlement {
 inline Settlement settleMission(const Profile& p, std::int64_t cbills, std::int64_t unspentRp, std::int64_t salaries, std::int64_t maintenance) {
     Settlement s;
     s.balance = cbills;
-    if (p.rpExchange && unspentRp > 0) { s.rpConverted = unspentRp; s.rpCbills = cbillsForRp(unspentRp); s.balance += s.rpCbills; }
+    if (const std::int64_t cbills = rpPayout(p, unspentRp); cbills > 0) { s.rpConverted = unspentRp; s.rpCbills = cbills; s.balance += cbills; }
     if (p.pilotFees) {
         s.salaries = std::max<std::int64_t>(0, salaries);
         s.maintenance = std::max<std::int64_t>(0, maintenance);
