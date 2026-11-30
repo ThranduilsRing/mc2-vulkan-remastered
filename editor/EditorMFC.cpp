@@ -1267,7 +1267,7 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		if (!g_cliGizmoSmoke.empty() && EditorInterface::instance())
 		{
 			const int passed = EditorInterface::instance()->runGizmoSmoke(g_cliGizmoSmoke == "rotate");
-			fprintf(stderr, "[EDITOR_CLI v1] event=gizmo scripted_drag=%s\n", passed ? "PASS" : "FAIL");
+			if (!passed) EarlyTrace("gizmo scripted drag failed");
 			fflush(stderr);
 		}
 
