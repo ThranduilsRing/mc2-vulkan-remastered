@@ -92,3 +92,30 @@ def test_fingerprint_must_match_head(monkeypatch, tmp_path):
     assert pp.fingerprint_problems(banner % head[:12], tmp_path / "mc2.exe") == []
     assert any("MISMATCH" in p for p in pp.fingerprint_problems(banner % ("b" * 12), tmp_path / "mc2.exe"))
     assert pp.fingerprint_problems("no banner here", tmp_path / "mc2.exe")
+
+
+def test_hitch_policy_is_explicit_from_merge_gate(tmp_path, monkeypatch):
+    import merge_gate as gate
+    monkeypatch.delenv('MC2_IN_GATE', raising=False)
+    monkeypatch.setenv('MC2_GATE_HOST', 'pc')
+    monkeypatch.setattr(gate, 'git', lambda *a: 'head')
+    seen = []
+    monkeypatch.setattr(gate, 'execute', lambda steps, *a: seen.extend(steps) or 0)
+    for nightly in (False, True):
+        seen.clear()
+        args = ['--dry-run', '--full', '--stages', 'playpath', '--proofs-dir', str(tmp_path)]
+        assert gate.main(args + (['--nightly'] if nightly else [])) == 0
+        cmd = next(c for n, c, _ in seen if n == 'playpath')
+        assert ('--warn-hitches' in cmd) is (not nightly)
+
+
+def test_player_path_forwards_explicit_hitch_policy(tmp_path, monkeypatch):
+    (tmp_path / 'mc2.exe').touch()
+    seen = []
+    def run(exe, sc, out, extra, **kw):
+        seen.append(kw['warn_hitches'])
+        return dict(result='PASS', wall_s=0, videos_opened=[], problems=[])
+    monkeypatch.setattr(pp, 'run_scenario', run)
+    for flag in ([], ['--warn-hitches']):
+        assert pp.main(['--install', str(tmp_path), '--scenario', 'load_game', '--out', str(tmp_path)] + flag) == 0
+    assert seen == [False, True]

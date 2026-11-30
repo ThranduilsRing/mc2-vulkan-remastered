@@ -444,9 +444,9 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     for name, command, env in steps:
         if name != 'playpath' or env.get('MC2_GATE_SKIP_REASON'):
             continue
-        for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
+        for mod in CANDIDATE_MODS:
             if not ((CANDIDATE_MODS_SOURCE / mod) if fresh else (install / 'mods' / mod)).is_dir():
-                errors.append(f'playpath missing mods/{mod}; fix: hardlink it from the existing merge-gate install into {install}')
+                errors.append(f'playpath missing mods/{mod}; fix: copy it from {CANDIDATE_MODS_SOURCE} into {install}/mods')
         from run_player_path import parse_scenario
         scenarios = command[command.index('--scenario') + 1].split(',')
         directory = ROOT / command[command.index('--scenario-dir') + 1]
@@ -1407,30 +1407,21 @@ def _forget_swapped_rows(install, published=PUBLISHED):
 
 CANDIDATE = Path(EROOT + "/mc2-installs/merge-gate-candidate")
 CANDIDATE_MARK = "build64-ninja/kept-candidate.json"
-# Campaign mods the kept candidate carries so sweep_campaign resolves MCO (hardlinked, same volume; never from an owner install).
-CANDIDATE_MODS = ("MechCommanderOmnitech", "mco-compat")
-# Persistent source that lane cleanup never touches (E:/mc2-ref is reference storage, not a lane folder). Must hold one folder per name
-# in CANDIDATE_MODS, each with data/. Missing source fails the keep step loudly (CANDIDATE_ERROR); the gate verdict is unaffected.
-CANDIDATE_MODS_SOURCE = Path(os.environ.get("MC2_GATE_MODS_SOURCE", os.environ.get("MC2_GATE_EROOT", "E:").rstrip("/\\") + "/mc2-ref/campaign-mods"))
+# One required set for fresh-install preflight and candidate staging; source is read-only.
+CANDIDATE_MODS = ("MechCommanderOmnitech", "mco-compat", "bt2018_mechs", "exodus-dca4afc8", "mw5_mechs", "mw5-vehicles")
+CANDIDATE_MODS_SOURCE = Path(os.environ.get("MC2_GATE_MODS_SOURCE", "G:/mc2-installs/merge-gate/mods"))
 CANDIDATE_SEED = Path(EROOT + "/mc2-installs/_lean-seed")
 CANDIDATE_ERRORS = []
 
 
-def _link_or_copy(src, dst):
-    try:
-        os.link(src, dst)
-    except OSError:
-        shutil.copy2(src, dst)
-
-
 def stage_candidate_mods(install, source=None, names=CANDIDATE_MODS):
-    """Hardlink the campaign mods into <install>/mods (copy only if the volumes differ). A missing source is an error."""
+    """Copy required mods into <install>/mods without sharing writable bytes with the source."""
     source, mods = Path(source or CANDIDATE_MODS_SOURCE), Path(install) / "mods"
     for name in names:
         if not (source / name).is_dir():
             raise RuntimeError(f"keep-candidate: mod {name} missing under {source}")
         shutil.rmtree(mods / name, ignore_errors=True)
-        shutil.copytree(source / name, mods / name, copy_function=_link_or_copy)
+        shutil.copytree(source / name, mods / name, copy_function=shutil.copy2)
     return [str(mods / n) for n in names]
 
 
@@ -2559,6 +2550,8 @@ def main(argv=None):
                             else "scheduled tier")) for n, c, e in steps]
     if args.nightly or args.weekly:
         steps = [(n, c, dict(e, MC2_GATE_NIGHTLY="1") if n == "harnesses" else e) for n, c, e in steps]
+    if not (args.nightly or args.weekly):
+        steps = [(n, c + ["--warn-hitches"] if n in ("playpath", "player-path") else c, e) for n, c, e in steps]
     if args.before_dir and any(n == "capture-before-classic" for n, _, _ in steps):
         # Reusing pre-fix evidence must not launch that unsafe executable for the classic arm.
         classic_before = args.before_dir.with_name(args.before_dir.name + "-classic")
