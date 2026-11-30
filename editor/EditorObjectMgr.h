@@ -82,6 +82,7 @@ public:
 	void		update();
 
 	void		init( const char* bldgListFileName, const char* objectFileName );
+	void        clearCatalog();
 
 	EditorObject*	addBuilding( const glm::vec3& position, 
 								unsigned long group, 
@@ -89,7 +90,7 @@ public:
 								int alignment,
 								float rotation = 0.0,
 								float height = 1.0,
-								bool bSnapToCell = true ); // returns NULL if failure
+								bool bSnapToCell = true, bool missionPart = false ); // returns NULL if failure
 
 	bool addBuilding( EditorObject* pObjectThatWeWillCopy );
 
@@ -273,6 +274,7 @@ public:
 			float				scale;
 			bool				isHoverCraft;
 			bool				terrainTree = false;   // the game makes it a TERROBJ_TREE (feeds the forest-floor mask)
+			char				appearanceName[64];	// its Object2.pak packet's AppearanceName
 			~Building();
 		};
 
@@ -295,6 +297,7 @@ public:
 		LINK_LIST						links;
 		DROP_LIST						dropZones;
 		FOREST_LIST						forests;
+		char							catalogPakPath[256] = {};		// Object2.pak the catalog was read from
 
 		void addToSelection(EditorObject* object);
 		void removeFromSelection(EditorObject* object);

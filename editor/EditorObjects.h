@@ -308,6 +308,7 @@ public:
 protected:
 
 	std::optional<PartDefinition> authoredPart;
+	std::optional<unsigned long> authoredObjectNumber;
 
 	Brain brain;
 	bool selfRepairBehaviorEnabled;

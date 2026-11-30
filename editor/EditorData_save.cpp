@@ -750,6 +750,12 @@ bool EditorData::save( const char* fileName, bool quickSave )
 
 	EditorInterface::instance()->undoMgr.NoteThatASaveHasJustOccurred();
 
+	if (bRetVal)
+	{
+		extern void EditorAnnounceSave(const char* pakPath);
+		EditorAnnounceSave(fileName);
+	}
+
 	PlaySound("SystemDefault",nullptr,SND_ASYNC);
 
 	EditorInterface::instance()->UnsetBusyMode();

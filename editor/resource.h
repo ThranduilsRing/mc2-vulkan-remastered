@@ -597,6 +597,11 @@
 #define ID_TERRAINS_GRASS2              60029
 #define ID_TERRAINS_GRASS3              60030
 
+#define IDD_MISSION_PICKER              4401
+#define IDC_MP_TREE                     4402
+#define IDC_MP_INFO                     4403
+#define IDC_MP_REVERT                   4404
+#define IDC_MP_BROWSE                   4405
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS

@@ -126,6 +126,7 @@ static void EditorDataWarmTerrain(const char* where)
 bool EditorData::initTerrainFromPCV( const char* fileName )
 {
 	if (bIsLoading) return false;
+	EditorFit::lastRejection.clear();
 	mc2::load::begin();
 	struct LoadReport {
 		ULONGLONG start = GetTickCount64();
@@ -138,6 +139,10 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		}
 	} loadReport;
 	EditorDataTrace("EditorData::initTerrainFromPCV: enter fileName=%s", fileName ? fileName : "<null>");
+	// A mission opened from the picker saves to its loose override, never back into the pack it came from.
+	extern std::string g_editorSaveTarget;
+	std::string saveTarget;
+	saveTarget.swap(g_editorSaveTarget);
 	if (!fileName || !fileName[0]) return false;
 	EditorFit::MissionTextReader file;
 	const auto previousMissionName = instance->MissionName();
@@ -229,6 +234,12 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		bIsLoading = false;
 		return false;
 	};
+	// The picker mounts the campaign and dependencies through the game's VFS.
+	// Re-read both catalogs after old actors are gone and before decoding Parts.
+	FullPathFileName buildings, objects;
+	buildings.init(artPath, "Buildings", ".csv");
+	objects.init(objectPath, "Object2", ".pak");
+	EditorObjectMgr::instance()->init(buildings, objects);
 	land = new Terrain( );
 	EditorDataTrace("EditorData::initTerrainFromPCV: after new Terrain land=%p", land);
 
@@ -723,7 +734,13 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	BYTE* pMemory = (BYTE*)malloc(ramSize * 4 );
 	tacMapBmp = (DWORD*)((BYTE*)pMemory);
 	
-	setMapName( lowerFileName );
+	if (saveTarget.empty())
+		setMapName( lowerFileName );
+	else
+	{
+		_strlwr(saveTarget.data());
+		setMapName( saveTarget.c_str() );
+	}
 	SmokeMode::markMissionReady();   // as in the game's first mission frame: props re-bake their light against the live scene
 
 	EditorDataWarmTerrain("initTerrainFromPCV");
