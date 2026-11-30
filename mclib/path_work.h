@@ -55,4 +55,10 @@ void promote(Request*& front, Request*& end, Request* rec) {
     front = rec;
 }
 
+// A repeated "move to" order is already being served while a path request is queued or a path has steps.
+// A failed calc (closed door, no path) leaves neither: the order must be re-requested or the unit never moves.
+inline bool moveOrderServed(bool requestPending, long steps0, long steps1) {
+    return requestPending || steps0 > 0 || steps1 > 0;
+}
+
 } // namespace mc2::path_work
