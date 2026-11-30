@@ -9,7 +9,9 @@ TEST_CASE("player captures: wait for explosive escorts to separate from the conv
     const std::vector<glm::vec3> convoy{{0, 0, 0}, {1000, 0, 0}};
     CHECK_FALSE(captureSafeBlast({40, 0, 0}, 50, convoy));
     CHECK_FALSE(captureSafeBlast({950, 0, 0}, 50, convoy));
-    CHECK(captureSafeBlast({500, 0, 0}, 50, convoy));
+    CHECK_FALSE(captureSafeBlast({500, 0, 0}, 50, convoy));
+    CHECK_FALSE(captureSafeBlast({500, 50, 0}, 50, convoy));
+    CHECK(captureSafeBlast({500, 200, 0}, 50, convoy));
     CHECK(captureSafeBlast({40, 0, 0}, 50, {}));
 }
 
