@@ -157,8 +157,8 @@ int EditorInterface::runGizmoSmoke(bool rotate)
 		}
 	}
 	if (!selected) return 0;
-	mgr->unselectAll(); mgr->select(*selected, true);
 	Select();
+	mgr->unselectAll(); mgr->select(*selected, true);
 	const glm::vec3 start = selected->getPosition();
 	const int before = undoMgr.GetCurrentPosition();
 	beginGizmoDrag();
@@ -168,7 +168,7 @@ int EditorInterface::runGizmoSmoke(bool rotate)
 	const glm::vec3 moved = selected->getPosition();
 	const bool delta = fabsf(moved.x - start.x - 64.f) < .01f && fabsf(moved.y - start.y + 32.f) < .01f;
 	const bool one = undoMgr.GetCurrentPosition() == before + 1;
-	const bool undo = undoMgr.Undo() && glm::length(selected->getPosition() - start) < .01f;
+	const bool undo = one && undoMgr.HaveUndo() && undoMgr.Undo() && glm::length(selected->getPosition() - start) < .01f;
 	if (mc2_diag::tagRequested("GIZMO"))
 		fprintf(stderr, "[GIZMO] delta=%d one_action=%d undo=%d expected=64,-32 actual=%.3f,%.3f\n",
 			delta, one, undo, moved.x - start.x, moved.y - start.y);
