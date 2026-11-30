@@ -82,6 +82,7 @@ public:
 	void		update();
 
 	void		init( const char* bldgListFileName, const char* objectFileName );
+	void        clearCatalog();
 
 	EditorObject*	addBuilding( const glm::vec3& position, 
 								unsigned long group, 

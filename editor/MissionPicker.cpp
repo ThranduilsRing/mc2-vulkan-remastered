@@ -99,10 +99,21 @@ protected:
 	std::string preselect_;
 	bool confirmRevert_ = false;
 	CTreeCtrl tree_;
+	CSize minimum_{0, 0};
+	CSize client_{0, 0};
+	std::string sizeFile_ = EditorInstallPath("editor_picker.ini");
 
 	BOOL OnInitDialog() override
 	{
 		CDialog::OnInitDialog();
+		CRect window, client;
+		GetWindowRect(&window);
+		GetClientRect(&client);
+		minimum_ = window.Size();
+		client_ = client.Size();
+		const int width = GetPrivateProfileIntA("OpenMission", "Width", minimum_.cx, sizeFile_.c_str());
+		const int height = GetPrivateProfileIntA("OpenMission", "Height", minimum_.cy, sizeFile_.c_str());
+		SetWindowPos(nullptr, 0, 0, std::max(width, minimum_.cx), std::max(height, minimum_.cy), SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
 		if (EditorBackgroundLaunch())
 		{
 			ModifyStyleEx(0, WS_EX_NOACTIVATE);
@@ -111,6 +122,40 @@ protected:
 		tree_.SubclassDlgItem(IDC_MP_TREE, this);
 		refresh();
 		return TRUE;
+	}
+
+	void OnGetMinMaxInfo(MINMAXINFO* info)
+	{
+		CDialog::OnGetMinMaxInfo(info);
+		if (minimum_.cx) info->ptMinTrackSize = {minimum_.cx, minimum_.cy};
+	}
+
+	void OnSize(UINT type, int cx, int cy)
+	{
+		CDialog::OnSize(type, cx, cy);
+		if (!client_.cx || type == SIZE_MINIMIZED) return;
+		const int dx = cx - client_.cx, dy = cy - client_.cy;
+		for (int id : {IDC_MP_TREE, IDC_MP_INFO, IDOK, IDC_MP_REVERT, IDC_MP_BROWSE, IDCANCEL})
+		{
+			CWnd* control = GetDlgItem(id);
+			if (!control) continue;
+			CRect rect;
+			control->GetWindowRect(&rect);
+			ScreenToClient(&rect);
+			if (id == IDC_MP_TREE) { rect.right += dx; rect.bottom += dy; }
+			else { rect.OffsetRect(id == IDCANCEL ? dx : 0, dy); if (id == IDC_MP_INFO) rect.right += dx; }
+			control->MoveWindow(&rect);
+		}
+		client_ = CSize(cx, cy);
+	}
+
+	void OnDestroy()
+	{
+		CRect rect;
+		GetWindowRect(&rect);
+		WritePrivateProfileStringA("OpenMission", "Width", std::to_string(rect.Width()).c_str(), sizeFile_.c_str());
+		WritePrivateProfileStringA("OpenMission", "Height", std::to_string(rect.Height()).c_str(), sizeFile_.c_str());
+		CDialog::OnDestroy();
 	}
 
 	void refresh()
@@ -203,6 +248,9 @@ protected:
 };
 
 BEGIN_MESSAGE_MAP(PickerDlg, CDialog)
+	ON_WM_SIZE()
+	ON_WM_GETMINMAXINFO()
+	ON_WM_DESTROY()
 	ON_NOTIFY(TVN_SELCHANGED, IDC_MP_TREE, OnSelChanged)
 	ON_NOTIFY(NM_DBLCLK, IDC_MP_TREE, OnDblClk)
 	ON_BN_CLICKED(IDC_MP_BROWSE, OnBrowse)
