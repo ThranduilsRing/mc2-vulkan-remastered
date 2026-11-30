@@ -58,6 +58,7 @@ static LPARAM EditorGosRender_MapMousePointToEditor(HWND childHwnd, LPARAM lPara
     return MAKELPARAM((short)pt.x, (short)pt.y);
 }
 
+extern bool EditorGizmoWantsMouse();
 static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     if (!g_editor_parent_hwnd || !::IsWindow(g_editor_parent_hwnd))
@@ -104,7 +105,7 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
 
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
             io.AddMouseButtonEvent(0, true);
-            if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
+            if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) || EditorGizmoWantsMouse()) {
                 s_lbFwdToMfc = false;
                 return true;   // ImGui owns this click; do not forward to MFC
             }

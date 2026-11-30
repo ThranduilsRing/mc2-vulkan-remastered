@@ -176,6 +176,7 @@ bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exi
 // Backend-neutral: the GL backend reads the back buffer, Vulkan asks the present path for its readback.
 std::string  g_cliCapturePath;
 std::string  g_cliCameraPose;   // -camera-pose=x,y,rot,proj,alt (applied once after the load)
+std::string  g_cliGizmoSmoke;   // -smoke-gizmo=translate|rotate: drag/undo proof + selected building
 bool         g_cliSmokeCamera = false;
 bool         g_cliSmokeLowAngle = false;   // -smoke-low-angle: captures look along the ground, not down
 int          g_cliCaptureFrame       = 150;
@@ -438,6 +439,10 @@ static void s_cli_parse(const char* cmd)
 		else if (s_cli_flag_match(tok, "-smoke-validate", "--smoke-validate"))
 		{
 			g_cliSmokeValidate = true;
+		}
+		else if (s_cli_starts_with(tok, "-smoke-gizmo=", &rest))
+		{
+			g_cliGizmoSmoke = rest;
 		}
 		else if (s_cli_flag_match(tok, "-smoke-inspector-edit", "--smoke-inspector-edit"))
 		{
@@ -1257,6 +1262,13 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 				"units_warn=%d\n", vb, vw, vi, g_cliValidateUnitsWarn);
 			fflush(stderr);
 			EarlyTrace("OnIdle: smoke-validate done");
+		}
+
+		if (!g_cliGizmoSmoke.empty() && EditorInterface::instance())
+		{
+			const int passed = EditorInterface::instance()->runGizmoSmoke(g_cliGizmoSmoke == "rotate");
+			fprintf(stderr, "[GIZMO] scripted_drag=%s\n", passed ? "PASS" : "FAIL");
+			fflush(stderr);
 		}
 
 		// -smoke-inspector-edit: exercise the editable Inspector transform + undo
