@@ -3790,7 +3790,8 @@ PAK_REL = "paks/stock.mc2pak"
 def _pak_cache_lock(path, wait=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
-        deadline = time.monotonic() + (10 if wait else 0)
+        deadline = time.monotonic() + (PAK_PACK_TIMEOUT_S if wait else 0)
+        progress = time.monotonic() + 10
         while True:
             try:
                 if os.name == "nt":
@@ -3804,6 +3805,9 @@ def _pak_cache_lock(path, wait=True):
             except OSError:
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"pak cache entry in use: {path}")
+                if time.monotonic() >= progress:
+                    print(f"[pak cache] waiting for pack holder: {path}", flush=True)
+                    progress = time.monotonic() + 30
                 time.sleep(0.05)
         yield
 
