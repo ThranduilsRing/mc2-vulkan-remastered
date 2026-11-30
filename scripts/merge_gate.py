@@ -261,7 +261,44 @@ def aux_device():
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
 DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
-                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191}
+                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191,
+                         "mission-load": 452}
+
+#: Anti-regrowth charter (speed-paredown-1, owner 11-29 "We do this every week"): every gate row names its wall cost (s, merge Q
+#: 11-29 or the last measured run) and the defect class it catches. A new row without an entry fails test_gate_row_charter: a
+#: row that cannot name a defect class it catches does not join the gate. Keys ending in "-" cover a row family.
+ROW_CHARTER = {
+    "deploy": (855, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
+    "contracts": (246, "static contracts: shader/layout ABI, gate registry, ratchets"),
+    "harnesses": (66, "C++ doctest + contract harness regressions"),
+    "editor": (200, "Mission Editor build/test break (non-blocking; promoted on editor paths)"),
+    "pytest": (120, "tooling regressions in the scripts/tools suite"),
+    "unit-msvc-build": (300, "MSVC-only unit build break"),
+    "tier1": (136, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters"),
+    "tier1-full": (304, "runtime: five-map breadth (weekly)"),
+    "mission-load": (452, "mission load crash/timeout on the 13 slowest maps (runs on the clone, beside tier1's chain)"),
+    "mission-load-all": (1200, "mission load crash on every map (nightly)"),
+    "quiet": (90, "default-build log spam (weekly)"),
+    "player-path": (180, "front-end walk: new campaign, logistics, load game (promoted on front-end paths)"),
+    "playpath": (438, "owner first-minutes hangs: present/occluded window, mod relaunch stalls, alt-tab, save/load (promote-1127c)"),
+    "video-decode": (250, "video decode (weekly)"),
+    "capture-": (70, "owner-sheet captures (nightly)"),
+    "compare-": (30, "capture A/B drift (nightly)"),
+    "determinism-": (91, "sim determinism drift (promoted on sim paths)"),
+    "saveload-": (64, "save/load round trip (caught 1122l ActiveMod/ModDeps; promoted on sim/save paths)"),
+    "mods": (876, "full mod battery (weekly)"),
+    "mods-slim": (900, "one short load per mod (nightly, non-blocking)"),
+}
+
+
+#: Read-only game rows that may run on worker B's install clone (second GPU) beside the stock chain, like determinism:
+#: mission-load only boots maps (--exe is remapped to the clone), so it no longer serialises 452 s behind tier1 on worker A.
+CLONE_SAFE_ROWS = ("mission-load",)
+
+
+def row_charter(name):
+    """(seconds, defect class) for a gate row, or None when the row never stated why it is in the gate."""
+    return ROW_CHARTER.get(name) or next((v for k, v in ROW_CHARTER.items() if k.endswith("-") and name.startswith(k)), None)
 
 
 def stage_seconds(name):
@@ -1542,11 +1579,30 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
     return data
 
 
-def gate_budget(tier, wall, lease_wait):
-    if tier == 0 and wall - lease_wait > 20 * 60:
-        top = sorted(ROW_RESULTS, key=lambda n: ROW_RESULTS[n].get("seconds", 0), reverse=True)[:3]
-        print("[GATE_BUDGET] OVER: " + f"{wall - lease_wait:.1f}s excluding host lease wait {lease_wait:.1f}s; "
-              + ", ".join(f"{n}={ROW_RESULTS[n]['seconds']:.1f}s" for n in top))
+#: Owner 11-29: "Merges should not take more than an hour". The per-merge gate gets 30 min of it (wall, excluding host lease wait).
+GATE_BUDGET_SECONDS = 30 * 60
+#: Read by the orchestrator tick: an over-budget gate names its slowest rows here, so the next pare-down starts from data.
+GATE_OVERRUN_FILE = Path(os.environ.get("MC2_GATE_OVERRUN_FILE", "A:/Games/mc2-ops/gate-time-overrun.txt"))
+
+
+def gate_budget(tier, wall, lease_wait, head="", out=None):
+    """Every gate prints its per-stage seconds; a per-merge (tier 0) gate over GATE_BUDGET_SECONDS appends its slowest rows to
+    GATE_OVERRUN_FILE. Returns True when over budget."""
+    rows = sorted(ROW_RESULTS, key=lambda n: ROW_RESULTS[n].get("seconds", 0) or 0, reverse=True)
+    print("[GATE_TIME] " + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows), flush=True)
+    if tier != 0 or wall - lease_wait <= GATE_BUDGET_SECONDS:
+        return False
+    line = (f"{time.strftime('%Y-%m-%d %H:%M')} head={head[:12]} gate {wall - lease_wait:.0f}s > budget {GATE_BUDGET_SECONDS}s "
+            f"(host lease wait {lease_wait:.0f}s excluded); slowest: "
+            + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows[:5]))
+    print("[GATE_BUDGET] OVER: " + line, flush=True)
+    try:
+        path = Path(out or GATE_OVERRUN_FILE)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError as exc:
+        print(f"[GATE_BUDGET] WARNING: could not write {out or GATE_OVERRUN_FILE}: {exc}", flush=True)
+    return True
 
 
 MAD_LIMIT = 0.05
@@ -1766,8 +1822,10 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
         # With mods scope-skipped (or absent) worker B is idle: 2 or more live determinism rows still go 2-wide on the
         # clone (each row takes its own FIFO host slot, so the lease and MC2_HOST_GAME_SLOTS stay in charge). Saveload
         # rows stay on A: unproven on a clone, and they hold the install's save fixtures.
-        live_det = [s for s in stock if s[0].startswith("determinism-") and not s[2].get("MC2_GATE_SKIP_REASON")]
-        if any(not s[2].get("MC2_GATE_SKIP_REASON") for s in mods) or len(live_det) >= 2:
+        live_det = [s for s in stock if (s[0].startswith("determinism-") or s[0] in CLONE_SAFE_ROWS)
+                    and not s[2].get("MC2_GATE_SKIP_REASON")]
+        if (any(not s[2].get("MC2_GATE_SKIP_REASON") for s in mods) or len(live_det) >= 2
+                or any(s[0] in CLONE_SAFE_ROWS for s in live_det)):
             determinism = live_det
         if determinism:
             stock = [s for s in stock if s not in determinism]
@@ -2527,7 +2585,8 @@ def main(argv=None):
                 # INFRA: every red row failed on the host (INFRA status), so no product regression is claimed.
                 verdict, skipped = verdict_of(result, steps)
                 durable(result)  # same verdict, now with the cleanup timing and any cleanup errors
-                gate_budget(2 if args.weekly else 1 if args.nightly else 0, TIMINGS["wall"], TIMINGS.get("host_lease_wait", 0.0))
+                if not args.dry_run:
+                    gate_budget(2 if args.weekly else 1 if args.nightly else 0, TIMINGS["wall"], TIMINGS.get("host_lease_wait", 0.0), head)
                 print(f"[merge_gate] exclusive host hold total={sum(EXCLUSIVE_SECONDS) / 60:.1f} min over {len(EXCLUSIVE_SECONDS)} stages (limit 20 min)")
                 reused = ",".join(ACTIVE_STATE.reused) if ACTIVE_STATE else ""
                 print(f"[merge_gate] clock: {elapsed / 60:.1f} min {'since lane_merge start' if window else 'gate only'} (info only) verdict={verdict} REUSED={reused or 'none'}"
