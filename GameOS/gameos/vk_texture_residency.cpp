@@ -112,12 +112,31 @@ bool TextureResidency::init() {
     const auto room = [](uint32_t limit) { return limit > reserve ? (limit - reserve) / 2 : 0u; };
     capacity_ = std::min({4096u, room(l.maxPerStageDescriptorSampledImages),
                          room(l.maxDescriptorSetSampledImages), room(l.maxPerStageResources)});
+    // Intel HD 630 reports 200 plain sampled images per stage (84 slots): mission 1 ran out of texture slots and the props renderer
+    // failed to initialise. An update-after-bind table counts against the update-after-bind limits instead (Intel: about a million).
+    bool updateAfterBind = false;
+    if (capacity_ < 4096u) {
+        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceFeatures2 f2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2}; f2.pNext = &f12;
+        vkGetPhysicalDeviceFeatures2(ctx_.physicalDevice(), &f2);
+        VkPhysicalDeviceVulkan12Properties p12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2}; p2.pNext = &p12;
+        vkGetPhysicalDeviceProperties2(ctx_.physicalDevice(), &p2);
+        const uint32_t uab = std::min({4096u, room(p12.maxPerStageDescriptorUpdateAfterBindSampledImages),
+                                       room(p12.maxDescriptorSetUpdateAfterBindSampledImages), room(p12.maxPerStageUpdateAfterBindResources)});
+        const uint32_t plain = capacity_;
+        if (f12.descriptorBindingSampledImageUpdateAfterBind && uab > capacity_ &&
+            p12.maxPerStageDescriptorUpdateAfterBindSamplers >= kTexSamplerCount + reserve &&
+            p12.maxDescriptorSetUpdateAfterBindSamplers >= kTexSamplerCount + reserve) { capacity_ = uab; updateAfterBind = true; }
+        if (mc2_diag::tagRequested("VK_TEXTURE_SERVICE"))
+            MC2_LOG(Vk, Info, "[VK_TEXTURE_SERVICE v1] plain_slots={} update_after_bind={} capacity={}", plain, updateAfterBind ? 1 : 0, capacity_);
+    }
     if (mc2_diag::tagRequested("VK_CAPABILITY"))
     std::fprintf(stderr, "[VK_CAPABILITY] maxPerStageDescriptorSampledImages=%u maxPerStageDescriptorSamplers=%u maxDescriptorSetSampledImages=%u maxDescriptorSetSamplers=%u maxPerStageResources=%u\n",
                  l.maxPerStageDescriptorSampledImages, l.maxPerStageDescriptorSamplers,
                  l.maxDescriptorSetSampledImages, l.maxDescriptorSetSamplers, l.maxPerStageResources);
     if (capacity_ < 2 || l.maxPerStageDescriptorSamplers < kTexSamplerCount + reserve || l.maxDescriptorSetSamplers < kTexSamplerCount + reserve) return false;
-    // One descriptor set per flight, replayed only after that flight's fence. No update-after-bind.
+    // One descriptor set per flight, replayed only after that flight's fence (update-after-bind only lifts the slot limit).
     table_ = std::make_unique<RenderCore::TextureDescriptorTable>(capacity_, kMaxFramesInFlight);
     RenderCore::KtxImage image; image.width=image.height=2; image.mipCount=1; image.vkFormat=37; image.mipByteOffsets={0};
     // Async residency is normal during screen changes. Keep the checkerboard
@@ -131,7 +150,7 @@ bool TextureResidency::init() {
     flat.pixels={128,128,255,255}; arrayPlaceholder_=upload(flat,false,nullptr,1,true);
     if (!arrayPlaceholder_) return false;
     table_->placeholder(placeholder_);
-    descriptorTable_ = std::make_unique<TextureTable>(ctx_, *this, *table_, capacity_);
+    descriptorTable_ = std::make_unique<TextureTable>(ctx_, *this, *table_, capacity_, updateAfterBind);
     if (!descriptorTable_->init()) return false;
     if (mc2_diag::tagRequested("VK_TEXTURE_SERVICE"))
         MC2_LOG(Vk, Info, "[VK_TEXTURE_SERVICE v1] capacity={} placeholder=0 legacy_boundary=P9", capacity_);

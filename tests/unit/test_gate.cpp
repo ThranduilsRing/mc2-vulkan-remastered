@@ -1985,6 +1985,13 @@ TEST_CASE("vk profile: pipeline statistics are optional and reported when unavai
     CHECK(vkp::featureEnabled(vkp::evaluate(fullCaps(), true), "pipelineStatisticsQuery"));
 }
 
+TEST_CASE("vk profile: sampled-image update-after-bind is enabled when offered (the Intel texture table needs it)") {
+    vkp::DeviceCaps c = fullCaps();
+    CHECK_FALSE(vkp::featureEnabled(vkp::evaluate(c, true), "descriptorBindingSampledImageUpdateAfterBind"));
+    c.descriptorBindingSampledImageUpdateAfterBind = true;
+    CHECK(vkp::featureEnabled(vkp::evaluate(c, true), "descriptorBindingSampledImageUpdateAfterBind"));
+}
+
 TEST_CASE("vk profile: the line names the device, both versions, what is missing and what is enabled") {
     const vkp::DeviceCaps c = fullCaps();
     const vkp::Evaluation e = vkp::evaluate(c, true);

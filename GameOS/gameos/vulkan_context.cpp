@@ -795,11 +795,14 @@ bool VulkanContext::init(bool wantPresent) {
     }
 
     // ---- logical device ----
-    const float priorities[] = {1.0f, 1.0f};
+    // One queue: present shares the graphics queue. A second present queue in the same family (taken whenever the family has
+    // more than one queue: NVIDIA; AMD exposes one) left a present-tail submit waiting forever on its acquire semaphore on a
+    // GTX 1050 Ti in the front end, which Windows turned into a TDR and VK_ERROR_DEVICE_LOST.
+    const float priorities[] = {1.0f};
     VkDeviceQueueCreateInfo qci{};
     qci.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
     qci.queueFamilyIndex = gfxFamily_;
-    qci.queueCount = wantPresent && qfs[gfxFamily_].queueCount > 1 ? 2u : 1u;
+    qci.queueCount = 1u;
     qci.pQueuePriorities = priorities;
 
     // Every device extension comes from the profile, in table order: the swapchain of a present window, the KHR routes of dynamic rendering /
@@ -891,6 +894,7 @@ bool VulkanContext::init(bool wantPresent) {
         en12.runtimeDescriptorArray = featureEnabled("runtimeDescriptorArray") ? VK_TRUE : VK_FALSE;
         en12.shaderSampledImageArrayNonUniformIndexing = featureEnabled("shaderSampledImageArrayNonUniformIndexing") ? VK_TRUE : VK_FALSE;
         en12.descriptorBindingPartiallyBound = featureEnabled("descriptorBindingPartiallyBound") ? VK_TRUE : VK_FALSE;
+        en12.descriptorBindingSampledImageUpdateAfterBind = featureEnabled("descriptorBindingSampledImageUpdateAfterBind") ? VK_TRUE : VK_FALSE;
         const bool drCore = route("dynamic_rendering") == profile::Route::Core;
         const bool s2Core = route("synchronization2") == profile::Route::Core;
         if (featureEnabled("dynamicRendering")) (drCore ? en13.dynamicRendering : enDr.dynamicRendering) = VK_TRUE;
