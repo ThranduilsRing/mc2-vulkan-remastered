@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 // Editor: window-message handlers (commands, scroll, paint, update UI, destroy) and the teams undo action.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
@@ -100,7 +101,7 @@ void EditorInterface::OnRButtonDown(UINT nFlags, CPoint point)
 	lastX = point.x;
 	lastY = point.y;
 	rightDrag = true;
-	lastRightClickTime = timeGetTime();
+	lastRightClickTime = mc2::time::ticks32();
 
 #ifdef MC2_IMGUI
 	if (g_imguiInitialized)
@@ -120,7 +121,7 @@ void EditorInterface::OnRButtonUp(UINT nFlags, CPoint point)
 		ImGui::GetIO().AddMouseButtonEvent(1, false);
 #endif
 
-	if ( timeGetTime() - lastRightClickTime < 200 )
+	if ( mc2::time::ticks32() - lastRightClickTime < 200 )
 	{
 		Select();
 	}

@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 // Editor: left-button/mouse-move handling, object picking and the WM_ mouse handlers.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
@@ -621,7 +622,7 @@ bool EditorInterface_SelectObjectAtScreenPoint(int screenX, int screenY, bool to
 
 static bool EditorInterface_ShouldOpenSettingsForClick(int screenX, int screenY)
 {
-	DWORD now = timeGetTime();
+	DWORD now = mc2::time::ticks32();
 	DWORD doubleClickTime = ::GetDoubleClickTime();
 	if (doubleClickTime == 0)
 		doubleClickTime = 500;
@@ -856,7 +857,7 @@ void EditorInterface::OnMouseMove(UINT nFlags, CPoint point)
 	// high-rate mice don't over-render. SafeRunGameOSLogic self-guards reentrancy.
 	{
 		static DWORD s_lastRenderTick = 0;
-		DWORD nowTick = ::GetTickCount();
+		DWORD nowTick = mc2::time::ticks32();
 		if (nowTick - s_lastRenderTick >= 8)
 		{
 			s_lastRenderTick = nowTick;

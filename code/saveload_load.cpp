@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "save_archive.h"
 #include "save_sections.h"
 #include "unit_stance.h"
@@ -902,7 +903,7 @@ void Mission::loadRestoreInput(MissionLoadFrame& f) {
 
 	//Reset so the LastTimeGetTime is RIGHT NOW!!!
 	//  So quickLoad works!!
-	DWORD currentTimeGetTime = timeGetTime();
+	DWORD currentTimeGetTime = mc2::time::ticks32();
 	LastTimeGetTime = currentTimeGetTime;
 }
 

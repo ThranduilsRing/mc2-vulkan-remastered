@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 /***************************************************************
 * FILENAME: EditorGameOS.cpp
 * DESCRIPTION: Provides the Editor GameOS compatibility shim for the SDL/OpenGL remaster.
@@ -492,7 +493,7 @@ DWORD __stdcall RunGameOSLogic()
 {
     extern bool g_cliSmokeCamera;
     static int cameraFrame = 0;
-    const auto cameraStart = GetTickCount64();
+    const auto cameraStart = mc2::time::ticks64();
     const int cameraPhase = cameraFrame / 45;
     extern bool g_cliSmokeLowAngle;
     if (g_cliSmokeLowAngle && eye && land)
@@ -715,7 +716,7 @@ DWORD __stdcall RunGameOSLogic()
     if (g_cliSmokeCamera && land) {
         if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) {
             fprintf(stderr, "[EDITOR_CAMERA v1] frame=%d phase=%d active_ms=%llu size=%dx%d\n",
-                    cameraFrame, cameraPhase, GetTickCount64() - cameraStart, viewport_w, viewport_h);
+                    cameraFrame, cameraPhase, mc2::time::ticks64() - cameraStart, viewport_w, viewport_h);
             fflush(stderr);
         }
         ++cameraFrame;
