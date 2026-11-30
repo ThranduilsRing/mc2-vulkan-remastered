@@ -463,11 +463,15 @@ int main() {
                 source += ('struct Heap { void* Malloc(size_t n) { return malloc(n); } '
                            'void Free(void* p) { free(p); } }; Heap heap; Heap* systemHeap = &heap;\n')
                 source += legacy_elist(root)
+            source += ('#include <optional>\n'
+                       'constexpr int NO_ERR = 0; struct PacketFile { int open(const char*) { return -1; } };\n'
+                       'namespace mc2::objects { struct PacketIdentity { long objectTypeNum; const char* appearance; };\n'
+                       'inline std::optional<PacketIdentity> readPacketIdentity(PacketFile&, long) { return std::nullopt; } }\n')
             source += ('struct AppearanceType {}; using DWORD = unsigned long;\n'
                        'constexpr int MECH_TYPE = 1, GV_TYPE = 2;\nclass EditorObjectMgr { public:\n')
             source += header[header.index('\tenum BuildingType'):header.index('\tclass EDITOR_OBJECT_LIST' if 'class EDITOR_OBJECT_LIST' in header else '\t// Borrowed pointers;')]
             source += header[header.index('\t\tstruct Building\n'):header.index('\t\tusing LINK_LIST' if 'using LINK_LIST' in header else '\t\ttypedef EList< BuildingLink*')]
-            source += 'GROUP_LIST groups;\n'
+            source += 'GROUP_LIST groups;\nchar catalogPakPath[256] = {};\n'
             signatures = ('int EditorObjectMgr::getBuildingGroupCount',
                           'int EditorObjectMgr::getNumberBuildingsInGroup',
                           'void EditorObjectMgr::getBuildingGroupNames',
