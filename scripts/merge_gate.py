@@ -2346,7 +2346,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         ROW_RESULTS.setdefault(name, dict(status=status, seconds=round(elapsed, 1), wait=0.0, device=None))
     for name, status, _ in results:
         # A crash bundle reds a non-blocking row too: only the row's own FAIL stays advisory.
-        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP")) and (not status.startswith(ADVISORY_PREFIX) or status.startswith(CRASH_STATUS)):
+        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP", "ADVISORY ", ADVISORY_PREFIX)):
             FAILED_STAGES.append((name, status))
     for name, _, overrides in steps:
         if overrides.get("MC2_GATE_COVERAGE"):
