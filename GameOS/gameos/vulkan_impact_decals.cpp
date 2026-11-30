@@ -97,7 +97,7 @@ struct FrameUbo {
     float screen[4];       // w, h, 1/w, 1/h
     tune_mode::ImpactLook impact;
 };
-static_assert(sizeof(FrameUbo) == 432, "FrameUbo std140 size");
+static_assert(sizeof(FrameUbo) == 192, "FrameUbo std140 size");
 
 struct PushMode { uint32_t mode; uint32_t pad[3]; };   // 0 multiply, 1 additive
 
