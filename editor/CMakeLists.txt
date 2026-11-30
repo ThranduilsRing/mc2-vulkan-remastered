@@ -20,7 +20,7 @@ add_library(editor_document STATIC
 )
 target_compile_features(editor_document PUBLIC cxx_std_23)
 target_include_directories(editor_document PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/document")
-target_include_directories(editor_document PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/include")
+target_include_directories(editor_document BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/include")
 target_include_directories(editor_document PRIVATE "${CMAKE_SOURCE_DIR}/mclib")
 target_link_libraries(editor_document PRIVATE ZLIB::ZLIB mc2_gate)
 
@@ -41,7 +41,7 @@ function(add_editor_shell target)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:${target}>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE_DIR:SDL3::SDL3>/zlib1.dll" "$<TARGET_FILE_DIR:${target}>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64/zlib1.dll" "$<TARGET_FILE_DIR:${target}>"
         VERBATIM)
 endfunction()
 
@@ -298,7 +298,7 @@ endforeach()
 foreach(_dll_name zlib1.dll)
     add_custom_command(TARGET EditRel POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE_DIR:SDL3::SDL3>/${_dll_name}"
+                "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64/${_dll_name}"
                 "$<TARGET_FILE_DIR:EditRel>"
         VERBATIM
     )

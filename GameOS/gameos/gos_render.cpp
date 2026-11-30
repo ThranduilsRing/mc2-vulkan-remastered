@@ -46,6 +46,8 @@ static SDL_ThreadID g_window_thread = 0;
 
 namespace graphics {
 
+SDL_Window* getSDLWindow() noexcept { return g_sdl_window; }
+
 static bool VERBOSE_VIDEO = true;   // unchanged (keep current behavior)
 static bool VERBOSE_RENDER = false; // mode/driver/extensions dump silenced; GPU identity prints unconditionally
 static bool VERBOSE_MODES = false;  // display-mode enumeration silenced
