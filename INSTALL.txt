@@ -1,5 +1,5 @@
-MechCommander 2 - OpenGL Remastered v0.4 beta
-==============================================
+MechCommander 2 - Remastered (Vulkan) v0.4 beta
+================================================
 
 QUICK START
 -----------
@@ -64,8 +64,11 @@ REQUIREMENTS
 ------------
 
 - Windows 10 or 11 (64-bit)
-- GPU with OpenGL 4.3 support
-  (NVIDIA GTX 900 / AMD RX 400 / Intel Iris Xe or newer)
+- GPU and driver with Vulkan 1.2 support (the game is Vulkan only)
+  (NVIDIA GTX 900 / AMD RX 400 / Intel HD 500-series or newer, with a
+  current driver; update the GPU driver if the game reports no Vulkan device)
+- On a laptop with two GPUs, Windows picks one per app: set mc2.exe to
+  "High performance" under Settings > System > Display > Graphics.
 - ~5 GB free disk space
 
 
