@@ -169,6 +169,7 @@ bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exi
 // to a TGA after N rendered frames with a mission loaded, then let the smoke exit timer end the run.
 // Backend-neutral: the GL backend reads the back buffer, Vulkan asks the present path for its readback.
 std::string  g_cliCapturePath;
+std::string  g_cliCameraPose;   // -camera-pose=x,y,rot,proj,alt (applied once after the load)
 bool         g_cliSmokeCamera = false;
 int          g_cliCaptureFrame       = 150;
 const char*  EditorCliCapturePath()  { return g_cliCapturePath.c_str(); }
@@ -453,6 +454,10 @@ static void s_cli_parse(const char* cmd)
 		{
 			g_cliCapturePath = rest;
 		}
+		else if (s_cli_starts_with(tok, "-camera-pose=", &rest) || s_cli_starts_with(tok, "--camera-pose=", &rest))
+		{
+			g_cliCameraPose = rest;
+		}
 		else if (s_cli_starts_with(tok, "-capture-frame=", &rest) || s_cli_starts_with(tok, "--capture-frame=", &rest))
 		{
 			g_cliCaptureFrame = atoi(rest);
@@ -661,18 +666,26 @@ BOOL EditorMFCApp::InitInstance()
 	}
 
 	if (EditorBackgroundLaunch())
-		EarlyTrace("editor: background launch (MC2_NO_ACTIVATE/MC2_WINDOW_OFFSCREEN) -- minimized, no focus");
+		EarlyTrace("editor: background launch (MC2_NO_ACTIVATE/MC2_WINDOW_OFFSCREEN) -- parked at -32000, no focus");
+	// Background launch: shown (not minimized: a minimized frame without a taskbar button parks on the
+	// desktop's bottom-left) without focus; MainFrame::OnWindowPosChanging keeps every position at -32000.
+	// The first ShowWindow takes the launcher's STARTUPINFO show state instead of ours (harness launches
+	// ask for SW_SHOWMINNOACTIVE), so the minimized position is parked off-screen too and a minimized
+	// first show is restored at once.
 	if (EditorBackgroundLaunch())
 	{
-		// Background launch: minimized without focus, and any restore lands off the visible desktop.
 		WINDOWPLACEMENT wp{sizeof(WINDOWPLACEMENT)};
 		pFrame->GetWindowPlacement(&wp);
 		const LONG w = wp.rcNormalPosition.right - wp.rcNormalPosition.left, h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+		wp.flags = WPF_SETMINPOSITION;
+		wp.ptMinPosition = {-32000, -32000};
 		wp.rcNormalPosition = {-32000, -32000, -32000 + w, -32000 + h};
-		wp.showCmd = SW_SHOWMINNOACTIVE;
+		wp.showCmd = SW_HIDE;
 		pFrame->SetWindowPlacement(&wp);
 	}
-	pFrame->ShowWindow(EditorBackgroundLaunch() ? SW_SHOWMINNOACTIVE : SW_MAXIMIZE);
+	pFrame->ShowWindow(EditorBackgroundLaunch() ? SW_SHOWNOACTIVATE : SW_MAXIMIZE);
+	if (EditorBackgroundLaunch() && pFrame->IsIconic())
+		pFrame->ShowWindow(SW_SHOWNOACTIVATE);
 	pFrame->UpdateWindow();
 	pFrame->DrawMenuBar();
 
@@ -1120,6 +1133,22 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 				saved ? 1 : 0, g_cliSmokeSavePath.c_str());
 			fflush(stderr);
 			EarlyTrace(saved ? "OnIdle: smoke-save OK" : "OnIdle: smoke-save FAILED");
+		}
+
+		// -camera-pose=x,y,rot,proj,alt: the game's bookmark pose (gos_visual_capture apply_bookmark), so an editor
+		// capture frames the same view as a game capture of the same mission.
+		if (!g_cliCameraPose.empty() && ok && eye)
+		{
+			float x = 0, y = 0, rot = 0, proj = 0, alt = 0;
+			if (sscanf(g_cliCameraPose.c_str(), "%f,%f,%f,%f,%f", &x, &y, &rot, &proj, &alt) == 5)
+			{
+				glm::vec3 p(x, y, 0.0f);
+				if (land) p.z = land->getTerrainElevation(p);   // a game bookmark carries the ground z
+				eye->setPosition(p, false);
+				eye->setRotation(glm::vec3(proj, rot, alt));
+				// As apply_bookmark: pin the pose, else Camera::update eases the altitude back to its stale target.
+				eye->freezeScriptedCameraForCapture();
+			}
 		}
 
 		// -smoke-outliner: exercise the read-only Scene Outliner. Open the panel,

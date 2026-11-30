@@ -198,7 +198,9 @@ void EditorInterface::renderToolbarImGui()
 	// column OVERLAYS the map's right edge. Let the user collapse it to reveal the
 	// whole map. Toggle with backtick (`) or the always-visible button (top-right).
 	// The status HUD and the toggle button stay visible when collapsed.
-	static bool s_panelsVisible = true;
+	// A -camera-pose capture frames the scene like a game bookmark, so it starts with the panels collapsed.
+	extern std::string g_cliCameraPose;
+	static bool s_panelsVisible = g_cliCameraPose.empty();
 	{
 		static bool s_togPrev = false;
 		const bool tog = (::GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;   // backtick `

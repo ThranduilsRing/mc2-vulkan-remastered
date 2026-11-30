@@ -5,9 +5,16 @@
 #include "mc2str.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/vk_render_infra.h"
+#include "../GameOS/gameos/gos_static_prop_registry.h"
+#include "../GameOS/gameos/visual_tuning_profile.h"
+#include "../GameOS/gameos/terrain_material_lib.h"
+#include "../GameOS/gameos/gos_smoke.h"
+#include "../GameAdapters/SkyRenderAdapter.h"
 #include "texture_assets.h"
 #include "Gates/gate.h"
 #include <commctrl.h>
+#include <filesystem>
+#include <string>
 
 namespace {
 // Only paint/sent messages are serviced: document commands and render timers wait for the completed map.
@@ -64,6 +71,24 @@ public:
 };
 }
 
+
+std::string EditorInstallPath(const char* relative);
+
+// A mission inside the install that is not on disk (stock missions live in paks/stock.mc2pak) opens
+// by its install-relative logical path, so File::open serves it from the VFS exactly as in the game.
+static std::string EditorMissionOpenPath(const char* fileName)
+{
+	std::error_code error;
+	if (std::filesystem::exists(fileName, error)) return fileName;
+	const auto lower = [](std::string text) {
+		for (char& c : text) c = (c == '\\') ? '/' : static_cast<char>(tolower(static_cast<unsigned char>(c)));
+		return text;
+	};
+	const std::string root = lower(std::filesystem::path(EditorInstallPath("")).lexically_normal().string());
+	const std::string path = lower(std::filesystem::path(fileName).lexically_normal().string());
+	if (root.empty() || root.back() != '/' || !path.starts_with(root)) return fileName;
+	return path.substr(root.size());
+}
 
 static void EditorDataWarmTerrain(const char* where)
 {
@@ -122,9 +147,10 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	const auto previousVideo = instance->VideoFilename();
 	const auto previousURL = instance->DownloadURL();
 	const std::string previousScript = missionScriptName;
-	if (fileName && fileName[0])
+	const std::string openPath = EditorMissionOpenPath(fileName);
+	EditorDataTrace("EditorData::initTerrainFromPCV: open path=%s", openPath.c_str());
 	{
-		auto fitPath = mc2::str::from_c(fileName);
+		auto fitPath = openPath;
 		const auto extension = fitPath.rfind('.');
 		if (extension != fitPath.npos) fitPath.replace(extension, fitPath.npos, ".fit");
         if (file.open(fitPath.c_str()) != NO_ERR
@@ -143,9 +169,14 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	_strlwr(lowerFileName);
 	EditorDataTrace("EditorData::initTerrainFromPCV: normalized fileName=%s", lowerFileName);
 
+	char openFileName[1024];
+	strncpy(openFileName, openPath.c_str(), sizeof(openFileName) - 1);
+	openFileName[sizeof(openFileName) - 1] = 0;
+	_strlwr(openFileName);
+
 	PacketFile pFile;
 	EditorDataTrace("EditorData::initTerrainFromPCV: before PacketFile::open");
-	int result = pFile.open( lowerFileName );
+	int result = pFile.open( openFileName );
 	EditorDataTrace("EditorData::initTerrainFromPCV: after PacketFile::open result=%d", result);
 	if ( result != NO_ERR )
 	{
@@ -160,7 +191,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 		return false;
 	}
 
- 	CString camFileName = lowerFileName;
+	CString camFileName = openFileName;
 	camFileName.MakeLower();
 	camFileName.Replace( ".pak", ".fit" );
 
@@ -216,11 +247,22 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 
 	EditorDataTrace("EditorData::initTerrainFromPCV: after land->init realVerticesMapSide=%ld", land->realVerticesMapSide);
 	EditorDataTrace("EditorData::initTerrainFromPCV: before eye init");
+	// As Mission::init, where initMissionScript precedes the camera init and the load bakes: the mission's visual profile
+	// (terrain detail normals, shadow softness, sky SH and hemisphere light, prop IBL, water) feeds Camera::init, every bake
+	// and every frame; without it the editor drew with the engine defaults (flat terrain, dark water and props).
+	{
+		std::string script = "m0101";
+		if (file.seekBlock("Script") == NO_ERR) { script = previousScript; file.text("ScenarioScript", script, sizeof(missionScriptName) - 1); }
+		script = objective_text::toFileBreaks(script);
+		visualTuning_applyProfile(script.c_str());
+		terrainMaterials_apply(script.c_str());
+	}
 	eye->init();
 	if (!EditorReadMissionCamera(file))
 	{
 		return rejectDocument();
 	}
+	mc2SetMissionLightProfileName(std::filesystem::path(fileName).stem().string());   // as Mission::init, before the profile applies
 	eye->init( &file );
 	EditorDataTrace("EditorData::initTerrainFromPCV: after eye init");
 
@@ -336,6 +378,18 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	EditorBridge::finalizeMissionGeometry();
 	loading.stage("Preparing vegetation", 80);
 	GameAdapters::Vegetation::missionLoaded(land, nullptr);   // biome view: scatter grass/ground patches as in game                   // steps 11-13 — game lines 3136-3143
+	// As in Mission::init: the load barrier below bakes the static shadows, and the forest light bake
+	// runs here, both against the load-time sun, which the first frame would otherwise set too late.
+	{
+		// The mission sky selects the HDRI the sky, water and image light upload at the load barrier.
+		long skyNumber = 1;
+		if (file.seekBlock("TheSky") == NO_ERR && file.readIdLong("SkyNumber", skyNumber) != NO_ERR) skyNumber = 1;
+		GameAdapters::Sky::setSkyNumber(static_cast<int>(skyNumber));
+		const glm::vec3 sun = eye->sunDirection();
+		gos_SetTerrainLightDir(sun.x, sun.y, sun.z);
+		MC2_LOAD_SCOPE("editor.forestOcclusion");
+		GpuStaticPropRegistry::bakeForestOcclusion(sun.x, sun.y, sun.z);
+	}
 	{
 		MC2_LOAD_SCOPE("editor.prewarmRenderResources");
 		loading.stage("Preparing renderer", 90);
@@ -670,6 +724,7 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	tacMapBmp = (DWORD*)((BYTE*)pMemory);
 	
 	setMapName( lowerFileName );
+	SmokeMode::markMissionReady();   // as in the game's first mission frame: props re-bake their light against the live scene
 
 	EditorDataWarmTerrain("initTerrainFromPCV");
 

@@ -4,6 +4,8 @@
 #include "../GameOS/gameos/load_scope.h"
 #include "Gates/gate.h"
 #include "../GameOS/gameos/static_caster_set.h"   // the shadow bake's caster set
+#include "vfs.h"   // flushContentDigests
+#include "../GameOS/gameos/gos_terrain_lod_chunk.h"   // forest-floor tree positions
 
 
 // --------------------------------------------------------------------------
@@ -124,8 +126,7 @@ void EditorObjectMgr::render()
 	// bdactor.cpp:4131-4135). Retries each frame until lights are up and all latched
 	// props are baked; then one-shot done.
 	{
-		static bool s_prewarmDone = false;
-		if (!s_prewarmDone && eye && eye->getNumLights() > 0)
+		if (g_editorStaticPrewarmPending && eye && eye->getNumLights() > 0)
 		{
 			int attempted = 0, baked = 0, remaining = 0;
 			for (auto it = buildings.begin(); it != buildings.end(); it++)
@@ -142,9 +143,9 @@ void EditorObjectMgr::render()
 				EditorObject* o = *it;
 				if (o && o->appearance() && o->appearance()->needsPrewarmBake()) ++remaining;
 			}
-			if (remaining == 0) s_prewarmDone = true;
+			if (remaining == 0) g_editorStaticPrewarmPending = false;
 			fprintf(stderr, "[EDITOR_STATIC_PREWARM] attempted=%d baked=%d remaining=%d done=%d\n",
-			        attempted, baked, remaining, s_prewarmDone ? 1 : 0);
+			        attempted, baked, remaining, g_editorStaticPrewarmPending ? 0 : 1);
 			fflush(stderr);
 		}
 	}
@@ -385,6 +386,9 @@ void EditorObjectMgr::primeAllBuildingAppearanceTypes()
 		}
 	}
 
+	// The override imports' source digests land in the memo after the terrain flush; persist them so the next load
+	// stats the sources instead of re-reading every GLB to hash it.
+	mc2::vfs::flushContentDigests();
 	EditorObjMgrTrace("EditorObjectMgr::primeAllBuildingAppearanceTypes exit nPrimed=%ld", nPrimed);
 }
 
@@ -414,6 +418,22 @@ EditorObject* EditorObjectMgr::findObjectByStaticRecipeIndex(int32_t recipeIndex
 
 void EditorObjectMgr::registerStaticPropsForMissionLoad()
 {
+	// Tree placements drive the terrain forest-floor mask, as GameObjectManager::loadTerrainObjects uploads them in the game:
+	// only objects the game makes TERROBJ_TREE (a TreeData type), not every object drawn with a tree appearance.
+	{
+		std::vector<float> treeXY;
+		for (const EditorObject* obj : buildings)
+		{
+			const int id = obj ? static_cast<int>(obj->getID()) : 0;
+			if (!obj || !obj->appearance() || static_cast<size_t>(getGroup(id)) >= groups.size()
+				|| static_cast<size_t>(getIndexInGroup(id)) >= groups[getGroup(id)].buildings.size()
+				|| !groups[getGroup(id)].buildings[getIndexInGroup(id)].terrainTree)
+				continue;
+			treeXY.push_back(obj->getPosition().x);
+			treeXY.push_back(obj->getPosition().y);
+		}
+		gos_TerrainLodChunk_UploadTreePositions(treeXY);
+	}
 	if (!EditorBridge::staticPropMissionLoadRegEnabled())
 		return;
 	static const long homeRelations[9] = {0, 0, 2, 1, 1, 1, 1, 1, 1};
