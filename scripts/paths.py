@@ -22,8 +22,8 @@ def root(env: str, default: str) -> Path:
     return Path(os.environ.get(env) or default)
 
 
-TMP = root("MC2_TMP", "G:/mc2-tmp")
-PROOFS = root("MC2_PROOFS", "G:/mc2-proofs")
-ARCHIVE = root("MC2_ARCHIVE", "E:/mc2-archive-2026-10")
-INSTALLS = root("MC2_INSTALLS", "G:/mc2-installs")
-OWNER_INSTALL = root("MC2_OWNER_INSTALL", "A:/Games/mc2-opengl/mc2-win64-v0.4")
+TMP = root("MC2_TMP", "G:/mc2-tmp")  # drive-path: ok the one home of the PC defaults; every root reads its env var first
+PROOFS = root("MC2_PROOFS", "G:/mc2-proofs")  # drive-path: ok the one home of the PC defaults
+ARCHIVE = root("MC2_ARCHIVE", "E:/mc2-archive-2026-10")  # drive-path: ok the one home of the PC defaults
+INSTALLS = root("MC2_INSTALLS", "G:/mc2-installs")  # drive-path: ok the one home of the PC defaults
+OWNER_INSTALL = root("MC2_OWNER_INSTALL", "A:/Games/mc2-opengl/mc2-win64-v0.4")  # drive-path: ok the one home of the PC defaults
