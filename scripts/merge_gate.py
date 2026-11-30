@@ -75,7 +75,7 @@ MOD_BATTERY_STAGES = ("mods", "mods-slim")
 def stage_tier(name):
     if name.startswith(("capture-", "compare-captures", "compare-noise")):
         return 1
-    if name in NON_BLOCKING_STAGES or name == "editor":
+    if name in NON_BLOCKING_STAGES or name in ("editor", "pytest", "unit-msvc-build"):
         return 1
     if name in ("mods", "video-decode", "mission-load-all"):
         return 2
@@ -2307,9 +2307,9 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
             if name in MOD_BATTERY_STAGES and (per_mod := mod_battery_results(getattr(result, "stdout", "") or "")):
                 mod_summary[name] = per_mod
                 print(f"[merge_gate] {name} per-mod: " + ", ".join(f"{m}={w}" for m, w in per_mod.items()), flush=True)
-            if name in NON_BLOCKING_STAGES and getattr(result, "returncode", None) == 3 and status.startswith("FAIL"):
+            if (name in NON_BLOCKING_STAGES and (not name.startswith("capture-before") or overrides.get("MC2_GATE_NIGHTLY") == "1")) and getattr(result, "returncode", None) == 3 and status.startswith("FAIL"):
                 status = "INFRA (3): every red mod timed out loading (mod_smoke rc 3)"   # host/load time, not a mod regression
-            if name in NON_BLOCKING_STAGES and not stage_passed(status):
+            if (name in NON_BLOCKING_STAGES and (not name.startswith("capture-before") or overrides.get("MC2_GATE_NIGHTLY") == "1")) and not stage_passed(status):
                 status = f"ADVISORY {status} (non-blocking; needs a dedicated fix lane)".replace("|", "/")
             if name == 'mods':
                 gate_reuse.mods_end(status == "PASS")
@@ -2323,7 +2323,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 status = CRASH_STATUS + ", ".join(f"{d} ({r})" for d, r in new_crashes)
                 CRASHES.extend(dict(row=name, dir=d, reason=r) for d, r in new_crashes)
                 print(f"[merge_gate] {name}: {status}", flush=True)
-            failed |= (not stage_passed(status) and name not in NON_BLOCKING_STAGES) or bool(new_crashes)
+            failed |= (not stage_passed(status) and (name not in NON_BLOCKING_STAGES or (name.startswith("capture-before") and overrides.get("MC2_GATE_NIGHTLY") != "1"))) or bool(new_crashes)
             if name == 'deploy' and status == "PASS" and '--allow-new-target' in command:
                 cache_started = time.monotonic()
                 gate_reuse.save_deployed(command[command.index('--allow-new-target') - 1], ROOT, head)
@@ -2344,7 +2344,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         ROW_RESULTS.setdefault(name, dict(status=status, seconds=round(elapsed, 1), wait=0.0, device=None))
     for name, status, _ in results:
         # A crash bundle reds a non-blocking row too: only the row's own FAIL stays advisory.
-        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP")) and (name not in NON_BLOCKING_STAGES or status.startswith(CRASH_STATUS)):
+        if not stage_passed(status) and not status.startswith(("DRY-RUN", "SKIP")) and ((name not in NON_BLOCKING_STAGES or (name.startswith("capture-before") and overrides.get("MC2_GATE_NIGHTLY") != "1")) or status.startswith(CRASH_STATUS)):
             FAILED_STAGES.append((name, status))
     for name, _, overrides in steps:
         if overrides.get("MC2_GATE_COVERAGE"):

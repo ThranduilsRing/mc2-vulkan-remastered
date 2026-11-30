@@ -1054,7 +1054,8 @@ def main(argv=None) -> int:
     if not ok and _inconclusive(msg):
         return 3  # incomplete evidence is neither PASS nor a divergence; the gate row still fails on a nonzero rc
     if ok and base:
-        if os.environ.get("MC2_GATE_NIGHTLY") == "1" and not data_fingerprint(args.install)["problems"]:
+        if (os.environ.get("MC2_GATE_NIGHTLY") == "1" and _seed(la) == _seed(lb)
+                and not data_fingerprint(args.install)["problems"]):
             # Only a complete, self-identical a/b pair may refresh the pin.
             frames = needed
             record = dict(mission=args.mission, frames=frames, chain_schema=2,

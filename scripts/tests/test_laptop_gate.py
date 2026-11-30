@@ -527,7 +527,7 @@ def test_remote_nightly_builds_nifty_and_runs_contracts_plus_tier(tmp_path, monk
     import merge_gate
     args = merge_gate.build_parser().parse_args(cmd[2:])
     assert args.isolated_verdict and args.base == "b" * 40
-    assert args.stages == ["contracts", *nightly_gate.stage_names(weekly)]
+    assert args.stages == nightly_gate.stage_names(weekly)
     assert args.weekly == weekly
     assert laptop_gate.gate_env()["MC2_STOCK_MISSIONS_DIR"] == laptop_gate.STOCK_MISSIONS
 
@@ -664,7 +664,7 @@ def test_unreachable_laptop_prints_the_pc_plan_with_the_tier_stages_and_runs_not
     from types import SimpleNamespace
     monkeypatch.setattr(nightly_gate, "prepare_worktree", lambda: pytest.fail("a dry run prepared the PC tree"))
     assert laptop_gate.nightly(SimpleNamespace(window="nightly-2026-11-27", gate_args=["--weekly" if weekly else "--nightly"]), dry_run=True) == 0
-    tier = ["contracts", *nightly_gate.stage_names(weekly)]
+    tier = nightly_gate.stage_names(weekly)
     assert "determinism-mc2_01" in tier and ("mods" in tier) == weekly and ("mods-slim" in tier) != weekly
     out = capsys.readouterr().out
     assert out.startswith("NIGHTLY host=pc reason=laptop-unreachable\nNIGHTLY plan: ")
@@ -715,7 +715,7 @@ def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc
         assert not gates and v["verdict"] == "INFRA" and "is dirty" in v["reason"]
         return
     child, = gates
-    names = ["contracts", *nightly_gate.stage_names(False)] if rows == "all" else rows
+    names = nightly_gate.stage_names(False) if rows == "all" else rows
     assert child.argv == nightly_gate.gate_cmd(False, names, "b" * 40, None, dest.as_posix())
     assert child.kw["cwd"] == nightly_gate.ROOT and child.kw["env"]["TMP"] == nightly_gate.TMP_DIR
     if sys.platform == "win32":   # BELOW_NORMAL is console_child's mark: the child went through it
