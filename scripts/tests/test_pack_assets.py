@@ -1,5 +1,6 @@
 """tools/assets: the pack builder's lossless round trip, alias dedupe, gray / PNG-named-TGA conversion, and the tgl sidecar classifier."""
 import io
+import json
 import sys
 import zipfile
 from pathlib import Path
@@ -119,6 +120,39 @@ def test_pack_cache_reuses_unchanged_stock_and_loose_packs(tmp_path, capsys):
     pa.build(inst, tmp_path / "o3", 1, None, cache)
     third = capsys.readouterr().out
     assert "loose packs reused" not in third and "stock.mc2pak reused" in third
+
+
+def test_changed_loose_input_reconverts_only_that_texture_and_parallel_verify(tmp_path, monkeypatch):
+    inst, cache = tmp_path / "inst", tmp_path / "cache"
+    _stock_inst(inst)
+    rgba = np.random.default_rng(9).integers(0, 255, (8, 8, 4), dtype=np.uint8)
+    _tga(inst / "data/m.tga", rgba, "RGBA")
+    monkeypatch.setattr(pa, "ProcessPoolExecutor", _InlinePool)
+    pa.build(inst, tmp_path / "o1", 1, None, cache)
+    calls = []
+    real = pa._convert
+    monkeypatch.setattr(pa, "_convert", lambda job: calls.append(job["src"]) or real(job))
+    _tga(inst / "data/m.tga", rgba[::-1].copy(), "RGBA")      # one changed texture: the loose-pack key misses
+    pa.build(inst, tmp_path / "o2", 1, None, cache)
+    assert [Path(c).name for c in calls] == ["m.tga"]        # l.tga came from the per-texture cache
+    assert {"data/l.tga", "data/m.tga"} <= set(json.loads((tmp_path / "o2/pack-manifest.json").read_text())["converted"])
+    monkeypatch.undo()
+    assert pa.verify(inst, tmp_path / "o2", 3) == 0
+    assert pa.verify(inst, tmp_path / "o2", 1) == 0
+
+
+class _InlinePool:
+    def __init__(self, *a, **k):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def map(self, fn, *its, chunksize=1):
+        return map(fn, *its)
 
 
 def test_only_vfs_readable_content_is_packed():
