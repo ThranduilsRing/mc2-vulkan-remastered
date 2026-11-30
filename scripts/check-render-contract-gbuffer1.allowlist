@@ -167,4 +167,6 @@ shaders/vulkan/motion_vectors.frag::Reactive = 0.0;
 # MOTION PASS (not a GBuffer1 writer). Output location 1 here is the upscaler Reactive R8 mask, not the
 # GBuffer1 shadow-class attachment; the census discovers "attachment 1" by location only. It READS the
 # water class (0.875) from GBuffer1 and marks reactive=0.5; no shadow-class value is written.
-shaders/vulkan/motion_vectors.frag::Reactive = 0.5;
+shaders/vulkan/motion_vectors.frag::Reactive = max(Reactive, 0.5);
+# Moving units (811477619) write reactive=1.0 so their history is rejected; same R8 upscaler mask, not a GBuffer1 class.
+shaders/vulkan/motion_vectors.frag::Reactive = 1.0;

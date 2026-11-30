@@ -48,6 +48,8 @@ def probe(negative):
 #include <vector>
 namespace mc2 { using czstring = const char*; }
 #define gosASSERT(x) assert(x)
+namespace mc2::economy { inline long mechMaintenance(long) { return 0; } inline long pilotSalary(long, long) { return 0; } }
+struct LogisticsPilot { long getGunnery() const { return 0; } long getPiloting() const { return 0; } };
 struct LogisticsVariant { std::string name = "variant"; };
 static std::set<const void*> live;
 struct LogisticsMech {
@@ -70,6 +72,7 @@ struct LogisticsMech {
         variant = v;
     }
     void setPilot(void*) {}
+    const LogisticsPilot* getPilot() { return nullptr; }
     int getCost() { return 10; }
 };
 struct MissionInfo { void incrementCBills(int) {} };
@@ -83,6 +86,8 @@ struct LogisticsData {
     std::vector<DeployedMechSnapshot> deployedMechSnapshot;
     MissionInfo info;
     MissionInfo* missionInfo = &info;
+    long pendingSalaries = 0, pendingMaintenance = 0;
+    bool isVehicleUnit(LogisticsMech*) { return false; }
     void clearInventory();
     void removeMechsInForceGroup();
     std::expected<void, int> cancelMechModfications();
