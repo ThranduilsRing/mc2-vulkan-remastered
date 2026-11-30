@@ -312,7 +312,7 @@ done
 # RELEASE_README has the full feature list, known issues, and GH issue
 # triage. license.txt + EULA.txt are required for any public distribution.
 cp "$REPO/RELEASE_README.md" "$STAGE/engine/"
-if [ -f "$DEPLOY/INSTALL.txt" ]; then cp "$DEPLOY/INSTALL.txt" "$STAGE/engine/"; fi
+cp "$REPO/INSTALL.txt" "$STAGE/engine/"   # from the repo (canonical), like RELEASE_README.md: a deploy dir has none
 # Editor splashes at the deploy root (esplash.bmp, tacsplash.bmp).
 for f in "$DEPLOY"/esplash.bmp "$DEPLOY"/tacsplash.bmp; do
     [ -e "$f" ] && cp "$f" "$STAGE/engine/"

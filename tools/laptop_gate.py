@@ -45,7 +45,7 @@ except ImportError as exc:
     sys.exit(f"laptop_gate: helper missing next to {__file__} ({exc}); run laptop_gate.py from the PC, which provisions "
              f"{', '.join(HELPERS)} into C:/mc2gate/bin")
 
-HOST = "Kaitlyn@192.168.68.107"
+HOST = os.environ.get("MC2_LAPTOP_HOST") or "Kaitlyn@192.168.68.70"  # DHCP moves the laptop; override per shell
 KEY = "C:/SPB_Data/.ssh/mc2farm_ed25519"
 G = "C:/mc2gate"
 REPO = G + "/drv/A/Games/mc2-main"
@@ -107,6 +107,8 @@ def laptop_reachable(timeout_s=10):
         r = subprocess.run(argv, env=env(), capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     except OSError:
         return False
+    if r.returncode:
+        print(f"laptop not reachable at {HOST}; set MC2_LAPTOP_HOST", file=sys.stderr)
     return r.returncode == 0
 
 
