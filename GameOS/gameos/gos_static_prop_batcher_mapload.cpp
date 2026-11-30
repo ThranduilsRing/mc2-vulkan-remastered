@@ -20,6 +20,14 @@
 
 namespace { PropLodEvaluation s_lodEvaluated; }
 
+// A TREE_LOD error also goes to the owner-install diagnostic trace (default LOAD_TRACE tag), where stderr is not kept.
+static void treeLodTrace(std::string_view reason, int lod, uint64_t a, uint64_t b) {
+    if (!mc2_diag::tagEnabled("LOAD_TRACE")) return;
+    char json[192];
+    mc2::fmt::to_buf(json, "{{\"stage\":\"tree_lod_error\",\"reason\":\"{}\",\"lod\":{},\"a\":{},\"b\":{}}}", mc2::fmt::safe(std::string(reason).c_str()), lod, a, b);
+    mc2_diag::writeEvent("LOAD_TRACE", 1, 0, json);
+}
+
 // ---------------------------------------------------------------------------
 // DEBUG-VIEW-REGISTRY-1: static-prop shader mode <-> RenderDebugView mapping.
 // Defined outside the anonymous namespace so they have external linkage and
@@ -535,9 +543,11 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
                 const auto [dark, total] = darkVerts(shapes[k]);
                 lodDark[k] = total && dark * total0 > (dark0 + total0 / 100) * total;   // dark fraction over LOD0's by more than 1%
                 if (lodDark[k]) mc2::fmt::print_err("[TREE_LOD] error: lod {} has {}/{} dark light-tag vertices (lod0 {}/{}); chain ends before it\n", mc2::fmt::as_i32(k), mc2::fmt::as_u64(dark), mc2::fmt::as_u64(total), mc2::fmt::as_u64(dark0), mc2::fmt::as_u64(total0));
+                if (lodDark[k]) treeLodTrace("dark_vertices", k, dark, total);
             }
         } else if (tree && k > 1 && shapes[k] && shapes[k] != shapes[0])
             mc2::fmt::print_err("[TREE_LOD] error: lod {} has no switch distance ({}); chain ends before it\n", mc2::fmt::as_i32(k), (distances[k]));
+        if (tree && k > 1 && shapes[k] && shapes[k] != shapes[0] && !(distances[k] > 0.0f)) treeLodTrace("no_switch_distance", k, 0, 0);
     }
     s_lodEvaluated.remember(base, resolved);
     // Tree chains switch where the finer level would exceed one triangle per covered pixel (silhouette = LOD0 box side).
@@ -568,6 +578,7 @@ void GpuStaticPropBatcher::registerLodGroup(std::span<TG_TypeMultiShape* const> 
                 if (tree) mc2::fmt::print_err("[TREE_LOD] error: base type {} lod {} unusable (shape nodes {} vs base {}, type {}, distance {} after {}); chain ends before it\n",
                     mc2::fmt::as_u32(base[n]), mc2::fmt::as_i32(k), mc2::fmt::as_u64(lods[k].size()), mc2::fmt::as_u64(base.size()),
                     mc2::fmt::as_u32(n < lods[k].size() ? lods[k][n] : 0xFFFFFFFFu), (distances[k]), (g.dist[k - 1]));
+                if (tree) treeLodTrace("lod_unusable", k, base[n], lods[k].size());
                 break;
             }
             g.target[k] = lods[k][n]; g.dist[k] = distances[k]; g.count = k + 1;

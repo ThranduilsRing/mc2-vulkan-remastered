@@ -3,6 +3,7 @@
 #if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
+#include "gos_render.h"   // graphics::pump_loading_events
 #include <volk.h>
 #include "load_scope.h"
 #include "Gates/gate.h"
@@ -581,6 +582,7 @@ bool upload_geometry_once(ShadowIsland* s) {
       if (vmaMapMemory(s->allocator, s->vbo.allocation(), &p) != VK_SUCCESS) return false;
       std::memcpy(p, vboCpu, static_cast<size_t>(vboBytes));
       vmaFlushAllocation(s->allocator, s->vbo.allocation(), 0, VK_WHOLE_SIZE); vmaUnmapMemory(s->allocator, s->vbo.allocation()); }
+    ::graphics::pump_loading_events();
     { void* p = nullptr;
       if (vmaMapMemory(s->allocator, s->ibo.allocation(), &p) != VK_SUCCESS) return false;
       std::memcpy(p, iboCpu, static_cast<size_t>(iboBytes));
@@ -595,6 +597,7 @@ bool upload_geometry_once(ShadowIsland* s) {
         s->typeRuns[t].packetCount = feed.typePacketCount[t];
     }
     g_health.geomVerts = static_cast<unsigned long>((feed.vboBytes / (feed.vertexStride ? feed.vertexStride : 1)));
+    ::graphics::pump_loading_events();
     if (!s->mover.cacheGeometry(feed,vboCpu,iboCpu)) return false;
     s->geomUploaded = true;
     vlog("caster geometry uploaded once: vbo=%llu B ibo=%llu B stride=%u packets=%u types=%u.",
