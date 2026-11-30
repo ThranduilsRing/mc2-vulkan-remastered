@@ -6700,6 +6700,16 @@
    "count": 1
   },
   {
+   "tag": "MISSION_SELECT",
+   "ver": -1,
+   "stream": "log",
+   "keys": [
+    "marker",
+    "mission"
+   ],
+   "count": 1
+  },
+  {
    "tag": "MISSION_SPLIT",
    "ver": 1,
    "stream": "stdout",

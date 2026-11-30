@@ -837,7 +837,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 76,
+        "line": 77,
         "role": "TerrainHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -959,7 +959,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 110,
+        "line": 111,
         "role": "TerrainVisualHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -1163,7 +1163,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 247,
+        "line": 332,
         "role": "WaterReactive",
         "std": "std430",
         "type": "buffer",
@@ -1185,7 +1185,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 80,
+        "line": 81,
         "role": "u_shorelineMask",
         "std": null,
         "type": "sampler2D",
@@ -1217,7 +1217,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 70,
+        "line": 71,
         "role": "u_materialWeights",
         "std": null,
         "type": "sampler2D",
@@ -1239,7 +1239,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 69,
+        "line": 70,
         "role": "u_macroGradient",
         "std": null,
         "type": "sampler2D",
@@ -1724,7 +1724,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 81,
+        "line": 82,
         "role": "u_forestMask",
         "std": null,
         "type": "sampler2D",
@@ -2533,7 +2533,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 75,
+        "line": 76,
         "role": "u_matNormalArray",
         "std": null,
         "type": "sampler2DArray",
