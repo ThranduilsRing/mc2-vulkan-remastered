@@ -1264,7 +1264,10 @@ draw:
         for (const auto& [label, stance] : rows) {
             if (ImGui::MenuItem(label, nullptr, same && cur == stance)) {
                 for (auto* m : movers)
-                    if (m->getPilot()) mc2::stance::set(m->getPilot()->getIndex(), stance);
+                    if (m->getPilot()) {
+                        mc2::stance::set(m->getPilot()->getIndex(), stance);
+                        m->getPilot()->applyStanceToAttackOrder();
+                    }
                 char line[96];
                 std::snprintf(line, sizeof line, "stance set %s units=%zu", mc2::stance::name(stance), movers.size());
                 orderMenuLogLine(line);

@@ -797,7 +797,7 @@ TEST_CASE("clip grounding: a world-locked foot stays where it touched down throu
             for (int f = 0; f < 11; ++f) {
                 const float g = (5 - f) * step;
                 track.feet.push_back({anchor[0] + glm::vec3(0, 0, direction * g), anchor[1] + glm::vec3(0, 0, direction * g)});
-                track.turn.push_back(g);
+                track.turn.push_back({g, g});
                 track.contact.push_back({true, true});
             }
             const float kappa = kappaDeg * 3.14159265f / 180.0f;
@@ -831,6 +831,52 @@ TEST_CASE("clip grounding: a world-locked foot stays where it touched down throu
         }
 }
 
+TEST_CASE("clip grounding: both feet stay world-locked through a constant turn when the stances alternate") {
+    // Left stance on frames 0..7, right on 8..15, each foot with its own anchor-travel curve (one shared curve slid the left foot).
+    mc2ground::PlantTrack track;
+    const float step = .1f;
+    const glm::vec3 anchor[2] = {glm::vec3(2, 0, 3), glm::vec3(-2, 0, 1)};
+    const auto rot = [](glm::vec3 v, float a) {
+        return glm::vec3(v.x * std::cos(a) + v.z * std::sin(a), v.y, -v.x * std::sin(a) + v.z * std::cos(a));
+    };
+    const float kappaDeg = 40.0f, kappa = kappaDeg * 3.14159265f / 180.0f;
+    track.direction = 1.0f;
+    for (int f = 0; f < 16; ++f) {
+        std::array<glm::vec3, 2> feet{anchor[0], anchor[1]};
+        std::array<float, 2> turn{0.0f, 0.0f};
+        for (int side = 0; side < 2; ++side) {
+            const int k = f - 8 * side;
+            if (k < 0 || k > 7) continue;
+            const float g = (5 - k) * step;
+            feet[side] += glm::vec3(0, 0, g);
+            turn[side] = g;
+        }
+        track.feet.push_back(feet);
+        track.turn.push_back(turn);
+        track.contact.push_back({f < 8, f >= 8});
+    }
+    const auto body = [&](float s) {
+        glm::vec3 c(0);
+        const int n = 4000;
+        const float ds = (s - 5 * step) / n;
+        for (int k = 0; k < n; ++k) c += rot(glm::vec3(0, 0, ds), kappa * (5 * step + (k + .5f) * ds));
+        return c;
+    };
+    std::array<float, 2> yaw{}, landed{};
+    std::array<bool, 2> down{};
+    for (int f = 0; f < 15; ++f) {
+        mc2ground::advanceAnchorYaw(yaw, landed, down, track, (f + .5f) / 16.0f, -kappaDeg * step);
+        auto targets = track.feet[f];
+        std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
+        track.unturn(targets, yaws, f / 16.0f, kappaDeg, yaw, landed);
+        for (int side = 0; side < 2; ++side) {
+            const int k = f - 8 * side;
+            if (k < 0 || k > 6) continue;   // frame 7 / 15 only closes the stance
+            CHECK(glm::length(rot(targets[side], kappa * k * step) + body(k * step) - track.feet[8 * side][side] - body(0.0f)) < 1e-3f);
+        }
+    }
+}
+
 TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate for the rest of the stance") {
     // Straight walking; at frame 4 the legs take a 5 degree course change in one tick (turn rate 150 deg/s), then none.
     mc2ground::PlantTrack track;
@@ -841,7 +887,7 @@ TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate fo
     for (int f = 0; f < n; ++f) {
         const float g = (5.5f - f) * .2f;
         track.feet.push_back({glm::vec3(2, 0, 3 + g), glm::vec3(-2, 0, 1 + g)});
-        track.turn.push_back(g);
+        track.turn.push_back({g, g});
         track.contact.push_back({true, true});
     }
     std::array<float, 2> yaw{}, landed{};
@@ -850,7 +896,7 @@ TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate fo
         const float rate = f == 4 ? 150.0f : 0.0f;   // deg/s at 30 ticks a second, one unit a tick
         mc2ground::advanceAnchorYaw(yaw, landed, down, track, (f + .5f) / n, rate / 30);
         if (f < 4) continue;
-        const float held = rate * track.turn[f];   // rate of this tick times travel since the anchor: the step is gone next tick
+        const float held = rate * track.turn[f][0];   // rate of this tick times travel since the anchor: the step is gone next tick
         for (int side = 0; side < 2; ++side) {
             CHECK(yaw[side] == doctest::Approx(5.0f));
             CHECK(held == doctest::Approx(f == 4 ? 45.0f : 0.0f).epsilon(1e-4f));
@@ -858,7 +904,7 @@ TEST_CASE("clip grounding: a one-tick heading step is not held as a turn rate fo
         auto targets = track.feet[f];
         std::array<glm::quat, 2> yaws = {glm::quat(1, 0, 0, 0), glm::quat(1, 0, 0, 0)};
         track.unturn(targets, yaws, f / float(n), 0, yaw, landed);
-        const float a = 5.0f * 3.14159265f / 180.0f, g = track.turn[f] - landed[0];
+        const float a = 5.0f * 3.14159265f / 180.0f, g = track.turn[f][0] - landed[0];
         const float chord = std::sin(a * .5f) / (a * .5f);
         for (int side = 0; side < 2; ++side) {
             // The foot keeps the world place it landed on (feet[0]): turned back by exactly the step.
@@ -873,7 +919,7 @@ TEST_CASE("clip grounding: a foot in the air grows no yaw, and touchdown starts 
     const int n = 8;
     for (int f = 0; f < n; ++f) {
         track.feet.push_back({glm::vec3(2, 0, f), glm::vec3(-2, 0, f)});
-        track.turn.push_back(float(f));
+        track.turn.push_back({float(f), float(f)});
         track.contact.push_back({f < 4, true});   // left foot: stance on frames 0-3, swing after
     }
     std::array<float, 2> yaw{}, landed{}, applied{};
@@ -912,7 +958,7 @@ TEST_CASE("clip grounding: a turning replay moves each foot smoothly through toe
         }
         track.feet.push_back(feet);
         track.contact.push_back(contact);
-        track.turn.push_back(turn[1]);   // buildPlants keeps the last side's anchor travel, as here
+        track.turn.push_back(turn);
     }
     for (const float kappaDeg : {0.0f, -40.0f, 40.0f}) {
         std::array<std::vector<glm::vec3>, 2> world;
@@ -991,7 +1037,7 @@ static std::vector<std::array<glm::vec3, 2>> footTrack(const Plan& plan, const m
 TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
     const char* root = std::getenv("MW5_TEST_TGL");
     if (!root) { WARN("set MW5_TEST_TGL to private installed pack"); return; }
-    int chassis = 0;
+    int chassis = 0, stanced = 0;   // stanced: clips with a stance to check (the drift CHECKs below are vacuous without one)
     std::vector<std::filesystem::directory_entry> assets;
     for (const auto& asset : std::filesystem::directory_iterator(root))
         if (asset.path().extension() == ".glb") assets.push_back(asset);
@@ -1122,7 +1168,7 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             if (!refine) CHECK(curve.distance == packageDistance);
             REQUIRE_FALSE(plants.feet.empty());
             if (std::getenv("MW5_TEST_DUMP")) for (size_t f = 0; f < plants.feet.size(); ++f)
-                std::printf("PLANT %s f=%zu dist=%.3f cL=%d cR=%d turn=%.3f L=%.3f,%.3f,%.3f R=%.3f,%.3f,%.3f\n", choice.clip, f, curve.distance[f], int(plants.contact[f][0]), int(plants.contact[f][1]), plants.turn[f], plants.feet[f][0].x, plants.feet[f][0].y, plants.feet[f][0].z, plants.feet[f][1].x, plants.feet[f][1].y, plants.feet[f][1].z);
+                std::printf("PLANT %s f=%zu dist=%.3f cL=%d cR=%d turn=%.3f L=%.3f,%.3f,%.3f R=%.3f,%.3f,%.3f\n", choice.clip, f, curve.distance[f], int(plants.contact[f][0]), int(plants.contact[f][1]), plants.turn[f][0], plants.feet[f][0].x, plants.feet[f][0].y, plants.feet[f][0].z, plants.feet[f][1].x, plants.feet[f][1].y, plants.feet[f][1].z);
             float time = 0, world = 0, peak = 0, maxVelocity = 0, reachError = 0, anyMiss = 0;
             double solveSeconds = 0;
             std::array<double, 600> solveSamples{};
@@ -1226,10 +1272,12 @@ TEST_CASE("clip state: MW5 grounded stance drift at installed gesture speeds") {
             if (!contactFrames) std::printf("%s_NOSTANCE %s %s no stance spans two drawn frames\n", family.c_str(), asset.path().stem().string().c_str(), choice.clip);
             CHECK(peak < .02f);
             CHECK(median20 < .05);
+            if (contactFrames) ++stanced;
         }
         ++chassis;
     }
     CHECK(chassis >= 48);
+    CHECK(stanced > 0);
 }
 
 TEST_CASE("clip state: BT2018 planted stride bone oracle") {
