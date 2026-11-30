@@ -154,6 +154,8 @@ bool				LogisticsData::startNewCampaign( mc2::czstring fileName )
 	}
 
 	setCurrentMission( missionNames[0] );
+	MC2_LOG(Core, Info, "[LOGISTICS_START v1] campaign={} mission={} cbills={} owned={} logistics={}", fileName, missionNames[0],
+		getCBills(), inventory.size(), skipLogistics() ? 0 : 1);
 
 	soundSystem->setMusicVolume( prefs.MusicVolume );
 	soundSystem->playDigitalMusic(missionInfo->getCurrentLogisticsTuneId().value_or(-1));
@@ -485,8 +487,8 @@ void				LogisticsData::addNewBonusPurchaseFile( mc2::czstring pFileName )
 
 bool				LogisticsData::skipLogistics()
 {
-	if (missionInfo->skipPurchasing() && !skipPurchasing())
-		return false;
+	// The campaign's PlayLogistics decides alone: stock mission 1 quickstarts with its own lance (Werewolf + 2 Bushwackers);
+	// forcing its logistics for imported purchases dropped that lance and left an empty bay with the starting 80000 C-Bills.
 	return missionInfo->skipLogistics();
 }
 bool				LogisticsData::skipPilotReview()
