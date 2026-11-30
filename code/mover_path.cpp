@@ -204,13 +204,8 @@ float startLocal = 40.0f;
 void Mover::setMoveType (long type) {
 
 	moveType = type;
-	// For now, level = type. This can change in the future, so always set
-	// it here!
-	if (moveType == MOVETYPE_GROUND)
-		moveLevel = 0;
-	else if (moveType == MOVETYPE_AIR)
-		moveLevel = 2;
-	else {
+	moveLevel = moveLevelForType(type);
+	if (moveLevel < 0) {
 		mc2::content::error(mc2::content::Kind::MoveType, name, "invalid MoveType; using ground");
 		moveType = MOVETYPE_GROUND;
 		moveLevel = 0;

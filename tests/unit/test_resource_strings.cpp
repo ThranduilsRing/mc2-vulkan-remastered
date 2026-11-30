@@ -105,6 +105,17 @@ TEST_CASE("resource_strings/exact fit retains the complete value in both APIs")
     CHECK(fixture.diagnostics().empty());
 }
 
+TEST_CASE("resource_strings/zero names no resource and never calls the provider")
+{
+    Fixture fixture("must not appear");
+    char output[32];
+    CHECK(cLoadString(0, output, sizeof(output)) == 0);
+    CHECK(output[0] == '\0');
+    CHECK(loadResourceString(0).empty());
+    CHECK(fixture.table.calls == 0);
+    CHECK(fixture.diagnostics().empty());
+}
+
 TEST_CASE("resource_strings/one over rejects only the bounded API with one diagnostic")
 {
     Fixture fixture("exact!");

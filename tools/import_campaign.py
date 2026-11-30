@@ -127,6 +127,25 @@ def inspect_source(root):
     return files, names, campaigns
 
 
+def primary_campaign(campaigns, source_name):
+    eligible = [c for c in campaigns if c["fit"] != "tutorial" and
+                c["name"].lower() not in ("test mission collection", "carver v (legacy)")]
+    primary = next((c for c in eligible if c["fit"] != "campaign"),
+                   eligible[0] if eligible else campaigns[0])
+    if not eligible and primary["name"] == "Carver V (legacy)":
+        title = re.sub(r"^MC2[-_]?", "", source_name, flags=re.I)
+        title = re.sub(r"([a-z])([A-Z])", r"\1 \2", title).replace("_", " ")
+        return dict(primary, name=title)
+    return primary
+
+
+def pack_strings(root, deploy, mod_id):
+    if (root / "mc2xres.dll").is_file():
+        sys.path.insert(0, str(Path(__file__).resolve().parent / "mc2x_import"))
+        import mc2x_import as converter
+        converter.write_mc2x_strings(str(root), str(deploy), mod_id)
+
+
 def fill_campaign_object_slots(root, out, refs):
     """Fill compatibility-table holes from the campaign's authored object definitions."""
     buildings = root / "data/art/buildings.csv"
@@ -335,13 +354,19 @@ def import_campaign(source, deploy):
             root = normalized
         files, names, campaigns = inspect_source(root)
         identity = json.dumps(campaigns, sort_keys=True)
-        slug = re.sub(r"[^a-z0-9]+", "-", campaigns[0]["name"].lower()).strip("-")[:45] or "campaign"
+        primary = primary_campaign(campaigns, source.stem)
+        slug = re.sub(r"[^a-z0-9]+", "-", primary["name"].lower()).strip("-")[:45] or "campaign"
         mod_id = slug + "-" + hashlib.sha256(identity.encode()).hexdigest()[:8]
         for c in campaigns:  # display only; the id above keeps the original spelling so installed packs stay matched
             c["name"] = c["name"].replace("MechWarriror", "MechWarrior")
         target = mods / mod_id
+        old_slug = re.sub(r"[^a-z0-9]+", "-", campaigns[0]["name"].lower()).strip("-")[:45] or "campaign"
+        previous = mods / (old_slug + "-" + hashlib.sha256(identity.encode()).hexdigest()[:8])
+        if not target.exists() and previous.exists():
+            target = previous
         fingerprint = digest(files)
         if target.exists():
+            status = "unchanged"
             receipt = target / ".campaign-import.json"
             if target.is_symlink() or target.is_junction() or not receipt.is_file():
                 raise ValueError(f"Refusing to replace unmanaged mod: {target}")
@@ -376,8 +401,17 @@ def import_campaign(source, deploy):
                 saved["files"] = {p.relative_to(target).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                                   for p in target.rglob("*") if p.is_file() and not p.name.startswith(".")}
                 receipt.write_text(json.dumps(saved), encoding="utf-8")
-                return {"status": "installed", "mod": mod_id, "campaigns": campaigns}
-            return {"status": "unchanged", "mod": mod_id, "campaigns": campaigns}
+                status = "installed"
+            pack_strings(root, deploy, target.name)
+            metadata.update(id=mod_id, name=primary["name"].replace("MechWarriror", "MechWarrior"))
+            (target / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+            saved["files"] = {p.relative_to(target).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                              for p in target.rglob("*") if p.is_file() and not p.name.startswith(".")}
+            receipt.write_text(json.dumps(saved), encoding="utf-8")
+            if target.name != mod_id:
+                target.rename(mods / mod_id)
+                status = "installed"
+            return {"status": status, "mod": mod_id, "campaigns": campaigns}
         probe = legacy.classify(str(root))
         if probe["action"] == "reject":
             raise ValueError(probe["reject_reason"])
@@ -434,6 +468,7 @@ def import_campaign(source, deploy):
         if compat == "mc2x-compat":
             validate_mc2x_tables(root, files, campaigns,
                                 [out] + [Path(ref).parent for ref in refs])
+            pack_strings(root, staged, mod_id)
         available = available_assets(out) | available_assets(deploy)
         for ref in refs[:-1] if len(refs) > 1 else []:
             available |= available_assets(Path(ref).parent)
@@ -451,7 +486,7 @@ def import_campaign(source, deploy):
             raw = fit.read_bytes()
             if b"MechWarriror" in raw:
                 fit.write_bytes(raw.replace(b"MechWarriror", b"MechWarrior"))
-        metadata = {"id": mod_id, "name": " / ".join(c["name"] for c in campaigns),
+        metadata = {"id": mod_id, "name": primary["name"].replace("MechWarriror", "MechWarrior"),
                     "description": "Imported community campaigns: " + ", ".join(c["name"] for c in campaigns),
                     "author": "Original campaign authors (see the supplied campaign credits)",
                     "credits": "Original campaign authors retain all content credits; imported from a user-supplied download.",

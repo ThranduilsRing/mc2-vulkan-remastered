@@ -73,6 +73,47 @@ def test_mc2x_dll_strings_include_legacy_ids_and_escape(tmp_path, monkeypatch):
     assert 'text = "A \'pilot\'\\\\path\\nNext"' in text
     assert 'legacyId = 12' in text and 'source = "cveg_dll"' in text
     assert 'cveg.dll.99' not in text
+    assert converter.write_mc2x_strings(str(tmp_path), str(tmp_path), "reap3") == 1
+    assert (tmp_path / "mods/reap3" / converter.STRINGS_REL).read_text() == text
+
+
+@pytest.mark.parametrize("source_name,layout,title", [
+    ("MC2X-CVE-G", [("campaign", "Test Mission Collection", "metropolitan"),
+                     ("main_campaign", "Carver V (MC2X Edition)", "mc2_01")], "Carver V (MC2X Edition)"),
+    ("MC2X-REAP3", [("campaign", "Test Mission Collection", "metropolitan"),
+                     ("main_campaign", "Test Mission Collection", "metropolitan"),
+                     ("reap3_campaign", "REAP3", "reap3m01")], "REAP3"),
+    ("MC2-Exodus", [("campaign", "", "mc2_01"), ("exodus", "Exodus", "a_0_1"),
+                    ("tutorial", "", "tut_01")], "Exodus"),
+    ("MC2-MagicExpansion", [("campaign", "", "mc2_01"), ("tutorial", "", "tut_01")], "Magic Expansion"),
+])
+def test_primary_campaign_layouts(tmp_path, source_name, layout, title):
+    root = tmp_path / source_name
+    campaign = root / "data/campaign"
+    campaign.mkdir(parents=True)
+    for fit, name, mission in layout:
+        (campaign / f"{fit}.fit").write_text(
+            f'[Campaign]\nst CampaignName = "{name}"\n[Group0Mission0]\nst FileName = "{mission}"\n')
+    campaigns = imp.inspect_source(root)[2]
+    assert imp.primary_campaign(campaigns, source_name)["name"] == title
+
+
+def test_reimport_renames_managed_pack_and_updates_receipt(sample):
+    import hashlib
+    source, deploy = sample
+    (source / "data/campaign/campaign.fit").write_text(
+        '[Campaign]\nst CampaignName = "Test Mission Collection"\n[Group0Mission0]\nst FileName = "demo01"\n')
+    result = imp.import_campaign(source, deploy)
+    target = deploy / "mods" / result["mod"]
+    campaigns = imp.inspect_source(source)[2]
+    suffix = hashlib.sha256(json.dumps(campaigns, sort_keys=True).encode()).hexdigest()[:8]
+    previous = target.with_name("test-mission-collection-" + suffix)
+    target.rename(previous)
+    renamed = imp.import_campaign(source, deploy)["mod"]
+    assert not previous.exists()
+    metadata = json.loads((deploy / "mods" / renamed / "mod.json").read_text())
+    assert metadata["id"] == renamed and metadata["name"] == "Synthetic Campaign"
+    assert imp.import_campaign(source, deploy)["mod"] == renamed
 
 
 def test_mc2x_shared_roster_keeps_authored_player_profile(tmp_path):

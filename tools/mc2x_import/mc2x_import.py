@@ -137,7 +137,7 @@ def _fit_text(text):
     return text.replace("\\", "\\\\").replace('"', "'").replace("\r", "").replace("\n", "\\n")
 
 
-def write_mc2x_strings(source, deploy):
+def write_mc2x_strings(source, deploy, mod="mc2x-compat"):
     """MC2X names its units, pilots and weapons with mc2xres.dll string ids. The cveg aliases point at
     "cveg.dll.<id>" keys and ids past the stock table read "Unassigned"/"undefined" without these records,
     so every dll string becomes a String record (non-mc2res source, so it wins over the stock text)."""
@@ -154,7 +154,7 @@ def write_mc2x_strings(source, deploy):
         if text.strip():
             body += ["", "String {", f'    key = "cveg.dll.{sid}"', f'    text = "{_fit_text(text)}"',
                      f"    legacyId = {sid}", '    source = "cveg_dll"', "}"]
-    _write(os.path.join(deploy, "mods", "mc2x-compat"), STRINGS_REL, ("\n".join(body) + "\n").encode("utf-8"))
+    _write(os.path.join(deploy, "mods", mod), STRINGS_REL, ("\n".join(body) + "\n").encode("utf-8"))
     return sum(1 for t in table.values() if t.strip())
 
 
