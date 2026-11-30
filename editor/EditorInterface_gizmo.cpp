@@ -164,7 +164,7 @@ int EditorInterface::runGizmoSmoke(bool rotate)
 	const bool delta = fabsf(moved.x - start.x - 64.f) < .01f && fabsf(moved.y - start.y + 32.f) < .01f;
 	const bool one = undoMgr.GetCurrentPosition() == before + 1;
 	const bool undo = undoMgr.Undo() && glm::length(selected->getPosition() - start) < .01f;
-	fprintf(stderr, "[GIZMO] delta=%d one_action=%d undo=%d expected=64,-32 actual=%.3f,%.3f\n",
+	fprintf(stderr, "[EDITOR_CLI v1] event=gizmo_drag delta=%d one_action=%d undo=%d expected=64,-32 actual=%.3f,%.3f\n",
 		delta, one, undo, moved.x - start.x, moved.y - start.y);
 	operation = rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::TRANSLATE;
 	frameSelectedObjects();
