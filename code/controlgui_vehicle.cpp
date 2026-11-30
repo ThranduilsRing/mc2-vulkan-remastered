@@ -473,50 +473,22 @@ void ControlGui::renderHelpText()
 		else
 			cLoadString( helpTextID, buffer, 1024 );
 
-		// A long (modded) description wraps inside a third of the screen and ends in "..." after four lines,
-		// instead of running as one banner across the whole mission view.
-		const long maxWidth = (std::max)( 320L, static_cast<long>( Environment.screenWidth ) / 3 );
-		const long maxHeight = 4 * static_cast<long>( helpFont.height( "A", maxWidth ) );
-		// Fitting measures the wrapped text; the result is kept until the text or the box changes, and
-		// the cut point is binary-searched, so a hovered paragraph costs nothing per frame.
-		static std::string fitSource, fitResult;
-		static long fitWidth = -1, fitHeight = -1;
-		if ( fitWidth != maxWidth || fitHeight != maxHeight || fitSource != buffer )
-		{
-			fitSource = buffer; fitWidth = maxWidth; fitHeight = maxHeight;
-			const auto fits = [&]( std::string text ) {
-				return static_cast<long>( helpFont.height( text.c_str(), maxWidth ) ) <= maxHeight; };
-			fitResult = fitSource;
-			if ( fitSource.size() > 8 && !fits( fitSource ) )
-			{
-				// Largest prefix that fits with "..." appended; at least 5 characters, as before.
-				size_t lo = 5, hi = fitSource.size() - 1;
-				while ( lo < hi )
-				{
-					const size_t mid = lo + ( hi - lo + 1 ) / 2;
-					if ( fits( fitSource.substr( 0, mid ) + "..." ) ) lo = mid; else hi = mid - 1;
-				}
-				fitResult = fitSource.substr( 0, lo ) + "...";
-			}
-		}
-		strncpy( buffer, fitResult.c_str(), 1023 );
-		buffer[1023] = 0;
-		DWORD width, height;
-		width = (std::min)( static_cast<long>( helpFont.width( buffer ) ), maxWidth );
-		height = helpFont.height( buffer, width + 8 );
-
-		gos_TextSetRegion( HELPAREA_LEFT, HELPAREA_BOTTOM - 3 * height, HELPAREA_LEFT + maxWidth, Environment.screenHeight );
-		drawShadowText( 0xffffffff, 0xff000000, helpFont.getTempHandle(),
-			HELPAREA_LEFT, HELPAREA_BOTTOM - height, true, buffer, false, 
-			helpFont.getSize() );
-
-		if ( helpTextHeaderID )
-		{
-			cLoadString( helpTextHeaderID, buffer, 1024 );
-			long yPos = HELPAREA_BOTTOM - height;
-			drawShadowText( 0xffffffff, 0xff000000, helpFont.getTempHandle(),
-				HELPAREA_LEFT, yPos - height, 1, buffer, true, helpFont.getSize() );
-		}
+        // Use the bounded overload: the unbounded helper resets the text region and disables wrapping.
+        long right = static_cast<long>(Environment.screenWidth) - 8;
+        for (int i = 0; i < LAST_COMMAND; ++i)
+            if (buttons[i].location[0].x > HELPAREA_LEFT)
+                right = (std::min)(right, static_cast<long>(buttons[i].location[0].x) - 8);
+        const long width = (std::max)(1L, right - HELPAREA_LEFT);
+        const long height = helpFont.height(buffer, width);
+        const long top = (std::max)(0L, HELPAREA_BOTTOM - height);
+        drawShadowText(0xffffffff, 0xff000000, helpFont.getTempHandle(),
+            HELPAREA_LEFT, top, right, HELPAREA_BOTTOM, true, buffer, false, helpFont.getSize(), -1, 1);
+        if (helpTextHeaderID) {
+            cLoadString(helpTextHeaderID, buffer, 1024);
+            const long headerHeight = helpFont.height(buffer, width);
+            drawShadowText(0xffffffff, 0xff000000, helpFont.getTempHandle(),
+                HELPAREA_LEFT, (std::max)(0L, top - headerHeight), right, top, true, buffer, true, helpFont.getSize(), -1, 1);
+        }
 	}
 }
 

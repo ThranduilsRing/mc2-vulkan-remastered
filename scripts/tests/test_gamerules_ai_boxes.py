@@ -17,3 +17,13 @@ def test_ai_boxes_sit_side_by_side_on_one_row():
     xs = [rects[k] for k in ("ai_stock", "ai_magic", "ai_tech")]
     assert len({r[1] for r in xs}) == 1
     assert xs[0][0] + xs[0][2] <= xs[1][0] and xs[1][0] + xs[1][2] <= xs[2][0]
+
+
+def test_mod_rows_have_descriptions():
+    source = (Path(__file__).resolve().parents[2] / "code/gamerulesdialog.cpp").read_text(encoding="utf8")
+    builtins = source.split("constexpr ModText builtins[] = {", 1)[1].split("};", 1)[0]
+    rows = re.findall(r'\{"([^"]+)", "([^"]+)", "([^"]+)"\}', builtins)
+    assert len(rows) == 7
+    assert all(description.strip() for _, _, description in rows)
+    # Every catalogue row has a fallback, including mods without manifest prose.
+    assert 'return "Adds gameplay content for this campaign.";' in source

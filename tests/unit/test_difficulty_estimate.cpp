@@ -33,7 +33,7 @@ TEST_CASE("difficulty: calibration over all 24 stock missions with four Mad Cats
         const std::string t = tierName(lance, m);
         if (t == "Green") ++green;
         // Four Mad Cats are generally easy, but never read Green or Regular against the late roster.
-        if (kMissions[m].bv > 60000) CHECK((t == "Veteran" || t == "Elite" || t == "Kerensky's Wrath"));
+        if (kMissions[m].bv > 60000) CHECK((t == "Veteran" || t == "Elite" || t == "Ace"));
     }
     CHECK(tierName(lance, 23) == "Veteran");   // the last mission is not easy
     CHECK(green >= 6);                         // the early campaign reads easy
@@ -43,7 +43,7 @@ TEST_CASE("difficulty: calibration over all 24 stock missions with four Mad Cats
 TEST_CASE("difficulty: a lance of starting mechs reads Green on the first mission and hard on the last") {
     const float start = mechStrength(1355, 50, 50) + mechStrength(809, 50, 50) + mechStrength(809, 50, 50);
     CHECK(tierName(start, 0) == "Green");
-    CHECK(tierName(start, 23) == "Kerensky's Wrath");
+    CHECK(tierName(start, 23) == "Ace");
 }
 
 TEST_CASE("difficulty: stronger AI and better pilots move the tier the right way") {
@@ -66,5 +66,5 @@ TEST_CASE("difficulty: stronger AI and better pilots move the tier the right way
 TEST_CASE("difficulty: tier table is ordered easiest to hardest and ends at zero") {
     for (std::size_t i = 1; i < std::size(kTiers); ++i) CHECK(kTiers[i].minRatio < kTiers[i - 1].minRatio);
     CHECK(kTiers[std::size(kTiers) - 1].minRatio == 0.0f);
-    CHECK(std::string(tierFor(0.01f)->name) == "Kerensky's Wrath");
+    CHECK(std::string(tierFor(0.01f)->name) == "Ace");
 }

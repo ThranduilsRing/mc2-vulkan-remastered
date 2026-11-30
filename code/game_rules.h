@@ -115,6 +115,24 @@ inline constexpr Rule kRules[] = {
     detail::enumRule("WeaponSupply",       &GameRules::weaponSupply,     3,              detail::kSupplyLabels),
 };
 
+// Player help follows the stored value; inactive rules are explicitly identified by the dialog.
+inline std::string ruleDescription(const Rule& r, long v) {
+    const auto k = r.key;
+    if (k == "DropLimitMode") return v == 0 ? "Limit deployment by total mech tonnage." : v == 1 ? "Limit deployment by Battle Value, a measure of combat strength." : "Deploy without a weight or Battle Value limit.";
+    if (k == "DropWeightPurchase") return v ? "Allow buying extra drop capacity." : "Extra drop capacity cannot be bought.";
+    if (k == "DropWeightStep") return "Each drop-capacity purchase adds " + std::to_string(v) + " tons.";
+    if (k == "Heat") return v == 0 ? "Heat mode: Off." : v == 1 ? "Heat mode: standard MC2 behavior." : "Heat mode: Harsh.";
+    if (k == "AmmoExplosions") return v == 0 ? "Ammo explosion mode: Off." : v == 1 ? "Ammo explosion mode: standard MC2 behavior." : "Ammo explosion mode: Lethal.";
+    if (k == "CalledShots") return v == 0 ? "Aimed shots become ordinary shots for both sides." : v == 2 ? "Use the original MC2 aimed-shot penalties, without minimum hit chances." : "Aimed shots keep at least 30% head, 45% arm or 50% leg hit chance, capped by the unaimed chance.";
+    if (k == "PilotSkillWeight") return "Use " + std::to_string(v) + "% of pilot gunnery skill for hit chance; 0% removes its contribution, 100% is normal.";
+    if (k == "Salvage") return "Recover mechs for " + std::string(v == 0 ? "60%" : v == 1 ? "80%" : "100%") + " of their price. This changes cost, not which wrecks are offered.";
+    if (k == "CBillMultiplier") return "Pay " + std::to_string(v) + "% of mission-objective C-Bills; stipends and salvage refunds are unchanged.";
+    if (k == "PurchaseVehicles") return v ? "Ground vehicles can be bought in the vehicle bay." : "Ground vehicles cannot be bought.";
+    if (k == "AI") { constexpr const char* help[] = {"Use the original mission AI.", "Use the installed Magic Enhanced brain profile; otherwise use Stock.", "React after 1.5 seconds and attack the nearest target.", "React after 1 second; prefer weak targets and share targets within 300 meters.", "React after 0.5 seconds; focus fire with allies within 500 meters.", "React after 0.2 seconds; prioritize threats and share targets within 700 meters."}; return help[v]; }
+    if (k == "WeaponSupply") return v == 0 ? "Buy unlimited copies of available weapons." : "Buy at most " + std::to_string(v == 1 ? 2 : v == 2 ? 1 : 3) + " new copies of each weapon per mission; spare inventory is usable first.";
+    return {};
+}
+
 // The AI rule value as button text ("Stock", "Magic Enhanced", "TechBrain: Veteran" ...).
 inline std::string_view aiLabel(long ai) { return detail::kAiLabels[ai < 0 ? 0 : ai > 5 ? 5 : ai]; }
 

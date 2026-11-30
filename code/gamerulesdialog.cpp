@@ -115,6 +115,15 @@ std::string modDescription(std::size_t i) {
 	if (a.id == "magic-gamesys-tweaks") return "Retuned ranges, sensors and pilot skills.";
 	return "Adds gameplay content for this campaign.";
 }
+std::string includedPack(std::size_t i, std::string_view selection) {
+    if (i < kBuiltins) return {};
+    for (std::size_t j = 0; j < addons().size(); ++j) {
+        const auto& pack = addons()[j];
+        if (pack.id != modId(i) && mc2::mods::selected(selection, pack.id) &&
+            std::find(pack.layers.begin(), pack.layers.end(), modId(i)) != pack.layers.end()) return modName(j + kBuiltins);
+    }
+    return {};
+}
 // PurchaseVehicles stays a kRules entry (options.cfg and the save block persist it) but lives on the MODS panel; the rules page skips it.
 bool ruleOnRulesPage( std::size_t rule ) { return mc2::rules::kRules[rule].key != "PurchaseVehicles"; }
 std::size_t ruleOfSlot( std::size_t slot )
@@ -158,7 +167,7 @@ bool GameRulesDialog::init()
 	d->modsPanel.owner = d.get();
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
-	d->setDefsElementVisible("game.mcl_gamerules.text.description", false);
+	d->setDefsElementVisible("game.mcl_gamerules.text.description", true);
 	for ( const char* k : kAiKeys ) { d->setDefsElementVisible( aiKey( k ), false ); d->modsPanel.setDefsElementVisible( aiKey( k ), false ); }
 	if (addons().size() + kBuiltins > kModRows) {
 		d->modsScroll.init(0, 0, 16, 360);
@@ -326,12 +335,24 @@ void GameRulesDialog::refreshMods()
 		for (std::size_t other = 0; other < addons().size(); ++other)
 			if (why == addons()[other].name) { why = modName(other + kBuiltins); break; }
 		const bool enabled = (editMods || modId(i) == "@purchase-vehicles") && !lockedBase(i) && (on || why.empty()) && (modId(i) != "@salvage-vehicles" || mc2::mods::selected(working.mods, "@salvage-all"));
-		modsPanel.setDefsElementText(rowKey("text", row), modName(i) + (why.empty() ? "" : " (conflicts with " + why + ")"));
+		modsPanel.setDefsElementText(rowKey("text", row), modName(i));
 		modsPanel.setDefsElementTextColor(rowKey("text", row), enabled ? kActiveColor : kGreyColor);
-		modsPanel.setDefsElementText(rowKey("button", row), on ? "ON" : "OFF");
+		modsPanel.setDefsElementText(rowKey("button", row), includedPack(i, working.mods).empty() ? (on ? "ON" : "OFF") : "INCLUDED (ON)");
 		modsPanel.setDefsElementDisabled(rowKey("button", row), !enabled);
 	}
-	modsPanel.setDefsElementText("game.mcl_gamerules.text.description", !editMods ? std::string("Start a new campaign to change mods.") : !modNotice.empty() ? modNotice : modDescription(highlightedMod));
+	std::string description = modDescription(highlightedMod);
+    if (highlightedMod >= static_cast<int>(kBuiltins)) {
+        const auto& a = addons()[highlightedMod - kBuiltins];
+        auto conflict = mc2::mods::conflict(a, addons(), working.mods);
+        if (!conflict.empty()) {
+            conflict = conflict.substr(0, conflict.find(": "));
+            for (std::size_t j = 0; j < addons().size(); ++j) if (addons()[j].name == conflict) conflict = modName(j + kBuiltins);
+            description = conflict + " is ON. Turn it OFF to enable this row.";
+        }
+    }
+    if (const auto pack = includedPack(highlightedMod, working.mods); !pack.empty()) description = "Included in " + pack + " (ON). These mechs and models are already available.";
+    if (!editMods) description += " Start a new campaign to change mods.";
+    modsPanel.setDefsElementText("game.mcl_gamerules.text.description", modNotice.empty() ? description : modNotice);
 
 }
 
@@ -464,12 +485,20 @@ void GameRulesDialog::update()
 	const auto mouse = ImGui::GetIO().MousePos;
 	for (std::size_t row = 0; row < kModRows && row + modOffset < addons().size() + kBuiltins; ++row) {
 		float x, y, w, h;
-		if (modsPanel.getDefsElementScreenRect(rowKey("text", row), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * h / 32 && mouse.y >= y && mouse.y <= y + h) {
+		if (modsPanel.getDefsElementScreenRect(rowKey("text", row), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * w / 290 && mouse.y >= y && mouse.y <= y + h) {
 			if (highlightedMod != static_cast<int>(row) + modOffset) modNotice.clear();   // the toggle confirm line lasts until the pointer moves on
 			highlightedMod = static_cast<int>(row) + modOffset;
 			refreshMods();
 		}
 	}
+    for (std::size_t slot = 0; slot < kPageRows; ++slot) {
+        const auto ri = ruleOfSlot(slot);
+        float x, y, w, h;
+        if (ri < mc2::rules::kRuleCount && getDefsElementScreenRect(rowKey("text", slot), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * w / 290 && mouse.y >= y && mouse.y <= y + h) { highlightedRule = static_cast<int>(ri); showFocus = false; }
+    }
+    if (showFocus && focusRow >= 0) highlightedRule = focusRow;
+    const auto& helpRule = mc2::rules::kRules[highlightedRule];
+    setDefsElementText("game.mcl_gamerules.text.description", (ruleActive(helpRule.key) ? std::string{} : std::string("Not active yet. ")) + mc2::rules::ruleDescription(helpRule, mc2::rules::getLong(working, helpRule)));
 	pollSliders();
 	if ( focusRow >= 0 )
 	{
@@ -523,8 +552,13 @@ void GameRulesDialog::render()
 			for ( int k = 0; k < 5; ++k ) drawDefsRect( cx - aw * 0.5f * ( 1.0f - k * 0.2f ), cy + k * ah, aw * ( 1.0f - k * 0.2f ), ah, 0xffffffff, true );
 		}
 	}
+    float hx, hy, hw, hh;
+    if (getDefsElementScreenRect(rowKey("text", slotOfRule(highlightedRule)), hx, hy, hw, hh))
+        drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
 	gos_SetHudScaleExempt( false );
 	modsPanel.render(0, 0);
+    if (highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
+        drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
 	if (addons().size() + kBuiltins > kModRows) {
 		aObject::beginGuiBridgeCanvas();
 		modsScroll.render();
