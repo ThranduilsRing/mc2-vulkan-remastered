@@ -29,6 +29,7 @@
 #include "stdafx.h"
 #include "EditorRenderTimer.h"
 #include "gos_render_pass_timer.h"  // EditorFramePhase_* whole-frame timing (MC2_EDITOR_GPU_TIMERS)
+#include "diagnostic_trace.h"
 #include "EditorWatchdog.h"  // EditorWatchdog_Heartbeat (MC2_EDITOR_WATCHDOG)
 #include <cstdarg>
 #include <vector>
@@ -473,7 +474,8 @@ static void EditorViewportCaptureTick()
         const bool hit=inside && EditorInterface_SelectObjectAtScreenPoint(px,py,false);
         selected=mgr->getSelectedObjectList();
         const bool same=hit && selected.size() && *selected.begin()==expected;
-        fprintf(stderr,"[EDITOR_CAPTURE v1] event=dock-pick rect=%d,%d,%d,%d window=%d,%d scene=%d,%d hit=%d same=%d ok=%d\n",
+        if (mc2_diag::tagRequested("EDITOR_DOCK_PICK"))
+        fprintf(stderr,"[EDITOR_DOCK_PICK v1] rect=%d,%d,%d,%d window=%d,%d scene=%d,%d hit=%d same=%d ok=%d\n",
             x,y,w,h,windowX,windowY,px,py,hit,same,same && expected!=nullptr);
         fflush(stderr);
     }
