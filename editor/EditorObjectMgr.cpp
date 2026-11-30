@@ -11,6 +11,7 @@
 #include "EditorObjectMgr_internal.h"
 #include "Gates/gate.h"
 #include "../GameOS/gameos/static_caster_set.h"
+#include "object_packet_identity.h"
 
 void EditorObjMgrTrace(const char* fmt, ...)
 {
@@ -185,6 +186,7 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 
 	long result = objectFile.open( const_cast< char* >(objectFileName) );
 	gosASSERT(result == NO_ERR);
+	strncpy( catalogPakPath, objectFileName, sizeof(catalogPakPath) - 1 );
 		
 
 	while( lstFile.getLogicalPosition() < lstFile.getLength() )
@@ -274,6 +276,7 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			char tmpBuf[2000];
 			strcpy(tmpBuf, "");
 			bldgFile.readIdString("Name", tmpBuf, 1000);
+			bldgFile.readIdString("AppearanceName", bldg.appearanceName, sizeof(bldg.appearanceName) - 1);
 			if (EditorObjectMgr_IsMissingEditorText(bldg.name) && tmpBuf[0])
 				EditorObjectMgr_CopySafeName(bldg.name, 64, tmpBuf, bldg.fileName[0] ? bldg.fileName : "Object", bldg.fitID);
 			if (0 == strcmp(tmpBuf, "monsoon")) {
@@ -847,6 +850,26 @@ bool EditorObjectMgr::getBuildingFromID( int fitID, unsigned long& group, unsign
 					group++;
 			}
 
+	// Not a catalog FitID: resolve it the way the game does, through its Object2.pak packet,
+	// and take the catalog row of the same class and appearance (mod alias packets).
+	PacketFile pak;
+	mc2::objects::PacketIdentity packet;
+	if ( !catalogPakPath[0] || pak.open( catalogPakPath ) != NO_ERR
+		|| !mc2::objects::readPacketIdentity( pak, fitID, packet ) )
+		return false;
+	group = 0;
+	for ( const Group& g : groups )
+	{
+		index = 0;
+		for ( const Building& b : g.buildings )
+		{
+			if ( b.objectTypeNum == packet.objectTypeNum && _stricmp( b.appearanceName, packet.appearance ) == 0
+				&& ( canBeMech || ( b.type != GV_TYPE && b.type != MECH_TYPE ) ) )
+				return true;
+			index++;
+		}
+		group++;
+	}
 	return false;
 }
 

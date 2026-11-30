@@ -175,6 +175,7 @@ bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exi
 // Backend-neutral: the GL backend reads the back buffer, Vulkan asks the present path for its readback.
 std::string  g_cliCapturePath;
 bool         g_cliSmokeCamera = false;
+bool         g_cliSmokeLowAngle = false;   // -smoke-low-angle: captures look along the ground, not down
 int          g_cliCaptureFrame       = 150;
 const char*  EditorCliCapturePath()  { return g_cliCapturePath.c_str(); }
 int          EditorCliCaptureFrame() { return g_cliCaptureFrame; }
@@ -462,6 +463,10 @@ static void s_cli_parse(const char* cmd)
 		else if (s_cli_flag_match(tok, "-smoke-camera", "--smoke-camera"))
 		{
 			g_cliSmokeCamera = true;
+		}
+		else if (s_cli_flag_match(tok, "-smoke-low-angle", "--smoke-low-angle"))
+		{
+			g_cliSmokeLowAngle = true;
 		}
 		else if (s_cli_starts_with(tok, "-capture=", &rest) || s_cli_starts_with(tok, "--capture=", &rest))
 		{
