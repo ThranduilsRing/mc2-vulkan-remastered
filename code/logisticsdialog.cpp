@@ -638,11 +638,12 @@ constexpr std::string_view kGroupRow = "group:";
 void LogisticsSaveDialog::rebuildCampaignList()
 {
     gameListBox.removeAllItems(true);
-    const auto add = [&](const std::string& key, const std::string& label) {
+    const auto add = [&](std::string_view key, std::string_view label) {
         auto item = std::make_unique<aLocalizedListItem>();
         *item = templateItem;
-        item->setText(label.c_str());
-        item->setHiddenText(key.c_str());
+        item->setText(label);
+        const std::string keyText(key);
+        item->setHiddenText(keyText.c_str());
         item->setColor(edits[0].getColor());
         gameListBox.AddItem(item.release());
     };
