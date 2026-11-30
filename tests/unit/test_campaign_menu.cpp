@@ -34,9 +34,9 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, tagged wi
         const auto entries = modCampaignEntries(mods, "");
         REQUIRE(entries.size() == 2);
         CHECK(entries[0].key == "alpha::campaign");
-        CHECK(entries[0].text == "[alpha] Alpha Campaign");
+        CHECK(entries[0].text == "Alpha Campaign [alpha]");
         CHECK(entries[1].key == "beta::campaign");
-        CHECK(entries[1].text == "[beta] Beta Campaign");
+        CHECK(entries[1].text == "Beta Campaign [beta]");
     }
     SUBCASE("a mounted mod's own campaigns are not repeated") {
         const auto entries = modCampaignEntries(mods, "alpha");
@@ -59,34 +59,6 @@ TEST_CASE("campaign menu/lists stock and every installed mod campaign, tagged wi
         CHECK_FALSE(isCrossModKey("campaign"));
     }
     fs::remove_all(root.parent_path());
-}
-
-TEST_CASE("campaign menu/manifest tags families authors and Metropolitan names") {
-    using namespace PlayerFrontEnd;
-    const fs::path root = fs::temp_directory_path() / "mc2_campaign_group_fixture";
-    fs::remove_all(root);
-    campaignMod(root, "keid-v", "Old FIT title");
-    put(root / "keid-v/mod.json", R"({"id":"keid-v","name":"Keid V","description":"Keid V - Young Clan Rebellion campaign for MechCommander 2. By: SirRunOn"})");
-    campaignMod(root, "MC2X-DEE", "Dead End");
-    put(root / "MC2X-DEE/mod.json", R"json({"id":"MC2X-DEE","name":"Dead End (MC2X DEE)","author":"Wolfman"})json");
-    put(root / "MC2X-DEE/data/campaign/metro.fit", "[Campaign]\nst CampaignName = \"Metropolitan\"\n");
-    campaignMod(root, "exodus-original", "Carver V");
-    put(root / "exodus-original/mod.json", R"({"id":"exodus-original","name":"Exodus","author":"Magic","dependencies":["mco-compat"]})");
-    put(root / "exodus-original/data/campaign/tutorial.fit", "[Campaign]\n");
-    put(root / "exodus-original/data/campaign/exodus.fit", "[Campaign]\nst CampaignName = \"Exodus\"\n");
-    campaignMod(root, "exodus-mco", "Exodus");
-    put(root / "exodus-mco/mod.json", R"({"id":"exodus-mco","name":"Exodus","author":"Omnitech credits","dependencies":["mco-compat"]})");
-    const auto entries = modCampaignEntries(scanModCampaigns(root), "");
-    REQUIRE(entries.size() == 5);
-    for (const auto& entry : entries) {
-        CHECK_FALSE(entry.author.empty());
-        CHECK(entry.text.find("((") == std::string::npos);
-        if (entry.key == "keid-v::campaign") { CHECK(entry.text == "[Keid-V] Young Clan Rebellion"); CHECK(entry.author == "SirRunOn"); }
-        if (entry.key == "MC2X-DEE::metro") { CHECK(entry.group == "MC2X"); CHECK(entry.text == "Metropolitan - Dead End"); }
-        if (entry.key == "exodus-original::exodus") { CHECK(entry.group.empty()); CHECK(entry.text == "[Magic] Exodus"); }
-        if (entry.key == "exodus-mco::campaign") CHECK(entry.group == "MechCommander Omnitech");
-    }
-    fs::remove_all(root);
 }
 
 // Trigger: code/mploadmap.cpp Solo Missions list, code/mainmenu.cpp in-session pack mount.

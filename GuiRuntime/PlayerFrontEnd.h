@@ -20,8 +20,8 @@ void requestCampaignStart(std::string fit);
 std::string takeCampaignStart();
 
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
-struct CampaignMenuEntry { std::string key, text, group, author; };
-std::vector<CampaignMenuEntry> otherModCampaigns();   // all installed campaigns with manifest labels and families; key = "<mod>::<fit>"
+struct CampaignMenuEntry { std::string key, text; };
+std::vector<CampaignMenuEntry> otherModCampaigns();   // campaigns that need a different mod layer; key = "<mod>::<fit>"
 std::vector<CampaignMenuEntry> packMissions();        // Solo Missions of every installed mission pack; key = "<mod>::mission:<stem>"
 inline constexpr std::string_view kStockNoModKey = "::campaign";   // stock campaign with no mod layer mounted
 inline bool isCrossModKey(std::string_view key) { return key.find("::") != std::string_view::npos; }
