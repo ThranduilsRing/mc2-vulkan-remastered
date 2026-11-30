@@ -265,6 +265,7 @@ static void EarlyTraceBegin()
 #include "EditorPlaytest.h"   // -playtest end-to-end smoke
 #include "EditorTaskRunner.h" // ShutdownKillRunning() on editor exit
 #include "resource.h"   // ID_FOLIAGE_* for the -smoke-foliage-menu WM_COMMAND drive
+#include "EditorDebugView.h"   // -debug-view= / -debug-hide= capture overrides
 
 // -- S-CLI parser ------------------------------------------------------------
 // Accepts: -mission/--mission PATH (or =PATH), -frames/--frames N (or =N),
@@ -476,6 +477,14 @@ static void s_cli_parse(const char* cmd)
 		else if (s_cli_starts_with(tok, "-camera-pose=", &rest) || s_cli_starts_with(tok, "--camera-pose=", &rest))
 		{
 			g_cliCameraPose = rest;
+		}
+		else if (s_cli_starts_with(tok, "-debug-view=", &rest) || s_cli_starts_with(tok, "--debug-view=", &rest))
+		{
+			EditorDebugView::SetCliOverride(rest, nullptr);   // View dropdown mode for captures; never saved
+		}
+		else if (s_cli_starts_with(tok, "-debug-hide=", &rest) || s_cli_starts_with(tok, "--debug-hide=", &rest))
+		{
+			EditorDebugView::SetCliOverride(nullptr, rest);   // hidden categories for captures; never saved
 		}
 		else if (s_cli_starts_with(tok, "-capture-frame=", &rest) || s_cli_starts_with(tok, "--capture-frame=", &rest))
 		{

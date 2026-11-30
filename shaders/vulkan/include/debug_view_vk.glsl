@@ -1,0 +1,21 @@
+// Shared scene debug views (RenderCore::ViewMode -> EnvironmentUBO.debugView.x, see
+// RenderCore/EngineView.h sceneDebugShaderCode). 0 = lit: both helpers return their input
+// unchanged, so the default renders exactly as without a debug view. Requires uEnv.
+#ifndef DEBUG_VIEW_VK_GLSL
+#define DEBUG_VIEW_VK_GLSL
+int dvMode() { return int(uEnv.debugView.x); }
+// Hidden scene categories (RenderCore::kScene* category bits, set = hidden).
+const uint DV_TERRAIN = 1u, DV_PROPS = 4u, DV_TREES = 8u;
+bool dvHidden(uint category) { return (uint(uEnv.debugView.y) & category) != 0u; }
+// Albedo the lit path shades with: neutral grey for clay, white for lighting only.
+vec3 dvAlbedo(vec3 albedo) {
+    int m = dvMode();
+    return m == 1 ? vec3(0.5) : (m == 4 ? vec3(1.0) : albedo);
+}
+// The unlit views replace the final colour with the albedo or the world normal.
+bool dvUnlit(vec3 albedo, vec3 n, out vec3 rgb) {
+    int m = dvMode();
+    rgb = m == 2 ? albedo : normalize(n) * 0.5 + 0.5;
+    return m == 2 || m == 3;
+}
+#endif

@@ -28,6 +28,7 @@ layout(constant_id = 15) const int kLowTerrain = 0;
 vec3 mv_lampPoolNormal(vec3 wp, vec3 macroN, float lod);
 #define TLP_LAMP_NORMAL mv_lampPoolNormal
 #include "include/terrain_frame_vk.glsl"   // TerrainFrameUBO + set-0 resources + CSM shadow helpers
+#include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"
 #endif
@@ -268,6 +269,7 @@ vec3 mv_lampPoolNormal(vec3 wp, vec3 macroN, float lod) {
 #include "include/terrain_cement_art.glsl"   // cCutLt, shadeRoadArt, shadeRoadArtTile
 
 void main() {
+    if (dvHidden(DV_TERRAIN)) discard;   // scene debug view: terrain hidden
     if (kPlanarReflection != 0) {
         vec3 n = cross(dFdx(v_worldPos), dFdy(v_worldPos));
         if (dot(n * sign(n.z), mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos) < 0.0) discard;
@@ -556,6 +558,9 @@ void main() {
         max(dot(cliffDx.yz, cliffDx.yz), dot(cliffDy.yz, cliffDy.yz)),
         max(dot(cliffDx.xz, cliffDx.xz), dot(cliffDy.xz, cliffDy.xz)),
         max(dot(cliffDx.xy, cliffDx.xy), dot(cliffDy.xy, cliffDy.xy))))));
+    const vec3 dvSrcAlbedo = baseColor;   // scene debug views: clay / lighting only shade a constant albedo
+    baseColor = dvAlbedo(baseColor);
+    base = dvAlbedo(base);
     vec3 lit = base;
     vec3 gbufN = vec3(0.0, 0.0, 1.0);   // GBuffer1 rgb: the lit surface normal (flat-up when lighting is off)
     if (TS_lightingEnabled != 0) {
@@ -820,6 +825,8 @@ void main() {
         lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
+    vec3 dvRgb;
+    if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
     fragColor = vec4(lit, 1.0);   // opaque in-place (a=1, NOT premult)
 
     // ★TERRAIN GBuffer1: the real shading normal in rgb (guide buffer for temporal/denoise consumers) and

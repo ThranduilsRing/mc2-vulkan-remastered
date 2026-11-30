@@ -4,7 +4,7 @@
 #pragma once
 
 static_assert(std::is_trivially_copyable<EnvironmentUBO>::value, "EnvironmentUBO must be trivially copyable");
-static_assert(sizeof(EnvironmentUBO) == 400, "EnvironmentUBO size must match std140 GLSL struct");
+static_assert(sizeof(EnvironmentUBO) == 416, "EnvironmentUBO size must match std140 GLSL struct");
 static_assert(offsetof(EnvironmentUBO, shDiffuse) == 0, "shDiffuse offset");
 static_assert(offsetof(EnvironmentUBO, hemiSky) == 144, "hemiSky offset");
 static_assert(offsetof(EnvironmentUBO, sceneLight) == 160, "sceneLight offset");
@@ -20,3 +20,4 @@ static_assert(offsetof(EnvironmentUBO, fog) == 336, "fog offset");
 static_assert(offsetof(EnvironmentUBO, cementSky) == 352, "cementSky offset");
 static_assert(offsetof(EnvironmentUBO, lightingParams) == 368, "lightingParams offset");
 static_assert(offsetof(EnvironmentUBO, nightState) == 384, "nightState offset");
+static_assert(offsetof(EnvironmentUBO, debugView) == 400, "debugView offset");

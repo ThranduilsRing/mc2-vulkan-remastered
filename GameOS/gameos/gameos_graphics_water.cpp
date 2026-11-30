@@ -5,6 +5,7 @@
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "water_planar_view.h"
+#include "../../RenderCore/EngineView.h"
 
 float mc2NightLightFactor();   // mclib/camera.cpp: 0 day .. 1 full night
 
@@ -319,7 +320,7 @@ void gosRenderer::renderWaterFastPath(
         memcpy(fsP.f9, g_waterSkyTintColor, 3*sizeof(float));
         fsP.f9[3] = g_cameraProjAspectNative ? vkVpAspect : (4.0f / 3.0f);
     }
-    (void)mc2_vk_water_island_run(
+    if (RenderCore::sceneCategoryVisible(RenderCore::kSceneWater)) (void)mc2_vk_water_island_run(
         ppVk->getWidth(), ppVk->getHeight(),
         vkRecipes, vkRecipeN, &vsP, &fsP,
         ppVk->isHdriReady() ? ppVk->getHdriGeneration() : 0,

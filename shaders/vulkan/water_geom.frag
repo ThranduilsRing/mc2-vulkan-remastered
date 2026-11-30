@@ -33,6 +33,7 @@ const float kSwashScale = 100.0, kSwashAmp = 0.30;
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
 #include "include/terrain_frame_vk.glsl"
+#include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
 #include "include/rt_sun_shadow.glsl"
 #endif
@@ -1062,6 +1063,14 @@ void main(void)
 
     // (The local pools cross the shoreline too: they were added after the sky reflection above, so the reflected sky
     // cannot erase lamps, and fog/shore alpha below still attenuate them.)
+    // Scene debug views: the water shows as a plain surface over its coverage (lit grey / white, its colour, or its normal).
+    if (dvMode() != 0) {
+        vec3 dvRgb;
+        if (!dvUnlit(waterCol, waveN, dvRgb))
+            dvRgb = dvAlbedo(waterCol) * (uEnv.ambLive.rgb + uEnv.sunLive.rgb * max(dot(waveN, normalize(uEnv.sunDirLive.xyz)), 0.0));
+        FragColor = vec4(dvRgb * shore, shore);
+        GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
+    }
     if (kWaterDbgPass == 3) {
         FragColor = vec4(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), 1.0);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;

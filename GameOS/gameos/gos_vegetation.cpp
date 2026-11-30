@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include "../../RenderCore/EngineView.h"
 extern const float* gos_GetTerrainMVPMat4();
 namespace {
 uint32_t populationCount = 0;   // instances resident on the device
@@ -296,7 +297,8 @@ void GosVegetation::flush(float lx, float ly, float lz, float lw, float time,
     cp.counts[3]=chunkSide>0 ? static_cast<uint32_t>(chunkSide) : 0u;
     cp.flags[0]=force ? 1u : 0u;
     cp.flags[2]=trimCards ? 1u : 0u;
-    if (mc2_vk_vfx_vegetation_run(cp,mvp,visibility,pp->getWidth(),pp->getHeight())) {
+    if (!RenderCore::sceneCategoryVisible(RenderCore::kSceneTrees)) reason="debug_view_hidden";
+    else if (mc2_vk_vfx_vegetation_run(cp,mvp,visibility,pp->getWidth(),pp->getHeight())) {
         frameDraws=1; ++sessionDraws; reason="submitted";
     } else reason="gpu_declined";
 }
