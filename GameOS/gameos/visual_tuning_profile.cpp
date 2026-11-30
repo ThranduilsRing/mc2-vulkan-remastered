@@ -697,7 +697,7 @@ std::optional<float> visualTuning_defaultValue(std::string_view key) {
 std::optional<float> visualTuning_savedValue(std::string_view key) {
     std::map<std::string,float> session;
     const auto sources = loadSources(session);
-    return resolvedSun(key, lookup(visualTuning_resolve(s_environment.mission, sources, session).legacyTuning, key));
+    return lookup(visualTuning_resolve(s_environment.mission, sources, session).legacyTuning, key);
 }
 
 static void (*s_sunListener)() = nullptr;
@@ -706,6 +706,7 @@ void visualTuning_setSunListener(void (*fn)()) { s_sunListener = fn; }
 bool visualTuning_setLive(std::string_view keyView, float value) {
     const std::string key(keyView);
     const bool sun = key.starts_with("sun");   // absent (Revert/Reset to no key) returns the mission's own sun
+    if (sun && !validValue(key, value) && lookup(s_sunBaseline, key) == value) value = kSunAbsent;
     if (!s_environment.legacyTuning.contains(key) || !((sun && value == kSunAbsent) || validValue(key, value))) return false;
     s_environment.legacyTuning[key] = value;
     int count = 0;
