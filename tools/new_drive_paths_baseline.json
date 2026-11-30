@@ -33,7 +33,6 @@
  "scripts/merge_gate.py": 12,
  "scripts/module_test_cache.py": 2,
  "scripts/nightly_gate.py": 1,
- "scripts/paths.py": 5,
  "scripts/provenance_gate.py": 6,
  "scripts/renderdoc_capture.py": 2,
  "scripts/run_battle_bench.py": 1,

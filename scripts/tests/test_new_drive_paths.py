@@ -92,4 +92,4 @@ def test_ratchet_fails_on_a_new_site_and_on_an_unknown_file(tmp_path):
 
 def test_real_tree_is_within_the_ratchet_baseline():
     assert ndp.check_ratchet(ndp.ROOT) == []
-    assert json.loads(ndp.BASELINE.read_text(encoding="utf-8"))["scripts/paths.py"] == 5
+    assert "scripts/paths.py" not in json.loads(ndp.BASELINE.read_text(encoding="utf-8"))   # its defaults are marked
