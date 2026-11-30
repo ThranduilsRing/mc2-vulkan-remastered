@@ -29,6 +29,7 @@ static const bool s_legacyKtx2Registered = (mc2::vfs::setLegacyKtx2Converter(&mc
 #include <string_view>
 #include <system_error>
 #include "../GameOS/gameos/utils/mc2log.h"
+#include <zlib.h>
 
 extern void startup_phase(std::string_view name);
 
@@ -218,6 +219,7 @@ void __stdcall InitializeGameEngine()
 	ZoneScopedN("InitializeGameEngine");
 
 	mc2PrintBuildFingerprint();
+	MC2_LOG(Io, Info, "zlib runtime={} headers={}", zlibVersion(), ZLIB_VERSION);
     // sebi WTF? do we ned to do it for InitDW?
 	//__asm push esi;
 
