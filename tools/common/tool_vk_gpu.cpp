@@ -187,7 +187,7 @@ std::string shaderDir() {
         return d;
     }
     std::string d;
-    if (char* b = SDL_GetBasePath()) { d = b; SDL_free(b); }
+    if (const char* b = SDL_GetBasePath()) { d = b; }
     return d + "shaders_vk/";
 }
 

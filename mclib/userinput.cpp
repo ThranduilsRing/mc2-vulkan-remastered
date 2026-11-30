@@ -195,7 +195,7 @@ void MouseCursorData::buildNative (float scale)
 			cw = dw; ch = dh;
 			hx = static_cast<int>(std::lround(hx * scale)); hy = static_cast<int>(std::lround(hy * scale));
 		}
-		SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(rgba.data(), cw, ch, 32, cw * 4, SDL_PIXELFORMAT_RGBA32);
+		SDL_Surface* surface = SDL_CreateSurfaceFrom(cw, ch, SDL_PIXELFORMAT_RGBA32, rgba.data(), cw * 4);
 		if (!surface) return nullptr;
 		SDL_Cursor* cursor = SDL_CreateColorCursor(surface, hx, hy);
 		SDL_DestroySurface(surface);

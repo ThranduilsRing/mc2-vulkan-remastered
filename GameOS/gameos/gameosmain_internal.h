@@ -81,7 +81,7 @@ bool __stdcall gos_ProbeDrawableSize(int* w, int* h);
 #ifdef MC2_IMGUI
 #include "../../GuiRuntime/GuiRuntime.h"
 #include "../../GuiRuntime/EditorInspector.h"     // TERRAIN-SPINE-0
-#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdl3.h"
 #endif
 #include "mc2_hitch_trace.h"
 #include "gos_render_pass_timer.h"
