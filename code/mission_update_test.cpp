@@ -369,6 +369,8 @@ void Mission::updateMissionTest(bool report) {
                     objectiveTarget = building;
             }
         }
+        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)
+            captureObjective = objectiveTarget->canBeCaptured();
         break;
     }
     const bool recoverCapture = captureObjective && objectiveTarget

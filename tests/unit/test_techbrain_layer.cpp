@@ -23,6 +23,30 @@ struct Home {
 struct Team { inline static Home value; inline static Home* home = &value; };
 }
 
+TEST_CASE("player captures: capture capturable structures with either outcome allowed") {
+    constexpr int CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE = 1;
+    struct Condition {
+        int species = CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE;
+        int Species() const { return species; }
+    } condition;
+    struct Target {
+        bool capturable = true;
+        bool canBeCaptured() const { return capturable; }
+    } target;
+    const auto captures = [](Condition* condition, Target* objectiveTarget, bool captureObjective = false) {
+#include "capture_structure.inc"
+        return captureObjective;
+    };
+    CHECK(captures(&condition, &target)); // Hardened neutral resource building: capture, not attack.
+    target.capturable = false;
+    CHECK_FALSE(captures(&condition, &target)); // Destructible-only objectives still use attacks.
+    CHECK_FALSE(captures(&condition, nullptr));
+    condition.species = 2;
+    target.capturable = true;
+    CHECK_FALSE(captures(&condition, &target));
+    CHECK(captures(&condition, &target, true)); // Required captures remain captures.
+}
+
 TEST_CASE("player support: recovered enemies no longer block safe purchases") {
     using namespace capture_support;
     struct Contact { long wid = 0; };
