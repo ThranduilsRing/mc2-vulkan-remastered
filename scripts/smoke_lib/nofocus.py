@@ -292,6 +292,8 @@ def apply_env(env: "Optional[dict]" = None, *, small_window: bool = True,
         # ALWAYS background. So the focus/cursor/fullscreen vars still apply;
         # they are what makes SDL create the window with
         # SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN and skip ClipCursor/warp.
+        # A user-present laptop playthrough may explicitly request fullscreen.
+        defaults["MC2_WINDOWED"] = out.get("MC2_WINDOWED", defaults["MC2_WINDOWED"])
         out.update(defaults)
         return out
     if not offscreen:
