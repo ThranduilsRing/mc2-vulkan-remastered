@@ -29,6 +29,7 @@ EditorCamera.h			: Interface for the EditorCamera component.
 #include "AuthoredMissionState.h"
 #include "../GameAdapters/VegetationAdapter.h"   // grass/ground-patch flush: same pass the game runs after water
 #include "../GameAdapters/MissionEnvironmentAdapter.h"
+#include "../GameAdapters/SkyRenderAdapter.h"   // the mission HDRI sky and image-based light, as in the game
 #include "../GameOS/gameos/utils/terrain_daylight.h"
 #include "../GameOS/gameos/gos_postprocess.h"
 #include <algorithm>
@@ -273,8 +274,13 @@ public:
 
 			EditorRenderTimer_Begin();                            // CPU phase timing + native GPU pass collection
 
-			if (theSky)
-				theSky->render(1);
+			// As in GameCamera::render: the mission HDRI is the sky (and the light the scene is lit with).
+			if (GameAdapters::Sky::isHdriReady())
+			{
+				const glm::mat4& view = worldToCameraGL();
+				const glm::mat4& proj = cameraToClipGL_const();
+				GameAdapters::Sky::renderHdri(glm::value_ptr(view), glm::value_ptr(proj));
+			}
 			EditorRenderTimer_Mark("sky");
 
 			EditorBridge::staticPropFrameBegin();
@@ -437,6 +443,7 @@ public:
 		if (theSky && (oldSkyNumber != EditorData::instance->TheSkyNumber()))
 		{
 			theSky->setSkyNumber(EditorData::instance->TheSkyNumber());
+			GameAdapters::Sky::setSkyNumber(static_cast<int>(EditorData::instance->TheSkyNumber()));
 			oldSkyNumber = EditorData::instance->TheSkyNumber();
 		}
 		

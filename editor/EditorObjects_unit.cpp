@@ -1,7 +1,8 @@
 // Editor objects: Unit: construction, copy, save / load, colours and the brain patrol import.
 // Declared in the class headers; shared names in EditorObjects_internal.h.
 #include "EditorObjects_internal.h"
-#include "Gates/preferences_values.h"   // the default player paint scheme
+#include "Gates/preferences_values.h"   // the player paint scheme
+#include "Gates/preferences_cfg.h"      // read from options.cfg like CPrefs::load
 
 
 
@@ -322,10 +323,17 @@ void Unit::setColors( unsigned long color1, unsigned long color2, unsigned long 
 	highlightColor2 = color3;
 
 	// The game paints the home commander's units with the player colours (mission_movers.cpp), not the part's
-	// authored colours: the editor shows the default player scheme for player-team units.
+	// authored colours: the editor shows the player's scheme from the game's options.cfg for player-team units.
 	if (appearance()->teamId == EDITOR_TEAM1)
 	{
-		const mc2::options::Preferences player{};
+		static const mc2::options::Preferences player = [] {
+			mc2::options::Preferences prefs{};
+			const std::string text = mc2::options::cfg::readTextFile("options.cfg");
+			FitIniFile file;
+			if (!text.empty() && file.open(text.data(), static_cast<int>(text.size())) == NO_ERR)
+				mc2::options::loadPreferences(file, prefs);
+			return prefs;
+		}();
 		appearance()->resetPaintScheme(DWORD(player.highlightColor), DWORD(player.highlightColor), DWORD(player.baseColor));
 		return;
 	}
