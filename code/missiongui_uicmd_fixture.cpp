@@ -1,6 +1,8 @@
 // MissionInterfaceManager: test-only fixtures and determinism verbs (spawn, teleport, freeze_movers, set_light, animate).
 // Declared in missiongui.h; shared names in missiongui_internal.h.
 #include <atomic>
+#include <optional>
+#include <string_view>
 #include "missiongui_internal.h"
 #include "terrobj.h"
 #include "bldng.h"
@@ -531,11 +533,11 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 	std::string& extra = c.extra;
 	// Scene debug view for captures (the editor's View dropdown state; RenderCore::EngineView.h). Session only, never saved.
 	if (line.rfind("debug_view ", 0) == 0) {
-		const int mode = RenderCore::sceneDebugModeFromKey(line.c_str() + 11);
-		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !RenderCore::sceneDebugModeSupported(mode)) {
+		const std::optional<int> mode = RenderCore::sceneDebugModeFromKey(std::string_view(line).substr(11));
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !mode || !RenderCore::sceneDebugModeSupported(*mode)) {
 			result = "blocked"; note = "debug_view <lit|clay|albedo|normals|lighting|wireframe> needs MC2_TEST_SPAWN=1 and a mode this device draws";
 		} else {
-			RenderCore::sceneDebugView().mode = RenderCore::kSceneDebugModes[mode].mode;
+			RenderCore::sceneDebugView().mode = RenderCore::kSceneDebugModes[*mode].mode;
 			RenderCore::sceneDebugView().persist = false;
 			result = "ok";
 		}
@@ -545,7 +547,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
 			result = "blocked"; note = "debug_hide <terrain,water,props,trees,mechs,sky,fog|none> needs MC2_TEST_SPAWN=1";
 		} else {
-			RenderCore::sceneDebugHideKeys(line.c_str() + 11);
+			RenderCore::sceneDebugHideKeys(std::string_view(line).substr(11));
 			RenderCore::sceneDebugView().persist = false;
 			result = "ok";
 		}

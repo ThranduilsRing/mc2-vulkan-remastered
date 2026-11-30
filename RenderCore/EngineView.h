@@ -4,6 +4,10 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace RenderCore {
 
@@ -139,70 +143,65 @@ inline int sceneDebugModeIndex(ViewMode mode) {
     for (int i = 0; i < kSceneDebugModeCount; ++i) if (kSceneDebugModes[i].mode == mode) return i;
     return 0;
 }
-// Case-insensitive key comparison (the keys are ASCII). The token version compares `n` characters of a comma list.
-inline bool sceneDebugKeyEq(const char* a, const char* b) {
-    while (*a && *b) { if (tolower(static_cast<unsigned char>(*a)) != tolower(static_cast<unsigned char>(*b))) return false; ++a; ++b; }
-    while (*a == ' ' || *a == '\t' || *a == '\r' || *a == '\n') ++a;   // a trailing separator (command line, fixture line) is fine
-    return *a == *b;
+// Case-insensitive key comparison (the keys are ASCII); `a` may carry a trailing separator (command line, fixture line).
+inline bool sceneDebugKeyEq(std::string_view a, std::string_view b) {
+    while (!a.empty() && !b.empty()) {
+        if (tolower(static_cast<unsigned char>(a.front())) != tolower(static_cast<unsigned char>(b.front()))) return false;
+        a.remove_prefix(1); b.remove_prefix(1);
+    }
+    while (!a.empty() && (a.front() == ' ' || a.front() == '\t' || a.front() == '\r' || a.front() == '\n')) a.remove_prefix(1);
+    return a.empty() && b.empty();
 }
-inline bool sceneDebugKeyToken(const char* p, std::size_t n, const char* key) {
-    const std::size_t len = strlen(key);
-    if (len != n) return false;
-    for (std::size_t i = 0; i < n; ++i) if (tolower(static_cast<unsigned char>(p[i])) != tolower(static_cast<unsigned char>(key[i]))) return false;
-    return true;
-}
-inline int sceneDebugModeFromKey(const char* key) {
-    if (!key) return -1;
-    for (int i = 0; i < kSceneDebugModeCount; ++i) if (sceneDebugKeyEq(kSceneDebugModes[i].key, key)) return i;
-    return -1;
+inline std::optional<int> sceneDebugModeFromKey(std::string_view key) {
+    for (int i = 0; i < kSceneDebugModeCount; ++i) if (sceneDebugKeyEq(key, kSceneDebugModes[i].key)) return i;
+    return std::nullopt;
 }
 // "<key>[,<key>...]": every other category visible, the named ones hidden (unknown keys ignored).
-inline void sceneDebugHideKeys(const char* hide) {
+inline void sceneDebugHideKeys(std::string_view hide) {
     uint32_t visible = kSceneAllCategories;
-    for (const char* p = hide; p && *p; ) {
-        while (*p == ' ' || *p == '\t') ++p;
-        const char* end = p;
-        while (*end && *end != ',') ++end;
-        std::size_t n = static_cast<std::size_t>(end - p);
-        while (n && (p[n - 1] == ' ' || p[n - 1] == '\t')) --n;
+    constexpr std::string_view kSeparators = " \t\r\n";
+    while (!hide.empty()) {
+        const std::size_t comma = hide.find(',');
+        std::string_view token = hide.substr(0, comma);
+        hide = comma == std::string_view::npos ? std::string_view{} : hide.substr(comma + 1);
+        const std::size_t first = token.find_first_not_of(kSeparators);
+        token = first == std::string_view::npos ? std::string_view{} : token.substr(first, token.find_last_not_of(kSeparators) - first + 1);
         for (const SceneDebugCategory& c : kSceneDebugCategories)
-            if (sceneDebugKeyToken(p, n, c.key)) visible &= ~c.bit;
-        p = *end ? end + 1 : end;
+            if (sceneDebugKeyEq(token, c.key)) visible &= ~c.bit;
     }
     sceneDebugView().visible = visible;
 }
 
 // Settings file (dev only, never options.cfg): "mode=<key>" and "visible=<bits>" lines.
 // `view` / `hide` (command line, fixture command) override the file for the session and are never saved.
-inline void loadSceneDebugSettings(const char* path, const char* view = nullptr, const char* hide = nullptr) {
+inline void loadSceneDebugSettings(std::string_view path, std::string_view view = {}, std::string_view hide = {}) {
     SceneDebugView& dv = sceneDebugView();
     int mode = 0;
     dv.persist = true;
-    if (FILE* f = fopen(path, "r")) {
+    if (FILE* f = fopen(std::string(path).c_str(), "r")) {
         char line[128];
         while (fgets(line, sizeof(line), f)) {
             char key[64] = {};
             unsigned visible = 0;
-            if (sscanf(line, "mode=%63s", key) == 1) { const int m = sceneDebugModeFromKey(key); if (sceneDebugModeSupported(m)) mode = m; }
-            else if (sscanf(line, "visible=%u", &visible) == 1) dv.visible = visible & kSceneAllCategories;
+            if (sscanf(line, "mode=%63s", key) == 1) {
+                if (const int m = sceneDebugModeFromKey(key).value_or(-1); sceneDebugModeSupported(m)) mode = m;
+            } else if (sscanf(line, "visible=%u", &visible) == 1) dv.visible = visible & kSceneAllCategories;
         }
         fclose(f);
     }
-    const bool overrideSession = (view && *view) || (hide && *hide);
-    if (overrideSession) {
+    if (!view.empty() || !hide.empty()) {
         dv.persist = false;
-        if (view && *view) { const int m = sceneDebugModeFromKey(view); mode = sceneDebugModeSupported(m) ? m : 0; }
-        if (hide && *hide) sceneDebugHideKeys(hide);
+        if (!view.empty()) { if (const int m = sceneDebugModeFromKey(view).value_or(-1); sceneDebugModeSupported(m)) mode = m; }
+        if (!hide.empty()) sceneDebugHideKeys(hide);
     }
     dv.mode = kSceneDebugModes[mode].mode;
 }
-inline void saveSceneDebugSettings(const char* path) {
+inline void saveSceneDebugSettings(std::string_view path) {
     const SceneDebugView& dv = sceneDebugView();
     if (!dv.persist) return;
-    FILE* f = fopen(path, "w");
-    if (!f) return;
-    fprintf(f, "mode=%s\nvisible=%u\n", kSceneDebugModes[sceneDebugModeIndex(dv.mode)].key, static_cast<unsigned>(dv.visible));
-    fclose(f);
+    if (std::ofstream out{std::string(path)}; out) {
+        out << "mode=" << kSceneDebugModes[sceneDebugModeIndex(dv.mode)].key << "\nvisible=" << static_cast<unsigned>(dv.visible) << "\n";
+    }
 }
 
 // Per-frame view descriptor. GL-free; safe to copy.
