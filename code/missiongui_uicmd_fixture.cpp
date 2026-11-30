@@ -10,6 +10,7 @@
 #include "Gates/preferences_values.h"
 #include "mc2fmt.h"
 #include "../RenderCore/TextureService.h"
+#include "../RenderCore/EngineView.h"
 #include "../GameOS/gameos/battle_bench.h"
 #include "package_chassis.h"
 #include "logistics.h"
@@ -528,6 +529,28 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 	const char*& result = c.result;
 	std::string& note = c.note;
 	std::string& extra = c.extra;
+	// Scene debug view for captures (the editor's View dropdown state; RenderCore::EngineView.h). Session only, never saved.
+	if (line.rfind("debug_view ", 0) == 0) {
+		const int mode = RenderCore::sceneDebugModeFromKey(line.c_str() + 11);
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || !RenderCore::sceneDebugModeSupported(mode)) {
+			result = "blocked"; note = "debug_view <lit|clay|albedo|normals|lighting|wireframe> needs MC2_TEST_SPAWN=1 and a mode this device draws";
+		} else {
+			RenderCore::sceneDebugView().mode = RenderCore::kSceneDebugModes[mode].mode;
+			RenderCore::sceneDebugView().persist = false;
+			result = "ok";
+		}
+		return true;
+	}
+	if (line.rfind("debug_hide ", 0) == 0) {
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
+			result = "blocked"; note = "debug_hide <terrain,water,props,trees,mechs,sky,fog|none> needs MC2_TEST_SPAWN=1";
+		} else {
+			RenderCore::sceneDebugHideKeys(line.c_str() + 11);
+			RenderCore::sceneDebugView().persist = false;
+			result = "ok";
+		}
+		return true;
+	}
 	if (line.rfind("bench_output ", 0) == 0) {
 		result = mc2::gate::get<"MC2_TEST_SPAWN">() && mc2::battlebench::arm(line.c_str() + 13) ? "ok" : "blocked";
 		return true;

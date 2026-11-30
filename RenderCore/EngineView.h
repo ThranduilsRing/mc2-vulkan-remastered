@@ -1,6 +1,9 @@
 #pragma once
 #include "ViewUniforms.h"
+#include <cctype>
+#include <cstdio>
 #include <cstdint>
+#include <cstring>
 
 namespace RenderCore {
 
@@ -45,7 +48,8 @@ enum class ViewMode : uint8_t {
     Clay            = 6,  // lit, albedo replaced by neutral grey: shapes only
     AlbedoOnly      = 7,  // unlit albedo
     Normals         = 8,  // world shading normal, n*0.5+0.5
-    LightingOnly    = 9,  // lit with a white albedo: the light alone
+    LightingOnly    = 9,  // lit with a middle-grey albedo: the light alone, through the same exposure/tonemap as Lit
+    Wireframe       = 10, // lit, line-fill pipelines (devices with fillModeNonSolid only)
 };
 
 inline const char* toString(ViewMode m) {
@@ -60,18 +64,21 @@ inline const char* toString(ViewMode m) {
         case ViewMode::AlbedoOnly:      return "AlbedoOnly";
         case ViewMode::Normals:         return "Normals";
         case ViewMode::LightingOnly:    return "LightingOnly";
+        case ViewMode::Wireframe:       return "Wireframe";
     }
     return "unknown";
 }
 
 // Shader code of a scene debug view (EnvironmentUBO.debugView.x, debug_view_vk.glsl):
-// 0 lit, 1 clay, 2 albedo, 3 normals, 4 lighting only. Non-scene modes render lit.
+// 0 lit, 1 clay, 2 albedo, 3 normals, 4 lighting only, 5 wireframe (lit shading, line-fill pipelines).
+// Non-scene modes render lit.
 inline int sceneDebugShaderCode(ViewMode m) {
     switch (m) {
         case ViewMode::Clay:         return 1;
         case ViewMode::AlbedoOnly:   return 2;
         case ViewMode::Normals:      return 3;
         case ViewMode::LightingOnly: return 4;
+        case ViewMode::Wireframe:    return 5;
         default:                     return 0;
     }
 }
@@ -87,13 +94,116 @@ constexpr uint32_t kSceneFogPost = 1u << 6;   // fog and post effects
 constexpr uint32_t kSceneAllCategories = (1u << 7) - 1u;
 
 // The one shared scene debug-view state (game and editor). Default = lit, everything visible,
-// which renders exactly as without a debug view.
+// which renders exactly as without a debug view. `persist` false = set for this session only
+// (command line / fixture command), never written to the settings file.
 struct SceneDebugView {
     ViewMode mode    = ViewMode::Visual;
     uint32_t visible = kSceneAllCategories;
+    bool     persist = true;
 };
 inline SceneDebugView& sceneDebugView() { static SceneDebugView s; return s; }
 inline bool sceneCategoryVisible(uint32_t category) { return (sceneDebugView().visible & category) != 0; }
+
+// The one list of view modes and category toggles. The editor's View dropdown and the game's
+// Renderer Features window (dev ImGui) both read it: same labels, same keys, same order.
+struct SceneDebugMode { const char* label; const char* key; ViewMode mode; };
+inline constexpr SceneDebugMode kSceneDebugModes[] = {
+    { "Lit",                  "lit",       ViewMode::Visual },
+    { "Untextured (clay)",    "clay",      ViewMode::Clay },
+    { "Albedo only (unlit)",  "albedo",    ViewMode::AlbedoOnly },
+    { "Normals",              "normals",   ViewMode::Normals },
+    { "Lighting only",        "lighting",  ViewMode::LightingOnly },
+    { "Wireframe",            "wireframe", ViewMode::Wireframe },   // last: listed only where the device can draw it
+};
+inline constexpr int kSceneDebugModeCount = static_cast<int>(sizeof(kSceneDebugModes) / sizeof(kSceneDebugModes[0]));
+
+struct SceneDebugCategory { const char* label; const char* key; uint32_t bit; };
+inline constexpr SceneDebugCategory kSceneDebugCategories[] = {
+    { "Terrain",          "terrain", kSceneTerrain },
+    { "Water",            "water",   kSceneWater },
+    { "Props/buildings",  "props",   kSceneProps },
+    { "Trees/foliage",    "trees",   kSceneTrees },
+    { "Mechs/vehicles",   "mechs",   kSceneMechs },
+    { "Sky",              "sky",     kSceneSky },
+    { "Fog/post",         "fog",     kSceneFogPost },
+};
+inline constexpr int kSceneDebugCategoryCount = static_cast<int>(sizeof(kSceneDebugCategories) / sizeof(kSceneDebugCategories[0]));
+
+// Wireframe draws through VK_POLYGON_MODE_LINE pipelines, which need the device's fillModeNonSolid.
+// The Vulkan context sets this once at device creation; the option stays hidden elsewhere.
+inline bool& sceneWireframeSupported() { static bool s = false; return s; }
+// Modes on offer: every one, or all but the last (Wireframe) where the device cannot draw it.
+inline int sceneDebugModeCount() { return kSceneDebugModeCount - (sceneWireframeSupported() ? 0 : 1); }
+inline bool sceneDebugModeSupported(int index) { return index >= 0 && index < sceneDebugModeCount(); }
+inline int sceneDebugModeIndex(ViewMode mode) {
+    for (int i = 0; i < kSceneDebugModeCount; ++i) if (kSceneDebugModes[i].mode == mode) return i;
+    return 0;
+}
+// Case-insensitive key comparison (the keys are ASCII). The token version compares `n` characters of a comma list.
+inline bool sceneDebugKeyEq(const char* a, const char* b) {
+    while (*a && *b) { if (tolower(static_cast<unsigned char>(*a)) != tolower(static_cast<unsigned char>(*b))) return false; ++a; ++b; }
+    while (*a == ' ' || *a == '\t' || *a == '\r' || *a == '\n') ++a;   // a trailing separator (command line, fixture line) is fine
+    return *a == *b;
+}
+inline bool sceneDebugKeyToken(const char* p, std::size_t n, const char* key) {
+    const std::size_t len = strlen(key);
+    if (len != n) return false;
+    for (std::size_t i = 0; i < n; ++i) if (tolower(static_cast<unsigned char>(p[i])) != tolower(static_cast<unsigned char>(key[i]))) return false;
+    return true;
+}
+inline int sceneDebugModeFromKey(const char* key) {
+    if (!key) return -1;
+    for (int i = 0; i < kSceneDebugModeCount; ++i) if (sceneDebugKeyEq(kSceneDebugModes[i].key, key)) return i;
+    return -1;
+}
+// "<key>[,<key>...]": every other category visible, the named ones hidden (unknown keys ignored).
+inline void sceneDebugHideKeys(const char* hide) {
+    uint32_t visible = kSceneAllCategories;
+    for (const char* p = hide; p && *p; ) {
+        while (*p == ' ' || *p == '\t') ++p;
+        const char* end = p;
+        while (*end && *end != ',') ++end;
+        std::size_t n = static_cast<std::size_t>(end - p);
+        while (n && (p[n - 1] == ' ' || p[n - 1] == '\t')) --n;
+        for (const SceneDebugCategory& c : kSceneDebugCategories)
+            if (sceneDebugKeyToken(p, n, c.key)) visible &= ~c.bit;
+        p = *end ? end + 1 : end;
+    }
+    sceneDebugView().visible = visible;
+}
+
+// Settings file (dev only, never options.cfg): "mode=<key>" and "visible=<bits>" lines.
+// `view` / `hide` (command line, fixture command) override the file for the session and are never saved.
+inline void loadSceneDebugSettings(const char* path, const char* view = nullptr, const char* hide = nullptr) {
+    SceneDebugView& dv = sceneDebugView();
+    int mode = 0;
+    dv.persist = true;
+    if (FILE* f = fopen(path, "r")) {
+        char line[128];
+        while (fgets(line, sizeof(line), f)) {
+            char key[64] = {};
+            unsigned visible = 0;
+            if (sscanf(line, "mode=%63s", key) == 1) { const int m = sceneDebugModeFromKey(key); if (sceneDebugModeSupported(m)) mode = m; }
+            else if (sscanf(line, "visible=%u", &visible) == 1) dv.visible = visible & kSceneAllCategories;
+        }
+        fclose(f);
+    }
+    const bool overrideSession = (view && *view) || (hide && *hide);
+    if (overrideSession) {
+        dv.persist = false;
+        if (view && *view) { const int m = sceneDebugModeFromKey(view); mode = sceneDebugModeSupported(m) ? m : 0; }
+        if (hide && *hide) sceneDebugHideKeys(hide);
+    }
+    dv.mode = kSceneDebugModes[mode].mode;
+}
+inline void saveSceneDebugSettings(const char* path) {
+    const SceneDebugView& dv = sceneDebugView();
+    if (!dv.persist) return;
+    FILE* f = fopen(path, "w");
+    if (!f) return;
+    fprintf(f, "mode=%s\nvisible=%u\n", kSceneDebugModes[sceneDebugModeIndex(dv.mode)].key, static_cast<unsigned>(dv.visible));
+    fclose(f);
+}
 
 // Per-frame view descriptor. GL-free; safe to copy.
 // frustumPlanes not present in F1-4A — added when first consumer needs them.

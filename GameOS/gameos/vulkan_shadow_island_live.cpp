@@ -21,6 +21,7 @@
 #include "vk_one_shot.h"
 #include "vk_rt_scene.h"
 #include "vulkan_context.h"
+#include "../../RenderCore/EngineView.h"
 #include "vk_barrier_batch_vk.h"
 #include "vulkan_shadow_island_live.h"
 #include "vulkan_shadow_island_live_algo.h"
@@ -804,7 +805,8 @@ static uint32_t draw_static_runs(ShadowIsland* s, VkCommandBuffer cb, const std:
 
 // Appends one depth-only render pass to the frame's command buffer: the static-prop casters, then the mech casters, into the shared depth map. The light-space matrix goes to
 // this pass's own slice of the frame UBO, so no pass reads a matrix a later pass overwrote. Nothing here waits for the GPU.
-static bool record_pass(ShadowIsland* s, int size, const float* lightSpace16, float biasFactor, float biasUnits, bool drawCasters = true) {
+static bool record_pass(ShadowIsland* s, int size, const float* lightSpace16, float biasFactor, float biasUnits, bool drawCasters = true,
+                        bool drawProps = true, bool drawMechs = true) {
     if (s->passCount >= kMaxPassesPerFrame) { setFallback("too_many_passes"); return false; }
     const VkDeviceSize uboOffset = (static_cast<VkDeviceSize>(s->parity) * kMaxPassesPerFrame + s->passCount) * kUboSliceBytes;
     {
@@ -851,9 +853,10 @@ static bool record_pass(ShadowIsland* s, int size, const float* lightSpace16, fl
     vkCmdBindVertexBuffers(cb, 0, 1, &vertexBuf, &vboOff);
     vkCmdBindIndexBuffer(cb, s->ibo.get(), 0, VK_INDEX_TYPE_UINT32);
     if (drawCasters) {
-    draw_static_runs(s, cb, s->instRuns);
+    // Scene debug view: a hidden category stops casting into the mover map.
+    if (drawProps) draw_static_runs(s, cb, s->instRuns);
     // Only the mechs inside the view-swept set can land in the fitted map; when their shadows are ray traced only the runs the TLAS lacks a mech of.
-    {
+    if (drawMechs) {
         static std::vector<uint8_t> viewMask, outside;
         s->mover.runMaskView(g_shadowFrameEpoch,s->mech.runs(), viewMask);
         if (s->mover.rtMovers()) {
@@ -1199,6 +1202,8 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto light=mc2shadow::clampSunAltitude({sun[0],sun[1],sun[2]},mc2ShadowMinSunAltDeg());
     { ZoneScopedN("DSP.MechActors"); s->mover.refreshMechActors(g_shadowFrameEpoch,cameraRows,light); }   // mech spheres for the per-map run masks below and for prepare()
     s->mover.setRtMovers(s->mech.moversPlanned());
+    const bool propsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneProps);
+    const bool mechsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);   // scene debug view: hidden categories stop casting
     { ZoneScopedN("DSP.RecordBake"); record_bake(s); }
     { ZoneScopedN("DSP.LocalShadows"); record_local_shadows(s); }   // LOCAL-LIGHTS-2
     const auto start=std::chrono::steady_clock::now();
@@ -1209,9 +1214,9 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto& selected=s->mover.props();
     { ZoneScopedN("DSP.StageInstances"); if (!stage_instances(s,selected.data(),static_cast<uint32_t>(selected.size()))) return; }
     const auto& frame=s->mover.frame();
-    { ZoneScopedN("DSP.RecordPass"); if (!record_pass(s,s->size,frame.matrix,1.0f,2.0f,frame.flags[0]!=0)) return; }
+    { ZoneScopedN("DSP.RecordPass"); if (!record_pass(s,s->size,frame.matrix,1.0f,2.0f,frame.flags[0]!=0,propsVisible,mechsVisible)) return; }
     // After the last early return of the frame (a recorded build must reach its submit), ahead of every receiver that traces it.
-    { ZoneScopedN("DSP.MechMovers"); s->mech.recordMovers(s->cbuf[s->parity]); }
+    { ZoneScopedN("DSP.MechMovers"); if (mechsVisible) s->mech.recordMovers(s->cbuf[s->parity]); }
     g_dynShadowReadyThisFrame=true;
     static uint64_t frames=0;
     if (++frames%600==1) {
