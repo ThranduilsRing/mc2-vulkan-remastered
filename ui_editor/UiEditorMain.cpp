@@ -58,7 +58,7 @@
 #include "UiEditorImageCache.h"
 #include "UiEditorVersion.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 
 #include <algorithm>
 #include <cmath>
@@ -7289,7 +7289,7 @@ int main(int, char**)
 		SDL_WINDOWPOS_CENTERED,
 		1280,
 		720,
-		SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (toolvk::captureRequested() ? SDL_WINDOW_HIDDEN : 0));
+		SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (toolvk::captureRequested() ? SDL_WINDOW_HIDDEN : 0));
 
 	if (!window)
 	{
@@ -7333,10 +7333,10 @@ int main(int, char**)
 		{
 			ImGui_ImplSDL2_ProcessEvent(&event);
 
-			if (event.type == SDL_QUIT)
+			if (event.type == SDL_EVENT_QUIT)
 				running = false;
 
-			if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE)
+			if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
 				running = false;
 		}
 

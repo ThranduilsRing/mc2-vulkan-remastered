@@ -14,8 +14,8 @@
 #include <cstdlib>
 #include <algorithm>   // std::min
 #include <bit>
-#include <SDL2/SDL_mixer.h>
-#include <SDL2/SDL_timer.h>
+#include <SDL3_mixer/SDL_mixer.h>
+#include <SDL3/SDL_timer.h>
 
 #include "file.h"   // fileExists
 #include "vfs.h"

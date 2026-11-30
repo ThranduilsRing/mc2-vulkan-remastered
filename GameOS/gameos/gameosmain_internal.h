@@ -35,7 +35,7 @@ bool __stdcall gos_ProbeDrawableSize(int* w, int* h);
 #include <timeapi.h>
 #endif
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include "gos_input.h"
 
 #include "utils/color_utils.h"

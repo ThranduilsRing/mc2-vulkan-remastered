@@ -9,7 +9,7 @@
 #include "Gates/gate.h"
 #include "build_fingerprint.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "../../tools/common/tool_vk_shell.h"
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
@@ -141,7 +141,7 @@ public:
         if (!options_.fileSmoke.empty()) {
             fileProof_ = std::make_unique<editor::shell::FileProof>(*document_, *history_, *panels_, *files_,
                 options_.output, options_.fileSmoke, logger(), [this] {
-                    SDL_Event close{}; close.type = SDL_WINDOWEVENT; close.window.event = SDL_WINDOWEVENT_CLOSE;
+                    SDL_Event close{}; close.type = SDL_WINDOWEVENT; close.window.event = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
                     close.window.windowID = SDL_GetWindowID(window_); SDL_PushEvent(&close);
                 });
         }
@@ -155,8 +155,8 @@ public:
             while (SDL_PollEvent(&event)) {
                 // ImGui's SDL backend can capture the mouse; off-screen pumps do not enable input.
                 if (!hidden) ImGui_ImplSDL2_ProcessEvent(&event);
-                if (event.type == SDL_QUIT || (event.type == SDL_WINDOWEVENT &&
-                    event.window.event == SDL_WINDOWEVENT_CLOSE && event.window.windowID == SDL_GetWindowID(window_)))
+                if (event.type == SDL_EVENT_QUIT || (event.type == SDL_WINDOWEVENT &&
+                    event.window.event == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == SDL_GetWindowID(window_)))
                     files_->request(editor::shell::FileWorkflow::Action::Close);
             }
             if (!toolvk::begin(native_)) { SDL_Delay(10); continue; }

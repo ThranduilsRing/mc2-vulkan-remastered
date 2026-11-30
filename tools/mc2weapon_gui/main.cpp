@@ -22,7 +22,7 @@
 
 #include "weapon_csv.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "tool_vk_shell.h"
 #include "imgui.h"
 #include "backends/imgui_impl_sdl2.h"
@@ -577,7 +577,7 @@ int main(int argc, char** argv) {
         if (headless) return coreOnly(app, cbp, efp);
         return 3;
     }
-    Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (headless || toolvk::captureRequested()) winFlags |= SDL_WINDOW_HIDDEN;
     SDL_Window* window = SDL_CreateWindow("mc2weapon - weapon editor",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 800, winFlags);
@@ -599,8 +599,8 @@ int main(int argc, char** argv) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
             ImGui_ImplSDL2_ProcessEvent(&e);
-            if (e.type == SDL_QUIT) running = false;
-            if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
+            if (e.type == SDL_EVENT_QUIT) running = false;
+            if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                 e.window.windowID == SDL_GetWindowID(window)) running = false;
         }
         if (!toolvk::begin(vk)) { SDL_Delay(10); continue; }

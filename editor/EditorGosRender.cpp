@@ -21,7 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <assert.h>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #ifdef MC2_IMGUI
 #include "imgui.h"
@@ -30,7 +30,7 @@
 // renderer layer independent of the GUI layer headers.
 extern bool g_imguiInitialized;
 #endif
-#include <SDL2/SDL_syswm.h>
+#include <SDL3/SDL_syswm.h>
 #include "utils/mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -150,13 +150,13 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
 #endif
     // ── SDL mouse-position injection ─────────────────────────────────────────
     // The GL child uses a custom WndProc, so SDL never generates
-    // SDL_MOUSEMOTION events for it.  Push a synthetic event on every
+    // SDL_EVENT_MOUSE_MOTION events for it.  Push a synthetic event on every
     // WM_MOUSEMOVE so the GameOS input system (gos_GetMouseInfo) returns
     // accurate coordinates — needed by missiongui inspector picks.
     // This is independent of the ImGui path above.
     if (msg == WM_MOUSEMOVE) {
         SDL_Event motionEv = {};
-        motionEv.type = SDL_MOUSEMOTION;
+        motionEv.type = SDL_EVENT_MOUSE_MOTION;
         motionEv.motion.x = (Sint32)GET_X_LPARAM(lParam);
         motionEv.motion.y = (Sint32)GET_Y_LPARAM(lParam);
         SDL_PushEvent(&motionEv);
@@ -289,10 +289,10 @@ static void attach_sdl_window_to_editor_parent(SDL_Window* window, int width, in
     size_sdl_child_to_editor_client(child);
 
     // Do not let SDL grab/capture the mouse away from the MFC editor shell.
-    SDL_SetWindowGrab(window, SDL_FALSE);
-    SDL_SetRelativeMouseMode(SDL_FALSE);
+    SDL_SetWindowGrab(window, false);
+    SDL_SetRelativeMouseMode(false);
 #if SDL_VERSION_ATLEAST(2, 0, 4)
-    SDL_CaptureMouse(SDL_FALSE);
+    SDL_CaptureMouse(false);
 #endif
 }
 #endif
@@ -408,7 +408,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fprintf(stderr, "Display %d:\n", i);
 
             SDL_GetDesktopDisplayMode(i, &mode);
-            SDL_PixelFormatEnumToMasks(mode.format, &bpp, &Rmask, &Gmask,
+            SDL_GetMasksForPixelFormat(mode.format, &bpp, &Rmask, &Gmask,
                     &Bmask, &Amask);
             fprintf(stderr,
                     "  Current mode: %dx%d@%dHz, %d bits-per-pixel (%s)\n",
@@ -429,7 +429,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
                 fprintf(stderr, "  Fullscreen video modes:\n");
                 for (j = 0; j < m; ++j) {
                     SDL_GetDisplayMode(i, j, &mode);
-                    SDL_PixelFormatEnumToMasks(mode.format, &bpp, &Rmask,
+                    SDL_GetMasksForPixelFormat(mode.format, &bpp, &Rmask,
                             &Gmask, &Bmask, &Amask);
                     fprintf(stderr,
                             "    Mode %d: %dx%d@%dHz, %d bits-per-pixel (%s)\n",
@@ -473,7 +473,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fullscreen_mode.format = SDL_PIXELFORMAT_INDEX8;
             break;
         case 15:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB555;
+            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB1555;
             break;
         case 16:
             fullscreen_mode.format = SDL_PIXELFORMAT_RGB565;
@@ -482,7 +482,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fullscreen_mode.format = SDL_PIXELFORMAT_RGB24;
             break;
         default:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB888;
+            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB8888;
             break;
     }
 
@@ -582,8 +582,8 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // Do not call SDL_SetWindowGrab / SDL_SetRelativeMouseMode here — the child
         // is already well-behaved (DefWindowProc, no capture) and the MFC frame owns
         // mouse focus through its normal message routing.
-        SDL_SetWindowGrab(window, SDL_FALSE);
-        SDL_SetRelativeMouseMode(SDL_FALSE);
+        SDL_SetWindowGrab(window, false);
+        SDL_SetRelativeMouseMode(false);
     }
 #else
     {
@@ -700,7 +700,7 @@ bool is_mode_supported(int width, int height, int bpp) {
     int displayIndex = 0;
 
     SDL_DisplayMode desired;
-	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_RGB888;
+	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
 	desired.w = width;
 	desired.h = height;
 	desired.refresh_rate = 0;
@@ -708,7 +708,7 @@ bool is_mode_supported(int width, int height, int bpp) {
 
     SDL_DisplayMode returned;
     
-    if(nullptr == SDL_GetClosestDisplayMode(displayIndex, &desired, &returned)) {
+    if(nullptr == SDL_GetClosestFullscreenDisplayMode(displayIndex, &desired, &returned)) {
         MC2_LOG(Editor, Error, "resize_window: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -725,7 +725,7 @@ int get_window_display_index(RenderWindowHandle window)
 {
     RenderWindow* rw = window;
     assert(rw && rw->window_);
-    return SDL_GetWindowDisplayIndex(rw->window_);
+    return SDL_GetDisplayForWindow(rw->window_);
 }
 
 //==============================================================================
@@ -847,13 +847,13 @@ static void PrintPixelFormat(Uint32 format)
 	case SDL_PIXELFORMAT_RGB332:
 		fprintf(stderr, "RGB332");
 		break;
-	case SDL_PIXELFORMAT_RGB444:
+	case SDL_PIXELFORMAT_XRGB4444:
 		fprintf(stderr, "RGB444");
 		break;
-	case SDL_PIXELFORMAT_RGB555:
+	case SDL_PIXELFORMAT_XRGB1555:
 		fprintf(stderr, "RGB555");
 		break;
-	case SDL_PIXELFORMAT_BGR555:
+	case SDL_PIXELFORMAT_XBGR1555:
 		fprintf(stderr, "BGR555");
 		break;
 	case SDL_PIXELFORMAT_ARGB4444:
@@ -880,10 +880,10 @@ static void PrintPixelFormat(Uint32 format)
 	case SDL_PIXELFORMAT_BGR24:
 		fprintf(stderr, "BGR24");
 		break;
-	case SDL_PIXELFORMAT_RGB888:
+	case SDL_PIXELFORMAT_XRGB8888:
 		fprintf(stderr, "RGB888");
 		break;
-	case SDL_PIXELFORMAT_BGR888:
+	case SDL_PIXELFORMAT_XBGR8888:
 		fprintf(stderr, "BGR888");
 		break;
 	case SDL_PIXELFORMAT_ARGB8888:

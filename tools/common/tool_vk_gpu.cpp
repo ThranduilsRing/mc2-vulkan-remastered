@@ -2,7 +2,7 @@
 // tool_vk_gpu -- see tool_vk_gpu.h.
 #include "tool_vk_gpu.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "backends/imgui_impl_vulkan.h"
 
 #include <algorithm>

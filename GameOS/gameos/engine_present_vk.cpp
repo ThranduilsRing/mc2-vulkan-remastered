@@ -48,10 +48,10 @@
 #include "imgui.h"
 #include "present_imgui_snapshot.h"
 #include "imgui_impl_vulkan.h"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_vulkan.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 #ifdef _WIN32
-#include <SDL2/SDL_syswm.h>   // P13b: SDL_GetWindowWMInfo -> HWND / HINSTANCE
+#include <SDL3/SDL_syswm.h>   // P13b: SDL_GetWindowWMInfo -> HWND / HINSTANCE
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #endif
@@ -261,7 +261,7 @@ void queryDisplayHdr(EnginePresentVk::Impl& s, bool refresh = false) {
     if (!refresh && s.hdrPeakCached && s.hdrPeakMonitor == monitor) return;
     s.hdrPeakMonitor = monitor;
     s.hdrPeakCached = false;
-    s.hdrQueryTicks = SDL_GetTicks64();
+    s.hdrQueryTicks = SDL_GetTicks();
     s.hdrDisplayPeak = 1000.0f;
     s.windowsHdr = WindowsHdrState::Unknown;
     HMODULE dll = LoadLibraryW(L"dxgi.dll");
@@ -1934,7 +1934,7 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
     // Reuse its HWND so presentation and input belong to the same window.
 #ifdef _WIN32
     SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
-    if (SDL_GetWindowWMInfo(window_, &wm) != SDL_TRUE) {
+    if (SDL_GetWindowWMInfo(window_, &wm) != true) {
         return fail(std::string("P13b SDL_GetWindowWMInfo: ") + SDL_GetError());
     }
     if (wm.subsystem != SDL_SYSWM_WINDOWS) {
@@ -2653,7 +2653,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         VkResult previous = std::exchange(s.lastWsiResult, VK_SUCCESS);
         if (changed && previous == VK_SUCCESS) previous = VK_SUBOPTIMAL_KHR;
         if (changed || ((previous == VK_SUBOPTIMAL_KHR || previous == VK_ERROR_OUT_OF_DATE_KHR) &&
-                        SDL_GetTicks64() - s.hdrQueryTicks >= 500))
+                        SDL_GetTicks() - s.hdrQueryTicks >= 500))
             queryDisplayHdr(s, true);   // HDR toggle: refresh desktop mode and luminance before either rebuild path.
         // vk-present-instance 2a: SUBOPTIMAL rebuilds only when the surface extent or transform differs from the chain's; otherwise the
         // chain is still the best the surface offers and a rebuild would loop (a drain per frame). Logged once.

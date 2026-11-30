@@ -4,7 +4,7 @@
 // Self-containment: signatures below use SDL_Event*/SDL_Keysym. mc2/viewer
 // only compiled by include-order luck; EditRel includes this header first.
 // (Additive include hardening, from PR #36.)
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <cstdint>
 
 namespace input {

@@ -1,6 +1,6 @@
 #include <optional>
 #include <utility>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <string.h> // memset
 #include <cstdio>
 #include <deque>
@@ -143,13 +143,13 @@ struct ScriptPlayer {
             extern SDL_Window* g_sdl_window;
             SDL_Event event = {};
             event.type = SDL_WINDOWEVENT;
-            event.window.event = gained ? SDL_WINDOWEVENT_FOCUS_GAINED : SDL_WINDOWEVENT_FOCUS_LOST;
+            event.window.event = gained ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
             event.window.windowID = g_sdl_window ? SDL_GetWindowID(g_sdl_window) : 0;
             SDL_PushEvent(&event);
         }
         else if (v == "wheel" && n >= 2) {
             SDL_Event event = {};
-            event.type = SDL_MOUSEWHEEL;
+            event.type = SDL_EVENT_MOUSE_WHEEL;
             event.wheel.y = atoi(a);
             handleMouseWheel(&event);
         }
@@ -163,10 +163,10 @@ struct ScriptPlayer {
             const std::string name = line.substr(line.find(' ') + 1);
             push_front({"keydown " + name, "wait 4", "keyup " + name, "wait 4"});
         }
-        else if (v == "text" && n >= 2) {   // typed text: a real SDL_TEXTINPUT event, the way a keyboard reaches an ImGui InputText
+        else if (v == "text" && n >= 2) {   // typed text: a real SDL_EVENT_TEXT_INPUT event, the way a keyboard reaches an ImGui InputText
             SDL_Event event = {};
             extern SDL_Window* g_sdl_window;
-            event.type = SDL_TEXTINPUT;
+            event.type = SDL_EVENT_TEXT_INPUT;
             event.text.windowID = g_sdl_window ? SDL_GetWindowID(g_sdl_window) : 0;   // ImGui drops events for an unknown window
             (*std::format_to_n(event.text.text, sizeof(event.text.text) - 1, "{}", std::string_view(a)).out = '\0');
             SDL_PushEvent(&event);
@@ -277,7 +277,7 @@ void handleMouseButton(const SDL_Event* event) {
     const auto idxOpt = sdl2idx(event->button.button);
     if(idxOpt && *idxOpt < MouseInfo::NUM_BUTTONS) {
         const int idx = *idxOpt;
-        mi->button_state_[idx] = event->type == SDL_MOUSEBUTTONUP ? KS_PRESSED : KS_RELEASED;
+        mi->button_state_[idx] = event->type == SDL_EVENT_MOUSE_BUTTON_UP ? KS_PRESSED : KS_RELEASED;
     }
 }
 
@@ -319,7 +319,7 @@ void setImguiWantsMouse(bool v) {
         g_pointer_capture.claim();
         // NewFrame claims after sampling, before game logic consumes the edges.
         for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i)
-            if (g_pointer_capture.blocked & SDL_BUTTON(i + 1)) g_mouse_info.button_state_[i] = KS_FREE;
+            if (g_pointer_capture.blocked & SDL_BUTTON_MASK(i + 1)) g_mouse_info.button_state_[i] = KS_FREE;
     }
 }
 void setImguiWantsKeyboard(bool v) {
@@ -349,11 +349,11 @@ void updateMouseState() {
         const bool swapped = ::GetSystemMetrics(SM_SWAPBUTTON) != 0;
         const DWORD lBtn = swapped ? VK_RBUTTON : VK_LBUTTON;
         const DWORD rBtn = swapped ? VK_LBUTTON : VK_RBUTTON;
-        if (::GetAsyncKeyState(lBtn)        & 0x8000) button_state |= SDL_BUTTON(SDL_BUTTON_LEFT);
-        if (::GetAsyncKeyState(VK_MBUTTON)  & 0x8000) button_state |= SDL_BUTTON(SDL_BUTTON_MIDDLE);
-        if (::GetAsyncKeyState(rBtn)        & 0x8000) button_state |= SDL_BUTTON(SDL_BUTTON_RIGHT);
-        if (::GetAsyncKeyState(VK_XBUTTON1) & 0x8000) button_state |= SDL_BUTTON(SDL_BUTTON_X1);
-        if (::GetAsyncKeyState(VK_XBUTTON2) & 0x8000) button_state |= SDL_BUTTON(SDL_BUTTON_X2);
+        if (::GetAsyncKeyState(lBtn)        & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_LEFT);
+        if (::GetAsyncKeyState(VK_MBUTTON)  & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE);
+        if (::GetAsyncKeyState(rBtn)        & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_RIGHT);
+        if (::GetAsyncKeyState(VK_XBUTTON1) & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_X1);
+        if (::GetAsyncKeyState(VK_XBUTTON2) & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_X2);
     }
 #else
     Uint32 button_state = SDL_GetMouseState(nullptr, nullptr);
@@ -362,8 +362,8 @@ void updateMouseState() {
     // Route each gesture at its press; keep that ownership through release.
     if (g_script.active) {   // Desktop input must not leak into off-screen proofs.
         button_state = 0;
-        if (g_script.btn[0]) button_state |= SDL_BUTTON(SDL_BUTTON_LEFT);
-        if (g_script.btn[1]) button_state |= SDL_BUTTON(SDL_BUTTON_RIGHT);
+        if (g_script.btn[0]) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_LEFT);
+        if (g_script.btn[1]) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_RIGHT);
     }
 
     button_state = g_pointer_capture.sample(button_state,
@@ -379,7 +379,7 @@ void updateMouseState() {
         const int idx = *idxOpt;
 
         const capture::Edge prev = static_cast<capture::Edge>(mi->button_state_[idx]);
-        const capture::Edge next = g_pointer_capture.edge(prev, SDL_BUTTON(buttons[b]), button_state);
+        const capture::Edge next = g_pointer_capture.edge(prev, SDL_BUTTON_MASK(buttons[b]), button_state);
         mi->button_state_[idx] = static_cast<KeyState>(next);
     }
 }
@@ -488,7 +488,7 @@ void runSDLAcceptance() {
     if (ImGui::GetCurrentContext() && ImGui::GetIO().BackendPlatformUserData) {
         const int queued = GImGui->InputEventsQueue.Size;
         SDL_Event text = {};
-        text.type = SDL_TEXTINPUT;
+        text.type = SDL_EVENT_TEXT_INPUT;
         text.text.windowID = SDL_GetWindowID(g_sdl_window);
         strcpy(text.text.text, "z");
         const bool handled = ImGui_ImplSDL2_ProcessEvent(&text);
@@ -535,7 +535,7 @@ void runSDLAcceptance() {
     check("focus-regain", gos_GetKey() == a);
     key(SDL_SCANCODE_A, false);
     SDL_Event event = {};
-    event.type = SDL_MOUSEMOTION;
+    event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.x = 120; event.motion.y = 75; event.motion.xrel = 7; event.motion.yrel = -3;
     handleMouseMotion(&event);
     check("mouse-absolute-relative", g_mouse_info.x_ == 120 && g_mouse_info.y_ == 75 && g_mouse_info.rel_x_ == 7 && g_mouse_info.rel_y_ == -3);
@@ -543,7 +543,7 @@ void runSDLAcceptance() {
     handleMouseMotion(&event);
     check("mouse-last-motion", g_mouse_info.rel_x_ == 2);
     event = {};
-    event.type = SDL_MOUSEWHEEL; event.wheel.y = -2;
+    event.type = SDL_EVENT_MOUSE_WHEEL; event.wheel.y = -2;
     handleMouseWheel(&event);
     check("mouse-wheel", g_mouse_info.wheel_vert_ == -2);
     beginUpdateMouseState();
@@ -580,13 +580,13 @@ void runSDLAcceptance() {
     bool fiveButtons = true;
     for (int button = 1; button <= 5; ++button) {
         event = {};
-        event.type = SDL_MOUSEBUTTONDOWN;
+        event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
         event.button.button = static_cast<Uint8>(button);
         handleMouseButton(&event);
         // Characterize the existing inverted event transient separately from
         // polling, which is the actual game button path above.
         fiveButtons &= g_mouse_info.button_state_[button - 1] == KS_RELEASED;
-        event.type = SDL_MOUSEBUTTONUP;
+        event.type = SDL_EVENT_MOUSE_BUTTON_UP;
         handleMouseButton(&event);
         fiveButtons &= g_mouse_info.button_state_[button - 1] == KS_PRESSED;
     }

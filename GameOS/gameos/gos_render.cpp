@@ -5,13 +5,13 @@
 
 #ifdef PLATFORM_WINDOWS
 #include <windows.h>
-#include <SDL2/SDL_syswm.h>
+#include <SDL3/SDL_syswm.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include "utils/mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // raw<>()
@@ -37,7 +37,7 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scop
 // FIXME: think how to make it better when different parts need window
 SDL_Window* g_sdl_window = nullptr;
 static bool g_mouse_grabbed = false;
-static SDL_threadID g_window_thread = 0;
+static SDL_ThreadID g_window_thread = 0;
 
 // GPU-VENDOR-DETECT-1: -1 = not yet probed, 0 = not NVIDIA, 1 = NVIDIA.
 // Set once in init_render_context after the GL context is live. Read via
@@ -68,7 +68,7 @@ static bool ourWindowHoldsClip(SDL_Window* window)
     }
     SDL_SysWMinfo wm_info;
     SDL_VERSION(&wm_info.version);
-    if (SDL_GetWindowWMInfo(window, &wm_info) != SDL_TRUE ||
+    if (SDL_GetWindowWMInfo(window, &wm_info) != true ||
         wm_info.subsystem != SDL_SYSWM_WINDOWS || !wm_info.info.win.window) {
         return false;
     }
@@ -91,8 +91,8 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
     //
     // Every path that can arm the grab funnels through here:
     //   create_window()            -> set_mouse_grab(true)      [startup]
-    //   SDL_WINDOWEVENT_FOCUS_GAINED -> set_mouse_grab(true)    [gameosmain]
-    //   SDL_WINDOWEVENT_MOVED / RESIZED / SIZE_CHANGED -> refresh_mouse_grab()
+    //   SDL_EVENT_WINDOW_FOCUS_GAINED -> set_mouse_grab(true)    [gameosmain]
+    //   SDL_EVENT_WINDOW_MOVED / RESIZED / SIZE_CHANGED -> refresh_mouse_grab()
     //   resize_window() / set_window_fullscreen() -> refresh_mouse_grab()
     // so guarding HERE closes all of them at once and, critically, keeps them
     // closed: the guard is re-evaluated on every single call, which is what the
@@ -132,12 +132,12 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
         return;
     }
 
-    SDL_SetWindowMouseGrab(window, grabbed ? SDL_TRUE : SDL_FALSE);
+    SDL_SetWindowMouseGrab(window, grabbed ? true : false);
 
 #ifdef PLATFORM_WINDOWS
     SDL_SysWMinfo wm_info;
     SDL_VERSION(&wm_info.version);
-    if (SDL_GetWindowWMInfo(window, &wm_info) != SDL_TRUE) {
+    if (SDL_GetWindowWMInfo(window, &wm_info) != true) {
         MC2_LOG(Core, Error, "SDL_GetWindowWMInfo: {}", mc2::fmt::safe(SDL_GetError()));
         return;
     }
@@ -238,7 +238,7 @@ void loading_work(const std::function<void()>& work)
         return;
     }
     mc2vk::present_thread::detail::workPumping(work, [] {
-        s_lastLoadPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed);   // the load work is still running
+        s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);   // the load work is still running
         mc2vk::present_thread::pumpWindowMessages();
     });
 }
@@ -247,7 +247,7 @@ std::string_view loading_phase() { return s_loadPumps.phase; }
 
 void begin_loading_events()
 {
-    s_loadPumps.begin(SDL_GetTicks64());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
+    s_loadPumps.begin(SDL_GetTicks());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
 }
 
 void loading_events_phase(std::string_view phase) {
@@ -264,7 +264,7 @@ void end_loading_events()
 
 void pump_loading_events()
 {
-    s_lastLoadPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed);
+    s_lastLoadPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed);
     pump_window_events();
 }
 
@@ -272,12 +272,12 @@ void pump_window_events()
 {
     auto& meter = mc2::loadpump::meter;
     if (SmokeMode::state().headless) {
-        meter.service(SDL_GetTicks64(), true);
+        meter.service(SDL_GetTicks(), true);
         return;
     }
     if (!g_sdl_window || SDL_ThreadID() != g_window_thread) return;
-    if (!meter.due(SDL_GetTicks64())) return;
-    const Uint64 stamp = SDL_GetTicks64();
+    if (!meter.due(SDL_GetTicks())) return;
+    const Uint64 stamp = SDL_GetTicks();
     if (!s_loadPumps.phase.empty() && stamp - s_loadPumps.lastPump >= 250)
         mc2::fmt::print_out("[LOAD_PUMP] gap_ms={} phase={}\n",
             stamp - s_loadPumps.lastPump, s_loadPumps.phase);
@@ -285,14 +285,14 @@ void pump_window_events()
     // Pump only: do not consume quit/focus/input events or reenter the game mid-load.
     SDL_PumpEvents();
     note_real_pump();
-    meter.service(SDL_GetTicks64(), false);
+    meter.service(SDL_GetTicks(), false);
 }
 
 // unfocused-not-responding breadcrumb: a window thread that pumps nothing for 4 s is about to be ghosted ("not responding"), and a
 // ghost the user or Windows closes leaves no dump and no EXIT_REASON. A watchdog writes MAIN_STALL begin/end to the diagnostic trace.
 static std::atomic<Uint64> s_lastWindowPumpMs{0};
 static std::atomic<Uint64> s_lastRealPumpMs{0};   // only SDL_PumpEvents/SDL_PollEvent: what Windows' hung verdict actually sees
-void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks64(), std::memory_order_relaxed); }
+void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed); }
 #ifdef PLATFORM_WINDOWS
 static std::atomic<HWND> s_watchHwnd{nullptr};   // set on the window thread: SDL_GetWindowWMInfo is not safe off it
 #endif
@@ -304,7 +304,7 @@ void note_real_pump() {
         if (SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) s_watchHwnd.store(wm.info.win.window, std::memory_order_relaxed);
     }
 #endif
-    const Uint64 now = SDL_GetTicks64();
+    const Uint64 now = SDL_GetTicks();
     s_lastRealPumpMs.store(now, std::memory_order_relaxed);
     s_lastWindowPumpMs.store(now, std::memory_order_relaxed);
 }
@@ -339,7 +339,7 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
     PROCESS_MEMORY_COUNTERS pmc{};
     pmc.cb = sizeof(pmc);
     const uint64_t pf = GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)) ? pmc.PageFaultCount : 0;
-    const Uint64 now = SDL_GetTicks64();
+    const Uint64 now = SDL_GetTicks();
     const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
     if (edge == mc2::hung::Edge::None && !hw.lateRow()) return;
     const bool trace = mc2_diag::enabled();   // stdout gets the same row (harness logs; the trace may be off)
@@ -373,18 +373,18 @@ static void start_main_stall_watchdog()
     std::thread([] {
         mc2::loadpump::StallWatch watch;
         mc2::hung::Watch hungWatch;
-        mc2::hung::HangClock hang{0, SDL_GetTicks64()};
+        mc2::hung::HangClock hang{0, SDL_GetTicks()};
         mc2::hung::LoadHold loadHold;
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(mc2::hung::Watch::kPeriodMs));
             sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
-            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks64(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
-            if (hang.step(SDL_GetTicks64(), frame, loadMs))
+            const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
+            if (hang.step(SDL_GetTicks(), frame, loadMs))
                 crashbundle_hang_dump("frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
-            const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
+            const auto edge = watch.step(last ? SDL_GetTicks() - last : 0);
             if (edge == mc2::loadpump::StallEdge::None) continue;
             char data[160];
             mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{},\"phase\":\"{}\"}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end",
@@ -400,14 +400,14 @@ static void start_main_stall_watchdog()
 
 void begin_variant_load()
 {
-    mc2::loadpump::meter.variants.begin(SDL_GetTicks64(), "initVariants.catalog", SmokeMode::state().headless);
+    mc2::loadpump::meter.variants.begin(SDL_GetTicks(), "initVariants.catalog", SmokeMode::state().headless);
     pump_loading_events();
 }
 
 void end_variant_load()
 {
     auto& scope = mc2::loadpump::meter.variants;
-    scope.end(SDL_GetTicks64());
+    scope.end(SDL_GetTicks());
     if (mc2_diag::tagRequested("LOAD_PUMP"))
         MC2_LOG(Io, Info, "[LOAD_PUMP v1] max_gap_ms={} phase={} scope=initVariants mode={} services={}",
             scope.maxGap, scope.worst, scope.attempted ? "attempted-pump" : "actual-service", scope.services);
@@ -507,7 +507,7 @@ static void apply_unattended_window_styles(SDL_Window* window)
 #ifdef PLATFORM_WINDOWS
     SDL_SysWMinfo wm_info;
     SDL_VERSION(&wm_info.version);
-    if (SDL_GetWindowWMInfo(window, &wm_info) != SDL_TRUE)
+    if (SDL_GetWindowWMInfo(window, &wm_info) != true)
         return;
     if (wm_info.subsystem != SDL_SYSWM_WINDOWS || !wm_info.info.win.window)
         return;
@@ -597,7 +597,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     // rendered correctly. MC2_DPI_UNAWARE=1 restores the legacy behavior.
     // Alt-tab must retain the desktop-sized surface without staying above other apps.
     SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
-    SDL_SetHint(SDL_HINT_ALLOW_TOPMOST, "0");
+    SDL_SetHint(SDL_HINT_WINDOW_ALLOW_TOPMOST, "0");
 
 
     if (VERBOSE_VIDEO) {
@@ -651,7 +651,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             mc2::fmt::print_err("Display {:d}:\n", mc2::fmt::as_i32(i));
 
             SDL_GetDesktopDisplayMode(i, &mode);
-            SDL_PixelFormatEnumToMasks(mode.format, &bpp, &Rmask, &Gmask,
+            SDL_GetMasksForPixelFormat(mode.format, &bpp, &Rmask, &Gmask,
                     &Bmask, &Amask);
             mc2::fmt::print_err("  Current mode: {:d}x{:d}@{:d}Hz, {:d} bits-per-pixel ({})\n",
                     mc2::fmt::as_i32(mode.w), mc2::fmt::as_i32(mode.h), mc2::fmt::as_i32(mode.refresh_rate), mc2::fmt::as_i32(bpp),
@@ -672,7 +672,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
                 mc2::fmt::print_err("  Fullscreen video modes:\n");
                 for (j = 0; j < m; ++j) {
                     SDL_GetDisplayMode(i, j, &mode);
-                    SDL_PixelFormatEnumToMasks(mode.format, &bpp, &Rmask,
+                    SDL_GetMasksForPixelFormat(mode.format, &bpp, &Rmask,
                             &Gmask, &Bmask, &Amask);
                     mc2::fmt::print_err("    Mode {:d}: {:d}x{:d}@{:d}Hz, {:d} bits-per-pixel ({})\n",
                             mc2::fmt::as_i32(j), mc2::fmt::as_i32(mode.w), mc2::fmt::as_i32(mode.h), mc2::fmt::as_i32(mode.refresh_rate), mc2::fmt::as_i32(bpp),
@@ -714,7 +714,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fullscreen_mode.format = SDL_PIXELFORMAT_INDEX8;
             break;
         case 15:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB555;
+            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB1555;
             break;
         case 16:
             fullscreen_mode.format = SDL_PIXELFORMAT_RGB565;
@@ -723,7 +723,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fullscreen_mode.format = SDL_PIXELFORMAT_RGB24;
             break;
         default:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB888;
+            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB8888;
             break;
     }
     //fullscreen_mode.refresh_rate = state->refresh_rate;
@@ -734,7 +734,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // canvas box, mouse normalize, camera aspect) re-derives from
         // Environment.drawableWidth/Height each frame, so a live resize just
         // works once the SIZE_CHANGED handler refreshes those values.
-        Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_ALLOW_HIGHDPI;
+        Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
         {
             // ISSUE-49 residual: also honor the engine's windowed boot state
             // (windowed_hint = Environment.fullScreen == 0, set from
@@ -795,14 +795,14 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
 
         // NULL to use window width and height and display refresh rate
         // only need to set mode if wanted fullscreen
-        if (SDL_SetWindowDisplayMode(window, nullptr) < 0) {
+        if (SDL_SetWindowFullscreenMode(window, nullptr) < 0) {
             mc2::fmt::print_err("Can't set up display mode: {}\n", mc2::fmt::safe(SDL_GetError()));
             SDL_DestroyWindow(window);
             return nullptr;
         }
 
         // NOFOCUS-HARDEN-1: re-assert the origin immediately before the ONLY
-        // ShowWindow in the engine. SDL_SetWindowDisplayMode above can move a
+        // ShowWindow in the engine. SDL_SetWindowFullscreenMode above can move a
         // window; this closes the gap so the first mapped frame is already off
         // the visible desktop.
         apply_offscreen_position(window);
@@ -935,10 +935,10 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
 bool is_mode_supported(int width, int height, int bpp) {
 
     int displayIndex = 0;
-    //displayIndex = SDL_GetWindowDisplayIndex(win_h);
+    //displayIndex = SDL_GetDisplayForWindow(win_h);
 
     SDL_DisplayMode desired;
-	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_RGB888;
+	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
 	desired.w = width;
 	desired.h = height;
 	desired.refresh_rate = 0;
@@ -946,7 +946,7 @@ bool is_mode_supported(int width, int height, int bpp) {
 
     SDL_DisplayMode returned;
     
-    if(nullptr == SDL_GetClosestDisplayMode(displayIndex, &desired, &returned)) {
+    if(nullptr == SDL_GetClosestFullscreenDisplayMode(displayIndex, &desired, &returned)) {
         MC2_LOG(Render, Error, "resize_window: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -1083,13 +1083,13 @@ static void PrintPixelFormat(Uint32 format)
 	case SDL_PIXELFORMAT_RGB332:
 		mc2::fmt::print_err("RGB332");
 		break;
-	case SDL_PIXELFORMAT_RGB444:
+	case SDL_PIXELFORMAT_XRGB4444:
 		mc2::fmt::print_err("RGB444");
 		break;
-	case SDL_PIXELFORMAT_RGB555:
+	case SDL_PIXELFORMAT_XRGB1555:
 		mc2::fmt::print_err("RGB555");
 		break;
-	case SDL_PIXELFORMAT_BGR555:
+	case SDL_PIXELFORMAT_XBGR1555:
 		mc2::fmt::print_err("BGR555");
 		break;
 	case SDL_PIXELFORMAT_ARGB4444:
@@ -1116,10 +1116,10 @@ static void PrintPixelFormat(Uint32 format)
 	case SDL_PIXELFORMAT_BGR24:
 		mc2::fmt::print_err("BGR24");
 		break;
-	case SDL_PIXELFORMAT_RGB888:
+	case SDL_PIXELFORMAT_XRGB8888:
 		mc2::fmt::print_err("RGB888");
 		break;
-	case SDL_PIXELFORMAT_BGR888:
+	case SDL_PIXELFORMAT_XBGR8888:
 		mc2::fmt::print_err("BGR888");
 		break;
 	case SDL_PIXELFORMAT_ARGB8888:

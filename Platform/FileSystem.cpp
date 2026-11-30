@@ -11,7 +11,7 @@
 #include <memory>
 #include <stdlib.h> // getenv
 #include <string.h>
-#include <SDL2/SDL_loadso.h>
+#include <SDL3/SDL_loadso.h>
 
 // fstat
 #include <sys/types.h>

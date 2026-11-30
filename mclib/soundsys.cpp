@@ -27,9 +27,9 @@
 
 #include "platform_stdlib.h" // _splitpath
 
-#include <SDL2/SDL_mixer.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <cstdio>
-#include <SDL2/SDL_atomic.h>
+#include <SDL3/SDL_atomic.h>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -82,7 +82,7 @@ namespace {
         SDL_SpinLock          lock = 0;
         size_t                head = 0;   // producer index
         size_t                tail = 0;   // consumer index
-        SDL_atomic_t          consumedFrames;
+        SDL_AtomicInt          consumedFrames;
         int                   rate = 0;
         int                   channels = 0;
         std::atomic<bool>     active{false};
@@ -97,7 +97,7 @@ namespace {
         float* outF = reinterpret_cast<float*>(stream);
         const bool toFloat = g_va.floatOut;
         int outSamples = len / static_cast<int>(toFloat ? sizeof(float) : sizeof(int16_t));
-        SDL_AtomicLock(&g_va.lock);
+        SDL_LockSpinlock(&g_va.lock);
         int consumedSamples = 0;
         for (int i = 0; i < outSamples; ++i) {
             if (g_va.tail == g_va.head) {
@@ -112,8 +112,8 @@ namespace {
         int framesWritten = (g_va.channels > 0)
                              ? (consumedSamples / g_va.channels)
                              : consumedSamples;
-        SDL_AtomicAdd(&g_va.consumedFrames, framesWritten);
-        SDL_AtomicUnlock(&g_va.lock);
+        SDL_AddAtomicInt(&g_va.consumedFrames, framesWritten);
+        SDL_UnlockSpinlock(&g_va.lock);
     }
 } // namespace
 
@@ -1257,15 +1257,15 @@ bool SoundSystem::beginVideoPCMStream(int rate, int channels)
     if (g_va.active) return false;
     Uint16 mixFmt = 0; int mixRate = 0, mixCh = 0;
     if (Mix_QuerySpec(&mixRate, &mixFmt, &mixCh) == 0) return false;
-    if (mixFmt != AUDIO_S16SYS && mixFmt != AUDIO_F32SYS) return false;
-    g_va.floatOut = mixFmt == AUDIO_F32SYS;
+    if (mixFmt != SDL_AUDIO_S16 && mixFmt != SDL_AUDIO_F32) return false;
+    g_va.floatOut = mixFmt == SDL_AUDIO_F32;
     if (rate != mixRate || channels != mixCh) return false;
 
     g_va.rate = rate; g_va.channels = channels;
     g_va.cap  = (static_cast<size_t>(rate) * 2 + 1) * channels;  // 2 s ring buffer
     g_va.ring.assign(g_va.cap, 0);
     g_va.head = g_va.tail = 0;
-    SDL_AtomicSet(&g_va.consumedFrames, 0);
+    SDL_SetAtomicInt(&g_va.consumedFrames, 0);
     Mix_HookMusic(videoMixHook, nullptr);
     Mix_ResumeMusic();
     g_va.active = true;
@@ -1281,7 +1281,7 @@ bool SoundSystem::beginVideoPCMStream(int rate, int channels)
 void SoundSystem::pushVideoPCMSamples(const int16_t* samples, int frameCount)
 {
     if (!g_va.active || !samples || frameCount <= 0) return;
-    SDL_AtomicLock(&g_va.lock);
+    SDL_LockSpinlock(&g_va.lock);
     const size_t freeSamples = (g_va.tail + g_va.cap - g_va.head - 1) % g_va.cap;
     int interleaved = static_cast<int>(std::min<size_t>(frameCount, freeSamples / g_va.channels)) * g_va.channels;
     for (int i = 0; i < interleaved; ++i) {
@@ -1289,7 +1289,7 @@ void SoundSystem::pushVideoPCMSamples(const int16_t* samples, int frameCount)
         g_va.ring[g_va.head] = samples[i];
         g_va.head = next;
     }
-    SDL_AtomicUnlock(&g_va.lock);
+    SDL_UnlockSpinlock(&g_va.lock);
 }
 
 void SoundSystem::endVideoPCMStream()
@@ -1302,5 +1302,5 @@ void SoundSystem::endVideoPCMStream()
 
 int SoundSystem::videoPCMSamplesConsumed() const
 {
-    return SDL_AtomicGet((&g_va.consumedFrames));
+    return SDL_GetAtomicInt((&g_va.consumedFrames));
 }
