@@ -974,6 +974,8 @@ void main(void)
 #endif
         FragColor = vec4(moverVisibility(WorldPos,vec3(0.0,0.0,1.0)), dg, sunVis, 1.0); GBuffer1 = vec4(0.0); return;
     }
+    if (debugMode == 9) { FragColor = vec4(tintThick / 60.0, fract(fieldThick / 4.0), hasVisual ? 1.0 : 0.0, 1.0); GBuffer1 = vec4(0.0); return; }
+    if (debugMode == 10) { FragColor = vec4(col, 1.0); GBuffer1 = vec4(0.0); return; }
     // WATER-VISUAL-FIRST-SLICE sky tint (strength 0 default -> mix returns col; GL line 328).
     // Beyond the ripple fade distance a mover shadow is sub-pixel on water: skip the blocker search + PCF there.
     if (debugMode != 4 && waveLOD > 0.0) {
