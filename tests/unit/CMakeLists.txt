@@ -20,6 +20,9 @@
 # Tests of pure CPU logic outlive every renderer rewrite.
 
 cmake_minimum_required(VERSION 3.16)
+if(CMAKE_HOST_WIN32)
+    include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Mc2Vcpkg.cmake")
+endif()
 project(mc2_tests CXX)
 
 # Informational BV core and offline calibration adapter share the same function.
@@ -615,7 +618,7 @@ target_include_directories(mc2_tests PRIVATE
 )
 find_package(Threads REQUIRED)
 if(WIN32)
-    list(PREPEND CMAKE_PREFIX_PATH "${MC2_WORKTREE_ROOT}/3rdparty/sdl3" "${MC2_WORKTREE_ROOT}/3rdparty" "${MC2_WORKTREE_ROOT}/3rdparty/cmake")
+    list(PREPEND CMAKE_PREFIX_PATH "${MC2_WORKTREE_ROOT}/3rdparty" "${MC2_WORKTREE_ROOT}/3rdparty/cmake")
     list(PREPEND CMAKE_LIBRARY_PATH "${MC2_WORKTREE_ROOT}/3rdparty/lib/x64")
 endif()
 find_package(SDL3 CONFIG REQUIRED COMPONENTS SDL3)
