@@ -2834,6 +2834,7 @@
   },
   "mclib/inifile_internal.h": {},
   "mclib/inifile_read.cpp": {},
+  "mclib/ktx2_legacy.cpp": {},
   "mclib/lighting_legacy.h": {},
   "mclib/lighting_state.h": {},
   "mclib/lighting_tod_json.h": {},
@@ -3530,7 +3531,7 @@
    "LG20": 1
   }
  },
- "head": "c570ef79e",
+ "head": "91becbef5",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
