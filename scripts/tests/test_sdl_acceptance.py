@@ -1,10 +1,23 @@
 import importlib.util
+import json
 from pathlib import Path
 
 
 spec = importlib.util.spec_from_file_location("sdl_acceptance", Path(__file__).resolve().parents[2] / "tools/sdl_acceptance.py")
 acceptance = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(acceptance)
+
+
+def test_powershell_utf16_audio_log_is_observed(tmp_path, monkeypatch):
+    audio = tmp_path / "audio.log"
+    audio.write_text("AudioBackend PCM: test cases: 27 | 27 passed | 0 failed", encoding="utf-16")
+    inputs = tmp_path / "input.log"
+    inputs.write_text("", encoding="utf-8")
+    result = tmp_path / "result.json"
+    monkeypatch.setattr("sys.argv", ["sdl_acceptance", "check", "--input-log", str(inputs),
+                                   "--audio-log", str(audio), "--out", str(result)])
+    assert acceptance.main() == 1  # Unobserved input/video rows remain incomplete.
+    assert json.loads(result.read_text())["rows"]["sfx-music"] == "PASS"
 
 
 def test_missing_observations_never_pass():
