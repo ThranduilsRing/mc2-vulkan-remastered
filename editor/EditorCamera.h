@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "vk_scene_renderer.h"
 #include "Gates/preferences_legacy.h"
 #include "Gates/gate.h"
@@ -332,7 +333,7 @@ public:
 				const float lightDir4[4] = { lx, ly, lz, 0.0f };
 				const glm::vec3 vegEye = getCameraOrigin();
 				const float vegHalfMap = Terrain::worldUnitsMapSide * 0.5f;
-				GameAdapters::Vegetation::flush(lightDir4, (float)(GetTickCount64() % 3600000ull) * 0.001f,
+				GameAdapters::Vegetation::flush(lightDir4, (float)(mc2::time::ticks64() % 3600000ull) * 0.001f,
 					-vegEye.x - Terrain::mapTopLeft3d.x - vegHalfMap, vegEye.z - Terrain::mapTopLeft3d.y + vegHalfMap, vegEye.y);
 			}
 			EditorRenderTimer_Mark("vegetation");

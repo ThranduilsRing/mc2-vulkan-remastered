@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 // EditorData: terrain creation from PCV/TGA/generated recipes, height edits and the scaled colour map.
 // Declared in the class headers; shared names in EditorData_internal.h.
 #include "EditorData_internal.h"
@@ -26,7 +27,7 @@ class EditorLoadProgress {
 	HWND label = nullptr, bar = nullptr;
 	bool enabled = frame && IsWindowEnabled(frame);
 	bool pumping = false;
-	ULONGLONG last = GetTickCount64(), maxGap = 0;
+	ULONGLONG last = mc2::time::ticks64(), maxGap = 0;
 	unsigned beats = 0;
 public:
 	EditorLoadProgress() {
@@ -42,7 +43,7 @@ public:
 		stage("Loading terrain", 5);
 	}
 	void pump() {
-		const auto now = GetTickCount64();
+		const auto now = mc2::time::ticks64();
 		if (pumping || now - last < 50) return;
 		maxGap = std::max(maxGap, now - last);
 		last = now;
@@ -129,11 +130,11 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 	EditorFit::lastRejection.clear();
 	mc2::load::begin();
 	struct LoadReport {
-		ULONGLONG start = GetTickCount64();
+		ULONGLONG start = mc2::time::ticks64();
 		~LoadReport() {
 			const auto results = mc2::load::report();
 			if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) if (FILE* log = fopen("editor-startup.log", "a")) {
-				fprintf(log, "[LOAD_SCOPES v1] host=editor total_ms=%llu%s\n", GetTickCount64() - start, results.scopes.c_str());
+				fprintf(log, "[LOAD_SCOPES v1] host=editor total_ms=%llu%s\n", mc2::time::ticks64() - start, results.scopes.c_str());
 				fclose(log);
 			}
 		}
