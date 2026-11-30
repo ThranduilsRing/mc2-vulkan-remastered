@@ -214,7 +214,6 @@ struct ModCampaigns {
     std::string id, name, kind, problem;
     std::map<std::string, CampaignInfo> campaigns;
     std::vector<std::string> missions;   // playable mission FIT stems ([MissionSettings]) of a pack with no campaign FIT
-    std::string tag, group, author;
 };
 // Reads mods/<id>/mod.json, data/campaign/*.fit and data/missions/*.fit. Plain folders only; FST archives are the importer's job.
 inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& modsRoot) {
@@ -261,35 +260,13 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             fitTitle = info.title;
         }
         mod.name = campaignTitle(text("name"), fitTitle, id);
-        const auto description = text("description");
-        mod.author = text("author");
-        const auto by = description.find("By:");
-        if (mod.author.empty() && by != std::string::npos) mod.author = description.substr(by + 3);
-        const auto first = mod.author.find_first_not_of(" \t");
-        mod.author = first == std::string::npos ? "Unknown (credits not supplied)" : mod.author.substr(first);
-        mod.group = text("campaign_group");
-        const auto deps = json.is_object() ? json.value("dependencies", nlohmann::json::array()) : nlohmann::json::array();
-        // Older Magic imports share the Omnitech base, but retain the original stock campaign/tutorial layout.
-        const bool magic = !id.starts_with("MC2X-") && std::find(deps.begin(), deps.end(), "mco-compat") != deps.end() && mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign");
-        if (mod.group.empty() && !magic && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
-        if (mod.group.empty() && !magic && (id.starts_with("MCO-") || std::find(deps.begin(), deps.end(), "mco-compat") != deps.end())) mod.group = "MechCommander Omnitech";
-        mod.tag = text("tag");
-        if (mod.tag.empty()) mod.tag = magic ? "Magic" : (id.find('-') == std::string::npos ? id : mod.name);
-        const auto dash = description.find(" - ");
-        if (text("tag").empty() && dash != std::string::npos && by != std::string::npos) mod.tag = description.substr(0, dash);
-        if (dash != std::string::npos && by != std::string::npos) {
-            mod.name = description.substr(dash + 3, by - dash - 3);
-            const auto end = mod.name.find(" campaign");
-            if (end != std::string::npos) mod.name.resize(end);
-            std::replace(mod.tag.begin(), mod.tag.end(), ' ', '-');
-        }
         mod.kind = packKind(text("type"), id, !mod.campaigns.empty(), !mod.missions.empty());
         result.push_back(std::move(mod));
     }
     return result;
 }
 struct MenuCampaign {
-    std::string key, text, group, author;
+    std::string key, text;
 };
 // Campaigns of installed mods other than the one that is mounted. Mods with a manifest problem or in `hidden` (import sources) are left out.
 inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaigns>& mods, std::string_view activeMod,
@@ -299,20 +276,9 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
         for (const auto& mod : mods) if (mod.id == id && !mod.problem.empty()) return true;
         return hidden && hidden(id);
     };
-    for (const auto& mod : mods) {
-        if (mod.kind != "campaign" || mod.id == activeMod || unusable(mod.id)) continue;
-        for (const auto& [fit, info] : mod.campaigns) {
-            if (fit == "tutorial" && mod.group.empty()) continue;
-            std::string title = info.title.empty() ? mod.name : info.title;
-            if (mod.group.empty()) {
-                if (fit == "campaign" && mod.campaigns.size() > (mod.campaigns.contains("tutorial") ? 2u : 1u)) continue;
-                title = mod.name;
-            }
-            const auto suffix = title.find(" (MC2X");
-            if (suffix != std::string::npos) title.resize(suffix);
-            if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
-            result.push_back({campaignKey(mod.id, fit), mod.group.empty() ? "[" + mod.tag + "] " + title : title, mod.group, mod.author});
-        }
+    for (const auto& choice : campaignChoices(mods, {}, unusable)) {
+        if (choice.pack.empty() || choice.pack == activeMod) continue;
+        result.push_back({campaignKey(choice.pack, choice.fit), choice.title + " [" + choice.pack + "]"});
     }
     return result;
 }
