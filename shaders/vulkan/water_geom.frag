@@ -881,6 +881,7 @@ void main(void)
     float foam = 1.0 - smoothstep(2.0, 6.0 + foamAA, abs(shoreDistance - washReach));
     float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * 0.10;
     float foamMix = 0.0;
+    vec3  dbgStage = vec3(0.0);
     vec3  swashFoamCol = vec3(0.72, 0.80, 0.78);
     if (shorelineLook > 0) {
         foamMix = 0.0;
@@ -944,6 +945,9 @@ void main(void)
                 brkCol = mix(vec3(0.59, 0.71, 0.67), vec3(0.99, 0.98, 0.88), 0.20 + 0.74 * bubbles);
             }
             if (debugMode == 19) { sw = 0.0; brk = 0.0; }
+            if (debugMode == 21) brk = 0.0;
+            if (debugMode == 22) sw = 0.0;
+            dbgStage = vec3(sw, brk, lip) * coastWeight;
             float foamAll = max(sw, brk);
             foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight;
             swashFoamCol = mix(swashCol, brkCol, brk / max(foamAll, 1e-4));
@@ -1091,6 +1095,7 @@ void main(void)
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875); return;
     }
     if (debugMode == 16) { FragColor = vec4(riverAmt, clamp(foamMix, 0.0, 1.0), clamp(4.0 * dot(causticAdd, vec3(0.333)), 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }
+    if (debugMode == 23) { FragColor = vec4(clamp(dbgStage, 0.0, 1.0), 1.0); GBuffer1 = vec4(0.0); return; }   // R swash sheet, G shore break, B lip
     if (shorelineLook == 1) {
         // Coastal look: col is premultiplied radiance (in-scatter + reflection + glints) over the absorbed scene; only
         // the reflected share hides it. Foam covers both; fog scales the added light by its own coverage.
