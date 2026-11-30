@@ -119,3 +119,11 @@ def test_pack_cache_reuses_unchanged_stock_and_loose_packs(tmp_path, capsys):
     pa.build(inst, tmp_path / "o3", 1, None, cache)
     third = capsys.readouterr().out
     assert "loose packs reused" not in third and "stock.mc2pak reused" in third
+
+
+def test_only_vfs_readable_content_is_packed():
+    """Native-path readers (beauty sidecars, mod content, tuning json) cannot see pack members, so they stay loose."""
+    assert pa.packable("data/tgl/128/T.tga") and pa.packable("data/tgl/m.glb") and pa.packable("data/textures/a.ktx2")
+    assert not pa.packable("data/missions/mc2_01.beauty/shoreline_mask.png")
+    assert not pa.packable("data/missions/mc2_01.beauty/visual_height_4x.r32")
+    assert not pa.packable("data/visual_tuning.json") and not pa.packable("mods/k/data/x.tga")

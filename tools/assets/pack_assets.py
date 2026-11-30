@@ -380,24 +380,24 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
 
 SCRATCH_MARKS = ('/_aoktxtmp/', '/_tga_slim_backup/')   # cook scratch and the residency-slim backup of stock TGAs (never loaded): never shipped
 
+PACK_IMAGES = {'.tga', '.png', '.jpg', '.jpeg', '.ktx2'}
+
+def packable(rel):
+    """Only what the engine reads through File/VFS goes into a pack: textures and the tgl glb meshes under data/. Everything else
+    stays loose because native-path readers (mission beauty sidecars .r32/.png, mod manifests and mod content, json/fit/csv tuning,
+    string and UI catalogs) cannot see a pack member: packing them silently dropped them (A/B of 11-29, [VISUAL_*] NOT FOUND)."""
+    low = rel.lower()
+    if not low.startswith('data/') or low.startswith('data/missions/'):
+        return False
+    ext = os.path.splitext(low)[1]
+    return ext in PACK_IMAGES or (ext in ('.glb', '.gltf') and '/tgl/' in low)
+
 def pack_units(root):
     """(unit name, pack path relative to the install) -> [(rel path, key within pack)]"""
     root = Path(root)
     units = {}
     for p, rel in walk(root):
-        low = rel.lower()
-        ext = p.suffix.lower()
-        if ext in ('.bik', '.mp4', '.mkv', '.webm'):
-            continue   # FFmpeg opens movies by native path (code/mc2video.cpp): they stay loose
-        if low.startswith('mods/'):
-            parts = rel.split('/')
-            if len(parts) < 3:
-                continue
-            mod, inner = parts[1], '/'.join(parts[2:])
-            if not inner.lower().startswith('data/'):
-                continue   # mod payload outside data/ (content/, docs, manifests) is not engine-loaded content
-            units.setdefault((mod, f'mods/{mod}/mod.mc2pak'), []).append((rel, inner))
-        elif low.startswith('data/'):
+        if packable(rel):
             units.setdefault(('data', 'paks/loose.mc2pak'), []).append((rel, rel))
     return units
 
@@ -744,12 +744,8 @@ def gate(root, strict=False):
     for p, rel in walk(root):
         low = rel.lower()
         ext = p.suffix.lower()
-        if not low.startswith(('data/', 'mods/')):
-            continue
-        if low.startswith('mods/'):
-            parts = rel.split('/', 2)
-            if len(parts) < 3 or not parts[2].lower().startswith('data/'):
-                continue   # mod manifests and non-data payload
+        if not packable(rel):
+            continue   # stays loose by design: native-path readers (see packable)
         offenders.append((rel, 'packet-archive-loose' if ext == PACKET_ARCHIVE else 'loose-movie' if ext in ('.bik', '.mp4', '.mkv', '.webm') else 'loose'))
     for pk in sorted(root.glob('mods/*/mod.mc2pak')) + sorted(root.glob('paks/*.mc2pak')):
         rp = pk.relative_to(root).as_posix()
