@@ -1055,6 +1055,7 @@ def main(argv=None) -> int:
         return 3  # incomplete evidence is neither PASS nor a divergence; the gate row still fails on a nonzero rc
     if ok and base:
         if (os.environ.get("MC2_GATE_NIGHTLY") == "1" and _seed(la) == _seed(lb)
+                and not check_baseline_both(a, b, base, _seed(la), _seed(lb), data_fingerprint(args.install))[0]
                 and not data_fingerprint(args.install)["problems"]):
             # Only a complete, self-identical a/b pair may refresh the pin.
             frames = needed
