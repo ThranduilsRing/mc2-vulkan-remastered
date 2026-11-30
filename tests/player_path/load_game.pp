@@ -5,7 +5,7 @@
 #! expect \[FIRST60 v1\]
 #! expect \[SAVELOAD\] op=save file=\S*savegame
 #! expect \[SAVELOAD\] op=load_slotMission file=\S*savegame
-#! needs mods/mw5_mechs
+#! expect \[LOGISTICS_START v1\] campaign=\S+ mission=mc2_01 cbills=80000 owned=0 logistics=0
 #! forbid smoke mode active
 await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
@@ -23,34 +23,7 @@ key Return
 await (?i)\[VIDEO\] init: opened \S*cinema1 120
 wait 300
 key SPACE
-# Mission 1 opens logistics with the packs installed: the same walk as new_campaign.pp.
-wait 400
-click 722 565
-wait 300
-click 722 565
-wait 300
-click 665 479
-wait 150
-key F8
-wait 60
-key F8
-wait 60
-click 730 565
-wait 150
-click 662 111
-wait 40
-click 433 78
-wait 60
-click 722 565
-wait 200
-click 198 141
-wait 40
-click 596 259
-wait 40
-click 449 88
-wait 40
-click 722 565
-await \[FIRST60 v1\] 150
+await \[FIRST60 v1\] 120
 await \[VIDEO v1\] event=play_requested name=V1A 120
 wait 700
 key ESCAPE
