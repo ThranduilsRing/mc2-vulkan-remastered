@@ -55,12 +55,6 @@ void promote(Request*& front, Request*& end, Request* rec) {
     front = rec;
 }
 
-// A repeated "move to" order is already being served while a path request is queued or a path has steps.
-// A failed calc (closed door, no path) leaves neither: the order must be re-requested or the unit never moves.
-inline bool moveOrderServed(bool requestPending, long steps0, long steps1) {
-    return requestPending || steps0 > 0 || steps1 > 0;
-}
-
 // The global search opens an off-map start area and closes it again when it is done; the first step's door belongs
 // to that area, so there it is closed by the search itself and only a later step's closed door blocks the move.
 inline bool doorClosedForStep(long step, bool doorOpen, bool startAreaOffMap) {
