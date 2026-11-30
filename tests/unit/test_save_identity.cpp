@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "abl_value_archive.h"
 #include "save_identity.h"
+#include "campaign_mods.h"
 
 namespace {
 const std::string kMissionA = "st MissionName = \"data\\missions\\mc2_01\"\r\nst ScenarioScript = \"a\"\r\n";
@@ -21,6 +22,25 @@ TEST_CASE("quickload identity: a save from another mission or mod is refused bef
         "st ActiveMod = \"mod\"\nst ModDeps = \"base,extra\"\n", "MOD", "BASE,EXTRA"));
     // an older save without the keys, or an unreadable packet, is not refused on identity alone.
     CHECK(savedIdentityMatches("", "mc2_10", "", "somemod", "-"));
+}
+
+TEST_CASE("quickload identity: pack-mounted stock campaign round-trips effective dependencies") {
+    using namespace mc2::save;
+    mc2::mods::Addon base;
+    base.id = "compat-core";
+    base.base = true;
+    mc2::mods::Addon weapons;
+    weapons.id = "magic-ballistic-weapons";
+    const std::vector<mc2::mods::Addon> addons{base, weapons};
+    const std::string mounted = "compat-core,magic-ballistic-weapons,mw5_mechs";
+    const auto savedDeps = mc2::mods::dependencies(mounted, "compat-core,magic-ballistic-weapons", addons);
+    REQUIRE(savedDeps == "magic-ballistic-weapons,compat-core,mw5_mechs");
+    const std::string campaign = "st ActiveMod = \"-\"\nst ModDeps = \"" + savedDeps + "\"\n";
+    CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", campaign, "-", mounted));
+    const auto runningDeps = mc2::mods::dependencies(mounted, "compat-core,magic-ballistic-weapons", addons);
+    CHECK(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", campaign, "-", runningDeps));
+    CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_10", campaign, "-", runningDeps));
+    CHECK_FALSE(savedIdentityMatches(kMissionA, "data\\missions\\mc2_01", campaign, "other-mod", runningDeps));
 }
 
 TEST_CASE("ABL value reader: record sizes are validated against the remaining stream") {
