@@ -684,6 +684,11 @@ def test_stage_published_fails_when_the_cook_leaves_sidecars_missing(monkeypatch
     inst.mkdir()
     (pub / "mc2.exe").write_bytes(b"x")
     monkeypatch.setattr(deploy_payload, "ensure_engine_normal_cooks", lambda target: None)  # the cook only WARNs on failure
+    tex = inst / "data" / "textures"
+    tex.mkdir(parents=True)
+    (tex / "engine_normals.cookver").write_text("3\n")
+    gate.stage_published(inst, pub)          # packed install: no loose TGAs, the pack carries the sidecars
+    (tex / "mat0_normal.tga").write_bytes(b"t")
     with pytest.raises(RuntimeError, match="mat0_normal.ktx2"):
         gate.stage_published(inst, pub)
 
