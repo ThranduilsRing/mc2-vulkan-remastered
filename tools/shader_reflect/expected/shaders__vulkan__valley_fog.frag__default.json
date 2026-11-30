@@ -1042,6 +1042,13 @@
           "name": "nightState",
           "offset": 384,
           "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "debugView",
+          "offset": 400,
+          "type": "vec4"
         }
       ],
       "name": "EnvironmentUBO"

@@ -61,7 +61,7 @@
           "matrix_stride": null,
           "name": "poolLights",
           "offset": 0,
-          "type": "_6181"
+          "type": "_6242"
         }
       ],
       "name": "TerrainLightPoolVK"
@@ -100,7 +100,7 @@
           "matrix_stride": null,
           "name": "stamps",
           "offset": 0,
-          "type": "_5284"
+          "type": "_5345"
         },
         {
           "array_stride": 4,
@@ -1175,6 +1175,13 @@
           "matrix_stride": null,
           "name": "nightState",
           "offset": 384,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "debugView",
+          "offset": 400,
           "type": "vec4"
         }
       ],

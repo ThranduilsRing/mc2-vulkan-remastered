@@ -2934,13 +2934,13 @@
    "delete_array": 0,
    "files": {
     "editor/EditorObjectMgr.cpp": {
-     "new": 1
+     "new": 2
     },
     "editor/EditorObjects.h": {
      "new": 1
     }
    },
-   "new": 2,
+   "new": 3,
    "new_array": 0,
    "owners": []
   },

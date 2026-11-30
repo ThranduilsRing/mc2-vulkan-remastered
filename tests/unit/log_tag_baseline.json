@@ -5971,6 +5971,19 @@
    "count": 1
   },
   {
+   "tag": "LOGISTICS_START",
+   "ver": 1,
+   "stream": "log",
+   "keys": [
+    "campaign",
+    "mission",
+    "cbills",
+    "owned",
+    "logistics"
+   ],
+   "count": 1
+  },
+  {
    "tag": "M2D_PZ_PARITY",
    "ver": 1,
    "stream": "stderr",
@@ -6696,6 +6709,50 @@
     "hidden",
     "x",
     "y"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_PICK",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "name",
+    "mod",
+    "open",
+    "save",
+    "shipped"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_REVERT",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "name"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_SAVE",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "path",
+    "winner"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_SCAN",
+   "ver": 1,
+   "stream": "stdout",
+   "keys": [
+    "groups",
+    "missions",
+    "mods",
+    "ms"
    ],
    "count": 1
   },
