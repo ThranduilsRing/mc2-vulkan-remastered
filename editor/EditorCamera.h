@@ -1,5 +1,3 @@
-#include "GuiRuntime.h"
-#include "steady_ticks.h"
 #include "vk_scene_renderer.h"
 #include "Gates/preferences_legacy.h"
 #include "Gates/gate.h"
@@ -151,7 +149,7 @@ public:
 				s_ecrFrame, active ? 1 : 0, (long)turn, drawOldWay ? 1 : 0);
 
 
-		GuiRuntime::EditorSceneViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
+		gos_GetViewport(&viewMulX, &viewMulY, &viewAddX, &viewAddY);
 		//--------------------------------------------------------
 		// S2.13-surgical: screenResolution + calculateProjectionConstants
 		// formerly set here. Hoisted to EditorInterface::update() BEFORE
@@ -334,7 +332,7 @@ public:
 				const float lightDir4[4] = { lx, ly, lz, 0.0f };
 				const glm::vec3 vegEye = getCameraOrigin();
 				const float vegHalfMap = Terrain::worldUnitsMapSide * 0.5f;
-				GameAdapters::Vegetation::flush(lightDir4, (float)(mc2::time::ticks64() % 3600000ull) * 0.001f,
+				GameAdapters::Vegetation::flush(lightDir4, (float)(GetTickCount64() % 3600000ull) * 0.001f,
 					-vegEye.x - Terrain::mapTopLeft3d.x - vegHalfMap, vegEye.z - Terrain::mapTopLeft3d.y + vegHalfMap, vegEye.y);
 			}
 			EditorRenderTimer_Mark("vegetation");
@@ -449,8 +447,6 @@ public:
 			sceneRes.x = (float)Environment.drawableWidth;
 			sceneRes.y = (float)Environment.drawableHeight;
 			sceneRes.z = 0.0f;
-			float sceneX=0, sceneY=0;
-			GuiRuntime::EditorSceneViewport(&sceneRes.x, &sceneRes.y, &sceneX, &sceneY);
 			changeResolution(sceneRes);
 
 			// The object-space projection (Camera::project* -> findObjectByMouse highlight
@@ -459,9 +455,9 @@ public:
 			// Re-point it at the SCENE width too -- otherwise objects project into full-window
 			// space while the map renders + mouse live in the centralW space, so the highlight
 			// and placement diverge from the cursor toward the right. (No-op undocked.)
-			tglView.SetViewport(sceneRes.x, sceneRes.y, sceneX, sceneY);
+			tglView.SetViewport(sceneRes.x, sceneRes.y, 0.0f, 0.0f);
 			if (userInput)
-				userInput->setViewport(sceneRes.x, sceneRes.y, sceneX, sceneY);
+				userInput->setViewport(sceneRes.x, sceneRes.y, 0.0f, 0.0f);
 
 			static int s_resDiag = 0;
 			if ((++s_resDiag % 600) == 1) {

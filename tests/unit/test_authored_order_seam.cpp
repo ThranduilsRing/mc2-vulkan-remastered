@@ -1,4 +1,3 @@
-#include "../../GameOS/include/steady_ticks.h"
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include "mission.h"
@@ -180,7 +179,7 @@ TEST_CASE("ContentCook/cache publication failure is reported as failure") {
     namespace fs = std::filesystem;
     const auto previous = fs::current_path();
     const auto sandbox = fs::temp_directory_path() / ("mc2-cook-write-failure-" +
-        std::to_string(GetCurrentProcessId()) + "-" + std::to_string(mc2::time::ticks64()));
+        std::to_string(GetCurrentProcessId()) + "-" + std::to_string(GetTickCount64()));
     fs::create_directories(sandbox);
     struct Restore {
         fs::path previous, sandbox;

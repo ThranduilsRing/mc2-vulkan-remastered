@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 //-------------------------------------------------------------------------------------------------
 // EditorPlaytest.cpp -- see EditorPlaytest.h for the contract + the shadow-save compromise.
 //
@@ -426,7 +425,7 @@ void BridgeParseLine(const std::string& line)
 	if (line.find(" begin]") != std::string::npos)
 	{
 		s_liveMovers      = s_burstMovers;
-		s_liveMoversStamp = mc2::time::ticks32();
+		s_liveMoversStamp = GetTickCount();
 		s_burstMovers.clear();
 		return;
 	}

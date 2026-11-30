@@ -1,4 +1,3 @@
-#include "../../GuiRuntime/GuiRuntime.h"
 // gosPostProcess core: the draw-buffer policy, the singleton and its exposure/sky setters, construction, init,
 // the fullscreen quad, beginScene and endScene. The other passes live in gos_postprocess_{gates,diag,fbo,effects,region,
 // skybox,shadow,executor}.cpp; the names they share are declared in gos_postprocess_internal.h.
@@ -378,11 +377,6 @@ void gosPostProcess::endScene()
     // The composite rect is bottom-left origin (the symmetric 4:3 box never showed it); sceneRect is top-left like the HUD.
     if (tune_mode::active() && tune_mode::sceneRect(outputWidth_,outputHeight_,tune_mode::viewFrac(),x,y,w,h))
         y = outputHeight_ - (y + h);
-    int editorX=0, editorY=0, editorW=0, editorH=0;
-    if (GuiRuntime::EditorSceneRect(editorX,editorY,editorW,editorH)) {
-        x=editorX; w=editorW; h=editorH;
-        y=editorY; // Vulkan viewport and ImGui dock coordinates are top-left based.
-    }
     int mode=gos_GetSelectedViewMode();
     if (mode==1 && !sceneObjectIdReady()) mode=0;
 #ifdef MC2_VULKAN

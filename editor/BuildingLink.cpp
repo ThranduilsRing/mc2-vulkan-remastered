@@ -6,7 +6,6 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
 
-#include "GuiRuntime.h"
 #include "stdafx.h"
 #include "mclib.h"
 #include "BuildingLink.h"
@@ -25,7 +24,7 @@ static bool projectPtGL_link( Camera* eye, const glm::vec3& wp, float& sx, float
 	ModernClipResult r = eye->projectModernClipGL( wp );
 	if ( r.clip.w <= 1e-4f ) return false;
 	float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-	GuiRuntime::EditorSceneViewport( &vmx, &vmy, &vax, &vay );
+	gos_GetViewport( &vmx, &vmy, &vax, &vay );
 	const float ndcX = r.clip.x / r.clip.w;
 	const float ndcY = r.clip.y / r.clip.w;
 	sx = vax + ( ndcX * 0.5f + 0.5f ) * vmx;

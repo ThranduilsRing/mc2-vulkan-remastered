@@ -502,7 +502,7 @@ void ObjectivesSummaryPanel::Draw()
     // so the 3-pane layout stays readable at HiDPI font sizes.
     const float k = ImGui::GetIO().FontGlobalScale > 0.f ? ImGui::GetIO().FontGlobalScale : 1.f;
     ImGui::SetNextWindowSize(ImVec2(820.f * k, 520.f * k), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Objectives Overview", &s_open))
+    if (!ImGui::Begin("Objectives Overview", &s_open, ImGuiWindowFlags_NoDocking))
     {
         ImGui::End();
         return;
