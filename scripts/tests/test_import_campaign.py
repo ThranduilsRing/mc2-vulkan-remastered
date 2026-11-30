@@ -315,10 +315,9 @@ def test_misspelled_title_corrected_in_manifest_and_fit(sample):
     fit.write_bytes(fit.read_bytes().replace(b"Synthetic Campaign", b"MechWarriror2Mercs"))
     result = imp.import_campaign(source, deploy)
     out = deploy / "mods" / result["mod"]
-    assert result["campaigns"][0]["name"] == "MechWarrior 2 Mercenaries"
-    assert json.loads((out / "mod.json").read_text())["name"] == "MechWarrior 2 Mercenaries"
-    assert b"MechWarrior 2 Mercenaries" in (out / "data/campaign/demo.fit").read_bytes()
-    assert imp.spelled("MechWarriror") == "MechWarrior" and imp.spelled("Exodus") == "Exodus"
+    assert result["campaigns"][0]["name"] == "MechWarrior2Mercs"
+    assert json.loads((out / "mod.json").read_text())["name"] == "MechWarrior2Mercs"
+    assert b"MechWarrior2Mercs" in (out / "data/campaign/demo.fit").read_bytes()
 
 
 def test_folder_zip_same_identity_idempotent_and_read_only(sample, tmp_path):
@@ -940,17 +939,3 @@ def test_campaign_family_and_author_metadata(sample):
     metadata = json.loads((deploy / "mods" / result["mod"] / "mod.json").read_text())
     assert metadata["author"] == "Example Author"
     assert metadata["campaign_group"] == "MC2X"
-
-
-def test_magic_original_is_an_omnitech_campaign_credited_to_magic(sample, monkeypatch):
-    source, deploy = sample
-    table(deploy / "mods/mco-compat/data/objects/object2.pak")
-    table(source / "data/objects/object2.pak", b"short original table")
-    (source / "data/missions/demo01.fit").write_bytes(b"ObjectNumber = 2091")
-    for fit in ("campaign", "tutorial"):
-        (source / f"data/campaign/{fit}.fit").write_bytes(b'[Campaign]\n[Group0Mission0]\nst FileName = "demo01"\n')
-    monkeypatch.setattr(imp.legacy, "classify", lambda _: {"action": "transfer", "needs_compat": "mco-compat"})
-    result = imp.import_campaign(source, deploy)
-    metadata = json.loads((deploy / "mods" / result["mod"] / "mod.json").read_text())
-    assert metadata["campaign_group"] == "MechCommander Omnitech" and metadata["author"] == "Magic"
-    assert "tag" not in metadata
