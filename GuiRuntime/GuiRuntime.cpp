@@ -509,6 +509,7 @@ void GuiRuntime::NewFrame() {
         bool F_cur = (::GetAsyncKeyState('F') & 0x8000) != 0;
         bool G_cur = (::GetAsyncKeyState('G') & 0x8000) != 0;
         if (F_cur != s_F) { io.AddKeyEvent(ImGuiKey_F, F_cur); s_F = F_cur; }
+        io.AddKeyEvent(ImGuiKey_GraveAccent, (::GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0);
         if (G_cur != s_G) { io.AddKeyEvent(ImGuiKey_G, G_cur); s_G = G_cur; }
     }
 #endif

@@ -1,4 +1,4 @@
-#include "GuiRuntime.h"
+#include "../../GuiRuntime/GuiRuntime.h"
 // gosPostProcess core: the draw-buffer policy, the singleton and its exposure/sky setters, construction, init,
 // the fullscreen quad, beginScene and endScene. The other passes live in gos_postprocess_{gates,diag,fbo,effects,region,
 // skybox,shadow,executor}.cpp; the names they share are declared in gos_postprocess_internal.h.
