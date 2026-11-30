@@ -669,7 +669,23 @@ BOOL EditorMFCApp::InitInstance()
 		EarlyTrace("editor: background launch (MC2_NO_ACTIVATE/MC2_WINDOW_OFFSCREEN) -- parked at -32000, no focus");
 	// Background launch: shown (not minimized: a minimized frame without a taskbar button parks on the
 	// desktop's bottom-left) without focus; MainFrame::OnWindowPosChanging keeps every position at -32000.
+	// The first ShowWindow takes the launcher's STARTUPINFO show state instead of ours (harness launches
+	// ask for SW_SHOWMINNOACTIVE), so the minimized position is parked off-screen too and a minimized
+	// first show is restored at once.
+	if (EditorBackgroundLaunch())
+	{
+		WINDOWPLACEMENT wp{sizeof(WINDOWPLACEMENT)};
+		pFrame->GetWindowPlacement(&wp);
+		const LONG w = wp.rcNormalPosition.right - wp.rcNormalPosition.left, h = wp.rcNormalPosition.bottom - wp.rcNormalPosition.top;
+		wp.flags = WPF_SETMINPOSITION;
+		wp.ptMinPosition = {-32000, -32000};
+		wp.rcNormalPosition = {-32000, -32000, -32000 + w, -32000 + h};
+		wp.showCmd = SW_HIDE;
+		pFrame->SetWindowPlacement(&wp);
+	}
 	pFrame->ShowWindow(EditorBackgroundLaunch() ? SW_SHOWNOACTIVATE : SW_MAXIMIZE);
+	if (EditorBackgroundLaunch() && pFrame->IsIconic())
+		pFrame->ShowWindow(SW_SHOWNOACTIVATE);
 	pFrame->UpdateWindow();
 	pFrame->DrawMenuBar();
 

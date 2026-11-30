@@ -11,8 +11,30 @@
 #include "ModPicker.h"
 #include "EditorRecent.h"
 #include "LauncherMissions.h"
+#include "vfs.h"
+#include "file.h"
 #include <filesystem>
 #include <string>
+
+// data/missions/ as the game resolves it: mods, loose files and the packed stock archive.
+static std::vector<std::string> MissionFolderFiles()
+{
+	std::vector<std::string> files;
+	for (const auto& entry : mc2::vfs::enumerate("data/missions/"))
+		files.push_back(entry.key.substr(entry.key.rfind('/') + 1));
+	return files;
+}
+
+static std::optional<std::string> ReadMissionFile(const std::string& leaf)
+{
+	File file;
+	if (file.open(("data/missions/" + leaf).c_str()) != NO_ERR) return std::nullopt;
+	std::string bytes(file.fileSize(), '\0');
+	const long read = bytes.empty() ? 0 : file.read(reinterpret_cast<MemoryPtr>(bytes.data()), static_cast<long>(bytes.size()));
+	file.close();
+	if (read != static_cast<long>(bytes.size())) return std::nullopt;
+	return bytes;
+}
 
 std::string EditorInstallPath(const char* relative)
 {
@@ -82,11 +104,11 @@ BOOL NewSingleMission::OnInitDialog()
 	}
 	CComboBox* stock = (CComboBox*)GetDlgItem(IDC_MI_STOCK_COMBO);
 	stock->ResetContent();
-	for (const auto& name : editor::launcher::campaignMissions(EditorInstallPath("data/missions")))
+	for (const auto& name : editor::launcher::campaignMissions(MissionFolderFiles()))
 		stock->AddString(name.c_str());
 	stock->SetCurSel(0);
 	if (!stock->GetCount())
-		SetDlgItemText(IDC_MI_STOCK_HINT, "No loose stock missions. Add mc2_01.pak + mc2_01.fit to data/missions.");
+		SetDlgItemText(IDC_MI_STOCK_HINT, "No campaign missions found in data/missions or paks/stock.mc2pak.");
 
 	// Populate the Mod combo: "None (stock)" + every folder under mods/. Pick the
 	// mod BEFORE loading a mission so its data/* shadows base data/* (mod missions'
@@ -187,18 +209,19 @@ void NewSingleMission::OnStockMission()
 	CComboBox* stock = (CComboBox*)GetDlgItem(IDC_MI_STOCK_COMBO);
 	if (stock->GetCurSel() < 0)
 	{
-		AfxMessageBox("No loose campaign missions in this install. Put matching mc2_01.pak and mc2_01.fit (optionally mc2_01.abl) in data/missions. Packed mission.fst is not used by this entry point.");
+		AfxMessageBox("No campaign missions found in data/missions or paks/stock.mc2pak.");
 		return;
 	}
 	stock->GetLBText(stock->GetCurSel(), selected);
+	ModPicker::Activate("");   // stock: no mod may shadow the copied files
 	std::error_code error;
-	const auto copy = editor::launcher::copyCampaign(EditorInstallPath(""), (const char*)selected, error);
+	const auto copy = editor::launcher::copyCampaign(EditorInstallPath(""), (const char*)selected,
+		MissionFolderFiles(), ReadMissionFile, error);
 	if (error || copy.empty())
 	{
-		AfxMessageBox("Could not create an editable mission copy. Check the loose mission files and user-missions folder permissions.");
+		AfxMessageBox("Could not create an editable mission copy. Check the user-missions folder permissions.");
 		return;
 	}
-	ModPicker::Activate("");
 	g_editorPreselectMission = copy.string();
 	EndDialog(ID_LOAD_MISSION);
 }
