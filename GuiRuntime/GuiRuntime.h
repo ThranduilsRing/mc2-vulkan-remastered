@@ -150,6 +150,7 @@ namespace GuiRuntime {
     // (MC2_EDITOR_AUTODOCK != 0). Panel windows must then SKIP SetNextWindowPos before
     // Begin -- an explicit next-window-pos pulls the window out of the dock and floats it.
     bool AutoDockActive();
+    void DrawEditorStyle();
     bool EditorPanelsVisible();
     void SetEditorPanelsVisible(bool visible);
     bool EditorSceneRect(int& x, int& y, int& w, int& h);
