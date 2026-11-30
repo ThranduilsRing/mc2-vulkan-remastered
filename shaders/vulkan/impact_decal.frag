@@ -46,9 +46,6 @@ void main() {
     // Box lengths differ: march in world distance, expressed in local coordinates.
     localRay *= length(D.v[1].xyz);
     vec4 burst = kind > 0. ? impactVolume(l, localRay, age, kind) : vec4(0);
-    if (pc.mode == 1u && burst.a + dot(burst.rgb, vec3(1)) > .0001) {
-        oColor = vec4(burst.rgb, 0); return;
-    }
 
     // Geometric normal from the depth neighbours (the side with the smaller step avoids silhouettes).
     vec3 px1 = surfaceAt(ip + ivec2(1, 0));
@@ -88,13 +85,14 @@ void main() {
     float cov = S.a * D.v[0].w * smoothstep(0.05, 0.35, facing) * (1.0 - smoothstep(0.65, 1.0, abs(l.z)));
     if (!inside || (affect & classBit) == 0u || depth <= 0.0001 || cov < 0.004) {
         if (pc.mode == 0u && burst.a > .0001) { oColor = vec4(vec3(exp(-burst.a)), 1); return; }
+        if (pc.mode == 1u && dot(burst.rgb, vec3(1)) > .0001) { oColor = vec4(burst.rgb, 0); return; }
         discard;
     }
 
     if (pc.mode == 1u) {
         float heat = D.v[1].w;
         vec3 glowCol = mix(vec3(1.0, 0.12, 0.02), D.v[7].rgb, heat);   // full-heat colour -> dull red as it cools
-        oColor = vec4(glowCol * (D.v[7].w * pow(heat, 1.3) * S.g * cov), 0.0);
+        oColor = vec4(burst.rgb + glowCol * (D.v[7].w * pow(heat, 1.3) * S.g * cov), 0.0);
         return;
     }
 
