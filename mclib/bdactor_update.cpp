@@ -61,9 +61,6 @@ void BldgAppearance::updateFrameEffects()
 	// or update() in the same frame; neither may enqueue the effects twice.
 	if (frameEffectsFrame == g_mc2FrameCounter) return;
 	frameEffectsFrame = g_mc2FrameCounter;
-	if (mc2::gate::get<"MC2_DEBUG_STATE_DUMP">() && g_mc2FrameCounter == 100)
-		mc2::fmt::print_err("[PARITY_BUILDING_INPUT] name={} lamp={:08x} night={} out={} position={},{},{}\n",
-			appearType->name, appearType->terrainLightRGB, eye->nightFactor, forceLightsOut, position.x, position.y, position.z);
 	updateSearchlight();
    	if (appearType->terrainLightRGB != 0xffffffff && (eye->nightFactor > 0.0f) && !forceLightsOut)
    	{
