@@ -178,6 +178,20 @@
           "name": "f7",
           "offset": 160,
           "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "swash",
+          "offset": 176,
+          "type": "vec4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "foam",
+          "offset": 192,
+          "type": "vec4"
         }
       ],
       "name": "WaterFsParams"
