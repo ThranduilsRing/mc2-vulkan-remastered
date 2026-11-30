@@ -152,7 +152,10 @@ vec4 mc2WorldFog(vec3 worldPos, vec2 ndc) {
     // The map's side wall and underside must never show: geometry below the sea plane that the view ray reaches
     // without passing through the map's water is opaque, at any view angle.
     float seal = smoothstep(0.85, 1.0, innerRamp);
-    if (wNear.z > u_waterElevation && worldPos.z < u_waterElevation) {
+    // The water surface itself takes the same seal as the seabed it covers: sealing only below the plane drew the far
+    // water mesh's coarse LOD outline as darker polygons in the edge haze that changed with every camera move
+    // (owner paradise 11-29).
+    if (wNear.z > u_waterElevation && worldPos.z < u_waterElevation + 4.0) {
         float t = (wNear.z - u_waterElevation) / max(wNear.z - worldPos.z, 1e-3);
         vec2 crossXY = mix(wNear.xy, worldPos.xy, t);
         // Ramp in over the edge-fog band instead of a hard step: the seal's boundary is where the sea plane's edge
