@@ -15,7 +15,7 @@ INPUT_CASES = (
     "key-tie", "key-shift", "key-return", "key-escape", "focus-loss",
     "focus-regain", "mouse-absolute-relative", "mouse-last-motion",
     "mouse-wheel", "mouse-frame-reset", "mouse-focus-quarantine", "mouse-down", "mouse-held",
-    "mouse-capture", "mouse-capture-held", "mouse-capture-rearm", "mouse-up",
+    "mouse-drag-ownership", "mouse-capture", "mouse-capture-held", "mouse-capture-rearm", "mouse-up",
 )
 # These require separate observations beyond the state-polling probe. Keeping
 # them explicit prevents a green simulation or synthetic input from claiming

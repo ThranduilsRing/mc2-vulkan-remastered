@@ -560,6 +560,11 @@ void runSDLAcceptance() {
     check("mouse-held", g_mouse_info.button_state_[0] == KS_HELD);
     setImguiWantsMouse(true);
     updateMouseState();
+    check("mouse-drag-ownership", g_mouse_info.button_state_[0] == KS_HELD);
+    g_script.btn[0] = false;
+    updateMouseState();
+    g_script.btn[0] = true;
+    updateMouseState();
     check("mouse-capture", g_mouse_info.button_state_[0] == KS_FREE);
     setImguiWantsMouse(false);
     updateMouseState();
