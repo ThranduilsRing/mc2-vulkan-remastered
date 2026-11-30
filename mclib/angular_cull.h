@@ -14,6 +14,15 @@ struct LastAngularTest : AngularSphere {
 };
 inline thread_local LastAngularTest lastAngularTest;
 
+// Every camera input the angular test reads. A cached verdict is stale when any of them changes, not only the
+// projection: the first walk of a mission can see the final view matrix before the sphere-clip constants are set.
+struct AngularCullView {
+    glm::mat4 worldToClip{0.0f};
+    glm::vec3 origin{}, i{}, j{}, k{};
+    float vClip = 0, hClip = 0;
+    bool operator==(const AngularCullView&) const = default;
+};
+
 // One out-of-line instantiation for both the prefilter and appearance visits.
 template<class Frame>
 #if defined(_MSC_VER)
