@@ -558,9 +558,16 @@ void Mechlopedia::MechScreen::select( aTextListItem* pItem )
 
 	if ( !bIsVehicle )
 	{
-		const std::string name = mc2::str::from_c( pText ) + " Prime";
-
-		LogisticsVariant* pChassis  = LogisticsData::instance->getVariant( name.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
+		const std::string name = mc2::str::from_c( pText );
+		const LogisticsVariant* entries[256];
+		int count = 256;
+		LogisticsData::instance->getEncyclopediaMechs(entries, count);
+		LogisticsVariant* pChassis = nullptr;
+		for (int i = 0; i < std::min(count, 256); ++i)
+			if (mc2::str::iequals(entries[i]->getChassisDisplayName(), name)) {
+				pChassis = const_cast<LogisticsVariant*>(entries[i]);
+				break;
+			}
 		// ENCYCLO-3D-1 diagnostic: is the select→variant→camera chain intact?
 		if ( mc2::gate::get<"MC2_LOG_PREVIEW">() )
 		{

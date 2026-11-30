@@ -48,7 +48,8 @@ TEST_CASE("campaign preview/every mod campaign row resolves a preview source tha
 }
 
 TEST_CASE("encyclopedia/a vehicle's purchase variant is not also listed as a helicopter") {
-    CHECK(isListedHelicopter(5, false, true, false));
-    CHECK_FALSE(isListedHelicopter(32768 + 3, false, true, true));  // addVehicle's variant id range
-    CHECK_FALSE(isListedHelicopter(5, true, true, false));          // "Prime" mech variants are the mech list
+    CHECK(isListedHelicopter(5, true, true));
+    CHECK_FALSE(isListedHelicopter(5, true, false)); // imported mech without Prime
+    CHECK_FALSE(isListedHelicopter(32768 + 3, true, true)); // addVehicle's variant id range
+    CHECK_FALSE(isListedHelicopter(5, false, true)); // player configuration
 }
