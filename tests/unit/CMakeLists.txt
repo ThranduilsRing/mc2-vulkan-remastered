@@ -836,6 +836,8 @@ mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool r
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_recovery.inc" CONTENT "${capture_recovery}")
 mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
+mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_support_safe.inc" CONTENT "${capture_support_safe}")
 set_source_files_properties(test_techbrain_layer.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_armor_stats code/logisticsvariant_stats.cpp
     "int LogisticsVariant::getCost(" "const std::string& LogisticsVariant::getMechClass()")
