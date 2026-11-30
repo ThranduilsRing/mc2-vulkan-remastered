@@ -1163,7 +1163,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_geom.frag",
-        "line": 333,
+        "line": 340,
         "role": "WaterReactive",
         "std": "std430",
         "type": "buffer",
