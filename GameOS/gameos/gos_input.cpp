@@ -18,7 +18,7 @@
 #include "gameos.hpp"
 #ifdef MC2_IMGUI
 #include "imgui_internal.h"
-#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdl3.h"
 #endif
 
 extern SDL_Window* g_sdl_window;
@@ -142,8 +142,7 @@ struct ScriptPlayer {
             applyInputFocus(gained);
             extern SDL_Window* g_sdl_window;
             SDL_Event event = {};
-            event.type = SDL_WINDOWEVENT;
-            event.window.event = gained ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
+            event.type = gained ? SDL_EVENT_WINDOW_FOCUS_GAINED : SDL_EVENT_WINDOW_FOCUS_LOST;
             event.window.windowID = g_sdl_window ? SDL_GetWindowID(g_sdl_window) : 0;
             SDL_PushEvent(&event);
         }
@@ -389,7 +388,7 @@ void updateMouseState() {
 //
 
 void handleKeyEvent(const SDL_Event* event) {
-    const int scancode = static_cast<int>(event->key.keysym.scancode);
+    const int scancode = static_cast<int>(event->key.scancode);
     if (!isDialogKey(scancode) && (s_imguiWantsKeyboard || (scancode >= 0 && scancode < 512 && s_blockedKeys[scancode]))) return;
     KeyboardInfo* ki = &g_keyboard_info;
     if(event->key.state == SDL_PRESSED) {
@@ -398,7 +397,7 @@ void handleKeyEvent(const SDL_Event* event) {
         ki->key_released_ = true;
     }
 
-    ki->pressed_keysym_ = event->key.keysym;
+    ki->pressed_keysym_ = event->key;
 }
 
 void updateKeyboardState() {
@@ -411,7 +410,7 @@ void updateKeyboardState() {
     }
 
     int array_len;
-    const Uint8* state = SDL_GetKeyboardState(&array_len);
+    const bool* state = SDL_GetKeyboardState(&array_len);
     assert(array_len <= sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
 
     ki->first_pressed_ = -1;
@@ -490,8 +489,8 @@ void runSDLAcceptance() {
         SDL_Event text = {};
         text.type = SDL_EVENT_TEXT_INPUT;
         text.text.windowID = SDL_GetWindowID(g_sdl_window);
-        strcpy(text.text.text, "z");
-        const bool handled = ImGui_ImplSDL2_ProcessEvent(&text);
+        text.text.text = "z";
+        const bool handled = ImGui_ImplSDL3_ProcessEvent(&text);
         check("text-input", handled && GImGui->InputEventsQueue.Size == queued + 1 &&
             GImGui->InputEventsQueue.back().Type == ImGuiInputEventType_Text &&
             GImGui->InputEventsQueue.back().Text.Char == 'z');
@@ -603,21 +602,21 @@ void runSDLAcceptance() {
     Environment.drawableWidth = drawableWidth; Environment.drawableHeight = drawableHeight;
     // A never-shown window exercises SDL's resize and fullscreen state without
     // moving the game onto a monitor or changing the desktop display mode.
-    SDL_Window* hidden = SDL_CreateWindow("SDL acceptance", -32000, -32000, 320, 200, SDL_WINDOW_HIDDEN);
+    SDL_Window* hidden = SDL_CreateWindow("SDL acceptance", 320, 200, SDL_WINDOW_HIDDEN);
     if (hidden) {
         Uint32 id = SDL_GetWindowID(hidden);
         SDL_SetWindowSize(hidden, 400, 240);
         SDL_GetWindowSize(hidden, &width, &height);
         check("window-hidden-resize", width == 400 && height == 240 && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
-        const bool entered = SDL_SetWindowFullscreen(hidden, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0 &&
-            (SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN_DESKTOP) == SDL_WINDOW_FULLSCREEN_DESKTOP;
-        const bool left = SDL_SetWindowFullscreen(hidden, 0) == 0 && !(SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN);
+        const bool entered = SDL_SetWindowFullscreen(hidden, true) &&
+            (SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN) == SDL_WINDOW_FULLSCREEN;
+        const bool left = SDL_SetWindowFullscreen(hidden, false) && !(SDL_GetWindowFlags(hidden) & SDL_WINDOW_FULLSCREEN);
         check("fullscreen-hidden-toggle", entered && left && (SDL_GetWindowFlags(hidden) & SDL_WINDOW_HIDDEN));
         SDL_DestroyWindow(hidden);
         // The game window handler has no window-ID filter. Do not let this
         // isolated probe's window events resize the real presentation surface.
-        SDL_FilterEvents([](void* data, SDL_Event* queued) -> int {
-            return queued->type != SDL_WINDOWEVENT || queued->window.windowID != *static_cast<Uint32*>(data);
+        SDL_FilterEvents([](void* data, SDL_Event* queued) -> bool {
+            return !(queued->type >= SDL_EVENT_WINDOW_FIRST && queued->type <= SDL_EVENT_WINDOW_LAST) || queued->window.windowID != *static_cast<Uint32*>(data);
         }, &id);
     } else {
         check("window-hidden-resize", false);

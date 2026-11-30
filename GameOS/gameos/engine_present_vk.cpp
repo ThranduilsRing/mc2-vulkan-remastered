@@ -51,7 +51,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 #ifdef _WIN32
-#include <SDL3/SDL_syswm.h>   // P13b: SDL_GetWindowWMInfo -> HWND / HINSTANCE
+#include <SDL3/SDL_properties.h>   // P13b: SDL_GetWindowWMInfo -> HWND / HINSTANCE
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #endif
@@ -249,15 +249,15 @@ void destroySwapchainOnly(EnginePresentVk::Impl& s) {
 
 void queryDisplayHdr(EnginePresentVk::Impl& s, bool refresh = false) {
 #ifdef _WIN32
-    SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
+    SDL_PropertiesID wm = 0; 
     SDL_Window* window = s.outputWindow;
-    if (!window || !SDL_GetWindowWMInfo(window, &wm) || wm.subsystem != SDL_SYSWM_WINDOWS) {
+    if (!window || !((wm = SDL_GetWindowProperties(window)) != 0) || false) {
         s.hdrPeakCached = false;
         s.windowsHdr = WindowsHdrState::Unknown;
         s.hdrDisplayPeak = 1000.0f;
         return;
     }
-    const HMONITOR monitor = MonitorFromWindow(wm.info.win.window, MONITOR_DEFAULTTONEAREST);
+    const HMONITOR monitor = MonitorFromWindow(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), MONITOR_DEFAULTTONEAREST);
     if (!refresh && s.hdrPeakCached && s.hdrPeakMonitor == monitor) return;
     s.hdrPeakMonitor = monitor;
     s.hdrPeakCached = false;
@@ -1932,43 +1932,11 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
 
     // Create the Vulkan surface on the visible SDL_WINDOW_VULKAN game window.
     // Reuse its HWND so presentation and input belong to the same window.
-#ifdef _WIN32
-    SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
-    if (SDL_GetWindowWMInfo(window_, &wm) != true) {
-        return fail(std::string("P13b SDL_GetWindowWMInfo: ") + SDL_GetError());
-    }
-    if (wm.subsystem != SDL_SYSWM_WINDOWS) {
-        return fail("P13b: game window subsystem is not SDL_SYSWM_WINDOWS");
-    }
-    HWND      hwnd  = wm.info.win.window;
-    HINSTANCE hinst = wm.info.win.hinstance;
-    if (!hwnd) return fail("P13b: SDL_GetWindowWMInfo gave a NULL HWND");
-    if (!hinst) hinst = GetModuleHandle(nullptr);   // SDL may leave hinstance NULL
-
-    // Volk lacks the Win32 entrypoint here; resolve it from the shared instance.
-    auto pfnCreateWin32Surface = (PFN_vkCreateWin32SurfaceKHR)
-        vkGetInstanceProcAddr(s.inst, "vkCreateWin32SurfaceKHR");
-    if (pfnCreateWin32Surface == nullptr) {
-        return fail("P13b: vkGetInstanceProcAddr(vkCreateWin32SurfaceKHR) NULL "
-                    "(VK_KHR_win32_surface not on the shared instance?)");
-    }
-    VkWin32SurfaceCreateInfoKHR wsci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    wsci.hinstance = hinst;
-    wsci.hwnd      = hwnd;
     VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    const VkResult sr = pfnCreateWin32Surface(s.inst, &wsci, nullptr, &rawSurface);
-    if (sr == VK_SUCCESS) s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
-    if (sr != VK_SUCCESS) {
-        return fail("P13b: vkCreateWin32SurfaceKHR on the game window's HWND failed ("
-                    + std::to_string(static_cast<int>(sr)) + ")");
-    }
-    plog("P13b: VK surface created on the VISIBLE GL game window HWND=%p (no hidden "
-         "window; GL keeps input+focus).", static_cast<void*>(hwnd));
-#else
-    VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(window_, s.inst, &rawSurface))
+    if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface))
         return fail(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
     s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
+#ifndef _WIN32
     {
         // Xvfb is only presentable from the GPU its loader picks; on the others no queue family supports the window surface.
         // Run offscreen there (no swapchain, no present): the shared image is still composited and the capture readback reads it.

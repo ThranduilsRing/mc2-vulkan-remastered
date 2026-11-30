@@ -5,7 +5,7 @@
 
 #ifdef PLATFORM_WINDOWS
 #include <windows.h>
-#include <SDL3/SDL_syswm.h>
+#include <SDL3/SDL_properties.h>
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,14 +66,14 @@ static bool ourWindowHoldsClip(SDL_Window* window)
     if (!window) {
         return false;
     }
-    SDL_SysWMinfo wm_info;
-    SDL_VERSION(&wm_info.version);
-    if (SDL_GetWindowWMInfo(window, &wm_info) != true ||
-        wm_info.subsystem != SDL_SYSWM_WINDOWS || !wm_info.info.win.window) {
+    SDL_PropertiesID wm_info = 0;
+    
+    if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true ||
+        false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
         return false;
     }
     RECT clip, win, overlap;
-    if (!GetClipCursor(&clip) || !GetWindowRect(wm_info.info.win.window, &win)) {
+    if (!GetClipCursor(&clip) || !GetWindowRect(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &win)) {
         return false;
     }
     const long desktopW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
@@ -135,14 +135,14 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
     SDL_SetWindowMouseGrab(window, grabbed ? true : false);
 
 #ifdef PLATFORM_WINDOWS
-    SDL_SysWMinfo wm_info;
-    SDL_VERSION(&wm_info.version);
-    if (SDL_GetWindowWMInfo(window, &wm_info) != true) {
+    SDL_PropertiesID wm_info = 0;
+    
+    if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true) {
         MC2_LOG(Core, Error, "SDL_GetWindowWMInfo: {}", mc2::fmt::safe(SDL_GetError()));
         return;
     }
 
-    if (wm_info.subsystem != SDL_SYSWM_WINDOWS || !wm_info.info.win.window) {
+    if (false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
         return;
     }
 
@@ -151,15 +151,15 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
     }
 
     RECT client_rect;
-    if (!GetClientRect(wm_info.info.win.window, &client_rect)) {
+    if (!GetClientRect(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &client_rect)) {
         MC2_LOG(Core, Error, "GetClientRect failed: {:d}", mc2::fmt::as_u32(GetLastError()));
         return;
     }
 
     POINT top_left = { client_rect.left, client_rect.top };
     POINT bottom_right = { client_rect.right, client_rect.bottom };
-    if (!ClientToScreen(wm_info.info.win.window, &top_left) ||
-        !ClientToScreen(wm_info.info.win.window, &bottom_right)) {
+    if (!ClientToScreen(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &top_left) ||
+        !ClientToScreen(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &bottom_right)) {
         MC2_LOG(Core, Error, "ClientToScreen failed: {:d}", mc2::fmt::as_u32(GetLastError()));
         return;
     }
@@ -210,11 +210,11 @@ void apply_os_cursor_policy(std::string_view why, bool focused)
     const bool forceArrow = mc2::gate::get<"MC2_OS_CURSOR">();
     SDL_SetCursor(focused && s_nativeCursor && !forceArrow ? s_nativeCursor : SDL_GetDefaultCursor());
     const bool hide = focused && !forceArrow && (!s_nativeCursor || !s_cursorVisible);
-    SDL_ShowCursor(hide ? SDL_DISABLE : SDL_ENABLE);
+    if (hide) SDL_HideCursor(); else SDL_ShowCursor();
     if (!mc2_diag::tagRequested("CURSOR")) return;
     MC2_LOG(Ui, Info, "[CURSOR] os_cursor event={} focused={:d} visible={:d} os_cursor_gate={:d}",
         mc2::fmt::safe(std::string(why).c_str()), mc2::fmt::as_i32(focused ? 1 : 0),
-        mc2::fmt::as_i32(SDL_ShowCursor(SDL_QUERY) == SDL_ENABLE ? 1 : 0),
+        mc2::fmt::as_i32(SDL_CursorVisible() ? 1 : 0),
         mc2::fmt::as_i32(mc2::gate::get<"MC2_OS_CURSOR">() ? 1 : 0));
 }
 
@@ -233,7 +233,7 @@ static std::atomic<Uint64> s_lastLoadPumpMs{0};
 
 void loading_work(const std::function<void()>& work)
 {
-    if (SDL_ThreadID() != g_window_thread || s_loadPumps.phase.empty()) {
+    if (SDL_GetCurrentThreadID() != g_window_thread || s_loadPumps.phase.empty()) {
         work();
         return;
     }
@@ -275,7 +275,7 @@ void pump_window_events()
         meter.service(SDL_GetTicks(), true);
         return;
     }
-    if (!g_sdl_window || SDL_ThreadID() != g_window_thread) return;
+    if (!g_sdl_window || SDL_GetCurrentThreadID() != g_window_thread) return;
     if (!meter.due(SDL_GetTicks())) return;
     const Uint64 stamp = SDL_GetTicks();
     if (!s_loadPumps.phase.empty() && stamp - s_loadPumps.lastPump >= 250)
@@ -299,9 +299,9 @@ static std::atomic<HWND> s_watchHwnd{nullptr};   // set on the window thread: SD
 void note_real_pump() {
 #ifdef PLATFORM_WINDOWS
     if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
-        SDL_SysWMinfo wm{};
-        SDL_VERSION(&wm.version);
-        if (SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) s_watchHwnd.store(wm.info.win.window, std::memory_order_relaxed);
+        SDL_PropertiesID wm = 0;
+        
+        if (((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) s_watchHwnd.store(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), std::memory_order_relaxed);
     }
 #endif
     const Uint64 now = SDL_GetTicks();
@@ -418,7 +418,7 @@ void refresh_mouse_grab()
     apply_mouse_grab(g_sdl_window, g_mouse_grabbed);
 }
 
-static void PrintRenderer(SDL_RendererInfo * info);
+
 
 //==============================================================================
 // NOFOCUS-HARDEN-1 -- correct-at-creation offscreen geometry.
@@ -505,14 +505,14 @@ static void apply_unattended_window_styles(SDL_Window* window)
     SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
 
 #ifdef PLATFORM_WINDOWS
-    SDL_SysWMinfo wm_info;
-    SDL_VERSION(&wm_info.version);
-    if (SDL_GetWindowWMInfo(window, &wm_info) != true)
+    SDL_PropertiesID wm_info = 0;
+    
+    if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true)
         return;
-    if (wm_info.subsystem != SDL_SYSWM_WINDOWS || !wm_info.info.win.window)
+    if (false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)))
         return;
 
-    HWND hwnd = wm_info.info.win.window;
+    HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
     SetWindowLongPtr(hwnd, GWL_EXSTYLE,
                      ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
@@ -537,10 +537,10 @@ void window_checkpoint(std::string_view why, bool restore)
 {
     if (!g_sdl_window) return;
 #ifdef PLATFORM_WINDOWS
-    SDL_SysWMinfo wm{};
-    SDL_VERSION(&wm.version);
-    if (!SDL_GetWindowWMInfo(g_sdl_window, &wm)) return;
-    const HWND hwnd = wm.info.win.window;
+    SDL_PropertiesID wm = 0;
+    
+    if (!((wm = SDL_GetWindowProperties(g_sdl_window)) != 0)) return;
+    const HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
@@ -617,7 +617,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     }
 
     // initialize using 0 videodriver
-    if (SDL_VideoInit(nullptr) < 0) {
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         mc2::fmt::print_err("Couldn't initialize video driver: {}\n", mc2::fmt::safe(SDL_GetError()));
         return nullptr;
     }
@@ -629,83 +629,8 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     if (VERBOSE_VIDEO) {
         mc2::fmt::print_out("SDL revision: {}\n", mc2::fmt::safe(SDL_GetRevision()));
 
-        SDL_version compiled;
-        SDL_version linked;
-
-        SDL_VERSION(&compiled);
-        SDL_GetVersion(&linked);
-        mc2::fmt::print_err("We compiled against SDL version {:d}.{:d}.{:d} \n",
-            mc2::fmt::as_i32(compiled.major), mc2::fmt::as_i32(compiled.minor), mc2::fmt::as_i32(compiled.patch));
-        mc2::fmt::print_err("But we are linking against SDL version {:d}.{:d}.{:d}.\n",
-           mc2::fmt::as_i32(linked.major), mc2::fmt::as_i32(linked.minor), mc2::fmt::as_i32(linked.patch));
-    }
-
-    if (VERBOSE_MODES) {
-        SDL_DisplayMode mode;
-        int bpp;
-        Uint32 Rmask, Gmask, Bmask, Amask;
-
-        n = SDL_GetNumVideoDisplays();
-        mc2::fmt::print_err("Number of displays: {:d}\n", mc2::fmt::as_i32(n));
-        for (i = 0; i < n; ++i) {
-            mc2::fmt::print_err("Display {:d}:\n", mc2::fmt::as_i32(i));
-
-            SDL_GetDesktopDisplayMode(i, &mode);
-            SDL_GetMasksForPixelFormat(mode.format, &bpp, &Rmask, &Gmask,
-                    &Bmask, &Amask);
-            mc2::fmt::print_err("  Current mode: {:d}x{:d}@{:d}Hz, {:d} bits-per-pixel ({})\n",
-                    mc2::fmt::as_i32(mode.w), mc2::fmt::as_i32(mode.h), mc2::fmt::as_i32(mode.refresh_rate), mc2::fmt::as_i32(bpp),
-                    mc2::fmt::safe(SDL_GetPixelFormatName(mode.format)));
-            if (Rmask || Gmask || Bmask) {
-                mc2::fmt::print_err("      Red Mask   = 0x{:08x}\n", mc2::fmt::as_u32(Rmask));
-                mc2::fmt::print_err("      Green Mask = 0x{:08x}\n", mc2::fmt::as_u32(Gmask));
-                mc2::fmt::print_err("      Blue Mask  = 0x{:08x}\n", mc2::fmt::as_u32(Bmask));
-                if (Amask)
-                    mc2::fmt::print_err("      Alpha Mask = 0x{:08x}\n", mc2::fmt::as_u32(Amask));
-            }
-
-            /* Print available fullscreen video modes */
-            m = SDL_GetNumDisplayModes(i);
-            if (m == 0) {
-                mc2::fmt::print_err("No available fullscreen video modes\n");
-            } else {
-                mc2::fmt::print_err("  Fullscreen video modes:\n");
-                for (j = 0; j < m; ++j) {
-                    SDL_GetDisplayMode(i, j, &mode);
-                    SDL_GetMasksForPixelFormat(mode.format, &bpp, &Rmask,
-                            &Gmask, &Bmask, &Amask);
-                    mc2::fmt::print_err("    Mode {:d}: {:d}x{:d}@{:d}Hz, {:d} bits-per-pixel ({})\n",
-                            mc2::fmt::as_i32(j), mc2::fmt::as_i32(mode.w), mc2::fmt::as_i32(mode.h), mc2::fmt::as_i32(mode.refresh_rate), mc2::fmt::as_i32(bpp),
-                            mc2::fmt::safe(SDL_GetPixelFormatName(mode.format)));
-                    if (Rmask || Gmask || Bmask) {
-                        mc2::fmt::print_err("        Red Mask   = 0x{:08x}\n",
-                                mc2::fmt::as_u32(Rmask));
-                        mc2::fmt::print_err("        Green Mask = 0x{:08x}\n",
-                                mc2::fmt::as_u32(Gmask));
-                        mc2::fmt::print_err("        Blue Mask  = 0x{:08x}\n",
-                                mc2::fmt::as_u32(Bmask));
-                        if (Amask)
-                            mc2::fmt::print_err("        Alpha Mask = 0x{:08x}\n",
-                                    mc2::fmt::as_u32(Amask));
-                    }
-                }
-            }
-        }
-    }
-
-    if (VERBOSE_RENDER) {
-        SDL_RendererInfo info;
-
-        n = SDL_GetNumRenderDrivers();
-        if (n == 0) {
-            mc2::fmt::print_err("No built-in render drivers\n");
-        } else {
-            mc2::fmt::print_err("Built-in render drivers:\n");
-            for (i = 0; i < n; ++i) {
-                SDL_GetRenderDriverInfo(i, &info);
-                PrintRenderer(&info);
-            }
-        }
+        const int linked = SDL_GetVersion();
+        mc2::fmt::print_err("SDL version {}\n", linked);
     }
 
     SDL_zero(fullscreen_mode);
@@ -772,10 +697,10 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             // it covers the display by definition. Refuse it here so
             // MC2_WINDOW_OFFSCREEN is self-sufficient and does not depend on
             // the caller also remembering MC2_WINDOWED.
-            winFlags &= ~static_cast<Uint32>((SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP));
+            winFlags &= ~static_cast<Uint32>((SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN));
         }
-        window = SDL_CreateWindow(pwinname ? pwinname : "--",
-                winX, winY, width, height, winFlags);
+        window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, winFlags | SDL_WINDOW_HIDDEN)
+        ; if (window) SDL_SetWindowPosition(window, winX, winY);
 
         // ISSUE-49 verification diag (existing MC2_RES_DIAG gate): one boot
         // line proving whether the OS window carries the resizable flag.
@@ -795,7 +720,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
 
         // NULL to use window width and height and display refresh rate
         // only need to set mode if wanted fullscreen
-        if (SDL_SetWindowFullscreenMode(window, nullptr) < 0) {
+        if (!SDL_SetWindowFullscreenMode(window, nullptr)) {
             mc2::fmt::print_err("Can't set up display mode: {}\n", mc2::fmt::safe(SDL_GetError()));
             SDL_DestroyWindow(window);
             return nullptr;
@@ -828,9 +753,9 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // with a software-cursor-draw skip in UserInput::render so there's no double.
         if (!gos_UnattendedRunRequested()) {
             if (mc2::gate::get<"MC2_OS_CURSOR">())
-                SDL_ShowCursor(SDL_ENABLE);
+                SDL_ShowCursor();
             else
-                SDL_ShowCursor(SDL_DISABLE);
+                SDL_HideCursor();
         }
     }
 
@@ -840,7 +765,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     rw->height_ = height;
 
     g_sdl_window = window;
-    g_window_thread = SDL_ThreadID();
+    g_window_thread = SDL_GetCurrentThreadID();
     note_window_pumped();
     static const bool watchdogStarted = (start_main_stall_watchdog(), true);
     (void)watchdogStarted;
@@ -911,10 +836,10 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
         fullscreen = false;
     }
 
-    Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN_DESKTOP : 0;
+    Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN : 0;
 
-    const Uint32 current = SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN_DESKTOP;
-    if (current != flags && SDL_SetWindowFullscreen(rw->window_, flags) != 0) {
+    const Uint32 current = SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN;
+    if (current != flags && !SDL_SetWindowFullscreen(rw->window_, flags != 0)) {
         MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -934,7 +859,7 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
 //==============================================================================
 bool is_mode_supported(int width, int height, int bpp) {
 
-    int displayIndex = 0;
+    const SDL_DisplayID displayIndex = SDL_GetPrimaryDisplay();
     //displayIndex = SDL_GetDisplayForWindow(win_h);
 
     SDL_DisplayMode desired;
@@ -942,11 +867,11 @@ bool is_mode_supported(int width, int height, int bpp) {
 	desired.w = width;
 	desired.h = height;
 	desired.refresh_rate = 0;
-	desired.driverdata = nullptr;
+	desired.internal = nullptr;
 
     SDL_DisplayMode returned;
     
-    if(nullptr == SDL_GetClosestFullscreenDisplayMode(displayIndex, &desired, &returned)) {
+    if(!SDL_GetClosestFullscreenDisplayMode(displayIndex, width, height, 0.0f, false, &returned)) {
         MC2_LOG(Render, Error, "resize_window: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -968,15 +893,15 @@ bool get_desktop_display_mode(int display_index, int* width, int* height, int* b
 {
     assert(width && height && bpp);
 
-    SDL_DisplayMode dm;
-    if (SDL_GetDesktopDisplayMode(display_index, &dm) != 0) {
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(static_cast<SDL_DisplayID>(display_index));
+    if (!mode) {
         MC2_LOG(Render, Error, "SDL_GetDesktopDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
 
-    *width = dm.w;
-    *height = dm.h;
-    *bpp = SDL_BITSPERPIXEL(dm.format);
+    *width = mode->w;
+    *height = mode->h;
+    *bpp = SDL_BITSPERPIXEL(mode->format);
     return true;
 }
 
@@ -999,11 +924,11 @@ bool gos_WindowInBackground()
     // DWMWA_CLOAKED (14): another virtual desktop or a shell-hidden window. dwmapi is loaded on demand so the link line stays unchanged.
     static auto dwmGet = reinterpret_cast<HRESULT (WINAPI*)(HWND, DWORD, PVOID, DWORD)>(
         [] { HMODULE m = LoadLibraryW(L"dwmapi.dll"); return m ? GetProcAddress(m, "DwmGetWindowAttribute") : nullptr; }());
-    SDL_SysWMinfo wm;
-    SDL_VERSION(&wm.version);
-    if (dwmGet && SDL_GetWindowWMInfo(g_sdl_window, &wm) && wm.subsystem == SDL_SYSWM_WINDOWS) {
+    SDL_PropertiesID wm = 0;
+    
+    if (dwmGet && ((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) {
         DWORD value = 0;
-        cloaked = SUCCEEDED(dwmGet(wm.info.win.window, 14, &value, sizeof value)) && value != 0;
+        cloaked = SUCCEEDED(dwmGet(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), 14, &value, sizeof value)) && value != 0;
     }
 #endif
     return gos_BackgroundSkipsPresent(gos_WindowUserVisible(g_sdl_window), cloaked);
@@ -1032,7 +957,7 @@ void destroy_window(RenderWindowHandle rw_handle)
     if (rw->window_ == g_sdl_window) {
         set_mouse_grab(false);
     }
-    SDL_ShowCursor(SDL_ENABLE);
+    SDL_ShowCursor();
     SDL_DestroyWindow(rw->window_);
     delete rw;
 
@@ -1043,167 +968,4 @@ void destroy_window(RenderWindowHandle rw_handle)
 }
 
 //==============================================================================
-static void PrintRendererFlag(Uint32 flag)
-{
-	switch (flag) {
-	case SDL_RENDERER_PRESENTVSYNC:
-		mc2::fmt::print_err("PresentVSync");
-		break;
-	case SDL_RENDERER_ACCELERATED:
-		mc2::fmt::print_err("Accelerated");
-		break;
-	default:
-		mc2::fmt::print_err("0x{:08x}", mc2::fmt::as_u32(flag));
-		break;
-	}
-}
-
-//==============================================================================
-static void PrintPixelFormat(Uint32 format)
-{
-	switch (format) {
-	case SDL_PIXELFORMAT_UNKNOWN:
-		mc2::fmt::print_err("Unknwon");
-		break;
-	case SDL_PIXELFORMAT_INDEX1LSB:
-		mc2::fmt::print_err("Index1LSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX1MSB:
-		mc2::fmt::print_err("Index1MSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX4LSB:
-		mc2::fmt::print_err("Index4LSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX4MSB:
-		mc2::fmt::print_err("Index4MSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX8:
-		mc2::fmt::print_err("Index8");
-		break;
-	case SDL_PIXELFORMAT_RGB332:
-		mc2::fmt::print_err("RGB332");
-		break;
-	case SDL_PIXELFORMAT_XRGB4444:
-		mc2::fmt::print_err("RGB444");
-		break;
-	case SDL_PIXELFORMAT_XRGB1555:
-		mc2::fmt::print_err("RGB555");
-		break;
-	case SDL_PIXELFORMAT_XBGR1555:
-		mc2::fmt::print_err("BGR555");
-		break;
-	case SDL_PIXELFORMAT_ARGB4444:
-		mc2::fmt::print_err("ARGB4444");
-		break;
-	case SDL_PIXELFORMAT_ABGR4444:
-		mc2::fmt::print_err("ABGR4444");
-		break;
-	case SDL_PIXELFORMAT_ARGB1555:
-		mc2::fmt::print_err("ARGB1555");
-		break;
-	case SDL_PIXELFORMAT_ABGR1555:
-		mc2::fmt::print_err("ABGR1555");
-		break;
-	case SDL_PIXELFORMAT_RGB565:
-		mc2::fmt::print_err("RGB565");
-		break;
-	case SDL_PIXELFORMAT_BGR565:
-		mc2::fmt::print_err("BGR565");
-		break;
-	case SDL_PIXELFORMAT_RGB24:
-		mc2::fmt::print_err("RGB24");
-		break;
-	case SDL_PIXELFORMAT_BGR24:
-		mc2::fmt::print_err("BGR24");
-		break;
-	case SDL_PIXELFORMAT_XRGB8888:
-		mc2::fmt::print_err("RGB888");
-		break;
-	case SDL_PIXELFORMAT_XBGR8888:
-		mc2::fmt::print_err("BGR888");
-		break;
-	case SDL_PIXELFORMAT_ARGB8888:
-		mc2::fmt::print_err("ARGB8888");
-		break;
-	case SDL_PIXELFORMAT_RGBA8888:
-		mc2::fmt::print_err("RGBA8888");
-		break;
-	case SDL_PIXELFORMAT_ABGR8888:
-		mc2::fmt::print_err("ABGR8888");
-		break;
-	case SDL_PIXELFORMAT_BGRA8888:
-		mc2::fmt::print_err("BGRA8888");
-		break;
-	case SDL_PIXELFORMAT_ARGB2101010:
-		mc2::fmt::print_err("ARGB2101010");
-		break;
-	case SDL_PIXELFORMAT_YV12:
-		mc2::fmt::print_err("YV12");
-		break;
-	case SDL_PIXELFORMAT_IYUV:
-		mc2::fmt::print_err("IYUV");
-		break;
-	case SDL_PIXELFORMAT_YUY2:
-		mc2::fmt::print_err("YUY2");
-		break;
-	case SDL_PIXELFORMAT_UYVY:
-		mc2::fmt::print_err("UYVY");
-		break;
-	case SDL_PIXELFORMAT_YVYU:
-		mc2::fmt::print_err("YVYU");
-		break;
-	default:
-		mc2::fmt::print_err("0x{:08x}", mc2::fmt::as_u32(format));
-		break;
-	}
-}
-
-//==============================================================================
-static void PrintRenderer(SDL_RendererInfo * info)
-{
-    size_t i, count;
-
-    mc2::fmt::print_err("  Renderer {}:\n", mc2::fmt::safe(info->name));
-
-    mc2::fmt::print_err("    Flags: 0x{:08X}", mc2::fmt::as_u32(info->flags));
-    mc2::fmt::print_err(" (");
-    count = 0;
-    for (i = 0; i < sizeof(info->flags) * 8; ++i) {
-        Uint32 flag = (1 << i);
-        if (info->flags & flag) {
-            if (count > 0) {
-                mc2::fmt::print_err(" | ");
-            }
-            PrintRendererFlag(flag);
-            ++count;
-        }
-    }
-    mc2::fmt::print_err(")\n");
-
-    mc2::fmt::print_err("    Texture formats ({:d}): ", mc2::fmt::as_i32(info->num_texture_formats));
-    for (i = 0; i < info->num_texture_formats; ++i) {
-        if (i > 0) {
-			mc2::fmt::print_err(", ");
-		}
-		PrintPixelFormat(info->texture_formats[i]);
-	}
-	mc2::fmt::print_err("\n");
-
-	if (info->max_texture_width || info->max_texture_height) {
-		mc2::fmt::print_err("    Max Texture Size: {:d}x{:d}\n",
-				mc2::fmt::as_i32(info->max_texture_width), mc2::fmt::as_i32(info->max_texture_height));
-	}
-}
-
-
-
-//==============================================================================
-SDL_Window* getSDLWindow() noexcept
-{
-    return g_sdl_window;
-}
-
-//==============================================================================
-
-
-}; // namespace graphics
+} // namespace graphics
