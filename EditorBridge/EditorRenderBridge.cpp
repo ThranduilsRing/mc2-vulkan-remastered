@@ -1,3 +1,4 @@
+#include "../GuiRuntime/GuiRuntime.h"
 // EditorBridge/EditorRenderBridge.cpp
 //
 // CARVE-OUT: this is the ONLY file in EditorBridge/ permitted to include
@@ -88,6 +89,11 @@ static bool editorScreenToFboPixel(int screenX, int screenY,
     out->mouseX = screenX;
     out->mouseY = screenY;
     gos_GetViewport(&out->vMulX, &out->vMulY, &out->vAddX, &out->vAddY);
+    int x=0,y=0,w=0,h=0;
+    if (GuiRuntime::EditorSceneRect(x,y,w,h)) {
+        out->vMulX=static_cast<float>(w); out->vMulY=static_cast<float>(h);
+        out->vAddX=out->vAddY=0;
+    }
     out->drawableWidth  = Environment.drawableWidth;
     out->drawableHeight = Environment.drawableHeight;
     if (out->vMulX <= 0.0f || out->vMulY <= 0.0f) return false;

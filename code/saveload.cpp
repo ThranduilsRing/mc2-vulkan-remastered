@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "save_archive.h"
 #include "../GameOS/gameos/crash_content.h"
 #include "../GameOS/gameos/gos_render.h"
@@ -180,7 +181,7 @@ void Mission::save (mc2::czstring saveFileName)
 	loadProgress = 3.0f;
 
 	char tmpString[2048];
-	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(timeGetTime())).out = '\0');
+	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
 
 	FullPathFileName tmpName;
 	tmpName.init(savePath,tmpString,".fti");
@@ -270,7 +271,7 @@ void Mission::save (mc2::czstring saveFileName)
 
 	loadProgress = 75.0f;
 
-	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(timeGetTime())).out = '\0');
+	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
 
 	tmpName.init(savePath,tmpString,".abl");
 
@@ -744,7 +745,7 @@ void Mission::loadDestroyAndRestore() {
 // Reset the turn counters and bring up ABL, the TGL and the mission heap.
 void Mission::loadResetSimState(MissionLoadFrame& f) {
 	auto& tmpString = f.tmpString;
-	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(timeGetTime())).out = '\0');
+	(*std::format_to_n(tmpString,sizeof(tmpString) - 1,"{:d}",mc2::fmt::as_i32(mc2::time::ticks32())).out = '\0');
 
 				
 	turn = 0;

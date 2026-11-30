@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 /***************************************************************
 * FILENAME: EditorMFC.cpp
 * DESCRIPTION: Implements the MFC application entry points for the Editor.
@@ -70,7 +71,7 @@ int         g_cliSmokeFoliageCount = -1;   // -1 = not attempted, >=0 = Load() r
 // the engine is up we emit the [ESMOKE v1] summary and hard exit(0): guaranteed
 // termination + rc 0 + a parseable summary, which is all a smoke needs.
 int          g_cliExitAfterSec    = 0;     // 0 = disabled
-unsigned int g_cliExitDeadlineMs  = 0;     // GetTickCount() target, set on first post-init idle
+unsigned int g_cliExitDeadlineMs  = 0;     // mc2::time::ticks32() target, set on first post-init idle
 bool         g_cliEsmokeEmitted   = false;
 
 // Smoke mode suppresses the auto-run-path AfxMessageBox modals (generate/load
@@ -166,7 +167,7 @@ int          g_cliPlaceOobSurvived        = -1;   // -1 = not attempted, 0/1 = s
 bool         g_cliPlaytest          = false;
 int          g_cliPlaytestTimeout   = 120;  // seconds; -playtest-timeout-sec N
 bool         g_cliPlaytestStarted   = false; // one-shot: Start() has been called
-unsigned int g_cliPlaytestDeadline  = 0;     // GetTickCount() target once started
+unsigned int g_cliPlaytestDeadline  = 0;     // mc2::time::ticks32() target once started
 int          g_cliPlaytestWarmFrames = 0;    // frames rendered since auto-load done
 bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exit
 
@@ -922,7 +923,7 @@ static void s_smoke_thread(std::stop_token stop)
 		wake.wait_for(lock, stop, std::chrono::milliseconds(milliseconds), [] { return false; });
 		return stop.stop_requested();
 	};
-	DWORD start = ::GetTickCount();
+	DWORD start = mc2::time::ticks32();
 	DWORD loadTick = 0;
 	DWORD sec = (DWORD)(g_cliExitAfterSec > 0 ? g_cliExitAfterSec : 12);
 	// -smoke-foliage-menu: once foliage is loaded, drive the real menu commands via
@@ -931,7 +932,7 @@ static void s_smoke_thread(std::stop_token stop)
 	// main thread, which runs the handler between render frames.
 	if (g_cliSmokeFoliageMenu)
 	{
-		while (!(g_cliSmokeWorkDone && g_smokeMainHwnd) && (::GetTickCount() - start) < 120000u)
+		while (!(g_cliSmokeWorkDone && g_smokeMainHwnd) && (mc2::time::ticks32() - start) < 120000u)
 			if (pause(100)) return;
 		HWND w = (HWND)g_smokeMainHwnd;
 		if (w)
@@ -963,7 +964,7 @@ static void s_smoke_thread(std::stop_token stop)
 
 	while (!stop.stop_requested())
 	{
-		DWORD now = ::GetTickCount();
+		DWORD now = mc2::time::ticks32();
 		if (g_cliSmokeWorkDone && loadTick == 0)
 			loadTick = now;
 		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u) && !ui_script::active();
@@ -1020,7 +1021,7 @@ void EditorPlaytestSmokeDriverTick()
 				EarlyTrace("OnIdle: -playtest Start()");
 				EditorPlaytest::Start();
 				g_cliPlaytestStarted = true;
-				g_cliPlaytestDeadline = ::GetTickCount() + (unsigned int)secs * 1000u;
+				g_cliPlaytestDeadline = mc2::time::ticks32() + (unsigned int)secs * 1000u;
 
 				if (!EditorPlaytest::IsRunning())
 				{
@@ -1058,7 +1059,7 @@ void EditorPlaytestSmokeDriverTick()
 				EarlyTrace(EditorPlaytest::StatusLine());
 				::ExitProcess(childExit == 0 ? 0 : 3);
 			}
-			else if (::GetTickCount() >= g_cliPlaytestDeadline)
+			else if (mc2::time::ticks32() >= g_cliPlaytestDeadline)
 			{
 				g_cliPlaytestDone = true;
 				EarlyTrace("OnIdle: -playtest TIMEOUT -> Stop()");

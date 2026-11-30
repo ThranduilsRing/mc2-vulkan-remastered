@@ -397,14 +397,11 @@ void MapGeneratorDialog::Draw() {
     // text far larger than the docked panels. sc=1.0 keeps it matched to the dock size.
     const float sc = 1.0f;
 
-    ImGuiIO& io = ImGui::GetIO();
-    ImVec2 center(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
-    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(540.f * sc, 0), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(540.f * sc, 0), ImGuiCond_FirstUseEver);
 
     bool windowOpen = true;
     if (!ImGui::Begin("Map Generator", &windowOpen,
-                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
+                      ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         if (!windowOpen) Close();
         return;
@@ -810,7 +807,7 @@ void MapGeneratorDialog::DrawFoliagePanel() {
     ImGui::SetNextWindowSize(ImVec2(320.f * sc, 0.f), ImGuiCond_FirstUseEver);
     bool open = s_fol.open;
     if (!ImGui::Begin("Foliage Detail", &open,
-                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize)) {
+                      ImGuiWindowFlags_NoCollapse)) {
         ImGui::End();
         s_fol.open = open;
         return;

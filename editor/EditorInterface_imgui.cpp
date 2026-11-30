@@ -187,44 +187,24 @@ void EditorInterface::renderToolbarImGui()
 		if (m_hWnd && ::IsWindow(m_hWnd))
 			dpi = ::GetDpiForWindow(m_hWnd);
 		float guess = (dpi > 0 ? (float)dpi / 96.0f : 1.0f);
+		guess = std::min(guess, io.DisplaySize.y / 1080.0f);
 		// Bias up a touch (these panels read small even at 100%) and clamp.
-		guess *= 1.25f;
+		guess *= 1.0f;
 		s_uiScale = (guess < 1.0f) ? 1.0f : (guess > 3.0f ? 3.0f : guess);
 	}
 	// Apply the master scale before any window is drawn this frame.
 	io.FontGlobalScale = s_uiScale;
 
-	// --- Collapsible panels -------------------------------------------------------
-	// The full-window scene (RTT off, the exact-picking path) means the docked panel
-	// column OVERLAYS the map's right edge. Let the user collapse it to reveal the
-	// whole map. Toggle with backtick (`) or the always-visible button (top-right).
-	// The status HUD and the toggle button stay visible when collapsed.
-	// A -camera-pose capture frames the scene like a game bookmark, so it starts with the panels collapsed.
-	extern std::string g_cliCameraPose;
-	static bool s_panelsVisible = g_cliCameraPose.empty();
-	{
-		static bool s_togPrev = false;
-		const bool tog = (::GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0;   // backtick `
-		if (tog && !s_togPrev && !io.WantTextInput)
-			s_panelsVisible = !s_panelsVisible;
-		s_togPrev = tog;
-	}
-
+	bool s_panelsVisible = GuiRuntime::EditorPanelsVisible();
+	if (ImGui::IsKeyPressed(ImGuiKey_GraveAccent) && !io.WantTextInput)
+		s_panelsVisible = !s_panelsVisible;
+	GuiRuntime::SetEditorPanelsVisible(s_panelsVisible);
+	if (!s_panelsVisible) return;
 	// Status HUD (top-left) — always visible, even when panels are collapsed.
 	{
-		ImGui::SetNextWindowPos( ImVec2( 8.f, 8.f ), ImGuiCond_Always );
-		ImGui::SetNextWindowBgAlpha( 0.35f );
 		extern const char* EditorStartupWarning();
 		extern void EditorClearStartupWarning();
-		const bool hudHasWarning = ( EditorStartupWarning() != nullptr );
-		ImGuiWindowFlags hudFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoNav |
-			ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize |
-			ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
-		// Accept input only while the dismissable warning banner is showing (its "x"
-		// button must be clickable); otherwise the HUD is a passthrough overlay.
-		if ( !hudHasWarning )
-			hudFlags |= ImGuiWindowFlags_NoInputs;
-		if ( ImGui::Begin( "##statushud", nullptr, hudFlags ) )
+		if ( ImGui::Begin("Editor Status") )
 		{
 			const char* mod = ModPicker::ActiveMod();
 			ImGui::Text( "Mod: %s", ( mod && mod[0] ) ? mod : "None (stock)" );
@@ -258,24 +238,8 @@ void EditorInterface::renderToolbarImGui()
 		ImGui::End();
 	}
 
-	// Always-visible collapse toggle (top-right overlay; never docked).
-	{
-		ImGui::SetNextWindowPos( ImVec2( io.DisplaySize.x - 160.f * s_uiScale, 8.f ), ImGuiCond_Always );
-		ImGui::SetNextWindowBgAlpha( 0.35f );
-		ImGuiWindowFlags tf = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking |
-			ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
-			ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav;
-		if ( ImGui::Begin( "##panelToggle", nullptr, tf ) )
-		{
-			if ( ImGui::Button( s_panelsVisible ? "Hide Panels (`)" : "Show Panels (`)" ) )
-				s_panelsVisible = !s_panelsVisible;
-		}
-		ImGui::End();
-	}
 
-	if ( !s_panelsVisible )
-		return;   // collapsed: skip the Tools window + all docked panels (HUD + toggle stay)
-
+	GuiRuntime::DrawEditorStyle();
 	const float toolbarW = 195.0f * s_uiScale;
 	// SetNextWindowPos pulls a window OUT of the DockBuilder assignment (floats it), so
 	// skip it under autodock -- the Tools panel then docks into the right column.
@@ -311,7 +275,7 @@ void EditorInterface::renderToolbarImGui()
 		ImGui::TextDisabled("Project: %s", EditorModProject::Id());
 	ImGui::Separator();
 
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.30f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 	if (ImGui::Button("Generate Map", ImVec2(-1.f, 0.f)))
 		MapGeneratorDialog::Open();
 	ImGui::PopStyleColor();
@@ -428,7 +392,7 @@ void EditorInterface::renderToolbarImGui()
 		for (int i = 0; i < nModes; ++i)
 		{
 			const bool on = (s_toolMode == modes[i].mode);
-			if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+			if (on) ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(modes[i].label, ImVec2(colW, 0.f)))
 			{
 				s_toolMode = modes[i].mode;
@@ -470,7 +434,7 @@ void EditorInterface::renderToolbarImGui()
 			const bool running = EditorPlaytest::IsRunning();
 			if (running)
 			{
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.25f, 0.25f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 				if (ImGui::Button("Stop Playtest", ImVec2(-1.f, 0.f)))
 					EditorPlaytest::Stop();
 				ImGui::PopStyleColor();
@@ -479,7 +443,7 @@ void EditorInterface::renderToolbarImGui()
 			{
 				const bool can = EditorPlaytest::CanPlaytest();
 				if (!can) ImGui::BeginDisabled();
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.55f, 0.30f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 				if (ImGui::Button("Playtest", ImVec2(-1.f, 0.f)))
 					EditorPlaytest::Start();
 				ImGui::PopStyleColor();
@@ -496,7 +460,7 @@ void EditorInterface::renderToolbarImGui()
 	{
 		const bool active = (currentBrushMenuID == tools[i].cmdId);
 		if (active)
-			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 		if (ImGui::Button(tools[i].label, ImVec2(-1.f, 0.f)))
 			handleNewMenuMessage(tools[i].cmdId);  // direct call (reliable; these are brush switches, no dialogs)
 		if (active)
@@ -513,7 +477,7 @@ void EditorInterface::renderToolbarImGui()
 		{
 			const bool sactive = hb && (int)hb->getMode() == sm[i].mode;
 			if (sactive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.85f, 0.20f, 0.70f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(sm[i].label, ImVec2(-1.f, 0.f)))
 				setSculptBrush(sm[i].mode);
 			if (sactive)
@@ -535,7 +499,7 @@ void EditorInterface::renderToolbarImGui()
 		{
 			const bool sactive = st && (int)st->getType() == sd[i].type;
 			if (sactive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.70f, 0.85f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(sd[i].label, ImVec2(-1.f, 0.f)))
 				setStampBrush(sd[i].type);
 			if (sactive)
@@ -566,7 +530,7 @@ void EditorInterface::renderToolbarImGui()
 			// last material we installed (TerrainBrush exposes no type getter).
 			const bool pactive = tb && (m_paintMaterialType == pm[i].type);
 			if (pactive)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.55f, 0.20f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			if (ImGui::Button(pm[i].label, ImVec2(-1.f, 0.f)))
 				setPaintMaterialBrush(pm[i].type);
 			if (pactive)
@@ -650,7 +614,7 @@ void EditorInterface::renderObjectCompanionPanel()
 	// the editor, and ignored DPI. ImGuiCond_Always on the position keeps it reliably
 	// on the left each time it pops (it is a transient per-brush context palette).
 	const float w = 240.0f * s_uiScale;
-	ImGui::SetNextWindowPos(ImVec2(16.0f * s_uiScale, 360.0f * s_uiScale), ImGuiCond_Always);
+
 	ImGui::SetNextWindowSize(ImVec2(w, 0.f), ImGuiCond_Once);
 	ImGui::Begin("Objects", nullptr, ImGuiWindowFlags_NoScrollbar);
 
@@ -694,7 +658,7 @@ void EditorInterface::renderObjectCompanionPanel()
 		{
 			const bool active = (i == activeIdx);
 			if (active)
-				ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+				ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 			ImGui::PushID(i);
 			if (ImGui::Button(names[i] ? names[i] : "?", ImVec2(-1.f, 0.f)))
 			{
@@ -770,7 +734,7 @@ void EditorInterface::renderObjectCompanionPanel()
 							}
 							const bool isActive = (g == group && i == activeIdx);
 							if (isActive)
-								ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.20f, 0.45f, 0.80f, 1.0f));
+								ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 							ImGui::PushID(ecoID++);
 							if (ImGui::Button(pMgr->getBuildingName(g, i), ImVec2(-1.f, 0.f)))
 							{
@@ -835,31 +799,10 @@ void EditorInterface::renderObjectCompanionPanel()
 }
 
 // ---------------------------------------------------------------------------
-// Object info panel (left-pinned overlay): shows the FIRST selected object's
-// identity/position and the common manipulation actions (locate, rotate,
-// inspector, delete). Overlay (NOT a dockspace split) on purpose -- a left dock
-// would shift the scene viewport origin and break mouse picking; an overlay
-// window floats over the viewport without reflowing it. Selection retrieval
-// mirrors InspectorPanel's null-safe path (EditorObjectMgr::instance() +
-// getSelectedObjectList()); every deref is guarded since the editor god-class
-// crashes easily on a half-built selection.
-// ---------------------------------------------------------------------------
+// Current selection and manipulation actions live in the left dock.
 void EditorInterface::renderObjectInfoPanel()
 {
-	// Left "current object" DOCK COLUMN. Pinned flush-left, full viewport height so
-	// The panel reads as a docked left column. A true dock would shift the
-	// scene origin and break object picking, so this overlay covers only the
-	// left strip. Fixed position and size ignore stale imgui.ini placement.
-	ImGuiIO& objIo = ImGui::GetIO();
-	const float w    = 270.0f * s_uiScale;
-	const float topY = 26.0f * s_uiScale;   // clear the main menu bar
-	ImGui::SetNextWindowPos(ImVec2(0.0f, topY), ImGuiCond_Always);
-	ImGui::SetNextWindowSize(ImVec2(w, objIo.DisplaySize.y - topY), ImGuiCond_Always);
-	ImGui::SetNextWindowBgAlpha(0.92f);
-	ImGui::Begin("Object", nullptr,
-		ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-		ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
-		ImGuiWindowFlags_NoFocusOnAppearing);
+	ImGui::Begin("Object");
 
 	EditorObjectMgr* mgr = EditorObjectMgr::instance();
 	int sel = mgr ? mgr->getSelectionCount() : 0;
@@ -918,7 +861,7 @@ void EditorInterface::renderObjectInfoPanel()
 	if (ImGui::Button("Open Inspector (full detail)", ImVec2(-1.f, 0.f)))
 		InspectorPanel::Open();
 
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.70f, 0.25f, 0.25f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
 	if (ImGui::Button("Delete", ImVec2(-1.f, 0.f)))
 		mgr->deleteSelectedObjects();
 	ImGui::PopStyleColor();

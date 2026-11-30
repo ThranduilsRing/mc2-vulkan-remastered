@@ -25,7 +25,7 @@
 #include <cstdio>
 #include <cstring>
 
-static bool s_open = false;
+static bool s_open = true;
 
 void SceneOutliner::Open()   { s_open = true; }
 void SceneOutliner::Close()  { s_open = false; }
