@@ -132,7 +132,7 @@ void EditorInterface::handleLeftButtonDown( int PosX, int PosY )
 
 void EditorInterface::handleMouseMove( int PosX, int PosY )
 {
-	if (!GuiRuntime::EditorScenePoint(PosX, PosY)) return;
+	if (!GuiRuntime::EditorScenePoint(PosX, PosY) && !painting && !dragging) return;
 
 	if (  !eye || !eye->active  )
 		return;
@@ -214,7 +214,7 @@ void EditorInterface::handleMouseMove( int PosX, int PosY )
 			if ( r.clip.w <= 1e-4f )            // at/behind the near plane (signed w)
 				return false;
 			float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-			gos_GetViewport( &vmx, &vmy, &vax, &vay );
+			vmx=(float)Environment.drawableWidth; vmy=(float)Environment.drawableHeight;
 			const float ndcX = r.clip.x / r.clip.w;
 			const float ndcY = r.clip.y / r.clip.w;
 			outSx = vax + (ndcX * 0.5f + 0.5f) * vmx;
@@ -438,7 +438,7 @@ void EditorInterface::notifyObjectDeleted( const EditorObject* pObj )
 
 void EditorInterface::handleLeftButtonUp( int PosX, int PosY )
 {
-	if (!GuiRuntime::EditorScenePoint(PosX, PosY)) return;
+	GuiRuntime::EditorScenePoint(PosX, PosY);
 
 	if (UnitBrainPanel::WaypointPlaceActive())
 	{
@@ -721,7 +721,7 @@ void EditorInterface::OnLButtonUp(UINT nFlags, CPoint point)
 		// not depend on the old terrain inverse-project path.
 		// RTT: the picker unprojects, so feed it viewport-local coords.
 		int selX = (int)point.x, selY = (int)point.y;
-		if (!GuiRuntime::EditorScenePoint(selX, selY)) return;
+		if (!GuiRuntime::EditorScenePoint(selX, selY)) { s_editorLeftButtonTracking=false; return; }
 		if (EditorInterface_SelectObjectAtScreenPoint(selX, selY, toggle))
 		{
 			if (EditorInterface_ShouldOpenSettingsForClick(selX, selY))

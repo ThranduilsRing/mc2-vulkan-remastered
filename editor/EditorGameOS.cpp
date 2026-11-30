@@ -579,6 +579,7 @@ DWORD __stdcall RunGameOSLogic()
     // renderer frame, then swap the embedded WGL window.
 
 
+    const int viewport_w=Environment.screenWidth, viewport_h=Environment.screenHeight;
     gosPostProcess* pp_editor = getGosPostProcess();
 
     // Minimal per-frame GL state: depth test on and clear buffers.
