@@ -32,3 +32,23 @@ def test_launch_env_has_private_save_dir(tmp_path, monkeypatch):
     d = Path(seen["env"]["MC2_SAVE_DIR"])
     assert d.is_dir() and d.parent == tmp_path, d
     assert d != real
+
+
+def test_playthrough_requires_natural_objectives_and_advance(tmp_path):
+    receipt = sc.PlaythroughReceipt("Exodus", tmp_path / "status.md")
+    receipt.feed("[SOAK] launch mission=a_0_1 stage=1")
+    receipt.feed("[MISSION_OBJECTIVES v1] id=0 state=PASS primary=true hidden=false")
+    receipt.feed("[MISSION_VERDICT v1] verdict=PASS passed=1 failed=0 pending=0")
+    assert not receipt.rows
+    receipt.feed("[SOAK] launch mission=a_0_2 stage=1")
+    assert receipt.rows[0][1:3] == ("a_0_1", "WON")
+    receipt.feed("[MISSION_OBJECTIVES v1] id=0 state=PENDING primary=true hidden=false")
+    assert not receipt.feed("[MISSION_VERDICT v1] verdict=PASS passed=0 pending=1")
+    assert receipt.rows[-1][2] == "BLOCKED"
+
+
+def test_playthrough_rejects_autowin(tmp_path):
+    import pytest
+    receipt = sc.PlaythroughReceipt("Exodus", tmp_path / "status.md")
+    with pytest.raises(RuntimeError, match="forced-win"):
+        receipt.feed("[SOAK] autowin mission=a_0_1")
