@@ -398,10 +398,12 @@ long TerrainObjectType::init (FilePtr objFile, unsigned long fileSize) {
 	// Read in the data needed for the TerrainObject
 	subType = TERROBJ_NONE;
 	result = bldgFile.seekBlock("TerrainObjectData");
-	if (result != NO_ERR) {
+	const bool hasTerrainObjectData = result == NO_ERR;
+	if (!hasTerrainObjectData)
 		result = bldgFile.seekBlock("TreeData");
-		if (result != NO_ERR)
-			return(result);
+	if (result != NO_ERR)
+		return(result);
+	if (terrainObjectAppearanceClass(hasTerrainObjectData, !hasTerrainObjectData) == TREED_TYPE) {
 		subType = TERROBJ_TREE;
 		objectClass = TREE;
 	}

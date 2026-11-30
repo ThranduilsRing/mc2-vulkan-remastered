@@ -254,23 +254,8 @@ public:
 			// zero-initialized defaults, breaking distance-based tessellation
 			// admission and producing the "GPU path renders zero / falls back to
 			// CPU look" symptom. Mirrors code/gamecam.cpp:178-185 exactly.
-			glm::vec3 camOrig = getCameraOrigin();
-			gos_SetTerrainCameraPos(camOrig.x, camOrig.y, camOrig.z);
-			// The same mission lighting producer as GameCamera::renderTerrainSceneState (sun through the time-of-day state, flat light,
-			// authored-sun ratios and relights), then the same publish.
-			const RenderCore::LegacyMissionLighting lighting = missionLightingInputs();
-			const auto& resolved = GameAdapters::Environment::publishLighting(lighting);
-			gos_SetTerrainMissionFlatLight(resolved.flatLight[0], resolved.flatLight[1], resolved.flatLight[2]);
-			extern void gos_SetNightState(bool, float);
-			extern void gos_SetTerrainDaylightLevel(float);
-			gos_SetNightState(resolved.night, resolved.nightFactor);
-			gos_SetTerrainDaylightLevel(resolved.daylightLevel);
-			int S[3], A[3], F; float D[3];
-			getPropLightContract(S, A, F, D);
-			const float Sf[3] = {float(S[0]), float(S[1]), float(S[2])};
-			const float Af[3] = {float(A[0]), float(A[1]), float(A[2])};
-			extern void gos_SetPropLightContract(const float*, const float*, float, const float*);
-			gos_SetPropLightContract(Sf, Af, float(F), D);
+			// The game's per-frame scene light producer (GameCamera::renderTerrainSceneState calls the same function).
+			GameAdapters::Environment::publishFrameLightState(*this);
 
 			EditorRenderTimer_Begin();                            // CPU phase timing + native GPU pass collection
 
