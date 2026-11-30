@@ -23,6 +23,7 @@ import time
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import console_child
+from proc import kill_tree as _kill_tree
 import configure_ninja as cn
 from ninja_build import TreeLock
 sys.path.insert(0, str(REPO_ROOT / "cmake"))
@@ -197,16 +198,7 @@ def run_with_tree_timeout(command, cwd, env, timeout, log_path=None):
             print(Path(log_path).read_text(errors="replace"), end="")
         return rc
     except subprocess.TimeoutExpired:
-        if os.name == "nt":
-            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                           **console_child.child_kwargs(redirected=True, stdout=subprocess.DEVNULL,
-                                                        stderr=subprocess.DEVNULL))
-        else:
-            import signal
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        _kill_tree(proc.pid)
         proc.wait()
         return None
 

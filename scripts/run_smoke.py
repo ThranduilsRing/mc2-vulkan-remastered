@@ -40,6 +40,7 @@ def _smoke_passthrough_names() -> frozenset:
 
 _SMOKE_PASSTHROUGH = _smoke_passthrough_names()
 
+from scripts import proc
 from scripts.smoke_lib import baselines, manifest, nofocus, render_options_pin, render_resolution, report
 from scripts.smoke_lib import exe_guard as _exe_guard
 from scripts.smoke_lib import pak_gate as _pak_gate
@@ -251,11 +252,11 @@ def _norm_path(p: str) -> str:
 
 
 def _enum_mc2_processes() -> list[tuple[int, str, str]]:
-    """Return (pid, exe_path, command_line) for every running mc2.exe via
-    Win32_Process metadata. ExecutablePath/CommandLine may be empty on PIDs
+    """Return (pid, exe_path, command_line) for every running mc2.exe from the
+    process inventory. ExecutablePath/CommandLine may be empty on PIDs
     we lack rights to query; callers fall back to CommandLine matching.
 
-    This is the impure half (shells PowerShell). The pure path-discrimination
+    This is the impure half (reads the inventory). The pure path-discrimination
     logic lives in _same_path_mc2 below, which is what the unit test exercises."""
     if sys.platform == "linux":
         from scripts.smoke_lib import child_registry
@@ -267,36 +268,10 @@ def _enum_mc2_processes() -> list[tuple[int, str, str]]:
             except OSError:
                 continue
         return rows
-    ps = (
-        "Get-CimInstance Win32_Process -Filter \"Name='mc2.exe'\" | "
-        "ForEach-Object { "
-        "[pscustomobject]@{pid=$_.ProcessId;path=$_.ExecutablePath;cmd=$_.CommandLine} } | "
-        "ConvertTo-Json -Compress"
-    )
     try:
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
-            text=True, stderr=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs())
+        return [(p.pid, proc.exe_path(p), proc.command_line(p)) for p in proc.find(name="mc2.exe")]
     except Exception:
         return []
-    out = (out or "").strip()
-    if not out:
-        return []
-    try:
-        data = json.loads(out)
-    except Exception:
-        return []
-    if isinstance(data, dict):
-        data = [data]
-    procs = []
-    for d in data:
-        try:
-            pid = int(d.get("pid"))
-        except Exception:
-            continue
-        procs.append((pid, d.get("path") or "", d.get("cmd") or ""))
-    return procs
 
 
 # Backwards-compat alias (older callers / tooling may import this name).
@@ -1319,20 +1294,8 @@ def main():
     except FileExistsError:
         # May be stale (previous run crashed without cleanup). Check the PID.
         try:
-            import csv as _csv
             _stale_pid = int(_LOCK_PATH.read_text().strip())
-            _tl = subprocess.run(
-                ["tasklist", "/FI", f"PID eq {_stale_pid}", "/NH", "/FO", "CSV"],
-                capture_output=True, text=True, timeout=15,
-                **nofocus.hidden_kwargs()).stdout
-            # Robust: match the exact PID column (CSV field 1), not a substring of
-            # the whole output. The old .count(str(pid)) gave false-positives on
-            # PID-substring / PID-reuse, wrongly reporting a DEAD lock as alive and
-            # blocking the run with exit 5 (observed 2026-06-27).
-            _still_alive = any(
-                len(_row) >= 2 and _row[1].strip() == str(_stale_pid)
-                for _row in _csv.reader(_tl.splitlines())
-            )
+            _still_alive = proc.pid_alive(_stale_pid)
         except Exception:
             _still_alive = False
         if _still_alive:

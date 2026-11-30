@@ -56,20 +56,20 @@ def _pid(pid) -> int:
     return pid
 
 
-def _spawn_kwargs(redirected: bool, kw: dict) -> dict:
-    if _is_windows():
-        return console_child.child_kwargs(redirected=redirected, **kw)
-    return dict(kw)
-
-
 def spawn(cmd, *, redirected: bool = False, **kw) -> subprocess.Popen:
     """Start a console tool. `redirected` is console_child.child_kwargs' (True when a std stream is captured or piped)."""
-    return subprocess.Popen(cmd, **_spawn_kwargs(redirected, kw))
+    if _is_windows():
+        return subprocess.Popen(cmd, **console_child.child_kwargs(redirected=redirected, **kw))
+    # background-launch: allow POSIX branch: a plain spawn, there is no console window to hide
+    return subprocess.Popen(cmd, **kw)
 
 
 def run(cmd, *, redirected: bool = False, timeout: float | None = None, **kw) -> subprocess.CompletedProcess:
     """spawn() and wait for it; `timeout` kills and reaps the child when it passes."""
-    return subprocess.run(cmd, timeout=timeout, **_spawn_kwargs(redirected, kw))
+    if _is_windows():
+        return subprocess.run(cmd, timeout=timeout, **console_child.child_kwargs(redirected=redirected, **kw))
+    # background-launch: allow POSIX branch: a plain spawn, there is no console window to hide
+    return subprocess.run(cmd, timeout=timeout, **kw)
 
 
 def _processes() -> list:

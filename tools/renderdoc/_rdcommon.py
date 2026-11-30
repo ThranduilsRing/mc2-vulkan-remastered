@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 import os as _os, sys as _sys  # noqa: E401
 _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "..", "scripts"))
-import console_child  # noqa: E402  (windowless console children without a conhost each; scripts/console_child.py)
+import proc  # noqa: E402
 
 DEFAULT_RDOC_DIR = Path(r"C:/Program Files/RenderDoc")
 HERE = Path(__file__).resolve().parent
@@ -217,9 +217,6 @@ def acquire_game_lane(label: str, stale_after: float = 1800.0):
 
 def _pid_alive(pid: int) -> bool:
     try:
-        out = subprocess.run(
-            ["tasklist", "/FI", "PID eq %d" % pid, "/NH"],
-            capture_output=True, text=True, timeout=10, **console_child.child_kwargs(redirected=True))
-        return str(pid) in out.stdout
+        return proc.pid_alive(pid)
     except Exception:
         return False
