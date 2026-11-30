@@ -684,6 +684,74 @@ def quick_rows(root: str, runner=run, base=None) -> list[tuple[str, int, str]]:
     return failed
 
 
+def repair_generated_checks(root, base):
+    """Repair only exact stale diagnostics, then require every check to pass."""
+    changed = set()
+    paths = lines(git_out(root, "diff", "--name-only", base, "HEAD"))
+    import contracts_cache as cc
+    affected = cc.affected_rows(root, paths)
+    checks = [("background_launch", "scripts/check-background-launch.py", ["--quiet"]),
+              ("gate_gen_check", "tools/gate_gen.py", ["--check"])]
+    for label, script, args in checks:
+        if label not in affected or not Path(root, script).is_file():
+            continue
+        command = [sys.executable, "-B", script, *args]
+        result = run(root, command)
+        stale = stale_generated(result.returncode, result.stdout)
+        if stale:
+            refresh_generated(root, stale)
+            changed.update(p for files, _, _ in GENERATED_REGENERATORS if files & stale for p in files)
+            result = run(root, command)
+        if result.returncode:
+            raise Stop(6, f"pre-gate {label} failed:\n{result.stdout}")
+    return changed
+
+
+LEDGER = Path('A:/Games/mc2-ops/ledger.py')
+JOB_STATE = Path.home() / '.claude/plugins/data/codex-openai-codex/state'
+
+
+def mark_shipped(root, refs):
+    """Mark recorded lane task IDs, including Codex jobs identified by assignment branch."""
+    import csv
+    ledger = LEDGER
+    if not ledger.is_file():
+        print('ledger: NOT RUN (ledger.py missing)', file=sys.stderr)
+        return
+    branches = set()
+    current = git_out(root, "branch", "--show-current")
+    for ref in refs:
+        named = ref.removeprefix('refs/heads/')
+        if named.startswith('claude/'):
+            branches.add(named)
+        else:
+            branches.update(lines(git_out(root, "for-each-ref", "--format=%(refname:short)",
+                                          "--points-at", ref, "refs/heads/claude/")))
+    branches.discard(current)
+    if not branches:
+        return
+    names = {b.removeprefix('claude/') for b in branches}
+    with ledger.with_suffix('.tsv').open(encoding='utf-8', newline='') as stream:
+        rows = list(csv.DictReader(stream, delimiter='\t'))
+    for row in rows:
+        task = row['task_id']
+        if row['outcome'] == 'shipped':
+            continue
+        matched = task in names or task in branches
+        if not matched and row['provider'].lower() in ('codex', 'deepseek'):
+            for path in JOB_STATE.glob(f'*/jobs/{task}.json'):
+                job = json.loads(path.read_text(encoding='utf-8'))
+                branch = re.search(r'\bbranch=(\S+)', (job.get('request') or {}).get('prompt', ''))
+                matched = bool(branch and branch[1] in branches)
+                if matched:
+                    break
+        if matched:
+            result = run(root, [sys.executable, '-B', str(ledger), 'mark', task, 'shipped'])
+            if result.returncode:
+                raise Stop(6, f'ledger mark shipped failed for {task}:\n{result.stdout}')
+            print(f'ledger: shipped {task}')
+
+
 def host_jobs():
     try:
         return str(max(1, int(Path("A:/Games/mc2-ops/JOBS").read_text().strip())))
@@ -1803,12 +1871,16 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             if batch and ref != refs[-1]:
                 print(f"{tag} ratchets=OK verify=DEFERRED overlap=0")
+        if batch:
+            mark_shipped(root, refs)
         if batch and merged:
             import contracts_cache as cc
             paths = lines(git_out(root, "diff", "--name-only", window_base, "HEAD"))
             affected = cc.affected_rows(root, paths)
             ratchets = [r for r in RATCHETS if ("cxx17_ratchet" if r[0] == "cxx17" else r[0]) in affected]
             semantic = semantic_precheck(root, tools_dir, paths)
+            if semantic:
+                raise Stop(6, "semantic drift before regeneration: " + str(semantic))
             accepted = lane_merge_baseline.base_baseline_check(root, tools_dir, window_base, ratchets, RATCHET_BASELINES, run, git, lines)
             checked = run_ratchets(root, tools_dir, tighten=False, rows=ratchets)
             debt = semantic + accepted + [(label, rc, tail) for label, rc, tail in checked if rc]
@@ -1817,11 +1889,17 @@ def main(argv: list[str] | None = None) -> int:
             artifacts = regenerate_derived(root, window_base)
             record_ratchet_baselines(root, tools_dir, ratchets)
             artifacts += ["docs/split-map.md"] if any(r[0] == "split_map" for r in ratchets) else []
+            artifacts += sorted(repair_generated_checks(root, window_base))
             rechecked = run_ratchets(root, tools_dir, tighten=False, rows=ratchets)
             remaining = [(label, rc, tail) for label, rc, tail in rechecked if rc]
             remaining += semantic_precheck(root, tools_dir, paths)
             if remaining:
                 raise Stop(6, "ratchet recheck after regeneration failed: " + str(remaining))
+            qfailed = quick_rows(root, base=window_base)
+            if qfailed:
+                print(f"BATCH STOPPED at quick rows ({', '.join(q[0] for q in qfailed)}) merged={len(merged)} remaining=(none)")
+                raise Stop(6, "pre-gate quick rows failed: " + str(qfailed))
+            artifacts += sorted(GENERATED)
             follow = commit_tightened(root, pre_dirty, artifacts)
             merge_sha, _, count = merged[-1]
             merged[-1] = (merge_sha, follow, count)
@@ -1834,14 +1912,6 @@ def main(argv: list[str] | None = None) -> int:
         record = dict(derived_notes=derived_notes, base=window_base, head=git_out(root, "rev-parse", "HEAD"), started=window_started,
                       tree=git_out(root, "rev-parse", "HEAD^{tree}"), **({"hotfix": True} if args.hotfix else {}))
         record_path = Path(root) / "build64-ninja/merge-window.json"
-        if batch and merged and not stopped:
-            qfailed = quick_rows(root, base=window_base)
-            if qfailed:
-                for label, rc, tail in qfailed:
-                    print(f"lane_merge: quick row {label} exited {rc}; last lines:\n{tail}", file=sys.stderr)
-                print(f"BATCH STOPPED at quick rows ({', '.join(q[0] for q in qfailed)}) merged={len(merged)} remaining=(none)")
-                return 6
-            commit_tightened(root, set(), GENERATED)
         if batch and merged and not stopped and args.stage and not batch_lint_ok(root):
             print(f"BATCH STOPPED at lint (merged={len(merged)}); fix, commit, re-run --lint HEAD"); return 6
         record.update(head=git_out(root, "rev-parse", "HEAD"), tree=git_out(root, "rev-parse", "HEAD^{tree}"))

@@ -2,6 +2,7 @@
 name: mc2-merge
 description: Merge window for MC2: batch several lane tips into claude/nifty-mendeleev with tools/lane_merge.py --batch and run the full gate once.
 model: sonnet
+tools: Bash, Read, Edit, Write, Grep, Glob, SubagentHandback, mcp__mc2-repo-intel__*, mcp__mc2-render-state__*
 effort: high
 ---
 
