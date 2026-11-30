@@ -68,7 +68,7 @@ TEST_CASE("campaign menu/manifest tags families authors and Metropolitan names")
     campaignMod(root, "keid-v", "Old FIT title");
     put(root / "keid-v/mod.json", R"({"id":"keid-v","name":"Keid V","description":"Keid V - Young Clan Rebellion campaign for MechCommander 2. By: SirRunOn"})");
     campaignMod(root, "MC2X-DEE", "Dead End");
-    put(root / "MC2X-DEE/mod.json", R"({"id":"MC2X-DEE","name":"Dead End (MC2X DEE)","author":"Wolfman"})");
+    put(root / "MC2X-DEE/mod.json", R"json({"id":"MC2X-DEE","name":"Dead End (MC2X DEE)","author":"Wolfman"})json");
     put(root / "MC2X-DEE/data/campaign/metro.fit", "[Campaign]\nst CampaignName = \"Metropolitan\"\n");
     campaignMod(root, "exodus-original", "Carver V");
     put(root / "exodus-original/mod.json", R"({"id":"exodus-original","name":"Exodus","author":"Magic","dependencies":["mco-compat"]})");
