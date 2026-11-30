@@ -303,10 +303,16 @@ void Mission::updateMissionTest(bool report) {
             capturePositions.push_back(required->getPosition());
     const auto captureSafeTarget = [&](GameObjectPtr enemy) {
         if (mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)) return false;
-        if (enemy->getObjectClass() != GROUNDVEHICLE) return true;
-        auto* type = static_cast<GroundVehicleType*>(enemy->getObjectType());
-        return type->explDmg <= 0 || captureSafeBlast(enemy->getPosition(),
-            (type->explRad + 100.0f) * worldUnitsPerMeter, capturePositions);
+        float damage = 0, radius = 0;
+        if (enemy->getObjectClass() == GROUNDVEHICLE) {
+            auto* type = static_cast<GroundVehicleType*>(enemy->getObjectType());
+            damage = type->explDmg; radius = type->explRad;
+        } else if (enemy->getObjectClass() == BATTLEMECH) {
+            auto* type = static_cast<BattleMechType*>(enemy->getObjectType());
+            damage = type->explDmg; radius = type->explRad;
+        }
+        return damage <= 0 || captureSafeBlast(enemy->getPosition(),
+            (radius + 100.0f) * worldUnitsPerMeter, capturePositions);
     };
     bool extracting = false;
     for (auto* condition : destination->m_conditionList) {
