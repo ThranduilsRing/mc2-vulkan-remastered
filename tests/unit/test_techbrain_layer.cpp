@@ -32,6 +32,18 @@ TEST_CASE("player captures: recover required disabled mechs without a player los
     CHECK(needsRecovery(false, true, nullptr));
 }
 
+TEST_CASE("player captures: gather resources before unaffordable required recovery") {
+    const auto needsFunds = [](bool recoverCapture, long resourcePoints, long recoveryCost) {
+#include "capture_funds.inc"
+        return seekRecoveryFunds;
+    };
+    CHECK(needsFunds(true, 6000, 10000));
+    CHECK_FALSE(needsFunds(true, 10000, 10000));
+    CHECK_FALSE(needsFunds(true, 12000, 10000));
+    CHECK_FALSE(needsFunds(false, 6000, 10000));
+    CHECK_FALSE(needsFunds(true, 6000, -1));
+}
+
 TEST_CASE("player captures: wait for explosive escorts to separate from the convoy") {
     const std::vector<glm::vec3> convoy{{0, 0, 0}, {1000, 0, 0}};
     CHECK_FALSE(captureSafeBlast({40, 0, 0}, 50, convoy));

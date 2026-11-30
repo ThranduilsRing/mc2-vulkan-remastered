@@ -371,6 +371,24 @@ void Mission::updateMissionTest(bool report) {
         }
         break;
     }
+    const bool recoverCapture = captureObjective && objectiveTarget
+        && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
+        && !objectiveTarget->isDestroyed();
+    auto* supportGui = MissionInterfaceManager::instance();
+    const long recoveryCost = supportGui ? supportGui->getControlGui()->playerSupportCost(ControlGui::RECOVERY_TEAM) : -1;
+    const long resourcePoints = LogisticsData::instance->getResourcePoints();
+    const bool seekRecoveryFunds = recoverCapture && resourcePoints < recoveryCost;
+    if (seekRecoveryFunds) {
+        BuildingPtr resource = nullptr;
+        for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
+            auto* building = ObjectManager->getBuilding(i);
+            if (!building || !building->getExists() || building->isDestroyed() || !building->canBeCaptured()
+                || building->getTeamId() == Team::home->getId()
+                || static_cast<BuildingType*>(building->getObjectType())->resourcePoints <= 0) continue;
+            if (!resource || building->distanceFrom(location) < resource->distanceFrom(location)) resource = building;
+        }
+        if (resource) { objectiveTarget = resource; location = resource->getPosition(); }
+    }
     // Stable four-unit squads survive casualties; support units follow the nearest squad.
     std::vector<MoverPtr> units;
     bool hasRepair = false, needsRepair = false;
@@ -479,9 +497,6 @@ void Mission::updateMissionTest(bool report) {
             auto* unit = ObjectManager->getByWatchID(wid);
             return !unit || !unit->getExists() || unit->isDisabled() || unit->isDestroyed();
         });
-        const bool recoverCapture = captureObjective && objectiveTarget
-            && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
-            && !objectiveTarget->isDestroyed();
         if (gui && !purchased && (lostUnit || recoverCapture)) {
             for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                 auto* wreck = ObjectManager->getMover(i);
