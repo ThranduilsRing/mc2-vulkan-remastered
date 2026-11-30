@@ -35,6 +35,7 @@ def test_gate_load_warns_for_frames_but_preserves_hang_and_crash_checks(capsys, 
     events = [ev('EXIT_REASON', 7, reason='game_request')]
     assert ppc.exit_problems(events, {7}, [267], [], gate_load=True) == []
     assert 'WARN: frame 267 ms' in capsys.readouterr().out
+    assert any('frame 267 ms' in p for p in ppc.exit_problems(events, {7}, [267], []))
     events.append(ev('MAIN_STALL', 7, event='begin', gap_ms=50800))
     got = ppc.exit_problems(events, {7, 8}, [267], ['crash_x'], gate_load=True)
     assert len(got) == 3 and any('MAIN_STALL' in p for p in got)

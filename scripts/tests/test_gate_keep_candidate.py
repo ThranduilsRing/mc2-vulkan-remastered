@@ -49,6 +49,7 @@ def _window(monkeypatch, tmp_path, mods_source):
     monkeypatch.setattr(gate, "stage_published", lambda install, **k: None)
     monkeypatch.setattr(gate, "execute_parallel", lambda steps, *a, **k: 1)  # a red verdict must survive
     monkeypatch.setattr(gate, "candidate_identity", lambda install, head, root=None: dict(exe_sha256="e" * 64, exe_commit=head[:12]))
+    monkeypatch.setattr(gate, "execute", lambda *a, **k: 0)  # isolate candidate lifecycle from the pre-gate harness
     gate.CANDIDATE_ERRORS.clear()
     return seed
 
@@ -87,7 +88,7 @@ def test_keep_stock_copy_stages_linked_mods_and_records(monkeypatch, tmp_path):
     assert kept == cand and not install.exists() and not (cand / "stale").exists()
     for name in gate.CANDIDATE_MODS:
         staged = cand / "mods" / name / "data" / "x.fit"
-        assert staged.read_text() == name and os.path.samefile(staged, src / name / "data" / "x.fit")
+        assert staged.read_text() == name and not os.path.samefile(staged, src / name / "data" / "x.fit")
     mark = json.loads((root / gate.CANDIDATE_MARK).read_text())
     assert mark["path"] == str(cand) and mark["exe_sha256"] == "e" * 64 and mark["exe_commit"] == "a" * 12
     gate.drop_candidate(cand, root)

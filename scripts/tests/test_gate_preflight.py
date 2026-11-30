@@ -146,7 +146,7 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
     if broken != 'playpath' and broken != 'missing_install':
         (tmp_path / 'candidate/mods/required').mkdir(parents=True)
     if broken != 'missing_install':
-        for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
+        for mod in gate.CANDIDATE_MODS:
             if broken != 'playpath' or mod == 'mw5_mechs':
                 (tmp_path / 'candidate/mods' / mod).mkdir(parents=True)
     steps.append(('playpath', ['play', '--scenario-dir', 'scenarios', '--scenario', 'playpath'], {}))
@@ -155,6 +155,11 @@ def test_preflight_inputs(tmp_path, monkeypatch, capsys, broken, scheduled_deplo
     if fresh:
         (tmp_path / 'candidate/.deployed_manifest.csv').unlink()
         monkeypatch.setattr(gate, 'CANDIDATE_MODS_SOURCE', tmp_path / 'candidate/mods')
+        if broken == 'playpath':
+            source = tmp_path / 'campaign-mods'
+            for mod in ('MechCommanderOmnitech', 'mco-compat'):
+                (source / mod).mkdir(parents=True)
+            monkeypatch.setattr(gate, 'CANDIDATE_MODS_SOURCE', source)
     assert gate.preflight('a' * 40, tmp_path / 'candidate', 92,
                           steps, seed=tmp_path / 'seed') == int(broken is not None and not (
                               broken == 'seed_parity' and scheduled_deploy is not True))
@@ -212,3 +217,19 @@ def test_deploy_bytes_verified_before_runtime(tmp_path, monkeypatch):
     command = ['python', 'scripts/deploy_payload.py', str(tmp_path), '--allow-new-target']
     assert gate.execute_parallel([('deploy', command, {}), ('tier1', ['runtime'], {})], 'head') == 1
     assert calls == [command] and checked == [(tmp_path, 'head')]
+
+
+def test_fresh_gate_rejects_real_incomplete_campaign_source(tmp_path, monkeypatch, capsys):
+    test_preflight_inputs(tmp_path, monkeypatch, capsys, 'playpath', True, fresh=True)
+    with pytest.raises(RuntimeError, match='bt2018_mechs'):
+        gate.stage_candidate_mods(tmp_path / 'staged')
+
+
+def test_staging_covers_preflight_mod_set(tmp_path, monkeypatch):
+    source = tmp_path / 'source'
+    for name in gate.CANDIDATE_MODS:
+        (source / name).mkdir(parents=True)
+    monkeypatch.setattr(gate, 'CANDIDATE_MODS_SOURCE', source)
+    staged = gate.stage_candidate_mods(tmp_path / 'fresh')
+    assert {Path(p).name for p in staged} == set(gate.CANDIDATE_MODS)
+    assert {'bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'} <= set(gate.CANDIDATE_MODS)
