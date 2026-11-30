@@ -1,7 +1,6 @@
 #pragma once
 #include "Gates/render_options.h"
 #include "../code/game_rules.h"
-#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -57,29 +56,6 @@ ModLayers sessionLayers();                             // the layers this sessio
 bool mountLayers(const ModLayers& layers);
 // A otherModCampaigns() key (or "::campaign" = stock with no mod layer) -> the layers its campaign runs under and its campaign FIT.
 bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit);
-// One Game List row: a campaign key, a stock key or a family header; `text` is what the row shows.
-struct CampaignListRow { std::string key, text; };
-constexpr std::string_view kGroupRow = "group:";   // a family header's key: every campaign key carries "::", so it never collides
-// The Game List's rows: the stock campaigns (no tag), every standalone campaign, then each family's header and, while open, its campaigns.
-template<class Entries>
-inline std::vector<CampaignListRow> campaignListRows(const Entries& entries, const std::vector<std::string>& openGroups) {
-    std::vector<CampaignListRow> rows{{std::string(kStockNoModKey), "Carver V"}, {"::tutorial", "Training Sims"}};
-    for (const auto& entry : entries)
-        if (entry.group.empty()) rows.push_back({entry.key, entry.text});
-    const auto open = [&](std::string_view group) { return std::find(openGroups.begin(), openGroups.end(), group) != openGroups.end(); };
-    std::vector<std::string> groups;
-    for (const auto& entry : entries)
-        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
-    std::sort(groups.begin(), groups.end());   // MC2X above MechCommander Omnitech, whatever campaign sorts first
-    for (const auto& group : groups) {
-        const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return entry.group == group; });
-        rows.push_back({std::string(kGroupRow) + group, (open(group) ? "- " : "+ ") + group + " (" + std::to_string(count) + ")"});
-        if (open(group))
-            for (const auto& entry : entries)
-                if (entry.group == group) rows.push_back({entry.key, "    " + entry.text});
-    }
-    return rows;
-}
 // `from` (the picked campaign's layers) with the add-ons a new campaign's Game Rules MODS rows ask for, and that campaign mod's own base.
 ModLayers rulesLayers(const mc2::rules::GameRules& rules, const ModLayers& from);
 // A cross-mod row starts from the layers it mounted; a row of the session's own campaign from the session's layers (not a solo pack's).
