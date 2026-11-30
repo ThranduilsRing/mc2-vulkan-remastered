@@ -742,8 +742,8 @@ void main(void)
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
-    float swashPhase = time * 1.05 + dot(WorldPos.xy, vec2(0.003, 0.002));
-    float swashFront = 18.0 + 14.0 * sin(swashPhase);
+    float swashPhase = time * F.swash.x + dot(WorldPos.xy, vec2(0.003, 0.002));
+    float swashFront = F.swash.y + F.swash.z * sin(swashPhase);
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
     float rippleCrest = 0.0;
