@@ -9,6 +9,7 @@
 
 #include <cstdlib>
 #include "Gates/gate.h"
+#include "tune_mode_state.h"
 
 float  s_hud_scale = 0.85f;  // default while iterating; RAlt+5 cycles
 bool   s_hud_scale_active = false;  // gated: only shrink during mission
@@ -89,7 +90,8 @@ bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, 
 // hit-tests go through gos_HudInverseMousePoint instead.
 bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh)
 {
-    const bool active = s_hudCanvasActive;
+    // Tune mode replaces this canvas with the central viewport (flushHUDBatch), so its inverse must not apply either.
+    const bool active = s_hudCanvasActive && !tune_mode::active();
     if (!active)
     {
         if (ox)  *ox  = 0;

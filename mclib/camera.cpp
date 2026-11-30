@@ -436,6 +436,7 @@ long Camera::init (FitIniFilePtr cameraFile )
 		}
 		// Per-mission sun (visual_tuning.json sunPitch/sunYaw/sunColor*): day suns only, absolute values so a save re-applies the same.
 		s_authoredSun = {};
+		visualTuning_setSunListener([] { if (eye) eye->retuneSunKeys(); });   // tune mode live sun keys
 		if (!missionLightName.empty() && mc2_mission_light::nightFromSun(dayLightPitch) == 0.0f)
 		{
 			// A keyed save already holds the keyed colours; it also carries the authored ones (Camera::save).
@@ -973,6 +974,27 @@ mc2::lighting::LightingState Camera::lightMembers() const
 	s.amb[0] = ambientRed; s.amb[1] = ambientGreen; s.amb[2] = ambientBlue;
 	s.fogColor = static_cast<uint32_t>(fogColor); s.fogStart = fogStart; s.fogFull = fogFull;
 	return s;
+}
+
+// Tune mode live sun edit: the keys are absolute, so they are applied over the authored sun the load started from (an
+// absent key returns that channel to the mission's own sun). Day suns only, as at load; sunAmbientScale stays load-time
+// (it scales the ambient bytes in place).
+void Camera::retuneSunKeys()
+{
+	if (!s_authoredSun.valid) return;
+	mc2::lighting::LightingState base = lightMembers();
+	base.pitch = s_authoredSun.pitch;
+	base.yaw = s_authoredSun.hasYaw ? s_authoredSun.yaw : lightYaw;
+	for (int i = 0; i < 3; ++i) base.sun[i] = s_authoredSun.sun[i];
+	std::optional<float> rgb[3] = {visualTuning_sunValue("sunColorR"), visualTuning_sunValue("sunColorG"), visualTuning_sunValue("sunColorB")};
+	if (rgb[0] || rgb[1] || rgb[2])   // one channel dragged: the others keep the authored colour
+		for (int i = 0; i < 3; ++i) if (!rgb[i]) rgb[i] = static_cast<float>(s_authoredSun.sun[i]);
+	const mc2::lighting::SunKeys keys{visualTuning_sunValue("sunPitch"), visualTuning_sunValue("sunYaw"), rgb[0], rgb[1], rgb[2], std::nullopt};
+	const mc2::lighting::LightingState keyed = mc2::lighting::applySunKeys(base, keys, true);
+	lightPitch = dayLightPitch = keyed.pitch;
+	lightYaw = keyed.yaw;
+	lightDirection.x = keyed.sunDir[0]; lightDirection.y = keyed.sunDir[1]; lightDirection.z = keyed.sunDir[2];
+	lightRed = dayLightRed = keyed.sun[0]; lightGreen = dayLightGreen = keyed.sun[1]; lightBlue = dayLightBlue = keyed.sun[2];
 }
 
 // The published members are the cache: only publishLight evaluates the live curve.

@@ -204,6 +204,7 @@ struct Mc2TerrainTier1Feed {
     bool                        shorelineOn;
     float                       shorelineWaterElev, shorelineTime, shorelineStrength, shorelineFoamStrength;
     float                       shorelineWetRun, shorelineFoamRun, shorelineEdgeJitter;
+    float                       shoreSwashSpeed, shoreSwashRun, shoreSwashRunAmp;
     const uint8_t*              shorelineMaskRgba;
     int32_t                     shorelineMaskW, shorelineMaskH;
     uint64_t                    shorelineMaskVersion;  // changes on every load; the island re-imports on a change

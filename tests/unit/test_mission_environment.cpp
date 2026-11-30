@@ -62,6 +62,13 @@ void gos_GetWaterDeepColor(float* c) { for (int i=0;i<3;++i) c[i]=waterDeep[i]; 
 void gos_GetWaterShallowColor(float* c) { for (int i=0;i<3;++i) c[i]=waterShallow[i]; } void gos_SetWaterShallowColor(float r,float g,float b) { waterShallow={r,g,b}; }
 void gos_GetWaterSkyTintColor(float* c) { for (int i=0;i<3;++i) c[i]=waterSky[i]; } void gos_SetWaterSkyTintColor(float r,float g,float b) { waterSky={r,g,b}; }
 extern float g_shoreWetRun;
+extern float g_waterSwashFront;
+namespace { std::array<float,4> matBoost{0.9f,0.5f,1.1f,2.5f}; std::array<float,5> matTiling{3,2,1,6,1}; }
+void gos_GetTerrainMatNormalBoost(float* r,float* g,float* d,float* c) { *r=matBoost[0];*g=matBoost[1];*d=matBoost[2];*c=matBoost[3]; }
+void gos_SetTerrainMatNormalBoost(float r,float g,float d,float c) { matBoost={r,g,d,c}; }
+void gos_GetTerrainMatTiling(float* r,float* g,float* d,float* c,float* s) { *r=matTiling[0];*g=matTiling[1];*d=matTiling[2];*c=matTiling[3];*s=matTiling[4]; }
+void gos_SetTerrainMatTiling(float r,float g,float d,float c,float s) { matTiling={r,g,d,c,s}; }
+void gos_SetTerrainTintStrengthScale(float) {}
 
 TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back on the next mission load") {
     TempProfile file(R"({"defaults":{"exposure":1.1},"missions":{"other":{"exposure":1.4}}})");
@@ -76,6 +83,9 @@ TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back 
     CHECK_FALSE(visualTuning_setLive("shoreWetRun",0.0f));      // band width divides: refused, value kept
     CHECK_FALSE(visualTuning_setLive("noSuchKey",1.0f));
     CHECK(waterRipple==0.5f); CHECK(waterDeep[1]==0.25f); CHECK(g_shoreWetRun==24.0f);   // live: applied at once
+    REQUIRE(visualTuning_setLive("terrainMatTilingGrass",5.0f)); CHECK(matTiling[1]==5.0f); CHECK(matTiling[0]==3.0f);
+    REQUIRE(visualTuning_setLive("shoreSwashFront",20.0f)); CHECK(g_waterSwashFront==20.0f);
+    CHECK(visualTuning_defaultValue("shoreFoamStrength")==0.0f);   // shore foam stays off by default (owner 11-28)
     CHECK(visualTuning_value("terrainNormalFlatStrength")==1.5f);
     // The water panel saves only its keys into this mission's entry; the terrain edit stays unsaved.
     REQUIRE(visualTuning_saveKeys({"waterRippleGain","waterDeepColorR","waterDeepColorG","waterDeepColorB","shoreWetRun"},false));

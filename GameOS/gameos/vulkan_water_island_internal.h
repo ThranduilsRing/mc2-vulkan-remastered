@@ -117,8 +117,10 @@ struct WaterFsParams {
     float f9[4];             // off 192 skyTintColor.xyz, w waterWaveBreakup (island run overwrites projAspect; shader does not read it)
     float bake[4];           // off 208 world span, halfMap, baked reflection weather scale RG
     float debug[4];          // off 224 x attribution mode (0 = original shader), y waterDetail off, z baked-reflection march steps (0 = 8), w waterGlintWarm strength (0 = legacy additive glint)
+    float swash[4];          // off 240 tune-mode shoreline: phase speed, front base, front amplitude, pulse width (wu)
+    float foam[4];           // off 256 shore foam strength (0 = off), waterline gain, wash gain, unused
 };
-static_assert(sizeof(WaterFsParams) == 240, "WaterFsParams std140 size (water_geom.frag)");
+static_assert(sizeof(WaterFsParams) == 272, "WaterFsParams std140 size (water_geom.frag)");
 static_assert(offsetof(WaterFsParams, f0) == 16 && offsetof(WaterFsParams, f3) == 64 &&
               offsetof(WaterFsParams, DEEP_COLOR) == 80 && offsetof(WaterFsParams, f4) == 112 &&
               offsetof(WaterFsParams, f7) == 160 && offsetof(WaterFsParams, f9) == 192, "WaterFsParams offsets");

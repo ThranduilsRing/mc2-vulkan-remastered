@@ -26,9 +26,9 @@ layout(early_fragment_tests) in;
 layout(constant_id = 11) const int kReflectionCoverage = 0;
 layout(constant_id = 13) const int kWaterDbgPass = 0;
 layout(constant_id = 14) const int kWaterAbsorption = 0;
-// White shore foam (waterline, swash, breakers, wash) is off (owner 11-28); twin of kShoreFoam in gos_postprocess.h.
-// Open-water whitecaps and actor wakes are not shore foam and stay.
-const bool kShoreFoam = false;
+// White shore foam (waterline, swash, breakers, wash) is off (owner 11-28: shoreFoamStrength 0); twin of kShoreFoam in
+// gos_postprocess.h. Tune mode can raise the strength. Open-water whitecaps and actor wakes are not shore foam and stay.
+#define kShoreFoam (F.foam.x > 0.0)
 #define PREC highp
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
@@ -186,6 +186,8 @@ layout(set = 0, binding = 1, std140) uniform WaterFsParams {
     vec4 f9;              // (u_waterSkyTintColor.xyz, waterWaveBreakup: the island run overwrites projAspect, unread by this shader)
     vec4 bake;            // world span, halfMap, baked reflection weather scale RG
     vec4 debug;           // x attribution (z = baked-reflection march steps, 0 = 8, from Reflection quality); x: 0 normal; 1 march; 2 HDRI; 3 waves; 4 movers; 5 shore; 6 post-discard
+    vec4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
+    vec4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
 } F;
 
 // RUNG-6.5 WATER-REFLECTION PORT: HDRI equirect (copy-once import of GL's
@@ -641,8 +643,8 @@ void main(void)
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
-    float swashPhase = time * 1.05 + dot(WorldPos.xy, vec2(0.003, 0.002));
-    float swashFront = 18.0 + 14.0 * sin(swashPhase);
+    float swashPhase = time * F.swash.x + dot(WorldPos.xy, vec2(0.003, 0.002));
+    float swashFront = F.swash.y + F.swash.z * sin(swashPhase);
     // Positive phase velocity moves each broken crest toward decreasing shore distance.
     // Owner 11-27: the crests read as contour lines. Domain-warp the distance phase with low-frequency noise, break the
     // amplitude into patches and fade it out with depth, so no ridge follows the coast for more than a short run.
@@ -773,8 +775,8 @@ void main(void)
     float shelfFade = smoothstep(0.04, 0.08, length(shoreGrad));
     float nearShore = (1.0 - smoothstep(36.0, 100.0, shoreDistance)) * shelfFade;
     float foam = 1.0 - smoothstep(2.0, 6.0 + foamAA, abs(shoreDistance - washReach));
-    float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * 0.10;
-    float foamMix = kShoreFoam ? (foam * 0.42 * foamBreakup + wash) * nearShore : 0.0;
+    float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * F.foam.z;
+    float foamMix = kShoreFoam ? (foam * F.foam.y * foamBreakup + wash) * nearShore * F.foam.x : 0.0;
     if (shorelineLook > 0) {
         foamMix = 0.0;
         shoreRipple = 0.0;
@@ -812,6 +814,7 @@ void main(void)
                 float waterline = (1.0 - smoothstep(1.2, 3.8 + foamAA, shoreDistance + (lace - 0.5) * 1.6)) * (0.55 + 0.2 * vnoise(q * 3.0)) * coastWeight;
                 foamMix = clamp(max(edge * swashCoverage * holes * coastWeight, waterline) , 0.0, 0.94);
             }
+            foamMix *= F.foam.x;   // tune-mode shore foam strength
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
             float cap = textureGrad(u_shoreFoam, fract(q * 3.1), foamDx * 3.1, foamDy * 3.1).r;
@@ -967,7 +970,7 @@ void main(void)
     if (shorelineLook > 0) {
         // Clear shallows reveal the terrain through the existing premultiplied composite.
         float clearVeil = mix(0.10, 0.80, smoothstep(0.0, 24.0, max(shoreDepth, 0.0)));
-        float pulse = 1.0 - smoothstep(swashFront, swashFront + 16.0, shoreDistance);
+        float pulse = 1.0 - smoothstep(swashFront, swashFront + F.swash.w, shoreDistance);
         clearVeil *= mix(1.0, 0.78, pulse);
         waterA = mix(waterA, shore * WATER_MAX_ALPHA * clearVeil, coastWeight);
         // Surface foam covers reflection and remains visible where the water column is clear.

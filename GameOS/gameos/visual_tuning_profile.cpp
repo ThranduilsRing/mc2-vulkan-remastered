@@ -24,6 +24,9 @@ float g_waterWaveBreakup = 0.0f;  // waterWaveBreakup key: 0 = legacy uniform wa
 float g_waterGlintWarm = 0.0f;  // waterGlintWarm key: 0 = legacy additive sun glint (read by vulkan_water_island_run.cpp)
 // shore* keys: the terrain shoreline wet/foam band knobs (read by gos_TerrainShorelineKnobs), defaults = the former constants.
 float g_shoreStrength = 1.0f, g_shoreWetRun = 16.0f, g_shoreFoamRun = 5.0f, g_shoreEdgeJitter = 4.0f;
+// Swash and shore foam (tune mode, owner 11-29): the former water_geom.frag / terrain_tier1.frag constants. Foam 0 = kShoreFoam off.
+float g_shoreFoamStrength = 0.0f, g_shoreSwashSpeed = 1.05f, g_shoreSwashRun = 24.0f, g_shoreSwashRunAmp = 7.0f;
+float g_waterSwashFront = 18.0f, g_waterSwashAmp = 14.0f, g_waterSwashPulse = 16.0f, g_waterFoamLine = 0.42f, g_waterFoamWash = 0.10f;
 
 // Renderer function forward declarations.
 // Definitions in gameos_graphics.cpp / gos_postprocess.cpp / gos_particle_bridge.cpp.
@@ -35,6 +38,10 @@ extern float gos_GetExposure();
 extern void  gos_SetExposure(float v);
 // Water material knobs (gameos_graphics_water.cpp).
 float gos_GetWaterAbsorptionDensity(); void gos_SetWaterAbsorptionDensity(float v);
+// Terrain material knobs (gameos_graphics_tparams.cpp): saveable from tune mode.
+void gos_GetTerrainMatNormalBoost(float* r, float* g, float* d, float* c); void gos_SetTerrainMatNormalBoost(float r, float g, float d, float c);
+void gos_GetTerrainMatTiling(float* r, float* g, float* d, float* c, float* s); void gos_SetTerrainMatTiling(float r, float g, float d, float c, float s);
+void gos_SetTerrainTintStrengthScale(float s);
 float gos_GetWaterMaxAlpha();          void gos_SetWaterMaxAlpha(float v);
 float gos_GetWaterRippleGain();        void gos_SetWaterRippleGain(float v);
 float gos_GetWaterGlintGain();         void gos_SetWaterGlintGain(float v);
@@ -96,12 +103,18 @@ std::map<std::string, float> engineDefaults() {
         {"terrainClassGrassBrLo",0.22f}, {"terrainClassGrassBrHi",0.40f},
         {"terrainClassDirtRmGLo",-0.02f}, {"terrainClassDirtRmGHi",0.06f},
         {"terrainClassDirtBrLo",0.22f}, {"terrainClassDirtBrHi",0.45f},
+        // Terrain material boost/tiling/tint (tune mode), at the renderer's defaults.
+        {"terrainMatBoostRock",0.9f}, {"terrainMatBoostGrass",0.5f}, {"terrainMatBoostDirt",1.1f}, {"terrainMatBoostConcrete",2.5f},
+        {"terrainMatTilingRock",3}, {"terrainMatTilingGrass",2}, {"terrainMatTilingDirt",1}, {"terrainMatTilingConcrete",6},
+        {"terrainMatTilingSnow",1}, {"terrainTintStrengthScale",1},
         // Tune mode (owner 11-29): the live water material and shoreline band knobs, at the values they had as constants.
         {"waterAbsorption",0.022f}, {"waterMaxAlpha",0.87f}, {"waterRippleGain",0.22f}, {"waterGlintGain",0.30f},
         {"waterDeepColorR",0.03f}, {"waterDeepColorG",0.13f}, {"waterDeepColorB",0.20f},
         {"waterShallowColorR",0.22f}, {"waterShallowColorG",0.45f}, {"waterShallowColorB",0.38f},
         {"waterSkyTintColorR",0.55f}, {"waterSkyTintColorG",0.70f}, {"waterSkyTintColorB",0.85f},
-        {"shoreStrength",1}, {"shoreWetRun",16}, {"shoreFoamRun",5}, {"shoreEdgeJitter",4}};
+        {"shoreStrength",1}, {"shoreWetRun",16}, {"shoreFoamRun",5}, {"shoreEdgeJitter",4},
+        {"shoreFoamStrength",0}, {"shoreSwashSpeed",1.05f}, {"shoreSwashRun",24}, {"shoreSwashRunAmp",7},
+        {"shoreSwashFront",18}, {"shoreSwashAmp",14}, {"shoreSwashPulse",16}, {"shoreFoamLine",0.42f}, {"shoreFoamWash",0.10f}};
 }
 
 bool validValue(std::string_view key, double value) {
@@ -133,12 +146,17 @@ bool validValue(std::string_view key, double value) {
              key.starts_with("waterShallowColor") || key.starts_with("waterSkyTintColor")) hi = 1;
     else if (key == "waterRippleGain" || key == "waterGlintGain") hi = 4;
     else if (key == "shoreStrength") hi = 2;
+    else if (key == "shoreSwashSpeed") hi = 8;
+    else if (key == "shoreFoamStrength" || key == "shoreFoamLine" || key == "shoreFoamWash") hi = 2;
+    else if (key.starts_with("shoreSwash")) hi = 128;
     else if (key == "shoreEdgeJitter") hi = 32;
     else if (key == "shoreWetRun" || key == "shoreFoamRun") { lo = 0.01f; hi = 256; }   // band widths divide: never 0
     else if (key.find("terrainNormal") == 0) {
         if (key.substr(key.size() - 6) == "Period") { lo = 16; hi = 4096; }
         else hi = 4;
     }
+    else if (key.starts_with("terrainMatBoost") || key == "terrainTintStrengthScale") hi = 4;
+    else if (key.starts_with("terrainMatTiling")) { lo = 0.05f; hi = 16; }
     else if (key.find("terrainClass") == 0) {
         hi = 1;
         if (key.find("GmR") != std::string::npos || key.find("RmG") != std::string::npos) lo = -1;
@@ -459,6 +477,29 @@ static void applyKey(mc2::czstring key, float val, int& count) {
         else if (strcmp(key, "shoreWetRun") == 0) g_shoreWetRun = val;
         else if (strcmp(key, "shoreFoamRun") == 0) g_shoreFoamRun = val;
         else if (strcmp(key, "shoreEdgeJitter") == 0) g_shoreEdgeJitter = val;
+        else if (strcmp(key, "shoreFoamStrength") == 0) g_shoreFoamStrength = val;
+        else if (strcmp(key, "shoreSwashSpeed") == 0) g_shoreSwashSpeed = val;
+        else if (strcmp(key, "shoreSwashRun") == 0) g_shoreSwashRun = val;
+        else if (strcmp(key, "shoreSwashRunAmp") == 0) g_shoreSwashRunAmp = val;
+        else if (strcmp(key, "shoreSwashFront") == 0) g_waterSwashFront = val;
+        else if (strcmp(key, "shoreSwashAmp") == 0) g_waterSwashAmp = val;
+        else if (strcmp(key, "shoreSwashPulse") == 0) g_waterSwashPulse = val;
+        else if (strcmp(key, "shoreFoamLine") == 0) g_waterFoamLine = val;
+        else if (strcmp(key, "shoreFoamWash") == 0) g_waterFoamWash = val;
+        count++;
+    } else if (strncmp(key, "terrainMat", 10) == 0) {
+        static const char* const kMats[5] = {"Rock", "Grass", "Dirt", "Concrete", "Snow"};
+        const bool boost = strncmp(key, "terrainMatBoost", 15) == 0;
+        const char* mat = key + (boost ? 15 : 16);
+        float v[5] = {};
+        if (boost) gos_GetTerrainMatNormalBoost(&v[0], &v[1], &v[2], &v[3]);
+        else gos_GetTerrainMatTiling(&v[0], &v[1], &v[2], &v[3], &v[4]);
+        for (int i = 0; i < (boost ? 4 : 5); ++i)
+            if (strcmp(mat, kMats[i]) == 0) { v[i] = val; count++; }
+        if (boost) gos_SetTerrainMatNormalBoost(v[0], v[1], v[2], v[3]);
+        else gos_SetTerrainMatTiling(v[0], v[1], v[2], v[3], v[4]);
+    } else if (strcmp(key, "terrainTintStrengthScale") == 0) {
+        gos_SetTerrainTintStrengthScale(val);
         count++;
     } else if (strncmp(key, "terrainNormal", 13) == 0 || strncmp(key, "terrainGroundAo", 15) == 0) {
         // Vulkan consumes the resolved values directly in fill_frame_ubo.
@@ -647,13 +688,18 @@ std::optional<float> visualTuning_savedValue(std::string_view key) {
     return lookup(visualTuning_resolve(s_environment.mission, sources, session).legacyTuning, key);
 }
 
+static void (*s_sunListener)() = nullptr;
+void visualTuning_setSunListener(void (*fn)()) { s_sunListener = fn; }
+
 bool visualTuning_setLive(std::string_view keyView, float value) {
     const std::string key(keyView);
-    if (!s_environment.legacyTuning.contains(key) || !validValue(key, value)) return false;
+    const bool sun = key.starts_with("sun");   // absent (Revert/Reset to no key) returns the mission's own sun
+    if (!s_environment.legacyTuning.contains(key) || !((sun && value == kSunAbsent) || validValue(key, value))) return false;
     s_environment.legacyTuning[key] = value;
     int count = 0;
     applyKey(key.c_str(), value, count);
     finish(s_environment);   // grade/output, ambient scales and the hash follow the edit this frame
+    if (sun && s_sunListener) s_sunListener();   // the sun keys live on the camera (Camera::retuneSunKeys)
     return true;
 }
 

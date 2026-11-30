@@ -20,6 +20,7 @@ bool visualTuning_saveCurrentToMission();  // write current slider state to JSON
 
 // Tune mode (owner 11-29): live edits of profile keys, per-panel save into the same profile file, revert and reset sources.
 bool visualTuning_setLive(std::string_view key, float value);        // validated; applies to the renderer this frame
+void visualTuning_setSunListener(void (*fn)());                      // called after a live sun* key edit
 std::optional<float> visualTuning_value(std::string_view key);       // current resolved value
 std::optional<float> visualTuning_defaultValue(std::string_view key);  // engine default (Reset)
 std::optional<float> visualTuning_savedValue(std::string_view key);  // the profile files' value for this mission (Revert)
