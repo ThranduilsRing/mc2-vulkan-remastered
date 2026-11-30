@@ -125,6 +125,7 @@ set(SOURCES ${SOURCES}
     runtime_bridge_protocol.cpp
     dbg_asset_globals.cpp
     visual_tuning_profile.cpp
+    tune_mode_state.cpp
     mission_environment_gpu.cpp
     terrain_material_lib.cpp
     # VK-P13-SELECTOR-1 / T1: top-level MC2_RENDER_BACKEND selector (GL-safe; no
