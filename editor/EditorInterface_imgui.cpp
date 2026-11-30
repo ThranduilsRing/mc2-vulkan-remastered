@@ -313,7 +313,7 @@ void EditorInterface::renderToolbarImGui()
 	SceneOutliner::Draw();
 
 	if (ImGui::Button("Inspector", ImVec2(-1.f, 0.f)))
-		InspectorPanel::Toggle();
+		InspectorPanel::Open();
 	InspectorPanel::Draw();
 
 	if (ImGui::Button("Objectives", ImVec2(-1.f, 0.f)))
