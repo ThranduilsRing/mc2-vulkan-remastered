@@ -14,7 +14,6 @@ add_library(gui_runtime STATIC
 
 target_include_directories(gui_runtime PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/3rdparty/ImGuizmo
 )
 
 target_include_directories(gui_runtime PRIVATE
