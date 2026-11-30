@@ -273,7 +273,7 @@ void renderTextElement(UiElement& e, int xOffset, int yOffset, unsigned int colo
 void drawUiListElement(UiElement& e, int xOffset, int yOffset, const PageScale& s);
 void drawUiSliderElement(UiElement& e, int xOffset, int yOffset, const PageScale& s);
 void drawUiCheckRadioElement(UiElement& e, int xOffset, int yOffset, const PageScale& s);
-float getFrameDelta();
+float getFrameDelta(std::chrono::steady_clock::time_point& last);
 
 } // namespace uidefs_detail
 

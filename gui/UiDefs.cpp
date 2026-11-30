@@ -14,6 +14,7 @@ struct UiDefs::GameOSPage::Impl {
     // render() was last called with; getElementScreenRect used (0,0) and
     // returned page-local coords, so the mech-preview composite landed at the
     // wrong screen position (e.g. mechlopedia's (285,58) page offset lost).
+    std::chrono::steady_clock::time_point lastRenderTime{};
     int lastRenderXOffset = 0;
     int lastRenderYOffset = 0;
     bool suppressAnimationElements = false;
@@ -723,7 +724,7 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
     if (!isLoaded())
         return;
 
-    const float frameDelta = getFrameDelta();
+    const float frameDelta = getFrameDelta(impl->lastRenderTime);
     impl->lastRenderXOffset = xOffset;
     impl->lastRenderYOffset = yOffset;
     const PageScale s = currentPageScale(impl->localWidth, impl->localHeight);
@@ -926,6 +927,10 @@ void UiDefs::GameOSPage::render(int xOffset, int yOffset)
                     }
                     }
 
+                    // A selected campaign mission marker stays full bright: no flash-in dim, no hover pulse.
+                    if ((e.btnState == UiElement::BtnState::Pressed || e.btnState == UiElement::BtnState::HighlightPressed) &&
+                        e.key.starts_with("game.mcl_cm_op") && e.legacyAnimateBmp && e.legacyPressedAnimKFCount > 0)
+                        artTint = e.legacyPressedAnimKF[e.legacyPressedAnimKFCount - 1].color;
                     const int savedUvX = e.uvX;
                     const int savedUvY = e.uvY;
                     e.uvX = stateUvX;
