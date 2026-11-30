@@ -57,6 +57,22 @@ def test_playthrough_rejects_autowin(tmp_path):
         receipt.feed("[SOAK] autowin mission=a_0_1")
 
 
+def test_playthrough_records_process_exit_code(tmp_path, monkeypatch):
+    class CrashedProc:
+        def poll(self):
+            return 3221225477  # Windows access violation (0xc0000005).
+
+        def wait(self):
+            return self.poll()
+
+    monkeypatch.setattr(sc, "resolve", lambda *args: {
+        "active_mod": "example", "mc2_mod_deps_string": "", "fit": "campaign"})
+    monkeypatch.setattr(sc.nofocus, "spawn", lambda *args, **kwargs: CrashedProc())
+    assert sc.play_campaign(tmp_path / "mc2.exe", "example", tmp_path / "proofs") == 1
+    assert "| CRASH |" in (tmp_path / "proofs/status.md").read_text()
+    assert "process exit code=3221225477" in (tmp_path / "proofs/status.md").read_text()
+
+
 def test_playthrough_capture_waits_for_simulation_and_camera():
     stages = {}
     def pilot(seconds):

@@ -145,7 +145,8 @@ def play_campaign(exe, campaign, out_root):
                 receipt.record("BLOCKED", "natural win observed; logistics advance not observed")
             elif not receipt.rows or receipt.rows[-1][1] != receipt.mission:
                 receipt.record("CRASH" if proc.poll() not in (None, 0) else "BLOCKED",
-                               "process exited or campaign watchdog expired; see playthrough.log and install crashes/")
+                               f"process exit code={proc.poll()}; process exited or campaign watchdog expired; "
+                               "see playthrough.log and install crashes/")
         finally:
             if proc.poll() is None:
                 proc.kill()
