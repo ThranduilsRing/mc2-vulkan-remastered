@@ -186,6 +186,12 @@ def test_engine_normal_sidecars_are_cooked_only_when_absent_or_stale(tmp_path):
     (tex / "engine_normals.cookver").write_text("1\n")    # an older cook meaning recooks everything
     dp.ensure_engine_normal_cooks(str(tmp_path), cooker)
     assert len(calls) == 3 and calls[2][-1] == "--force"
+    (tex / "engine_normals.cookver").write_text(dp.ENGINE_NORMAL_COOK_VERSION + "\n")   # packed install: loose TGA and sidecar are gone
+    for i in range(6):
+        (tex / f"mat{i}_normal.tga").unlink()
+        (tex / f"mat{i}_normal.ktx2").unlink()
+    dp.ensure_engine_normal_cooks(str(tmp_path), cooker)
+    assert len(calls) == 3
 
 
 def test_forest_floor_cook_is_gated_on_its_own_source(tmp_path, monkeypatch, capsys):

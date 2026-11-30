@@ -2140,8 +2140,12 @@ def ensure_engine_normal_cooks(target_dir, cooker=subprocess.run):
             current = f.read().strip() == ENGINE_NORMAL_COOK_VERSION
     except OSError:
         current = False
-    stale = [i for i in range(6) if not current or not os.path.isfile(os.path.join(tex, f"mat{i}_normal.ktx2")) or
-             os.path.getmtime(os.path.join(tex, f"mat{i}_normal.ktx2")) < os.path.getmtime(os.path.join(tex, f"mat{i}_normal.tga"))]
+    def layer_stale(i):
+        tga, ktx = os.path.join(tex, f"mat{i}_normal.tga"), os.path.join(tex, f"mat{i}_normal.ktx2")
+        if current and not os.path.isfile(tga):
+            return False   # packed install: the pack serves both files, there is no loose TGA to cook from
+        return not os.path.isfile(ktx) or os.path.getmtime(ktx) < os.path.getmtime(tga)
+    stale = [i for i in range(6) if not current or layer_stale(i)]
     if not stale:
         return
     log(f"detail-normal sidecars absent or stale for layers {stale}: cooking them (a few seconds)")
