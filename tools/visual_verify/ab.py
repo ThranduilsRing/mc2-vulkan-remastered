@@ -1040,6 +1040,8 @@ def _swap_spv_rows(rows, dest, shaders_parent, commit, exe_name, exe_path):
     for row in rows:
         if not row:
             continue
+        if row[0].casefold() == 'mission editor.exe':
+            continue  # This staged game A/B does not prove the source install's editor build.
         if row[0] == exe_name:
             row[1:4] = [hashlib.sha256(exe_path.read_bytes()).hexdigest(), str(exe_path.stat().st_size), commit]
         elif row[0] in spv:
@@ -1262,7 +1264,9 @@ def seed_install(install, bookmarks, reference=DEFAULT_INSTALL):
         if not (textures / src.name).exists():
             textures.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, textures / src.name)
-    if not any(textures.glob("*.burnin.*")):
+    packed_burnins = any(p.startswith('data/textures/') and '.burnin.' in p
+                         for p in asset_parity.packed_superseded(install))
+    if not any(textures.glob("*.burnin.*")) and not packed_burnins:
         missing.append(f"{textures}/*.burnin.* (reference {reference} has none)")
     if missing:
         sys.exit("ab.py: install is missing required capture data:\n  " + "\n  ".join(missing)

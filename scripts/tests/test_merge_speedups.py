@@ -568,7 +568,7 @@ def test_window_never_publishes_to_v04(monkeypatch, tmp_path, failure):
     monkeypatch.setattr(gate, "execute_parallel", lambda steps, *a, **k: checked.extend(steps) or int(failure))
     monkeypatch.setattr(gate, "execute", lambda steps, *a, **k: published.extend(steps) or 0)
     assert gate.execute_window(gate.plan(6), "head", keep_going=True) == int(failure)
-    assert not published and staged == [tmp_path]
+    assert [n for n, _, _ in published] == ['harnesses'] and staged == [tmp_path]
     before = next(c for n, c, _ in checked if n == "capture-before")
     assert str(tmp_path).replace("\\", "/") in " ".join(before).replace("\\", "/")
     assert next(c for n, c, _ in checked if n == "deploy")[-2:] == [str(tmp_path), "--allow-new-target"]
@@ -1173,7 +1173,23 @@ def test_gate_reuses_only_fresh_same_head_unit_receipt(tmp_path, monkeypatch, fr
     monkeypatch.setattr(gate, "execute", lambda steps, *a: seen.extend(steps) or 0)
     assert gate.main(["--dry-run", "--proofs-dir", str(tmp_path / "proof")]) == 0   # the box route has its own python-only split
     cmd = next(c for n, c, _ in seen if n == "harnesses")
-    assert "--unit" in cmd and "--python-only" not in cmd
+    assert "--unit" in cmd and "--compile-cache" in cmd and "--python-only" not in cmd
+
+
+@pytest.mark.parametrize('failure', [False, True])
+def test_window_runs_harness_and_unit_before_install_or_runtime(monkeypatch, failure):
+    import merge_gate as gate
+    calls = []
+    monkeypatch.setattr(gate, 'execute', lambda steps, *a, **k: calls.append([s[0] for s in steps]) or int(failure))
+    monkeypatch.setattr(gate, 'stage_published', lambda *a, **k: calls.append('stage'))
+    monkeypatch.setattr(gate, 'settle_capture_reference', lambda steps, **k: steps)
+    def runtime(steps, *a, **k):
+        calls.append([s[0] for s in steps])
+        return 0
+    monkeypatch.setattr(gate, 'execute_parallel', runtime)
+    steps = [('tier1', ['smoke'], {}), ('harnesses', ['harnesses'], {})]
+    assert gate.execute_window(steps, 'head', keep_going=True, install='unused') == int(failure)
+    assert calls == ([['harnesses']] if failure else [['harnesses'], 'stage', ['tier1']])
 
 
 def test_art_selection_handles_git_quoted_unicode_paths(tmp_path, monkeypatch):

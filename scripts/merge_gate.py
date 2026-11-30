@@ -440,6 +440,9 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     for name, command, env in steps:
         if name != 'playpath' or env.get('MC2_GATE_SKIP_REASON'):
             continue
+        for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
+            if not (install / 'mods' / mod).is_dir():
+                errors.append(f'playpath missing mods/{mod}; fix: hardlink it from the existing merge-gate install into {install}')
         from run_player_path import parse_scenario
         scenarios = command[command.index('--scenario') + 1].split(',')
         directory = ROOT / command[command.index('--scenario-dir') + 1]
@@ -618,7 +621,8 @@ class GateState:
             inputs.add(mods.WARNING_BUDGET)
             inputs.add(ROOT / 'system.cfg')
             for directory in ('scripts', 'tools'):
-                inputs.update((ROOT / directory).rglob('*.py'))
+                inputs.update(p for p in (ROOT / directory).rglob('*.py')
+                              if change_domains([p.relative_to(ROOT).as_posix()]) != {'tooling'})
             # Hash bytes, including cached recipes; size/mtime is never proof.
             # Candidate directories have random names; key their contents relatively.
             inputs.update(p for p in base.rglob('*') if p.is_file()
@@ -635,7 +639,7 @@ class GateState:
             if not path.is_absolute():
                 path = ROOT / path
             if path.is_file():
-                if self.runtime_tree and path.resolve() == self.exe.resolve():
+                if self.runtime_tree and path.name == self.exe.name and sha256_path(path) == self.exe_sha():
                     exe_tree = self.runtime_tree   # exe bytes embed HEAD; key it by its engine input tree
                     continue
                 inputs.add(path)
@@ -647,12 +651,24 @@ class GateState:
             if base is not None and path.is_relative_to(base):
                 key = '{INSTALL}/' + path.relative_to(base).as_posix()
             if path.is_file():
-                if base is not None and path == base / '.deployed_manifest.csv':
+                if self.runtime_tree and path.name == self.exe.name and sha256_path(path) == self.exe_sha():
+                    hashes[key] = self.runtime_tree
+                    continue
+                if path.name == '.deployed_manifest.csv':
                     import csv
                     with path.open(encoding='utf-8-sig', newline='') as source:
-                        next(source)
-                        rows = [{k: row[k] for k in ('relpath', 'sha256', 'bytes', 'src_commit')}
-                                for row in csv.DictReader(source)]
+                        if next(csv.reader(source), [])[:2] != ['manifest_version', 'v1']:
+                            hashes[key] = sha256_path(path)
+                            continue
+                        rows = [{k: row[k] for k in ('relpath', 'sha256', 'bytes')}
+                                for row in csv.DictReader(source)
+                                if not row['relpath'].lower().endswith('.pdb')
+                                and row['relpath'].lower() != 'mission editor.exe']
+                    for row in rows:
+                        binary = path.parent / row['relpath']
+                        if (self.runtime_tree and binary.name == self.exe.name and binary.is_file()
+                                and row['sha256'] == sha256_path(binary) == self.exe_sha()):
+                            row['sha256'] = self.runtime_tree
                     hashes[key] = hashlib.sha256(json.dumps(sorted(rows, key=lambda r: r['relpath']), sort_keys=True).encode()).hexdigest()
                     continue
                 with path.open('rb') as source:
@@ -670,6 +686,9 @@ class GateState:
         return hashlib.sha256(json.dumps([command, overrides, hashes, ambient], sort_keys=True).encode()).hexdigest()
 
     def reusable(self, name, command, overrides):
+        def refuse(clause):
+            print(f'[merge_gate] {name}: reuse refused: {clause}; rerunning', flush=True)
+            return False
         row = self.data["stages"].get(name, {})
         sha = self.exe_sha()
         offline = name in OFFLINE_STAGES
@@ -682,29 +701,29 @@ class GateState:
                 exe_ok = bool(fp.get('present') and not fp.get('dirty') and runtime_input_tree(fp.get('sha')) == self.runtime_tree)
             except (OSError, ValueError):
                 exe_ok = False
-        if not ((row.get('head') == self.head or (not offline and (same_runtime or head_delta_nonruntime(row.get('head'), self.head, name))))
-                and (offline or exe_ok)
-                and stage_passed(row.get('status', '')) and not row.get('status', '').startswith(ADVISORY_PREFIX)):   # a red advisory row is rerun, never replayed
-            return False
+        if not (row.get('head') == self.head or (not offline and (same_runtime or head_delta_nonruntime(row.get('head'), self.head, name)))):
+            return refuse('HEAD/runtime inputs changed')
+        if not offline and not exe_ok:
+            return refuse('executable missing or changed')
+        if not stage_passed(row.get('status', '')) or row.get('status', '').startswith(ADVISORY_PREFIX):
+            return refuse('prior status ' + row.get('status', 'missing'))
         specs = (command, overrides) if name == 'mods' else self.specs.get(name, (command, overrides))
         evidence = row.get('evidence', {})
         if not offline and name != 'deploy':
             # Every runtime row is reused only on the evidence it recorded: a missing or edited file refuses it.
             if (name == 'mods' and not row.get('signature')) or not evidence:
-                print(f'[merge_gate] {name}: no recorded evidence hash; rerunning', flush=True)
-                return False
+                return refuse('no recorded evidence hash')
             try:
                 signature = self.signature(*specs)
                 if not all(Path(p).is_file() and hashlib.sha256(Path(p).read_bytes()).hexdigest() == sha
                            for p, sha in evidence.items()):
-                    print(f'[merge_gate] {name}: recorded evidence missing or changed; rerunning', flush=True)
-                    return False
-            except (OSError, ValueError, KeyError):
-                return False
+                    return refuse('recorded evidence missing or changed')
+            except (OSError, ValueError, KeyError) as exc:
+                return refuse(f'input/evidence unreadable: {exc}')
         else:
             signature = self.signature(*specs)
         if row.get("signature") != signature:
-            return False
+            return refuse('command/environment/input signature changed')
         if name == 'deploy' and 'scripts/deploy_payload.py' in command:
             from deploy_payload import verify_published_identity
             target = (Path(command[command.index('--allow-new-target') - 1])
@@ -712,8 +731,7 @@ class GateState:
             try:
                 verify_published_identity(target, ROOT, self.head)
             except (OSError, ValueError, RuntimeError):
-                print(f'[merge_gate] deploy: cached proof requires current payload in {target}', flush=True)
-                return False
+                return refuse(f'cached proof requires current payload in {target}')
         return True
 
     def record(self, name, command, overrides, status, seconds, scheduler_wait=0.0):
@@ -797,7 +815,7 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
                               str(proof / "after"), "--allow-data-delta", "--out-root", str(proof / "ab")], {}),
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
-        ("harnesses", [py, "tools/build_contract_harnesses.py", "--run", "--unit", "-j", str(jobs)], {}),
+        ("harnesses", [py, "tools/build_contract_harnesses.py", "--compile-cache", "--run", "--unit", "-j", str(jobs)], {}),
         # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
         ("mission-load", [py, "scripts/run_smoke.py", "--duration", "0",
                           *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
@@ -1465,6 +1483,16 @@ def keep_stock_copy(install, head, candidate=None, root=None):
 def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinism=False, keep_candidate=False, on_result=None, install=None):
     """Prove a private candidate. Publishing to v0.4 is a separate step (--publish) that runs after the montage has been viewed.
     on_result(rc) runs before the candidate cleanup, so the durable verdict exists even if cleanup fails or hangs."""
+    # Fail pins before staging or any runtime work, including under --keep-going.
+    pre_gate = [s for s in steps if s[0] == 'harnesses']
+    if pre_gate:
+        print('[merge_gate] PRE-GATE harnesses + unit tier', flush=True)
+        rc = execute(pre_gate, head, dry_run, **({} if dry_run else dict(runner=run_child)))
+        if rc:
+            if on_result:
+                on_result(rc)
+            return rc
+        steps = [s for s in steps if s not in pre_gate]
     if not dry_run:
         steps = settle_capture_reference(steps, restore=True)
     if install is not None:
