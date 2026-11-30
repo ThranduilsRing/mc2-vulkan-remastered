@@ -59,6 +59,27 @@ def test_release_and_reacquire_keep_install_and_scratch(slot):
     assert all((p / "retained").read_text() == "cached" for p in (install, scratch))
 
 
+def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch):
+    warmed = []
+    monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(subprocess.run(
+        ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True).returncode))
+    lane_slot.main(["release", slot])
+    assert warmed == [1]                                   # started once, on the detached (released) HEAD
+    lane_slot.acquire("claude/lane-x", no_warm=True)
+    lane_slot.main(["release", slot, "--no-warm"])
+    assert warmed == [1]
+
+
+def test_acquire_prints_no_e_drive_scratch(slot, monkeypatch, capsys):
+    import scratch_reap
+    monkeypatch.setattr(scratch_reap, "ensure_slot_scratch", lambda s: ["G:/mc2-tmp/" + s, "E:/mc2-tmp/" + s])
+    monkeypatch.setattr(lane_slot, "slot_install", lambda p: "G:/mc2-installs/x")
+    slot01 = slot[: -len(Path(slot).name)] + "mc2-slot01"
+    lane_slot._warm_slot(slot01, True)
+    out = capsys.readouterr().out
+    assert "G:/mc2-tmp/mc2-slot01" in out and "E:/" not in out
+
+
 def test_two_branches_acquire_the_same_slot_install(slot, capsys):
     expected = lane_slot.slot_install(slot)
     assert expected == f"{lane_slot.INSTALLS}/pc-lane-01"
