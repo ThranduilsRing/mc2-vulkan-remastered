@@ -613,8 +613,10 @@ DWORD __stdcall RunGameOSLogic()
     }
     GuiRuntime::NewFrame();
     if (g_imguiInitialized) {
-        if (EditorInterface::instance())
+        if (EditorInterface::instance()) {
             EditorInterface::instance()->renderToolbarImGui();
+            EditorInterface::instance()->renderGizmo();
+        }
     }
 #endif
     EditorFramePhase_Begin();

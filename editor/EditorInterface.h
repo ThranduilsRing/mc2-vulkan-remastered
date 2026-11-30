@@ -107,7 +107,15 @@ public:
 	// rotateSelectedObjects). Z stays terrain-locked. Returns false (no-op) for
 	// null / no-appearance / forest-member objects. Pushes ONE undoable action
 	// and marks the mission dirty.
-	bool applyObjectTransform( EditorObject* obj, float worldX, float worldY, float yawDegrees );
+	bool applyObjectTransform( EditorObject* obj, float worldX, float worldY, float yawDegrees,
+	                           ModifyBuildingAction* pending = nullptr );
+	void renderGizmo();
+	void setGizmoOperation(int key);
+	static bool gizmoWantsMouse();
+	int runGizmoSmoke(bool rotate);
+	void beginGizmoDrag();
+	void updateGizmoDrag(const glm::mat4& delta);
+	void endGizmoDrag();
 
 	// Inspector edit: change an object's team/alignment (newTeam in [-1,7]; -1 =
 	// Neutral). Pushes ONE undoable ModifyBuildingAction (its snapshot already
