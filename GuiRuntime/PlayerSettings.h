@@ -306,13 +306,18 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
         // mod's own (Magic's Omnitech original) they are left out; alone (Magic Expansion) the mod is the campaign and keeps its name.
         const bool stockPair = mod.campaigns.contains("campaign") && mod.campaigns.contains("tutorial")
                                && mod.campaigns.at("campaign").title.empty() && mod.campaigns.at("tutorial").title.empty();
+        // Outside a family an untitled campaign.fit beside other campaigns is the stock layout; a titled one is the mod's own (the Omnitech
+        // original ships Exodus and MechWarriror2Mercs): then every row names its own FIT, and each loads exactly the file it names.
+        const bool stockCampaign = mod.campaigns.contains("campaign") && mod.campaigns.at("campaign").title.empty()
+                                   && mod.campaigns.size() > (mod.campaigns.contains("tutorial") ? 2u : 1u);
+        const auto own = mod.campaigns.size() - (mod.campaigns.contains("tutorial") ? 1u : 0u) - (stockCampaign ? 1u : 0u);
         for (const auto& [fit, info] : mod.campaigns) {
             if (fit == "tutorial" && (mod.group.empty() || stockPair)) continue;
             const bool whole = stockPair && fit == "campaign" && mod.campaigns.size() == 2;
             std::string title = info.title.empty() || whole ? mod.name : info.title;
             if (mod.group.empty()) {
-                if (fit == "campaign" && mod.campaigns.size() > (mod.campaigns.contains("tutorial") ? 2u : 1u)) continue;
-                title = mod.name;
+                if (fit == "campaign" && stockCampaign) continue;
+                if (own == 1) title = mod.name;
             } else if (stockPair && fit == "campaign" && !whole) continue;
             const auto suffix = title.find(" (MC2X");
             if (suffix != std::string::npos) title.resize(suffix);
