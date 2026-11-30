@@ -22,6 +22,15 @@ TEST_CASE("PathWork/a repeated move order is only served while a request is queu
     CHECK_FALSE(moveOrderServed(false, -1, 0));
 }
 
+TEST_CASE("PathWork/the off-map start area does not block the first step with the door the search closed again") {
+    using namespace mc2::path_work;
+    CHECK_FALSE(doorClosedForStep(0, true, true));
+    CHECK_FALSE(doorClosedForStep(0, false, true));
+    CHECK(doorClosedForStep(0, false, false));
+    CHECK(doorClosedForStep(1, false, true));
+    CHECK(doorClosedForStep(3, false, true));
+}
+
 TEST_CASE("PathWork/empty zero cost exact threshold overshoot and next tick") {
     using namespace mc2::path_work;
     Request a, b;

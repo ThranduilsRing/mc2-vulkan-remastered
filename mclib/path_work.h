@@ -61,4 +61,10 @@ inline bool moveOrderServed(bool requestPending, long steps0, long steps1) {
     return requestPending || steps0 > 0 || steps1 > 0;
 }
 
+// The global search opens an off-map start area and closes it again when it is done; the first step's door belongs
+// to that area, so there it is closed by the search itself and only a later step's closed door blocks the move.
+inline bool doorClosedForStep(long step, bool doorOpen, bool startAreaOffMap) {
+    return !doorOpen && !(step == 0 && startAreaOffMap);
+}
+
 } // namespace mc2::path_work
