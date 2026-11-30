@@ -14,7 +14,6 @@
 #include <cstdlib>
 #include <algorithm>   // std::min
 #include <bit>
-#include <SDL3_mixer/SDL_mixer.h>
 #include <SDL3/SDL_timer.h>
 
 #include "file.h"   // fileExists
@@ -874,9 +873,9 @@ void video_pause(VideoSession* s, bool paused)
     s->paused = paused;
     if (paused) {
         s->pausedAt = nowSeconds();
-        if (s->audioStreamStarted) Mix_PauseMusic();
+        if (s->audioStreamStarted) reinterpret_cast<SoundSystem*>(soundSystem)->pauseVideoPCMStream(true);
     } else {
-        if (s->audioStreamStarted) Mix_ResumeMusic();
+        if (s->audioStreamStarted) reinterpret_cast<SoundSystem*>(soundSystem)->pauseVideoPCMStream(false);
         if (s->audioTailWall >= 0.0) s->audioTailWall += nowSeconds() - s->pausedAt;
         // Resume: shift clock origin forward by pause duration so the
         // wall-clock fallback path doesn't think we lost time during pause.

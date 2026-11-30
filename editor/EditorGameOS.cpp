@@ -52,6 +52,8 @@
 #include "editorinterface.h"
 
 #include <SDL3/SDL.h>
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
 #include "Gates/gate.h"
 #include "Gates/render_options_publish.h"
 
