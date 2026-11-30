@@ -794,7 +794,10 @@ void main(void)
             }
             vec2 tang = vec2(-nin.y, nin.x);
             float along = dot(tang, normalize(vec2(0.55, -0.84)));
-            riverAmt = land * smoothstep(0.08, 0.35, abs(along)) * smoothstep(0.0, 3.0, shoreDepth);
+            // The near bank must be dry land too: over a submerged shoal the depth gradient points at no shore, and the
+            // flow fired as a speckled patch in open water (owner paradise 11-29 "speckled dark blob").
+            float nearBank = smoothstep(0.0, 4.0, waterFineHeight(WorldPos.xy - nin * (shoreDistance + 16.0)) - F.f7.x);
+            riverAmt = land * nearBank * smoothstep(0.08, 0.35, abs(along)) * smoothstep(0.0, 3.0, shoreDepth);
             if (riverAmt > 0.0) {
                 riverFlow = tang * (along < 0.0 ? -1.0 : 1.0);
                 waveSlope += gsRiverSlope(WorldPos.xy, riverFlow, nin, time * 0.6, shoreDistance, footprint) * riverAmt;
@@ -967,24 +970,12 @@ void main(void)
             sunVis *= staticLit;
         }
     }
-    if (debugMode == 8) {   // TEMP-DIAG: R raster mover map, G RT movers, B static mask
-        float dg = 1.0;
-#ifdef MC2_RT_SUN_SHADOWS
-        dg = rtSunVisibilityMasked(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz, 0x02u, false);
-#endif
-        FragColor = vec4(moverVisibility(WorldPos,vec3(0.0,0.0,1.0)), dg, sunVis, 1.0); GBuffer1 = vec4(0.0); return;
-    }
-    if (debugMode == 9) { FragColor = vec4(tintThick / 60.0, fract(fieldThick / 4.0), hasVisual ? 1.0 : 0.0, 1.0); GBuffer1 = vec4(0.0); return; }
-    if (debugMode == 10) { FragColor = vec4(col, 1.0); GBuffer1 = vec4(0.0); return; }
     // WATER-VISUAL-FIRST-SLICE sky tint (strength 0 default -> mix returns col; GL line 328).
     // Beyond the ripple fade distance a mover shadow is sub-pixel on water: skip the blocker search + PCF there.
     if (debugMode != 4 && waveLOD > 0.0) {
         float moverLit = moverVisibility(WorldPos,vec3(0.0,0.0,1.0));
 #ifdef MC2_RT_SUN_SHADOWS
-        // Movers only: static props already shade the water through u_staticMask (smooth). Their 8-ray penumbra here
-        // speckled a far tree's wide penumbra into a dotted blob offshore (owner 11-29).
-        if (moverShadowFloor(0.4) < 0.999)
-            moverLit = min(moverLit, rtSunVisibilityMasked(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz, 0x02u, false));   // mechs are RT-only
+        moverLit = min(moverLit, rtMoverSunVisibility(WorldPos, vec3(0.0,0.0,1.0), moverFrame.sun.xyz));   // mechs are RT-only
 #endif
         col *= mix(moverShadowFloor(0.4),1.0,moverLit);
         sunVis *= moverLit;
@@ -1037,7 +1028,6 @@ void main(void)
                 geometry=texture(u_waterReflection,reflectionUV);
             }
         }
-        if (debugMode == 13) { FragColor = vec4(geometry.rgb * 4.0 + vec3(0.0, 0.0, geometry.a * 0.25), 1.0); GBuffer1 = vec4(0.0); return; }
         //PORT-BEGIN:waterReflMix
         PREC float fres = REFL_F0 + (1.0 - REFL_F0) * pow(1.0 - max(dot(waveN, vdir), 0.0), 5.0);
         if (shorelineLook == 1) {   // coastal look: exact unpolarised air-to-water Fresnel (IOR 1.333)
@@ -1060,8 +1050,6 @@ void main(void)
     // WATER-WAVES-GLINT: sun (moon at night, half strength) specular on the wave normal, after the reflection mix so
     // the glints sit on top of the reflected sky. The sun altitude takes the shadow clamp (mc2_10 authors a horizon sun),
     // and the radiance is the vertex sun light, so sunset tints the glitter path and shadows remove it.
-    if (debugMode == 15) { FragColor = vec4(riverAmt, coastWeight, length(waveSlope) * 2.0, 1.0); GBuffer1 = vec4(0.0); return; }
-    if (debugMode == 14) { FragColor = vec4(sunVis, length(reactive.xy) * 4.0, reactive.z, 1.0); GBuffer1 = vec4(0.0); return; }
     {
         float glintScale = GLINT_GAIN / 0.30;
         vec3  Ls = uEnv.sunDirLive.xyz;
@@ -1114,8 +1102,6 @@ void main(void)
             float hz = clamp(edgeHazeAmount(WorldPos.xy, F.f8.z) * F.f8.y, 0.0, 1.0);
             premul *= 1.0 - hz; wa *= 1.0 - hz;
         }
-        if (debugMode == 11) { FragColor = vec4(col, 1.0); GBuffer1 = vec4(0.0); return; }
-        if (debugMode == 12) { FragColor = vec4(premul + causticAdd * (1.0 - wa), 1.0); GBuffer1 = vec4(0.0); return; }
         FragColor = vec4(premul + causticAdd * (1.0 - wa), wa);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875);
         return;
