@@ -111,6 +111,25 @@ TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back 
     CHECK(saved2["defaults"]["exposure"]==1.1);
 }
 
+TEST_CASE("MissionEnvironment/tune sun rows resolve current mission values and restore them") {
+    TempProfile file(R"({"defaults":{},"missions":{}})");
+    mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
+    visualTuning_applyProfile("tune-sun-fixture");
+    const std::array<float,6> baseline{38.f, -20.f, 240.f, 210.f, 180.f, 1.f};
+    const char* keys[] = {"sunPitch", "sunYaw", "sunColorR", "sunColorG", "sunColorB", "sunAmbientScale"};
+    visualTuning_setSunBaseline(baseline);
+    for (size_t i = 0; i < baseline.size(); ++i) {
+        CHECK(visualTuning_value(keys[i]) == baseline[i]);
+        CHECK(visualTuning_defaultValue(keys[i]) == baseline[i]);
+        CHECK(visualTuning_savedValue(keys[i]) == baseline[i]);
+        REQUIRE(visualTuning_setLive(keys[i], baseline[i] + 0.5f));
+        REQUIRE(visualTuning_setLive(keys[i], *visualTuning_savedValue(keys[i])));
+        CHECK(visualTuning_value(keys[i]) == baseline[i]);
+    }
+    visualTuning_applyProfile("next-mission");
+    CHECK_FALSE(visualTuning_value("sunYaw"));
+}
+
 TEST_CASE("MissionEnvironment/tune mode scene rect keeps the output aspect inside the central viewport") {
     int x=0,y=0,w=0,h=0;
     REQUIRE(tune_mode::sceneRect(3840,2160,{0.22f,0.05f,0.56f,0.95f},x,y,w,h));

@@ -70,6 +70,7 @@ namespace {
 using Json = nlohmann::json;
 using Environment = RenderCore::MissionEnvironment;
 Environment s_environment;
+std::map<std::string, float> s_sunBaseline;
 VisualTuningSource s_editableSource;
 std::string s_profilePath = "data/visual_tuning.json";
 bool s_hasFile = false;
@@ -537,6 +538,7 @@ std::vector<VisualTuningSource> loadSources(std::map<std::string,float>& session
 } // namespace
 
 void visualTuning_applyProfile(mc2::czstring missionName) {
+    s_sunBaseline.clear();
     std::map<std::string,float> session;
     const auto sources = loadSources(session);
     s_environment = visualTuning_resolve(missionName ? missionName : "",sources,session);
@@ -675,9 +677,19 @@ static std::optional<float> lookup(const std::map<std::string,float>& values, st
     return value;
 }
 
-std::optional<float> visualTuning_value(std::string_view key) { return lookup(s_environment.legacyTuning, key); }
+void visualTuning_setSunBaseline(const std::array<float, 6>& values) {
+    constexpr const char* keys[] = {"sunPitch", "sunYaw", "sunColorR", "sunColorG", "sunColorB", "sunAmbientScale"};
+    for (size_t i = 0; i < values.size(); ++i) s_sunBaseline[keys[i]] = values[i];
+}
+
+static std::optional<float> resolvedSun(std::string_view key, std::optional<float> value) {
+    return value == kSunAbsent ? lookup(s_sunBaseline, key) : value;
+}
+
+std::optional<float> visualTuning_value(std::string_view key) { return resolvedSun(key, lookup(s_environment.legacyTuning, key)); }
 
 std::optional<float> visualTuning_defaultValue(std::string_view key) {
+    if (auto sun = lookup(s_sunBaseline, key)) return sun;
     static const auto defaults = engineDefaults();
     return lookup(defaults, key);
 }
@@ -685,7 +697,7 @@ std::optional<float> visualTuning_defaultValue(std::string_view key) {
 std::optional<float> visualTuning_savedValue(std::string_view key) {
     std::map<std::string,float> session;
     const auto sources = loadSources(session);
-    return lookup(visualTuning_resolve(s_environment.mission, sources, session).legacyTuning, key);
+    return resolvedSun(key, lookup(visualTuning_resolve(s_environment.mission, sources, session).legacyTuning, key));
 }
 
 static void (*s_sunListener)() = nullptr;
