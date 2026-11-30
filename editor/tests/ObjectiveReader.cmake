@@ -27,7 +27,7 @@ target_sources(editor_objective_reader_tests PRIVATE
     shell/PanelProof.cpp shell/ObjectiveProof.cpp shell/FileWorkflow.cpp shell/FileProof.cpp
     "${CMAKE_SOURCE_DIR}/3rdparty/imgui/misc/cpp/imgui_stdlib.cpp")
 target_include_directories(editor_objective_reader_tests PRIVATE shell)
-target_link_libraries(editor_objective_reader_tests PRIVATE imgui SDL2::SDL2)
+target_link_libraries(editor_objective_reader_tests PRIVATE imgui SDL3::SDL3)
 target_include_directories(editor_objective_reader_tests PRIVATE
     "${CMAKE_SOURCE_DIR}/mclib" "${CMAKE_SOURCE_DIR}/code"
     "${CMAKE_SOURCE_DIR}/GameOS" "${CMAKE_SOURCE_DIR}/GameOS/include"
