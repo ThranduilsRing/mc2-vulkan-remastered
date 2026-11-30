@@ -258,12 +258,24 @@ int		LogisticsData::getEncyclopediaMechs( const LogisticsVariant** pChassis, int
 	int retVal = 0;
 	int maxCount = count;
 	count = 0;
+	std::vector<const LogisticsChassis*> listed;
 	for (auto & variant : variants)
 	{
-		if ( variant->getName().find( "Prime" ) != std::string::npos && variant->isDesignerMech() )
+		const auto* chassis = variant->getChassis();
+		if ( !chassis->isVehicle() && variant->isDesignerMech()
+			&& std::find(listed.begin(), listed.end(), chassis) == listed.end() )
 		{
+			// CSV variants are stock configurations; prefer Prime, otherwise the first.
+			const LogisticsVariant* canonical = variant.get();
+			for (const auto& candidate : variants)
+				if (candidate->getChassis() == chassis && candidate->isDesignerMech()
+					&& candidate->getName().find("Prime") != std::string::npos) {
+					canonical = candidate.get();
+					break;
+				}
+			listed.push_back(chassis);
 			if ( count < maxCount )
-				pChassis[count] = variant.get();
+				pChassis[count] = canonical;
 			else 
 				retVal = NEED_BIGGER_ARRAY;
 
@@ -284,8 +296,7 @@ int	LogisticsData::getHelicopters( const LogisticsVariant** pChassis, int& count
 	for (auto & variant : variants)
 	{
 		// Vehicles have a purchase variant too and are listed by getVehicles(); without the chassis test each shows twice.
-		if ( isListedHelicopter( variant->getVariantID(), variant->getName().find( "Prime" ) != std::string::npos,
-			variant->isDesignerMech(), variant->getChassis()->isVehicle() ) )
+		if ( isListedHelicopter( variant->getVariantID(), variant->isDesignerMech(), variant->getChassis()->isVehicle() ) )
 		{
 			if ( count < maxCount )
 				pChassis[count] = variant.get();
