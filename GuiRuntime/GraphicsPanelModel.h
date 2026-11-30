@@ -54,6 +54,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
     {Section::Quality, "Sharpening amount", "Strength of the sharpening.", Ctl::Slider, "PostCASSharpness", nullptr, nullptr, &RenderOptions::postCasSharpness, nullptr, 0, 0, {}, 0.f, 1.f},
+    {Section::Quality, "Render resolution", "Scene resolution relative to the screen; the HUD stays sharp. Below 1 is faster and softer. Applies after a restart.", Ctl::Slider, "RenderScale", nullptr, nullptr, &RenderOptions::renderScale, nullptr, 0, 0, {}, 0.5f, 1.f},
     {Section::Quality, "Draw distance", "How far terrain and objects are drawn before the haze takes them.", Ctl::Choice, "DrawDistance", nullptr, &RenderOptions::drawDistance, nullptr, nullptr, 0, 4, {"Stock", "Balanced", "Performance", "Extended"}},
     // Effects
     {Section::Effects, "Water reflections", "Quality of reflections on water. Off shows the sky only.", Ctl::Choice, "ReflectionQuality", nullptr, &RenderOptions::reflectionQuality, nullptr, nullptr, 0, 4, {"Off", "Low", "Medium", "High"}},
@@ -92,13 +93,15 @@ inline constexpr const char* kPresetNames[] = {"Low", "Medium", "High", "Ultra",
 struct PresetValues {
     int shadowQuality, baseQuality, spatialAA, textureQuality, reflectionQuality, waterDetail, atmosphereQuality, valleyFog, impactDecals;
     bool rtSunShadows, groundAo, vfxSoft, vfxLit, postCas, objectShadows, nonWeaponFx, highObjectDetail;
+    float renderScale;
 };
 inline constexpr PresetValues kPresets[4] = {
     // shadow base aa tex refl wat atmo valley decals | rt ao soft lit cas objShadow fx highObj
-    {0, 1, 1, 0, 1, 0, 1, 0, 1, false, false, false, false, false, true, false, false},  // Low
-    {1, 2, 1, 1, 2, 1, 2, 1, 1, false, true, false, false, false, true, true, true},     // Medium
-    {2, 2, 1, -1, 3, 1, 2, 2, 2, true, true, false, false, false, true, true, true},     // High (the shipped defaults)
-    {2, 2, 1, 3, 3, 1, 2, 2, 2, true, true, true, true, true, true, true, true},         // Ultra
+    // ... | renderScale
+    {0, 1, 1, 0, 1, 0, 1, 0, 1, false, false, false, false, false, true, false, false, 0.75f},  // Low
+    {1, 2, 1, 1, 2, 1, 2, 1, 1, false, true, false, false, false, true, true, true, 1.f},       // Medium
+    {2, 2, 1, -1, 3, 1, 2, 2, 2, true, true, false, false, false, true, true, true, 1.f},       // High (the shipped defaults)
+    {2, 2, 1, 3, 3, 1, 2, 2, 2, true, true, true, true, true, true, true, true, 1.f},           // Ultra
 };
 
 inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
@@ -107,7 +110,7 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
     r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
-    r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas;
+    r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas; r.renderScale = v.renderScale;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
 }
 

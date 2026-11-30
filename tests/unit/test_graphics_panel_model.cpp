@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "../../GuiRuntime/GraphicsPanelModel.h"
 #include "Gates/preferences_cfg.h"
+#include "Gates/render_options_cfg.h"
 #include <cstring>
 #include <set>
 #include <string>
@@ -108,6 +109,22 @@ TEST_CASE("graphics panel/presets differ, never touch the player's own display c
         gp::applyPreset(static_cast<gp::Preset>(b), rb, tb);
         CHECK((!(ra == rb) || !(ta == tb)));
     }
+}
+
+TEST_CASE("graphics panel/Low renders below native, High/Ultra stay native, RenderScale round-trips options.cfg") {
+    mo::RenderOptions r; gp::Toggles t;
+    gp::applyPreset(gp::Preset::Low, r, t);
+    CHECK(r.renderScale < 1.0f);
+    CHECK(r.renderScale >= 0.5f);
+    for (gp::Preset p : {gp::Preset::High, gp::Preset::Ultra}) { gp::applyPreset(p, r, t); CHECK(r.renderScale == 1.0f); }
+    const mo::Option* o = findOption("RenderScale");
+    REQUIRE(o != nullptr);
+    mo::RenderOptions loaded;
+    mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\n", *o, "0.75"));
+    CHECK(loaded.renderScale == 0.75f);
+    loaded.renderScale = 1.0f;
+    mo::cfg::loadFromText(loaded, mo::cfg::set("[MechCommander2]\n", *o, "0.2"));   // out of range keeps the value
+    CHECK(loaded.renderScale == 1.0f);
 }
 
 TEST_CASE("graphics panel/rows round-trip through the value accessors") {

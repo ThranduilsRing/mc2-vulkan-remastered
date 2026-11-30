@@ -2081,7 +2081,7 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
 static bool sceneSizeMismatchesPresent(const EnginePresentVk::Impl& s) {
     VkImageResource* scene = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
     if (!scene) return false;
-    const double scale = mc2::gate::get<"MC2_RENDER_SCALE">();
+    const double scale = mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">());
     return scene->w != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgW * scale))) ||
            scene->h != static_cast<uint32_t>((std::max)(1L, std::lround(s.imgH * scale)));
 }
@@ -2231,7 +2231,7 @@ bool EnginePresentVk::renderNativeCompositeVisual(float exposure,
     vkCmdBindDescriptorSets(cc, VK_PIPELINE_BIND_POINT_GRAPHICS, s.compositeLayout.get(),
                             0, 1, &sceneSet, 0, nullptr);
     const auto& output = visualTuning_environment().output;
-    const bool upscale = mc2::gate::get<"MC2_RENDER_SCALE">() < 1.0 &&
+    const bool upscale = mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()) < 1.0 &&
                          (scene->w < s.imgW || scene->h < s.imgH);
     // Low/Potato (baseQuality < 2) upscale with the single bilinear tap: the 9-tap Catmull-Rom costs 2.1 ms of 3.4 ms on an HD 630 at 720p.
     const bool cubicUpscale = mc2::options::current().baseQuality >= 2;
