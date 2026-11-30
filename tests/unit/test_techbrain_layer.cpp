@@ -2,6 +2,19 @@
 #include "doctest.h"
 
 #include "techbrain_layer.h"
+#include "player_unit_intent.h"
+
+TEST_CASE("player flag objectives: follow an available producer of the required value") {
+    using namespace mc2::player;
+    const std::vector<FlagProducer> producers{
+        {"alpha", true, true, 5}, {"beta", true, false, 7},
+        {"beta", false, true, 8}, {"beta", true, true, 9}};
+    CHECK(flagProducer("alpha", true, producers) == 5);
+    CHECK(flagProducer("beta", true, producers) == 9);
+    CHECK(flagProducer("beta", false, producers) == 8);
+    CHECK_FALSE(flagProducer("gamma", true, producers));
+    CHECK_FALSE(flagProducer("alpha", false, producers));
+}
 
 using namespace mc2::techbrain;
 

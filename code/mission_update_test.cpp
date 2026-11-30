@@ -257,6 +257,25 @@ void Mission::updateMissionTest(bool report) {
     }
     if (!destination || scenarioTime < test.nextOrder || mc2::gate::str<"MC2_PLAY_MISSION_GOTO">().starts_with("attack:")) return;
     test.nextOrder = scenarioTime + 2.0f;
+    // A visible flag objective can be completed by a hidden capture/destroy objective.
+    // Follow that objective's real targets; never change the flag or its status here.
+    std::vector<mc2::player::FlagProducer> producers;
+    std::vector<CObjective*> producerObjectives;
+    for (auto* objective : Team::home->objectives) {
+        for (auto* action : objective->m_actionList)
+            if (auto* flag = dynamic_cast<CSetBooleanFlag*>(action))
+                producers.push_back({flag->FlagID(), flag->FlagValue(),
+                    objective->IsActive() && objective->ReportedStatus() == OS_UNDETERMINED,
+                    static_cast<unsigned>(producerObjectives.size())});
+        producerObjectives.push_back(objective);
+    }
+    for (auto* condition : destination->m_conditionList)
+        if (auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition);
+            flag && flag->Status() != OS_SUCCESSFUL) {
+            if (auto index = mc2::player::flagProducer(flag->FlagID(), flag->FlagValue(), producers))
+                destination = producerObjectives[*index];
+            break;
+        }
     glm::vec3 location{destination->MarkerX(), destination->MarkerY(), 0.0f};
     GameObjectPtr objectiveTarget = nullptr;
     bool captureObjective = false;
