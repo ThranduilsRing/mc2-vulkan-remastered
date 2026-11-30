@@ -1033,6 +1033,7 @@ void EditorInterface::renderMissionToolsImGui()
 		char cmd[1100];
 		snprintf(cmd, sizeof(cmd), "\"%s\" -mission \"%s\"", s_gameExe, missionPath);
 		spec.commandLine = cmd;
+		spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
 		// cwd = the game exe's directory (best effort; "" inherits if unknown).
 		std::string exeDir(s_gameExe);
 		size_t slash = exeDir.find_last_of("/\\");
