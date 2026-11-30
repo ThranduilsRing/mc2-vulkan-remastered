@@ -1087,9 +1087,10 @@ def install_plan(steps, install):
             idx = command.index("--deploy")
             command[idx:idx + 2] = ["--exe", str(install / "mc2.exe")]
         if name == "playpath" and (Path(install) / "mods" / MCO_MOD).is_dir():
-            # The MCO save/load/switch walks join where MCO is staged; their `#! needs` fails an install without it.
+            # Save/load breadth is nightly; mods_switch catches campaign routing per merge.
             idx = command.index("--scenario") + 1
-            command[idx] += "," + ",".join(MCO_PLAYPATHS)
+            nightly = env.get("MC2_GATE_NIGHTLY", os.environ.get("MC2_GATE_NIGHTLY")) == "1"
+            command[idx] += "," + ",".join(MCO_PLAYPATHS if nightly else ("mods_switch",))
         if name in MOD_BATTERY_STAGES:
             # Candidate names are random and their siblings are deleted at exit.
             # Keep the existing incremental payload cache across windows, scoped
@@ -2547,7 +2548,7 @@ def main(argv=None):
                             if n in promoted else "--declared-view" if n in ("capture-after", "compare-captures") and not args.nightly
                             else "scheduled tier")) for n, c, e in steps]
     if args.nightly or args.weekly:
-        steps = [(n, c, dict(e, MC2_GATE_NIGHTLY="1") if n == "harnesses" else e) for n, c, e in steps]
+        steps = [(n, c, dict(e, MC2_GATE_NIGHTLY="1")) for n, c, e in steps]
     if args.before_dir and any(n == "capture-before-classic" for n, _, _ in steps):
         # Reusing pre-fix evidence must not launch that unsafe executable for the classic arm.
         classic_before = args.before_dir.with_name(args.before_dir.name + "-classic")
