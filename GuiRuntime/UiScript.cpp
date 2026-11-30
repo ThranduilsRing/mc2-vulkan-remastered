@@ -143,7 +143,9 @@ void frame() {
         bool ok = window && SDL_GetWindowWMInfo(window, &info);
         if (ok) {
             HWND root = ::GetAncestor(info.info.win.window, GA_ROOT);
-            ok = step.op == "command" ? !!::PostMessage(root, WM_COMMAND, step.frames, 0)
+            HWND commandWindow = ::GetParent(info.info.win.window);
+            if (!commandWindow) commandWindow = root;
+            ok = step.op == "command" ? !!::PostMessage(commandWindow, WM_COMMAND, step.frames, 0)
                 : !!::SetWindowPos(root, nullptr, 0, 0, static_cast<int>(step.dx), static_cast<int>(step.dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         finish(ok ? "found" : "missing");
