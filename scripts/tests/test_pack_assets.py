@@ -27,6 +27,19 @@ def test_classifier_classes():
     assert tgl_audit.classify("a_y", (256, 256), (128, 128), trees) == "d"
 
 
+def test_cached_build_passes_source_index_to_lossy_lookup(tmp_path, monkeypatch):
+    src, out = tmp_path / "src", tmp_path / "out"
+    (src / "data").mkdir(parents=True)
+    (src / "data/lossy.ktx2").write_bytes(b"sidecar")
+    index, seen = {"source-index": []}, []
+    monkeypatch.setattr(pa, "load_srcindex", lambda _: index)
+    monkeypatch.setattr(pa, "read_ktx2_levels", lambda _: (145, False, 8, 8, []))
+    monkeypatch.setattr(pa, "find_source", lambda idx, *args: seen.append(idx))
+    pa.build(src, out, 1, None, tmp_path / "cache")
+    assert seen == [index]
+    assert json.loads((out / "pack-manifest.json").read_text())["lossy_only"][0]["path"] == "data/lossy.ktx2"
+
+
 def test_lossless_roundtrip_gray_png_named_tga_and_alias(tmp_path):
     rng = np.random.default_rng(3)
     src, out = tmp_path / "src", tmp_path / "packs"
