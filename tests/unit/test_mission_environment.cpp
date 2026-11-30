@@ -71,6 +71,7 @@ TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back 
     REQUIRE(visualTuning_setLive("waterRippleGain",0.5f));
     REQUIRE(visualTuning_setLive("waterDeepColorG",0.25f));
     REQUIRE(visualTuning_setLive("shoreWetRun",24.0f));
+    const auto flatLoaded=visualTuning_value("terrainNormalFlatStrength");   // the base loose profile may author it
     REQUIRE(visualTuning_setLive("terrainNormalFlatStrength",1.5f));
     CHECK_FALSE(visualTuning_setLive("shoreWetRun",0.0f));      // band width divides: refused, value kept
     CHECK_FALSE(visualTuning_setLive("noSuchKey",1.0f));
@@ -79,8 +80,8 @@ TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back 
     // The water panel saves only its keys into this mission's entry; the terrain edit stays unsaved.
     REQUIRE(visualTuning_saveKeys({"waterRippleGain","waterDeepColorR","waterDeepColorG","waterDeepColorB","shoreWetRun"},false));
     CHECK(visualTuning_savedValue("waterRippleGain")==0.5f);
-    CHECK(visualTuning_savedValue("terrainNormalFlatStrength")==1.0f);
-    std::ifstream input(file.path); nlohmann::json saved; input>>saved;
+    CHECK(visualTuning_savedValue("terrainNormalFlatStrength")==flatLoaded);
+    nlohmann::json saved; { std::ifstream input(file.path); input>>saved; }   // closed before the next save renames over it
     CHECK(saved["missions"]["other"]["exposure"]==1.4);
     CHECK(saved["defaults"]["exposure"]==1.1);
     CHECK_FALSE(saved["missions"]["paradise"].contains("terrainNormalFlatStrength"));
@@ -90,12 +91,12 @@ TEST_CASE("MissionEnvironment/tune mode live edits save per panel and load back 
     CHECK(waterRipple==0.22f); CHECK(g_shoreWetRun==16.0f);
     visualTuning_applyProfile("paradise");
     CHECK(waterRipple==0.5f); CHECK(waterDeep[1]==0.25f); CHECK(g_shoreWetRun==24.0f);
-    CHECK(visualTuning_value("terrainNormalFlatStrength")==1.0f);
+    CHECK(visualTuning_value("terrainNormalFlatStrength")==flatLoaded);
     // Reset returns to the engine defaults (the former constants); defaults save into the "defaults" block.
     CHECK(visualTuning_defaultValue("waterRippleGain")==0.22f);
     REQUIRE(visualTuning_setLive("waterMaxAlpha",0.6f));
     REQUIRE(visualTuning_saveKeys({"waterMaxAlpha"},true));
-    std::ifstream again(file.path); nlohmann::json saved2; again>>saved2;
+    nlohmann::json saved2; { std::ifstream again(file.path); again>>saved2; }
     CHECK(saved2["defaults"]["waterMaxAlpha"].get<float>()==0.6f);
     CHECK(saved2["defaults"]["exposure"]==1.1);
 }
