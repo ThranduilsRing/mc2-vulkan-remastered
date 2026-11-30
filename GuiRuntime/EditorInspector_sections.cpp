@@ -11,11 +11,13 @@ namespace EditorInspector {
 // Draw the Renderer Features window.
 void drawFeaturesWindow() {
     if (s_featuresOpen) {
-        ImGui::SetNextWindowSize(ImVec2(600, 440), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(600, 560), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Renderer Features", &s_featuresOpen)) {
             ImGui::TextUnformatted("MC2_* feature gates  --  Ctrl+Shift+F to close");
             ImGui::TextUnformatted("Hover 'Feature' column for doc string.");
             ImGui::Separator();
+
+            drawSceneDebugView();
 
             if (ImGui::BeginTable("##feats", 4,
                     ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg
@@ -90,6 +92,51 @@ void drawFeaturesWindow() {
         }
         ImGui::End();
     }
+}
+
+// The scene debug view in the game: the same mode list and category toggles as the editor's View
+// dropdown (RenderCore/EngineView.h), on the same renderer state. The choice persists in the
+// install's debug_state folder (a dev settings file, never options.cfg).
+void drawSceneDebugView() {
+    RenderCore::SceneDebugView& dv = RenderCore::sceneDebugView();
+    int current = RenderCore::sceneDebugModeIndex(dv.mode);
+    if (current >= RenderCore::sceneDebugModeCount()) current = 0;   // a saved mode this device cannot draw
+    bool changed = false;
+    ImGui::TextUnformatted("Scene debug view (shared with the editor)");
+    if (ImGui::BeginCombo("View", RenderCore::kSceneDebugModes[current].label)) {
+        for (int i = 0; i < RenderCore::sceneDebugModeCount(); ++i)
+            if (ImGui::Selectable(RenderCore::kSceneDebugModes[i].label, i == current)) {
+                dv.mode = RenderCore::kSceneDebugModes[i].mode;
+                changed = true;
+            }
+        ImGui::EndCombo();
+    }
+    ImGui::SameLine();
+    ImGui::BeginGroup();
+    for (int i = 0; i < RenderCore::kSceneDebugCategoryCount; ++i) {
+        if (i) ImGui::SameLine();
+        const uint32_t bit = RenderCore::kSceneDebugCategories[i].bit;
+        bool on = (dv.visible & bit) != 0;
+        if (ImGui::Checkbox(RenderCore::kSceneDebugCategories[i].label, &on)) {
+            if (on) dv.visible |= bit; else dv.visible &= ~bit;
+            changed = true;
+        }
+    }
+    ImGui::EndGroup();
+    if (changed) {
+        std::error_code ec;
+        std::filesystem::create_directories("debug_state", ec);
+        RenderCore::saveSceneDebugSettings(kSceneDebugSettings);
+    }
+}
+
+// The saved choice, once per session (a fixture command may have set the view already: that session
+// override stands).
+void loadSceneDebugViewOnce() {
+    static bool loaded = false;
+    if (loaded) return;
+    loaded = true;
+    if (RenderCore::sceneDebugView().persist) RenderCore::loadSceneDebugSettings(kSceneDebugSettings);
 }
 
 // Draw the save-camera-bookmark and save-camera-view buttons.
