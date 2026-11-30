@@ -19,7 +19,9 @@ TEST_CASE("order menu: a release is never filtered in any state, for any key") {
                 Menu menu;
                 if (open) menu.open(Order{{1}, 2}, 1);
                 menu.escClaimed = claimed;
-                CAPTURE(esc); CAPTURE(open); CAPTURE(claimed);
+                CAPTURE(esc);
+                CAPTURE(open);
+                CAPTURE(claimed);
                 CHECK(keyAction(Edge::Released, menu.pressBlocked(esc)) == KeyAction::Release);
             }
     // Also after the menu closed for each reason.

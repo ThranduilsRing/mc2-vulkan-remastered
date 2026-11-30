@@ -178,7 +178,9 @@ TEST_CASE("torso twist: real Atlas bearing about sampled axis and unchanged legs
             REQUIRE(p.SquareLength() > 1e-12f);
             REQUIRE(q.SquareLength() > 1e-12f);
             const float bearing = std::atan2(axis * (p ^ q), p * q) / 0.01745329252f;
-            CAPTURE(n); CAPTURE(yaw); CAPTURE(bearing);
+            CAPTURE(n);
+            CAPTURE(yaw);
+            CAPTURE(bearing);
             REQUIRE(std::abs(bearing - yaw) <= 0.05f);
         }
         for (const char* n : {"j_LHip", "j_LThigh", "j_LCalf", "j_LFoot", "j_RHip", "j_RThigh", "j_RCalf", "j_RFoot"}) {
