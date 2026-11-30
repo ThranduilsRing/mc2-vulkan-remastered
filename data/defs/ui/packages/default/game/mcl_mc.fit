@@ -3094,13 +3094,13 @@ GuiText {
     layer = "text"
     aliasOverride = "cost of changes header"
     sourceControlType = "Text4"
-    rect = "27,497,100,23"
-    legacyLocalRect = "27,497,100,23"
+    rect = "27,499,100,12"
+    legacyLocalRect = "27,499,100,12"
     legacyRectSource = "xywh"
     uiPackage = "default"
     rectModel = "legacy_imgui.modern_rect_v1"
-    controlRect = "27,497,100,23"
-    textRect = "27,497,100,23"
+    controlRect = "27,499,100,12"
+    textRect = "27,499,100,12"
     textRectMode = "control_rect_fallback"
     textLegacyId = 27321
     textKey = "legacy.mc2res.27321"
@@ -3112,7 +3112,7 @@ GuiText {
     legacyFontComment = "use arialnarrow8"
     font = "Agency Regular"
     fontStyle = "Regular"
-    fontSize = 14
+    fontSize = 8
     bold = false
     italic = false
     textAlign = "left"
@@ -4419,7 +4419,7 @@ GuiButton {
     editMode = "linked_control_with_independent_text"
     textRect = "362,88,54,16"
     textRectMode = "explicit_legacy"
-    visibleText = "STRIP ARMOR"
+    visibleText = "strip armor"
     textMissing = false
     font = "Agency Bold"
     fontStyle = "Bold"
@@ -4480,7 +4480,7 @@ GuiButton {
     editMode = "linked_control_with_independent_text"
     textRect = "429,88,53,16"
     textRectMode = "explicit_legacy"
-    visibleText = "MAX ARMOR"
+    visibleText = "max armor"
     textMissing = false
     font = "Agency Bold"
     fontStyle = "Bold"
@@ -4541,7 +4541,7 @@ GuiButton {
     editMode = "linked_control_with_independent_text"
     textRect = "362,114,54,16"
     textRectMode = "explicit_legacy"
-    visibleText = "STRIP WEAPONS"
+    visibleText = "strip weapons"
     textMissing = false
     font = "Agency Bold"
     fontStyle = "Bold"

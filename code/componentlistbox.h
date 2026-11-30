@@ -101,7 +101,6 @@ class ComponentListItem : public aListItem
 		aAnimGroup*	pChildAnims[6];
 
 		LogisticsComponent* pComponent;
-		int componentRefusal = 0;
 
 		static void assignAnimation( FitIniFile& file,
 			int whichChild, char animNames[COMP_ANIMATION_COUNT][32], aObject* pObject );
