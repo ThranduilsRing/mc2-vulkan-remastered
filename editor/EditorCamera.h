@@ -110,7 +110,7 @@ public:
 			Camera::init();
 			missionView.reset();
 			compass = NULL;
-			drawCompass = true;
+			drawCompass = false;
 			cameraLineChanged = 0;
 			theSky = NULL;
 			// Zoom range is set per-frame in render() (Camera::init resets these).
