@@ -562,13 +562,12 @@ void drawUiCheckRadioElement(UiElement& e, int xOffset, int yOffset, const PageS
     renderTextElement(e, xOffset, yOffset, e.textColor, s);
 }
 
-float getFrameDelta()
+float getFrameDelta(std::chrono::steady_clock::time_point& last)
 {
-    using Clock = std::chrono::steady_clock;
-    static Clock::time_point s_last = Clock::now();
-    const auto now = Clock::now();
-    const float dt = std::chrono::duration<float>(now - s_last).count();
-    s_last = now;
+    // Per page: a shared clock gave every page after the first in a frame a ~0 delta, freezing its button animations.
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = std::chrono::duration<float>(now - last).count();
+    last = now;
     return (dt > 0.0f && dt < 0.2f) ? dt : (1.0f / 60.0f);
 }
 
