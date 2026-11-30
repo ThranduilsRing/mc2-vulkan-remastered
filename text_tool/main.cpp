@@ -202,7 +202,8 @@ int main(int argc, char** argv)
     gosGlyphInfo gi;
     gi.num_glyphs_ = NUM_GLYPHS;
     gi.start_glyph_ = START_GLYPH;
-    gi.glyphs_ = gm;
+    gi.glyphs_ = std::make_unique<gosGlyphMetrics[]>(NUM_GLYPHS);
+    for (int i = 0; i < NUM_GLYPHS; ++i) gi.glyphs_[i] = gm[i];
     gi.max_advance_ = max_advance;
     gi.font_ascent_ = maxFontAscent;
     gi.font_line_skip_ = fontLineSkip;
