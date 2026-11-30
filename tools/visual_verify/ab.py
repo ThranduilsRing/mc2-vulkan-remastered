@@ -32,6 +32,7 @@ from smoke_lib import nofocus  # noqa: E402
 import mc2_env_pin as env_pin  # noqa: E402
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
 from proc import kill_tree as _kill_tree  # noqa: E402
+import paths  # noqa: E402
 import asset_parity  # noqa: E402
 import bookmark_sets  # noqa: E402  (scripts/bookmark_sets.py: shared bookmark-set resolver, also used by capture.py)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,7 +42,7 @@ import cooked_outputs  # noqa: E402  (tools/cooked_outputs.py: the PC-cooked out
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-DEFAULT_INSTALL = "A:/Games/mc2-opengl/mc2-win64-v0.4"
+DEFAULT_INSTALL = str(paths.OWNER_INSTALL)
 THRESH = 24
 
 

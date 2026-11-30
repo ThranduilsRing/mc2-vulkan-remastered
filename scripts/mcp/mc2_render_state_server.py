@@ -31,15 +31,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
 import proc  # noqa: E402
+import paths  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
 
-_DEPLOY_DIR = Path(os.environ.get("MC2_DEPLOY_DIR", "A:/Games/mc2-opengl/mc2-win64-v0.4"))
-_EDITOR_DEPLOY_DIR = Path(os.environ.get(
-    "MC2_EDITOR_DEPLOY_DIR",
-    "A:/Games/mc2-opengl/mc2-win64-v0.4"))
+_DEPLOY_DIR = Path(os.environ.get("MC2_DEPLOY_DIR", paths.OWNER_INSTALL))
+_EDITOR_DEPLOY_DIR = Path(os.environ.get("MC2_EDITOR_DEPLOY_DIR", paths.OWNER_INSTALL))
 _STATE_DIR = _DEPLOY_DIR / "debug_state"
 _LATEST = _STATE_DIR / "latest_render_state.json"
 _HISTORY_SLOTS = 8
