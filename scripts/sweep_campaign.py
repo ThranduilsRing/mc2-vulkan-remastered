@@ -74,6 +74,22 @@ class PlaythroughReceipt:
         return True
 
 
+def playthrough_capture(mission, line, stages):
+    """Wait for live simulation and a settled low camera, past loading frames."""
+    if not mission or "[PLAYER_PILOT v1]" not in line:
+        return ""
+    fields = dict(re.findall(r"(\w+)=(\S+)", line))
+    seconds = float(fields["time"])
+    stage = stages.get(mission, 0)
+    if stage == 0 and seconds >= 10:
+        stages[mission] = 1
+        return f"camera {fields['x']} {fields['y']} 0 900 20\n"
+    if stage == 1 and seconds >= 20:
+        stages[mission] = 2
+        return f"screenshot play_{mission}\n"
+    return ""
+
+
 def play_campaign(exe, campaign, out_root):
     """Called only by run_smoke: reuse the player brain, never force objectives."""
     deploy = exe.resolve().parent
@@ -107,7 +123,7 @@ def play_campaign(exe, campaign, out_root):
         try:
             with log.open(encoding="utf-8", errors="replace") as reader:
                 deadline = time.monotonic() + 7000
-                captured = set()
+                capture_stages = {}
                 while proc.poll() is None and time.monotonic() < deadline:
                     line = reader.readline()
                     if not line:
@@ -115,14 +131,9 @@ def play_campaign(exe, campaign, out_root):
                         continue
                     if not receipt.feed(line):
                         break
-                    if receipt.mission and receipt.mission not in captured and "[MISSION_OBJECTIVES v1]" in line:
-                        fit = deploy / "mods" / campaign / "data/missions" / (receipt.mission + ".fit")
-                        text = fit.read_text(encoding="latin1") if fit.exists() else ""
-                        x = re.search(r"(?im)^f PositionX\s*=\s*([-\d.]+)", text)
-                        y = re.search(r"(?im)^f PositionY\s*=\s*([-\d.]+)", text)
-                        if x and y:
-                            commands.write_text(f"camera {x[1]} {y[1]} 0 900 20\nscreenshot play_{receipt.mission}\n")
-                            captured.add(receipt.mission)
+                    command = playthrough_capture(receipt.mission, line, capture_stages)
+                    if command:
+                        commands.write_text(command)
                 for line in reader:
                     receipt.feed(line)
             if receipt.pending:

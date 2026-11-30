@@ -52,3 +52,16 @@ def test_playthrough_rejects_autowin(tmp_path):
     receipt = sc.PlaythroughReceipt("Exodus", tmp_path / "status.md")
     with pytest.raises(RuntimeError, match="forced-win"):
         receipt.feed("[SOAK] autowin mission=a_0_1")
+
+
+def test_playthrough_capture_waits_for_simulation_and_camera():
+    stages = {}
+    def pilot(seconds):
+        return f"[PLAYER_PILOT v1] time={seconds} x=12 y=34"
+    assert not sc.playthrough_capture("a", "[MISSION_OBJECTIVES v1] id=0", stages)
+    assert not sc.playthrough_capture("a", pilot(0), stages)
+    assert sc.playthrough_capture("a", pilot(10), stages) == "camera 12 34 0 900 20\n"
+    assert not sc.playthrough_capture("a", pilot(10), stages)
+    assert sc.playthrough_capture("a", pilot(20), stages) == "screenshot play_a\n"
+    assert not sc.playthrough_capture("a", pilot(30), stages)
+    assert sc.playthrough_capture("b", pilot(10), stages).startswith("camera ")
