@@ -134,6 +134,7 @@ bool EditorObjectMgr::load( PacketFile& PakFile, int whichPacket )
 	File file;
 	file.open( pBuffer, size );
 	int count = file.readLong();
+	struct LoadFlag { LoadFlag() { g_editorObjectLoadInProgress = g_editorStaticPrewarmPending = true; } ~LoadFlag() { g_editorObjectLoadInProgress = false; } } loadFlag;
 
 	for ( int i = 0; i < count; ++i )
 	{

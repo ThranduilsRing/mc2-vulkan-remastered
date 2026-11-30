@@ -16,7 +16,7 @@ from smoke_lib import nofocus  # noqa: E402
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
-    ap.add_argument("--mission", required=True, help="pak path or stock:<name> (loose stock pak in the install)")
+    ap.add_argument("--mission", required=True, help="pak path or stock:<name> (the install's data/missions/<name>.pak; the editor serves it through the VFS, so a packed stock mission works)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--backend", choices=("vulkan",), default=None)
     ap.add_argument("--frame", type=int, default=150)

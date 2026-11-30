@@ -258,7 +258,9 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			bldgFile.seekBlock("General");				
 			bldg.isHoverCraft = false;
 			bldgFile.readIdBoolean("HoverCraft", bldg.isHoverCraft);
-			bldgFile.seekBlock("ObjectType");				
+			// The game's TerrainObjectType::init: a TreeData block without TerrainObjectData makes a TERROBJ_TREE.
+			bldg.terrainTree = bldgFile.seekBlock("TerrainObjectData") != NO_ERR && bldgFile.seekBlock("TreeData") == NO_ERR;
+			bldgFile.seekBlock("ObjectType");
 			char tmpBuf[2000];
 			strcpy(tmpBuf, "");
 			bldgFile.readIdString("Name", tmpBuf, 1000);
@@ -607,7 +609,7 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 
 		unsigned long c1, c2, c3;
 		tmp->getColors(c1, c2, c3);
-		tmp->appearance()->resetPaintScheme(c1, c2, c3);
+		tmp->setColors(c1, c2, c3);   // the game's paint order: (highlight1, highlight2, base)
 	}
 	
 	int cellRow = 0;
@@ -630,6 +632,12 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 	info->appearance()->setInView( true );
 	info->appearance()->rotation = rotation;
 	info->appearance()->teamId = isAlignable( info->id ) ? alignment : EDITOR_TEAMNONE;
+	if (auto* unit = dynamic_cast<Unit*>(info))
+	{
+		unsigned long c1, c2, c3;   // repaint now the team is known (player units take the player scheme)
+		unit->getColors(c1, c2, c3);
+		unit->setColors(c1, c2, c3);
+	}
 	if ( scale != 1.0 )
 		info->appearance()->scale( scale );
 
@@ -670,7 +678,9 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 		// registerStatic arms the light-bake latch. The load-time drain is one-shot,
 		// so objects placed after loading need an explicit bake to become static
 		// and visible to the GPU batcher.
-		if ( eye && eye->getNumLights() > 0 )
+		// A mission load leaves the latch armed: the render drain bakes every prop once, against the final mission
+		// lights and transform, as the game's Mission::init prewarm does (a bake here kept the load-time light forever).
+		if ( eye && eye->getNumLights() > 0 && !g_editorObjectLoadInProgress )
 			a->prewarmStaticLightBake( eye );
 	}
 

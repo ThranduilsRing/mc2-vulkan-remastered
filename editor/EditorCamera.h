@@ -29,6 +29,7 @@ EditorCamera.h			: Interface for the EditorCamera component.
 #include "AuthoredMissionState.h"
 #include "../GameAdapters/VegetationAdapter.h"   // grass/ground-patch flush: same pass the game runs after water
 #include "../GameAdapters/MissionEnvironmentAdapter.h"
+#include "../GameAdapters/SkyRenderAdapter.h"   // the mission HDRI sky and image-based light, as in the game
 #include "../GameOS/gameos/utils/terrain_daylight.h"
 #include "../GameOS/gameos/gos_postprocess.h"
 #include <algorithm>
@@ -255,23 +256,9 @@ public:
 			// CPU look" symptom. Mirrors code/gamecam.cpp:178-185 exactly.
 			glm::vec3 camOrig = getCameraOrigin();
 			gos_SetTerrainCameraPos(camOrig.x, camOrig.y, camOrig.z);
-			gos_SetTerrainLightDir(lightDirection.x, lightDirection.y, lightDirection.z);
-			// Publish the same mission and prop lighting inputs as GameCamera.
-			RenderCore::LegacyMissionLighting lighting;
-			lighting.cameraDirection = lighting.effectiveDirection = {lightDirection.x, lightDirection.y, lightDirection.z};
-			const DWORD sun = getLightColor(0), ambient = getLightColor(1);
-			for (int i = 0; i < 3; ++i) {
-				const int shift = 16 - 8 * i;
-				lighting.directionalColor[i] = float((sun >> shift) & 255u) / 255.0f;
-				lighting.ambientColor[i] = float((ambient >> shift) & 255u) / 255.0f;
-			}
-			const float intensity = std::clamp(lightDirection.z, 0.0f, 1.0f);
-			lighting.flatLight = {getLightRed(intensity)/255.0f, getLightGreen(intensity)/255.0f, getLightBlue(intensity)/255.0f};
-			lighting.authoredPitch = getDayLightPitch();
-			lighting.night = getIsNight();
-			lighting.nightFactor = getNightFactor();
-			lighting.daylightLevel = terrain_daylight::level(lighting.authoredPitch, lighting.night, lighting.nightFactor);
-			lighting.skyNumber = gos_GetSkyNumber();
+			// The same mission lighting producer as GameCamera::renderTerrainSceneState (sun through the time-of-day state, flat light,
+			// authored-sun ratios and relights), then the same publish.
+			const RenderCore::LegacyMissionLighting lighting = missionLightingInputs();
 			const auto& resolved = GameAdapters::Environment::publishLighting(lighting);
 			gos_SetTerrainMissionFlatLight(resolved.flatLight[0], resolved.flatLight[1], resolved.flatLight[2]);
 			extern void gos_SetNightState(bool, float);
@@ -287,8 +274,13 @@ public:
 
 			EditorRenderTimer_Begin();                            // CPU phase timing + native GPU pass collection
 
-			if (theSky)
-				theSky->render(1);
+			// As in GameCamera::render: the mission HDRI is the sky (and the light the scene is lit with).
+			if (GameAdapters::Sky::isHdriReady())
+			{
+				const glm::mat4& view = worldToCameraGL();
+				const glm::mat4& proj = cameraToClipGL_const();
+				GameAdapters::Sky::renderHdri(glm::value_ptr(view), glm::value_ptr(proj));
+			}
 			EditorRenderTimer_Mark("sky");
 
 			EditorBridge::staticPropFrameBegin();
@@ -325,7 +317,10 @@ public:
 
 			// Submit terrain chunk commands before post-processing; the chunk path
 			// suppresses legacy per-quad draws, so an unflushed buffer leaves terrain black.
-			Terrain::flushDrawCommands();
+			// As in GameCamera::render: renderLists flushes terrain after the mover shadow pass,
+			// so terrain receives this frame's mech and vehicle shadows; flush here only without it.
+			if (drawOldWay || !mc2::renderSubmissions().active())
+				Terrain::flushDrawCommands();
 			EditorRenderTimer_Mark("terrainFlush");
 
 			/* The editor interface needs to be drawn last, as it draws things "on top" of the
@@ -448,6 +443,7 @@ public:
 		if (theSky && (oldSkyNumber != EditorData::instance->TheSkyNumber()))
 		{
 			theSky->setSkyNumber(EditorData::instance->TheSkyNumber());
+			GameAdapters::Sky::setSkyNumber(static_cast<int>(EditorData::instance->TheSkyNumber()));
 			oldSkyNumber = EditorData::instance->TheSkyNumber();
 		}
 		
