@@ -13,15 +13,6 @@ struct Request {
 auto isPlayer = [](Request* rec) { return rec->player; };
 }
 
-TEST_CASE("PathWork/a repeated move order is only served while a request is queued or a path has steps") {
-    using namespace mc2::path_work;
-    CHECK(moveOrderServed(true, 0, 0));
-    CHECK(moveOrderServed(false, 3, 0));
-    CHECK(moveOrderServed(false, 0, 2));
-    CHECK_FALSE(moveOrderServed(false, 0, 0));
-    CHECK_FALSE(moveOrderServed(false, -1, 0));
-}
-
 TEST_CASE("PathWork/the off-map start area does not block the first step with the door the search closed again") {
     using namespace mc2::path_work;
     CHECK_FALSE(doorClosedForStep(0, true, true));

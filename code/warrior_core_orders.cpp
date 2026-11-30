@@ -3,7 +3,6 @@
 #include "warrior_internal.h"
 #include "tactic_table.h"
 #include "mc2fmt.h"
-#include "../mclib/path_work.h"
 
 
 void MechWarrior::setDebugFlag (unsigned long flag, bool on) {
@@ -190,8 +189,7 @@ long MechWarrior::coreMoveTo (glm::vec3 location, unsigned long params) {
 	if (result == TACORDER_SUCCESS)
 		return(1);
 
-	if (curTacOrder.equals(&tacOrder) && mc2::path_work::moveOrderServed(getMovePathRequest() != nullptr,
-			moveOrders.path[0]->numStepsWhenNotPaused, moveOrders.path[1]->numStepsWhenNotPaused))
+	if (curTacOrder.equals(&tacOrder))
 		return(0);
 
 	if (setOrder)
