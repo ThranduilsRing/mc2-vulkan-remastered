@@ -240,6 +240,26 @@ TEST_CASE("terrain_dirty_queue/night drift does not invalidate residents")
     CHECK(mc2::terrainNightFullInvalidate(0.5f, 0.5f, false, true));          // isNight flip
 }
 
+TEST_CASE("terrain_dirty_queue/cull view keys every angular-test input")
+{
+    // prop-first-frame-cull-1: the first walk saw the final matrix with unset clip constants and culled every
+    // static; keyed on the matrix alone, a camera that then held still never revisited them.
+    mc2::AngularCullView first;
+    first.worldToClip = glm::mat4(1.0f);
+    first.i = {1, 0, 0}; first.j = {0, 1, 0}; first.k = {0, 0, 1};
+    mc2::AngularCullView ready = first;
+    ready.vClip = 0.52f; ready.hClip = 0.75f;
+    CHECK(first != ready);
+    AngularFrame frame;
+    const glm::vec3 tree{3, 50, 2};   // ahead of the camera, slightly off-axis
+    CHECK(mc2::angularSphereOutside(tree, 0.0f, 0.5f, first.origin, frame, first.vClip, first.hClip));
+    CHECK_FALSE(mc2::angularSphereOutside(tree, 0.0f, 0.5f, ready.origin, frame, ready.vClip, ready.hClip));
+    mc2::AngularCullView moved = ready;
+    moved.origin.x += 1.0f;
+    CHECK(moved != ready);
+    CHECK(mc2::AngularCullView{ready} == ready);
+}
+
 #include "static_resident_set.h"
 
 // static-world-s2: the residency state machine. A resident's object is skipped by the render extract only while

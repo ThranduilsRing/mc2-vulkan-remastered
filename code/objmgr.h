@@ -187,7 +187,7 @@ class GameObjectManager {
 	std::vector<unsigned char> blockWasActive;
 
 	public:
-		glm::mat4 terrainPresentationWorldToClip{0.0f};
+		mc2::AngularCullView terrainPresentationCullView;
 		std::vector<mc2::AngularSphere> terrainAngularSpheres;
 		uint64_t terrainPresentationHeightEpoch = ~uint64_t{0};
 		float terrainPresentationNightFactor = -1.0f;
