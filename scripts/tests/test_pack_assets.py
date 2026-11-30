@@ -122,6 +122,37 @@ def test_pack_cache_reuses_unchanged_stock_and_loose_packs(tmp_path, capsys):
     assert "loose packs reused" not in third and "stock.mc2pak reused" in third
 
 
+@pytest.mark.parametrize('change', ['none', 'texture', 'pack', 'converter', 'fst'])
+def test_deploy_skips_repack_only_for_identical_inputs(tmp_path, monkeypatch, change):
+    import deploy_payload as dp
+    inst = tmp_path / 'inst'
+    _stock_inst(inst)
+    original = (inst / 'data/l.tga').read_bytes()
+    monkeypatch.setenv('MC2_LANE_SCRATCH', str(tmp_path))
+    monkeypatch.setattr(dp, 'PAK_CACHE_ROOT', tmp_path / 'cache')
+    monkeypatch.setattr(dp, 'pack_tools', lambda root: (pa, __import__('apply_pack')))
+    monkeypatch.setattr(dp, 'kit_payload_jobs', lambda: 1)
+    monkeypatch.setattr(dp, 'stock_pak_key', lambda *a: 'stock')
+    hashes = {}
+    assert dp.pack_target(str(inst), inst, hashes).startswith('OK packed')
+    (inst / 'data/l.tga').parent.mkdir(exist_ok=True)
+    (inst / 'data/l.tga').write_bytes(original + (b'changed' if change == 'texture' else b''))
+    if change == 'pack':
+        (inst / 'paks/loose.mc2pak').write_bytes(b'corrupt')
+    elif change == 'converter':
+        monkeypatch.setattr(pa, 'converter_fingerprint', lambda: 'new')
+    elif change == 'fst':
+        monkeypatch.setattr(dp, 'stock_pak_key', lambda *a: 'changed')
+    def build(*a):
+        if change == 'none':
+            pytest.fail('unchanged install repacked')
+        raise ValueError('repack required')
+    monkeypatch.setattr(pa, 'build', build)
+    status = dp.pack_target(str(inst), inst, hashes)
+    assert ('repack skipped' in status) == (change == 'none')
+    assert (inst / 'data/l.tga').exists() == (change != 'none')
+
+
 def test_changed_loose_input_reconverts_only_that_texture_and_parallel_verify(tmp_path, monkeypatch):
     inst, cache = tmp_path / "inst", tmp_path / "cache"
     _stock_inst(inst)

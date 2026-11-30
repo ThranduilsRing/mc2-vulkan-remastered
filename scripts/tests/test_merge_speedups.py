@@ -248,6 +248,16 @@ def test_merge_ratchets_scan_worktree_before_verify():
     assert lm.verify_env(ROOT)["MC2_NINJA_TREE"] == "build64-ninja" and lm.verify_env(ROOT)["MC2_UNIT_BUILD_DIR"] == os.path.join(ROOT, "build-cc-tests")
 
 
+def test_verify_keeps_selected_warm_tree_and_refuses_cold_build(tmp_path, monkeypatch):
+    monkeypatch.setenv('MC2_NINJA_TREE', 'warm-slot-tree')
+    assert lm.verify_env(str(tmp_path))['MC2_NINJA_TREE'] == 'warm-slot-tree'
+    (tmp_path / 'scripts').mkdir()
+    (tmp_path / 'scripts/ninja_build.py').touch()
+    monkeypatch.setattr(lm, 'run_logged', lambda *a, **kw: pytest.fail('cold build launched'))
+    verdict, rows = lm.verify_merged(str(tmp_path), 'build')
+    assert verdict == 'FAIL' and 'warm Ninja tree missing' in rows[0][2]
+
+
 def test_merge_build_width_is_the_build_pool_not_the_lane_count(tmp_path, monkeypatch):
     pool = tmp_path / "BUILD_POOL"
     pool.write_text("7 3\n")
@@ -732,6 +742,8 @@ def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys
 @pytest.mark.parametrize("returncode", [0, 7])
 def test_lane_verify_tees_output_and_keeps_failure_tail(tmp_path, capsys, returncode, monkeypatch):
     monkeypatch.setattr(lm, "git_out", lambda *a: "")
+    (tmp_path / 'build64-ninja').mkdir()
+    (tmp_path / 'build64-ninja/build.ninja').touch()
     script = tmp_path / "scripts/ninja_build.py"
     script.parent.mkdir()
     script.write_text("import sys\nprint('build-start', flush=True)\nfor n in range(20): print(n)\n"
