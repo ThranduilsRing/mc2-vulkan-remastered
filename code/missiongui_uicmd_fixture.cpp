@@ -14,6 +14,8 @@
 #include "../RenderCore/TextureService.h"
 #include "../RenderCore/EngineView.h"
 #include "../GameOS/gameos/battle_bench.h"
+#include "../GameOS/gameos/tune_mode_state.h"
+#include "../GameOS/gameos/visual_tuning_profile.h"
 #include "package_chassis.h"
 #include "logistics.h"
 #include "missionbegin.h"
@@ -555,6 +557,19 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 	}
 	if (line.rfind("bench_output ", 0) == 0) {
 		result = mc2::gate::get<"MC2_TEST_SPAWN">() && mc2::battlebench::arm(line.c_str() + 13) ? "ok" : "blocked";
+		return true;
+	}
+	if (line.rfind("tune_mode ", 0) == 0) {      // tune-mode captures: docked panels + shrunk view, as the hotkey does
+		const std::string arg = line.substr(10);
+		if (!mc2::gate::get<"MC2_TEST_SPAWN">() || (arg != "on" && arg != "off")) result = "blocked";
+		else { tune_mode::setActive(arg == "on"); result = "ok"; }
+		return true;
+	}
+	if (line.rfind("tune_set ", 0) == 0) {       // tune_set <profile key> <value>: the live edit a panel slider makes
+		char key[64] = {};
+		float value = 0;
+		result = mc2::gate::get<"MC2_TEST_SPAWN">() && sscanf(line.c_str() + 9, "%63s %f", key, &value) == 2 &&
+			visualTuning_setLive(key, value) ? "ok" : "blocked";
 		return true;
 	}
 	if (line == "bench_attack") {

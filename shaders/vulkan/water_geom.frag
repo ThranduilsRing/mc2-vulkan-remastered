@@ -29,6 +29,9 @@ layout(constant_id = 14) const int kWaterAbsorption = 0;
 // Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
 // Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
 const float kSwashScale = 100.0, kSwashAmp = 0.30;
+// White shore foam (waterline, swash, breakers, wash) is off (owner 11-28: shoreFoamStrength 0); twin of kShoreFoam in
+// gos_postprocess.h. Tune mode can raise the strength. Open-water whitecaps and actor wakes are not shore foam and stay.
+#define kShoreFoam (F.foam.x > 0.0)
 #define PREC highp
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
@@ -187,6 +190,8 @@ layout(set = 0, binding = 1, std140) uniform WaterFsParams {
     vec4 f9;              // (u_waterSkyTintColor.xyz, waterWaveBreakup: the island run overwrites projAspect, unread by this shader)
     vec4 bake;            // world span, halfMap, baked reflection weather scale RG
     vec4 debug;           // x attribution (z = baked-reflection march steps, 0 = 8, from Reflection quality); x: 0 normal; 1 march; 2 HDRI; 3 waves; 4 movers; 5 shore; 6 post-discard
+    vec4 swash;           // tune-mode shoreline: (phase speed, front base (wu), front amplitude (wu), pulse width (wu))
+    vec4 foam;            // tune-mode shore foam: (strength, 0 = off (owner 11-28), waterline gain, wash gain, unused)
 } F;
 
 // RUNG-6.5 WATER-REFLECTION PORT: HDRI equirect (copy-once import of GL's
@@ -737,8 +742,8 @@ void main(void)
     float coastWeight = (1.0 - (shorelineLook == 1 ? smoothstep(170.0, 260.0, shoreDistance)   // coastal look: reaches the shelf break
                                                    : smoothstep(36.0, 100.0, shoreDistance)))
                       * smoothstep(0.04, 0.08, length(shoreGrad));
-    float swashPhase = time * 1.05 + dot(WorldPos.xy, vec2(0.003, 0.002));
-    float swashFront = 18.0 + 14.0 * sin(swashPhase);
+    float swashPhase = time * F.swash.x + dot(WorldPos.xy, vec2(0.003, 0.002));
+    float swashFront = F.swash.y + F.swash.z * sin(swashPhase);
     // Coastal look (after gokayfem coastal-water, MIT): eight dispersive ripple trains spread on the golden angle (no
     // wind streaks), each faded as its wavelength nears the pixel footprint; the faded slope goes to the GGX roughness.
     float rippleCrest = 0.0;
@@ -1099,7 +1104,7 @@ void main(void)
     if (shorelineLook > 0) {
         // Clear shallows reveal the terrain through the existing premultiplied composite.
         float clearVeil = mix(0.10, 0.80, smoothstep(0.0, 24.0, max(shoreDepth, 0.0)));
-        float pulse = 1.0 - smoothstep(swashFront, swashFront + 16.0, shoreDistance);
+        float pulse = 1.0 - smoothstep(swashFront, swashFront + F.swash.w, shoreDistance);
         clearVeil *= mix(1.0, 0.78, pulse);
         waterA = mix(waterA, shore * WATER_MAX_ALPHA * clearVeil, coastWeight);
         // Surface foam covers reflection and remains visible where the water column is clear.

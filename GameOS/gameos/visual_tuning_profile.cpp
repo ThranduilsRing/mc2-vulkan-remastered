@@ -22,6 +22,11 @@ void mc2SetCloudWaterScale(float v);   // vulkan_post_screenfx_native.cpp
 
 float g_waterWaveBreakup = 0.0f;  // waterWaveBreakup key: 0 = legacy uniform wave field (read by vulkan_water_island_run.cpp)
 float g_waterGlintWarm = 0.0f;  // waterGlintWarm key: 0 = legacy additive sun glint (read by vulkan_water_island_run.cpp)
+// shore* keys: the terrain shoreline wet/foam band knobs (read by gos_TerrainShorelineKnobs), defaults = the former constants.
+float g_shoreStrength = 1.0f, g_shoreWetRun = 16.0f, g_shoreFoamRun = 5.0f, g_shoreEdgeJitter = 4.0f;
+// Swash and shore foam (tune mode, owner 11-29): the former water_geom.frag / terrain_tier1.frag constants. Foam 0 = kShoreFoam off.
+float g_shoreFoamStrength = 0.0f, g_shoreSwashSpeed = 1.05f, g_shoreSwashRun = 24.0f, g_shoreSwashRunAmp = 7.0f;
+float g_waterSwashFront = 18.0f, g_waterSwashAmp = 14.0f, g_waterSwashPulse = 16.0f, g_waterFoamLine = 0.42f, g_waterFoamWash = 0.10f;
 
 // Renderer function forward declarations.
 // Definitions in gameos_graphics.cpp / gos_postprocess.cpp / gos_particle_bridge.cpp.
@@ -31,6 +36,18 @@ extern int   gos_GetWaterReflectionLegacy();
 extern void  gos_SetWaterReflectionQuality(int quality);
 extern float gos_GetExposure();
 extern void  gos_SetExposure(float v);
+// Water material knobs (gameos_graphics_water.cpp).
+float gos_GetWaterAbsorptionDensity(); void gos_SetWaterAbsorptionDensity(float v);
+// Terrain material knobs (gameos_graphics_tparams.cpp): saveable from tune mode.
+void gos_GetTerrainMatNormalBoost(float* r, float* g, float* d, float* c); void gos_SetTerrainMatNormalBoost(float r, float g, float d, float c);
+void gos_GetTerrainMatTiling(float* r, float* g, float* d, float* c, float* s); void gos_SetTerrainMatTiling(float r, float g, float d, float c, float s);
+void gos_SetTerrainTintStrengthScale(float s);
+float gos_GetWaterMaxAlpha();          void gos_SetWaterMaxAlpha(float v);
+float gos_GetWaterRippleGain();        void gos_SetWaterRippleGain(float v);
+float gos_GetWaterGlintGain();         void gos_SetWaterGlintGain(float v);
+void gos_GetWaterDeepColor(float* rgb);    void gos_SetWaterDeepColor(float r, float g, float b);
+void gos_GetWaterShallowColor(float* rgb); void gos_SetWaterShallowColor(float r, float g, float b);
+void gos_GetWaterSkyTintColor(float* rgb); void gos_SetWaterSkyTintColor(float r, float g, float b);
 extern "C" void  gos_vfx_setBrightness(float v);
 extern "C" void  gos_vfx_setAdditiveBrightness(float v);
 extern "C" float gos_vfx_getBrightness(void);
@@ -53,6 +70,7 @@ namespace {
 using Json = nlohmann::json;
 using Environment = RenderCore::MissionEnvironment;
 Environment s_environment;
+std::map<std::string, float> s_sunBaseline;
 VisualTuningSource s_editableSource;
 std::string s_profilePath = "data/visual_tuning.json";
 bool s_hasFile = false;
@@ -85,7 +103,19 @@ std::map<std::string, float> engineDefaults() {
         {"terrainClassGrassGmRLo",-0.02f}, {"terrainClassGrassGmRHi",0.06f},
         {"terrainClassGrassBrLo",0.22f}, {"terrainClassGrassBrHi",0.40f},
         {"terrainClassDirtRmGLo",-0.02f}, {"terrainClassDirtRmGHi",0.06f},
-        {"terrainClassDirtBrLo",0.22f}, {"terrainClassDirtBrHi",0.45f}};
+        {"terrainClassDirtBrLo",0.22f}, {"terrainClassDirtBrHi",0.45f},
+        // Terrain material boost/tiling/tint (tune mode), at the renderer's defaults.
+        {"terrainMatBoostRock",0.9f}, {"terrainMatBoostGrass",0.5f}, {"terrainMatBoostDirt",1.1f}, {"terrainMatBoostConcrete",2.5f},
+        {"terrainMatTilingRock",3}, {"terrainMatTilingGrass",2}, {"terrainMatTilingDirt",1}, {"terrainMatTilingConcrete",6},
+        {"terrainMatTilingSnow",1}, {"terrainTintStrengthScale",1},
+        // Tune mode (owner 11-29): the live water material and shoreline band knobs, at the values they had as constants.
+        {"waterAbsorption",0.022f}, {"waterMaxAlpha",0.87f}, {"waterRippleGain",0.22f}, {"waterGlintGain",0.30f},
+        {"waterDeepColorR",0.03f}, {"waterDeepColorG",0.13f}, {"waterDeepColorB",0.20f},
+        {"waterShallowColorR",0.22f}, {"waterShallowColorG",0.45f}, {"waterShallowColorB",0.38f},
+        {"waterSkyTintColorR",0.55f}, {"waterSkyTintColorG",0.70f}, {"waterSkyTintColorB",0.85f},
+        {"shoreStrength",1}, {"shoreWetRun",16}, {"shoreFoamRun",5}, {"shoreEdgeJitter",4},
+        {"shoreFoamStrength",0}, {"shoreSwashSpeed",1.05f}, {"shoreSwashRun",24}, {"shoreSwashRunAmp",7},
+        {"shoreSwashFront",18}, {"shoreSwashAmp",14}, {"shoreSwashPulse",16}, {"shoreFoamLine",0.42f}, {"shoreFoamWash",0.10f}};
 }
 
 bool validValue(std::string_view key, double value) {
@@ -113,10 +143,21 @@ bool validValue(std::string_view key, double value) {
     else if (key.starts_with("valleyFogColor")) hi = 1.2f;
     else if (key == "terrainGroundAoShape" || key == "terrainGroundAoMaterial") hi = 4;
     else if (key == "terrainGroundAoSource") hi = 1;
+    else if (key == "waterAbsorption" || key == "waterMaxAlpha" || key.starts_with("waterDeepColor") ||
+             key.starts_with("waterShallowColor") || key.starts_with("waterSkyTintColor")) hi = 1;
+    else if (key == "waterRippleGain" || key == "waterGlintGain") hi = 4;
+    else if (key == "shoreStrength") hi = 2;
+    else if (key == "shoreSwashSpeed") hi = 8;
+    else if (key == "shoreFoamStrength" || key == "shoreFoamLine" || key == "shoreFoamWash") hi = 2;
+    else if (key.starts_with("shoreSwash")) hi = 128;
+    else if (key == "shoreEdgeJitter") hi = 32;
+    else if (key == "shoreWetRun" || key == "shoreFoamRun") { lo = 0.01f; hi = 256; }   // band widths divide: never 0
     else if (key.find("terrainNormal") == 0) {
         if (key.substr(key.size() - 6) == "Period") { lo = 16; hi = 4096; }
         else hi = 4;
     }
+    else if (key.starts_with("terrainMatBoost") || key == "terrainTintStrengthScale") hi = 4;
+    else if (key.starts_with("terrainMatTiling")) { lo = 0.05f; hi = 16; }
     else if (key.find("terrainClass") == 0) {
         hi = 1;
         if (key.find("GmR") != std::string::npos || key.find("RmG") != std::string::npos) lo = -1;
@@ -416,6 +457,51 @@ static void applyKey(mc2::czstring key, float val, int& count) {
         float a, b, c, d;
         gos_GetTerrainClassDirt(&a, &b, &c, &d);
         gos_SetTerrainClassDirt(a, b, c, val); count++;
+    } else if (strcmp(key, "waterAbsorption") == 0) { gos_SetWaterAbsorptionDensity(val); count++;
+    } else if (strcmp(key, "waterMaxAlpha") == 0) { gos_SetWaterMaxAlpha(val); count++;
+    } else if (strcmp(key, "waterRippleGain") == 0) { gos_SetWaterRippleGain(val); count++;
+    } else if (strcmp(key, "waterGlintGain") == 0) { gos_SetWaterGlintGain(val); count++;
+    } else if (strncmp(key, "waterDeepColor", 14) == 0 || strncmp(key, "waterShallowColor", 17) == 0 ||
+               strncmp(key, "waterSkyTintColor", 17) == 0) {
+        const bool deep = key[5] == 'D', shallow = key[5] == 'S' && key[6] == 'h';
+        float rgb[3];
+        if (deep) gos_GetWaterDeepColor(rgb); else if (shallow) gos_GetWaterShallowColor(rgb); else gos_GetWaterSkyTintColor(rgb);
+        const char channel = key[strlen(key) - 1];
+        rgb[channel == 'R' ? 0 : channel == 'G' ? 1 : 2] = val;
+        if (deep) gos_SetWaterDeepColor(rgb[0], rgb[1], rgb[2]);
+        else if (shallow) gos_SetWaterShallowColor(rgb[0], rgb[1], rgb[2]);
+        else gos_SetWaterSkyTintColor(rgb[0], rgb[1], rgb[2]);
+        count++;
+    } else if (strncmp(key, "shore", 5) == 0) {
+        // Read by gos_TerrainShorelineKnobs each frame; an explicit MC2_TERRAIN_SHORELINE_* env value still wins there.
+        if (strcmp(key, "shoreStrength") == 0) g_shoreStrength = val;
+        else if (strcmp(key, "shoreWetRun") == 0) g_shoreWetRun = val;
+        else if (strcmp(key, "shoreFoamRun") == 0) g_shoreFoamRun = val;
+        else if (strcmp(key, "shoreEdgeJitter") == 0) g_shoreEdgeJitter = val;
+        else if (strcmp(key, "shoreFoamStrength") == 0) g_shoreFoamStrength = val;
+        else if (strcmp(key, "shoreSwashSpeed") == 0) g_shoreSwashSpeed = val;
+        else if (strcmp(key, "shoreSwashRun") == 0) g_shoreSwashRun = val;
+        else if (strcmp(key, "shoreSwashRunAmp") == 0) g_shoreSwashRunAmp = val;
+        else if (strcmp(key, "shoreSwashFront") == 0) g_waterSwashFront = val;
+        else if (strcmp(key, "shoreSwashAmp") == 0) g_waterSwashAmp = val;
+        else if (strcmp(key, "shoreSwashPulse") == 0) g_waterSwashPulse = val;
+        else if (strcmp(key, "shoreFoamLine") == 0) g_waterFoamLine = val;
+        else if (strcmp(key, "shoreFoamWash") == 0) g_waterFoamWash = val;
+        count++;
+    } else if (strncmp(key, "terrainMat", 10) == 0) {
+        static const char* const kMats[5] = {"Rock", "Grass", "Dirt", "Concrete", "Snow"};
+        const bool boost = strncmp(key, "terrainMatBoost", 15) == 0;
+        const char* mat = key + (boost ? 15 : 16);
+        float v[5] = {};
+        if (boost) gos_GetTerrainMatNormalBoost(&v[0], &v[1], &v[2], &v[3]);
+        else gos_GetTerrainMatTiling(&v[0], &v[1], &v[2], &v[3], &v[4]);
+        for (int i = 0; i < (boost ? 4 : 5); ++i)
+            if (strcmp(mat, kMats[i]) == 0) { v[i] = val; count++; }
+        if (boost) gos_SetTerrainMatNormalBoost(v[0], v[1], v[2], v[3]);
+        else gos_SetTerrainMatTiling(v[0], v[1], v[2], v[3], v[4]);
+    } else if (strcmp(key, "terrainTintStrengthScale") == 0) {
+        gos_SetTerrainTintStrengthScale(val);
+        count++;
     } else if (strncmp(key, "terrainNormal", 13) == 0 || strncmp(key, "terrainGroundAo", 15) == 0) {
         // Vulkan consumes the resolved values directly in fill_frame_ubo.
         count++;
@@ -431,7 +517,9 @@ static void applyKey(mc2::czstring key, float val, int& count) {
 
 } // namespace
 
-void visualTuning_applyProfile(mc2::czstring missionName) {
+namespace {
+// The profile files plus the env-derived session layer, exactly as a mission load reads them.
+std::vector<VisualTuningSource> loadSources(std::map<std::string,float>& session) {
     const auto base = readProfileSource("data/visual_tuning.json");
     std::vector<VisualTuningSource> sources{base};
     s_editableSource = base;
@@ -442,10 +530,17 @@ void visualTuning_applyProfile(mc2::czstring missionName) {
         sources.push_back(s_editableSource);
     }
     s_profilePath = s_editableSource.path;
-    std::map<std::string,float> session;
     if (mc2::gate::get<"MC2_WATER_SKYTINT">()) session["waterSkyTintStrength"] = 0.15f;
     if (mc2::gate::isNonEmpty<"MC2_MECH_SPECULAR_STRENGTH">())
         session["mechSpecularStrength"] = mc2::gate::get<"MC2_MECH_SPECULAR_STRENGTH">();
+    return sources;
+}
+} // namespace
+
+void visualTuning_applyProfile(mc2::czstring missionName) {
+    s_sunBaseline.clear();
+    std::map<std::string,float> session;
+    const auto sources = loadSources(session);
     s_environment = visualTuning_resolve(missionName ? missionName : "",sources,session);
     s_hasFile = s_environment.providers.size() > (session.empty() ? 2u : 3u);
     int count = 0;
@@ -477,8 +572,9 @@ const char* visualTuning_getActiveMission() { return s_environment.mission.c_str
 bool visualTuning_hasProfileFile() { return s_hasFile; }
 int visualTuning_getAppliedKeyCount() { return s_appliedKeys; }
 
-bool visualTuning_saveCurrentToMission() {
-    if (s_environment.mission.empty()) return false;
+namespace {
+bool saveCurrent(const std::vector<std::string>* only, bool toDefaults) {
+    if (s_environment.mission.empty() && !toDefaults) return false;
     if (!s_editableSource.editable) {
         mc2::fmt::print_err("[VisualTuning] '{}' is not an active editable override; preserve its provider\n",s_profilePath);
         return false;
@@ -493,6 +589,17 @@ bool visualTuning_saveCurrentToMission() {
     current["vfxBrightness"]             = gos_vfx_getBrightness();
     current["vfxAdditiveBrightness"]     = gos_vfx_getAdditiveBrightness();
     current["vfxLitStrength"]            = gos_vfx_getLitStrength();  // VFX-LIT-PARTICLES-MVP-1
+    current["waterAbsorption"]           = gos_GetWaterAbsorptionDensity();
+    current["waterMaxAlpha"]             = gos_GetWaterMaxAlpha();
+    current["waterRippleGain"]           = gos_GetWaterRippleGain();
+    current["waterGlintGain"]            = gos_GetWaterGlintGain();
+    {
+        float rgb[3];
+        const char* channels[3] = {"R", "G", "B"};
+        gos_GetWaterDeepColor(rgb);    for (int c = 0; c < 3; ++c) current[std::string("waterDeepColor") + channels[c]] = rgb[c];
+        gos_GetWaterShallowColor(rgb); for (int c = 0; c < 3; ++c) current[std::string("waterShallowColor") + channels[c]] = rgb[c];
+        gos_GetWaterSkyTintColor(rgb); for (int c = 0; c < 3; ++c) current[std::string("waterSkyTintColor") + channels[c]] = rgb[c];
+    }
     // Post-stack keys the reader already accepts but the writer used to drop
     // (8-vs-13 asymmetry) -- round-trip them so "Set as Mission Defaults" keeps
     // any live bloom/AO tuning instead of silently losing it.
@@ -529,10 +636,11 @@ bool visualTuning_saveCurrentToMission() {
     }
     if (doc.contains("missions") && !doc["missions"].is_object()) return false;
     if (!doc.contains("missions")) doc["missions"] = Json::object();
-    auto& entry = doc["missions"][s_environment.mission];
+    auto& entry = toDefaults ? doc["defaults"] : doc["missions"][s_environment.mission];
     if (!entry.is_null() && !entry.is_object()) return false;
     if (entry.is_null()) entry = Json::object();
     for (const auto& [key,value] : current) {
+        if (only && std::find(only->begin(), only->end(), key) == only->end()) continue;   // per-panel save
         if (key.starts_with("sun") && value == kSunAbsent) continue; // absent sun keys keep whatever the profile holds
         if (!validValue(key,value)) return false;
         entry[key] = value;
@@ -554,6 +662,57 @@ bool visualTuning_saveCurrentToMission() {
         return false;
     }
     s_hasFile = true;
+    return true;
+}
+} // namespace
+
+bool visualTuning_saveCurrentToMission() { return saveCurrent(nullptr, false); }
+
+bool visualTuning_saveKeys(const std::vector<std::string>& keys, bool toDefaults) { return saveCurrent(&keys, toDefaults); }
+
+static std::optional<float> lookup(const std::map<std::string,float>& values, std::string_view key) {
+    const auto it = values.find(std::string(key));
+    if (it == values.end()) return std::nullopt;
+    const auto& [name, value] = *it;
+    return value;
+}
+
+void visualTuning_setSunBaseline(const std::array<float, 6>& values) {
+    constexpr const char* keys[] = {"sunPitch", "sunYaw", "sunColorR", "sunColorG", "sunColorB", "sunAmbientScale"};
+    for (size_t i = 0; i < values.size(); ++i) s_sunBaseline[keys[i]] = values[i];
+}
+
+static std::optional<float> resolvedSun(std::string_view key, std::optional<float> value) {
+    return value == kSunAbsent ? lookup(s_sunBaseline, key) : value;
+}
+
+std::optional<float> visualTuning_value(std::string_view key) { return resolvedSun(key, lookup(s_environment.legacyTuning, key)); }
+
+std::optional<float> visualTuning_defaultValue(std::string_view key) {
+    if (auto sun = lookup(s_sunBaseline, key)) return sun;
+    static const auto defaults = engineDefaults();
+    return lookup(defaults, key);
+}
+
+std::optional<float> visualTuning_savedValue(std::string_view key) {
+    std::map<std::string,float> session;
+    const auto sources = loadSources(session);
+    return lookup(visualTuning_resolve(s_environment.mission, sources, session).legacyTuning, key);
+}
+
+static void (*s_sunListener)() = nullptr;
+void visualTuning_setSunListener(void (*fn)()) { s_sunListener = fn; }
+
+bool visualTuning_setLive(std::string_view keyView, float value) {
+    const std::string key(keyView);
+    const bool sun = key.starts_with("sun");   // absent (Revert/Reset to no key) returns the mission's own sun
+    if (sun && !validValue(key, value) && lookup(s_sunBaseline, key) == value) value = kSunAbsent;
+    if (!s_environment.legacyTuning.contains(key) || !((sun && value == kSunAbsent) || validValue(key, value))) return false;
+    s_environment.legacyTuning[key] = value;
+    int count = 0;
+    applyKey(key.c_str(), value, count);
+    finish(s_environment);   // grade/output, ambient scales and the hash follow the edit this frame
+    if (sun && s_sunListener) s_sunListener();   // the sun keys live on the camera (Camera::retuneSunKeys)
     return true;
 }
 

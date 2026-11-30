@@ -340,3 +340,13 @@ def test_remove_stale_leftovers_only_touches_enumerated_paths(tmp_path):
     assert sorted(removed) == ["data/textures/_txm_cache_bak/", "dev_shell_out/", "glew32.dll", "options.cfg.old"]
     assert (tmp_path / "options.cfg").exists() and (tmp_path / "launcher_env.json").exists()
     assert (tmp_path / "mc2.exe").exists() and (tmp_path / "cache/prop-mesh/a.pmb").exists()
+
+
+def test_stale_leftovers_keep_manifest_listed_editor_pdb(tmp_path):
+    import deploy_payload as dp
+    (tmp_path / "Mission Editor.pdb").write_bytes(b"pdb")
+    (tmp_path / "glew32.dll").write_bytes(b"x")
+    assert dp.remove_stale_leftovers(str(tmp_path)) == ["glew32.dll"]   # editor payload survives a game deploy too
+    assert (tmp_path / "Mission Editor.pdb").exists()
+    (tmp_path / "glew32.dll").write_bytes(b"x")
+    assert dp.remove_stale_leftovers(str(tmp_path), keep={"glew32.dll": ("a" * 64, 1, None, None)}) == []   # manifest-listed = payload

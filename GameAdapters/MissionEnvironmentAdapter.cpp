@@ -1,6 +1,13 @@
 #include "MissionEnvironmentAdapter.h"
 #include "../mclib/file.h"
+#include "../mclib/camera.h"
+#include "../GameOS/include/gameos.hpp"
 #include <filesystem>
+
+// GameOS terrain/prop light setters without a public header (gameos_graphics_tparams.cpp, gos_static_prop_batcher_shadow.cpp).
+void gos_SetNightState(bool isNight, float nightFactor);
+void gos_SetTerrainDaylightLevel(float level);
+void gos_SetPropLightContract(const float* S, const float* A, float F, const float* D);
 
 namespace GameAdapters::Environment {
 
@@ -36,5 +43,19 @@ VisualTuningSource readProfileSource(std::string_view path) {
 const RenderCore::LegacyMissionLighting& publishLighting(const RenderCore::LegacyMissionLighting& lighting) {
     visualTuning_setMissionLighting(lighting);
     return visualTuning_environment().lighting;
+}
+
+void publishFrameLightState(Camera& cam) {
+    const glm::vec3 camOrig = cam.getCameraOrigin();
+    gos_SetTerrainCameraPos(camOrig.x, camOrig.y, camOrig.z);   // distance LOD in the terrain TCS
+    const auto& resolved = publishLighting(cam.missionLightingInputs());
+    gos_SetTerrainMissionFlatLight(resolved.flatLight[0], resolved.flatLight[1], resolved.flatLight[2]);
+    gos_SetNightState(resolved.night, resolved.nightFactor);
+    gos_SetTerrainDaylightLevel(resolved.daylightLevel);
+    int S[3], A[3], F; float D[3];
+    cam.getPropLightContract(S, A, F, D);
+    float Sf[3], Af[3];
+    for (int c = 0; c < 3; ++c) { Sf[c] = static_cast<float>(S[c]); Af[c] = static_cast<float>(A[c]); }
+    gos_SetPropLightContract(Sf, Af, static_cast<float>(F), D);
 }
 } // namespace GameAdapters::Environment

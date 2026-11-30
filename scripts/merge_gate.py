@@ -261,7 +261,44 @@ def aux_device():
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
 DEFAULT_STAGE_SECONDS = {"mods": 876, "mods-slim": 900,"tier1": 120, "tier1-full": 304, "capture-after": 70, "player-path": 180, "playpath": 480, "video-decode": 250,
-                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191}
+                         "determinism-mc2_03": 55, "determinism-mc2_10": 120, "determinism-mc2_16": 104, "determinism-mc2_24": 191,
+                         "mission-load": 452}
+
+#: Anti-regrowth charter (speed-paredown-1, owner 11-29 "We do this every week"): every gate row names its wall cost (s, merge Q
+#: 11-29 or the last measured run) and the defect class it catches. A new row without an entry fails test_gate_row_charter: a
+#: row that cannot name a defect class it catches does not join the gate. Keys ending in "-" cover a row family.
+ROW_CHARTER = {
+    "deploy": (855, "payload/packaging: missing, stale or unpacked assets; exe/shader provenance"),
+    "contracts": (246, "static contracts: shader/layout ABI, gate registry, ratchets"),
+    "harnesses": (66, "C++ doctest + contract harness regressions"),
+    "editor": (200, "Mission Editor build/test break (non-blocking; promoted on editor paths)"),
+    "pytest": (120, "tooling regressions in the scripts/tools suite"),
+    "unit-msvc-build": (300, "MSVC-only unit build break"),
+    "tier1": (136, "runtime: day/night mission crash, Vulkan core+sync validation, perf counters"),
+    "tier1-full": (304, "runtime: five-map breadth (weekly)"),
+    "mission-load": (452, "mission load crash/timeout on the 13 slowest maps (runs on the clone, beside tier1's chain)"),
+    "mission-load-all": (1200, "mission load crash on every map (nightly)"),
+    "quiet": (90, "default-build log spam (weekly)"),
+    "player-path": (180, "front-end walk: new campaign, logistics, load game (promoted on front-end paths)"),
+    "playpath": (438, "owner first-minutes hangs: present/occluded window, mod relaunch stalls, alt-tab, save/load (promote-1127c)"),
+    "video-decode": (250, "video decode (weekly)"),
+    "capture-": (70, "owner-sheet captures (nightly)"),
+    "compare-": (30, "capture A/B drift (nightly)"),
+    "determinism-": (91, "sim determinism drift (promoted on sim paths)"),
+    "saveload-": (64, "save/load round trip (caught 1122l ActiveMod/ModDeps; promoted on sim/save paths)"),
+    "mods": (876, "full mod battery (weekly)"),
+    "mods-slim": (900, "one short load per mod (nightly, non-blocking)"),
+}
+
+
+#: Read-only game rows that may run on worker B's install clone (second GPU) beside the stock chain, like determinism:
+#: mission-load only boots maps (--exe is remapped to the clone), so it no longer serialises 452 s behind tier1 on worker A.
+CLONE_SAFE_ROWS = ("mission-load",)
+
+
+def row_charter(name):
+    """(seconds, defect class) for a gate row, or None when the row never stated why it is in the gate."""
+    return ROW_CHARTER.get(name) or next((v for k, v in ROW_CHARTER.items() if k.endswith("-") and name.startswith(k)), None)
 
 
 def stage_seconds(name):
@@ -394,8 +431,30 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
                       'MC2_ASSET_STORE, or selected install')
     fingerprint = None
     scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
+    if scheduled_deploy:
+        import seed_parity
+        try:
+            seed_parity.require_seed(Path(seed))
+        except (OSError, ValueError, SystemExit) as exc:
+            errors.append(f'seed parity: {exc}; fix: refresh the lane seed')
     for name, command, env in steps:
-        if scheduled_deploy or env.get('MC2_GATE_SKIP_REASON') or not name.startswith(('determinism-', 'saveload-')):
+        if name != 'playpath' or env.get('MC2_GATE_SKIP_REASON'):
+            continue
+        for mod in ('bt2018_mechs', 'exodus-dca4afc8', 'MechCommanderOmnitech', 'mw5_mechs', 'mw5-vehicles'):
+            if not (install / 'mods' / mod).is_dir():
+                errors.append(f'playpath missing mods/{mod}; fix: hardlink it from the existing merge-gate install into {install}')
+        from run_player_path import parse_scenario
+        scenarios = command[command.index('--scenario') + 1].split(',')
+        directory = ROOT / command[command.index('--scenario-dir') + 1]
+        for scenario in scenarios:
+            try:
+                for rel in parse_scenario(directory / (scenario + '.pp'))['needs']:
+                    if not (install / rel).exists():
+                        errors.append(f'playpath missing {rel}; fix: stage the required mod in {install}')
+            except OSError as exc:
+                errors.append(f'playpath scenario: {exc}; fix: restore the scenario inputs')
+    for name, command, env in steps:
+        if env.get('MC2_GATE_SKIP_REASON') or not name.startswith(('determinism-', 'saveload-')):
             continue
         mission = command[command.index('--mission') + 1] if '--mission' in command else name.split('-', 1)[1]
         baseline = (ROOT / ('tests/saveload/baselines' if name.startswith('saveload-') else 'tests/smoke/sim_determinism')
@@ -562,7 +621,8 @@ class GateState:
             inputs.add(mods.WARNING_BUDGET)
             inputs.add(ROOT / 'system.cfg')
             for directory in ('scripts', 'tools'):
-                inputs.update((ROOT / directory).rglob('*.py'))
+                inputs.update(p for p in (ROOT / directory).rglob('*.py')
+                              if change_domains([p.relative_to(ROOT).as_posix()]) != {'tooling'})
             # Hash bytes, including cached recipes; size/mtime is never proof.
             # Candidate directories have random names; key their contents relatively.
             inputs.update(p for p in base.rglob('*') if p.is_file()
@@ -579,7 +639,7 @@ class GateState:
             if not path.is_absolute():
                 path = ROOT / path
             if path.is_file():
-                if self.runtime_tree and path.resolve() == self.exe.resolve():
+                if self.runtime_tree and path.name == self.exe.name and sha256_path(path) == self.exe_sha():
                     exe_tree = self.runtime_tree   # exe bytes embed HEAD; key it by its engine input tree
                     continue
                 inputs.add(path)
@@ -591,12 +651,24 @@ class GateState:
             if base is not None and path.is_relative_to(base):
                 key = '{INSTALL}/' + path.relative_to(base).as_posix()
             if path.is_file():
-                if base is not None and path == base / '.deployed_manifest.csv':
+                if self.runtime_tree and path.name == self.exe.name and sha256_path(path) == self.exe_sha():
+                    hashes[key] = self.runtime_tree
+                    continue
+                if path.name == '.deployed_manifest.csv':
                     import csv
                     with path.open(encoding='utf-8-sig', newline='') as source:
-                        next(source)
-                        rows = [{k: row[k] for k in ('relpath', 'sha256', 'bytes', 'src_commit')}
-                                for row in csv.DictReader(source)]
+                        if next(csv.reader(source), [])[:2] != ['manifest_version', 'v1']:
+                            hashes[key] = sha256_path(path)
+                            continue
+                        rows = [{k: row[k] for k in ('relpath', 'sha256', 'bytes')}
+                                for row in csv.DictReader(source)
+                                if not row['relpath'].lower().endswith('.pdb')
+                                and row['relpath'].lower() != 'mission editor.exe']
+                    for row in rows:
+                        binary = path.parent / row['relpath']
+                        if (self.runtime_tree and binary.name == self.exe.name and binary.is_file()
+                                and row['sha256'] == sha256_path(binary) == self.exe_sha()):
+                            row['sha256'] = self.runtime_tree
                     hashes[key] = hashlib.sha256(json.dumps(sorted(rows, key=lambda r: r['relpath']), sort_keys=True).encode()).hexdigest()
                     continue
                 with path.open('rb') as source:
@@ -614,6 +686,9 @@ class GateState:
         return hashlib.sha256(json.dumps([command, overrides, hashes, ambient], sort_keys=True).encode()).hexdigest()
 
     def reusable(self, name, command, overrides):
+        def refuse(clause):
+            print(f'[merge_gate] {name}: reuse refused: {clause}; rerunning', flush=True)
+            return False
         row = self.data["stages"].get(name, {})
         sha = self.exe_sha()
         offline = name in OFFLINE_STAGES
@@ -626,29 +701,29 @@ class GateState:
                 exe_ok = bool(fp.get('present') and not fp.get('dirty') and runtime_input_tree(fp.get('sha')) == self.runtime_tree)
             except (OSError, ValueError):
                 exe_ok = False
-        if not ((row.get('head') == self.head or (not offline and (same_runtime or head_delta_nonruntime(row.get('head'), self.head, name))))
-                and (offline or exe_ok)
-                and stage_passed(row.get('status', '')) and not row.get('status', '').startswith(ADVISORY_PREFIX)):   # a red advisory row is rerun, never replayed
-            return False
+        if not (row.get('head') == self.head or (not offline and (same_runtime or head_delta_nonruntime(row.get('head'), self.head, name)))):
+            return refuse('HEAD/runtime inputs changed')
+        if not offline and not exe_ok:
+            return refuse('executable missing or changed')
+        if not stage_passed(row.get('status', '')) or row.get('status', '').startswith(ADVISORY_PREFIX):
+            return refuse('prior status ' + row.get('status', 'missing'))
         specs = (command, overrides) if name == 'mods' else self.specs.get(name, (command, overrides))
         evidence = row.get('evidence', {})
         if not offline and name != 'deploy':
             # Every runtime row is reused only on the evidence it recorded: a missing or edited file refuses it.
             if (name == 'mods' and not row.get('signature')) or not evidence:
-                print(f'[merge_gate] {name}: no recorded evidence hash; rerunning', flush=True)
-                return False
+                return refuse('no recorded evidence hash')
             try:
                 signature = self.signature(*specs)
                 if not all(Path(p).is_file() and hashlib.sha256(Path(p).read_bytes()).hexdigest() == sha
                            for p, sha in evidence.items()):
-                    print(f'[merge_gate] {name}: recorded evidence missing or changed; rerunning', flush=True)
-                    return False
-            except (OSError, ValueError, KeyError):
-                return False
+                    return refuse('recorded evidence missing or changed')
+            except (OSError, ValueError, KeyError) as exc:
+                return refuse(f'input/evidence unreadable: {exc}')
         else:
             signature = self.signature(*specs)
         if row.get("signature") != signature:
-            return False
+            return refuse('command/environment/input signature changed')
         if name == 'deploy' and 'scripts/deploy_payload.py' in command:
             from deploy_payload import verify_published_identity
             target = (Path(command[command.index('--allow-new-target') - 1])
@@ -656,8 +731,7 @@ class GateState:
             try:
                 verify_published_identity(target, ROOT, self.head)
             except (OSError, ValueError, RuntimeError):
-                print(f'[merge_gate] deploy: cached proof requires current payload in {target}', flush=True)
-                return False
+                return refuse(f'cached proof requires current payload in {target}')
         return True
 
     def record(self, name, command, overrides, status, seconds, scheduler_wait=0.0):
@@ -741,7 +815,7 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
                               str(proof / "after"), "--allow-data-delta", "--out-root", str(proof / "ab")], {}),
         ("editor", [py, "scripts/merge_gate_editor.py", str(jobs)], {}),
         ("contracts", [git_bash(), "scripts/check-contracts.sh", "-j" + str(jobs)], {}),
-        ("harnesses", [py, "tools/build_contract_harnesses.py", "--run", "--unit", "-j", str(jobs)], {}),
+        ("harnesses", [py, "tools/build_contract_harnesses.py", "--compile-cache", "--run", "--unit", "-j", str(jobs)], {}),
         # Twelve slowest loads in the 36-map receipt, plus the mc2_03 crash canary.
         ("mission-load", [py, "scripts/run_smoke.py", "--duration", "0",
                           *[arg for stem in ("mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
@@ -1251,12 +1325,18 @@ def stage_published(install, published=PUBLISHED, swap_payload=True):
                 shader.unlink()
     if swap_payload:
         shutil.copy2(published / "mc2.exe", install / "mc2.exe")
-    for name in ("shaders", "shaders_vk") if swap_payload else ():
+    for name in ("shaders", "shaders_vk", "paks") if swap_payload else ():
         if (published / name).is_dir():
             shutil.rmtree(install / name, ignore_errors=True)
             shutil.copytree(published / name, install / name)
     if swap_payload:
         # Capture-before needs the published runtime and declared example mods, including stale seed files.
+        pack_manifest = published / 'paks/pack-manifest.json'
+        if pack_manifest.is_file():
+            for rel, digest in json.loads(pack_manifest.read_text(encoding='utf-8')).get('remove', {}).items():
+                loose = install / rel
+                if loose.is_file() and sha256_path(loose) == digest:
+                    loose.unlink()
         sources = list(published.glob("*.dll"))
         handler = published / "crashpad_handler.exe"
         if handler.is_file():
@@ -1297,11 +1377,14 @@ def _forget_swapped_rows(install, published=PUBLISHED):
         return
     with path.open(newline="", encoding="utf-8") as stream:
         rows = list(csv.reader(stream))
+    from asset_parity import packed_superseded
+    superseded = packed_superseded(published)
     def swapped(rel):
         rel = rel.casefold()
         return (rel in ("mc2.exe", "crashpad_handler.exe") or
+                rel in superseded or
                 ("/" not in rel and rel.endswith(".dll")) or
-                rel.startswith(("shaders/", "shaders_vk/", "mods/")))
+                rel.startswith(("shaders/", "shaders_vk/", "mods/", "paks/")))
 
     keep = rows[:2] + [r for r in rows[2:] if r and not swapped(r[0])]
     with (Path(published) / ".deployed_manifest.csv").open(newline="", encoding="utf-8") as stream:
@@ -1400,6 +1483,16 @@ def keep_stock_copy(install, head, candidate=None, root=None):
 def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinism=False, keep_candidate=False, on_result=None, install=None):
     """Prove a private candidate. Publishing to v0.4 is a separate step (--publish) that runs after the montage has been viewed.
     on_result(rc) runs before the candidate cleanup, so the durable verdict exists even if cleanup fails or hangs."""
+    # Fail pins before staging or any runtime work, including under --keep-going.
+    pre_gate = [s for s in steps if s[0] == 'harnesses']
+    if pre_gate:
+        print('[merge_gate] PRE-GATE harnesses + unit tier', flush=True)
+        rc = execute(pre_gate, head, dry_run, **({} if dry_run else dict(runner=run_child)))
+        if rc:
+            if on_result:
+                on_result(rc)
+            return rc
+        steps = [s for s in steps if s not in pre_gate]
     if not dry_run:
         steps = settle_capture_reference(steps, restore=True)
     if install is not None:
@@ -1542,11 +1635,30 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
     return data
 
 
-def gate_budget(tier, wall, lease_wait):
-    if tier == 0 and wall - lease_wait > 20 * 60:
-        top = sorted(ROW_RESULTS, key=lambda n: ROW_RESULTS[n].get("seconds", 0), reverse=True)[:3]
-        print("[GATE_BUDGET] OVER: " + f"{wall - lease_wait:.1f}s excluding host lease wait {lease_wait:.1f}s; "
-              + ", ".join(f"{n}={ROW_RESULTS[n]['seconds']:.1f}s" for n in top))
+#: Owner 11-29: "Merges should not take more than an hour". The per-merge gate gets 30 min of it (wall, excluding host lease wait).
+GATE_BUDGET_SECONDS = 30 * 60
+#: Read by the orchestrator tick: an over-budget gate names its slowest rows here, so the next pare-down starts from data.
+GATE_OVERRUN_FILE = Path(os.environ.get("MC2_GATE_OVERRUN_FILE", "A:/Games/mc2-ops/gate-time-overrun.txt"))
+
+
+def gate_budget(tier, wall, lease_wait, head="", out=None):
+    """Every gate prints its per-stage seconds; a per-merge (tier 0) gate over GATE_BUDGET_SECONDS appends its slowest rows to
+    GATE_OVERRUN_FILE. Returns True when over budget."""
+    rows = sorted(ROW_RESULTS, key=lambda n: ROW_RESULTS[n].get("seconds", 0) or 0, reverse=True)
+    print("[GATE_TIME] " + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows), flush=True)
+    if tier != 0 or wall - lease_wait <= GATE_BUDGET_SECONDS:
+        return False
+    line = (f"{time.strftime('%Y-%m-%d %H:%M')} head={head[:12]} gate {wall - lease_wait:.0f}s > budget {GATE_BUDGET_SECONDS}s "
+            f"(host lease wait {lease_wait:.0f}s excluded); slowest: "
+            + ", ".join(f"{n}={ROW_RESULTS[n].get('seconds', 0) or 0:.0f}s" for n in rows[:5]))
+    print("[GATE_BUDGET] OVER: " + line, flush=True)
+    try:
+        path = Path(out or GATE_OVERRUN_FILE)
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except OSError as exc:
+        print(f"[GATE_BUDGET] WARNING: could not write {out or GATE_OVERRUN_FILE}: {exc}", flush=True)
+    return True
 
 
 MAD_LIMIT = 0.05
@@ -1766,8 +1878,10 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
         # With mods scope-skipped (or absent) worker B is idle: 2 or more live determinism rows still go 2-wide on the
         # clone (each row takes its own FIFO host slot, so the lease and MC2_HOST_GAME_SLOTS stay in charge). Saveload
         # rows stay on A: unproven on a clone, and they hold the install's save fixtures.
-        live_det = [s for s in stock if s[0].startswith("determinism-") and not s[2].get("MC2_GATE_SKIP_REASON")]
-        if any(not s[2].get("MC2_GATE_SKIP_REASON") for s in mods) or len(live_det) >= 2:
+        live_det = [s for s in stock if (s[0].startswith("determinism-") or s[0] in CLONE_SAFE_ROWS)
+                    and not s[2].get("MC2_GATE_SKIP_REASON")]
+        if (any(not s[2].get("MC2_GATE_SKIP_REASON") for s in mods) or len(live_det) >= 2
+                or any(s[0] in CLONE_SAFE_ROWS for s in live_det)):
             determinism = live_det
         if determinism:
             stock = [s for s in stock if s not in determinism]
@@ -2527,7 +2641,8 @@ def main(argv=None):
                 # INFRA: every red row failed on the host (INFRA status), so no product regression is claimed.
                 verdict, skipped = verdict_of(result, steps)
                 durable(result)  # same verdict, now with the cleanup timing and any cleanup errors
-                gate_budget(2 if args.weekly else 1 if args.nightly else 0, TIMINGS["wall"], TIMINGS.get("host_lease_wait", 0.0))
+                if not args.dry_run:
+                    gate_budget(2 if args.weekly else 1 if args.nightly else 0, TIMINGS["wall"], TIMINGS.get("host_lease_wait", 0.0), head)
                 print(f"[merge_gate] exclusive host hold total={sum(EXCLUSIVE_SECONDS) / 60:.1f} min over {len(EXCLUSIVE_SECONDS)} stages (limit 20 min)")
                 reused = ",".join(ACTIVE_STATE.reused) if ACTIVE_STATE else ""
                 print(f"[merge_gate] clock: {elapsed / 60:.1f} min {'since lane_merge start' if window else 'gate only'} (info only) verdict={verdict} REUSED={reused or 'none'}"

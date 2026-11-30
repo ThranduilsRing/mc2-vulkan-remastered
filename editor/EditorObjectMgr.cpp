@@ -273,7 +273,11 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			bldg.isHoverCraft = false;
 			bldgFile.readIdBoolean("HoverCraft", bldg.isHoverCraft);
 			// The game's TerrainObjectType::init: a TreeData block without TerrainObjectData makes a TERROBJ_TREE.
-			bldg.terrainTree = bldgFile.seekBlock("TerrainObjectData") != NO_ERR && bldgFile.seekBlock("TreeData") == NO_ERR;
+			const bool hasTerrainObjectData = bldgFile.seekBlock("TerrainObjectData") == NO_ERR;
+			const bool hasTreeData = !hasTerrainObjectData && bldgFile.seekBlock("TreeData") == NO_ERR;
+			if (bldg.type == BLDG_TYPE || bldg.type == TREED_TYPE)
+				bldg.type = terrainObjectAppearanceClass(hasTerrainObjectData, hasTreeData);
+			bldg.terrainTree = hasTreeData;
 			bldgFile.seekBlock("ObjectType");
 			char tmpBuf[2000];
 			strcpy(tmpBuf, "");
@@ -734,7 +738,10 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 		// A mission load leaves the latch armed: the render drain bakes every prop once, against the final mission
 		// lights and transform, as the game's Mission::init prewarm does (a bake here kept the load-time light forever).
 		if ( eye && eye->getNumLights() > 0 && !g_editorObjectLoadInProgress )
+		{
+			eye->primeActiveLightsForPrewarm();   // as the game's prewarm: the bake reads the active light list
 			a->prewarmStaticLightBake( eye );
+		}
 	}
 
 	return info;

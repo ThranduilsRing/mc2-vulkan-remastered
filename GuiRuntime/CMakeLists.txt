@@ -8,6 +8,7 @@ add_library(gui_runtime STATIC
     GraphicsOptionsWindow_mech.cpp
     GraphicsOptionsWindow_passes.cpp
     GraphicsOptionsWindow_terrain.cpp
+    TuneMode.cpp
 )
 
 target_include_directories(gui_runtime PUBLIC

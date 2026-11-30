@@ -437,6 +437,7 @@ long Camera::init (FitIniFilePtr cameraFile )
 		}
 		// Per-mission sun (visual_tuning.json sunPitch/sunYaw/sunColor*): day suns only, absolute values so a save re-applies the same.
 		s_authoredSun = {};
+		visualTuning_setSunListener([] { if (eye) eye->retuneSunKeys(); });   // tune mode live sun keys
 		if (!missionLightName.empty() && mc2_mission_light::nightFromSun(dayLightPitch) == 0.0f)
 		{
 			// A keyed save already holds the keyed colours; it also carries the authored ones (Camera::save).
@@ -599,6 +600,8 @@ long Camera::init (FitIniFilePtr cameraFile )
 		dayAmbientRed = start.amb[0]; dayAmbientGreen = start.amb[1]; dayAmbientBlue = start.amb[2];
 	}
 	captureBakeReference(cameraFile); // authored sun/ambient/fog, before weather or the legacy cycle
+	visualTuning_setSunBaseline({lightPitch, lightYaw, static_cast<float>(lightRed), static_cast<float>(lightGreen),
+		static_cast<float>(lightBlue), visualTuning_sunValue("sunAmbientScale").value_or(1.0f)});
 
 	result = cameraFile->readIdFloat("FogTransparency",fogTransparency);
 
@@ -1137,6 +1140,30 @@ void Camera::flatLight(const mc2::lighting::LightingState& s, float intensity, u
 {
 	const long floorV = mc2NightAmbientFloor();
 	for (int c = 0; c < 3; ++c) out[c] = mc2::lighting::flatLightByte(s.sun[c], s.amb[c], intensity, floorV);
+}
+
+// Tune mode live sun edit: the keys are absolute, so they are applied over the authored sun the load started from (an
+// absent key returns that channel to the mission's own sun). Day suns only, as at load. Ambient is rebuilt from the
+// authored bytes too, so dragging or restoring the scale never compounds it.
+void Camera::retuneSunKeys()
+{
+	if (!s_authoredSun.valid) return;
+	mc2::lighting::LightingState base = lightMembers();
+	base.pitch = s_authoredSun.pitch;
+	base.yaw = s_authoredSun.hasYaw ? s_authoredSun.yaw : lightYaw;
+	for (int i = 0; i < 3; ++i) base.sun[i] = s_authoredSun.sun[i];
+	std::optional<float> rgb[3] = {visualTuning_sunValue("sunColorR"), visualTuning_sunValue("sunColorG"), visualTuning_sunValue("sunColorB")};
+	if (rgb[0] || rgb[1] || rgb[2])   // one channel dragged: the others keep the authored colour
+		for (int i = 0; i < 3; ++i) if (!rgb[i]) rgb[i] = static_cast<float>(s_authoredSun.sun[i]);
+	for (int i = 0; i < 3; ++i) base.amb[i] = s_authoredSun.amb[i];
+	const mc2::lighting::SunKeys keys{visualTuning_sunValue("sunPitch"), visualTuning_sunValue("sunYaw"), rgb[0], rgb[1], rgb[2], visualTuning_sunValue("sunAmbientScale")};
+	const mc2::lighting::LightingState keyed = mc2::lighting::applySunKeys(base, keys, false);
+	sunAmbientScaled = keys.ambientScale.has_value();
+	lightPitch = dayLightPitch = keyed.pitch;
+	lightYaw = keyed.yaw;
+	lightDirection.x = keyed.sunDir[0]; lightDirection.y = keyed.sunDir[1]; lightDirection.z = keyed.sunDir[2];
+	lightRed = dayLightRed = keyed.sun[0]; lightGreen = dayLightGreen = keyed.sun[1]; lightBlue = dayLightBlue = keyed.sun[2];
+	ambientRed = dayAmbientRed = keyed.amb[0]; ambientGreen = dayAmbientGreen = keyed.amb[1]; ambientBlue = dayAmbientBlue = keyed.amb[2];
 }
 
 RenderCore::LegacyMissionLighting Camera::missionLightingInputs()

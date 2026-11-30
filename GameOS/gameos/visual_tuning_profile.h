@@ -2,6 +2,7 @@
 #include "mc2_czstring.h"
 #include "../../RenderCore/MissionEnvironment.h"
 #include <optional>
+#include <array>
 #include <string_view>
 
 // MISSION-VISUAL-TUNING-1: optional per-mission renderer tuning profiles.
@@ -17,6 +18,16 @@
 
 void visualTuning_applyProfile(mc2::czstring missionName);
 bool visualTuning_saveCurrentToMission();  // write current slider state to JSON for active mission
+
+// Tune mode (owner 11-29): live edits of profile keys, per-panel save into the same profile file, revert and reset sources.
+bool visualTuning_setLive(std::string_view key, float value);        // validated; applies to the renderer this frame
+void visualTuning_setSunListener(void (*fn)());                      // called after a live sun* key edit
+void visualTuning_setSunBaseline(const std::array<float, 6>& values);
+std::optional<float> visualTuning_value(std::string_view key);       // current resolved value
+std::optional<float> visualTuning_defaultValue(std::string_view key);  // engine default (Reset)
+std::optional<float> visualTuning_savedValue(std::string_view key);  // the profile files' value for this mission (Revert)
+// Writes only `keys` into the active mission's entry, or the "defaults" block, of the editable profile.
+bool visualTuning_saveKeys(const std::vector<std::string>& keys, bool toDefaults);
 
 // Per-mission sun override (sunPitch/sunYaw/sunColorR/G/B): nullopt = key absent, keep the mission's sun.
 std::optional<float> visualTuning_sunValue(std::string_view key);
