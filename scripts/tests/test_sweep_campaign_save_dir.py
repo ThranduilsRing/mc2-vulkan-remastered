@@ -36,12 +36,15 @@ def test_launch_env_has_private_save_dir(tmp_path, monkeypatch):
 
 def test_playthrough_requires_natural_objectives_and_advance(tmp_path):
     receipt = sc.PlaythroughReceipt("Exodus", tmp_path / "status.md")
-    receipt.feed("[SOAK] launch mission=a_0_1 stage=1")
+    receipt.feed("[LOGISTICS_START v1] campaign=exodus mission=a_0_1 cbills=50000")
+    assert receipt.mission == "a_0_1"
     receipt.feed("[MISSION_OBJECTIVES v1] id=0 state=PASS primary=true hidden=false")
     receipt.feed("[MISSION_VERDICT v1] verdict=PASS passed=1 failed=0 pending=0")
     assert not receipt.rows
     receipt.feed("[SOAK] launch mission=a_0_2 stage=1")
     assert receipt.rows[0][1:3] == ("a_0_1", "WON")
+    receipt.feed("[LOGISTICS_START v1] campaign=exodus mission=stale cbills=50000")
+    assert receipt.mission == "a_0_2"
     receipt.feed("[MISSION_OBJECTIVES v1] id=0 state=PENDING primary=true hidden=false")
     assert not receipt.feed("[MISSION_VERDICT v1] verdict=PASS passed=0 pending=1")
     assert receipt.rows[-1][2] == "BLOCKED"
