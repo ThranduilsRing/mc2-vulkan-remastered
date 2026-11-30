@@ -151,7 +151,19 @@ void fixtureVolley() {
         if (d < bestD[k] && d < 900.0f * 900.0f) { bestD[k] = d; best[k] = b; }
     }
     static int s_logs = 0;
-    bool groundDone = false;
+    // A stable, camera-centred ground sheet also works when no buildings are nearby.
+    glm::vec3 forward(focus.x - camO.x, focus.y - camO.y, 0.f);
+    const float fl = glm::length(forward);
+    if (fl > .001f && land) {
+        forward /= fl;
+        const glm::vec3 side(-forward.y, forward.x, 0.f), down(0.f, 0.f, -1.f);
+        const impact::WeaponClass weapons[] = {impact::WeaponClass::Ballistic, impact::WeaponClass::Ppc, impact::WeaponClass::Missile};
+        for (int i = 0; i < 3; ++i) {
+            glm::vec3 at = s_lastFocus + side * (static_cast<float>(i) - 1.f) * 60.f;
+            at.z = land->getTerrainElevation(at);
+            g_queue.push(fixtureEvent(weapons[i], at, down, 0));
+        }
+    }
     for (GameObject* b : best) {
         if (!b) continue;
         const glm::vec3 bp = b->getPosition();
@@ -166,15 +178,6 @@ void fixtureVolley() {
         g_queue.push(fixtureEvent(impact::WeaponClass::Ballistic, bp - side * (r * 0.5f) + up * (r * 0.45f), shot, wid));
         g_queue.push(fixtureEvent(impact::WeaponClass::Laser, bp + up * (r * 0.6f), shot, wid));
         g_queue.push(fixtureEvent(impact::WeaponClass::Missile, bp + side * (r * 0.5f) + up * (r * 0.35f), shot, wid));
-        if (!groundDone) {
-            groundDone = true;
-            // A row on open ground between the camera and the building: missile, laser, ballistic.
-            const glm::vec3 ground = glm::normalize(dir - up * 0.6f);
-            auto onGround = [&](glm::vec3 p) { if (land) p.z = land->getTerrainElevation(p); return p; };
-            g_queue.push(fixtureEvent(impact::WeaponClass::Missile, onGround(bp - dir * (r + 45.0f)), ground, 0));
-            g_queue.push(fixtureEvent(impact::WeaponClass::Laser, onGround(bp - dir * (r + 95.0f) + side * 10.0f), ground, 0));
-            g_queue.push(fixtureEvent(impact::WeaponClass::Ballistic, onGround(bp - dir * (r + 130.0f) - side * 15.0f), ground, 0));
-        }
         if (s_logs < 4) {
             ++s_logs;
             std::fprintf(stderr, "[IMPACT_FIXTURE] volley sample=%d/4 building=%s wid=%u pos=%.0f,%.0f,%.0f extent=%.0f material=%s\n", s_logs,
