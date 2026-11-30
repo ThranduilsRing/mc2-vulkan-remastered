@@ -3597,8 +3597,7 @@ def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True)
 def dll_source_dirs(src_root):
     """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2, zlib1), the ffmpeg
     bin dir, and the Visual Studio redist CRT (msvcp140*, vcruntime140*). No other worktree is consulted."""
-    dirs = [os.path.join(src_root, "3rdparty", "sdl3", "bin"),
-            os.path.join(src_root, "3rdparty", "lib", "x64"),
+    dirs = [os.path.join(src_root, "3rdparty", "lib", "x64"),
             os.path.join(src_root, "3rdparty", "ffmpeg-lgpl-win64", "bin"),
             os.path.join(src_root, "3rdparty", "fidelityfx", "bin")]
     pf = os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")
@@ -3613,12 +3612,14 @@ def seed_build_dlls(build_dir, src_root, names=None):
     """Copy any runtime DLL missing from build_dir out of dll_source_dirs (a fresh Ninja tree has none of them); returns the copied names."""
     if sys.platform != "win32":
         return []
+    dirs = [os.path.join(build_dir, "vcpkg_installed", "x64-windows", "bin")]
+    dirs += dll_source_dirs(src_root)
     copied = []
     for name in (RUNTIME_DLLS if names is None else names):
         dst = os.path.join(build_dir, name)
         if os.path.isfile(dst):
             continue
-        src = next((os.path.join(d, name) for d in dll_source_dirs(src_root) if os.path.isfile(os.path.join(d, name))), None)
+        src = next((os.path.join(d, name) for d in dirs if os.path.isfile(os.path.join(d, name))), None)
         if src:
             shutil.copy2(src, dst)
             copied.append(name)

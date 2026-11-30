@@ -1,6 +1,7 @@
 SDL3.dll
 SDL3_mixer.dll
-zlib1.dll
+SDL3_ttf.dll
+freetype.dll
 mc2res_64.dll
 avcodec-61.dll
 avformat-61.dll

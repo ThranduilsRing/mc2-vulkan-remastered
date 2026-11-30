@@ -1,5 +1,8 @@
 cmake_minimum_required (VERSION 3.10)
 cmake_policy(SET CMP0079 NEW)
+if(CMAKE_HOST_WIN32)
+    include(cmake/Mc2Vcpkg.cmake)
+endif()
 project(mc2 VERSION 0.5.2)
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
@@ -237,9 +240,6 @@ if(NOT MC2_ASAN)
     endif()
 endif()
 
-if(WIN32)
-    list(PREPEND CMAKE_PREFIX_PATH "${CMAKE_SOURCE_DIR}/3rdparty/sdl3")
-endif()
 set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO Release "")
 include(cmake/Mc2Zlib.cmake)
 find_package(SDL3 CONFIG REQUIRED)
