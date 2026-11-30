@@ -124,8 +124,12 @@ def payload_identity(install):
         raise ValueError(f"{install}: executable commit mismatches manifest")
     _, asset_commit = asset_parity.manifest_assets(install)
     declared = asset_parity.intentional_changes(asset_commit, ROOT)
-    # Stamp the declared bytes actually captured, including authored assets outside the deploy inventory.
+    # Stamp the declared bytes actually captured, including authored assets outside the deploy inventory. A packed install holds
+    # the loose files its pack manifest superseded inside its packs (the pack step sha256-checked them before removing them).
+    packed = asset_parity.packed_superseded(install)
     for rel, sha in declared.items():
+        if rel in packed:
+            continue
         if asset_parity._sha(install / rel) != sha:
             raise ValueError(f"{install}: intentional asset hash mismatch: {rel}")
     if declared:

@@ -52,7 +52,16 @@ struct Entry {
 	bool viaStripAlias = false; // served by the size-stripped alias (data/tgl/128/x.tga -> loose data/tgl/x.tga)
 	SourceRecord source;        // authority of this candidate (equals its index in candidates())
 	std::shared_ptr<PakZip> pak;
+	std::string packKey;       // pack member holding the bytes when it is not `key`: a lossless "<name>.ktx2" served as the legacy "<name>"
+	const std::string& member() const { return packKey.empty() ? key : packKey; }
 };
+
+// Rebuilds the legacy TGA / PNG file bytes (same pixels) from a lossless packed KTX2 written by tools/assets/pack_assets.py.
+// Defined in mclib/ktx2_legacy.cpp (needs RenderCore's KTX2 parser); the game registers it at startup, tools that link only the VFS
+// leave it unset and simply do not serve such members.
+std::optional<std::vector<uint8_t>> legacyBytesFromKtx2(const std::vector<uint8_t>& ktx2);
+using LegacyKtx2Fn = std::optional<std::vector<uint8_t>> (*)(const std::vector<uint8_t>&);
+void setLegacyKtx2Converter(LegacyKtx2Fn fn);
 
 struct Stats {
 	size_t entries = 0, mounts = 0, bytes = 0;
@@ -105,6 +114,7 @@ struct OpenedFile {
 	std::string owner;              // mod id, "loose" or "fst" (crash-bundle attribution)
 	std::string physicalPath;
 	std::optional<std::vector<uint8_t>> pakBytes;
+	bool packedLoose = false;       // pakBytes came from a loose or mod pack, not the FST-mirroring stock pak
 	bool found() const { return fd != -1 || fst != nullptr || pakBytes.has_value(); }
 };
 // probeOnly reports an indexed pak hit through layer without decoding its bytes.

@@ -1251,6 +1251,9 @@ run_nightly "gated_layout_macros"    "py -3 scripts/check-gated-layout-macros.py
 # fires (the header's comment claimed they were pinned before anything was).
 run_nightly "terrain_daylight_consts"  "py -3 scripts/check-terrain-daylight-constants.py --quiet"
 run_check "doc_links"             "py -3 scripts/check-doc-links.py --quiet"
+# ASSET-PACK-1: the release gate (loose / legacy-format content fails) proven on a synthetic install; the real payload is
+# checked with `deploy_payload.py <install> --packed-gate`.
+run_check "packed_assets_gate"    "py -3 tools/assets/pack_assets.py selftest"
 # META-FIX-BATCH-1 (design C): split rendering-path contracts — color
 # convention table (#24 class), depth-fudge single-source/form, tess predicate
 # chokepoint (#34 class), GL/VK pair stamps. Self-test proves each rule still

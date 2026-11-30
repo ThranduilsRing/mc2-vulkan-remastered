@@ -7720,6 +7720,13 @@
    "tag": "PAK",
    "ver": -1,
    "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "PAK",
+   "ver": -1,
+   "stream": "stdout",
    "keys": [
     "entries",
     "method"
@@ -11886,6 +11893,16 @@
     "mounts",
     "bytes",
     "build_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VFS",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "name",
+    "files"
    ],
    "count": 1
   },

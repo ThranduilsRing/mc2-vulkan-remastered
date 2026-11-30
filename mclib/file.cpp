@@ -292,12 +292,15 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 		// not as that stale value (a reopened File used to take the 'loose file opened' branch with no descriptor).
 		handle = opened.fd != -1 ? opened.fd : INVALID_HANDLE_VALUE;
 		const std::string looseOwner = opened.owner;
+		m_packedLoose = opened.pakBytes.has_value() && opened.packedLoose;
 		if (opened.pakBytes) {
 			length = physicalLength = static_cast<unsigned long>(opened.pakBytes->size());
 			m_ownedImage = std::move(*opened.pakBytes);
 			if (m_ownedImage.empty()) m_ownedImage.resize(1);
 			fileImage = m_writableImage = m_ownedImage.data();
 			inRAM = TRUE; logicalPosition = 0;
+			// A pack member keeps the child slots a loose file gets: a packet archive (object2.pak) opens each packet as a child.
+			m_children.assign(numChild > 0 ? static_cast<size_t>(numChild) : 0, nullptr);
 			crashbundle_content_image(m_fileName.c_str(), m_ownedImage.data(), length);
 			return NO_ERR;
 		}
@@ -474,7 +477,38 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 {
 	// A RAM-image parent without a descriptor (a pak-backed File) has no handle to share: refuse it rather than _read() a dead fd.
 	if (_parent && _parent->fastFile == nullptr && _parent->inRAM && (_parent->handle == INVALID_HANDLE_VALUE || _parent->handle == CLOSED_HANDLE_VALUE))
-		return(PARENT_NULL);
+	{
+		// A pack member (a .pak packet archive inside an mc2pak) is a RAM image with no descriptor to share: the child is a RAM copy of
+		// its slice, read through its own image like any other RAM file.
+		const unsigned long at = _parent->getLogicalPosition();
+		// A packet may be LZ/zlib stored (object2.pak): its unpacked size exceeds the stored slice and readPacket unpacks it, as the
+		// descriptor path below does; a raw slice copy only for plain files.
+		const bool packet = _parent->getFileClass() == PACKETFILE;
+		if (_parent->getFileMode() != READ || at > _parent->getLength() || (!packet && fileSize > _parent->getLength() - at))
+			return(PACKET_WRONG_SIZE);
+		parent = _parent;
+		physicalLength = fileSize;
+		parentOffset = at;
+		logicalPosition = 0;
+		{
+			const char* parentName = parent->getFilename();
+			m_fileName = parentName ? parentName : "";
+		}
+		fileMode = READ;
+		handle = INVALID_HANDLE_VALUE;
+		long added = parent->addChild(this);
+		if (added != NO_ERR)
+			return(added);
+		m_children.clear();
+		inRAM = TRUE;
+		m_ownedImage.assign(std::max<size_t>(fileSize, 1), 0);
+		if (packet)
+			(static_cast<PacketFilePtr>(_parent))->readPacket((static_cast<PacketFilePtr>(_parent))->getCurrentPacket(), m_ownedImage.data());
+		else if (fileSize)
+			memcpy(m_ownedImage.data(), parent->fileImage + at, fileSize);
+		fileImage = m_writableImage = m_ownedImage.data();
+		return(NO_ERR);
+	}
 	if (_parent && (_parent->fastFile == nullptr))
 	{
 		if (numChild == -1 && fileSize > _parent->getLength())
@@ -1649,9 +1683,10 @@ const char* File::getFilename (void) const
 //---------------------------------------------------------------------------
 time_t File::getFileMTime (void)
 {
-	time_t mTime;
+	time_t mTime = 0;
 
-	if (isOpen())
+	// A pack / FST member has no OS handle (_fstat on -1 trips the CRT invalid-parameter handler): no stamp, the epoch.
+	if (isOpen() && handle != -1 && fastFile == nullptr)
 	{
 		struct _stat st;
 		_fstat(handle,&st);
