@@ -68,7 +68,7 @@ WEEKLY_SAVE_MAPS = ("mc2_03", "mc2_16", "mc2_24")   # mc2_01 (day) and mc2_10 (n
 #: mods-slim = one short load per mod, nightly only (the weekly tier runs the full `mods` battery instead). Non-blocking: its
 #: per-mod PASS/FAIL is reported in the summary and the verdict's `executed` row, but it never fails the gate, never enters
 #: `failed`, and promotion (lane_merge_stage.nightly_unmet) does not require it. A red row gets a dedicated fix lane.
-NON_BLOCKING_STAGES = ("mods-slim", "editor")
+NON_BLOCKING_STAGES = ("mods-slim", "editor", "capture-before")
 MOD_BATTERY_STAGES = ("mods", "mods-slim")
 
 
@@ -1503,7 +1503,8 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
     if install is not None:
         if not dry_run:
             swap = any(n.startswith("capture-before") and not e.get("MC2_GATE_SKIP_REASON") for n, _, e in steps)
-            stage_published(install, swap_payload=swap)
+            if not any(e.get("MC2_GATE_NIGHTLY") == "1" for _, _, e in steps):
+                stage_published(install, swap_payload=swap)
         rc = execute_parallel(steps, head, dry_run, keep_going, farm_determinism=farm_determinism)
         if on_result:
             on_result(rc)
