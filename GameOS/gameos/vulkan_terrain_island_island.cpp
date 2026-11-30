@@ -3,6 +3,7 @@
 #include "vk_owned.h"
 #include "vulkan_terrain_island_internal.h"
 #include "Gates/gate_cold.h"
+#include "Gates/render_options.h"
 #include "terrain_diagonal.h"
 #include "vk_dynamic_rendering.h"
 #include <cstdlib>
@@ -423,6 +424,7 @@ mc2vk::OwnedPipeline build_terrain_pipeline(const TerrainPipelineRecipe& r,
     };
     if (!r.skirt) add(0, r.csmDebug);
     if (r.planar) add(10, 1);
+    else if (mc2::options::lowCost()) add(15, 1);   // Low preset: the reflected pass's parallax and detail cuts on the main view
     if (key) {
         const auto values = key->values();
         for (unsigned i = 0; i < values.size(); ++i) add(20 + i, values[i]);

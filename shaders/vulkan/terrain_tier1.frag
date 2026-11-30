@@ -18,6 +18,10 @@ layout(constant_id = 11) const int kReflectCutPom = 1;   // used by the cliff pa
 layout(constant_id = 12) const int kReflectCutDetail = 1;
 layout(constant_id = 13) const int kReflectCutPools = 1;
 layout(constant_id = 14) const int kReflectCutMovers = 1;
+// Low preset main view (the player's explicit choice): the reflected pass's parallax and detail cuts, so an integrated GPU keeps its frame rate.
+layout(constant_id = 15) const int kLowTerrain = 0;
+#define TERRAIN_CUT_POM ((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutPom != 0)
+#define TERRAIN_CUT_DETAIL ((kPlanarReflection != 0 || kLowTerrain != 0) && kReflectCutDetail != 0)
 #define GROUND_POOL_ENABLED (kPlanarReflection == 0 || kReflectCutPools == 0 || uEnv.sceneLight.x < 1.0)
 #define GROUND_MOVER_CONTACT (kPlanarReflection != 0 && kReflectCutMovers != 0 ? 0.0 : uT.moverContactShadow)
 #include "../include/noise.hglsl"   // VK-PARITY-F3: fbm() for the GL colour break-up (terrain_lod_chunk.frag:1839)
@@ -567,9 +571,9 @@ void main() {
             vec4 detailW = mv_groundDetailWeights(materialW, baseN.z);
             vec3 dN    = vec3(0.0);
             if (TS_authoredMaterialsOnly && uT.reserved220 > 1.0 && TS_detailReady != 0 &&
-                (kPlanarReflection == 0 || kReflectCutDetail == 0) && uT.detailStrength != 0.0)
+                !TERRAIN_CUT_DETAIL && uT.detailStrength != 0.0)
                 dN = mv_authoredDetailNormal(v_worldPos.xy, detailUvDx, detailUvDy);
-            if (!TS_authoredMaterialsOnly && (kPlanarReflection == 0 || kReflectCutDetail == 0) && TS_detailReady != 0 && uT.detailStrength != 0.0) {
+            if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
                 if (uT.groundAoMaterial > 0.0 || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
                     // Under-forest ground: the tree-canopy density mask (splatted from tree placements at mission load), same atlas UV as
                     // the macro colour. Needs the 7th array layer.
@@ -594,7 +598,7 @@ void main() {
             }
             else if ((TS_concreteDetail & 8) != 0)   // authored-only biome (moon): its crater rock on the steep faces, everything else stays authored
                 crApply(baseN, cliffDx * MATV_CLIFF_TS, cliffDy * MATV_CLIFF_TS, cliffLod, crTerrainCliff(v_worldPos.xy), N, baseColor);
-            if (kPlanarReflection != 0 && kReflectCutDetail != 0) N = normalize(macroPert);
+            if (TERRAIN_CUT_DETAIL) N = normalize(macroPert);
             dbgBaseN = baseN; dbgDN = dN;                        // CSM-BLACKOUT-RECON-1 taps
             N = normalize(mix(N, vec3(0.0, 0.0, 1.0), pureConcrete));
         }
@@ -616,7 +620,7 @@ void main() {
         // fragments skip the material detail-normal fetches, so the two concrete fetches replace them (no net fetch increase).
         vec3 cdSpec = vec3(0.0);
         vec2 cdWpDx = dFdx(v_worldPos.xy), cdWpDy = dFdy(v_worldPos.xy);   // uniform flow, late: nothing extra stays live through the detail-normal block
-        if (!TS_authoredMaterialsOnly && (kPlanarReflection == 0 || kReflectCutDetail == 0) && TS_concreteDetail != 0 && pureConcrete > 0.0) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
+        if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > 0.0) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
         if (roadCoverage > 0.0) {
             // The road follows the real terrain: carry the macro tilt through the detail normal and take the sun
             // relief relative to the flat slab the other cement receives (the albedo is unlit, unlike the colormap).

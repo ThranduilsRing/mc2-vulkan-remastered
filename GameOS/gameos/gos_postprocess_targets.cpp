@@ -12,7 +12,7 @@
 
 namespace {
 int sceneSide(int pixels) {
-    return (std::max)(1, static_cast<int>(std::lround(pixels * mc2::gate::get<"MC2_RENDER_SCALE">())));
+    return (std::max)(1, static_cast<int>(std::lround(pixels * mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()))));
 }
 }
 
