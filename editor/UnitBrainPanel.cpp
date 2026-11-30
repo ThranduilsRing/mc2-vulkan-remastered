@@ -1,4 +1,3 @@
-#include "GuiRuntime.h"
 /***************************************************************
 * FILENAME: UnitBrainPanel.cpp
 * DESCRIPTION: Editor "AI / Brain / Orders" inspector panel — see header.
@@ -237,7 +236,7 @@ bool UnitBrainPanel::HandleRoutePress(Camera* eye, int screenX, int screenY)
 	Unit* unit = s_placeActive ? findUnitById(s_placeTargetId) : nullptr;
 	if (!unit || !unit->isSelected()) { EndWaypointPlace(); return false; }
 	float w, h, x, y;
-	GuiRuntime::EditorSceneViewport(&w, &h, &x, &y);
+	gos_GetViewport(&w, &h, &x, &y);
 	float best = 12.0f * 12.0f;
 	s_routePoint = -1;
 	const auto& points = unit->getWaypoints();
@@ -276,7 +275,7 @@ void UnitBrainPanel::HandleRouteMove(Camera* eye, int screenX, int screenY)
 	auto point = unit->getWaypoints()[s_routePoint];
 	if (land) point.z = land->getTerrainElevation(point) + 12.0f;
 	float w, h, x, y;
-	GuiRuntime::EditorSceneViewport(&w, &h, &x, &y);
+	gos_GetViewport(&w, &h, &x, &y);
 	auto project = [&](glm::vec3 p, glm::vec2& screen) {
 		const auto clip = eye->projectModernClipGL(p).clip;
 		if (clip.w <= 1e-4f) return false;

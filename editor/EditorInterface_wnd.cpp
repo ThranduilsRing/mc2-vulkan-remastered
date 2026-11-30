@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 // Editor: window-message handlers (commands, scroll, paint, update UI, destroy) and the teams undo action.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
 #include "EditorInterface_internal.h"
@@ -101,7 +100,7 @@ void EditorInterface::OnRButtonDown(UINT nFlags, CPoint point)
 	lastX = point.x;
 	lastY = point.y;
 	rightDrag = true;
-	lastRightClickTime = mc2::time::ticks32();
+	lastRightClickTime = timeGetTime();
 
 #ifdef MC2_IMGUI
 	if (g_imguiInitialized)
@@ -121,7 +120,7 @@ void EditorInterface::OnRButtonUp(UINT nFlags, CPoint point)
 		ImGui::GetIO().AddMouseButtonEvent(1, false);
 #endif
 
-	if ( mc2::time::ticks32() - lastRightClickTime < 200 )
+	if ( timeGetTime() - lastRightClickTime < 200 )
 	{
 		Select();
 	}
@@ -314,7 +313,6 @@ void EditorInterface::OnLButtonDblClk(UINT nFlags, CPoint point)
 	// drag-select works.  Use the same screen-space picker as single-click.
 	// RTT: viewport-local coords for the dbl-click picker (it unprojects).
 	int dblX = (int)point.x, dblY = (int)point.y;
-	if (!GuiRuntime::EditorScenePoint(dblX,dblY)) return;
 	EditorObject* pObject = EditorInterface_PickObjectAtScreenPoint(dblX, dblY);
 	if (nullptr != pObject)
 	{

@@ -160,8 +160,14 @@ void CommandPalette::Draw()
         return;
 
     ImGui::SetNextWindowSize(ImVec2(440.f, 360.f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowPos(
+        ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f,
+               ImGui::GetIO().DisplaySize.y * 0.2f),
+        ImGuiCond_Appearing,
+        ImVec2(0.5f, 0.0f));
+
     if (!ImGui::Begin("Command Palette", &s_open,
-                      ImGuiWindowFlags_NoCollapse))
+                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings))
     {
         ImGui::End();
         return;

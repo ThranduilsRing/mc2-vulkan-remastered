@@ -511,7 +511,7 @@ void RenderImGui()
 		return;
 
 	ImGui::SetNextWindowSize(ImVec2(420.f, 0.f), ImGuiCond_Once);
-
+	ImGui::SetNextWindowPos(ImVec2(16.f, 320.f), ImGuiCond_Once);
 	if (!ImGui::Begin("Task Monitor", nullptr, ImGuiWindowFlags_NoCollapse))
 	{
 		ImGui::End();
