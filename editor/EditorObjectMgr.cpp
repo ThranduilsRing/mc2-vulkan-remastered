@@ -11,6 +11,7 @@
 #include "EditorObjectMgr_internal.h"
 #include "Gates/gate.h"
 #include "../GameOS/gameos/static_caster_set.h"
+#include "object_packet_identity.h"
 
 void EditorObjMgrTrace(const char* fmt, ...)
 {
@@ -84,7 +85,12 @@ EditorObjectMgr::~EditorObjectMgr()
 	if ( appearanceTypeList )
 		delete appearanceTypeList;
 	appearanceTypeList = nullptr;
+	clearCatalog();
+	s_instance = nullptr;
+}
 
+void EditorObjectMgr::clearCatalog()
+{
 	for( auto groupIter = groups.begin(); groupIter != groups.end(); groupIter++ )
 	{
 
@@ -106,7 +112,13 @@ EditorObjectMgr::~EditorObjectMgr()
 			}
 		}
 	}
-	s_instance = nullptr;
+	groups.clear();
+	for (auto& bldg : dropZoneGroup.buildings)
+		if (bldg.varNames) {
+			for (int i = 0; i < 16; ++i) free(bldg.varNames[i]);
+			free(bldg.varNames);
+		}
+	dropZoneGroup.buildings.clear();
 }
 
 void EditorObjectMgr::clear()
@@ -162,6 +174,7 @@ void EditorObjectMgr::clear()
 
 void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFileName )
 {
+	clearCatalog();
 	File lstFile;
 
 	lstFile.open( const_cast< char* >(bldgListFileName) );
@@ -173,6 +186,7 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 
 	long result = objectFile.open( const_cast< char* >(objectFileName) );
 	gosASSERT(result == NO_ERR);
+	strncpy( catalogPakPath, objectFileName, sizeof(catalogPakPath) - 1 );
 		
 
 	while( lstFile.getLogicalPosition() < lstFile.getLength() )
@@ -264,6 +278,7 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			char tmpBuf[2000];
 			strcpy(tmpBuf, "");
 			bldgFile.readIdString("Name", tmpBuf, 1000);
+			bldgFile.readIdString("AppearanceName", bldg.appearanceName, sizeof(bldg.appearanceName) - 1);
 			if (EditorObjectMgr_IsMissingEditorText(bldg.name) && tmpBuf[0])
 				EditorObjectMgr_CopySafeName(bldg.name, 64, tmpBuf, bldg.fileName[0] ? bldg.fileName : "Object", bldg.fitID);
 			if (0 == strcmp(tmpBuf, "monsoon")) {
@@ -376,6 +391,37 @@ void EditorObjectMgr::init( const char* bldgListFileName, const char* objectFile
 			}
 		}
 	}
+	// CSV catalogs omit valid pak objects (for example Gnome and Elemental).
+	Group extra;
+	strcpy(extra.name, "Pak objects");
+	for (long packet = 0; packet < objectFile.getNumPackets(); ++packet)
+	{
+		const auto identity = mc2::objects::readPacketIdentity(objectFile, packet);
+		if (!identity) continue;
+		const long cls = identity->objectTypeNum;
+		if (cls != 0 && cls != 1 && cls != 2 && cls != 3 && cls != 18) continue;
+		bool found = false;
+		for (const Group& g : groups)
+			for (const Building& b : g.buildings)
+				if (b.fitID == packet || (b.objectTypeNum == cls && _stricmp(b.appearanceName, identity->appearance) == 0)) found = true;
+		for (const Building& b : extra.buildings)
+			if (b.objectTypeNum == cls && _stricmp(b.appearanceName, identity->appearance) == 0) found = true;
+		if (found) continue;
+		Building b{};
+		b.fitID = packet;
+		b.objectTypeNum = cls;
+		b.type = cls == 2 ? MECH_TYPE : cls == 3 ? GV_TYPE : cls == 0 ? TREED_TYPE : BLDG_TYPE;
+		b.scale = 1.0f;
+		b.specialType = UNSPECIAL;
+		strcpy(b.name, identity->appearance);
+		strcpy(b.fileName, identity->appearance);
+		strcpy(b.appearanceName, identity->appearance);
+		strcpy(b.tgaName, "NONE");
+		extra.buildings.push_back(b);
+		if (extra.buildings.size() == 200) { groups.push_back(extra); extra.buildings.clear(); }
+	}
+	if (!extra.buildings.empty()) groups.push_back(extra);
+
 }
 
 
@@ -577,7 +623,7 @@ EditorObject* EditorObjectMgr::addDropZone( const glm::vec3& position, int align
 
 EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned long group,
 									 unsigned long indexWithinGroup, int alignment, float rotation,
-									 float scale, bool bSnapToCell )
+									 float scale, bool bSnapToCell, bool missionPart )
 {
 	if ( group == 255 )
 		return addDropZone( position, alignment, 0 );
@@ -587,7 +633,14 @@ EditorObject* EditorObjectMgr::addBuilding( const glm::vec3& position, unsigned 
 	
 	EditorObject* info = nullptr;
 	
-	if ( specialType == NAV_MARKER )
+	if ( missionPart )
+	{
+		Unit* unit = new Unit(alignment);
+		units.push_back(unit);
+		info = unit;
+		info->appearInfo->appearance = getAppearance(group, indexWithinGroup);
+	}
+	else if ( specialType == NAV_MARKER )
 	{
 		info = new NavMarker;	
 		buildings.push_back( info );
@@ -845,6 +898,27 @@ bool EditorObjectMgr::getBuildingFromID( int fitID, unsigned long& group, unsign
 					group++;
 			}
 
+	// Not a catalog FitID: resolve it the way the game does, through its Object2.pak packet,
+	// and take the catalog row of the same class and appearance (mod alias packets).
+	PacketFile pak;
+	if ( !catalogPakPath[0] || pak.open( catalogPakPath ) != NO_ERR )
+		return false;
+	const auto packet = mc2::objects::readPacketIdentity( pak, fitID );
+	if ( !packet )
+		return false;
+	group = 0;
+	for ( const Group& g : groups )
+	{
+		index = 0;
+		for ( const Building& b : g.buildings )
+		{
+			if ( b.objectTypeNum == packet->objectTypeNum && _stricmp( b.appearanceName, packet->appearance ) == 0
+				&& ( canBeMech || ( b.type != GV_TYPE && b.type != MECH_TYPE ) ) )
+				return true;
+			index++;
+		}
+		group++;
+	}
 	return false;
 }
 

@@ -18,6 +18,7 @@
 #include <mutex>
 #include <chrono>
 #include "../GameOS/gameos/gos_crashbundle.h"
+#include "MissionPicker.h"
 #include "Gates/gate_name.h"
 #include "Gates/gate_cold.h"  // gate reads below, and markMainEntered / invalidateAll / dumpConfig: EditRel has no gameosmain
 
@@ -32,6 +33,10 @@
 // g_cliFrameCounter via extern declarations to drive the WM_CLOSE post.
 // ---------------------------------------------------------------------------
 std::string g_cliMissionPath;
+// -pick=<name>[@mod]: open that mission through the mission picker's catalogue (packs, loose, mods) instead of a file path.
+// -pick-ui=<name>[@mod]: only preselect it when the picker dialog opens.
+std::string g_cliPickMission;
+std::string g_cliPickUi;
 long        g_cliFramesLimit     = 0;     // 0 = no auto-close
 bool        g_cliExitOnLoadFail  = false;
 long        g_cliFrameCounter    = 0;     // bumped by EditorCamera::render
@@ -171,6 +176,7 @@ bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exi
 std::string  g_cliCapturePath;
 std::string  g_cliCameraPose;   // -camera-pose=x,y,rot,proj,alt (applied once after the load)
 bool         g_cliSmokeCamera = false;
+bool         g_cliSmokeLowAngle = false;   // -smoke-low-angle: captures look along the ground, not down
 int          g_cliCaptureFrame       = 150;
 const char*  EditorCliCapturePath()  { return g_cliCapturePath.c_str(); }
 int          EditorCliCaptureFrame() { return g_cliCaptureFrame; }
@@ -304,6 +310,15 @@ static void s_cli_parse(const char* cmd)
 		if (s_cli_flag_match(tok, "-mission", "--mission"))
 		{
 			if (i + 1 < argv.size()) { g_cliMissionPath = argv[++i]; }
+		}
+		else if (s_cli_starts_with(tok, "-pick=", &rest))
+		{
+			g_cliPickMission = rest;
+			g_cliMissionPath = "(pick)";   // keeps the start dialog away; OnIdle resolves the pick once the file system is mounted
+		}
+		else if (s_cli_starts_with(tok, "-pick-ui=", &rest))
+		{
+			g_cliPickUi = rest;
 		}
 		else if (s_cli_starts_with(tok, "-mission=", &rest) ||
 		         s_cli_starts_with(tok, "--mission=", &rest))
@@ -449,6 +464,10 @@ static void s_cli_parse(const char* cmd)
 		else if (s_cli_flag_match(tok, "-smoke-camera", "--smoke-camera"))
 		{
 			g_cliSmokeCamera = true;
+		}
+		else if (s_cli_flag_match(tok, "-smoke-low-angle", "--smoke-low-angle"))
+		{
+			g_cliSmokeLowAngle = true;
 		}
 		else if (s_cli_starts_with(tok, "-capture=", &rest) || s_cli_starts_with(tok, "--capture=", &rest))
 		{
@@ -1087,6 +1106,17 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		else
 		{
 			EarlyTrace("OnIdle: S-CLI auto-load: enter");
+			if (!g_cliPickMission.empty())
+			{
+				mc2::missions::Mission picked;
+				g_cliMissionPath = "data/missions/__pick_not_found__.pak";
+				if (MissionPicker::Find(MissionPicker::Scan(), g_cliPickMission, picked))
+				{
+					MissionPicker::Apply(picked);
+					g_cliMissionPath = g_editorPreselectMission;
+					g_editorPreselectMission.clear();
+				}
+			}
 			ok = EditorData::initTerrainFromPCV(g_cliMissionPath.c_str());
 			EarlyTrace(ok ? "OnIdle: S-CLI auto-load: OK" : "OnIdle: S-CLI auto-load: FAILED");
 		}
@@ -1127,7 +1157,11 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 			// MOVE rebuild + tac-map packet) that stalls headless on large maps. The
 			// .pak still carries the terrain + object packets, so it reloads fine in
 			// the editor (the load-back phase of the smoke).
-			bool saved = EditorData::instance->save((char*)g_cliSmokeSavePath.c_str(), true);
+			// An empty path (-smoke-save=) saves where the editor itself would: the loaded mission's own save target.
+			// and does the full save the Save command does.
+			const bool ownTarget = g_cliSmokeSavePath.empty();
+			if (ownTarget && EditorData::getMapName()) g_cliSmokeSavePath = EditorData::getMapName();
+			bool saved = EditorData::instance->save((char*)g_cliSmokeSavePath.c_str(), !ownTarget);
 			g_cliSmokeSaveOk = saved ? 1 : 0;
 			fprintf(stderr, "[EDITOR_CLI v1] event=save ok=%d path=\"%s\"\n",
 				saved ? 1 : 0, g_cliSmokeSavePath.c_str());
