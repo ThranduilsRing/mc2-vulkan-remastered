@@ -1,5 +1,6 @@
 #include "mission_environment_gpu.h"
 #include "../../RenderCore/IblShRegistry.h"
+#include "../../RenderCore/EngineView.h"
 #include "../../mclib/mission_light_profile.h"
 #include <algorithm>
 #include <cmath>
@@ -65,6 +66,9 @@ void fillGpu(const RenderCore::MissionEnvironment& env, float sceneLightScale, E
     out.nightState[0] = l.night ? 1.0f : 0.0f;
     out.nightState[1] = l.nightFactor;
     out.nightState[2] = env.mission.empty() ? 0.0f : mc2_mission_light::darkness(live.pitch);
+    const RenderCore::SceneDebugView& dv = RenderCore::sceneDebugView();
+    out.debugView[0] = static_cast<float>(RenderCore::sceneDebugShaderCode(dv.mode));
+    out.debugView[1] = static_cast<float>(~dv.visible & RenderCore::kSceneAllCategories);
 }
 
 std::array<float,3> skyRadianceScale(const RenderCore::MissionEnvironment& env) {

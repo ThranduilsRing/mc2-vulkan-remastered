@@ -2,6 +2,7 @@
 #include "gos_terrain_lod_chunk_internal.h"
 #include "mc2fmt.h"
 #include "terrain_field_store.h"
+#include "../../RenderCore/EngineView.h"
 
 bool terrainLodCheckerDiagEnabled()
 {
@@ -64,5 +65,5 @@ void gos_TerrainLodChunk_SubmitDrawCommands(
     pp->setShorelineSuppressedByTerrainMask(gos_TerrainShorelineLegacySuppressOn());
     RenderCore::framegraph::noteTerrainPath(RenderCore::framegraph::TerrainPath::LODChunk);
     const int ran = mc2_vk_terrain_island_run(pp->getWidth(), pp->getHeight());
-    if (ran) (void)mc2_vk_sky_island_run(pp->getWidth(), pp->getHeight());
+    if (ran && RenderCore::sceneCategoryVisible(RenderCore::kSceneSky)) (void)mc2_vk_sky_island_run(pp->getWidth(), pp->getHeight());
 }

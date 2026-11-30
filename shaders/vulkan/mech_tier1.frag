@@ -77,6 +77,7 @@ layout(location = 10) flat in uint vLegacyVehicle;
 layout(location = 11) flat in float vTangentW;
 
 #include "include/mech_material_vk.glsl"
+#include "include/debug_view_vk.glsl"
 
 layout(location = 0) out vec4 oColor;     // MRT0
 layout(location = 1) out vec4 oGBuffer1;  // MRT1
@@ -117,12 +118,15 @@ void main() {
     float kernelVar = 0.25 * (dot(dNx, dNx) + dot(dNy, dNy));
 #endif
     vec3 rgb;
+    vec3 dvAlb = vec3(0.5);
     if (uFrame.materialReady != 0) {
         // Service images expose a complete mip chain for regenerated paint.
         vec4 tex_color = sampleMechMaterial(uAlbedo, vUv);
         if ((uRun.materialFlags & 1u) != 0u && tex_color.a < 0.5) discard;
         if ((vImportedMech & 1u) != 0u)
             tex_color.rgb = msh_importedAlbedo(tex_color.rgb, uFrame.shadeB.z, uFrame.shadeB.w);
+        tex_color.rgb = dvAlbedo(tex_color.rgb);   // scene debug views: clay / lighting only
+        dvAlb = tex_color.rgb;
 
         // Material inputs (SurfaceMaterial); the composition below is the lighting lane's.
         SurfaceMaterial surface = mechSurface(tex_color.rgb, Nshade, vImportedMech, (uRun.materialFlags & 1u) != 0u);
@@ -217,6 +221,8 @@ void main() {
     // ACES (Narkowicz fit) filmic curve.
     rgb = clamp((rgb * (2.51 * rgb + 0.03)) / (rgb * (2.43 * rgb + 0.59) + 0.14), 0.0, 1.0);
 #endif
+    vec3 dvRgb;
+    if (dvUnlit(dvAlb, Nshade, dvRgb)) rgb = dvRgb;
     oColor = vec4(rgb, 1.0);
 
     // GBuffer1: MC2/GL-world shading normal, a=0.0 (screen-shadow-eligible).

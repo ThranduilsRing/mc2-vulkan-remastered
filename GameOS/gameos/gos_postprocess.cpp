@@ -7,6 +7,7 @@
 #include "gos_postprocess_internal.h"
 #include "mc2fmt.h"
 #include "sim_overlap.h"
+#include "../../RenderCore/EngineView.h"
 
 
 
@@ -357,7 +358,7 @@ void gosPostProcess::finishWorldLighting()
     worldLightingFinished_ = true;
     if (vkPostScreenFxNativeEnabled()) {
         runVkPostScreenShadowStaticNative();
-        runVkPostScreenFxNative();
+        if (RenderCore::sceneCategoryVisible(RenderCore::kSceneFogPost)) runVkPostScreenFxNative();
     }
     runVkPostFogNative();
     flushVkPostChain();
