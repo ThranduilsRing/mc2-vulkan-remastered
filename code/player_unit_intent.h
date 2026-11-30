@@ -11,11 +11,21 @@ struct FlagProducer {
     bool available = false;
     unsigned objective = 0;
 };
-inline std::optional<unsigned> flagProducer(std::string_view flag, bool value,
+struct FlagRequirement {
+    bool complete = false;
+    std::string_view flag;
+    bool value = true;
+};
+inline std::optional<unsigned> flagProducer(const std::vector<FlagRequirement>& conditions,
     const std::vector<FlagProducer>& producers) {
-    for (const auto& producer : producers)
-        if (producer.available && producer.flag == flag && producer.value == value)
-            return producer.objective;
+    for (const auto& condition : conditions) {
+        if (condition.complete) continue;
+        if (!condition.flag.empty())
+            for (const auto& producer : producers)
+                if (producer.available && producer.flag == condition.flag && producer.value == condition.value)
+                    return producer.objective;
+        break;
+    }
     return std::nullopt;
 }
 // Commander assigns objectives; squads share focus/rally; pilots own execution.
