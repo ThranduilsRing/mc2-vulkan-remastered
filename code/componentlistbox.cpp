@@ -1,3 +1,4 @@
+#include "../Gates/render_options.h"
 #define COMPONENTLISTBOX_CPP
 /*************************************************************************************************\
 ComponentListBox.cpp			: Implementation of the ComponentListBox component.
@@ -230,6 +231,7 @@ void ComponentListItem::render( )
 		if ( pChildAnims[i] )
 		{
 			long color = pChildAnims[i]->getCurrentColor( pChildAnims[i]->getState() );
+			if (mc2::options::current().mechLabLocations) color = MechLabScreen::instance()->canAddComponent(pComponent) ? 0xff373737 : 0xffc66600;
 			child(i)->setColor( color );
 			if ( i == 3 ) weightText.setColor( color );
 			if ( i == 5 ) weightIcon.setColor( color );

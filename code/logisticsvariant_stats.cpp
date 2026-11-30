@@ -157,6 +157,10 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 
 	if ( getHeat() + pComponent->getHeat() > getMaxHeat() )
 		return COMPONENT_TOO_HOT;
+	const int type = pComponent->getType();
+	if (!chassis->getPackage() && (type == COMPONENT_FORM_WEAPON || type == COMPONENT_FORM_WEAPON_ENERGY ||
+		type == COMPONENT_FORM_WEAPON_BALLISTIC || type == COMPONENT_FORM_WEAPON_MISSILE) &&
+		!stockWeaponLocation(pComponent)) return NO_COMPATIBLE_MOUNT;
 
 	if ( pComponent->getType() == COMPONENT_FORM_JUMPJET  )
 	{
@@ -397,6 +401,7 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 	componentCount --;
 	if (hasExplicitArmor()) layoutState.armor = armorAllocation();
 	layoutState.version = 1;
+	layoutState.edited = true;
 
 	return {};
 }
@@ -408,8 +413,17 @@ int		LogisticsVariant::addComponent( LogisticsComponent* pComponent, long& xCoor
 
 	if ( retVal == 0 )
 	{
+		const auto location = chassis->getPackage() ? std::optional<int>{} : stockWeaponLocation(pComponent);
 		if ( addComponent( pComponent->getID(), xCoord, yCoord ) )
+		{
+			if (location) {
+				auto& added = components[componentCount - 1];
+				added.bodyLocation = *location; added.bodySlot = 0; added.layoutHardpoint = 0;
+				while (std::any_of(components, components + componentCount - 1, [&](const auto& item) { return item.bodyLocation == *location && item.bodySlot == added.bodySlot; })) ++added.bodySlot;
+				layoutState.version = 2; layoutState.edited = true;
+			}
 			return 0;
+		}
 		else
 			return ADD_COMPONENT_FAILED;
 	}
