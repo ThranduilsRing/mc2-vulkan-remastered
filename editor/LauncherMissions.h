@@ -1,33 +1,37 @@
 #pragma once
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace editor::launcher {
-// Only complete loose campaign pairs are offered; archives remain read-only.
-inline std::vector<std::string> campaignMissions(const std::filesystem::path& folder)
+// Bytes of data/missions/<leaf> as the game resolves them (mod, loose or packed archive); nullopt when absent.
+using MissionReader = std::function<std::optional<std::string>(const std::string& leaf)>;
+
+// Campaign stems (mc2_NN) with both a .pak and a .fit among `files` (leaf names under data/missions/).
+// Packed stock missions count: the list comes from the VFS, not the disk.
+inline std::vector<std::string> campaignMissions(const std::vector<std::string>& files)
 {
     std::vector<std::string> result;
-    std::error_code error;
-    for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
-        const auto path = it->path();
-        const auto name = path.stem().string();
-        std::error_code entryError;
+    const auto has = [&files](const std::string& leaf) { return std::find(files.begin(), files.end(), leaf) != files.end(); };
+    for (const auto& file : files) {
+        const auto name = std::filesystem::path(file).stem().string();
         if (name.size() == 6 && name.starts_with("mc2_") && name[4] >= '0' && name[4] <= '9'
-            && name[5] >= '0' && name[5] <= '9' && path.extension() == ".pak"
-            && it->is_regular_file(entryError) && std::filesystem::is_regular_file(folder / (name + ".fit"), entryError))
+            && name[5] >= '0' && name[5] <= '9' && file == name + ".pak" && has(name + ".fit"))
             result.push_back(name);
     }
     std::sort(result.begin(), result.end());
     return result;
 }
 
+// Writes an editable copy under <install>/user-missions/<name>-N/; archives and loose stock files stay read-only.
 inline std::filesystem::path copyCampaign(const std::filesystem::path& install, const std::string& name,
-    std::error_code& error)
+    const std::vector<std::string>& files, const MissionReader& read, std::error_code& error)
 {
-    const auto source = install / "data/missions";
-    const auto missions = campaignMissions(source);
+    const auto missions = campaignMissions(files);
     if (!std::binary_search(missions.begin(), missions.end(), name)) {
         error = std::make_error_code(std::errc::no_such_file_or_directory);
         return {};
@@ -42,13 +46,17 @@ inline std::filesystem::path copyCampaign(const std::filesystem::path& install, 
     }
     if (error) return {};
     for (const char* extension : {".pak", ".fit", ".abl"}) {
-        const auto from = source / (name + extension);
-        if (std::string(extension) == ".abl" && !std::filesystem::exists(from, error) && !error) continue;
-        if (!error) std::filesystem::copy_file(from, destination / from.filename(), std::filesystem::copy_options::none, error);
-        // copy_file preserves read-only attributes; the new mission must be editable.
-        if (!error) std::filesystem::permissions(destination / from.filename(), std::filesystem::perms::owner_write,
-            std::filesystem::perm_options::add, error);
-        if (error) {
+        const std::string leaf = name + extension;
+        const auto bytes = read(leaf);
+        if (!bytes && std::string(extension) == ".abl") continue;
+        bool written = false;
+        if (bytes) {
+            std::ofstream out(destination / leaf, std::ios::binary);
+            out.write(bytes->data(), static_cast<std::streamsize>(bytes->size()));
+            written = out.good();
+        }
+        if (!written) {
+            error = std::make_error_code(bytes ? std::errc::io_error : std::errc::no_such_file_or_directory);
             std::error_code cleanup;
             std::filesystem::remove_all(destination, cleanup);
             return {};
