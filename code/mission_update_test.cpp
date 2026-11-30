@@ -269,13 +269,14 @@ void Mission::updateMissionTest(bool report) {
                     static_cast<unsigned>(producerObjectives.size())});
         producerObjectives.push_back(objective);
     }
-    for (auto* condition : destination->m_conditionList)
-        if (auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition);
-            flag && flag->Status() != OS_SUCCESSFUL) {
-            if (auto index = mc2::player::flagProducer(flag->FlagID(), flag->FlagValue(), producers))
-                destination = producerObjectives[*index];
-            break;
-        }
+    std::vector<mc2::player::FlagRequirement> conditions;
+    for (auto* condition : destination->m_conditionList) {
+        auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition);
+        conditions.push_back({condition->Status() == OS_SUCCESSFUL,
+            flag ? flag->FlagID() : std::string_view{}, flag && flag->FlagValue()});
+    }
+    if (auto index = mc2::player::flagProducer(conditions, producers))
+        destination = producerObjectives[*index];
     glm::vec3 location{destination->MarkerX(), destination->MarkerY(), 0.0f};
     GameObjectPtr objectiveTarget = nullptr;
     bool captureObjective = false;

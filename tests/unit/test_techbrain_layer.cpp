@@ -9,11 +9,15 @@ TEST_CASE("player flag objectives: follow an available producer of the required 
     const std::vector<FlagProducer> producers{
         {"alpha", true, true, 5}, {"beta", true, false, 7},
         {"beta", false, true, 8}, {"beta", true, true, 9}};
-    CHECK(flagProducer("alpha", true, producers) == 5);
-    CHECK(flagProducer("beta", true, producers) == 9);
-    CHECK(flagProducer("beta", false, producers) == 8);
-    CHECK_FALSE(flagProducer("gamma", true, producers));
-    CHECK_FALSE(flagProducer("alpha", false, producers));
+    CHECK(flagProducer({{false, "alpha", true}}, producers) == 5);
+    CHECK(flagProducer({{false, "beta", true}}, producers) == 9);
+    CHECK(flagProducer({{false, "beta", false}}, producers) == 8);
+    CHECK_FALSE(flagProducer({{false, "gamma", true}}, producers));
+    CHECK_FALSE(flagProducer({{false, "alpha", false}}, producers));
+    // Reaching an area can itself activate the enemies that set the later flag.
+    CHECK_FALSE(flagProducer({{false, {}, false}, {false, "beta", true}}, producers));
+    CHECK(flagProducer({{true, {}, false}, {false, "beta", true}}, producers) == 9);
+    CHECK(flagProducer({{true, "alpha", true}, {false, "beta", true}}, producers) == 9);
 }
 
 using namespace mc2::techbrain;
