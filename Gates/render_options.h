@@ -91,6 +91,9 @@ struct RenderOptions {
     float texMipBias = 0.0f;
     // Prop specular anti-aliasing: widen the authored-prop highlight by the screen-space normal variance (no sparkle on bevels).
     bool propSpecularAA = true;
+    // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
+    // native so an integrated GPU keeps its frame rate. Applies after a restart.
+    float renderScale = 1.0f;
     bool operator==(const RenderOptions&) const = default;
 };
 
@@ -156,6 +159,7 @@ inline constexpr Option kOptions[] = {
     detail::longOpt ("TexAnisoMechs",                 &RenderOptions::texAnisoMechs, 0, 4),
     detail::floatOpt("TexMipBias",                    &RenderOptions::texMipBias, -1.0, 1.0),
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
+    detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
@@ -330,6 +334,8 @@ inline int resolveTextureTier(int option, unsigned long long vramBytes) {
 inline int textureTier() { return resolveTextureTier(current().textureQuality, g_deviceVramBytes); }
 // Legacy launcher Low used ShadowQuality=0. Keep that preset on the lean path too.
 inline bool lowCost() { return current().baseQuality < 2 || current().shadowQuality == 0; }
+// Effective scene scale: the lower of the MC2_RENDER_SCALE test knob (pass its value) and the player's RenderScale.
+inline double sceneScale(double gateScale) { return gateScale < current().renderScale ? gateScale : static_cast<double>(current().renderScale); }
 inline bool          g_publishChanged = false;
 inline int g_buildingArtCommandLine = -1;
 

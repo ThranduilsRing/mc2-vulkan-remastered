@@ -65,7 +65,7 @@ float effectiveMipBias(bool& provider) {
     // false once a real context or dispatch fails). The provider reports its own bias for the ratio; native keeps
     // log2(renderScale). Vendor-neutral: only the IUpscalerProvider seam is named here.
     mc2vk::registerBuiltinUpscalers();
-    const float scale = static_cast<float>(mc2::gate::get<"MC2_RENDER_SCALE">());
+    const float scale = static_cast<float>(mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">()));
     const RenderCore::IUpscalerProvider* up =
         (scale == 1.0f && mc2::options::current().temporalAA()) ? RenderCore::effectiveUpscaler() : nullptr;
     provider = up != nullptr;
