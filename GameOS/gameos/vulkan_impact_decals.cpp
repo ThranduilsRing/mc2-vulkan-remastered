@@ -16,6 +16,7 @@
 // Decals" in Wolfire's and Bungie's talks), on MC2's own depth reconstruction (the screen-shadow passes).
 
 #include "vulkan_impact_decals.h"
+#include "tune_mode_state.h"
 #include "vk_render_infra.h"
 
 #include "../../RenderCore/ImpactDecals.h"
@@ -94,8 +95,9 @@ struct FrameUbo {
     float eye[4];          // homogeneous camera point (w = 1 for perspective)
     float lightDir[4];     // toward the sun, MC2 space; w = ambient share of the relight
     float screen[4];       // w, h, 1/w, 1/h
+    tune_mode::ImpactLook impact;
 };
-static_assert(sizeof(FrameUbo) == 176, "FrameUbo std140 size");
+static_assert(sizeof(FrameUbo) == 432, "FrameUbo std140 size");
 
 struct PushMode { uint32_t mode; uint32_t pad[3]; };   // 0 multiply, 1 additive
 
@@ -366,6 +368,7 @@ extern "C" int mc2_vk_impact_decals_run(int w, int h) {
         ZoneScopedN("VK-impact-decals.PrepareAndUpload");
         FrameUbo u{};
         fillFrame(u, *pp, w, h);
+        u.impact = tune_mode::impactLook();
         // Rebind the atlas views when residency swaps the placeholder for the uploaded images.
         const VkImageView views[2] = {s->surfaceAtlas.view(), s->normalAtlas.view()};
         if (views[0] != s->boundAtlas[slot][0] || views[1] != s->boundAtlas[slot][1]) {

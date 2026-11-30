@@ -8,6 +8,7 @@ CameraPose s_pose;
 }  // namespace
 
 bool active() { return s_active; }
+ImpactLook& impactLook() { static ImpactLook look; return look; }
 void setActive(bool on) { s_active = on; }
 const ViewFrac& viewFrac() { return s_view; }
 void setViewFrac(const ViewFrac& f) { s_view = f; }

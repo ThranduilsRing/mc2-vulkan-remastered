@@ -79,6 +79,16 @@ TEST_CASE("impact: event-to-decal mapping gives each weapon class a distinct res
     CHECK(affectFor(AnchorKind::World, armor) == (kAffectTerrain | kAffectProp));
 }
 
+TEST_CASE("impact: ground crater recipes preserve weapon identity and exclude lasers") {
+    CHECK(craterFor(WeaponClass::Ballistic) == 1.f);
+    CHECK(craterFor(WeaponClass::Ppc) == 2.f);
+    CHECK(craterFor(WeaponClass::Missile) == 3.f);
+    CHECK(craterFor(WeaponClass::Laser) == 0.f);
+    CHECK(craterFor(WeaponClass::Splash) == 0.f);
+    CHECK(craterFor(WeaponClass::Artillery) == 0.f);
+    CHECK(recipeFor(WeaponClass::Ballistic, Material::Soil, 10).radius < recipeFor(WeaponClass::Ppc, Material::Soil, 10).radius);
+}
+
 TEST_CASE("impact: the pool never exceeds its capacity and evicts the least remaining life") {
     Pool pool;
     pool.setCapacity(capacityForQuality(1));
@@ -153,9 +163,9 @@ TEST_CASE("impact: fade, laser glow cooling and the hot-first record order") {
     GpuDecal out[4];
     uint32_t hot = 0;
     CHECK(pool.build(0.5f, resolveAll, out, 4, hot) == 2);
-    CHECK(hot == 1);
-    CHECK(out[0].v[1][3] > 0.5f);                               // the glowing laser comes first
-    CHECK(out[0].v[4][3] == float(Tile::LaserMetal));
+    CHECK(hot == 2);                                           // ground AC also draws its transient impact volume
+    CHECK(out[1].v[1][3] > 0.5f);
+    CHECK(out[1].v[4][3] == float(Tile::LaserMetal));
     CHECK(pool.build(20.0f, resolveAll, out, 4, hot) == 2);
     CHECK(hot == 0);                                            // cooled: no additive draw
 

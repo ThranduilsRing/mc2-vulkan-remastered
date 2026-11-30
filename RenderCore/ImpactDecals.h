@@ -147,6 +147,11 @@ inline Tile groundTileFor(WeaponClass w) {
     }
 }
 
+// Ground-only recipes; the missile footprint contains five individual excavations.
+inline float craterFor(WeaponClass w) {
+    return w == WeaponClass::Ballistic ? 1.0f : w == WeaponClass::Ppc ? 2.0f : w == WeaponClass::Missile ? 3.0f : 0.0f;
+}
+
 inline Recipe recipeFor(WeaponClass w, Material m, float magnitude) {
     Recipe r;
     const bool metal = (m == Material::SheetMetal || m == Material::Armor);
@@ -362,7 +367,8 @@ public:
             for (uint32_t i = 0; i < capacity_ && n < maxOut; ++i) {
                 const Decal& d = d_[i];
                 if (!d.live) continue;
-                const bool hot = heat(d, now) * d.recipe.glow > kHotThreshold;
+                const bool hot = heat(d, now) * d.recipe.glow > kHotThreshold ||
+                    (d.anchorKind == AnchorKind::World && craterFor(d.weapon) > 0.0f && now - d.spawnTime < 10.0f);
                 if ((pass == 0) != hot) continue;
                 AnchorPose pose = d.anchorKind == AnchorKind::World ? AnchorPose{} : resolve(d.anchorKind, d.anchorId);
                 if (!pose.valid) continue;
@@ -411,7 +417,8 @@ public:
         g.v[0][3] = fadeAlpha(d, now);
         g.v[1][3] = h;
         g.v[2][3] = r.normalStrength;
-        g.v[3][3] = 0.0f;
+        const float crater = d.anchorKind == AnchorKind::World ? craterFor(d.weapon) : 0.0f;
+        g.v[3][3] = crater > 0.0f ? crater + std::clamp(now - d.spawnTime, 0.0f, 9.99f) * .1f : 0.0f;
         g.v[4][3] = static_cast<float>(r.tileHit);
         g.v[5][3] = static_cast<float>(r.tileGround);
         g.v[6][3] = static_cast<float>(r.affect);
