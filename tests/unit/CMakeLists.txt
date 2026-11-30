@@ -826,6 +826,10 @@ mc2_height_slice(layout_mount_helpers code/logisticsvariant_package.cpp
     "namespace {" "int LogisticsVariant::packageCheck(")
 mc2_height_slice(layout_mounts code/logisticsvariant_package.cpp
     "int LogisticsVariant::getPackageMounts(" "LogisticsVariant::LocationPlace LogisticsVariant::packageLocationPlace(")
+mc2_height_slice(logistics_package_lookup code/logisticsvariant.cpp
+    "const mc2pkg::PackageChassis* LogisticsChassis::getPackage()" "int LogisticsChassis::init(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/logistics_package_lookup.inc" CONTENT "${logistics_package_lookup}")
+set_source_files_properties(test_package_chassis.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_armor_stats code/logisticsvariant_stats.cpp
     "int LogisticsVariant::getCost(" "const std::string& LogisticsVariant::getMechClass()")
 mc2_height_slice(layout_armor_pool code/logisticsvariant_stats.cpp

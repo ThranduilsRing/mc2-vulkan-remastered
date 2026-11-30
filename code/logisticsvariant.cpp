@@ -48,6 +48,12 @@ LogisticsChassis::LogisticsChassis()
 	uiEncyclopediaIDOverride = -1;
 }
 
+const mc2pkg::PackageChassis* LogisticsChassis::getPackage() const
+{
+	// Registry storage is replaced when the VFS generation changes between missions.
+	return packageChassisByStem( std::filesystem::path( fileName ).stem().string() );
+}
+
 int LogisticsChassis::init( CSVFile* file, int chassisID )
 {
 	ID = chassisID;
@@ -61,7 +67,7 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 		authoredName = buffer;
 
 	// BT2018-FIRST-CLASS P7: package chassis carry their region/mount/mass record.
-	package = packageChassisByStem( std::filesystem::path( fileName ).stem().string() );
+	const auto* package = getPackage();
 
 	long result = file->readLong( 11, 5, baseCost );
 	gosASSERT( result == NO_ERR );
