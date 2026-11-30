@@ -90,7 +90,7 @@ public:
 								int alignment,
 								float rotation = 0.0,
 								float height = 1.0,
-								bool bSnapToCell = true ); // returns NULL if failure
+								bool bSnapToCell = true, bool missionPart = false ); // returns NULL if failure
 
 	bool addBuilding( EditorObject* pObjectThatWeWillCopy );
 

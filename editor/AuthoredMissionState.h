@@ -49,8 +49,10 @@ struct AuthoredTargetPosition
 
 namespace EditorFit
 {
+inline std::string lastRejection;
 inline bool reject(const char* field)
 {
+    lastRejection = field;
     fprintf(stderr, "[EDITOR_DOCUMENT v1] rejected malformed %s\n", field);
     return false;
 }

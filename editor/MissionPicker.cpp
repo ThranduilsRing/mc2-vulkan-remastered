@@ -1,3 +1,4 @@
+#include "AuthoredMissionState.h"
 //-------------------------------------------------------------------------------------------------
 // MissionPicker.cpp -- see MissionPicker.h.
 //-------------------------------------------------------------------------------------------------
@@ -206,6 +207,7 @@ protected:
 		std::string info = std::string(m->shipped ? "Shipped in a pack. " : m->modId.empty() ? "Loose file. " : "Mod file. ") +
 			"Save writes: " + target;
 		if (m->overridden) info += "  (edited copy in use; Revert to shipped deletes it)";
+		if (!EditorFit::lastRejection.empty()) info += "  Last open failed: " + EditorFit::lastRejection;
 		SetDlgItemText(IDC_MP_INFO, info.c_str());
 	}
 

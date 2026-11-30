@@ -36,6 +36,7 @@ Unit::Unit( const Unit& src ) : EditorObject( src )
 	{
 		brain = src.brain;
 		authoredPart = src.authoredPart;
+		authoredObjectNumber = src.authoredObjectNumber;
 		lance = src.lance;
 		lanceIndex = src.lanceIndex;
 		pilot = src.pilot;
@@ -72,6 +73,7 @@ void Unit::CastAndCopy(const EditorObject &master)
 
 void Unit::refreshPartFromCatalog()
 {
+	authoredObjectNumber.reset();
 	const bool vehicle = dynamic_cast<GVAppearance*>(appearance()) != nullptr;
 	const bool player = appearance()->teamId == EDITOR_TEAM1;
 	const char* csv = EditorObjectMgr::instance()->getFileName(id);
@@ -136,7 +138,7 @@ bool Unit::save( FitIniFile* file, int WarriorNumber )
 	char tmp[256];
 	sprintf( tmp, "Part%ld", WarriorNumber );
 	file->writeBlock( tmp );
-	file->writeIdULong( "ObjectNumber", EditorObjectMgr::instance()->getFitID( id ) );
+	file->writeIdULong( "ObjectNumber", authoredObjectNumber.value_or(EditorObjectMgr::instance()->getFitID(id)) );
 	file->writeIdULong( "ControlType", 2 );
 	int playerNum = appearance()->teamId;
 	file->writeIdBoolean( "PlayerPart", playerNum == EDITOR_TEAM1 ? true : false );
@@ -192,6 +194,10 @@ bool Unit::save( FitIniFile* file, int WarriorNumber )
 
 bool Unit::load( FitIniFile* file, int warriorNumber )
 {
+	unsigned long objectNumber = 0;
+	if (file->readIdULong("ObjectNumber", objectNumber) != NO_ERR)
+		return EditorFit::reject("Part ObjectNumber");
+	authoredObjectNumber = objectNumber;
 	PartDefinition definition;
 	long control = 0;
 	if (!EditorFit::longValue(*file, "ControlDataType", control, true)
@@ -329,6 +335,7 @@ Unit& Unit::operator=( const Unit& src )
 	{
 		brain = src.brain;
 		authoredPart = src.authoredPart;
+		authoredObjectNumber = src.authoredObjectNumber;
 		lance = src.lance;
 		lanceIndex = src.lanceIndex;
 		pilot = src.pilot;

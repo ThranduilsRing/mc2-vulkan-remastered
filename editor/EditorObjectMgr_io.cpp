@@ -256,6 +256,16 @@ bool  EditorObjectMgr::loadMechs( FitIniFile& file )
 	if (file.seekBlock("Parts") != NO_ERR || !EditorFit::longValue(file, "NumParts", count, true) || count > 100000)
 		return EditorFit::reject("Part count");
 
+	// Out-of-range legacy Parts use CSVFile for the chassis, as the game does.
+	const auto resolvePart = [&](long fitID, unsigned long& group, unsigned long& index) {
+		if (getBuildingFromID(fitID, group, index, true)) return true;
+		char csv[64] = {};
+		file.readIdString("CSVFile", csv, sizeof(csv) - 1);
+		for (group = 0; group < groups.size(); ++group)
+			for (index = 0; index < groups[group].buildings.size(); ++index)
+				if (csv[0] && _stricmp(csv, groups[group].buildings[index].fileName) == 0) return true;
+		return EditorFit::reject((std::string("ObjectNumber=") + std::to_string(fitID) + " CSVFile=" + csv + ": no catalog chassis or valid pak identity").c_str());
+	};
 	int alternativeInstancesCounter = count + 1;
 	glm::vec3 position;
 	position.x = position.y = position.z = 0;
@@ -268,16 +278,16 @@ bool  EditorObjectMgr::loadMechs( FitIniFile& file )
 			return EditorFit::reject("Part object number");
 		
 		unsigned long group, index;
-		if ( !getBuildingFromID( fitID, group, index, true ) )
+		if ( !resolvePart( fitID, group, index ) )
 		{
 			// An unresolved unit cannot be edited losslessly. Reject the document
 			// instead of permitting a save that silently removes the unit.
-			return EditorFit::reject("Part object absent from catalog");
+			return false;
 		}
 
-		EditorObject* pObject = (EditorObject*)(addBuilding( position, group, index, 0, 0 ));
+		EditorObject* pObject = (EditorObject*)(addBuilding( position, group, index, 0, 0, 1.0f, true, true ));
 		if ( !pObject )
-			continue;
+			return EditorFit::reject("Part appearance allocation");
 
 		gosASSERT( dynamic_cast<Unit*>(pObject)  );
 
@@ -306,10 +316,10 @@ bool  EditorObjectMgr::loadMechs( FitIniFile& file )
 				return EditorFit::reject("alternative Part object number");
 			
 			unsigned long group, index;
-			if (!getBuildingFromID(alternativeFitID, group, index, true))
-				return EditorFit::reject("alternative Part object absent from catalog");
+			if (!resolvePart(alternativeFitID, group, index))
+				return false;
 
-			EditorObject* pAltObject = (EditorObject*)(addBuilding( position, group, index, 0, 0 ));
+			EditorObject* pAltObject = (EditorObject*)(addBuilding( position, group, index, 0, 0, 1.0f, true, true ));
 			gosASSERT( dynamic_cast<Unit*>(pAltObject)  );
 			if (!pAltObject || !pAltObject->load(&file, alternativeInstancesCounter))
 			{
