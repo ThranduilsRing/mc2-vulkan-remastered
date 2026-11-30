@@ -1489,9 +1489,9 @@ def execute_window(steps, head, dry_run=False, keep_going=False, farm_determinis
     """Prove a private candidate. Publishing to v0.4 is a separate step (--publish) that runs after the montage has been viewed.
     on_result(rc) runs before the candidate cleanup, so the durable verdict exists even if cleanup fails or hangs."""
     # Fail pins before staging or any runtime work, including under --keep-going.
-    pre_gate = [s for s in steps if s[0] == 'harnesses']
+    pre_gate = [s for s in steps if s[0] in ('harnesses', 'contracts')]
     if pre_gate:
-        print('[merge_gate] PRE-GATE harnesses + unit tier', flush=True)
+        print('[merge_gate] PRE-GATE harnesses + scoped contracts', flush=True)
         rc = execute(pre_gate, head, dry_run, **({} if dry_run else dict(runner=run_child)))
         if rc:
             if on_result:
