@@ -156,3 +156,20 @@ def test_missing_verdict_path_refuses_even_with_default_pass(tmp_path):
     _verdict(tmp_path / "build64-ninja" / "gate-verdict.json", exe)
     assert dp.verdict_exe_refusal(str(tmp_path), str(exe), HEAD) is None
     assert dp.verdict_exe_refusal(str(tmp_path), str(exe), HEAD, str(tmp_path / "none.json"))
+
+
+def test_tests_only_commit_after_the_gate_keeps_the_verdict(tmp_path):
+    import subprocess
+    r = str(tmp_path / "r")
+    def g(*a):
+        return subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(["git", "init", "-q", r], check=True)
+    g("config", "user.email", "t@t"); g("config", "user.name", "t")
+    for rel in ("code/a.cpp", "scripts/tests/test_x.py", "tools/mc2texcook/cook.py"):
+        p = Path(r, rel); p.parent.mkdir(parents=True, exist_ok=True); p.write_text("1\n")
+    g("add", "-A"); g("commit", "-qm", "gated"); gated = g("rev-parse", "HEAD")
+    Path(r, "scripts/tests/test_x.py").write_text("2\n"); g("commit", "-qam", "tests"); tests = g("rev-parse", "HEAD")
+    assert dp.tests_only_since(r, gated, tests) == ["scripts/tests/test_x.py"]
+    Path(r, "tools/mc2texcook/cook.py").write_text("2\n"); g("commit", "-qam", "cooker"); cooker = g("rev-parse", "HEAD")
+    assert dp.tests_only_since(r, gated, cooker) is None          # a deploy cooker changes the payload: re-gate
+    assert dp.tests_only_since(r, tests, gated) is None           # not an ancestor

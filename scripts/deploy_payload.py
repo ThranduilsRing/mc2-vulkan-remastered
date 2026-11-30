@@ -3670,6 +3670,31 @@ def seed_build_dlls(build_dir, src_root, names=None):
     return copied
 
 
+#: Paths a post-gate commit may touch and keep the gate verdict (merge Q: a tests-only fix forced a rebuild and a full re-gate).
+#: None of them is built into mc2.exe, shipped, or run by the deploy (the tools/ cookers are: they stay out); the exe sha check
+#: below still applies.
+VERDICT_KEEP_GLOBS = ("scripts/tests/*", "tests/unit/*", "tools/*/test_*.py", "tools/test_*.py", "tools/*/tests/*",
+                      "tools/lane_*.py", "scripts/merge_gate*.py", "docs/*.md")
+VERDICT_KEEP_EXCLUDE = ("tools/terrain_gen/*",)   # editor payload
+
+
+def tests_only_since(src_root, gated, head):
+    """The paths changed from `gated` (an ancestor of `head`) when every one is test/tooling-only (VERDICT_KEEP_GLOBS), else None."""
+    import fnmatch
+    if not gated or not head:
+        return None
+    try:
+        if subprocess.run(["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True).returncode:
+            return None
+        out = subprocess.run(["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
+                             check=True).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    ok = all(any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_GLOBS)
+             and not any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_EXCLUDE) for p in out)
+    return sorted(out) if out and ok else None
+
+
 def verdict_exe_refusal(src_root, exe_src, head, verdict_path=None):
     """Why the v0.4 publish must stop: the exe on disk is not the one the gate PASSed for HEAD (verdict artifacts.exe_sha256), else None.
 
@@ -3682,8 +3707,12 @@ def verdict_exe_refusal(src_root, exe_src, head, verdict_path=None):
         want = (v.get("artifacts") or {}).get("exe_sha256")
     except (OSError, ValueError, AttributeError):
         return f"no readable gate verdict at {path}"
-    if v.get("verdict") != "PASS" or v.get("head") != head:
+    kept = tests_only_since(src_root, v.get("head"), head) if v.get("verdict") == "PASS" and v.get("head") != head else None
+    if v.get("verdict") != "PASS" or (v.get("head") != head and kept is None):
         return f"{'gate verdict ' + path if verdict_path else 'newest gate verdict'} is {v.get('verdict')} for {str(v.get('head'))[:9]}, not PASS for HEAD {head[:9]}"
+    if kept:
+        log(f"gate verdict {str(v.get('head'))[:9]} kept for HEAD {head[:9]}: only tests/tooling changed since; re-run just: "
+            + " ".join(kept))
     have = sha256_file(exe_src) if os.path.isfile(exe_src) else None
     if not want or have != want:
         return f"exe sha256 {str(have)[:12]} is not the gated {str(want)[:12]} (rebuilt after the gate?)"
