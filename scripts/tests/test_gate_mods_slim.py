@@ -150,6 +150,23 @@ def test_merge_stage_budget_pin(paths, extra):
     assert gate.tier_includes("editor", 1)
 
 
+def test_gate_row_charter_names_cost_and_defect_class():
+    """Anti-regrowth: a new gate row must state its wall cost and the defect class it catches (merge_gate.ROW_CHARTER)."""
+    names = {n for n, _, _ in gate.plan(1)} | set(gate.OFFLINE_STAGES)
+    missing = sorted(n for n in names if not gate.row_charter(n))
+    assert not missing, f"gate rows without a ROW_CHARTER entry (seconds, defect class): {missing}"
+    for name in names:
+        seconds, defect = gate.row_charter(name)
+        assert seconds > 0 and len(defect) > 10, name
+
+
+def test_mission_load_runs_on_the_clone_worker(monkeypatch):
+    """mission-load is read-only: it joins determinism on worker B's clone instead of serialising behind tier1 on worker A."""
+    assert "mission-load" in gate.CLONE_SAFE_ROWS
+    command = dict((n, c) for n, c, _ in gate.plan(1))["mission-load"]
+    assert "--exe" in command and "--install" not in command   # --exe is what the clone remap rewrites
+
+
 @pytest.mark.parametrize("reused", [False, True])
 def test_declared_visuals_never_capture_before(monkeypatch, reused, capsys):
     import capture_reuse
@@ -164,13 +181,18 @@ def test_declared_visuals_never_capture_before(monkeypatch, reused, capsys):
     assert gate.advisory_status("compare-captures", "FAIL", 1) == "FAIL"
 
 
-def test_gate_budget_is_advisory_and_excludes_lease_wait(monkeypatch, capsys):
-    monkeypatch.setattr(gate, "ROW_RESULTS", {"tier1": {"seconds": 900}})
-    gate.gate_budget(0, 1300, 200)
-    gate.gate_budget(1, 1300, 0)
-    assert not capsys.readouterr().out
-    gate.gate_budget(0, 1300, 0)
-    assert "[GATE_BUDGET] OVER" in capsys.readouterr().out
+def test_gate_budget_is_advisory_and_excludes_lease_wait(monkeypatch, capsys, tmp_path):
+    out = tmp_path / "gate-time-overrun.txt"
+    monkeypatch.setattr(gate, "GATE_OVERRUN_FILE", out)
+    monkeypatch.setattr(gate, "ROW_RESULTS", {"tier1": {"seconds": 900}, "deploy": {"seconds": 855}, "contracts": {"seconds": 246}})
+    assert not gate.gate_budget(0, 1900, 200)            # host lease wait is excluded
+    assert not gate.gate_budget(1, 2500, 0)              # nightly/weekly have no per-merge budget
+    assert "[GATE_BUDGET]" not in capsys.readouterr().out and not out.exists()
+    assert gate.gate_budget(0, 1900, 0, "abc123")
+    text = capsys.readouterr().out
+    assert "[GATE_BUDGET] OVER" in text and "[GATE_TIME] tier1=900s, deploy=855s, contracts=246s" in text
+    line = out.read_text()
+    assert "head=abc123" in line and line.index("tier1=900s") < line.index("deploy=855s")   # slowest first, for the orchestrator tick
 
 
 def test_child_lease_wait_is_excluded_from_gate_budget(tmp_path, monkeypatch, capsys):
