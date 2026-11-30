@@ -29,6 +29,16 @@ def test_other_processes_events_are_ignored():
     assert ppc.exit_problems([ev("MAIN_STALL", 99, event="begin", gap_ms=9000)], set(), [], []) == []
 
 
+def test_gate_load_warns_for_frames_but_preserves_hang_and_crash_checks(capsys):
+    events = [ev('EXIT_REASON', 7, reason='game_request')]
+    assert ppc.exit_problems(events, {7}, [267], [], gate_load=True) == []
+    assert 'WARN: frame 267 ms' in capsys.readouterr().out
+    events.append(ev('MAIN_STALL', 7, event='begin', gap_ms=50800))
+    got = ppc.exit_problems(events, {7, 8}, [267], ['crash_x'], gate_load=True)
+    assert len(got) == 3 and any('MAIN_STALL' in p for p in got)
+    assert any('EXIT_REASON' in p for p in got) and any('crash bundle' in p for p in got)
+
+
 def test_hitch_skips_the_load_frame():
     text = "[HITCH v2] frame=1 ms=900.0 x\n[HITCH v2] frame=9 ms=30.5 y\n"
     assert ppc.hitch_ms(text) == [30.5]

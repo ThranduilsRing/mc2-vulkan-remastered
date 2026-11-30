@@ -1278,13 +1278,15 @@ def test_pre_gate_runs_every_step_and_prints_one_verdict(monkeypatch, capsys, tm
 
     def fake_run(root, cmd, env=None):
         ran.append(os.path.basename(cmd[2]))
+        if ran[-1] == 'build_contract_harnesses.py':
+            assert '--unit-only' in cmd and '--compile-cache' in cmd and '--run' not in cmd
         return _r(1, "background launch failed")
     monkeypatch.setattr(lm, "run", fake_run)
     monkeypatch.setattr(lm, "data_fingerprint_check", lambda root: ("OK", ""))
     assert lm.pre_gate(str(tmp_path), str(exe)) == 1
     out = capsys.readouterr().out
-    assert ran == ["check-background-launch.py"]
-    assert out.strip().splitlines()[-1] == "PRE-GATE FAIL: background-launch"
+    assert ran == ["build_contract_harnesses.py", "check-background-launch.py"]
+    assert out.strip().splitlines()[-1] == "PRE-GATE FAIL: unit-link, background-launch"
     monkeypatch.setattr(lm, "run", lambda root, cmd, env=None: _r(0))
     assert lm.pre_gate(str(tmp_path), str(tmp_path / "none.exe")) == 0
     assert "PRE-GATE PASS\n" in capsys.readouterr().out
