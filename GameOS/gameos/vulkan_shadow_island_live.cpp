@@ -580,12 +580,12 @@ bool upload_geometry_once(ShadowIsland* s) {
     if (!make_buffer(s, s->ibo, iboBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, "shadow.ibo")) return false;
     { void* p = nullptr;
       if (vmaMapMemory(s->allocator, s->vbo.allocation(), &p) != VK_SUCCESS) return false;
-      std::memcpy(p, vboCpu, static_cast<size_t>(vboBytes));
+      ::graphics::loading_work([&] { std::memcpy(p, vboCpu, static_cast<size_t>(vboBytes)); });
       vmaFlushAllocation(s->allocator, s->vbo.allocation(), 0, VK_WHOLE_SIZE); vmaUnmapMemory(s->allocator, s->vbo.allocation()); }
     ::graphics::pump_loading_events();
     { void* p = nullptr;
       if (vmaMapMemory(s->allocator, s->ibo.allocation(), &p) != VK_SUCCESS) return false;
-      std::memcpy(p, iboCpu, static_cast<size_t>(iboBytes));
+      ::graphics::loading_work([&] { std::memcpy(p, iboCpu, static_cast<size_t>(iboBytes)); });
       vmaFlushAllocation(s->allocator, s->ibo.allocation(), 0, VK_WHOLE_SIZE); vmaUnmapMemory(s->allocator, s->ibo.allocation()); }
 
     s->packets.assign(feed.packets, feed.packets + feed.packetCount);
@@ -598,7 +598,9 @@ bool upload_geometry_once(ShadowIsland* s) {
     }
     g_health.geomVerts = static_cast<unsigned long>((feed.vboBytes / (feed.vertexStride ? feed.vertexStride : 1)));
     ::graphics::pump_loading_events();
-    if (!s->mover.cacheGeometry(feed,vboCpu,iboCpu)) return false;
+    bool cached = false;
+    ::graphics::loading_work([&] { cached = s->mover.cacheGeometry(feed,vboCpu,iboCpu); });
+    if (!cached) return false;
     s->geomUploaded = true;
     vlog("caster geometry uploaded once: vbo=%llu B ibo=%llu B stride=%u packets=%u types=%u.",
          static_cast<unsigned long long>(feed.vboBytes), static_cast<unsigned long long>(feed.iboBytes),

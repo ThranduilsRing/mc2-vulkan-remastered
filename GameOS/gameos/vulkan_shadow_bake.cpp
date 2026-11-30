@@ -218,8 +218,10 @@ bool ShadowBake::prewarmProducts() {
 bool ShadowBake::prewarmTypeBounds(const ShadowBakeInputs& in) {
     if (!inited_ || !typeBounds_.empty() || in.vbo == VK_NULL_HANDLE) return true;
     ZoneScopedN("ShadowBake.PrewarmGeomHash");
-    (void)geometryHash(in);
-    return computeTypeBounds(in);
+    // Pure CPU scans of the whole prop geometry: run beside the window pump so the loading meter keeps moving.
+    bool ok = false;
+    ::graphics::loading_work([&] { (void)geometryHash(in); ok = computeTypeBounds(in); });
+    return ok;
 }
 
 void ShadowBake::releaseTransients() {
