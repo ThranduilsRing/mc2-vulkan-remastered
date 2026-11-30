@@ -10,9 +10,17 @@
 extern float worldUnitsPerMeter;
 namespace {
 bool captureSafeBlast(const glm::vec3& position, float radius, const std::vector<glm::vec3>& protectedPositions) {
-    return std::none_of(protectedPositions.begin(), protectedPositions.end(), [&](const auto& required) {
-        return glm::distance(position, required) <= radius;
-    });
+    if (protectedPositions.empty()) return true;
+    auto previous = protectedPositions.front();
+    for (const auto& required : protectedPositions) {
+        // Destruction effects can arm after a following convoy vehicle arrives.
+        const auto segment = required - previous;
+        const float fraction = std::clamp(glm::dot(position - previous, segment)
+            / std::max(1.0f, glm::dot(segment, segment)), 0.0f, 1.0f);
+        if (glm::distance(position, previous + segment * fraction) <= radius) return false;
+        previous = required;
+    }
+    return true;
 }
 long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0, bool jump = false) {
     auto* object = ObjectManager->getByWatchID(intent.unitWatchId);
