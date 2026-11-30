@@ -114,6 +114,8 @@ def play_campaign(exe, campaign, out_root):
                MC2_DEBUG_STATE_DUMP="1", MC2_DEV_SHELL="1", MC2_UI_COMMAND_FILE=str(commands),
                MC2_SAVE_DIR=str(saves), MC2_SMOKE_FIXED_TIMESTEP="1", MC2_SIM_SPEED="4",
                MC2_DIAG_TAGS="SOAK,LOGISTICS,MISSION_OBJECTIVES,MISSION_VERDICT,BUILD,DEVICE")
+    if env.get("MC2_BOOT_TO_SCREEN") == "loadgame":
+        env.pop("MC2_BOOT_TO_BAY", None)
     log = out / "playthrough.log"
     # The soak flag supplies logistics automation only. Its forced-win timer is
     # beyond the bounded run, and feed() rejects any accidental autowin marker.
