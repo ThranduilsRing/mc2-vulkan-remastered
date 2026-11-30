@@ -6,6 +6,8 @@
 #include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/vk_render_infra.h"
 #include "../GameOS/gameos/gos_static_prop_registry.h"
+#include "../GameOS/gameos/visual_tuning_profile.h"
+#include "../GameOS/gameos/terrain_material_lib.h"
 #include "../GameOS/gameos/gos_smoke.h"
 #include "../GameAdapters/SkyRenderAdapter.h"
 #include "texture_assets.h"
@@ -245,11 +247,22 @@ bool EditorData::initTerrainFromPCV( const char* fileName )
 
 	EditorDataTrace("EditorData::initTerrainFromPCV: after land->init realVerticesMapSide=%ld", land->realVerticesMapSide);
 	EditorDataTrace("EditorData::initTerrainFromPCV: before eye init");
+	// As Mission::init, where initMissionScript precedes the camera init and the load bakes: the mission's visual profile
+	// (terrain detail normals, shadow softness, sky SH and hemisphere light, prop IBL, water) feeds Camera::init, every bake
+	// and every frame; without it the editor drew with the engine defaults (flat terrain, dark water and props).
+	{
+		std::string script = "m0101";
+		if (file.seekBlock("Script") == NO_ERR) { script = previousScript; file.text("ScenarioScript", script, sizeof(missionScriptName) - 1); }
+		script = objective_text::toFileBreaks(script);
+		visualTuning_applyProfile(script.c_str());
+		terrainMaterials_apply(script.c_str());
+	}
 	eye->init();
 	if (!EditorReadMissionCamera(file))
 	{
 		return rejectDocument();
 	}
+	mc2SetMissionLightProfileName(std::filesystem::path(fileName).stem().string());   // as Mission::init, before the profile applies
 	eye->init( &file );
 	EditorDataTrace("EditorData::initTerrainFromPCV: after eye init");
 

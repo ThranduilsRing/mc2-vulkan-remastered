@@ -1142,8 +1142,12 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 			float x = 0, y = 0, rot = 0, proj = 0, alt = 0;
 			if (sscanf(g_cliCameraPose.c_str(), "%f,%f,%f,%f,%f", &x, &y, &rot, &proj, &alt) == 5)
 			{
-				eye->setPosition(glm::vec3(x, y, 0.0f), false);
+				glm::vec3 p(x, y, 0.0f);
+				if (land) p.z = land->getTerrainElevation(p);   // a game bookmark carries the ground z
+				eye->setPosition(p, false);
 				eye->setRotation(glm::vec3(proj, rot, alt));
+				// As apply_bookmark: pin the pose, else Camera::update eases the altitude back to its stale target.
+				eye->freezeScriptedCameraForCapture();
 			}
 		}
 
