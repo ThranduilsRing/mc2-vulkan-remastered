@@ -63,6 +63,7 @@ struct Event {
     uint32_t    anchorId = 0;             // watch id of the target; 0 = world
     AnchorKind  anchorKind = AnchorKind::World;
     WeaponClass weapon = WeaponClass::Ballistic;
+    bool crater = true; // fixtures use class recipes; runtime narrows AC and LRM within their forms
     Material    material = Material::Soil;
     float       magnitude = 0.0f;         // shot damage, or the explosion radius for Splash/Artillery
     float       extent = 0.0f;            // target extent radius (Static anchors), 0 otherwise
@@ -124,6 +125,7 @@ inline Material materialFromTerrainType(int t) {
 // ---------------------------------------------------------------------------------------------------------------------
 // The library: one recipe per (weapon, material). Sizes are MC2 world units (5 per metre). Lifetimes are scenario seconds.
 struct Recipe {
+    bool crater = true;
     Tile    tileHit = Tile::SplashScorch;     // layer for pixels of the class that was hit (prop/unit), or terrain for World
     Tile    tileGround = Tile::SplashScorch;  // layer for terrain pixels inside the box when the hit was on an object
     float   radius = 4.0f;                    // half-size across the shot
@@ -368,7 +370,7 @@ public:
                 const Decal& d = d_[i];
                 if (!d.live) continue;
                 const bool hot = heat(d, now) * d.recipe.glow > kHotThreshold ||
-                    (d.anchorKind == AnchorKind::World && craterFor(d.weapon) > 0.0f && now - d.spawnTime < 10.0f);
+                    (d.recipe.crater && d.anchorKind == AnchorKind::World && craterFor(d.weapon) > 0.0f && now - d.spawnTime < 10.0f);
                 if ((pass == 0) != hot) continue;
                 AnchorPose pose = d.anchorKind == AnchorKind::World ? AnchorPose{} : resolve(d.anchorKind, d.anchorId);
                 if (!pose.valid) continue;
@@ -417,7 +419,7 @@ public:
         g.v[0][3] = fadeAlpha(d, now);
         g.v[1][3] = h;
         g.v[2][3] = r.normalStrength;
-        const float crater = d.anchorKind == AnchorKind::World ? craterFor(d.weapon) : 0.0f;
+        const float crater = d.recipe.crater && d.anchorKind == AnchorKind::World ? craterFor(d.weapon) : 0.0f;
         g.v[3][3] = crater > 0.0f ? crater + std::clamp(now - d.spawnTime, 0.0f, 9.99f) * .1f : 0.0f;
         g.v[4][3] = static_cast<float>(r.tileHit);
         g.v[5][3] = static_cast<float>(r.tileGround);

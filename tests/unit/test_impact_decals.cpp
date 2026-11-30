@@ -86,6 +86,14 @@ TEST_CASE("impact: ground crater recipes preserve weapon identity and exclude la
     CHECK(craterFor(WeaponClass::Laser) == 0.f);
     CHECK(craterFor(WeaponClass::Splash) == 0.f);
     CHECK(craterFor(WeaponClass::Artillery) == 0.f);
+    Recipe other = recipeFor(WeaponClass::Ballistic, Material::Soil, 10);
+    other.crater = false; // Gauss / MG / SRM retain the old decal response.
+    Pool pool;
+    pool.beginFrame();
+    pool.spawn(Event{}, other, AnchorPose{});
+    GpuDecal out{};
+    Pool::writeGpu(pool.at(0), 0, AnchorPose{}, out);
+    CHECK(out.v[3][3] == 0.f);
     CHECK(recipeFor(WeaponClass::Ballistic, Material::Soil, 10).radius < recipeFor(WeaponClass::Ppc, Material::Soil, 10).radius);
 }
 
