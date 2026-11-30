@@ -6,4 +6,6 @@
 tools/box/** text eol=lf
 # Frozen editor goldens are byte references: never normalize their line endings.
 editor/tests/goldens/** -text
+tests/fixtures/zlib/*.raw -text
+tests/fixtures/zlib/*.z -text
 mods/magic-brain-1.45/data/missions/corebrain.abx -text

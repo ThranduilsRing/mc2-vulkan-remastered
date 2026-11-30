@@ -282,6 +282,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/code/ablmc2_position.cpp  # the ABL position builtins under test (a TU of their own so they link without ablmc2_misc.cpp)
     test_fst_roundtrip.cpp  # MINIMAL-VIABLE-HARNESS-2: FST create/writeFast -> loose-vs-FST ladder
     test_pak_provider.cpp
+    test_zlib_compat.cpp
     ${MC2_WORKTREE_ROOT}/mclib/pak_zip.cpp
     ${MC2_WORKTREE_ROOT}/mclib/pak_zip_writer.cpp  # pak writer under test; compressor = mc2_zstd_compress (renamed 1.5.7 symbols)
     ${MC2_WORKTREE_ROOT}/tools/asset_viewer/ArchiveIo.cpp  # the viewer's extract/zip-slip logic
@@ -421,7 +422,7 @@ set(ASSIMP_BUILD_ALL_EXPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
 set(ASSIMP_BUILD_ZLIB ON CACHE BOOL "" FORCE)
 set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-set(ZLIB_FOUND FALSE)
+include(${MC2_WORKTREE_ROOT}/cmake/Mc2Zlib.cmake)
 add_subdirectory(${MC2_WORKTREE_ROOT}/3rdparty/assimp out/3rdparty/assimp EXCLUDE_FROM_ALL)
 target_link_libraries(mc2_tests PRIVATE assimp::assimp)
 
@@ -458,16 +459,10 @@ target_include_directories(mc2_tests PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-# MINIMAL-VIABLE-HARNESS-1: ffile.cpp/packet.cpp call zlib (compress2/uncompress).
-# 3rdparty/lib/x64/zlib.lib is the static build -- no zlib1.dll needed at run time.
+target_link_libraries(mc2_tests PRIVATE ZLIB::ZLIB)
 if(WIN32)
-    target_link_libraries(mc2_tests PRIVATE
-        ${MC2_WORKTREE_ROOT}/3rdparty/lib/x64/zlib.lib
-        ole32 windowscodecs   # utils/Image.cpp decodes PNG through WIC
-    )
+    target_link_libraries(mc2_tests PRIVATE ole32 windowscodecs)
 else()
-    find_package(ZLIB REQUIRED)
-    target_link_libraries(mc2_tests PRIVATE ZLIB::ZLIB)
     target_sources(mc2_tests PRIVATE
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_winbase.cpp
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_winuser.cpp

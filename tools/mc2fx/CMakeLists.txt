@@ -74,17 +74,8 @@ target_include_directories(mc2fx PRIVATE
 )
 
 # zlib — Stuff filestream / PacketFile decompression closure may pull it in.
-find_library(MC2FX_ZLIB
-    NAMES zlib zlibstatic
-    PATHS
-        "${CMAKE_SOURCE_DIR}/3rdparty/3rdparty/lib/x64"
-        "${CMAKE_SOURCE_DIR}/3rdparty/lib/x64"
-        "A:/Games/mc2-opengl-src/3rdparty/3rdparty/lib/x64"
-    NO_DEFAULT_PATH
-)
-if(MC2FX_ZLIB)
-    target_link_libraries(mc2fx PRIVATE ${MC2FX_ZLIB})
-endif()
+target_link_libraries(mc2fx PRIVATE ZLIB::ZLIB)
+
 
 if(WIN32)
     target_link_libraries(mc2fx PRIVATE Psapi)  # Tracy
