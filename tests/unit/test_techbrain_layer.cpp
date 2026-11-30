@@ -25,19 +25,22 @@ struct Team { inline static Home value; inline static Home* home = &value; };
 
 TEST_CASE("player captures: capture capturable structures with either outcome allowed") {
     constexpr int CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE = 1;
+    constexpr int OBJECT_FLAG_CAPTURABLE = 1;
     struct Condition {
         int species = CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE;
         int Species() const { return species; }
     } condition;
     struct Target {
         bool capturable = true;
-        bool canBeCaptured() const { return capturable; }
+        bool canBeCaptured() const { return false; }
+        bool getFlag(int) const { return capturable; }
     } target;
     const auto captures = [](Condition* condition, Target* objectiveTarget, bool captureObjective = false) {
 #include "capture_structure.inc"
         return captureObjective;
     };
-    CHECK(captures(&condition, &target)); // Hardened neutral resource building: capture, not attack.
+    CHECK_FALSE(target.canBeCaptured()); // Mission objectives can override the type default.
+    CHECK(captures(&condition, &target)); // Honor the runtime flag on the transport-base hangar.
     target.capturable = false;
     CHECK_FALSE(captures(&condition, &target)); // Destructible-only objectives still use attacks.
     CHECK_FALSE(captures(&condition, nullptr));

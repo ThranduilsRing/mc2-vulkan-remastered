@@ -370,7 +370,7 @@ void Mission::updateMissionTest(bool report) {
             }
         }
         if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)
-            captureObjective = objectiveTarget->canBeCaptured();
+            captureObjective = objectiveTarget->getFlag(OBJECT_FLAG_CAPTURABLE);
         break;
     }
     const bool recoverCapture = captureObjective && objectiveTarget
