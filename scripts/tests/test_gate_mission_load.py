@@ -20,11 +20,13 @@ def test_mission_load_wiring():
     assert command[command.index("--duration") + 1] == "0"
     assert "--headless" not in command and "--keep-logs" in command
     maps = {command[i + 1] for i, arg in enumerate(command) if arg == "--mission"}
-    assert maps == {"mc2_03", "mc2_m08", "mc2_06", "mc2_18", "mc2_19", "mc2_15", "mc2_16",
-                    "mc2_10", "mc2_m09", "mc2_01", "mc2_24", "mc2_08", "mc2_14"}
+    assert maps == {"mc2_03", "mc2_m08", "mc2_06", "mc2_18"}
+    breadth = next(s for s in steps if s[0] == "mission-load-13")
+    assert gate.stage_tier(breadth[0]) == 1
+    assert breadth[1].count("--mission") == 13
     nightly = next(s for s in steps if s[0] == "mission-load-all")
     assert not gate.tier_includes(nightly[0], 0)
-    assert gate.tier_includes(nightly[0], 1)
+    assert gate.tier_includes(nightly[0], 2)
     command = nightly[1]
     tier = command[command.index("--tier") + 1]
     maps = {e.stem for e in parse_manifest(gate.ROOT / "tests/smoke/smoke_missions.txt") if e.tier == tier}

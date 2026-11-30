@@ -134,19 +134,21 @@ def test_nightly_without_a_window_keeps_the_slim_row(monkeypatch):
 @pytest.mark.parametrize("paths,extra", [
     (["docs/notes.md"], set()),
     (["code/mission_update.cpp"], {"determinism-mc2_24", "saveload-mc2_01"}),
-    (["code/mc2movie.cpp"], {"player-path"}),
-    (["code/logisticscomponent.cpp"], set()),
-    (["code/logisticscomponent.cpp", "code/mechlabscreen.cpp"], {"player-path"}),
-    (["code/campaign.cpp"], {"player-path"}),
+    (["code/mc2movie.cpp"], {"playpath"}),
+    (["code/logisticscomponent.cpp"], {"playpath"}),
+    (["code/logisticscomponent.cpp", "code/mechlabscreen.cpp"], {"playpath"}),
+    (["code/campaign.cpp"], {"playpath"}),
     (["code/mission_update.cpp", "code/mainmenu.cpp", "data/defs/ui.fit"],
-     {"determinism-mc2_24", "saveload-mc2_01", "player-path"}),
+     {"determinism-mc2_24", "saveload-mc2_01", "playpath"}),
+    (["GameOS/gameos/vulkan_renderer.cpp"], set()),
+    (["GuiRuntime/PlayerFrontEnd.cpp", "code/logisticsdialog.cpp"], {"playpath"}),
 ])
 def test_merge_stage_budget_pin(paths, extra):
     scheduled = gate.plan(1)
     planned = [s for s in scheduled if gate.tier_includes(s[0], 0)]
     steps, _ = gate.promote_for_diff(planned, scheduled, planned, paths, [], False)
     assert gate.promoted_stages(paths) == extra
-    assert {n for n, _, _ in steps} == {"contracts", "harnesses", "deploy", "tier1", "playpath", "mission-load"} | extra
+    assert {n for n, _, _ in steps} == {"contracts", "harnesses", "deploy", "tier1", "mission-load"} | extra
     assert gate.tier_includes("editor", 1)
 
 
@@ -156,8 +158,12 @@ def test_gate_row_charter_names_cost_and_defect_class():
     missing = sorted(n for n in names if not gate.row_charter(n))
     assert not missing, f"gate rows without a ROW_CHARTER entry (seconds, defect class): {missing}"
     for name in names:
-        seconds, defect = gate.row_charter(name)
+        seconds, defect, last_catch = gate.row_charter(name)
         assert seconds > 0 and len(defect) > 10, name
+        if gate.stage_tier(name) == 0 and name not in gate.OWNER_CRITICAL:
+            import datetime
+            assert last_catch, name
+            assert (datetime.date.today() - datetime.date.fromisoformat(last_catch.split(",")[0])).days <= 21, name
 
 
 def test_mission_load_runs_on_the_clone_worker(monkeypatch):
