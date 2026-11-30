@@ -15,6 +15,7 @@
 #include<cstdlib>
 #include "Gates/gate.h"
 #include "mc2fmt.h"
+#include "tune_mode_state.h"
 
 // The one SDL window (owned by gos_render). Used to normalize the raw mouse by
 // the SAME coordinate space SDL delivers mouse-motion events in (window points),
@@ -234,8 +235,10 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
     // UI-ASPECT-ANCHOR-1: on front-end frames the UI draws into the centered
     // 16:9 canvas, so normalize mouse relative to that box (same convention as
     // the FORCE-43 branch below). Inactive in mission (never asserted) so the
-    // world-pick viewMul transform is untouched.
-    if (gos_ComputeUiCanvasBox(winW, winH,
+    // world-pick viewMul transform is untouched. Tune mode: the game (scene and HUD)
+    // runs inside the central viewport, so world pick and HUD hit-tests see that box.
+    if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh) ||
+        gos_ComputeUiCanvasBox(winW, winH,
                                &bx, &by, &bw, &bh)) {
         if(pXPosition)
             *pXPosition = (mi->x_ - static_cast<float>(bx)) / static_cast<float>(bw);
@@ -336,8 +339,9 @@ void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
         // [FORCE-43 v1] Inverse of the box-relative normalize in gos_GetMouseInfo:
         // map the 0..1 box coordinate back into window-point pixels.
         int bx, by, bw, bh;
-        // UI-ASPECT-ANCHOR-1: inverse of the canvas-relative normalize above.
-        if (gos_ComputeUiCanvasBox(winW, winH,
+        // UI-ASPECT-ANCHOR-1: inverse of the canvas-relative normalize above (tune viewport first, as there).
+        if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh) ||
+            gos_ComputeUiCanvasBox(winW, winH,
                                    &bx, &by, &bw, &bh)) {
             SDL_WarpMouseInWindow(g_sdl_window,
                                   static_cast<int>((static_cast<float>(bx) + XPosition * static_cast<float>(bw))),

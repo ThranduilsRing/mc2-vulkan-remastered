@@ -346,6 +346,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     if (mc2::options::current().shorelineLook != 0) u.shorelineWetRun = 85.0f;
     u.shorelineFoamRun      = feed.shorelineFoamRun;
     u.shorelineEdgeJitter   = feed.shorelineEdgeJitter;
+    u.shoreSwashSpeed = feed.shoreSwashSpeed; u.shoreSwashRun = feed.shoreSwashRun; u.shoreSwashRunAmp = feed.shoreSwashRunAmp;
     u.shorelineBoundsX = feed.shorelineBounds[0]; u.shorelineBoundsY = feed.shorelineBounds[1];
     u.shorelineBoundsW = feed.shorelineBounds[2]; u.shorelineBoundsH = feed.shorelineBounds[3];
     // SHORE-FIELD-1: coastal colormap follows the water's smooth shore field.

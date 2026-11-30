@@ -31,4 +31,8 @@ inline bool sceneRect(int outW, int outH, const ViewFrac& f, int& x, int& y, int
     return w > 0 && h > 0;
 }
 
+// The scene rect of a w x h surface while tune mode is active, else false: the box the game mouse normalizes against
+// and the HUD draws into, so picking and HUD hit-tests work in the shrunk view.
+bool activeSceneRect(int w, int h, int& x, int& y, int& bw, int& bh);
+
 }  // namespace tune_mode

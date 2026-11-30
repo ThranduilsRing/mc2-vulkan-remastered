@@ -57,6 +57,8 @@ float g_waterAbsorptionDensity = 0.022f;
 float g_waterMaxAlpha          = 0.87f;
 float g_waterRippleGain        = 0.22f;
 float g_waterGlintGain         = 0.30f;
+// Tune-mode shoreline knobs (visual_tuning_profile.cpp shore* keys); defaults = the former shader constants.
+extern float g_shoreFoamStrength, g_shoreSwashSpeed, g_waterSwashFront, g_waterSwashAmp, g_waterSwashPulse, g_waterFoamLine, g_waterFoamWash;
 float g_waterDeepColor[3]      = { 0.03f, 0.13f, 0.20f };
 float g_waterShallowColor[3]   = { 0.22f, 0.45f, 0.38f };
 
@@ -262,7 +264,7 @@ void gosRenderer::renderWaterFastPath(
 
     // Pack VS/FS UBO params LOCKSTEP with water_geom.{vert,frag}.
     struct VkWaterVsP { float m[16]; float p0[4],p1[4],p2[4],p3[4]; } vsP{};
-    struct VkWaterFsP { float fog[4],f0[4],f1[4],f2[4],f3[4],deep[4],shallow[4],f4[4],f5[4],f6[4],f7[4],f8[4],f9[4],bake[4],debug[4]; } fsP{};
+    struct VkWaterFsP { float fog[4],f0[4],f1[4],f2[4],f3[4],deep[4],shallow[4],f4[4],f5[4],f6[4],f7[4],f8[4],f9[4],bake[4],debug[4],swash[4],foam[4]; } fsP{};
     memcpy(vsP.m, wMvpWaterMdi, 16 * sizeof(float));
     vsP.p0[0]=waterElevation; vsP.p0[1]=alphaDepth; vsP.p0[2]=mapTopLeftX; vsP.p0[3]=mapTopLeftY;
     vsP.p1[0]=frameCos; vsP.p1[1]=maxMinUV; vsP.p1[2]=oneOverTF; vsP.p1[3]=cloudOffsetX;
@@ -280,6 +282,8 @@ void gosRenderer::renderWaterFastPath(
     fsP.f1[0]=alphaDepth; fsP.f1[1]=g_waterAbsorptionDensity;
     fsP.f1[2]=g_waterMaxAlpha; fsP.f1[3]=g_waterRippleGain;
     fsP.f2[0]=g_waterGlintGain;
+    fsP.swash[0]=g_shoreSwashSpeed; fsP.swash[1]=g_waterSwashFront; fsP.swash[2]=g_waterSwashAmp; fsP.swash[3]=g_waterSwashPulse;
+    fsP.foam[0]=g_shoreFoamStrength; fsP.foam[1]=g_waterFoamLine; fsP.foam[2]=g_waterFoamWash;
     // RUNG-6.5 WATER-REFLECTION PORT: reflection inputs (MC2_WATER_REFLECTION=0 -> strength 0.0 -> FS block skipped; !isHdriReady -> lod -1 -> SH-L2 fallback).
     {
         const bool vkHdriAvail = ppVk->isHdriReady();

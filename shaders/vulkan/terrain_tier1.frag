@@ -286,7 +286,7 @@ void main() {
     vec2 seabedOffset = vec2(0.0);
     if (TS_shorelineOn > 1 && kPlanarReflection == 0) {
         float depth = max(uT.shorelineWaterElev - v_worldPos.z, 0.0);
-        float phase = dot(v_worldPos.xy, vec2(0.003, 0.002)) + uT.shorelineTime * 1.05;
+        float phase = dot(v_worldPos.xy, vec2(0.003, 0.002)) + uT.shorelineTime * uT.shoreSwashSpeed;
         seabedOffset = vec2(sin(phase), cos(phase * 1.37)) * min(depth * 0.12, 4.0)
                      * (1.0 - smoothstep(24.0, 80.0, depth));
     }
@@ -708,7 +708,7 @@ void main() {
                 lit = mix(lit, mix(vec3(0.97, 0.92, 0.79), vec3(0.74, 0.77, 0.80), beachNight) * lumR, beach * mix(0.8, 0.4, beachNight));
                 mask *= 1.0 - beachNight;
                 float above = smoothstep(0.0, 0.3, aboveWater) * mask, near = 1.0;
-                float run = mix(8.0, 24.0, near) + 7.0 * sin(uT.shorelineTime * 1.05 + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
+                float run = mix(8.0, uT.shoreSwashRun, near) + uT.shoreSwashRunAmp * sin(uT.shorelineTime * uT.shoreSwashSpeed + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
                 float lace = fbm(v_worldPos.xy * 0.15 + uT.shorelineTime * vec2(0.12, 0.05), 2);
                 lit *= 1.0 - mix(0.15, 0.4, near) * above * (1.0 - smoothstep(run, run + 10.0, horizDist + fbm(v_worldPos.xy * 0.04, 2) * 5.0));
                 float swash = (1.0 - smoothstep(run * 0.75, run * 0.75 + 2.0, horizDist + lace * 8.0)) * smoothstep(-0.3, 0.1, lace)
@@ -730,7 +730,7 @@ void main() {
                 slFoam *= aboveFade;
                 bool reviewShore = TS_shorelineOn > 1;
                 if (reviewShore) {
-                    float phase = uT.shorelineTime * 1.05 + dot(v_worldPos.xy, vec2(0.003, 0.002));
+                    float phase = uT.shorelineTime * uT.shoreSwashSpeed + dot(v_worldPos.xy, vec2(0.003, 0.002));
                     // The wet tail lags the swash so dark sand remains exposed on retreat.
                     float reach = 46.0 + 18.0 * sin(phase - 0.9);
                     slWet = (1.0 - smoothstep(reach, reach + 32.0, horizDistJ))

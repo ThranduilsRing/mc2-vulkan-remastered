@@ -46,22 +46,16 @@ std::vector<std::string> keysOf(const Panel& p) {
     return keys;
 }
 
-LiveRow boost(std::string_view label, int i) {   // label: a string literal (kept by pointer)
-    return {label.data(),[i] { float v[4]; gos_GetTerrainMatNormalBoost(&v[0], &v[1], &v[2], &v[3]); return v[i]; },
-            [i](float x) { float v[4]; gos_GetTerrainMatNormalBoost(&v[0], &v[1], &v[2], &v[3]); v[i] = x;
-                           gos_SetTerrainMatNormalBoost(v[0], v[1], v[2], v[3]); }, 0.f, 4.f};
-}
-LiveRow tiling(std::string_view label, int i) {   // label: a string literal (kept by pointer)
-    return {label.data(),[i] { float v[5]; gos_GetTerrainMatTiling(&v[0], &v[1], &v[2], &v[3], &v[4]); return v[i]; },
-            [i](float x) { float v[5]; gos_GetTerrainMatTiling(&v[0], &v[1], &v[2], &v[3], &v[4]); v[i] = x;
-                           gos_SetTerrainMatTiling(v[0], v[1], v[2], v[3], v[4]); }, 0.05f, 16.f};
-}
-
 std::vector<Panel>& leftPanels() {
     static std::vector<Panel> p = {
         {"Water", {
             {"Shore band strength", "shoreStrength", 0, 2}, {"Shore wet run (wu)", "shoreWetRun", 0.5f, 64},
             {"Shore foam run (wu)", "shoreFoamRun", 0.5f, 32}, {"Shore edge jitter", "shoreEdgeJitter", 0, 32},
+            {"Swash speed", "shoreSwashSpeed", 0, 4}, {"Swash front (wu)", "shoreSwashFront", 0, 64},
+            {"Swash front swing (wu)", "shoreSwashAmp", 0, 64}, {"Swash pulse width (wu)", "shoreSwashPulse", 0.5f, 64},
+            {"Sand swash run (wu)", "shoreSwashRun", 0, 64}, {"Sand swash swing (wu)", "shoreSwashRunAmp", 0, 32},
+            {"Shore foam strength (0=off)", "shoreFoamStrength", 0, 2}, {"Foam waterline gain", "shoreFoamLine", 0, 2},
+            {"Foam wash gain", "shoreFoamWash", 0, 1},
             {"Deep colour", "waterDeepColor", 0, 1, RowKind::Color}, {"Shallow colour", "waterShallowColor", 0, 1, RowKind::Color},
             {"Absorption density", "waterAbsorption", 0, 0.2f}, {"Max alpha", "waterMaxAlpha", 0, 1},
             {"Ripple gain", "waterRippleGain", 0, 2}, {"Wave breakup", "waterWaveBreakup", 0, 1},
@@ -82,11 +76,13 @@ std::vector<Panel>& leftPanels() {
             {"Grass G-R lo", "terrainClassGrassGmRLo", -1, 1}, {"Grass G-R hi", "terrainClassGrassGmRHi", -1, 1},
             {"Grass bright lo", "terrainClassGrassBrLo", 0, 1}, {"Grass bright hi", "terrainClassGrassBrHi", 0, 1},
             {"Dirt R-G lo", "terrainClassDirtRmGLo", -1, 1}, {"Dirt R-G hi", "terrainClassDirtRmGHi", -1, 1},
-            {"Dirt bright lo", "terrainClassDirtBrLo", 0, 1}, {"Dirt bright hi", "terrainClassDirtBrHi", 0, 1}},
-         {boost("Normal boost rock", 0), boost("Normal boost grass", 1), boost("Normal boost dirt", 2), boost("Normal boost concrete", 3),
-          tiling("Tiling rock", 0), tiling("Tiling grass", 1), tiling("Tiling dirt", 2), tiling("Tiling concrete", 3), tiling("Tiling snow", 4),
-          {"Tint strength scale", [] { return gos_GetTerrainTintStrengthScale(); }, [](float v) { gos_SetTerrainTintStrengthScale(v); }, 0, 4},
-          {"Normals from height", [] { return gos_GetTerrainNormalsFromHeightStrength(); },
+            {"Dirt bright lo", "terrainClassDirtBrLo", 0, 1}, {"Dirt bright hi", "terrainClassDirtBrHi", 0, 1},
+            {"Normal boost rock", "terrainMatBoostRock", 0, 4}, {"Normal boost grass", "terrainMatBoostGrass", 0, 4},
+            {"Normal boost dirt", "terrainMatBoostDirt", 0, 4}, {"Normal boost concrete", "terrainMatBoostConcrete", 0, 4},
+            {"Tiling rock", "terrainMatTilingRock", 0.05f, 16}, {"Tiling grass", "terrainMatTilingGrass", 0.05f, 16},
+            {"Tiling dirt", "terrainMatTilingDirt", 0.05f, 16}, {"Tiling concrete", "terrainMatTilingConcrete", 0.05f, 16},
+            {"Tiling snow", "terrainMatTilingSnow", 0.05f, 16}, {"Tint strength scale", "terrainTintStrengthScale", 0, 4}},
+         {{"Normals from height", [] { return gos_GetTerrainNormalsFromHeightStrength(); },
            [](float v) { gos_SetTerrainNormalsFromHeightStrength(v); }, 0, 4}}, {}},
     };
     return p;
@@ -96,6 +92,10 @@ std::vector<Panel>& rightPanels() {
     static std::vector<Panel> p = {
         {"Lighting", {
             {"Exposure", "exposure", 0, 4}, {"Unit ambient", "unitAmbientScale", 0, 2},
+            // Sun keys (-1000 = absent: the mission's own sun). Colour bytes are the intensity.
+            {"Sun pitch (deg)", "sunPitch", 26, 90}, {"Sun yaw (deg)", "sunYaw", -360, 360},
+            {"Sun red (0-255)", "sunColorR", 0, 255}, {"Sun green (0-255)", "sunColorG", 0, 255},
+            {"Sun blue (0-255)", "sunColorB", 0, 255}, {"Sun ambient scale (on load)", "sunAmbientScale", 0, 2},
             {"Building spill", "buildingSpillIntensityScale", 0, 2}, {"Prop IBL strength", "staticPropIblStrength", 0, 3},
             {"Mech specular", "mechSpecularStrength", 0, 1}, {"VFX brightness", "vfxBrightness", 0, 4},
             {"VFX additive", "vfxAdditiveBrightness", 0, 4}, {"VFX lit strength", "vfxLitStrength", 0, 1}}, {}, {}},

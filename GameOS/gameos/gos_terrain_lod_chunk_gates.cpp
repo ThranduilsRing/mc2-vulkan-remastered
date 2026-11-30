@@ -51,6 +51,7 @@ extern const bool kTglcEdgeFeather = true;
 extern const float kTglcEdgeFeatherStr    = 1.0f;
 
 extern float g_shoreStrength, g_shoreWetRun, g_shoreFoamRun, g_shoreEdgeJitter;   // visual_tuning_profile.cpp shore* keys
+extern float g_shoreFoamStrength, g_shoreSwashSpeed, g_shoreSwashRun, g_shoreSwashRunAmp;
 
 TerrainShorelineKnobs gos_TerrainShorelineKnobs() {
     TerrainShorelineKnobs k;
@@ -62,7 +63,8 @@ TerrainShorelineKnobs gos_TerrainShorelineKnobs() {
     // The shore* profile keys (tune mode edits them live) unless the env var is set; defaults equal the gate defaults.
     k.strength     = mc2::gate::isSet<"MC2_TERRAIN_SHORELINE_STRENGTH">() ? mc2::gate::get<"MC2_TERRAIN_SHORELINE_STRENGTH">()
                                                                           : g_shoreStrength;
-    k.foamStrength = kShoreFoam ? 1.0f : 0.0f;
+    k.foamStrength = g_shoreFoamStrength;   // shoreFoamStrength key; default 0 = kShoreFoam off (owner 11-28)
+    k.swashSpeed = g_shoreSwashSpeed; k.swashRun = g_shoreSwashRun; k.swashRunAmp = g_shoreSwashRunAmp;
     // Band widths are HORIZONTAL runs from the waterline (wet 16 wu, foam 5 wu by default); the legacy _HEIGHT names
     // are aliases read only while the _RUN name is unset.
     k.wetRun  = mc2::gate::isSet<"MC2_TERRAIN_SHORELINE_WET_RUN">()  ? mc2::gate::get<"MC2_TERRAIN_SHORELINE_WET_RUN">()
