@@ -5,8 +5,8 @@ namespace mc2::platform {
 void ShowNativeFatalDialog(const char* text);
 void ShowFatalDialog(const char* text, bool unattended) {
     if (unattended) {
-        std::fprintf(stderr, "Platform fatal dialog suppressed: title=\"MechCommander 2\" text=%s\n", text);
-        std::fflush(stderr);
+        std::fprintf(stdout, "Platform fatal dialog suppressed: title=\"MechCommander 2\" text=%s\n", text);
+        std::fflush(stdout);
         return;
     }
     ShowNativeFatalDialog(text);
