@@ -79,6 +79,7 @@ bool gos_NoUserPresentRequested();
 
 // Ring buffer: gos_crashbundle_ring.cpp.
 void crashbundle_ring_write(void* fileHandle);
+namespace graphics { void write_main_phase_history(void* fileHandle); }
 
 // NS3 boundary: missionName canonical def moved here so gameos_editor (which
 // lacks code/mechcmd2.cpp) can link cleanly. All consumers extern-declare it.
@@ -219,7 +220,7 @@ static void write_minidump(EXCEPTION_POINTERS* ep)
     mei.ExceptionPointers = ep;
     mei.ClientPointers = FALSE;
     MINIDUMP_TYPE t = (MINIDUMP_TYPE)(
-        MiniDumpNormal | MiniDumpWithIndirectlyReferencedMemory);
+        MiniDumpNormal | MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules);
     MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(),
                       h, t, ep ? &mei : nullptr, nullptr, nullptr);
     CloseHandle(h);
@@ -873,6 +874,23 @@ static LONG WINAPI crashbundle_heap_corruption_handler(EXCEPTION_POINTERS* ep)
     return crashbundle_filter(ep);
 }
 
+// Keep the exact image and PDB: a later incremental link invalidates the dump's unwind data and symbol age.
+static void archive_hang_symbols()
+{
+    char source[MAX_PATH];
+    if (!GetModuleFileNameA(nullptr, source, _countof(source))) return;
+    std::filesystem::path image(source), folder(g_crash_folderA);
+    std::string status;
+    for (int i = 0; i < 2; ++i) {
+        std::error_code error;
+        std::filesystem::copy_file(image, folder / image.filename(), std::filesystem::copy_options::overwrite_existing, error);
+        status += std::format("{}: {}\n", image.string(), error ? error.message() : "copied");
+        image.replace_extension(".pdb");
+    }
+    const auto path = (folder / "symbols.txt").string();
+    write_file_all(path.c_str(), status.data(), static_cast<DWORD>(status.size()));
+}
+
 // Main-thread stall: the watchdog thread writes a live-process bundle (all thread stacks in the minidump) so a hang that the
 // user or Windows later kills leaves evidence. The session stays open: the process is still running.
 static void hang_dump_body(std::string_view why)
@@ -883,7 +901,14 @@ static void hang_dump_body(std::string_view why)
                                        why, mc2::fmt::safe(MC2_BUILD_FP_LITERAL));
     if (bytes > 0) write_file_all(g_crash_txtA, reason, DWORD(bytes));
     write_ring_snapshot();
+    const auto path = (std::filesystem::path(g_crash_folderA) / "frame_phases.txt").string();
+    HANDLE phases = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (phases != INVALID_HANDLE_VALUE) {
+        graphics::write_main_phase_history(phases);
+        CloseHandle(phases);
+    }
     write_minidump(nullptr);
+    archive_hang_symbols();
 }
 
 void crashbundle_hang_dump(std::string_view why)

@@ -18,15 +18,15 @@ void frameThrottleLogicEvents() {
         // Explicit diagnostic injection, after startup has reached real mission frames.
         static const auto crashFrame = mc2::gate::get<"MC2_TEST_CRASH_FRAME">();
         if (crashFrame > 0 && g_mc2FrameCounter.load(std::memory_order_relaxed) >= crashFrame) crashbundle_trigger_test_crash();
-        // Forced hang: main pumps nothing for 6 s once, long enough for Windows' 5 s "not responding" verdict (one HUNG begin/end pair).
+        // Cross both Windows' hung-window threshold and the 12 s hang-dump threshold once.
         static const auto hangFrame = mc2::gate::get<"MC2_TEST_MAIN_HANG_FRAME">();
         static bool hangDone = false;
         if (hangFrame > 0 && !hangDone && g_mc2FrameCounter.load(std::memory_order_relaxed) >= hangFrame) {
             hangDone = true;
             graphics::main_phase("test_hang");
-            mc2::fmt::print_out("[TEST_HANG] main sleeps 6000 ms at frame {}\n", g_mc2FrameCounter.load(std::memory_order_relaxed));
+            mc2::fmt::print_out("[TEST_HANG] main sleeps 13000 ms at frame {}\n", g_mc2FrameCounter.load(std::memory_order_relaxed));
             fflush(stdout);
-            std::this_thread::sleep_for(std::chrono::seconds(6));
+            std::this_thread::sleep_for(std::chrono::seconds(13));
             mc2::fmt::print_out("[TEST_HANG] main resumed\n");
         }
         // Throttle when the window is actually invisible (minimized / hidden),
