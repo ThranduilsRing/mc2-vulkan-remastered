@@ -3617,6 +3617,11 @@ def seed_build_dlls(build_dir, src_root, names=None):
     if sys.platform != "win32":
         return []
     dirs = [os.path.join(build_dir, "vcpkg_installed", "x64-windows", "bin")]
+    cache = Path(build_dir) / "CMakeCache.txt"
+    if cache.is_file():
+        sdk = re.search(r"^VCPKG_INSTALLED_DIR:[^=]*=(.+)$", cache.read_text(encoding="utf-8"), re.M)
+        if sdk:
+            dirs.insert(0, os.path.join(sdk[1].strip(), "x64-windows", "bin"))
     dirs += dll_source_dirs(src_root)
     copied = []
     for name in (RUNTIME_DLLS if names is None else names):

@@ -381,3 +381,15 @@ def test_stale_leftovers_keep_manifest_listed_editor_pdb(tmp_path):
     assert (tmp_path / "Mission Editor.pdb").exists()
     (tmp_path / "glew32.dll").write_bytes(b"x")
     assert dp.remove_stale_leftovers(str(tmp_path), keep={"glew32.dll": ("a" * 64, 1, None, None)}) == []   # manifest-listed = payload
+
+
+def test_seed_build_dlls_uses_configured_vcpkg_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp.sys, "platform", "win32")
+    build, sdk = tmp_path / "build", tmp_path / "warm" / "x64-windows" / "bin"
+    build.mkdir()
+    sdk.mkdir(parents=True)
+    (sdk / "freetype.dll").write_bytes(b"warm SDK")
+    (build / "CMakeCache.txt").write_text(f"VCPKG_INSTALLED_DIR:PATH={sdk.parent.parent.as_posix()}\n")
+    monkeypatch.setattr(dp, "dll_source_dirs", lambda _: [])
+    assert dp.seed_build_dlls(str(build), "unused", ["freetype.dll"]) == ["freetype.dll"]
+    assert (build / "freetype.dll").read_bytes() == b"warm SDK"
