@@ -31,6 +31,7 @@ def test_crash_filter_preserves_dump_before_optional_diagnostics():
 
 
 def test_slow_load_budget_includes_startup_and_watchdog_lateness(monkeypatch):
+    monkeypatch.setattr(ppc, "SLOW_LOAD_WARN_ONLY", False)
     monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
     clean = [ev("EXIT_REASON", 7)]
     for field in ("gap_ms", "real_pump_gap_ms", "watchdog_late_ms"):
