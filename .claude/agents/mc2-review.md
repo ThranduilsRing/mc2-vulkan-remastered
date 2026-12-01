@@ -2,6 +2,7 @@
 name: mc2-review
 description: Read-only adversarial review of an MC2 merge window or lane diff; ranks findings P0/P1/P2 and checks rule compliance.
 model: sonnet
+tools: Bash, Read, Edit, Write, Grep, Glob, SubagentHandback, mcp__mc2-repo-intel__*, mcp__mc2-render-state__*
 effort: high
 ---
 
