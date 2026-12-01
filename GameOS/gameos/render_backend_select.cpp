@@ -61,7 +61,6 @@ void fatalBackendFailure(const char* reason) {
     std::fflush(stdout);
     std::fflush(stderr);
     // stdout/stderr are NUL in normal play and the exit leaves no WER entry: this bundle is the only durable record of the exit.
-    if (auto* sink = g_fatalSink) { g_fatalSink = nullptr; sink(why); }
     // Automated runs (smoke, crash fast-exit) must not block on a modal box.
     const bool automated = mc2::gate::isSet<"MC2_SMOKE_MODE">() || mc2::gate::isSet<"MC2_NO_LAUNCHER">() ||
                            mc2::gate::isSet<"MC2_SMOKE_SEED">() || mc2::gate::isSet<"MC2_HEARTBEAT">() ||
@@ -70,7 +69,10 @@ void fatalBackendFailure(const char* reason) {
     text = "MechCommander 2 could not start the Vulkan renderer:\n\n";
     text += why;
     text += "\n\nUpdate your graphics driver and make sure the GPU supports the Vulkan 1.2 device profile.";
-    mc2::platform::ShowFatalDialog(text.c_str(), automated);
+    // An unattended crash sink can terminate immediately: log the dialog before entering it.
+    if (automated) mc2::platform::ShowFatalDialog(text.c_str(), true);
+    if (auto* sink = g_fatalSink) { g_fatalSink = nullptr; sink(why); }
+    if (!automated) mc2::platform::ShowFatalDialog(text.c_str(), false);
     std::fflush(stdout);
     std::fflush(stderr);
     // TerminateProcess, not exit: ExitProcess runs DLL detach, and a graphics driver detaching from a lost device can block forever.
