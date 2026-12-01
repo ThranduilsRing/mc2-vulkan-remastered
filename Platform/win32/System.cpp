@@ -95,6 +95,7 @@ std::wstring wide(const std::string& value) {
     result.pop_back(); return result;
 }
 std::wstring quote(const std::wstring& value) {
+    if (!value.empty() && value.find_first_of(L" \t\n\v\"") == std::wstring::npos) return value;
     std::wstring out = L"\"";
     unsigned slashes = 0;
     for (wchar_t c : value) {
