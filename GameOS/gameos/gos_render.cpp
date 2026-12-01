@@ -1,3 +1,4 @@
+#include "Platform/Memory.hpp"
 #include "gos_render.h"
 #include "loading_pump_meter.h"
 #include "load_scope.h"
@@ -26,9 +27,6 @@
 #include <format>
 #include <iterator>
 #include <string>
-#ifdef PLATFORM_WINDOWS
-#include <psapi.h>
-#endif
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -370,9 +368,7 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
 {
 #ifdef PLATFORM_WINDOWS
     const HWND hwnd = s_watchHwnd.load(std::memory_order_relaxed);
-    PROCESS_MEMORY_COUNTERS pmc{};
-    pmc.cb = sizeof(pmc);
-    const uint64_t pf = GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)) ? pmc.PageFaultCount : 0;
+    const uint64_t pf = mc2::platform::QueryProcessMemory().pageFaults;
     const Uint64 now = SDL_GetTicks64();
     const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
     if (edge == mc2::hung::Edge::None && !hw.lateRow()) return;

@@ -441,8 +441,9 @@ def git_blobs(dirs, mode):
         names = _git(["ls-files", "-z", "--"] + list(dirs)).split(b"\0")
         spec = lambda r: ":" + r                      # noqa: E731
     else:
-        names = _git(["ls-tree", "-r", "-z", "--name-only", "HEAD", "--"] + list(dirs)).split(b"\0")
-        spec = lambda r: "HEAD:" + r                  # noqa: E731
+        ref = "HEAD" if mode == "head" else mode
+        names = _git(["ls-tree", "-r", "-z", "--name-only", ref, "--"] + list(dirs)).split(b"\0")
+        spec = lambda r: ref + ":" + r                  # noqa: E731
     rels = sorted(n.decode("utf-8", "replace") for n in names if n)
     rels = [r for r in rels if _wanted(r, dirs)]
     raw = _git(["cat-file", "--batch"], "".join(spec(r) + "\n" for r in rels).encode("utf-8"))
@@ -658,6 +659,38 @@ def selftest():
     return 0 if r.wasSuccessful() else 1
 
 
+# P1: the native service seam may only shrink outside its backend and legacy SDK shim.
+WIN32_BASE = "c1a6852eb7e9b6f7831f7a9b20b3bdb52ac2c81e"
+WIN32_DIRS = ["GameOS", "mclib", "code", "RenderCore", "RenderWorld", "GameAdapters", "GuiRuntime", "Platform"]
+WIN32_API = re.compile(r"\b(?:HWND|QueryPerformanceCounter|QueryPerformanceFrequency|timeBeginPeriod|timeEndPeriod|SetThreadPriority|SetThreadAffinityMask|SetThreadDescription|SetThreadStackGuarantee|CreateProcess[AW]|ShellExecute[AW]|MiniDumpWriteDump|GetProcessMemoryInfo|GetProcessTimes|GetCurrentThread(?:Id)?|GetCurrentProcess(?:Id)?|CreateThread|WaitForSingleObject|CloseHandle|OpenProcess|SetProcessAffinityMask|Interlocked(?:Increment|Exchange|CompareExchange)|TerminateProcess)\b")
+WIN32_INCLUDE = re.compile(r'#\s*include\s*[<"]windows\.h[>"]', re.I)
+
+def win32_counts(blobs):
+    counts = {}
+    for rel, data in blobs.items():
+        if rel.startswith(("Platform/win32/", "GameOS/include/platform_", "GameOS/src/platform_")):
+            continue
+        nc, blanked = strip(data.decode("utf-8-sig", "replace"))
+        n = sum(len(WIN32_API.findall(line)) for line in blanked)
+        n += sum(len(WIN32_INCLUDE.findall(line)) for line in nc)
+        if n:
+            counts[rel] = n
+    return counts
+
+def check_win32(source):
+    before = win32_counts(git_blobs(WIN32_DIRS, WIN32_BASE))
+    if source == "worktree":
+        blobs = {rel: open(os.path.join(ROOT, rel), "rb").read() for rel in list_files(WIN32_DIRS)}
+    else:
+        blobs = git_blobs(WIN32_DIRS, source)
+    after = win32_counts(blobs)
+    failures = [(rel, before.get(rel, 0), n) for rel, n in after.items() if n > before.get(rel, 0)]
+    print("win32 ratchet: files %d -> %d; sites %d -> %d" % (len(before), len(after), sum(before.values()), sum(after.values())))
+    for rel, was, now in failures:
+        print("  FAIL %s: %d -> %d" % (rel, was, now))
+    return int(bool(failures))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group()
@@ -690,6 +723,7 @@ def main(argv=None):
         res = scan_repo(dirs, a.jobs, source)
         tracked = tracked_counts(scan_repo(TRACKED_DIRS, a.jobs, source))
         rc = check(res, base, a.samples, use_git_diff=(source == "worktree"), tracked=tracked)
+        rc = max(rc, check_win32(source))
         if rc == 0 and a.tighten:
             nb = make_baseline(res, dirs, tracked, previous=base)
             with open(a.baseline, "w", encoding="utf-8", newline="\n") as fh:

@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 //***************************************************************************
 //
 //	movemgr.cpp -- File contains the MovePathManager class code
@@ -234,7 +235,7 @@ void MovePathManager::update (void) {
 	ZoneScopedN("GameLogic.PathManager.Update");
 
 	#ifdef MC_PROFILE
-	QueryPerformanceCounter(startCk);
+	startCk.QuadPart = mc2::platform::Counter();
 	#endif
 
 	// Every solve started here completes, so this is a soft admission budget.
@@ -294,7 +295,7 @@ void MovePathManager::update (void) {
 //	DEBUGWINS_print(s, 0);
 
 	#ifdef MC_PROFILE
-	QueryPerformanceCounter(endCk);
+	endCk.QuadPart = mc2::platform::Counter();
 	srMvPathUpd += (endCk.LowPart - startCk.LowPart);
 	#endif
 }

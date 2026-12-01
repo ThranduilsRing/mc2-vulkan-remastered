@@ -31,8 +31,6 @@ bool __stdcall gos_ProbeDrawableSize(int* w, int* h);
 
 #ifdef _WIN32
 #include <windows.h>
-#include <dbghelp.h>
-#include <timeapi.h>
 #endif
 
 #include <SDL2/SDL.h>

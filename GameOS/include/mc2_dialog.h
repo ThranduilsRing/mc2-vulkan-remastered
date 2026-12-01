@@ -12,10 +12,11 @@
 // file while the run is unattended; for an informational or continue-anyway
 // prompt it is IDOK. Interactive runs (neither variable set) are unchanged.
 //
-// Include after <windows.h> / the engine headers that declare MessageBox.
+// Caller supplies the legacy button/icon values; Platform translates them to SDL.
 //----------------------------------------------------------------------------
 
 #include "mc2_czstring.h"
+#include "Platform/Dialog.hpp"
 #include <cstdio>
 
 // Defined in GameOS/gameos/gameos_input.cpp (game and editor builds).
@@ -29,5 +30,5 @@ inline int mc2MessageBox(mc2::czstring text, mc2::czstring title, unsigned type,
         std::fflush(stderr);
         return unattendedResult;
     }
-    return MessageBox(nullptr, text, title, type);
+    return mc2::platform::ShowDialog(text, title, type);
 }
