@@ -1,14 +1,14 @@
 # One-time Windows provisioning (PowerShell, from the source root):
-# $env:VCPKG_DOWNLOADS="G:/mc2-tmp/slot03/sdl3-downloads"
-# $env:VCPKG_DEFAULT_BINARY_CACHE="G:/mc2-tmp/slot03/sdl3-binaries"
+# $env:VCPKG_DOWNLOADS="G:/mc2-proofs/sdl3-1/warm/downloads"
+# $env:VCPKG_DEFAULT_BINARY_CACHE="G:/mc2-proofs/sdl3-1/warm/binaries"
 # $env:VCPKG_MAX_CONCURRENCY="3"
-# $env:VCPKG_ROOT="G:/mc2-tmp/slot03/sdl3-vcpkg"
-# $env:VCPKG_INSTALLED_DIR="G:/mc2-tmp/slot03/sdl3-installed"
-# git init G:/mc2-tmp/slot03/sdl3-vcpkg
-# git -C G:/mc2-tmp/slot03/sdl3-vcpkg fetch --depth 1 https://github.com/microsoft/vcpkg.git ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
-# git -C G:/mc2-tmp/slot03/sdl3-vcpkg checkout --detach FETCH_HEAD
-# G:/mc2-tmp/slot03/sdl3-vcpkg/bootstrap-vcpkg.bat -disableMetrics
-# G:/mc2-tmp/slot03/sdl3-vcpkg/vcpkg.exe install --x-manifest-root=3rdparty --x-install-root=G:/mc2-tmp/slot03/sdl3-installed --triplet=x64-windows
+# $env:VCPKG_ROOT="G:/mc2-proofs/sdl3-1/warm/vcpkg"
+# $env:VCPKG_INSTALLED_DIR="G:/mc2-proofs/sdl3-1/warm/installed"
+# git init G:/mc2-proofs/sdl3-1/warm/vcpkg
+# git -C G:/mc2-proofs/sdl3-1/warm/vcpkg fetch --depth 1 https://github.com/microsoft/vcpkg.git ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
+# git -C G:/mc2-proofs/sdl3-1/warm/vcpkg checkout --detach FETCH_HEAD
+# G:/mc2-proofs/sdl3-1/warm/vcpkg/bootstrap-vcpkg.bat -disableMetrics
+# G:/mc2-proofs/sdl3-1/warm/vcpkg/vcpkg.exe install --x-manifest-root=3rdparty --x-install-root=G:/mc2-proofs/sdl3-1/warm/installed --triplet=x64-windows
 # Subsequent configures consume this warm installation without fetching.
 set(VCPKG_MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/../3rdparty" CACHE PATH "")
 if(CMAKE_HOST_WIN32)
