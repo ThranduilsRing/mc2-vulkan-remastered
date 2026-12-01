@@ -139,6 +139,8 @@ def cmake_exe():
 
 def cached_configure(src, bdir, extra=()):
     """(cmake configure command, env) for a Ninja tree behind the shared compile cache."""
+    from provision_deps import provision
+    provision()
     flags, env = cn.cache_cmake_args(str(REPO_ROOT))
     return [cmake_exe(), "-S", Path(src).as_posix(), "-B", Path(bdir).as_posix(), "-G", "Ninja",
             f"-DCMAKE_MAKE_PROGRAM={cn.NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo", *flags, *extra], env

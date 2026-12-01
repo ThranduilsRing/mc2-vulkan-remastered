@@ -1,8 +1,6 @@
 cmake_minimum_required (VERSION 3.10)
 cmake_policy(SET CMP0079 NEW)
-if(CMAKE_HOST_WIN32 OR DEFINED ENV{VCPKG_ROOT})
-    include(cmake/Mc2Vcpkg.cmake)
-endif()
+include(cmake/Mc2Vcpkg.cmake)
 project(mc2 VERSION 0.5.2)
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.

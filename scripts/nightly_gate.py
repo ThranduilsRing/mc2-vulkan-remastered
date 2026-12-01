@@ -75,6 +75,8 @@ def prepare_worktree():
             return why
         if run_child(["git", "checkout", "--detach", NIFTY], "git checkout --detach"):
             return f"git checkout --detach {NIFTY} failed in {ROOT}"
+    if run_child(py + ["scripts/provision_deps.py"], "provision_deps"):
+        return "provision_deps failed"
     if not os.path.isfile(os.path.join(ROOT, "build64-ninja", "build.ninja")) and run_child(py + ["scripts/configure_ninja.py"], "configure_ninja"):
         return "configure_ninja failed"
     if run_child(py + ["scripts/ninja_build.py"], "ninja_build"):   # the gate never builds; deploy refuses a stale exe
