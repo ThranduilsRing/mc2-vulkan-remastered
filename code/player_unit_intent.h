@@ -37,7 +37,6 @@ inline std::optional<unsigned> flagProducer(const std::vector<FlagRequirement>& 
             for (const auto& producer : producers)
                 if (producer.available && producer.flag == condition.flag && producer.value == condition.value)
                     return producer.objective;
-        break;
     }
     return std::nullopt;
 }
