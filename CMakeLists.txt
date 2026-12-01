@@ -113,12 +113,12 @@ endif()
 # compile time); CMake's Ninja+MSVC command line does not. Without it the Ninja
 # dev tree (build64-ninja) emits ~2x larger objects and linked code that differs
 # from the VS tree, so both trees must carry the same flag. VS already has it.
-if(MSVC AND NOT CMAKE_GENERATOR MATCHES "Visual Studio")
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT CMAKE_GENERATOR MATCHES "Visual Studio")
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/Zc:inline>")
 endif()
 
 # __cplusplus otherwise reads 199711L on MSVC, which misleads feature-testing headers.
-if(MSVC)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>")
 endif()
 
@@ -149,7 +149,7 @@ endif()
 #   * No custom slab remains in mclib/tgl.cpp; GOSVertexPool is plain storage.
 #     If a custom slab returns, annotate it with __asan_poison_memory_region.
 # ---------------------------------------------------------------------------
-option(MC2_ASAN "Build with MSVC AddressSanitizer (parallel dev build)" OFF)
+option(MC2_ASAN "Build with Windows AddressSanitizer (parallel dev build)" OFF)
 # Precompiled standard-library header (cmake/pch/mc2_std_pch.h) for the three big targets: gameos, mclib, mc2.
 option(MC2_PCH "Precompile the standard-library headers for the gameos, mclib and mc2 targets" OFF)
 function(mc2_enable_pch target)
@@ -206,8 +206,11 @@ if(MC2_ASAN)
     endforeach()
 
     # Add the sanitizer flag globally.
-    set(CMAKE_C_FLAGS   "${CMAKE_C_FLAGS}   /fsanitize=address")
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /fsanitize=address")
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        add_compile_options(/clang:-fsanitize=address)
+    else()
+        add_compile_options(/fsanitize=address)
+    endif()
 
     # Disable incremental linking for all exe/shared targets.
     foreach(_cfg "" "_DEBUG" "_RELWITHDEBINFO" "_RELEASE" "_MINSIZEREL")
@@ -349,6 +352,10 @@ set(SENTRY_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
 set(SENTRY_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(SENTRY_ENABLE_INSTALL  OFF CACHE BOOL "" FORCE)
 add_subdirectory(3rdparty/sentry-native out/3rdparty/sentry-native)
+if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # Windows C headers typedef wchar_t; LLVM 23 diagnoses its use under -Wall.
+    target_compile_options(sentry PRIVATE "$<$<COMPILE_LANGUAGE:C>:-Wno-c++-keyword>")
+endif()
 
 # Source/execution charset UTF-8 for first-party code only: set after the vendored subdirectories
 # above, since assimp passes its own /source-charset (the two switches are mutually exclusive).
@@ -887,6 +894,11 @@ if(MC2_ASAN)
     set(_asan_candidates
         "${_msvc_bindir}/${_asan_dll_name}"
     )
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        execute_process(COMMAND "${CMAKE_CXX_COMPILER}" /clang:-print-resource-dir
+                        OUTPUT_VARIABLE _clang_resource_dir OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+        list(PREPEND _asan_candidates "${_clang_resource_dir}/lib/windows/${_asan_dll_name}")
+    endif()
     # Walk up from .../Tools/MSVC/<ver>/bin/Hostx64/x64 to the MSVC install
     # root and probe the Redist subtree used by older toolsets.
     get_filename_component(_msvc_tools_ver_dir "${_msvc_bindir}/../../.."   ABSOLUTE)
@@ -1009,6 +1021,41 @@ if(MC2_BUILD_TESTS)
 endif()
 
 add_subdirectory(3rdparty/enet out/3rdparty/enet EXCLUDE_FROM_ALL)
+# Keep vendor diagnostics independent of engine warning policy, including
+# upstream -Werror settings that newer LLVM versions can make fail.
+function(mc2_vendor_warnings directory)
+    get_property(_targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(_target IN LISTS _targets)
+        get_target_property(_source "${_target}" SOURCE_DIR)
+        get_target_property(_type "${_target}" TYPE)
+        if(_source MATCHES "^${CMAKE_SOURCE_DIR}/3rdparty/" AND _type STREQUAL "INTERFACE_LIBRARY")
+            get_target_property(_options "${_target}" INTERFACE_COMPILE_OPTIONS)
+            if(_options)
+                list(FILTER _options EXCLUDE REGEX "(/WX|-Werror)")
+                set_property(TARGET "${_target}" PROPERTY INTERFACE_COMPILE_OPTIONS "${_options}")
+            endif()
+            set_property(TARGET "${_target}" PROPERTY SYSTEM TRUE)
+        endif()
+        if((_source MATCHES "^${CMAKE_SOURCE_DIR}/3rdparty/" OR _target MATCHES "^(mimalloc_static|mc2_meshopt)$")
+           AND NOT _type MATCHES "^(UTILITY|INTERFACE_LIBRARY)$")
+            set_target_properties("${_target}" PROPERTIES SYSTEM TRUE COMPILE_WARNING_AS_ERROR OFF)
+            get_target_property(_includes "${_target}" INCLUDE_DIRECTORIES)
+            if(_includes)
+                target_include_directories("${_target}" SYSTEM PRIVATE ${_includes})
+            endif()
+            if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+                target_compile_options("${_target}" PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:-Wno-error>")
+            elseif(MSVC)
+                target_compile_options("${_target}" PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:/WX->")
+            endif()
+        endif()
+    endforeach()
+    get_property(_children DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
+    foreach(_child IN LISTS _children)
+        mc2_vendor_warnings("${_child}")
+    endforeach()
+endfunction()
+mc2_vendor_warnings("${CMAKE_SOURCE_DIR}")
 target_link_libraries(mc2 enet)
 target_sources(mc2 PRIVATE code/net/session.cpp code/net/lockstep.cpp code/net/runtime.cpp)
 set_source_files_properties(code/net/session.cpp code/net/lockstep.cpp code/net/runtime.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)

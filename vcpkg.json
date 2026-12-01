@@ -1,0 +1,13 @@
+{
+  "name": "mc2-current-dependencies",
+  "version-string": "0.5.2",
+  "dependencies": [
+    { "name": "sdl2", "features": ["vulkan"] },
+    "sdl2-mixer",
+    "sdl2-ttf",
+    "zlib",
+    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "avformat", "swresample", "swscale"] },
+    "vulkan-headers",
+    "vulkan-loader"
+  ]
+}
