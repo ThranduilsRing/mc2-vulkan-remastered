@@ -1151,7 +1151,7 @@ if(MC2_UNIT_ONLY_SOURCES)
             message(FATAL_ERROR "Selected unit source is absent from the full tier: ${source}")
         endif()
     endforeach()
-    if("test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+    if("test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_playmovie_deferral.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
         # Campaign persistence uses the same engine stubs as these neighboring cases.
         list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)
         list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
