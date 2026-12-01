@@ -345,7 +345,7 @@ def run_one(cfg: RunConfig) -> RunResult:
     # small_window=False: smoke grades perf/pixels at options.cfg size, so
     # the 640x480 MC2_WIDTH/HEIGHT default must not be injected here.
     proc = nofocus.spawn(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         env=env, text=True, bufsize=1, cwd=exe_dir,
+                         env=env, text=True, errors="replace", bufsize=1, cwd=exe_dir,
                          show_window=show_window, small_window=False)
     # The host-lease wait belongs to spawn, not the child's walltime budget.
     # Capture this before the reader starts so line stamps use the same clock.
