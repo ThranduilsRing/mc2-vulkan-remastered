@@ -6,6 +6,35 @@
 #include <string>
 #include <cassert>
 
+TEST_CASE("player captures: disable mech guards with leg shots") {
+    enum { MAX_MOVERS=1, BATTLEMECH=2, ORDER_ORIGIN_PLAYER=0, TACTICAL_ORDER_ATTACK_OBJECT=3,
+        ATTACK_TO_DESTROY=4, ATTACKMETHOD_RANGED=5, FIRERANGE_OPTIMAL=6,
+        MECH_BODY_LOCATION_LLEG=0, MECH_BODY_LOCATION_RLEG=1, IS_DAMAGE_DESTROYED=1 };
+    struct BattleMech { struct { int damageState=0; } body[2]; int kind=BATTLEMECH;
+        int getObjectClass() { return kind; } int getWatchID() { return 7; } } guard;
+    using GameObjectPtr=BattleMech*;
+    struct Target { BattleMech* guard=nullptr;
+        int getCaptureBlocker(int*, GameObjectPtr* blockers) { blockers[0]=guard; return guard!=nullptr; } } target;
+    struct Manager { Target* target=nullptr; Target* getByWatchID(int) { return target; } } manager;
+    auto* ObjectManager=&manager;
+    struct Order { int code=0, targetWID=0; struct { int type=0, method=0, range=0, aimLocation=-1; bool pursue=false; } attackParams;
+        void init(int, int next) { code=next; } } order;
+    int captureTarget=1; int* mover=nullptr;
+    const auto apply=[&] {
+#include "capture_guard_legs.inc"
+    };
+    apply(); CHECK(order.code==0);
+    manager.target=&target; apply(); CHECK(order.code==0);
+    target.guard=&guard; guard.kind=0; apply(); CHECK(order.code==0);
+    guard.kind=BATTLEMECH; apply();
+    CHECK(order.code==TACTICAL_ORDER_ATTACK_OBJECT); CHECK(order.targetWID==7);
+    CHECK(order.attackParams.aimLocation==MECH_BODY_LOCATION_LLEG);
+    CHECK(order.attackParams.type==ATTACK_TO_DESTROY); CHECK(order.attackParams.method==ATTACKMETHOD_RANGED);
+    CHECK(order.attackParams.range==FIRERANGE_OPTIMAL); CHECK(order.attackParams.pursue);
+    guard.body[MECH_BODY_LOCATION_LLEG].damageState=IS_DAMAGE_DESTROYED; apply();
+    CHECK(order.attackParams.aimLocation==MECH_BODY_LOCATION_RLEG);
+}
+
 namespace allied_destroy_test {
 enum objective_status_type { OS_SUCCESSFUL, OS_UNDETERMINED };
 static struct { bool dead = false; long team = 0; } target;
