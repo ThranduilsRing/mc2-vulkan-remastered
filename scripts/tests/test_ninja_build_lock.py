@@ -80,6 +80,28 @@ def test_warm_monitor_stops_only_its_child_tree(monkeypatch):
     assert calls == [['taskkill', '/PID', '424242', '/T', '/F']]
 
 
+@pytest.mark.parametrize("source", [".", "tests/unit", "tools/tg_import_dump"])
+def test_reconfigure_preserves_cached_project(tmp_path, monkeypatch, source):
+    import configure_ninja as config
+    import provision_deps
+    root = tmp_path.as_posix()
+    project = root if source == "." else f"{root}/{source}"
+    tree = tmp_path / "warm"
+    tree.mkdir()
+    (tree / "CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={project}\n")
+    calls = []
+    monkeypatch.setattr(provision_deps, "provision", lambda: None)
+    monkeypatch.setattr(config, "cache_args", lambda root: [])
+    monkeypatch.setattr(config, "cache_cmake_args", lambda root: (["-Dcache=ON"], {}))
+    monkeypatch.setattr(config.os.path, "exists", lambda path: True)
+    monkeypatch.setattr(config, "under_vcvars", lambda cmd, env: calls.append(cmd) or 0)
+    config.configure(root, "warm")
+    assert f'-S {project}' in calls[0]
+    assert f'-B {root}/warm' in calls[0]
+    assert ("-DENABLE_MC2FX=ON" in calls[0]) == (source == ".")
+    assert ("-DMC2_PCH=OFF" in calls[0]) == (source == ".")
+
+
 def test_second_lock_fails_fast_names_holder_then_succeeds_after_close(tmp_path):
     first, second = (ninja_build.TreeLock(str(tmp_path), "t") for _ in range(2))
     assert first.acquire(0)
