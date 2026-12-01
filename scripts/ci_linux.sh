@@ -9,7 +9,7 @@ echo "Linux ratchet HEAD=$(git rev-parse HEAD)"
 packages=(clang-20 libc++-20-dev libc++abi-20-dev lld cmake ninja-build pkg-config
   libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev zlib1g-dev libavformat-dev
   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev
-  libcurl4-openssl-dev glslang-tools spirv-cross python3-pytest python3-psutil
+  libcurl4-openssl-dev glslang-tools spirv-cross python3-pytest python3-pytest-xdist python3-psutil
   xvfb mesa-vulkan-drivers)
 missing=()
 for package in "${packages[@]}"; do
@@ -30,6 +30,6 @@ echo 'PASS Linux mc2 build'
 cmake -S tests/unit -B build64-tests "${common[@]}"
 cmake --build build64-tests --target mc2_tests --parallel 3
 ./build64-tests/mc2_tests
-python3 -m pytest -q -m portable scripts/tests/test_check_cxx_standard_floor.py \
-  scripts/tests/test_saveload_linux_baselines.py
-echo 'PASS Linux build, doctest and portable pytest'
+python3 -m pytest -q -n 3 scripts/tests
+bash scripts/box_contracts.sh --rows "^(background_launch|cxx17_ratchet)$" -j3
+echo 'PASS Linux build, doctest and scripts pytest and portable contracts'
