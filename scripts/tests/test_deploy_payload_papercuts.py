@@ -383,6 +383,19 @@ def test_stale_leftovers_keep_manifest_listed_editor_pdb(tmp_path):
     assert dp.remove_stale_leftovers(str(tmp_path), keep={"glew32.dll": ("a" * 64, 1, None, None)}) == []   # manifest-listed = payload
 
 
+def test_release_stale_purge_preserves_player_state_and_tracy(tmp_path):
+    import deploy_payload as dp
+    stale = ('clipdiag.bat', 'forcepose_2_vk.bat', 'run-editor - Copy.bat', 'harness_bay_stdout.txt', 'aseconv.exe')
+    keep = ('run-mc2-tracy.bat', 'options.cfg', 'launcher_env.json', 'editor_recent.txt',
+            'mods/test/clipdiag.bat', 'saves/a.fit', 'saved_bookmarks/a.json', 'forcepose_payload.bat')
+    for rel in (*stale, *keep):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'keep-or-retire')
+    assert set(dp.remove_stale_leftovers(str(tmp_path), keep=('forcepose_payload.bat',))) == set(stale)
+    assert all((tmp_path / rel).read_bytes() == b'keep-or-retire' for rel in keep)
+
+
 def test_seed_build_dlls_uses_configured_vcpkg_root(tmp_path, monkeypatch):
     monkeypatch.setattr(dp.sys, "platform", "win32")
     build, sdk = tmp_path / "build", tmp_path / "warm" / "x64-windows" / "bin"
