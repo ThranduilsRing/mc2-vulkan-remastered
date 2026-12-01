@@ -29,6 +29,7 @@ struct DDSURFACEDESC2 {
 #include"mechlopedia.h"
 #include"gamesound.h"
 #include"aanimobject.h"
+#include <cmath>
 #include"multplyr.h"
 
 #include"prefs.h"
@@ -1192,7 +1193,15 @@ void MainMenu::render()
 
 		if ( bDrawBackground || bRulesDlg )
 		{
+			// The eight Planet tiles move together; the stars and menu frame stay fixed.
+			const double driftTime = gos_GetElapsedTime();
+			const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
+			const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
+			for (long i = 13; i < std::min(21L, background.animObjectsCount); ++i)
+				background.animObjects[i].move(driftX, driftY);
 			background.render();
+			for (long i = 13; i < std::min(21L, background.animObjectsCount); ++i)
+				background.animObjects[i].move(-driftX, -driftY);
 			if (!bRulesDlg) intro.render();
 			if ( !intro.allAnimObjectsDone() && !introOver && !bHostLeftDlg )
 				return;
