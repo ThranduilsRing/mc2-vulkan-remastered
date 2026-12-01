@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 from tools import lane_merge as lm  # noqa: E402
 import console_child  # noqa: E402
+import lane_finish_check as finish
 
 
 def test_overlapping_receipt_writers_do_not_share_temps(tmp_path, monkeypatch):
@@ -33,8 +34,9 @@ def test_overlapping_receipt_writers_do_not_share_temps(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _in_process(monkeypatch):
+def _in_process(monkeypatch, tmp_path):
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'finish-receipts')
 
 
 def git(repo, *args):
@@ -52,7 +54,10 @@ def commit(repo, branch, base, files, msg):
         p.write_text(text, newline="\n")
         git(repo, "add", name)
     git(repo, "commit", "-q", "-m", msg)
-    return git(repo, "rev-parse", "HEAD")
+    sha = git(repo, "rev-parse", "HEAD")
+    finish.write_json(finish.receipt_path(sha), dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
+                      rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')]))
+    return sha
 
 
 BASE = "".join(f"line {i}\n" for i in range(1, 11))

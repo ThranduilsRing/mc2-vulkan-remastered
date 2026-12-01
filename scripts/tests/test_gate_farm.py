@@ -290,6 +290,8 @@ def test_stock_takes_all_saves_after_tier1_and_mods(tmp_path, monkeypatch):
 @pytest.mark.parametrize('with_determinism', [True, False])
 def test_mission_load_runs_on_the_clone_beside_the_stock_chain(tmp_path, monkeypatch, with_determinism):
     """speed-paredown-1: mission-load (452 s, read-only) leaves worker A's serial chain for worker B's clone."""
+    from contextlib import nullcontext
+    monkeypatch.setattr(gate, 'game_batch', lambda **kw: nullcontext({}))
     playpath_started = threading.Event()
     seen = {}
     @contextmanager

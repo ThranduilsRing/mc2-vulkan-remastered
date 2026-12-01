@@ -415,10 +415,20 @@ def clean_failed_outputs(state, proof):
             print(f'[merge_gate] CLEAN failed output {name}: {target}; receipt retained', flush=True)
 
 
+def verify_seed_bytes(target, candidate, seed, head):
+    from deploy_payload import staleness_report
+    def current():
+        report = staleness_report(str(target), full=True)
+        return report['has_manifest'] and report['version_ok'] and not report['stale'] and not report['missing']
+    if current():
+        return
+    raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
+
+
 def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed")):
     """Offline, fail before any lease, copy, build or deployment."""
     from exe_fingerprint import extract, build_current, sha_agrees
-    from deploy_payload import verify_published_identity, staleness_report, intentional_payload
+    from deploy_payload import verify_published_identity, intentional_payload
     import saveload_roundtrip as saves
     import sim_determinism as sim
 
@@ -426,6 +436,7 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
     errors = []
     rebuild = f"cd {ROOT.as_posix()} && py -3 scripts/ninja_build.py"   # the gate never builds; deploy refuses a stale exe ~10 min in
     install = Path(install)
+    candidate = install
     scheduled_deploy = any(n == 'deploy' and not e.get('MC2_GATE_SKIP_REASON') for n, _, e in steps)
     fresh = scheduled_deploy and not (install / '.deployed_manifest.csv').is_file()
     if fresh:
@@ -500,9 +511,7 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
             if scheduled_deploy:
                 # Before captures use the published build; the candidate is
                 # checked against HEAD after deployment, before runtime proofs.
-                report = staleness_report(str(target), full=True)  # provenance: every byte re-hashed, no stamp trust
-                if not report['has_manifest'] or not report['version_ok'] or report['stale'] or report['missing']:
-                    raise ValueError('published seed bytes differ from its manifest')
+                verify_seed_bytes(target, candidate, seed, head)
             else:
                 verify_published_identity(target, ROOT, head)
         except (OSError, ValueError, KeyError) as exc:
@@ -2495,8 +2504,10 @@ def main(argv=None):
                          args.window, plan(args.j))
     state_path = ROOT / "build64-ninja/gate-state.json"
     resumed_proof = None
-    if args.resume and state_path.exists():
-        resumed_proof = Path(json.loads(state_path.read_text(encoding="utf-8"))["artefact_dir"])
+    if state_path.exists():
+        previous = json.loads(state_path.read_text(encoding="utf-8"))
+        if args.resume or previous.get('head') == git('rev-parse', 'HEAD'):
+            resumed_proof = Path(previous['artefact_dir'])
     proof = args.proofs_dir or resumed_proof or Path(EROOT + "/mc2-proofs/merge-gate") / time.strftime("%Y%m%d-%H%M%S")
     own_marks = not args.install and not args.isolated_verdict
     if not args.dry_run and own_marks:

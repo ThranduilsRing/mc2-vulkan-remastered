@@ -1,0 +1,200 @@
+"""Offline lane hand-off and merge machinery repairs; no engine launches."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import lane_finish_check as finish
+import ninja_build
+import kit_payload
+import merge_gate as gate
+import lane_merge
+
+
+def pytest_failure(reason='AssertionError: old', phase='FAILED'):
+    return ('=== FAILURES ===\nscripts/tests/test_x.py:2: in test_old\n'
+            f'E   {reason}\n=== short test summary info ===\n'
+            f'{phase} scripts/tests/test_x.py::test_old - {reason}\n')
+
+
+def test_failure_ids_and_fail_closed():
+    unit = finish.command('mc2_tests')
+    assert 'tools/build_contract_harnesses.py' in unit and '--unit-only' in unit and '--run' not in unit
+    assert finish.failures('pytest', 1, 'FAILED scripts/tests/test_a.py::test_x - bad\n') == ['<runner>']
+    old = finish.failures('pytest', 1, pytest_failure())
+    assert finish.inherited(old, old, Path('a'), Path('b'))
+    for output in (pytest_failure('ValueError: old', 'ERROR'), pytest_failure('AssertionError: new')):
+        assert not finish.inherited(finish.failures('pytest', 1, output), old, Path('a'), Path('b'))
+    contract = '  alpha  1.04s  FAIL  <--- reason\n  --- alpha ---\n    error A\n'
+    old = finish.failures('contracts', 1, contract)
+    assert old != ['<runner>']
+    assert not finish.inherited(finish.failures('contracts', 1, contract + '    error B\n'), old, Path('a'), Path('b'))
+    assert finish.failures('contracts', 1, contract + 'lines elided') == ['<runner>']
+    assert finish.failures('contracts', 1, 'bash unavailable') == ['<runner>']
+    assert not finish.inherited(['<runner>'], ['<runner>'], Path('a'), Path('b'))
+    assert finish.inherited(['a/x.cpp: error C1000: broken'], ['b/x.cpp: error C1000: broken'], Path('a'), Path('b'))
+    assert not finish.inherited(['new failure'], ['old failure'], Path('a'), Path('b'))
+
+
+def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys):
+    sha = 'a' * 40
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path)
+    monkeypatch.setattr(lane_merge, 'git_out', lambda *a: sha)
+    monkeypatch.setattr(lane_merge.lane_merge_trust, 'delegate', lambda *a: None)
+    monkeypatch.setattr(lane_merge, 'pin_cpus', lambda *a: None)
+    assert lane_merge.main(['--batch', sha, '--dry-run', '--root', str(tmp_path)]) == 5
+    assert 'lane_finish_check' in capsys.readouterr().err
+    doc = dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
+               rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')])
+    for change in ({'tip': 'b' * 40}, {'verdict': 'FAIL'}, {'rows': []}, {'schema': 0}, {}):
+        finish.write_json(finish.receipt_path(sha), {**doc, **change})
+        assert lane_merge.missing_receipts(str(tmp_path), [sha]) == ([sha] if change else [])
+
+
+def test_baseline_reused_tree_but_never_cached(tmp_path, monkeypatch):
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
+    tree = tmp_path / 'build-finish-base'
+    (tree / '.git').mkdir(parents=True)
+    calls = []
+    def run(root, command, log):
+        calls.append(command)
+        return 1, pytest_failure(str(len(calls)))
+    monkeypatch.setattr(finish, 'run', run)
+    monkeypatch.setattr(finish.subprocess, 'run', lambda *a, **k: None)
+    state = {'dirty': False}
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k:
+                        (' M tracked.py' if state['dirty'] else '') if 'status' in c else 'b' * 40)
+    ids = ['scripts/tests/test_x.py::test_old']
+    first = finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids)
+    monkeypatch.setenv('EXTERNAL_FIXTURE', 'repaired')
+    second = finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids)
+    assert second[0] != first[0] and second[1] == first[1] == tree
+    assert len(calls) == 2 and ids[0] in calls[0] and 'scripts/tests' not in calls[0]
+    state['dirty'] = True
+    with pytest.raises(ValueError, match='tracked changes'):
+        finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids)
+    assert len(calls) == 2
+
+
+def test_baseline_repairs_partial_config_with_assigned_dependencies(tmp_path, monkeypatch):
+    import configure_ninja
+    tree = tmp_path / 'build-finish-base'
+    (tree / '.git').mkdir(parents=True)
+    partial = tree / 'build64-ninja/CMakeCache.txt'
+    partial.parent.mkdir()
+    partial.write_text('VCPKG_INSTALLED_DIR:PATH=\n')
+    warm = tmp_path / 'build64-ninja/CMakeCache.txt'
+    warm.parent.mkdir()
+    warm.write_text('VCPKG_INSTALLED_DIR:PATH=A:/pinned/installed\n')
+    monkeypatch.delenv('VCPKG_INSTALLED_DIR', raising=False)
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k: '' if 'status' in c else 'b' * 40)
+    monkeypatch.setattr(finish.subprocess, 'run', lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(configure_ninja, 'configure', lambda *a: calls.append(a))
+    monkeypatch.setattr(finish, 'run', lambda *a: (0, ''))
+    finish.baseline_check(tmp_path, 'b' * 40, 'EditRel', [])
+    assert calls == [(str(tree), 'build64-ninja')]
+    assert partial.read_text() == warm.read_text()
+    assert not (tmp_path / 'build-finish-base.lock').exists()
+
+
+@pytest.mark.parametrize('new', [False, True])
+def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new):
+    sha = 'a' * 40
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
+    monkeypatch.setenv('MC2_LANE_SCRATCH', str(tmp_path))
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k:
+                        '' if 'status' in c else sha)
+    seen = []
+    def run(root, command, log):
+        seen.append(command)
+        return (1, pytest_failure()) if 'pytest' in command else (0, '')
+    monkeypatch.setattr(finish, 'run', run)
+    monkeypatch.setattr(finish, 'baseline_check', lambda *a:
+                        ([] if new else finish.failures('pytest', 1, pytest_failure()), tmp_path, 'base.json'))
+    assert finish.check(tmp_path) == int(new)
+    doc = json.loads(finish.receipt_path(sha).read_text())
+    assert len(seen) == 7 and finish.valid_receipt(doc, sha) == (not new)
+    assert doc['rows'][-2]['status'] == ('NEW' if new else 'INHERITED')
+
+
+@pytest.mark.parametrize('mode', ['ordinary', 'warm'])
+def test_orphan_ninja_tree_reconfigured(tmp_path, monkeypatch, mode):
+    tree = tmp_path / 'tree'
+    tree.mkdir()
+    (tree / 'build.ninja').touch()
+    calls = []
+    def configure(root, name):
+        calls.append((root, name))
+        (tree / 'CMakeCache.txt').touch()
+    monkeypatch.setattr(ninja_build, 'configure', configure)
+    monkeypatch.setattr(ninja_build, 'warm_should_yield', lambda: False)
+    monkeypatch.setattr(ninja_build.subprocess, 'Popen', lambda *a, **k: SimpleNamespace(pid=123))
+    if mode == 'warm':
+        ninja_build._warm_locked(str(tmp_path), [], 'tree', None)
+    else:
+        ninja_build.ensure_tree(str(tmp_path), 'tree')
+    ninja_build.ensure_tree(str(tmp_path), 'tree')
+    assert calls == [(str(tmp_path), 'tree')]
+
+
+def test_orphan_importer_reconfigured(tmp_path, monkeypatch):
+    import configure_ninja as cn
+    import bootstrap_worktree_build as bootstrap
+    tree = tmp_path / 'build-cc-tgdump'
+    tree.mkdir()
+    (tree / 'build.ninja').touch()
+    (tree / 'tg_import_dump.exe').touch()
+    calls = []
+    monkeypatch.setattr(bootstrap, 'find_cmake', lambda: 'cmake')
+    monkeypatch.setattr(cn, 'cache_cmake_args', lambda *a: ([], None))
+    monkeypatch.setattr(cn, 'under_vcvars', lambda command, env: calls.append(command) or 0)
+    kit_payload.build_importer(tmp_path)
+    assert len(calls) == 2 and '-S' in calls[0] and '--build' in calls[1]
+
+
+@pytest.mark.parametrize('name', ['owner-test-secret', 'mod-install', 'candidate'])
+def test_preflight_manifest_drift_is_read_only(tmp_path, monkeypatch, name):
+    import deploy_payload
+    target, seed = tmp_path / name, tmp_path / 'seed'
+    calls = []
+    monkeypatch.setattr(gate, 'run_child', lambda *a, **k: calls.append(a))
+    def report(*a, **kw):
+        assert kw == {'full': True}
+        return dict(has_manifest=True, version_ok=True, missing=[], stale=['mc2.exe'])
+    monkeypatch.setattr(deploy_payload, 'staleness_report', report)
+    with pytest.raises(ValueError, match='deploy explicitly'):
+        gate.verify_seed_bytes(target, target, seed, 'head')
+    assert calls == []
+    monkeypatch.setattr(deploy_payload, 'staleness_report', lambda *a, **k:
+                        dict(has_manifest=True, version_ok=True, missing=[], stale=['mc2.exe']))
+    with pytest.raises(ValueError, match='published seed bytes'):
+        gate.verify_seed_bytes(seed, target, seed, 'head')
+    assert calls == []
+
+
+@pytest.mark.parametrize('name', ['contracts', 'harnesses', 'tier1'])
+def test_gate_reuses_pass_without_resume_and_rejects_changed_inputs(tmp_path, monkeypatch, name):
+    monkeypatch.setattr(gate, 'runtime_input_tree', lambda *a: 'runtime')
+    exe, evidence = tmp_path / 'mc2.exe', tmp_path / 'run.log'
+    exe.write_bytes(b'exe')
+    evidence.write_text('proof')
+    command = ['fake', '--out', str(tmp_path / 'out')]
+    monkeypatch.setattr(gate, 'row_evidence', lambda *a: {str(evidence): gate.sha256_path(evidence)})
+    signature = ['same']
+    monkeypatch.setattr(gate.GateState, 'signature', lambda *a: signature[0])
+    path = tmp_path / 'gate-state.json'
+    with gate.GateState(path, 'head', exe, tmp_path, [(name, command, {})]) as state:
+        state.record(name, command, {}, 'PASS', 0)
+    with gate.GateState(path, 'head', exe, tmp_path, [(name, command, {})]) as state:
+        assert state.reusable(name, command, {})
+        signature[0] = 'changed-runtime-input'
+        assert not state.reusable(name, command, {})

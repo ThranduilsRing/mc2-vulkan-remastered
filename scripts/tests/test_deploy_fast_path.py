@@ -24,6 +24,40 @@ sys.path.insert(0, str(ROOT))
 from scripts import deploy_payload as dp  # noqa: E402
 
 
+@pytest.mark.parametrize('failure', [RuntimeError, KeyboardInterrupt])
+def test_pack_scratch_unique_and_cleaned_on_failure(tmp_path, monkeypatch, failure):
+    monkeypatch.setenv('MC2_LANE_SCRATCH', str(tmp_path))
+    scratch = []
+    def build(target, out, *args):
+        scratch.append(out)
+        (out / 'partial').write_text('unfinished pack')
+        raise failure('interrupted')
+    monkeypatch.setattr(dp, 'pack_tools', lambda *a: (types.SimpleNamespace(gate=lambda *a: 1, build=build), None))
+    monkeypatch.setattr(dp, 'kit_payload_jobs', lambda: 3)
+    for _ in range(2):
+        if failure is KeyboardInterrupt:
+            with pytest.raises(KeyboardInterrupt):
+                dp.pack_target(tmp_path, tmp_path / 'install', {})
+        else:
+            assert dp.pack_target(tmp_path, tmp_path / 'install', {}).startswith('FAIL RuntimeError')
+    assert scratch[0] != scratch[1] and all(not p.exists() for p in scratch)
+
+
+def test_pack_startup_sweeps_dead_pids_and_reports_cleanup_failure(tmp_path, monkeypatch, capsys):
+    from smoke_lib import paths
+    import proc
+    monkeypatch.setenv('MC2_LANE_SCRATCH', str(tmp_path))
+    monkeypatch.setattr(paths, 'SCRATCH_ROOT', str(tmp_path))
+    monkeypatch.setattr(proc, 'pid_alive', lambda pid: pid == 11)
+    for name in ('deploy-packs-10', 'deploy-packs-10-unique', 'deploy-packs-11-live', 'deploy-packs-invalid'):
+        (tmp_path / name).mkdir()
+    dp.sweep_deploy_packs()
+    assert {p.name for p in tmp_path.iterdir()} == {'deploy-packs-11-live', 'deploy-packs-invalid'}
+    monkeypatch.setattr(dp.shutil, 'rmtree', lambda *a: (_ for _ in ()).throw(PermissionError('locked')))
+    dp.cleanup_deploy_packs(tmp_path / 'deploy-packs-11-live')
+    assert 'WARN deploy pack cleanup failed' in capsys.readouterr().out
+
+
 def test_input_hashes_cover_kit_and_example_mod_but_ignore_game_cpp(tmp_path):
     import subprocess
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True,

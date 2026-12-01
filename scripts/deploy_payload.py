@@ -3460,6 +3460,7 @@ def main():
                             build64_root=args.build64_root, no_example_mods=args.no_example_mods)
         return
 
+    sweep_deploy_packs()
     if os.path.isfile(os.path.join(build_dir, ".ninja_deps")):   # objects whose deps name another checkout ship stale code
         import deps_guard
         try:
@@ -4017,6 +4018,28 @@ def pack_input_hash(src_root, target, pa, manifest):
                                      inputs], sort_keys=True).encode()).hexdigest()
 
 
+def cleanup_deploy_packs(scratch):
+    """Keep failures visible and leave interrupted cleanup for the next startup."""
+    try:
+        shutil.rmtree(scratch)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log(f'WARN deploy pack cleanup failed: {scratch}: {exc}')
+
+
+def sweep_deploy_packs():
+    from proc import pid_alive
+    from smoke_lib.paths import SCRATCH_ROOT
+    roots = {Path(SCRATCH_ROOT), Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)}
+    for root in roots:
+        for scratch in root.glob('deploy-packs-*'):
+            match = re.fullmatch(r'deploy-packs-(\d+)(?:-[\w-]+)?', scratch.name)
+            if (match and scratch.is_dir() and not scratch.is_symlink() and not scratch.is_junction()
+                    and not pid_alive(int(match[1]))):
+                cleanup_deploy_packs(scratch)
+
+
 def pack_target(src_root, target, hashes):
     """Default pack step: everything the engine loads from loose data/ (and each mod's data/) goes into paks/loose.mc2pak and
     mods/<id>/mod.mc2pak as lossless KTX2 (RGBA8, Zstd, full mips; identical members stored once through mc2pak.aliases); the loose
@@ -4042,7 +4065,11 @@ def pack_target(src_root, target, hashes):
             return "OK unchanged packed inputs (repack skipped)"
     except (OSError, ValueError, KeyError):
         pass
-    scratch = Path(os.environ.get("MC2_LANE_SCRATCH") or tempfile.gettempdir()) / f"deploy-packs-{os.getpid()}"
+    from smoke_lib.paths import SCRATCH_ROOT
+    root = Path(os.environ.get('MC2_LANE_SCRATCH') or SCRATCH_ROOT)
+    root.mkdir(parents=True, exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix=f'deploy-packs-{os.getpid()}-', dir=root))
+    atexit.register(cleanup_deploy_packs, scratch)
     try:
         if pa.gate(target) == 0:
             return "OK already packed"
@@ -4068,7 +4095,7 @@ def pack_target(src_root, target, hashes):
     except Exception as exc:  # the loose install still works; the release gate (--packed-gate) names what is unpacked
         return f"FAIL {type(exc).__name__}: {exc}"
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        cleanup_deploy_packs(scratch)
 
 
 def kit_payload_jobs():

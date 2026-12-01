@@ -457,7 +457,7 @@ def payload(src_root, manifest_path=MANIFEST, kit_rel=KIT_REL, receipts=None):
                       for r in manifest["files"]]
 
 
-def build_importer(src_root):
+def build_importer(src_root, jobs=None):
     """Ninja checks the real source/header closure even when an old exe exists."""
     from provision_deps import provision
     provision()
@@ -466,9 +466,9 @@ def build_importer(src_root):
     root = Path(src_root).resolve()
     tree = root / "build-cc-tgdump"
     cmake = find_cmake()
-    jobs = str(jobs_limit())
+    jobs = str(jobs_limit() if jobs is None else jobs)
     commands = []
-    if not (tree / "build.ninja").is_file():
+    if not all((tree / name).is_file() for name in ("build.ninja", "CMakeCache.txt")):
         # MC2_COMPILE_CACHE=0 is configure_ninja's opt-out (a host without the shared sccache: the laptop gate)
         flags, env = cn.cache_cmake_args(str(root)) if os.environ.get("MC2_COMPILE_CACHE") != "0" else ([], None)
         commands.append(([cmake, "-S", str(root / "tools/tg_import_dump"), "-B", str(tree),

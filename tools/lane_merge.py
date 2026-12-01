@@ -1265,18 +1265,26 @@ def write_receipt(root: str, tip: str, with_link, verdict: str, sim_rows: dict |
 
 
 def missing_receipts(root: str, refs: list[str]) -> list[str]:
+    import lane_finish_check as finish
     out = []
     for ref in refs:
         sha = git_out(root, "rev-parse", ref + "^{commit}")
         try:
-            with open(receipt_path(sha), encoding="utf-8") as f:
+            with finish.receipt_path(sha).open(encoding="utf-8") as f:
                 receipt = json.load(f)
-            ok = receipt.get("verdict") == "PASS"
+            ok = finish.valid_receipt(receipt, sha)
         except (OSError, ValueError):
             ok = False
         if not ok:
             out.append(sha)
     return out
+
+
+def require_finish_receipts(root, refs):
+    missing = missing_receipts(root, refs)
+    if missing:
+        raise Stop(5, 'BATCH REFUSED: missing, failed or stale lane_finish_check receipt for '
+                   + ', '.join(missing) + '; run py -3 scripts/lane_finish_check.py at each final tip')
 
 
 def precheck(root: str, tip: str, with_link: bool | None = None, sim_rows: bool = True, sim_install: str | None = None,
@@ -1810,6 +1818,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.batch:
                 ap.error("--stage needs --batch TIP ...")
             if not args.dry_run:
+                require_finish_receipts(args.root, args.batch)
                 stage(args.root, args.stage, args.batch)
     except Stop as e:
         print(f"lane_merge: {e}", file=sys.stderr)
@@ -1851,6 +1860,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise Stop(5, "resolution paths must be predicted conflicts at this HEAD")
             return resolutions
 
+        if batch:
+            require_finish_receipts(root, refs)
         if args.dry_run:
             if args.conflict_dir and not batch:
                 ap.error("--conflict-dir needs --batch")
@@ -1865,9 +1876,6 @@ def main(argv: list[str] | None = None) -> int:
         refuse_direct_nifty(root, args.hotfix)
         if args.conflict_dir:
             ap.error("--conflict-dir only works with --dry-run")
-        if batch:
-            missing = missing_receipts(root, refs)
-            print(f"precheck receipts: {len(refs) - len(missing)}/{len(refs)}")
         if batch and plan_batch(root, args, refs, resolutions_for):
             raise Stop(5, "BATCH REFUSED: a tip would abort on the blocking conflict(s) above; nothing was merged")
         merged = []        # (merge sha, follow-up sha, files) per merged tip

@@ -13,6 +13,7 @@ from tools import lane_merge as lm  # noqa: E402
 from tools import gate_hosts  # noqa: E402
 import console_child  # noqa: E402
 import ninja_build  # noqa: E402
+import lane_finish_check as finish
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +79,8 @@ def _throwaway_repo(tmp_path):
     import subprocess
 
     def git(*a):
-        subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+        result = subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+        return result.stdout.decode().strip()
     git("init", "-q", "-b", "main")
     git("config", "user.name", "fixture")
     git("config", "user.email", "fixture@example.invalid")
@@ -89,6 +91,9 @@ def _throwaway_repo(tmp_path):
     git("checkout", "-q", "-b", "lane")
     (tmp_path / "b.txt").write_text("b")
     git("add", "."); git("commit", "-q", "-m", "lane work")
+    sha = git('rev-parse', 'HEAD')
+    finish.write_json(finish.receipt_path(sha), dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
+                      rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')]))
     git("checkout", "-q", "main")
     (tmp_path / "tools").mkdir()
     return tmp_path
@@ -207,6 +212,7 @@ def test_tooling_only_regex_covers_build_inputs():
     ([], ["-n"], 0, 1), ([False], [], 7, 1),
 ])
 def test_build_compacts_new_growth_without_compiling_twice(monkeypatch, tmp_path, guards, flags, returncode, count):
+    monkeypatch.setenv('MC2_BUILD_TOKENS', '0')  # compiler is mocked; never reserve host build jobs
     monkeypatch.delenv("MC2_NINJA_TREE", raising=False)
     tree_lock = ninja_build.TreeLock
     monkeypatch.setattr(ninja_build, "TreeLock", lambda root, tree: tree_lock(str(tmp_path), "tree"))
