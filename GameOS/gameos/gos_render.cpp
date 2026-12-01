@@ -6,7 +6,7 @@
 #include "mc2fmt.h"
 
 #ifdef PLATFORM_WINDOWS
-#include <windows.h>
+#include "Platform/win32/NativeWindow.hpp"
 #include <SDL3/SDL_properties.h>
 #endif
 #include <stdio.h>
@@ -70,11 +70,11 @@ static bool ourWindowHoldsClip(SDL_Window* window)
     SDL_PropertiesID wm_info = 0;
     
     if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true ||
-        false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
+        false || !mc2::platform::NativeWindow(window)) {
         return false;
     }
     RECT clip, win, overlap;
-    if (!GetClipCursor(&clip) || !GetWindowRect(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &win)) {
+    if (!GetClipCursor(&clip) || !GetWindowRect(mc2::platform::NativeWindow(window), &win)) {
         return false;
     }
     const long desktopW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
@@ -143,7 +143,7 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
         return;
     }
 
-    if (false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
+    if (false || !mc2::platform::NativeWindow(window)) {
         return;
     }
 
@@ -152,15 +152,15 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
     }
 
     RECT client_rect;
-    if (!GetClientRect(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &client_rect)) {
+    if (!GetClientRect(mc2::platform::NativeWindow(window), &client_rect)) {
         MC2_LOG(Core, Error, "GetClientRect failed: {:d}", mc2::fmt::as_u32(GetLastError()));
         return;
     }
 
     POINT top_left = { client_rect.left, client_rect.top };
     POINT bottom_right = { client_rect.right, client_rect.bottom };
-    if (!ClientToScreen(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &top_left) ||
-        !ClientToScreen(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &bottom_right)) {
+    if (!ClientToScreen(mc2::platform::NativeWindow(window), &top_left) ||
+        !ClientToScreen(mc2::platform::NativeWindow(window), &bottom_right)) {
         MC2_LOG(Core, Error, "ClientToScreen failed: {:d}", mc2::fmt::as_u32(GetLastError()));
         return;
     }
@@ -304,7 +304,7 @@ void note_real_pump() {
     if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
         SDL_PropertiesID wm = 0;
         
-        if (((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) s_watchHwnd.store(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), std::memory_order_relaxed);
+        if (((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) s_watchHwnd.store(mc2::platform::NativeWindow(g_sdl_window), std::memory_order_relaxed);
     }
 #endif
     const Uint64 now = SDL_GetTicks();
@@ -369,7 +369,7 @@ void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool 
 static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
 {
 #ifdef PLATFORM_WINDOWS
-    const HWND hwnd = s_watchHwnd.load(std::memory_order_relaxed);
+    const auto hwnd = s_watchHwnd.load(std::memory_order_relaxed);
     const uint64_t pf = mc2::platform::QueryProcessMemory().pageFaults;
     const Uint64 now = SDL_GetTicks();
     const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
@@ -543,10 +543,10 @@ static void apply_unattended_window_styles(SDL_Window* window)
     
     if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true)
         return;
-    if (false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)))
+    if (false || !mc2::platform::NativeWindow(window))
         return;
 
-    HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    auto hwnd = mc2::platform::NativeWindow(window);
     LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
     SetWindowLongPtr(hwnd, GWL_EXSTYLE,
                      ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
@@ -574,7 +574,7 @@ void window_checkpoint(std::string_view why, bool restore)
     SDL_PropertiesID wm = 0;
     
     if (!((wm = SDL_GetWindowProperties(g_sdl_window)) != 0)) return;
-    const HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    const auto hwnd = mc2::platform::NativeWindow(g_sdl_window);
     MONITORINFO monitor{};
     monitor.cbSize = sizeof(monitor);
     if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
@@ -962,7 +962,7 @@ bool gos_WindowInBackground()
     
     if (dwmGet && ((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) {
         DWORD value = 0;
-        cloaked = SUCCEEDED(dwmGet(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), 14, &value, sizeof value)) && value != 0;
+        cloaked = SUCCEEDED(dwmGet(mc2::platform::NativeWindow(g_sdl_window), 14, &value, sizeof value)) && value != 0;
     }
 #endif
     return gos_BackgroundSkipsPresent(gos_WindowUserVisible(g_sdl_window), cloaked);

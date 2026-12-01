@@ -14,7 +14,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "Platform/win32/NativeWindow.hpp"
 #include <SDL3/SDL.h>
 #include "gos_render.h"
 #endif
@@ -150,11 +150,11 @@ void frame() {
     } else if (step.op == "command" || step.op == "resize") {
 #ifdef PLATFORM_WINDOWS
         auto* window = graphics::getSDLWindow();
-        HWND hwnd = window ? static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) : nullptr;
+        auto hwnd = mc2::platform::NativeWindow(window);
         bool ok = hwnd != nullptr;
         if (ok) {
-            HWND root = ::GetAncestor(hwnd, GA_ROOT);
-            HWND commandWindow = ::GetParent(hwnd);
+            auto root = ::GetAncestor(hwnd, GA_ROOT);
+            auto commandWindow = ::GetParent(hwnd);
             if (!commandWindow) commandWindow = root;
             ok = step.op == "command" ? !!::PostMessage(commandWindow, WM_COMMAND, step.frames, 0)
                 : !!::SetWindowPos(root, nullptr, 0, 0, static_cast<int>(step.dx), static_cast<int>(step.dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
