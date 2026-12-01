@@ -1,6 +1,7 @@
 """Second-compiler stage coverage and legacy MSVC command contracts, without temp dirs."""
 from pathlib import Path
 import json
+import re
 import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -437,9 +438,11 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
     shown = shown.replace("e:/mc2-installs/_precheck/tree", cn._norm_root(cn.INSTALL_ROOT) + "/_precheck/tree")
     # The captured server predates the nightly root (the fixed list grew); keep the rest of the capture as taken.
     shown = shown.replace("a:/games/mc2-main/,", "a:/games/mc2-main/, a:/games/mc2-nightly/,", 1)
+    shown = re.sub(r"a:/games/mc2-slot(\d{2})/, ",
+                   lambda m: m[0] if int(m[1]) <= cn.SLOT_COUNT else "", shown)
     assert cn.server_base_dirs(shown.lower()) == {cn._norm_root(r) for r in cn.SCCACHE_FIXED_ROOTS}
     if mismatch == "roots":
-        shown = shown.replace("a:/games/mc2-slot12/", "a:/games/old-slot/")
+        shown = shown.replace(f"a:/games/mc2-slot{cn.SLOT_COUNT:02d}/", "a:/games/old-slot/")
     elif mismatch == "cache":
         shown = shown.replace("G:/mc2-build/compile-cache", "G:/old-cache")
     calls = []
