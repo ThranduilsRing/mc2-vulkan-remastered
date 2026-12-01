@@ -4159,6 +4159,18 @@
    "count": 1
   },
   {
+   "tag": "FRAME_PHASE",
+   "ver": 1,
+   "stream": "buffer",
+   "keys": [
+    "seq",
+    "ms",
+    "frame",
+    "phase"
+   ],
+   "count": 1
+  },
+  {
    "tag": "FRAME_PLAN",
    "ver": -1,
    "stream": "stderr",
@@ -6107,15 +6119,6 @@
     "uvMode"
    ],
    "count": 1
-  },
-  {
-   "tag": "MAIN_STALL",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
-    "frame"
-   ],
-   "count": 2
   },
   {
    "tag": "MATERIAL_GPU",
