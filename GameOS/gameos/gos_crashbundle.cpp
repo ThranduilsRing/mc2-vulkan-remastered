@@ -102,6 +102,7 @@ static struct {
     int unattended;
     int initialized;
     char exe_dir[MAX_PATH];
+    char exe_path[MAX_PATH];
 } g_cfg = {0};
 
 // Folder path for the current crash bundle. Populated inside the filter.
@@ -877,9 +878,8 @@ static LONG WINAPI crashbundle_heap_corruption_handler(EXCEPTION_POINTERS* ep)
 // Keep the exact image and PDB: a later incremental link invalidates the dump's unwind data and symbol age.
 static void archive_hang_symbols()
 {
-    char source[MAX_PATH];
-    if (!GetModuleFileNameA(nullptr, source, _countof(source))) return;
-    std::filesystem::path image(source), folder(g_crash_folderA);
+    if (!g_cfg.exe_path[0]) return;
+    std::filesystem::path image(g_cfg.exe_path), folder(g_crash_folderA);
     std::string status;
     for (int i = 0; i < 2; ++i) {
         std::error_code error;
@@ -1004,8 +1004,9 @@ extern "C" void crashbundle_init(void)
     if (g_cfg.unattended)
         g_cfg.crash_fast_exit = 1;
 
-    char exe_path[MAX_PATH];
+    auto& exe_path = g_cfg.exe_path;
     DWORD got = GetModuleFileNameA(nullptr, exe_path, MAX_PATH);
+    if (got >= MAX_PATH) exe_path[0] = '\0';
     // No exception may leave this extern "C" function, and a path near MAX_PATH must not reach the CRT invalid-parameter handler.
     g_cfg.exe_dir[0] = '.'; g_cfg.exe_dir[1] = '\0';
     try {
