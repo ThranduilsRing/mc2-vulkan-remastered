@@ -1,6 +1,6 @@
 #include "doctest.h"
 #ifdef _WIN32
-#include "../../GameOS/gameos/crash_content_writer.h"
+#include "../../Platform/win32/CrashContentWriter.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>

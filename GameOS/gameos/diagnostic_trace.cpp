@@ -1,3 +1,4 @@
+#include "Platform/Thread.hpp"
 
 #include "mc2_czstring.h"
 #include "diagnostic_trace.h"
@@ -5,7 +6,6 @@
 #include "Gates/gate_cold.h"   // str<>()
 
 #define WIN32_LEAN_AND_MEAN
-#include "platform_windows.h"  // GetCurrentThreadId
 
 #include <atomic>
 #include <chrono>
@@ -351,7 +351,7 @@ bool writeEvent(mc2::czstring tag, int version, uint64_t frame, mc2::czstring da
     const auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - s.startTime).count();
 
-    const DWORD tid = GetCurrentThreadId();
+    const auto tid = mc2::platform::CurrentThreadId();
 
     // Format JSON line (no heap allocation in hot path -- use stack buffer)
     // Format: {"tag":"...","v":N,"session_id":"...","pid":N,"tid":N,"frame":N,"ts_ms":N,"written_epoch":N,"data":{...}}

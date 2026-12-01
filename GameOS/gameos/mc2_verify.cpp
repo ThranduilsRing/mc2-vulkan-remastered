@@ -1,3 +1,4 @@
+#include <atomic>
 // mc2_verify.cpp — MC2-VERIFY-LIVE-1 implementation.
 // See GameOS/include/mc2_verify.h for the contract and docs/verify-primitive.md
 // for the adoption protocol.
@@ -15,9 +16,6 @@
 
 // NOTE: this project defines LINUX_BUILD even in the Windows SDL build, so OS
 // facilities are gated on _WIN32 (platform truth), not LINUX_BUILD (port flavor).
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 #include "gos_crashbundle.h" // crashbundle_append (extern "C", ring buffer)
 #include "mc2_debug_out.h"
@@ -61,18 +59,9 @@ Mode mode()
     return m;
 }
 
-// Fire counters. volatile long + Interlocked on Windows; plain elsewhere.
-volatile long g_firesTotal   = 0;
-volatile long g_firesMission = 0;
-
-long bump(volatile long* p)
-{
-#ifdef _WIN32
-    return InterlockedIncrement(p);
-#else
-    return ++(*p);
-#endif
-}
+// Sequentially consistent counters preserve the native interlocked ordering.
+std::atomic<long> g_firesTotal{0}, g_firesMission{0};
+long bump(std::atomic<long>* p) { return ++(*p); }
 
 const char* basename_of(mc2::czstring file)
 {
@@ -140,12 +129,7 @@ bool Fail(const char* file, int line, const char* cond, const char* fmt, ...)
         // exception (editor SafeRunGameOSLogic SEH), terminate anyway —
         // fatal mode must never resume into the code the check guards.
         InternalFunctionStop("%s", lineBuf);
-#ifdef _WIN32
-        RaiseException(0xE0564631 /* 'VF1' */, EXCEPTION_NONCONTINUABLE, 0, nullptr);
-        TerminateProcess(GetCurrentProcess(), 0xE0564631);
-#else
-        std::abort();
-#endif
+        mc2::platform::RaiseFatalVerification();
     }
     return false;
 }
@@ -156,16 +140,8 @@ void MissionSummary(mc2::czstring label)
     if (m == MODE_OFF)
         return; // silent: off mode emits nothing
 
-    long missionFires;
-    long totalFires;
-#ifdef _WIN32
-    missionFires = InterlockedExchange(&g_firesMission, 0);
-    totalFires = g_firesTotal;
-#else
-    missionFires = g_firesMission;
-    g_firesMission = 0;
-    totalFires = g_firesTotal;
-#endif
+    const long missionFires = g_firesMission.exchange(0);
+    const long totalFires = g_firesTotal.load();
 
     char lineBuf[512];
     mc2::fmt::to_buf(lineBuf, "[VERIFY] mission-end fires={:d} total={:d} mode={} label={}", mc2::fmt::as_i32(missionFires), mc2::fmt::as_i32(totalFires), mc2::fmt::safe((m == MODE_FATAL) ? "fatal" : "log"), mc2::fmt::safe(label ? label : "(null)"));

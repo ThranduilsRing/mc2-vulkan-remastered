@@ -107,7 +107,7 @@ POLICY_FILES = {
     "GameOS/gameos/gameos_input.cpp":
         "gos_SetMousePosition() warps the OS pointer (the tutorial guiFrozen "
         "path recenters it every frame), and this TU defines the policy itself.",
-    "GameOS/gameos/gos_crashbundle.cpp":
+    "Platform/win32/Crash.cpp":
         "the crash dialog is HWND_TOPMOST + modal; on an unattended run that is "
         "a focus-stealing box in the middle of the user's work.",
 }
@@ -125,7 +125,7 @@ GUARDED_SITES = (
     ("GameOS/gameos/gameos_input.cpp", "gos_SetMousePosition",
      "gos_CursorCaptureForbidden",
      ("SDL_WarpMouseInWindow",)),
-    ("GameOS/gameos/gos_crashbundle.cpp", "show_crash_dialog",
+    ("Platform/win32/Crash.cpp", "show_crash_dialog",
      "g_cfg.unattended",
      ("DialogBoxIndirectParamW",)),
 )

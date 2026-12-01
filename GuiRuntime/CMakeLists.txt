@@ -24,7 +24,7 @@ target_include_directories(gui_runtime PRIVATE
     ${CMAKE_SOURCE_DIR}/RenderCore
 )
 
-target_link_libraries(gui_runtime PUBLIC imgui renderworld)
+target_link_libraries(gui_runtime PUBLIC imgui renderworld mc2_platform_system)
 
 # Typed gate registry (Gates/): any source in this library may call gate::get<>(); a library that does
 # not link it breaks every standalone tool that links this one (makefst, pak, aseconv, ...).

@@ -14,11 +14,7 @@
 #include <string_view>
 #include "Gates/gate.h"
 #include "mc2fmt.h"
-#if defined(_WIN32)
-#  define WIN32_LEAN_AND_MEAN
-#  include <windows.h>
-#  include <psapi.h>
-#endif
+#include "Platform/Memory.hpp"
 
 namespace {
     std::atomic<long long> g_effectCreates{0};
@@ -58,17 +54,9 @@ namespace gosFX {
         ++g_diagFrameCount;
         if ((g_diagFrameCount % 500) != 0) return;
 
-        long long workingSet = 0;
-        long long pagefile   = 0;
-#if defined(_WIN32)
-        PROCESS_MEMORY_COUNTERS pmc;
-        ZeroMemory(&pmc, sizeof(pmc));
-        pmc.cb = sizeof(pmc);
-        if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
-            workingSet = static_cast<long long>(pmc.WorkingSetSize);
-            pagefile   = static_cast<long long>(pmc.PagefileUsage);
-        }
-#endif
+        const auto memory = mc2::platform::QueryProcessMemory();
+        const auto workingSet = static_cast<long long>(memory.workingSet);
+        const auto pagefile = static_cast<long long>(memory.pagefile);
         g_diagHeapPeakBytes = (std::max)(g_diagHeapPeakBytes, workingSet);
 
         long long creates  = g_effectCreates.load();

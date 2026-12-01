@@ -24,7 +24,7 @@ FUNCS = {"printf", "fprintf"}
 BINARY_READ_TAGS = ("[BUILD_FINGERPRINT v1]",)
 PATH_AWARE = True      # rewrite(text, path): EXCLUDED_FILES need the path
 #: Crash handlers, assert/STOP paths and allocator internals must not allocate or recurse into themselves while printing.
-EXCLUDED_FILES = ("*crashbundle*", "*gameos_debugging*", "*/err.cpp", "*/err.h", "*heap*", "*errorhandler*", "*/memorymanager*", "*seh*")
+EXCLUDED_FILES = ("Platform/win32/Crash*", "Platform/posix/Crash*", "*crashbundle*", "*gameos_debugging*", "*/err.cpp", "*/err.h", "*heap*", "*errorhandler*", "*/memorymanager*", "*seh*")
 _BRACKET_TAG = re.compile(r"\[([A-Z][A-Z0-9_]*)(?: v\d+)?\]")      # the same shape the log_tag_census recognises, anywhere in the literal
 BASELINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests", "unit", "log_tag_baseline.json")
 _consumed = None

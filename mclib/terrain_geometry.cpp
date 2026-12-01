@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 // Terrain: Terrain::geometry with its GeoScope timing and ground-pick parity probe.
 // Declared in the class headers; shared names in terrain_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
@@ -386,8 +387,8 @@ void Terrain::geometry (void)
 		if (s_s6CostOn)
 		{
 			if (s_s6QpcFreq == 0)
-				QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER*>(&s_s6QpcFreq));
-			QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&s_s6QpcStart));
+				s_s6QpcFreq = mc2::platform::CounterFrequency();
+			s_s6QpcStart = mc2::platform::Counter();
 		}
 		// QUADSETUP-ARMED-SKIP-WALK-1: when the GPU terrain path fully owns the
 		// frame, the per-quad setupTextures() call is dead work — its consumers
@@ -519,7 +520,7 @@ void Terrain::geometry (void)
 		if (s_s6CostOn)
 		{
 			uint64_t s6End = 0;
-			QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&s6End));
+			s6End = mc2::platform::Counter();
 			double s6Ms = static_cast<double>((s6End - s_s6QpcStart)) * 1000.0 / static_cast<double>(s_s6QpcFreq);
 			static uint32_t s_s6Frames = 0;
 			static double   s_s6Sum = 0.0;

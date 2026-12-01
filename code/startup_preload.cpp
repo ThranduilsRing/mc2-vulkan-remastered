@@ -22,6 +22,7 @@
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
+#include "Platform/Thread.hpp"
 #endif
 
 extern FastFile** fastFiles;
@@ -59,7 +60,7 @@ void collectModFile(KeyPtr key, void* user)
 #ifdef _WIN32
 void runPlan(std::vector<Entry> plan)
 {
-	SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);
+	mc2::platform::BackgroundThread();
 	constexpr size_t kChunk = 1u << 20;
 	std::vector<char> buf(kChunk);
 	unsigned long long bytes = 0, modBytes = 0;
