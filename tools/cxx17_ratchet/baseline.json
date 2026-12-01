@@ -202,8 +202,8 @@
    "LG14": 36,
    "LG15": 0,
    "LG16": 9,
-   "LG17": 60,
-   "LG18": 16,
+   "LG17": 59,
+   "LG18": 14,
    "LG19": 0,
    "LG20": 8
   },
@@ -1601,6 +1601,8 @@
   },
   "code/frame_jobs.h": {},
   "code/fx_fixture_aim.h": {},
+  "code/game_editor.cpp": {},
+  "code/game_editor.h": {},
   "code/game_rules.h": {},
   "code/gamecam.cpp": {
    "LG11": 2,
@@ -3293,8 +3295,7 @@
   "mclib/soundsys.cpp": {
    "LG05": 5,
    "LG11": 1,
-   "LG17": 2,
-   "LG18": 2
+   "LG17": 1
   },
   "mclib/soundsys.h": {
    "LG17": 1
@@ -3535,7 +3536,7 @@
    "LG20": 1
   }
  },
- "head": "a6a43332b",
+ "head": "417d6245f",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
