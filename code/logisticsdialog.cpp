@@ -1394,11 +1394,11 @@ void LogisticsSaveDialog::render()
     if ((bCampaign || bLoad) && ImGui::GetCurrentContext() && enterAnim.isDone() && !exitAnim.isAnimating()) {
         float x, y, w, h;
         if (getDefsElementScreenRect("game.mcl_sm.button.delete_button", x, y, w, h)) {
-            ImGui::SetNextWindowPos(ImVec2(x, y - h));
-            ImGui::SetNextWindowSize(ImVec2(w, h));
+            ImGui::SetNextWindowPos(ImVec2(x, y - 3 * h));
+            ImGui::SetNextWindowSize(ImVec2(w, 2.8f * h));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
             ImGui::Begin("##campaign_author", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs);
-            ImGui::SetWindowFontScale(h / 48.0f);
+            ImGui::SetWindowFontScale(h / 64.0f);
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.52f, 0, 1));
             ImGui::TextWrapped("Author: %s", campaignAuthor.c_str());
             ImGui::PopStyleColor();

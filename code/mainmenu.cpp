@@ -792,6 +792,7 @@ void MainMenu::update()
 		beginCampaignRules("campaign");
 	if ( bRulesDlg )
 	{
+		background.update();
 		GameRulesDialog* dlg = GameRulesDialog::instance();
 		dlg->update();
 		if ( dlg->isDone() )
@@ -1107,7 +1108,7 @@ bool MainMenu::occludesLogisticsScreens() const
 	// is the correct gate: MissionBegin sets it true for the entire splash
 	// and false for the in-logistics ESC menu, where the screen behind the
 	// semi-transparent dim is supposed to show.
-	return bDrawBackground;
+	return bDrawBackground || bRulesDlg;
 }
 
 void MainMenu::render()
@@ -1137,7 +1138,7 @@ void MainMenu::render()
 	}
 
 	
-	if ( bDrawBackground && rendersDefsPageOverlay() )
+	if ( (bDrawBackground || bRulesDlg) && rendersDefsPageOverlay() )
 	{
 		float dw = 0.f, dh = 0.f;
 		if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.f )
@@ -1189,7 +1190,7 @@ void MainMenu::render()
 		GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 		drawRect( rect, color );
 
-		if ( bDrawBackground )
+		if ( bDrawBackground || bRulesDlg )
 		{
 			background.render();
 			if (!bRulesDlg) intro.render();
