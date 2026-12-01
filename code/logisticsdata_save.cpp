@@ -247,7 +247,7 @@ long	LogisticsData::save( FitIniFile& file )
 			(*mIter)->save( file, mechCount++ );
 		}
 
-	if (!mc2::career::archive(file, career, false)) return -1;
+	if (!mc2::career::archive(file, career, false)) return BAD_WRITE_ERR;
 	return 0;
 }
 

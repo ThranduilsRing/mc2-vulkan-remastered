@@ -10,13 +10,15 @@ struct CareerFile {
     std::map<std::string, std::string> strings;
     long seekBlock(const char*) { return present ? 0 : 1; }
     long writeBlock(const char* k) { present = true; return static_cast<long>(std::string(k).size() + 6); }
-    long writeIdLong(const char* k, long v) { numbers[k] = v; return static_cast<long>(std::format("l {} = {}\r\n", k, v).size()); }
-    long readIdLong(const char* k, long& v) {
+    long writeIdLong(std::string_view k, long v) { numbers[std::string(k)] = v; return static_cast<long>(std::format("l {} = {}\r\n", k, v).size()); }
+    long readIdLong(std::string_view key, long& v) {
+        const std::string k(key);
         if (!numbers.contains(k)) return 1;
         v = numbers[k]; return 0;
     }
     long writeIdString(const char* k, const char* v) { strings[k] = v; return static_cast<long>(std::format("st {} = \"{}\"\r\n", k, v).size()); }
-    long readIdString(const char* k, char* v, unsigned long n) {
+    long readIdString(std::string_view key, char* v, unsigned long n) {
+        const std::string k(key);
         if (!strings.contains(k) || strings[k].size() >= n) return 1;
         std::copy(strings[k].begin(), strings[k].end(), v); v[strings[k].size()] = 0; return 0;
     }
