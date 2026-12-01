@@ -16,6 +16,33 @@ def test_clean_run_passes():
     assert ppc.exit_problems(events, {7, 8}, [12.0, 40.0], []) == []
 
 
+def test_production_hdr_query_uses_tested_colorspace_mapping():
+    source = (Path(__file__).resolve().parents[2] / "Platform/win32/DisplayHdr.cpp").read_text(encoding="utf-8")
+    assert "mc2vk::windowsHdrFromColorSpace(static_cast<uint32_t>(desc.ColorSpace), true)" in source
+
+
+def test_crash_filter_preserves_dump_before_optional_diagnostics():
+    source = (Path(__file__).resolve().parents[2] / "Platform/win32/Crash.cpp").read_text(encoding="utf-8")
+    body = source.split("static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)", 1)[1].split("static LONG WINAPI crashbundle_heap_corruption_handler", 1)[0]
+    dump = body.index("write_minidump(ep);")
+    assert body.count("write_minidump(ep);") == 1
+    for diagnostic in ("format_crash_txt(", "session_close(", "g_content.snapshot(", "write_profile_json("):
+        assert dump < body.index(diagnostic)
+
+
+def test_slow_load_budget_includes_startup_and_watchdog_lateness(monkeypatch):
+    monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
+    clean = [ev("EXIT_REASON", 7)]
+    for field in ("gap_ms", "real_pump_gap_ms", "watchdog_late_ms"):
+        for frame in (0, 1):
+            for duration in (1999, 2000, 2001, 50000):
+                row = dict(ev("SLOW_LOAD", 7, event="begin", **{field: duration}), frame=frame)
+                got = ppc.exit_problems(clean + [row], {7}, [], [], gate_load=True)
+                assert bool(got) == (duration > 2000)
+                assert not got or "SLOW_LOAD" in got[0]
+    assert ppc.exit_problems(clean + [ev("SLOW_LOAD", 99, gap_ms=50000)], {7}, [], []) == []
+
+
 def test_main_stall_missing_exit_slow_frame_and_crash_fail(monkeypatch):
     monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
     events = [ev("MAIN_STALL", 7, event="begin", gap_ms=50800), ev("EXIT_REASON", 7, reason="game_request")]
