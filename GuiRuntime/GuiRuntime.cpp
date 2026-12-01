@@ -578,10 +578,9 @@ void GuiRuntime::NewFrame() {
     input::setImguiWantsMouse(ImGui::GetIO().WantCaptureMouse);
     // Mouse drags and navigation focus must preserve held gameplay keys.
     input::setImguiWantsKeyboard(gui_window_policy::capturesKeyboard(ImGui::GetIO()));
-    // Wheel guard: spatial hover only (NOT WantCaptureMouse, which is tainted
-    // by mouse_any_down during viewport drags) — cursor over any ImGui window
-    // means the wheel scrolls ImGui, not the game camera. See gos_input.h.
-    input::setImguiHoversMouse(ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow));
+    // Camera input belongs to any hovered panel, including during an active drag.
+    input::setImguiHoversMouse(ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow |
+        ImGuiHoveredFlags_AllowWhenBlockedByActiveItem | ImGuiHoveredFlags_AllowWhenBlockedByPopup));
 }
 
 // The Dear ImGui demo window is a developer affordance. It must NOT be one

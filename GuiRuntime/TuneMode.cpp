@@ -405,6 +405,7 @@ void drawSide(std::string_view id, std::vector<Panel>& panels, bool withShaders,
 }  // namespace
 
 void draw() {
+    if (tune_mode::active() && ImGui::IsKeyPressed(ImGuiKey_Escape)) tune_mode::setActive(false);
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T)) tune_mode::setActive(!tune_mode::active());
     static bool s_wasActive = false;
     const bool on = tune_mode::active();

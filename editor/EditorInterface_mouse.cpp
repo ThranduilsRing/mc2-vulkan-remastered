@@ -133,6 +133,7 @@ void EditorInterface::handleLeftButtonDown( int PosX, int PosY )
 
 void EditorInterface::handleMouseMove( int PosX, int PosY )
 {
+	if (input::imguiOwnsMouse()) { lastX = PosX; lastY = PosY; return; }
 	if (!GuiRuntime::EditorScenePoint(PosX, PosY) && !painting && !dragging) return;
 
 	if (  !eye || !eye->active  )
@@ -868,6 +869,7 @@ void EditorInterface::OnMouseMove(UINT nFlags, CPoint point)
 
 BOOL EditorInterface::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
 {
+	if (input::imguiOwnsMouse()) return TRUE;
 	// Null-guard the camera: a mouse-wheel message can arrive during editor startup
 	// before `eye` (the camera) is created — the camera-zoom path below derefs
 	// eye->getScaleFactor()/ZoomIn/Out and READ-violated at 0x310 on a wheel during

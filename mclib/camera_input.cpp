@@ -5,6 +5,7 @@
 #include "camera_internal.h"
 #include "sim_trace.h"
 #include "camera_elevation.h"
+#include "../GameOS/gameos/gos_input.h"
 
 long Camera::getCameraTargetId(void)
 {
@@ -556,6 +557,10 @@ bool Camera::inputSmoothingEnabled (void)
 // paths stay hard-set and captures stay deterministic.
 void Camera::updateInputSmoothing (glm::vec3 &newPosition)
 {
+	if (input::imguiOwnsMouse()) {
+		scrollSmoothActive = rotSmoothActive = false;
+		return;
+	}
 	if (scrollSmoothActive)
 	{
 		// External motion since our last step (scripted pan, target tracking,

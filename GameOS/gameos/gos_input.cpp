@@ -15,6 +15,7 @@
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include "gos_screenshot.h"
+#include "tune_mode_state.h"
 
 extern SDL_Window* g_sdl_window;
 
@@ -274,6 +275,9 @@ void handleMouseButton(const SDL_Event* event) {
 
 static bool s_imguiHoversMouse = false;
 void setImguiHoversMouse(bool v) { s_imguiHoversMouse = v; }
+bool imguiOwnsMouse() {
+    return !capture::wheelReachesGame({s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive});
+}
 
 // (hoisted above handleMouseWheel for the wheel guard; see comment at the
 // original site below for the IMGUI-PAUSE-INPUT-FIX-1 rationale)
@@ -411,7 +415,14 @@ void updateKeyboardState() {
 
         const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[i]);
         const bool down = g_script.active ? (i < 512 && g_script.keys[i]) : state[i] != 0;
-        const capture::Edge next = capture::keyboardEdge(prev, down, s_imguiWantsKeyboard, s_blockedKeys[i], isDialogKey(i));
+        static bool tuneEscapeHeld = false;
+        bool consumeEscape = false;
+        if (i == SDL_SCANCODE_ESCAPE) {
+            bool active = tune_mode::active();
+            consumeEscape = capture::consumePanelEscape(active, down, tuneEscapeHeld);
+            tune_mode::setActive(active);
+        }
+        const capture::Edge next = capture::keyboardEdge(prev, down, s_imguiWantsKeyboard || consumeEscape, s_blockedKeys[i], isDialogKey(i) && !consumeEscape);
         ki->last_state_[i] = static_cast<uint8_t>(next);
 
 
