@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Offline lane hand-off: all shipped targets, scripts pytest and contracts."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import console_child
+from lane_precheck import SCRATCH_CLONE_ARGS, Stop, TreeLock
+from smoke_lib.paths import PROOF_ROOT
+
+TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'EditRel', 'build-cc-tgdump')
+RECEIPTS = Path(os.environ.get('MC2_PRECHECK_RECEIPTS', 'A:/Games/mc2-ops/precheck'))
+SCHEMA = 2
+
+
+def receipt_path(sha):
+    if not re.fullmatch('[0-9a-f]{40}', sha):
+        raise ValueError('finish receipt requires a full commit SHA')
+    return RECEIPTS / (sha + '.finish.json')
+
+
+def valid_receipt(doc, sha):
+    if not isinstance(doc, dict) or not isinstance(doc.get('rows'), list):
+        return False
+    rows = doc.get('rows', [])
+    if not all(isinstance(r, dict) for r in rows):
+        return False
+    return (doc.get('schema') == SCHEMA and doc.get('tip') == sha
+            and doc.get('verdict') == 'PASS'
+            and {r.get('name') for r in rows} == {*TARGETS, 'pytest', 'contracts'}
+            and all(r.get('status') in ('PASS', 'INHERITED') for r in rows))
+
+
+def run(root, command, log):
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open('w', encoding='utf-8') as out:
+        result = subprocess.run(command, cwd=root, stdout=out, stderr=subprocess.STDOUT,
+                                **console_child.child_kwargs(redirected=True))
+    return result.returncode, log.read_text(encoding='utf-8', errors='replace')
+
+
+def failures(kind, rc, output):
+    if not rc:
+        return []
+    if kind == 'pytest':
+        summaries = re.findall(r'^(FAILED|ERROR) (\S+) - (.+)$', output, re.M)
+        details = re.search(r'={3,} (?:FAILURES|ERRORS) ={3,}(.*?)={3,} short test summary info', output, re.S)
+        if (rc != 1 or not summaries or len(summaries) != len(re.findall(r'^(?:FAILED|ERROR) ', output, re.M))
+                or not details or not re.search(r'^E\s', details[1], re.M)):
+            return ['<runner>']
+        return sorted('\n'.join([node, phase, reason, details[1].strip()])
+                      for phase, node, reason in summaries)
+    if kind == 'contracts':
+        rows = re.findall(r'^\s+(\S+)\s+\S+s\s+FAIL\s+<---(.+)$', output, re.M)
+        # Truncated output cannot establish that no additional failure appeared.
+        if not rows or 'lines elided' in output:
+            return ['<runner>']
+        failures = []
+        for name, reason in rows:
+            detail = re.search(r'^  --- ' + re.escape(name) + r' ---\n(.*?)(?=^  --- |\Z)', output, re.M | re.S)
+            if not detail or not detail[1].strip():
+                return ['<runner>']
+            failures.append('\n'.join([name, reason.strip(), detail[1].strip()]))
+        return sorted(failures)
+    # A matching target alone cannot excuse a new compiler/linker failure.
+    errors = re.findall(r'^.*?(?:fatal error |error [A-Z]+\d+:|CMake Error).*$', output, re.M)
+    return sorted(set(re.sub(r'\s+', ' ', line.strip()) for line in errors)) or ['<runner>']
+
+
+def command(kind, ids=()):
+    if kind == 'pytest':
+        return [sys.executable, '-B', '-m', 'pytest', *(ids or ['scripts/tests']),
+                '-n', '3', '-ra', '--tb=short', '-p', 'no:cacheprovider']
+    if kind == 'contracts':
+        from lane_merge import git_bash
+        return [git_bash(), 'scripts/check-contracts.sh', '-j3', '--no-cache',
+                *(['--rows', '^(' + '|'.join(re.escape(i) for i in ids) + ')$'] if ids else [])]
+    if kind == 'build-cc-tgdump':
+        return [sys.executable, '-B', '-c',
+                "import sys; sys.path.insert(0, 'scripts'); import kit_payload; kit_payload.build_importer('.', jobs=3)"]
+    if kind == 'mc2_tests':
+        return [sys.executable, '-B', 'tools/build_contract_harnesses.py', '--compile-cache', '--unit-only', '-j', '3']
+    return [sys.executable, '-B', 'scripts/ninja_build.py', '-j3', kind]
+
+
+def write_json(path, doc):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pending = path.with_suffix('.tmp')
+    pending.write_text(json.dumps(doc, indent=2) + '\n', encoding='utf-8')
+    pending.replace(path)
+
+
+def inherited(current, previous, root, baseline):
+    def normalized(items, tree):
+        return {re.sub(r'\.(cpp|h)\(\d+\)', r'.\1(<line>)',
+                       i.replace(str(tree) + '\\', '<tree>/').replace(tree.as_posix() + '/', '<tree>/'))
+                for i in items}
+    return '<runner>' not in current and normalized(current, root) <= normalized(previous, baseline)
+
+
+def baseline_check(root, base, kind, ids):
+    # One reusable source/build tree per assigned worktree, on its A: volume.
+    # Never reuse failure evidence: fixtures, toolchains and environment can change.
+    tree = root / 'build-finish-base'
+    saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
+    with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
+        if not (tree / '.git').exists():
+            tree.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True,
+                           **console_child.child_kwargs())
+            subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
+                           **console_child.child_kwargs())
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(tree), *args], text=True,
+                                           **console_child.child_kwargs(redirected=True)).strip()
+        if git('status', '--porcelain', '--untracked-files=no'):
+            raise ValueError('baseline checkout has tracked changes')
+        subprocess.run(['git', '-C', str(tree), 'fetch', '--quiet', str(root), base], check=True,
+                       **console_child.child_kwargs())
+        subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
+                       **console_child.child_kwargs())
+        if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=no'):
+            raise ValueError('baseline checkout identity differs')
+        if kind in ('mc2', 'mc2_asset_viewer', 'EditRel') and not all(
+                (tree / 'build64-ninja' / name).is_file() for name in ('CMakeCache.txt', 'build.ninja')):
+            if not os.environ.get('VCPKG_INSTALLED_DIR'):
+                cache = (root / 'build64-ninja/CMakeCache.txt').read_text(encoding='utf-8')
+                pinned = re.search(r'^VCPKG_INSTALLED_DIR:PATH=(.+)$', cache, re.M)
+                if not pinned:
+                    raise ValueError('assigned warm tree has no pinned dependencies')
+                os.environ['VCPKG_INSTALLED_DIR'] = pinned[1]
+            partial = tree / 'build64-ninja/CMakeCache.txt'
+            if partial.is_file():
+                partial.write_text(re.sub(r'^VCPKG_INSTALLED_DIR:PATH=.*$',
+                                          lambda _: 'VCPKG_INSTALLED_DIR:PATH=' + os.environ['VCPKG_INSTALLED_DIR'],
+                                          partial.read_text(encoding='utf-8'), flags=re.M), encoding='utf-8')
+            # The baseline predates the repair; use today's configurator on its source tree.
+            from configure_ninja import configure
+            configure(str(tree), 'build64-ninja')
+        rc, output = run(tree, command(kind, ids if kind in ('pytest', 'contracts') else ()),
+                         saved.with_suffix('.log'))
+        if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=no'):
+            raise ValueError('baseline checkout changed during check')
+        old = failures(kind, rc, output)
+        write_json(saved, dict(failures=old, tree=str(tree), returncode=rc))
+        return old, tree, str(saved)
+
+
+def check(root=ROOT):
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(root), *args], text=True,
+                                       **console_child.child_kwargs(redirected=True)).strip()
+    tip = git('rev-parse', 'HEAD')
+    if git('status', '--porcelain', '--untracked-files=no'):
+        print('lane_finish_check: NEW: commit tracked changes before checking the final tip')
+        return 1
+    base = git('merge-base', tip, 'claude/play-1113')
+    proof = Path(PROOF_ROOT) / root.name / 'finish' / tip
+    rows = []
+    started = time.monotonic()
+    # Bound all child build/lease waits; never launch a game.
+    os.environ.update(MC2_BUILD_JOBS='3', MC2_BUILD_LOCK_WAIT='600', PYTHONDONTWRITEBYTECODE='1')
+    for kind in (*TARGETS, 'pytest', 'contracts'):
+        log = proof / (kind + '.log')
+        try:
+            rc, output = run(root, command(kind), log)
+        except OSError as exc:
+            rc, output = 1, str(exc)
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.write_text(output, encoding='utf-8')
+        ids = failures(kind, rc, output)
+        row = dict(name=kind, status='PASS' if not rc else 'NEW', failures=ids, log=str(log))
+        if rc and '<runner>' not in ids:
+            try:
+                selected = [i.splitlines()[0] for i in ids] if kind in ('pytest', 'contracts') else ids
+                previous, tree, receipt = baseline_check(root, base, kind, selected)
+                row['base_receipt'] = receipt
+                row['classification'] = {i: 'INHERITED' if inherited([i], previous, root, tree) else 'NEW' for i in ids}
+                row['status'] = 'INHERITED' if all(v == 'INHERITED' for v in row['classification'].values()) else 'NEW'
+            except (OSError, ValueError, RuntimeError, Stop, SystemExit, subprocess.SubprocessError) as exc:
+                row['base_error'] = str(exc)
+        rows.append(row)
+        print(f'lane_finish_check: {kind} {row["status"]} {log}', flush=True)
+    unchanged = git('rev-parse', 'HEAD') == tip and not git('status', '--porcelain', '--untracked-files=no')
+    ok = unchanged and all(r['status'] != 'NEW' for r in rows)
+    doc = dict(schema=SCHEMA, tip=tip, base=base, verdict='PASS' if ok else 'FAIL', rows=rows,
+               seconds=round(time.monotonic() - started, 1))
+    write_json(receipt_path(tip), doc)
+    print(f'lane_finish_check: {doc["verdict"]} receipt={receipt_path(tip)} seconds={doc["seconds"]}')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(check())

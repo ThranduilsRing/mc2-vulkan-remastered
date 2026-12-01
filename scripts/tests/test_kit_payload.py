@@ -202,6 +202,7 @@ def test_existing_importer_still_runs_ninja_dependency_check(tmp_path, monkeypat
     tree = tmp_path / "build-cc-tgdump"
     tree.mkdir()
     (tree / "build.ninja").touch()
+    (tree / "CMakeCache.txt").touch()
     (tree / "tg_import_dump.exe").write_bytes(b"stale executable")
     monkeypatch.setattr(bootstrap, "find_cmake", lambda: "cmake")
     commands = []

@@ -37,6 +37,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "scripts/lane_finish_check.py": "Offline lane hand-off runs only Ninja targets, the deploy importer builder, pytest, contracts and git; console_child suppresses child windows. No engine launch.",
     "tools/difficulty_table.py": "Runs only the offline battle-value evaluator executable to completion with console_child and captured stdio; never the game.",
     "tools/import_mechs.py": "Runs only dotnet build/extraction, ktx, umodel and Python asset builders with console_child and redirected output; never launches the game.",
     "scripts/tests/test_hdr_ui_blend.py": "Offline HDR UI proof: runs only glslangValidator and spirv-val through shader_common.find_tool with hidden console children; never the game.",
