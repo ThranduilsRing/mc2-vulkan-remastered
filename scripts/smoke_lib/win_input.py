@@ -13,6 +13,8 @@ makes a test run that reaches the real desktop without it fail loudly.
 """
 from __future__ import annotations
 
+from . import host_os
+
 import ctypes
 import os
 import sys
@@ -55,12 +57,7 @@ def _user32():
     if guard_off():
         return None
     pytest_tripwire("a user32 call")
-    if sys.platform != "win32":
-        return None
-    try:
-        return ctypes.windll.user32  # type: ignore[attr-defined]
-    except Exception:
-        return None
+    return host_os.user32()
 
 
 def get_cursor_pos() -> Optional[Point]:

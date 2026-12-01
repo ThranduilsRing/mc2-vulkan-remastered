@@ -31,8 +31,9 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 try:
-    from . import bounded_wait, child_registry
+    from . import bounded_wait, child_registry, host_os
 except ImportError:                       # imported as a top-level module from scripts/
+    import host_os
     import bounded_wait                   # type: ignore
     import child_registry                 # type: ignore
 
@@ -47,7 +48,7 @@ def _gpu_adapters():
 
 # Slot zero retains the host-global path; the queue and other slots live beside it.
 LEASE_PATH = Path("A:/Games/mc2-opengl/.host_game_lease.json")
-if sys.platform == "linux":
+if sys.platform != "win32":
     LEASE_PATH = Path.home() / ".cache/mc2/host_game_lease.json"
 PATH_ENV = "MC2_HOST_LEASE_PATH"          # tests only: a private lease file (the conftests set one per pytest process)
 OFF_ENV = "MC2_HOST_LEASE"                # "off" switches leasing off, owner only (see OWNER_ENV)
@@ -367,29 +368,8 @@ def _queue_lock():
     path = lease_path().with_suffix(".queue.lock")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as fh:
-        if sys.platform == "win32":
-            import msvcrt
-            if fh.tell() == 0:
-                fh.write(b"0")
-                fh.flush()
-            while True:
-                fh.seek(0)
-                try:
-                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    time.sleep(0.02)
-        else:
-            import fcntl
-            fcntl.flock(fh, fcntl.LOCK_EX)
-        try:
+        with host_os.file_lock(fh):
             yield
-        finally:
-            if sys.platform == "win32":
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 def _records():

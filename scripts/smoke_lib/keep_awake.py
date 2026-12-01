@@ -8,6 +8,8 @@ cross-adapter present with the display XTX disabled).
 """
 import sys
 
+from . import host_os
+
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
 ES_DISPLAY_REQUIRED = 0x00000002
@@ -15,11 +17,4 @@ ES_DISPLAY_REQUIRED = 0x00000002
 
 def keep_display_on() -> bool:
     """True when Windows accepted the request; False elsewhere or on failure (never raises)."""
-    if sys.platform != "win32":
-        return False
-    try:
-        import ctypes
-        prev = ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
-        return prev != 0
-    except Exception:
-        return False
+    return host_os.keep_display_on()

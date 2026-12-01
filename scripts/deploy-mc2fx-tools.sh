@@ -84,6 +84,7 @@ for target in $DEPLOY; do
         printf '%s\n' \
             "tools/mc2fx.exe" "tools/mc2fx_preview.exe" \
             "tools/mc2fx-console.bat" "tools/mc2fx-preview.bat" \
+            "tools/mc2fx-console.py" "tools/mc2fx-preview.py" \
             "tools/README.md" > "$linklist"
         rc=0
         py -3 "$guard" --target "$target" --payload-list "$linklist" \
@@ -103,6 +104,8 @@ for target in $DEPLOY; do
     copy_if_diff "$PRV_EXE" "$tools/mc2fx_preview.exe"  || true
     copy_if_diff "$DIST/mc2fx-console.bat" "$tools/mc2fx-console.bat" || true
     copy_if_diff "$DIST/mc2fx-preview.bat" "$tools/mc2fx-preview.bat" || true
+    copy_if_diff "$DIST/mc2fx-console.py" "$tools/mc2fx-console.py" || true
+    copy_if_diff "$DIST/mc2fx-preview.py" "$tools/mc2fx-preview.py" || true
     copy_if_diff "$README" "$tools/README.md"           || true
 done
 

@@ -88,11 +88,8 @@ in the background.
 
 | file | line | how an agent run stays in the background |
 | --- | --- | --- |
-| `run-editor.bat` | 20 | interactive user launcher. The MFC editor frame maximizes and takes focus on start and has no offscreen mode, so under CLAUDECODE (an agent shell) this refuses to run; agents use scripts/run_editor_smoke.py (nofocus.spawn). |
-| `run-mc2.bat` | 8 | interactive user launcher; agent runs go through scripts/run_smoke.py (nofocus), never this file. |
-| `run-with-log.bat` | 21 | interactive user launcher; agent runs go through scripts/run_smoke.py (nofocus), never this file. |
 
-Total shell launchers: 3
+Total shell launchers: 0
 
 ## User tools, not harness
 
@@ -101,11 +98,8 @@ They are not guarded; each is listed in `scripts/background-launch-allow.json` (
 
 | file | why it is a user tool |
 | --- | --- |
-| `docs/modding/examples/imgui-editing/mod/launch-with-tuning.ps1` | modder example run by a person, shipped in docs |
-| `tools/mc2fx/dist/mc2fx-preview.bat` | shipped dist script: double-click launcher of the gosFX previewer |
-| `tools/mc2weapon_gui/dist/mc2weapon-gui.bat` | shipped dist script: double-click launcher of the weapon editor |
 
-Total user tools: 3
+Total user tools: 0
 
 ## Desktop-composite capture exceptions (NOFOCUS-FINISH-1)
 
