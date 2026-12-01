@@ -27,7 +27,6 @@ gosFX::PointLight__Specification::PointLight__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == PointLightClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	m_red.Load(stream, gfx_version);
 	m_green.Load(stream, gfx_version);
@@ -55,7 +54,6 @@ gosFX::PointLight__Specification::PointLight__Specification():
 	Effect__Specification(PointLightClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_twoSided = false;
 }
 
@@ -69,10 +67,8 @@ gosFX::PointLight__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	PointLight__Specification *spec =
 		new gosFX::PointLight__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -149,14 +145,12 @@ void
 
 	Effect__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_red = spec->m_red;
 	m_green = spec->m_green;
 	m_blue = spec->m_blue;
 	m_intensity = spec->m_intensity;
 	m_twoSided = spec->m_twoSided;
 	m_lightMap = spec->m_lightMap;
-	gos_PopCurrentHeap();
 }
 
 //############################################################################
@@ -172,7 +166,6 @@ void
 	gosFX::PointLight::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			PointLightClassID,
@@ -206,7 +199,6 @@ gosFX::PointLight::PointLight(
 	Effect(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //------------------------------------------------------------------------------
@@ -230,9 +222,7 @@ gosFX::PointLight*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	PointLight *obj = new gosFX::PointLight(spec, flags);
-	gos_PopCurrentHeap();
 
 	return obj;
 }
