@@ -415,21 +415,6 @@ def clean_failed_outputs(state, proof):
             print(f'[merge_gate] CLEAN failed output {name}: {target}; receipt retained', flush=True)
 
 
-def refresh_gate_install(target, head):
-    """Repair only the private gate install, once, from a clean HEAD."""
-    try:
-        clean = git('rev-parse', 'HEAD') == head and not git('status', '--porcelain', '--untracked-files=no').strip()
-    except subprocess.CalledProcessError as exc:
-        raise ValueError('automatic refresh requires a clean checkout') from exc
-    if not clean:
-        raise ValueError('automatic refresh requires clean HEAD')
-    command = [sys.executable, 'scripts/deploy_payload.py', str(target), '--ninja',
-               '--allow-new-target', '--no-pack', '--full-verify']
-    result = run_child(command, cwd=ROOT, env=os.environ.copy())
-    if result.returncode:
-        raise ValueError('automatic gate install refresh failed')
-
-
 def verify_seed_bytes(target, candidate, seed, head):
     from deploy_payload import staleness_report
     def current():
@@ -437,12 +422,7 @@ def verify_seed_bytes(target, candidate, seed, head):
         return report['has_manifest'] and report['version_ok'] and not report['stale'] and not report['missing']
     if current():
         return
-    if target != candidate or target == Path(seed):
-        raise ValueError('published seed bytes differ from its manifest')
-    print(f'[merge_gate] refreshing {target} from clean HEAD after manifest mismatch', flush=True)
-    refresh_gate_install(target, head)
-    if not current():
-        raise ValueError('published seed bytes differ from its manifest after automatic refresh')
+    raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
 
 
 def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed")):
