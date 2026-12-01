@@ -14,7 +14,7 @@ struct CameraPose { bool valid = false; float pos[3] = {0.f, 0.f, 0.f}; float ro
 bool active();
 // Live impact controls, shared by the tune panel and Vulkan frame upload.
 struct ImpactLook {
-    float normal = .85f, soot = 1.f, smoke = .08f, duration = 1.2f;
+    float normal = .85f, soot = 1.f, smoke = .16f, duration = 1.2f;
 };
 ImpactLook& impactLook();
 void setActive(bool on);
