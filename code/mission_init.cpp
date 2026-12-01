@@ -946,14 +946,17 @@ void Mission::initAblCoreLibs(MissionInitFrame& f) {
 		FullPathFileName libPath;
 		libPath.init(missionPath, lib.name, ".abx");
 		if (!fileExists(libPath, FILE_ON_DISK | FILE_ON_FST)) {
-			if (lib.required)
+			if (lib.required) {
+				mc2::content::error(mc2::content::Kind::MissionData, libPath, "required ABL library missing");
 				mc2::fmt::print_err("[ABL_CORE] WARN: required library {}.abx not found at {}\n", mc2::fmt::safe(lib.name), mc2::fmt::safe(missionPath));
-			else if (ablCoreTrace)
+			} else if (ablCoreTrace)
 				mc2::fmt::print_err("[ABL_CORE] optional library {}.abx absent — skipped\n", mc2::fmt::safe(lib.name));
 			continue;
 		}
 		numErrors = 0;
 		ABLModulePtr library = ABLi_loadLibrary(libPath, &numErrors, &numLinesProcessed);
+		if (lib.required && (!library || numErrors))
+			mc2::content::error(mc2::content::Kind::MissionData, libPath, "required ABL library failed to load");
 		if (ablCoreTrace)
 			mc2::fmt::print_err("[ABL_CORE] load {}.abx -> {} (errors={:d})\n", mc2::fmt::safe(lib.name), mc2::fmt::safe(library ? "OK" : "NULL"), mc2::fmt::as_i32(numErrors));
 	}

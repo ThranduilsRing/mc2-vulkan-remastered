@@ -1,4 +1,5 @@
 #include "runtime.h"
+#include "../../mclib/content_error.h"
 #include "user_paths.h"
 #ifndef MC2_NET_RUNTIME_TESTS
 #include "../../mclib/file.h"
@@ -504,6 +505,9 @@ void bindQueue(sim::TacticalOrderQueue& queue, std::unique_ptr<sim::OrderAdmissi
 std::uint64_t nextTick() { return gate ? gate->completed() + 1 : 1; }
 bool prepareTick(bool due) {
     if (!session) fail("MP mission session was not initialized");
+    for (auto kind : {content::Kind::Texture, content::Kind::Shape, content::Kind::ObjectType,
+            content::Kind::WeaponAmmo, content::Kind::MoveType, content::Kind::Sound, content::Kind::MissionData})
+        if (content::count(kind)) fail("MP content load errors; see [CONTENT] filenames in the log");
     // This first main-thread tick is the local LOADED milestone; it never resets the cap.
     session->missionLoading(false);
     if (!gate) {
@@ -520,6 +524,7 @@ bool prepareTick(bool due) {
     packets.insert(packets.end(), std::make_move_iterator(incoming.begin()), std::make_move_iterator(incoming.end()));
     const bool hadGate = gate != nullptr;
     for (const auto& packet : packets) {
+        if (LobbyState::isPacket(packet)) continue; // A Ready update can cross the host's committed Start.
         if (missionHandshakePending) {
             const auto error = checkHello(packet, missionIdentity);
             if (!error.empty()) fail(error);
@@ -628,6 +633,21 @@ struct RecordedSession final : Session {
 struct RuntimeAdmission final : sim::OrderAdmissionValidator {
     bool permitted(const sim::OrderSource&, const sim::OrderEnvelope&) const override { return true; }
 };
+}
+void testContentLoadFailure() {
+    for (auto kind : {content::Kind::ObjectType, content::Kind::MissionData}) {
+        content::resetMission();
+        std::vector<save::Bytes> sent;
+        session = std::make_unique<RecordedSession>(sent);
+        origin = MissionOrigin::CommandLine;
+        content::error(kind, "broken.fit", "load failed");
+        CHECK_THROWS_AS(prepareTick(true), SessionStopped);
+        CHECK(status == 3);
+        CHECK(sent.empty());
+        CHECK_FALSE(session);
+    }
+    content::resetMission();
+    status = 0;
 }
 void testLobbyPeerLoss() {
     vfs::setMatchData({{"data/objects/compbas.csv", {42}}}, simDataPath);

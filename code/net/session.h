@@ -17,6 +17,7 @@ inline constexpr std::size_t maxSimDataBytes = 71855778;
 save::Digest simDataHash(const SimFiles& files);
 // Build-generated identity of the legacy simulation's source trees.
 save::Digest simCodeHash();
+std::vector<std::string> lanAddresses();
 class SimTransfer {
 public:
     explicit SimTransfer(bool host, SimFiles files);
@@ -26,6 +27,7 @@ public:
     std::shared_ptr<void> cacheLease;
     save::Digest contentHash{};
     save::Bytes receive(std::span<const std::uint8_t> packet);
+    save::Bytes stream();
     bool ready = false;
     std::string error;
     SimFiles files;
@@ -68,6 +70,7 @@ std::string digestText(const save::Digest& digest);
 std::string checkHello(std::span<const std::uint8_t> packet, const Identity& local);
 
 struct LobbyState {
+    static bool isPacket(std::span<const std::uint8_t> packet);
     bool hosting = false, offered = false, localReady = false, peerReady = false, started = false;
     std::string mission = "mc2_01", error;
     bool canStart() const { return offered && localReady && peerReady && !started && error.empty(); }
@@ -103,14 +106,14 @@ class Session {
 public:
     // Transport silence is independent of the 120-second agreed-tick policy.
     struct Timeouts {
-        std::uint32_t minimum = 3000, maximum = 8000, teardown = 3000;
+        std::uint32_t minimum = 15000, maximum = 30000, teardown = 3000;
     };
     Session();
     explicit Session(Timeouts timeouts);
     virtual ~Session();
     Session(const Session&) = delete;
     Session& operator=(const Session&) = delete;
-    // An empty host endpoint binds loopback:23460. Only numeric IPv4 is accepted.
+    // Hosting binds all interfaces; joining requires a numeric IPv4 endpoint.
     void open(bool host, std::string_view endpoint, Identity identity, SimFiles files = {});
     bool dataReady() const;
     SimFiles matchFiles() const;

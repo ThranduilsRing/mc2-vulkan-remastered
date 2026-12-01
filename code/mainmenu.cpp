@@ -170,7 +170,9 @@ void drawCoopLobby() {
     ImGui::Separator();
     if (!state.offered && !mc2::net::lobbyConnected()) {
         ImGui::InputText("IP:port", endpoint, sizeof(endpoint));
-        ImGui::TextWrapped("Host: enter this PC's LAN IPv4 address and port. Join: enter the host's address.");
+        ImGui::TextWrapped("Host: listens on all interfaces at this port. Join: enter the host's LAN IPv4 address and port.");
+        static const auto addresses = mc2::net::lanAddresses();
+        for (const auto& address : addresses) ImGui::Text("This PC: %s", address.c_str());
         const auto missionName = [](int index) {
             char name[16]; std::snprintf(name, sizeof(name), "mc2_%02d", index + 1);
             return std::string(name);
