@@ -87,7 +87,12 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
     if (!wrote || !closed) { fs::remove(tmp, ec); return false; }
     // Replace an older cooked entry only after its new contents are complete.
     if (!SDL_RenamePath(reinterpret_cast<const char*>(tmp.u8string().c_str()),
-                        reinterpret_cast<const char*>(path.u8string().c_str()))) { fs::remove(tmp, ec); return false; }
+                        reinterpret_cast<const char*>(path.u8string().c_str()))) {
+        fs::remove(tmp, ec);
+        // A co-op peer may be reading the identical entry without delete sharing.
+        const auto published = readEntry(dir, kind, key);
+        return published && std::ranges::equal(*published, bytes);
+    }
     // Bound disk use per kind: keep the newest maxFiles entries, sweep this kind's stale temp files.
     const std::string tracker = std::string(dir) + '|' + std::string(kind.prefix);
     {
