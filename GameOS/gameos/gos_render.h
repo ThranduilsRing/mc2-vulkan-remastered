@@ -113,7 +113,7 @@ struct LoadingPumpStats {
 inline std::atomic<int> g_openLoads{0};
 inline std::atomic<std::uint32_t> g_loadScopeSerial{0};   // the newest scope opened (LoadHold caps each one on its own)
 struct HangLoadScope {
-    HangLoadScope() { g_loadScopeSerial.fetch_add(1, std::memory_order_relaxed); g_openLoads.fetch_add(1, std::memory_order_relaxed); }
+    HangLoadScope() { if (g_openLoads.fetch_add(1, std::memory_order_relaxed) == 0) g_loadScopeSerial.fetch_add(1, std::memory_order_relaxed); }
     ~HangLoadScope() { g_openLoads.fetch_sub(1, std::memory_order_relaxed); }
     HangLoadScope(const HangLoadScope&) = delete;
     HangLoadScope& operator=(const HangLoadScope&) = delete;

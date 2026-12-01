@@ -9,6 +9,31 @@ import merge_gate as gate
 import exe_fingerprint
 
 
+@pytest.mark.parametrize("identity,allowed", [
+    (dict(present=True, sha="a" * 40, dirty=0), True),
+    (dict(present=True, sha="b" * 40, dirty=0), False),
+    (dict(present=True, sha="a" * 40, dirty=1), False),
+    (dict(present=False), False),
+])
+def test_editor_capture_checks_identity_before_launch_or_output(monkeypatch, tmp_path, identity, allowed):
+    import run_editor_capture as capture
+    output = tmp_path / "existing.tga"
+    output.write_bytes(b"previous evidence")
+    monkeypatch.setattr(sys, "argv", ["capture", "--exe", str(tmp_path / "Mission Editor.exe"),
+        "--mission", "stock:mc2_01", "--out", str(output)])
+    monkeypatch.setattr(capture.exe_fingerprint, "extract", lambda p: identity)
+    monkeypatch.setattr(capture.fingerprint, "resolve_reference", lambda p: dict(mode="commit", sha="a" * 40, requested="HEAD"))
+    def spawn(*args, **kwargs):
+        raise RuntimeError("launch reached")
+    monkeypatch.setattr(capture.nofocus, "spawn", spawn)
+    if allowed:
+        with pytest.raises(RuntimeError, match="launch reached"):
+            capture.main()
+    else:
+        assert capture.main() == 2
+        assert output.read_bytes() == b"previous evidence"
+
+
 @pytest.mark.parametrize("commit", ["a" * 40, "b" * 40, None])
 def test_nightly_published_head_skips_only_baseline_rows(monkeypatch, tmp_path, commit):
     head = "a" * 40

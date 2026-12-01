@@ -1,5 +1,5 @@
 #pragma once
-// Private leaf shared with the writer doctests. Only normal-runtime methods allocate.
+// Private leaf shared with the writer doctests. Opens retain paths; bundles resolve identities.
 #include <windows.h>
 #include <io.h>
 #include <cstdint>
@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <vector>
 
 namespace mc2::crash {
 inline uint64_t hash(const void* data, size_t size, uint64_t h = 14695981039346656037ull) {
@@ -30,6 +31,8 @@ class ContentWriter {
     char path_[MAX_PATH]{};
     std::mutex mutex_;
     std::unordered_set<std::string> seen_;
+    struct OpenPath { std::string logical, owner; };
+    std::vector<OpenPath> opened_;
     std::string profile_;   // user profile directory, replaced by %USERPROFILE% in recorded paths
     // Bundles get attached to reports: drop the \\?\ prefix and the user profile directory from recorded paths.
     std::string scrub(std::string_view p) const {
@@ -83,37 +86,33 @@ public:
         const auto key = std::string(name) + ':' + std::to_string(h);
         if (auto [it, fresh] = seen_.insert(key); fresh) identity(name, "fst-member", h, size);
     }
-    void fd(int fd, std::string_view logical, std::string_view owner) {
-        if (journal_ == INVALID_HANDLE_VALUE) return;   // init failed: no journal, so no handle query or hashing
-        char physical[MAX_PATH]{};
-        const auto native = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
-        const DWORD pathLength = GetFinalPathNameByHandleA(native, physical, MAX_PATH, FILE_NAME_NORMALIZED);
-        if (!pathLength || pathLength >= MAX_PATH) return;
-        // Size and mtime come from the loader's own handle, so a repeat open costs no second handle and no mutex-held I/O.
-        BY_HANDLE_FILE_INFORMATION info{};
-        if (!GetFileInformationByHandle(native, &info)) return;
-        const uint64_t fileSize = (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow;
-        const auto key = std::string(physical) + ':' + std::to_string(fileSize) + ':' +
-                         std::to_string(info.ftLastWriteTime.dwHighDateTime) + ':' + std::to_string(info.ftLastWriteTime.dwLowDateTime);
-        { std::lock_guard lock(mutex_); if (seen_.contains(key)) return; }
-        // Identity is size + mtime + the first 64 KiB, read on a separate handle (the loader's file offset and CRT buffering stay untouched), outside the lock.
-        HANDLE file = CreateFileA(physical, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
-                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE) return;
-        char bytes[65536]; DWORD got = 0;
-        const BOOL ok = ReadFile(file, bytes, sizeof(bytes), &got, nullptr);
-        CloseHandle(file);
-        if (!ok) return;
-        const uint64_t h = hash(bytes, got);
+    // File::open records names only: no diagnostic handle queries, reads or journal writes.
+    void fd(int, std::string_view logical, std::string_view owner) {
+        if (journal_ == INVALID_HANDLE_VALUE) return;
         std::lock_guard lock(mutex_);
-        // Recorded only after a successful open and read, so a failed attempt is retried on the next open.
-        if (auto [it, fresh] = seen_.insert(key); !fresh) return;
-        identity(logical, owner, h, fileSize, (static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime);
-        append("{\"kind\":\"physical\",\"logical\":" + quote(logical) + ",\"path\":" + quote(scrub(physical)) + "}");
+        const auto [it, fresh] = seen_.insert("path:" + std::string(logical));
+        if (fresh) opened_.push_back({std::string(logical), std::string(owner)});
     }
-    // Exception path: no mutex, allocation, CRT streams or traversal. A concurrent final
-    // journal record can be incomplete; the summary reports it rather than inventing data.
-    bool snapshot(std::string_view folder) const {
+    // Do not wait for a possibly faulting thread that owns the content mutex.
+    bool snapshot(std::string_view folder) {
+        std::unique_lock lock(mutex_, std::try_to_lock);
+        if (!lock.owns_lock()) return false;
+        // Prefix reads happen only when a bundle is requested. Paths may have changed
+        // since open: these are bundle-time identities, never claimed as loaded bytes.
+        for (const auto& path : opened_) {
+            append("{\"kind\":\"opened_path\",\"path\":" + quote(scrub(path.logical)) +
+                   ",\"source\":" + quote(path.owner) + "}");
+            HANDLE file = CreateFileA(path.logical.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file == INVALID_HANDLE_VALUE) continue;
+            BY_HANDLE_FILE_INFORMATION info{};
+            char bytes[65536]; DWORD got = 0;
+            if (GetFileInformationByHandle(file, &info) && ReadFile(file, bytes, sizeof(bytes), &got, nullptr))
+                identity(scrub(path.logical), "bundle-time-prefix", hash(bytes, got),
+                    (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow,
+                    (static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime);
+            CloseHandle(file);
+        }
         char dst[MAX_PATH];
         const auto r = std::format_to_n(dst, MAX_PATH - 1, "{}\\content.jsonl", folder);
         if (r.size >= MAX_PATH) return false;
