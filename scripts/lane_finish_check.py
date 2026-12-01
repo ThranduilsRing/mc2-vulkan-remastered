@@ -69,6 +69,8 @@ def command(kind, ids=()):
     if kind == 'build-cc-tgdump':
         return [sys.executable, '-B', '-c',
                 "import sys; sys.path.insert(0, 'scripts'); import kit_payload; kit_payload.build_importer('.', jobs=3)"]
+    if kind == 'mc2_tests':
+        return [sys.executable, '-B', 'tools/build_contract_harnesses.py', '--compile-cache', '--unit-only', '-j', '3']
     return [sys.executable, '-B', 'scripts/ninja_build.py', '-j3', kind]
 
 
@@ -103,7 +105,7 @@ def baseline_check(root, base, kind, ids, scratch):
                            **console_child.child_kwargs())
             subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
                            **console_child.child_kwargs())
-        if kind in TARGETS and kind != 'build-cc-tgdump' and not (tree / 'build64-ninja/CMakeCache.txt').is_file():
+        if kind in ('mc2', 'mc2_asset_viewer', 'EditRel') and not (tree / 'build64-ninja/CMakeCache.txt').is_file():
             # The baseline predates the repair; use today's configurator on its source tree.
             from configure_ninja import configure
             configure(str(tree), 'build64-ninja')
