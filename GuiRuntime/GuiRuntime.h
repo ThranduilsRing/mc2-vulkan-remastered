@@ -147,7 +147,7 @@ namespace GuiRuntime {
     bool VulkanReady();
 
     // True when the editor force-docks all panels into the right column each launch
-    // (MC2_EDITOR_AUTODOCK != 0). Panel windows must then SKIP SetNextWindowPos before
+    // in editor mode. Panel windows must then SKIP SetNextWindowPos before
     // Begin -- an explicit next-window-pos pulls the window out of the dock and floats it.
     bool AutoDockActive();
     void DrawEditorStyle();

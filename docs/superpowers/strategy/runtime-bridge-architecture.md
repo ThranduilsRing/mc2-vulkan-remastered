@@ -141,7 +141,7 @@ The correlation problem: an editor placement must map to a runtime entity and ba
 
 ## 8. Editor panels consuming telemetry
 
-All ImGui, following the existing `renderMissionToolsImGui()` pattern (method on `EditorInterface`, registered in the toolbar render loop, auto-docked into the right column under `MC2_EDITOR_AUTODOCK`). All read from `PlaytestSession`'s main-thread-safe store; panels never touch the pipe or socket.
+All ImGui, following the existing `renderMissionToolsImGui()` pattern (method on `EditorInterface`, registered in the toolbar render loop, auto-docked into the right column in editor mode). All read from `PlaytestSession`'s main-thread-safe store; panels never touch the pipe or socket.
 
 1. **Playtest Control** (v0, replaces the current launch button): exe path, state-machine status with timestamps, Launch / Stop / Restart buttons, exit code + failure reason, mission-validator warnings.
 2. **Session Log** (v0): scrolling raw line view (everything, including non-bridge output), filter chips by prefix (`BRIDGE`/`SMOKE`/`FATAL`/`GL_ERROR`), auto-scroll, copy-to-clipboard. This is the crash-forensics surface.

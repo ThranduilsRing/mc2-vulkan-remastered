@@ -93,7 +93,7 @@ long RandomNumber (long range)
 	//return( (gos_rand()*range)>>15 );			// Used to used mod (%) - which costs 40+ cycles (AG)
 
     const auto draw = gos_rand();
-    return range > 0 ? draw % range : 0;
+    return range != 0 ? draw % range : 0;
 }
 
 //---------------------------------------------------------------------------
