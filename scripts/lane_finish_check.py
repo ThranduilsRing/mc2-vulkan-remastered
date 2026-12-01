@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import console_child
 from lane_precheck import SCRATCH_CLONE_ARGS, Stop, TreeLock
-from smoke_lib.paths import PROOF_ROOT
+from smoke_lib.paths import PROOF_ROOT, SCRATCH_ROOT
 
 TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'EditRel', 'build-cc-tgdump')
 RECEIPTS = Path(os.environ.get('MC2_PRECHECK_RECEIPTS', 'A:/Games/mc2-ops/precheck'))
@@ -123,7 +123,7 @@ def check(root=ROOT):
         print('lane_finish_check: NEW: commit tracked changes before checking the final tip')
         return 1
     base = git('merge-base', tip, 'claude/play-1113')
-    scratch = Path(os.environ.get('MC2_LANE_SCRATCH', 'G:/mc2-tmp/' + root.name.removeprefix('mc2-')))
+    scratch = Path(os.environ.get('MC2_LANE_SCRATCH', SCRATCH_ROOT + '/' + root.name.removeprefix('mc2-')))
     proof = Path(PROOF_ROOT) / root.name / 'finish' / tip
     rows = []
     started = time.monotonic()
