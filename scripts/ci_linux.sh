@@ -9,7 +9,8 @@ echo "Linux ratchet HEAD=$(git rev-parse HEAD)"
 packages=(clang-20 libc++-20-dev libc++abi-20-dev lld cmake ninja-build pkg-config
   libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev zlib1g-dev libavformat-dev
   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev
-  glslang-tools spirv-cross python3-pytest python3-psutil xvfb mesa-vulkan-drivers)
+  libcurl4-openssl-dev glslang-tools spirv-cross python3-pytest python3-psutil
+  xvfb mesa-vulkan-drivers)
 missing=()
 for package in "${packages[@]}"; do
   dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing+=("$package")

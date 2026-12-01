@@ -8,8 +8,9 @@ with Clang 20/libc++, RelWithDebInfo and three jobs, then runs doctest and the
 explicit portable pytest subset. Dependencies mirror `vcpkg.json`; install the
 shader toolchain versions below under `~/toolchains` first. Override
 `Vulkan_INCLUDE_DIR`, `MC2_DXC` and `MC2_SLANGC` for another toolchain location.
-Clone locally with `git clone --no-hardlinks /mnt/a/Games/mc2-slot02 ~/nowin-p0-2`;
-never build in or modify the Windows worktree through WSL. Retain the complete
+Clone a local Git bundle into WSL, then materialize LFS objects from the local
+repository's object store; Windows worktree `.git` paths cannot be resolved by
+WSL Git. Never build in or modify the Windows worktree through WSL. Retain the complete
 script log as the ratchet receipt; any failing command fails the run.
 
 Future runner plan (local now; hosted infrastructure requires owner authorization):
