@@ -755,6 +755,7 @@ void Mission::initTerrainObjectsLoad(char (*commandersToLoad)[3], MissionInitFra
 	// Movers were placed before trees existed. Do the same tree contact as
 	// walking, before static registration can retain an intact spawn tree.
 	unsigned spawnTrees = 0;
+	{ ZoneScopedN("terrainObjects.clearSpawnTrees");
 	for (long i = 0; i < ObjectManager->numMechs; ++i) {
 		auto* mech = ObjectManager->getMech(i);
 		if (!mech) continue;
@@ -766,6 +767,7 @@ void Mission::initTerrainObjectsLoad(char (*commandersToLoad)[3], MissionInitFra
 			});
 	}
 	if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[SPAWN_TREES] cleared={}\n", spawnTrees);
+	}
 	{ ZoneScopedN("Mission::init Track B static-prop registration walk"); MC2_LOAD_SCOPE("Mission::init Track B static-prop registration walk"); ObjectManager->registerStaticPropsForMissionLoad(); }
 	mission_phase_mark("texture_prewarm_ready"); // LOAD-PHASE-FACTS-1: terrain-object load + static-prop residency prewarm done
 
@@ -1014,6 +1016,7 @@ void Mission::initLabTimingAndClose() {
 
 // Finalise the static-prop and mech geometry and the GPU cull buffers.
 void Mission::initFinalizeGeometry() {
+	{ ZoneScopedN("finalize.seedSimulationPose");
 	// Seed gameplay attachments before the first LOS/weapon query. Camera
 	// extraction must never supply a mover's initial node palette.
 	for (long i = 1; i <= ObjectManager->getMaxObjects(); ++i) {
@@ -1027,9 +1030,10 @@ void Mission::initFinalizeGeometry() {
 		appearance->setObjectParameters(object->getPosition(), object->getRotation(), object->drawFlags, team, relation);
 		appearance->refreshSimPose();
 	}
+	}
 	MC2_LOAD_SCOPE("finalize.total");
-	ObjectManager->snapshotMoverPoses();
-	ObjectManager->extractRenderSnapshots();
+	{ ZoneScopedN("finalize.snapshotMoverPoses"); ObjectManager->snapshotMoverPoses(); }
+	{ ZoneScopedN("finalize.extractRenderSnapshots"); ObjectManager->extractRenderSnapshots(); }
 	// All actors have been spawned and have called registerType() into the
 	// GPU static-prop batcher. Upload the shared VBO/IBO/VAO now so that
 	// submit()/flush() can reference immutable geometry for the rest of the
@@ -1081,10 +1085,12 @@ void Mission::initFinalizeGeometry() {
       if (auto* pool = MidLevelRenderer::MLRTexturePool::Instance) pool->ForceLoadImages(); }
 	graphics::pump_loading_events();
 
+	{ ZoneScopedN("finalize.prepareHud");
 	if (missionCamera) missionCamera->prepareCompass();
 	gos_SetHudScaleActive(true);
 	gos_SetHudCanvasActive(true);
 	if (missionInterface) missionInterface->getControlGui()->prepareHudFrame();
+	}
 	{ ZoneScopedN("finalize.prewarmCpuTextures"); MC2_LOAD_SCOPE("finalize.prewarmCpuTextures"); mc2::textures::prewarmCpuTextures(); }
 	graphics::pump_loading_events();
 	{ ZoneScopedN("finalize.prewarmFirstFrame"); MC2_LOAD_SCOPE("finalize.prewarmFirstFrame"); prewarmMoverGpuTextures(*ObjectManager); prewarmHudSheets(); }

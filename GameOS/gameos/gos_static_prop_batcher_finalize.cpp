@@ -23,6 +23,7 @@ bool GpuStaticPropBatcher::packetHasAlpha(const GpuStaticPropPacket& pkt, const 
 
 // Clear the per-packet side tables and load the programs.
 void GpuStaticPropBatcher::finalizePrologue() {
+    ZoneScopedN("props.finalizePrologue");
     GpuStaticPropRegistry::staticPropRegistryClearMaterialCache();
     s_packetTexArrayLayer.clear();  // v2: will be repopulated from layerForPacket below
     s_packetUvScaleX.clear();       // SHADOW-PROP-ALPHA-ATLAS-1: repopulated below
@@ -32,6 +33,7 @@ void GpuStaticPropBatcher::finalizePrologue() {
 }
 
 void GpuStaticPropBatcher::publishGeometry() {
+    ZoneScopedN("props.publishGeometry");
     {
         struct PerTypeShaderData {
             float hotPinkRGB[4];
@@ -709,7 +711,7 @@ void GpuStaticPropBatcher::finalizeGeometry() {
     graphics::pump_loading_events();
     publishGeometry();
     graphics::pump_loading_events();
-    buildAuthoredMaterials();
+    { ZoneScopedN("props.buildAuthoredMaterials"); buildAuthoredMaterials(); }
     graphics::pump_loading_events();
 
     //
@@ -733,16 +735,16 @@ void GpuStaticPropBatcher::finalizeGeometry() {
     // touched — that's the whole point of §5.0's "legacy first" rule.
     // =======================================================================
 
-    if (prepareMaterialLayout(f)) return;
+    { ZoneScopedN("props.prepareMaterialLayout"); if (prepareMaterialLayout(f)) return; }
 
-    if (buildTextureArrays(f)) return;
+    { ZoneScopedN("props.buildTextureArrays"); if (buildTextureArrays(f)) return; }
     graphics::pump_loading_events();
-    buildPerPacketDrawTables(f);
+    { ZoneScopedN("props.buildPerPacketDrawTables"); buildPerPacketDrawTables(f); }
     graphics::pump_loading_events();
 
     if (reportMaterialCache(f)) return;
 
-    armCoalesce(f);
+    { ZoneScopedN("props.armCoalesce"); armCoalesce(f); }
 }
 
 bool GpuStaticPropBatcher::packetAlphaTest(uint32_t packet) const {
