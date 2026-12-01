@@ -230,6 +230,12 @@ void GuiRuntime::SetEditorMode(bool on) {
     }
 }
 bool GuiRuntime::IsEditorMode() { return s_editorMode; }
+void GuiRuntime::FocusEditorPanel(std::string_view name) {
+    ImGui::SetNextWindowFocus();
+    if (auto* window = ImGui::FindWindowByName(std::string(name).c_str()))
+        if (window->DockNode && window->DockNode->TabBar)
+            window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+}
 
 void GuiRuntime::NotifyResize(int framebufferW, int framebufferH,
                                int windowW, int windowH)

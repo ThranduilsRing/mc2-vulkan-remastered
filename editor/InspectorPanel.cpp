@@ -13,7 +13,7 @@
 #include "InspectorPanel.h"
 
 #include "imgui.h"
-#include "imgui_internal.h"
+#include "../GuiRuntime/GuiRuntime.h"
 
 #include "EditorObjectMgr.h"
 #include "EditorObjects.h"
@@ -151,10 +151,7 @@ void InspectorPanel::Draw()
 
     if (s_focusPending)
     {
-        ImGui::SetNextWindowFocus();
-        if (auto* window = ImGui::FindWindowByName("Inspector"))
-            if (window->DockNode && window->DockNode->TabBar)
-                window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+        GuiRuntime::FocusEditorPanel("Inspector");
         s_focusPending = false;
     }
     ImGui::SetNextWindowSize(ImVec2(300.f, 360.f), ImGuiCond_FirstUseEver);
