@@ -6,7 +6,9 @@
 #define MC2_SEH_EXCEPT(filter) __except(filter)
 #else
 #include <cstdint>
+#if defined(__i386__) || defined(__x86_64__)
 #include <x86intrin.h>
+#endif
 #define __forceinline inline __attribute__((always_inline))
 #define __cdecl
 #define __stdcall

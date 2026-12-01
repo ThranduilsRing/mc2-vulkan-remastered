@@ -262,7 +262,7 @@ def _run_deploy_harness(tmp_path, monkeypatch, *, skip_kit, reuse, previous):
     written, order = {}, []
     for name, value in (("check_exe_fresh", None), ("seed_build_dlls", None), ("check_free_space_for_payload", None),
                         ("check_hardlink_isolation", None), ("check_install_complete", []), ("ensure_stock_pak", None),
-                        ("deploy_inputs", {}), ("enumerate_payload", []), ("viewer_payload", [])):
+                        ("require_pak_ok", None), ("deploy_inputs", {}), ("enumerate_payload", []), ("viewer_payload", [])):
         monkeypatch.setattr(dp, name, lambda *a, _v=value, **k: _v)
     monkeypatch.setattr(dp, "git_head", lambda *a: head)
     monkeypatch.setattr(dp, "record_deploy_inputs",

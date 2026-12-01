@@ -1051,6 +1051,16 @@ def main() -> int:
                     help="SCREEN-SETTLE-SHOT-1: screenshot a front-end screen (logistics, campaign_missions, mechbay, ...) after N settled "
                          "frames instead of a mission bookmark sweep; delegates to scripts/screen_shot.py")
     args = ap.parse_args()
+    if Path(args.exe).name.lower() == "mission editor.exe":
+        import run_editor_capture
+        sys.argv = [run_editor_capture.__file__, "--exe", args.exe,
+                    "--mission", "stock:" + args.mission,
+                    "--out", str(Path(args.out_dir or DEFAULT_OUT) / "editor.tga"),
+                    "--frame", str(args.trigger_frame),
+                    "--arg=-smoke-inspector", "--arg=-smoke-frame-selection"]
+        for declaration in args.env_declare:
+            sys.argv.extend(["--env", declaration])
+        return run_editor_capture.main()
     if args.strict_env:
         _dirty = {k: v for k, v in env_pin.scrubbable_ambient().items() if not env_pin.is_harness_only(k)}
         if _dirty:
@@ -1062,7 +1072,7 @@ def main() -> int:
     if args.screen:
         import screen_shot
         return screen_shot.run(Path(args.exe), args.screen, Path(args.out_dir or "tests/visual/captures/screens"),
-                               declared=env_pin.parse_declarations(args.env_declare))
+                               declared=env_pin.parse_declarations(args.env_declare), show_window=args.show_window)
 
     # WATER-VISUAL-GATE-1 concurrent-safety: opt out of the global kill, and
     # always restore the desktop cursor on exit (the sweep parks it center).

@@ -1,27 +1,33 @@
-# Match 3rdparty/vcpkg.json; provision before project() loads the toolchain.
+# One-time Windows provisioning (PowerShell, from the source root):
+# $env:VCPKG_DOWNLOADS="G:/mc2-tmp/slot03/sdl3-downloads"
+# $env:VCPKG_DEFAULT_BINARY_CACHE="G:/mc2-tmp/slot03/sdl3-binaries"
+# $env:VCPKG_MAX_CONCURRENCY="3"
+# $env:VCPKG_ROOT="G:/mc2-tmp/slot03/sdl3-vcpkg"
+# $env:VCPKG_INSTALLED_DIR="G:/mc2-tmp/slot03/sdl3-installed"
+# git init G:/mc2-tmp/slot03/sdl3-vcpkg
+# git -C G:/mc2-tmp/slot03/sdl3-vcpkg fetch --depth 1 https://github.com/microsoft/vcpkg.git ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
+# git -C G:/mc2-tmp/slot03/sdl3-vcpkg checkout --detach FETCH_HEAD
+# G:/mc2-tmp/slot03/sdl3-vcpkg/bootstrap-vcpkg.bat -disableMetrics
+# G:/mc2-tmp/slot03/sdl3-vcpkg/vcpkg.exe install --x-manifest-root=3rdparty --x-install-root=G:/mc2-tmp/slot03/sdl3-installed --triplet=x64-windows
+# Subsequent configures consume this warm installation without fetching.
 set(VCPKG_MANIFEST_DIR "${CMAKE_CURRENT_LIST_DIR}/../3rdparty" CACHE PATH "")
-set(VCPKG_TARGET_TRIPLET x64-windows CACHE STRING "")
+if(CMAKE_HOST_WIN32)
+    set(VCPKG_TARGET_TRIPLET x64-windows CACHE STRING "")
+else()
+    set(VCPKG_TARGET_TRIPLET x64-linux CACHE STRING "")
+endif()
 if(NOT CMAKE_TOOLCHAIN_FILE)
-    set(_mc2_vcpkg "${CMAKE_BINARY_DIR}/_deps/vcpkg")
+    set(_mc2_vcpkg "$ENV{VCPKG_ROOT}")
     if(NOT EXISTS "${_mc2_vcpkg}/scripts/buildsystems/vcpkg.cmake")
-        find_package(Git REQUIRED)
-        execute_process(COMMAND "${GIT_EXECUTABLE}" init "${_mc2_vcpkg}"
-            RESULT_VARIABLE _rc)
-        if(NOT _rc EQUAL 0)
-            message(FATAL_ERROR "Cannot initialize vcpkg checkout (${_rc})")
-        endif()
-        execute_process(COMMAND "${GIT_EXECUTABLE}" fetch --depth 1
-            https://github.com/microsoft/vcpkg.git ba33ef1a2fb3c6519e819cd767bb8fd1677f1323
-            WORKING_DIRECTORY "${_mc2_vcpkg}" RESULT_VARIABLE _rc)
-        if(NOT _rc EQUAL 0)
-            message(FATAL_ERROR "Cannot fetch pinned vcpkg (${_rc})")
-        endif()
-        execute_process(COMMAND "${GIT_EXECUTABLE}" checkout --detach FETCH_HEAD
-            WORKING_DIRECTORY "${_mc2_vcpkg}" RESULT_VARIABLE _rc)
-        if(NOT _rc EQUAL 0)
-            message(FATAL_ERROR "Cannot check out pinned vcpkg (${_rc})")
-        endif()
+        message(FATAL_ERROR "Provision pinned SDL3 dependencies first: see cmake/Mc2Vcpkg.cmake")
     endif()
-    set(CMAKE_TOOLCHAIN_FILE "${_mc2_vcpkg}/scripts/buildsystems/vcpkg.cmake"
-        CACHE FILEPATH "")
+    find_package(Git REQUIRED)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_mc2_vcpkg}" rev-parse HEAD
+        OUTPUT_VARIABLE _mc2_vcpkg_revision OUTPUT_STRIP_TRAILING_WHITESPACE)
+    if(NOT _mc2_vcpkg_revision STREQUAL "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323")
+        message(FATAL_ERROR "VCPKG_ROOT must use the manifest's pinned baseline")
+    endif()
+    set(VCPKG_INSTALLED_DIR "$ENV{VCPKG_INSTALLED_DIR}" CACHE PATH "")
+    set(VCPKG_INSTALL_OPTIONS --no-downloads CACHE STRING "")
+    set(CMAKE_TOOLCHAIN_FILE "${_mc2_vcpkg}/scripts/buildsystems/vcpkg.cmake" CACHE FILEPATH "")
 endif()

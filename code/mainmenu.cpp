@@ -29,6 +29,7 @@ struct DDSURFACEDESC2 {
 #include"mechlopedia.h"
 #include"gamesound.h"
 #include"aanimobject.h"
+#include <cmath>
 #include"multplyr.h"
 
 #include"prefs.h"
@@ -753,9 +754,9 @@ void MainMenu::update()
 		soundSystem->playDigitalMusic(tuneId);
 	}
 
-	bLoadShown = bLoad && endAnim.isDone();
-	if ( !introMovie && !bLoad && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadgame" )
-		handleMessage( 0, MM_MSG_LOAD );
+	bLoadShown = (bLoad || bLoadCampaign) && endAnim.isDone();
+	if ( !introMovie && !bLoadCampaign && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadgame" )
+		handleMessage( 0, MM_MSG_NEW_CAMPAIGN );
 	if ( !introMovie && !bOptions && mc2::gate::str<"MC2_BOOT_TO_SCREEN">().starts_with( "options" ) )
 		handleMessage( 0, MM_MSG_OPTIONS );
 	if ( endAnim.isDone() )
@@ -1107,7 +1108,20 @@ bool MainMenu::occludesLogisticsScreens() const
 	// is the correct gate: MissionBegin sets it true for the entire splash
 	// and false for the in-logistics ESC menu, where the screen behind the
 	// semi-transparent dim is supposed to show.
-	return bDrawBackground;
+	return bDrawBackground || bRulesDlg;
+}
+
+void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
+{
+	// The eight Planet tiles move together; the stars and menu frame stay fixed.
+	const double driftTime = gos_GetElapsedTime();
+	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
+	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
+	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+		scene.animObjects[i].move(driftX, driftY);
+	scene.render();
+	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+		scene.animObjects[i].move(-driftX, -driftY);
 }
 
 void MainMenu::render()
@@ -1137,7 +1151,7 @@ void MainMenu::render()
 	}
 
 	
-	if ( bDrawBackground && rendersDefsPageOverlay() )
+	if ( (bDrawBackground || bRulesDlg) && rendersDefsPageOverlay() )
 	{
 		float dw = 0.f, dh = 0.f;
 		if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.f )
@@ -1189,9 +1203,9 @@ void MainMenu::render()
 		GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 		drawRect( rect, color );
 
-		if ( bDrawBackground )
+		if ( bDrawBackground && !bRulesDlg )
 		{
-			background.render();
+			renderPlanetBackground(background);
 			if (!bRulesDlg) intro.render();
 			if ( !intro.allAnimObjectsDone() && !introOver && !bHostLeftDlg )
 				return;

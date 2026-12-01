@@ -80,6 +80,7 @@ void setImguiWantsKeyboard(bool v);
 // game (camera zoom); ImGui still receives them through its own backend.
 // One frame of hover staleness is acceptable (hover is spatial/slow).
 void setImguiHoversMouse(bool v);
+bool imguiOwnsMouse(); // Shared camera guard: capture OR hover, for every panel.
 
 // Legacy modal state remains published; it cannot override ImGui input ownership.
 void setGameModalActive(bool v);

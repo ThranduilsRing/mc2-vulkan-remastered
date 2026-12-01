@@ -30,6 +30,36 @@ size_t getRecipeShadowLeaves(int32_t recipe, std::vector<GpuStaticPropInstance>&
 }
 }
 
+TEST_CASE("static caster set: hidden casters keep a complete drift snapshot") {
+    const auto saved = RenderCore::sceneDebugView();
+    struct Restore { RenderCore::SceneDebugView value; ~Restore() { RenderCore::sceneDebugView() = value; } } restore{saved};
+    auto& view = RenderCore::sceneDebugView();
+    view.visible = RenderCore::kSceneAllCategories & ~(RenderCore::kSceneProps | RenderCore::kSceneTrees);
+    RecipeFeed feed;
+    feed.add(1, 10); feed.add(2, 20);
+    int tree = 0, building = 0;
+    mc2shadow::StaticCasterSet set;
+    set.beginRebuild();
+    set.add({&tree, 1, 1, mc2shadow::CasterKind::TerrainObject, 0, mc2shadow::kObjectClassTree});
+    set.add({&building, 2, 2, mc2shadow::CasterKind::Building});
+    set.endRebuild();
+    std::vector<GpuStaticPropInstance> leaves;
+    set.resolveForBake(0, leaves);
+    CHECK(leaves.empty());
+    CHECK(set.logDriftSinceLoad(0) == 0); // formerly indexed an empty snapshot and fast-failed
+    set.settleLoadSnapshot();
+    CHECK(set.logDriftSinceLoad(0) == 0);
+    view.visible = RenderCore::kSceneAllCategories & ~RenderCore::kSceneTrees;
+    set.resolveForBake(0, leaves);
+    REQUIRE(leaves.size() == 1); CHECK(leaves[0].typeID == 20);
+    view.visible = RenderCore::kSceneAllCategories & ~RenderCore::kSceneProps;
+    set.resolveForBake(0, leaves);
+    REQUIRE(leaves.size() == 1); CHECK(leaves[0].typeID == 10);
+    view.visible = RenderCore::kSceneAllCategories;
+    set.resolveForBake(0, leaves);
+    CHECK(leaves.size() == 2);
+}
+
 TEST_CASE("static caster set: turrets never enter the bake and live poses replace their registry fallback") {
     RecipeFeed feed;
     feed.add(1,10); feed.add(2,20); feed.add(3,30);

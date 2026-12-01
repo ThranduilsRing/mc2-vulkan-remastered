@@ -243,7 +243,8 @@ def record_deploy_inputs(target, inputs, hashes, items):
     for src, rel, kind in items:
         if kind not in ("exe", "pdb", "shader", "dll"):
             s = Path(src).stat()
-            sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], hashes[rel][0]]
+            digest = hashes[rel][0] if rel in hashes else sha256_file(src)
+            sources[str(src)] = [[s.st_size, s.st_mtime_ns, s.st_ctime_ns], digest]
     value = dict(inputs=inputs, manifest=sha256_file(Path(target) / MANIFEST_NAME),
                  outputs=outputs, hashes=inventory, sources=sources)
     pending = None
@@ -2120,8 +2121,11 @@ def ensure_engine_normal_cooks(target_dir, cooker=subprocess.run):
 
 def verify_engine_normals_present(target_dir):
     """A code-only deploy skips the cook; the target must still hold all six normals and a current cook stamp (asset_parity does not check them)."""
+    from asset_parity import packed_superseded
+    packed = packed_superseded(target_dir)  # the reuse receipt already validates the containing packs
     tex = os.path.join(target_dir, "data", "textures")
-    problems = [f"mat{i}_normal.ktx2 missing" for i in range(6) if not os.path.isfile(os.path.join(tex, f"mat{i}_normal.ktx2"))]
+    problems = [f"mat{i}_normal.ktx2 missing" for i in range(6)
+                if not os.path.isfile(os.path.join(tex, f"mat{i}_normal.ktx2")) and f"data/textures/mat{i}_normal.ktx2" not in packed]
     try:
         with open(os.path.join(tex, "engine_normals.cookver"), encoding="utf-8") as f:
             found = f.read().strip()
@@ -3595,7 +3599,7 @@ def viewer_payload(build_dir, build64_root, head, root=None, require_clean=True)
 
 
 def dll_source_dirs(src_root):
-    """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2, zlib1), the ffmpeg
+    """Real homes of the runtime DLLs a fresh Ninja tree lacks: the repo's 3rdparty/lib/x64 (SDL2), the ffmpeg
     bin dir, and the Visual Studio redist CRT (msvcp140*, vcruntime140*). No other worktree is consulted."""
     dirs = [os.path.join(src_root, "3rdparty", "lib", "x64"),
             os.path.join(src_root, "3rdparty", "ffmpeg-lgpl-win64", "bin"),
@@ -3792,7 +3796,8 @@ PAK_REL = "paks/stock.mc2pak"
 def _pak_cache_lock(path, wait=True):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
-        deadline = time.monotonic() + (10 if wait else 0)
+        deadline = time.monotonic() + (PAK_PACK_TIMEOUT_S if wait else 0)
+        progress = time.monotonic() + 10
         while True:
             try:
                 if os.name == "nt":
@@ -3806,6 +3811,9 @@ def _pak_cache_lock(path, wait=True):
             except OSError:
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"pak cache entry in use: {path}")
+                if time.monotonic() >= progress:
+                    print(f"[pak cache] waiting for pack holder: {path}", flush=True)
+                    progress = time.monotonic() + 30
                 time.sleep(0.05)
         yield
 
@@ -4391,6 +4399,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             if args.target == "game":  # v0.4 must ship precooked trees; lane installs keep the soft warning
                 fail(f"tree model precook failed: {exc}")
             log(f"WARN: tree model precook failed: {exc}; runtime will cook missing models")
+            inputs = None  # a retry must not reuse a deploy whose cook did not finish
     installed = os.path.join(target, exe_name)
     require_head_exe(installed, source_head, src_root)
     if sha256_file(installed) != sha256_file(os.path.join(build_dir, exe_name)):
@@ -4412,8 +4421,11 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         log(f"deployed SPIR-V audit OK: {spv_n} .spv identical to the build, descriptor/push ABI matches")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
-    ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
-    if not reuse and not args.no_pack and exe_name != EDITOR_EXE:
+    if reuse:
+        require_pak_ok(target)  # the reuse receipt already checked the pack's recorded stamp and sampled bytes
+    else:
+        ensure_stock_pak(src_root, target, hashes)  # editor deploys too: retire_unowned would prune the pak otherwise
+    if not reuse and not args.no_pack and exe_name.lower() != EDITOR_EXE:
         with deploy_phase("pack assets", 3600):
             pack_status = pack_target(src_root, target, hashes)
         log(f"[PACK_DEPLOY] {pack_status}")
@@ -4429,7 +4441,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         value = json.loads((Path(target) / REUSE_NAME).read_text())
         value["sources"] = old_reuse["sources"]
         (Path(target) / REUSE_NAME).write_text(json.dumps(value, sort_keys=True), encoding="utf-8")
-    elif kit_manifest and inputs is not None:
+    elif inputs is not None:
         record_deploy_inputs(target, inputs, hashes, items)
     log("deploy COMPLETE â€” payload verified, manifest written")
 

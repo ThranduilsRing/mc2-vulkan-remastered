@@ -58,7 +58,8 @@ void StaticCasterSet::endRebuild() {
 }
 
 void StaticCasterSet::takeLoadSnapshot() {
-    loadHash_ = resolve(loadLeaves_);
+    // Drift ranges describe every entry, independently of the current debug view.
+    loadHash_ = resolve(loadLeaves_, true, false);
     // per-entry ranges of the snapshot, for the drift log
     loadRanges_.assign(entries_.size(), {0u, 0u});
     std::vector<GpuStaticPropInstance> one;
@@ -283,12 +284,13 @@ void StaticCasterSet::appendMoverLeaves(std::vector<GpuStaticPropInstance>& leav
         if (!moverPropFeed().contains(movers_[i].owner,frame)) GpuStaticPropRegistry::getRecipeShadowLeaves(movers_[i].recipeIndex,leaves);
 }
 
-uint64_t StaticCasterSet::resolve(std::vector<GpuStaticPropInstance>& leaves, bool wantHash) const {
+uint64_t StaticCasterSet::resolve(std::vector<GpuStaticPropInstance>& leaves, bool wantHash, bool applyDebugView) const {
     leaves.clear();
     uint64_t h = fnv1a(nullptr, 0);
     std::vector<GpuStaticPropInstance> one;
     for (uint32_t i : resolveOrder()) {
         const StaticCasterEntry& e = entries_[i];
+        if (applyDebugView && casterHiddenByDebugView(e)) continue;
         one.clear();
         if (GpuStaticPropRegistry::getRecipeShadowLeaves(e.recipeIndex, one) == 0) continue;
         if (wantHash) {

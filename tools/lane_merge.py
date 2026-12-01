@@ -170,29 +170,39 @@ UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 
 
 def run(root: str, cmd: list[str], env: dict | None = None) -> subprocess.CompletedProcess:  # non-git commands (the ratchets)
-    return subprocess.run(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                          encoding="utf-8", errors="replace", **console_child.child_kwargs(redirected=True))
+    return run_logged(root, cmd, env=env, full_output=True)
 
 
-def run_logged(root, cmd, env=None, log_path=None):
+def run_logged(root, cmd, env=None, log_path=None, full_output=False):
     """Stream merged child output to the console and optional persistent log; retain a short failure tail."""
+    import threading
     if log_path:
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
         with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, encoding="utf-8", errors="replace",
                               **console_child.child_kwargs(redirected=True)) as child:
-            tail = deque(maxlen=8)
+            stopped = threading.Event()
+            started = time.monotonic()
+            def heartbeat():
+                while not stopped.wait(30):
+                    print(f"lane_merge: pid={child.pid} running secs={time.monotonic() - started:.1f}", flush=True)
+            threading.Thread(target=heartbeat, daemon=True).start()
+            tail = deque(maxlen=None if full_output else 8)
             failures = []
-            for line in child.stdout:
-                print(line, end="", flush=True)
-                if log:
-                    log.write(line)
-                    log.flush()
-                tail.append(line)
-                if failure_line(line):
-                    failures.append(line)
-            return subprocess.CompletedProcess(cmd, child.wait(), "".join(dict.fromkeys(failures + list(tail))))
+            try:
+                for line in child.stdout:
+                    print(line, end="", flush=True)
+                    if log:
+                        log.write(line)
+                        log.flush()
+                    tail.append(line)
+                    if failure_line(line):
+                        failures.append(line)
+            finally:
+                stopped.set()
+            output = "".join(tail) if full_output else "".join(dict.fromkeys(failures + list(tail)))
+            return subprocess.CompletedProcess(cmd, child.wait(), output)
 
 
 def git(root: str, *args: str) -> subprocess.CompletedProcess:
@@ -684,6 +694,74 @@ def quick_rows(root: str, runner=run, base=None) -> list[tuple[str, int, str]]:
     return failed
 
 
+def repair_generated_checks(root, base):
+    """Repair only exact stale diagnostics, then require every check to pass."""
+    changed = set()
+    paths = lines(git_out(root, "diff", "--name-only", base, "HEAD"))
+    import contracts_cache as cc
+    affected = cc.affected_rows(root, paths)
+    checks = [("background_launch", "scripts/check-background-launch.py", ["--quiet"]),
+              ("gate_gen_check", "tools/gate_gen.py", ["--check"])]
+    for label, script, args in checks:
+        if label not in affected or not Path(root, script).is_file():
+            continue
+        command = [sys.executable, "-B", script, *args]
+        result = run(root, command)
+        stale = stale_generated(result.returncode, result.stdout)
+        if stale:
+            refresh_generated(root, stale)
+            changed.update(p for files, _, _ in GENERATED_REGENERATORS if files & stale for p in files)
+            result = run(root, command)
+        if result.returncode:
+            raise Stop(6, f"pre-gate {label} failed:\n{result.stdout}")
+    return changed
+
+
+LEDGER = Path('A:/Games/mc2-ops/ledger.py')
+JOB_STATE = Path.home() / '.claude/plugins/data/codex-openai-codex/state'
+
+
+def mark_shipped(root, refs):
+    """Mark recorded lane task IDs, including Codex jobs identified by assignment branch."""
+    import csv
+    ledger = LEDGER
+    if not ledger.is_file():
+        print('ledger: NOT RUN (ledger.py missing)', file=sys.stderr)
+        return
+    branches = set()
+    current = git_out(root, "branch", "--show-current")
+    for ref in refs:
+        named = ref.removeprefix('refs/heads/')
+        if named.startswith('claude/'):
+            branches.add(named)
+        else:
+            branches.update(lines(git_out(root, "for-each-ref", "--format=%(refname:short)",
+                                          "--points-at", ref, "refs/heads/claude/")))
+    branches.discard(current)
+    if not branches:
+        return
+    names = {b.removeprefix('claude/') for b in branches}
+    with ledger.with_suffix('.tsv').open(encoding='utf-8', newline='') as stream:
+        rows = list(csv.DictReader(stream, delimiter='\t'))
+    for row in rows:
+        task = row['task_id']
+        if row['outcome'] == 'shipped':
+            continue
+        matched = task in names or task in branches
+        if not matched and row['provider'].lower() in ('codex', 'deepseek'):
+            for path in JOB_STATE.glob(f'*/jobs/{task}.json'):
+                job = json.loads(path.read_text(encoding='utf-8'))
+                branch = re.search(r'\bbranch=(\S+)', (job.get('request') or {}).get('prompt', ''))
+                matched = bool(branch and branch[1] in branches)
+                if matched:
+                    break
+        if matched:
+            result = run(root, [sys.executable, '-B', str(ledger), 'mark', task, 'shipped'])
+            if result.returncode:
+                raise Stop(6, f'ledger mark shipped failed for {task}:\n{result.stdout}')
+            print(f'ledger: shipped {task}')
+
+
 def host_jobs():
     try:
         return str(max(1, int(Path("A:/Games/mc2-ops/JOBS").read_text().strip())))
@@ -733,6 +811,18 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         if label == "build" and editor:
             rest += [*DEFAULT_TARGETS, "EditRel"]
         cmd = [git_bash(), path] + rest if script.endswith(".sh") else [sys.executable, path] + rest
+        if label in ("scripts_tests", "tools_tests") and runner is None:
+            selection = subprocess.run(cmd + ["--list"], cwd=root, env=verify_env(root),
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                       **console_child.child_kwargs(redirected=True))
+            if selection.returncode:
+                print(selection.stdout + selection.stderr, flush=True)
+                return label, selection.returncode, selection.stdout + selection.stderr
+            modules = [m for m in lines(selection.stdout) if m.endswith(".py")]  # --list also prints ROW INPUTS / UNMAPPED notes
+            if not modules:
+                return label, 0, "no tests mapped to diff"
+            cmd = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                   "--import-mode=importlib", "-n", "auto", *modules]
         log_path = os.path.join(root, "build64-ninja", "lane-merge-verify-" + label + ".log")
         print(f"lane_merge: {label} log: {log_path}", flush=True)
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
@@ -1478,7 +1568,10 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     py = [sys.executable, "-B"]
     failed = []
     # First, so the checks below see the regenerated artifacts and a stale gate_gen/log-tag table is not reported twice.
+    started = time.monotonic()
+    print("[PRE_GATE] step=regenerate-all start", flush=True)
     regen_changed, regen_fail = pre_gate_regen(root)
+    print(f"[PRE_GATE] step=regenerate-all end secs={time.monotonic() - started:.3f}", flush=True)
     print(f"pre-gate: regenerate-all: {'FAIL' if regen_fail else 'OK'}", flush=True)
     if regen_fail:
         print(regen_fail, flush=True)
@@ -1511,7 +1604,10 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
         print("pre-gate: exe-fingerprint: FAIL\nthe built exe embeds a different sha than HEAD; rebuild (scripts/ninja_build.py) before the gate", flush=True)
         failed.append("exe-fingerprint")
     for label, cmd in steps:
+        started = time.monotonic()
+        print(f"[PRE_GATE] step={label} start", flush=True)
         r = run(root, cmd)
+        print(f"[PRE_GATE] step={label} end secs={time.monotonic() - started:.3f} rc={r.returncode}", flush=True)
         rc, out = r.returncode, "\n".join(lines(r.stdout)[-15:])
         print(f"pre-gate: {label}: {'OK' if rc == 0 else 'FAIL'}", flush=True)
         if rc:
@@ -1809,6 +1905,8 @@ def main(argv: list[str] | None = None) -> int:
             affected = cc.affected_rows(root, paths)
             ratchets = [r for r in RATCHETS if ("cxx17_ratchet" if r[0] == "cxx17" else r[0]) in affected]
             semantic = semantic_precheck(root, tools_dir, paths)
+            if semantic:
+                raise Stop(6, "semantic drift before regeneration: " + str(semantic))
             accepted = lane_merge_baseline.base_baseline_check(root, tools_dir, window_base, ratchets, RATCHET_BASELINES, run, git, lines)
             checked = run_ratchets(root, tools_dir, tighten=False, rows=ratchets)
             debt = semantic + accepted + [(label, rc, tail) for label, rc, tail in checked if rc]
@@ -1817,11 +1915,17 @@ def main(argv: list[str] | None = None) -> int:
             artifacts = regenerate_derived(root, window_base)
             record_ratchet_baselines(root, tools_dir, ratchets)
             artifacts += ["docs/split-map.md"] if any(r[0] == "split_map" for r in ratchets) else []
+            artifacts += sorted(repair_generated_checks(root, window_base))
             rechecked = run_ratchets(root, tools_dir, tighten=False, rows=ratchets)
             remaining = [(label, rc, tail) for label, rc, tail in rechecked if rc]
             remaining += semantic_precheck(root, tools_dir, paths)
             if remaining:
                 raise Stop(6, "ratchet recheck after regeneration failed: " + str(remaining))
+            qfailed = quick_rows(root, base=window_base)
+            if qfailed:
+                print(f"BATCH STOPPED at quick rows ({', '.join(q[0] for q in qfailed)}) merged={len(merged)} remaining=(none)")
+                raise Stop(6, "pre-gate quick rows failed: " + str(qfailed))
+            artifacts += sorted(GENERATED)
             follow = commit_tightened(root, pre_dirty, artifacts)
             merge_sha, _, count = merged[-1]
             merged[-1] = (merge_sha, follow, count)
@@ -1834,14 +1938,6 @@ def main(argv: list[str] | None = None) -> int:
         record = dict(derived_notes=derived_notes, base=window_base, head=git_out(root, "rev-parse", "HEAD"), started=window_started,
                       tree=git_out(root, "rev-parse", "HEAD^{tree}"), **({"hotfix": True} if args.hotfix else {}))
         record_path = Path(root) / "build64-ninja/merge-window.json"
-        if batch and merged and not stopped:
-            qfailed = quick_rows(root, base=window_base)
-            if qfailed:
-                for label, rc, tail in qfailed:
-                    print(f"lane_merge: quick row {label} exited {rc}; last lines:\n{tail}", file=sys.stderr)
-                print(f"BATCH STOPPED at quick rows ({', '.join(q[0] for q in qfailed)}) merged={len(merged)} remaining=(none)")
-                return 6
-            commit_tightened(root, set(), GENERATED)
         if batch and merged and not stopped and args.stage and not batch_lint_ok(root):
             print(f"BATCH STOPPED at lint (merged={len(merged)}); fix, commit, re-run --lint HEAD"); return 6
         record.update(head=git_out(root, "rev-parse", "HEAD"), tree=git_out(root, "rev-parse", "HEAD^{tree}"))
@@ -1856,6 +1952,8 @@ def main(argv: list[str] | None = None) -> int:
                     verdict, vresults = "FAIL", [("exe-fingerprint", 1, why)]
         merge_sha, follow, _ = merged[-1] if merged else (git_out(root, "rev-parse", "--short=9", "HEAD"), None, 0)
         record.update(verify=verdict, merge_seconds=time.time() - window_started)
+        if batch and not stopped and verdict == "OK":
+            mark_shipped(root, refs)
         if Path(root, "scripts/ninja_build.py").is_file():
             record_path.parent.mkdir(parents=True, exist_ok=True)
             record_path.write_text(json.dumps(record), encoding="utf-8")

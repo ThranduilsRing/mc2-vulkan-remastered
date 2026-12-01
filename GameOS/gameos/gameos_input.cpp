@@ -278,6 +278,11 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
     {
         float snx, sny;
         if (input::scriptMouseNorm(&snx, &sny)) {
+            // Script points use the full display, like physical input above.
+            if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh)) {
+                snx = (snx * w - bx) / bw;
+                sny = (sny * h - by) / bh;
+            }
             if (pXPosition) *pXPosition = snx;
             if (pYPosition) *pYPosition = sny;
         }

@@ -31,7 +31,8 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/run_visual_capture.py` | 938 | `nofocus.spawn` | offscreen |
 | `scripts/screen_shot.py` | 103 | `nofocus.spawn` | offscreen |
 | `scripts/smoke_lib/runner.py` | 347 | `nofocus.spawn` | offscreen |
-| `scripts/sweep_campaign.py` | 108 | `nofocus.spawn` | offscreen |
+| `scripts/sweep_campaign.py` | 127 | `nofocus.spawn` | offscreen |
+| `scripts/sweep_campaign.py` | 234 | `nofocus.spawn` | offscreen |
 | `scripts/test_release_zip_install.py` | 263 | `nofocus.run` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 88 | `nofocus.run` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 126 | `nofocus.run` | offscreen |
@@ -76,7 +77,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/tracy_capture_compare.py` | 816 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 122 | `nofocus.spawn` | offscreen |
 
-Total engine launch sites: 66
+Total engine launch sites: 67
 
 ## Shell launchers (RULE 9)
 

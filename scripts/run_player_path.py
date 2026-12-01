@@ -38,7 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from smoke_lib import fingerprint, nofocus, host_lease  # noqa: E402
+from smoke_lib import fingerprint, nofocus  # noqa: E402
 from smoke_lib import via_menu  # noqa: E402
 from smoke_lib import playpath_checks as ppc  # noqa: E402
 
@@ -145,7 +145,7 @@ def fingerprint_problems(text: str, exe: Path) -> list:
     return [l for l in lines if "MISMATCH" in l or "absent" in l or "unavailable" in l] or (["[DEPLOY_FINGERPRINT] not OK"] if bad else [])
 
 
-def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True) -> dict:
+def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True, warn_hitches: bool = False) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
     if missing:
@@ -302,7 +302,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
         pids = {proc.pid} | {c.pid for c in children}
         new_crashes = ppc.own_crash_dirs(crashes, crashes0, pids)
         problems += ppc.exit_problems(ppc.trace_events(trace, trace0), pids, ppc.hitch_ms(text), new_crashes,
-                                     gate_load=host_lease.gate_window_blocks())
+                                     gate_load=warn_hitches)
     for name in sc["nonblank"]:
         bp = ppc.blank_problem(out / f"{name}.tga")
         if bp:
@@ -353,6 +353,7 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="", help="evidence root (default G:/mc2-proofs/player-path/<stamp>)")  # drive-path: ok PC path in user-facing help
     ap.add_argument("--env", action="append", default=[], metavar="K=V", help="extra engine env (e.g. MC2_SIM_OVERLAP=0)")
     ap.add_argument("--fresh-options", action="store_true", help="delete <install>/options.cfg before each scenario (the gate install only): rules/mods a scenario ACCEPTs are saved there and must not steer the next one")
+    ap.add_argument("--warn-hitches", action="store_true", help="merge gate only: report slow frames as WARN; nightly keeps FAIL")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--scenario-dir", default="", help="directory of .pp scenarios (default tests/player_path; mod-only scripts live in tests/player_path_mods so the stock sweeps never run them)")
     a = ap.parse_args(argv)
@@ -383,7 +384,7 @@ def main(argv=None) -> int:
     for n in want:
         if a.fresh_options:
             (inst / "options.cfg").unlink(missing_ok=True)
-        r = run_scenario(exe, parse_scenario(scen_dir / f"{n}.pp"), root / n, extra)
+        r = run_scenario(exe, parse_scenario(scen_dir / f"{n}.pp"), root / n, extra, warn_hitches=a.warn_hitches)
         results.append(r)
         print(f"[PLAYER_PATH] {n}: {r['result']} wall={r['wall_s']}s videos={len(r['videos_opened'])} {'; '.join(r['problems'])}", flush=True)
     (root / "summary.json").write_text(json.dumps(results, indent=1), encoding="utf-8")

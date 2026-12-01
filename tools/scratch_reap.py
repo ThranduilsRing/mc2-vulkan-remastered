@@ -20,6 +20,7 @@ import sys
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import console_child  # noqa: E402  (windowless console children; scripts/console_child.py)
+from configure_ninja import SLOT_COUNT  # noqa: E402
 
 from smoke_lib.paths import CRASH_ROOT, SCRATCH_ROOT
 
@@ -27,7 +28,6 @@ ROOTS = (SCRATCH_ROOT, "E:/mc2-tmp")  # drive-path: ok PC slot scratch roots (la
 ARCHIVE = "E:/mc2-archive-2026-10"  # drive-path: ok PC archive, refused as a delete target
 CRASH_MIRROR = CRASH_ROOT
 MAIN_ROOT = "A:/Games/mc2-main"  # drive-path: ok PC canonical worktree (worktree list, slot paths)
-SLOT_COUNT = 12
 LEGACY_PARENT = "E:/"  # drive-path: ok PC legacy E:/mc2-tmp-<name> scratch parent
 LEGACY = ("clc", "dis", "idr", "isp", "mns", "mpl2", "s02", "s03", "s04", "s05", "s06", "s06b", "s06c", "s07",
           "s11", "s11b", "s11c", "s11d", "s12", "s12b", "wrp", "wrs")

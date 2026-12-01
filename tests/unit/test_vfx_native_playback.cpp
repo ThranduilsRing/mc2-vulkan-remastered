@@ -182,7 +182,9 @@ template<class Cloud> void cloud_state(Cloud& legacy, const fx::Instance& native
                 for (size_t i = 0; i < p.vertices.size(); ++i) {
                     CAPTURE(i);
                     for (int axis = 0; axis < 3; ++axis) {
-                        CAPTURE(axis); CAPTURE(std::bit_cast<uint32_t>(p.vertices[i][axis])); CAPTURE(std::bit_cast<uint32_t>(old.m_vertices[i][axis]));
+                        CAPTURE(axis);
+                        CAPTURE(std::bit_cast<uint32_t>(p.vertices[i][axis]));
+                        CAPTURE(std::bit_cast<uint32_t>(old.m_vertices[i][axis]));
                         exact(p.vertices[i][axis], old.m_vertices[i][axis], "pert template");
                     }
                 }
@@ -579,7 +581,8 @@ TEST_CASE_FIXTURE(Platform, "fx_playback/stock classes match legacy lifecycle RN
     for (size_t id = begin; id < end; ++id) {
         const auto& record = library.catalog->effects()[id];
         tested.insert(record.class_id);
-        CAPTURE(id); CAPTURE(record.name);
+        CAPTURE(id);
+        CAPTURE(record.name);
         for (int scenario = 0; scenario < 3; ++scenario) { CAPTURE(scenario); playback(library, id, scenario, lights, clipper); }
     }
     for (auto id : tested) std::printf("native playback class %u %s: identical\n", id, fx::class_name(id));

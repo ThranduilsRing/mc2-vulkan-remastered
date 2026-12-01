@@ -16,18 +16,46 @@ def info(n, exists=True, clean=True, claimed=False, merged=True, branch=None):
 
 
 def test_picks_first_free_skipping_dirty_claimed_unmerged():
-    infos = [info(1, clean=False), info(2, claimed=True), info(3, merged=False, branch="x"), info(4)] + [info(n, exists=False) for n in range(5, 13)]
+    infos = [info(1, clean=False), info(2, claimed=True), info(3, merged=False, branch="x"), info(4)] + [info(n, exists=False) for n in range(5, lane_slot.MAX_SLOTS + 1)]
     assert lane_slot.pick_slot(infos) == (lane_slot.SLOT_PATHS[3], False)
 
 
 def test_creates_next_slot_when_none_free():
-    infos = [info(1, clean=False)] + [info(n, exists=False) for n in range(2, 13)]
+    infos = [info(1, clean=False)] + [info(n, exists=False) for n in range(2, lane_slot.MAX_SLOTS + 1)]
     assert lane_slot.pick_slot(infos) == (lane_slot.SLOT_PATHS[1], True)
 
 
-def test_cap_at_twelve():
-    assert lane_slot.MAX_SLOTS == 12
-    assert lane_slot.pick_slot([info(n, claimed=True) for n in range(1, 13)]) is None
+def test_count_source_of_truth():
+    import scratch_reap
+    assert configure_ninja.SLOT_COUNT == lane_slot.MAX_SLOTS == scratch_reap.SLOT_COUNT == 7
+    assert lane_slot.pick_slot([info(n, claimed=True) for n in range(1, lane_slot.MAX_SLOTS + 1)]) is None
+
+
+def test_acquire_never_inspects_or_recreates_retiring_slots(monkeypatch):
+    seen = []
+    monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
+    monkeypatch.setattr(lane_slot, "claimed_worktrees", lambda: set())
+    def inspect(path, claimed):
+        seen.append(path)
+        return dict(path=path, exists=True, clean=True, claimed=True, merged=True)
+    monkeypatch.setattr(lane_slot, "slot_info", inspect)
+    monkeypatch.setattr(lane_slot, "git", lambda *a: pytest.fail("must not create a worktree"))
+    with pytest.raises(SystemExit, match="all 7 slots are busy"):
+        lane_slot._claim_slot("claude/test", None, False)
+    assert seen == [f"A:/Games/mc2-slot{n:02d}" for n in range(1, 8)]
+
+
+def test_status_discovers_retiring_worktrees(monkeypatch, capsys):
+    monkeypatch.setattr(lane_slot, "strip_stale_excludes", lambda: None)
+    monkeypatch.setattr(lane_slot, "claims", lambda: {})
+    monkeypatch.setattr(lane_slot.glob, "glob", lambda p: ["A:/Games/mc2-slot08"])
+    monkeypatch.setattr(lane_slot, "git", lambda *a: (0, "worktree A:/Games/mc2-slot09", ""))
+    monkeypatch.setattr(lane_slot, "slot_info", lambda p, c: dict(
+        path=p, exists=p.endswith("08"), clean=True, claimed=False, merged=True, branch=None))
+    lane_slot.status()
+    lines = capsys.readouterr().out.splitlines()
+    assert any("slot08" in line and "RETIRING" in line for line in lines)
+    assert any("slot09" in line and "gone" in line for line in lines)
 
 
 def test_release_refuses_dirty_and_non_slot(monkeypatch):
@@ -63,7 +91,7 @@ def test_slot_info_merge_rules(monkeypatch, tmp_path):
 def test_fixed_root_list():
     r = configure_ninja.SCCACHE_FIXED_ROOTS
     assert "A:/Games/mc2-main" in r and "G:/mc2-installs/_precheck/tree" in r
-    assert all(f"A:/Games/mc2-slot{n:02d}" in r for n in range(1, 13))
+    assert [p for p in r if "/mc2-slot" in p] == lane_slot.SLOT_PATHS
     env = configure_ninja.compile_cache_env("A:/Games/mc2-whatever")
     assert env["SCCACHE_BASEDIRS"].split(";") == r  # constant, independent of the root
 

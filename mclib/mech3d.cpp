@@ -373,7 +373,7 @@ void Mech3DAppearance::copyFrom (MechAppearanceData *data)
 	unitAnim().hitGestureId = data->hitGestureId;
 
 	unitAnim().currentFrame = data->currentFrame;
-	currentLOD = data->currentLOD;
+	currentLOD = 0; // Camera-derived; legacy saves may name an unavailable LOD.
 
 	// Mirror of copyTo: only 10 bytes were saved, and a table shorter than that must not be over-written.
 	memcpy(unitAnim().nodeUsed.data(),data->nodeUsed,std::min<size_t>(10,unitAnim().nodeUsed.size()*sizeof(int32_t)));

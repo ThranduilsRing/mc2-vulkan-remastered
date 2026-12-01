@@ -407,7 +407,7 @@ void GameSoundSystem::update (void)
 		currentFragment = 0;
 		moveFromQueueToPlaying();
 
-		if (!currentMessage && !messagesInQueue)		//It is now possible for ALL remaining messages to go away because the pilot/mech died!
+		if (!currentMessage)	// An empty queue slot can precede another pending message.
 			return;
 
 #ifndef VIEWER

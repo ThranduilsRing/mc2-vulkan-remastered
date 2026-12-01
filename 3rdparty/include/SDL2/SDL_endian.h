@@ -36,11 +36,14 @@
 #ifdef __clang__
 #ifndef __PRFCHWINTRIN_H
 #define __PRFCHWINTRIN_H
+/* MC2: LLVM 23 provides _m_prefetch as a builtin. */
+#if !__has_builtin(_m_prefetch)
 static __inline__ void __attribute__((__always_inline__, __nodebug__))
 _m_prefetch(void *__P)
 {
   __builtin_prefetch(__P, 0, 3 /* _MM_HINT_T0 */);
 }
+#endif
 #endif /* __PRFCHWINTRIN_H */
 #endif /* __clang__ */
 

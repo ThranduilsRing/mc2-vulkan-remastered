@@ -20,7 +20,7 @@
 # Tests of pure CPU logic outlive every renderer rewrite.
 
 cmake_minimum_required(VERSION 3.16)
-if(CMAKE_HOST_WIN32)
+if(CMAKE_HOST_WIN32 OR DEFINED ENV{VCPKG_ROOT})
     include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Mc2Vcpkg.cmake")
 endif()
 project(mc2_tests CXX)
@@ -271,6 +271,7 @@ add_executable(mc2_tests
     test_score_sort.cpp         # step 4 B2.4: mc2::sort_scored, the ordering rule that replaces SortList (SS1-SS7)
     test_pqueue_contract.cpp    # step 4 B2.0/B2.5: the open list (mc2::OpenHeap) against the 2000 golden scripts of the removed PriorityQueue (golden/pqueue_golden.h)
     test_gui_bridge.cpp     # widget text bridge: setText / setEntry overload resolution (compile-time, step 4 B1)
+    test_ui_script.cpp
     test_mc2str.cpp         # mc2::str helpers (from_c, ASCII-fold equality/order, ascii_lower/upper) + the stock-identifier corpus against the old compare
     test_resource_strings.cpp
     test_resource_messages.cpp  # typed resource messages over the real catalog (MC2Strings.cpp linked)
@@ -796,6 +797,11 @@ endif()
 # Characterize the production query arithmetic without pulling renderer/sim
 # services into the unit binary. These are verbatim source slices, regenerated
 # on source changes; no second implementation or production query refactor.
+file(READ "${MC2_WORKTREE_ROOT}/code/turret.cpp" turret_source)
+string(REGEX MATCH "WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt\\(effectType\\);[ \t\r\n]*if \\(!weaponFX\\)[ \t\r\n]*return;" turret_fx_guard "${turret_source}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/turret_fx_guard.inc" CONTENT "${turret_fx_guard}")
+set_source_files_properties(test_weapon_events.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/code/turret.cpp")
 function(mc2_height_slice output source begin end)
     file(READ "${MC2_WORKTREE_ROOT}/${source}" text)
     string(FIND "${text}" "${begin}" first)
@@ -826,6 +832,28 @@ mc2_height_slice(layout_mount_helpers code/logisticsvariant_package.cpp
     "namespace {" "int LogisticsVariant::packageCheck(")
 mc2_height_slice(layout_mounts code/logisticsvariant_package.cpp
     "int LogisticsVariant::getPackageMounts(" "LogisticsVariant::LocationPlace LogisticsVariant::packageLocationPlace(")
+mc2_height_slice(logistics_package_lookup code/logisticsvariant.cpp
+    "const mc2pkg::PackageChassis* LogisticsChassis::getPackage()" "int LogisticsChassis::init(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/logistics_package_lookup.inc" CONTENT "${logistics_package_lookup}")
+set_source_files_properties(test_package_chassis.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(capture_blast code/mission_update_test.cpp "bool captureSafeBlast(" "long applyPlayerIntent(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_blast.inc" CONTENT "${capture_blast}")
+mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool recoverCapture =" "    auto* supportGui =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_recovery.inc" CONTENT "${capture_recovery}")
+mc2_height_slice(capture_structure code/mission_update_test.cpp "        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)" "        break;\n    }\n    const bool recoverCapture =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_structure.inc" CONTENT "${capture_structure}")
+mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tif ( ld->getCBills() < 100000000 )" "\t\t\t\tauto fg = ld->getForceGroup();")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_hiring.inc" CONTENT "${campaign_hiring}")
+mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare(0, 6, \"order \") == 0 &&" "\t\tTeam* pTeam = Team::home;\n\t\tconst long homeCmdr = Commander::home ? Commander::home->getId() : -1;\n\t\tlong sel = 0;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${player_eject}")
+mc2_height_slice(simulation_random mclib/routines.cpp "long RandomNumber (long range)" "bool RollDice (long percent)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/simulation_random.inc" CONTENT "${simulation_random}")
+set_source_files_properties(test_appearance_rng.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
+mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_support_safe.inc" CONTENT "${capture_support_safe}")
+set_source_files_properties(test_techbrain_layer.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_armor_stats code/logisticsvariant_stats.cpp
     "int LogisticsVariant::getCost(" "const std::string& LogisticsVariant::getMechClass()")
 mc2_height_slice(layout_armor_pool code/logisticsvariant_stats.cpp
@@ -1125,9 +1153,14 @@ if(MC2_UNIT_ONLY_SOURCES)
             message(FATAL_ERROR "Selected unit source is absent from the full tier: ${source}")
         endif()
     endforeach()
-    if("test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+    if("test_game_rules.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES OR "test_playmovie_deferral.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
         # Campaign persistence uses the same engine stubs as these neighboring cases.
         list(APPEND MC2_UNIT_ONLY_SOURCES test_logistics_mission_info_guards.cpp test_resource_strings.cpp test_playmovie_deferral.cpp test_tick_commit.cpp)
+        list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
+    endif()
+    if("test_object_value_codec.cpp" IN_LIST MC2_UNIT_ONLY_SOURCES)
+        # The codec archive pulls tick_commit; its device-free texture seam lives here.
+        list(APPEND MC2_UNIT_ONLY_SOURCES test_tick_commit.cpp)
         list(REMOVE_DUPLICATES MC2_UNIT_ONLY_SOURCES)
     endif()
     add_executable(mc2_tests_selected ${MC2_UNIT_ONLY_SOURCES})

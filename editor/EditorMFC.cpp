@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 /***************************************************************
 * FILENAME: EditorMFC.cpp
 * DESCRIPTION: Implements the MFC application entry points for the Editor.
@@ -70,7 +71,7 @@ int         g_cliSmokeFoliageCount = -1;   // -1 = not attempted, >=0 = Load() r
 // the engine is up we emit the [ESMOKE v1] summary and hard exit(0): guaranteed
 // termination + rc 0 + a parseable summary, which is all a smoke needs.
 int          g_cliExitAfterSec    = 0;     // 0 = disabled
-unsigned int g_cliExitDeadlineMs  = 0;     // GetTickCount() target, set on first post-init idle
+unsigned int g_cliExitDeadlineMs  = 0;     // mc2::time::ticks32() target, set on first post-init idle
 bool         g_cliEsmokeEmitted   = false;
 
 // Smoke mode suppresses the auto-run-path AfxMessageBox modals (generate/load
@@ -166,7 +167,7 @@ int          g_cliPlaceOobSurvived        = -1;   // -1 = not attempted, 0/1 = s
 bool         g_cliPlaytest          = false;
 int          g_cliPlaytestTimeout   = 120;  // seconds; -playtest-timeout-sec N
 bool         g_cliPlaytestStarted   = false; // one-shot: Start() has been called
-unsigned int g_cliPlaytestDeadline  = 0;     // GetTickCount() target once started
+unsigned int g_cliPlaytestDeadline  = 0;     // mc2::time::ticks32() target once started
 int          g_cliPlaytestWarmFrames = 0;    // frames rendered since auto-load done
 bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exit
 
@@ -175,6 +176,7 @@ bool         g_cliPlaytestDone       = false; // verdict emitted; guards the exi
 // Backend-neutral: the GL backend reads the back buffer, Vulkan asks the present path for its readback.
 std::string  g_cliCapturePath;
 std::string  g_cliCameraPose;   // -camera-pose=x,y,rot,proj,alt (applied once after the load)
+std::string  g_cliGizmoSmoke;   // -smoke-gizmo=translate|rotate: drag/undo proof + selected building
 bool         g_cliSmokeCamera = false;
 bool         g_cliSmokeLowAngle = false;   // -smoke-low-angle: captures look along the ground, not down
 int          g_cliCaptureFrame       = 150;
@@ -263,6 +265,7 @@ static void EarlyTraceBegin()
 #include "ModPicker.h"
 #include "EditorModProject.h"
 #include "EditorPlaytest.h"   // -playtest end-to-end smoke
+#include "UiScript.h"
 #include "EditorTaskRunner.h" // ShutdownKillRunning() on editor exit
 #include "resource.h"   // ID_FOLIAGE_* for the -smoke-foliage-menu WM_COMMAND drive
 #include "EditorDebugView.h"   // -debug-view= / -debug-hide= capture overrides
@@ -437,6 +440,10 @@ static void s_cli_parse(const char* cmd)
 		else if (s_cli_flag_match(tok, "-smoke-validate", "--smoke-validate"))
 		{
 			g_cliSmokeValidate = true;
+		}
+		else if (s_cli_starts_with(tok, "-smoke-gizmo=", &rest))
+		{
+			g_cliGizmoSmoke = rest;
 		}
 		else if (s_cli_flag_match(tok, "-smoke-inspector-edit", "--smoke-inspector-edit"))
 		{
@@ -916,7 +923,7 @@ static void s_smoke_thread(std::stop_token stop)
 		wake.wait_for(lock, stop, std::chrono::milliseconds(milliseconds), [] { return false; });
 		return stop.stop_requested();
 	};
-	DWORD start = ::GetTickCount();
+	DWORD start = mc2::time::ticks32();
 	DWORD loadTick = 0;
 	DWORD sec = (DWORD)(g_cliExitAfterSec > 0 ? g_cliExitAfterSec : 12);
 	// -smoke-foliage-menu: once foliage is loaded, drive the real menu commands via
@@ -925,7 +932,7 @@ static void s_smoke_thread(std::stop_token stop)
 	// main thread, which runs the handler between render frames.
 	if (g_cliSmokeFoliageMenu)
 	{
-		while (!(g_cliSmokeWorkDone && g_smokeMainHwnd) && (::GetTickCount() - start) < 120000u)
+		while (!(g_cliSmokeWorkDone && g_smokeMainHwnd) && (mc2::time::ticks32() - start) < 120000u)
 			if (pause(100)) return;
 		HWND w = (HWND)g_smokeMainHwnd;
 		if (w)
@@ -957,10 +964,10 @@ static void s_smoke_thread(std::stop_token stop)
 
 	while (!stop.stop_requested())
 	{
-		DWORD now = ::GetTickCount();
+		DWORD now = mc2::time::ticks32();
 		if (g_cliSmokeWorkDone && loadTick == 0)
 			loadTick = now;
-		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u);
+		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u) && !ui_script::active();
 		bool absBackstop = (now - start) >= 180000u;   // never-loaded safety exit
 		if (loadedDone || absBackstop)
 		{
@@ -1014,7 +1021,7 @@ void EditorPlaytestSmokeDriverTick()
 				EarlyTrace("OnIdle: -playtest Start()");
 				EditorPlaytest::Start();
 				g_cliPlaytestStarted = true;
-				g_cliPlaytestDeadline = ::GetTickCount() + (unsigned int)secs * 1000u;
+				g_cliPlaytestDeadline = mc2::time::ticks32() + (unsigned int)secs * 1000u;
 
 				if (!EditorPlaytest::IsRunning())
 				{
@@ -1052,7 +1059,7 @@ void EditorPlaytestSmokeDriverTick()
 				EarlyTrace(EditorPlaytest::StatusLine());
 				::ExitProcess(childExit == 0 ? 0 : 3);
 			}
-			else if (::GetTickCount() >= g_cliPlaytestDeadline)
+			else if (mc2::time::ticks32() >= g_cliPlaytestDeadline)
 			{
 				g_cliPlaytestDone = true;
 				EarlyTrace("OnIdle: -playtest TIMEOUT -> Stop()");
@@ -1219,7 +1226,42 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 		// (selected=0, type=none). Facts -> [ESMOKE v1] at exit.
 		if (g_cliSmokeInspector)
 		{
-			SceneOutliner::SelectFirstObject();   // no-op/false on empty map
+			auto* mgr = EditorObjectMgr::instance();
+            auto buildings = mgr->getBuildings();
+            EditorObject* target = nullptr;
+            for (auto it=buildings.begin(); it!=buildings.end(); ++it) {
+                if (!*it) continue;
+                if (!target) target = *it;
+                // The stock capture fixture needs a visible building, not a small prop occluded by the hangar.
+                if (strcmp((*it)->getDisplayName(), "Hangar") == 0) { target = *it; break; }
+            }
+            if (target) { mgr->unselectAll(); mgr->select(*target,true); }
+            // In-engine manager regression: preserve the fixture for the UI script.
+            if (target && target->appearance() && ActionUndoMgr::instance) {
+                const auto count = mgr->getBuildings().size();
+                const auto pos = target->getPosition();
+                const auto id = target->getID();
+                const auto forest = target->getForestID();
+                const auto team = target->getAlignment();
+                const auto yaw = target->appearance()->rotation;
+                auto* history = ActionUndoMgr::instance;
+                const int actions = history->GetActionCount();
+                mgr->deleteSelectedObjects();
+                const bool deleted = mgr->getBuildings().size() + 1 == count
+                    && history->GetActionCount() == actions + 1;
+                const bool undone = history->Undo() && mgr->getBuildings().size() == count;
+                auto* restored = mgr->getObjectAtLocation(pos.x, pos.y);
+                const bool properties = restored && restored->getID() == id
+                    && restored->getPosition() == pos && restored->getForestID() == forest
+                    && restored->getAlignment() == team && restored->appearance()->rotation == yaw;
+                const bool redone = history->Redo() && mgr->getBuildings().size() + 1 == count;
+                const bool cleanup = history->Undo() && mgr->getBuildings().size() == count;
+                fprintf(stderr, "Delete/Undo manager check: delete=%d undo=%d properties=%d redo=%d cleanup=%d\n",
+                    deleted, undone, properties, redone, cleanup);
+                target = mgr->getObjectAtLocation(pos.x, pos.y);
+                if (target) { mgr->unselectAll(); mgr->select(*target,true); }
+            }
+            if (g_cliSmokeFrameSelection) EditorInterface::frameSelectedObjects();
 			InspectorPanel::Open();
 			bool had = InspectorPanel::GetSelectionSummary(
 				g_cliSmokeInspectorType, sizeof(g_cliSmokeInspectorType));
@@ -1246,6 +1288,13 @@ BOOL EditorMFCApp::OnIdle(LONG lCount)
 				"units_warn=%d\n", vb, vw, vi, g_cliValidateUnitsWarn);
 			fflush(stderr);
 			EarlyTrace("OnIdle: smoke-validate done");
+		}
+
+		if (!g_cliGizmoSmoke.empty() && EditorInterface::instance())
+		{
+			const int passed = EditorInterface::instance()->runGizmoSmoke(g_cliGizmoSmoke == "rotate");
+			if (!passed) EarlyTrace("gizmo scripted drag failed");
+			fflush(stderr);
 		}
 
 		// -smoke-inspector-edit: exercise the editable Inspector transform + undo

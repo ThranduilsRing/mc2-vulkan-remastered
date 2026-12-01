@@ -205,6 +205,14 @@ def test_blocking_mode_stays_the_default_one_ssh_run(monkeypatch, tmp_path):
 SHA = "deadbeef" * 5
 
 
+def test_lane_key_obeys_pool_count(tmp_path):
+    import configure_ninja
+    last = configure_ninja.SLOT_COUNT
+    assert box_run.lane_key("lane", SHA, tmp_path / f"mc2-slot{last:02d}") == f"box-lane-{last:02d}"
+    with pytest.raises(SystemExit, match="retiring"):
+        box_run.lane_key("lane", SHA, tmp_path / f"mc2-slot{last + 1:02d}")
+
+
 def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abbrev="br"):
     """Mocked ssh/git/scp: returns (rc, calls) where calls = [(argv, stdin)] for every box_run.run and subprocess.run."""
     calls = []

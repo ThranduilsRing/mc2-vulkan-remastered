@@ -306,6 +306,8 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     uint64_t h = mc2shadow::fnv1a(nullptr, 0);
     const uint64_t setVersion = set.version();
     h = mc2shadow::fnv1a(&setVersion, sizeof(setVersion), h);
+    const uint32_t casterCategories = mc2shadow::casterCategoryMask();   // scene debug view: a toggled category rebakes
+    h = mc2shadow::fnv1a(&casterCategories, sizeof(casterCategories), h);
     h = mc2shadow::fnv1a(&side, sizeof(side), h);
     h = mc2shadow::fnv1a(&halfMap, sizeof(halfMap), h);
     h = mc2shadow::fnv1a(&sun, sizeof(sun), h);
@@ -746,7 +748,7 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
             // The old request has finished (update polls it); a sun/preset edit needs a new key.
             (void)cacheLoad_.get();
         }
-        if (!diagForceFull_ && !cacheLoad_.valid()) {
+        if (!leaves_.empty() && !diagForceFull_ && !cacheLoad_.valid()) {
             cacheLoadKey_ = contentKey_;
             cacheLoadInputKey_ = recordedKey_;
             cacheLoad_ = std::async(std::launch::async, [dir = cacheDir_, key = contentKey_] {
@@ -762,6 +764,11 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
             CacheLoad result = cacheLoad_.get();
             cached = std::move(result.asset);
             warmReadMs = result.readMs;
+        }
+        if (leaves_.empty()) {
+            cached = mc2shadow::fullyLitShadowMask(static_cast<uint32_t>(layout_.texels), maskMips_, contentKey_);
+            diagForceFull_ = false;
+            blog("empty caster set: uploading a fully lit mask.");
         }
         warm = !diagForceFull_ && cached && cached->texels == static_cast<uint32_t>(layout_.texels) && cached->mips == maskMips_;
         mc2::fmt::print_err("[SHADOW_BAKE] key {:016x} parts heights={:016x} casters={:016x} geometry={:016x} alpha={:016x} scalars={:016x} versions={:016x} "

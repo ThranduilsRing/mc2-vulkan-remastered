@@ -1243,68 +1243,19 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 //---------------------------------------------------------------------------
 long File::readLineEx (MemoryPtr buffer, long maxLength)
 {
-	long i = 0;
-	
-	if (inRAM && fileImage)
-	{
-		if (isOpen())
-		{
-			const unsigned char *readAddress = fileImage+logicalPosition;
-
-			while( i<maxLength && readAddress[i]!='\n' )
-				i++;
-
-			i++;									//Include Newline
-			memcpy( buffer, readAddress, i );
-
-			buffer[i++]=0;
-
-			logicalPosition+=(i-1);
-		}
-		else
-		{
-			lastError = FILE_NOT_OPEN;
-		}
-	}
-	else if (fastFile)
-	{
-		long bytesread;
-		bytesread = fastFile->readFast(fastFileHandle,buffer,maxLength);
-
-		maxLength = std::min(maxLength, bytesread);
-
-		while ((i<maxLength) && (buffer[i]!='\n'))
-			i++;
-
-		i++;					//Include Newline
-		buffer[i++]=0;
-		logicalPosition += (i-1);
-
-		fastFile->seekFast(fastFileHandle,logicalPosition);
-	}
-	else
-	{
-		if (isOpen())
-		{
-			long bytesread = _read(handle,buffer,maxLength);
-			maxLength = std::min(maxLength, bytesread);
-
-			while( i<maxLength && buffer[i]!='\n' )
-				i++;
-
-			i++;
-			buffer[i++]=0;
-
-			logicalPosition+= (i-1);
-
-			seek(logicalPosition);
-		}
-		else
-		{
-			lastError = FILE_NOT_OPEN;
-		}
-	}
-	return i;
+    if (!buffer || maxLength <= 0) return 0;
+    buffer[0] = 0;
+    if (maxLength == 1) return 0;
+    if (!isOpen()) { lastError = FILE_NOT_OPEN; return 0; }
+    const auto start = logicalPosition;
+    const long count = read(buffer, maxLength - 1);
+    if (count <= 0) return 0;
+    long consumed = 0;
+    while (consumed < count && buffer[consumed] != '\n') ++consumed;
+    if (consumed < count) ++consumed;
+    buffer[consumed] = 0;
+    seek(static_cast<long>(start) + consumed);
+    return consumed + 1; // Historical count includes the terminator.
 }
 
 //---------------------------------------------------------------------------

@@ -203,6 +203,18 @@ def test_dll_sources_are_this_repo_or_the_toolchain():
         assert norm.startswith(str(ROOT).replace("\\", "/")) or "Redist/MSVC" in norm
 
 
+def test_editor_preset_skips_game_asset_pack():
+    import ast
+    import inspect
+    tree = ast.parse(inspect.getsource(dp._run_deploy))
+    guard = next(n.test for n in ast.walk(tree) if isinstance(n, ast.If)
+                 and "args.no_pack" in ast.unparse(n.test))
+    expression = compile(ast.Expression(guard), "deploy pack guard", "eval")
+    for exe in ("Mission Editor.exe", "mission editor.exe", "mc2.exe"):
+        context = dict(reuse=False, args=SimpleNamespace(no_pack=False), exe_name=exe)
+        assert eval(expression, vars(dp), context) == (exe == "mc2.exe")
+
+
 def test_target_path_names_positional_arg():
     r = subprocess.run([sys.executable, str(ROOT / "scripts/deploy_payload.py"), "--target", "G:/mc2-installs/lane9"],
                        capture_output=True, text=True, timeout=60, **console_child.child_kwargs(redirected=True))
@@ -255,7 +267,8 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
         monkeypatch.setattr(dp, name, lambda *a, **kw: None)
     monkeypatch.setattr(dp, "git_head", lambda *a: "head")
     monkeypatch.setattr(dp, "deploy_inputs", lambda *a: {})
-    monkeypatch.setattr(dp, "record_deploy_inputs", lambda *a: None)
+    recorded = []
+    monkeypatch.setattr(dp, "record_deploy_inputs", lambda *a: recorded.append(a))
     monkeypatch.setattr(dp, "require_head_exe", lambda *a: {"dirty": False})
     monkeypatch.setattr(dp, "check_install_complete", lambda *a: [])
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda *a: {})
@@ -269,7 +282,8 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     registry = target / "data/model_overrides/models.json"
     registry.parent.mkdir(parents=True)
     registry.write_text("{}")
-    monkeypatch.setattr(kit_payload, "finish_trees", lambda *a, **kw: (_ for _ in ()).throw(ValueError("bad tree")))
+    monkeypatch.setattr(kit_payload, "finish_trees", lambda *a, **kw:
+                        (_ for _ in ()).throw(ValueError("bad tree")) if kit_enabled or target_name == "game" else None)
     # This synthetic deploy tests phase logging, independently of the host's stock assets.
     monkeypatch.setattr(asset_parity, "enforce", lambda *a, **kw: None)
     monkeypatch.setattr(dp.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=b"" if "ls-files" in a[0] else ""))
@@ -289,9 +303,10 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     dp.run_deploy(args, str(tmp_path), str(build), str(target), "mc2", "mc2.pdb")
     assert all((target / rel).read_bytes() == b"owner bytes" for rel in probes)
     out = capsys.readouterr().out
-    assert "WARN: tree model precook failed: bad tree" in out
+    assert ("WARN: tree model precook failed: bad tree" in out) == kit_enabled
     assert all(f"phase {phase} seconds=" in out for phase in ("hash/verify", "copy", "stock receipts", "kit cook"))
     assert phases == (["stock", "cook", "cook"] if kit_enabled else [])
+    assert len(recorded) == (0 if kit_enabled else 1)  # failed cooks cannot publish reusable evidence
 
 
 

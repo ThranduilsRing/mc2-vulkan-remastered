@@ -41,6 +41,11 @@ inline constexpr mc2cache::CacheKind kShadowMaskKind{"shadow-", ".tsm", 4, Shado
 // Bytes of the BC4 chain of a texels^2 image with `mips` levels.
 uint64_t bc4ChainBytes(uint32_t texels, uint32_t mips);
 
+inline ShadowMaskAsset fullyLitShadowMask(uint32_t texels, uint32_t mips, uint64_t key) {
+    // BC4 endpoints 255/255 and selector 7 encode fully lit at every mip.
+    return {texels, mips, key, std::vector<uint8_t>(static_cast<size_t>(bc4ChainBytes(texels, mips)), 255)};
+}
+
 std::vector<uint8_t> encodeShadowMaskAsset(const ShadowMaskAsset& asset);
 // Nothing unless magic, schema, evaluator, key, sizes and the payload hash all check out.
 std::optional<ShadowMaskAsset> decodeShadowMaskAsset(std::span<const uint8_t> bytes, uint64_t expectedKey);

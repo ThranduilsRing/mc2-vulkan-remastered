@@ -74,7 +74,7 @@ public:
 	bool			isVehicle() const { return bIsVehicle; }
 	// BT2018-FIRST-CLASS P7: the package chassis record (regions, mounts, mass budget) when this
 	// chassis comes from a package; nullptr for every stock chassis.
-	const mc2pkg::PackageChassis* getPackage() const { return package; }
+	const mc2pkg::PackageChassis* getPackage() const;
 	mc2::armor::Allocation baseArmorLoc{};
 	std::array<int, 8> structure{};
 	bool armorEditable = false;
@@ -131,7 +131,6 @@ protected:
 
 	MechAppearance*		appearance; 
 
-	const mc2pkg::PackageChassis* package = nullptr;
 	// Parsed locations.fit / package layout, loaded once per chassis object (a content reload recreates the chassis).
 	mutable std::optional<mc2pkg::ChassisLayout> layoutCache;
 	mutable bool layoutCacheLoaded = false;

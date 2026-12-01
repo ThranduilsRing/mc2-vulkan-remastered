@@ -575,10 +575,10 @@ struct Recipe {
         if(g.pDynamicState) { dyn.pDynamicStates=dynamics.data(); g.pDynamicState=&dyn; }
         if(rendering.sType) { rendering.pColorAttachmentFormats=formats.data(); g.pNext=&rendering; }
     }
-    // A scene pipeline: geometry (vertex attributes) rasterized into colour through dynamic rendering. Post, present and HUD
+    // A scene pipeline: vertex-fed or procedural depth-tested geometry rasterized into colour. Post, present and HUD
     // pipelines use a render pass; depth-only casters write no colour.
     bool sceneColour() const {
-        return rendering.sType && rendering.colorAttachmentCount && vi.vertexAttributeDescriptionCount &&
+        return rendering.sType && rendering.colorAttachmentCount && (vi.vertexAttributeDescriptionCount || ds.depthTestEnable) &&
                std::any_of(attachments.begin(),attachments.end(),[](const VkPipelineColorBlendAttachmentState& a){ return a.colorWriteMask!=0; });
     }
 };
@@ -626,6 +626,8 @@ bool swapModules(const std::vector<Shader>& updates,std::string& why,size_t& swa
         const VkPipeline old=p.recipe->original;
         const uint64_t token=pipelineTokens().at(old); pipelineTokens().erase(old); pipelineTokens()[p.pipeline]=token;
         getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,old));
+        if (p.recipe->line) getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,p.recipe->line));
+        p.recipe->line=VK_NULL_HANDLE; p.recipe->wireFailed=false;
         p.recipe->original=p.pipeline; p.recipe->shaders=std::move(p.shaders); p.recipe->hash=0;
         for(auto& shader:p.recipe->shaders) p.recipe->hash^=shader.hash;
         breadcrumb("pipeline","reloaded",p.recipe->hash);

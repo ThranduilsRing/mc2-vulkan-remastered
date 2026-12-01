@@ -617,7 +617,7 @@ class Mission
 		void updateCheatsAndFrameRate();
 		void updateSoakAutoWin();
 		void updateSoakKillEnemy();
-		void updateOrderLiveness();
+		void updateOrderLiveness(bool final = false);
 		void updateSoakPilotPromote();
 	public:
 		void overlapKick();   // G7: tail of the frame, main thread: bank the next ticks and run their sim part on the sim worker
