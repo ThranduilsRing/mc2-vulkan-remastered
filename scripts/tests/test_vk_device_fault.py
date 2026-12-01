@@ -11,6 +11,43 @@ import console_child
 from smoke_lib import nofocus
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows SDL wheel production slice")
+def test_wheel_integer_ticks_accumulate_and_respect_capture(tmp_path):
+    src = (ROOT / "GameOS/gameos/gos_input.cpp").read_text()
+    wheel = src[src.index("void handleMouseWheel("):src.index("void beginUpdateMouseState(")]
+    source = tmp_path / "wheel.cpp"
+    source.write_text(r'''
+#include <cassert>
+struct SDL_Event { struct { float x=0, y=0; int integer_x=0, integer_y=0; } wheel; };
+struct MouseInfo { float wheel_vert_=0, wheel_hor_=0; } g_mouse_info;
+struct { bool focused=true; } g_pointer_capture;
+bool s_imguiWantsMouse=false, s_imguiHoversMouse=false, s_gameModalActive=false;
+namespace capture {
+struct Policy { bool wants, hovers, modal; };
+bool wheelReachesGame(Policy p) { return !p.wants && !p.hovers; }
+}
+''' + wheel + r'''
+int main() {
+    SDL_Event e;
+    e.wheel.y=0.25f;
+    for (int i=0; i<3; ++i) handleMouseWheel(&e);
+    assert(g_mouse_info.wheel_vert_==0);
+    e.wheel.integer_y=1; handleMouseWheel(&e); handleMouseWheel(&e);
+    assert(g_mouse_info.wheel_vert_==2);
+    e.wheel.integer_y=-1; e.wheel.integer_x=-2; handleMouseWheel(&e);
+    assert(g_mouse_info.wheel_vert_==1 && g_mouse_info.wheel_hor_==-2);
+    g_pointer_capture.focused=false; handleMouseWheel(&e);
+    g_pointer_capture.focused=true; s_imguiWantsMouse=true; handleMouseWheel(&e);
+    assert(g_mouse_info.wheel_vert_==1);
+}
+''')
+    exe = tmp_path / "wheel.exe"
+    built = subprocess.run(["clang++", "-std=c++20", str(source), "-o", str(exe)],
+                           capture_output=True, text=True, timeout=60, **console_child.child_kwargs(redirected=True))
+    assert built.returncode == 0, built.stderr
+    assert nofocus.run([str(exe)], capture_output=True, text=True, timeout=30).returncode == 0
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows crash bundle writer")
 def test_fault_report_reaches_breadcrumb_bundle(tmp_path):
     src = (ROOT / "GameOS/gameos/vk_render_infra.cpp").read_text()

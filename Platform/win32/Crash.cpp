@@ -792,6 +792,9 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
     __try {
         build_crash_folder();
 
+        // Preserve the dump before any best-effort diagnostics can fault on damaged heap/stack state.
+        write_minidump(ep);
+
         // 1) Build crash.txt content (also printed to stderr)
         static char crashtxt[32 * 1024];
         size_t n = format_crash_txt(ep, crashtxt, sizeof(crashtxt));
@@ -813,9 +816,6 @@ static LONG WINAPI crashbundle_filter(EXCEPTION_POINTERS* ep)
 
         // 4) Write profile.json
         write_profile_json();
-
-        // 5) Minidump
-        write_minidump(ep);
 
         // 6) Either terminate now (headless soak/harness) or show the dialog.
         if (g_cfg.crash_fast_exit) {

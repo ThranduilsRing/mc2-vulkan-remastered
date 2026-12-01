@@ -19,7 +19,9 @@ void initDpiAwareness() {
     // desktop => 2x-desktop window, "zoomed" menus). MC2_DPI_UNAWARE=1 =
     // legacy virtualized behavior.
     {
-        if (!mc2::gate::get<"MC2_DPI_UNAWARE">()) {
+        if (mc2::gate::get<"MC2_DPI_UNAWARE">()) {
+            SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "unaware");
+        } else {
             using SetDpiCtxFn = BOOL (WINAPI*)(void*);
             HMODULE u32 = LoadLibraryA("user32.dll");
             SetDpiCtxFn setCtx = u32

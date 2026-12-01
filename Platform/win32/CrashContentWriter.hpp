@@ -106,7 +106,7 @@ public:
                                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
             if (file == INVALID_HANDLE_VALUE) continue;
             BY_HANDLE_FILE_INFORMATION info{};
-            char bytes[65536]; DWORD got = 0;
+            static char bytes[65536]; DWORD got = 0; // protected by mutex_; never consume the crash stack reserve
             if (GetFileInformationByHandle(file, &info) && ReadFile(file, bytes, sizeof(bytes), &got, nullptr))
                 identity(scrub(path.logical), "bundle-time-prefix", hash(bytes, got),
                     (static_cast<uint64_t>(info.nFileSizeHigh) << 32) | info.nFileSizeLow,

@@ -123,7 +123,7 @@ def build_env(extra: dict, script: Path, watch: bool = False) -> dict:
     if tags != "*":   # FIRST60 marks the mission; CAMPAIGN_PICKER prints a relaunched child's pid, without which the run loses the child
         tags = ",".join(dict.fromkeys(tags.split(",") + ["FIRST60", "CAMPAIGN_PICKER"]))
     if watch and tags != "*":   # the trace tags a hang or silent death leaves behind
-        tags = ",".join(dict.fromkeys(tags.split(",") + ["MAIN_STALL", "EXIT_REASON", "HITCH", "PRESENT_THREAD"]))
+        tags = ",".join(dict.fromkeys(tags.split(",") + ["MAIN_STALL", "SLOW_LOAD", "EXIT_REASON", "HITCH", "PRESENT_THREAD"]))
     env["MC2_DIAG_TAGS"] = tags
     env["MC2_INPUT_SCRIPT"] = str(script)
     env.update(extra)

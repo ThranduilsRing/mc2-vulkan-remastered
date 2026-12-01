@@ -146,7 +146,7 @@ static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> fi
 
 static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     const bool alt_debug = (keysym->mod & SDL_KMOD_ALT) != 0;
-    switch( keysym->key ) {
+    switch (SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false)) {
         case SDLK_ESCAPE:
             // Documented quit is RAlt+Escape (docs/modding-guide.md). LAlt+Esc is the Windows window-cycle shortcut and must not end the game.
             if((keysym->mod & SDL_KMOD_RALT) != 0)
@@ -339,7 +339,6 @@ void process_events( void ) {
         case SDL_EVENT_QUIT:
             request_exit("sdl_quit");   // WM_CLOSE / Alt+F4 / the OS closing a ghosted window
             break;
-            case SDL_EVENT_WINDOW_RESIZED:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
                 float w = static_cast<float>(event.window.data1);
                 float h = static_cast<float>(event.window.data2);
