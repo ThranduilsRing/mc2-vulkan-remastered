@@ -1,6 +1,6 @@
 """Provision the pinned SDL SDK once; stdout is its installed prefix.
 
-MC2_DEPS selects shared storage (required on Linux). Build entry points and
+MC2_DEPS overrides shared storage. Build entry points and
 Mc2Vcpkg.cmake use this same operation, including for standalone projects.
 """
 from __future__ import annotations
@@ -27,8 +27,6 @@ def run(command, env=None):
 
 
 def provision():
-    if os.name != "nt" and not os.environ.get("MC2_DEPS"):
-        raise RuntimeError("Set MC2_DEPS to an absolute shared dependency directory on Linux")
     if not DEPS.is_absolute():
         raise RuntimeError("MC2_DEPS must be an absolute shared dependency directory")
     manifest = ROOT / "3rdparty/vcpkg.json"
