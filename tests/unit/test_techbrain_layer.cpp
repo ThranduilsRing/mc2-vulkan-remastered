@@ -2,6 +2,30 @@
 #include "doctest.h"
 
 #include "techbrain_layer.h"
+#include <vector>
+
+TEST_CASE("campaign driver hires native recovery pilots before staging") {
+    struct Logistics {
+        int balance = 0, hired = 0;
+        std::vector<int> pool{1, 2, 3, 4, 5};
+        void addCBills(int amount) { balance += amount; }
+        std::vector<int*> hirablePilots() {
+            std::vector<int*> out;
+            for (auto& pilot : pool) out.push_back(&pilot);
+            return out;
+        }
+        void hirePilot(int&) {
+            if (balance >= 10000) { balance -= 10000; ++hired; }
+        }
+    } logistics;
+    auto* ld = &logistics;
+#include "campaign_hiring.inc"
+    CHECK(logistics.hired == 5);
+    CHECK(logistics.balance == 99950000);
+    logistics.pool.clear();
+#include "campaign_hiring.inc"
+    CHECK(logistics.hired == 5);
+}
 #include "player_unit_intent.h"
 #include "capture_blast.inc"
 
