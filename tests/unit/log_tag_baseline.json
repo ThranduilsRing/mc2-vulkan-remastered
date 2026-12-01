@@ -2726,16 +2726,9 @@
   {
    "tag": "CURSOR_GUARD",
    "ver": -1,
-   "stream": "log",
-   "keys": [],
-   "count": 1
-  },
-  {
-   "tag": "CURSOR_GUARD",
-   "ver": -1,
    "stream": "stdout",
    "keys": [],
-   "count": 2
+   "count": 1
   },
   {
    "tag": "DEBUGDRAW",
@@ -9299,7 +9292,6 @@
     "checkpoint",
     "flags",
     "window",
-    "client",
     "monitor",
     "drawable"
    ],
