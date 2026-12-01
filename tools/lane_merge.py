@@ -818,7 +818,7 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
             if selection.returncode:
                 print(selection.stdout + selection.stderr, flush=True)
                 return label, selection.returncode, selection.stdout + selection.stderr
-            modules = lines(selection.stdout)
+            modules = [m for m in lines(selection.stdout) if m.endswith(".py")]  # --list also prints ROW INPUTS / UNMAPPED notes
             if not modules:
                 return label, 0, "no tests mapped to diff"
             cmd = [sys.executable, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider",
