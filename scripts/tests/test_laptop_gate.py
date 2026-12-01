@@ -377,6 +377,20 @@ def test_remote_run_round_trips_merge_gate_args(monkeypatch, gate_args):
     assert got == {"w": "130", "extra": gate_args}
 
 
+def test_provision_uses_worktree_when_published_cook_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(laptop_gate, "__file__", str(tmp_path / "tools/laptop_gate.py"))
+    monkeypatch.setattr(laptop_gate, "PC_V04", tmp_path / "published")
+    monkeypatch.setattr(laptop_gate, "cooked_extra", lambda kind, repo: ("cook.bin",) if kind == "published" else ())
+    worktree = tmp_path / "cook.bin"
+    worktree.write_bytes(b"cooked")
+    rel = "drv/A/Games/mc2-main/cook.bin"
+    assert dict(laptop_gate.provision_files(eroot=tmp_path))[rel] == worktree
+    published = laptop_gate.PC_V04 / "cook.bin"
+    published.parent.mkdir()
+    published.write_bytes(b"published")
+    assert dict(laptop_gate.provision_files(eroot=tmp_path))[rel] == published
+
+
 def test_provision_problems_names_missing_and_stale_files(tmp_path):
     (tmp_path / "bin").mkdir()
     assert "missing" in laptop_gate.provision_problems(tmp_path)[0]
