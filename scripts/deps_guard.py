@@ -30,6 +30,9 @@ def is_foreign(path, root):
     r = _norm(root)
     if n == r or n.startswith(r + "/"):
         return False
+    sdk = re.match(r"(.+/(?:vcpkg_installed|installed))/[^/]+/include/", n)
+    if sdk and os.path.isfile(sdk[1] + "/vcpkg/status"):
+        return False
     return bool(_PROJECT.match(n))
 
 

@@ -88,3 +88,14 @@ def test_launcher_revision_tracks_cache_stamp(tmp_path):
     assert configure_ninja.tree_cache_current(str(tmp_path), "build64-ninja")
     cache.write_text("MC2_CC_LAUNCHER_REV:STRING=0000\n", encoding="utf-8")
     assert not configure_ninja.tree_cache_current(str(tmp_path), "build64-ninja")
+
+
+def test_installed_vcpkg_sdk_under_project_named_scratch(tmp_path):
+    sdk = tmp_path / "installed"
+    (sdk / "vcpkg").mkdir(parents=True)
+    header = str(sdk / "x64-windows" / "include" / "SDL3" / "SDL.h")
+    assert deps_guard.is_foreign(header, ROOT)
+    (sdk / "vcpkg" / "status").write_text("Package: sdl3\n")
+    assert not deps_guard.is_foreign(header, ROOT)
+    assert deps_guard.is_foreign(str(sdk / "code" / "game.h"), ROOT)
+    assert deps_guard.is_foreign("A:/Games/mc2-slot06/code/game.h", ROOT)
