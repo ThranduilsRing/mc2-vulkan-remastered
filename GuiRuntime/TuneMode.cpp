@@ -375,6 +375,8 @@ void drawStats(float w, float h) {
         for (uint32_t i = 0; i < n; ++i) calls += rows[i].calls;
         const auto& agg = gos_frame_pass_stats::GetFrameAggregates();
         const auto& pose = tune_mode::cameraPose();
+        if (ImGui::Button("Exit")) tune_mode::setActive(false);
+        ImGui::SameLine();
         ImGui::Text("TUNE MODE [Ctrl+Shift+T]   mission %s   CPU frame %.2f ms   GPU %.2f ms   GPU scopes %.0f",
                     visualTuning_getActiveMission(), frameMs, span, calls);
         ImGui::Text("draws: terrain chunks %u  prop batches %u  mech instances %u  vfx %u",
