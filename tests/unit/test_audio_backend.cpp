@@ -497,6 +497,7 @@ TEST_CASE("AudioBackend/start log counts plays but not pause or resume") {
     REQUIRE(_dup2(_fileno(log), _fileno(stderr)) == 0);
     gosAudio_SetChannelPlayMode(0, gosAudio_Loop);
     gosAudio_SetChannelPlayMode(0, gosAudio_Pause);
+    CHECK(gosAudio_GetChannelPlayMode(0) == gosAudio_Pause);
     gosAudio_SetChannelPlayMode(0, gosAudio_Continue);
     gosAudio_SetChannelPlayMode(0, gosAudio_PlayOnce);
     gosAudio_SetChannelPlayMode(0, gosAudio_Stop);

@@ -128,7 +128,19 @@ public:
             ;
         if (!SDL_Init(SDL_INIT_VIDEO)) return error("sdl_init_failed");
         sdlReady_ = true;
-        window_ = SDL_CreateWindow("Mission document", 1440, 960, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0));
+        const auto props = SDL_CreateProperties();
+        SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Mission document");
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, 1440);
+        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, 960);
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, hidden);
+        if (hidden) {
+            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, -16000);
+            SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, -16000);
+        }
+        window_ = SDL_CreateWindowWithProperties(props);
+        SDL_DestroyProperties(props);
         if (!window_) return error("sdl_window_failed");
         imgui_ = ImGui::CreateContext();
         ImGui::GetIO().IniFilename = nullptr;

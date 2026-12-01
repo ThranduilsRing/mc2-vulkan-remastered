@@ -151,6 +151,7 @@ struct ScriptPlayer {
             SDL_Event event = {};
             event.type = SDL_EVENT_MOUSE_WHEEL;
             event.wheel.y = atoi(a);
+            event.wheel.integer_y = atoi(a);
             handleMouseWheel(&event);
         }
         else if (v == "click" && n >= 3) {
@@ -301,8 +302,8 @@ void handleMouseWheel(const SDL_Event* event) {
         return;
 
     MouseInfo* mi = &g_mouse_info;
-    mi->wheel_vert_ = static_cast<float>(event->wheel.y);
-    mi->wheel_hor_ = static_cast<float>(event->wheel.x);
+    mi->wheel_vert_ += static_cast<float>(event->wheel.integer_y);
+    mi->wheel_hor_ += static_cast<float>(event->wheel.integer_x);
 
     /* not in my SDL, apparenty >= SDL 2.0.4
     if(event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED) {
@@ -555,9 +556,14 @@ void runSDLAcceptance() {
     handleMouseMotion(&event);
     check("mouse-last-motion", g_mouse_info.rel_x_ == 2);
     event = {};
-    event.type = SDL_EVENT_MOUSE_WHEEL; event.wheel.y = -2;
+    event.type = SDL_EVENT_MOUSE_WHEEL; event.wheel.y = -2; event.wheel.integer_y = -2;
     handleMouseWheel(&event);
     check("mouse-wheel", g_mouse_info.wheel_vert_ == -2);
+    event.wheel.y = -0.5f; event.wheel.integer_y = 0;
+    handleMouseWheel(&event);
+    event.wheel.integer_y = -1;
+    handleMouseWheel(&event);
+    check("mouse-wheel-accumulation", g_mouse_info.wheel_vert_ == -3);
     beginUpdateMouseState();
     check("mouse-frame-reset", g_mouse_info.wheel_vert_ == 0 && g_mouse_info.rel_x_ == 0);
     g_script.btn[0] = true; g_script.btn[1] = false;

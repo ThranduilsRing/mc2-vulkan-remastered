@@ -12,7 +12,8 @@ BOOL CALLBACK hideOwnWindow(HWND hwnd, LPARAM) {
     return TRUE;
 }
 DWORD WINAPI fatalMessageThread(LPVOID text) {
-    ShowDialog(static_cast<const char*>(text), "MechCommander 2", 0x10u);
+    MessageBoxA(nullptr, static_cast<const char*>(text), "MechCommander 2",
+                MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
     return 0;
 }
 }  // namespace
