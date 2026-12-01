@@ -1,6 +1,7 @@
 add_library(gui_runtime STATIC
     GuiRuntime.cpp
     GuiRuntime_draw.cpp
+    UiScript.cpp
     PlayerFrontEnd.cpp
     EditorInspector.cpp
     EditorInspector_sections.cpp
@@ -9,6 +10,7 @@ add_library(gui_runtime STATIC
     GraphicsOptionsWindow_passes.cpp
     GraphicsOptionsWindow_terrain.cpp
     TuneMode.cpp
+    ${CMAKE_SOURCE_DIR}/3rdparty/ImGuizmo/ImGuizmo.cpp
 )
 
 target_include_directories(gui_runtime PUBLIC

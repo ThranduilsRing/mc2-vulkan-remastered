@@ -187,6 +187,18 @@ def test_dll_sources_are_this_repo_or_the_toolchain():
         assert norm.startswith(str(ROOT).replace("\\", "/")) or "Redist/MSVC" in norm
 
 
+def test_editor_preset_skips_game_asset_pack():
+    import ast
+    import inspect
+    tree = ast.parse(inspect.getsource(dp._run_deploy))
+    guard = next(n.test for n in ast.walk(tree) if isinstance(n, ast.If)
+                 and "args.no_pack" in ast.unparse(n.test))
+    expression = compile(ast.Expression(guard), "deploy pack guard", "eval")
+    for exe in ("Mission Editor.exe", "mission editor.exe", "mc2.exe"):
+        context = dict(reuse=False, args=SimpleNamespace(no_pack=False), exe_name=exe)
+        assert eval(expression, vars(dp), context) == (exe == "mc2.exe")
+
+
 def test_target_path_names_positional_arg():
     r = subprocess.run([sys.executable, str(ROOT / "scripts/deploy_payload.py"), "--target", "G:/mc2-installs/lane9"],
                        capture_output=True, text=True, timeout=60, **console_child.child_kwargs(redirected=True))

@@ -1,3 +1,4 @@
+#include "../../GameOS/include/steady_ticks.h"
 #include "doctest.h"
 #include "platform_windows.h"
 #include <filesystem>
@@ -25,12 +26,12 @@ TEST_CASE("platform/Win32 data widths and monotonic counter")
     LARGE_INTEGER before{}, after{}, frequency{};
     REQUIRE(QueryPerformanceFrequency(&frequency));
     REQUIRE(QueryPerformanceCounter(&before));
-    const auto milliseconds = GetTickCount64();
+    const auto milliseconds = mc2::time::ticks64();
     Sleep(1);
     REQUIRE(QueryPerformanceCounter(&after));
     CHECK(frequency.QuadPart > 0);
     CHECK(after.QuadPart > before.QuadPart);
-    CHECK(GetTickCount64() >= milliseconds);
+    CHECK(mc2::time::ticks64() >= milliseconds);
 }
 
 #ifndef _WIN32

@@ -18,6 +18,20 @@ import run_visual_capture as rvc  # noqa: E402
 from smoke_lib import host_lease  # noqa: E402
 
 
+def test_editor_capture_dispatch_keeps_scene_probes_and_declared_environment(monkeypatch):
+    import run_editor_capture
+    calls = []
+    monkeypatch.setattr(run_editor_capture, "main", lambda: calls.append(list(sys.argv)) or 0)
+    monkeypatch.setattr(sys, "argv", ["run_visual_capture.py", "--exe", "slot/Mission Editor.exe",
+                                    "--mission", "mc2_01", "--out-dir", "proof", "--trigger-frame", "300",
+                                    "--env-declare", "MC2_DIAG_TAGS=EDITOR_DOCK_PICK"])
+    assert rvc.main() == 0
+    assert calls[0][1:7] == ["--exe", "slot/Mission Editor.exe", "--mission", "stock:mc2_01",
+                            "--out", str(Path("proof") / "editor.tga")]
+    assert calls[0][7:] == ["--frame", "300", "--arg=-smoke-inspector", "--arg=-smoke-frame-selection",
+                            "--env", "MC2_DIAG_TAGS=EDITOR_DOCK_PICK"]
+
+
 # --- 2. bookmark lookup -----------------------------------------------------------------------------------------------------------
 def test_late_bookmark_rejects_short_duration_before_launch(tmp_path, monkeypatch):
     # Trigger: scripts/run_visual_capture.py (frame-700 regression).

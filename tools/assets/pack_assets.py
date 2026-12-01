@@ -425,7 +425,7 @@ def packable(rel):
     if not low.startswith('data/') or low.startswith(('data/missions/', 'data/model_overrides/')):  # native readers: beauty sidecars, tree detail ktx2
         return False
     ext = os.path.splitext(low)[1]
-    return ext in PACK_IMAGES or (ext in ('.glb', '.gltf') and '/tgl/' in low)
+    return ext in PACK_IMAGES or (ext in ('.glb', '.gltf') and '/tgl/' in low) or (ext == '.ttf' and low.startswith('data/fonts/ui/'))
 
 def pack_units(root):
     """(unit name, pack path relative to the install) -> [(rel path, key within pack)]"""
