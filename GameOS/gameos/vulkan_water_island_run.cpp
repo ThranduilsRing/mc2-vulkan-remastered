@@ -244,6 +244,8 @@ extern "C" int mc2_vk_water_island_run(
 
     // Lazy init / rebuild on size change.
     mc2vk::VulkanContext& slotCtx = mc2vk::getOrCreateEngineVulkanContext();
+    if (WaterIsland* parked = parkedIsland(); parked && parked->lowQuality != (mc2::options::current().baseQuality < 2))
+        slotCtx.retireIsland(mc2vk::IslandSlot::Water);
     if (WaterIsland* parked = parkedIsland(); parked && (parked->w != w || parked->h != h || parked->sceneGen != mc2SharedSceneColorGeneration()) && !resize_keep(parked, w, h)) {
         if (parked->profileIssued < 2400) gos_SetWaterFsDebugMode(0);
         slotCtx.retireIsland(mc2vk::IslandSlot::Water);

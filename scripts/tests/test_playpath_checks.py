@@ -45,7 +45,7 @@ def test_gate_load_warns_for_frames_but_preserves_hang_and_crash_checks(capsys, 
 def test_frame_zero_stall_warns_per_merge_fails_nightly(monkeypatch, capsys):
     events = [dict(ev("MAIN_STALL", 7, event="begin", gap_ms=4000), frame=0), ev("EXIT_REASON", 7)]
     monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
-    assert ppc.exit_problems(events, {7}, [4000.0], []) == []
+    assert ppc.exit_problems(events, {7}, [], []) == []
     assert "WARN: MAIN_STALL" in capsys.readouterr().out
     monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
     assert len(ppc.exit_problems(events, {7}, [4000.0], [])) == 2
@@ -54,6 +54,12 @@ def test_frame_zero_stall_warns_per_merge_fails_nightly(monkeypatch, capsys):
 def test_hitch_skips_the_load_frame():
     text = "[HITCH v2] frame=1 ms=900.0 x\n[HITCH v2] frame=9 ms=30.5 y\n"
     assert ppc.hitch_ms(text) == [30.5]
+
+
+def test_capture_overhead_does_not_hide_the_next_gameplay_hitch():
+    text = ("[HITCH v2] frame=1 ms=900.0\n[SCREENSHOT v1] wrote after_focus.tga\n"
+            "[HITCH v2] frame=20 ms=1940.6\n[HITCH v2] frame=21 ms=1470.0\n")
+    assert ppc.hitch_ms(text) == [1470.0]
 
 
 def test_blank_detection(tmp_path):
@@ -88,3 +94,12 @@ def test_child_pids_finds_a_spawned_process_by_parent_and_image():
     finally:
         child.kill()
         child.wait()
+
+
+def test_post_load_stall_and_hard_ceiling_fail_per_merge(monkeypatch):
+    monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
+    events = [ev("MAIN_STALL", 7, event="begin", gap_ms=4000), ev("EXIT_REASON", 7)]
+    got = ppc.exit_problems(events, {7}, [1470.0], [], gate_load=True)
+    assert any("MAIN_STALL" in p for p in got)
+    assert any("1470 ms" in p for p in got)
+    assert any("300 ms" in p for p in ppc.exit_problems([ev("EXIT_REASON", 7)], {7}, [300], []))

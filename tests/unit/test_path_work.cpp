@@ -20,6 +20,13 @@ TEST_CASE("PathWork/the off-map start area does not block the first step with th
     CHECK(doorClosedForStep(0, false, false));
     CHECK(doorClosedForStep(1, false, true));
     CHECK(doorClosedForStep(3, false, true));
+    // Reopening the start area never waives a later closed door; an open door
+    // remains traversable whether the start was inside or outside the map.
+    for (bool offMap : {false, true}) {
+        for (long step : {0L, 1L, 2L})
+            CHECK_FALSE(doorClosedForStep(step, true, offMap));
+        CHECK(doorClosedForStep(2, false, offMap));
+    }
 }
 
 TEST_CASE("PathWork/empty zero cost exact threshold overshoot and next tick") {
