@@ -8,6 +8,10 @@
 
 #extension GL_GOOGLE_include_directive : require
 #include "include/impact_decal_common.glsl"
+#define PREC highp
+#define TERRAIN_RESOURCE_SET 1
+#define TERRAIN_OBJECT_RECEIVER 1
+#include "include/terrain_frame_vk.glsl"
 layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 0, binding = 1) uniform sampler2D sceneNormal;       // .a = surface class
 layout(set = 0, binding = 2) uniform sampler2DArray surfaceAtlas; // r albedo*0.5, g emissive, b char, a coverage
@@ -23,6 +27,14 @@ vec3 surfaceAt(ivec2 p) {
     vec2 ndc = (vec2(p) + 0.5) * F.screen.zw * 2.0 - 1.0;
     vec4 w = F.invViewProj * vec4(ndc, depth, 1.0);
     return w.xyz / w.w;
+}
+
+vec3 craterPool(vec3 P, vec3 N, vec3 macroN) {
+    float contact = 0.;
+    return tlp_terrainPoolLight(P, uT.numPoolLights, uT.lightGridDim,
+        vec2(uT.lightGridMinX, uT.lightGridMinY), vec2(uT.lightGridInvCellX, uT.lightGridInvCellY),
+        uT.lightPoolSoft, uT.lightPoolMoverDim, uT.lightPoolMoverScale, uT.lightPoolMoverMax,
+        uT.lightPoolCompress, 0., contact, N, macroN, false, 0.);
 }
 
 void main() {
@@ -70,12 +82,39 @@ void main() {
     // Response layer: terrain pixels take the ground tile, everything else the tile of what was hit.
     float layer = classBit == 1u ? D.v[5].w : D.v[4].w;
     vec2 uv = l.xy * 0.5 + 0.5;
-    vec4 S = texture(surfaceAtlas, vec3(uv, layer));
-    vec4 T = texture(normalAtlas, vec3(uv, layer));
+    vec2 gx = dFdx(uv), gy = dFdy(uv);
+    vec3 V = normalize(F.eye.xyz - P * F.eye.w);
+    float vz = max(dot(N, V), .001);
+    float relief = smoothstep(.12, .3, vz) *
+        (1. - smoothstep(.015, .06, max(length(gx), length(gy))));
+    if (kind > 0. && classBit == 1u && relief > .001) {
+        // Signed height: start above the rim, walk down to the bowl. Explicit gradients
+        // and interpolation of the crossing keep the result stable between camera steps.
+        float halfSize = min(length(D.v[1].xyz), length(D.v[2].xyz));
+        vec2 slope = vec2(dot(V, D.v[4].xyz), dot(V, D.v[5].xyz)) *
+            (halfSize * .125 * relief / vz);
+        int steps = int(mix(16., 8., vz));
+        float dh = 1.02 / float(steps), h = .22;
+        vec2 p = uv + slope * h;
+        float gap = h - (textureGrad(normalAtlas, vec3(p, layer), gx, gy).b * 2. - 1.);
+        for (int i = 0; i < steps; ++i) {
+            vec2 prev = p;
+            float oldGap = gap;
+            h -= dh;
+            p = uv + slope * h;
+            gap = h - (textureGrad(normalAtlas, vec3(p, layer), gx, gy).b * 2. - 1.);
+            if (gap <= 0.) {
+                uv = mix(prev, p, oldGap / max(oldGap - gap, .00001));
+                break;
+            }
+        }
+    }
+    vec4 S = textureGrad(surfaceAtlas, vec3(uv, layer), gx, gy);
+    vec4 T = textureGrad(normalAtlas, vec3(uv, layer), gx, gy);
     if (kind > 0.) {
         S.r = mix(.5, S.r, F.look.y);
         S.b *= F.look.y;
-        T.rg = mix(vec2(.5), T.rg, F.look.x);
+        T.rg = mix(vec2(.5), T.rg, F.look.x * relief);
     }
 
     vec3 zAxis = normalize(D.v[3].xyz);
@@ -105,7 +144,12 @@ void main() {
     float amb = F.lightDir.w;
     float lit0 = amb + (1.0 - amb) * max(dot(N, L), 0.0);
     float lit1 = amb + (1.0 - amb) * max(dot(Np, L), 0.0);
-    float relight = clamp(lit1 / max(lit0, 0.05), 0.35, kind > 0. ? 1.1 : 1.9);
+    if (kind > 0. && uT.numPoolLights > 0) {
+        vec3 pool0 = craterPool(P, N, N), pool1 = craterPool(P, Np, N);
+        lit0 += dot(pool0, vec3(.2126, .7152, .0722));
+        lit1 += dot(pool1, vec3(.2126, .7152, .0722));
+    }
+    float relight = clamp(lit1 / max(lit0, 0.05), 0.35, kind > 0. ? 1.6 : 1.9);
 
     vec3 charTint = mix(vec3(1.0), vec3(0.92, 0.84, 0.76), S.b);
     vec3 response = (S.r * 2.0) * charTint * relight;

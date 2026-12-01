@@ -56,6 +56,7 @@ extern "C" void mc2_vk_impact_decals_health(Mc2ImpactDecalHealth* out) {
 #include "vk_image_resource.h"
 #include "vk_island_util.h"
 #include "vk_texture_residency.h"
+#include "vk_vegetation_ground.h"
 #include "vulkan_context.h"
 #define MC2_VULKAN_SHARED_SCENE_COLOR_IMPL_ISLAND
 #include "vulkan_shared_scene_color.h"
@@ -126,6 +127,7 @@ struct State {
     VkFormat colorFmt = VK_FORMAT_UNDEFINED;
     mc2vk::OwnedDescriptorSetLayout dsl;
     mc2vk::OwnedDescriptorPool pool;
+    mc2veg::GroundLighting groundLighting;
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedShaderModule vert, frag;
     mc2vk::OwnedPipeline mulPipe, addPipe;
@@ -232,10 +234,11 @@ bool build(State* s, int w, int h) {
         s->vert = mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "impact_decal.vert.spv", nullptr));
         s->frag = mc2vk::OwnedShaderModule(dev, vk_island_util::loadSpv(dev, vk_island_util::spvDir() + "impact_decal.frag.spv", nullptr));
         if (!s->vert || !s->frag) { decline("spv_load_failed"); return false; }
-        const VkDescriptorSetLayout l = s->dsl.get();
+        if (!s->groundLighting.init(dev)) return false;
+        const VkDescriptorSetLayout layouts[]{s->dsl.get(), s->groundLighting.layout()};
         VkPushConstantRange pcr{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PushMode)};
         VkPipelineLayoutCreateInfo plci{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
-        plci.setLayoutCount = 1; plci.pSetLayouts = &l; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
+        plci.setLayoutCount = 2; plci.pSetLayouts = layouts; plci.pushConstantRangeCount = 1; plci.pPushConstantRanges = &pcr;
         if (!mc2vk::create(s->playout, dev, [&](auto* o) { return vkCreatePipelineLayout(dev, &plci, nullptr, o); })) return false;
         auto make = [&](bool additive, mc2vk::OwnedPipeline& out, std::string_view name) {
             VkPipelineShaderStageCreateInfo st[2]{};
@@ -359,6 +362,8 @@ extern "C" int mc2_vk_impact_decals_run(int w, int h) {
     mc2vk::VulkanContext& ctx = mc2vk::getOrCreateEngineVulkanContext();
     // The context retired this frame slot; retain the ticket wait for every resource reuse.
     const uint32_t slot = ctx.frameContext().slot;
+    const auto ground = mc2_vk_ground_lighting_frame();
+    if (!ground) { decline("no_ground_lighting"); return 0; }
     { ZoneScopedN("VK-impact-decals.SlotWait");
     if (!ctx.wait(mc2vk::GpuTicket{s->ticket[slot], 0}, 5ull * 1000 * 1000 * 1000, "impact_decals_slot")) {
         decline("slot_wait_timeout"); s->disabled = true; return 0;
@@ -366,6 +371,7 @@ extern "C" int mc2_vk_impact_decals_run(int w, int h) {
     }
     {
         ZoneScopedN("VK-impact-decals.PrepareAndUpload");
+        s->groundLighting.copy(s->device, slot, *ground);
         FrameUbo u{};
         fillFrame(u, *pp, w, h);
         u.impact = tune_mode::impactLook();
@@ -420,6 +426,9 @@ extern "C" int mc2_vk_impact_decals_run(int w, int h) {
         mc2vk::dynrender::beginLoad(ctx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1, &colorView, VK_NULL_HANDLE, VK_FORMAT_UNDEFINED);
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &s->set[slot], 0, nullptr);
+        const VkDescriptorSet groundSet = s->groundLighting.set(slot);
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 1, 1,
+            &groundSet, static_cast<uint32_t>(ground->offsets.size()), ground->offsets.data());
         PushMode pm{};
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->mulPipe.get());
         vkCmdPushConstants(cb, s->playout.get(), VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(pm), &pm);
