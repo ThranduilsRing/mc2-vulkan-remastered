@@ -105,6 +105,7 @@ def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
 
     monkeypatch.setenv("MC2_BOOT_TO_SCREEN", "loadgame")
     monkeypatch.setenv("MC2_DIAG_TAGS", "VFX_COMBAT")
+    monkeypatch.setenv("MC2_PLAY_MISSION_SECONDS", "12000")
     monkeypatch.setattr(sweep, "resolve", lambda *args: {
         "active_mod": "example", "mc2_mod_deps_string": "", "fit": "campaign"})
     captured = {}
@@ -119,3 +120,4 @@ def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
     assert captured["MC2_BOOT_TO_SCREEN"] == "loadgame"
     assert "MC2_BOOT_TO_BAY" not in captured
     assert "VFX_COMBAT" in captured["MC2_DIAG_TAGS"].split(",")
+    assert captured["MC2_PLAY_MISSION_SECONDS"] == "12000"
