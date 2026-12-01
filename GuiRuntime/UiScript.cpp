@@ -11,6 +11,7 @@
 #include <string_view>
 #include <atomic>
 #ifdef PLATFORM_WINDOWS
+#include <windows.h>
 #include <SDL3/SDL.h>
 #include "gos_render.h"
 #endif
