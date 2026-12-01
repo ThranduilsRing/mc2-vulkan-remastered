@@ -312,6 +312,10 @@ void GuiRuntime::Init() {
 
     loadUiFonts(io);
     if (s_editorMode) editorStyleDefaults();
+    else {
+        ImGui::StyleColorsDark();
+        s_unscaledStyle = ImGui::GetStyle();
+    }
 
     ImGui_ImplSDL2_InitForVulkan(graphics::getSDLWindow());
     io.Fonts->Build();
