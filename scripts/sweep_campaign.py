@@ -123,8 +123,6 @@ def play_campaign(exe, campaign, out_root):
     if env.get("MC2_BOOT_TO_SCREEN") == "loadgame":
         env.pop("MC2_BOOT_TO_BAY", None)
     log = out / "playthrough.log"
-    # The soak flag supplies logistics automation only. Its forced-win timer is
-    # beyond the bounded run, and feed() rejects any accidental autowin marker.
     with log.open("w", encoding="utf-8") as stream:
         proc = nofocus.spawn([str(exe)], cwd=str(deploy), env=env, stdout=stream,
                              stderr=stream, show_window=True, small_window=False)
