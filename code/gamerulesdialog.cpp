@@ -4,6 +4,7 @@
 #define GAMERULESDIALOG_CPP
 // GameRulesDialog: see gamerulesdialog.h. Rows are generated from mc2::rules::kRules; the page (mcl_gamerules.fit) supplies kPageRows slots.
 #include "gamerulesdialog.h"
+#include "mainmenu.h"
 #include "imgui.h"
 #include <cctype>
 #include <string>
@@ -157,6 +158,11 @@ bool GameRulesDialog::init()
 		return false;
 	}
 	auto d = std::make_unique<GameRulesDialog>();
+	FullPathFileName backgroundPath;
+	backgroundPath.init(artPath, "mcl_sp", ".fit");
+	FitIniFile backgroundFile;
+	if (backgroundFile.open(backgroundPath) != NO_ERR) return false;
+	d->menuBackground.init(backgroundFile, "Static", "Text", "Rect", "Button", nullptr, "AnimObject");
 	// Defs-only screen: the legacy FIT name only selects the page (data/defs/ui/packages/default/game/<stem>.fit).
 	if ( !d->tryInitDefsOnly( "mcl_gamerules.fit" ) )
 	{
@@ -466,6 +472,7 @@ void GameRulesDialog::moveFocus( int dir )
 void GameRulesDialog::update()
 {
 	if ( bDone ) return;
+	menuBackground.update();
 	userInput->mouseOn();
 	userInput->setMouseCursor( mState_NORMAL );
 	if ( aiHold > 0 && --aiHold == 0 ) refreshAi();
@@ -523,6 +530,7 @@ void GameRulesDialog::update()
 
 void GameRulesDialog::render()
 {
+	MainMenu::renderPlanetBackground(menuBackground);
 	gos_SetHudScaleExempt( true );
 	GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 	drawRect( rect, 0xaf000000 );

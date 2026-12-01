@@ -793,7 +793,6 @@ void MainMenu::update()
 		beginCampaignRules("campaign");
 	if ( bRulesDlg )
 	{
-		background.update();
 		GameRulesDialog* dlg = GameRulesDialog::instance();
 		dlg->update();
 		if ( dlg->isDone() )
@@ -1112,6 +1111,19 @@ bool MainMenu::occludesLogisticsScreens() const
 	return bDrawBackground || bRulesDlg;
 }
 
+void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
+{
+	// The eight Planet tiles move together; the stars and menu frame stay fixed.
+	const double driftTime = gos_GetElapsedTime();
+	const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
+	const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
+	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+		scene.animObjects[i].move(driftX, driftY);
+	scene.render();
+	for (long i = 13; i < std::min(21L, scene.animObjectsCount); ++i)
+		scene.animObjects[i].move(-driftX, -driftY);
+}
+
 void MainMenu::render()
 {
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
@@ -1191,17 +1203,9 @@ void MainMenu::render()
 		GUI_RECT rect = { 0, 0, Environment.screenWidth, Environment.screenHeight };
 		drawRect( rect, color );
 
-		if ( bDrawBackground || bRulesDlg )
+		if ( bDrawBackground && !bRulesDlg )
 		{
-			// The eight Planet tiles move together; the stars and menu frame stay fixed.
-			const double driftTime = gos_GetElapsedTime();
-			const int driftX = static_cast<int>(std::lround(6.0 * std::sin(driftTime / 90.0)));
-			const int driftY = static_cast<int>(std::lround(3.0 * std::sin(driftTime / 120.0)));
-			for (long i = 13; i < std::min(21L, background.animObjectsCount); ++i)
-				background.animObjects[i].move(driftX, driftY);
-			background.render();
-			for (long i = 13; i < std::min(21L, background.animObjectsCount); ++i)
-				background.animObjects[i].move(-driftX, -driftY);
+			renderPlanetBackground(background);
 			if (!bRulesDlg) intro.render();
 			if ( !intro.allAnimObjectsDone() && !introOver && !bHostLeftDlg )
 				return;
