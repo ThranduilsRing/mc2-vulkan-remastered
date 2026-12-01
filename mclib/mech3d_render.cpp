@@ -335,13 +335,6 @@ bool Mech3DAppearance::recalcBounds (void)
 							}
 						}
 
-						if (selectLOD != currentLOD || (turn >= 990 && turn <= 1002)) {
-							const auto camera = eye->getCameraOrigin();
-							mc2::fmt::print_err("[LOD_INPUT_SELECT] turn={} pos={},{},{} camera={},{},{} distance={} threshold={} scale={} resolution={},{} rect={},{},{},{} high={} old={} chosen={}\n",
-								turn, position.x, position.y, position.z, camera.x, camera.y, camera.z,
-								eyeDistance, mechType->lodDistance[1], eye->getScaleFactor(), eye->getScreenResX(), eye->getScreenResY(),
-								upperLeft.x, upperLeft.y, lowerRight.x, lowerRight.y, useHighObjectDetail, currentLOD, selectLOD);
-						}
 						if (selectLOD != currentLOD)
 						{
 							if (s_mechLodTrace) {
