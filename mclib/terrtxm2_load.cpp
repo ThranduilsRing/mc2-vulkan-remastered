@@ -657,6 +657,7 @@ long TerrainColorMap::init (char *fileName)
 		bool usedCooked = false;
 		g_terrainAuthoredDetailNormal = false;
 		if (auto* fields = gos_TerrainFieldStore()) {
+			graphics::loading_work([&] {
 			// Authored-only biomes can replace the rock normal without borrowing earth materials.
 			FitIniFile biome;
 			char detailPath[256] = {};
@@ -690,6 +691,7 @@ long TerrainColorMap::init (char *fileName)
 			fields->setGrassSourceAo(usedCooked && turf);
 			mc2::fmt::print_out("[SPLATTING] cooked detail normals: {}{}\n", usedCooked ? "cooked sidecars" : "absent, TGA import",
 				usedCooked && turf ? ", grass layer = grass_turf_normal" : "");
+			});
 		}
 
 		const bool allLoaded = mc2::terrain::loadNormalSources(usedCooked, [&](int mat)

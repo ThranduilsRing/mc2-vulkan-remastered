@@ -47,6 +47,7 @@
 #include<sys/stat.h>
 #include<cstdio>
 #include<cstdint>		// BURNIN-DISK-JPEG: uint8_t for stb_image pixel buffer
+#include<cstring>
 #include "mc2_dialog.h"
 #include "Gates/gate.h"
 #include "mc2fmt.h"
@@ -103,6 +104,19 @@ inline std::vector<unsigned char> tryLoadBurninJpg(mc2::czstring texturePath, mc
 		return {};
 	}
 	jpgFile.close();
+
+	// The VFS rebuilds packed JPGs as PNG. Prefer the original lossless burn-in
+	// when present, preserving the pixels previously supplied by the TGA path.
+	if (jpgBytes.size() >= 8 && std::memcmp(jpgBytes.data(), "\x89PNG\r\n\x1a\n", 8) == 0)
+	{
+		FullPathFileName lossless;
+		lossless.init(texturePath, jName, ".tga");
+		if (fileExists(lossless))
+		{
+			mc2::fmt::print_out("[BURNIN_JPG] name={} packed PNG; prefer lossless TGA\n", mc2::fmt::safe(fileName));
+			return {};
+		}
+	}
 
 	int w = 0, h = 0;
 	unsigned char* rgb = BurninJpeg_DecodeRGB(jpgBytes.data(), static_cast<int>(jFileSize), &w, &h);

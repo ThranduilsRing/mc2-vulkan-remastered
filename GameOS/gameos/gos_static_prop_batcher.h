@@ -12,6 +12,7 @@
 #include "tgl.h"
 #include "msl.h"
 #include "texture_decode.h"
+#include "prop_mesh_cache.h"
 #include "gos_prop_material_cpu.h"
 #include "../../RenderCore/RenderDebugView.h"  // DEBUG-VIEW-REGISTRY-1: StaticPropViewToShaderMode / StaticPropShaderModeToView
 
@@ -146,7 +147,8 @@ public:
     // Called during onMapLoad for every static-prop type + its damage variants.
     // multiShape is the parent type-multi-shape, used to look up texture
     // names for register-time alpha-test material classification (Path 4).
-    void registerType(TG_TypeShape* typeShape, TG_TypeMultiShape* multiShape);
+    void registerType(TG_TypeShape* typeShape, TG_TypeMultiShape* multiShape,
+                      uint64_t blobKey, std::optional<mc2_prop::cache::PropMeshBlob> cached);
 
     // Convenience wrapper: iterate a multishape's listOfTypeShapes and call
     // registerType on each SHAPE_NODE leaf. Safe to call with NULL (no-op).

@@ -118,6 +118,23 @@ def _stock_inst(path):
     (path / "data/l.tga").write_bytes(buf.getvalue())
 
 
+def test_lossless_normal_sidecar_remains_directly_readable(tmp_path):
+    inst, out = tmp_path / "inst", tmp_path / "packs"
+    _stock_inst(inst)
+    tex = inst / "data/textures"
+    tex.mkdir()
+    pixels = np.random.default_rng(13).integers(0, 255, (8, 8, 4), dtype=np.uint8)
+    _tga(tex / "mat0_normal.tga", pixels, "RGBA")
+    levels = pa.mip_chain(pixels)
+    # A sidecar owns its whole mip chain, even when mip zero agrees with the TGA.
+    levels[1][:] = 42
+    (tex / "mat0_normal.ktx2").write_bytes(pa.build_ktx2(levels))
+    pa.build(inst, out, 1)
+    with zipfile.ZipFile(out / "paks/loose.mc2pak") as packed:
+        cooked = pa.ktx2_to_levels(pa.zread(packed, "data/textures/mat0_normal.ktx2"))[0]
+        assert all(np.array_equal(a, b) for a, b in zip(cooked, levels))
+
+
 def test_pack_cache_reuses_unchanged_stock_and_loose_packs(tmp_path, capsys):
     inst, cache = tmp_path / "inst", tmp_path / "cache"
     _stock_inst(inst)
