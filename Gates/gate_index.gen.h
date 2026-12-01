@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 409;
+inline constexpr std::size_t kGateCount = 408;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -94,7 +94,6 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_EDGE_FOG_HEIGHT", Kind::Float, Rule::Prefix, {}},
     {"MC2_EDGE_FOG_MAX", Kind::Float, Rule::Prefix, {}},
     {"MC2_EDGE_FOG_START", Kind::Float, Rule::Prefix, {}},
-    {"MC2_EDITOR_AUTODOCK", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_EDITOR_BEAUTY_AUTOAPPLY", Kind::Bool, Rule::Lead0, {}},
     {"MC2_EDITOR_FAR_CLIP", Kind::Float, Rule::Prefix, {}},
     {"MC2_EDITOR_FPS_CAP", Kind::Int, Rule::Prefix, {}},

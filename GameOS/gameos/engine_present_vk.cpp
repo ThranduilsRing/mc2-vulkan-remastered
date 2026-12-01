@@ -1761,8 +1761,8 @@ uint32_t recordPendingHudColorProof(EnginePresentVk::Impl& s, VkCommandBuffer cb
             texSetBound = VK_NULL_HANDLE;
             texPushValid = false;
         } else {
-            // The compass is an alpha ring, regardless of the legacy draw's blend state.
-            const VkPipeline pipe = td.textMode == 3u ? s.hudTexPipe.get()
+            // The editor compass uses an alpha ring; preserve the game's blend state.
+            const VkPipeline pipe = GuiRuntime::IsEditorMode() && td.textMode == 3u ? s.hudTexPipe.get()
                                   : td.opaque ? s.hudTexOpaquePipe.get()
                                   : (td.oneOne ? s.hudTexOneOnePipe.get()
                                                : (td.oneInvAlpha ? s.hudTexOneInvAlphaPipe.get() : s.hudTexPipe.get()));

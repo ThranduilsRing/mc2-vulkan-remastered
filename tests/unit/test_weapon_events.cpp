@@ -12,6 +12,8 @@
 #include "doctest.h"
 #include "weapon_definition.h"
 #include <string>
+#include <functional>
+#include <vector>
 
 // Lock the event/kind counts against enum drift (mirrors action_anim_tag.h's
 // static_assert-against-legacy-ids discipline).
@@ -197,19 +199,76 @@ TEST_CASE("WeaponFacet: fireExecutor + event presentation compose (schema, no fi
     CHECK(ppc.category == WTAG_ENERGY);
 }
 
-TEST_CASE("turret effects: absent bolt drops shot without dereferencing null") {
-    struct Bolt { int connects = 0; void connect() { ++connects; } } bolt;
-    using WeaponBoltPtr = Bolt*;
-    struct Manager { WeaponBoltPtr result; WeaponBoltPtr createWeaponBolt(int) { return result; } } manager{nullptr};
-    auto* ObjectManager = &manager;
-    const int effectType = 0;
-    const auto fire = [&]() {
+TEST_CASE("turret effects: all eight null-bolt guards preserve valid hits") {
+    struct Target { int hits = 0; void handleWeaponHit(int*, bool) { ++hits; } } victim;
+    struct Player { bool server = true; bool isServer() { return server; } } player;
+    struct Manager { int* result = nullptr; } manager;
+    auto* target = &victim;
+    auto* MPlayer = &player;
+    int shotInfo = 0, curShotInfo = 0, connects = 0;
+    std::vector<std::function<void()>> guards;
 #include "turret_fx_guard.inc"
-        weaponFX->connect();
-    };
-    fire();
-    CHECK(bolt.connects == 0);
-    manager.result = &bolt;
-    fire();
-    CHECK(bolt.connects == 1);
+    REQUIRE(guards.size() == 8);
+    for (size_t i = 0; i < guards.size(); ++i) {
+        const bool hit = i == 0 || i == 1 || i == 4 || i == 5;
+        victim.hits = connects = 0;
+        target = &victim; MPlayer = nullptr; manager.result = nullptr;
+        guards[i](); CHECK(victim.hits == int(hit)); CHECK(connects == 0);
+        MPlayer = &player; player.server = false;
+        guards[i](); CHECK(victim.hits == int(hit));
+        player.server = true;
+        guards[i](); CHECK(victim.hits == 2 * int(hit));
+        target = nullptr;
+        guards[i](); CHECK(victim.hits == 2 * int(hit));
+        manager.result = &shotInfo;
+        guards[i](); CHECK(connects == 1);
+    }
+}
+
+namespace control_gui_region_test {
+struct Rect { int left=0, right=10, top=0, bottom=10; };
+struct ControlGui {
+    struct Point { int x=0,y=0; };
+    struct Button { Point location[4]; };
+    struct Static { bool isInside(int,int) { return true; } };
+    struct Rectangle { Rect rect; };
+    struct Pause { bool inRect(int,int) { return true; } };
+    Button* buttons=nullptr; Static* staticInfos=nullptr; Rectangle* rectInfos=nullptr;
+    int staticCount=0, rectCount=0;
+    Pause* pauseWnd=nullptr;
+    static constexpr int LAST_COMMAND=1;
+    bool inRegion(int,int,bool);
+};
+#include "control_gui_region.inc"
+}
+TEST_CASE("control gui: uninitialized and torn down HUD regions are safe") {
+    using namespace control_gui_region_test;
+    ControlGui gui;
+    CHECK_FALSE(gui.inRegion(5,5,false));
+    CHECK_FALSE(gui.inRegion(5,5,true));
+    ControlGui::Button button;
+    gui.buttons=&button;
+    CHECK_FALSE(gui.inRegion(5,5,true));
+    ControlGui::Pause pause;
+    gui.pauseWnd=&pause;
+    CHECK(gui.inRegion(5,5,true));
+    CHECK(gui.inRegion(0,0,false));
+}
+
+namespace camera_viewport_test {
+static void gos_GetViewport(float* x,float* y,float* ax,float* ay) { *x=1920; *y=1080; *ax=0; *ay=0; }
+}
+TEST_CASE("camera projection: headless viewport falls back while editor keeps scene rect") {
+    using namespace camera_viewport_test;
+    for (const bool rendered : {false,true}) {
+        float viewMulX=rendered ? 800.0f : 0.0f, viewMulY=rendered ? 600.0f : 0.0f;
+        float viewAddX=rendered ? 100.0f : 0.0f, viewAddY=rendered ? 40.0f : 0.0f;
+        int calls=0;
+        const auto check=[&](float x,float y,float ax,float ay) {
+            ++calls; CHECK(x == (rendered ? 800 : 1920)); CHECK(y == (rendered ? 600 : 1080));
+            CHECK(ax == (rendered ? 100 : 0)); CHECK(ay == (rendered ? 40 : 0));
+        };
+#include "camera_viewports.inc"
+        CHECK(calls == 4);
+    }
 }
