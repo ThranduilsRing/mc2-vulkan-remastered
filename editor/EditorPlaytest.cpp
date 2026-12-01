@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 //-------------------------------------------------------------------------------------------------
 // EditorPlaytest.cpp -- see EditorPlaytest.h for the contract + the shadow-save compromise.
 //
@@ -425,7 +426,7 @@ void BridgeParseLine(const std::string& line)
 	if (line.find(" begin]") != std::string::npos)
 	{
 		s_liveMovers      = s_burstMovers;
-		s_liveMoversStamp = GetTickCount();
+		s_liveMoversStamp = mc2::time::ticks32();
 		s_burstMovers.clear();
 		return;
 	}
@@ -921,6 +922,8 @@ void Start()
 		}
 	}
 	spec.commandLine     = cmd;
+	// The exercise belongs to the editor process, not its playtest child.
+	spec.envExtra.emplace_back(std::string(mc2::gate::name<"MC2_UI_SCRIPT">()), std::string());
 	spec.workingDirectory = exeDir;
 	spec.onSuccessMainThread = &OnFinished;
 	spec.onFailureMainThread = &OnFinished;

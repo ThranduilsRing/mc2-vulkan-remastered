@@ -21,7 +21,6 @@ static void EditorFreeObjectAppearance( ObjectAppearance*& app )
 {
 	if ( app )
 	{
-		app->destroy();
 		delete app;
 		app = nullptr;
 	}

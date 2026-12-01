@@ -24,7 +24,6 @@ BOOL QueryPerformanceCounter(LARGE_INTEGER*);
 BOOL QueryPerformanceFrequency(LARGE_INTEGER*);
 DWORD GetCurrentThreadId();
 DWORD GetCurrentProcessId();
-ULONGLONG GetTickCount64();
 void Sleep(DWORD);
 inline constexpr DWORD MOVEFILE_REPLACE_EXISTING = 1;
 inline constexpr DWORD MOVEFILE_WRITE_THROUGH = 8;

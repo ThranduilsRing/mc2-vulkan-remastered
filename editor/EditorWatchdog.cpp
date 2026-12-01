@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 //============================================================================
 // EditorWatchdog — see EditorWatchdog.h. TEMPORARY diagnostic.
 //============================================================================
@@ -109,7 +110,7 @@ void watchdogProc(std::stop_token stop)
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(kPollMs));
         if (stop.stop_requested()) return;
-        const LONGLONG now = (LONGLONG)GetTickCount64();
+        const LONGLONG now = (LONGLONG)mc2::time::ticks64();
         const LONGLONG beat = s_lastBeatMs;
         if (beat == 0) continue;
         const LONGLONG age = now - beat;
@@ -135,7 +136,7 @@ void initOnce()
                     THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
                     FALSE, 0);
     s_mainThread = dup;
-    s_lastBeatMs = (LONGLONG)GetTickCount64();
+    s_lastBeatMs = (LONGLONG)mc2::time::ticks64();
 
     appendLog("[WATCHDOG] armed (MC2_EDITOR_WATCHDOG=1, stall>500ms)");
     static std::jthread watchdog;
@@ -152,5 +153,5 @@ void EditorWatchdog_Heartbeat()
 {
     if (!s_inited) initOnce();
     if (!s_on) return;
-    s_lastBeatMs = (LONGLONG)GetTickCount64();
+    s_lastBeatMs = (LONGLONG)mc2::time::ticks64();
 }
