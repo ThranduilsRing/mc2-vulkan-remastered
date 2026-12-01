@@ -4,7 +4,6 @@
 #include "gameplay_pick.h"
 #include "../editor/document/CommandHistory.h"
 #include "imgui.h"
-#include "imgui_internal.h"
 #include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "GuiRuntime.h"
 #include "GraphicsOptionsWindow.h"
@@ -207,10 +206,7 @@ void draw() {
     ImGui::End();
     if (inspector) {
         if (focusInspector) {
-            ImGui::SetNextWindowFocus();
-            if (auto* window = ImGui::FindWindowByName("Inspector"))
-                if (window->DockNode && window->DockNode->TabBar)
-                    window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+            GuiRuntime::FocusEditorPanel("Inspector");
             focusInspector = false;
         }
         if (ImGui::Begin("Inspector", &inspector)) {
