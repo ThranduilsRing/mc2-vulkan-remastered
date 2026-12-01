@@ -23,6 +23,7 @@ LogisticsData.h			: Interface for the LogisticsData component.  This thing holds
 #include "prewarm.h"
 #include "economy_rules.h"
 #include "campaign_economy.h"
+#include "career_state.h"
 #include <set>
 namespace mc2::rules { struct GameRules; }
 
@@ -38,6 +39,7 @@ class LogisticsData
 {
 
 public:
+    mc2::career::State career; // Preview company; existing pilots/inventory remain logistics-owned.
 
 	struct Building;
 

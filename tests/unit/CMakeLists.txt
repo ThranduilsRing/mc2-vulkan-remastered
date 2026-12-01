@@ -48,6 +48,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 set_source_files_properties(${MC2_WORKTREE_ROOT}/RenderCore/KtxBasis.cpp PROPERTIES COMPILE_DEFINITIONS NDEBUG)  # vendored basisu asserts do not compile under clang
 add_executable(mc2_tests
     test_toy_scene.cpp
+    test_career.cpp
     test_battle_value.cpp
     test_battle_value_tiers.cpp
     test_mech_feed_ready.cpp
