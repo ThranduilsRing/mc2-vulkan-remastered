@@ -685,7 +685,7 @@ DWORD __stdcall RunGameOSLogic()
     Environment.drawableWidth = sceneW;
     Environment.drawableHeight = sceneH;
     if (pp_editor) {
-        pp_editor->resize(sceneW, sceneH);
+        pp_editor->resize(viewport_w, viewport_h);
         pp_editor->beginScene();
     }
     EditorFramePhase_Begin();
