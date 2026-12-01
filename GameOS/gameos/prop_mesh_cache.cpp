@@ -1,6 +1,7 @@
 #include "prop_mesh_cache.h"
 #include <cmath>
 #include <limits>
+#include <cstring>
 
 namespace mc2_prop::cache {
 namespace {
@@ -65,7 +66,12 @@ std::optional<PropMeshBlob> decode(uint64_t source, std::span<const uint8_t> byt
     b.vertices.assign(bytes.begin() + offset, bytes.begin() + offset + static_cast<size_t>(nv));
     offset += static_cast<size_t>(nv);
     b.indices.resize(static_cast<size_t>(ni));
-    for (auto& i : b.indices) { i = static_cast<uint32_t>(get(offset, 4)); offset += 4; }
+    if constexpr (std::endian::native == std::endian::little) {
+        if (ni) std::memcpy(b.indices.data(), bytes.data() + offset, static_cast<size_t>(ni) * 4);
+        offset += static_cast<size_t>(ni) * 4;
+    } else {
+        for (auto& i : b.indices) { i = static_cast<uint32_t>(get(offset, 4)); offset += 4; }
+    }
     b.packets.resize(static_cast<size_t>(np));
     for (auto& p : b.packets) {
         p = {static_cast<uint32_t>(get(offset, 4)), static_cast<uint32_t>(get(offset + 4, 4)),
