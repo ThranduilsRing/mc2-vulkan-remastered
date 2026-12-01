@@ -1144,6 +1144,8 @@ void Mission::destroy (bool initLogistics)
 
 	gpu_cull::readback_shutdown();
 	frameJobsShutdown();
+	// Flush fixture evidence before objects disappear, including tick-budget exits.
+	updateOrderLiveness(true);
 	gpu_cull::compute_shutdown();
 	gpu_cull::substrate_shutdown();
 
