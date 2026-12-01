@@ -177,6 +177,8 @@ def under_vcvars(cmdline, env_extra=None, stop_when=None):
 
 
 def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):
+    from provision_deps import provision
+    provision()
     root = root.replace("\\", "/")
     wanted = compile_cache and os.environ.get("MC2_COMPILE_CACHE") != "0"  # default ON; opt out with --no-compile-cache / MC2_COMPILE_CACHE=0
     compile_cache = wanted and os.path.exists(SCCACHE_EXE)

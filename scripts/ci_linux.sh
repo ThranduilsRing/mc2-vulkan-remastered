@@ -6,7 +6,8 @@ test "$(uname -s)" = Linux
 test -z "$(git status --porcelain)" || { echo 'A clean checkout is required.' >&2; exit 1; }
 echo "Linux ratchet HEAD=$(git rev-parse HEAD)"
 # Mirrors vcpkg.json with Ubuntu development packages; shader tools are pinned in docs/linux-build.md.
-packages=(clang-20 libc++-20-dev libc++abi-20-dev lld cmake ninja-build pkg-config
+packages=(clang-20 libc++-20-dev libc++abi-20-dev lld cmake ninja-build pkg-config curl zip unzip
+  autoconf autoconf-archive automake libtool
   zlib1g-dev libavformat-dev
   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev
   libcurl4-openssl-dev glslang-tools spirv-cross python3-pytest python3-psutil
@@ -19,11 +20,7 @@ if ((${#missing[@]})); then
   sudo apt-get update
   sudo apt-get install -y "${missing[@]}"
 fi
-# SDL3 uses the same pinned, prewarmed manifest as Windows. Provision vcpkg
-# at the baseline in 3rdparty/vcpkg.json, install with --triplet=x64-linux,
-# then export VCPKG_ROOT and VCPKG_INSTALLED_DIR before this offline build.
-: "${VCPKG_ROOT:?Set VCPKG_ROOT to the prewarmed pinned vcpkg checkout}"
-: "${VCPKG_INSTALLED_DIR:?Set VCPKG_INSTALLED_DIR to the warm x64-linux install}"
+python3 scripts/provision_deps.py
 common=(-G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++-20
   -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld)
 cmake -S . -B build64-ninja "${common[@]}" -DCMAKE_C_COMPILER=clang-20 \
