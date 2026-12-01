@@ -213,7 +213,7 @@ def hitch_ms(text: str) -> list:
     shot_frame = -2
     for line in text.splitlines():
         if "[SCREENSHOT v1] wrote " in line:
-            frame = re.search(r"\bframe=(\d+)", line)
+            frame = re.search(r"\bframe (\d+)\)", line)
             shot_frame = int(frame.group(1)) if frame else -2
             continue
         if "[SAVELOAD] op=load_begin" in line or "[SAVELOAD] op=save" in line:
