@@ -34,6 +34,9 @@
   "GameOS/gameos/static_caster_set.h": {
    "pointer_key": 3
   },
+  "code/game_editor.cpp": {
+   "pointer_key": 1
+  },
   "mclib/ablrtn.cpp": {
    "pointer_key": 2
   },
