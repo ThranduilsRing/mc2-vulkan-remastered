@@ -8,8 +8,8 @@
 #include "GuiRuntime.h"
 #include "GraphicsOptionsWindow.h"
 #include "UiScript.h"
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
+#include "../3rdparty/glm/glm/gtc/matrix_transform.hpp"
+#include "../3rdparty/glm/glm/gtc/type_ptr.hpp"
 #include <unordered_map>
 #include <unordered_set>
 #include <cmath>
