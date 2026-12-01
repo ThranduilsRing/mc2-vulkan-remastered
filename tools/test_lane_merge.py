@@ -170,6 +170,7 @@ def commit_all(repo, msg):
 def _no_receipts_by_default(monkeypatch, tmp_path):
     import lane_finish_check as finish
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'finish-receipts')
+    monkeypatch.setenv('MC2_PRECHECK_RECEIPTS', str(finish.RECEIPTS))
     # these tests grade THIS tree's lane_merge.py: without it, a copy outside mc2-main (a precheck clone) hands off to the trusted mc2-main copy
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
 
