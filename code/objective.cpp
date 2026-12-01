@@ -495,24 +495,9 @@ bool CSpecificEnemyUnitObjectiveCondition::Read( FitIniFile* missionFile )
 	return true;
 }
 
-bool CDestroySpecificEnemyUnit::Read(FitIniFile* file) {
-    if (!CSpecificEnemyUnitObjectiveCondition::Read(file)) return false;
-    auto* mover = static_cast<MoverPtr>(ObjectManager->getByWatchID(m_pUnitWID));
-    if (file->readIdLong("InitialTargetTeam", m_initialTargetTeam) != NO_ERR)
-        m_initialTargetTeam = mover ? mover->getTeamId() : -1;
-    return true;
-}
-
-bool CDestroySpecificEnemyUnit::Save(FitIniFile* file) {
-    if (!CSpecificUnitObjectiveCondition::Save(file)) return false;
-    file->writeIdLong("InitialTargetTeam", m_initialTargetTeam);
-    return true;
-}
-
 objective_status_type CDestroySpecificEnemyUnit::Status() {
 	assert(m_pUnitWID);
-	if (MoverIsDeadOrDisabled(m_pUnitWID)
-        || (m_initialTargetTeam != Alignment() && MoverIsCaptured(m_pUnitWID, Alignment()))) {
+	if (MoverIsDeadOrDisabled(m_pUnitWID) || MoverIsCaptured(m_pUnitWID, Alignment())) {
 		return OS_SUCCESSFUL;
 	} else {
 		return OS_UNDETERMINED;
