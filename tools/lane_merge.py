@@ -1899,8 +1899,6 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             if batch and ref != refs[-1]:
                 print(f"{tag} ratchets=OK verify=DEFERRED overlap=0")
-        if batch:
-            mark_shipped(root, refs)
         if batch and merged:
             import contracts_cache as cc
             paths = lines(git_out(root, "diff", "--name-only", window_base, "HEAD"))
@@ -1954,6 +1952,8 @@ def main(argv: list[str] | None = None) -> int:
                     verdict, vresults = "FAIL", [("exe-fingerprint", 1, why)]
         merge_sha, follow, _ = merged[-1] if merged else (git_out(root, "rev-parse", "--short=9", "HEAD"), None, 0)
         record.update(verify=verdict, merge_seconds=time.time() - window_started)
+        if batch and not stopped and verdict == "OK":
+            mark_shipped(root, refs)
         if Path(root, "scripts/ninja_build.py").is_file():
             record_path.parent.mkdir(parents=True, exist_ok=True)
             record_path.write_text(json.dumps(record), encoding="utf-8")

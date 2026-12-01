@@ -25,8 +25,10 @@ def generate(source):
         if line.startswith('## '):
             result.extend(['', line])
         elif line.startswith('- '):
-            if line.startswith(('- Perf briefs', '- Mods:', '- Tracy runs', '- **Tooling test', '- Priority:',
-                                '- Game-run defaults:', '- Cost is', '- Briefs quote')):
+            if line.startswith(('- Perf briefs', '- Mods:', '- Tracy runs', '- Cost is', '- Briefs quote')):
+                continue
+            if line.startswith(('- **Tooling test', '- Priority:', '- Game-run defaults:')):
+                result.append(line)
                 continue
             # Retain exceptions; discard attribution and incidental examples.
             line = re.sub(r'\([^()]*\)', lambda m: m[0] if re.search(
@@ -35,7 +37,7 @@ def generate(source):
             # A sentence boundary must be followed by an uppercase letter (not .py).
             sentences = re.split(r'(?<=[.!?]) (?=[A-Z`])', line)
             keep = [s for i, s in enumerate(sentences) if i == 0 or
-                    re.search(r'Never |No bare |Lanes cap |Before your 15th|After a second|Hard cap:|Scratch:|Before deleting|Release slots', s)]
+                    re.search(r'Never |No bare |Lanes cap |Before your 15th|After a second|Hard cap:|Scratch:|Before deleting|Release slots|Nothing over', s)]
             result.append(' '.join(keep).strip())
     return '\n'.join(result).rstrip() + '\n'
 

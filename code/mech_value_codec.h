@@ -21,7 +21,7 @@ inline void mechAppearanceFields(Archive& a, MechAppearanceData& v) {
         auto number = !a.reading() && member == &MechAppearanceData::currentLOD
             ? std::int32_t{0} : static_cast<std::int32_t>(field);
         a(number);
-        if (a.reading()) field = number;
+        if (a.reading()) field = member == &MechAppearanceData::currentLOD ? 0 : number;
     }
     a(v.currentFrame);
     for (auto& field : v.nodeUsed) {

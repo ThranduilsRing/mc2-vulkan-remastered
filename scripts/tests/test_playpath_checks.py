@@ -57,8 +57,14 @@ def test_hitch_skips_the_load_frame():
 
 
 def test_capture_overhead_does_not_hide_the_next_gameplay_hitch():
-    text = ("[HITCH v2] frame=1 ms=900.0\n[SCREENSHOT v1] wrote after_focus.tga\n"
+    text = ("[HITCH v2] frame=1 ms=900.0\n[SCREENSHOT v1] wrote after_focus.tga (640x480, vk_present, frame 19)\n"
             "[HITCH v2] frame=20 ms=1940.6\n[HITCH v2] frame=21 ms=1470.0\n")
+    assert ppc.hitch_ms(text) == [1470.0]
+
+
+def test_capture_does_not_hide_a_non_adjacent_hitch():
+    text = ("[HITCH v2] frame=1 ms=900.0\n[SCREENSHOT v1] wrote shot.tga (640x480, vk_present, frame 19)\n"
+            "[HITCH v2] frame=23 ms=1470.0\n")
     assert ppc.hitch_ms(text) == [1470.0]
 
 
