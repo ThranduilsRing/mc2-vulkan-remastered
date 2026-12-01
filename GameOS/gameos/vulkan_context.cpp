@@ -881,6 +881,10 @@ bool VulkanContext::init(bool wantPresent) {
     VkPhysicalDeviceFeatures debugViewAvail{};
     vkGetPhysicalDeviceFeatures(phys_, &debugViewAvail);
     RenderCore::sceneWireframeSupported() = debugViewAvail.fillModeNonSolid == VK_TRUE;
+    RenderCore::sceneWireframeSupportKnown() = true;
+    // Settings can load before device creation (including the editor's shared view).
+    if (!RenderCore::sceneWireframeSupported() && RenderCore::sceneDebugView().mode == RenderCore::ViewMode::Wireframe)
+        RenderCore::sceneDebugView().mode = RenderCore::ViewMode::Visual;
     VkPhysicalDeviceDynamicRenderingFeaturesKHR enDr{};
     enDr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR;
     VkPhysicalDeviceSynchronization2FeaturesKHR enS2{};

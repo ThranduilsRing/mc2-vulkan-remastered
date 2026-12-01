@@ -136,8 +136,9 @@ inline constexpr int kSceneDebugCategoryCount = static_cast<int>(sizeof(kSceneDe
 // Wireframe draws through VK_POLYGON_MODE_LINE pipelines, which need the device's fillModeNonSolid.
 // The Vulkan context sets this once at device creation; the option stays hidden elsewhere.
 inline bool& sceneWireframeSupported() { static bool s = false; return s; }
+inline bool& sceneWireframeSupportKnown() { static bool s = false; return s; }
 // Modes on offer: every one, or all but the last (Wireframe) where the device cannot draw it.
-inline int sceneDebugModeCount() { return kSceneDebugModeCount - (sceneWireframeSupported() ? 0 : 1); }
+inline int sceneDebugModeCount() { return kSceneDebugModeCount - (!sceneWireframeSupportKnown() || sceneWireframeSupported() ? 0 : 1); }
 inline bool sceneDebugModeSupported(int index) { return index >= 0 && index < sceneDebugModeCount(); }
 inline int sceneDebugModeIndex(ViewMode mode) {
     for (int i = 0; i < kSceneDebugModeCount; ++i) if (kSceneDebugModes[i].mode == mode) return i;
