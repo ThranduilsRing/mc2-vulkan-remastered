@@ -523,6 +523,14 @@ static void EditorViewportCaptureTick()
             groundProjected && fabsf(projected.x-w/3)<24 && fabsf(projected.y-h/2)<24);
         }
         fflush(stderr);
+        // Include the terrain area used by the forest brush in selection captures.
+        if (expected) {
+            int row = 0, col = 0;
+            land->worldToTile(expected->getPosition(), row, col);
+            for (int r = row - 1; r <= row + 1; ++r)
+                for (int c = col - 1; c <= col + 1; ++c)
+                    land->selectVertex(r, c);
+        }
     }
     if (!s_queued) s_queued = gos::screenshot::request(path, EditorCaptureDone);
 }
