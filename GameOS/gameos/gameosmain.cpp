@@ -5,6 +5,7 @@
 #include "mclib/pak_zip.h"
 #include "loading_pump_meter.h"
 #include "../../GuiRuntime/PlayerFrontEnd.h"
+#include "../../GuiRuntime/GuiRuntime.h"
 #include <memory>
 #include <atomic>
 #include <print>
