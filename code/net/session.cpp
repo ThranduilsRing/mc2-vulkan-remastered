@@ -5,6 +5,12 @@
 #include <filesystem>
 #include <fstream>
 #include <enet/enet.h>
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#else
+#include <netdb.h>
+#include <unistd.h>
+#endif
 #include <charconv>
 #include <stdexcept>
 #include <algorithm>
@@ -14,6 +20,29 @@
 #include <chrono>
 
 namespace mc2::net {
+namespace {
+enum class Wire : std::uint8_t { Hello = 1, Sync, Timing, Loaded, Application };
+}
+std::vector<std::string> lanAddresses() {
+    std::vector<std::string> result;
+    if (enet_initialize() != 0) return result;
+    char hostname[256]{};
+    addrinfo hints{}, *addresses = nullptr;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (gethostname(hostname, sizeof(hostname)) == 0 && getaddrinfo(hostname, nullptr, &hints, &addresses) == 0) {
+        for (auto* entry = addresses; entry; entry = entry->ai_next) {
+            ENetAddress address{};
+            address.host = reinterpret_cast<const sockaddr_in*>(entry->ai_addr)->sin_addr.s_addr;
+            char ip[64]{};
+            if (enet_address_get_host_ip(&address, ip, sizeof(ip)) == 0 &&
+                std::string_view(ip).substr(0, 4) != "127." && std::ranges::find(result, ip) == result.end()) result.emplace_back(ip);
+        }
+        freeaddrinfo(addresses);
+    }
+    enet_deinitialize();
+    return result;
+}
 namespace {
 constexpr std::uint32_t magic = 0x314e324d; // M2N1, little endian fields
 constexpr std::uint32_t loadedMagic = 0x44414f4c; // LOAD, reserved transport control
@@ -223,6 +252,9 @@ save::Bytes SimTransfer::chunk() {
     phase_ = Phase::Ack;
     return a.bytes();
 }
+save::Bytes SimTransfer::stream() {
+    return host_ && phase_ == Phase::Ack && offset_ < size_ ? chunk() : save::Bytes{};
+}
 save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
     try {
     if (!error.empty()) return {};
@@ -243,7 +275,7 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             return next();
         }
         if (phase_ == Phase::Ack && kind == simAck && a.finish()) {
-            if (offset_ != size_) return chunk();
+            if (offset_ != size_) return bad();
             needed_.pop_front();
             return next();
         }
@@ -315,8 +347,9 @@ save::Bytes SimTransfer::receive(std::span<const std::uint8_t> packet) {
             needed_.pop_front();
             if (needed_.empty()) phase_ = Phase::Entry;
             else prepareChunk();
+            return simControl(simAck);
         }
-        return simControl(simAck);
+        return {};
     }
     if (phase_ == Phase::Entry && kind == simFinish) {
         save::Digest digest{};
@@ -341,10 +374,14 @@ SimFiles SimTransfer::readFiles() const {
     }
     return result;
 }
+bool LobbyState::isPacket(std::span<const std::uint8_t> packet) {
+    return packet.size() >= 4 && packet[0] >= 1 && packet[0] <= 3 &&
+        packet[1] == 'B' && packet[2] == 'O' && packet[3] == 'L';
+}
 save::Bytes LobbyState::offer() {
     if (!hosting) return {};
     save::Archive a;
-    std::uint32_t kind = 2;
+    std::uint32_t kind = 0x4c4f4202;
     std::vector<std::uint8_t> name(mission.begin(), mission.end());
     a(kind); a.sequence(name, 32);
     offered = true;
@@ -354,7 +391,7 @@ save::Bytes LobbyState::ready(bool value) {
     if (!offered || started || !error.empty()) return {};
     localReady = value;
     save::Archive a;
-    std::uint32_t kind = 1;
+    std::uint32_t kind = 0x4c4f4201;
     a(kind, value);
     return a.bytes();
 }
@@ -362,7 +399,7 @@ save::Bytes LobbyState::start() {
     if (!hosting || !canStart()) return {};
     started = true;
     save::Archive a;
-    std::uint32_t kind = 3;
+    std::uint32_t kind = 0x4c4f4203;
     a(kind);
     return a.bytes();
 }
@@ -371,18 +408,18 @@ void LobbyState::receive(std::span<const std::uint8_t> packet) {
     save::Archive a(packet);
     std::uint32_t kind = 0;
     a(kind);
-    if (kind == 2 && !hosting && !offered) {
+    if (kind == 0x4c4f4202 && !hosting && !offered) {
         std::vector<std::uint8_t> name;
         a.sequence(name, 32);
         const std::string selected(name.begin(), name.end());
         if (selected.size() != 6 || selected.substr(0, 4) != "mc2_" ||
             selected.substr(4) < "01" || selected.substr(4) > "24") a.reject("stock mission required");
         if (a.finish()) { mission = selected; offered = true; return; }
-    } else if (kind == 1 && offered && !started) {
+    } else if (kind == 0x4c4f4201 && offered) {
         bool value = false;
         a(value);
-        if (a.finish()) { peerReady = value; return; }
-    } else if (kind == 3 && !hosting && canStart()) {
+        if (a.finish()) { if (!started) peerReady = value; return; }
+    } else if (kind == 0x4c4f4203 && !hosting && offered && peerReady && !started) {
         if (a.finish()) { started = true; return; }
     }
     error = "MP invalid lobby message or premature start";
@@ -464,7 +501,7 @@ struct Session::Impl {
     ENetPeer* peer = nullptr;
     Identity identity;
     std::unique_ptr<SimTransfer> transfer;
-    bool transferStarted = false;
+    bool transferStarted = false, transferReady = false, closing = false;
     std::string error;
     bool initialized = false;
     LinkSetup setup;
@@ -474,14 +511,17 @@ struct Session::Impl {
         return !loadEpoch ||
             (localLoaded && loadedSent && peerLoadedEpoch == loadEpoch);
     }
-    void service(); // Called only with mutex held.
+    void service(std::unique_lock<std::mutex>& lock);
     ~Impl() {
         { std::lock_guard lock(mutex); stopping = true; }
         wake.notify_one();
         if (worker.joinable()) worker.join();
-        // The owner may destroy a failed session immediately; finish its bounded teardown.
-        while (peer && peer->state != ENET_PEER_STATE_DISCONNECTED && !error.empty()) {
-            service();
+        std::unique_lock lock(mutex);
+        closing = true;
+        teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
+        if (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_later(peer, 0);
+        while (peer && peer->state != ENET_PEER_STATE_DISCONNECTED) {
+            service(lock);
             if (peer->state != ENET_PEER_STATE_DISCONNECTED)
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
@@ -495,10 +535,14 @@ struct Session::Impl {
         teardownDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeouts.teardown);
         if (peer) { enet_peer_disconnect(peer, 1); enet_host_flush(host); }
     }
-    void transmit(std::span<const std::uint8_t> bytes) {
-        auto* outgoing = enet_packet_create(bytes.data(), bytes.size(), ENET_PACKET_FLAG_RELIABLE);
+    void transmit(std::span<const std::uint8_t> bytes, Wire type = Wire::Application) {
+        save::Bytes framed{static_cast<std::uint8_t>(type)};
+        framed.insert(framed.end(), bytes.begin(), bytes.end());
+        auto* outgoing = enet_packet_create(framed.data(), framed.size(), ENET_PACKET_FLAG_RELIABLE);
         if (!outgoing) { fail("ENet packet allocation failed"); return; }
-        if (enet_peer_send(peer, 0, outgoing) < 0) {
+        // Only file payloads use the bulk channel; control barriers retain ordering.
+        const bool bulk = type == Wire::Sync && bytes.size() >= 4 && bytes[0] == 3;
+        if (enet_peer_send(peer, bulk ? 1 : 0, outgoing) < 0) {
             enet_packet_destroy(outgoing); fail("ENet send failed");
         }
     }
@@ -506,12 +550,12 @@ struct Session::Impl {
         if (!message) return;
         save::Archive a;
         a(message->kind, message->value);
-        transmit(a.bytes());
+        transmit(a.bytes(), Wire::Timing);
     }
 };
 Session::Session() : Session(Timeouts{}) {}
 Session::Session(Timeouts timeouts) : impl_(std::make_unique<Impl>()) {
-    if (!timeouts.minimum || timeouts.minimum > timeouts.maximum || timeouts.maximum > 10000 ||
+    if (!timeouts.minimum || timeouts.minimum > timeouts.maximum || timeouts.maximum > 30000 ||
         !timeouts.teardown || timeouts.teardown > 3000) throw std::invalid_argument("invalid MP transport timeouts");
     impl_->timeouts = timeouts;
 }
@@ -535,14 +579,15 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
     }
     ENetAddress address{};
     if (!port || port > 65535 || enet_address_set_host_ip(&address, ip.c_str()) != 0 ||
-        address.host == ENET_HOST_ANY) throw std::runtime_error("invalid MP endpoint (numeric IP:port required)");
+        (!hosting && address.host == ENET_HOST_ANY)) throw std::runtime_error("invalid MP endpoint (numeric IP:port required)");
     address.port = static_cast<enet_uint16>(port);
-    impl_->host = enet_host_create(hosting ? &address : nullptr, 1, 1, 0, 0);
+    if (hosting) address.host = ENET_HOST_ANY;
+    impl_->host = enet_host_create(hosting ? &address : nullptr, 1, 2, 0, 0);
     if (!impl_->host) throw std::runtime_error("ENet host creation failed");
-    impl_->host->maximumPacketSize = maxPacketBytes;
-    impl_->host->maximumWaitingData = 2 * maxPacketBytes;
+    impl_->host->maximumPacketSize = maxPacketBytes + 1;
+    impl_->host->maximumWaitingData = 8 * 1024 * 1024;
     if (!hosting) {
-        impl_->peer = enet_host_connect(impl_->host, &address, 1, protocolVersion);
+        impl_->peer = enet_host_connect(impl_->host, &address, 2, protocolVersion);
         if (!impl_->peer) throw std::runtime_error("ENet connect failed");
         enet_peer_timeout(impl_->peer, 8, impl_->timeouts.minimum, impl_->timeouts.maximum);
         enet_peer_ping_interval(impl_->peer, (std::max)(1u, (std::min)(250u, impl_->timeouts.minimum / 2)));
@@ -550,16 +595,16 @@ void Session::open(bool hosting, std::string_view endpoint, Identity identity, S
     impl_->worker = std::thread([s = impl_.get()] {
         std::unique_lock lock(s->mutex);
         while (!s->stopping) {
-            try { s->service(); }
+            try { s->service(lock); }
             catch (const std::exception& error) { s->fail(error.what()); }
             s->wake.wait_for(lock, std::chrono::milliseconds(5), [s] { return s->stopping; });
         }
     });
 }
-void Session::Impl::service() {
+void Session::Impl::service(std::unique_lock<std::mutex>& lock) {
     auto& s = *this;
     if (!s.host) return;
-    if (!s.error.empty()) {
+    if (s.closing || !s.error.empty()) {
         if (!s.peer || s.peer->state == ENET_PEER_STATE_DISCONNECTED) return;
         ENetEvent closing{};
         for (unsigned count = 0; count < 128 && enet_host_service(s.host, &closing, 0) > 0; ++count)
@@ -575,31 +620,45 @@ void Session::Impl::service() {
         if (result < 0) { s.fail("ENet service failed"); break; }
         if (!result) break;
         if (event.type == ENET_EVENT_TYPE_CONNECT) {
+            if (s.setup.hosting && event.data != protocolVersion) {
+                enet_peer_disconnect_now(event.peer, protocolVersion);
+                continue;
+            }
             s.peer = event.peer;
             enet_peer_timeout(s.peer, 8, s.timeouts.minimum, s.timeouts.maximum);
             enet_peer_ping_interval(s.peer, (std::max)(1u, (std::min)(250u, s.timeouts.minimum / 2)));
             const auto packet = hello(s.identity);
-            s.transmit(packet);
+            s.transmit(packet, Wire::Hello);
         } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-            const std::span<const std::uint8_t> packet(event.packet->data, event.packet->dataLength);
-            if (s.setup.phase == LinkSetup::Phase::Identity) {
-                if (s.transferStarted) {
-                    const auto reply = s.transfer->receive(packet);
+            if (event.peer != s.peer) { enet_packet_destroy(event.packet); continue; }
+            const std::span<const std::uint8_t> frame(event.packet->data, event.packet->dataLength);
+            const auto type = frame.empty() ? Wire{} : static_cast<Wire>(frame[0]);
+            const auto packet = frame.empty() ? frame : frame.subspan(1);
+            if (type == Wire::Sync && s.transferStarted && !s.transferReady) {
+                    // The worker owns the unfinished transfer; publish readiness only after relocking.
+                    save::Bytes reply;
+                    lock.unlock();
+                    try { reply = s.transfer->receive(packet); }
+                    catch (...) { lock.lock(); enet_packet_destroy(event.packet); throw; }
+                    lock.lock();
                     if (!s.transfer->error.empty()) s.fail(s.transfer->error);
                     else {
-                        if (!reply.empty()) s.transmit(reply);
-                        if (s.transfer->ready) s.control(s.setup.begin(enet_time_get()));
+                        if (!reply.empty()) s.transmit(reply, Wire::Sync);
+                        s.transferReady = s.transfer->ready;
+                        if (s.transferReady) s.control(s.setup.begin(enet_time_get()));
                     }
-                } else {
+            } else if (type == Wire::Hello && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
                     auto mismatch = checkHello(packet, s.identity);
-                    if (!mismatch.empty()) s.fail(std::move(mismatch));
+                    if (!mismatch.empty() && s.setup.hosting) {
+                        enet_peer_disconnect_later(s.peer, protocolVersion);
+                        s.peer = nullptr; // An incompatible visitor must not consume the host lobby.
+                    } else if (!mismatch.empty()) s.fail(std::move(mismatch));
                     else if (s.transfer) {
                         s.transferStarted = true;
                         const auto first = s.transfer->begin();
-                        if (!first.empty()) s.transmit(first);
+                        if (!first.empty()) s.transmit(first, Wire::Sync);
                     } else s.control(s.setup.begin(enet_time_get()));
-                }
-            } else if (s.setup.phase != LinkSetup::Phase::Ready) {
+            } else if (type == Wire::Timing && s.setup.phase != LinkSetup::Phase::Identity && s.setup.phase != LinkSetup::Phase::Stopped) {
                 save::Archive a(packet);
                 LinkSetup::Control message;
                 a(message.kind, message.value);
@@ -608,19 +667,34 @@ void Session::Impl::service() {
                     s.control(s.setup.receive(message, enet_time_get()));
                     if (!s.setup.error.empty()) s.fail(s.setup.error);
                 }
-            } else if (packet.size() == 8 && packet[0] == 'L' && packet[1] == 'O' && packet[2] == 'A' && packet[3] == 'D') {
+            } else if (type == Wire::Loaded && s.setup.phase == LinkSetup::Phase::Ready) {
                 save::Archive a(packet);
                 std::uint32_t kind = 0, epoch = 0;
                 a(kind, epoch);
-                if (!a.finish() || !epoch || epoch > s.loadEpoch + 1) s.fail("MP invalid LOADED marker");
+                if (!a.finish() || kind != loadedMagic || !epoch || epoch > s.loadEpoch + 1) s.fail("MP invalid LOADED marker");
                 else s.peerLoadedEpoch = epoch; // May arrive before the lobby main thread starts loading.
-            } else if (packet.size() > maxPacketBytes) s.fail("MP packet exceeds limit");
+            } else if (type != Wire::Application || s.setup.phase != LinkSetup::Phase::Ready) s.fail("MP invalid message type for session phase");
+            else if (packet.size() > maxPacketBytes) s.fail("MP packet exceeds limit");
             else if (s.queuedBytes + packet.size() > 2 * maxPacketBytes) s.fail("MP receive queue exceeds limit");
             else { s.received.emplace_back(packet.begin(), packet.end()); s.queuedBytes += packet.size(); }
             enet_packet_destroy(event.packet);
             if (!s.error.empty()) break;
         } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+            if (event.peer != s.peer) continue;
+            if (s.setup.hosting && s.setup.phase == LinkSetup::Phase::Identity && !s.transferStarted) {
+                s.peer = nullptr; continue;
+            }
             s.fail("MP peer disconnected"); break;
+        }
+    }
+    if (s.error.empty() && s.peer && s.transferStarted && !s.transferReady) {
+        // Bound the queued bulk window; ENet handles retransmission and congestion control.
+        while (enet_list_size(&s.peer->outgoingCommands) +
+                enet_list_size(&s.peer->outgoingSendReliableCommands) +
+                enet_list_size(&s.peer->sentReliableCommands) < 2048) {
+            const auto chunk = s.transfer->stream();
+            if (chunk.empty()) break;
+            s.transmit(chunk, Wire::Sync);
         }
     }
     if (s.error.empty() && s.setup.phase == LinkSetup::Phase::Ready && s.loadEpoch) {
@@ -628,7 +702,7 @@ void Session::Impl::service() {
             save::Archive a;
             auto kind = loadedMagic;
             a(kind, s.loadEpoch);
-            s.transmit(a.bytes());
+            s.transmit(a.bytes(), Wire::Loaded);
             s.loadedSent = true;
         }
         if (s.loaded() && !s.missionTransportReady) {
@@ -659,7 +733,7 @@ void Session::send(std::span<const std::uint8_t> packet) {
 bool Session::connected() const { std::lock_guard lock(impl_->mutex); return impl_->setup.phase == LinkSetup::Phase::Ready && impl_->loaded(); }
 bool Session::dataReady() const {
     std::lock_guard lock(impl_->mutex);
-    return impl_->transfer && impl_->transfer->ready && impl_->error.empty();
+    return impl_->transferReady && impl_->error.empty();
 }
 SimFiles Session::matchFiles() const {
     std::lock_guard lock(impl_->mutex);

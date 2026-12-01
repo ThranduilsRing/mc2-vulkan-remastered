@@ -8,6 +8,7 @@
 //***************************************************************************
 
 #include "mc2_czstring.h"
+#include "content_error.h"
 #include<stdio.h>
 #include<stdlib.h>
 #include<utility>
@@ -174,6 +175,7 @@ void ABL_Assert (bool test, long errCode, mc2::czstring s) {
 	int code = std::to_underlying(errCode);
 	if (code < 0 || code >= std::to_underlying(SyntaxErrorType::NUM_ABL_SYNTAX_ERRORS))
 		code = std::to_underlying(SyntaxErrorType::ABL_ERR_SYNTAX_UNEXPECTED_TOKEN);
+	mc2::content::error(mc2::content::Kind::MissionData, SourceFiles[FileNumber], syntaxErrorMessages[code]);
 	mc2::fmt::print_err("SYNTAX ERROR {} [line {:d}] - (type {:d}) {}\n",
 		mc2::fmt::safe(SourceFiles[FileNumber]), mc2::fmt::as_i32(lineNumber),
 		mc2::fmt::as_i32(code), mc2::fmt::safe(syntaxErrorMessages[code]));

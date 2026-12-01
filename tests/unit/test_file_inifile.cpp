@@ -18,6 +18,7 @@
 #include "file.h"
 #include "inifile.h"
 #include "packet.h"
+#include "vfs.h"
 #include "cident.h"
 #include "../../code/model_credit.h"
 #include "../../code/purchase_catalog.h"
@@ -365,6 +366,37 @@ TEST_CASE("FitIniFile::open(buffer,len) rejects NULL / empty input")
 	CHECK(fit.open((const char *)NULL, 16) != NO_ERR);
 	char dummy[4] = "x";
 	CHECK(fit.open(dummy, 0) != NO_ERR);
+}
+
+TEST_CASE("MPJoin/synced packet FIT reads match disk reads") {
+    const auto path = scratchPath("synced.pak");
+    const std::string text = "FITini\r\n[ObjectClass]\r\nl ObjectTypeNum = 5\r\nFITend\r\n";
+    {
+        PacketFile out;
+        REQUIRE(out.create(path.c_str()) == NO_ERR);
+        out.reserve(1);
+        REQUIRE(out.writePacket(0, (MemoryPtr)text.data(), text.size(), STORAGE_TYPE_ZLIB) > 0);
+    }
+    File source;
+    REQUIRE(source.open(path.c_str()) == NO_ERR);
+    std::vector<unsigned char> bytes(source.getLength());
+    REQUIRE(source.read(bytes.data(), bytes.size()) == bytes.size());
+    source.close();
+    for (bool synced : {false, true}) {
+        INFO("synced=" << synced);
+        if (synced) mc2::vfs::setMatchData({{path, bytes}}, +[](std::string_view) { return true; });
+        PacketFile packet;
+        REQUIRE(packet.open(path.c_str()) == NO_ERR);
+        REQUIRE(packet.seekPacket(0) == NO_ERR);
+        FitIniFile fit;
+        REQUIRE(fit.open(&packet, packet.getPacketSize()) == NO_ERR);
+        REQUIRE(fit.seekBlock("ObjectClass") == NO_ERR);
+        long kind = 0;
+        REQUIRE(fit.readIdLong("ObjectTypeNum", kind) == NO_ERR);
+        CHECK(kind == 5);
+    }
+    mc2::vfs::clearMatchData();
+    std::remove(path.c_str());
 }
 
 TEST_CASE("PacketFile write/read round-trip")

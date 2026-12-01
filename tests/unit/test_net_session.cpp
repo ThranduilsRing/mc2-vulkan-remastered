@@ -11,6 +11,7 @@
 using namespace mc2;
 namespace mc2::net {
 void testLobbyPeerLoss();
+void testContentLoadFailure();
 void testMissionLifecycle();
 void testUserDirectoryLifecycle();
 }
@@ -20,16 +21,17 @@ TEST_CASE("NetLobby/front-end eligibility rejects campaign logistics") {
 }
 TEST_CASE("NetRuntime/automatic user directory lifecycle") { net::testUserDirectoryLifecycle(); }
 TEST_CASE("NetLobby/peer loss after offer restores Host-Join controls") { net::testLobbyPeerLoss(); }
+TEST_CASE("NetRuntime/content load errors abort before LOADED or a simulation tick") { net::testContentLoadFailure(); }
 TEST_CASE("NetRuntime/lobby MP teardown SP teardown second MP has no retained mission state") { net::testMissionLifecycle(); }
 namespace {
 struct RawPeer {
     ENetHost* host = enet_host_create(nullptr, 1, 1, 0, 0);
     ENetPeer* peer = nullptr;
-    explicit RawPeer(unsigned port) {
+    explicit RawPeer(unsigned port, unsigned version = net::protocolVersion) {
         ENetAddress address{};
         enet_address_set_host_ip(&address, "127.0.0.1");
         address.port = static_cast<enet_uint16>(port);
-        if (host) peer = enet_host_connect(host, &address, 1, net::protocolVersion);
+        if (host) peer = enet_host_connect(host, &address, 1, version);
     }
     ~RawPeer() { if (host) enet_host_destroy(host); }
     void send(const save::Bytes& bytes) {
@@ -74,6 +76,40 @@ TEST_CASE("net unilateral protocol failure disconnects with reliable traffic out
     CHECK(until([&] { return host.transportClosed(); }, [] {}));
 }
 
+TEST_CASE("net listener survives incompatible joins and closes a normal session cleanly") {
+    net::Session host;
+    const net::Identity identity{{}, {}, "mc2_01", 7};
+    host.open(true, "0.0.0.0:23477", identity);
+    {
+        RawPeer incompatible(23477, net::protocolVersion - 1);
+        bool disconnected = false;
+        REQUIRE(until([&] { return disconnected; }, [&] {
+            ENetEvent event{};
+            while (enet_host_service(incompatible.host, &event, 0) > 0) {
+                if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
+                if (event.type == ENET_EVENT_TYPE_DISCONNECT) disconnected = true;
+            }
+        }));
+        CHECK(host.error().empty());
+    }
+    {
+        auto different = identity; ++different.seed;
+        net::Session incompatible;
+        incompatible.open(false, "127.0.0.1:23477", different);
+        REQUIRE(until([&] { return !incompatible.error().empty(); }, [] {}));
+        CHECK(incompatible.error() == "seed mismatch");
+        CHECK(host.error().empty());
+    }
+    {
+        net::Session client;
+        client.open(false, "127.0.0.1:23477", identity);
+        REQUIRE(until([&] { return host.connected() && client.connected(); }, [&] { host.pump(); client.pump(); }));
+        CHECK(host.error().empty()); CHECK(client.error().empty());
+    }
+    REQUIRE(until([&] { return !host.error().empty(); }, [] {}));
+    CHECK(host.error() == "MP peer disconnected");
+}
+
 TEST_CASE("net disconnect deadline resets a peer that never services teardown") {
     net::Session host({50, 200, 80});
     host.open(true, "127.0.0.1:23472", {{}, {}, "mc2_01", 7});
@@ -109,8 +145,9 @@ TEST_CASE("net transport silence expires independently of live slow mission prog
                 if (event.type == ENET_EVENT_TYPE_RECEIVE) enet_packet_destroy(event.packet);
             }
         }));
-        REQUIRE(until([&] { return !host.error().empty(); }, [] {}, 1000));
-        CHECK(host.error() == "MP peer disconnected");
+        REQUIRE(until([&] { return !host.transportClosed(); }, [] {}));
+        REQUIRE(until([&] { return host.transportClosed(); }, [] {}, 1000));
+        CHECK(host.error().empty()); // An unfinished join leaves the listener available.
     }
     SUBCASE("live workers with stalled mission threads") {
         net::Session host({50, 200, 80}), client({50, 200, 80});
@@ -365,7 +402,7 @@ TEST_CASE("net simulation transfer syncs changed missing and empty data and hide
         REQUIRE(packet.size() <= net::maxPacketBytes);
         auto reply = client.receive(packet);
         REQUIRE(client.error.empty());
-        packet = host.receive(reply);
+        packet = reply.empty() ? host.stream() : host.receive(reply);
         REQUIRE(host.error.empty());
     }
     CHECK(host.ready); CHECK(client.ready);
@@ -393,6 +430,55 @@ TEST_CASE("net simulation transfer rejects corrupt chunks and malformed packets"
     net::SimTransfer bad(false, {});
     CHECK(bad.receive({}).empty()); CHECK_FALSE(bad.error.empty());
     CHECK_THROWS(net::SimTransfer(true, {{"data/objects/../escape.csv", {}}}));
+}
+
+TEST_CASE("net simulation bulk chunks stream without per-chunk acknowledgement") {
+    const net::SimFiles files{{"data/objects/test.fit", save::Bytes(4 * 1024 * 1024, 7)}};
+    net::SimTransfer host(true, files), client(false, {});
+    auto packet = host.receive(client.receive(host.begin()));
+    unsigned chunks = 0;
+    save::Bytes ack;
+    while (!packet.empty()) {
+        ++chunks;
+        ack = client.receive(packet);
+        REQUIRE(client.error.empty());
+        packet = host.stream();
+        if (!packet.empty()) CHECK(ack.empty());
+    }
+    CHECK(chunks > 64);
+    REQUIRE_FALSE(ack.empty());
+    const auto finish = host.receive(ack);
+    host.receive(client.receive(finish));
+    CHECK(host.ready); CHECK(client.ready);
+    CHECK(client.files == files);
+}
+
+TEST_CASE("net simulation identity includes resolved simulation gates") {
+    const auto original = net::simCodeHash();
+    {
+        gate::ScopedOverride<"MC2_CALLED_SHOT_FIX"> changed("0");
+        const auto off = net::simCodeHash();
+        gate::ScopedOverride<"MC2_CALLED_SHOT_FIX"> on("1");
+        CHECK(net::simCodeHash() != off);
+    }
+    CHECK(net::simCodeHash() == original);
+    gate::ScopedOverride<"MC2_DIAGNOSTIC_TRACE_FILE"> path("peer-specific.jsonl");
+    CHECK(net::simCodeHash() == original);
+}
+
+TEST_CASE("NetLobby/ready crossing committed start preserves the mission transition") {
+    net::LobbyState host, client;
+    host.hosting = true;
+    client.receive(host.offer());
+    client.receive(host.ready(true));
+    host.receive(client.ready(true));
+    const auto start = host.start();
+    const auto unready = client.ready(false);
+    CHECK(net::LobbyState::isPacket(unready));
+    host.receive(unready);
+    client.receive(start);
+    CHECK(host.started); CHECK(client.started);
+    CHECK(host.error.empty()); CHECK(client.error.empty());
 }
 
 TEST_CASE("net simulation finish preserves the content digest and rejects tampering") {
@@ -477,12 +563,12 @@ TEST_CASE("net simulation transfer over loopback completes before transport read
     net::Session host, client;
     net::Identity a{net::simCodeHash(), {}, "mc2_01", 12345};
     a.syncData = true;
-    net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(150000, 42)}};
+    net::SimFiles source{{"data/objects/compbas.csv", save::Bytes(4 * 1024 * 1024, 42)}};
     a.content = net::simDataHash(source);
     auto b = a; b.content[0] ^= 1;
     host.open(true, "127.0.0.1:23476", a, source);
     client.open(false, "127.0.0.1:23476", b, {{"data/objects/compbas.csv", {9}}});
-    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }));
+    REQUIRE(until([&] { return host.dataReady() && client.dataReady(); }, [&] { host.pump(); client.pump(); }, 10000));
     CHECK(host.error().empty()); CHECK(client.error().empty());
     CHECK(client.matchFiles() == source);
 }
