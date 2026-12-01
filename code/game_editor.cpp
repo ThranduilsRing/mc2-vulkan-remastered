@@ -1,0 +1,308 @@
+// The game owns rendering and input; the portable document owns authored edits.
+#include "mechcmd2_internal.h"
+#include "game_editor.h"
+#include "gameplay_pick.h"
+#include "../editor/document/CommandHistory.h"
+#include "imgui.h"
+#include "imgui_internal.h"
+#include "../3rdparty/ImGuizmo/ImGuizmo.h"
+#include "GuiRuntime.h"
+#include "GraphicsOptionsWindow.h"
+#include "UiScript.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <unordered_map>
+#include <unordered_set>
+#include <cmath>
+
+namespace game_editor {
+namespace {
+using namespace editor::document;
+std::unique_ptr<MissionDocument> document;
+std::unique_ptr<CommandHistory> history;
+std::unordered_map<std::uint64_t, GameObject*> objects;
+EntityId selected;
+Transform draft;
+std::uint64_t revision = ~std::uint64_t{};
+bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
+bool reload = false;
+std::string status;
+
+void select(EntityId id) {
+    selected = id;
+    for (const auto& [key, object] : objects) object->setSelected(key == id.value);
+    if (const auto* entity = document->entity(id)) draft = {entity->position, entity->rotation};
+}
+void focus() { inspector = true; focusInspector = true; }
+void result(std::expected<void, LoadError> edit) {
+    status = edit ? "Applied" : edit.error().reason;
+}
+void sync() {
+    if (revision == document->revision()) return;
+    for (const auto& [id, object] : objects) {
+        const auto* entity = document->entity({id});
+        object->setExists(entity != nullptr);
+        if (!entity) continue;
+        object->setPosition(glm::vec3(entity->position[0], entity->position[1], entity->position[2]));
+        object->setRotation(static_cast<float>(entity->rotation));
+        object->setSelected(selected.value == id);
+    }
+    revision = document->revision();
+    if (const auto* entity = document->entity(selected)) draft = {entity->position, entity->rotation};
+    if (ui_script::enabled()) {
+        const auto found = objects.find(selected.value);
+        const auto* entity = document->entity(selected);
+        const bool matches = !entity || (found != objects.end() &&
+            glm::distance(found->second->getPosition(), glm::vec3(entity->position[0],entity->position[1],entity->position[2])) < .01f);
+        std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d\n",
+            static_cast<unsigned long long>(revision), document->entities().size(),
+            static_cast<unsigned long long>(selected.value), entity ? entity->position[0] : 0., matches);
+    }
+}
+void bind() {
+    objects.clear();
+    std::unordered_set<GameObject*> used;
+    for (const auto& entity : document->entities()) {
+        GameObject* match = nullptr;
+        if (entity.exportedPart) match = ObjectManager->findByPartId(static_cast<long>(*entity.exportedPart));
+        if (!match) {
+            double best = 1.0;
+            for (long handle = 1; handle <= ObjectManager->getMaxObjects(); ++handle) {
+                auto* candidate = ObjectManager->get(handle);
+                if (!candidate || !candidate->getExists() || used.count(candidate)) continue;
+                const auto position = candidate->getPosition();
+                const double distance = std::hypot(position.x - entity.position[0], position.y - entity.position[1]);
+                if (distance < best) { best = distance; match = candidate; }
+            }
+        }
+        if (match) { objects.emplace(entity.id.value, match); used.insert(match); }
+    }
+    revision = ~std::uint64_t{};
+}
+void load() {
+    // File is the game's mounted VFS: loose files, active mod and FST all share precedence.
+    auto bytes = [](const char* extension) {
+        FullPathFileName path;
+        path.init(missionPath, missionName, extension);
+        File file;
+        std::vector<std::byte> data;
+        if (file.open(path) == NO_ERR) {
+            data.resize(file.fileSize());
+            file.read(reinterpret_cast<MemoryPtr>(data.data()), static_cast<long>(data.size()));
+        }
+        return data;
+    };
+    auto fit = bytes(".fit"), pak = bytes(".pak");
+    auto loaded = MissionDocument::decode(std::string(reinterpret_cast<const char*>(fit.data()), fit.size()),
+        std::move(pak), missionName, {});
+    if (!loaded) { status = loaded.error().reason; return; }
+    document = std::make_unique<MissionDocument>(std::move(*loaded));
+    history = std::make_unique<CommandHistory>(*document);
+    bind();
+    for (const auto& entity : document->entities())
+        if (entity.packetRecord && objects.count(entity.id.value)) { select(entity.id); break; }
+    for (const auto& entity : document->entities()) {
+        auto found = objects.find(entity.id.value);
+        const char* name = found != objects.end() ? found->second->getName() : nullptr;
+        if (name && std::strstr(name, "Hangar")) { select(entity.id); break; }
+    }
+    // turn is also the legacy renderer's initialization epoch (>1). No simulation tick runs.
+    if (turn < 2) turn = 2;
+    sync();
+}
+}
+
+void enter() {
+    GuiRuntime::SetEditorMode(true);
+    justStartMission = true;
+    if (!missionName[0]) std::strcpy(missionName, "mc2_01");
+}
+void tick() {
+    if (!GuiRuntime::IsEditorMode() || !mission || !mission->isActive()) return;
+    mission->editorMode = true;
+    if (!document && status.empty()) load();
+    if (reload && document) {
+        reload = false;
+        FullPathFileName path;
+        path.init(missionPath, "mc2_editor_working", "");
+        auto saved = document->save(std::filesystem::path(static_cast<const char*>(path)), {});
+        if (!saved) { status = saved.error().reason; return; }
+        const auto position = eye->getPosition();
+        const auto rotation = eye->getRotation();
+        objects.clear();
+        mission->destroy();
+        char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
+        mission->init("mc2_editor_working", MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
+        eye->activate(); eye->setPosition(position, false); eye->setRotation(rotation);
+        mission->start();
+        turn = 2;
+        bind();
+    }
+    if (document) sync();
+    if (ui_script::enabled()) {
+        static float time = scenarioTime;
+        static long epoch = turn;
+        static unsigned frames = 0;
+        if (++frames % 60 == 0)
+            std::fprintf(stderr, "Editor pause check: frames=%u paused=%d turn=%ld time=%.3f\n",
+                frames, time == scenarioTime && epoch == turn, turn, scenarioTime);
+    }
+}
+
+void draw() {
+    if (!GuiRuntime::IsEditorMode() || !GuiRuntime::FrameActive()) return;
+    if (ImGui::Begin("Tools")) {
+        ImGui::TextUnformatted("Mission Editor | simulation paused");
+        ImGui::Text("Mission: %s", missionName);
+        if (ImGui::Button("Inspector")) focus();
+        if (history) {
+            ImGui::BeginDisabled(!history->canUndo());
+            if (ImGui::Button("Undo")) { history->undo(); sync(); }
+            ImGui::EndDisabled(); ImGui::SameLine();
+            ImGui::BeginDisabled(!history->canRedo());
+            if (ImGui::Button("Redo")) { history->redo(); sync(); }
+            ImGui::EndDisabled();
+        }
+        ImGui::BeginDisabled();
+        ImGui::Button("Save (Mission Editor.exe still required)");
+        ImGui::EndDisabled();
+        ImGui::Checkbox("Grid", &grid);
+        ImGui::Checkbox("Passability", &passability);
+        ImGui::RadioButton("Move [W]", !rotate); if (ImGui::IsItemClicked()) rotate = false;
+        ImGui::RadioButton("Yaw [E]", rotate); if (ImGui::IsItemClicked()) rotate = true;
+        ImGui::TextWrapped("Scene: click to select. WASD: pan. Right drag: orbit. Wheel: zoom.");
+        ImGui::TextWrapped("%s", status.c_str());
+    }
+    ImGui::End();
+    GuiRuntime::DrawEditorStyle();
+    if (!document) return;
+    if (ImGui::Begin("Scene Outliner")) {
+        ImGui::Text("Objects: %zu", document->entities().size());
+        ImGuiListClipper clipper;
+        clipper.Begin(static_cast<int>(document->entities().size()));
+        while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+            const auto& entity = document->entities()[i];
+            char label[128];
+            auto found = objects.find(entity.id.value);
+            const char* name = found != objects.end() ? found->second->getName() : "Unmapped";
+            std::snprintf(label, sizeof(label), "%s %llu##entity", name ? name : "Object", static_cast<unsigned long long>(entity.id.value));
+            ImGui::PushID(i);
+            if (ImGui::Selectable(label, selected == entity.id)) select(entity.id);
+            ImGui::PopID();
+        }
+    }
+    ImGui::End();
+    if (ImGui::Begin("Object")) {
+        ImGui::Text("Selected: %llu", static_cast<unsigned long long>(selected.value));
+        if (ImGui::Button("Open Inspector (full detail)")) focus();
+        if (ImGui::Button("Locate (center camera)"))
+            if (const auto* entity = document->entity(selected))
+                eye->setPosition(glm::vec3(entity->position[0], entity->position[1], entity->position[2]), false);
+    }
+    ImGui::End();
+    if (inspector) {
+        if (focusInspector) {
+            ImGui::SetNextWindowFocus();
+            if (auto* window = ImGui::FindWindowByName("Inspector"))
+                if (window->DockNode && window->DockNode->TabBar)
+                    window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+            focusInspector = false;
+        }
+        if (ImGui::Begin("Inspector", &inspector)) {
+            if (const auto* entity = document->entity(selected)) {
+                const Entity source = *entity;
+                ImGui::Text("Object %u | ID %llu | Team %lld", entity->objectNumber,
+                    static_cast<unsigned long long>(selected.value), static_cast<long long>(entity->team));
+                ImGui::InputDouble("X", &draft.position[0]);
+                ImGui::InputDouble("Y", &draft.position[1]);
+                ImGui::InputDouble("Z", &draft.position[2]);
+                ImGui::InputDouble("Rotation", &draft.rotation);
+                if (ImGui::Button("Apply Transform")) { result(history->transform(selected, draft)); sync(); }
+                if (ImGui::Button("Move +X")) { draft.position[0] += Terrain::worldUnitsPerCell; result(history->transform(selected, draft)); sync(); }
+                if (ImGui::Button("Rotate +45")) { draft.rotation += 45; result(history->transform(selected, draft)); sync(); }
+                if (ImGui::Button("Delete")) { result(history->erase(selected)); sync(); }
+                if (source.packetRecord && ImGui::Button("Place copy +X")) {
+                    BuildingPlacement building;
+                    building.objectNumber = source.objectNumber;
+                    building.transform = {source.position, source.rotation};
+                    building.transform.position[0] += Terrain::worldUnitsPerCell * 2;
+                    building.team = static_cast<std::int32_t>(source.team);
+                    auto inserted = history->insertBuilding(building);
+                    if (inserted) { select(*inserted); reload = true; }
+                    else status = inserted.error().reason;
+                }
+            } else ImGui::TextUnformatted("No selection");
+        }
+        ImGui::End();
+    }
+    if (ImGui::Begin("Beauty")) {
+        if (ImGui::Button("Graphics Options")) GraphicsOptionsWindow::setOpen(true);
+    }
+    ImGui::End();
+    if (ImGui::Begin("Debug")) {
+        ImGui::Text("Simulation paused | turn %ld | time %.3f", turn, scenarioTime);
+        ImGui::Text("Document revision %llu", static_cast<unsigned long long>(document->revision()));
+    }
+    ImGui::End();
+    int x=0,y=0,w=0,h=0;
+    if (!GuiRuntime::EditorSceneRect(x,y,w,h)) return;
+    const auto& io = ImGui::GetIO();
+    const bool scene = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x+w && io.MousePos.y < y+h;
+    if (scene && !io.WantCaptureMouse) {
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
+            auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
+            for (const auto& [id, object] : objects) if (object == picked) { select({id}); break; }
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
+            eye->rotateLeft(-io.MouseDelta.x * .2f); eye->tiltUp(-io.MouseDelta.y * .2f);
+        }
+        eye->zoomValue(io.MouseWheel * 20.f);
+    }
+    if (!io.WantTextInput) {
+        const float step = frameLength * 600.f;
+        if (ImGui::IsKeyDown(ImGuiKey_A)) eye->moveLeft(step);
+        if (ImGui::IsKeyDown(ImGuiKey_D)) eye->moveRight(step);
+        if (ImGui::IsKeyDown(ImGuiKey_W)) eye->moveUp(step);
+        if (ImGui::IsKeyDown(ImGuiKey_S)) eye->moveDown(step);
+    }
+    ImGuizmo::BeginFrame();
+    ImGuizmo::SetRect(float(x),float(y),float(w),float(h));
+    ImGuizmo::SetOrthographic(!eye->getUsePerspective());
+    auto view = glm::transpose(eye->worldToViewGL());
+    auto projection = glm::transpose(eye->cameraToClipGL_const());
+    if (grid) {
+        auto matrix = glm::rotate(glm::mat4(1), glm::radians(90.f), glm::vec3(1,0,0));
+        ImGuizmo::DrawGrid(glm::value_ptr(view),glm::value_ptr(projection),glm::value_ptr(matrix),1000.f);
+    }
+    if (const auto* entity = document->entity(selected)) {
+        auto point = glm::vec3(entity->position[0],entity->position[1],entity->position[2]);
+        Stuff::Vector4D screen;
+        auto* overlay = ImGui::GetForegroundDrawList();
+        overlay->PushClipRect(ImVec2(float(x),float(y)), ImVec2(float(x+w),float(y+h)),true);
+        if (eye->projectZ(point,screen))
+            overlay->AddCircle(ImVec2(screen.x,screen.y),22.f,IM_COL32(255,220,40,255),32,2.f);
+        if (passability && GameMap) {
+            int row=0,col=0;
+            land->worldToCell(point,row,col);
+            for (int r=row-4;r<=row+4;++r) for(int c=col-4;c<=col+4;++c) {
+                if (r<0 || c<0 || r>=(Terrain::realVerticesMapSide-1)*3 || c>=(Terrain::realVerticesMapSide-1)*3) continue;
+                glm::vec3 cell;
+                land->cellToWorld(r,c,cell);
+                cell.z = land->getTerrainElevation(cell)+2.f;
+                if (eye->projectZ(cell,screen))
+                    overlay->AddCircleFilled(ImVec2(screen.x,screen.y),3.f,
+                        GameMap->getPassable(r,c) ? IM_COL32(40,220,80,200) : IM_COL32(255,40,40,200));
+            }
+        }
+        overlay->PopClipRect();
+        glm::mat4 matrix = glm::translate(glm::mat4(1),glm::vec3(entity->position[0],entity->position[1],entity->position[2]));
+        matrix = glm::rotate(matrix,glm::radians(float(entity->rotation)),glm::vec3(0,0,1));
+        if (ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
+                rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y),
+                ImGuizmo::WORLD,glm::value_ptr(matrix))) {
+            Transform transformed{{matrix[3].x,matrix[3].y,matrix[3].z},glm::degrees(std::atan2(matrix[0].y,matrix[0].x))};
+            result(history->transform(selected, transformed)); sync();
+        }
+    }
+}
+}

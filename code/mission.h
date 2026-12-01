@@ -318,6 +318,9 @@ struct MissionLoadFrame;
 
 class Mission
 {
+public:
+    bool editorMode = false;
+private:
 	friend struct MissionPartArchiveTest;
 	friend struct CombatRetirementSeam;
 

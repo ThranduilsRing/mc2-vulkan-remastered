@@ -546,6 +546,8 @@ def run_one(exe: Path, mission: str, bookmarks_path: Path, out_dir: Path,
         print(f"[viscap] WARN render option rejected by the engine's grammar: {rj}", file=sys.stderr)
     proc_args = [str(exe), "--profile", "stock", "--mission", mission_token,
                  "--duration", str(duration)]
+    if globals().get("_EDITOR_MODE", False):
+        proc_args.append("--editor")
     if classic_assets:
         proc_args.append("--classic-assets")
     print(f"[viscap] mission={mission_token} bookmarks={len(marks)} "
@@ -977,10 +979,12 @@ def capture_path_timing(args) -> int:
 
 
 def main() -> int:
+    global _EDITOR_MODE
     ap = argparse.ArgumentParser()
     ap.add_argument("--mission", default="mc2_01",
                     help="mission stem; bookmarks default to "
                          "tests/visual/bookmarks/<mission>.json")
+    ap.add_argument("--editor", action="store_true", help="capture the game editor mode")
     ap.add_argument("--bookmarks", default=None,
                     help="explicit bookmark JSON path (overrides --mission lookup)")
     ap.add_argument("--plan", type=Path, help="JSON mission list with inline poses and trigger frames")
@@ -1051,6 +1055,7 @@ def main() -> int:
                     help="SCREEN-SETTLE-SHOT-1: screenshot a front-end screen (logistics, campaign_missions, mechbay, ...) after N settled "
                          "frames instead of a mission bookmark sweep; delegates to scripts/screen_shot.py")
     args = ap.parse_args()
+    _EDITOR_MODE = args.editor
     if Path(args.exe).name.lower() == "mission editor.exe":
         import run_editor_capture
         sys.argv = [run_editor_capture.__file__, "--exe", args.exe,
