@@ -2,6 +2,7 @@
 // LogisticsData: removeMechsInForceGroup, pilot ranking, save / load, setMissionCompleted and the mech / pilot / variant lookups.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
 #include "pilot_pick.h"
+#include "career_archive.h"
 #include "logistics_save_version.h"
 #include "mechlab_loc_layout.h"
 #include "package_chassis.h"
@@ -246,6 +247,7 @@ long	LogisticsData::save( FitIniFile& file )
 			(*mIter)->save( file, mechCount++ );
 		}
 
+	if (!mc2::career::archive(file, career, false)) return -1;
 	return 0;
 }
 
@@ -254,6 +256,7 @@ long	LogisticsData::save( FitIniFile& file )
 // of the previous session reached the next one. A mod-layer switch rebuilds the whole catalog first (reloadForModLayers), so pilots.csv here re-reads the mounted set.
 void LogisticsData::resetCampaignRoster()
 {
+	career = {};
 	clearInventory();
 	vehicleStock.held.clear();
 	deployedMechSnapshot.clear();
@@ -473,6 +476,7 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	}
 
 	updateAvailability();
+	career = std::move(restoredCareer);
 
 
 	//Start finding the Leaks

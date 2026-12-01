@@ -15,6 +15,7 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 #include"inifile.h"
 #include"logisticsdata.h"
 #include "icon_registry.h"
+#include "career_preview.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
 #include"gamerulesdialog.h"
@@ -688,7 +689,7 @@ void MainMenu::skipIntro()
 
 void MainMenu::update()
 {
-    if (coopOpen) return;
+    if (coopOpen || mc2::career::previewVisible) return;
 	{	// via-menu timing marker (scripts/run_smoke.py --via-menu reads its wallclock stamp): the first time the main menu runs
 		static bool s_menuMarked = false;
 		if ( !s_menuMarked ) { s_menuMarked = true; mc2::fmt::print_out("[VIA_MENU v1] event=main_menu\n"); }
@@ -1501,6 +1502,8 @@ void MainMenu::render()
  
 	if (!coopOpen && !bOptions && !bDrawMechlopedia && !bLoad && !bSave && !bLoadSingle && !bLoadCampaign &&
 		!xDelta && !yDelta && !promptToQuit && !promptToDisconnect) {
+		if (bDrawBackground && !bLegal && !bRulesDlg && !bHostLeftDlg && (intro.allAnimObjectsDone() || introOver))
+			mc2::career::drawPreview();
 		const auto* button = getButton(MM_MSG_MULTIPLAYER);
 		float x = button->globalLeft(), y = button->globalTop(), w = button->width(), h = button->height();
 		float width = Environment.screenWidth, height = Environment.screenHeight;
