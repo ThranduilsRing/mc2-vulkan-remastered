@@ -1,5 +1,5 @@
 #pragma once
-// Private leaf shared with the writer doctests. Only normal-runtime methods allocate.
+// Private leaf shared with the writer doctests. Opens retain paths; bundles resolve identities.
 #include <windows.h>
 #include <io.h>
 #include <cstdint>
@@ -90,8 +90,8 @@ public:
     void fd(int, std::string_view logical, std::string_view owner) {
         if (journal_ == INVALID_HANDLE_VALUE) return;
         std::lock_guard lock(mutex_);
-        if (seen_.insert("path:" + std::string(logical)).second)
-            opened_.push_back({std::string(logical), std::string(owner)});
+        const auto [it, fresh] = seen_.insert("path:" + std::string(logical));
+        if (fresh) opened_.push_back({std::string(logical), std::string(owner)});
     }
     // Do not wait for a possibly faulting thread that owns the content mutex.
     bool snapshot(std::string_view folder) {
