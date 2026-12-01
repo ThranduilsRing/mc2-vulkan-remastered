@@ -40,6 +40,10 @@ def test_excluded_content(rel):
     assert package.excluded(rel)
 
 
+def test_toy_scene_is_developer_only():
+    assert package.excluded('mc2_toy_scene.exe')
+
+
 @pytest.mark.parametrize('suffix', ['.cfg', '.json', '.ini', '.md', '.py', '.txt', '.bat'])
 def test_scan_rejects_machine_paths_and_preserves_normal_assets(tmp_path, suffix):
     assert not package.excluded('data/tgl/128/atlas.ktx2')
