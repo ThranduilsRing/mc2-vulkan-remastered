@@ -140,6 +140,15 @@ TEST_CASE("input_capture_policy: wheel reaches the game unless the cursor hovers
     }
 }
 
+TEST_CASE("input_capture_policy: Tune Escape closes the panel and consumes the gesture") {
+    bool active = true, held = false;
+    CHECK(input::capture::consumePanelEscape(active, true, held));
+    CHECK_FALSE(active);
+    CHECK(input::capture::consumePanelEscape(active, true, held));
+    CHECK(input::capture::consumePanelEscape(active, false, held));
+    CHECK_FALSE(input::capture::consumePanelEscape(active, true, held));
+}
+
 TEST_CASE("input_capture_policy: press/release edges") {
     // A recorded sample sequence: down, down, up, up, down, up.
     const bool samples[]  = { true,  true,  false, false, true,  false };
