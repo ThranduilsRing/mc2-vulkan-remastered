@@ -34,7 +34,7 @@ class EditorCpuPickResizeTests(unittest.TestCase):
         camera = (SCRIPT.parents[1] / "mclib/camera.h").read_text()
         for wrapper in ("projectForSelectionPicking", "projectForScreenXY"):
             projection = camera.split(f"inline bool {wrapper} (", 1)[1].split("inline bool ", 1)[0]
-            self.assertIn("if (!editorViewport) gos_GetViewport(", projection)
+            self.assertNotIn("gos_GetViewport(", projection)
             self.assertIn("vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY", projection)
 
 
