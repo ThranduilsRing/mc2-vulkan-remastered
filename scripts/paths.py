@@ -26,5 +26,5 @@ TMP = root("MC2_TMP", "G:/mc2-tmp")  # drive-path: ok the one home of the PC def
 PROOFS = root("MC2_PROOFS", "G:/mc2-proofs")  # drive-path: ok the one home of the PC defaults
 ARCHIVE = root("MC2_ARCHIVE", "E:/mc2-archive-2026-10")  # drive-path: ok the one home of the PC defaults
 INSTALLS = root("MC2_INSTALLS", "G:/mc2-installs")  # drive-path: ok the one home of the PC defaults
-DEPS = root("MC2_DEPS", "G:/mc2-deps")  # drive-path: ok stable shared dependencies; Linux sets MC2_DEPS
+DEPS = root("MC2_DEPS", "G:/mc2-deps" if os.name == "nt" else str(Path.home() / ".cache/mc2-deps"))  # drive-path: ok stable shared dependency default
 OWNER_INSTALL = root("MC2_OWNER_INSTALL", "A:/Games/mc2-opengl/mc2-win64-v0.4")  # drive-path: ok the one home of the PC defaults
