@@ -19,7 +19,6 @@ MechCommander 2 engine port: Vulkan-only engine renderer, PBR terrain, shadows, 
 
 - Source: `A:/Games/mc2-main/` → dev build `build64-ninja/mc2.exe` (Ninja). VS release/fallback tree and CMake path: `docs/repo-intel.md`.
 - Owner's play install and gate target: `A:/Games/mc2-opengl/mc2-win64-v0.4/` (no deploy or game run there while the owner plays) · Golden: `mc2-win64-v0.4c/` (never overwrite)
-- Archive of old lanes, installs, ledgers, plans and gate proofs: `E:/mc2-archive-2026-10/` (also git history)
 
 ## Build → deploy
 
