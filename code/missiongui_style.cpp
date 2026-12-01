@@ -1,6 +1,7 @@
 // MissionInterfaceManager: the VTOL, old-style and area-of-effect control styles, waypoint paths and the click-driven update overload.
 // Declared in the class headers; shared names in missiongui_shared_internal.h.
 #include "missiongui_shared_internal.h"
+#include "imgui.h"
 #include "unit_animation_tick.h"
 #include "unit_stance.h"
 #include "net/runtime.h"

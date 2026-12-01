@@ -1,5 +1,30 @@
 # Native Linux
 
+## Local build and test ratchet
+
+From a clean checkout on WSL Ubuntu-24.04 ext4, run `bash scripts/ci_linux.sh`.
+It installs missing apt dependencies (sudo required), builds `mc2` and `mc2_tests`
+with Clang 20/libc++, RelWithDebInfo and three jobs, then runs doctest and the
+explicit portable pytest subset. Dependencies mirror `vcpkg.json`; install the
+shader toolchain versions below under `~/toolchains` first. Override
+`Vulkan_INCLUDE_DIR`, `MC2_DXC` and `MC2_SLANGC` for another toolchain location.
+Clone a local Git bundle into WSL, then materialize LFS objects from the local
+repository's object store; Windows worktree `.git` paths cannot be resolved by
+WSL Git. Never build in or modify the Windows worktree through WSL. Retain the complete
+script log as the ratchet receipt; any failing command fails the run.
+
+Future runner plan (local now; hosted infrastructure requires owner authorization):
+1. Allocate an Ubuntu 24.04 worker with an ext4 workspace.
+2. Provision Clang 20, libc++, lld and the script's apt dependencies.
+3. Pin Vulkan-Headers 1.4.350, DXC 1.9.2609 and Slang 2026.20.
+4. Materialize the full repository history and vendor assets.
+5. Run `bash scripts/ci_linux.sh` on each candidate commit.
+6. Limit Ninja to three concurrent jobs per worker.
+7. Preserve the build, doctest and pytest log with its commit SHA.
+8. Provision an isolated stock-derived game install for lavapipe.
+9. Run the existing Linux determinism harness and retain its receipts.
+10. Require the green Linux receipt alongside the Windows merge proofs.
+
 Build on a Linux filesystem (WSL ext4, not `/mnt/a`). Keep a full Git history and
 materialized LFS/vendor assets: launch provenance checks require Git ancestry.
 The tested toolchain is Clang/libc++ 20, lld, Vulkan-Headers 1.4.350,

@@ -2,6 +2,9 @@
 import importlib.util
 import os
 import textwrap
+import pytest
+
+pytestmark = pytest.mark.portable
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(os.path.dirname(HERE), "check-cxx-standard-floor.py")
