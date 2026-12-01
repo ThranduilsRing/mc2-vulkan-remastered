@@ -14,11 +14,15 @@
 #include <utility>
 #include <vector>
 
+#include "../../RenderCore/EngineView.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 
 namespace mc2shadow {
 
 enum class CasterKind : uint8_t { TerrainObject = 0, Building = 1, Turret = 2, Gate = 3 };
+
+// mclib/dobjclass.h ObjectClass values (code/objmgr_io.cpp static_asserts them): the tree casters of the terrain-object array.
+inline constexpr int kObjectClassTree = 21, kObjectClassTreeBuilding = 27;
 
 struct StaticCasterEntry {
     const void* owner = nullptr;   // the caster's appearance: the registration hooks below find the entry by it
@@ -28,6 +32,16 @@ struct StaticCasterEntry {
     uint8_t damageState = 0;
     int objectClass = -1;
 };
+
+// Scene debug view (RenderCore/EngineView.h): a caster of a hidden category leaves the bake's set, so it casts nothing.
+// Tree cards follow kSceneTrees; every other caster follows kSceneProps.
+inline bool casterHiddenByDebugView(const StaticCasterEntry& e) {
+    const uint32_t categories = (e.objectClass == kObjectClassTree || e.objectClass == kObjectClassTreeBuilding)
+                                    ? RenderCore::kSceneTrees : RenderCore::kSceneProps;
+    return (RenderCore::sceneDebugView().visible & categories) != categories;
+}
+// The bits the bake keys on: a toggled category rebakes the mask.
+inline uint32_t casterCategoryMask() { return RenderCore::sceneDebugView().visible & (RenderCore::kSceneProps | RenderCore::kSceneTrees); }
 
 class StaticCasterSet {
 public:
@@ -69,13 +83,14 @@ public:
     // The registry leaves of every live entry, in entry order. Returns the content hash: the handles, kinds, damage states, type IDs and transforms of
     // the set, independent of registry slot numbering.
     // wantHash=false skips the hashing (returns the empty-set seed) for callers that only need the leaves.
-    uint64_t resolve(std::vector<GpuStaticPropInstance>& leaves, bool wantHash = true) const;
+    uint64_t resolve(std::vector<GpuStaticPropInstance>& leaves, bool wantHash = true, bool applyDebugView = true) const;
     // The set as endRebuild() resolved it, before the mission ran a frame. The cold bake renders this (so its key does not depend on what combat did
     // before the bake ran); every event since is queued for the dirty path anyway.
     uint64_t loadSnapshot(std::vector<GpuStaticPropInstance>& leaves) const { leaves = loadLeaves_; return loadHash_; }
     // Only the first mask of a set uses the load snapshot; later full rebakes include consumed edits.
+    // With a hidden category the bake resolves the live set instead: the load snapshot holds every caster.
     uint64_t resolveForBake(uint64_t bakedSetVersion, std::vector<GpuStaticPropInstance>& leaves) const {
-        return bakedSetVersion != version() ? loadSnapshot(leaves) : resolve(leaves);
+        return bakedSetVersion != version() && casterCategoryMask() == (RenderCore::kSceneProps | RenderCore::kSceneTrees) ? loadSnapshot(leaves) : resolve(leaves);
     }
     // Logs the entries whose leaves differ from the load snapshot ([SHADOW_BAKE] caster drift): what moved between load and the bake.
     uint32_t logDriftSinceLoad(uint32_t maxLines) const;   // returns the number of drifted entries
