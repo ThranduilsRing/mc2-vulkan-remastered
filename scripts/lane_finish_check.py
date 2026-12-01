@@ -109,7 +109,7 @@ def baseline_check(root, base, kind, ids):
     # Never reuse failure evidence: fixtures, toolchains and environment can change.
     tree = root / 'build-finish-base'
     saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
-    with TreeLock(str(tree) + '.lock', wait_s=600):
+    with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
         if not (tree / '.git').exists():
             tree.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True,
@@ -127,7 +127,19 @@ def baseline_check(root, base, kind, ids):
                        **console_child.child_kwargs())
         if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=no'):
             raise ValueError('baseline checkout identity differs')
-        if kind in ('mc2', 'mc2_asset_viewer', 'EditRel') and not (tree / 'build64-ninja/CMakeCache.txt').is_file():
+        if kind in ('mc2', 'mc2_asset_viewer', 'EditRel') and not all(
+                (tree / 'build64-ninja' / name).is_file() for name in ('CMakeCache.txt', 'build.ninja')):
+            if not os.environ.get('VCPKG_INSTALLED_DIR'):
+                cache = (root / 'build64-ninja/CMakeCache.txt').read_text(encoding='utf-8')
+                pinned = re.search(r'^VCPKG_INSTALLED_DIR:PATH=(.+)$', cache, re.M)
+                if not pinned:
+                    raise ValueError('assigned warm tree has no pinned dependencies')
+                os.environ['VCPKG_INSTALLED_DIR'] = pinned[1]
+            partial = tree / 'build64-ninja/CMakeCache.txt'
+            if partial.is_file():
+                partial.write_text(re.sub(r'^VCPKG_INSTALLED_DIR:PATH=.*$',
+                                          lambda _: 'VCPKG_INSTALLED_DIR:PATH=' + os.environ['VCPKG_INSTALLED_DIR'],
+                                          partial.read_text(encoding='utf-8'), flags=re.M), encoding='utf-8')
             # The baseline predates the repair; use today's configurator on its source tree.
             from configure_ninja import configure
             configure(str(tree), 'build64-ninja')

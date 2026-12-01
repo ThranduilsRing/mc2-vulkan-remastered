@@ -81,6 +81,30 @@ def test_baseline_reused_tree_but_never_cached(tmp_path, monkeypatch):
     assert len(calls) == 2
 
 
+def test_baseline_repairs_partial_config_with_assigned_dependencies(tmp_path, monkeypatch):
+    import configure_ninja
+    tree = tmp_path / 'build-finish-base'
+    (tree / '.git').mkdir(parents=True)
+    partial = tree / 'build64-ninja/CMakeCache.txt'
+    partial.parent.mkdir()
+    partial.write_text('VCPKG_INSTALLED_DIR:PATH=\n')
+    warm = tmp_path / 'build64-ninja/CMakeCache.txt'
+    warm.parent.mkdir()
+    warm.write_text('VCPKG_INSTALLED_DIR:PATH=A:/pinned/installed\n')
+    monkeypatch.delenv('VCPKG_INSTALLED_DIR', raising=False)
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k: '' if 'status' in c else 'b' * 40)
+    monkeypatch.setattr(finish.subprocess, 'run', lambda *a, **k: None)
+    calls = []
+    monkeypatch.setattr(configure_ninja, 'configure', lambda *a: calls.append(a))
+    monkeypatch.setattr(finish, 'run', lambda *a: (0, ''))
+    finish.baseline_check(tmp_path, 'b' * 40, 'EditRel', [])
+    assert calls == [(str(tree), 'build64-ninja')]
+    assert partial.read_text() == warm.read_text()
+    assert not (tmp_path / 'build-finish-base.lock').exists()
+
+
 @pytest.mark.parametrize('new', [False, True])
 def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new):
     sha = 'a' * 40
