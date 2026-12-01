@@ -842,8 +842,6 @@ mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tif ( ld->getCBil
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_hiring.inc" CONTENT "${campaign_hiring}")
 mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare(0, 6, \"order \") == 0 &&" "\t\tTeam* pTeam = Team::home;\n\t\tconst long homeCmdr = Commander::home ? Commander::home->getId() : -1;\n\t\tlong sel = 0;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${player_eject}")
-mc2_height_slice(allied_destroy code/objective.cpp "objective_status_type CDestroySpecificEnemyUnit::Status()" "bool CSpecificStructureObjectiveCondition::Read(")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/allied_destroy.inc" CONTENT "${allied_destroy}")
 mc2_height_slice(simulation_random mclib/routines.cpp "long RandomNumber (long range)" "bool RollDice (long percent)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/simulation_random.inc" CONTENT "${simulation_random}")
 set_source_files_properties(test_appearance_rng.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")

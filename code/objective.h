@@ -152,12 +152,8 @@ public:
 };
 
 class CDestroySpecificEnemyUnit: public CSpecificEnemyUnitObjectiveCondition {
-    long m_initialTargetTeam = -1;
 public:
 	CDestroySpecificEnemyUnit(int alignment) : CSpecificEnemyUnitObjectiveCondition(alignment) {}
-	bool Read(FitIniFile* file) override;
-	bool Save(FitIniFile* file) override;
-	void CastAndCopy(const CObjectiveCondition* master) override { *this = *dynamic_cast<const CDestroySpecificEnemyUnit*>(master); }
 	condition_species_type Species() { return DESTROY_SPECIFIC_ENEMY_UNIT; }
 	objective_status_type Status();
 };
