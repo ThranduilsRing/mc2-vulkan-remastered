@@ -665,6 +665,7 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     auto sample = save_probe::patterned<T>(BASE_MEMBERS, MOVER_MEMBERS,
         &MoverData::longName, MECH_MEMBERS);
     sample.objectClass = BATTLEMECH; sample.windowsVisible = 0;
+    sample.apData.currentLOD = 0; // canonical render-derived slot
     const auto codec = [](auto& a, auto& v) {
         mc2::save::MechRecord record{v}; record.serialize(a);
         if (a.reading()) v = record.value;
@@ -699,6 +700,7 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     auto& ap = sample.apData;
     ap.inDebugMoveMode = ap.singleStepMode = ap.nextStep = ap.prevStep = true;
     ap.status = ap.sensorLevel = 99;
+    ap.currentLOD = 2;
     CHECK(mc2::save::encodeTaggedRecord(mc2::save::MechRecord{sample}, mc2::save::mechTag) == bytes);
     decoded.value = sample;
     REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::mechTag));
