@@ -136,6 +136,7 @@ extern bool InEditor;
 // the textures can be preloaded during the init.
 long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 {
+	ZoneScopedN("TerrainTextures::init");
 	MC2_LOAD_SCOPE("txm.init");
 	metadataLoaded = true;
 	const auto inputsStart = std::chrono::steady_clock::now();
@@ -234,6 +235,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 
 	//-----------------------------------
 	// Read in the Base Terrain Textures.
+	{ ZoneScopedN("TerrainTextures::metadata");
 	for (int i=0;i<numTypes;i++)
 	{
 		char blockName[512];
@@ -282,6 +284,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 		}
 	}
 
+	}
 	//-------------------------------------------------------------
 	// Resolution fallback (mods): a mod may ship its terrain tiles only at a resolution other than the
 	// TerrainTextureRes pref (MCO ships 256 only; prefs default to 64). Every consumer (combineTxm blend,
@@ -290,6 +293,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 	// Larger is preferred over smaller so TGA quality is never downscaled. Stock always keeps its pref
 	// (it has the most hits at the preferred size, or none anywhere). One probe per type, load time only.
 	{
+		ZoneScopedN("TerrainTextures::resolutionProbes");
 		static const int kEdges[] = { 16, 32, 64, 128, 256, 512, 1024 };
 		int terrainTypeCount = 0;
 		for (int i = 0; i < numTypes; ++i)

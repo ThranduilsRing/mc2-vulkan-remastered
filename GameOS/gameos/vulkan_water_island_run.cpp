@@ -172,6 +172,7 @@ bool prepareNative(WaterIsland* s, mc2vk::VulkanContext& ctx) {
 //   vsP/fsP — the packed uniform params (LOCKSTEP with water_geom.{vert,frag}).
 // Returns 1 if the VK water pass rendered this frame; 0 = declined (no water this frame: the GL water draw is gone).
 extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
+    ZoneScopedN("Mission::prewarmWater");
     auto& ctx=mc2vk::getOrCreateEngineVulkanContext();
     if(!ctx.valid() || w<=0 || h<=0) return 0;
     auto& slot=ctx.islandSlot(mc2vk::IslandSlot::Water);
