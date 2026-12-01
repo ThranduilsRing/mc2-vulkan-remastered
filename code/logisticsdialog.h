@@ -1,5 +1,6 @@
 #ifndef LOGISTICSDIALOG_H
 #define LOGISTICSDIALOG_H
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include <memory>
 #include "mc2_czstring.h"
 #include <span>
@@ -197,6 +198,11 @@ class LogisticsSaveDialog : public LogisticsDialog
 		static std::unique_ptr<LogisticsSaveDialog>		s_instance;
 
 		aListBox	gameListBox;
+        std::vector<PlayerFrontEnd::CampaignMenuEntry> campaignEntries;
+        std::vector<std::string> openCampaignGroups;   // group headers expanded in the list, like the mech bay source headers
+        std::string campaignAuthor;
+        void rebuildCampaignList();
+        bool toggleClickedGroup( long row );   // the row is a group header: toggle it, rebuild, true
 
 		std::string	selectedName;
 
