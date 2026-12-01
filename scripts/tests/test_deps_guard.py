@@ -1,5 +1,6 @@
 """deps_guard: objects whose recorded header deps name another checkout are found and deleted; local and SDK deps are kept."""
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -90,7 +91,8 @@ def test_launcher_revision_tracks_cache_stamp(tmp_path):
     assert not configure_ninja.tree_cache_current(str(tmp_path), "build64-ninja")
 
 
-def test_installed_vcpkg_sdk_under_project_named_scratch(tmp_path):
+def test_installed_vcpkg_sdk_under_project_named_scratch(tmp_path, monkeypatch):
+    monkeypatch.setattr(deps_guard, "_PROJECT", re.compile("^(?:" + re.escape(deps_guard._norm(str(tmp_path))) + "/|" + deps_guard._PROJECT.pattern[1:] + ")", re.I))   # any scratch dir counts as project-looking
     sdk = tmp_path / "installed"
     (sdk / "vcpkg").mkdir(parents=True)
     header = str(sdk / "x64-windows" / "include" / "SDL3" / "SDL.h")
