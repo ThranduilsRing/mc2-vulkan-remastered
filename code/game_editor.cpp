@@ -3,6 +3,7 @@
 #include "game_editor.h"
 #include "gameplay_pick.h"
 #include "../editor/document/CommandHistory.h"
+#include "../editor/document/FileResolver.h"
 #include "imgui.h"
 #include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "GuiRuntime.h"
@@ -99,7 +100,22 @@ void load() {
     auto fit = bytes(".fit"), pak = bytes(".pak");
     auto loaded = MissionDocument::decode(std::string(reinterpret_cast<const char*>(fit.data()), fit.size()),
         std::move(pak), missionName, {});
-    if (!loaded) { status = loaded.error().reason; return; }
+    if (!loaded) {
+        std::fprintf(stderr, "Editor VFS document: mission=%s reason=%s\n", missionName, loaded.error().reason.c_str());
+        auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods"});
+        if (resolver) {
+            const auto stem = std::string("data/missions/") + missionName;
+            auto source = resolver->read(stem + ".fit"), packets = resolver->read(stem + ".pak");
+            if (source && packets)
+                loaded = MissionDocument::decode(std::string(reinterpret_cast<const char*>(source->bytes.data()), source->bytes.size()),
+                    std::move(packets->bytes), missionName, {});
+        }
+    }
+    if (!loaded) {
+        status = loaded.error().reason;
+        std::fprintf(stderr, "Editor document failed: %s\n", status.c_str());
+        return;
+    }
     document = std::make_unique<MissionDocument>(std::move(*loaded));
     history = std::make_unique<CommandHistory>(*document);
     bind();
@@ -124,6 +140,7 @@ void enter() {
 void tick() {
     if (!GuiRuntime::IsEditorMode() || !mission || !mission->isActive()) return;
     mission->editorMode = true;
+    turn = std::max(turn, 2L);
     if (!document && status.empty()) load();
     if (reload && document) {
         reload = false;
