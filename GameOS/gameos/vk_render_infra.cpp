@@ -575,10 +575,10 @@ struct Recipe {
         if(g.pDynamicState) { dyn.pDynamicStates=dynamics.data(); g.pDynamicState=&dyn; }
         if(rendering.sType) { rendering.pColorAttachmentFormats=formats.data(); g.pNext=&rendering; }
     }
-    // A scene pipeline: geometry (vertex attributes) rasterized into colour through dynamic rendering. Post, present and HUD
+    // A scene pipeline: vertex-fed or procedural depth-tested geometry rasterized into colour. Post, present and HUD
     // pipelines use a render pass; depth-only casters write no colour.
     bool sceneColour() const {
-        return rendering.sType && rendering.colorAttachmentCount && vi.vertexAttributeDescriptionCount &&
+        return rendering.sType && rendering.colorAttachmentCount && (vi.vertexAttributeDescriptionCount || ds.depthTestEnable) &&
                std::any_of(attachments.begin(),attachments.end(),[](const VkPipelineColorBlendAttachmentState& a){ return a.colorWriteMask!=0; });
     }
 };
