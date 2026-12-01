@@ -299,17 +299,6 @@ void Mech3DAppearance::destroy (void)
 
 void Mech3DAppearance::copyTo (MechAppearanceData *data)
 {
-	if (eye) {
-		const auto camera = eye->getCameraOrigin();
-		const auto& projection = eye->cameraToClipGL_const();
-		float vx, vy, ax, ay;
-		gos_GetViewport(&vx, &vy, &ax, &ay);
-		mc2::fmt::print_err("[LOD_INPUT_SAVE] pos={},{},{} camera={},{},{} viewport={},{},{},{} resolution={},{} projection={},{} scale={} screen={},{} rect={},{},{},{} high={} lod={}\n",
-			position.x, position.y, position.z, camera.x, camera.y, camera.z,
-			vx, vy, ax, ay, eye->getScreenResX(), eye->getScreenResY(),
-			projection[0][0], projection[1][1], eye->getScaleFactor(), screenPos.x, screenPos.y,
-			upperLeft.x, upperLeft.y, lowerRight.x, lowerRight.y, useHighObjectDetail, currentLOD);
-	}
 	data->frameNum = frameNum;
 	data->mechFrameRate = unitAnim().mechFrameRate;
 
