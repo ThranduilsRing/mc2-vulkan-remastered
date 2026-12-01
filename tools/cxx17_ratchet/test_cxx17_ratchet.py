@@ -405,3 +405,9 @@ class Win32Seam(unittest.TestCase):
         self.assertEqual(r.win32_counts(blobs), {"code/service.cpp": 3})
     def test_platform_frontend_is_not_exempt(self):
         self.assertEqual(r.win32_counts({"Platform/Clock.hpp": b"QueryPerformanceCounter(&counter);"}), {"Platform/Clock.hpp": 1})
+
+    def test_window_and_cursor_calls_cannot_escape_backend(self):
+        text = b"GetClientRect(w, &r); ClipCursor(&r); SetCursorPos(1, 2); GetAsyncKeyState(0);\n"
+        self.assertEqual(r.win32_counts({"Platform/Window.cpp": text}), {"Platform/Window.cpp": 4})
+        self.assertEqual(r.win32_counts({"Platform/win32/Window.cpp": text}), {})
+        self.assertEqual(r.win32_counts({"code/input.cpp": b'// ClipCursor(0)\nconst char* name = "GetClientRect";'}), {})

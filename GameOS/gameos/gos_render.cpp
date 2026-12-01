@@ -5,10 +5,7 @@
 #include "gos_smoke.h"
 #include "mc2fmt.h"
 
-#ifdef PLATFORM_WINDOWS
-#include <windows.h>
-#include <SDL3/SDL_properties.h>
-#endif
+#include "Platform/Window.hpp"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,34 +55,6 @@ struct RenderWindow {
 };
 
 
-#ifdef PLATFORM_WINDOWS
-// True when the active clip rectangle is a real clip (smaller than the virtual
-// desktop) and overlaps this window -- i.e. a clip this process, or an earlier
-// unguarded build of it, left on the pointer.
-static bool ourWindowHoldsClip(SDL_Window* window)
-{
-    if (!window) {
-        return false;
-    }
-    SDL_PropertiesID wm_info = 0;
-    
-    if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true ||
-        false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
-        return false;
-    }
-    RECT clip, win, overlap;
-    if (!GetClipCursor(&clip) || !GetWindowRect(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &win)) {
-        return false;
-    }
-    const long desktopW = GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    const long desktopH = GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    if ((clip.right - clip.left) >= desktopW && (clip.bottom - clip.top) >= desktopH) {
-        return false;   // no clip is active
-    }
-    return IntersectRect(&overlap, &clip, &win) != 0;
-}
-#endif
-
 static void apply_mouse_grab(SDL_Window* window, bool grabbed)
 {
     // CURSOR-GRAB-FIX-1 -- THE CHOKEPOINT.
@@ -119,78 +88,7 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
         grabbed = false;
     }
 
-#ifdef PLATFORM_WINDOWS
-    // Release only a clip that lies on OUR window: ClipCursor(NULL) would also drop
-    // a clip another application (a game the user is playing) legitimately holds.
-    if (!grabbed && ourWindowHoldsClip(window)) {
-        if (!ClipCursor(nullptr)) {
-            MC2_LOG(Core, Error, "ClipCursor release failed: {:d}", mc2::fmt::as_u32(GetLastError()));
-        }
-    }
-#endif
-
-    if (!window) {
-        return;
-    }
-
-    SDL_SetWindowMouseGrab(window, grabbed ? true : false);
-
-#ifdef PLATFORM_WINDOWS
-    SDL_PropertiesID wm_info = 0;
-    
-    if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true) {
-        MC2_LOG(Core, Error, "SDL_GetWindowWMInfo: {}", mc2::fmt::safe(SDL_GetError()));
-        return;
-    }
-
-    if (false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
-        return;
-    }
-
-    if (!grabbed) {
-        return;
-    }
-
-    RECT client_rect;
-    if (!GetClientRect(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &client_rect)) {
-        MC2_LOG(Core, Error, "GetClientRect failed: {:d}", mc2::fmt::as_u32(GetLastError()));
-        return;
-    }
-
-    POINT top_left = { client_rect.left, client_rect.top };
-    POINT bottom_right = { client_rect.right, client_rect.bottom };
-    if (!ClientToScreen(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &top_left) ||
-        !ClientToScreen(static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), &bottom_right)) {
-        MC2_LOG(Core, Error, "ClientToScreen failed: {:d}", mc2::fmt::as_u32(GetLastError()));
-        return;
-    }
-
-    RECT clip_rect = {
-        top_left.x,
-        top_left.y,
-        bottom_right.x,
-        bottom_right.y,
-    };
-
-    // CURSOR-GRAB-FIX-1 FAILSAFE -- deliberately independent of every gate
-    // above. No env var, no SDL flag, no caller intent participates: if the
-    // rectangle we are about to confine the user's PHYSICAL pointer to sits on
-    // no monitor, the user could not move the mouse back to his own desktop.
-    // That outcome is never acceptable, whatever code path asked for it, so this
-    // refuses on geometry alone. It is the backstop for a future path that
-    // reaches here without consulting gos_CursorCaptureForbidden().
-    if (MonitorFromRect(&clip_rect, MONITOR_DEFAULTTONULL) == nullptr) {
-        MC2_LOG(Core, Error, "[CURSOR_GUARD] refusing ClipCursor to a rect on no monitor ({:d},{:d})-({:d},{:d}) -- releasing instead.",
-                  mc2::fmt::as_i32(clip_rect.left), mc2::fmt::as_i32(clip_rect.top),
-                  mc2::fmt::as_i32(clip_rect.right), mc2::fmt::as_i32(clip_rect.bottom));
-        ClipCursor(nullptr);
-        return;
-    }
-
-    if (!ClipCursor(&clip_rect)) {
-        MC2_LOG(Core, Error, "ClipCursor apply failed: {:d}", mc2::fmt::as_u32(GetLastError()));
-    }
-#endif
+    mc2::platform::SetWindowGrab(window, grabbed);
 }
 
 void set_mouse_grab(bool grabbed)
@@ -211,7 +109,7 @@ void apply_os_cursor_policy(std::string_view why, bool focused)
     const bool forceArrow = mc2::gate::get<"MC2_OS_CURSOR">();
     SDL_SetCursor(focused && s_nativeCursor && !forceArrow ? s_nativeCursor : SDL_GetDefaultCursor());
     const bool hide = focused && !forceArrow && (!s_nativeCursor || !s_cursorVisible);
-    if (hide) SDL_HideCursor(); else SDL_ShowCursor();
+    mc2::platform::ShowCursor(!hide);
     if (!mc2_diag::tagRequested("CURSOR")) return;
     MC2_LOG(Ui, Info, "[CURSOR] os_cursor event={} focused={:d} visible={:d} os_cursor_gate={:d}",
         mc2::fmt::safe(std::string(why).c_str()), mc2::fmt::as_i32(focused ? 1 : 0),
@@ -297,14 +195,12 @@ static std::atomic<Uint64> s_lastWindowPumpMs{0};
 static std::atomic<Uint64> s_lastRealPumpMs{0};   // only SDL_PumpEvents/SDL_PollEvent: what Windows' hung verdict actually sees
 void note_window_pumped() { s_lastWindowPumpMs.store(SDL_GetTicks(), std::memory_order_relaxed); }
 #ifdef PLATFORM_WINDOWS
-static std::atomic<HWND> s_watchHwnd{nullptr};   // set on the window thread: SDL_GetWindowWMInfo is not safe off it
+static std::atomic<void*> s_watchHwnd{nullptr};   // set on the window thread: native handle lookup stays on the window thread
 #endif
 void note_real_pump() {
 #ifdef PLATFORM_WINDOWS
     if (!s_watchHwnd.load(std::memory_order_relaxed) && g_sdl_window) {
-        SDL_PropertiesID wm = 0;
-        
-        if (((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) s_watchHwnd.store(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), std::memory_order_relaxed);
+        s_watchHwnd.store(mc2::platform::NativeWindowHandle(g_sdl_window), std::memory_order_relaxed);
     }
 #endif
     const Uint64 now = SDL_GetTicks();
@@ -338,10 +234,10 @@ void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool 
 static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
 {
 #ifdef PLATFORM_WINDOWS
-    const HWND hwnd = s_watchHwnd.load(std::memory_order_relaxed);
+    void* const hwnd = s_watchHwnd.load(std::memory_order_relaxed);
     const uint64_t pf = mc2::platform::QueryProcessMemory().pageFaults;
     const Uint64 now = SDL_GetTicks();
-    const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
+    const auto edge = hw.step(now, mc2::platform::WindowHung(hwnd), pf);
     if (edge == mc2::hung::Edge::None && !hw.lateRow()) return;
     const bool trace = mc2_diag::enabled();   // stdout gets the same row (harness logs; the trace may be off)
     const Uint64 stamp = s_lastWindowPumpMs.load(std::memory_order_relaxed), real = s_lastRealPumpMs.load(std::memory_order_relaxed);
@@ -349,7 +245,7 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
     char data[320];
     if (edge != mc2::hung::Edge::None) {
         // owner_tid: the thread Windows judges; window_tid: the thread that created the SDL window and runs process_events.
-        const DWORD ownerTid = hwnd ? GetWindowThreadProcessId(hwnd, nullptr) : 0;
+        const auto ownerTid = mc2::platform::WindowThread(hwnd);
         mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"ms\":{},\"hung_ms\":{},\"phase\":\"{}\",\"stamp_gap_ms\":{},\"real_pump_gap_ms\":{},\"pf_delta\":{},\"watchdog_late_ms\":{},\"owner_tid\":{},\"window_tid\":{}}}",
             edge == mc2::hung::Edge::Begin ? "begin" : "end", now, hw.hungMs, phase, stamp ? now - stamp : 0, real ? now - real : 0, hw.pfDelta, hw.lateMs,
             static_cast<unsigned long>(ownerTid), static_cast<unsigned long>(g_window_thread));
@@ -505,23 +401,7 @@ static void apply_unattended_window_styles(SDL_Window* window)
 
     SDL_SetHint(SDL_HINT_MOUSE_AUTO_CAPTURE, "0");
 
-#ifdef PLATFORM_WINDOWS
-    SDL_PropertiesID wm_info = 0;
-    
-    if (((wm_info = SDL_GetWindowProperties(window)) != 0) != true)
-        return;
-    if (false || !static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)))
-        return;
-
-    HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(wm_info, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-    LONG_PTR ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-    SetWindowLongPtr(hwnd, GWL_EXSTYLE,
-                     ex | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW);
-    mc2::fmt::print_out("[CURSOR_GUARD] unattended run -- window marked WS_EX_NOACTIVATE "
-           "(cannot be activated, no taskbar/Alt-Tab entry) and SDL mouse "
-           "auto-capture disabled.\n");
-    fflush(stdout);
-#endif
+    mc2::platform::SetWindowUnattended(window);
 }
 
 void enforce_window_offscreen(RenderWindowHandle rw_handle)
@@ -537,40 +417,22 @@ void enforce_window_offscreen(RenderWindowHandle rw_handle)
 void window_checkpoint(std::string_view why, bool restore)
 {
     if (!g_sdl_window) return;
-#ifdef PLATFORM_WINDOWS
-    SDL_PropertiesID wm = 0;
-    
-    if (!((wm = SDL_GetWindowProperties(g_sdl_window)) != 0)) return;
-    const HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-    MONITORINFO monitor{};
-    monitor.cbSize = sizeof(monitor);
-    if (!GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &monitor)) return;
-    // Repair only fullscreen, preserving Z order and the owner's active app. A window already on the monitor rect needs no SetWindowPos:
-    // the call sends synchronous messages and can wait on other processes on every alt-tab back.
-    RECT current{};
-    const RECT& r = monitor.rcMonitor;
-    const bool onMonitor = GetWindowRect(hwnd, &current) && EqualRect(&current, &r);
-    if (restore && !onMonitor && !window_offscreen_requested() &&
-        (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_FULLSCREEN)) {
-        SetWindowPos(hwnd, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
-                     SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER);
-    }
+    const auto r = mc2::platform::GetWindowDisplayRect(g_sdl_window);
+    const auto window = mc2::platform::WindowBounds(g_sdl_window);
+    if (restore && !window_offscreen_requested() && r.w > 0 && r.h > 0 &&
+        (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_FULLSCREEN) &&
+        (window.x != r.x || window.y != r.y || window.w != r.w || window.h != r.h))
+        mc2::platform::RepairFullscreenRect(g_sdl_window);
     if (!mc2::gate::get<"MC2_RES_DIAG">()) return;
-    RECT window{}, client{};
-    GetWindowRect(hwnd, &window);
-    GetClientRect(hwnd, &client);
     int dw = 0, dh = 0;
     SDL_GetWindowSizeInPixels(g_sdl_window, &dw, &dh);
-    mc2::fmt::print_out("[RES_DIAG] checkpoint={} flags={} window={},{},{},{} client={},{},{},{} monitor={},{},{},{} drawable={}x{}\n",
-        why, SDL_GetWindowFlags(g_sdl_window), window.left, window.top, window.right, window.bottom,
-        client.left, client.top, client.right, client.bottom,
-        monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right, monitor.rcMonitor.bottom, dw, dh);
+    mc2::fmt::print_out("[RES_DIAG] checkpoint={} flags={} window={},{},{},{} monitor={},{},{},{} drawable={}x{}\n",
+        why, SDL_GetWindowFlags(g_sdl_window), window.x, window.y, window.w, window.h, r.x, r.y, r.w, r.h, dw, dh);
 #ifdef MC2_VULKAN
     // Extents are stable after the worker seals, until main queues the next frame.
     mc2vk::present_thread::waitSealed();
     const auto& health = mc2vk::getOrCreateEnginePresentVk().health();
     mc2::fmt::print_out("[RES_DIAG] checkpoint={} swapchain={}x{}\n", why, health.extent_w, health.extent_h);
-#endif
 #endif
 }
 
@@ -754,9 +616,9 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // with a software-cursor-draw skip in UserInput::render so there's no double.
         if (!gos_UnattendedRunRequested()) {
             if (mc2::gate::get<"MC2_OS_CURSOR">())
-                SDL_ShowCursor();
+                mc2::platform::ShowCursor(true);
             else
-                SDL_HideCursor();
+                mc2::platform::ShowCursor(false);
         }
     }
 
@@ -840,7 +702,7 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
     Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN : 0;
 
     const Uint32 current = SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN;
-    if (current != flags && !SDL_SetWindowFullscreen(rw->window_, flags != 0)) {
+    if (current != flags && !mc2::platform::SetWindowFullscreen(rw->window_, flags != 0)) {
         MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -920,18 +782,7 @@ void get_window_size(RenderWindowHandle rw_handle, int* width, int* height)
 bool gos_WindowInBackground()
 {
     if (!g_sdl_window || gos_NoUserPresentRequested()) return false;
-    bool cloaked = false;
-#ifdef _WIN32
-    // DWMWA_CLOAKED (14): another virtual desktop or a shell-hidden window. dwmapi is loaded on demand so the link line stays unchanged.
-    static auto dwmGet = reinterpret_cast<HRESULT (WINAPI*)(HWND, DWORD, PVOID, DWORD)>(
-        [] { HMODULE m = LoadLibraryW(L"dwmapi.dll"); return m ? GetProcAddress(m, "DwmGetWindowAttribute") : nullptr; }());
-    SDL_PropertiesID wm = 0;
-    
-    if (dwmGet && ((wm = SDL_GetWindowProperties(g_sdl_window)) != 0) && true) {
-        DWORD value = 0;
-        cloaked = SUCCEEDED(dwmGet(static_cast<HWND>(SDL_GetPointerProperty(wm, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)), 14, &value, sizeof value)) && value != 0;
-    }
-#endif
+    const bool cloaked = mc2::platform::WindowCloaked(g_sdl_window);
     return gos_BackgroundSkipsPresent(gos_WindowUserVisible(g_sdl_window), cloaked);
 }
 
@@ -958,7 +809,7 @@ void destroy_window(RenderWindowHandle rw_handle)
     if (rw->window_ == g_sdl_window) {
         set_mouse_grab(false);
     }
-    SDL_ShowCursor();
+    mc2::platform::ShowCursor(true);
     SDL_DestroyWindow(rw->window_);
     delete rw;
 

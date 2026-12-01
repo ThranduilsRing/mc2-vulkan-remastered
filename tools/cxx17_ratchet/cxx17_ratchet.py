@@ -660,9 +660,9 @@ def selftest():
 
 
 # P1: the native service seam may only shrink outside its backend and legacy SDK shim.
-WIN32_BASE = "c1a6852eb7e9b6f7831f7a9b20b3bdb52ac2c81e"
+WIN32_BASE = "9a9e23c3c"
 WIN32_DIRS = ["GameOS", "mclib", "code", "RenderCore", "RenderWorld", "GameAdapters", "GuiRuntime", "Platform"]
-WIN32_API = re.compile(r"\b(?:HWND|QueryPerformanceCounter|QueryPerformanceFrequency|timeBeginPeriod|timeEndPeriod|SetThreadPriority|SetThreadAffinityMask|SetThreadDescription|SetThreadStackGuarantee|CreateProcess[AW]|ShellExecute[AW]|MiniDumpWriteDump|GetProcessMemoryInfo|GetProcessTimes|GetCurrentThread(?:Id)?|GetCurrentProcess(?:Id)?|CreateThread|WaitForSingleObject|CloseHandle|OpenProcess|SetProcessAffinityMask|Interlocked(?:Increment|Exchange|CompareExchange)|TerminateProcess)\b")
+WIN32_API = re.compile(r"\b(?:GetClientRect|GetWindowRect|GetCursorPos|SetCursorPos|ClipCursor|GetClipCursor|ClientToScreen|ScreenToClient|GetAsyncKeyState|GetWindowThreadProcessId|IsHungAppWindow|GetWindowLongPtr|SetWindowLongPtr|SetWindowPos|HWND|QueryPerformanceCounter|QueryPerformanceFrequency|timeBeginPeriod|timeEndPeriod|SetThreadPriority|SetThreadAffinityMask|SetThreadDescription|SetThreadStackGuarantee|CreateProcess[AW]|ShellExecute[AW]|MiniDumpWriteDump|GetProcessMemoryInfo|GetProcessTimes|GetCurrentThread(?:Id)?|GetCurrentProcess(?:Id)?|CreateThread|WaitForSingleObject|CloseHandle|OpenProcess|SetProcessAffinityMask|Interlocked(?:Increment|Exchange|CompareExchange)|TerminateProcess)\b")
 WIN32_INCLUDE = re.compile(r'#\s*include\s*[<"]windows\.h[>"]', re.I)
 
 def win32_counts(blobs):
