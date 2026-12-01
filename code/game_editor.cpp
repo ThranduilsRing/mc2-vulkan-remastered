@@ -4,6 +4,7 @@
 #include "gameplay_pick.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
+#include "../editor/document/ObjectCatalog.h"
 #include "imgui.h"
 #include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "GuiRuntime.h"
@@ -98,17 +99,19 @@ void load() {
         return data;
     };
     auto fit = bytes(".fit"), pak = bytes(".pak");
+    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods"});
+    const auto markers = resolver ? ObjectCatalog::load(*resolver, {}).navMarkerObjects()
+                                  : std::vector<std::uint32_t>{};
     auto loaded = MissionDocument::decode(std::string(reinterpret_cast<const char*>(fit.data()), fit.size()),
-        std::move(pak), missionName, {});
+        std::move(pak), missionName, {}, markers);
     if (!loaded) {
         std::fprintf(stderr, "Editor VFS document: mission=%s reason=%s\n", missionName, loaded.error().reason.c_str());
-        auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods"});
         if (resolver) {
             const auto stem = std::string("data/missions/") + missionName;
             auto source = resolver->read(stem + ".fit"), packets = resolver->read(stem + ".pak");
             if (source && packets)
                 loaded = MissionDocument::decode(std::string(reinterpret_cast<const char*>(source->bytes.data()), source->bytes.size()),
-                    std::move(packets->bytes), missionName, {});
+                    std::move(packets->bytes), missionName, {}, markers);
         }
     }
     if (!loaded) {

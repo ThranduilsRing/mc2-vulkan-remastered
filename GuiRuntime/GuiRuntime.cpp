@@ -2,6 +2,9 @@
 
 #include "GuiRuntime_internal.h"
 #include "UiScript.h"
+#ifdef PLATFORM_WINDOWS
+#include "Platform/win32/NativeWindow.hpp"
+#endif
 #include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
@@ -488,7 +491,7 @@ void GuiRuntime::NewFrame() {
             SDL_PropertiesID wmInfo = 0;
             
             if (((wmInfo = SDL_GetWindowProperties(sdlWin)) != 0)) {
-                HWND glHwnd = static_cast<HWND>(SDL_GetPointerProperty(wmInfo, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+                HWND glHwnd = mc2::platform::NativeWindow(sdlWin);
                 POINT cursorPt;
                 if (::GetCursorPos(&cursorPt) && ::IsWindow(glHwnd)) {
                     ::ScreenToClient(glHwnd, &cursorPt);
