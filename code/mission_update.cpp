@@ -884,7 +884,7 @@ void Mission::updateSoakKillEnemy() {
 }
 
 // Issue the order-liveness fixture orders and report their outcome.
-void Mission::updateOrderLiveness() {
+void Mission::updateOrderLiveness(bool final) {
 	// --- MC2_FIXTURE_ORDER_LIVENESS (META-FIX design F) -------------------
 	// See the namespace block above for the contract. Grammar of the
 	// summary/order lines is reviewed contract — do not normalize.
@@ -894,7 +894,7 @@ void Mission::updateOrderLiveness() {
 		                               // MC2_BRAIN_FREEZE_TRACE reads
 		const float olWin = soakWinAfterSec();
 
-		if (scenarioTime < olWin * 0.1f)
+		if (!final && scenarioTime < olWin * 0.1f)
 		{
 			s_olMoveIssued = s_olAttackIssued = s_olSummaryDone = false;
 			s_olIssuedMove = 0;
@@ -906,7 +906,7 @@ void Mission::updateOrderLiveness() {
 		// attack leg (hits/nofire evidence) accrues while the move phase
 		// below later replaces the combat order for a clean displacement
 		// window.
-		if (!s_olAttackIssued && scenarioTime > olWin * 0.2f && !scenarioResult)
+		if (!final && !s_olAttackIssued && scenarioTime > olWin * 0.2f && !scenarioResult)
 		{
 			for (int mi = 0; mi < ObjectManager->numMechs; ++mi)
 			{
@@ -943,7 +943,7 @@ void Mission::updateOrderLiveness() {
 		// 300 m toward map center; record start position per watch-ID.
 		// Replaces the attack order — displacement is measured from HERE
 		// to the 0.9*win summary (a clean 0.4*win window).
-		if (!s_olMoveIssued && s_olAttackIssued &&
+		if (!final && !s_olMoveIssued && s_olAttackIssued &&
 			scenarioTime > olWin * 0.5f && !scenarioResult)
 		{
 			extern float metersPerWorldUnit;
@@ -1013,7 +1013,7 @@ void Mission::updateOrderLiveness() {
 			s_olMoveIssued = true;
 		}
 
-		for (int i = 0; i < s_olIssuedMove; ++i) {
+		for (int i = 0; !final && i < s_olIssuedMove; ++i) {
 			auto& entry = s_olEntries[i];
 			GameObjectPtr obj = ObjectManager->getByWatchID(entry.wid);
 			if (entry.arrived || !obj || obj->isDestroyed() || obj->isDisabled()) continue;
@@ -1038,7 +1038,7 @@ void Mission::updateOrderLiveness() {
 		// are exempt (destroyed-before-compliance is not a dead-end);
 		// non-movers with a classified path refusal count as refused
 		// (classified counts as signal, not silence).
-		if (!s_olSummaryDone && s_olMoveIssued && scenarioTime > olWin * 0.9f)
+		if (!s_olSummaryDone && (final || (s_olMoveIssued && scenarioTime > olWin * 0.9f)))
 		{
 			int olMoved = 0, olRefused = 0, olStalled = 0;
 			for (int i = 0; i < s_olIssuedMove; ++i)
