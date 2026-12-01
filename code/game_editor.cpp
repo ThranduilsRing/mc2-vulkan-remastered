@@ -50,10 +50,10 @@ void sync() {
     revision = document->revision();
     if (const auto* entity = document->entity(selected)) draft = {entity->position, entity->rotation};
     if (ui_script::enabled()) {
-        const auto found = objects.find(selected.value);
+        auto* object = objects.contains(selected.value) ? objects.at(selected.value) : nullptr;
         const auto* entity = document->entity(selected);
-        const bool matches = !entity || (found != objects.end() &&
-            glm::distance(found->second->getPosition(), glm::vec3(entity->position[0],entity->position[1],entity->position[2])) < .01f);
+        const bool matches = !entity || (object &&
+            glm::distance(object->getPosition(), glm::vec3(entity->position[0],entity->position[1],entity->position[2])) < .01f);
         std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d\n",
             static_cast<unsigned long long>(revision), document->entities().size(),
             static_cast<unsigned long long>(selected.value), entity ? entity->position[0] : 0., matches);
@@ -72,7 +72,8 @@ void bind() {
                 if (!candidate || !candidate->getExists() || used.count(candidate)) continue;
                 const auto position = candidate->getPosition();
                 const double distance = std::hypot(position.x - entity.position[0], position.y - entity.position[1]);
-                if (distance < best) { best = distance; match = candidate; }
+                if (distance >= best) continue;
+                best = std::min(best, distance); match = candidate;
             }
         }
         if (match) { objects.emplace(entity.id.value, match); used.insert(match); }
@@ -81,9 +82,9 @@ void bind() {
 }
 void load() {
     // File is the game's mounted VFS: loose files, active mod and FST all share precedence.
-    auto bytes = [](const char* extension) {
+    auto bytes = [](std::string_view extension) {
         FullPathFileName path;
-        path.init(missionPath, missionName, extension);
+        path.init(missionPath, missionName, std::string(extension).c_str());
         File file;
         std::vector<std::byte> data;
         if (file.open(path) == NO_ERR) {
@@ -102,12 +103,12 @@ void load() {
     for (const auto& entity : document->entities())
         if (entity.packetRecord && objects.count(entity.id.value)) { select(entity.id); break; }
     for (const auto& entity : document->entities()) {
-        auto found = objects.find(entity.id.value);
-        const char* name = found != objects.end() ? found->second->getName() : nullptr;
+        auto* object = objects.contains(entity.id.value) ? objects.at(entity.id.value) : nullptr;
+        const char* name = object ? object->getName() : nullptr;
         if (name && std::strstr(name, "Hangar")) { select(entity.id); break; }
     }
     // turn is also the legacy renderer's initialization epoch (>1). No simulation tick runs.
-    if (turn < 2) turn = 2;
+    turn = std::max(turn, 2L);
     sync();
 }
 }
@@ -183,8 +184,8 @@ void draw() {
         while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
             const auto& entity = document->entities()[i];
             char label[128];
-            auto found = objects.find(entity.id.value);
-            const char* name = found != objects.end() ? found->second->getName() : "Unmapped";
+            auto* object = objects.contains(entity.id.value) ? objects.at(entity.id.value) : nullptr;
+            const char* name = object ? object->getName() : "Unmapped";
             std::snprintf(label, sizeof(label), "%s %llu##entity", name ? name : "Object", static_cast<unsigned long long>(entity.id.value));
             ImGui::PushID(i);
             if (ImGui::Selectable(label, selected == entity.id)) select(entity.id);
@@ -266,7 +267,7 @@ void draw() {
         if (ImGui::IsKeyDown(ImGuiKey_S)) eye->moveDown(step);
     }
     ImGuizmo::BeginFrame();
-    ImGuizmo::SetRect(float(x),float(y),float(w),float(h));
+    ImGuizmo::SetRect(static_cast<float>(x),static_cast<float>(y),static_cast<float>(w),static_cast<float>(h));
     ImGuizmo::SetOrthographic(!eye->getUsePerspective());
     auto view = glm::transpose(eye->worldToViewGL());
     auto projection = glm::transpose(eye->cameraToClipGL_const());
@@ -278,7 +279,7 @@ void draw() {
         auto point = glm::vec3(entity->position[0],entity->position[1],entity->position[2]);
         Stuff::Vector4D screen;
         auto* overlay = ImGui::GetForegroundDrawList();
-        overlay->PushClipRect(ImVec2(float(x),float(y)), ImVec2(float(x+w),float(y+h)),true);
+        overlay->PushClipRect(ImVec2(static_cast<float>(x),static_cast<float>(y)), ImVec2(static_cast<float>(x+w),static_cast<float>(y+h)),true);
         if (eye->projectZ(point,screen))
             overlay->AddCircle(ImVec2(screen.x,screen.y),22.f,IM_COL32(255,220,40,255),32,2.f);
         if (passability && GameMap) {
@@ -296,7 +297,7 @@ void draw() {
         }
         overlay->PopClipRect();
         glm::mat4 matrix = glm::translate(glm::mat4(1),glm::vec3(entity->position[0],entity->position[1],entity->position[2]));
-        matrix = glm::rotate(matrix,glm::radians(float(entity->rotation)),glm::vec3(0,0,1));
+        matrix = glm::rotate(matrix,glm::radians(static_cast<float>(entity->rotation)),glm::vec3(0,0,1));
         if (ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
                 rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y),
                 ImGuizmo::WORLD,glm::value_ptr(matrix))) {
