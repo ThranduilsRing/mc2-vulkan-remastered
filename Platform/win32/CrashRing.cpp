@@ -2,13 +2,9 @@
 // play (crashbundle_append). Split out so it builds into the small mc2_core_diag library (no dbghelp, no crashpad, no renderer).
 // Linux has no in-process bundle writer (crashpad owns the fatal path), so the append is a no-op there.
 #include "mc2_czstring.h"
-#include "gos_crashbundle.h"
+#include "Platform/Crash.hpp"
 
-#ifndef _WIN32
 
-extern "C" void crashbundle_append(mc2::czstring) {}
-
-#else
 
 #include <algorithm>
 #include <cstring>
@@ -59,5 +55,3 @@ void crashbundle_ring_write(void* fileHandle)
         WriteFile(h, g_ring, start, &wrote, nullptr);
     }
 }
-
-#endif

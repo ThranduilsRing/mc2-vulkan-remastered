@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 #include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
 #include "campaign_mods.h"
@@ -72,17 +73,16 @@ unsigned long g_resolveMisses = 0;
 
 // Level-2 JSONL trace state (all guarded by logFileResolve >= 2).
 static FILE* g_traceFile = nullptr;
-static LARGE_INTEGER g_startQPC;   // QueryPerformanceCounter at init
-static LARGE_INTEGER g_qpcFreq;    // QueryPerformanceFrequency result
+static uint64_t g_startQPC;   // Platform counter at init
+static uint64_t g_qpcFreq;    // Platform counter frequency
 
 // Return elapsed seconds since InitModSearchPaths, using QPC.
 // Returns 0.0 when QPC unavailable (should never happen on Win Vista+).
 static double TraceElapsedSec() {
-    LARGE_INTEGER now;
-    if (!QueryPerformanceCounter(&now)) return 0.0;
-    if (g_qpcFreq.QuadPart == 0) return 0.0;
-    return static_cast<double>(now.QuadPart - g_startQPC.QuadPart) /
-           static_cast<double>(g_qpcFreq.QuadPart);
+    const auto now = mc2::platform::Counter();
+    if (g_qpcFreq == 0) return 0.0;
+    return static_cast<double>(now - g_startQPC) /
+           static_cast<double>(g_qpcFreq);
 }
 
 // JSON-escape a string into buf (NUL-terminated).  buf must be at least 3×srcLen+3.
@@ -851,8 +851,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     // Level-2 trace file setup.
     if (g_traceFile) { fclose(g_traceFile); g_traceFile = nullptr; }
     if (logFileResolve >= 2) {
-        QueryPerformanceFrequency(&g_qpcFreq);
-        QueryPerformanceCounter(&g_startQPC);
+        g_qpcFreq = mc2::platform::CounterFrequency();
+        g_startQPC = mc2::platform::Counter();
         const std::string tracePathStr = mc2::gate::str<"MC2_RESOLVE_TRACE_FILE">();
         const char* tracePath = tracePathStr.c_str();
         if (tracePath[0]) {

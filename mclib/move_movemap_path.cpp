@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 // Pathfinding: MoveMap::calcPath and calcPathJUMP.
 // Declared in the class headers; shared names in move_internal.h.
 #include <algorithm>
@@ -87,7 +88,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 
 	#ifdef TIME_PATH
 		L_INTEGER calcStart, calcStop;
-		QueryPerformanceCounter(calcStart);
+		calcStart.QuadPart = mc2::platform::Counter();
 	#endif
 
 	if ((goalR < 0) || (goalR >= height) || (goalC < 0) || (goalC >= width)) {
@@ -450,7 +451,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 		}
 
 		#ifdef TIME_PATH
-			QueryPerformanceCounter(calcStop);
+			calcStop.QuadPart = mc2::platform::Counter();
 			calcTime = static_cast<float>(calcStop.LowPart - calcStart.LowPart) / static_cast<float>(countsPerSecond.LowPart);
 			if (debugger && (scenarioTime > 0.0)) {
 				char s[50];
@@ -469,7 +470,7 @@ long MoveMap::calcPath (const mc2_move::PathQuery& query, mc2_move::SolverScratc
 	}
 
 	#ifdef TIME_PATH
-		QueryPerformanceCounter(calcStop);
+		calcStop.QuadPart = mc2::platform::Counter();
 		calcTime = static_cast<float>(calcStop.LowPart - calcStart.LowPart) / static_cast<float>(countsPerSecond.LowPart);
 		if (debugger && (scenarioTime > 0.0)) {
 			char s[50];
@@ -497,7 +498,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 
 	#ifdef TIME_PATH
 		L_INTEGER calcStart, calcStop;
-		QueryPerformanceCounter(calcStart);
+		calcStart.QuadPart = mc2::platform::Counter();
 	#endif
 
 
@@ -796,7 +797,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 		}
 
 		#ifdef TIME_PATH
-			QueryPerformanceCounter(calcStop);
+			calcStop.QuadPart = mc2::platform::Counter();
 			calcTime = static_cast<float>(calcStop.LowPart - calcStart.LowPart) / static_cast<float>(countsPerSecond.LowPart);
 			if (debugger && (scenarioTime > 0.0)) {
 				char s[50];
@@ -810,7 +811,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 	}
 
 	#ifdef TIME_PATH
-		QueryPerformanceCounter(calcStop);
+		calcStop.QuadPart = mc2::platform::Counter();
 		calcTime = static_cast<float>(calcStop.LowPart - calcStart.LowPart) / static_cast<float>(countsPerSecond.LowPart);
 		if (debugger && (scenarioTime > 0.0)) {
 			char s[50];

@@ -15,9 +15,6 @@
 
 // NOTE: this project defines LINUX_BUILD even in the Windows SDL build, so OS
 // facilities are gated on _WIN32 (platform truth), not LINUX_BUILD (port flavor).
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 #include "gos_crashbundle.h" // crashbundle_append (extern "C", ring buffer)
 #include "mc2_debug_out.h"
@@ -140,12 +137,7 @@ bool Fail(const char* file, int line, const char* cond, const char* fmt, ...)
         // exception (editor SafeRunGameOSLogic SEH), terminate anyway —
         // fatal mode must never resume into the code the check guards.
         InternalFunctionStop("%s", lineBuf);
-#ifdef _WIN32
-        RaiseException(0xE0564631 /* 'VF1' */, EXCEPTION_NONCONTINUABLE, 0, nullptr);
-        TerminateProcess(GetCurrentProcess(), 0xE0564631);
-#else
-        std::abort();
-#endif
+        mc2::platform::RaiseFatalVerification();
     }
     return false;
 }

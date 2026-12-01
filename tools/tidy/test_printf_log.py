@@ -39,7 +39,7 @@ def test_value_is_kept_and_non_literal_and_other_functions_are_left_alone():
 
 def test_crash_and_allocator_files_are_excluded_by_path():
     src = '#include <a.h>\nvoid f(){ fprintf(stderr, "x' + NL + '"); }\n'
-    for path in ("GameOS/gameos/gos_crashbundle.cpp", "mclib/heap.cpp", "mclib/err.cpp", "GameOS/gameos/gameos_debugging.cpp"):
+    for path in ("Platform/win32/Crash.cpp", "mclib/heap.cpp", "mclib/err.cpp", "GameOS/gameos/gameos_debugging.cpp"):
         assert conv(src, path)[0] == src, path
     assert conv(src, "mclib/other.cpp")[0] != src
 

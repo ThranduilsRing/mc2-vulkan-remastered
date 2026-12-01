@@ -397,3 +397,11 @@ class NameLiterals(unittest.TestCase):
         res = {"tools/a.cpp": {"LG20": [1]}, "tools/b.cpp": {"LG20": [3]}}   # a drops, b is new: fails per file
         self.assertEqual(r.check(res, base, out=io.StringIO()), 1)
         self.assertEqual(r.check({"tools/a.cpp": {"LG20": [1, 2]}}, base, out=io.StringIO()), 0)
+
+class Win32Seam(unittest.TestCase):
+    def test_native_services_only_count_outside_backend_and_shim(self):
+        text = b'#include <windows.h>\nHWND window; SetThreadPriority(thread, 0);\n// CreateProcessW()\nconst char* text = "MiniDumpWriteDump";\n'
+        blobs = {p: text for p in ("code/service.cpp", "Platform/win32/System.cpp", "GameOS/include/platform_windows.h", "GameOS/src/platform_winbase.cpp")}
+        self.assertEqual(r.win32_counts(blobs), {"code/service.cpp": 3})
+    def test_platform_frontend_is_not_exempt(self):
+        self.assertEqual(r.win32_counts({"Platform/Clock.hpp": b"QueryPerformanceCounter(&counter);"}), {"Platform/Clock.hpp": 1})

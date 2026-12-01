@@ -1,3 +1,5 @@
+#include "../Process.hpp"
+#include "../Thread.hpp"
 #include "steady_ticks.h"
 #include <algorithm>
 #include "mc2_czstring.h"
@@ -13,14 +15,14 @@
 //   * Dialog uses DialogBoxIndirectParamW with an in-memory template built on
 //     the stack — no resource file required.
 
-#include "gos_crashbundle.h"
+#include "Platform/Crash.hpp"
 #include "gos_crashpad.h"
 #include "render_backend_select.h"
-#include "../../mclib/sim_overlap.h"
+#include "mclib/sim_overlap.h"
 #include <atomic>
 #include "crash_content.h"
 #ifdef _WIN32
-#include "crash_content_writer.h"
+#include "Platform/win32/CrashContentWriter.hpp"
 #include "crash_session_sentinel.h"
 #endif
 #include "Gates/gate.h"
@@ -34,26 +36,6 @@
 // Shared mission identity is also used when the native crash writer is absent.
 char missionName[1024];
 
-#ifndef _WIN32
-// Linux: crashpad installs the fatal-signal handlers and its handler child writes the minidump into
-// <exe_dir>/crashes/crashpad/pending; there is no in-process bundle writer on this platform.
-extern "C" void crashbundle_init(void) { crashpad_start(); }
-void crashbundle_content_fd(int, std::string_view, std::string_view) {}
-void crashbundle_content_image(std::string_view, const void*, size_t) {}
-void crashbundle_mod(std::string_view, int) {}
-void crashbundle_save_point(std::string_view, std::string_view) {}
-extern "C" void crashbundle_device_lost(void) {}
-void crashbundle_note_vk(std::string_view, std::string_view) {}
-void crashbundle_fatal(std::string_view) {}
-void crashbundle_hang_dump(std::string_view) {}
-void crashbundle_session_open() {}
-void crashbundle_session_close() {}
-void crashbundle_guard_thread_stack() {}
-extern "C" void crashbundle_trigger_test_crash(void) {
-    volatile int* p = nullptr;
-    *p = 0xDEADC0DE;
-}
-#else
 
 #include <windows.h>
 #include <dbghelp.h>
@@ -522,7 +504,7 @@ static INT_PTR CALLBACK dlg_proc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM /*lP
             return TRUE;
         case IDC_OPEN_BTN:
             if (dialog_folder_path)
-                ShellExecuteW(nullptr, L"open", dialog_folder_path, nullptr, nullptr, SW_SHOWNORMAL);
+                mc2::platform::OpenFolder(dialog_folder_path);
             return TRUE;
         case IDCANCEL:
         case IDOK:
@@ -794,8 +776,7 @@ void crashbundle_session_close() { session_close(true); }
 void crashbundle_guard_thread_stack()
 {
     // A stack overflow runs the filter on what is left of the stack; without a reserve the filter faults and the process dies silently.
-    ULONG reserve = 64 * 1024;
-    SetThreadStackGuarantee(&reserve);
+    mc2::platform::GuardThreadStack();
 }
 
 static volatile LONG g_in_filter = 0;
@@ -1023,4 +1004,3 @@ extern "C" void crashbundle_trigger_test_crash(void)
     *p = 0xDEADC0DE; // null write → SEH
 }
 
-#endif // _WIN32
