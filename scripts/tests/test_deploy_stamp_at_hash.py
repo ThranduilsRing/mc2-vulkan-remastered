@@ -48,6 +48,23 @@ def test_deploy_rows_carry_the_stamp_taken_with_the_hash(tmp_path, monkeypatch):
     assert again[rel][3] == (target / rel).stat().st_mtime_ns
 
 
+def test_source_rebuilt_after_copy_keeps_manifest_for_copied_bytes(tmp_path, monkeypatch):
+    copy = dp.shutil.copyfile
+
+    def rebuild_after_copy(src, dst, *args, **kwargs):
+        result = copy(src, dst, *args, **kwargs)
+        Path(src).write_bytes(b"rebuilt artifact")
+        return result
+
+    monkeypatch.setattr(dp.shutil, "copyfile", rebuild_after_copy)
+    src, target, rel, hashes = _deployed(tmp_path, monkeypatch)
+    assert src.read_bytes() == b"rebuilt artifact"
+    assert (target / rel).read_bytes() == b"aaaa"
+    assert hashes[rel][0] == dp.sha256_file(target / rel)
+    dp.write_manifest(str(target), hashes, "a" * 40)
+    assert dp.staleness_report(str(target), full=True)["stale"] == []
+
+
 def test_file_changed_between_hash_and_manifest_write_is_not_blessed(tmp_path, monkeypatch):
     _src, target, rel, hashes = _deployed(tmp_path, monkeypatch)
     _same_size_rewrite(target / rel, b"bbbb", keep_mtime=False)  # a step after the hash rewrote it
