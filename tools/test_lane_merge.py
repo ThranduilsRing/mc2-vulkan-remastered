@@ -160,11 +160,16 @@ def write(repo, rel, content):
 def commit_all(repo, msg):
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", msg)
+    import lane_finish_check as finish
+    sha = git(repo, "rev-parse", "HEAD")
+    finish.write_json(finish.receipt_path(sha), dict(schema=finish.SCHEMA, tip=sha, verdict='PASS',
+                      rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')]))
 
 
 @pytest.fixture(autouse=True)
-def _no_receipts_by_default(monkeypatch):
-    monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # the receipt tests below unset it
+def _no_receipts_by_default(monkeypatch, tmp_path):
+    import lane_finish_check as finish
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'finish-receipts')
     # these tests grade THIS tree's lane_merge.py: without it, a copy outside mc2-main (a precheck clone) hands off to the trusted mc2-main copy
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
 
@@ -1169,22 +1174,25 @@ def test_rebuild_if_head_moved_fails_loudly(env):
     assert not ok and "still differs" in msg
 
 
-def test_batch_proceeds_without_precheck_receipt(env, tmp_path, monkeypatch, capsys):
+def test_batch_refuses_without_finish_receipt(env, tmp_path, monkeypatch, capsys):
     repo, tools = env
-    monkeypatch.delenv("MC2_NO_RECEIPT_CHECK")
+    import lane_finish_check as finish
     _branch(repo, "lane_a", "a.txt", "from a\n", "lane a")
     head = git(repo, "rev-parse", "HEAD")
     lm = _load_module()
     monkeypatch.setattr(lm, "PRECHECK_RECEIPTS", str(tmp_path / "receipts"))
     sha = git(repo, "rev-parse", "lane_a")
-    assert lm.main(["--batch", "lane_a", "--root", str(repo), "--tools-dir", str(tools)]) == 0
+    path = finish.receipt_path(sha)
+    doc = json.loads(path.read_text())
+    path.unlink()
+    assert lm.main(["--batch", "lane_a", "--root", str(repo), "--tools-dir", str(tools)]) == 5
     out = capsys.readouterr()
-    assert "precheck receipts: 0/1" in out.out and git(repo, "rev-parse", "HEAD") != head
-    lm.write_receipt(str(repo), "lane_a", False, "PASS")
+    assert "lane_finish_check" in out.err and git(repo, "rev-parse", "HEAD") == head
+    finish.write_json(path, doc)
     assert lm.missing_receipts(str(repo), ["lane_a"]) == []
-    lm.write_receipt(str(repo), "lane_a", False, "FAIL")
+    finish.write_json(path, {**doc, 'verdict': 'FAIL'})
     assert lm.missing_receipts(str(repo), ["lane_a"]) == [sha]       # only a PASS receipt counts
-    (tmp_path / "receipts" / (sha + ".json")).write_text("{")
+    path.write_text("{")
     assert lm.missing_receipts(str(repo), ["lane_a"]) == [sha]       # corrupt receipt counts as missing
 
 

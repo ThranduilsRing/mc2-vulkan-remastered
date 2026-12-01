@@ -40,6 +40,7 @@ def test_warm_base_holds_the_lock_while_switching(tmp_path, monkeypatch):
     monkeypatch.setattr(ninja_build.subprocess, "Popen", lambda *a, **k: type("P", (), {"pid": 1})())
     (tmp_path / "t").mkdir()
     (tmp_path / "t" / "build.ninja").write_text("")
+    (tmp_path / "t" / "CMakeCache.txt").touch()
     ninja_build.warm(str(tmp_path), ["--base", "somebranch"], "t")
     assert seen == [False]
     after = ninja_build.TreeLock(str(tmp_path), "t")

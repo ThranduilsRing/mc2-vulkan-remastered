@@ -55,6 +55,11 @@ def drop_oversize_pdb(root, tree, limit=PDB_MAX_BYTES):
     return False
 
 
+def ensure_tree(root, tree):
+    if not all(os.path.isfile(f"{root}/{tree}/{name}") for name in ("build.ninja", "CMakeCache.txt")):
+        configure(root, tree)
+
+
 def warm(root, argv, tree):
     """Start `ninja_build.py <argv> --warm-run` detached (log in the tree) and return."""
     base = None
@@ -89,8 +94,7 @@ def _warm_locked(root, argv, tree, base):
                                   **console_child.child_kwargs(redirected=True))
         if switched.returncode:
             sys.exit("warm: git switch --detach failed: " + switched.stderr.strip())
-    if not os.path.exists(f"{root}/{tree}/build.ninja"):
-        configure(root, tree)
+    ensure_tree(root, tree)
     log = f"{root}/{tree}/warm.log"
     env = dict(os.environ, _MSPDBSRV_ENDPOINT_=f"warm-{os.getpid()}")
     flags = 0x00000008 | 0x00000200 | 0x00004000          # DETACHED_PROCESS | NEW_PROCESS_GROUP | BELOW_NORMAL_PRIORITY_CLASS
@@ -294,8 +298,6 @@ def main():
         argv.insert(0, "-j" + os.environ.get("MC2_BUILD_JOBS", "2"))
     # MC2_NINJA_TREE names another tree under the repo root (merge verification deliberately uses build64-ninja/ so deploy reuses the verified
     # build); it is configured on first use.
-    if tree != DEFAULT_TREE and not os.path.exists(f"{root}/{tree}/build.ninja"):
-        configure(root, tree)
     dry_run = "-n" in argv
     # Register foreground demand before waiting on a tree held by a warm build.
     tokens = None
@@ -307,6 +309,7 @@ def main():
         if not lock.acquire(float(os.environ.get("MC2_BUILD_LOCK_WAIT", "3600"))):
             sys.exit(f"[ninja_build] {tree} is being built by another process ({lock.holder()}); not starting a second build in the same tree")
     if not dry_run:
+        ensure_tree(root, tree)
         warning = build_warning(root, tree)
         if warning:
             print(warning, flush=True)
