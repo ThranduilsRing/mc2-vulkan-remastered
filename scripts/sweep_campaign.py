@@ -111,7 +111,7 @@ def play_campaign(exe, campaign, out_root):
     env.update(MC2_ACTIVE_MOD=cfg["active_mod"], MC2_MOD_DEPS=cfg["mc2_mod_deps_string"],
                MC2_BOOT_TO_BAY=cfg["fit"], MC2_MENU_CANARY_SKIP_INTRO="1", MC2_LOG="1",
                MC2_PLAY_MISSION="1", MC2_PLAY_MISSION_INVULNERABLE="1",
-               MC2_PLAY_MISSION_SKIP_CINEMATICS="1", MC2_PLAY_MISSION_SECONDS="1800",
+               MC2_PLAY_MISSION_SKIP_CINEMATICS="1", MC2_PLAY_MISSION_SECONDS=env.get("MC2_PLAY_MISSION_SECONDS", "1800"),
                MC2_SOAK_AUTOWIN="1", MC2_SOAK_WIN_AFTER_SEC="1000000000",
                MC2_SOAK_AUTO_PURCHASE="1", MC2_BRIDGE_MOVER_STATE="1",
                MC2_DEBUG_STATE_DUMP="1", MC2_DEV_SHELL="1", MC2_UI_COMMAND_FILE=str(commands),
