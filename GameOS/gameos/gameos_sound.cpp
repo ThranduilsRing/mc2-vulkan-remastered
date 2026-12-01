@@ -161,12 +161,17 @@ bool SoundEngine::init(int frequency, bool b_fmt_16_bit, bool b_fmt_signed, bool
         STOP(("Failed to initialize SoundEngine: MSDL_InitSubSystem: %s\n", SDL_GetError()));
     }
 
-    if (!MIX_Init()) return false;
-    const SDL_AudioSpec requested{SDL_AUDIO_F32, b_stereo ? 2 : 1, frequency};
+    if (!MIX_Init()) { SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
+    SDL_AudioSpec requested{SDL_AUDIO_F32, b_stereo ? 2 : 1, (std::min)(frequency, 48000)};
     mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &requested);
+    if (!mixer) {
+        requested.format = SDL_AUDIO_S16;
+        mixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &requested);
+    }
     if (!mixer) { MIX_Quit(); SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
     SDL_AudioSpec actual{};
-    if (!MIX_GetMixerFormat(mixer, &actual)) { MIX_DestroyMixer(mixer); mixer = nullptr; MIX_Quit(); return false; }
+    if (!MIX_GetMixerFormat(mixer, &actual)) { MIX_DestroyMixer(mixer); mixer = nullptr; MIX_Quit(); SDL_QuitSubSystem(SDL_INIT_AUDIO); return false; }
+    mc2::fmt::print_out("Opened audio: {} Hz, {} channels, format {}\n", actual.freq, actual.channels, SDL_GetAudioFormatName(actual.format));
     frequency_ = actual.freq;
     format_ = SDL_AUDIO_F32; // track callbacks and worker PCM are float32
     channels_ = actual.channels;
@@ -567,7 +572,7 @@ gosAudio_PlayMode __stdcall gosAudio_GetChannelPlayMode( int Channel )
         gosAudio_SetChannelPlayMode(Channel, requested);
         if (g_sound_engine->waiting[Channel]) return requested;
     }
-    int playing = MIX_TrackPlaying(g_sound_engine->tracks[Channel]);
+    int playing = MIX_TrackPlaying(g_sound_engine->tracks[Channel]) || MIX_TrackPaused(g_sound_engine->tracks[Channel]);
     const auto& stream = g_sound_engine->channelStreams[Channel];
     if (stream && stream->ended()) return gosAudio_Stop;
     return playing ? ci->ePlayMode : gosAudio_Stop;

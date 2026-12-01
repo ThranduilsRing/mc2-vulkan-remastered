@@ -44,8 +44,8 @@ struct HangClock {
     }
 };
 
-// The load stamp HangClock reads: an open HangLoadScope (a quick load) holds the dump off, but for at most kCapMs per scope, so a load
-// that hangs or never closes still dumps. Otherwise the last load checkpoint. `scope` names the newest scope opened (0 = none open), so
+// The load stamp HangClock reads: an open HangLoadScope holds the dump off for kCapMs since its last checkpoint, so a load
+// that stops progressing still dumps. Otherwise the last load checkpoint. `scope` names the newest scope opened (0 = none open), so
 // a scope that opens right after another closed, between two samples, gets its own cap.
 struct LoadHold {
     static constexpr std::uint64_t kCapMs = 60000;
@@ -54,6 +54,7 @@ struct LoadHold {
     std::uint64_t stamp(std::uint64_t now, std::uint32_t scope, std::uint64_t lastPumpMs) {
         if (scope == 0) { open = 0; return lastPumpMs; }
         if (open != scope) { open = scope; openSinceMs = now; }
+        if (lastPumpMs > openSinceMs) openSinceMs = lastPumpMs;
         return now - openSinceMs < kCapMs ? now : openSinceMs;
     }
 };

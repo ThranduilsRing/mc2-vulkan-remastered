@@ -313,6 +313,7 @@ void note_real_pump() {
 }
 static std::atomic<const char*> s_mainPhase{"start"};
 struct PhaseMark {
+    std::atomic<uint64_t> sequence{0};
     std::atomic<const char*> phase{nullptr};
     std::atomic<uint64_t> ms{0};
     std::atomic<uint32_t> frame{0};
@@ -325,9 +326,11 @@ void main_phase(std::string_view literal) {   // literals only: NUL-terminated, 
     s_mainPhase.store(literal.data(), std::memory_order_relaxed);
     const auto serial = s_phaseSerial.load(std::memory_order_relaxed);
     auto& mark = s_phaseHistory[serial % 64];
-    mark.phase.store(literal.data(), std::memory_order_relaxed);
-    mark.ms.store(SDL_GetTicks(), std::memory_order_relaxed);
-    mark.frame.store(g_mc2FrameCounter.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    mark.sequence.store(serial * 2 + 1);
+    mark.phase.store(literal.data());
+    mark.ms.store(SDL_GetTicks());
+    mark.frame.store(g_mc2FrameCounter.load(std::memory_order_relaxed));
+    mark.sequence.store(serial * 2 + 2);
     s_phaseSerial.store(serial + 1, std::memory_order_release);
     s_phaseClock.enter(literal, phase_now_ms());
 }
@@ -338,10 +341,13 @@ void write_main_phase_history(void* fileHandle)
     const auto end = s_phaseSerial.load(std::memory_order_acquire);
     for (auto serial = end > 64 ? end - 64 : 0; serial < end; ++serial) {
         auto& mark = s_phaseHistory[serial % 64];
+        const auto sequence = mark.sequence.load();
+        if (sequence != serial * 2 + 2) continue;
         char line[192];
         const int n = mc2::fmt::to_buf(line, "[FRAME_PHASE v1] seq={} ms={} frame={} phase={}\n", serial,
-            mark.ms.load(std::memory_order_relaxed), mark.frame.load(std::memory_order_relaxed),
-            mc2::fmt::safe(mark.phase.load(std::memory_order_relaxed)));
+            mark.ms.load(), mark.frame.load(),
+            mc2::fmt::safe(mark.phase.load()));
+        if (sequence != mark.sequence.load()) continue;
         DWORD wrote = 0;
         if (n > 0) WriteFile(static_cast<HANDLE>(fileHandle), line, static_cast<DWORD>(n), &wrote, nullptr);
     }
@@ -416,9 +422,9 @@ static void start_main_stall_watchdog()
             const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
             const Uint64 loadMs = loadHold.stamp(SDL_GetTicks(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
             if (hang.step(SDL_GetTicks(), frame, loadMs))
-                crashbundle_hang_dump(loading ? "mission load exceeded 60 s loading budget" : "frame counter stalled > 12 s outside loading");
+                crashbundle_hang_dump(loading ? "mission load made no progress for 60 s" : "frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
-            const auto edge = watch.step(last ? SDL_GetTicks() - last : 0);
+            const auto edge = watch.step(last ? SDL_GetTicks() - last : 0, loading ? 2001 : 4000);
             if (edge == mc2::loadpump::StallEdge::None) continue;
             char data[160];
             mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{},\"phase\":\"{}\"}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end",
@@ -731,7 +737,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             // it covers the display by definition. Refuse it here so
             // MC2_WINDOW_OFFSCREEN is self-sufficient and does not depend on
             // the caller also remembering MC2_WINDOWED.
-            winFlags &= ~static_cast<Uint32>((SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN));
+            winFlags &= ~static_cast<SDL_WindowFlags>(SDL_WINDOW_FULLSCREEN);
         }
         window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, winFlags | SDL_WINDOW_HIDDEN)
         ; if (window) SDL_SetWindowPosition(window, winX, winY);
@@ -923,22 +929,6 @@ bool is_mode_supported(int width, int height, int bpp) {
 // get_window_display_index / get_num_display_modes / get_display_mode_by_index moved to Platform/WindowInput.cpp (R1-window).
 
 //==============================================================================
-bool get_desktop_display_mode(int display_index, int* width, int* height, int* bpp)
-{
-    assert(width && height && bpp);
-
-    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display_index ? static_cast<SDL_DisplayID>(display_index) : SDL_GetPrimaryDisplay());
-    if (!mode) {
-        MC2_LOG(Render, Error, "SDL_GetDesktopDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
-
-    *width = mode->w;
-    *height = mode->h;
-    *bpp = SDL_BITSPERPIXEL(mode->format);
-    return true;
-}
-
 //==============================================================================
 void get_window_size(RenderWindowHandle rw_handle, int* width, int* height)
 {

@@ -221,6 +221,8 @@ static LRESULT CALLBACK EditorGLChildWndProc(HWND hwnd, UINT msg, WPARAM wParam,
 // render surface; do not move Editor UI/input authority into the renderer.
 namespace graphics {
 
+void write_main_phase_history(void*) {} // Editor has no game main-loop phase ring.
+
 void set_editor_parent_window(void* hwnd)
 {
 #ifdef PLATFORM_WINDOWS

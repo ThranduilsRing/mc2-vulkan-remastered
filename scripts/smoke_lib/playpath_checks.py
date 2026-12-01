@@ -181,6 +181,11 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gat
     problems = []
     nightly = os.environ.get("MC2_GATE_NIGHTLY") == "1"
     for e in mine:
+        if e.get("tag") == "SLOW_LOAD":
+            data = e.get("data") or {}
+            gap = max(data.get("gap_ms", 0), data.get("real_pump_gap_ms", 0), data.get("watchdog_late_ms", 0))
+            if gap > 2000:
+                problems.append(f"SLOW_LOAD {gap} ms > 2000 ms pid={e.get('pid')} frame={e.get('frame')}")
         if e.get("tag") == "MAIN_STALL" and (e.get("data") or {}).get("event") == "begin":
             message = f"MAIN_STALL begin gap_ms={(e.get('data') or {}).get('gap_ms')} pid={e.get('pid')} frame={e.get('frame')}"
             if not nightly and e.get("frame") == 0:
