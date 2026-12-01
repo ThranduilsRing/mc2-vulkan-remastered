@@ -115,7 +115,7 @@ target_include_directories(mc2_tglloader PUBLIC
 )
 
 # mc2_gate: the mclib TUs compiled here read their gates through the typed registry.
-target_link_libraries(mc2_tglloader PRIVATE ZLIB::ZLIB mc2_gate basisu_transcoder mc2_zstd_compress)
+target_link_libraries(mc2_tglloader PRIVATE ZLIB::ZLIB mc2_gate basisu_transcoder mc2_zstd_compress mc2_platform_system)
 
 # ---------------------------------------------------------------------------
 # End mc2_tglloader

@@ -32,6 +32,7 @@ include_directories(${COMMON_INCLUDE_DIRS} "../../mclib")
 include_directories(${THIRDPARTY_INCLUDE_DIRS})
 
 add_library(gosfx ${SOURCES})
+target_link_libraries(gosfx PRIVATE mc2_platform_system)
 
 # cat gosFX.vcproj | grep ".cpp" | perl -pe 's/.+\"(\w+\.cpp)\".+/\1/g' >> CMakeLists.txt
 
