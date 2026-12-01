@@ -52,13 +52,14 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "backends/imgui_impl_vulkan.h"
-#include "backends/imgui_impl_sdl2.h"
+#include "backends/imgui_impl_sdl3.h"
 
 #include "UiEditorFitLoader.h"
 #include "UiEditorImageCache.h"
 #include "UiEditorVersion.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1434,14 +1435,14 @@ namespace
 		candidates.push_back(std::string("../../") + requestedPath);
 		candidates.push_back(std::string("../../../") + requestedPath);
 
-		char* basePath = SDL_GetBasePath();
+		const char* basePath = SDL_GetBasePath();
 		if (basePath != nullptr)
 		{
 			const std::string base(basePath);
 			candidates.push_back(base + requestedPath);
 			candidates.push_back(base + "../" + requestedPath);
 			candidates.push_back(base + "../../" + requestedPath);
-			SDL_free(basePath);
+			
 		}
 
 		for (std::size_t i = 0; i < candidates.size(); ++i)
@@ -2764,7 +2765,7 @@ namespace
 		AddReadablePathCandidate(candidates, std::string("../../") + normalized);
 		AddReadablePathCandidate(candidates, std::string("../../../") + normalized);
 
-		char* basePath = SDL_GetBasePath();
+		const char* basePath = SDL_GetBasePath();
 		if (basePath != nullptr)
 		{
 			const std::string base = NormalizeAssetPath(basePath);
@@ -2772,7 +2773,7 @@ namespace
 			AddReadablePathCandidate(candidates, base + "../" + normalized);
 			AddReadablePathCandidate(candidates, base + "../../" + normalized);
 			AddReadablePathCandidate(candidates, base + "../../../" + normalized);
-			SDL_free(basePath);
+			
 		}
 
 		return candidates;
@@ -3068,7 +3069,7 @@ namespace
 		candidates.push_back("../../data/defs/ui");
 		candidates.push_back("../../../data/defs/ui");
 
-		char* basePath = SDL_GetBasePath();
+		const char* basePath = SDL_GetBasePath();
 		if (basePath != nullptr)
 		{
 			const std::string base(basePath);
@@ -3076,7 +3077,7 @@ namespace
 			candidates.push_back(base + "../data/defs/ui");
 			candidates.push_back(base + "../../data/defs/ui");
 			candidates.push_back(base + "../../../data/defs/ui");
-			SDL_free(basePath);
+			
 		}
 
 		for (const std::string& candidate : candidates)
@@ -7276,20 +7277,14 @@ void ClampPanelWidth(float& width, float minWidth, float maxWidth)
 
 int main(int, char**)
 {
-	if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0)
+	if (!SDL_Init(SDL_INIT_VIDEO))
 	{
 		std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
 		return 1;
 	}
 
 
-	SDL_Window* window = SDL_CreateWindow(
-		UiEditorVersion_GetWindowTitle(),
-		SDL_WINDOWPOS_CENTERED,
-		SDL_WINDOWPOS_CENTERED,
-		1280,
-		720,
-		SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI | (toolvk::captureRequested() ? SDL_WINDOW_HIDDEN : 0));
+	SDL_Window* window = SDL_CreateWindow(UiEditorVersion_GetWindowTitle(), 1280, 720, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (toolvk::captureRequested() ? SDL_WINDOW_HIDDEN : 0));
 
 	if (!window)
 	{
@@ -7311,14 +7306,14 @@ int main(int, char**)
 
 
     toolvk::Shell native;
-    const bool platformReady = ImGui_ImplSDL2_InitForVulkan(window);
+    const bool platformReady = ImGui_ImplSDL3_InitForVulkan(window);
     if (!platformReady || !toolvk::init(native, window, "MC2 UI Editor")) {
         toolvk::shutdown(native);
-        if (platformReady) ImGui_ImplSDL2_Shutdown();
+        if (platformReady) ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext(); SDL_DestroyWindow(window); SDL_Quit(); return 1;
     }
     if (!toolvk::gpuInit(&native) || !UiEditorImageCache_Initialize()) {
-        toolvk::gpuShutdown(); toolvk::shutdown(native); ImGui_ImplSDL2_Shutdown();
+        toolvk::gpuShutdown(); toolvk::shutdown(native); ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext(); SDL_DestroyWindow(window); SDL_Quit(); return 1;
     }
     native.clear[0] = 0.06f; native.clear[1] = 0.065f; native.clear[2] = 0.075f; native.clear[3] = 1.0f;
@@ -7331,19 +7326,19 @@ int main(int, char**)
 		SDL_Event event;
 		while (SDL_PollEvent(&event))
 		{
-			ImGui_ImplSDL2_ProcessEvent(&event);
+			ImGui_ImplSDL3_ProcessEvent(&event);
 
-			if (event.type == SDL_QUIT)
+			if (event.type == SDL_EVENT_QUIT)
 				running = false;
 
-			if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE)
+			if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
 				running = false;
 		}
 
         if (!toolvk::begin(native)) { SDL_Delay(10); continue; }
         UiEditorImageCache_BeginFrame();
         ImGui_ImplVulkan_NewFrame();
-		ImGui_ImplSDL2_NewFrame();
+		ImGui_ImplSDL3_NewFrame();
 		ImGui::NewFrame();
 
 		DrawMainUi();
@@ -7365,7 +7360,7 @@ int main(int, char**)
 
     toolvk::gpuShutdown();
     toolvk::shutdown(native);
-	ImGui_ImplSDL2_Shutdown();
+	ImGui_ImplSDL3_Shutdown();
 	ImGui::DestroyContext();
 
 	SDL_DestroyWindow(window);

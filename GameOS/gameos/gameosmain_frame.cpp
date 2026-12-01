@@ -623,7 +623,7 @@ void frameSwapWindow(graphics::RenderWindowHandle win) {
                 static int s_hb_frame = 0;
                 static uint64_t s_hb_last_ms = 0;
                 s_hb_frame++;
-                uint64_t now_ms = static_cast<uint64_t>((SDL_GetTicks64()));
+                uint64_t now_ms = static_cast<uint64_t>((SDL_GetTicks()));
                 if (s_hb_last_ms == 0) s_hb_last_ms = now_ms;
                 if (now_ms - s_hb_last_ms >= 1000) {
                     char _cbbuf[192];

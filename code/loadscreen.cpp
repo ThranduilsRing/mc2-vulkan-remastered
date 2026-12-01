@@ -462,7 +462,7 @@ void LoadScreenWrapper::begin()
 	// Present the loading UI before preferences, ABL teardown and mission setup can block.
 	graphics::begin_loading_events();
 	graphics::redraw_loading_screen();
-	mc2::fmt::print_out("[LAUNCH_UI] loading_presented_ms={}\n", SDL_GetTicks64());
+	mc2::fmt::print_out("[LAUNCH_UI] loading_presented_ms={}\n", SDL_GetTicks());
 }
 
 void LoadScreenWrapper::update()
@@ -652,9 +652,9 @@ void LoadScreen::update()
 			}
 
 			status = READYTOLOAD;
-			const auto prefsStart = SDL_GetTicks64();
+			const auto prefsStart = SDL_GetTicks();
 			prefs.applyPrefs( true );
-			mc2::fmt::print_out("[LAUNCH_UI] preferences_ms={} ready_ms={}\n", SDL_GetTicks64() - prefsStart, SDL_GetTicks64());
+			mc2::fmt::print_out("[LAUNCH_UI] preferences_ms={} ready_ms={}\n", SDL_GetTicks() - prefsStart, SDL_GetTicks());
 
 			turnOffAsyncMouse = mc2UseAsyncMouse;
 			if ( !mc2UseAsyncMouse )
@@ -721,7 +721,7 @@ void LoadScreen::render( int x, int y )
 	// Keep the stock localized label and colour; only the trailing dots vary with wall time.
 	std::string label = text.text;
 	while (!label.empty() && (label.back() == '.' || label.back() == ' ')) label.pop_back();
-	label += " " + std::string(graphics::loading_dots(SDL_GetTicks64()), '.');
+	label += " " + std::string(graphics::loading_dots(SDL_GetTicks()), '.');
 	const int boxWidth = std::max(static_cast<int>(text.width()), static_cast<int>(text.font.width("Terrain textures")));
 	const int boxX = std::clamp(static_cast<int>(text.x() + (text.width() - boxWidth) / 2), 0,
 	                          std::max(0, Environment.screenWidth - boxWidth));
@@ -739,7 +739,7 @@ void LoadScreen::render( int x, int y )
 		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
 			static Uint64 lastShot = 0;
 			static unsigned shot = 0;
-			const auto now = SDL_GetTicks64();
+			const auto now = SDL_GetTicks();
 			if (shot < 5 && now - lastShot >= 350) {
 				const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
 				if (gos::screenshot::request(path.c_str())) lastShot = now;

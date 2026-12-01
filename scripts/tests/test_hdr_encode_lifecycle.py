@@ -65,7 +65,7 @@ def test_windows_hdr_query_is_shared_cached_and_refreshed_at_toggle():
     assert "s.windowsHdr, surfaceOffersHdr" in build
     frame = body(source, "bool EnginePresentVk::presentFrameBody(")
     assert "displayChanged.exchange(false, std::memory_order_relaxed)" in frame
-    assert "SDL_GetTicks64() - s.hdrQueryTicks >= 500" in frame
+    assert "SDL_GetTicks() - s.hdrQueryTicks >= 500" in frame
     assert "if (changed && previous == VK_SUCCESS) previous = VK_SUBOPTIMAL_KHR" in frame
     assert frame.index("queryDisplayHdr(s, true)") < frame.index("decideHdr(")
     assert frame.count("queryDisplayHdr(") == 1
@@ -76,8 +76,8 @@ def test_windows_hdr_query_is_shared_cached_and_refreshed_at_toggle():
 def test_display_notifications_reach_worker_before_focus_filter():
     source = (SOURCE.parent / "gameosmain.cpp").read_text(encoding="utf-8")
     pump = body(source, "void process_events(")
-    for trigger in ("SDL_DISPLAYEVENT", "SDL_WINDOWEVENT_MOVED", "SDL_WINDOWEVENT_DISPLAY_CHANGED"):
+    for trigger in ("SDL_EVENT_DISPLAY_FIRST", "SDL_EVENT_WINDOW_MOVED", "SDL_EVENT_WINDOW_DISPLAY_CHANGED"):
         assert trigger in pump
     assert "SDL_SetWindowsMessageHook(displayMessageHook, nullptr)" in pump
-    assert "if (message == WM_DISPLAYCHANGE) mc2vk::notifyDisplayChanged()" in source
+    assert "if (message->message == WM_DISPLAYCHANGE) mc2vk::notifyDisplayChanged()" in source
     assert pump.index("mc2vk::notifyDisplayChanged()") < pump.index("if (g_focus_lost")

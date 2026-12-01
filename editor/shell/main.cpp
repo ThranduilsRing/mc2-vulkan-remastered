@@ -9,11 +9,12 @@
 #include "Gates/gate.h"
 #include "build_fingerprint.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #include "../../tools/common/tool_vk_shell.h"
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
-#include <imgui_impl_sdl2.h>
+#include <imgui_impl_sdl3.h>
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <fstream>
@@ -66,7 +67,7 @@ public:
     explicit Shell(Options options) : options_(std::move(options)), logFile_(options_.log, std::ios::trunc) {}
     ~Shell() {
         toolvk::shutdown(native_);
-        if (platformReady_) ImGui_ImplSDL2_Shutdown();
+        if (platformReady_) ImGui_ImplSDL3_Shutdown();
         if (imgui_) ImGui::DestroyContext(imgui_);
         if (window_) SDL_DestroyWindow(window_);
         if (sdlReady_) SDL_Quit();
@@ -118,22 +119,21 @@ public:
         }
 #endif
         SDL_SetMainReady();
-        SDL_SetHint(SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN, "1");
+        SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
         // Harness runs never occupy the desktop or request pointer capture.
         const bool hidden = mc2::gate::get<"MC2_WINDOW_OFFSCREEN">() || toolvk::captureRequested()
 #ifdef MC2_EDITOR_SMOKE_HOST
             || options_.smoke || !options_.panelSmoke.empty() || !options_.fileSmoke.empty()
 #endif
             ;
-        if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) return error("sdl_init_failed");
+        if (!SDL_Init(SDL_INIT_VIDEO)) return error("sdl_init_failed");
         sdlReady_ = true;
-        window_ = SDL_CreateWindow("Mission document", hidden ? -16000 : SDL_WINDOWPOS_CENTERED,
-            hidden ? -16000 : SDL_WINDOWPOS_CENTERED, 1440, 960, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0));
+        window_ = SDL_CreateWindow("Mission document", 1440, 960, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | (hidden ? SDL_WINDOW_HIDDEN : 0));
         if (!window_) return error("sdl_window_failed");
         imgui_ = ImGui::CreateContext();
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
-        platformReady_ = ImGui_ImplSDL2_InitForVulkan(window_);
+        platformReady_ = ImGui_ImplSDL3_InitForVulkan(window_);
         rendererReady_ = platformReady_ && toolvk::init(native_, window_, "Mission Editor Shell");
         native_.clear[0] = 0.06f; native_.clear[1] = 0.07f; native_.clear[2] = 0.09f; native_.clear[3] = 1.0f;
         if (!platformReady_ || !rendererReady_) return error("imgui_backend_failed");
@@ -141,7 +141,7 @@ public:
         if (!options_.fileSmoke.empty()) {
             fileProof_ = std::make_unique<editor::shell::FileProof>(*document_, *history_, *panels_, *files_,
                 options_.output, options_.fileSmoke, logger(), [this] {
-                    SDL_Event close{}; close.type = SDL_WINDOWEVENT; close.window.event = SDL_WINDOWEVENT_CLOSE;
+                    SDL_Event close{}; close.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
                     close.window.windowID = SDL_GetWindowID(window_); SDL_PushEvent(&close);
                 });
         }
@@ -154,14 +154,13 @@ public:
             SDL_Event event;
             while (SDL_PollEvent(&event)) {
                 // ImGui's SDL backend can capture the mouse; off-screen pumps do not enable input.
-                if (!hidden) ImGui_ImplSDL2_ProcessEvent(&event);
-                if (event.type == SDL_QUIT || (event.type == SDL_WINDOWEVENT &&
-                    event.window.event == SDL_WINDOWEVENT_CLOSE && event.window.windowID == SDL_GetWindowID(window_)))
+                if (!hidden) ImGui_ImplSDL3_ProcessEvent(&event);
+                if (event.type == SDL_EVENT_QUIT || (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED && event.window.windowID == SDL_GetWindowID(window_)))
                     files_->request(editor::shell::FileWorkflow::Action::Close);
             }
             if (!toolvk::begin(native_)) { SDL_Delay(10); continue; }
             ImGui_ImplVulkan_NewFrame();
-            if (!hidden) ImGui_ImplSDL2_NewFrame();
+            if (!hidden) ImGui_ImplSDL3_NewFrame();
             else { ImGui::GetIO().DisplaySize = ImVec2(1440, 960); ImGui::GetIO().DeltaTime = 1.0f / 60.0f; }
             ImGui::NewFrame();
             running = editor::shell::drawWhileOpen(*files_, [this] { showDocument(); }, [this] { panels_->draw(); });

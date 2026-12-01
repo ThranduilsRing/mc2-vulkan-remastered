@@ -10,7 +10,7 @@
 #include "GraphicsOptionsWindow.h"
 #include "imgui.h"
 #include "imgui_internal.h"   // DockBuilder* + ImGuiDockNode (docking branch)
-#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdl3.h"
 
 #include <algorithm>
 #include <array>
@@ -43,7 +43,7 @@
 #endif
 #include <windows.h>
 #ifdef PLATFORM_WINDOWS
-#include <SDL2/SDL_syswm.h>
+#include <SDL3/SDL_properties.h>
 #endif
 #else
 #include <unistd.h>

@@ -2,8 +2,8 @@
 #include "gos_profiler.h"
 #include "../../3rdparty/dr_wav.h"
 #include "audio_resample.h"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_mixer.h>
+#include <SDL3/SDL.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <climits>
 #include <cstdlib>
 #include <cstring>
@@ -16,7 +16,7 @@
 #include <string>
 #include <thread>
 
-using WavChunk = std::unique_ptr<Mix_Chunk, decltype(&Mix_FreeChunk)>;
+using WavChunk = std::unique_ptr<MIX_Audio, decltype(&MIX_DestroyAudio)>;
 
 // packaged_task futures never wait on destruction. Dropping a resource cancels
 // its delivery; the task owns the path and frees any abandoned PCM itself.
@@ -62,7 +62,7 @@ public:
             size_t size = 0;
             std::unique_ptr<void, decltype(&SDL_free)> bytes(nullptr, SDL_free);
             { ZoneScopedN("Audio.Stream.LoadFile.Read"); bytes.reset(SDL_LoadFile(path.c_str(), &size)); }
-            WavChunk chunk(nullptr, Mix_FreeChunk);
+            WavChunk chunk(nullptr, MIX_DestroyAudio);
             if (!bytes || size > static_cast<size_t>(INT_MAX)) return chunk;
             ZoneNamedN(decodeZone, "Audio.Stream.LoadFile.Decode", true);
             drwav wav;
@@ -101,7 +101,7 @@ private:
     // Resamples at the smaller channel count (mono clips filter one channel, not two), then
     // maps channels; both steps are linear per frame, so the order leaves the samples unchanged.
     static WavChunk convert(std::vector<float> source, size_t frames, int srcChannels, int srcRate, int rate, int channels, bool floatOut) {
-        WavChunk chunk(nullptr, Mix_FreeChunk);
+        WavChunk chunk(nullptr, MIX_DestroyAudio);
         std::vector<float> out;
         if (srcChannels > channels) {
             std::vector<float> mapped;
@@ -117,9 +117,9 @@ private:
         auto* pcm = static_cast<Uint8*>(SDL_malloc(byteCount ? byteCount : 1));
         if (!pcm) return chunk;
         mc2audio::writeSamples(out, floatOut, pcm);
-        chunk.reset(Mix_QuickLoad_RAW(pcm, static_cast<Uint32>(byteCount)));
-        if (!chunk) { SDL_free(pcm); return chunk; }
-        chunk->allocated = 1; // Mix_FreeChunk releases the PCM
+        const SDL_AudioSpec spec{floatOut ? SDL_AUDIO_F32 : SDL_AUDIO_S16, channels, rate};
+        chunk.reset(MIX_LoadRawAudioNoCopy(nullptr, pcm, byteCount, &spec, true));
+        if (!chunk) SDL_free(pcm);
         return chunk;
     }
     WavDelivery submit(std::packaged_task<WavChunk()> task) {

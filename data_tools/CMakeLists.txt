@@ -40,8 +40,8 @@ set(DATA_TOOLS_ENGINE_LIBS
     gameos
     windows
     ZLIB::ZLIB
-    ${SDL2_LIBRARIES}
-    SDL2_mixer::SDL2_mixer
+    ${SDL3_LIBRARIES}
+    SDL3_mixer::SDL3_mixer
     ${ADDITIONAL_LIBS}
 )
 

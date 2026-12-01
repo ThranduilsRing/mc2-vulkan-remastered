@@ -23,7 +23,7 @@
 #include "TextureMetadata.h"
 #include "TexturePreview2D.h"
 #include "Ktx2Decoder.h"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "tool_vk_gpu.h"
 #include <cmath>
 #include <cstdio>

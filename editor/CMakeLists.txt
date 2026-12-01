@@ -20,7 +20,7 @@ add_library(editor_document STATIC
 )
 target_compile_features(editor_document PUBLIC cxx_std_23)
 target_include_directories(editor_document PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/document")
-target_include_directories(editor_document PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/include")
+target_include_directories(editor_document BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/include")
 target_include_directories(editor_document PRIVATE "${CMAKE_SOURCE_DIR}/mclib")
 target_link_libraries(editor_document PRIVATE ZLIB::ZLIB mc2_gate)
 
@@ -35,12 +35,12 @@ function(add_editor_shell target)
     target_compile_features(${target} PRIVATE cxx_std_23)
     target_compile_definitions(${target} PRIVATE SDL_MAIN_HANDLED)
     target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated")
-    target_link_libraries(${target} PRIVATE editor_document mc2_gate imgui SDL2::SDL2 mc2_tool_vk)
+    target_link_libraries(${target} PRIVATE editor_document mc2_gate imgui SDL3::SDL3 mc2_tool_vk)
     if(MSVC)
         target_link_options(${target} PRIVATE /ENTRY:mainCRTStartup)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL2::SDL2>" "$<TARGET_FILE_DIR:${target}>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL3::SDL3>" "$<TARGET_FILE_DIR:${target}>"
         VERBATIM)
 endfunction()
 
@@ -78,14 +78,14 @@ add_executable(editor_resource_tests EXCLUDE_FROM_ALL tests/test_resource_catalo
 target_compile_features(editor_resource_tests PRIVATE cxx_std_23)
 target_include_directories(editor_resource_tests PRIVATE
     "${CMAKE_SOURCE_DIR}/GameOS/gameos" "${CMAKE_SOURCE_DIR}/GameOS/include")
-target_link_libraries(editor_resource_tests PRIVATE editor_document mc2_gate SDL2::SDL2)
+target_link_libraries(editor_resource_tests PRIVATE editor_document mc2_gate SDL3::SDL3)
 
 add_executable(editor_panel_tests tests/test_main.cpp tests/test_panels.cpp tests/test_files.cpp shell/EntityPanels.cpp shell/BrainPathPanel.cpp shell/ObjectivePanel.cpp shell/ObjectivePresentation.cpp shell/PanelProof.cpp shell/ObjectiveProof.cpp shell/FileWorkflow.cpp shell/FileProof.cpp
     "${CMAKE_SOURCE_DIR}/3rdparty/imgui/misc/cpp/imgui_stdlib.cpp")
 target_compile_features(editor_panel_tests PRIVATE cxx_std_23)
 target_compile_definitions(editor_panel_tests PRIVATE MC2_EDITOR_SMOKE_HOST=1)
 target_include_directories(editor_panel_tests PRIVATE shell)
-target_link_libraries(editor_panel_tests PRIVATE editor_document imgui SDL2::SDL2)
+target_link_libraries(editor_panel_tests PRIVATE editor_document imgui SDL3::SDL3)
 
 # Reader compatibility belongs to offline tests; the owned document stays engine-free.
 include(tests/ObjectiveReader.cmake)
@@ -179,7 +179,7 @@ set_target_properties(EditRel PROPERTIES
 )
 
 # Force the MFC editor target to use the normal WinMain entry point.
-# Do not link SDL2main for EditRel; SDL is initialized from the MFC-owned startup path.
+# Do not link SDL3main for EditRel; SDL is initialized from the MFC-owned startup path.
 target_link_options(EditRel PRIVATE /ENTRY:WinMainCRTStartup)
 
 target_compile_definitions(EditRel PRIVATE
@@ -206,11 +206,11 @@ target_include_directories(EditRel PRIVATE
 )
 
 # --- Dependencies ---
-# SDL2 is found by the root CMakeLists.txt; inherit its variables.
+# SDL3 is found by the root CMakeLists.txt; inherit its variables.
 # ZLIB is also found at root scope.
-find_package(SDL2 REQUIRED CONFIG REQUIRED COMPONENTS SDL2)
-find_package(SDL2_mixer REQUIRED)
-find_package(SDL2_ttf REQUIRED)
+find_package(SDL3 REQUIRED CONFIG REQUIRED COMPONENTS SDL3)
+find_package(SDL3_mixer REQUIRED)
+find_package(SDL3_ttf REQUIRED)
 include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Mc2Zlib.cmake)
 
 target_link_libraries(EditRel PRIVATE
@@ -234,8 +234,8 @@ target_link_libraries(EditRel PRIVATE
     windows
 
     # SDL (matches root CMakeLists conventions)
-    SDL2::SDL2
-    SDL2_mixer::SDL2_mixer
+    SDL3::SDL3
+    SDL3_mixer::SDL3_mixer
 
     # misc
     mc2_gate   # typed gate registry (Gates/); EditRel has no gameosmain, see EditorMFC.cpp
@@ -276,12 +276,12 @@ set_target_properties(EditRel PROPERTIES
 # is the only thing currently making it runnable. CMake 3.21+ has
 # TARGET_RUNTIME_DLLS, but root floor is 3.10 (see top-level
 # CMakeLists.txt), so we use TARGET_FILE generator expressions for
-# imported targets whose IMPORTED_LOCATION is the .dll (SDL2/SDL2_mixer/
-# SDL2_ttf/mc2res). Zlib is linked statically from the pinned source.
+# imported targets whose IMPORTED_LOCATION is the .dll (SDL3/SDL3_mixer/
+# SDL3_ttf/mc2res). Zlib is linked statically from the pinned source.
 set(_editor_runtime_dll_targets
-    SDL2::SDL2
-    SDL2_mixer::SDL2_mixer
-    SDL2_ttf::SDL2_ttf
+    SDL3::SDL3
+    SDL3_mixer::SDL3_mixer
+    SDL3_ttf::SDL3_ttf
     mc2res_64
 )
 foreach(_t IN LISTS _editor_runtime_dll_targets)

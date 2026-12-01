@@ -2,7 +2,7 @@
 #include "mc2_czstring.h"
 #include "../../3rdparty/dr_wav.h"
 #include "audio_resample.h"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <array>
 #include <algorithm>
 #include <atomic>
@@ -43,7 +43,7 @@ public:
         result->worker_ = std::thread([self = result.get()] {
             // Refill has an audio deadline. Lowering this below the game's
             // normal threads can starve both queues during CPU-heavy loads.
-            SDL_SetThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
+            SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
             while (true) {
                 self->free_.acquire();
                 if (self->stop_.load()) break;
