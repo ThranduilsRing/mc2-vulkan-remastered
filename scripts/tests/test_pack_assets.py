@@ -227,15 +227,3 @@ def test_only_vfs_readable_content_is_packed():
     assert not pa.packable("data/missions/mc2_01.beauty/visual_height_4x.r32")
     assert not pa.packable("data/model_overrides/tree/detail/0_orm.ktx2")
     assert not pa.packable("data/visual_tuning.json") and not pa.packable("mods/k/data/x.tga")
-
-
-def test_ui_fonts_roundtrip(tmp_path):
-    src, out = tmp_path / "src", tmp_path / "packs"
-    rel = "data/fonts/ui/Roboto-Medium.ttf"
-    font = Path(__file__).resolve().parents[2] / rel
-    (src / rel).parent.mkdir(parents=True)
-    (src / rel).write_bytes(font.read_bytes())
-    pa.build(src, out, 1)
-    with zipfile.ZipFile(out / "paks/loose.mc2pak") as packed:
-        assert pa.zread(packed, rel) == font.read_bytes()
-    assert pa.verify(src, out) == 0

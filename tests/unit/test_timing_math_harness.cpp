@@ -1,4 +1,3 @@
-#include "../../GameOS/include/steady_ticks.h"
 #include "doctest.h"
 #include <chrono>
 #include <cstdint>
@@ -97,17 +96,4 @@ TEST_CASE("timing_math_harness/demo_intentional_fail" * doctest::should_fail()) 
     return;
 }
 
-}
-
-TEST_CASE("steady_ticks/milliseconds_monotonic_and_legacy_wrap") {
-    using namespace std::chrono;
-    const steady_clock::time_point epoch{};
-    const auto beforeWrap = epoch + milliseconds(0xffffffffull);
-    const auto afterWrap = beforeWrap + milliseconds(2);
-    CHECK(mc2::time::ticks64(beforeWrap) == 0xffffffffull);
-    CHECK(mc2::time::ticks64(afterWrap) == 0x100000001ull);
-    CHECK(mc2::time::ticks32(afterWrap) == 1u);
-    CHECK(std::uint32_t(mc2::time::ticks32(afterWrap) - mc2::time::ticks32(beforeWrap)) == 2u);
-    const auto start = mc2::time::ticks64();
-    CHECK(mc2::time::ticks64() >= start);
 }

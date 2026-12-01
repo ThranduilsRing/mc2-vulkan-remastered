@@ -213,7 +213,7 @@ namespace BeautySidecarPreview
 
 	void DrawImGui()
 	{
-		if (!ImGui::Begin("Beauty Sidecar Preview")) { ImGui::End(); return; }
+		ImGui::SeparatorText("Beauty Sidecar Preview");
 		if (ImGui::Button(s_applied ? "Re-apply Beauty Sidecar" : "Apply Beauty Sidecar", ImVec2(-1.f, 0.f)))
 			Apply();
 		ImGui::BeginDisabled(!s_applied);
@@ -237,7 +237,6 @@ namespace BeautySidecarPreview
 		if (HasProtected())
 			ImGui::TextDisabled("red=structural no-touch (roads/buildings)  blue=water (info)  rest=editable");
 		ImGui::TextWrapped("%s", s_status);
-		ImGui::End();
 	}
 
 	void MaybeAutoApply()

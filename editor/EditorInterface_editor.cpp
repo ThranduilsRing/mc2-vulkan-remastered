@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 #include "vk_scene_renderer.h"
 // Editor: the Editor object (init, destroy, resave-all, render, update), the message map, the New menu and mission open/save prompts.
 // Declared in the class headers; shared names in EditorInterface_internal.h.
@@ -1261,7 +1260,7 @@ int EditorInterface::NewGeneratedMission()
 
 	SetBusyMode();
 	eye->reset();
-	bool bOK = EditorData::generateMission( msdlg.mapSize, dlg.terrain, (unsigned long)mc2::time::ticks32() );
+	bool bOK = EditorData::generateMission( msdlg.mapSize, dlg.terrain, (unsigned long)GetTickCount() );
 	UnsetBusyMode();
 
 	if ( bOK )

@@ -2,7 +2,6 @@
 // Declared in the class headers; shared names in EditorObjectMgr_internal.h.
 #include "EditorObjectMgr_internal.h"
 #include <algorithm>
-#include "Eraser.h"
 
 
 void EditorObjectMgr::select( const Stuff::Vector4D& pos1, const Stuff::Vector4D& pos2 )
@@ -243,18 +242,46 @@ void EditorObjectMgr::syncSelectedObjectPointerList()
 
 void EditorObjectMgr::deleteSelectedObjects()
 {
-	if (!ActionUndoMgr::instance || !land || (!hasSelection() && !land->hasSelection()))
-		return;
-
-	// Share the MFC eraser command: it snapshots objects, links and objectives.
-	Eraser eraser;
-	Action* action = eraser.applyToSelection();
-	if (action)
+	for (size_t index = buildings.size(); index > 0; )
 	{
-		ActionUndoMgr::instance->AddAction(action);
-		if (EditorData::instance)
-			EditorData::instance->MissionNeedsSaving(true);
+		--index;
+		auto iter = buildings.begin() + index;
+		if ((*iter)->appearance() && (*iter)->appearance()->selected)
+		{
+			// Undo-held appearances outlive removal; their static recipes must stop drawing.
+			(*iter)->appearance()->invalidateStaticRegistration();
+			if (EditorInterface::instance())
+				EditorInterface::instance()->notifyObjectDeleted(*iter);
+			buildings.erase(iter);
+		}
 	}
+
+	for (size_t index = units.size(); index > 0; )
+	{
+		--index;
+		auto uIter = units.begin() + index;
+		if ((*uIter)->appearance() && (*uIter)->appearance()->selected)
+		{
+			if (EditorInterface::instance())
+				EditorInterface::instance()->notifyObjectDeleted(*uIter);
+			units.erase(uIter);
+		}
+	}
+
+	for (size_t index = dropZones.size(); index > 0; )
+	{
+		--index;
+		auto dIter = dropZones.begin() + index;
+		if ((*dIter)->appearance() && (*dIter)->appearance()->selected)
+		{
+			(*dIter)->appearance()->invalidateStaticRegistration();
+			if (EditorInterface::instance())
+				EditorInterface::instance()->notifyObjectDeleted(*dIter);
+			dropZones.erase(dIter);
+		}
+	}
+
+	selectedObjects.clear();
 }
 
 void EditorObjectMgr::adjustObjectsToNewTerrainHeights()

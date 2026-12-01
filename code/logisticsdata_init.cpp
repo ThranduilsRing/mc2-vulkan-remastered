@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 #include "utils/mc2log.h"
 // LogisticsData: the front-end data load (components, pilots, variants, vehicles), the smart-load gate and the mission availability queries.
 // Declared in the class headers; shared names in logisticsdata_internal.h.
@@ -51,7 +50,7 @@ void LogisticsData::init()
 
 #define LOG_INIT_TIME(label) do { \
 	if ( false ) { \
-		ULONGLONG _t = mc2::time::ticks64(); \
+		ULONGLONG _t = GetTickCount64(); \
 		printf("[LOGISTICS_INIT] " label " t=%llums\n", static_cast<unsigned long long>(_t)); fflush(stdout); \
 	} } while(0)
 

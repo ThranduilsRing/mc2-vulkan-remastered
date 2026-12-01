@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 #include "stdafx.h"
 #include "vk_scene_renderer.h"
 #include "effect_resources.h"
@@ -48,7 +47,7 @@ void EditorDataTrace(const char* fmt, ...)
 	FILE* f = fopen("editor-startup.log", "a");
 	if (!f)
 		return;
-	fprintf(f, "[EDLOAD_TICK ms=%llu] %s", mc2::time::ticks64(), buf);
+	fprintf(f, "[EDLOAD_TICK ms=%llu] %s", GetTickCount64(), buf);
 	fputc('\n', f);
 	fclose(f);
 }
