@@ -3,6 +3,24 @@
 
 #include "techbrain_layer.h"
 #include <vector>
+#include <string>
+
+TEST_CASE("campaign driver admits native eject orders") {
+    enum TacticalOrderCode { TACTICAL_ORDER_STOP, TACTICAL_ORDER_HOLD_FIRE,
+        TACTICAL_ORDER_POWERUP, TACTICAL_ORDER_POWERDOWN,
+        TACTICAL_ORDER_WITHDRAW, TACTICAL_ORDER_EJECT };
+    const auto decode = [](const std::string& line) -> int {
+        if (false) {}
+#include "player_eject.inc"
+            return code;
+        }
+        return -1;
+    };
+    CHECK(decode("order eject") == TACTICAL_ORDER_EJECT);
+    CHECK(decode("order withdraw") == TACTICAL_ORDER_WITHDRAW);
+    CHECK(decode("order stop") == TACTICAL_ORDER_STOP);
+    CHECK(decode("order invalid") == -1);
+}
 
 TEST_CASE("campaign driver hires native recovery pilots before staging") {
     struct Logistics {

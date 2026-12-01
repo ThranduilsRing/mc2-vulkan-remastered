@@ -599,13 +599,14 @@ bool MissionInterfaceManager::uiCmdWorld(UiCmdCtx& c)
 	else if (line.compare(0, 6, "order ") == 0 &&
 			 (line.substr(6) == "stop" || line.substr(6) == "hold_fire" ||
 			  line.substr(6) == "powerup" || line.substr(6) == "powerdown" ||
-			  line.substr(6) == "withdraw")) {
+			  line.substr(6) == "withdraw" || line.substr(6) == "eject")) {
 		const std::string sub = line.substr(6);
 		TacticalOrderCode code = TACTICAL_ORDER_STOP;
 		if      (sub == "hold_fire") code = TACTICAL_ORDER_HOLD_FIRE;
 		else if (sub == "powerup")   code = TACTICAL_ORDER_POWERUP;
 		else if (sub == "powerdown") code = TACTICAL_ORDER_POWERDOWN;
 		else if (sub == "withdraw")  code = TACTICAL_ORDER_WITHDRAW;
+		else if (sub == "eject")     code = TACTICAL_ORDER_EJECT;
 		Team* pTeam = Team::home;
 		const long homeCmdr = Commander::home ? Commander::home->getId() : -1;
 		long sel = 0;
