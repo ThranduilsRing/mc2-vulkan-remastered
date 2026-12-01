@@ -42,6 +42,20 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
         order.attackParams.type = ATTACK_NONE;
         order.attackParams.method = ATTACKMETHOD_RAMMING;
         order.attackParams.pursue = true;
+        GameObjectPtr blockers[MAX_MOVERS];
+        auto* target = ObjectManager->getByWatchID(captureTarget);
+        if (target && target->getCaptureBlocker(mover, blockers)
+            && blockers[0]->getObjectClass() == BATTLEMECH) {
+            auto* guard = static_cast<BattleMech*>(blockers[0]);
+            order.init(ORDER_ORIGIN_PLAYER, TACTICAL_ORDER_ATTACK_OBJECT);
+            order.targetWID = guard->getWatchID();
+            order.attackParams.type = ATTACK_TO_DESTROY;
+            order.attackParams.method = ATTACKMETHOD_RANGED;
+            order.attackParams.range = FIRERANGE_OPTIMAL;
+            order.attackParams.pursue = true;
+            order.attackParams.aimLocation = guard->body[MECH_BODY_LOCATION_LLEG].damageState == IS_DAMAGE_DESTROYED
+                ? MECH_BODY_LOCATION_RLEG : MECH_BODY_LOCATION_LLEG;
+        }
     } else if (intent.goal == mc2::player::Goal::Recover) {
         order.targetWID = intent.targetWatchId;
         order.attackParams.type = ATTACK_NONE;
@@ -89,6 +103,7 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
             }
         } else if (current->targetWID == order.targetWID && (order.code != TACTICAL_ORDER_ATTACK_OBJECT
             || (current->attackParams.method == order.attackParams.method
+                && current->attackParams.aimLocation == order.attackParams.aimLocation
                 && current->attackParams.range == order.attackParams.range
                 && current->attackParams.pursue == order.attackParams.pursue))) {
             return 0; // Preserve pursuit, aim and action progress for an unchanged order.

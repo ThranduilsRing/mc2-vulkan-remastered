@@ -847,6 +847,8 @@ mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${player_eject}")
 mc2_height_slice(allied_destroy code/objective.cpp "objective_status_type CDestroySpecificEnemyUnit::Status()" "bool CSpecificStructureObjectiveCondition::Read(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/allied_destroy.inc" CONTENT "${allied_destroy}")
+mc2_height_slice(capture_guard_legs code/mission_update_test.cpp "        GameObjectPtr blockers[MAX_MOVERS];" "    } else if (intent.goal == mc2::player::Goal::Recover)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_guard_legs.inc" CONTENT "${capture_guard_legs}")
 mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
 mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")
