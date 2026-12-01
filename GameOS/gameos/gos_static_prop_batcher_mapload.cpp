@@ -605,10 +605,11 @@ void GpuStaticPropBatcher::registerMultiShape(TG_TypeMultiShape* multiShape, boo
             const bool selfLit = mc2_prop::isSelfLitTwoSidedCard(shape->importedMesh,
                 std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices));
             Prepared result;
-            result.first = mc2_prop::cache::key(std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices),
+            auto& [blobKey, cached] = result;
+            blobKey = mc2_prop::cache::key(std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices),
                 std::span<const TG_TypeTriangle>(shape->listOfTypeTriangles, shape->numTypeTriangles), selfLit, shape->alphaTestOn);
-            if (auto bytes = mc2cache::readEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, result.first))
-                result.second = mc2_prop::cache::decode(result.first, *bytes);
+            if (auto bytes = mc2cache::readEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, blobKey))
+                cached = mc2_prop::cache::decode(blobKey, *bytes);
             return [prepared, i, result = std::move(result)]() mutable { (*prepared)[i] = std::move(result); };
         };
         if (mc2::overlap::isOwner(mc2::overlap::Owner::Main)) jobs[i] = mc2::prewarm::service().submit(std::move(decode));
@@ -619,7 +620,8 @@ void GpuStaticPropBatcher::registerMultiShape(TG_TypeMultiShape* multiShape, boo
         if (node && node->GetNodeType() == SHAPE_NODE) {
             TG_TypeShape* typeShape = static_cast<TG_TypeShape*>(node);
             { ZoneScopedN("props.waitMeshBlob"); mc2::prewarm::finish(jobs[i], graphics::pump_loading_events); }
-            registerType(typeShape, multiShape, (*prepared)[i].first, std::move((*prepared)[i].second));
+            auto& [blobKey, cached] = (*prepared)[i];
+            registerType(typeShape, multiShape, blobKey, std::move(cached));
             if (auto tit = s_typeIndex.find(typeShape->stableId()); tree && tit != s_typeIndex.end()) {
                 const auto lo = multiShape->minBox, hi = multiShape->maxBox;
                 const auto& [registeredType, typeIndex] = *tit;
