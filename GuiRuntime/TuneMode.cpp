@@ -1,3 +1,4 @@
+#include "Platform/Process.hpp"
 // In-game tune mode (owner 11-29): Ctrl+Shift+T shrinks the 3D view into a central viewport, docks the shader tunable
 // panels left and right and runs a statistics strip across the top. No floating windows. Edits go through the visual
 // tuning profile (visualTuning_setLive) so they drive the live renderer next frame and Save writes the same
@@ -243,28 +244,14 @@ std::string compile(std::string_view tool, const std::filesystem::path& src, con
                     const std::filesystem::path& out) {
 #ifdef _WIN32
     const auto log = out.string() + ".log";
-    std::string cmd = "\"" + std::string(tool) + "\" -V --target-env vulkan1.2";
-    for (const char* d : defines) cmd += std::string(" ") + d;
-    cmd += " \"" + src.string() + "\" -o \"" + out.string() + "\"";
-    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
-    HANDLE logFile = CreateFileA(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    HANDLE nul = CreateFileA("NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    STARTUPINFOA si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = logFile; si.hStdError = logFile; si.hStdInput = nul;
-    PROCESS_INFORMATION pi{};
-    // background-launch: the SDK shader compiler, std handles redirected (no console window, no conhost per child).
-    const BOOL ok = CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
-                                   nullptr, nullptr, &si, &pi);
-    DWORD code = 1;
-    if (ok) {
-        WaitForSingleObject(pi.hProcess, 60000);
-        GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
-    }
-    if (logFile != INVALID_HANDLE_VALUE) CloseHandle(logFile);
-    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    std::vector<std::string> args{std::string(tool), "-V", "--target-env", "vulkan1.2"};
+    for (const char* d : defines) args.emplace_back(d);
+    args.insert(args.end(), {src.string(), "-o", out.string()});
+    auto child = mc2::platform::SpawnBackground(args, log.c_str(), false, false);
+    const bool ok = child.process != nullptr;
+    const auto result = mc2::platform::PollProcess(child, 60000);
+    const int code = result.value_or(1);
+    mc2::platform::CancelProcess(child);
     std::string text;
     { std::ifstream in(log); text.assign(std::istreambuf_iterator<char>(in), {}); }
     std::error_code ec;

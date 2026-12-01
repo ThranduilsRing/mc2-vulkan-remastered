@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 //===========================================================================//
 // Copyright (C) Microsoft Corporation. All rights reserved.                 //
 //===========================================================================//
@@ -689,7 +690,7 @@ void Debugger::debugMode (void) {
 		//----------------------------------------------------------
 		// Since MSWindows is locked out, we must Unlock the screen,
 		// peek for MSWindows messages, then relock it.
-		QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&startTime));
+		startTime = mc2::platform::Counter();
 		bool result;
 		do {
 			MSG	msg;
@@ -715,7 +716,7 @@ void Debugger::debugMode (void) {
 		if (applicationActive) {
 			UpdateDisplay(takeScreenShot);
 			takeScreenShot = false;
-			QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&stopTime));
+			stopTime = mc2::platform::Counter();
 
 			if (MPlayer) {
 				//WaitForSingleObject(ReceiveMutex, INFINITE);

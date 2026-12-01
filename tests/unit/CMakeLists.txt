@@ -472,6 +472,12 @@ else()
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_io.cpp)
 endif()
 target_sources(mc2_tests PRIVATE test_platform_portability.cpp)
+if(WIN32)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp)
+    target_link_libraries(mc2_tests PRIVATE winmm psapi shell32)
+else()
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp)
+endif()
 
 # Match main build's preprocessor environment so engine headers parse the
 # same way they do in production. LINUX_BUILD is the load-bearing one
@@ -961,7 +967,7 @@ set_source_files_properties(test_world_light_tags.cpp PROPERTIES INCLUDE_DIRECTO
 # Trigger paths: gui/aedit.cpp, code/preview_choice.h, GuiRuntime/PlayerFrontEnd.cpp.
 mc2_height_slice(edit_scroll gui/aedit.cpp "void\taEdit::makeCursorVisible()" "int\t\taEdit::findChar(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/edit_scroll.inc" CONTENT "${edit_scroll}")
-mc2_height_slice(import_job GuiRuntime/PlayerFrontEnd.cpp "struct ImportLaunchResult {" "} importJob;")
+mc2_height_slice(import_job GuiRuntime/PlayerFrontEnd.cpp "using ImportLaunchResult =" "} importJob;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/import_job.inc" CONTENT "${import_job}};")
 target_sources(mc2_tests PRIVATE test_logistics_ui.cpp)
 set_source_files_properties(test_logistics_ui.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")

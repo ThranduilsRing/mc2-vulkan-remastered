@@ -1,3 +1,4 @@
+#include "Platform/Memory.hpp"
 // GameOS/gameos/gpu_memory_report.cpp -- see gpu_memory_report.h.
 #include "gpu_memory_report.h"
 #include "battle_bench.h"
@@ -22,7 +23,6 @@
 
 #ifdef _WIN32
 #include <windows.h>
-#include <psapi.h>
 #include <dxgi1_4.h>
 #endif
 
@@ -226,12 +226,7 @@ void tick(unsigned long frame) {
         sampleFrame = mc2::battlebench::frame;
         peakWorkingSet = 0;
         { ZoneScopedN("GpuMemory.BattlebenchSnapshot");
-#ifdef _WIN32
-        PROCESS_MEMORY_COUNTERS counters{};
-        using GetMemory = BOOL (WINAPI*)(HANDLE, PPROCESS_MEMORY_COUNTERS, DWORD);
-        const auto getMemory = reinterpret_cast<GetMemory>(GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo"));
-        if (getMemory && getMemory(GetCurrentProcess(), &counters, sizeof(counters))) peakWorkingSet = counters.PeakWorkingSetSize;
-#endif
+        peakWorkingSet = mc2::platform::QueryProcessMemory().peakWorkingSet;
         }
 #ifdef _WIN32
         { ZoneScopedN("GpuMemory.DxgiQuery"); readDxgi(snapshot); }

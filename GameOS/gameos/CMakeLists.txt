@@ -94,7 +94,6 @@ set(SOURCES ${SOURCES}
     gos_visual_capture.cpp
     gos_visual_diff.cpp
     gos_rdoc_capture.cpp
-    gos_crashbundle.cpp
     gos_crashpad.cpp
     mc2_verify.cpp
     gos_smoke.cpp
@@ -308,9 +307,8 @@ add_library(mc2_core_diag STATIC
     sim_overlap.cpp
     diagnostic_trace.cpp
     utils/mc2log.cpp
-    gos_crashbundle_ring.cpp
     ${CMAKE_SOURCE_DIR}/3rdparty/tracy/TracyClient.cpp)
-target_link_libraries(mc2_core_diag PUBLIC mc2_gate)
+target_link_libraries(mc2_core_diag PUBLIC mc2_gate mc2_platform_system)
 
 add_library(gameos ${SOURCES})
 target_link_libraries(gameos PUBLIC mc2_core_diag)

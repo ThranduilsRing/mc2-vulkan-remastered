@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 // Terrain: Terrain::render, draw-command flush and the water render paths.
 // Declared in the class headers; shared names in terrain_internal.h.
 #include "terrain_internal.h"
@@ -264,9 +265,9 @@ void Terrain::renderWater (void)
 	static uint64_t s_qpcStart = 0;
 	constexpr uint32_t kWaterWarmupHoldoffFrames = 1200;
 	if (s_waterDebugOn && s_qpcFreq == 0)
-		QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER*>(&s_qpcFreq));
+		s_qpcFreq = mc2::platform::CounterFrequency();
 	if (s_waterDebugOn)
-		QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&s_qpcStart));
+		s_qpcStart = mc2::platform::Counter();
 
 	// Predicate is now single-sourced in gos_terrain_indirect::WaterFastPathOwnsArmedDraw().
 	// renderWater() is once-per-frame, so this is the correct (non-hot) site
@@ -368,7 +369,7 @@ void Terrain::renderWater (void)
 	if (s_waterDebugOn)
 	{
 		uint64_t qpcEnd = 0;
-		QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&qpcEnd));
+		qpcEnd = mc2::platform::Counter();
 		const uint64_t elapsedTicks = qpcEnd - s_qpcStart;
 		const double elapsedUs = (s_qpcFreq > 0)
 		    ? (1000000.0 * static_cast<double>(elapsedTicks) / static_cast<double>(s_qpcFreq))
@@ -415,9 +416,9 @@ void Terrain::renderWaterFastPath (void)
 	static uint32_t s_frameCounter2  = 0;
 	constexpr uint32_t kFastWarmupHoldoffFrames = 1200;
 	if (s_waterDebugOn && s_qpcFreq2 == 0)
-		QueryPerformanceFrequency(reinterpret_cast<LARGE_INTEGER*>(&s_qpcFreq2));
+		s_qpcFreq2 = mc2::platform::CounterFrequency();
 	if (s_waterDebugOn)
-		QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&s_qpcStart2));
+		s_qpcStart2 = mc2::platform::Counter();
 
 	// getWater*Handle() returns mc2::textures::ready()'s textureIndex (master node
 	// id), NOT the engine's gosTextureHandle. tex_resolve() chases the lazy
@@ -477,7 +478,7 @@ void Terrain::renderWaterFastPath (void)
 	if (s_waterDebugOn)
 	{
 		uint64_t qpcEnd = 0;
-		QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&qpcEnd));
+		qpcEnd = mc2::platform::Counter();
 		const uint64_t elapsedTicks = qpcEnd - s_qpcStart2;
 		const double elapsedUs = (s_qpcFreq2 > 0)
 		    ? (1000000.0 * static_cast<double>(elapsedTicks) / static_cast<double>(s_qpcFreq2)) : 0.0;

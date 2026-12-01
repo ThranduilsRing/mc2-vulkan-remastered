@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 // BattleMech: BattleMech::update, render, renderShadows, hit-location and ejection helpers.
 // Declared in the class headers; shared names in mech_internal.h.
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
@@ -80,7 +81,7 @@ long BattleMech::update (void)
 	if (!isDestroyed() && !isDisabled())
 	{
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(startCk);
+		startCk.QuadPart = mc2::platform::Counter();
 		#endif
 
 		calcLegStatus();
@@ -171,12 +172,12 @@ long BattleMech::update (void)
 		}
 		
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(endCk);
+		endCk.QuadPart = mc2::platform::Counter();
 		srCtrlUpd += (endCk.LowPart - startCk.LowPart);
 		#endif
 
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(startCk);
+		startCk.QuadPart = mc2::platform::Counter();
 		#endif
 
 
@@ -195,7 +196,7 @@ long BattleMech::update (void)
 		}
 
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(endCk);
+		endCk.QuadPart = mc2::platform::Counter();
 
 		srDyneUpd += (endCk.LowPart - startCk.LowPart);
 		#endif
@@ -212,7 +213,7 @@ long BattleMech::update (void)
 		// a velocity, multiply velocity by worldUnitsPerMeter.
 
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(startCk);
+		startCk.QuadPart = mc2::platform::Counter();
 		#endif
 
 		if (teleportPosition.x > -999990.0) {
@@ -298,13 +299,13 @@ long BattleMech::update (void)
 
 
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(endCk);
+		endCk.QuadPart = mc2::platform::Counter();
 
 		srObjtUpd += (endCk.LowPart - startCk.LowPart);
 		#endif
 		
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(startCk);
+		startCk.QuadPart = mc2::platform::Counter();
 		#endif
 
 			
@@ -331,13 +332,13 @@ long BattleMech::update (void)
 		}
 
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(endCk);
+		endCk.QuadPart = mc2::platform::Counter();
 
 		srApprUpd += (endCk.LowPart - startCk.LowPart);
 		#endif
 
 		#ifdef MC_PROFILE
-		QueryPerformanceCounter(endCk);
+		endCk.QuadPart = mc2::platform::Counter();
 
 		srObjtUpd += (endCk.LowPart - startCk.LowPart);
 		#endif

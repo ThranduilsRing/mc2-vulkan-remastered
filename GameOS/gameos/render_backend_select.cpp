@@ -1,3 +1,4 @@
+#include "Platform/Process.hpp"
 // render_backend_select.cpp
 //
 // MC2_RENDER_BACKEND: the engine renders on Vulkan only; the variable is read once to report an ignored value.
@@ -99,7 +100,7 @@ void fatalBackendFailure(const char* reason) {
     std::fflush(stdout);
     std::fflush(stderr);
     // TerminateProcess, not exit: ExitProcess runs DLL detach, and a graphics driver detaching from a lost device can block forever.
-    TerminateProcess(GetCurrentProcess(), 3);
+    mc2::platform::ExitImmediately(3);
 #endif
     std::_Exit(3);
 }

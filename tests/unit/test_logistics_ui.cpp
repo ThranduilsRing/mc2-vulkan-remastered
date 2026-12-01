@@ -1,3 +1,4 @@
+#include "../../Platform/Process.hpp"
 #include "doctest.h"
 #include "../../code/preview_choice.h"
 #include <future>

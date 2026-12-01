@@ -163,3 +163,45 @@ TEST_CASE("platform/S_strcmp and S_strncmp order both ways (vehicle-chassis fals
     CHECK(S_strncmp("vehicle", "Vehicle", 7) > 0);
     CHECK(S_strcmp("\xe9", "a") > 0);                        // unsigned char ordering
 }
+
+#include "../../Platform/Clock.hpp"
+#include "../../Platform/Thread.hpp"
+#include "../../Platform/Memory.hpp"
+#include "../../Platform/Process.hpp"
+#include <atomic>
+namespace { std::atomic<int> platformWorkerRan{0};
+void platformWorker() { mc2::platform::GuardThreadStack(); ++platformWorkerRan; } }
+TEST_CASE("platform/services counter units memory and native worker") {
+    const auto before = mc2::platform::Counter();
+    const auto frequency = mc2::platform::CounterFrequency();
+    REQUIRE(frequency > 0);
+    mc2::platform::SleepNanoseconds(2000000);
+    CHECK(mc2::platform::Counter() > before);
+    CHECK(mc2::platform::CurrentThreadId() != 0);
+    CHECK(mc2::platform::QueryProcessMemory().workingSet > 0);
+    const int ran = platformWorkerRan;
+    auto worker = mc2::platform::StartThread(platformWorker, 8u << 20);
+    REQUIRE(worker != nullptr);
+    mc2::platform::JoinThread(worker);
+    CHECK(platformWorkerRan == ran + 1);
+}
+TEST_CASE("platform/services background process exit and launch failure") {
+    const auto log = (std::filesystem::temp_directory_path() / "mc2-platform-child log.txt").string();
+#ifdef _WIN32
+    const std::vector<std::string> args{"cmd.exe", "/c", "exit 7"};
+#else
+    const std::vector<std::string> args{"/bin/sh", "-c", "exit 7"};
+#endif
+    auto child = mc2::platform::SpawnBackground(args, log.c_str(), true, true);
+    REQUIRE(child.errorCode == 0);
+    REQUIRE(child.process != nullptr);
+    const auto result = mc2::platform::PollProcess(child, 5000);
+    mc2::platform::CancelProcess(child);
+    REQUIRE(result.has_value());
+    CHECK(*result == 7);
+    auto missing = mc2::platform::SpawnBackground({"mc2-nonexistent-tool-3c9a"}, log.c_str(), true, true);
+    CHECK(missing.errorCode != 0);
+    CHECK(missing.process == nullptr);
+    mc2::platform::CancelProcess(missing);
+    std::filesystem::remove(log);
+}

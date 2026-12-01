@@ -1,3 +1,4 @@
+#include "Platform/Thread.hpp"
 // G7 sim/render overlap worker and audit hooks. Design and the shared-structure audit: docs/plans/2026-10-28-g7-overlap-audit.md.
 #include "../../mclib/sim_overlap.h"
 
@@ -24,7 +25,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#include <process.h>
+
 #endif
 
 namespace mc2::overlap {
@@ -58,12 +59,8 @@ struct Worker {
     bool posted = false;
     bool started = false;
     bool quit = false;                 // shutdownWorker: the worker returns once no job is posted
-#ifdef _WIN32
-    HANDLE thread = nullptr;
-#else
-    std::thread thread;
-    ~Worker() { if (thread.joinable()) thread.detach(); }   // exit() without shutdownWorker must not std::terminate
-#endif
+    void* thread = nullptr;
+    ~Worker() { mc2::platform::DetachThread(thread); }
 };
 Worker g_worker;
 
@@ -102,17 +99,9 @@ void workerMain() {
     }
 }
 
-#ifdef _WIN32
-unsigned __stdcall workerThunk(void*) { workerMain(); return 0; }
-#endif
-
 void startWorker() {
-#ifdef _WIN32
-    // 8 MB stack: the ABL VM and the path/LOS recursion run here instead of on the main thread.
-    g_worker.thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 8u << 20, workerThunk, nullptr, 0, nullptr));
-#else
-    g_worker.thread = std::thread(workerMain);
-#endif
+    // Preserve the ABL/path/LOS recursion stack size.
+    g_worker.thread = mc2::platform::StartThread(workerMain, 8u << 20);
 }
 
 void violation(std::string_view kind, std::string_view site, bool hard = false) {
@@ -198,13 +187,8 @@ void fenceRead(std::string_view site) {
     if (t_role == static_cast<int>(Owner::Main)) violation("main-read-live-sim-inside-render-fence", site);
 }
 
-void guardThreadStack() {
-#ifdef _WIN32
-    // Keep a stack reserve so the crash filter can still run after a stack overflow on this thread.
-    ULONG reserve = 64 * 1024;
-    SetThreadStackGuarantee(&reserve);
-#endif
-}
+void guardThreadStack() { mc2::platform::GuardThreadStack(); }
+
 void registerThread(Owner role) {
     t_role = static_cast<int>(role);
     guardThreadStack();
@@ -275,15 +259,8 @@ void shutdownWorker() {
         g_worker.quit = true;
     }
     g_worker.cv.notify_all();
-#ifdef _WIN32
-    if (g_worker.thread) {
-        WaitForSingleObject(g_worker.thread, INFINITE);
-        CloseHandle(g_worker.thread);
-        g_worker.thread = nullptr;
-    }
-#else
-    if (g_worker.thread.joinable()) g_worker.thread.join();
-#endif
+    mc2::platform::JoinThread(g_worker.thread);
+    g_worker.thread = nullptr;
     std::lock_guard<std::mutex> lk(g_worker.m);
     g_worker.started = false;
     g_worker.quit = false;
