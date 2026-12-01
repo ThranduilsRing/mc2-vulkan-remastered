@@ -100,10 +100,6 @@ namespace graphics {
     // The editor never runs the off-screen harness window mode: no-ops.
     bool window_offscreen_requested() { return false; }
     void enforce_window_offscreen(RenderWindowHandle /*rw*/) {}
-
-    // The game phase ring lives in gos_render.cpp, which EditRel replaces.
-    // Its existing EditorWatchdog owns the MFC frame diagnostics instead.
-    void write_main_phase_history(void* /*fileHandle*/) {}
 }
 
 
