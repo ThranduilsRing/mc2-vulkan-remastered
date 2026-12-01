@@ -26,11 +26,10 @@
 // Panel state
 // ---------------------------------------------------------------------------
 static bool s_open = false;
-static bool s_focusPending = false;
 
-void InspectorPanel::Open()   { s_open = true; s_focusPending = true; }
+void InspectorPanel::Open()   { s_open = true; }
 void InspectorPanel::Close()  { s_open = false; }
-void InspectorPanel::Toggle() { if (s_open) Close(); else Open(); }
+void InspectorPanel::Toggle() { s_open = !s_open; }
 bool InspectorPanel::IsOpen() { return s_open; }
 
 // ---------------------------------------------------------------------------
@@ -148,11 +147,6 @@ void InspectorPanel::Draw()
     if (!s_open)
         return;
 
-    if (s_focusPending)
-    {
-        ImGui::SetNextWindowFocus();
-        s_focusPending = false;
-    }
     ImGui::SetNextWindowSize(ImVec2(300.f, 360.f), ImGuiCond_FirstUseEver);
     if (!ImGui::Begin("Inspector", &s_open))
     {

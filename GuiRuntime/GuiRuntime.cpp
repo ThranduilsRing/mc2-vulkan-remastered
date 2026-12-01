@@ -1,8 +1,6 @@
 
 
 #include "GuiRuntime_internal.h"
-#include "UiScript.h"
-#include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
 #include <optional>
@@ -40,49 +38,6 @@ bool s_frameActive = false;
 bool s_useSDL2Backend = false;
 std::unordered_map<std::string, ImFont*> s_uiFonts;
 static ImGuiStyle s_unscaledStyle;
-
-// Shared defaults and live controls use the same ImGuiStyle instance.
-static void editorStyleDefaults() {
-    ImGui::StyleColorsDark();
-    auto& style = ImGui::GetStyle();
-    style.WindowPadding = ImVec2(12,12);
-    style.FramePadding = ImVec2(10,6);
-    style.ItemSpacing = ImVec2(8,7);
-    style.ItemInnerSpacing = ImVec2(6,5);
-    style.WindowRounding = 6;
-    style.FrameRounding = 4;
-    style.GrabRounding = 4;
-    style.TabRounding = 4;
-    style.ScrollbarRounding = 6;
-    style.WindowBorderSize = 1;
-    style.FrameBorderSize = 1;
-    style.DockingSeparatorSize = 5;
-    auto* c = style.Colors;
-    c[ImGuiCol_Text] = ImVec4(.88f,.90f,.92f,1);
-    c[ImGuiCol_WindowBg] = ImVec4(.075f,.09f,.11f,1);
-    c[ImGuiCol_ChildBg] = c[ImGuiCol_WindowBg];
-    c[ImGuiCol_PopupBg] = ImVec4(.10f,.12f,.14f,1);
-    c[ImGuiCol_Border] = ImVec4(.23f,.27f,.30f,1);
-    c[ImGuiCol_FrameBg] = ImVec4(.12f,.15f,.18f,1);
-    c[ImGuiCol_Button] = ImVec4(.17f,.21f,.25f,1);
-    c[ImGuiCol_ButtonHovered] = ImVec4(.25f,.35f,.40f,1);
-    c[ImGuiCol_ButtonActive] = ImVec4(.29f,.46f,.49f,1);
-    c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_ButtonHovered];
-    c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonActive];
-    c[ImGuiCol_TitleBg] = c[ImGuiCol_WindowBg];
-    c[ImGuiCol_TitleBgActive] = ImVec4(.12f,.18f,.21f,1);
-    c[ImGuiCol_Tab] = c[ImGuiCol_FrameBg];
-    c[ImGuiCol_TabSelected] = c[ImGuiCol_TitleBgActive];
-    c[ImGuiCol_TabHovered] = c[ImGuiCol_ButtonHovered];
-    c[ImGuiCol_Header] = c[ImGuiCol_Button];
-    c[ImGuiCol_HeaderHovered] = c[ImGuiCol_ButtonHovered];
-    c[ImGuiCol_HeaderActive] = c[ImGuiCol_ButtonActive];
-    c[ImGuiCol_CheckMark] = ImVec4(.53f,.77f,.73f,1);
-    c[ImGuiCol_SliderGrab] = c[ImGuiCol_CheckMark];
-    c[ImGuiCol_SliderGrabActive] = c[ImGuiCol_ButtonActive];
-    c[ImGuiCol_DockingEmptyBg] = c[ImGuiCol_WindowBg];
-    s_unscaledStyle = style;
-}
 
 static bool isEnabled() {
     static int cached = -1;
@@ -171,30 +126,21 @@ static std::optional<std::filesystem::path> resolveFontFile(std::string_view fil
 static void loadFontFamily(ImGuiIO& io, std::string_view familyName, std::string_view filename)
 {
     const auto fontPath = resolveFontFile(filename);
-    std::vector<unsigned char> packed;
     if (!fontPath) {
-        File file;
-        const std::string key = "data/fonts/ui/" + std::string(filename);
-        if (file.open(key.c_str()) != 0) return;
-        packed.resize(file.getLength());
-        if (packed.empty() || file.read(packed.data(), static_cast<long>(packed.size())) != static_cast<long>(packed.size())) return;
+        if (traceEnabled())
+            mc2::fmt::print_err("[IMGUI_FONT] missing {} for family={}; using ImGui default\n", filename, familyName);
+        return;
     }
 
     const int sizes[] = {8, 10, 12, 14, 16, 17, 18, 20, 22, 24, 28, 32, 36, 48};
     for (int size : sizes) {
-        ImFont* font = nullptr;
-        if (fontPath) font = io.Fonts->AddFontFromFileTTF(fontPath->string().c_str(), static_cast<float>(size));
-        else {
-            void* bytes = ImGui::MemAlloc(packed.size());
-            std::memcpy(bytes, packed.data(), packed.size());
-            font = io.Fonts->AddFontFromMemoryTTF(bytes, static_cast<int>(packed.size()), static_cast<float>(size));
-        }
+        ImFont* font = io.Fonts->AddFontFromFileTTF(fontPath->string().c_str(), static_cast<float>(size));
         if (font)
             s_uiFonts[fontKey(familyName, size)] = font;
     }
 
     if (traceEnabled())
-        mc2::fmt::print_err("[IMGUI_FONT] loaded family={} file={}\n", familyName, fontPath ? fontPath->string().c_str() : "mc2pak");
+        mc2::fmt::print_err("[IMGUI_FONT] loaded family={} file={}\n", familyName, fontPath->string().c_str());
 }
 
 static void loadUiFonts(ImGuiIO& io)
@@ -310,14 +256,25 @@ void GuiRuntime::Init() {
         io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     }
 
+    // Auto-dock: make the CODE-defined layout authoritative. With a saved imgui.ini,
+    // a window's stale per-window float state (Pos + DockId=0) can survive the
+    // DockBuilder rebuild and keep that panel floating (the "Tools floats" symptom).
+    // Disabling ini persistence under autodock means every launch starts from the
+    // clean built layout with ALL panels docked. (MC2_EDITOR_AUTODOCK=0 keeps the
+    // saved layout.) In-session re-docks still work; they just don't persist.
+    if (s_editorMode) {
+        if (mc2::gate::get<"MC2_EDITOR_AUTODOCK">())
+            io.IniFilename = nullptr;
+    }
+
     loadUiFonts(io);
-    editorStyleDefaults();
+    ImGui::StyleColorsDark();
+    s_unscaledStyle = ImGui::GetStyle();
 
     ImGui_ImplSDL2_InitForVulkan(graphics::getSDLWindow());
     io.Fonts->Build();
 
     g_imguiInitialized = true;
-    io.FontDefault = findUiFont("roboto", 17);
     s_useSDL2Backend = true;
 }
 
@@ -361,77 +318,94 @@ void GuiRuntime::Shutdown() {
 }
 
 // --- Dockspace -------------------------------------------------------------------
-namespace {
-bool s_editorPanelsVisible = true;
-ImGuiID s_editorDockId = 0;
+bool GuiRuntime::AutoDockActive() {
+    if (!s_editorMode) return false;   // GAME: nothing auto-docks
+    static int s = -1;
+    if (s < 0) {
+        s = mc2::gate::get<"MC2_EDITOR_AUTODOCK">() ? 1 : 0;
+    }
+    return s != 0;
 }
-bool GuiRuntime::AutoDockActive() { return s_editorMode; }
-bool GuiRuntime::EditorPanelsVisible() { return s_editorPanelsVisible; }
-void GuiRuntime::SetEditorPanelsVisible(bool visible) { s_editorPanelsVisible = visible; }
-bool GuiRuntime::EditorSceneRect(int& x, int& y, int& w, int& h) {
-    if (!s_editorMode || !s_editorPanelsVisible || !s_editorDockId) return false;
-    const auto* node = ImGui::DockBuilderGetCentralNode(s_editorDockId);
-    if (!node) return false;
-    const auto* vp = ImGui::GetMainViewport();
-    x = static_cast<int>(node->Pos.x - vp->Pos.x);
-    y = static_cast<int>(node->Pos.y - vp->Pos.y);
-    w = std::max(1, static_cast<int>(node->Size.x));
-    h = std::max(1, static_cast<int>(node->Size.y));
+
+
+
+
+
+
+
+static bool dockEnabled() {
+    if (!s_editorMode) return false;   // GAME: no editor dockspace -> windows float
     return true;
 }
-void GuiRuntime::EditorSceneViewport(float* w, float* h, float* x, float* y) {
-    gos_GetViewport(w,h,x,y);
-    int ox=0, oy=0, sw=0, sh=0;
-    if (EditorSceneRect(ox,oy,sw,sh)) {
-        *w=static_cast<float>(sw); *h=static_cast<float>(sh);
-        *x=0; *y=0;
-    }
-}
-bool GuiRuntime::EditorScenePoint(int& x, int& y) {
-    int ox=0, oy=0, w=0, h=0;
-    if (!EditorSceneRect(ox,oy,w,h)) return true;
-    x -= ox; y -= oy;
-    return x >= 0 && y >= 0 && x < w && y < h;
-}
-void GuiRuntime::DrawEditorStyle() {
-    if (ImGui::Begin("Editor Style")) {
-        ImGui::TextUnformatted("Shared editor / tune appearance");
-        ImGui::ShowStyleEditor();
-        s_unscaledStyle = ImGui::GetStyle();
-    }
-    ImGui::End();
-}
+
+// Panels overlay the full native scene; the central node passes input through.
 static void BuildEditorDockspace() {
-    if (!s_editorMode) return;
-    const auto* vp = ImGui::GetMainViewport();
-    s_editorDockId = ImGui::GetID("MC2EditorDock");
-    const bool build = !ImGui::DockBuilderGetNode(s_editorDockId);
-    static int focusTools=0;
-    if (build) focusTools=3;
-    ImGui::DockSpaceOverViewport(s_editorDockId, vp,
-        ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode |
-        (s_editorPanelsVisible ? 0 : ImGuiDockNodeFlags_KeepAliveOnly));
-    if (focusTools>0) { ImGui::SetWindowFocus("Tools"); --focusTools; }
-    if (!build) return;
-    ImGui::DockBuilderRemoveNode(s_editorDockId);
-    ImGui::DockBuilderAddNode(s_editorDockId, ImGuiDockNodeFlags_DockSpace |
-        ImGuiDockNodeFlags_PassthruCentralNode | ImGuiDockNodeFlags_NoDockingOverCentralNode);
-    ImGui::DockBuilderSetNodeSize(s_editorDockId, vp->Size);
-    ImGuiID center=s_editorDockId, left=0, right=0, lower=0;
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.19f, &left, &center);
-    ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.27f, &right, &center);
-    ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.38f, &lower, &left);
-    for (const char* name : {"Object", "Inspector", "Object Inspector"})
-        ImGui::DockBuilderDockWindow(name, left);
-    ImGui::DockBuilderDockWindow("Scene Outliner", lower);
-    for (const char* name : {"Tools", "Mission Tools", "Place Tool", "Map Generator", "Objects",
-            "AI / Brain / Orders", "Asset Browser", "Objectives Overview", "Campaign Overview",
-            "Telemetry", "Gameplay Debugger", "Playtest Results", "Undo History", "Command Palette",
-            "Beauty Sidecar Preview", "Debug Overlays", "Task Monitor", "Foliage Detail",
-            "Renderer Features", "GPU Passes", "Frame Inspector", "Mission Save Readiness", "Editor Style", "Editor Status",
-            "Graphics Options  [Ctrl+Shift+G]"})
-        ImGui::DockBuilderDockWindow(name, right);
-    ImGui::DockBuilderFinish(s_editorDockId);
+    if (!dockEnabled()) return;
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGuiID dockId = ImGui::DockSpaceOverViewport(0, vp, ImGuiDockNodeFlags_PassthruCentralNode);
+
+    // Auto-dock: every launch, force ALL editor panels into a FIXED-width right column
+    // so nothing floats. The column width equals the scene's reserved panel strip
+    // (full window - fixed scene width) so the panels sit exactly beside the map, not
+    // over it. Re-docks on every process start (the user wants a clean docked layout,
+    // not scattered floaters); in-session re-docks still work until next launch.
+    // MC2_EDITOR_AUTODOCK=0 disables (saved imgui.ini layout wins).
+    static int s_autodock = -1;
+    if (s_autodock < 0) {
+        s_autodock = mc2::gate::get<"MC2_EDITOR_AUTODOCK">() ? 1 : 0;
+    }
+    static bool s_built = false;
+    static int  s_focusToolsFrames = 0;  // >0: re-issue SetWindowFocus("Tools") after autodock build
+    if (!s_built) {
+        s_built = true;
+        if (s_autodock) {
+            // Right-column width = the reserved panel strip (vpW - fixed scene width).
+            // Falls back to 0.26 of the window until the fixed rect is known (frame 1).
+            float vpW = vp->Size.x > 1.0f ? vp->Size.x : 1.0f;
+            float panelPx = vpW * 0.26f;
+            panelPx = std::max(panelPx, 64.0f);
+            panelPx = std::min(panelPx, vpW - 256.0f);
+            float ratio = panelPx / vpW;
+
+            ImGui::DockBuilderRemoveNode(dockId);
+            ImGui::DockBuilderAddNode(dockId, ImGuiDockNodeFlags_DockSpace | ImGuiDockNodeFlags_PassthruCentralNode);
+            ImGui::DockBuilderSetNodeSize(dockId, vp->Size);
+            ImGuiID rightId = 0, centerId = 0;
+            ImGui::DockBuilderSplitNode(dockId, ImGuiDir_Right, ratio, &rightId, &centerId);
+            // EXACT ImGui::Begin titles (grep-verified). The HUD overlay (##statushud)
+            // and the tiny "MC2 Editor" status line are intentionally left as overlays.
+            static const char* kPanels[] = {
+                "Tools", "Mission Tools", "Place Tool", "Map Generator", "Objects",
+                "Object Inspector", "Inspector", "AI / Brain / Orders",
+                "Scene Outliner", "Asset Browser",
+                "Debug Overlays", "Task Monitor", "Foliage Detail", "Renderer Features",
+                "Mission Save Readiness", "Graphics Options  [Ctrl+Shift+G]"
+            };
+            for (auto & kPanel : kPanels)
+                ImGui::DockBuilderDockWindow(kPanel, rightId);
+            ImGui::DockBuilderFinish(dockId);
+
+            // All panels share the right-column node, so they render as a tab strip.
+            // ImGui's default selected-tab heuristic lands on "Debug Overlays", which
+            // confuses users who expect to land on the editing Tools. Force "Tools" to
+            // be the active tab on launch (only under autodock so a saved imgui.ini
+            // layout with AUTODOCK=0 still wins).
+            s_focusToolsFrames = 3;  // reinforce a few frames; panels Begin() after us
+        }
+    }
+
+    // Apply the deferred "select Tools tab" request. SetWindowFocus(name) is a request
+    // resolved when "Tools" next Begin()s (later this frame), so a single call on the
+    // build frame can be lost to a panel grabbing focus during its own submission.
+    // Re-issue for a few frames after the dock is built, then stop touching focus so
+    // the user's tab selection sticks.
+    if (s_focusToolsFrames > 0) {
+        ImGui::SetWindowFocus("Tools");
+        --s_focusToolsFrames;
+    }
+
+
 }
 
 void GuiRuntime::NewFrame() {
@@ -462,7 +436,7 @@ void GuiRuntime::NewFrame() {
     // Solution: poll Win32 state here, directly before ImGui::NewFrame(), so
     // that when NewFrame runs it has accurate mouse position and can set
     // WantCaptureMouse correctly for this frame's message dispatch.
-    if (s_editorMode && !ui_script::enabled()) {
+    if (s_editorMode) {
         ImGuiIO& io = ImGui::GetIO();
 
         // Mouse position: convert cursor screen coords to GL child HWND client coords.
@@ -531,7 +505,6 @@ void GuiRuntime::NewFrame() {
         bool F_cur = (::GetAsyncKeyState('F') & 0x8000) != 0;
         bool G_cur = (::GetAsyncKeyState('G') & 0x8000) != 0;
         if (F_cur != s_F) { io.AddKeyEvent(ImGuiKey_F, F_cur); s_F = F_cur; }
-        io.AddKeyEvent(ImGuiKey_GraveAccent, (::GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0);
         if (G_cur != s_G) { io.AddKeyEvent(ImGuiKey_G, G_cur); s_G = G_cur; }
     }
 #endif
@@ -553,7 +526,6 @@ void GuiRuntime::NewFrame() {
     // pointer must hit-test like a real one, so lift it for NewFrame only.
     const bool liftNoMouse = input::scriptActive() && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoMouse);
     if (liftNoMouse) ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
-    ui_script::frame();
     ImGui::NewFrame();
     if (liftNoMouse) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (!s_editorMode) {

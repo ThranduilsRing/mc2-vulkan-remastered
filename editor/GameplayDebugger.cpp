@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 /***************************************************************
 * FILENAME: GameplayDebugger.cpp
 * DESCRIPTION: Read-only "Gameplay Debugger" ImGui panel.
@@ -109,7 +108,7 @@ void GameplayDebugger::Draw()
     if (liveActive)
     {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.4f, 1.0f, 0.5f, 1.0f));
-        unsigned long ageMs = mc2::time::ticks32() - EditorPlaytest::LiveMoversStamp();
+        unsigned long ageMs = GetTickCount() - EditorPlaytest::LiveMoversStamp();
         ImGui::Text("LIVE from playtest  (%d movers, %.1fs ago)",
             (int)live.size(), ageMs / 1000.0f);
         ImGui::PopStyleColor();

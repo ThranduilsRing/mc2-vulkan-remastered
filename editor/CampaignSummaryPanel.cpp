@@ -152,7 +152,7 @@ void CampaignSummaryPanel::Draw()
     // narrow autodock column) and stays readable at HiDPI font sizes.
     const float k = ImGui::GetIO().FontGlobalScale > 0.f ? ImGui::GetIO().FontGlobalScale : 1.f;
     ImGui::SetNextWindowSize(ImVec2(480.f * k, 560.f * k), ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Campaign Overview", &s_open))
+    if (!ImGui::Begin("Campaign Overview", &s_open, ImGuiWindowFlags_NoDocking))
     {
         ImGui::End();
         return;

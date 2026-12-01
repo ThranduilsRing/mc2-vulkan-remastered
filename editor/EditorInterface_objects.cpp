@@ -118,8 +118,7 @@ void EditorInterface::rotateSelectedObjectsDegrees( float deg )
 // the old appearance snapshot, mutate the live appearance, re-bake the static GPU
 // recipe, then note the new position so the action's location-based undo can find
 // the object at its new pose. No new transform/undo system.
-bool EditorInterface::applyObjectTransform( EditorObject* obj, float worldX, float worldY, float yawDegrees,
-                                          ModifyBuildingAction* pending )
+bool EditorInterface::applyObjectTransform( EditorObject* obj, float worldX, float worldY, float yawDegrees )
 {
 	if ( !obj || !obj->appearance() || !land )
 		return false;
@@ -129,9 +128,8 @@ bool EditorInterface::applyObjectTransform( EditorObject* obj, float worldX, flo
 	if ( obj->getForestID() != -1 )
 		return false;
 
-	ModifyBuildingAction* pAction = pending ? pending : new ModifyBuildingAction;
-	if (!pending)
-		pAction->addBuildingInfo( *obj );   // captures OLD snapshot + OLD position
+	ModifyBuildingAction* pAction = new ModifyBuildingAction;
+	pAction->addBuildingInfo( *obj );   // captures OLD snapshot + OLD position
 
 	glm::vec3 newPos;
 	newPos.x = worldX;
@@ -155,11 +153,9 @@ bool EditorInterface::applyObjectTransform( EditorObject* obj, float worldX, flo
 	// buildingIDs must hold the object's CURRENT position so the action's
 	// getObjectAtLocation-based undo/redo can locate it (it was captured at the
 	// OLD position by addBuildingInfo).
-	if (!pending)
-	{
-		pAction->updateNotedObjectPositions();
-		undoMgr.AddAction( pAction );
-	}
+	pAction->updateNotedObjectPositions();
+
+	undoMgr.AddAction( pAction );
 
 	if ( EditorData::instance )
 		EditorData::instance->MissionNeedsSaving( true );

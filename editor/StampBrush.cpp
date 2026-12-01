@@ -2,7 +2,6 @@
 StampBrush.cpp : see StampBrush.h
 \*************************************************************************************************/
 
-#include "GuiRuntime.h"
 #include "StampBrush.h"
 
 #ifndef CAMERA_H
@@ -28,7 +27,7 @@ static bool projectPtGL_brush( Camera* eye, const glm::vec3& wp, float& sx, floa
 	ModernClipResult r = eye->projectModernClipGL( wp );
 	if ( r.clip.w <= 1e-4f ) return false;
 	float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-	GuiRuntime::EditorSceneViewport( &vmx, &vmy, &vax, &vay );
+	gos_GetViewport( &vmx, &vmy, &vax, &vay );
 	const float ndcX = r.clip.x / r.clip.w;
 	const float ndcY = r.clip.y / r.clip.w;
 	sx = vax + ( ndcX * 0.5f + 0.5f ) * vmx;

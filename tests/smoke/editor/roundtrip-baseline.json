@@ -133,66 +133,6 @@
   },
   "reason": "E-W stock editor FIT writer floor; authored document state, exact bytes, no masks.",
   "stock_allowlist": {
-    "data/art/gui/mcl_cm_5.png": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "9aaf280827b7bc7af969011c459eddf932d14730730c2e9a38e876a62af1375c"
-    },
-    "data/art/gui/mcl_cm_5.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "09dd0d4ba627b7e1c38dba40224e11938a1238f2a6d97352c229b780c2d6a5e9"
-    },
-    "data/art/gui/mcl_cm_op1_1.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "33dcf50cb78723e0ad970c1ca7772ac92ccb1518991ed646dbf5bd40d678cef9"
-    },
-    "data/art/gui/mcl_cm_op1_2.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "ee1aaf632f4f925aedbb65b2836f05f413ab06e11b41b395cd4d16a20739dad1"
-    },
-    "data/art/gui/mcl_cm_op1_3.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "9d9f424fab356f8cce70a75af43a6b921ecffadecc97653b8b3f56d1c4a42bae"
-    },
-    "data/art/gui/mcl_cm_op1_4.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "5c162c95fc8d742aa0b3e03f39abd93d6a6542c9f6efd89598df7d7a65f67cfa"
-    },
-    "data/art/gui/mcl_cm_op1_5.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "b3045b25eabba0207600f503fc00dd9fdd04ac5be88088f8a3973ee9398c1825"
-    },
-    "data/art/gui/mcl_cm_op1_6.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "367f5039c87d6ba0f5e9ada40ff593bcaa176c3eb171c145d2c646b61ca8652d"
-    },
-    "data/art/gui/mcl_cm_op2_1.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "95cb980d2f61cb0dcea9c676bbd83c5d12135e3fa43610c3a781ffc537b73c40"
-    },
-    "data/art/gui/mcl_cm_op2_2.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "5cee4de32776252d44c584b453f5e3c8e4ebdb139d59abea4fde0a0337e4e06c"
-    },
-    "data/art/gui/mcl_cm_op2_3.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "262b14ef832f8cdb33bad638f4e1509e10bf9de8a99521646fbb71be0156ec7c"
-    },
-    "data/art/gui/mcl_cm_op3_1.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "2fe72f683b810e031f8b7a8d524f9b88d301a24027dcc9e0e15a5fe93e76f5c0"
-    },
-    "data/art/gui/mcl_cm_op3_2.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "0f8900df33a08f866aea51c1c0ab4707984e4bc6a51f722585e3007356543e36"
-    },
-    "data/art/gui/mcl_cm_op3_3.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "d5ba877ee9c5be40264922109f36de095a787cef34e04f11226a57b4cbb298d3"
-    },
-    "data/art/gui/mcl_cm_op3_4.tga": {
-      "reason": "Tracked authored mech lab UI art; editor-exercise-2 allowance.",
-      "sha256": "005e6c287ef197da8cd78e8557e0d1736e5c948492ea0700e1d93bbbb1b1f21e"
-    },
     "data/objects/badpilots.csv": {
       "reason": "Stock-derived decode of misc.fst badpilots.csv (archive entry compressed-size equals uncompressed-size, so the generic extractor returns its 44 zlib bytes). zlib.decompress yields the original 44-byte PMWGreen/PMWRegular/PMWVeteran/PMWElite catalog, byte-identical to mc2srcdata-fresh/objects/BadPilots.csv. No authored metadata changed.",
       "sha256": "d7d84d0f79afd52c6f73072f41be8c7203a72b53c3cd018a9548b77487ea9fd8"

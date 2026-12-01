@@ -1,4 +1,3 @@
-#include "steady_ticks.h"
 #include <algorithm>
 #include "mc2_czstring.h"
 #include "vk_render_infra.h"
@@ -166,7 +165,7 @@ static void build_crash_folder(void)
                        "{}\\crash_{:04}-{:02}-{:02}_{:02}{:02}{:02}_{:03}_{}_{}",
                        crashes_root,
                        st.wYear, st.wMonth, st.wDay,
-                       st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, GetCurrentProcessId(), mc2::time::ticks64());
+                       st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, GetCurrentProcessId(), GetTickCount64());
     CreateDirectoryA(g_crash_folderA, nullptr);
 
     MultiByteToWideChar(CP_ACP, 0, g_crash_folderA, -1,

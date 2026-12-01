@@ -10,7 +10,6 @@
 
 #define SELECTIONBRUSH_CPP
 
-#include "GuiRuntime.h"
 #include "stdafx.h"
 #include "SelectionBrush.h"
 
@@ -181,7 +180,7 @@ bool SelectionBrush::paint( glm::vec3& worldPos, int screenX, int screenY )
 					if ( r.clip.w <= 1e-4f )            // at/behind the near plane (signed w)
 						return false;
 					float vmx = 0.f, vmy = 0.f, vax = 0.f, vay = 0.f;
-					GuiRuntime::EditorSceneViewport( &vmx, &vmy, &vax, &vay );
+					gos_GetViewport( &vmx, &vmy, &vax, &vay );
 					const float ndcX = r.clip.x / r.clip.w;
 					const float ndcY = r.clip.y / r.clip.w;
 					outSx = vax + (ndcX * 0.5f + 0.5f) * vmx;

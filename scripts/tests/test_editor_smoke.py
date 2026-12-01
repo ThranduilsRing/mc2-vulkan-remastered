@@ -24,18 +24,20 @@ class EditorCpuPickResizeTests(unittest.TestCase):
     def test_forward_pick_uses_viewport_pixels_after_resize(self):
         source = (SCRIPT.parents[1] / "editor/EditorObjectMgr_pick.cpp").read_text()
         body = source.split("EditorObject* EditorObjectMgr::getObjectAtScreenPosition", 1)[1]
-        # Event entry points already convert client pixels to scene pixels.
-        # Rescaling these against the full client would apply the dock twice.
-        for axis in "XY":
-            self.assertIn(f"click{axis} = static_cast<float>(screen{axis});", body)
-        self.assertNotIn("GetClientRect", body)
+        expressions = [re.findall(rf"click{axis} = ([^;]+);", body)[-1]
+                       .replace("(float)", "") for axis in "XY"]
+        # Execute the production arithmetic: native size, resize, nonuniform
+        # scaling and a viewport offset must all hit the projected centre.
+        for width, height, ax, ay in [(1920, 1080, 0, 0), (1280, 720, 0, 0),
+                                      (1000, 800, 40, 30)]:
+            values = dict(screenX=width / 2, screenY=height / 2,
+                          clientWidth=width, clientHeight=height,
+                          vmx=1920, vmy=1080, vax=ax, vay=ay)
+            with self.subTest(width=width, height=height):
+                self.assertEqual(eval(expressions[0], {"__builtins__": {}}, values), ax + 960)
+                self.assertEqual(eval(expressions[1], {"__builtins__": {}}, values), ay + 540)
         self.assertIn("EditorObjectMgr_ConsiderScreenPick(*iter, clickX, clickY", body)
         self.assertNotIn("inverseProject(", body)
-        camera = (SCRIPT.parents[1] / "mclib/camera.h").read_text()
-        for wrapper in ("projectForSelectionPicking", "projectForScreenXY"):
-            projection = camera.split(f"inline bool {wrapper} (", 1)[1].split("inline bool ", 1)[0]
-            self.assertNotIn("gos_GetViewport(", projection)
-            self.assertIn("vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY", projection)
 
 
 class ShadowEditGradingTests(unittest.TestCase):
