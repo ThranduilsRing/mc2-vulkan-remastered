@@ -3,6 +3,7 @@
 #include "logistics_internal.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include <string_view>
+#include "../GameOS/gameos/gos_render.h"
 
 using enum MissionLoadType;
 
@@ -14,6 +15,7 @@ extern unsigned int MultiPlayCommanderId;
 
 int _stdcall Logistics::beginMission(void*, int, void*[])
 {
+	const graphics::HangLoadScope missionLoad;
 
 	if (MPlayer)
 		MPlayer->setMode(MULTIPLAYER_MODE_LOADING);

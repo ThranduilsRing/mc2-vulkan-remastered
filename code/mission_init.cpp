@@ -1016,6 +1016,7 @@ extern void preloadMissionSupportAtLoad();
 // shared locals live in MissionInitFrame. The Tracy zone and the missionFileName char-array reset stay here.
 void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dropZoneID, glm::vec3* dropZoneList, char commandersToLoad[8][3], long numMoversPerCommander)
 {
+	const graphics::HangLoadScope missionLoad;
 	struct SimulationPhase {
 		bool previous = simPresentationPass;
 		SimulationPhase() { simPresentationPass = false; }

@@ -449,7 +449,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 		else
 		{
 			setup();
-			crashbundle_content_fd(handle, m_fileName.c_str(), looseOwner);
+			crashbundle_content_fd(handle, opened.physicalPath.empty() ? m_fileName : opened.physicalPath, looseOwner);
 	
 			//------------------------------------------------------------
 			// NEW FUNCTIONALITY!!!
