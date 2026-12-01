@@ -97,6 +97,7 @@
 #include "gos_render.h"     // graphics::make_current_context
 #include "gos_postprocess.h" // gosPostProcess + getGosPostProcess() — OID scan diagnostic
 #include "GuiRuntime.h"      // RTT viewport rect (central-node origin) for pick offset
+#include "../GameOS/gameos/gos_input.h"
 // g_imguiInitialized is defined in GuiRuntime/GuiRuntime.cpp.
 extern bool g_imguiInitialized;
 

@@ -67,3 +67,24 @@ def test_box_run_wiring():
     src = (ROOT / "tools" / "box_run.py").read_text(encoding="utf-8")
     assert "-DMC2_IMGUI=ON" in src   # front-end screens render black on the box without ImGui
     assert "screen:*)" in src and "scripts/screen_shot.py" in src
+
+
+@pytest.mark.parametrize("complete,code,pixels,expected", [
+    (True, 0, [200] * 300, 0), (False, 0, [200] * 300, 2),
+    (True, 1, [200] * 300, 2), (True, 0, [0] * 300, 3),
+])
+def test_scripted_exit_requires_complete_clean_exit_and_image(tmp_path, monkeypatch, complete, code, pixels, expected):
+    from smoke_lib import nofocus
+    exe = tmp_path / "mc2.exe"
+    exe.touch()
+    class Process:
+        returncode = code
+        def poll(self): return self.returncode
+    def spawn(*args, **kwargs):
+        kwargs["stdout"].write(("[UI_SCRIPT] complete steps=4\n" if complete else "")
+                               + "[EXIT] gos_TerminateApplication called\n")
+        _tga(Path(kwargs["env"]["MC2_SCREENSHOT_PATH"]), pixels)
+        return Process()
+    monkeypatch.setattr(nofocus, "spawn", spawn)
+    assert ss.run(exe, "mainmenu", tmp_path / "out",
+                  declared={"MC2_UI_SCRIPT": "exercise.script"}, show_window=False) == expected

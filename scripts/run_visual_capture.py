@@ -1072,7 +1072,7 @@ def main() -> int:
     if args.screen:
         import screen_shot
         return screen_shot.run(Path(args.exe), args.screen, Path(args.out_dir or "tests/visual/captures/screens"),
-                               declared=env_pin.parse_declarations(args.env_declare))
+                               declared=env_pin.parse_declarations(args.env_declare), show_window=args.show_window)
 
     # WATER-VISUAL-GATE-1 concurrent-safety: opt out of the global kill, and
     # always restore the desktop cursor on exit (the sweep parks it center).

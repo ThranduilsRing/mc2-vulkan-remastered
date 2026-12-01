@@ -276,11 +276,7 @@ void EditorInterface::updateCameraInput()
 	if ( ::GetForegroundWindow() == GetSafeHwnd() || ::IsChild( GetSafeHwnd(), ::GetForegroundWindow() )
 	     || ::GetForegroundWindow() == ::GetParent( GetSafeHwnd() ) )
 	{
-		bool imguiMouse = false;
-#ifdef MC2_IMGUI
-		imguiMouse = ( ImGui::GetCurrentContext() != nullptr ) && ImGui::GetIO().WantCaptureMouse;
-#endif
-		if ( !imguiMouse )
+		if ( !input::imguiOwnsMouse() )
 		{
 			POINT cp;
 			::GetCursorPos( &cp );
@@ -1072,7 +1068,7 @@ void EditorInterface::render()
 		if (GuiRuntime::EditorScenePoint(brushX,brushY)) curBrush->render(brushX,brushY);
 		renderTerrainSelection();
 
-		if ( painting && !dragging )
+		if ( painting && !dragging && !input::imguiOwnsMouse() )
 		{
 			GetCursorPos( &pt );
 			ScreenToClient( &pt );
