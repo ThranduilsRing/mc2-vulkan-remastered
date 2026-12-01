@@ -459,6 +459,8 @@ def payload(src_root, manifest_path=MANIFEST, kit_rel=KIT_REL, receipts=None):
 
 def build_importer(src_root):
     """Ninja checks the real source/header closure even when an old exe exists."""
+    from provision_deps import provision
+    provision()
     import configure_ninja as cn
     from bootstrap_worktree_build import find_cmake
     root = Path(src_root).resolve()

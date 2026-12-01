@@ -17,7 +17,7 @@
 #   build64-tgdump/RelWithDebInfo/tg_import_dump.exe <model.glb> [--ground]
 
 cmake_minimum_required(VERSION 3.16)
-if(CMAKE_HOST_WIN32 OR DEFINED ENV{VCPKG_ROOT})
+if(CMAKE_HOST_WIN32 OR DEFINED ENV{MC2_DEPS})
     include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Mc2Vcpkg.cmake")   # SDL3 comes from the pinned vcpkg SDK
 endif()
 project(tg_import_dump C CXX)  # C: 3rdparty/basisu compiles zstd/zstddeclib.c
