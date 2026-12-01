@@ -208,10 +208,10 @@ HITCH_RE = re.compile(r"\[HITCH v2\] frame=(\d+) ms=([0-9.]+)")
 
 def hitch_ms(text: str) -> list:
     """Frame times of every [HITCH v2] line except the frames that carry a mission load (the first one, and the first after each
-    save load or save write): a load or save is judged by the load meter, not by this per-frame limit."""
+    save load or save write), and screenshot readbacks requested by the harness. Gameplay frames keep the hard ceiling."""
     out, skip = [], True
     for line in text.splitlines():
-        if "[SAVELOAD] op=load_begin" in line or "[SAVELOAD] op=save" in line:
+        if "[SAVELOAD] op=load_begin" in line or "[SAVELOAD] op=save" in line or "[SCREENSHOT v1] wrote " in line:
             skip = True
             continue
         m = HITCH_RE.search(line)

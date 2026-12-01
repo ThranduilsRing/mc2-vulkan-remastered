@@ -56,6 +56,12 @@ def test_hitch_skips_the_load_frame():
     assert ppc.hitch_ms(text) == [30.5]
 
 
+def test_capture_overhead_does_not_hide_the_next_gameplay_hitch():
+    text = ("[HITCH v2] frame=1 ms=900.0\n[SCREENSHOT v1] wrote after_focus.tga\n"
+            "[HITCH v2] frame=20 ms=1940.6\n[HITCH v2] frame=21 ms=1470.0\n")
+    assert ppc.hitch_ms(text) == [1470.0]
+
+
 def test_blank_detection(tmp_path):
     header = bytes(18)
     drawn = tmp_path / "drawn.tga"
