@@ -15,6 +15,21 @@
 
 using namespace mc2shadow;
 
+TEST_CASE("cook cache: concurrent reader preserves an identical published entry") {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "mc2-cook-shared-reader";
+    const mc2cache::CacheKind kind{"model-", ".mci", 4, 1024};
+    const std::vector<uint8_t> bytes{1, 2, 3};
+    REQUIRE(mc2cache::writeEntry(dir.string(), kind, 1, bytes));
+    const auto path = mc2cache::entryPath(dir.string(), kind, 1);
+    auto* reader = std::fopen(path.string().c_str(), "rb");
+    REQUIRE(reader);
+    CHECK(mc2cache::writeEntry(dir.string(), kind, 1, bytes));
+    std::fclose(reader);
+    CHECK(mc2cache::readEntry(dir.string(), kind, 1) == bytes);
+    fs::remove_all(dir);
+}
+
 TEST_CASE("cook cache: large model recipe reader accepts 303 MiB and rejects over 512 MiB") {
     namespace fs = std::filesystem;
     const auto dir = fs::temp_directory_path() / "mc2-large-model-recipe";
