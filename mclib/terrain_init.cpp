@@ -85,6 +85,7 @@ BeautySigVerdict computeBeautySig(std::string_view terrainName, int mapSide, con
 
 // Derive the map extents and block counts from the vertex count.
 void Terrain::initMapExtents(unsigned long verticesPerMapSide, unsigned long visibleVertices) {
+    ZoneScopedN("Terrain::initMapExtents");
 	realVerticesMapSide = verticesPerMapSide;
 	halfVerticesMapSide = realVerticesMapSide >> 1;
 	blocksMapSide = realVerticesMapSide / verticesBlockSide;
@@ -104,6 +105,7 @@ void Terrain::initMapExtents(unsigned long verticesPerMapSide, unsigned long vis
 
 // Create the terrain heap on first load.
 void Terrain::initTerrainHeap(volatile float& percent, float percentRange) {
+    ZoneScopedN("Terrain::initTerrainHeap");
 	//-----------------------------------------------------------------
 	// Startup to Terrain Heap
 
@@ -113,6 +115,7 @@ void Terrain::initTerrainHeap(volatile float& percent, float percentRange) {
 
 // Create the terrain texture set on first load.
 void Terrain::initTerrainTextures(PacketFile* pakFile, volatile float& percent, float percentRange) {
+    ZoneScopedN("Terrain::initTerrainTextures");
 	//-----------------------------------------------------------------
 	// Startup the Terrain Texture Maps
 	if ( !terrainTextures )
@@ -138,6 +141,7 @@ void Terrain::initTerrainTextures(PacketFile* pakFile, volatile float& percent, 
 
 // Pick the colour-map name and create the colour map when its image exists.
 void Terrain::initColorMapTexture(PacketFile* pakFile, volatile float& percent, float percentRange) {
+    ZoneScopedN("Terrain::initColorMapTexture");
 	//-----------------------------------------------------------------
 	// Startup the Terrain Color Map
 	if ( !terrainTextures2 && pakFile)
@@ -173,6 +177,7 @@ void Terrain::initColorMapTexture(PacketFile* pakFile, volatile float& percent, 
 
 // Allocate the object-block, active-vertex and mover / used block lists.
 void Terrain::initObjBlockLists(volatile float& percent, float percentRange) {
+    ZoneScopedN("Terrain::initObjBlockLists");
 	mapTopLeft3d.x = -worldUnitsMapSide / 2.0f;
 	mapTopLeft3d.y = worldUnitsMapSide / 2.0f;
 
@@ -206,6 +211,7 @@ void Terrain::initObjBlockLists(volatile float& percent, float percentRange) {
 
 // Create the map data manager and upload the height texture.
 void Terrain::initMapData(PacketFile* pakFile, volatile float& percent, float percentRange) {
+    ZoneScopedN("Terrain::initMapData");
 	//----------------------------------------------------------------------
 	// Calculate size of each mapblock
 	long blockSize = verticesBlockSide * verticesBlockSide;
@@ -232,6 +238,7 @@ void Terrain::initMapData(PacketFile* pakFile, volatile float& percent, float pe
 
 // LOD chunk: allocate and initialise the block and superchunk metadata.
 void Terrain::lodAllocMeta() {
+    ZoneScopedN("Terrain::lodAllocMeta");
 	// terrainChunkSide = ceil((vertices-1) / verticesBlockSide)
 	s_terrainChunkSide = ((realVerticesMapSide - 1) + verticesBlockSide - 1) / verticesBlockSide;
 	s_superchunkSide   = (s_terrainChunkSide + 3) / 4;
@@ -289,6 +296,7 @@ void Terrain::lodAllocMeta() {
 
 // LOD chunk: upload the full heightfield and per-vertex material to the GPU.
 void Terrain::lodHeightUpload(TerrainLodInitFrame& lf) {
+    ZoneScopedN("Terrain::lodHeightUpload");
 	auto& elev = lf.elev;
 	auto& ttype = lf.ttype;
 	int n = static_cast<int>(realVerticesMapSide) * static_cast<int>(realVerticesMapSide);
@@ -312,6 +320,7 @@ void Terrain::lodHeightUpload(TerrainLodInitFrame& lf) {
 
 // LOD chunk: load the control-map sidecar when its gate is on.
 void Terrain::lodControlMap() {
+    ZoneScopedN("Terrain::lodControlMap");
 	// TERRAIN-CONTROLMAP-SAMPLE-1: v1 = OVERRIDE-ONLY PASSTHROUGH. Gate
 	// MC2_TERRAIN_CONTROLMAP default OFF (mirrors MC2_TERRAIN_LOD_CHUNK's
 	// read pattern above). When ON, load an authored sidecar PNG (RGBA8,
@@ -398,6 +407,7 @@ void Terrain::lodControlMap() {
 
 // LOD chunk: load the overlay-v2 sidecar when its gate is on.
 void Terrain::lodOverlayV2() {
+    ZoneScopedN("Terrain::lodOverlayV2");
 	// TERRAIN-OVERLAY-V2-PARITY-1: v1 = ADDITIVE sidecar composite (legacy
 	// cement-word + overlay pass stays verbatim). Gate MC2_TERRAIN_OVERLAY_V2
 	// default OFF (mirrors MC2_TERRAIN_CONTROLMAP's read pattern above). When
@@ -512,6 +522,7 @@ void Terrain::lodOverlayV2() {
 
 // LOD chunk: load the shoreline-mask sidecar when its gate is on.
 void Terrain::lodShorelineMask() {
+    ZoneScopedN("Terrain::lodShorelineMask");
 	if (s_beautySig.state == 2) {
 		mc2::fmt::print_out("[SHORELINE v1] REJECTED: gameplay height signature mismatch; shoreline_mask sidecar not loaded\n");
 		return;
@@ -724,6 +735,7 @@ bool loadShoreField(mc2::czstring stem, int mapSide, std::vector<float>& out, in
 
 // LOD chunk: build the water-shore edge data when the shore mode asks for it.
 void Terrain::lodWaterShore() {
+    ZoneScopedN("Terrain::lodWaterShore");
 	if (s_beautySig.state == 2) {
 		mc2::fmt::print_out("[WATER_SHORE_EDGE v1] REJECTED: gameplay height signature mismatch; shore_field and visual_height reads skipped\n");
 		return;
@@ -849,6 +861,7 @@ void Terrain::reloadVisualHeightWithPassability(MissionMap* gm) {
 
 // LOD chunk: load the 4x visual heightfield bake when its gate is on.
 void Terrain::lodVisualHeight(TerrainLodInitFrame& lf) {
+    ZoneScopedN("Terrain::lodVisualHeight");
 	auto& elev = lf.elev;
 	TerrainRuntime::setCpuVisualHeight(nullptr, 0);
 	s_visualHeightSynth = false;
@@ -1197,6 +1210,7 @@ void Terrain::lodVisualHeight(TerrainLodInitFrame& lf) {
 
 // LOD chunk: flag the blocks that contain concrete so the LOD pass keeps them fine.
 void Terrain::lodFlagConcrete(TerrainLodInitFrame& lf) {
+    ZoneScopedN("Terrain::lodFlagConcrete");
 	auto& ttype = lf.ttype;
 	// Step 5c: flag blocks containing concrete (material 3). The cement
 	// word is per-tile; a coarse-LOD triangle spans several tiles and gets
@@ -1220,6 +1234,7 @@ void Terrain::lodFlagConcrete(TerrainLodInitFrame& lf) {
 
 // Allocate the vertex and quad lists and the map cell arrays.
 void Terrain::initVertexQuadLists(unsigned long visibleVertices) {
+    ZoneScopedN("Terrain::initVertexQuadLists");
 	//----------------------------------------------------------------------
 	// Create the VertexList
 	numberVertices = 0;
@@ -1240,6 +1255,7 @@ void Terrain::initVertexQuadLists(unsigned long visibleVertices) {
 
 // Start loading the colour map when it exists.
 void Terrain::initColorMapLoad() {
+    ZoneScopedN("Terrain::initColorMapLoad");
 	//-----------------------------------------------------------------
 	// Startup the Terrain Color Map
 	if ( terrainTextures2  && !(terrainTextures2->colorMapStarted))
@@ -1321,6 +1337,7 @@ static void applyTerrainBiome(FitIniFile* mission) {
 
 // Select the terrain material profile for this mission.
 void Terrain::initMaterialProfile() {
+    ZoneScopedN("Terrain::initMaterialProfile");
 	g_terrainAuthoredMaterialsOnly = false;
 	//-----------------------------------------------------------------
 	// C1 tactical material profile selection. Whitelist-only; default

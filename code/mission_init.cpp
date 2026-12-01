@@ -767,16 +767,16 @@ void Mission::initMissionSettings(MissionInitFrame& f) {
 		result = missionFile->readIdULong("NumRandomRPbuildings", MPlayer->numRandomResourceBuildings);
 	}
 
-	Footprints::init();
+	{ ZoneScopedN("Mission::init Footprints"); Footprints::init(); }
 
 	ObjectManager = new GameObjectManager;
 	if (!ObjectManager)
 		Fatal(0, " Mission.init: unable to create ObjectManager ");
-	ObjectManager->init("object2", 716799, 3072000);
+	{ ZoneScopedN("Mission::init ObjectManager"); ObjectManager->init("object2", 716799, 3072000); }
 	gosASSERT(result == NO_ERR);
 
 	
-	ObjectManager->initCollisionSystem(missionFile);
+	{ ZoneScopedN("Mission::init CollisionSystem"); ObjectManager->initCollisionSystem(missionFile); }
 }
 
 // Open the terrain pak and load, prime and size the terrain.
@@ -1036,58 +1036,58 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 	f.missionFileView = &missionFile;
 	f.missionName = missionName;
 	resetOrderIngress(); // Old tokens cannot cross reinitialization.
-	{ MC2_LOAD_SCOPE("init.initPrologue"); initPrologue(f); }
-	{ MC2_LOAD_SCOPE("init.initTeamRelations"); initTeamRelations(loadType); }
-	{ MC2_LOAD_SCOPE("init.initCoreSystems"); initCoreSystems(); }
+	{ ZoneScopedN("init.initPrologue"); MC2_LOAD_SCOPE("init.initPrologue"); initPrologue(f); }
+	{ ZoneScopedN("init.initTeamRelations"); MC2_LOAD_SCOPE("init.initTeamRelations"); initTeamRelations(loadType); }
+	{ ZoneScopedN("init.initCoreSystems"); MC2_LOAD_SCOPE("init.initCoreSystems"); initCoreSystems(); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initGameSystemRanges"); initGameSystemRanges(f); }
-	{ MC2_LOAD_SCOPE("init.initGameSystemGeneral"); initGameSystemGeneral(f); }
-	{ MC2_LOAD_SCOPE("init.initGameSystemHazards"); initGameSystemHazards(f); }
+	{ ZoneScopedN("init.initGameSystemRanges"); MC2_LOAD_SCOPE("init.initGameSystemRanges"); initGameSystemRanges(f); }
+	{ ZoneScopedN("init.initGameSystemGeneral"); MC2_LOAD_SCOPE("init.initGameSystemGeneral"); initGameSystemGeneral(f); }
+	{ ZoneScopedN("init.initGameSystemHazards"); MC2_LOAD_SCOPE("init.initGameSystemHazards"); initGameSystemHazards(f); }
 	memset(missionFileName,0,80);
 	strncpy(missionFileName,missionName,79);
-	{ MC2_LOAD_SCOPE("init.initMissionFile"); initMissionFile(dropZoneList, f); }
-	{ MC2_LOAD_SCOPE("init.initSkyAndTeamReset"); initSkyAndTeamReset(f); }
-	{ MC2_LOAD_SCOPE("init.initTeamsAndCommanders"); initTeamsAndCommanders(loadType, dropZoneList, commandersToLoad, f); }
-	{ MC2_LOAD_SCOPE("init.initTriggerAndDropZone"); initTriggerAndDropZone(f); }
-	{ MC2_LOAD_SCOPE("init.initMissionSettings"); initMissionSettings(f); }
+	{ ZoneScopedN("init.initMissionFile"); MC2_LOAD_SCOPE("init.initMissionFile"); initMissionFile(dropZoneList, f); }
+	{ ZoneScopedN("init.initSkyAndTeamReset"); MC2_LOAD_SCOPE("init.initSkyAndTeamReset"); initSkyAndTeamReset(f); }
+	{ ZoneScopedN("init.initTeamsAndCommanders"); MC2_LOAD_SCOPE("init.initTeamsAndCommanders"); initTeamsAndCommanders(loadType, dropZoneList, commandersToLoad, f); }
+	{ ZoneScopedN("init.initTriggerAndDropZone"); MC2_LOAD_SCOPE("init.initTriggerAndDropZone"); initTriggerAndDropZone(f); }
+	{ ZoneScopedN("init.initMissionSettings"); MC2_LOAD_SCOPE("init.initMissionSettings"); initMissionSettings(f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initTerrain"); initTerrain(f); }
+	{ ZoneScopedN("init.initTerrain"); MC2_LOAD_SCOPE("init.initTerrain"); initTerrain(f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initPathfinding"); initPathfinding(f); }
+	{ ZoneScopedN("init.initPathfinding"); MC2_LOAD_SCOPE("init.initPathfinding"); initPathfinding(f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initAblCoreLibs"); initAblCoreLibs(f); }
+	{ ZoneScopedN("init.initAblCoreLibs"); MC2_LOAD_SCOPE("init.initAblCoreLibs"); initAblCoreLibs(f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initMissionScript"); initMissionScript(f); }
-	{ MC2_LOAD_SCOPE("init.initWarriorsHeader"); initWarriorsHeader(f); }
-	{ MC2_LOAD_SCOPE("init.loadWarriors"); loadWarriors(f); }
+	{ ZoneScopedN("init.initMissionScript"); MC2_LOAD_SCOPE("init.initMissionScript"); initMissionScript(f); }
+	{ ZoneScopedN("init.initWarriorsHeader"); MC2_LOAD_SCOPE("init.initWarriorsHeader"); initWarriorsHeader(f); }
+	{ ZoneScopedN("init.loadWarriors"); MC2_LOAD_SCOPE("init.loadWarriors"); loadWarriors(f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.soakAutowinCheck"); soakAutowinCheck(f); }
-	{ MC2_LOAD_SCOPE("init.loadBrainParamsPhase"); loadBrainParamsPhase(f); }
-	{ MC2_LOAD_SCOPE("init.loadMissionFitOpord"); loadMissionFitOpord(f); }
-	{ MC2_LOAD_SCOPE("init.loadBrainRuntime"); loadBrainRuntime(f); }
-	{ MC2_LOAD_SCOPE("init.loadTacticWeights"); loadTacticWeights(f); }
-	{ MC2_LOAD_SCOPE("init.loadBrainDispatch"); loadBrainDispatch(f); }
-	{ MC2_LOAD_SCOPE("init.initPartsHeader"); initPartsHeader(f); }
-	{ MC2_LOAD_SCOPE("init.initPartsLoad"); initPartsLoad(loadType, dropZoneID, dropZoneList, commandersToLoad, numMoversPerCommander, f); }
+	{ ZoneScopedN("init.soakAutowinCheck"); MC2_LOAD_SCOPE("init.soakAutowinCheck"); soakAutowinCheck(f); }
+	{ ZoneScopedN("init.loadBrainParamsPhase"); MC2_LOAD_SCOPE("init.loadBrainParamsPhase"); loadBrainParamsPhase(f); }
+	{ ZoneScopedN("init.loadMissionFitOpord"); MC2_LOAD_SCOPE("init.loadMissionFitOpord"); loadMissionFitOpord(f); }
+	{ ZoneScopedN("init.loadBrainRuntime"); MC2_LOAD_SCOPE("init.loadBrainRuntime"); loadBrainRuntime(f); }
+	{ ZoneScopedN("init.loadTacticWeights"); MC2_LOAD_SCOPE("init.loadTacticWeights"); loadTacticWeights(f); }
+	{ ZoneScopedN("init.loadBrainDispatch"); MC2_LOAD_SCOPE("init.loadBrainDispatch"); loadBrainDispatch(f); }
+	{ ZoneScopedN("init.initPartsHeader"); MC2_LOAD_SCOPE("init.initPartsHeader"); initPartsHeader(f); }
+	{ ZoneScopedN("init.initPartsLoad"); MC2_LOAD_SCOPE("init.initPartsLoad"); initPartsLoad(loadType, dropZoneID, dropZoneList, commandersToLoad, numMoversPerCommander, f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initObjectCounts"); initObjectCounts(loadType, f); }
-	{ MC2_LOAD_SCOPE("init.preloadTickSpawnTypes"); ObjectManager->preloadTickSpawnTypes(); }   // G7: the overlap worker must never load an object type
-	{ MC2_LOAD_SCOPE("init.initGpuAndLighting"); initGpuAndLighting(); }
-	{ MC2_LOAD_SCOPE("init.initSpawnActors"); initSpawnActors(loadType); }
-	{ MC2_LOAD_SCOPE("init.initTerrainObjectsLoad"); initTerrainObjectsLoad(commandersToLoad, f); }
+	{ ZoneScopedN("init.initObjectCounts"); MC2_LOAD_SCOPE("init.initObjectCounts"); initObjectCounts(loadType, f); }
+	{ ZoneScopedN("init.preloadTickSpawnTypes"); MC2_LOAD_SCOPE("init.preloadTickSpawnTypes"); ObjectManager->preloadTickSpawnTypes(); }   // G7: the overlap worker must never load an object type
+	{ ZoneScopedN("init.initGpuAndLighting"); MC2_LOAD_SCOPE("init.initGpuAndLighting"); initGpuAndLighting(); }
+	{ ZoneScopedN("init.initSpawnActors"); MC2_LOAD_SCOPE("init.initSpawnActors"); initSpawnActors(loadType); }
+	{ ZoneScopedN("init.initTerrainObjectsLoad"); MC2_LOAD_SCOPE("init.initTerrainObjectsLoad"); initTerrainObjectsLoad(commandersToLoad, f); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("init.initDisableAndObjectives"); initDisableAndObjectives(f); }
-	{ MC2_LOAD_SCOPE("init.initCommanders"); initCommanders(commandersToLoad, f); }
-	{ MC2_LOAD_SCOPE("init.bindOrderRecipients"); bindOrderRecipients(); } // Commander groups finalize the actors' runtime roster IDs.
-	{ MC2_LOAD_SCOPE("init.admitAuthoredRoutes"); admitAuthoredRoutes(); }
-	{ MC2_LOAD_SCOPE("init.initWeatherCamera"); initWeatherCamera(f); }
-	{ MC2_LOAD_SCOPE("init.initInterface"); initInterface(f); }
-	{ MC2_LOAD_SCOPE("init.initLabTimingAndClose"); initLabTimingAndClose(); }
+	{ ZoneScopedN("init.initDisableAndObjectives"); MC2_LOAD_SCOPE("init.initDisableAndObjectives"); initDisableAndObjectives(f); }
+	{ ZoneScopedN("init.initCommanders"); MC2_LOAD_SCOPE("init.initCommanders"); initCommanders(commandersToLoad, f); }
+	{ ZoneScopedN("init.bindOrderRecipients"); MC2_LOAD_SCOPE("init.bindOrderRecipients"); bindOrderRecipients(); } // Commander groups finalize the actors' runtime roster IDs.
+	{ ZoneScopedN("init.admitAuthoredRoutes"); MC2_LOAD_SCOPE("init.admitAuthoredRoutes"); admitAuthoredRoutes(); }
+	{ ZoneScopedN("init.initWeatherCamera"); MC2_LOAD_SCOPE("init.initWeatherCamera"); initWeatherCamera(f); }
+	{ ZoneScopedN("init.initInterface"); MC2_LOAD_SCOPE("init.initInterface"); initInterface(f); }
+	{ ZoneScopedN("init.initLabTimingAndClose"); MC2_LOAD_SCOPE("init.initLabTimingAndClose"); initLabTimingAndClose(); }
 	// Support craft use the native prop renderer too: register their geometry
 	// before the immutable buffers close, while still behind the loading screen.
-	{ MC2_LOAD_SCOPE("init.preloadMissionSupportAtLoad"); preloadMissionSupportAtLoad(); }
+	{ ZoneScopedN("init.preloadMissionSupportAtLoad"); MC2_LOAD_SCOPE("init.preloadMissionSupportAtLoad"); preloadMissionSupportAtLoad(); }
 	mission_phase_mark("mission_support_ready");
-	{ MC2_LOAD_SCOPE("init.initFinalizeGeometry"); initFinalizeGeometry(); }
+	{ ZoneScopedN("init.initFinalizeGeometry"); MC2_LOAD_SCOPE("init.initFinalizeGeometry"); initFinalizeGeometry(); }
 	graphics::pump_loading_events();
 	mc2::content::reportMission(missionName);
 }

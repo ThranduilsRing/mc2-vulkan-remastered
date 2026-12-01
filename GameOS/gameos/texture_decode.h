@@ -104,6 +104,10 @@ struct TextureArrayCpu {
 // The byte size one level of `a` must have (all layers); 0 for an unknown format.
 size_t textureArrayLevelBytes(const TextureArrayCpu& a, uint32_t level);
 
+// Lossless cooked array. Decode validates the caller's dimensions and complete mip chain.
+std::vector<uint8_t> encodeTextureArray(uint64_t key, const TextureArrayCpu& array);
+bool decodeTextureArray(uint64_t key, std::span<const uint8_t> bytes, TextureArrayCpu& array);
+
 }  // namespace mc2tex
 
 // The level-0 texels of a gos texture handle as its upload took them, for a backend that uploads its own copy: RGBA8 for decoded

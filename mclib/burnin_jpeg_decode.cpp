@@ -4,17 +4,14 @@
 // are stored as JPEG (<name>.burnin.jpg, q90, ~4MB) by tools/mc2texcook/
 // burnin_jpeg.py. terrtxm2.cpp decodes them on load via the wrapper below.
 //
-// We own STB_IMAGE_IMPLEMENTATION here for the VENDORED 3rdparty/stb header.
-// Assimp vendors its OWN copy (3rdparty/assimp/contrib/stb/stb_image.h) and
-// defines STB_IMAGE_IMPLEMENTATION inside its own static archive
-// (3rdparty/assimp/code/Common/Assimp.cpp), so there is no ODR/symbol clash:
-// the two implementations live in different translation units / archives and
-// stb's functions are file-static (stbi__*) plus the public stbi_* set, which
-// the linker resolves per-archive. mclib links assimp PRIVATE.
+// Packed JPGs are rebuilt as lossless PNG by the VFS. Accept both signatures;
+// keep this decoder private so another stb implementation cannot replace it.
 
 #define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_STATIC
 #define STBI_NO_STDIO          // we feed bytes from memory only
-#define STBI_ONLY_JPEG         // burnin sidecars are JPEG only
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_PNG
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "../3rdparty/stb/stb_image.h"
 

@@ -861,6 +861,8 @@ void prewarm(int width,int height) {
     auto& s=state(); const auto begin=std::chrono::steady_clock::now(); const uint64_t before=s.creations;
     const double pipelineMsBefore=s.creationMs;
     const auto warm = [&](std::string_view family, int (*prepare)(int,int)) {
+        ZoneScopedN("Mission::prewarmResource");
+        ZoneName(family.data(), family.size());
         ::graphics::pump_loading_events();
         const auto started=std::chrono::steady_clock::now();
         mc2::load::Scope loadScope(mc2::load::entry(family));   // family names are literals

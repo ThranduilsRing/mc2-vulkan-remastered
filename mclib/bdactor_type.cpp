@@ -12,6 +12,7 @@
 #include "loose_asset_priority.h"
 #include <zlib.h>
 #include <unordered_map>
+#include "gos_profiler.h"
 
 extern char missionName[];
 
@@ -121,6 +122,7 @@ static bool importOverrideRenderShape(const ModelOverrideRecord& ov, std::string
 
 void BldgAppearanceType::init (mc2::czstring fileName)
 {
+    ZoneScopedN("terrainObjects.buildingType");
 	AppearanceType::init(fileName);
 
 	FullPathFileName iniName;
@@ -669,6 +671,7 @@ void BldgAppearanceType::setAnimation (TG_MultiShapePtr shape, DWORD animationNu
 
 void TreeAppearanceType::init (mc2::czstring fileName)
 {
+    ZoneScopedN("terrainObjects.treeType");
 	loadInstanceObserved = false;
 	textureBindings.clear();
 	AppearanceType::init(fileName);
