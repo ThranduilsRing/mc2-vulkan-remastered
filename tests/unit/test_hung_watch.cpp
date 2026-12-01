@@ -83,7 +83,7 @@ TEST_CASE("hang dump: an open quick-load scope holds the dump off for at most 60
     bool dumped = false;
     std::uint64_t at = 0;
     for (std::uint64_t now = 500; now <= 70000 && !dumped; now += 500) {
-        dumped = clock.step(now, 7, hold.stamp(now, 1, 0));   // the scope never closes, no load checkpoint
+        dumped = clock.step(now, 7, hold.stamp(now, 1, now));   // even continuous load checkpoints cannot renew the outer budget
         at = now;
     }
     CHECK(dumped);

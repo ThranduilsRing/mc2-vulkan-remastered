@@ -28,7 +28,17 @@ TEST_CASE("crash-bundle/writer preserves identities and snapshots without the li
         writer.fd(fd, "data/input.bin", "base");
         CHECK(_tell(fd) == 2);
         _close(fd);
-        fs::remove(input); // snapshot must use the captured bytes, not reopen the content
+        // Invalid descriptors are harmless: recording an open must never query or read it.
+        writer.fd(-1, input.string(), "base");
+        { std::ofstream out(input, std::ios::binary); out << "changed after open"; }
+        const auto before = [&] { std::ifstream in(journal); return std::string{std::istreambuf_iterator<char>(in), {}}; }();
+        CHECK(before.find("opened_path") == std::string::npos);
+        REQUIRE(writer.snapshot((dir / "bundle").string()));
+        { std::ifstream in(dir / "bundle" / "content.jsonl");
+          const std::string text{std::istreambuf_iterator<char>(in), {}};
+          CHECK(text.find("bundle-time-prefix") != std::string::npos);
+          CHECK(text.find(std::format("{:016x}", mc2::crash::hash("changed after open", 18))) != std::string::npos); }
+        fs::remove(input); // a removed source still leaves its opened path in the bundle
         REQUIRE(writer.snapshot((dir / "bundle").string().c_str()));
         CHECK_FALSE(writer.snapshot((dir / "missing" / "bundle").string().c_str()));
     }

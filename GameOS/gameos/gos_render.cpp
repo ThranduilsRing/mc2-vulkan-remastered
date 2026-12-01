@@ -376,6 +376,7 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
     const Uint64 now = SDL_GetTicks64();
     const auto edge = hw.step(now, hwnd && IsHungAppWindow(hwnd), pf);
     if (edge == mc2::hung::Edge::None && !hw.lateRow()) return;
+    const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
     const bool trace = mc2_diag::enabled();   // stdout gets the same row (harness logs; the trace may be off)
     const Uint64 stamp = s_lastWindowPumpMs.load(std::memory_order_relaxed), real = s_lastRealPumpMs.load(std::memory_order_relaxed);
     const char* phase = s_mainPhase.load(std::memory_order_relaxed);
@@ -392,8 +393,8 @@ static void sample_hung(mc2::hung::Watch& hw, uint32_t frame)
     if (hw.lateRow()) {
         mc2::fmt::to_buf(data, "{{\"event\":\"watchdog_late\",\"watchdog_late_ms\":{},\"phase\":\"{}\",\"real_pump_gap_ms\":{}}}",
             hw.lateMs, phase, real ? now - real : 0);
-        mc2::fmt::print_out("[MAIN_STALL] frame={} {}\n", frame, data);
-        if (trace) mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
+        mc2::fmt::print_out("[{}] frame={} {}\n", loading ? "SLOW_LOAD" : "MAIN_STALL", frame, data);
+        if (trace) mc2_diag::writeEvent(loading ? "SLOW_LOAD" : "MAIN_STALL", 1, frame, data);
     }
     fflush(stdout);
     if (trace) mc2_diag::flush();
@@ -414,19 +415,20 @@ static void start_main_stall_watchdog()
             sample_hung(hungWatch, g_mc2FrameCounter.load(std::memory_order_relaxed));
             // Hang dump (see HangClock): the window pump stamp is no use here, main's pumped waits refresh it while the frame is stuck.
             const uint32_t frame = g_mc2FrameCounter.load(std::memory_order_relaxed);
+            const bool loading = g_openLoads.load(std::memory_order_relaxed) > 0;
             const Uint64 loadMs = loadHold.stamp(SDL_GetTicks64(), g_openLoads.load(std::memory_order_relaxed) > 0 ? (std::max)(g_loadScopeSerial.load(std::memory_order_relaxed), 1u) : 0u, s_lastLoadPumpMs.load(std::memory_order_relaxed));
             if (hang.step(SDL_GetTicks64(), frame, loadMs))
-                crashbundle_hang_dump("frame counter stalled > 12 s outside loading");
+                crashbundle_hang_dump(loading ? "mission load exceeded 60 s loading budget" : "frame counter stalled > 12 s outside loading");
             const Uint64 last = s_lastWindowPumpMs.load(std::memory_order_relaxed);
             const auto edge = watch.step(last ? SDL_GetTicks64() - last : 0);
             if (edge == mc2::loadpump::StallEdge::None) continue;
             char data[160];
             mc2::fmt::to_buf(data, "{{\"event\":\"{}\",\"gap_ms\":{},\"phase\":\"{}\"}}", edge == mc2::loadpump::StallEdge::Begin ? "begin" : "end",
                              watch.gap, s_mainPhase.load(std::memory_order_relaxed));
-            mc2::fmt::print_out("[MAIN_STALL] frame={} {}\n", frame, data);
+            mc2::fmt::print_out("[{}] frame={} {}\n", loading ? "SLOW_LOAD" : "MAIN_STALL", frame, data);
             fflush(stdout);
             if (!mc2_diag::enabled()) continue;
-            mc2_diag::writeEvent("MAIN_STALL", 1, frame, data);
+            mc2_diag::writeEvent(loading ? "SLOW_LOAD" : "MAIN_STALL", 1, frame, data);
             mc2_diag::flush();
         }
     }).detach();
