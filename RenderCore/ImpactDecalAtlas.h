@@ -239,7 +239,7 @@ inline Layers generate() {
                 }
             }
             // Tangent normal from the height field; the gain is 'how deep' a unit height reads across one tile.
-            const float gain = 6.0f;
+            const float gain = tile >= Tile::CraterAC ? 48.0f : 6.0f;
             for (uint32_t y = 0; y < kSize; ++y) {
                 for (uint32_t x = 0; x < kSize; ++x) {
                     auto H = [&](int xx, int yy) {
