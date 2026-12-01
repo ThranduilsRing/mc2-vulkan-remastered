@@ -54,12 +54,13 @@ def test_frame_encode_reads_are_guarded_with_sdr_fallback():
 def test_windows_hdr_query_is_shared_cached_and_refreshed_at_toggle():
     source = SOURCE.read_text(encoding="utf-8")
     query = body(source, "void queryDisplayHdr(")
-    assert "!refresh && s.hdrPeakCached && s.hdrPeakMonitor == monitor" in query
-    assert "s.windowsHdr = WindowsHdrState::Unknown" in query
-    assert "desc.Monitor == monitor" in query
-    assert "windowsHdrFromColorSpace(static_cast<uint32_t>(desc.ColorSpace), true)" in query
-    assert "s.hdrPeakCached = s.windowsHdr != WindowsHdrState::Unknown" in query
-    assert source.count("GetDesc1(") == 1
+    assert "mc2::platform::QueryDisplayHdr(s.outputWindow" in query
+    assert "s.windowsHdr = !result.cached ? WindowsHdrState::Unknown" in query
+    platform = (SOURCE.parents[2] / "Platform/win32/DisplayHdr.cpp").read_text(encoding="utf-8")
+    assert "!refresh && previous.cached && previous.monitor == monitor" in platform
+    assert "desc.Monitor == monitor" in platform
+    assert platform.count("GetDesc1(") == 1
+    assert source.count("GetDesc1(") == 0
     build = body(source, "bool buildSwapchain(")
     assert build.index("queryDisplayHdr(s, true)") < build.index("decideHdr(")
     assert "s.windowsHdr, surfaceOffersHdr" in build
