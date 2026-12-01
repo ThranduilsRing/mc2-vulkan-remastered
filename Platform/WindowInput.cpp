@@ -28,51 +28,7 @@ static bool g_gos_exit_game_os = false;
 // shim logs the caller's stack so silent exits are debuggable. Gated on
 // env var MC2_TRACE_EXIT so release builds stay quiet by default.
 // (R1-window: moved unchanged from GameOS/gameos/gameos.cpp.)
-#ifdef _WIN32
-#include <windows.h>
-#include <dbghelp.h>
-static void mc2_log_exit_caller(mc2::czstring fn)
-{
-    static const bool s_trace = mc2::gate::get<"MC2_TRACE_EXIT">();
-    static bool s_once = false;
-    if (!s_trace) {
-        if (!s_once) mc2::fmt::print_err("[EXIT] {} called\n", mc2::fmt::safe(fn));
-        s_once = true;
-        return;
-    }
-    s_once = true;
-
-    ZoneScopedN("Shutdown.ExitStack");
-    mc2::fmt::print_err("[EXIT] {} called. Stack:\n", mc2::fmt::safe(fn));
-    HANDLE proc = GetCurrentProcess();
-    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
-    static bool s_sym_initialized = false;
-    if (!s_sym_initialized) { SymInitialize(proc, nullptr, TRUE); s_sym_initialized = true; }
-
-    void* frames[32];
-    USHORT n = CaptureStackBackTrace(1, 32, frames, nullptr);
-    for (USHORT i = 0; i < n; ++i) {
-        char symBuf[sizeof(SYMBOL_INFO) + 512];
-        SYMBOL_INFO* sym = reinterpret_cast<SYMBOL_INFO*>(symBuf);
-        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
-        sym->MaxNameLen = 512;
-        DWORD64 disp64 = 0;
-        const char* symName = "?";
-        IMAGEHLP_LINE64 line{}; line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
-        DWORD dispL = 0;
-        const char* fileName = "?"; DWORD lineNum = 0;
-        if (SymFromAddr(proc, (DWORD64)frames[i], &disp64, sym))
-            symName = sym->Name;
-        if (SymGetLineFromAddr64(proc, (DWORD64)frames[i], &dispL, &line)) {
-            fileName = line.FileName; lineNum = line.LineNumber;
-        }
-        mc2::fmt::print_err("  #{:02d}  {}  ({}:{:d})\n", mc2::fmt::as_i32(i), mc2::fmt::safe(symName), mc2::fmt::safe(fileName), mc2::fmt::as_u32(lineNum));
-    }
-    fflush(stderr);
-}
-#else
-static void mc2_log_exit_caller(const char*) {}
-#endif
+#include "Platform/Crash.hpp"
 
 namespace mc2::platform {
 namespace {
@@ -403,7 +359,7 @@ int GetKeyStatus(int keyIndex)
 void RequestExit(const char* caller)
 {
     g_gos_exit_game_os = true;
-    mc2_log_exit_caller(caller);
+    TraceExitCaller(caller);
 }
 
 bool ExitRequested()

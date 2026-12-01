@@ -1,3 +1,4 @@
+#include "Platform/Input.hpp"
 #include <optional>
 #include <utility>
 #include <SDL3/SDL.h>
@@ -24,9 +25,6 @@
 
 extern SDL_Window* g_sdl_window;
 
-#ifdef PLATFORM_WINDOWS
-#include <windows.h>   // GetAsyncKeyState, GetSystemMetrics, SM_SWAPBUTTON
-#endif
 
 // I3: the pure edge kernel in input_capture_policy.h stores its result in the
 // same byte slots as input::KeyState; the two enums must stay value-identical.
@@ -343,26 +341,7 @@ void updateMouseState() {
     MouseInfo* mi = &g_mouse_info;
     g_script.tick();   // MC2_INPUT_SCRIPT: once per frame, before this frame's state is read
 
-#ifdef PLATFORM_WINDOWS
-    // The editor's GL child HWND uses a custom WndProc (MC2EditorGLChild) that
-    // SDL does not subclass, so SDL_GetMouseState() never reflects clicks on
-    // the GL viewport.  Poll Win32 hardware state directly instead.
-    // The focus/gesture filter below blocks background and activation clicks.
-    Uint32 button_state = 0;
-    {
-        // Respect OS left/right button swap setting.
-        const bool swapped = ::GetSystemMetrics(SM_SWAPBUTTON) != 0;
-        const DWORD lBtn = swapped ? VK_RBUTTON : VK_LBUTTON;
-        const DWORD rBtn = swapped ? VK_LBUTTON : VK_RBUTTON;
-        if (::GetAsyncKeyState(lBtn)        & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_LEFT);
-        if (::GetAsyncKeyState(VK_MBUTTON)  & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_MIDDLE);
-        if (::GetAsyncKeyState(rBtn)        & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_RIGHT);
-        if (::GetAsyncKeyState(VK_XBUTTON1) & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_X1);
-        if (::GetAsyncKeyState(VK_XBUTTON2) & 0x8000) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_X2);
-    }
-#else
-    Uint32 button_state = SDL_GetMouseState(nullptr, nullptr);
-#endif
+    Uint32 button_state = mc2::platform::InputMouseButtons();
 
     // Route each gesture at its press; keep that ownership through release.
     if (g_script.active) {   // Desktop input must not leak into off-screen proofs.
@@ -453,21 +432,21 @@ void updateKeyboardState() {
     {
         // Helper: apply one Win32 key state into last_state_[scancode].
         const int kStateLen = static_cast<int>((sizeof(ki->last_state_)/sizeof(ki->last_state_[0])));
-        auto injectModifier = [&](SDL_Scancode sc, DWORD vk) {
+        auto injectModifier = [&](SDL_Scancode sc) {
             int idx = static_cast<int>(sc);
             if (idx < 0 || idx >= kStateLen) return;
             // A script owns all keys; the SDL scan advanced their edges once.
             if (g_script.active) return;
             const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[idx]);
-            const bool down = (::GetAsyncKeyState(vk) & 0x8000) != 0;
+            const bool down = mc2::platform::InputKeyDown(sc);
             ki->last_state_[idx] = static_cast<uint8_t>(capture::keyboardEdge(prev, down, s_imguiWantsKeyboard, s_blockedKeys[idx]));
         };
-        injectModifier(SDL_SCANCODE_LCTRL,  VK_LCONTROL);
-        injectModifier(SDL_SCANCODE_RCTRL,  VK_RCONTROL);
-        injectModifier(SDL_SCANCODE_LSHIFT, VK_LSHIFT);
-        injectModifier(SDL_SCANCODE_RSHIFT, VK_RSHIFT);
-        injectModifier(SDL_SCANCODE_LALT,   VK_LMENU);
-        injectModifier(SDL_SCANCODE_RALT,   VK_RMENU);
+        injectModifier(SDL_SCANCODE_LCTRL);
+        injectModifier(SDL_SCANCODE_RCTRL);
+        injectModifier(SDL_SCANCODE_LSHIFT);
+        injectModifier(SDL_SCANCODE_RSHIFT);
+        injectModifier(SDL_SCANCODE_LALT);
+        injectModifier(SDL_SCANCODE_RALT);
     }
 #endif
 }
@@ -512,7 +491,7 @@ void runSDLAcceptance() {
 #endif
     auto key = [](SDL_Scancode sc, bool down) { g_script.keys[sc] = down; updateKeyboardState(); };
     key(SDL_SCANCODE_A, true);
-    const DWORD a = gos_GetKey();
+    const std::uint32_t a = gos_GetKey();
     check("key-edge-repeat", a == ((KEY_A << 8) | 'a') && gos_GetKey() == a && g_keyboard_info.last_state_[SDL_SCANCODE_A] == 1);
     gos_KeyboardFlush();
     check("flush-held", gos_GetKey() == 0 && g_keyboard_info.last_state_[SDL_SCANCODE_A] == 1);

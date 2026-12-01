@@ -21,3 +21,4 @@ extern "C" void crashbundle_trigger_test_crash(void) {
     volatile int* p = nullptr;
     *p = 0xDEADC0DE;
 }
+namespace mc2::platform { void TraceExitCaller(const char*) {} }

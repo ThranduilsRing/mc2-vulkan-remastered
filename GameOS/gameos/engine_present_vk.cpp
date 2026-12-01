@@ -26,10 +26,6 @@
 #include "vk_texture_residency.h"
 #include "vk_one_shot.h"
 #include "texture_decode.h"   // gos_GetTextureTexelsByGlName
-// Define Win32 surface entrypoints before volk.h (vulkan_context.cpp).
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 #include "vulkan_context.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
 #include "mc2_diag_verbose.h"
@@ -1893,7 +1889,7 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
     };
 
     // Create the Vulkan surface on the visible SDL_WINDOW_VULKAN game window.
-    // Reuse its HWND so presentation and input belong to the same window.
+    // SDL selects the native surface backend for this window.
     VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
     if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface))
         return fail(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
