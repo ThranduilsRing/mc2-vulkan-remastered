@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <string_view>
 
@@ -54,7 +55,7 @@ struct LoadHold {
     std::uint64_t stamp(std::uint64_t now, std::uint32_t scope, std::uint64_t lastPumpMs) {
         if (scope == 0) { open = 0; return lastPumpMs; }
         if (open != scope) { open = scope; openSinceMs = now; }
-        if (lastPumpMs > openSinceMs) openSinceMs = lastPumpMs;
+        openSinceMs = (std::max)(openSinceMs, lastPumpMs);
         return now - openSinceMs < kCapMs ? now : openSinceMs;
     }
 };
