@@ -502,6 +502,7 @@ void GameObjectManager::registerStaticPropsForMissionLoad() {
 void GameObjectManager::buildStaticShadowCasterSet() {
 	ZoneScopedN("GameObjectManager::buildStaticShadowCasterSet"); MC2_LOAD_SCOPE("GameObjectManager::buildStaticShadowCasterSet");
 	mc2shadow::StaticCasterSet& set = mc2shadow::staticCasterSet();
+	static_assert(TREE == mc2shadow::kObjectClassTree && TREEBUILDING == mc2shadow::kObjectClassTreeBuilding);   // caster categories (static_caster_set.h)
 	set.beginRebuild();
 	auto addAll = [&set](auto objects, mc2shadow::CasterKind kind) {
 		for (GameObjectPtr obj : objects) {

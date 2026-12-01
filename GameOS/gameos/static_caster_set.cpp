@@ -289,6 +289,7 @@ uint64_t StaticCasterSet::resolve(std::vector<GpuStaticPropInstance>& leaves, bo
     std::vector<GpuStaticPropInstance> one;
     for (uint32_t i : resolveOrder()) {
         const StaticCasterEntry& e = entries_[i];
+        if (casterHiddenByDebugView(e)) continue;   // scene debug view: a hidden category casts nothing
         one.clear();
         if (GpuStaticPropRegistry::getRecipeShadowLeaves(e.recipeIndex, one) == 0) continue;
         if (wantHash) {

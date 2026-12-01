@@ -306,6 +306,8 @@ std::optional<ShadowBake::BakeKeys> ShadowBake::inputsReady(const ShadowBakeInpu
     uint64_t h = mc2shadow::fnv1a(nullptr, 0);
     const uint64_t setVersion = set.version();
     h = mc2shadow::fnv1a(&setVersion, sizeof(setVersion), h);
+    const uint32_t casterCategories = mc2shadow::casterCategoryMask();   // scene debug view: a toggled category rebakes
+    h = mc2shadow::fnv1a(&casterCategories, sizeof(casterCategories), h);
     h = mc2shadow::fnv1a(&side, sizeof(side), h);
     h = mc2shadow::fnv1a(&halfMap, sizeof(halfMap), h);
     h = mc2shadow::fnv1a(&sun, sizeof(sun), h);
