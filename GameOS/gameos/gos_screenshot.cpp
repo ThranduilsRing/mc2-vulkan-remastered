@@ -67,7 +67,7 @@ void deliver(unsigned int w, unsigned int h, const unsigned char* rgba) {
         mc2::fmt::print_err("[SCREENSHOT v1] cannot open {} for writing\n", mc2::fmt::safe(req.path.c_str()));
     }
     if (ok)
-        mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, vk_present)\n", mc2::fmt::safe(req.path.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h));
+        mc2::fmt::print_err("[SCREENSHOT v1] wrote {} ({:d}x{:d}, vk_present) frame={}\n", mc2::fmt::safe(req.path.c_str()), mc2::fmt::as_u32(w), mc2::fmt::as_u32(h), g_mc2RenderFrame);
     if (req.done) req.done(req.path.c_str(), ok, static_cast<int>(w), static_cast<int>(h));
 }
 
