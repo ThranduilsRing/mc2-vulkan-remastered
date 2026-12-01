@@ -371,7 +371,7 @@ bool decodeTextureArray(uint64_t key, std::span<const uint8_t> bytes, TextureArr
     for (size_t i = 0; i < 6; ++i) if (mc2cache::getLE(bytes, i * 8, 8) != fields[i]) return false;
     size_t offset = 48;
     uint32_t levels = 0;
-    for (uint32_t w = a.width, h = a.height;; w = std::max(1u, w / 2), h = std::max(1u, h / 2)) {
+    for (uint32_t w = a.width, h = a.height;; w = std::clamp(w / 2, 1u, a.width), h = std::clamp(h / 2, 1u, a.height)) {
         const uint64_t size = uint64_t{w} * h * a.layers * 4;
         if (size > bytes.size() - 8 - offset) return false;
         offset += static_cast<size_t>(size); ++levels;
