@@ -1587,6 +1587,19 @@ def test_lane_card_generation():
     assert '- Never push.' in output and '- Prove offline first.' in output
     assert 'Host detail' not in output and 'Keep local' not in output
     assert card.generate(source.replace('Never push', 'Never upload')) != output
+    rules = ['- Game-run defaults: about 15 s. Determinism 20 s; --acceptance orchestrator-only.',
+             '- Priority: games BelowNormal. Never raise priority.',
+             '- **Tooling test:** keep tools that catch bugs. Delete waste.',
+             '- Drives: use G:. Nothing over about 1 MB into git.']
+    output = card.generate('\n'.join(rules))
+    assert all(rule in output for rule in rules)
+
+
+def test_lane_card_matches_canonical_rules():
+    import gen_lane_card as card
+    if not card.SOURCE.is_file():
+        pytest.skip('canonical lane rules are absent on this host')
+    assert card.OUTPUT.read_text(encoding='utf-8') == card.generate(card.SOURCE.read_text(encoding='utf-8'))
 
 
 def test_committed_lane_card_and_agent_allowlists():

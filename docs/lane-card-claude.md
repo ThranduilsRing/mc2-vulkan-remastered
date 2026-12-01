@@ -28,6 +28,7 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - **Look lanes are two-stage:** PROTOTYPE = at most ~80 TOTAL code lines across C++, shaders AND Python/cook/tool scripts , and 0 test/doc/bookmark lines, then ONE owner-pose 4K PNG you opened and described.
 - **Size ceiling:** non-runtime lines may not exceed 1.5x the runtime lines of your diff, and a fix under 25 runtime lines gets at most 40 test lines. Never commit `docs/plans/*.md` or dead-end essays; notes go in G:/mc2-tmp/<slotNN>/notes/.
 - **No lateral merges:** never `git merge`/cherry-pick another lane's unpromoted branch.
+- **Tooling test (owner 11-12):** the only tooling we keep is what speeds up reviews and merges. A tool, guard, test, gate row or precheck that adds wall time without catching things is deleted, not repaired. No new tooling lanes while the freeze is on.
 
 ## 2. Budget and tokens
 - Budget is context, not calls: auto-compaction is at 300k tokens. Lanes cap at 200 tool calls and 2 hours of active time, including build and lease waits; any single gap between calls counts at most 20 min, so a dead session is not billed. Before your 15th read write a state note (G:/mc2-tmp/<slotNN>/notes/<branch>-state.md, the slot scratch, never in the worktree: a worktree notes/ dir blocks lane_slot release): items, file:line sites, plan, green receipts, next steps.
@@ -47,6 +48,7 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - Commit on your own lane branch (never detached HEAD), by pathspec, at most about 25 files per commit. No bare `git stash`. Never `sed -i` tracked files.
 - Kill only PIDs you started; never by image name, never another lane's mc2.exe, never --kill-existing.
 - Never `find /` or any whole-drive scan.
+- Priority: games BelowNormal; builds, cooks and tools Idle on the CPU_SPLIT `compile` mask (A:/Games/mc2-ops/idle_run.py does both). Never raise a game's priority. Keep CPU-parallel tools within JOBS (processes x threads).
 - Do not end your turn with a live child you own: wait with one background task or stop it.
 - Never take the owner's mouse or focus: launch games, viewers and editors only through the harness.
 - Long runs: foreground with a timeout, or run_in_background; never nohup or a trailing `&`.
@@ -55,7 +57,7 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - Worktree: a fixed slot, `py -3 tools/lane_slot.py acquire --branch <name> [--base <ref>] [--no-warm]`. Never `git worktree add` lane worktrees.
 - Install: `G:/mc2-installs/<branch>` unless the brief names another; `release` deletes it, so archive crash evidence first. Never infer a target from old naming.
 - One install per lane; every extra copy is deleted before you report.
-- Drives: E: is a slow HDD the owner does not trust; lanes never WRITE to E:. Scratch: only your slot root G:/mc2-tmp/<slotNN>/; TMP=TEMP=TMPDIR=G:/mc2-tmp; no build trees on G:. Never write to C: except the game's own save folder for save/load tests.
+- Drives: E: is a slow HDD the owner does not trust; lanes never WRITE to E:. Scratch: only your slot root G:/mc2-tmp/<slotNN>/; TMP=TEMP=TMPDIR=G:/mc2-tmp; no build trees on G:. Never write to C: except the game's own save folder for save/load tests. Nothing over about 1 MB into git.
 
 ## 7. Proof (overrides any older line in a brief that asks for more)
 - **Non-sim changes need only the owner's thumbs-up**.
@@ -66,6 +68,7 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - Lint once at the final tip, before the first game run and before the PC build: `py -3 tools/cxx17_ratchet/cxx17_ratchet.py --check --worktree`, then `py -3 tools/lane_merge.py --lint HEAD`. Never commit `--regenerate-all` output: the merge regenerates them once.
 - Never cut: production compile, fault-injection tests, CPU-to-shader layout validation, cross-target layout/ODR, executable/tree identity, missing-evidence rejection, deploy isolation, lease-order controls.
 - Merge-window/scheduled only: full check-contracts, full `scripts/tests`, build_all_targets, tier1.
+- Game-run defaults: about 15 s mission time; worst-view captures 15-20 s; Tracy 15-20 s; `tools/sim_determinism.py check <m>` 20 s; `run_battle_bench.py` 1 x 20 s (`--acceptance` is orchestrator-only).
 - A base break: name it, do not fix it; the orchestrator routes it once.
 
 ## 8. Cleanup and crash evidence
