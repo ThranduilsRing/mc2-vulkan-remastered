@@ -1,0 +1,242 @@
+"""Host OS operations for background harnesses; policy stays with the callers."""
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import List, Optional
+
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_STILL_ACTIVE = 259
+ENGINE_IMAGES = frozenset({"mc2.exe", "mc2-asan.exe", "mc2", "editrel.exe", "mission editor.exe"})
+
+def _open(pid: int):
+    import ctypes
+    return ctypes.windll.kernel32.OpenProcess(_PROCESS_QUERY_LIMITED_INFORMATION, 0, int(pid))
+
+
+def pid_alive(pid: int) -> bool:
+    """True if a process with this pid exists on this host. Never sends a signal."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = _open(pid)
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong(0)
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return True
+            return code.value == _STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    if sys.platform == "linux":
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return False  # Exited children remain in /proc until their parent reaps them.
+        except (OSError, IndexError):
+            pass
+    try:
+        os.kill(int(pid), 0)    # POSIX only: signal 0 sends nothing
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def process_create_time(pid: int) -> Optional[int]:
+    """Stable start token (Windows FILETIME or Linux boot ticks); None if unknown."""
+    if sys.platform == "linux" and pid > 0:
+        try:
+            # /proc stat field 22: boot-relative start ticks, stable across PID reuse.
+            return int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19])
+        except (OSError, ValueError, IndexError):
+            return None
+    if sys.platform == "darwin" and pid > 0:
+        import psutil
+        try:
+            return int(psutil.Process(pid).create_time() * 1_000_000)
+        except psutil.Error:
+            return None
+    if os.name != "nt" or pid <= 0:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    h = _open(pid)
+    if not h:
+        return None
+    try:
+        c, e, k, u = (wintypes.FILETIME() for _ in range(4))
+        if not k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+            return None
+        return (c.dwHighDateTime << 32) | c.dwLowDateTime
+    finally:
+        k32.CloseHandle(h)
+
+
+class _PROCESSENTRY32W:
+    """Built lazily: ctypes structures are only needed on Windows."""
+    _cls = None
+
+    @classmethod
+    def get(cls):
+        if cls._cls is None:
+            import ctypes
+
+            class PROCESSENTRY32W(ctypes.Structure):
+                _fields_ = [("dwSize", ctypes.c_ulong), ("cntUsage", ctypes.c_ulong), ("th32ProcessID", ctypes.c_ulong),
+                            ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)), ("th32ModuleID", ctypes.c_ulong),
+                            ("cntThreads", ctypes.c_ulong), ("th32ParentProcessID", ctypes.c_ulong),
+                            ("pcPriClassBase", ctypes.c_long), ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_wchar * 260)]
+            cls._cls = PROCESSENTRY32W
+        return cls._cls
+
+
+def engine_processes(images=ENGINE_IMAGES, exclude: Optional[set] = None) -> List[tuple]:
+    """Running engine processes as (pid, image name), read from a Toolhelp snapshot: no subprocess, no desktop call, never kills.
+    WHY here and not behind the cursor-guard switch: whether another lane's engine is running is a fact the lease needs in every
+    environment, including one that has the test switch set."""
+    if sys.platform == "linux":
+        out = []
+        for entry in Path("/proc").glob("[0-9]*"):
+            try:
+                pid = int(entry.name)
+                name = (entry / "comm").read_text().strip()
+                if name in images and pid not in (exclude or set()):
+                    out.append((pid, name))
+            except (OSError, ValueError):
+                continue
+        return out
+    if sys.platform == "darwin":
+        import psutil
+        return [(p.pid, p.info["name"]) for p in psutil.process_iter(["name"])
+                if p.info["name"] in images and p.pid not in (exclude or set())]
+    if os.name != "nt":
+        return []
+    import ctypes
+    exclude = exclude or set()
+    out: List[tuple] = []
+    try:
+        k32 = ctypes.windll.kernel32
+        snap = k32.CreateToolhelp32Snapshot(0x00000002, 0)            # TH32CS_SNAPPROCESS
+        if not snap or snap == ctypes.c_void_p(-1).value:
+            return []
+        try:
+            entry = _PROCESSENTRY32W.get()()
+            entry.dwSize = ctypes.sizeof(entry)
+            ok = k32.Process32FirstW(snap, ctypes.byref(entry))
+            while ok:
+                name = entry.szExeFile
+                if name.lower() in images and entry.th32ProcessID not in exclude:
+                    out.append((int(entry.th32ProcessID), name))
+                ok = k32.Process32NextW(snap, ctypes.byref(entry))
+        finally:
+            k32.CloseHandle(snap)
+    except Exception:
+        return out
+    return out
+
+
+def image_path(pid: int) -> Optional[str]:
+    """Full path of the process image, lower-cased with forward slashes; None if unknown."""
+    if sys.platform == "linux" and pid > 0:
+        try:
+            return _norm(os.readlink(f"/proc/{pid}/exe"))
+        except OSError:
+            return None
+    if sys.platform == "darwin" and pid > 0:
+        import psutil
+        try:
+            return _norm(psutil.Process(pid).exe())
+        except psutil.Error:
+            return None
+    if os.name != "nt" or pid <= 0:
+        return None
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    h = _open(pid)
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wintypes.DWORD(len(buf))
+        if not k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return None
+        return _norm(buf.value)
+    finally:
+        k32.CloseHandle(h)
+
+
+def _norm(p: str) -> str:
+    path = str(p).replace("\\", "/")
+    return path.casefold() if os.name == "nt" else path
+
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def file_lock(fh):
+    if sys.platform == "win32":
+        import msvcrt
+        if fh.tell() == 0:
+            fh.write(b"0")
+            fh.flush()
+        while True:
+            fh.seek(0)
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                time.sleep(0.02)
+    else:
+        import fcntl
+        fcntl.flock(fh, fcntl.LOCK_EX)
+    try:
+        yield
+    finally:
+        if sys.platform == "win32":
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def keep_display_on() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        prev = ctypes.windll.kernel32.SetThreadExecutionState(0x80000003)
+        return prev != 0
+    except Exception:
+        return False
+
+
+def startupinfo(show_window: bool = False):
+    """Nonactivating Windows startup info; no desktop calls on POSIX."""
+    if sys.platform != "win32":
+        return None
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow = 4 if show_window else 7
+    return si
+
+
+def user32():
+    """No-op on hosts without the Windows desktop API."""
+    if sys.platform != "win32":
+        return None
+    try:
+        return ctypes.windll.user32
+    except Exception:
+        return None

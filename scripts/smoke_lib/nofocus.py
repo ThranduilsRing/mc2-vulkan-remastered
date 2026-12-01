@@ -63,6 +63,8 @@ Enforced by `scripts/check-background-launch.py` (wired into check-contracts).
 """
 from __future__ import annotations
 
+from . import host_os
+
 import atexit
 import os
 import re
@@ -325,22 +327,7 @@ def apply_env(env: "Optional[dict]" = None, *, small_window: bool = True,
 
 def startupinfo(show_window: bool = False):
     """STARTUPINFO that never activates. None on non-win32."""
-    if sys.platform != "win32":
-        return None
-    si = subprocess.STARTUPINFO()
-    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-    # SW_SHOWMINNOACTIVE(7): minimized, never activated -- the default, because
-    # a merely-non-activating visible window (4) still paints over the game the
-    # user is playing. show_window=True picks 4 for perf runs, which must not
-    # be throttled by SDL's minimized-window sleep, but still never activates.
-    #
-    # A user-present session (MC2_HARNESS_ALLOW_FOREGROUND=1) wants the window
-    # VISIBLE (composite-capture harnesses read desktop pixels), so it gets 4
-    # too -- but it NEVER gets the old `return None` (= SW_SHOWDEFAULT, which
-    # activates). Visible is permitted there; activating is not.
-    si.wShowWindow = (SW_SHOWNOACTIVATE if (show_window or allow_foreground())
-                      else SW_SHOWMINNOACTIVE)
-    return si
+    return host_os.startupinfo(show_window or allow_foreground())
 
 
 def popen_kwargs(show_window: bool = False, **extra) -> dict:

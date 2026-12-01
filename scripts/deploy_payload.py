@@ -81,7 +81,7 @@ REUSE_NAME = ".deploy-inputs.json"
 
 def editor_only_payload(rel):
     rel = str(rel).replace("\\", "/").casefold()
-    return rel in {"mission editor.exe", "mission editor.pdb", "run-editor.bat"} or rel.startswith("tools/terrain_gen/")
+    return rel in {"mission editor.exe", "mission editor.pdb", "run-editor.bat", "run-editor.py"} or rel.startswith("tools/terrain_gen/")
 
 
 _PAUSE = {"depth": 0, "since": 0.0, "total": 0.0}
@@ -1828,7 +1828,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     deployed copy can be recorded).
     """
     items = []
-    native = exe_name == "mc2"
+    native = exe_name == "mc2"  # Linux and macOS loose-binary path (no .app packaging yet)
     exe_src = os.path.join(build_dir, exe_name)
     if require_build and not os.path.isfile(exe_src):
         fail(f"source exe not found: {exe_src}")
@@ -1922,7 +1922,7 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     # Portable community importer and docs; the batch launcher is Windows-only.
     if not native:
         items.append((os.path.join(src_root, "import-campaign.bat"), "import-campaign.bat", "support"))
-    for rel in ("tools/import_campaign.py", "THIRD_PARTY_NOTICES.txt", "docs/modding/IMPORT-CAMPAIGNS.md",
+    for rel in ("import-campaign.py", "tools/import_campaign.py", "THIRD_PARTY_NOTICES.txt", "docs/modding/IMPORT-CAMPAIGNS.md",
                 "docs/modding/campaign-import-status.md", "docs/modding/campaign-import-window.jpg"):
         items.append((os.path.join(src_root, rel), rel, "support"))
     for tree in ("tools/mc2_import", "tools/mc2x_import", "tools/mco_import"):
@@ -2033,7 +2033,11 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     for script in (() if native else SUPPORT_SCRIPTS["editor" if is_editor else "game"]):
         sp = os.path.join(src_root, script)
         items.append((sp, script, "support"))
+    for script in SUPPORT_SCRIPTS["editor" if is_editor else "game"]:
+        name = str(Path(script).with_suffix(".py"))
+        items.append((os.path.join(src_root, name), name, "support"))
     if is_editor:
+        items.append((os.path.join(src_root, "run-mc2.py"), "run-mc2.py", "support"))
         for tree in EDITOR_SUPPORT_TREES:
             tree_abs = os.path.join(src_root, tree)
             if require_build and not os.path.isdir(tree_abs):
@@ -2425,7 +2429,7 @@ def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_t
             continue
         # The game and editor presets share one install: each one's root executables, symbols and launchers are owned by
         # the other preset's payload, not retired by this one (2026-11-14: an editor deploy pruned mc2.exe/mc2.pdb).
-        if not editor_only_payload(rel) and len(parts) == 1 and (parts[0].endswith((".exe", ".pdb")) or (parts[0].startswith("run-") and parts[0].endswith(".bat"))):
+        if not editor_only_payload(rel) and len(parts) == 1 and (parts[0].endswith((".exe", ".pdb")) or (parts[0].startswith("run-") and parts[0].endswith((".bat", ".py")))):
             if shared and retired.is_file():
                 # Carry the previous claim, never bless changed bytes or authorize a source-mtime skip.
                 keep[rel] = (digest, size, None, stamps.get(rel) or verified_stamp(retired, digest))
@@ -2815,7 +2819,7 @@ def verify_only(target_dir, strict):
 TARGET_PRESETS = {
     "game": {
         "target_dir": "A:/Games/mc2-opengl/mc2-win64-v0.4",
-        "exe_name": "mc2.exe" if sys.platform == "win32" else "mc2",
+        "exe_name": paths.executable("mc2"),
         "build_subdir": os.path.join("build64", "RelWithDebInfo"),
         "ninja_subdir": "build64-ninja",
     },
@@ -3419,7 +3423,7 @@ def main():
     if not target_dir:
         ap.error("a target dir is required: pass it positionally or via "
                  "--target game|editor")
-    exe_name = args.exe_name or (preset["exe_name"] if preset else "mc2.exe")
+    exe_name = args.exe_name or (preset["exe_name"] if preset else paths.executable("mc2"))
     if preset:
         log(f"preset '{args.target}': target {preset['target_dir']}, "
             f"exe {preset['exe_name']}, build {preset['build_subdir']}")

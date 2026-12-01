@@ -1,5 +1,9 @@
 """Play-path gate verdict logic (scripts/smoke_lib/playpath_checks.py): what counts as a hang, a silent death or a blank screen."""
 import sys
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("Windows play-path window messages and process handles", allow_module_level=True)
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

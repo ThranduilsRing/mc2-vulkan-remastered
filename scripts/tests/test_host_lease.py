@@ -401,7 +401,7 @@ def _worktree_copy(root, name):
     lane = root / name
     (lane / "scripts" / "smoke_lib").mkdir(parents=True)
     (lane / "scripts" / "__init__.py").write_text("", encoding="utf-8")
-    for mod in ("__init__.py", "bounded_wait.py", "child_registry.py", "host_lease.py"):
+    for mod in ("__init__.py", "bounded_wait.py", "child_registry.py", "host_lease.py", "host_os.py"):
         shutil.copy(os.path.join(ROOT, "scripts", "smoke_lib", mod), lane / "scripts" / "smoke_lib" / mod)
     return lane
 

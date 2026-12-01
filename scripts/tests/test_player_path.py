@@ -1,5 +1,9 @@
 """run_player_path.py: scenario parsing, env hygiene, and an end-to-end run against a fake engine (no game launch)."""
 import sys
+import pytest
+
+if sys.platform != "win32":
+    pytest.skip("Windows play-path window messages and process handles", allow_module_level=True)
 import textwrap
 from pathlib import Path
 

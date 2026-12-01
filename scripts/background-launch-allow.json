@@ -45,7 +45,7 @@
     "scripts/run_mp_pair_linux.py": "Linux headless peers under slot.sh --game; only owned PIDs are stopped",
     "tools/farm/mod_smoke.py": "Runs only sys.executable scripts/run_smoke.py with console_child; that harness owns offscreen launch, leases and game PID cleanup.",
     "tools/mw5_mechs/make_mech.py": "Offline mech-pack builder: runs only dotnet extraction, umodel export and its own pipeline scripts (Blender, cook, pack) via idle_run.py with console_child; never the game.",
-    "tools/import_campaign.py":"Runs only innoextract --extract with console_child and captured stdio; never executes the supplied installer or the game.",
+    "tools/import_campaign.py": "Runs only innoextract --extract with console_child and captured stdio; never executes the supplied installer or the game.",
     "scripts/tests/test_campaign_marker_selection.py": "Runs only the compiled mission-selection input fixture and its C++ compiler through console_child with captured stdio; never the game or a visible window.",
     "scripts/tests/test_font_shutdown_lifetime.py": "Runs only the compiled renderer lifetime unit fixture through console_child.child_kwargs; never the game or a visible window.",
     "scripts/tests/test_gate_parity.py": "Runs cmake -P on a probe script and the stock-data checker with the current Python (console_child, captured stdio); never the game.",
@@ -200,7 +200,10 @@
     "scripts/tests/test_foliage_night_ambient.py": "Runs only the shader tools glslangValidator, spirv-opt and spirv-dis (shader_common.find_tool), captured; never the game.",
     "scripts/tests/test_tree_retexture.py": "Runs only texconv (texcook.TEXCONV) to decode a cooked KTX2 back to PNG, captured; never the game.",
     "tools/test_brief_check.py": "Runs only the Python interpreter on tools/brief_check.py and git on a throwaway repo, captured; never the game.",
-    "tools/overlay_upscale/overlay_tile_upscale_x16.py": "Manual offline art cook: runs only the realesrgan-ncnn-vulkan upscaler (path from --ncnn / MC2_REALESRGAN_EXE); never the game or a visible window."
+    "tools/overlay_upscale/overlay_tile_upscale_x16.py": "Manual offline art cook: runs only the realesrgan-ncnn-vulkan upscaler (path from --ncnn / MC2_REALESRGAN_EXE); never the game or a visible window.",
+    "tools/mc2fx/dist/mc2fx-console.py": "Owner interactive gosFX shell; retains the console.",
+    "tools/mc2fx/dist/mc2fx-preview.py": "Owner interactive gosFX previewer; never an unattended game run.",
+    "tools/mc2weapon_gui/dist/mc2weapon-gui.py": "Owner interactive weapon editor; never an unattended game run."
   },
   "input_injection": {
     "scripts/game_auto.py": "synthetic-input driver; keys, chords and clicks gated by keys_allowed()/allow_foreground()",
@@ -210,11 +213,7 @@
   "image_kill": {},
   "os_kill": {
     "scripts/tests/test_host_lease_batch.py": "intentionally terminates its own fake batch holder to prove dead-holder takeover; never a liveness probe or engine kill",
-    "scripts/smoke_lib/child_registry.py": "POSIX-only branch of pid_alive (signal 0 is a probe there); the Windows path uses OpenProcess"
+    "scripts/smoke_lib/host_os.py": "POSIX-only branch of pid_alive (signal 0 is a probe there); the Windows path uses OpenProcess"
   },
-  "user_tools": {
-    "tools/mc2fx/dist/mc2fx-preview.bat": "shipped dist script: double-click launcher of the gosFX previewer",
-    "tools/mc2weapon_gui/dist/mc2weapon-gui.bat": "shipped dist script: double-click launcher of the weapon editor",
-    "docs/modding/examples/imgui-editing/mod/launch-with-tuning.ps1": "modder example run by a person, shipped in docs"
-  }
+  "user_tools": {}
 }
