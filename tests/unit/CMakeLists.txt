@@ -845,6 +845,8 @@ mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tld->addCBills( 1
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_hiring.inc" CONTENT "${campaign_hiring}")
 mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare(0, 6, \"order \") == 0 &&" "\t\tTeam* pTeam = Team::home;\n\t\tconst long homeCmdr = Commander::home ? Commander::home->getId() : -1;\n\t\tlong sel = 0;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${player_eject}")
+mc2_height_slice(allied_destroy code/objective.cpp "objective_status_type CDestroySpecificEnemyUnit::Status()" "bool CSpecificStructureObjectiveCondition::Read(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/allied_destroy.inc" CONTENT "${allied_destroy}")
 mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
 mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")

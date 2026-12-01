@@ -4,6 +4,34 @@
 #include "techbrain_layer.h"
 #include <vector>
 #include <string>
+#include <cassert>
+
+namespace allied_destroy_test {
+enum objective_status_type { OS_SUCCESSFUL, OS_UNDETERMINED };
+static struct { bool dead = false; long team = 0; } target;
+static bool MoverIsDeadOrDisabled(int) { return target.dead; }
+static bool MoverIsCaptured(int, long team) { return target.team == team; }
+struct CDestroySpecificEnemyUnit {
+    int m_pUnitWID = 1;
+    long m_initialTargetTeam = 0;
+    long Alignment() const { return 0; }
+    objective_status_type Status();
+};
+#include "allied_destroy.inc"
+TEST_CASE("destroy unit objective does not count starting allies as captured") {
+    CDestroySpecificEnemyUnit condition;
+    target = {false, 0};
+    CHECK(condition.Status() == OS_UNDETERMINED);
+    condition.m_initialTargetTeam = 1;
+    target.team = 1;
+    CHECK(condition.Status() == OS_UNDETERMINED);
+    target.team = 0;
+    CHECK(condition.Status() == OS_SUCCESSFUL);
+    condition.m_initialTargetTeam = 0;
+    target.dead = true;
+    CHECK(condition.Status() == OS_SUCCESSFUL);
+}
+}
 
 TEST_CASE("campaign driver admits native eject orders") {
     enum TacticalOrderCode { TACTICAL_ORDER_STOP, TACTICAL_ORDER_HOLD_FIRE,
