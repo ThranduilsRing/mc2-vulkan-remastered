@@ -14,6 +14,7 @@ from ctypes import wintypes
 from pathlib import Path
 
 HITCH_LIMIT_MS = 250.0      # a frame this long after the load is a hang the player feels
+SLOW_LOAD_WARN_ONLY = True  # owner 12-01: warn-only until mission-load-stalls-1 lands; that lane sets it back to False
 BLANK_MIN_DISTINCT = 12     # sampled byte values in a drawn screen; a blank clear colour has 1-3
 WM_NULL, WM_ACTIVATE, WM_CLOSE = 0x0000, 0x0006, 0x0010
 SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE = 4, 7
@@ -185,7 +186,11 @@ def exit_problems(events: list, pids: set, hitch_ms: list, crash_dirs: list, gat
             data = e.get("data") or {}
             gap = max(data.get("gap_ms", 0), data.get("real_pump_gap_ms", 0), data.get("watchdog_late_ms", 0))
             if gap > 2000:
-                problems.append(f"SLOW_LOAD {gap} ms > 2000 ms pid={e.get('pid')} frame={e.get('frame')}")
+                message = f"SLOW_LOAD {gap} ms > 2000 ms pid={e.get('pid')} frame={e.get('frame')}"
+                if SLOW_LOAD_WARN_ONLY:
+                    print(f"WARN: {message} (warn-only until mission-load-stalls-1)", flush=True)
+                else:
+                    problems.append(message)
         if e.get("tag") == "MAIN_STALL" and (e.get("data") or {}).get("event") == "begin":
             message = f"MAIN_STALL begin gap_ms={(e.get('data') or {}).get('gap_ms')} pid={e.get('pid')} frame={e.get('frame')}"
             if not nightly and e.get("frame") == 0:
