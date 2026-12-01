@@ -278,17 +278,16 @@ void ControlGui::setChatText( const char* playerName, const char* message, unsig
 
 	i = MAX_CHAT_COUNT - 1;
 
-	gosASSERT( strlen( message ) < 128 );
-	gosASSERT( strlen( playerName ) < 32 );
-
 	chatInfos[i].backgroundColor = color;
-	strcpy( chatInfos[i].message, message );
-	strcpy( chatInfos[i].playerName, playerName );
+	strncpy( chatInfos[i].message, message, sizeof(chatInfos[i].message) - 1 );
+	chatInfos[i].message[sizeof(chatInfos[i].message) - 1] = '\0';
+	strncpy( chatInfos[i].playerName, playerName, sizeof(chatInfos[i].playerName) - 1 );
+	chatInfos[i].playerName[sizeof(chatInfos[i].playerName) - 1] = '\0';
 	chatInfos[i].time = scenarioTime;
 	chatInfos[i].chatTextColor = chatColor;
 	objectiveObservationSink("chat", "stored", "accepted", chatInfos[i].message);
 
-	long totalHeight = chatEdit.font.height( message, chatEdit.width() );
+	long totalHeight = chatEdit.font.height( chatInfos[i].message, chatEdit.width() );
 	long lineHeight = chatEdit.font.height( "A", chatEdit.width() );
 
 

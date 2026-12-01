@@ -2,6 +2,239 @@
 #include "doctest.h"
 
 #include "techbrain_layer.h"
+#include <vector>
+#include <string>
+#include <cassert>
+
+namespace allied_destroy_test {
+enum objective_status_type { OS_SUCCESSFUL, OS_UNDETERMINED };
+static struct { bool dead = false; long team = 0; } target;
+static bool MoverIsDeadOrDisabled(int) { return target.dead; }
+static bool MoverIsCaptured(int, long team) { return target.team == team; }
+struct CDestroySpecificEnemyUnit {
+    int m_pUnitWID = 1;
+    long m_initialTargetTeam = 0;
+    long Alignment() const { return 0; }
+    objective_status_type Status();
+};
+#include "allied_destroy.inc"
+TEST_CASE("destroy unit objective does not count starting allies as captured") {
+    CDestroySpecificEnemyUnit condition;
+    target = {false, 0};
+    CHECK(condition.Status() == OS_UNDETERMINED);
+    condition.m_initialTargetTeam = 1;
+    target.team = 1;
+    CHECK(condition.Status() == OS_UNDETERMINED);
+    target.team = 0;
+    CHECK(condition.Status() == OS_SUCCESSFUL);
+    condition.m_initialTargetTeam = 0;
+    target.dead = true;
+    CHECK(condition.Status() == OS_SUCCESSFUL);
+}
+}
+
+TEST_CASE("campaign driver admits native eject orders") {
+    enum TacticalOrderCode { TACTICAL_ORDER_STOP, TACTICAL_ORDER_HOLD_FIRE,
+        TACTICAL_ORDER_POWERUP, TACTICAL_ORDER_POWERDOWN,
+        TACTICAL_ORDER_WITHDRAW, TACTICAL_ORDER_EJECT };
+    const auto decode = [](const std::string& line) -> int {
+        if (false) {}
+#include "player_eject.inc"
+            return code;
+        }
+        return -1;
+    };
+    CHECK(decode("order eject") == TACTICAL_ORDER_EJECT);
+    CHECK(decode("order withdraw") == TACTICAL_ORDER_WITHDRAW);
+    CHECK(decode("order stop") == TACTICAL_ORDER_STOP);
+    CHECK(decode("order invalid") == -1);
+}
+
+TEST_CASE("campaign driver hires native recovery pilots before staging") {
+    struct Logistics {
+        int balance = 0, hired = 0;
+        int getCBills() const { return balance; }
+        std::vector<int> pool{1, 2, 3, 4, 5};
+        void addCBills(int amount) { balance += amount; }
+        std::vector<int*> hirablePilots() {
+            std::vector<int*> out;
+            for (auto& pilot : pool) out.push_back(&pilot);
+            return out;
+        }
+        void hirePilot(int&) {
+            if (balance >= 10000) { balance -= 10000; ++hired; }
+        }
+    } logistics;
+    auto* ld = &logistics;
+#include "campaign_hiring.inc"
+    CHECK(logistics.hired == 5);
+    CHECK(logistics.balance == 99950000);
+    logistics.pool.clear();
+#include "campaign_hiring.inc"
+    CHECK(logistics.hired == 5);
+    CHECK(logistics.balance == 199950000);
+    logistics.balance = 2000000000;
+#include "campaign_hiring.inc"
+    CHECK(logistics.balance == 2000000000);
+}
+#include "player_unit_intent.h"
+#include "capture_blast.inc"
+
+namespace capture_support {
+struct Enemy {
+    int team = 1;
+    bool exists = true, disabled = false, destroyed = false;
+    int* getTeam() { return team < 0 ? nullptr : &team; }
+    bool getExists() const { return exists; }
+    bool isDisabled() const { return disabled; }
+    bool isDestroyed() const { return destroyed; }
+    glm::vec3 getPosition() const { return {}; }
+    float distanceFrom(const glm::vec3& p) const { return glm::length(p); }
+};
+struct Home {
+    bool isFriendly(const int* team) const { return *team == 0; }
+    bool teamLineOfSight(glm::vec3, float) const { return true; }
+};
+struct Team { inline static Home value; inline static Home* home = &value; };
+}
+
+TEST_CASE("player captures: capture capturable structures with either outcome allowed") {
+    constexpr int CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE = 1;
+    constexpr int OBJECT_FLAG_CAPTURABLE = 1;
+    struct Condition {
+        int species = CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE;
+        int Species() const { return species; }
+    } condition;
+    struct Target {
+        bool capturable = true;
+        bool canBeCaptured() const { return false; }
+        bool getFlag(int) const { return capturable; }
+    } target;
+    const auto captures = [](Condition* condition, Target* objectiveTarget, bool captureObjective = false) {
+#include "capture_structure.inc"
+        return captureObjective;
+    };
+    CHECK_FALSE(target.canBeCaptured()); // Mission objectives can override the type default.
+    CHECK(captures(&condition, &target)); // Honor the runtime flag on the transport-base hangar.
+    target.capturable = false;
+    CHECK_FALSE(captures(&condition, &target)); // Destructible-only objectives still use attacks.
+    CHECK_FALSE(captures(&condition, nullptr));
+    condition.species = 2;
+    target.capturable = true;
+    CHECK_FALSE(captures(&condition, &target));
+    CHECK(captures(&condition, &target, true)); // Required captures remain captures.
+}
+
+TEST_CASE("player support: recovered enemies no longer block safe purchases") {
+    using namespace capture_support;
+    struct Contact { long wid = 0; };
+    struct { std::vector<Contact> enemies{{}}; } test;
+    struct Manager { Enemy enemy; Enemy* getByWatchID(long) { return &enemy; } } manager;
+    auto* ObjectManager = &manager;
+#include "capture_support_safe.inc"
+    CHECK_FALSE(safe({}, 300));
+    manager.enemy.team = 0; // Same historical contact, now recovered by the player.
+    CHECK(safe({}, 300));
+    manager.enemy.team = -1;
+    CHECK(safe({}, 300));
+    manager.enemy.team = 1;
+    manager.enemy.disabled = true;
+    CHECK(safe({}, 300));
+    manager.enemy.disabled = false;
+    CHECK(safe({1000, 0, 0}, 300));
+}
+
+TEST_CASE("player captures: recover required disabled mechs without a player loss") {
+    constexpr int BATTLEMECH = 1;
+    struct Wreck {
+        int type = BATTLEMECH;
+        bool disabled = true, destroyed = false;
+        int getObjectClass() const { return type; }
+        bool isDisabled() const { return disabled; }
+        bool isDestroyed() const { return destroyed; }
+    } wreck;
+    const auto needsRecovery = [&](bool captureObjective, bool lostUnit, Wreck* objectiveTarget) {
+#include "capture_recovery.inc"
+        return lostUnit || recoverCapture;
+    };
+    CHECK(needsRecovery(true, false, &wreck));
+    CHECK_FALSE(needsRecovery(false, false, &wreck));
+    CHECK_FALSE(needsRecovery(true, false, nullptr));
+    wreck.disabled = false;
+    CHECK_FALSE(needsRecovery(true, false, &wreck));
+    wreck.disabled = true;
+    wreck.destroyed = true;
+    CHECK_FALSE(needsRecovery(true, false, &wreck));
+    wreck.destroyed = false;
+    wreck.type = 2;
+    CHECK_FALSE(needsRecovery(true, false, &wreck));
+    CHECK(needsRecovery(false, true, nullptr));
+}
+
+TEST_CASE("player captures: gather resources before unaffordable required recovery") {
+    const auto needsFunds = [](bool recoverCapture, long resourcePoints, long recoveryCost) {
+#include "capture_funds.inc"
+        return seekRecoveryFunds;
+    };
+    CHECK(needsFunds(true, 6000, 10000));
+    CHECK_FALSE(needsFunds(true, 10000, 10000));
+    CHECK_FALSE(needsFunds(true, 12000, 10000));
+    CHECK_FALSE(needsFunds(false, 6000, 10000));
+    CHECK_FALSE(needsFunds(true, 6000, -1));
+}
+
+TEST_CASE("player captures: wait for explosive escorts to separate from the convoy") {
+    const std::vector<glm::vec3> convoy{{0, 0, 0}, {1000, 0, 0}};
+    CHECK_FALSE(captureSafeBlast({40, 0, 0}, 50, convoy));
+    CHECK_FALSE(captureSafeBlast({950, 0, 0}, 50, convoy));
+    CHECK_FALSE(captureSafeBlast({500, 0, 0}, 50, convoy));
+    CHECK_FALSE(captureSafeBlast({500, 50, 0}, 50, convoy));
+    CHECK(captureSafeBlast({500, 200, 0}, 50, convoy));
+    CHECK(captureSafeBlast({40, 0, 0}, 50, {}));
+}
+
+TEST_CASE("player captures: future convoy targets are protected during side fights") {
+    const std::vector<long> convoy{1, 2, 3, 4, 5, 6, 7, 8};
+    // Target 1 is being captured; a different squad must not shoot target 3.
+    for (long target : convoy)
+        CHECK(mc2::player::protectedCaptureTarget(target, convoy));
+    CHECK_FALSE(mc2::player::protectedCaptureTarget(9, convoy)); // armed escort
+    CHECK_FALSE(mc2::player::protectedCaptureTarget(0, convoy));
+    CHECK_FALSE(mc2::player::protectedCaptureTarget(3, {}));
+}
+
+TEST_CASE("player jumps: bounded forward and lateral approaches preserve elevation") {
+    const glm::vec3 start{10, 20, 30};
+    const auto distant = mc2::player::jumpApproaches(start, {1010, 20, 900}, 640);
+    CHECK(distant[0].x == doctest::Approx(522));
+    CHECK(distant[0].y == doctest::Approx(20));
+    CHECK(distant[1].y == doctest::Approx(532));
+    CHECK(distant[2].y == doctest::Approx(-492));
+    for (const auto& landing : distant) {
+        CHECK(glm::distance(start, landing) < 640);
+        CHECK(landing.z == start.z);
+    }
+    const auto near = mc2::player::jumpApproaches(start, {110, 20, 0}, 640);
+    CHECK(near[0].x == doctest::Approx(110));
+    const auto arrived = mc2::player::jumpApproaches(start, start, 640);
+    CHECK(arrived[0] == start);
+}
+
+TEST_CASE("player flag objectives: follow an available producer of the required value") {
+    using namespace mc2::player;
+    const std::vector<FlagProducer> producers{
+        {"alpha", true, true, 5}, {"beta", true, false, 7},
+        {"beta", false, true, 8}, {"beta", true, true, 9}};
+    CHECK(flagProducer({{false, "alpha", true}}, producers) == 5);
+    CHECK(flagProducer({{false, "beta", true}}, producers) == 9);
+    CHECK(flagProducer({{false, "beta", false}}, producers) == 8);
+    CHECK_FALSE(flagProducer({{false, "gamma", true}}, producers));
+    CHECK_FALSE(flagProducer({{false, "alpha", false}}, producers));
+    // Reach the flag producer before extraction, even when movement is listed first.
+    CHECK(flagProducer({{false, {}, false}, {false, "beta", true}}, producers) == 9);
+    CHECK(flagProducer({{true, {}, false}, {false, "beta", true}}, producers) == 9);
+    CHECK(flagProducer({{true, "alpha", true}, {false, "beta", true}}, producers) == 9);
+}
 
 using namespace mc2::techbrain;
 

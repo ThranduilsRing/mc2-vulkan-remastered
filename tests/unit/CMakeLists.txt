@@ -792,6 +792,11 @@ endif()
 # Characterize the production query arithmetic without pulling renderer/sim
 # services into the unit binary. These are verbatim source slices, regenerated
 # on source changes; no second implementation or production query refactor.
+file(READ "${MC2_WORKTREE_ROOT}/code/turret.cpp" turret_source)
+string(REGEX MATCH "WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt\\(effectType\\);[ \t\r\n]*if \\(!weaponFX\\)[ \t\r\n]*return;" turret_fx_guard "${turret_source}")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/turret_fx_guard.inc" CONTENT "${turret_fx_guard}")
+set_source_files_properties(test_weapon_events.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MC2_WORKTREE_ROOT}/code/turret.cpp")
 function(mc2_height_slice output source begin end)
     file(READ "${MC2_WORKTREE_ROOT}/${source}" text)
     string(FIND "${text}" "${begin}" first)
@@ -822,6 +827,30 @@ mc2_height_slice(layout_mount_helpers code/logisticsvariant_package.cpp
     "namespace {" "int LogisticsVariant::packageCheck(")
 mc2_height_slice(layout_mounts code/logisticsvariant_package.cpp
     "int LogisticsVariant::getPackageMounts(" "LogisticsVariant::LocationPlace LogisticsVariant::packageLocationPlace(")
+mc2_height_slice(logistics_package_lookup code/logisticsvariant.cpp
+    "const mc2pkg::PackageChassis* LogisticsChassis::getPackage()" "int LogisticsChassis::init(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/logistics_package_lookup.inc" CONTENT "${logistics_package_lookup}")
+set_source_files_properties(test_package_chassis.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(capture_blast code/mission_update_test.cpp "bool captureSafeBlast(" "long applyPlayerIntent(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_blast.inc" CONTENT "${capture_blast}")
+mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool recoverCapture =" "    auto* supportGui =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_recovery.inc" CONTENT "${capture_recovery}")
+mc2_height_slice(capture_structure code/mission_update_test.cpp "        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)" "        break;\n    }\n    const bool recoverCapture =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_structure.inc" CONTENT "${capture_structure}")
+mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tif ( ld->getCBills() < 100000000 )" "\t\t\t\tauto fg = ld->getForceGroup();")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_hiring.inc" CONTENT "${campaign_hiring}")
+mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare(0, 6, \"order \") == 0 &&" "\t\tTeam* pTeam = Team::home;\n\t\tconst long homeCmdr = Commander::home ? Commander::home->getId() : -1;\n\t\tlong sel = 0;")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${player_eject}")
+mc2_height_slice(allied_destroy code/objective.cpp "objective_status_type CDestroySpecificEnemyUnit::Status()" "bool CSpecificStructureObjectiveCondition::Read(")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/allied_destroy.inc" CONTENT "${allied_destroy}")
+mc2_height_slice(simulation_random mclib/routines.cpp "long RandomNumber (long range)" "bool RollDice (long percent)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/simulation_random.inc" CONTENT "${simulation_random}")
+set_source_files_properties(test_appearance_rng.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+mc2_height_slice(capture_funds code/mission_update_test.cpp "    const bool seekRecoveryFunds =" "    if (seekRecoveryFunds) {")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_funds.inc" CONTENT "${capture_funds}")
+mc2_height_slice(capture_support_safe code/mission_update_test.cpp "        const auto safe =" "        bool purchased =")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_support_safe.inc" CONTENT "${capture_support_safe}")
+set_source_files_properties(test_techbrain_layer.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(layout_armor_stats code/logisticsvariant_stats.cpp
     "int LogisticsVariant::getCost(" "const std::string& LogisticsVariant::getMechClass()")
 mc2_height_slice(layout_armor_pool code/logisticsvariant_stats.cpp
