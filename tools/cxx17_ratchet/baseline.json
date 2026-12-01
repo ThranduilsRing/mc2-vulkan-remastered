@@ -52,20 +52,20 @@
    "LG03": 68,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 130,
+   "LG06": 129,
    "LG07": 0,
    "LG08": 6,
    "LG09": 6,
    "LG10": 9,
-   "LG11": 35,
-   "LG12a": 29,
-   "LG12b": 14,
+   "LG11": 31,
+   "LG12a": 24,
+   "LG12b": 12,
    "LG13": 19,
    "LG14": 41,
    "LG15": 0,
    "LG16": 3,
    "LG17": 59,
-   "LG18": 15,
+   "LG18": 14,
    "LG19": 1,
    "LG20": 5
   },
@@ -324,9 +324,6 @@
   },
   "GameOS/gameos/cook_cache.h": {},
   "GameOS/gameos/crash_content.h": {},
-  "GameOS/gameos/crash_content_writer.h": {
-   "LG11": 1
-  },
   "GameOS/gameos/crash_session_sentinel.h": {},
   "GameOS/gameos/dbg_asset_globals.cpp": {},
   "GameOS/gameos/debug_line_project.h": {
@@ -441,7 +438,6 @@
   },
   "GameOS/gameos/gameosmain.cpp": {
    "LG04": 1,
-   "LG12a": 5,
    "LG20": 1
   },
   "GameOS/gameos/gameosmain_frame.cpp": {
@@ -452,14 +448,7 @@
    "LG12a": 2
   },
   "GameOS/gameos/gameosmain_internal.h": {},
-  "GameOS/gameos/gos_crashbundle.cpp": {
-   "LG06": 1,
-   "LG11": 3,
-   "LG12b": 2,
-   "LG18": 1
-  },
   "GameOS/gameos/gos_crashbundle.h": {},
-  "GameOS/gameos/gos_crashbundle_ring.cpp": {},
   "GameOS/gameos/gos_crashpad.cpp": {},
   "GameOS/gameos/gos_crashpad.h": {},
   "GameOS/gameos/gos_cull_freeze.h": {},
@@ -3546,7 +3535,7 @@
    "LG20": 1
   }
  },
- "head": "7b78d73dd",
+ "head": "a6a43332b",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
