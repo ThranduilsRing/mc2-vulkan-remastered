@@ -74,7 +74,7 @@ target_include_directories(mc2fx PRIVATE
 )
 
 # zlib — Stuff filestream / PacketFile decompression closure may pull it in.
-target_link_libraries(mc2fx PRIVATE ZLIB::ZLIB)
+target_link_libraries(mc2fx PRIVATE ZLIB::ZLIB mc2_platform_system)
 
 
 if(WIN32)

@@ -55,7 +55,7 @@ target_include_directories(mc2fx_corelib PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/../mc2fx"
 )
 
-target_link_libraries(mc2fx_corelib PRIVATE ZLIB::ZLIB)
+target_link_libraries(mc2fx_corelib PRIVATE ZLIB::ZLIB mc2_platform_system)
 
 if(WIN32)
     target_link_libraries(mc2fx_corelib PRIVATE Psapi)  # Tracy
