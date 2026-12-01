@@ -627,6 +627,7 @@ def main():
     from smoke_lib import keep_awake as _keep_awake
     _keep_awake.keep_display_on()   # no screensaver/display sleep may arm during the run (it stalls every present)
     ap = argparse.ArgumentParser()
+    ap.add_argument("--play-campaign", help="drive real objectives and logistics; evidence under MC2_SMOKE_ARTIFACT_ROOT")
     ap.add_argument("--tier", choices=["tier1", "tier2", "tier3", "resolution"])
     ap.add_argument("--mission", action="append", default=[])
     ap.add_argument("--identity-commanders", action="store_true",
@@ -1366,6 +1367,12 @@ def main():
         artifact_dir.mkdir(parents=True, exist_ok=True)
         sys.exit(_run_menu_canary(Path(args.exe), Path(args.menu_script),
                                   artifact_dir, args.keep_logs, args.menu_settle))
+
+    if args.play_campaign:
+        if not args.exe:
+            ap.error("--play-campaign requires --exe")
+        from sweep_campaign import play_campaign
+        sys.exit(play_campaign(Path(args.exe), args.play_campaign, ARTIFACT_ROOT))
 
     cold_result = None
     if args.cold_cache:

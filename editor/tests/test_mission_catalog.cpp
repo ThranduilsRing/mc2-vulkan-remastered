@@ -81,6 +81,8 @@ TEST_CASE("missions/the catalogue finds missions and campaigns by content and gr
     DirSource mod(root / "mods" / "cool-mod");
     write(root / "mods/cool-mod/data/campaign/odd name.fit", campaignFit("Cool Campaign", {"cm1"}));
     write(root / "mods/cool-mod/data/missions/cm1.fit", missionFit("Cool One"));
+    REQUIRE(mod.read("data/missions/../missions/cm1.fit").has_value());
+    CHECK(mod.read("data/missions/../missions/cm1.fit") == mod.read("data/missions/cm1.fit"));
     write(root / "mods/cool-mod/data/missions/cm1.pak", "PAK");
     write(root / "mods/cool-mod/data/missions/spare.fit", missionFit("Spare"));
     write(root / "mods/cool-mod/data/missions/spare.pak", "PAK");

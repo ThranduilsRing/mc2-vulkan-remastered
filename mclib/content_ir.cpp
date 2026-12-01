@@ -4,6 +4,7 @@
 #include "file.h"
 #include "vfs.h"
 #include "../GameOS/gameos/cook_cache.h"
+#include "../GameOS/gameos/load_scope.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include "mc2fmt.h"
 #include <algorithm>
@@ -59,7 +60,10 @@ struct Reader {
     template<class T> T get() {
         T v{};
         if (!ok || sizeof(T) > data.size() - pos) { ok = false; return v; }
-        std::memcpy(&v, data.data() + pos, sizeof(T)); pos += sizeof(T); return v;
+        const size_t before = pos;
+        std::memcpy(&v, data.data() + pos, sizeof(T)); pos += sizeof(T);
+        if ((before >> 16) != (pos >> 16) && mc2::load::checkpoint) mc2::load::checkpoint();
+        return v;
     }
     std::string string() {
         const auto count = get<uint32_t>();

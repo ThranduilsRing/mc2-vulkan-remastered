@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 /***************************************************************
 * FILENAME: EditorGosRender.cpp
 * DESCRIPTION: Hosts the remastered SDL/OpenGL renderer inside the MFC Editor window.
@@ -57,6 +58,7 @@ static LPARAM EditorGosRender_MapMousePointToEditor(HWND childHwnd, LPARAM lPara
     return MAKELPARAM((short)pt.x, (short)pt.y);
 }
 
+extern bool EditorGizmoWantsMouse();
 static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
     if (!g_editor_parent_hwnd || !::IsWindow(g_editor_parent_hwnd))
@@ -103,6 +105,11 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
 
         case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
             io.AddMouseButtonEvent(0, true);
+            if (EditorGizmoWantsMouse()) {
+                ::SetCapture(childHwnd);
+                s_lbFwdToMfc = false;
+                return true;
+            }
             if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow)) {
                 s_lbFwdToMfc = false;
                 return true;   // ImGui owns this click; do not forward to MFC
@@ -111,6 +118,7 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
             break;
         case WM_LBUTTONUP:
             io.AddMouseButtonEvent(0, false);
+            if (::GetCapture() == childHwnd) ::ReleaseCapture();
             if (!s_lbFwdToMfc) return true;
             s_lbFwdToMfc = false;
             break;
@@ -509,15 +517,15 @@ void limit_editor_frame()
         s_capFps = 60;
         s_capFps = mc2::gate::get<"MC2_EDITOR_FPS_CAP">();   // row default 60
         timeBeginPeriod(1);       // 1ms Sleep() granularity (editor main() skips gameosmain's call)
-        s_lastMs = timeGetTime();
+        s_lastMs = mc2::time::ticks32();
         return;                   // first frame: just stamp
     }
     if (s_capFps <= 0) return;    // uncapped
     const DWORD targetMs = (DWORD)(1000 / s_capFps);   // 60 -> 16ms (~62fps)
-    DWORD elapsed = timeGetTime() - s_lastMs;
+    DWORD elapsed = mc2::time::ticks32() - s_lastMs;
     if (elapsed < targetMs)
         ::Sleep(targetMs - elapsed);
-    s_lastMs = timeGetTime();
+    s_lastMs = mc2::time::ticks32();
 }
 
 //==============================================================================

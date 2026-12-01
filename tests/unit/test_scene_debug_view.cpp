@@ -13,9 +13,11 @@ void resetState() {
     RenderCore::SceneDebugView& dv = RenderCore::sceneDebugView();
     dv.mode = RenderCore::ViewMode::Visual; dv.visible = RenderCore::kSceneAllCategories; dv.persist = true;
 }
-struct WireframeScope {   // restores the device flag
+struct WireframeScope {   // restores the device flags; the capability is reported as known, as after device creation
     bool before = RenderCore::sceneWireframeSupported();
-    ~WireframeScope() { RenderCore::sceneWireframeSupported() = before; }
+    bool knownBefore = RenderCore::sceneWireframeSupportKnown();
+    WireframeScope() { RenderCore::sceneWireframeSupportKnown() = true; }
+    ~WireframeScope() { RenderCore::sceneWireframeSupported() = before; RenderCore::sceneWireframeSupportKnown() = knownBefore; }
 };
 const char* kFile = "scene_debug_view_test_settings.txt";
 struct FileScope { ~FileScope() { std::remove(kFile); } };

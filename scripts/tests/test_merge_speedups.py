@@ -757,6 +757,31 @@ def test_lane_verify_tees_output_and_keeps_failure_tail(tmp_path, capsys, return
         assert token in log and token in console and token in results[0][2]
 
 
+def test_verify_scoped_pytest_overlaps_build(tmp_path, monkeypatch):
+    import threading
+    monkeypatch.setattr(lm, "git_out", lambda *a: "")
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "build64-ninja").mkdir()
+    (tmp_path / "build64-ninja/build.ninja").touch()
+    for name in ("ninja_build", "run_scripts_tests", "run_tools_tests"):
+        (tmp_path / f"scripts/{name}.py").touch()
+    barrier = threading.Barrier(3)
+    commands = []
+    def listed(cmd, **kw):
+        assert cmd[-3:] == ["--base", "window-base", "--list"]
+        return subprocess.CompletedProcess(cmd, 0, "tests/test_scoped.py\n", "")
+    def launched(root, cmd, **kw):
+        commands.append(cmd)
+        barrier.wait(timeout=5)  # serial verification cannot pass
+        return _r(0)
+    monkeypatch.setattr(lm.subprocess, "run", listed)
+    monkeypatch.setattr(lm, "run_logged", launched)
+    assert lm.verify_merged(str(tmp_path), "build", base="window-base")[0] == "OK"
+    pytest_commands = [cmd for cmd in commands if "pytest" in cmd]
+    assert len(pytest_commands) == 2
+    assert all(cmd[-3:] == ["-n", "auto", "tests/test_scoped.py"] for cmd in pytest_commands)
+
+
 def test_batch_resolution_error_explains_next_step(monkeypatch, capsys):
     import pytest
     monkeypatch.setattr(lm, "plan", lambda *a: pytest.fail("merge reached"))

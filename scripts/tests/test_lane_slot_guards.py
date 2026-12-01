@@ -43,7 +43,7 @@ def test_release_takes_short_names():
     for arg in ("slot03", "mc2-slot03", "3", "03", "A:/Games/mc2-slot03", "A:/Games/mc2-slot03/"):
         assert lane_slot.slot_path(arg) == "A:/Games/mc2-slot03"
     assert lane_slot.slot_path("A:/Games/mc2-main") == "A:/Games/mc2-main"
-    assert lane_slot.slot_path("slot13") == "slot13"
+    assert lane_slot.slot_path("slot08") == "A:/Games/mc2-slot08"  # retiring slots still accept short names
 
 
 def test_acquire_records_warm_pid_and_no_warm(tmp_path, monkeypatch, capsys):

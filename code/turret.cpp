@@ -1423,7 +1423,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 				WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
 				if (!weaponFX)
-					Fatal(-1," couldnt create weapon FX ");
+					return;
 
 				if (target) {
 					if (aimLocation == -1)
@@ -1537,7 +1537,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 			unsigned char effectType = MasterComponent::masterList[weaponMasterId].getWeaponSpecialEffect();
 			WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
 			if (!weaponFX)
-				Fatal(-1," couldnt create weapon FX ");
+				return;
 
 			unsigned long sourceHotSpot = currentWeaponNode;
 			unsigned long targetHotSpot = 0;
@@ -1588,7 +1588,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 					// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 					WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
 					if (!weaponFX)
-						Fatal(-1," couldnt create weapon FX ");
+						return;
 	
 					unsigned long sourceHotSpot = currentWeaponNode;
 					WeaponShotInfo curShotInfo;
@@ -1688,7 +1688,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				unsigned char effectType = MasterComponent::masterList[weaponMasterId].getWeaponSpecialEffect();
 				WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
 				if (!weaponFX)
-					Fatal(-1," couldnt create weapon FX ");
+					return;
 
 				//-------------------------------------------------------------------------------------------
 				// If we missed, pick sights away from the target and check LOS to each one.  If all are
@@ -1816,7 +1816,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 				// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 				weaponFX = ObjectManager->createWeaponBolt(effectType);
 				if (!weaponFX)
-					Fatal(-1," couldnt create weapon FX ");
+					return(NO_ERR);
 	
 				Assert(hitLocation != -2, 0, " Turret.handleWeaponFire: Bad Hit Location ");
 				unsigned long targetHotSpot = 0;
@@ -1852,7 +1852,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 			unsigned char effectType = MasterComponent::masterList[weaponMasterId].getWeaponSpecialEffect();
 			weaponFX = ObjectManager->createWeaponBolt(effectType);
 			if (!weaponFX)
-				Fatal(-1," couldnt create weapon FX ");
+				return(NO_ERR);
 
 			if (target) {
 				unsigned long targetHotSpot = 0;
@@ -1891,7 +1891,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 					// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 					weaponFX = ObjectManager->createWeaponBolt(effectType);
 					if (!weaponFX)
-						Fatal(-1," couldnt create weapon FX ");
+						return(NO_ERR);
 	
 					WeaponShotInfo curShotInfo;
 					curShotInfo.init(this->getWatchID(),
@@ -1935,7 +1935,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 				unsigned char effectType = MasterComponent::masterList[weaponMasterId].getWeaponSpecialEffect();
 				weaponFX = ObjectManager->createWeaponBolt(effectType);
 				if (!weaponFX)
-					Fatal(-1," couldnt create weapon FX ");
+					return(NO_ERR);
 
 				//-------------------------------------------------------------------------------------------
 				// If we missed, push the weapon target position away from the target by twice extent Radius

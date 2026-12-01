@@ -10,7 +10,11 @@
       ]
     },
     "sdl3-mixer",
-    "sdl3-ttf"
+    "sdl3-ttf",
+    "zlib",
+    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "avformat", "swresample", "swscale"] },
+    "vulkan-headers",
+    "vulkan-loader"
   ],
   "overrides": [
     { "name": "sdl3", "version": "3.4.20", "port-version": 1 },

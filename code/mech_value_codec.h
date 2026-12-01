@@ -17,9 +17,11 @@ inline void mechAppearanceFields(Archive& a, MechAppearanceData& v) {
     for (auto member : fields) {
         auto& field = v.*member;
         if (!a.reading() && !std::in_range<std::int32_t>(field)) a.reject("mech_appearance_int32");
-        auto number = static_cast<std::int32_t>(field);
+        // Keep the legacy slot readable, but camera-selected LOD is not save state.
+        auto number = !a.reading() && member == &MechAppearanceData::currentLOD
+            ? std::int32_t{0} : static_cast<std::int32_t>(field);
         a(number);
-        if (a.reading()) field = number;
+        if (a.reading()) field = member == &MechAppearanceData::currentLOD ? 0 : number;
     }
     a(v.currentFrame);
     for (auto& field : v.nodeUsed) {

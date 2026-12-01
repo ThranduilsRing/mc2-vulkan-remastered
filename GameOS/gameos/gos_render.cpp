@@ -1,5 +1,6 @@
 #include "gos_render.h"
 #include "loading_pump_meter.h"
+#include "load_scope.h"
 #include "gos_smoke.h"
 #include "mc2fmt.h"
 
@@ -249,6 +250,7 @@ std::string_view loading_phase() { return s_loadPumps.phase; }
 
 void begin_loading_events()
 {
+    mc2::load::checkpoint = pump_loading_events;
     s_loadPumps.begin(SDL_GetTicks());   // a mission load holds the hang dump off through its checkpoints (s_lastLoadPumpMs), not g_openLoads
 }
 
@@ -258,6 +260,7 @@ void loading_events_phase(std::string_view phase) {
 
 void end_loading_events()
 {
+    mc2::load::checkpoint = nullptr;
     pump_loading_events();
     mc2::fmt::print_out("[LOAD_PUMP] max_gap_ms={} phase={}\n", s_loadPumps.maxGap,
         s_loadPumps.maxPhase.empty() ? "no_window" : s_loadPumps.maxPhase);

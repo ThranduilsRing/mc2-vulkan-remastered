@@ -359,7 +359,7 @@ def import_campaign(source, deploy):
         slug = re.sub(r"[^a-z0-9]+", "-", primary["name"].lower()).strip("-")[:45] or "campaign"
         mod_id = slug + "-" + hashlib.sha256(identity.encode()).hexdigest()[:8]
         for c in campaigns:  # display only; the id above keeps the original spelling so installed packs stay matched
-            c["name"] = c["name"].replace("MechWarriror", "MechWarrior")
+            c["name"] = spelled(c["name"])
         target = mods / mod_id
         old_slug = re.sub(r"[^a-z0-9]+", "-", campaigns[0]["name"].lower()).strip("-")[:45] or "campaign"
         previous = mods / (old_slug + "-" + hashlib.sha256(identity.encode()).hexdigest()[:8])
@@ -404,7 +404,7 @@ def import_campaign(source, deploy):
                 receipt.write_text(json.dumps(saved), encoding="utf-8")
                 status = "installed"
             pack_strings(root, deploy, target.name)
-            metadata.update(id=mod_id, name=primary["name"].replace("MechWarriror", "MechWarrior"))
+            metadata.update(id=mod_id, name=spelled(primary["name"]))
             (target / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
             saved["files"] = {p.relative_to(target).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                               for p in target.rglob("*") if p.is_file() and not p.name.startswith(".")}
@@ -486,10 +486,22 @@ def import_campaign(source, deploy):
         for fit in (out / "data/campaign").glob("*.fit"):
             raw = fit.read_bytes()
             if b"MechWarriror" in raw:
-                fit.write_bytes(raw.replace(b"MechWarriror", b"MechWarrior"))
-        metadata = {"id": mod_id, "name": primary["name"].replace("MechWarriror", "MechWarrior"),
+                fit.write_bytes(spelled(raw.decode("latin1")).encode("latin1"))
+        magic = compat == "mco-compat" and any(c["fit"] == "tutorial" for c in campaigns) and any(c["fit"] == "campaign" for c in campaigns)
+        group = {"mco-compat": "MechCommander Omnitech", "mc2x-compat": "MC2X"}.get(compat, "")
+        author = "Original campaign authors (see the supplied campaign credits)"
+        for path in (root / "readme.txt", root / "credits.txt"):
+            if not path.is_file():
+                continue
+            by = re.search(r"(?:By:|Author:)\s*([^\r\n]+)", path.read_text(encoding="latin1"), re.I)
+            if by:
+                author = by[1].strip()
+                break
+        if magic:
+            author = "Magic"
+        metadata = {"id": mod_id, "name": spelled(primary["name"]),
                     "description": "Imported community campaigns: " + ", ".join(c["name"] for c in campaigns),
-                    "author": "Original campaign authors (see the supplied campaign credits)",
+                    "author": author, "campaign_group": group,
                     "credits": "Original campaign authors retain all content credits; imported from a user-supplied download.",
                     "type": "campaign", "version": "1.0", "dependencies": [compat] if compat else []}
         (out / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
@@ -500,6 +512,10 @@ def import_campaign(source, deploy):
         for item in pending + [mod_id]:
             (staged / "mods" / item).rename(mods / item)
         return {"status": "installed", "mod": mod_id, "compat": compat, "campaigns": campaigns}
+
+def spelled(text):
+    """Display spelling of a campaign title: the Omnitech FIT's "MechWarriror2Mercs" is MechWarrior 2 Mercenaries."""
+    return text.replace("MechWarriror2Mercs", "MechWarrior 2 Mercenaries").replace("MechWarriror", "MechWarrior")
 
 def auto_import(deploy):
     """Discover raw installs; persist progress and source stamps outside their folders."""

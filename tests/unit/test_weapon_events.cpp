@@ -196,3 +196,20 @@ TEST_CASE("WeaponFacet: fireExecutor + event presentation compose (schema, no fi
     // Behavior (category/combat) unaffected by presentation/executor bindings.
     CHECK(ppc.category == WTAG_ENERGY);
 }
+
+TEST_CASE("turret effects: absent bolt drops shot without dereferencing null") {
+    struct Bolt { int connects = 0; void connect() { ++connects; } } bolt;
+    using WeaponBoltPtr = Bolt*;
+    struct Manager { WeaponBoltPtr result; WeaponBoltPtr createWeaponBolt(int) { return result; } } manager{nullptr};
+    auto* ObjectManager = &manager;
+    const int effectType = 0;
+    const auto fire = [&]() {
+#include "turret_fx_guard.inc"
+        weaponFX->connect();
+    };
+    fire();
+    CHECK(bolt.connects == 0);
+    manager.result = &bolt;
+    fire();
+    CHECK(bolt.connects == 1);
+}

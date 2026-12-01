@@ -4,6 +4,7 @@
 #include "doctest.h"
 #include "gameos/cook_cache.h"
 #include "gameos/shadow_mask_asset.h"
+#include <algorithm>
 
 #include <cstdio>
 #include <chrono>
@@ -209,4 +210,14 @@ TEST_CASE("shadow mask: cache key changes with alpha texels and compiled shader 
     CHECK(key(alpha, spv) == key(alpha, spv));
     CHECK(key(alpha, spv) != key(reskin, spv));
     CHECK(key(alpha, spv) != key(alpha, editedSpv));
+}
+TEST_CASE("shadow mask: empty bake is fully lit at every mip") {
+    const auto asset = mc2shadow::fullyLitShadowMask(8, 4, 123);
+    CHECK(asset.key == 123);
+    REQUIRE(asset.blocks.size() == mc2shadow::bc4ChainBytes(8, 4));
+    for (size_t offset = 0; offset < asset.blocks.size(); offset += 8) {
+        std::array<uint8_t, 8> block;
+        std::copy_n(asset.blocks.begin() + offset, 8, block.begin());
+        for (const auto value : mc2shadow::decodeBc4Block(block)) CHECK(value == 255);
+    }
 }

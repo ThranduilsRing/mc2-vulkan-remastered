@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import pytest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,3 +32,12 @@ def test_retired_memories_are_skipped_and_header_is_historical(tmp_path, monkeyp
 def test_registered_with_a_five_second_timeout():
     hooks = json.loads((ROOT / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"][0]["hooks"]
     assert any("memory_recall.py" in h["command"] and h["timeout"] == 5 for h in hooks)
+
+
+@pytest.mark.parametrize('prompt', ['Another Claude session sent a message', 'Orchestrator tick',
+                                  'orchestrator-tick:', 'OVERNIGHT ORCHESTRATOR TICK', 'meta-review-tick'])
+def test_tick_prompts_skip_recall(prompt, monkeypatch, capsys):
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps({'prompt': '  ' + prompt})))
+    monkeypatch.setattr(hook.os, 'walk', lambda *a: pytest.fail('tick scanned memories'))
+    hook.main()
+    assert capsys.readouterr().out == ''

@@ -37,12 +37,7 @@ BOOL QueryPerformanceCounter(LARGE_INTEGER* value)
 BOOL QueryPerformanceFrequency(LARGE_INTEGER* value) { value->QuadPart = 1000000000; return TRUE; }
 DWORD GetCurrentThreadId() { return static_cast<DWORD>(syscall(SYS_gettid)); }
 DWORD GetCurrentProcessId() { return static_cast<DWORD>(getpid()); }
-ULONGLONG GetTickCount64()
-{
-    timespec ts{};
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ULONGLONG(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
-}
+
 void Sleep(DWORD ms) { timespec ts{ms / 1000, static_cast<long>(ms % 1000) * 1000000}; while (nanosleep(&ts, &ts) && errno == EINTR) {} }
 
 HANDLE CreateFileA(LPCSTR path, DWORD access, DWORD, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD, HANDLE)
@@ -119,9 +114,15 @@ BOOL GetFileAttributesExA(LPCSTR path, GET_FILEEX_INFO_LEVELS, LPVOID output)
     out = {};
     out.dwFileAttributes = S_ISDIR(st.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_NORMAL;
     auto time = [](timespec ts) { const uint64_t t = (static_cast<uint64_t>(ts.tv_sec) + 11644473600ull) * 10000000 + ts.tv_nsec / 100; return FILETIME{static_cast<DWORD>(t), static_cast<DWORD>(t >> 32)}; };
+#if defined(__APPLE__)
+    out.ftCreationTime = time(st.st_ctimespec);
+    out.ftLastAccessTime = time(st.st_atimespec);
+    out.ftLastWriteTime = time(st.st_mtimespec);
+#else
     out.ftCreationTime = time(st.st_ctim);
     out.ftLastAccessTime = time(st.st_atim);
     out.ftLastWriteTime = time(st.st_mtim);
+#endif
     out.nFileSizeLow = DWORD(st.st_size);
     out.nFileSizeHigh = static_cast<DWORD>(static_cast<uint64_t>(st.st_size) >> 32);
     return TRUE;
@@ -254,8 +255,8 @@ BOOL CopyFile(  LPCTSTR lpExistingFileName,
         fstat(src, &file_info);
 
         struct utimbuf ut;
-        ut.actime = file_info.st_atim.tv_sec;
-        ut.modtime = file_info.st_mtim.tv_sec;
+        ut.actime = file_info.st_atime;
+        ut.modtime = file_info.st_mtime;
         utime(lpExistingFileName, &ut);
     }
 

@@ -93,7 +93,12 @@ TEST_CASE("water shore cells: conservative against B nine taps and exact flat ve
                 if (threshold == inf) continue; // always tent, including coarse border blend
                 ++finite;
                 const float elev = threshold == -inf ? base + random(rng) : threshold;
-                CAPTURE(field); CAPTURE(x); CAPTURE(y); CAPTURE(f); CAPTURE(threshold); CAPTURE(elev);
+                CAPTURE(field);
+                CAPTURE(x);
+                CAPTURE(y);
+                CAPTURE(f);
+                CAPTURE(threshold);
+                CAPTURE(elev);
                 REQUIRE(shore_reference::nearShore(raw, side, wx, wy, half, elev) == 0.0f);
                 REQUIRE(shore_reference::nearShore(raw, side, wx, wy, half, elev + 32.0f) == 0.0f);
                 if (threshold == -inf) ++skipped;

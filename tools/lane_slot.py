@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""lane_slot.py -- fixed pool of lane worktrees (A:/Games/mc2-slot01 .. slot12) so the sccache base-dir list never changes and
+"""lane_slot.py -- fixed pool of lane worktrees (count from configure_ninja.SLOT_COUNT) so the sccache base-dir list stays fixed and
 each slot keeps its warm Ninja tree between lanes.
 
   py -3 tools/lane_slot.py acquire --branch <name> [--base <ref>] [--reset-branch] [--no-warm]
@@ -9,6 +9,7 @@ each slot keeps its warm Ninja tree between lanes.
         # G:/mc2-proofs/stray-diffs first); drops the claim and detaches; retains install/scratch
   py -3 tools/lane_slot.py gc [--hours 72]                         # unclaimed merged/aged installs and slot scratch; archives crashes first
   py -3 tools/lane_slot.py status                                   # shows each claiming lane and its age
+  py -3 tools/lane_slot.py retire <slot>                            # remove a free, detached, play-merged retiring slot
 
 A slot is free when it exists, is git-clean, is not claimed in the lane registry, and its branch is merged into
 claude/nifty-mendeleev (or has a refs/archive/<branch> ref) or it is detached. Never touches owner-test-*, v0.4c, mods or drive I:.
@@ -279,7 +280,9 @@ def _start_warm(path):
 
 def slot_install(path):
     """The PC install belongs to the fixed slot, across branch changes."""
-    number = next(n for n, p in enumerate(SLOT_PATHS, 1) if norm(p) == norm(path))
+    number = next((n for n, p in enumerate(SLOT_PATHS, 1) if norm(p) == norm(path)), None)
+    if number is None:
+        number = int(os.path.basename(norm(path)).removeprefix("mc2-slot"))
     return f"{INSTALLS}/pc-lane-{number:02d}"
 
 
@@ -296,14 +299,76 @@ def slot_path(arg):
     """A slot short name (slot03, mc2-slot03, 3) or a path -> the full slot path; anything else is returned normalised."""
     arg = arg.replace("\\", "/").rstrip("/")
     m = re.fullmatch(r"(?:mc2-)?(?:slot)?0*(\d{1,2})", arg, re.I)
-    if m and 1 <= int(m.group(1)) <= MAX_SLOTS:
-        return SLOT_PATHS[int(m.group(1)) - 1]
+    if m and int(m.group(1)) >= 1:
+        return f"A:/Games/mc2-slot{int(m.group(1)):02d}"
     return arg
+
+
+def known_slots():
+    """Active pool plus surviving/registered retiring worktrees; never used for allocation."""
+    rc, listing, err = git(MAIN_ROOT, "worktree", "list", "--porcelain")
+    if rc:
+        sys.exit("lane_slot: cannot list worktrees: " + err)
+    candidates = glob.glob("A:/Games/mc2-slot[0-9][0-9]")
+    candidates += [line[9:] for line in listing.splitlines() if line.startswith("worktree ")]
+    return sorted(set(SLOT_PATHS) | {slot_path(os.path.basename(norm(p))) for p in candidates
+                                   if re.fullmatch(r"a:/games/mc2-slot\d{2}", norm(p))})
+
+
+def retire(path):
+    path = slot_path(path)
+    if norm(path) in {norm(p) for p in SLOT_PATHS} or path not in known_slots():
+        sys.exit(f"retire: {path} is not a retiring slot")
+    # Unlike status/acquire, destructive retirement must fail closed on registry errors or stale claims.
+    import lane_registry
+    try:
+        lanes = lane_registry.list_lanes(Path(MAIN_ROOT))["lanes"]
+    except Exception as e:
+        sys.exit(f"retire: cannot check claims: {e}")
+    if any(norm(e.get("worktree") or "") == norm(path) for e in lanes):
+        sys.exit(f"retire: {path} is claimed")
+    from build_tokens import _lock_file
+    from proc import pid_alive
+    for tree in Path(path).glob("build*"):
+        pid = tree / "warm.pid"
+        if pid.is_file() and pid_alive(int(pid.read_text().strip())):
+            sys.exit(f"retire: {tree} warm build is live")
+        log = tree / "warm.log"
+        if os.name == "nt" and log.is_file():
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.CreateFileW.restype = ctypes.c_void_p
+            handle = kernel.CreateFileW(str(log), 0x80000000, 0, None, 3, 0, None)
+            if handle == ctypes.c_void_p(-1).value:
+                sys.exit(f"retire: {log} is live or unreadable")
+            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel.CloseHandle(handle)
+        lock = tree / ".build.lock"
+        if lock.is_file():
+            probe = _lock_file(lock)
+            if probe is None:
+                sys.exit(f"retire: {tree} ninja lock is live")
+            probe.close()
+    rc, dirty, err = git(path, "status", "--porcelain", "--untracked-files=all")
+    if rc or dirty:
+        sys.exit(f"retire: {path} is dirty or unreadable: {err}")
+    rc, _, _ = git(path, "symbolic-ref", "--quiet", "HEAD")
+    if rc != 1:
+        sys.exit(f"retire: {path} must be detached")
+    if git(path, "merge-base", "--is-ancestor", "HEAD", PLAY)[0]:
+        sys.exit(f"retire: {path} HEAD is not contained in {PLAY}")
+    rc, _, err = git(MAIN_ROOT, "worktree", "remove", "--force", path)
+    if rc:
+        sys.exit("retire: worktree remove failed: " + err)
+    rc, _, err = git(MAIN_ROOT, "worktree", "prune")
+    if rc:
+        sys.exit("retire: worktree prune failed: " + err)
+    print(f"retired {path}")
 
 
 def release(path, discard=False, warm=False):
     path = slot_path(path)
-    if norm(path) not in {norm(p) for p in SLOT_PATHS}:
+    if norm(path) not in {norm(p) for p in known_slots()}:
         sys.exit(f"release: {path} is not a slot")
     info = slot_info(path, set())
     if not info["exists"]:
@@ -323,7 +388,7 @@ def release(path, discard=False, warm=False):
             scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
         except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
             print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
-    if warm:  # a free slot stays WARM: the next lane's first build is incremental from the play tip, not a cold tree
+    if warm and norm(path) in {norm(p) for p in SLOT_PATHS}:
         try:
             _start_warm(path)
         except Exception as e:  # noqa: BLE001 -- a failed warm never blocks a release
@@ -430,15 +495,17 @@ def status():
     strip_stale_excludes()
     held = claims()
     print(f"{'slot':<8}{'branch':<44}{'clean':<7}{'claimed':<9}{'merged':<7}{'free':<6}claim")
-    for p in SLOT_PATHS:
+    for p in known_slots():
         i = slot_info(p, set(held))
+        retiring = p not in SLOT_PATHS
         if not i["exists"]:
-            print(f"{os.path.basename(p)[-6:]:<8}(not created)")
+            print(f"{os.path.basename(p)[-6:]:<8}" + ("gone" if retiring else "(not created)"))
             continue
         who = held.get(norm(p))
         claim = f"{who[0]} ({fmt_age(who[1])})" if who else ""
-        print(f"{os.path.basename(p)[-6:]:<8}{(i['branch'] or '(detached)'):<44}{str(i['clean']):<7}{str(i['claimed']):<9}"
-              f"{str(i['merged']):<7}{'yes' if is_free(i) else 'no':<6}{claim}")
+        label = 'RETIRING ' + (i['branch'] or '(detached)') if retiring else (i['branch'] or '(detached)')
+        print(f"{os.path.basename(p)[-6:]:<8}{label:<44}{str(i['clean']):<7}{str(i['claimed']):<9}"
+              f"{str(i['merged']):<7}{'yes' if not retiring and is_free(i) else 'no':<6}{claim}")
 
 
 def main(argv=None):
@@ -454,6 +521,8 @@ def main(argv=None):
     r.add_argument("--discard", action="store_true", help="drop uncommitted changes after saving their diff to " + STRAY_DIR)
     r.add_argument("--no-warm", action="store_true", help="do not start the background warm build at the detached tip")
     sub.add_parser("status")
+    t = sub.add_parser("retire", help="remove a free, detached retiring slot whose HEAD is contained in play")
+    t.add_argument("slot")
     g = sub.add_parser("gc", help="delete unclaimed merged/aged installs and slot scratch, or reclaim below 30 GiB free")
     g.add_argument("--hours", type=float, default=72)
     args = ap.parse_args(argv)
@@ -463,6 +532,8 @@ def main(argv=None):
         release(args.slot, args.discard, warm=not args.no_warm)
     elif args.cmd == "gc":
         gc(args.hours)
+    elif args.cmd == "retire":
+        retire(args.slot)
     else:
         status()
     return 0

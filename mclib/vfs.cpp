@@ -1,3 +1,4 @@
+#include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
 #include "campaign_mods.h"
 //---------------------------------------------------------------------------
@@ -769,7 +770,7 @@ static bool ModFileSize(const std::string& path, unsigned long long& size) {
 }
 
 static void ScanModDuplicateContent(const char* absRoot, const std::string& activeId) {
-    const auto t0 = GetTickCount64();
+    const auto t0 = mc2::time::ticks64();
     size_t scanned = 0, conflicts = 0, identical = 0, printed = 0;
     const size_t printCap = logFileResolve ? static_cast<size_t>(-1) : 200;
     // Startup guard: the scan stops after 200 ms (unlimited when MC2_LOG_FILE_RESOLVE is
@@ -782,7 +783,7 @@ static void ScanModDuplicateContent(const char* absRoot, const std::string& acti
     for (const auto& [key, entry] : g_modIndex) keys.push_back(key);
     std::sort(keys.begin(), keys.end());
     for (const std::string& key : keys) {
-        if (partial || (budgetMs && GetTickCount64() - t0 > budgetMs)) { partial = true; ++unscanned; continue; }
+        if (partial || (budgetMs && mc2::time::ticks64() - t0 > budgetMs)) { partial = true; ++unscanned; continue; }
         const ModFileEntry& win = g_modIndex.at(key);
         std::vector<std::pair<std::string, std::string>> losers;   // layer label, path
         if (auto sit = g_shadowedBy.find(key); sit != g_shadowedBy.end()) {
@@ -817,7 +818,7 @@ static void ScanModDuplicateContent(const char* absRoot, const std::string& acti
         }
     }
     mc2::fmt::print_out("[CONTENT] mod-dup summary: active='{}' files_with_lower_layer={:d} differing={:d} identical={:d} printed={:d} partial={:d} unscanned_keys={:d} scan_ms={:d}\n",
-           activeId.c_str(), mc2::fmt::as_size(scanned), mc2::fmt::as_size(conflicts), mc2::fmt::as_size(identical), mc2::fmt::as_size(printed), mc2::fmt::as_i32(partial ? 1 : 0), mc2::fmt::as_size(unscanned), mc2::fmt::as_u64(static_cast<unsigned long long>(GetTickCount64() - t0)));
+           activeId.c_str(), mc2::fmt::as_size(scanned), mc2::fmt::as_size(conflicts), mc2::fmt::as_size(identical), mc2::fmt::as_size(printed), mc2::fmt::as_i32(partial ? 1 : 0), mc2::fmt::as_size(unscanned), mc2::fmt::as_u64(static_cast<unsigned long long>(mc2::time::ticks64() - t0)));
     fflush(stdout);
 }
 

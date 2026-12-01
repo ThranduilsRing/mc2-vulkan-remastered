@@ -277,9 +277,7 @@ set_target_properties(EditRel PROPERTIES
 # TARGET_RUNTIME_DLLS, but root floor is 3.10 (see top-level
 # CMakeLists.txt), so we use TARGET_FILE generator expressions for
 # imported targets whose IMPORTED_LOCATION is the .dll (SDL3/SDL3_mixer/
-# SDL3_ttf/mc2res) and explicit filenames for the rest (ZLIB
-# expose only the .lib via IMPORTED_LOCATION). All vcpkg DLLs are
-# colocated next to SDL3.dll, so anchor on $<TARGET_FILE_DIR:SDL3::SDL3>.
+# SDL3_ttf/mc2res). Zlib is linked statically from the pinned source.
 set(_editor_runtime_dll_targets
     SDL3::SDL3
     SDL3_mixer::SDL3_mixer

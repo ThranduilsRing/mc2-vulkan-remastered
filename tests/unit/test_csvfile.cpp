@@ -282,7 +282,8 @@ TEST_CASE("CSVFile cached reopen matches legacy disk rows and cells")
 		REQUIRE(disk.openDisk(path.c_str()) == NO_ERR); REQUIRE(ram.open(path.c_str()) == NO_ERR);
 		CHECK(ram.rows() == disk.rows()); CHECK(ram.cols() == disk.cols());
 		for (unsigned row = 1; row <= disk.rows() + 1; ++row) for (unsigned col = 0; col <= disk.cols() + 1; ++col) {
-			CAPTURE(row); CAPTURE(col); char a[2048]{}, b[2048]{};
+			CAPTURE(row);
+			CAPTURE(col); char a[2048]{}, b[2048]{};
 			const auto expected = disk.readString(row, col, a, sizeof(a) - 1);
 			CHECK(ram.readString(row, col, b, sizeof(b) - 1) == expected); CHECK(std::strcmp(a, b) == 0);
 		}
@@ -310,7 +311,8 @@ TEST_CASE("CSVFile counts its last row with and without a final line break, and 
 			{"head,row" + br, 1, "head"}, {"head,row", 1, "head"}, {br, 1, ""}, {br + br, 2, ""},
 		};
 		for (const auto& file : files) {
-			CAPTURE(br.size()); CAPTURE(file.text.size());
+			CAPTURE(br.size());
+			CAPTURE(file.text.size());
 			Rows ram;
 			REQUIRE(ram.load(file.text) == NO_ERR);
 			CHECK(ram.count() == file.rows);
@@ -348,7 +350,8 @@ TEST_CASE("File RAM lines and parent CSV chunk boundaries match disk")
 	for (const auto& ending : { std::string("\n"), std::string("\r\n") }) {
 		for (unsigned fixture = 0; fixture < 7; ++fixture) {
 			const auto input = fixture < 4 ? inputs[fixture] : inputs[fixture] + ending + "second,row" + ending;
-			CAPTURE(fixture); CAPTURE(ending.size());
+			CAPTURE(fixture);
+			CAPTURE(ending.size());
 			{ std::ofstream out(path, std::ios::binary); out << input; REQUIRE(out.good()); }
 			for (long limit : { 1L, 3L, 2047L }) {
 				CAPTURE(limit);
@@ -373,7 +376,8 @@ TEST_CASE("File RAM lines and parent CSV chunk boundaries match disk")
 			REQUIRE(ram.open(&source, source.fileSize(), -1) == NO_ERR);
 			REQUIRE(ram.rows() == disk.rows()); REQUIRE(ram.cols() == disk.cols());
 			for (unsigned row = 1; row <= disk.rows() + 1; ++row) for (unsigned col = 0; col <= disk.cols() + 1; ++col) {
-				CAPTURE(row); CAPTURE(col); char a[2048]{}, b[2048]{};
+				CAPTURE(row);
+				CAPTURE(col); char a[2048]{}, b[2048]{};
 				const auto expected = disk.readString(row, col, a, sizeof(a) - 1);
 				REQUIRE(ram.readString(row, col, b, sizeof(b) - 1) == expected);
 				REQUIRE(std::strcmp(a, b) == 0);

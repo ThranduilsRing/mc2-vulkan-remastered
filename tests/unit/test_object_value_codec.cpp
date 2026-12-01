@@ -665,6 +665,7 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     auto sample = save_probe::patterned<T>(BASE_MEMBERS, MOVER_MEMBERS,
         &MoverData::longName, MECH_MEMBERS);
     sample.objectClass = BATTLEMECH; sample.windowsVisible = 0;
+    sample.apData.currentLOD = 0; // canonical render-derived slot
     const auto codec = [](auto& a, auto& v) {
         mc2::save::MechRecord record{v}; record.serialize(a);
         if (a.reading()) v = record.value;
@@ -699,6 +700,7 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     auto& ap = sample.apData;
     ap.inDebugMoveMode = ap.singleStepMode = ap.nextStep = ap.prevStep = true;
     ap.status = ap.sensorLevel = 99;
+    ap.currentLOD = 2;
     CHECK(mc2::save::encodeTaggedRecord(mc2::save::MechRecord{sample}, mc2::save::mechTag) == bytes);
     decoded.value = sample;
     REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::mechTag));
@@ -707,6 +709,22 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     CHECK_FALSE(restored.inDebugMoveMode); CHECK_FALSE(restored.singleStepMode);
     CHECK_FALSE(restored.nextStep); CHECK_FALSE(restored.prevStep);
     CHECK(restored.status == 0); CHECK(restored.sensorLevel == 0);
+    CHECK(restored.currentLOD == 0);
+    mc2::save::Archive appearance;
+    mc2::save::mechAppearanceFields(appearance, ap);
+    mc2::save::Archive prefix;
+    prefix(ap.frameNum, ap.mechFrameRate, ap.leftArmOff, ap.rightArmOff, ap.fallen,
+        ap.forceStop, ap.atTransitionToNextGesture, ap.inReverse, ap.inJump,
+        ap.jumpSetup, ap.jumpFXSetup, ap.jumpAirborne, ap.oncePerFrame, ap.lockRotation,
+        ap.velocity);
+    std::int32_t slot = 0;
+    for (int i = 0; i < 5; ++i) prefix(slot); // goals/gestures before the legacy LOD slot
+    auto legacy = appearance.bytes();
+    legacy.at(prefix.bytes().size()) = 2;
+    mc2::save::Archive legacyReader{std::span<const std::uint8_t>(legacy)};
+    mc2::save::mechAppearanceFields(legacyReader, ap);
+    REQUIRE(legacyReader.finish());
+    CHECK(ap.currentLOD == 0);
     const auto source = compactSource("code/mech.h");
     CHECK(source.find("struct_MechData:publicMoverData{charchassisClass;int32_tchassisBR;"
         "int32_tvariantID;charvariantName[64];charlegStatus;chartorsoStatus;"
@@ -1010,6 +1028,7 @@ TEST_CASE("save fields: ArtilleryData independent inherited census") {
     auto sample = save_probe::patterned<T>(BASE_MEMBERS, ARTILLERY_MEMBERS);
     sample.objectClass = ARTILLERY;
     sample.windowsVisible = 0;
+    sample.inView = false;
     SAVE_FIELD_SHAPE(sample.info.strike, timeToImpact, timeToLaunch,
         sensorRange, timeToBlind, sensorSystemIndex, contactUpdate,
         timeString, explosionOffFlags);
@@ -1025,6 +1044,18 @@ TEST_CASE("save fields: ArtilleryData independent inherited census") {
         mc2::save::ArtilleryRecord decoded;
         REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::artilleryTag));
         CHECK(save_probe::equal(decoded.value.info, sample.info));
+        auto visible = sample;
+        visible.inView = true;
+        CHECK(mc2::save::encodeTaggedRecord(mc2::save::ArtilleryRecord{visible},
+            mc2::save::artilleryTag) == bytes);
+        mc2::save::Archive writer;
+        mc2::save::ArtilleryRecord{visible}.serialize(writer);
+        auto legacy = writer.bytes();
+        legacy.at(legacy.size() - 3 * sizeof(float) - 1) = 1; // inView precedes iFacePosition
+        mc2::save::Archive reader{std::span<const std::uint8_t>(legacy)};
+        decoded.serialize(reader);
+        REQUIRE(reader.finish());
+        CHECK_FALSE(decoded.value.inView);
         CHECK_FALSE(mc2::save::decodeTaggedRecord(std::span(bytes).first(bytes.size()-1),
             decoded, mc2::save::artilleryTag));
     }

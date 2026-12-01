@@ -59,7 +59,7 @@ struct GameSoundSystem : SoundSystem {
     void playDigitalSample(int) {}
     void moveFromQueueToPlaying() {
         currentMessage = std::move(queued);
-        messagesInQueue = 0;
+        if (messagesInQueue) --messagesInQueue;
     }
     void removeCurrentMessage() { currentMessage.reset(); wholeMsgDone = true; }
     void playNoiseClip();
@@ -175,6 +175,21 @@ TEST_CASE("MissionAudio/an empty opening speech fragment completes without resta
     sound.update();
     CHECK(sound.currentMessage == nullptr);
     CHECK(sound.plays.empty());
+}
+
+TEST_CASE("MissionAudio/an empty queue head waits for the remaining message") {
+    channelMode = gosAudio_Stop;
+    GameSoundSystem sound;
+    sound.messagesInQueue = 2;
+    sound.update();
+    CHECK(sound.currentMessage == nullptr);
+    CHECK(sound.wholeMsgDone);
+    CHECK(sound.messagesInQueue == 1);
+    CHECK(sound.plays.empty());
+    sound.queued = std::make_unique<RadioData>();
+    sound.queued->data[0].cue = 7;
+    sound.update();
+    CHECK(sound.plays == std::vector<int>{7});
 }
 
 TEST_CASE("MissionAudio/campaign briefing and mc2_01 voices start once without overlap") {

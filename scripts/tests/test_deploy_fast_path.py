@@ -65,6 +65,16 @@ def test_unchanged_inputs_skip_kit(recorded_payload):
     assert dp.reusable_payload(None, target, inputs)[0]
 
 
+def test_packed_source_is_recorded_after_loose_file_is_removed(recorded_payload):
+    target, inputs, output, source = recorded_payload
+    rel = output.relative_to(target).as_posix()
+    output.unlink()
+    dp.write_manifest(target, {}, "a" * 40)
+    dp.record_deploy_inputs(target, inputs, {}, [(str(source), rel, "support")])
+    saved = json.loads((target / dp.REUSE_NAME).read_text())
+    assert saved["sources"][str(source)][1] == dp.sha256_file(source)
+
+
 def test_changed_input_requires_full_deploy(recorded_payload):
     target, inputs, _, _ = recorded_payload
     assert not dp.reusable_payload(None, target, inputs | {"new": "changed"})[0]

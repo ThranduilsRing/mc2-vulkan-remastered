@@ -1120,6 +1120,8 @@ def test_pre_gate_runs_the_early_rows(env, monkeypatch, capsys):
     assert "pre-gate: sim_include_firewall" not in out
     assert "pre-gate: background-launch: FAIL" in out
     assert "PRE-GATE FAIL: background-launch" in out
+    assert "[PRE_GATE] step=regenerate-all start" in out
+    assert "[PRE_GATE] step=background-launch end secs=" in out
 
 
 def test_pre_gate_fails_on_a_stale_exe_fingerprint(env, monkeypatch, capsys):
@@ -1489,3 +1491,127 @@ def test_stale_output_requires_only_known_diagnostics():
     assert not lm.stale_generated(2, output)
     with pytest.raises(lm.Stop, match='tool failed'):
         lm.report_ratchet_debt([('cxx17', 2, 'bad arguments')])
+
+
+@pytest.mark.parametrize('drift', [False, True])
+def test_batch_repairs_stale_inventory_once_before_gate(env, monkeypatch, drift):
+    repo, tools = env
+    inventory = 'docs/background-launch-inventory.md'
+    write(repo, inventory, 'old')
+    write(repo, 'scripts/contracts-cache-inputs.txt',
+          (repo / 'scripts/contracts-cache-inputs.txt').read_text() + 'background_launch: .\n')
+    write(repo, 'scripts/check-background-launch.py', """from pathlib import Path
+import sys
+p = Path('docs/background-launch-inventory.md')
+if '--write' in sys.argv:
+    p.write_text('fresh')
+elif p.read_text() != 'fresh':
+    print('[background-launch] FAIL (1 problem(s)):')
+    print('  docs/background-launch-inventory.md: stale. Re-run with --write.')
+    if Path('drift').exists(): print('unapproved launch in runtime.cpp:1')
+    raise SystemExit(1)
+""")
+    commit_all(repo, 'inventory fixture')
+    base = git(repo, 'rev-parse', 'HEAD')
+    _branch(repo, 'lane_a', 'drift' if drift else 'a_lane.txt', 'changed', 'lane a')
+    lm = _load_module()
+    verified, shipped = [], []
+    def verify(*a, **kw):
+        assert git(repo, 'show', 'HEAD:' + inventory) == 'fresh'
+        assert git(repo, 'rev-list', '--count', base + '..HEAD') == '3'  # lane, merge, ONE repair
+        verified.append(True)
+        return 'OK', []
+    monkeypatch.setattr(lm, 'verify_merged', verify)
+    monkeypatch.setattr(lm, 'mark_shipped', lambda root, refs: shipped.extend(refs))
+    rc = lm.main(['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)])
+    assert rc == (6 if drift else 0)
+    assert bool(verified) != drift
+    assert shipped == ([] if drift else ['lane_a'])
+    if drift:
+        assert (repo / inventory).read_text() == 'old'
+
+
+@pytest.mark.parametrize('stop', ['ratchet', 'semantic', 'quick', 'lint', 'verify'])
+def test_stopped_batch_leaves_lanes_unshipped(env, monkeypatch, stop):
+    repo, tools = env
+    _branch(repo, 'lane_a', 'a_lane.txt', 'changed', 'lane a')
+    lm = _load_module()
+    shipped = []
+    monkeypatch.setattr(lm, 'mark_shipped', lambda root, refs: shipped.extend(refs))
+    failure = [('planted', 1, 'stop')]
+    if stop == 'ratchet':
+        monkeypatch.setattr(lm, 'run_ratchets', lambda *a, **kw: failure)
+    elif stop == 'semantic':
+        monkeypatch.setattr(lm, 'semantic_precheck', lambda *a: failure)
+    elif stop == 'quick':
+        monkeypatch.setattr(lm, 'quick_rows', lambda *a, **kw: failure)
+    elif stop == 'lint':
+        monkeypatch.setattr(lm, 'batch_lint_ok', lambda *a: False)
+    else:
+        monkeypatch.setattr(lm, 'verify_merged', lambda *a, **kw: ('FAIL', failure))
+    args = ['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)]
+    if stop == 'lint':
+        monkeypatch.setattr(lm, 'stage', lambda *a: None)
+        args.extend(['--stage', 'test-window'])
+    assert lm.main(args) != 0
+    assert shipped == []
+
+
+def test_mark_shipped_matches_task_and_codex_branch_not_worktree(env, monkeypatch, tmp_path):
+    repo, _ = env
+    _branch(repo, 'claude/shipped-lane', 'lane.txt', 'changed', 'lane')
+    lm = _load_module()
+    ledger = tmp_path / 'ledger.py'
+    ledger.touch()
+    ledger.with_suffix('.tsv').write_text(
+        'task_id\tprovider\toutcome\nshipped-lane\tClaude\topen\njob1\tCodex\topen\njob2\tCodex\topen\n')
+    for task, branch in [('job1', 'claude/shipped-lane'), ('job2', 'claude/other')]:
+        write(tmp_path, f'state/account/jobs/{task}.json',
+              json.dumps({'request': {'prompt': f'ASSIGNMENT: branch={branch} base=abc'}}))
+    monkeypatch.setattr(lm, 'LEDGER', ledger)
+    monkeypatch.setattr(lm, 'JOB_STATE', tmp_path / 'state')
+    real_run, marks = lm.run, []
+    def runner(root, command, **kw):
+        if str(ledger) in command:
+            marks.append(command[-3:])
+            return _R(0)
+        return real_run(root, command, **kw)
+    monkeypatch.setattr(lm, 'run', runner)
+    lm.mark_shipped(str(repo), ['claude/shipped-lane'])
+    assert marks == [['mark', 'shipped-lane', 'shipped'], ['mark', 'job1', 'shipped']]
+
+
+def test_lane_card_generation():
+    import gen_lane_card as card
+    source = '## Owner rules\n- Never push (owner 11-30). Keep local.\n## 6. Hosts\n- Host detail.\n## 7. Proof\n- Prove offline first. Then run.\n'
+    output = card.generate(source)
+    assert '- Never push.' in output and '- Prove offline first.' in output
+    assert 'Host detail' not in output and 'Keep local' not in output
+    assert card.generate(source.replace('Never push', 'Never upload')) != output
+    rules = ['- Game-run defaults: about 15 s. Determinism 20 s; --acceptance orchestrator-only.',
+             '- Priority: games BelowNormal. Never raise priority.',
+             '- **Tooling test:** keep tools that catch bugs. Delete waste.',
+             '- Drives: use G:. Nothing over about 1 MB into git.']
+    output = card.generate('\n'.join(rules))
+    assert all(rule in output for rule in rules)
+
+
+def test_lane_card_matches_canonical_rules():
+    import gen_lane_card as card
+    if not card.SOURCE.is_file():
+        pytest.skip('canonical lane rules are absent on this host')
+    assert card.OUTPUT.read_text(encoding='utf-8') == card.generate(card.SOURCE.read_text(encoding='utf-8'))
+
+
+def test_committed_lane_card_and_agent_allowlists():
+    import gen_lane_card as card
+    root = card.OUTPUT.parents[1]
+    output = card.OUTPUT.read_text(encoding='utf-8')
+    assert 5000 < len(output.encode('utf-8')) < 8500
+    allowed = {'Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'SubagentHandback',
+               'mcp__mc2-repo-intel__*', 'mcp__mc2-render-state__*'}
+    for name in ('mc2-lane', 'mc2-merge', 'mc2-review'):
+        text = (root / '.claude/agents' / (name + '.md')).read_text(encoding='utf-8')
+        frontmatter = text.split('---')[1]
+        tools = next(line[7:] for line in frontmatter.splitlines() if line.startswith('tools: '))
+        assert set(tools.split(', ')) == (allowed - {'Edit', 'Write'} if name == 'mc2-review' else allowed)

@@ -3467,6 +3467,58 @@
    "count": 1
   },
   {
+   "tag": "EDITOR_DOCK_PICK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "kind",
+    "ok"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_DOCK_PICK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "kind",
+    "scene",
+    "edgeDistance",
+    "ok",
+    "expected",
+    "picked"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_DOCK_PICK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "kind",
+    "scene",
+    "projected",
+    "ok"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_DOCK_PICK",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "rect",
+    "window",
+    "scene",
+    "hit",
+    "same",
+    "ok",
+    "expected",
+    "picked"
+   ],
+   "count": 1
+  },
+  {
    "tag": "EDITOR_DOCUMENT",
    "ver": 1,
    "stream": "stderr",
@@ -4262,6 +4314,19 @@
    "keys": [
     "event",
     "frames"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "GIZMO",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "delta",
+    "one_action",
+    "undo",
+    "expected",
+    "actual"
    ],
    "count": 1
   },
@@ -5083,15 +5148,6 @@
    "ver": -1,
    "stream": "stderr",
    "keys": [
-    "family"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "IMGUI_FONT",
-   "ver": -1,
-   "stream": "stderr",
-   "keys": [
     "family",
     "file"
    ],
@@ -5268,6 +5324,34 @@
     "event",
     "part",
     "goal"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LAUNCH_UI",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "click_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LAUNCH_UI",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "loading_presented_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LAUNCH_UI",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "preferences_ms",
+    "ready_ms"
    ],
    "count": 1
   },
@@ -8233,7 +8317,8 @@
     "wid",
     "result",
     "long_range",
-    "capture"
+    "capture",
+    "jump"
    ],
    "count": 1
   },
@@ -11704,6 +11789,37 @@
    "count": 1
   },
   {
+   "tag": "UI_SCRIPT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "result",
+    "script",
+    "error"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "UI_SCRIPT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "step",
+    "item",
+    "result"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "UI_SCRIPT",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "steps"
+   ],
+   "count": 1
+  },
+  {
    "tag": "USER_CACHE",
    "ver": -1,
    "stream": "stdout",
@@ -14603,6 +14719,7 @@
   "LIGHT_CONTRACT",
   "LINK_GUARD",
   "LOAD_SPLIT",
+  "LOGISTICS_START",
   "MARAUDER",
   "MISSION",
   "MISSION_OBJECTIVES",
@@ -14618,6 +14735,7 @@
   "PERF_COUNTERS",
   "PERF_COUNTER_WARN",
   "PERF_WINDOW",
+  "PLAYER_PILOT",
   "PRESENT_THREAD",
   "RENDER_BACKEND",
   "REPLAY_DIVERGED",
@@ -14625,6 +14743,7 @@
   "RESULTS",
   "RGBA",
   "SAVELOAD",
+  "SCREENSHOT",
   "SCREEN_SHOT",
   "SEED_PARITY",
   "SHADER",
@@ -14644,6 +14763,7 @@
   "TGL_POOL",
   "TIMING",
   "TOOLVK",
+  "UI_SCRIPT",
   "VEG_GPU",
   "VEG_SUMMARY",
   "VERIFY",

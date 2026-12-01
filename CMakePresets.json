@@ -23,16 +23,15 @@
         "GLEW_INCLUDE_DIR": "${sourceDir}/3rdparty/include",
         "GLEW_LIBRARY": "${sourceDir}/3rdparty/lib/x64/glew32.lib",
         "GLEW_SHARED_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32.lib",
-        "GLEW_STATIC_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32s.lib",
-        "ZLIB_INCLUDE_DIR": "${sourceDir}/3rdparty/include",
-        "ZLIB_LIBRARY": "${sourceDir}/3rdparty/lib/x64/zlib.lib"
+        "GLEW_STATIC_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32s.lib"
       }
     },
     {
       "name": "clang-cl-dev",
       "inherits": "windows-alltargets",
       "binaryDir": "${sourceDir}/build-clangcl-alltargets",
-      "toolchainFile": "${sourceDir}/cmake/clangcl-toolchain.cmake"
+      "toolchainFile": "${sourceDir}/cmake/clangcl-toolchain.cmake",
+      "cacheVariables": {"MC2_EDITOR": "OFF"}
     },
     {
       "name": "clang-cl-nmake",

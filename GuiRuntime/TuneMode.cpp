@@ -5,6 +5,7 @@
 // (button, or automatically on file change) and swaps the live pipelines (mc2vk::infra::requestModuleReload).
 // Off by default; while off this file draws nothing and changes nothing.
 #include "TuneMode.h"
+#include "EditorInspector.h"
 #include "GraphicsOptionsWindow_internal.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "../GameOS/gameos/visual_tuning_profile.h"
@@ -404,6 +405,7 @@ void drawSide(std::string_view id, std::vector<Panel>& panels, bool withShaders,
 }  // namespace
 
 void draw() {
+    if (tune_mode::active() && ImGui::IsKeyPressed(ImGuiKey_Escape)) tune_mode::setActive(false);
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_T)) tune_mode::setActive(!tune_mode::active());
     static bool s_wasActive = false;
     const bool on = tune_mode::active();
@@ -413,6 +415,7 @@ void draw() {
         s_wasActive = on;
     }
     if (!on) return;
+    EditorInspector::loadSceneDebugViewOnce();
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     if (display.x <= 0 || display.y <= 0) return;
     const float top = ImGui::GetTextLineHeightWithSpacing() * 3.f + ImGui::GetStyle().WindowPadding.y * 2.f;
