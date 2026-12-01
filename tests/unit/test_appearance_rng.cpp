@@ -12,6 +12,25 @@
 
 namespace ar = mc2_appearance_rng;
 
+namespace simulation_random_bounds_test {
+    static unsigned s_simDraws=0, calls=0;
+    static long gos_rand() { ++calls; return 23; }
+#define MC2_SIM_TRACE_STACK(...) ((void)0)
+#include "simulation_random.inc"
+#undef MC2_SIM_TRACE_STACK
+}
+
+TEST_CASE("simulation random: nonpositive bounds preserve draws") {
+    using namespace simulation_random_bounds_test;
+    s_simDraws=calls=0;
+    CHECK(RandomNumber(0)==0);
+    CHECK(RandomNumber(-5)==0);
+    CHECK(RandomNumber(1)==0);
+    CHECK(RandomNumber(5)==3);
+    CHECK(s_simDraws==4);
+    CHECK(calls==4);
+}
+
 TEST_CASE("terrain definitions select the same appearance for palette and mission props") {
     CHECK(terrainObjectAppearanceClass(true, false) == BLDG_TYPE); // runway lamps, barricades
     CHECK(terrainObjectAppearanceClass(false, true) == TREED_TYPE); // natural trees

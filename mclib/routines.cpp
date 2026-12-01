@@ -92,7 +92,8 @@ long RandomNumber (long range)
 	//gosASSERT(RAND_MAX==(1<<15)-1 );		// This is always TRUE in VC
 	//return( (gos_rand()*range)>>15 );			// Used to used mod (%) - which costs 40+ cycles (AG)
 
-    return gos_rand()%range;
+    const auto draw = gos_rand();
+    return range > 0 ? draw % range : 0;
 }
 
 //---------------------------------------------------------------------------
