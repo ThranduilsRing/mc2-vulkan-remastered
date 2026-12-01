@@ -108,6 +108,7 @@ public:
 		virtual void init (void)
 		{
 			Camera::init();
+			editorViewport = true;
 			missionView.reset();
 			compass = NULL;
 			drawCompass = false;
