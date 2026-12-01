@@ -240,8 +240,6 @@ class Camera
 		float					camera_fov;				//Smooth Perspective zooming.
 		float					cosHalfFOV;				//Cosine of half the FOV for view cone.
 		
-		// Editor cameras own a docked viewport; game projections retain the GOS viewport.
-		bool editorViewport = false;
 		float					viewMulX, viewMulY,		//GOS Viewport data variables
 			 					viewAddX, viewAddY;
 
@@ -961,8 +959,7 @@ class Camera
 				ModernClipResult r = projectModernClipGL(point);
 				ret = r.admit;
 				if (r.clip.w > 1e-4f) {
-					float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
-					if (!editorViewport) gos_GetViewport(&vmx, &vmy, &vax, &vay);
+					const float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
 					float ndcX = r.clip.x / r.clip.w;
 					float ndcY = r.clip.y / r.clip.w;
 					float ndcZ = r.clip.z / r.clip.w;
@@ -999,8 +996,7 @@ class Camera
 							logProjectZBypassDisagreement("selection_picking", point, result.rawClip, ret, b.clip, bypassAdmit);
 						}
 						if (b.clip.w > 1e-4f) {
-							float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
-							if (!editorViewport) gos_GetViewport(&vmx, &vmy, &vax, &vay);
+							const float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
 							float ndcX = b.clip.x / b.clip.w;
 							float ndcY = b.clip.y / b.clip.w;
 							float bypassScreenX = vax + (ndcX * 0.5f + 0.5f) * vmx;
@@ -1040,8 +1036,7 @@ class Camera
 				ModernClipResult r = projectModernClipGL(point);
 				ret = r.admit;
 				if (r.clip.w > 1e-4f) {
-					float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
-					if (!editorViewport) gos_GetViewport(&vmx, &vmy, &vax, &vay);
+					const float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
 					float ndcX = r.clip.x / r.clip.w;
 					float ndcY = r.clip.y / r.clip.w;
 					float ndcZ = r.clip.z / r.clip.w;
@@ -1063,8 +1058,7 @@ class Camera
 					if (bypassMode == ProjectZBypassMode::Compare) {
 						ModernClipResult b = projectModernClipGL(point);
 						if (b.clip.w > 1e-4f) {
-							float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
-							if (!editorViewport) gos_GetViewport(&vmx, &vmy, &vax, &vay);
+							const float vmx = viewMulX, vmy = viewMulY, vax = viewAddX, vay = viewAddY;
 							float ndcX = b.clip.x / b.clip.w;
 							float ndcY = b.clip.y / b.clip.w;
 							float bypassScreenX = vax + (ndcX * 0.5f + 0.5f) * vmx;
