@@ -841,7 +841,7 @@ mc2_height_slice(capture_recovery code/mission_update_test.cpp "    const bool r
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_recovery.inc" CONTENT "${capture_recovery}")
 mc2_height_slice(capture_structure code/mission_update_test.cpp "        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)" "        break;\n    }\n    const bool recoverCapture =")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/capture_structure.inc" CONTENT "${capture_structure}")
-mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tld->addCBills( 100000000 );" "\t\t\t\tauto fg = ld->getForceGroup();")
+mc2_height_slice(campaign_hiring code/missionbegin.cpp "\t\t\t\tif ( ld->getCBills() < 100000000 )" "\t\t\t\tauto fg = ld->getForceGroup();")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/campaign_hiring.inc" CONTENT "${campaign_hiring}")
 mc2_height_slice(player_eject code/missiongui_uicmd.cpp "\telse if (line.compare(0, 6, \"order \") == 0 &&" "\t\tTeam* pTeam = Team::home;\n\t\tconst long homeCmdr = Commander::home ? Commander::home->getId() : -1;\n\t\tlong sel = 0;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/player_eject.inc" CONTENT "${player_eject}")

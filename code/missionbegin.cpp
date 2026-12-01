@@ -1164,7 +1164,7 @@ void MissionBegin::updateSoakAutoPurchase() {
 			     LogisticsData::instance )
 			{
 				LogisticsData* ld = LogisticsData::instance;
-				ld->addCBills( 100000000 );
+				if ( ld->getCBills() < 100000000 ) ld->addCBills( 100000000 );
 				for ( auto* pilot : ld->hirablePilots() )
 					ld->hirePilot( *pilot );
 				auto fg = ld->getForceGroup();

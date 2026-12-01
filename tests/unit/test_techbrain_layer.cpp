@@ -53,6 +53,7 @@ TEST_CASE("campaign driver admits native eject orders") {
 TEST_CASE("campaign driver hires native recovery pilots before staging") {
     struct Logistics {
         int balance = 0, hired = 0;
+        int getCBills() const { return balance; }
         std::vector<int> pool{1, 2, 3, 4, 5};
         void addCBills(int amount) { balance += amount; }
         std::vector<int*> hirablePilots() {
@@ -71,6 +72,10 @@ TEST_CASE("campaign driver hires native recovery pilots before staging") {
     logistics.pool.clear();
 #include "campaign_hiring.inc"
     CHECK(logistics.hired == 5);
+    CHECK(logistics.balance == 199950000);
+    logistics.balance = 2000000000;
+#include "campaign_hiring.inc"
+    CHECK(logistics.balance == 2000000000);
 }
 #include "player_unit_intent.h"
 #include "capture_blast.inc"
