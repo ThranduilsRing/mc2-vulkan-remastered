@@ -68,3 +68,7 @@ void crashbundle_printf(std::string_view prefix, std::format_string<Args...> fmt
 #endif
 
 namespace mc2::platform { [[noreturn]] void RaiseFatalVerification(); }
+
+#ifdef __cplusplus
+namespace mc2::platform { void TraceExitCaller(const char* caller); }
+#endif

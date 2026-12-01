@@ -1108,3 +1108,46 @@ extern "C" void crashbundle_trigger_test_crash(void)
     // after we've printed our trace.
     return EXCEPTION_CONTINUE_SEARCH;
 }
+
+#include <tracy/Tracy.hpp>
+namespace mc2::platform {
+void TraceExitCaller(const char* fn)
+{
+    static const bool s_trace = mc2::gate::get<"MC2_TRACE_EXIT">();
+    static bool s_once = false;
+    if (!s_trace) {
+        if (!s_once) mc2::fmt::print_err("[EXIT] {} called\n", mc2::fmt::safe(fn));
+        s_once = true;
+        return;
+    }
+    s_once = true;
+
+    ZoneScopedN("Shutdown.ExitStack");
+    mc2::fmt::print_err("[EXIT] {} called. Stack:\n", mc2::fmt::safe(fn));
+    HANDLE proc = GetCurrentProcess();
+    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+    static bool s_sym_initialized = false;
+    if (!s_sym_initialized) { SymInitialize(proc, nullptr, TRUE); s_sym_initialized = true; }
+
+    void* frames[32];
+    USHORT n = CaptureStackBackTrace(1, 32, frames, nullptr);
+    for (USHORT i = 0; i < n; ++i) {
+        char symBuf[sizeof(SYMBOL_INFO) + 512];
+        SYMBOL_INFO* sym = reinterpret_cast<SYMBOL_INFO*>(symBuf);
+        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym->MaxNameLen = 512;
+        DWORD64 disp64 = 0;
+        const char* symName = "?";
+        IMAGEHLP_LINE64 line{}; line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
+        DWORD dispL = 0;
+        const char* fileName = "?"; DWORD lineNum = 0;
+        if (SymFromAddr(proc, (DWORD64)frames[i], &disp64, sym))
+            symName = sym->Name;
+        if (SymGetLineFromAddr64(proc, (DWORD64)frames[i], &dispL, &line)) {
+            fileName = line.FileName; lineNum = line.LineNumber;
+        }
+        mc2::fmt::print_err("  #{:02d}  {}  ({}:{:d})\n", mc2::fmt::as_i32(i), mc2::fmt::safe(symName), mc2::fmt::safe(fileName), mc2::fmt::as_u32(lineNum));
+    }
+    fflush(stderr);
+}
+}

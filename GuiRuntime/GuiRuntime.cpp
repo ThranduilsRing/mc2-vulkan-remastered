@@ -1,3 +1,5 @@
+#include "Platform/Input.hpp"
+#include "Platform/Window.hpp"
 
 
 #include "GuiRuntime_internal.h"
@@ -484,44 +486,15 @@ void GuiRuntime::NewFrame() {
     if (s_editorMode && !ui_script::enabled()) {
         ImGuiIO& io = ImGui::GetIO();
 
-        // Mouse position: convert cursor screen coords to GL child HWND client coords.
-        // Those client coords ARE the ImGui display coords (1:1 mapping).
         SDL_Window* sdlWin = graphics::getSDLWindow();
-        if (sdlWin) {
-            SDL_PropertiesID wmInfo = 0;
-            
-            if (((wmInfo = SDL_GetWindowProperties(sdlWin)) != 0)) {
-                HWND glHwnd = mc2::platform::NativeWindow(sdlWin);
-                POINT cursorPt;
-                if (::GetCursorPos(&cursorPt) && ::IsWindow(glHwnd)) {
-                    ::ScreenToClient(glHwnd, &cursorPt);
-                    // The window client coords from ScreenToClient are in the window's
-                    // logical pixel space, but ImGui's DisplaySize is the full
-                    // framebuffer (drawable) size -- which differs on HiDPI displays
-                    // (e.g. 2x). Scale the cursor into DisplaySize space so ImGui
-                    // hit-testing lines up with what is drawn. Without this the mouse
-                    // and the highlighted widget are offset by the DPI factor.
-                    // (No-op on 1x displays where client size == DisplaySize.)
-                    float mx = static_cast<float>(cursorPt.x);
-                    float my = static_cast<float>(cursorPt.y);
-                    RECT cr;
-                    if (::GetClientRect(glHwnd, &cr)) {
-                        const int cw = cr.right - cr.left;
-                        const int ch = cr.bottom - cr.top;
-                        if (cw > 0 && ch > 0 && io.DisplaySize.x > 0.f && io.DisplaySize.y > 0.f) {
-                            mx *= io.DisplaySize.x / static_cast<float>(cw);
-                            my *= io.DisplaySize.y / static_cast<float>(ch);
-                        }
-                        static bool s_traceGuiMouse = false;
-                        if (!s_traceGuiMouse) {
-                            s_traceGuiMouse = true;
-                            mc2::fmt::print_err("[GuiRuntime mouse] client=({:d},{:d}) cursorClient=({:d},{:d}) DisplaySize=({:.0f},{:.0f}) -> imguiMouse=({:.1f},{:.1f})\n", mc2::fmt::as_i32(cw), mc2::fmt::as_i32(ch), mc2::fmt::as_i32(cursorPt.x), mc2::fmt::as_i32(cursorPt.y), io.DisplaySize.x, io.DisplaySize.y, mx, my);
-                            fflush(stderr);
-                        }
-                    }
-                    io.AddMousePosEvent(mx, my);
-                }
+        float mx = 0.f, my = 0.f;
+        if (mc2::platform::CursorPosition(sdlWin, &mx, &my)) {
+            const auto r = mc2::platform::WindowBounds(sdlWin);
+            if (r.w > 0 && r.h > 0) {
+                mx *= io.DisplaySize.x / static_cast<float>(r.w);
+                my *= io.DisplaySize.y / static_cast<float>(r.h);
             }
+            io.AddMousePosEvent(mx, my);
         }
 
         // Mouse buttons: NOT polled here via GetAsyncKeyState.
@@ -539,18 +512,18 @@ void GuiRuntime::NewFrame() {
         // Modifier keys: inject per-frame from Win32.
         // ImGui deduplicates state-unchanged key events, so unconditional calls
         // per frame are fine and match what the official SDL/Win32 backends do.
-        io.AddKeyEvent(ImGuiMod_Ctrl,  (::GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0);
-        io.AddKeyEvent(ImGuiMod_Shift, (::GetAsyncKeyState(VK_SHIFT)   & 0x8000) != 0);
-        io.AddKeyEvent(ImGuiMod_Alt,   (::GetAsyncKeyState(VK_MENU)    & 0x8000) != 0);
+        io.AddKeyEvent(ImGuiMod_Ctrl,  (mc2::platform::InputKeyDown(SDL_SCANCODE_LCTRL) || mc2::platform::InputKeyDown(SDL_SCANCODE_RCTRL)));
+        io.AddKeyEvent(ImGuiMod_Shift, (mc2::platform::InputKeyDown(SDL_SCANCODE_LSHIFT) || mc2::platform::InputKeyDown(SDL_SCANCODE_RSHIFT)));
+        io.AddKeyEvent(ImGuiMod_Alt,   (mc2::platform::InputKeyDown(SDL_SCANCODE_LALT) || mc2::platform::InputKeyDown(SDL_SCANCODE_RALT)));
 
         // Individual keys (edge-detect):
         // F  -> demo window toggle (via ImGui::IsKeyPressed in Render())
         // G  -> Ctrl+Shift+G opens Graphics Options (ImGui shortcut)
         static bool s_F = false, s_G = false;
-        bool F_cur = (::GetAsyncKeyState('F') & 0x8000) != 0;
-        bool G_cur = (::GetAsyncKeyState('G') & 0x8000) != 0;
+        bool F_cur = mc2::platform::InputKeyDown(SDL_SCANCODE_F);
+        bool G_cur = mc2::platform::InputKeyDown(SDL_SCANCODE_G);
         if (F_cur != s_F) { io.AddKeyEvent(ImGuiKey_F, F_cur); s_F = F_cur; }
-        io.AddKeyEvent(ImGuiKey_GraveAccent, (::GetAsyncKeyState(VK_OEM_3) & 0x8000) != 0);
+        io.AddKeyEvent(ImGuiKey_GraveAccent, mc2::platform::InputKeyDown(SDL_SCANCODE_GRAVE));
         if (G_cur != s_G) { io.AddKeyEvent(ImGuiKey_G, G_cur); s_G = G_cur; }
     }
 #endif

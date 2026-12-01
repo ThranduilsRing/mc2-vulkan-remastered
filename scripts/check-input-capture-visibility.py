@@ -74,7 +74,7 @@ ROOT = Path(__file__).resolve().parents[1]
 #: not here.
 SCAN_DIRS = ("GameOS", "code", "mclib", "GuiRuntime", "RenderCore",
              "RenderWorld", "GameAdapters", "HostServices", "EditorBridge",
-             "Viewer", "ARM")
+             "Viewer", "ARM", "Platform")
 
 SCAN_SUFFIXES = (".cpp", ".h", ".hpp", ".c", ".cc")
 
@@ -101,12 +101,8 @@ CAPTURE_TOKENS = ("HWND_TOPMOST",)
 #: file -> why it is allowed to contain a capture API at all. Each of these must
 #: also have at least one GUARDED_SITES row proving the call is gated.
 POLICY_FILES = {
-    "GameOS/gameos/gos_render.cpp":
-        "THE chokepoint. apply_mouse_grab() is the single place the engine "
-        "grabs/clips the pointer; every arm path funnels through it.",
-    "GameOS/gameos/gameos_input.cpp":
-        "gos_SetMousePosition() warps the OS pointer (the tutorial guiFrozen "
-        "path recenters it every frame), and this TU defines the policy itself.",
+    "Platform/Window.cpp":
+        "SDL grab, relative mouse and warp share the cursor policy.",
     "Platform/win32/Crash.cpp":
         "the crash dialog is HWND_TOPMOST + modal; on an unattended run that is "
         "a focus-stealing box in the middle of the user's work.",
@@ -119,12 +115,9 @@ POLICY_FILES = {
 #: the pre-fix code was conditional too (on gos_CursorControlSuppressed()) and
 #: still shipped the bug, because it tested the wrong condition.
 GUARDED_SITES = (
-    ("GameOS/gameos/gos_render.cpp", "apply_mouse_grab",
-     "gos_CursorCaptureForbidden",
-     ("SDL_SetWindowMouseGrab", "ClipCursor(&")),
-    ("GameOS/gameos/gameos_input.cpp", "gos_SetMousePosition",
-     "gos_CursorCaptureForbidden",
-     ("SDL_WarpMouseInWindow",)),
+    ("Platform/Window.cpp", "SetWindowGrab", "gos_CursorCaptureForbidden", ("SDL_SetWindowMouseGrab",)),
+    ("Platform/Window.cpp", "WarpCursor", "gos_CursorCaptureForbidden", ("SDL_WarpMouseInWindow",)),
+    ("Platform/Window.cpp", "SetRelativeMouse", "gos_CursorCaptureForbidden", ("SDL_SetWindowRelativeMouseMode",)),
     ("Platform/win32/Crash.cpp", "show_crash_dialog",
      "g_cfg.unattended",
      ("DialogBoxIndirectParamW",)),
@@ -132,8 +125,8 @@ GUARDED_SITES = (
 
 #: RULE 3's geometry failsafe: apply_mouse_grab must refuse to clip the pointer
 #: to a rectangle on no monitor, independently of every env gate.
-FAILSAFE_SITE = ("GameOS/gameos/gos_render.cpp", "apply_mouse_grab",
-                 "MONITOR_DEFAULTTONULL", "ClipCursor(&")
+FAILSAFE_SITE = ("Platform/Window.cpp", "SetWindowGrab",
+                 "SDL_HasRectIntersection", "SDL_SetWindowMouseGrab")
 
 #: RULE 4.
 OFFSCREEN_VAR = "MC2_WINDOW_OFFSCREEN"
@@ -502,7 +495,7 @@ def check(read=None):
     if not re.search(r"if\s*\(gos_NoUserPresentRequested\(\)\)\s*io\.ConfigFlags\s*\|=\s*ImGuiConfigFlags_NoMouse\s*;", gui):
         problems.append("GuiRuntime/GuiRuntime.cpp: unattended ImGui must set NoMouse before backend frames.")
     render = get("GameOS/gameos/gos_render.cpp") or ""
-    if not re.search(r"if\s*\(!gos_UnattendedRunRequested\(\)\)\s*\{\s*if\s*\([^{}]*\)\s*SDL_ShowCursor\(\);\s*else\s*SDL_HideCursor\(\);", render):
+    if not re.search(r"if\s*\(!gos_UnattendedRunRequested\(\)\)\s*\{\s*if\s*\([^{}]*\)\s*mc2::platform::ShowCursor\(true\);\s*else\s*mc2::platform::ShowCursor\(false\);", render):
         problems.append("GameOS/gameos/gos_render.cpp: unattended startup must not hide the OS cursor.")
 
     return problems
@@ -513,7 +506,7 @@ def check(read=None):
 # ---------------------------------------------------------------------------
 def selftest() -> int:
     real = {}
-    for r in set(list(POLICY_FILES) + [g[0] for g in GUARDED_SITES]):
+    for r in set(list(POLICY_FILES) + [OFFSCREEN_PARSE_OWNER] + [g[0] for g in GUARDED_SITES]):
         p = ROOT / r
         real[r] = p.read_text(encoding="utf-8", errors="replace") if p.is_file() else None
     # One disk read per file for the whole selftest: every arm re-runs check()
@@ -571,17 +564,17 @@ def selftest() -> int:
           "unattended ImGui must set NoMouse")
 
     # RULE 1, the real regression: restore the unguarded grab.
-    gr = "GameOS/gameos/gos_render.cpp"
-    unguarded = real[gr].replace("gos_CursorCaptureForbidden(window, &forbidReason)",
+    gr = "Platform/Window.cpp"
+    unguarded = real[gr].replace("gos_CursorCaptureForbidden(window, nullptr)",
                                  "false")
     grade("RULE 1 -- guard removed from apply_mouse_grab",
           {gr: unguarded}, "does not call gos_CursorCaptureForbidden")
 
     # RULE 1, rename: the guard is gone because the function is.
-    renamed = real[gr].replace("static void apply_mouse_grab(",
-                               "static void apply_pointer_confinement(")
+    renamed = real[gr].replace("void SetWindowGrab(",
+                               "void PointerConfinement(")
     grade("RULE 1 -- chokepoint renamed away",
-          {gr: renamed}, "requires a definition of apply_mouse_grab()")
+          {gr: renamed}, "requires a definition of SetWindowGrab()")
 
     # RULE 2: a brand-new capture call in an unlisted engine file.
     victim = None
@@ -600,7 +593,7 @@ def selftest() -> int:
         failures.append("RULE 2 victim")
 
     # RULE 3b: the geometry failsafe deleted.
-    nofail = real[gr].replace("MONITOR_DEFAULTTONULL", "MONITOR_DEFAULTTOPRIMARY")
+    nofail = real[gr].replace("SDL_HasRectIntersection", "AlwaysIntersects")
     grade("RULE 3b -- off-monitor ClipCursor failsafe removed",
           {gr: nofail}, "on no monitor")
 

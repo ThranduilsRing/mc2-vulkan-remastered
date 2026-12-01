@@ -1,3 +1,4 @@
+#include "Platform/Window.hpp"
 #include <memory>
 #include "gameos.hpp"
 
@@ -350,16 +351,16 @@ void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
         if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh) ||
             gos_ComputeUiCanvasBox(winW, winH,
                                    &bx, &by, &bw, &bh)) {
-            SDL_WarpMouseInWindow(g_sdl_window,
+            mc2::platform::WarpCursor(g_sdl_window,
                                   static_cast<int>((static_cast<float>(bx) + XPosition * static_cast<float>(bw))),
                                   static_cast<int>((static_cast<float>(by) + YPosition * static_cast<float>(bh))));
         } else if (gos_Compute43Box(winW, winH,
                              &bx, &by, &bw, &bh)) {
-            SDL_WarpMouseInWindow(g_sdl_window,
+            mc2::platform::WarpCursor(g_sdl_window,
                                   static_cast<int>((static_cast<float>(bx) + XPosition * static_cast<float>(bw))),
                                   static_cast<int>((static_cast<float>(by) + YPosition * static_cast<float>(bh))));
         } else {
-            SDL_WarpMouseInWindow(g_sdl_window,
+            mc2::platform::WarpCursor(g_sdl_window,
                                   static_cast<int>((XPosition * w)),
                                   static_cast<int>((YPosition * h)));
         }

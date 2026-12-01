@@ -13,3 +13,5 @@ endif()
 add_subdirectory(System)
 target_sources(mc2_platform INTERFACE "${CMAKE_SOURCE_DIR}/Platform/${MC2_SYSTEM_BACKEND}/Crash.cpp")
 target_sources(mc2_platform INTERFACE "${CMAKE_SOURCE_DIR}/Platform/${MC2_SYSTEM_BACKEND}/DisplayHdr.cpp")
+
+target_sources(mc2_platform INTERFACE "${CMAKE_SOURCE_DIR}/Platform/Window.cpp" "${CMAKE_SOURCE_DIR}/Platform/${MC2_SYSTEM_BACKEND}/Window.cpp")
