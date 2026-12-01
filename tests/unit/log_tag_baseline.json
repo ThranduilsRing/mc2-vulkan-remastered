@@ -5328,6 +5328,34 @@
    "count": 1
   },
   {
+   "tag": "LAUNCH_UI",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "click_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LAUNCH_UI",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "loading_presented_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "LAUNCH_UI",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "preferences_ms",
+    "ready_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "LEAFDIAG",
    "ver": -1,
    "stream": "stderr",
@@ -14735,6 +14763,7 @@
   "TGL_POOL",
   "TIMING",
   "TOOLVK",
+  "UI_SCRIPT",
   "VEG_GPU",
   "VEG_SUMMARY",
   "VERIFY",
