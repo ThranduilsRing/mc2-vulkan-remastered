@@ -530,6 +530,35 @@ TEST_CASE("texture array level sizes: every layer per level, RGBA8 and BC7, unkn
     CHECK(mc2tex::textureArrayLevelBytes(a, 0) == 0);
 }
 
+TEST_CASE("texture array cache: exact mip bytes and failed reads leave the destination intact") {
+    mc2tex::TextureArrayCpu source;
+    source.width = 4; source.height = 2; source.layers = 2; source.vkFormat = mc2tex::kVkFormatRgba8Unorm;
+    source.levels = {std::vector<uint8_t>(64), std::vector<uint8_t>(16), std::vector<uint8_t>(8)};
+    uint8_t value = 0;
+    for (auto& level : source.levels) for (auto& byte : level) byte = value++;
+    const auto bytes = mc2tex::encodeTextureArray(123, source);
+    auto destination = source; destination.levels = {{99}};
+    CHECK(mc2tex::decodeTextureArray(123, bytes, destination));
+    CHECK(destination.levels == source.levels);
+    const auto unchanged = destination.levels;
+    CHECK_FALSE(mc2tex::decodeTextureArray(124, bytes, destination));
+    for (size_t size = 0; size < bytes.size(); ++size)
+        CHECK_FALSE(mc2tex::decodeTextureArray(123, std::span<const uint8_t>(bytes).first(size), destination));
+    auto corrupt = bytes; corrupt[64] ^= 1;
+    CHECK_FALSE(mc2tex::decodeTextureArray(123, corrupt, destination));
+    corrupt = bytes; corrupt.push_back(0);
+    CHECK_FALSE(mc2tex::decodeTextureArray(123, corrupt, destination));
+    CHECK(destination.levels == unchanged);
+    for (auto field : {&destination.width, &destination.height, &destination.layers, &destination.vkFormat}) {
+        const auto original = *field; ++*field;
+        CHECK_FALSE(mc2tex::decodeTextureArray(123, bytes, destination));
+        *field = original;
+    }
+    destination.width = 0xffffffffu;
+    CHECK_FALSE(mc2tex::decodeTextureArray(123, bytes, destination));
+    CHECK(destination.levels == unchanged);
+}
+
 TEST_CASE("texture decode: stored KTX preserves mip colour and alpha policy") {
     std::vector<uint8_t> b(128, 0);
     const uint8_t magic[] = {0xab,0x4b,0x54,0x58,0x20,0x32,0x30,0xbb,0x0d,0x0a,0x1a,0x0a};

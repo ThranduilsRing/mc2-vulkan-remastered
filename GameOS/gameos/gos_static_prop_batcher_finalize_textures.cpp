@@ -10,6 +10,9 @@
 #include "vegetation_cutout.h"
 #include "prop_array_buckets.h"
 #include "diagnostic_trace.h"
+#include "cook_cache.h"
+#include "../../mclib/fast_hash.h"
+#include <bit>
 
 #include <cstring>
 
@@ -226,6 +229,28 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         cpuArray.height = static_cast<uint32_t>(maxH);
         cpuArray.layers = static_cast<uint32_t>(members.size());
         cpuArray.vkFormat = mc2tex::kVkFormatRgba8Unorm;
+        // Include every input byte, padding dimensions, alpha policy and foliage tone.
+        // Bump the producer when the glass/cutout/mip algorithms change.
+        uint64_t arrayKey;
+        { ZoneScopedN("props.textureArrayKey");
+          std::vector<uint8_t> fields;
+          for (uint32_t v : {1u, uint32_t{group}, cpuArray.width, cpuArray.height, cpuArray.layers, std::bit_cast<uint32_t>(kTreeFoliageTone)})
+              mc2cache::putLE(fields, v, 4);
+          arrayKey = mc2::content::fastHash(fields);
+          for (size_t k : members) {
+              fields.clear();
+              for (uint32_t v : {static_cast<uint32_t>(uniques[k].w), static_cast<uint32_t>(uniques[k].h), static_cast<uint32_t>(uniques[k].tree)})
+                  mc2cache::putLE(fields, v, 4);
+              arrayKey = mc2::content::fastHash(fields, arrayKey);
+              arrayKey = mc2::content::fastHash(*uniques[k].rgba, arrayKey);
+          }
+        }
+        constexpr mc2cache::CacheKind arrayKind{"albedo-", ".pta", 128, 256ull << 20};
+        { ZoneScopedN("props.textureArrayRead");
+          if (auto bytes = mc2cache::readEntry("cache/prop-mesh", arrayKind, arrayKey);
+              bytes && mc2tex::decodeTextureArray(arrayKey, *bytes, cpuArray)) continue;
+        }
+        { ZoneScopedN("props.textureArrayBake");
         const size_t layerBytes0 = static_cast<size_t>(maxW) * static_cast<size_t>(maxH) * 4u;
         std::vector<std::vector<uint8_t>> layerTexels(members.size(), std::vector<uint8_t>(layerBytes0, 0));
         auto blitRows = [](std::vector<uint8_t>& layer, uint32_t layerW, const uint8_t* src, uint32_t w, uint32_t h) {
@@ -301,6 +326,9 @@ bool GpuStaticPropBatcher::buildTextureArrays(StaticPropFinalizeFrame& f) {
         }
         COALESCE_TRACE("group_built group=%s bucket=%u layers=%zu maxDims=%dx%d",
                        group == 0u ? "off" : "on", b, members.size(), maxW, maxH);
+        }
+        { ZoneScopedN("props.textureArrayWrite");
+          mc2cache::writeEntry("cache/prop-mesh", arrayKind, arrayKey, mc2tex::encodeTextureArray(arrayKey, cpuArray)); }
         }
         albedoKey_[group] = ++s_albedoKeySerial;
         // 2026-05-11 per-packet rework: uvScale is per-PACKET, derived from

@@ -2,6 +2,8 @@
 // No GL and no state of its own: every call works on the caller's DecodedTexture.
 
 #include "texture_decode.h"
+#include "cook_cache.h"
+#include "../../mclib/fast_hash.h"
 #include "../../RenderCore/CursorImage.h"
 
 #include <algorithm>
@@ -348,6 +350,43 @@ size_t textureArrayLevelBytes(const TextureArrayCpu& a, uint32_t level) {
     if (a.vkFormat == kVkFormatRgba8Unorm) return size_t{w} * h * 4u * a.layers;
     if (a.vkFormat == 141u || a.vkFormat == kVkFormatBc7Unorm || a.vkFormat == kVkFormatBc7Srgb) return bc7LevelBytes(w, h) * a.layers;
     return 0;
+}
+
+std::vector<uint8_t> encodeTextureArray(uint64_t key, const TextureArrayCpu& a) {
+    std::vector<uint8_t> bytes;
+    size_t size = 56;
+    for (const auto& level : a.levels) size += level.size();
+    bytes.reserve(size);
+    for (uint64_t value : {key, uint64_t{1}, uint64_t{a.width}, uint64_t{a.height}, uint64_t{a.layers}, uint64_t{a.vkFormat}})
+        mc2cache::putLE(bytes, value, 8);
+    for (const auto& level : a.levels) bytes.insert(bytes.end(), level.begin(), level.end());
+    mc2cache::putLE(bytes, mc2::content::fastHash(bytes), 8);
+    return bytes;
+}
+
+bool decodeTextureArray(uint64_t key, std::span<const uint8_t> bytes, TextureArrayCpu& a) {
+    if (bytes.size() < 56 || !a.width || !a.height || !a.layers || a.width > 16384 || a.height > 16384 ||
+        a.vkFormat != kVkFormatRgba8Unorm) return false;
+    const uint64_t fields[] = {key, 1, a.width, a.height, a.layers, a.vkFormat};
+    for (size_t i = 0; i < 6; ++i) if (mc2cache::getLE(bytes, i * 8, 8) != fields[i]) return false;
+    size_t offset = 48;
+    uint32_t levels = 0;
+    for (uint32_t w = a.width, h = a.height;; w = std::max(1u, w / 2), h = std::max(1u, h / 2)) {
+        const uint64_t size = uint64_t{w} * h * a.layers * 4;
+        if (size > bytes.size() - 8 - offset) return false;
+        offset += static_cast<size_t>(size); ++levels;
+        if (w == 1 && h == 1) break;
+    }
+    if (offset != bytes.size() - 8 || mc2cache::getLE(bytes, offset, 8) != mc2::content::fastHash(bytes.first(offset))) return false;
+    std::vector<std::vector<uint8_t>> decoded(levels);
+    offset = 48;
+    for (uint32_t level = 0; level < levels; ++level) {
+        const auto size = textureArrayLevelBytes(a, level);
+        decoded[level].assign(bytes.begin() + offset, bytes.begin() + offset + size);
+        offset += size;
+    }
+    a.levels = std::move(decoded);
+    return true;
 }
 
 }  // namespace mc2tex

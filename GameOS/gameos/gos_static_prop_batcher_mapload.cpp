@@ -17,6 +17,7 @@
 #include "../../RenderCore/PropLodEvaluation.h"
 #include "prop_mesh_cache.h"
 #include "load_scope.h"
+#include "../../mclib/prewarm.h"
 
 namespace { PropLodEvaluation s_lodEvaluated; }
 
@@ -180,7 +181,8 @@ void GpuStaticPropBatcher::onMapUnload() {
 static constexpr float kLayerLiftPerDiag = 0.002f, kLayerLiftMin = 0.02f, kLayerLiftMax = 0.4f;
 static constexpr uint32_t kLayerMaxTris = 4000;
 
-void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiShape* multiShape) {
+void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiShape* multiShape,
+                                      uint64_t blobKey, std::optional<mc2_prop::cache::PropMeshBlob> cached) {
     // multiShape parameter introduced by 5327c4b API cleanup for upcoming
     // alpha-test self-awareness work (Path 4 — texture-name-based material
     // classification at register time). Spec:
@@ -262,20 +264,8 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
     // corner UV seams, source vertex IDs/light tags and reversed card normals
     // remain separate, while dense imported meshes keep GPU vertex-cache reuse.
     const bool laps = mc2_diag::tagRequested("LOAD_LAPS") || mc2::gate::get<"MC2_DEBUG_STATE_DUMP">();
-    uint64_t blobKey;
     graphics::pump_loading_events();   // one cook/read/append per type: keep the loading meter alive across ~1300 types
-    {
-        MC2_LOAD_SCOPE("cook.prop.key");
-        blobKey = mc2_prop::cache::key(std::span<const TG_TypeVertex>(typeShape->listOfTypeVertices, typeShape->numTypeVertices),
-            std::span<const TG_TypeTriangle>(typeShape->listOfTypeTriangles, numTris), selfLitTwoSided, typeShape->alphaTestOn);
-    }
     const size_t firstIndex = s_stagingIbo.size(), firstPacket = s_packets.size();
-    std::optional<mc2_prop::cache::PropMeshBlob> cached;
-    {
-        MC2_LOAD_SCOPE("io.prop.blobRead");
-        if (auto bytes = mc2cache::readEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, blobKey))
-            cached = mc2_prop::cache::decode(blobKey, *bytes);
-    }
     if (cached && !mc2_prop::cache::canAppend(*cached, s_stagingVbo.size(), s_stagingIbo.size(), s_packets.size())) cached.reset();
     uint32_t packetCountForThisType = 0;
     if (cached) {
@@ -600,11 +590,36 @@ void GpuStaticPropBatcher::registerMultiShape(TG_TypeMultiShape* multiShape, boo
     if (!multiShape) return;
     const long n       = multiShape->GetNumShapes();
     const long numTxms = multiShape->GetNumTextures();
+    // Decode immutable type blobs ahead of the ordered append. The existing loader
+    // worker can read the next type while Main publishes this one; IDs never race.
+    using Prepared = std::pair<uint64_t, std::optional<mc2_prop::cache::PropMeshBlob>>;
+    auto prepared = std::make_shared<std::vector<Prepared>>(n);
+    std::vector<mc2::prewarm::Job> jobs(n);
+    for (long i = 0; i < n && !s_geometryFinalized; ++i) {
+        auto* node = multiShape->GetTypeNode(i);
+        if (!node || node->GetNodeType() != SHAPE_NODE || s_typeIndex.count(node->stableId())) continue;
+        auto* shape = static_cast<TG_TypeShape*>(node);
+        if (!shape->numTypeTriangles || !shape->listOfTypeTriangles || !shape->listOfTypeVertices) continue;
+        auto decode = [prepared, i, shape] {
+            ZoneScopedN("props.prefetchMeshBlob");
+            const bool selfLit = mc2_prop::isSelfLitTwoSidedCard(shape->importedMesh,
+                std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices));
+            Prepared result;
+            result.first = mc2_prop::cache::key(std::span<const TG_TypeVertex>(shape->listOfTypeVertices, shape->numTypeVertices),
+                std::span<const TG_TypeTriangle>(shape->listOfTypeTriangles, shape->numTypeTriangles), selfLit, shape->alphaTestOn);
+            if (auto bytes = mc2cache::readEntry(mc2_prop::cache::kDirectory, mc2_prop::cache::kKind, result.first))
+                result.second = mc2_prop::cache::decode(result.first, *bytes);
+            return [prepared, i, result = std::move(result)]() mutable { (*prepared)[i] = std::move(result); };
+        };
+        if (mc2::overlap::isOwner(mc2::overlap::Owner::Main)) jobs[i] = mc2::prewarm::service().submit(std::move(decode));
+        else decode()(); // Runtime appearances retain their synchronous owner-thread path.
+    }
     for (long i = 0; i < n; ++i) {
         TG_TypeNodePtr node = multiShape->GetTypeNode(i);
         if (node && node->GetNodeType() == SHAPE_NODE) {
             TG_TypeShape* typeShape = static_cast<TG_TypeShape*>(node);
-            registerType(typeShape, multiShape);
+            { ZoneScopedN("props.waitMeshBlob"); mc2::prewarm::finish(jobs[i], graphics::pump_loading_events); }
+            registerType(typeShape, multiShape, (*prepared)[i].first, std::move((*prepared)[i].second));
             if (auto tit = s_typeIndex.find(typeShape->stableId()); tree && tit != s_typeIndex.end()) {
                 const auto lo = multiShape->minBox, hi = multiShape->maxBox;
                 const auto& [registeredType, typeIndex] = *tit;
