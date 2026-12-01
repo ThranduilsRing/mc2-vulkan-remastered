@@ -1028,6 +1028,7 @@ TEST_CASE("save fields: ArtilleryData independent inherited census") {
     auto sample = save_probe::patterned<T>(BASE_MEMBERS, ARTILLERY_MEMBERS);
     sample.objectClass = ARTILLERY;
     sample.windowsVisible = 0;
+    sample.inView = false;
     SAVE_FIELD_SHAPE(sample.info.strike, timeToImpact, timeToLaunch,
         sensorRange, timeToBlind, sensorSystemIndex, contactUpdate,
         timeString, explosionOffFlags);
@@ -1043,6 +1044,18 @@ TEST_CASE("save fields: ArtilleryData independent inherited census") {
         mc2::save::ArtilleryRecord decoded;
         REQUIRE(mc2::save::decodeTaggedRecord(bytes, decoded, mc2::save::artilleryTag));
         CHECK(save_probe::equal(decoded.value.info, sample.info));
+        auto visible = sample;
+        visible.inView = true;
+        CHECK(mc2::save::encodeTaggedRecord(mc2::save::ArtilleryRecord{visible},
+            mc2::save::artilleryTag) == bytes);
+        mc2::save::Archive writer;
+        mc2::save::ArtilleryRecord{visible}.serialize(writer);
+        auto legacy = writer.bytes();
+        legacy.at(legacy.size() - 3 * sizeof(float) - 1) = 1; // inView precedes iFacePosition
+        mc2::save::Archive reader{std::span<const std::uint8_t>(legacy)};
+        decoded.serialize(reader);
+        REQUIRE(reader.finish());
+        CHECK_FALSE(decoded.value.inView);
         CHECK_FALSE(mc2::save::decodeTaggedRecord(std::span(bytes).first(bytes.size()-1),
             decoded, mc2::save::artilleryTag));
     }
