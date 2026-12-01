@@ -11,7 +11,7 @@
 #include <memory>
 #include <stdlib.h> // getenv
 #include <string.h>
-#include <SDL2/SDL_loadso.h>
+#include <SDL3/SDL_loadso.h>
 
 // fstat
 #include <sys/types.h>
@@ -40,10 +40,10 @@ void* OpenSharedLibrary(const char* name) {
 	return SDL_LoadObject(name);
 }
 void CloseSharedLibrary(void* handle) {
-	SDL_UnloadObject(handle);
+	SDL_UnloadObject(static_cast<SDL_SharedObject*>(handle));
 }
 void* LoadSharedFunction(void* handle, const char* name) {
-	return SDL_LoadFunction(handle, name);
+	return reinterpret_cast<void*>(SDL_LoadFunction(static_cast<SDL_SharedObject*>(handle), name));
 }
 // mimic dlerror
 const char* SharedLibraryError() {

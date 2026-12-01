@@ -27,9 +27,9 @@
 
 #include "platform_stdlib.h" // _splitpath
 
-#include <SDL2/SDL_mixer.h>
+#include <SDL3_mixer/SDL_mixer.h>
 #include <cstdio>
-#include <SDL2/SDL_atomic.h>
+#include <SDL3/SDL_atomic.h>
 #include <algorithm>
 #include <string>
 #include <vector>
@@ -75,6 +75,7 @@ constexpr float FALLOFF_DISTANCE = 1500.0f;
 //---------------------------------------------------------------------------
 // Video PCM push adapter — file-scope state + Mix_HookMusic callback
 //---------------------------------------------------------------------------
+MIX_Mixer* gosAudio_GetMixer();
 namespace {
     struct VideoAudioState {
         std::vector<int16_t>  ring;
@@ -82,29 +83,26 @@ namespace {
         SDL_SpinLock          lock = 0;
         size_t                head = 0;   // producer index
         size_t                tail = 0;   // consumer index
-        SDL_atomic_t          consumedFrames;
+        SDL_AtomicInt          consumedFrames;
         int                   rate = 0;
         int                   channels = 0;
         std::atomic<bool>     active{false};
-        bool                  floatOut = false;   // mixer format is float32
+        MIX_Track* track = nullptr;
+        MIX_Audio* silence = nullptr;
     };
     VideoAudioState g_va;
 
-    void videoMixHook(void* /*udata*/, Uint8* stream, int len)
+    void SDLCALL videoMixHook(void*, MIX_Track*, const SDL_AudioSpec*, float* stream, int samples)
     {
-        if (Mix_PausedMusic()) return; // Custom music hooks still run while music is paused.
-        int16_t* out = reinterpret_cast<int16_t*>(stream);
-        float* outF = reinterpret_cast<float*>(stream);
-        const bool toFloat = g_va.floatOut;
-        int outSamples = len / static_cast<int>(toFloat ? sizeof(float) : sizeof(int16_t));
-        SDL_AtomicLock(&g_va.lock);
+        float* outF = stream;
+        const int outSamples = samples;
+        SDL_LockSpinlock(&g_va.lock);
         int consumedSamples = 0;
         for (int i = 0; i < outSamples; ++i) {
             if (g_va.tail == g_va.head) {
-                if (toFloat) outF[i] = 0.0f; else out[i] = 0;   // underrun = silence
+                outF[i] = 0.0f;   // underrun = silence
             } else {
-                if (toFloat) outF[i] = g_va.ring[g_va.tail] * (1.0f / 32768.0f);
-                else out[i] = g_va.ring[g_va.tail];
+                outF[i] = g_va.ring[g_va.tail] * (1.0f / 32768.0f);
                 ++consumedSamples;
                 g_va.tail = (g_va.tail + 1) % g_va.cap;
             }
@@ -112,8 +110,8 @@ namespace {
         int framesWritten = (g_va.channels > 0)
                              ? (consumedSamples / g_va.channels)
                              : consumedSamples;
-        SDL_AtomicAdd(&g_va.consumedFrames, framesWritten);
-        SDL_AtomicUnlock(&g_va.lock);
+        SDL_AddAtomicInt(&g_va.consumedFrames, framesWritten);
+        SDL_UnlockSpinlock(&g_va.lock);
     }
 } // namespace
 
@@ -1245,29 +1243,41 @@ double SoundSystem::musicSeconds (std::string_view wavPath)
 //---------------------------------------------------------------------------
 bool SoundSystem::queryNativeFormat(int* rate, int* channels) const
 {
-    Uint16 fmt; int ch; int r;
-    if (Mix_QuerySpec(&r, &fmt, &ch) == 0) return false;
-    if (rate)     *rate     = r;
-    if (channels) *channels = ch;
+    SDL_AudioSpec spec{};
+    if (!gosAudio_GetMixer() || !MIX_GetMixerFormat(gosAudio_GetMixer(), &spec)) return false;
+    if (rate) *rate = spec.freq;
+    if (channels) *channels = spec.channels;
     return true;
 }
 
 bool SoundSystem::beginVideoPCMStream(int rate, int channels)
 {
     if (g_va.active) return false;
-    Uint16 mixFmt = 0; int mixRate = 0, mixCh = 0;
-    if (Mix_QuerySpec(&mixRate, &mixFmt, &mixCh) == 0) return false;
-    if (mixFmt != AUDIO_S16SYS && mixFmt != AUDIO_F32SYS) return false;
-    g_va.floatOut = mixFmt == AUDIO_F32SYS;
-    if (rate != mixRate || channels != mixCh) return false;
-
+    SDL_AudioSpec spec{};
+    if (!gosAudio_GetMixer() || !MIX_GetMixerFormat(gosAudio_GetMixer(), &spec)) return false;
+    if (rate != spec.freq || channels != spec.channels) return false;
+    spec.format = SDL_AUDIO_F32;
+    g_va.track = MIX_CreateTrack(gosAudio_GetMixer());
+    if (!g_va.track) return false;
+    const std::vector<float> silence(1024 * channels, 0.0f);
+    g_va.silence = MIX_LoadRawAudio(gosAudio_GetMixer(), silence.data(), silence.size() * sizeof(float), &spec);
+    if (!g_va.silence) { MIX_DestroyTrack(g_va.track); g_va.track = nullptr; return false; }
     g_va.rate = rate; g_va.channels = channels;
     g_va.cap  = (static_cast<size_t>(rate) * 2 + 1) * channels;  // 2 s ring buffer
     g_va.ring.assign(g_va.cap, 0);
     g_va.head = g_va.tail = 0;
-    SDL_AtomicSet(&g_va.consumedFrames, 0);
-    Mix_HookMusic(videoMixHook, nullptr);
-    Mix_ResumeMusic();
+    SDL_SetAtomicInt(&g_va.consumedFrames, 0);
+    MIX_SetTrackAudio(g_va.track, g_va.silence);
+    MIX_SetTrackRawCallback(g_va.track, videoMixHook, nullptr);
+    const auto options = SDL_CreateProperties();
+    SDL_SetNumberProperty(options, MIX_PROP_PLAY_LOOPS_NUMBER, -1);
+    const bool playing = MIX_PlayTrack(g_va.track, options);
+    SDL_DestroyProperties(options);
+    if (!playing) {
+        MIX_DestroyTrack(g_va.track); MIX_DestroyAudio(g_va.silence);
+        g_va.track = nullptr; g_va.silence = nullptr;
+        return false;
+    }
     g_va.active = true;
     // A briefing may start after a hint: stop all other speech before its PCM is pushed.
     for (int channel : {RADIO_CHANNEL, BETTY_CHANNEL, SUPPORT_CHANNEL, STREAM3CHANNEL})
@@ -1281,7 +1291,7 @@ bool SoundSystem::beginVideoPCMStream(int rate, int channels)
 void SoundSystem::pushVideoPCMSamples(const int16_t* samples, int frameCount)
 {
     if (!g_va.active || !samples || frameCount <= 0) return;
-    SDL_AtomicLock(&g_va.lock);
+    SDL_LockSpinlock(&g_va.lock);
     const size_t freeSamples = (g_va.tail + g_va.cap - g_va.head - 1) % g_va.cap;
     int interleaved = static_cast<int>(std::min<size_t>(frameCount, freeSamples / g_va.channels)) * g_va.channels;
     for (int i = 0; i < interleaved; ++i) {
@@ -1289,18 +1299,27 @@ void SoundSystem::pushVideoPCMSamples(const int16_t* samples, int frameCount)
         g_va.ring[g_va.head] = samples[i];
         g_va.head = next;
     }
-    SDL_AtomicUnlock(&g_va.lock);
+    SDL_UnlockSpinlock(&g_va.lock);
+}
+
+void SoundSystem::pauseVideoPCMStream(bool paused) {
+    if (g_va.active) {
+        if (paused) MIX_PauseTrack(g_va.track); else MIX_ResumeTrack(g_va.track);
+    }
 }
 
 void SoundSystem::endVideoPCMStream()
 {
     if (!g_va.active) return;
-    Mix_HookMusic(nullptr, nullptr);
+    MIX_StopTrack(g_va.track, 0);
+    MIX_DestroyTrack(g_va.track);
+    MIX_DestroyAudio(g_va.silence);
+    g_va.track = nullptr; g_va.silence = nullptr;
     g_va.active = false;
     g_va.ring.clear();
 }
 
 int SoundSystem::videoPCMSamplesConsumed() const
 {
-    return SDL_AtomicGet((&g_va.consumedFrames));
+    return SDL_GetAtomicInt((&g_va.consumedFrames));
 }

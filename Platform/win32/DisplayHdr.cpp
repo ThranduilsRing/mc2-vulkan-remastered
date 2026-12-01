@@ -1,14 +1,15 @@
 #include "Platform/DisplayHdr.hpp"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_syswm.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_properties.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <cmath>
 namespace mc2::platform {
 DisplayHdr QueryDisplayHdr(SDL_Window* window, DisplayHdr previous, bool refresh) {
-    SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
-    if (!window || !SDL_GetWindowWMInfo(window, &wm) || wm.subsystem != SDL_SYSWM_WINDOWS) return {};
-    const HMONITOR monitor = MonitorFromWindow(wm.info.win.window, MONITOR_DEFAULTTONEAREST);
+    const SDL_PropertiesID props = window ? SDL_GetWindowProperties(window) : 0;
+    HWND hwnd = props ? static_cast<HWND>(SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) : nullptr;
+    if (!hwnd) return {};
+    const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     if (!refresh && previous.cached && previous.monitor == monitor) return previous;
     DisplayHdr result;
     result.monitor = monitor;

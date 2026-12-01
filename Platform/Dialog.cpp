@@ -1,5 +1,5 @@
 #include "Platform/Dialog.hpp"
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <cstdio>
 namespace mc2::platform {
 void ShowNativeFatalDialog(const char* text);
@@ -20,9 +20,9 @@ int ShowDialog(const char* text, const char* title, unsigned type) {
             {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 2, "Cancel"}};
         const SDL_MessageBoxData box{flags, nullptr, title ? title : "", text ? text : "", 2, buttons, nullptr};
         int result = 2;
-        if (SDL_ShowMessageBox(&box, &result) != 0 || result < 0) return 2;
+        if (!SDL_ShowMessageBox(&box, &result) || result < 0) return 2;
         return result;
     }
-    return SDL_ShowSimpleMessageBox(flags, title ? title : "", text ? text : "", nullptr) == 0 ? 1 : 0;
+    return SDL_ShowSimpleMessageBox(flags, title ? title : "", text ? text : "", nullptr) ? 1 : 0;
 }
 }

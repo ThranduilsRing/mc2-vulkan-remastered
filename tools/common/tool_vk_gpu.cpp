@@ -2,7 +2,7 @@
 // tool_vk_gpu -- see tool_vk_gpu.h.
 #include "tool_vk_gpu.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include "backends/imgui_impl_vulkan.h"
 
 #include <algorithm>
@@ -187,7 +187,7 @@ std::string shaderDir() {
         return d;
     }
     std::string d;
-    if (char* b = SDL_GetBasePath()) { d = b; SDL_free(b); }
+    if (const char* b = SDL_GetBasePath()) { d = b; }
     return d + "shaders_vk/";
 }
 

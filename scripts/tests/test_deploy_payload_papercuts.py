@@ -173,12 +173,28 @@ def test_seed_build_dlls_from_3rdparty_and_redist(tmp_path):
     build = tmp_path / "build"
     build.mkdir()
     copied = dp.seed_build_dlls(str(build), str(ROOT))
-    expect = [n for n in ("SDL2.dll", "vcruntime140.dll") if any((Path(d) / n).is_file() for d in dp.dll_source_dirs(str(ROOT)))]
+    expect = [n for n in ("SDL3.dll", "vcruntime140.dll") if any((Path(d) / n).is_file() for d in dp.dll_source_dirs(str(ROOT)))]
     if not expect:
         pytest.skip("no DLL source dirs here (3rdparty/lib is git-ignored; a bare clone has none)")
     assert set(expect) <= set(copied)
     assert all((build / n).is_file() for n in expect)
     assert dp.seed_build_dlls(str(build), str(ROOT)) == []  # idempotent
+
+
+def test_seed_build_dlls_prefers_this_builds_vcpkg(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp.sys, "platform", "win32")
+    build, legacy = tmp_path / "build", tmp_path / "legacy"
+    sdk = build / "vcpkg_installed" / "x64-windows" / "bin"
+    sdk.mkdir(parents=True)
+    legacy.mkdir()
+    for name in ("SDL3.dll", "freetype.dll"):
+        (sdk / name).write_bytes(b"pinned SDK")
+        (legacy / name).write_bytes(b"stale SDK")
+    monkeypatch.setattr(dp, "dll_source_dirs", lambda _: [str(legacy)])
+    names = ["SDL3.dll", "freetype.dll"]
+    assert dp.seed_build_dlls(str(build), "unused", names) == names
+    assert all((build / name).read_bytes() == b"pinned SDK" for name in names)
+    assert dp.seed_build_dlls(str(build), "unused", names) == []
 
 
 def test_dll_sources_are_this_repo_or_the_toolchain():
@@ -365,3 +381,15 @@ def test_stale_leftovers_keep_manifest_listed_editor_pdb(tmp_path):
     assert (tmp_path / "Mission Editor.pdb").exists()
     (tmp_path / "glew32.dll").write_bytes(b"x")
     assert dp.remove_stale_leftovers(str(tmp_path), keep={"glew32.dll": ("a" * 64, 1, None, None)}) == []   # manifest-listed = payload
+
+
+def test_seed_build_dlls_uses_configured_vcpkg_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(dp.sys, "platform", "win32")
+    build, sdk = tmp_path / "build", tmp_path / "warm" / "x64-windows" / "bin"
+    build.mkdir()
+    sdk.mkdir(parents=True)
+    (sdk / "freetype.dll").write_bytes(b"warm SDK")
+    (build / "CMakeCache.txt").write_text(f"VCPKG_INSTALLED_DIR:PATH={sdk.parent.parent.as_posix()}\n")
+    monkeypatch.setattr(dp, "dll_source_dirs", lambda _: [])
+    assert dp.seed_build_dlls(str(build), "unused", ["freetype.dll"]) == ["freetype.dll"]
+    assert (build / "freetype.dll").read_bytes() == b"warm SDK"

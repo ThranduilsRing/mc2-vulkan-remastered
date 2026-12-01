@@ -2352,7 +2352,7 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 #: Leftovers no current build loads (install-drift-audit 5.1.3). Deploy removes them from its target so an old install
 #: cannot carry stale loadable files. Top-level names only; directories are removed whole. Never player state or caches.
 #: Mission Editor.pdb is editor payload again (editor_only_payload), so it is not listed: merge Q's editor deploy deleted it.
-STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
+STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2.dll", "SDL2_mixer.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
@@ -3616,12 +3616,19 @@ def seed_build_dlls(build_dir, src_root, names=None):
     """Copy any runtime DLL missing from build_dir out of dll_source_dirs (a fresh Ninja tree has none of them); returns the copied names."""
     if sys.platform != "win32":
         return []
+    dirs = [os.path.join(build_dir, "vcpkg_installed", "x64-windows", "bin")]
+    cache = Path(build_dir) / "CMakeCache.txt"
+    if cache.is_file():
+        sdk = re.search(r"^VCPKG_INSTALLED_DIR:[^=]*=(.+)$", cache.read_text(encoding="utf-8"), re.M)
+        if sdk:
+            dirs.insert(0, os.path.join(sdk[1].strip(), "x64-windows", "bin"))
+    dirs += dll_source_dirs(src_root)
     copied = []
     for name in (RUNTIME_DLLS if names is None else names):
         dst = os.path.join(build_dir, name)
         if os.path.isfile(dst):
             continue
-        src = next((os.path.join(d, name) for d in dll_source_dirs(src_root) if os.path.isfile(os.path.join(d, name))), None)
+        src = next((os.path.join(d, name) for d in dirs if os.path.isfile(os.path.join(d, name))), None)
         if src:
             shutil.copy2(src, dst)
             copied.append(name)

@@ -1,10 +1,10 @@
 #ifndef GOS_INPUT_H
 #define GOS_INPUT_H
 
-// Self-containment: signatures below use SDL_Event*/SDL_Keysym. mc2/viewer
+// Self-containment: signatures below use SDL_Event*/SDL_KeyboardEvent. mc2/viewer
 // only compiled by include-order luck; EditRel includes this header first.
 // (Additive include hardening, from PR #36.)
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include <cstdint>
 
 namespace input {
@@ -34,8 +34,8 @@ struct KeyboardInfo {
     KeyboardInfo();
     bool key_pressed_;
     bool key_released_;
-    SDL_Keysym pressed_keysym_;
-    SDL_Keysym released_keysym_;
+    SDL_KeyboardEvent pressed_keysym_;
+    SDL_KeyboardEvent released_keysym_;
     uint32_t first_pressed_;
     uint8_t last_state_[512];
 };

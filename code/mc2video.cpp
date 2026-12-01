@@ -14,8 +14,7 @@
 #include <cstdlib>
 #include <algorithm>   // std::min
 #include <bit>
-#include <SDL2/SDL_mixer.h>
-#include <SDL2/SDL_timer.h>
+#include <SDL3/SDL_timer.h>
 
 #include "file.h"   // fileExists
 #include "vfs.h"
@@ -351,7 +350,7 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path)
         return false;
     }
 
-    std::fprintf(stderr, "[AUDIO_START] ticks=%u path=%s channel=video-pcm caller=tryOpenAudio\n", SDL_GetTicks(), inputPath.c_str());
+    std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=tryOpenAudio\n", static_cast<unsigned long long>(SDL_GetTicks()), inputPath.c_str());
     s->audioStreamStarted = true;
     s->aFrame = av_frame_alloc();
     s->aPkt = av_packet_alloc();
@@ -874,9 +873,9 @@ void video_pause(VideoSession* s, bool paused)
     s->paused = paused;
     if (paused) {
         s->pausedAt = nowSeconds();
-        if (s->audioStreamStarted) Mix_PauseMusic();
+        if (s->audioStreamStarted) reinterpret_cast<SoundSystem*>(soundSystem)->pauseVideoPCMStream(true);
     } else {
-        if (s->audioStreamStarted) Mix_ResumeMusic();
+        if (s->audioStreamStarted) reinterpret_cast<SoundSystem*>(soundSystem)->pauseVideoPCMStream(false);
         if (s->audioTailWall >= 0.0) s->audioTailWall += nowSeconds() - s->pausedAt;
         // Resume: shift clock origin forward by pause duration so the
         // wall-clock fallback path doesn't think we lost time during pause.
@@ -934,7 +933,7 @@ void video_restart(VideoSession* s)
     if (s->aCodec && soundSystem &&
         reinterpret_cast<SoundSystem*>(soundSystem)->beginVideoPCMStream(s->aOutRate, s->aOutChannels)) {
         s->audioStreamStarted = true;
-        std::fprintf(stderr, "[AUDIO_START] ticks=%u path=%s channel=video-pcm caller=video_restart\n", SDL_GetTicks(), s->aFmt->url);
+        std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=video_restart\n", static_cast<unsigned long long>(SDL_GetTicks()), s->aFmt->url);
     }
 }
 

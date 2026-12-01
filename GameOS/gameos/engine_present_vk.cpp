@@ -49,11 +49,11 @@
 #include "imgui.h"
 #include "present_imgui_snapshot.h"
 #include "imgui_impl_vulkan.h"
-#include <SDL2/SDL.h>
-#include <SDL2/SDL_vulkan.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
 #include "Platform/DisplayHdr.hpp"
 #ifdef _WIN32
-#include <SDL2/SDL_syswm.h> // Window surface creation still uses the native handle.
+#include <SDL3/SDL_properties.h>   // P13b: SDL_GetWindowWMInfo -> HWND / HINSTANCE
 #endif
 #include <cstdarg>
 #include <cmath>
@@ -251,7 +251,7 @@ void queryDisplayHdr(EnginePresentVk::Impl& s, bool refresh = false) {
     const auto result = mc2::platform::QueryDisplayHdr(s.outputWindow,
         {s.hdrPeakMonitor, s.hdrPeakCached, s.windowsHdr == WindowsHdrState::On, s.hdrDisplayPeak}, refresh);
     if (result.monitor && (refresh || !s.hdrPeakCached || result.monitor != s.hdrPeakMonitor))
-        s.hdrQueryTicks = SDL_GetTicks64();
+        s.hdrQueryTicks = SDL_GetTicks();
     s.hdrPeakMonitor = result.monitor;
     s.hdrPeakCached = result.cached;
     s.hdrDisplayPeak = result.peakNits;
@@ -1897,43 +1897,11 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
 
     // Create the Vulkan surface on the visible SDL_WINDOW_VULKAN game window.
     // Reuse its HWND so presentation and input belong to the same window.
-#ifdef _WIN32
-    SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
-    if (SDL_GetWindowWMInfo(window_, &wm) != SDL_TRUE) {
-        return fail(std::string("P13b SDL_GetWindowWMInfo: ") + SDL_GetError());
-    }
-    if (wm.subsystem != SDL_SYSWM_WINDOWS) {
-        return fail("P13b: game window subsystem is not SDL_SYSWM_WINDOWS");
-    }
-    HWND      hwnd  = wm.info.win.window;
-    HINSTANCE hinst = wm.info.win.hinstance;
-    if (!hwnd) return fail("P13b: SDL_GetWindowWMInfo gave a NULL HWND");
-    if (!hinst) hinst = GetModuleHandle(nullptr);   // SDL may leave hinstance NULL
-
-    // Volk lacks the Win32 entrypoint here; resolve it from the shared instance.
-    auto pfnCreateWin32Surface = (PFN_vkCreateWin32SurfaceKHR)
-        vkGetInstanceProcAddr(s.inst, "vkCreateWin32SurfaceKHR");
-    if (pfnCreateWin32Surface == nullptr) {
-        return fail("P13b: vkGetInstanceProcAddr(vkCreateWin32SurfaceKHR) NULL "
-                    "(VK_KHR_win32_surface not on the shared instance?)");
-    }
-    VkWin32SurfaceCreateInfoKHR wsci{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR};
-    wsci.hinstance = hinst;
-    wsci.hwnd      = hwnd;
     VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    const VkResult sr = pfnCreateWin32Surface(s.inst, &wsci, nullptr, &rawSurface);
-    if (sr == VK_SUCCESS) s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
-    if (sr != VK_SUCCESS) {
-        return fail("P13b: vkCreateWin32SurfaceKHR on the game window's HWND failed ("
-                    + std::to_string(static_cast<int>(sr)) + ")");
-    }
-    plog("P13b: VK surface created on the VISIBLE GL game window HWND=%p (no hidden "
-         "window; GL keeps input+focus).", static_cast<void*>(hwnd));
-#else
-    VkSurfaceKHR rawSurface = VK_NULL_HANDLE;
-    if (!SDL_Vulkan_CreateSurface(window_, s.inst, &rawSurface))
+    if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface))
         return fail(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
     s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
+#ifndef _WIN32
     {
         // Xvfb is only presentable from the GPU its loader picks; on the others no queue family supports the window surface.
         // Run offscreen there (no swapchain, no present): the shared image is still composited and the capture readback reads it.
@@ -2623,7 +2591,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
         VkResult previous = std::exchange(s.lastWsiResult, VK_SUCCESS);
         if (changed && previous == VK_SUCCESS) previous = VK_SUBOPTIMAL_KHR;
         if (changed || ((previous == VK_SUBOPTIMAL_KHR || previous == VK_ERROR_OUT_OF_DATE_KHR) &&
-                        SDL_GetTicks64() - s.hdrQueryTicks >= 500))
+                        SDL_GetTicks() - s.hdrQueryTicks >= 500))
             queryDisplayHdr(s, true);   // HDR toggle: refresh desktop mode and luminance before either rebuild path.
         // vk-present-instance 2a: SUBOPTIMAL rebuilds only when the surface extent or transform differs from the chain's; otherwise the
         // chain is still the best the surface offers and a rebuild would loop (a drain per frame). Logged once.

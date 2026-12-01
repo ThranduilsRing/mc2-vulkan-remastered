@@ -11,8 +11,11 @@
 #include <string_view>
 #include <atomic>
 #ifdef PLATFORM_WINDOWS
-#include <SDL.h>
-#include <SDL_syswm.h>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <SDL3/SDL.h>
 #include "gos_render.h"
 #endif
 
@@ -138,12 +141,12 @@ void frame() {
         }
     } else if (step.op == "command" || step.op == "resize") {
 #ifdef PLATFORM_WINDOWS
-        SDL_SysWMinfo info; SDL_VERSION(&info.version);
         auto* window = graphics::getSDLWindow();
-        bool ok = window && SDL_GetWindowWMInfo(window, &info);
+        HWND hwnd = window ? static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) : nullptr;
+        bool ok = hwnd != nullptr;
         if (ok) {
-            HWND root = ::GetAncestor(info.info.win.window, GA_ROOT);
-            HWND commandWindow = ::GetParent(info.info.win.window);
+            HWND root = ::GetAncestor(hwnd, GA_ROOT);
+            HWND commandWindow = ::GetParent(hwnd);
             if (!commandWindow) commandWindow = root;
             ok = step.op == "command" ? !!::PostMessage(commandWindow, WM_COMMAND, step.frames, 0)
                 : !!::SetWindowPos(root, nullptr, 0, 0, static_cast<int>(step.dx), static_cast<int>(step.dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);

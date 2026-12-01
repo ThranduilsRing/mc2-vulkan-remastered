@@ -1,13 +1,31 @@
 {
-  "name": "mc2-current-dependencies",
-  "version-string": "0.5.2",
+  "name": "mc2-sdl-dependencies",
+  "version-string": "1",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
   "dependencies": [
-    { "name": "sdl2", "features": ["vulkan"] },
-    "sdl2-mixer",
-    "sdl2-ttf",
-    "zlib",
-    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "avformat", "swresample", "swscale"] },
-    "vulkan-headers",
-    "vulkan-loader"
+    {
+      "name": "sdl3",
+      "features": [
+        "vulkan"
+      ]
+    },
+    "sdl3-mixer",
+    "sdl3-ttf"
+  ],
+  "overrides": [
+    {
+      "name": "sdl3",
+      "version": "3.4.20",
+      "port-version": 1
+    },
+    {
+      "name": "sdl3-mixer",
+      "version": "3.2.4"
+    },
+    {
+      "name": "sdl3-ttf",
+      "version": "3.2.2",
+      "port-version": 1
+    }
   ]
 }

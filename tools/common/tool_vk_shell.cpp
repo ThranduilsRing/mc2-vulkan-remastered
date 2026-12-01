@@ -1,9 +1,9 @@
 // tool_vk_shell -- see tool_vk_shell.h.
 #include "tool_vk_shell.h"
 
-#include <SDL.h>
-#include <SDL_vulkan.h>
-#include "backends/imgui_impl_sdl2.h"
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_vulkan.h>
+#include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_vulkan.h"
 #include "imgui.h"
 
@@ -39,7 +39,7 @@ static bool createSwapchain(Shell& s) {
     VkSurfaceCapabilitiesKHR caps{};
     VKOK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(s.phys, s.surface, &caps));
     int dw = 0, dh = 0;
-    SDL_Vulkan_GetDrawableSize(s.window, &dw, &dh);
+    SDL_GetWindowSizeInPixels(s.window, &dw, &dh);
     VkExtent2D ext = caps.currentExtent;
     if (ext.width == 0xFFFFFFFFu) {
         ext.width = std::clamp((uint32_t)dw, caps.minImageExtent.width, caps.maxImageExtent.width);
@@ -146,9 +146,9 @@ bool init(Shell& s, SDL_Window* window, const char* appName) {
     s.validation = v && v[0] == '1';
 
     unsigned extN = 0;
-    SDL_Vulkan_GetInstanceExtensions(window, &extN, nullptr);
-    std::vector<const char*> exts(extN);
-    SDL_Vulkan_GetInstanceExtensions(window, &extN, exts.data());
+    const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&extN);
+    if (!extensions) return false;
+    std::vector<const char*> exts(extensions, extensions + extN);
     std::vector<const char*> layers;
     if (s.validation) {
         uint32_t ln = 0;
@@ -178,7 +178,7 @@ bool init(Shell& s, SDL_Window* window, const char* appName) {
     if (s.validation) {
         vkCreateDebugUtilsMessengerEXT(s.inst, &mi, nullptr, &s.messenger);
     }
-    if (!SDL_Vulkan_CreateSurface(window, s.inst, &s.surface)) { std::fprintf(stderr, "[TOOLVK] surface: %s\n", SDL_GetError()); return false; }
+    if (!SDL_Vulkan_CreateSurface(window, s.inst, nullptr, &s.surface)) { std::fprintf(stderr, "[TOOLVK] surface: %s\n", SDL_GetError()); return false; }
 
     uint32_t pn = 0;
     vkEnumeratePhysicalDevices(s.inst, &pn, nullptr);
@@ -239,7 +239,7 @@ bool init(Shell& s, SDL_Window* window, const char* appName) {
 
     if (!createSwapchain(s)) return false;
 
-    ImGui_ImplSDL2_InitForVulkan(window);
+    ImGui_ImplSDL3_InitForVulkan(window);
     ImGui_ImplVulkan_InitInfo info{};
     info.Instance = s.inst; info.PhysicalDevice = s.phys; info.Device = s.dev;
     info.QueueFamily = s.family; info.Queue = s.queue;
