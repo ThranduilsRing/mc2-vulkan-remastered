@@ -212,6 +212,7 @@ def test_tooling_only_regex_covers_build_inputs():
     ([], ["-n"], 0, 1), ([False], [], 7, 1),
 ])
 def test_build_compacts_new_growth_without_compiling_twice(monkeypatch, tmp_path, guards, flags, returncode, count):
+    monkeypatch.setenv('MC2_BUILD_TOKENS', '0')  # compiler is mocked; never reserve host build jobs
     monkeypatch.delenv("MC2_NINJA_TREE", raising=False)
     tree_lock = ninja_build.TreeLock
     monkeypatch.setattr(ninja_build, "TreeLock", lambda root, tree: tree_lock(str(tmp_path), "tree"))
