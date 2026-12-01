@@ -16,6 +16,8 @@
 #include "Gates/gate_cold.h"
 #include "gos_screenshot.h"
 
+extern SDL_Window* g_sdl_window;
+
 #ifdef PLATFORM_WINDOWS
 #include <windows.h>   // GetAsyncKeyState, GetSystemMetrics, SM_SWAPBUTTON
 #endif
@@ -132,7 +134,6 @@ struct ScriptPlayer {
             // Also queue the SDL window event, so the off-screen proof runs the same focus handler an alt-tab runs (process_events).
             const bool gained = std::string_view(a) == "gained";
             applyInputFocus(gained);
-            extern SDL_Window* g_sdl_window;
             SDL_Event event = {};
             event.type = SDL_WINDOWEVENT;
             event.window.event = gained ? SDL_WINDOWEVENT_FOCUS_GAINED : SDL_WINDOWEVENT_FOCUS_LOST;
@@ -157,7 +158,6 @@ struct ScriptPlayer {
         }
         else if (v == "text" && n >= 2) {   // typed text: a real SDL_TEXTINPUT event, the way a keyboard reaches an ImGui InputText
             SDL_Event event = {};
-            extern SDL_Window* g_sdl_window;
             event.type = SDL_TEXTINPUT;
             event.text.windowID = g_sdl_window ? SDL_GetWindowID(g_sdl_window) : 0;   // ImGui drops events for an unknown window
             (*std::format_to_n(event.text.text, sizeof(event.text.text) - 1, "{}", std::string_view(a)).out = '\0');

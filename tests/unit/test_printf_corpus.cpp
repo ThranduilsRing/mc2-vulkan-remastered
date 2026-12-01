@@ -64,11 +64,14 @@ TEST_CASE("the corpus comparison detects a wrong conversion" * doctest::should_f
 	CHECK(std::strcmp(a, b) == 0);
 }
 
+// Clang's doctest identifiers use line numbers, which restart in the include.
+namespace generated_corpus {
 #ifdef _WIN32
 #include "printf_corpus_gen.inc"
 #else
 #include "printf_corpus_native.inc"
 #endif
+}
 
 }  // TEST_SUITE
 
