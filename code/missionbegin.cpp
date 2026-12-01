@@ -1164,6 +1164,9 @@ void MissionBegin::updateSoakAutoPurchase() {
 			     LogisticsData::instance )
 			{
 				LogisticsData* ld = LogisticsData::instance;
+				ld->addCBills( 100000000 );
+				for ( auto* pilot : ld->hirablePilots() )
+					ld->hirePilot( *pilot );
 				auto fg = ld->getForceGroup();
 				if ( std::ssize(fg) > 0 && !mc2::gate::get<"MC2_BOOT_TO_MECHLAB">() )
 				{
@@ -1172,7 +1175,6 @@ void MissionBegin::updateSoakAutoPurchase() {
 				}
 				else
 				{
-					ld->addCBills( 100000000 );          // effectively infinite money
 					const int CAP = 512;
 					LogisticsVariant* pool[CAP];
 					int count = CAP;
