@@ -836,7 +836,7 @@ long Mission::render (void)
 
 		currentFloatHelp = 0;
 
-		if (missionInterface)
+		if (missionInterface && !editorMode)
 		{
 			ZoneScopedN("Camera.UpdateRenderers missionInterface.render");
 			missionInterface->render();

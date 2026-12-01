@@ -2,6 +2,9 @@
 
 #include "GuiRuntime_internal.h"
 #include "UiScript.h"
+#ifdef PLATFORM_WINDOWS
+#include "Platform/win32/NativeWindow.hpp"
+#endif
 #include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
@@ -222,8 +225,20 @@ using namespace gui_runtime_detail;
 // Editor-mode flag (see header). Default false == GAME: no editor dockspace, so
 // ImGui windows float. The editor sets it true before Init().
 static bool s_editorMode = false;
-void GuiRuntime::SetEditorMode(bool on) { s_editorMode = on; }
+void GuiRuntime::SetEditorMode(bool on) {
+    s_editorMode = on;
+    if (ImGui::GetCurrentContext()) {
+        if (on) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        else ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+    }
+}
 bool GuiRuntime::IsEditorMode() { return s_editorMode; }
+void GuiRuntime::FocusEditorPanel(std::string_view name) {
+    ImGui::SetNextWindowFocus();
+    if (auto* window = ImGui::FindWindowByName(std::string(name).c_str()))
+        if (window->DockNode && window->DockNode->TabBar)
+            window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+}
 
 void GuiRuntime::NotifyResize(int framebufferW, int framebufferH,
                                int windowW, int windowH)
@@ -433,7 +448,7 @@ static void BuildEditorDockspace() {
             "Telemetry", "Gameplay Debugger", "Playtest Results", "Undo History", "Command Palette",
             "Beauty Sidecar Preview", "Debug Overlays", "Task Monitor", "Foliage Detail",
             "Renderer Features", "GPU Passes", "Frame Inspector", "Mission Save Readiness", "Editor Style", "Editor Status",
-            "Graphics Options  [Ctrl+Shift+G]"})
+            "Graphics Options  [Ctrl+Shift+G]", "Beauty", "Debug"})
         ImGui::DockBuilderDockWindow(name, right);
     ImGui::DockBuilderFinish(s_editorDockId);
 }
@@ -476,7 +491,7 @@ void GuiRuntime::NewFrame() {
             SDL_PropertiesID wmInfo = 0;
             
             if (((wmInfo = SDL_GetWindowProperties(sdlWin)) != 0)) {
-                HWND glHwnd = static_cast<HWND>(SDL_GetPointerProperty(wmInfo, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+                HWND glHwnd = mc2::platform::NativeWindow(sdlWin);
                 POINT cursorPt;
                 if (::GetCursorPos(&cursorPt) && ::IsWindow(glHwnd)) {
                     ::ScreenToClient(glHwnd, &cursorPt);

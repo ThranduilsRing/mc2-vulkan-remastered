@@ -14,7 +14,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "Platform/win32/NativeWindow.hpp"
 #include <SDL3/SDL.h>
 #include "gos_render.h"
 #endif
@@ -104,6 +104,14 @@ void frame() {
     io.AddFocusEvent(true);
     const auto& step = steps[index];
     ++age;
+    // Inactive dock tabs do not submit their controls to the item hook.
+    if (!phase && (step.op == "click" || step.op == "drag") && step.window != "*") {
+        if (auto* target = ImGui::FindWindowByName(step.window.c_str()))
+            if (target->DockNode && target->DockNode->TabBar && !target->DockTabIsVisible) {
+                target->DockNode->TabBar->NextSelectedTabId = target->TabId;
+                ImGui::FocusWindow(target);
+            }
+    }
     if (!phase && !found && !step.window.empty() && step.window != "*")
         if (auto* window = ImGui::FindWindowByName(step.window.c_str())) ImGui::FocusWindow(window);
     if (step.op == "wait") { if (age > step.frames) finish("found"); }
@@ -142,11 +150,11 @@ void frame() {
     } else if (step.op == "command" || step.op == "resize") {
 #ifdef PLATFORM_WINDOWS
         auto* window = graphics::getSDLWindow();
-        HWND hwnd = window ? static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) : nullptr;
+        auto hwnd = mc2::platform::NativeWindow(window);
         bool ok = hwnd != nullptr;
         if (ok) {
-            HWND root = ::GetAncestor(hwnd, GA_ROOT);
-            HWND commandWindow = ::GetParent(hwnd);
+            auto root = ::GetAncestor(hwnd, GA_ROOT);
+            auto commandWindow = ::GetParent(hwnd);
             if (!commandWindow) commandWindow = root;
             ok = step.op == "command" ? !!::PostMessage(commandWindow, WM_COMMAND, step.frames, 0)
                 : !!::SetWindowPos(root, nullptr, 0, 0, static_cast<int>(step.dx), static_cast<int>(step.dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
