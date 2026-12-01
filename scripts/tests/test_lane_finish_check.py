@@ -15,11 +15,25 @@ import merge_gate as gate
 import lane_merge
 
 
+def pytest_failure(reason='AssertionError: old', phase='FAILED'):
+    return ('=== FAILURES ===\nscripts/tests/test_x.py:2: in test_old\n'
+            f'E   {reason}\n=== short test summary info ===\n'
+            f'{phase} scripts/tests/test_x.py::test_old - {reason}\n')
+
+
 def test_failure_ids_and_fail_closed():
     unit = finish.command('mc2_tests')
     assert 'tools/build_contract_harnesses.py' in unit and '--unit-only' in unit and '--run' not in unit
-    assert finish.failures('pytest', 1, 'FAILED scripts/tests/test_a.py::test_x - bad\n') == ['scripts/tests/test_a.py::test_x']
-    assert finish.failures('contracts', 1, '  alpha  1.04s  FAIL  <--- reason') == ['alpha']
+    assert finish.failures('pytest', 1, 'FAILED scripts/tests/test_a.py::test_x - bad\n') == ['<runner>']
+    old = finish.failures('pytest', 1, pytest_failure())
+    assert finish.inherited(old, old, Path('a'), Path('b'))
+    for output in (pytest_failure('ValueError: old', 'ERROR'), pytest_failure('AssertionError: new')):
+        assert not finish.inherited(finish.failures('pytest', 1, output), old, Path('a'), Path('b'))
+    contract = '  alpha  1.04s  FAIL  <--- reason\n  --- alpha ---\n    error A\n'
+    old = finish.failures('contracts', 1, contract)
+    assert old != ['<runner>']
+    assert not finish.inherited(finish.failures('contracts', 1, contract + '    error B\n'), old, Path('a'), Path('b'))
+    assert finish.failures('contracts', 1, contract + 'lines elided') == ['<runner>']
     assert finish.failures('contracts', 1, 'bash unavailable') == ['<runner>']
     assert not finish.inherited(['<runner>'], ['<runner>'], Path('a'), Path('b'))
     assert finish.inherited(['a/x.cpp: error C1000: broken'], ['b/x.cpp: error C1000: broken'], Path('a'), Path('b'))
@@ -41,19 +55,30 @@ def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys)
         assert lane_merge.missing_receipts(str(tmp_path), [sha]) == ([sha] if change else [])
 
 
-def test_baseline_same_ids_cached_by_base(tmp_path, monkeypatch):
+def test_baseline_reused_tree_but_never_cached(tmp_path, monkeypatch):
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
-    tree = tmp_path / 'finish-base' / ('b' * 40)
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))
+    tree = tmp_path / 'build-finish-base'
     (tree / '.git').mkdir(parents=True)
     calls = []
     def run(root, command, log):
         calls.append(command)
-        return 1, 'FAILED scripts/tests/test_x.py::test_old - old\n'
+        return 1, pytest_failure(str(len(calls)))
     monkeypatch.setattr(finish, 'run', run)
+    monkeypatch.setattr(finish.subprocess, 'run', lambda *a, **k: None)
+    state = {'dirty': False}
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k:
+                        (' M tracked.py' if state['dirty'] else '') if 'status' in c else 'b' * 40)
     ids = ['scripts/tests/test_x.py::test_old']
-    first = finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids, tmp_path)
-    assert finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids, tmp_path) == first
-    assert len(calls) == 1 and ids[0] in calls[0] and 'scripts/tests' not in calls[0]
+    first = finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids)
+    monkeypatch.setenv('EXTERNAL_FIXTURE', 'repaired')
+    second = finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids)
+    assert second[0] != first[0] and second[1] == first[1] == tree
+    assert len(calls) == 2 and ids[0] in calls[0] and 'scripts/tests' not in calls[0]
+    state['dirty'] = True
+    with pytest.raises(ValueError, match='tracked changes'):
+        finish.baseline_check(tmp_path, 'b' * 40, 'pytest', ids)
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize('new', [False, True])
@@ -67,10 +92,10 @@ def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new)
     seen = []
     def run(root, command, log):
         seen.append(command)
-        return (1, 'FAILED scripts/tests/test_x.py::test_old - old') if 'pytest' in command else (0, '')
+        return (1, pytest_failure()) if 'pytest' in command else (0, '')
     monkeypatch.setattr(finish, 'run', run)
     monkeypatch.setattr(finish, 'baseline_check', lambda *a:
-                        ([] if new else ['scripts/tests/test_x.py::test_old'], tmp_path, 'base.json'))
+                        ([] if new else finish.failures('pytest', 1, pytest_failure()), tmp_path, 'base.json'))
     assert finish.check(tmp_path) == int(new)
     doc = json.loads(finish.receipt_path(sha).read_text())
     assert len(seen) == 7 and finish.valid_receipt(doc, sha) == (not new)
@@ -112,42 +137,24 @@ def test_orphan_importer_reconfigured(tmp_path, monkeypatch):
     assert len(calls) == 2 and '-S' in calls[0] and '--build' in calls[1]
 
 
-@pytest.mark.parametrize('repaired', [True, False])
-def test_manifest_refresh_once_then_recheck(tmp_path, monkeypatch, repaired):
+@pytest.mark.parametrize('name', ['owner-test-secret', 'mod-install', 'candidate'])
+def test_preflight_manifest_drift_is_read_only(tmp_path, monkeypatch, name):
     import deploy_payload
-    target, seed = tmp_path / 'candidate', tmp_path / 'seed'
+    target, seed = tmp_path / name, tmp_path / 'seed'
     calls = []
-    monkeypatch.setattr(gate, 'refresh_gate_install', lambda *a: calls.append(a))
+    monkeypatch.setattr(gate, 'run_child', lambda *a, **k: calls.append(a))
     def report(*a, **kw):
         assert kw == {'full': True}
-        return dict(has_manifest=True, version_ok=True, missing=[], stale=[] if calls and repaired else ['mc2.exe'])
+        return dict(has_manifest=True, version_ok=True, missing=[], stale=['mc2.exe'])
     monkeypatch.setattr(deploy_payload, 'staleness_report', report)
-    if repaired:
+    with pytest.raises(ValueError, match='deploy explicitly'):
         gate.verify_seed_bytes(target, target, seed, 'head')
-    else:
-        with pytest.raises(ValueError, match='after automatic refresh'):
-            gate.verify_seed_bytes(target, target, seed, 'head')
-    assert calls == [(target, 'head')]
+    assert calls == []
     monkeypatch.setattr(deploy_payload, 'staleness_report', lambda *a, **k:
                         dict(has_manifest=True, version_ok=True, missing=[], stale=['mc2.exe']))
     with pytest.raises(ValueError, match='published seed bytes'):
         gate.verify_seed_bytes(seed, target, seed, 'head')
-    assert len(calls) == 1
-
-
-@pytest.mark.parametrize('dirty,rc', [(True, 0), (False, 0), (False, 1)])
-def test_refresh_uses_clean_head_deploy(tmp_path, monkeypatch, dirty, rc):
-    calls = []
-    monkeypatch.setattr(gate, 'git', lambda *a: 'head' if a[0] == 'rev-parse' else ' M script.py' if dirty else '')
-    monkeypatch.setattr(gate, 'run_child', lambda command, **k: calls.append(command) or SimpleNamespace(returncode=rc))
-    if dirty or rc:
-        with pytest.raises(ValueError):
-            gate.refresh_gate_install(tmp_path, 'head')
-    else:
-        gate.refresh_gate_install(tmp_path, 'head')
-    assert bool(calls) == (not dirty)
-    if calls:
-        assert '--no-pack' in calls[0] and '--full-verify' in calls[0] and str(tmp_path) in calls[0]
+    assert calls == []
 
 
 @pytest.mark.parametrize('name', ['contracts', 'harnesses', 'tier1'])

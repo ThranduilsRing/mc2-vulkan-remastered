@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Offline lane hand-off: all shipped targets, scripts pytest and contracts."""
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,11 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import console_child
 from lane_precheck import SCRATCH_CLONE_ARGS, Stop, TreeLock
-from smoke_lib.paths import PROOF_ROOT, SCRATCH_ROOT
+from smoke_lib.paths import PROOF_ROOT
 
 TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'EditRel', 'build-cc-tgdump')
 RECEIPTS = Path(os.environ.get('MC2_PRECHECK_RECEIPTS', 'A:/Games/mc2-ops/precheck'))
-SCHEMA = 1
+SCHEMA = 2
 
 
 def receipt_path(sha):
@@ -50,9 +49,25 @@ def failures(kind, rc, output):
     if not rc:
         return []
     if kind == 'pytest':
-        return sorted(set(re.findall(r'^(?:FAILED|ERROR) (\S+)', output, re.M))) or ['<runner>']
+        summaries = re.findall(r'^(FAILED|ERROR) (\S+) - (.+)$', output, re.M)
+        details = re.search(r'={3,} (?:FAILURES|ERRORS) ={3,}(.*?)={3,} short test summary info', output, re.S)
+        if (rc != 1 or not summaries or len(summaries) != len(re.findall(r'^(?:FAILED|ERROR) ', output, re.M))
+                or not details or not re.search(r'^E\s', details[1], re.M)):
+            return ['<runner>']
+        return sorted('\n'.join([node, phase, reason, details[1].strip()])
+                      for phase, node, reason in summaries)
     if kind == 'contracts':
-        return sorted(set(re.findall(r'^\s+(\S+)\s+\S+s\s+FAIL\s+<---', output, re.M))) or ['<runner>']
+        rows = re.findall(r'^\s+(\S+)\s+\S+s\s+FAIL\s+<---(.+)$', output, re.M)
+        # Truncated output cannot establish that no additional failure appeared.
+        if not rows or 'lines elided' in output:
+            return ['<runner>']
+        failures = []
+        for name, reason in rows:
+            detail = re.search(r'^  --- ' + re.escape(name) + r' ---\n(.*?)(?=^  --- |\Z)', output, re.M | re.S)
+            if not detail or not detail[1].strip():
+                return ['<runner>']
+            failures.append('\n'.join([name, reason.strip(), detail[1].strip()]))
+        return sorted(failures)
     # A matching target alone cannot excuse a new compiler/linker failure.
     errors = re.findall(r'^.*?(?:fatal error |error [A-Z]+\d+:|CMake Error).*$', output, re.M)
     return sorted(set(re.sub(r'\s+', ' ', line.strip()) for line in errors)) or ['<runner>']
@@ -64,7 +79,7 @@ def command(kind, ids=()):
                 '-n', '3', '-ra', '--tb=short', '-p', 'no:cacheprovider']
     if kind == 'contracts':
         from lane_merge import git_bash
-        return [git_bash(), 'scripts/check-contracts.sh', '-j3',
+        return [git_bash(), 'scripts/check-contracts.sh', '-j3', '--no-cache',
                 *(['--rows', '^(' + '|'.join(re.escape(i) for i in ids) + ')$'] if ids else [])]
     if kind == 'build-cc-tgdump':
         return [sys.executable, '-B', '-c',
@@ -89,28 +104,37 @@ def inherited(current, previous, root, baseline):
     return '<runner>' not in current and normalized(current, root) <= normalized(previous, baseline)
 
 
-def baseline_check(root, base, kind, ids, scratch):
-    cache = RECEIPTS / 'finish-base' / base
-    key = hashlib.sha256(json.dumps([SCHEMA, kind, sorted(ids),
-                                    os.environ.get('VCPKG_INSTALLED_DIR'), os.environ.get('VCPKG_ROOT')]).encode()).hexdigest()
-    saved = cache / (key + '.json')
-    tree = scratch / 'finish-base' / base
-    with TreeLock(str(cache) + '.lock', wait_s=600):
-        if saved.is_file():
-            doc = json.loads(saved.read_text(encoding='utf-8'))
-            return doc['failures'], Path(doc['tree']), str(saved)
+def baseline_check(root, base, kind, ids):
+    # One reusable source/build tree per assigned worktree, on its A: volume.
+    # Never reuse failure evidence: fixtures, toolchains and environment can change.
+    tree = root / 'build-finish-base'
+    saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
+    with TreeLock(str(tree) + '.lock', wait_s=600):
         if not (tree / '.git').exists():
             tree.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True,
                            **console_child.child_kwargs())
             subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
                            **console_child.child_kwargs())
+        def git(*args):
+            return subprocess.check_output(['git', '-C', str(tree), *args], text=True,
+                                           **console_child.child_kwargs(redirected=True)).strip()
+        if git('status', '--porcelain', '--untracked-files=no'):
+            raise ValueError('baseline checkout has tracked changes')
+        subprocess.run(['git', '-C', str(tree), 'fetch', '--quiet', str(root), base], check=True,
+                       **console_child.child_kwargs())
+        subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
+                       **console_child.child_kwargs())
+        if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=no'):
+            raise ValueError('baseline checkout identity differs')
         if kind in ('mc2', 'mc2_asset_viewer', 'EditRel') and not (tree / 'build64-ninja/CMakeCache.txt').is_file():
             # The baseline predates the repair; use today's configurator on its source tree.
             from configure_ninja import configure
             configure(str(tree), 'build64-ninja')
         rc, output = run(tree, command(kind, ids if kind in ('pytest', 'contracts') else ()),
-                         Path(PROOF_ROOT) / root.name / 'finish-base' / base / (key + '.log'))
+                         saved.with_suffix('.log'))
+        if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=no'):
+            raise ValueError('baseline checkout changed during check')
         old = failures(kind, rc, output)
         write_json(saved, dict(failures=old, tree=str(tree), returncode=rc))
         return old, tree, str(saved)
@@ -125,7 +149,6 @@ def check(root=ROOT):
         print('lane_finish_check: NEW: commit tracked changes before checking the final tip')
         return 1
     base = git('merge-base', tip, 'claude/play-1113')
-    scratch = Path(os.environ.get('MC2_LANE_SCRATCH', SCRATCH_ROOT + '/' + root.name.removeprefix('mc2-')))
     proof = Path(PROOF_ROOT) / root.name / 'finish' / tip
     rows = []
     started = time.monotonic()
@@ -143,7 +166,8 @@ def check(root=ROOT):
         row = dict(name=kind, status='PASS' if not rc else 'NEW', failures=ids, log=str(log))
         if rc and '<runner>' not in ids:
             try:
-                previous, tree, receipt = baseline_check(root, base, kind, ids, scratch)
+                selected = [i.splitlines()[0] for i in ids] if kind in ('pytest', 'contracts') else ids
+                previous, tree, receipt = baseline_check(root, base, kind, selected)
                 row['base_receipt'] = receipt
                 row['classification'] = {i: 'INHERITED' if inherited([i], previous, root, tree) else 'NEW' for i in ids}
                 row['status'] = 'INHERITED' if all(v == 'INHERITED' for v in row['classification'].values()) else 'NEW'
