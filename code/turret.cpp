@@ -1422,8 +1422,7 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 				//-------------------------------------------------------------------
 				// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 				WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
-				if (!weaponFX)
-					return;
+
 
 				if (target) {
 					if (aimLocation == -1)
@@ -1442,6 +1441,11 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 								 numMissiles * MasterComponent::masterList[weaponMasterId].getWeaponDamage(),
 								 hitLocation,
 								 entryAngle);
+				if (!weaponFX) {
+					if (target && (!MPlayer || MPlayer->isServer()))
+						target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
+					return;
+				}
 
 				//-------------------------------------------------------------------------
 				// If I'm in a multiplayer game and I'm the server, record this turret fire
@@ -1536,8 +1540,11 @@ void Turret::fireWeapon (GameObjectPtr target, long weaponId) {
 
 			unsigned char effectType = MasterComponent::masterList[weaponMasterId].getWeaponSpecialEffect();
 			WeaponBoltPtr weaponFX = ObjectManager->createWeaponBolt(effectType);
-			if (!weaponFX)
+			if (!weaponFX) {
+				if (target && (!MPlayer || MPlayer->isServer()))
+					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
 				return;
+			}
 
 			unsigned long sourceHotSpot = currentWeaponNode;
 			unsigned long targetHotSpot = 0;
@@ -1815,8 +1822,7 @@ long Turret::handleWeaponFire (long weaponIndex,
 				//-------------------------------------------------------------------
 				// This code will mess up if the object is not a BULLET!!!!!!!!!!!
 				weaponFX = ObjectManager->createWeaponBolt(effectType);
-				if (!weaponFX)
-					return(NO_ERR);
+
 	
 				Assert(hitLocation != -2, 0, " Turret.handleWeaponFire: Bad Hit Location ");
 				unsigned long targetHotSpot = 0;
@@ -1829,6 +1835,11 @@ long Turret::handleWeaponFire (long weaponIndex,
 								 (numMissiles * MasterComponent::masterList[weaponMasterId].getWeaponDamage()),
 								 hitLocation,
 								 entryAngle);
+				if (!weaponFX) {
+					if (target && (!MPlayer || MPlayer->isServer()))
+						target->handleWeaponHit(&curShotInfo, MPlayer != nullptr);
+					return(NO_ERR);
+				}
 	
 				if (target)
 					weaponFX->connect(this, target, &curShotInfo, 0, targetHotSpot);
@@ -1851,8 +1862,11 @@ long Turret::handleWeaponFire (long weaponIndex,
 
 			unsigned char effectType = MasterComponent::masterList[weaponMasterId].getWeaponSpecialEffect();
 			weaponFX = ObjectManager->createWeaponBolt(effectType);
-			if (!weaponFX)
+			if (!weaponFX) {
+				if (target && (!MPlayer || MPlayer->isServer()))
+					target->handleWeaponHit(&shotInfo, MPlayer != nullptr);
 				return(NO_ERR);
+			}
 
 			if (target) {
 				unsigned long targetHotSpot = 0;
