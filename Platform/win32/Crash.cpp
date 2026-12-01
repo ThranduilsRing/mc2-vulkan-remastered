@@ -1004,3 +1004,81 @@ extern "C" void crashbundle_trigger_test_crash(void)
     *p = 0xDEADC0DE; // null write → SEH
 }
 
+
+// Retain the predecessor diagnostic filter behind the native crash seam.
+[[maybe_unused]] static LONG WINAPI mc2_unhandled_exception_filter(EXCEPTION_POINTERS* ep)
+{
+    fprintf(stderr, "\n========================================\n");
+    fprintf(stderr, "[CRASH] code=0x%08lX flags=0x%08lX addr=%p\n",
+        ep->ExceptionRecord->ExceptionCode,
+        ep->ExceptionRecord->ExceptionFlags,
+        ep->ExceptionRecord->ExceptionAddress);
+    if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_ACCESS_VIOLATION &&
+        ep->ExceptionRecord->NumberParameters >= 2) {
+        fprintf(stderr, "[CRASH] %s violation at 0x%p\n",
+            ep->ExceptionRecord->ExceptionInformation[0] == 0 ? "READ" :
+            ep->ExceptionRecord->ExceptionInformation[0] == 1 ? "WRITE" : "EXEC",
+            reinterpret_cast<void*>(ep->ExceptionRecord->ExceptionInformation[1]));
+    }
+
+    HANDLE proc = GetCurrentProcess();
+    SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME);
+    SymInitialize(proc, nullptr, TRUE);
+
+    // Walk back from the faulting context rather than capturing current stack â€”
+    // CaptureStackBackTrace would start from this filter function and miss the
+    // pre-exception frames we actually care about.
+    CONTEXT ctx = *ep->ContextRecord;
+    STACKFRAME64 frame{};
+#if defined(_M_X64) || defined(_M_AMD64)
+    frame.AddrPC.Offset = ctx.Rip;
+    frame.AddrFrame.Offset = ctx.Rbp;
+    frame.AddrStack.Offset = ctx.Rsp;
+    DWORD machine = IMAGE_FILE_MACHINE_AMD64;
+#else
+    frame.AddrPC.Offset = ctx.Eip;
+    frame.AddrFrame.Offset = ctx.Ebp;
+    frame.AddrStack.Offset = ctx.Esp;
+    DWORD machine = IMAGE_FILE_MACHINE_I386;
+#endif
+    frame.AddrPC.Mode = AddrModeFlat;
+    frame.AddrFrame.Mode = AddrModeFlat;
+    frame.AddrStack.Mode = AddrModeFlat;
+
+    fprintf(stderr, "[CRASH] stack:\n");
+    for (int i = 0; i < 32; ++i) {
+        if (!StackWalk64(machine, proc, GetCurrentThread(), &frame, &ctx,
+                          nullptr, SymFunctionTableAccess64, SymGetModuleBase64, nullptr))
+            break;
+        if (frame.AddrPC.Offset == 0) break;
+
+        char symBuf[sizeof(SYMBOL_INFO) + 512];
+        SYMBOL_INFO* sym = reinterpret_cast<SYMBOL_INFO*>(symBuf);
+        sym->SizeOfStruct = sizeof(SYMBOL_INFO);
+        sym->MaxNameLen = 512;
+        DWORD64 disp64 = 0;
+        IMAGEHLP_LINE64 line{};
+        line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
+        DWORD dispL = 0;
+
+        const char* symName = "?";
+        const char* fileName = "?";
+        DWORD lineNum = 0;
+        if (SymFromAddr(proc, frame.AddrPC.Offset, &disp64, sym))
+            symName = sym->Name;
+        if (SymGetLineFromAddr64(proc, frame.AddrPC.Offset, &dispL, &line)) {
+            fileName = line.FileName;
+            lineNum = line.LineNumber;
+        }
+        fprintf(stderr, "  #%02d 0x%016llX  %s  (%s:%u)\n",
+            i, static_cast<unsigned long long>(frame.AddrPC.Offset), symName, fileName, lineNum);
+    }
+    fflush(stderr);
+    SymCleanup(proc);
+
+    // EXCEPTION_EXECUTE_HANDLER would swallow the crash; we want to keep the
+    // debugger-catch / crash-dialog behavior. Returning EXCEPTION_CONTINUE_SEARCH
+    // lets the OS do whatever it would have (watson, just-in-time debugger, etc.)
+    // after we've printed our trace.
+    return EXCEPTION_CONTINUE_SEARCH;
+}
