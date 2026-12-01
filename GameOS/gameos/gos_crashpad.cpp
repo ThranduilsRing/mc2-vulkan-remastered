@@ -133,6 +133,7 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;
 namespace graphics {
 static std::atomic<const char*> s_mainPhase{"start"};
 struct PhaseMark {
+    std::atomic<uint64_t> sequence{0};
     std::atomic<const char*> phase{nullptr};
     std::atomic<uint64_t> ms{0};
     std::atomic<uint32_t> frame{0};
@@ -145,9 +146,11 @@ void main_phase(std::string_view literal) {   // literals only: NUL-terminated, 
     s_mainPhase.store(literal.data(), std::memory_order_relaxed);
     const auto serial = s_phaseSerial.load(std::memory_order_relaxed);
     auto& mark = s_phaseHistory[serial % 64];
-    mark.phase.store(literal.data(), std::memory_order_relaxed);
-    mark.ms.store(SDL_GetTicks(), std::memory_order_relaxed);
-    mark.frame.store(g_mc2FrameCounter.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    mark.sequence.store(serial * 2 + 1);
+    mark.phase.store(literal.data());
+    mark.ms.store(SDL_GetTicks());
+    mark.frame.store(g_mc2FrameCounter.load(std::memory_order_relaxed));
+    mark.sequence.store(serial * 2 + 2);
     s_phaseSerial.store(serial + 1, std::memory_order_release);
     s_phaseClock.enter(literal, phase_now_ms());
 }
@@ -158,10 +161,13 @@ void write_main_phase_history(void* fileHandle)
     const auto end = s_phaseSerial.load(std::memory_order_acquire);
     for (auto serial = end > 64 ? end - 64 : 0; serial < end; ++serial) {
         auto& mark = s_phaseHistory[serial % 64];
+        const auto sequence = mark.sequence.load();
+        if (sequence != serial * 2 + 2) continue;
         char line[192];
         const int n = mc2::fmt::to_buf(line, "[FRAME_PHASE v1] seq={} ms={} frame={} phase={}\n", serial,
-            mark.ms.load(std::memory_order_relaxed), mark.frame.load(std::memory_order_relaxed),
-            mc2::fmt::safe(mark.phase.load(std::memory_order_relaxed)));
+            mark.ms.load(), mark.frame.load(),
+            mc2::fmt::safe(mark.phase.load()));
+        if (sequence != mark.sequence.load()) continue;
         DWORD wrote = 0;
         if (n > 0) WriteFile(static_cast<HANDLE>(fileHandle), line, static_cast<DWORD>(n), &wrote, nullptr);
     }
