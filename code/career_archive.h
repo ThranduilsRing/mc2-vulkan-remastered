@@ -9,13 +9,13 @@ template<class File> bool archive(File& file, State& state, bool reading) {
     State value = state;
     if (reading && file.seekBlock("Career") != 0) { state = {}; return true; }
     if (!reading && file.writeBlock("Career") != 12) return false;
-    auto number = [&](const char* key, long& n) {
+    auto number = [&](std::string_view key, long& n) {
         if (reading) return file.readIdLong(key, n) == 0;
         return file.writeIdLong(key, n) == static_cast<long>(std::format("l {} = {}\r\n", key, n).size());
     };
-    auto text = [&](const char* key, std::string& s) {
+    auto text = [&](std::string_view key, std::string& s) {
         if (!reading) return s.size() < 512 && s.find_first_of("\"\r\n") == std::string::npos &&
-            file.writeIdString(key, s.c_str()) == static_cast<long>(std::format("st {} = \"{}\"\r\n", key, s).size());
+            file.writeIdString(key.data(), s.c_str()) == static_cast<long>(std::format("st {} = \"{}\"\r\n", key, s).size());
         char buffer[512]{};
         if (file.readIdString(key, buffer, sizeof(buffer)) != 0) return false;
         s = buffer; return true;
@@ -60,7 +60,7 @@ template<class File> bool archive(File& file, State& state, bool reading) {
     if (value.day < 0 || value.day > 1000000 || value.nextId < 1 || value.nextId > 1000000 ||
         value.funds < -1000000000 || value.funds > 1000000000 || value.result.fees < 0 || value.result.fees > 100000000 ||
         value.reputation < -1000000 || value.reputation > 1000000 ||
-        (phase > 0 && value.company.empty()) || (phase >= 2) != bool(hasContract) ||
+        (phase > 0 && value.company.empty()) || (phase >= 2) != (hasContract != 0) ||
         std::none_of(sector.begin(), sector.end(), [&](auto s) { return value.location == s.id; })) return false;
     if (reading) state = std::move(value);
     return true;
