@@ -44,12 +44,12 @@ void main() {
     float smoke = 0.;
     if (kind > 0. && age < F.look.w && pc.mode == 0u) {
         vec3 view = normalize(F.eye.xyz - P * F.eye.w);
-        vec3 centre = D.v[0].xyz + vec3(0, 0, 1. + age * 2.);
+        vec3 centre = D.v[0].xyz + vec3(0, 0, 3. + age * 6.);
         float along = dot(centre - P, view);
         vec3 puff = P + view * max(0., along) - centre;
-        float radius = length(D.v[2].xyz) * .28;
+        float radius = length(D.v[2].xyz) * (.28 + age * .12);
         smoke = F.look.z * max(0., 1. - dot(puff, puff) / (radius * radius)) *
-            smoothstep(0., .15, age) * (1. - age / F.look.w);
+            smoothstep(0., .15, age) * (1. - smoothstep(F.look.w * .5, F.look.w, age));
     }
     bool inside = all(lessThan(abs(l), vec3(1.0)));
     if (!inside || (affect & classBit) == 0u || depth <= .0001) {
