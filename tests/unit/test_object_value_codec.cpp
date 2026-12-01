@@ -709,6 +709,22 @@ TEST_CASE("save fields: MechData inherited census and legacy values") {
     CHECK_FALSE(restored.inDebugMoveMode); CHECK_FALSE(restored.singleStepMode);
     CHECK_FALSE(restored.nextStep); CHECK_FALSE(restored.prevStep);
     CHECK(restored.status == 0); CHECK(restored.sensorLevel == 0);
+    CHECK(restored.currentLOD == 0);
+    mc2::save::Archive appearance;
+    mc2::save::mechAppearanceFields(appearance, ap);
+    mc2::save::Archive prefix;
+    prefix(ap.frameNum, ap.mechFrameRate, ap.leftArmOff, ap.rightArmOff, ap.fallen,
+        ap.forceStop, ap.atTransitionToNextGesture, ap.inReverse, ap.inJump,
+        ap.jumpSetup, ap.jumpFXSetup, ap.jumpAirborne, ap.oncePerFrame, ap.lockRotation,
+        ap.velocity);
+    std::int32_t slot = 0;
+    for (int i = 0; i < 5; ++i) prefix(slot); // goals/gestures before the legacy LOD slot
+    auto legacy = appearance.bytes();
+    legacy.at(prefix.bytes().size()) = 2;
+    mc2::save::Archive legacyReader{std::span<const std::uint8_t>(legacy)};
+    mc2::save::mechAppearanceFields(legacyReader, ap);
+    REQUIRE(legacyReader.finish());
+    CHECK(ap.currentLOD == 0);
     const auto source = compactSource("code/mech.h");
     CHECK(source.find("struct_MechData:publicMoverData{charchassisClass;int32_tchassisBR;"
         "int32_tvariantID;charvariantName[64];charlegStatus;chartorsoStatus;"
