@@ -12,6 +12,7 @@ bool MissionInterfaceManager::moveCameraAround( bool lineOfSight, bool passable,
 											   long moverCount, long nonMoverCount )
 {
 	ZoneScopedN("MIF.CameraControls");
+	if (input::imguiOwnsMouse()) return false;
 	bool bRetVal = 0;
 	bool middleClicked = (!userInput->isLeftDrag() && !userInput->isRightDrag() && userInput->isMiddleClick());
 

@@ -569,7 +569,7 @@ mc2::prewarm::Sequence LogisticsData::loadVariants()
 	struct ParseLaps { Clock::duration open{}, chassis{}, variants{}, maxStep{}; int files = 0; };
 	ParseLaps laps[2]; // Stock and package timings remain separately attributable.
 	auto& pumpScope = mc2::loadpump::meter.variants;
-	pumpScope.mark(SDL_GetTicks64(), "initVariants.parse");
+	pumpScope.mark(SDL_GetTicks(), "initVariants.parse");
 	for (auto& job : mechJobs) {
 		auto& lap = laps[job.package ? 1 : 0];
 		++lap.files;

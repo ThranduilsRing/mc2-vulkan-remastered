@@ -248,3 +248,5 @@ data/textures/vehicle_pbr/*.ktx2
 
 # smoke child registry of a shipped package / package-style root
 .smoke_children/
+
+/3rdparty/sdl3/

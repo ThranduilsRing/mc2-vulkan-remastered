@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 # MC2 Asset Viewer standalone target.
 #
 # Keep SDL include resolution local to this target. The ImGui SDL backend
-# includes "SDL.h", so the SDL2 include folder itself must be on the
+# includes "SDL.h", so the SDL3 include folder itself must be on the
 # include path, not just the parent include directory.
 
 # ---------------------------------------------------------------------------
@@ -182,25 +182,25 @@ add_executable(mc2_asset_viewer ${ASSET_VIEWER_SOURCES})
 
 target_compile_features(mc2_asset_viewer PRIVATE cxx_std_17)
 
-if(NOT TARGET SDL2::SDL2)
-    find_package(SDL2 CONFIG REQUIRED)
+if(NOT TARGET SDL3::SDL3)
+    find_package(SDL3 CONFIG REQUIRED)
 endif()
 
 
 
 set(MC2R_AV_SDL_INCLUDE_DIRS)
 
-if(DEFINED SDL2_INCLUDE_DIRS)
-    list(APPEND MC2R_AV_SDL_INCLUDE_DIRS ${SDL2_INCLUDE_DIRS})
+if(DEFINED SDL3_INCLUDE_DIRS)
+    list(APPEND MC2R_AV_SDL_INCLUDE_DIRS ${SDL3_INCLUDE_DIRS})
 endif()
 
-if(DEFINED SDL2_INCLUDE_DIR)
-    list(APPEND MC2R_AV_SDL_INCLUDE_DIRS ${SDL2_INCLUDE_DIR})
+if(DEFINED SDL3_INCLUDE_DIR)
+    list(APPEND MC2R_AV_SDL_INCLUDE_DIRS ${SDL3_INCLUDE_DIR})
 endif()
 
 foreach(_mc2r_prefix IN LISTS CMAKE_PREFIX_PATH)
-    if(EXISTS "${_mc2r_prefix}/include/SDL2/SDL.h")
-        list(APPEND MC2R_AV_SDL_INCLUDE_DIRS "${_mc2r_prefix}/include/SDL2")
+    if(EXISTS "${_mc2r_prefix}/include/SDL3/SDL.h")
+        list(APPEND MC2R_AV_SDL_INCLUDE_DIRS "${_mc2r_prefix}/include/SDL3")
     endif()
 
     if(EXISTS "${_mc2r_prefix}/include/SDL.h")
@@ -213,8 +213,8 @@ if(DEFINED VCPKG_TARGET_TRIPLET)
         "${CMAKE_BINARY_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}"
         "${CMAKE_SOURCE_DIR}/vcpkg_installed/${VCPKG_TARGET_TRIPLET}"
     )
-        if(EXISTS "${_mc2r_av_vcpkg_root}/include/SDL2/SDL.h")
-            list(APPEND MC2R_AV_SDL_INCLUDE_DIRS "${_mc2r_av_vcpkg_root}/include/SDL2")
+        if(EXISTS "${_mc2r_av_vcpkg_root}/include/SDL3/SDL.h")
+            list(APPEND MC2R_AV_SDL_INCLUDE_DIRS "${_mc2r_av_vcpkg_root}/include/SDL3")
         endif()
 
         if(EXISTS "${_mc2r_av_vcpkg_root}/include/SDL.h")
@@ -229,8 +229,8 @@ foreach(_mc2r_av_vcpkg_root
     "${CMAKE_BINARY_DIR}/vcpkg_installed/x86-windows"
     "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-linux"
 )
-    if(EXISTS "${_mc2r_av_vcpkg_root}/include/SDL2/SDL.h")
-        list(APPEND MC2R_AV_SDL_INCLUDE_DIRS "${_mc2r_av_vcpkg_root}/include/SDL2")
+    if(EXISTS "${_mc2r_av_vcpkg_root}/include/SDL3/SDL.h")
+        list(APPEND MC2R_AV_SDL_INCLUDE_DIRS "${_mc2r_av_vcpkg_root}/include/SDL3")
     endif()
 
     if(EXISTS "${_mc2r_av_vcpkg_root}/include/SDL.h")
@@ -257,17 +257,15 @@ target_link_libraries(mc2_asset_viewer PRIVATE imgui mc2_gate mc2_build_identity
 # Assimp (glTF importer only, per root CMake ASSIMP_BUILD_GLTF_IMPORTER=ON).
 target_link_libraries(mc2_asset_viewer PRIVATE assimp::assimp)
 
-if(TARGET SDL2::SDL2)
-    target_link_libraries(mc2_asset_viewer PRIVATE SDL2::SDL2)
-elseif(DEFINED SDL2_LIBRARIES)
-    target_link_libraries(mc2_asset_viewer PRIVATE ${SDL2_LIBRARIES})
+if(TARGET SDL3::SDL3)
+    target_link_libraries(mc2_asset_viewer PRIVATE SDL3::SDL3)
+elseif(DEFINED SDL3_LIBRARIES)
+    target_link_libraries(mc2_asset_viewer PRIVATE ${SDL3_LIBRARIES})
 else()
-    message(FATAL_ERROR "SDL2 target or SDL2_LIBRARIES was not found for mc2_asset_viewer")
+    message(FATAL_ERROR "SDL3 target or SDL3_LIBRARIES was not found for mc2_asset_viewer")
 endif()
 
-if(TARGET SDL2::SDL2main)
-    target_link_libraries(mc2_asset_viewer PRIVATE SDL2::SDL2main)
-endif()
+
 
 # The viewer and its engine loader closure have no GL dependency.
 

@@ -327,6 +327,28 @@ def retire(path):
         sys.exit(f"retire: cannot check claims: {e}")
     if any(norm(e.get("worktree") or "") == norm(path) for e in lanes):
         sys.exit(f"retire: {path} is claimed")
+    from build_tokens import _lock_file
+    from proc import pid_alive
+    for tree in Path(path).glob("build*"):
+        pid = tree / "warm.pid"
+        if pid.is_file() and pid_alive(int(pid.read_text().strip())):
+            sys.exit(f"retire: {tree} warm build is live")
+        log = tree / "warm.log"
+        if os.name == "nt" and log.is_file():
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.CreateFileW.restype = ctypes.c_void_p
+            handle = kernel.CreateFileW(str(log), 0x80000000, 0, None, 3, 0, None)
+            if handle == ctypes.c_void_p(-1).value:
+                sys.exit(f"retire: {log} is live or unreadable")
+            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel.CloseHandle(handle)
+        lock = tree / ".build.lock"
+        if lock.is_file():
+            probe = _lock_file(lock)
+            if probe is None:
+                sys.exit(f"retire: {tree} ninja lock is live")
+            probe.close()
     rc, dirty, err = git(path, "status", "--porcelain", "--untracked-files=all")
     if rc or dirty:
         sys.exit(f"retire: {path} is dirty or unreadable: {err}")
@@ -366,7 +388,7 @@ def release(path, discard=False, warm=False):
             scratch_reap.reap_slot(os.path.basename(norm(path)), apply=True, released=True, size=False)
         except Exception as e:  # noqa: BLE001 -- a failed reap never blocks a release
             print(f"[lane_slot] WARNING: scratch reap failed: {e}", file=sys.stderr)
-    if warm:  # a free slot stays WARM: the next lane's first build is incremental from the play tip, not a cold tree
+    if warm and norm(path) in {norm(p) for p in SLOT_PATHS}:
         try:
             _start_warm(path)
         except Exception as e:  # noqa: BLE001 -- a failed warm never blocks a release

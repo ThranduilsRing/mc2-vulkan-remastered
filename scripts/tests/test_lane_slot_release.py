@@ -48,11 +48,27 @@ def _names():
     return {e["name"] for e in lane_registry.list_lanes(Path(lane_slot.MAIN_ROOT))["lanes"]}
 
 
-@pytest.mark.parametrize("block", ["dirty", "claimed", "unmerged", "attached", "registry", None])
+@pytest.mark.parametrize("block", ["dirty", "claimed", "unmerged", "attached", "registry", "warm", "ninja", "log", None])
 def test_retire_checks_before_removing(slot, tmp_path, monkeypatch, block):
     retired = str(tmp_path / "mc2-slot08").replace("\\", "/")
     _git(slot, "worktree", "add", "--detach", retired, lane_slot.PLAY)
     monkeypatch.setattr(lane_slot, "known_slots", lambda: [slot, retired])
+    from contextlib import ExitStack
+    resources = ExitStack()
+    if block in ("warm", "ninja", "log"):
+        tree = Path(retired, "build64-ninja")
+        tree.mkdir()
+        _git(retired, "config", "core.excludesFile", str(tmp_path / "ignores"))
+        (tmp_path / "ignores").write_text("build*/\n")
+        if block == "warm":
+            (tree / "warm.pid").write_text(str(os.getpid()))
+        elif block == "ninja":
+            import build_tokens
+            resources.enter_context(build_tokens._lock_file(tree / ".build.lock"))
+        else:
+            if os.name != "nt":
+                pytest.skip("Windows open-log sharing check")
+            resources.enter_context((tree / "warm.log").open("w"))
     if block == "dirty":
         Path(retired, "untracked").write_text("keep")
     elif block == "claimed":
@@ -67,7 +83,7 @@ def test_retire_checks_before_removing(slot, tmp_path, monkeypatch, block):
         monkeypatch.setattr(lane_registry, "list_lanes", unreadable)
     if block:
         message = {"unmerged": "not contained", "attached": "detached", "registry": "cannot check claims"}.get(block, block)
-        with pytest.raises(SystemExit, match=message):
+        with resources, pytest.raises(SystemExit, match="live" if block in ("warm", "ninja", "log") else message):
             lane_slot.main(["retire", retired])
         assert Path(retired).is_dir()
         assert retired in lane_slot.git(slot, "worktree", "list", "--porcelain")[1]
@@ -80,6 +96,13 @@ def test_retire_checks_before_removing(slot, tmp_path, monkeypatch, block):
 def test_retire_refuses_active_pool():
     with pytest.raises(SystemExit, match="not a retiring slot"):
         lane_slot.retire("slot05")
+
+
+def test_release_retiring_slot_never_starts_warm(slot, monkeypatch):
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: [slot])
+    monkeypatch.setattr(lane_slot, "SLOT_PATHS", [])
+    monkeypatch.setattr(lane_slot, "_start_warm", lambda p: pytest.fail("retiring slot warmed"))
+    lane_slot.release(slot, warm=True)
 
 
 def test_release_and_reacquire_keep_install_and_scratch(slot):

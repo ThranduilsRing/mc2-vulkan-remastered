@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """bootstrap_worktree_build.py -- one-command CMake configure for a fresh worktree.
 
-WHY THIS EXISTS: the prebuilt 3rdparty binary deps (SDL2/zlib/ffmpeg cmake
+WHY THIS EXISTS: the prebuilt 3rdparty binary deps (SDL3/zlib/ffmpeg cmake
 configs + libs + headers) live under 3rdparty/{cmake,lib,include,ffmpeg-lgpl-win64}
 and are UNTRACKED by git. A brand-new `git worktree add` therefore has source but
 no deps and no build64, and a bare `cmake -S . -B build64` fails one-find_package-
-at-a-time (SDL2 -> ZLIB -> MC2_IMGUI). We kept rediscovering the exact
+at-a-time (SDL3 -> ZLIB -> MC2_IMGUI). We kept rediscovering the exact
 -D flags every time. This script captures them ONCE.
 
 WHAT IT DOES (idempotent):
@@ -102,7 +102,7 @@ def ensure_deps(worktree, donor_arg):
     tp = os.path.join(worktree, "3rdparty")
     missing = [d for d in DEP_DIRS if not os.path.exists(os.path.join(tp, d))]
     # include/ and ffmpeg may exist (tracked-ish); only copy what's truly absent,
-    # but always require the SDL2 sentinel to be present at the end.
+    # but always require the SDL3 sentinel to be present at the end.
     if not missing and os.path.isfile(os.path.join(worktree, DONOR_SENTINEL)):
         log("3rdparty deps already present.")
         return

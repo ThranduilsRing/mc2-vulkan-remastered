@@ -8,6 +8,7 @@
 #include"asystem.h"
 #include "mc2str.h"
 #include "../GameOS/gameos/asset_scale.h"
+#include "../GameOS/gameos/tune_mode_state.h"
 #include"packet.h"
 #include"afont.h"
 #include"paths.h"
@@ -79,7 +80,8 @@ void aObject::getCanvasTransform(float& sx, float& sy, float& ox, float& oy)
 		 Environment.screenWidth > 0 && Environment.screenHeight > 0 )
 	{
 		int bx = 0, by = 0, bw = 0, bh = 0;
-		if ( gos_ComputeUiCanvasBox( (int)dw, (int)dh, &bx, &by, &bw, &bh ) )
+		if ( tune_mode::activeSceneRect((int)dw, (int)dh, bx, by, bw, bh) ||
+		     gos_ComputeUiCanvasBox( (int)dw, (int)dh, &bx, &by, &bw, &bh ) )
 		{
 			sx = (float)bw / (float)Environment.screenWidth;
 			sy = (float)bh / (float)Environment.screenHeight;

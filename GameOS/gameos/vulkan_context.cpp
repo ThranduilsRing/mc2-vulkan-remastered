@@ -35,7 +35,7 @@
 #define NO_SDL_VULKAN_TYPEDEFS
 #include <span>
 #include <string_view>
-#include <SDL2/SDL_vulkan.h>
+#include <SDL3/SDL_vulkan.h>
 #endif
 #include <tracy/Tracy.hpp>
 #include "mc2_diag_verbose.h"
@@ -458,9 +458,9 @@ bool VulkanContext::init(bool wantPresent) {
         instExts.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
 #else
         unsigned count = 0;
-        if (!SDL_Vulkan_GetInstanceExtensions(nullptr, &count, nullptr)) return false;
-        instExts.resize(count);
-        if (!SDL_Vulkan_GetInstanceExtensions(nullptr, &count, instExts.data())) return false;
+        const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
+        if (!extensions) return false;
+        instExts.assign(extensions, extensions + count);
 #endif
     }
 

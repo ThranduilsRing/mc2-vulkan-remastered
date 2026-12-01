@@ -2,7 +2,7 @@
 #
 # Loads an .fx blob headless (reuses tools/mc2fx/mc2fx_core.cpp), lists effects,
 # and PLOTS each selected effect's animation curves vs particle age (0..1) with
-# Dear ImGui (SDL2 + Vulkan). This is a curve grapher, NOT a particle renderer.
+# Dear ImGui (SDL3 + Vulkan). This is a curve grapher, NOT a particle renderer.
 #
 # Build with -DENABLE_MC2FX_PREVIEW=ON (guarded in the top CMakeLists).
 #
@@ -65,7 +65,7 @@ endif()
 target_link_libraries(mc2fx_corelib PRIVATE mc2_gate fx_native)
 
 # ---------------------------------------------------------------------------
-# mc2fx_preview — SDL2 + Vulkan + Dear ImGui shell (curve grapher).
+# mc2fx_preview — SDL3 + Vulkan + Dear ImGui shell (curve grapher).
 # ---------------------------------------------------------------------------
 add_executable(mc2fx_preview
     main.cpp
@@ -73,21 +73,21 @@ add_executable(mc2fx_preview
 target_compile_features(mc2fx_preview PRIVATE cxx_std_17)
 target_compile_definitions(mc2fx_preview PRIVATE)
 
-if(NOT TARGET SDL2::SDL2)
-    find_package(SDL2 CONFIG REQUIRED)
+if(NOT TARGET SDL3::SDL3)
+    find_package(SDL3 CONFIG REQUIRED)
 endif()
 
 # SDL include discovery (copied from tools/asset_viewer).
 set(MC2FXP_SDL_INCLUDE_DIRS)
-if(DEFINED SDL2_INCLUDE_DIRS)
-    list(APPEND MC2FXP_SDL_INCLUDE_DIRS ${SDL2_INCLUDE_DIRS})
+if(DEFINED SDL3_INCLUDE_DIRS)
+    list(APPEND MC2FXP_SDL_INCLUDE_DIRS ${SDL3_INCLUDE_DIRS})
 endif()
-if(DEFINED SDL2_INCLUDE_DIR)
-    list(APPEND MC2FXP_SDL_INCLUDE_DIRS ${SDL2_INCLUDE_DIR})
+if(DEFINED SDL3_INCLUDE_DIR)
+    list(APPEND MC2FXP_SDL_INCLUDE_DIRS ${SDL3_INCLUDE_DIR})
 endif()
 foreach(_p IN LISTS CMAKE_PREFIX_PATH)
-    if(EXISTS "${_p}/include/SDL2/SDL.h")
-        list(APPEND MC2FXP_SDL_INCLUDE_DIRS "${_p}/include/SDL2")
+    if(EXISTS "${_p}/include/SDL3/SDL.h")
+        list(APPEND MC2FXP_SDL_INCLUDE_DIRS "${_p}/include/SDL3")
     endif()
     if(EXISTS "${_p}/include/SDL.h")
         list(APPEND MC2FXP_SDL_INCLUDE_DIRS "${_p}/include")
@@ -98,8 +98,8 @@ foreach(_vr
     "${CMAKE_BINARY_DIR}/vcpkg_installed/x86-windows"
     "${CMAKE_BINARY_DIR}/vcpkg_installed/x64-linux"
 )
-    if(EXISTS "${_vr}/include/SDL2/SDL.h")
-        list(APPEND MC2FXP_SDL_INCLUDE_DIRS "${_vr}/include/SDL2")
+    if(EXISTS "${_vr}/include/SDL3/SDL.h")
+        list(APPEND MC2FXP_SDL_INCLUDE_DIRS "${_vr}/include/SDL3")
     endif()
     if(EXISTS "${_vr}/include/SDL.h")
         list(APPEND MC2FXP_SDL_INCLUDE_DIRS "${_vr}/include")
@@ -118,18 +118,16 @@ target_include_directories(mc2fx_preview PRIVATE
 
 target_link_libraries(mc2fx_preview PRIVATE mc2fx_corelib imgui)
 
-if(TARGET SDL2::SDL2)
-    target_link_libraries(mc2fx_preview PRIVATE SDL2::SDL2)
-elseif(DEFINED SDL2_LIBRARIES)
-    target_link_libraries(mc2fx_preview PRIVATE ${SDL2_LIBRARIES})
+if(TARGET SDL3::SDL3)
+    target_link_libraries(mc2fx_preview PRIVATE SDL3::SDL3)
+elseif(DEFINED SDL3_LIBRARIES)
+    target_link_libraries(mc2fx_preview PRIVATE ${SDL3_LIBRARIES})
 else()
-    message(FATAL_ERROR "SDL2 target or SDL2_LIBRARIES not found for mc2fx_preview")
-endif()
-if(TARGET SDL2::SDL2main)
-    target_link_libraries(mc2fx_preview PRIVATE SDL2::SDL2main)
+    message(FATAL_ERROR "SDL3 target or SDL3_LIBRARIES not found for mc2fx_preview")
 endif()
 
-# Vulkan shell shared by the viewport tools (tools/common). It carries imgui + SDL2 + volk.
+
+# Vulkan shell shared by the viewport tools (tools/common). It carries imgui + SDL3 + volk.
 if(NOT TARGET mc2_tool_vk)
     add_subdirectory("${CMAKE_SOURCE_DIR}/tools/common" "${CMAKE_BINARY_DIR}/tools_common")
 endif()

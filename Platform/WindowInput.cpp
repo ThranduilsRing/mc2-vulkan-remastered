@@ -14,7 +14,7 @@
 #include <tracy/Tracy.hpp>
 
 #include <cassert>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 #include "gos_input.h"
 
 // The one SDL window, owned by gos_render (gos_render.cpp / EditorGosRender.cpp). Platform reads it through
@@ -298,7 +298,7 @@ uint32_t GetKey()
 
     if(ki->first_pressed_!=-1) {
         SDL_Scancode sc = static_cast<SDL_Scancode>(ki->first_pressed_);
-        SDL_Keycode kc = SDL_GetKeyFromScancode(sc);
+        SDL_Keycode kc = SDL_GetKeyFromScancode(sc, SDL_KMOD_NONE, false);
         unsigned char c = 0;
         // check if it represents a character:
         if(!(kc & SDLK_SCANCODE_MASK) && isascii(kc)) {
@@ -311,7 +311,7 @@ uint32_t GetKey()
 
             const bool shift_pressed = !!(ki->last_state_[SDL_SCANCODE_LSHIFT] || ki->last_state_[SDL_SCANCODE_RSHIFT]);
             const bool register_mod = /*caps_pressed ^ */shift_pressed; 
-            if(c >= SDLK_a && c<=SDLK_z && register_mod)
+            if(c >= SDLK_A && c<=SDLK_Z && register_mod)
             {
                 c-=32;
             }
@@ -419,28 +419,43 @@ void TerminateApplication()
 ////////////////////////////////////////////////////////////////////////////////
 // R1-window: display queries (bodies unchanged from gos_render.cpp graphics::get_*; the window comes from g_sdl_window,
 // which is the window the renderer's handle wraps).
+static SDL_DisplayID displayId(int index) {
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    const SDL_DisplayID id = displays && index >= 0 && index < count ? displays[index] : 0;
+    SDL_free(displays);
+    return id;
+}
 int GetWindowDisplayIndex()
 {
     SDL_Window* w = window();
     assert(w);
-    return SDL_GetWindowDisplayIndex(w);
+    int count = 0;
+    SDL_DisplayID* displays = SDL_GetDisplays(&count);
+    const SDL_DisplayID current = SDL_GetDisplayForWindow(w);
+    int index = -1;
+    for (int i = 0; displays && i < count; ++i) if (displays[i] == current) { index = i; break; }
+    SDL_free(displays);
+    return index;
 }
 
 int GetNumDisplayModes(int displayIndex)
 {
-    return SDL_GetNumDisplayModes(displayIndex);
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayId(displayIndex), &count);
+    SDL_free(modes);
+    return count;
 }
 
 bool GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* height, int* bpp)
 {
     assert(width && height && bpp);
 
-    SDL_DisplayMode dm;
-    if (SDL_GetDisplayMode(displayIndex, modeIndex, &dm) != 0) {
-        MC2_LOG(Render, Error, "SDL_GetDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
-
+    int count = 0;
+    SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(displayId(displayIndex), &count);
+    if (!modes || modeIndex < 0 || modeIndex >= count) { SDL_free(modes); return false; }
+    const SDL_DisplayMode dm = *modes[modeIndex];
+    SDL_free(modes);
     *width = dm.w;
     *height = dm.h;
     *bpp = SDL_BITSPERPIXEL(dm.format);

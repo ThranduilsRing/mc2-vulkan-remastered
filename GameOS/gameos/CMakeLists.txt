@@ -280,8 +280,8 @@ list(APPEND SOURCES gos_host_vk.cpp present_thread.cpp)
 
 set(MAIN_SRC gameosmain.cpp gameosmain_init.cpp gameosmain_frame.cpp)
 
-#find_package(SDL2 REQUIRED PATHS "/opt" NO_DEFAULT_PATH)
-#include_directories("${SDL2_PREFIX}/include")
+#find_package(SDL3 REQUIRED PATHS "/opt" NO_DEFAULT_PATH)
+#include_directories("${SDL3_PREFIX}/include")
 
 include_directories("../include"  ".")
 include_directories(${THIRDPARTY_INCLUDE_DIRS})

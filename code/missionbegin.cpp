@@ -1776,6 +1776,7 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 		soundSystem->stopSupportSample();
 		if ( pCurScreen->getStatus() == LogisticsScreen::NEXT || soakForceNext )
 		{
+			if (curScreenX == 3) mc2::fmt::print_out("[LAUNCH_UI] click_ms={}\n", SDL_GetTicks());
 			pCurScreen->end();
 			if ( curScreenX < 4 )
 			{

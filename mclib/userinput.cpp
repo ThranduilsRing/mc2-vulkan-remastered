@@ -155,7 +155,7 @@ void MouseCursorData::buildNative (float scale)
 {
 	graphics::set_native_cursor(nullptr, false);
 	for (const auto& shape : nativeCursors.shapes)
-		for (SDL_Cursor* cursor : shape) if (cursor) SDL_FreeCursor(cursor);
+		for (SDL_Cursor* cursor : shape) if (cursor) SDL_DestroyCursor(cursor);
 	nativeCursors.shapes.clear();
 	builtScale = scale;
 	nativeCursors.create(std::span<const unsigned long>(numFrames, numCursors), [this, scale](size_t shape, size_t frame) -> SDL_Cursor* {
@@ -195,10 +195,10 @@ void MouseCursorData::buildNative (float scale)
 			cw = dw; ch = dh;
 			hx = static_cast<int>(std::lround(hx * scale)); hy = static_cast<int>(std::lround(hy * scale));
 		}
-		SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(rgba.data(), cw, ch, 32, cw * 4, SDL_PIXELFORMAT_RGBA32);
+		SDL_Surface* surface = SDL_CreateSurfaceFrom(cw, ch, SDL_PIXELFORMAT_RGBA32, rgba.data(), cw * 4);
 		if (!surface) return nullptr;
 		SDL_Cursor* cursor = SDL_CreateColorCursor(surface, hx, hy);
-		SDL_FreeSurface(surface);
+		SDL_DestroySurface(surface);
 		if (mc2_diag::tagRequested("CURSOR")) {
 			if (!cursor) MC2_LOG(Ui, Warn, "[CURSOR] native creation failed shape={} frame={}: {}", shape, frame, SDL_GetError());
 		}
@@ -216,7 +216,7 @@ void MouseCursorData::destroy (void)
 {
 	graphics::set_native_cursor(nullptr, false);
 	for (const auto& shape : nativeCursors.shapes)
-		for (SDL_Cursor* cursor : shape) if (cursor) SDL_FreeCursor(cursor);
+		for (SDL_Cursor* cursor : shape) if (cursor) SDL_DestroyCursor(cursor);
 	nativeCursors.shapes.clear();
 	if (mc2UseAsyncMouse && mc2MouseThreadStarted)
 		MouseTimerKill();

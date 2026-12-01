@@ -377,6 +377,7 @@ class SoundSystem
 		bool beginVideoPCMStream(int rate, int channels);
 		void pushVideoPCMSamples(const int16_t* samples, int frameCount);
 		void endVideoPCMStream();
+        void pauseVideoPCMStream(bool paused);
 		int  videoPCMSamplesConsumed() const;  // monotonic frame-count for A/V sync
 };
 

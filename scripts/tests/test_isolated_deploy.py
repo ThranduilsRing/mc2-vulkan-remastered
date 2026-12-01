@@ -84,7 +84,7 @@ def lean_tool():
 
 
 def lean_fixture(src, root_dll=False):
-    payload = ['SDL2.dll'] * root_dll + ['mc2.exe', 'bin/runtime.dll', 'shaders_vk/a.spv', 'data/terrain_materials.json', 'mc2.pdb',
+    payload = ['SDL3.dll'] * root_dll + ['mc2.exe', 'bin/runtime.dll', 'shaders_vk/a.spv', 'data/terrain_materials.json', 'mc2.pdb',
                'mods/deployed/mod.json']
     junk = ['debug_state/state.json', 'cache/content-model/temp.mci', 'harness.log',
             'data/textures/_txm_cache_bak/123.456.txm', 'tools/authoring.exe', 'mods/custom/mod.json']
@@ -735,12 +735,12 @@ def test_unconfirmed_churn_rehashes_once_and_remembers_the_stamp(tmp_path, monke
 
 
 def test_lean_install_root_binaries_are_private_copies(tmp_path, monkeypatch):
-    """A running game locks a hardlinked root DLL/exe; deploy's replace then dies with WinError 5 (merge-1119a gate1, SDL2.dll)."""
+    """A running game locks a hardlinked root DLL/exe; deploy's replace then dies with WinError 5 (merge-1119a gate1, SDL3.dll)."""
     iso = lean_tool()
     seed, lane = tmp_path / 'seed', tmp_path / 'lane'
     lean_fixture(seed, root_dll=True)
     monkeypatch.setattr(iso, 'check_space', lambda *a: None)
     assert iso.main(['--from', str(seed), '--to', str(lane)]) == 0
-    assert (lane / 'SDL2.dll').read_bytes() == b'fixture'
-    assert not (seed / 'SDL2.dll').samefile(lane / 'SDL2.dll')
-    assert (lane / 'SDL2.dll').stat().st_nlink == 1
+    assert (lane / 'SDL3.dll').read_bytes() == b'fixture'
+    assert not (seed / 'SDL3.dll').samefile(lane / 'SDL3.dll')
+    assert (lane / 'SDL3.dll').stat().st_nlink == 1

@@ -13,7 +13,7 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_cfg.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
-#include <SDL.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -404,7 +404,7 @@ void drawMainMenu(bool showCredits) {
     if (!importStarted) startImport();
     if (const auto result = importJob.launchResult(); result && *result)
         std::printf("Campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
-    static Uint32 nextImportRead = 0;
+    static Uint64 nextImportRead = 0;
     if (importJob.valid() && SDL_GetTicks() >= nextImportRead) {
         nextImportRead = SDL_GetTicks() + 250;
         importStatus = readJson("mods/.campaign-auto.json");
