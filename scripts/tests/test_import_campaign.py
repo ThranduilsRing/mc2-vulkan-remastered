@@ -605,6 +605,7 @@ def test_batch_preserves_relative_source_and_failure(tmp_path):
         "import os, sys\nassert sys.argv[1] == 'relative.zip'\nassert os.path.isfile(sys.argv[1])\nsys.exit(7)\n")
     launcher = game / "import-campaign.bat"
     launcher.write_bytes((ROOT / "import-campaign.bat").read_bytes())
+    (game / "import-campaign.py").write_bytes((ROOT / "import-campaign.py").read_bytes())
     run = subprocess.run(["cmd", "/d", "/c", "call", str(launcher), "relative.zip"], cwd=tmp_path,
                          input="\n", capture_output=True, text=True,
                          **imp.console_child.child_kwargs(redirected=True))
