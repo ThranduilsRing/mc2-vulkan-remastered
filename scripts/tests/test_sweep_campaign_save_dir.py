@@ -58,6 +58,7 @@ def test_playthrough_rejects_autowin(tmp_path):
 
 
 def test_playthrough_records_process_exit_code(tmp_path, monkeypatch):
+    monkeypatch.setattr(sc.socket, "gethostname", lambda: "DESKTOP-Q11RABS")
     class CrashedProc:
         def poll(self):
             return 3221225477  # Windows access violation (0xc0000005).
@@ -102,6 +103,7 @@ def test_campaign_resolver_uses_named_campaign_instead_of_bundled_stock(tmp_path
 def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
     import pytest
     import sweep_campaign as sweep
+    monkeypatch.setattr(sweep.socket, "gethostname", lambda: "DESKTOP-Q11RABS")
 
     monkeypatch.setenv("MC2_BOOT_TO_SCREEN", "loadgame")
     monkeypatch.setenv("MC2_DIAG_TAGS", "VFX_COMBAT")
@@ -121,3 +123,11 @@ def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
     assert "MC2_BOOT_TO_BAY" not in captured
     assert "VFX_COMBAT" in captured["MC2_DIAG_TAGS"].split(",")
     assert captured["MC2_PLAY_MISSION_SECONDS"] == "12000"
+
+
+def test_play_campaign_refuses_pc_before_creating_files(monkeypatch, tmp_path):
+    import pytest
+    monkeypatch.setattr(sc.socket, "gethostname", lambda: "OWNER-PC")
+    with pytest.raises(RuntimeError, match="restricted to the laptop"):
+        sc.play_campaign(tmp_path / "mc2.exe", "stock", tmp_path / "proofs")
+    assert not (tmp_path / "proofs").exists()

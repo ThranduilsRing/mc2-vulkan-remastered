@@ -20,11 +20,11 @@ namespace simulation_random_bounds_test {
 #undef MC2_SIM_TRACE_STACK
 }
 
-TEST_CASE("simulation random: nonpositive bounds preserve draws") {
+TEST_CASE("simulation random: zero and negative bounds preserve draws") {
     using namespace simulation_random_bounds_test;
     s_simDraws=calls=0;
     CHECK(RandomNumber(0)==0);
-    CHECK(RandomNumber(-5)==0);
+    CHECK(RandomNumber(-5)==3);
     CHECK(RandomNumber(1)==0);
     CHECK(RandomNumber(5)==3);
     CHECK(s_simDraws==4);

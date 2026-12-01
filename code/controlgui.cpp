@@ -302,7 +302,7 @@ bool ControlGui::isOverTacMap()
 
 bool ControlGui::inRegion( int mouseX, int mouseY, bool bPaused )
 {
-
+	if (!buttons) return false;
 	for ( int i = 0; i < LAST_COMMAND; i++ )
 	{
 		if ( (buttons[i].location[0].x)  <= mouseX && 
@@ -327,7 +327,7 @@ bool ControlGui::inRegion( int mouseX, int mouseY, bool bPaused )
 			 return true;
 	}
 
-	if ( bPaused && pauseWnd->inRect( mouseX, mouseY ) )
+	if ( bPaused && pauseWnd && pauseWnd->inRect( mouseX, mouseY ) )
 		return true;
 
 	return false;

@@ -15,7 +15,7 @@ runs the cheat-mode soak with MC2_BRIDGE_MOVER_STATE=1, then emits:
 and appends one line to <deploy>/crash_catalog.jsonl.
 Kills ONLY the process it launched. Never touches a concurrent mc2.exe.
 """
-import json, os, re, shutil, subprocess, sys, time, glob
+import json, os, re, shutil, socket, subprocess, sys, time, glob
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -95,6 +95,8 @@ def playthrough_capture(mission, line, stages):
 
 def play_campaign(exe, campaign, out_root):
     """Called only by run_smoke: reuse the player brain, never force objectives."""
+    if socket.gethostname().casefold() != "desktop-q11rabs":
+        raise RuntimeError("--play-campaign is restricted to the laptop testbed DESKTOP-Q11RABS")
     deploy = exe.resolve().parent
     cfg = resolve(str(deploy), campaign)
     out = Path(out_root) / campaign
@@ -121,8 +123,6 @@ def play_campaign(exe, campaign, out_root):
     if env.get("MC2_BOOT_TO_SCREEN") == "loadgame":
         env.pop("MC2_BOOT_TO_BAY", None)
     log = out / "playthrough.log"
-    # The soak flag supplies logistics automation only. Its forced-win timer is
-    # beyond the bounded run, and feed() rejects any accidental autowin marker.
     with log.open("w", encoding="utf-8") as stream:
         proc = nofocus.spawn([str(exe)], cwd=str(deploy), env=env, stdout=stream,
                              stderr=stream, show_window=True, small_window=False)
