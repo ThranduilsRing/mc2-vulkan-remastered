@@ -51,10 +51,9 @@
 #include "imgui_impl_vulkan.h"
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_vulkan.h>
+#include "Platform/DisplayHdr.hpp"
 #ifdef _WIN32
-#include <SDL2/SDL_syswm.h>   // P13b: SDL_GetWindowWMInfo -> HWND / HINSTANCE
-#include <dxgi1_6.h>
-#include <wrl/client.h>
+#include <SDL2/SDL_syswm.h> // Window surface creation still uses the native handle.
 #endif
 #include <cstdarg>
 #include <cmath>
@@ -249,51 +248,14 @@ void destroySwapchainOnly(EnginePresentVk::Impl& s) {
 }
 
 void queryDisplayHdr(EnginePresentVk::Impl& s, bool refresh = false) {
-#ifdef _WIN32
-    SDL_SysWMinfo wm; SDL_VERSION(&wm.version);
-    SDL_Window* window = s.outputWindow;
-    if (!window || !SDL_GetWindowWMInfo(window, &wm) || wm.subsystem != SDL_SYSWM_WINDOWS) {
-        s.hdrPeakCached = false;
-        s.windowsHdr = WindowsHdrState::Unknown;
-        s.hdrDisplayPeak = 1000.0f;
-        return;
-    }
-    const HMONITOR monitor = MonitorFromWindow(wm.info.win.window, MONITOR_DEFAULTTONEAREST);
-    if (!refresh && s.hdrPeakCached && s.hdrPeakMonitor == monitor) return;
-    s.hdrPeakMonitor = monitor;
-    s.hdrPeakCached = false;
-    s.hdrQueryTicks = SDL_GetTicks64();
-    s.hdrDisplayPeak = 1000.0f;
-    s.windowsHdr = WindowsHdrState::Unknown;
-    HMODULE dll = LoadLibraryW(L"dxgi.dll");
-    if (!dll) return;
-    {
-        using Microsoft::WRL::ComPtr;
-        using CreateFactory = HRESULT (WINAPI*)(REFIID, void**);
-        const auto create = reinterpret_cast<CreateFactory>(GetProcAddress(dll, "CreateDXGIFactory1"));
-        ComPtr<IDXGIFactory1> factory;
-        if (create && SUCCEEDED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(factory.GetAddressOf())))) {
-            for (UINT i = 0; ; ++i) {
-                ComPtr<IDXGIAdapter1> adapter;
-                if (factory->EnumAdapters1(i, adapter.GetAddressOf()) != S_OK) break;
-                for (UINT j = 0; ; ++j) {
-                    ComPtr<IDXGIOutput> output;
-                    if (adapter->EnumOutputs(j, output.GetAddressOf()) != S_OK) break;
-                    ComPtr<IDXGIOutput6> output6;
-                    DXGI_OUTPUT_DESC1 desc{};
-                    if (SUCCEEDED(output.As(&output6)) && SUCCEEDED(output6->GetDesc1(&desc)) &&
-                        desc.Monitor == monitor) {
-                        s.windowsHdr = windowsHdrFromColorSpace(static_cast<uint32_t>(desc.ColorSpace), true);
-                        s.hdrPeakCached = s.windowsHdr != WindowsHdrState::Unknown;
-                        if (std::isfinite(desc.MaxLuminance) && desc.MaxLuminance > 0.0f)
-                            s.hdrDisplayPeak = desc.MaxLuminance;
-                    }
-                }
-            }
-        }
-    }
-    FreeLibrary(dll);
-#endif
+    const auto result = mc2::platform::QueryDisplayHdr(s.outputWindow,
+        {s.hdrPeakMonitor, s.hdrPeakCached, s.windowsHdr == WindowsHdrState::On, s.hdrDisplayPeak}, refresh);
+    if (result.monitor && (refresh || !s.hdrPeakCached || result.monitor != s.hdrPeakMonitor))
+        s.hdrQueryTicks = SDL_GetTicks64();
+    s.hdrPeakMonitor = result.monitor;
+    s.hdrPeakCached = result.cached;
+    s.hdrDisplayPeak = result.peakNits;
+    s.windowsHdr = !result.cached ? WindowsHdrState::Unknown : result.enabled ? WindowsHdrState::On : WindowsHdrState::Off;
 }
 
 void logHdrCaps(EnginePresentVk::Impl& s, const std::vector<VkSurfaceFormatKHR>& formats, VkSurfaceFormatKHR actual) {
