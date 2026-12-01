@@ -1551,7 +1551,8 @@ def test_stopped_batch_leaves_lanes_unshipped(env, monkeypatch, stop):
         monkeypatch.setattr(lm, 'verify_merged', lambda *a, **kw: ('FAIL', failure))
     args = ['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)]
     if stop == 'lint':
-        args.append('--stage')
+        monkeypatch.setattr(lm, 'stage', lambda *a: None)
+        args.extend(['--stage', 'test-window'])
     assert lm.main(args) != 0
     assert shipped == []
 
