@@ -323,6 +323,7 @@ struct Watches : GameObjectManager {
     Watches() { watchList = entries; nextWatchID = 2; collisionSystem = nullptr; moverLineOfSightTable = nullptr; }
 };
 struct MovingMech : BattleMech {
+    void detachPilot() { pilot = nullptr; }
     void attach(MechWarrior& warrior) {
         pilot = &warrior;
         watchID = 1;
@@ -587,6 +588,13 @@ union RouteMissionStorage {
     ~RouteMissionStorage() { owner.release(); }
 };
 struct RouteTeam : Team { RouteTeam() { id = 0; } };
+TEST_CASE("StatusRatingProduction/pilotless mechs are safe to inspect") {
+    MovementWorld world;
+    world.mech->detachPilot();
+    CHECK(world.mech->getPilot() == nullptr);
+    CHECK(world.mech->getStatusRating() == 0.0f);
+}
+
 struct StandingRouteWorld : MovementWorld {
     RouteTeam team;
     Commander commander;

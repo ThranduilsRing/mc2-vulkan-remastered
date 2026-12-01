@@ -33,6 +33,132 @@ def newest_crash(deploy):
     dirs = sorted(glob.glob(os.path.join(deploy, "crashes", "crash_*")), key=os.path.getmtime)
     return dirs[-1] if dirs else None
 
+
+class PlaythroughReceipt:
+    """A natural verdict is only a win receipt after logistics advances."""
+    def __init__(self, campaign, out):
+        self.campaign, self.out = campaign, Path(out)
+        self.mission, self.pending, self.rows = None, None, []
+        self.started = time.monotonic()
+        self.primary = {}
+
+    def record(self, state, cause):
+        row = (self.campaign, self.mission or "before-launch", state,
+               round((time.monotonic() - self.started) / 60, 2), cause)
+        self.rows.append(row)
+        with self.out.open("a", encoding="utf-8") as stream:
+            stream.write("| " + " | ".join(map(str, row)) + " |\n")
+        self.pending = None
+
+    def feed(self, line):
+        if "[SOAK] autowin" in line or "[SOAK] kill-enemy" in line:
+            raise RuntimeError("forced-win evidence invalidates this run")
+        initial = re.search(r"\[LOGISTICS_START v1\].* mission=(\S+)", line)
+        if not self.mission and initial:
+            self.mission = initial[1]
+        launch = re.search(r"\[SOAK\] launch mission=(\S+)", line)
+        if launch or "campaign-complete" in line:
+            if self.pending:
+                self.record("WON", "real player orders; primary objectives PASS; logistics advanced")
+            if launch:
+                self.mission = launch[1]
+                self.started = time.monotonic()
+                self.primary = {}
+        if "[MISSION_OBJECTIVES v1]" in line:
+            fields = dict(re.findall(r"(\w+)=(\S+)", line))
+            if fields.get("primary") == "true" and fields.get("hidden") != "true":
+                self.primary[fields["id"]] = fields["state"]
+        if "[MISSION_VERDICT v1]" in line:
+            if "verdict=PASS " in line and self.primary and all(s == "PASS" for s in self.primary.values()):
+                self.pending = line.strip()
+            else:
+                self.record("BLOCKED", line.strip())
+                return False
+        return True
+
+
+def playthrough_capture(mission, line, stages):
+    """Wait for live simulation and a settled low camera, past loading frames."""
+    if not mission or "[PLAYER_PILOT v1]" not in line:
+        return ""
+    fields = dict(re.findall(r"(\w+)=(\S+)", line))
+    seconds = float(fields["time"])
+    stage = stages.get(mission, 0)
+    if stage == 0 and seconds >= 10:
+        stages[mission] = 1
+        return f"camera {fields['x']} {fields['y']} 0 900 20\n"
+    if stage == 1 and seconds >= 20:
+        stages[mission] = 2
+        return f"screenshot play_{mission}\n"
+    return ""
+
+
+def play_campaign(exe, campaign, out_root):
+    """Called only by run_smoke: reuse the player brain, never force objectives."""
+    deploy = exe.resolve().parent
+    cfg = resolve(str(deploy), campaign)
+    out = Path(out_root) / campaign
+    out.mkdir(parents=True, exist_ok=True)
+    status = Path(out_root) / "status.md"
+    if not status.exists():
+        status.write_text("| Campaign | Mission | Result | Minutes | Method / cause |\n|---|---|---|---:|---|\n", encoding="utf-8")
+    receipt = PlaythroughReceipt(campaign, status)
+    commands = out / "commands.txt"
+    commands.write_text("")
+    saves = out / "savegame"
+    saves.mkdir(exist_ok=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("MC2_SOAK_")}
+    env.update(MC2_ACTIVE_MOD=cfg["active_mod"], MC2_MOD_DEPS=cfg["mc2_mod_deps_string"],
+               MC2_BOOT_TO_BAY=cfg["fit"], MC2_MENU_CANARY_SKIP_INTRO="1", MC2_LOG="1",
+               MC2_PLAY_MISSION="1", MC2_PLAY_MISSION_INVULNERABLE="1",
+               MC2_PLAY_MISSION_SKIP_CINEMATICS="1", MC2_PLAY_MISSION_SECONDS=env.get("MC2_PLAY_MISSION_SECONDS", "1800"),
+               MC2_SOAK_AUTOWIN="1", MC2_SOAK_WIN_AFTER_SEC="1000000000",
+               MC2_SOAK_AUTO_PURCHASE="1", MC2_BRIDGE_MOVER_STATE="1",
+               MC2_DEBUG_STATE_DUMP="1", MC2_DEV_SHELL="1", MC2_UI_COMMAND_FILE=str(commands),
+               MC2_SAVE_DIR=str(saves), MC2_SMOKE_FIXED_TIMESTEP="1", MC2_SIM_SPEED="4",
+               MC2_DIAG_TAGS="SOAK,LOGISTICS,MISSION_OBJECTIVES,MISSION_VERDICT,BUILD,DEVICE,"
+                   + env.get("MC2_DIAG_TAGS", ""))
+    if env.get("MC2_BOOT_TO_SCREEN") == "loadgame":
+        env.pop("MC2_BOOT_TO_BAY", None)
+    log = out / "playthrough.log"
+    # The soak flag supplies logistics automation only. Its forced-win timer is
+    # beyond the bounded run, and feed() rejects any accidental autowin marker.
+    with log.open("w", encoding="utf-8") as stream:
+        proc = nofocus.spawn([str(exe)], cwd=str(deploy), env=env, stdout=stream,
+                             stderr=stream, show_window=True, small_window=False)
+        try:
+            with log.open(encoding="utf-8", errors="replace") as reader:
+                deadline = time.monotonic() + 7000
+                capture_stages = {}
+                while proc.poll() is None and time.monotonic() < deadline:
+                    line = reader.readline()
+                    if not line:
+                        time.sleep(0.2)
+                        continue
+                    if not receipt.feed(line):
+                        break
+                    command = playthrough_capture(receipt.mission, line, capture_stages)
+                    if command:
+                        commands.write_text(command)
+                for line in reader:
+                    receipt.feed(line)
+            if receipt.pending:
+                receipt.record("BLOCKED", "natural win observed; logistics advance not observed")
+            elif not receipt.rows or receipt.rows[-1][1] != receipt.mission:
+                receipt.record("CRASH" if proc.poll() not in (None, 0) else "BLOCKED",
+                               f"process exit code={proc.poll()}; process exited or campaign watchdog expired; "
+                               "see playthrough.log and install crashes/")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait()
+    shots = deploy / "dev_shell_out"
+    for row in receipt.rows:
+        source = shots / ("play_" + row[1] + ".tga")
+        if row[2] == "WON" and source.exists():
+            shutil.copy2(source, out / source.name)
+    return 0 if receipt.rows and all(row[2] == "WON" for row in receipt.rows) else 1
+
 def main():
     args = sys.argv[1:]
     flags = {a for a in args if a in ("--shots", "--salvage", "--liveness", "--allow-owner-install")}

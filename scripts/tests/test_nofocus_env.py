@@ -103,6 +103,13 @@ def test_normal_frontend_retains_saved_settings_and_background_safety(monkeypatc
     assert env["MC2_WINDOW_OFFSCREEN"] == env["MC2_NO_CURSOR_GRAB"] == "1"
 
 
+def test_user_present_explicit_fullscreen(monkeypatch):
+    monkeypatch.setenv("MC2_HARNESS_ALLOW_FOREGROUND", "1")
+    assert nofocus.apply_env({"MC2_WINDOWED": "0"})["MC2_WINDOWED"] == "0"
+    monkeypatch.delenv("MC2_HARNESS_ALLOW_FOREGROUND")
+    assert nofocus.apply_env({"MC2_WINDOWED": "0"})["MC2_WINDOWED"] == "1"
+
+
 def test_user_present_session_also_carries_both(monkeypatch):
     monkeypatch.setenv("MC2_HARNESS_ALLOW_FOREGROUND", "1")
     env = nofocus.apply_env({})

@@ -9,6 +9,38 @@
 #include "doctest.h"
 #include "package_chassis.h"
 #include "equipment_registry.h"
+#include <filesystem>
+
+namespace registry_reload_test {
+std::vector<mc2pkg::PackageChassis> registry;
+const mc2pkg::PackageChassis* packageChassisByStem(std::string_view stem) {
+    for (const auto& chassis : registry) if (chassis.stem == stem) return &chassis;
+    return nullptr;
+}
+struct LogisticsChassis {
+    std::string fileName;
+    const mc2pkg::PackageChassis* getPackage() const;
+};
+#include "logistics_package_lookup.inc"
+}
+
+TEST_CASE("package chassis: logistics resolves the current registry after a reload") {
+    using namespace registry_reload_test;
+    mc2pkg::PackageChassis package;
+    package.stem = "mw5_shadowcat";
+    registry = {package};
+    LogisticsChassis chassis{"data/objects/mw5_shadowcat.csv"};
+    const auto* original = chassis.getPackage();
+    REQUIRE(original == &registry.front());
+    auto previousRegistry = std::move(registry); // Keep old storage alive to expose stale identity.
+    registry = {package};
+    CHECK(chassis.getPackage() == &registry.front());
+    CHECK(chassis.getPackage() != original);
+    registry.clear();
+    CHECK(chassis.getPackage() == nullptr);
+    chassis.fileName = "data/objects/atlas.csv";
+    CHECK(chassis.getPackage() == nullptr);
+}
 
 using namespace mc2pkg;
 

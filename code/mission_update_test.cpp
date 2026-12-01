@@ -5,9 +5,24 @@
 #include "brain_special_dispatch.h"
 #include "unit_stance.h"
 #include "brain_execution_policy.h"
+#include "jump_target.h"
 
+extern float worldUnitsPerMeter;
 namespace {
-long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0) {
+bool captureSafeBlast(const glm::vec3& position, float radius, const std::vector<glm::vec3>& protectedPositions) {
+    if (protectedPositions.empty()) return true;
+    auto previous = protectedPositions.front();
+    for (const auto& required : protectedPositions) {
+        // Destruction effects can arm after a following convoy vehicle arrives.
+        const auto segment = required - previous;
+        const float fraction = std::clamp(glm::dot(position - previous, segment)
+            / std::max(1.0f, glm::dot(segment, segment)), 0.0f, 1.0f);
+        if (glm::distance(position, previous + segment * fraction) <= radius) return false;
+        previous = required;
+    }
+    return true;
+}
+long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, long captureTarget = 0, bool jump = false) {
     auto* object = ObjectManager->getByWatchID(intent.unitWatchId);
     if (!object || !object->isMover()) return 1;
     auto* mover = static_cast<Mover*>(object);
@@ -18,7 +33,8 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
         : powerUp ? TACTICAL_ORDER_POWERUP : captureTarget ? TACTICAL_ORDER_CAPTURE
         : intent.goal == mc2::player::Goal::Attack ? TACTICAL_ORDER_ATTACK_OBJECT
         : intent.goal == mc2::player::Goal::Repair ? TACTICAL_ORDER_REFIT
-        : intent.goal == mc2::player::Goal::Recover ? TACTICAL_ORDER_RECOVER : TACTICAL_ORDER_MOVETO_POINT);
+        : intent.goal == mc2::player::Goal::Recover ? TACTICAL_ORDER_RECOVER
+        : jump ? TACTICAL_ORDER_JUMPTO_POINT : TACTICAL_ORDER_MOVETO_POINT);
     if (cancelSupport || powerUp) {
         // Service owns shutdown; resume normal commands only after native cancellation/power-up.
     } else if (captureTarget) {
@@ -48,7 +64,8 @@ long applyPlayerIntent(Mission& mission, const mc2::player::UnitIntent& intent, 
         order.moveParams.wayPath.curPoint = 0;
         glm::vec3 location;
         // Give native routing the destination, including detours around blocked terrain.
-        if (MoverGroup::calcMoveGoals(intent.location, 1, &location) != 1) return 1;
+        if (jump) location = intent.location;
+        else if (MoverGroup::calcMoveGoals(intent.location, 1, &location) != 1) return 1;
         order.moveParams.wayPath.points[0] = location.x;
         order.moveParams.wayPath.points[1] = location.y;
         order.moveParams.wayPath.points[2] = location.z;
@@ -257,9 +274,54 @@ void Mission::updateMissionTest(bool report) {
     }
     if (!destination || scenarioTime < test.nextOrder || mc2::gate::str<"MC2_PLAY_MISSION_GOTO">().starts_with("attack:")) return;
     test.nextOrder = scenarioTime + 2.0f;
+    // A visible flag objective can be completed by a hidden capture/destroy objective.
+    // Follow that objective's real targets; never change the flag or its status here.
+    std::vector<mc2::player::FlagProducer> producers;
+    std::vector<CObjective*> producerObjectives;
+    for (auto* objective : Team::home->objectives) {
+        for (auto* action : objective->m_actionList)
+            if (auto* flag = dynamic_cast<CSetBooleanFlag*>(action))
+                producers.push_back({flag->FlagID(), flag->FlagValue(),
+                    objective->IsActive() && objective->ReportedStatus() == OS_UNDETERMINED,
+                    static_cast<unsigned>(producerObjectives.size())});
+        producerObjectives.push_back(objective);
+    }
+    std::vector<mc2::player::FlagRequirement> conditions;
+    for (auto* condition : destination->m_conditionList) {
+        auto* flag = dynamic_cast<CBooleanFlagIsSet*>(condition);
+        conditions.push_back({condition->Status() == OS_SUCCESSFUL,
+            flag ? flag->FlagID() : std::string_view{}, flag && flag->FlagValue()});
+    }
+    if (auto index = mc2::player::flagProducer(conditions, producers))
+        destination = producerObjectives[*index];
     glm::vec3 location{destination->MarkerX(), destination->MarkerY(), 0.0f};
     GameObjectPtr objectiveTarget = nullptr;
     bool captureObjective = false;
+    std::vector<long> captureTargets;
+    for (auto* objective : Team::home->objectives) {
+        if (objective->ReportedStatus() != OS_UNDETERMINED) continue;
+        for (auto* condition : objective->m_conditionList)
+            if (condition->Species() == CAPTURE_UNIT)
+                if (auto* specific = dynamic_cast<CSpecificUnitObjectiveCondition*>(condition))
+                    captureTargets.push_back(specific->UnitWatchID());
+    }
+    std::vector<glm::vec3> capturePositions;
+    for (long wid : captureTargets)
+        if (auto* required = ObjectManager->getByWatchID(wid))
+            capturePositions.push_back(required->getPosition());
+    const auto captureSafeTarget = [&](GameObjectPtr enemy) {
+        if (mc2::player::protectedCaptureTarget(enemy->getWatchID(), captureTargets)) return false;
+        float damage = 0, radius = 0;
+        if (enemy->getObjectClass() == GROUNDVEHICLE) {
+            auto* type = static_cast<GroundVehicleType*>(enemy->getObjectType());
+            damage = type->explDmg; radius = type->explRad;
+        } else if (enemy->getObjectClass() == BATTLEMECH) {
+            auto* type = static_cast<BattleMechType*>(enemy->getObjectType());
+            damage = type->explDmg; radius = type->explRad;
+        }
+        return damage <= 0 || captureSafeBlast(enemy->getPosition(),
+            (radius + 100.0f) * worldUnitsPerMeter, capturePositions);
+    };
     bool extracting = false;
     for (auto* condition : destination->m_conditionList) {
         if (condition->Status() == OS_SUCCESSFUL) continue;
@@ -307,7 +369,27 @@ void Mission::updateMissionTest(bool report) {
                     objectiveTarget = building;
             }
         }
+        if (condition->Species() == CAPTURE_OR_DESTROY_SPECIFIC_STRUCTURE && objectiveTarget)
+            captureObjective = objectiveTarget->getFlag(OBJECT_FLAG_CAPTURABLE);
         break;
+    }
+    const bool recoverCapture = captureObjective && objectiveTarget
+        && objectiveTarget->getObjectClass() == BATTLEMECH && objectiveTarget->isDisabled()
+        && !objectiveTarget->isDestroyed();
+    auto* supportGui = MissionInterfaceManager::instance();
+    const long recoveryCost = supportGui ? supportGui->getControlGui()->playerSupportCost(ControlGui::RECOVERY_TEAM) : -1;
+    const long resourcePoints = LogisticsData::instance->getResourcePoints();
+    const bool seekRecoveryFunds = recoverCapture && resourcePoints < recoveryCost;
+    if (seekRecoveryFunds) {
+        BuildingPtr resource = nullptr;
+        for (long i = 0; i < ObjectManager->getNumBuildings(); ++i) {
+            auto* building = ObjectManager->getBuilding(i);
+            if (!building || !building->getExists() || building->isDestroyed() || !building->canBeCaptured()
+                || building->getTeamId() == Team::home->getId()
+                || static_cast<BuildingType*>(building->getObjectType())->resourcePoints <= 0) continue;
+            if (!resource || building->distanceFrom(location) < resource->distanceFrom(location)) resource = building;
+        }
+        if (resource) { objectiveTarget = resource; location = resource->getPosition(); }
     }
     // Stable four-unit squads survive casualties; support units follow the nearest squad.
     std::vector<MoverPtr> units;
@@ -358,6 +440,7 @@ void Mission::updateMissionTest(bool report) {
                 auto* enemy = ObjectManager->get(contacts[c]);
                 if (!enemy || !enemy->getExists() || enemy->isDisabled() || enemy->isDestroyed()
                     || (captureObjective && enemy == objectiveTarget)
+                    || !captureSafeTarget(enemy)
                     || !mover->isEnemy(enemy->getTeam()) || !mover->lineOfSight(enemy)) continue;
                 const float distance = mover->distanceFrom(enemy->getPosition());
                 if (distance > std::max(300.0f, mover->getMaxFireRange())) continue;
@@ -395,7 +478,8 @@ void Mission::updateMissionTest(bool report) {
                 ownStrength += std::max(1.0f, static_cast<float>(ally->getThreatRating()));
         for (const auto& contact : test.enemies) {
             auto* enemy = ObjectManager->getByWatchID(contact.wid);
-            if (enemy && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
+            if (enemy && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
+                && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
                 && enemy->distanceFrom(position) < 600 && Team::home->teamLineOfSight(enemy->getPosition(), 0.0f))
                 enemyStrength += std::max(1.0f, static_cast<float>(enemy->getThreatRating()));
         }
@@ -403,7 +487,8 @@ void Mission::updateMissionTest(bool report) {
         const auto safe = [&](const glm::vec3& point, float radius) {
             for (const auto& contact : test.enemies) {
                 auto* enemy = ObjectManager->getByWatchID(contact.wid);
-                if (enemy && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
+                if (enemy && enemy->getTeam() && !Team::home->isFriendly(enemy->getTeam())
+                    && enemy->getExists() && !enemy->isDisabled() && !enemy->isDestroyed()
                     && Team::home->teamLineOfSight(enemy->getPosition(), 0.0f)
                     && enemy->distanceFrom(point) < radius) return false;
             }
@@ -416,9 +501,10 @@ void Mission::updateMissionTest(bool report) {
             auto* unit = ObjectManager->getByWatchID(wid);
             return !unit || !unit->getExists() || unit->isDisabled() || unit->isDestroyed();
         });
-        if (gui && !purchased && lostUnit) {
+        if (gui && !purchased && (lostUnit || recoverCapture)) {
             for (long i = 0; i < ObjectManager->getNumMovers(); ++i) {
                 auto* wreck = ObjectManager->getMover(i);
+                if (recoverCapture && wreck != objectiveTarget) continue;
                 if (!wreck || !wreck->getExists() || !wreck->isDisabled() || wreck->isDestroyed()
                     || wreck->getObjectClass() != BATTLEMECH || wreck->recoverBuddyWID
                     || !safe(wreck->getPosition(), 300)) continue;
@@ -484,10 +570,14 @@ void Mission::updateMissionTest(bool report) {
         auto intent = producePlayerIntent(mover->getPilot(), location,
             extracting ? squads[index].targetWatchId
                 : objectiveTarget && !captureObjective ? objectiveTarget->getWatchID() : 0, squads[index], scenarioTime);
-        if (captureObjective && objectiveTarget && intent.targetWatchId == objectiveTarget->getWatchID()) {
+        auto* intentTarget = ObjectManager->getByWatchID(intent.targetWatchId);
+        if ((captureObjective && objectiveTarget && intent.targetWatchId == objectiveTarget->getWatchID())
+            || (intent.goal == mc2::player::Goal::Attack && intentTarget && !captureSafeTarget(intentTarget))) {
             intent = {static_cast<long>(mover->getWatchID()), mc2::player::Goal::Move, location};
             intent.posture = mc2::player::Posture::Advance;
         }
+        auto* lastTarget = mover->getPilot()->getLastTarget();
+        if (lastTarget && !captureSafeTarget(lastTarget)) mover->getPilot()->setLastTarget(nullptr);
         // Keep the force outside its own pending strike, including moving/capturing units.
         if (scenarioTime < test.airstrikeUntil && !mover->isRefit() && !mover->isRecover()
             && !mover->isGuardTower()) {
@@ -530,11 +620,25 @@ void Mission::updateMissionTest(bool report) {
             && intent.goal == mc2::player::Goal::Move && intent.posture == mc2::player::Posture::Advance
             && !mover->isRefit() && !mover->isRecover() && !mover->isGuardTower()
             && !recovering ? objectiveTarget->getWatchID() : 0;
-        const long result = applyPlayerIntent(*this, intent, capture);
+        if (mover->isJumping()) { ++issued; continue; }
+        bool jump = false;
+        if (recovering && mover->canJump() && !capture && intent.goal == mc2::player::Goal::Move) {
+            for (const auto& landing : mc2::player::jumpApproaches(mover->getPosition(), location, mover->getJumpRange())) {
+                if (!Terrain::IsGameSelectTerrainPosition(landing)) continue;
+                int row, col;
+                land->worldToCell(landing, row, col);
+                if (!jumpTargetValid(true, GameMap->getPassable(row, col), mover->getPosition(), landing, mover->getJumpRange())) continue;
+                intent.location = landing;
+                intent.location.z = land->getTerrainElevation(landing);
+                jump = true;
+                break;
+            }
+        }
+        const long result = applyPlayerIntent(*this, intent, capture, jump);
         if (result) ++rejected;
         else ++issued;
-        mc2::fmt::print_err("[PLAYER_ORDER v1] time={:.2f} wid={} result={} long_range={} capture={}\n",
-            scenarioTime, mover->getWatchID(), result, intent.longRange, capture);
+        mc2::fmt::print_err("[PLAYER_ORDER v1] time={:.2f} wid={} result={} long_range={} capture={} jump={}\n",
+            scenarioTime, mover->getWatchID(), result, intent.longRange, capture, jump);
     }
     mc2::fmt::print_err("[MISSION_COMMANDER v1] producer=TechBrain time={:.2f} issued={} rejected={} retreating={} focus={} goal_target={} x={} y={}\n",
         scenarioTime, issued, rejected, retreating, focus, objectiveTarget ? objectiveTarget->getWatchID() : 0, location.x, location.y);
