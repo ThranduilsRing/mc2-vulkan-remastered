@@ -78,8 +78,15 @@ inline Texel paint(Tile tile, float u, float v) {
         for (int i = 0; i < count; ++i) {
             const float a = static_cast<float>(i) * 2.4f;
             const float spread = count == 5 ? .48f : 0.f;
-            const Texel t = paint(Tile::BlastGround, (u - spread * std::cos(a)) / scale,
-                (v - spread * std::sin(a)) / scale);
+            const float x = (u - spread * std::cos(a)) / scale, y = (v - spread * std::sin(a)) / scale;
+            Texel t = paint(Tile::BlastGround, x, y);
+            const float radius = .5f * (.95f + .1f * angleNoise(std::atan2(y, x), 2.f, 5082u));
+            const float q = std::sqrt(x * x + y * y) / radius;
+            const float bowl = 1.f - sstep(.94f, 1.f, q);
+            const float rim = sstep(.94f, 1.f, q) * (1.f - sstep(1.05f, 1.4f, q));
+            t.height = q < 1.f ? -.7f * (1.f - q * q) : .18f * (1.f - sstep(1.f, 1.4f, q));
+            t.albedo = lerp(1.f - .12f * t.charAmt, .24f + .10f * clamp01(q), bowl);
+            t.albedo = lerp(t.albedo, .55f, rim);
             out.height += t.height * scale * t.coverage;
             out.albedo *= 1.f - (1.f - t.albedo) * t.coverage;
             out.charAmt = std::max(out.charAmt, .25f * t.charAmt);
