@@ -3,6 +3,7 @@
 // UiDefs: page scaling and per-element drawing.
 // Declared in UiDefs_internal.h.
 #include "UiDefs_internal.h"
+#include "../GameOS/gameos/tune_mode_state.h"
 #include "../mclib/ui_chrome_sheets.h"
 #include <array>
 #include <cmath>
@@ -31,7 +32,8 @@ PageScale currentPageScale(int localWidth, int localHeight)
     // (mission) and MC2_UI_ASPECT_ANCHOR=0 keep the full-stretch behavior.
     {
         int bx = 0, by = 0, bw = 0, bh = 0;
-        if (gos_ComputeUiCanvasBox(static_cast<int>(dw), static_cast<int>(dh),
+        if (tune_mode::activeSceneRect(static_cast<int>(dw), static_cast<int>(dh), bx, by, bw, bh) ||
+            gos_ComputeUiCanvasBox(static_cast<int>(dw), static_cast<int>(dh),
                                    &bx, &by, &bw, &bh))
         {
             s.ox = static_cast<float>(bx);

@@ -42,7 +42,7 @@ def audit(files):
     for path in (PREFIX + 'gos_render.cpp', 'editor/EditorGosRender.cpp'):
         if 'SDL_GetWindowSizeInPixels' not in code(files[path]):
             failures.append(path + ': native pixel extent query missing')
-    if 'SDL_HINT_VIDEO_FOREIGN_WINDOW_VULKAN' not in code(files['editor/EditorGosRender.cpp']):
+    if 'SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN' not in code(files['editor/EditorGosRender.cpp']):
         failures.append('editor foreign child must wrap a Vulkan window')
     for path in (PREFIX + 'gameosmain.cpp', 'editor/EditorGameOS.cpp'):
         tokens = code(files[path])

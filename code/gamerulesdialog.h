@@ -30,6 +30,7 @@ public:
 	static constexpr std::size_t kPageRows = 12;
 
 private:
+	LogisticsScreen menuBackground;
 	GameRulesDialog( const GameRulesDialog& ) = delete;
 	GameRulesDialog& operator=( const GameRulesDialog& ) = delete;
 

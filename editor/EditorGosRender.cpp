@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <assert.h>
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
 
 #ifdef MC2_IMGUI
 #include "imgui.h"
@@ -31,7 +31,7 @@
 // renderer layer independent of the GUI layer headers.
 extern bool g_imguiInitialized;
 #endif
-#include <SDL2/SDL_syswm.h>
+#include <SDL3/SDL_properties.h>
 #include "utils/mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -158,13 +158,13 @@ static bool EditorGosRender_ForwardMouseToEditor(HWND childHwnd, UINT msg, WPARA
 #endif
     // ── SDL mouse-position injection ─────────────────────────────────────────
     // The GL child uses a custom WndProc, so SDL never generates
-    // SDL_MOUSEMOTION events for it.  Push a synthetic event on every
+    // SDL_EVENT_MOUSE_MOTION events for it.  Push a synthetic event on every
     // WM_MOUSEMOVE so the GameOS input system (gos_GetMouseInfo) returns
     // accurate coordinates — needed by missiongui inspector picks.
     // This is independent of the ImGui path above.
     if (msg == WM_MOUSEMOVE) {
         SDL_Event motionEv = {};
-        motionEv.type = SDL_MOUSEMOTION;
+        motionEv.type = SDL_EVENT_MOUSE_MOTION;
         motionEv.motion.x = (Sint32)GET_X_LPARAM(lParam);
         motionEv.motion.y = (Sint32)GET_Y_LPARAM(lParam);
         SDL_PushEvent(&motionEv);
@@ -236,12 +236,12 @@ static HWND get_sdl_hwnd(SDL_Window* window)
     if (!window)
         return nullptr;
 
-    SDL_SysWMinfo wmInfo;
-    SDL_VERSION(&wmInfo.version);
-    if (!SDL_GetWindowWMInfo(window, &wmInfo))
+    SDL_PropertiesID wmInfo = 0;
+    
+    if (!((wmInfo = SDL_GetWindowProperties(window)) != 0))
         return nullptr;
 
-    return wmInfo.info.win.window;
+    return static_cast<HWND>(SDL_GetPointerProperty(wmInfo, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
 }
 
 static void size_sdl_child_to_editor_client(HWND child)
@@ -297,10 +297,10 @@ static void attach_sdl_window_to_editor_parent(SDL_Window* window, int width, in
     size_sdl_child_to_editor_client(child);
 
     // Do not let SDL grab/capture the mouse away from the MFC editor shell.
-    SDL_SetWindowGrab(window, SDL_FALSE);
-    SDL_SetRelativeMouseMode(SDL_FALSE);
+    SDL_SetWindowMouseGrab(window, false);
+    SDL_SetWindowRelativeMouseMode(window, false);
 #if SDL_VERSION_ATLEAST(2, 0, 4)
-    SDL_CaptureMouse(SDL_FALSE);
+    SDL_CaptureMouse(false);
 #endif
 }
 #endif
@@ -318,7 +318,7 @@ struct RenderWindow {
 };
 
 
-static void PrintRenderer(SDL_RendererInfo * info);
+
 
 // MFC owns cursor selection and message dispatch. Shared game loading/cursor
 // hooks must not apply the standalone SDL window policy to the editor shell.
@@ -351,137 +351,14 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
 	SDL_DisplayMode fullscreen_mode;
     SDL_Window* window = nullptr; 
 
-    if (VERBOSE_VIDEO) {
-        n = SDL_GetNumVideoDrivers();
-        if (n == 0) {
-            fprintf(stderr, "No built-in video drivers\n");
-        } else {
-            fprintf(stderr, "Built-in video drivers:");
-            for (i = 0; i < n; ++i) {
-                if (i > 0) {
-                    fprintf(stderr, ",");
-                }
-                fprintf(stderr, " %s", SDL_GetVideoDriver(i));
-            }
-            fprintf(stderr, "\n");
-        }
-    }
-
-    // MFC owns the process entry point now.  SDL2main is intentionally not
-    // linked into the editor target, so the editor renderer must initialize
-    // SDL video/events explicitly and safely here.  Do not call SDL_VideoInit()
-    // directly from the MFC path; SDL_InitSubSystem keeps SDL's subsystem state
-    // coherent for window creation, events, and shutdown.
-    SDL_SetMainReady();
-
-    if ((SDL_WasInit(0) & SDL_INIT_VIDEO) == 0) {
-        if (SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
-            fprintf(stderr, "Couldn't initialize SDL video/events: %s\n", SDL_GetError());
-            return nullptr;
-        }
-    } else if ((SDL_WasInit(0) & SDL_INIT_EVENTS) == 0) {
-        if (SDL_InitSubSystem(SDL_INIT_EVENTS) != 0) {
-            fprintf(stderr, "Couldn't initialize SDL events: %s\n", SDL_GetError());
-            return nullptr;
-        }
-    } else {
-    }
-
-    if (VERBOSE_VIDEO) {
-        fprintf(stderr, "Video driver: %s\n", SDL_GetCurrentVideoDriver());
-    }
-
-    if (VERBOSE_VIDEO) {
-        printf("SDL revision: %s\n", SDL_GetRevision());
-
-        SDL_version compiled;
-        SDL_version linked;
-
-        SDL_VERSION(&compiled);
-        SDL_GetVersion(&linked);
-        fprintf(stderr, "We compiled against SDL version %d.%d.%d \n",
-            compiled.major, compiled.minor, compiled.patch);
-        fprintf(stderr, "But we are linking against SDL version %d.%d.%d.\n",
-           linked.major, linked.minor, linked.patch);
-    }
-
-    if (VERBOSE_MODES) {
-        SDL_DisplayMode mode;
-        int bpp;
-        Uint32 Rmask, Gmask, Bmask, Amask;
-
-        n = SDL_GetNumVideoDisplays();
-        fprintf(stderr, "Number of displays: %d\n", n);
-        for (i = 0; i < n; ++i) {
-            fprintf(stderr, "Display %d:\n", i);
-
-            SDL_GetDesktopDisplayMode(i, &mode);
-            SDL_PixelFormatEnumToMasks(mode.format, &bpp, &Rmask, &Gmask,
-                    &Bmask, &Amask);
-            fprintf(stderr,
-                    "  Current mode: %dx%d@%dHz, %d bits-per-pixel (%s)\n",
-                    mode.w, mode.h, mode.refresh_rate, bpp,
-                    SDL_GetPixelFormatName(mode.format));
-            if (Rmask || Gmask || Bmask) {
-                fprintf(stderr, "      Red Mask   = 0x%.8x\n", Rmask);
-                fprintf(stderr, "      Green Mask = 0x%.8x\n", Gmask);
-                fprintf(stderr, "      Blue Mask  = 0x%.8x\n", Bmask);
-                if (Amask)
-                    fprintf(stderr, "      Alpha Mask = 0x%.8x\n", Amask);
-            }
-
-            m = SDL_GetNumDisplayModes(i);
-            if (m == 0) {
-                fprintf(stderr, "No available fullscreen video modes\n");
-            } else {
-                fprintf(stderr, "  Fullscreen video modes:\n");
-                for (j = 0; j < m; ++j) {
-                    SDL_GetDisplayMode(i, j, &mode);
-                    SDL_PixelFormatEnumToMasks(mode.format, &bpp, &Rmask,
-                            &Gmask, &Bmask, &Amask);
-                    fprintf(stderr,
-                            "    Mode %d: %dx%d@%dHz, %d bits-per-pixel (%s)\n",
-                            j, mode.w, mode.h, mode.refresh_rate, bpp,
-                            SDL_GetPixelFormatName(mode.format));
-                    if (Rmask || Gmask || Bmask) {
-                        fprintf(stderr, "        Red Mask   = 0x%.8x\n",
-                                Rmask);
-                        fprintf(stderr, "        Green Mask = 0x%.8x\n",
-                                Gmask);
-                        fprintf(stderr, "        Blue Mask  = 0x%.8x\n",
-                                Bmask);
-                        if (Amask)
-                            fprintf(stderr,
-                                    "        Alpha Mask = 0x%.8x\n",
-                                    Amask);
-                    }
-                }
-            }
-        }
-    }
-
-    if (VERBOSE_RENDER) {
-        SDL_RendererInfo info;
-
-        n = SDL_GetNumRenderDrivers();
-        if (n == 0) {
-            fprintf(stderr, "No built-in render drivers\n");
-        } else {
-            fprintf(stderr, "Built-in render drivers:\n");
-            for (i = 0; i < n; ++i) {
-                SDL_GetRenderDriverInfo(i, &info);
-                PrintRenderer(&info);
-            }
-        }
-    }
-
+    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) return nullptr;
     SDL_zero(fullscreen_mode);
     switch (/*state->depth*/0) {
         case 8:
             fullscreen_mode.format = SDL_PIXELFORMAT_INDEX8;
             break;
         case 15:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB555;
+            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB1555;
             break;
         case 16:
             fullscreen_mode.format = SDL_PIXELFORMAT_RGB565;
@@ -490,7 +367,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fullscreen_mode.format = SDL_PIXELFORMAT_RGB24;
             break;
         default:
-            fullscreen_mode.format = SDL_PIXELFORMAT_RGB888;
+            fullscreen_mode.format = SDL_PIXELFORMAT_XRGB8888;
             break;
     }
 
@@ -570,8 +447,11 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         g_editor_child_hwnd = glHwnd;
 
         // The native Vulkan present owner creates its Win32 surface on this child.
-        SDL_SetHint(SDL_HINT_VIDEO_FOREIGN_WINDOW_VULKAN, "1");
-        window = SDL_CreateWindowFrom((void*)glHwnd);
+        const SDL_PropertiesID props = SDL_CreateProperties();
+        SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, glHwnd);
+        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
+        window = SDL_CreateWindowWithProperties(props);
+        SDL_DestroyProperties(props);
 
 
         if (!window)
@@ -590,14 +470,13 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
         // Do not call SDL_SetWindowGrab / SDL_SetRelativeMouseMode here — the child
         // is already well-behaved (DefWindowProc, no capture) and the MFC frame owns
         // mouse focus through its normal message routing.
-        SDL_SetWindowGrab(window, SDL_FALSE);
-        SDL_SetRelativeMouseMode(SDL_FALSE);
+        SDL_SetWindowMouseGrab(window, false);
+        SDL_SetWindowRelativeMouseMode(window, false);
     }
 #else
     {
-        Uint32 windowFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
-        window = SDL_CreateWindow(pwinname ? pwinname : "--",
-                SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, windowFlags);
+        SDL_WindowFlags windowFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
+        window = SDL_CreateWindow(pwinname ? pwinname : "--", width, height, windowFlags);
         if (!window) {
             fprintf(stderr, "Couldn't create window: %s\n", SDL_GetError());
             return nullptr;
@@ -612,7 +491,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     rw->height_ = height;
 
     g_sdl_window = window;
-    SDL_ShowCursor(SDL_ENABLE);
+    SDL_ShowCursor();
 
     return rw;
 }
@@ -692,9 +571,9 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
     RenderWindow* rw = (RenderWindow*)rw_handle;
     assert(rw);
 
-    Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN_DESKTOP : 0;
+    Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN : 0;
     
-    if(0 != SDL_SetWindowFullscreen(rw->window_, flags)) {
+    if(!SDL_SetWindowFullscreen(rw->window_, flags != 0)) {
         MC2_LOG(Editor, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -705,18 +584,18 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
 //==============================================================================
 bool is_mode_supported(int width, int height, int bpp) {
 
-    int displayIndex = 0;
+    const SDL_DisplayID displayIndex = SDL_GetPrimaryDisplay();
 
     SDL_DisplayMode desired;
-	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_RGB888;
+	desired.format = bpp==16 ? SDL_PIXELFORMAT_RGB565 : SDL_PIXELFORMAT_XRGB8888;
 	desired.w = width;
 	desired.h = height;
 	desired.refresh_rate = 0;
-	desired.driverdata = 0;
+	desired.internal = nullptr;
 
     SDL_DisplayMode returned;
     
-    if(nullptr == SDL_GetClosestDisplayMode(displayIndex, &desired, &returned)) {
+    if(!SDL_GetClosestFullscreenDisplayMode(displayIndex, width, height, 0, false, &returned)) {
         MC2_LOG(Editor, Error, "resize_window: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
@@ -733,13 +612,16 @@ int get_window_display_index(RenderWindowHandle window)
 {
     RenderWindow* rw = window;
     assert(rw && rw->window_);
-    return SDL_GetWindowDisplayIndex(rw->window_);
+    return SDL_GetDisplayForWindow(rw->window_);
 }
 
 //==============================================================================
 int get_num_display_modes(int display_index)
 {
-    return SDL_GetNumDisplayModes(display_index);
+    int count = 0;
+    auto** modes = SDL_GetFullscreenDisplayModes(display_index, &count);
+    SDL_free(modes);
+    return count;
 }
 
 //==============================================================================
@@ -747,15 +629,15 @@ bool get_desktop_display_mode(int display_index, int* width, int* height, int* b
 {
     assert(width && height && bpp);
 
-    SDL_DisplayMode dm;
-    if (SDL_GetDesktopDisplayMode(display_index, &dm) != 0) {
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display_index ? static_cast<SDL_DisplayID>(display_index) : SDL_GetPrimaryDisplay());
+    if (!mode) {
         MC2_LOG(Editor, Error, "SDL_GetDesktopDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
         return false;
     }
 
-    *width = dm.w;
-    *height = dm.h;
-    *bpp = SDL_BITSPERPIXEL(dm.format);
+    *width = mode->w;
+    *height = mode->h;
+    *bpp = SDL_BITSPERPIXEL(mode->format);
     return true;
 }
 
@@ -764,12 +646,11 @@ bool get_display_mode_by_index(int display_index, int mode_index, int* width, in
 {
     assert(width && height && bpp);
 
-    SDL_DisplayMode dm;
-    if (SDL_GetDisplayMode(display_index, mode_index, &dm) != 0) {
-        MC2_LOG(Editor, Error, "SDL_GetDisplayMode failed: {}", mc2::fmt::safe(SDL_GetError()));
-        return false;
-    }
-
+    int count = 0;
+    auto** modes = SDL_GetFullscreenDisplayModes(display_index, &count);
+    if (!modes || mode_index < 0 || mode_index >= count) { SDL_free(modes); return false; }
+    const SDL_DisplayMode dm = *modes[mode_index];
+    SDL_free(modes);
     *width = dm.w;
     *height = dm.h;
     *bpp = SDL_BITSPERPIXEL(dm.format);
@@ -797,7 +678,7 @@ void get_drawable_size(RenderWindowHandle rw_handle, int* width, int* height)
 void destroy_window(RenderWindowHandle rw_handle)
 {
     RenderWindow* rw = (RenderWindow*)rw_handle;
-    SDL_ShowCursor(SDL_ENABLE);
+    SDL_ShowCursor();
     SDL_DestroyWindow(rw->window_);
     delete rw;
 
@@ -815,159 +696,6 @@ void destroy_window(RenderWindowHandle rw_handle)
 }
 
 //==============================================================================
-static void PrintRendererFlag(Uint32 flag)
-{
-	switch (flag) {
-	case SDL_RENDERER_PRESENTVSYNC:
-		fprintf(stderr, "PresentVSync");
-		break;
-	case SDL_RENDERER_ACCELERATED:
-		fprintf(stderr, "Accelerated");
-		break;
-	default:
-		fprintf(stderr, "0x%8.8x", flag);
-		break;
-	}
-}
-
-//==============================================================================
-static void PrintPixelFormat(Uint32 format)
-{
-	switch (format) {
-	case SDL_PIXELFORMAT_UNKNOWN:
-		fprintf(stderr, "Unknwon");
-		break;
-	case SDL_PIXELFORMAT_INDEX1LSB:
-		fprintf(stderr, "Index1LSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX1MSB:
-		fprintf(stderr, "Index1MSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX4LSB:
-		fprintf(stderr, "Index4LSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX4MSB:
-		fprintf(stderr, "Index4MSB");
-		break;
-	case SDL_PIXELFORMAT_INDEX8:
-		fprintf(stderr, "Index8");
-		break;
-	case SDL_PIXELFORMAT_RGB332:
-		fprintf(stderr, "RGB332");
-		break;
-	case SDL_PIXELFORMAT_RGB444:
-		fprintf(stderr, "RGB444");
-		break;
-	case SDL_PIXELFORMAT_RGB555:
-		fprintf(stderr, "RGB555");
-		break;
-	case SDL_PIXELFORMAT_BGR555:
-		fprintf(stderr, "BGR555");
-		break;
-	case SDL_PIXELFORMAT_ARGB4444:
-		fprintf(stderr, "ARGB4444");
-		break;
-	case SDL_PIXELFORMAT_ABGR4444:
-		fprintf(stderr, "ABGR4444");
-		break;
-	case SDL_PIXELFORMAT_ARGB1555:
-		fprintf(stderr, "ARGB1555");
-		break;
-	case SDL_PIXELFORMAT_ABGR1555:
-		fprintf(stderr, "ABGR1555");
-		break;
-	case SDL_PIXELFORMAT_RGB565:
-		fprintf(stderr, "RGB565");
-		break;
-	case SDL_PIXELFORMAT_BGR565:
-		fprintf(stderr, "BGR565");
-		break;
-	case SDL_PIXELFORMAT_RGB24:
-		fprintf(stderr, "RGB24");
-		break;
-	case SDL_PIXELFORMAT_BGR24:
-		fprintf(stderr, "BGR24");
-		break;
-	case SDL_PIXELFORMAT_RGB888:
-		fprintf(stderr, "RGB888");
-		break;
-	case SDL_PIXELFORMAT_BGR888:
-		fprintf(stderr, "BGR888");
-		break;
-	case SDL_PIXELFORMAT_ARGB8888:
-		fprintf(stderr, "ARGB8888");
-		break;
-	case SDL_PIXELFORMAT_RGBA8888:
-		fprintf(stderr, "RGBA8888");
-		break;
-	case SDL_PIXELFORMAT_ABGR8888:
-		fprintf(stderr, "ABGR8888");
-		break;
-	case SDL_PIXELFORMAT_BGRA8888:
-		fprintf(stderr, "BGRA8888");
-		break;
-	case SDL_PIXELFORMAT_ARGB2101010:
-		fprintf(stderr, "ARGB2101010");
-		break;
-	case SDL_PIXELFORMAT_YV12:
-		fprintf(stderr, "YV12");
-		break;
-	case SDL_PIXELFORMAT_IYUV:
-		fprintf(stderr, "IYUV");
-		break;
-	case SDL_PIXELFORMAT_YUY2:
-		fprintf(stderr, "YUY2");
-		break;
-	case SDL_PIXELFORMAT_UYVY:
-		fprintf(stderr, "UYVY");
-		break;
-	case SDL_PIXELFORMAT_YVYU:
-		fprintf(stderr, "YVYU");
-		break;
-	default:
-		fprintf(stderr, "0x%8.8x", format);
-		break;
-	}
-}
-
-//==============================================================================
-static void PrintRenderer(SDL_RendererInfo * info)
-{
-    size_t i, count;
-
-    fprintf(stderr, "  Renderer %s:\n", info->name);
-
-    fprintf(stderr, "    Flags: 0x%8.8X", info->flags);
-    fprintf(stderr, " (");
-    count = 0;
-    for (i = 0; i < sizeof(info->flags) * 8; ++i) {
-        Uint32 flag = (1 << i);
-        if (info->flags & flag) {
-            if (count > 0) {
-                fprintf(stderr, " | ");
-            }
-            PrintRendererFlag(flag);
-            ++count;
-        }
-    }
-    fprintf(stderr, ")\n");
-
-    fprintf(stderr, "    Texture formats (%d): ", info->num_texture_formats);
-    for (i = 0; i < info->num_texture_formats; ++i) {
-        if (i > 0) {
-			fprintf(stderr, ", ");
-		}
-		PrintPixelFormat(info->texture_formats[i]);
-	}
-	fprintf(stderr, "\n");
-
-	if (info->max_texture_width || info->max_texture_height) {
-		fprintf(stderr, "    Max Texture Size: %dx%d\n",
-				info->max_texture_width, info->max_texture_height);
-	}
-}
-
-
 }; // namespace graphics
 
 // The mission editor owns a visible child window and always presents (gos_render.cpp's background-present skip is the game's).

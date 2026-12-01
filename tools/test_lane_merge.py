@@ -1526,9 +1526,35 @@ elif p.read_text() != 'fresh':
     rc = lm.main(['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)])
     assert rc == (6 if drift else 0)
     assert bool(verified) != drift
-    assert shipped == ['lane_a']
+    assert shipped == ([] if drift else ['lane_a'])
     if drift:
         assert (repo / inventory).read_text() == 'old'
+
+
+@pytest.mark.parametrize('stop', ['ratchet', 'semantic', 'quick', 'lint', 'verify'])
+def test_stopped_batch_leaves_lanes_unshipped(env, monkeypatch, stop):
+    repo, tools = env
+    _branch(repo, 'lane_a', 'a_lane.txt', 'changed', 'lane a')
+    lm = _load_module()
+    shipped = []
+    monkeypatch.setattr(lm, 'mark_shipped', lambda root, refs: shipped.extend(refs))
+    failure = [('planted', 1, 'stop')]
+    if stop == 'ratchet':
+        monkeypatch.setattr(lm, 'run_ratchets', lambda *a, **kw: failure)
+    elif stop == 'semantic':
+        monkeypatch.setattr(lm, 'semantic_precheck', lambda *a: failure)
+    elif stop == 'quick':
+        monkeypatch.setattr(lm, 'quick_rows', lambda *a, **kw: failure)
+    elif stop == 'lint':
+        monkeypatch.setattr(lm, 'batch_lint_ok', lambda *a: False)
+    else:
+        monkeypatch.setattr(lm, 'verify_merged', lambda *a, **kw: ('FAIL', failure))
+    args = ['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)]
+    if stop == 'lint':
+        monkeypatch.setattr(lm, 'stage', lambda *a: None)
+        args.extend(['--stage', 'test-window'])
+    assert lm.main(args) != 0
+    assert shipped == []
 
 
 def test_mark_shipped_matches_task_and_codex_branch_not_worktree(env, monkeypatch, tmp_path):
@@ -1562,17 +1588,30 @@ def test_lane_card_generation():
     assert '- Never push.' in output and '- Prove offline first.' in output
     assert 'Host detail' not in output and 'Keep local' not in output
     assert card.generate(source.replace('Never push', 'Never upload')) != output
+    rules = ['- Game-run defaults: about 15 s. Determinism 20 s; --acceptance orchestrator-only.',
+             '- Priority: games BelowNormal. Never raise priority.',
+             '- **Tooling test:** keep tools that catch bugs. Delete waste.',
+             '- Drives: use G:. Nothing over about 1 MB into git.']
+    output = card.generate('\n'.join(rules))
+    assert all(rule in output for rule in rules)
+
+
+def test_lane_card_matches_canonical_rules():
+    import gen_lane_card as card
+    if not card.SOURCE.is_file():
+        pytest.skip('canonical lane rules are absent on this host')
+    assert card.OUTPUT.read_text(encoding='utf-8') == card.generate(card.SOURCE.read_text(encoding='utf-8'))
 
 
 def test_committed_lane_card_and_agent_allowlists():
     import gen_lane_card as card
     root = card.OUTPUT.parents[1]
     output = card.OUTPUT.read_text(encoding='utf-8')
-    assert 5000 < len(output.encode('utf-8')) < 7500
+    assert 5000 < len(output.encode('utf-8')) < 8500
     allowed = {'Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'SubagentHandback',
                'mcp__mc2-repo-intel__*', 'mcp__mc2-render-state__*'}
     for name in ('mc2-lane', 'mc2-merge', 'mc2-review'):
         text = (root / '.claude/agents' / (name + '.md')).read_text(encoding='utf-8')
         frontmatter = text.split('---')[1]
         tools = next(line[7:] for line in frontmatter.splitlines() if line.startswith('tools: '))
-        assert set(tools.split(', ')) == allowed
+        assert set(tools.split(', ')) == (allowed - {'Edit', 'Write'} if name == 'mc2-review' else allowed)

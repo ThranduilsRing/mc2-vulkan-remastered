@@ -22,10 +22,11 @@
 
 #include "weapon_csv.h"
 
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #include "tool_vk_shell.h"
 #include "imgui.h"
-#include "backends/imgui_impl_sdl2.h"
+#include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_vulkan.h"
 
 #ifdef _WIN32
@@ -572,15 +573,14 @@ int main(int argc, char** argv) {
 
     if (doselftest) return selftest(app, cbp);
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0) {
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         if (headless) return coreOnly(app, cbp, efp);
         return 3;
     }
-    Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    SDL_WindowFlags winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (headless || toolvk::captureRequested()) winFlags |= SDL_WINDOW_HIDDEN;
-    SDL_Window* window = SDL_CreateWindow("mc2weapon - weapon editor",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 800, winFlags);
+    SDL_Window* window = SDL_CreateWindow("mc2weapon - weapon editor", 1280, 800, winFlags);
     if (!window) { std::fprintf(stderr, "SDL_CreateWindow: %s\n", SDL_GetError()); SDL_Quit();
                    if (headless) return coreOnly(app, cbp, efp); return 3; }
 
@@ -598,14 +598,14 @@ int main(int argc, char** argv) {
     while (running) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            ImGui_ImplSDL2_ProcessEvent(&e);
-            if (e.type == SDL_QUIT) running = false;
-            if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_CLOSE &&
+            ImGui_ImplSDL3_ProcessEvent(&e);
+            if (e.type == SDL_EVENT_QUIT) running = false;
+            if (e.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                 e.window.windowID == SDL_GetWindowID(window)) running = false;
         }
         if (!toolvk::begin(vk)) { SDL_Delay(10); continue; }
         ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplSDL2_NewFrame();
+        ImGui_ImplSDL3_NewFrame();
         ImGui::NewFrame();
 
         drawList(app);
@@ -620,7 +620,7 @@ int main(int argc, char** argv) {
     if (headless) std::printf("rendered %d frames, exiting cleanly\n", frame);
 
     toolvk::shutdown(vk);
-    ImGui_ImplSDL2_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
     SDL_DestroyWindow(window);
     SDL_Quit();

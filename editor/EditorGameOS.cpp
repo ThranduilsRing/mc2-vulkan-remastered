@@ -54,7 +54,9 @@
 #include "editorinterface.h"
 #include "BuildingBrush.h"
 
-#include <SDL2/SDL.h>
+#include <SDL3/SDL.h>
+#define SDL_MAIN_HANDLED
+#include <SDL3/SDL_main.h>
 #include "Gates/gate.h"
 #include "Gates/render_options_publish.h"
 
@@ -71,7 +73,7 @@ extern uint32_t g_mc2RenderFrame;    // render-frame clock (mclib/tgl.cpp), once
 #include "gos_screenshot.h"        // -capture on the Vulkan backend
 #include "render_backend_select.h"
 #include "imgui.h"
-#include "imgui_impl_sdl2.h"
+#include "imgui_impl_sdl3.h"
 #endif
 
 namespace graphics {
@@ -148,7 +150,7 @@ static bool EditorGameOS_EnsureSDLVideo()
     if ((wasInit & SDL_INIT_VIDEO) == 0)
     {
         EditorGameOSTrace("InitGameOS: before SDL_InitSubSystem VIDEO");
-        if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0)
+        if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
         {
             EditorGameOSTrace("InitGameOS: SDL_InitSubSystem VIDEO failed: %s", SDL_GetError());
             return false;
@@ -163,7 +165,7 @@ static bool EditorGameOS_EnsureSDLVideo()
     if ((SDL_WasInit(0) & SDL_INIT_EVENTS) == 0)
     {
         EditorGameOSTrace("InitGameOS: before SDL_InitSubSystem EVENTS");
-        if (SDL_InitSubSystem(SDL_INIT_EVENTS) != 0)
+        if (!SDL_InitSubSystem(SDL_INIT_EVENTS))
         {
             EditorGameOSTrace("InitGameOS: SDL_InitSubSystem EVENTS failed: %s", SDL_GetError());
             return false;
@@ -406,11 +408,11 @@ LRESULT CALLBACK GameOSWinProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
     {
         SDL_Event ev;
         ev.type = (uMsg == WM_KEYDOWN || uMsg == WM_SYSKEYDOWN)
-                      ? SDL_KEYDOWN : SDL_KEYUP;
-        ev.key.keysym.scancode = static_cast<SDL_Scancode>(MapVirtualKey(
+                      ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        ev.key.scancode = static_cast<SDL_Scancode>(MapVirtualKey(
             static_cast<UINT>(wParam), MAPVK_VK_TO_VSC));
-        ev.key.keysym.sym      = SDL_GetKeyFromScancode(ev.key.keysym.scancode);
-        ev.key.keysym.mod      = KMOD_NONE;
+        ev.key.key      = SDL_GetKeyFromScancode(ev.key.scancode, SDL_KMOD_NONE, false);
+        ev.key.mod      = SDL_KMOD_NONE;
         SDL_PushEvent(&ev);
         break;
     }
@@ -593,25 +595,25 @@ DWORD __stdcall RunGameOSLogic()
     {
 #ifdef MC2_IMGUI
         if (g_imguiInitialized)
-            ImGui_ImplSDL2_ProcessEvent(&event);
+            ImGui_ImplSDL3_ProcessEvent(&event);
 #endif
         switch (event.type)
         {
-        case SDL_KEYDOWN:
-        case SDL_KEYUP:
+        case SDL_EVENT_KEY_DOWN:
+        case SDL_EVENT_KEY_UP:
             input::handleKeyEvent(&event);
             break;
 
-        case SDL_MOUSEMOTION:
+        case SDL_EVENT_MOUSE_MOTION:
             input::handleMouseMotion(&event);
             break;
 
-        case SDL_MOUSEWHEEL:
+        case SDL_EVENT_MOUSE_WHEEL:
             input::handleMouseWheel(&event);
             break;
 
-        case SDL_MOUSEBUTTONDOWN:
-        case SDL_MOUSEBUTTONUP:
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        case SDL_EVENT_MOUSE_BUTTON_UP:
             input::handleMouseButton(&event);
             break;
         }

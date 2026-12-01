@@ -5,10 +5,11 @@
 #include "build_identity.h"
 #include <cstdio>
 #include <cstring>
-#include <SDL.h>
+#include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #include "tool_vk_gpu.h"
 #include "imgui.h"
-#include "backends/imgui_impl_sdl2.h"
+#include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_vulkan.h"
 #include "AssetViewerApp.h"
 #include "ArchiveIo.h"
@@ -97,20 +98,15 @@ int main(int argc, char* argv[])
             viewArg = (i + 2 < argc && strncmp(argv[i + 2], "--", 2) != 0) ? argv[i + 2] : nullptr;
         }
 
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER) != 0)
+    if (!SDL_Init(SDL_INIT_VIDEO))
     {
         printf("SDL_Init error: %s\n", SDL_GetError());
         return 1;
     }
 
-    Uint32 winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI;
+    SDL_WindowFlags winFlags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (toolvk::captureRequested()) winFlags |= SDL_WINDOW_HIDDEN;
-    SDL_Window* window = SDL_CreateWindow(
-        "MC2 Asset Viewer",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-        1280, 720,
-        winFlags
-    );
+    SDL_Window* window = SDL_CreateWindow("MC2 Asset Viewer", 1280, 720, winFlags);
     if (!window)
     {
         printf("SDL_CreateWindow error: %s\n", SDL_GetError());
@@ -146,19 +142,18 @@ int main(int argc, char* argv[])
             SDL_Event event;
             while (SDL_PollEvent(&event))
             {
-                ImGui_ImplSDL2_ProcessEvent(&event);
-                if (event.type == SDL_QUIT)
+                ImGui_ImplSDL3_ProcessEvent(&event);
+                if (event.type == SDL_EVENT_QUIT)
                     running = false;
-                if (event.type == SDL_WINDOWEVENT &&
-                    event.window.event == SDL_WINDOWEVENT_CLOSE &&
+                if (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
                     event.window.windowID == SDL_GetWindowID(window))
                     running = false;
-                if (event.type == SDL_DROPFILE){ app.onFileDropped(event.drop.file); SDL_free(event.drop.file); }
+                if (event.type == SDL_EVENT_DROP_FILE){ app.onFileDropped(event.drop.data);  }
             }
 
             if (!toolvk::begin(vk)) { SDL_Delay(10); continue; }
             ImGui_ImplVulkan_NewFrame();
-            ImGui_ImplSDL2_NewFrame();
+            ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
 
             app.drawUi();
@@ -170,7 +165,7 @@ int main(int argc, char* argv[])
 
     toolvk::gpuShutdown();
     toolvk::shutdown(vk);
-    ImGui_ImplSDL2_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext();
 
     SDL_DestroyWindow(window);

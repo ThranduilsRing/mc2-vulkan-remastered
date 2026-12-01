@@ -15,7 +15,7 @@ def test_current_native_hosts():
 
 @pytest.mark.parametrize('path, before, after, expected', [
     ('GameOS/gameos/gos_render.cpp', 'SDL_WINDOW_VULKAN', 'SDL_WINDOW_OPENGL', 'retired GL'),
-    ('editor/EditorGosRender.cpp', 'SDL_HINT_VIDEO_FOREIGN_WINDOW_VULKAN', 'old_hint', 'foreign child'),
+    ('editor/EditorGosRender.cpp', 'SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN', 'old_property', 'foreign child'),
     ('GameOS/gameos/gos_render.cpp', 'SDL_GetWindowSizeInPixels', 'oldSize', 'pixel extent'),
     ('GameOS/gameos/gos_host_vk.cpp', 'get_drawable_size(win, &pdw, &pdh)', 'oldSize(win, &pdw, &pdh)', 'captured native pixel extent'),
     ('editor/EditorGameOS.cpp', 'initVulkanBackend(g_editorRenderWindow, w, h);', '', 'device startup'),

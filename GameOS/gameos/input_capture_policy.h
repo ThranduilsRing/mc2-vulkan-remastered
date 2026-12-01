@@ -30,6 +30,13 @@ inline bool wheelReachesGame(const PolicyState& s) {
     return !s.imguiHoversMouse && !s.imguiWantsMouse;
 }
 
+inline bool consumePanelEscape(bool& active, bool down, bool& held) {
+    if (active && down) { active = false; held = true; }
+    const bool consumed = held;
+    if (!down) held = false;
+    return consumed;
+}
+
 // Press/release edge kernel. Values match input::KeyState in gos_input.h
 // (KS_FREE/KS_PRESSED/KS_HELD/KS_RELEASED); gos_input.cpp static_asserts it.
 enum class Edge : int {
