@@ -10,9 +10,8 @@ import argparse, os, re, subprocess, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from smoke_lib import nofocus  # noqa: E402
-
-
+from smoke_lib import nofocus, fingerprint  # noqa: E402
+import exe_fingerprint
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", required=True)
@@ -25,6 +24,7 @@ def main() -> int:
     ap.add_argument("--env", action="append", default=[], help="KEY=VALUE for the editor process")
     args = ap.parse_args()
     exe = Path(args.exe)
+    if not verified_editor(exe): return 2
     deploy = exe.parent
     mission = args.mission
     if mission.lower().startswith("stock:"):
@@ -59,6 +59,19 @@ def main() -> int:
     (out.with_suffix(".log")).write_text(combined, encoding="utf-8", errors="replace")
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
+
+
+def verified_editor(exe):
+    root = Path(__file__).resolve().parents[1]
+    identity = exe_fingerprint.extract(exe)
+    lines, bad = fingerprint.check_fingerprint(identity if identity.get("present") else None, None,
+        repo_root=root, reference=fingerprint.resolve_reference(root), exe_path=exe)
+    for line in lines:
+        print(line, flush=True)
+    if bad or identity.get("dirty"):
+        print("Rebuild EditRel and deploy --target editor to this install before capturing.", file=sys.stderr)
+        return False
+    return True
 
 
 if __name__ == "__main__":
