@@ -222,7 +222,13 @@ using namespace gui_runtime_detail;
 // Editor-mode flag (see header). Default false == GAME: no editor dockspace, so
 // ImGui windows float. The editor sets it true before Init().
 static bool s_editorMode = false;
-void GuiRuntime::SetEditorMode(bool on) { s_editorMode = on; }
+void GuiRuntime::SetEditorMode(bool on) {
+    s_editorMode = on;
+    if (ImGui::GetCurrentContext()) {
+        if (on) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+        else ImGui::GetIO().ConfigFlags &= ~ImGuiConfigFlags_DockingEnable;
+    }
+}
 bool GuiRuntime::IsEditorMode() { return s_editorMode; }
 
 void GuiRuntime::NotifyResize(int framebufferW, int framebufferH,
@@ -433,7 +439,7 @@ static void BuildEditorDockspace() {
             "Telemetry", "Gameplay Debugger", "Playtest Results", "Undo History", "Command Palette",
             "Beauty Sidecar Preview", "Debug Overlays", "Task Monitor", "Foliage Detail",
             "Renderer Features", "GPU Passes", "Frame Inspector", "Mission Save Readiness", "Editor Style", "Editor Status",
-            "Graphics Options  [Ctrl+Shift+G]"})
+            "Graphics Options  [Ctrl+Shift+G]", "Beauty", "Debug"})
         ImGui::DockBuilderDockWindow(name, right);
     ImGui::DockBuilderFinish(s_editorDockId);
 }

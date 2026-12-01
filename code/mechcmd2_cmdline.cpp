@@ -5,6 +5,7 @@
 #include "net/runtime.h"
 #include "mc2fmt.h"
 #include "Gates/gate_cold.h"
+#include "game_editor.h"
 
 
 static long textToLong (char *num)
@@ -89,6 +90,7 @@ void ParseCommandLine(mc2::czstring command_line)
 	i=0;
 	while (i<n_args)
 	{
+		if (S_stricmp(argv[i], "--editor") == 0) { game_editor::enter(); ++i; continue; }
 		if (mc2::options::buildingArtArgument(argv[i])) { ++i; continue; }
 		if (S_stricmp(argv[i],"-mission") == 0)
 		{
@@ -276,7 +278,7 @@ void __stdcall GetGameOSEnvironment(mc2::czstring CommandLine )
 	ParseCommandLine(CommandLine);
 
 	if (SmokeMode::state().enabled) {
-		if (!justStartMission && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() != "mainmenu") {
+		if ((!justStartMission || GuiRuntime::IsEditorMode()) && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() != "mainmenu") {
 			justStartMission = true;
 			strncpy(missionName, SmokeMode::state().mission.c_str(), sizeof(missionName) - 1);
 			missionName[sizeof(missionName) - 1] = '\0';

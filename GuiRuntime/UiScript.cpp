@@ -104,6 +104,14 @@ void frame() {
     io.AddFocusEvent(true);
     const auto& step = steps[index];
     ++age;
+    // Inactive dock tabs do not submit their controls to the item hook.
+    if (!phase && (step.op == "click" || step.op == "drag") && step.window != "*") {
+        if (auto* target = ImGui::FindWindowByName(step.window.c_str()))
+            if (target->DockNode && target->DockNode->TabBar && !target->DockTabIsVisible) {
+                target->DockNode->TabBar->NextSelectedTabId = target->TabId;
+                ImGui::FocusWindow(target);
+            }
+    }
     if (!phase && !found && !step.window.empty() && step.window != "*")
         if (auto* window = ImGui::FindWindowByName(step.window.c_str())) ImGui::FocusWindow(window);
     if (step.op == "wait") { if (age > step.frames) finish("found"); }

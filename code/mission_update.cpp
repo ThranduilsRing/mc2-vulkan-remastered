@@ -43,7 +43,7 @@
 static inline bool mc2SimTickFrozen(MissionInterfaceManager* mim)
 {
 	if (mc2::net::active()) return false;
-	return (mim && mim->isPaused()) || (mc2FreezeMoversActive() != 0);
+	return (mission && mission->editorMode) || (mim && mim->isPaused()) || (mc2FreezeMoversActive() != 0);
 }
 
 //: True for the second and later sim ticks of one render frame (set by Mission::update).
@@ -287,7 +287,7 @@ void Mission::updateFrontEnd() {
 	GameMap->clearCellDebugs(0);
 	{ ZoneScopedN("Mission.clearArrays"); MisScope _ms(MS_CLEARARRAYS); mc2::VkSceneRenderer::beginFrame(); }
 
-	if (missionInterface)
+	if (missionInterface && !editorMode)
 		{ ZoneScopedN("GameLogic.Mission.Interface"); MisScope _ms(MS_INTERFACE); missionInterface->update(); }
 
 	{ ZoneScopedN("GameLogic.Mission.Camera"); MisScope _ms(MS_CAMERA); eye->update(); }

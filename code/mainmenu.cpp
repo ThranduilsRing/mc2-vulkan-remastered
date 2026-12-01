@@ -38,6 +38,7 @@ struct DDSURFACEDESC2 {
 #include "mc2fmt.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include "../GuiRuntime/GuiRuntime.h"
+#include "game_editor.h"
 #include "imgui.h"
 #include "net/runtime.h"
 #include "diagnostic_trace.h"
@@ -430,6 +431,9 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 {
 	switch ( who )
 	{
+		case 100:
+            game_editor::enter();
+            return 1;
 		case MM_MSG_NEW_CAMPAIGN:
 			if ( MPlayer )
 			{
