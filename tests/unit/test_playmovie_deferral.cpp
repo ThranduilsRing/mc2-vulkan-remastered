@@ -70,9 +70,6 @@ TeamPtr Team::home = nullptr;
 long MultiPlayer::colors[MAX_COLORS] = {};
 long ControlGui::hiResOffsetX = 0;
 long ControlGui::hiResOffsetY = 0;
-namespace mc2::textures { void commitTickTextures() {} }
-const char* __stdcall gos_GetResourceString(HSTRRES, DWORD) { return ""; }
-std::optional<std::size_t> gos_ResourceStringLength(HSTRRES, DWORD) { return 0; }
 gosEnum_KeyStatus gos_GetKeyStatus(gosEnum_KeyIndex) { return KEY_FREE; }
 std::string objectiveObservationQuote(std::string_view) { return {}; }
 CObjectives::Observation* objectiveObservation() { return nullptr; }
