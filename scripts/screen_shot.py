@@ -107,7 +107,13 @@ def run(exe: Path, screen: str, out_dir: Path, *, timeout: float = 240.0, campai
             time.sleep(0.5)
         if proc.poll() is None:
             proc.kill()
-    verdict, rest = parse_verdict(log.read_text(encoding="utf-8", errors="replace"))
+    log_text = log.read_text(encoding="utf-8", errors="replace")
+    verdict, rest = parse_verdict(log_text)
+    # A UI script may photograph the screen and click Exit itself.
+    if (verdict is None and env.get("MC2_UI_SCRIPT") and proc.returncode == 0
+            and "[UI_SCRIPT] complete" in log_text
+            and "[EXIT] gos_TerminateApplication called" in log_text):
+        verdict, rest = "PASS", "script completed and game exited cleanly"
     print(f"[screen_shot] screen={screen} verdict={verdict} {rest}")
     if verdict is None:
         print(f"[screen_shot] FAIL: no [SCREEN_SHOT v1] line (engine without MC2_SHOT_SCREEN, crash or timeout); log {log}")
