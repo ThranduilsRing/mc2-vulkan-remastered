@@ -662,7 +662,7 @@ def selftest():
 # P1: the native service seam may only shrink outside its backend and legacy SDK shim.
 WIN32_BASE = "92416da5a8e1556a7f3608ebf8b590f08eb9703e"
 WIN32_DIRS = ["GameOS", "mclib", "code", "RenderCore", "RenderWorld", "GameAdapters", "GuiRuntime", "Platform"]
-WIN32_API = re.compile(r"\b(?:HWND|QueryPerformanceCounter|QueryPerformanceFrequency|timeBeginPeriod|timeEndPeriod|SetThreadPriority|SetThreadAffinityMask|SetThreadDescription|SetThreadStackGuarantee|CreateProcess[AW]|ShellExecute[AW]|MiniDumpWriteDump|GetProcessMemoryInfo|GetProcessTimes|TerminateProcess)\b")
+WIN32_API = re.compile(r"\b(?:HWND|QueryPerformanceCounter|QueryPerformanceFrequency|timeBeginPeriod|timeEndPeriod|SetThreadPriority|SetThreadAffinityMask|SetThreadDescription|SetThreadStackGuarantee|CreateProcess[AW]|ShellExecute[AW]|MiniDumpWriteDump|GetProcessMemoryInfo|GetProcessTimes|GetCurrentThread(?:Id)?|GetCurrentProcess(?:Id)?|CreateThread|WaitForSingleObject|CloseHandle|OpenProcess|SetProcessAffinityMask|Interlocked(?:Increment|Exchange|CompareExchange)|TerminateProcess)\b")
 WIN32_INCLUDE = re.compile(r'#\s*include\s*[<"]windows\.h[>"]', re.I)
 
 def win32_counts(blobs):
