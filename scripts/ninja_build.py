@@ -271,6 +271,9 @@ def ninja_outputs(root, tree):
 
 
 def main():
+    if "-n" not in sys.argv:
+        from provision_deps import provision
+        provision()
     root =os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
     argv = sys.argv[1:]
     tree = os.environ.get("MC2_NINJA_TREE") or DEFAULT_TREE

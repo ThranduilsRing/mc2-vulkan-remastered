@@ -20,7 +20,7 @@
 # Tests of pure CPU logic outlive every renderer rewrite.
 
 cmake_minimum_required(VERSION 3.16)
-if(CMAKE_HOST_WIN32 OR DEFINED ENV{VCPKG_ROOT})
+if(CMAKE_HOST_WIN32 OR DEFINED ENV{MC2_DEPS})
     include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/Mc2Vcpkg.cmake")
 endif()
 project(mc2_tests CXX)

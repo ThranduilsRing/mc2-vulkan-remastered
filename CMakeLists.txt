@@ -1,6 +1,6 @@
 cmake_minimum_required (VERSION 3.10)
 cmake_policy(SET CMP0079 NEW)
-if(CMAKE_HOST_WIN32 OR DEFINED ENV{VCPKG_ROOT})
+if(CMAKE_HOST_WIN32 OR DEFINED ENV{MC2_DEPS})
     include(cmake/Mc2Vcpkg.cmake)
 endif()
 project(mc2 VERSION 0.5.2)
