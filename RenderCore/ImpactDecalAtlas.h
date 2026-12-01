@@ -84,7 +84,8 @@ inline Texel paint(Tile tile, float u, float v) {
             const float q = std::sqrt(x * x + y * y) / radius;
             const float bowl = 1.f - sstep(.94f, 1.f, q);
             const float rim = sstep(.94f, 1.f, q) * (1.f - sstep(1.05f, 1.4f, q));
-            t.height = q < 1.f ? -.7f * (1.f - q * q) : .18f * (1.f - sstep(1.f, 1.4f, q));
+            t.height = -.7f * (1.f - sstep(0.f, 1.f, q)) + .18f *
+                sstep(.65f, 1.f, q) * (1.f - sstep(1.f, 1.4f, q));
             t.albedo = lerp(1.f - .12f * t.charAmt, .24f + .10f * clamp01(q), bowl);
             t.albedo = lerp(t.albedo, .55f, rim);
             out.height += t.height * scale * t.coverage;
@@ -246,7 +247,7 @@ inline Layers generate() {
                 }
             }
             // Tangent normal from the height field; the gain is 'how deep' a unit height reads across one tile.
-            const float gain = tile >= Tile::CraterAC ? 48.0f : 6.0f;
+            const float gain = tile >= Tile::CraterAC ? static_cast<float>(kSize) * .125f : 6.0f;
             for (uint32_t y = 0; y < kSize; ++y) {
                 for (uint32_t x = 0; x < kSize; ++x) {
                     auto H = [&](int xx, int yy) {
