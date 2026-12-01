@@ -310,6 +310,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/mc2log.cpp  # LOGGING-FACADE-P0: leaf TU (no engine deps)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/render_backend_select.cpp  # the MC2_RENDER_BACKEND reporter (backendRequestFromText)
     test_texture_decode.cpp  # backend-neutral texture decode + upload policy (no GL)
+    ${MC2_WORKTREE_ROOT}/mclib/burnin_jpeg_decode.cpp
     test_ui_chrome_sheets.cpp  # UI-CHROME-SPLIT-1: manifest, sheet re-pack, stored PNG, nine-slice geometry, checked-in manifest
     ${MC2_WORKTREE_ROOT}/mclib/ui_chrome_sheets.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/texture_decode.cpp

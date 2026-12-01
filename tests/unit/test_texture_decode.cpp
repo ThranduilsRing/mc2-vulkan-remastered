@@ -21,6 +21,9 @@
 #include <cstdio>
 #include <vector>
 
+extern "C" unsigned char* BurninJpeg_DecodeRGB(const unsigned char*, int, int*, int*);
+extern "C" void BurninJpeg_FreePixels(unsigned char*);
+
 namespace {
 
 mc2tex::DecodedTexture rgba(std::vector<uint8_t> px, int w, int h) {
@@ -791,6 +794,14 @@ TEST_CASE("texture decode: PNG memory and file preserve every RGBA byte") {
     CHECK(memory->width == 32);
     CHECK(memory->height == 32);
     CHECK(memory->pixels == expected);
+    // The VFS reconstructs packed JPGs as lossless PNG, keeping their RGB bytes.
+    int w = 0, h = 0;
+    auto* burnin = BurninJpeg_DecodeRGB(png, sizeof(png), &w, &h);
+    REQUIRE(burnin);
+    CHECK(w == 32);
+    CHECK(h == 32);
+    for (int i = 0; i < w * h * 3; ++i) CHECK(burnin[i] == 17 * (i % 3 + 1));
+    BurninJpeg_FreePixels(burnin);
     const auto path = std::filesystem::temp_directory_path() / "mc2-texture-decode.png";
     struct Cleanup { std::filesystem::path p; ~Cleanup() { std::filesystem::remove(p); } } cleanup{path};
     { std::ofstream out(path, std::ios::binary); out.write(reinterpret_cast<const char*>(png), sizeof(png)); }

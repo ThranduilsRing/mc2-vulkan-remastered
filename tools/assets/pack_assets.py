@@ -540,8 +540,6 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
                 meta.append((name, pakrel, rel, key + '.ktx2', 'colocated-source', sc))
             elif ext == '.ktx2':
                 stem = low.rsplit('.', 1)[0]
-                if any(stem + e in keys for e in LOSSLESS_IMG):
-                    continue   # handled with its source image above
                 data = (root / rel).read_bytes()
                 try:
                     fmt, sc_, w, h, _ = read_ktx2_levels(data)
@@ -549,9 +547,13 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
                     manifest['lossy_only'].append({'path': rel, 'format': 'unreadable', 'reason': str(e)})
                     continue
                 if fmt in (37, 43):
+                    # Direct sidecar readers need this key and its authored mip chain,
+                    # independently of the legacy source-name conversion above.
                     work.append({'src': str(root / rel), 'ext': '.ktx2', 'dst': str(stage / rel), 'legacy_alias': False, 'srgb': fmt == 43})
                     meta.append((name, pakrel, rel, key, 'self-lossless', None))
                     continue
+                if any(stem + e in keys for e in LOSSLESS_IMG):
+                    continue   # lossy sidecars are replaced by their source image
                 twin = stock_twin(stock_z, stock_idx, low) if fmt in DXGI else None
                 if twin:   # the stock FST holds the lossless TGA of this lossy sidecar: the sidecar goes, the TGA key serves it
                     ok, p = sidecar_agrees(twin[0], data, 30.0)
@@ -592,6 +594,8 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
                                                'reason': f'psnr {r["sidecar_psnr"]} vs {rel}: separate art with no lossless source'})
         manifest['converted'][rel] = rec
         done[rel] = job['dst']
+    for rel in done:
+        manifest['dropped'].pop(rel, None)
     for (name, pakrel), files in sorted(units.items()):
         members = []
         for rel, key in sorted(files, key=lambda t: t[1].lower()):
