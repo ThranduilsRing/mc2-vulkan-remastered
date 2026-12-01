@@ -81,7 +81,7 @@ inline Texel paint(Tile tile, float u, float v) {
             const Texel t = paint(Tile::BlastGround, (u - spread * std::cos(a)) / scale,
                 (v - spread * std::sin(a)) / scale);
             out.height += t.height * scale * t.coverage;
-            out.albedo *= 1.f - .28f * (1.f - t.albedo) * t.coverage;
+            out.albedo *= 1.f - (1.f - t.albedo) * t.coverage;
             out.charAmt = std::max(out.charAmt, .25f * t.charAmt);
             out.coverage = std::max(out.coverage, t.coverage);
         }

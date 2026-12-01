@@ -105,7 +105,7 @@ void main() {
     float amb = F.lightDir.w;
     float lit0 = amb + (1.0 - amb) * max(dot(N, L), 0.0);
     float lit1 = amb + (1.0 - amb) * max(dot(Np, L), 0.0);
-    float relight = clamp(lit1 / max(lit0, 0.05), 0.35, 1.9);
+    float relight = clamp(lit1 / max(lit0, 0.05), 0.35, kind > 0. ? 1.1 : 1.9);
 
     vec3 charTint = mix(vec3(1.0), vec3(0.92, 0.84, 0.76), S.b);
     vec3 response = (S.r * 2.0) * charTint * relight;

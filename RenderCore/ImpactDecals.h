@@ -439,6 +439,7 @@ public:
         g.v[4][3] = static_cast<float>(r.tileHit);
         g.v[5][3] = static_cast<float>(r.tileGround);
         if (crater > 0.f) {
+            g.v[2][3] = 1.2f;
             g.v[5][3] = static_cast<float>(Tile::CraterAC) + crater - 1.f;
         }
         g.v[6][3] = static_cast<float>(r.affect);
