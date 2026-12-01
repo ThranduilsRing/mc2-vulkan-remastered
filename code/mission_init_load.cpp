@@ -945,7 +945,7 @@ void Mission::initInterface(MissionInitFrame& f) {
 	missionInterface = new MissionInterfaceManager;
 	gosASSERT(missionInterface != nullptr);
 	
-	{ MC2_LOAD_SCOPE("interface.initTacMap"); missionInterface->initTacMap( &pakFile, 2 ); }
+	{ ZoneScopedN("interface.initTacMap"); MC2_LOAD_SCOPE("interface.initTacMap"); missionInterface->initTacMap( &pakFile, 2 ); }
 	
 	FullPathFileName missionScreenName;
 	missionScreenName.init(artPath,"missionScrn",".fit");
@@ -955,8 +955,8 @@ void Mission::initInterface(MissionInitFrame& f) {
 	if (result != NO_ERR)
 		STOP(("Unable to open mission screen layout %s", static_cast<const char*>(missionScreenName)));
 	
-	{ MC2_LOAD_SCOPE("interface.init"); missionInterface->init(&missionLoader); }
-	{ MC2_LOAD_SCOPE("interface.initMechs"); missionInterface->initMechs(); }
+	{ ZoneScopedN("interface.init"); MC2_LOAD_SCOPE("interface.init"); missionInterface->init(&missionLoader); }
+	{ ZoneScopedN("interface.initMechs"); MC2_LOAD_SCOPE("interface.initMechs"); missionInterface->initMechs(); }
 	missionLoader.close();
 
 	// MISSION-START-HOVER-TARGET-LIFETIME-1: this MissionInterfaceManager is freshly
@@ -978,7 +978,7 @@ void Mission::initInterface(MissionInitFrame& f) {
 		tempNumSpecialAreas = 0;
 	}
 
-	{ MC2_LOAD_SCOPE("interface.initOptimalCells"); Mover::initOptimalCells(32); }
+	{ ZoneScopedN("interface.initOptimalCells"); MC2_LOAD_SCOPE("interface.initOptimalCells"); Mover::initOptimalCells(32); }
 
 
 	if (CombatLog)
@@ -1035,9 +1035,9 @@ void Mission::initFinalizeGeometry() {
 	// submit()/flush() can reference immutable geometry for the rest of the
 	// mission. Safe here: GL context is live (textures/shadow FBOs already
 	// exist by this point) and this is the unconditional tail of map-load.
-	{ MC2_LOAD_SCOPE("finalize.staticPropGeometry"); GameAdapters::StaticProp::finalizeGeometry(); }
+	{ ZoneScopedN("finalize.staticPropGeometry"); MC2_LOAD_SCOPE("finalize.staticPropGeometry"); GameAdapters::StaticProp::finalizeGeometry(); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("finalize.mechGeometry"); GpuMechBatcher::instance().finalizeGeometry(); }
+	{ ZoneScopedN("finalize.mechGeometry"); MC2_LOAD_SCOPE("finalize.mechGeometry"); GpuMechBatcher::instance().finalizeGeometry(); }
 	graphics::pump_loading_events();
 
 
@@ -1062,7 +1062,7 @@ void Mission::initFinalizeGeometry() {
 	// land and GameMap are both stable by this point (terrain init + MOVE_readData
 	// both completed above). No-op when MC2_VEGETATION_CARDS is unset.
 	const auto vegetationStart = std::chrono::steady_clock::now();
-	{ MC2_LOAD_SCOPE("finalize.vegetation"); GameAdapters::Vegetation::missionLoaded(land, GameMap); }
+	{ ZoneScopedN("finalize.vegetation"); MC2_LOAD_SCOPE("finalize.vegetation"); GameAdapters::Vegetation::missionLoaded(land, GameMap); }
 	graphics::pump_loading_events();
 	if (mc2_diag::tagRequested("LOAD_TIMING"))
 		mc2::fmt::print_out("[LOAD_TIMING] load=Vegetation::missionLoaded elapsed_ms={:.3f}\n",
@@ -1085,11 +1085,11 @@ void Mission::initFinalizeGeometry() {
 	gos_SetHudScaleActive(true);
 	gos_SetHudCanvasActive(true);
 	if (missionInterface) missionInterface->getControlGui()->prepareHudFrame();
-	{ MC2_LOAD_SCOPE("finalize.prewarmCpuTextures"); mc2::textures::prewarmCpuTextures(); }
+	{ ZoneScopedN("finalize.prewarmCpuTextures"); MC2_LOAD_SCOPE("finalize.prewarmCpuTextures"); mc2::textures::prewarmCpuTextures(); }
 	graphics::pump_loading_events();
-	{ MC2_LOAD_SCOPE("finalize.prewarmFirstFrame"); prewarmMoverGpuTextures(*ObjectManager); prewarmHudSheets(); }
+	{ ZoneScopedN("finalize.prewarmFirstFrame"); MC2_LOAD_SCOPE("finalize.prewarmFirstFrame"); prewarmMoverGpuTextures(*ObjectManager); prewarmHudSheets(); }
 	graphics::pump_loading_events();
-    { MC2_LOAD_SCOPE("finalize.prewarmPipelines"); mc2PrewarmMissionPipelines(); }
+    { ZoneScopedN("finalize.prewarmPipelines"); MC2_LOAD_SCOPE("finalize.prewarmPipelines"); mc2PrewarmMissionPipelines(); }
 	graphics::pump_loading_events();
 	mission_phase_mark("render_prewarm_ready");
 }
