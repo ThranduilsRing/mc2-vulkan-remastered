@@ -17,11 +17,13 @@ struct ArtilleryRecord {
         a(s.timeToImpact, s.timeToLaunch, s.sensorRange, s.timeToBlind,
           s.sensorSystemIndex, s.contactUpdate);
         for (auto& character : s.timeString) a(character);
-        a(s.explosionOffFlags, v.effectId, v.bombRunStarted, v.inView,
+        bool inView = false; // Camera-derived; preserve the wire slot, rebuild after load.
+        a(s.explosionOffFlags, v.effectId, v.bombRunStarted, inView,
           v.iFacePosition.x, v.iFacePosition.y, v.iFacePosition.z);
+        if (a.reading()) v.inView = false;
     }
 };
-// No ArtilleryData class fields are derived. In particular the sensor pool
+// Only inView is derived among ArtilleryData class fields. The sensor pool
 // index and contact-update clock survive; sensor contacts themselves rebuild
 // in loadActivateAndFinalize. Runtime bomber/appearance/effect owners and
 // presentationInitialized/presentationImpactStarted remain outside this
