@@ -596,7 +596,8 @@ def headless_exit_ok(returncode: int, text: str) -> bool:
     # The order-liveness fixture needs a play phase with an autowin window; a headless run has none, so its "summary line absent"
     # verdict is by design here (any other order-liveness failure keeps its HARD FAIL line and stays red).
     live_fails = re.findall(r"ORDER-LIVENESS FAIL .*", text)
-    if live_fails and all("ORDER_LIVENESS_SUMMARY line absent" in line for line in live_fails):
+    missing_liveness = bool(live_fails) and all("ORDER_LIVENESS_SUMMARY line absent" in line for line in live_fails)
+    if missing_liveness:
         text = re.sub(r"^.*\[ORDER-LIVENESS\] HARD FAIL.*$", "", text, flags=re.M)
     if "HARD FAIL" in text or "[DEPLOY_FINGERPRINT] MISMATCH" in text or "DEPLOY_FINGERPRINT:** FAIL" in text:
         return False
@@ -608,7 +609,8 @@ def headless_exit_ok(returncode: int, text: str) -> bool:
             return False
     rows = _SMOKE_FAIL_ROW.findall(text)
     if not rows:
-        return False  # rc=1 without a failed mission row: some other runner gate failed
+        # Smoke-lite can pass the mission while the same expected fixture-only verdict sets rc=1.
+        return missing_liveness and bool(re.search(r"^\|\s*\S+\s*\|\s*PASS\s*\|", text, re.M))
     for _stem, buckets in rows:
         names = [b.strip() for b in buckets.split(",") if b.strip()]
         if not names or any(not b.startswith(HEADLESS_RENDER_BUCKETS) for b in names):

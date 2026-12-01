@@ -258,6 +258,10 @@ _RENDER_ROW = "| mc2_03  | FAIL   | heartbeat_freeze_play,perf_counters_missing,
     # headless has no play phase for the order-liveness fixture: its "summary line absent" verdict is by design, other liveness failures stay red
     (1, _TICKS + _RENDER_ROW + "[runner] [ORDER-LIVENESS] HARD FAIL: 1 order-liveness check(s) failed\n[runner]   ORDER-LIVENESS FAIL mc2_16: ORDER_LIVENESS_SUMMARY line absent from log (fixture never reached its summary phase)\n", True),
     (1, _TICKS + _RENDER_ROW + "[runner] [ORDER-LIVENESS] HARD FAIL: 1 order-liveness check(s) failed\n[runner]   ORDER-LIVENESS FAIL mc2_16: unit 3 never moved\n", False),
+    (1, _TICKS + "| mc2_16 | PASS | | 0 |\n[runner] [ORDER-LIVENESS] HARD FAIL: 1 order-liveness check(s) failed\nORDER-LIVENESS FAIL mc2_16: ORDER_LIVENESS_SUMMARY line absent from log\n", True),
+    (1, _TICKS + "| mc2_16 | PASS | | 0 |\n[runner] [ORDER-LIVENESS] HARD FAIL: 1 order-liveness check(s) failed\nORDER-LIVENESS FAIL mc2_16: unit 3 never moved\n", False),
+    (1, _TICKS + "| mc2_16 | PASS | | 0 |\n", False),
+    (1, _TICKS + "ORDER-LIVENESS FAIL mc2_16: ORDER_LIVENESS_SUMMARY line absent from log\n", False),
     (1, "[SMOKE v1] event=summary result=pass\n" + _RENDER_ROW, False),               # never reached the tick budget
     (0, _TICKS + "Crash Report\n", False),
     (2, _TICKS + _RENDER_ROW, False),
