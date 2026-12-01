@@ -626,6 +626,8 @@ bool swapModules(const std::vector<Shader>& updates,std::string& why,size_t& swa
         const VkPipeline old=p.recipe->original;
         const uint64_t token=pipelineTokens().at(old); pipelineTokens().erase(old); pipelineTokens()[p.pipeline]=token;
         getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,old));
+        if (p.recipe->line) getOrCreateEngineVulkanContext().retire(RetiredPipeline(s.dev,p.recipe->line));
+        p.recipe->line=VK_NULL_HANDLE; p.recipe->wireFailed=false;
         p.recipe->original=p.pipeline; p.recipe->shaders=std::move(p.shaders); p.recipe->hash=0;
         for(auto& shader:p.recipe->shaders) p.recipe->hash^=shader.hash;
         breadcrumb("pipeline","reloaded",p.recipe->hash);

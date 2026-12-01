@@ -41,7 +41,6 @@ function(add_editor_shell target)
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:SDL2::SDL2>" "$<TARGET_FILE_DIR:${target}>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE_DIR:SDL2::SDL2>/zlib1.dll" "$<TARGET_FILE_DIR:${target}>"
         VERBATIM)
 endfunction()
 
@@ -278,9 +277,7 @@ set_target_properties(EditRel PROPERTIES
 # TARGET_RUNTIME_DLLS, but root floor is 3.10 (see top-level
 # CMakeLists.txt), so we use TARGET_FILE generator expressions for
 # imported targets whose IMPORTED_LOCATION is the .dll (SDL2/SDL2_mixer/
-# SDL2_ttf/mc2res) and explicit filenames for the rest (ZLIB
-# expose only the .lib via IMPORTED_LOCATION). All vcpkg DLLs are
-# colocated next to SDL2.dll, so anchor on $<TARGET_FILE_DIR:SDL2::SDL2>.
+# SDL2_ttf/mc2res). Zlib is linked statically from the pinned source.
 set(_editor_runtime_dll_targets
     SDL2::SDL2
     SDL2_mixer::SDL2_mixer
@@ -291,15 +288,6 @@ foreach(_t IN LISTS _editor_runtime_dll_targets)
     add_custom_command(TARGET EditRel POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "$<TARGET_FILE:${_t}>" "$<TARGET_FILE_DIR:EditRel>"
-        VERBATIM
-    )
-endforeach()
-
-foreach(_dll_name zlib1.dll)
-    add_custom_command(TARGET EditRel POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                "$<TARGET_FILE_DIR:SDL2::SDL2>/${_dll_name}"
-                "$<TARGET_FILE_DIR:EditRel>"
         VERBATIM
     )
 endforeach()
