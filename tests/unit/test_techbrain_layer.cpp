@@ -230,8 +230,8 @@ TEST_CASE("player flag objectives: follow an available producer of the required 
     CHECK(flagProducer({{false, "beta", false}}, producers) == 8);
     CHECK_FALSE(flagProducer({{false, "gamma", true}}, producers));
     CHECK_FALSE(flagProducer({{false, "alpha", false}}, producers));
-    // Reaching an area can itself activate the enemies that set the later flag.
-    CHECK_FALSE(flagProducer({{false, {}, false}, {false, "beta", true}}, producers));
+    // Reach the flag producer before extraction, even when movement is listed first.
+    CHECK(flagProducer({{false, {}, false}, {false, "beta", true}}, producers) == 9);
     CHECK(flagProducer({{true, {}, false}, {false, "beta", true}}, producers) == 9);
     CHECK(flagProducer({{true, "alpha", true}, {false, "beta", true}}, producers) == 9);
 }
