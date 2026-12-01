@@ -1495,3 +1495,4 @@ int MissionInterfaceManager::update( bool leftClickedClick, bool rightClickedCli
 
 	return bRetVal;
 }
+#include "imgui.h"
