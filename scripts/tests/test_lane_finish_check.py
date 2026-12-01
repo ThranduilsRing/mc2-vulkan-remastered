@@ -16,6 +16,8 @@ import lane_merge
 
 
 def test_failure_ids_and_fail_closed():
+    unit = finish.command('mc2_tests')
+    assert 'tools/build_contract_harnesses.py' in unit and '--unit-only' in unit and '--run' not in unit
     assert finish.failures('pytest', 1, 'FAILED scripts/tests/test_a.py::test_x - bad\n') == ['scripts/tests/test_a.py::test_x']
     assert finish.failures('contracts', 1, '  alpha  1.04s  FAIL  <--- reason') == ['alpha']
     assert finish.failures('contracts', 1, 'bash unavailable') == ['<runner>']
