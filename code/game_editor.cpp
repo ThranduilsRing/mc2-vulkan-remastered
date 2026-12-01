@@ -14,6 +14,10 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <cmath>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <string_view>
 
 namespace game_editor {
 namespace {
