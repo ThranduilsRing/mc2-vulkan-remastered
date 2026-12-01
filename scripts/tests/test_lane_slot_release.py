@@ -48,6 +48,40 @@ def _names():
     return {e["name"] for e in lane_registry.list_lanes(Path(lane_slot.MAIN_ROOT))["lanes"]}
 
 
+@pytest.mark.parametrize("block", ["dirty", "claimed", "unmerged", "attached", "registry", None])
+def test_retire_checks_before_removing(slot, tmp_path, monkeypatch, block):
+    retired = str(tmp_path / "mc2-slot08").replace("\\", "/")
+    _git(slot, "worktree", "add", "--detach", retired, lane_slot.PLAY)
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: [slot, retired])
+    if block == "dirty":
+        Path(retired, "untracked").write_text("keep")
+    elif block == "claimed":
+        lane_registry.register_lane(Path(slot), "held", worktree=retired)
+    elif block == "unmerged":
+        _git(retired, "commit", "--allow-empty", "-qm", "unmerged")
+    elif block == "attached":
+        _git(retired, "switch", "-c", "still-attached")
+    elif block == "registry":
+        def unreadable(*a):
+            raise OSError("registry unavailable")
+        monkeypatch.setattr(lane_registry, "list_lanes", unreadable)
+    if block:
+        message = {"unmerged": "not contained", "attached": "detached", "registry": "cannot check claims"}.get(block, block)
+        with pytest.raises(SystemExit, match=message):
+            lane_slot.main(["retire", retired])
+        assert Path(retired).is_dir()
+        assert retired in lane_slot.git(slot, "worktree", "list", "--porcelain")[1]
+    else:
+        assert lane_slot.main(["retire", retired]) == 0
+        assert not Path(retired).exists()
+        assert retired not in lane_slot.git(slot, "worktree", "list", "--porcelain")[1]
+
+
+def test_retire_refuses_active_pool():
+    with pytest.raises(SystemExit, match="not a retiring slot"):
+        lane_slot.retire("slot05")
+
+
 def test_release_and_reacquire_keep_install_and_scratch(slot):
     install = Path(lane_slot.INSTALLS) / "lane-x"
     scratch = Path(lane_slot.SCRATCH) / (Path(slot).name + "-proof")
