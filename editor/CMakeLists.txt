@@ -291,6 +291,14 @@ foreach(_t IN LISTS _editor_runtime_dll_targets)
         VERBATIM
     )
 endforeach()
+# SDL3_ttf's own dependencies sit beside SDL3.dll in the vcpkg bin dir; deploy_payload requires them next to the editor exe.
+foreach(_d freetype libpng16 libz bz2 brotlicommon brotlidec)
+    add_custom_command(TARGET EditRel POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "$<TARGET_FILE_DIR:SDL3::SDL3>/${_d}.dll" "$<TARGET_FILE_DIR:EditRel>"
+        VERBATIM
+    )
+endforeach()
 
 # FFmpeg runtime DLLs — absolute paths resolved by the FFmpegLGPL helper
 # at root scope (CMakeLists.txt:332). Editor uses the same delay-load
