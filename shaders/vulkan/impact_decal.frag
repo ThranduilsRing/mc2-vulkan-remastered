@@ -92,7 +92,7 @@ void main() {
         // and interpolation of the crossing keep the result stable between camera steps.
         float halfSize = min(length(D.v[1].xyz), length(D.v[2].xyz));
         vec2 slope = vec2(dot(V, D.v[4].xyz), dot(V, D.v[5].xyz)) *
-            (halfSize * .125 * relief / vz);
+            (halfSize * .2 * relief / vz);
         int steps = int(mix(16., 8., vz));
         float dh = 1.02 / float(steps), h = .22;
         vec2 p = uv + slope * h;
@@ -114,7 +114,7 @@ void main() {
     if (kind > 0.) {
         S.r = mix(.5, S.r, F.look.y);
         S.b *= F.look.y;
-        T.rg = mix(vec2(.5), T.rg, F.look.x * relief);
+        T.rg = mix(vec2(128. / 255.), T.rg, F.look.x * relief);
     }
 
     vec3 zAxis = normalize(D.v[3].xyz);
@@ -138,10 +138,11 @@ void main() {
     Tt = dot(Tt, Tt) > 1e-8 ? normalize(Tt) : normalize(cross(N, vec3(0.0, 1.0, 0.0)) + vec3(1e-4));
     vec3 Bt = cross(N, Tt);
     if (dot(Bt, D.v[2].xyz) < 0.0) Bt = -Bt;
-    vec2 nt = (T.rg * 2.0 - 1.0) * D.v[2].w;
+    vec2 nt = kind > 0. ? (T.rg - vec2(128. / 255.)) * 2. :
+        (T.rg * 2.0 - 1.0) * D.v[2].w;
     vec3 Np = normalize(N * sqrt(max(0.05, 1.0 - min(dot(nt, nt), 0.95))) + Tt * nt.x + Bt * nt.y);
     vec3 L = normalize(F.lightDir.xyz);
-    float amb = F.lightDir.w;
+    float amb = kind > 0. ? .25 : F.lightDir.w;
     float lit0 = amb + (1.0 - amb) * max(dot(N, L), 0.0);
     float lit1 = amb + (1.0 - amb) * max(dot(Np, L), 0.0);
     if (kind > 0. && uT.numPoolLights > 0) {
@@ -153,5 +154,6 @@ void main() {
 
     vec3 charTint = mix(vec3(1.0), vec3(0.92, 0.84, 0.76), S.b);
     vec3 response = (S.r * 2.0) * charTint * relight;
+    if (kind > 0.) response = min(response, vec3(1.)); // RGBA8 neutral albedo rounds up to 128, never brighten the box.
     oColor = vec4(mix(vec3(1.0), response, clamp(cov, 0.0, 1.0)) * (1. - smoke), 1.0);
 }
