@@ -10,15 +10,22 @@
       ]
     },
     "sdl3-mixer",
-    "sdl3-ttf",
-    "zlib",
-    { "name": "ffmpeg", "default-features": false, "features": ["avcodec", "avformat", "swresample", "swscale"] },
-    "vulkan-headers",
-    "vulkan-loader"
+    "sdl3-ttf"
   ],
   "overrides": [
-    { "name": "sdl3", "version": "3.4.20", "port-version": 1 },
-    { "name": "sdl3-mixer", "version": "3.2.4" },
-    { "name": "sdl3-ttf", "version": "3.2.2", "port-version": 1 }
+    {
+      "name": "sdl3",
+      "version": "3.4.20",
+      "port-version": 1
+    },
+    {
+      "name": "sdl3-mixer",
+      "version": "3.2.4"
+    },
+    {
+      "name": "sdl3-ttf",
+      "version": "3.2.2",
+      "port-version": 1
+    }
   ]
 }
