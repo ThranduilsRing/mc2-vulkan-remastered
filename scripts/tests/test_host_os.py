@@ -1,0 +1,67 @@
+"""OS boundary preserves process identity and never grants POSIX desktop access."""
+import os
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from smoke_lib import child_registry, host_os, nofocus, win_input
+import paths
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_posix_desktop_is_inert(monkeypatch, platform):
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(host_os.ctypes, "windll", None, raising=False)
+    assert host_os.user32() is None
+    assert nofocus.startupinfo(True) is None
+    assert host_os.keep_display_on() is False
+    assert win_input.get_cursor_pos() is None
+    assert win_input.set_cursor_pos((1, 2)) is False
+    assert paths.executable("mc2.exe") == "mc2"
+    assert child_registry.default_registry_dir(Path("/checkout"), platform).is_absolute()
+
+
+def test_linux_identity_keeps_start_ticks(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    fields = ["S"] + ["0"] * 18 + ["12345"]
+    monkeypatch.setattr(Path, "read_text", lambda self: "42 (a name) " + " ".join(fields))
+    monkeypatch.setattr(host_os.os, "readlink", lambda path: "/install/mc2")
+    assert host_os.process_create_time(42) == 12345
+    assert host_os.image_path(42) == "/install/mc2"
+
+
+def test_mac_identity_and_process_list(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    process = SimpleNamespace(create_time=lambda: 123.5, exe=lambda: "/install/mc2")
+    fake = SimpleNamespace(Process=lambda pid: process, Error=OSError,
+                           process_iter=lambda attrs: [SimpleNamespace(pid=42, info={"name": "mc2"})])
+    monkeypatch.setitem(sys.modules, "psutil", fake)
+    assert host_os.process_create_time(42) == 123500000
+    assert host_os.image_path(42) == "/install/mc2"
+    assert host_os.engine_processes() == [(42, "mc2")]
+    assert host_os.engine_processes(exclude={42}) == []
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_posix_queue_unlocks_on_exception(monkeypatch, tmp_path, platform):
+    monkeypatch.setattr(sys, "platform", platform)
+    calls = []
+    fake = SimpleNamespace(LOCK_EX=1, LOCK_UN=2, flock=lambda fh, op: calls.append(op))
+    monkeypatch.setitem(sys.modules, "fcntl", fake)
+    with (tmp_path / "queue").open("a+b") as fh:
+        with pytest.raises(ValueError), host_os.file_lock(fh):
+            raise ValueError("body failed")
+    assert calls == [1, 2]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Real Windows process identity and startup API")
+def test_windows_real_identity_and_nonactivating_startup():
+    assert child_registry.pid_alive(os.getpid())
+    assert child_registry.process_create_time(os.getpid()) > 0
+    assert child_registry.image_path(os.getpid()).endswith(".exe")
+    assert host_os.startupinfo().wShowWindow == 7
+    assert host_os.startupinfo(True).wShowWindow == 4
+    assert paths.executable("mc2") == "mc2.exe"

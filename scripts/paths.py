@@ -14,6 +14,7 @@ was right on one PC and wrong everywhere else. Read a root here instead of writi
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 
@@ -27,3 +28,10 @@ PROOFS = root("MC2_PROOFS", "G:/mc2-proofs")  # drive-path: ok the one home of t
 ARCHIVE = root("MC2_ARCHIVE", "E:/mc2-archive-2026-10")  # drive-path: ok the one home of the PC defaults
 INSTALLS = root("MC2_INSTALLS", "G:/mc2-installs")  # drive-path: ok the one home of the PC defaults
 OWNER_INSTALL = root("MC2_OWNER_INSTALL", "A:/Games/mc2-opengl/mc2-win64-v0.4")  # drive-path: ok the one home of the PC defaults
+
+
+def executable(name: str, platform: str | None = None) -> str:
+    """Name a native executable, preserving an existing Windows suffix."""
+    platform = sys.platform if platform is None else platform
+    stem = name[:-4] if name.lower().endswith(".exe") else name
+    return stem + ".exe" if platform == "win32" else stem
