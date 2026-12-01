@@ -1526,9 +1526,34 @@ elif p.read_text() != 'fresh':
     rc = lm.main(['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)])
     assert rc == (6 if drift else 0)
     assert bool(verified) != drift
-    assert shipped == ['lane_a']
+    assert shipped == ([] if drift else ['lane_a'])
     if drift:
         assert (repo / inventory).read_text() == 'old'
+
+
+@pytest.mark.parametrize('stop', ['ratchet', 'semantic', 'quick', 'lint', 'verify'])
+def test_stopped_batch_leaves_lanes_unshipped(env, monkeypatch, stop):
+    repo, tools = env
+    _branch(repo, 'lane_a', 'a_lane.txt', 'changed', 'lane a')
+    lm = _load_module()
+    shipped = []
+    monkeypatch.setattr(lm, 'mark_shipped', lambda root, refs: shipped.extend(refs))
+    failure = [('planted', 1, 'stop')]
+    if stop == 'ratchet':
+        monkeypatch.setattr(lm, 'run_ratchets', lambda *a, **kw: failure)
+    elif stop == 'semantic':
+        monkeypatch.setattr(lm, 'semantic_precheck', lambda *a: failure)
+    elif stop == 'quick':
+        monkeypatch.setattr(lm, 'quick_rows', lambda *a, **kw: failure)
+    elif stop == 'lint':
+        monkeypatch.setattr(lm, 'batch_lint_ok', lambda *a: False)
+    else:
+        monkeypatch.setattr(lm, 'verify_merged', lambda *a, **kw: ('FAIL', failure))
+    args = ['--batch', 'lane_a', '--root', str(repo), '--tools-dir', str(tools)]
+    if stop == 'lint':
+        args.append('--stage')
+    assert lm.main(args) != 0
+    assert shipped == []
 
 
 def test_mark_shipped_matches_task_and_codex_branch_not_worktree(env, monkeypatch, tmp_path):
