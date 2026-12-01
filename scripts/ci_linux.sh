@@ -7,6 +7,7 @@ test -z "$(git status --porcelain)" || { echo 'A clean checkout is required.' >&
 echo "Linux ratchet HEAD=$(git rev-parse HEAD)"
 # Mirrors vcpkg.json with Ubuntu development packages; shader tools are pinned in docs/linux-build.md.
 packages=(clang-20 libc++-20-dev libc++abi-20-dev lld cmake ninja-build pkg-config curl zip unzip
+  autoconf autoconf-archive automake libtool
   zlib1g-dev libavformat-dev
   libavcodec-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev
   libcurl4-openssl-dev glslang-tools spirv-cross python3-pytest python3-psutil
