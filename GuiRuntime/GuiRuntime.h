@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace GuiRuntime {
@@ -17,6 +18,8 @@ namespace GuiRuntime {
     // docking. Must be set before Init() to take effect on DockingEnable.
     void SetEditorMode(bool on);
     bool IsEditorMode();
+    // Call immediately before Begin: select an existing dock tab as well as focus.
+    void FocusEditorPanel(std::string_view name);
 
     void Init();      // call once after the Vulkan renderer is initialized
     void Shutdown();  // call once before renderer shutdown

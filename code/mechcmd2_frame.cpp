@@ -5,6 +5,7 @@
 // Game main: the per-frame renderer update, engine termination and DoGameLogic.
 // Declared in the class headers; shared names in mechcmd2_internal.h.
 #include "mechcmd2_internal.h"
+#include "game_editor.h"
 #include "render_resource_owners.h"
 #include "prewarm.h"
 #include "Gates/gate.h"
@@ -46,7 +47,12 @@ void __stdcall UpdateRenderers()
 
 		{
 			ZoneScopedN("UpdateRenderers setupStates");
-			gos_SetupViewport(1,1.0,1,bColor, 0.0, 0.0, 1.0, 1.0 );		//ALWAYS FULL SCREEN for now
+            int x=0,y=0,w=0,h=0;
+            float displayW=0,displayH=0;
+            if (GuiRuntime::EditorSceneRect(x,y,w,h) && GuiRuntime::GetDisplaySize(displayW,displayH) && displayW>0 && displayH>0)
+                gos_SetupViewport(1,1.0,1,bColor, x/displayW,y/displayH,(x+w)/displayW,(y+h)/displayH);
+            else
+			    gos_SetupViewport(1,1.0,1,bColor, 0.0, 0.0, 1.0, 1.0 );
 			gos_SetRenderState( gos_State_Filter, gos_FilterBiLinear );
 
 			gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha );
@@ -65,6 +71,7 @@ void __stdcall UpdateRenderers()
 		{
 			ZoneScopedN("UpdateRenderers missionRender");
 			mission->render();
+			game_editor::draw();
 		}
 
 		if (logistics)
@@ -392,10 +399,10 @@ void __stdcall DoGameLogic()
 			{
 				long result = logistics->update();
 				const auto coopMission = mc2::net::takeLobbyStart();
-				if (!coopMission.empty()) {
-					logistics->getMissionBegin()->end();
+				if (!coopMission.empty() || (GuiRuntime::IsEditorMode() && !mission->isActive())) {
+					if (!coopMission.empty()) logistics->getMissionBegin()->end();
 					logistics->stop();
-					std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
+					if (!coopMission.empty()) std::snprintf(missionName, sizeof(missionName), "%s", coopMission.c_str());
 					justStartMission = true;
 					logistics->setLogisticsState(log_STARTMISSIONFROMCMDLINE);
 					mission->destroy();
@@ -482,6 +489,7 @@ void __stdcall DoGameLogic()
 			else
 			if (mission && (!optionsScreenWrapper || optionsScreenWrapper->isDone() ) )
 			{
+				game_editor::tick();
 				long result = mission->update();
 
 				// Gameplay-ready marker. Fires exactly once per process when

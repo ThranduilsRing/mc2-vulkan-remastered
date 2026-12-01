@@ -2015,8 +2015,9 @@ static bool sceneSizeMismatchesPresent(const EnginePresentVk::Impl& s) {
     VkImageResource* scene = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
     if (!scene) return false;
     const double scale = mc2::options::sceneScale(mc2::gate::get<"MC2_RENDER_SCALE">());
-    int x=0, y=0, w=static_cast<int>(s.imgW), h=static_cast<int>(s.imgH);
-    GuiRuntime::EditorSceneRect(x,y,w,h);
+    // Scene targets follow the drawable, including in docked mode. The dock
+    // rectangle is a composite destination, not the source image allocation.
+    const int w=static_cast<int>(s.imgW), h=static_cast<int>(s.imgH);
     return scene->w != static_cast<uint32_t>((std::max)(1L, std::lround(w * scale))) ||
            scene->h != static_cast<uint32_t>((std::max)(1L, std::lround(h * scale)));
 }

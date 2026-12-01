@@ -711,6 +711,7 @@ def main():
                          "PC auto uses either XTX lease slot (owner games reserve the display slot); "
                          "on other hosts xtx/2070 request AMD/NVIDIA")
     ap.add_argument("--profile", default="stock")
+    ap.add_argument("--editor", action="store_true", help="start the game in editor mode")
     ap.add_argument("--content-error-budget", type=int, default=0,
                     help="maximum content errors for a mod smoke (stock default: zero)")
     ap.add_argument("--show-window", action="store_true",
@@ -1625,7 +1626,7 @@ def main():
         # The `resolution` tier runs one stem once per size, so its rows, logs and baseline keys carry the size.
         label = f"{e.stem}@{e.resolution}" if e.resolution else e.stem
         cfg = RunConfig(
-            exe=[args.exe] + (["--objective-logistics"] if args.objective_logistics else []) + (["--identity-commanders"] if args.identity_commanders else []),
+            exe=[args.exe] + (["--editor"] if args.editor else []) + (["--objective-logistics"] if args.objective_logistics else []) + (["--identity-commanders"] if args.identity_commanders else []),
             profile=e.profile or args.profile,
             stem=e.stem,
             duration=duration,
