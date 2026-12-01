@@ -459,6 +459,10 @@ void LoadScreenWrapper::begin()
 	bFirstTime = true;
 
 	enterScreen->begin();
+	// Present the loading UI before preferences, ABL teardown and mission setup can block.
+	graphics::begin_loading_events();
+	graphics::redraw_loading_screen();
+	mc2::fmt::print_out("[LAUNCH_UI] loading_presented_ms={}\n", SDL_GetTicks64());
 }
 
 void LoadScreenWrapper::update()
@@ -648,7 +652,9 @@ void LoadScreen::update()
 			}
 
 			status = READYTOLOAD;
+			const auto prefsStart = SDL_GetTicks64();
 			prefs.applyPrefs( true );
+			mc2::fmt::print_out("[LAUNCH_UI] preferences_ms={} ready_ms={}\n", SDL_GetTicks64() - prefsStart, SDL_GetTicks64());
 
 			turnOffAsyncMouse = mc2UseAsyncMouse;
 			if ( !mc2UseAsyncMouse )
