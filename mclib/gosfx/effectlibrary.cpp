@@ -46,7 +46,6 @@ void
 //
 gosFX::EffectLibrary::EffectLibrary()
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	// Lazy-init the underlying spec library so producer-side singleton-init
 	// at the existing call sites (code/mechcmd2.cpp:1657, Viewer/View.cpp:550,
 	// mclib/txmmgr.cpp:522) wires SpecLibrary without touching those sites.

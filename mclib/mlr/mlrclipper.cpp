@@ -55,7 +55,6 @@ void
 	MLRClipper::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRClipperClassID,
@@ -80,7 +79,6 @@ void
 MLRClipper::MLRClipper(AndyDisplay *ad, MLRSorter *s):
 	RegisteredClass(DefaultData), display(ad)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	frameRate = 0;
 	usedTime = 0.0f;
 	nowTime = 0.0f;
@@ -144,7 +142,6 @@ void
 //
 // Make viewport the whole screen
 //
-	gos_PushCurrentHeap(Heap);
 	Scalar z = 1.0f;
 	DWORD back_color = 0;
 	bool
@@ -319,7 +316,6 @@ void
 	MLRPrimitiveBase::InitializeDraw();
 
 
-	gos_PopCurrentHeap();
 
 //
 // End timing function

@@ -22,7 +22,6 @@ void
 	MLR_I_PMesh::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLR_I_PMeshClassID,
@@ -60,7 +59,6 @@ MLR_I_PMesh::MLR_I_PMesh(
 {
 	Check_Pointer(this);
 	Check_Pointer(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	facePlanes.resize(GetNumPrimitives());
 	testList.resize(GetNumPrimitives());
@@ -74,7 +72,6 @@ MLR_I_PMesh::MLR_I_PMesh(ClassData *class_data):
 	MLRIndexedPrimitiveBase(class_data)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	drawMode = SortData::TriIndexedList;
 }
@@ -85,7 +82,6 @@ void
 	MLR_I_PMesh::Copy(MLRIndexedPolyMesh *polyMesh)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	int len;
 	unsigned short *_index;
@@ -134,9 +130,7 @@ MLR_I_PMesh*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLR_I_PMesh *mesh = new MLR_I_PMesh(DefaultData, stream, version);
-	gos_PopCurrentHeap();
 
 	return mesh;
 }
@@ -180,7 +174,6 @@ void
 	MLR_I_PMesh::SetSubprimitiveLengths (unsigned char *data, int numPrimitives)
 {
 	Check_Object(this); 
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	lengths.assign(data, data + numPrimitives);
 
@@ -400,7 +393,6 @@ MLR_I_PMesh*
 		MLRState *state
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLR_I_PMesh *ret = new MLR_I_PMesh();
 	Register_Object(ret);
 
@@ -514,7 +506,6 @@ MLR_I_PMesh*
 	Unregister_Object(coords);
 	coordsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }
 
@@ -585,7 +576,6 @@ MLRShape*
 		MLRState *state
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLRShape *ret = new MLRShape(20);
 	Register_Object(ret);
 
@@ -760,6 +750,5 @@ MLRShape*
 	Unregister_Pointer(lengths);
 	lengthsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }
