@@ -317,7 +317,8 @@ std::optional<std::reference_wrapper<const LogisticsChassis::ComponentInfo>> Log
 }
 
 namespace {
-std::vector<mc2::classic_grid::Rect> gridRects( const LogisticsChassis::ComponentInfo* c, long n )
+template <class Info>
+std::vector<mc2::classic_grid::Rect> gridRects( const Info* c, long n )
 {
 	std::vector<mc2::classic_grid::Rect> out;
 	for ( long i = 0; i < n; ++i )
