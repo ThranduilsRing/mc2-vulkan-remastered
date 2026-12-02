@@ -646,6 +646,30 @@ void MainMenu::update()
             showCampaignRefusal( bHostLeftDlg, "This campaign could not be started: its campaign file is missing or damaged." );
         return;
     }
+	// MC2_BOOT_LOAD_SAVE=<save .fit>: test hook. One-shot, same sequence as the Load dialog (mount the save's mod layers, then
+	// LogisticsData::load), then RESTART; MissionBegin parks at MC2_BOOT_TO_SCREEN (default bay). MC2_SAVE_DIR should name a COPY.
+	{
+		static bool s_bootLoadFired = false;
+		const std::string bootSave = mc2::gate::str<"MC2_BOOT_LOAD_SAVE">();
+		if ( !s_bootLoadFired && !bootSave.empty() && LogisticsData::instance && !introMovie )
+		{
+			s_bootLoadFired = true;
+			std::string name = std::filesystem::path( bootSave ).is_absolute() ? bootSave : std::string( savePath ) + bootSave;
+			if ( name.size() < 4 || S_stricmp( name.c_str() + name.size() - 4, ".fit" ) != 0 )
+				name += ".fit";
+			FitIniFile file;
+			if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) &&
+				( switchModLayers( saveLayers( file ), mechlopedia ), LogisticsData::instance->load( file ) ) )
+			{
+				file.close();
+				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
+				status = RESTART;
+			}
+			else
+				mc2::fmt::print_err( "boot-load-save: FAILED to load {}\n", name );
+			return;
+		}
+	}
 	// MC2_BOOT_TO_BAY=<campaign .fit basename> (e.g. "pictures of a rebellion"):
 	// headless boot for screen capture. One-shot: auto-start the campaign (mirrors
 	// the New-Campaign menu action) and request RESTART, which enters MissionBegin;

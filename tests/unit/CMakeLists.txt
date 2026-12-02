@@ -53,6 +53,7 @@ add_executable(mc2_tests
     test_mech_motion_history.cpp
     ../../code/battle_value.cpp
     test_chassis_layout.cpp
+    test_classic_grid.cpp
     ${MC2_WORKTREE_ROOT}/code/chassis_layout.cpp
     test_order_menu.cpp
     test_net_session.cpp

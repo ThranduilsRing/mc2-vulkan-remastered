@@ -322,11 +322,15 @@ namespace unit_icons {
 bool apply(aObject& widget, const aObject& source, long index, const Subject& subject);
 void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height,
           std::string chassis = {});
-// Single-file pilot portrait (data/art/pilots/NN.png). Null when absent or when a mod's replacement
-// of `legacySheet` (the old portrait grid) outranks it; the caller then uses the grid.
-const Icon* pilotIcon(long index, std::string_view legacySheet);
-bool pilotUV(long index, std::string_view legacySheet, unsigned long& sourceId, float& u0, float& v0, float& u1, float& v1);
-bool applyPilot(aObject& widget, long index);
+// Pilot portraits: one image per pilot, chosen by the offline manifest (data/art/pilots/manifest*.json) from the pilot's profile stem.
+// An unmapped pilot draws the manifest default and logs one [PILOT_PORTRAIT] line; there is no atlas or grid lookup.
+// Reserved stems: "_dead" (the dead-pilot skull), "_helmet" (a unit with no pilot record).
+const Icon* pilotPortrait(std::string_view pilotKey);
+bool pilotPortraitUV(std::string_view pilotKey, unsigned long& sourceId, float& u0, float& v0, float& u1, float& v1);
+bool applyPilotPortrait(aObject& widget, std::string_view pilotKey);
+// A pilot restored from a save carries only its name: profiles register name -> stem when they load.
+void registerPilotName(std::string_view name, std::string_view stem);
+std::string pilotKeyFromName(std::string_view name);
 const Icon& damageRect(long slot);
 unsigned long damageTexture(long slot);
 void shutdown();

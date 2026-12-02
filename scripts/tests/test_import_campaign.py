@@ -178,11 +178,14 @@ def test_omnitech_logistics_portrait_icon_and_kitfox_name(tmp_path, sample):
     (art / "mcl_gn_deploymentteams.fit").write_text(
         '[PilotIcon]\nl Width = 33 // authored size\nl Height = 46\nst FileName = "pilots_high"\n')
     portrait = Image.new("RGBA", (512, 512), "red")
-    portrait.paste("blue", (33, 46, 66, 92))  # PictureIndex 13, twelve columns.
+    portrait.paste("blue", (13 * 33, 0, 14 * 33, 46))  # PictureIndex 13: the sheet holds 15 cells of 33 px per row
     portrait.save(art / "pilots_high.tga")
     Image.new("RGBA", (40, 48), "green").save(art / "mechicons/Kitfox.tga")
-    imp.import_logistics_art(source, out)
-    pilot = Image.open(out / "data/art/pilots/13.png")
+    (out / "data/missions/warriors").mkdir(parents=True)
+    (out / "data/missions/warriors/pmwblue.fit").write_text("FITini" + chr(10) + "[General]" + chr(10) + "l PictureIndex = 13" + chr(10))
+    imp.import_logistics_art(source, out)   # sheet in the source art, pilots in the imported mod
+    manifest = json.loads(next((out / "data/art/pilots").glob("manifest.*.json")).read_text())["pilots"]
+    pilot = Image.open(out / manifest["pmwblue"])
     assert pilot.size == (33, 46) and pilot.getpixel((16, 23)) == (0, 0, 255, 255)
     mech = Image.open(out / "data/art/mechicons/uller.png")
     assert mech.size == (40, 48) and mech.getpixel((20, 24)) == (0, 128, 0, 255)

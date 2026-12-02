@@ -65,13 +65,6 @@ MechWarrior*	ForceGroupIcon::pilotVideoPilot = nullptr;
 
 float			ForceGroupIcon::unitIconX = 32;
 float			ForceGroupIcon::unitIconY = 38;
-float			PilotIcon::pilotIconX = 25;
-float			PilotIcon::pilotIconY = 36;
-const long		PilotIcon::DEAD_PILOT_INDEX = 27;
-
-unsigned long	PilotIcon::s_pilotTextureHandle = 0;
-unsigned long	PilotIcon::s_pilotTextureWidth = 0;
-AssetScale::AssetKey PilotIcon::s_pilotTexturesKey;
 long			ForceGroupIcon::pilotTextTop[17] = {0};
 
 
@@ -197,8 +190,6 @@ void ForceGroupIcon::resetResolution(bool bForce)
 	if ( curScreenWidth !=  Environment.screenWidth || bForce )
 	{
 		setIconVariables();
-
-		PilotIcon::swapResolutions();
 	}
 
 	curScreenWidth = Environment.screenWidth;
@@ -1018,34 +1009,9 @@ bool ForceGroupIcon::getPilotIconTexUV( uint64_t& glTex, float& u0, float& v0, f
 bool PilotIcon::getTexUV( uint64_t& glTex, float& u0, float& v0, float& u1, float& v1 ) const
 {
 	unsigned long single = 0;
-	if ( unit_icons::pilotUV( pilotTextureIndex, legacySheetPath(), single, u0, v0, u1, v1 ) )
-	{
-		if ( single == 0 || single == 0xffffffff )
-			return false;
-		glTex = gos_GetUiTextureId( static_cast<DWORD>(single) );
-		return glTex != 0;
-	}
-	loadLegacySheet();
-	if ( !s_pilotTextureHandle || !s_pilotTextureWidth || pilotIconX <= 0.f )
+	if ( !unit_icons::pilotPortraitUV( portraitKey, single, u0, v0, u1, v1 ) || single == 0 || single == 0xffffffff )
 		return false;
-
-	int iconsPerRow = s_pilotTextureWidth / pilotIconX;
-	if ( iconsPerRow <= 0 )
-		return false;
-	int xIndex = pilotTextureIndex % iconsPerRow;
-	int yIndex = pilotTextureIndex / iconsPerRow;
-
-	float xLocation = xIndex * pilotIconX;
-	float yLocation = yIndex * pilotIconY;
-	u0 = xLocation/s_pilotTextureWidth + (.1f/s_pilotTextureWidth);
-	u1 = (xLocation + pilotIconX)/s_pilotTextureWidth+ (.1f/s_pilotTextureWidth);
-	v0 = yLocation/s_pilotTextureWidth+ (.1f/s_pilotTextureWidth);
-	v1 = (yLocation + pilotIconY)/s_pilotTextureWidth+ (.1f/s_pilotTextureWidth);
-
-	long gosID = mc2::textures::sourceId( s_pilotTextureHandle );
-	if ( gosID <= 0 )   // 0 = none, -1 (0xffffffff) = invalid
-		return false;
-	glTex = gos_GetUiTextureId( static_cast<DWORD>(gosID) );
+	glTex = gos_GetUiTextureId( static_cast<DWORD>(single) );
 	return glTex != 0;
 }
 
@@ -1053,7 +1019,7 @@ bool PilotIcon::getTexUV( uint64_t& glTex, float& u0, float& v0, float& u1, floa
 bool VehicleIcon::init( Mover* pMover )
 {
     setIconVariables();
-    pilotIcon.setTextureIndex(26);
+    pilotIcon.setPortrait("_helmet");
     if (!pMover) return false;
     const auto& rect = unit_icons::damageRect(damageIconIndex);
     const auto textureHandle = unit_icons::damageTexture(damageIconIndex);
@@ -1353,20 +1319,6 @@ void ForceGroupIcon::setIconVariables()
 {
 	switch( Environment.screenWidth )
 	{
-		case 800:
-			PilotIcon::pilotIconX = 25;
-			PilotIcon::pilotIconY = 36;
-			break;
-
-		case 640:
-			PilotIcon::pilotIconX = 20;
-			PilotIcon::pilotIconY = 28;
-			break;
-
-		default:
-			PilotIcon::pilotIconX = 33;
-			PilotIcon::pilotIconY = 46;
-			break;
 
 	}
 
@@ -1378,41 +1330,7 @@ void ForceGroupIcon::setIconVariables()
     unitIconY = source.height;
 }
 
-const char* PilotIcon::legacySheetPath()
-{
-	if ( Environment.screenWidth == 640 )
-		return "data" PATH_SEPARATOR "art" PATH_SEPARATOR "mcui_low2.tga";
-	if ( Environment.screenWidth == 800 )
-		return "data" PATH_SEPARATOR "art" PATH_SEPARATOR "mcui_med2.tga";
-	return "data" PATH_SEPARATOR "art" PATH_SEPARATOR "mcui_high2.tga";
-}
-
-PilotIcon::PilotIcon()
-{
-	pilotTextureIndex = 0;
-	// Portraits are single files (unit_icons::pilotUV); the legacy grid sheet loads only on demand.
-}
-
-// Legacy portrait grid: a mod's own mcui_*2 sheet, or art without data/art/pilots.
-void PilotIcon::loadLegacySheet()
-{
-	if ( s_pilotTextureHandle )
-		return;
-	const char* path = legacySheetPath();
-
-	s_pilotTexturesKey = AssetScale::key(path);
-	s_pilotTextureHandle = mc2::textures::load( path, gos_Texture_Alpha, 0, 0, 0x2);
-
-	// Find its logical width without forcing texture realization when metadata is available.
-	DWORD logicalWidth = 0;
-	DWORD logicalHeight = 0;
-	if ( mc2::textures::logicalSize( s_pilotTextureHandle, logicalWidth, logicalHeight ) )
-		s_pilotTextureWidth = logicalWidth;
-	else
-	{
-            s_pilotTextureWidth=RenderCore::textureService().dimensions(RenderCore::textureService().handleOfNode(s_pilotTextureHandle)).logicalWidth;
-	}
-}
+PilotIcon::PilotIcon() = default;
 
 void PilotIcon::render( float left, float top, float right, float bottom ) 
 {
@@ -1431,31 +1349,14 @@ void PilotIcon::render( float left, float top, float right, float bottom )
 	pilotLocation[4] = pilotLocation[0];
 
 	unsigned long single = 0;
-	float su0, sv0, su1, sv1;
-	int gosID;
-	if ( unit_icons::pilotUV( pilotTextureIndex, legacySheetPath(), single, su0, sv0, su1, sv1 ) )
-	{
-		pilotLocation[0].u = pilotLocation[1].u = su0;
-		pilotLocation[3].u = pilotLocation[2].u = su1;
-		pilotLocation[0].v = pilotLocation[3].v = sv0;
-		pilotLocation[1].v = pilotLocation[2].v = sv1;
-		gosID = static_cast<int>(single);
-	}
-	else
-	{
-		loadLegacySheet();
-		int iconsPerRow = s_pilotTextureWidth / pilotIconX;
-		int xIndex = pilotTextureIndex % iconsPerRow;
-		int yIndex = pilotTextureIndex / iconsPerRow;
-
-		float xLocation = xIndex * pilotIconX;
-		float yLocation = yIndex * pilotIconY;
-		pilotLocation[0].u = pilotLocation[1].u = xLocation/s_pilotTextureWidth + (.1f/s_pilotTextureWidth);
-		pilotLocation[3].u = pilotLocation[2].u = (xLocation + pilotIconX)/s_pilotTextureWidth+ (.1f/s_pilotTextureWidth);
-		pilotLocation[0].v = pilotLocation[3].v = yLocation/s_pilotTextureWidth+ (.1f/s_pilotTextureWidth);
-		pilotLocation[1].v = pilotLocation[2].v = (yLocation + pilotIconY)/s_pilotTextureWidth+ (.1f/s_pilotTextureWidth);
-		gosID = mc2::textures::sourceId( s_pilotTextureHandle );
-	}
+	float su0 = 0, sv0 = 0, su1 = 0, sv1 = 0;
+	if ( !unit_icons::pilotPortraitUV( portraitKey, single, su0, sv0, su1, sv1 ) )
+		return;
+	pilotLocation[0].u = pilotLocation[1].u = su0;
+	pilotLocation[3].u = pilotLocation[2].u = su1;
+	pilotLocation[0].v = pilotLocation[3].v = sv0;
+	pilotLocation[1].v = pilotLocation[2].v = sv1;
+	const int gosID = static_cast<int>(single);
 	pilotLocation[4] = pilotLocation[0];
 
 	gos_SetRenderState( gos_State_Texture, gosID );
@@ -1468,17 +1369,7 @@ void PilotIcon::render( float left, float top, float right, float bottom )
 void PilotIcon::setPilot( MechWarrior* pWarrior )
 {
 	if ( pWarrior )
-		pilotTextureIndex = pWarrior->getPhoto();
-}
-
-void PilotIcon::swapResolutions( bool bForce)
-{
-	// The legacy grid (if a mod needs it) reloads for the new resolution on next use.
-	if ( s_pilotTextureHandle )
-	{
-		mc2::textures::release( s_pilotTextureHandle );
-	}
-	s_pilotTextureHandle = 0;
+		portraitKey = pWarrior->getPortraitKey();
 }
 
 //*************************************************************************************************

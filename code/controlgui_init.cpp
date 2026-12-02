@@ -743,6 +743,7 @@ void ControlGui::swapResolutions( int resolutionX, int resolutionY )
 	ControlButton::initButtons( buttonFile, buttonCount, vehicleButtons.get(), vehicleData.get(), "Vehicle" );
 	
 	getButton( TACMAP_TAB )->press( true );
+	loadSupportPage2();
 
 	// slice C site 8 (default tab): (re)build the registry whenever the button
 	// set is (re)built — swapResolutions re-enters here. Registration is

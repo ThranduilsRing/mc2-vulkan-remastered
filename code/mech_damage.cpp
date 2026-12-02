@@ -191,6 +191,23 @@ void BattleMech::destroyBodyLocation (long bodyLocation) {
 			}
 	}
 
+	// MECH-LOCATION-MOUNTS-1: a lost location takes every weapon and ammo bin mounted in it, however
+	// tough the component; one critical hit alone would leave a high-health weapon firing from a
+	// missing arm. Uses the normal disable path (HUD, AI and fire control all read `disabled`).
+	for (long curSpace = 0; curSpace < NumLocationCriticalSpaces[bodyLocation]; curSpace++) {
+		const long lostItem = body[bodyLocation].criticalSpaces[curSpace].inventoryID;
+		if (lostItem < 0 || lostItem >= (numOther + numWeapons + numAmmos))
+			continue;
+		const long lostForm = MasterComponent::masterList[inventory[lostItem].masterID].getForm();
+		if (lostForm != COMPONENT_FORM_WEAPON && lostForm != COMPONENT_FORM_WEAPON_ENERGY &&
+			lostForm != COMPONENT_FORM_WEAPON_BALLISTIC && lostForm != COMPONENT_FORM_WEAPON_MISSILE &&
+			lostForm != COMPONENT_FORM_AMMO)
+			continue;
+		while (!inventory[lostItem].disabled && inventory[lostItem].health > 0)
+			hitInventoryItem(lostItem);
+		inventory[lostItem].disabled = true;
+	}
+
 	if (bodyLocation == MECH_BODY_LOCATION_CTORSO) {
 		// Mech essentially destroyed. Does it explode or simply shutdown?
 		// For now, it's always exploding...

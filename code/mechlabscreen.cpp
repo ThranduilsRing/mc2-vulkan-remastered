@@ -2472,13 +2472,23 @@ const char* mountLetter(mc2pkg::Mount m)
 
 bool MechLabScreen::locationViewActive() const
 {
-	return pVariant && mc2::options::current().mechLabLocations;
+	// A design that overflows the CLASSIC grid can only be shown by LOCATIONS: the view is forced on, never lossy.
+	const bool on = pVariant && ( mc2::options::current().mechLabLocations || pVariant->hasOffGridComponents() );
+	if ( pVariant )
+		pVariant->setOffGridPlacement( on );   // LOCATIONS adds are never limited by the CLASSIC grid
+	return on;
 }
 
 void MechLabScreen::setLocationView( bool on )
 {
 	if ( mc2::options::current().mechLabLocations == on || pDragComponent )
 		return;
+	if ( !on && pVariant && pVariant->hasOffGridComponents() )
+	{	// safe default: CLASSIC cannot hold this design, so the switch is blocked (nothing is dropped or moved)
+		showDropRefusal( "This design does not fit the CLASSIC grid: strip weapons to switch, or keep LOCATIONS." );
+		soundSystem->playDigitalSample( LOG_WRONGBUTTON );
+		return;
+	}
 	const auto previous = prefs.render;
 	prefs.render.mechLabLocations = on;
 	if ( !prefs.save() )
@@ -2739,7 +2749,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		GuiRuntime::DrawUiText(r.x,r.y,r.w,r.h,value.c_str(),color,pixels,align,"");
 	};
 	const auto toggle = ml::toggleRect();
-	const bool on = mc2::options::current().mechLabLocations;
+	const bool on = locationViewActive();
 	fill(toggle,0xff15212c);
 	fill({toggle.x+(on ? 0.f : toggle.w*.5f),toggle.y,toggle.w*.5f,toggle.h},0xff2d6a8f);
 	fill(toggle,0xffd0d8e0,false);

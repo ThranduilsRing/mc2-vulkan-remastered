@@ -262,43 +262,9 @@ void LogisticsPilotListBoxItem::update()
 void LogisticsPilotListBox::makeUVs( LogisticsPilot* pPilot, aObject& icon )
 {
 	icon = LogisticsPilotListBoxItem::s_templateItem->icon;
-	// need to set the UV's
-	int index = pPilot->getPhotoIndex();
-
-	// Single-file portrait (data/art/pilots); the grid math below is the mod fallback.
-	if ( unit_icons::applyPilot( icon, index ) )
-		return;
-
-	long xIndex = index % 12;
-	long yIndex = index / 12;
-
-	float fX = xIndex;
-	float fY = yIndex;
-
-	float width = icon.width();
-	float height = icon.height();
-
-	float u = (fX * width);
-	float v = (fY * height);
-
-	fX += 1.f;
-	fY += 1.f;
-	
-	float u2 = (fX * width);
-	float v2 = (fY * height);
-
-	// PILOT-ICON-UV: derive the photo-atlas width from the real texture instead of a
-	// hardcoded 256 (a campaign/compat photo atlas may differ); mirrors the mech-icon fix.
-	{
-		DWORD aw = 0, ah = 0;
-		float fw = 256.f;
-		if ( mc2::textures::ready() &&
-		     mc2::textures::logicalSize( icon.getTextureHandle(), aw, ah ) && aw > 0 )
-			fw = static_cast<float>(aw);
-		icon.setFileWidth( fw );
-	}
-	icon.setUVs( u, v, u2, v2 );
-
+	// One image per pilot from the manifest; an unmapped pilot draws the default portrait (logged once), never a guessed cell.
+	if ( !unit_icons::applyPilotPortrait( icon, pPilot->getFileName() ) )
+		icon.setUVs( 0, 0, 0, 0 );
 }
 
 long LogisticsPilotListBox::AddItem( std::unique_ptr<aListItem> pNewItem )

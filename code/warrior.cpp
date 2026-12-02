@@ -1,4 +1,5 @@
 #include "unit_display_name.h"
+#include "icon_registry.h"
 #include <filesystem>
 #include "tick_commit.h"
 //===========================================================================//
@@ -248,6 +249,7 @@ void MechWarrior::init (bool create) {
 	audioStr[0] = '\0';
 	brainStr[0] = '\0';
 	photoIndex = 0;
+	portraitKey[0] = '\0';
 	
 	rank = WARRIOR_RANK_GREEN;
 	for (int i = 0; i < NUM_SKILLS; i++) {
@@ -449,6 +451,14 @@ long MechWarrior::init (FitIniFile* warriorFile) {
 	result = warriorFile->readIdInt("PictureIndex", photoIndex);
 	if (result != NO_ERR)
 		photoIndex = 0;
+
+	// The portrait is chosen by the offline manifest from the profile's file stem, never from PictureIndex.
+	{
+		const char* file = warriorFile->getFilename();
+		const std::string stem = file ? std::filesystem::path( file ).stem().string() : std::string();
+		setPortraitKey( stem );
+		unit_icons::registerPilotName( name, stem );
+	}
 
 	strcpy( callsign, name );
 	if (callsign[0] != '\0')
@@ -1218,4 +1228,10 @@ void MechWarrior::shutdown (void) {
 			warriorList[i] = nullptr;
 		}
 	}
+}
+
+void MechWarrior::setPortraitKey (std::string_view stem) {
+	const size_t length = std::min( stem.size(), sizeof( portraitKey ) - 1 );
+	memcpy( portraitKey, stem.data(), length );
+	portraitKey[length] = '\0';
 }

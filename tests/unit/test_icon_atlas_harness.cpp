@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "icon_registry.h"
 #include "icon_decode_cache.h"
+#include "pilot_portrait_manifest.h"
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -253,4 +254,19 @@ TEST_CASE("icon_atlas_harness/hud_shrink_averages_instead_of_skipping_pixels") {
     resampleIcon(edge, one, 1, 1, 1);
     CHECK((one[0] & 0x00ffffff) == 0x0000ff);
     CHECK((one[0] >> 24) == 128);
+}
+
+TEST_CASE("icon_atlas_harness/pilot_portrait_manifest_lookup") {
+    PortraitManifest manifest;
+    CHECK_FALSE(manifest.merge("not json"));
+    CHECK_FALSE(manifest.merge(R"({"version":1})"));
+    // Stock first, then the mod: the mod's row wins, a pilot the mod does not list keeps its stock portrait.
+    REQUIRE(manifest.merge(R"({"default":"data/art/pilots/26.png","pilots":{"pmwflash":"data/art/pilots/06.png","pmwtwitch":"data/art/pilots/22.png","_dead":"data/art/pilots/27.png"}})"));
+    REQUIRE(manifest.merge(R"({"default":"data/art/pilots/26.png","pilots":{"PMWFlash":"data/art/pilots/mother-s-clan/30.png"}})"));
+    CHECK(manifest.find("pmwflash") == "data/art/pilots/mother-s-clan/30.png");   // custom beats stock, case-insensitive
+    CHECK(manifest.find("pmwtwitch") == "data/art/pilots/22.png");               // stock stays stock
+    CHECK(manifest.find("pmwnobody").empty());                                  // unmapped: the caller draws the default, never a guessed cell
+    CHECK(PortraitManifest::iconKey(manifest.find("pmwflash")) == "pilot/mother-s-clan/30");
+    CHECK(PortraitManifest::iconKey(manifest.defaultFile) == "pilot/26");
+    CHECK(PortraitManifest::iconKey(manifest.find("_dead")) == "pilot/27");
 }
