@@ -1412,7 +1412,6 @@ int EditorMFCApp::ExitInstance()
 
 	{
 		Environment.TerminateGameEngine();
-		gos_PushCurrentHeap(0); // TerminateGameEngine() forgets to do this
 	}
 	if (false) {
 		ExitGameOS();

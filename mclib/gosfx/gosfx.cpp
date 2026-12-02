@@ -7,9 +7,6 @@
 //'GFX#'
 static const uint32_t gosFX_fourccGFX = 0x47465823;
 
-HGOSHEAP
-	gosFX::Heap = nullptr;
-
 DEFINE_TIMER(gosFX, Animation_Time);
 DEFINE_TIMER(gosFX, Draw_Time);
 DWORD
@@ -34,11 +31,6 @@ void
 	gosFX::InitializeClasses()
 {
 	Verify(FirstFreegosFXClassID <= Stuff::LastgosFXClassID);
-
-	Verify(!Heap);
-	Heap = gos_CreateMemoryHeap("gosFX");
-	Check_Pointer(Heap);
-	gos_PushCurrentHeap(Heap);
 
 	Effect::InitializeClass();
 	ParticleCloud::InitializeClass();
@@ -68,7 +60,6 @@ void
 	Effect_Against_Motion_data[1][2] = 1.0f;
 	Effect_Against_Motion_data[2][2] = 0.0f;
 
-	gos_PopCurrentHeap();
 
 	StatisticFormat("");
 	StatisticFormat("gosFX");
@@ -112,10 +103,6 @@ void
 	PointCloud::TerminateClass();
 	ParticleCloud::TerminateClass();
 	Effect::TerminateClass();
-
-	Check_Pointer(Heap);
-	gos_DestroyMemoryHeap(Heap,true);
-	Heap = nullptr;
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

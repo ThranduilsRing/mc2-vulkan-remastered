@@ -71,10 +71,6 @@ unsigned
 	Limits::Max_Number_ScreenQuads_Per_Frame,
 	Limits::Max_Size_Of_LightMap_MemoryStream;
 
-HGOSHEAP
-	MidLevelRenderer::Heap = nullptr,
-	MidLevelRenderer::StaticHeap = nullptr;
-
 DEFINE_TIMER(MidLevelRenderer, Scene_Draw_Time);
 
 DEFINE_TIMER(MidLevelRenderer, Transform_Time);
@@ -116,15 +112,6 @@ void
 	)
 {
 	Verify(FirstFreeMLRClassID <= LastMLRClassID);
-
-	Verify(!StaticHeap);
-	StaticHeap = gos_CreateMemoryHeap("MLR Static");
-	Check_Pointer(StaticHeap);
-	gos_PushCurrentHeap(StaticHeap);
-
-	Verify(!Heap);
-	Heap = gos_CreateMemoryHeap("MLR");
-	Check_Pointer(Heap);
 
 	Limits::Max_Number_Vertices_Per_Frame = Max_Number_Vertices_Per_Frame;
 	Limits::Max_Number_Primitives_Per_Frame = Max_Number_Primitives_Per_Frame;
@@ -185,7 +172,6 @@ void
 //		GOSVertex::SetFogTableEntry(i+1, 700.0f, 1000.0f, 0.0f);
 //	}
 
-	gos_PopCurrentHeap();
 
 	//
 	//-------------------------
@@ -302,14 +288,6 @@ void
 	MLRClipper::TerminateClass();
 	MLRTexturePool::TerminateClass();
 	MLRLight::TerminateClass();
-
-	Check_Pointer(Heap);
-	gos_DestroyMemoryHeap(Heap);
-	Heap = nullptr;
-
-	Check_Pointer(StaticHeap);
-	gos_DestroyMemoryHeap(StaticHeap);
-	StaticHeap = nullptr;
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
