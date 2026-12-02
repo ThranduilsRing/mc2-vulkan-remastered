@@ -103,7 +103,8 @@ def test_campaign_resolver_uses_named_campaign_instead_of_bundled_stock(tmp_path
 def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
     import pytest
     import sweep_campaign as sweep
-    monkeypatch.setattr(sweep.socket, "gethostname", lambda: "DESKTOP-Q11RABS")
+    monkeypatch.setattr(sweep.socket, "gethostname", lambda: "MacBook-Air-4.local")
+    monkeypatch.setenv("MC2_CAMPAIGN_TEST_HOST", "macbook-air-4.local")
 
     monkeypatch.setenv("MC2_BOOT_TO_SCREEN", "loadgame")
     monkeypatch.setenv("MC2_DIAG_TAGS", "VFX_COMBAT")
@@ -128,6 +129,7 @@ def test_play_campaign_can_resume_through_load_game(monkeypatch, tmp_path):
 def test_play_campaign_refuses_pc_before_creating_files(monkeypatch, tmp_path):
     import pytest
     monkeypatch.setattr(sc.socket, "gethostname", lambda: "OWNER-PC")
-    with pytest.raises(RuntimeError, match="restricted to the laptop"):
+    monkeypatch.delenv("MC2_CAMPAIGN_TEST_HOST", raising=False)
+    with pytest.raises(RuntimeError, match="restricted to the configured test host DESKTOP-Q11RABS"):
         sc.play_campaign(tmp_path / "mc2.exe", "stock", tmp_path / "proofs")
     assert not (tmp_path / "proofs").exists()

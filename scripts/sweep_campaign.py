@@ -24,6 +24,8 @@ sys.path.insert(0, str(HERE))
 from smoke_lib import nofocus  # noqa: E402
 
 def resolve(deploy, name):
+    if name == "stock":
+        return {"active_mod": "", "mc2_mod_deps_string": "", "fit": "campaign", "expected_missions": None}
     out = subprocess.run([sys.executable, str(HERE / "resolve_campaign_config.py"), deploy, name],
                          capture_output=True, text=True,
                          **nofocus.hidden_kwargs())
@@ -95,8 +97,9 @@ def playthrough_capture(mission, line, stages):
 
 def play_campaign(exe, campaign, out_root):
     """Called only by run_smoke: reuse the player brain, never force objectives."""
-    if socket.gethostname().casefold() != "desktop-q11rabs":
-        raise RuntimeError("--play-campaign is restricted to the laptop testbed DESKTOP-Q11RABS")
+    test_host = os.environ.get("MC2_CAMPAIGN_TEST_HOST", "DESKTOP-Q11RABS")
+    if socket.gethostname().casefold() != test_host.casefold():
+        raise RuntimeError(f"--play-campaign is restricted to the configured test host {test_host}")
     deploy = exe.resolve().parent
     cfg = resolve(str(deploy), campaign)
     out = Path(out_root) / campaign
@@ -182,10 +185,7 @@ def main():
     deploy = args[2]
     if re.search(r"mc2-win64-v0\.4|owner-test", deploy.replace("\\", "/")) and "--allow-owner-install" not in flags:
         sys.exit("sweep_campaign: refusing the owner install %s (pass --allow-owner-install to override)" % deploy)
-    if name == "stock":
-        cfg = {"active_mod": "", "mc2_mod_deps_string": "", "fit": "campaign", "expected_missions": None}
-    else:
-        cfg = resolve(deploy, name)
+    cfg = resolve(deploy, name)
     exe = os.path.join(deploy, "mc2.exe")
     tag = re.sub(r"[^A-Za-z0-9]", "_", name)[:20]
     outp = os.path.join(deploy, f"sweep_{tag}_out.txt")
