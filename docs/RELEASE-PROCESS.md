@@ -143,12 +143,20 @@ libunwind, libatomic, and libcurl.
 Assemble in a fresh directory from the release-reviewed stock install. Run
 `python3 scripts/release_asset_guard.py "$stage"` on the loose inputs before
 packing. Keep local mods out of the stage. Run
-`python3 tools/assets/pack_assets.py build "$stage" "$packed"` to generate the
-stock and loose packs. Carry the stock FSTs for the compatibility fallback and
+the following from the source root with Python 3.14, NumPy, and Pillow:
+
+```bash
+PYTHONPATH=scripts python3.14 tools/mc2pak.py pack --install "$stage"
+PYTHONPATH=scripts python3.14 tools/assets/pack_assets.py build "$stage" "$packed"
+python3 tools/assets/apply_pack.py "$stage" "$packed"
+cmake --install build64-ninja --prefix "$stage" --component LinuxBeta
+```
+
+Carry the stock FSTs for the compatibility fallback and
 the reviewed files outside the packer's coverage. Include `mc2`, its shaders,
 the editor, `crashpad_handler`, `EULA.txt`, `license.txt`, `LICENSES.md`, and
-`THIRD_PARTY_NOTICES.md`. Install `scripts/run-mc2-linux.sh` as executable
-`run-mc2` beside `mc2` and archive the final stage with
+`THIRD_PARTY_NOTICES.md`. The install component places the launcher and license
+files beside `mc2`. Archive the final stage with
 `tar -czf mc2-linux-x86_64.tar.gz -C "$stage" .`.
 
 Options are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
@@ -168,9 +176,36 @@ Keep the Windows target dependencies separate from the Linux triplet.
 ```bash
 xwin --accept-license splat --output "$cross/sdk" \
   --use-winsysroot-style --preserve-ms-arch-notation
-curl -fLsS \
-  https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-20.1.8/llvm/cmake/platforms/WinMsvc.cmake \
-  -o "$cross/WinMsvc.cmake"
+llvm_platforms=https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-20.1.8/llvm/cmake/platforms
+for file in WinMsvc.cmake ClangClCMakeCompileRules.cmake; do
+  curl -fLsS "$llvm_platforms/$file" -o "$cross/$file"
+done
+mkdir -p "$cross/triplets"
+cat >"$cross/llvm-rc.sh" <<'EOF'
+#!/bin/sh
+set -eu
+root=$(dirname "$0")
+set -- "$root"/sdk/"Windows Kits"/10/Include/* "$@"
+sdk=$1
+shift
+exec /usr/lib/llvm-20/bin/llvm-rc /I "$sdk/um" /I "$sdk/shared" /I "$sdk/ucrt" "$@"
+EOF
+chmod +x "$cross/llvm-rc.sh"
+cat >"$cross/triplets/x64-windows.cmake" <<EOF
+set(VCPKG_TARGET_ARCHITECTURE x64)
+set(VCPKG_CRT_LINKAGE dynamic)
+set(VCPKG_LIBRARY_LINKAGE dynamic)
+set(VCPKG_BUILD_TYPE release)
+set(VCPKG_LOAD_VCVARS_ENV OFF)
+set(VCPKG_CMAKE_SYSTEM_NAME Windows)
+set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "$cross/WinMsvc.cmake")
+set(VCPKG_CMAKE_CONFIGURE_OPTIONS
+    -DLLVM_NATIVE_TOOLCHAIN=/usr/lib/llvm-20
+    -DLLVM_WINSYSROOT=$cross/sdk
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+    -DCMAKE_RC_COMPILER=$cross/llvm-rc.sh
+    -DHOST_ARCH=x86_64)
+EOF
 cmake -S . -B build-win-beta -G Ninja \
   -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" \
@@ -178,7 +213,8 @@ cmake -S . -B build-win-beta -G Ninja \
   -DVCPKG_OVERLAY_TRIPLETS="$cross/triplets" -DVCPKG_TARGET_TRIPLET=x64-windows \
   -DVCPKG_HOST_TRIPLET=x64-linux -DVCPKG_MANIFEST_DIR="$PWD/3rdparty" \
   -DLLVM_NATIVE_TOOLCHAIN=/usr/lib/llvm-20 -DLLVM_WINSYSROOT="$cross/sdk" \
-  -DHOST_ARCH=x86_64 -DVulkan_INCLUDE_DIR="$vulkan/include" \
+  -DHOST_ARCH=x86_64 -DCMAKE_RC_COMPILER="$cross/llvm-rc.sh" \
+  -DVulkan_INCLUDE_DIR="$vulkan/include" \
   -DCMAKE_C_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin' \
   -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin'
 cmake --build build-win-beta --target mc2 EditorShell
