@@ -506,9 +506,9 @@ target_compile_definitions(mc2_tests PRIVATE
 # in the compile-cache key (W114 replayed a deleted worktree's path).
 target_include_directories(mc2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(MSVC)
-    target_compile_options(mc2_tests PRIVATE /FItest_repo_root.h)
+    target_compile_options(mc2_tests PRIVATE /FItest_repo_root.h "/pathmap:${MC2_WORKTREE_ROOT}=.")
 else()
-    target_compile_options(mc2_tests PRIVATE SHELL:-include\ test_repo_root.h)
+    target_compile_options(mc2_tests PRIVATE SHELL:-include\ test_repo_root.h "-ffile-prefix-map=${MC2_WORKTREE_ROOT}=.")
 endif()
 
 if(MSVC)
