@@ -37,7 +37,8 @@ def audit(files):
             failures.append(path + ': retired GL header dependency')
     for path in (PREFIX + 'gos_render.cpp', 'editor/EditorGosRender.cpp',
                  'editor/shell/main.cpp', 'ui_editor/UiEditorMain.cpp'):
-        if 'SDL_WINDOW_VULKAN' not in code(files[path]):
+        tokens = code(files[path])
+        if 'SDL_WINDOW_VULKAN' not in tokens and 'SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN' not in tokens:
             failures.append(path + ': native SDL window flag missing')
     for path in (PREFIX + 'gos_render.cpp', 'editor/EditorGosRender.cpp'):
         if 'SDL_GetWindowSizeInPixels' not in code(files[path]):
