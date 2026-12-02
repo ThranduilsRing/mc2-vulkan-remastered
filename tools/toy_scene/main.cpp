@@ -4,17 +4,20 @@
 #include "gos_render.h"
 #include "gos_host_vk.h"
 #include "gos_postprocess.h"
+#include "gos_mech_batcher.h"
 #include "gos_static_prop_batcher.h"
 #include "mclib/prop_light_contract.h"
 #include "vulkan_context.h"
 #include "engine_present_vk.h"
 #include "vulkan_terrain_island.h"
 #include "vulkan_color_prop_island.h"
+#include "vulkan_mech_island.h"
 #include "vulkan_shadow_island_live.h"
 #include "mclib/msl.h"
 #include "mclib/fastfile.h"
 #include "mclib/packet.h"
 #include "mclib/vertex.h"
+#include "mclib/texture_assets.h"
 #include "RenderCore/FramePackets.h"
 #include "GuiRuntime/GuiRuntime.h"
 #include <SDL3/SDL.h>
@@ -36,6 +39,7 @@ extern void gos_SetPropLightContract(const float*, const float*, float, const fl
 extern uint32_t g_mc2RenderFrame;
 extern FastFile** fastFiles;
 extern long maxFastFiles;
+extern long turn;
 
 namespace {
 struct StockArchives {
@@ -157,6 +161,24 @@ int main(int argc, char** argv) {
     std::array<float, kPatchSide * kPatchSide> heights{};
     const bool stockTerrain = loadTerrainPatch(heights);
     std::printf("toy_scene terrain=%s\n", stockTerrain ? "mc2_01" : "flat preview");
+    mc2::textures::startSources();
+    TG_TypeMultiShape atlasType;
+    TG_AnimateShape atlasWalk;
+    std::unique_ptr<TG_MultiShape> atlas;
+    DWORD atlasTexture = 0xffffffffu;
+    auto& mechBatcher = GpuMechBatcher::instance();
+    if (atlasType.LoadBinaryCopy("data/tgl/atlas.tgl") == 0 &&
+        atlasWalk.LoadBinaryCopy("data/tgl/atlaswalk.agl") == 0 && atlasWalk.GetNumFrames() > 0) {
+        atlas.reset(atlasType.CreateFrom());
+        atlasWalk.SetAnimationState(atlas.get());
+        char name[256]{};
+        atlasType.GetTextureName(0, name, sizeof(name));
+        const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
+        atlasTexture = mc2::textures::load(path.c_str(), gos_Texture_Solid, gosHint_DontShrink);
+        mechBatcher.registerVehicleType(&atlasType);
+        mechBatcher.finalizeGeometry();
+    }
+    std::printf("toy_scene mech=%s\n", atlas ? "Atlas walk" : "unavailable");
     auto& batcher = GpuStaticPropBatcher::instance();
     auto mesh = makeMesh(false);
     ModelOverrideRecord material;
@@ -182,7 +204,8 @@ int main(int argc, char** argv) {
     }
     std::sort(textures.begin(), textures.end());
     toy_scene::OrbitCamera camera;
-    camera.target = {{0, 20, 0}};
+    camera.target = {{atlas ? 16.f : 0.f, 20, 0}};
+    if (atlas) camera.distance = 150.f;
     std::array<float, 3> sun{{-.4f, .8f, -.3f}};
     bool running = true, ok = true;
     while (running) {
@@ -194,6 +217,7 @@ int main(int argc, char** argv) {
         if (!running) break;
         if (headless && std::chrono::steady_clock::now() - start > std::chrono::seconds(30)) { ok = false; break; }
         ++g_mc2RenderFrame;
+        ++turn;
         GuiRuntime::NewFrame();
         ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
@@ -225,6 +249,7 @@ int main(int argc, char** argv) {
         rebuild |= ImGui::SliderFloat2("UV scale", params.uvScale, .1f, 10);
         rebuild |= ImGui::Button("Apply texture set");
         ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
+        ImGui::TextUnformatted(atlas ? "Mech: Atlas walk" : "Mech: unavailable");
         ImGui::End();
         if (rebuild) {
             context.waitIdle("toy material update");
@@ -267,6 +292,20 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 4; ++i) instance.modelMatrix[i * 5] = 1;
         instance.actorTint = mc2::prop_light::kNeutral | 0xffffu;
         batcher.submitCachedInstance(instance);
+        bool mechSubmitted = false;
+        if (atlas) {
+            const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+            const auto frame = static_cast<long>(elapsed * atlasWalk.GetFrameRate()) % atlasWalk.GetNumFrames();
+            atlas->SetFrameNum(static_cast<float>(frame));
+            glm::vec3 position(-35, 0, 0);
+            glm::quat rotation(1, 0, 0, 0);
+            atlas->TransformMultiShape_HierarchyOnly(&position, &rotation);
+            GpuMechSubmitDesc mech{};
+            mech.mechShape = atlas.get();
+            mech.slot0TexHandle = atlasTexture;
+            mechSubmitted = mechBatcher.submitActor(mech);
+            mechBatcher.flush();
+        }
         auto* post = getGosPostProcess();
         post->beginScene();
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, &instance, 1);
@@ -287,6 +326,7 @@ int main(int argc, char** argv) {
         std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
         if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
+        if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { ok = false; break; }
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();
@@ -300,6 +340,9 @@ int main(int argc, char** argv) {
     }
     context.waitIdle("toy shutdown");
     batcher.onMapUnload();
+    mechBatcher.onMapUnload();
+    atlas.reset();
+    if (atlasTexture != 0xffffffffu) mc2::textures::release(atlasTexture);
     mesh.reset();
     GuiRuntime::Shutdown();
     gos_DestroyRenderer();
