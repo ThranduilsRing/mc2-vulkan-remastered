@@ -209,10 +209,9 @@ void init(std::string first = {}, int cw = 25, int ch = 30) {
 
     std::set<std::string> loose;
     std::error_code ec;
-    for (std::filesystem::recursive_directory_iterator it("data/art/mechicons", ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file()) collect(it->path().generic_string().c_str(), &loose);
-    for (std::filesystem::directory_iterator it("data/art/pilots", ec), end; !ec && it != end; it.increment(ec))
-        if (it->is_regular_file()) collect(it->path().generic_string().c_str(), &loose);
+    // The VFS lists loose AND packed (paks/loose.mc2pak) files: a deployed install keeps the stock portraits only in the pack.
+    for (const char* dir : {"data/art/mechicons/", "data/art/pilots/"})
+        for (const auto& entry : mc2::vfs::enumerate(dir, {}, true)) collect(entry.key.c_str(), &loose);
     EnumerateModFiles("data/art/mechicons/", collect, &loose);
     EnumerateModFiles("data/art/pilots/", collect, &loose);
     for (long i = 0; i < numFastFiles; ++i) {
