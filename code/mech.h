@@ -434,10 +434,12 @@ class BattleMech : public Mover {
 		}
 			
 		virtual void init (bool create, ObjectTypePtr _type);
+		void initWithAppearance(bool create, ObjectTypePtr type, const char* appearanceName);
 
 		virtual long init (FitIniFile* mechFile);
 
 		virtual long init (DWORD variantNum);
+		long initFromChassis(DWORD variantNum, const char* chassis);
 
 		virtual long init (FilePtr mechFile);
 

@@ -107,11 +107,16 @@ static unsigned int packageHardpointFromCsv(const BattleMech* mech, CSVFile* mec
 
 long BattleMech::init (DWORD variantNum)
 {
+	return initFromChassis(variantNum, getObjectType()->getAppearanceTypeName());
+}
+
+long BattleMech::initFromChassis(DWORD variantNum, const char* chassis)
+{
 	ZoneScopedN("BattleMech::init(variantNum)");
 	CSVFile mechFile;
 	
 	FullPathFileName csvName;
-	csvName.init(objectPath,getObjectType()->getAppearanceTypeName(),".csv");
+	csvName.init(objectPath,chassis,".csv");
 
 	variantID = variantNum;
 	

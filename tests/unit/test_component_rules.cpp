@@ -206,6 +206,11 @@ TEST_CASE("components/stock sequential mount uses the real table; location mode 
 }
 
 #include "call_in_rp.h"
+TEST_CASE("components/call-in divides entries between two support tabs") {
+    CHECK(mc2::callin::firstPageEnd(10) == 5);
+    CHECK(mc2::callin::firstPageEnd(9) == 5);
+    CHECK(mc2::callin::firstPageEnd(0) == 0);
+}
 TEST_CASE("components/call-in select-cancel refunds once; select-place spends once") {
     const long costs[] = {100, 250};
     auto costOf = [&](std::size_t i) { return costs[i]; };

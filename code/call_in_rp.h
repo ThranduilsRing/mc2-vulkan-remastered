@@ -3,6 +3,7 @@
 // and stays spent once placed. Pure selection bookkeeping so a unit test pins the RP flow.
 #include <cstddef>
 namespace mc2::callin {
+constexpr int firstPageEnd(int count) { return (count + 1) / 2; }
 inline void select(int& selected, int index) { selected = index; }
 // Returns the refund (0 when nothing valid is selected) and clears the selection.
 template<class CostOf>

@@ -2,6 +2,7 @@
 #include "Gates/render_options.h"
 #include "../code/game_rules.h"
 #include <algorithm>
+#include <future>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,10 +24,10 @@ std::string takeCampaignStart();
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
 struct CampaignMenuEntry { std::string key, text, group, author; };
 std::vector<CampaignMenuEntry> otherModCampaigns();   // all installed campaigns with manifest labels and families; key = "<mod>::<fit>"
-std::vector<CampaignMenuEntry> packMissions();        // Solo Missions of every installed mission pack; key = "<mod>::mission:<stem>"
+std::future<std::vector<CampaignMenuEntry>> scanPackMissions();
 inline constexpr std::string_view kStockNoModKey = "::campaign";   // stock campaign with no mod layer mounted
 inline bool isCrossModKey(std::string_view key) { return key.find("::") != std::string_view::npos; }
-// A packMissions() key -> its pack and mission stem; false (both empty) for a stock Solo Missions row.
+// A packed mission key -> its pack and mission stem; false for stock and loose rows.
 inline bool splitPackMission(std::string_view key, std::string& pack, std::string& stem) {
     constexpr std::string_view sep = "::mission:";
     const auto at = key.find(sep);
@@ -44,6 +45,7 @@ inline std::string saveLoadMod(bool recorded, std::string_view modField, std::st
     return recorded ? loadModField(modField) : std::string(activeMod);
 }
 std::string activeModId();                           // the mounted campaign mod ("" = stock)
+bool isMc2xCampaign();
 std::string activeModDeps();                           // the mounted add-on layers (MC2_MOD_DEPS)
 std::string activeBase();                              // the mounted compatibility base ("" = none), shown read-only in Game Rules
 // The mod layers a game runs under: the campaign mod (MC2_ACTIVE_MOD, "" = stock) and the add-ons over it (MC2_MOD_DEPS).

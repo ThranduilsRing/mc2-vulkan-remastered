@@ -115,3 +115,19 @@ GuiMetadata {
     legacyRectSource = "child_relative_xywh"
     visible = false
 }
+
+GuiCombo {
+    key = "game.mcl_mp_loadmap_list0.combo.campaign_pack"
+    pageKey = "game.mcl_mp_loadmap_list0"
+    rect = "198,109,158,20"
+    font = "Agency Regular"
+    fontSize = 14
+    colorArgb = "0xffc66600"
+    fillColorArgb = "0xff0a1424"
+    borderColorArgb = "0xffc66600"
+    highlightColorArgb = "0xff3a5f8a"
+    popupHeight = 145
+    itemHeight = 18
+    itemOffsetX = 4
+    itemOffsetY = 2
+}

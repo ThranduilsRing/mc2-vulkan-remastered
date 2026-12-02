@@ -363,6 +363,8 @@ void OptionsXScreen::update()
 		LogisticsScreen::update();
 
 		tabAreas[curTab]->update();
+		if ( curTab == 0 && !defsHelpHovered && tabAreas[0]->hasDefsUiPage() )
+			setDefsElementText( defsHelpTextKey, static_cast<const OptionsGraphics*>(tabAreas[0].get())->helpText() );
 	}
 	
 
@@ -848,8 +850,7 @@ void OptionsGraphics::update()
 {
 	if (hasDefsUiPage()) {
 		hideLegacyElements();
-		setDefsElementText("game.mcl_optionsgraphics.text.help_text",
-			hoveredHelp ? hoveredHelp : "Graphics settings are saved automatically and apply live.");
+		setDefsElementVisible("game.mcl_optionsgraphics.text.help_text", false);
 		LogisticsScreen::update();
 		return;
 	}
