@@ -428,10 +428,10 @@ TEST_CASE("MissionEnvironment/explicit session profile wins over mounted active 
 TEST_CASE("MissionWeather/VFS priority, FIT fallback and saved tick retain wetness") {
     namespace weather = GameAdapters::Environment;
     using C = RenderCore::WeatherConditions;
+    const auto fixture = std::filesystem::path(MC2_REPO_ROOT) / "tests/fixtures/mods/weather-sky/data";
     MountedProfiles files;
     mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active("env-active");
     mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
-    const auto fixture = std::filesystem::path(__FILE__).parent_path().parent_path() / "fixtures/mods/weather-sky/data";
     const auto sidecar = "data/missions/mc2_01.weather.json";
     const auto clear = "data/weather/presets/fixture/clear.json";
     const auto rain = "data/weather/presets/fixture/cold_rain.json";
