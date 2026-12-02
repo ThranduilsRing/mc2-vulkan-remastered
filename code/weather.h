@@ -13,8 +13,8 @@
 // Include Files
 #ifndef MCLIB_H
 #include"mclib.h"
-#include "../RenderCore/MissionWeather.h"
-#include <optional>
+#include <memory>
+#include <string_view>
 
 class Camera;
 #endif
@@ -93,9 +93,8 @@ class Weather
 		static constexpr uint32_t kWeatherSeed = 0x57454154u;
 		uint32_t		rngState = kWeatherSeed;	// The weather's own random stream (see randomNumber).
 		uint32_t		rngDraws = 0;
-		std::optional<RenderCore::MissionWeather> authoredWeather;
-		RenderCore::WeatherSample weatherSample;
-		DWORD weatherTick = 0;
+		struct AuthoredWeather;
+		std::unique_ptr<AuthoredWeather> authoredWeather;
 		long			randomNumber (long range);
 		bool			rollDice (long percent);
 		
@@ -107,10 +106,7 @@ class Weather
 		void advanceMissionWeather();
 		void queueMissionPrecipitation(Camera& camera) const;
 
-		Weather (void)
-		{
-			init();
-		}
+		Weather();
 		
 		void init (void)
 		{
@@ -136,10 +132,7 @@ class Weather
 		
 		void destroy (void);
 		
-		~Weather (void)
-		{
-			destroy();
-		}
+		~Weather();
 		
 		void init (DWORD maxDrops, float startingRain, float baseRainChance, float baseLighteningChance = BASE_LIGHTENING_CHANCE);
 		

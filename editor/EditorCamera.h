@@ -266,7 +266,8 @@ public:
 			// admission and producing the "GPU path renders zero / falls back to
 			// CPU look" symptom. Mirrors code/gamecam.cpp:178-185 exactly.
 			// The game's per-frame scene light producer (GameCamera::renderTerrainSceneState calls the same function).
-			const auto weatherSample = weatherPreview ? weatherPreview->sample(weatherPreviewTick, 30) : RenderCore::WeatherSample{};
+			const auto weatherSample = weatherPreview
+				? weatherPreview->sample(weatherPreviewTick, RenderCore::kMissionWeatherTickHz) : RenderCore::WeatherSample{};
 			GameAdapters::Environment::publishWeather(weatherSample, weatherPreviewTick);
 			GameAdapters::Environment::publishFrameLightState(*this);
 

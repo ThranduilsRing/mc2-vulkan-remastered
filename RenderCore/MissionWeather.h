@@ -7,17 +7,22 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace RenderCore {
 
+inline constexpr unsigned kMissionWeatherTickHz = 30;
+
 struct WeatherConditions {
-    enum Field { Rain, Snow, Hail, Visibility, Temperature, East, North, HighEast, HighNorth,
-                 Drain, Melt, Dust, Lightning, Count };
-    std::array<double, Count> values{};
+    enum class Field { Rain, Snow, Hail, Visibility, Temperature, East, North, HighEast, HighNorth,
+                       Drain, Melt, Dust, Lightning, Count };
+    using enum Field;
+    std::array<double, std::to_underlying(Field::Count)> values{};
     // Base, top and coverage, keyed by the authored layer ID.
     std::map<std::string, std::array<double, 3>> clouds;
-    double operator[](Field field) const { return values[field]; }
+    double operator[](Field field) const { return values[std::to_underlying(field)]; }
+    double& operator[](Field field) { return values[std::to_underlying(field)]; }
 };
 
 struct WeatherSample {
@@ -32,8 +37,8 @@ class MissionWeather {
     WeatherConditions initial_;
     std::vector<Key> keys_;
 
-    static void require(bool valid, const char* reason) {
-        if (!valid) throw std::invalid_argument(reason);
+    static void require(bool valid, std::string_view reason) {
+        if (!valid) throw std::invalid_argument(std::string(reason));
     }
 
     static void object(const Json& doc, std::initializer_list<std::string_view> keys) {
@@ -68,23 +73,23 @@ class MissionWeather {
             const auto& wind = doc.at(name);
             require(wind.is_array() && wind.size() == 2, "weather wind requires east and north");
             const auto east = name == std::string_view("windLowMps") ? C::East : C::HighEast;
-            result.values[east] = number(wind.at(0));
-            result.values[east + 1] = number(wind.at(1));
+            result[east] = number(wind.at(0));
+            result[east == C::East ? C::North : C::HighNorth] = number(wind.at(1));
         }
-        const auto rate = [&](const char* name, double fallback) {
+        const auto rate = [&](std::string_view name, double fallback) {
             const auto value = doc.contains(name) ? number(doc.at(name)) : fallback;
             require(value >= 0, "negative weather rate");
             return value;
         };
-        result.values[C::Rain] = rate("rainMmH", -1);
-        result.values[C::Snow] = rate("snowMmH", -1);
-        result.values[C::Hail] = rate("hailMmH", -1);
-        result.values[C::Drain] = rate("drainMmH", 1);
-        result.values[C::Melt] = rate("meltMmH", 0);
-        result.values[C::Dust] = rate("dustDensity", 0);
-        result.values[C::Lightning] = rate("lightningPerMinute", 0);
-        result.values[C::Temperature] = number(doc.at("temperatureC"));
-        result.values[C::Visibility] = number(doc.at("visibilityM"));
+        result[C::Rain] = rate("rainMmH", -1);
+        result[C::Snow] = rate("snowMmH", -1);
+        result[C::Hail] = rate("hailMmH", -1);
+        result[C::Drain] = rate("drainMmH", 1);
+        result[C::Melt] = rate("meltMmH", 0);
+        result[C::Dust] = rate("dustDensity", 0);
+        result[C::Lightning] = rate("lightningPerMinute", 0);
+        result[C::Temperature] = number(doc.at("temperatureC"));
+        result[C::Visibility] = number(doc.at("visibilityM"));
         require(result[C::Visibility] > 0 && result[C::Dust] <= 1, "invalid visibility or dust");
         if (doc.contains("clouds")) {
             const auto& clouds = doc.at("clouds");
@@ -110,8 +115,7 @@ class MissionWeather {
         for (std::size_t i = 0; i < result.values.size(); ++i)
             result.values[i] = std::lerp(a.values[i], b.values[i], fraction);
         for (const auto& [id, layer] : a.clouds) {
-            const auto it = b.clouds.find(id);
-            const auto end = it == b.clouds.end() ? std::array{layer[0], layer[1], 0.0} : it->second;
+            const auto end = b.clouds.contains(id) ? b.clouds.at(id) : std::array{layer[0], layer[1], 0.0};
             const auto coverage = std::lerp(layer[2], end[2], fraction);
             if (coverage > 0)
                 result.clouds.emplace(id, std::array{std::lerp(layer[0], end[0], fraction),
