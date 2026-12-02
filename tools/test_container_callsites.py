@@ -45,7 +45,7 @@ def test_check_fails_when_the_header_count_is_stale(tmp_path, monkeypatch):
 
 
 def git(tmp_path, *args):
-    return subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout
+    return console_child.run_console(subprocess.run, ["git", *args], cwd=tmp_path, capture_output=True, text=True, check=True).stdout
 
 
 def test_remap_moves_rows_below_an_edit_and_drops_the_rows_on_edited_lines(tmp_path, monkeypatch):

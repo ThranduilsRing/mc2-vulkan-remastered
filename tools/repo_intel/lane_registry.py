@@ -38,6 +38,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 _DEFAULT_TTL_SECS = 12 * 3600
 _LOCK_WAIT_SECS = 5
@@ -54,10 +55,9 @@ def store_path(repo_root: Path) -> Path:
     if env:
         return Path(env)
     try:
-        r = subprocess.run(
+        r = console_child.run_console(subprocess.run,
             ["git", "-C", str(repo_root), "rev-parse", "--git-common-dir"],
-            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL
         )
         common = r.stdout.strip()
         if r.returncode == 0 and common:
@@ -349,10 +349,9 @@ def check_conflict(repo_root: Path, paths: Optional[list],
 
 def _branch_of(worktree) -> Optional[str]:
     try:
-        r = subprocess.run(
+        r = console_child.run_console(subprocess.run,
             ["git", "-C", str(worktree), "rev-parse", "--abbrev-ref", "HEAD"],
-            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL
         )
         return r.stdout.strip() or None
     except Exception:

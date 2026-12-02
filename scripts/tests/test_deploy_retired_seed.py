@@ -61,8 +61,7 @@ def test_retired_seed_hashes_match_real_blobs():
     for rel, digest in dp.RETIRED_SEED_PAYLOAD.items():
         known = set()
         ref = "mech-pbr-retexture-final" if rel.startswith("data/textures/mech_pbr/") else "c43ed3a2b^"
-        r = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=repo, capture_output=True,
-                           **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "show", f"{ref}:{rel}"], cwd=repo, capture_output=True)
         if r.returncode == 0:
             known.add(hashlib.sha256(r.stdout).hexdigest())
         if (seed / rel).is_file():
