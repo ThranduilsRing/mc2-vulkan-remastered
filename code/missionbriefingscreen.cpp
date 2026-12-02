@@ -32,6 +32,9 @@ constexpr int MAP_INDEX = 32;
 constexpr int BUTTON_TEXT = 34;
 constexpr int VIDEO_SCREEN = 33;
 constexpr int RP_INDEX = 1;
+// Owner 12-01: "the model should be a bit bigger". Scales the objective preview model; the preview
+// window is the free area of the VIDCOM box left of the buttons (see render()).
+constexpr float kObjectiveModelBoost = 2.6f;
 
 
 namespace {
@@ -171,6 +174,9 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 					float cl = r[0][0], cr = r[0][0] + r[0][2];
 					for ( int i = 1; i < n; i++ ) { cl = std::min( cl, r[i][0] ); cr = std::max( cr, r[i][0] + r[i][2] ); }
 					GuiRuntime::DrawUiRect( bx, by, cl - bx, bh, 0xff000000, true );
+					// The model is centred in the free area left of the buttons.
+					px = bx; py = by; pw = cl - bx; ph = bh;
+					camera.init( ( px - cox ) / sx, ( py - coy ) / sy, ( px + pw - cox ) / sx, ( py + ph - coy ) / sy );
 					GuiRuntime::DrawUiRect( cr, by, bx + bw - cr, bh, 0xff000000, true );
 					float y = by;
 					for ( int pass = 0; pass <= n; pass++ )	// gaps in the button column
@@ -341,7 +347,7 @@ void MissionBriefingScreen::update()
 				camera.setObject( objectiveModels[ID].c_str(), modelTypes[ID], modelColors[ID][0],
 					modelColors[ID][1], modelColors[ID][2] );
 
-				camera.setScale( modelScales[ID] );
+				camera.setScale( modelScales[ID] * kObjectiveModelBoost );
 				soundSystem->playDigitalSample( LOG_VIDEOBUTTONS );
 				statics[35].showGUIWindow( 0 );
 			}
@@ -408,7 +414,7 @@ void MissionBriefingScreen::update()
 					objectiveButtons[ID]->setColor( 0xffff0000 );
 				camera.setObject( objectiveModels[ID].c_str(), modelTypes[ID], modelColors[ID][0],
 					modelColors[ID][1], modelColors[ID][2]);
-				camera.setScale( modelScales[ID] );
+				camera.setScale( modelScales[ID] * kObjectiveModelBoost );
 				if ( !objectiveModels[ID].empty() )
 					statics[35].showGUIWindow( 0 );
 				else
