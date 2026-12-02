@@ -33,7 +33,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIRS = ("code", "mclib", "GameOS", "RenderCore", "RenderWorld", "GameAdapters", "EditorBridge", "editor", "tools")
 EXEMPT_PREFIX = ("mclib/math/",)
 ALLOW = {
-    # path: reason (none today: no engine file uses a glm column-convention helper)
+    # path: reason
+    "code/game_editor.cpp": "builds the column-convention view/grid/gizmo matrices ImGuizmo consumes; no engine matrix",
+    "editor/EditorInterface_gizmo.cpp": "builds the column-convention gizmo matrices ImGuizmo consumes; no engine matrix",
 }
 FORBIDDEN = re.compile(
     r"\bglm::(?:translate|rotate|scale|lookAt\w*|perspective\w*|ortho\w*|frustum\w*|mat4_cast|mat3_cast|toMat4|toMat3|"
