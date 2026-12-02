@@ -776,15 +776,14 @@ void ControlGui::renderSupportPage2()
 	{
 		drawRect( r, 0xff001a2e );
 		drawEmptyRect( r, border, border );
-		const long y = r.top + ( r.bottom - r.top - 16 ) / 2, pad = 6;
-		if ( !sub )
-			vehicleFont.render( title, r.left, y, r.right - r.left, 16, ink, 0, 1 );
+		// One centred line: the panel is too narrow for a name and a full price; the exact price is in the hover text.
+		const long y = r.top + ( r.bottom - r.top - 16 ) / 2;
+		char line[64];
+		if ( sub )
+			mc2::fmt::to_buf( line, "{} {}", mc2::fmt::safe( title ), mc2::fmt::safe( sub ) );
 		else
-		{
-			const long w = r.right - r.left;
-			vehicleFont.render( title, r.left + pad, y, w / 2, 16, ink, 0, 1 );
-			vehicleFont.render( sub, r.left + w * 11 / 20, y, w * 9 / 20 - pad, 16, ink, 0, 1 );
-		}
+			mc2::fmt::to_buf( line, "{}", mc2::fmt::safe( title ) );
+		vehicleFont.render( line, r.left, y, r.right - r.left, 16, ink, 0, 1 );
 	};
 	cell( page2TabRect(), "CALL-IN", nullptr, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
 	if ( !page2Active || !( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) )
@@ -795,7 +794,10 @@ void ControlGui::renderSupportPage2()
 	for ( int i = 0; i < cancel; ++i )
 	{
 		const auto& e = supportPage2[i];
-		mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
+		if ( e.cost >= 1000 && e.cost % 1000 == 0 )
+			mc2::fmt::to_buf( buffer, "{:d}K", mc2::fmt::as_i32( e.cost / 1000 ) );
+		else
+			mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
 		const bool picked = page2Selected == i;
 		const bool on = picked || ( !busy && e.cost <= rp );
 		cell( page2CellRect( i ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );

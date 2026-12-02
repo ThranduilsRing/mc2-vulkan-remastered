@@ -162,10 +162,10 @@ def write_mc2x_strings(source, deploy, mod="mc2x-compat"):
 # the prices and descriptions are the "Purchase and deploy ... for N CBILLS" strings of mc2xres.dll (caption = id - 1).
 # (label, pilot profile, Object2.pak packet = the buildings.csv FitID, HelpDesc string id)
 SUPPORT_PAGE2 = (
-    ("ICV", "pmwcarrier", 238, 30691), ("UW SPEC", "pmwspecialist", 1342, 30693), ("RESCUE", "pmwrescue", 219, 30699),
-    ("LCAC", "pmwlander", 1470, 30947), ("STINGER", "pmwstinger", 1420, 30949), ("HUMVEE", "pmwhumvee", 1336, 30951),
-    ("VTOL", "pmwtransport", 1465, 30953), ("DRONE", "pmwdrone", 1366, 34401), ("SUPPLY", "pmwsupply", 151, 34480),
-    ("MERCS", "pmwmercenary", 1444, 34490),
+    ("ICV", "pmp_carrier", 238, 30691), ("UW SPEC", "pmp_specialist", 1342, 30693), ("RESCUE", "pmp_rescue", 219, 30699),
+    ("LCAC", "pmp_lander", 1470, 30947), ("STINGER", "pmp_stinger", 1420, 30949), ("HUMVEE", "pmp_humvee", 1336, 30951),
+    ("VTOL", "pmp_transport", 1465, 30953), ("DRONE", "pmp_drone", 1366, 34401), ("SUPPLY", "pmp_supply", 151, 34480),
+    ("MERCS", "pmp_mercenary", 1444, 34490),
 )
 
 
