@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <print>
 #include <stdexcept>
+#include <string_view>
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "gameos.hpp"
@@ -864,8 +865,8 @@ int main(int argc, char** argv)
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
 
 #ifndef PLATFORM_WINDOWS
-    const auto xdgRoot = [](const char* value, const char* fallback) {
-        std::filesystem::path root = value ? value : "";
+    const auto xdgRoot = [](std::string_view value, std::string_view fallback) {
+        std::filesystem::path root(value);
         if (!root.is_absolute()) {
             const char* home = std::getenv("HOME");
             if (home)
@@ -877,10 +878,10 @@ int main(int argc, char** argv)
     };
     const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
     try {
-        mc2::platform::runtimeCacheRoot = xdgRoot(std::getenv("XDG_CACHE_HOME"), ".cache");
-        mc2::platform::runtimeStateRoot = xdgRoot(std::getenv("XDG_STATE_HOME"), ".local/state");
+        mc2::platform::runtimeCacheRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CACHE_HOME")), ".cache");
+        mc2::platform::runtimeStateRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_STATE_HOME")), ".local/state");
         if (!isolateNetworkLogs) {
-            mc2::net::userDirectory = xdgRoot(std::getenv("XDG_CONFIG_HOME"), ".config");
+            mc2::net::userDirectory = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CONFIG_HOME")), ".config");
             std::filesystem::create_directories(mc2::net::userDirectory);
             for (const char* name : {"options.cfg", "prefs.cfg", "orgprefs.cfg"}) {
                 if (std::filesystem::is_regular_file(name))
