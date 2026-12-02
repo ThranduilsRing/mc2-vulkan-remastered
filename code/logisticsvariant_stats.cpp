@@ -396,8 +396,11 @@ int	LogisticsVariant::getComponentsWithLocation( long& count, long* IDArray, lon
 int	LogisticsVariant::getComponentLocations( long& count, int* locations ) const
 {
 	const auto record = locationRecord();
+	// An unedited stock design keeps its stock (logisticsTable) mounts: -1 selects the legacy sequential
+	// mount. Only a lab-edited stock design, or a package chassis (locations authored), mounts by location.
+	const bool mountByLocation = record.edited || chassis->getPackage();
 	for ( int i = 0; i < componentCount; ++i )
-		locations[i] = ( i < static_cast<int>( record.items.size() ) ) ? record.items[i].location : -1;
+		locations[i] = ( mountByLocation && i < static_cast<int>( record.items.size() ) ) ? record.items[i].location : -1;
 	count = componentCount;
 	return 0;
 }
