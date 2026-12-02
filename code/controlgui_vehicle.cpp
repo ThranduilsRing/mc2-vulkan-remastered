@@ -781,8 +781,9 @@ void ControlGui::renderSupportPage2()
 			vehicleFont.render( title, r.left, y, r.right - r.left, 16, ink, 0, 1 );
 		else
 		{
-			vehicleFont.render( title, r.left + pad, y, r.right - r.left - 2 * pad, 16, ink, 0, 0 );
-			vehicleFont.render( sub, r.left + pad, y, r.right - r.left - 2 * pad, 16, ink, 0, 2 );
+			const long w = r.right - r.left;
+			vehicleFont.render( title, r.left + pad, y, w / 2, 16, ink, 0, 1 );
+			vehicleFont.render( sub, r.left + w * 11 / 20, y, w * 9 / 20 - pad, 16, ink, 0, 1 );
 		}
 	};
 	cell( page2TabRect(), "CALL-IN", nullptr, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
