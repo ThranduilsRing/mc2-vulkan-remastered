@@ -84,6 +84,9 @@ def test_centre_column_shares_edges(page):
     arc = R(p, "list.list")
     assert abs((arc[0] + arc[2]) - (cl + cr)) <= 2
     m5, p5 = R(p, "button.refund_drop_weight_button"), R(p, "button.buy_drop_weight_button")
+    assert m5 == R(p, "button.refund_drop_weight_button", "textRect")
+    assert p5 == R(p, "button.buy_drop_weight_button", "textRect")
+    assert m5[2] <= arc[0] and arc[2] <= p5[0]
     assert bl[2] <= m5[0] and p5[2] <= br[0]
     cur0, cur1 = R(p, "image.brackets_around_current_team_weight_limit_thing"), R(p, "image.brackets_around_current_team_weight_limit_thing_01")
     assert cur0[2] == cur1[0] and cur0[0] == m5[0] and cur1[2] == p5[2]
