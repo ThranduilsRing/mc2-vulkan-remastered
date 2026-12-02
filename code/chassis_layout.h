@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <limits>
 
 class FitIniFile;
@@ -47,7 +48,32 @@ struct ChassisLayout {
 std::optional<ChassisLayout> readChassisLayout(FitIniFile&, std::string* error = nullptr);
 std::optional<ChassisLayout> loadChassisLayout(std::string_view path, std::string* error = nullptr);
 
-inline ChassisLayout stockWeaponLayout(const std::array<std::vector<unsigned>,8>& slots, bool omni) {
+// Data values from https://www.sarna.net/wiki/Category:Clan_OmniMechs and
+// https://www.sarna.net/wiki/Category:Inner_Sphere_OmniMechs (MC2 names/aliases).
+// CSV HouseID is allegiance, not construction technology. Unknown designs are conventional.
+inline bool stockOmniMech(std::string_view name) {
+    if (name.substr(0,4) == "MW5 ") name.remove_prefix(4); // Imported MW5 models retain their chassis identity.
+    std::string key;
+    for (unsigned char ch : name) if (!std::isspace(ch)) key += static_cast<char>(std::tolower(ch));
+    constexpr std::string_view names[]{"BloodAsp", "BloodAspII", "Cougar", "Uller", "KitFox",
+        "Ryoken", "Stormcrow", "ShadowCat", "MadCat", "TimberWolf", "Thor", "Summoner",
+        "Vulture", "MadDog", "Mad Cat", "MenShen", "Hauptmann", "Avatar", "Executioner", "Gargoyle", "Warhawk",
+        "Firemoth", "Loki", "Hellbringer", "Puma", "Adder", "BlackHawk", "Nova", "BlackHawk-KU",
+        "Cauldron", "CauldronBorn", "EbonJaguar", "Crossbow", "DireWolf", "Daishi", "Hades",
+        "Huntsman", "IceFerret", "MistLynx", "Naga", "NovaCat", "Owens", "Perseus", "Phantom",
+        "Sunder", "Turkina", "Lupus"};
+    for (auto candidate : names) {
+        if (candidate.size() != key.size()) continue;
+        bool same = true;
+        for (std::size_t i = 0; i < key.size(); ++i)
+            if (key[i] != std::tolower(static_cast<unsigned char>(candidate[i]))) same = false;
+        if (same) return true;
+    }
+    return false;
+}
+
+inline ChassisLayout stockWeaponLayout(const std::array<std::vector<unsigned>,8>& slots, bool omni, bool known = true) {
+    omni = omni || !known; // No critical table: compatibility fallback, not zero mounts.
     ChassisLayout layout;
     layout.payload = std::numeric_limits<double>::max();
     for (int loc = 0; loc < 8; ++loc) {
