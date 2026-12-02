@@ -1082,6 +1082,48 @@ def compat_core_items(out, target):
     return items
 
 
+def refresh_mc2x_compat(src_root, target, source=None, importer=None):
+    """Rebuild a target's generated mods/mc2x-compat when its marker recipe_rev is older than tools/mc2x_import/mc2x_recipe.json.
+    Bytes come from the configured MC2X install (MC2_MC2X_SOURCE, else <owner mods root>/../MC2X-testFolder), read-only. A target without
+    a generated compat, or a missing source, is left alone with one [DEPLOY] line; this never fails the deploy. Only mods/mc2x-compat is swapped."""
+    mod = Path(target) / "mods" / "mc2x-compat"
+    try:
+        recipe = json.loads((Path(src_root) / "tools/mc2x_import/mc2x_recipe.json").read_text(encoding="utf-8"))
+        want = int(recipe.get("rev", 1))
+        if not mod.is_dir():
+            return False
+        report = json.loads((mod / "mc2x_import_report.json").read_text(encoding="utf-8"))
+        have = int(report.get("recipe_rev", 1))
+        if report.get("generated_by") != "mc2x_import" or have >= want:
+            return False
+        src = Path(source or os.environ.get("MC2_MC2X_SOURCE") or Path(paths.OWNER_INSTALL).parent / "MC2X-testFolder")
+        if not (src / "mission.fst").is_file():
+            log(f"[DEPLOY] mc2x-compat recipe rev {have} < {want} but MC2X source {src} is absent: left as is")
+            return False
+        tool = Path(importer or Path(src_root) / "tools/mc2x_import/mc2x_import.py")
+        scratch = Path(tempfile.mkdtemp(prefix=".mc2x-compat-", dir=target))
+        try:
+            subprocess.run([sys.executable, str(tool), "--source", str(src), "--deploy", str(scratch)], check=True,
+                           capture_output=True, **console_child.child_kwargs(redirected=True))
+            new = scratch / "mods" / "mc2x-compat"
+            if not (new / "data/objects/object2.pak").is_file():
+                raise RuntimeError("importer produced no mc2x-compat")
+            old = scratch / "old"
+            os.rename(mod, old)
+            try:
+                os.rename(new, mod)
+            except OSError:
+                os.rename(old, mod)
+                raise
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+        log(f"[DEPLOY] mc2x-compat rebuilt: recipe rev {have} -> {want} from {src}")
+        return True
+    except Exception as exc:
+        log(f"[DEPLOY] mc2x-compat refresh skipped: {exc}")
+        return False
+
+
 FFMPEG_DLLS = [
     "avcodec-61.dll",
     "avformat-61.dll",
@@ -4344,6 +4386,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         items.extend(magic_brain_payload(src_root, target))
         if not getattr(args, "no_example_mods", False):
             items.extend(compat_core_payload(src_root, target))
+            refresh_mc2x_compat(src_root, target)
     if exe_name != "mc2":
         with deploy_phase("viewer payload", 120):
             items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root,
