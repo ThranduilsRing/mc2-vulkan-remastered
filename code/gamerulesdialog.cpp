@@ -73,10 +73,10 @@ struct ModText { const char* id; const char* name; const char* description; };
 constexpr ModText builtins[] = {
 	{"@faster-weapons", "FASTER WEAPONS", "Straight shots travel twice as fast."},
 	{"@purchase-all", "PURCHASE ALL", "Buy any available mech or component."},
-	{"@purchase-vehicles", "  VEHICLES", "Also buy ground vehicles in the vehicle bay."},
+	{"@purchase-vehicles", "  > VEHICLES", "Also buy ground vehicles in the vehicle bay."},
 	{"@infinite-money", "INFINITE MONEY", "Spend freely without running out of C-Bills."},
 	{"@salvage-all", "SALVAGE EVERYTHING", "Recover every salvageable enemy mech."},
-	{"@salvage-vehicles", "  VEHICLES", "Also recover wrecked enemy ground vehicles into the vehicle bay."},
+	{"@salvage-vehicles", "  > VEHICLES", "Also recover wrecked enemy ground vehicles into the vehicle bay."},
 	{"@jumpjets-all", "JUMP JETS FOR ALL", "Fit jump jets to any mech."}
 };
 constexpr std::string_view kCompatCore = "compat-core";
