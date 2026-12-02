@@ -4,6 +4,7 @@
 #include <optional>
 #include <string_view>
 #include "missiongui_internal.h"
+#include "mech_internal.h"
 #include "terrobj.h"
 #include "bldng.h"
 #include "../mclib/texture_assets.h"
@@ -470,6 +471,24 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		} else if (!strcmp(what, "armoff")) {
 			if (!strcmp(arg, "left")) obj->getAppearance()->blowLeftArm(); else obj->getAppearance()->blowRightArm();
 			c.result = "ok";
+		} else if (obj->getObjectClass() == BATTLEMECH && !strcmp(what, "loseloc")) {
+			// force_state <partId> loseloc <body location 0..7>: the production location-loss path, then one line per weapon/ammo item.
+			auto* mech = static_cast<BattleMech*>(obj);
+			const long loc = atol(arg);
+			if (loc < 0 || loc >= mech->numBodyLocations) { c.result = "blocked"; c.note = "loseloc 0..7"; }
+			else {
+				mech->destroyBodyLocation(loc);
+				for (long i = mech->numOther; i < mech->numOther + mech->numWeapons + mech->numAmmos; ++i) {
+					long where = -1;
+					for (long l = 0; l < mech->numBodyLocations && where < 0; ++l)
+						for (long cs = 0; cs < NumLocationCriticalSpaces[l]; ++cs)
+							if (mech->body[l].criticalSpaces[cs].inventoryID == i) { where = l; break; }
+					std::fprintf(stderr, "[LOC_LOSS_DIAG] item part=%ld idx=%ld master=%d form=%d loc=%ld disabled=%d lost=%ld\n", pid, i,
+						static_cast<int>(mech->inventory[i].masterID), static_cast<int>(MasterComponent::masterList[mech->inventory[i].masterID].getForm()),
+						where, static_cast<int>(mech->inventory[i].disabled), loc);
+				}
+				c.result = "ok";
+			}
 		} else if (obj->getObjectClass() == BATTLEMECH && !strcmp(what, "destroy")) {
 			static_cast<BattleMech*>(obj)->destroyBodyLocation(MECH_BODY_LOCATION_CTORSO);   // the production kill path
 			c.result = "ok";
