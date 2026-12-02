@@ -727,7 +727,7 @@ void main() {
                 lit *= 1.0 - 0.3 * wet;
                 // Stranded froth on the draining film: glsl-studies liquids/lib/08 `residual` (MIT-adapted), the water
                 // shader's swash front re-derived on the sand side so both agree on phase.
-                if (horizDist < 60.0 && aboveWater > 0.0) {
+                if (uT.shorelineFoamStrength > 0.0 && horizDist < 60.0 && aboveWater > 0.0 && aboveWater < 1.0) {
                     const float S = 100.0;
                     vec2  p = v_worldPos.xy / S, down = normalize(macroN.xy + vec2(1e-4)), tang = vec2(-down.y, down.x);
                     float along = dot(p, tang), across = dot(p, down), tS = uT.shorelineTime + 4.25;
@@ -741,7 +741,7 @@ void main() {
                     if (residual > 0.01) {
                         float cells = gs_bubbleWalls(flow * vec2(20.0, 31.0) + 1.8 * gs_terrain(18.0 * flow));
                         residual *= 1.0 - smoothstep(0.045, 0.16, cells);
-                        lit = mix(lit, vec3(0.82, 0.84, 0.74) * lumR, 0.55 * residual * above);
+                        lit = mix(lit, vec3(0.82, 0.84, 0.74) * lumR, clamp(uT.shorelineFoamStrength * 0.55 * residual * above, 0.0, 1.0));
                     }
                 }
             }
@@ -807,21 +807,14 @@ void main() {
         }
     }
 
-    // Coastal look (FoamFirst): seabed caustics and reef tint. Water absorption
+    // Coastal look (FoamFirst): reef tint. Water absorption
     // lives in water_geom.frag so it also covers submerged objects.
-    float causticFw = length(fwidth(v_worldPos.xy)) * 0.21;   // uniform control flow: caustics fade below ~2 px
     if (uT.shorelineOn == 2 && kPlanarReflection == 0 && v_worldPos.z < uT.shorelineWaterElev) {
         float wd = uT.shorelineWaterElev - v_worldPos.z;
-        vec2 cp = v_worldPos.xy * 0.03;
-        float caustic = pow(max(0.0, sin(cp.x * 7.0 + sin(cp.y * 4.0 + uT.shorelineTime) * 1.3)
-                                   * sin(cp.y * 6.0 + cos(cp.x * 4.0 - uT.shorelineTime) * 1.2)), 9.0);
-        // Spatial quadrature of this sine-product power: mean 0.0335 (512x512, 4 phases).
-        caustic = mix(caustic, 0.0335, smoothstep(0.6, 2.0, causticFw));
         float reef = smoothstep(0.1, 0.4, fbm(v_worldPos.xy / 380.0 + 7.3, 3)) * smoothstep(3.0, 9.0, wd) * (1.0 - smoothstep(45.0, 90.0, wd));
-        // Night: little light reaches the seabed and back; no caustics, a dim, mostly desaturated cool teal-green.
+        // Night: little light reaches the seabed and back, leaving a dim, mostly desaturated cool teal-green.
         float seaNight = clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0);
-        lit *= mix(vec3(1.0), vec3(0.42, 0.52, 0.46), reef * 0.75)   // darker reef/weed patches inside the shallows (owner refs)
-             * (1.0 + 1.2 * (1.0 - seaNight) * caustic * exp(-0.05 * wd));
+        lit *= mix(vec3(1.0), vec3(0.42, 0.52, 0.46), reef * 0.75);   // darker reef/weed patches inside the shallows (owner refs)
         lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
