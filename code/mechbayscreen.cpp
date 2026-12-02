@@ -59,6 +59,10 @@ void MechBayScreen::init(FitIniFile* file)
 	for ( int i = 0; i < 4 && i < rectCount && !classicStyle; ++i )
 		placeOnDefsElement( rects[i], std::string( "game.mcl_mb_layout." ) + kRectKeys[i] );
 
+	// The CLASSIC page narrowed the storage box art; the list (and its scrollbar) follows that rect, not the stock one.
+	if ( classicStyle )
+		placeOnDefsElement( rects[0], "game.mcl_mb_layout.rect.mech_storage_box" );
+
 	// initialize the list box
 	mechListBox.init();
 	mechListBox.setHelpID( IDS_HELP_MECHSTORAGE );
