@@ -152,7 +152,8 @@ def discard_dirty(path):
 
 
 def slot_info(path, claimed):
-    info = {"path": path, "exists": os.path.isdir(path), "clean": False, "branch": None, "claimed": norm(path) in claimed, "merged": False}
+    # A directory that is not a worktree (an empty remnant of a retired slot) is not a slot.
+    info = {"path": path, "exists": os.path.exists(os.path.join(path, ".git")), "clean": False, "branch": None, "claimed": norm(path) in claimed, "merged": False}
     if not info["exists"]:
         return info
     rc, status, err = git(path, "status", "--porcelain", "--", ".", f":(exclude){HOOK_SEEDED_FILE}")
