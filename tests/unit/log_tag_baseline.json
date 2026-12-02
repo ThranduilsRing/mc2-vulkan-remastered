@@ -3071,6 +3071,21 @@
    "count": 1
   },
   {
+   "tag": "EDITOR_CAM",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "pos",
+    "alt",
+    "pitch",
+    "rot",
+    "scale",
+    "wantMouse",
+    "scene"
+   ],
+   "count": 1
+  },
+  {
    "tag": "EDITOR_CAMERA",
    "ver": 1,
    "stream": "stderr",
