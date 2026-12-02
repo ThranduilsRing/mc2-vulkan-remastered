@@ -14,7 +14,8 @@
 #include "vulkan_color_prop_island.h"
 #include "vulkan_mech_island.h"
 #include "vulkan_shadow_island_live.h"
-#include "vulkan_water_island_internal.h"
+#include "vulkan_water_island.h"
+#include "visual_tuning_profile.h"
 #include "mclib/msl.h"
 #include "mclib/fastfile.h"
 #include "mclib/packet.h"
@@ -235,6 +236,7 @@ int main(int argc, char** argv) {
     auto& context = mc2vk::getOrCreateEngineVulkanContext();
     auto& present = mc2vk::getOrCreateEnginePresentVk();
     if (!context.valid() || !present.valid() || !getGosPostProcess()) return 1;
+    visualTuning_applyProfile("toy_scene");
     context.beginFrame();
     StockArchives archives;
     PatchHeights heights{};
@@ -286,12 +288,15 @@ int main(int argc, char** argv) {
     params.roughness = .5f;
     bool rebuild = true, plane = false;
     char albedo[512]{}, normal[512]{}, orm[512]{};
+    constexpr auto atlasAlbedo = "data/tgl/128/atlasrgb.ktx2";
     constexpr auto atlasNormal = "data/textures/mech_pbr/atlas_normal.ktx2";
     constexpr auto atlasOrm = "data/textures/mech_pbr/atlas_orm.ktx2";
     if (std::filesystem::is_regular_file(atlasNormal) && std::filesystem::is_regular_file(atlasOrm)) {
         std::snprintf(normal, sizeof(normal), "%s", atlasNormal);
         std::snprintf(orm, sizeof(orm), "%s", atlasOrm);
     }
+    if (std::filesystem::is_regular_file(atlasAlbedo))
+        std::snprintf(albedo, sizeof(albedo), "%s", atlasAlbedo);
     std::vector<std::string> textures;
     for (const auto* root : {"data", "mods"}) {
         std::error_code error;
@@ -387,14 +392,17 @@ int main(int argc, char** argv) {
         const auto view = camera.view();
         const glm::vec3 eye(-view.eye[0], view.eye[2], view.eye[1]);
         const glm::vec3 target(-camera.target[0], camera.target[2], camera.target[1]);
-        auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 1000.f, 1.f);
-        projection[1][1] *= -1;
+        const auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 1000.f, 1.f);
         const glm::vec3 up(-view.up[0], view.up[2], view.up[1]);
         const auto vp = projection * glm::lookAtRH(eye, target, up);
         const auto vpRows = glm::transpose(vp);
         const glm::vec3 requestedSun(sun[0], sun[1], sun[2]);
         const auto lightDir = glm::dot(requestedSun, requestedSun) > 0.0001f
             ? glm::normalize(requestedSun) : glm::vec3(0, 0, 1);
+        auto lighting = visualTuning_environment().lighting;
+        std::copy_n(&lightDir.x, 3, lighting.effectiveDirection.begin());
+        lighting.sunZ = std::max(0.f, lightDir.z);
+        visualTuning_setMissionLighting(lighting);
         gos_SetWorldToClipGL(glm::transpose(vp));
         gos_SetTerrainCameraPos(view.eye[0], view.eye[1], view.eye[2]);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
