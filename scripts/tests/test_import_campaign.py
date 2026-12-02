@@ -312,6 +312,30 @@ def test_mco_transfer_keeps_generated_table_and_chassis_fallback(sample, monkeyp
     assert not (deploy / "mods" / result["mod"] / "data/objects/object2.pak").exists()
 
 
+def test_mc2x_credit_backfill(sample):
+    source, deploy = sample
+    result = imp.import_campaign(source, deploy)
+    mods = deploy / "mods"
+    pack = mods / result["mod"]
+    path = pack / "mod.json"
+    receipt = pack / ".campaign-import.json"
+    metadata = json.loads(path.read_bytes())
+    metadata["author"] = "Legacy credit"
+    path.write_text(json.dumps(metadata), encoding="utf-8")
+    saved = json.loads(receipt.read_bytes())
+    saved["files"]["mod.json"] = imp.hashlib.sha256(path.read_bytes()).hexdigest()
+    receipt.write_text(json.dumps(saved), encoding="utf-8")
+    other = mods / "mco-compat" / "mod.json"
+    other.parent.mkdir()
+    other.write_text('{"id":"mco-compat","author":"MCO"}', encoding="utf-8")
+
+    assert list(imp.legacy.manifest.backfill_mc2x_credit(mods)) == [result["mod"]]
+    assert json.loads(path.read_bytes())["author"] == "Wolfman, et al"
+    assert json.loads(other.read_bytes())["author"] == "MCO"
+    assert not list(imp.legacy.manifest.backfill_mc2x_credit(mods))
+    assert imp.import_campaign(source, deploy)["status"] == "unchanged"
+
+
 def test_misspelled_title_corrected_in_manifest_and_fit(sample):
     source, deploy = sample
     fit = source / "data/campaign/demo.fit"
@@ -332,7 +356,7 @@ def test_folder_zip_same_identity_idempotent_and_read_only(sample, tmp_path):
     metadata = json.loads((deploy / "mods" / result["mod"] / "mod.json").read_text())
     assert metadata["type"] == "campaign" and metadata["dependencies"] == ["mc2x-compat"]
     assert metadata["name"] == "Synthetic Campaign"
-    assert metadata["description"] and metadata["author"] and metadata["credits"]
+    assert metadata["description"] and metadata["author"] == "Wolfman, et al" and metadata["credits"]
     archive = tmp_path / "renamed.zip"
     with zipfile.ZipFile(archive, "w") as z:
         for name, p in imp.source_files(source).items():

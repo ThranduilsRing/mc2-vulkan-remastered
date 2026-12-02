@@ -640,6 +640,12 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
         miss = _collect_missing(staged_t)
         if miss:
             all_missing[t] = miss
+        if probe.get("needs_compat") == "mc2x-compat":
+            mod_json = os.path.join(staged_t, "mod.json")
+            if not os.path.isfile(mod_json):
+                with open(mod_json, "w", encoding="utf-8") as f:
+                    json.dump({"id": t, "name": t, "type": "campaign", "version": "1.0",
+                               "dependencies": ["mc2x-compat"], "author": manifest.MC2X_AUTHOR}, f, indent=2)
         final_t = os.path.join(deploy, "mods", t)
         _swap_in(staged_t, final_t)
         _clear_modindex_cache(final_t)
