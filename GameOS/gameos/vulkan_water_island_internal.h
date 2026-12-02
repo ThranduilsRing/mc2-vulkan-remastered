@@ -249,7 +249,7 @@ extern WaterIslandHealth g_health;
 extern int g_waterInitReachedBuild;   // 1 once init_island passed its readiness gates (vk_island_fail_policy.h)
 bool init_reflection(WaterIsland* s);
 bool resize_keep(WaterIsland* s, int w, int h);
-bool prepare_wave_packets(WaterIsland* s, uint32_t par);
+bool prepare_wave_packets(WaterIsland* s, uint32_t par, float patchHalfMap);
 bool reflect_bake_active();
 bool reflect_live_active();   // High: the live full-resolution planar reflection owns the reflection image
 bool prepare_reflect_bake(WaterIsland* s, float water);
