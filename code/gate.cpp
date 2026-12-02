@@ -15,6 +15,7 @@
 #endif
 
 #include "../GameOS/gameos/utils/mc2log.h"
+#include "unit_name_slot.h"
 #include"terrain_runtime.h"
 #include "Gates/gate.h"
 #include <algorithm>
@@ -629,14 +630,7 @@ void Gate::extractRenderView (mc2::render_view::RenderView& view)
 			view.barStatus = barStatus;
 		}
 
-		if ((static_cast<GateTypePtr>(getObjectType()))->gateTypeName < IDS_MC2_STRING_START)
-		{
-			view.nameId = (static_cast<GateTypePtr>(getObjectType()))->gateTypeName + IDS_MC2_STRING_START;
-		}
-		else
-		{
-			view.nameId = (static_cast<GateTypePtr>(getObjectType()))->gateTypeName;
-		}
+		view.nameId = mc2::names::objectNameSlot((static_cast<GateTypePtr>(getObjectType()))->gateTypeName, getObjectType()->getAppearanceTypeName() ? getObjectType()->getAppearanceTypeName() : "", "Gate");
 
 
 		windowsVisible = turn;
