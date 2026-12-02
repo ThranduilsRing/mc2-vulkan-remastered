@@ -399,7 +399,7 @@ def test_planar_images_share_residents_without_reimport(tmp_path):
     helper = terrain[terrain.index('static bool borrow_terrain_images'):terrain.index('static int run_terrain')]
     importer = props.split('bool cp_import_albedo_array(', 1)[1]
     branch = importer.split('    if (const auto* main = s->imageSource) {', 1)[1].split('    const bool compressed', 1)[0]
-    images = 'colormapTexture macroGradientTexture cementTexture shoreMaskTexture materialTexture matNormalTexture concreteDetailTexture forestMaskTexture'.split()
+    images = 'colormapTexture macroGradientTexture cementTexture shoreMaskTexture materialTexture matNormalTexture concreteDetailTexture forestMaskTexture grassAlbedoTexture'.split()
     flags = 'colormapReady colormapBreakup cementReady shoreMaskReady matNormalReady concreteDetailReady cliffRockPresent'.split()
     probe = r'''
 #include <array>
@@ -451,11 +451,11 @@ int main() {
 ''' + '\n'.join(f'    main.{name} = {{textures.owners[{i}]}};' for i, name in enumerate(images)) + r'''
     main.colormapReady = main.concreteDetailReady = true;
     main.matNormalLayers = 9;
-    assert(borrow_terrain_images(&planar));
+    assert(borrow_terrain_images(&planar) && planar.grassAlbedoTexture.get() == main.grassAlbedoTexture.get());
     auto retains = textures.retains;
     for (int i = 0; i < 300; ++i) assert(borrow_terrain_images(&planar));
     assert(textures.retains == retains && planar.colormapReady && planar.concreteDetailReady && planar.matNormalLayers == 9);
-    main.materialTexture = {textures.owners[8]}; assert(borrow_terrain_images(&planar));
+    main.materialTexture = {textures.owners[9]}; assert(borrow_terrain_images(&planar));
     assert(planar.materialTexture.get() == main.materialTexture.get() && textures.retains == retains + 1);
     parked = nullptr; assert(!borrow_terrain_images(&planar));
     main.colormapTexture = {}; assert(planar.colormapTexture);

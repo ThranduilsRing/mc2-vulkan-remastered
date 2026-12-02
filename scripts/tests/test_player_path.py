@@ -65,7 +65,8 @@ def test_fresh_options_refuses_the_owner_installs(tmp_path):
     assert (lane / "options.cfg").exists()
 
 
-def test_gate_runs_the_mco_walks_only_where_mco_is_staged(tmp_path):
+def test_gate_runs_the_mco_walks_only_where_mco_is_staged(tmp_path, monkeypatch):
+    monkeypatch.delenv("MC2_GATE_NIGHTLY", raising=False)
     import merge_gate as gate
     steps = [("playpath", ["py", "scripts/run_player_path.py", "--scenario", "playpath"], {})]
     assert gate.install_plan(steps, tmp_path)[0][1][-1] == "playpath"

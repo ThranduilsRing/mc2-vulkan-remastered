@@ -270,6 +270,8 @@ struct TerrainIsland : mc2vk::IslandState {
     bool          shoreMaskReady = false;         // the bound mask is the mission's, not the dummy
     // Binding 20: tree-canopy density over the colormap atlas extent (forest-floor share), splatted from the mission's tree placements.
     mc2vk::ResidentTextureRef forestMaskTexture;
+    mc2vk::ResidentTextureRef grassAlbedoTexture, grassAlbedoPending;
+    bool grassAlbedoTried = false;
     uint64_t      forestTreeVersionImported = 0;
     std::array<float, 3> forestParamsImported{};
     // Baked material weights reuse the former, unconsumed shore-image slot.
@@ -398,6 +400,7 @@ bool ensure_dummy_matnormal(TerrainIsland* s);
 void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed);
 bool ensure_dummy_concrete_detail(TerrainIsland* s);
 void import_concrete_detail(TerrainIsland* s);
+void import_grass_albedo(TerrainIsland* s);
 
 }  // namespace vk_terrain_detail
 using namespace vk_terrain_detail;

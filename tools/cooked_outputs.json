@@ -33,7 +33,7 @@
   {"out": "data/terrain_layers/concrete_detail_pad_2k.ktx2", "cook": "tools/mc2texcook/cook_concrete_detail.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/concrete_detail_road_2k.ktx2", "cook": "tools/mc2texcook/cook_concrete_detail.py", "required": true, "provision": "published"},
   {"out": "data/terrain_layers/rock_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
-  {"out": "data/terrain_layers/grass_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
+  {"out": "data/terrain_layers/grass_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "sha256": "5021dba3565df7cdbc6e85b35b8b234cd01adf7b5f745cba88ea09d7baed9fef", "required": true, "provision": "worktree"},
   {"out": "data/terrain_layers/dirt_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
   {"out": "data/terrain_layers/concrete_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
   {"out": "data/terrain_layers/snow_albedo.ktx2", "cook": "tools/mc2texcook/cook_terrain_layers.py", "required": false, "provision": "none"},
