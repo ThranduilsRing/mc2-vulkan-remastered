@@ -333,7 +333,7 @@ typedef struct _MoverInitData {
 			{
 				ZoneScopedN("Mission.AddMover.Init");
 				if (chassis.empty()) mover->init(true, objType);
-				else static_cast<BattleMech*>(mover)->initWithAppearance(true, objType, chassis.c_str());
+				else static_cast<BattleMech*>(mover)->initWithAppearance(true, objType, chassis);
 			}
 			spawnTimer.lap(3);
 			mover->setAwake(moverSpec->active);
@@ -348,7 +348,7 @@ typedef struct _MoverInitData {
 					{
 						ZoneScopedN("Mission.AddMover.Variant");
 						if (chassis.empty()) mover->init(moverSpec->variant);
-						else static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis.c_str());
+						else static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis);
 					}
 					break;
 				case GROUNDVEHICLE:
