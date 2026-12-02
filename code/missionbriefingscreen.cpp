@@ -34,7 +34,7 @@ constexpr int VIDEO_SCREEN = 33;
 constexpr int RP_INDEX = 1;
 // Owner 12-01: "the model should be a bit bigger". Scales the objective preview model; the preview
 // window is the free area of the VIDCOM box left of the buttons (see render()).
-constexpr float kObjectiveModelBoost = 2.6f;
+constexpr float kObjectiveModelBoost = 2.3f;
 
 
 namespace {
