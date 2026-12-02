@@ -566,6 +566,7 @@ class MechWarrior {
 		int32_t					index;
 		int32_t					paintScheme;
 		int32_t					photoIndex;
+		char					portraitKey[32];
 
 		// Skills and Traits
 		char					rank;
@@ -758,9 +759,11 @@ class MechWarrior {
 			return(name);
 		}
 
-		int32_t getPhoto (void) {
-			return(photoIndex);
+		// Runtime-only (not in MechWarriorData): the profile stem the portrait manifest is keyed by.
+		const char* getPortraitKey (void) const {
+			return portraitKey;
 		}
+		void setPortraitKey (const char* stem);
 
 		char* getCallsign (void) {
 			return(callsign);

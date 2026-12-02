@@ -1958,6 +1958,9 @@ def enumerate_payload(src_root, build_dir, exe_name, pdb_name,
     for folder in ("data/art/mechicons", "data/art/missionmaps", "data/art/pilots"):
         for path in sorted((Path(src_root) / folder).rglob("*.png")):
             items.append((str(path), path.relative_to(src_root).as_posix(), "support"))
+    # Pilot portraits are chosen by the manifest (tools/pilot_portrait_manifest.py), shipped beside the images.
+    if (Path(src_root) / "data/art/pilots/manifest.json").is_file():
+        items.append((str(Path(src_root) / "data/art/pilots/manifest.json"), "data/art/pilots/manifest.json", "support"))
 
     # UI-CHROME-SPLIT-1: per-widget UI chrome sources + manifest (mclib/ui_chrome_sheets.cpp re-packs them at load).
     for path in sorted((Path(src_root) / "data/art/ui").rglob("*")):

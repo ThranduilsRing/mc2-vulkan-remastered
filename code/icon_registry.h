@@ -322,26 +322,15 @@ namespace unit_icons {
 bool apply(aObject& widget, const aObject& source, long index, const Subject& subject);
 void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height,
           std::string chassis = {});
-// Single-file pilot portrait (data/art/pilots/NN.png). Null when absent or when a mod's replacement
-// of `legacySheet` (the old portrait grid) outranks it; the caller then uses the grid.
-const Icon* pilotIcon(long index, std::string_view legacySheet);
-bool pilotUV(long index, std::string_view legacySheet, unsigned long& sourceId, float& u0, float& v0, float& u1, float& v1);
-bool applyPilot(aObject& widget, long index);
-// The stock default portrait (pilot/00), whatever sheet a mod mounts: for a pilot whose own portrait cannot be resolved.
-bool applyDefaultPilot(aObject& widget);
-// Cell of a legacy portrait grid (12 columns per 256 px of atlas width, cellW x cellH pixels each; `populated` = portraits the sheet
-// holds, 0 = all cells). False when the index is negative or the cell lies outside the atlas: the caller then draws the default portrait, never a wrong or blank cell.
-inline bool pilotGridCell(long index, float atlasW, float atlasH, float cellW, float cellH, long populated, float& u0, float& v0, float& u1, float& v1) {
-    if (index < 0 || atlasW <= 0 || atlasH <= 0 || cellW <= 0 || cellH <= 0) return false;
-    // Ids past the cells the sheet actually holds (the stock sheet has 28 portraits, then the eject tile and blanks) wrap onto them.
-    if (populated > 0) index %= populated;
-    // The stock grid is 12 columns on a 256 px atlas; a campaign atlas keeps the same cell size at twice the width.
-    const long columns = std::max(1L, std::lround(atlasW * 12.f / 256.f));
-    const float x = static_cast<float>(index % columns) * cellW, y = static_cast<float>(index / columns) * cellH;
-    if (x + cellW > atlasW || y + cellH > atlasH) return false;
-    u0 = x; v0 = y; u1 = x + cellW; v1 = y + cellH;
-    return true;
-}
+// Pilot portraits: one image per pilot, chosen by the offline manifest (data/art/pilots/manifest*.json) from the pilot's profile stem.
+// An unmapped pilot draws the manifest default and logs one [PILOT_PORTRAIT] line; there is no atlas or grid lookup.
+// Reserved stems: "_dead" (the dead-pilot skull), "_helmet" (a unit with no pilot record).
+const Icon* pilotPortrait(std::string_view pilotKey);
+bool pilotPortraitUV(std::string_view pilotKey, unsigned long& sourceId, float& u0, float& v0, float& u1, float& v1);
+bool applyPilotPortrait(aObject& widget, std::string_view pilotKey);
+// A pilot restored from a save carries only its name: profiles register name -> stem when they load.
+void registerPilotName(std::string_view name, std::string_view stem);
+std::string pilotKeyFromName(std::string_view name);
 const Icon& damageRect(long slot);
 unsigned long damageTexture(long slot);
 void shutdown();

@@ -1,3 +1,4 @@
+#include "icon_registry.h"
 // MechWarrior: tac-order calculation, goal manager, save/load and the data copy.
 // Declared in the class headers; shared names in warrior_internal.h.
 #include "mc2_czstring.h"
@@ -667,6 +668,7 @@ void MechWarrior::copyFromData (MechWarriorData &data, bool wideTargets)
 	index = data.index;
 	paintScheme = data.paintScheme;
 	photoIndex = data.photoIndex;
+	{ const std::string stem = unit_icons::pilotKeyFromName( name ); setPortraitKey( stem.c_str() ); }   // a save carries the name only
 	
 	rank = data.rank;
 	MemCpy(skills,data.skills);

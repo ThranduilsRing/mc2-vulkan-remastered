@@ -36,14 +36,13 @@ class PilotIcon
 
 public:
 
-	static const long DEAD_PILOT_INDEX;
 
 	PilotIcon();
 
-	static void swapResolutions(bool bForce = 0);
 
 	void setPilot( MechWarrior* pWarrior );
-	void setTextureIndex(  int newIndex ) { pilotTextureIndex = newIndex; }
+	// Portrait by pilot profile stem (unit_icons manifest); "_dead" / "_helmet" are reserved stems.
+	void setPortrait( std::string_view pilotKey ) { portraitKey = pilotKey; }
 	void render( float left, float top, float right, float bottom );
 
 	// INFO-IMGUI-SLICE-2: GL texture name + UV sub-rect of this pilot photo so
@@ -54,17 +53,7 @@ public:
 
 private:
 
-	static const char* legacySheetPath();
-	static void loadLegacySheet();
-
-	unsigned long pilotTextureIndex;
-	
-	static float			pilotIconX;
-	static float			pilotIconY;
-
-	static unsigned long	s_pilotTextureHandle;
-	static unsigned long	s_pilotTextureWidth;
-	static AssetScale::AssetKey s_pilotTexturesKey;
+	std::string portraitKey;
 
 	friend class ForceGroupIcon;
 	friend class MechIcon;

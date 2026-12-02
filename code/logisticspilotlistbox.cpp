@@ -262,31 +262,9 @@ void LogisticsPilotListBoxItem::update()
 void LogisticsPilotListBox::makeUVs( LogisticsPilot* pPilot, aObject& icon )
 {
 	icon = LogisticsPilotListBoxItem::s_templateItem->icon;
-	// need to set the UV's
-	int index = pPilot->getPhotoIndex();
-
-	// Single-file portrait (data/art/pilots); the grid math below is the mod fallback.
-	if ( unit_icons::applyPilot( icon, index ) )
-		return;
-
-	// Grid fallback (a mod portrait sheet). The photo cell is the sheet's own 20x28, NOT the widget's size: a page whose
-	// slots differ from the authored card scales the widget (scaleCardChild), which skewed every cell lookup. An index the
-	// sheet does not hold draws the stock default portrait, never a neighbouring tile or a blank.
-	constexpr float kPhotoCellW = 20.f, kPhotoCellH = 28.f;
-	constexpr long kStockPortraits = 28;   // data/art/pilots/00..27: the stock sheet holds no more
-	DWORD aw = 0, ah = 0;
-	float u = 0, v = 0, u2 = 0, v2 = 0;
-	const bool known = mc2::textures::ready() && mc2::textures::logicalSize( icon.getTextureHandle(), aw, ah ) && aw > 0;
-	if ( known && unit_icons::pilotGridCell( index, static_cast<float>(aw), static_cast<float>(ah), kPhotoCellW, kPhotoCellH, aw <= 256 ? kStockPortraits : 0, u, v, u2, v2 ) )
-	{
-		icon.setFileWidth( static_cast<float>(aw) );
-		icon.setFileHeight( static_cast<float>(ah) );
-		icon.setUVs( u, v, u2, v2 );
-		return;
-	}
-	if ( !unit_icons::applyDefaultPilot( icon ) )
+	// One image per pilot from the manifest; an unmapped pilot draws the default portrait (logged once), never a guessed cell.
+	if ( !unit_icons::applyPilotPortrait( icon, pPilot->getFileName() ) )
 		icon.setUVs( 0, 0, 0, 0 );
-
 }
 
 long LogisticsPilotListBox::AddItem( std::unique_ptr<aListItem> pNewItem )

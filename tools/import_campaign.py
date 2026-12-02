@@ -467,6 +467,7 @@ def import_campaign(source, deploy):
             fill_campaign_object_slots(root, out, refs)
             import_logistics_art(root, out)
         if compat == "mc2x-compat":
+            write_pilot_portraits(out)
             validate_mc2x_tables(root, files, campaigns,
                                 [out] + [Path(ref).parent for ref in refs])
             pack_strings(root, staged, mod_id)
@@ -631,7 +632,15 @@ def main(argv=None):
         return 1
 
 
-LOGISTICS_ART_VERSION = 2
+LOGISTICS_ART_VERSION = 3
+
+
+def write_pilot_portraits(out, root=None):
+    """Slice the mod's portrait sheet into one image per portrait and write its pilot -> portrait manifest."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import pilot_portrait_manifest
+    pilot_portrait_manifest.write_mod(out, Path(__file__).resolve().parents[1] / "data/art/pilots",
+                                       [Path(root) / "data/art"] if root else None)
 
 
 def import_logistics_art(root, out):
@@ -653,24 +662,7 @@ def import_logistics_art(root, out):
             dest = out / f"data/art/mechicons/{path.stem.lower()}.png"
             dest.parent.mkdir(parents=True, exist_ok=True)
             Image.open(source).convert("RGBA").save(dest)
-    layout = art / "mcl_gn_deploymentteams.fit"
-    if not layout.is_file():
-        return
-    block = re.search(r"(?is)\[PilotIcon\](.*?)(?=\[|\Z)", layout.read_text(encoding="latin1"))
-    if not block:
-        return
-    def value(key):
-        return re.search(r"(?im)^\s*\w+\s+" + key + r'\s*=\s*("[^"]+"|\w+)', block[1])[1].strip('"')
-    source = art / (value("FileName").lower().removesuffix(".tga") + ".tga")
-    if source.is_file():
-        image = Image.open(source).convert("RGBA")
-        w, h = int(value("Width")), int(value("Height"))
-        dest = out / "data/art/pilots"
-        dest.mkdir(parents=True, exist_ok=True)
-        # Pilot PictureIndex uses twelve columns, including padded source sheets.
-        for index in range(12 * (image.height // h)):
-            x, y = index % 12 * w, index // 12 * h
-            image.crop((x, y, x + w, y + h)).save(dest / f"{index:02}.png")
+    write_pilot_portraits(out, root)
     print(f"[CAMPAIGN_ART] token={LOGISTICS_ART_VERSION} cache=miss")
 
 

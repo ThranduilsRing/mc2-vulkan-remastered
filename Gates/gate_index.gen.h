@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 408;
+inline constexpr std::size_t kGateCount = 409;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -28,6 +28,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_BLDG_TYPE_ANIM_STATIC_ELIGIBLE", Kind::Bool, Rule::Lead0Kill, {}},
     {"MC2_BOOKMARK_SAVE_DIR", Kind::String, Rule::Std, {}},
     {"MC2_BOOT_INFO", Kind::Int, Rule::Prefix, {}},
+    {"MC2_BOOT_LOAD_SAVE", Kind::String, Rule::Std, {}},
     {"MC2_BOOT_PAUSED", Kind::Int, Rule::Prefix, {}},
     {"MC2_BOOT_PAUSED_CONFIRM", Kind::String, Rule::Std, {}},
     {"MC2_BOOT_QUICKLOAD_AT", Kind::Int, Rule::Prefix, {}},

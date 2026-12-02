@@ -29,6 +29,7 @@ P("MC2_BOOT_INFO", Int, 0, "code", "", "INFO-CAPTURE fixture: =N force-selects t
 // history: docs/gate-history.md#MC2_BOOT_OBJ
 // history: docs/gate-history.md#MC2_BOOT_OBJ_COMPLETE
 // history: docs/gate-history.md#MC2_BOOT_PAUSED
+G("MC2_BOOT_LOAD_SAVE", String, "", "code", "", "Test hook: main menu loads this save .fit through the normal load path (MC2_SAVE_DIR = a COPY), then parks at MC2_BOOT_TO_SCREEN.", passthrough | verified),
 P("MC2_BOOT_PAUSED", Int, 0, "code", "", "PAUSE-IMGUI-SLICE-0: =N auto-toggles the in-mission pause menu ONCE at frame >= N (MissionInterfaceManager::update).", registry(Trace, "MC2_TRACE_BOOT_PAUSED", -1, false) | verified),
 // history: docs/gate-history.md#MC2_BOOT_PAUSED_CONFIRM
 G("MC2_BOOT_PAUSED_CONFIRM", String, "", "code", "", "PAUSE-IMGUI-SLICE-3: =abort|exit invokes the ABORT MISSION / EXIT GAME confirm dialog ONCE after the MC2_BOOT_PAUSED pause menu has settled...", registry(Trace, "MC2_TRACE_BOOT_PAUSED_CONFIRM", -1, false) | verified),
