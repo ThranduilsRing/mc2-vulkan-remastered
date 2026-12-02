@@ -405,6 +405,7 @@ def import_campaign(source, deploy):
                 status = "installed"
             pack_strings(root, deploy, target.name)
             metadata.update(id=mod_id, name=spelled(primary["name"]))
+            legacy.manifest.credit_mc2x(metadata, mod_id)
             (target / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
             saved["files"] = {p.relative_to(target).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                               for p in target.rglob("*") if p.is_file() and not p.name.startswith(".")}
@@ -505,6 +506,7 @@ def import_campaign(source, deploy):
                     "author": author, "campaign_group": group,
                     "credits": "Original campaign authors retain all content credits; imported from a user-supplied download.",
                     "type": "campaign", "version": "1.0", "dependencies": [compat] if compat else []}
+        legacy.manifest.credit_mc2x(metadata, mod_id)
         (out / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         hashes = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in out.rglob("*") if p.is_file()}

@@ -321,7 +321,7 @@ def main(argv=None):
                 w, miss = extract_mod(args.source, staged.deploy, m, recipe["mods"].get(m, []))
                 sh = copy_shims(staged.deploy, m)
                 with open(os.path.join(staged.deploy, "mods", m, "mod.json"), "w", encoding="utf-8") as f:
-                    json.dump(MODJSON[m], f, indent=2)
+                    json.dump(dict(MODJSON[m], author=manifest.MC2X_AUTHOR), f, indent=2)
                 written[m], all_missing[m] = w, miss
                 print(f"  {m}: extracted {len(w)} + {sh} shims, {len(miss)} missing-from-install")
                 for name in miss:

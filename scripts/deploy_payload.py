@@ -4487,6 +4487,11 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         if spv_fails:
             fail("deployed SPIR-V is not the build's SPIR-V:\n  " + "\n  ".join(spv_fails), 4)
         log(f"deployed SPIR-V audit OK: {spv_n} .spv identical to the build, descriptor/push ABI matches")
+    if exe_name.lower() != EDITOR_EXE:
+        sys.path.insert(0, str(src_root))
+        from tools.mc2x_import.manifest import backfill_mc2x_credit
+        for mod_id in backfill_mc2x_credit(Path(target) / "mods"):
+            log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     if reuse:

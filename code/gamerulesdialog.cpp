@@ -170,6 +170,7 @@ bool GameRulesDialog::init()
 		return false;
 	}
 	if (!d->modsPanel.tryInitDefsOnly("mcl_gamerules.fit")) return false;
+	if (!d->useCampaignPickerFrame(false) || !d->modsPanel.useCampaignPickerFrame(true)) return false;
 	d->modsPanel.owner = d.get();
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
