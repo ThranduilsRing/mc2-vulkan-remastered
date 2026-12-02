@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from scripts import console_child
+
 ROOT = Path(__file__).resolve().parents[2]
 FIT = "data/defs/ui/packages/default/game/mcl_mc.fit"
 LAB = "code/mechlabscreen.cpp"
@@ -15,7 +17,8 @@ STATS = "code/logisticsvariant_stats.cpp"
 def source(path):
     ref = os.environ.get("MC2_OWNER_FIXES_PROOF_REF")
     if ref:
-        return subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT, text=True)
+        return subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT, text=True,
+                                       **console_child.child_kwargs(redirected=True))
     return (ROOT / path).read_text(encoding="utf-8")
 
 
