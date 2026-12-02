@@ -387,7 +387,8 @@ export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE
 export MC2_VK_DEVICE=NVIDIA SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
 mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
 CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
-CORE=${CORES[$(( ${SLOT:-0} % ${#CORES[@]} ))]}   # one core per actual game run: the slot index picks it from this GPU's cores (owner 2026-11-10)
+SLOTN=${SLOT:-0}; if [ "$SLOTN" = all ]; then SLOTN=0; fi   # an exclusive (gate) run holds every slot: SLOT=all is not a number
+CORE=${CORES[$(( SLOTN % ${#CORES[@]} ))]}   # one core per actual game run: the slot index picks it from this GPU's cores (owner 2026-11-10)
 gr() { taskset -c "$CORE" xvfb-run -a -s "-screen 0 1920x1080x24" "$@" 9>&- 11>&- 12>&- 13>&- 14>&- 15>&- 8>&-; }   # -a: free display picked per run, fds 9 and 11-15 (GPU lock) not inherited
 }
 # CPU rows first, then game rows: the GPU lock is only ever held around the game rows
