@@ -399,7 +399,9 @@ int main(int argc, char** argv) {
         const glm::vec3 requestedSun(sun[0], sun[1], sun[2]);
         const auto lightDir = glm::dot(requestedSun, requestedSun) > 0.0001f
             ? glm::normalize(requestedSun) : glm::vec3(0, 0, 1);
+        const std::array<float, 3> ambient{{.18f, .2f, .25f}};
         auto lighting = visualTuning_environment().lighting;
+        lighting.ambientColor = ambient;
         std::copy_n(&lightDir.x, 3, lighting.effectiveDirection.begin());
         lighting.sunZ = std::max(0.f, lightDir.z);
         visualTuning_setMissionLighting(lighting);
@@ -418,8 +420,8 @@ int main(int argc, char** argv) {
             packets->addView(packet);
             RenderCore::framePackets().publish();
         }
-        const float light[3] = {1, .95f, .88f}, ambient[3] = {.18f, .2f, .25f};
-        gos_SetPropLightContract(light, ambient, 0, &lightDir.x);
+        const float light[3] = {1, .95f, .88f};
+        gos_SetPropLightContract(light, ambient.data(), 0, &lightDir.x);
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
         bool mechSubmitted = false;
         if (atlas) {
@@ -447,6 +449,7 @@ int main(int argc, char** argv) {
         terrain.heightCpu = heights.data(); terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
         terrain.colormapBytes = color; terrain.colormapByteCount = sizeof(color);
         terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
+        terrain.atlasTopLeftX = -kHalfMap; terrain.atlasTopLeftY = kHalfMap;
         terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
         terrain.lightingEnabled = 1; terrain.ambientFloor = .2f; terrain.ambientDayGate = 1;
         terrain.shadowsEnabled = 1;
@@ -455,6 +458,7 @@ int main(int argc, char** argv) {
         std::fill_n(terrain.missionFlatLight, 3, 1.f);
         std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
+        post->markTerrainDrawn();
         if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
         if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { ok = false; break; }
         if (!water.recipes.empty() && !water.draw(vp, eye, lightDir, elapsed)) {
