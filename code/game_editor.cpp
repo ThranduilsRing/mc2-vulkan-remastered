@@ -35,6 +35,7 @@ std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool reload = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
+bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
 std::string status;
 
 bool hasEdits() { return history && history->canUndo(); }
@@ -164,6 +165,7 @@ void enter(bool menu) {
     GuiRuntime::SetEditorMode(true);
     justStartMission = true;
     fromMenu = menu;
+    snapEyeToGround = true;
     defaultedMission = !missionName[0];
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
 }
@@ -173,6 +175,13 @@ void tick() {
     mission->editorMode = true;
     turn = std::max(turn, 2L);
     if (!document && status.empty()) load();
+    if (snapEyeToGround && document && land) {
+        snapEyeToGround = false;
+        auto p = eye->getPosition();
+        p.z = std::max(land->getTerrainElevation(p), Terrain::waterElevation);
+        eye->setPosition(p, false);
+        eye->freezeScriptedCameraForCapture();
+    }
     if (reload && document) {
         reload = false;
         FullPathFileName path;
