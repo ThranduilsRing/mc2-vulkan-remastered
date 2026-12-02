@@ -250,7 +250,8 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 		if ( ( x == -1 || y == -1 ) && offGridPlacement )
 		{
 			x = y = -1;
-			findOffGridCell( pComponent->getComponentWidth(), pComponent->getComponentHeight(), x, y );
+			if ( const auto cell = findOffGridCell( pComponent->getComponentWidth(), pComponent->getComponentHeight() ) )
+				std::tie( x, y ) = *cell;
 		}
 		if ( x == -1 || y == -1 )
 		{
@@ -317,33 +318,28 @@ std::optional<std::reference_wrapper<const LogisticsChassis::ComponentInfo>> Log
 }
 
 namespace {
-template <class Info>
-std::vector<mc2::classic_grid::Rect> gridRects( const Info* c, long n )
+template <class Infos>
+std::vector<mc2::classic_grid::Rect> gridRects( const Infos& infos )
 {
 	std::vector<mc2::classic_grid::Rect> out;
-	for ( long i = 0; i < n; ++i )
-		if ( c[i].xCoord >= 0 && c[i].yCoord >= 0 )   // jump jet / head electronics slots hold no grid cells
-			out.push_back( { c[i].xCoord, c[i].yCoord, c[i].component->getComponentWidth(), c[i].component->getComponentHeight() } );
+	for ( const auto& c : infos )
+		if ( c.xCoord >= 0 && c.yCoord >= 0 )   // jump jet / head electronics slots hold no grid cells
+			out.push_back( { c.xCoord, c.yCoord, c.component->getComponentWidth(), c.component->getComponentHeight() } );
 	return out;
 }
 }
 
-bool LogisticsVariant::findOffGridCell( int w, int h, long& x, long& y ) const
+std::optional<std::pair<long, long>> LogisticsVariant::findOffGridCell( int w, int h ) const
 {
 	if ( chassis->getPackage() )
-		return false;
-	const auto cell = mc2::classic_grid::firstOffGridCell( chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, gridRects( components, componentCount ) );
-	if ( !cell )
-		return false;
-	x = cell->first;
-	y = cell->second;
-	return true;
+		return std::nullopt;
+	return mc2::classic_grid::firstOffGridCell( chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, gridRects( std::span( components, componentCount ) ) );
 }
 
 bool LogisticsVariant::hasOffGridComponents() const
 {
 	return !chassis->getPackage()
-		&& mc2::classic_grid::anyOutside( chassis->componentAreaWidth, chassis->componentAreaHeight, gridRects( components, componentCount ) );
+		&& mc2::classic_grid::anyOutside( chassis->componentAreaWidth, chassis->componentAreaHeight, gridRects( std::span( components, componentCount ) ) );
 }
 
 bool LogisticsVariant::hasJumpJets() const
