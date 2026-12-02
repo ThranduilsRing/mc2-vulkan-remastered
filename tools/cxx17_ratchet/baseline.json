@@ -144,7 +144,7 @@
    "LG03": 164,
    "LG04": 15,
    "LG05": 122,
-   "LG06": 72,
+   "LG06": 73,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -1456,6 +1456,7 @@
   "code/chatwindow.h": {
    "LG06": 2
   },
+  "code/classic_grid.h": {},
   "code/collision_cell_walk.h": {
    "LG17": 1
   },
@@ -1512,6 +1513,7 @@
   "code/controlgui_update.cpp": {},
   "code/controlgui_vehicle.cpp": {
    "LG05": 1,
+   "LG06": 1,
    "LG12b": 1
   },
   "code/cursor_world_pick.h": {},
@@ -2195,6 +2197,7 @@
   "code/pick_query.h": {},
   "code/pilot_kill_result.h": {},
   "code/pilot_pick.h": {},
+  "code/pilot_portrait_manifest.h": {},
   "code/pilotreadyscreen.cpp": {},
   "code/pilotreadyscreen.h": {},
   "code/pilotreviewarea.cpp": {
@@ -3537,7 +3540,7 @@
    "LG20": 1
   }
  },
- "head": "e88ecb8d6",
+ "head": "3791168c4",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
