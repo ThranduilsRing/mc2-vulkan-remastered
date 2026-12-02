@@ -14,9 +14,11 @@
 #include "vulkan_color_prop_island.h"
 #include "vulkan_mech_island.h"
 #include "vulkan_shadow_island_live.h"
+#include "vulkan_water_island_internal.h"
 #include "mclib/msl.h"
 #include "mclib/fastfile.h"
 #include "mclib/packet.h"
+#include "mclib/inifile.h"
 #include "mclib/vertex.h"
 #include "mclib/texture_assets.h"
 #include "RenderCore/FramePackets.h"
@@ -56,7 +58,10 @@ struct StockArchives {
 };
 
 constexpr int kPatchSide = 5;
-bool loadTerrainPatch(std::array<float, kPatchSide * kPatchSide>& heights) {
+constexpr float kTerrainStep = 128.f;
+constexpr float kHalfMap = (kPatchSide - 1) * kTerrainStep * .5f;
+using PatchHeights = std::array<float, kPatchSide * kPatchSide>;
+bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     PacketFile mission;
     if (mission.open("data/missions/mc2_01.pak") != NO_ERR || mission.seekPacket(0) != NO_ERR)
         return false;
@@ -64,16 +69,89 @@ bool loadTerrainPatch(std::array<float, kPatchSide * kPatchSide>& heights) {
     if (bytes <= 0 || bytes % sizeof(PostcompVertex) != 0) return false;
     const int count = bytes / sizeof(PostcompVertex);
     const int side = static_cast<int>(std::sqrt(count));
-    if (side < kPatchSide || side > 2048 || side * side != count) return false;
+    constexpr int centerX = 72, centerY = 33; // shoreline in mc2_01
+    if (side <= centerX + kPatchSide / 2 || side > 2048 || side * side != count) return false;
     std::vector<PostcompVertex> vertices(count);
     if (mission.readPacket(0, reinterpret_cast<unsigned char*>(vertices.data())) != bytes) return false;
-    const int edge = side / 2 - kPatchSide / 2;
-    const float base = vertices[(side / 2) * side + side / 2].elevation;
+    const int firstX = centerX - kPatchSide / 2, firstY = centerY - kPatchSide / 2;
+    heightDatum = vertices[centerY * side + centerX].elevation;
     for (int y = 0; y < kPatchSide; ++y)
         for (int x = 0; x < kPatchSide; ++x)
-            heights[y * kPatchSide + x] = vertices[(edge + y) * side + edge + x].elevation - base;
+            heights[y * kPatchSide + x] = vertices[(firstY + y) * side + firstX + x].elevation - heightDatum;
     return true;
 }
+
+struct PatchWater {
+    std::vector<WaterStream::WaterRecipe> recipes;
+    std::array<gos_terrain_lighting::GpuTerrainVertexInput, kPatchSide * kPatchSide> vertices{};
+    std::array<uint64_t, kPatchSide * kPatchSide> revisions{};
+    float elevation = 0, alphaDepth = 1;
+    DWORD alphaShallow = 0, alphaMiddle = 0, alphaDeep = 0;
+
+    void load(const PatchHeights& heights, float heightDatum) {
+        FitIniFile fit;
+        if (fit.open("data/missions/mc2_01.fit") != NO_ERR || fit.seekBlock("Water") != NO_ERR ||
+            fit.readIdFloat("Elevation", elevation) != NO_ERR || fit.readIdFloat("AlphaDepth", alphaDepth) != NO_ERR ||
+            fit.readIdULong("AlphaShallow", alphaShallow) != NO_ERR ||
+            fit.readIdULong("AlphaMiddle", alphaMiddle) != NO_ERR ||
+            fit.readIdULong("AlphaDeep", alphaDeep) != NO_ERR) return;
+        elevation -= heightDatum;
+        revisions.fill(1);
+        for (int y = 0; y < kPatchSide; ++y) for (int x = 0; x < kPatchSide; ++x) {
+            const int i = y * kPatchSide + x;
+            vertices[i] = {{x * kTerrainStep - kHalfMap, kHalfMap - y * kTerrainStep},
+                           heights[i], 0, {0, 0, 1}, 0};
+        }
+        for (int y = 0; y < kPatchSide - 1; ++y) for (int x = 0; x < kPatchSide - 1; ++x) {
+            const uint32_t i = y * kPatchSide + x;
+            const auto& a = vertices[i];
+            const auto& b = vertices[i + 1];
+            const auto& c = vertices[i + kPatchSide + 1];
+            const auto& d = vertices[i + kPatchSide];
+            const uint32_t uv = (x ^ y) & WaterStream::kFlagBitUvModeBottomLeft;
+            recipes.push_back({a.xy[0], a.xy[1], b.xy[0], b.xy[1], c.xy[0], c.xy[1], d.xy[0], d.xy[1],
+                               a.elevation, b.elevation, c.elevation, d.elevation, i, uv, 0, 0});
+        }
+        gos_SetMapHalfExtent(kHalfMap);
+        gos_SetWaterElevation(elevation);
+    }
+
+    bool draw(const glm::mat4& vp, const glm::vec3& eye, const glm::vec3& sun, float elapsed) const {
+        WaterStream::VkNativeInputs inputs{};
+        std::memcpy(inputs.mvp, &vp, sizeof(vp));
+        inputs.waterElevation = elevation;
+        inputs.mapSide = kPatchSide;
+        inputs.recipeCount = static_cast<uint32_t>(recipes.size());
+        gos_terrain_lighting::VkProducerSnapshot lighting{};
+        lighting.numVertices = lighting.windowCount = static_cast<uint32_t>(vertices.size());
+        lighting.vertices = vertices.data();
+        lighting.vertexVersions = revisions.data();
+        std::fill_n(lighting.lightRgb, 3, 255);
+        std::fill_n(lighting.ambientRgb, 3, 55);
+        std::fill_n(lighting.baseRgb, 3, 255);
+        std::copy_n(&sun.x, 3, lighting.sunDir);
+        std::copy_n(&eye.x, 3, lighting.camPos);
+        vk_water_detail::WaterVsParams vs{};
+        std::memcpy(vs.worldToClipGL, &vp, sizeof(vp));
+        vs.p0[0] = elevation; vs.p0[1] = alphaDepth;
+        vs.p0[2] = -kHalfMap; vs.p0[3] = kHalfMap;
+        vs.p2[2] = static_cast<float>(alphaShallow >> 24);
+        vs.p2[3] = static_cast<float>(alphaMiddle >> 24);
+        vs.p3[0] = static_cast<float>(alphaDeep >> 24);
+        vk_water_detail::WaterFsParams fs{};
+        fs.f0[0] = elapsed;
+        std::copy_n(&eye.x, 3, fs.f0 + 1);
+        fs.f1[0] = alphaDepth; fs.f1[1] = .022f; fs.f1[2] = .92f; fs.f1[3] = 1;
+        fs.f2[3] = -1;
+        fs.f3[0] = 1280; fs.f3[1] = 720;
+        const float deep[] = {.03f, .13f, .20f}, shallow[] = {.22f, .45f, .38f};
+        std::copy_n(deep, 3, fs.DEEP_COLOR);
+        std::copy_n(shallow, 3, fs.SHALLOW_COLOR);
+        fs.f7[0] = elevation;
+        fs.f8[2] = kHalfMap;
+        return vk_water_detail::runPatch(1280, 720, recipes, vs, fs, inputs, lighting) != 0;
+    }
+};
 
 // Only mesh construction is local: the batcher owns materials and GPU uploads.
 std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
@@ -159,8 +237,11 @@ int main(int argc, char** argv) {
     if (!context.valid() || !present.valid() || !getGosPostProcess()) return 1;
     context.beginFrame();
     StockArchives archives;
-    std::array<float, kPatchSide * kPatchSide> heights{};
-    const bool stockTerrain = loadTerrainPatch(heights);
+    PatchHeights heights{};
+    float heightDatum = 0;
+    const bool stockTerrain = loadTerrainPatch(heights, heightDatum);
+    PatchWater water;
+    if (stockTerrain) water.load(heights, heightDatum);
     std::printf("toy_scene terrain=%s\n", stockTerrain ? "mc2_01" : "flat preview");
     mc2::textures::startSources();
     TG_TypeMultiShape atlasType;
@@ -225,6 +306,7 @@ int main(int argc, char** argv) {
     std::array<float, 3> sun{{-.4f, .3f, .8f}};
     bool running = true, ok = true;
     while (running) {
+        const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -268,6 +350,7 @@ int main(int argc, char** argv) {
         ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
         ImGui::TextUnformatted(atlas ? "Mech: Atlas walk" : "Mech: unavailable");
         ImGui::TextUnformatted(pine ? "Prop: pine1" : "Prop: unavailable");
+        ImGui::TextUnformatted(water.recipes.empty() ? "Water: unavailable" : "Water: mc2_01 shoreline");
         ImGui::End();
         if (rebuild) {
             context.waitIdle("toy material update");
@@ -326,7 +409,6 @@ int main(int argc, char** argv) {
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
         bool mechSubmitted = false;
         if (atlas) {
-            const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
             const auto frame = static_cast<long>(elapsed * atlasWalk.GetFrameRate()) % atlasWalk.GetNumFrames();
             atlas->SetFrameNum(static_cast<float>(frame));
             glm::vec3 position(-35, 0, 0);
@@ -347,7 +429,7 @@ int main(int argc, char** argv) {
         const Mc2TerrainTier1Patch patch{0, 0, kPatchSide - 1, kPatchSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
         terrain.patches = &patch; terrain.patchCount = 1;
-        terrain.mapSide = kPatchSide; terrain.halfMap = (kPatchSide - 1) * 64.f;
+        terrain.mapSide = kPatchSide; terrain.halfMap = kHalfMap;
         terrain.heightCpu = heights.data(); terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
         terrain.colormapBytes = color; terrain.colormapByteCount = sizeof(color);
         terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
@@ -361,6 +443,11 @@ int main(int argc, char** argv) {
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
         if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
         if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { ok = false; break; }
+        if (!water.recipes.empty() && !water.draw(vp, eye, lightDir, elapsed)) {
+            std::fprintf(stderr, "toy_scene water pass failed\n");
+            ok = false;
+            break;
+        }
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();

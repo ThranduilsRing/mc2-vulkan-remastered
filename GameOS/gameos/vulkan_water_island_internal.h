@@ -125,6 +125,11 @@ static_assert(offsetof(WaterFsParams, f0) == 16 && offsetof(WaterFsParams, f3) =
               offsetof(WaterFsParams, DEEP_COLOR) == 80 && offsetof(WaterFsParams, f4) == 112 &&
               offsetof(WaterFsParams, f7) == 160 && offsetof(WaterFsParams, f9) == 192, "WaterFsParams offsets");
 
+int runPatch(int w, int h, std::span<const WaterStream::WaterRecipe> recipes,
+             const WaterVsParams& vs, const WaterFsParams& fs,
+             const WaterStream::VkNativeInputs& inputs,
+             const gos_terrain_lighting::VkProducerSnapshot& lighting);
+
 // The persistent island state.
 struct WaterIsland : mc2vk::IslandState {
     mc2veg::GroundLighting groundLighting;
