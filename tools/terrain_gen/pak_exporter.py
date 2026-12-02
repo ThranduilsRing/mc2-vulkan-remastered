@@ -1,6 +1,9 @@
 # tools/terrain_gen/pak_exporter.py
 from __future__ import annotations
 import struct
+from io import BytesIO
+from pathlib import Path
+from PIL import Image
 import math
 import numpy as np
 
@@ -111,34 +114,43 @@ class PakExporter:
             nx /= length; ny /= length; nz /= length
         return nx, ny, nz
 
-    def patch_pak(self, template_path: str, out_path: str, packet0_data: bytes) -> None:
-        """
-        Copy template_path, replace Packet 0 with packet0_data, write to out_path.
-        Requires same-size replacement (raises ValueError otherwise).
-        """
-        with open(template_path, 'rb') as f:
-            raw = bytearray(f.read())
+    def patch_pak(self, template_path: str, out_path: str, packet0_data: bytes,
+                  preview: Image.Image | None = None) -> None:
+        write_terrain_pak(template_path, Path(out_path), packet0_data, preview, same_size=True)
 
-        magic = struct.unpack_from('<I', raw, 0)[0]
-        if magic != _MAGIC:
-            raise ValueError(f"Not a PacketFile (magic={magic:#010x}, expected={_MAGIC:#010x})")
 
-        fpo = struct.unpack_from('<I', raw, 4)[0]
-        n_pkt = fpo // 4 - 2
-        if n_pkt < 2:
-            raise ValueError(f"PacketFile needs at least 2 seek entries, got {n_pkt}")
-
-        seek = list(struct.unpack_from(f'<{n_pkt}I', raw, 8))  # unsigned — file offsets are never negative
-        start = seek[0]
-        end   = seek[1]
-        expected = end - start
-
-        if len(packet0_data) != expected:
-            raise ValueError(
-                f"Packet 0 size mismatch: template={expected} bytes, "
-                f"new data={len(packet0_data)} bytes. Grids must match."
-            )
-
-        raw[start:end] = packet0_data
-        with open(out_path, 'wb') as f:
-            f.write(raw)
+def write_terrain_pak(template: str, out_pak: Path, pkt0: bytes, preview: Image.Image | None,
+                      *, clear_objects: bool = False, same_size: bool = False) -> None:
+    """Replace terrain and thumbnail and rebuild the template seek table."""
+    raw = Path(template).read_bytes()
+    magic, first = struct.unpack_from('<II', raw, 0)
+    if magic != _MAGIC:
+        raise ValueError(f"Not a PacketFile (magic={magic:#010x}, expected={_MAGIC:#010x})")
+    n = first // 4 - 2
+    if n < 2:
+        raise ValueError(f"PacketFile needs at least 2 seek entries, got {n}")
+    ent = [struct.unpack_from('<I', raw, 8 + 4 * i)[0] for i in range(n)]
+    packets = []
+    for i in range(n):
+        t = (ent[i] >> 29) & 7
+        off = ent[i] & ((1 << 29) - 1)
+        end = (ent[i + 1] & ((1 << 29) - 1)) if i + 1 < n else len(raw)
+        packets.append([t, raw[off:end]])
+    if same_size and len(pkt0) != len(packets[0][1]):
+        raise ValueError(f"Packet 0 size mismatch: template={len(packets[0][1])}, new data={len(pkt0)}")
+    packets[0] = [0, pkt0]  # RAW, even if the template used zlib.
+    if clear_objects and n > 1:
+        packets[1] = [0, struct.pack('<i', 0)]                # terrain objects: count=0 (RAW)
+    if n > 3 and preview is not None:
+        image = BytesIO()
+        preview.convert("RGB").resize((128, 128), Image.Resampling.BOX).save(image, format="TGA")
+        packets[3] = [0, image.getvalue()]
+    # Re-serialize with a fresh seek table because the new packets can resize.
+    new_first = 8 + n * 4
+    entries, body, off = [], bytearray(), new_first
+    for (t, d) in packets:
+        entries.append(((t & 7) << 29) | (off & ((1 << 29) - 1)))
+        body += d
+        off += len(d)
+    hdr = struct.pack('<II', magic, new_first) + b''.join(struct.pack('<I', e) for e in entries)
+    out_pak.write_bytes(hdr + bytes(body))
