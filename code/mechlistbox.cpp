@@ -180,6 +180,16 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count )
 	if ( !pMech )
 		return;
 
+	if ( !MechListBox::s_DrawCBills )
+	{
+		// Storage rows (no price column): narrow the name columns so the bay's storage column can be thin.
+		constexpr long kTrim = 35;
+		chassisName.resize( static_cast<long>( chassisName.width() ) - kTrim, static_cast<long>( chassisName.height() ) );
+		variantName.resize( static_cast<long>( variantName.width() ) - kTrim, static_cast<long>( variantName.height() ) );
+		weightText.move( -kTrim, 0 );
+		weightIcon.move( -kTrim, 0 );
+		outline.resize( static_cast<long>( outline.width() ) - kTrim, static_cast<long>( outline.height() ) );
+	}
 	aObject::init( 0, outline.top(), outline.width(), outline.height() );
 	setColor( 0, 0 );
 

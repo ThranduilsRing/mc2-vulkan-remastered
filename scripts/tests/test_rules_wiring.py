@@ -139,4 +139,6 @@ def test_shared_launch_and_separate_defaults():
     panel = rect_at(page.split('rect = "', 1)[1])
     launch = rect_at(page.split('visibleText = "LAUNCH"', 1)[0].rsplit('rect = "', 1)[1])
     assert 'modsPanel.moveTo(kMountX + 640, kMountY)' in dialog
-    assert launch[0] == panel[0] and launch[0] + launch[2] == panel[0] + 640 + panel[2]
+    # The one shared LAUNCH sits inside the MC2-framed rules panel (it no longer spans the mods panel's column).
+    assert panel[0] <= launch[0] and launch[0] + launch[2] <= panel[0] + panel[2]
+    assert panel[1] <= launch[1] and launch[1] + launch[3] <= panel[1] + panel[3]

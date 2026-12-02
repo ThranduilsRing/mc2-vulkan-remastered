@@ -42,9 +42,9 @@ GuiRect {
     legacyColor = 0
     outline = "TRUE"
     filled = false
-    fillColorArgb = "0xff5f6f80"
+    fillColorArgb = "0x00000000"
     borderColorArgb = "0x00000000"
-    colorArgb = "0xff5f6f80"
+    colorArgb = "0x00000000"
 }
 
 GuiText {
@@ -73,7 +73,7 @@ GuiText {
     layer = "text"
     rect = "130,112,290,32"
     controlRect = "130,112,290,32"
-    textRect = "130,112,290,32"
+    textRect = "130,119,290,25"
     visibleText = "RULE 0"
     font = "Agency Regular"
     fontSize = 17
@@ -119,7 +119,7 @@ GuiText {
     layer = "text"
     rect = "130,144,290,32"
     controlRect = "130,144,290,32"
-    textRect = "130,144,290,32"
+    textRect = "130,151,290,25"
     visibleText = "RULE 1"
     font = "Agency Regular"
     fontSize = 17
@@ -165,7 +165,7 @@ GuiText {
     layer = "text"
     rect = "130,176,290,32"
     controlRect = "130,176,290,32"
-    textRect = "130,176,290,32"
+    textRect = "130,183,290,25"
     visibleText = "RULE 2"
     font = "Agency Regular"
     fontSize = 17
@@ -211,7 +211,7 @@ GuiText {
     layer = "text"
     rect = "130,208,290,32"
     controlRect = "130,208,290,32"
-    textRect = "130,208,290,32"
+    textRect = "130,215,290,25"
     visibleText = "RULE 3"
     font = "Agency Regular"
     fontSize = 17
@@ -257,7 +257,7 @@ GuiText {
     layer = "text"
     rect = "130,240,290,32"
     controlRect = "130,240,290,32"
-    textRect = "130,240,290,32"
+    textRect = "130,247,290,25"
     visibleText = "RULE 4"
     font = "Agency Regular"
     fontSize = 17
@@ -303,7 +303,7 @@ GuiText {
     layer = "text"
     rect = "130,272,290,32"
     controlRect = "130,272,290,32"
-    textRect = "130,272,290,32"
+    textRect = "130,279,290,25"
     visibleText = "RULE 5"
     font = "Agency Regular"
     fontSize = 17
@@ -349,7 +349,7 @@ GuiText {
     layer = "text"
     rect = "130,304,290,32"
     controlRect = "130,304,290,32"
-    textRect = "130,304,290,32"
+    textRect = "130,311,290,25"
     visibleText = "RULE 6"
     font = "Agency Regular"
     fontSize = 17
@@ -395,7 +395,7 @@ GuiText {
     layer = "text"
     rect = "130,336,290,32"
     controlRect = "130,336,290,32"
-    textRect = "130,336,290,32"
+    textRect = "130,343,290,25"
     visibleText = "RULE 7"
     font = "Agency Regular"
     fontSize = 17
@@ -441,7 +441,7 @@ GuiText {
     layer = "text"
     rect = "130,368,290,32"
     controlRect = "130,368,290,32"
-    textRect = "130,368,290,32"
+    textRect = "130,375,290,25"
     visibleText = "RULE 8"
     font = "Agency Regular"
     fontSize = 17
@@ -485,14 +485,14 @@ GuiButton {
     pageKey = "game.mcl_gamerules"
     role = "button"
     layer = "control"
-    rect = "100,616,1240,64"
-    controlRect = "100,616,1240,64"
-    hitRect = "100,616,1240,64"
-    textRect = "100,616,1240,64"
+    rect = "116,524,145,40"
+    controlRect = "116,524,145,40"
+    hitRect = "116,524,145,40"
+    textRect = "116,524,145,40"
     visibleText = "LAUNCH"
     legacyId = 90
     font = "Agency Regular"
-    fontSize = 28
+    fontSize = 16
     textAlign = "center"
     textAnchor = "center"
     wrapText = false
@@ -875,7 +875,7 @@ GuiText {
     layer = "text"
     rect = "130,400,290,32"
     controlRect = "130,400,290,32"
-    textRect = "130,400,290,32"
+    textRect = "130,407,290,25"
     visibleText = "RULE 9"
     font = "Agency Regular"
     fontSize = 17
@@ -952,7 +952,7 @@ GuiText {
     layer = "text"
     rect = "130,432,290,32"
     controlRect = "130,432,290,32"
-    textRect = "130,432,290,32"
+    textRect = "130,439,290,25"
     visibleText = "AI"
     font = "Agency Regular"
     fontSize = 17
@@ -998,7 +998,7 @@ GuiText {
     layer = "text"
     rect = "130,464,290,32"
     controlRect = "130,464,290,32"
-    textRect = "130,464,290,32"
+    textRect = "130,471,290,25"
     visibleText = "WEAPON SUPPLY"
     font = "Agency Regular"
     fontSize = 17
@@ -1241,4 +1241,191 @@ GuiButton {
     borderColorArgb = "0xff005392"
     legacyAnimateBmp = false
     legacyAnimateText = false
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.top_a"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "78,29,384,21"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "78,29,384,21"
+    artRect = "78,29,384,21"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 70
+    uvWidth = 256
+    uvHeight = 14
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.top_b"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "462,29,256,21"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "462,29,256,21"
+    artRect = "462,29,256,21"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 70
+    uvWidth = 171
+    uvHeight = 14
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.bot_a"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "78,586,384,21"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "78,586,384,21"
+    artRect = "78,586,384,21"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 70
+    uvWidth = 256
+    uvHeight = 14
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.bot_b"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "462,586,256,21"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "462,586,256,21"
+    artRect = "462,586,256,21"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 70
+    uvWidth = 171
+    uvHeight = 14
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.post_l1"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "78,50,22,268"
+    texture = "data/art/gui/MCL_MB_4.png"
+    uiPackage = "default"
+    controlRect = "78,50,22,268"
+    artRect = "78,50,22,268"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 0
+    uvWidth = 15
+    uvHeight = 240
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.post_l2"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "78,318,22,268"
+    texture = "data/art/gui/MCL_MB_4.png"
+    uiPackage = "default"
+    controlRect = "78,318,22,268"
+    artRect = "78,318,22,268"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 0
+    uvWidth = 15
+    uvHeight = 240
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.post_r1"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "700,50,18,268"
+    texture = "data/art/gui/MCL_MB_4.png"
+    uiPackage = "default"
+    controlRect = "700,50,18,268"
+    artRect = "700,50,18,268"
+    artLayer = "control_art"
+    uvX = 26
+    uvY = 0
+    uvWidth = 12
+    uvHeight = 240
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.post_r2"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "700,318,18,268"
+    texture = "data/art/gui/MCL_MB_4.png"
+    uiPackage = "default"
+    controlRect = "700,318,18,268"
+    artRect = "700,318,18,268"
+    artLayer = "control_art"
+    uvX = 26
+    uvY = 0
+    uvWidth = 12
+    uvHeight = 240
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.hazard_a"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "100,102,264,6"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "100,102,264,6"
+    artRect = "100,102,264,6"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 218
+    uvWidth = 176
+    uvHeight = 4
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.hazard_b"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "364,102,264,6"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "364,102,264,6"
+    artRect = "364,102,264,6"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 218
+    uvWidth = 176
+    uvHeight = 4
+}
+
+GuiImage {
+    key = "game.mcl_gamerules.image.hazard_c"
+    pageKey = "game.mcl_gamerules"
+    role = "image"
+    layer = "art"
+    rect = "628,102,72,6"
+    texture = "data/art/gui/MCL_MB_3.png"
+    uiPackage = "default"
+    controlRect = "628,102,72,6"
+    artRect = "628,102,72,6"
+    artLayer = "control_art"
+    uvX = 0
+    uvY = 218
+    uvWidth = 48
+    uvHeight = 4
 }

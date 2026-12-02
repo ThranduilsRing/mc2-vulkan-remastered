@@ -2723,8 +2723,9 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	auto fill = [&](ml::Rect r, std::uint32_t color, bool filled = true) {
 		r = screen(r); GuiRuntime::DrawUiRect(r.x,r.y,r.w,r.h,color,filled);
 	};
+	constexpr std::uint32_t kToggleWhite = 0xfff8f8f8;
 	auto text = [&](ml::Rect r, std::string value, std::uint32_t color = 0xffa0b0c0, float size = 8.f, int align = 0) {
-		if (locationViewActive() && color != 0xff808890) color = 0xffc66600;
+		if (locationViewActive() && color != 0xff808890 && color != kToggleWhite) color = 0xffc66600;	// the toggle sits on blue: orange is unreadable there
 		r = screen(r);
 		const int pixels = static_cast<int>(size*tbSy);
 		std::vector<std::string> lines;
@@ -2742,8 +2743,8 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 	fill(toggle,0xff15212c);
 	fill({toggle.x+(on ? 0.f : toggle.w*.5f),toggle.y,toggle.w*.5f,toggle.h},0xff2d6a8f);
 	fill(toggle,0xffd0d8e0,false);
-	text({toggle.x,toggle.y+2,toggle.w*.5f,toggle.h},"LOCATIONS",0xffffffff,11,2);
-	text({toggle.x+toggle.w*.5f,toggle.y+2,toggle.w*.5f,toggle.h},"CLASSIC",0xffffffff,11,2);
+	text({toggle.x,toggle.y+2,toggle.w*.5f,toggle.h},"EXPERIMENTAL LAYOUT",kToggleWhite,11,2);
+	text({toggle.x+toggle.w*.5f,toggle.y+2,toggle.w*.5f,toggle.h},"CLASSIC",kToggleWhite,11,2);
 	if (!on) return;
 	// Nine-slice the stock yellow/black button brackets, preserving their corners.
 	auto frame = [&](ml::Rect r) {
