@@ -553,10 +553,13 @@ namespace
         return ToLower(Trim(text)) == "undefined";
     }
 
-    std::string_view KeyText(const CatalogState& state, const std::string& key)
+    std::string_view KeyText(const CatalogState& state, std::string_view key)
     {
-        const auto it = state.byKey.find(key);
-        return it == state.byKey.end() ? std::string_view() : std::string_view(it->second.text);
+        const auto it = state.byKey.find(std::string(key));
+        if (it == state.byKey.end())
+            return {};
+        const auto& [recordKey, record] = *it;
+        return record.text;
     }
 
     void StoreStringRecord(const StringRecord& record)
@@ -582,7 +585,7 @@ namespace
         if (modOverridesPlaceholder)
         {
             const auto aliasIt = state.keyByLegacyAlias.find(record.legacyId);
-            if (aliasIt != state.keyByLegacyAlias.end() && IsUndefinedPlaceholder(KeyText(state, aliasIt->second)))
+            if (aliasIt != state.keyByLegacyAlias.end() && IsUndefinedPlaceholder(KeyText(state, std::get<1>(*aliasIt))))
                 state.keyByLegacyAlias.erase(aliasIt);
         }
 
