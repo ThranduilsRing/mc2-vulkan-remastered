@@ -30,10 +30,9 @@ def git(repo, *args, data=None):
     for name in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
         env.pop(name, None)
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-    return subprocess.run(
+    return console_child.run_console(subprocess.run,
         ["git", *args], cwd=repo, input=data, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, check=True, timeout=15, env=env,
-        **console_child.child_kwargs(redirected=True),
     ).stdout
 
 

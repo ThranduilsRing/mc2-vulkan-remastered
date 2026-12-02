@@ -191,9 +191,9 @@ def test_staleness_warn_against_real_repo(deploy):
     # Point the manifest at an ancient commit of THIS repo; commits touching
     # code/mclib/GameOS/shaders since then must trigger the STALE warn.
     repo = SCRIPTS.parent
-    old = subprocess.check_output(
+    old = console_child.run_console(subprocess.check_output,
         ["git", "-C", str(repo), "rev-list", "--max-parents=0", "HEAD"],
-        text=True, **console_child.child_kwargs(redirected=True)).splitlines()[0].strip()
+        text=True).splitlines()[0].strip()
     mpath = deploy / writer.MANIFEST_NAME
     data = json.loads(mpath.read_text())
     data["git_head"] = old

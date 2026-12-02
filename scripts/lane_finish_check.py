@@ -112,19 +112,14 @@ def baseline_check(root, base, kind, ids):
     with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
         if not (tree / '.git').exists():
             tree.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True,
-                           **console_child.child_kwargs())
-            subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
-                           **console_child.child_kwargs())
+            console_child.run_console(subprocess.run, ['git', *SCRATCH_CLONE_ARGS, str(root), str(tree)], check=True)
+            console_child.run_console(subprocess.run, ['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True)
         def git(*args):
-            return subprocess.check_output(['git', '-C', str(tree), *args], text=True,
-                                           **console_child.child_kwargs(redirected=True)).strip()
+            return console_child.run_console(subprocess.check_output, ['git', '-C', str(tree), *args], text=True).strip()
         if git('status', '--porcelain', '--untracked-files=no'):
             raise ValueError('baseline checkout has tracked changes')
-        subprocess.run(['git', '-C', str(tree), 'fetch', '--quiet', str(root), base], check=True,
-                       **console_child.child_kwargs())
-        subprocess.run(['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True,
-                       **console_child.child_kwargs())
+        console_child.run_console(subprocess.run, ['git', '-C', str(tree), 'fetch', '--quiet', str(root), base], check=True)
+        console_child.run_console(subprocess.run, ['git', '-C', str(tree), 'checkout', '--quiet', '--detach', base], check=True)
         if git('rev-parse', 'HEAD') != base or git('status', '--porcelain', '--untracked-files=no'):
             raise ValueError('baseline checkout identity differs')
         if kind in ('mc2', 'mc2_asset_viewer', 'EditRel') and not all(
@@ -154,8 +149,7 @@ def baseline_check(root, base, kind, ids):
 
 def check(root=ROOT):
     def git(*args):
-        return subprocess.check_output(['git', '-C', str(root), *args], text=True,
-                                       **console_child.child_kwargs(redirected=True)).strip()
+        return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), *args], text=True).strip()
     tip = git('rev-parse', 'HEAD')
     if git('status', '--porcelain', '--untracked-files=no'):
         print('lane_finish_check: NEW: commit tracked changes before checking the final tip')

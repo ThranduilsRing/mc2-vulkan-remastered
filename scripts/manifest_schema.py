@@ -142,10 +142,9 @@ def file_sha256(path: str | os.PathLike) -> str | None:
 
 def _git(repo_root: str | os.PathLike, *args: str) -> str | None:
     try:
-        out = subprocess.check_output(
+        out = console_child.run_console(subprocess.check_output,
             ["git", "-C", str(repo_root), *args],
             stderr=subprocess.DEVNULL,
-            **console_child.child_kwargs(redirected=True),
         )
         return out.decode("utf-8", "replace").strip()
     except Exception:

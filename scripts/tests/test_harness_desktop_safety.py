@@ -33,8 +33,8 @@ FRESH_SHA = "3f06e16200342dbc00df971e4ed8ede893076697"
 
 
 def _head():
-    return subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                     capture_output=True, text=True).stdout.strip()
 
 
 def _install(tmp_path, name, sha, with_mark=True):
@@ -207,8 +207,8 @@ def test_run_smoke_refuses_an_unfingerprinted_exe_and_names_the_install(tmp_path
 
 def test_headless_smoke_arguments_resolve_without_a_launch(tmp_path):
     # Was lane_merge --pre-gate's "headless-smoke" row (deleted with the merge queue): argument resolution is an ordinary tool test.
-    head = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()   # a real commit: the guard proves ancestry
+    head = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                     capture_output=True, text=True).stdout.strip()  # guard proves ancestry
     exe = _install(tmp_path, "mc2-win64-lane", head)
     r = _smoke(["--headless", "--ticks", "10", "--no-lease", "--exe", str(exe), "--resolve-only"], {"MC2_OWNER_NO_LEASE": "1"})
     # The headless arguments parse and resolve to the named install (argparse would exit 2); the fake exe then stops at the guard.

@@ -25,12 +25,13 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 DET_DIR = os.path.join(ROOT, "tests", "smoke", "sim_determinism")
 SAVE_DIR = os.path.join(ROOT, "tests", "saveload", "baselines")
 from smoke_lib.paths import MERGE_GATE_INSTALL
+import console_child  # noqa: E402
 
 GATE_INSTALL = os.environ.get("MC2_GATE_INSTALL", MERGE_GATE_INSTALL)
 
 
 def git(*args: str) -> str:
-    r = subprocess.run(["git", "-C", ROOT, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)  # background-launch: allow git query, console tool
+    r = console_child.run_console(subprocess.run, ["git", "-C", ROOT, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)  # background-launch: allow git query, console tool
     return r.stdout.strip() if r.returncode == 0 else ""
 
 

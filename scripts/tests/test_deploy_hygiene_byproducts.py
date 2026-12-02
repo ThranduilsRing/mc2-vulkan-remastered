@@ -24,8 +24,8 @@ def _hygiene():
 
 
 def _tracked(*pathspecs):
-    out = subprocess.run(["git", "-C", str(ROOT), "ls-files", *pathspecs],
-                         capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    out = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "ls-files", *pathspecs],
+                         capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     return [line for line in out.stdout.splitlines() if line.strip()]
 
@@ -54,7 +54,7 @@ def test_cook_byproducts_are_gitignored_so_a_cook_cannot_retrack_them():
                  "tests/terrain/beautify/mc2_01.beauty/visual_damp_preview.png",
                  "tests/terrain/beautify/mc2_01.beauty/visual_delta_heatmap.png",
                  "tests/terrain/beautify/mc2_01.beauty/visual_height_report.json"):
-        out = subprocess.run(["git", "-C", str(ROOT), "check-ignore", path],
-                             capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "check-ignore", path],
+                             capture_output=True, text=True)
         assert out.returncode == 0 and out.stdout.strip() == path, \
             f"cook byproduct not gitignored (a cook + git add -A would re-track it): {path} (rc={out.returncode})"

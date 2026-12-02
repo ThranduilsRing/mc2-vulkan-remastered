@@ -130,9 +130,8 @@ def test_contract_and_test_tier_coverage():
     read = lambda path: (ROOT / path).read_text(encoding="utf-8")
     inventory = callers.build_inventory(ROOT)
     # HEAD is the clone's ledger; staging and delivery-only inventory entries are insufficient.
-    tracked = set(subprocess.run(["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=ROOT,
-                                capture_output=True, text=True, check=True,
-                                **console_child.child_kwargs(redirected=True)).stdout.splitlines())
+    tracked = set(console_child.run_console(subprocess.run, ["git", "ls-tree", "-r", "--name-only", "HEAD"], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout.splitlines())
     checks = [item["path"] for item in inventory["scripts"]
               if (ROOT / item["path"]).is_file() and (
                   re.fullmatch(r'scripts/check[-_].*\.(?:py|sh)', item["path"])

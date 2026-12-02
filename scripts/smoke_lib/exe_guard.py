@@ -38,11 +38,10 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Mapping, Optional
-
 try:    # package context (scripts.smoke_lib)
-    from ..console_child import child_kwargs
+    from ..console_child import run_console
 except ImportError:    # top-level smoke_lib with scripts/ on sys.path
-    from console_child import child_kwargs
+    from console_child import run_console
 
 #: Includes the ImGui backend guard; older GameOS-only suppression is insufficient.
 MIN_COMMIT = "f0ea013bd"
@@ -111,8 +110,8 @@ def exe_has_offscreen(exe, chunk: int = 8 << 20) -> bool:
 def git_is_ancestor(base: str, sha: str) -> Optional[bool]:
     """`base` is an ancestor of `sha` in this repo; None when git cannot say."""
     try:
-        r = subprocess.run(["git", "-C", str(_REPO_ROOT), "merge-base", "--is-ancestor", base, sha],
-                           capture_output=True, timeout=20, **child_kwargs(redirected=True))
+        r = run_console(subprocess.run, ["git", "-C", str(_REPO_ROOT), "merge-base", "--is-ancestor", base, sha],
+                           capture_output=True, timeout=20)
     except Exception:
         return None
     if r.returncode == 0:

@@ -149,10 +149,9 @@ def deploy_inputs(src_root):
     """Hash authored inputs, never the multi-GB kit store or cooked outputs."""
     roots = ["data", "mods", "examples", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
              "run-mc2.bat", "run-editor.bat", "run-with-log.bat", "3rdparty/smaa", "3rdparty/cmaa2"]
-    result = subprocess.run(["git", "-C", str(src_root), "ls-files", "-z", "--cached",
+    result = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--cached",
                              "--others", "--exclude-standard", "--", *roots],
-                            capture_output=True, check=True, timeout=30,
-                            **console_child.child_kwargs(redirected=True))
+                            capture_output=True, check=True, timeout=30)
     names = set(os.fsdecode(p) for p in result.stdout.split(b"\0") if p)
     # Loose deploy members may be ignored by Git, but are still live inputs.
     names.update(rel for rel in IMPORTED_STRUCTURE_PAYLOAD + GAME_DATA_PAYLOAD + TERRAIN_LAYER_PAYLOAD
@@ -1011,9 +1010,8 @@ def magic_brain_payload(src_root, target):
     profile = Path(src_root) / "mods/magic-brain-1.45"
     if not profile.is_dir():
         return []  # a source tree without the profile ships none (bare test roots, trimmed checkouts)
-    tracked = subprocess.run(["git", "-C", str(src_root), "ls-files", "-z", "--",
-                              "mods/magic-brain-1.45"], check=True, capture_output=True,
-                             **console_child.child_kwargs(redirected=True)).stdout
+    tracked = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--",
+                              "mods/magic-brain-1.45"], check=True, capture_output=True).stdout
     items = [(str(Path(src_root) / name), name, "support")
              for name in tracked.decode().split("\0") if name and (Path(src_root) / name).is_file()]
     generated = Path(src_root) / "build/magic-brain-1.45"
@@ -1541,10 +1539,9 @@ def repo_root():
 
 def git_head(root):
     try:
-        out = subprocess.run(
+        out = console_child.run_console(subprocess.run,
             ["git", "-C", root, "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=30,
-            **console_child.child_kwargs(redirected=True),
         )
         if out.returncode == 0:
             return out.stdout.strip()
@@ -3436,8 +3433,8 @@ def main():
         if not args.seed_source or not destination:
             ap.error('--seed-owner-test requires --seed-source INSTALL and target_dir (or --target)')
         source, target = args.seed_source, Path(destination)
-        head = subprocess.check_output(['git', '-C', args.source_root, 'rev-parse', 'HEAD'],
-                                       text=True, **console_child.child_kwargs(redirected=True)).strip()
+        head = console_child.run_console(subprocess.check_output, ['git', '-C', args.source_root, 'rev-parse', 'HEAD'],
+                                       text=True).strip()
         verify_published_identity(source, args.source_root, head)
         check_locks(str(target), 'mc2.exe', 0)
         held = take_folder_lease(str(target), 0)
@@ -3544,8 +3541,8 @@ def main():
         print("WARNING: --verdict is ignored (it applies only to a v0.4 game build deploy)", file=sys.stderr)
     try:
         if args.from_payload:
-            head = args.payload_head or subprocess.check_output(['git', '-C', src_root, 'rev-parse', 'HEAD'],
-                                                                text=True, **console_child.child_kwargs(redirected=True)).strip()
+            head = args.payload_head or console_child.run_console(subprocess.check_output, ['git', '-C', src_root, 'rev-parse', 'HEAD'],
+                                                                text=True).strip()
             with deploy_phase("published payload", 600):
                 deploy_from_payload(args.from_payload, target, src_root, head)
         elif args.shaders_only:
@@ -3687,11 +3684,10 @@ def tests_only_since(src_root, gated, head):
     if not gated or not head:
         return None
     try:
-        if subprocess.run(["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True,
-                          **console_child.child_kwargs(redirected=True)).returncode:
+        if console_child.run_console(subprocess.run, ["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True).returncode:
             return None
-        out = subprocess.run(["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
-                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+        out = console_child.run_console(subprocess.run, ["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
+                             check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
         return None
     ok = all(any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_GLOBS)

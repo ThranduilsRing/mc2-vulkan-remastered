@@ -126,8 +126,8 @@ def run_full(args, tree, tus, jobs, run_ct, tidy_bin):
 
 
 def run_diff(args, tree, jobs, diff_py, tidy_bin, guards):
-    d = subprocess.run(["git", "-C", ROOT, "diff", "-U0", "--no-color", args.diff, "--"] + [f"*{e}" for e in HDR_EXT],
-                       capture_output=True, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
+    d = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "diff", "-U0", "--no-color", args.diff, "--"] + [f"*{e}" for e in HDR_EXT],
+                       capture_output=True, text=True, errors="replace")
     if d.returncode:
         return None, d.stderr
     # drop the diff hunks of excluded files so the guards hold here as well
