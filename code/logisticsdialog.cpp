@@ -959,7 +959,12 @@ void LogisticsSaveDialog::renderLoadFromFile()
 		return;
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
 	const bool hot = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
-	ImDrawList* draw = ImGui::GetForegroundDrawList();
+	// A window like the author line's: the engine's UI pass submits windows, not the viewport foreground list.
+	ImGui::SetNextWindowPos( ImVec2( x - w * 0.2f, y ) );
+	ImGui::SetNextWindowSize( ImVec2( w * 1.4f, h * 2.6f ) );
+	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0, 0 ) );
+	ImGui::Begin( "##load_from_file", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs );
+	ImDrawList* draw = ImGui::GetWindowDrawList();
 	const ImU32 ink = hot ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 210, 0, 0, 255 );
 	draw->AddRectFilled( ImVec2( x, y ), ImVec2( x + w, y + h ), IM_COL32( 0, 0, 0, 150 ) );
 	draw->AddRect( ImVec2( x, y ), ImVec2( x + w, y + h ), ink );
@@ -969,6 +974,8 @@ void LogisticsSaveDialog::renderLoadFromFile()
 	draw->AddText( ImGui::GetFont(), size, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
 	if ( !loadFileError.empty() )
 		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str() );
+	ImGui::End();
+	ImGui::PopStyleVar();
 }
 
 bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
