@@ -159,11 +159,14 @@ the editor, `crashpad_handler`, `EULA.txt`, `license.txt`, `LICENSES.md`, and
 files beside `mc2`. Archive the final stage with
 `tar -czf mc2-linux-x86_64.tar.gz -C "$stage" .`.
 
-Options are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
+Options and ImGui settings are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
 `~/.config/mechcommander2`). Saves are under
 `$XDG_DATA_HOME/mechcommander2/savegame` (default
 `~/.local/share/mechcommander2/savegame`). Existing Linux saves can be copied
-there from the prior `.mechcommander2/savegame` directory.
+there from the prior `.mechcommander2/savegame` directory. Cooked caches and
+diagnostics use `$XDG_CACHE_HOME/mechcommander2` and
+`$XDG_STATE_HOME/mechcommander2` (defaults `~/.cache/mechcommander2` and
+`~/.local/state/mechcommander2`).
 
 ### Windows x86-64 from Linux
 
@@ -171,7 +174,9 @@ Provision the Microsoft headers and import libraries with [xwin](https://github.
 and use [LLVM's WinMsvc toolchain](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/llvm/cmake/platforms/WinMsvc.cmake)
 with native Clang, LLD, and LLVM resource tools. The Windows vcpkg triplet must
 chainload that toolchain and disable its Visual Studio environment discovery.
-Keep the Windows target dependencies separate from the Linux triplet.
+Keep the Windows target dependencies separate from the Linux triplet. Set
+`cross` to an absolute scratch path without spaces, `vcpkg` to the repository's
+pinned vcpkg checkout, and `vulkan` to the Linux Vulkan SDK root.
 
 ```bash
 xwin --accept-license splat --output "$cross/sdk" \
@@ -181,6 +186,12 @@ for file in WinMsvc.cmake ClangClCMakeCompileRules.cmake; do
   curl -fLsS "$llvm_platforms/$file" -o "$cross/$file"
 done
 mkdir -p "$cross/triplets"
+ln -s "$cross"/sdk/"Windows Kits"/10/Include/* "$cross/rc-include"
+ln -s "$cross"/sdk/VC/Tools/MSVC/*/include "$cross/crt-include"
+rc_flags="-I$cross/rc-include/um -I$cross/rc-include/shared -I$cross/rc-include/ucrt -I$cross/crt-include"
+curl -fLsS https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/v1.4.350/loader/vulkan-1.def \
+  -o "$cross/vulkan-1.def"
+/usr/lib/llvm-20/bin/llvm-dlltool -m i386:x86-64 -d "$cross/vulkan-1.def" -l "$cross/vulkan-1.lib"
 cat >"$cross/llvm-rc.sh" <<'EOF'
 #!/bin/sh
 set -eu
@@ -197,13 +208,13 @@ set(VCPKG_CRT_LINKAGE dynamic)
 set(VCPKG_LIBRARY_LINKAGE dynamic)
 set(VCPKG_BUILD_TYPE release)
 set(VCPKG_LOAD_VCVARS_ENV OFF)
-set(VCPKG_CMAKE_SYSTEM_NAME Windows)
 set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "$cross/WinMsvc.cmake")
 set(VCPKG_CMAKE_CONFIGURE_OPTIONS
     -DLLVM_NATIVE_TOOLCHAIN=/usr/lib/llvm-20
     -DLLVM_WINSYSROOT=$cross/sdk
     -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
     -DCMAKE_RC_COMPILER=$cross/llvm-rc.sh
+    "-DCMAKE_RC_FLAGS=$rc_flags"
     -DHOST_ARCH=x86_64)
 EOF
 cmake -S . -B build-win-beta -G Ninja \
@@ -213,8 +224,9 @@ cmake -S . -B build-win-beta -G Ninja \
   -DVCPKG_OVERLAY_TRIPLETS="$cross/triplets" -DVCPKG_TARGET_TRIPLET=x64-windows \
   -DVCPKG_HOST_TRIPLET=x64-linux -DVCPKG_MANIFEST_DIR="$PWD/3rdparty" \
   -DLLVM_NATIVE_TOOLCHAIN=/usr/lib/llvm-20 -DLLVM_WINSYSROOT="$cross/sdk" \
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL "-DCMAKE_RC_FLAGS=$rc_flags" \
   -DHOST_ARCH=x86_64 -DCMAKE_RC_COMPILER="$cross/llvm-rc.sh" \
-  -DVulkan_INCLUDE_DIR="$vulkan/include" \
+  -DVulkan_LIBRARY="$cross/vulkan-1.lib" -DVulkan_INCLUDE_DIR="$vulkan/include" \
   -DCMAKE_C_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin' \
   -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin'
 cmake --build build-win-beta --target mc2 EditorShell
