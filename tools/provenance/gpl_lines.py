@@ -5,9 +5,13 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
 from functools import cache, partial
+from pathlib import Path
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+import console_child
 
 
 FORK = '96968d583b50c260f953226e94310ada78d4c550'
@@ -20,7 +24,8 @@ BLAME_RANGE = re.compile(rb'^([0-9a-f]{40}) (\d+) \d+ (\d+)\n'
 
 
 def git(*args, allow_no_matches=False):
-    result = subprocess.run(['git', *args], stdout=subprocess.PIPE, check=False)
+    result = subprocess.run(['git', *args], stdout=subprocess.PIPE, check=False,
+                            **console_child.child_kwargs(redirected=True))
     if result.returncode and not (allow_no_matches and result.returncode == 1):
         result.check_returncode()
     return result.stdout

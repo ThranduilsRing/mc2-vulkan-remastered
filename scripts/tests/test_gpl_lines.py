@@ -2,7 +2,6 @@ import csv
 import importlib.util
 import io
 from pathlib import Path
-import subprocess
 
 
 SCRIPT = Path(__file__).resolve().parents[2] / 'tools' / 'provenance' / 'gpl_lines.py'
@@ -15,7 +14,7 @@ def test_attribution_across_rename_and_copy(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
 
     def git(*args):
-        return subprocess.check_output(['git', *args]).decode().strip()
+        return gpl_lines.git(*args).decode().strip()
 
     def commit(message):
         git('add', '--all')
