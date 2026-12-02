@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MC2 mission weather and named presets, version 1",
+  "oneOf": [{"$ref": "#/$defs/preset"}, {"$ref": "#/$defs/mission"}],
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9_-]+/[a-z0-9_-]+$"},
+    "rate": {"type": "number", "minimum": 0},
+    "fraction": {"type": "number", "minimum": 0, "maximum": 1},
+    "wind": {
+      "description": "Eastward and northward components in metres per second",
+      "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "number"}
+    },
+    "cloud": {
+      "type": "object", "additionalProperties": false, "required": ["id", "baseM", "topM", "coverage"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1}, "baseM": {"type": "number"},
+        "topM": {"type": "number"}, "coverage": {"$ref": "#/$defs/fraction"}
+      }
+    },
+    "fields": {
+      "description": "Cloud heights are relative to the map elevation datum. Snow and hail rates are water equivalents.",
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "environment": {"enum": ["atmosphere", "airless"]},
+        "rainMmH": {"$ref": "#/$defs/rate"}, "snowMmH": {"$ref": "#/$defs/rate"},
+        "hailMmH": {"$ref": "#/$defs/rate"}, "visibilityM": {"type": "number", "exclusiveMinimum": 0},
+        "windLowMps": {"$ref": "#/$defs/wind"}, "windHighMps": {"$ref": "#/$defs/wind"},
+        "temperatureC": {"type": "number"}, "dustDensity": {"$ref": "#/$defs/fraction"},
+        "lightningPerMinute": {"$ref": "#/$defs/rate"}, "drainMmH": {"$ref": "#/$defs/rate"},
+        "meltMmH": {"$ref": "#/$defs/rate"},
+        "clouds": {"type": "array", "maxItems": 2, "items": {"$ref": "#/$defs/cloud"}}
+      }
+    },
+    "preset": {
+      "type": "object", "additionalProperties": false, "required": ["schemaVersion", "id", "weather"],
+      "properties": {
+        "schemaVersion": {"const": 1}, "id": {"$ref": "#/$defs/id"},
+        "weather": {"$ref": "#/$defs/fields", "required": ["environment", "rainMmH", "snowMmH", "hailMmH",
+          "visibilityM", "windLowMps", "windHighMps", "temperatureC"]}
+      }
+    },
+    "key": {
+      "type": "object", "additionalProperties": false, "required": ["atSeconds", "to", "blendSeconds"],
+      "properties": {"atSeconds": {"$ref": "#/$defs/rate"}, "to": {"$ref": "#/$defs/id"},
+        "blendSeconds": {"$ref": "#/$defs/rate"}}
+    },
+    "mission": {
+      "type": "object", "additionalProperties": false, "required": ["schemaVersion", "preset", "seed"],
+      "properties": {
+        "schemaVersion": {"const": 1}, "preset": {"$ref": "#/$defs/id"}, "seed": {"type": "integer", "minimum": 0},
+        "overrides": {"$ref": "#/$defs/fields"}, "timeline": {"type": "array", "items": {"$ref": "#/$defs/key"}},
+        "rules": {"type": "object", "required": ["profile"], "additionalProperties": false,
+          "properties": {"profile": {"const": "stock"}}}
+      }
+    }
+  }
+}
