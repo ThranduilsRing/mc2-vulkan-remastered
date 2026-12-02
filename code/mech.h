@@ -702,6 +702,7 @@ class BattleMech : public Mover {
 		void setPendingComponentLocations (std::span<const int> locations);
 		int pendingComponentLocations[MAX_MOVER_INVENTORY_ITEMS] = {};
 		long numPendingComponentLocations = 0;
+		bool weaponsMountedByLocation = false;	// runtime only: set by resetComponents, never saved
 
 		// LOCOMOTION-FACET-1 (slice 4): the mech-walker locomotion model is now a
 		// DATA facet set on the type profile at BattleMechType::init (see

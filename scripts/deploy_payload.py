@@ -824,6 +824,26 @@ def cook_mod_visual_heights(src_root, target):
             log(f"mod visual height: {pak.name} cook failed (rc={exc.returncode}); skipping")
 
 
+def backfill_pilot_portraits(src_root, target):
+    """Mods imported before the portrait manifests existed have pilot profiles but no manifest.<id>.json, so the runtime draws every
+    pilot as the default helmet. Write the same manifest + sliced PNGs the importer writes (tools/pilot_portrait_manifest.py), only
+    for mods that have none; existing files are never touched. Returns the mod ids written."""
+    if not (Path(target) / "mods").is_dir():
+        return []
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import pilot_portrait_manifest as ppm
+    stock = Path(src_root) / ppm.PILOTS
+    done = []
+    for mod in sorted((Path(target) / "mods").glob("*/")):
+        if not any((mod / "data/missions/warriors").glob("*.fit")) or any((mod / ppm.PILOTS).glob("manifest.*.json")):
+            continue
+        ppm.write_mod(mod, stock)
+        done.append(mod.name)
+    if done:
+        log(f"[DEPLOY] pilot portraits: wrote manifests for {len(done)} mod(s) that had none: {', '.join(done)}")
+    return done
+
+
 def ensure_forest_floor(src_root, cooker=subprocess.run):
     _ensure_cooked_normal(src_root, FOREST_FLOOR_COOK, FOREST_FLOOR_REL, "forest floor normal", cooker, FOREST_FLOOR_SRC)
 
@@ -4428,6 +4448,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
              f"(missing e.g. {', '.join(drift.missing[:5])}); rerun without --no-asset-sync to copy them from v0.4", 8)
     with deploy_phase("mod visual height cook", 900):
         cook_mod_visual_heights(src_root, target)
+    backfill_pilot_portraits(src_root, target)
     if not reuse and (Path(target) / "data/model_overrides/models.json").is_file():
         try:
             with deploy_phase("tree cook", 900):

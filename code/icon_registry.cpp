@@ -489,7 +489,10 @@ void registerPilotName(std::string_view name, std::string_view stem) {
 }
 std::string pilotKeyFromName(std::string_view name) {
     const auto key = PortraitManifest::lower(name);
-    return pilotKeyByName.contains(key) ? pilotKeyByName.at(key) : std::string{};
+    if (pilotKeyByName.contains(key)) return pilotKeyByName.at(key);
+    if (!key.empty() && firstWarning("noname:" + key))
+        mc2::fmt::print_out("[PILOT_PORTRAIT] pilot name '{}' has no portrait key; default portrait\n", name);
+    return {};
 }
 
 const Icon* pilotPortrait(std::string_view pilotKey) {
