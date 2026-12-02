@@ -232,6 +232,11 @@ protected:
 		std::optional<int> stockWeaponLocation(LogisticsComponent*, int location = -1) const;
 		int addComponentAtLocation(LogisticsComponent*, long& x, long& y, int location);
 		bool isLayoutGrandfathered() const { return locationRecord().grandfathered; }
+		// LOCATIONS view: a stock chassis is limited by tonnage, heat and its per-location mounts, never by the CLASSIC
+		// grid. Auto-placement that finds the grid full takes a cell in virtual rows BELOW the grid (y >= areaHeight).
+		void setOffGridPlacement( bool on ) { offGridPlacement = on; }
+		bool hasOffGridComponents() const;   // some item lies outside the CLASSIC grid: CLASSIC cannot show this design
+		bool findOffGridCell( int w, int h, long& x, long& y ) const;
 
 		const LogisticsChassis* getChassis() const { return chassis; }
 		bool			addComponent( int idFromFitFile, long& x, long& y );
@@ -296,6 +301,7 @@ protected:
 		bool				availableToUser;
 		bool				bDesignerMech;
 		bool				bHidden;
+		bool				offGridPlacement = false;
 
 
 		// HELPERS
