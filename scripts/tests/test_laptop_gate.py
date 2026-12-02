@@ -725,6 +725,10 @@ def test_pc_nightly_runs_the_rows_under_console_child_and_the_verdict_decides_rc
     assert (calls == ["prepared"]) == (mode != "unprepared")
     gates = [c for c in children.spawned if c.argv[0] != "ssh"]
     v = json.loads((dest / "gate-verdict.json").read_text())
+    if mode == "lease-held":
+        for name in ("determinism-mc2_01", "saveload-mc2_01", "tier1", "mods-slim"):
+            assert "host lease held" in v["skipped"][name]
+            assert name + ": NOT RUN (host lease held" in v["failure_summary"]
     if mode == "unprepared":
         assert not gates and v["verdict"] == "INFRA" and "is dirty" in v["reason"]
         return
