@@ -82,15 +82,20 @@ def test_cli_routes_actions_without_writing(action, tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
-def test_reject_tampered_manifest_before_parsing():
+def test_manifest_requires_pinned_key_and_exact_bytes(monkeypatch):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     raw = json.dumps(manifest()).encode()
     key = Ed25519PrivateKey.generate()
     signature = key.sign(raw)
-    public = key.public_key().public_bytes_raw()
-    assert setup.read_signed_manifest(raw, signature, public) == manifest()
-    with pytest.raises(ValueError):
-        setup.read_signed_manifest(raw + b" ", signature, public)
+    monkeypatch.setattr(setup, "RELEASE_PUBLIC_KEY", None)
+    with pytest.raises(ValueError, match="no pinned release public key"):
+        setup.read_signed_manifest(raw, signature)
+    monkeypatch.setattr(setup, "RELEASE_PUBLIC_KEY", key.public_key().public_bytes_raw())
+    assert setup.read_signed_manifest(raw, signature) == manifest()
+    with pytest.raises(ValueError, match="signature"):
+        setup.read_signed_manifest(raw + b" ", signature)
+    with pytest.raises(ValueError, match="signature"):
+        setup.read_signed_manifest(raw, Ed25519PrivateKey.generate().sign(raw))
 
 
 @pytest.mark.parametrize("retry", ["resume", "http200", "bad-range", "bad-length", "changed-prefix"])
