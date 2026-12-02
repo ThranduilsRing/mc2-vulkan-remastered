@@ -67,7 +67,7 @@ inline constexpr Row kRows[] = {
     {Section::Effects, "Water reflections", "Quality of reflections on water. Off shows the sky only.", Ctl::Choice, "ReflectionQuality", nullptr, &RenderOptions::reflectionQuality, nullptr, nullptr, 0, 4, {"Off", "Low", "Medium", "High"}},
     {Section::Effects, "Water detail", "Low uses a cheaper water surface.", Ctl::Choice, "WaterDetail", nullptr, &RenderOptions::waterDetail, nullptr, nullptr, 0, 2, {"Low", "High"}},
     {Section::Effects, "Shoreline", "How water meets the shore.", Ctl::Choice, "ShorelineLook", nullptr, &RenderOptions::shorelineLook, nullptr, nullptr, 0, 3, {"Current", "Foam first", "Real waves"}},
-    {Section::Effects, "Atmosphere", "Distance haze and sun glow. Low keeps the haze only.", Ctl::Choice, "AtmosphereQuality", nullptr, &RenderOptions::atmosphereQuality, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
+    {Section::Effects, "Atmosphere", "Daylight sky, distance haze and volumetric clouds. Low uses fewer samples.", Ctl::Choice, "AtmosphereQuality", nullptr, &RenderOptions::atmosphereQuality, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
     {Section::Effects, "Valley fog banks", "Low-lying fog on missions that have it.", Ctl::Choice, "ValleyFog", nullptr, &RenderOptions::valleyFog, nullptr, nullptr, 0, 3, {"Off", "Low", "High"}},
     {Section::Effects, "Ground ambient occlusion", "Darkens ambient light in hollows and ground crevices. Never affects direct sun.", Ctl::Check, "GroundAo", &RenderOptions::groundAo},
     {Section::Effects, "Ground pebbles", "Small scattered stones on open ground. Off removes them; the grass and terrain look are unchanged.", Ctl::Check, "GroundPebbles", &RenderOptions::groundPebbles},

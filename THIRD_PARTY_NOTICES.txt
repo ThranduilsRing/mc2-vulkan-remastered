@@ -430,6 +430,13 @@ from https://github.com/gokayfem/glsl-studies/blob/main/volumes/lib/07_sweeping_
 MIT License
 
 Copyright (c) 2026 Gökay Aydoğan
+Unreal Engine Sky Atmosphere reference implementation (Sébastien Hillaire)
+https://github.com/sebh/UnrealEngineSkyAtmosphere
+Adapted for the Vulkan atmosphere LUT shaders.
+
+MIT License
+
+Copyright (c) 2020 Epic Games, Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

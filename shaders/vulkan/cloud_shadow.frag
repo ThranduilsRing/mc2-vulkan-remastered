@@ -2,11 +2,8 @@
 // (fullscreen procedural cloud-shadow pass, multiplicative DST_COLOR/ZERO onto
 // the scene color).
 //
-// MATH is a VERBATIM port of the GL cloud.frag (proven offline by
-// tools/glsl_port_diff.py pairs cloudShadowNoise / cloudShadowMain). ONLY the
-// uniform/sampler plumbing changed: the GL default-block uniforms became an
-// explicit std140 UBO + descriptor bindings, with #define aliases so the ported
-// block text stays byte-identical to the GL source:
+// The shadow samples the same cloud coverage as the sky, projected from the
+// visible surface onto the middle of the cloud layer toward the sun.
 //   set=0,binding=0  sceneDepthTex -> sampler2D (SHARED full-res scene depth,
 //                    depth-aspect view, NEAREST -- fog/ssao-native parity)
 //   set=0,binding=1  CloudFxParams -> std140 UBO mirroring the GL uniforms.
@@ -67,10 +64,8 @@ layout(set = 0, binding = 1, std140) uniform CloudFxParams {
 #define u_cloudEnable    u.cloudEnable
 #define u_sunDirCloudH   u.sunDirCloudH
 
-// The noise pair (snoise / fbm) lives in include/noise2d_vk.glsl, shared with valley_fog.frag.
-#include "include/noise2d_vk.glsl"
+#include "include/cloud_field.glsl"
 
-//PORT-BEGIN:cloudShadowMain
 vec3 reconstructWorldPos(vec2 uv, float depth)
 {
     vec2 ndc_xy = uv * 2.0 - 1.0;
@@ -83,16 +78,15 @@ vec3 reconstructWorldPos(vec2 uv, float depth)
 // sunProject: ground-plane position of the cloud-layer point on the ray from wp toward the sun.
 vec2 sunProject(vec3 wp)
 {
-    return wp.xy + u_sunDirCloudH.xy * ((u_sunDirCloudH.w - wp.z) / max(u_sunDirCloudH.z, 0.2588));
+    float minSun = u_cloudEnable == 2 ? 0.03 : 0.2588;
+    return wp.xy + u_sunDirCloudH.xy * ((cloudCenter - wp.z) / max(u_sunDirCloudH.z, minSun));
 }
 
 // 0 clear .. 1 covered. Reads only the UBO.
 float cloudCover(vec2 groundXY)
 {
-    int   oct = clamp(u_cloudOctaves, 1, 6);
-    vec2  uv  = groundXY * u_cloudScale + u_time * u_cloudScroll;
-    float n   = fbm(uv, oct) * 0.5 + 0.5;
-    return 1.0 - smoothstep(u_cloudThreshold.x, u_cloudThreshold.y, n);
+    vec2 uv = groundXY * u_cloudScale + u_time * u_cloudScroll;
+    return cloudCoverage(uv, u_cloudThreshold, u_cloudOctaves);
 }
 
 void main()
@@ -113,8 +107,9 @@ void main()
 
     // Water pixels (depth-reconstructed z at the water plane) get the darkening scaled by cloudWaterScale.
     float k = worldPos.z < u.cloudWaterElev + 0.5 ? u.cloudWaterScale : 1.0;
-    float factor = 1.0 - k * u_cloudStrength * cloudCover(sunProject(worldPos));
+    float sunWeight = u_cloudEnable == 2 ? smoothstep(0.02, 0.12, u_sunDirCloudH.z)
+        * (1.0 - smoothstep(cloudCenter - cloudHalfHeight, cloudCenter + cloudHalfHeight, worldPos.z)) : 1.0;
+    float factor = 1.0 - k * u_cloudStrength * sunWeight * cloudCover(sunProject(worldPos));
 
     FragColor = vec4(vec3(factor), 1.0);
 }
-//PORT-END:cloudShadowMain
