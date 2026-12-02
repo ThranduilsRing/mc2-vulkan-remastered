@@ -3,6 +3,9 @@ if(NOT TARGET mc2_tool_vk)
 endif()
 # Developer executable: deliberately absent from install/package manifests.
 add_executable(mc2_toy_scene main.cpp)
+if(TARGET mc2_vulkan_shaders)
+    add_dependencies(mc2_toy_scene mc2_vulkan_shaders)
+endif()
 target_compile_features(mc2_toy_scene PRIVATE cxx_std_17)
 target_link_libraries(mc2_toy_scene PRIVATE mc2_tool_vk)
 # Reuse the cached engine objects, as mc2_mod_load does, without its host loop.
