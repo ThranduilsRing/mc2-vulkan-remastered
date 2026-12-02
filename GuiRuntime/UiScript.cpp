@@ -164,7 +164,11 @@ void frame() {
         finish("missing");
 #endif
     } else if (step.op == "text") { io.AddInputCharactersUTF8(step.item.c_str()); finish("found"); }
-    else if (step.op == "screenshot") {
+    else if (step.op == "wheel") {
+        io.AddMousePosEvent(step.dx, step.dy);
+        if (phase == 0) { io.AddMouseWheelEvent(0, static_cast<float>(step.frames)); phase = 1; }
+        else finish("found");
+    } else if (step.op == "screenshot") {
         if (phase == 0) {
             if (!gos::screenshot::request(step.item.c_str())) { finish("missing"); return; }
             phase = 1;
