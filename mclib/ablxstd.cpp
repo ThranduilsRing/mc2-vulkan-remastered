@@ -152,6 +152,26 @@ void initStandardRoutines (void) {
 
 //-----------------------------------------------------------------------------
 
+// WHAT: after a native builtin returns, put the interpreter stack where its signature says it must be (one result slot for a typed
+// return, nothing for a void one). WHY: a native that pops its arguments but forgets the result of a typed signature (stopmusic, setradio,
+// ...), or returns early before pushing, leaves the stack one slot low; the statement-level call then pops a result that was never
+// pushed and the next push lands on the frame's first array local, whose pointer the routine exit frees as a block the environment
+// does not own (imported MC2X missions: Dragon_Rock, Crater_Clean_Out, ...). The scripts are correct; the binding contract is not.
+static void balanceBuiltinStack (int key, StackItemPtr expectedTos) {
+	if (g_ablExec->tos == expectedTos)
+		return;
+	static bool reported[MAX_STANDARD_FUNCTIONS] = {};
+	if (key >= 0 && key < MAX_STANDARD_FUNCTIONS && !reported[key]) {
+		reported[key] = true;
+		mc2::fmt::print_err("[ABL_STACK_REPAIR] builtin key={:d} left the stack {:d} slot(s) off its signature; corrected\n",
+			mc2::fmt::as_i32(key), mc2::fmt::as_i32(static_cast<long>(g_ablExec->tos - expectedTos)));
+	}
+	while (g_ablExec->tos > expectedTos)
+		pop();
+	while (g_ablExec->tos < expectedTos)
+		pushInteger(0);
+}
+
 TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 
 	RoutineKey routineKey = routineIdPtr->defn.info.routine.key;
@@ -216,7 +236,11 @@ TypePtr execStandardRoutineCall (SymTableNodePtr routineIdPtr, bool skipOrder) {
 #if MC2_SIM_TRACE_ABL
 					MC2_SIM_TRACE_LINE("ABL mod={} ln={:d} fn={}", mc2_sim_trace::safe(g_ablExec->CurModule ? g_ablExec->CurModule->getName() : "?"), static_cast<int32_t>(g_ablExec->execLineNumber), mc2_sim_trace::safe(routineIdPtr->name));
 #endif
+					// The callback evaluates its own arguments out of the code stream (ABLi_pop* run the expression and pop it), so the
+					// stack holds no arguments at the call: the net effect of a well-formed builtin is its result slot, if it has one.
+					StackItemPtr expectedTos = g_ablExec->tos + ((FunctionInfoTable[key].returnType == RETURN_TYPE_NONE) ? 0 : 1);
 					(*cb)();
+					balanceBuiltinStack(key, expectedTos);
 				} else {
 					char err[255];
 					mc2::fmt::to_buf(err, " ABL: Undefined ABL RoutineKey {:d} in {}:{:d}", mc2::fmt::as_i32(key), mc2::fmt::safe(g_ablExec->CurModule->getName()), mc2::fmt::as_i32(g_ablExec->execLineNumber));
