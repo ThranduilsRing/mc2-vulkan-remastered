@@ -94,6 +94,13 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
         }
         e = std::move(styled);
     }
+    // The picker uses its list widget to fill this opening in the frame.
+    if (const UiElement* list = find("list.game_list")) {
+        UiElement backdrop = *list;
+        backdrop.kind = UiElement::RectElement;
+        backdrop.rect = fit(list->rect);
+        impl->elements.push_back(std::move(backdrop));
+    }
     for (auto e : source) {
         if (e.key != "game.mcl_sm.rect.header_background_transparent" &&
             e.key.compare(0, 22, "game.mcl_sm.rect.main_") != 0 &&
