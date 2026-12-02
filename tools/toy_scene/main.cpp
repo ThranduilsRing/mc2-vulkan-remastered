@@ -1,14 +1,77 @@
 #include "ToySceneHost.h"
-#include "tool_vk_shell.h"
+#include "Gates/gate_cold.h"
+#include "gameos.hpp"
+#include "gos_render.h"
+#include "gos_host_vk.h"
+#include "gos_postprocess.h"
+#include "gos_static_prop_batcher.h"
+#include "vulkan_context.h"
+#include "engine_present_vk.h"
+#include "vulkan_terrain_island.h"
+#include "vulkan_color_prop_island.h"
+#include "vulkan_shadow_island_live.h"
+#include "mclib/msl.h"
+#include "RenderCore/FramePackets.h"
+#include "GuiRuntime/GuiRuntime.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include "imgui.h"
-#include "backends/imgui_impl_sdl3.h"
-#include "backends/imgui_impl_vulkan.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <memory>
+#include <optional>
+
+extern void gos_CreateRenderer(graphics::RenderWindowHandle, int, int);
+extern void gos_DestroyRenderer();
+extern void gos_SetPropLightContract(const float*, const float*, float, const float*);
+extern uint32_t g_mc2RenderFrame;
+
+namespace {
+// Only mesh construction is local: the batcher owns materials and GPU uploads.
+std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
+    auto mesh = std::make_unique<TG_TypeMultiShape>();
+    mesh->AllocateImportedShapes(1);
+    std::vector<TG_TypeVertex> vertices;
+    std::vector<TG_TypeTriangle> triangles;
+    const int rows = plane ? 1 : 32, cols = plane ? 1 : 64;
+    for (int y = 0; y <= rows; ++y) for (int x = 0; x <= cols; ++x) {
+        const float u = float(x) / cols, v = float(y) / rows;
+        const float theta = u * 6.28318530718f, phi = v * 3.14159265359f;
+        glm::vec3 n = plane ? glm::vec3(0, 1, 0) :
+            glm::vec3(std::sin(phi) * std::cos(theta), std::cos(phi), std::sin(phi) * std::sin(theta));
+        glm::vec3 p = plane ? glm::vec3((u - .5f) * 80, 0, (.5f - v) * 80) :
+            n * 20.0f + glm::vec3(0, 20, 0);
+        vertices.push_back({p, n, 0xffffffffu});
+    }
+    for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x) {
+        const uint32_t a = y * (cols + 1) + x, b = a + cols + 1;
+        const uint32_t indices[6] = {a, a + 1, b, a + 1, b + 1, b};
+        for (int t = 0; t < 2; ++t) {
+            TG_TypeTriangle tri{};
+            float uv[6];
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t index = indices[t * 3 + k];
+                tri.Vertices[k] = index;
+                uv[k * 2] = float(index % (cols + 1)) / cols;
+                uv[k * 2 + 1] = float(index / (cols + 1)) / rows;
+            }
+            std::memcpy(&tri.uvdata, uv, sizeof(uv));
+            tri.faceNormal = vertices[tri.Vertices[0]].normal;
+            triangles.push_back(tri);
+        }
+    }
+    static_cast<TG_TypeShape*>(mesh->GetTypeNode(0))->InitFromImportedMesh(
+        plane ? "toy_plane" : "toy_sphere", "None", glm::vec3(0), std::move(vertices), std::move(triangles));
+    const char* texture = "toy_material";
+    const bool alpha = false;
+    mesh->SetImportedTextures(1, &texture, &alpha);
+    return mesh;
+}
+}
 
 int main(int argc, char** argv) {
     const auto start = std::chrono::steady_clock::now();
@@ -16,98 +79,177 @@ int main(int argc, char** argv) {
     int frames = 0;
     const char* screenshot = nullptr;
     for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--headless") == 0) headless = true;
-        else if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+        if (!std::strcmp(argv[i], "--headless")) headless = true;
+        else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) {
             char* end = nullptr;
             const long count = std::strtol(argv[++i], &end, 10);
             if (*end || count < 1 || count > 10000) return 2;
-            frames = static_cast<int>(count);
-        } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) screenshot = argv[++i];
-        else {
-            std::fprintf(stderr, "Usage: mc2_toy_scene [--headless --frames N --screenshot file.png]\n");
-            return 2;
-        }
+            frames = int(count);
+        } else if (!std::strcmp(argv[i], "--screenshot") && i + 1 < argc) screenshot = argv[++i];
+        else { std::fprintf(stderr, "Usage: mc2_toy_scene [--headless --frames N --screenshot file.ppm]\n"); return 2; }
     }
-    if (headless && frames == 0) return 2;
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
-        return 1;
-    }
-    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
-    if (headless || toolvk::captureRequested()) flags |= SDL_WINDOW_HIDDEN;
-    SDL_Window* window = SDL_CreateWindow("MC2 Toy Scene (stub host)", 1280, 720, flags);
-    if (!window) {
-        std::fprintf(stderr, "Window: %s\n", SDL_GetError());
-        SDL_Quit();
-        return 1;
-    }
-    ImGui::CreateContext();
-    ImGui::GetIO().IniFilename = nullptr;
-    toolvk::Shell shell;
-    if (!toolvk::init(shell, window, "mc2_toy_scene")) {
-        toolvk::shutdown(shell);
-        ImGui::DestroyContext();
-        SDL_DestroyWindow(window);
-        SDL_Quit();
-        return 1;
+    if (headless && !frames) return 2;
+    std::optional<mc2::gate::ScopedOverride<"MC2_WINDOW_OFFSCREEN">> offscreen;
+    std::optional<mc2::gate::ScopedOverride<"MC2_NO_CURSOR_GRAB">> noCursor;
+    std::optional<mc2::gate::ScopedOverride<"MC2_VK_PRESENT_DUMP_PPM">> dumpPath;
+    std::optional<mc2::gate::ScopedOverride<"MC2_VK_PRESENT_DUMP_FRAME">> dumpFrame;
+    if (headless) {
+        offscreen.emplace("1");
+        noCursor.emplace("1");
     }
     if (screenshot) {
-        shell.capturePath = screenshot;
-        shell.captureFrame = frames ? frames : 3;
+        dumpPath.emplace(screenshot);
+        dumpFrame.emplace("3");
     }
-    toy_scene::StubToySceneHost stub;
-    toy_scene::ToySceneHost& host = stub;
-    const char* phases[] = {"P0 stock terrain", "P1 stock TGL mech", "P2 prop", "P3 water"};
-    bool loaded[4]{};
-    for (int i = 0; i < 4; ++i) loaded[i] = host.load(static_cast<toy_scene::Phase>(i));
+    if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
+    Environment.screenWidth = 1280; Environment.screenHeight = 720;
+    Environment.drawableWidth = 1280; Environment.drawableHeight = 720;
+    auto window = graphics::create_window("MC2 Toy Scene", 1280, 720, true);
+    if (!window) { SDL_Quit(); return 1; }
+    initVulkanBackend(window, 1280, 720);
+    gos_CreateRenderer(window, 1280, 720);
+    GuiRuntime::Init();
+    auto& context = mc2vk::getOrCreateEngineVulkanContext();
+    auto& present = mc2vk::getOrCreateEnginePresentVk();
+    if (!context.valid() || !present.valid() || !getGosPostProcess()) return 1;
+    context.beginFrame();
+    auto& batcher = GpuStaticPropBatcher::instance();
+    auto mesh = makeMesh(false);
+    ModelOverrideRecord material;
+    material.overrideClass = "staticprop";
+    material.manifestDir = ".";
+    material.materials.emplace_back();
+    auto& params = material.materials.front();
+    params.roughness = .5f;
+    bool rebuild = true, plane = false;
+    char albedo[512]{}, normal[512]{}, orm[512]{};
+    std::vector<std::string> textures;
+    for (const auto* root : {"data", "mods"}) {
+        std::error_code error;
+        std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, error), end;
+        while (!error && it != end) {
+            if (it->is_regular_file(error)) {
+                const auto extension = it->path().extension().string();
+                if (extension == ".ktx2" || extension == ".tga" || extension == ".TGA" || extension == ".KTX2")
+                    textures.push_back(it->path().generic_string());
+            }
+            it.increment(error);
+        }
+    }
+    std::sort(textures.begin(), textures.end());
     toy_scene::OrbitCamera camera;
-    std::array<float, 3> sun{{-0.4f, -0.7f, -0.5f}};
-    const char* reloadStatus = "Shader reload hook idle";
-    bool running = true;
-    bool timedOut = false;
+    camera.target = {{0, 20, 0}};
+    std::array<float, 3> sun{{-.4f, .8f, -.3f}};
+    bool running = true, ok = true;
     while (running) {
         SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            ImGui_ImplSDL3_ProcessEvent(&event);
-            if (event.type == SDL_EVENT_QUIT ||
-                (event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED &&
-                 event.window.windowID == SDL_GetWindowID(window))) running = false;
-        }
+        while (SDL_PollEvent(&event)) if (event.type == SDL_EVENT_QUIT) running = false;
         if (!running) break;
-        if (headless && std::chrono::steady_clock::now() - start > std::chrono::seconds(30)) {
-            timedOut = true;
-            break;
-        }
-        if (!toolvk::begin(shell)) { SDL_Delay(10); continue; }
-        ImGui_ImplVulkan_NewFrame();
-        ImGui_ImplSDL3_NewFrame();
-        ImGui::NewFrame();
-        ImGui::Begin("Toy Scene");
-        ImGui::TextUnformatted("Scene host is stubbed: no stock content rendered");
-        for (int i = 0; i < 4; ++i) ImGui::Text("%s: %s", phases[i], loaded[i] ? "loaded" : "TODO");
+        if (headless && std::chrono::steady_clock::now() - start > std::chrono::seconds(30)) { ok = false; break; }
+        ++g_mc2RenderFrame;
+        GuiRuntime::NewFrame();
+        ImGui::Begin("Toy Scene - production material");
+        rebuild |= ImGui::Checkbox("Plane preset", &plane);
         ImGui::SliderAngle("Orbit yaw", &camera.yaw);
-        ImGui::SliderFloat("Elevation", &camera.elevation, 1.0f, 90.0f, "%.1f degrees");
-        ImGui::SliderFloat("Distance", &camera.distance, 1.0f, 500.0f);
-        ImGui::SliderFloat3("Sun direction", sun.data(), -1.0f, 1.0f);
-        if (ImGui::Button("Reload shaders")) reloadStatus = host.reloadShaders();
-        ImGui::TextUnformatted(reloadStatus);
+        ImGui::SliderFloat("Elevation", &camera.elevation, 1, 90);
+        ImGui::SliderFloat("Distance", &camera.distance, 30, 300);
+        ImGui::SliderFloat3("Sun direction", sun.data(), -1, 1);
+        auto picker = [&](const char* label, char* path) {
+            if (ImGui::BeginCombo(label, *path ? path : "Unassigned")) {
+                if (ImGui::Selectable("Unassigned", !*path)) { *path = 0; rebuild = true; }
+                for (const auto& file : textures) if (ImGui::Selectable(file.c_str(), file == path)) {
+                    std::snprintf(path, 512, "%s", file.c_str()); rebuild = true;
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PushID(label);
+            ImGui::InputText("File", path, 512);
+            ImGui::PopID();
+        };
+        picker("Albedo (stock / mods)", albedo);
+        picker("Normal (stock / mods)", normal);
+        picker("ORM (stock / mods)", orm);
+        rebuild |= ImGui::SliderFloat("Roughness", &params.roughness, 0, 1);
+        rebuild |= ImGui::SliderFloat("Metallic", &params.metallic, 0, 1);
+        rebuild |= ImGui::SliderFloat("Normal strength", &params.normalStrength, 0, 2);
+        rebuild |= ImGui::SliderFloat("AO strength", &params.aoStrength, 0, 1);
+        rebuild |= ImGui::SliderFloat2("UV scale", params.uvScale, .1f, 10);
+        rebuild |= ImGui::Button("Apply texture set");
+        ImGui::TextUnformatted("P0 terrain / P1 mech / P2 prop / P3 water: pending");
         ImGui::End();
-        host.draw({camera.view(), sun});
-        ImGui::Render();
-        if (toolvk::end(shell)) running = false;
-        if (shell.frameNo == 1) {
-            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-            std::printf("toy_scene startup_shell_ms=%.3f scene_ready=false\n", ms);
-            std::fflush(stdout);
+        if (rebuild) {
+            context.waitIdle("toy material update");
+            batcher.onMapUnload();
+            mesh = makeMesh(plane);
+            params.albedoPath = albedo; params.normalPath = normal; params.ormPath = orm;
+            batcher.registerMultiShape(mesh.get(), true, &material);
+            batcher.finalizeGeometry();
+            rebuild = false;
         }
-        if (frames && shell.frameNo >= frames) running = false;
+        const auto view = camera.view();
+        const glm::vec3 eye(-view.eye[0], view.eye[2], view.eye[1]);
+        const glm::vec3 target(-camera.target[0], camera.target[2], camera.target[1]);
+        auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 1000.f, 1.f);
+        projection[1][1] *= -1;
+        const auto vp = projection * glm::lookAtRH(eye, target, glm::vec3(0, 0, 1));
+        gos_SetWorldToClipGL(glm::transpose(vp));
+        gos_SetTerrainCameraPos(eye.x, eye.y, eye.z);
+        if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
+            RenderCore::ViewPacket packet;
+            packet.id = RenderCore::kMainSceneViewId;
+            packet.uniforms.cameraWorldPos[0] = eye.x;
+            packet.uniforms.cameraWorldPos[1] = eye.y;
+            packet.uniforms.cameraWorldPos[2] = eye.z;
+            packets->addView(packet);
+            RenderCore::framePackets().publish();
+        }
+        const float light[3] = {1, .95f, .88f}, ambient[3] = {.18f, .2f, .25f};
+        gos_SetPropLightContract(light, ambient, 0, sun.data());
+        GpuStaticPropInstance instance{};
+        for (int i = 0; i < 4; ++i) instance.modelMatrix[i * 5] = 1;
+        instance.actorTint = 1u << 17; // prop_light_contract.h: neutral terrain light
+        batcher.submitCachedInstance(instance);
+        auto* post = getGosPostProcess();
+        post->beginScene();
+        mc2_vk_shadow_island_run_movers(reinterpret_cast<const float*>(&vp), sun.data(), &instance, 1);
+        mc2_vk_shadow_island_submit_frame();
+        // A floor supplies the production ground-lighting descriptor set as well
+        // as a receiver. Stock terrain replaces this feed in the P0 scene.
+        const float heights[9]{};
+        const uint8_t color[4] = {100, 105, 110, 255};
+        const Mc2TerrainTier1Patch patch{0, 0, 2, 2, 1};
+        Mc2TerrainTier1Feed terrain{};
+        terrain.patches = &patch; terrain.patchCount = 1;
+        terrain.mapSide = 3; terrain.halfMap = 128;
+        terrain.heightCpu = heights; terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
+        terrain.colormapBytes = color; terrain.colormapByteCount = sizeof(color);
+        terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
+        terrain.atlasOneOverWorldUnits = 1.f / 256;
+        terrain.lightingEnabled = 1; terrain.ambientFloor = .2f; terrain.ambientDayGate = 1;
+        std::copy_n(sun.data(), 3, terrain.terrainLightDir);
+        std::copy_n(&eye.x, 3, terrain.cameraPosMC2);
+        std::fill_n(terrain.missionFlatLight, 3, 1.f);
+        std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
+        if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
+        if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
+        mc2_color_prop_island_end_frame();
+        post->endScene();
+        GuiRuntime::Render();
+        present.setCaptureFrame(g_mc2RenderFrame, 0);
+        if (!present.presentFrame(1280, 720, screenshot != nullptr)) { ok = false; break; }
+        if (g_mc2RenderFrame == 1) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true\n", ms); std::fflush(stdout);
+        }
+        if (frames && g_mc2RenderFrame >= static_cast<uint32_t>(frames)) running = false;
     }
-    const bool success = !timedOut && !shell.submitFailed &&
-        (!frames || shell.frameNo >= frames) && (!screenshot || shell.captureSucceeded);
-    toolvk::shutdown(shell);
-    ImGui_ImplSDL3_Shutdown();
-    ImGui::DestroyContext();
-    SDL_DestroyWindow(window);
+    context.waitIdle("toy shutdown");
+    batcher.onMapUnload();
+    mesh.reset();
+    GuiRuntime::Shutdown();
+    gos_DestroyRenderer();
+    gos::host::shutdownVulkanBackend();
+    graphics::destroy_window(window);
     SDL_Quit();
-    return success ? 0 : 1;
+    return ok && (!screenshot || std::filesystem::exists(screenshot)) ? 0 : 1;
 }
