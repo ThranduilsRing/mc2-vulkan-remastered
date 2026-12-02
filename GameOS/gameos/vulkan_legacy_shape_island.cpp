@@ -640,7 +640,8 @@ extern "C" int mc2_vk_legacy_shape_island_run(int w, int h, const Mc2LegacyMlrFr
             mc2vk::dynrender::depthImageBarrier(dctx, cb, previewImages[2], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, kPrev, 0,
                                                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                                                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-            VkClearValue clears[3]{}; clears[0].color.float32[3]=1;
+            // Alpha 0: DrawUiImage alpha-blends this target, so page art behind a preview (briefing VIDCOM backdrop) shows around the model.
+            VkClearValue clears[3]{};
             clears[1].color.float32[0]=0.5f; clears[1].color.float32[1]=0.5f; clears[1].color.float32[2]=1;
             mc2vk::dynrender::Pass pass;
             pass.area = {{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
