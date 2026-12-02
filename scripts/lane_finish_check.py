@@ -49,7 +49,7 @@ def failures(kind, rc, output):
     if not rc:
         return []
     if kind == 'pytest':
-        summaries = re.findall(r'^(FAILED|ERROR) (\S+) - (.+)$', output, re.M)
+        summaries = re.findall(r'^(FAILED|ERROR) (\S+)(?: - (.*))?$', output, re.M)
         details = re.search(r'={3,} (?:FAILURES|ERRORS) ={3,}(.*?)={3,} short test summary info', output, re.S)
         if (rc != 1 or not summaries or len(summaries) != len(re.findall(r'^(?:FAILED|ERROR) ', output, re.M))
                 or not details or not re.search(r'^E\s', details[1], re.M)):

@@ -45,7 +45,7 @@ SHARED_INCLUDE = "Mc2Standalone.cmake"
 def find_cmake_files(root):
     out = []
     for dp, dns, fns in os.walk(root):
-        dns[:] = [d for d in dns if d not in SKIP_DIRS and not d.startswith("build64")]
+        dns[:] = [d for d in dns if d not in SKIP_DIRS and not d.startswith(("build64", "build-finish-base"))]
         if "CMakeLists.txt" in fns:
             out.append(os.path.join(dp, "CMakeLists.txt"))
     return out
