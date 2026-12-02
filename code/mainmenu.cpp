@@ -786,6 +786,15 @@ void MainMenu::update()
 	if ( !introMovie && !bLoadCampaign && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadgame" )
 		handleMessage( 0, MM_MSG_NEW_CAMPAIGN );
 	{
+		// MC2_BOOT_TO_SCREEN=loadsave: the saved-game Load dialog (the one with LOAD FROM FILE), opened once.
+		static bool s_bootLoadSaveFired = false;
+		if ( !introMovie && !s_bootLoadSaveFired && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadsave" )
+		{
+			s_bootLoadSaveFired = true;
+			handleMessage( 0, MM_MSG_LOAD );
+		}
+	}
+	{
 		// MC2_BOOT_TO_SCREEN=editor: the Editor button, pressed on each of the first two main-menu visits (enter -> exit -> enter proof).
 		static int s_bootEditorFires = 0;
 		if ( !introMovie && s_bootEditorFires < 2 && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "editor" && intro.allAnimObjectsDone() )
@@ -882,11 +891,17 @@ void MainMenu::update()
 		{
 			
 			char name[1024];
-			strcpy( name, savePath );
-			strcat( name, LogisticsSaveDialog::instance()->getFileName().c_str() );
-			int index = strlen( name ) - 4;
-			if ( S_stricmp( &name[index], ".fit" ) !=0 ) 
-				strcat( name, ".fit" );
+			const std::string& picked = LogisticsSaveDialog::instance()->getExternalPath();
+			if ( !picked.empty() && picked.size() < sizeof(name) )
+				strcpy( name, picked.c_str() );	// LOAD FROM FILE: in place, never copied into the save folder
+			else
+			{
+				strcpy( name, savePath );
+				strcat( name, LogisticsSaveDialog::instance()->getFileName().c_str() );
+				int index = strlen( name ) - 4;
+				if ( S_stricmp( &name[index], ".fit" ) !=0 ) 
+					strcat( name, ".fit" );
+			}
 
 			
 			FitIniFile file;
