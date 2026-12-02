@@ -4,6 +4,7 @@
 //===========================================================================//
 
 #include <memory>
+#include <algorithm>
 #include "../mclib/texture_assets.h"
 #include "../RenderCore/KtxLoader.h"
 #include "../GameOS/gameos/texture_decode.h"
@@ -150,6 +151,39 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 		float pw = (camera.bounds[2] - camera.bounds[0]) * sx;
 		float ph = (camera.bounds[3] - camera.bounds[1]) * sy;
 		getDefsElementScreenRect("game.mcl_mn.rect.thin_line_divider_between_obj_animation_and_play_stop_pause_buttons", px, py, pw, ph);
+		// Owner 12-01: the VIDCOM box is the briefing-audio control box. While the model shows,
+		// blank the WHOLE box (stock art and scanlines included); the model draws over it.
+		// The play/pause/stop buttons sit inside the box (right column) and stay drawn.
+		{
+			float bx, by, bw, bh;
+			if ( getDefsElementScreenRect( "game.mcl_mn.image.describes_area_that_obj_animation_must_fit_inside", bx, by, bw, bh ) )
+			{
+				static const char* kBtn[3] = { "game.mcl_mn.button.play_button",
+					"game.mcl_mn.button.pause_button", "game.mcl_mn.button.stop_button" };
+				float r[3][4];
+				int n = 0;
+				for ( const char* k : kBtn )
+					if ( getDefsElementScreenRect( k, r[n][0], r[n][1], r[n][2], r[n][3] ) ) n++;
+				if ( n == 0 )
+					GuiRuntime::DrawUiRect( bx, by, bw, bh, 0xff000000, true );
+				else
+				{
+					float cl = r[0][0], cr = r[0][0] + r[0][2];
+					for ( int i = 1; i < n; i++ ) { cl = std::min( cl, r[i][0] ); cr = std::max( cr, r[i][0] + r[i][2] ); }
+					GuiRuntime::DrawUiRect( bx, by, cl - bx, bh, 0xff000000, true );
+					GuiRuntime::DrawUiRect( cr, by, bx + bw - cr, bh, 0xff000000, true );
+					float y = by;
+					for ( int pass = 0; pass <= n; pass++ )	// gaps in the button column
+					{
+						float top = by + bh; int pick = -1;
+						for ( int i = 0; i < n; i++ ) if ( r[i][1] >= y && r[i][1] < top ) { top = r[i][1]; pick = i; }
+						if ( top > y ) GuiRuntime::DrawUiRect( cl, y, cr - cl, top - y, 0xff000000, true );
+						if ( pick < 0 ) break;
+						y = r[pick][1] + r[pick][3];
+					}
+				}
+			}
+		}
 		camera.setPreviewOffscreen( true );
 		camera.render();
 		const bool clipped = GuiRuntime::PushUiClipRect(px, py, pw, ph);
