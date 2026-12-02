@@ -20,7 +20,8 @@ inline std::optional<int> objectSlotClass(std::span<const std::uint8_t> bytes) {
     Archive a(bytes);
     std::uint32_t tag = 0, version = 0;
     a(tag, version);
-    if (!a.good() || (version != 1 && !((tag == weaponBoltTag || tag == mechTag) && version == 2))) return std::nullopt;
+    if (!a.good() || (version != 1 && !((tag == weaponBoltTag || tag == mechTag) && version == 2)
+        && !(tag == mechTag && version == 3))) return std::nullopt;
     for (int c = 0; c < mc2_saved_objects::kClassCount; ++c)
         if (tag == objectSlotTags[c]) return c;
     return std::nullopt;

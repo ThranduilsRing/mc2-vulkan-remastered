@@ -8,6 +8,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_release_zip_install as release
 
 
+def test_first_launch_requires_ready_menu_and_normalized_factory_prefs(tmp_path):
+    fingerprint = "[BUILD_FINGERPRINT v1]"
+    ready = fingerprint + "\n" + release.MENU_READY
+    key = b"b UseNonWeaponEffects ="
+    for factory, tier in (("minprefs.cfg", b"low"), ("hiprefs.cfg", b"high")):
+        seed = (tier + b"\r\n" + key + b" false\r\n")
+        (tmp_path / factory).write_bytes(seed)
+        options = tmp_path / "options.cfg"
+        options.write_bytes(tier + b"\r\n" + key + b" TRUE\r\n")
+        assert release.first_launch_problem(tmp_path, ready) is None
+        assert release.first_launch_problem(tmp_path, fingerprint)
+        options.write_bytes(seed)
+        assert release.first_launch_problem(tmp_path, ready)
+
+
 def test_dll_allowlist_rejects_unreviewed_files(tmp_path):
     (tmp_path / 'glew32.dll').touch()
     failures = release.verify_tree(tmp_path)

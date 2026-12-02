@@ -295,33 +295,8 @@ void LogisticsData::clearVariants()
 	}
 }
 
-std::expected<void, long> LogisticsData::load( FitIniFile& file )
+std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 {
-	// Validate the save's campaign into a throwaway first: a save whose campaign file is gone or broken leaves the running state untouched
-	// (later failures below, e.g. a bad version number, have already cleared it).
-	{
-		LogisticsMissionInfo probe;
-		if ( const auto probed = probe.load( file ); !probed )
-		{
-			MC2_LOG(Io, Error, "campaign save: the saved campaign cannot be restored, the save is not loaded and nothing was changed");
-			return std::unexpected(probed.error());
-		}
-	}
-
-	mc2::rules::publish( mc2::rules::readFit(file, mc2::rules::legacyCampaignMods) );
-	ensureMechBayDataLoaded("save-load");
-	resetCampaignRoster();
-	resourcePoints = 0;
-
-	if ( !missionInfo )
-		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
-
-	if ( const auto restored = missionInfo->load( file ); !restored )
-	{
-		MC2_LOG(Io, Error, "campaign save: the saved campaign cannot be restored after the roster was cleared (code {})", restored.error());
-		return std::unexpected(restored.error());
-	}
-
 	long result = file.seekBlock( "Version" );
 	if (result != NO_ERR)
 	{
@@ -342,6 +317,30 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		PAUSE(("SaveGame is not Version %d.  It was Version %d which is not valid!",SaveGameVersionNumber,testVersionNum));
 		return std::unexpected(-1L);
 	}
+
+	LogisticsMissionInfo probe;
+	return probe.load(file);
+}
+
+std::expected<void, long> LogisticsData::load( FitIniFile& file )
+{
+	if (auto validated = validateCampaignSave(file); !validated)
+		return validated;
+
+	mc2::rules::publish( mc2::rules::readFit(file, mc2::rules::legacyCampaignMods) );
+	ensureMechBayDataLoaded("save-load");
+	resetCampaignRoster();
+	resourcePoints = 0;
+
+	if ( !missionInfo )
+		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
+
+	if ( const auto restored = missionInfo->load( file ); !restored )
+	{
+		MC2_LOG(Io, Error, "campaign save: the saved campaign cannot be restored after the roster was cleared (code {})", restored.error());
+		return std::unexpected(restored.error());
+	}
+
 
 	file.seekBlock( "General" );	
 	

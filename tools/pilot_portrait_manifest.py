@@ -175,13 +175,24 @@ def validate(mods_dir, root, out=print):
     for mod in sorted(Path(mods_dir).iterdir()) if mods_dir and Path(mods_dir).is_dir() else []:
         if not any((mod / "data/missions/warriors").glob("*.fit")):
             continue
-        manifest, files, rows, ident = build_mod(mod, stock_dir)
-        problems += check_rows(manifest, on_disk | set(files), ident)
+        ident = re.sub(r"[^a-z0-9._-]", "_", mod_id(mod).lower())
+        path = mod / PILOTS / f"manifest.{ident}.json"
+        try:
+            manifest = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(manifest.get("pilots"), dict) or not all(
+                isinstance(file, str) for file in manifest["pilots"].values()
+            ):
+                raise ValueError("invalid pilots map")
+        except (OSError, ValueError, AttributeError) as exc:
+            problems.append(f"{ident}: cannot read {path.name}: {exc}")
+            continue
+        own_files = {p.relative_to(mod).as_posix() for p in (mod / PILOTS).rglob("*.png")}
+        problems += check_rows(manifest, on_disk | own_files, ident)
         stems = {f.stem.lower() for f in (mod / "data/missions/warriors").glob("*.fit")}
         problems += [f"{ident}: pilot {s} has no manifest entry" for s in sorted(stems - set(manifest["pilots"]))]
-        out(f"== {ident}: {len(rows)} pilots, {len(files)} own portraits")
-        for stem, source, file in rows:
-            out(f"{stem}\t{source}\t{file}")
+        out(f"== {ident}: {len(manifest['pilots'])} pilots, {len(own_files)} own portraits")
+        for stem, file in sorted(manifest["pilots"].items()):
+            out(f"{stem}\t{'mod' if file in own_files else 'stock'}\t{file}")
     return problems
 
 

@@ -463,9 +463,13 @@ typedef struct _MoverInitData {
 			}
 	
 			if (moverSpec->numComponents > 0) {
-				if (mover->getObjectClass() != BATTLEMECH)
-					STOP(("LogisticsMech was not a MECH!!"));
-				(static_cast<BattleMechPtr>(mover))->resetComponents(moverSpec->numComponents, moverSpec->components);
+				if (mover->getObjectClass() != BATTLEMECH ||
+					!static_cast<BattleMechPtr>(mover)->resetComponents(moverSpec->numComponents, moverSpec->components))
+				{
+					mc2::content::error(mc2::content::Kind::WeaponAmmo, moverSpec->pilotFileName, "cannot fit mover loadout");
+					removeMover(mover);
+					return -1;
+				}
 			}	
 
             // sebi: !NB
@@ -606,11 +610,17 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 		const auto allocation = mechData->getVariant()->armorAllocation();
 		bMech->setPendingArmorAllocation(allocation);
 	}
-	bMech->resetComponents(totalComponents,componentList);
+	const bool loadoutFits = bMech->resetComponents(totalComponents,componentList);
 	std::free(componentList);
 	bMech->setPendingPackageMounts({});
 	bMech->setPendingComponentLocations({});
 	bMech->setPendingArmorAllocation({});
+	if (!loadoutFits)
+	{
+		mc2::content::error(mc2::content::Kind::WeaponAmmo, bMech->variantName, "cannot fit authored mech loadout");
+		removeMover(bMech);
+		return -1;
+	}
 
 	return moverHandle;
 }

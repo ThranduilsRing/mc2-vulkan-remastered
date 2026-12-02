@@ -103,6 +103,19 @@ void BattleMech::rederiveHeatCapacity() {
 	recomputeHeatCapacity();
 }
 
+void BattleMech::restoreLegacyMountMode()
+{
+	if (mountModeRestored || !LogisticsData::instance)
+		return;
+	const auto variant = LogisticsData::instance->getVariant(variantName);
+	if (!variant)
+		return;
+	long count = variant->get().getComponentCount();
+	std::vector<int> locations(static_cast<size_t>(count), -1);
+	variant->get().getComponentLocations(count, locations.data());
+	weaponsMountedByLocation = mc2::components::mountedByLocation(locations);
+}
+
 
 float ContactFadeTime = 2.0f;
 
@@ -923,7 +936,7 @@ void BattleMech::Save (PacketFilePtr file, long packetNum)
 	CopyTo(&data);
 
 	//PacketNum incremented in ObjectManager!!
-	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{data, heatState, 2, chassisHeatPoints, heatSinkAdjustmentPoints}, mc2::save::mechTag);
+	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{data, heatState, 3, chassisHeatPoints, heatSinkAdjustmentPoints, weaponsMountedByLocation}, mc2::save::mechTag);
 	if (bytes.empty()) Fatal(0, "Invalid mech ObjectSlot");
 	file->writePacket(packetNum, bytes.data(), static_cast<unsigned int>(bytes.size()), STORAGE_TYPE_ZLIB);
 }

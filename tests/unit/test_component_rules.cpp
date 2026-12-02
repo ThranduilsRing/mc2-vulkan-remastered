@@ -158,12 +158,10 @@ TEST_CASE("components/weapons mount in the lab body location; a lost location re
     int lost = 0;
     for (int i = 0; i < 6; ++i) if (table[slots[i]].bodyLocation == RA) { ++lost; CHECK(i == 1); }
     CHECK(lost == 1);
-    // A second item for a full location falls back to the first free slot, never overflows.
+    // Free slots elsewhere cannot satisfy an authored location.
     bool tiny[N] = {};
     for (std::size_t t = 0; t < N; ++t) if (table[t].bodyLocation == RA) tiny[t] = true;
-    const auto fallback = pickWeaponAmmoSlot(table, first, tiny, RA);
-    REQUIRE(fallback.has_value());
-    CHECK(table[*fallback].bodyLocation != RA);
+    CHECK_FALSE(pickWeaponAmmoSlot(table, first, tiny, RA).has_value());
     // No location (legacy / stock without data): sequential mount.
     bool none[N] = {};
     CHECK(*pickWeaponAmmoSlot(table, first, none, -1) == 0);
