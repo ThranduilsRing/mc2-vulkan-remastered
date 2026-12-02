@@ -1011,6 +1011,7 @@ void GameCamera::render (void)
 				// rationale as Batcher::Flush() above.
 				// No-op when MC2_VFX_ORACLE_TUBE is unset (queue stays empty).
 				// Declared in gos_particle_bridge.h (already included above).
+				if (weather && useNonWeaponEffects) weather->queueMissionPrecipitation(*this);
 				gos_tube_ribbon_flush_deferred();
 
                 // Headless mesh coverage uses the production upload/cache/instance boundary.

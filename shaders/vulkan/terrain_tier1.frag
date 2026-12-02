@@ -939,6 +939,24 @@ void main() {
         lit = mix(lit, dot(lit, vec3(0.299, 0.587, 0.114)) * vec3(0.80, 0.98, 1.0) * 0.6, 0.75 * seaNight);
     }
 
+    if (uEnv.lightingParams.w > 0.0 || uEnv.nightState.w > 0.0) {
+        vec2 uv = vec2(v_worldPos.x - uT.atlasTopLeftX, uT.atlasTopLeftY - v_worldPos.y)
+                * uT.atlasOneOverWorldUnits;
+        float canopy = TS_colormapReady != 0 ? textureLod(u_forestMask, uv, 0.0).r : 0.0;
+        float exposure = 1.0 - smoothstep(0.15, 0.65, canopy);
+        float flatness = smoothstep(0.93, 0.995, gbufN.z);
+        float wet = uEnv.lightingParams.w * exposure;
+        vec2 cell = v_worldPos.xy * 0.09;
+        float pockets = smoothstep(0.12, 0.46, fbm(cell * 0.21, 3));
+        float puddle = flatness * pockets * smoothstep(0.18, 0.7, wet);
+        float radius = length(fract(cell) - 0.5);
+        float rings = sin(55.0 * radius - 12.0 * uEnv.debugView.w + 18.0 * fbm(floor(cell) * 0.2, 2));
+        float ripple = uEnv.debugView.z * rings * (1.0 - smoothstep(0.24, 0.48, radius));
+        lit *= 1.0 - 0.26 * wet;
+        lit = mix(lit, max(vec3(0.0), uEnv.hemiSky.rgb) * (0.42 + 0.08 * ripple), puddle * 0.62);
+        lit = mix(lit, max(vec3(0.0), uEnv.hemiSky.rgb) * vec3(0.72, 0.79, 0.88),
+                  uEnv.nightState.w * flatness * exposure * 0.75);
+    }
     vec3 dvRgb;
     if (dvUnlit(dvSrcAlbedo, gbufN, dvRgb)) lit = dvRgb;
     fragColor = vec4(lit, 1.0);   // opaque in-place (a=1, NOT premult)

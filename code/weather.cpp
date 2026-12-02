@@ -50,9 +50,32 @@ void Weather::destroy (void)
 }
 		
 //----------------------------------------------------------------------------------
+#include "../GameAdapters/MissionEnvironmentAdapter.h"
+
+void Weather::bindMissionWeather(std::string_view mission, FitIniFile* save)
+{
+	authoredWeather = GameAdapters::Environment::readMissionWeather(mission);
+	weatherTick = authoredWeather && save ? GameAdapters::Environment::readSavedWeatherTick(*save) : 0;
+	weatherSample = authoredWeather ? authoredWeather->sample(weatherTick, 30) : RenderCore::WeatherSample{};
+	GameAdapters::Environment::publishWeather(weatherSample, weatherTick);
+}
+
+void Weather::advanceMissionWeather()
+{
+	if (!authoredWeather) return;
+	weatherSample = authoredWeather->sample(++weatherTick, 30);
+	GameAdapters::Environment::publishWeather(weatherSample, weatherTick);
+}
+
+void Weather::queueMissionPrecipitation(Camera& camera) const
+{
+	if (authoredWeather) GameAdapters::Environment::queuePrecipitation(camera, weatherSample, weatherTick);
+}
+
 void Weather::save (FitIniFile *missionFile)
 {
 	missionFile->writeBlock("Weather");
+	if (authoredWeather) GameAdapters::Environment::writeSavedWeatherTick(*missionFile, weatherTick);
 	missionFile->writeIdULong("MaxRainDrops",totalRainDrops);
 	missionFile->writeIdFloat("StartingRainLevel",rainLevel);
 	missionFile->writeIdLong("ChanceOfRain",baseRainChance);
@@ -207,6 +230,7 @@ void Weather::init (DWORD maxDrops, float startingRain, float brChance, float lt
 void Weather::update (void)
 {
 	mc2::overlap::assertMainThread("Weather::update");   // writes the eye lighting and the terrain rain light the draw reads
+	if (authoredWeather) return;
 	if (!weatherActive)
 		return;
 		
@@ -441,6 +465,7 @@ void Weather::extractRenderDraw (mc2::render_view::WeatherDraw& out) const
 {
 	out.clear();
 	out.active = weatherActive;
+	if (authoredWeather) return;
 	if (!weatherActive)
 		return;
 	out.rainLevel = rainLevel;

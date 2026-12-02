@@ -1,9 +1,11 @@
 #include "MissionEnvironmentAdapter.h"
 #include "../mclib/file.h"
+#include "../mclib/inifile.h"
 #include "../mclib/camera.h"
 #include "../GameOS/include/gameos.hpp"
 #include <filesystem>
 #include "mc2_diag_verbose.h"
+#include "../GameOS/gameos/mission_environment_gpu.h"
 
 // GameOS terrain/prop light setters without a public header (gameos_graphics_tparams.cpp, gos_static_prop_batcher_shadow.cpp).
 void gos_SetNightState(bool isNight, float nightFactor);
@@ -39,6 +41,54 @@ VisualTuningSource readProfileSource(std::string_view path) {
         source.text.clear(); source.error = "short profile read: " + logical;
     }
     return source;
+}
+
+std::optional<RenderCore::MissionWeather> readMissionWeather(std::string_view mission) {
+    const auto stem = std::filesystem::path(mission).stem().string();
+    if (stem.empty()) return std::nullopt;
+    const auto sidecar = readProfileSource("data/missions/" + stem + ".weather.json");
+    if (sidecar.text.empty() && sidecar.error.empty()) return std::nullopt;
+    std::string path = sidecar.path, provider = sidecar.provider;
+    try {
+        const auto document = nlohmann::json::parse(sidecar.text);
+        auto result = RenderCore::MissionWeather::resolve(document, [&](const std::string& id) {
+            auto preset = readProfileSource("data/weather/presets/" + id + ".json");
+            path = preset.path;
+            provider = preset.provider;
+            if (preset.text.empty())
+                throw std::invalid_argument(preset.error.empty() ? "missing weather preset " + id : preset.error);
+            auto parsed = nlohmann::json::parse(preset.text);
+            MC2_DIAGFE(stderr, "[MISSION_WEATHER] preset=%s provider=%s path=%s\n",
+                id.c_str(), provider.c_str(), path.c_str());
+            return parsed;
+        });
+        MC2_DIAGFE(stderr, "[MISSION_WEATHER] mission=%s provider=%s schema=1\n", stem.c_str(), sidecar.provider.c_str());
+        return result;
+    } catch (const std::exception& error) {
+        MC2_DIAGFE(stderr, "[MISSION_WEATHER] mission=%s provider=%s path=%s fallback=FIT reason=%s\n",
+            stem.c_str(), provider.c_str(), path.c_str(), error.what());
+        return std::nullopt;
+    }
+}
+
+void publishWeather(const RenderCore::WeatherSample& sample, unsigned long tick) {
+    using C = RenderCore::WeatherConditions;
+    mc2::environment::setWeatherMaterial(
+        static_cast<float>(std::min(sample.wetnessMm, 1.0)),
+        static_cast<float>(std::min(sample.snowWaterMm, 1.0)),
+        static_cast<float>(std::min(sample.conditions[C::Rain] / 12, 1.0)),
+        static_cast<float>(tick / 30.0));
+}
+
+unsigned long readSavedWeatherTick(FitIniFile& file) {
+    DWORD tick = 0;
+    if (file.seekBlock("Weather") == NO_ERR)
+        file.readIdULong("MissionWeatherTick", tick);
+    return tick;
+}
+
+void writeSavedWeatherTick(FitIniFile& file, unsigned long tick) {
+    file.writeIdULong("MissionWeatherTick", tick);
 }
 
 const RenderCore::LegacyMissionLighting& publishLighting(const RenderCore::LegacyMissionLighting& lighting) {

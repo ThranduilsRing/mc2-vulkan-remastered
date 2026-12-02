@@ -922,6 +922,7 @@ void Mission::initWeatherCamera(MissionInitFrame& f) {
 	missionWeather = std::make_unique_for_overwrite<Weather>();
 	weather = missionWeather.get();
 	weather->init(missionFile);
+	weather->bindMissionWeather(missionFileName);
 	
 	missionCamera = std::make_unique_for_overwrite<GameCamera>();
 	eye = missionCamera.get();
