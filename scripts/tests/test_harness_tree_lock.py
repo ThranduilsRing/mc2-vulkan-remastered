@@ -49,3 +49,14 @@ def test_a_build_failure_still_releases_the_tree(monkeypatch, tmp_path):
     later = TreeLock(str(tmp_path), "build64-tests")
     assert later.acquire(0)
     later.close()
+
+
+def test_configure_receipt_cannot_reuse_a_foreign_source_tree(tmp_path):
+    import json
+    configure = ["cmake", "-S", str(tmp_path / "own")]
+    (tmp_path / "mc2_unit_configure.json").write_text(json.dumps(configure))
+    cache = tmp_path / "CMakeCache.txt"
+    cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={tmp_path / 'foreign'}\n")
+    assert not bch.prepare_unit_tree(tmp_path, configure)[0]
+    cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={tmp_path / 'own'}\n")
+    assert bch.prepare_unit_tree(tmp_path, configure)[0]

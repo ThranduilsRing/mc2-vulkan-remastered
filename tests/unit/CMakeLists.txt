@@ -36,6 +36,9 @@ add_subdirectory(../../3rdparty/enet enet EXCLUDE_FROM_ALL)
 
 # Resolve the worktree root (this CMakeLists lives at <root>/tests/unit/).
 get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+# Shared cache path normalization must not replay another checkout's __FILE__.
+string(SHA256 MC2_UNIT_SOURCE_ID "${MC2_WORKTREE_ROOT}")
+add_compile_definitions(MC2_UNIT_SOURCE_ID="${MC2_UNIT_SOURCE_ID}")
 add_custom_target(mc2_unit_sim_identity
     COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h
         -DSRC_DIR=${MC2_WORKTREE_ROOT} -P ${MC2_WORKTREE_ROOT}/cmake/GenerateBuildFingerprint.cmake
