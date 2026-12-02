@@ -158,6 +158,48 @@ def write_mc2x_strings(source, deploy, mod="mc2x-compat"):
     return sum(1 for t in table.values() if t.strip())
 
 
+# MC2X's second support page (the call-in tab: mech / tank / APC / VTOL). The unit list lives in MC2XGame.exe, not in data;
+# the prices and descriptions are the "Purchase and deploy ... for N CBILLS" strings of mc2xres.dll (caption = id - 1).
+# (label, pilot profile, Object2.pak packet = the buildings.csv FitID, HelpDesc string id)
+SUPPORT_PAGE2 = (
+    ("ICV", "pmp_carrier", 238, 30691), ("UW", "pmp_specialist", 1342, 30693), ("RESC", "pmp_rescue", 219, 30699),
+    ("LCAC", "pmp_lander", 1470, 30947), ("STING", "pmp_stinger", 1420, 30949), ("HUMV", "pmp_humvee", 1336, 30951),
+    ("VTOL", "pmp_transport", 1465, 30953), ("DRONE", "pmp_drone", 1366, 34401), ("SUPP", "pmp_supply", 151, 34480),
+    ("MERCS", "pmp_mercenary", 1444, 34490),
+)
+
+
+def build_support_page(table):
+    """data/art/supportpage2.fit text from the mc2xres string table ({id: text}); None when no price can be read."""
+    import re
+    rows = []
+    for label, pilot, obj, desc in SUPPORT_PAGE2:
+        m = re.search(r"for\s+(\d+)\s*CBILLS", table.get(desc, ""), re.I)
+        if m:
+            rows.append((label, pilot, obj, desc, int(m.group(1))))
+    if not rows:
+        return None
+    out = ["FITini", "", "// MC2X second support page, written by mc2x_import.", "", "[SupportPage2]", "", f"l Count = {len(rows)}"]
+    for i, (label, pilot, obj, desc, cost) in enumerate(rows):
+        out += ["", f"[Entry{i}]", f'st Label = "{label}"', f'st Pilot = "{pilot}"', f"l Cost = {cost}",
+                f"l ObjectNumber = {obj}", f"l HelpCaption = {desc - 1}", f"l HelpDesc = {desc}"]
+    return "\n".join(out) + "\n"
+
+
+def write_mc2x_support_page(source, deploy, mod="mc2x-compat"):
+    import strings as mc2x_strings
+    try:
+        table = mc2x_strings.extract_strings(os.path.join(source, "mc2xres.dll"))
+    except (OSError, struct_error, IndexError, TypeError):
+        table = {}
+    text = build_support_page(table)
+    if text is None:
+        print("WARNING: mc2xres.dll has no support prices; the MC2X call-in tab stays off", file=sys.stderr)
+        return 0
+    _write(os.path.join(deploy, "mods", mod), "data/art/supportpage2.fit", text.encode("utf-8"))
+    return text.count("[Entry")
+
+
 def write_mc2x_roster(deploy):
     """MC2X purchase files use pmp_ aliases for the shared pmw pilot profiles."""
     from pathlib import Path
@@ -254,6 +296,7 @@ def main(argv=None):
                     print(f"WARNING: {m}: missing recipe file: {name}", file=sys.stderr)
             print(f"  mc2x-compat: {write_mc2x_strings(args.source, staged.deploy)} mc2xres.dll strings")
             print(f"  mc2x-compat: {write_mc2x_roster(staged.deploy)} shared player pilot aliases")
+            print(f"  mc2x-compat: {write_mc2x_support_page(args.source, staged.deploy)} call-in tab entries")
             print(f"  cveg: {write_cveg_roster(staged.deploy)} player pilots in the roster")
             if not os.path.isfile(os.path.join(staged.deploy, "mods", "mc2x-compat", "data/objects/object2.pak")):
                 print("ERROR: no data/objects/object2.pak produced for mc2x-compat", file=sys.stderr)

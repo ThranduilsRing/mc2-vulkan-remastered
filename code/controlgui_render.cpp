@@ -750,6 +750,7 @@ void ControlGui::render( bool bPaused )
 
 		getButton( LAYMINES )->render();
 		renderSimSpeedButton();
+		renderSupportPage2();
 
 
 		RenderObjectives();

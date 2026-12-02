@@ -468,9 +468,9 @@ DeadPilotListItem::DeadPilotListItem( LogisticsPilot* pPilot )
 	addChild( &missionText );
 
 	liveIcon = std::make_unique<PilotIcon>();
-	liveIcon->setTextureIndex( pPilot->getPhotoIndex() );
+	liveIcon->setPortrait( pPilot->getFileName() );
 	deadIcon = std::make_unique<PilotIcon>();
-	deadIcon->setTextureIndex( PilotIcon::DEAD_PILOT_INDEX );
+	deadIcon->setPortrait( "_dead" );
 
 	showWindow = 0;
 
@@ -1163,7 +1163,7 @@ ActivePilotListItem::ActivePilotListItem( LogisticsPilot* pPilot )
 	}
 
 	pilotIcon = std::make_unique<PilotIcon>();
-	pilotIcon->setTextureIndex( pPilot->getPhotoIndex() );
+	pilotIcon->setPortrait( pPilot->getFileName() );
 
 	s_itemCount++;
 

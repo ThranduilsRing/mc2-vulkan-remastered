@@ -1007,7 +1007,7 @@ void PilotReadyScreen::setPilot( LogisticsPilot* pPilot )
 		// legacy statics[67].setUVs(0,0,92,128); dst = the fit-authored rect.
 		setDefsElementImageRegion( "game.mcl_pr_layout.image.this_rect_defines_the_placement",
 			str, 0, 0, 92, 128, 398, 344, 92, 128,
-			/*legacyUvSpace*/ true );
+			/*legacyUvSpace*/ false );   // the 128 px photo sheet is addressed in its own texels; the legacy divisor (size/uvScale 4) made the crop span the whole sheet incl. the colour key
 	}
 
 	// update pilot specific stuff

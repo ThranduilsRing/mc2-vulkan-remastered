@@ -209,6 +209,8 @@ protected:
 		inline			bool canDelete( ) const { return !isDesignerMech(); }
 		inline			bool isDesignerMech() const { return bDesignerMech; }
 		int				getComponents( long& count, long* array );
+		// MECH-LOCATION-MOUNTS-1: validated mech-lab body location of each component, getComponents() order (-1 = none).
+		int				getComponentLocations( long& count, int* locations ) const;
 		int				getComponents( long& count, LogisticsComponent** array );
 		bool			addFitWeapons( FitIniFile& file );
 
@@ -232,6 +234,11 @@ protected:
 		std::optional<int> stockWeaponLocation(LogisticsComponent*, int location = -1) const;
 		int addComponentAtLocation(LogisticsComponent*, long& x, long& y, int location);
 		bool isLayoutGrandfathered() const { return locationRecord().grandfathered; }
+		// LOCATIONS view: a stock chassis is limited by tonnage, heat and its per-location mounts, never by the CLASSIC
+		// grid. Auto-placement that finds the grid full takes a cell in virtual rows BELOW the grid (y >= areaHeight).
+		void setOffGridPlacement( bool on ) { offGridPlacement = on; }
+		bool hasOffGridComponents() const;   // some item lies outside the CLASSIC grid: CLASSIC cannot show this design
+		std::optional<std::pair<long, long>> findOffGridCell( int w, int h ) const;
 
 		const LogisticsChassis* getChassis() const { return chassis; }
 		bool			addComponent( int idFromFitFile, long& x, long& y );
@@ -296,6 +303,7 @@ protected:
 		bool				availableToUser;
 		bool				bDesignerMech;
 		bool				bHidden;
+		bool				offGridPlacement = false;
 
 
 		// HELPERS

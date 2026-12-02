@@ -4,6 +4,7 @@
 #include "logisticsvariant_internal.h"
 #include <array>
 #include "component_rules.h"
+#include "classic_grid.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "objective_text.h"
@@ -204,7 +205,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 			{
 				if ( getComponentAtLocation( x + i, y  + j)
 					|| x + i >= chassis->componentAreaWidth
-					|| j + y >= chassis->componentAreaHeight )
+					|| ( j + y >= chassis->componentAreaHeight && !( offGridPlacement && y >= chassis->componentAreaHeight ) ) )
 					return COMPONENT_SLOT_FULL;
 			}  
 		}
@@ -246,6 +247,12 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 			}
 		}
 
+		if ( ( x == -1 || y == -1 ) && offGridPlacement )
+		{
+			x = y = -1;
+			if ( const auto cell = findOffGridCell( pComponent->getComponentWidth(), pComponent->getComponentHeight() ) )
+				std::tie( x, y ) = *cell;
+		}
 		if ( x == -1 || y == -1 )
 		{
 			return ADD_COMPONENT_FAILED;
@@ -310,6 +317,31 @@ std::optional<std::reference_wrapper<const LogisticsChassis::ComponentInfo>> Log
 	return std::nullopt;
 }
 
+namespace {
+template <class Infos>
+std::vector<mc2::classic_grid::Rect> gridRects( const Infos& infos )
+{
+	std::vector<mc2::classic_grid::Rect> out;
+	for ( const auto& c : infos )
+		if ( c.xCoord >= 0 && c.yCoord >= 0 )   // jump jet / head electronics slots hold no grid cells
+			out.push_back( { c.xCoord, c.yCoord, c.component->getComponentWidth(), c.component->getComponentHeight() } );
+	return out;
+}
+}
+
+std::optional<std::pair<long, long>> LogisticsVariant::findOffGridCell( int w, int h ) const
+{
+	if ( chassis->getPackage() )
+		return std::nullopt;
+	return mc2::classic_grid::firstOffGridCell( chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, gridRects( std::span( components, componentCount ) ) );
+}
+
+bool LogisticsVariant::hasOffGridComponents() const
+{
+	return !chassis->getPackage()
+		&& mc2::classic_grid::anyOutside( chassis->componentAreaWidth, chassis->componentAreaHeight, gridRects( std::span( components, componentCount ) ) );
+}
+
 bool LogisticsVariant::hasJumpJets() const
 {
 	for ( int i = 0; i < componentCount; i++ )
@@ -358,6 +390,18 @@ int	LogisticsVariant::getComponentsWithLocation( long& count, long* IDArray, lon
 
 	count = componentCount;
 
+	return 0;
+}
+
+int	LogisticsVariant::getComponentLocations( long& count, int* locations ) const
+{
+	const auto record = locationRecord();
+	// An unedited stock design keeps its stock (logisticsTable) mounts: -1 selects the legacy sequential
+	// mount. Only a lab-edited stock design, or a package chassis (locations authored), mounts by location.
+	const bool mountByLocation = record.edited || chassis->getPackage();
+	for ( int i = 0; i < componentCount; ++i )
+		locations[i] = ( mountByLocation && i < static_cast<int>( record.items.size() ) ) ? record.items[i].location : -1;
+	count = componentCount;
 	return 0;
 }
 

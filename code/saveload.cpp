@@ -1083,6 +1083,13 @@ void Mission::load (mc2::czstring loadFileName)
 {
 	if (mc2::net::active()) return;
 	const graphics::HangLoadScope openLoad;	// a quick load holds the frame counter still on purpose
+	// A quick load opens the same load-pump scope a mission load has: without it loading_work() runs inline and the window thread
+	// pumps nothing through the terrain material load, so the gap crosses the SLOW_LOAD limit (splat-load-stall-1).
+	struct LoadPump {
+		bool owned = graphics::loading_phase().empty();
+		LoadPump() { if (owned) { graphics::begin_loading_events(); graphics::loading_events_phase("quick_load"); } }
+		~LoadPump() { if (owned) graphics::end_loading_events(); }
+	} loadPump;
 	struct SimulationPhase {
 		bool previous = simPresentationPass;
 		SimulationPhase() { simPresentationPass = false; }

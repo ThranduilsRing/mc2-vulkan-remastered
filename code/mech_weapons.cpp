@@ -214,6 +214,14 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 
 	// Weapon must recycle...
 	startWeaponRecycle(weaponIndex);
+	if (mc2_diag::tagRequested("LOC_LOSS_DIAG")) {
+		long where = -1;
+		for (long loc = 0; loc < numBodyLocations && where < 0; loc++)
+			for (long cs = 0; cs < NumLocationCriticalSpaces[loc]; cs++)
+				if (body[loc].criticalSpaces[cs].inventoryID == weaponIndex) { where = loc; break; }
+		mc2::fmt::print_err("[LOC_LOSS_DIAG] fire part={} widx={} loc={} armLost=L{}R{}\n", getPartId(), weaponIndex, where,
+			static_cast<int>(body[MECH_BODY_LOCATION_LARM].damageState == IS_DAMAGE_DESTROYED), static_cast<int>(body[MECH_BODY_LOCATION_RARM].damageState == IS_DAMAGE_DESTROYED));
+	}
 	// A Streak miss recycles without discharging. Ordinary misses still fire.
 	if (hitRoll < attackChance || !isStreakMissile) {
 		const auto charged = heatState.discharge(weaponIndex, getWeaponHeat(weaponIndex), mission->alphaTick());
