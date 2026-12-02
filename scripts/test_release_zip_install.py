@@ -292,7 +292,11 @@ def first_launch(exe: Path, output: Path) -> int:
             finally:
                 if proc.poll() is None:
                     proc.terminate()
-                    proc.wait(timeout=10)
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
     finally:
         host_lease.release()
     if problem := first_launch_problem(exe.parent, trace_path.read_text(errors="replace")):

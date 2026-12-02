@@ -809,6 +809,12 @@ TEST_CASE("CombatRetirementProduction/native loader preserves absolute deadlines
     }
 }
 TEST_CASE("campaign save validation rejects unsupported versions before loading a roster") {
+    struct RestoreLogistics {
+        LogisticsData* previous = std::exchange(LogisticsData::instance, nullptr);
+        ~RestoreLogistics() { LogisticsData::instance = previous; }
+    } restore;
+    LogisticsData data;
+    data.setResourcePoints(123);
     const auto path = (std::filesystem::temp_directory_path() / "mc2-campaign-save-version.fit").string();
     FitIniFile save;
     REQUIRE(save.create(path.c_str()) == NO_ERR);
@@ -817,7 +823,8 @@ TEST_CASE("campaign save validation rejects unsupported versions before loading 
     save.writeBlock("General");
     save.close();
     REQUIRE(save.open(path.c_str()) == NO_ERR);
-    CHECK_FALSE(LogisticsData::validateCampaignSave(save).has_value());
+    CHECK_FALSE(data.load(save).has_value());
+    CHECK(data.getResourcePoints() == 123);
     save.close();
     std::filesystem::remove(path);
 }

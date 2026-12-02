@@ -409,7 +409,7 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 	{
 		PlayerFrontEnd::mountLayers(layers);
 		InitModSearchPaths("./mods/");
-		const auto validated = LogisticsData::validateCampaignSave(file);
+		const auto validated = LogisticsData::preflightModCampaignSave(file);
 		PlayerFrontEnd::mountLayers(previous);
 		InitModSearchPaths("./mods/");
 		if (!validated)
@@ -1319,6 +1319,7 @@ void MainMenu::render()
 		{
 			markedReady = true;
 			mc2::fmt::print_out("[MENU_READY v1] animation_complete=1 buttons_drawn=1\n");
+			std::fflush(stdout);
 		}
 		mc2::screen_settle::tickFrontEnd(-1, -1);
 	}
