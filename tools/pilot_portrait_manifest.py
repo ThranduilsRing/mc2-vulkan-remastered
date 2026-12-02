@@ -130,12 +130,19 @@ def write_mod(mod_dir, stock_dir, art_dirs=None):
     if not manifest["pilots"]:
         return rows
     out = Path(mod_dir) / PILOTS
+    # Written beside the target and renamed over it: a mod install can hardlink its files to a shared seed, and an in-place
+    # write would change every install that shares the inode.
     for rel, image in files.items():
         dest = Path(mod_dir) / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        image.save(dest, optimize=False)
+        tmp = dest.with_name(dest.name + ".tmp")
+        image.save(tmp, format="PNG", optimize=False)
+        os.replace(tmp, dest)
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"manifest.{ident}.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    manifest_file = out / f"manifest.{ident}.json"
+    tmp = manifest_file.with_name(manifest_file.name + ".tmp")
+    tmp.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(tmp, manifest_file)
     print(f"[PILOT_PORTRAIT_MANIFEST] {ident}: {len(manifest['pilots'])} pilots, {len(files)} portraits sliced")
     return rows
 

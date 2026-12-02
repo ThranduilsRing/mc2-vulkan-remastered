@@ -308,9 +308,9 @@ void ShadowMechCasters::recordMovers(VkCommandBuffer cb, std::span<const GpuStat
             std::memcpy(l.model, p.modelMatrix, sizeof(l.model));
             live.push_back(l);
         }
-    if (!moversPlanned() && live.empty()) return;
     std::vector<scene::MoverGeometry> geos;
-    collectMovers(geos);
+    collectMovers(geos);   // one pass: it is also the "movers planned" answer
+    if (geos.empty() && live.empty()) return;
     scene::recordMovers(cb, getOrCreateEngineVulkanContext().frameContext().slot, geos, live);
 }
 
