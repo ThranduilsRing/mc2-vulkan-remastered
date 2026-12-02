@@ -20,6 +20,7 @@
 #include "mc2str.h"
 #include "objective_text.h"
 #include "pilot_kill_result.h"
+#include "unit_display_name.h"
 
 #include <optional>
 #include <utility>
@@ -92,14 +93,15 @@ std::expected<void, int> LogisticsPilot::init( char* pilotFileName )
 	int result = pilotFile.seekBlock( "General" );
 	gosASSERT( result == 0 );
 
-	long tmp;
+	long tmp = 0;
 	result = pilotFile.readIdLong( "descIndex", tmp );
 	gosASSERT( result == NO_ERR );
 
-	cLoadString( tmp, path, 256 );
-
-	name = path;
-	unit_icons::registerPilotName( path, fileName );
+	cLoadString( tmp, path, MAXLEN_PILOT_NAME - 1 );
+	const auto authored = mc2::names::usable( path ) ? std::nullopt
+		: objective_text::readPlain( pilotFile, "Name", MAXLEN_PILOT_NAME - 1 );
+	name = mc2::names::pilotCallsign( path, authored.value_or( "" ), fileName );
+	unit_icons::registerPilotName( name, fileName );
 
 	result = pilotFile.readIdLong("PictureIndex", photoIndex);
 	if (result != NO_ERR)
