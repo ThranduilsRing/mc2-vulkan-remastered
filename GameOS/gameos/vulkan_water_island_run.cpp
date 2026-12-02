@@ -556,7 +556,11 @@ static int run_water(
     }   // VK-ISLAND-TRACY-1: close VKIsl.Water.Feed
 
     bool wavesOk;
-    { ZoneScopedN("VKIsl.Water.WavePackets"); wavesOk = prepare_wave_packets(s, par); }
+    {
+        ZoneScopedN("VKIsl.Water.WavePackets");
+        const float patchHalfMap = patchLighting ? static_cast<const WaterVsParams*>(vsParams)->p0[3] : 0.0f;
+        wavesOk = prepare_wave_packets(s, par, patchHalfMap);
+    }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
     bool bakeOk;
     { ZoneScopedN("VKIsl.Water.ReflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }

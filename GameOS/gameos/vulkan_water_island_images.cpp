@@ -189,20 +189,24 @@ bool bakePackets(WaterIsland* s, WavePackets& b) {
 }
 } // namespace
 
-bool prepare_wave_packets(WaterIsland* s, uint32_t par) {
-    Mc2TerrainTier1Feed feed{};
-    if (!mc2_terrain_tier1_get_load_feed(&feed) || feed.mapSide < 2) return false;
-    const float span = 2.0f * feed.halfMap;
+bool prepare_wave_packets(WaterIsland* s, uint32_t par, float patchHalfMap) {
+    float halfMap = patchHalfMap;
+    if (halfMap <= 0.0f) {
+        Mc2TerrainTier1Feed feed{};
+        if (!mc2_terrain_tier1_get_load_feed(&feed) || feed.mapSide < 2) return false;
+        halfMap = feed.halfMap;
+    }
+    const float span = 2.0f * halfMap;
     auto& owner = s->wavePackets;
     if (owner) {
         const auto& b = *static_cast<WavePackets*>(owner.get());
         // No time, weather, camera or frame input: mission dimensions alone define the bake.
-        if (b.span != span || b.halfMap != feed.halfMap)
+        if (b.span != span || b.halfMap != halfMap)
             mc2vk::getOrCreateEngineVulkanContext().retire(std::move(owner));
     }
     if (!owner) {
         auto b = std::make_unique<WavePackets>();
-        b->span = span; b->halfMap = feed.halfMap;
+        b->span = span; b->halfMap = halfMap;
         if (!bakePackets(s, *b)) return false;
         owner = std::move(b);
     }
