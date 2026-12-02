@@ -118,7 +118,7 @@ def test_resumed_rules_binds_background_before_dialog_and_skips_intro_overlay():
     menu = _text("code/mainmenu.cpp")
     begin = menu.split("bool MainMenu::beginCampaignRules", 1)[1].split("int\tMainMenu::handleMessage", 1)[0]
     assert begin.index("background.update();") < begin.index("bRulesDlg = true;")
-    assert "background.render();" in menu
+    assert "renderPlanetBackground(background);" in menu
     assert "if (!bRulesDlg) intro.render();" in menu
 
 
