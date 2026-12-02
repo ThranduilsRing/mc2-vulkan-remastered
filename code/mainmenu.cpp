@@ -432,7 +432,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 	switch ( who )
 	{
 		case 100:
-            game_editor::enter();
+            game_editor::enter(true);
             return 1;
 		case MM_MSG_NEW_CAMPAIGN:
 			if ( MPlayer )
@@ -761,6 +761,15 @@ void MainMenu::update()
 	bLoadShown = (bLoad || bLoadCampaign) && endAnim.isDone();
 	if ( !introMovie && !bLoadCampaign && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "loadgame" )
 		handleMessage( 0, MM_MSG_NEW_CAMPAIGN );
+	{
+		// MC2_BOOT_TO_SCREEN=editor: the Editor button, pressed on each of the first two main-menu visits (enter -> exit -> enter proof).
+		static int s_bootEditorFires = 0;
+		if ( !introMovie && s_bootEditorFires < 2 && mc2::gate::str<"MC2_BOOT_TO_SCREEN">() == "editor" && intro.allAnimObjectsDone() )
+		{
+			++s_bootEditorFires;
+			handleMessage( 0, 100 );
+		}
+	}
 	if ( !introMovie && !bOptions && mc2::gate::str<"MC2_BOOT_TO_SCREEN">().starts_with( "options" ) )
 		handleMessage( 0, MM_MSG_OPTIONS );
 	if ( endAnim.isDone() )
