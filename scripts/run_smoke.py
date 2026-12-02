@@ -810,7 +810,7 @@ def main():
         proc = nofocus.spawn(
             [str(exe), "--headless", "--frames", "12", "--screenshot", str(capture)],
             cwd=str(cwd), env=env, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True)
+            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
         try:
             output, _ = proc.communicate(timeout=30)
         except subprocess.TimeoutExpired:
