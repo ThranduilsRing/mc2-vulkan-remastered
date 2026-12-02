@@ -361,6 +361,26 @@ def _compat_present_with_data(deploy, t):
     return os.path.isdir(d) and os.path.isdir(os.path.join(d, "data"))
 
 
+def _mc2x_recipe_rev():
+    try:
+        with open(os.path.join(_MC2X, "mc2x_recipe.json"), encoding="utf-8") as f:
+            return int(json.load(f).get("rev", 1))
+    except Exception:
+        return 1
+
+
+def _compat_is_stale(deploy, t):
+    """mc2x-compat built by an older recipe revision lacks the R70 ABL core, brains, pilots and shapes."""
+    if t != "mc2x-compat":
+        return False
+    p = os.path.join(deploy, "mods", t, "mc2x_import_report.json")
+    try:
+        with open(p) as f:
+            return int(json.load(f).get("recipe_rev", 1)) < _mc2x_recipe_rev()
+    except Exception:
+        return False
+
+
 def _staging_root(deploy):
     return os.path.join(deploy, "mods")
 
@@ -558,6 +578,15 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
     adopted_compat = []
     for t in all_targets:
         if _is_compat_target(t) and _compat_present_with_data(deploy, t):
+            if _compat_is_stale(deploy, t):
+                # Importing the MC2X base itself: rebuild the stale layer. Otherwise (a mission-only pack
+                # has no MC2X bytes to add) say how to refresh it.
+                if probe["action"] == "mc2x_import":
+                    probe["warnings"].append("Rebuilding %s (built by an older recipe revision)." % t)
+                    continue
+                probe["warnings"].append("%s is from an older import recipe and lacks the shared MC2X ABL core, "
+                                         "brains, pilots and shapes some missions need; re-import the MC2X base "
+                                         "install to refresh it." % t)
             adopted_compat.append(t)
     if adopted_compat:
         probe["warnings"].append("Adopting existing compat layer(s): " + ", ".join(adopted_compat)
