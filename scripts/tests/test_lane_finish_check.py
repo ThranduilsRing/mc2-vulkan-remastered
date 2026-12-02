@@ -124,7 +124,7 @@ def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new)
                         ([] if new else finish.failures('pytest', 1, pytest_failure()), tmp_path, 'base.json'))
     assert finish.check(tmp_path) == int(new)
     doc = json.loads(finish.receipt_path(sha).read_text())
-    assert len(seen) == 7 and finish.valid_receipt(doc, sha) == (not new)
+    assert len(seen) == 8 and finish.valid_receipt(doc, sha) == (not new)
     assert doc['rows'][-2]['status'] == ('NEW' if new else 'INHERITED')
 
 
