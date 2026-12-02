@@ -1,4 +1,9 @@
 #include "logistics_save_version.h"
+#include <SDL3/SDL_dialog.h>
+#include <array>
+#include <atomic>
+#include <filesystem>
+#include <mutex>
 #include <memory>
 #include <fstream>
 #include <algorithm>
@@ -498,6 +503,8 @@ void LogisticsSaveDialog::begin()
 	bDeletePrompt = 0;
 	bLoad = 0;
 	bCampaign = 0;
+	externalPath.clear();
+	loadFileError.clear();
 
 	// need to change all the texts
 	textObjects[0].setText( IDS_DIALOG_SAVE_GAME );
@@ -556,6 +563,8 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 	bDeletePrompt = 0;
 	bLoad = 1;
 	bCampaign = 0;
+	externalPath.clear();
+	loadFileError.clear();
 
 	// need to change all the texts...
 	textObjects[0].setText( IDS_DIALOG_LOAD_GAME );
@@ -810,6 +819,165 @@ bool isCorrectVersionCampaignSave(std::string_view path)
 	return quickReadSaveVersion(path, version) && mc2::logistics_save::saveVersionReadable(version);
 }
 
+// Everything a load-by-path needs before any state is torn down: readable version stamp, the "FITend"
+// terminator (a truncated copy has none), and a full parse that still holds the General block.
+bool validateSaveFileForLoad(std::string_view path)
+{
+	if ( !isCorrectVersionCampaignSave( path ) )
+		return false;
+	{
+		std::ifstream in( std::string( path ), std::ios::binary );	// path-audit: loose-only
+		if ( !in )
+			return false;
+		in.seekg( 0, std::ios::end );
+		const std::streamoff size = in.tellg();
+		const std::streamoff window = std::min<std::streamoff>( size, 64 );
+		char tail[64];
+		in.seekg( size - window, std::ios::beg );
+		in.read( tail, window );
+		if ( std::string_view( tail, static_cast<size_t>( in.gcount() ) ).find( "FITend" ) == std::string_view::npos )
+			return false;
+	}
+	FitIniFile file;
+	if ( NO_ERR != file.open( std::string( path ).c_str(), READ, 50, true ) )
+		return false;
+	return NO_ERR == file.seekBlock( "General" );
+}
+
+namespace {
+// "Load from file": the native open dialog (SDL3, so Linux gets its own) answers on its own thread; update() picks the answer up.
+struct FilePick
+{
+	std::mutex lock;
+	std::string chosen;
+	std::atomic<bool> open{ false };
+};
+FilePick g_filePick;
+
+std::filesystem::path lastLoadDirFile()
+{
+	// Next to the save folder, in the per-user data dir (not options.cfg).
+	const auto saves = std::filesystem::path( savePath ).lexically_normal();
+	return ( saves.has_filename() ? saves.parent_path() : saves.parent_path().parent_path() ) / "load_from_file_dir.txt";
+}
+
+void SDLCALL onFilePicked( void*, const char* const* list, int )
+{
+	if ( list && list[0] )
+	{
+		std::scoped_lock guard( g_filePick.lock );
+		g_filePick.chosen = list[0];
+	}
+	g_filePick.open = false;
+}
+
+void openFilePicker()
+{
+	if ( g_filePick.open.exchange( true ) )
+		return;
+	static const SDL_DialogFileFilter filters[] = { { "MechCommander 2 saves", "fit" }, { "All files", "*" } };
+	std::string startDir;
+	if ( const auto file = lastLoadDirFile(); !file.empty() )
+	{
+		std::ifstream in( file );	// path-audit: loose-only
+		std::getline( in, startDir );
+	}
+	SDL_ShowOpenFileDialog( onFilePicked, nullptr, nullptr, filters, 2, startDir.empty() ? nullptr : startDir.c_str(), false );
+}
+
+bool takePickedFile( std::string& out )
+{
+	std::scoped_lock guard( g_filePick.lock );
+	if ( g_filePick.chosen.empty() )
+		return false;
+	out = std::move( g_filePick.chosen );
+	g_filePick.chosen.clear();
+	return true;
+}
+
+void rememberLoadDir( const std::string& chosen )
+{
+	const auto file = lastLoadDirFile();
+	if ( file.empty() )
+		return;
+	std::ofstream out( file, std::ios::trunc );	// path-audit: loose-only
+	out << std::filesystem::path( chosen ).parent_path().string() << '\n';
+}
+}
+
+// The Load menu's button row has a gap between CANCEL and LOAD: the button sits there, drawn like the other
+// buttons (red text, white on hover) in the page's own scale.
+bool LogisticsSaveDialog::loadFileButtonRect( float& x, float& y, float& w, float& h )
+{
+	float cx, cy, cw, ch, sx, sy, sw, sh;
+	if ( !getDefsElementScreenRect( "game.mcl_sm.button.cancel_button", cx, cy, cw, ch ) ||
+		!getDefsElementScreenRect( "game.mcl_sm.button.save_button_this_should_say_load_for_load_mission_dialog", sx, sy, sw, sh ) )
+		return false;
+	const float gap = ch * 0.12f;
+	x = cx + cw + gap;
+	w = sx - gap - x;
+	h = ch * 0.5f;
+	y = cy + ch * 0.1f;
+	return w > 0;
+}
+
+void LogisticsSaveDialog::updateLoadFromFile()
+{
+	if ( !bLoad || bCampaign || bPromptOverwrite || bDeletePrompt || !enterAnim.isDone() || exitAnim.isAnimating() )
+		return;
+	float x, y, w, h;
+	if ( ImGui::GetCurrentContext() && ImGui::IsMouseReleased( 0 ) && loadFileButtonRect( x, y, w, h ) )
+	{
+		const ImVec2 mouse = ImGui::GetIO().MousePos;
+		if ( mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h )
+		{
+			loadFileError.clear();
+			openFilePicker();
+		}
+	}
+	std::string chosen;
+	if ( !takePickedFile( chosen ) )
+		return;
+	rememberLoadDir( chosen );
+	if ( !validateSaveFileForLoad( chosen ) )
+	{
+		loadFileError = "Not a loadable MechCommander 2 save: " + std::filesystem::path( chosen ).filename().string();
+		return;
+	}
+	loadFileError.clear();
+	externalPath = chosen;
+	selectedName = std::filesystem::path( chosen ).stem().string();
+	status = YES;
+	beginFadeOut( 1.0 );
+	end();
+}
+
+void LogisticsSaveDialog::renderLoadFromFile()
+{
+	float x, y, w, h;
+	if ( !bLoad || bCampaign || !ImGui::GetCurrentContext() || !enterAnim.isDone() || exitAnim.isAnimating() || !loadFileButtonRect( x, y, w, h ) )
+		return;
+	const ImVec2 mouse = ImGui::GetIO().MousePos;
+	const bool hot = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
+	// A window like the author line's: the engine's UI pass submits windows, not the viewport foreground list.
+	ImGui::SetNextWindowPos( ImVec2( x - w * 0.2f, y ) );
+	ImGui::SetNextWindowSize( ImVec2( w * 1.4f, h * 2.6f ) );
+	ImGui::PushStyleVar( ImGuiStyleVar_WindowPadding, ImVec2( 0, 0 ) );
+	ImGui::Begin( "##load_from_file", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoInputs );
+	ImDrawList* draw = ImGui::GetWindowDrawList();
+	const ImU32 ink = hot ? IM_COL32( 255, 255, 255, 255 ) : IM_COL32( 210, 0, 0, 255 );
+	draw->AddRectFilled( ImVec2( x, y ), ImVec2( x + w, y + h ), IM_COL32( 0, 0, 0, 150 ) );
+	draw->AddRect( ImVec2( x, y ), ImVec2( x + w, y + h ), ink );
+	const float size = h * 0.55f;
+	const char* label = "LOAD FROM FILE";
+	const ImVec2 text = ImGui::GetFont()->CalcTextSizeA( size, FLT_MAX, 0.f, label );
+	draw->AddText( ImGui::GetFont(), size, ImVec2( x + ( w - text.x ) * 0.5f, y + ( h - text.y ) * 0.5f ), ink, label );
+	if ( !loadFileError.empty() )
+		draw->AddText( ImGui::GetFont(), h * 0.42f, ImVec2( x - w * 0.15f, y + h * 1.15f ), IM_COL32( 255, 80, 60, 255 ), loadFileError.c_str() );
+	ImGui::End();
+	ImGui::PopStyleVar();
+}
+
 bool LogisticsSaveDialog::isCorrectVersionSaveGame( char* fileName )
 {
 	FullPathFileName path;
@@ -863,6 +1031,7 @@ void LogisticsSaveDialog::end()
 }
 void LogisticsSaveDialog::update()
 {
+	updateLoadFromFile();
 	if ( !bPromptOverwrite && !bDeletePrompt )
 		LogisticsDialog::update();
 
@@ -1390,6 +1559,8 @@ void LogisticsSaveDialog::render()
 	}
 
 	LogisticsScreen::render( static_cast<int>(xOffset), static_cast<int>(yOffset) );
+
+	renderLoadFromFile();
 
     if ((bCampaign || bLoad) && ImGui::GetCurrentContext() && enterAnim.isDone() && !exitAnim.isAnimating()) {
         float x, y, w, h;

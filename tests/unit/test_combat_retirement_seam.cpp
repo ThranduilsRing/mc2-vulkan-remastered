@@ -210,6 +210,30 @@ TEST_CASE("save fixtures: shipped legacy mod saves refuse before teardown") {
     }
 }
 
+// LOAD FROM FILE: the load-by-path entry takes the known-good save and refuses damaged copies before any teardown.
+TEST_CASE("load from file: validateSaveFileForLoad accepts a known-good save, rejects truncated and foreign files") {
+    const char* env = std::getenv("MC2_LOAD_FIXTURE_SAVE");
+    const std::filesystem::path good = env ? env : "G:/mc2-proofs/campaign-playthrough-1/after_mendeza.fit";
+    if (!std::filesystem::is_regular_file(good)) { MESSAGE("fixture save absent, skipped: ", good.string()); return; }
+    const auto dir = std::filesystem::temp_directory_path() / "mc2_load_from_file_test";
+    std::filesystem::create_directories(dir);
+    const auto copy = dir / "good.fit";
+    std::filesystem::copy_file(good, copy, std::filesystem::copy_options::overwrite_existing);
+    CHECK(validateSaveFileForLoad(copy.string()));
+    const auto size = std::filesystem::file_size(copy);
+    for (const auto keep : {size - 8, size / 2, std::uintmax_t{3}}) {
+        const auto cut = dir / "cut.fit";
+        std::filesystem::copy_file(copy, cut, std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::resize_file(cut, keep);
+        CHECK_FALSE(validateSaveFileForLoad(cut.string()));
+    }
+    const auto junk = dir / "junk.fit";
+    { std::ofstream(junk) << "not a save"; }
+    CHECK_FALSE(validateSaveFileForLoad(junk.string()));
+    CHECK_FALSE(validateSaveFileForLoad((dir / "missing.fit").string()));
+    std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("save fixtures: W86 W87 commander and team production value cutover") {
     // These two archived files share the packet positions pinned in manifest.json.
     // Keep the live static registries isolated even when a REQUIRE aborts the case.

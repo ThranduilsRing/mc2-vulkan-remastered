@@ -11,6 +11,8 @@ namespace mc2::campaign_preview { struct Plan; }
 
 // The menu's read-only campaign version preflight, also exercised by legacy fixtures.
 bool isCorrectVersionCampaignSave(std::string_view path);
+// Full pre-teardown check for loading a save by path (header, FITend terminator, parse): false leaves everything untouched.
+bool validateSaveFileForLoad(std::string_view path);
 /*************************************************************************************************\
 LogisticsDialog.h			: Interface for the LogisticsDialog component.
 //---------------------------------------------------------------------------//
@@ -185,6 +187,8 @@ class LogisticsSaveDialog : public LogisticsDialog
 		virtual int			handleMessage( unsigned long, unsigned long );
 
 		const std::string& getFileName( ){ return selectedName; }
+		// Non-empty when the player picked a save with LOAD FROM FILE: load this path in place, not savePath + getFileName().
+		const std::string& getExternalPath() const { return externalPath; }
 
 
 
@@ -205,6 +209,11 @@ class LogisticsSaveDialog : public LogisticsDialog
         bool toggleClickedGroup( long row );   // the row is a group header: toggle it, rebuild, true
 
 		std::string	selectedName;
+		std::string	externalPath;
+		std::string	loadFileError;
+		bool	loadFileButtonRect( float& x, float& y, float& w, float& h );
+		void	updateLoadFromFile();
+		void	renderLoadFromFile();
 
 		void	initDialog(mc2::czstring path, bool bCampaign);
 		void	updateCampaignMissionInfo();
