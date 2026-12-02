@@ -1218,7 +1218,9 @@ TEST_CASE("AuthoredOrderProduction/mission admission resolves recipient and reco
         REQUIRE(owner.onRouteEvent(input));
         CHECK_FALSE(owner.onRouteEvent(input));
         ObjectManager = nullptr; MechWarrior::warriorList[7] = nullptr; Team::teams[0] = nullptr;
+        owner.roster(nullptr); // destroy owns its roster; this fixture's roster is on the stack.
         owner.destroy(false);
+        owner.roster(roster);
         Team::teams[0] = &team;
         ObjectManager = &objects; MechWarrior::warriorList[7] = &pilot; CHECK(owner.authoredExecutions().empty()); CHECK(owner.rejectedRouteSignals.empty());
         CHECK(owner.authoredRoutes.empty()); CHECK_FALSE(owner.orderRecipient(2));

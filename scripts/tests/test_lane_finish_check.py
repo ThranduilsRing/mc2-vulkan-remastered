@@ -22,6 +22,8 @@ def pytest_failure(reason='AssertionError: old', phase='FAILED'):
 
 
 def test_failure_ids_and_fail_closed():
+    assert 'mc2_authored_order_seam' in finish.TARGETS
+    assert finish.command('mc2_authored_order_seam')[-1] == 'mc2_authored_order_seam'
     unit = finish.command('mc2_tests')
     assert 'tools/build_contract_harnesses.py' in unit and '--unit-only' in unit and '--run' not in unit
     assert finish.failures('pytest', 1, 'FAILED scripts/tests/test_a.py::test_x - bad\n') == ['<runner>']
