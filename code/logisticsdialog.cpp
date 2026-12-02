@@ -856,10 +856,9 @@ FilePick g_filePick;
 
 std::filesystem::path lastLoadDirFile()
 {
-	std::array<char, 1024> userDir{};
-	if ( !gos_GetUserDataDirectory( userDir ) )
-		return {};
-	return std::filesystem::path( userDir.data() ) / "load_from_file_dir.txt";
+	// Next to the save folder, in the per-user data dir (not options.cfg).
+	const auto saves = std::filesystem::path( savePath ).lexically_normal();
+	return ( saves.has_filename() ? saves.parent_path() : saves.parent_path().parent_path() ) / "load_from_file_dir.txt";
 }
 
 void SDLCALL onFilePicked( void*, const char* const* list, int )
