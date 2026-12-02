@@ -152,11 +152,13 @@ def discard_dirty(path):
 
 
 def slot_info(path, claimed):
-    # A directory that is not a worktree (an empty remnant of a retired slot) is not a slot.
-    info = {"path": path, "exists": os.path.exists(os.path.join(path, ".git")), "clean": False, "branch": None, "claimed": norm(path) in claimed, "merged": False}
+    info = {"path": path, "exists": os.path.isdir(path), "clean": False, "branch": None, "claimed": norm(path) in claimed, "merged": False}
     if not info["exists"]:
         return info
     rc, status, err = git(path, "status", "--porcelain", "--", ".", f":(exclude){HOOK_SEEDED_FILE}")
+    if rc and not os.path.exists(os.path.join(path, ".git")):
+        info["exists"] = False   # a directory that is not a worktree (an empty remnant of a retired slot) is not a slot
+        return info
     if rc:
         sys.exit("lane_slot: could not inspect slot status: " + err)
     # Only the hook-seeded agent file is ignored. The lane's notes/ count as work: a worktree holding just its state note is
