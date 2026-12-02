@@ -67,9 +67,11 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - PC compile: ONE Windows Ninja compile of the final tip, `py -3 scripts/ninja_build.py` , RelWithDebInfo. Never cut; quote the exit code from its log.
 - Lint once at the final tip, before the first game run and before the PC build: `py -3 tools/cxx17_ratchet/cxx17_ratchet.py --check --worktree`, then `py -3 tools/lane_merge.py --lint HEAD`. Never commit `--regenerate-all` output: the merge regenerates them once.
 - Never cut: production compile, fault-injection tests, CPU-to-shader layout validation, cross-target layout/ODR, executable/tree identity, missing-evidence rejection, deploy isolation, lease-order controls.
-- Merge-window/scheduled only: full check-contracts, full `scripts/tests`, build_all_targets, tier1.
+- **End-of-lane offline check (owner 12-01, REQUIRED for every code/tooling lane before hand-back, supersedes the old "merge-window only" line):** at the final tip, in your warm tree, no game run: build ALL targets incrementally; the full `scripts/tests` pytest in parallel; `bash scripts/check-contracts.sh`.
+- **Never hand-delete part of a build tree**: no deleting a CMakeCache/CMakeFiles while leaving build.ninja.
 - Game-run defaults: about 15 s mission time; worst-view captures 15-20 s; Tracy 15-20 s; `tools/sim_determinism.py check <m>` 20 s; `run_battle_bench.py` 1 x 20 s (`--acceptance` is orchestrator-only).
 - A base break: name it, do not fix it; the orchestrator routes it once.
+- Merges: "is X merged" for an owner-look fix is a CONTENT check , never commit ancestry.
 
 ## 8. Cleanup and crash evidence
 - Codex lanes do not delete anything: list your scratch and extra copies in the report; `lane_slot release` reaps them. Before deleting or releasing any install, copy its `crashes/`, crash catalogs, WER dumps and the matching mc2.pdb to G:/mc2-crashes/<install>-<date>/. Release slots; never delete them. Never ask the owner to clean up.
