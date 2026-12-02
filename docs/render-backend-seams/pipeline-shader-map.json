@@ -7,6 +7,8 @@
     "aa_smaa_blend": {"stages": ["shaders/vulkan/aa_smaa_blend.frag"], "includes": []},
     "aa_smaa_edges": {"stages": ["shaders/vulkan/aa_smaa_edges.frag"], "includes": []},
     "aa_smaa_weights": {"stages": ["shaders/vulkan/aa_smaa_weights.frag"], "includes": []},
+    "atmosphere_luts": {"stages": ["shaders/vulkan/atmosphere_luts.comp"], "includes": []},
+    "atmosphere_composite": {"stages": ["shaders/vulkan/atmosphere_luts.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "cloud_shadow": {"stages": ["shaders/vulkan/cloud_shadow.frag", "shaders/vulkan/fullscreen_tri.vert"], "includes": []},
     "color_prop_cull": {"stages": ["shaders/vulkan/color_prop_cull.comp"], "includes": []},
     "color_prop_tier1": {"stages": ["shaders/vulkan/color_prop_tier1.frag", "shaders/vulkan/color_prop_tier1.vert"], "includes": []},
