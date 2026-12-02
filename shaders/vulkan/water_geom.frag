@@ -328,13 +328,6 @@ vec2 gsObstacleSlope(vec2 delta, vec2 flowDir, float radius, float t) {
                   gsObstacleHeight(d + vec2(0.0, e), t) - gsObstacleHeight(d - vec2(0.0, e), t)) / (2.0 * e);
     return perp * g.x - flowDir * g.y;
 }
-// volumes 09 underwater shimmer: the sun-ray crossing point q on the surface picks the caustic filament.
-float gsCausticFilament(vec2 q, float t) {
-    float wave = sin(7.0 * q.x + 2.0 * sin(4.0 * q.y + t * 0.4)) + cos(6.0 * q.y + 0.6 * t);
-    float secondary = sin(4.9 * q.y - 2.1 * q.x + 0.29 * t) + 0.66 * cos(6.0 * q.x - 0.23 * t);
-    return 0.83 * exp(-17.0 * wave * wave) + 0.31 * exp(-23.0 * secondary * secondary);
-}
-const float kCausticScale = 10.0, kCausticGain = 0.45;
 
 struct ReactiveStamp { vec4 positionRadiusAge; vec4 velocityType; };
 layout(set = 0, binding = 13, std430) readonly buffer WaterReactive {
@@ -929,7 +922,7 @@ void main(void)
             // (The glsl-studies 13 shore-break line is removed: its froth drew fine streaks perpendicular to the shore
             // across the shallow strip, owner 11-29.)
             float foamAll = sw;
-            foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight;
+            foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight * F.foam.x;
             swashFoamCol = mix(vec3(0.69, 0.80, 0.76), vec3(0.98, 0.97, 0.89), 0.33 + 0.6 * gs_terrain(70.0 * p));
             col *= 1.0 - 0.11 * smoothstep(0.13, 0.49, foamAll) * (1.0 - smoothstep(0.56, 0.91, foamAll)) * coastWeight;
         }
@@ -1057,16 +1050,6 @@ void main(void)
         }
     }
 
-    // glsl-studies volumes 09: sun filaments on the shallow bed (surface crossing of the sun ray, flat-water refraction).
-    vec3 causticAdd = vec3(0.0);
-    if (kLowWater == 0 && debugMode != 3 && tintThick > 0.0 && tintThick < 140.0) {
-        vec3 Lc = normalize(vec3(uEnv.sunDirLive.xy, max(uEnv.sunDirLive.z, 0.12)));
-        vec3 sr = refract(-Lc, vec3(0.0, 0.0, 1.0), 0.75), vr = refract(-vdir, vec3(0.0, 0.0, 1.0), 0.75);
-        vec2 bedXY = WorldPos.xy + vr.xy * (tintThick / max(-vr.z, 0.1));
-        vec2 qs = (bedXY + sr.xy * (tintThick / min(sr.z, -0.1))) / kCausticScale;
-        float fade = exp(-tintThick / 30.0) * (1.0 - smoothstep(1.5, 5.0, footprint));
-        causticAdd = vertexLightRGB * vec3(1.0, 0.97, 0.85) * (sunVis * kCausticGain * fade * gsCausticFilament(qs, time));
-    }
 
     // (The local pools cross the shoreline too: they were added after the sky reflection above, so the reflected sky
     // cannot erase lamps, and fog/shore alpha below still attenuate them.)
@@ -1095,7 +1078,7 @@ void main(void)
             float hz = clamp(edgeHazeAmount(WorldPos.xy, F.f8.z) * F.f8.y, 0.0, 1.0);
             premul *= 1.0 - hz; wa *= 1.0 - hz;
         }
-        FragColor = vec4(premul + causticAdd * (1.0 - wa), wa);
+        FragColor = vec4(premul, wa);
         GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875);
         return;
     }
@@ -1125,7 +1108,7 @@ void main(void)
     // water-only target (pipeline blend ONE / ONE_MINUS_SRC_ALPHA). GL then premult-over-
     // composites onto MainColor (GL_ONE / GL_ONE_MINUS_SRC_ALPHA) == GL's native one-stage
     // col*a + bg*(1-a) blend, bit-exact. (Straight-alpha two-stage double-applied alpha.)
-    FragColor = vec4(col * waterA + causticAdd * (1.0 - waterA), waterA);
+    FragColor = vec4(col * waterA, waterA);
     // Water class: still > 0.75 (shadow-handled, terrain-class for screen shadow / shoreline / decals) but distinct,
     // so the motion pass can mark water in the reactive mask. Only A is written (pipeline mask), rgb stays.
     GBuffer1 = vec4(0.5, 0.5, 1.0, 0.875);
