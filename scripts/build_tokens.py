@@ -4,7 +4,7 @@ WHY: five lanes compiling at once stretched a 1023-step build past 1.5 h (2026-1
 under A:/Games/mc2-ops/build_tokens (MC2_BUILD_TOKEN_DIR overrides); the OS drops the lock when the holder dies, so a crashed build
 never leaks a token. The pool size is the host-wide number in A:/Games/mc2-ops/BUILD_POOL (MC2_BUILD_POOL_FILE overrides), else cpu_count - 4.
 A:/Games/mc2-ops/JOBS is the per-agent -j number and never sizes the pool.
-A build joins a FIFO queue and reserves at least three tokens, even for -j1, to cap concurrent builds.
+A build reserves at least three tokens, even for -j1. Owner builds queue ahead of lane builds, with FIFO within each class.
 BUILD_POOL optionally accepts a second number for this floor (default 3). Ninja never exceeds its requested width.
 """
 from __future__ import annotations
@@ -18,6 +18,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 OPS = "A:/Games/mc2-ops"
+OWNER_WORKTREE = Path("A:/Games/mc2-main")  # drive-path: ok canonical PC worktree identity
+OWNER_TOKENS = 6
 
 
 def pool_size(pool_file: str | None = None) -> int:
@@ -143,30 +145,34 @@ def _write_ticket(ticket, record):
     ticket.flush()
 
 
+def _ordered_waiters(live):
+    return sorted(((path, rec) for path, rec in live if rec["state"] == "waiter"),
+                  key=lambda item: (not item[1].get("owner", False), item[0]))
+
+
 def status(directory: str | None = None, total: int | None = None) -> dict:
     directory = directory or token_dir()
     os.makedirs(directory, exist_ok=True)
     now = time.time()
     holders, waiters = [], []
     with _queue_lock(directory):
-        for _, record in _live_tickets(directory):
-            if record["state"] == "holder":
-                holders.append(dict(record, held_s=max(0, now - record["admitted"])))
-            else:
-                waiters.append(dict(record, waiting_s=max(0, now - record["created"])))
+        live = _live_tickets(directory)
+        holders = [dict(rec, held_s=max(0, now - rec["admitted"])) for _, rec in live if rec["state"] == "holder"]
+        waiters = [dict(rec, waiting_s=max(0, now - rec["created"])) for _, rec in _ordered_waiters(live)]
     return {"pool_size": total or pool_size(), "build_floor": build_floor(), "holders": holders, "waiters": waiters}
 
 
 def acquire(want: int, total: int | None = None, directory: str | None = None, poll_s: float = 2.0, timeout_s: float | None = None,
-            on_wait=None, sleep=time.sleep, clock=time.monotonic) -> Tokens:
-    """Only the oldest live waiter may reserve tokens, and only when its build floor is available.
-    A timeout returns an EMPTY set and abandons the ticket; normal builds wait without a timeout to retain FIFO position.
+            on_wait=None, sleep=time.sleep, clock=time.monotonic, *, owner=False, minimum=None) -> Tokens:
+    """Admit the highest-priority live waiter once its floor is available.
+    A timeout returns an empty set and abandons the ticket.
     """
     total = total or pool_size()
     directory = directory or token_dir()
     os.makedirs(directory, exist_ok=True)
-    want = max(1, min(want, total))
-    floor = min(total, build_floor())
+    ceiling = min(total, OWNER_TOKENS) if owner else total
+    want = max(1, min(want, ceiling))
+    floor = min(ceiling, build_floor() if minimum is None else minimum)
     reservation = max(want, floor)
     start, announced = clock(), False
     ticket, held = None, []
@@ -177,12 +183,13 @@ def acquire(want: int, total: int | None = None, directory: str | None = None, p
             path = Path(directory) / f"ticket-{number:020d}.lock"
             ticket = _lock_file(path)
             record = {"pid": os.getpid(), "worktree": str(Path(__file__).resolve().parent.parent), "requested": want,
-                      "created": time.time(), "state": "waiter", "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
+                      "created": time.time(), "state": "waiter", "owner": owner,
+                      "warm": os.environ.get('_MC2_WARM_BUILD') == '1'}
             _write_ticket(ticket, record)
         while True:
             with _queue_lock(directory):
-                waiters = [p for p, rec in _live_tickets(directory) if rec["state"] == "waiter"]
-                if waiters[0] == path:
+                waiters = _ordered_waiters(_live_tickets(directory))
+                if waiters[0][0] == path:
                     for i in range(total):
                         fh = _lock_file(Path(directory) / f"slot{i}.lock")
                         if fh is not None:

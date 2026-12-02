@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run the merge gate for a staged candidate on the farm laptop, pull the evidence and payload back.
 
-PC side (orchestrator):   py -3 tools/laptop_gate.py W [--setup] [-- <extra merge_gate args>]
+PC side (orchestrator):   py -3 tools/laptop_gate.py W [--reseed] [-- <extra merge_gate args>]
+--reseed refreshes a stale PC lean seed from the published install before the normal laptop sync and gate.
 Scheduled: py -3 tools/laptop_gate.py nightly (Sundays weekly), or W -- --nightly.
 Scheduled runs build nifty, publish dated isolated verdicts, and never pack a promotion payload.
   Host: one ssh probe with a 10 s connect timeout; a laptop that does not answer moves the same rows to the PC (pc_nightly).
@@ -65,7 +66,9 @@ REF_EXTRA = ("scifi-kit/mapping/inventory.csv",)   # kit_art row
 MODS_SRC = Path("E:/mc2-ref/campaign-mods")   # merge_gate.CANDIDATE_MODS_SOURCE on the PC (EROOT + /mc2-ref/campaign-mods)
 MODS_DST = G + "/drv/E/mc2-ref/campaign-mods"   # the same path under the laptop's MC2_GATE_EROOT
 MODS_NAMES = ("MechCommanderOmnitech", "mco-compat")   # merge_gate.CANDIDATE_MODS
-E_EXTRA = ("mc2-archive-2026-10/asset-modernize/docs/assets/catalog.json",)   # scifi_kit counts.CATALOG (art suite)
+CATALOG = "docs/assets/catalog.json"
+CATALOG_DST = "drv/E/mc2-archive-2026-10/asset-modernize/" + CATALOG  # scifi_kit counts.CATALOG
+PC_REPO = Path("A:/Games/mc2-main")  # drive-path: ok PC-side fallback for untracked cooked assets
 
 
 def cooked_extra(kind, repo=None):
@@ -692,6 +695,22 @@ def seed_stock():
     print("mirrored", PC_STOCK)
 
 
+def refresh_pc_seed():
+    from seed_parity import refresh_seed
+
+    manifest = ".deployed_manifest.csv"
+    published = manifest_rows(PC_V04 / manifest).get("mc2.exe")
+    if not published or published["sha256"] != sha256(PC_V04 / "mc2.exe"):
+        sys.exit("published install invalid: mc2.exe manifest row missing or sha256 differs from mc2.exe")
+    try:
+        local = manifest_rows(PC_SEED / manifest).get("mc2.exe")
+        if local == published and sha256(PC_SEED / "mc2.exe") == published["sha256"]:
+            return
+    except FileNotFoundError:
+        pass
+    refresh_seed(PC_SEED, PC_V04)
+
+
 def seed_identity():
     """Compare the seed's exe manifest row and actual bytes; a marker alone cannot certify a seed."""
     row = manifest_rows(PC_SEED / ".deployed_manifest.csv").get("mc2.exe")
@@ -711,8 +730,8 @@ def seed_identity():
         theirs = {key: value or "" for key, value in theirs.items()}
     why = ("missing .seeded marker" if not identity.get("seeded") else
            "missing mc2.exe manifest row" if not theirs else
-           "mc2.exe manifest row differs" if theirs != row else
-           "mc2.exe sha256 differs" if got != want else "")
+           "mc2.exe sha256 differs" if got != want else
+           "mc2.exe manifest row differs" if theirs != row else "")
     print(f"laptop-vs-PC seed identity: {'STALE: ' + why if why else 'MATCH'}; "
           f"PC mc2.exe sha256={want}; laptop mc2.exe sha256={got or 'missing'}", flush=True)
     return why
@@ -728,7 +747,8 @@ def seed():
     print("seeding laptop install from", PC_SEED, flush=True)
     t = time.time()
     # A piped ssh stdin on Windows OpenSSH crawls (~0.5 MB/s); one tar file through scp, extracted on the laptop, is ~20x faster.
-    local = Path(os.environ.get("TEMP", ".")) / "mc2gate-seed.tar"
+    PC_TMP.mkdir(parents=True, exist_ok=True)
+    local = PC_TMP / "mc2gate-seed.tar"
     try:
         if subprocess.run(["tar", "-cf", str(local), "-C", str(PC_SEED), "."], **console_child.child_kwargs()).returncode:
             sys.exit("seed tar failed")
@@ -882,20 +902,23 @@ def sync_mods(src=MODS_SRC):
     print(f"sync_mods done in {time.time() - t:.0f}s", flush=True)
 
 
-def provision_files(eroot=Path("E:/")):
-    """(laptop path relative to C:/mc2gate, PC source) for every file the remote half needs before it runs: itself, its HELPERS
-    and the E-rooted seeds the contracts read under MC2_GATE_EROOT (E_EXTRA, e.g. the scifi_kit catalog), plus the generated
-    deploy inputs (tools/cooked_outputs.json, via cooked_extra): the 'published' ones copied from the published install (or the
-    PC worktree when absent there) into the laptop clone; the 'worktree' ones (grass turf normal, tree-upscale sidecars the
-    laptop cannot cook: no texconv, W138h) from
-    the PC worktree; a missing one stops provisioning with a clear error."""
+def cooked_source(repo, rel, kind):
+    roots = (PC_V04, repo, PC_REPO) if kind == "published" else (repo, PC_REPO, PC_V04)
+    return next((root / rel for root in roots if (root / rel).is_file()), roots[0] / rel)
+
+
+def provision_files():
+    """Map laptop paths to PC helpers and generated deploy inputs from current sources."""
     repo = Path(__file__).resolve().parents[1]
     clone = REPO.removeprefix(G + "/")
+
+    def source(rel, *roots):
+        return next((root / rel for root in roots if (root / rel).is_file()), roots[0] / rel)
+
     return ([("bin/laptop_gate.py", Path(__file__).resolve())] + [("bin/" + Path(h).name, repo / h) for h in HELPERS]
-            + [("drv/E/" + rel, Path(eroot, rel)) for rel in E_EXTRA]
-            + [(f"{clone}/{rel}", PC_V04 / rel if (PC_V04 / rel).is_file() else repo / rel)
-               for rel in cooked_extra("published", repo)]
-            + [(f"{clone}/{rel}", repo / rel) for rel in cooked_extra("worktree", repo)])
+            + [(CATALOG_DST, source(CATALOG, repo, PC_REPO, PC_V04))]
+            + [(f"{clone}/{rel}", cooked_source(repo, rel, kind))
+               for kind in ("published", "worktree") for rel in cooked_extra(kind, repo)])
 
 
 def mission_files():
@@ -917,6 +940,10 @@ def provision(bin_only=False):
         if bin_only and not rel.startswith("bin/"):
             continue
         if not src.is_file():
+            if rel == CATALOG_DST:
+                print(f"provision: optional art catalog unavailable in the repositories or published install; skipping {rel}",
+                      flush=True)
+                continue
             sys.exit(f"laptop_gate: provision source missing on the PC: {src}")
         want, dst = sha256(src), f"{G}/{rel}"
         rc, out = ssh(f'certutil -hashfile "{dst}" SHA256', check=False)
@@ -946,7 +973,7 @@ def provision_problems(root=G):
         want, rel = line.split("  ", 1)
         path = Path(root, rel)
         if not path.is_file():
-            bad.append(f"missing provisioned file {path} (helper or E-root seed; laptop_gate.py on the PC uploads it)")
+            bad.append(f"missing provisioned file {path} (laptop_gate.py on the PC uploads it)")
         elif sha256(path) != want:
             bad.append(f"stale provisioned file {path}: sha256 != the PC's {want[:12]}")
     return bad
@@ -957,7 +984,8 @@ def cooked_preflight(repo=None):
     normal and the tree sidecars are sha256-verified): a clear red here, not an unhashed copy that shows as a laptop compare diff."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import cooked_outputs
-    bad = cooked_outputs.problems(str(repo or Path(__file__).resolve().parents[1]))
+    repo = Path(repo) if repo is not None else Path(__file__).resolve().parents[1]
+    bad = cooked_outputs.problems(str(repo), source=lambda rel, kind: cooked_source(repo, rel, kind))
     if bad:
         sys.exit("laptop_gate: PC-cooked outputs missing or stale (tools/cooked_outputs.json):\n  " + "\n  ".join(bad))
 
@@ -969,9 +997,11 @@ def pc_main(args):
         ["git", "rev-parse", branch], text=True).strip()
     t0 = time.time()
     cooked_preflight()
+    if getattr(args, "reseed", False):
+        refresh_pc_seed()
     provision(bin_only=True)   # the remote half itself, so init can run (init clones the repo the layer seeds go into)
     ssh(remote_py("init"), stream=True)
-    provision()   # helpers + E-root and layer seeds, sha-checked; the remote preflight verifies PROVISION.sha256
+    provision()   # the remote preflight verifies PROVISION.sha256
     seed()
     seed_ref()
     sync_mods()
@@ -1333,6 +1363,7 @@ def main():
     ap.add_argument("window", nargs="?")
     ap.add_argument("--remote", help=argparse.SUPPRESS)
     ap.add_argument("--preflight", action="store_true", help="check the laptop's packages, data roots and tools; no build or gate")
+    ap.add_argument("--reseed", action="store_true", help="refresh a stale PC lean seed from published v0.4 before running the stage gate")
     ap.add_argument("--sim", action="store_true", help="run merge_gate's determinism+saveload rows on the gate's deployed candidate (no push/build)")
     ap.add_argument("--sim-rows", help="comma list of sim rows (default: determinism-mc2_01/03/10/24, saveload-mc2_03/10)")
     ap.add_argument("--sim-pair", action="store_true", help="a/b pair for mc2_03 determinism, as on --weekly or a sim-sensitive diff")
@@ -1356,8 +1387,14 @@ def main():
                 "mods-tree": lambda: r_tree((a.gate_args + rest)[0], MODS_DST, "mods.tree.txt"),
                 "mods-apply": lambda: r_apply((a.gate_args + rest)[0], MODS_DST),
                 "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1]), "ref-commit": r_ref_commit}[step]() or 0
+    if a.reseed and (a.preflight or a.sim or not a.window or a.window == "nightly" or scheduled(a.window)
+                     or any(x in a.gate_args + rest for x in ("--nightly", "--weekly"))):
+        ap.error("--reseed requires a staged candidate gate")
     if a.preflight:
         stale = seed_identity()
+        if stale:
+            print(f"Re-seed from {PC_SEED} and run the stage gate with: py -3 tools/laptop_gate.py {a.window or 'W'} --reseed",
+                  flush=True)
         provision()
         rc = ssh(remote_py("preflight", a.window or "-", published_sha()), check=False, stream=True)[0]
         return rc or int(bool(stale))

@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import console_child  # noqa: E402
@@ -176,14 +177,16 @@ class TreeLock:
             self.fh = None
 
 
-def pool_jobs(argv):
+def pool_jobs(argv, owner=False):
     """Take build tokens from the host-wide pool (scripts/build_tokens.py) and rewrite -jN to the width obtained."""
     import build_tokens
     idx = next(i for i, a in enumerate(argv) if a.startswith("-j"))
     want = int(argv[idx][2:] or "2")
     # Keep one ticket for the entire wait; retrying timed-out acquisitions would lose FIFO position.
-    tokens = build_tokens.acquire(want, **({'timeout_s': 0} if os.environ.get('_MC2_WARM_BUILD') == '1' else {}), on_wait=lambda total: print(
-        f"[build-tokens] host pool of {total} jobs is busy; queued FIFO (scripts/build_tokens.py status)", flush=True))
+    tokens = build_tokens.acquire(
+        want, owner=owner, timeout_s=0 if os.environ.get("_MC2_WARM_BUILD") == "1" else None,
+        on_wait=lambda total: print(f"[build-tokens] host pool of {total} jobs is busy; "
+                                    f"queued ({'owner' if owner else 'lane'})", flush=True))
     if not len(tokens):
         sys.exit('warm: skipped because build pool is busy')
     width = max(1, min(want, len(tokens)))  # a small build reserves the floor without adding workers
@@ -272,11 +275,20 @@ def ninja_outputs(root, tree):
 
 
 def main():
+    from build_tokens import OWNER_TOKENS, OWNER_WORKTREE
+
     if "-n" not in sys.argv:
         from provision_deps import provision
         provision()
     root =os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
     argv = sys.argv[1:]
+    owner = Path(root).resolve() == OWNER_WORKTREE.resolve()
+    if "--priority" in argv:
+        index = argv.index("--priority")
+        if argv[index + 1:index + 2] != ["owner"]:
+            sys.exit("usage: ninja_build.py [--priority owner] [ninja arguments]")
+        del argv[index:index + 2]
+        owner = True
     tree = os.environ.get("MC2_NINJA_TREE") or DEFAULT_TREE
     pin_compile_cores(root)   # cl/link children inherit the affinity: a build never steals a game core (A:/Games/mc2-ops/CPU_SPLIT)
     if "--warm" in argv:
@@ -292,17 +304,16 @@ def main():
         started = time.monotonic()
     if not any(not a.startswith("-") for a in argv):
         argv += DEFAULT_TARGETS
-    # The host is shared by several lanes and the owner; an uncapped ninja pegs every core. MC2_BUILD_JOBS (owner default 2,
-    # 2026-10-15) caps a build that names no -j of its own.
+    # MC2_BUILD_JOBS overrides the default width when the caller omits -j.
     if not any(a.startswith("-j") for a in argv):
-        argv.insert(0, "-j" + os.environ.get("MC2_BUILD_JOBS", "2"))
+        argv.insert(0, "-j" + os.environ.get("MC2_BUILD_JOBS", str(OWNER_TOKENS) if owner else "2"))
     # MC2_NINJA_TREE names another tree under the repo root (merge verification deliberately uses build64-ninja/ so deploy reuses the verified
     # build); it is configured on first use.
     dry_run = "-n" in argv
     # Register foreground demand before waiting on a tree held by a warm build.
     tokens = None
     if not dry_run and os.environ.get("MC2_BUILD_TOKENS", "1") != "0":
-        argv, tokens = pool_jobs(argv)
+        argv, tokens = pool_jobs(argv, owner=owner)
     lock = None
     if not dry_run:   # one build per tree: a lane's own build waits for the slot's warm build instead of racing it (sccache / LNK1104)
         lock = TreeLock(root, tree)
