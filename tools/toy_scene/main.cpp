@@ -9,6 +9,7 @@
 #include "mclib/prop_light_contract.h"
 #include "vulkan_context.h"
 #include "engine_present_vk.h"
+#include "tune_mode_state.h"
 #include "vulkan_terrain_island.h"
 #include "vulkan_color_prop_island.h"
 #include "vulkan_mech_island.h"
@@ -263,6 +264,7 @@ int main(int argc, char** argv) {
         rebuild |= ImGui::SliderFloat("AO strength", &params.aoStrength, 0, 1);
         rebuild |= ImGui::SliderFloat2("UV scale", params.uvScale, .1f, 10);
         rebuild |= ImGui::Button("Apply texture set");
+        if (ImGui::Button("Shader tuning")) tune_mode::setActive(!tune_mode::active());
         ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
         ImGui::TextUnformatted(atlas ? "Mech: Atlas walk" : "Mech: unavailable");
         ImGui::TextUnformatted(pine ? "Prop: pine1" : "Prop: unavailable");
