@@ -963,8 +963,11 @@ void main([[vk::location(0)]] float4 Color,
             float distanceToEdge = max((hasField || hasVisual) ? fieldThick : WaterThickness, 0.0) / shoreSlope;
             float phase = 0.84 * time + dot(WorldPos.xy, float2(0.003, 0.002));
             float reach = 6.0 + 2.0 * sin(phase);
-            float lip = 1.0 - smoothstep(0.0, reach + foamAA, distanceToEdge);
-            foamMix = 0.48 * lip * coastWeight;
+            float filteredReach = reach + foamAA;
+            // The smoothstep averages one half across its width. Preserve integrated opacity as that width grows.
+            float foamMean = 0.24 * reach / filteredReach;
+            float lip = 1.0 - smoothstep(0.0, filteredReach, distanceToEdge);
+            foamMix = lerp(0.0, 2.0 * foamMean, lip) * coastWeight;
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
             float cap = u_shoreFoam.SampleGrad(frac(q * 3.1), foamDx * 3.1, foamDy * 3.1).r;
