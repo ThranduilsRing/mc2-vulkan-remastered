@@ -828,7 +828,9 @@ def backfill_pilot_portraits(src_root, target):
     """Mods imported before the portrait manifests existed have pilot profiles but no manifest.<id>.json, so the runtime draws every
     pilot as the default helmet. Write the same manifest + sliced PNGs the importer writes (tools/pilot_portrait_manifest.py), only
     for mods that have none; existing files are never touched. Returns the mod ids written."""
-    sys.path.insert(0, str(Path(src_root) / "tools"))
+    if not (Path(target) / "mods").is_dir():
+        return []
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import pilot_portrait_manifest as ppm
     stock = Path(src_root) / ppm.PILOTS
     done = []
