@@ -2,6 +2,7 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
+#include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
 #include "../editor/document/CommandHistory.h"
@@ -328,9 +329,9 @@ void draw() {
         if (ImGui::IsKeyDown(ImGuiKey_W) || ImGui::IsKeyDown(ImGuiKey_UpArrow)) eye->moveUp(step);
         if (ImGui::IsKeyDown(ImGuiKey_S) || ImGui::IsKeyDown(ImGuiKey_DownArrow)) eye->moveDown(step);
     }
-    if (ui_script::enabled()) {
+    {
         static unsigned frames = 0;
-        if (++frames % 30 == 0) {
+        if (++frames % 30 == 0 && mc2_diag::tagRequested("EDITOR_CAM")) {
             const auto p = eye->getPosition();
             std::fprintf(stderr, "[EDITOR_CAM] pos=%.1f,%.1f,%.1f alt=%.1f pitch=%.1f rot=%.1f scale=%.3f wantMouse=%d scene=%d\n", p.x, p.y, p.z,
                 eye->getCameraAltitude(), eye->getProjectionAngle(), eye->getCameraRotation(), eye->getScaleFactor(), io.WantCaptureMouse, scene);
