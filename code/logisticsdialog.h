@@ -254,8 +254,6 @@ public:
 		virtual int			handleMessage( unsigned long, unsigned long );
 
 		const std::string& getFileName( ){ return selectedName; }
-		// Non-empty when the player picked a save with LOAD FROM FILE: load this path in place, not savePath + getFileName().
-		const std::string& getExternalPath() const { return externalPath; }
 
 
 
