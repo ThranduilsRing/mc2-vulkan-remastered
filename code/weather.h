@@ -13,6 +13,10 @@
 // Include Files
 #ifndef MCLIB_H
 #include"mclib.h"
+#include "../RenderCore/MissionWeather.h"
+#include <optional>
+
+class Camera;
 #endif
 namespace mc2::render_view { struct WeatherDraw; }   // render_view.h pulls the render clock and arena: sim files must not see it through this header
 
@@ -89,6 +93,9 @@ class Weather
 		static constexpr uint32_t kWeatherSeed = 0x57454154u;
 		uint32_t		rngState = kWeatherSeed;	// The weather's own random stream (see randomNumber).
 		uint32_t		rngDraws = 0;
+		std::optional<RenderCore::MissionWeather> authoredWeather;
+		RenderCore::WeatherSample weatherSample;
+		DWORD weatherTick = 0;
 		long			randomNumber (long range);
 		bool			rollDice (long percent);
 		
@@ -96,6 +103,9 @@ class Weather
 	
 		// Draws from the weather stream since this object was made; printed per sim frame by the SIMID digest.
 		uint32_t drawCount (void) const { return rngDraws; }
+		void bindMissionWeather(std::string_view mission, FitIniFile* save = nullptr);
+		void advanceMissionWeather();
+		void queueMissionPrecipitation(Camera& camera) const;
 
 		Weather (void)
 		{

@@ -418,6 +418,9 @@ void main() {
         }
     }
     vec3 dvRgb;
+    rgb *= 1.0 - uEnv.lightingParams.w * (0.10 + 0.12 * max(outputNormalStuff.z, 0.0));
+    rgb = mix(rgb, uEnv.hemiSky.rgb * vec3(0.72, 0.79, 0.88),
+              uEnv.nightState.w * smoothstep(0.5, 0.95, outputNormalStuff.z) * 0.55);
     if (haveAlbedo && dvUnlit(materialAlbedo, mc2ToRender(outputNormalStuff), dvRgb)) rgb = dvRgb;
     oColor = vec4(rgb, cover);
     // location 1: GBuffer1 — bit-adjacent to static_prop.frag:657-661, which selects

@@ -554,6 +554,7 @@ void Mission::loadWeatherCamera(MissionLoadFrame& f) {
 	missionWeather = std::make_unique_for_overwrite<Weather>();
 	weather = missionWeather.get();
 	weather->init(&missionFile);
+	weather->bindMissionWeather(missionFileName, &missionFile);
 	
 	loadProgress = 95.0;
  	//---------------------------------------------------------------
