@@ -162,11 +162,6 @@ void collectStrip(mc2::czstring key, void* data) {
         static_cast<std::set<std::string>*>(data)->insert(path);
 }
 
-    const int rank = LookupModPriority(key.c_str());
-    ranks.emplace(key, rank);
-    return rank;
-}
-
 // Manifests: the stock data/art/pilots/manifest.json, then each mounted mod's manifest.<mod>.json, lowest VFS rank first so the
 // active mod's rows win.
 void collectManifest(mc2::czstring key, void* data) {
@@ -181,7 +176,7 @@ void loadPortraitManifests() {
     found.insert("data/art/pilots/manifest.json");
     std::vector<std::pair<int, std::string>> order;
     for (const auto& path : found) order.emplace_back(path == "data/art/pilots/manifest.json" ? 1 << 20 : LookupModPriority(path.c_str()), path);
-    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return std::get<0>(a) > std::get<0>(b); });
     for (const auto& [rank, path] : order) {
         File file;
         if (!fileExists(path.c_str()) || file.open(path.c_str()) != NO_ERR || file.getLength() <= 0 || file.getLength() > 4 * 1024 * 1024) continue;
@@ -486,6 +481,7 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
 }
 
 namespace {
+bool firstWarning(std::string tag) { const auto [at, fresh] = warned.insert(std::move(tag)); return fresh; }
 std::map<std::string, std::string> pilotKeyByName;   // callsign/name -> profile stem, for a pilot restored from a save (name only)
 }
 
@@ -504,9 +500,9 @@ const Icon* pilotPortrait(std::string_view pilotKey) {
     } else if (const auto file = portraits.find(pilotKey); !file.empty()) {
         const auto key = PortraitManifest::iconKey(file);
         if (const Icon* icon = namedPriority.contains(key) ? registry.find(key) : nullptr) return icon;
-        if (warned.insert("file:" + std::string(pilotKey)).second)
+        if (firstWarning("file:" + std::string(pilotKey)))
             mc2::fmt::print_out("[PILOT_PORTRAIT] pilot '{}' maps to missing file {}; default portrait\n", pilotKey, file);
-    } else if (warned.insert("unmapped:" + std::string(pilotKey)).second) {
+    } else if (firstWarning("unmapped:" + std::string(pilotKey))) {
         mc2::fmt::print_out("[PILOT_PORTRAIT] pilot '{}' has no manifest entry; default portrait\n", pilotKey);
     }
     const auto key = PortraitManifest::iconKey(portraits.defaultFile);
