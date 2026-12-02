@@ -575,7 +575,8 @@ bool gos_GetDisplayModeByIndex(int DisplayIndex, int ModeIndex, int* XRes, int* 
 void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyBuffer");
-    delete buffer;
+    // gos_CreateBuffer was removed with the heap family: no gosBuffer exists to destroy.
+    gosASSERT(!buffer);
 }
 
 
