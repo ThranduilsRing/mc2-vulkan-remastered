@@ -201,8 +201,20 @@ def untriaged_nightly_fail(proofs: str, now: float | None = None, max_age_h: flo
         # A stage filter is the nightly's design, but it is only a nightly if it still ran every stage of ITS tier green.
         why += [f"newest nightly PARTIAL did not run/pass its required stage {n} ({newest.parent})" for n in nightly_unmet(v)]
     elif verdict not in ("PASS", "PARTIAL") or v.get("failed"):
-        if not list(newest.parent.glob("triage*")):
-            why.append(f"newest nightly verdict is {verdict} with failed rows and untriaged ({newest.parent}); add a triage file there")
+        triaged = False
+        for path in newest.parent.glob("triage*"):
+            try:
+                text = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeError):
+                continue
+            cause = re.search(r"^[ \t]*cause:[ \t]*(\S[^\r\n]*)$", text, re.I | re.M)
+            evidence = re.findall(r"^[ \t]*evidence:[ \t]*([^\r\n]+)$", text, re.I | re.M)
+            if cause and any((newest.parent / p.strip().strip('`<>"')).is_file() for p in evidence):
+                triaged = True
+                break
+        if not triaged:
+            why.append(f"newest nightly verdict is {verdict} with failed rows and untriaged ({newest.parent}); "
+                       "triage needs Cause: <cause> and Evidence: <existing file path, absolute or relative to verdict>")
     return why
 
 
