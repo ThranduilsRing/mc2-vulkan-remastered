@@ -28,7 +28,7 @@ def test_foamfirst_absorbs_without_reflection_or_foam():
         assert depth == 0.0 or coverage > 0.0
         previous = coverage
     init = (ROOT / "GameOS/gameos/vulkan_water_island_init.cpp").read_text(encoding="utf-8")
-    absorption = init.split("const int32_t absorption = 1;", 1)[1].split("stages[1].pSpecializationInfo = nullptr;", 1)[0]
+    absorption = init.split("waterSpecData[0] = 1;", 1)[1].split("waterSpecData[0] = 0;", 1)[0]
     assert "ds.depthWriteEnable = VK_FALSE;" in absorption
     assert "srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;" in absorption
     assert "dstColorBlendFactor = VK_BLEND_FACTOR_SRC_COLOR;" in absorption

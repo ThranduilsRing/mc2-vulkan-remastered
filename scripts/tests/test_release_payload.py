@@ -12,7 +12,7 @@ def test_dll_allowlist_rejects_unreviewed_files(tmp_path):
     (tmp_path / 'glew32.dll').touch()
     failures = release.verify_tree(tmp_path)
     assert any('unreviewed DLL: glew32.dll' in f for f in failures)
-    assert any('SDL2.dll' in f for f in failures)
+    assert any('SDL3.dll' in f for f in failures)
 
 
 def test_source_shaders_cannot_replace_baked_spirv(tmp_path):
@@ -76,8 +76,8 @@ def test_release_requires_baked_shaders(tmp_path):
     (tmp_path / "glew32.dll").touch()
     assert release.verify_tree(tmp_path) == ["unreviewed DLL: glew32.dll"]
     (tmp_path / "glew32.dll").unlink()
-    (tmp_path / "SDL2.dll").unlink()
-    assert release.verify_tree(tmp_path) == ["required DLL missing: SDL2.dll"]
-    (tmp_path / "SDL2.dll").touch()
+    (tmp_path / "SDL3.dll").unlink()
+    assert release.verify_tree(tmp_path) == ["required DLL missing: SDL3.dll"]
+    (tmp_path / "SDL3.dll").touch()
     (tmp_path / "prefs.cfg").unlink()
     assert release.verify_tree(tmp_path) == ["required file missing: prefs.cfg"]
