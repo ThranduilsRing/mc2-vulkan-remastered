@@ -222,7 +222,7 @@ int main(int argc, char** argv) {
     toy_scene::OrbitCamera camera;
     camera.target = {{0, 20, 0}};
     if (atlas || pine) camera.distance = 160.f;
-    std::array<float, 3> sun{{-.4f, .8f, -.3f}};
+    std::array<float, 3> sun{{-.4f, .3f, .8f}};
     bool running = true, ok = true;
     while (running) {
         SDL_Event event;
@@ -307,7 +307,7 @@ int main(int argc, char** argv) {
         const auto lightDir = glm::dot(requestedSun, requestedSun) > 0.0001f
             ? glm::normalize(requestedSun) : glm::vec3(0, 0, 1);
         gos_SetWorldToClipGL(glm::transpose(vp));
-        gos_SetTerrainCameraPos(eye.x, eye.y, eye.z);
+        gos_SetTerrainCameraPos(view.eye[0], view.eye[1], view.eye[2]);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
             RenderCore::ViewPacket packet;
             packet.id = RenderCore::kMainSceneViewId;
@@ -353,8 +353,9 @@ int main(int argc, char** argv) {
         terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
         terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
         terrain.lightingEnabled = 1; terrain.ambientFloor = .2f; terrain.ambientDayGate = 1;
+        terrain.shadowsEnabled = 1;
         std::copy_n(&lightDir.x, 3, terrain.terrainLightDir);
-        std::copy_n(&eye.x, 3, terrain.cameraPosMC2);
+        std::copy_n(view.eye.data(), 3, terrain.cameraPosMC2);
         std::fill_n(terrain.missionFlatLight, 3, 1.f);
         std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
