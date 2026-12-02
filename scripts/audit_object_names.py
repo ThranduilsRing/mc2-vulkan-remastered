@@ -127,7 +127,8 @@ def resolves(cat, name_id):
     """(text, undefined?) for a BuildingName value; a missing field defaults to 30163 in the engine."""
     sid = 30163 if name_id is None else (name_id + STRING_BASE if name_id < STRING_BASE else name_id)
     text = cat.lookup(sid)
-    return text, (text is None or is_placeholder(text))
+    # A paragraph in a name slot is another mod's text sharing the id (mc2::names::nameLike: names are <= 60 chars).
+    return text, (text is None or is_placeholder(text) or len(text.strip()) > 60)
 
 
 def audit_mission_set(read, missions, types, before, after):
