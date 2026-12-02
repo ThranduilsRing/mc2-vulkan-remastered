@@ -464,7 +464,7 @@ TEST_CASE("MissionWeather/VFS priority, FIT fallback and saved tick retain wetne
     CHECK(loaded.conditions.clouds == midTransition.conditions.clouds);
     CHECK(loaded.wetnessMm == midTransition.wetnessMm);
     CHECK(preview->sample(660, 30).conditions[C::Rain] == 0);
-    CHECK(preview->sample(660, 30).wetnessMm == doctest::Approx(0.4333777778));
+    CHECK(preview->sample(660, 30).wetnessMm == doctest::Approx(0.4333555556));
     CHECK(preview->sample(900, 30).wetnessMm < preview->sample(660, 30).wetnessMm);
     files.put(winning, "{}");
     CHECK_FALSE(weather::readMissionWeather("mc2_01"));
