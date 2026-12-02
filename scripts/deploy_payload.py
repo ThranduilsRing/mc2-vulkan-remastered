@@ -4491,6 +4491,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         sys.path.insert(0, str(src_root))
         from tools.mc2x_import.manifest import backfill_mc2x_credit
         for mod_id in backfill_mc2x_credit(Path(target) / "mods"):
+            rel = f"mods/{mod_id}/mod.json"
+            if rel in hashes:
+                digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
+                hashes[rel] = (digest, size, None, stamp)
             log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
