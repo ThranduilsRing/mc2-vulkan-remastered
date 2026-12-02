@@ -21,7 +21,6 @@ gosFX::CardCloud__Specification::CardCloud__Specification(
 	Check_Pointer(this);
 	Check_Object(stream);
 	Verify(m_class == CardCloudClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	m_halfHeight.Load(stream, gfx_version);
 	m_aspectRatio.Load(stream, gfx_version);
@@ -79,7 +78,6 @@ gosFX::CardCloud__Specification::CardCloud__Specification():
 	SpinningCloud__Specification(gosFX::CardCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_animated = false;
 	m_width = 1;
 	m_totalParticleSize = gosFX::CardCloud::ParticleSize;
@@ -96,10 +94,8 @@ gosFX::CardCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	CardCloud__Specification *spec =
 		new gosFX::CardCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -233,7 +229,6 @@ void
 
 	SpinningCloud__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_halfHeight = spec->m_halfHeight;
 	m_aspectRatio = spec->m_aspectRatio;
 	m_pIndex = spec->m_pIndex;
@@ -243,7 +238,6 @@ void
 	m_VSize = spec->m_VSize;
 	m_animated = spec->m_animated;
 	m_width = spec->m_width;
-	gos_PopCurrentHeap();
 }
 
 //------------------------------------------------------------------------------
@@ -268,7 +262,6 @@ void
 	gosFX::CardCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			CardCloudClassID,
@@ -299,7 +292,6 @@ gosFX::CardCloud::CardCloud(
 	SpinningCloud(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 
 	unsigned index = spec->m_maxParticleCount*sizeof(Particle);
@@ -327,9 +319,7 @@ gosFX::CardCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	CardCloud *cloud = new gosFX::CardCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

@@ -17,7 +17,6 @@ set(SOURCES ${SOURCES}
     gameos_graphics_draw.cpp
     gameos_graphics_water.cpp
     gameos_graphics_bridge.cpp
-    gameos_graphics_shadow.cpp
     gameos_graphics_tparams.cpp
     gameos_graphics_hud.cpp
     gameos_graphics_capi.cpp

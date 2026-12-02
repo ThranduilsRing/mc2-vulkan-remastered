@@ -17,7 +17,6 @@ void
 	MLRShape::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRShapeClassID,
@@ -47,7 +46,6 @@ MLRShape::MLRShape(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	*stream >> numPrimitives;
 	int i;
@@ -246,7 +244,6 @@ MLRShape::MLRShape(
 MLRShape::MLRShape(int nr):
 	RegisteredClass(DefaultData), allPrimitives(nr ? nr : 4)
 { 
-	Verify(gos_GetCurrentHeap() == Heap);
 	numPrimitives = 0;
 	referenceCount = 1;
 }
@@ -281,9 +278,7 @@ MLRShape*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLRShape *shape = new MLRShape(stream, version);
-	gos_PopCurrentHeap();
 
 	return shape;
 }
@@ -316,9 +311,7 @@ void
 
 	if(numPrimitives >= allPrimitives.size() || allPrimitives.size() == 0)
 	{
-		gos_PushCurrentHeap(Heap);
 		allPrimitives.resize(numPrimitives + 4);
-		gos_PopCurrentHeap();
 	}
 
 	allPrimitives[numPrimitives] = p;
@@ -502,9 +495,7 @@ int
 
 	if(numPrimitives >= allPrimitives.size() || allPrimitives.size() == 0)
 	{
-		gos_PushCurrentHeap(Heap);
 		allPrimitives.resize(numPrimitives + 4);
-		gos_PopCurrentHeap();
 	}
 
 
