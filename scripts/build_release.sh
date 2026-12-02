@@ -34,7 +34,7 @@ if [ "$(uname -s)" = Darwin ]; then
     [ "$(uname -m)" = arm64 ] || { echo "The macOS release requires Apple Silicon"; exit 1; }
     for file in mc2 crashpad_handler; do
         [ -x "$DEPLOY/$file" ] || { echo "Missing executable: $DEPLOY/$file"; exit 1; }
-        lipo -verify_arch arm64 "$DEPLOY/$file"
+        lipo "$DEPLOY/$file" -verify_arch arm64
     done
     [ -d "$DEPLOY/shaders/vulkan" ] || { echo "Missing Vulkan shaders"; exit 1; }
     STAGE=$(mktemp -d)
@@ -43,7 +43,8 @@ if [ "$(uname -s)" = Darwin ]; then
     mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
     cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
     cp "$REPO/RELEASE_README.md" "$STAGE/README.md"
-    cp "$REPO/CREDITS.txt" "$REPO/THIRD_PARTY_NOTICES.txt" "$STAGE/"
+    cp "$REPO/CREDITS.txt" "$REPO/license.txt" "$REPO/EULA.txt" \
+       "$REPO/LICENSES.md" "$REPO/THIRD_PARTY_NOTICES.md" "$STAGE/"
     ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
     exit 0
 fi
