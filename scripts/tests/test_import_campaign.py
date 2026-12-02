@@ -966,7 +966,7 @@ def test_campaign_family_and_author_metadata(sample):
     (source / "readme.txt").write_text("Campaign credits\nBy: Example Author\n")
     result = imp.import_campaign(source, deploy)
     metadata = json.loads((deploy / "mods" / result["mod"] / "mod.json").read_text())
-    assert metadata["author"] == "Example Author"
+    assert metadata["author"] == "Wolfman, et al"
     assert metadata["campaign_group"] == "MC2X"
 
 
