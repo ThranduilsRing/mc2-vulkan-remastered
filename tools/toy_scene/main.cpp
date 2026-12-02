@@ -180,7 +180,22 @@ int main(int argc, char** argv) {
     }
     std::printf("toy_scene mech=%s\n", atlas ? "Atlas walk" : "unavailable");
     auto& batcher = GpuStaticPropBatcher::instance();
-    auto mesh = makeMesh(false);
+    TG_TypeMultiShape pineType;
+    std::unique_ptr<TG_MultiShape> pine;
+    std::vector<DWORD> pineTextures;
+    if (pineType.LoadBinaryCopy("data/tgl/pine1.tgl") == 0) {
+        for (DWORD i = 0; i < pineType.GetNumTextures(); ++i) {
+            char name[256]{};
+            if (pineType.GetTextureName(i, name, sizeof(name)) != 0) continue;
+            const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
+            const auto handle = mc2::textures::load(path.c_str(), gos_Texture_Alpha, gosHint_DontShrink);
+            pineType.SetTextureHandle(i, handle);
+            if (handle != 0xffffffffu) pineTextures.push_back(handle);
+        }
+        pine.reset(pineType.CreateFrom());
+    }
+    std::unique_ptr<TG_TypeMultiShape> mesh;
+    std::vector<GpuStaticPropInstance> casters;
     ModelOverrideRecord material;
     material.overrideClass = "staticprop";
     material.manifestDir = ".";
@@ -204,8 +219,8 @@ int main(int argc, char** argv) {
     }
     std::sort(textures.begin(), textures.end());
     toy_scene::OrbitCamera camera;
-    camera.target = {{atlas ? 16.f : 0.f, 20, 0}};
-    if (atlas) camera.distance = 150.f;
+    camera.target = {{0, 20, 0}};
+    if (atlas || pine) camera.distance = 160.f;
     std::array<float, 3> sun{{-.4f, .8f, -.3f}};
     bool running = true, ok = true;
     while (running) {
@@ -250,6 +265,7 @@ int main(int argc, char** argv) {
         rebuild |= ImGui::Button("Apply texture set");
         ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
         ImGui::TextUnformatted(atlas ? "Mech: Atlas walk" : "Mech: unavailable");
+        ImGui::TextUnformatted(pine ? "Prop: pine1" : "Prop: unavailable");
         ImGui::End();
         if (rebuild) {
             context.waitIdle("toy material update");
@@ -257,7 +273,24 @@ int main(int argc, char** argv) {
             mesh = makeMesh(plane);
             params.albedoPath = albedo; params.normalPath = normal; params.ormPath = orm;
             batcher.registerMultiShape(mesh.get(), true, &material);
+            if (pine) batcher.registerMultiShape(&pineType, false, nullptr, true);
             batcher.finalizeGeometry();
+            casters.assign(1, {});
+            auto& preview = casters.front();
+            for (int i = 0; i < 4; ++i) preview.modelMatrix[i * 5] = 1;
+            preview.actorTint = mc2::prop_light::kNeutral | 0xffffu;
+            if (pine) {
+                glm::vec3 position(46, 0, 0);
+                glm::quat rotation(1, 0, 0, 0);
+                pine->TransformMultiShape_HierarchyOnly(&position, &rotation);
+                for (int i = 0; i < pine->GetNumShapes(); ++i) {
+                    const auto* leaf = pine->GetShapeRec(i);
+                    GpuStaticPropInstance instance{};
+                    if (leaf->node && leaf->node->myType->GetNodeType() == SHAPE_NODE &&
+                        batcher.buildRecipeFromShape(leaf->node.get(), leaf->shapeToWorld, 0, 0, 0, &instance))
+                        casters.push_back(instance);
+                }
+            }
             rebuild = false;
         }
         const auto view = camera.view();
@@ -288,10 +321,7 @@ int main(int argc, char** argv) {
         }
         const float light[3] = {1, .95f, .88f}, ambient[3] = {.18f, .2f, .25f};
         gos_SetPropLightContract(light, ambient, 0, &lightDir.x);
-        GpuStaticPropInstance instance{};
-        for (int i = 0; i < 4; ++i) instance.modelMatrix[i * 5] = 1;
-        instance.actorTint = mc2::prop_light::kNeutral | 0xffffu;
-        batcher.submitCachedInstance(instance);
+        for (const auto& instance : casters) batcher.submitCachedInstance(instance);
         bool mechSubmitted = false;
         if (atlas) {
             const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
@@ -308,7 +338,8 @@ int main(int argc, char** argv) {
         }
         auto* post = getGosPostProcess();
         post->beginScene();
-        mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, &instance, 1);
+        mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data(),
+                                       static_cast<unsigned int>(casters.size()));
         mc2_vk_shadow_island_submit_frame();
         const uint8_t color[4] = {100, 105, 110, 255};
         const Mc2TerrainTier1Patch patch{0, 0, kPatchSide - 1, kPatchSide - 1, 1};
@@ -342,6 +373,8 @@ int main(int argc, char** argv) {
     batcher.onMapUnload();
     mechBatcher.onMapUnload();
     atlas.reset();
+    pine.reset();
+    for (const auto handle : pineTextures) mc2::textures::release(handle);
     if (atlasTexture != 0xffffffffu) mc2::textures::release(atlasTexture);
     mesh.reset();
     GuiRuntime::Shutdown();
