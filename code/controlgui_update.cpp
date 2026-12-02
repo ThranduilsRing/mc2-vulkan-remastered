@@ -566,6 +566,7 @@ void ControlGui::handleClick( int ID )
 
 		if ( ID == VEHICLE_TAB )
 			LogisticsData::instance->rpJustAdded = 0;
+		page2Active = false;   // a stock tab click leaves the extra support page
 		break;
 	case OBJECTIVES_COMMAND:
 		if ( !renderObjectives )

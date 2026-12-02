@@ -502,6 +502,10 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 		}
 		return true;
 	}
+	if (c.line.starts_with("support_page ")) {   // support_page <1|2>: show that page of the support tab (capture fixture)
+		c.result = mc2::gate::get<"MC2_TEST_SPAWN">() && controlGui.showSupportPage(c.line.size() > 13 && c.line[13] == '2' ? 2 : 1) ? "ok" : "blocked";
+		return true;
+	}
 	if (c.line.starts_with("support ")) {
 		int id = 0; float x = 0, y = 0;
 		if (!mc2::gate::get<"MC2_TEST_SPAWN">()) {
