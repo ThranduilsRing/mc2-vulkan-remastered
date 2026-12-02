@@ -174,7 +174,7 @@ struct Query {
     int dataRank = 0, sheetRank = 0;
     std::vector<std::string> hud;  // HUD front art keys for the stem, best first
 };
-struct Pick { const Icon* icon = nullptr; const Icon* hud = nullptr; bool own = false; };
+struct Pick { const Icon* icon = nullptr; const Icon* hud = nullptr; bool own = false; bool named = false; };
 
 // Source keys survive packing. Only this load-time cache owns atlas coordinates.
 class Registry {
@@ -256,7 +256,7 @@ public:
             if (const Icon* icon = find(key)) { pick.hud = icon; bestRank = *r; }
         }
         if (pick.hud) { pick.icon = pick.hud; return pick; }
-        if (individual) { pick.icon = find(named); pick.own = true; }
+        if (individual) { pick.icon = find(named); pick.own = pick.named = true; }
         if (!pick.icon && sheetServes(q.sheetRank, q.dataRank)) pick.icon = find(legacyKey(q.sheet, q.index));
         return pick;
     }
