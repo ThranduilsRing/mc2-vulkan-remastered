@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <initializer_list>
@@ -178,6 +179,7 @@ public:
     std::vector<VkAccelerationStructureInstanceKHR> instStage;
     AccelStructure moverTlas;
     bool moverTlasDirty = true;
+    uint64_t liveHash = 0;           // the live props (type + pose) of the last built movers TLAS: a change rebuilds it
     uint32_t moverLive = 0;          // mover instances in the last built movers TLAS (the sun ray skips mover work at 0)
     ScratchArena moverScratch;
     uint64_t moverBuilds = 0, moverRefits = 0, moverRebuilds = 0, moverRetired = 0, moverLeft = 0, moverDropped = 0, moverFailed = 0;
@@ -1507,15 +1509,16 @@ void invalidateProps() {
     s.matProbed = false;
 }
 
-void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos) {
+void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos, std::span<const LiveProp> props) {
     if (!demanded()) return;
     if ((consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::SunShadows))) == 0) return;
     VulkanContext* ctx = rayContext();
     if (!ctx || cb == nullptr) return;
-    if (geos.empty() && !State::exists()) return;
+    if (geos.empty() && props.empty() && !State::exists()) return;
     State& s = State::instance();
     ZoneScopedN("RT.Scene.RecordMovers");
-    if (geos.empty() && s.movers.empty()) {
+    if (geos.empty() && s.movers.empty() && props.empty()) {
+        s.liveHash = 0;
         if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it may reference movers that left; the static snapshot serves the sun ray alone
         s.moverLive = 0;
         return;
@@ -1631,7 +1634,17 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         jobMover.push_back(&m);
     }
 
-    if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty())) {
+    // Live rigid props: placed against their type's shared BLAS (built from the registry; a type without one casts raster-only this frame).
+    uint64_t liveHash = 1469598103934665603ull;
+    size_t liveCount = 0;
+    for (const LiveProp& p : props) {
+        if ((p.flags & 4u) != 0 || p.typeId >= s.propBlas.size() || !s.propBlas[p.typeId]) continue;   // sway: raster only, like the static sun set
+        ++liveCount;
+        liveHash = (liveHash ^ p.typeId) * 1099511628211ull;
+        liveHash = (liveHash ^ p.flags) * 1099511628211ull;
+        for (float f : p.model) liveHash = (liveHash ^ std::bit_cast<uint32_t>(f)) * 1099511628211ull;
+    }
+    if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
         logMoverLedger(*ctx, s, frame, static_cast<uint32_t>(s.movers.size()));
         return;
     }
@@ -1669,6 +1682,16 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         const std::optional<uint32_t> index = moverCustomIndex(m.slot);
         if (!m.blas || !index) continue;
         s.instStage.push_back(makeInstance(m.blas.address(), xf, *index, kMaskMover));
+    }
+    s.liveHash = liveHash;
+    if (liveCount != 0) {
+        float lx[12];
+        for (const LiveProp& p : props) {
+            if ((p.flags & 4u) != 0 || p.typeId >= s.propBlas.size() || !s.propBlas[p.typeId]) continue;
+            propTransform(p.model, lx);
+            const uint32_t sbt = (p.typeId < s.typeRowBase.size() && s.typeRowBase[p.typeId] != kNoRow) ? kPropRowBase + s.typeRowBase[p.typeId] : kMoverRow;
+            s.instStage.push_back(makeInstance(s.propBlas[p.typeId].address(), lx, kMechIdLast + 1, kMaskMover, sbt));
+        }
     }
     s.moverLive = static_cast<uint32_t>(s.instStage.size());
     const uint32_t count = static_cast<uint32_t>(s.instStage.size());

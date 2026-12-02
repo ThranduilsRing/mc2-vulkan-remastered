@@ -22,7 +22,9 @@
 #include "vulkan_mech_island.h"   // Mc2MechDrawRun
 #include "vulkan_mech_skin.h"
 
+#include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -50,7 +52,8 @@ public:
     void runsOutsideTlas(std::vector<uint8_t>& mask) const;
     // Records this epoch's mover BLASes and the frame TLAS from the pre-skin into `cb` (no render pass open), after recordSkin() and ahead of every
     // receiver of the frame: the first recordMovers() of a frame.
-    void recordMovers(VkCommandBuffer cb);
+    // `liveProps`: this frame's rigid raster casters (turrets, demoted owners), ray traced like the movers.
+    void recordMovers(VkCommandBuffer cb, std::span<const GpuStaticPropInstance> liveProps = {});
 
     bool hasCasters() const { return !runs_.empty() && stagedEpoch_ != kNoEpoch; }
 

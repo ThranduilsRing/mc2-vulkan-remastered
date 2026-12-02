@@ -1216,7 +1216,7 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto& frame=s->mover.frame();
     { ZoneScopedN("DSP.RecordPass"); if (!record_pass(s,s->size,frame.matrix,1.0f,2.0f,frame.flags[0]!=0,propsVisible,mechsVisible)) return; }
     // After the last early return of the frame (a recorded build must reach its submit), ahead of every receiver that traces it.
-    { ZoneScopedN("DSP.MechMovers"); if (mechsVisible) s->mech.recordMovers(s->cbuf[s->parity]); }
+    { ZoneScopedN("DSP.MechMovers"); s->mech.recordMovers(s->cbuf[s->parity], propsVisible ? std::span<const GpuStaticPropInstance>(selected) : std::span<const GpuStaticPropInstance>()); }
     g_dynShadowReadyThisFrame=true;
     static uint64_t frames=0;
     if (++frames%600==1) {

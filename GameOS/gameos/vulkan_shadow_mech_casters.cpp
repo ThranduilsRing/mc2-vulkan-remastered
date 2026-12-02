@@ -297,11 +297,21 @@ void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometr
     }
 }
 
-void ShadowMechCasters::recordMovers(VkCommandBuffer cb) {
-    if (!moversPlanned()) return;
-    std::vector<mc2vk::rt::scene::MoverGeometry> geos;
+void ShadowMechCasters::recordMovers(VkCommandBuffer cb, std::span<const GpuStaticPropInstance> liveProps) {
+    namespace scene = mc2vk::rt::scene;
+    static thread_local std::vector<scene::LiveProp> live;
+    live.clear();
+    if (scene::sunMoversDemanded() && RenderCore::sceneCategoryVisible(RenderCore::kSceneProps))
+        for (const GpuStaticPropInstance& p : liveProps) {
+            scene::LiveProp l;
+            l.typeId = p.typeID; l.flags = p.flags;
+            std::memcpy(l.model, p.modelMatrix, sizeof(l.model));
+            live.push_back(l);
+        }
+    if (!moversPlanned() && live.empty()) return;
+    std::vector<scene::MoverGeometry> geos;
     collectMovers(geos);
-    mc2vk::rt::scene::recordMovers(cb, getOrCreateEngineVulkanContext().frameContext().slot, geos);
+    scene::recordMovers(cb, getOrCreateEngineVulkanContext().frameContext().slot, geos, live);
 }
 
 uint32_t ShadowMechCasters::record(VkCommandBuffer cb, uint32_t parity, uint32_t uboOffset, const uint8_t* runMask, bool localLight, bool* pipelineBound) {
