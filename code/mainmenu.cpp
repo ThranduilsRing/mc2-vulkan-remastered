@@ -662,13 +662,11 @@ void MainMenu::update()
 				( switchModLayers( saveLayers( file ), mechlopedia ), LogisticsData::instance->load( file ) ) )
 			{
 				file.close();
-				mc2::fmt::print_err( "boot-load-save: loaded {}
-", name );
+				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
 				status = RESTART;
 			}
 			else
-				mc2::fmt::print_err( "boot-load-save: FAILED to load {}
-", name );
+				mc2::fmt::print_err( "boot-load-save: FAILED to load {}\n", name );
 			return;
 		}
 	}
