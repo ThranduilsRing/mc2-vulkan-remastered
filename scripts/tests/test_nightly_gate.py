@@ -70,7 +70,8 @@ def test_prepare_resets_staged_inputs_before_building(monkeypatch, tmp_path):
     import subprocess
     def git(*args):
         return subprocess.run(["git", "-C", str(tmp_path), *args], check=True,
-                              capture_output=True, text=True).stdout.strip()
+                              capture_output=True, text=True,
+                              **nightly_gate.console_child.child_kwargs(redirected=True)).stdout.strip()
     git("init")
     git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base")
     dirty = tmp_path / "staged.py"
@@ -82,7 +83,8 @@ def test_prepare_resets_staged_inputs_before_building(monkeypatch, tmp_path):
     def child(cmd, label):
         calls.append(cmd)
         if cmd[0] == "git":
-            return subprocess.run(cmd, cwd=tmp_path, capture_output=True).returncode
+            return subprocess.run(["git", *cmd[1:]], cwd=tmp_path, capture_output=True,
+                                  **nightly_gate.console_child.child_kwargs(redirected=True)).returncode
         assert git("status", "--porcelain") == ""
         return 0
     monkeypatch.setattr(nightly_gate, "run_child", child)
