@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstring>
 #include "call_in_rp.h"
 #include "render_view.h"
 // ControlGui: the vehicle tab: update, render, click handling and the vehicle command state.
@@ -217,7 +218,28 @@ void ControlGui::renderVehicleTab()
 	char originalStr[256];
 
 	cLoadString( IDS_RP, originalStr, 256 );
-	sprintf( buffer, originalStr, static_cast<long>(mc2::render_view::hud().resourcePoints) );
+	const long points = mc2::render_view::hud().resourcePoints;
+	std::snprintf( buffer, sizeof(buffer), originalStr, points );
+	const auto drawRp = [&] {
+		// The tactical map and support tab share the same panel interior.
+		const auto& panel = rectInfos[0].rect;
+		const long right = panel.right - 2;
+		if ( char* value = std::strstr( originalStr, "%ld" ) )
+		{
+			while ( value > originalStr && value[-1] == ' ' &&
+				static_cast<long>(vehicleFont.width( buffer )) > right - left )
+			{
+				std::memmove( value - 1, value, std::strlen( value ) + 1 );
+				--value;
+				std::snprintf( buffer, sizeof(buffer), originalStr, points );
+			}
+		}
+		gos_TextSetAttributes( vehicleFont.getTempHandle(), 0xff5c96c2,
+			vehicleFont.getSize(), false, true, false, false );
+		gos_TextSetPosition( left, top );
+		gos_TextSetRegion( left, top, right, panel.bottom );
+		gos_TextDrawSingleLine( buffer );
+	};
 
 	//We are there.  Start flashing.
 	/// TUTORIAL!!!
@@ -231,12 +253,12 @@ void ControlGui::renderVehicleTab()
 		}
 		else if ( rpFlashTime > .25f )
 		{
-			vehicleFont.render( buffer, left, top, 0, 0, 0xff5c96c2, 0, 0 );
+			drawRp();
 		}
 	}
 	else
 	{
-		vehicleFont.render( buffer, left, top, 0, 0, 0xff5c96c2, 0, 0 );
+		drawRp();
 	}
 
 	// RP <-> C-Bills exchange (MC2X / MCO campaigns only): two small buttons under the RP readout.

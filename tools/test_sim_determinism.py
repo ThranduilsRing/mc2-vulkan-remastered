@@ -19,6 +19,9 @@ import sim_determinism as sd  # noqa: E402
 def _no_owner_root(monkeypatch):
     """These CLI tests stub the runner and use owner-style install paths; the owner-install refusal has its own tests."""
     monkeypatch.setattr(sd, "OWNER_INSTALL_ROOT", "Z:/no-owner-root/")
+    for key in list(os.environ):
+        if key.upper().startswith("MC2_"):
+            monkeypatch.delenv(key)
 
 
 def test_selftest_passes():
@@ -103,7 +106,9 @@ def test_cli_selects_install_for_runner_and_fingerprint(monkeypatch, tmp_path, c
     monkeypatch.setattr(sd, "pairs_until_fail", lambda *args, **kwargs: launched.append(kwargs["install"]) or 0)
     monkeypatch.setattr(sd, "build_and_deploy", lambda path: deployed.append(path))
     monkeypatch.setattr(sd, "load_simid", lambda log: [sd.PREFIX + "1 n=1 graded=a visual=b strict=c nobj=1 objects=d nabl=1 abl=e rng=1/2/3"])
-    monkeypatch.setattr(sd, "baseline_path", lambda mission: __file__)
+    pin = tmp_path / "baseline.json"
+    pin.write_text('{"frames": 1}')
+    monkeypatch.setattr(sd, "baseline_path", lambda mission: str(pin))
     monkeypatch.setattr(sd, "_load_env", lambda path: {})
     monkeypatch.setattr(sd, "_seed", lambda log: "seed")
     monkeypatch.setattr(sd, "data_fingerprint", lambda path: fingerprints.append(path) or {"digest": path})

@@ -31,7 +31,8 @@ CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still 
 
 def child_env():
     """Scheduled tasks do not inherit Git Bash's coreutils PATH."""
-    env = dict(os.environ, TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MC2_")}
+    env.update(TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
     if os.name == "nt":
         usr_bin = os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "Git", "usr", "bin")
         env["PATH"] = usr_bin + os.pathsep + env.get("PATH", "")
@@ -70,11 +71,12 @@ def prepare_worktree():
         if out.returncode:
             return f"git worktree add {ROOT} failed: {out.stderr.strip()}"
     else:
-        why = refusal()
-        if why:
-            return why
-        if run_child(["git", "checkout", "--detach", NIFTY], "git checkout --detach"):
+        if run_child(["git", "reset", "--hard", "HEAD"], "git reset nightly checkout"):
+            return f"git reset failed in {ROOT}"
+        if run_child(["git", "checkout", "--detach", "--force", NIFTY], "git checkout --detach"):
             return f"git checkout --detach {NIFTY} failed in {ROOT}"
+    if git("status", "--porcelain", "--untracked-files=all", cwd=ROOT):
+        return f"{ROOT} is not clean after nightly reset (untracked inputs must be removed by the owner)"
     if run_child(py + ["scripts/provision_deps.py"], "provision_deps"):
         return "provision_deps failed"
     if not os.path.isfile(os.path.join(ROOT, "build64-ninja", "build.ninja")) and run_child(py + ["scripts/configure_ninja.py"], "configure_ninja"):

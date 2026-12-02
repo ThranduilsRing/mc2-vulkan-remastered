@@ -43,7 +43,7 @@ def test_warm_tree_tracks_arguments_and_missing_cache(tmp_path):
     command = ["cmake", "-S", "src", "-B", str(tmp_path)]
     reused, receipt, signature = bch.prepare_unit_tree(tmp_path, command)
     assert not reused
-    (tmp_path / "CMakeCache.txt").write_text("configured")
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_HOME_DIRECTORY:INTERNAL=src\n")
     receipt.write_text(signature)
     stamp = receipt.stat().st_mtime_ns
     assert bch.prepare_unit_tree(tmp_path, command)[0]
@@ -62,9 +62,9 @@ def test_selected_owners_cover_shared_stub_consumers():
 
 
 def test_selection_changes_invalidate_configure_receipt(tmp_path):
-    full = ["cmake", "-DMC2_UNIT_ONLY_SOURCES="]
-    selected = ["cmake", "-DMC2_UNIT_ONLY_SOURCES=test_part_archive.cpp"]
-    (tmp_path / "CMakeCache.txt").write_text("configured")
+    full = ["cmake", "-S", "src", "-DMC2_UNIT_ONLY_SOURCES="]
+    selected = ["cmake", "-S", "src", "-DMC2_UNIT_ONLY_SOURCES=test_part_archive.cpp"]
+    (tmp_path / "CMakeCache.txt").write_text("CMAKE_HOME_DIRECTORY:INTERNAL=src\n")
     _, receipt, signature = bch.prepare_unit_tree(tmp_path, full)
     receipt.write_text(signature)
     assert not bch.prepare_unit_tree(tmp_path, selected)[0]
