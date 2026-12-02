@@ -1,6 +1,8 @@
 // The game owns rendering and input; the portable document owns authored edits.
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
+#include "game_editor_input.h"
+#include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
@@ -31,7 +33,29 @@ Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool reload = false;
+bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
 std::string status;
+
+bool hasEdits() { return history && history->canUndo(); }
+void requestExit() {
+    if (game_editor::exitNeedsConfirm(hasEdits())) confirmExit = true;
+    else leaving = true;
+}
+// Tear the editor mission down and return to where the player came from.
+void leave() {
+    leaving = confirmExit = reload = false;
+    objects.clear(); history.reset(); document.reset();
+    selected = {}; status.clear(); revision = ~std::uint64_t{};
+    GuiRuntime::SetEditorMode(false);
+    mission->editorMode = false;
+    if (!fromMenu) { quitGame = true; return; }
+    mc2::textures::flushSources(false);
+    mc2::VkSceneRenderer::reset();
+    mission->destroy();
+    justStartMission = false;
+    if (defaultedMission) missionName[0] = 0;
+    logistics->start(log_SPLASH);
+}
 
 void select(EntityId id) {
     selected = id;
@@ -135,13 +159,16 @@ void load() {
 }
 }
 
-void enter() {
+void enter(bool menu) {
     GuiRuntime::SetEditorMode(true);
     justStartMission = true;
-    if (!missionName[0]) std::strcpy(missionName, "mc2_01");
+    fromMenu = menu;
+    defaultedMission = !missionName[0];
+    if (defaultedMission) std::strcpy(missionName, "mc2_01");
 }
 void tick() {
     if (!GuiRuntime::IsEditorMode() || !mission || !mission->isActive()) return;
+    if (leaving) { leave(); return; }
     mission->editorMode = true;
     turn = std::max(turn, 2L);
     if (!document && status.empty()) load();
@@ -194,10 +221,19 @@ void draw() {
         ImGui::Checkbox("Passability", &passability);
         ImGui::RadioButton("Move [W]", !rotate); if (ImGui::IsItemClicked()) rotate = false;
         ImGui::RadioButton("Yaw [E]", rotate); if (ImGui::IsItemClicked()) rotate = true;
-        ImGui::TextWrapped("Scene: click to select. WASD: pan. Right drag: orbit. Wheel: zoom.");
+        ImGui::TextWrapped("Scene: click to select. WASD/arrows or middle drag: pan. Right drag: orbit. Wheel: zoom. Esc: exit.");
         ImGui::TextWrapped("%s", status.c_str());
+        if (ImGui::Button("Exit Editor")) requestExit();
     }
     ImGui::End();
+    if (confirmExit) { ImGui::OpenPopup("Exit Editor?"); confirmExit = false; }
+    if (ImGui::BeginPopupModal("Exit Editor?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::TextUnformatted("Unsaved edits will be lost.");
+        if (ImGui::Button("Discard and exit")) { leaving = true; ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) requestExit();
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
     if (ImGui::Begin("Scene Outliner")) {
@@ -277,14 +313,28 @@ void draw() {
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Right)) {
             eye->rotateLeft(-io.MouseDelta.x * .2f); eye->tiltUp(-io.MouseDelta.y * .2f);
         }
-        eye->zoomValue(io.MouseWheel * 20.f);
+        // Same proportional zoom the game uses; scaled by the zoom factor so a notch is a fixed share of the altitude range.
+        if (const int zoom = game_editor::zoomDirection(io.MouseWheel)) {
+            if (zoom > 0) eye->ZoomIn(eye->getScaleFactor()); else eye->ZoomOut(eye->getScaleFactor());
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) {
+            eye->moveLeft(io.MouseDelta.x * 6.f); eye->moveUp(io.MouseDelta.y * 6.f);
+        }
     }
     if (!io.WantTextInput) {
         const float step = frameLength * 600.f;
-        if (ImGui::IsKeyDown(ImGuiKey_A)) eye->moveLeft(step);
-        if (ImGui::IsKeyDown(ImGuiKey_D)) eye->moveRight(step);
-        if (ImGui::IsKeyDown(ImGuiKey_W)) eye->moveUp(step);
-        if (ImGui::IsKeyDown(ImGuiKey_S)) eye->moveDown(step);
+        if (ImGui::IsKeyDown(ImGuiKey_A) || ImGui::IsKeyDown(ImGuiKey_LeftArrow)) eye->moveLeft(step);
+        if (ImGui::IsKeyDown(ImGuiKey_D) || ImGui::IsKeyDown(ImGuiKey_RightArrow)) eye->moveRight(step);
+        if (ImGui::IsKeyDown(ImGuiKey_W) || ImGui::IsKeyDown(ImGuiKey_UpArrow)) eye->moveUp(step);
+        if (ImGui::IsKeyDown(ImGuiKey_S) || ImGui::IsKeyDown(ImGuiKey_DownArrow)) eye->moveDown(step);
+    }
+    if (ui_script::enabled()) {
+        static unsigned frames = 0;
+        if (++frames % 30 == 0) {
+            const auto p = eye->getPosition();
+            std::fprintf(stderr, "[EDITOR_CAM] pos=%.1f,%.1f,%.1f alt=%.1f pitch=%.1f rot=%.1f scale=%.3f wantMouse=%d scene=%d\n", p.x, p.y, p.z,
+                eye->getCameraAltitude(), eye->getProjectionAngle(), eye->getCameraRotation(), eye->getScaleFactor(), io.WantCaptureMouse, scene);
+        }
     }
     ImGuizmo::BeginFrame();
     ImGuizmo::SetRect(static_cast<float>(x),static_cast<float>(y),static_cast<float>(w),static_cast<float>(h));

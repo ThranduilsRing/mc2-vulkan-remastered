@@ -432,7 +432,7 @@ int	MainMenu::handleMessage( unsigned long what, unsigned long who )
 	switch ( who )
 	{
 		case 100:
-            game_editor::enter();
+            game_editor::enter(true);
             return 1;
 		case MM_MSG_NEW_CAMPAIGN:
 			if ( MPlayer )
