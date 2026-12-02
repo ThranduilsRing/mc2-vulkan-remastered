@@ -156,6 +156,8 @@ ISLANDS = {
     "shaders/vulkan/motion_vectors.frag": "Native Vulkan velocity prerequisite; no GL consumer or sibling. Default-path parity is checked by the merge gate day/night captures.",
     "shaders/vulkan/edge_fog.frag": "Native Vulkan fog; the GL twin was retired in s63.",
     "shaders/vulkan/fog_oob.frag": "Native Vulkan fog; the GL twin was retired in s63.",
+    "shaders/vulkan/atmosphere_luts.comp": "Vulkan compute generation of daylight atmosphere LUTs and the cloud layer.",
+    "shaders/vulkan/atmosphere_luts.frag": "Vulkan atmosphere LUT composite over scene color and depth.",
     "shaders/vulkan/valley_fog.frag": "Native Vulkan valley fog banks (ground-fog-4), drawn before edge_fog.frag in the fog pass; no GL twin, GL is being deleted.",
     "shaders/vulkan/volumetric_fog.comp": "Native Vulkan integration of the night fog's extinction into the frustum volume.",
     "shaders/vulkan/volumetric_fog.frag": "Native Vulkan per-pixel lamp in-scatter through the night fog, composited at scene depth.",
