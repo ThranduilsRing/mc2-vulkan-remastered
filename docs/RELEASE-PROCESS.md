@@ -219,6 +219,7 @@ set(VCPKG_CMAKE_CONFIGURE_OPTIONS
 EOF
 cmake -S . -B build-win-beta -G Ninja \
   -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_TRY_COMPILE_CONFIGURATION=RelWithDebInfo \
   -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" \
   -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$cross/WinMsvc.cmake" \
   -DVCPKG_OVERLAY_TRIPLETS="$cross/triplets" -DVCPKG_TARGET_TRIPLET=x64-windows \
