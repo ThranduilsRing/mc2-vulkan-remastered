@@ -880,7 +880,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList)
 
 	for (long i = 0; i < totalComponents; ++i)
 	{
-		const auto& item = MasterComponent::masterList[componentList[i]];
+		auto& item = MasterComponent::masterList[componentList[i]];
 		const auto form = item.getForm();
 		if (form != COMPONENT_FORM_WEAPON && form != COMPONENT_FORM_WEAPON_ENERGY &&
 			form != COMPONENT_FORM_WEAPON_BALLISTIC && form != COMPONENT_FORM_WEAPON_MISSILE &&
