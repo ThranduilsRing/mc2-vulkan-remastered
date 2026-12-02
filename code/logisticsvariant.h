@@ -236,7 +236,7 @@ protected:
 		// grid. Auto-placement that finds the grid full takes a cell in virtual rows BELOW the grid (y >= areaHeight).
 		void setOffGridPlacement( bool on ) { offGridPlacement = on; }
 		bool hasOffGridComponents() const;   // some item lies outside the CLASSIC grid: CLASSIC cannot show this design
-		bool findOffGridCell( int w, int h, long& x, long& y ) const;
+		std::optional<std::pair<long, long>> findOffGridCell( int w, int h ) const;
 
 		const LogisticsChassis* getChassis() const { return chassis; }
 		bool			addComponent( int idFromFitFile, long& x, long& y );
