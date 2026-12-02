@@ -336,7 +336,7 @@ def test_every_module_the_remote_half_imports_is_provisioned():
     """The remote half runs from C:/mc2gate/bin alone (w126: console_child missing -> ModuleNotFoundError on --remote init).
     Every non-stdlib module laptop_gate.py or a helper imports at module level must be a HELPER provision() uploads."""
     shipped = {Path(h).stem: ROOT / h for h in laptop_gate.HELPERS}
-    uploaded = {rel for rel, _src in laptop_gate.provision_files(eroot=ROOT)}
+    uploaded = {rel for rel, _src in laptop_gate.provision_files()}
     todo, seen = [ROOT / "tools" / "laptop_gate.py"], set()
     while todo:
         path = todo.pop()
@@ -352,7 +352,7 @@ def test_every_module_the_remote_half_imports_is_provisioned():
     # the candidate's farm runner never goes live before promote (W130 review P1): nothing is provisioned outside C:/mc2gate
     assert not any(":" in rel or rel.startswith("/") for rel in uploaded)
     assert "bin/laptop_gate.py" in uploaded
-    assert {"drv/E/" + rel for rel in laptop_gate.E_EXTRA} <= uploaded
+    assert laptop_gate.CATALOG_DST in uploaded
     # every generated deploy input the PC cooks from a PC-only source reaches the laptop clone (W129 run 3 pixel red)
     layers = {r for r in deploy_payload.TERRAIN_LAYER_PAYLOAD if "concrete_detail" in r or "cliff_rock" in r}
     assert layers == set(laptop_gate.cooked_extra("published", ROOT))
@@ -384,11 +384,23 @@ def test_provision_uses_worktree_when_published_cook_is_missing(tmp_path, monkey
     worktree = tmp_path / "cook.bin"
     worktree.write_bytes(b"cooked")
     rel = "drv/A/Games/mc2-main/cook.bin"
-    assert dict(laptop_gate.provision_files(eroot=tmp_path))[rel] == worktree
+    assert dict(laptop_gate.provision_files())[rel] == worktree
     published = laptop_gate.PC_V04 / "cook.bin"
     published.parent.mkdir()
     published.write_bytes(b"published")
-    assert dict(laptop_gate.provision_files(eroot=tmp_path))[rel] == published
+    assert dict(laptop_gate.provision_files())[rel] == published
+
+
+def test_missing_optional_catalog_is_logged_and_left_out_of_manifest(tmp_path, monkeypatch, capsys):
+    sums = []
+    monkeypatch.setattr(laptop_gate, "provision_files", lambda: [(laptop_gate.CATALOG_DST, tmp_path / "catalog")])
+    monkeypatch.setattr(laptop_gate, "mission_files", lambda: [])
+    monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path)
+    monkeypatch.setattr(laptop_gate, "ssh", lambda *_: None)
+    monkeypatch.setattr(laptop_gate, "scp", lambda src, _: sums.append(src.read_text().split()))
+    laptop_gate.provision()
+    assert "optional art catalog unavailable" in capsys.readouterr().out
+    assert sums == [[]]
 
 
 def test_provision_problems_names_missing_and_stale_files(tmp_path):
