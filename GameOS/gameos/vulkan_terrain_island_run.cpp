@@ -945,6 +945,9 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
 }
 
 extern "C" int mc2_vk_terrain_island_run(int w, int h) { return run_terrain(w, h); }
+extern "C" int mc2_vk_terrain_island_run_feed(int w, int h, const Mc2TerrainTier1Feed* feed) {
+    return feed ? run_terrain(w, h, nullptr, feed) : 0;
+}
 
 namespace mc2::waterplanar {
 struct PlanarTerrain : TerrainIsland { TerrainView view; };
