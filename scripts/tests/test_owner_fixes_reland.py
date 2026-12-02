@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 
+import pytest
+
 from scripts import console_child
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,3 +136,32 @@ def test_world_marker_scene_depth_and_compass_overlay():
                      draw, re.S)
     assert re.search(r"if \(compass\) \{[^}]*gos_DrawTriangles\(out, 3\);[^}]*\} else \{\s+"
                      r"mc2::renderSubmissions\(\).addVertices\(node, out, flags\);", draw)
+
+
+@pytest.mark.parametrize(("strength", "height", "distance", "gain"), [
+    (0.0, 0.5, 20.0, 0.0),
+    (0.25, 0.5, 20.0, 0.1375),
+    (1.0, 1.0, 20.0, 0.0),
+    (1.0, 1.1, 20.0, 0.0),
+    (1.0, 0.0, 20.0, 0.0),
+    (1.0, 0.5, 60.0, 0.0),
+], ids=["zero-strength", "fractional-strength", "band-edge", "above-band", "waterline", "horizontal-edge"])
+def test_terrain_stranded_froth(strength, height, distance, gain):
+    shader = source("shaders/vulkan/terrain_tier1.frag")
+    block = shader.split("// Stranded froth on the draining film", 1)[1]
+    match = re.search(r"\n\s*if \(([^\n]+)\) \{(.*?)\n                \}", block, re.S)
+    assert match is not None
+    condition, residual = match.groups()
+    assert set(condition.split(" && ")) == {
+        "uT.shorelineFoamStrength > 0.0", "horizDist < 60.0",
+        "aboveWater > 0.0", "aboveWater < 1.0",
+    }
+    final_blend = re.search(
+        r"lit = mix\(lit, vec3\(0.82, 0.84, 0.74\) \* lumR, "
+        r"clamp\(uT.shorelineFoamStrength \* ([\d.]+) \* residual \* above, 0.0, 1.0\)\);",
+        residual,
+    )
+    assert final_blend is not None
+    # Evaluate the pinned branch at unit residual and above-water coverage.
+    actual = strength * float(final_blend[1]) if strength > 0 and 0 < height < 1 and distance < 60 else 0
+    assert actual == pytest.approx(gain)
