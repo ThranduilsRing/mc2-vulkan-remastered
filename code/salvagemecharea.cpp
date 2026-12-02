@@ -21,7 +21,11 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "../resource.h"
 #include"gamesound.h"
 #include"mc2str.h"
-#include<malloc.h>
+#ifdef __APPLE__
+#include <alloca.h>
+#else
+#include <malloc.h>
+#endif
 #include "mc2fmt.h"
 
 // Interactive cheat gates — read once at startup, default OFF

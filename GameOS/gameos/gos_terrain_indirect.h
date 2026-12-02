@@ -149,7 +149,7 @@ int       CostSplit_GetFramesObserved();
 // Separate gate from MC2_TERRAIN_COST_SPLIT (that gate's chrono scopes are
 // observer-effect-dominated and the terrain-CPU campaign is terminal --
 // memory/cost_split_instrumentation_is_observer_effect_dominated.md).
-// These buckets use __rdtsc() and a distinct env var so they can run on a
+// These buckets use mc2ReadCycleCounter() and a distinct env var so they can run on a
 // legacy-object mission without the falsified terrain scopes attached.
 // Three buckets isolate the three addLightDataStructure callsites the Tracy
 // "addLightDataStructure scan" zone conflates:

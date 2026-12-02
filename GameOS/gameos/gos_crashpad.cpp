@@ -44,6 +44,9 @@ std::filesystem::path exe_dir()
 #ifdef _WIN32
     if (!_wpgmptr) return {};
     return std::filesystem::path(_wpgmptr).parent_path();
+#elif defined(__APPLE__)
+    const char* base = SDL_GetBasePath();
+    return base ? std::filesystem::path(base) : std::filesystem::path{};
 #else
     char p[PATH_MAX];
     const ssize_t n = readlink("/proc/self/exe", p, sizeof p - 1);

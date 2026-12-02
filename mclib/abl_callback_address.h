@@ -1,7 +1,10 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
-#ifndef _WIN32
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#elif !defined(_WIN32)
 #include <link.h>
 #endif
 
@@ -13,6 +16,16 @@ inline bool ablCallbackIsBogus(void (*callback)())
     if (!address) return false;
 #ifdef _WIN32
     return address < std::uintptr_t{0x00007F0000000000ULL};
+#elif defined(__APPLE__)
+    mach_vm_address_t start = address;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    const auto status = mach_vm_region(mach_task_self(), &start, &size, VM_REGION_BASIC_INFO_64,
+        reinterpret_cast<vm_region_info_t>(&info), &count, &object);
+    if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
+    return status != KERN_SUCCESS || start > address || address - start >= size || !(info.protection & VM_PROT_EXECUTE);
 #else
     struct Query { std::uintptr_t address; bool executable = false; } query{address};
     dl_iterate_phdr([](dl_phdr_info* image, std::size_t, void* context) {

@@ -64,6 +64,9 @@ extern float scenarioTime;   // mclib/timing.h; CAPTURE-LIVE-CLOCK reads it to t
 #include <vector>
 #include <optional>
 #include <algorithm>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
 
 #include "render_backend_select.h"
 #include "build_identity.h"  // Stable build identity declarations
@@ -243,6 +246,8 @@ void collect_gate_env(std::vector<std::string>& names) {
     // _environ is declared by <stdlib.h>; do not re-declare (a namespace-scoped
     // redeclaration would acquire internal linkage and fail to link on MSVC).
     char** e = _environ;
+#elif defined(__APPLE__)
+    char** e = *_NSGetEnviron();
 #else
     char** e = environ;
 #endif

@@ -45,9 +45,13 @@
 
 static __inline__ unsigned long long rdtsc(void)
 {
+#if defined(__i386__) || defined(__x86_64__)
     unsigned long x;
     __asm__ volatile (".byte 0x0f, 0x31" : "=A" (x));
     return x;
+#else
+    return mc2ReadCycleCounter();
+#endif
 }
 // or just use clock_gettime(CLOCK_MONOTONIC_RAW);
 // or 

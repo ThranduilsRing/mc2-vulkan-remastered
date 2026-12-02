@@ -16,7 +16,11 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "../resource.h"
 #include"mech.h"
 #include "warrior.h"
-#include<malloc.h>
+#ifdef __APPLE__
+#include <alloca.h>
+#else
+#include <malloc.h>
+#endif
 #include"mechicon.h"
 #include"platform_windows.h"
 #include"gamesound.h"

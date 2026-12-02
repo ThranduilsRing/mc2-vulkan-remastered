@@ -1,4 +1,9 @@
-# All projects, including standalone tools/tests, consume the same pinned SDK.
+# macOS uses the Homebrew SDL packages.
+if(CMAKE_HOST_APPLE)
+    return()
+endif()
+
+# Other hosts and their standalone tools/tests consume the same pinned SDK.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../scripts/provision_deps.py"
     RESULT_VARIABLE _mc2_provision_result OUTPUT_VARIABLE _mc2_installed

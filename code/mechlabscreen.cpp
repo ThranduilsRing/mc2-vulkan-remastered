@@ -24,7 +24,11 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 #include "../resource.h"
 #include"logisticsdialog.h"
 #include "logisticserrors.h"
-#include<malloc.h>
+#ifdef __APPLE__
+#include <alloca.h>
+#else
+#include <malloc.h>
+#endif
 #include"gamesound.h"
 #include "../GameOS/gameos/vulkan_legacy_shape_island.h"
 

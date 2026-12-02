@@ -8,6 +8,9 @@
 #include <sys/time.h>
 #include <sys/mman.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <assert.h>
 #include <errno.h>
 #include <dirent.h>
@@ -140,10 +143,15 @@ DWORD GetFullPathNameA(LPCSTR path, DWORD capacity, LPSTR out, LPSTR* filePart)
 DWORD GetModuleFileNameA(HANDLE, LPSTR out, DWORD capacity)
 {
     if (!capacity) return 0;
+#ifdef __APPLE__
+    uint32_t size = capacity;
+    return _NSGetExecutablePath(out, &size) == 0 ? DWORD(std::strlen(out)) : 0;
+#else
     const auto count = readlink("/proc/self/exe", out, capacity - 1);
     if (count < 0) return 0;
     out[count] = 0;
     return DWORD(count);
+#endif
 }
 DWORD GetModuleFileNameW(HANDLE module, LPWSTR out, DWORD capacity)
 {
