@@ -269,35 +269,23 @@ void LogisticsPilotListBox::makeUVs( LogisticsPilot* pPilot, aObject& icon )
 	if ( unit_icons::applyPilot( icon, index ) )
 		return;
 
-	long xIndex = index % 12;
-	long yIndex = index / 12;
-
-	float fX = xIndex;
-	float fY = yIndex;
-
-	float width = icon.width();
-	float height = icon.height();
-
-	float u = (fX * width);
-	float v = (fY * height);
-
-	fX += 1.f;
-	fY += 1.f;
-	
-	float u2 = (fX * width);
-	float v2 = (fY * height);
-
-	// PILOT-ICON-UV: derive the photo-atlas width from the real texture instead of a
-	// hardcoded 256 (a campaign/compat photo atlas may differ); mirrors the mech-icon fix.
+	// Grid fallback (a mod portrait sheet). The photo cell is the sheet's own 20x28, NOT the widget's size: a page whose
+	// slots differ from the authored card scales the widget (scaleCardChild), which skewed every cell lookup. An index the
+	// sheet does not hold draws the stock default portrait, never a neighbouring tile or a blank.
+	constexpr float kPhotoCellW = 20.f, kPhotoCellH = 28.f;
+	constexpr long kStockPortraits = 28;   // data/art/pilots/00..27: the stock sheet holds no more
+	DWORD aw = 0, ah = 0;
+	float u = 0, v = 0, u2 = 0, v2 = 0;
+	const bool known = mc2::textures::ready() && mc2::textures::logicalSize( icon.getTextureHandle(), aw, ah ) && aw > 0;
+	if ( known && unit_icons::pilotGridCell( index, static_cast<float>(aw), static_cast<float>(ah), kPhotoCellW, kPhotoCellH, aw <= 256 ? kStockPortraits : 0, u, v, u2, v2 ) )
 	{
-		DWORD aw = 0, ah = 0;
-		float fw = 256.f;
-		if ( mc2::textures::ready() &&
-		     mc2::textures::logicalSize( icon.getTextureHandle(), aw, ah ) && aw > 0 )
-			fw = static_cast<float>(aw);
-		icon.setFileWidth( fw );
+		icon.setFileWidth( static_cast<float>(aw) );
+		icon.setFileHeight( static_cast<float>(ah) );
+		icon.setUVs( u, v, u2, v2 );
+		return;
 	}
-	icon.setUVs( u, v, u2, v2 );
+	if ( !unit_icons::applyDefaultPilot( icon ) )
+		icon.setUVs( 0, 0, 0, 0 );
 
 }
 
