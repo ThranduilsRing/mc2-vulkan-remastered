@@ -36,6 +36,9 @@ add_subdirectory(../../3rdparty/enet enet EXCLUDE_FROM_ALL)
 
 # Resolve the worktree root (this CMakeLists lives at <root>/tests/unit/).
 get_filename_component(MC2_WORKTREE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+# Shared cache path normalization must not replay another checkout's __FILE__.
+string(SHA256 MC2_UNIT_SOURCE_ID "${MC2_WORKTREE_ROOT}")
+add_compile_definitions(MC2_UNIT_SOURCE_ID="${MC2_UNIT_SOURCE_ID}")
 add_custom_target(mc2_unit_sim_identity
     COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/generated/build_fingerprint.h
         -DSRC_DIR=${MC2_WORKTREE_ROOT} -P ${MC2_WORKTREE_ROOT}/cmake/GenerateBuildFingerprint.cmake
@@ -506,9 +509,9 @@ target_compile_definitions(mc2_tests PRIVATE
 # in the compile-cache key (W114 replayed a deleted worktree's path).
 target_include_directories(mc2_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 if(MSVC)
-    target_compile_options(mc2_tests PRIVATE /FItest_repo_root.h "/pathmap:${MC2_WORKTREE_ROOT}=.")
+    target_compile_options(mc2_tests PRIVATE /FItest_repo_root.h)
 else()
-    target_compile_options(mc2_tests PRIVATE SHELL:-include\ test_repo_root.h "-ffile-prefix-map=${MC2_WORKTREE_ROOT}=.")
+    target_compile_options(mc2_tests PRIVATE SHELL:-include\ test_repo_root.h)
 endif()
 
 if(MSVC)
