@@ -48,13 +48,13 @@ _SEC5 = [("5", p) for p in ("Worktree:", "Install (", "One install per lane", "D
 _SEC6 = [_PC, _AB, _LAPTOP, _STARTUP]
 _REPORT = ("9", "At most 12 summary lines")
 # Detailed procedure stays available through the generated section pointers.
-_DETAILS = [("1", "Briefs quote"), ("2", "Never poll or sleep-loop"), ("4", "Long runs:"), ("8", "Delete only enumerated")]
+_DETAILS = [("1", "Briefs quote"), ("2", "Never poll or sleep-loop"), ("4", "Long runs:")]
 DROP = {
     T: [*_DETAILS, ("1", "**Look lanes"), _PC, _AB, _STARTUP, *_C7, ("7", "PC compile:"), ("7", "Perf briefs"), ("7", "Game-run defaults"), ("7", "Mods:"),
         *_SEC5, ("2", "Do not read whole files"), ("2", "Use the one-verdict"), ("4", "Priority:"), _REPORT],
     E: [*_DETAILS, *_SEC5, *_SEC6, ("2", "A continuation names"), ("2", "Do not read whole files"), ("2", "Use the one-verdict"),
         ("2", "Write scripts with"), ("4", "Priority:"), ("4", "Never `find /`"), ("7", "**Unit tests"), ("7", "| Windows-only"), ("7", "| Shared header"),
-        ("7", "Merge-window/scheduled only"), ("7", "Mods:"), ("7", "Perf briefs"), ("7", "Game-run defaults"), _REPORT],
+        ("7", "Mods:"), ("7", "Perf briefs"), ("7", "Game-run defaults"), _REPORT],
     M: [*_DETAILS, ("1", "**Look lanes"), _PC, _AB, _STARTUP, *_ROWS7, ("7", "**Unit tests"), ("7", "PC compile:"), ("7", "Game-run defaults"),
         *_SEC5, ("2", "Do not read whole files"), ("2", "Use the one-verdict"), ("2", "Write scripts with"), ("4", "Priority:"), _REPORT],
 }
