@@ -830,14 +830,22 @@ def backfill_pilot_portraits(src_root, target):
     for mods that have none; existing files are never touched. Returns the mod ids written."""
     if not (Path(target) / "mods").is_dir():
         return []
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-    import pilot_portrait_manifest as ppm
+    tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
+    sys.path.insert(0, tools_dir)
+    try:
+        import pilot_portrait_manifest as ppm
+    finally:
+        sys.path.remove(tools_dir)
     stock = Path(src_root) / ppm.PILOTS
     done = []
     for mod in sorted((Path(target) / "mods").glob("*/")):
         if not any((mod / "data/missions/warriors").glob("*.fit")) or any((mod / ppm.PILOTS).glob("manifest.*.json")):
             continue
-        ppm.write_mod(mod, stock)
+        try:   # one bad sheet or profile must not abort the whole deploy
+            ppm.write_mod(mod, stock)
+        except Exception as exc:
+            log(f"[DEPLOY] pilot portraits: {mod.name} skipped ({type(exc).__name__}: {exc})")
+            continue
         done.append(mod.name)
     if done:
         log(f"[DEPLOY] pilot portraits: wrote manifests for {len(done)} mod(s) that had none: {', '.join(done)}")

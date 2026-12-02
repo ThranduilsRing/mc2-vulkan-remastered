@@ -42,6 +42,10 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include"gamesound.h"
 #include"UiDefs.h"
 #include "mc2fmt.h"
+#include "file_pick_state.h"
+
+// "Load from file": the native open dialog answers on its own thread; the Load menu arms it on open and disarms it on close.
+static mc2::ui::FilePickState g_filePick;
 
 std::unique_ptr<LogisticsOKDialog> LogisticsOKDialog::s_instance = nullptr;
 std::unique_ptr<LogisticsSaveDialog> LogisticsSaveDialog::s_instance = nullptr;
@@ -492,6 +496,7 @@ int LogisticsSaveDialog::init( FitIniFile& file )
 
 void LogisticsSaveDialog::begin()
 {
+	g_filePick.arm();
 	beginFadeIn( 0 ); // turn off any fades...
 	if ( hasDefsEditBox() )
 		requestDefsEditFocus( kSvEditKey );
@@ -550,6 +555,7 @@ void LogisticsSaveDialog::begin()
 
 void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 {
+	g_filePick.arm();
 	beginFadeIn( 0 );
 	// LOAD mode: the editbox is a read-only display of the selected save (driven
 	// by the list selection). Don't focus it -- an active ImGui InputText keeps
@@ -823,7 +829,8 @@ bool isCorrectVersionCampaignSave(std::string_view path)
 // terminator (a truncated copy has none), and a full parse that still holds the General block.
 bool validateSaveFileForLoad(std::string_view path)
 {
-	if ( !isCorrectVersionCampaignSave( path ) )
+	// The menu's load buffer is 1024 bytes: a longer path would silently fall back to savePath + stem and load another save.
+	if ( path.size() >= 1024 || !isCorrectVersionCampaignSave( path ) )
 		return false;
 	{
 		std::ifstream in( std::string( path ), std::ios::binary );	// path-audit: loose-only
@@ -846,14 +853,6 @@ bool validateSaveFileForLoad(std::string_view path)
 
 namespace {
 // "Load from file": the native open dialog (SDL3, so Linux gets its own) answers on its own thread; update() picks the answer up.
-struct FilePick
-{
-	std::mutex lock;
-	std::string chosen;
-	std::atomic<bool> open{ false };
-};
-FilePick g_filePick;
-
 std::filesystem::path lastLoadDirFile()
 {
 	// Next to the save folder, in the per-user data dir (not options.cfg).
@@ -864,10 +863,7 @@ std::filesystem::path lastLoadDirFile()
 void SDLCALL onFilePicked( void*, const char* const* list, int )
 {
 	if ( list && list[0] )
-	{
-		std::scoped_lock guard( g_filePick.lock );
-		g_filePick.chosen = list[0];
-	}
+		g_filePick.put( list[0] );
 	g_filePick.open = false;
 }
 
@@ -885,59 +881,47 @@ void openFilePicker()
 	SDL_ShowOpenFileDialog( onFilePicked, nullptr, nullptr, filters, 2, startDir.empty() ? nullptr : startDir.c_str(), false );
 }
 
-bool takePickedFile( std::string& out )
-{
-	std::scoped_lock guard( g_filePick.lock );
-	if ( g_filePick.chosen.empty() )
-		return false;
-	out = std::move( g_filePick.chosen );
-	g_filePick.chosen.clear();
-	return true;
-}
-
-void rememberLoadDir( const std::string& chosen )
+void rememberLoadDir( std::string_view chosen )
 {
 	const auto file = lastLoadDirFile();
 	if ( file.empty() )
 		return;
 	std::ofstream out( file, std::ios::trunc );	// path-audit: loose-only
-	out << std::filesystem::path( chosen ).parent_path().string() << '\n';
+	out << std::filesystem::path( std::string( chosen ) ).parent_path().string() << '\n';
 }
 }
 
 // The Load menu's button row has a gap between CANCEL and LOAD: the button sits there, drawn like the other
 // buttons (red text, white on hover) in the page's own scale.
-bool LogisticsSaveDialog::loadFileButtonRect( float& x, float& y, float& w, float& h )
+std::optional<LogisticsSaveDialog::ButtonRect> LogisticsSaveDialog::loadFileButtonRect()
 {
 	float cx, cy, cw, ch, sx, sy, sw, sh;
 	if ( !getDefsElementScreenRect( "game.mcl_sm.button.cancel_button", cx, cy, cw, ch ) ||
 		!getDefsElementScreenRect( "game.mcl_sm.button.save_button_this_should_say_load_for_load_mission_dialog", sx, sy, sw, sh ) )
-		return false;
+		return std::nullopt;
 	const float gap = ch * 0.12f;
-	x = cx + cw + gap;
-	w = sx - gap - x;
-	h = ch * 0.5f;
-	y = cy + ch * 0.1f;
-	return w > 0;
+	const ButtonRect rect{ cx + cw + gap, cy + ch * 0.1f, sx - gap - ( cx + cw + gap ), ch * 0.5f };
+	return rect.w > 0 ? std::optional<ButtonRect>( rect ) : std::nullopt;
 }
 
 void LogisticsSaveDialog::updateLoadFromFile()
 {
 	if ( !bLoad || bCampaign || bPromptOverwrite || bDeletePrompt || !enterAnim.isDone() || exitAnim.isAnimating() )
 		return;
-	float x, y, w, h;
-	if ( ImGui::GetCurrentContext() && ImGui::IsMouseReleased( 0 ) && loadFileButtonRect( x, y, w, h ) )
-	{
-		const ImVec2 mouse = ImGui::GetIO().MousePos;
-		if ( mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h )
+	if ( ImGui::GetCurrentContext() && ImGui::IsMouseReleased( 0 ) )
+		if ( const auto rect = loadFileButtonRect() )
 		{
-			loadFileError.clear();
-			openFilePicker();
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+			if ( mouse.x >= rect->x && mouse.x <= rect->x + rect->w && mouse.y >= rect->y && mouse.y <= rect->y + rect->h )
+			{
+				loadFileError.clear();
+				openFilePicker();
+			}
 		}
-	}
-	std::string chosen;
-	if ( !takePickedFile( chosen ) )
+	const auto picked = g_filePick.take();
+	if ( !picked )
 		return;
+	const std::string& chosen = *picked;
 	rememberLoadDir( chosen );
 	if ( !validateSaveFileForLoad( chosen ) )
 	{
@@ -954,9 +938,12 @@ void LogisticsSaveDialog::updateLoadFromFile()
 
 void LogisticsSaveDialog::renderLoadFromFile()
 {
-	float x, y, w, h;
-	if ( !bLoad || bCampaign || !ImGui::GetCurrentContext() || !enterAnim.isDone() || exitAnim.isAnimating() || !loadFileButtonRect( x, y, w, h ) )
+	if ( !bLoad || bCampaign || !ImGui::GetCurrentContext() || !enterAnim.isDone() || exitAnim.isAnimating() )
 		return;
+	const auto rect = loadFileButtonRect();
+	if ( !rect )
+		return;
+	const auto [x, y, w, h] = *rect;
 	const ImVec2 mouse = ImGui::GetIO().MousePos;
 	const bool hot = mouse.x >= x && mouse.x <= x + w && mouse.y >= y && mouse.y <= y + h;
 	// A window like the author line's: the engine's UI pass submits windows, not the viewport foreground list.
@@ -1023,6 +1010,7 @@ void LogisticsSaveDialog::readCampaignNameFromFile( mc2::czstring fileName, std:
 
 void LogisticsSaveDialog::end()
 {
+	g_filePick.disarm();
 	setDefsElementTextureNode( kSvMapKey, 0 );
 	statics[MAP_STATIC].setTexture( static_cast<unsigned long>(0) );
 	bCampaign = 0;

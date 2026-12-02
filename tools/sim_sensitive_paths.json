@@ -47,6 +47,10 @@
     "code/ablmc2_orders*",
     "code/brain_order_intent.h",
     "code/logisticsdata_save*",
-    "code/logistics_deployment*"
+    "code/logistics_deployment*",
+    "code/mech_loadout.cpp",
+    "code/mech_damage.cpp",
+    "code/mech_location_table.h",
+    "code/mech_weapons.cpp"
   ]
 }

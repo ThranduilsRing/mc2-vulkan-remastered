@@ -211,27 +211,49 @@ TEST_CASE("save fixtures: shipped legacy mod saves refuse before teardown") {
 }
 
 // LOAD FROM FILE: the load-by-path entry takes the known-good save and refuses damaged copies before any teardown.
-TEST_CASE("load from file: validateSaveFileForLoad accepts a known-good save, rejects truncated and foreign files") {
-    const char* env = std::getenv("MC2_LOAD_FIXTURE_SAVE");
-    const std::filesystem::path good = env ? env : "G:/mc2-proofs/campaign-playthrough-1/after_mendeza.fit";
-    if (!std::filesystem::is_regular_file(good)) { MESSAGE("fixture save absent, skipped: ", good.string()); return; }
+TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save, rejects junk, missing, truncated and over-long paths") {
     const auto dir = std::filesystem::temp_directory_path() / "mc2_load_from_file_test";
     std::filesystem::create_directories(dir);
-    const auto copy = dir / "good.fit";
-    std::filesystem::copy_file(good, copy, std::filesystem::copy_options::overwrite_existing);
-    CHECK(validateSaveFileForLoad(copy.string()));
-    const auto size = std::filesystem::file_size(copy);
-    for (const auto keep : {size - 8, size / 2, std::uintmax_t{3}}) {
-        const auto cut = dir / "cut.fit";
-        std::filesystem::copy_file(copy, cut, std::filesystem::copy_options::overwrite_existing);
-        std::filesystem::resize_file(cut, keep);
-        CHECK_FALSE(validateSaveFileForLoad(cut.string()));
-    }
+    // Junk and missing never depend on a fixture save.
     const auto junk = dir / "junk.fit";
     { std::ofstream(junk) << "not a save"; }
     CHECK_FALSE(validateSaveFileForLoad(junk.string()));
     CHECK_FALSE(validateSaveFileForLoad((dir / "missing.fit").string()));
+    // The known-good save is generated here: version stamp, a General block and the FITend terminator.
+    const auto good = dir / "good.fit";
+    { std::ofstream(good) << "FITini\n\n[Version]\nl VersionNumber = 10004\n\n[General]\nst Name = \"fixture\"\nl Funds = 100\n\nFITend\n"; }
+    CHECK(validateSaveFileForLoad(good.string()));
+    const auto size = std::filesystem::file_size(good);
+    for (const auto keep : {size - 8, size / 2, std::uintmax_t{3}}) {
+        const auto cut = dir / "cut.fit";
+        std::filesystem::copy_file(good, cut, std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::resize_file(cut, keep);
+        CHECK_FALSE(validateSaveFileForLoad(cut.string()));
+    }
+    // The menu copies the path into a 1024-byte buffer and otherwise falls back to savePath + stem (another save): refuse early.
+    CHECK_FALSE(validateSaveFileForLoad(std::string(1024, 'a')));
+    CHECK_FALSE(validateSaveFileForLoad(good.string() + std::string(1024, ' ')));
     std::filesystem::remove_all(dir);
+}
+
+#include "file_pick_state.h"
+TEST_CASE("load from file: a pick never survives the menu that asked for it") {
+    mc2::ui::FilePickState pick;
+    pick.put("closed.fit");                       // arrives before any menu opened: ignored
+    pick.arm();
+    CHECK_FALSE(pick.take().has_value());
+    pick.put("a.fit");
+    pick.arm();                                   // menu reopened: the leftover answer is drained
+    CHECK_FALSE(pick.take().has_value());
+    pick.put("b.fit");
+    REQUIRE(pick.take().has_value());
+    CHECK_FALSE(pick.take().has_value());         // consumed once
+    pick.put("c.fit");
+    pick.disarm();                                // menu closed with an answer pending
+    CHECK_FALSE(pick.take().has_value());
+    pick.put("late.fit");                         // dialog answers after close: ignored
+    pick.arm();
+    CHECK_FALSE(pick.take().has_value());
 }
 
 TEST_CASE("save fixtures: W86 W87 commander and team production value cutover") {
