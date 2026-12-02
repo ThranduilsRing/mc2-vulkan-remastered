@@ -37,6 +37,10 @@ static input::MouseInfo g_mouse_info;
 static input::KeyboardInfo g_keyboard_info;
 static input::capture::PointerCapture g_pointer_capture;
 
+// File scope on purpose: a block-scope extern inside the anonymous namespace below names an
+// internal-linkage symbol, which Clang/lld leave undefined (the Linux box link failed on it).
+extern SDL_Window* g_sdl_window;
+
 namespace input {
 
 static bool s_imguiWantsMouse = false;

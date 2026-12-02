@@ -187,6 +187,12 @@ def test_real_git_ancestry_of_fix_commit():
     assert exe_guard.git_is_ancestor(exe_guard.MIN_COMMIT, STALE_SHA) is False
 
 
+def test_seeded_harness_without_git_cannot_say(monkeypatch, tmp_path):
+    # The farm laptop's harness is a file copy with no .git: an unknown answer, never a stale verdict.
+    monkeypatch.setattr(exe_guard, "_REPO_ROOT", tmp_path)
+    assert exe_guard.git_is_ancestor(exe_guard.MIN_COMMIT, STALE_SHA) is None
+
+
 # ------------------------------------------------- run_smoke / capture (no launch)
 
 def _smoke(args, env_extra=None):

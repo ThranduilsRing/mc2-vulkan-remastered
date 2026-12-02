@@ -22,6 +22,8 @@ def pytest_failure(reason='AssertionError: old', phase='FAILED'):
 
 
 def test_failure_ids_and_fail_closed():
+    assert 'mc2_authored_order_seam' in finish.TARGETS
+    assert finish.command('mc2_authored_order_seam')[-1] == 'mc2_authored_order_seam'
     unit = finish.command('mc2_tests')
     assert 'tools/build_contract_harnesses.py' in unit and '--unit-only' in unit and '--run' not in unit
     assert finish.failures('pytest', 1, 'FAILED scripts/tests/test_a.py::test_x - bad\n') == ['<runner>']
@@ -122,7 +124,7 @@ def test_finish_runs_every_target_and_only_new_fails(tmp_path, monkeypatch, new)
                         ([] if new else finish.failures('pytest', 1, pytest_failure()), tmp_path, 'base.json'))
     assert finish.check(tmp_path) == int(new)
     doc = json.loads(finish.receipt_path(sha).read_text())
-    assert len(seen) == 7 and finish.valid_receipt(doc, sha) == (not new)
+    assert len(seen) == 8 and finish.valid_receipt(doc, sha) == (not new)
     assert doc['rows'][-2]['status'] == ('NEW' if new else 'INHERITED')
 
 
