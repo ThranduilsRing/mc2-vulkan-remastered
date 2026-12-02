@@ -16,7 +16,6 @@
 #include <memory>
 #include <string_view>
 
-class Camera;
 #endif
 namespace mc2::render_view { struct WeatherDraw; }   // render_view.h pulls the render clock and arena: sim files must not see it through this header
 
@@ -104,7 +103,7 @@ class Weather
 		uint32_t drawCount (void) const { return rngDraws; }
 		void bindMissionWeather(std::string_view mission, FitIniFile* save = nullptr);
 		void advanceMissionWeather();
-		void queueMissionPrecipitation(Camera& camera) const;
+		void queueMissionPrecipitation() const;
 
 		Weather();
 		
