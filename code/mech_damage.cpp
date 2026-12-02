@@ -193,8 +193,8 @@ void BattleMech::destroyBodyLocation (long bodyLocation) {
 
 	// MECH-LOCATION-MOUNTS-1: a lost location takes every weapon and ammo bin mounted in it, however
 	// tough the component; one critical hit alone would leave a high-health weapon firing from a
-	// missing arm. Uses the normal disable path (HUD, AI and fire control all read `disabled`).
-	for (long curSpace = 0; curSpace < NumLocationCriticalSpaces[bodyLocation]; curSpace++) {
+	// missing arm. Lab-mounted mechs only (stock keeps the legacy per-item hit above). Uses the normal disable path (HUD, AI and fire control all read `disabled`).
+	for (long curSpace = 0; weaponsMountedByLocation && curSpace < NumLocationCriticalSpaces[bodyLocation]; curSpace++) {
 		const long lostItem = body[bodyLocation].criticalSpaces[curSpace].inventoryID;
 		if (lostItem < 0 || lostItem >= (numOther + numWeapons + numAmmos))
 			continue;
