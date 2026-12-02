@@ -10,7 +10,11 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <string_view>
 
 #if !defined(MC2_ASAN) && !defined(__SANITIZE_ADDRESS__)
@@ -29,7 +33,11 @@ inline void* mc2a_malloc(size_t n) { return std::malloc(n); }
 inline void* mc2a_aligned(size_t n, size_t al) { return std::aligned_alloc(al, (n + al - 1) / al * al); }
 inline void  mc2a_free(void* p) { std::free(p); }
 inline void  mc2a_aligned_free(void* p) { std::free(p); }
+#ifdef __APPLE__
+inline size_t mc2a_usable(void* p) { return malloc_size(p); }
+#else
 inline size_t mc2a_usable(void* p) { return malloc_usable_size(p); }
+#endif
 #endif
 inline bool  mc2a_owns(const void*) { return true; } // ASan itself reports a bad free
 #else

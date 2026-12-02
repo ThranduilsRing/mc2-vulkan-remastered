@@ -36,7 +36,11 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include "resource_messages.h"
 #include"aedit.h"
 #include"logisticsdata.h"
-#include<malloc.h>
+#ifdef __APPLE__
+#include <alloca.h>
+#else
+#include <malloc.h>
+#endif
 #include"missionbriefingscreen.h"
 #include"sounds.h"
 #include"gamesound.h"

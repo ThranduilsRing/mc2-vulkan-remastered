@@ -377,6 +377,16 @@ long FitIniFile::readIdULong (std::string_view varName, DWORD &value)
 }
 
 //---------------------------------------------------------------------------
+#ifdef __APPLE__
+long FitIniFile::readIdULong (std::string_view varName, unsigned long &value)
+{
+    uint64_t parsed = 0;
+    const long result = readIdULong(varName, parsed);
+    if (result == NO_ERR) value = parsed;
+    return result;
+}
+#endif
+
 long FitIniFile::readIdULong (std::string_view varName, uint64_t &value)
 {
 	char line[255];

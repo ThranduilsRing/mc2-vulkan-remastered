@@ -319,7 +319,7 @@ bool TreeAppearance::recalcBounds (void)
 		// [TOBJSPLIT v1] ANGULAR bracket: matrix-free sphere angular clip.
 		// Reads cycle counter immediately before/after.
 		{
-		unsigned long long _tsA = s_tobjSplitBdOn ? __rdtsc() : 0ULL;
+		unsigned long long _tsA = s_tobjSplitBdOn ? mc2ReadCycleCounter() : 0ULL;
 		if (eye->usePerspective)
 		{
 			if (mc2::angularSphereOutside(position,
@@ -328,7 +328,7 @@ bool TreeAppearance::recalcBounds (void)
                 eye->verticalSphereClipConstant, eye->horizontalSphereClipConstant))
                 setVisibilityGatesFromLegacy(false);
 		}
-		if (s_tobjSplitBdOn) g_tobjAngularCyc.fetch_add(__rdtsc() - _tsA, std::memory_order_relaxed);
+		if (s_tobjSplitBdOn) g_tobjAngularCyc.fetch_add(mc2ReadCycleCounter() - _tsA, std::memory_order_relaxed);
 		}  // end ANGULAR bracket
 
 		// recalcBounds projection body deleted 2026-05-18 (Task 3, Tree mirror of Task 2):
