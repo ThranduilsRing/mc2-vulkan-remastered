@@ -1644,6 +1644,17 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         liveHash = (liveHash ^ p.flags) * 1099511628211ull;
         for (float f : p.model) liveHash = (liveHash ^ std::bit_cast<uint32_t>(f)) * 1099511628211ull;
     }
+    // Nothing can be instanced (live props whose types have no BLAS, no mover holding one, no job): settle with no TLAS instead of
+    // marking it dirty and failing the same empty build every frame.
+    if (liveCount == 0 && jobs.empty() &&
+        std::none_of(s.movers.begin(), s.movers.end(), [](const Mover& m) { return static_cast<bool>(m.blas); })) {
+        if (s.moverTlas) ctx->retire(std::move(s.moverTlas));
+        s.liveHash = liveHash;
+        s.moverLive = 0;
+        s.moverTlasDirty = false;
+        logMoverLedger(*ctx, s, frame, 0);
+        return;
+    }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
         logMoverLedger(*ctx, s, frame, static_cast<uint32_t>(s.movers.size()));
         return;

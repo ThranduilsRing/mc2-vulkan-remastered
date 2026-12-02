@@ -1,9 +1,9 @@
 """Pilot -> portrait manifests: every pilot resolves to an existing individual image file; no atlas-cell reference survives."""
 import json
+import os
 import sys
 from pathlib import Path
 
-import pytest
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -71,26 +71,41 @@ def test_deploy_backfills_manifests_only_for_mods_without_one(tmp_path):
     assert (target / "mods/demo/data/art/pilots/manifest.demo.json").read_bytes() == before
 
 
-OWNER_MODS = Path("A:/Games/mc2-opengl/mc2-win64-v0.4/mods")
+def make_zero_sheet_mod(mods, name, indexes):
+    """A mod with pilot profiles but no portrait sheet at all (and no layout fit)."""
+    mod = mods / name
+    (mod / "data/missions/warriors").mkdir(parents=True)
+    (mod / "mod.json").write_text(json.dumps({"id": name}))
+    for stem, index in indexes.items():
+        (mod / f"data/missions/warriors/{stem}.fit").write_text(f"FITini\n[General]\nl PictureIndex = {index}\n")
+    return mod
 
 
-@pytest.mark.skipif(not (OWNER_MODS / "mother-s-clan-f4fe2232").is_dir(), reason="needs the installed mods (read-only copy of art subset)")
-def test_installed_mods_without_manifest_get_the_expected_portraits(tmp_path):
-    # Read-only: copies only the layout fits, the sheet and the pilot profiles into a scratch target.
-    import shutil
+def test_zero_sheet_mod_gets_stock_files_for_stock_indexes_and_the_helmet_otherwise(tmp_path):
     sys.path.insert(0, str(ROOT / "scripts"))
     import deploy_payload
-    for name, art in (("mother-s-clan-f4fe2232", ("mc2x_deploymentteams.fit", "mc2x_low2.tga")), ("MC2X-DEE", ("mcl_gn_deploymentteams.fit",))):
-        src, dst = OWNER_MODS / name, tmp_path / "mods" / name
-        (dst / "data/art").mkdir(parents=True)
-        shutil.copy(src / "mod.json", dst / "mod.json")
-        for f in art:
-            shutil.copy(src / "data/art" / f, dst / "data/art" / f)
-        shutil.copytree(src / "data/missions/warriors", dst / "data/missions/warriors", ignore=shutil.ignore_patterns("*.abl", "*.abi", "*.exe"))
+    mods = tmp_path / "mods"
+    make_zero_sheet_mod(mods, "nosheet", {"pmwstock": 2, "pmwhelmet": 26, "pmwpast": 40})
     deploy_payload.backfill_pilot_portraits(ROOT, tmp_path)
-    clan = json.loads(next((tmp_path / "mods/mother-s-clan-f4fe2232/data/art/pilots").glob("manifest.*.json")).read_text())["pilots"]
-    for stem in ("pmwflash", "pmwlongshot", "pmwtwitch", "pmwmarceror"):
-        assert clan[stem] != ppm.DEFAULT_FILE and "/" in clan[stem][len(ppm.PILOTS) + 1:], (stem, clan[stem])   # own sliced art, not the helmet
-        assert (tmp_path / "mods/mother-s-clan-f4fe2232" / clan[stem]).is_file()
-    dee = json.loads(next((tmp_path / "mods/MC2X-DEE/data/art/pilots").glob("manifest.*.json")).read_text())["pilots"]
-    assert dee["pmp_claymore"] == "data/art/pilots/02.png" and dee["pmp_bubba"] == ppm.DEFAULT_FILE   # stock index -> stock file; 26 is the helmet/no art
+    pilots = json.loads((mods / "nosheet/data/art/pilots/manifest.nosheet.json").read_text())["pilots"]
+    assert pilots == {"pmwstock": "data/art/pilots/02.png", "pmwhelmet": ppm.DEFAULT_FILE, "pmwpast": ppm.DEFAULT_FILE}
+
+
+def test_one_bad_mod_does_not_abort_the_backfill_and_files_are_not_written_through_hardlinks(tmp_path, monkeypatch):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import deploy_payload
+    mods = tmp_path / "mods"
+    make_zero_sheet_mod(mods, "bad", {"pmwa": 2})
+    make_zero_sheet_mod(mods, "good", {"pmwa": 2})
+    real = ppm.write_mod
+    monkeypatch.setattr(ppm, "write_mod", lambda mod, stock, *a: (_ for _ in ()).throw(ValueError("bad sheet")) if mod.name == "bad" else real(mod, stock, *a))
+    assert deploy_payload.backfill_pilot_portraits(ROOT, tmp_path) == ["good"]
+    assert not list((mods / "bad/data/art/pilots").glob("manifest.*.json")) if (mods / "bad/data/art/pilots").exists() else True
+    # A manifest that exists as a hardlink of a shared file keeps its other name untouched: the write replaces, never rewrites in place.
+    shared = tmp_path / "shared.json"
+    shared.write_text("seed")
+    out = mods / "good/data/art/pilots"
+    (out / "manifest.good.json").unlink()
+    os.link(shared, out / "manifest.good.json")
+    ppm.write_mod(mods / "good", ROOT / ppm.PILOTS)
+    assert shared.read_text() == "seed" and (out / "manifest.good.json").read_text() != "seed"

@@ -2,6 +2,7 @@
 #define LOGISTICSDIALOG_H
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <memory>
+#include <optional>
 #include "mc2_czstring.h"
 #include <span>
 #include <string_view>
@@ -211,7 +212,8 @@ class LogisticsSaveDialog : public LogisticsDialog
 		std::string	selectedName;
 		std::string	externalPath;
 		std::string	loadFileError;
-		bool	loadFileButtonRect( float& x, float& y, float& w, float& h );
+		struct ButtonRect { float x, y, w, h; };
+		std::optional<ButtonRect>	loadFileButtonRect();
 		void	updateLoadFromFile();
 		void	renderLoadFromFile();
 
