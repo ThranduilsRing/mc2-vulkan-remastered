@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include "logisticserrors.h"
 
@@ -182,5 +183,14 @@ inline bool defensive(float damage, unsigned char range) {
 
 inline bool canIntercept(bool disabled, float ready, float now, long ammo) {
     return !disabled && ready <= now && ammo > 0;
+}
+}
+
+namespace mc2::components {
+// MECH-LOCATION-STOCK-SAFE-1: a loadout is mounted by body location only when the mech lab authored a
+// location for at least one item (-1 everywhere = a stock design: legacy sequential mount and damage).
+inline bool mountedByLocation(std::span<const int> locations) {
+    for (const int location : locations) if (location >= 0) return true;
+    return false;
 }
 }

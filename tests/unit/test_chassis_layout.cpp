@@ -516,6 +516,21 @@ TEST_CASE("chassis_layout: optional explicit armor FIT roundtrip and legacy abse
     CHECK(variant.layoutState.armor == record.armor); // absent key never normalises legacy records
     LogisticsData::instance = nullptr;
 }
+TEST_CASE("chassis_layout: a lab-edited stock variant (LayoutEdited=1) saves and loads with the same mounts") {
+    LocationVariant record; record.version = 2; record.edited = true;
+    record.items = {{11, 0, 0, 1, 4, 2, 0}, {12, 1, 0, 2, 3, 0, 0}, {13, 2, 0, 1, 5, 1, 0}};
+    const auto path = std::filesystem::temp_directory_path()/"mc2_edited_roundtrip.fit";
+    { FitIniFile out; REQUIRE(out.create(path.string().c_str()) == NO_ERR);
+      out.writeBlock("Variant0"); REQUIRE(writeLocationVariant(out, record)); out.close(); }
+    FitIniFile in; REQUIRE(in.open(path.string().c_str()) == NO_ERR); REQUIRE(in.seekBlock("Variant0") == NO_ERR);
+    auto read = readLocationVariant(in); REQUIRE(read);
+    CHECK(read->edited); CHECK_FALSE(read->grandfathered); REQUIRE(read->items.size() == record.items.size());
+    for (std::size_t i = 0; i < record.items.size(); ++i) {
+        CHECK(read->items[i].id == record.items[i].id); CHECK(read->items[i].location == record.items[i].location);
+        CHECK(read->items[i].slot == record.items[i].slot);
+    }
+    in.close(); std::filesystem::remove(path);
+}
 TEST_CASE("chassis_layout: production armor edits preserve cost tonnage and plating pool") {
     using namespace deployment_seam;
     Chassis chassis;

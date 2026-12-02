@@ -6,6 +6,7 @@
 #include "mc2fmt.h"
 #include "package_chassis.h"
 #include "component_rules.h"
+#include "mech_location_table.h"
 #include "unit_display_name.h"
 #include "unit_name_slot.h"
 #include <optional>
@@ -761,88 +762,13 @@ long BattleMech::init (DWORD variantNum)
 	return(NO_ERR);
 }
 
-struct _LogisticsMasterLocationTableEntry
-{
-	bool		clearOut;
-	long		bodyLocation;
-	long		slotNumber;			//Starting at zero!
-}; using LogisticsMasterLocationTableEntry = _LogisticsMasterLocationTableEntry;
-
-LogisticsMasterLocationTableEntry logisticsTable[MAX_MOVER_INVENTORY_ITEMS] = 
-{
-	false,MECH_BODY_LOCATION_CTORSO,	0,		// 0-Always Fusion Engine
-	false,MECH_BODY_LOCATION_CTORSO,	1, 		// 1-Always Gyroscope
-	false,MECH_BODY_LOCATION_LARM,		1,		// 2-Always Arm Actuator
-	false,MECH_BODY_LOCATION_RARM,		1,		// 3-Always Arm Actuator
-	false,MECH_BODY_LOCATION_LLEG,		1,		// 4-Always Leg Actuator
-	false,MECH_BODY_LOCATION_RLEG,		1,		// 5-Always Leg Actuator 
-	false,MECH_BODY_LOCATION_HEAD,		0,		// 6-Always COckpit
-	false,MECH_BODY_LOCATION_HEAD,		1,		// 7-Always Life Support
-	false,MECH_BODY_LOCATION_LARM,  	0,		// 8-Always Shoulder
-	false,MECH_BODY_LOCATION_RARM,  	0,		// 9-Always Shoulder
-	false,MECH_BODY_LOCATION_LLEG,  	0,      //10-Always Hip
-	false,MECH_BODY_LOCATION_RLEG,  	0,      //11-Always Hip
-	false,MECH_BODY_LOCATION_HEAD,  	2,      //12-Sensor									-Change back to true to be able to replace these.
-	false,MECH_BODY_LOCATION_HEAD,  	3,      //13-Other Electronic Warfare Component
-	false,MECH_BODY_LOCATION_HEAD,  	4,      //14-Other Electronic Warfare Component 
-	false,MECH_BODY_LOCATION_HEAD,  	5,      //15-Other Electronic Warfare Component 
-	true ,MECH_BODY_LOCATION_LLEG,		3,		//16-JumpJet
-	false,MECH_BODY_LOCATION_LLEG,  	4,		//17-Always NOTHING
-	false,MECH_BODY_LOCATION_LLEG,  	5,		//18-Always NOTHING 
-	false,MECH_BODY_LOCATION_RLEG,  	3,      //19-Always NOTHING
-	false,MECH_BODY_LOCATION_RLEG,  	4,      //20-Always NOTHING  
-	false,MECH_BODY_LOCATION_RLEG,  	5,      //21-Always NOTHING  
-	true ,MECH_BODY_LOCATION_LARM,		4,		//22-Weapon or Ammo	- 22
-	true ,MECH_BODY_LOCATION_LTORSO,	0,		//38-Weapon or Ammo - 23
-	true ,MECH_BODY_LOCATION_CTORSO,	2,      //62-Weapon or Ammo - 24
-	true ,MECH_BODY_LOCATION_RTORSO,	0,		//50-Weapon or Ammo - 25
-	true ,MECH_BODY_LOCATION_RARM,		4,		//30-Weapon or Ammo - 26
-	true ,MECH_BODY_LOCATION_LARM,  	5,      //23-Weapon or Ammo - 27
-	true ,MECH_BODY_LOCATION_LTORSO,	1,		//39-Weapon or Ammo - 28 
-	true ,MECH_BODY_LOCATION_CTORSO,	3,      //63-Weapon or Ammo - 29 
-	true ,MECH_BODY_LOCATION_RTORSO,	1,		//51-Weapon or Ammo - 30 
-	true ,MECH_BODY_LOCATION_RARM,  	5,      //31-Weapon or Ammo - 31
-	true ,MECH_BODY_LOCATION_LARM,  	6,      //24-Weapon or Ammo - 32
-	true ,MECH_BODY_LOCATION_LTORSO,	2,      //40-Weapon or Ammo - 33 
-	true ,MECH_BODY_LOCATION_CTORSO,	4,      //64-Weapon or Ammo - 34 
-	true ,MECH_BODY_LOCATION_RTORSO,	2,      //52-Weapon or Ammo - 35 
-	true ,MECH_BODY_LOCATION_RARM,  	6,      //32-Weapon or Ammo - 36
-	true ,MECH_BODY_LOCATION_LARM,  	7,      //25-Weapon or Ammo - 37
-	true ,MECH_BODY_LOCATION_LTORSO,	3,      //41-Weapon or Ammo - 38 
-	true ,MECH_BODY_LOCATION_CTORSO,	5,      //65-Weapon or Ammo - 39
-	true ,MECH_BODY_LOCATION_RTORSO,	3,      //53-Weapon or Ammo - 40 
-	true ,MECH_BODY_LOCATION_RARM,  	7,      //33-Weapon or Ammo - 41
-	true ,MECH_BODY_LOCATION_LARM,  	8,      //26-Weapon or Ammo - 42
-	true ,MECH_BODY_LOCATION_LTORSO,	4,      //42-Weapon or Ammo - 43 
-	true ,MECH_BODY_LOCATION_CTORSO,	6,      //66-Weapon or Ammo - 44 
-	true ,MECH_BODY_LOCATION_RTORSO,	4,      //54-Weapon or Ammo - 45 
-	true ,MECH_BODY_LOCATION_RARM,  	8,      //34-Weapon or Ammo - 46
-	true ,MECH_BODY_LOCATION_LARM,  	9,      //27-Weapon or Ammo - 47
-	true ,MECH_BODY_LOCATION_LTORSO,	5,      //43-Weapon or Ammo - 48 
-	true ,MECH_BODY_LOCATION_CTORSO,	7,      //67-Weapon or Ammo - 49 
-	true ,MECH_BODY_LOCATION_RTORSO,	5,      //55-Weapon or Ammo - 50 
-	true ,MECH_BODY_LOCATION_RARM,  	9,      //35-Weapon or Ammo - 51
-	true ,MECH_BODY_LOCATION_LARM, 		10,      //28-Weapon or Ammo- 52 
-	true ,MECH_BODY_LOCATION_LTORSO,	6,      //44-Weapon or Ammo - 53 
-	true ,MECH_BODY_LOCATION_CTORSO,	8,      //68-Weapon or Ammo - 54 
-	true ,MECH_BODY_LOCATION_RTORSO,	6,      //56-Weapon or Ammo - 55 
-	true ,MECH_BODY_LOCATION_RARM, 		10,      //36-Weapon or Ammo- 56 
-	true ,MECH_BODY_LOCATION_LARM, 		11,      //29-Weapon or Ammo- 57 
-	true ,MECH_BODY_LOCATION_LTORSO,	7,      //45-Weapon or Ammo - 58 
-	true ,MECH_BODY_LOCATION_CTORSO,	9,      //69-Weapon or Ammo - 59 
-	true ,MECH_BODY_LOCATION_RTORSO,	7,      //57-Weapon or Ammo - 60 
-	true ,MECH_BODY_LOCATION_RARM, 		11,      //37-Weapon or Ammo- 61
-	true ,MECH_BODY_LOCATION_LTORSO,	8,      //46-Weapon or Ammo - 62 
-	true ,MECH_BODY_LOCATION_CTORSO,	10,     //70-Weapon or Ammo - 63 
-	true ,MECH_BODY_LOCATION_RTORSO,	8,      //58-Weapon or Ammo - 64 
-	true ,MECH_BODY_LOCATION_LTORSO,	9,      //47-Weapon or Ammo - 65 
-	true ,MECH_BODY_LOCATION_CTORSO,	11,     //71-Weapon or Ammo  - 66
-	true ,MECH_BODY_LOCATION_RTORSO,	9,      //59-Weapon or Ammo - 67 
-	true ,MECH_BODY_LOCATION_LTORSO,	10,     //48-Weapon or Ammo - 68 
-	true ,MECH_BODY_LOCATION_RTORSO,	10,     //60-Weapon or Ammo - 69 
-	true ,MECH_BODY_LOCATION_LTORSO,	11,     //49-Weapon or Ammo - 70
-	true ,MECH_BODY_LOCATION_RTORSO,	11     //61-Weapon or Ammo - 71
-};
+// Stock critical-space table (mech_location_table.h); ids must match the engine enum.
+static_assert(mc2::loadout::kTableSize == MAX_MOVER_INVENTORY_ITEMS);
+static_assert(mc2::loadout::HEAD == MECH_BODY_LOCATION_HEAD && mc2::loadout::CTORSO == MECH_BODY_LOCATION_CTORSO &&
+	mc2::loadout::LTORSO == MECH_BODY_LOCATION_LTORSO && mc2::loadout::RTORSO == MECH_BODY_LOCATION_RTORSO &&
+	mc2::loadout::LARM == MECH_BODY_LOCATION_LARM && mc2::loadout::RARM == MECH_BODY_LOCATION_RARM &&
+	mc2::loadout::LLEG == MECH_BODY_LOCATION_LLEG && mc2::loadout::RLEG == MECH_BODY_LOCATION_RLEG);
+static const auto& logisticsTable = mc2::loadout::kLogisticsTable;
 
 constexpr int JUMPJET_SLOT = 16;
 constexpr int SENSOR_SLOT = 12;
@@ -928,7 +854,12 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 	long ammoSlots[MAX_MOVER_INVENTORY_ITEMS];
 	long numWeaponSlots = 0;
 	long numAmmoSlots = 0;
-	for (long t = WEAPONAMMO_SLOT; t < MAX_MOVER_INVENTORY_ITEMS; t++)
+	// MECH-LOCATION-STOCK-SAFE-1: a stock design (no lab-authored location) keeps the legacy sequential
+	// mount, the legacy stale-item handling and the legacy per-item damage on a lost location. Derived
+	// from the variant on every resetComponents, so a quick-load rebuild restores the right mode.
+	weaponsMountedByLocation = mc2::components::mountedByLocation(std::span<const int>(pendingComponentLocations,
+		static_cast<size_t>(std::min<long>(numPendingComponentLocations, totalComponents))));
+	for (long t = WEAPONAMMO_SLOT; weaponsMountedByLocation && t < MAX_MOVER_INVENTORY_ITEMS; t++)
 	{
 		const long stale = localMasterComponentList[t];
 		if (stale && stale != 255)
@@ -1013,6 +944,24 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 		}
 	}
 	
+	if (!weaponsMountedByLocation)
+	{
+		// Legacy: every weapon/ammo entry in table order, exactly as the sequential loops did.
+		numWeaponSlots = numAmmoSlots = 0;
+		for (long t = 0; t < MAX_MOVER_INVENTORY_ITEMS; t++)
+		{
+			const long id = localMasterComponentList[t];
+			if (!id || id == 255)
+				continue;
+			const auto form = MasterComponent::masterList[id].getForm();
+			if (form == COMPONENT_FORM_AMMO)
+				ammoSlots[numAmmoSlots++] = t;
+			else if (form == COMPONENT_FORM_WEAPON || form == COMPONENT_FORM_WEAPON_ENERGY ||
+				form == COMPONENT_FORM_WEAPON_BALLISTIC || form == COMPONENT_FORM_WEAPON_MISSILE)
+				weaponSlots[numWeaponSlots++] = t;
+		}
+	}
+
 	numAntiMissileSystems = numOther = numWeapons = numAmmos = 0;
 
 	long realItemNum = 0;

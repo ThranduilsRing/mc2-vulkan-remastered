@@ -214,7 +214,8 @@ long BattleMech::fireWeapon (GameObjectPtr target, float targetTime, long weapon
 
 	// Weapon must recycle...
 	startWeaponRecycle(weaponIndex);
-	if (mc2_diag::tagRequested("LOC_LOSS_DIAG")) {
+	static const bool locLossDiag = mc2_diag::tagRequested("LOC_LOSS_DIAG");
+	if (locLossDiag) {
 		long where = -1;
 		for (long loc = 0; loc < numBodyLocations && where < 0; loc++)
 			for (long cs = 0; cs < NumLocationCriticalSpaces[loc]; cs++)

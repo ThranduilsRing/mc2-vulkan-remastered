@@ -144,7 +144,7 @@
    "LG03": 164,
    "LG04": 15,
    "LG05": 122,
-   "LG06": 73,
+   "LG06": 72,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -1513,7 +1513,6 @@
   "code/controlgui_update.cpp": {},
   "code/controlgui_vehicle.cpp": {
    "LG05": 1,
-   "LG06": 1,
    "LG12b": 1
   },
   "code/cursor_world_pick.h": {},
@@ -1845,6 +1844,7 @@
    "LG12a": 2,
    "LG12b": 1
   },
+  "code/mech_location_table.h": {},
   "code/mech_move.cpp": {
    "LG03": 2
   },
@@ -3540,7 +3540,7 @@
    "LG20": 1
   }
  },
- "head": "3791168c4",
+ "head": "4d1a32443",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

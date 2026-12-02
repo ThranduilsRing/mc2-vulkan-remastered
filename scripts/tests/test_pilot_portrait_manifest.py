@@ -1,6 +1,5 @@
 """Pilot -> portrait manifests: every pilot resolves to an existing individual image file; no atlas-cell reference survives."""
 import json
-import os
 import sys
 from pathlib import Path
 
@@ -11,11 +10,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import pilot_portrait_manifest as ppm  # noqa: E402
 
-MODS = Path(os.environ.get("MC2_MODS_DIR", "A:/Games/mc2-opengl/mc2-win64-v0.4/mods"))
-
-
-def test_stock_and_installed_mods_resolve_to_individual_files(capsys):
-    problems = ppm.validate(MODS if MODS.is_dir() else None, ROOT)
+def test_stock_and_fixture_mod_resolve_to_individual_files(capsys, tmp_path):
+    # A repo-built fixture mod stands in for the installed mods (the owner install is never read).
+    make_mod(tmp_path, ROOT / "data/art/pilots")
+    problems = ppm.validate(tmp_path, ROOT)
     table = capsys.readouterr().out
     assert "pmp_flash\tstock\tdata/art/pilots/06.png" in table
     assert problems == []
