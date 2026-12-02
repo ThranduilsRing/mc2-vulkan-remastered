@@ -8,9 +8,14 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <span>
 
 namespace mc2::platform {
+
+// Set by the Linux game before startup. Tools keep their working-directory paths.
+inline std::filesystem::path runtimeCacheRoot;
+inline std::filesystem::path runtimeStateRoot;
 
 // Load a shared library (dlopen / SDL_LoadObject); nullptr on failure.
 void* OpenSharedLibrary(const char* fileName);

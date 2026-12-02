@@ -36,6 +36,7 @@ extern uint32_t g_mc2RenderFrame;   // mclib/tgl.cpp
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include "Platform/FileSystem.hpp"
 #include <fstream>
 #include <mutex>
 #include <string_view>
@@ -249,8 +250,9 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     if(mbOverride>0) s.budget=std::min(s.budget,static_cast<uint64_t>(mbOverride)*MiB);
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_RESIDENCY v1] budget_bytes={:d} physical_bytes={:d} source={} safety_bytes={:d} quality={:d} maxImageDimension2D={:d}\n",
         mc2::fmt::as_u64(s.budget),mc2::fmt::as_u64(s.physicalBudget),mc2::fmt::safe(memoryBudget?(uma?"VK_EXT_memory_budget+uma":"VK_EXT_memory_budget"):(uma?"heap_half+uma":"heap_half")),mc2::fmt::as_u64(available-s.physicalBudget),mc2::fmt::as_i32(mc2::options::current().shadowQuality),mc2::fmt::as_u32(s.imageEdge));
-    std::error_code ec; std::filesystem::create_directories("cache/vulkan",ec);
-    s.cachePath=std::filesystem::path("cache/vulkan")/(mc2vk::profile::pipelineCacheStem(p.vendorID,p.deviceID,p.driverVersion,std::span<const uint8_t>(p.pipelineCacheUUID,VK_UUID_SIZE),extKey)+".bin");
+    const auto cacheDir = mc2::platform::runtimeCacheRoot / "cache/vulkan";
+    std::error_code ec; std::filesystem::create_directories(cacheDir,ec);
+    s.cachePath=cacheDir/(mc2vk::profile::pipelineCacheStem(p.vendorID,p.deviceID,p.driverVersion,std::span<const uint8_t>(p.pipelineCacheUUID,VK_UUID_SIZE),extKey)+".bin");
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] file={} ext_key={:08x}\n",mc2::fmt::safe(s.cachePath.filename().string().c_str()),mc2::fmt::as_u32(extKey));
     std::vector<unsigned char> data; const char* status="cold"; const char* reason="none"; uint64_t fileBuild=0; bool dropFile=false;
     s.identity.buildId=mc2vk::profile::buildIdFromLiteral(MC2_BUILD_FP_LITERAL);
@@ -269,12 +271,12 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     // A rejected file is deleted: it can never be accepted by this exe, and the next save writes a fresh one.
     bool removed=false;
     if(dropFile) { std::error_code rc; removed=std::filesystem::remove(s.cachePath,rc); }
-    // Stale siblings of this GPU (older driver/UUID, retired _k00000000 spelling) are removed; only <install>/cache/vulkan is touched, never the driver's own cache.
+    // Sweep stale siblings of this GPU in the game's pipeline cache directory.
     uint32_t sweptFiles=0;
     {   const std::string current=s.cachePath.filename().string(), prefix=mc2vk::profile::pipelineCacheDevicePrefix(p.vendorID,p.deviceID);
         const std::string driverStem=mc2vk::profile::pipelineCacheStem(p.vendorID,p.deviceID,p.driverVersion,std::span<const uint8_t>(p.pipelineCacheUUID,VK_UUID_SIZE),0);
         std::error_code dc; std::vector<std::filesystem::path> stale;
-        for(std::filesystem::directory_iterator it("cache/vulkan",dc),end; !dc && it!=end; it.increment(dc)) {
+        for(std::filesystem::directory_iterator it(s.cachePath.parent_path(),dc),end; !dc && it!=end; it.increment(dc)) {
             if(mc2vk::profile::pipelineCacheSiblingStale(it->path().filename().string(),current,prefix,driverStem)) stale.push_back(it->path());
         }
         for(const auto& f:stale) { std::error_code rc; if(std::filesystem::remove(f,rc)) { ++sweptFiles; mc2::fmt::print_err("[VK_PIPECACHE] deleted_stale file={}\n",mc2::fmt::safe(f.filename().string().c_str())); } }

@@ -47,6 +47,7 @@
 #include "utils/timing_math.h"
 
 #include "Platform/Clock.hpp"
+#include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #ifdef _WIN32
@@ -863,27 +864,34 @@ int main(int argc, char** argv)
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
 
 #ifndef PLATFORM_WINDOWS
-    const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
-    if (!isolateNetworkLogs) {
-        try {
-            const char* config = std::getenv("XDG_CONFIG_HOME");
+    const auto xdgRoot = [](const char* variable, const char* fallback) {
+        const char* value = std::getenv(variable);
+        std::filesystem::path root = value ? value : "";
+        if (!root.is_absolute()) {
             const char* home = std::getenv("HOME");
-            std::filesystem::path root = config ? config : "";
-            if (!root.is_absolute() && home)
-                root = std::filesystem::path(home) / ".config";
-            if (!root.is_absolute())
-                throw std::runtime_error("set HOME or XDG_CONFIG_HOME to an absolute path");
-            mc2::net::userDirectory = root / "mechcommander2";
+            if (home)
+                root = std::filesystem::path(home) / fallback;
+        }
+        if (!root.is_absolute())
+            throw std::runtime_error(std::string("set HOME or ") + variable + " to an absolute path");
+        return root / "mechcommander2";
+    };
+    const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
+    try {
+        mc2::platform::runtimeCacheRoot = xdgRoot("XDG_CACHE_HOME", ".cache");
+        mc2::platform::runtimeStateRoot = xdgRoot("XDG_STATE_HOME", ".local/state");
+        if (!isolateNetworkLogs) {
+            mc2::net::userDirectory = xdgRoot("XDG_CONFIG_HOME", ".config");
             std::filesystem::create_directories(mc2::net::userDirectory);
             for (const char* name : {"options.cfg", "prefs.cfg", "orgprefs.cfg"}) {
                 if (std::filesystem::is_regular_file(name))
                     std::filesystem::copy_file(name, mc2::net::userFile(name),
                                                std::filesystem::copy_options::skip_existing);
             }
-        } catch (const std::exception& error) {
-            std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());
-            return 2;
         }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());
+        return 2;
     }
     initPlayerSettings();
 #endif
