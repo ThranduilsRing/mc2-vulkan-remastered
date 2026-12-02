@@ -111,7 +111,7 @@ def test_classic_fitting_and_placement_routes():
     init = body(VARIANT, "int LogisticsChassis::init(")
     assert "stockOmniMech(authoredName)" in init
     assert re.search(r"offset \+= 97.*?VariantInfo.*?ComponentPlacement.*?stockMountsKnown = true;.*?"
-                     r"std::find\(seen.begin.*?offset \+ 26 \+ item.*?while \(std::count", init, re.S)
+                     r"std::find\(seen.begin.*?offset \+ 26 \+ \*item.*?while \(std::count", init, re.S)
     fit = body(VARIANT, "LogisticsVariant::stockWeaponLocation(")
     assert "stockWeaponLayout(chassis->stockWeaponSlots, chassis->omniMech, chassis->stockMountsKnown)" in fit
     assert "unrestricted || (candidate.allowed" in fit
