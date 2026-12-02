@@ -103,6 +103,7 @@ class LoadScreen: public LogisticsScreen
 		aAnimation	outAnims[5];
 		aAnimation	inAnims[5];
 		aText		text;
+		aObject		campaignLogo;
 		std::unique_ptr<int[]>	animIndices;
 
 

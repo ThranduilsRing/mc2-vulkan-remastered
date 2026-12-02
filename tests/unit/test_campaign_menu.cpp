@@ -235,6 +235,29 @@ TEST_CASE("campaign menu/Solo Missions offers each playable mission of every ins
     fs::remove_all(root.parent_path());
 }
 
+TEST_CASE("campaign menu/Solo groups, call-in gate and art share the campaign identity") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_mission_group_fixture" / "mods";
+    fs::remove_all(root.parent_path());
+    campaignMod(root, "MC2X-Test", "Wolfman Campaign");
+    put(root / "MC2X-Test/data/missions/shared.fit", "[MissionSettings]\n");
+    campaignMod(root, "MCO-Test", "MCO Campaign");
+    put(root / "MCO-Test/data/missions/shared.fit", "[MissionSettings]\n");
+    const auto packs = scanModCampaigns(root, true);
+    const auto maps = modMissionEntries(packs);
+    REQUIRE(maps.size() == 2);
+    CHECK(maps[0].group == "MC2X");
+    CHECK(maps[1].group == "MechCommander Omnitech");
+    CHECK(maps[0].key != maps[1].key);
+    CHECK(isMc2xCampaign(packs, "MC2X-Test"));
+    CHECK_FALSE(isMc2xCampaign(packs, ""));
+    CHECK_FALSE(isMc2xCampaign(packs, "MCO-Test"));
+    CHECK(loadingLogoPath(isMc2xCampaign(packs, "MC2X-Test"), true, "") == "data/art/mc2x_loadlogo.tga");
+    CHECK(loadingLogoPath(isMc2xCampaign(packs, ""), true, "").empty());
+    CHECK(loadingLogoPath(false, true, "other.tga") == "other.tga");
+    fs::remove_all(root.parent_path());
+}
+
 TEST_CASE("campaign menu/a save reloads under the mod it was made under") {
     using namespace PlayerFrontEnd;
     // The record survives the FIT text round trip ("-" stands for none) ...

@@ -249,6 +249,27 @@ TEST_CASE("contact pick: mover hover uses concrete description rather than GameO
     }
 }
 
+TEST_CASE("contact pick: hover frame joins at the corners at 1080p and 4K")
+{
+    for (const auto width : {1920L, 3840L}) {
+        const long height = width * 9 / 16;
+        for (const long y : {0L, height * 3 / 5 - 20, height - 2}) {
+            const auto box = mc2::hoverNameBox(width - 3, y, 124, 30, width, height);
+            const auto [top, right, bottom, left] = mc2::hoverNameFrame(box);
+            CHECK(box.right <= width);
+            CHECK(box.bottom <= height);
+            CHECK(top.right == right.right);
+            CHECK(top.bottom == right.top);
+            CHECK(right.bottom == bottom.top);
+            CHECK(right.right == bottom.right);
+            CHECK(bottom.left == left.left);
+            CHECK(bottom.top == left.bottom);
+            CHECK(left.top == top.bottom);
+            CHECK(left.left == top.left);
+        }
+    }
+}
+
 TEST_CASE("contact pick: sensor naming never leaks DEMO or visual identification")
 {
     for (bool vehicle : {false, true}) {

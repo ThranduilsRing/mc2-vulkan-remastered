@@ -18,6 +18,8 @@ MPLoadMap.cpp			: Implementation of the MPLoadMap component.
 #include "mc2fmt.h"
 #include "vfs.h"
 #include "save_select.h"
+#include "campaign_preview.h"
+#include "resource_messages.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
 #include <memory>
 
@@ -41,6 +43,7 @@ static const char* const kMpMapNameKey     = "game.mcl_mp_loadmap.text.map_name_
 static const char* const kMpMissionTypeKey = "game.mcl_mp_loadmap.text.mission_type";
 static const char* const kMpMapInfoKey      = "game.mcl_mp_loadmap.text.map_info";
 static const char* const kMpMapKey          = "game.mcl_mp_loadmap.image.this_static_is_for_the_tac_map";
+static constexpr auto kMapGroupKey = "game.mcl_mp_loadmap_list0.combo.campaign_pack";
 
 MPLoadMap::MPLoadMap()
 {
@@ -136,11 +139,13 @@ void MPLoadMap::begin()
 	// fill up the dialog....
 	LogisticsDialog::begin();
 
+	bIsSingle = false;
+	if ( mapListPage )
+		mapListPage->setElementVisible( kMapGroupKey, false );
 	seedDialog( 0 );
 	setDefsElementVisible( kMpRulesButtonKey, false );
 
 
-	bIsSingle = false;
 
 
 }
@@ -150,10 +155,21 @@ void MPLoadMap::beginSingleMission()
 	// fill up the dialog....
 	LogisticsDialog::begin();
 
+	bIsSingle = true;
+	group = 0;
+	groups = {"Stock MC2", "Loose maps"};
+	packRows.clear();
+	if ( !packScan.valid() )
+		packScan = PlayerFrontEnd::scanPackMissions();
+	if ( mapListPage )
+	{
+		mapListPage->setElementVisible( kMapGroupKey, true );
+		mapListPage->setListItems( kMapGroupKey, groups );
+		mapListPage->setListSelection( kMapGroupKey, group );
+	}
 	seedDialog( 1 );
 	setDefsElementVisible( kMpRulesButtonKey, true );
 	rulesRequested = false;
-	bIsSingle = true;
 }
 
 void MPLoadMap::seedDialog( bool bSeedSingle )
@@ -164,6 +180,11 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 	// is listed. Enumerated at menu time only; sorted by key, one entry per name.
 	for ( const auto& mapEntry : mc2::vfs::enumerate( missionPath, ".fit" ) )
 	{
+		if ( mapEntry.key.ends_with("/gaea_peaks_01.fit") )
+			continue;
+		if ( bSeedSingle && (group > 1 || mapEntry.provider == mc2::vfs::Provider::Mod ||
+		     (mapEntry.provider == mc2::vfs::Provider::Loose) != (group == 1)) )
+			continue;
 		char name[256];	// addFile strips ".fit" in place, so it gets a writable copy
 		strncpy( name, mapEntry.name.c_str(), sizeof(name) - 1 );
 		name[sizeof(name) - 1] = '\0';
@@ -173,32 +194,23 @@ void MPLoadMap::seedDialog( bool bSeedSingle )
 	if ( bSeedSingle )
 	{
 		// Missions of every installed mission pack, "<name> [<pack>]"; picking one plays it in this session (mainmenu.cpp).
-		for ( const auto& other : PlayerFrontEnd::packMissions() )
+		for ( const auto& other : packRows )
 		{
-			std::string text = other.text, pack, stem;
-			FitIniFile fit;
-			if ( PlayerFrontEnd::splitPackMission( other.key, pack, stem ) &&
-				 NO_ERR == fit.open( ("mods/" + pack + "/data/missions/" + stem + ".fit").c_str() ) && NO_ERR == fit.seekBlock( "MissionSettings" ) )
-			{
-				char name[256] = {};
-				bool useResource = false;
-				unsigned long id = 0;
-				if ( NO_ERR == fit.readIdBoolean( "MissionNameUseResourceString", useResource ) && useResource && NO_ERR == fit.readIdULong( "MissionNameResourceStringID", id ) )
-					cLoadString( id, name, 255 );
-				else
-					fit.readIdString( "MissionName", name, 255 );
-				if ( name[0] )
-					text = std::string( name ) + " [" + pack + "]";
-			}
+			if ( other.group != groups[group] )
+				continue;
+			std::string pack, stem;
+			if ( !PlayerFrontEnd::splitPackMission( other.key, pack, stem ) || stem == "gaea_peaks_01" )
+				continue;
 			auto pEntry = std::make_unique<aLocalizedListItem>();
 			*pEntry = templateItem;
 			pEntry->resize( mapList.width() - mapList.getScrollBarWidth() - 30, pEntry->height() );
 			pEntry->setHiddenText( other.key.c_str() );
-			pEntry->setText( text.c_str() );
+			pEntry->setText( other.text.c_str() );
 			pEntry->sizeToText();
 			mapList.AddItem( pEntry.release() );
 		}
-		seedFromCampaign();
+		if ( group == 0 )
+			seedFromCampaign();
 
 	}
 	else 
@@ -224,7 +236,7 @@ void MPLoadMap::addFile( mc2::czstring pFileName, bool bSeedSingle )
 	{
 		if ( NO_ERR == tmp.seekBlock( "MissionSettings" ) )
 		{
-			unsigned long bSingle;
+			unsigned long bSingle = 0;
 			long result = tmp.readIdULong( "IsSinglePlayer", bSingle );
 			bool bSingleResult = (bSingle != 0);
 			if ( (result == NO_ERR) && (bSingleResult == bSeedSingle) )
@@ -549,6 +561,15 @@ bool MPLoadMap::isDone()
 void MPLoadMap::update()
 {
 	LogisticsDialog::update();
+	if ( bIsSingle && packScan.valid() && packScan.wait_for(std::chrono::seconds(0)) == std::future_status::ready )
+	{
+		packRows = packScan.get();
+		for ( const auto& row : packRows )
+			if ( std::find(groups.begin(), groups.end(), row.group) == groups.end() )
+				groups.push_back(row.group);
+		if ( mapListPage )
+			mapListPage->setListItems( kMapGroupKey, groups );
+	}
 	int oldSel = mapList.GetSelectedItem();
 	if ( mapListPage && mapListPage->isLoaded() )
 	{
@@ -557,6 +578,14 @@ void MPLoadMap::update()
 		// The legacy list must NOT also hit-test, or it selects a different row
 		// (its geometry differs from the displayed ImGui list).
 		mapListPage->update( this, globalX(), globalY() );
+		const int selectedGroup = bIsSingle ? mapListPage->getListSelection( kMapGroupKey ) : -1;
+		if ( selectedGroup >= 0 && selectedGroup < static_cast<int>(groups.size()) && selectedGroup != group )
+		{
+			group = selectedGroup;
+			seedDialog( true );
+			syncMapListPage();
+			return;
+		}
 		const int sel = mapListPage->getListSelection( "game.mcl_mp_loadmap_list0.list.map" );
 		if ( sel >= 0 && sel < mapList.GetItemCount() )
 			mapList.SelectItem( sel );
@@ -588,70 +617,63 @@ void MPLoadMap::update()
 
 void MPLoadMap::updateMapInfo()
 {
+	selMapName.clear();
+	for ( const auto* key : {kMpMapNameKey, kMpMissionTypeKey, kMpMaxPlayersKey, kMpMapInfoKey} )
+		setDefsElementText( key, "" );
+	setDefsElementTextureNode( kMpMapKey, 0 );
 	int sel = mapList.GetSelectedItem();
 	if ( sel != -1 )
 	{
 
 		FitIniFile file;
 		FullPathFileName path;
-		const char* fileName = (static_cast<aTextListItem*>(mapList.GetItem( sel )))->getText();
 		selMapName = mc2::str::from_c((static_cast<aLocalizedListItem*>(mapList.GetItem(sel)))->getHiddenText());
-		path.init( missionPath, selMapName.c_str(), ".fit" );
+		std::string pack, stem;
+		const bool packed = PlayerFrontEnd::splitPackMission( selMapName, pack, stem );
+		const auto preview = packed ? mc2::campaign_preview::missionPlan( "mods", pack, stem ) : mc2::campaign_preview::Plan{};
+		if ( !packed )
+			path.init( missionPath, selMapName.c_str(), ".fit" );
 
-		if ( NO_ERR == file.open( path ) )
+		if ( NO_ERR == file.open( packed ? preview.missionFit.string().c_str() : static_cast<const char*>(path) ) &&
+		     NO_ERR == file.seekBlock( "MissionSettings" ) )
 		{
 			
 			char missionName[256];
 			missionName[0] = 0;
 			bool bRes = 0;
 
-			char text[1024];
-			char text2[1024];
-
-			file.seekBlock( "MissionSettings" );
 			file.readIdBoolean( "MissionNameUseResourceString", bRes );
 			if ( bRes )
 			{
-				unsigned long lRes;
-				file.readIdULong( "MissionNameResourceStringID", lRes );
-				cLoadString( lRes, missionName, 255 );
+				unsigned long lRes = 0;
+				if ( NO_ERR == file.readIdULong( "MissionNameResourceStringID", lRes ) )
+					cLoadString( lRes, missionName, 255 );
 			}
 			else
 			{
 				file.readIdString( "MissionName", missionName, 255 );
 			}
 
-			long textureHandle = MissionBriefingScreen::getMissionTGA( selMapName.c_str(), true );
+			long textureHandle = MissionBriefingScreen::getMissionTGA(
+				packed ? stem.c_str() : selMapName.c_str(), true, packed ? &preview : nullptr );
 			setDefsElementTextureNode( kMpMapKey, textureHandle );
  
-			cLoadString( IDS_MP_LM_MAP_LIST_MAP_NAME, text, 255 );
-			sprintf( text2, text, missionName );
-			setDefsElementText( kMpMapNameKey, text2 );
+			setDefsElementText( kMpMapNameKey, mc2msg::message<IDS_MP_LM_MAP_LIST_MAP_NAME>(
+				missionName[0] ? missionName : (packed ? stem.c_str() : selMapName.c_str()) ) );
 
-			if ( !bIsSingle )
+			unsigned long type = 0;
+			if ( NO_ERR == file.readIdULong( "MissionType", type ) && type <= IDS_MP_LM_TYPE9 - IDS_MP_LM_TYPE0 )
 			{
-				unsigned long type = 0;
-				file.readIdULong( "MissionType", type );
-				cLoadString( IDS_MP_LM_MAP_LIST_TYPE, text, 255 );
-				char mType[128];
-				cLoadString( IDS_MP_LM_TYPE0 + type, mType, 127 );
-				
-				sprintf( text2, text, mType );
-				setDefsElementText( kMpMissionTypeKey, text2 );
-			
-	
-				unsigned long numPlayers = 0;
-				file.readIdULong( "MaximumNumberOfPlayers", numPlayers );
-
-				cLoadString( IDS_MP_LM_MAP_LIST_MAX_PLAYERS, text, 255 );
-				sprintf( text2, text, numPlayers );
-				setDefsElementText( kMpMaxPlayersKey, text2 );
+				setDefsElementText( kMpMissionTypeKey, mc2msg::message<IDS_MP_LM_MAP_LIST_TYPE>(
+					loadResourceString( IDS_MP_LM_TYPE0 + type ) ) );
 			}
+			unsigned long numPlayers = 0;
+			if ( bIsSingle )
+				numPlayers = 1;
 			else
-			{
-				textObjects[4].setText( "" );
-				textObjects[2].setText( "" );
-			}
+				file.readIdULong( "MaximumNumberOfPlayers", numPlayers );
+			if ( numPlayers > 0 )
+				setDefsElementText( kMpMaxPlayersKey, mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>( numPlayers ) );
 
 			char blurb[1024];
 			blurb[0] = 0;

@@ -2479,9 +2479,9 @@ def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_t
         for candidate in candidates:
             parts = candidate.replace("\\", "/").casefold().split("/")
             if (candidate.replace("\\", "/").casefold().startswith("paks/")  # ensure_stock_pak / pack_target own the packs: a failed repack keeps the old ones
-                    or any(p in {"mods", "savegame", "captures", "_pngcap", "_rdoc"} for p in parts)
+                    or any(p in {"mods", "savegame", "saves", "saved_bookmarks", "captures", "_pngcap", "_rdoc"} for p in parts)
                     or parts[-1].endswith(".rdc")
-                    or parts[-1] in {"options.cfg", "prefs.cfg"}
+                    or parts[-1] in {"options.cfg", "prefs.cfg", "launcher_env.json", "saved_bookmarks.json"}
                     or any("/".join(parts) == p or "/".join(parts).startswith(p + "/") for p in preserved)):
                 return True
         return False

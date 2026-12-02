@@ -89,6 +89,7 @@ def test_prune_preserves_crash_evidence(tmp_path, owned):
 def test_prune_protects_owner_files_and_preserve(tmp_path, owned):
     paths = ("savegame/manual_bak/save.fit.bak-today", "mods/custom/backup/model.glb.orig",
              "data/savegame/manual_bak/save.log", "options.cfg", "prefs.cfg", "captures/owner.png",
+             "launcher_env.json", "saves/manual.fit", "saved_bookmarks/poses.json", "saved_bookmarks.json",
              "_pngcap/owner.png", "_rdoc/owner.rdc", "owner.rdc", "data/tgl/manual_bak/model.glb",
              "data/captures/model.glb", "notes.log", "logs/preserved.txt", "terrain_gen_out/changed.txt")
     rows = {}

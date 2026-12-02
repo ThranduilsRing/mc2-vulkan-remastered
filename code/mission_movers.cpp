@@ -9,6 +9,7 @@
 #include "mc2fmt.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
 #include <chrono>
+#include <filesystem>
 
 
 
@@ -303,16 +304,18 @@ typedef struct _MoverInitData {
 		objType = ObjectManager->getObjectType(moverSpec->objNumber);
 	spawnTimer.lap(2);
 	if (objType) {
-		if (!objType->getAppearanceTypeName() && moverSpec->csvFileName[0])
-		{
-			// csvFileName is the unit's csv FILE name ("firestarter.csv"); the appearance lookup wants the bare
-			// stem (data/tgl/firestarter.ini), so strip any directory and extension before back-filling.
-			std::string stem = std::string(moverSpec->csvFileName);
-			const size_t slash = stem.find_last_of("/\\");
-			if (slash != std::string::npos) stem.erase(0, slash + 1);
-			const size_t dot = stem.find_last_of('.');
-			if (dot != std::string::npos && dot > 0) stem.erase(dot);
-			objType->setAppearanceTypeName(stem.c_str());
+		// The player's CSV is chosen in logistics. The map's cached object type
+		// can have a different appearance at the same numeric slot.
+		std::string chassis;
+		if (moverSpec->csvFileName[0] && objType->getObjectTypeClass() == BATTLEMECH_TYPE &&
+		    !packageChassisByTypeNum(moverSpec->objNumber)) {
+			chassis = std::filesystem::path(moverSpec->csvFileName).stem().string();
+			FullPathFileName csv;
+			csv.init(objectPath, chassis.c_str(), ".csv");
+			if (!fileExists(csv)) {
+				mc2::content::error(mc2::content::Kind::ObjectType, chassis.c_str(), "chosen mech CSV missing; using map chassis");
+				chassis.clear();
+			}
 		}
 		MoverPtr mover = nullptr;
 		switch (objType->getObjectTypeClass()) {
@@ -327,7 +330,11 @@ typedef struct _MoverInitData {
 		if (mover) 
 		{
 			spawnTimer.lap(5);
-			{ ZoneScopedN("Mission.AddMover.Init"); mover->init(true, objType); }
+			{
+				ZoneScopedN("Mission.AddMover.Init");
+				if (chassis.empty()) mover->init(true, objType);
+				else static_cast<BattleMech*>(mover)->initWithAppearance(true, objType, chassis.c_str());
+			}
 			spawnTimer.lap(3);
 			mover->setAwake(moverSpec->active);
 			mover->setHandle(ObjectManager->getHandle(mover));
@@ -338,7 +345,11 @@ typedef struct _MoverInitData {
 			// Must also load Ground Vehicles the OLDen WAY until further notice.
 			switch (mover->getObjectClass()) {
 				case BATTLEMECH: 
-					{ ZoneScopedN("Mission.AddMover.Variant"); mover->init(moverSpec->variant); }
+					{
+						ZoneScopedN("Mission.AddMover.Variant");
+						if (chassis.empty()) mover->init(moverSpec->variant);
+						else static_cast<BattleMech*>(mover)->initFromChassis(moverSpec->variant, chassis.c_str());
+					}
 					break;
 				case GROUNDVEHICLE:
 				case ELEMENTAL:	

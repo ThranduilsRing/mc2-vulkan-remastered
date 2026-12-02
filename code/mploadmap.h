@@ -29,6 +29,7 @@ MPLoadMap.h			: Interface for the MPLoadMap component.
 class aButton;
 
 namespace UiDefs { class GameOSPage; }
+#include "../GuiRuntime/PlayerFrontEnd.h"
 
 
 class MPLoadMap : public LogisticsDialog
@@ -62,6 +63,10 @@ private:
 	int indexOfButtonWithID(int id);
 	void seedDialog( bool bSeedSingle );
 	void seedFromCampaign();
+	std::future<std::vector<PlayerFrontEnd::CampaignMenuEntry>> packScan;
+	std::vector<PlayerFrontEnd::CampaignMenuEntry> packRows;
+	std::vector<std::string> groups;
+	int group = 0;
 
 
 

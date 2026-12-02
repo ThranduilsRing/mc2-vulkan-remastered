@@ -302,11 +302,24 @@ std::vector<CampaignMenuEntry> otherModCampaigns() {
     return result;
 }
 
-std::vector<CampaignMenuEntry> packMissions() {
-    std::vector<CampaignMenuEntry> result;
-    for (auto& entry : modMissionEntries(scanModCampaigns("mods"), importSourceHidden))
-        result.push_back({std::move(entry.key), std::move(entry.text)});
-    return result;
+std::future<std::vector<CampaignMenuEntry>> scanPackMissions() {
+    return std::async(std::launch::async, [status = importStatus] {
+        std::vector<CampaignMenuEntry> result;
+        auto hidden = [&](std::string_view id) {
+            return status.contains("sources") && status["sources"].contains(std::string(id)) &&
+                   !status["sources"][std::string(id)].contains("error");
+        };
+        for (auto& entry : modMissionEntries(scanModCampaigns("mods", true), hidden))
+            result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group)});
+        return result;
+    });
+}
+
+bool isMc2xCampaign() {
+    const auto active = activeModId();
+    if (active.empty()) return false;
+    const auto mods = scanModCampaigns("mods", false, active);
+    return isMc2xCampaign(mods, active);
 }
 
 bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {

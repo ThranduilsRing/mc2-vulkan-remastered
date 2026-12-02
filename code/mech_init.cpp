@@ -2,6 +2,7 @@
 // Declared in the class headers; shared names in mech_internal.h.
 #include "mech_internal.h"
 #include "mc2fmt.h"
+#include "content_error.h"
 #include "package_chassis.h"
 #include "unit_name_slot.h"
 #include <algorithm>
@@ -115,7 +116,10 @@ void BattleMech::clear (void) {
 }
 
 void BattleMech::init (bool create, ObjectTypePtr _type) {
+	initWithAppearance(create, _type, _type->getAppearanceTypeName());
+}
 
+void BattleMech::initWithAppearance(bool create, ObjectTypePtr _type, const char* appearanceName) {
 	GameObject::init(create, _type);
 	creationTime = scenarioTime;
 
@@ -137,7 +141,6 @@ void BattleMech::init (bool create, ObjectTypePtr _type) {
 
 	dynamics = (static_cast<BattleMechTypePtr>(_type))->dynamics;
 
-	char *appearanceName = _type->getAppearanceTypeName();
 
 	// New code!!!
 	// We need to append the sprite type to the appearance num now.
@@ -148,7 +151,8 @@ void BattleMech::init (bool create, ObjectTypePtr _type) {
 	AppearanceTypePtr mechAppearanceType = appearanceTypeList->getAppearance(appearanceType,appearanceName);
 	if (!mechAppearanceType || mechAppearanceType->baseShapeLoadFailed)
 	{
-		// This mech probably is not done.  Use the MADCAT
+		mc2::content::error(mc2::content::Kind::ObjectType, appearanceName ? appearanceName : "",
+		                   "missing mech appearance; using stock MADCAT");
 		mechAppearanceType = appearanceTypeList->getAppearance(appearanceType,"MADCAT");
 	}
 
