@@ -393,6 +393,15 @@ int	LogisticsVariant::getComponentsWithLocation( long& count, long* IDArray, lon
 	return 0;
 }
 
+int	LogisticsVariant::getComponentLocations( long& count, int* locations ) const
+{
+	const auto record = locationRecord();
+	for ( int i = 0; i < componentCount; ++i )
+		locations[i] = ( i < static_cast<int>( record.items.size() ) ) ? record.items[i].location : -1;
+	count = componentCount;
+	return 0;
+}
+
 int	LogisticsVariant::getComponents( long& count, long* array )
 {
  	for ( int i = 0; i < componentCount; ++i )

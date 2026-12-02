@@ -289,6 +289,13 @@ void BattleMech::setPendingPackageMounts (std::span<const unsigned int> keys)
 		pendingPackageMounts[numPendingPackageMounts++] = key;
 }
 
+void BattleMech::setPendingComponentLocations (std::span<const int> locations)
+{
+	numPendingComponentLocations = 0;
+	for (const int location : locations.first(std::min<size_t>(locations.size(), MAX_MOVER_INVENTORY_ITEMS)))
+		pendingComponentLocations[numPendingComponentLocations++] = location;
+}
+
 long BattleMech::init (FitIniFile* mechFile) {
 
 	const char* BodyLocationBlockString[NUM_BODY_LOCATIONS] = {

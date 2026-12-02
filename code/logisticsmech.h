@@ -63,6 +63,10 @@ class LogisticsMech
 		{
 			return pVariant->getPackageMounts( count, keys );
 		}
+		int				getComponentLocations( long& count, int* locations ) const
+		{
+			return pVariant->getComponentLocations( count, locations );
+		}
 
 		void			setVariant( LogisticsVariant* pVariant );
 
