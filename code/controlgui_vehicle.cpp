@@ -701,7 +701,7 @@ GUI_RECT ControlGui::page2CellRect( int i )
 {
 	const ControlButton& first = vehicleButtons[0];
 	const float s = ( first.location[2].x - first.location[0].x ) / 40.f;
-	const long w = float2long( 100.f * s ), h = float2long( 36.f * s ), gap = float2long( 4.f * s );
+	const long w = float2long( 94.f * s ), h = float2long( 21.f * s ), gap = float2long( 2.f * s );
 	const long left = float2long( first.location[0].x ) + ( i % 2 ) * ( w + gap );
 	const long top = float2long( first.location[0].y ) + ( i / 2 ) * ( h + gap );
 	return GUI_RECT{ left, top, left + w, top + h };
@@ -776,9 +776,14 @@ void ControlGui::renderSupportPage2()
 	{
 		drawRect( r, 0xff001a2e );
 		drawEmptyRect( r, border, border );
-		vehicleFont.render( title, r.left, r.top + 2, r.right - r.left, 16, ink, 0, 1 );
-		if ( sub )
-			vehicleFont.render( sub, r.left, r.top + 18, r.right - r.left, 16, ink, 0, 1 );
+		const long y = r.top + ( r.bottom - r.top - 16 ) / 2, pad = 6;
+		if ( !sub )
+			vehicleFont.render( title, r.left, y, r.right - r.left, 16, ink, 0, 1 );
+		else
+		{
+			vehicleFont.render( title, r.left + pad, y, r.right - r.left - 2 * pad, 16, ink, 0, 0 );
+			vehicleFont.render( sub, r.left + pad, y, r.right - r.left - 2 * pad, 16, ink, 0, 2 );
+		}
 	};
 	cell( page2TabRect(), "CALL-IN", nullptr, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
 	if ( !page2Active || !( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) )
