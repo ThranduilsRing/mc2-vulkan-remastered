@@ -882,11 +882,17 @@ void MainMenu::update()
 		{
 			
 			char name[1024];
-			strcpy( name, savePath );
-			strcat( name, LogisticsSaveDialog::instance()->getFileName().c_str() );
-			int index = strlen( name ) - 4;
-			if ( S_stricmp( &name[index], ".fit" ) !=0 ) 
-				strcat( name, ".fit" );
+			const std::string& picked = LogisticsSaveDialog::instance()->getExternalPath();
+			if ( !picked.empty() && picked.size() < sizeof(name) )
+				strcpy( name, picked.c_str() );	// LOAD FROM FILE: in place, never copied into the save folder
+			else
+			{
+				strcpy( name, savePath );
+				strcat( name, LogisticsSaveDialog::instance()->getFileName().c_str() );
+				int index = strlen( name ) - 4;
+				if ( S_stricmp( &name[index], ".fit" ) !=0 ) 
+					strcat( name, ".fit" );
+			}
 
 			
 			FitIniFile file;
