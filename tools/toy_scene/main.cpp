@@ -5,6 +5,7 @@
 #include "gos_host_vk.h"
 #include "gos_postprocess.h"
 #include "gos_static_prop_batcher.h"
+#include "mclib/prop_light_contract.h"
 #include "vulkan_context.h"
 #include "engine_present_vk.h"
 #include "vulkan_terrain_island.h"
@@ -17,6 +18,7 @@
 #include <SDL3/SDL_main.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include "imgui.h"
+#include "imgui_impl_sdl3.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -97,9 +99,10 @@ int main(int argc, char** argv) {
         offscreen.emplace("1");
         noCursor.emplace("1");
     }
+    const auto captureFrame = std::to_string(frames > 0 ? std::min(frames, 3) : 3);
     if (screenshot) {
         dumpPath.emplace(screenshot);
-        dumpFrame.emplace("3");
+        dumpFrame.emplace(captureFrame.c_str());
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     Environment.screenWidth = 1280; Environment.screenHeight = 720;
@@ -143,15 +146,20 @@ int main(int argc, char** argv) {
     bool running = true, ok = true;
     while (running) {
         SDL_Event event;
-        while (SDL_PollEvent(&event)) if (event.type == SDL_EVENT_QUIT) running = false;
+        while (SDL_PollEvent(&event)) {
+            ImGui_ImplSDL3_ProcessEvent(&event);
+            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
+        }
         if (!running) break;
         if (headless && std::chrono::steady_clock::now() - start > std::chrono::seconds(30)) { ok = false; break; }
         ++g_mc2RenderFrame;
         GuiRuntime::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
         ImGui::Begin("Toy Scene - production material");
         rebuild |= ImGui::Checkbox("Plane preset", &plane);
         ImGui::SliderAngle("Orbit yaw", &camera.yaw);
-        ImGui::SliderFloat("Elevation", &camera.elevation, 1, 90);
+        ImGui::SliderFloat("Elevation", &camera.elevation, 1, 89.9f);
         ImGui::SliderFloat("Distance", &camera.distance, 30, 300);
         ImGui::SliderFloat3("Sun direction", sun.data(), -1, 1);
         auto picker = [&](const char* label, char* path) {
@@ -191,12 +199,21 @@ int main(int argc, char** argv) {
         const glm::vec3 target(-camera.target[0], camera.target[2], camera.target[1]);
         auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 1000.f, 1.f);
         projection[1][1] *= -1;
-        const auto vp = projection * glm::lookAtRH(eye, target, glm::vec3(0, 0, 1));
+        const glm::vec3 up(-view.up[0], view.up[2], view.up[1]);
+        const auto vp = projection * glm::lookAtRH(eye, target, up);
+        const auto vpRows = glm::transpose(vp);
+        const glm::vec3 requestedSun(sun[0], sun[1], sun[2]);
+        const auto lightDir = glm::dot(requestedSun, requestedSun) > 0.0001f
+            ? glm::normalize(requestedSun) : glm::vec3(0, 0, 1);
         gos_SetWorldToClipGL(glm::transpose(vp));
         gos_SetTerrainCameraPos(eye.x, eye.y, eye.z);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
             RenderCore::ViewPacket packet;
             packet.id = RenderCore::kMainSceneViewId;
+            packet.frame = g_mc2RenderFrame;
+            packet.viewport[2] = 1280;
+            packet.viewport[3] = 720;
+            std::memcpy(packet.uniforms.worldToClipGL, &vp, sizeof(vp));
             packet.uniforms.cameraWorldPos[0] = eye.x;
             packet.uniforms.cameraWorldPos[1] = eye.y;
             packet.uniforms.cameraWorldPos[2] = eye.z;
@@ -204,14 +221,14 @@ int main(int argc, char** argv) {
             RenderCore::framePackets().publish();
         }
         const float light[3] = {1, .95f, .88f}, ambient[3] = {.18f, .2f, .25f};
-        gos_SetPropLightContract(light, ambient, 0, sun.data());
+        gos_SetPropLightContract(light, ambient, 0, &lightDir.x);
         GpuStaticPropInstance instance{};
         for (int i = 0; i < 4; ++i) instance.modelMatrix[i * 5] = 1;
-        instance.actorTint = 1u << 17; // prop_light_contract.h: neutral terrain light
+        instance.actorTint = mc2::prop_light::kNeutral | 0xffffu;
         batcher.submitCachedInstance(instance);
         auto* post = getGosPostProcess();
         post->beginScene();
-        mc2_vk_shadow_island_run_movers(reinterpret_cast<const float*>(&vp), sun.data(), &instance, 1);
+        mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, &instance, 1);
         mc2_vk_shadow_island_submit_frame();
         // A floor supplies the production ground-lighting descriptor set as well
         // as a receiver. Stock terrain replaces this feed in the P0 scene.
@@ -226,7 +243,7 @@ int main(int argc, char** argv) {
         terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
         terrain.atlasOneOverWorldUnits = 1.f / 256;
         terrain.lightingEnabled = 1; terrain.ambientFloor = .2f; terrain.ambientDayGate = 1;
-        std::copy_n(sun.data(), 3, terrain.terrainLightDir);
+        std::copy_n(&lightDir.x, 3, terrain.terrainLightDir);
         std::copy_n(&eye.x, 3, terrain.cameraPosMC2);
         std::fill_n(terrain.missionFlatLight, 3, 1.f);
         std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
