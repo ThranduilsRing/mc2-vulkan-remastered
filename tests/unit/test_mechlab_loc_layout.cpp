@@ -8,6 +8,17 @@
 
 using namespace mc2::mechlab_loc;
 
+TEST_CASE("mechlab loc: title switch fits the title bar and divides its hit area") {
+    const auto rect = toggleRect();
+    CHECK(rect.x >= 18);
+    CHECK(rect.y >= 12);
+    CHECK(rect.y + rect.h <= 38);
+    CHECK(rect.x + rect.w <= 447);
+    CHECK(rect.w / 2 >= 87);
+    CHECK(rect.contains(rect.cx() - 1, rect.y + 1));
+    CHECK(rect.contains(rect.cx() + 1, rect.y + 1));
+}
+
 TEST_CASE("mechlab loc: record sheet uses the same contained geometry at every resolution") {
     for (const Canvas cv : {Canvas{1,1,0,0},Canvas{2.4f,1.8f,0,0},Canvas{4.8f,3.6f,0,0}}) {
         for (int p=0;p<8;++p) {
