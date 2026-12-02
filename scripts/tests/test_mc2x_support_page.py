@@ -26,7 +26,7 @@ def test_mc2x_data_gives_two_pages_with_prices():
     pages, entries = _pages(mc2x_import.build_support_page(_table()))
     assert pages == 2 and len(entries) == 10
     assert {e[1]: int(e[3]) for e in entries}["LCAC"] == 250000
-    assert {e[1]: int(e[4]) for e in entries}["STINGER"] == 1420
+    assert {e[1]: int(e[4]) for e in entries}["STING"] == 1420
 
 
 def test_no_prices_means_one_page():
