@@ -17,6 +17,7 @@ inline constexpr ScreenCell kScreens[] = {
     {"options", -6, -6},
     {"options_advanced", -6, -6},   // Options > Graphics opened on its ADVANCED page
     {"loadgame", -3, -3},
+    {"loadsave", -3, -3},   // the saved-game Load dialog (MC2_BOOT_TO_SCREEN=loadsave); the campaign picker is loadgame
     {"encyclopedia", -2, -2},
     {"promotion", kPromotionCell, kPromotionCell}, // post-mission panel, captured by promotionTick, not a grid cell
     {"campaign_missions", 0, 1},  // mission selection (campaign / globe screen)
