@@ -20,7 +20,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-DEFAULT_INSTALL = "A:/Games/mc2-opengl/mc2-win64-v0.4"
+DEFAULT_INSTALL = "A:/Games/mc2-opengl/mc2-win64-v0.4"  # drive-path: ok owner play install; PC-only audit tool, --install overrides
 STRING_BASE = 30000
 NAME_SECTIONS = ("buildingdata", "turretdata", "gatedata")
 BLOCK = re.compile(r"^(String|LegacyTextAlias)\s*\{(.*?)^\}", re.S | re.M)
