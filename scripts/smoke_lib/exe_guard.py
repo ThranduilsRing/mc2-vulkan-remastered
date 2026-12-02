@@ -110,6 +110,9 @@ def exe_has_offscreen(exe, chunk: int = 8 << 20) -> bool:
 
 def git_is_ancestor(base: str, sha: str) -> Optional[bool]:
     """`base` is an ancestor of `sha` in this repo; None when git cannot say."""
+    # A seeded harness copy (the farm laptop) has no history to ask; that is "cannot say", not "stale".
+    if not (_REPO_ROOT / ".git").exists():
+        return None
     try:
         r = subprocess.run(["git", "-C", str(_REPO_ROOT), "merge-base", "--is-ancestor", base, sha],
                            capture_output=True, timeout=20, **child_kwargs(redirected=True))
