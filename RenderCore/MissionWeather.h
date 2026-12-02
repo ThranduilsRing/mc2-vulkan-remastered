@@ -99,8 +99,9 @@ class MissionWeather {
                 const auto id = layer.at("id").get<std::string>();
                 const auto base = number(layer.at("baseM")), top = number(layer.at("topM"));
                 const auto coverage = number(layer.at("coverage"));
-                require(!id.empty() && top > base && coverage >= 0 && coverage <= 1 &&
-                        result.clouds.emplace(id, std::array{base, top, coverage}).second, "invalid cloud layer");
+                const auto [position, inserted] = result.clouds.emplace(id, std::array{base, top, coverage});
+                require(!id.empty() && top > base && coverage >= 0 && coverage <= 1 && inserted,
+                        "invalid cloud layer");
             }
         }
         const auto& environment = doc.at("environment");
