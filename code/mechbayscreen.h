@@ -85,8 +85,10 @@ private:
 	aAnimation			removeWeightAnim;
 	long				removeWeightAmount;
 
-	long				weightCenterX;
-	long				weightCenterY;
+	float				weightCenterX;
+	float				weightCenterY;
+	float				weightRadiusX;
+	float				weightRadiusY;
 	long				weightStartColor;
 	long				weightEndColor;
 

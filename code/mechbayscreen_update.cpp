@@ -2,45 +2,32 @@
 // Declared in the class headers; shared names in mechbayscreen_internal.h.
 #include "mechbayscreen_internal.h"
 #include "mc2fmt.h"
+#include <algorithm>
 #include "dropweight_rules.h"
 #include "logistics_battle_value.h"
 
 
 void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 {
-		// there are 20 rays, each 9 degrees
-	// they should be 50 pixels long
-	float currentDropWeight = LogisticsData::instance->getCurrentDropWeight();
-	float maxDropWeight = LogisticsData::instance->getMaxDropWeight();
-	long numAddBars = 0;
-	long numRemoveBars = 0;
-
+	const float current = LogisticsData::instance->getCurrentDropWeight();
+	const float limit = LogisticsData::instance->getMaxDropWeight();
+	const auto bars = [limit](float weight) {
+		return limit > 0.f ? static_cast<int>(20.f * std::clamp(weight / limit, 0.f, 1.f) + .5f) : 20;
+	};
+	const int numberOfBars = bars(current);
+	int firstNewBar = numberOfBars;
+	int previousBars = numberOfBars;
 	long addColor = 0;
-	long removeColor = 0;		
-
-	long numberOfBars = 20;
-	if ( maxDropWeight != 0 )
-	{
-		float percent = currentDropWeight/maxDropWeight;
-		percent *= 20.f;
-		numberOfBars = percent + .5;
-	}
-
+	long removeColor = 0;
 	if ( addWeightAnim.isAnimating() && !addWeightAnim.isDone() )
 	{
 		addColor = addWeightAnim.getColor();
-		float percent = (currentDropWeight - addWeightAmount) / maxDropWeight;
-		percent *= 20.f;
-		numAddBars = percent + .5;
-		numAddBars = numberOfBars - numAddBars;
+		firstNewBar = bars(current - addWeightAmount);
 	}
-
 	if ( removeWeightAnim.isAnimating() && !removeWeightAnim.isDone() )
 	{
-		addColor = removeWeightAnim.getColor();
-		float percent = removeWeightAmount / maxDropWeight;
-		percent *= 20.f;
-		numRemoveBars = percent + .5;
+		removeColor = removeWeightAnim.getColor();
+		previousBars = bars(current + removeWeightAmount);
 	}
 
 	gos_VERTEX v[3];
@@ -63,25 +50,25 @@ void MechBayScreen::drawWeightMeter(long xOffset, long yOffset)
 	const bool bBridged = aObject::getGuiBridgeTransform( bSx, bSy, bOx, bOy );
 	 
 	float curArc = 180.f;
-	float curX = 50.f * cos( DEGREES_TO_RADS * curArc );
-	float curY = 50.f * ( classicStyle ? 1.f : kWeightGroupK ) * sin( DEGREES_TO_RADS * curArc );
-	for (int i= 0; i < numberOfBars + numRemoveBars; i++ )
+	float curX = weightRadiusX * cos( DEGREES_TO_RADS * curArc );
+	float curY = weightRadiusY * sin( DEGREES_TO_RADS * curArc );
+	for (int i= 0; i < previousBars; i++ )
 	{
 
 		v[1].x = curX + weightCenterX + xOffset;
 		v[1].y = curY + weightCenterY + yOffset;
 
 		curArc += 9.f;
-		curX = 50.f * cos( DEGREES_TO_RADS * curArc );
-		curY = 50.f * ( classicStyle ? 1.f : kWeightGroupK ) * sin( DEGREES_TO_RADS * curArc );
+		curX = weightRadiusX * cos( DEGREES_TO_RADS * curArc );
+		curY = weightRadiusY * sin( DEGREES_TO_RADS * curArc );
 
 		v[2].x = curX + weightCenterX + xOffset;
 		v[2].y = curY + weightCenterY + yOffset;
 
-		if ( i >= numberOfBars - numAddBars )
-			v[0].argb = v[1].argb = v[2].argb = addColor;
-		else if ( i >= numberOfBars )
+		if ( i >= numberOfBars )
 			v[0].argb = v[1].argb = v[2].argb = removeColor;
+		else if ( i >= firstNewBar )
+			v[0].argb = v[1].argb = v[2].argb = addColor;
 		else
 			v[0].argb = v[1].argb = v[2].argb = interpolateColor( weightStartColor, weightEndColor, i * .05 );
 
@@ -274,7 +261,7 @@ void MechBayScreen::update()
 				{
 					if ( 0 == LogisticsData::instance->getVariantsInInventory( pDragMech->getVariant(), 0 ) )
 					{ 
-						MechListBoxItem* item = new MechListBoxItem( pDragMech, 0 );
+						MechListBoxItem* item = new MechListBoxItem( pDragMech, 0, false );
 						int index = mechListBox.AddItem( item );
 						mechListBox.SelectItem( index );
 					}
@@ -301,7 +288,7 @@ void MechBayScreen::update()
 				{
 					if ( 0 == LogisticsData::instance->getVariantsInInventory( pDragMech->getVariant(), 0 ) )
 					{
-						MechListBoxItem* item = new MechListBoxItem( pDragMech, 0 );
+						MechListBoxItem* item = new MechListBoxItem( pDragMech, 0, false );
 						int index = mechListBox.AddItem( item );
 						mechListBox.SelectItem( index );
 					}

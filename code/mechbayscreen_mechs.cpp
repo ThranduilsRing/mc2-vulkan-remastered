@@ -63,7 +63,7 @@ void MechBayScreen::removeSelectedMech()
 				return;
 			if ( 0 == LogisticsData::instance->getVariantsInInventory( pMech->getVariant(), 0 ) )
 			{
-				MechListBoxItem* item = new MechListBoxItem( pMech, 0 );
+				MechListBoxItem* item = new MechListBoxItem( pMech, 0, false );
 				mechListBox.AddItem( item );
 			}
 
