@@ -513,6 +513,17 @@ bool applyPilot(aObject& widget, long index) {
     return true;
 }
 
+bool applyDefaultPilot(aObject& widget) {
+    init();
+    const Icon* icon = registry.find("pilot/00");
+    if (!icon || !texture) return false;
+    if (widget.getTextureHandle() != texture) widget.setTexture(mc2::textures::retain(texture));
+    widget.setFileWidth(static_cast<float>(registry.edge)); widget.setFileHeight(static_cast<float>(registry.edge));
+    widget.setUVs(static_cast<float>(icon->x), static_cast<float>(icon->y),
+                  static_cast<float>(icon->x + icon->width), static_cast<float>(icon->y + icon->height));
+    return true;
+}
+
 const Icon& damageRect(long slot) {
     init();
     if (slot < 0 || slot >= kDamageSlots) return resolve("damage/" + std::to_string(slot));

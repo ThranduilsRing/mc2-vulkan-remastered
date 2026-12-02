@@ -254,3 +254,24 @@ TEST_CASE("icon_atlas_harness/hud_shrink_averages_instead_of_skipping_pixels") {
     CHECK((one[0] & 0x00ffffff) == 0x0000ff);
     CHECK((one[0] >> 24) == 128);
 }
+
+TEST_CASE("icon_atlas_harness/pilot_grid_cell_in_bounds_or_default") {
+    float u0 = -1, v0 = -1, u1 = -1, v1 = -1;
+    // Mother's Clan atlas: 512x512, 20x28 cells, 24 per row. Flash 30, Longshot 31, Twitch 32, Marceror 40, Chopper 29, Bubba 28.
+    const struct { long index; float x, y; } cases[] = {{28, 80, 28}, {29, 100, 28}, {30, 120, 28}, {31, 140, 28}, {32, 160, 28}, {40, 320, 28}};
+    for (const auto& c : cases) {
+        REQUIRE_MESSAGE(pilotGridCell(c.index, 512, 512, 20, 28, 0, u0, v0, u1, v1), c.index);
+        CHECK(u0 == c.x); CHECK(v0 == c.y); CHECK(u1 == c.x + 20); CHECK(v1 == c.y + 28);
+    }
+    CHECK(pilotGridCell(11, 256, 256, 20, 28, 28, u0, v0, u1, v1));   // stock atlas keeps 12 columns
+    CHECK(u0 == 220);
+    // Stock sheet: ids 28..31 (a mod roster past the stock set) must not land on the eject tile or blanks.
+    for (long i = 28; i < 100; ++i) {
+        REQUIRE(pilotGridCell(i, 256, 256, 20, 28, 28, u0, v0, u1, v1));
+        const long cell = static_cast<long>(v0 / 28) * 12 + static_cast<long>(u0 / 20);
+        CHECK_MESSAGE(cell == i % 28, i);
+    }
+    CHECK_FALSE(pilotGridCell(-1, 512, 512, 20, 28, 0, u0, v0, u1, v1));       // unknown id -> default portrait
+    CHECK_FALSE(pilotGridCell(100000, 512, 512, 20, 28, 0, u0, v0, u1, v1));   // past the atlas -> default portrait
+    CHECK_FALSE(pilotGridCell(0, 0, 0, 20, 28, 0, u0, v0, u1, v1));            // atlas size unknown
+}
