@@ -547,6 +547,18 @@ namespace
         return ToLower(Trim(source)) == "mc2res";
     }
 
+    // The catalog's stock placeholder text for an unnamed slot (the spreadsheet word, any case).
+    bool IsUndefinedPlaceholder(std::string_view text)
+    {
+        return ToLower(Trim(text)) == "undefined";
+    }
+
+    std::string_view KeyText(const CatalogState& state, const std::string& key)
+    {
+        const auto it = state.byKey.find(key);
+        return it == state.byKey.end() ? std::string_view() : std::string_view(it->second.text);
+    }
+
     void StoreStringRecord(const StringRecord& record)
     {
         if (record.key.empty())
@@ -561,6 +573,17 @@ namespace
         else
         {
             Trace("duplicate String key '%s' from %s; keeping first", record.key.c_str(), record.sourceFile.c_str());
+        }
+
+        // A mod layer's real text for a legacy id beats the stock alias and the stock "undefined" placeholder behind it
+        // (stock aliases point 33xxx/34xxx building, gate and turret name slots at placeholder Mechlopedia rows).
+        const bool modOverridesPlaceholder = record.legacyId > 0 && state.stockTaken && !SourceIsMC2Res(record.source) &&
+            !IsUndefinedPlaceholder(record.text);
+        if (modOverridesPlaceholder)
+        {
+            const auto aliasIt = state.keyByLegacyAlias.find(record.legacyId);
+            if (aliasIt != state.keyByLegacyAlias.end() && IsUndefinedPlaceholder(KeyText(state, aliasIt->second)))
+                state.keyByLegacyAlias.erase(aliasIt);
         }
 
         if (record.legacyId > 0)
@@ -591,6 +614,12 @@ namespace
                     // Mod/game-specific entry overrides mc2res placeholder (e.g. "undefined")
                     Trace("legacyId %ld: mod key '%s' overrides mc2res placeholder '%s'",
                           record.legacyId, record.key.c_str(), priorKey.c_str());
+                    priorKey = record.key;
+                    state.legacySourceById[record.legacyId] = record.source;
+                }
+                else if (modOverridesPlaceholder && IsUndefinedPlaceholder(KeyText(state, priorKey)))
+                {
+                    Trace("legacyId %ld: mod key '%s' replaces placeholder '%s'", record.legacyId, record.key.c_str(), priorKey.c_str());
                     priorKey = record.key;
                     state.legacySourceById[record.legacyId] = record.source;
                 }

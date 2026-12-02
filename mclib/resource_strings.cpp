@@ -7,6 +7,7 @@
 #include <deque>
 #include <string>
 
+#include <cctype>
 #include <cstring>
 
 HSTRRES gosResourceHandle = nullptr;
@@ -97,6 +98,17 @@ int mc2::names::displaySlot(int savedSlot, std::string_view name)
     // A missing, blank or runtime slot names nothing: the unit labels by its name (a mod row can carry free text or no ID).
     const int slot = savedSlot < 0 || isRuntimeNameId(savedSlot) ? 0 : savedSlot;
     return slotOrFallback(slot, resolve(resource(slot), name, "", ""));
+}
+
+int mc2::names::objectNameSlot(long typeNameId, std::string_view appearanceName, std::string_view classLabel)
+{
+    constexpr long kStringBase = 30000; // IDS_MC2_STRING_START
+    const int slot = static_cast<int>(typeNameId < kStringBase ? typeNameId + kStringBase : typeNameId);
+    std::string lower(appearanceName);
+    for (char& c : lower)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    const bool wall = lower.find("wall") != std::string::npos || lower.find("fence") != std::string::npos;
+    return slotOrFallback(slot, wall ? std::string_view("Wall") : classLabel);
 }
 
 int mc2::names::slotOrFallback(int slot, std::string_view fallback)

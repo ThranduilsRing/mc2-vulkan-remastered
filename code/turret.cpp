@@ -1,4 +1,5 @@
 #include "tick_commit.h"
+#include "unit_name_slot.h"
 //***************************************************************************
 //
 //	turret.cpp -- File contains the Turret Object code
@@ -2039,14 +2040,7 @@ void Turret::extractRenderView (mc2::render_view::RenderView& view)
 			view.barStatus = barStatus;
 		}
 
-		if ((static_cast<TurretTypePtr>(getObjectType()))->turretTypeName < IDS_MC2_STRING_START)
-		{
-			view.nameId = (static_cast<TurretTypePtr>(getObjectType()))->turretTypeName + IDS_MC2_STRING_START;
-		}
-		else
-		{
-			view.nameId = (static_cast<TurretTypePtr>(getObjectType()))->turretTypeName;
-		}
+		view.nameId = mc2::names::objectNameSlot((static_cast<TurretTypePtr>(getObjectType()))->turretTypeName, getObjectType()->getAppearanceTypeName() ? getObjectType()->getAppearanceTypeName() : "", "Turret");
 
 
 		windowsVisible = turn;
