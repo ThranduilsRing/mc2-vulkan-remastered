@@ -272,6 +272,8 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         mod.author = text("author");
         const auto by = description.find("By:");
         if (mod.author.empty() && by != std::string::npos) mod.author = description.substr(by + 3);
+        // These legacy manifests omit the credit supplied in the original pack readmes.
+        if (mod.author.empty() && (id == "DarkRain" || id == "TangoMaster")) mod.author = "Wolfman";
         const auto first = mod.author.find_first_not_of(" \t");
         mod.author = first == std::string::npos ? "Unknown (credits not supplied)" : mod.author.substr(first);
         mod.group = text("campaign_group");
@@ -282,10 +284,14 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         const bool magic = !id.starts_with("MC2X-") && (text("tag") == "Magic" || omni)
                            && ((mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign")) || mod.campaigns.contains("mw2mercs"));
         if (magic) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }
-        else if (mod.group.empty() && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
+        else if (mod.group.empty() && (id.starts_with("MC2X-") || std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end())) mod.group = "MC2X";
         else if (mod.group.empty() && (id.starts_with("MCO-") || omni)) mod.group = "MechCommander Omnitech";
         if (id == "MechCommanderOmnitech" && !manifestExists) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }   // MCO itself: Magic's
-        mod.tag = id == "keid-v" ? "Keid-V" : std::string();
+        if (id == "keid-v") {
+            // Legacy Keid V pack predates campaign_group and declares no compatibility dependency.
+            mod.tag = "Keid-V";
+            if (mod.group.empty()) mod.group = "MC2X";
+        }
         const auto dash = description.find(" - ");
         if (dash != std::string::npos && by != std::string::npos) {
             mod.name = description.substr(dash + 3, by - dash - 3);
