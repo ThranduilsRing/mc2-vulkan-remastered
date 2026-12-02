@@ -143,8 +143,8 @@
    "LG02": 0,
    "LG03": 164,
    "LG04": 15,
-   "LG05": 122,
-   "LG06": 72,
+   "LG05": 125,
+   "LG06": 73,
    "LG07": 2,
    "LG08": 3,
    "LG09": 3,
@@ -228,7 +228,7 @@
    "LG17": 0,
    "LG18": 0,
    "LG19": 0,
-   "LG20": 8
+   "LG20": 9
   },
   "tools": {
    "LG01": 0,
@@ -1433,6 +1433,7 @@
   "code/brain_task_queue.h": {},
   "code/brain_world_snapshot.h": {},
   "code/building_value_codec.h": {},
+  "code/call_in_rp.h": {},
   "code/called_shot_floor.h": {},
   "code/camera_start_pick.h": {},
   "code/campaign_economy.h": {},
@@ -1773,9 +1774,13 @@
    "LG05": 5
   },
   "code/logisticsdialog.cpp": {
+   "LG05": 2,
+   "LG06": 1,
    "LG11": 7
   },
-  "code/logisticsdialog.h": {},
+  "code/logisticsdialog.h": {
+   "LG05": 1
+  },
   "code/logisticserrors.h": {},
   "code/logisticsmech.cpp": {
    "LG17": 1
@@ -3521,6 +3526,9 @@
   "tests/unit/test_authored_order_seam.cpp": {
    "LG20": 1
   },
+  "tests/unit/test_combat_retirement_seam.cpp": {
+   "LG20": 1
+  },
   "tests/unit/test_preferences.cpp": {
    "LG20": 2
   },
@@ -3540,7 +3548,7 @@
    "LG20": 1
   }
  },
- "head": "4d1a32443",
+ "head": "3ce85a935",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
