@@ -427,14 +427,6 @@ DWORD load(mc2::czstring path, gos_TextureFormat format, DWORD hints, DWORD vari
             source->bytes=std::make_shared<const Bytes>(std::move(rgba));
             source->width=source->height=source->logicalWidth=source->logicalHeight=static_cast<DWORD>(w);
             source->uvScale=4; source->hints |= gosHint_Try32bpp;
-            // A sidecar of art that was never upscaled (the 128 px per-pilot photo) is 1:1 with its archive original; uvScale 4
-            // there made legacy sub-rect UVs span four times the texture (a 92x128 crop drew the whole 128 px sheet incl. its magenta key).
-            if (w<=256) {
-                const auto original=ReadArchiveBytes(path,kMaxSourceBytes);
-                TGAFileHeader authored{};
-                if (original.size()>=sizeof(TGAFileHeader)) memcpy(&authored,original.data(),sizeof(authored));
-                if (authored.width>0 && static_cast<DWORD>(w)==static_cast<DWORD>(authored.width)) source->uvScale=1;
-            }
             source->cookedBc7=cooked.vkFormat==145 || cooked.vkFormat==146;
         }
     }
