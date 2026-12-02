@@ -747,6 +747,8 @@ bool LogisticsVariant::addComponent( int idFromFitFile, long& x, long& y )
 			}
 		}
 
+		if ( x == -1 && y == -1 && offGridPlacement )
+			findOffGridCell( componentWidth, componentHeight, x, y );
 		if ( x == -1 && y == -1 )
 			return 0;
 
