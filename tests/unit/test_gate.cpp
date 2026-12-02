@@ -16,6 +16,9 @@
 //   * live   -- the real table: slot caching, invalidate/invalidateAll, lookupName, the
 //               per-site Rule override, dumpConfigWith() output.
 #include "doctest.h"
+#ifndef _WIN32
+#include "contract_process.h"
+#endif
 #include <stdexcept>
 
 #include "Gates/gate.h"
@@ -938,7 +941,9 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
         REQUIRE(waited == WAIT_OBJECT_0);
         CHECK(status == 0);
 #else
-        char* args[] = {const_cast<char*>("/proc/self/exe"), const_cast<char*>(testName), nullptr};
+        auto executable = contractModulePath().string();
+        REQUIRE_FALSE(executable.empty());
+        char* args[] = {executable.data(), const_cast<char*>(testName), nullptr};
         pid_t pid{};
         REQUIRE(posix_spawn(&pid, args[0], nullptr, nullptr, args, environ) == 0);
         int status{};

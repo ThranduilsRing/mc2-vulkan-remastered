@@ -13,20 +13,40 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
-inline std::filesystem::path contractExecutable(const char* name)
+inline std::filesystem::path contractModulePath()
 {
 #ifdef _WIN32
     wchar_t module[32768];
     if (!GetModuleFileNameW(nullptr, module, 32768)) return {};
-    return std::filesystem::path(module).parent_path() / (std::string(name) + ".exe");
+    return module;
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> module(size);
+    if (_NSGetExecutablePath(module.data(), &size) != 0) return {};
+    return module.data();
 #else
     char module[4096];
     const auto size = readlink("/proc/self/exe", module, sizeof(module) - 1);
     if (size < 0) return {};
     module[size] = 0;
-    return std::filesystem::path(module).parent_path() / name;
+    return module;
+#endif
+}
+
+inline std::filesystem::path contractExecutable(const char* name)
+{
+    const auto module = contractModulePath();
+    if (module.empty()) return {};
+#ifdef _WIN32
+    return module.parent_path() / (std::string(name) + ".exe");
+#else
+    return module.parent_path() / name;
 #endif
 }
 
