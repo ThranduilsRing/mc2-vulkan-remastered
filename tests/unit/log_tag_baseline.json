@@ -238,6 +238,15 @@
    "count": 1
   },
   {
+   "tag": "ABL_STACK_REPAIR",
+   "ver": -1,
+   "stream": "stderr",
+   "keys": [
+    "key"
+   ],
+   "count": 1
+  },
+  {
    "tag": "ABORT_RELOAD",
    "ver": -1,
    "stream": "stderr",
