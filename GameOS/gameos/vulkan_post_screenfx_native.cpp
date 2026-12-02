@@ -51,6 +51,8 @@
 
 
 #include <volk.h>
+#include "Gates/render_options.h"
+#include "visual_tuning_profile.h"
 
 #include <vk_mem_alloc.h>
 
@@ -1057,7 +1059,9 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
         // Cloud shadows are sun shadows: they fade at night like the others (vulkan_mover_shadow.cpp).
         p.cloudStrength = cloudStrength_ * (1.0f - 0.85f * mc2NightLightFactor());
         p.cloudOctaves  = cloudOctaves_;
-        p.cloudEnable   = 1;   // gated in C++ above; 1 inside the pass (GL parity)
+        const bool volumetric = mc2::options::current().atmosphereQuality > 0 && skyNumber_ > 0
+            && !visualTuning_environment().lighting.night;
+        p.cloudEnable = volumetric ? 2 : 1;
         p.cloudWaterElev = getWaterElevation();
         p.cloudWaterScale = s_cloudWaterScale;
         {
@@ -1066,7 +1070,7 @@ unsigned gosPostProcess::runVkPostScreenFxNative()
             const float len = std::sqrt(lx * lx + ly * ly + lz * lz);
             if (len > 1e-6f) { lx /= len; ly /= len; lz /= len; } else { lx = ly = 0.f; lz = 1.f; }
             const float minSin = std::sin(mc2ShadowMinSunAltDeg() * 0.0174532925f);
-            if (lz < minSin) {  // clamp elevation to the shadow sun's floor, keep azimuth
+            if (!volumetric && lz < minSin) {  // Legacy shadow floor for the authored sky.
                 const float h = std::sqrt(lx * lx + ly * ly);
                 const float k = h > 1e-6f ? std::sqrt(1.f - minSin * minSin) / h : 0.f;
                 lx *= k; ly *= k; lz = minSin;
