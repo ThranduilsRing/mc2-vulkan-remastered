@@ -66,6 +66,37 @@ def test_refuses_only_when_the_nightly_worktree_is_dirty(monkeypatch, tmp_path):
     assert nightly_gate.refusal() is None
 
 
+def test_prepare_resets_staged_inputs_before_building(monkeypatch, tmp_path):
+    import subprocess
+    def git(*args):
+        return subprocess.run(["git", "-C", str(tmp_path), *args], check=True,
+                              capture_output=True, text=True).stdout.strip()
+    git("init")
+    git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "base")
+    dirty = tmp_path / "staged.py"
+    dirty.write_text("stale")
+    git("add", "staged.py")
+    monkeypatch.setattr(nightly_gate, "ROOT", str(tmp_path))
+    monkeypatch.setattr(nightly_gate, "NIFTY", "HEAD")
+    calls = []
+    def child(cmd, label):
+        calls.append(cmd)
+        if cmd[0] == "git":
+            return subprocess.run(cmd, cwd=tmp_path, capture_output=True).returncode
+        assert git("status", "--porcelain") == ""
+        return 0
+    monkeypatch.setattr(nightly_gate, "run_child", child)
+    assert nightly_gate.prepare_worktree() is None
+    assert calls[0] == ["git", "reset", "--hard", "HEAD"]
+    assert not dirty.exists() and git("status", "--porcelain") == ""
+
+
+def test_nightly_children_ignore_ambient_lane_settings(monkeypatch):
+    monkeypatch.setenv("MC2_GATE_NIGHTLY", "1")
+    monkeypatch.setenv("MC2_NINJA_TREE", "A:/Games/mc2-slot01/build64-ninja")
+    assert not any(k.startswith("MC2_") for k in nightly_gate.child_env())
+
+
 def test_plan_is_non_none_with_mc2_main_on_another_branch(monkeypatch):
     import datetime
 
@@ -146,6 +177,14 @@ def test_promote_refuses_untriaged_nightly_fail(tmp_path):
     (d / "gate-verdict.json").write_text(json.dumps({"verdict": "FAIL"}))
     assert lane_merge_stage.untriaged_nightly_fail(str(tmp_path))
     (d / "triage.md").write_text("known")
+    assert lane_merge_stage.untriaged_nightly_fail(str(tmp_path))
+    (d / "triage.md").write_text("Cause: checkout drift\nEvidence: missing.log")
+    assert lane_merge_stage.untriaged_nightly_fail(str(tmp_path))
+    (d / "triage.md").write_text("Evidence: gate-verdict.json")
+    assert lane_merge_stage.untriaged_nightly_fail(str(tmp_path))
+    (d / "triage.md").write_text("Cause:\nEvidence: gate-verdict.json")
+    assert lane_merge_stage.untriaged_nightly_fail(str(tmp_path))
+    (d / "triage.md").write_text("Cause: checkout drift\nEvidence: gate-verdict.json")
     assert lane_merge_stage.untriaged_nightly_fail(str(tmp_path)) == []
     e = tmp_path / "nightly-2026-11-07"
     e.mkdir()
