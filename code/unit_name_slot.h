@@ -17,4 +17,8 @@ int slotOrFallback(int slot, std::string_view fallback);
 // nothing. A save written before slots and labels were split holds a runtime ID; it labels by `name`.
 int displaySlot(int savedSlot, std::string_view name);
 
+// The label ID for a building, gate or turret: its authored name slot (a FIT value below the table base is
+// relative to it), or a type-based runtime name ("Wall", else `classLabel`) when the slot names nothing.
+int objectNameSlot(long typeNameId, std::string_view appearanceName, std::string_view classLabel);
+
 } // namespace mc2::names

@@ -84,6 +84,7 @@
 #endif
 
 #include "../resource.h"
+#include "unit_name_slot.h"
 
 constexpr auto BLIP_FRAME_RATE = 0.067;
 //extern unsigned long NextIdNumber;
@@ -1126,14 +1127,7 @@ void Building::extractRenderView (mc2::render_view::RenderView& view) {
 			view.barStatus = barStatus;
 		}
 
-		if ((static_cast<BuildingTypePtr>(getObjectType()))->buildingTypeName < IDS_MC2_STRING_START)
-		{
-			view.nameId = (static_cast<BuildingTypePtr>(getObjectType()))->buildingTypeName + IDS_MC2_STRING_START;
-		}
-		else
-		{
-			view.nameId = (static_cast<BuildingTypePtr>(getObjectType()))->buildingTypeName;
-		}
+		view.nameId = mc2::names::objectNameSlot((static_cast<BuildingTypePtr>(getObjectType()))->buildingTypeName, getObjectType()->getAppearanceTypeName() ? getObjectType()->getAppearanceTypeName() : "", "Building");
 
 
 		windowsVisible = turn;
