@@ -104,7 +104,8 @@ bool RollDice (long percent)
 	// DETERMINISTIC-RNG-1 (RISK#2): stock RollDice calls CRT rand() DIRECTLY,
 	// bypassing gos_rand. Under MC2_DETERMINISTIC_RNG it must share the single
 	// LCG stream, so route through gos_rand() (same 15-bit [0,32767] range as
-	// the legacy `rand()%(1<<15)`, identical shaping). Gate OFF = exact CRT path.
+	// the legacy CRT draw on Windows, identical shaping). Mask wider CRT draws
+	// so the legacy path still uses 15 bits on POSIX and the multiply fits int.
 	static bool s_checked = false;
 	static bool s_det     = false;
 	if (!s_checked) {
@@ -113,7 +114,7 @@ bool RollDice (long percent)
 	}
 	if (s_det)
 		return (((gos_rand()*100)>>15) < percent);
-	return (((rand()*100)>>15) < percent);			// Optimized the % out
+	return ((((rand() & 0x7fff)*100)>>15) < percent);
 }
 
 
