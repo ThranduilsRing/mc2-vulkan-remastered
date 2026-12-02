@@ -98,6 +98,23 @@ def validate(root, check_files=False):
     return errors
 
 
+def validate_mod_json(root):
+    """Shape check of a mod folder that has mod.json but no package.json."""
+    errors = []
+    try:
+        mod = read_json(Path(root) / "mod.json")
+    except (OSError, ValueError) as exc:
+        return [str(exc)]
+    if not isinstance(mod.get("id"), str) or not ID.fullmatch(mod["id"].lower()):
+        errors.append("mod.json: invalid id")
+    deps = mod.get("dependencies", [])
+    if not isinstance(deps, list) or any(not isinstance(d, str) or not d for d in deps):
+        errors.append("mod.json: dependencies must be a list of ids")
+    if not (Path(root) / "data").is_dir():
+        errors.append("missing data directory")
+    return errors
+
+
 def file_hash(path):
     h = hashlib.sha256()
     with open(path, "rb") as stream:
@@ -131,6 +148,17 @@ def main(argv=None):
                     print(f"{'FAIL' if errors else 'PASS'} {mod}: {'; '.join(errors)}")
                 else:
                     print(f"LEGACY {mod}: no package.json")
+            continue
+        if not (root / "package.json").exists() and (root / "mod.json").exists():
+            # Importer output (single-mission packs, mc2x-compat, ...) carries mod.json only; package.json is
+            # generated later by mc2mod pack. Shape-check mod.json instead of failing on the missing file.
+            errors = validate_mod_json(root)
+            failed |= bool(errors)
+            if errors:
+                print(f"FAIL {root}: {'; '.join(errors)}")
+            else:
+                count = sum(1 for _ in payload_files(root))
+                print(f"LEGACY {root}: mod.json only, {count} files; no package.json (not integrity-certified)")
             continue
         errors = validate(root, args.check_files)
         failed |= bool(errors)
