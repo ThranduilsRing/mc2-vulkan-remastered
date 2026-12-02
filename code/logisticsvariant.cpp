@@ -15,6 +15,7 @@ LogisticsVariant.cpp			: Implementation of the LogisticsVariant component.
 #include "unit_display_name.h"
 #include "component_rules.h"
 #include "../GameOS/gameos/utils/mc2log.h"
+#include <charconv>
 #include <filesystem>
 
 
@@ -96,6 +97,15 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 	ID |= ((houseID << 8) & 0x0000ff00);
 	gosASSERT( result == NO_ERR );
 	omniMech = mc2pkg::stockOmniMech(authoredName);
+	// readLong returns zero even for an empty cell, but zero is a real item index.
+	const auto criticalNumber = [file](int row, int col) {
+		char cell[32]{};
+		if (file->readString(row, col, cell, sizeof(cell)) != NO_ERR) return -1;
+		const std::string_view text(cell);
+		int value = -1;
+		const auto end = text.data() + text.size();
+		return std::from_chars(text.data(), end, value).ptr == end ? value : -1;
+	};
 	// Take the largest simultaneous count of each mount type across designer variants.
 	static constexpr int body[]{0,4,5,2,3,1,6,7};
 	for (int offset = 0; ; offset += 97) {
@@ -106,11 +116,12 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 		std::array<std::vector<unsigned>, 8> mounts;
 		std::vector<long> seen;
 		for (int loc = 0; loc < 8; ++loc) for (int slot = 0; slot < 12; ++slot) {
-			long item = -1, id = 255;
-			if (file->readLong(offset + 102 + slot, 2 + loc, item) != NO_ERR || item < 0 || item >= 71 ||
+			const int item = criticalNumber(offset + 102 + slot, 2 + loc);
+			if (item < 0 || item >= 72 ||
 				std::find(seen.begin(), seen.end(), item) != seen.end()) continue;
 			seen.push_back(item);
-			if (file->readLong(offset + 26 + item, 5, id) != NO_ERR) continue;
+			const int id = criticalNumber(offset + 26 + item, 5);
+			if (id < 0 || id == 255) continue;
 			auto component = LogisticsData::instance->getComponent(id);
 			if (!component) continue;
 			const int type = component->get().getType();
