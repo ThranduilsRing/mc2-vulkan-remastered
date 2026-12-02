@@ -999,6 +999,7 @@ bool __stdcall gos_FontGetGlyphDesc( HGOSFONT3D FontHandle, int Char, gos_FontGl
 //		//					/ character (/ not followed by a special code will be displayed as - // is only required to display strings like "//color"
 //
 void __stdcall gos_TextDraw( mc2::czstring Message, ... );
+void gos_TextDrawSingleLine(mc2::czstring text);
 
 
 
