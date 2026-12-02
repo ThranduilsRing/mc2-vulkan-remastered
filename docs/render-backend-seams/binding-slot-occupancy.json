@@ -1,6 +1,6 @@
 {
   "summary": {
-    "glsl_blocks_with_binding": 417,
+    "glsl_blocks_with_binding": 418,
     "native_pairs": 4,
     "fails": 0,
     "warns": 1
@@ -959,7 +959,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/terrain_tier1.frag",
-        "line": 116,
+        "line": 117,
         "role": "TerrainVisualHeightBuf",
         "std": "std430",
         "type": "buffer",
@@ -1728,6 +1728,18 @@
         "role": "u_forestMask",
         "std": null,
         "type": "sampler2D",
+        "source": "shaders/vulkan/terrain_tier1.frag",
+        "branch": {}
+      }
+    ],
+    "set0:binding21": [
+      {
+        "side": "glsl",
+        "file": "shaders/vulkan/terrain_tier1.frag",
+        "line": 88,
+        "role": "u_grassAlbedo",
+        "std": null,
+        "type": "sampler2DArray",
         "source": "shaders/vulkan/terrain_tier1.frag",
         "branch": {}
       }
