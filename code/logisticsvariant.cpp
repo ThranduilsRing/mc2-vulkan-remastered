@@ -98,13 +98,15 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 	gosASSERT( result == NO_ERR );
 	omniMech = mc2pkg::stockOmniMech(authoredName);
 	// readLong returns zero even for an empty cell, but zero is a real item index.
-	const auto criticalNumber = [file](int row, int col) {
+	const auto criticalNumber = [file](int row, int col) -> std::optional<int> {
 		char cell[32]{};
-		if (file->readString(row, col, cell, sizeof(cell)) != NO_ERR) return -1;
+		if (file->readString(row, col, cell, sizeof(cell)) != NO_ERR) return std::nullopt;
 		const std::string_view text(cell);
-		int value = -1;
+		int value = 0;
 		const auto end = text.data() + text.size();
-		return std::from_chars(text.data(), end, value).ptr == end ? value : -1;
+		const auto parsed = std::from_chars(text.data(), end, value);
+		if (parsed.ec != std::errc{} || parsed.ptr != end) return std::nullopt;
+		return value;
 	};
 	// Take the largest simultaneous count of each mount type across designer variants.
 	static constexpr int body[]{0,4,5,2,3,1,6,7};
@@ -116,13 +118,13 @@ int LogisticsChassis::init( CSVFile* file, int chassisID )
 		std::array<std::vector<unsigned>, 8> mounts;
 		std::vector<long> seen;
 		for (int loc = 0; loc < 8; ++loc) for (int slot = 0; slot < 12; ++slot) {
-			const int item = criticalNumber(offset + 102 + slot, 2 + loc);
-			if (item < 0 || item >= 72 ||
-				std::find(seen.begin(), seen.end(), item) != seen.end()) continue;
-			seen.push_back(item);
-			const int id = criticalNumber(offset + 26 + item, 5);
-			if (id < 0 || id == 255) continue;
-			auto component = LogisticsData::instance->getComponent(id);
+			const auto item = criticalNumber(offset + 102 + slot, 2 + loc);
+			if (!item || *item < 0 || *item >= 72 ||
+				std::find(seen.begin(), seen.end(), *item) != seen.end()) continue;
+			seen.push_back(*item);
+			const auto id = criticalNumber(offset + 26 + *item, 5);
+			if (!id || *id < 0 || *id == 255) continue;
+			auto component = LogisticsData::instance->getComponent(*id);
 			if (!component) continue;
 			const int type = component->get().getType();
 			const unsigned mask = type == COMPONENT_FORM_WEAPON_BALLISTIC ? mc2pkg::Ballistic :
