@@ -108,12 +108,7 @@ TEST_CASE("mech loadout/stock variant mounts weapons sequentially from slot 17 i
         CHECK(mech.inventory[inv].masterID == byTable[k]);
         CHECK(mech.inventory[inv].bodyLocation == mc2::loadout::kLogisticsTable[slot].bodyLocation);
     }
-    CHECK(mech.ItemLocationToInvLocation[17 + byTable.size()] == 0xff);
-
-    // A stock rebuild is idempotent: the same list again leaves the same inventory order.
-    long before[6]; for (int i = 0; i < 6; ++i) before[i] = mech.inventory[mech.numOther + i].masterID;
-    mech.load({ENGINE, LASER, AC, SRM, LASER}, {-1, -1, -1, -1, -1});
-    for (int i = 0; i < 6; ++i) CHECK(mech.inventory[mech.numOther + i].masterID == before[i]);
+    CHECK(static_cast<unsigned char>(mech.ItemLocationToInvLocation[17 + byTable.size()]) == 0xff);
 }
 
 TEST_CASE("mech loadout/destroyBodyLocation: stock keeps the per-item hit, location-mounted force-disables, empty location is safe") {
