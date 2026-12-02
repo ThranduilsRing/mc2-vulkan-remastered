@@ -401,6 +401,24 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
 		mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) ) };
 }
 
+static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
+{
+	const auto layers = saveLayers(file);
+	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
+	if (layers != previous)
+	{
+		PlayerFrontEnd::mountLayers(layers);
+		InitModSearchPaths("./mods/");
+		const auto validated = LogisticsData::validateCampaignSave(file);
+		PlayerFrontEnd::mountLayers(previous);
+		InitModSearchPaths("./mods/");
+		if (!validated)
+			return validated;
+		switchModLayers(layers, mechlopedia);
+	}
+	return LogisticsData::instance->load(file);
+}
+
 // A campaign that cannot start or load: tell the player with the existing one-button dialog (the host-left dialog slot) instead of silently doing nothing.
 static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 {
@@ -659,7 +677,7 @@ void MainMenu::update()
 				name += ".fit";
 			FitIniFile file;
 			if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) &&
-				( switchModLayers( saveLayers( file ), mechlopedia ), LogisticsData::instance->load( file ) ) )
+				loadCampaignSave(file, mechlopedia))
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
@@ -965,7 +983,7 @@ void MainMenu::update()
 					bSave = bLoad = 0;
 				}
 				// A save made under other mod layers loads after they are mounted in this session.
-				else if ( ( switchModLayers( saveLayers( file ), mechlopedia ), !LogisticsData::instance->load( file ) ) )
+				else if (!loadCampaignSave(file, mechlopedia))
 				{
 					// the save could not be loaded (logged by load; a campaign-file failure changes no state): stay on the menu
 					endAnim.end();

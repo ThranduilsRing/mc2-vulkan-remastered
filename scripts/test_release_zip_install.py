@@ -32,10 +32,12 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -150,7 +152,7 @@ def verify_tree(install: Path) -> list[str]:
         name = path.name.lower()
         if path.is_file() and (".bak" in name or name.startswith(("harness_", "h2prefs"))):
             failures.append(f"developer artifact must not ship: {path.name}")
-        if path.suffix.lower() == ".cfg" and name not in {"minprefs.cfg", "orgprefs.cfg", "prefs.cfg", "system.cfg"}:
+        if path.suffix.lower() == ".cfg" and name not in {"hiprefs.cfg", "minprefs.cfg", "orgprefs.cfg", "prefs.cfg", "system.cfg"}:
             failures.append(f"non-factory configuration must not ship: {path.name}")
 
     dlls = (REPO_ROOT / "scripts/release-dlls.txt").read_text().splitlines()
@@ -250,6 +252,22 @@ def emit_report(out_path: Path, *, verdict: str, install: Path,
     log(f"report: {out_path} (verdict={verdict})")
 
 
+MENU_READY = "[MENU_READY v1] animation_complete=1 buttons_drawn=1"
+
+
+def first_launch_problem(user_dir: Path, trace: str) -> str | None:
+    if "[BUILD_FINGERPRINT v1]" not in trace or "[RENDER_BACKEND] FATAL" in trace or MENU_READY not in trace:
+        return "first launch did not reach a ready menu with a valid build fingerprint"
+    factory = user_dir / "hiprefs.cfg"
+    if not factory.exists():
+        factory = user_dir / "minprefs.cfg"
+    expected = re.sub(rb"(UseNonWeaponEffects[^\r\n=]*=)[^\r\n]*", rb"\1 TRUE", factory.read_bytes(), count=1)
+    options = user_dir / "options.cfg"
+    if not options.is_file() or options.read_bytes() != expected:
+        return "first launch did not write normalized factory preferences"
+    return None
+
+
 def first_launch(exe: Path, output: Path) -> int:
     """Exercise factory prefs without smoke mode bypassing normal first startup."""
     if (exe.parent / "options.cfg").exists():
@@ -258,24 +276,27 @@ def first_launch(exe: Path, output: Path) -> int:
     env = os.environ.copy()
     env.pop("MC2_SMOKE_MODE", None)
     env["MC2_WINDOW_OFFSCREEN"] = "1"
+    trace_path = output / "first_launch.log"
     try:
-        with (output / "first_launch.log").open("w") as log_file:
-            result = nofocus.run([str(exe)], cwd=str(exe.parent), env=env,
-                                 stdout=log_file, stderr=subprocess.STDOUT, timeout=120)
-    except subprocess.TimeoutExpired:
-        log("FAIL: factory first launch timed out")
-        return 1
+        with trace_path.open("w") as log_file, nofocus.spawn(
+            [str(exe)], cwd=str(exe.parent), env=env, stdout=log_file, stderr=subprocess.STDOUT,
+        ) as proc:
+            deadline = time.monotonic() + 120
+            try:
+                while proc.poll() is None and time.monotonic() < deadline:
+                    if MENU_READY in trace_path.read_text(errors="replace"):
+                        break
+                    time.sleep(0.2)
+                if proc.poll() not in (None, 0):
+                    return proc.returncode
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=10)
     finally:
         host_lease.release()
-    options = exe.parent / "options.cfg"
-    text = (output / "first_launch.log").read_text(errors="replace")
-    if "[BUILD_FINGERPRINT v1]" not in text or "[RENDER_BACKEND] FATAL" in text:
-        log("FAIL: first-launch build fingerprint missing or Vulkan fatal")
-        return 1
-    if result.returncode or not options.is_file():
-        return result.returncode or 1
-    if options.read_bytes() != (exe.parent / "minprefs.cfg").read_bytes():
-        log("FAIL: first launch did not preserve factory preferences")
+    if problem := first_launch_problem(exe.parent, trace_path.read_text(errors="replace")):
+        log(f"FAIL: {problem}")
         return 1
     return 0
 

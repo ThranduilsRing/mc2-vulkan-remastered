@@ -78,6 +78,27 @@ struct ObjectiveObservationFixture {
     ~ObjectiveObservationFixture() { CObjective::s_markerFont = std::move(previous); }
 };
 
+TEST_CASE("Objective transition polling preserves the opposite outcome") {
+    ObjectiveObservationFixture fixture;
+    CObjective success(0), failure(0);
+    success.IsActive(true);
+    failure.IsActive(true);
+    success.Status(OS_SUCCESSFUL);
+    failure.Status(OS_FAILED);
+    SUBCASE("success first") {
+        CHECK_FALSE(failure.StatusChangedSuccess());
+        CHECK(success.StatusChangedSuccess());
+        CHECK(failure.StatusChangedFailed());
+    }
+    SUBCASE("failure first") {
+        CHECK_FALSE(success.StatusChangedFailed());
+        CHECK(failure.StatusChangedFailed());
+        CHECK(success.StatusChangedSuccess());
+    }
+    CHECK_FALSE(success.StatusChangedSuccess());
+    CHECK_FALSE(failure.StatusChangedFailed());
+}
+
 TEST_CASE("ObjectiveObservation/replay preserves causes; decoded frames emit once; stale movies and completed availability emit nothing") {
     struct CountedCondition : CObjectiveCondition {
         int& count;

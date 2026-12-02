@@ -57,6 +57,54 @@ def test_reimport_is_a_noop_until_the_recipe_or_source_changes(tmp_path):
     assert mc2x_import._guard(args, recipe) == 4                         # different source needs --force
 
 
+def test_stale_recipe_cannot_replace_another_source(tmp_path):
+    args = _args(tmp_path)
+    _installed(tmp_path, 1, manifest.source_fingerprint(args.source))
+    marker = tmp_path / "dep/mods/cveg/mc2x_import_report.json"
+    changed = dict(json.loads(marker.read_text()), source_fingerprint="other-source")
+    marker.write_text(json.dumps(changed))
+    assert mc2x_import._guard(args, {"rev": 2}) == 4
+    assert json.loads(marker.read_text()) == changed
+
+
+def test_wrapper_checks_stale_compat_before_matching_campaign_skip(tmp_path, monkeypatch):
+    from tools.mc2_import import import_tool
+
+    deploy = tmp_path / "dep"
+    _installed(tmp_path, 1, "same")
+    compat = deploy / "mods/mc2x-compat"
+    (compat / "data").mkdir()
+    for action, targets, dependency in (
+        ("transfer", ["cveg"], "mc2x-compat"),
+        ("mc2x_import", ["mc2x-compat", "cveg"], None),
+    ):
+        monkeypatch.setattr(import_tool, "classify", lambda _: {
+            "kind": action, "action": action, "source_fingerprint": "same",
+            "needs_compat": dependency, "warnings": [],
+        })
+        monkeypatch.setattr(import_tool, "_plan", lambda *_: [
+            {"tool": action, "args": [], "targets": targets},
+        ])
+        marker = deploy / "mods/cveg/mc2x_import_report.json"
+        marker.write_text(json.dumps({"generated_by": "import_tool", "source_fingerprint": "same"}))
+        def build(_step, _args):
+            stage = next((deploy / "mods").glob(".import-staging-*"))
+            for target in targets:
+                folder = stage / "mods" / target
+                (folder / "data").mkdir(parents=True)
+                (folder / marker.name).write_text(json.dumps({"recipe_rev": 2}))
+            return 0
+
+        monkeypatch.setattr(import_tool, "_run_step", build)
+        result = import_tool.cmd_auto(str(tmp_path), str(deploy))
+        if dependency:
+            assert result["status"] == "skipped"
+            assert any("outdated" in warning for warning in result["warnings"])
+        else:
+            assert result["status"] == "ok"
+            assert json.loads((compat / marker.name).read_text())["recipe_rev"] == 2
+
+
 def test_mod_json_only_pack_validates(tmp_path, capsys):
     pack = tmp_path / "Mission_One"
     (pack / "data" / "missions").mkdir(parents=True)
