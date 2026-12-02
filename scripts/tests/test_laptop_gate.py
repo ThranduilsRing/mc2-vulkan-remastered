@@ -80,7 +80,7 @@ def test_seed_verifies_marker_manifest_and_bytes(tmp_path, monkeypatch, capsys, 
     monkeypatch.setattr(laptop_gate, "seed_stock", lambda: None)
     monkeypatch.setattr(laptop_gate, "scp", lambda *a: transfers.append(a))
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0))
-    monkeypatch.setenv("TEMP", str(tmp_path))
+    monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path)
     laptop_gate.seed()
     output = capsys.readouterr().out
     assert "laptop-vs-PC seed identity: " in output and reason in output
@@ -99,6 +99,24 @@ def test_invalid_pc_seed_cannot_touch_laptop(tmp_path, monkeypatch, files):
     monkeypatch.setattr(laptop_gate, "ssh", lambda *a, **kw: pytest.fail("invalid PC seed used"))
     with pytest.raises(SystemExit, match="PC seed invalid"):
         laptop_gate.seed()
+
+
+def test_pc_seed_refreshes_from_published_only_when_stale(tmp_path, monkeypatch):
+    import seed_parity
+
+    published, seed = tmp_path / "published", tmp_path / "seed"
+    published.mkdir()
+    seed.mkdir()
+    for root, data in ((published, b"new"), (seed, b"old")):
+        (root / "mc2.exe").write_bytes(data)
+        _manifest(root / ".deployed_manifest.csv", {"mc2.exe": data})
+    monkeypatch.setattr(laptop_gate, "PC_V04", published)
+    monkeypatch.setattr(laptop_gate, "PC_SEED", seed)
+    monkeypatch.setattr(seed_parity, "declared_assets", lambda: {})
+    laptop_gate.refresh_pc_seed()
+    assert (seed / "mc2.exe").read_bytes() == b"new"
+    monkeypatch.setattr(seed_parity, "refresh_seed", lambda *args: pytest.fail("current seed refreshed"))
+    laptop_gate.refresh_pc_seed()
 
 
 def test_pack_ships_only_candidate_files_that_differ(tmp_path, monkeypatch):
