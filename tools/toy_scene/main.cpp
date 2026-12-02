@@ -286,6 +286,12 @@ int main(int argc, char** argv) {
     params.roughness = .5f;
     bool rebuild = true, plane = false;
     char albedo[512]{}, normal[512]{}, orm[512]{};
+    constexpr auto atlasNormal = "data/textures/mech_pbr/atlas_normal.ktx2";
+    constexpr auto atlasOrm = "data/textures/mech_pbr/atlas_orm.ktx2";
+    if (std::filesystem::is_regular_file(atlasNormal) && std::filesystem::is_regular_file(atlasOrm)) {
+        std::snprintf(normal, sizeof(normal), "%s", atlasNormal);
+        std::snprintf(orm, sizeof(orm), "%s", atlasOrm);
+    }
     std::vector<std::string> textures;
     for (const auto* root : {"data", "mods"}) {
         std::error_code error;
