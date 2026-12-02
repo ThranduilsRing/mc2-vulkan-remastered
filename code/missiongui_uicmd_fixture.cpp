@@ -483,7 +483,7 @@ bool MissionInterfaceManager::uiCmdFixture(UiCmdCtx& c)
 					for (long l = 0; l < mech->numBodyLocations && where < 0; ++l)
 						for (long cs = 0; cs < NumLocationCriticalSpaces[l]; ++cs)
 							if (mech->body[l].criticalSpaces[cs].inventoryID == i) { where = l; break; }
-					std::fprintf(stderr, "[LOC_LOSS_DIAG] item part=%ld idx=%ld master=%d form=%d loc=%ld disabled=%d lost=%ld\n", pid, i,
+					if (mc2_diag::tagRequested("LOC_LOSS_DIAG")) std::fprintf(stderr, "[LOC_LOSS_DIAG] item part=%ld idx=%ld master=%d form=%d loc=%ld disabled=%d lost=%ld\n", pid, i,
 						static_cast<int>(mech->inventory[i].masterID), static_cast<int>(MasterComponent::masterList[mech->inventory[i].masterID].getForm()),
 						where, static_cast<int>(mech->inventory[i].disabled), loc);
 				}
