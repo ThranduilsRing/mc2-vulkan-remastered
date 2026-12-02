@@ -90,6 +90,42 @@ def test_centre_column_shares_edges(page):
     assert bl[0] >= tw[0] and br[2] <= tw[2]
 
 
+@pytest.mark.parametrize("size", [(1920, 1080), (2560, 1440), (3840, 2160), (2000, 1084)])
+def test_weight_gauge_containment(page, size):
+    p, _ = page
+    scale = min(size[0] / 800, size[1] / 600)
+    ox, oy = (size[0] - 800 * scale) / 2, (size[1] - 600 * scale) / 2
+
+    def display(rect):
+        l, t, r, b = rect
+        return l * scale + ox, t * scale + oy, r * scale + ox, b * scale + oy
+
+    def inside(inner, outer):
+        l, t, r, b = display(inner)
+        ol, ot, or_, ob = display(outer)
+        assert ol <= l <= r <= or_ and ot <= t <= b <= ob
+
+    panel = R(p, "rect.team_weight")
+    for part in ("list.list", "text.team_weight_limit_header", "image.team_weight_icon",
+                 "button.refund_drop_weight_button", "button.buy_drop_weight_button",
+                 "image.team_weight_bracket_left", "image.team_weight_bracket_right"):
+        inside(R(p, part), panel)
+
+    arc = R(p, "list.list")
+    l, t, r, b = arc
+    # The stock 115x60 mask has its ray origin at (57, 57) and radius 50.
+    sx, sy = (r - l) / 115, (b - t) / 60
+    cx, cy = l + 57 * sx, t + 57 * sy
+    inside((cx - 50 * sx, cy - 50 * sy, cx + 50 * sx, cy), arc)
+    assert abs(cx - (l + r) / 2) <= sx / 2
+    left_box = R(p, "image.brackets_around_current_team_weight_limit_thing")
+    right_box = R(p, "image.brackets_around_current_team_weight_limit_thing_01")
+    readout_box = (left_box[0], left_box[1], right_box[2], right_box[3])
+    inside(readout_box, panel)
+    for part in ("text.current_team_weight_header", "text.team_weight_readout"):
+        inside(R(p, part), readout_box)
+
+
 def test_lower_row_edges_and_bottoms(page):
     p, _ = page
     load_l, load_t, load_r, load_b = R(p, "list.loadout")

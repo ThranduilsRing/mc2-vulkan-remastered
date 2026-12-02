@@ -352,7 +352,6 @@ void MechPurchaseScreen::begin()
 	status = RUNNING;
 	acceptPressed = 0;
 
-	inventoryListBox.drawCBills(1);
 	inventoryListBox.setOrange( 1 );
 	
 	

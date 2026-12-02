@@ -34,7 +34,6 @@ static bool cheatInfiniteMoney() { const bool on = mc2::rules::campaignToggle("@
 
 std::unique_ptr<MechListBoxItem> MechListBoxItem::s_templateItem = nullptr;
 
-bool MechListBox::s_DrawCBills = true;
 bool MechListBoxItem::bAddCalledThisFrame = 0;
 
 
@@ -64,11 +63,6 @@ void	MechListBox::setScrollBarOrange()
 void	MechListBox::setScrollBarGreen()
 {
 	scrollBar->setGreen();
-}
-
-void	MechListBox::drawCBills( bool bDraw )
-{
-	s_DrawCBills = bDraw;
 }
 
 void MechListBox::update()
@@ -162,7 +156,7 @@ bool	MechListBoxItem::pointInside(long xPos, long yPos) const
 
 	return 0;
 }
-MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count )
+MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count, bool showCBills )
 {
 	
 	state = ENABLED; // sebi: init so will not be garbage
@@ -176,11 +170,12 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count )
 
 	animTime = 0.f;
 
+	drawCBills = showCBills;
 	pMech = pRefMech;
 	if ( !pMech )
 		return;
 
-	if ( !MechListBox::s_DrawCBills )
+	if ( !drawCBills )
 	{
 		// Storage rows (no price column): narrow the name columns so the bay's storage column can be thin.
 		constexpr long kTrim = 35;
@@ -204,7 +199,7 @@ MechListBoxItem::MechListBoxItem( LogisticsMech* pRefMech, long count )
 	countText.setText( text );
 
 
-	hudArt = MechListBox::initIcon( pRefMech, mechIcon );
+	fullColorArt = MechListBox::initIcon( pRefMech, mechIcon );
 
 	variantName.setText( pMech->getName() );
 	
@@ -327,7 +322,7 @@ MechListBoxItem& MechListBoxItem::operator=( const MechListBoxItem& src )
 		costText = src.costText;
 		line = src.line;
 		mechIcon = src.mechIcon;
-		hudArt = src.hudArt;
+		fullColorArt = src.fullColorArt;
 		outline = src.outline;
 		variantName = src.variantName;
 		weightIcon = src.weightIcon;
@@ -433,7 +428,7 @@ void MechListBoxItem::update()
 
 void MechListBoxItem::render()
 {
-	if ( !MechListBox::s_DrawCBills )
+	if ( !drawCBills )
 	{
 		costText.showGUIWindow( 0 );
 		costIcon.showGUIWindow( 0 );
@@ -456,7 +451,7 @@ void MechListBoxItem::render()
 				if ( !animTime || pChildren[i] != &countText )
 				{
 					long color = animations[bOrange][index].getCurrentColor( animations[bOrange][index].getState());
-					pChildren[i]->setColor( unit_icons::logisticsIconColor(pChildren[i] == &mechIcon && hudArt, color) );
+					pChildren[i]->setColor( unit_icons::logisticsIconColor(pChildren[i] == &mechIcon && fullColorArt, color) );
 				}
 
 				

@@ -119,7 +119,6 @@ void MechBayScreen::init(FitIniFile* file)
 		x = 0;
 	}
 	
-	mechListBox.drawCBills( 0 );
 	mechListBox.setScrollBarOrange();
 
 
@@ -145,8 +144,6 @@ void MechBayScreen::init(FitIniFile* file)
 		const float fw = 115.f / ( u1 - u0 );	// the sheet's logical width: the art is 115 texels wide
 		dropWeightMeter.setUVs( u0 * fw - .1f + 1.f, v0 * fw - .1f + 1.f, u1 * fw - .1f - 1.f, v1 * fw - .1f - 1.f );
 	}
-	if ( !classicStyle )
-		placeOnDefsElement( dropWeightMeter, "game.mcl_mb_layout.list.list" );	// the gauge arc art
 	// The difficulty line sits in the empty strip of the bottom bar between BACK and NEXT, in the style of an existing bay label.
 	difficultyText = textObjects[11];
 	const aButton* back = getButton( MB_MSG_PREV );
@@ -163,16 +160,20 @@ void MechBayScreen::init(FitIniFile* file)
 		difficultyText.moveTo( tx, ty + th + 4 );
 		difficultyText.resize( tw, 20 );
 	}
-	file->readIdLong( "RayCenterX", weightCenterX );
-	{
-		// The gauge rays are centred on the arc art the page places, not on the stock x.
-		long lx = 0, ly = 0, lw = 0, lh = 0;
-		if ( getDefsElementPageRect( "game.mcl_mb_layout.list.list", lx, ly, lw, lh ) && lw > 0 )
-			weightCenterX = lx + lw / 2;
-	}
-	file->readIdLong( "RayCenterY", weightCenterY );
-	if ( !classicStyle )
-		weightCenterY = static_cast<long>( weightGroupY( static_cast<float>( weightCenterY ) ) + .5f );
+	long rayX = 0, rayY = 0;
+	file->readIdLong( "RayCenterX", rayX );
+	file->readIdLong( "RayCenterY", rayY );
+	const float sourceWidth = dropWeightMeter.width();
+	const float sourceHeight = dropWeightMeter.height();
+	const float pivotX = rayX - dropWeightMeter.globalX();
+	const float pivotY = rayY - dropWeightMeter.globalY();
+	placeOnDefsElement( dropWeightMeter, "game.mcl_mb_layout.list.list" );
+	const float sx = dropWeightMeter.width() / sourceWidth;
+	const float sy = dropWeightMeter.height() / sourceHeight;
+	weightCenterX = dropWeightMeter.globalX() + pivotX * sx;
+	weightCenterY = dropWeightMeter.globalY() + pivotY * sy;
+	weightRadiusX = 50.f * sx;
+	weightRadiusY = 50.f * sy;
 	file->readIdLong( "RayStartColor ", weightStartColor );
 	file->readIdLong( "RayEndColor ", weightEndColor );
 
@@ -257,7 +258,7 @@ void MechBayScreen::begin()
 
 				if ( !bFound )
 				{
-					MechListBoxItem* item = new MechListBoxItem( mechElem, 1 );
+					MechListBoxItem* item = new MechListBoxItem( mechElem, 1, false );
 					mechListBox.AddItem( item );
 				}
 
@@ -268,7 +269,6 @@ void MechBayScreen::begin()
 	
 	// reset the old mech to NULL to make sure everything gets set
 	
-	mechListBox.drawCBills( 0 );
 	mechListBox.setOrange( true );
 
 	if ( !pCurMech || !bCurMechIsValid )
