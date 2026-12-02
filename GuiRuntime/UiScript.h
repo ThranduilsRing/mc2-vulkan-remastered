@@ -20,6 +20,7 @@ inline Script parse(std::istream& input) {
         bool ok = false;
         if (step.op == "click") ok = static_cast<bool>(row >> std::quoted(step.window) >> std::quoted(step.item));
         else if (step.op == "drag") ok = static_cast<bool>(row >> std::quoted(step.window) >> std::quoted(step.item) >> step.dx >> step.dy);
+        else if (step.op == "wheel") ok = static_cast<bool>(row >> step.dx >> step.dy >> step.frames);  // x y notches: park the cursor, scroll
         else if (step.op == "resize") ok = static_cast<bool>(row >> step.dx >> step.dy) && step.dx >= 320 && step.dy >= 240 && step.dx <= 7680 && step.dy <= 4320;
         else if (step.op == "key" || step.op == "text" || step.op == "screenshot") ok = static_cast<bool>(row >> std::quoted(step.item));
         else if (step.op == "wait" || step.op == "command") ok = static_cast<bool>(row >> step.frames) && step.frames >= 0 && step.frames <= (step.op == "wait" ? 36000 : 65535);
