@@ -12,6 +12,9 @@
 #include "vulkan_color_prop_island.h"
 #include "vulkan_shadow_island_live.h"
 #include "mclib/msl.h"
+#include "mclib/fastfile.h"
+#include "mclib/packet.h"
+#include "mclib/vertex.h"
 #include "RenderCore/FramePackets.h"
 #include "GuiRuntime/GuiRuntime.h"
 #include <SDL3/SDL.h>
@@ -31,8 +34,42 @@ extern void gos_CreateRenderer(graphics::RenderWindowHandle, int, int);
 extern void gos_DestroyRenderer();
 extern void gos_SetPropLightContract(const float*, const float*, float, const float*);
 extern uint32_t g_mc2RenderFrame;
+extern FastFile** fastFiles;
+extern long maxFastFiles;
 
 namespace {
+struct StockArchives {
+    StockArchives() {
+        maxFastFiles = 3;
+        fastFiles = static_cast<FastFile**>(std::calloc(maxFastFiles, sizeof(*fastFiles)));
+        if (fastFiles) {
+            for (const auto* path : {"mission.fst", "tgl.fst", "textures.fst"})
+                if (std::filesystem::is_regular_file(path)) FastFileInit(path);
+        }
+    }
+    ~StockArchives() { FastFileFini(); }
+};
+
+constexpr int kPatchSide = 5;
+bool loadTerrainPatch(std::array<float, kPatchSide * kPatchSide>& heights) {
+    PacketFile mission;
+    if (mission.open("data/missions/mc2_01.pak") != NO_ERR || mission.seekPacket(0) != NO_ERR)
+        return false;
+    const int bytes = mission.getPacketSize();
+    if (bytes <= 0 || bytes % sizeof(PostcompVertex) != 0) return false;
+    const int count = bytes / sizeof(PostcompVertex);
+    const int side = static_cast<int>(std::sqrt(count));
+    if (side < kPatchSide || side > 2048 || side * side != count) return false;
+    std::vector<PostcompVertex> vertices(count);
+    if (mission.readPacket(0, reinterpret_cast<unsigned char*>(vertices.data())) != bytes) return false;
+    const int edge = side / 2 - kPatchSide / 2;
+    const float base = vertices[(side / 2) * side + side / 2].elevation;
+    for (int y = 0; y < kPatchSide; ++y)
+        for (int x = 0; x < kPatchSide; ++x)
+            heights[y * kPatchSide + x] = vertices[(edge + y) * side + edge + x].elevation - base;
+    return true;
+}
+
 // Only mesh construction is local: the batcher owns materials and GPU uploads.
 std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
     auto mesh = std::make_unique<TG_TypeMultiShape>();
@@ -116,6 +153,10 @@ int main(int argc, char** argv) {
     auto& present = mc2vk::getOrCreateEnginePresentVk();
     if (!context.valid() || !present.valid() || !getGosPostProcess()) return 1;
     context.beginFrame();
+    StockArchives archives;
+    std::array<float, kPatchSide * kPatchSide> heights{};
+    const bool stockTerrain = loadTerrainPatch(heights);
+    std::printf("toy_scene terrain=%s\n", stockTerrain ? "mc2_01" : "flat preview");
     auto& batcher = GpuStaticPropBatcher::instance();
     auto mesh = makeMesh(false);
     ModelOverrideRecord material;
@@ -183,7 +224,7 @@ int main(int argc, char** argv) {
         rebuild |= ImGui::SliderFloat("AO strength", &params.aoStrength, 0, 1);
         rebuild |= ImGui::SliderFloat2("UV scale", params.uvScale, .1f, 10);
         rebuild |= ImGui::Button("Apply texture set");
-        ImGui::TextUnformatted("P0 terrain / P1 mech / P2 prop / P3 water: pending");
+        ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
         ImGui::End();
         if (rebuild) {
             context.waitIdle("toy material update");
@@ -230,18 +271,15 @@ int main(int argc, char** argv) {
         post->beginScene();
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, &instance, 1);
         mc2_vk_shadow_island_submit_frame();
-        // A floor supplies the production ground-lighting descriptor set as well
-        // as a receiver. Stock terrain replaces this feed in the P0 scene.
-        const float heights[9]{};
         const uint8_t color[4] = {100, 105, 110, 255};
-        const Mc2TerrainTier1Patch patch{0, 0, 2, 2, 1};
+        const Mc2TerrainTier1Patch patch{0, 0, kPatchSide - 1, kPatchSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
         terrain.patches = &patch; terrain.patchCount = 1;
-        terrain.mapSide = 3; terrain.halfMap = 128;
-        terrain.heightCpu = heights; terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
+        terrain.mapSide = kPatchSide; terrain.halfMap = (kPatchSide - 1) * 64.f;
+        terrain.heightCpu = heights.data(); terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
         terrain.colormapBytes = color; terrain.colormapByteCount = sizeof(color);
         terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
-        terrain.atlasOneOverWorldUnits = 1.f / 256;
+        terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
         terrain.lightingEnabled = 1; terrain.ambientFloor = .2f; terrain.ambientDayGate = 1;
         std::copy_n(&lightDir.x, 3, terrain.terrainLightDir);
         std::copy_n(&eye.x, 3, terrain.cameraPosMC2);
