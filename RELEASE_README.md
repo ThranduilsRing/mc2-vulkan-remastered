@@ -24,6 +24,23 @@ campaigns), see [docs/STARTER-GUIDE.md](docs/STARTER-GUIDE.md).
 
 ## Install
 
+### Apple Silicon macOS
+
+Extract `mc2-remastered-engine-macos-arm64.zip` over a private stock game
+install with the stock data, archives, and configuration files. Install
+`sdl3`, `sdl3_mixer`, `sdl3_ttf`, and `ffmpeg` with Homebrew. Install the
+LunarG Vulkan SDK with KosmicKrisp support and set `VULKAN_SDK` to its `macOS`
+directory. From the game install directory, run:
+
+```sh
+export DYLD_LIBRARY_PATH="$VULKAN_SDK/lib"
+export VK_DRIVER_FILES="$VULKAN_SDK/share/vulkan/icd.d/libkosmickrisp_icd.json"
+export SDL_VULKAN_LIBRARY="$VULKAN_SDK/lib/libvulkan.1.dylib"
+./mc2
+```
+
+### Windows
+
 Create a new empty folder, then download the release zips and extract each
 into that folder. Folder contents merge — do not extract into subfolders.
 

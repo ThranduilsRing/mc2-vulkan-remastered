@@ -27,6 +27,27 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+
+if [ "$(uname -s)" = Darwin ]; then
+    : "${DEPLOY:?Set DEPLOY to the staged macOS install}"
+    OUTDIR="${OUTDIR:-$REPO/release_assets}"
+    [ "$(uname -m)" = arm64 ] || { echo "The macOS release requires Apple Silicon"; exit 1; }
+    for file in mc2 crashpad_handler; do
+        [ -x "$DEPLOY/$file" ] || { echo "Missing executable: $DEPLOY/$file"; exit 1; }
+        lipo -verify_arch arm64 "$DEPLOY/$file"
+    done
+    [ -d "$DEPLOY/shaders/vulkan" ] || { echo "Missing Vulkan shaders"; exit 1; }
+    STAGE=$(mktemp -d)
+    trap 'rm -rf "$STAGE"' EXIT
+    cp "$DEPLOY/mc2" "$DEPLOY/crashpad_handler" "$STAGE/"
+    mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
+    cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
+    cp "$REPO/RELEASE_README.md" "$STAGE/README.md"
+    cp "$REPO/CREDITS.txt" "$REPO/THIRD_PARTY_NOTICES.txt" "$STAGE/"
+    ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
+    exit 0
+fi
+
 DEPLOY="${DEPLOY:-A:/Games/mc2-opengl/mc2-win64-v0.4}"
 SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
