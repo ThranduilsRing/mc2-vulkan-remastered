@@ -364,6 +364,9 @@ void shotStep(int curX, int curY)
 
 void onMissionStarted()
 {
+	// An auto-win run parked at the bay captures the front end after the mission returns.
+	if ( mc2::gate::get<"MC2_SOAK_AUTOWIN">() && mc2::gate::get<"MC2_SOAK_STOP_AT_BAY">() )
+		return;
 	if (!g_promotionShot && g_trigger.onLeftFrontEnd() == Trigger::Action::Fail) shotFail(g_trigger.reason());
 }
 }  // namespace mc2::screen_settle
