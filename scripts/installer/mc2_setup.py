@@ -142,10 +142,10 @@ def validate_manifest(manifest: ReleaseManifest) -> None:
         raise ValueError(f"malformed release manifest: {exc}") from exc
 
 
-def read_signed_manifest(raw: bytes, signature: bytes, public_key: bytes) -> ReleaseManifest:
+def read_signed_manifest(raw: bytes, signature: bytes) -> ReleaseManifest:
     """Authenticate exact manifest bytes with the pinned Ed25519 key before trusting paths."""
     try:
-        Ed25519PublicKey.from_public_bytes(public_key).verify(signature, raw)
+        Ed25519PublicKey.from_public_bytes(_key()).verify(signature, raw)
     except InvalidSignature as exc:
         raise ValueError("invalid release manifest signature") from exc
     manifest = json.loads(raw)
@@ -320,7 +320,7 @@ def _inventory(meta, active):
     generation = _generation(meta, active["generation"])
     raw = _path(generation, "manifest.json").read_bytes()
     signature = _path(generation, "manifest.json.sig").read_bytes()
-    manifest = read_signed_manifest(raw, signature, _key())
+    manifest = read_signed_manifest(raw, signature)
     return manifest, _owned(manifest, active["mods"])
 
 
@@ -438,12 +438,12 @@ def _stage_file(target, row, assets):
 
 
 def _fetch_manifest(release_url):
-    key = _key()
+    _key()
     with urlopen(_asset(release_url, "manifest.json"), timeout=30) as response:
         raw = response.read()
     with urlopen(_asset(release_url, "manifest.json.sig"), timeout=30) as response:
         signature = response.read(65)
-    return raw, signature, read_signed_manifest(raw, signature, key)
+    return raw, signature, read_signed_manifest(raw, signature)
 
 
 def apply_release(action: Literal["install", "update", "repair"], install: Path, release_url: str,
