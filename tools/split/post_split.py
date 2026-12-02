@@ -20,7 +20,7 @@ def count_lines(data):
 
 
 def _run(cmd, **kw):
-    return subprocess.run(cmd, cwd=REPO, capture_output=True, **console_child.child_kwargs(redirected=True), **kw)
+    return console_child.run_console(subprocess.run, cmd, cwd=REPO, capture_output=True, **kw)
 
 
 def before_lines(src):

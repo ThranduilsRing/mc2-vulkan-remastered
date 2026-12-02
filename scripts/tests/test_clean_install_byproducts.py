@@ -44,9 +44,8 @@ def git(repo, *args):
     for name in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
         env.pop(name, None)
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-    return subprocess.run(["git", *args], cwd=repo, env=env, check=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30,
-                          **console_child.child_kwargs(redirected=True))
+    return console_child.run_console(subprocess.run, ["git", *args], cwd=repo, env=env, check=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
 
 
 def make_install(base):

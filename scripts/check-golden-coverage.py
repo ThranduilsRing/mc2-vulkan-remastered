@@ -128,9 +128,9 @@ def git_tracked_under(relpath: str, root: "Path | None" = None) -> "list[str]":
     """
     root = ROOT if root is None else root
     try:
-        cp = subprocess.run(
+        cp = console_child.run_console(subprocess.run,
             ["git", "-C", str(root), "ls-files", "-z", "--", relpath],
-            capture_output=True, timeout=120, **console_child.child_kwargs(redirected=True))
+            capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError) as exc:
         raise GitQueryError(f"could not run git: {exc}") from exc
     if cp.returncode != 0:

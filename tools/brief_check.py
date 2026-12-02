@@ -79,16 +79,15 @@ def check_path(cite: str, repo: str) -> str:
 
 
 def check_sha(cite: str, repo: str) -> str:
-    r = subprocess.run(["git", "-C", repo, "cat-file", "-e", cite + "^{commit}"],
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", repo, "cat-file", "-e", cite + "^{commit}"],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return "OK" if r.returncode == 0 else "UNKNOWN"
 
 
 def default_repo() -> str:
     try:
-        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=os.getcwd(),
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                           **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "rev-parse", "--show-toplevel"], cwd=os.getcwd(),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
     except OSError:

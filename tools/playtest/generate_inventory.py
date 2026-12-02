@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 import make_playtest_package as package
 sys.path.insert(0, str(package.REPOSITORY))
 from tools.mc2data import stock_missions, stock_corpus
+import console_child  # noqa: E402
 
 GOLDEN = Path(os.environ.get('MC2_PLAYTEST_GOLDEN', 'A:/Games/mc2-opengl/mc2-win64-v0.4c'))
 EXTRACT = Path(os.environ['MC2_PLAYTEST_EXTRACT']) if os.environ.get('MC2_PLAYTEST_EXTRACT') else None
@@ -54,8 +55,7 @@ def check_rule(rel, row, rule, source, executable, intentional, files):
         if intentional.get(rel) != row['sha256']:
             raise ValueError('tree intentional hash mismatch: ' + rel)
     elif check == 'commit-blob':
-        blob = subprocess.check_output(['git', '-C', str(package.REPOSITORY), 'show', executable + ':' + rel],
-            **package.console_child.child_kwargs(redirected=True))
+        blob = console_child.run_console(subprocess.check_output, ['git', '-C', str(package.REPOSITORY), 'show', executable + ':' + rel])
         if hashlib.sha256(blob).hexdigest() != row['sha256']:
             raise ValueError('commit blob mismatch: ' + rel)
     elif check.startswith('canonical-and-'):
@@ -326,8 +326,8 @@ def generate_inventory(source, golden, extract):
 
 
 def git(*args):
-    return subprocess.check_output(['git', '-C', str(package.REPOSITORY), *args],
-        text=True, **package.console_child.child_kwargs(redirected=True)).strip()
+    return console_child.run_console(subprocess.check_output, ['git', '-C', str(package.REPOSITORY), *args],
+        text=True).strip()
 
 
 def kit_sources():

@@ -166,9 +166,8 @@ def r_init():
     repo = Path(REPO)
     if not (repo / ".git").exists():
         repo.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", "-q", "C:/mc2lint/repo", str(repo)], check=True, **console_child.child_kwargs())
-        subprocess.run(["git", "-C", str(repo), "config", "receive.denyCurrentBranch", "ignore"], check=True,
-                       **console_child.child_kwargs())
+        console_child.run_console(subprocess.run, ["git", "clone", "-q", "C:/mc2lint/repo", str(repo)], check=True)
+        console_child.run_console(subprocess.run, ["git", "-C", str(repo), "config", "receive.denyCurrentBranch", "ignore"], check=True)
     import shutil
     for sub in ("cmake", "lib"):   # untracked build deps, same recipe as C:/mc2lint/msvc.cmd
         dst = repo / "3rdparty" / sub
@@ -255,8 +254,7 @@ def _r_run(window, extra):
     branch = gate_branch(window)
     e = gate_env()
     sm = {"window": window, "host": "laptop"}
-    git = lambda *a: subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True, env=e,
-                                    **console_child.child_kwargs(redirected=True))
+    git = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", REPO, *a], capture_output=True, text=True, env=e)
     for step in (["checkout", "-q", "-f", branch], ["clean", "-fdq"]):   # no -x: build tree and deps survive
         r = git(*step)
         if r.returncode:
@@ -348,8 +346,7 @@ def _r_sim(window, tokens):
     rows, pair = sim_args(tokens)
     e = gate_env()
     os.environ.update(e)   # merge_gate / gate_reuse read MC2_GATE_EROOT and MC2_GATE_REUSE_ROOT at import
-    git = lambda *a: subprocess.run(["git", "-C", REPO, *a], capture_output=True, text=True, env=e,
-                                    **console_child.child_kwargs(redirected=True))
+    git = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", REPO, *a], capture_output=True, text=True, env=e)
     branch = "claude/stage-" + window
     expected = next((t.split("=", 1)[1] for t in tokens if t.startswith("--expect-head=")), None)
     head, problem = sim_checkout(git, branch, expected)
@@ -430,8 +427,7 @@ def candidate_install(head=None, keep=False):
 
 def clone_head():
     """The laptop clone's HEAD (the stage tip the gate built), or None when it cannot be read."""
-    r = subprocess.run(["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", REPO, "rev-parse", "HEAD"], capture_output=True, text=True)
     return r.stdout.strip() or None if r.returncode == 0 else None
 
 
@@ -604,8 +600,7 @@ def r_preflight(window="-", published=""):
     fp = exe_fingerprint.parse_literal(Path(INSTALL, "mc2.exe").read_bytes()) if Path(INSTALL, "mc2.exe").is_file() else None
     tip = None if window in (None, "-") else gate_branch(window)
     bad += published_problems((fp or {}).get("sha"), published, tip,
-                              lambda a, b: subprocess.run(["git", "-C", REPO, "merge-base", "--is-ancestor", a, b],
-                                                                       **console_child.child_kwargs()).returncode == 0)
+                              lambda a, b: console_child.run_console(subprocess.run, ["git", "-C", REPO, "merge-base", "--is-ancestor", a, b]).returncode == 0)
     bad += r_refcheck(REF + "/SHA256SUMS")
     sys.path.insert(0, REPO + "/tools")
     from mc2data.stock_missions import resolve_missions_dir, StockDataError
@@ -970,8 +965,8 @@ def cooked_preflight(repo=None):
 def pc_main(args):
     w = args.window
     branch = gate_branch(w)
-    head = "" if scheduled(w) else subprocess.check_output(
-        ["git", "rev-parse", branch], text=True, **console_child.child_kwargs(redirected=True)).strip()
+    head = "" if scheduled(w) else console_child.run_console(subprocess.check_output,
+        ["git", "rev-parse", branch], text=True).strip()
     t0 = time.time()
     cooked_preflight()
     provision(bin_only=True)   # the remote half itself, so init can run (init clones the repo the layer seeds go into)
@@ -985,8 +980,7 @@ def pc_main(args):
     sync_tree()
     if scheduled(w):
         # A publication can advance during a long first-time data seed.
-        head = subprocess.check_output(["git", "rev-parse", branch], text=True,
-                                       **console_child.child_kwargs(redirected=True)).strip()
+        head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", branch], text=True).strip()
         if "--base" not in args.gate_args:
             # Publication tags live on the PC, not necessarily on the laptop.
             import nightly_gate
@@ -1001,9 +995,8 @@ def pc_main(args):
         old = old.strip()
         if rc or old != head:
             bundle = PC_TMP / "nightly.bundle"
-            subprocess.run(["git", "bundle", "create", str(bundle), branch, "--tags",
-                            *(["^" + old] if re.fullmatch(r"[0-9a-f]{40}", old) else [])], check=True,
-                           **console_child.child_kwargs())
+            console_child.run_console(subprocess.run, ["git", "bundle", "create", str(bundle), branch, "--tags",
+                            *(["^" + old] if re.fullmatch(r"[0-9a-f]{40}", old) else [])], check=True)
             scp(bundle, f"{HOST}:{G}/tmp/nightly.bundle")
             bundle.unlink()
             ssh(f'git -C {REPO} fetch --update-head-ok {G}/tmp/nightly.bundle +refs/heads/{branch}:refs/heads/{branch} +refs/tags/*:refs/tags/*', stream=True)
@@ -1025,9 +1018,8 @@ def transfer_stage(branch):
     url = f"ssh://{HOST}/{REPO}"
     # The LFS pre-push hook runs; the laptop clone has no LFS locking API (a stage adding new LFS objects fails here, loudly).
     nolock = f"lfs.https://{HOST.split('@')[1]}/{REPO}.git/info/lfs.locksverify=false"
-    r = subprocess.run(["git", "-c", nolock, "push", "-q", "-f", f"--receive-pack={G}/bin/rp.cmd", url,
-                        f"{branch}:refs/heads/{branch}", "claude/nifty-mendeleev:refs/heads/claude/nifty-mendeleev"], env=genv,
-                       **console_child.child_kwargs())
+    r = console_child.run_console(subprocess.run, ["git", "-c", nolock, "push", "-q", "-f", f"--receive-pack={G}/bin/rp.cmd", url,
+                        f"{branch}:refs/heads/{branch}", "claude/nifty-mendeleev:refs/heads/claude/nifty-mendeleev"], env=genv)
     if r.returncode:
         sys.exit("push to laptop clone failed")
 
@@ -1054,8 +1046,7 @@ def run_candidate(args, head, t0):
         return rc
     import merge_gate
     base = args.gate_args[args.gate_args.index("--base") + 1] if "--base" in args.gate_args else "claude/nifty-mendeleev"
-    paths = subprocess.check_output(["git", "diff", "--name-only", "-z", base, head], text=True,
-                                    **console_child.child_kwargs(redirected=True)).split("\0")
+    paths = console_child.run_console(subprocess.check_output, ["git", "diff", "--name-only", "-z", base, head], text=True).split("\0")
     rows = [r for r in (args.sim_rows or "").split(",") if r] or merge_gate.laptop_sim_rows(paths)
     if not rows:
         print("laptop_gate: no sim-sensitive or promoted mission inputs; sim rows nightly", flush=True)
@@ -1114,8 +1105,7 @@ def sim_main(a):
     t0 = time.time()
     dest = PROOFS / w
     try:
-        expected = subprocess.check_output(["git", "rev-parse", "claude/stage-" + w], text=True,
-                                           **console_child.child_kwargs(redirected=True)).strip()
+        expected = console_child.run_console(subprocess.check_output, ["git", "rev-parse", "claude/stage-" + w], text=True).strip()
     except (OSError, subprocess.CalledProcessError):
         why = reject_sim(dest, None, f"claude/stage-{w} not found on the PC")
         print("laptop_gate --sim: REJECTED: " + why)

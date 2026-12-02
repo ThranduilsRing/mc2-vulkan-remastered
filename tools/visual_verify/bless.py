@@ -159,6 +159,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from smoke_lib import render_options_pin  # noqa: E402  (the render options are an input of the picture)
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 DEFAULT_GOLDENS = ROOT / "tests" / "visual" / "goldens"
 
@@ -224,9 +225,8 @@ def _sha256_path(p: Path) -> "str | None":
 
 def _git(root: Path, *args: str) -> "str | None":
     try:
-        out = subprocess.run(["git", "-C", str(root), *args],
-                             capture_output=True, text=True, timeout=30,
-                             **nofocus.hidden_kwargs())
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(root), *args],
+                             capture_output=True, text=True, timeout=30)
         if out.returncode != 0:
             return None
         return out.stdout.strip()

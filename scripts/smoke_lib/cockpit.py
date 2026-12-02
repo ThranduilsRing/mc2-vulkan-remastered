@@ -28,6 +28,10 @@ import traceback
 from pathlib import Path
 from typing import Any
 from . import nofocus  # noqa: E402  (OWNER RULE: no window for any child process)
+if __package__ == "scripts.smoke_lib":
+    from scripts import console_child
+else:
+    import console_child
 
 # ---------------------------------------------------------------------------
 # Internal constants
@@ -69,12 +73,11 @@ def _exe_meta(exe_path: str) -> dict[str, Any]:
 def _git_head(repo_root: str) -> str | None:
     """Return the short git HEAD sha for the scripts repo."""
     try:
-        result = subprocess.run(
+        result = console_child.run_console(subprocess.run,
             ["git", "-C", repo_root, "rev-parse", "--short", "HEAD"],
             capture_output=True,
             text=True,
-            timeout=5,
-            **nofocus.hidden_kwargs()
+            timeout=5
         )
         if result.returncode == 0:
             return result.stdout.strip()

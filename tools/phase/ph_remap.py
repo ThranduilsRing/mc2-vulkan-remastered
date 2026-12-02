@@ -23,7 +23,7 @@ sp.loader.exec_module(S)
 
 
 def blob(rev):
-    out = subprocess.check_output(['git', 'show', rev + ':' + S.SRC], **console_child.child_kwargs(redirected=True))
+    out = console_child.run_console(subprocess.check_output, ['git', 'show', rev + ':' + S.SRC])
     return out.decode('utf-8').replace('\r\n', '\n').split('\n')
 
 

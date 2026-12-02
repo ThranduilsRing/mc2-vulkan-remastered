@@ -193,8 +193,7 @@ def collect_inventory(*, which: Callable = shutil.which, find_spec: Callable = i
 
 
 def snapshot_provenance() -> dict[str, str]:
-    result = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                            **console_child.child_kwargs(redirected=True))
+    result = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
     return {"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"), "host": platform.node(),
             "python": sys.version.split()[0], "interpreter": sys.executable, "platform": platform.platform(),
             "source_sha": result.stdout.strip() if result.returncode == 0 else "unknown",

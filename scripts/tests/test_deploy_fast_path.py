@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts import deploy_payload as dp  # noqa: E402
+import console_child  # noqa: E402
 
 
 @pytest.mark.parametrize('failure', [RuntimeError, KeyboardInterrupt])
@@ -60,8 +61,7 @@ def test_pack_startup_sweeps_dead_pids_and_reports_cleanup_failure(tmp_path, mon
 
 def test_input_hashes_cover_kit_and_example_mod_but_ignore_game_cpp(tmp_path):
     import subprocess
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True,
-                   **dp.console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "init", "-q", str(tmp_path)], check=True)
     kit = tmp_path / "data/kit/industrial-kit.json"
     mod = tmp_path / "examples/mods/test/mod.json"
     game = tmp_path / "mclib/game.cpp"
