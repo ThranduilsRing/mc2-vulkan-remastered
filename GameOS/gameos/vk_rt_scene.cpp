@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <initializer_list>
@@ -1639,8 +1640,9 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     for (const LiveProp& p : props) {
         if ((p.flags & 4u) != 0 || p.typeId >= s.propBlas.size() || !s.propBlas[p.typeId]) continue;   // sway: raster only, like the static sun set
         ++liveCount;
-        const uint32_t* w = reinterpret_cast<const uint32_t*>(&p);
-        for (size_t i = 0; i < sizeof(p) / 4; ++i) liveHash = (liveHash ^ w[i]) * 1099511628211ull;
+        liveHash = (liveHash ^ p.typeId) * 1099511628211ull;
+        liveHash = (liveHash ^ p.flags) * 1099511628211ull;
+        for (float f : p.model) liveHash = (liveHash ^ std::bit_cast<uint32_t>(f)) * 1099511628211ull;
     }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
         logMoverLedger(*ctx, s, frame, static_cast<uint32_t>(s.movers.size()));
