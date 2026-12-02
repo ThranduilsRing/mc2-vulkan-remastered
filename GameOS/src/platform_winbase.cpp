@@ -25,6 +25,7 @@
 #include"platform_windows.h"
 #include"platform_str.h"
 #include "mc2fmt.h"
+#include <algorithm>
 #include <filesystem>
 #include <cstring>
 #include <sys/syscall.h>
@@ -400,7 +401,7 @@ WINBASEAPI DWORD WINAPI GetLastError()
 
 static thread_local const char* g_current_wildcard = nullptr;
 static int path_filter(const struct dirent* e) {
-    return 0 == fnmatch(g_current_wildcard, e->d_name, FNM_PATHNAME);
+    return 0 == fnmatch(g_current_wildcard, e->d_name, FNM_PATHNAME | FNM_CASEFOLD);
 }
 struct FindFileData {
     struct dirent* entries;
@@ -431,13 +432,16 @@ HANDLE WINAPI FindFirstFileA( LPCTSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileD
 
     // this will NOT work correctly if directory has wildcard
 
-    char* dn = strdup(lpFileName);
-    char* bn = strdup(lpFileName);
+    std::string pattern(lpFileName);
+    std::replace(pattern.begin(), pattern.end(), '\\', '/');
+    char* dn = strdup(pattern.c_str());
+    char* bn = strdup(pattern.c_str());
     char* dir_name = dirname(dn);
     char* base_name = basename(bn);
 
     g_current_wildcard = base_name;
-    n = scandir(dir_name, &entries, path_filter, alphasort);
+    const auto native_dir = mc2_native_path(dir_name);
+    n = scandir(native_dir.c_str(), &entries, path_filter, alphasort);
     g_current_wildcard = nullptr;
 
 
@@ -460,7 +464,7 @@ HANDLE WINAPI FindFirstFileA( LPCTSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileD
         ffd->last_retrieved_entry = 0;
         ffd->num_entries = n;
         ffd->initialized = true;
-        ffd->dir_name = strdup(dir_name);
+        ffd->dir_name = strdup(native_dir.c_str());
 
         FillFindData(ffd->dir_name, ffd->entries[0].d_name, lpFindFileData);
 
