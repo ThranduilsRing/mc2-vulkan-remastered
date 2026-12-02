@@ -134,3 +134,42 @@ TEST_CASE("components/refusal text names the package-chassis reason") {
     CHECK(std::string_view(placementRefusal(COMPONENT_TOO_HOT)).find("cooling") != std::string_view::npos);
     CHECK(std::string_view(placementRefusal(COMPONENT_SLOT_FULL)).find("free valid slot") != std::string_view::npos);
 }
+
+// Trigger: component_rules.h pickWeaponAmmoSlot (BattleMech::resetComponents mounts weapons by lab location).
+TEST_CASE("components/weapons mount in the lab body location; a lost location removes exactly its items") {
+    struct Slot { long bodyLocation; };
+    enum { HEAD, CT, LT, RT, LA, RA, LL, RL };
+    // 17..: leg slots first (legacy "nothing" slots), then arm/torso slots as in the logistics table.
+    const Slot table[] = {{LL}, {LL}, {RL}, {RL}, {RL}, {LA}, {LT}, {CT}, {RT}, {RA}, {LA}, {LT}, {CT}, {RT}, {RA}};
+    constexpr std::size_t first = 0, N = sizeof(table) / sizeof(table[0]);
+    bool used[N] = {};
+    using mc2::components::pickWeaponAmmoSlot;
+    // Mad Cat Prime shape: LA laser, RA laser, LT LRM + ammo, RT LRM + ammo.
+    const long wanted[] = {LA, RA, LT, LT, RT, RT};
+    long slots[6];
+    for (int i = 0; i < 6; ++i) {
+        const auto picked = pickWeaponAmmoSlot(table, first, used, wanted[i]);
+        REQUIRE(picked.has_value());
+        slots[i] = static_cast<long>(*picked);
+        used[slots[i]] = true;
+        CHECK(table[slots[i]].bodyLocation == wanted[i]);
+    }
+    // Losing the right arm disables exactly the items whose slot is a right-arm slot.
+    int lost = 0;
+    for (int i = 0; i < 6; ++i) if (table[slots[i]].bodyLocation == RA) { ++lost; CHECK(i == 1); }
+    CHECK(lost == 1);
+    // A second item for a full location falls back to the first free slot, never overflows.
+    bool tiny[N] = {};
+    for (std::size_t t = 0; t < N; ++t) if (table[t].bodyLocation == RA) tiny[t] = true;
+    const auto fallback = pickWeaponAmmoSlot(table, first, tiny, RA);
+    REQUIRE(fallback.has_value());
+    CHECK(table[*fallback].bodyLocation != RA);
+    // No location (legacy / stock without data): sequential mount.
+    bool none[N] = {};
+    CHECK(*pickWeaponAmmoSlot(table, first, none, -1) == 0);
+    none[0] = true;
+    CHECK(*pickWeaponAmmoSlot(table, first, none, -1) == 1);
+    // Everything used: nullopt.
+    bool full[N]; for (auto& u : full) u = true;
+    CHECK_FALSE(pickWeaponAmmoSlot(table, first, full, LA).has_value());
+}

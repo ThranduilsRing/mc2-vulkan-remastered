@@ -591,6 +591,17 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 		}
 	}
 
+	// MECH-LOCATION-MOUNTS-1: every deployment mounts weapons/ammo where the mech lab placed them.
+	std::vector<int> labLocations;
+	if ( totalComponents )
+	{
+		labLocations.assign(static_cast<size_t>(totalComponents), -1);
+		long locationCount = totalComponents;
+		if ( mechData->getComponentLocations(locationCount, labLocations.data()) != 0 )
+			labLocations.clear();
+	}
+	bMech->setPendingComponentLocations(labLocations);
+
 	if (!MPlayer && mechData->getVariant()->hasExplicitArmor()) {
 		const auto allocation = mechData->getVariant()->armorAllocation();
 		bMech->setPendingArmorAllocation(allocation);
@@ -598,8 +609,9 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 	bMech->resetComponents(totalComponents,componentList);
 	std::free(componentList);
 	bMech->setPendingPackageMounts({});
+	bMech->setPendingComponentLocations({});
 	bMech->setPendingArmorAllocation({});
-	
+
 	return moverHandle;
 }
 

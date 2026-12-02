@@ -126,6 +126,19 @@ inline void resetSnapshot(int32_t (&out)[N], const Item (&inventory)[N], long ac
     }
 }
 
+// MECH-LOCATION-MOUNTS-1: a weapon/ammo item takes a free critical slot in the body location the
+// mech lab placed it in; a missing, invalid or full location falls back to the first free slot
+// (the legacy sequential mount). Returns the table index, or nullopt when no slot is free.
+template<std::size_t N, class Table>
+inline std::optional<std::size_t> pickWeaponAmmoSlot(const Table (&table)[N], std::size_t first, const bool (&used)[N], long location) {
+    if (location >= 0)
+        for (std::size_t t = first; t < N; ++t)
+            if (!used[t] && table[t].bodyLocation == location) return t;
+    for (std::size_t t = first; t < N; ++t)
+        if (!used[t]) return t;
+    return std::nullopt;
+}
+
 // Rack sizes are authored in the CSV name, never the localized display string.
 // Unnumbered missiles (Thunderbolt) are single projectiles.
 inline int rackSize(std::string_view name) {

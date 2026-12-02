@@ -698,6 +698,10 @@ class BattleMech : public Mover {
 		mc2::armor::FactoryBaseline armorBaseline;
 		unsigned int pendingPackageMounts[MAX_MOVER_INVENTORY_ITEMS] = {};
 		long numPendingPackageMounts = 0;
+		// MECH-LOCATION-MOUNTS-1: mech-lab body location per component (component-list order, -1 = none).
+		void setPendingComponentLocations (std::span<const int> locations);
+		int pendingComponentLocations[MAX_MOVER_INVENTORY_ITEMS] = {};
+		long numPendingComponentLocations = 0;
 
 		// LOCOMOTION-FACET-1 (slice 4): the mech-walker locomotion model is now a
 		// DATA facet set on the type profile at BattleMechType::init (see

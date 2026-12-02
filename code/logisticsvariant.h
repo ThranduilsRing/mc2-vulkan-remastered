@@ -209,6 +209,8 @@ protected:
 		inline			bool canDelete( ) const { return !isDesignerMech(); }
 		inline			bool isDesignerMech() const { return bDesignerMech; }
 		int				getComponents( long& count, long* array );
+		// MECH-LOCATION-MOUNTS-1: validated mech-lab body location of each component, getComponents() order (-1 = none).
+		int				getComponentLocations( long& count, int* locations ) const;
 		int				getComponents( long& count, LogisticsComponent** array );
 		bool			addFitWeapons( FitIniFile& file );
 

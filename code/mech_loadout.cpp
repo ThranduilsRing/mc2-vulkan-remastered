@@ -917,8 +917,42 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 	localMasterComponentList[0] = 1;
 	numJumpJets = 0;
 	long numElectronics = 0;
-	long numWeaponsAmmo = 0;
 	long pendingWeaponCursor = 0;
+
+	// MECH-LOCATION-MOUNTS-1: weapons and ammo are mounted in the body location the mech lab placed
+	// them in (pendingComponentLocations, component-list order); without one they keep the legacy
+	// sequential mount. weaponSlots/ammoSlots remember the table slot of each item in list order so
+	// the inventory order (and with it every weapon-node/mount lookup) is unchanged.
+	bool slotUsed[MAX_MOVER_INVENTORY_ITEMS] = {};
+	long weaponSlots[MAX_MOVER_INVENTORY_ITEMS];
+	long ammoSlots[MAX_MOVER_INVENTORY_ITEMS];
+	long numWeaponSlots = 0;
+	long numAmmoSlots = 0;
+	for (long t = WEAPONAMMO_SLOT; t < MAX_MOVER_INVENTORY_ITEMS; t++)
+	{
+		const long stale = localMasterComponentList[t];
+		if (stale && stale != 255)
+		{
+			const long staleForm = MasterComponent::masterList[stale].getForm();
+			if (staleForm == COMPONENT_FORM_WEAPON || staleForm == COMPONENT_FORM_WEAPON_ENERGY ||
+				staleForm == COMPONENT_FORM_WEAPON_BALLISTIC || staleForm == COMPONENT_FORM_WEAPON_MISSILE ||
+				staleForm == COMPONENT_FORM_AMMO)
+				localMasterComponentList[t] = 0xff;
+		}
+	}
+	auto mountWeaponAmmo = [&](long masterId, long location)
+	{
+		const auto picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, location);
+		if (!picked || numWeaponSlots + numAmmoSlots >= 54)
+			STOP(("TOO many weapons and/or Ammo components on this mech"));
+		const long slot = static_cast<long>(*picked);
+		slotUsed[slot] = true;
+		localMasterComponentList[slot] = masterId;
+		if (MasterComponent::masterList[masterId].getForm() == COMPONENT_FORM_AMMO)
+			ammoSlots[numAmmoSlots++] = slot;
+		else
+			weaponSlots[numWeaponSlots++] = slot;
+	};
 	
 	for (long newItems = 0;newItems < totalComponents;newItems++)
 	{
@@ -959,19 +993,14 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 			case COMPONENT_FORM_WEAPON_BALLISTIC:
 			case COMPONENT_FORM_WEAPON_MISSILE:
 			case COMPONENT_FORM_AMMO:
-				localMasterComponentList[WEAPONAMMO_SLOT+numWeaponsAmmo] = componentList[newItems];
-				numWeaponsAmmo++;
-				
-				//Heidi does not give me ammo.  Add manually here.
-				if (MasterComponent::masterList[componentList[newItems]].getWeaponAmmoMasterId())
 				{
-					localMasterComponentList[WEAPONAMMO_SLOT+numWeaponsAmmo] = MasterComponent::masterList[componentList[newItems]].getWeaponAmmoMasterId();
-					numWeaponsAmmo++;
+					const long labLocation = (newItems < numPendingComponentLocations) ? pendingComponentLocations[newItems] : -1;
+					mountWeaponAmmo(componentList[newItems], labLocation);
+
+					//Heidi does not give me ammo.  Add manually here, beside the weapon it feeds.
+					if (MasterComponent::masterList[componentList[newItems]].getWeaponAmmoMasterId())
+						mountWeaponAmmo(MasterComponent::masterList[componentList[newItems]].getWeaponAmmoMasterId(), labLocation);
 				}
-				
-				if (numWeaponsAmmo > 54)
-					STOP(("TOO many weapons and/or Ammo components on this mech"));
-				
 			break;
 			
 			case COMPONENT_FORM_BULK:
@@ -1037,8 +1066,9 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 		}
 	}
 
-	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
+	for (long weaponOrdinal = 0;weaponOrdinal < numWeaponSlots;weaponOrdinal++)
 	{
+		const int curItem = static_cast<int>(weaponSlots[weaponOrdinal]);
 		inventory[realItemNum].masterID = localMasterComponentList[curItem];
 		
 		if (inventory[realItemNum].masterID && (inventory[realItemNum].masterID != 255))
@@ -1106,8 +1136,9 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 		}
 	}
 
-	for (int curItem = 0;curItem < MAX_MOVER_INVENTORY_ITEMS;curItem++)
+	for (long ammoOrdinal = 0;ammoOrdinal < numAmmoSlots;ammoOrdinal++)
 	{
+		const int curItem = static_cast<int>(ammoSlots[ammoOrdinal]);
 		inventory[realItemNum].masterID = localMasterComponentList[curItem];
 		
 		if (inventory[realItemNum].masterID && (inventory[realItemNum].masterID != 255))
