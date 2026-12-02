@@ -19,9 +19,6 @@
 // Low compiles out shoreline detail; reflection quality remains the player's choice.
 [[vk::constant_id(15)]] const int kLowWater = 0;
 [[vk::constant_id(16)]] const int kSwellFade = 0;   // Metal only: fade each swell train by pixel footprint and cap the central-difference step (grazing aliasing is far stronger on KosmicKrisp)
-// Shore swash and breaker foam: MIT-adapted from gokayfem/glsl-studies liquids/lib 08 and 13 (see shaders/PROVENANCE).
-// Study units are scaled to MC2 world units by kSwashScale; the old white lace band is gone (owner 11-28, 11-29).
-static const float kSwashScale = 100.0, kSwashAmp = 0.30;
 // White shore foam (waterline, swash, breakers, wash) is off (owner 11-28: shoreFoamStrength 0); twin of kShoreFoam in
 // gos_postprocess.h. Tune mode can raise the strength. Open-water whitecaps and actor wakes are not shore foam and stay.
 #define kShoreFoam (F.foam.x > 0.0)
@@ -945,65 +942,29 @@ void main([[vk::location(0)]] float4 Color,
     //PORT-END:waterBaseColor
     // A shallow wash rolls toward the coast and recedes in the SAME water draw.
     // Coverage and depth stay owned by the existing shore field: no new surface to z-fight.
-    float washReach = 18.0;
     float shoreRipple = 0.0;
-    float foamBreakup = 1.0;
     if (kLowWater == 0 && F.f3.w > 0.5 && shorelineLook == 0) {
         float coastPhase = dot(WorldPos.xy, float2(0.003, 0.002));
-        washReach = 12.0 + 30.0 * (0.5 + 0.5 * sin(time * 1.25 + coastPhase));
         shoreRipple = sin(shoreDistance * 0.18 + time * 1.8 + coastPhase) * 0.045;
-        foamBreakup = 0.8;
     }
     // A flat shelf has no real coast: the slope floor would place the wash contour at a fixed
     // depth far offshore, tracing seabed relief. Fade the wash out where the true slope is below the floor.
     float shelfFade = smoothstep(0.04, 0.08, length(shoreGrad));
     float nearShore = (1.0 - smoothstep(36.0, 100.0, shoreDistance)) * shelfFade;
-    float foam = 1.0 - smoothstep(2.0, 6.0 + foamAA, abs(shoreDistance - washReach));
-    float wash = (1.0 - smoothstep(0.0, washReach + foamAA, shoreDistance)) * 0.10;
     float foamMix = 0.0;
-    float3  swashFoamCol = float3(0.72, 0.80, 0.78);
+    float3  swashFoamCol = float3(0.82, 0.88, 0.83);
     if (kLowWater == 0 && shorelineLook > 0) {
-        foamMix = 0.0;
-        shoreRipple = 0.0;
         float2 beachward = -shoreGrad / max(length(shoreGrad), 1e-4);
         float2 q = WorldPos.xy / 155.0 - beachward * time * 0.035;
         // Derivatives stay uniform; open water needs neither texture fetches nor foam evaluation.
         float2 foamDx = ddx(q), foamDy = ddy(q);
-        // Coastal look: the shelf-edge break sits where the turquoise turns blue, often beyond the coast band.
-        float shelfBreak = shorelineLook == 1 ? 17.0 + 7.0 * vnoise(WorldPos.xy / 700.0) : 0.0;
         if (coastWeight > 0.0) {
-            // glsl-studies 08 swash: the study's shore frame is (along-shore p.x, distance d behind the moving wet front).
-            const float S = kSwashScale;
-            float2  tang = float2(-beachward.y, beachward.x);
-            float2  p = WorldPos.xy / S;
-            float along = dot(p, tang), across = dot(p, beachward);
-            float tS = time + 4.25;
-            float phase = 0.84 * tS + 0.13 * sin(2.6 * along);
-            float excursion = -0.34 * cos(phase) - 0.085 * cos(2.0 * phase + 0.35);
-            // The water mesh ends at the mean shoreline and MC2 shores are steep: the run-up keeps the study's shape (both
-            // harmonics) at 0.3 of its amplitude, biased so the front stays on the water side of the shoreline.
-            float d = shoreDistance / S - (kSwashAmp * excursion + 0.13) + 0.058 * (gs_terrain(float2(11.0 * along, 4.0 * across)) - 0.5);
-            float dpx = foamAA / S;
-            float2  flow = float2(along, d) + 0.076 * float2(gs_terrain(12.0 * p + 0.27 * tS), gs_terrain(8.0 * p - 0.22 * tS));
-            float cells = gs_bubbleWalls(flow * float2(20.0, 31.0) + 1.8 * gs_terrain(18.0 * flow));
-            // Only the waterline lip: the study's foam-area sheet just offshore of it drew fine hatching across the
-            // shallow strip (owner 11-29 "these perpendicular stripes too").
-            float lip = exp(-abs(d - 0.024) / 0.055);
-            float thickness = 0.039 + 0.39 * lip;
-            float sw = (1.0 - smoothstep(thickness, thickness + 0.12 + 31.0 * dpx, cells)) * 0.90 * lip;
-            sw += 0.40 * lip * smoothstep(0.33, 0.66, gs_terrain(87.0 * p - 0.4 * tS));
-            float retreat = smoothstep(-0.13, 0.36, sin(phase));
-            sw *= 1.0 - 0.13 * retreat;
-            float aa = max(0.002, 1.5 * dpx);
-            float front = smoothstep(-aa, aa, d);
-            sw = clamp(sw, 0.0, 1.0) * front;
-            shore *= lerp(1.0, front, coastWeight);   // the retreating film uncovers the bed
-            // (The glsl-studies 13 shore-break line is removed: its froth drew fine streaks perpendicular to the shore
-            // across the shallow strip, owner 11-29.)
-            float foamAll = sw;
-            foamMix = clamp(foamAll, 0.0, 1.0) * coastWeight * F.foam.x;
-            swashFoamCol = lerp(float3(0.69, 0.80, 0.76), float3(0.98, 0.97, 0.89), 0.33 + 0.6 * gs_terrain(70.0 * p));
-            col *= 1.0 - 0.11 * smoothstep(0.13, 0.49, foamAll) * (1.0 - smoothstep(0.56, 0.91, foamAll)) * coastWeight;
+            // A thin swash fades out from the field's waterline. Animate its reach while keeping water coverage continuous.
+            float distanceToEdge = max((hasField || hasVisual) ? fieldThick : WaterThickness, 0.0) / shoreSlope;
+            float phase = 0.84 * time + dot(WorldPos.xy, float2(0.003, 0.002));
+            float reach = 6.0 + 2.0 * sin(phase);
+            float lip = 1.0 - smoothstep(0.0, reach + foamAA, distanceToEdge);
+            foamMix = 0.48 * lip * coastWeight;
         }
         if (shorelineLook == 1 && rippleCrest > 0.65 && coastNight < 0.5) {   // tiny scattered whitecaps where the ripple crests pile up
             float cap = u_shoreFoam.SampleGrad(frac(q * 3.1), foamDx * 3.1, foamDy * 3.1).r;
