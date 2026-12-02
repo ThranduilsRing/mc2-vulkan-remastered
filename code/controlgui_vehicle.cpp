@@ -1,4 +1,5 @@
 #include <algorithm>
+#include "call_in_rp.h"
 #include "render_view.h"
 // ControlGui: the vehicle tab: update, render, click handling and the vehicle command state.
 // Declared in the class headers; shared names in controlgui_internal.h.
@@ -358,9 +359,8 @@ void ControlGui::handleVehicleClick( int ID )
 				}
 			}
 			
-			if ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) )
-				LogisticsData::instance->addResourcePoints( supportPage2[page2Selected].cost );
-			page2Selected = -1;
+			if ( const long refund = mc2::callin::cancel( page2Selected, supportPage2.size(), [&]( size_t i ) { return static_cast<long>( supportPage2[i].cost ); } ) )
+				LogisticsData::instance->addResourcePoints( refund );
 
 			idToUnPress = ID;
 
@@ -383,7 +383,7 @@ void ControlGui::unPressAllVehicleButtons()
 	addingArtillery = 0;
 	addingVehicle = 0;
 	addingSalvage = 0;
-	page2Selected = -1;   // placed (its cost stays spent)
+	mc2::callin::placed( page2Selected );   // placed (its cost stays spent)
 }
 
 void ControlGui::disableAllVehicleButtons()
@@ -758,7 +758,7 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		else
 		{
 			LogisticsData::instance->decrementResourcePoints( supportPage2[i].cost );
-			page2Selected = i;
+			mc2::callin::select( page2Selected, i );
 			addingVehicle = true;   // the same placement flow as the stock vehicle supports
 			getButton( INFO_COMMAND )->press( 0 );
 			soundSystem->playDigitalSample( LOG_SELECT );
@@ -772,20 +772,20 @@ void ControlGui::renderSupportPage2()
 	if ( supportPage2.empty() )
 		return;
 	char buffer[64];
-	auto cell = [&]( const GUI_RECT& r, const char* title, const char* sub, unsigned long ink, unsigned long border )
+	auto cell = [&]( const GUI_RECT& r, std::string_view title, std::string_view sub, unsigned long ink, unsigned long border )
 	{
 		drawRect( r, 0xff001a2e );
 		drawEmptyRect( r, border, border );
 		// One centred line: the panel is too narrow for a name and a full price; the exact price is in the hover text.
 		const long y = r.top + ( r.bottom - r.top - 16 ) / 2;
 		char line[64];
-		if ( sub )
-			mc2::fmt::to_buf( line, "{} {}", mc2::fmt::safe( title ), mc2::fmt::safe( sub ) );
+		if ( !sub.empty() )
+			mc2::fmt::to_buf( line, "{} {}", title, sub );
 		else
-			mc2::fmt::to_buf( line, "{}", mc2::fmt::safe( title ) );
+			mc2::fmt::to_buf( line, "{}", title );
 		vehicleFont.render( line, r.left, y, r.right - r.left, 16, ink, 0, 1 );
 	};
-	cell( page2TabRect(), "CALL-IN", nullptr, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
+	cell( page2TabRect(), "CALL-IN", {}, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
 	if ( !page2Active || !( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) )
 		return;
 	const long rp = LogisticsData::instance->getResourcePoints();
@@ -802,5 +802,5 @@ void ControlGui::renderSupportPage2()
 		const bool on = picked || ( !busy && e.cost <= rp );
 		cell( page2CellRect( i ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
 	}
-	cell( page2CellRect( cancel ), "CANCEL", nullptr, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );
+	cell( page2CellRect( cancel ), "CANCEL", {}, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );
 }

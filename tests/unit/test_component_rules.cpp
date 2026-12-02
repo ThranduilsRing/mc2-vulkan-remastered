@@ -173,3 +173,54 @@ TEST_CASE("components/weapons mount in the lab body location; a lost location re
     bool full[N]; for (auto& u : full) u = true;
     CHECK_FALSE(pickWeaponAmmoSlot(table, first, full, LA).has_value());
 }
+
+#include "mech_location_table.h"
+TEST_CASE("components/stock sequential mount uses the real table; location mode stays off without lab locations") {
+    using namespace mc2::loadout;
+    using mc2::components::mountedByLocation;
+    using mc2::components::pickWeaponAmmoSlot;
+    const int stock[] = {-1, -1, -1};
+    const int edited[] = {-1, LARM, -1};
+    CHECK_FALSE(mountedByLocation(stock));
+    CHECK_FALSE(mountedByLocation(std::span<const int>{}));
+    CHECK(mountedByLocation(edited));
+    // Legacy sequential mount starts at 17: the first five items sit in LEG crit spaces (why a lost leg
+    // must not force-disable them on a stock mech).
+    bool used[kTableSize] = {};
+    const long expectLoc[] = {LLEG, LLEG, RLEG, RLEG, RLEG, LARM};
+    for (int i = 0; i < 6; ++i) {
+        const auto p = pickWeaponAmmoSlot(kLogisticsTable, 17, used, -1);
+        REQUIRE(p.has_value());
+        CHECK(*p == static_cast<std::size_t>(17 + i));
+        CHECK(kLogisticsTable[*p].bodyLocation == expectLoc[i]);
+        used[*p] = true;
+    }
+    // Lab mode puts a left-arm weapon in a left-arm space, never a leg space.
+    bool fresh[kTableSize] = {};
+    const auto arm = pickWeaponAmmoSlot(kLogisticsTable, 17, fresh, LARM);
+    REQUIRE(arm.has_value());
+    CHECK(kLogisticsTable[*arm].bodyLocation == LARM);
+    // Every weapon/ammo slot from 22 up is replaceable; 17-21 are not.
+    for (int t = 17; t < 22; ++t) CHECK_FALSE(kLogisticsTable[t].clearOut);
+    for (int t = 22; t < kTableSize; ++t) CHECK(kLogisticsTable[t].clearOut);
+}
+
+#include "call_in_rp.h"
+TEST_CASE("components/call-in select-cancel refunds once; select-place spends once") {
+    const long costs[] = {100, 250};
+    auto costOf = [&](std::size_t i) { return costs[i]; };
+    long rp = 1000;
+    int selected = -1;
+    mc2::callin::select(selected, 1); rp -= costs[1];
+    CHECK(rp == 750);
+    rp += mc2::callin::cancel(selected, 2, costOf);
+    CHECK(rp == 1000);
+    rp += mc2::callin::cancel(selected, 2, costOf); // second cancel: nothing selected
+    CHECK(rp == 1000);
+    mc2::callin::select(selected, 0); rp -= costs[0];
+    mc2::callin::placed(selected);
+    rp += mc2::callin::cancel(selected, 2, costOf); // after placement a cancel never refunds
+    CHECK(rp == 900);
+    int bad = 7;
+    CHECK(mc2::callin::cancel(bad, 2, costOf) == 0);
+}
