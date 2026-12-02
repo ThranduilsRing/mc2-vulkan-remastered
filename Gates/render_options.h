@@ -73,8 +73,8 @@ struct RenderOptions {
     // Texture quality tier (docs/texture-tiers-overlay-pbr-design.md): -1 Auto (by device VRAM, resolved by textureTier()), 0 Low (stock
     // resolution), 1 Medium, 2 High, 3 Ultra.
     int textureQuality = -1;
-    // Mech lab view for package (BT2018) chassis: true = LOCATIONS (per-limb slots), false = CLASSIC grid. A player setting; ships ON.
-    bool mechLabLocations = true;
+    // Mech bay / lab view: true = the experimental LOCATIONS layout (per-limb slots), false = CLASSIC grid (the default, owner 12-01).
+    bool mechLabLocations = false;
     // Draw distance (fog profile): 0 Stock (9000->18000 wu haze), 1 Balanced, 2 Performance, 3 RT-headroom.
     int drawDistance = 0;
     // Analytic atmosphere (distance extinction + height fog, HG sun in-scatter): 0 Off, 1 Low (extinction only), 2 High.

@@ -24,7 +24,7 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert len(t) == 45   # includes valley fog, BackgroundMode, CursorSize and the advanced texture rows
     assert t["CameraView"].default == 2 and (t["CameraView"].lo, t["CameraView"].hi) == (0, 2)
     assert t["HdrOutput"].default == 0 and (t["HdrOutput"].lo, t["HdrOutput"].hi) == (0, 1)
-    assert t["MechLabLocations"].default is True
+    assert t["MechLabLocations"].default is False
     assert t["StockOverlayConcrete"].default is False
     assert t["GroundAo"].default is True
     assert t["TextureQuality"].default == -1 and (t["TextureQuality"].lo, t["TextureQuality"].hi) == (-1, 3)
