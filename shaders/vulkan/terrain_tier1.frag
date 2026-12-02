@@ -132,6 +132,10 @@ vec2 mv_fineGrad(ivec2 p) {
                   mv_fineH(p + ivec2(0, 1)) - mv_fineH(p - ivec2(0, 1))) / 64.0;
 }
 
+vec2 mv_cachedFineGrad(int word) {
+    return vec2(heightsFine[word], heightsFine[word + 1]);
+}
+
 // Bilinear height of the 32 wu visual grid at a world XY.
 float mv_fineHeightAt(vec2 w) {
     vec2 fc = vec2(w.x + uT.halfMap, uT.halfMap - w.y) / 32.0;
@@ -168,8 +172,21 @@ vec3 mv_smoothTerrainNormal(vec2 worldXY) {
         vec2  fc = vec2(worldXY.x + uT.halfMap, uT.halfMap - worldXY.y) / 32.0;
         ivec2 i0 = ivec2(floor(fc));
         vec2  f  = fc - vec2(i0);
-        vec2 gF = mix(mix(mv_fineGrad(i0), mv_fineGrad(i0 + ivec2(1, 0)), f.x),
-                      mix(mv_fineGrad(i0 + ivec2(0, 1)), mv_fineGrad(i0 + ivec2(1, 1)), f.x), f.y);
+        const int V = int(uT.visualSide);
+        vec2 g00, g10, g01, g11;
+        if (all(greaterThanEqual(i0, ivec2(0))) && all(lessThan(i0, ivec2(V - 1)))) {
+            int word = 3 * V * V + (V + 2) * (V + 2) + 2 * (i0.y * V + i0.x);
+            g00 = mv_cachedFineGrad(word);
+            g10 = mv_cachedFineGrad(word + 2);
+            g01 = mv_cachedFineGrad(word + 2 * V);
+            g11 = mv_cachedFineGrad(word + 2 * V + 2);
+        } else {
+            g00 = mv_fineGrad(i0);
+            g10 = mv_fineGrad(i0 + ivec2(1, 0));
+            g01 = mv_fineGrad(i0 + ivec2(0, 1));
+            g11 = mv_fineGrad(i0 + ivec2(1, 1));
+        }
+        vec2 gF = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y);
         gradient = mix(gradient, gF, clamp(uT.visualDisplaceFar, 0.0, 1.0));
     }
     return normalize(vec3(gradient, 1.0));
