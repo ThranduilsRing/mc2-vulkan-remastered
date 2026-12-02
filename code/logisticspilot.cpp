@@ -14,6 +14,7 @@
 #include"warrior.h"
 #include"../resource.h"
 #include"mechicon.h"
+#include "icon_registry.h"
 #include"objmgr.h"
 #include "mc2fmt.h"
 #include "mc2str.h"
@@ -98,6 +99,7 @@ std::expected<void, int> LogisticsPilot::init( char* pilotFileName )
 	cLoadString( tmp, path, 256 );
 
 	name = path;
+	unit_icons::registerPilotName( path, fileName );
 
 	result = pilotFile.readIdLong("PictureIndex", photoIndex);
 	if (result != NO_ERR)

@@ -1,6 +1,7 @@
 #include "mc2_czstring.h"
 #include "icon_registry.h"
 #include "icon_decode_cache.h"
+#include "pilot_portrait_manifest.h"
 #include "asystem.h"
 #include "file.h"
 #include "inifile.h"
@@ -33,6 +34,7 @@ std::vector<Icon> damageIcons;
 DWORD damagePages[kDamagePages]{};
 std::map<std::string, AssetScale::Vec2> sourceScale;
 std::map<std::string, int> namedPriority;
+PortraitManifest portraits;
 
 struct Pixels { int w = 0, h = 0; DWORD logicalW = 0, logicalH = 0; std::vector<uint32_t> data; };
 Pixels load(std::string path, bool hud = false) {
@@ -160,20 +162,38 @@ void collectStrip(mc2::czstring key, void* data) {
         static_cast<std::set<std::string>*>(data)->insert(path);
 }
 
-// LookupModPriority falls back to _access() for a path no mod owns: once per portrait per frame was a disk probe each.
-// The rank of a legacy sheet is cached until the VFS index changes (mod reload / rebuild) or the registry shuts down.
-int cachedSheetRank(std::string_view sheet) {
-    static std::unordered_map<std::string, int> ranks;
-    static uint64_t seen = 0;
-    if (seen != mc2::vfs::generation()) { ranks.clear(); seen = mc2::vfs::generation(); }
-    const std::string key(sheet);
-    if (const auto found = ranks.find(key); found != ranks.end()) { const auto& [name, rank] = *found; return rank; }
     const int rank = LookupModPriority(key.c_str());
     ranks.emplace(key, rank);
     return rank;
 }
+
+// Manifests: the stock data/art/pilots/manifest.json, then each mounted mod's manifest.<mod>.json, lowest VFS rank first so the
+// active mod's rows win.
+void collectManifest(mc2::czstring key, void* data) {
+    const auto path = canonical(key);
+    if (path.starts_with("data/art/pilots/manifest.") && path.ends_with(".json"))
+        static_cast<std::set<std::string>*>(data)->insert(path);
+}
+void loadPortraitManifests() {
+    portraits = {};
+    std::set<std::string> found;
+    EnumerateModFiles("data/art/pilots/", collectManifest, &found);
+    found.insert("data/art/pilots/manifest.json");
+    std::vector<std::pair<int, std::string>> order;
+    for (const auto& path : found) order.emplace_back(path == "data/art/pilots/manifest.json" ? 1 << 20 : LookupModPriority(path.c_str()), path);
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [rank, path] : order) {
+        File file;
+        if (!fileExists(path.c_str()) || file.open(path.c_str()) != NO_ERR || file.getLength() <= 0 || file.getLength() > 4 * 1024 * 1024) continue;
+        std::string text(static_cast<size_t>(file.getLength()), '\0');
+        if (file.read(reinterpret_cast<uint8_t*>(text.data()), static_cast<long>(text.size())) != text.size() || !portraits.merge(text))
+            mc2::fmt::print_out("[PILOT_PORTRAIT] unreadable manifest {}\n", path);
+    }
+    mc2::fmt::print_out("[PILOT_PORTRAIT] manifests={} pilots={} default={}\n", order.size(), portraits.files.size(), portraits.defaultFile);
+}
 void init(std::string first = {}, int cw = 25, int ch = 30) {
     if (texture) return;
+    loadPortraitManifests();
     MC2_LOAD_SCOPE("icons.init");
     std::vector<uint32_t> missing(16 * 16);
     for (int y = 0; y < 16; ++y)
@@ -465,33 +485,36 @@ void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, 
             }
 }
 
-const Icon* pilotIcon(long index, std::string_view legacySheet) {
-    init();
-    std::string key = std::format("pilot/{:02}", index);
-    const Icon* icon = namedPriority.contains(key) ? registry.find(key) : nullptr;
-    if (!icon && index >= 0 && !legacySheet.empty() && !modOwned(cachedSheetRank(legacySheet))) {
-        // MC2X rosters number portraits past the stock set and a pack without its own portrait grid would draw the stock
-        // grid's eject-button cell: wrap onto the stock portraits instead.
-        long stock = 0;
-        while (namedPriority.contains(std::format("pilot/{:02}", stock + 1))) ++stock;
-        const long first = namedPriority.contains("pilot/00") ? 0 : 1;   // never wrap onto a pilot/00 the sheet does not have
-        if (const long count = stock + 1 - first; count > 0) key = std::format("pilot/{:02}", first + index % count);
-        icon = namedPriority.contains(key) ? registry.find(key) : nullptr;
-    }
-    if (!icon) return nullptr;
-    // Lower VFS rank wins: a mod that replaces the old portrait grid keeps drawing through it.
-    if (!legacySheet.empty() && namedPriority.at(key) > cachedSheetRank(legacySheet)) {
-        if (!warned.contains("legacy-pilot-grid")) {
-            warned.insert("legacy-pilot-grid");
-            mc2::fmt::print_out("[ICON_REGISTRY] mod pilot sheet {} overrides single-file portraits (legacy grid)\n", legacySheet);
-        }
-        return nullptr;
-    }
-    return icon;
+namespace {
+std::map<std::string, std::string> pilotKeyByName;   // callsign/name -> profile stem, for a pilot restored from a save (name only)
 }
 
-bool pilotUV(long index, std::string_view legacySheet, unsigned long& sourceId, float& u0, float& v0, float& u1, float& v1) {
-    const Icon* icon = pilotIcon(index, legacySheet);
+void registerPilotName(std::string_view name, std::string_view stem) {
+    if (!name.empty() && !stem.empty()) pilotKeyByName[PortraitManifest::lower(name)] = PortraitManifest::lower(stem);
+}
+std::string pilotKeyFromName(std::string_view name) {
+    const auto it = pilotKeyByName.find(PortraitManifest::lower(name));
+    return it == pilotKeyByName.end() ? std::string{} : it->second;
+}
+
+const Icon* pilotPortrait(std::string_view pilotKey) {
+    init();
+    if (pilotKey.empty()) {
+        // A unit with no pilot profile: the default portrait, nothing to report.
+    } else if (const auto file = portraits.find(pilotKey); !file.empty()) {
+        const auto key = PortraitManifest::iconKey(file);
+        if (const Icon* icon = namedPriority.contains(key) ? registry.find(key) : nullptr) return icon;
+        if (warned.insert("file:" + std::string(pilotKey)).second)
+            mc2::fmt::print_out("[PILOT_PORTRAIT] pilot '{}' maps to missing file {}; default portrait\n", pilotKey, file);
+    } else if (warned.insert("unmapped:" + std::string(pilotKey)).second) {
+        mc2::fmt::print_out("[PILOT_PORTRAIT] pilot '{}' has no manifest entry; default portrait\n", pilotKey);
+    }
+    const auto key = PortraitManifest::iconKey(portraits.defaultFile);
+    return !portraits.defaultFile.empty() && namedPriority.contains(key) ? registry.find(key) : nullptr;
+}
+
+bool pilotPortraitUV(std::string_view pilotKey, unsigned long& sourceId, float& u0, float& v0, float& u1, float& v1) {
+    const Icon* icon = pilotPortrait(pilotKey);
     if (!icon || !texture || registry.edge <= 0) return false;
     const float edge = static_cast<float>(registry.edge);
     u0 = icon->x / edge; u1 = (icon->x + icon->width) / edge;
@@ -500,22 +523,8 @@ bool pilotUV(long index, std::string_view legacySheet, unsigned long& sourceId, 
     return true;
 }
 
-bool applyPilot(aObject& widget, long index) {
-    const char* name = mc2::textures::name(widget.getTextureHandle());
-    init();
-    const std::string legacy = name ? canonical(name) : std::string{};
-    const Icon* icon = pilotIcon(index, legacy);
-    if (!icon) return false;
-    if (widget.getTextureHandle() != texture) widget.setTexture(mc2::textures::retain(texture));
-    widget.setFileWidth(static_cast<float>(registry.edge)); widget.setFileHeight(static_cast<float>(registry.edge));
-    widget.setUVs(static_cast<float>(icon->x), static_cast<float>(icon->y),
-                  static_cast<float>(icon->x + icon->width), static_cast<float>(icon->y + icon->height));
-    return true;
-}
-
-bool applyDefaultPilot(aObject& widget) {
-    init();
-    const Icon* icon = registry.find("pilot/00");
+bool applyPilotPortrait(aObject& widget, std::string_view pilotKey) {
+    const Icon* icon = pilotPortrait(pilotKey);
     if (!icon || !texture) return false;
     if (widget.getTextureHandle() != texture) widget.setTexture(mc2::textures::retain(texture));
     widget.setFileWidth(static_cast<float>(registry.edge)); widget.setFileHeight(static_cast<float>(registry.edge));

@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 408
+gate_count: 409
 registry_entry_count: 120
-verified_count: 394
+verified_count: 395
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -126,6 +126,14 @@ flags:
     doc: "INFO-CAPTURE fixture: =N force-selects the first home mover into the in-mission Info window and switches the command bar to the INFO tab ONCE at frame >= N..."
     verified: true
     registry: {feature_id: MC2_TRACE_BOOT_INFO, kind: Trace, order: -1, default_on: false}
+  - name: MC2_BOOT_LOAD_SAVE
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Test hook: main menu loads this save .fit through the normal load path (MC2_SAVE_DIR = a COPY), then parks at MC2_BOOT_TO_SCREEN."
+    smoke_passthrough: true
+    verified: true
   - name: MC2_BOOT_PAUSED
     kind: Int
     default: 0

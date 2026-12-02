@@ -578,7 +578,6 @@ void Mission::loadInterface(MissionLoadFrame& f) {
 
 	//MUST set this back to NULL to insure that the new gosHandle gets loaded for it!!
 	// ITS been flushed up top.  NO leakage!
-	PilotIcon::s_pilotTextureHandle = 0;
 
 	missionInterface = new MissionInterfaceManager;
 	gosASSERT(missionInterface != nullptr);

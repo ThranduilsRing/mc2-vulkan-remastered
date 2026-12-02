@@ -246,7 +246,7 @@ bool MissionBegin::startAnimation (long bId, bool isButton, float scrollTime, lo
 // Unset/unknown MC2_BOOT_TO_SCREEN defaults to bay (preserves prior behavior).
 static bool mc2BootScreenXY( int& x, int& y )
 {
-	if ( !mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">() )
+	if ( !mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">() && !mc2::gate::isNonEmpty<"MC2_BOOT_LOAD_SAVE">() )
 		return false;
 	x = 2; y = 1; // default: mech bay
 	// Screen ids and cells live in screen_settle_capture.h (the table the MC2_SHOT_SCREEN trigger shares).
