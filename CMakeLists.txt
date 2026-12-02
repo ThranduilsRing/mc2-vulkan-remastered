@@ -956,9 +956,11 @@ add_subdirectory("./text_tool" "./out/text_tool")
 # terrain-shader/.fit/resource rework deliberately NOT merged.
 # MC2_EDITOR gate: editor is ImGui-coupled and forces MC2_IMGUI=ON. Skipping it
 # lets mc2 build MC2_IMGUI=OFF (Vulkan parity island). Default ON = no change.
-if(MC2_EDITOR)
+if(MC2_EDITOR OR (APPLE AND MC2_IMGUI))
     add_subdirectory("./editor" "./out/editor")
     target_link_libraries(mc2 editor_document)
+endif()
+if(MC2_EDITOR)
     # gameos_editor recompiles every gameos source with a different define set (MC2_IMGUI/MC2_RNG_TRACE are
     # only set on gameos), so the objects cannot be shared. Build the editor on request instead of doubling
     # the default build; `ninja EditRel` still builds it. MC2_EDITOR_IN_ALL=ON restores the old default.
