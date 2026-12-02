@@ -84,9 +84,10 @@ void Weather::advanceMissionWeather()
 	GameAdapters::Environment::publishWeather(sample, tick);
 }
 
-void Weather::queueMissionPrecipitation(Camera& camera) const
+void Weather::queueMissionPrecipitation() const
 {
-	if (authoredWeather) GameAdapters::Environment::queuePrecipitation(camera, authoredWeather->sample, authoredWeather->tick);
+	if (authoredWeather && eye)
+		GameAdapters::Environment::queuePrecipitation(*eye, authoredWeather->sample, authoredWeather->tick);
 }
 
 void Weather::save (FitIniFile *missionFile)
