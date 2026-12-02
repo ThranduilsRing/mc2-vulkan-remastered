@@ -1,5 +1,6 @@
 #include "mc2_czstring.h"
 #include "../../code/net/runtime.h"
+#include "../../code/net/user_paths.h"
 #include "load_scope.h"
 #include "diagnostic_trace.h"
 #include "mclib/pak_zip.h"
@@ -8,7 +9,9 @@
 #include "../../GuiRuntime/GuiRuntime.h"
 #include <memory>
 #include <atomic>
+#include <filesystem>
 #include <print>
+#include <stdexcept>
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "gameos.hpp"
@@ -844,7 +847,9 @@ int main(int argc, char** argv)
         mc2::vfs::setDigestBuildKey(buildKey);
     }
     mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1
+#ifdef PLATFORM_WINDOWS
     initPlayerSettings();
+#endif
     mc2::gate::reportEnvPolicy(stdout);
     if (mc2::gate::envPolicyActive()) {   // player runs only: dev/lane runs (MC2_DEV=1) never delete from the shared user cache
         std::array<char, 1024> userDir{};
@@ -856,6 +861,32 @@ int main(int argc, char** argv)
     }
     try { mc2::net::configure(argc, argv); }
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
+
+#ifndef PLATFORM_WINDOWS
+    const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
+    if (!isolateNetworkLogs) {
+        try {
+            const char* config = std::getenv("XDG_CONFIG_HOME");
+            const char* home = std::getenv("HOME");
+            std::filesystem::path root = config ? config : "";
+            if (!root.is_absolute() && home)
+                root = std::filesystem::path(home) / ".config";
+            if (!root.is_absolute())
+                throw std::runtime_error("set HOME or XDG_CONFIG_HOME to an absolute path");
+            mc2::net::userDirectory = root / "mechcommander2";
+            std::filesystem::create_directories(mc2::net::userDirectory);
+            for (const char* name : {"options.cfg", "prefs.cfg", "orgprefs.cfg"}) {
+                if (std::filesystem::is_regular_file(name))
+                    std::filesystem::copy_file(name, mc2::net::userFile(name),
+                                               std::filesystem::copy_options::skip_existing);
+            }
+        } catch (const std::exception& error) {
+            std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());
+            return 2;
+        }
+    }
+    initPlayerSettings();
+#endif
 
     // The saved content choice was just applied: forget every gate a static initialiser cached.
     mc2::gate::invalidateAll();
@@ -898,7 +929,10 @@ int main(int argc, char** argv)
         (void)esink;
     }
 
-    mc2::net::redirectLogs();
+#ifndef PLATFORM_WINDOWS
+    if (isolateNetworkLogs)
+#endif
+        mc2::net::redirectLogs();
     // [CONFIG v1]: which MC2_* variables are set, what they parsed to, and the unregistered / bad ones.
     mc2::gate::dumpConfig(stderr);
 

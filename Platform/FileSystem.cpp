@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 #ifndef PLATFORM_WINDOWS
 #include <dlfcn.h>
+#include <filesystem>
 #include <unistd.h>
 #else
 #include <Shlobj.h> // SHGetKnownFolderPath
@@ -149,44 +150,35 @@ bool GetUserDataDirectory(std::span<char> user_dir)
 {
     if (user_dir.empty())
         return false;
+#ifndef PLATFORM_WINDOWS
+    const char* data = getenv("XDG_DATA_HOME");
+    const char* home = getenv("HOME");
+    std::filesystem::path root = data ? data : "";
+    if (!root.is_absolute() && home)
+        root = std::filesystem::path(home) / ".local" / "share";
+    if (!root.is_absolute())
+        return false;
+    const auto dir = root / "mechcommander2";
+    const auto path = dir.string();
+    if (path.size() >= user_dir.size())
+        return false;
+    std::error_code error;
+    std::filesystem::create_directories(dir, error);
+    if (error)
+        return false;
+    memcpy(user_dir.data(), path.c_str(), path.size() + 1);
+    return true;
+#else
     const size_t len = user_dir.size();
 	const int cfg_dir_size = 1024;
     char cfg_dir[cfg_dir_size] = {0};
     struct stat st;
 
-#ifdef PLATFORM_WINDOWS
 	PWSTR homeDir = nullptr;
 	SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &homeDir);
 	wcstombs(cfg_dir, homeDir, cfg_dir_size-1);
 	cfg_dir[cfg_dir_size-1] = '\0';
 	CoTaskMemFree(homeDir);
-#else
-    const char* home_dir = getenv("HOME");
-    if(home_dir == nullptr)
-    {
-        MC2_LOG(Io, Debug, "gos_Registry: home directory is not set");
-        return false;
-    }
-
-    const char* config_dir = getenv("XDG_CONFIG_HOME");
-    if(config_dir != nullptr) {
-        strncpy(cfg_dir, config_dir, cfg_dir_size-1);
-        cfg_dir[cfg_dir_size-1] = '\0';
-
-        if(-1 == stat(cfg_dir, &st)) {
-            MC2_LOG(Core, Debug, "stat: {}", mc2::fmt::safe(strerror(errno)));
-            return false;
-        }
-
-        if(!S_ISDIR(st.st_mode)) {
-            MC2_LOG(Io, Debug, "gos_GetUserDataDirectory: {} is not directory", mc2::fmt::safe(cfg_dir));
-            return false;
-        }
-    } else {
-        strncpy(cfg_dir, home_dir, cfg_dir_size-1);
-        cfg_dir[cfg_dir_size-1] = '\0';
-    }
-#endif
 
     // 1 + 1 =  for \0 and /
     const size_t confDirBytes = strlen(cfg_dir) + strlen(g_user_config_dir) + 1 + 1;
@@ -195,16 +187,8 @@ bool GetUserDataDirectory(std::span<char> user_dir)
     mc2::fmt::to_buf_n(mc2_conf_dir, confDirBytes, "{}/{}", cfg_dir, g_user_config_dir);
 
     // if directory does not exist create it
-#ifndef PLATFORM_WINDOWS
-	int permissions = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH | S_IXUSR | S_IXGRP;
-#endif
-
     if(-1 == stat(mc2_conf_dir, &st)) {
-#ifdef PLATFORM_WINDOWS
         if(-1 == _mkdir(mc2_conf_dir)) {
-#else
-        if(-1 == mkdir(mc2_conf_dir, permissions)) {
-#endif
             MC2_LOG(Core, Debug, "stat: {}", mc2::fmt::safe(strerror(errno)));
             mc2_conf_dirOwner.reset();
             return false;
@@ -218,6 +202,7 @@ bool GetUserDataDirectory(std::span<char> user_dir)
     user_dir[conf_len] = '\0';
     mc2_conf_dirOwner.reset();
     return true;
+#endif
 }
 
 } // namespace mc2::platform
