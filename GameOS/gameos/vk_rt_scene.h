@@ -381,10 +381,18 @@ struct MoverGeometry {
     uint32_t triangleCount = 0;
     float anchor[3] = {};
 };
+// A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
+// kMaskMover, so it casts the same sharp one-ray sun shadow as a mech), with the type's own material rows so cutout geometry keeps its alpha test.
+// `model` is GpuStaticPropInstance::modelMatrix.
+struct LiveProp {
+    uint32_t typeId = 0;
+    float model[16] = {};
+    uint32_t flags = 0;
+};
 // The mech island, in its frame command buffer `cb` (outside a render pass, after the skin dispatch), with its frame slot `slot` (the slot's previous
 // submit has retired): refits / builds every drawn mover's BLAS and rebuilds the frame TLAS (static instances + every live mover).
 // The first call of a frame records; a second call of the same frame has nothing to add. Main thread.
-void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos);
+void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos, std::span<const LiveProp> props = {});
 
 }  // namespace mc2vk::rt::scene
 
