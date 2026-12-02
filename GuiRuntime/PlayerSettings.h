@@ -340,8 +340,8 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
             std::string title = info.title.empty() || whole ? mod.name : info.title;
             if (mod.group.empty()) {
                 if (fit == "campaign" && stockCampaign) continue;
-                if (own == 1) title = mod.name;
             } else if (stockPair && fit == "campaign" && !whole) continue;
+            if (own == 1 && (mod.group.empty() || !mod.tag.empty())) title = mod.name;
             const auto suffix = title.find(" (MC2X");
             if (suffix != std::string::npos) title.resize(suffix);
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
