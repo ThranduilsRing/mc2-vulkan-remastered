@@ -30,11 +30,11 @@ void queuePrecipitation(Camera& camera, const RenderCore::WeatherSample& sample,
             const auto cy = static_cast<int>(std::floor(center.y / cell)) + y;
             const uint32_t seed = static_cast<uint32_t>(cx) * 1566083941u ^ static_cast<uint32_t>(cy) * 83492791u;
             for (auto type : {C::Rain, C::Snow, C::Hail}) {
-                const uint32_t id = seed + 31u * type;
+                const uint32_t id = seed + 31u * std::to_underlying(type);
                 if (random(id) >= c[type] / 10) continue;
                 const bool rain = type == C::Rain;
                 const float speed = type == C::Snow ? 2.f : 12.f;
-                const float phase = random(id + 3) + tick * speed / 1200.f;
+                const float phase = random(id + 3) + tick * speed / (40.f * RenderCore::kMissionWeatherTickHz);
                 const float h = (1.f - (phase - std::floor(phase))) * ceiling;
                 const glm::vec3 wind(static_cast<float>(c[C::East]), static_cast<float>(c[C::North]), 0.f);
                 glm::vec3 bottom((cx + random(id + 1)) * cell, (cy + random(id + 2)) * cell, 0);

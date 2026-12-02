@@ -979,7 +979,7 @@ void EditorInterface::renderMissionToolsImGui()
 		if (camera.weatherPreview) {
 			const unsigned long step = 1;
 			ImGui::InputScalar("Mission tick (30 Hz)", ImGuiDataType_U32, &camera.weatherPreviewTick, &step);
-			const auto sample = camera.weatherPreview->sample(camera.weatherPreviewTick, 30);
+			const auto sample = camera.weatherPreview->sample(camera.weatherPreviewTick, RenderCore::kMissionWeatherTickHz);
 			using C = RenderCore::WeatherConditions;
 			ImGui::Text("Rain %.2f  Snow %.2f  Hail %.2f mm/h", sample.conditions[C::Rain],
 				sample.conditions[C::Snow], sample.conditions[C::Hail]);

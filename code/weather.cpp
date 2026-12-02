@@ -34,6 +34,8 @@
 #include "mc2fmt.h"
 #include "Gates/gate.h"
 #include "det_rng.h"
+#include "sim_tick_clock.h"
+#include "../GameAdapters/MissionEnvironmentAdapter.h"
 
 //----------------------------------------------------------------------------------
 // Macro Definitions
@@ -50,32 +52,47 @@ void Weather::destroy (void)
 }
 		
 //----------------------------------------------------------------------------------
-#include "../GameAdapters/MissionEnvironmentAdapter.h"
+struct Weather::AuthoredWeather {
+	RenderCore::MissionWeather definition;
+	RenderCore::WeatherSample sample;
+	unsigned long tick;
+};
+static_assert(mc2::sim::kTickSeconds == 1.0 / RenderCore::kMissionWeatherTickHz);
+
+Weather::Weather() { init(); }
+Weather::~Weather() { destroy(); }
 
 void Weather::bindMissionWeather(std::string_view mission, FitIniFile* save)
 {
-	authoredWeather = GameAdapters::Environment::readMissionWeather(mission);
-	weatherTick = authoredWeather && save ? GameAdapters::Environment::readSavedWeatherTick(*save) : 0;
-	weatherSample = authoredWeather ? authoredWeather->sample(weatherTick, 30) : RenderCore::WeatherSample{};
-	GameAdapters::Environment::publishWeather(weatherSample, weatherTick);
+	auto definition = GameAdapters::Environment::readMissionWeather(mission);
+	if (!definition) {
+		authoredWeather.reset();
+		GameAdapters::Environment::publishWeather({}, 0);
+		return;
+	}
+	const auto tick = save ? GameAdapters::Environment::readSavedWeatherTick(*save) : 0;
+	auto sample = definition->sample(tick, RenderCore::kMissionWeatherTickHz);
+	authoredWeather = std::make_unique<AuthoredWeather>(AuthoredWeather{std::move(*definition), std::move(sample), tick});
+	GameAdapters::Environment::publishWeather(authoredWeather->sample, tick);
 }
 
 void Weather::advanceMissionWeather()
 {
 	if (!authoredWeather) return;
-	weatherSample = authoredWeather->sample(++weatherTick, 30);
-	GameAdapters::Environment::publishWeather(weatherSample, weatherTick);
+	auto& [definition, sample, tick] = *authoredWeather;
+	sample = definition.sample(++tick, RenderCore::kMissionWeatherTickHz);
+	GameAdapters::Environment::publishWeather(sample, tick);
 }
 
 void Weather::queueMissionPrecipitation(Camera& camera) const
 {
-	if (authoredWeather) GameAdapters::Environment::queuePrecipitation(camera, weatherSample, weatherTick);
+	if (authoredWeather) GameAdapters::Environment::queuePrecipitation(camera, authoredWeather->sample, authoredWeather->tick);
 }
 
 void Weather::save (FitIniFile *missionFile)
 {
 	missionFile->writeBlock("Weather");
-	if (authoredWeather) GameAdapters::Environment::writeSavedWeatherTick(*missionFile, weatherTick);
+	if (authoredWeather) GameAdapters::Environment::writeSavedWeatherTick(*missionFile, authoredWeather->tick);
 	missionFile->writeIdULong("MaxRainDrops",totalRainDrops);
 	missionFile->writeIdFloat("StartingRainLevel",rainLevel);
 	missionFile->writeIdLong("ChanceOfRain",baseRainChance);

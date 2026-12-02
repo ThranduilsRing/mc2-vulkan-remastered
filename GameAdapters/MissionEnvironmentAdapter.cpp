@@ -51,22 +51,21 @@ std::optional<RenderCore::MissionWeather> readMissionWeather(std::string_view mi
     std::string path = sidecar.path, provider = sidecar.provider;
     try {
         const auto document = nlohmann::json::parse(sidecar.text);
-        auto result = RenderCore::MissionWeather::resolve(document, [&](const std::string& id) {
-            auto preset = readProfileSource("data/weather/presets/" + id + ".json");
+        auto result = RenderCore::MissionWeather::resolve(document, [&](std::string_view id) {
+            auto preset = readProfileSource("data/weather/presets/" + std::string(id) + ".json");
             path = preset.path;
             provider = preset.provider;
             if (preset.text.empty())
-                throw std::invalid_argument(preset.error.empty() ? "missing weather preset " + id : preset.error);
+                throw std::invalid_argument(preset.error.empty() ? "missing weather preset " + std::string(id) : preset.error);
             auto parsed = nlohmann::json::parse(preset.text);
-            MC2_DIAGFE(stderr, "[MISSION_WEATHER] preset=%s provider=%s path=%s\n",
-                id.c_str(), provider.c_str(), path.c_str());
+            MC2_DIAGFE(stderr, "[MISSION_WEATHER] provider=%s path=%s\n", provider.c_str(), path.c_str());
             return parsed;
         });
         MC2_DIAGFE(stderr, "[MISSION_WEATHER] mission=%s provider=%s schema=1\n", stem.c_str(), sidecar.provider.c_str());
         return result;
     } catch (const std::exception& error) {
-        MC2_DIAGFE(stderr, "[MISSION_WEATHER] mission=%s provider=%s path=%s fallback=FIT reason=%s\n",
-            stem.c_str(), provider.c_str(), path.c_str(), error.what());
+        MC2_DIAGFE(stderr, "[MISSION_WEATHER] mission=%s sidecar_provider=%s provider=%s path=%s fallback=FIT reason=%s\n",
+            stem.c_str(), sidecar.provider.c_str(), provider.c_str(), path.c_str(), error.what());
         return std::nullopt;
     }
 }
@@ -77,7 +76,7 @@ void publishWeather(const RenderCore::WeatherSample& sample, unsigned long tick)
         static_cast<float>(std::min(sample.wetnessMm, 1.0)),
         static_cast<float>(std::min(sample.snowWaterMm, 1.0)),
         static_cast<float>(std::min(sample.conditions[C::Rain] / 12, 1.0)),
-        static_cast<float>(tick / 30.0));
+        static_cast<float>(static_cast<double>(tick) / RenderCore::kMissionWeatherTickHz));
 }
 
 unsigned long readSavedWeatherTick(FitIniFile& file) {
