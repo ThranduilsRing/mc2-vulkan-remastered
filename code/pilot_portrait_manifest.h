@@ -5,6 +5,7 @@
 #include "../3rdparty/include/nlohmann/json.hpp"
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -37,8 +38,7 @@ struct PortraitManifest {
     // Registry key of a manifest image path: "data/art/pilots/06.png" -> "pilot/06".
     static std::string iconKey(std::string_view file) {
         constexpr std::string_view root = "data/art/pilots/";
-        std::string path = lower(file);
-        std::replace(path.begin(), path.end(), '\\', '/');
+        std::string path = lower(std::filesystem::path(std::string(file)).generic_string());
         if (path.starts_with(root)) path.erase(0, root.size());
         if (const auto dot = path.find_last_of('.'); dot != std::string::npos) path.erase(dot);
         return "pilot/" + path;
