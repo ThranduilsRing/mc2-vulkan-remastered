@@ -1603,6 +1603,7 @@
   "code/fx_fixture_aim.h": {},
   "code/game_editor.cpp": {},
   "code/game_editor.h": {},
+  "code/game_editor_input.h": {},
   "code/game_rules.h": {},
   "code/gamecam.cpp": {
    "LG11": 2,
@@ -3536,7 +3537,7 @@
    "LG20": 1
   }
  },
- "head": "417d6245f",
+ "head": "e88ecb8d6",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
