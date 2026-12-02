@@ -830,6 +830,28 @@ std::shared_ptr<const RenderCore::KtxImage> concrete_bc7_array(const std::vector
     return RenderCore::ktxStackBc7Layers(layers);
 }
 
+void import_grass_albedo(TerrainIsland* s) {
+    auto& textures = mc2vk::getOrCreateEngineVulkanContext().textures();
+    if (s->grassAlbedoPending && textures.ready(s->grassAlbedoPending.get())) {
+        s->grassAlbedoTexture = std::move(s->grassAlbedoPending);
+        write_descriptors(s);
+        vlog("MATERIALS: grass detail albedo is resident and bound.");
+    }
+    if (s->grassAlbedoTried || mc2::options::lowCost()) return;
+    s->grassAlbedoTried = true;
+    constexpr char source[] = "data/terrain_layers/grass_albedo.tga";
+    auto image = mc2::textures::loadCookedSidecar(source);
+    if (!image) return;
+    const auto w = static_cast<uint32_t>(image->width), h = static_cast<uint32_t>(image->height);
+    RenderCore::TextureKey key;
+    key.source = RenderCore::makeTextureSourceId("terrain-detail-albedo", source,
+        RenderCore::textureContentHash(image->pixels.data(), image->pixels.size()));
+    key.format = image->vkFormat;
+    key.hints = gosHint_MipmapFilter0;
+    s->grassAlbedoPending = textures.acquire(key, std::make_shared<RenderCore::KtxImage>(std::move(*image)),
+                                             {w, h, w, h}, 1, true);
+}
+
 void import_concrete_detail(TerrainIsland* s) {
     if (mc2::options::lowCost()) return; // No unused 2K detail residency on shared DDR4.
     if (s->concreteDetailPending) {                      // the upload is asynchronous: until it lands the residency service hands out a placeholder view
