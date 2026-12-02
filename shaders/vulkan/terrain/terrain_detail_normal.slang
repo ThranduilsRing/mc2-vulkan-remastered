@@ -37,6 +37,8 @@ float3 mv_authoredDetailNormal(float2 worldXY, float2 uvDx, float2 uvDy) {
 // flat areas turf relief/AO without changing the authored colour or steep rock.
 float4 mv_groundDetailWeights(float4 w, float macroNz) {
     float soil = w.x * smoothstep(0.75, 0.95, macroNz);
+    // The triplanar slope material takes over from the planar sand as the ground steepens.
+    w.z *= 1.0 - cliffRockWeight(abs(macroNz));
     return w + float4(-soil, soil, 0.0, 0.0);
 }
 float3 mv_detailNormal(float4 w, float snowWeight, float2 worldXY, float macroNz, float2 uvDx, float2 uvDy) {
