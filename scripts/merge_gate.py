@@ -962,8 +962,8 @@ def head_delta_nonruntime(old, new, row=None):
     if not old or not new:
         return False
     try:
-        out = subprocess.run(['git', 'diff', '--name-only', f'{old}..{new}'], cwd=ROOT, capture_output=True, text=True,
-                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+        out = console_child.run_console(subprocess.run, ['git', 'diff', '--name-only', f'{old}..{new}'], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
         return False
     if row is not None:
@@ -1143,8 +1143,7 @@ def sim_plan(install, proof_dir, rows=None, pair=False):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True,
-                                   **console_child.child_kwargs(redirected=True)).strip()
+    return console_child.run_console(subprocess.check_output, ["git", *args], cwd=ROOT, text=True).strip()
 
 
 NO_BASELINE_REASON = "published executable equals HEAD; no historical baseline payload available (--base selects changes only)"

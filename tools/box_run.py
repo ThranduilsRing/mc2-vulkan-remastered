@@ -182,7 +182,7 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     def git_bytes(*args):
         if git_run:
             return git_run(*args)
-        r = subprocess.run(["git", "-C", repo, *args], capture_output=True, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", repo, *args], capture_output=True)
         if r.returncode:
             raise subprocess.CalledProcessError(r.returncode, args, r.stdout, r.stderr)
         return r.stdout
@@ -517,22 +517,20 @@ exit $RES
 '''
 
 
-_STDIO_KW = {"input", "stdin", "stdout", "stderr", "capture_output"}
-
 REMOTE = REMOTE.replace("#@@FRESH_FN@@", FRESH_FN + BUILD_SEM + GAME_CHECK).replace("#@@CLIENT_TIE@@", CLIENT_TIE).replace("#@@BUILD_SEM_USE@@", "bq_acquire")
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, **console_child.child_kwargs(redirected=bool(_STDIO_KW & kw.keys()), **kw))
+    return console_child.run_console(subprocess.run, cmd, **kw)
 
 
 def git(*a, repo):
-    return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def has_vk_headless(repo):
     """True when HEAD contains eac614635 (headless VK present): smoke and capture rows then run on any GPU, not only GPU 0"""
-    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
 def probe():
@@ -707,7 +705,7 @@ def lane_key(abbrev, sha, repo=None):
 
 def check_behind_box_fix(repo):
     """Cheap pre-submit warning: a tip that lacks the newest box-clang fix on nifty cannot build on Linux; fail fast on the PC, not after a push + build."""
-    r = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True)
     if r.returncode == 1:
         print(f"[box_run] WARNING: HEAD does not contain {NEWEST_BOX_CLANG_FIX} (box clang fixes on nifty); the Linux build will probably fail. Merge claude/nifty-mendeleev first.", file=sys.stderr)
     return r.returncode
@@ -731,7 +729,7 @@ def sync_nifty(repo):
         git("update-ref", ref, nifty, repo=repo)
         try:
             have = subprocess.run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split()
-            excl = ["^" + h for h in have if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0]
+            excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
             run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], check=True, capture_output=True)
             run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_nifty.bundle"], check=True)
             run([*SSH, f"GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_nifty.bundle +{ref}:refs/box-run/nifty && rm /workspace/lanes_nifty.bundle"], check=True)
@@ -768,6 +766,7 @@ def deploy_box(revert=None):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tf:
             tf.add(src, arcname=".", filter=lambda ti: (setattr(ti, "uid", 0), setattr(ti, "gid", 0), ti)[2])
+            tf.add(Path(console_child.__file__), arcname="console_child.py")
         r = run([*SSH_STDIN, "rm -rf /workspace/mc2-box.incoming && mkdir -p /workspace/mc2-box.incoming && tar xf - -C /workspace/mc2-box.incoming && bash /workspace/mc2-box.incoming/deploy.sh apply"], input=buf.getvalue())
         return r.returncode
     return run([*SSH, f"bash /workspace/mc2-box.incoming/deploy.sh revert {revert}".rstrip()]).returncode
@@ -830,7 +829,7 @@ def main():
     have = subprocess.run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split()
     excl = []
     for h in have:
-        if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0:
+        if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0:
             excl.append("^" + h)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)

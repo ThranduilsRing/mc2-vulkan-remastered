@@ -81,8 +81,8 @@ def _cache_file(root: str, tier: str) -> str:
     shared = _shared_cache_dir()
     if shared:
         return os.path.normpath(os.path.join(shared, f"mc2_testcache_{tier}.json"))
-    r = subprocess.run(["git", "-C", root, "rev-parse", "--git-path", f"mc2_testcache_{tier}.json"],
-                       capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", root, "rev-parse", "--git-path", f"mc2_testcache_{tier}.json"],
+                       capture_output=True, text=True, check=True)
     p = r.stdout.strip()
     return os.path.normpath(p if os.path.isabs(p) else os.path.join(root, p))
 
@@ -134,8 +134,7 @@ class ModuleTestCache:
         return hashlib.sha1("\n".join(names).encode("utf-8", "replace")).hexdigest()
 
     def _git_out(self, *args) -> bytes:
-        r = subprocess.run(["git", "-C", self.root, *args], capture_output=True,
-                           **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", self.root, *args], capture_output=True)
         return r.stdout if r.returncode == 0 else b"ERR"
 
     def extras_now(self) -> dict:

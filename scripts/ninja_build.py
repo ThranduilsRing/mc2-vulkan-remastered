@@ -86,12 +86,10 @@ def _warm_locked(root, argv, tree, base):
         print('warm: skipped for foreground build or gate', flush=True)
         return
     if base:
-        dirty = subprocess.run(["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True,
-                               **console_child.child_kwargs(redirected=True)).stdout.strip()
+        dirty = console_child.run_console(subprocess.run, ["git", "-C", root, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip()
         if dirty:
             sys.exit("warm: tracked changes present, refusing to switch the base:\n" + dirty)
-        switched = subprocess.run(["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True,
-                                  **console_child.child_kwargs(redirected=True))
+        switched = console_child.run_console(subprocess.run, ["git", "-C", root, "switch", "--detach", base], capture_output=True, text=True)
         if switched.returncode:
             sys.exit("warm: git switch --detach failed: " + switched.stderr.strip())
     ensure_tree(root, tree)
@@ -211,8 +209,7 @@ def build_warning(root, tree):
     HEAD newer than the sha embedded in the last-built exe. Never raises: a warning must not block a build."""
     try:
         def git(*a):
-            return subprocess.run(["git", "-C", root, *a], capture_output=True, text=True, timeout=30,
-                                  **console_child.child_kwargs(redirected=True)).stdout.strip()
+            return console_child.run_console(subprocess.run, ["git", "-C", root, *a], capture_output=True, text=True, timeout=30).stdout.strip()
         notes = []
         dirty = [x for x in git("status", "--porcelain", "--untracked-files=no").splitlines() if x]
         if dirty:

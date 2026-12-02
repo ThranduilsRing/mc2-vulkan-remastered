@@ -2,6 +2,7 @@
 import importlib.util
 from pathlib import Path
 import subprocess
+import console_child  # noqa: E402
 
 
 def test_tracked_docs_enforced_local_history_excluded(tmp_path, monkeypatch):
@@ -16,8 +17,7 @@ def test_tracked_docs_enforced_local_history_excluded(tmp_path, monkeypatch):
     for name in ('README.md', 'docs/new.md', 'tools/other.md', '.aider.chat.history.md', 'docs/scratch.md'):
         (tmp_path / name).write_text('[broken](missing-file.md)\n', encoding='utf-8')
     for args in (['init'], ['add', 'README.md', 'docs/new.md', 'tools/other.md']):
-        subprocess.run(['git', '-C', str(tmp_path), *args], check=True, capture_output=True,
-                       **console_child.child_kwargs(redirected=True))
+        console_child.run_console(subprocess.run, ['git', '-C', str(tmp_path), *args], check=True, capture_output=True)
     assert checker.collect_md_files() == ['README.md', 'docs/new.md']
     assert checker.check_file('docs/new.md')[0] == [(1, 'missing-file.md')]
     monkeypatch.setattr('sys.argv', ['check-doc-links.py', '--strict'])

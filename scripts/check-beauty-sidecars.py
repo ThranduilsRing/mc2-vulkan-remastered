@@ -237,8 +237,8 @@ def cooked_corpus(repo: str, names: set, cook_root: str = COOK_ROOT,
     tracked = None
     if tracked_only:
         try:
-            out = subprocess.run(["git", "-C", repo, "ls-files", cook_root],
-                                 capture_output=True, text=True, timeout=60, **console_child.child_kwargs(redirected=True))
+            out = console_child.run_console(subprocess.run, ["git", "-C", repo, "ls-files", cook_root],
+                                 capture_output=True, text=True, timeout=60)
             if out.returncode == 0:
                 tracked = {line.strip() for line in out.stdout.splitlines()
                            if line.strip()}

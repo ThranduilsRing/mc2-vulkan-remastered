@@ -144,8 +144,7 @@ def test_tree_lock_is_exclusive(tmp_path):
 
 
 def git(cwd, *args, check=True):
-    r = subprocess.run(["git", "-C", str(cwd), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(cwd), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if check:
         assert r.returncode == 0, r.stdout
     return r.stdout.strip()

@@ -40,8 +40,7 @@ def child_env():
 
 def git(*a, cwd=None):
     """git in `cwd` (default: the main repo, whose refs are the same ones the nightly worktree sees)."""
-    return subprocess.run(["git", "-C", cwd or MAIN_ROOT, *a], capture_output=True, text=True, env=child_env(),
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", cwd or MAIN_ROOT, *a], capture_output=True, text=True, env=child_env()).stdout.strip()
 
 
 def refusal():
@@ -55,7 +54,7 @@ def run_child(cmd, label):
     """One BELOW_NORMAL child in the nightly worktree; its rc (a failure is printed)."""
     env = child_env()
     os.makedirs(TMP_DIR, exist_ok=True)
-    rc = subprocess.run(cmd, cwd=ROOT, env=env, **console_child.child_kwargs()).returncode
+    rc = console_child.run_console(subprocess.run, cmd, cwd=ROOT, env=env).returncode
     if rc:
         print(f"[nightly_gate] {label} failed rc={rc}")
     return rc
@@ -65,8 +64,7 @@ def prepare_worktree():
     """Create (once), move to nifty, configure (first use) and build (keeps the tree warm). -> reason string on failure, else None."""
     py = [sys.executable]
     if not os.path.isdir(ROOT):
-        out = subprocess.run(["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True, env=child_env(),
-                             **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True, env=child_env())
         if out.returncode:
             return f"git worktree add {ROOT} failed: {out.stderr.strip()}"
     else:
