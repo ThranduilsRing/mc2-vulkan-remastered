@@ -32,8 +32,8 @@ struct PortraitManifest {
     }
     // The manifest's image path for a pilot; empty when unmapped.
     std::string_view find(std::string_view stem) const {
-        const auto it = files.find(lower(stem));
-        return it == files.end() ? std::string_view{} : std::string_view(it->second);
+        const auto key = lower(stem);
+        return files.contains(key) ? std::string_view(files.at(key)) : std::string_view{};
     }
     // Registry key of a manifest image path: "data/art/pilots/06.png" -> "pilot/06".
     static std::string iconKey(std::string_view file) {
