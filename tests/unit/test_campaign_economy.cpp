@@ -5,6 +5,7 @@
 #include "preview_choice.h"
 
 #include <map>
+#include <ostream>
 #include <string>
 
 using namespace mc2::economy;
