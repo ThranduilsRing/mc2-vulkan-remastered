@@ -131,6 +131,8 @@ class LogisticsScreen : public aObject
 	// bridge-render legacy widgets the defs page does not mirror.
 	void renderUncoveredLegacyWidgets( int xOffset, int yOffset );
 	bool getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h);
+	bool drawDefsButtonArt(const std::string& key, float x, float y, float w, float h,
+		const char* label = nullptr, int fontSize = 0, bool pressed = false);
 	// The page's twelve deployment slots (<pageKey>.image.dep_team_combo_item_1..12), page-local x,y,w,h.
 	bool getDefsDeploymentSlots(const char* pageKey, std::array<std::array<long,4>,12>& slots);
 	// Page-local rect of element `key`; placeOnDefsElement moves a legacy widget onto it, so a re-laid-out page carries it along.

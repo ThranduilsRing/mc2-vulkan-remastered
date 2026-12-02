@@ -15,12 +15,22 @@ CLASS DESCRIPTION
 LogisticsPilot:
 **************************************************************************************************/
 #include <string>
+#include <string_view>
 #include <vector>
 #include <memory>
 #include <expected>
 #include "warrior_types.h"
 
 inline constexpr int MAX_MISSIONS = 50;
+
+inline std::string_view resolveLogisticsPilotName(std::string_view localized,
+	std::string_view callsign, std::string_view fileStem)
+{
+	for (const auto candidate : {localized, callsign})
+		if (candidate.find_first_not_of(" \t\r\n") != std::string_view::npos)
+			return candidate;
+	return fileStem;
+}
 
 enum Medals
 {

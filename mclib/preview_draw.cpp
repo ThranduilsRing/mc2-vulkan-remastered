@@ -237,8 +237,7 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 	static thread_local std::vector<gos_VERTEX> verts;
 	static thread_local std::vector<Stuff::Vector4D> clips;
 	verts.resize(numVertices);
-	if (world)
-		clips.resize(numVertices);
+	clips.resize(numVertices);
 
 	// The GPU legacy shader mixes the scene fog colour with vFogValue = frgb.a/255. The old kernel took
 	// the darker of the shape's elevation fog and the camera distance haze; the GPU vehicle path does the
@@ -266,10 +265,9 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 		}
 		// Legacy perspective has negative w in front of the eye. Normalize
 		// its homogeneous sign for clipping; projected coordinates stay identical.
-		if (world && view.perspective)
+		if (view.perspective)
 			xform = Stuff::Vector4D(-xform.x, -xform.y, -xform.z, -xform.w);
-		if (world)
-			clips[j] = xform;
+		clips[j] = xform;
 		gos_VERTEX& v = verts[j];
 		projectClipVertex(xform, view.perspective, view.viewMulX, view.viewMulY, view.viewAddX, view.viewAddY, v);
 		v.frgb = (world && !isSpotlight) ? worldFog : 0xff000000;
@@ -362,8 +360,8 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 
 	const glm::vec3 camPosition = view.cameraValid ? mc2::math::getTranslation(view.cameraOrigin) : glm::vec3(0.0f);
 	const glm::vec3 backFacePoint = mc2::math::transformPoint(camPosition, worldToShape);
+	const glm::vec3 orthoToEye(shapeToClip[2][0], shapeToClip[2][1], shapeToClip[2][2]);
 	const TG_TinyTexture* textures = materialTextures();
-	DWORD lastTextureUsed = 0xffffffff;
 
 	auto projectClip = [&](const ClipVertex& cv, gos_VERTEX& v)
 	{
@@ -377,7 +375,13 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 		const TG_TypeTriangle& tri = theShape->listOfTypeTriangles[j];
 		if (!isSpotlight && textures && tri.localTextureHandle >= theShape->numTextures)
 			continue;
-		if (!isSpotlight && !(glm::dot(backFacePoint, tri.faceNormal) > 0.0f))
+		glm::vec3 toEye = backFacePoint;
+		if (!world)
+		{
+			const auto& point = theShape->listOfTypeVertices[tri.Vertices[0]].position;
+			toEye = view.perspective ? backFacePoint - point * (shapeScalar > 0.0f ? shapeScalar : 1.0f) : orthoToEye;
+		}
+		if (!isSpotlight && !(glm::dot(toEye, tri.faceNormal) > 0.0f))
 			continue;
 
 		gos_VERTEX gv[3] = { verts[tri.Vertices[0]], verts[tri.Vertices[1]], verts[tri.Vertices[2]] };
@@ -385,9 +389,24 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 		gv[1].u = tri.uvdata.u1; gv[1].v = tri.uvdata.v1;
 		gv[2].u = tri.uvdata.u2; gv[2].v = tri.uvdata.v2;
 
-		if (world)
+		if (!world)
 		{
-			if (!isWindow && !isSpotlight && !textures)
+			const auto* tex = textures ? &textures[tri.localTextureHandle] : nullptr;
+			gos_SetRenderState(gos_State_Texture, tex && tex->gosTextureHandle != 0xffffffff ? tex->gosTextureHandle : 0);
+			// The preview's blended Vulkan pipeline does not write depth. Treat masked
+			// model textures as cutouts so an occluded face cannot overwrite them.
+			gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_OneZero);
+			gos_SetRenderState(gos_State_AlphaTest, theShape->alphaTestOn || (tex && tex->textureAlpha));
+			if (gv[0].z >= 0.0f && gv[0].z <= 1.0f && gv[1].z >= 0.0f && gv[1].z <= 1.0f && gv[2].z >= 0.0f && gv[2].z <= 1.0f &&
+				(!view.perspective || (clips[tri.Vertices[0]].w > 0 && clips[tri.Vertices[1]].w > 0 && clips[tri.Vertices[2]].w > 0)))
+			{
+				gos_DrawTriangles(gv, 3);
+				continue;
+			}
+		}
+
+		{
+			if (world && !isWindow && !isSpotlight && !textures)
 				continue;
 			const std::array<ClipVertex, 3> input = {{
 				{ clips[tri.Vertices[0]], gv[0].u, gv[0].v, gv[0].argb, gv[0].frgb },
@@ -407,7 +426,8 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 			if (count < 3)
 				continue;
 			DWORD node, flags;
-			cpuDrawKey(textures, tri, isWindow, isSpotlight, alphaValue, addFlags, node, flags);
+			if (world)
+				cpuDrawKey(textures, tri, isWindow, isSpotlight, alphaValue, addFlags, node, flags);
 			for (int k = 1; k + 1 < count; k++)
 			{
 				gos_VERTEX out[3];
@@ -417,7 +437,9 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 				if (compass) for (auto& v : out) v.frgb = 0x434f4d50;
 				if (!compass && forcedZ >= 0.0f)
 					out[0].z = out[1].z = out[2].z = forcedZ;
-				if (hud) {
+				if (!world) {
+					gos_DrawTriangles(out, 3);
+				} else if (hud) {
 					// World-projected HUD shapes composite after grass, water and scene effects.
 					const bool exempt = gos_GetHudScaleExempt();
 					gos_SetHudScaleExempt(true);
@@ -433,28 +455,7 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 					mc2::renderSubmissions().addVertices(node, out, flags);
 				}
 			}
-			continue;
 		}
-
-		if (textures && textures[tri.localTextureHandle].gosTextureHandle != 0xffffffff)
-		{
-			const TG_TinyTexture& tex = textures[tri.localTextureHandle];
-			if (tex.gosTextureHandle != lastTextureUsed)
-			{
-				gos_SetRenderState(gos_State_Texture, tex.gosTextureHandle);
-				if (tex.textureAlpha)
-				{
-					gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha);
-					gos_SetRenderState(gos_State_AlphaTest, true);
-				}
-				lastTextureUsed = tex.gosTextureHandle;
-			}
-		}
-		else
-			gos_SetRenderState(gos_State_Texture, 0);
-
-		if (gv[0].z >= 0.0f && gv[0].z < 1.0f && gv[1].z >= 0.0f && gv[1].z < 1.0f && gv[2].z >= 0.0f && gv[2].z < 1.0f)
-			gos_DrawTriangles(gv, 3);
 	}
 	if (!world)
 	{

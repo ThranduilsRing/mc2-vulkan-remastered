@@ -47,6 +47,7 @@ public:
 	// e.g. Mech Bay as of this pass) must leave this false/default so their
 	// existing direct-to-screen draw is unchanged.
 	void setPreviewOffscreen( bool v ) { drawOffscreen_ = v; }
+	void fitPreviewToPanel() { fitToPanel_ = true; }
 
 	// After a render() with setPreviewOffscreen(true) active, composite just
 	// this camera's bounds[] sub-rect of the fixed 800x600 offscreen texture
@@ -107,6 +108,7 @@ private:
 	bool				bIsInMission;
 	float				shapeScale;
 	bool				drawOffscreen_ = false;   // PREVIEW-FBO-FIXED-800x600-1
+	bool				fitToPanel_ = false;
 	float				fillFrac_ = 0.f, framedPitch_ = 0.f, framedAlt_ = 650.f, framedFov_ = 40.f;
 	float				turnRadius_ = 0.f, turnHalfHeight_ = 0.f;
 	float				maxHalf_ = 0.f, turnAccum_ = 0.f;
