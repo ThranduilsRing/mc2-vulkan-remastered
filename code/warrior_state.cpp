@@ -668,7 +668,7 @@ void MechWarrior::copyFromData (MechWarriorData &data, bool wideTargets)
 	index = data.index;
 	paintScheme = data.paintScheme;
 	photoIndex = data.photoIndex;
-	{ const std::string stem = unit_icons::pilotKeyFromName( name ); setPortraitKey( stem.c_str() ); }   // a save carries the name only
+	{ const std::string stem = unit_icons::pilotKeyFromName( name ); setPortraitKey( stem ); }   // a save carries the name only
 	
 	rank = data.rank;
 	MemCpy(skills,data.skills);

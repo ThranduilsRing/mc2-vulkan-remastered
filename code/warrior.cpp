@@ -456,7 +456,7 @@ long MechWarrior::init (FitIniFile* warriorFile) {
 	{
 		const char* file = warriorFile->getFilename();
 		const std::string stem = file ? std::filesystem::path( file ).stem().string() : std::string();
-		setPortraitKey( stem.c_str() );
+		setPortraitKey( stem );
 		unit_icons::registerPilotName( name, stem );
 	}
 
@@ -1230,7 +1230,8 @@ void MechWarrior::shutdown (void) {
 	}
 }
 
-void MechWarrior::setPortraitKey (const char* stem) {
-	strncpy( portraitKey, stem ? stem : "", sizeof( portraitKey ) - 1 );
-	portraitKey[sizeof( portraitKey ) - 1] = '\0';
+void MechWarrior::setPortraitKey (std::string_view stem) {
+	const size_t length = std::min( stem.size(), sizeof( portraitKey ) - 1 );
+	memcpy( portraitKey, stem.data(), length );
+	portraitKey[length] = '\0';
 }

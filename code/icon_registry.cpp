@@ -488,8 +488,8 @@ void registerPilotName(std::string_view name, std::string_view stem) {
     if (!name.empty() && !stem.empty()) pilotKeyByName[PortraitManifest::lower(name)] = PortraitManifest::lower(stem);
 }
 std::string pilotKeyFromName(std::string_view name) {
-    const auto it = pilotKeyByName.find(PortraitManifest::lower(name));
-    return it == pilotKeyByName.end() ? std::string{} : it->second;
+    const auto key = PortraitManifest::lower(name);
+    return pilotKeyByName.contains(key) ? pilotKeyByName.at(key) : std::string{};
 }
 
 const Icon* pilotPortrait(std::string_view pilotKey) {

@@ -16,6 +16,7 @@
 #include <array>
 #include <limits>
 #include <optional>
+#include <string_view>
 namespace mc2::render_view { struct HudMover; }
 
 #ifndef MCLIB_H
@@ -763,7 +764,7 @@ class MechWarrior {
 		const char* getPortraitKey (void) const {
 			return portraitKey;
 		}
-		void setPortraitKey (const char* stem);
+		void setPortraitKey (std::string_view stem);
 
 		char* getCallsign (void) {
 			return(callsign);
