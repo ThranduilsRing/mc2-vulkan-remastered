@@ -33,7 +33,7 @@ wait 20
 # click and the relaunch do not depend on how many mech/vehicle packs are installed.
 click 613 326
 wait 30
-click 400 509
+click 159 446
 await mod layers switched in session 120
 wait 300
 key SPACE
