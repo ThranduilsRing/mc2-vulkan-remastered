@@ -22,6 +22,9 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 		? ( hudTabRegistry.activeTab()->buttonCommand == VEHICLE_TAB )
 		: ( ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0 );
 
+	updateSupportPage2( mouseX, mouseY );
+	const bool page1Showing = vehicleTabActive && !( page2Active && !supportPage2.empty() );
+
 	if ( vehicleTabActive && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
 	{
 		for ( int slot = 0; slot < 2; ++slot )
@@ -41,7 +44,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 
 	for ( int i = LAST_VEHICLE - 1; i > -1 ; i-- )
 	{
-		if ( vehicleTabActive )
+		if ( page1Showing )
 		{
 			if ( vehicleButtons[i].state & ControlButton::PRESSED )
 			{
@@ -165,7 +168,8 @@ void ControlGui::renderVehicleTab()
 
 	LogisticsData::instance->rpJustAdded = 0;
 
-	for ( int i = 0; i < LAST_VEHICLE; i++ )
+	const bool page2Showing = page2Active && !supportPage2.empty();   // the cells are drawn by renderSupportPage2
+	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
 		vehicleButtons[i].render();
 
@@ -354,8 +358,12 @@ void ControlGui::handleVehicleClick( int ID )
 				}
 			}
 			
+			if ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) )
+				LogisticsData::instance->addResourcePoints( supportPage2[page2Selected].cost );
+			page2Selected = -1;
+
 			idToUnPress = ID;
-			
+
 			break;
 		default:
 		//	gosASSERT( 0 );
@@ -375,6 +383,7 @@ void ControlGui::unPressAllVehicleButtons()
 	addingArtillery = 0;
 	addingVehicle = 0;
 	addingSalvage = 0;
+	page2Selected = -1;   // placed (its cost stays spent)
 }
 
 void ControlGui::disableAllVehicleButtons()
@@ -391,6 +400,11 @@ void ControlGui::disableAllVehicleButtons()
 
 const char* ControlGui::getVehicleName( int32_t& ID)
 {
+	if ( page2Selected >= 0 && page2Selected < static_cast<int>( supportPage2.size() ) )
+	{
+		ID = supportPage2[page2Selected].objectNumber;
+		return supportPage2[page2Selected].pilot;
+	}
 	for ( int i = GUARD_TOWER; i <= RECOVERY_TEAM; i++ )
 	{
 		if ( getButton( i )->state & ControlButton::PRESSED )
@@ -416,6 +430,8 @@ const char* ControlGui::getVehicleNameFromID (long ID) {
 	for (long i = 0; i < 5; i++)
 		if (vehicleIDs[i] == ID)
 			return(vehiclePilots[i]);
+	if ( const auto* e = page2Entry( ID ) )
+		return e->pilot;
 	return(nullptr);
 }
 
@@ -610,4 +626,173 @@ bool ControlGui::getVehicleCommand( )
 			return true;
 
 	return false;
+}
+
+
+// ---- Second support page: the MC2X call-in units (mech / tank / APC / VTOL) -----------------------------------------
+// data\art\supportpage2.fit ([SupportPage2] Count, [Entry<N>] Label / Pilot / Cost / ObjectNumber / HelpCaption /
+// HelpDesc) ships with the MC2X compat base. No file, no extra tab: stock and MCO campaigns keep the single page.
+void ControlGui::loadSupportPage2()
+{
+	supportPage2.clear();
+	page2Active = false;
+	page2Selected = -1;
+	char path[256];
+	strcpy( path, artPath );
+	strcat( path, "supportpage2.fit" );
+	if ( !fileExists( path ) )
+		return;
+	FitIniFile file;
+	long count = 0;
+	if ( NO_ERR != file.open( path ) || NO_ERR != file.seekBlock( "SupportPage2" ) || NO_ERR != file.readIdLong( "Count", count ) )
+		return;
+	for ( long i = 0; i < count && i < 16; ++i )
+	{
+		char block[32];
+		mc2::fmt::to_buf( block, "Entry{:d}", mc2::fmt::as_i32( i ) );
+		SupportPage2Entry e{};
+		if ( NO_ERR != file.seekBlock( block ) || NO_ERR != file.readIdString( "Label", e.label, sizeof( e.label ) - 1 )
+			|| NO_ERR != file.readIdString( "Pilot", e.pilot, sizeof( e.pilot ) - 1 ) || NO_ERR != file.readIdLong( "Cost", e.cost )
+			|| NO_ERR != file.readIdLong( "ObjectNumber", e.objectNumber ) )
+			continue;
+		file.readIdLong( "HelpCaption", e.helpCaption );
+		file.readIdLong( "HelpDesc", e.helpDesc );
+		supportPage2.push_back( e );
+	}
+}
+
+bool ControlGui::showSupportPage( int page )
+{
+	if ( page == 2 && supportPage2.empty() )
+		return false;
+	if ( hudTabsGateOn() && hudTabRegistry.indexOfButton( VEHICLE_TAB ) >= 0 )
+		setActiveHudTab( hudTabRegistry.indexOfButton( VEHICLE_TAB ), "support-page" );
+	else
+	{
+		for ( int i = TACMAP_TAB; i < TACMAP_TAB + 3; ++i )
+			getButton( i )->press( false );
+		getButton( VEHICLE_TAB )->press( true );
+	}
+	page2Active = page == 2;
+	LogisticsData::instance->rpJustAdded = 0;
+	return true;
+}
+
+const ControlGui::SupportPage2Entry* ControlGui::page2Entry( long objectNumber ) const
+{
+	for ( const auto& e : supportPage2 )
+		if ( e.objectNumber == objectNumber )
+			return &e;
+	return nullptr;
+}
+
+// The extra tab sits right after the info tab in the tab strip, one stock tab step along.
+GUI_RECT ControlGui::page2TabRect()
+{
+	const ControlButton* info = getButton( INFO_TAB );
+	const ControlButton* support = getButton( VEHICLE_TAB );
+	const float step = info->location[0].x - support->location[0].x;
+	const long left = float2long( info->location[0].x + step );
+	return GUI_RECT{ left, float2long( info->location[0].y ), left + float2long( info->location[2].x - info->location[0].x ), float2long( info->location[2].y ) };
+}
+
+// Two columns of text cells under the RP readout, in the support page's own button grid scale.
+GUI_RECT ControlGui::page2CellRect( int i )
+{
+	const ControlButton& first = vehicleButtons[0];
+	const float s = ( first.location[2].x - first.location[0].x ) / 40.f;
+	const long w = float2long( 100.f * s ), h = float2long( 36.f * s ), gap = float2long( 4.f * s );
+	const long left = float2long( first.location[0].x ) + ( i % 2 ) * ( w + gap );
+	const long top = float2long( first.location[0].y ) + ( i / 2 ) * ( h + gap );
+	return GUI_RECT{ left, top, left + w, top + h };
+}
+
+void ControlGui::updateSupportPage2( int mouseX, int mouseY )
+{
+	if ( supportPage2.empty() || !userInput )
+		return;
+	auto inside = []( const GUI_RECT& r, int x, int y ) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; };
+	const bool released = userInput->leftMouseReleased() && !userInput->isLeftDrag() && !userInput->wasLeftDrag();
+
+	// The tab: show the support tab's panel with page 2 on it.
+	if ( inside( page2TabRect(), mouseX, mouseY ) )
+	{
+		helpTextHeaderID = 0;
+		helpTextID = 0;
+		if ( released && !page2Active )
+		{
+			showSupportPage( 2 );
+			soundSystem->playDigitalSample( LOG_SELECT );
+		}
+		return;
+	}
+
+	const bool tabOn = hudTabsGateOn() && hudTabRegistry.activeTab()
+		? hudTabRegistry.activeTab()->buttonCommand == VEHICLE_TAB : ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0;
+	if ( !tabOn )
+		page2Active = false;   // another tab took over
+	if ( !page2Active || MPlayer || mc2::net::active() )
+		return;
+
+	long maxUnits = MAX_ICONS;
+	const bool busy = addingArtillery || addingVehicle || addingSalvage;
+	const int cancel = static_cast<int>( supportPage2.size() );
+	for ( int i = 0; i <= cancel; ++i )
+	{
+		if ( !inside( page2CellRect( i ), mouseX, mouseY ) )
+			continue;
+		const bool isCancel = i == cancel;
+		const bool ok = isCancel ? page2Selected >= 0
+			: !busy && supportPage2[i].cost <= LogisticsData::instance->getResourcePoints() && forceGroupBar.getIconCount() < maxUnits;
+		if ( !isCancel )
+		{
+			helpTextHeaderID = supportPage2[i].helpCaption;
+			helpTextID = supportPage2[i].helpDesc;
+		}
+		if ( !released )
+			break;
+		if ( !ok )
+			soundSystem->playDigitalSample( INVALID_GUI );
+		else if ( isCancel )
+			handleVehicleClick( STOP_VEHICLE );
+		else
+		{
+			LogisticsData::instance->decrementResourcePoints( supportPage2[i].cost );
+			page2Selected = i;
+			addingVehicle = true;   // the same placement flow as the stock vehicle supports
+			getButton( INFO_COMMAND )->press( 0 );
+			soundSystem->playDigitalSample( LOG_SELECT );
+		}
+		break;
+	}
+}
+
+void ControlGui::renderSupportPage2()
+{
+	if ( supportPage2.empty() )
+		return;
+	char buffer[64];
+	auto cell = [&]( const GUI_RECT& r, const char* title, const char* sub, unsigned long ink, unsigned long border )
+	{
+		drawRect( r, 0xff001a2e );
+		drawEmptyRect( r, border, border );
+		vehicleFont.render( title, r.left, r.top + 2, r.right - r.left, 16, ink, 0, 1 );
+		if ( sub )
+			vehicleFont.render( sub, r.left, r.top + 18, r.right - r.left, 16, ink, 0, 1 );
+	};
+	cell( page2TabRect(), "CALL-IN", nullptr, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
+	if ( !page2Active || !( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) )
+		return;
+	const long rp = LogisticsData::instance->getResourcePoints();
+	const int cancel = static_cast<int>( supportPage2.size() );
+	const bool busy = addingArtillery || addingVehicle || addingSalvage;
+	for ( int i = 0; i < cancel; ++i )
+	{
+		const auto& e = supportPage2[i];
+		mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
+		const bool picked = page2Selected == i;
+		const bool on = picked || ( !busy && e.cost <= rp );
+		cell( page2CellRect( i ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
+	}
+	cell( page2CellRect( cancel ), "CANCEL", nullptr, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );
 }

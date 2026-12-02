@@ -376,6 +376,29 @@ class ControlGui
 
 		static long			vehicleCosts[LAST_VEHICLE];
 
+		// Second support page (MC2X call-in units), loaded from data\art\supportpage2.fit when a campaign ships it.
+		struct SupportPage2Entry
+		{
+			char label[48];
+			char pilot[32];
+			long cost;
+			long objectNumber;
+			long helpCaption;
+			long helpDesc;
+		};
+		std::vector<SupportPage2Entry>	supportPage2;
+		bool				page2Active = false;     // the extra tab is showing (the support tab stays pressed)
+		int					page2Selected = -1;      // entry awaiting placement; its cost is already spent
+		void loadSupportPage2();
+	public:
+		bool showSupportPage( int page );            // 1 = stock support page, 2 = call-in page; false when the campaign has no page 2
+	private:
+		GUI_RECT page2TabRect();
+		GUI_RECT page2CellRect( int i );             // i == supportPage2.size() is the cancel cell
+		void updateSupportPage2( int mouseX, int mouseY );
+		void renderSupportPage2();
+		const SupportPage2Entry* page2Entry( long objectNumber ) const;
+
 		std::unique_ptr<InfoWindow>			infoWnd;
 		std::unique_ptr<PauseWindow>		pauseWnd;
 
