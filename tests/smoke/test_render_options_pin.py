@@ -42,6 +42,16 @@ def test_table_has_the_engines_options_with_their_defaults():
     assert t["StaticPropIblSunRotateFloor"].default == 0.45
 
 
+@pytest.mark.parametrize(("system", "machine", "scale"), [
+    ("darwin", "arm64", 0.70), ("darwin", "x86_64", 1.0), ("win32", "AMD64", 1.0),
+])
+def test_render_scale_default_matches_engine_platform(monkeypatch, system, machine, scale):
+    monkeypatch.setattr(rop.sys, "platform", system)
+    monkeypatch.setattr(rop.platform, "machine", lambda: machine)
+    options = rop.table_from_text(rop.HEADER.read_text(encoding="utf-8"))
+    assert next(option.default for option in options if option.key == "RenderScale") == scale
+
+
 def test_water_detail_does_not_alias_bake_weather_scale():
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text()
     bake = (ROOT / "GameOS/gameos/vulkan_water_reflect_bake.cpp").read_text()
