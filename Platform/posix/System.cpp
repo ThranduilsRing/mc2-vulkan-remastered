@@ -10,7 +10,11 @@
 #include <thread>
 #include <pthread.h>
 #include <sys/resource.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#else
 #include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #include <time.h>
 namespace mc2::platform {
@@ -39,19 +43,35 @@ void* StartThread(void (*entry)(), std::size_t bytes) {
 void JoinThread(void* p) { auto* t = static_cast<Thread*>(p); if (t) { pthread_join(t->id, nullptr); delete t; } }
 void DetachThread(void* p) { auto* t = static_cast<Thread*>(p); if (t) { pthread_detach(t->id); delete t; } }
 void GuardThreadStack() {} // crashpad's signal handler owns its alternate stack.
+#ifdef __APPLE__
+void BackgroundThread() { pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0); }
+std::uint32_t CurrentThreadId() { return pthread_mach_thread_np(pthread_self()); }
+#else
 void BackgroundThread() { setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 19); }
-void LowestThreadPriority() { BackgroundThread(); }
 std::uint32_t CurrentThreadId() { return static_cast<std::uint32_t>(syscall(SYS_gettid)); }
+#endif
+void LowestThreadPriority() { BackgroundThread(); }
 bool DebuggerAttached() { return false; }
 ProcessMemory QueryProcessMemory() {
     ProcessMemory result;
     rusage usage{};
-    if (getrusage(RUSAGE_SELF, &usage) == 0) { result.peakWorkingSet = static_cast<std::uint64_t>(usage.ru_maxrss) * 1024; result.pageFaults = usage.ru_minflt + usage.ru_majflt; }
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        result.peakWorkingSet = static_cast<std::uint64_t>(usage.ru_maxrss);
+        result.pageFaults = usage.ru_minflt + usage.ru_majflt;
+    }
+#ifdef __APPLE__
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+        result.workingSet = info.resident_size;
+#else
+    result.peakWorkingSet *= 1024;
     if (FILE* f = std::fopen("/proc/self/statm", "r")) {
         unsigned long pages = 0, resident = 0;
         if (std::fscanf(f, "%lu %lu", &pages, &resident) == 2) result.workingSet = static_cast<std::uint64_t>(resident) * sysconf(_SC_PAGESIZE);
         std::fclose(f);
     }
+#endif
     return result;
 }
 CpuSample SampleCpu() { return {}; } // Host-load diagnostic remains unknown off Windows.

@@ -10,6 +10,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
+#include <pthread.h>
 #endif
 #include <assert.h>
 #include <errno.h>
@@ -38,7 +39,11 @@ BOOL QueryPerformanceCounter(LARGE_INTEGER* value)
     return TRUE;
 }
 BOOL QueryPerformanceFrequency(LARGE_INTEGER* value) { value->QuadPart = 1000000000; return TRUE; }
+#ifdef __APPLE__
+DWORD GetCurrentThreadId() { return pthread_mach_thread_np(pthread_self()); }
+#else
 DWORD GetCurrentThreadId() { return static_cast<DWORD>(syscall(SYS_gettid)); }
+#endif
 DWORD GetCurrentProcessId() { return static_cast<DWORD>(getpid()); }
 
 void Sleep(DWORD ms) { timespec ts{ms / 1000, static_cast<long>(ms % 1000) * 1000000}; while (nanosleep(&ts, &ts) && errno == EINTR) {} }
