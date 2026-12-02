@@ -288,7 +288,7 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < pine->GetNumShapes(); ++i) {
                     const auto* leaf = pine->GetShapeRec(i);
                     GpuStaticPropInstance instance{};
-                    if (leaf->node && leaf->node->myType->GetNodeType() == SHAPE_NODE &&
+                    if (leaf->node && pineType.GetTypeNode(i)->GetNodeType() == SHAPE_NODE &&
                         batcher.buildRecipeFromShape(leaf->node.get(), leaf->shapeToWorld, 0, 0, 0, &instance))
                         casters.push_back(instance);
                 }
