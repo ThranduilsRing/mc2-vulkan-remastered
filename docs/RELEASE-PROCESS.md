@@ -157,7 +157,7 @@ the reviewed files outside the packer's coverage. Include `mc2`, its shaders,
 the editor, `crashpad_handler`, `EULA.txt`, `license.txt`, `LICENSES.md`, and
 `THIRD_PARTY_NOTICES.md`. The install component places the launcher and license
 files beside `mc2`. Archive the final stage with
-`tar -czf mc2-linux-x86_64.tar.gz -C "$stage" .`.
+`tar --format=posix -I 'gzip -1' -cf mc2-linux-x86_64.tar.gz -C "$stage" .`.
 
 Options and ImGui settings are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
 `~/.config/mechcommander2`). Saves are under
@@ -188,6 +188,7 @@ done
 mkdir -p "$cross/triplets"
 ln -s "$cross"/sdk/"Windows Kits"/10/Include/* "$cross/rc-include"
 ln -s "$cross"/sdk/VC/Tools/MSVC/*/include "$cross/crt-include"
+ln -s "$PWD/3rdparty/glm/glm" "$cross/crt-include/glm"
 rc_flags="-I$cross/rc-include/um -I$cross/rc-include/shared -I$cross/rc-include/ucrt -I$cross/crt-include"
 curl -fLsS https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/v1.4.350/loader/vulkan-1.def \
   -o "$cross/vulkan-1.def"
@@ -199,7 +200,7 @@ root=$(dirname "$0")
 set -- "$root"/sdk/"Windows Kits"/10/Include/* "$@"
 sdk=$1
 shift
-exec /usr/lib/llvm-20/bin/llvm-rc /I "$sdk/um" /I "$sdk/shared" /I "$sdk/ucrt" "$@"
+exec /usr/lib/llvm-20/bin/llvm-rc /C 1252 /I "$sdk/um" /I "$sdk/shared" /I "$sdk/ucrt" "$@"
 EOF
 chmod +x "$cross/llvm-rc.sh"
 cat >"$cross/triplets/x64-windows.cmake" <<EOF
@@ -228,9 +229,10 @@ cmake -S . -B build-win-beta -G Ninja \
   -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL "-DCMAKE_RC_FLAGS=$rc_flags" \
   -DHOST_ARCH=x86_64 -DCMAKE_RC_COMPILER="$cross/llvm-rc.sh" \
   -DVulkan_LIBRARY="$cross/vulkan-1.lib" -DVulkan_INCLUDE_DIR="$vulkan/include" \
+  -DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO='/debug /INCREMENTAL:NO /DEFAULTLIB:gdi32.lib' \
   -DCMAKE_C_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin' \
-  -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin'
-cmake --build build-win-beta --target mc2 EditorShell
+  -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin /clang:-Wno-enum-enum-conversion'
+cmake --build build-win-beta --target mc2
 ```
 
 The shared FP contract applies `/fp:precise` and
@@ -238,7 +240,7 @@ The shared FP contract applies `/fp:precise` and
 executable with its matching shaders, DLLs, portable editor, and the same
 license files. Reseed the farm harness with `tools/farm/host.py reseed`, then
 submit smoke-lite with the cross-built executable and check its fingerprint.
-The Windows-from-Linux recipe still requires end-to-end verification.
+The Windows farm smoke is the release verification step.
 
 ## 4. References
 
