@@ -71,7 +71,7 @@ namespace uidefs_detail {
 
 // Scrollbar width in local (UI-space) units. Used in both the draw function and
 // click handler so clicks land exactly on what the user sees.
-constexpr int kScrollbarLocalW = 8;
+constexpr int kScrollbarLocalW = 5;
 
 struct Rect {
     int x = 0;

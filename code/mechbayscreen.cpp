@@ -59,6 +59,10 @@ void MechBayScreen::init(FitIniFile* file)
 	for ( int i = 0; i < 4 && i < rectCount && !classicStyle; ++i )
 		placeOnDefsElement( rects[i], std::string( "game.mcl_mb_layout." ) + kRectKeys[i] );
 
+	// The CLASSIC page narrowed the storage box art; the list (and its scrollbar) follows that rect, not the stock one.
+	if ( classicStyle )
+		placeOnDefsElement( rects[0], "game.mcl_mb_layout.rect.mech_storage_box" );
+
 	// initialize the list box
 	mechListBox.init();
 	mechListBox.setHelpID( IDS_HELP_MECHSTORAGE );
@@ -153,10 +157,19 @@ void MechBayScreen::init(FitIniFile* file)
 	}
 	else
 	{
-		difficultyText.moveTo( 346, 196 );	// owner layout 11-28: the line sits under the team-weight panel
-		difficultyText.resize( 188, 20 );
+		// owner layout 11-28: the line sits under the team-weight panel, on the panel's edges
+		long tx = 346, ty = 116, tw = 188, th = 76;
+		getDefsElementPageRect( "game.mcl_mb_layout.rect.team_weight", tx, ty, tw, th );
+		difficultyText.moveTo( tx, ty + th + 4 );
+		difficultyText.resize( tw, 20 );
 	}
 	file->readIdLong( "RayCenterX", weightCenterX );
+	{
+		// The gauge rays are centred on the arc art the page places, not on the stock x.
+		long lx = 0, ly = 0, lw = 0, lh = 0;
+		if ( getDefsElementPageRect( "game.mcl_mb_layout.list.list", lx, ly, lw, lh ) && lw > 0 )
+			weightCenterX = lx + lw / 2;
+	}
 	file->readIdLong( "RayCenterY", weightCenterY );
 	if ( !classicStyle )
 		weightCenterY = static_cast<long>( weightGroupY( static_cast<float>( weightCenterY ) ) + .5f );
