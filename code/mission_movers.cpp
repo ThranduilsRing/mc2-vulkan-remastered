@@ -468,7 +468,7 @@ typedef struct _MoverInitData {
 				{
 					mc2::content::error(mc2::content::Kind::WeaponAmmo, moverSpec->pilotFileName, "cannot fit mover loadout");
 					removeMover(mover);
-					return -1;
+					return 0;
 				}
 			}	
 
@@ -619,7 +619,7 @@ long Mission::addMover (MoverInitData* moveSpec, LogisticsMech* mechData)
 	{
 		mc2::content::error(mc2::content::Kind::WeaponAmmo, bMech->variantName, "cannot fit authored mech loadout");
 		removeMover(bMech);
-		return -1;
+		return 0;
 	}
 
 	return moverHandle;
