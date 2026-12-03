@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from smoke_lib import nofocus  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lane_model  # noqa: E402
+import console_child  # noqa: E402
 
 _CDT_CACHE = None
 
@@ -71,11 +72,10 @@ def _lane_names(repo_root: Path) -> dict:
 
 def _git_head(repo_root: Path) -> Optional[str]:
     try:
-        r = subprocess.run(
+        r = console_child.run_console(subprocess.run,
             ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=5,
-            stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            stdin=subprocess.DEVNULL
         )
         return r.stdout.strip() or None
     except Exception:
@@ -84,11 +84,10 @@ def _git_head(repo_root: Path) -> Optional[str]:
 
 def _git_branch(repo_root: Path) -> Optional[str]:
     try:
-        r = subprocess.run(
+        r = console_child.run_console(subprocess.run,
             ["git", "-C", str(repo_root), "rev-parse", "--abbrev-ref", "HEAD"],
             capture_output=True, text=True, timeout=5,
-            stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            stdin=subprocess.DEVNULL
         )
         return r.stdout.strip() or None
     except Exception:

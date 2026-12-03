@@ -141,9 +141,9 @@ def lanes(tmp_path):
     (w / "lanes" / "zz_t" / "out" / "a1b2c3d4").mkdir(parents=True)
     (w / "lanes" / ".box_lane_zz_t.sh").write_text("x")
     m = tmp_path / "m.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(m)], check=True, **console_child.child_kwargs())
-    subprocess.run(["git", "-C", str(m), "config", "user.name", "test"], check=True, **console_child.child_kwargs())
-    subprocess.run(["git", "-C", str(m), "config", "user.email", "test@localhost"], check=True, **console_child.child_kwargs())
+    console_child.run_console(subprocess.run, ["git", "init", "-q", "--bare", str(m)], check=True)
+    console_child.run_console(subprocess.run, ["git", "-C", str(m), "config", "user.name", "test"], check=True)
+    console_child.run_console(subprocess.run, ["git", "-C", str(m), "config", "user.email", "test@localhost"], check=True)
     (w / "locks").mkdir()
     q = tmp_path / "queue.txt"      # stand-in for `pueue status --json`: one line of command/path/label per queued or running task
     q.write_text("")
@@ -383,8 +383,8 @@ def test_evict_dry_run_lists_oldest_first_and_spares_the_keep_lane(lanes):
 
 def test_evict_takes_branches_merged_into_nifty_before_older_unmerged_ones(lanes):
     w, m, env = lanes
-    g = lambda *a: subprocess.run(["git", "-C", m.as_posix(), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
-    tree = subprocess.run(["git", "-C", m.as_posix(), "mktree"], input="", text=True, capture_output=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()   # the empty tree
+    g = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", m.as_posix(), *a], capture_output=True, text=True, check=True).stdout.strip()
+    tree = console_child.run_console(subprocess.run, ["git", "-C", m.as_posix(), "mktree"], input="", text=True, capture_output=True, check=True).stdout.strip()   # the empty tree
     base = g("commit-tree", tree, "-m", "base")
     tip = g("commit-tree", tree, "-p", base, "-m", "nifty")
     other = g("commit-tree", tree, "-m", "unmerged")

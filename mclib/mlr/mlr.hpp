@@ -125,8 +125,6 @@ namespace MidLevelRenderer
 	);
 	void TerminateClasses();
 
-	extern HGOSHEAP Heap;
-	extern HGOSHEAP StaticHeap;
 
 	extern bool ConvertToTriangleMeshes;
 

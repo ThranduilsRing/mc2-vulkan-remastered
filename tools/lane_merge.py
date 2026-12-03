@@ -179,9 +179,9 @@ def run_logged(root, cmd, env=None, log_path=None, full_output=False):
     if log_path:
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
-        with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, encoding="utf-8", errors="replace",
-                              **console_child.child_kwargs(redirected=True)) as child:
+        with console_child.run_console(subprocess.Popen, cmd, cwd=root, env=env,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       text=True, encoding="utf-8", errors="replace") as child:
             stopped = threading.Event()
             started = time.monotonic()
             def heartbeat():
@@ -273,8 +273,8 @@ def resolved_tree(root, tree, resolutions):
     with tempfile.TemporaryDirectory(prefix="lane-merge-index-") as temp:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(temp, "index"))
         def indexed(*args, data=None):
-            r = subprocess.run(["git", "-C", root, *args], input=data, env=env,
-                               capture_output=True, **console_child.child_kwargs(redirected=True))
+            r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], input=data, env=env,
+                               capture_output=True)
             if r.returncode:
                 raise Stop(5, "cannot plan reviewed conflict tree: " + r.stderr.decode("utf-8", "replace"))
             return r.stdout.decode("utf-8").strip()

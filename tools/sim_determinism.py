@@ -436,8 +436,7 @@ def _load_env(base_path: str) -> dict:
 
 
 def _git_sha() -> str:
-    r = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short=12", "HEAD"], stdout=subprocess.PIPE, text=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "rev-parse", "--short=12", "HEAD"], stdout=subprocess.PIPE, text=True)
     return r.stdout.strip()
 
 

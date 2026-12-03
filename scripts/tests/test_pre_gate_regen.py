@@ -13,8 +13,8 @@ import console_child  # noqa: E402
 
 
 def _git(repo, *args):
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, check=True,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _fixture(tmp_path, monkeypatch):
@@ -24,7 +24,7 @@ def _fixture(tmp_path, monkeypatch):
     gen = repo / "tools" / "gen.py"
     gen.write_text("import pathlib\npathlib.Path('out/artifact.json').write_text('{\"v\": 2}\\n')\n")
     (repo / "out" / "artifact.json").write_text('{"v": 1}\n')
-    subprocess.run(["git", "init", "-q"], cwd=repo, check=True, **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "init", "-q"], cwd=repo, check=True)
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "base")
     monkeypatch.setattr(lm, "GENERATORS", [("fixture", "tools/gen.py", [])])

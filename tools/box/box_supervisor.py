@@ -19,6 +19,9 @@ import json, os, signal, subprocess, sys, time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "filler"))
 import status   # noqa: E402  (tools/box/filler/status.py; the release dir keeps this file and filler/ side by side)
+sys.path[:0] = [os.path.dirname(os.path.realpath(__file__)),
+                os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "scripts")]
+import console_child  # noqa: E402
 
 W = os.environ.get("MC2_BOX_W", "/workspace")
 LOCKS = os.environ.get("MC2_BOX_LOCKS", W + "/locks")
@@ -444,7 +447,7 @@ def repin():
 
 
 def git_mirror(*a):
-    r = subprocess.run(["git", "--git-dir", MIRROR, *a], capture_output=True, text=True, timeout=30)  # background-launch: allow runs on the Linux box only (supervisor child: filler worker/pueue/git); never this desktop
+    r = console_child.run_console(subprocess.run, ["git", "--git-dir", MIRROR, *a], capture_output=True, text=True, timeout=30)  # background-launch: allow runs on the Linux box only (supervisor child: filler worker/pueue/git); never this desktop
     return r.returncode, r.stdout.strip()
 
 
