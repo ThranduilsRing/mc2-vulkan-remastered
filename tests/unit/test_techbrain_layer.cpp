@@ -210,6 +210,13 @@ TEST_CASE("player flag objectives: follow an available producer of the required 
 
 using namespace mc2::techbrain;
 
+TEST_CASE("techbrain: only authored pursuit of a local threat can be tuned") {
+    CHECK_FALSE(canTuneAttack(false, true, true));
+    CHECK_FALSE(canTuneAttack(true, false, false));
+    CHECK(canTuneAttack(true, true, false));
+    CHECK(canTuneAttack(true, false, true));
+}
+
 TEST_CASE("techbrain: the AI rule maps to levels, Stock and Magic Enhanced are not TechBrain") {
     CHECK(levelFromAi(0) == -1);
     CHECK(levelFromAi(1) == -1);
