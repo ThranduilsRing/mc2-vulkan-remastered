@@ -61,7 +61,6 @@ PC_REF = Path("E:/mc2-ref")
 PC_TMP = Path(os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp/gatelaptop"))
 STOCK_MISSIONS = G + "/stock-missions"
 REF = G + "/ref"   # the laptop's MC2_REF_ROOT: the subset of E:/mc2-ref the gate stages read
-REF_MANIFESTS = ("data/kit/industrial-kit.json", "data/kit/vehicle-kit.json")   # deploy's pinned kits
 REF_EXTRA = ("scifi-kit/mapping/inventory.csv",)   # kit_art row
 MODS_SRC = Path("E:/mc2-ref/campaign-mods")   # merge_gate.CANDIDATE_MODS_SOURCE on the PC (EROOT + /mc2-ref/campaign-mods)
 MODS_DST = G + "/drv/E/mc2-ref/campaign-mods"   # the same path under the laptop's MC2_GATE_EROOT
@@ -640,12 +639,8 @@ def r_ref_commit():
 # ------------------------------------------------------------------- PC half
 
 def ref_sums(src_root):
-    """SHA256SUMS text for the E:/mc2-ref subset the gate reads: the pinned kit files (shas from the manifests) and REF_EXTRA."""
+    """SHA256SUMS text for the E:/mc2-ref subset the gate reads: REF_EXTRA."""
     lines = []
-    for m in REF_MANIFESTS:
-        manifest = json.loads(Path(src_root, m).read_text(encoding="utf-8"))
-        store = Path(manifest["store"]).relative_to(PC_REF).as_posix()
-        lines += [f"{r['sha256']}  {store}/{r['path']}" for r in manifest["files"]]
     lines += [f"{sha256(PC_REF / rel)}  {rel}" for rel in REF_EXTRA]
     return "\n".join(lines) + "\n"
 

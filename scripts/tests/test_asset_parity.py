@@ -240,7 +240,7 @@ def test_tree_cook_reuses_only_hash_pinned_published_assets(work, monkeypatch, s
     import deploy_payload as dp
     content = b"pinned tree"
     rel = "data/tgl/128/palm.ktx2"
-    root = tree(work / "src", {"data/kit/tree-upscale.json": json.dumps(
+    root = tree(work / "src", {"data/texture_pins/tree-upscale.json": json.dumps(
         {"palm": {"ktx2_sha256": hashlib.sha256(content).hexdigest()}}).encode()})
     seed = tree(work / "seed", {rel: content if seed_valid else b"wrong tree!"})
     ref = tree(work / "published", {rel: content})
@@ -256,7 +256,7 @@ def test_tree_cook_reuses_only_hash_pinned_published_assets(work, monkeypatch, s
 
 def test_tree_cook_rejects_unpinned_cache_and_runs_cooker(work, monkeypatch):
     import deploy_payload as dp
-    root = tree(work / "src", {"data/kit/tree-upscale.json": json.dumps(
+    root = tree(work / "src", {"data/texture_pins/tree-upscale.json": json.dumps(
         {"palm": {"ktx2_sha256": hashlib.sha256(b"pinned").hexdigest()}}).encode()})
     seed = tree(work / "seed", {"data/tgl/128/palm.ktx2": b"corrupt"})
     monkeypatch.setenv("MC2_LEAN_SEED", str(seed))

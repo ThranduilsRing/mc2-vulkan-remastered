@@ -13,16 +13,15 @@ def test_merge_triggers_use_the_existing_table():
     import merge_gate
     import run_tools_tests as rtt
     root = str(Path(__file__).resolve().parents[2])
-    assert not ({"kit_art", "script_callers", "audio_music_stream", "vk_shaders_compile"}
+    assert not ({"script_callers", "audio_music_stream", "vk_shaders_compile"}
                 & cc.affected_rows(root, ["docs/merge-queue-v2.md"]))
     assert "vk_shaders_compile" in cc.affected_rows(root, ["shaders/vulkan/mech.vert"])
-    assert "kit_art" in cc.affected_rows(root, ["tools/scifi_kit/cook.py"])
     assert "contracts_cache" in cc.affected_rows(root, [".gitignore"])
     assert merge_gate.laptop_sim_rows(["docs/mc2_10-notes.md"]) == []
     assert len(merge_gate.laptop_sim_rows(["code/mission_update.cpp"])) == 2
     modules = ["tools/terrain_beautify/test_cook.py", "tests/terrain_gen/test_generate.py",
                "tests/assets/test_replace.py", "tests/smoke/test_runner.py",
-               "editor/tests/test_placement_proofs.py", "tools/scifi_kit/test_kit.py",
+               "editor/tests/test_placement_proofs.py", "tools/blender_pipeline/test_kit.py",
                "scripts/tests/test_board_selftests.py", "scripts/tests/test_contract_coverage.py"]
     assert rtt.scoped_modules(modules, ["docs/merge-queue-v2.md"]) == []
     assert rtt.scoped_modules(modules + ["scripts/tests/test_contracts_cache.py"], [".gitignore"]) == ["scripts/tests/test_contracts_cache.py"]
@@ -31,7 +30,7 @@ def test_merge_triggers_use_the_existing_table():
                            ("tools/assets/replace.py", modules[2]),
                            ("scripts/smoke_lib/runner.py", modules[3]),
                            ("editor/placement.cpp", modules[4]),
-                           ("tools/scifi_kit/cook.py", modules[5]),
+                           ("tools/blender_pipeline/cook.py", modules[5]),
                            ("scripts/check-contracts.sh", modules[6])]:
         assert module in rtt.scoped_modules(modules, [source])
     assert rtt.scoped_modules(modules, [modules[2]]) == [modules[2]]
@@ -39,11 +38,11 @@ def test_merge_triggers_use_the_existing_table():
 
 def test_art_input_runs_its_selected_module(monkeypatch):
     import run_tools_tests as rtt
-    mod = "tools/scifi_kit/test_kit.py"
+    mod = "tools/blender_pipeline/test_kit.py"
     monkeypatch.setattr(sys, "argv", ["run_tools_tests.py", "--suite", "art", "--base", "base"])
     monkeypatch.setattr(rtt, "discover", lambda *a: [mod])
     monkeypatch.setattr(rtt, "art_changed", lambda *a: True)
-    monkeypatch.setattr(rtt.subprocess, "check_output", lambda *a, **k: "tools/scifi_kit/cook.py\0")
+    monkeypatch.setattr(rtt.subprocess, "check_output", lambda *a, **k: "tools/blender_pipeline/cook.py\0")
     monkeypatch.setattr(rtt, "load_ledger", lambda: {})
     monkeypatch.setattr(rtt, "run_all", lambda mods, *a: [(m, 0, [], "") for m in mods])
     assert rtt.main() == 0
@@ -51,11 +50,11 @@ def test_art_input_runs_its_selected_module(monkeypatch):
 
 def test_unmapped_change_is_reported_and_art_is_local(capsys):
     import run_tools_tests as rtt
-    modules = ["tools/scifi_kit/test_kit.py", "tools/blender_pipeline/test_export.py"]
+    modules = ["tools/blender_pipeline/test_kit.py", "tools/content_pipeline/test_export.py"]
     assert rtt.scoped_modules(modules, ["new_subsystem/input.xyz"]) == []
     assert "new_subsystem/input.xyz" in capsys.readouterr().out
-    assert rtt.scoped_modules(modules, ["tools/scifi_kit/cook.py"]) == modules[:1]
-    assert rtt.scoped_modules(modules, ["tools/blender_pipeline/export.py"]) == modules[1:]
+    assert rtt.scoped_modules(modules, ["tools/blender_pipeline/cook.py"]) == modules[:1]
+    assert rtt.scoped_modules(modules, ["tools/content_pipeline/export.py"]) == modules[1:]
     assert rtt.scoped_modules(modules, ["data/new.glb"]) == modules
 
 

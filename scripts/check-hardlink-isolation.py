@@ -159,7 +159,7 @@ MUTATED_ROOTS = (
     "mods/magic-ballistic-weapons", "mods/magic-gamesys-tweaks",   # shipped by example_mods_payload on every deploy
     "mods/sample_equipment", "mods/sample_bad_mod",
     "mods/sample_new_variant", "mods/sample_variant",
-    "data/defs", "data/kit", "data/model_overrides",
+    "data/defs", "data/texture_pins", "data/model_overrides",
     "data/vegetation", "data/terrain_layers", "data/textures",
     "data/biomes",    # TERRAIN-BIOME sets (desert, moon) GAME_DATA_PAYLOAD rewrites on every deploy
     "data/art/mechicons", "data/art/missionmaps", "data/art/ui", "data/art/pilots",
@@ -176,7 +176,7 @@ MUTATED_FILES = (
     "data/art/asset_sizes.csv",   # rewritten by every deploy (deploy_payload GAME_DATA_PAYLOAD)
     "data/tgl/spotlight.ini", "data/tgl/marblecliff.ini", "data/tgl/MarbleCliffGLB.glb",
     # stock-tree-upscale: deploy-cooked 1024 sidecars beside the stock 128 TGAs (deploy_payload.tree_upscale_payload, pins in
-    # data/kit/tree-upscale.json); every deploy may rewrite them, so they are never a shared seed inode.
+    # data/texture_pins/tree-upscale.json); every deploy may rewrite them, so they are never a shared seed inode.
     "data/tgl/128/a_mapledead.ktx2", "data/tgl/128/a_oak1dead.ktx2", "data/tgl/128/a_palm.ktx2",
     "data/tgl/128/a_treeclump1.ktx2", "data/tgl/128/a_treeclump1l1.ktx2",
     "docs/modding/IMPORT-CAMPAIGNS.md",

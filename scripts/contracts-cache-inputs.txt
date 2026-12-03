@@ -32,7 +32,6 @@ scripts_tests: .
 tools_tests: .
 sim_include_firewall: @CPP scripts/check_sim_include_firewall.py scripts/sim_include_baseline.json scripts/tests/test_sim_include_firewall.py
 # Art inputs reuse the existing ART_PREFIXES list in run_tools_tests.py.
-kit_art: tools/scifi_kit tools/blender_pipeline tools/kit tools/mc2data tools/content_pipeline tools/ase_to_glb.py tools/asset_cook tools/material_cook tools/mc2texcook tools/mc2x_import release_assets_src examples/mods mods gameassets data scripts/run_tools_tests.py scripts/console_child.py scripts/test_audit_site glob:scripts/kit* glob:requirements* pyproject.toml pytest.ini conftest.py glob:*.blend glob:*.glb glob:*.ktx2 glob:*.png glob:*.tga glob:*.fit glob:*.pak glob:*.fst
 gate_inputs: .
 
 # background_launch: rglob("*.py") under scripts/tools/.claude/tests (ignored files included) plus every launcher

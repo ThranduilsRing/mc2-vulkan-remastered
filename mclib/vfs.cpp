@@ -38,7 +38,6 @@
 #include <string_view>
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
-#include "Gates/render_options.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
 #include "fast_hash.h"
@@ -897,8 +896,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         const bool campaign = !manifest->campaign.empty() ||
             std::filesystem::exists(data / "campaign", packError) ||
             std::filesystem::exists(data / "campaigns", packError);
-        const bool units = manifest->id == "mc2-vehicle-kit" ||
-            std::ranges::find(manifest->capabilities, "package_chassis") != manifest->capabilities.end() ||
+        if (manifest->id == "mc2-industrial-kit" || manifest->id == "mc2-vehicle-kit") continue;
+        const bool units = std::ranges::find(manifest->capabilities, "package_chassis") != manifest->capabilities.end() ||
             std::filesystem::exists(data / "objects", packError) ||
             std::filesystem::exists(data / "defs" / "equipment", packError);
         if (mc2purchase::mountInstalled(manifest->type, campaign, units) &&
@@ -906,14 +905,10 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
             installedAssets.push_back(dir.path().filename().string());
     }
     std::sort(installedAssets.begin(), installedAssets.end());
-    const bool industrialKit = mc2::options::current().remasteredBuildings &&
-        GetFileAttributesA("mods/mc2-industrial-kit/mod.json") != INVALID_FILE_ATTRIBUTES;
-    const bool vehicleKit = mc2::options::current().remasteredBuildings &&
-        !mc2::options::lowCost() && GetFileAttributesA("mods/mc2-vehicle-kit/mod.json") != INVALID_FILE_ATTRIBUTES;
     if (stockMode) {
         // Stock campaign: no active mod. Add-on layers (MC2_MOD_DEPS) may still mount
         // (e.g. "stock + Omnitech mechs"). With NO deps either, this is pure base game.
-        if (installedAssets.empty() && !industrialKit && !vehicleKit && mc2::gate::str<"MC2_MOD_DEPS">().empty()) {
+        if (installedAssets.empty() && mc2::gate::str<"MC2_MOD_DEPS">().empty()) {
             mc2::fmt::print_out("[mod] base game mode (MC2_ACTIVE_MOD not set, MC2_MOD_DEPS not set)\n");
             fflush(stdout);
             return;
@@ -991,12 +986,6 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         const auto dj = ReadModJson((std::filesystem::path(absRoot) / dep / "mod.json").string().c_str());
         return dj ? dj->deps : std::vector<std::string>{};
     });
-    // Shipped art is the lowest mod layer; campaign and user add-ons win.
-    std::erase(deps, "mc2-industrial-kit");
-    if (industrialKit)
-        deps.push_back("mc2-industrial-kit");
-    std::erase(deps, "mc2-vehicle-kit");
-    if (vehicleKit) deps.push_back("mc2-vehicle-kit");
     for (const auto& pack : installedAssets)
         if (pack != envMod && std::ranges::find(deps, pack) == deps.end()) deps.push_back(pack);
     std::erase(deps, "magic-brain-1.45"); // Stock cannot mount the profile even as an explicit dependency.
