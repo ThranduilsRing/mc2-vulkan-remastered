@@ -114,8 +114,8 @@ float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibilit
 }
 // min(ceiling, the sun shadow factor with floors applied). `ceiling` is what the receiver's raster shadow terms already cap the result at: a term whose
 // floor is at or above it cannot lower the result (a term is never below its floor), so its rays are skipped. ceiling = 1.0 is the plain factor.
-float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
-    float sf = sunShadowFloor(0.4), mf = moverShadowFloor(0.4);
+float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling, float propWeight) {
+    float sf = mix(1.0, sunShadowFloor(0.4), propWeight), mf = moverShadowFloor(0.4);
     bool needS = sf < ceiling && sf < 0.999, needM = mf < ceiling && mf < 0.999;
     float f = ceiling;
     if (!needS && !needM) return f;
@@ -124,6 +124,9 @@ float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored
     if (needS) f = min(f, mix(sf, 1.0, rtSunVisibilityRing(g)));
     if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
     return f;
+}
+float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
+    return rtSunShadowFactorCeil(worldPos, N, sun, objectAnchored, ceiling, 1.0);
 }
 float rtSunShadowFactorEx(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored) { return rtSunShadowFactorCeil(worldPos, N, sun, objectAnchored, 1.0); }
 float rtSunShadowFactor(vec3 worldPos, vec3 N, vec3 sun) { return rtSunShadowFactorEx(worldPos, N, sun, false); }
