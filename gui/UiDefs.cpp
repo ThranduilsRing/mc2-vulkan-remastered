@@ -803,7 +803,12 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         if (wheelDelta == 0) wheelDelta = -GuiRuntime::GetMouseWheelDelta();
         if (wheelDelta != 0) {
             const int delta = (wheelDelta > 0) ? 3 : -3;
+            // An open combo popup owns the wheel: it draws over the list beneath it (owner 12-03).
+            const bool comboOpen = std::any_of(impl->elements.begin(), impl->elements.end(),
+                [](const UiElement& c) { return c.kind == UiElement::Combo && c.expanded && !c.items.empty(); });
             for (UiElement& e : impl->elements) {
+                if (comboOpen && e.kind != UiElement::Combo)
+                    continue;
                 bool isScrollable = false;
                 Rect checkRect = e.rect;
                 if (e.kind == UiElement::List) {
