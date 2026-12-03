@@ -13,6 +13,7 @@ The decision is made here once; the runtime never touches a sheet grid or an ind
   py -3 tools/pilot_portrait_manifest.py validate --mods <mods dir> [--root <repo>]   # prints pilot -> source -> file; exit 1 on a bad row
 """
 import argparse
+import io
 import json
 import os
 import re
@@ -46,8 +47,8 @@ def _block_value(block, key):
     return m[1].strip('"') if m else None
 
 
-def sheet_layout(art_dirs):
-    """(sheet path, cell w, cell h) from the [PilotIcon] layout block of the first art dir that has one, or None."""
+def sheet_layout(art_dirs, read_sheet=None):
+    """(sheet, cell w, cell h) from the first usable [PilotIcon] layout, or None."""
     for art in art_dirs:
         for layout in sorted(art.glob("*deploymentteams*.fit")):
             block = re.search(r"(?is)\[PilotIcon\](.*?)(?=\n\[|\Z)", layout.read_text(encoding="latin1"))
@@ -58,7 +59,10 @@ def sheet_layout(art_dirs):
                 continue
             stem = name.lower().removesuffix(".tga")
             sheet = next((p for d in art_dirs for p in d.glob("*.tga") if p.stem.lower() == stem), None)
-            return (sheet, int(w), int(h)) if sheet else None
+            if sheet:
+                return (sheet, int(w), int(h))
+            if read_sheet and (content := read_sheet(f"data/art/{stem}.tga")):
+                return (io.BytesIO(content), int(w), int(h))
     return None
 
 
@@ -96,11 +100,11 @@ def mod_id(mod_dir):
         return mod_dir.name
 
 
-def build_mod(mod_dir, stock_dir, art_dirs=None):
+def build_mod(mod_dir, stock_dir, art_dirs=None, read_sheet=None):
     """Returns (manifest dict, {relative file: PIL image}, rows [(stem, source, file)])."""
     mod_dir, stock_dir = Path(mod_dir), Path(stock_dir)
     ident = re.sub(r"[^a-z0-9._-]", "_", mod_id(mod_dir).lower())
-    layout = sheet_layout([Path(d) for d in (art_dirs or [])] + [mod_dir / "data/art"])
+    layout = sheet_layout([Path(d) for d in (art_dirs or [])] + [mod_dir / "data/art"], read_sheet)
     sheet = Image.open(layout[0]).convert("RGBA") if layout else None
     pilots, files, rows, cache = {}, {}, [], {}
     for fit in sorted((mod_dir / "data/missions/warriors").glob("*.fit")):
@@ -125,8 +129,8 @@ def build_mod(mod_dir, stock_dir, art_dirs=None):
     return manifest, files, rows, ident
 
 
-def write_mod(mod_dir, stock_dir, art_dirs=None):
-    manifest, files, rows, ident = build_mod(mod_dir, stock_dir, art_dirs)
+def write_mod(mod_dir, stock_dir, art_dirs=None, read_sheet=None):
+    manifest, files, rows, ident = build_mod(mod_dir, stock_dir, art_dirs, read_sheet)
     if not manifest["pilots"]:
         return rows
     out = Path(mod_dir) / PILOTS

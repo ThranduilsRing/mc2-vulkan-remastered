@@ -65,6 +65,20 @@ def test_import_slices_individual_portraits(tmp_path):
     assert sorted(p.name for p in (mod / "data/art/pilots/demo").iterdir()) == ["30.png"]
 
 
+def test_archived_sheet_resolves_authored_portrait_and_blank_defaults(tmp_path):
+    stock = ROOT / "data/art/pilots"
+    mod = make_mod(tmp_path, stock)
+    sheet = mod / "data/art/sheet.tga"
+    content = sheet.read_bytes()
+    sheet.unlink()
+
+    manifest, files, _, _ = ppm.build_mod(mod, stock, read_sheet={"data/art/sheet.tga": content}.get)
+    portrait = manifest["pilots"]["pmwcustom"]
+    assert portrait == "data/art/pilots/demo/30.png"
+    assert files[portrait].getpixel((10, 14))[:3] == (200, 30, 30)
+    assert manifest["pilots"]["pmwblank"] == ppm.DEFAULT_FILE
+
+
 def test_deploy_backfills_manifests_only_for_mods_without_one(tmp_path):
     sys.path.insert(0, str(ROOT / "scripts"))
     import deploy_payload
