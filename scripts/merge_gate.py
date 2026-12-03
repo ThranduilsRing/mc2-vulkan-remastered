@@ -2078,7 +2078,7 @@ def gate_verdict_line(verdict, failed, wall):
 
 def first_row_error(output):
     return next((line.strip() for line in output.splitlines()
-                 if re.search(r"(?:error[: ]|fatal[: ]|hard fail|fail[: ]|timed? out|timeout|traceback)", line, re.I)
+                 if re.search(r"\b(?:[A-Za-z]*error[: ]|fatal[: ]|hard fail|fail[: ]|timed? out|timeout)", line, re.I)
                  and "EXPECTED-ABORT" not in line), "")
 
 
