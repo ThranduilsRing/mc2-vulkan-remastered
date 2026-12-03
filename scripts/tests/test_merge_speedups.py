@@ -19,6 +19,8 @@ import lane_finish_check as finish
 @pytest.fixture(autouse=True)
 def _in_process_lane_merge(monkeypatch):
     """lm.main(--batch/--precheck) hands off to the trusted mc2-main copy unless already trusted; these tests drive this tree's code in-process."""
+    for key in ("MC2_GATE_NIGHTLY", "MC2_NINJA_TREE", "MC2_UNIT_BUILD_DIR"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
 
 
