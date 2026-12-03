@@ -332,14 +332,14 @@ std::vector<mc2::classic_grid::Rect> gridRects( const Infos& infos )
 
 std::optional<std::pair<long, long>> LogisticsVariant::findOffGridCell( int w, int h ) const
 {
-	if ( chassis->getPackage() )
+	if ( !chassis || chassis->getPackage() )   // a variant torn down on the lab's exit frame has no chassis (owner crash 12-03)
 		return std::nullopt;
 	return mc2::classic_grid::firstOffGridCell( chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, gridRects( std::span( components, componentCount ) ) );
 }
 
 bool LogisticsVariant::hasOffGridComponents() const
 {
-	return !chassis->getPackage()
+	return chassis && !chassis->getPackage()   // null on the lab's exit frame (owner crash 12-03)
 		&& mc2::classic_grid::anyOutside( chassis->componentAreaWidth, chassis->componentAreaHeight, gridRects( std::span( components, componentCount ) ) );
 }
 
