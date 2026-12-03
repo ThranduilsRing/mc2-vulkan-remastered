@@ -356,6 +356,11 @@ bool LogisticsScreen::loadDefsPageVariant(const char* legacyFitPath, const char*
 	return true;
 }
 
+bool LogisticsScreen::useCampaignPickerFrame(bool modsPanel)
+{
+	return defsUiPage && defsUiPage->useCampaignPickerFrame(modsPanel);
+}
+
 aButton* LogisticsScreen::getButton( long who )
 {
 	for ( int i = 0; i < buttonCount; i++ )

@@ -72,6 +72,7 @@ class LogisticsScreen : public aObject
 	// found and loaded.  No legacy arrays (statics/rects/buttons/textObjects) are
 	// allocated.  Use instead of init() when ImGui is the sole UI layer.
 	bool tryInitDefsOnly(const char* legacyFitPath);
+	bool useCampaignPickerFrame(bool modsPanel);
 
 	// Replace this screen's v2 page by a sibling file of the stock replacement (<stem><variant>.fit, e.g.
 	// mcl_mb_layout_classic.fit); the page key inside the file is unchanged, so every defs key keeps working.

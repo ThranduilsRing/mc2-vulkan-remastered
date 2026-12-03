@@ -386,6 +386,7 @@ static void drawCommunityCredits() {
         ImGui::GetPlatformIO().Platform_OpenInShellFn = openURL;
         ImGui::Spacing();
         ImGui::SeparatorText("Credits");
+        ImGui::TextUnformatted("MC2X campaigns: Wolfman, et al");
         {
             // Owner 11-15: one collapsible header per credits source, collapsed by default.
             static const mc2::ui_chrome::CreditsDoc credits = [] {
