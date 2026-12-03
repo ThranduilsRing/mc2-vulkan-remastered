@@ -97,6 +97,17 @@ def test_fixed_root_list():
     assert env["SCCACHE_BASEDIRS"].split(";") == r  # constant, independent of the root
 
 
+def test_registered_temporary_worktrees_share_cache(monkeypatch, tmp_path):
+    if os.name != "nt":
+        pytest.skip("Windows compile cache")
+    class R:
+        stdout = "worktree G:/mc2-tmp/wt-lane\n\nworktree A:/Games/mc2-main\n"
+        returncode = 0
+    monkeypatch.setattr(configure_ninja.subprocess, "run", lambda *a, **k: R())
+    env = configure_ninja.compile_cache_env(str(tmp_path))
+    assert env["SCCACHE_BASEDIRS"].split(";") == [*configure_ninja.SCCACHE_FIXED_ROOTS, "G:/mc2-tmp/wt-lane"]
+
+
 def test_foreign_root_warns(monkeypatch, capsys):
     class R:
         stdout = ""

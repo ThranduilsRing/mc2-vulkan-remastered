@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 import shutil
+import shlex
 import tempfile
 import hashlib
 import threading
@@ -1163,7 +1164,8 @@ def nightly_capture_baseline(steps, head):
 
 
 def run_child(command, cwd, env):
-    return run_logged(cwd, command, env=env)
+    return run_logged(cwd, command, env=env,
+                      full_output=any(Path(arg).name in {"box_run.py", "check-contracts.sh"} for arg in command[:2]))
 
 
 @contextmanager
@@ -1322,6 +1324,80 @@ def farm_stage(command, overrides, runner=None, local_env=None):
         return local('fetch failed')
     print(f'[merge_gate] determinism row host=farm job={job_id}', flush=True)
     return subprocess.CompletedProcess(command, waited.returncode or fetched.returncode, waited.stdout + fetched.stdout)
+
+
+def box_command(root, *args):
+    return [sys.executable, str(Path(root, "tools/box_run.py")), "--repo", str(root), *args]
+
+
+def box_available(root, env, runner):
+    return runner(box_command(root, "--probe"), cwd=root, env=env).returncode == 0
+
+
+def box_mission_load(command, cwd, env, runner):
+    missions = [command[i + 1] for i, arg in enumerate(command) if arg == "--mission"]
+    if not 1 <= len(missions) <= 4 or not all(re.fullmatch(r"mc2_[a-z0-9]+", m) for m in missions):
+        return None
+    if not box_available(cwd, env, runner):
+        return None
+    return runner(box_command(cwd, "--capture-any-gpu", "mission-load:" + ",".join(missions)),
+                  cwd=cwd, env=env)
+
+
+def run_contracts(command, cwd, env, runner=None):
+    """Keep host-bound checks local and run the portable rows on the committed box checkout."""
+    import contracts_cache as cc
+
+    runner = runner or run_child
+    base = env.get("MC2_GATE_BASE")
+    head = cc.clean_tip(str(cwd)) if base else None
+    if not head:
+        return runner(command, cwd=cwd, env=env)
+    def git_output(*args):
+        return console_child.run_console(subprocess.check_output, ["git", *args], cwd=cwd, text=True).strip()
+
+    base = git_output("rev-parse", base)
+    board = Path(cwd, "scripts/check-contracts.sh").read_text(encoding="utf-8")
+    nightly = "--nightly" in command
+    row_pattern = r'^run_(?:check(?:_tri)?|nightly)\s+"([^"]+)"' if nightly else r'^run_check(?:_tri)?\s+"([^"]+)"'
+    if nightly:
+        scope = set(re.findall(row_pattern, board, re.M))
+    elif "--rows" in command:
+        scope = {r for r in re.findall(row_pattern, board, re.M)
+                 if re.search(command[command.index("--rows") + 1], r)}
+    else:
+        paths = git_output("diff", "--name-only", "-z", base, head).split("\0")
+        scope = cc.affected_rows(str(cwd), paths) & set(re.findall(row_pattern, board, re.M))
+    pc_file = Path(cwd, "scripts/box_contracts_pc_only.txt")
+    pc = scope & {line.strip() for line in pc_file.read_text(encoding="utf-8").splitlines()}
+    portable = scope - pc
+    if not portable or "--skip-rows" in command:
+        return runner(command, cwd=cwd, env=env)
+    key = "box-contracts-" + hashlib.sha256(repr((base, nightly, sorted(portable))).encode()).hexdigest()
+    cached = "--no-cache" not in command and env.get("CONTRACTS_NO_CACHE") != "1" and cc.tip_passed(str(cwd), key)
+    if not cached and not box_available(cwd, env, runner):
+        print("[merge_gate] box unreachable; running contracts on PC", flush=True)
+        return runner(command, cwd=cwd, env=env)
+
+    def rows(labels):
+        return "^(" + "|".join(sorted(labels)) + ")$"
+
+    local = list(command)
+    if "--rows" in local:
+        i = local.index("--rows")
+        del local[i:i + 2]
+    local += ["--rows", rows(pc)]
+    remote = ["env", "MC2_GATE_BASE=" + base, "bash", "scripts/box_contracts.sh",
+              "--rows", rows(portable), *(["--nightly"] if nightly else [])]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pc_result = pool.submit(runner, local, cwd=cwd, env=env) if pc else None
+        if cached:
+            box = subprocess.CompletedProcess(command, 0, "[merge_gate] reusing exact-tip box contracts\n")
+        else:
+            box = runner(box_command(cwd, "cpu:" + shlex.join(remote)), cwd=cwd, env=env)
+            cc.record_tip_pass(str(cwd), key, head, box.returncode == 0 and "INFRA" not in box.stdout)
+    local_result = pc_result.result() if pc_result else subprocess.CompletedProcess(command, 0, "")
+    return subprocess.CompletedProcess(command, box.returncode or local_result.returncode, box.stdout + local_result.stdout)
 
 
 PUBLISHED = Path("A:/Games/mc2-opengl/mc2-win64-v0.4")
@@ -1893,7 +1969,7 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
             and s[0] != 'determinism-' + WINDOWED_DETERMINISM
             and not s[2].get("MC2_GATE_SKIP_REASON")]
     steps = [s for s in steps if s not in farm]
-    with ThreadPoolExecutor(max_workers=2 + sum(s[0] in OFFLINE_STAGES for s in steps) + bool(farm)) as pool:
+    with ThreadPoolExecutor(max_workers=3 + sum(s[0] in OFFLINE_STAGES for s in steps) + bool(farm)) as pool:
         def runner(command, cwd, env):
             with install_lock(command):
                 return run_child(command, cwd=cwd, env=env)
@@ -1908,7 +1984,10 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
         # With mods scope-skipped (or absent) worker B is idle: 2 or more live determinism rows still go 2-wide on the
         # clone (each row takes its own FIFO host slot, so the lease and MC2_HOST_GAME_SLOTS stay in charge). Saveload
         # rows stay on A: unproven on a clone, and they hold the install's save fixtures.
+        loads = [s for s in stock if s[0] == "mission-load" and s[2].get("MC2_GATE_BASE")
+                 and not s[2].get("MC2_GATE_SKIP_REASON")]
         live_det = [s for s in stock if (s[0].startswith("determinism-") or s[0] in CLONE_SAFE_ROWS)
+                    and s not in loads
                     and not s[2].get("MC2_GATE_SKIP_REASON")]
         if (any(not s[2].get("MC2_GATE_SKIP_REASON") for s in mods) or len(live_det) >= 2
                 or any(s[0] in CLONE_SAFE_ROWS for s in live_det)):
@@ -1962,6 +2041,7 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
         # Fail-fast Windows prerequisite: the real smoke-lite (day + night, core + sync validation) runs right after
         # deploy and before every long game row; red schedules none of them (--keep-going keeps the exhaustive run).
         rest = stock[boundary:]
+        loads = [s for s in loads if s in rest]
         prereq = next((s for s in rest if s[0] == PREREQUISITE and not s[2].get("MC2_GATE_SKIP_REASON")), None)
         if prereq and not result:
             rest = [s for s in rest if s is not prereq]
@@ -1975,6 +2055,10 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
                     close_clone(copy_context)
                 return 1
             result |= prereq_result
+        if loads:
+            rest = [s for s in rest if s not in loads]
+            stock = stock[:boundary] + rest
+            pending.append(pool.submit(execute, loads, head, runner=runner, completed=completed))
         if farm:
             remote_envs = {farm_key(c): e for _, c, e in farm}
             def farm_runner(command, cwd, env):
@@ -2249,9 +2333,16 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     print(f"[merge_gate] {name}: REUSED: {reused_capture}", flush=True)
                     from types import SimpleNamespace
                     result = SimpleNamespace(returncode=0, stdout=reused_capture)
+                elif name == "contracts" and Path(ROOT, "tools/box_run.py").is_file():
+                    result = run_contracts(command, ROOT, dict(os.environ, **overrides, **gate_env(name, device)), runner)
                 elif name in ("mission-load", "mission-load-all"):
-                    with game_batch(timeout_s=600) as batch_env:
-                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
+                    if name == "mission-load" and overrides.get("MC2_GATE_BASE") and Path(ROOT, "tools/box_run.py").is_file():
+                        import contracts_cache as cc
+                        if cc.clean_tip(str(ROOT)) == head:
+                            result = box_mission_load(command, ROOT, dict(os.environ, **overrides), runner)
+                    if result is None:
+                        with game_batch(timeout_s=600) as batch_env:
+                            result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
                 elif name.startswith(EXCLUSIVE_PREFIXES):
                     # Only stages that need a quiet host hold every slot, and only for that stage.
                     lease_started = time.monotonic()

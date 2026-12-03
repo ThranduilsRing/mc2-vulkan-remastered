@@ -516,7 +516,7 @@ def test_lint_row_is_cpu_only_and_skips_the_build():
     assert "lint" in box_run.NO_GPU_ROWS
     assert "python3 tools/lane_merge.py --lint HEAD" in box_run.REMOTE
     assert 'case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc' in box_run.REMOTE   # taskset 32-63, never the GPU lock
-    assert 'ONLY_LINT=1' in box_run.REMOTE and 'if [ -z "$ONLY_LINT" ]; then' in box_run.REMOTE
+    assert 'lint|cpu:*)' in box_run.REMOTE and 'if [ -z "$SOURCE_ONLY" ]; then' in box_run.REMOTE
     assert 'grep -a "LINT FAIL"' in box_run.REMOTE
 
 
