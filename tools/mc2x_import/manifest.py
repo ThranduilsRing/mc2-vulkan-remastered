@@ -24,13 +24,15 @@ def credit_mc2x(metadata, mod_id=""):
 
 
 def backfill_mc2x_credit(mods):
+    from tools.fs_links import is_link_or_junction
+
     def replace_json(path, document):
         pending = path.with_name("." + path.name + ".mc2x-credit")
         pending.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         pending.replace(path)
 
     for path in sorted(Path(mods).glob("*/mod.json")):
-        if path.parent.is_symlink() or path.parent.is_junction() or path.is_symlink():
+        if is_link_or_junction(path.parent) or is_link_or_junction(path):
             continue
         try:
             original = path.read_bytes()
