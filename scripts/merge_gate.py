@@ -2489,7 +2489,7 @@ def run_box_gate(args, started):
     for name, command, overrides in select_stages(plan(args.j), args.stages, None):
         args_list = shlex.split(box_smoke_row(command, overrides).removeprefix("gpu:"))
         args_list[-1] = str(args.install / "mc2")
-        result = run_child(args_list, cwd=ROOT, env=os.environ)
+        result = run_child(args_list, cwd=ROOT, env=dict(os.environ, MC2_IN_GATE="1"))
         if result.returncode:
             failures.append((name, first_row_error(result.stdout or "") or f"exit {result.returncode}"))
     print(gate_verdict_line("FAIL" if failures else "PASS", failures, time.time() - started), flush=True)

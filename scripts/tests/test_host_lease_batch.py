@@ -227,3 +227,19 @@ def test_matching_batch_never_waits_even_when_exclusive_requested(lease, monkeyp
     host_lease._write_record(path, dict(rec, batch="held", heartbeat=time.time()))
     host_lease.acquire("member", exclusive=True, sleep=lambda _: pytest.fail("self wait"))
     assert host_lease.DEFAULT_TIMEOUT_S == 600
+
+
+def test_default_wait_times_out_with_holder_details(lease, monkeypatch):
+    monkeypatch.delenv(host_lease.TIMEOUT_ENV, raising=False)
+    rec = {"pid": os.getppid(), "label": "batch other", "cwd": "other-worktree",
+           "batch": "other", "since": time.time(), "heartbeat": time.time()}
+    host_lease._write_record(lease, rec)
+    now = 0
+
+    def sleep(seconds):
+        nonlocal now
+        now += seconds
+
+    with pytest.raises(host_lease.HostLeaseBusy, match=r"600 s: .*batch other.*age=.*heartbeat_age=.*other-worktree"):
+        host_lease.acquire("waiter", clock=lambda: now, sleep=sleep, scan=lambda: [], log=lambda _: None)
+    assert 600 <= now < 600 + host_lease.POLL_S
