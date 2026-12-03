@@ -77,7 +77,7 @@ struct TerrainSunBake {
     OwnedPipeline pipeline;
     std::array<SunBakeSlot, kMaxFramesInFlight> slots;
     std::vector<uint32_t> order;
-    std::array<uint64_t, 3> versions{};
+    std::array<uint64_t, 2> heightVersions{};
     std::array<float, 4> sun{};
     VkAccelerationStructureKHR tlas = VK_NULL_HANDLE;
     uint32_t next = 0, batch = 0;
@@ -1038,7 +1038,7 @@ bool writeSunCutouts(RayQuerySet& set) {
     set.writeBuffer(dev, 2, s.uvIndex.get());
     set.writeBuffer(dev, 3, s.sunParams[fc.slot % s.sunParams.size()].get());
     const auto& bake = s.sunBake;
-    const bool cached = bake.visibility && bake.next && bake.tlas == s.tlas.get() && bake.versions[0] == s.propGen;
+    const bool cached = bake.visibility && bake.next && bake.tlas == s.tlas.get();
     set.writeBuffer(dev, 13, cached ? bake.visibility.get() : s.sunParams[fc.slot % s.sunParams.size()].get());
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
@@ -1067,15 +1067,15 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     }
     float sun[4]{};
     if (bake.unavailable || !s.tlas || !s.tlasProps || !readMoverShadowSun(sun)) return;
-    const std::array<uint64_t, 3> versions{s.propGen, feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0};
+    const std::array<uint64_t, 2> heightVersions{feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0};
     const std::array<float, 4> direction{sun[0], sun[1], sun[2], sun[3]};
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
     const uint32_t count = side * side;
-    if (!bake.visibility || bake.tlas != s.tlas.get() || bake.versions != versions || bake.sun != direction || bake.order.size() != count) {
+    if (!bake.visibility || bake.tlas != s.tlas.get() || bake.heightVersions != heightVersions || bake.sun != direction || bake.order.size() != count) {
         if (bake.visibility) ctx->retire(std::move(bake.visibility));
         bake.next = bake.batch = 0;
         bake.tlas = s.tlas.get();
-        bake.versions = versions;
+        bake.heightVersions = heightVersions;
         bake.sun = direction;
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(ctx->physicalDevice(), &props);
