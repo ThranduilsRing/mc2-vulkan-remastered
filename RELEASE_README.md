@@ -144,7 +144,7 @@ colormaps — re-import it with the CLI from its original install.
 third-party mods that predate this release. Some icon atlas files are
 resolution-sensitive and must stay at their original sizes.
 
-**No sound:** SDL2_mixer requires audio to be available at startup. Check that
+**No sound:** SDL3_mixer requires audio to be available at startup. Check that
 your default audio device is active before launching.
 
 **Editor won't launch:** `Mission Editor.exe` must run with CWD set to the
