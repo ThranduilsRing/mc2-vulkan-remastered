@@ -1199,6 +1199,12 @@ bool LogisticsScreen::placeOnDefsElement(aObject& widget, const std::string& key
 	return true;
 }
 
+bool LogisticsScreen::drawDefsButtonArt(const std::string& key, float x, float y, float w, float h,
+	const char* label, int fontSize, bool pressed)
+{
+	return defsUiPage && defsUiPage->drawButtonArt(key, x, y, w, h, label, fontSize, pressed);
+}
+
 bool LogisticsScreen::getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h)
 {
 	if (!defsUiPage || !defsUiPage->isLoaded()) return false;
