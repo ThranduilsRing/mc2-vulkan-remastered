@@ -2,7 +2,7 @@
 blender_runner.py — locate Blender and run a headless bpy script.
 
 BLENDER-ASSET-PIPELINE-1. The single Blender runner (the tools/mech_import
-copy was removed); mech_import/build_marauder.py and scifi_kit import this one.
+copy was removed); mech_import/build_marauder.py imports this one.
 
 Probe order: BLENDER_EXECUTABLE env var wins, then known install locations
 (Blender 5.1 confirmed on this machine), then PATH.

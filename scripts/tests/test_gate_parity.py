@@ -240,10 +240,10 @@ def test_optional_albedo_layers_are_not_required(tmp_path):
 def test_missing_cook_script_or_pin_file_is_named(tmp_path):
     _tree(tmp_path)
     (tmp_path / "tools" / "mc2texcook" / "cook_grass_turf.py").unlink()
-    (tmp_path / "data" / "kit" / "tree-upscale.json").unlink()
+    (tmp_path / "data" / "texture_pins" / "tree-upscale.json").unlink()
     bad = "\n".join(cooked_outputs.problems(str(tmp_path)))
     assert "cook script tools/mc2texcook/cook_grass_turf.py does not exist" in bad
-    assert "pin file data/kit/tree-upscale.json does not exist" in bad
+    assert "pin file data/texture_pins/tree-upscale.json does not exist" in bad
 
 
 def test_pre_gate_fails_on_a_cooked_output_red(monkeypatch, tmp_path, capsys):
@@ -279,8 +279,8 @@ def test_every_reader_takes_its_list_from_the_manifest():
     assert ab.cooked_unpinned({"tools/mc2texcook/cook_grass_turf.py"}) == {"data/terrain_layers/grass_turf_normal.ktx2"}
     assert {"data/terrain_layers/concrete_detail_road.ktx2"} <= ab.cooked_unpinned({"tools/mc2texcook/cook_concrete_detail.py"})
     # data fingerprint
-    assert sd.TREE_UPSCALE_PINS.replace("\\", "/").endswith("data/kit/tree-upscale.json")
-    pins = json.loads((ROOT / "data/kit/tree-upscale.json").read_text(encoding="utf-8"))
+    assert sd.TREE_UPSCALE_PINS.replace("\\", "/").endswith("data/texture_pins/tree-upscale.json")
+    pins = json.loads((ROOT / "data/texture_pins/tree-upscale.json").read_text(encoding="utf-8"))
     assert set(sd.render_only_sidecar_sizes()) == {f"data/tgl/128/{s}.ktx2" for s in pins}
     # laptop provision: published + worktree cover every required output, once
     prov = set(laptop_gate.cooked_extra("published", ROOT)) | set(laptop_gate.cooked_extra("worktree", ROOT))

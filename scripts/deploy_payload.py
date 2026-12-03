@@ -194,13 +194,6 @@ def reusable_payload(src_root, target, inputs):
             s = Path(src).stat()
             if [s.st_size, s.st_mtime_ns, s.st_ctime_ns] != stamp:
                 return False, f"kit source changed: {src}"
-        for kit in ("mods/mc2-industrial-kit", "mods/mc2-vehicle-kit"):
-            expected = {rel for rel in saved["outputs"] if rel.startswith(kit + "/")}
-            if expected:
-                actual = {p.relative_to(target).as_posix() for p in (Path(target) / kit).rglob("*")
-                          if p.is_file() and p.name != ".modindex-cache"}
-                if actual != expected:
-                    return False, f"kit inventory changed: {kit}"
         for src in random.SystemRandom().sample(list(saved["sources"]), min(6, len(saved["sources"]))):
             content = Path(src).read_bytes()
             if src.endswith(".mcasset.json"):
@@ -630,10 +623,10 @@ def ensure_cliff_rock(src_root, cooker=subprocess.run):
         cook_failed("cliff rock cook failed rc=%s: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-300:]))
 
 # STOCK-TREE-UPSCALE: 1024 stock tree atlases, generated from the stock 128 TGAs (tools/tree_retexture/gen_stock_trees.py,
-# pins in data/kit/tree-upscale.json; about 1.4 MB each, so not tracked). They land as loose same-stem sidecars that the
+# pins in data/texture_pins/tree-upscale.json; about 1.4 MB each, so not tracked). They land as loose same-stem sidecars that the
 # texture loader prefers over the stock 128 KTX2; a missing one renders stock.
 TREE_UPSCALE_COOK = "tools/tree_retexture/gen_stock_trees.py"
-TREE_UPSCALE_PINS = "data/kit/tree-upscale.json"
+TREE_UPSCALE_PINS = "data/texture_pins/tree-upscale.json"
 
 
 def tree_upscale_payload(src_root):
@@ -690,10 +683,10 @@ def ensure_tree_upscale(src_root, cooker=subprocess.run):
 
 
 # ACTOR-PBR-MIPS: stock vehicle normal + ORM PNGs get same-stem BC7 KTX2 sidecars with a full mip chain, cooked at deploy
-# (tools/content_pipeline/cook_actor_pbr.py, pins in data/kit/actor-pbr-pins.json; generated, not tracked). The loader prefers the
+# (tools/content_pipeline/cook_actor_pbr.py, pins in data/texture_pins/actor-pbr-pins.json; generated, not tracked). The loader prefers the
 # sidecar over the PNG; a missing or stale one is removed and the PNG renders as before.
 ACTOR_PBR_COOK = "tools/content_pipeline/cook_actor_pbr.py"
-ACTOR_PBR_PINS = "data/kit/actor-pbr-pins.json"
+ACTOR_PBR_PINS = "data/texture_pins/actor-pbr-pins.json"
 
 
 def actor_pbr_payload(src_root):
@@ -4390,33 +4383,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root,
                                         require_clean=bool(getattr(args, "require_clean", True))))
     import kit_payload
-    from smoke_lib import render_options_pin
-    kit_manifest = None
-    vehicle_manifest = None
-    kit_tool = None
-    remastered = render_options_pin.record(Path(target), os.environ)["values"]["RemasteredBuildings"]
-    kit_prepare_started = time.perf_counter()
-    if not args.classic_assets and not getattr(args, "skip_kit", False) and not reuse and remastered:
-        try:
-            with deploy_phase("kit preparation and importer", 600):
-                # The kit stores are read-only reference trees: their stamped hashes are shared by every install.
-                kit_receipts = kit_payload.HashReceipts(
-                    Path(target) / '.deploy-receipts.json',
-                    shared=kit_payload.HashReceipts(kit_payload.cook_cache_root() / 'store-receipts.json'))
-                kit_manifest, kit_items = kit_payload.payload(src_root, receipts=kit_receipts)
-                items.extend(kit_items)
-                vehicle_manifest, vehicle_items = kit_payload.payload(src_root,
-                    Path("data/kit/vehicle-kit.json"), Path("mods/mc2-vehicle-kit"), receipts=kit_receipts)
-                items.extend(vehicle_items)
-                kit_receipts.save()
-                kit_tool = kit_payload.build_importer(src_root)
-        except (OSError, ValueError, KeyError) as exc:
-            fail(f"RemasteredBuildings requires the pinned kit: {exc}; use --classic-assets for Classic")
     declared_items = intentional_payload(src_root, target, getattr(args, "asset_store", None)
                                          or os.environ.get("MC2_ASSET_STORE", ASSET_STORE_ROOT))
     declared_paths = {rel for _, rel, _ in declared_items}
     items = [item for item in items if item[1] not in declared_paths] + declared_items
-    kit_prepare_seconds = time.perf_counter() - kit_prepare_started
     log(f"payload: {len(items)} files "
         f"({sum(1 for *_x, k in items if k == 'shader')} shaders, "
         f"{sum(1 for *_x, k in items if k == 'defs')} defs)")
@@ -4456,26 +4426,6 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
                         deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game")
     if getattr(args, "skip_kit", False):
         hashes = carry_rows({rel: row for rel, row in previous.items() if rel.startswith("mods/")}, target) | hashes
-    if kit_manifest:
-        try:
-            phase_started = time.perf_counter()
-            with deploy_phase("stock texture receipts", 300):
-                kit_payload.reconcile_stock_textures(target,
-                    jobs=kit_payload.jobs_limit())
-            log(f"phase stock receipts seconds={time.perf_counter() - phase_started:.3f}")
-            phase_started = time.perf_counter()
-            with deploy_phase("kit cook", 900):
-                importer_key = kit_payload.importer_source_key(src_root, Path(kit_tool).parent)
-                kit_payload.finish(target, kit_manifest, kit_tool, importer_key=importer_key)
-                if vehicle_manifest:
-                    kit_payload.finish(target, vehicle_manifest, kit_tool, kit_rel=Path("mods/mc2-vehicle-kit"),
-                                       importer_key=importer_key)
-            log(f"phase kit cook seconds={kit_prepare_seconds + time.perf_counter() - phase_started:.3f}")
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            fail(f"pinned industrial kit deploy failed: {exc}")
-    else:
-        log("phase stock receipts seconds=0.000 (skipped)")
-        log("phase kit cook seconds=0.000 (skipped)")
     # ASSET-PARITY-1 (owner 2026-11-11): a lane install must carry v0.4's data/, assets/ and *.fst. Sync what
     # differs from v0.4 (read only) or, with --no-asset-sync, fail with the counts; the verdict line is
     # [ASSET_PARITY], read by run_smoke and refused by the capture tools.
@@ -4501,7 +4451,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     if not reuse and (Path(target) / "data/model_overrides/models.json").is_file():
         try:
             with deploy_phase("tree cook", 900):
-                kit_tool = kit_tool or kit_payload.build_importer(src_root)
+                kit_tool = kit_payload.build_importer(src_root)
                 kit_payload.finish_trees(target, kit_tool,
                     importer_key=kit_payload.importer_source_key(src_root, Path(kit_tool).parent))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
