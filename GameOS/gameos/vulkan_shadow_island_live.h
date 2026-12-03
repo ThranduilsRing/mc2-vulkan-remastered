@@ -64,11 +64,15 @@ int mc2_shadow_island_get_geometry_feed(Mc2ShadowGeomFeed* out);
 // The instance blob pointer is owned by the batcher (a reused static scratch
 // vector) and is valid until the next call. `instances112` points at count
 // GpuStaticPropInstance records (112B each, same std430 POD).
+struct PropInstanceRun;
 struct Mc2ColorPropFeed {
     const void* instances112;   // count * GpuStaticPropInstance (112B), grouped by typeID
     uint32_t    count;
     float       worldToClipGL[16]; // gos_GetObjectFixBMVPMat4() — GL_FALSE, 16 linear floats
     float       objectDepthBias;   // reverse-Z surface bias (== OBJECT_DEPTH_BIAS)
+    const PropInstanceRun* runs;  // contiguous ranges in draw order, owned by the feed producer
+    uint32_t    runCount;
+    uint64_t    instanceGeneration; // zero if the producer does not track byte changes
 };
 int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out);
 // Batcher's real packed vertex stride (kVertexStride); valid before geometry upload.
