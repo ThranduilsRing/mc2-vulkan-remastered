@@ -167,7 +167,14 @@ bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
 CLIENT_TIE = r'''
 _pp=$(ps -o ppid= -p $PPID 2>/dev/null | tr -d ' ')
 if [ -n "$_pp" ] && [ "$_pp" != 1 ] && ps -o comm= -p "$_pp" 2>/dev/null | grep -q '^sshd'; then
-  ( while kill -0 "$_pp" 2>/dev/null; do sleep 5; done; echo "[box_run] client gone: ending this lane run" >&2; pkill -TERM -g "$(ps -o pgid= -p $$ | tr -d ' ')" ) >/dev/null 2>&1 &
+  ( watchdog=$BASHPID
+    while [ "$(ps -o ppid= -p "$watchdog" | tr -d ' ')" = "$$" ]; do
+      if ! kill -0 "$_pp" 2>/dev/null; then
+        pkill -TERM -g "$(ps -o pgid= -p $$ | tr -d ' ')"
+        break
+      fi
+      sleep 5
+    done ) >/dev/null 2>&1 &
 fi
 '''
 
@@ -315,6 +322,20 @@ if [ ! -d $I ]; then
   cp -a $GOLD/data/missions $I/data/ 2>/dev/null; [ -d $GOLD/data/terrain_layers ] && cp -a $GOLD/data/terrain_layers $I/data/
   for f in $GOLD/*; do b=$(basename $f); [ "$b" = data ] && continue; case $b in *.fst) cp -al $f $I/;; *) cp -a $f $I/;; esac; done
 fi
+(
+  flock -s 7
+  if [ -f "$GOLD/.data-revision" ] && ! cmp -s "$GOLD/.data-revision" "$I/.data-revision"; then
+    # Replace linked files, never write through an existing hardlink.
+    while IFS= read -r rel; do
+      mkdir -p "$I/$(dirname "$rel")" || exit
+      case "$rel" in
+        data/missions/*|data/terrain_layers/*|assets/*) cp --remove-destination "$GOLD/$rel" "$I/$rel" ;;
+        *) ln -f "$GOLD/$rel" "$I/$rel" ;;
+      esac || exit
+    done < "$GOLD/.data-revision"
+    cp "$GOLD/.data-revision" "$I/.data-revision"
+  fi
+) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
 cp -f build64-ninja/mc2 $I/mc2 && chmod +x $I/mc2 || { echo "[box_run] DEPLOY FAILED"; exit 6; }
 # optional payload: only what THIS tree built (a lane without crashpad has no crashpad_handler; deploy must never require it)
@@ -324,6 +345,12 @@ mkdir -p $I/shaders && cp -a $S/shaders/. $I/shaders/ && cp -a build64-ninja/sha
 git -C $S checkout -q -f --detach $SHA || exit 6
 # data overlay: the arm's own tracked data/ changes (lane diff vs the base) go over the golden's data, before the manifest hashes them
 python3 -c 'from tools.box_run import apply_data_overlay; import sys; apply_data_overlay(".", *sys.argv[1:4], sys.argv[4], "/workspace/golden-install")' "$OVL_BASE" "$SHA" "$BUILD_SHA" "$I" || { echo "[box_run] DEPLOY FAILED: data overlay"; exit 6; }
+# The game truncates these caches in place (see GAME_REWRITTEN_DATA in ab.py).
+# Break links after restoring overlays, including in already-warm installs.
+while IFS= read -r -d '' cache; do
+  cp -p "$cache" "$cache.new.$$" && mv -f "$cache.new.$$" "$cache" ||
+    { echo "[box_run] DEPLOY FAILED: cannot isolate $cache"; exit 6; }
+done < <(find "$I/data/textures" "$I/data/tgl" -type f -links +1 \( -iname '*.lst' -o -iname '*.txm' -o -iname '*.agl' \) -print0)
 python3 -c 'from tools.box_run import write_payload_manifest; import sys; write_payload_manifest(sys.argv[1], sys.argv[2])' "$I" "$BUILD_SHA" || { echo "[box_run] DEPLOY FAILED: manifest"; exit 6; }
 mkdir -p "$I/saved_bookmarks"
 for bookmark in mc2_01_saved_205644 mc2_10_saved_204523; do
@@ -627,21 +654,80 @@ def probe():
     return r.returncode
 
 
-def seed(repo):
-    """One-time: /workspace/golden-install (+terrain_layers, textures from the Windows golden) and /workspace/golden-material."""
-    gw = Path(GOLDEN_WIN)
-    tmp = Path(tempfile.mkdtemp(prefix="box_seed_"))
-    tar = tmp / "tl.tar"
-    import tarfile
-    with tarfile.open(tar, "w") as tf:
-        tf.add(gw / "data" / "terrain_layers", arcname="data/terrain_layers")
-    run([*SCP, str(tar), f"{HOST}:/workspace/tl.tar"], check=True)
-    sh = ("set -e; [ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install; "
-          "cd /workspace/golden-install && tar -xf /workspace/tl.tar && rm /workspace/tl.tar; rm -rf cache mods; "
-          "[ -d /workspace/golden-material ] || cp -a /workspace/gamerun/golden /workspace/golden-material; "
-          "du -sh /workspace/golden-install /workspace/golden-material")
-    run([*SSH, sh], check=True)
-    tar.unlink(missing_ok=True); tmp.rmdir()
+def golden_files(root):
+    files = [*root.glob("*.fst"), *(root / "data").rglob("*"), *(root / "assets").rglob("*")]
+    return {path.relative_to(root).as_posix(): path for path in sorted(files) if path.is_file()}
+
+
+def golden_mismatches(files, remote_hashes):
+    for rel, source in files.items():
+        if isinstance(source, bytes):
+            digest = hashlib.sha256(source).hexdigest()
+        else:
+            with source.open("rb") as asset:
+                digest = hashlib.file_digest(asset, "sha256").hexdigest()
+        expected = remote_hashes.get(rel)
+        if digest != expected:
+            yield rel, "hash mismatch" if expected else "missing"
+
+
+def box_golden_hashes():
+    cmd = ("set -euo pipefail; cd /workspace/golden-install; "
+           "exec 7>/workspace/locks/golden-data.lock; flock -s 7; "
+           "{ find data assets -type f -print0; printf '%s\\0' *.fst; } | xargs -0 -r sha256sum -z")
+    raw = run([*SSH, cmd], capture_output=True, check=True).stdout
+    return {entry[66:].decode(): entry[:64].decode() for entry in raw.split(b"\0") if entry}
+
+
+def seed(check_only):
+    """Check or repair PC-owned golden assets, preserving box-specific files."""
+    root = Path(GOLDEN_WIN)
+    if not (root / "data").is_dir() or not (root / "assets").is_dir():
+        sys.exit(f"[box_run] PC golden data missing: {root}")
+    if not check_only:
+        run([*SSH, "set -e; mkdir -p /workspace/locks; "
+             "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install"], check=True)
+    files = golden_files(root)
+    # The loose stock INI requests Jaegermech, while the PC FST stores
+    # the stock binary under Jagermech. Retain the INI and expose the same bytes.
+    alias = "data/tgl/jaegermech.tgl"
+    if alias not in files:
+        from mc2x_import.fst import decompress_entry, fst_entries
+
+        for off, comp, real, name, is_lz, data in fst_entries(root / "tgl.fst"):
+            if name.lower().replace("\\", "/") == "data/tgl/jagermech.tgl":
+                files[alias] = decompress_entry(off, comp, real, is_lz, data)
+                break
+        else:
+            sys.exit(f"[box_run] cannot supply {alias}: PC tgl.fst lacks data/tgl/jagermech.tgl")
+    mismatches = list(golden_mismatches(files, box_golden_hashes()))
+    for rel, why in mismatches:
+        print(f"[box_run] golden {why}: {rel}", flush=True)
+    if mismatches and check_only:
+        return 1
+    if mismatches:
+        with tempfile.TemporaryFile() as archive:
+            with tarfile.open(fileobj=archive, mode="w") as tf:
+                for rel, _ in mismatches:
+                    source = files[rel]
+                    if isinstance(source, bytes):
+                        entry = tarfile.TarInfo(rel)
+                        entry.size = len(source)
+                        tf.addfile(entry, io.BytesIO(source))
+                    else:
+                        tf.add(source, arcname=rel)
+            archive.seek(0)
+            cmd = ("set -e; stage=$(mktemp -d /workspace/golden-stage.XXXXXX); "
+                   "trap 'rm -rf -- \"$stage\"' EXIT; tar -xf - -C \"$stage\"; "
+                   "exec 7>/workspace/locks/golden-data.lock; flock 7; "
+                   "cd /workspace/golden-install; cp -a --remove-destination \"$stage/.\" .; "
+                   "find \"$stage\" -type f -printf '%P\\n' >> .data-revision")
+            run([*SSH_STDIN, cmd], stdin=archive, long_lived=True, check=True)
+        for rel, why in golden_mismatches(files, box_golden_hashes()):
+            print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
+            return 1
+    print(f"[box_run] golden parity PASS ({len(files)} files; {len(mismatches)} synced)")
+    return 0
 
 
 PUEUE = "/workspace/toolchains/pueue/pueue"   # queue: see box-game-runs.md "Queue"
@@ -884,7 +970,7 @@ def main():
     ap.add_argument("--gpu", default="auto", help="existing GPU index, or auto (discover GPUs with nvidia-smi -L; queue when busy)")
     ap.add_argument("--capture-any-gpu", action="store_true", help="allow capture and smoke rows on any discovered GPU (requires headless-present support)")
     ap.add_argument("--gate", action="store_true", help="merge gate rows and queue priority, using available GPUs")
-    ap.add_argument("--seed", action="store_true", help="one-time golden install seeding")
+    ap.add_argument("--seed", action="store_true", help="sync PC golden assets (with --dry-run: check parity only)")
     ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers SSH (merge_gate uses this to choose its host)")
     ap.add_argument("--queue", action="store_true", help="submit to the box's pueue group (gpuN, or gate with --gate) and print the task id at once instead of blocking")
     ap.add_argument("--wait", metavar="ID", help="wait, fetch reports and print row table: 0 PASS, 1 row FAIL, 4 NO_BASELINE, 76 LOCK_TIMEOUT, 77 BOX_INFRA")
@@ -910,7 +996,7 @@ def main():
     if a.wait or a.status:
         return task_verdict(a.wait or a.status, repo, wait=bool(a.wait))
     if a.seed:
-        return seed(repo)
+        return seed(a.dry_run)
     if a.gate and not a.rows:
         a.rows = GATE_ROWS
     if not a.rows:
