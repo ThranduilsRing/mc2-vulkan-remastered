@@ -131,11 +131,11 @@ float Camera::MaxClipDistance	= 50000.0f;
 float Camera::MinHazeDistance	= 50000.0f;
 float Camera::HazeFactor	 	= 0.0f;
 float Camera::DistanceFactor	= mc2FogInvSpan(MinHazeDistance, MaxClipDistance);
-float Camera::NearPlaneDistance = -400.0f;
+float Camera::NearPlaneDistance = -1.0f;
 float Camera::FarPlaneDistance  = 61555.0f;
 
-float Camera::MinNearPlane		= -100.0f;
-float Camera::MaxNearPlane		= -400.0f;
+float Camera::MinNearPlane		= -1.0f;
+float Camera::MaxNearPlane		= -1.0f;
 
 float Camera::MinFarPlane		= 61500.0f;
 float Camera::MaxFarPlane		= 61555.0f;
@@ -752,8 +752,8 @@ void Camera::extractFrustumPlanes (float planes[6][4]) const
 		{0, +1.0f, -1.0f},   // right  :  w - x
 		{1, +1.0f, +1.0f},   // bottom :  y + w
 		{1, +1.0f, -1.0f},   // top    :  w - y
-		{2,  0.0f, +1.0f},   // near   :  z       (ZERO_TO_ONE: z >= 0)
-		{2, +1.0f, -1.0f},   // far    :  w - z
+		{2, +1.0f, -1.0f},   // near   :  w - z (reversed-Z)
+		{2,  0.0f, +1.0f},   // far    :  z
 	};
 
 	for (int p = 0; p < 6; p++)
@@ -783,22 +783,6 @@ bool Camera::quadAabbInFrustum (const float planes[6][4],
 	const float fmn[3] = { mn.x, mn.y, mn.z };
 	const float fmx[3] = { mx.x, mx.y, mx.z };
 	return camera_frustum_math::aabbInFrustum(planes, fmn, fmx);
-}
-
-//---------------------------------------------------------------------------
-// [LOW-CAMERA-TERRAIN-CULL-1 / FIX-2] Near-plane-relaxed variant. Same as
-// quadAabbInFrustum but skips plane index 4 (near). Used by the terrain
-// LOD-chunk cull (gated by MC2_LOWCAM_TERRAIN_NEAR) so terrain within the
-// near-plane distance of a low-pitched eye is not spuriously culled. At a high
-// camera angle near terrain already passes the near plane, so dropping that
-// term is a no-op there.
-bool Camera::quadAabbInFrustumSkipNear (const float planes[6][4],
-                                        const glm::vec3& mn,
-                                        const glm::vec3& mx) const
-{
-	const float fmn[3] = { mn.x, mn.y, mn.z };
-	const float fmx[3] = { mx.x, mx.y, mx.z };
-	return camera_frustum_math::aabbInFrustumSkipPlane(planes, fmn, fmx, 4);
 }
 
 //---------------------------------------------------------------------------
