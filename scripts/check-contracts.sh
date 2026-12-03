@@ -904,7 +904,8 @@ fi
 [ -n "$JOBS" ] || JOBS="$(_default_jobs)"
 if [ "$JOBS" -gt 1 ]; then PARALLEL=1; fi
 # The outer board owns the host budget; each active row gets one worker.
-export MC2_TEST_JOBS="${MC2_TEST_JOBS:-1}"
+export MC2_TEST_JOBS="${MC2_BOX_CONTRACT_TEST_JOBS:-1}"
+unset MC2_BOX_CONTRACT_TEST_JOBS
 if [ "$SELFTEST_RENDER" -eq 1 ]; then
     _selftest_rows
 else
