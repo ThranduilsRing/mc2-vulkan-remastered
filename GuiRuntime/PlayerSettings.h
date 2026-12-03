@@ -288,9 +288,9 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         else if (mod.group.empty() && (id.starts_with("MCO-") || omni)) mod.group = "MechCommander Omnitech";
         if (id == "MechCommanderOmnitech" && !manifestExists) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }   // MCO itself: Magic's
         if (id == "keid-v") {
-            // Legacy Keid V pack predates campaign_group and declares no compatibility dependency.
+            // Keid V is a standalone campaign, not an MC2X pack: it lists at top level beside the stock campaigns (owner 12-03).
             mod.tag = "Keid-V";
-            if (mod.group.empty()) mod.group = "MC2X";
+            mod.group.clear();
         }
         const auto dash = description.find(" - ");
         if (dash != std::string::npos && by != std::string::npos) {
