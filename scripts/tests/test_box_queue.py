@@ -529,7 +529,7 @@ def test_gpu_lock_is_a_counting_semaphore_of_slot_files():
     assert "gpu=$GPU slot=$SLOT locked lock_wait_secs=" in r                    # the old grep key survives
     assert "timeout 1 tail -f /dev/null" in r and "timeout 3 tail" not in r      # 1 s poll
     assert "GATE_GPU" not in r[r.index("try_slot() {"):r.index("release_slots()")]  # the gate GPU takes slots like any GPU (it was one exclusive legacy lock: k=1, rc 76 timeouts)
-    assert "EXCL=${MC2_BOX_GATE:+1}" in r and "ab:*|gpu-passes) EXCL=1" in r        # gate and perf rows are the exclusive ones
+    assert "EXCL=${MC2_BOX_GATE:+1}" in r and "ab:*|gpu-passes|nvprof:*) EXCL=1" in r
     assert "SB=gpu$c; return 0" in r and "SLOT=all" in r                          # exclusive: the legacy gpu<c> file (the supervisor's gate guard) plus every slot
     assert r'printf "gpu-lock\t76\n" >> "$OUT/rows.tsv"; exit 76' in r            # a lock timeout is a rows.tsv row
     ce = (Path(box_run.__file__).parent / "box" / "cores.env").read_text()
