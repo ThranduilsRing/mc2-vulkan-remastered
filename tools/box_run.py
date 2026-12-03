@@ -167,7 +167,7 @@ bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
 CLIENT_TIE = r'''
 _pp=$(ps -o ppid= -p $PPID 2>/dev/null | tr -d ' ')
 if [ -n "$_pp" ] && [ "$_pp" != 1 ] && ps -o comm= -p "$_pp" 2>/dev/null | grep -q '^sshd'; then
-  ( while kill -0 "$$" 2>/dev/null; do
+  ( while [ "$(ps -o ppid= -p "$BASHPID" | tr -d ' ')" = "$$" ]; do
       if ! kill -0 "$_pp" 2>/dev/null; then
         pkill -TERM -g "$(ps -o pgid= -p $$ | tr -d ' ')"
         break
@@ -676,8 +676,7 @@ def seed(check_only):
         sys.exit(f"[box_run] PC golden data missing: {root}")
     if not check_only:
         run([*SSH, "set -e; mkdir -p /workspace/locks; "
-             "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install; "
-             "[ -d /workspace/golden-material ] || cp -a /workspace/gamerun/golden /workspace/golden-material"], check=True)
+             "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install"], check=True)
     paths = golden_files(root)
     mismatches = list(golden_mismatches(root, paths, box_golden_hashes()))
     for rel, why in mismatches:
