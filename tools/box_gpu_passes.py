@@ -20,6 +20,7 @@ import os
 import platform
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -30,6 +31,8 @@ sys.path.append(str(ROOT / "scripts"))
 import console_child  # noqa: E402  (windowless console children without a conhost each)
 
 POSES = (("mc2_01", "day"), ("mc2_10", "night"), ("mc2_24", "battle"))
+NV_BOOKMARKS = {"mc2_01": "mc2_01_saved_074832", "mc2_10": "mc2_10_saved_204523",
+                "mc2_24": "mc2_24_camera"}
 # The owner's parked 4K poses, camera parked at frame 30000 like the perf studies so the scene is dense and settled.
 OWNER_POSES = (("mc2_01", "owner_100933", "3604.4360,648.5728,-174.5,20.375,1729.8385@30000"),
                ("mc2_10", "wolfman", "-2880,2752,0,60,6000@30000"))
@@ -101,21 +104,99 @@ def table(result):
     return "\n".join(lines)
 
 
-def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None):
+def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None, *, pose=None, prefix=()):
     """One game run through run_smoke into a fresh dir under out; returns (rc, scopes values)."""
     d = Path(out) / mission
-    shutil.rmtree(d, ignore_errors=True)   # the run's own log dir: nothing from an earlier run may be counted
+    if not prefix:
+        shutil.rmtree(d, ignore_errors=True)   # the run's own log dir: nothing from an earlier run may be counted
     d.mkdir(parents=True)
     t0 = time.time() - 1
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d))
-    cmd = [sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", mission, "--duration", str(duration),
+    if pose:
+        env.update(MC2_CAMERA_PARK=pose)
+        if os.name == "nt":
+            env["MC2_VK_DEVICE"] = "2070"
+        else:
+            env.setdefault("MC2_VK_DEVICE", "NVIDIA")
+    cmd = [*prefix, sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", mission, "--duration", str(duration),
            "--keep-logs", "--exe", str(Path(install) / ("mc2.exe" if os.name == "nt" else "mc2"))]
+    if pose and os.name == "nt":
+        cmd += ["--gpu", "2070"]
     if ref_commit:   # the exe under test is not worktree HEAD (the before arm of an A/B)
         cmd += ["--ref-commit", ref_commit]
     p = subprocess.run(cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                        **console_child.child_kwargs(redirected=True))
     (d / "run_smoke.out").write_text(p.stdout, encoding="utf-8")
-    return p.returncode, parse_log(collect_logs(d, t0), skip)
+    if prefix and p.returncode:
+        print("\n".join(p.stdout.splitlines()[-25:]), file=sys.stderr)
+    log = collect_logs(d, t0)
+    if pose:
+        _, _, gpu_uuid = env["MC2_VK_DEVICE"].partition("@")
+        if gpu_uuid and not re.search(rf"\[VK_DEVICE\] .*\buuid={re.escape(gpu_uuid)}\s", log, re.IGNORECASE):
+            print(f"[nvprof] Vulkan did not confirm locked GPU {gpu_uuid}", file=sys.stderr)
+            return 1, {}
+        park = re.search(r"\[CAMERA_PARK v1\] frame=(\d+)", log)
+        if not park:
+            return 1, {}
+        return p.returncode, parse_log(log, skip, int(park[1]) + PARK_SETTLE)
+    return p.returncode, parse_log(log, skip)
+
+
+def do_nvprof(a):
+    install = Path(a.install).resolve()
+    bookmark = a.bookmark or NV_BOOKMARKS.get(a.mission, a.mission)
+    paths = (install / "saved_bookmarks", ROOT / "tests" / "visual" / "bookmarks")
+    path = next((d / f"{bookmark}.json" for d in paths if (d / f"{bookmark}.json").is_file()), None)
+    if path is not None:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc["mission"] != a.mission:
+            raise SystemExit(f"[nvprof] {path} belongs to {doc['mission']}, wanted {a.mission}")
+        mark = doc["bookmarks"][0]
+        pose = ",".join(str(v) for v in (*mark["pos"][:2], mark["rot"], mark["proj"], mark["alt"]))
+    elif (a.mission, bookmark) == ("mc2_01", NV_BOOKMARKS["mc2_01"]):
+        # Owner's saved bookmark 074832, used for timing rather than visual coverage.
+        pose = "3670.9221,826.3621,86.5000,23.7500,869.2508"
+    else:
+        raise SystemExit(f"[nvprof] bookmark {bookmark!r} missing from {paths}")
+    pose += "@120"
+    nsys = shutil.which("nsys") or "/workspace/toolchains/nsight-systems/bin/nsys"
+    out = Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=False)
+    trace = out / "vulkan.nsys-rep"
+    db = trace.with_suffix(".sqlite")
+    prefix = [nsys, "profile", "--trace=vulkan,nvtx", "--vulkan-gpu-workload=batch", "--sample=none",
+              "--cpuctxsw=none", "--export=sqlite", "-o", str(trace.with_suffix(""))]
+    if a.gpu_index is not None:
+        probe = subprocess.run([nsys, "profile", "--gpu-metrics-devices=help"], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, **console_child.child_kwargs(redirected=True))
+        if probe.returncode or "None of the installed GPUs are supported" in probe.stdout:
+            print("[nvprof] device counters unavailable:\n" + probe.stdout)
+        else:
+            prefix += [f"--gpu-metrics-devices={a.gpu_index}"]
+    # Nsight instrumentation can slow a scene enough to lose timing windows.
+    rc, samples = run_pose(install, out / "timing", a.mission, a.duration, pose=pose)
+    trace_rc, _ = run_pose(install, out, a.mission, a.duration, pose=pose, prefix=prefix)
+    scopes = {name: stats(values) for name, values in samples.items()}
+    result = {"floor": FLOOR, "duration_s": a.duration, "poses": [{"mission": a.mission, "label": bookmark,
+              "pose": pose, "rc": rc, "scopes": scopes, "samples": samples}]}
+    (out / "gpu_passes.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
+    report = table(result)
+    (out / "gpu_passes.txt").write_text(report + "\n", encoding="utf-8")
+    print(report)
+    metrics = {}
+    workloads = 0
+    if db.is_file():
+        with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as con:
+            tables = {name for name, in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "VULKAN_WORKLOAD" in tables:
+                workloads, = con.execute("SELECT COUNT(*) FROM VULKAN_WORKLOAD").fetchone()
+            if {"GPU_METRICS", "TARGET_INFO_GPU_METRICS"} <= tables:
+                metrics = dict(con.execute("SELECT metricName, avg(value) FROM GPU_METRICS "
+                                           "JOIN TARGET_INFO_GPU_METRICS USING (typeId, metricId) GROUP BY metricName"))
+    (out / "gpu_metrics.json").write_text(json.dumps({"scope": "whole capture, device-wide", "means": metrics}, indent=1),
+                                         encoding="utf-8")
+    print(f"[nvprof] trace={trace} Vulkan workloads={workloads} device metric series={len(metrics)}")
+    return int(rc != 0 or trace_rc != 0 or not trace.is_file() or not workloads or not scopes.get("Frame.span", {}).get("measured"))
 
 
 def run_parked(install, out, mission, label, pose, duration, skip=SKIP_WINDOWS):
@@ -238,6 +319,14 @@ def main(argv=None):
     r.add_argument("--skip-windows", type=int, default=SKIP_WINDOWS)
     r.add_argument("--poses", choices=("box", "owner4k"), default="box", help="owner4k = the owner's parked 4K poses (PC/XTX)")
     r.add_argument("--baseline", help="owner4k: stored baseline json of this machine; WARN above +10%% span, a missing one is stored")
+    n = sub.add_parser("nvprof", help="fixed-pose NVIDIA Vulkan capture with Nsight Systems")
+    n.add_argument("--install", required=True)
+    n.add_argument("--out", required=True)
+    n.add_argument("--mission", required=True)
+    n.add_argument("--bookmark", help="bookmark file stem (first camera in the file)")
+    n.add_argument("--gpu-index", type=int, help="Nsight device index for device-wide counters")
+    n.add_argument("--duration", type=int, default=30)
+    n.set_defaults(fn=do_nvprof)
     r.set_defaults(fn=do_run)
     c = sub.add_parser("compare")
     c.add_argument("base")
