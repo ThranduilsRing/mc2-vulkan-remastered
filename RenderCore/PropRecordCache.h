@@ -70,6 +70,7 @@ template<class Run, class Command, size_t Lists>
 void patchPropRun(Run& run, std::vector<Command> (&commands)[Lists],
                   const uint32_t* listStart, uint32_t first, uint32_t count) {
     auto& [runFirst, runCount, ranges, padding] = run;
+    if (runFirst == first && runCount == count) return;
     runFirst = first;
     runCount = count;
     for (size_t list = 0; list < Lists; ++list) {
