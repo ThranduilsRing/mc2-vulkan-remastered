@@ -55,7 +55,8 @@ def test_unmapped_change_is_reported_and_art_is_local(capsys):
     assert "new_subsystem/input.xyz" in capsys.readouterr().out
     assert rtt.scoped_modules(modules, ["tools/blender_pipeline/cook.py"]) == modules[:1]
     assert rtt.scoped_modules(modules, ["tools/content_pipeline/export.py"]) == modules[1:]
-    assert rtt.scoped_modules(modules, ["data/new.glb"]) == modules
+    art_modules = [modules[0], "tools/blender_pipeline/test_export.py"]
+    assert rtt.scoped_modules(art_modules, ["data/new.glb"]) == art_modules
 
 
 def test_1122m_selection_is_small_and_includes_campaign_marker():
