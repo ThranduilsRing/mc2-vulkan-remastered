@@ -345,6 +345,12 @@ mkdir -p $I/shaders && cp -a $S/shaders/. $I/shaders/ && cp -a build64-ninja/sha
 git -C $S checkout -q -f --detach $SHA || exit 6
 # data overlay: the arm's own tracked data/ changes (lane diff vs the base) go over the golden's data, before the manifest hashes them
 python3 -c 'from tools.box_run import apply_data_overlay; import sys; apply_data_overlay(".", *sys.argv[1:4], sys.argv[4], "/workspace/golden-install")' "$OVL_BASE" "$SHA" "$BUILD_SHA" "$I" || { echo "[box_run] DEPLOY FAILED: data overlay"; exit 6; }
+# The game truncates these caches in place (see GAME_REWRITTEN_DATA in ab.py).
+# Break links after restoring overlays, including in already-warm installs.
+while IFS= read -r -d '' cache; do
+  cp -p "$cache" "$cache.new.$$" && mv -f "$cache.new.$$" "$cache" ||
+    { echo "[box_run] DEPLOY FAILED: cannot isolate $cache"; exit 6; }
+done < <(find "$I/data/textures" "$I/data/tgl" -type f -links +1 \( -iname '*.lst' -o -iname '*.txm' -o -iname '*.agl' \) -print0)
 python3 -c 'from tools.box_run import write_payload_manifest; import sys; write_payload_manifest(sys.argv[1], sys.argv[2])' "$I" "$BUILD_SHA" || { echo "[box_run] DEPLOY FAILED: manifest"; exit 6; }
 mkdir -p "$I/saved_bookmarks"
 for bookmark in mc2_01_saved_205644 mc2_10_saved_204523; do
