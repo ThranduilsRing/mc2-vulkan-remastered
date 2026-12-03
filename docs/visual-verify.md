@@ -25,7 +25,7 @@ fixed-timestep clock, MC2_LOG live stdout).
 ```powershell
 # 1. capture every pose from the build under test
 py -3 tools/visual_verify/capture.py `
-    --install "A:/Games/mc2-opengl/releases/mc2-win64-<VER>" `
+    --install "<install-dir>" `
     --bookmarks all --frame 431 `
     --out <scratch>/vv/run_<VER>
 
@@ -289,7 +289,7 @@ py -3 scripts/check-capture-determinism.py --set-dir <dir>
 
 # perform the captures and grade them
 py -3 scripts/check-capture-determinism.py --run `
-    --exe "A:/Games/mc2-opengl/mc2-win64-v0.4c/mc2.exe" `
+    --exe "<install-dir>/mc2.exe" `
     --mission mc2_10 --bookmarks <bookmarks.json> --runs 3
 ```
 
