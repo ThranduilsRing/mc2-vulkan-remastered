@@ -56,7 +56,7 @@ constexpr uint32_t kNoRow = ~0u;
 constexpr uint32_t kMatWaitCalls = 120;        // updateProps calls a new type waits for the colour-prop material feed before building without materials
 constexpr uint32_t kMatProbeWaitCalls = 600;   // MC2_VK_RT_SELFTEST: calls the material probe waits for the island's albedo arrays before it FAILs
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 257, kSunWarmupFrames = 8, kSunHeaderWords = 6;
+constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunWarmupFrames = 8, kSunHeaderWords = 6;
 
 struct SunChunkPush {
     float sun[4];

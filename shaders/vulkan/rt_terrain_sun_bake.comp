@@ -9,23 +9,28 @@
 
 layout(local_size_x=8, local_size_y=8) in;
 layout(std430, set=0, binding=14) readonly buffer Height { float heights[]; };
-layout(std430, set=0, binding=15) readonly buffer FineHeight { float fineHeights[]; };
+layout(std430, set=0, binding=15) readonly buffer FineHeight { float heightsFine[]; };
 layout(push_constant) uniform BakeChunk {
     vec4 sun;
     float halfMap;
     float visualBlend;
     int mapSide;
-    int fineSide;
+    int visualSide;
     uint side;
     uint chunk;
 } pc;
+
+#define uT pc
+#include "include/terrain_cliff_surface.glsl"
+#undef uT
 
 float heightAt(vec2 grid, int side, bool fine) {
     vec2 p = clamp(grid, vec2(0.0), vec2(side - 1));
     ivec2 a = ivec2(p);
     ivec2 b = min(a + 1, ivec2(side - 1));
     ivec4 ix = ivec4(a.x, b.x, a.x, b.x) + side * ivec4(a.y, a.y, b.y, b.y);
-    vec4 h = fine ? vec4(fineHeights[ix.x], fineHeights[ix.y], fineHeights[ix.z], fineHeights[ix.w])
+    vec4 h = fine ? vec4(cliffVisualHeight(a), cliffVisualHeight(ivec2(b.x, a.y)),
+                         cliffVisualHeight(ivec2(a.x, b.y)), cliffVisualHeight(b))
                   : vec4(heights[ix.x], heights[ix.y], heights[ix.z], heights[ix.w]);
     vec2 f = fract(p);
     // Terrain patch quads are split on the northwest/southeast diagonal.
@@ -35,8 +40,10 @@ float heightAt(vec2 grid, int side, bool fine) {
 
 float receiverHeight(vec2 p) {
     float h = heightAt(p, pc.mapSide, false);
-    if (pc.fineSide <= 1) return h;
-    return mix(h, heightAt(p * 4.0, pc.fineSide, true), pc.visualBlend);
+    if (pc.visualSide <= 1) return h;
+    vec2 edge = min(p, vec2(pc.mapSide - 1) - p);
+    float edgeWeight = clamp(0.5 * min(edge.x, edge.y), 0.0, 1.0);
+    return mix(h, heightAt(p * 4.0, pc.visualSide, true), pc.visualBlend * edgeWeight);
 }
 
 void main() {
