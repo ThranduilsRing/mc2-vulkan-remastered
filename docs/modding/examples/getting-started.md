@@ -2,7 +2,7 @@
 # Chapter 0 — Getting Started With MC2 Data Mods
 
 > **AVAILABILITY**
-> - **Works on:** this checkout (any branch that has `mclib/file.cpp`'s mod-overlay block, `tools/mc2mod/mc2mod.py`, and `tools/mc2_launcher/`). Verified present on the current branch at the time this doc was written.
+> - **Works on:** this checkout (any branch that has `mclib/file.cpp`'s mod-overlay block, `tools/mc2mod/mc2mod.py`, and the in-game mod picker in `GuiRuntime/PlayerFrontEnd.cpp`). The standalone Win32 launcher was retired; its picker now lives in the game's main menu.
 > - **Core env var:** `MC2_ACTIVE_MOD` — unset by default. Unset = base game, `g_modIndex` stays empty, zero overlay overhead.
 > - **Diagnostics env vars:** `MC2_LOG_FILE_RESOLVE` (0/1/2, default 0 = off), `MC2_RESOLVE_TRACE_FILE` (path, only read when `MC2_LOG_FILE_RESOLVE=2`), `MC2_REBUILD_MOD_CACHE` (any value = force rebuild, default off).
 > - **No build required.** Everything in this chapter is data-only and works against a compiled `mc2.exe` you already have — you never touch `shaders/` or C++ source.
@@ -103,11 +103,11 @@ Remove-Item Env:MC2_ACTIVE_MOD
 
 `MC2_ACTIVE_MOD` is read once, at process start (`mclib/file.cpp:668`) — setting or clearing it while `mc2.exe` is already running does nothing; you must restart the process.
 
-### Option B — the launcher picker (recommended for players)
+### Option B — the in-game picker (recommended for players)
 
-`tools/mc2_launcher/` builds a small picker EXE that scans `<its own folder>/mods/*/mod.json`, lists every `type: "campaign"` entry plus a "Base Game" option, and launches `mc2.exe` (expected next to the launcher) with `MC2_ACTIVE_MOD` set (or cleared, for "Base Game") in the child process's environment (`tools/mc2_launcher/mc2_launcher.cpp:117-140`). If the launcher finds zero mods in `mods/`, it skips the picker UI entirely and launches straight into base game mode.
+`mc2.exe` scans `<install>/mods/*/mod.json` (`GuiRuntime/PlayerFrontEnd.cpp`) and lists the campaign mods under **New Campaign** next to the stock campaign. Picking one mounts the mod and its dependencies and sets `MC2_ACTIVE_MOD` for the session; `type: "dependency"` mods are mounted as the base a campaign asks for and are not listed.
 
-Drop your mod folder into `<game-folder>/mods/`, run the launcher, and pick it from the list.
+Drop your mod folder into `<game-folder>/mods/`, run `mc2.exe`, and pick it from **New Campaign**.
 
 ## 5. Packaging and installing with `mc2mod.py`
 

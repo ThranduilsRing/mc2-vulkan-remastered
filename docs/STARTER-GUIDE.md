@@ -1,7 +1,7 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# MechCommander 2 (OpenGL remaster) — Starter Guide
+<!-- doc-status: current | reviewed:2026-12-03 -->
+# MechCommander 2 (Vulkan remaster) — Starter Guide
 
-A modernized, OpenGL build of MechCommander 2 that plays the original campaign plus a
+A modernized, Vulkan build of MechCommander 2 that plays the original campaign plus a
 large library of community campaigns (MC2X / MCO). This guide takes you from download to
 playing, and is honest about what works and what isn't fully verified yet.
 
@@ -9,9 +9,12 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 ## 1. Get the build
 
-- Obtain the release build folder (e.g. `mc2-win64-v0.4d-rc1/`) from the project's release
-  location. It contains `mc2.exe`, `data/`, `mods/`, and `shaders/`.
-- Windows 64-bit. A GPU supporting **OpenGL 4.3+** is required (most cards since ~2013).
+- Download the release zips and extract them into one empty folder, as described in
+  [RELEASE_README.md](../RELEASE_README.md). The result contains `mc2.exe`, `data/`,
+  `mods/`, and `shaders/`.
+- Windows 64-bit. A GPU and current driver supporting **Vulkan 1.2** with the required
+  features (see the Requirements section of RELEASE_README.md) are needed; there is no
+  OpenGL fallback.
 - Unzip somewhere with a real path (avoid OneDrive/temp). The folder is self-contained.
 
 > You only need the base build to play **stock** MC2. Community campaigns are added with the

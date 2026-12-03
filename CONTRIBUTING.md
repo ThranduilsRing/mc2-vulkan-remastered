@@ -1,5 +1,5 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# Contributing to MC2 OpenGL Remastered
+<!-- doc-status: current | reviewed:2026-12-03 -->
+# Contributing to MC2 Vulkan Remastered
 
 Thanks for helping modernize MechCommander 2. This page covers the mechanics of
 getting a change accepted: branch flow, the mandatory build configuration, the
@@ -21,35 +21,39 @@ smoke gate every change must pass, the coding-rule documents, and licensing.
 
 ## Build (mandatory configuration)
 
-Requires Visual Studio 2022 Build Tools (MSVC v143). Extract the vendored
-`3rdparty.zip` at the repo root first, then:
+Requires Visual Studio 2022 Build Tools (MSVC v143), the Vulkan SDK, Python 3.10+
+and CMake 3.25+. Third-party sources are in the tree; the first configure
+provisions SDL3 through vcpkg. Dependency versions are in the table in
+[README.md](README.md).
 
-```bash
-cmake -G "Visual Studio 17 2022" -DCMAKE_PREFIX_PATH=C:/absolute/path/to/repo/3rdparty -DCMAKE_LIBRARY_ARCHITECTURE=x64 -DMC2_IMGUI=ON -B build64
-cmake --build build64 --config RelWithDebInfo --target mc2
+```bat
+py -3 scripts/configure_ninja.py --no-compile-cache --build
+py -3 scripts/ninja_build.py
 ```
 
-**Always build `RelWithDebInfo`.** Release builds crash due to GL debug
-callback registration; Debug is too slow to smoke. Output lands at
-`build64/RelWithDebInfo/mc2.exe`. Full details: [BUILD-WIN.md](BUILD-WIN.md).
+**Always build `RelWithDebInfo`** (the scripts select it); Debug is too slow to
+smoke. Output lands at `build64-ninja/mc2.exe`. Full details, including the
+Visual Studio generator: [BUILD-WIN.md](BUILD-WIN.md). Native Linux:
+[docs/linux-build.md](docs/linux-build.md).
 
 ## Smoke gate (must pass before a PR)
 
 Every change must pass the tier-1 smoke:
 
 ```bash
-py -3 scripts/run_smoke.py --tier tier1 --duration 30 --keep-logs
+py -3 scripts/run_smoke.py --tier tier1 --exe <install-dir>/mc2.exe --duration 30 --keep-logs
 ```
 
-This boots a mission headlessly, watches for crashes / GL errors / shader
-failures, and keeps logs for triage. If your change adds an env gate, prove
+This boots a mission in the background, watches for crashes, Vulkan validation
+or device errors and shader failures, and keeps logs for triage. `<install-dir>`
+is a deployed install (see [BUILD-WIN.md](BUILD-WIN.md)). If your change adds an env gate, prove
 both gate-ON and gate-OFF runs (see the gate checklist in
 [docs/tier1_env_vars.md](docs/tier1_env_vars.md)).
 
 ## Coding rules (read before touching engine code)
 
-- [docs/cxx17-coding-rules.md](docs/cxx17-coding-rules.md) — the C++17 subset
-  and style rules this codebase holds to.
+- [docs/cxx17-coding-rules.md](docs/cxx17-coding-rules.md) — the C++23 feature
+  and style rules this codebase holds to (the file name predates the C++23 default).
 - [docs/critical_inline_rules.md](docs/critical_inline_rules.md) — hard rules
   whose violation causes real, known crashes/corruption (read this one first).
 - [docs/disciplines.md](docs/disciplines.md) — process disciplines (evidence
@@ -57,10 +61,12 @@ both gate-ON and gate-OFF runs (see the gate checklist in
 
 ## Env-gate checklist
 
-Any new `MC2_*` environment variable must be registered, allowlisted for the
-smoke harness, and documented — the full checklist lives at the top of
-[docs/tier1_env_vars.md](docs/tier1_env_vars.md). Unregistered gate reads are
-CI-blocking (check-env-registry.sh (retired in G8; the gate table is the registry)).
+Any new `MC2_*` environment variable is a row in the typed gate table
+(`Gates/gate_table.cpp`) and is read through `gate::get<"MC2_X">()`; a name that
+is not in the table does not compile. After adding a row run
+`py -3 tools/gate_gen.py --write` and `py -3 tools/gate_gen.py --check`. See
+[Gates/README.md](Gates/README.md) and the checklist at the top of
+[docs/tier1_env_vars.md](docs/tier1_env_vars.md).
 
 ## Licensing
 

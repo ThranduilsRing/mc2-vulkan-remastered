@@ -1,5 +1,7 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# MC2 OpenGL — Rendering Overview
+<!-- doc-status: stale | reviewed:2026-12-03 -->
+# MC2 — Rendering Overview
+
+> **Partly stale.** The OpenGL backend was removed and the renderer is Vulkan only. The pass order below is still a useful outline, but the GL entry points and state names are from the former backend; see [../render-pipeline-map.md](../render-pipeline-map.md) and [../render-contract.md](../render-contract.md) for the current structure.
 
 Target audience: contributors adding new render features or understanding how a frame is produced.
 
