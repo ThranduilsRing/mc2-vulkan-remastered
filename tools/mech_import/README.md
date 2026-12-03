@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # mech_import — BattleTech-2018 mech → MC2 importer pipeline
 
 Converts ripped BattleTech 2018 (HBS) mech assets into MC2-ready GLB + textures.
@@ -48,7 +48,7 @@ after the source albedo** so MC2's importer derives the matching on-disk `.tga`.
 - **Do NOT V-flip UVs** in the GLB writer — source glTF and output glTF share the
   same convention; an added `v = 1 - v` scrambles the texture.
 - glTF **JSON chunk pads with spaces** (0x20), BIN chunk with nulls.
-- 2048² TGAs need the bumped `MAX_LZ_BUFFER_SIZE` in `mclib/txmmgr.h` (engine).
+- 2048² TGAs load fine: the texture loader in `mclib/texture_assets.cpp` sizes its buffers dynamically (the old fixed `MAX_LZ_BUFFER_SIZE` is retired).
 - Base chassis uses only the Base atlas (no Weapons atlas); the dump's separate
   weapon-mount meshes are a later concern.
 
@@ -58,9 +58,10 @@ after the source albedo** so MC2's importer derives the matching on-disk `.tga`.
 2. albedo `.tga` (name = importer-derived) → `<game>/data/tgl/` + `data/tgl/<ObjectTextureSize>/`
 3. add `[Import]` `st Source = "Madcat"` to `data/tgl/madcat.ini` — this block **is**
    the opt-in (`[Import] Source=` read in `mclib/mech3d_type.cpp`); only LOD0 of a mech with it uses the importer.
-   There is no runtime env-var gate — the build just needs `ENABLE_ASSIMP_IMPORTER`
-   (CMake option, default ON). Any extension in `Source` is stripped; the engine
+   The build needs `ENABLE_ASSIMP_IMPORTER` (CMake option, default ON). At runtime the
+   `MC2_ASSIMP_MECH_IMPORT` gate (see `Gates/gate_table.json`) defaults on; a loose
+   override in base data additionally needs the gate set explicitly, or a mod that
+   declares the `imported_mechs` capability. Any extension in `Source` is stripped; the engine
    probes `.glb` then `.fbx`, falling back to `.ase` (`TG_TypeMultiShape::LoadFromFile` in `mclib/msl_load.cpp`).
 4. run the game; verify in `mc2_24` (no intro cinematic). Debug/tuning env vars:
-   `MC2_GLTF_AXIS` / `MC2_GLTF_YOFF` /
-   `MC2_GLTF_GROUND` (orientation / lift / grounding).
+   `MC2_GLTF_AXIS` (axis mapping, read in `mclib/assimp_importer.cpp`) and `MC2_GLTF_YAW_DEG` (yaw).

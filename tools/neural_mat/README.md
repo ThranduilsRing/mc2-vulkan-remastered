@@ -1,7 +1,7 @@
 # tools/neural_mat -- offline neural-material workbench (N2)
 
 Python only. No engine, shader or CMake change; nothing here is player-visible. Datasets, checkpoints and run
-outputs live outside the tree (`G:/mc2-tmp/neural-n2/`).
+outputs live outside the tree (pass a scratch directory as `--out` / `--work`).
 
 ## Pipeline
 
@@ -36,7 +36,7 @@ reference outputs).
 
 ## Full-scale training (box)
 
-    py -3 -m tools.neural_mat.train --out G:/mc2-tmp/neural-n2/full --name high --materials 20000 --dirs 64 --nq 96 --steps 60000 --batch-mat 64 --workers 8 --seed 0
+    py -3 -m tools.neural_mat.train --out <scratch-dir>/full --name high --materials 20000 --dirs 64 --nq 96 --steps 60000 --batch-mat 64 --workers 8 --seed 0
 
 `pip install -r tools/neural_mat/requirements.txt` first. Then quantise (`quantize.quantize`) and export
 (`export_nmat.write_nmat`) from the checkpoint; the de-risk driver shows the sequence.
