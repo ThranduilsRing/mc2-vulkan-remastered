@@ -138,7 +138,7 @@ namespace Stuff {
 			: public Stuff::Signature
 		#endif
 	{
-	friend class MString;
+		friend class MString;
 
 		friend MString
 			operator + (
