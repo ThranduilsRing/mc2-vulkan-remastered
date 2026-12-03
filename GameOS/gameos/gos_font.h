@@ -1,50 +1,36 @@
-#ifndef GOS_FONT_H
-#define GOS_FONT_H
-#include "mc2_czstring.h"
-
+#pragma once
 #include <cstdint>
 #include <memory>
+#include "mc2_czstring.h"
 
-struct gosGlyphMetrics {
-    int32_t minx;
-    int32_t maxx;
-    int32_t miny;
-    int32_t maxy;
-    int32_t advance;
-    uint32_t valid;
-    uint32_t u;
-    uint32_t v;
+// Binary record used by the legacy .glyph loader.
+struct gosGlyphMetrics
+{
+    std::int32_t minx, maxx;
+    std::int32_t miny, maxy;
+    std::int32_t advance;
+    std::uint32_t valid;
+    std::uint32_t u, v;
 };
-
-struct gosGlyphInfo {
-    gosGlyphInfo()
-        : num_glyphs_(0), start_glyph_(0), glyphs_(nullptr),
-          max_advance_(0), font_ascent_(0), font_line_skip_(0),
-          ink_top_(nullptr), ink_bot_(nullptr), ink_valid_(nullptr) {}
-    uint32_t num_glyphs_;
-    uint32_t start_glyph_;
+static_assert(sizeof(gosGlyphMetrics) == 8 * sizeof(std::uint32_t));
+// Glyph metrics plus loader-owned buffers. Only gosGlyphMetrics is read from disk.
+struct gosGlyphInfo
+{
+    std::uint32_t num_glyphs_ = 0;
+    std::uint32_t start_glyph_ = 0;
     std::unique_ptr<gosGlyphMetrics[]> glyphs_;
-    uint32_t max_advance_;
-    uint32_t font_ascent_;
-    uint32_t font_line_skip_;
+    std::uint32_t max_advance_ = 0;
+    std::uint32_t font_ascent_ = 0;
+    std::uint32_t font_line_skip_ = 0;
 
-    // Per-glyph ink bounds, runtime-only (NOT serialized — extending
-    // gosGlyphMetrics would break gos_load_glyphs's blob-read of legacy
-    // .glyph files). Allocated only by the D3F load path; NULL for
-    // legacy .bmp+.glyph fonts. Values are int8 offsets relative to
-    // the rendered quad top (i.e. relative to atlas row top_trim, not
-    // raw atlas row 0). Negative ink_top is legitimate for extended
-    // glyphs that sit above the ASCII-trimmed band. ink_valid_[c] is
-    // 1 if the glyph has any opaque pixels, 0 otherwise (sentinel —
-    // can't use ink_top==ink_bot==0 since a real glyph may legitimately
-    // span a single row at offset 0).
-    std::unique_ptr<int8_t[]>  ink_top_;
-    std::unique_ptr<int8_t[]>  ink_bot_;
-    std::unique_ptr<uint8_t[]> ink_valid_;
-};
+    // D3F glyphs also carry signed ink offsets relative to the draw quad.
+    // The validity array distinguishes a one-row glyph from an empty glyph.
+    std::unique_ptr<std::int8_t[]> ink_top_;
+    std::unique_ptr<std::int8_t[]> ink_bot_;
+    std::unique_ptr<std::uint8_t[]> ink_valid_;
+}; // gosGlyphInfo
 
-// Atlas extracted from a .d3f file. Pixels are 8-bit alpha, square or
-// rectangular per format version. Caller takes ownership of pixels.
+// The D3F loader returns an 8-bit alpha image alongside the glyph metrics.
 struct gosD3FAtlas {
     std::unique_ptr<uint8_t[]> pixels;
     int      width;
@@ -52,12 +38,4 @@ struct gosD3FAtlas {
 };
 
 bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi);
-
-// Loads a retail .d3f font (v1 or v4). On success, fills `gi` with
-// per-glyph metrics + global ascent/line_skip derived via alpha-scan,
-// and hands the embedded 8-bit alpha atlas back through `atlas`.
-// Returns false (without allocating) if the file is missing or has an
-// unrecognized signature.
 bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas);
-
-#endif // GOS_FONT_H
