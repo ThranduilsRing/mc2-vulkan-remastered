@@ -120,7 +120,7 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
             env.setdefault("MC2_VK_DEVICE", "NVIDIA")
     cmd = [*prefix, sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", mission, "--duration", str(duration),
            "--keep-logs", "--exe", str(Path(install) / ("mc2.exe" if os.name == "nt" else "mc2"))]
-    if prefix and os.name == "nt":
+    if pose and os.name == "nt":
         cmd += ["--gpu", "2070"]
     if ref_commit:   # the exe under test is not worktree HEAD (the before arm of an A/B)
         cmd += ["--ref-commit", ref_commit]
@@ -173,7 +173,9 @@ def do_nvprof(a):
             print("[nvprof] device counters unavailable:\n" + probe.stdout)
         else:
             prefix += [f"--gpu-metrics-devices={a.gpu_index}"]
-    rc, samples = run_pose(install, out, a.mission, a.duration, pose=pose, prefix=prefix)
+    # Nsight instrumentation can slow a scene enough to lose timing windows.
+    rc, samples = run_pose(install, out / "timing", a.mission, a.duration, pose=pose)
+    trace_rc, _ = run_pose(install, out, a.mission, a.duration, pose=pose, prefix=prefix)
     scopes = {name: stats(values) for name, values in samples.items()}
     result = {"floor": FLOOR, "duration_s": a.duration, "poses": [{"mission": a.mission, "label": bookmark,
               "pose": pose, "rc": rc, "scopes": scopes, "samples": samples}]}
@@ -194,7 +196,7 @@ def do_nvprof(a):
     (out / "gpu_metrics.json").write_text(json.dumps({"scope": "whole capture, device-wide", "means": metrics}, indent=1),
                                          encoding="utf-8")
     print(f"[nvprof] trace={trace} Vulkan workloads={workloads} device metric series={len(metrics)}")
-    return int(rc != 0 or not trace.is_file() or not workloads or not scopes.get("Frame.span", {}).get("measured"))
+    return int(rc != 0 or trace_rc != 0 or not trace.is_file() or not workloads or not scopes.get("Frame.span", {}).get("measured"))
 
 
 def run_parked(install, out, mission, label, pose, duration, skip=SKIP_WINDOWS):
