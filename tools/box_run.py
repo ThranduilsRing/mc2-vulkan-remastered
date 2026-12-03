@@ -656,13 +656,16 @@ def probe():
 
 def golden_files(root):
     files = [*root.glob("*.fst"), *(root / "data").rglob("*"), *(root / "assets").rglob("*")]
-    return sorted(path.relative_to(root).as_posix() for path in files if path.is_file())
+    return {path.relative_to(root).as_posix(): path for path in sorted(files) if path.is_file()}
 
 
-def golden_mismatches(root, paths, remote_hashes):
-    for rel in paths:
-        with (root / rel).open("rb") as asset:
-            digest = hashlib.file_digest(asset, "sha256").hexdigest()
+def golden_mismatches(files, remote_hashes):
+    for rel, source in files.items():
+        if isinstance(source, bytes):
+            digest = hashlib.sha256(source).hexdigest()
+        else:
+            with source.open("rb") as asset:
+                digest = hashlib.file_digest(asset, "sha256").hexdigest()
         expected = remote_hashes.get(rel)
         if digest != expected:
             yield rel, "hash mismatch" if expected else "missing"
@@ -684,8 +687,20 @@ def seed(check_only):
     if not check_only:
         run([*SSH, "set -e; mkdir -p /workspace/locks; "
              "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install"], check=True)
-    paths = golden_files(root)
-    mismatches = list(golden_mismatches(root, paths, box_golden_hashes()))
+    files = golden_files(root)
+    # The loose stock INI requests Jaegermech, while the PC FST stores
+    # the stock binary under Jagermech. Retain the INI and expose the same bytes.
+    alias = "data/tgl/jaegermech.tgl"
+    if alias not in files:
+        from mc2x_import.fst import decompress_entry, fst_entries
+
+        for off, comp, real, name, is_lz, data in fst_entries(root / "tgl.fst"):
+            if name.lower().replace("\\", "/") == "data/tgl/jagermech.tgl":
+                files[alias] = decompress_entry(off, comp, real, is_lz, data)
+                break
+        else:
+            sys.exit(f"[box_run] cannot supply {alias}: PC tgl.fst lacks data/tgl/jagermech.tgl")
+    mismatches = list(golden_mismatches(files, box_golden_hashes()))
     for rel, why in mismatches:
         print(f"[box_run] golden {why}: {rel}", flush=True)
     if mismatches and check_only:
@@ -694,7 +709,13 @@ def seed(check_only):
         with tempfile.TemporaryFile() as archive:
             with tarfile.open(fileobj=archive, mode="w") as tf:
                 for rel, _ in mismatches:
-                    tf.add(root / rel, arcname=rel)
+                    source = files[rel]
+                    if isinstance(source, bytes):
+                        entry = tarfile.TarInfo(rel)
+                        entry.size = len(source)
+                        tf.addfile(entry, io.BytesIO(source))
+                    else:
+                        tf.add(source, arcname=rel)
             archive.seek(0)
             cmd = ("set -e; stage=$(mktemp -d /workspace/golden-stage.XXXXXX); "
                    "trap 'rm -rf -- \"$stage\"' EXIT; tar -xf - -C \"$stage\"; "
@@ -702,10 +723,10 @@ def seed(check_only):
                    "cd /workspace/golden-install; cp -a --remove-destination \"$stage/.\" .; "
                    "find \"$stage\" -type f -printf '%P\\n' >> .data-revision")
             run([*SSH_STDIN, cmd], stdin=archive, long_lived=True, check=True)
-        for rel, why in golden_mismatches(root, paths, box_golden_hashes()):
+        for rel, why in golden_mismatches(files, box_golden_hashes()):
             print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
             return 1
-    print(f"[box_run] golden parity PASS ({len(paths)} files; {len(mismatches)} synced)")
+    print(f"[box_run] golden parity PASS ({len(files)} files; {len(mismatches)} synced)")
     return 0
 
 
