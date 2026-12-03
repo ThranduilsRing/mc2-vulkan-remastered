@@ -47,9 +47,7 @@ def test_caller_value_wins(popen, tmp_path):
     assert popen.call_args.kwargs["env"]["MC2_SAVE_DIR"] == str(tmp_path / "mine")
 
 
-@pytest.mark.parametrize("bad", ["", str(REAL), str(REAL) + "/", pytest.param(str(REAL).upper(),
-    marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows save paths are case-insensitive")),
-    str(REAL / "sub"), str(REAL.parent), str(REAL.parent.parent)])
+@pytest.mark.parametrize("bad", ["", str(REAL), str(REAL) + "/", pytest.param(str(REAL).upper(), marks=pytest.mark.skipif(sys.platform != "win32", reason="Windows save paths are case-insensitive")), str(REAL / "sub"), str(REAL.parent), str(REAL.parent.parent)])
 def test_empty_or_real_value_is_replaced(popen, bad):
     nofocus.spawn(["mc2.exe"], env={"MC2_SAVE_DIR": bad})
     d = popen.call_args.kwargs["env"]["MC2_SAVE_DIR"]

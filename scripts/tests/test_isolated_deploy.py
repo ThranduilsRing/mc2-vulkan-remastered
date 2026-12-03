@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -715,6 +716,8 @@ def test_seed_receipt_does_not_excuse_a_same_size_write_with_restored_mtime(tmp_
     iso.restamp_seed(seed)
     victim = lane / 'bin' / 'runtime.dll'
     old = victim.stat()
+    if sys.platform == 'linux':
+        time.sleep(0.02)  # POSIX ctime can share a filesystem clock tick across consecutive writes.
     victim.write_bytes(b'FIXTURE')  # same size, through the shared inode
     os.utime(victim, ns=(old.st_atime_ns, old.st_mtime_ns))
     verified = dp.prepare_seed_delta(items, str(lane), allow_legacy=True)
