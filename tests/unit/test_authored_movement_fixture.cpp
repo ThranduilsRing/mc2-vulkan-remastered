@@ -7,6 +7,7 @@
 #include "heap.h"
 #include "mapdata.h"
 #include "team.h"
+#include "gvehicl.h"
 #include "quad.h"
 #include "move_internal.h"
 #include "mover_internal.h"
@@ -908,6 +909,33 @@ TEST_CASE("ObjectiveProtection/friendly target only fails after incapacitation")
     CHECK(objective.Status() == OS_UNDETERMINED);
     world.pilot->setStatus(WARRIOR_STATUS_EJECTED);
     CHECK(objective.Status() == OS_FAILED);
+}
+
+TEST_CASE("VehicleCapture/approaching capturer does not crush its target") {
+    struct CommandVehicle : GroundVehicle {
+        void attach(MechWarrior& warrior) {
+            pilot = &warrior;
+            watchID = 2;
+            teamId = 1;
+            pathLocks = false;
+            setFlag(OBJECT_FLAG_CAPTURABLE, true);
+        }
+        void setCollisionFreeFromWID(GameObjectWatchID) override {
+            FAIL("Capture approach entered the collision damage path");
+        }
+    };
+    MovementWorld world;
+    MovingPilot vehiclePilot;
+    CommandVehicle vehicle;
+    vehicle.attach(vehiclePilot);
+    REQUIRE(vehicle.isCaptureable(world.mech->getTeamId()));
+    auto order = *world.pilot->getCurTacOrder();
+    order.code = TACTICAL_ORDER_CAPTURE;
+    order.targetWID = vehicle.getWatchID(false);
+    world.pilot->setCurTacOrder(order);
+
+    GroundVehicleType type;
+    type.handleCollision(&vehicle, world.mech.get());
 }
 
 TEST_CASE("AuthoredOrderProduction/unready maps recover without rejected signals or duplicate start") {
