@@ -277,7 +277,6 @@ void InitializeGameEngine()
 		MidLevelRenderer::InitializeClasses(1024);
 		gosFX::InitializeClasses();
 	
-	gos_PushCurrentHeap(MidLevelRenderer::Heap);
 
 	MidLevelRenderer::TGAFilePool *pool = new MidLevelRenderer::TGAFilePool("data\\Effects\\");
 		MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(pool);
@@ -285,9 +284,7 @@ void InitializeGameEngine()
 	MidLevelRenderer::MLRSortByOrder *cameraSorter = new MidLevelRenderer::MLRSortByOrder(MidLevelRenderer::MLRTexturePool::Instance);
 		theClipper = new MidLevelRenderer::MLRClipper(nullptr, cameraSorter);
 	
-	gos_PopCurrentHeap();
 	
-	gos_PushCurrentHeap(gosFX::Heap);
 	
 	gosFX::EffectLibrary::Instance = new gosFX::EffectLibrary();
 	Check_Object(gosFX::EffectLibrary::Instance);
@@ -323,7 +320,6 @@ void InitializeGameEngine()
 
 	gosFX::LightManager::Instance = new gosFX::LightManager();
 
-	gos_PopCurrentHeap();
 
 	// effectsData is intentionally NOT freed here -- effectStream holds a raw pointer
 	// into it and lives until TerminateGameEngine. Freed there after effectStream is deleted.
@@ -770,7 +766,6 @@ void TerminateGameEngine()
 	delete globalFloatHelp;
 	globalFloatHelp = nullptr;
 
-	gos_PushCurrentHeap(gosFX::Heap);
 
 	delete effectStream;
 	effectStream = nullptr;
@@ -783,7 +778,6 @@ void TerminateGameEngine()
 	delete gosFX::LightManager::Instance;
 	gosFX::LightManager::Instance = nullptr;
 
-	gos_PopCurrentHeap();
 
 	delete theClipper;
 	theClipper = nullptr;

@@ -271,10 +271,8 @@ struct LoadedLibrary {
         cloud.m_particleEffectID = 0;
         cloud.Save(&stream);
         stream.Rewind();
-        gos_PushCurrentHeap(gosFX::Heap);
         library = std::make_unique<gosFX::EffectLibrary>();
         library->Load(&stream);
-        gos_PopCurrentHeap();
         gosFX::EffectLibrary::Instance = library.get();
     }
     ~LoadedLibrary()
@@ -438,14 +436,12 @@ std::vector<unsigned char> parentBytesWithEvents(const std::vector<EventRow>& ro
 
 void adopt(gosFX::Effect::Specification& spec, const EventRow& row)
 {
-    gos_PushCurrentHeap(gosFX::Heap);
     auto* event = new gosFX::Event;
     event->m_time = row.time;
     event->m_flags = 0;
     event->m_effectID = 0;
     event->m_localToParent = eventTransform(row.tag);
     spec.AdoptEvent(event);
-    gos_PopCurrentHeap();
 }
 
 // A library loaded from a stream: 0 = the long-lived child every event spawns, 1 = a parent whose events are `rows` in file order.
@@ -465,10 +461,8 @@ struct EventLibrary {
         child.Save(&stream);
         stream.WriteBytes(parentBytes.data(), parentBytes.size());
         stream.Rewind();
-        gos_PushCurrentHeap(gosFX::Heap);
         library = std::make_unique<gosFX::EffectLibrary>();
         library->Load(&stream);
-        gos_PopCurrentHeap();
         gosFX::EffectLibrary::Instance = library.get();
     }
     ~EventLibrary()
@@ -607,12 +601,9 @@ TEST_CASE_FIXTURE(Platform, "Stock mc2.fx: load then save is byte-identical")
     std::vector<unsigned char> bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
     REQUIRE(!bytes.empty());
     // MLRState::Load resolves texture names through the pool (as tools/mc2fx does); MLR TerminateClasses deletes it.
-    gos_PushCurrentHeap(MidLevelRenderer::Heap);
     MidLevelRenderer::MLRTexturePool::Instance =
         new MidLevelRenderer::MLRTexturePool(new MidLevelRenderer::TGAFilePool("data\\tgl\\128\\"));
-    gos_PopCurrentHeap();
     const auto roundTrip = [](std::vector<unsigned char>& input) {
-        gos_PushCurrentHeap(gosFX::Heap);
         auto library = std::make_unique<gosFX::EffectLibrary>();
         Stuff::MemoryStream in(input.data(), static_cast<DWORD>(input.size()));
         library->Load(&in);
@@ -621,7 +612,6 @@ TEST_CASE_FIXTURE(Platform, "Stock mc2.fx: load then save is byte-identical")
         out.Rewind();
         library->Save(&out);
         library.reset();
-        gos_PopCurrentHeap();
         return streamBytes(out);
     };
     std::vector<unsigned char> saved = roundTrip(bytes);

@@ -1,6 +1,7 @@
 """check_install_complete: missing runtime DLLs are copied from the build dir, missing assets/data/shaders are reported."""
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -10,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from scripts import deploy_payload as dp  # noqa: E402
+
+
+def test_windows_game_target_uses_gui_subsystem():
+    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    assert re.search(r"(?m)^add_executable\(mc2\s+WIN32\s", cmake)
 
 EXE = "mc2.exe"
 

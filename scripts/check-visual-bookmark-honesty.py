@@ -82,9 +82,9 @@ def golden_sets() -> list[Path]:
 def tracked_golden_pose_files() -> list[Path]:
     """Vendored golden poses, tracked-only (same rule as bookmarks)."""
     try:
-        out = subprocess.run(
+        out = console_child.run_console(subprocess.run,
             ["git", "ls-files", "--", f"tests/visual/goldens/{GOLDEN_POSE_GLOB}"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=30, **console_child.child_kwargs(redirected=True))
+            cwd=str(ROOT), capture_output=True, text=True, timeout=30)
         if out.returncode == 0 and out.stdout.strip():
             return sorted(ROOT / line for line in out.stdout.split() if line)
     except Exception:
@@ -101,9 +101,9 @@ def tracked_bookmark_files() -> list[Path]:
     to have a working file on disk. Falls back to a plain glob outside a repo.
     """
     try:
-        out = subprocess.run(
+        out = console_child.run_console(subprocess.run,
             ["git", "ls-files", "--", "tests/visual/bookmarks/*.json"],
-            cwd=str(ROOT), capture_output=True, text=True, timeout=30, **console_child.child_kwargs(redirected=True))
+            cwd=str(ROOT), capture_output=True, text=True, timeout=30)
         if out.returncode == 0 and out.stdout.strip():
             return sorted(ROOT / line for line in out.stdout.split() if line)
     except Exception:

@@ -38,9 +38,8 @@ DELIVERY_INPUTS = {"tools/callers.py", "tools/verified.py", "tools/host_inventor
 
 
 def tracked_files(root: Path) -> list[str]:
-    result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], check=True,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            **console_child.child_kwargs(redirected=True))
+    result = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-files", "-z"], check=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     paths = {p.replace("\\", "/") for p in result.stdout.decode("utf-8").split("\0") if p}
     paths.update(p for p in DELIVERY_INPUTS if (root / p).is_file())
     return sorted(p for p in paths if (root / p).is_file())

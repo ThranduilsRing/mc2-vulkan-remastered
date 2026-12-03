@@ -21,7 +21,6 @@ int clipTrick[6][2] =
 
 void ClipPolygon2::Init(int passes)
 {
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	coords.resize(Limits::Max_Number_Vertices_Per_Polygon);
 	colors.resize(Limits::Max_Number_Vertices_Per_Polygon);
 	texCoords.resize(passes*Limits::Max_Number_Vertices_Per_Polygon);
@@ -69,7 +68,6 @@ void
 	MLRPrimitiveBase::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRPrimitiveBaseClassID,
@@ -132,7 +130,6 @@ MLRPrimitiveBase::MLRPrimitiveBase(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	switch(version)
 	{
@@ -188,7 +185,6 @@ MLRPrimitiveBase::MLRPrimitiveBase(ClassData *class_data):
 	RegisteredClass(class_data),
 	lengths(0),	texCoords(0), coords(0)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	referenceState = 0;
 	
 	state = 0;

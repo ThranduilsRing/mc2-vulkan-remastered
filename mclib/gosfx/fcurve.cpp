@@ -1719,7 +1719,6 @@ int
 gosFX::ComplexCurve::InsertKey(Stuff::Scalar m_time)
 {
 	Check_Object(this);
-	gos_PushCurrentHeap(Heap);
 	
 	//
 	//-----------------------------------------------------------------------
@@ -1784,7 +1783,6 @@ gosFX::ComplexCurve::InsertKey(Stuff::Scalar m_time)
 	// Return the new key index
 	//-------------------------
 	//
-	gos_PopCurrentHeap();
 	return before;
 }
 
@@ -1795,7 +1793,6 @@ gosFX::ComplexCurve::DeleteKey(int index)
 {
 	Check_Object(this);
 	Verify(index>0 && index<m_keys.size());
-	gos_PushCurrentHeap(Heap);
 	
 	//
 	//---------------------------------------------------
@@ -1806,7 +1803,6 @@ gosFX::ComplexCurve::DeleteKey(int index)
 	if (index == key_count-1)
 	{
 		m_keys.resize(index);
-		gos_PopCurrentHeap();
 		return;
 	}
 	
@@ -1836,7 +1832,6 @@ gosFX::ComplexCurve::DeleteKey(int index)
 		);
 	
 	m_keys.resize(key_count-1);
-	gos_PopCurrentHeap();
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1845,10 +1840,8 @@ void
 gosFX::ComplexCurve::SetCurve(Stuff::Scalar m_value)
 {
 	Check_Object(this);
-	gos_PushCurrentHeap(Heap);
 	m_keys.resize(1);
 	m_keys[0].SetConstantKey(0.0f, m_value);
-	gos_PopCurrentHeap();
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1866,10 +1859,8 @@ gosFX::ComplexCurve::SetCurve(
 	// Build the linear step, then the constant m_value at the end of the curve
 	//-----------------------------------------------------------------------
 	//
-	gos_PushCurrentHeap(Heap);
 	m_keys.resize(1);
 	m_keys[0].SetLinearKey(0.0f, starting_value, ending_value, 1.0f);
-	gos_PopCurrentHeap();
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
