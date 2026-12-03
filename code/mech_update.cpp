@@ -4,6 +4,7 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "math/sim_math.h"
 #include "mech_internal.h"
+#include "radar_filter.h"
 #include "water_wake.h"
 #include "hover_name.h"
 #include "tacticaloverview.h"
@@ -790,7 +791,7 @@ void BattleMech::extractRenderView (mc2::render_view::RenderView& view)
 
 void BattleMech::renderView (const mc2::render_view::RenderView& view)
 {
-	appearance->contactView = view.contact;
+	appearance->contactView = mc2::radar::worldContact(view.contact, getObjectClass(), hasNullSignature());
 	appearance->setSensorLevel(view.contact.sensorLevel());
 	appearance->publishBodyHidden(!view.contact.model);
 	// Native opaque bodies cannot implement the old alpha fade. Admit model

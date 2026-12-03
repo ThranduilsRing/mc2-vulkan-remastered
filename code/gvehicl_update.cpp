@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "gvehicl_internal.h"
+#include "radar_filter.h"
 #include "hover_name.h"
 #include "tacticaloverview.h"
 #include "Gates/gate.h"
@@ -795,7 +796,7 @@ void GroundVehicle::extractRenderView (mc2::render_view::RenderView& view)
 void GroundVehicle::renderView (const mc2::render_view::RenderView& view)
 {
 	if (visualSinkDepth >= std::max(32.0f, getExtentRadius() * 2.0f)) return;
-	appearance->contactView = view.contact;
+	appearance->contactView = mc2::radar::worldContact(view.contact, getObjectClass(), hasNullSignature());
 	appearance->setSensorLevel(view.contact.sensorLevel());
 	appearance->publishBodyHidden(!view.contact.model);
 	appearance->setAlphaValue(view.contact.model ? 0xff : 0);
