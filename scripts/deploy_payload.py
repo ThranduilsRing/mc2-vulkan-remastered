@@ -3944,10 +3944,11 @@ def _mc2pak_python():
     """The interpreter that can run tools/mc2pak.py (ZIP Zstandard needs Python 3.14), or None."""
     if sys.version_info >= (3, 14):
         return [sys.executable]
+    command = ["py", "-3.14"] if os.name == "nt" else ["python3.14"]
     try:
-        r = subprocess.run(["py", "-3.14", "-c", "import sys"], capture_output=True, timeout=30,
+        r = subprocess.run([*command, "-c", "from zipfile import ZIP_ZSTANDARD"], capture_output=True, timeout=30,
                            **console_child.child_kwargs(redirected=True))
-        return ["py", "-3.14"] if r.returncode == 0 else None
+        return command if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -3963,7 +3964,8 @@ def registered_fsts(target):
         return None
     found = []
     for _, name in sorted(names, key=lambda item: int(item[0])):
-        path = next((p for p in (Path(target) / name, Path(target) / "data/assets" / name) if p.is_file()), None)
+        relative = name.replace("\\", "/")
+        path = next((p for p in (Path(target) / relative, Path(target) / "data/assets" / relative) if p.is_file()), None)
         if path is None:
             return None
         found.append((name, path))

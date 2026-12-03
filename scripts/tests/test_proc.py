@@ -93,7 +93,7 @@ def test_find_by_name_pid_and_cmdline():
         assert proc.find(name="no-such-image-" + token) == [] and proc.find(cmdline=token + "-absent") == []
         assert proc.pid_alive(p.pid) and not proc.pid_alive(-1)
         assert proc.pid_name(p.pid) == image
-        assert os.path.basename(proc.exe_path(hit[0])).casefold() == image.casefold()
+        assert os.path.samefile(proc.exe_path(hit[0]), sys.executable)
         assert token in proc.command_line(hit[0])
         assert image.casefold() in proc.names()
     finally:
@@ -102,11 +102,8 @@ def test_find_by_name_pid_and_cmdline():
 
 
 def test_command_line_quotes_an_argument_with_a_space():
-    p = _sleeper("a b")
-    try:
-        assert '"a b"' in proc.command_line(psutil.Process(p.pid))
-    finally:
-        proc.kill(p.pid)
+    process = SimpleNamespace(cmdline=lambda: [sys.executable, "a b"])
+    assert '"a b"' in proc.command_line(process)
 
 
 def test_kill_refuses_an_image_name():

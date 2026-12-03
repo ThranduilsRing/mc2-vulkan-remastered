@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -22,6 +23,15 @@ def _no_v04_reference(monkeypatch, tmp_path):
     monkeypatch.setenv("MC2_SEED_PARITY_REF", str(tmp_path / "no-v04"))
     # pytest --basetemp / %TEMP% may sit on C:; the system-drive refusal is for real installs
     monkeypatch.setenv("MC2_ISO_ALLOW_SYSTEM_DRIVE", "1")
+
+
+def _rewrite_preserving_mtime(path, data):
+    stamp = path.stat()
+    if sys.platform == 'linux':
+        # Separate the corrupting write from the cached ctime's filesystem clock tick.
+        time.sleep(0.02)
+    path.write_bytes(data)
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 
 
 def test_fresh_install_covers_deploy_payload(tmp_path, monkeypatch):
@@ -247,9 +257,7 @@ def test_verified_cache_rehashes_only_changed_members_and_rejects_corruption(tmp
     iso.verified_seed(tmp_path, use_cache=True)
     assert calls == []
     victim = tmp_path / 'bin' / 'runtime.dll'
-    stat = victim.stat()
-    victim.write_bytes(b'corrupt')  # same length; preserve mtime as well
-    os.utime(victim, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    _rewrite_preserving_mtime(victim, b'corrupt')
     with pytest.raises(SystemExit):
         iso.verified_seed(tmp_path, use_cache=True)
     assert victim in calls
@@ -366,10 +374,7 @@ def test_fast_install_delta_keeps_unchanged_bytes_and_detaches_changes(tmp_path,
     if change == 'source':
         (repo / 'bin/runtime.dll').write_bytes(b'updated')
     if change == 'corrupt':
-        victim = lane / 'bin' / 'runtime.dll'
-        old = victim.stat()
-        victim.write_bytes(b'corrupt')
-        os.utime(victim, ns=(old.st_atime_ns, old.st_mtime_ns))
+        _rewrite_preserving_mtime(lane / 'bin' / 'runtime.dll', b'corrupt')
     if change == 'relink':
         # Another install linking/unlinking the shared inode bumps its ChangeTime; bytes are unchanged, so no file may be copied.
         for rel in rels:
@@ -514,9 +519,7 @@ def test_link_creation_does_not_invalidate_seed_receipts(tmp_path, monkeypatch):
     iso.verified_seed(tmp_path, use_cache=True)
     assert victim not in calls
     # Same-size corruption with restored mtime is still caught after a refresh.
-    stat = victim.stat()
-    victim.write_bytes(b'corrupt')
-    os.utime(victim, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    _rewrite_preserving_mtime(victim, b'corrupt')
     with pytest.raises(SystemExit):
         iso.verified_seed(tmp_path, use_cache=True)
 
@@ -535,9 +538,7 @@ def test_delete_of_linked_install_then_restamp_avoids_rehash(tmp_path, monkeypat
     assert iso.restamp_seed(tmp_path) > 0
     iso.verified_seed(tmp_path, use_cache=True)
     assert victim not in calls
-    stat = victim.stat()
-    victim.write_bytes(b'corrupt')
-    os.utime(victim, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    _rewrite_preserving_mtime(victim, b'corrupt')
     with pytest.raises(SystemExit):
         iso.verified_seed(tmp_path, use_cache=True)
 
@@ -662,10 +663,7 @@ def _hardlinks_share_inode():
 def test_seed_receipt_does_not_excuse_a_same_size_write_with_restored_mtime(tmp_path, monkeypatch):
     iso, seed, lane, _repo, rels, items = _churned_lane(tmp_path, monkeypatch)
     iso.restamp_seed(seed)
-    victim = lane / 'bin' / 'runtime.dll'
-    old = victim.stat()
-    victim.write_bytes(b'FIXTURE')  # same size, through the shared inode
-    os.utime(victim, ns=(old.st_atime_ns, old.st_mtime_ns))
+    _rewrite_preserving_mtime(lane / 'bin' / 'runtime.dll', b'FIXTURE')
     verified = dp.prepare_seed_delta(items, str(lane), allow_legacy=True)
     assert set(verified) == {'shaders_vk/a.spv'}
     assert not (lane / 'bin' / 'runtime.dll').samefile(seed / 'bin/runtime.dll')
