@@ -37,7 +37,11 @@ def test_hzb_waits_for_its_own_slot():
     color = read(G / "vulkan_color_prop_island.cpp")
     assert "mc2vk::OwnedBuffer instances;" in color
     assert "PropGpu gpu[mc2vk::kMaxFramesInFlight]" in color
-    assert color.index("const uint32_t par = rctx.frameContext().slot;") < color.index("g.instances.upload(feed.instances112, instBytes, 0)") < color.index("pp->runVkPostHzbNative(feed,")
+    slot = color.index("const uint32_t par = rctx.frameContext().slot;")
+    upload = color.index("auto& g = s->gpu[par];", color.index('ZoneScopedN("VK-props-instance-upload")'))
+    mapped = color.index("g.instances.map()", upload)
+    flushed = color.index("g.instances.unmap()", mapped)
+    assert slot < upload < mapped < flushed < color.index("pp->runVkPostHzbNative(feed,")
     assert "reinterpret_cast<void*>(s->gpu[par].instances.get())" in color
     assert "const uint32_t slot = ctx.frameContext().slot;" in src
     assert "VkDescriptorBufferInfo instances{reinterpret_cast<VkBuffer>(instancesBuffer), 0," in src
