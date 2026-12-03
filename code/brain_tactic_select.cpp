@@ -1,5 +1,4 @@
 // brain_tactic_select.cpp — TACTIC-WEIGHTS-A deterministic weighted tactic selection.
-// Gate: MC2_TACTIC_WEIGHTS (default OFF).
 // Pure functions — no global state, no warrior mutation.
 
 #include <algorithm>
@@ -7,6 +6,13 @@
 #include "tacordr.h"
 #include <cstring>
 #include <cmath>
+
+static_assert(sizeof(kDefaultCombatTacticWeights) / sizeof(float) == NUM_TACTICS);
+
+bool hasTacticWeights(const float* weights)
+{
+    return std::any_of(weights, weights + NUM_TACTICS, [](float weight) { return weight > 0.0f; });
+}
 
 // ---------------------------------------------------------------------------
 // Wang hash (32-bit finaliser)

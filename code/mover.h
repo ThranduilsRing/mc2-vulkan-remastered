@@ -1565,6 +1565,7 @@ public:
 		virtual long calcFireRanges (void);
 
 		virtual float getOrderedFireRange (long* attackRange = nullptr);
+		bool isCombatHeatHigh();
 
 		virtual float getMinFireRange (void);
 
