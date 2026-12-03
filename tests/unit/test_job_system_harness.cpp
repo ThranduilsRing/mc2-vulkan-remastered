@@ -610,6 +610,7 @@ TEST_CASE_FIXTURE(JobsFixture, "job_system_harness/fatal_if_aborts_and_traces") 
 #ifdef _WIN32
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
 #endif
+        std::fputs("EXPECTED-ABORT job_system_harness/fatal_if_aborts_and_traces\n", stderr);
         JOBS_FATAL_IF(true);
     }
     namespace fs = std::filesystem;
