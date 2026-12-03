@@ -38,43 +38,45 @@ bool UiDefs::gameOsUiDefsEnabled()
 
 bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
 {
-    GameOSPage picker;
-    if (!picker.load(replacementPathForLegacyFit("mcl_sm.fit").c_str()))
+    // Owner 12-03: the Game Rules screen wears the Solo Missions (Load Map) dialog: its riveted frame, header
+    // band, CANCEL socket bottom-left and ACCEPT socket bottom-right, stretched over the rules and mods columns.
+    GameOSPage solo;
+    if (!solo.load(replacementPathForLegacyFit("mcl_mp_loadmap.fit").c_str()))
         return false;
 
-    // Span both columns with the picker frame while keeping the Load button
-    // socket at the right edge of the footer.
+    // Nine-slice the 800x600 dialog onto the two-column page: corners and bands keep their size, the middle stretches.
+    constexpr int L = -81, R = 1397, T = -26, B = 736;
     auto x = [](int v) {
-        if (v < 181) return 100 + (v - 181);
-        if (v < 491) return 100 + (v - 181) * 1040 / 310;
-        if (v < 619) return 1140 + (v - 491) * 200 / 128;
-        return 1340 + (v - 619) * 57 / 181;
+        if (v < 115) return L + v;
+        if (v < 684) return L + 115 + (v - 115) * (R - L - 231) / 569;
+        return R - 116 + (v - 684);
     };
     auto y = [](int v) {
-        if (v < 173) return 104 + (v - 173) * 3 / 4;
-        if (v < 387) return 104 + (v - 173) * 480 / 214;
-        if (v < 407) return 584 + (v - 387) * 18 / 20;
-        if (v < 466) return 602 + (v - 407) * 90 / 59;
-        return 692 + (v - 466) / 3;
+        if (v < 101) return T + v;
+        if (v < 472) return T + 101 + (v - 101) * (B - T - 229) / 371;
+        return B - 128 + (v - 472);
     };
     auto fit = [&](Rect r) {
         return Rect{x(r.x), y(r.y), x(r.x + r.w) - x(r.x), y(r.y + r.h) - y(r.y)};
     };
-    const auto& source = picker.impl->elements;
+    const auto& source = solo.impl->elements;
     auto find = [&](const char* suffix) -> const UiElement* {
-        const std::string key = std::string("game.mcl_sm.") + suffix;
+        const std::string key = std::string("game.mcl_mp_loadmap.") + suffix;
         const auto item = std::find_if(source.begin(), source.end(), [&](const UiElement& e) { return e.key == key; });
         return item == source.end() ? nullptr : &*item;
     };
+    const int socketY = y(536), socketH = 59;
     for (auto& e : impl->elements) {
         const auto suffix = e.key.substr(impl->key.size() + 1);
         const UiElement* stock = nullptr;
         if (suffix == "text.title")
-            stock = find("text.main_header_text_save_game_should_say_load_game_for_load_game_dialog");
+            stock = find("text.main_header");
         else if (suffix == "button.accept")
-            stock = find("button.save_button_this_should_say_load_for_load_mission_dialog");
+            stock = find("button.accept_button");
+        else if (suffix == "button.back")
+            stock = find("button.cancel_button");
         else if (suffix == "button.defaults" || suffix == "button.preset")
-            stock = find("button.delete_button");
+            stock = find("button.rules");
         if (!stock) continue;
         UiElement styled = *stock;
         styled.key = e.key;
@@ -86,27 +88,38 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
         styled.rect = fit(stock->rect);
         styled.textRect = fit(stock->textRect);
         if (suffix == "text.title") {
-            styled.rect.w = styled.textRect.w = 440;
-        } else if (suffix == "button.defaults" || suffix == "button.preset") {
-            styled.rect = suffix == "button.preset" ? Rect{268, 623, 180, 48} : Rect{130, 623, 125, 48};
-            styled.textRect = styled.rect;
+            styled.rect = styled.textRect = Rect{L + 122, y(63), 520, 26};
+        } else if (suffix == "button.back" || suffix == "button.accept") {
+            // The sockets sit in the bottom corners of the frame at their stock size.
+            const int sx = suffix == "button.back" ? L + 5 : R - 134;
+            styled.rect = Rect{sx, socketY, 128, socketH};
+            styled.textRect = Rect{sx + 14, socketY + 14, 100, 30};
+        } else {
+            // DEFAULTS and BATTLETECH PRESET take the RULES button's look in the footer, left of centre in their column.
+            const int bx = suffix == "button.preset" ? 300 : 140, bw = suffix == "button.preset" ? 200 : 140;
+            styled.rect = Rect{bx, socketY, bw, socketH};
+            styled.textRect = Rect{bx + 10, socketY + 14, bw - 20, 30};
         }
         e = std::move(styled);
     }
     if (modsPanel) return true;
     for (auto e : source) {
-        if (e.key != "game.mcl_sm.rect.header_background_transparent" &&
-            e.key != "game.mcl_sm.rect.main_back_1" &&
-            e.key.compare(0, 25, "game.mcl_sm.image.mcl_sm_") != 0)
+        if (e.key.compare(0, 35, "game.mcl_mp_loadmap.image.mcl_mp_ad") != 0)
             continue;
-        if (e.key == "game.mcl_sm.rect.main_back_1")
-            e.rect = Rect{181, 173, 438, 214};
-        else if (e.key == "game.mcl_sm.image.mcl_sm_4") {
-            e.rect.x = 181;
-            e.rect.w = 310;
-        }
         e.rect = fit(e.rect);
         impl->elements.push_back(std::move(e));
+    }
+    // Black header band and body behind the two columns, as the dialog's own black panels fill it.
+    for (const Rect r : {Rect{115, 59, 569, 32}, Rect{115, 101, 569, 371}}) {
+        if (const UiElement* panel = find("rect.main_header_background_black")) {
+            UiElement black = *panel;
+            black.key += r.y == 59 ? "_rules_header" : "_rules_body";
+            black.rect = fit(r);
+            black.outline = false;
+            black.fillColor = 0xff000000;
+            black.borderColor = 0;
+            impl->elements.insert(impl->elements.begin(), std::move(black));
+        }
     }
     return true;
 }
