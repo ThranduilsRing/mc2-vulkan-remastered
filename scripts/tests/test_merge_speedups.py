@@ -224,6 +224,7 @@ def test_build_compacts_new_growth_without_compiling_twice(monkeypatch, tmp_path
     monkeypatch.setattr(ninja_build, "tree_uses_cache", lambda *a: False)
     commands = []
     monkeypatch.setattr(ninja_build, "under_vcvars", lambda command, env: commands.append(command) or returncode)
+    monkeypatch.setattr(ninja_build, "ninja_outputs", lambda *_: set())
     with pytest.raises(SystemExit) as stopped:
         ninja_build.main()
     assert stopped.value.code == returncode
