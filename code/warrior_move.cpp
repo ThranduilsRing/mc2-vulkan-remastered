@@ -4,11 +4,15 @@
 #include "mc2fmt.h"
 #include "mission.h"
 #include "attack_goal_rules.h"
+#include "brain_tactic_select.h"
 #include "game_rules.h"
+#include "Gates/gate_cold.h"
 #include "../mclib/path_work.h"
 
 namespace {
-bool maneuverInCombat(Mover& mover, TacticalOrder& order, GameObject& threat, glm::vec3& goal) {
+bool maneuverInCombat(Mover& mover, TacticalOrder& order, TacticType tactic, GameObject& threat, glm::vec3& goal) {
+	if (tactic == TACTIC_NONE || tactic == TACTIC_STOP_AND_FIRE || tactic == TACTIC_TURRET || tactic == TACTIC_INDIRECT_FIRE)
+		return false;
 	ZoneScopedN("Warrior.CombatManeuver");
 	const glm::vec3 here = mover.getPosition();
 	const glm::vec3 threatPos = threat.getPosition();
@@ -24,14 +28,43 @@ bool maneuverInCombat(Mover& mover, TacticalOrder& order, GameObject& threat, gl
 
 	const bool hot = mc2::rules::current().heat != mc2::rules::kHeatOff && mover.isCombatHeatHigh();
 	const float enemyRange = threat.isMover() ? static_cast<Mover&>(threat).getMaxFireRange() : maximum;
-	const float desired = mc2::attack_goal::maneuverRange(distance, mover.getOrderedFireRange(), minimum, maximum, enemyRange, step, hot);
+	float desired = mc2::attack_goal::maneuverRange(distance, mover.getOrderedFireRange(), minimum, maximum, enemyRange, step, hot);
 	const glm::vec2 radial = glm::normalize(away);
-	const glm::vec2 tangent = glm::vec2(-radial.y, radial.x) * (mover.getWatchID() % 2 ? 1.0f : -1.0f);
+	glm::vec2 tangent(-radial.y, radial.x);
+	const glm::vec2 behind = -glm::vec2(threat.getRotationVector());
+	const bool cover = tactic == TACTIC_HULL_DOWN;
+	float lateral = 1.0f;
+	switch (tactic) {
+		case TACTIC_FLANK_LEFT: break;
+		case TACTIC_FLANK_RIGHT: tangent = -tangent; break;
+		case TACTIC_FLANK_REAR:
+			if (glm::dot(tangent, behind) < 0.0f) tangent = -tangent;
+			break;
+		case TACTIC_PURSUE:
+			desired = std::clamp(mover.getOrderedFireRange(), minimum, maximum);
+			lateral = 0.0f;
+			break;
+		case TACTIC_JOUST:
+			desired = std::clamp(distance + (hot ? step : -step), minimum, maximum);
+			lateral = 0.25f;
+			break;
+		case TACTIC_FIGHTING_WITHDRAW:
+			desired = std::clamp(distance + step, minimum, maximum);
+			lateral = 0.0f;
+			break;
+		case TACTIC_HIT_AND_RUN:
+			desired = std::clamp(mc2::attack_goal::hitAndRunRange(distance, mover.getOrderedFireRange(), step, hot), minimum, maximum);
+			[[fallthrough]];
+		case TACTIC_HULL_DOWN:
+			if (mover.getWatchID() % 2 == 0) tangent = -tangent;
+			break;
+		default: return false;
+	}
 	const glm::vec3 threatEye = threat.getLOSPosition();
 	const glm::vec3 ourEye = mover.getLOSPosition();
 	const float eyeHeight = ourEye.z - here.z;
-	const bool exposed = Team::lineOfSight(threatEye, ourEye, threat.getTeamId(), mover.getAppearRadius());
-	if (hot && !exposed) {
+	const bool exposed = cover && Team::lineOfSight(threatEye, ourEye, threat.getTeamId(), mover.getAppearRadius());
+	if (cover && hot && !exposed) {
 		goal = here;
 		return true;
 	}
@@ -75,19 +108,23 @@ bool maneuverInCombat(Mover& mover, TacticalOrder& order, GameObject& threat, gl
 				(mover.moveRadius > 0.0f && glm::length(glm::vec2(point - mover.moveCenter)) * metersPerWorldUnit > mover.moveRadius))
 				continue;
 			const float range = glm::length(glm::vec2(point - threatPos)) * metersPerWorldUnit;
-			if (range < minimum || range > maximum)
+			if (range <= 0.0f || range < minimum || range > maximum)
 				continue;
 			point.z = land->getTerrainElevation(point);
 			glm::vec3 eye = point;
 			eye.z += eyeHeight;
 			const bool canFire = Team::lineOfSight(eye, threatEye, mover.getTeamId(), threat.getAppearRadius());
-			const bool canBeHit = Team::lineOfSight(threatEye, eye, threat.getTeamId(), mover.getAppearRadius());
+			const bool canBeHit = !cover || Team::lineOfSight(threatEye, eye, threat.getTeamId(), mover.getAppearRadius());
 			candidates[count++] = {point, std::abs(range - desired), glm::dot(glm::vec2(point - here), tangent) * metersPerWorldUnit, canFire, canBeHit};
 		}
 	}
 
 	int best = -1;
-	float bestScore = -10000.0f;
+	const bool canHold = (lateral == 0.0f || (tactic == TACTIC_FLANK_REAR && glm::dot(radial, behind) > 0.85f)) &&
+		Team::lineOfSight(ourEye, threatEye, mover.getTeamId(), threat.getAppearRadius());
+	float bestScore = canHold
+		? mc2::attack_goal::maneuverScore(std::abs(distance - desired), 0.0f, step, true, true, false, hot, exposed)
+		: -10000.0f;
 	for (int i = 0; i < count; ++i) {
 		const auto& candidate = candidates[i];
 		bool peek = false;
@@ -102,8 +139,10 @@ bool maneuverInCombat(Mover& mover, TacticalOrder& order, GameObject& threat, gl
 		}
 		if (!candidate.firingLine && !((exposed || hot) && !candidate.exposed && peek))
 			continue;
-		float score = mc2::attack_goal::maneuverScore(candidate.rangeError, candidate.progress, step,
+		float score = mc2::attack_goal::maneuverScore(candidate.rangeError, lateral * candidate.progress, step,
 			candidate.firingLine, candidate.exposed, peek, hot, exposed);
+		if (tactic == TACTIC_FLANK_REAR)
+			score += step * (glm::dot(glm::normalize(glm::vec2(candidate.point - threatPos)), behind) - glm::dot(radial, behind));
 		for (int j = 0; j < groupGoalCount; ++j) {
 			if (glm::length(glm::vec2(candidate.point - groupGoals[j])) < 2.0f * cell)
 				score -= 4.0f * step;
@@ -113,10 +152,8 @@ bool maneuverInCombat(Mover& mover, TacticalOrder& order, GameObject& threat, gl
 		best = i;
 		bestScore = score;
 	}
-	if (best < 0)
-		return false;
-	goal = candidates[best].point;
-	return true;
+	goal = best < 0 ? here : candidates[best].point;
+	return best >= 0 || canHold;
 }
 }
 
@@ -1090,21 +1127,41 @@ bool MechWarrior::movementDecisionTree (void) {
 		curTacOrder.attackParams.method == ATTACKMETHOD_RANGED;
 	if (mc2::rules::current().combatMovement && myVehicle->isMech() && myVehicle->canMove() &&
 		(rangedPursuit || curTacOrder.code == TACTICAL_ORDER_GUARD) &&
-		curTacOrder.attackParams.tactic == TACTIC_NONE && !curTacOrder.moveParams.jump &&
+		mc2::gate::get<"MC2_TACTIC_WEIGHTS">() && !curTacOrder.moveParams.jump &&
 		!isYielding() && !isJumping() && !getMoveTwisting() && !getMovePathRequest() &&
 		getMovePath()->numStepsWhenNotPaused == 0 && goalType != MOVEGOAL_LOCATION) {
 		GameObjectPtr threat = getCurrentTarget();
 		glm::vec3 goal;
-		if (threat && threat->getExists() && !threat->isDisabled() && !threat->isDestroyed() && myVehicle->isEnemy(threat->getTeam()) &&
-			maneuverInCombat(*myVehicle, curTacOrder, *threat, goal)) {
-			movementUpdate = scenarioTime + (myVehicle->getTonnage() >= 75.0f ? 4.0f : 2.0f);
-			if (goal == myVehicle->getPosition()) {
-				setMoveStateGoal(MOVESTATE_PIVOT_TARGET);
+		if (threat && threat->getExists() && !threat->isDisabled() && !threat->isDestroyed() && myVehicle->isEnemy(threat->getTeam())) {
+			TacticType tactic = curTacOrder.attackParams.tactic;
+			if (tactic == TACTIC_NONE) {
+				static const uint32_t missionSeed = [] {
+					const std::string seed = mc2::gate::str<"MC2_BRAIN_MISSION_SEED">();
+					return seed.empty() ? 0xDEADBEEFu : static_cast<uint32_t>(std::strtoul(seed.c_str(), nullptr, 0));
+				}();
+				const float* weights = brainRuntime && (brainRuntime->weightsNormalized || hasTacticWeights(brainRuntime->tacticWeights))
+					? brainRuntime->tacticWeights : kDefaultCombatTacticWeights;
+				float effective[NUM_TACTICS] = {};
+				applyPilotModulation(weights, effective, NUM_TACTICS, static_cast<unsigned char>(skills[MWS_GUNNERY]),
+					static_cast<unsigned char>(aggressiveness), static_cast<unsigned char>(courage));
+				tactic = static_cast<TacticType>(selectTactic(effective, NUM_TACTICS,
+					tacticWang(static_cast<int>(vehicleWID), static_cast<uint32_t>(threat->getWatchID()), missionSeed)));
+				if (brainRuntime) brainRuntime->selectedTactic = tactic;
+				if (mc2_diag::tagRequested("BRAIN_TACTIC_SELECT"))
+					mc2::fmt::print_err("[BRAIN_TACTIC_SELECT] wid={} tactic={}\n", vehicleWID, tacticName(tactic));
+				if (tactic == TACTIC_STOP_AND_FIRE || tactic == TACTIC_TURRET)
+					curTacOrder.attackParams.tactic = tactic;
+			}
+			if (maneuverInCombat(*myVehicle, curTacOrder, tactic, *threat, goal)) {
+				movementUpdate = scenarioTime + (myVehicle->getTonnage() >= 75.0f ? 4.0f : 2.0f);
+				if (goal == myVehicle->getPosition()) {
+					setMoveStateGoal(MOVESTATE_PIVOT_TARGET);
+					return true;
+				}
+				setMoveGoal(MOVEGOAL_LOCATION, &goal);
+				requestMovePath(curTacOrder.selectionIndex, MOVEPARAM_INIT | MOVEPARAM_FACE_TARGET | MOVEPARAM_EXACT_GOAL, 10);
 				return true;
 			}
-			setMoveGoal(MOVEGOAL_LOCATION, &goal);
-			requestMovePath(curTacOrder.selectionIndex, MOVEPARAM_INIT | MOVEPARAM_FACE_TARGET | MOVEPARAM_EXACT_GOAL, 10);
-			return true;
 		}
 	}
 

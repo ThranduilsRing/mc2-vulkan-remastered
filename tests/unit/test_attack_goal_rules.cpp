@@ -62,3 +62,9 @@ TEST_CASE("combat maneuver prefers usable cover and opens a firing line after sh
           maneuverScore(0, 0, 10, false, false, true, false, false));
     CHECK(maneuverScore(0, 10, 10, true, true, false, false, true) > exposed);
 }
+
+TEST_CASE("combat maneuver hit and run breaks away within preferred range or under heat") {
+    CHECK(hitAndRunRange(120, 100, 10, false) == 110);
+    CHECK(hitAndRunRange(100, 100, 10, false) == 110);
+    CHECK(hitAndRunRange(120, 100, 10, true) == 130);
+}

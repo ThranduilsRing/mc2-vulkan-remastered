@@ -43,4 +43,8 @@ inline float maneuverScore(float rangeError, float orbitProgress, float step,
     return score;
 }
 
+inline float hitAndRunRange(float distance, float preferred, float step, bool hot) {
+    return distance + (hot || distance <= preferred ? step : -step);
+}
+
 } // namespace mc2::attack_goal
