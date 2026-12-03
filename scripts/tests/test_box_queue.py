@@ -10,9 +10,57 @@ import tarfile
 from types import SimpleNamespace
 
 import pytest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Semaphore
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import box_run
+
+
+@pytest.fixture(autouse=True)
+def box_transport(monkeypatch, tmp_path):
+    monkeypatch.setattr(box_run, "SSH_POOL", tmp_path / "ssh")
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+
+
+def test_ssh_and_scp_share_four_session_slots(monkeypatch):
+    entered, release = Semaphore(0), Event()
+
+    def child(cmd, **kwargs):
+        entered.release()
+        assert release.wait(10)
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(box_run.subprocess, "run", child)
+    with ThreadPoolExecutor(max_workers=5) as workers:
+        results = [workers.submit(box_run.run, [kind]) for kind in ("ssh", "scp", "ssh", "scp", "ssh")]
+        try:
+            assert all(entered.acquire(timeout=5) for _ in range(4))
+            assert not entered.acquire(timeout=0.3)
+        finally:
+            release.set()
+        assert all(result.result(timeout=5).returncode == 0 for result in results)
+
+
+@pytest.mark.parametrize("last_error", [b"", b"Connection timed out during banner exchange"])
+def test_banner_timeouts_retry_three_times_with_jitter(monkeypatch, last_error):
+    timeout = b"Connection timed out during banner exchange"
+    errors = iter((timeout, timeout, last_error))
+    delays = []
+    monkeypatch.setattr(box_run.time, "sleep", delays.append)
+    monkeypatch.setattr(box_run.random, "uniform", lambda *_: 0.25)
+
+    def child(cmd, **kwargs):
+        error = next(errors)
+        return SimpleNamespace(returncode=255 if error else 0, stderr=error)
+
+    monkeypatch.setattr(box_run.subprocess, "run", child)
+    if last_error:
+        with pytest.raises(OSError, match="SSH banner timed out on all 3 attempts"):
+            box_run.run(["ssh"])
+    else:
+        assert box_run.run(["ssh"]).returncode == 0
+    assert delays == [1.25, 2.25]
 import console_child  # noqa: E402  (box_run put scripts/ on sys.path)
 
 
@@ -132,7 +180,7 @@ def test_copy_back_failure_cannot_reuse_stale_green_rows(monkeypatch, tmp_path, 
     (tmp_path / "rows.tsv").write_text("sh:true\t0\n")
     monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"5": {"status": {"Done": "Success"}, "label": "box_run:br:abcd1234:build"}}))
     monkeypatch.setattr(box_run, "local_reports", lambda *a: tmp_path)
-    monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=255, stdout=b""))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=255, stdout=b"", stderr=b""))
     assert box_run.task_verdict(5, tmp_path, wait=False) == 77
     assert not (tmp_path / "rows.tsv").exists()
     assert "copy-back failed" in capsys.readouterr().out
@@ -145,7 +193,7 @@ def test_fetch_back_extracts_what_the_box_tarred(monkeypatch, tmp_path):
         ti = tarfile.TarInfo("./rows.tsv")
         ti.size = len(data)
         tf.addfile(ti, io.BytesIO(data))
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=buf.getvalue(), returncode=0))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=buf.getvalue(), returncode=0, stderr=b""))
     box_run.fetch_back("/workspace/x", tmp_path)
     assert (tmp_path / "rows.tsv").read_text() == "smoke-lite\t0\n"
     assert "*.tsv" in box_run.BACK and "*.json" in box_run.BACK and "tail -n 200" in box_run.BACK
@@ -220,6 +268,8 @@ def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abb
     def fake_run(cmd, **kw):
         calls.append((cmd, kw.get("input")))
         last = cmd[-1]
+        if "for-each-ref" in last:
+            return SimpleNamespace(returncode=0, stdout=have)
         if cmd[0] == "git" and "bundle" in cmd:
             return SimpleNamespace(returncode=bundle_rc, stdout="", stderr="fatal: Refusing to create empty bundle.")
         rc = box_has_rc if "cat-file -e" in last else 0
@@ -353,10 +403,10 @@ def test_sh_rows_with_spaces_and_slashes_are_passed_as_argv_not_spliced(tmp_path
 
 
 def test_presubmit_warns_when_the_tip_lacks_the_box_clang_fix(monkeypatch, capsys):
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=1))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=1, stderr=b""))
     assert box_run.check_behind_box_fix(".") == 1
     assert "WARNING" in capsys.readouterr().err
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=0))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=0, stderr=b""))
     assert box_run.check_behind_box_fix(".") == 0 and capsys.readouterr().err == ""
 
 

@@ -29,7 +29,7 @@ REGISTRARS = [r"ABLi_addFunction\s*\(", r"\bREGISTER_\w+", r"AutoRegister", r"\b
 
 
 def _git(args):
-    r = subprocess.run(["git"] + args, cwd=REPO, capture_output=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git"] + args, cwd=REPO, capture_output=True)
     return r.stdout if r.returncode == 0 else b""
 
 

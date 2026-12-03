@@ -39,9 +39,8 @@ def _rewrite_site(text, name="typedef-aggregates", path=""):
 
 
 def tracked_cpp(dirs):
-    out = subprocess.run(["git", "-C", rts.ROOT, "ls-files"] + [d.rstrip("/") + "/**/*.cpp" for d in dirs] +
-                         [d.rstrip("/") + "/*.cpp" for d in dirs], capture_output=True, text=True,
-                         **console_child.child_kwargs(redirected=True)).stdout
+    out = console_child.run_console(subprocess.run, ["git", "-C", rts.ROOT, "ls-files"] + [d.rstrip("/") + "/**/*.cpp" for d in dirs] +
+                         [d.rstrip("/") + "/*.cpp" for d in dirs], capture_output=True, text=True).stdout
     return sorted(set(out.split()))
 
 

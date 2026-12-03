@@ -52,11 +52,9 @@ def keep_member(name: str) -> bool:
 
 def filtered_tar(rev: str, repo: str = ROOT) -> bytes:
     """git archive of the owned dirs at rev, reduced to the scanned C++ files, as tar bytes."""
-    top = subprocess.run(["git", "-C", repo, "ls-tree", "--name-only", rev], capture_output=True, text=True,
-                         **console_child.child_kwargs(redirected=True)).stdout.split()
+    top = console_child.run_console(subprocess.run, ["git", "-C", repo, "ls-tree", "--name-only", rev], capture_output=True, text=True).stdout.split()
     dirs = [d for d in DIRS if d in top]  # a dir absent at an old base is simply empty there
-    ga = subprocess.run(["git", "-C", repo, "archive", "--format=tar", rev, "--"] + dirs, capture_output=True,
-                        **console_child.child_kwargs(redirected=True))
+    ga = console_child.run_console(subprocess.run, ["git", "-C", repo, "archive", "--format=tar", rev, "--"] + dirs, capture_output=True)
     if ga.returncode:
         raise RuntimeError("git archive %s failed: %s" % (rev, ga.stderr.decode(errors="replace").strip()[:200]))
     out = io.BytesIO()
@@ -121,7 +119,7 @@ def verdict(base: tuple, tip: tuple) -> tuple:
 
 
 def git_out(repo, *argv):
-    r = subprocess.run(["git", "-C", repo, *argv], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", repo, *argv], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
 
 
@@ -143,8 +141,7 @@ def resolve_base(base, rev, repo=ROOT):
     # could never fail. Compare with the last published full-gate head instead; the lane default (a branch) is unchanged.
     mark = last_full_gate_head(repo)
     mark = git_out(repo, "rev-parse", mark + "^{commit}") if mark else None
-    if mark and subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", mark, found],
-                               **console_child.child_kwargs(redirected=True)).returncode == 0:
+    if mark and console_child.run_console(subprocess.run, ["git", "-C", repo, "merge-base", "--is-ancestor", mark, found]).returncode == 0:
         return mark
     return found
 

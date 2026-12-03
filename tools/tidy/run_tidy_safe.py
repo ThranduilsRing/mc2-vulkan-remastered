@@ -166,7 +166,7 @@ def select(paths, in_db: set, dirty: set):
 def restore_file(rel: str, mtime_ns: int) -> None:
     """Discard a file's working-tree edits and put its mtime back, so a restored source does not look newer than
     the object that was built from it (which would make the next proof refuse the base build)."""
-    subprocess.run(["git", "-C", ROOT, "checkout", "--", rel], **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-C", ROOT, "checkout", "--", rel])
     os.utime(os.path.join(ROOT, rel), ns=(mtime_ns, mtime_ns))
 
 

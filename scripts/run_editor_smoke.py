@@ -63,7 +63,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_lib import nofocus  # noqa: E402
 import seed_parity  # noqa: E402
 from smoke_lib import host_lease, exe_guard  # noqa: E402
-from console_child import child_kwargs  # noqa: E402
+from console_child import child_kwargs, run_console  # noqa: E402
 import exe_fingerprint  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -660,8 +660,8 @@ def marker_reload_provenance(exe):
     if exe.parent != EDITOR_SMOKE_INSTALL.resolve():
         raise ValueError("owned marker reload is restricted to the editor smoke install")
     fingerprint = exe_fingerprint.extract(exe)
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True,
-        timeout=10, **child_kwargs(redirected=True)).strip()
+    head = run_console(subprocess.check_output, ["git", "rev-parse", "HEAD"],
+                       cwd=REPO, text=True, timeout=10).strip()
     if not fingerprint.get("present") or fingerprint.get("sha12") != head[:12] or fingerprint.get("dirty"):
         raise ValueError("legacy editor requires a clean build fingerprint matching worktree HEAD; "
                          f"exe={exe.as_posix()} expected_sha={head[:12]} "
@@ -1202,8 +1202,8 @@ def run_new_model(exe: Path, stock: StockInputs, directory: Path, timeout: int) 
         if not exe_guard.exe_has_offscreen(exe):
             raise ValueError("new shell lacks background-window support")
         fingerprint = exe_fingerprint.extract(exe)
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True,
-                                       **child_kwargs(redirected=True)).strip()
+        head = run_console(subprocess.check_output, ["git", "rev-parse", "HEAD"],
+                           cwd=REPO, text=True).strip()
         if not fingerprint.get("present") or fingerprint.get("sha12") != head[:12]:
             raise ValueError("new shell build fingerprint does not match worktree HEAD")
         provenance = dict(fingerprint=fingerprint, exe_sha256=hashlib.sha256(exe.read_bytes()).hexdigest(), head=head)
@@ -1714,8 +1714,8 @@ def run_panel(name: str, exe: Path, stock: StockInputs, directory: Path, timeout
         allowed = panel_render_host_allowed(exe) if name == "panel_render" else exe.parent == EDITOR_SMOKE_INSTALL.resolve()
         if not allowed or not exe.exists():
             raise ValueError("panel smoke requires its owned builder install (other workflows require the editor smoke install)")
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True,
-                                       **child_kwargs(redirected=True)).strip()
+        head = run_console(subprocess.check_output, ["git", "rev-parse", "HEAD"],
+                           cwd=REPO, text=True).strip()
         fingerprint = exe_fingerprint.extract(exe)
         if not fingerprint.get("present") or fingerprint.get("sha12") != head[:12] or fingerprint.get("dirty") or not exe_guard.exe_has_offscreen(exe):
             raise ValueError("panel shell fingerprint/background support does not match worktree HEAD")

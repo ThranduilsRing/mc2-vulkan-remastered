@@ -7,6 +7,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import run_tidy_headers as rth  # noqa: E402
 import run_tidy_safe as rts  # noqa: E402
+import sys as _console_sys
+from pathlib import Path as _ConsolePath
+_console_sys.path.append(str(_ConsolePath(__file__).resolve().parents[2] / "scripts"))
+import console_child  # noqa: E402
 
 
 def test_typedef_aggregate_headers_skip_use_using():
@@ -55,8 +59,7 @@ def test_bisect_with_nothing_wrong_keeps_everything(tmp_path, monkeypatch):
 
 
 def _git(root, *a):
-    subprocess.run(["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *a], check=True, capture_output=True,
-                   **rts.console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-C", str(root), "-c", "user.email=t@t", "-c", "user.name=t", *a], check=True, capture_output=True)
 
 
 def test_lane_changed_files_lists_only_what_the_branch_changed(tmp_path):

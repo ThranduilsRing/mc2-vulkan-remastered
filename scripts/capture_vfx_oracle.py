@@ -113,8 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     camera_park = park_value(bookmarks["bookmarks"][0])
     if any(park_value(pose) != camera_park for pose in bookmarks["bookmarks"]):
         raise ValueError("oracle bookmarks must duplicate one camera pose")
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
-                                   text=True, **console_child.child_kwargs()).strip()
+    head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", "HEAD"], cwd=ROOT,
+                                   text=True).strip()
     failed = False
     fingerprint_checks = []
     for arm in (("mlr", "gpu") if args.arm == "both" else (args.arm,)):

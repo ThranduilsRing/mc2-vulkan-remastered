@@ -23,7 +23,6 @@ gosFX::ShardCloud__Specification::ShardCloud__Specification(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 	Verify(m_class == ShardCloudClassID);
 
 	m_size.Load(stream, gfx_version);
@@ -39,7 +38,6 @@ gosFX::ShardCloud__Specification::ShardCloud__Specification():
 	SpinningCloud__Specification(gosFX::ShardCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_totalParticleSize = gosFX::ShardCloud::ParticleSize;
 	m_particleClassSize = sizeof(gosFX::ShardCloud::Particle);
 }
@@ -54,10 +52,8 @@ gosFX::ShardCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	ShardCloud__Specification *spec =
 		new gosFX::ShardCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -123,10 +119,8 @@ void
 
 	SpinningCloud__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_size = spec->m_size;
 	m_angularity = spec->m_angularity;
-	gos_PopCurrentHeap();
 }
 
 //############################################################################
@@ -142,7 +136,6 @@ void
 	gosFX::ShardCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			ShardCloudClassID,
@@ -173,7 +166,6 @@ gosFX::ShardCloud::ShardCloud(
 	SpinningCloud(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 
 	unsigned index = spec->m_maxParticleCount*sizeof(Particle);
@@ -197,9 +189,7 @@ gosFX::ShardCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	ShardCloud *cloud = new gosFX::ShardCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

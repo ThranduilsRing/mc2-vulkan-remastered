@@ -28,6 +28,10 @@ sys.path.insert(0, HERE)
 import run_tidy_safe as rts  # noqa: E402
 import pick_batch  # noqa: E402
 import tidy_lock  # noqa: E402
+import sys as _console_sys
+from pathlib import Path as _ConsolePath
+_console_sys.path.append(str(_ConsolePath(__file__).resolve().parents[2] / "scripts"))
+import console_child  # noqa: E402
 
 objhash = rts.objhash
 console_child = rts.console_child
@@ -73,8 +77,7 @@ HEADER_SITE = pick_batch.SITE
 
 def candidate_headers(dirs, includers, dirty, rewrite=None):
     """Tracked headers under `dirs` with a rewritable site, not excluded or dirty, that some object includes."""
-    out = subprocess.run(["git", "-C", ROOT, "ls-files"] + [d.rstrip("/") + "/" for d in dirs], capture_output=True, text=True,
-                         **console_child.child_kwargs(redirected=True)).stdout.split()
+    out = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "ls-files"] + [d.rstrip("/") + "/" for d in dirs], capture_output=True, text=True).stdout.split()
     cands = []
     for rel in out:
         if not rel.lower().endswith((".h", ".hpp", ".inl")) or rts.is_excluded(rel) or rel in dirty or rel not in includers:

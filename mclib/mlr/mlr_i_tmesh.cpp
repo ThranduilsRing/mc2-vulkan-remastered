@@ -21,7 +21,6 @@ void
 	MLR_I_TMesh::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLR_I_TMeshClassID,
@@ -55,7 +54,6 @@ MLR_I_TMesh::MLR_I_TMesh(
 {
 	Check_Pointer(this);
 	Check_Pointer(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	numOfTriangles = static_cast<int>(index.size())/3;
 
@@ -71,7 +69,6 @@ MLR_I_TMesh::MLR_I_TMesh(ClassData *class_data):
 	MLRIndexedPrimitiveBase(class_data)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	drawMode = SortData::TriIndexedList;
 }
@@ -93,9 +90,7 @@ MLR_I_TMesh*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLR_I_TMesh *mesh = new MLR_I_TMesh(DefaultData, stream, version);
-	gos_PopCurrentHeap();
 
 	return mesh;
 }
@@ -126,7 +121,6 @@ bool
 {
 	Check_Object(this);
 	Check_Object(pMesh);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	int len;
 	unsigned short *_index;

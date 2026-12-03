@@ -366,8 +366,8 @@ def declaration_repo(work, monkeypatch):
     root = work / "repo"
     root.mkdir()
     def git(*args):
-        return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
-                              text=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+        return console_child.run_console(subprocess.run, ["git", "-C", str(root), *args], check=True, capture_output=True,
+                              text=True).stdout.strip()
     git("init", "-q")
     git("config", "user.email", "test@example.invalid")
     git("config", "user.name", "Parity Test")
@@ -498,15 +498,13 @@ def test_declared_sha_matches_tracked_blob():
     """A declared asset that is also git-tracked must equal the tracked blob, or deploy fails on it."""
     import subprocess
     declared = json.loads((ROOT / ap.INTENTIONAL).read_text(encoding="utf-8"))
-    tracked = set(subprocess.run(["git", "-C", str(ROOT), "ls-files", "--", "data", "assets"],
-                                 capture_output=True, text=True, check=True,
-                                 **console_child.child_kwargs(redirected=True)).stdout.split("\n"))
+    tracked = set(console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "ls-files", "--", "data", "assets"],
+                                 capture_output=True, text=True, check=True).stdout.split("\n"))
     bad = []
     for rel, sha in declared.items():
         if rel not in tracked:
             continue
-        blob = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{rel}"], capture_output=True, check=True,
-                              **console_child.child_kwargs(redirected=True)).stdout
+        blob = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "show", f"HEAD:{rel}"], capture_output=True, check=True).stdout
         if hashlib.sha256(blob).hexdigest() != sha:
             bad.append(rel)
     assert not bad, f"{ap.INTENTIONAL} sha differs from the tracked blob: {bad}"

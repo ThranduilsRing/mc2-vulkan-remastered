@@ -23,7 +23,6 @@ void
 	MLRIndexedPrimitiveBase::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRIndexedPrimitiveBaseClassID,
@@ -65,7 +64,6 @@ MLRIndexedPrimitiveBase::MLRIndexedPrimitiveBase(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	switch(version)
 	{
@@ -104,7 +102,6 @@ void
 MLRIndexedPrimitiveBase::MLRIndexedPrimitiveBase(ClassData *class_data):
 	MLRPrimitiveBase(class_data), index(0)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -150,7 +147,6 @@ void
 {
 	Check_Object(this); 
 	Check_Pointer(data);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	Verify(texCoords.size() == 0 || dataSize == texCoords.size());
 
@@ -177,7 +173,6 @@ void
 {
 	Check_Object(this); 
 	Check_Pointer(index_array);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	if(coords.size() > 0)
 	{

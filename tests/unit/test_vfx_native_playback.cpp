@@ -108,9 +108,7 @@ struct Platform {
         MidLevelRenderer::InitializeClasses(64 * 1024, 16 * 1024, 1024, 4096, true);
         gosFX::InitializeClasses();
         mc2::particles::LightManager::Instance = &lights;
-        gos_PushCurrentHeap(MidLevelRenderer::Heap);
         MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(new MidLevelRenderer::TGAFilePool(""));
-        gos_PopCurrentHeap();
     }
     ~Platform() {
         mc2::particles::LightManager::Instance = nullptr;
@@ -126,9 +124,7 @@ struct Library {
         catalog = fx::read_catalog(bytes, error);
         REQUIRE_MESSAGE(catalog, error);
         Stuff::MemoryStream stream(bytes.data(), static_cast<DWORD>(bytes.size()));
-        gos_PushCurrentHeap(gosFX::Heap);
         legacy = std::make_unique<gosFX::EffectLibrary>(); legacy->Load(&stream);
-        gos_PopCurrentHeap();
         gosFX::EffectLibrary::Instance = legacy.get();
         REQUIRE(mc2::particles::SpecLibrary::Instance()->Count() == catalog->effects().size());
     }

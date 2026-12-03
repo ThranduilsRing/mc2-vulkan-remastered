@@ -48,7 +48,6 @@ gosFX::Tube__Specification::Tube__Specification(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//-------------------
@@ -92,7 +91,6 @@ gosFX::Tube__Specification::Tube__Specification(
 gosFX::Tube__Specification::Tube__Specification():
 	Effect__Specification(TubeClassID)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_maxProfileCount = 0;
 	m_profileType = e_Ribbon;
 	m_insideOut = false;
@@ -110,10 +108,8 @@ gosFX::Tube__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	Tube__Specification *spec =
 		new gosFX::Tube__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -323,7 +319,6 @@ void
 {
 	Check_Object(this);
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	Effect__Specification::Copy(spec);
 
@@ -332,7 +327,6 @@ void
 	// Copy the curves
 	//----------------
 	//
-	gos_PushCurrentHeap(Heap);
 	m_profilesPerSecond = spec->m_profilesPerSecond;
 	m_pLifeSpan = spec->m_pLifeSpan;
 	m_emitterSizeX = spec->m_emitterSizeX;
@@ -356,7 +350,6 @@ void
 	m_uvs = spec->m_uvs;
 	m_insideOut = spec->m_insideOut;
 	m_UBias = spec->m_UBias;
-	gos_PopCurrentHeap();
 }
 
 //------------------------------------------------------------------------------
@@ -536,7 +529,6 @@ void
 	gosFX::Tube::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			TubeClassID,
@@ -568,7 +560,6 @@ gosFX::Tube::Tube(
 {
 	Check_Pointer(this);
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//
@@ -588,13 +579,11 @@ gosFX::Tube::Tube(
 	// Allocate the tube mesh
 	//-----------------------
 	//
-	gos_PushCurrentHeap(MidLevelRenderer::Heap);
 	m_mesh =
 		std::make_unique<MidLevelRenderer::MLRIndexedTriangleCloud>(
 			spec->m_maxProfileCount*(vertex_count-1)*2
 		);
 	Register_Object(m_mesh.get());
-	gos_PopCurrentHeap();
 
 	//
 	//------------------------------------------------
@@ -730,9 +719,7 @@ gosFX::Tube*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	Tube *tube = new gosFX::Tube(spec, flags);
-	gos_PopCurrentHeap();
 
 	return tube;
 }
