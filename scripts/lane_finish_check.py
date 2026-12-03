@@ -14,7 +14,7 @@ import console_child
 from lane_precheck import SCRATCH_CLONE_ARGS, Stop, TreeLock
 from smoke_lib.paths import PROOF_ROOT
 
-TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'EditRel', 'build-cc-tgdump')
+TARGETS = ('mc2', 'mc2_asset_viewer', 'mc2_tests', 'mc2_authored_order_seam', 'EditRel', 'build-cc-tgdump')
 RECEIPTS = Path(os.environ.get('MC2_PRECHECK_RECEIPTS', 'A:/Games/mc2-ops/precheck'))
 SCHEMA = 2
 
