@@ -14,12 +14,6 @@
 #include "inifile_internal.h"
 #include "mc2fmt.h"
 
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
 
 //---------------------------------------------------------------------------
 // Static Globals
@@ -248,108 +242,30 @@ double FitIniFile::textToDouble (mc2::czstring num)
 	return(result);
 }
 
-// sebi: this is baaaad I know just dumb copy paste, maybe later do template version
-//---------------------------------------------------------------------------
-int FitIniFile::textToInt (mc2::czstring num)
+int FitIniFile::textToInt(mc2::czstring num)
 {
-	int result = 0;
-	
-	//------------------------------------
-	// Check if Hex Number
-	char *hexOffset = const_cast<char *>(strstr(num,"0x"));
-	if (hexOffset == nullptr)
-	{
-		result = atoi(num);
-	}
-	else
-	{
-		hexOffset += 2;
-		int numDigits = static_cast<int>(strlen(hexOffset)-1);
-		for (int i=0; i<=numDigits; i++)
-		{
-			if (!isalnum(hexOffset[i]) || (isalpha(hexOffset[i]) && toupper(hexOffset[i]) > 'F'))
-			{
-				hexOffset[i] = 0;	// we've reach a "wrong" character. Either start of a comment or something illegal. Either way, stop evaluation here.
-				break;
-			}
-		}
-		numDigits = static_cast<int>(strlen(hexOffset)-1);
-		int power = 0;
-		for (int count = numDigits;count >= 0;count--,power++)
-		{
-			unsigned char currentDigit = toupper(hexOffset[count]);
-			
-			if (currentDigit >= 'A' && currentDigit <= 'F')
-			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
-			}
-			else if (currentDigit >= '0' && currentDigit <= '9')
-			{
-				result += (currentDigit - '0')<<(4*power);
-			}
-			else
-			{
-				//---------------------------------------------------------
-				// There is a digit in here I don't understand.  Return 0.
-				result = 0;
-				break;
-			}
-		}
-	}
-
-	
-	return(result);
+	return static_cast<int>(textToLong(num));
 }
-//---------------------------------------------------------------------------
-long FitIniFile::textToLong (mc2::czstring num)
-{
-	long result = 0;
-	
-	//------------------------------------
-	// Check if Hex Number
-	char *hexOffset = const_cast<char *>(strstr(num,"0x"));
-	if (hexOffset == nullptr)
-	{
-		result = atol(num);
-	}
-	else
-	{
-		hexOffset += 2;
-		int numDigits = static_cast<int>(strlen(hexOffset)-1);
-		for (int i=0; i<=numDigits; i++)
-		{
-			if (!isalnum(hexOffset[i]) || (isalpha(hexOffset[i]) && toupper(hexOffset[i]) > 'F'))
-			{
-				hexOffset[i] = 0;	// we've reach a "wrong" character. Either start of a comment or something illegal. Either way, stop evaluation here.
-				break;
-			}
-		}
-		numDigits = static_cast<int>(strlen(hexOffset)-1);
-		int power = 0;
-		for (int count = numDigits;count >= 0;count--,power++)
-		{
-			unsigned char currentDigit = toupper(hexOffset[count]);
-			
-			if (currentDigit >= 'A' && currentDigit <= 'F')
-			{
-				result += (currentDigit - 'A' + 10)<<(4*power);
-			}
-			else if (currentDigit >= '0' && currentDigit <= '9')
-			{
-				result += (currentDigit - '0')<<(4*power);
-			}
-			else
-			{
-				//---------------------------------------------------------
-				// There is a digit in here I don't understand.  Return 0.
-				result = 0;
-				break;
-			}
-		}
-	}
 
-	
-	return(result);
+long FitIniFile::textToLong(mc2::czstring num)
+{
+	const char* hex = std::strstr(num, "0x");
+	if (hex == nullptr)
+		return std::atol(num);
+
+	// FIT long values occupy 32 bits even on hosts with a wider C++ long.
+	uint32_t value = 0;
+	for (const char* digit = hex + 2; *digit; ++digit)
+	{
+		const int c = std::toupper(static_cast<unsigned char>(*digit));
+		if (c >= '0' && c <= '9')
+			value = (value << 4) | (c - '0');
+		else if (c >= 'A' && c <= 'F')
+			value = (value << 4) | (c - 'A' + 10);
+		else
+			break;
+	}
+	return static_cast<int32_t>(value);
 }
 
 
@@ -715,15 +631,12 @@ long FitIniFile::byteToTextHex (char *result, byte num, unsigned long bufLen)
 //---------------------------------------------------------------------------
 long FitIniFile::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotLower)
 {
-	long result = File::open(fName,_mode,numChild, doNotLower);
-	if (result != NO_ERR)
-		return(result);
-		
-	seek(0);
+	const auto status = File::open(fName, _mode, numChild, doNotLower);
+	if (status != NO_ERR)
+		return status;
 
-	result = afterOpen();
-	
-	return(result);
+	seek(0);
+	return afterOpen();
 }
 
 //---------------------------------------------------------------------------
@@ -826,15 +739,12 @@ long FitIniFile::writeIdLong (std::string_view varName, long value)
 }
 
 //---------------------------------------------------------------------------
-long FitIniFile::writeIdShort (std::string_view varName, short value)
+long FitIniFile::writeIdShort(std::string_view varName, short value)
 {
-	char thisLine[255];
-	mc2::fmt::to_buf(thisLine, "s {} = {:d}\r\n", varName, mc2::fmt::as_i32(value));
-	
-	long result = write(reinterpret_cast<MemoryPtr>(thisLine),strlen(thisLine));
-	return(result);
+	char row[255];
+	mc2::fmt::to_buf(row, "s {} = {:d}\r\n", varName, static_cast<int>(value));
+	return write(reinterpret_cast<MemoryPtr>(row), strlen(row));
 }
-
 //---------------------------------------------------------------------------
 long FitIniFile::writeIdChar (std::string_view varName, char value)
 {
