@@ -11,10 +11,10 @@ existing mission editor.
 
 ## Vulkan (step 3.7, 2026-10-17)
 
-The viewer draws through Vulkan only: `tools/common` (`mc2_tool_vk`) is the SDL2 Vulkan window + swapchain + ImGui-on-Vulkan shell and
+The viewer draws through Vulkan only: `tools/common` (`mc2_tool_vk`) is the SDL3 Vulkan window + swapchain + ImGui-on-Vulkan shell and
 a small offscreen layer (textures RGBA8/BC7, targets, one-draw-per-descriptor-set pipelines). The previews (`MeshPreview3D`, the PBR
 `MaterialPreviewPBR`, `TexturePreview2D`) render with GLSL 450 shaders in `shaders_vk/`, compiled by glslangValidator at build time to
-`shaders_vk/*.spv` next to the exe. No GL context is created (OpenGL/GLEW stay linked only for the isolated `mc2_tglloader` engine closure).
+`shaders_vk/*.spv` next to the exe. There is no OpenGL dependency.
 
 - **Launch and screenshot:** `py -3 scripts/run_tool_capture.py asset_viewer --out x.png --cwd <install> -- --view props data/tgl/2civliving.tgl`
   (`--view textures <file> | materials | props <name.tgl> | workbench`), background, lease-taking, `--validation` for the layer.
@@ -25,31 +25,22 @@ a small offscreen layer (textures RGBA8/BC7, targets, one-draw-per-descriptor-se
 
 ## Build
 
-This worktree's `3rdparty/` has no `lib/` — the vendored SDL2/GLEW/ZLIB binaries
-live in the root checkout at `A:/Games/mc2-opengl-src/3rdparty/3rdparty` and are
-shared across worktrees. Libs are under `lib/x64`, which stock `FindGLEW`/`FindZLIB`
-don't search, so pass them explicitly:
+`mc2_asset_viewer` is part of the normal build; the dependencies (SDL3 through vcpkg,
+everything else vendored) are described in [BUILD-WIN.md](../../BUILD-WIN.md).
 
-```bash
-CMAKE="C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
-D="A:/Games/mc2-opengl-src/3rdparty/3rdparty"
-"$CMAKE" -G "Visual Studio 17 2022" -A x64 -S . -B build64 \
-  -DCMAKE_PREFIX_PATH="$D" -DCMAKE_LIBRARY_PATH="$D/lib/x64" \
-  -DGLEW_INCLUDE_DIR="$D/include" \
-  -DGLEW_SHARED_LIBRARY_RELEASE="$D/lib/x64/glew32.lib" \
-  -DGLEW_STATIC_LIBRARY_RELEASE="$D/lib/x64/glew32s.lib"
-"$CMAKE" --build build64 --config RelWithDebInfo --target mc2_asset_viewer
+```bat
+py -3 scripts/configure_ninja.py --no-compile-cache --build    # builds mc2 and mc2_asset_viewer
+py -3 scripts/ninja_build.py mc2_asset_viewer                  # later rebuilds
 ```
 
-Exe: `build64/out/tools/asset_viewer/RelWithDebInfo/mc2_asset_viewer.exe`
+The exe is written under `<build-tree>/out/tools/asset_viewer/` (with the Visual Studio
+generator, in a `RelWithDebInfo` subfolder).
 
 ## Running
 
-The exe needs its runtime DLLs (`SDL2.dll`, `glew32.dll`, etc.) on PATH or
-co-located. They are produced in `build64/RelWithDebInfo/`, NOT next to the exe's
-`out/` path — copy the exe beside those DLLs (or add that dir to PATH) before
-running. When deployed to a runtime dir (e.g. `mc2-opengl/mc2-win64-v0.4`) the
-DLLs are already present.
+The exe needs its runtime DLLs (`SDL3.dll` and the other DLLs the engine ships) on PATH or
+co-located; copy the exe beside the engine DLLs (or add that dir to PATH) before
+running. When deployed into a game install the DLLs are already present.
 
 Usage: launch the exe, type a folder path into the **Folder** field, click
 **Load**, and select a texture from the list. PNG/JPG decode is Windows-only
@@ -71,7 +62,7 @@ RenderCore-backed `PreviewSurface` slots in without a rewrite. **SimpleCamera is
 assumed dead** (mech-bay render regression, tracked separately) — stage 3 uses
 RenderCore.
 
-**Stage-1.5 debt:** extract a shared `tools/common/MC2AppShell` (SDL/GL/ImGui
+**Stage-1.5 debt:** extract a shared `tools/common/MC2AppShell` (SDL/Vulkan/ImGui
 bring-up) consumed by both `ui_editor` and `mc2_asset_viewer` (greybeard meta-fix;
 retires the SDL-attribute / ImGui-backend skew bug class).
 
@@ -84,8 +75,8 @@ Supported KTX2 formats: uncompressed RGBA8 (unorm/sRGB) and stored BC7
 (unorm/sRGB). The preview follows the file's KTX color-space metadata
 (sRGB vs linear).
 
-> BC7 preview requires the `GL_ARB_texture_compression_bptc` OpenGL extension.
-> On GPUs/drivers without it, BC7 files show a friendly "unsupported" message
+> BC7 preview requires a GPU and driver that can sample BC7 textures in Vulkan.
+> On devices without it, BC7 files show a friendly "unsupported" message
 > instead of a preview. RGBA8 KTX2 always previews.
 
 > The asset viewer follows KTX color-space metadata for preview only. This does

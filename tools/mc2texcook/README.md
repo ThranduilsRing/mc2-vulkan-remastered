@@ -1,12 +1,12 @@
 <!-- doc-status: current | reviewed:2026-10-11 -->
 # mc2texcook
 
-Cook tool for MC2 OpenGL modding.  Converts TGA/PNG/EXR source art to KTX2
+Cook tool for MC2 modding.  Converts TGA/PNG/EXR source art to KTX2
 (RGBA8, uncompressed, full mip chain).
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.10 or later
 - Pillow: `pip install Pillow`
 
 ## Usage

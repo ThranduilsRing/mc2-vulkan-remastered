@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-11 -->
 # mc2weapon_gui
 
-Dear ImGui (SDL2 + Vulkan, tools/common/tool_vk_shell) weapon editor for MechCommander 2. A **foolproof
+Dear ImGui (SDL3 + Vulkan, tools/common/tool_vk_shell) weapon editor for MechCommander 2. A **foolproof
 front-end** over the same weapon model as the [`mc2weapon`](../mc2weapon/) CLI:
 enum fields are dropdowns (you can't typo a Type / Range / FX), numbers are
 validated live, and **Save is disabled while anything is invalid**. Saving writes a
@@ -11,15 +11,14 @@ resolves first via `MC2_ACTIVE_MOD` — no `.pak` repack. No engine/game code li
 ## Build
 
 ```sh
-CMAKE="C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
-"$CMAKE" build64 -DENABLE_MC2WEAPON_GUI=ON
-"$CMAKE" --build build64 --config RelWithDebInfo --target mc2weapon_gui
+cmake -B build64 -DENABLE_MC2WEAPON_GUI=ON      # an existing configured tree, or a new one; see BUILD-WIN.md
+cmake --build build64 --config RelWithDebInfo --target mc2weapon_gui
 # -> build64/out/tools/mc2weapon_gui/RelWithDebInfo/mc2weapon_gui.exe
 ```
 
 ## Run
 
-Needs `SDL2.dll` + `glew32.dll` (copy them next to the exe from the game dir, or run
+Needs `SDL3.dll` (copy it next to the exe from the game dir, or run
 from the game install root). `effects.csv` is loose (`data/objects/effects.csv`);
 `compbas.csv` is packed in v0.4, so point `--compbas` at a loose copy (source data
 or a mod):
