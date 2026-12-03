@@ -1006,7 +1006,7 @@ def change_domains(paths):
                            "tests/saveload/", "tests/smoke/sim_determinism/", "tests/smoke/baselines.json",
                            "tests/contract/default_build_quiet_baseline.json", "tools/save_noise_mask.json")):
             domains.add("engine")  # Packaging and game-proof tools can affect every runtime check.
-        elif p.startswith(("tools/scifi_kit/", "tools/blender_pipeline/", "tools/content_pipeline/", "tools/mc2data/", "tools/ase_to_glb.py", "release_assets_src/", "mods/", "examples/mods/")) or suffix in (".blend", ".glb", ".ktx2", ".png", ".tga", ".dds", ".jpg"):
+        elif p.startswith(("tools/blender_pipeline/", "tools/content_pipeline/", "tools/mc2data/", "tools/ase_to_glb.py", "release_assets_src/", "mods/", "examples/mods/")) or suffix in (".blend", ".glb", ".ktx2", ".png", ".tga", ".dds", ".jpg"):
             domains.add("art")
         elif p.startswith("shaders/") or suffix in (".slang", ".frag", ".vert", ".comp", ".glsl"):
             domains.add("shaders")

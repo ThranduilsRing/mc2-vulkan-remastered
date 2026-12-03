@@ -114,4 +114,4 @@ std::vector<std::string> modelOverrideMountOrder(std::string_view activeMod, std
 // mount order. Each provider is read from its own directory, never through the VFS-resolved
 // data/model_overrides/models.json (one winner would shadow the others). A kit mounted as an
 // explicit dependency still merges when bundled art is off.
-std::vector<std::string> modelOverrideProviderDirs(bool bundledArt, const std::vector<std::string>& mountOrder);
+std::vector<std::string> modelOverrideProviderDirs(const std::vector<std::string>& mountOrder);

@@ -27,84 +27,8 @@ def package(tmp_path, monkeypatch):
         p.write_bytes(rel.encode())
         rows.append(dict(path=rel, bytes=p.stat().st_size, sha256=kit.sha(p)))
     manifest = dict(schema=1, store=str(store), assets=[dict(id="test", source_bake_tag="r2")], files=rows)
-    path = tmp_path / kit.MANIFEST
-    path.parent.mkdir(parents=True)
-    path.write_text(json.dumps(manifest))
     monkeypatch.delenv("MC2_KIT_STORE", raising=False)
     return manifest, store
-
-
-def test_vehicle_payload_has_separate_pin_and_mount(tmp_path, monkeypatch):
-    manifest, store = package(tmp_path, monkeypatch)
-    vehicle_pin = Path("data/kit/vehicle-kit.json")
-    (tmp_path / vehicle_pin).write_text(json.dumps(manifest))
-    monkeypatch.setenv("MC2_KIT_STORE", str(tmp_path / "wrong-building-store"))
-    actual, items = kit.payload(tmp_path, vehicle_pin, Path("mods/mc2-vehicle-kit"))
-    assert actual == manifest
-    assert len(items) == 3
-    assert all(dst.startswith("mods/mc2-vehicle-kit/") for _, dst, _ in items)
-
-
-def test_runtime_omits_authoring_ir_but_validates_the_source_pin(tmp_path, monkeypatch):
-    manifest, store = package(tmp_path, monkeypatch)
-    ir = store / "content/test.mc2ir.json"
-    ir.parent.mkdir()
-    ir.write_bytes(b"authoring vertices")
-    manifest["files"].append(dict(path="content/test.mc2ir.json", bytes=ir.stat().st_size, sha256=kit.sha(ir)))
-    (tmp_path / kit.MANIFEST).write_text(json.dumps(manifest))
-    runtime, items = kit.payload(tmp_path)
-    assert len(runtime["files"]) == len(items) == 3
-    assert all(not dst.endswith(".mc2ir.json") for _, dst, _ in items)
-    assert ir.read_bytes() == b"authoring vertices"
-    ir.write_bytes(b"corrupt source")
-    with pytest.raises(ValueError, match="pinned kit file"):
-        kit.payload(tmp_path)
-
-
-def test_deploy_copies_only_pinned_files_and_rejects_existing_extras(tmp_path, monkeypatch):
-    import deploy_payload as dp
-    manifest, store = package(tmp_path, monkeypatch)
-    for rel in ("content/packaging-r4.json", "content/packaging-r5.json", "content/review.json"):
-        path = store / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("{}")
-    # The real deploy inventory must not pin art-side bookkeeping either.
-    real = json.loads((Path(__file__).resolve().parents[2] / kit.MANIFEST).read_text())
-    assert not [r['path'] for r in real['files'] if r['path'].startswith('content/')
-                and r['path'].endswith('.json') and not r['path'].endswith('.mc2ir.json')]
-    _, items = kit.payload(tmp_path)
-    target = tmp_path / 'install'
-    monkeypatch.setattr(dp, 'ensure_terrain_materials', lambda *a: {})
-    monkeypatch.setattr(dp, 'ensure_engine_normal_cooks', lambda *a: None)
-    for _ in range(2):
-        dp.deploy(items, target, False)
-    installed = target / kit.KIT_REL
-    assert {p.relative_to(installed).as_posix() for p in installed.rglob('*') if p.is_file()} == {
-        r['path'] for r in manifest['files']}
-    extra = installed / 'content/packaging-r4.json'
-    extra.parent.mkdir(parents=True)
-    extra.write_text('{}')
-    with pytest.raises(ValueError) as exc:
-        kit.finish(target, manifest, tmp_path / 'tool')
-    assert str(extra) in str(exc.value)
-    assert 'safe to delete if not in the kit manifest' in str(exc.value)
-
-
-@pytest.mark.parametrize("problem", ["missing", "hash", "asset-list", "unsafe"])
-def test_bad_package_fails_before_copy(tmp_path, monkeypatch, problem):
-    manifest, store = package(tmp_path, monkeypatch)
-    path = store / manifest["files"][0]["path"]
-    if problem == "missing":
-        path.unlink()
-    elif problem == "hash":
-        path.write_bytes(b"x" * path.stat().st_size)
-    elif problem == "asset-list":
-        manifest["assets"][0]["id"] = "wrong"
-    else:
-        manifest["files"][0]["path"] = "../outside"
-    (tmp_path / kit.MANIFEST).write_text(json.dumps(manifest))
-    with pytest.raises(ValueError):
-        kit.payload(tmp_path)
 
 
 @pytest.mark.parametrize("shared_lods", [False, True])
@@ -115,9 +39,6 @@ def test_cooks_then_validates_receipt_and_repairs_corrupt_cache(tmp_path, monkey
             path = store / row["path"]
             path.write_bytes(b"shared LOD")
             row.update(bytes=path.stat().st_size, sha256=kit.sha(path))
-        (tmp_path / kit.MANIFEST).write_text(json.dumps(manifest))
-    _, items = kit.payload(tmp_path)
-    assert len(items) == 3 and all(i[2] == "kit" for i in items)
     target = tmp_path / "install"
     import shutil
     shutil.copytree(store, target / kit.KIT_REL)
@@ -174,26 +95,6 @@ def test_cook_failure_or_missing_output_is_fatal(tmp_path, monkeypatch):
         with pytest.raises(ValueError):
             kit.finish(target, manifest, tool, lambda *a, **kw: SimpleNamespace(returncode=rc, stdout="", stderr="no cook"))
     assert not (target / "cache/content-model/industrial-cook.json").exists()
-
-
-@pytest.mark.parametrize("classic,option", [(True, True), (False, False), (False, True)])
-def test_deploy_classic_needs_no_package_but_remastered_fails(tmp_path, monkeypatch, classic, option):
-    import deploy_payload as dp
-    monkeypatch.setattr(dp, "check_exe_fresh", lambda *a, **kw: None)
-    monkeypatch.setattr(dp, "git_head", lambda *a: "head")
-    monkeypatch.setattr(dp, "require_head_exe", lambda *a: dict(dirty=False))
-    monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **kw: [])
-    monkeypatch.setattr(dp, "viewer_payload", lambda *a, **kw: [])
-    monkeypatch.setattr(dp, "deploy_inputs", lambda *a: {})
-    monkeypatch.delenv("MC2_OPTIONS_OVERRIDE", raising=False)
-    (tmp_path / "options.cfg").write_text(f"[MechCommander2]\nb RemasteredBuildings = {'TRUE' if option else 'FALSE'}\n")
-    class ReachedCopyPreflight(Exception):
-        pass
-    monkeypatch.setattr(dp, "check_free_space_for_payload", lambda *a: (_ for _ in ()).throw(ReachedCopyPreflight()))
-    args = SimpleNamespace(allow_stale_exe=False, build64_root=None, classic_assets=classic, skip_kit=False)
-    expected = ReachedCopyPreflight if classic or not option else SystemExit
-    with pytest.raises(expected):
-        dp.run_deploy(args, str(tmp_path), str(tmp_path), str(tmp_path), "mc2.exe", "mc2.pdb")
 
 
 def test_existing_importer_still_runs_ninja_dependency_check(tmp_path, monkeypatch):
@@ -339,7 +240,8 @@ def test_second_full_payload_deploy_copies_nothing_and_cooks_nothing(cook_instal
     target, manifest, tool, cook, calls = cook_install
     monkeypatch.setattr(dp, 'ensure_terrain_materials', lambda *a: {})
     monkeypatch.setattr(dp, 'ensure_engine_normal_cooks', lambda *a: None)
-    _, items = kit.payload(target.parent)
+    items = [(str(target.parent / "store" / row["path"]),
+              (kit.KIT_REL / row["path"]).as_posix(), "kit") for row in manifest["files"]]
     dp.deploy(items, str(target), False)
     kit.finish(target, manifest, tool, cook)
     count = len(calls)

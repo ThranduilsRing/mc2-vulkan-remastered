@@ -370,7 +370,7 @@ def git_diff_files(older, newer):
 
 # Deploy-cooked payload: untracked files deploy_payload generates and pins by sha256 in a tracked pin file. When the window
 # changed the pin file, the pinned outputs are the window's payload too, but only at the pinned bytes (W138h: stock-tree-upscale
-# cooks data/tgl/128/<stem>.ktx2 from data/kit/tree-upscale.json; gitignored, so `git diff` never lists them).
+# cooks data/tgl/128/<stem>.ktx2 from data/texture_pins/tree-upscale.json; gitignored, so `git diff` never lists them).
 COOKED_PAYLOAD_PINS = {e["pin_file"]: (lambda pins, e=e: cooked_outputs.expand_pins(e, pins)) for e in cooked_outputs.load()["pinned"]}
 
 

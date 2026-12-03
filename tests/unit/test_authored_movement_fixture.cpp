@@ -7,11 +7,13 @@
 #include "heap.h"
 #include "mapdata.h"
 #include "team.h"
+#include "gvehicl.h"
 #include "quad.h"
 #include "move_internal.h"
 #include "mover_internal.h"
 #include "comndr.h"
 #include "objective.h"
+#include "camera.h"
 #include "afont.h"
 #include "inifile.h"
 #include "timing.h"
@@ -39,7 +41,7 @@
 #include <vector>
 #include <cstdlib>
 #include <cstdio>
-#include <io.h>
+#include "platform_io.h"
 #include <filesystem>
 
 extern long LastMoveCalcErr;
@@ -870,6 +872,70 @@ TEST_CASE("AuthoredOrderProduction/terminal routes cancel movement and cannot fa
             CHECK(world.mech->getPosition() == position);
         }
     }
+}
+
+TEST_CASE("CampaignCompletion/outro can end before the first letterbox update") {
+    SavedGlobals saved;
+    saved.keep(Camera::inMovieMode);
+    saved.keep(frameLength);
+    Camera::inMovieMode = false;
+    frameLength = 1.0f / 30.0f;
+
+    Camera camera;
+    camera.setMovieMode();
+    REQUIRE(Camera::inMovieMode);
+    camera.endMovieMode();
+    camera.updateLetterboxAndFade();
+    CHECK_FALSE(Camera::inMovieMode);
+}
+
+TEST_CASE("ObjectiveProtection/friendly target only fails after incapacitation") {
+    struct ProtectedUnit : CDestroySpecificEnemyUnit {
+        ProtectedUnit() : CDestroySpecificEnemyUnit(0) { m_pUnitWID = 1; }
+    };
+    struct Pending : CObjectiveCondition {
+        Pending() : CObjectiveCondition(0) {}
+        condition_species_type Species() override { return DESTROY_ALL_ENEMY_UNITS; }
+        objective_status_type Status() override { return OS_UNDETERMINED; }
+    };
+    MovementWorld world;
+    CObjective objective(0);
+    objective.IsHiddenTrigger(true);
+    objective.m_conditionList.Append(new Pending);
+    auto* protectedUnit = new ProtectedUnit;
+    objective.m_failureConditionList.Append(protectedUnit);
+
+    CHECK(protectedUnit->Status() == OS_SUCCESSFUL);
+    CHECK(objective.Status() == OS_UNDETERMINED);
+    world.pilot->setStatus(WARRIOR_STATUS_EJECTED);
+    CHECK(objective.Status() == OS_FAILED);
+}
+
+TEST_CASE("VehicleCapture/approaching capturer does not crush its target") {
+    struct CommandVehicle : GroundVehicle {
+        void attach(MechWarrior& warrior) {
+            pilot = &warrior;
+            watchID = 2;
+            teamId = 1;
+            pathLocks = false;
+            setFlag(OBJECT_FLAG_CAPTURABLE, true);
+        }
+        void setCollisionFreeFromWID(GameObjectWatchID) override {
+            FAIL("Capture approach entered the collision damage path");
+        }
+    };
+    MovementWorld world;
+    MovingPilot vehiclePilot;
+    CommandVehicle vehicle;
+    vehicle.attach(vehiclePilot);
+    REQUIRE(vehicle.isCaptureable(world.mech->getTeamId()));
+    auto order = *world.pilot->getCurTacOrder();
+    order.code = TACTICAL_ORDER_CAPTURE;
+    order.targetWID = vehicle.getWatchID(false);
+    world.pilot->setCurTacOrder(order);
+
+    GroundVehicleType type;
+    type.handleCollision(&vehicle, world.mech.get());
 }
 
 TEST_CASE("AuthoredOrderProduction/unready maps recover without rejected signals or duplicate start") {

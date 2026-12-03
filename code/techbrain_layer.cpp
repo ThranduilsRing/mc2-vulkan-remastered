@@ -202,7 +202,13 @@ void MechWarrior::techBrainThink() {
 	if (targetChanged || now - st.tacticAt >= lp.tacticRerollSec) {
 		float wEff[tb::kTacticCount] = {};
 		float kindWeights[tb::kTacticCount];
-		tb::maskWeights(lp.weights, kind, kindWeights);
+		const float* weights = lp.weights;
+		if (mc2::rules::current().combatMovement && mc2::gate::get<"MC2_TACTIC_WEIGHTS">()) {
+			if (level == 0 && kind == tb::UnitKind::Mech) weights = kDefaultCombatTacticWeights;
+			if (brainRuntime && (brainRuntime->weightsNormalized || hasTacticWeights(brainRuntime->tacticWeights)))
+				weights = brainRuntime->tacticWeights;
+		}
+		tb::maskWeights(weights, kind, kindWeights);
 		applyPilotModulation(kindWeights, wEff, tb::kTacticCount, static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY])),
 			static_cast<int>(static_cast<unsigned char>(aggressiveness)), static_cast<int>(static_cast<unsigned char>(courage)));
 		const std::uint32_t bucket = static_cast<std::uint32_t>(std::clamp(now, 0.0f, 1.0e9f) / std::max(lp.tacticRerollSec, 1.0f));

@@ -61,6 +61,8 @@ add_executable(tg_import_dump
     ${MC2_ROOT}/3rdparty/detmath/openlibm.cpp
     ${MC2_ROOT}/GameOS/src/platform_str.cpp
     ${MC2_ROOT}/mclib/file.cpp
+    ${MC2_ROOT}/mclib/inifile.cpp
+    ${MC2_ROOT}/mclib/inifile_read.cpp
     ${MC2_ROOT}/mclib/vfs.cpp
     ${MC2_ROOT}/mclib/vfs_index.cpp
     ${MC2_ROOT}/mclib/pak_zip.cpp

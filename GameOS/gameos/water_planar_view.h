@@ -14,7 +14,7 @@ inline float weatherLight(float sun, float ambient, float rain) {
 // Reflection quality the water code runs at. options.cfg ReflectionQuality 0 (Off) is SKY-ONLY (level 1: no bake), never
 // level 0, which drops the sky too. Otherwise the legacy tuning value stands.
 inline int effectiveReflectionQuality(int option, int legacy) { return option <= 0 ? (std::min)(legacy, 1) : legacy; }
-// High draws the live full-resolution planar reflection; Low and Medium use the cheaper camera-independent bake.
+// High draws the live planar reflection; Low and Medium use the cheaper camera-independent bake.
 inline bool livePlanar(int option) { return option >= 3; }
 
 // What each baked Reflection quality level (options.cfg ReflectionQuality 1 Low, 2 Medium, 3 High; Off has no bake) asks
@@ -55,7 +55,7 @@ inline std::array<int,4> paddedPixels(const float* ndc, int w, int h) {
     std::array<int,4> pixels{};
     for (int axis=0; axis<2; ++axis) {
         const int size=axis==0 ? w : h;
-        const int pad=static_cast<int>(std::ceil(size*0.009f))+1;
+        const int pad=static_cast<int>(std::ceil(size*0.009f))+WP_LIVE_DIVISOR;
         pixels[axis]=std::clamp(static_cast<int>(std::floor((std::clamp(ndc[axis],-1.0f,1.0f)*0.5f+0.5f)*size))-pad,0,size);
         pixels[axis+2]=std::clamp(static_cast<int>(std::ceil((std::clamp(ndc[axis+2],-1.0f,1.0f)*0.5f+0.5f)*size))+pad,0,size);
     }

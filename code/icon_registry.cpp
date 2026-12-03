@@ -550,5 +550,6 @@ void shutdown() {
         page = 0;
     }
     texture = 0; registry = {}; damageIcons.clear(); sourceScale.clear(); namedPriority.clear(); warned.clear();
+    pilotKeyByName.clear();
 }
 }
