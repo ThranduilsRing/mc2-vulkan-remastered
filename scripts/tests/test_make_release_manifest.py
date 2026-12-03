@@ -23,7 +23,7 @@ def test_parts_signature_reassembly_and_tampering(tmp_path):
     key = Ed25519PrivateKey.generate()
     out = tmp_path / 'parts'
     manifest = release.build([('data/missions/mc2_01.r32', source), ('data/tuning.csv', second)],
-                             out, 'test', 'abc', key, part_bytes=37)
+                             out, 'test', 'a' * 40, key, part_bytes=37)
     row = manifest['files'][0]
     assert len(row['parts']) == 7
     assert max(p['bytes'] for p in row['parts']) <= 37
@@ -59,7 +59,7 @@ def test_denied_members_inside_pack_fail_before_output(tmp_path, name, content):
 def test_selection_keeps_native_data_and_only_campaign_dependencies(tmp_path, monkeypatch):
     monkeypatch.setattr(release, 'CAMPAIGNS', ('campaign',))
     permission = tmp_path / 'permissions.json'
-    permission.write_text(json.dumps({'campaign': {'bundle': True}}))
+    permission.write_text(json.dumps({'campaign': {'bundle': True, 'credits_file': 'art.fst'}}))
     monkeypatch.setattr(release.package, 'PERMISSIONS', permission)
     monkeypatch.setattr(release.package, 'verified_credits', lambda *args: [])
     files = {'mods/campaign/mod.json': json.dumps({'id': 'campaign', 'dependencies': ['compat-core']}),
@@ -77,14 +77,17 @@ def test_selection_keeps_native_data_and_only_campaign_dependencies(tmp_path, mo
         archive.writestr('data/tgl/a.png', 'packed')
     with (tmp_path / '.deployed_manifest.csv').open('w', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow(['manifest_version', 'v1'])
+        writer.writerow(['manifest_version', 'v1', '', '', '', '', ''])
         writer.writerow(['relpath', 'sha256'])
-    selected, mods = release.selected_files(tmp_path)
+    selected, mods, notes, _ = release.selected_files(tmp_path)
     assert mods == ['campaign', 'compat-core']
+    assert notes == []
     assert {rel for rel, _ in selected} == {'mods/campaign/mod.json', 'mods/compat-core/mod.json',
         'data/missions/a.png', 'data/tuning.csv', 'paks/loose.mc2pak', 'art.fst'}
 
 
-def test_missing_campaign_refuses_partial_release(tmp_path):
-    with pytest.raises(ValueError, match='missing campaign/dependency'):
-        release.selected_files(tmp_path)
+    (tmp_path / 'mods/compat-core/mod.json').unlink()
+    selected, mods, notes, _ = release.selected_files(tmp_path)
+    assert mods == []
+    assert notes == ['Omitted campaign; missing: compat-core']
+    assert all(not rel.startswith('mods/') for rel, _ in selected)
