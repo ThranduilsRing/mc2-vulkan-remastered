@@ -59,6 +59,7 @@ def test_status_discovers_retiring_worktrees(monkeypatch, capsys):
 
 
 def test_release_refuses_dirty_and_non_slot(monkeypatch):
+    monkeypatch.setattr(lane_slot, "known_slots", lambda: lane_slot.SLOT_PATHS)
     monkeypatch.setattr(lane_slot, "slot_info", lambda p, c: info(1, clean=False, branch="b"))
     monkeypatch.setattr(lane_slot.os.path, "isdir", lambda p: True)
     with pytest.raises(SystemExit, match="uncommitted"):
