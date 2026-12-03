@@ -489,8 +489,9 @@ void gosRenderer::flushHUDBatch()
         // Tune mode: the whole game layer (chrome, world overlays, cursor) follows the scene into the central viewport,
         // matching the viewport-relative mouse normalize; like the menu canvas, every call is remapped.
         const bool menuCanvas = tune_mode::activeSceneRect(
-            Environment.drawableWidth, Environment.drawableHeight, bx, by, bw, bh) || gos_ComputeUiCanvasBox(
-            Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
+            Environment.drawableWidth, Environment.drawableHeight, bx, by, bw, bh) ||
+            (s_uiCanvasAssert && gos_ComputeUiCanvasBox(
+                Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh));
         const bool hudCanvas = !menuCanvas && gos_ComputeHudCanvasBox(
             Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
         if (menuCanvas || hudCanvas)
