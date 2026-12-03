@@ -85,6 +85,7 @@ layout(set = 0, binding = 1, std430) readonly buffer TerrainHeightBuf {
 // TERRAIN-SHORELINE-V3: optional mask sidecar (G wet, B foam, A valid); read only while TS_shorelineHasMask != 0.
 layout(set = 0, binding = 14) uniform sampler2D u_shorelineMask;
 layout(set = 0, binding = 20) uniform sampler2D u_forestMask;   // tree-canopy density (R8) over the colormap atlas extent
+layout(set = 0, binding = 21) uniform sampler2DArray u_grassAlbedo;
 
 // Material layer indices (mirror shaders/include/terrain_mat_layers.hglsl).
 #define MAT_LAYER_ROCK     0
@@ -549,6 +550,24 @@ void main() {
     // Uniform flow, close to use: avoid keeping the footprint live through cement/tint work.
     vec2 detailUv = (v_worldPos.xy + seabedOffset) * (uT.detailTiling / MATV_WU_PER_TILE);
     vec2 detailUvDx = dFdx(detailUv), detailUvDy = dFdy(detailUv);
+    if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_lightingEnabled != 0 &&
+        TS_detailEnabled != 0 && TS_detailReady != 0 && uT.detailStrength != 0.0 && pureConcrete < 1.0) {
+        // The canopy mask shares the colormap atlas UVs and the forest normal layer's availability.
+        if (TS_colormapReady != 0 && textureSize(u_matNormalArray, 0).z > MAT_LAYER_FOREST)
+            mv_forestMix = textureLod(u_forestMask, vec2((v_worldPos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
+                                                       (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r;
+        float grass = materialW.y * (1.0 - mv_forestMix) * (1.0 - pureConcrete) * (1.0 - seaCover)
+                    * smoothstep(0.75, 0.95, baseNormal.z);
+        ivec3 grassSize = textureSize(u_grassAlbedo, 0);
+        if (grass > 0.001 && grassSize.x > 1 && grassSize.z == 1) {
+            float scale = MATV_TILING.y;
+            vec4 mean = textureLod(u_grassAlbedo, vec3(0.5, 0.5, 0.0), float(textureQueryLevels(u_grassAlbedo) - 1));
+            vec3 turf = hexTileGrad(u_grassAlbedo, 0.0, detailUv * scale, detailUvDx * scale,
+                                    detailUvDy * scale, 1.0, false, mean).rgb;
+            // Keep the prelit macro colour while the turf supplies local albedo variation.
+            baseColor *= mix(vec3(1.0), clamp(turf / max(mean.rgb, vec3(0.01)), 0.35, 1.65), grass);
+        }
+    }
     mv_detailTexelGM = sqrt(abs(detailUvDx.x * detailUvDy.y - detailUvDx.y * detailUvDy.x)) * float(textureSize(u_matNormalArray, 0).x);
     // Continuous world derivatives, before any divergent material branch or POM.
     vec3 cliffDx = dFdx(v_worldPos) / MATV_CLIFF_TS;
@@ -580,11 +599,6 @@ void main() {
                 dN = mv_authoredDetailNormal(v_worldPos.xy, detailUvDx, detailUvDy);
             if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_detailReady != 0 && uT.detailStrength != 0.0) {
                 if (uT.groundAoMaterial > 0.0 || mv_needDetail(baseN, lightDir, detailW, materialSnow, v_worldPos, normalLightFloor)) {
-                    // Under-forest ground: the tree-canopy density mask (splatted from tree placements at mission load), same atlas UV as
-                    // the macro colour. Needs the 7th array layer.
-                    mv_forestMix = (TS_colormapReady != 0 && textureSize(u_matNormalArray, 0).z > MAT_LAYER_FOREST)
-                        ? textureLod(u_forestMask, vec2((v_worldPos.x - uT.atlasTopLeftX) * uT.atlasOneOverWorldUnits,
-                                                        (uT.atlasTopLeftY - v_worldPos.y) * uT.atlasOneOverWorldUnits), 0.0).r : 0.0;
                     dN = mv_detailNormal(detailW, materialSnow, v_worldPos.xy + seabedOffset, baseN.z, detailUvDx, detailUvDy);
                 } else {
                     resolveLampNormal = true;
