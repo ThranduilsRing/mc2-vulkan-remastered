@@ -1471,7 +1471,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 45);   // includes BackgroundMode, RtSunShadows, FrameRateLimit, VSync, valley fog, CursorSize, RenderScale and the advanced texture rows
+    CHECK(mo::kOptionCount == 46);
 }
 
 TEST_CASE("RT sun shadows default on and the player can persist Off") {
