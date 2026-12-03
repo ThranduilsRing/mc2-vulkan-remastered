@@ -468,7 +468,7 @@ def import_campaign(source, deploy):
             fill_campaign_object_slots(root, out, refs)
             import_logistics_art(root, out)
         if compat == "mc2x-compat":
-            write_pilot_portraits(out)
+            write_pilot_portraits(out, root)
             validate_mc2x_tables(root, files, campaigns,
                                 [out] + [Path(ref).parent for ref in refs])
             pack_strings(root, staged, mod_id)
@@ -642,7 +642,8 @@ def write_pilot_portraits(out, root=None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import pilot_portrait_manifest
     pilot_portrait_manifest.write_mod(out, Path(__file__).resolve().parents[1] / "data/art/pilots",
-                                       [Path(root) / "data/art"] if root else None)
+                                       [Path(root) / "data/art"] if root else None,
+                                       (lambda path: asset_bytes([root], path)) if root else None)
 
 
 def import_logistics_art(root, out):
