@@ -8,7 +8,6 @@ delivery_installs
 gate_gen_check
 gate_inputs
 gate_receipts
-kit_art
 kit_visibility
 ktx2_valid
 mapgen_fof

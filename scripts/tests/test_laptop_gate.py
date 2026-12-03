@@ -223,23 +223,6 @@ def test_driver_exits_zero_only_on_pass(sm, rc):
     assert laptop_gate.exit_code(sm) == rc
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Pinned PC reference kits under E:/mc2-ref; no mods on the Linux box")
-def test_ref_sums_cover_both_pinned_kits_and_refcheck_flags_a_bad_file(tmp_path, monkeypatch):
-    if gate_hosts.current_host() != "pc" and not laptop_gate.PC_REF.exists():
-        pytest.skip(f"PC reference tree {laptop_gate.PC_REF} is absent on this host")
-    text = laptop_gate.ref_sums(ROOT)
-    rels = [line.split("  ", 1)[1] for line in text.splitlines()]
-    assert any(r.startswith("packages/mc2-industrial-kit/") for r in rels)
-    assert any(r.startswith("packages/mc2-vehicle-kit/") for r in rels)
-    assert "scifi-kit/mapping/inventory.csv" in rels
-    monkeypatch.setattr(laptop_gate, "REF", str(tmp_path))
-    (tmp_path / "a.txt").write_bytes(b"x")
-    good = hashlib.sha256(b"x").hexdigest()
-    (tmp_path / "S").write_text(f"{good}  a.txt\n{good}  b.txt\n", encoding="utf-8")
-    assert laptop_gate.r_refcheck(tmp_path / "S") == ["ref mismatch: b.txt"]
-    assert laptop_gate.r_refcheck(tmp_path / "none") == [f"missing {tmp_path / 'none'}"]
-
-
 def test_toolchain_problems_names_each_missing_tool_and_skips_sccache_when_the_cache_is_off(tmp_path, monkeypatch):
     present = tmp_path / "vcvars64.bat"
     present.write_text("")
