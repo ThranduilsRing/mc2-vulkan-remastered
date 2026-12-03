@@ -76,6 +76,11 @@ inline std::vector<CampaignListRow> campaignListRows(const Entries& entries, con
     std::sort(groups.begin(), groups.end());   // MC2X above MechCommander Omnitech, whatever campaign sorts first
     for (const auto& group : groups) {
         const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return family(entry) == group; });
+        if (count == 1) {   // a family of one is a plain top-level row, not a folder (owner 12-03)
+            const auto only = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) { return family(entry) == group; });
+            rows.push_back({only->key, only->text});
+            continue;
+        }
         rows.push_back({std::string(kGroupRow) + group, (open(group) ? "- " : "+ ") + group + " (" + std::to_string(count) + ")"});
         if (open(group))
             for (const auto& entry : entries)
