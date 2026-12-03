@@ -1272,9 +1272,20 @@ def settle_nightly(dest, v, run_rc=0, missing=()):
     from lane_merge_stage import nightly_unmet
     if run_rc or missing:
         v.update(verdict="INFRA", written=time.time(), reason=f"run_rc={run_rc}; missing={missing}" + (f"; {v['reason']}" if v.get("reason") else ""))
+        v["complete"] = False
+    import nightly_gate
+    import merge_gate
+    executed, skipped = v.get("executed") or {}, v.setdefault("skipped", {})
+    for name in nightly_gate.stage_names(v.get("tier") == 2):
+        if name not in executed and name not in skipped:
+            skipped[name] = v.get("reason") or "execution stopped before stage; see gate.log"
+    unmet = nightly_unmet(v)
+    v["failure_summary"] = "; ".join(
+        [f"{row['name']}: {row['status']} (see gate.log)" for row in v.get("failed", [])]
+        + [f"{n}: NOT RUN ({why})" for n, why in skipped.items()
+           if merge_gate.NO_BASELINE_REASON not in str(why)]) or "none"
     dest.mkdir(parents=True, exist_ok=True)
     (dest / "gate-verdict.json").write_text(json.dumps(v, indent=1), encoding="utf-8")
-    unmet = nightly_unmet(v)
     ok = not (run_rc or missing or unmet or v.get("failed")) and v.get("verdict") in ("PASS", "PARTIAL")
     print(f"nightly {'PASS' if ok else 'FAIL'}: {dest}/gate-verdict.json; unmet={unmet}; missing={missing}")
     return 0 if ok else 1
@@ -1310,6 +1321,7 @@ def pc_nightly(w, weekly, dry_run=False):
     if why:
         print(f"nightly gate not prepared on the PC: {why}", flush=True)
         return settle_nightly(dest, dict(infra, reason=why), run_rc=1)
+    game = []
     if not nightly_gate.wait_for_lease():
         cpu, game = nightly_gate.cpu_only(names)
         print(f"NIGHTLY NOT RUN (host lease held for {nightly_gate.LEASE_WAIT_S // 60} min): {', '.join(game)}", flush=True)
@@ -1321,6 +1333,8 @@ def pc_nightly(w, weekly, dry_run=False):
     except (OSError, ValueError):
         v = {}
     v = v if isinstance(v, dict) and v.get("verdict") else dict(infra, reason=f"no verdict; rc={rc}")
+    if game:
+        v.setdefault("skipped", {}).update({n: "host lease held for 10 min" for n in game})
     return settle_nightly(dest, v, run_rc=0 if v.get("head") else 1)
 
 

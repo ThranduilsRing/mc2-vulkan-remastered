@@ -50,7 +50,6 @@
 #include "Platform/Clock.hpp"
 #include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
 #ifdef _WIN32
 #include <SDL3/SDL_system.h>
 #endif
@@ -833,7 +832,7 @@ namespace {
 // The early-exit checks, the gate invalidation, the [CONFIG v1] dump and every other ordering-critical statement stay
 // here in their original order; the large self-contained blocks are the file-static helpers above, called at the
 // same points.
-int main(int argc, char** argv)
+int gameos_main(int argc, char** argv)
 {
     g_startup_t0 = SDL_GetPerformanceCounter();
     RenderCore::TextureService textures;
