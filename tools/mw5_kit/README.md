@@ -41,7 +41,7 @@ not part of this lane.
 
 ```bash
 # PC only; use your player install and scratch variables, never a repo output.
-# MW5_SCRATCH must be G:/mc2-tmp/mw5-extractor-cue4parse-1 (or own lane install).
+# MW5_SCRATCH: a scratch directory outside the repo (never a repo output path).
 dotnet build tools/mw5_kit/extract/Mw5Extract.csproj -c RelWithDebInfo -p:RestoreLockedMode=true
 dotnet tools/mw5_kit/extract/bin/RelWithDebInfo/net8.0/Mw5Extract.dll \
   --install "$MW5_INSTALL" --paks "$MW5_INSTALL/MW5Mercs/Content/Paks" \
@@ -82,8 +82,8 @@ rest values. Native frame positions become seconds once; keys are not resampled.
 
 ## Box synthetic validation
 
-Run via `slot_sync.sh 0 <commit> <worktree>` and `slot.sh 0 bash ...`.
-The engine build/unit commands are unnecessary for this standalone tool.
+Run the commands below on the box through `py -3 tools/box_run.py --repo <worktree> -- "sh:<command>"`
+(see the docstring of `tools/box_run.py`). The engine build/unit commands are unnecessary for this standalone tool.
 Use `/workspace/toolchains/dotnet8/dotnet` if dotnet is not on PATH:
 
 ```bash
@@ -97,8 +97,7 @@ MW5_SYNTHETIC_FIXTURE="$TMPDIR/mw5-synthetic" python3 -B -m unittest tools.mw5_m
 `MW5Mercs-WindowsNoEditor.pak`, mesh `Timberwolf_SKM` plus `TBR_Stand`,
 `TBR_WalkForward_Straight`, `TBR_RunForward_Straight`: 121 bones, 17488 LOD0
 vertices, 35705 compared clip keys (translation, rotation; no clip has authored
-scale). Max bone rest error 3.8e-5, vertex error 9.5e-7, rotation key error 0.0198 degrees. Receipt (numbers only):
-`E:/mc2-archive-2026-10/proofs/mw5-native-parity-1/`.
+scale). Max bone rest error 3.8e-5, vertex error 9.5e-7, rotation key error 0.0198 degrees. The receipt (numbers only) is not stored in the repository.
 `build_glb.py --skm <native.gltf>` takes this output directly (`--anim-dir`
 is only for the umodel bridge) and yields the same 33 parts / 93 nodes.
 

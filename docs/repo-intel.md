@@ -38,6 +38,6 @@ AST-only graph of owned code: `graphify-out/graph.json`, report `graphify-out/GR
 
 ## Release / fallback build (VS tree)
 
-Fresh tree: `py -3 scripts/bootstrap_worktree_build.py --build`; then
-`"$CMAKE" --build build64 --config RelWithDebInfo --target mc2` and deploy without `--ninja`.
+Fresh tree: `py -3 scripts/bootstrap_worktree_build.py --build` (provisions the shared SDL3 SDK, configures `build64/`, builds `mc2`);
+afterwards `"$CMAKE" --build build64 --config RelWithDebInfo --target mc2` and deploy without `--ninja`.
 CMake: `C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe`.

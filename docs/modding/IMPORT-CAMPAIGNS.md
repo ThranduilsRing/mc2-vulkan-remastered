@@ -35,8 +35,9 @@ py -3 tools\import_campaign.py "<your Downloads folder>\MCOsetup628.exe"
 py -3 tools\import_campaign.py "<your Campaigns folder>\MC2X-CVE-G"
 ```
 
-The first also imports Omnitech's Exodus and MechWarrior 2 Mercenaries; select
-`campaign` or `mw2mercs` in the Campaign dropdown. The second imports MC2X Carver V.
+The first also imports Omnitech's Exodus and MechWarrior 2 Mercenaries; each
+appears as its own campaign under **New Campaign** (the Exodus pack is `campaign`,
+the MechWarrior 2 Mercenaries pack is `mw2mercs`). The second imports MC2X Carver V.
 
 | Campaign download / folder | One command from the game folder |
 |---|---|
@@ -69,8 +70,12 @@ The first also imports Omnitech's Exodus and MechWarrior 2 Mercenaries; select
 
 Start the game, open **New Campaign** and choose the imported campaign; the game
 picks the compatibility base (`mco-compat` for Omnitech, `mc2x-compat` for Wolfman)
-from the pack's manifest, and **Launch** on Game Rules starts it. The game restarts to change
-content. The editor's mod picker also sees the imported folder.
+from the pack's manifest, and the Game Rules dialog that follows starts it. The game
+switches content in-session; no restart is needed. The editor's Campaigns & mods
+picker also sees the imported folder. A raw campaign folder you drop into `mods/`
+is also imported automatically in the background (the game runs the same importer
+with `--auto`), so the command line is only needed for EXE installers or a manual
+import.
 
 An unchanged repeat import says `unchanged`; it does not make duplicate mods.
 An incomplete download reports the missing first-mission FIT/PAK. This validates
@@ -85,11 +90,5 @@ that original download; for missing compatibility content, import the full
 a story outline, or a patch without its full campaign is not a complete download.
 The inventory marks editions whose source downloads were unavailable for testing;
 the command list is not a claim that every edition has been tested.
-
-![Imported Wolfman campaigns in Campaigns & mods](campaign-import-window.jpg)
-
-The selected pack above contains MC2X Carver V and its test collection. Choose
-`main_campaign` and `mc2x-compat` before starting Carver V. This screenshot shows
-discovery in the picker; mission compatibility is reported separately.
 
 See [campaign status](campaign-import-status.md) before assuming a campaign works.

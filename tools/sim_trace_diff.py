@@ -124,9 +124,7 @@ def _prepare_worktree(path: Path, commit: str) -> None:
 
 
 def _ensure_deps(worktree: Path) -> None:
-    """Reuse bootstrap_worktree_build.ensure_deps (untracked 3rdparty binaries)."""
-    if (worktree / "3rdparty" / "lib" / "x64" / "SDL2.lib").is_file():
-        return
+    """Provision the shared SDL SDK via bootstrap_worktree_build.ensure_deps (idempotent)."""
     scripts = str(ROOT / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
@@ -135,11 +133,9 @@ def _ensure_deps(worktree: Path) -> None:
     except ImportError as exc:
         raise SetupError(f"cannot import bootstrap_worktree_build: {exc}") from exc
     try:
-        bootstrap.ensure_deps(str(worktree), str(ROOT))
+        bootstrap.ensure_deps(str(worktree))
     except SystemExit as exc:
-        raise SetupError(f"3rdparty bootstrap exited {exc.code} for {worktree}") from exc
-    if not (worktree / "3rdparty" / "lib" / "x64" / "SDL2.lib").is_file():
-        raise SetupError(f"bootstrap did not populate {worktree / '3rdparty'}")
+        raise SetupError(f"dependency provisioning exited {exc.code} for {worktree}") from exc
 
 
 def _cmake_env() -> dict:

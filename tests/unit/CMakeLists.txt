@@ -628,13 +628,8 @@ target_sources(mc2_tests PRIVATE
 target_compile_features(mc2_tests PRIVATE cxx_std_23)
 target_include_directories(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils
-    ${MC2_WORKTREE_ROOT}/3rdparty/include/SDL3
 )
 find_package(Threads REQUIRED)
-if(WIN32)
-    list(PREPEND CMAKE_PREFIX_PATH "${MC2_WORKTREE_ROOT}/3rdparty" "${MC2_WORKTREE_ROOT}/3rdparty/cmake")
-    list(PREPEND CMAKE_LIBRARY_PATH "${MC2_WORKTREE_ROOT}/3rdparty/lib/x64")
-endif()
 find_package(SDL3 CONFIG REQUIRED COMPONENTS SDL3)
 # KtxBasis.cpp needs the vendored transcoder; this standalone project must build it itself (a bare
 # "basisu_transcoder" is only a -l flag here: "ld.lld: unable to find library -lbasisu_transcoder" on the box).

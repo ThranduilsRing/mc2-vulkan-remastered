@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-29 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Renderer Feature Flags
 
 A selection of `MC2_*` renderer controls. Set before launching `mc2.exe`.
@@ -10,7 +10,7 @@ $env:MC2_SHADOW_ENABLE = "1"
 .\mc2.exe
 ```
 
-The **Renderer Features** ImGui panel (Ctrl+Shift+G) toggles most of these at runtime without restart. The **Env Gates** section in both the Graphics Options and Object Inspector panels shows which flags fired on startup.
+The **Renderer Features** ImGui panel (Ctrl+Shift+F) is a read-only table of feature, env var, default and status; it does not toggle anything, and gates are read at startup, so set them before launching. The **Env Gates** section in the Graphics Options panel (Ctrl+Shift+G) and in the Object Inspector (Ctrl+Shift+I) shows the state of a short list of flags. The panels need a build with the `MC2_IMGUI` CMake option on.
 
 The full reference with implementation notes is in `docs/tier1_env_vars.md`. This doc is the modder-facing quick-reference: grouped by use case, defaults noted, internals omitted.
 
@@ -24,8 +24,8 @@ The full reference with implementation notes is in `docs/tier1_env_vars.md`. Thi
 | `MC2_HDRI_SKY` | **on** | HDRI environment skybox |
 | `MC2_RENDER_WATER_FASTPATH` | retired | GPU water fast path is always enabled; this flag has no effect |
 | `MC2_GPU_PARTICLES` | **on** | Native Card/CardCloud effects; `=0` suppresses these draws; CPU routes are retired |
-| `MC2_DISABLE_GOSFX` | off | Suppress gosFX effects for diagnosis |
-| `MC2_GPU_TRAIL_DISABLE` | off | Suppress missile trail ring buffers |
+| `MC2_DISABLE_GOSFX` | retired | Removed; not a supported switch |
+| `MC2_GPU_TRAIL_DISABLE` | retired | Removed; not a supported switch |
 
 ---
 
@@ -48,7 +48,7 @@ These control the GPU-direct fast paths added in the 0.4 arc.
 
 | Flag | Default | What it does |
 |------|---------|-------------|
-| `MC2_IMGUI` | **on** | Dear ImGui overlay (Ctrl+Shift+G to open) |
+| `MC2_IMGUI` | **on** | Dear ImGui overlay (Ctrl+Shift+G Graphics Options, Ctrl+Shift+F Renderer Features, Ctrl+Shift+P Frame Inspector, Ctrl+Shift+T Tune Mode); only present in builds compiled with the `MC2_IMGUI` CMake option |
 | `MC2_IMGUI_INSPECTOR` | **on** | Object Inspector support (click-to-pick pixels) |
 
 ---
@@ -56,8 +56,10 @@ These control the GPU-direct fast paths added in the 0.4 arc.
 ## Shadow debugging
 
 The former `MC2_DEBUG_SHADOW_FRUSTUM`, `MC2_DEBUG_SHADOW_ZRANGE` and
-`MC2_DEBUG_SHADOW_STATIC` switches are retired. Use current shadow diagnostics
-from the gate table rather than historical GL commands.
+`MC2_DEBUG_SHADOW_STATIC` switches are retired. `MC2_SHADOW_DEBUG_MODE`
+(a string) selects the shadow debug overlay without ImGui; the Shadow Debug
+control in the Graphics Options panel does the same interactively. See the
+gate table for the accepted values.
 
 ---
 
@@ -67,20 +69,23 @@ from the gate table rather than historical GL commands.
 |------|---------|-------------|
 | `MC2_TERRAIN_INDIRECT` | **on** | Terrain indirect rendering path |
 | `MC2_TERRAIN_LIGHTING_GPU` | **on** | GPU terrain lighting path |
-| `MC2_TERRAIN_CULL_WIDE` | off | Wider frustum for terrain cull (debug: force more quads visible) |
+| `MC2_TERRAIN_CULL_WIDE` | retired | Removed; not a supported switch |
+| `MC2_WATER_DEBUG_MODE` | 0 | Integer water debug view selector |
+| `MC2_VFX_DEBUG_MODE` | 0 | Integer particle billboard debug view selector |
 
 ---
 
 ## Performance instrumentation
 
-These write counters to stderr or Tracy. Useful when profiling a specific subsystem.
+These write counters to stderr. Useful when profiling a specific subsystem.
 
 | Flag | Default | What it does |
 |------|---------|-------------|
 | `MC2_MECH_BATCHER_STATS` | off | Per-frame mech batcher instance counts |
-| `MC2_LIGHT_COST_SPLIT` | off | Light SSBO cost breakdown |
-| `MC2_TERRAIN_COST_SPLIT` | off | Terrain pass cost breakdown |
-| `MC2_TOBJ_COST_SPLIT` | off | TerrainObj cost breakdown |
+
+`MC2_LIGHT_COST_SPLIT`, `MC2_TERRAIN_COST_SPLIT` and `MC2_TOBJ_COST_SPLIT` are
+retired. For per-pass timing use the Frame Inspector (Ctrl+Shift+P) or the
+GPU Passes window (Ctrl+Shift+G).
 
 ---
 
@@ -91,12 +96,11 @@ Flags ending in `_TRACE` write per-event or per-frame messages to stderr. Enable
 | Flag | Subsystem |
 |------|-----------|
 | `MC2_STATIC_PROP_TRACE` | Static-prop admission and eviction |
-| `MC2_MECH_LOD_TRACE` | Mech LOD transitions |
-| `MC2_MECH_NODE_TRACE` | Mech node traversal |
-| `MC2_TEX_LIFECYCLE_TRACE` | Texture load, upload, eviction |
-| `MC2_WATER_DEBUG` | Water fast-path state |
 | `MC2_FX_TRACE` | Particle FX system events |
 | `MC2_ABL_TRACE` | ABL mission script interpreter |
+
+`MC2_MECH_LOD_TRACE`, `MC2_MECH_NODE_TRACE`, `MC2_TEX_LIFECYCLE_TRACE` and
+`MC2_WATER_DEBUG` are retired (the water selector is now `MC2_WATER_DEBUG_MODE`).
 
 ---
 
@@ -108,11 +112,11 @@ Flags ending in `_TRACE` write per-event or per-frame messages to stderr. Enable
 | `MC2_RDC_CAPTURE_PATH` | Output `.rdc` file path |
 | `MC2_RDC_EXIT_AFTER` | Exit after capture completes |
 
-Example — capture frame 60 to `E:\mc2-archive-2026-10\proofs\scene.rdc`:
+Example — capture frame 60 to `C:\temp\scene.rdc`:
 
 ```powershell
 $env:MC2_RDC_CAPTURE_FRAME = "60"
-$env:MC2_RDC_CAPTURE_PATH  = "E:\mc2-archive-2026-10\proofs\scene.rdc"
+$env:MC2_RDC_CAPTURE_PATH  = "C:\temp\scene.rdc"
 $env:MC2_RDC_EXIT_AFTER    = "1"
 .\mc2.exe
 ```
@@ -131,7 +135,8 @@ $env:MC2_RDC_EXIT_AFTER    = "1"
 
 ## Renderer compatibility
 
-Historical GL shader files and `MC2_SHADER_HOT_RELOAD` are not a supported
+The GL backend is gone; the renderer is Vulkan only. Historical GL shader files
+and `MC2_SHADER_HOT_RELOAD` are not a supported
 mod shader-override interface. Preserve the deployed Vulkan shader payload;
 shader replacement needs the engine's native build/package validation.
 Native GLSL/SPIR-V assets and ABI fixtures remain required dependencies.
@@ -146,8 +151,7 @@ and outstanding per-mod visual/save-load checks.
 
 | Flag | What it does |
 |------|-------------|
-| `MC2_STATIC_PROP_REGISTRY` | GpuStaticPropRegistry (the canonical static-prop store). Cannot be disabled in release builds. |
-| `MC2_GPU_CULL_SUBSTRATE` | See above — on by default, disabling it reverts to CPU-only cull. |
+| `MC2_GPU_CULL_SUBSTRATE` | On by default; the gate table has the current behaviour when it is turned off. |
 
 ---
 

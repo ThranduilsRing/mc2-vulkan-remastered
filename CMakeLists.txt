@@ -1,4 +1,10 @@
+# The supported CMake is 3.25 or later (CMakePresets.json is version 6 and the docs say so). The policy set stays at the
+# 3.10 level on purpose: raising it to 3.25 changes the MSVC flags (CMP0091 runtime library, CMP0092 /W3, CMP0117 /GR,
+# CMP0141 debug info format) that the compile cache and the sim FP contract were tuned against.
 cmake_minimum_required (VERSION 3.10)
+if(CMAKE_VERSION VERSION_LESS 3.25)
+    message(FATAL_ERROR "CMake 3.25 or later is required (found ${CMAKE_VERSION}).")
+endif()
 cmake_policy(SET CMP0079 NEW)
 include(cmake/Mc2Vcpkg.cmake)
 project(mc2 VERSION 0.5.2)
@@ -79,9 +85,6 @@ foreach(MC2_PREFIX_PATH_ENTRY IN LISTS CMAKE_PREFIX_PATH)
     endif()
 endforeach()
 
-list(APPEND CMAKE_MODULE_PATH
-    "${MC2_SOURCE_DIR_CMAKE}/3rdparty/cmake"
-)
 # may have to help find_package bydetting path to FindSDL3.cmake
 #set(SDL3_DIR "${CMAKE_PREFIX_PATH}/cmake")
 

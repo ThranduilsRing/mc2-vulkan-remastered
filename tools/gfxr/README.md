@@ -1,7 +1,7 @@
 # tools/gfxr: GFXReconstruct capture / replay (box)
 
 Pinned toolchain on the box: `/workspace/toolchains/gfxr-1.4.350.0` (LunarG Vulkan SDK 1.4.350.0, GFXReconstruct 1.0.5).
-The PC SDK (`C:/VulkanSDK/1.4.350.0`) carries the same version.
+The PC's LunarG Vulkan SDK carries the same version (see the dependency table in `README.md`).
 
 ```
 py -3 tools/gfxr/capture_replay.py capture --tag base --mission mc2_10 --bookmarks mc2_10_camera --pose wolfman
