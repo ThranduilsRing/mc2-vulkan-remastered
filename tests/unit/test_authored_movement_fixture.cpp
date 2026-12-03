@@ -40,7 +40,7 @@
 #include <vector>
 #include <cstdlib>
 #include <cstdio>
-#include <io.h>
+#include "platform_io.h"
 #include <filesystem>
 
 extern long LastMoveCalcErr;
