@@ -22,6 +22,7 @@
 #include "Gates/render_options.h"
 #include "ui_chrome_sheets.h"
 #include "mc2fmt.h"
+#include "mc2str.h"
 #include <format>
 #include <algorithm>
 #include <cctype>
@@ -300,8 +301,9 @@ static bool txmLoadCooked(mc2::czstring source, mc2::czstring sidecar, bool pref
     if (!cookedMod && !mc2::options::current().updatedTrees) {
         const std::string_view path(sidecar);
         const auto atlas = path.substr(path.find_last_of("/\\") + 1);
-        if (atlas == "a_mapledead.ktx2" || atlas == "a_oak1dead.ktx2" || atlas == "a_palm.ktx2" ||
-            atlas == "a_treeclump1.ktx2" || atlas == "a_treeclump1l1.ktx2")
+        using mc2::str::iequals;
+        if (iequals(atlas, "a_mapledead.ktx2") || iequals(atlas, "a_oak1dead.ktx2") || iequals(atlas, "a_palm.ktx2") ||
+            iequals(atlas, "a_treeclump1.ktx2") || iequals(atlas, "a_treeclump1l1.ktx2"))
             return false;
     }
     if (exists && sourceMod && cookedMod && std::string_view(sourceMod) == cookedMod &&
