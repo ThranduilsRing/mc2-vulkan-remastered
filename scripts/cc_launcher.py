@@ -22,6 +22,7 @@ import console_child  # same directory: python puts the script dir on sys.path e
 import deps_guard  # same directory, stdlib only
 
 PREFIX = b"Note: including file:"
+INCLUDE_ENCODING = "mbcs" if os.name == "nt" else "utf-8"
 
 
 def norm(p):
@@ -49,7 +50,8 @@ def outside_dirs(own, incs, environ=None):
     """Normalised directories this compile searches that lie OUTSIDE the checkout (INCLUDE env + every -I not under own)."""
     own_n = norm(own) + os.sep
     env = os.environ if environ is None else environ
-    cands = [d for d in env.get("INCLUDE", "").split(os.pathsep) if d] + list(incs)
+    include = env.get("INCLUDE", "")
+    cands = [d.replace("\\", "/") for d in include.split(";") if d] + list(incs)
     return tuple(n + os.sep for n in (norm(d) for d in cands) if not (n + os.sep).startswith(own_n))
 
 
@@ -97,7 +99,7 @@ def rewrite_output(out, own, incs, outside):
                 lead = body[:len(body) - len(body.lstrip(b" "))]
                 stripped = body.strip(b" \r")
                 try:
-                    path = stripped.decode("mbcs")
+                    path = stripped.decode(INCLUDE_ENCODING)
                 except UnicodeDecodeError:
                     continue
                 new = remap(path, own, incs, outside)
@@ -105,7 +107,7 @@ def rewrite_output(out, own, incs, outside):
                     foreign = True
                 if new != path:
                     eol = b"\r" if ln.endswith(b"\r") else b""
-                    lines[i] = PREFIX + lead + new.encode("mbcs") + eol
+                    lines[i] = PREFIX + lead + new.encode(INCLUDE_ENCODING) + eol
         out = b"\n".join(lines)
     return out, foreign
 
