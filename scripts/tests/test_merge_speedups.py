@@ -221,6 +221,7 @@ def test_build_compacts_new_growth_without_compiling_twice(monkeypatch, tmp_path
     monkeypatch.setattr(sys, "argv", [ninja_build.__file__, "mc2", "-j1", *flags])
     pending = iter(guards)
     monkeypatch.setattr(ninja_build, "drop_oversize_pdb", lambda *a: next(pending))
+    monkeypatch.setattr(ninja_build, "ensure_tree", lambda *_: None)
     monkeypatch.setattr(ninja_build, "tree_uses_cache", lambda *a: False)
     commands = []
     monkeypatch.setattr(ninja_build, "under_vcvars", lambda command, env: commands.append(command) or returncode)
