@@ -218,6 +218,7 @@ def test_build_compacts_new_growth_without_compiling_twice(monkeypatch, tmp_path
     monkeypatch.delenv("MC2_NINJA_TREE", raising=False)
     tree_lock = ninja_build.TreeLock
     monkeypatch.setattr(ninja_build, "TreeLock", lambda root, tree: tree_lock(str(tmp_path), "tree"))
+    monkeypatch.setattr(ninja_build, "ensure_tree", lambda *a: None)
     monkeypatch.setattr(sys, "argv", [ninja_build.__file__, "mc2", "-j1", *flags])
     pending = iter(guards)
     monkeypatch.setattr(ninja_build, "drop_oversize_pdb", lambda *a: next(pending))
