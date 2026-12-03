@@ -1,192 +1,117 @@
-#include "mc2_czstring.h"
 #include "gameos.hpp"
-#include "strres.h"
-#include "MC2Strings.h"
-#include "gameos_resource.hpp"
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
-#include <ctype.h>
 #include "FileSystem.hpp"
+#include "gameos_resource.hpp"
 #include "mc2fmt.h"
 
-static void* DL_Open(mc2::czstring name) { return mc2::platform::OpenSharedLibrary(name); }
-static void DL_Close(void* handle) { mc2::platform::CloseSharedLibrary(handle); }
-static void* DL_LoadFunction(void* handle, mc2::czstring name) { return mc2::platform::LoadSharedFunction(handle, name); }
-static const char* DL_GetError() { return mc2::platform::SharedLibraryError(); }
+#include <algorithm>
+#include <cctype>
+#include <string_view>
 
-
-static int MC2_IsMC2ResDLL(mc2::czstring fileName)
+struct gos_StringRes
 {
-    if (!fileName)
-        return 0;
+    using Lookup = const char* (*)(unsigned int);
 
-    const char* needle = "mc2res";
-    const size_t needleLen = strlen(needle);
-    const size_t len = strlen(fileName);
-
-    for (size_t i = 0; i + needleLen <= len; ++i)
-    {
-        size_t j = 0;
-        for (; j < needleLen; ++j)
-        {
-            if (tolower(static_cast<unsigned char>(fileName[i + j])) != needle[j])
-                break;
-        }
-
-        if (j == needleLen)
-            return 1;
-    }
-
-    return 0;
-}
-
-HSTRRES __stdcall gos_OpenResourceDLL(mc2::czstring FileName, const char** strings, int num)
-{
-    const char *error;
-    void *module;
-    get_string_by_id_fptr fptr;
-
-    /*
-        mc2res.dll string lookup is now owned by data/defs. Return a valid
-        string-resource handle without loading the DLL so gos_GetResourceString
-        resolves IDs through MC2Strings instead of the old resource library.
-
-        Stock-install fallback: if the FIT catalog is empty (data/defs missing
-        or unreadable), fall through to the legacy DLL load so the engine still
-        boots. Per-ID gaps in a loaded catalog still surface as <missing-string:>
-        markers; only a fully-empty catalog triggers DLL fallback.
-    */
-    if (MC2_IsMC2ResDLL(FileName))
-    {
-        if (MC2Strings::Load())
-        {
-            gos_StringRes* pstrres = new gos_StringRes();
-            pstrres->getStringByIdFptr = nullptr;
-            pstrres->module = nullptr;
-            pstrres->strings = nullptr;
-            pstrres->num_strings = 0;
-            return pstrres;
-        }
-
-        mc2::fmt::print_err("[MC2Strings] catalog empty, falling back to legacy DLL: {}\n", mc2::fmt::safe(FileName));
-    }
-
-	DL_GetError();
-
-    /* Load dynamically loaded library */
-    module = DL_Open(FileName);
-    gosASSERT(module);
-    if (!module) {
-        mc2::fmt::print_err("Couldn't open resourse dll: {}\n", mc2::fmt::safe(DL_GetError()));
-        return nullptr;
-    }
-
-	DL_GetError();    /* Clear any existing error */
-
-    /* Get symbol */
-    fptr = reinterpret_cast<get_string_by_id_fptr>(DL_LoadFunction(module, "getStringById"));
-    if ((error = DL_GetError()) || !fptr) {
-        mc2::fmt::print_err("Couldn't load function getStringById in {} (not exported?): {}\n", mc2::fmt::safe(FileName), mc2::fmt::safe(error ? error : "symbol is null"));
-        DL_Close(module);
-        return nullptr;
-    }
-
-    init_string_resources_fptr init_fptr;
-    init_fptr = reinterpret_cast<init_string_resources_fptr>(DL_LoadFunction(module, "initStringResources"));
-    if ((error = DL_GetError()) || !init_fptr) {
-        mc2::fmt::print_err("Couldn't load function initStringResources in {} (not exported?): {}\n", mc2::fmt::safe(FileName), mc2::fmt::safe(error ? error : "symbol is null"));
-        DL_Close(module);
-        return nullptr;
-    }
-    init_fptr();
-
-    gos_StringRes* pstrres = new gos_StringRes();
-    pstrres->getStringByIdFptr = fptr;
-    pstrres->module = module;
-
-    /* deprecated */
-    pstrres->strings = nullptr;
-    pstrres->num_strings = 0;
-
-    return pstrres;
-}
-void __stdcall gos_CloseResourceDLL(HSTRRES handle)
-{
-    gos_StringRes* pstrres = static_cast<gos_StringRes*>(handle);
-    gosASSERT(pstrres);
-
-    if (!pstrres)
-        return;
-
-    if (!pstrres->module)
-    {
-        delete pstrres;
-        return;
-    }
-
-    free_string_resources_fptr free_fptr;
-    DL_GetError();
-
-    const char *error;
-    free_fptr = reinterpret_cast<free_string_resources_fptr>(DL_LoadFunction(pstrres->module, "freeStringResources"));
-    if ((error = DL_GetError())) {
-        mc2::fmt::print_err("Couldn't find hello: {}\n", mc2::fmt::safe(error));
-    } else {
-        free_fptr();
-    }
-
-    DL_Close(pstrres->module);
-    delete pstrres;
-}
+    void* library = nullptr;
+    Lookup lookup = nullptr;
+};
 
 namespace {
+using ResourceHook = void (*)();
 
-// The text the provider holds for `id`, or nothing when it has none. Silent: the callers decide what a missing id costs.
-std::optional<std::string_view> lookupResourceString(HSTRRES handle, DWORD id)
+bool usesStockCatalog(mc2::czstring filename)
 {
-    gos_StringRes* pstrres = handle;
-    if (!pstrres)
-        return std::nullopt;
+    if (!filename)
+        return false;
 
-    /*
-        mc2res.dll handles are represented by module == NULL. Those IDs must
-        resolve through data/defs. Do not silently fall back to mc2res.dll.
-    */
-    if (!pstrres->module)
-    {
-        const char* fitText = MC2Strings::GetByLegacyId(static_cast<long>(id));
-        if (fitText && fitText[0])
-            return std::string_view(fitText);
-        return std::nullopt;
-    }
-
-    if (!pstrres->getStringByIdFptr)
-        return std::nullopt;
-
-    const char* text = pstrres->getStringByIdFptr(id);
-    if (!text)
-        return std::nullopt;
-    return std::string_view(text);
+    constexpr std::string_view prefix = "mc2res";
+    const std::string_view path(filename);
+    return std::search(path.begin(), path.end(), prefix.begin(), prefix.end(),
+        [](unsigned char actual, char expected) { return std::tolower(actual) == expected; }) != path.end();
 }
 
+// An empty DLL string is valid. The stock catalog treats an empty entry as missing.
+std::optional<std::string_view> lookupResourceString(HSTRRES handle, DWORD id)
+{
+    if (!handle)
+        return std::nullopt;
+    if (!handle->library)
+    {
+        const char* text = MC2Strings::GetByLegacyId(static_cast<long>(id));
+        if (text && *text)
+            return std::string_view(text);
+    }
+    else if (handle->lookup)
+    {
+        if (const char* text = handle->lookup(id))
+            return std::string_view(text);
+    }
+    return std::nullopt;
+}
 }  // namespace
+
+HSTRRES __stdcall gos_OpenResourceDLL(mc2::czstring filename, const char**, int)
+{
+    namespace platform = mc2::platform;
+    if (usesStockCatalog(filename))
+    {
+        if (MC2Strings::Load())
+            return new gos_StringRes{};
+        mc2::fmt::print_err("[MC2Strings] catalog empty, falling back to legacy DLL: {}\n", mc2::fmt::safe(filename));
+    }
+
+    void* library = platform::OpenSharedLibrary(filename);
+    if (!library)
+    {
+        mc2::fmt::print_err("Couldn't open resource DLL: {}\n", mc2::fmt::safe(platform::SharedLibraryError()));
+        return nullptr;
+    }
+
+    const auto lookup = reinterpret_cast<gos_StringRes::Lookup>(platform::LoadSharedFunction(library, "getStringById"));
+    const auto init = lookup
+        ? reinterpret_cast<ResourceHook>(platform::LoadSharedFunction(library, "initStringResources"))
+        : nullptr;
+    if (!init)
+    {
+        mc2::fmt::print_err("Couldn't load function {} in {} (not exported?): {}\n",
+            lookup ? "initStringResources" : "getStringById", mc2::fmt::safe(filename),
+            mc2::fmt::safe(platform::SharedLibraryError()));
+        platform::CloseSharedLibrary(library);
+        return nullptr;
+    }
+
+    init();
+    return new gos_StringRes{library, lookup};
+}
+
+void __stdcall gos_CloseResourceDLL(HSTRRES handle)
+{
+    namespace platform = mc2::platform;
+    gosASSERT(handle);
+    if (handle && handle->library)
+    {
+        const auto release = reinterpret_cast<ResourceHook>(platform::LoadSharedFunction(handle->library, "freeStringResources"));
+        if (release)
+            release();
+        else
+            mc2::fmt::print_err("Couldn't load function freeStringResources: {}\n", mc2::fmt::safe(platform::SharedLibraryError()));
+        platform::CloseSharedLibrary(handle->library);
+    }
+    delete handle;
+}
 
 const char* __stdcall gos_GetResourceString(HSTRRES handle, DWORD id)
 {
     gosASSERT(handle);
-
-    if (const std::optional<std::string_view> text = lookupResourceString(handle, id))
-        return text->data();   // a view over the provider's NUL-terminated string
-
-    gos_StringRes* pstrres = handle;
-    if (!pstrres)
-        return MC2Strings::MissingResourceId(id);
-    if (!pstrres->module)
-        return MC2Strings::MissingLegacyId(static_cast<long>(id));
-    if (pstrres->getStringByIdFptr)
-        mc2::fmt::print_err("Requested string id: {:d} not found, return missing marker\n", mc2::fmt::as_i32(id));
+    if (const auto text = lookupResourceString(handle, id))
+        return text->data();
+    if (handle)
+    {
+        if (!handle->library)
+            return MC2Strings::MissingLegacyId(static_cast<long>(id));
+        if (handle->lookup)
+            mc2::fmt::print_err("Requested string id: {:d} not found, return missing marker\n", mc2::fmt::as_i32(id));
+    }
     return MC2Strings::MissingResourceId(id);
 }
 
@@ -194,7 +119,7 @@ std::string gos_FormatResourceMessage(HSTRRES handle, DWORD id, std::span<const 
 {
     gosASSERT(handle);
     // Catalog handles share one compiled template per catalog revision; a legacy DLL handle is rare and compiled per call.
-    if (handle && !handle->module)
+    if (handle && !handle->library)
         return MC2Strings::FormatLegacyMessage(static_cast<long>(id), signature, args);
 
     MC2Strings::CompiledMessage compiled;

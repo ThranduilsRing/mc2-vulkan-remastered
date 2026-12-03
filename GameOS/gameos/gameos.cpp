@@ -32,7 +32,6 @@
 #define S_ISDIR(x) ((_S_IFDIR & (x))!=0)
 #endif
 
-#include "strres.h"
 
 #include "det_rng.h"          // DETERMINISTIC-RNG-1: GL-free LCG kernel
 #include "diagnostic_trace.h" // DETERMINISTIC-RNG-1: optional "RNG" JSONL trace
