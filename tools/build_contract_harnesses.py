@@ -156,6 +156,11 @@ def prepare_unit_tree(bdir, configure):
     signature = json.dumps(configure)
     configured = ((bdir / "CMakeCache.txt").is_file() and receipt.is_file()
                   and receipt.read_text(encoding="utf-8") == signature)
+    if configured:
+        cache = (bdir / "CMakeCache.txt").read_text(encoding="utf-8")
+        home = re.search(r"^CMAKE_HOME_DIRECTORY:INTERNAL=(.+)$", cache, re.M)
+        source = configure[configure.index("-S") + 1] if "-S" in configure else None
+        configured = bool(home and source and Path(home[1]).resolve() == Path(source).resolve())
     return configured, receipt, signature
 
 
