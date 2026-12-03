@@ -21,6 +21,14 @@
 
 namespace mc2::economy {
 
+inline std::string_view pilotDisplayName(std::string_view localized, std::string_view authored,
+                                        std::string_view callsign, std::string_view fileStem) {
+    for (const auto candidate : {localized, authored, callsign})
+        if (candidate.find_first_not_of(" \t\r\n") != std::string_view::npos)
+            return candidate;
+    return fileStem;
+}
+
 // Which features a campaign switches on. A campaign declares them by being (or depending on) the MCO / MC2X compat base.
 struct Profile {
     bool rpExchange   = false;  // RP -> C-Bills at mission end, C-Bills -> RP on request (MCO and MC2X)

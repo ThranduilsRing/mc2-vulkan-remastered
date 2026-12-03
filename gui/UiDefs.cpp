@@ -365,6 +365,39 @@ bool UiDefs::GameOSPage::coversLegacyControl(const char* kind, int index) const
     return false;
 }
 
+bool UiDefs::GameOSPage::drawButtonArt(const std::string& key, float x, float y, float w, float h,
+                                     const char* label, int fontSize, bool pressed)
+{
+    for (UiElement& source : impl->elements) {
+        if (source.key != key || source.kind != UiElement::Button || source.uvW <= 0 || source.uvH <= 0)
+            continue;
+        ensureTexture(source);
+        UiElement art = source;
+        if (pressed && art.uvPressedX >= 0) {
+            art.uvX = art.uvPressedX;
+            art.uvY = art.uvPressedY;
+        }
+        art.rect = {0, 0, art.uvW, art.uvH};
+        PageScale scale{w / art.uvW, h / art.uvH, x, y};
+        if (!label) { // Stretch the rail and black face while keeping the button's corners.
+            const PageScale page = currentPageScale(impl->localWidth, impl->localHeight);
+            art.rect.w = std::max(1, static_cast<int>(w / page.sx + 0.5f));
+            art.rect.h = std::max(1, static_cast<int>(h / page.sy + 0.5f));
+            scale.sx = w / art.rect.w;
+            scale.sy = h / art.rect.h;
+            art.hasNineSlice = true;
+            art.nineSlice[0] = art.nineSlice[2] = 28;
+            art.nineSlice[1] = art.nineSlice[3] = 10;
+        }
+        const bool drawn = drawUiImageElement(art, 0, 0, scale);
+        if (label)
+            GuiRuntime::DrawUiText(x, y, w, h, label, pressed ? source.pressedTextColor : source.textColor,
+                                  fontSize, 2, "Agency Regular");
+        return drawn;
+    }
+    return false;
+}
+
 bool UiDefs::GameOSPage::getElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h)
 {
     if (!isLoaded()) return false;
