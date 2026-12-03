@@ -562,21 +562,26 @@ def capture_trace(install: Path, arm: str, mission: str, seconds: int, out: Path
             # Park is logged before the first draw's cold uploads. A command
             # consumed on the next frame proves that draw has returned.
             camera_command(channel, "freeze_movers status\n", timeout=POST_LOAD_COMMAND_TIMEOUT)
+            park = pose if pose and pose != CORNER_PARK_POSE else None
+            if park:
+                x, y, rot, proj, alt = map(float, park.split("@", 1)[0].split(","))
+                camera_command(channel, f"bench_view {x} {y} {rot:.4f} {alt} {proj}\n")
             time.sleep(POST_LOAD_SETTLE)
+            if park or pan:
+                camera_command(channel, f"bench_output {out.with_suffix('.frames.jsonl')}\n")
             if pan:
-                channel.write_text(f"bench_output {out.with_suffix('.frames.jsonl')}\n", encoding="utf-8")
                 half_map = re.search(r"halfMap=([\d.]+)", game_log.read_text(encoding="utf-8", errors="replace"))
                 if not half_map:
                     raise RuntimeError("pan requires the terrain map extent receipt")
                 row["pan_half_map"] = float(half_map[1])
                 # An acknowledged command proves the first render has finished initializing.
-                if not pose or pose == CORNER_PARK_POSE:
+                if not park:
                     camera_command(channel, f"bench_view {half_map[1]} {half_map[1]} -45 5853.4658 12.5\n")
             row["measurement_start_epoch"] = time.time()
             overall_deadline = time.monotonic() + seconds + 90
             recorder = start_recorder()
             if pan:
-                pan_camera(channel, float(half_map[1]), seconds - 1, None if pose == CORNER_PARK_POSE else pose)
+                pan_camera(channel, float(half_map[1]), seconds - 1, park)
         print(f"[capture] game pid={gp.pid} arm={arm} mission={mission} "
               f"duration={duration}s fixed_ts={fixed_timestep} fps_cap={fps_cap} pose={pose}")
 
