@@ -28,16 +28,9 @@
 #include<string.h>
 #include<ctype.h>
 
-//#ifndef _MBCS
 #include<gameos.hpp>
 #include "mc2fmt.h"
 #include <algorithm>
-//#else
-//#include<assert.h>
-//#define gosASSERT assert
-//#define gos_Malloc malloc
-//#define gos_Free free
-//#endif
 
 //---------------------------------------------------------------------------
 // Static Globals
@@ -678,12 +671,7 @@ long CSVFile::open (FilePtr _parent, unsigned long fileSize, long numChild)
 }
 
 //---------------------------------------------------------------------------
-long CSVFile::create (char* fName)
-{
-	fName;
-	STOP(("CSV file write is not supported %s",fName));
-	return(-1);
-}
+long CSVFile::create(char*) { return -1; }
 
 //---------------------------------------------------------------------------
 void CSVFile::close (void)
@@ -783,15 +771,14 @@ long CSVFile::readFloat (DWORD row, DWORD col, float &value)
 	return(NO_ERR);
 }
 
-//---------------------------------------------------------------------------
-long CSVFile::readInt (DWORD row, DWORD col, int &value)
-{
-    long tmp;
-    long rv = readLong(row, col, tmp);
-    value = tmp;
-    return rv;
-}
 
+long CSVFile::readInt(DWORD row, DWORD column, int& value)
+{
+    long number = 0;
+    const auto status = readLong(row, column, number);
+    value = static_cast<int>(number);
+    return status;
+}
 //---------------------------------------------------------------------------
 long CSVFile::readLong (DWORD row, DWORD col, long &value)
 {
