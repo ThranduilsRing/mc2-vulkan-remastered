@@ -108,11 +108,11 @@ void MechBayScreen::update()
 		if ( wantRedesigned == classicStyle )
 		{
 			const auto previous = prefs.render;
-			prefs.render.mechLabLocations = wantRedesigned;
+			prefs.render.mechBayExperimental = wantRedesigned;
 			if ( !prefs.save() )
 				prefs.render = previous;
 			auto options = mc2::options::current();
-			options.mechLabLocations = wantRedesigned;
+			options.mechBayExperimental = wantRedesigned;
 			mc2::options::publish( options );
 			styleReloadPending = true;
 			return;

@@ -49,7 +49,7 @@ void MechBayScreen::init(FitIniFile* file)
 	LogisticsScreen::init( *file, "MechBayStatic", "MechBayTextEntry", "MechBayRect", "MechBayButton" );
 	defsHelpTextKey = "game.mcl_mb_layout.text.help_text";
 	fitPath = file->getFilename();
-	classicStyle = !mc2::options::current().mechLabLocations;
+	classicStyle = !mc2::options::current().mechBayExperimental;
 	if ( classicStyle )
 		loadDefsPageVariant( fitPath.c_str(), "_classic" );
 
