@@ -97,6 +97,7 @@ class MechLabScreen: public LogisticsScreen
 		aObject				payloadIcon;
 
 		ComponentIcon dragIcon;
+		ComponentIcon headerIcon;
 
 		LogisticsComponent*	pDragComponent;
 		LogisticsComponent*	pCurComponent;
