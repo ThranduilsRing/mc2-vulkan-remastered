@@ -17,6 +17,6 @@ skip="$(grep -v '^[[:space:]]*\(#\|$\)' scripts/box_contracts_pc_only.txt | past
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env
 BC=${BUILD_CPUS:-8-$(( $(nproc) - 1 ))}; BJ=0; for r in ${BC//,/ }; do BJ=$((BJ + ${r#*-} - ${r%-*} + 1)); done
 args=(-j$BJ --no-cache)
-export MC2_TEST_JOBS=$((BJ > 4 ? 4 : BJ))
+export MC2_BOX_CONTRACT_TEST_JOBS=$((BJ > 4 ? 4 : BJ))
 [ -n "$skip" ] && args+=(--skip-rows "^($skip)\$")
 nice -n 19 taskset -c "$BC" bash scripts/check-contracts.sh "${args[@]}" "$@"
