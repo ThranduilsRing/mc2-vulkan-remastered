@@ -66,13 +66,14 @@ constexpr std::string_view kGroupRow = "group:";   // a family header's key: eve
 template<class Entries>
 inline std::vector<CampaignListRow> campaignListRows(const Entries& entries, const std::vector<std::string>& openGroups) {
     std::vector<CampaignListRow> rows{{std::string(kStockNoModKey), "Carver V"}, {"::tutorial", "Training Sims"}};
-    const auto family = [](const auto& entry) -> std::string_view {
-        return entry.group.empty() ? "Other Campaigns" : std::string_view(entry.group);
-    };
+    const auto family = [](const auto& entry) -> std::string_view { return entry.group; };
     const auto open = [&](std::string_view group) { return std::find(openGroups.begin(), openGroups.end(), group) != openGroups.end(); };
+    // A campaign of no family (Keid V, a loose campaign mod) is a top-level row beside the stock ones (owner 12-03).
+    for (const auto& entry : entries)
+        if (entry.group.empty()) rows.push_back({entry.key, entry.text});
     std::vector<std::string> groups;
     for (const auto& entry : entries)
-        if (std::find(groups.begin(), groups.end(), family(entry)) == groups.end()) groups.emplace_back(family(entry));
+        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), family(entry)) == groups.end()) groups.emplace_back(family(entry));
     std::sort(groups.begin(), groups.end());   // MC2X above MechCommander Omnitech, whatever campaign sorts first
     for (const auto& group : groups) {
         const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return family(entry) == group; });
