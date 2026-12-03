@@ -17,14 +17,31 @@ FILLER_SRC=${FILLER_SRC:-$W/filler/src}; NIFTY_KEY=claude_nifty-mendeleev; IDLE_
 DRY=0; ARGS=(); for a in "$@"; do if [ "$a" = --dry-run ]; then DRY=1; else ARGS+=("$a"); fi; done
 act() { if [ $DRY = 1 ]; then echo "[lane_cleanup] would: $*"; else echo "[lane_cleanup] $*"; "$@"; fi; }
 
+legacy_watchdog() {
+  local p=$1 parent=$2 command=$3 script=$4 fd
+  # Old client-tie subshells can outlive their runner. They retain its argv
+  # but only have /dev/null descriptors, with no script or lane lock open.
+  [[ "$parent" = 1 && "$command" = "bash $script "* ]] || return 1
+  for fd in 0 1 2; do
+    [ "$(readlink "$p/fd/$fd")" = /dev/null ] || return 1
+  done
+  local fds=("$p"/fd/*)
+  [ "${#fds[@]}" = 3 ]
+}
+
 live() {   # live <key>: 0 when a process uses the lane
-  local k=$1 L=$LANES/$1 p c owner_pid owner_lane
+  local k=$1 L=$LANES/$1 p c pid parent command owner_pid owner_lane
   for p in "$LOCKS"/gpu*.owner; do
     [ -f "$p" ] || continue
     read -r owner_pid owner_lane _ < "$p"
     [ "$owner_lane" = "$k" ] && kill -0 "$owner_pid" 2>/dev/null && return 0
   done
-  ps -eo args | grep -v grep | grep -qF -e "$L/" -e ".box_lane_$k.sh" && return 0
+  while read -r pid parent command; do
+    case "$command" in
+      *"$L/"*|*".box_lane_$k.sh"*)
+        legacy_watchdog "/proc/$pid" "$parent" "$command" "$LANES/.box_lane_$k.sh" || return 0 ;;
+    esac
+  done < <(ps -eo pid=,ppid=,args=)
   [ "${NO_PROC_SCAN:-0}" = 1 ] || for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue; case "$c" in "$L"|"$L"/*) return 0;; esac; done
   [ -e "$L/.lane.lock" ] && { ( flock -n 8 ) 8<"$L/.lane.lock" || return 0; }
   return 1

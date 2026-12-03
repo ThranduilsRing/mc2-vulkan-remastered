@@ -135,6 +135,42 @@ def test_ccache_and_diskwatch_paths():
 
 # --- lane_cleanup.sh ----------------------------------------------------------------------------------------------
 
+def test_golden_parity_names_missing_and_changed_assets(tmp_path):
+    for rel in ("data/tgl/jagermech.glb", "data/tgl/128/a_treeclump1.ktx2", "art.fst"):
+        asset = tmp_path / rel
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(b"abc")
+    remote = {"art.fst": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "data/tgl/128/a_treeclump1.ktx2": "old"}
+    files = box_run.golden_files(tmp_path)
+    files["data/tgl/jaegermech.tgl"] = b"abc"
+    assert list(box_run.golden_mismatches(files, remote)) == [
+        ("data/tgl/128/a_treeclump1.ktx2", "hash mismatch"),
+        ("data/tgl/jagermech.glb", "missing"),
+        ("data/tgl/jaegermech.tgl", "missing"),
+    ]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses Linux /proc descriptor layout")
+def test_cleanup_distinguishes_orphan_watchdog_from_runner(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "fd").mkdir(parents=True)
+    for fd in ("0", "1", "2"):
+        (proc / "fd" / fd).symlink_to("/dev/null")
+    script = (BOX / "lane_cleanup.sh").read_text().split('case "${ARGS[0]:-}"')[0]
+    test = tmp_path / "watchdog.sh"
+    test.write_text(script + f'''
+set -e
+script=/workspace/lanes/.box_lane_zz_t.sh
+legacy_watchdog "{proc}" 1 "bash $script auto zz_t" "$script"
+! legacy_watchdog "{proc}" 42 "bash $script auto zz_t" "$script"
+touch "{proc}/fd/255"
+! legacy_watchdog "{proc}" 1 "bash $script auto zz_t" "$script"
+''')
+    result = bash(f'bash "{test.as_posix()}"')
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.fixture
 def lanes(tmp_path):
     w = tmp_path / "w"
