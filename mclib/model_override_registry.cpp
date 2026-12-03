@@ -326,7 +326,7 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolve(mc2::czstring override
     for (const auto& r : records_)
         if (r.overrideClass == cls && r.appearanceName == name) {
             if (cls == "tree" && r.manifestDir == "data/model_overrides" && !mc2::options::current().updatedTrees)
-                return nullptr;
+                break;
             return &r;
         }
     return nullptr;
