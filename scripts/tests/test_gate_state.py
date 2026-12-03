@@ -10,6 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import merge_gate as gate
+import console_child  # noqa: E402
 
 
 @pytest.fixture
@@ -445,8 +446,7 @@ def test_merge_r_pin_commit_resumes_only_failed_harnesses(journal, monkeypatch, 
     root, exe = journal[0].parent, journal[1]
     monkeypatch.setattr(gate, 'ROOT', root)
     def git(*args):
-        return subprocess.check_output(['git', '-C', str(root), *args], text=True,
-                                       **gate.console_child.child_kwargs(redirected=True)).strip()
+        return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), *args], text=True).strip()
     git('init', '-q')
     git('config', 'user.name', 'gate test')
     git('config', 'user.email', 'gate@test.invalid')

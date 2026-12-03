@@ -36,10 +36,9 @@ WIDE_BOMS = (b"\xff\xfe", b"\xfe\xff", b"\x00\x00\xfe\xff")
 
 
 def git(repo: Path, *args: str, data: bytes | None = None) -> bytes:
-    result = subprocess.run(
+    result = console_child.run_console(subprocess.run,
         ["git", *args], cwd=repo, input=data, stdout=subprocess.PIPE,
         stderr=subprocess.PIPE, timeout=30,
-        **console_child.child_kwargs(redirected=True),
     )
     if result.returncode:
         detail = result.stderr.decode("utf-8", "replace").strip()

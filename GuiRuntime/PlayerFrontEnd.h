@@ -60,23 +60,24 @@ bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit);
 // One Game List row: a campaign key, a stock key or a family header; `text` is what the row shows.
 struct CampaignListRow { std::string key, text; };
 constexpr std::string_view kGroupRow = "group:";   // a family header's key: every campaign key carries "::", so it never collides
-// The Game List's rows: the stock campaigns (no tag), every standalone campaign, then each family's header and, while open, its campaigns.
+// Stock campaigns and collapsible pack groups, including packs with no declared family.
 template<class Entries>
 inline std::vector<CampaignListRow> campaignListRows(const Entries& entries, const std::vector<std::string>& openGroups) {
     std::vector<CampaignListRow> rows{{std::string(kStockNoModKey), "Carver V"}, {"::tutorial", "Training Sims"}};
-    for (const auto& entry : entries)
-        if (entry.group.empty()) rows.push_back({entry.key, entry.text});
+    const auto family = [](const auto& entry) -> std::string_view {
+        return entry.group.empty() ? "Other Campaigns" : std::string_view(entry.group);
+    };
     const auto open = [&](std::string_view group) { return std::find(openGroups.begin(), openGroups.end(), group) != openGroups.end(); };
     std::vector<std::string> groups;
     for (const auto& entry : entries)
-        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
+        if (std::find(groups.begin(), groups.end(), family(entry)) == groups.end()) groups.emplace_back(family(entry));
     std::sort(groups.begin(), groups.end());   // MC2X above MechCommander Omnitech, whatever campaign sorts first
     for (const auto& group : groups) {
-        const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return entry.group == group; });
+        const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return family(entry) == group; });
         rows.push_back({std::string(kGroupRow) + group, (open(group) ? "- " : "+ ") + group + " (" + std::to_string(count) + ")"});
         if (open(group))
             for (const auto& entry : entries)
-                if (entry.group == group) rows.push_back({entry.key, "    " + entry.text});
+                if (family(entry) == group) rows.push_back({entry.key, "    " + entry.text});
     }
     return rows;
 }

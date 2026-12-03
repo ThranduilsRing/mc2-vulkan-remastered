@@ -83,7 +83,6 @@ namespace gosFX {
 gosFX::Event::Event(const Event& event)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	m_time = event.m_time;
 	m_flags = event.m_flags;
@@ -100,7 +99,6 @@ gosFX::Event::Event(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	*stream >> m_time >> m_flags >> m_effectID >> m_localToParent;
 }
@@ -115,9 +113,7 @@ gosFX::Event*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	Event *event = new Event(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return event;
 }
@@ -145,7 +141,6 @@ gosFX::Effect__Specification::Effect__Specification(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	if (gfx_version < 9)
 	{
@@ -205,7 +200,6 @@ gosFX::Effect__Specification::Effect__Specification(
 )
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_class = class_id;
 }
 
@@ -226,10 +220,8 @@ gosFX::Effect__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	Effect__Specification *spec =
 		new gosFX::Effect__Specification(EffectClassID, stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -324,7 +316,6 @@ void
 {
 	Check_Object(this);
 	Check_Object(spec);
-	gos_PushCurrentHeap(Heap);
 
 	Verify(spec->m_class == m_class);
 	m_name = spec->m_name;
@@ -353,7 +344,6 @@ void
 	m_maximumChildSeed = spec->m_maximumChildSeed;
 	m_state = spec->m_state;
 
-	gos_PopCurrentHeap();
 }
 
 //------------------------------------------------------------------------------
@@ -364,7 +354,6 @@ void
 	Check_Object(this);
 	Check_Object(event);
 	Verify(event->m_time >= 0.0f && event->m_time <= 1.0f);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//-----------------------------------------------------------
@@ -390,7 +379,6 @@ void
 	gosFX::Effect::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			EffectClassID,
@@ -424,7 +412,6 @@ gosFX::Effect::Effect(
 {
 	Check_Pointer(this);
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_specification = spec;
 	m_age = 0.0f;
 	m_flags = flags;
@@ -466,9 +453,7 @@ gosFX::Effect*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	Effect *effect = new gosFX::Effect(DefaultData, spec, flags);
-	gos_PopCurrentHeap();
 
 	return effect;
 }
@@ -488,7 +473,6 @@ void
 {
 	Check_Object(this);
 	Check_Pointer(info);
-	gos_PushCurrentHeap(Heap);
 
 	// C10: per-ClassID per-Start-event counter (env-gated, default-off).
 	// Plan v6 §B1 C10: classify gosFX ClassID distribution in stock content
@@ -563,7 +547,6 @@ void
 			"legacy", "legacy-table", 0u, 0u, 0u, 0ull,
 			Stuff::Random::GetDrawCount());
 	}
-	gos_PopCurrentHeap();
 }
 
 //------------------------------------------------------------------------------
@@ -573,7 +556,6 @@ bool gosFX::Effect::Execute(ExecuteInfo *info)
 	Check_Object(this);
 	Check_Pointer(info);
 	Verify(IsExecuted());
-	gos_PushCurrentHeap(Heap);
 
 	// Q2-S0 instrumentation only (no behavior change). Coarse Tracy zone +
 	// inclusive-cycle bucket for the per-effect base Execute.
@@ -730,7 +712,6 @@ bool gosFX::Effect::Execute(ExecuteInfo *info)
 	// Tell our parent if we need to die
 	//----------------------------------
 	//
-	gos_PopCurrentHeap();
 	return IsExecuted();
 }
 

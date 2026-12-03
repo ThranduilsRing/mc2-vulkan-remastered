@@ -40,7 +40,7 @@ def _read_tlog(path):
 
 
 def _tracked_lower():
-    out = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split("\n")
+    out = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split("\n")
     return {p.lower(): p for p in out if p}
 
 

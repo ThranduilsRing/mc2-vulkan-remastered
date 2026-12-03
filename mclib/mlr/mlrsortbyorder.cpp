@@ -20,7 +20,6 @@ void
 	MLRSortByOrder::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRSortByOrderClassID,
@@ -45,10 +44,8 @@ void
 MLRSortByOrder::MLRSortByOrder(MLRTexturePool *tp) :
 	MLRSorter(DefaultData, tp)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	int i;
 
-	gos_PushCurrentHeap(StaticHeap);
 	for(i=0;i<MLRState::PriorityCount;i++)
 	{
 		lastUsedInBucket[i] = 0;
@@ -59,7 +56,6 @@ MLRSortByOrder::MLRSortByOrder(MLRTexturePool *tp) :
 	{
 		alphaSort[i] = new SortAlpha;
 	}
-	gos_PopCurrentHeap();
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -68,13 +64,11 @@ MLRSortByOrder::~MLRSortByOrder()
 {
 	int i;
 
-	gos_PushCurrentHeap(StaticHeap);
 	for(i=0;i<alphaSort.size();i++)
 	{
 		delete alphaSort[i];
 	}
 	std::vector<SortAlpha*>().swap(alphaSort);
-	gos_PopCurrentHeap();
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

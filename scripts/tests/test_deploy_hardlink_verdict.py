@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import deploy_payload as dp
 import pytest
+import console_child  # noqa: E402
 
 
 @pytest.fixture
@@ -163,9 +164,8 @@ def test_tests_only_commit_after_the_gate_keeps_the_verdict(tmp_path):
     import console_child
     r = str(tmp_path / "r")
     def g(*a):
-        return subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, text=True,
-                              **console_child.child_kwargs(redirected=True)).stdout.strip()
-    subprocess.run(["git", "init", "-q", r], check=True, **console_child.child_kwargs())
+        return console_child.run_console(subprocess.run, ["git", "-C", r, *a], check=True, capture_output=True, text=True).stdout.strip()
+    console_child.run_console(subprocess.run, ["git", "init", "-q", r], check=True)
     g("config", "user.email", "t@t"); g("config", "user.name", "t")
     for rel in ("code/a.cpp", "scripts/tests/test_x.py", "tools/mc2texcook/cook.py"):
         p = Path(r, rel); p.parent.mkdir(parents=True, exist_ok=True); p.write_text("1\n")

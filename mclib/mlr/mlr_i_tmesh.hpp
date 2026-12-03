@@ -64,7 +64,6 @@ namespace MidLevelRenderer {
 				)
 				{
 					Check_Object(this);
-					Verify(gos_GetCurrentHeap() == Heap);
 					numOfTriangles = subprimitive_count;
 					testList.resize(numOfTriangles);
 					facePlanes.resize(numOfTriangles);

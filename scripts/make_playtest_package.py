@@ -66,8 +66,7 @@ def verified_exe_commit(source, manifest_commit, repository=None, ref=None):
     if not re.fullmatch(r'[0-9a-f]{40}', manifest_commit or '') or (
             exe_fingerprint.sha_agrees(fp['sha'], manifest_commit) is not True):
         raise ValueError(f"exe fingerprint {fp['sha']} != manifest src_commit {manifest_commit}")
-    ancestor = subprocess.run(['git', '-C', str(repository), 'merge-base', '--is-ancestor', manifest_commit, ref],
-                              **console_child.child_kwargs(redirected=True)).returncode
+    ancestor = console_child.run_console(subprocess.run, ['git', '-C', str(repository), 'merge-base', '--is-ancestor', manifest_commit, ref]).returncode
     if ancestor:
         raise ValueError(f'exe commit {manifest_commit} is not an ancestor of {ref}')
     return manifest_commit
@@ -110,8 +109,7 @@ def hard_denied(rel):
 
 def clean_head(repository=REPOSITORY):
     def git(*args):
-        return subprocess.check_output(['git', '-C', str(repository), *args], text=True,
-                                       **console_child.child_kwargs(redirected=True)).strip()
+        return console_child.run_console(subprocess.check_output, ['git', '-C', str(repository), *args], text=True).strip()
     head = git('rev-parse', 'HEAD')
     if git('status', '--porcelain', '--untracked-files=all'):
         raise ValueError('package receipt requires a clean tree')

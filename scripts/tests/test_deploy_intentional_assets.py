@@ -23,8 +23,7 @@ def assets(tmp_path, monkeypatch):
     for args in (("init",), ("add", "intentional-asset-changes.json"),
                  ("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                   "-c", "core.hooksPath=NUL", "commit", "-m", "declare")):
-        subprocess.run(["git", "-C", str(source), *args], check=True, capture_output=True,
-                       **console_child.child_kwargs(redirected=True))
+        console_child.run_console(subprocess.run, ["git", "-C", str(source), *args], check=True, capture_output=True)
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda _: {})
     monkeypatch.setattr(dp, "ensure_engine_normal_cooks", lambda _: None)
     return source, target, store, declared
