@@ -1,5 +1,27 @@
 # Third-Party Notices
 
+## Runtime libraries shipped as DLLs
+
+The game folder ships these libraries as separate DLLs. Each library's full licence text is in the `licenses/` folder next to this file.
+
+| DLL(s) | Library | Version | Licence | Licence file |
+|---|---|---|---|---|
+| SDL3.dll | SDL | 3.4.20 | zlib (bundled components listed in the file) | licenses/SDL3.txt |
+| SDL3_mixer.dll | SDL_mixer | 3.2.4 | zlib | licenses/SDL3_mixer.txt |
+| SDL3_ttf.dll | SDL_ttf | 3.2.2 | zlib | licenses/SDL3_ttf.txt |
+| freetype.dll | FreeType | 2.15.0 | FreeType License (FTL), used under the FTL | licenses/FreeType.txt |
+| libpng16.dll | libpng | 1.6.59 | libpng License v2 | licenses/libpng.txt |
+| libz.dll | zlib | 1.4 | zlib | licenses/zlib.txt |
+| bz2.dll | bzip2 | 1.0.8 | bzip2 License (BSD-style) | licenses/bzip2.txt |
+| brotlicommon.dll, brotlidec.dll | Brotli | 1.2.1 | MIT | licenses/brotli.txt |
+| avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll, swscale-8.dll | FFmpeg | n7.1.3-45-g2d6ee37238 (BtbN lgpl-shared build, tag autobuild-2026-04-23-13-16) | LGPL v3 (dynamically linked; you may replace these DLLs with your own build) | licenses/FFmpeg-LGPL-3.0.txt, licenses/GPL-3.0.txt |
+| amd_fidelityfx_vk.dll | AMD FidelityFX SDK (FSR) | as shipped in 3rdparty/fidelityfx | MIT-style (AMD) | licenses/AMD-FidelityFX.txt |
+| msvcp140*.dll, vcruntime140*.dll | Microsoft Visual C++ Runtime | 14.x | Microsoft Visual Studio redistributable terms | - |
+
+Portions of this software are copyright © 2025 The FreeType Project (https://freetype.org). All rights reserved.
+
+FFmpeg source: https://github.com/FFmpeg/FFmpeg at n7.1.3-45-g2d6ee37238. Build scripts: https://github.com/BtbN/FFmpeg-Builds (tag autobuild-2026-04-23-13-16).
+
 ## ENet v1.3.18
 MIT License, copyright (c) 2002-2024 Lee Salzman.
 Source: https://github.com/lsalzman/enet/tree/v1.3.18
