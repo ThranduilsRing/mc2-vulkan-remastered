@@ -301,6 +301,7 @@ struct ColorPropIsland : mc2vk::IslandState {
         VkDeviceSize pktCap = 0, runCap = 0, compactCap = 0, cmdCap = 0;
         mc2vk::OwnedBuffer instances;
         VkDeviceSize instanceCap = 0;
+        std::vector<uint8_t> instanceSnapshot;
         std::optional<PropRecordCacheKey> uploaded;
     };
     PropGpu gpu[mc2vk::kMaxFramesInFlight];
@@ -2315,6 +2316,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         auto& g = s->gpu[par];
         if (!g.instances || instBytes > g.instanceCap) {
             g.instances.reset();
+            g.instanceSnapshot.clear();
             g.instanceCap = std::max<VkDeviceSize>(instBytes + instBytes / 2, sizeof(GpuStaticPropInstance));
             if (!make_buffer(s, g.instances, g.instanceCap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true,
                              "colorprop.instances", static_cast<int>(par))) {
@@ -2322,11 +2324,27 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
             }
             s->ringBound[par][1] = VK_NULL_HANDLE; // allocator may recycle the same VkBuffer handle
         }
-        // The retired slot receives the published bytes directly. Keeping a
-        // second CPU snapshot costs more than the upload it would avoid.
-        if (!g.instances.upload(feed.instances112, instBytes, 0)) {
-            setFallback("instance_upload_failed"); s->disabled = true; return 0;
+        // Compare in cached RAM. Reading the mapped Vulkan allocation can be
+        // slow, and uploading an entire forest for a few LOD changes is costly.
+        constexpr size_t kBlockBytes = 4096;
+        const auto* src = static_cast<const uint8_t*>(feed.instances112);
+        const size_t bytes = static_cast<size_t>(instBytes);
+        const size_t previousBytes = g.instanceSnapshot.size();
+        g.instanceSnapshot.resize(bytes);
+        auto* previous = g.instanceSnapshot.data();
+        uint8_t* dst = nullptr;
+        for (size_t offset = 0; offset < bytes; offset += kBlockBytes) {
+            const size_t count = (std::min)(bytes - offset, kBlockBytes);
+            if (offset + count <= previousBytes && std::memcmp(previous + offset, src + offset, count) == 0)
+                continue;
+            if (!dst) dst = static_cast<uint8_t*>(g.instances.map());
+            if (!dst) {
+                setFallback("instance_upload_failed"); s->disabled = true; return 0;
+            }
+            std::memcpy(dst + offset, src + offset, count);
+            std::memcpy(previous + offset, src + offset, count);
         }
+        if (dst) g.instances.unmap();
     }
     g_health.instRecords = instanceCount;
     const double instanceUploadUs = usSince(tInstanceUpload0);
