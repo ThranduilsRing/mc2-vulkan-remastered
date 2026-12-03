@@ -141,7 +141,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     if (!out) return 0;
     if (!s_geometryFinalized || s_fatalRegistrationFailure) return 0;
     static std::vector<GpuStaticPropInstance> s_colorFeedFlat;
+    static std::vector<PropInstanceRun> colorRuns;
+    static uint64_t instanceGeneration = 1;
+    colorRuns.clear();
     size_t feedCursor = 0;
+    bool feedChanged = false;
 
     // Grouped by typeID for correct per-type geometry addressing (the island issues
     // one type-run per contiguous typeID block via firstInstance). Deterministic
@@ -156,8 +160,19 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     // every (type, LOD) is still one contiguous run (one instanced draw) and the HZB pass sees the same feed.
     static const bool s_lodOn = mc2::gate::get<"MC2_VK_PROP_LOD">();
     static std::unordered_map<uint32_t, std::vector<GpuStaticPropInstance>> s_lodOut;
-    static std::unordered_map<uint32_t, PropLodTierCache<GpuStaticPropInstance, kMaxPropLods>> s_lodCache;
-    static std::unordered_map<uint32_t, const std::vector<GpuStaticPropInstance>*> persistentTiers;
+    struct PersistentLodRoute {
+        PropLodTierCache<GpuStaticPropInstance, kMaxPropLods> exact;
+        std::array<std::vector<GpuStaticPropInstance>, kMaxPropLods> blend;
+        std::array<float, 6> projection{};
+        float maxDistance = 0.0f;
+        bool reusable = false;
+    };
+    static std::unordered_map<uint32_t, PersistentLodRoute> s_lodCache;
+    struct PersistentTier {
+        const std::vector<GpuStaticPropInstance>* exact;
+        const std::vector<GpuStaticPropInstance>* blend;
+    };
+    static std::unordered_map<uint32_t, PersistentTier> persistentTiers;
     persistentTiers.clear();
     static const bool s_statsOn = mc2_diag::tagRequested("TREE_LOD_STATS");
     const bool lodActive = s_lodOn && !s_lodGroups.empty();
@@ -174,27 +189,44 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         const float* m = vu.worldToClipGL;   // row-major storage, row-vector transform
         const float rowY = std::sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
         const float vpScale = mainView.viewport[3] > 0 ? 2160.0f / static_cast<float>(mainView.viewport[3]) : 1.0f;
+        const std::array<float, 6> projection{m[3], m[7], m[11], m[15], rowY, vpScale};
         float maxTreeD = 0.0f;
         auto route = [&](const GpuStaticPropInstance* b, const GpuStaticPropInstance* e, const PropLodGroup& g,
-                         const size_t* slots, const auto& outputs, uint8_t* snapshots = nullptr, bool staticOnly = false) {
+                         const size_t* slots, const auto& outputs, float& maxDistance,
+                         uint8_t* snapshots = nullptr, bool staticOnly = false) {
+            std::array<float, kMaxPropLods> lower{}, upper{};
+            if (staticOnly) for (int tier = 1; tier < g.count; ++tier) {
+                lower[tier] = g.dist[tier] * (1.0f - kBand);
+                upper[tier] = g.dist[tier] * (1.0f + kBand);
+            }
+            const bool useProjectedDistance = g.tree && rowY > 1e-6f;
             for (; b != e; ++b) {
                 const StaticPropOrigin o = staticPropOriginRender(b->modelMatrix);
-                const float dx = o.x - cx, dy = o.y - cy, dz = o.z - cz;
-                float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (g.tree && rowY > 1e-6f) d = propLodProjectedDistance(m, o, rowY, vpScale);
-                if (s_statsOn && g.tree) maxTreeD = (std::max)(maxTreeD, d);
+                float d;
+                if (useProjectedDistance) {
+                    d = propLodProjectedDistance(m, o, rowY, vpScale);
+                } else {
+                    const float dx = o.x - cx, dy = o.y - cy, dz = o.z - cz;
+                    d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                }
+                if (s_statsOn && g.tree) maxDistance = (std::max)(maxDistance, d);
                 uint8_t& lod = slots ? s_lodState.dense(*slots++) : s_lodState[propLodKey(*b)];
-                propLodAdvance(lod, d, std::span<const float>(g.dist, static_cast<size_t>(g.count)), kBand);
                 int blendTier = -1;
                 float blend = 0.0f;
-                if (staticOnly) for (int tier = 1; tier < g.count; ++tier) {
-                    const float lo = g.dist[tier] * (1.0f - kBand), hi = g.dist[tier] * (1.0f + kBand);
-                    if (d > lo && d < hi) { blendTier = tier; blend = (d - lo) / (hi - lo); break; }
+                uint8_t exactTier = 0;
+                if (staticOnly) {
+                    for (int tier = 1; tier < g.count; ++tier) {
+                        const float lo = lower[tier], hi = upper[tier];
+                        if (d > lo && d < hi) {
+                            blendTier = tier;
+                            blend = (d - lo) / (hi - lo);
+                            break;
+                        }
+                        if (exactTier + 1 == tier && d >= g.dist[tier]) ++exactTier;
+                    }
                 }
-                if (staticOnly && blendTier < 0) {
-                    lod = 0;
-                    while (lod + 1 < g.count && d >= g.dist[lod + 1]) ++lod;
-                }
+                if (staticOnly && blendTier < 0) lod = exactTier;
+                else propLodAdvance(lod, d, std::span<const float>(g.dist, static_cast<size_t>(g.count)), kBand);
                 if (snapshots) {
                     *snapshots++ = blendTier >= 0 ? uint8_t{255} : lod;
                     if (blendTier < 0) continue;
@@ -215,6 +247,8 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         };
         { ZoneScopedN("MainFeed.LODRoute.Groups"); MC2_HITCH_CAUSE("MainFeed.LODRoute.Groups");
         for (const auto& [src, g] : s_lodGroups) {
+            const auto bt = s_bucketsByType.find(src);
+            const bool hasDynamic = bt != s_bucketsByType.end() && !std::get<1>(*bt).instances.empty();
             bool overlapping = false;
             for (int tier = 0; tier < g.count; ++tier) overlapping |= s_lodTargetUses.at(g.target[tier]) > 1;
             std::array<std::vector<GpuStaticPropInstance>*, kMaxPropLods> outputs{};
@@ -230,23 +264,40 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                         else ++cached;
                     }
                 }
-                if (overlapping) route(stVec.data(), stVec.data() + stVec.size(), g, slots.indices.data(), outputs, nullptr, true);
+                if (overlapping) route(stVec.data(), stVec.data() + stVec.size(), g, slots.indices.data(), outputs, maxTreeD, nullptr, true);
                 else {
-                    static std::vector<uint8_t> snapshots;
-                    snapshots.resize(stVec.size());
-                    route(stVec.data(), stVec.data() + stVec.size(), g, slots.indices.data(), outputs, snapshots.data(), true);
                     auto& cache = s_lodCache[src];
-                    cache.refresh(std::span<const GpuStaticPropInstance>(stVec), rebound,
-                        [&](size_t i) { return snapshots[i]; },
-                        [&](GpuStaticPropInstance inst, uint8_t tier) { inst.typeID = g.target[tier]; return inst; });
-                    for (int tier = 0; tier < g.count; ++tier) persistentTiers[g.target[tier]] = &cache.tiers[tier];
+                    // A dynamic submit can share a hysteresis key with the store.
+                    // Route both together whenever the source has dynamic instances.
+                    const bool reusable = g.tree && rowY > 1e-6f && !hasDynamic;
+                    if (rebound || !reusable || !cache.reusable || cache.projection != projection) {
+                        static std::vector<uint8_t> snapshots;
+                        snapshots.resize(stVec.size());
+                        std::array<std::vector<GpuStaticPropInstance>*, kMaxPropLods> blendOutputs{};
+                        for (int tier = 0; tier < g.count; ++tier) {
+                            cache.blend[tier].clear();
+                            blendOutputs[tier] = &cache.blend[tier];
+                        }
+                        cache.maxDistance = 0.0f;
+                        route(stVec.data(), stVec.data() + stVec.size(), g, slots.indices.data(),
+                              blendOutputs, cache.maxDistance, snapshots.data(), true);
+                        cache.exact.refresh(std::span<const GpuStaticPropInstance>(stVec), rebound,
+                            [&](size_t i) { return snapshots[i]; },
+                            [&](GpuStaticPropInstance inst, uint8_t tier) { inst.typeID = g.target[tier]; return inst; });
+                        cache.projection = projection;
+                        cache.reusable = reusable;
+                    }
+                    maxTreeD = (std::max)(maxTreeD, cache.maxDistance);
+                    for (int tier = 0; tier < g.count; ++tier) {
+                        persistentTiers[g.target[tier]] = {&cache.exact.tiers[tier], &cache.blend[tier]};
+                    }
                 }
             }
-            if (auto bt = s_bucketsByType.find(src); bt != s_bucketsByType.end()) {
+            if (hasDynamic) {
                 const auto& [bkTid, pb] = *bt;
                 const GpuStaticPropInstance* d0 = pb.instances.data();
                 const uint32_t n  = static_cast<uint32_t>(pb.instances.size());
-                route(d0, d0 + n, g, nullptr, outputs);
+                route(d0, d0 + n, g, nullptr, outputs, maxTreeD);
             }
         }
         }
@@ -259,7 +310,10 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 inst[tier] += vec.size(); tris[tier] += vec.size() * static_cast<uint64_t>(s_types[tid].source->GetNumTypeTriangles());
             };
             for (const auto& [tid, vec] : s_lodOut) countTier(tid, vec);
-            for (const auto& [tid, vec] : persistentTiers) countTier(tid, *vec);
+            for (const auto& [tid, tier] : persistentTiers) {
+                countTier(tid, *tier.exact);
+                countTier(tid, *tier.blend);
+            }
             mc2::fmt::print_err("[TREE_LOD_STATS] frame={} lodActive={} d={} rowY={} viewport={}x{} inst={} {} {} {} {} tris={} {} {} {} {}\n", mainView.frame, lodActive, maxTreeD, rowY, mainView.viewport[2], mainView.viewport[3], mc2::fmt::as_u64(inst[0]), mc2::fmt::as_u64(inst[1]), mc2::fmt::as_u64(inst[2]), mc2::fmt::as_u64(inst[3]), mc2::fmt::as_u64(inst[4]),
                 mc2::fmt::as_u64(tris[0]), mc2::fmt::as_u64(tris[1]), mc2::fmt::as_u64(tris[2]), mc2::fmt::as_u64(tris[3]), mc2::fmt::as_u64(tris[4]));
         }
@@ -272,36 +326,45 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     for (const auto& [storeType, storeInsts] : s_persistentStaticStore) typeIds.push_back(storeType);
     for (const auto& [bucketType, bucketRef] : s_bucketsByType) typeIds.push_back(bucketType);
     if (lodActive) for (const auto& [lodTid, lodVec] : s_lodOut) if (!lodVec.empty()) typeIds.push_back(lodTid);
-    if (lodActive) for (const auto& [tid, vec] : persistentTiers) if (!vec->empty()) typeIds.push_back(tid);
+    if (lodActive) for (const auto& [tid, tier] : persistentTiers)
+        if (!tier.exact->empty() || !tier.blend->empty()) typeIds.push_back(tid);
     std::sort(typeIds.begin(), typeIds.end());
     typeIds.erase(std::unique(typeIds.begin(), typeIds.end()), typeIds.end());
     }
     { ZoneScopedN("VKIsl.Props.MainFeed.Flatten"); MC2_HITCH_CAUSE("VKIsl.Props.MainFeed.Flatten");
     for (uint32_t tid : typeIds) {
-        if (lodActive) if (auto p = persistentTiers.find(tid); p != persistentTiers.end())
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*p->second));
+        const auto first = static_cast<uint32_t>(feedCursor);
+        if (lodActive) if (auto p = persistentTiers.find(tid); p != persistentTiers.end()) {
+            const auto& [type, tier] = *p;
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier.exact));
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*tier.blend));
+        }
         if (lodActive) if (auto lo = s_lodOut.find(tid); lo != s_lodOut.end()) {
             const auto& [loTid, loVec] = *lo;
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(loVec));
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(loVec));
         }
-        if (lodActive && s_lodGroups.count(tid)) continue; // already re-typed above
-        auto it = s_persistentStaticStore.find(tid);
-        if (it != s_persistentStaticStore.end()) {
-            const auto& [storeKey, insts] = *it;
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(insts));
+        if (!lodActive || !s_lodGroups.count(tid)) {
+            if (auto it = s_persistentStaticStore.find(tid); it != s_persistentStaticStore.end()) {
+                const auto& [storeType, instances] = *it;
+                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(instances));
+            }
+            if (auto it = s_bucketsByType.find(tid); it != s_bucketsByType.end()) {
+                const auto& [bucketType, bucket] = *it;
+                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(bucket.instances));
+            }
         }
-        auto bt = s_bucketsByType.find(tid);
-        if (bt != s_bucketsByType.end()) {
-            const auto& [bucketKey, b] = *bt;
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(b.instances));
-        }
+        if (feedCursor != first) colorRuns.push_back({tid, first, static_cast<uint32_t>(feedCursor) - first});
     }
     }
+    if (feedChanged || s_colorFeedFlat.size() != feedCursor) ++instanceGeneration;
     s_colorFeedFlat.resize(feedCursor);
     if (s_colorFeedFlat.empty()) return 0;
 
     out->instances112 = s_colorFeedFlat.data();
     out->count        = static_cast<uint32_t>(s_colorFeedFlat.size());
+    out->runs         = colorRuns.data();
+    out->runCount     = static_cast<uint32_t>(colorRuns.size());
+    out->instanceGeneration = instanceGeneration;
     const float* mvp = gos_GetObjectFixBMVPMat4();
     if (mvp) std::memcpy(out->worldToClipGL, mvp, sizeof(out->worldToClipGL));
     else     std::memset(out->worldToClipGL, 0, sizeof(out->worldToClipGL));

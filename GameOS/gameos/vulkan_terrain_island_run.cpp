@@ -780,6 +780,8 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
     const auto specKey = mc2::terrain::terrainSpecKey(common, target != nullptr,
         {static_cast<uint32_t>(s->colorRes->format), static_cast<uint32_t>(s->normalRes->format), static_cast<uint32_t>(s->depthRes->format)});
     const auto sunTlas = target ? nullptr : mc2vk::rt::scene::sunShadowTlas();
+    if (sunTlas && s->sunPipe && feed.shadowsEnabled)
+        mc2vk::rt::scene::bakeTerrainSun(feed, s->heightBuf.get(), s->visualHeightReady ? s->visualHeightBuf.get() : VK_NULL_HANDLE);
     const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(s->sunSets[par]);
     s->sunSet = VK_NULL_HANDLE;
     if (useSun) {

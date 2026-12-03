@@ -2,6 +2,7 @@
 #include "utilities.h"
 #include "gameos_resource.hpp"
 #include "../../code/unit_name_slot.h"
+#include "../../code/unit_display_name.h"
 #include "utils/mc2log.h"
 
 #include <algorithm>
@@ -311,6 +312,13 @@ TEST_CASE("resource_strings/owning cLoadString preserves bounded rejection")
     CHECK(cLoadString(42, 5).empty());
     CHECK(fixture.diagnostics() ==
         "[RESOURCE_STRING v1] event=too_long id=42 source_length=5 capacity=5 copied=0\n");
+}
+
+TEST_CASE("pilot callsign uses the authored name when the campaign resource is missing")
+{
+    CHECK(mc2::names::pilotCallsign("", "Rebel", "pmwrebel") == "Rebel");
+    CHECK(mc2::names::pilotCallsign("", "", "pmwrebel") == "pmwrebel");
+    CHECK(mc2::names::pilotCallsign("Twitch", "Other", "pmwtwitch") == "Twitch");
 }
 
 TEST_CASE("resource_strings/slotOrFallback keeps only a name-like slot or one that already names the fallback")

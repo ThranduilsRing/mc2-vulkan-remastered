@@ -301,6 +301,8 @@ struct ColorPropIsland : mc2vk::IslandState {
         VkDeviceSize pktCap = 0, runCap = 0, compactCap = 0, cmdCap = 0;
         mc2vk::OwnedBuffer instances;
         VkDeviceSize instanceCap = 0;
+        std::vector<uint8_t> instanceSnapshot;
+        uint64_t instanceGeneration = 0;
         std::optional<PropRecordCacheKey> uploaded;
     };
     PropGpu gpu[mc2vk::kMaxFramesInFlight];
@@ -1754,7 +1756,7 @@ extern "C" int mc2_vk_color_prop_island_prewarm(int w,int h) {
 struct PropRecordIn {
     ColorPropIsland* s; VkCommandBuffer cb; int w, h; uint32_t par;
     uint32_t nDyn; const uint32_t* dynOffsets; const Mc2GroundLightingFrame* ground;
-    bool hzbCulled; uint32_t instanceCount; const GpuStaticPropInstance* insts;
+    bool hzbCulled; uint32_t instanceCount; std::span<const PropInstanceRun> runs;
 };
 // The props LOAD pass: colour0 + normal + object id (a NULL view while the id buffer is off) + shared depth/stencil, all LOAD then STORE. The
 // memory barrier is the external dependency of the VkRenderPass this replaced. Both the main pass and the late fringe pass use it. The views
@@ -1894,7 +1896,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
                          const mc2::waterplanar::Target* target = nullptr) {
     ColorPropIsland* s = in.s; VkCommandBuffer cb = in.cb; const int w = in.w, h = in.h; const uint32_t par = in.par;
     const uint32_t nDyn = in.nDyn; const uint32_t* dynOffsets = in.dynOffsets; const Mc2GroundLightingFrame* ground = in.ground;
-    const bool hzbCulled = in.hzbCulled; const uint32_t instanceCount = in.instanceCount; const GpuStaticPropInstance* insts = in.insts;
+    const bool hzbCulled = in.hzbCulled; const uint32_t instanceCount = in.instanceCount;
     // Metadata is independent of the camera/UBO and GPU HZB visibility. Keep it
     // until a scene, material or resource generation changes; commands still
     // record each frame with current dynamic offsets and compaction results.
@@ -1909,16 +1911,12 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
         ZoneScopedN("VKIsl.Props.PatchInstances");
         s->cachedLeaves = 0;
         size_t run = 0;
-        for (uint32_t i = 0; i < instanceCount;) {
-            const uint32_t tid = insts[i].typeID;
-            uint32_t end = i + 1;
-            while (end < instanceCount && insts[end].typeID == tid) ++end;
+        for (const auto& [tid, first, count] : in.runs) {
             if (run < s->runScratch.size() && s->runScratch[run].metadata.typeId == tid) {
                 auto& rr = s->runScratch[run++];
-                patchPropRun(rr, s->cmdScratch, listStart, i, end - i);
-                if (rr.metadata.hasLeaves) s->cachedLeaves += end - i;
+                patchPropRun(rr, s->cmdScratch, listStart, first, count);
+                if (rr.metadata.hasLeaves) s->cachedLeaves += count;
             }
-            i = end;
         }
         s->recorded = s->recordKey;
     }
@@ -1946,12 +1944,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
     unsigned long typeRuns = 0;
     uint64_t nativeLeaves = 0;
     {
-        uint32_t i = 0;
-        while (i < instanceCount) {
-            const uint32_t tid = insts[i].typeID;
-            uint32_t j = i;
-            while (j < instanceCount && insts[j].typeID == tid) ++j;
-            const uint32_t instCount = j - i;
+        for (const auto& [tid, i, instCount] : in.runs) {
             if (tid < s->typeRuns.size()) {
                 const TypeRun& tr = s->typeRuns[tid];
                 PropRunRow rr{i, instCount, {}, {}};
@@ -2017,7 +2010,6 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
                 if (drawn != 0) s->runScratch.push_back(rr);
                 ++typeRuns;
             }
-            i = j;
         }
     }
     if (s_pktDump) { std::fclose(s_pktDump); s_pktDump = nullptr; }
@@ -2311,28 +2303,48 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     // Upload before HZB: both readers use the same retired slot and 112B rows.
     const clk::time_point tInstanceUpload0 = clk::now();
     {
-        ZoneScopedN("VK-props-instance-upload");   // VK-FLIP-FIELD-REPORT-1: per-frame instance SSBO staging
+        ZoneScopedN("VK-props-instance-upload");   // VK-FLIP-FIELD-REPORT-1: instance SSBO staging
         auto& g = s->gpu[par];
-        if (!g.instances || instBytes > g.instanceCap) {
-            g.instances.reset();
-            g.instanceCap = std::max<VkDeviceSize>(instBytes + instBytes / 2, sizeof(GpuStaticPropInstance));
-            if (!make_buffer(s, g.instances, g.instanceCap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true,
-                             "colorprop.instances", static_cast<int>(par))) {
-                setFallback("instance_buffer_failed"); s->disabled = true; return 0;
+        if (!g.instances || feed.instanceGeneration == 0 || g.instanceGeneration != feed.instanceGeneration) {
+            if (!g.instances || instBytes > g.instanceCap) {
+                g.instances.reset();
+                g.instanceSnapshot.clear();
+                g.instanceCap = std::max<VkDeviceSize>(instBytes + instBytes / 2, sizeof(GpuStaticPropInstance));
+                if (!make_buffer(s, g.instances, g.instanceCap, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true,
+                                 "colorprop.instances", static_cast<int>(par))) {
+                    setFallback("instance_buffer_failed"); s->disabled = true; return 0;
+                }
+                s->ringBound[par][1] = VK_NULL_HANDLE; // allocator may recycle the same VkBuffer handle
             }
-            s->ringBound[par][1] = VK_NULL_HANDLE; // allocator may recycle the same VkBuffer handle
-        }
-        // The retired slot receives the published bytes directly. Keeping a
-        // second CPU snapshot costs more than the upload it would avoid.
-        if (!g.instances.upload(feed.instances112, instBytes, 0)) {
-            setFallback("instance_upload_failed"); s->disabled = true; return 0;
+            // Compare in cached RAM. Reading the mapped Vulkan allocation can be
+            // slow, and uploading an entire forest for a few LOD changes is costly.
+            constexpr size_t kBlockBytes = 4096;
+            const auto* src = static_cast<const uint8_t*>(feed.instances112);
+            const size_t bytes = static_cast<size_t>(instBytes);
+            const size_t previousBytes = g.instanceSnapshot.size();
+            g.instanceSnapshot.resize(bytes);
+            auto* previous = g.instanceSnapshot.data();
+            uint8_t* dst = nullptr;
+            for (size_t offset = 0; offset < bytes; offset += kBlockBytes) {
+                const size_t count = (std::min)(bytes - offset, kBlockBytes);
+                if (offset + count <= previousBytes && std::memcmp(previous + offset, src + offset, count) == 0)
+                    continue;
+                if (!dst) dst = static_cast<uint8_t*>(g.instances.map());
+                if (!dst) {
+                    setFallback("instance_upload_failed"); s->disabled = true; return 0;
+                }
+                std::memcpy(dst + offset, src + offset, count);
+                std::memcpy(previous + offset, src + offset, count);
+            }
+            if (dst) g.instances.unmap();
+            g.instanceGeneration = feed.instanceGeneration;
         }
     }
     g_health.instRecords = instanceCount;
     const double instanceUploadUs = usSince(tInstanceUpload0);
 
-    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); return s->typeSource.update(std::span(
-        static_cast<const GpuStaticPropInstance*>(feed.instances112), instanceCount), [](uint32_t type) {
+    const std::span<const PropInstanceRun> runs(feed.runs, feed.runCount);
+    const uint64_t typeGeneration = [&] { ZoneScopedN("VKIsl.Props.TypeGeneration"); return s->typeSource.updateRuns(runs, [](uint32_t type) {
             return (static_cast<uint64_t>(type) << 32) |
                 static_cast<uint32_t>(GpuStaticPropRegistry::getRecipeIndexForType(type));
         }); }();
@@ -2558,10 +2570,6 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
     // upload cost (a coarse zone for it would nest cleanly; kept as the usSince metric
     // to avoid an extra scope around the two vmaMap blocks).
 
-    // The feed is already grouped by ascending typeID; build contiguous type-runs.
-    const GpuStaticPropInstance* insts =
-        reinterpret_cast<const GpuStaticPropInstance*>(feed.instances112);
-
     // ===================================================================
     // TIER-1 co-write: props rendered IN-PLACE into the SHARED scene color(MRT0)+
     // normal(MRT1)+depth GBuffer. GL authored terrain into all three and handed them
@@ -2578,7 +2586,7 @@ static int run_props(int w, int h, ColorPropIsland* supplied = nullptr,
         ZoneNamedN(zPropRec, "VK-props-record-submit", true);   // VK-FLIP-FIELD-REPORT-1: CPU prepare + reservation in the deferred submit batch
         unsigned long typeRunsRec = 0;
         mc2vk::VulkanContext::RecordFn record;
-        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, insts}, typeRunsRec, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
+        if (!record_props({s, VK_NULL_HANDLE, w, h, par, nDyn, dynOffsets, ground, hzbCulled, instanceCount, runs}, typeRunsRec, record, target)) { setFallback("record_failed"); s->disabled = true; return 0; }
         if (target) { *reflectedRecord = std::move(record); return 1; }
         g_health.typeRuns = typeRunsRec;
 
@@ -2636,6 +2644,7 @@ extern "C" int mc2_vk_color_prop_island_run(int w, int h) { return run_props(w, 
 namespace mc2::waterplanar {
 struct PlanarProps : ColorPropIsland {
     std::vector<GpuStaticPropInstance> reflectedInstances;
+    std::vector<PropInstanceRun> reflectedRuns;
     std::vector<mc2hzb::PropBounds> bounds;
     bool boundsReady = false;
     uint32_t sourceMapGeneration = 0;
@@ -2688,6 +2697,9 @@ bool prepareProps(std::unique_ptr<mc2vk::IslandState>& state, const Target& targ
     Mc2ColorPropFeed feed{};
     feed.instances112 = s->reflectedInstances.data();
     feed.count = static_cast<uint32_t>(s->reflectedInstances.size());
+    collectPropInstanceRuns(std::span<const GpuStaticPropInstance>(s->reflectedInstances), s->reflectedRuns);
+    feed.runs = s->reflectedRuns.data();
+    feed.runCount = static_cast<uint32_t>(s->reflectedRuns.size());
     std::copy(view.worldToClip.begin(), view.worldToClip.end(), feed.worldToClipGL);
     return run_props(target.w, target.h, s, &feed, &target, &record) != 0;
 }

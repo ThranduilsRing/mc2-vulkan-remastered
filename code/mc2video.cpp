@@ -825,12 +825,24 @@ void video_render(VideoSession* s)
     gos_SetRenderState( gos_State_ZCompare,   0 );
     gos_SetRenderState( gos_State_Clipping,   1 );
 
+    float qx0 = s->quadX0, qy0 = s->quadY0, qx1 = s->quadX1, qy1 = s->quadY1;
+    if (s->rectX == 0 && s->rectY == 0 && s->rectW == Environment.screenWidth &&
+        s->rectH == Environment.screenHeight && Environment.drawableWidth > 0 &&
+        Environment.drawableHeight > 0) {
+        // Fullscreen movies use logical HUD coordinates. Undo their nonuniform
+        // stretch before fitting the decoded image to the window.
+        const double pixelAspect = (static_cast<double>(Environment.drawableWidth) * s->rectH)
+            / (static_cast<double>(Environment.drawableHeight) * s->rectW);
+        computeLetterboxQuad(s->srcW, s->srcH, s->sar / pixelAspect,
+                             0, 0, s->rectW, s->rectH, qx0, qy0, qx1, qy1);
+    }
+
     // Letterbox/pillarbox fill — draw a black background rect if the
     // video quad does not fully cover MC2Rect.
-    const bool needsLetterbox = (s->quadX0 > static_cast<float>(s->rectX))
-                             || (s->quadY0 > static_cast<float>(s->rectY))
-                             || (s->quadX1 < static_cast<float>((s->rectX + s->rectW)))
-                             || (s->quadY1 < static_cast<float>((s->rectY + s->rectH)));
+    const bool needsLetterbox = (qx0 > static_cast<float>(s->rectX))
+                             || (qy0 > static_cast<float>(s->rectY))
+                             || (qx1 < static_cast<float>((s->rectX + s->rectW)))
+                             || (qy1 < static_cast<float>((s->rectY + s->rectH)));
     if (needsLetterbox) {
         gos_SetRenderState( gos_State_Texture, 0 );   // untextured
         gos_VERTEX bg[4];
@@ -856,10 +868,10 @@ void video_render(VideoSession* s)
         v.frgb = 0;
         v.u = u; v.v = vv;
     };
-    fillQ(vq[0], s->quadX0, s->quadY0, 0.0f, 0.0f);
-    fillQ(vq[1], s->quadX1, s->quadY0, 1.0f, 0.0f);
-    fillQ(vq[2], s->quadX1, s->quadY1, 1.0f, 1.0f);
-    fillQ(vq[3], s->quadX0, s->quadY1, 0.0f, 1.0f);
+    fillQ(vq[0], qx0, qy0, 0.0f, 0.0f);
+    fillQ(vq[1], qx1, qy0, 1.0f, 0.0f);
+    fillQ(vq[2], qx1, qy1, 1.0f, 1.0f);
+    fillQ(vq[3], qx0, qy1, 0.0f, 1.0f);
     gos_DrawQuads(vq, 4);
     if (!s->loggedPresented) {
         graphics::window_checkpoint("video_during");

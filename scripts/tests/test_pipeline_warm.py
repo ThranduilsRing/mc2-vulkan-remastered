@@ -12,6 +12,9 @@ def test_pipeline_warm_process_env_status_and_freshness(tmp_path, monkeypatch, c
     install.mkdir()
     exe = install / "mc2.exe"
     exe.write_bytes(b"exe")
+    sha = "a" * 40
+    (install / ".deployed_manifest.csv").write_text(
+        f"manifest_version,v1\nrelpath,src_commit\nmc2.exe,{sha}\n", encoding="utf-8")
     monkeypatch.delenv("MC2_OPTIONS_OVERRIDE", raising=False)
     monkeypatch.setattr(warm.deploy_payload, "_enumerate_matching_processes", lambda _: [(123, str(exe))])
     with pytest.raises(RuntimeError, match="pid=123"):
@@ -29,6 +32,7 @@ def test_pipeline_warm_process_env_status_and_freshness(tmp_path, monkeypatch, c
         env = kwargs["env"]
         assert "MC2_OPTIONS_OVERRIDE" not in env   # the install's own options.cfg decides
         assert env["MC2_SMOKE_FIXED_TIMESTEP"] == "0"
+        assert command[command.index("--ref-commit") + 1] == sha
         assert "--headless" not in command
         assert "--no-lease" not in command
         root = Path(env["MC2_SMOKE_ARTIFACT_ROOT"])
