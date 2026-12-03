@@ -1198,6 +1198,7 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 
 void MainMenu::render()
 {
+	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
         // Owner 11-15: the community/credits panel appears only once the real menu
@@ -1207,10 +1208,6 @@ void MainMenu::render()
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
         if (coopOpen) drawCoopLobby();
-	// UI-ASPECT-ANCHOR-1: front-end frame — draw the UI on the 16:9 canvas
-	// (re-asserted every frame; auto-cleared at flushHUDBatch).
-	gos_SetUiCanvasActive( true );
-
 	if (introMovie)
 	{
 		introMovie->render();
@@ -1227,7 +1224,12 @@ void MainMenu::render()
 	{
 		float dw = 0.f, dh = 0.f;
 		if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.f )
-			GuiRuntime::DrawUiRect( 0.f, 0.f, dw, dh, 0xff000000, true );
+		{
+			int x, y, w, h;
+			gos_ComputeUiCanvasBox( static_cast<int>(dw), static_cast<int>(dh), &x, &y, &w, &h );
+			GuiRuntime::DrawUiRect( static_cast<float>(x), static_cast<float>(y),
+				static_cast<float>(w), static_cast<float>(h), 0xff000000, true );
+		}
 	}
 	if ( bOptions )
 	{
