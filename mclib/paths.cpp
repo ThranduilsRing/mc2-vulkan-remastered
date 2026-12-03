@@ -37,7 +37,7 @@ char warriorPath[80]		= "data" PATH_SEPARATOR "missions"  PATH_SEPARATOR "profil
 char fontPath[80]			= "data" PATH_SEPARATOR "fonts"     PATH_SEPARATOR;
 char savePath[1280];//			= "data" PATH_SEPARATOR "savegame"  PATH_SEPARATOR;
 char texturePath[80]		= "data" PATH_SEPARATOR "textures"  PATH_SEPARATOR;
-char tglPath[80] = {"data" PATH_SEPARATOR "tgl" PATH_SEPARATOR};
+char tglPath[80]			= "data" PATH_SEPARATOR "tgl"       PATH_SEPARATOR;
 char effectsPath[80]		= "data" PATH_SEPARATOR "effects"   PATH_SEPARATOR;
 char campaignPath[80]		= "data" PATH_SEPARATOR "campaign"  PATH_SEPARATOR;
 							

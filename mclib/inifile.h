@@ -170,7 +170,6 @@ class FitIniFile : public File
 		long readIdFloatArray (std::string_view varName, float *result, unsigned long numElements);
 		
 		long readIdIntArray (std::string_view varName, int *result, unsigned int numElements);
-
 		long readIdLongArray (std::string_view varName, long *result, unsigned long numElements);
 		long readIdULongArray (std::string_view varName, unsigned long *result, unsigned long numElements);
 		
