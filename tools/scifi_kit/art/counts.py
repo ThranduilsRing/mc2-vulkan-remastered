@@ -12,6 +12,9 @@ from pathlib import Path
 
 # MC2_GATE_EROOT re-roots E: on the laptop gate (no E: drive there; laptop_gate.py seeds this file under it).
 CATALOG=Path(os.environ.get('MC2_GATE_EROOT', 'E:').rstrip('/\\') + '/mc2-archive-2026-10/asset-modernize/docs/assets/catalog.json')
+if 'MC2_GATE_EROOT' not in os.environ and not CATALOG.is_file():
+    # Use the same PC catalog that laptop_gate provisions when the archive copy is absent.
+    CATALOG = Path('A:/Games/mc2-main/docs/assets/catalog.json')  # drive-path: ok PC-side cooked catalog
 STOCK=Path('G:/mc2-assets/out/scifi-kit/round2/stock')
 FIELDS=('doors','windows','openings_bays','panels_sections','crates','barrels',
         'tanks','arches_ribs','legs_supports','antennas_dishes','stairs_ladders')
