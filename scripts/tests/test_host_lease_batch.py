@@ -211,3 +211,19 @@ def test_a_real_killed_owner_takes_its_holder_with_it(lease):
             owner.communicate(timeout=30)
         host_lease.release_batch("orphan-real")
     assert not lease.exists()
+
+
+def test_stale_batch_heartbeat_is_dead_even_with_a_live_owner(lease):
+    rec = {"pid": os.getpid(), "batch": "held", "heartbeat": time.time() - 121}
+    assert not host_lease._holder_alive(rec)
+    rec["heartbeat"] = time.time()
+    assert host_lease._holder_alive(rec)
+
+
+def test_matching_batch_never_waits_even_when_exclusive_requested(lease, monkeypatch):
+    host_lease.acquire("holder", scan=lambda: [])
+    path, rec = next((p, r) for p, r in host_lease._records() if r and r.get("pid") == os.getpid())
+    monkeypatch.setenv(host_lease.BATCH_ENV, "held")
+    host_lease._write_record(path, dict(rec, batch="held", heartbeat=time.time()))
+    host_lease.acquire("member", exclusive=True, sleep=lambda _: pytest.fail("self wait"))
+    assert host_lease.DEFAULT_TIMEOUT_S == 600

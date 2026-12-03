@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import subprocess
 import time
 import tarfile
 
@@ -106,6 +107,77 @@ def _dirty_besides_readme(root: str) -> list[tuple[str, str]]:
     return [(xy, p) for xy, p in _git_util.status_entries(root) if p != "README.md" or xy[0] != " "]
 
 
+OWNER_DIRECTIVES = Path("A:/Games/mc2-ops/owner-directives.md")
+REVERT_LINE = re.compile(r"^This reverts commit ([0-9a-f]{7,40})(?=[.,\s]|$)", re.M)
+
+
+def is_ancestor(root, old, tip):
+    return _git_util.git(root, "merge-base", "--is-ancestor", old, tip).returncode == 0
+
+
+def explicit_revert(message):
+    match = REVERT_LINE.search(message)
+    return match[1] if match else None
+
+
+def patch_ids(root, *args):
+    run = _git_util.console_child.run_console
+    git = ["git", "-C", str(root)]
+    patch = run(subprocess.check_output, git + list(args))
+    result = run(subprocess.run, git + ["patch-id", "--stable"], input=patch, stdout=subprocess.PIPE, check=True)
+    return [line.split() for line in result.stdout.decode("ascii").splitlines()]
+
+
+def require_no_reverts(root, old, cand):
+    if is_ancestor(root, cand, old):
+        return
+    try:
+        allowed = set(re.findall(r"^REVERT-OK ([0-9a-f]{7,40})[ \t]*$", OWNER_DIRECTIVES.read_text(encoding="utf-8-sig"), re.M))
+    except FileNotFoundError:
+        allowed = set()
+    known = None
+    for commit in git_out(root, "rev-list", f"{old}..{cand}").splitlines():
+        message = git_out(root, "show", "-s", "--format=%B", commit)
+        target = explicit_revert(message)
+        sibling = message.startswith('Revert "merge lane')
+        if not target:
+            parent = _git_util.git(root, "rev-parse", "--verify", f"{commit}^")
+            if parent.returncode == 0:
+                inverse = patch_ids(root, "diff", "--no-ext-diff", parent.stdout.strip(), commit, "-R")
+                if inverse:
+                    if known is None:
+                        known = dict(patch_ids(root, "log", "-500", "--format=medium", "-p",
+                                               "--diff-merges=first-parent", "--no-ext-diff", old))
+                    target = known.get(inverse[0][0])
+        if (sibling or (target and is_ancestor(root, target, old))) and not any(commit.startswith(sha) for sha in allowed):
+            raise Stop(6, f"REVERT REFUSED: {commit} reverts {target or 'a merge lane in this window'}; requires owner REVERT-OK {commit}")
+
+
+def tip_reverted(root, tip, head):
+    if not is_ancestor(root, tip, head):
+        return False
+    history = git_out(root, "log", "--first-parent", "--format=%B%x00", "--grep=^This reverts commit ", f"{tip}..{head}")
+    for message in history.split("\0"):
+        target = explicit_revert(message)
+        if not target or not is_ancestor(root, target, head):
+            continue
+        if tip == git_out(root, "rev-parse", target):
+            return True
+        parents = git_out(root, "rev-list", "--parents", "-n1", target).split()[1:]
+        if len(parents) > 1 and not is_ancestor(root, tip, parents[0]) and any(
+                is_ancestor(root, tip, parent) for parent in parents[1:]):
+            return True
+    return False
+
+
+def drop_tip(root, window, tip):
+    state = load_stage(root, window)
+    sha = git_out(root, "rev-parse", f"{tip}^{{commit}}")
+    if sha not in state["testing"]:
+        raise Stop(2, f"{tip} is not part of stage {window}")
+    return [s for s in state["testing"] if s != sha]
+
+
 def stage(root: str, window: str, tips: list[str]) -> dict:
     """Freeze the tips and check out claude/stage-<window> at the current nifty; the --batch merge then runs on that branch."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+", window):
@@ -114,6 +186,8 @@ def stage(root: str, window: str, tips: list[str]) -> dict:
         raise Stop(4, "staging needs a clean worktree (git status is not empty)")
     base = git_out(root, "rev-parse", f"{NIFTY}^{{commit}}")
     frozen = [git_out(root, "rev-parse", f"{t}^{{commit}}") for t in tips]
+    for tip in frozen:
+        require_no_reverts(root, base, tip)
     branch = STAGE_PREFIX + window
     git_out(root, "checkout", "-q", "-B", branch, base)
     try:
@@ -308,6 +382,7 @@ def promote(root: str, window: str, verdict_path: str | None = None) -> int:
         why.append("nifty is checked out in " + ", ".join(elsewhere))
     if why:
         raise Stop(6, "PROMOTE REFUSED (nifty untouched): " + "; ".join(why))
+    require_no_reverts(root, old, cand)
     git_out(root, "update-ref", "-m", f"merge queue: promote {branch}", f"refs/heads/{NIFTY}", cand, old)
     tag = f"nifty-green-{window}-{cand[:9]}"
     git_out(root, "tag", "-a", "-f", "-m", f"gate PASS (complete) for {cand}", tag, cand)   # local only, never pushed
