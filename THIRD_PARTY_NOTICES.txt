@@ -139,10 +139,6 @@ Björn Hoehrmann - include contributor (specific work not stated in the source) 
 Florian Loitsch - include contributor (specific work not stated in the source) [S089]
 Evan Nemerson - include contributor (specific work not stated in the source) [S089]
 
-S090 - 3rdparty/include/SDL2/SDL.h
-
-Sam Lantinga - include contributor (specific work not stated in the source) [S090]
-
 S093 - 3rdparty/tinyexr/tinyexr.h
 
 Syoyo Fujita - tinyexr contributor (specific work not stated in the source) [S093]
@@ -390,8 +386,6 @@ S088 | 3rdparty/unordered_dense/LICENSE -> 1
   Third-party notices remain governed by this original licence; this list does not replace licence texts.
 S089 | 3rdparty/include/nlohmann/json.hpp -> 4
   Embedded copyright notices; Abseil authors also acknowledged.
-S090 | 3rdparty/include/SDL2/SDL.h -> 1
-  SDL embedded zlib licence.
 S091 | 3rdparty/volk/volk.h -> 1
   Embedded MIT licence.
 S092 | 3rdparty/vma/vk_mem_alloc.h -> 0
