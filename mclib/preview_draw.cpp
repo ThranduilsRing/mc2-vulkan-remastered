@@ -436,22 +436,16 @@ void TG_Shape::CpuDraw (const mc2::tgl::ViewUniforms& view, const glm::mat4& sha
 			continue;
 		}
 
-		if (textures && textures[tri.localTextureHandle].gosTextureHandle != 0xffffffff)
+		const TG_TinyTexture* tex = textures ? &textures[tri.localTextureHandle] : nullptr;
+		const DWORD previewTexture = tex && tex->gosTextureHandle != 0xffffffff ? tex->gosTextureHandle : 0;
+		if (previewTexture != lastTextureUsed)
 		{
-			const TG_TinyTexture& tex = textures[tri.localTextureHandle];
-			if (tex.gosTextureHandle != lastTextureUsed)
-			{
-				gos_SetRenderState(gos_State_Texture, tex.gosTextureHandle);
-				if (tex.textureAlpha)
-				{
-					gos_SetRenderState(gos_State_AlphaMode, gos_Alpha_AlphaInvAlpha);
-					gos_SetRenderState(gos_State_AlphaTest, true);
-				}
-				lastTextureUsed = tex.gosTextureHandle;
-			}
+			const bool cutout = previewTexture && tex->textureAlpha;
+			gos_SetRenderState(gos_State_Texture, previewTexture);
+			gos_SetRenderState(gos_State_AlphaMode, cutout ? gos_Alpha_AlphaInvAlpha : gos_Alpha_OneZero);
+			gos_SetRenderState(gos_State_AlphaTest, cutout || theShape->alphaTestOn);
+			lastTextureUsed = previewTexture;
 		}
-		else
-			gos_SetRenderState(gos_State_Texture, 0);
 
 		if (gv[0].z >= 0.0f && gv[0].z < 1.0f && gv[1].z >= 0.0f && gv[1].z < 1.0f && gv[2].z >= 0.0f && gv[2].z < 1.0f)
 			gos_DrawTriangles(gv, 3);
