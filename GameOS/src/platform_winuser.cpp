@@ -1,75 +1,60 @@
-#ifndef PLATFORM_WINDOWS
+#if !defined(PLATFORM_WINDOWS)
+#include "platform_windows.h"
 
-#include<stdio.h>
-#include<wctype.h>
-#include<ctype.h> // tolower...
+#include "mc2fmt.h"
 
-#include"platform_windows.h"
-#include"platform_str.h"
-#include"mc2fmt.h"
-
-#define _Inout_
+#include <cctype>
+#include <cstdio>
+#include <cwchar>
+#include <cwctype>
 
 int GetSystemMetrics(int)
 {
-    // TODO: implememt
     return 0;
 }
 
-SHORT GetAsyncKeyState(int vk_key)
+SHORT GetAsyncKeyState(int)
 {
-    // TODO: implememt
     return 0;
 }
 
-
-/*
-LPTSTR WINAPI CharLower(
-          _Inout_ LPTSTR lpsz
-        )
+int MessageBoxA(HWND, LPCSTR title, LPCSTR message, UINT)
 {
-    return strlwr(lpsz);
-}
-*/
-
-int MessageBoxA(HWND,LPCSTR header, LPCSTR message, UINT )
-{
-    mc2::fmt::print_out("MSGBOX: {} : {}\n", mc2::fmt::safe(header), mc2::fmt::safe(message));
+    mc2::fmt::print_out("MSGBOX: {} : {}\n", mc2::fmt::safe(title), mc2::fmt::safe(message));
     return 0;
 }
 
-int MessageBoxW(HWND,LPCWSTR header, LPCWSTR message, UINT)
+int MessageBoxW(HWND, LPCWSTR title, LPCWSTR message, UINT)
 {
-    printf("MSGBOX: %S : %S\n", header, message);
+    std::wprintf(L"MSGBOX: %ls : %ls\n", title ? title : L"", message ? message : L"");
     return 0;
 }
 
-LPSTR CharLowerA(LPSTR s)
+LPSTR CharLowerA(LPSTR text)
 {
-    char* p = s;
-    while ((*p = tolower( *p ))) p++;
-    return s;
+    for (char* ch = text; *ch != '\0'; ++ch)
+        *ch = static_cast<char>(std::tolower(static_cast<unsigned char>(*ch)));
+    return text;
 }
 
-LPSTR CharUpperA(LPSTR s)
+LPSTR CharUpperA(LPSTR text)
 {
-    char* p = s;
-    while ((*p = toupper( *p ))) p++;
-    return s;
+    for (char* ch = text; *ch != '\0'; ++ch)
+        *ch = static_cast<char>(std::toupper(static_cast<unsigned char>(*ch)));
+    return text;
 }
 
-LPWSTR CharLowerW(LPWSTR s)
+LPWSTR CharLowerW(LPWSTR text)
 {
-    wchar_t* p = s;
-    while ((*p = towlower( *p ))) p++;
-    return s;
-}
-LPWSTR CharUpperW(LPWSTR s)
-{
-    wchar_t* p = s;
-    while ((*p = towupper( *p ))) p++;
-    return s;
-
+    for (wchar_t* ch = text; *ch != L'\0'; ++ch)
+        *ch = static_cast<wchar_t>(std::towlower(*ch));
+    return text;
 }
 
-#endif // PLATFORM_WINDOWS
+LPWSTR CharUpperW(LPWSTR text)
+{
+    for (wchar_t* ch = text; *ch != L'\0'; ++ch)
+        *ch = static_cast<wchar_t>(std::towupper(*ch));
+    return text;
+}
+#endif
