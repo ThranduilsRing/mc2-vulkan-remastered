@@ -99,7 +99,7 @@ inline constexpr std::string_view kCalledLabels[]  = {"Off", "MC2 Default (Floor
 inline constexpr std::string_view kSalvageLabels[] = {"Generous", "MC2 Default", "Scarce"};
 inline constexpr std::string_view kAiLabels[] = {"Stock", "Magic Enhanced", "TechBrain: Stock Enhanced", "TechBrain: Veteran", "TechBrain: Elite", "TechBrain: Legend"};
 inline constexpr std::string_view kSupplyLabels[] = {"MC2 Default (Unlimited)", "Limited (2)", "Limited (1)", "Limited (3)"};
-inline constexpr std::string_view kCombatMovementLabels[] = {"Stock-like", "Maneuvering"};
+inline constexpr std::string_view kCombatMovementLabels[] = {"Stock-like", "MC2 Default - Maneuvering"};
 }  // namespace detail
 
 inline constexpr Rule kRules[] = {
