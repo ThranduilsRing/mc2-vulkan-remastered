@@ -15,6 +15,7 @@
 #include "gos_visual_capture.h"   // VK-VISUAL-CAPTURE-1
 #include "gos_screenshot.h"
 #include "gos_render.h"
+#include "gameos.hpp"
 #include "gos_crashbundle.h"
 #include "Gates/gate_cold.h"   // gate::get<>() and str<>()
 #include "mc2fmt.h"
@@ -460,6 +461,64 @@ void barrier(VkCommandBuffer cb, VkImage img, VkImageLayout oldL, VkImageLayout 
     b.subresourceRange = {aspect, 0, 1, 0, 1};
     b.srcAccessMask = srcA; b.dstAccessMask = dstA;
     vkCmdPipelineBarrier(cb, srcS, dstS, 0, 0, nullptr, 0, nullptr, 1, &b);
+}
+
+void recordFrontendBackdrop(EnginePresentVk::Impl& s, VkCommandBuffer cb)
+{
+    const int width = static_cast<int>(s.imgW);
+    const int height = static_cast<int>(s.imgH);
+    int left, panelWidth;
+    if (!gos_ComputeUiCanvasBox(width, height, &left, nullptr, &panelWidth, nullptr) ||
+        panelWidth <= 0 || panelWidth == width)
+        return;
+
+    const auto& target = s.hdr ? s.uiLayer : s.sharedImg;
+    // Keep the reflection soft enough that reflected controls cannot read as UI.
+    constexpr int tileWidth = 8;
+    constexpr int tileHeight = 12;
+    if (!s.frontendBackdrop.image &&
+        !vkImageResourceCreate(&s.frontendBackdrop, s.dev, s.phys, 2 * tileWidth, tileHeight,
+                               target.format, VK_IMAGE_USAGE_SAMPLED_BIT |
+                               VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                               "present.frontendBackdrop"))
+        return;
+
+    const VkImage output = target.image.get();
+    const VkImage backdrop = s.frontendBackdrop.image.get();
+    constexpr auto transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    constexpr auto color = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    constexpr auto read = VK_ACCESS_TRANSFER_READ_BIT;
+    constexpr auto write = VK_ACCESS_TRANSFER_WRITE_BIT;
+    constexpr auto attachment = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    constexpr auto source = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    constexpr auto destination = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    barrier(cb, output, attachment, source, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, read, color, transfer);
+    barrier(cb, backdrop, VK_IMAGE_LAYOUT_UNDEFINED, destination, 0, write, transfer, transfer);
+
+    const auto blit = [cb](VkImage from, VkImage to, int x0, int x1, int sourceHeight,
+                           int dx0, int dx1, int destHeight) {
+        constexpr VkImageSubresourceLayers layer{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        const VkImageBlit region{layer, {{x0, 0, 0}, {x1, sourceHeight, 1}},
+                                 layer, {{dx0, 0, 0}, {dx1, destHeight, 1}}};
+        vkCmdBlitImage(cb, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, to,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_LINEAR);
+    };
+    const int right = left + panelWidth;
+    const int leftWidth = std::min(left, panelWidth);
+    const int rightWidth = std::min(width - right, panelWidth);
+    if (leftWidth)
+        blit(output, backdrop, left + leftWidth, left, height, 0, tileWidth, tileHeight);
+    if (rightWidth)
+        blit(output, backdrop, right, right - rightWidth, height, tileWidth, 2 * tileWidth, tileHeight);
+
+    barrier(cb, backdrop, destination, source, write, read, transfer, transfer);
+    barrier(cb, output, source, destination, read, write, transfer, transfer);
+    if (leftWidth)
+        blit(backdrop, output, 0, tileWidth, tileHeight, 0, left, height);
+    if (rightWidth)
+        blit(backdrop, output, tileWidth, 2 * tileWidth, tileHeight, right, width, height);
+    barrier(cb, output, destination, attachment, write,
+            VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, transfer, color);
 }
 
 uint32_t findMemoryType(VkPhysicalDevice phys, uint32_t typeBits, VkMemoryPropertyFlags flags) {
@@ -1801,6 +1860,7 @@ bool buildSharedImage(EnginePresentVk::Impl& s, uint32_t w, uint32_t h, std::str
     s.encodePipe.reset(); s.encodePass.reset();
     s.encodeLayout.reset(); s.encodePool.reset(); s.encodeDsl.reset(); s.encodeSet = VK_NULL_HANDLE;
     if (s.uiLayer.image) vkImageResourceDestroy(&s.uiLayer, s.dev);
+    if (s.frontendBackdrop.image) vkImageResourceDestroy(&s.frontendBackdrop, s.dev);
     if (s.hdrOffscreen.image) vkImageResourceDestroy(&s.hdrOffscreen, s.dev);
     if (s.sharedImg.format != s.presentFmt) {
         s.compositePipe.reset(); s.compositeRenderPass.reset();
@@ -2800,6 +2860,7 @@ bool EnginePresentVk::presentFrameBody(uint32_t drawableW, uint32_t drawableH,
           imguiDrawn = recordPendingImgui(s, s.curCbuf()); }
         if (imguiDrawn)
             ++health_.imgui_vk_frames;
+        recordFrontendBackdrop(s, s.curCbuf());
     }
 
     // The Render ticket covers every frame allocation and query, independently of the later WSI blit.
