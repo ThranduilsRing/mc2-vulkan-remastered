@@ -142,9 +142,12 @@ def test_golden_parity_names_missing_and_changed_assets(tmp_path):
         asset.write_bytes(b"abc")
     remote = {"art.fst": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
               "data/tgl/128/a_treeclump1.ktx2": "old"}
-    assert list(box_run.golden_mismatches(tmp_path, box_run.golden_files(tmp_path), remote)) == [
+    files = box_run.golden_files(tmp_path)
+    files["data/tgl/jaegermech.tgl"] = b"abc"
+    assert list(box_run.golden_mismatches(files, remote)) == [
         ("data/tgl/128/a_treeclump1.ktx2", "hash mismatch"),
         ("data/tgl/jagermech.glb", "missing"),
+        ("data/tgl/jaegermech.tgl", "missing"),
     ]
 
 
