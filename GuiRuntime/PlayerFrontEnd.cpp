@@ -78,6 +78,18 @@ void startImport() {
     importStatus = Json::object();
     // File creation and process/job setup can block too; publish through the future.
     try { importJob.start([]() -> ImportLaunchResult {
+        std::error_code ec;
+        if (!fs::is_regular_file("tools/import_campaign.py", ec)) return {};
+        bool hasSource = false;
+        for (fs::directory_iterator it("mods", ec), end; it != end && !ec; it.increment(ec)) {
+            const auto& path = it->path();
+            if (!path.filename().string().starts_with('.') && it->is_directory(ec) &&
+                !fs::exists(path / "mod.json", ec) && !fs::exists(path / ".campaign-import.json", ec)) {
+                hasSource = true;
+                break;
+            }
+        }
+        if (!hasSource) return {};
 #ifdef _WIN32
         const char* python = "py";
         std::vector<std::string> args{python, "-3"};
