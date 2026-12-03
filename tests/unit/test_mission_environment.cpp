@@ -404,25 +404,19 @@ TEST_CASE("MissionEnvironment/explicit session profile wins over mounted active 
     CHECK(GameAdapters::Environment::readProfileSource("data/visual_tuning.json").provider=="mod:env-active");
 }
 
-TEST_CASE("MissionEnvironment/loose building and texture overlays beat bundled kit through real VFS") {
-    struct RestoreOptions {
-        mc2::options::RenderOptions saved = mc2::options::g_current;
-        ~RestoreOptions() { mc2::options::g_current = saved; }
-    } restore;
-    mc2::options::g_current.remasteredBuildings = true;
+TEST_CASE("MissionEnvironment/legacy kit mounts only when declared and loses to loose stock") {
     MountedProfiles files;
-    // The kit mounts only with remastered building art on (shipped default is Classic since 947d077ee).
-    struct RemasteredArt {
-        mc2::options::RenderOptions saved = mc2::options::current();
-        RemasteredArt() { auto o = saved; o.remasteredBuildings = true; mc2::options::publish(o); }
-        ~RemasteredArt() { mc2::options::publish(saved); }
-    } remasteredArt;
     mc2::gate::ScopedOverride<"MC2_ACTIVE_MOD"> active(nullptr);
-    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("mc2-industrial-kit,env-a");
     mc2::gate::ScopedOverride<"MC2_REBUILD_MOD_CACHE"> rebuild("1");
     files.put("mods/mc2-industrial-kit/mod.json", R"({"id":"mc2-industrial-kit"})");
     files.put("mods/mc2-industrial-kit/data/tgl/1024/cp_test.ktx2", "kit cooked texture");
     files.put("data/tgl/1024/cp_test.tga", "legacy source texture");
+    {
+        mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> noDeps(nullptr);
+        InitModSearchPaths("mods");
+        CHECK(LookupModOwner("data/tgl/1024/cp_test.ktx2") == nullptr);
+    }
+    mc2::gate::ScopedOverride<"MC2_MOD_DEPS"> deps("env-a,mc2-industrial-kit");
     const auto genBefore = mc2::vfs::generation();
     InitModSearchPaths("mods");
     CHECK(mc2::vfs::generation() != genBefore);   // rank caches (icon_registry pilot sheet rank) key on this

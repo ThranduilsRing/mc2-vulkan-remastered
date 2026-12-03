@@ -27,7 +27,7 @@ def _fake_pc(monkeypatch, tmp_path, gate_verdict, sim_rc, diff_paths="mclib/move
     monkeypatch.setattr(laptop_gate, "PROOFS", tmp_path)
     monkeypatch.setattr(laptop_gate.subprocess, "check_output", lambda cmd, *a, **k: (diff_paths + "\0") if "diff" in cmd else HEAD + "\n")
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
-    for name in ("provision", "seed", "seed_ref", "sync_mods", "sync_tree", "scp"):
+    for name in ("provision", "seed", "sync_mods", "sync_tree", "scp"):
         monkeypatch.setattr(laptop_gate, name, lambda *a, _n=name, **k: calls.append(_n))
     monkeypatch.setattr(laptop_gate, "published_sha", lambda: "p")
     monkeypatch.setattr(laptop_gate, "remote_py", lambda *a: " ".join(a))

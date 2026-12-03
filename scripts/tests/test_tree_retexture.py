@@ -22,8 +22,8 @@ from content_pipeline import texcook  # noqa: E402
 sys.path.insert(0, str(REPO / "tools/tree_retexture"))
 import gen_stock_trees as gen  # noqa: E402
 
-PINS = json.loads((REPO / "data/kit/tree-upscale.json").read_text())
-STOCK = json.loads((REPO / "data/kit/stock-textures.json").read_text())["sha256"]
+PINS = json.loads((REPO / "data/texture_pins/tree-upscale.json").read_text())
+STOCK = json.loads((REPO / "data/texture_pins/stock-textures.json").read_text())["sha256"]
 
 
 def test_every_pin_replaces_a_stock_tga_of_the_same_stem():
@@ -55,9 +55,9 @@ def test_deploy_ships_exactly_the_pinned_sidecars():
 
 
 def test_failed_cook_removes_stale_sidecars(tmp_path):
-    (tmp_path / "data/kit").mkdir(parents=True)
+    (tmp_path / "data/texture_pins").mkdir(parents=True)
     (tmp_path / "data/tgl/128").mkdir(parents=True)
-    (tmp_path / "data/kit/tree-upscale.json").write_text(json.dumps({"a_palm": {"ktx2_sha256": "0" * 64}}))
+    (tmp_path / "data/texture_pins/tree-upscale.json").write_text(json.dumps({"a_palm": {"ktx2_sha256": "0" * 64}}))
     stale = tmp_path / "data/tgl/128/a_palm.ktx2"
     stale.write_bytes(b"stale")
 
