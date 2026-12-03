@@ -935,6 +935,10 @@ def main():
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
     have, excl = bundle_exclusions(repo)
+    parent = run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^"],
+                 capture_output=True, text=True).stdout.strip()
+    if parent and parent not in have and box_has(parent) and "^" + parent not in excl:
+        excl.append("^" + parent)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)
     bundle = Path(tempfile.gettempdir()) / f"box_{branch}.bundle"
@@ -959,8 +963,7 @@ def main():
         run([*SSH, f"mkdir -p /workspace/lanes && git -C {MIRROR} update-ref -d refs/lanes/{branch}; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_{branch}.bundle "
                    f"+{ref}:refs/lanes/{branch} && rm /workspace/lanes_{branch}.bundle"], check=True)
     t["bundle+push"] = time.time() - t0
-    if "lint" in a.rows or any(r.startswith("ab:") for r in a.rows):
-        sync_nifty(repo)
+    sync_nifty(repo)
     # gpu choice
     # TODO: drop cap0 (smoke/capture rows forced onto GPU 0) once claude/vk-headless-present (eac614635) is in the base
     cap0 = 1 if (any(r.startswith(("capture", "smoke", "screen", "gpu-passes", "valsum")) for r in a.rows) and not a.capture_any_gpu and not has_vk_headless(repo)) else 0

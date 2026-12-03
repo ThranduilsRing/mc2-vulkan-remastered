@@ -3,7 +3,6 @@
 #include <cmath>  // before any other include: which sqrt/pow overload a call binds must not depend on include order
 #include "weaponbolt_internal.h"
 #include "../RenderCore/axis_convert.h"
-#include "mc2fmt.h"
 #include "cmponent.h"
 #include "../GameOS/gameos/beam_lights.h"
 #include "beam_clip.h"
@@ -19,12 +18,6 @@
 // mechanism the selection brackets / health bars use, PROVEN visible) so the bolt
 // verts are issued while objmgr has gos_State_IsHUD=1 -> composited into the VK HUD
 // tail.
-static bool vkVfxTraceOn()
-{
-	static const bool s_on = mc2vkgate::vfxTraceOn();
-	return s_on;
-}
-
 // G7b K3: the sim-written fields render reads (flags, positions, beam geometry, target hot spot, owner facing) are
 // copied here at the render extract, while the sim is quiescent.
 static glm::vec3 boltTargetHotSpot (const glm::vec3& raw, GameObjectWatchID targetWID, int32_t targetHotSpot)
@@ -120,9 +113,8 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 	{
 		// Extract copies under the member names, so the draw body below reads the view.
 		const glm::vec3 position = view.position;
-		glm::vec3 laserPosition = view.aux[0];
-		// Legacy projection takes mutable positions; never hand it the frozen packet.
-		auto draw = view.bolt;
+		const glm::vec3 laserPosition = view.aux[0];
+		const auto& draw = view.bolt;
 		auto& laserVertices = draw.laserVertices;
 		auto& laserSide = draw.laserSide;
 		const float startUV = draw.startUV;
@@ -147,322 +139,111 @@ void WeaponBolt::drawPacket (const mc2::render_view::FxPacket& view, const mc2::
 		// VK-FIELD-VFX-2: force the immediate gos_DrawTriangles path under the VK VFX
 		// umbrella route so the bolt lands in the composited HUD tail (see file-top note).
 		const bool useImmediate = true;
-		const bool vfxTrace = vkVfxTraceOn();
 		// Draw with the same flight heading as Execute, not GameObject's base facing.
 		const float effectHeading = view.value[0];
 
+		const auto vertex = [&](const glm::vec3& world, float u, float v, DWORD color) {
+		    glm::vec3 render;
+		    mc2ToRender(render, world);
+		    Stuff::Vector4D clip;
+		    clip.MultiplyPoint(render, eye->getWorldToClip());
+		    return mc2::beam::Vertex{mc2::beam::cameraClip({clip.x, clip.y, clip.z, clip.w}, eye->getUsePerspective()), {u, v},
+		        {static_cast<float>((color >> 24) & 255), static_cast<float>((color >> 16) & 255),
+		         static_cast<float>((color >> 8) & 255), static_cast<float>(color & 255)}};
+		};
+		const auto drawTriangle = [&](const std::array<mc2::beam::Vertex, 3>& triangle,
+		                          bool textured) {
+		    const auto polygon = mc2::beam::clipTriangle(triangle);
+		    for (int i = 1; i + 1 < polygon.count; ++i) {
+		        gos_VERTEX vertices[3]{};
+		        const int indices[] = {0, i, i + 1};
+		        for (int j = 0; j < 3; ++j) {
+		            const auto& p = polygon.vertices[indices[j]];
+		            const float rhw = 1.0f / p.clip.w;
+		            auto& out = vertices[j];
+		            const auto screen = mc2::beam::screenPosition(p.clip, eye->getUsePerspective(),
+		                {eye->viewMulX, eye->viewMulY}, {eye->viewAddX, eye->viewAddY});
+		            out.x = screen.x; out.y = screen.y;
+		            out.z = textured ? p.clip.z * rhw : 0.1f;
+		            out.rhw = eye->getUsePerspective() ? rhw : 0.000001f;
+		            out.u = p.uv.x; out.v = p.uv.y;
+		            out.argb = (static_cast<DWORD>(p.argb.x + 0.5f) << 24) | (static_cast<DWORD>(p.argb.y + 0.5f) << 16) |
+		                       (static_cast<DWORD>(p.argb.z + 0.5f) << 8) | static_cast<DWORD>(p.argb.w + 0.5f);
+		        }
+		        if (useImmediate) gos_DrawTriangles(vertices, 3);
+		        else mc2::renderSubmissions().addVertices(textured ? mcTextureHandle : 0xffffffff, vertices,
+		            textured ? MC2_ISEFFECTS | MC2_DRAWONEIN : MC2_DRAWALPHA);
+		    }
+		};
+
 		if (!gosEffect && !hitTarget && !rvType->isBeam)
 		{
-			gos_VERTEX	lq1Vertices[3], lq2Vertices[3], lq3Vertices[3], lq4Vertices[3];
-			Stuff::Vector4D screenPos;
-			
-			DWORD alphaMode = rvType->boltAlpha;
-			alphaMode <<= 24;
-			
-			DWORD edgeMode = rvType->edgeAlpha;
-			edgeMode <<= 24;
-			
-			// [PROJECTZ:ScreenXYOracle id=weaponbolt_laser_tip]
-			eye->projectForScreenXY(laserPosition,screenPos);
-			lq1Vertices[0].x		= screenPos.x;
-			lq1Vertices[0].y		= screenPos.y;
-			lq1Vertices[0].z		= 0.1f;
-			lq1Vertices[0].rhw		= screenPos.w;
-			lq1Vertices[0].u		= 0.0f;
-			lq1Vertices[0].v		= 0.0f;
-			lq1Vertices[0].argb		= edgeMode + rvType->frontRGB;
-	
-			lq2Vertices[0].x		= screenPos.x;
-			lq2Vertices[0].y		= screenPos.y;
-			lq2Vertices[0].z		= 0.1f;
-			lq2Vertices[0].rhw		= screenPos.w;
-			lq2Vertices[0].u		= 0.0f;
-			lq2Vertices[0].v		= 0.0f;
-			lq2Vertices[0].argb		= edgeMode + rvType->frontRGB;
-	
-			// [PROJECTZ:ScreenXYOracle id=weaponbolt_laser_v0]
-			eye->projectForScreenXY(laserVertices[0],screenPos);
-			lq1Vertices[1].x		= screenPos.x;
-			lq1Vertices[1].y		= screenPos.y;
-			lq1Vertices[1].z		= 0.1f;
-			lq1Vertices[1].rhw		= screenPos.w;
-			lq1Vertices[1].u		= 0.0f;
-			lq1Vertices[1].v		= 0.0f;
-			lq1Vertices[1].argb		= edgeMode + rvType->midEdgeRGB;
-			
-			lq3Vertices[1].x		= screenPos.x;
-			lq3Vertices[1].y		= screenPos.y;
-			lq3Vertices[1].z		= 0.1f;
-			lq3Vertices[1].rhw		= screenPos.w;
-			lq3Vertices[1].u		= 0.0f;
-			lq3Vertices[1].v		= 0.0f;
-			lq3Vertices[1].argb		= edgeMode + rvType->midEdgeRGB;
-			
-			// [PROJECTZ:ScreenXYOracle id=weaponbolt_laser_v3]
-			eye->projectForScreenXY(laserVertices[3],screenPos);
-			lq1Vertices[2].x		= screenPos.x;
-			lq1Vertices[2].y		= screenPos.y;
-			lq1Vertices[2].z		= 0.1f;
-			lq1Vertices[2].rhw		= screenPos.w;
-			lq1Vertices[2].u		= 0.0f;
-			lq1Vertices[2].v		= 0.0f;
-			lq1Vertices[2].argb		= alphaMode + rvType->middleRGB;
-			
-			lq2Vertices[2].x		= screenPos.x;
-			lq2Vertices[2].y		= screenPos.y;
-			lq2Vertices[2].z		= 0.1f;
-			lq2Vertices[2].rhw		= screenPos.w;
-			lq2Vertices[2].u		= 0.0f;
-			lq2Vertices[2].v		= 0.0f;
-			lq2Vertices[2].argb		= alphaMode + rvType->middleRGB;
-			
-			lq3Vertices[0].x		= screenPos.x;
-			lq3Vertices[0].y		= screenPos.y;
-			lq3Vertices[0].z		= 0.1f;
-			lq3Vertices[0].rhw		= screenPos.w;
-			lq3Vertices[0].u		= 0.0f;
-			lq3Vertices[0].v		= 0.0f;
-			lq3Vertices[0].argb		= alphaMode + rvType->middleRGB;
-			
-			lq4Vertices[0].x		= screenPos.x;
-			lq4Vertices[0].y		= screenPos.y;
-			lq4Vertices[0].z		= 0.1f;
-			lq4Vertices[0].rhw		= screenPos.w;
-			lq4Vertices[0].u		= 0.0f;
-			lq4Vertices[0].v		= 0.0f;
-			lq4Vertices[0].argb		= alphaMode + rvType->middleRGB;
-			
-			// [PROJECTZ:ScreenXYOracle id=weaponbolt_laser_v2]
-			eye->projectForScreenXY(laserVertices[2],screenPos);
-			lq3Vertices[2].x		= screenPos.x;
-			lq3Vertices[2].y		= screenPos.y;
-			lq3Vertices[2].z		= 0.1f;
-			lq3Vertices[2].rhw		= screenPos.w;
-			lq3Vertices[2].u		= 0.0f;
-			lq3Vertices[2].v		= 0.0f;
-			lq3Vertices[2].argb		= edgeMode + rvType->backRGB;
-			
-			lq4Vertices[2].x		= screenPos.x;
-			lq4Vertices[2].y		= screenPos.y;
-			lq4Vertices[2].z		= 0.1f;
-			lq4Vertices[2].rhw		= screenPos.w;
-			lq4Vertices[2].u		= 0.0f;
-			lq4Vertices[2].v		= 0.0f;
-			lq4Vertices[2].argb		= edgeMode + rvType->backRGB;
-			
-			// [PROJECTZ:ScreenXYOracle id=weaponbolt_laser_v1]
-			eye->projectForScreenXY(laserVertices[1],screenPos);
-			lq2Vertices[1].x		= screenPos.x;
-			lq2Vertices[1].y		= screenPos.y;
-			lq2Vertices[1].z		= 0.1f;
-			lq2Vertices[1].rhw		= screenPos.w;
-			lq2Vertices[1].u		= 0.0f;
-			lq2Vertices[1].v		= 0.0f;
-			lq2Vertices[1].argb		= edgeMode + rvType->midEdgeRGB;
-		
-			lq4Vertices[1].x		= screenPos.x;
-			lq4Vertices[1].y		= screenPos.y;
-			lq4Vertices[1].z		= 0.1f;
-			lq4Vertices[1].rhw		= screenPos.w;
-			lq4Vertices[1].u		= 0.0f;
-			lq4Vertices[1].v		= 0.0f;
-			lq4Vertices[1].argb		= edgeMode + rvType->midEdgeRGB;
+			// A tip behind the eye can divide to a pixel inside the viewport.
+			const DWORD edge = rvType->edgeAlpha << 24;
+			const DWORD core = rvType->boltAlpha << 24;
+			const auto tip = vertex(laserPosition, 0, 0, edge + rvType->frontRGB);
+			const auto left = vertex(laserVertices[0], 0, 0, edge + rvType->midEdgeRGB);
+			const auto right = vertex(laserVertices[1], 0, 0, edge + rvType->midEdgeRGB);
+			const auto tail = vertex(laserVertices[2], 0, 0, edge + rvType->backRGB);
+			const auto center = vertex(laserVertices[3], 0, 0, core + rvType->middleRGB);
 
-			if (vfxTrace) {
-				const bool culled =
-					(lq1Vertices[0].x > eye->viewMulX) || (lq1Vertices[0].y > eye->viewMulY) ||
-					(lq1Vertices[0].x < eye->viewAddX) || (lq1Vertices[0].y < eye->viewAddY) ||
-					(lq1Vertices[1].x > eye->viewMulX) || (lq1Vertices[1].y > eye->viewMulY) ||
-					(lq1Vertices[1].x < eye->viewAddX) || (lq1Vertices[1].y < eye->viewAddY) ||
-					(lq1Vertices[2].x > eye->viewMulX) || (lq1Vertices[2].y > eye->viewMulY) ||
-					(lq1Vertices[2].x < eye->viewAddX) || (lq1Vertices[2].y < eye->viewAddY);
-				mc2::fmt::print_out("[VK_VFX_TRACE] bolt(laser) path={} culled={:d} view=[{:.0f}..{:.0f},{:.0f}..{:.0f}] v0=({:.0f},{:.0f}) v1=({:.0f},{:.0f}) v2=({:.0f},{:.0f}) argb0={:08X}\n", mc2::fmt::safe(useImmediate ? "IMMEDIATE" : "addVertices"), mc2::fmt::as_i32(static_cast<int>(culled)), eye->viewAddX, eye->viewMulX, eye->viewAddY, eye->viewMulY, lq1Vertices[0].x, lq1Vertices[0].y, lq1Vertices[1].x, lq1Vertices[1].y, lq1Vertices[2].x, lq1Vertices[2].y, mc2::fmt::as_u32(static_cast<unsigned>(lq1Vertices[0].argb)));
-				fflush(stdout);
-			}
+			if (useImmediate)
+			{
+				gos_SetRenderState( gos_State_Texture, 0 );
 
-			if (((lq1Vertices[0].x > eye->viewMulX) ||
-				(lq1Vertices[0].y > eye->viewMulY) ||
-				(lq1Vertices[0].x < eye->viewAddX) || 
-				(lq1Vertices[0].y < eye->viewAddY) || 
-				(lq1Vertices[1].x > eye->viewMulX) ||
-				(lq1Vertices[1].y > eye->viewMulY) ||
-				(lq1Vertices[1].x < eye->viewAddX) ||
-				(lq1Vertices[1].y < eye->viewAddY) ||
-				(lq1Vertices[2].x > eye->viewMulX) ||
-				(lq1Vertices[2].y > eye->viewMulY) ||
-				(lq1Vertices[2].x < eye->viewAddX) ||
-				(lq1Vertices[2].y < eye->viewAddY)))
-			{
-			}
-			else
-			{
-				if (useImmediate)
+				//--------------------------------
+				//Set States for Software Renderer
+				if (Environment.Renderer == 3)
 				{
-					gos_SetRenderState( gos_State_Texture, 0 );
-			
-					//--------------------------------
-					//Set States for Software Renderer
-					if (Environment.Renderer == 3)
-					{
-						gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_OneZero);
-						gos_SetRenderState( gos_State_ShadeMode, gos_ShadeGouraud);
-						gos_SetRenderState( gos_State_MonoEnable, 1);
-						gos_SetRenderState( gos_State_Perspective, 0);
-						gos_SetRenderState( gos_State_Clipping, 0);
-						gos_SetRenderState( gos_State_AlphaTest, 0);
-						gos_SetRenderState( gos_State_Specular, 0);
-						gos_SetRenderState( gos_State_Dither, 0);
-						gos_SetRenderState( gos_State_TextureMapBlend, gos_BlendModulateAlpha);
-						gos_SetRenderState( gos_State_Filter, gos_FilterNone);
-						gos_SetRenderState( gos_State_TextureAddress, gos_TextureClamp );
-					}
-					else
-					{
-						gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_OneZero);
-						gos_SetRenderState( gos_State_ShadeMode, gos_ShadeGouraud);
-						gos_SetRenderState( gos_State_MonoEnable, 0);
-						gos_SetRenderState( gos_State_Perspective, 1);
-						gos_SetRenderState( gos_State_Clipping, 2);
-						gos_SetRenderState( gos_State_AlphaTest, 0);
-						gos_SetRenderState( gos_State_Specular, 0);
-						gos_SetRenderState( gos_State_Dither, 1);
-						gos_SetRenderState( gos_State_TextureMapBlend, gos_BlendModulateAlpha);
-						gos_SetRenderState( gos_State_Filter, gos_FilterBiLinear);
-						gos_SetRenderState( gos_State_TextureAddress, gos_TextureClamp );
-					}
-
-					gos_DrawTriangles(lq1Vertices,3);
+					gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_OneZero);
+					gos_SetRenderState( gos_State_ShadeMode, gos_ShadeGouraud);
+					gos_SetRenderState( gos_State_MonoEnable, 1);
+					gos_SetRenderState( gos_State_Perspective, 0);
+					gos_SetRenderState( gos_State_Clipping, 0);
+					gos_SetRenderState( gos_State_AlphaTest, 0);
+					gos_SetRenderState( gos_State_Specular, 0);
+					gos_SetRenderState( gos_State_Dither, 0);
+					gos_SetRenderState( gos_State_TextureMapBlend, gos_BlendModulateAlpha);
+					gos_SetRenderState( gos_State_Filter, gos_FilterNone);
+					gos_SetRenderState( gos_State_TextureAddress, gos_TextureClamp );
 				}
 				else
 				{
-					mc2::renderSubmissions().addVertices(0xffffffff,lq1Vertices,MC2_DRAWALPHA);
+					gos_SetRenderState( gos_State_AlphaMode, gos_Alpha_OneZero);
+					gos_SetRenderState( gos_State_ShadeMode, gos_ShadeGouraud);
+					gos_SetRenderState( gos_State_MonoEnable, 0);
+					gos_SetRenderState( gos_State_Perspective, 1);
+					gos_SetRenderState( gos_State_Clipping, 2);
+					gos_SetRenderState( gos_State_AlphaTest, 0);
+					gos_SetRenderState( gos_State_Specular, 0);
+					gos_SetRenderState( gos_State_Dither, 1);
+					gos_SetRenderState( gos_State_TextureMapBlend, gos_BlendModulateAlpha);
+					gos_SetRenderState( gos_State_Filter, gos_FilterBiLinear);
+					gos_SetRenderState( gos_State_TextureAddress, gos_TextureClamp );
 				}
 			}
-	
-			if (((lq2Vertices[0].x > eye->viewMulX) ||
-				(lq2Vertices[0].y > eye->viewMulY) || 
-				(lq2Vertices[0].x < eye->viewAddX) || 
-				(lq2Vertices[0].y < eye->viewAddY) || 
-				(lq2Vertices[1].x > eye->viewMulX) ||
-				(lq2Vertices[1].y > eye->viewMulY) ||
-				(lq2Vertices[1].x < eye->viewAddX) ||
-				(lq2Vertices[1].y < eye->viewAddY) ||
-				(lq2Vertices[2].x > eye->viewMulX) ||
-				(lq2Vertices[2].y > eye->viewMulY) ||
-				(lq2Vertices[2].x < eye->viewAddX) ||
-				(lq2Vertices[2].y < eye->viewAddY)))
-			{
-			}
-			else
-			{
-				if (useImmediate)
-				{
-					gos_DrawTriangles(lq2Vertices,3);
-				}
-				else
-				{
-					mc2::renderSubmissions().addVertices(0xffffffff,lq2Vertices,MC2_DRAWALPHA);
-				}
-			}
-				
-			if (((lq3Vertices[0].x > eye->viewMulX) ||
-				(lq3Vertices[0].y > eye->viewMulY) || 
-				(lq3Vertices[0].x < eye->viewAddX) || 
-				(lq3Vertices[0].y < eye->viewAddY) || 
-				(lq3Vertices[1].x > eye->viewMulX) ||
-				(lq3Vertices[1].y > eye->viewMulY) ||
-				(lq3Vertices[1].x < eye->viewAddX) ||
-				(lq3Vertices[1].y < eye->viewAddY) ||
-				(lq3Vertices[2].x > eye->viewMulX) ||
-				(lq3Vertices[2].y > eye->viewMulY) ||
-				(lq3Vertices[2].x < eye->viewAddX) ||
-				(lq3Vertices[2].y < eye->viewAddY)))
-			{
-			}
-			else
-			{
-				if (useImmediate)
-				{
-					gos_DrawTriangles(lq3Vertices,3);
-				}
-				else
-				{
-					mc2::renderSubmissions().addVertices(0xffffffff,lq3Vertices,MC2_DRAWALPHA);
-				}
-			}
-	
-			if (((lq4Vertices[0].x > eye->viewMulX) ||
-				(lq4Vertices[0].y > eye->viewMulY) || 
-				(lq4Vertices[0].x < eye->viewAddX) || 
-				(lq4Vertices[0].y < eye->viewAddY) || 
-				(lq4Vertices[1].x > eye->viewMulX) ||
-				(lq4Vertices[1].y > eye->viewMulY) ||
-				(lq4Vertices[1].x < eye->viewAddX) ||
-				(lq4Vertices[1].y < eye->viewAddY) ||
-				(lq4Vertices[2].x > eye->viewMulX) ||
-				(lq4Vertices[2].y > eye->viewMulY) ||
-				(lq4Vertices[2].x < eye->viewAddX) ||
-				(lq4Vertices[2].y < eye->viewAddY)))
-			{
-			}
-			else
-			{
-				if (useImmediate)
-				{
-					gos_DrawTriangles(lq4Vertices,3);
-				}
-				else
-				{
-					mc2::renderSubmissions().addVertices(0xffffffff,lq4Vertices,MC2_DRAWALPHA);
-				}
-			}
+			drawTriangle({tip, left, center}, false);
+			drawTriangle({tip, right, center}, false);
+			drawTriangle({center, left, tail}, false);
+			drawTriangle({center, right, tail}, false);
 		}
 		else if (!hitTarget && rvType->isBeam)
 		{
             const float dist = glm::length(view.aux[1] - position);
             const float repeat = rvType->uvRepeat * dist / rvType->unitLength;
-            const auto vertex = [&](const glm::vec3& world, float u, float v, DWORD color) {
-                glm::vec3 render;
-                mc2ToRender(render, world);
-                Stuff::Vector4D clip;
-                clip.MultiplyPoint(render, eye->getWorldToClip());
-                return mc2::beam::Vertex{mc2::beam::cameraClip({clip.x, clip.y, clip.z, clip.w}, eye->getUsePerspective()), {u, v},
-                    {static_cast<float>((color >> 24) & 255), static_cast<float>((color >> 16) & 255),
-                     static_cast<float>((color >> 8) & 255), static_cast<float>(color & 255)}};
-            };
             const auto drawBeam = [&](const glm::vec3* ribbon) {
                 const auto a = vertex(ribbon[0], startUV, 0, (rvType->edgeAlpha << 24) + rvType->midEdgeRGB);
                 const auto b = vertex(ribbon[1], startUV, 0.999999f, (rvType->boltAlpha << 24) + rvType->midEdgeRGB);
                 const auto c = vertex(ribbon[2], startUV + repeat, 0, (rvType->edgeAlpha << 24) + rvType->middleRGB);
                 const auto d = vertex(ribbon[3], startUV + repeat, 0.999999f, (rvType->boltAlpha << 24) + rvType->middleRGB);
-                for (const auto& triangle : {std::array<mc2::beam::Vertex, 3>{a, c, d}, {a, b, d}}) {
-                    const auto polygon = mc2::beam::clipTriangle(triangle);
-                    for (int i = 1; i + 1 < polygon.count; ++i) {
-                        gos_VERTEX vertices[3]{};
-                        const int indices[] = {0, i, i + 1};
-                        for (int j = 0; j < 3; ++j) {
-                            const auto& p = polygon.vertices[indices[j]];
-                            const float rhw = 1.0f / p.clip.w;
-                            auto& out = vertices[j];
-                            const auto screen = mc2::beam::screenPosition(p.clip, eye->getUsePerspective(),
-                                {eye->viewMulX, eye->viewMulY}, {eye->viewAddX, eye->viewAddY});
-                            out.x = screen.x; out.y = screen.y;
-                            out.z = p.clip.z * rhw;
-                            out.rhw = eye->getUsePerspective() ? rhw : 0.000001f;
-                            out.u = p.uv.x; out.v = p.uv.y;
-                            out.argb = (static_cast<DWORD>(p.argb.x + 0.5f) << 24) | (static_cast<DWORD>(p.argb.y + 0.5f) << 16) |
-                                       (static_cast<DWORD>(p.argb.z + 0.5f) << 8) | static_cast<DWORD>(p.argb.w + 0.5f);
-                        }
-                        if (useImmediate) gos_DrawTriangles(vertices, 3);
-                        else mc2::renderSubmissions().addVertices(mcTextureHandle, vertices, MC2_ISEFFECTS | MC2_DRAWONEIN);
-                    }
-                }
+                drawTriangle({a, c, d}, true);
+                drawTriangle({a, b, d}, true);
             };
 
 			if (useImmediate)
 			{
 				gos_SetRenderState( gos_State_Texture, 0 );
-		
+
 				//--------------------------------
 				//Set States for Software Renderer
 				if (Environment.Renderer == 3)

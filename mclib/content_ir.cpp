@@ -91,7 +91,8 @@ bool loadCached(Asset& asset, std::string_view sourcePath) {
     const uint64_t t1 = nowNs();
     g_laps.digest += t1 - t0;
     if (!key) return false;
-    const auto bytes = mc2cache::readEntry(directory, kind, key);
+    auto bytes = mc2cache::readEntry(directory, kind, key);
+    if (!bytes) bytes = mc2cache::readEntry("data/model_overrides/cooked", kind, key);
     const uint64_t t2 = nowNs();
     g_laps.read += t2 - t1;
     if (!bytes || bytes->size() < 8) return false;
