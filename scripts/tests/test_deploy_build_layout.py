@@ -114,6 +114,7 @@ def test_enumerate_payload_needs_only_game(tmp_path):
     rel = {r for _s, r, _k in items}
     assert "mc2.exe" in rel
     assert "mc2-launcher.exe" not in rel
+    assert "data/art/missionmaps/gaea_peaks_01.png" not in rel
     assert {"tools/mc2_import/import_tool.py", "tools/mc2x_import/manifest.py",
             "tools/mco_import/build_object2.py", "scripts/console_child.py"} <= rel
     assert not any("__pycache__" in r or r.endswith((".pyc", ".pyo")) for r in rel)
@@ -252,16 +253,20 @@ def test_deploy_prunes_only_unchanged_manifest_files(tmp_path, monkeypatch):
     target = tmp_path / "install"
     target.mkdir()
     owned = {}
-    for rel in ("retired.spv", "modified.ini", "preserved.ini", "mods/user/keep.fit", "data/savegame/save.fit"):
+    for rel in ("retired.spv", "data/missions/gaea_peaks_01.pak", "modified.ini",
+                "preserved.ini", "mods/user/keep.fit", "data/savegame/save.fit"):
         path = target / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"original")
         owned[rel] = (dp.sha256_file(path), path.stat().st_size)
     dp.write_manifest(str(target), owned, "fixture")
+    (target / "data/missions/gaea_peaks_01.fit").write_bytes(b"unowned")
     (target / "modified.ini").write_bytes(b"user change")
     (target / "save.fit").write_bytes(b"user save")
     dp.deploy([], str(target), False, preserve=("preserved.ini",), full_verify=True)
     assert not (target / "retired.spv").exists()
+    assert not (target / "data/missions/gaea_peaks_01.pak").exists()
+    assert (target / "data/missions/gaea_peaks_01.fit").read_bytes() == b"unowned"
     assert (target / "modified.ini").read_bytes() == b"user change"
     assert (target / "preserved.ini").exists()
     assert (target / "save.fit").read_bytes() == b"user save"

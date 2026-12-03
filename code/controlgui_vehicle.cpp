@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstring>
 #include "call_in_rp.h"
+#include "hover_name.h"
 #include "render_view.h"
 // ControlGui: the vehicle tab: update, render, click handling and the vehicle command state.
 // Declared in the class headers; shared names in controlgui_internal.h.
@@ -11,6 +12,7 @@
 #include "gameos_resource.hpp"
 #include "Gates/gate.h"
 #include "tick_commit.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
 #include <string>
 #include <utility>
 
@@ -25,7 +27,7 @@ void ControlGui::updateVehicleTab(int mouseX, int mouseY, bool bLOS )
 		: ( ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0 );
 
 	updateSupportPage2( mouseX, mouseY );
-	const bool page1Showing = vehicleTabActive && !( page2Active && !supportPage2.empty() );
+	const bool page1Showing = vehicleTabActive && supportPage2.empty();
 
 	if ( vehicleTabActive && !MPlayer && userInput->isLeftClick() && LogisticsData::instance->economyProfile().rpExchange )
 	{
@@ -170,7 +172,7 @@ void ControlGui::renderVehicleTab()
 
 	LogisticsData::instance->rpJustAdded = 0;
 
-	const bool page2Showing = page2Active && !supportPage2.empty();   // the cells are drawn by renderSupportPage2
+	const bool page2Showing = !supportPage2.empty();   // the cells are drawn by renderSupportPage2
 	for ( int i = 0; i < LAST_VEHICLE && !page2Showing; i++ )
 	{
 		vehicleButtons[i].render();
@@ -551,20 +553,22 @@ void ControlGui::renderHoverTip()
 	if ( !buffer[0] )
 		return;
 	const long pad = 3;
-	long left = g_hoverTipX + 16;
-	long top = g_hoverTipY + 20;
-	const long w = static_cast<long>(width), h = static_cast<long>(height);
-	if ( left + w + 2 * pad > Environment.screenWidth )
-		left = Environment.screenWidth - w - 2 * pad;
-	left = (std::max)( left, 0L );
-	if ( top + h + 2 * pad > Environment.screenHeight )
-		top = g_hoverTipY - h - 2 * pad - 4;
-	GUI_RECT box = { left, top, left + w + 2 * pad, top + h + 2 * pad };
-	drawRect( box, 0xc0000000 );
-	drawEmptyRect( box, 0xffa0a0a0, 0xffa0a0a0 );
+	const auto box = mc2::hoverNameBox(g_hoverTipX, g_hoverTipY, width + 2 * pad, height + 2 * pad,
+	                                  Environment.screenWidth, Environment.screenHeight);
+	// Cursor coordinates are drawable pixels. Transforming each HUD draw by
+	// its own centroid can split the frame across the HUD scale boundary.
+	const bool previousScaleExempt = gos_GetHudScaleExempt();
+	const int previousCanvasMode = gos_GetHudCanvasExemptMode();
+	gos_SetHudScaleExempt( true );
+	gos_SetHudCanvasExemptMode( 1 );
+	drawRect( {box.left, box.top, box.right, box.bottom}, 0xc0000000 );
+	for ( const auto& edge : mc2::hoverNameFrame(box) )
+		drawRect( {edge.left, edge.top, edge.right, edge.bottom}, 0xffa0a0a0 );
 	gos_TextSetRegion( box.left, box.top, box.right, box.bottom );
 	drawShadowText( 0xffffffff, 0xff000000, helpFont.getTempHandle(),
-		left + pad, top + pad, true, buffer, false, helpFont.getSize() );
+		box.left + pad, box.top + pad, true, buffer, false, helpFont.getSize() );
+	gos_SetHudCanvasExemptMode( previousCanvasMode );
+	gos_SetHudScaleExempt( previousScaleExempt );
 }
 
 void ControlGui::renderInfoTab()
@@ -659,7 +663,7 @@ void ControlGui::loadSupportPage2()
 	supportPage2.clear();
 	page2Active = false;
 	page2Selected = -1;
-	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() )
+	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() || MPlayer || mc2::net::active() || !PlayerFrontEnd::isMc2xCampaign() )
 		return;
 	char path[256];
 	strcpy( path, artPath );
@@ -683,6 +687,12 @@ void ControlGui::loadSupportPage2()
 		file.readIdLong( "HelpDesc", e.helpDesc );
 		supportPage2.push_back( e );
 	}
+	if ( supportPage2.empty() )
+		return;
+	const float origin = getButton( TACMAP_TAB )->location[0].x;
+	for ( int id : {TACMAP_TAB, VEHICLE_TAB, INFO_TAB} )
+		for ( auto& vertex : getButton( id )->location )
+			vertex.x = origin + (vertex.x - origin) * 0.75f;
 }
 
 bool ControlGui::showSupportPage( int page )
@@ -720,14 +730,14 @@ GUI_RECT ControlGui::page2TabRect()
 	return GUI_RECT{ left, float2long( info->location[0].y ), left + float2long( info->location[2].x - info->location[0].x ), float2long( info->location[2].y ) };
 }
 
-// Two columns of text cells under the RP readout, in the support page's own button grid scale.
+// Use the full grid width so each label and price fit on the same line.
 GUI_RECT ControlGui::page2CellRect( int i )
 {
 	const ControlButton& first = vehicleButtons[0];
 	const float s = ( first.location[2].x - first.location[0].x ) / 40.f;
-	const long w = float2long( 94.f * s ), h = float2long( 21.f * s ), gap = float2long( 2.f * s );
-	const long left = float2long( first.location[0].x ) + ( i % 2 ) * ( w + gap );
-	const long top = float2long( first.location[0].y ) + ( i / 2 ) * ( h + gap );
+	const long w = float2long( 190.f * s ), h = float2long( 18.f * s ), gap = float2long( 1.f * s );
+	const long left = float2long( first.location[0].x );
+	const long top = float2long( first.location[0].y ) + i * ( h + gap );
 	return GUI_RECT{ left, top, left + w, top + h };
 }
 
@@ -755,15 +765,18 @@ void ControlGui::updateSupportPage2( int mouseX, int mouseY )
 		? hudTabRegistry.activeTab()->buttonCommand == VEHICLE_TAB : ( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) != 0;
 	if ( !tabOn )
 		page2Active = false;   // another tab took over
-	if ( !page2Active || MPlayer || mc2::net::active() )
+	if ( !tabOn || MPlayer || mc2::net::active() )
 		return;
 
 	long maxUnits = MAX_ICONS;
 	const bool busy = addingArtillery || addingVehicle || addingSalvage;
-	const int cancel = static_cast<int>( supportPage2.size() );
-	for ( int i = 0; i <= cancel; ++i )
+	const int count = static_cast<int>( supportPage2.size() );
+	const int split = mc2::callin::firstPageEnd( count );
+	const int first = page2Active ? split : 0;
+	const int cancel = page2Active ? count : split;
+	for ( int i = first; i <= cancel; ++i )
 	{
-		if ( !inside( page2CellRect( i ), mouseX, mouseY ) )
+		if ( !inside( page2CellRect( i - first ), mouseX, mouseY ) )
 			continue;
 		const bool isCancel = i == cancel;
 		const bool ok = isCancel ? page2Selected >= 0
@@ -809,13 +822,26 @@ void ControlGui::renderSupportPage2()
 			mc2::fmt::to_buf( line, "{}", title );
 		vehicleFont.render( line, r.left, y, r.right - r.left, 16, ink, 0, 1 );
 	};
-	cell( page2TabRect(), "CALL-IN", {}, 0xff5c96c2, page2Active ? 0xffffffff : 0xff005392 );
-	if ( !page2Active || !( getButton( VEHICLE_TAB )->state & ControlButton::PRESSED ) )
+	const bool showing = (getButton( VEHICLE_TAB )->state & ControlButton::PRESSED) != 0;
+	ControlButton secondTab = *getButton( VEHICLE_TAB );
+	secondTab.move( static_cast<float>(page2TabRect().left) - secondTab.location[0].x, 0.f );
+	secondTab.press( showing && page2Active );
+	secondTab.render();
+	if ( !showing )
 		return;
+	if ( page2Active )
+	{
+		ControlButton firstTab = *getButton( VEHICLE_TAB );
+		firstTab.press( false );
+		firstTab.render();
+	}
 	const long rp = LogisticsData::instance->getResourcePoints();
-	const int cancel = static_cast<int>( supportPage2.size() );
+	const int count = static_cast<int>( supportPage2.size() );
+	const int split = mc2::callin::firstPageEnd( count );
+	const int first = page2Active ? split : 0;
+	const int cancel = page2Active ? count : split;
 	const bool busy = addingArtillery || addingVehicle || addingSalvage;
-	for ( int i = 0; i < cancel; ++i )
+	for ( int i = first; i < cancel; ++i )
 	{
 		const auto& e = supportPage2[i];
 		if ( e.cost >= 1000 && e.cost % 1000 == 0 )
@@ -824,7 +850,7 @@ void ControlGui::renderSupportPage2()
 			mc2::fmt::to_buf( buffer, "{:d}", mc2::fmt::as_i32( e.cost ) );
 		const bool picked = page2Selected == i;
 		const bool on = picked || ( !busy && e.cost <= rp );
-		cell( page2CellRect( i ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
+		cell( page2CellRect( i - first ), e.label, buffer, picked ? 0xffffffff : on ? 0xff5c96c2 : 0xff7f7f7f, picked ? 0xffffffff : 0xff005392 );
 	}
-	cell( page2CellRect( cancel ), "CANCEL", {}, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );
+	cell( page2CellRect( cancel - first ), "CANCEL", {}, page2Selected >= 0 ? 0xff5c96c2 : 0xff7f7f7f, 0xff005392 );
 }
