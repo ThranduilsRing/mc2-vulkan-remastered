@@ -1,4 +1,6 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
+#include "../include/water_planar.hglsl"
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(rgba16f, set = 0, binding = 0) readonly uniform image2D coverage;
 layout(std430, set = 0, binding = 1) buffer Horizontal { float horizontal[]; };
@@ -11,8 +13,10 @@ void main() {
     int count = blocks.x * blocks.y;
     if (any(greaterThanEqual(p, hi))) return;
     if (P.mode == 3) {
-        bool wet = horizontal[(p.y/8)*blocks.x+p.x/8] != 0.0;
-        depth[p.y*size.x+p.x] = wet ? 0.0 : 1.0;
+        ivec2 block = p * WP_LIVE_DIVISOR / 8;
+        int planarWidth = (size.x + WP_LIVE_DIVISOR - 1) / WP_LIVE_DIVISOR;
+        bool wet = horizontal[block.y * blocks.x + block.x] != 0.0;
+        depth[p.y * planarWidth + p.x] = wet ? 0.0 : 1.0;
         return;
     }
     bool wet = false;

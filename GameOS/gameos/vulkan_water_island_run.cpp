@@ -39,6 +39,15 @@ void gos_RequestWaterProfile(bool);
 extern std::atomic<uint32_t> g_mc2FrameCounter;
 static uint32_t g_gateSkips = 0;   // frames the CPU chunk gate skipped since the last recorded cull (health log)
 
+static VkRect2D planarScissor(const VkRect2D& rect) {
+    constexpr int divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
+    const int x = rect.offset.x / divisor, y = rect.offset.y / divisor;
+    const int right = rect.offset.x + static_cast<int>(rect.extent.width);
+    const int bottom = rect.offset.y + static_cast<int>(rect.extent.height);
+    return {{x, y}, {static_cast<uint32_t>((right + divisor - 1) / divisor - x),
+                     static_cast<uint32_t>((bottom + divisor - 1) / divisor - y)}};
+}
+
 bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool enabled, uint32_t par, const uint32_t (&offsets)[2]) {
     auto barrier=[&](VkImage image,VkImageAspectFlags aspect,VkImageLayout from,VkImageLayout to,
                      VkPipelineStageFlags src,VkAccessFlags read,VkPipelineStageFlags dst,VkAccessFlags write) {
@@ -53,8 +62,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         s->reflectionInitialized=true;
     }
     if (!enabled) return true;
-    // Live planar rendering is full resolution. Round the scissor out to blocks,
-    // then include the complete source footprint of the two dilation passes.
+    // Coverage stays in scene pixels for its depth test. Include both dilation passes' source footprint.
     const auto& rect = s->reflectionScissor;
     const int32_t right = rect.offset.x + static_cast<int32_t>(rect.extent.width);
     const int32_t bottom = rect.offset.y + static_cast<int32_t>(rect.extent.height);
@@ -64,6 +72,9 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     const int32_t y0 = std::max(0, rect.offset.y / 8 - haloY);
     const int32_t x1 = std::min((s->w + 7) / 8, (right + 7) / 8 + haloX);
     const int32_t y1 = std::min((s->h + 7) / 8, (bottom + 7) / 8 + haloY);
+    const VkRect2D planar = planarScissor(rect);
+    constexpr int divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
+    const uint32_t planarWidth = (s->w + divisor - 1) / divisor;
     MC2_VK_GPU_SCOPE(reflectionScope,cb,"VKIsl.Water.Reflection");
     // Discard the previous mask after dilation has finished reading it.
     barrier(s->coverageImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -102,8 +113,9 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskLayout.get(),0,1,&s->maskSet,0,nullptr);
     for (int32_t pass=0; pass<4; ++pass) {
-        const int32_t params[5] = {pass, pass == 3 ? rect.offset.x : x0, pass == 3 ? rect.offset.y : y0,
-                                   pass == 3 ? right : x1, pass == 3 ? bottom : y1};
+        const int32_t params[5] = {pass, pass == 3 ? planar.offset.x : x0, pass == 3 ? planar.offset.y : y0,
+                                   pass == 3 ? planar.offset.x + static_cast<int32_t>(planar.extent.width) : x1,
+                                   pass == 3 ? planar.offset.y + static_cast<int32_t>(planar.extent.height) : y1};
         vkCmdPushConstants(cb,s->maskLayout.get(),VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
         const int32_t width = params[3] - params[1];
         const int32_t height = params[4] - params[2];
@@ -123,10 +135,10 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT);
     VkBufferImageCopy copy{};
     copy.imageSubresource={VK_IMAGE_ASPECT_DEPTH_BIT,0,0,1};
-    copy.bufferOffset = (static_cast<VkDeviceSize>(rect.offset.y) * s->w + rect.offset.x) * sizeof(float);
-    copy.bufferRowLength = static_cast<uint32_t>(s->w);
-    copy.imageOffset = {rect.offset.x, rect.offset.y, 0};
-    copy.imageExtent = {rect.extent.width, rect.extent.height, 1};
+    copy.bufferOffset = (static_cast<VkDeviceSize>(planar.offset.y) * planarWidth + planar.offset.x) * sizeof(float);
+    copy.bufferRowLength = planarWidth;
+    copy.imageOffset = {planar.offset.x, planar.offset.y, 0};
+    copy.imageExtent = {planar.extent.width, planar.extent.height, 1};
     vkCmdCopyBufferToImage(cb,s->maskDepth.get(),s->planarDepthImage.get(),VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
     barrier(s->planarDepthImage.get(),VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -448,7 +460,7 @@ extern "C" int mc2_vk_water_island_run(
 
     // Live tier switch (Low/Medium <-> High): swap the reflection colour image before this frame's descriptors are written,
     // so the frame never samples a retired bake or a stale-size image.
-    if (s->mapHasWater && s->reflectionFull != reflect_live_active() && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
+    if (s->mapHasWater && s->reflectionLive != reflect_live_active() && !init_reflection(s)) { setFallback("reflection_init_failed"); s->disabled = true; return 0; }
     refresh_hdri_sampler(s);
     const std::array<VkImageView,4> views{s->hdriTexture.view(),s->shHTexture.view(),s->shMTexture.view(),s->maskView};
     if (s->imageDescriptorsDirty[par] || s->boundTextures[par]!=views) {
@@ -508,7 +520,7 @@ extern "C" int mc2_vk_water_island_run(
         camera[32] = nat->waterElevation;
         static const bool hold = mc2::gate::get<"MC2_WATER_REFLECTION_HOLD">();
         const bool still = objectCamera && std::memcmp(camera,s->reflectionCamera,sizeof(camera))==0;
-        const int divisor = 1;   // only High renders the live pass (full resolution); Low and Medium use the bake
+        constexpr int divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
         fsLocal.debug[1] = mc2::options::current().waterDetail == 0 ? 1.0f : 0.0f;
         // f3.w: 0/1 retain current static/animated wash; 2/3/4 select the review candidates.
         if (mc2::options::current().shorelineLook != 0)
@@ -589,13 +601,8 @@ extern "C" int mc2_vk_water_island_run(
         mc2::waterplanar::Target target;
         target.w = w; target.h = h; target.water = nat->waterElevation; target.mainWorldToClip = nat->mvp;
         target.color = s->reflectionView.get(); target.depth = s->planarDepthView.get();
-        target.scissor = s->reflectionScissor;
+        target.scissor = planarScissor(s->reflectionScissor);
         target.divisor = s->reflectionDivisor;
-        target.scissor.offset.x /= target.divisor; target.scissor.offset.y /= target.divisor;
-        target.scissor.extent.width = (s->reflectionScissor.offset.x + s->reflectionScissor.extent.width + target.divisor - 1) / target.divisor - target.scissor.offset.x;
-        target.scissor.extent.height = (s->reflectionScissor.offset.y + s->reflectionScissor.extent.height + target.divisor - 1) / target.divisor - target.scissor.offset.y;
-        target.scissor.extent.width = std::min(target.scissor.extent.width, static_cast<uint32_t>((w+target.divisor-1)/target.divisor-target.scissor.offset.x));
-        target.scissor.extent.height = std::min(target.scissor.extent.height, static_cast<uint32_t>((h+target.divisor-1)/target.divisor-target.scissor.offset.y));
         if (![&] {
                 ZoneScopedN("Water.PlanarTerrainPrepare");
                 return mc2::waterplanar::prepareTerrain(s->planarTerrain, target, s->planarTerrainRecord);
