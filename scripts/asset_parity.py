@@ -58,15 +58,15 @@ def intentional_changes(commit: str | None, root: Path | None = None) -> dict[st
         return {}
     import console_child
     root = root or Path(__file__).resolve().parents[1]
-    proc = subprocess.run(["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
-                          capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
+                          capture_output=True, text=True)
     if proc.returncode:
         # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
         return {}
     if not proc.stdout.strip():
         return {}
-    proc = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
-                          capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
+                          capture_output=True, text=True)
     if proc.returncode:
         raise ValueError(f"cannot read {INTENTIONAL} at {commit}")
     entries = json.loads(proc.stdout)

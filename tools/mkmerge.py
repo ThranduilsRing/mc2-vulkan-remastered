@@ -34,10 +34,9 @@ def continuation(n, root):
         raise ValueError('gate-state and merge-window HEAD differ; reconcile before continuing')
     tips = window.get('tips')
     if tips is None:  # Older windows did not journal tips; recover second parents.
-        result = subprocess.run(['git', '-C', str(root), 'log', '--first-parent', '--merges',
+        result = console_child.run_console(subprocess.run, ['git', '-C', str(root), 'log', '--first-parent', '--merges',
                                  '--reverse', '--format=%P %s', f"{window['base']}..{window['head']}"],
-                                check=True, capture_output=True, text=True,
-                                **console_child.child_kwargs(redirected=True))
+                                check=True, capture_output=True, text=True)
         tips = [line.split(' ', 1)[1] for line in result.stdout.splitlines()]
     rows = state.get('stages', {})
     def passed(name):

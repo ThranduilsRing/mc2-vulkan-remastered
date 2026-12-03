@@ -347,11 +347,9 @@ void initEngineHeadless()
     // MLR limits mirror the engine's gameos init; not load-critical.
     MidLevelRenderer::InitializeClasses(64u * 1024u, 16u * 1024u, 1024u, 4096u, true);
     // MLRState::Load resolves texture NAMES through MLRTexturePool::Instance.
-    gos_PushCurrentHeap(MidLevelRenderer::Heap);
     MidLevelRenderer::MLRTexturePool::Instance =
         new MidLevelRenderer::MLRTexturePool(
             new MidLevelRenderer::TGAFilePool("data\\tgl\\128\\"));
-    gos_PopCurrentHeap();
 
     gosFX::InitializeClasses();
 }
@@ -364,13 +362,11 @@ mc2::particles::SpecLibrary* loadBlob(const unsigned char* bytes, size_t n)
         std::fprintf(stderr, "mc2fx: %s\n", error.c_str());
         return nullptr;
     }
-    gos_PushCurrentHeap(gosFX::Heap);
     // const_cast: MemoryStream takes a non-const void* but only reads on Load.
     Stuff::MemoryStream stream(const_cast<unsigned char*>(bytes),
                                static_cast<DWORD>(n));
     mc2::particles::SpecLibrary* lib = mc2::particles::SpecLibrary::Instance();
     lib->Load(&stream);
-    gos_PopCurrentHeap();
     return lib;
 }
 
@@ -582,7 +578,6 @@ bool saveBlob(mc2::particles::SpecLibrary* lib, std::vector<unsigned char>& out,
 {
     if (!lib) return false;
     // The stream grows on demand (BUGS row 79); the reserve only avoids reallocations.
-    gos_PushCurrentHeap(gosFX::Heap);
     if (std::getenv("MC2FX_SAVE_TRACE")) {
         // Per-spec probe: localize which effect's Save faults, with SEH so a
         // fault reports the address instead of killing the process.
@@ -610,7 +605,6 @@ bool saveBlob(mc2::particles::SpecLibrary* lib, std::vector<unsigned char>& out,
         out.assign(base, base + used);
         ok = true;
     }
-    gos_PopCurrentHeap();
     return ok;
 }
 
@@ -648,7 +642,6 @@ unsigned classIdForName(const std::string& t)
 bool saveSpecToBytes(gosFX::Effect::Specification* spec, std::vector<unsigned char>& out)
 {
     if (!spec) return false;
-    gos_PushCurrentHeap(gosFX::Heap);
     Stuff::DynamicMemoryStream stream(8u * 1024u * 1024u);
     stream.Rewind();
     spec->Save(&stream);
@@ -660,7 +653,6 @@ bool saveSpecToBytes(gosFX::Effect::Specification* spec, std::vector<unsigned ch
         out.assign(base, base + used);
         ok = true;
     }
-    gos_PopCurrentHeap();
     return ok;
 }
 
@@ -669,12 +661,10 @@ bool saveSpecToBytes(gosFX::Effect::Specification* spec, std::vector<unsigned ch
 // the returned object (diagnostic tool; process is short-lived).
 gosFX::Effect::Specification* reparseSpec(const std::vector<unsigned char>& rec)
 {
-    gos_PushCurrentHeap(gosFX::Heap);
     Stuff::MemoryStream stream(const_cast<unsigned char*>(rec.data()),
                                static_cast<DWORD>(rec.size()));
     gosFX::Effect::Specification* spec =
         gosFX::Effect::Specification::Create(&stream, gosFX::CurrentGFXVersion);
-    gos_PopCurrentHeap();
     return spec;
 }
 
@@ -701,9 +691,7 @@ int cloneSpecBytes(mc2::particles::SpecLibrary* lib, const char* srcName,
     if (!saveSpecToBytes(src, srcRec)) return 3;
     gosFX::Effect::Specification* clone = reparseSpec(srcRec);
     if (!clone) return 3;
-    gos_PushCurrentHeap(gosFX::Heap);
     clone->m_name = newName;
-    gos_PopCurrentHeap();
     if (!saveSpecToBytes(clone, out)) return 3;
     return 0;
 }
@@ -731,7 +719,6 @@ int newSpecBytes(mc2::particles::SpecLibrary* lib, const char* typeName,
         return 2;
     }
 
-    gos_PushCurrentHeap(gosFX::Heap);
     gosFX::Effect::Specification* spec = nullptr;
     // Only concrete leaf types with a headless-constructable ctor (no MLRShape/
     // asset needed).
@@ -763,15 +750,13 @@ int newSpecBytes(mc2::particles::SpecLibrary* lib, const char* typeName,
         default:
             // PertCloud(sides) / ShapeCloud(MLRShape*) / Shape(MLRShape*) /
             // Effect(base) need an asset or arg -> not authored blank headless.
-            gos_PopCurrentHeap();
             err = std::string("type '") + typeName +
                   "' not constructable headless (needs asset/arg)";
             return 2;
     }
-    if (!spec) { gos_PopCurrentHeap(); err = "ctor returned null"; return 3; }
+    if (!spec) { err = "ctor returned null"; return 3; }
     spec->BuildDefaults();
     spec->m_name = newName;
-    gos_PopCurrentHeap();
 
     if (!saveSpecToBytes(spec, out)) { err = "Save produced no bytes"; return 3; }
     return 0;

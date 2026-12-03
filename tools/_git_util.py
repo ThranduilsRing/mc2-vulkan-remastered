@@ -26,9 +26,9 @@ class GitError(RuntimeError):
 
 def git(root: str, *args: str, merge_stderr: bool = False) -> subprocess.CompletedProcess:
     """`git -C root args` as text (UTF-8, undecodable bytes replaced). stderr is separate unless merge_stderr."""
-    return subprocess.run(["git", "-C", root, *args], stdout=subprocess.PIPE,
+    return console_child.run_console(subprocess.run, ["git", "-C", root, *args], stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT if merge_stderr else subprocess.PIPE,
-                          text=True, encoding="utf-8", errors="replace", **console_child.child_kwargs(redirected=True))
+                          text=True, encoding="utf-8", errors="replace")
 
 
 def git_out(root: str, *args: str) -> str:

@@ -256,8 +256,7 @@ def test_glb_json_escapes(tmp_path, payload):
 
 def test_tracked_repository_is_clean():
     # Scan tracked paths in place: no copying real assets into a fixture/artifact.
-    result = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, check=True, capture_output=True,
-                            **console_child.child_kwargs(redirected=True))
+    result = console_child.run_console(subprocess.run, ["git", "ls-files", "-z"], cwd=REPO, check=True, capture_output=True)
     violations = []
     for raw in result.stdout.split(b"\0"):
         if not raw:

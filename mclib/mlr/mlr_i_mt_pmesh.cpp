@@ -19,7 +19,6 @@ void
 	MLR_I_MT_PMesh::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLR_I_MT_PMeshClassID,
@@ -52,7 +51,6 @@ MLR_I_MT_PMesh::MLR_I_MT_PMesh(
 {
 	Check_Pointer(this);
 	Check_Pointer(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	multiTexCoords.resize(Limits::Max_Number_Of_Multitextures);
 	multiTexCoordsPointers.resize(Limits::Max_Number_Of_Multitextures);
@@ -87,7 +85,6 @@ MLR_I_MT_PMesh::MLR_I_MT_PMesh(ClassData *class_data):
 	MLR_I_PMesh(class_data)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	multiTexCoords.resize(Limits::Max_Number_Of_Multitextures);
 	multiTexCoordsPointers.resize(Limits::Max_Number_Of_Multitextures);
@@ -109,7 +106,6 @@ void
 	MLR_I_MT_PMesh::Copy(MLR_I_PMesh *pMesh)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	int num;
 	glm::vec3 *points;
@@ -180,9 +176,7 @@ MLR_I_MT_PMesh*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLR_I_MT_PMesh *mesh = new MLR_I_MT_PMesh(DefaultData, stream, version);
-	gos_PopCurrentHeap();
 
 	return mesh;
 }
@@ -253,11 +247,9 @@ void
 		{
 			Verify(dataSize == multiTexCoords[pass-1]->size());
 
-			gos_PushCurrentHeap(Heap);
 			multiTexCoords[pass] = new std::vector<Vector2DScalar>;
 			Register_Pointer(multiTexCoords[pass]);
 			multiTexCoords[pass]->assign(data, data + dataSize);
-			gos_PopCurrentHeap();
 
 			multiTexCoordsPointers[pass] = multiTexCoords[pass]->data();
 			
@@ -311,7 +303,6 @@ MLRShape*
 		std::vector<MLRState> *states
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLRShape *ret = new MLRShape(20);
 	Register_Object(ret);
 
@@ -481,6 +472,5 @@ MLRShape*
 	Unregister_Pointer(lengths);
 	lengthsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }

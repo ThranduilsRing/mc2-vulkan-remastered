@@ -12,8 +12,7 @@ import console_child
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True,
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
 def put(path, text):

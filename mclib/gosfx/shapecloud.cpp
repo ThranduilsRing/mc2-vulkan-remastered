@@ -22,7 +22,6 @@ gosFX::ShapeCloud__Specification::ShapeCloud__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == ShapeCloudClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_particleClassSize = sizeof(gosFX::ShapeCloud::Particle);
 	m_totalParticleSize = sizeof(gosFX::ShapeCloud::Particle);
 
@@ -54,7 +53,6 @@ gosFX::ShapeCloud__Specification::ShapeCloud__Specification(
 	SpinningCloud__Specification(gosFX::ShapeCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_totalParticleSize = m_particleClassSize = sizeof(gosFX::ShapeCloud::Particle);
 	m_shape = nullptr;
 	SetShape(shape);
@@ -82,10 +80,8 @@ gosFX::ShapeCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	ShapeCloud__Specification *spec =
 		new gosFX::ShapeCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -113,10 +109,8 @@ void
 
 	SpinningCloud__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_radius = spec->m_radius;
 	m_shape = spec->m_shape;
-	gos_PopCurrentHeap();
 
 	Check_Object(m_shape);
 	m_shape->AttachReference();
@@ -189,7 +183,6 @@ void
 	gosFX::ShapeCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			ShapeCloudClassID,
@@ -219,7 +212,6 @@ gosFX::ShapeCloud::ShapeCloud(
 ):
 	SpinningCloud(DefaultData, spec, flags)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //------------------------------------------------------------------------------
@@ -232,9 +224,7 @@ gosFX::ShapeCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	ShapeCloud *cloud = new gosFX::ShapeCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

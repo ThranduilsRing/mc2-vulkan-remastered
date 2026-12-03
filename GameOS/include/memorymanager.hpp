@@ -109,62 +109,21 @@ struct _MEMORYPOOL {
 };
 using MEMORYPOOL = _MEMORYPOOL;
 
-//
-// Used to hold GameOS level heap information
-//
-struct gos_Heap
-{
-	gos_Heap*	pParent;
-	gos_Heap*	pNext;
-	gos_Heap*	pChild;
-	DWORD		Magic;
-	int			Instances;
-	char		Name[128];
-#ifdef LAB_ONLY
-	DWORD		MaximumSize;
-	int			BytesAllocated;
-	int			TotalAllocatedLastLoop;
-	int			BytesAllocatedThisLoop;
-	int			BytesFreedThisLoop;
-	int			AllocationsThisLoop;
-	int			AllocationsLastLoop;
-	int			TotalAllocations;
-	int			PeakSize;
-	bool		bExpanded;							// this is used for collapsing tree in debugger
-	bool		bExamined;							// this is used for collapsing tree in debugger
-	int			LargeAllocations;
-	int			LargeAllocated;
-	int			DXAllocations;
-	int			DXAllocated;
-#endif
-	BYTE		HeapNumber;							// Heap number in HeapList[]  (<<24)
-};
 #pragma pack(pop)
 
 
 
 
 
-extern gos_Heap* AllHeaps;
 extern WORD PoolSizes[MemoryPools];
-extern HGOSHEAP HeapList[256];
 extern DWORD LargeMemorySize;
 extern DWORD LargeMemoryAllocations;
 extern DWORD gMemoryBlockOverhead;
-extern HGOSHEAP Heap_Texture;
-extern HGOSHEAP Heap_Texture32;
-extern HGOSHEAP Heap_Texture16;
-extern HGOSHEAP Heap_TextureOther;
-extern HGOSHEAP Heap_Network;
-extern HGOSHEAP ParentGameOSHeap;
-extern HGOSHEAP DefaultHeap;
 extern MEMORYPOOL* gMemoryPool[MemoryPools];
 
 
-void gos_ChangeHeapSize( HGOSHEAP Heap, int Change, bool SystemAllocation=0 );
 void MM_CheckRegistered();
 void MM_Shutdown();
-void MM_UpdateStatistics( HGOSHEAP Heap );
 void MM_Startup();
 void SetupVirtualMemory();
 void AnalyzeWS( char* Title );

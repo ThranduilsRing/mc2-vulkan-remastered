@@ -29,7 +29,6 @@ gosFX::PointCloud__Specification::PointCloud__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == PointCloudClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_totalParticleSize = gosFX::PointCloud::ParticleSize;
 	m_particleClassSize = sizeof(gosFX::PointCloud::Particle);
 }
@@ -40,7 +39,6 @@ gosFX::PointCloud__Specification::PointCloud__Specification():
 	ParticleCloud__Specification(gosFX::PointCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_totalParticleSize = gosFX::PointCloud::ParticleSize;
 	m_particleClassSize = sizeof(gosFX::PointCloud::Particle);
 }
@@ -55,10 +53,8 @@ gosFX::PointCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	PointCloud__Specification *spec =
 		new gosFX::PointCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -76,7 +72,6 @@ void
 	gosFX::PointCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			PointCloudClassID,
@@ -107,7 +102,6 @@ gosFX::PointCloud::PointCloud(
 	ParticleCloud(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 
 	unsigned index = spec->m_maxParticleCount*sizeof(Particle);
@@ -131,9 +125,7 @@ gosFX::PointCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	PointCloud *cloud = new gosFX::PointCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

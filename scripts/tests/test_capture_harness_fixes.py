@@ -29,6 +29,7 @@ def test_editor_capture_dispatch_keeps_scene_probes_and_declared_environment(mon
     assert calls[0][1:7] == ["--exe", "slot/Mission Editor.exe", "--mission", "stock:mc2_01",
                             "--out", str(Path("proof") / "editor.tga")]
     assert calls[0][7:] == ["--frame", "300", "--arg=-smoke-inspector", "--arg=-smoke-frame-selection",
+                            "--arg=-smoke-low-angle",
                             "--env", "MC2_DIAG_TAGS=EDITOR_DOCK_PICK"]
 
 

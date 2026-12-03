@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 # OWNER RULE: no window for any child process.
-from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 SOURCE = """// fixture
 #include <cstdio>
@@ -50,8 +50,8 @@ PHASES = [
 
 
 def _run(args, cwd, **kw):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
-                          **nofocus.hidden_kwargs(), **kw)
+    return console_child.run_console(subprocess.run, args, cwd=cwd, capture_output=True,
+                                     text=True, encoding="utf-8", **kw)
 
 
 def _repo(tmp_path):

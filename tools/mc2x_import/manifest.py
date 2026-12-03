@@ -13,8 +13,8 @@ def tool_version(): return "1.0"
 
 def git_commit(repo_hint):
     try:
-        return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo_hint,
-                              capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.strip() or "unknown"
+        return console_child.run_console(subprocess.run, ["git", "rev-parse", "--short", "HEAD"], cwd=repo_hint,
+                              capture_output=True, text=True).stdout.strip() or "unknown"
     except Exception:
         return "unknown"
 

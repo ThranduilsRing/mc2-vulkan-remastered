@@ -143,7 +143,7 @@ def seed_files(install, harness):
                 files['install/' + path.relative_to(install).as_posix()] = path
     files['install/.deployed_manifest.csv'] = manifest
     files['reference/mc2.exe'] = install / 'mc2.exe'
-    tracked = subprocess.check_output(['git', '-C', str(harness), 'ls-files',
+    tracked = console_child.run_console(subprocess.check_output, ['git', '-C', str(harness), 'ls-files',
                                        'scripts', 'tools', 'tests/smoke', 'tests/telemetry/tag-registry.json',
                                        'Gates', 'system.cfg', 'tests/visual/bookmarks'], text=True)
     for name in tracked.splitlines():
