@@ -16,6 +16,7 @@ Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
 Windows-only behaviour (window focus, firewall, owner-test) is not covered: those rows stay on the Windows PC.
 """
 import argparse, base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time
+from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
 
@@ -536,7 +537,7 @@ def ssh_mux_supported():
     return client.returncode == 0
 
 
-def run(cmd, **kw):
+def run(cmd, *, long_lived=False, **kw):
     if cmd[0] not in ("ssh", "scp"):
         return console_child.run_console(subprocess.run, cmd, **kw)
 
@@ -549,8 +550,13 @@ def run(cmd, **kw):
     capture_error = kw.get("capture_output") or kw.get("stderr") == subprocess.PIPE
     if not kw.get("capture_output"):
         kw["stderr"] = subprocess.PIPE
+    long_lived = long_lived or kw.get("input") is not None
     for attempt in range(3):
-        with build_tokens.acquire(1, total=4, minimum=1, directory=str(SSH_POOL), poll_s=0.2):
+        pool = nullcontext() if long_lived else build_tokens.acquire(
+            1, total=4, minimum=1, directory=str(SSH_POOL), poll_s=0.2, timeout_s=120)
+        with pool as tokens:
+            if not long_lived and not tokens:
+                raise TimeoutError(f"SSH token pool {SSH_POOL} exhausted after 120 seconds")
             result = subprocess.run(cmd, **console_child.child_kwargs(redirected=True, **kw))
         stderr = result.stderr
         message = stderr.decode(errors="replace") if isinstance(stderr, bytes) else (stderr or "")
@@ -693,7 +699,7 @@ def task_verdict(tid, repo, wait):
     state, rc, rows, table, detail = "unknown", None, "", [], ""
     try:
         if wait:
-            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"])
+            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"], long_lived=True)
             if w.returncode:
                 raise OSError(f"pueue wait failed rc={w.returncode}")
         state, rc, label = task_state(tid)
