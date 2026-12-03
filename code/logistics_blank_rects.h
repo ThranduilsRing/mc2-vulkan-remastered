@@ -28,7 +28,7 @@ inline constexpr Rect kLab[] = {
     {422, 108, 112, 40},    // right of STRIP WEAPONS, below MAX ARMOR
     {357, 134, 65, 14},     // below STRIP WEAPONS
     {536, 114, 65, 21},
-    {212, 488, 54, 32},
+    {236, 488, 60, 32},     // the classic armor/heat readouts; their icons at x 217 stay (owner 12-03)
     {399, 490, 116, 36},
 };
 
