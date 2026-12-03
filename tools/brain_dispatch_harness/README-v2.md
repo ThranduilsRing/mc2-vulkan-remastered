@@ -1,7 +1,9 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # brain_dispatch_harness V2
 
-**BRAIN-DISPATCH-HARNESS-V2** — extends the v1 offline harness to exercise `executeSpecialBody_Apply` + `commitBrainIntents` against a fake `TacOrderSink`, proving the A/B effect-identity contract for all 6 effect verbs offline.
+**BRAIN-DISPATCH-HARNESS-V2** — extends the v1 offline harness to exercise `executeSpecialBody_Apply` + `commitBrainIntents` against a fake `TacOrderSink`, proving the effect-order contract for all 6 effect verbs offline.
+
+The `MC2_BRAIN_*` feature gates are retired (`Gates/retired_names.json`). The harness runs one pass under the TechBrain policy (`g_policy` in `dispatch_wrapper.cpp`), where the intent queue and commit are always on; the old gate-OFF inline-commit pass no longer exists. Read the 'gate-OFF' / 'gate-ON' / 'A/B' wording below as the historical design of the verb checks, not as runtime switches.
 
 ## What is now proven offline
 
@@ -19,20 +21,20 @@
 
 - Engine survival: `Mover::handleTacticalOrder` receiving the orders from real warrior
 - `ObjectManager` live lookup (real WIDs, real team assignments)
-- Per-mission `dispatchEffectApplied` / `ejectEffectApplied` flags in `warrior.cpp` (engine once-guards, not in dispatch.cpp)
+- Per-mission `dispatchEffectApplied` / `ejectEffectApplied` flags on `MechBrainRuntime` (`code/mech_brain_runtime.h`, set by the engine's warrior brain code: once-guards, not in dispatch.cpp)
 - Chained-body effects (CALL-CHAIN-1B, not yet implemented)
 
 ## Stub surface (symbols + count)
 
-**7 stubs total** (6 v1 + 1 new):
+**7 stub files** (6 v1 + 1 new, in `stubs/`):
 
 | Stub file | Symbols provided | Purpose |
 |---|---|---|
 | `stubs/objmgr_stub.cpp` | `ObjectManager` (global `GameObjectManagerPtr`) | V1: returns nullptr for all lookups |
 | `stubs/tacorder_stub.cpp` | `TacticalOrder::operator new/delete` | Custom allocator stubs |
 | `stubs/inifile_stub.cpp` | `FitIniFile::open`, `seekBlock`, `readIdString` | Legacy FIT parser stubs |
-| `stubs/brain_tick_stub.cpp` | `getBrainTickIndex()` | Returns 0; used by `emitBrainIntent` stamp |
-| `stubs/tac_order_sink.cpp` | `g_activeSink` (global `TacOrderSink*`) | **V2 new**: recording warrior writes here |
+| `stubs/brain_tick_stub.cpp` | `getBrainTickIndex()`, `getBrainTimeMs()`, `harnessSetBrainTimeMs()` | Tick index returns 0 (`emitBrainIntent` stamp); settable brain time for WAIT deadline tests |
+| `stubs/tac_order_sink.cpp` (+ `tac_order_sink.h`) | `g_activeSink` (global `TacOrderSink*`) | **V2 new**: recording warrior writes here |
 | `stubs/recording_warrior.h` | `RecordingMechWarrior` class | **V2 new**: records orders + returns real `MechBrainRuntime` |
 | `stubs/configurable_objmgr.h` | `ConfigurableGameObjectManager`, `FakeGameObject` | **V2 new**: fake object table for ATTACK guard tests |
 
@@ -42,45 +44,41 @@ Header stubs (shadow engine headers, no `.cpp` required):
 - `tacordr.h` — full `TacticalOrder` + enums
 - `gameobj.h` — `GameObject` + `Team` + `GameObjectPtr`
 - `inifile.h` — `FitIniFile` stub
-- `dstd.h`, `platform_str.h`, `stuff_vector3d.h` — engine primitive stubs
+- `dstd.h`, `platform_str.h`, `stuff_vector3d.h`, `contact.h`, `dcontact.h`, `mover.h` — engine primitive stubs (all under `stubs/include/`)
 
 ## Running
 
-### V1 parse/bodyHasX/TraceOnly (back-compat, 19/21 pass, 2 skip):
+### Build (harness only, no mc2.exe relink):
 
 ```powershell
-$env:MC2_BRAIN_DISPATCH="1"; $env:MC2_BRAIN_DISPATCH_CALL="1"
+cmake -S tools/brain_dispatch_harness -B build64-brain-harness `
+    -G "Visual Studio 17 2022" -A x64 `
+    -DREPO_ROOT="<repo-checkout>"
+cmake --build build64-brain-harness --config RelWithDebInfo
+```
+
+`REPO_ROOT` is required (absolute path of the worktree whose `code/` sources are linked).
+
+### Parse / bodyHasX / TraceOnly checks (default mode):
+
+```powershell
 .\build64-brain-harness\RelWithDebInfo\brain_dispatch_harness.exe `
     --manifest tests/fixtures/brain_runtime/manifest.json `
     --fixture-dir tests/fixtures/brain_runtime
 ```
 
-### V2 apply A/B identity (both gate states, 19/21 pass each):
+### Apply + commit order assertions (`--apply-mode`):
 
 ```powershell
-# A/B runner (runs both gate states, asserts both pass):
-powershell -NoProfile -File scripts/run_brain_apply_ab.ps1
-
-# Manual gate-OFF:
-Remove-Item Env:MC2_BRAIN_INTENT_QUEUE -ErrorAction SilentlyContinue
-$env:MC2_BRAIN_DISPATCH_APPLY="1"
+py -3 scripts/run_brain_apply_ab.py        # runs the harness exe with --apply-mode
+# or directly:
 .\build64-brain-harness\RelWithDebInfo\brain_dispatch_harness.exe `
-    --manifest ... --fixture-dir ... --apply-mode
-
-# Manual gate-ON:
-$env:MC2_BRAIN_INTENT_QUEUE="1"
-.\build64-brain-harness\RelWithDebInfo\brain_dispatch_harness.exe `
-    --manifest ... --fixture-dir ... --apply-mode
+    --manifest tests/fixtures/brain_runtime/manifest.json `
+    --fixture-dir tests/fixtures/brain_runtime --apply-mode
 ```
 
-### Build (harness only, ~30s, no mc2.exe relink):
-
-```powershell
-cmake -S tools/brain_dispatch_harness -B build64-brain-harness `
-    -G "Visual Studio 17 2022" -A x64 `
-    -DREPO_ROOT="A:/Games/mc2-brain-dispatch-harness-v2"
-cmake --build build64-brain-harness --config RelWithDebInfo
-```
+`run_brain_apply_ab.py` takes `--harness-exe`, `--manifest-path` and `--fixture-dir` overrides.
+Other harness flags: `--json`, `--fitwriter-selftest`.
 
 ## Apply expectation schema (manifest.json)
 

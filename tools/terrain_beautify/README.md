@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Terrain Beautify — Arc B (stock-mission beautification)
 
 Non-destructive analysis + (future) beautification of **authored** stock missions.
@@ -10,9 +10,9 @@ same feature-mask language (slope / curvature / cliff / flat / shoreline).
 | Slice | Status | What |
 |---|---|---|
 | **B1 MISSION-TERRAIN-ANALYZER-1** | ✅ DONE | read-only `.pak`+`.fit` → debug masks + report. No writes. |
-| B4 TERRAIN-SLOPE-BIAS-VISUAL-1 | next | `gos_terrain.frag` slopeZ rock/cliff bias + veg suppress, default-OFF gate |
+| B4 TERRAIN-SLOPE-BIAS-VISUAL-1 | next | terrain-shader (`shaders/vulkan/`) slopeZ rock/cliff bias + veg suppress, default-OFF gate |
 | B2 SIDECAR-FORMAT-1 | gated on B1 trust | baseHash + reversible delta package |
-| B3 SMOOTH-PASS-1 | gated on B2 | protection-weighted height edit, applied via `pak_exporter.patch_pak` |
+| B3 SMOOTH-PASS-1 | gated on B2 | protection-weighted height edit, applied via `patch_pak` in `tools/terrain_gen/pak_exporter.py` |
 
 ## B1 — mission_terrain_analyzer.py
 
@@ -24,7 +24,7 @@ python tools/terrain_beautify/mission_terrain_analyzer.py mc2_01 mc2_24 \
 ### Where the mission data comes from (STOCK-DATA-TRUTH-1)
 
 **`--missions-dir` has no default, and never should again.** It used to default
-to `A:/Games/Carver5-feasibility/data/missions`, which differs from the shipped
+to a feasibility checkout's `data/missions` directory, which differs from the shipped
 `mission.fst` on **all 24 campaign maps** — so every tool in this directory,
 run with default flags, was grading terrain the engine never loads. Silently.
 
@@ -35,8 +35,8 @@ a mismatch is a hard error, not a warning. `--allow-nonstock` is the deliberate
 opt-out for modded/custom maps and prints a banner on every run.
 
 This applies to `mission_terrain_analyzer.py`, `mission_smooth.py`,
-`scatter_tool.py plan`, `terrain_workbench.py`, `visual_heightfield.py`, all
-five `test_*.py` that touch real maps, and `scripts/terrain_{height,grounding}_audit.py`.
+`scatter_tool.py plan`, `terrain_workbench.py`, `visual_heightfield.py`, and all
+`test_*.py` that touch real maps.
 `scripts/check-stock-mission-data.py` fails the contract suite if a hard-coded
 default returns. Background: [docs/data-provenance.md](../../docs/data-provenance.md).
 
@@ -55,13 +55,13 @@ cliff_candidates, flat_playable, roads_overlays, building_footprints, protected_
 - ⚠️ **`PostcompVertex.water` byte is NOT a clean bool** — it's a packed alpha
   ({0,1,64,65,128,129,192,193} on mc2_01). Treating nonzero as water gave a false
   92% / 78%. **Authoritative water = `elevation ≤ [Water].Elevation` from mission `.fit`**
-  (`mclib/terrain.cpp:3740`). mc2_01 Elevation=350, mc2_24 Elevation=0.
+  (read by `Terrain::load` in `mclib/terrain.cpp`, `[Water] Elevation`). mc2_01 Elevation=350, mc2_24 Elevation=0.
 - ⚠️ Per-vertex `terrainType` is dominated by a single code (2 on mc2_01) — not a usable
   water/material signal at the vertex level. Use elevation + overlay + slope instead.
-- **Terrain objects packet** (`code/objmgr.cpp:1090` countTerrainObjects): `1 int count`
+- **Terrain objects packet** (`GameObjectManager::countTerrainObjects` in `code/objmgr_io.cpp`): `1 int count`
   then `count × 40 B` records = `objTypeNum(i), x,y,z(f), rotation(f), damage(i),
   teamId(i), parentId(i), 2 pad(i)`. mc2_01 → 1000 objs, mc2_24 → 2677.
-- **World→grid** (`mclib/terrain.h:446`): `mapTopLeft = (-side·128/2, +side·128/2)`;
+- **World→grid** (`Terrain::mapTopLeft3d`, set in `Terrain::initObjBlockLists` in `mclib/terrain_init.cpp`): `mapTopLeft = (-side·128/2, +side·128/2)`;
   `col=(x-tlx)/128`, `row=(tly-y)/128` (note Y flip).
 - **Overlay enum** (`mclib/mapdata.h`): DIRT_ROAD=0 … RUNWAY=7 … OBRIDGE=14 …
   DAMAGED_BRIDGE=16. Detected via textureData hi16 ≠ {0, 0xFFFF}.
@@ -99,7 +99,7 @@ zero sidecars).
 py -3 scripts/check-beauty-sidecars.py --all-lanes
 
 # install everything cooked-and-committed but missing, into one tree
-py -3 scripts/check-beauty-sidecars.py --target "A:/Games/mc2-opengl/mc2-win64-v0.4" --install
+py -3 scripts/check-beauty-sidecars.py --target "<install-dir>" --install
 
 # after adding or re-cooking a sidecar, refresh the committed inventory
 py -3 scripts/check-beauty-sidecars.py --write

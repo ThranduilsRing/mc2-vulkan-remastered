@@ -1,16 +1,16 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Example: Live-Tuning With the In-Game ImGui Panels
 
 > **AVAILABILITY**
 > - **Classification: this is a LIVE-TOOLS tutorial, not a distributable mod.** Parts 1 and 3 (tuning + persisting) produce one small `data/`-tree file you *can* ship inside a mod overlay. Part 2 ("add your own panel") is C++ engine-source work — it needs a rebuild and **cannot** ship as a `.mc2mod` package at all. See [`getting-started.md`](../getting-started.md) §1 for the data-mod-vs-engine-source distinction.
-> - **Works on:** this checkout, **provided `mc2.exe` was built with `-DMC2_IMGUI=ON`** (the CMake option `MC2_IMGUI` defaults **OFF** — `CMakeLists.txt:104` — but the canonical build command in this repo's `CLAUDE.md` passes `-DMC2_IMGUI=ON`, and the shipped `A:/Games/mc2-opengl/mc2-win64-v0.4` deploy has it on, verified by the presence of `imgui.ini` and a populated `data/visual_tuning.json` at that path). If your own build was configured without that flag, every hotkey in this doc is a no-op and there's nothing to fix on the data side — you need a different build.
-> - **Runtime gates (all env vars, all default ON — you only ever need to set them to `0` to turn something off):**
->   - `MC2_IMGUI` — master runtime switch for the whole ImGui layer (`GuiRuntime/GuiRuntime.cpp:25-32`). Unset or non-`"0"` = on.
->   - `MC2_IMGUI_INSPECTOR` — gates **both** the Object Inspector *and* the Renderer Features window (they share one `isEnabled()` check, `GuiRuntime/EditorInspector.cpp:100-107, 220-221`). Unset or non-`"0"` = on. (If you've seen other docs say this one is opt-in/off-by-default, that's wrong for this checkout — verified by reading the source, not assumed.)
-> - **Hotkeys** (work in the live game, `mc2.exe` — not editor-only): `Ctrl+Shift+G` Graphics Options, `Ctrl+Shift+I` Object Inspector, `Ctrl+Shift+F` Renderer Features, `Ctrl+Shift+LMB` pick an object for the inspector.
-> - **Two unrelated env vars sometimes confused with this feature do not exist on this checkout:** `MC2_EQUIPMENT_ADD` and `MC2_UNIT_PROFILE_DATA` (branch `claude/unit-profile-seam` only). They have nothing to do with ImGui; mentioned here only because this doc's payload also touches `data/`, and stray copy-paste from other example docs is an easy mistake.
+> - **Works on:** this checkout, **provided `mc2.exe` was built with `-DMC2_IMGUI=ON`** (the CMake option `MC2_IMGUI` in the top-level `CMakeLists.txt` defaults **OFF**; the editor requires it ON). If your own build was configured without that flag, every hotkey in this doc is a no-op and there's nothing to fix on the data side — you need a different build.
+> - **Runtime gates (both read through the gate table, both default ON — you only ever need to set them to `0` to turn something off):**
+>   - `MC2_IMGUI` — master runtime switch for the whole ImGui layer (`GuiRuntime/GuiRuntime.cpp`). Unset or non-`"0"` = on.
+>   - `MC2_IMGUI_INSPECTOR` — gates the Object Inspector (`GuiRuntime/EditorInspector.cpp`). Unset or non-`"0"` = on. (If you've seen other docs say this one is opt-in/off-by-default, that's wrong: the gate-table row is `Lead0Kill`, default true.)
+> - **Hotkeys** (work in the live game, `mc2.exe` — not editor-only): `Ctrl+Shift+G` Graphics Options (and the **GPU Passes** window), `Ctrl+Shift+I` Object Inspector, `Ctrl+Shift+F` Renderer Features, `Ctrl+Shift+P` Frame Inspector, `Ctrl+Shift+T` Tune Mode, `Ctrl+Shift+LMB` pick an object for the inspector.
+> - **Two unrelated gates sometimes confused with this feature:** `MC2_EQUIPMENT_ADD` and `MC2_UNIT_PROFILE_DATA`. They exist in the gate table but are experimental, default off, and have nothing to do with ImGui; mentioned here only because stray copy-paste from other example docs is an easy mistake.
 
-Prerequisite reading: [`getting-started.md`](../getting-started.md) (mod folder anatomy, `MC2_ACTIVE_MOD`, the launcher, `mc2mod.py`) and [`mechanism-map.md`](../mechanism-map.md) (this doc's row is "In-game debug UI" near the bottom).
+Prerequisite reading: [`getting-started.md`](../getting-started.md) (mod folder anatomy, `MC2_ACTIVE_MOD`, the in-game mod picker, `mc2mod.py`) and [`mechanism-map.md`](../mechanism-map.md) (this doc's row is "In-game debug UI" near the bottom).
 
 ---
 
@@ -18,88 +18,75 @@ Prerequisite reading: [`getting-started.md`](../getting-started.md) (mod folder 
 
 ### 1.1 Open the panels
 
-1. Launch `mc2.exe` (or the launcher, with or without a mod active — the panels work in both base game and any mod, since they're pure engine UI, not `data/`-tree content) and get into a mission.
-2. Press **`Ctrl+Shift+G`** — opens **Graphics Options**. This is the big one: 16 collapsing sections covering post-process, terrain, draw packets, render passes, static props, mechs, water, VFX, HUD, a GBuffer preview, a live env-gate readout, debug overlays, and the tuning-profile controls you'll use in Part 3.
-3. Press **`Ctrl+Shift+F`** — opens **Renderer Features**, a standalone read-only table of every `RenderCore::RendererFeature` entry (`RenderCore/RendererFeatureRegistry.h`): feature id, its env var, default state, and live on/off status. Hover a feature name for its one-line doc string. This window is *just* a readout — nothing here is editable, it's for figuring out what a given `MC2_*` var currently controls before you go set it.
-4. Aim your cursor at a mech or static prop and press **`Ctrl+Shift+LMB`** — opens the **Object Inspector**, pre-populated with the object under the cursor (render-object handle, world position, mesh/material handles, LOD, and for props a full `MaterialGpu` dump: albedo/normal/metallic-roughness/emissive texture handles + flags + PBR factors). Terrain picks show world position only (no `RenderWorld` lookup for terrain). There's also a **Copy All** button that formats the whole panel to your clipboard — handy for pasting into a bug report or an asset-cook debugging session.
+1. Launch `mc2.exe` (with or without a mod active — the panels work in both base game and any mod, since they're pure engine UI, not `data/`-tree content) and get into a mission.
+2. Press **`Ctrl+Shift+G`** — opens **Graphics Options**. This is the big one: 16 collapsing sections covering water quality, ground lighting, post-process, terrain, draw packets, render passes, terrain tuning, static-prop tuning, mechs, water, VFX tuning, HUD, a GBuffer readiness readout, an env-gate readout, debug overlays, and the Visual Tuning Profile controls you'll use in 1.3.
+3. Press **`Ctrl+Shift+F`** — opens **Renderer Features**, a standalone read-only table of every `RenderCore::kFeatureTable` entry (`RenderCore/RendererFeatureRegistry.h`, generated from the gate table): feature id, its env var, default state, and live status. Hover a feature name for its one-line doc string. The same window hosts the scene debug view (Lit, Untextured, Albedo only, Normals, Lighting only, Wireframe, plus category toggles). The table is *just* a readout — nothing in it is editable, it's for figuring out what a given `MC2_*` var currently controls before you go set it.
+4. Aim your cursor at a mech or static prop and press **`Ctrl+Shift+LMB`** — opens the **Object Inspector**, pre-populated with the object under the cursor (render-object handle, world position, mesh/material handles, LOD, and for props a full `MaterialGpu` dump: albedo/normal/metallic-roughness/emissive texture handles + flags + PBR factors). Terrain picks show world position, tile, cell and terrain type (no `RenderWorld` lookup for terrain). There's also a **Copy All** button that formats the whole panel to your clipboard — handy for pasting into a bug report or an asset-cook debugging session.
 
-All three windows dock/float independently and stay open across `Ctrl+Shift+G`/`F`/`I` toggles until you close them again with the same chord or the window's own close button.
+The windows float independently in the game (docking is an editor-only feature) and stay open until you close them with the same chord or the window's own close button.
 
-### 1.2 Worked example — tuning terrain lighting and shadow softness for a mission
+### 1.2 Worked example — tuning exposure and terrain look for a mission
 
-This walks through the exact controls the payload in this folder was produced from.
+This walks through controls that map onto the payload in this folder.
 
 1. Load mission `mc2_01` (or any mission — the technique is identical).
-2. `Ctrl+Shift+G` → expand **Post-Process** → find **Shadow Tuning** → drag the **Softness** slider. You'll see shadow edges on terrain/props go from crisp to blurry in real time (default `0.9`).
-3. Still in Graphics Options, expand **Terrain Tuning** (marked "Heavy section (15 sliders) — collapsed by default"). Try:
-   - **Phong Smoothing → Alpha** — 0 = flat linear terrain shading, 1 = fully Phong-smoothed. Most visible on hilly ground.
+2. `Ctrl+Shift+G` → expand **Post-Process** → drag the **Exposure** slider. The whole scene brightens or darkens live. For shadow softness and the other grade controls, open **Tune Mode** (`Ctrl+Shift+T`): it shows the scene in a central viewport with tunable panels docked around it, and its **Save** writes the same `visual_tuning.json` described below. `Escape` leaves Tune Mode.
+3. Back in Graphics Options, expand **Terrain Tuning** (a large collapsed-by-default section). Try:
+   - **Phong Smoothing** — flat linear terrain shading versus fully Phong-smoothed. Most visible on hilly ground.
    - **Material Tint Colors** — `ColorEdit3` swatches per surface material (rock/grass/dirt), mixed with the colormap.
    - **Per-Material Tiling** — UV repeat multiplier per material; useful if a replacement texture tiles at the wrong frequency.
-4. Scroll further down in Graphics Options to **Post-Process → Track V (HDR / Bloom / Tonemap / SSAO)** and toggle **HDR Post (master)**. This one is gated by env var `MC2_HDR_POST` (default off) — the checkbox is a live in-session override; the tooltip literally says the env var only *seeds* the startup state.
-5. **What you should see:** shadows on the terrain immediately get softer/harder as you drag the softness slider (no restart, no reload); the terrain tint swatches recolor the ground live; toggling HDR Post changes the whole scene's tonemapping the instant you click the checkbox.
+4. **What you should see:** the scene reacts the instant you drag a control (no restart, no reload).
 
 ### 1.3 Persist your tuning
 
-This is the part that turns a live session into something you can actually ship. **Not every control in the panel persists the same way** — there are three tiers, and mixing them up is the #1 way to lose your tuning on next launch. Verified by reading `GameOS/gameos/visual_tuning_profile.cpp` and `GameOS/gameos/gos_postprocess.cpp` directly, not assumed from the UI.
+This is the part that turns a live session into something you can actually ship. **Not every control in the panel persists the same way** — mixing them up is the #1 way to lose your tuning on next launch. Verified by reading `GameOS/gameos/visual_tuning_profile.cpp` and the Graphics Options code directly, not assumed from the UI.
 
-#### Tier A — the ~24 keys covered by `data/visual_tuning.json` (recommended path)
+#### Tier A — keys covered by `data/visual_tuning.json` (recommended path)
 
-> **BLOCKER, READ BEFORE YOU PICK A PERSISTENCE OPTION:** `visual_tuning_profile.cpp` loads its file with a raw `fopen(path, "r")` (`GameOS/gameos/visual_tuning_profile.cpp:317`), where `path` defaults to the literal string `"data/visual_tuning.json"` resolved against the game process's current working directory (`:152,314`). **This never goes through the mod-aware VFS resolver** (`File::open`, `mclib/file.cpp:907`) that every other `data/`-tree asset uses — and `mc2.exe` never `chdir`s into a mod folder either. So installing this as a normal mod and activating it via the launcher or `MC2_ACTIVE_MOD` does **nothing**: the engine keeps opening the base deploy root's `data/visual_tuning.json` and silently ignores your mod's copy (missing-file is a silent no-op, and here the base file exists, so it just silently applies base values — no error, no log line). [`docs/visual-tuning-profiles.md`](../../../visual-tuning-profiles.md) doesn't mention this either — it's silent on mod/overlay behavior entirely, so don't expect it to warn you.
->
-> The **only** shippable path for this specific file is **Tier A "Direct-to-mod"** below, using `$env:MC2_VISUAL_TUNING_FILE`, which *is* honored (`:313-314`). Skip straight past "Simple" — it's documented here only so you understand why it doesn't work if you've seen it suggested elsewhere. This tutorial's own final install-and-verify walkthrough at the bottom of this page uses the Direct-to-mod / launch-script pattern for exactly this reason.
+The **Visual Tuning Profile** section at the bottom of Graphics Options is a file-backed system (`MISSION-VISUAL-TUNING-1`, described in [`docs/visual-tuning-profiles.md`](../../../visual-tuning-profiles.md); that doc's key table lags the code, so treat the code as the reference). Short version:
 
-The **Visual Tuning Profile** section at the bottom of Graphics Options is a small file-backed system (`MISSION-VISUAL-TUNING-1`, fully documented in [`docs/visual-tuning-profiles.md`](../../../visual-tuning-profiles.md) — read that for the full key table and precedence rules). Short version:
+- The profile is **mod-aware.** `visual_tuning_profile.cpp` reads `data/visual_tuning.json` through the same resolver as every other `data/` asset, so a copy at `mods/<your-id>/data/visual_tuning.json` is picked up when your mod is active (the provider shows as `mod:<owner>` in the log). The older advice that this file bypasses the mod overlay and needs a launch script is obsolete.
+- Optionally, `MC2_VISUAL_TUNING_FILE=<path>` names an extra **session** profile that is read after the mounted one and wins over it. It is read at mission load; set it before launch.
+- On each mission load the file's `"defaults"` block is applied, then the `"missions".<name>` block. The vocabulary is roughly a hundred keys: `exposure`, `shadowSoftness`, `grade*`, `sun*`, `cloud*`, `atmo*`, `valleyFog*`, `terrainNormal*`, `terrainMat*`, `terrainClass*`, `water*`, `shore*`, VFX and mech strengths, and more. Values are range-checked; unknown keys and invalid values produce diagnostics rather than a crash. The file carries a `schemaVersion` and a `colorContract`. **Any control you dragged that maps to one of these keys is covered; everything else in the panel is not (see Tiers B/C below).**
+- Precedence, highest wins: **ImGui live slider > env-var session overrides (for the few keys that have one, e.g. `MC2_WATER_SKYTINT`, `MC2_MECH_SPECULAR_STRENGTH`) > `MC2_VISUAL_TUNING_FILE` > mounted `data/visual_tuning.json` mission block > its defaults block > engine default.**
+- Click **Set as Mission Defaults** in the section (it appears once a mission is loaded). It snapshots the current values and writes them into `"missions"."<active mission>"` in the file shown under **File:**, atomically (a `.tmp` file is renamed over the target). **Reset to Profile** re-applies the file; live sliders override it again as you drag.
 
-- It reads `data/visual_tuning.json` (or `$env:MC2_VISUAL_TUNING_FILE` if set) once per mission load and applies a `"defaults"` block, then a per-mission `"missions".<name>` override block, to a fixed vocabulary of ~22 float tunables: `exposure`, `shadowSoftness`, `staticPropIblStrength`, `waterSkyTintStrength`, `vfxBrightness`/`vfxAdditiveBrightness`/`vfxLitStrength`, `bloomThreshold`/`bloomIntensity`, `aoRadius`/`aoStrength`/`aoBias`, `mechAmbientStrength`/`mechSpecularStrength`, and 8 `terrainClass*` RGB-classifier thresholds (14 named keys + 8 terrainClass thresholds, counted directly off every `strcmp(key, ...)` branch in `applyKey()`). **Every slider you dragged in step 1.2 that maps to one of these keys is covered; everything else in the panel is not (see Tiers B/C below).**
-- Precedence, highest wins: **ImGui live slider > env var > profile mission block > profile defaults block > engine hardcoded default.**
-- Click **Set as Mission Defaults** in that section. It snapshots the *current* value of all ~24 keys (not just the ones you touched) and writes them into `"missions"."<active mission>"` in the JSON file at whatever path Graphics Options shows under **File:** — by default `data/visual_tuning.json` in your game's working directory (i.e. your `mc2-win64-v0.4`-equivalent install root, **not** your mod folder) unless you've already set `MC2_VISUAL_TUNING_FILE` per below.
+To turn the result into something shippable:
 
-To turn that into something shippable, pick one:
+- **Simple (works):** copy the resulting `data/visual_tuning.json` into `mods/<your-id>/data/visual_tuning.json`. This is the normal whole-file-shadow pattern (per `getting-started.md` §3).
+- **Explicit session file (optional):** set `MC2_VISUAL_TUNING_FILE` to your mod's file before launch if you want it to win over a base-game or dependency copy, or to point the save button at a specific path. `launch-with-tuning.py` in this folder's payload does exactly that.
 
-- ~~**Simple:** copy the resulting `data/visual_tuning.json` into `mods/<your-id>/data/visual_tuning.json`.~~ **Does not work for this file — see the blocker box above.** This would be the normal whole-file-shadow pattern (per `getting-started.md` §3) and it's how most `data/` content ships, but `visual_tuning_profile.cpp` bypasses the mod VFS, so a copy sitting in your mod's `data/` folder is never read by the running game. Don't use this path.
-- **Direct-to-mod (the only path that works):** *before launching*, set `$env:MC2_VISUAL_TUNING_FILE = "mods/<your-id>/data/visual_tuning.json"` so the button writes straight into your mod's overlay path **and**, critically, so the engine also *reads* from that exact path on every subsequent launch — sidestepping the VFS bypass entirely because you're pointing the raw `fopen()` directly at your mod folder. Like `MC2_ACTIVE_MOD`, this is read once at process start (cached into a static in `visual_tuning_profile.cpp`) — set it before launch, not while the game is running. This env var must be set on **every** launch that should use your tuning (including the player's), so ship it via a launch script — see the Tier B launch-script pattern below; the same script pattern applies here.
+This example's payload (`mod/data/visual_tuning.json` in this folder) is a **hand-trimmed** example — it only lists the 2 keys changed for `mc2_01` (`exposure`, `shadowSoftness`), to keep the example readable. That's legal: any key the file omits falls back to the lower layers, and keys are processed independently. A real **Set as Mission Defaults** click writes the full set of current values — don't be surprised when your own file is much longer than this example's.
 
-This example's payload (`mod/data/visual_tuning.json` in this folder) is a **hand-trimmed** example — it only lists the 2 keys I actually changed for `mc2_01` (`exposure`, `shadowSoftness`), to keep the example readable. That's legal: per the schema doc, any key the file omits just falls back to the engine default, and `applyKey()` processes each key independently. A real **Set as Mission Defaults** click writes *all* ~22 keys every time (it round-trips the full vocabulary) — don't be surprised when your own file is longer than this example's. Because of the Tier-A blocker above, this payload also ships `mod/launch-with-tuning.ps1`, which is the only thing that actually makes the engine read this file — see "This folder's payload" at the bottom of this page.
+#### Tier B — saved to `options.cfg`
 
-#### Tier B — env-var-seeded checkboxes (session-only unless you also set the env var)
+A few Graphics Options controls (for example the **Water quality** combos at the top) are saved to the player's `options.cfg` rather than to `visual_tuning.json`. They persist per player, not per mod or mission, and are not shippable in a mod. The in-game mod picker also stores the chosen mod (`ActiveMod`, `ModDeps`) there; the old `launcher_env.json` is migrated into `options.cfg` the first time the game runs.
 
-Several Graphics Options checkboxes (Track V's **HDR Post**, **Bloom**, **Tonemap ACES**, **SSAO**, and others) read an `MC2_*` env var *once at startup* to seed a runtime bool, then let the checkbox override it live for the rest of the session — but the checkbox never writes back to anything. If you want the same choice on your next launch, you have to set the env var yourself: `MC2_HDR_POST=1`, `MC2_BLOOM=1`, `MC2_SSAO=1`, etc. (Check the **Renderer Features** window, `Ctrl+Shift+F`, for the exact var name and default for any given feature — that's exactly what it's for.)
+#### Tier C — session only
 
-The in-game picker persists settings in `launcher_env.json`; see `GuiRuntime/PlayerFrontEnd.cpp`. Shell overrides take precedence. A companion launch script can also seed a session:
+Everything else is a plain runtime value the control flips for the current process only: for example **Terrain Draw**, **Terrain Wireframe**, most **Terrain Tuning** controls that are not in the Tier-A vocabulary, **Static Prop Tuning**'s roughness override, and the debug and pass switches in **Render Passes**. The older `MC2_HDR_POST`, `MC2_BLOOM`, `MC2_SSAO` and `MC2_SCREEN_SHADOW` variables are not in the gate table any more, so do not tell players to set them. If you need one of these to default a certain way every launch, that is an engine-source change (a new gate row and reader) — out of scope for a data mod.
 
-```powershell
-# mods/<your-id>/launch-with-tuning.ps1 -- ships NEXT TO the mod folder, not inside
-# mods/<your-id>/data/ (env vars aren't moddable "data/" content -- this is just
-# a convenience script the player double-clicks or runs instead of mc2.exe directly).
-$env:MC2_ACTIVE_MOD = "your-id"
-$env:MC2_HDR_POST   = "1"
-$env:MC2_BLOOM      = "1"
-& "$PSScriptRoot\..\..\mc2.exe"
-```
-
-#### Tier C — no persistence path at all (verified, not assumed)
-
-Some panel controls have **no env var backing whatsoever** — they're plain C++ constructor defaults (`gos_postprocess.cpp:162,166,170`) that the checkbox flips for the current process only, with nothing to set for next launch: **Screen Shadows**, **God Rays**, and **Shorelines** in the Post-Process section, and every raw `gos_Set*Terrain*`/`gos_Set*Mech*` slider that doesn't appear in the Tier-A key list above (e.g. **Terrain Draw**, **Terrain Wireframe**, **Terrain Tuning → Tessellation/Displacement/Normal Maps/Per-Material Normal Boost**, **Static Prop Tuning**'s roughness override, **Mech**'s ambient/specular *enable* checkboxes as opposed to their *strength* — strength is Tier A, enable is Tier C). If you need one of these to default a certain way every launch, that's an engine-source change (add a `getenv()` check next to the existing hardcoded default) — out of scope for a data mod. Don't tell players "just set `MC2_SCREEN_SHADOW=0`" for these; that var doesn't exist.
-
-**Rule of thumb:** if a slider's value shows up in the **Visual Tuning Profile** panel's key count after you touch it, it's Tier A — ship it via `data/visual_tuning.json`. If it's a checkbox whose tooltip or the Renderer Features table names an `MC2_*` var, it's Tier B — ship a launch script. Otherwise assume Tier C and don't promise persistence you can't deliver.
+**Rule of thumb:** if a control's value ends up in the **Visual Tuning Profile** key count after you touch it, it's Tier A — ship it via `data/visual_tuning.json`. If it is a water-quality or similar player setting it is Tier B. Otherwise assume Tier C and don't promise persistence you can't deliver.
 
 ---
 
 ## Part 2 — Adding your own panel (documentation only — requires a C++ rebuild)
 
-**This section is reference material for code-comfortable modders. Nothing in this tutorial's payload edits engine code — do not apply this snippet as part of following this doc.** Per [`mechanism-map.md`](../mechanism-map.md) ("Panel dispatch" row): *"Hardcoded C++ call list ... no data-driven panel registry exists."* There is no plugin system, no `data/`-tree panel description format, nothing you can drop into a mod. A new panel is a genuine engine-source change: it needs `GuiRuntime/CMakeLists.txt` to know about a new `.cpp`, and a full `mc2` rebuild per this repo's `CLAUDE.md` build section.
+**This section is reference material for code-comfortable modders. Nothing in this tutorial's payload edits engine code — do not apply this snippet as part of following this doc.** Per [`mechanism-map.md`](../mechanism-map.md) ("Panel dispatch" row): *"Hardcoded C++ call list ... no data-driven panel registry exists."* There is no plugin system, no `data/`-tree panel description format, nothing you can drop into a mod. A new panel is a genuine engine-source change: it needs `GuiRuntime/CMakeLists.txt` to know about a new `.cpp`, and a full `mc2` rebuild.
 
 ### Where it hangs off `GuiRuntime::Render()`
 
-`GuiRuntime::Render()` (`GuiRuntime/GuiRuntime.cpp:321-338`) currently calls exactly two draw functions, in order, before `ImGui::Render()`:
+`GuiRuntime::Render()` (`GuiRuntime/GuiRuntime.cpp`) currently calls these draw functions, in order, before `ImGui::Render()`:
 
 ```cpp
-// GuiRuntime/GuiRuntime.cpp:331-332
+// GuiRuntime/GuiRuntime.cpp, inside GuiRuntime::Render()
 EditorInspector::drawImGui();
 GraphicsOptionsWindow::draw();
+DrawCliffDecalPanel();
+TuneMode::draw();
 ```
 
-A new panel is a third call in that same spot. `GraphicsOptionsWindow.h` even documents the contract for you: `void draw(); // call from GuiRuntime::Render(), before ImGui::Render()`.
+A new panel is one more call in that same spot. `GraphicsOptionsWindow.h` even documents the contract for you: `void draw(); // call from GuiRuntime::Render(), before ImGui::Render()`.
 
 ### Minimal panel skeleton
 
@@ -117,21 +104,18 @@ namespace MyModPanel {
 // GuiRuntime/MyModPanel.cpp  (documentation only -- not part of this tutorial's payload)
 #include "MyModPanel.h"
 #include "imgui.h"
-#include <cstdlib>   // getenv
-#include <cstring>   // strcmp
+#include "Gates/gate.h"   // typed gate registry: gate::get<"MC2_X">()
 
 namespace MyModPanel {
 
 static bool isEnabled() {
-    // Same convention as GuiRuntime.cpp/EditorInspector.cpp: absent or
-    // non-"0" = on. Give your panel its own env var so players can turn it
-    // off without touching MC2_IMGUI_INSPECTOR/MC2_IMGUI.
-    static int cached = -1;
-    if (cached < 0) {
-        const char* v = std::getenv("MC2_MYMOD_PANEL");
-        cached = (!v || v[0] != '0') ? 1 : 0;
-    }
-    return cached == 1;
+    // Same convention as GuiRuntime.cpp: read through the typed gate table.
+    // Give your panel its own gate so players can turn it off without touching
+    // MC2_IMGUI_INSPECTOR/MC2_IMGUI. A name that is not a row in the table does
+    // not compile: add a row for MC2_MYMOD_PANEL (Gates/gate_rows_*.inc, see
+    // Gates/README.md) and run `py -3 tools/gate_gen.py --write`.
+    static const bool cached = mc2::gate::get<"MC2_MYMOD_PANEL">();
+    return cached;
 }
 
 static bool s_open = false;
@@ -140,7 +124,7 @@ void draw() {
     if (!isEnabled()) return;
 
     // Pick a chord nothing else in GuiRuntime.cpp/EditorInspector.cpp/
-    // GraphicsOptionsWindow.cpp already uses -- Ctrl+Shift+G/I/F are taken.
+    // GraphicsOptionsWindow.cpp already uses -- Ctrl+Shift+G/I/F/P/T are taken.
     if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_M))
         s_open = !s_open;
     if (!s_open) return;
@@ -160,7 +144,7 @@ void draw() {
 Then, purely as documentation of what the wiring would look like (again: do not actually make these edits as part of this tutorial):
 
 ```cpp
-// GuiRuntime/GuiRuntime.cpp -- inside GuiRuntime::Render(), alongside the two
+// GuiRuntime/GuiRuntime.cpp -- inside GuiRuntime::Render(), alongside the
 // existing calls:
 #include "MyModPanel.h"
 ...
@@ -173,13 +157,13 @@ MyModPanel::draw();             // <-- new
 # GuiRuntime/CMakeLists.txt -- add the new source file to the existing target:
 add_library(gui_runtime STATIC
     GuiRuntime.cpp
-    EditorInspector.cpp
-    GraphicsOptionsWindow.cpp
+    ...                         # the existing sources stay as they are
+    TuneMode.cpp
     MyModPanel.cpp              # <-- new
 )
 ```
 
-A real change here would need the full `RelWithDebInfo` build + deploy dance from this repo's `CLAUDE.md` (delete stale `.obj`s / `--clean-first` if you touch a header the rest of the target depends on, redeploy shaders in lockstep even though this particular change wouldn't touch any) — none of which this tutorial performs.
+A real change here would need a full rebuild and redeploy of `mc2.exe` — none of which this tutorial performs.
 
 ---
 
@@ -187,12 +171,12 @@ A real change here would need the full `RelWithDebInfo` build + deploy dance fro
 
 | Symptom | Likely cause | Check |
 |---|---|---|
-| No panels open at all, any hotkey | Build has `MC2_IMGUI` compiled out (CMake option defaults OFF) | Confirm your build was configured `-DMC2_IMGUI=ON`; look for `imgui.ini` next to your `mc2.exe` as a quick signal it was |
-| `Ctrl+Shift+G` works but `Ctrl+Shift+I`/`Ctrl+Shift+F` don't | `MC2_IMGUI_INSPECTOR=0` is set somewhere (env, or a wrapper script) | `echo $env:MC2_IMGUI_INSPECTOR` in the shell you're launching from; unset it or set it to `1` |
-| Panels open in the wrong dock position / overlap the HUD oddly | `imgui.ini` has stale layout state from a previous session/panel set | Delete `imgui.ini` next to `mc2.exe` and relaunch (auto-dock rebuilds the default layout; `MC2_EDITOR_AUTODOCK=0` disables auto-dock if you'd rather keep a saved layout) |
-| "Set as Mission Defaults" button is greyed out / does nothing | No mission is loaded yet (button only appears once `mission` is non-empty in the panel) or the working directory isn't writable | Load a mission first; check Graphics Options → Visual Tuning Profile → **File:** path is where you expect, and that path isn't read-only |
-| Your mod's `data/visual_tuning.json` doesn't seem to apply | Wrong relative path, or another mod/dependency higher in the priority chain also ships that path and wins (whole-file shadow, first-wins) | `$env:MC2_LOG_FILE_RESOLVE = "1"`; relaunch; look for `[mod]`/`[mod-dup]` lines naming `data/visual_tuning.json` to see which layer actually won |
-| You added/removed files under `mods/<id>/data/tgl/<x>/textures/...` (3+ levels deep) and the game doesn't see the change | Mod index cache trap — the 2-level mtime sweep doesn't see level-3+ changes (`getting-started.md` §6) | `$env:MC2_REBUILD_MOD_CACHE = "1"`; relaunch once, then unset |
+| No panels open at all, any hotkey | Build has `MC2_IMGUI` compiled out (CMake option defaults OFF), or `MC2_IMGUI=0` is set | Confirm your build was configured `-DMC2_IMGUI=ON` and that `MC2_IMGUI` is not `0` in your shell |
+| `Ctrl+Shift+G` works but `Ctrl+Shift+I` doesn't | `MC2_IMGUI_INSPECTOR=0` is set somewhere (env, or a wrapper script) | `echo $env:MC2_IMGUI_INSPECTOR` in the shell you're launching from; unset it or set it to `1` |
+| Panels open in the wrong position / overlap the HUD oddly | `imgui.ini` has stale layout state from a previous session | Delete `imgui.ini` next to `mc2.exe` (if present) and relaunch |
+| "Set as Mission Defaults" button is missing / shows "Write failed!" | No mission is loaded yet (the button only appears once a mission is active) or the target path isn't writable | Load a mission first; check Graphics Options → Visual Tuning Profile → **File:** path is where you expect, and that path isn't read-only |
+| Your mod's `data/visual_tuning.json` doesn't seem to apply | Wrong relative path, the mod isn't the active one, a higher-priority mod or dependency ships the same path, or the file has a diagnostic (unknown key, invalid value, wrong `schemaVersion`) | `$env:MC2_LOG_FILE_RESOLVE = "1"`; relaunch; look for `[mod-hit]` lines naming `data/visual_tuning.json` to see which layer won, and read the `[MissionEnvironment]` line on stderr for the providers and key count |
+| You added/removed files under `mods/<id>/data/tgl/<x>/textures/...` (3+ levels deep) and the game doesn't see the change | Stale mod index cache — see "The index cache" in `getting-started.md` | `$env:MC2_REBUILD_MOD_CACHE = "1"`; relaunch once, then unset |
 
 ---
 
@@ -201,32 +185,30 @@ A real change here would need the full `RelWithDebInfo` build + deploy dance fro
 ```
 mod/
   mod.json                    <- id "imgui-tuning-demo", type "campaign"
-  launch-with-tuning.ps1      <- REQUIRED to actually see the tuning apply -- see Part 1.3
+  launch-with-tuning.py       <- OPTIONAL: sets MC2_ACTIVE_MOD and MC2_VISUAL_TUNING_FILE, then runs mc2.exe
   data/
-    visual_tuning.json        <- Tier-A example: 3 hand-picked keys under "missions"."mc2_01"
+    visual_tuning.json        <- Tier-A example: 2 hand-picked keys under "missions"."mc2_01"
 ```
 
-`launch-with-tuning.ps1` sits at the top of the mod folder (sibling to `mod.json`/`data/`), not inside `data/` — it's a convenience script, not moddable `data/` content, and `mc2mod.py pack` walks the whole mod directory (excluding only dot-prefixed files/dirs and `src/`/`out/`), so it packs and installs like any other file here.
+`launch-with-tuning.py` sits at the top of the mod folder (sibling to `mod.json`/`data/`), not inside `data/` — it's a convenience script, not moddable `data/` content, and `mc2mod.py pack` walks the whole mod directory (excluding only dot-prefixed files/dirs and `src/`/`out/`), so it packs and installs like any other file here. Activating the mod through the in-game picker is enough for the tuning file to be read; the script is only needed if you want the explicit session-file override.
 
 Verified against the tooling in this repo:
 
 ```powershell
 py -3 tools/mc2mod/mc2mod.py pack docs/modding/examples/imgui-editing/mod --out <scratch-dir>
 # -> pack: <scratch-dir>\imgui-tuning-demo-0.0.0.mc2mod
-#      id=imgui-tuning-demo  version=0.0.0  files=3  sha256=83936b6397dea2f394d869369d03f8fd7863ff9d4dd5fbaefcf5dc67fb4a81c2
+#      id=imgui-tuning-demo  version=0.0.0  files=3  sha256=90b6a3bcb900a1b29cca3e4890362185e4f8dc831399cd182d231a3c0f948e6f
 
 py -3 tools/mc2mod/mc2mod.py verify-lite <scratch-dir>\imgui-tuning-demo-0.0.0.mc2mod
-# -> verify-lite PASS: id=imgui-tuning-demo  version=0.0.0  files=3  pkg_sha256=83936b6397dea2f394d869369d03f8fd7863ff9d4dd5fbaefcf5dc67fb4a81c2
+# -> verify-lite PASS: id=imgui-tuning-demo  version=0.0.0  files=3  pkg_sha256=90b6a3bcb900a1b29cca3e4890362185e4f8dc831399cd182d231a3c0f948e6f
 ```
 
 (`tools/mod_install/resolver.py` is a library consumed by other tooling, not a standalone CLI — there's no `--help` output and nothing to run it against for a single-mod, no-dependency case like this one; `verify-lite` above already proves the package's structural integrity.)
 
-To actually install and try it: `py -3 tools/mc2mod/mc2mod.py install <scratch-dir>\imgui-tuning-demo-0.0.0.mc2mod --deploy <your-own-copy-of-the-game-folder>` (not one of this project's canonical dev deploy roots — see `getting-started.md` §5). **Then, instead of the launcher or a raw `mc2.exe` launch, run the script the install just placed at `<your-deploy>\mods\imgui-tuning-demo\launch-with-tuning.ps1`** — see "Running the launch script" below. It sets both `MC2_ACTIVE_MOD` and `MC2_VISUAL_TUNING_FILE` and then launches `mc2.exe` for you.
+To actually install and try it: `py -3 tools/mc2mod/mc2mod.py install <scratch-dir>\imgui-tuning-demo-0.0.0.mc2mod --deploy <your-own-copy-of-the-game-folder>` (not one of the engine developers' own deploy folders — see `getting-started.md` §5). Then either pick **ImGui Tuning Demo (mc2_01)** under **New Campaign** in the game, or run the script the install just placed at `<your-deploy>\mods\imgui-tuning-demo\launch-with-tuning.py`.
 
-#### Running the launch script
+#### Running the launch script (optional)
 
-Windows' default action for `.ps1` files is **Edit**, not **Run** — double-clicking `launch-with-tuning.ps1` in Explorer will most likely just open it in a text editor instead of launching the game. Use one of these instead:
+`launch-with-tuning.py` is a plain Python script: run it with `py -3 launch-with-tuning.py` from any folder (the Windows Python launcher also runs it on double-click). It sets `MC2_ACTIVE_MOD=imgui-tuning-demo` and `MC2_VISUAL_TUNING_FILE=<mod folder>\data\visual_tuning.json`, then starts `mc2.exe` two folders above the script (`<game folder>\mc2.exe`), passing through any extra arguments.
 
-- **Right-click the file → "Run with PowerShell"**, or
-- Run it explicitly from a PowerShell prompt: `powershell -ExecutionPolicy Bypass -File .\launch-with-tuning.ps1` (the `-ExecutionPolicy Bypass` fallback is only needed if your machine's default execution policy blocks unsigned local scripts; drop it if the script already runs fine without it).
-Picking "ImGui Tuning Demo (mc2_01)" in the launcher, or setting `$env:MC2_ACTIVE_MOD` yourself and launching `mc2.exe` directly, is **not sufficient** for this particular mod — both activate the mod overlay correctly, but neither sets `MC2_VISUAL_TUNING_FILE`, so the tuning file is never read (see the Tier-A blocker box in Part 1.3). Load `mc2_01` and compare shadow softness / exposure / terrain-lighting floor against Base Game — should read as slightly brighter and softer-shadowed. If you don't see a difference, re-check that you launched via `launch-with-tuning.ps1` and not the launcher/raw exe.
+Either route works: picking the mod in the game mounts it and the mounted `data/visual_tuning.json` is read; the script additionally pins the same file as the session profile. Load `mc2_01` and compare exposure and shadow softness against the base game — it should read as slightly brighter and softer-shadowed. If you don't see a difference, check the `[MissionEnvironment]` line on stderr: it lists the providers it read and how many keys applied.

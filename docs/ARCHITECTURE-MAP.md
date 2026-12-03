@@ -32,7 +32,7 @@ answers "where am I and where do I look".
 | `data/`, `res/`, `mods/`, `examples/`, `run/` | Game data/config, resource DLL, mod samples, run helpers | mixed | rarely |
 | `3rdparty/`, `Tracy/`, `ARM/` | Vendored libs (SDL, imgui, VMA, Tracy, ...) | ~1550 | never |
 | `build64/`, `build64-h-*`, `build*`, `out/`, `_harness_out/`, `artifacts/`, `scratch/`, `staging/`, `screenshots/`, `graphify-out/` | Generated output | huge | never (not source) |
-| `3rdparty.zip`, `brain_task_queue_test.obj` | Stray artifacts | - | never |
+| `brain_task_queue_test.obj` | Stray artifacts | - | never |
 
 CMake targets: `mc2` (the game), libs `mclib`, `gui`, `rendercore`, `renderworld`, `gameadapters`,
 `gui_runtime`, `editorbridge`, `mc2res_*`; tools `viewer`, `EditRel`, `ui_editor`, `text_tool`, `makefst`, `pak`,

@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # unit_converter — LEGACY-UNIT-CONVERTER-1
 
 Offline, deterministic Python tool (Phase-3 opener of the unit-profile arc).
@@ -14,13 +14,13 @@ It is a *converter* (emits files), distinct from the in-memory
 
 ```bat
 py -3 tools/unit_converter/unit_converter.py ^
-    --srcdata A:/Games/mc2-opengl-src/mc2srcdata ^
+    --srcdata <mc2srcdata-checkout> ^
     --mech atlas --vehicle armoredcar --out generated/units [--json]
+    # --batch [--buildings-csv <file>] converts the full mech+vehicle roster instead
 ```
 
-`--srcdata` defaults to the bundled fixtures (`tests/fixtures/mc2srcdata/`,
-atlas + armoredcar + compbas) so it runs self-contained in a worktree without
-the `mc2srcdata` sibling checkout. `--out` omitted → report only, no files.
+`--srcdata` defaults to the bundled fixtures (`tools/unit_converter/tests/fixtures/stock/`)
+so it runs self-contained in a worktree without an `mc2srcdata` checkout. `--out` omitted → report only, no files.
 
 ## What it extracts (facets)
 

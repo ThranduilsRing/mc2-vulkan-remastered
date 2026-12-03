@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-29 -->
 # Known issues (current)
 
-To report a new issue: [GitHub Issues](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues)
+To report a new issue: [GitHub Issues](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues)
 
 Renderer reconciliation (2026-10-29): the owned GL execution backend is removed;
 Vulkan is unconditional (`GameOS/gameos/render_backend_select.cpp`). Historical

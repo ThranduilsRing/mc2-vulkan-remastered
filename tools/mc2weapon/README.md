@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # mc2weapon
 
 MechCommander 2 weapon viewer / modder tool. Reads every component from
@@ -32,8 +32,9 @@ py -3 mc2weapon.py --compbas path/to/compbas.csv --effects path/to/effects.csv l
 ## Editing (writes a loose mod overlay — no .pak repack)
 
 Edits never touch the base game. They write a full `mods/<id>/data/objects/compbas.csv`
-(only the edited cells differ) plus a `mod.json`. Launch the game with
-`MC2_ACTIVE_MOD=<id>` and it resolves the overlay first. Every write is validated.
+(only the edited cells differ) plus a `mod.json` (an add-on, `"type": "assets"`). Enable it in the mod rows of the game's
+Game Rules screen (New Campaign), or launch with `MC2_ACTIVE_MOD=<id>`, and the game
+resolves the overlay first. Every write is validated.
 
 ```sh
 # The FX palette you can assign (effects.csv rows)
@@ -54,7 +55,7 @@ py -3 mc2weapon.py new 5 "Plasma Cannon" --type EnergyWeapon \
 # The "just works" gate — validate a compbas (yours or the base)
 py -3 mc2weapon.py validate mods/my-weapons/data/objects/compbas.csv
 
-# Then: copy mods/my-weapons/ into the game dir and run MC2_ACTIVE_MOD=my-weapons
+# Then: copy mods/my-weapons/ into the game dir and enable it in Game Rules (or run with MC2_ACTIVE_MOD=my-weapons)
 ```
 
 Editable fields: `damage heat recycle range tons slots missileType fields fxid
@@ -67,7 +68,7 @@ ammoMasterId name type`. `--mod-root <dir>` chooses where mod folders live
   later slice (PacketFile write).
 - Range-in-meters is global (`gamesys.fit`), not per-weapon; only the bracket
   (short/medium/long) is editable here.
-- A GUI (ImGui) workbench with FX curve preview.
+- FX curve preview (the ImGui weapon editor, [`mc2weapon_gui`](../mc2weapon_gui/), covers editing but not curve preview).
 
 ## What it shows
 

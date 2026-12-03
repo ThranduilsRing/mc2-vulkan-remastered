@@ -48,7 +48,7 @@ the game's bookmark/park fixtures so the captured frame is deterministic.
 
 ```
 py -3 tools/renderdoc/capture.py \
-    --install A:/Games/mc2-opengl/mc2-win64-v0.4 \
+    --install <install-dir> \
     --mission mc2_10 \
     --bookmark tests/visual/bookmarks/mc2_10.json \
     --frame 120 \
@@ -101,8 +101,10 @@ nearest drawcall at/after it is used.
 
 ## Worked proof (the black-band pattern)
 
-Against a real capture (`tests/smoke/captures/mc2_01_probe_frame61.rdc`),
-attributing the top strip `0,0,1920,60` reports a **single** contributing draw:
+Historical example: it was taken on the retired GL backend, so the draw below
+reads `glDrawArrays()`; a Vulkan capture lists the equivalent `vkCmdDraw*` events
+and the tools are used the same way. Against that capture
+(`tests/smoke/captures/mc2_01_probe_frame61.rdc`), attributing the top strip `0,0,1920,60` reports a **single** contributing draw:
 
 | eid | draw | wrote/hit | verts | blend | depth | cull |
 |-----|------|-----------|-------|-------|-------|------|
@@ -113,10 +115,9 @@ quad**: 6-vertex `TriangleList`, blend OFF on all 8 RTs, depth test/write off,
 no cull. That 6-vert / no-depth / blend-off draw *is* the `gos_vertex` overlay
 blit — exactly what the manual tint hunt was chasing, produced in one command.
 
-Note: OpenGL programs here carry RenderDoc's auto-names (`Shader 222`) because
-the engine does not `glObjectLabel` its programs. Adding `glObjectLabel` to the
-GL program objects would surface engine-side names (e.g. `gos_vertex`) directly
-in these reports — a cheap, high-value follow-up.
+Note: the GL capture in this example carried RenderDoc's auto-names (`Shader 222`)
+because the engine did not label its programs. Check a Vulkan capture for the
+current naming before relying on shader names in reports.
 
 ## Notes / troubleshooting
 

@@ -28,7 +28,7 @@ Subcommands:
 Facts baked in (recon 2026-07-18):
   * Tracy tools: tracy-capture.exe (headless recorder: -a HOST -p PORT -s SECONDS -f -o out.tracy)
     and tracy-csvexport.exe (.tracy -> per-zone-stats CSV; -f NAME filters by zone-name
-    SUBSTRING). Default location C:/Users/Joe/Downloads/TracyProfiler, override with
+    SUBSTRING). Default location <home>/Downloads/TracyProfiler, override with
     env TRACY_TOOLS_DIR. The two exes are NOT committed to the repo (large third-party
     binaries) -- see docs/tracy-harness.md for the download source.
   * Every non-ASAN MC2 build compiles with TRACY_ENABLE + TRACY_ON_DEMAND
@@ -87,7 +87,7 @@ import perf_baseline_report  # noqa: E402  (GPU memory of a trace: the VRAM plot
 import re
 import console_child  # noqa: E402
 
-DEFAULT_TRACY_DIR = Path("C:/Users/Joe/Downloads/TracyProfiler")
+DEFAULT_TRACY_DIR = Path.home() / "Downloads" / "TracyProfiler"
 DEFAULT_ZONES = [
     "DrawScreen",
     "renderWaterFastPath",

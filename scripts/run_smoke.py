@@ -719,7 +719,7 @@ def main():
     ap.add_argument("--exe", default=None,
                     help="explicit path to mc2.exe; skips auto-selection but still "
                          "leases the folder (use --no-lease to bypass leasing). "
-                         "Use this for lane installs (G:/mc2-installs/<branch>/mc2.exe); "
+                         "Use this for any install outside the built-in names (<install>/mc2.exe);"
                          "--deploy accepts only the short names")
     ref = ap.add_mutually_exclusive_group()
     ref.add_argument("--ref-commit", metavar="SHA",
@@ -737,7 +737,7 @@ def main():
                          "lane installs use --exe <path>/mc2.exe); "
                          "waits (see --wait-timeout) while another run holds it")
     ap.add_argument("--override-gate-quiet", action="store_true",
-                    help="OWNER ONLY: run although a merge gate holds A:/Games/mc2-ops/GATE_QUIET.json (default: refuse, rc 75)")
+                    help="OWNER ONLY: run although a merge gate holds the GATE_QUIET.json marker in the ops directory (default: refuse, rc 75)")
     ap.add_argument("--no-lease", action="store_true",
                     help="OWNER ONLY (requires MC2_OWNER_NO_LEASE=1): skip the "
                          "deploy-folder lease system entirely. Agents never use "
@@ -914,7 +914,7 @@ def main():
         if args.deploy and re.search(r"[\\/:]", args.deploy) or (args.deploy and _lease_available and args.deploy not in dict(_deploy_lease.DEPLOY_FOLDERS)):
             print(f"[runner] ERROR: --deploy takes only a short name "
                   f"({', '.join(n for n, _ in (_deploy_lease.DEPLOY_FOLDERS if _lease_available else ()))}), got '{args.deploy}'. "
-                  f"For a lane install such as G:/mc2-installs/<branch> pass --exe <path>/mc2.exe.",
+                  f"For any other install pass --exe <path>/mc2.exe.",
                   file=sys.stderr)
             sys.exit(2)
         if args.exe is not None and not Path(args.exe).is_file():

@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-22 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Legacy asset manifest compatibility
 
 Models now use `tools/content_pipeline/cook.py` and `docs/content-pipeline.md`.

@@ -32,3 +32,8 @@ UNPACK TO mc2\data\objects FOLDER
 Art files for all ballistic weapons (LBX cannons included) - TGA.
 
 UNPACK TO mc2\data\art FOLDER
+
+In this repository the two CSV files are packaged as the add-on mod folder `mods/magic-ballistic-weapons/`
+(files under `data/objects/`; the weapon art TGAs are not included in the folder). To use it, copy the folder
+into the `mods/` directory of the install and enable it in the mod rows of the Game Rules screen
+(New Campaign), or start the game with MC2_ACTIVE_MOD=magic-ballistic-weapons (MC2_MOD_DEPS=<abs path> also works).

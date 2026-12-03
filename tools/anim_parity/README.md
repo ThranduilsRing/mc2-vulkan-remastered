@@ -7,10 +7,13 @@ already required by the content tools. No Blender or engine build required.
 ```powershell
 py -3 tools/anim_parity/audit.py
 py -3 -B -m pytest tools/anim_parity/test_audit.py -q -p no:cacheprovider
-bash scripts/check-contracts.sh --rows '^anim_parity$' -j6
+py -3 -B -m pytest tools/anim_parity/test_audit.py tools/content_pipeline/tests -q -p no:cacheprovider   # the anim_parity row of scripts/check-contracts.sh
 ```
 
 Paths may be overridden with `--install`, `--art`, `--catalog`, `--placements`, `--out`.
+The defaults for the first four are maintainer-workstation fallbacks (an install, an art-kit directory and
+asset-catalog / placement-survey JSON files), so pass your own paths elsewhere; `--out` defaults to
+`PROOF_ROOT/anim-parity` (`scripts/smoke_lib/paths.py`).
 The report describes coverage and geometric limits. FAIL findings are report
 data, not a process error; malformed inputs are retained as unresolved rows.
 Exit zero means the report was generated, not that the art passed.

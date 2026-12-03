@@ -33,7 +33,7 @@ HITCH_MS = 200.0
 
 
 def export_exe():
-    return Path(os.environ.get("TRACY_TOOLS_DIR", "C:/Users/Joe/Downloads/TracyProfiler")) / "tracy-csvexport.exe"
+    return Path(os.environ.get("TRACY_TOOLS_DIR") or Path.home() / "Downloads" / "TracyProfiler") / "tracy-csvexport.exe"
 
 
 def pct(sorted_samples, q):
