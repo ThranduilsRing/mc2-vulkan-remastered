@@ -111,20 +111,6 @@ void __stdcall UpdateRenderers()
 				userInput->render();
 			gos_SetRenderState( gos_State_IsHUD, 0 );
 #ifdef MC2_IMGUI
-			if ( GuiRuntime::FrameActive() )
-			{
-				const ImVec2 display = ImGui::GetIO().DisplaySize;
-				int x, w;
-				if ( gos_ComputeUiCanvasBox( static_cast<int>(display.x), static_cast<int>(display.y),
-						&x, nullptr, &w, nullptr ) && x > 0 )
-				{
-					auto* overlay = ImGui::GetForegroundDrawList();
-					const auto top = IM_COL32(32, 44, 54, 255);
-					const auto bottom = IM_COL32(16, 25, 35, 255);
-					overlay->AddRectFilledMultiColor( {0.f, 0.f}, {static_cast<float>(x), display.y}, top, top, bottom, bottom );
-					overlay->AddRectFilledMultiColor( {static_cast<float>(x + w), 0.f}, display, top, top, bottom, bottom );
-				}
-			}
 			// CURSOR-TOPMOST-1 (supersedes CURSOR-ON-TOP-OF-IMGUI-1, whose post-ImGui
 			// GL callback never ran under Vulkan): the HUD batch flushes BEFORE
 			// GuiRuntime::Render(), so the cursor sprite sat under every ImGui
