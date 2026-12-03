@@ -7,8 +7,8 @@
 
 #include"stuffheaders.hpp"
 
-#include"platform_windows.h"
-#include <ctype.h> // toupper
+#include "platform_str.h"
+#include <cctype>
 //#############################################################################
 //#######################    MStringRepresentation    #########################
 //#############################################################################
@@ -661,8 +661,7 @@ bool
 	Check_Pointer(str1);
 	Check_Pointer(str2);
 
-	return
-		!S_stricmp(str1, str2);
+	return S_stricmp(str1, str2) == 0;
 }
 
 		IteratorPosition

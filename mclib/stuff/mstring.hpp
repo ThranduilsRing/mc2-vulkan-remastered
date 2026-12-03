@@ -75,42 +75,15 @@ namespace Stuff {
 
 	class MemoryStream;
 
-	bool Close_Enough(
-		const char *str1,
-		const char *str2,
-		Scalar e = SMALL
-	);
+	bool Close_Enough(const char* left, const char* right, Scalar tolerance = SMALL);
 
-	MString operator + (
-		const MString &str1,
-		const MString &str2
-	);
+	MString operator+(const MString& left, const MString& right);
+	MString operator+(const MString& left, char suffix);
+	void Convert_From_Ascii(const char* text, MString* result);
 
-	MString operator + (
-		const MString &str1,
-		char ch
-	);
-
-	void Convert_From_Ascii(
-		const char *str,
-		MString *value
-	);
-
-	MStringRepresentation operator + (
-		const MStringRepresentation &str1,
-		const MStringRepresentation &str2
-	);
-
-	MStringRepresentation operator + (
-		const MStringRepresentation & str1,
-		char ch
-	);
-
-	void Convert_From_Ascii(
-		const char *str,
-		MStringRepresentation *value
-	);
-
+	MStringRepresentation operator+(const MStringRepresentation& left, const MStringRepresentation& right);
+	MStringRepresentation operator+(const MStringRepresentation& left, char suffix);
+	void Convert_From_Ascii(const char* text, MStringRepresentation* result);
 
 	//~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 	// ASCII Conversions
@@ -165,7 +138,7 @@ namespace Stuff {
 			: public Stuff::Signature
 		#endif
 	{
-		friend class MString;
+	friend class MString;
 
 		friend MString
 			operator + (
@@ -516,7 +489,9 @@ namespace Stuff {
 
 		IteratorPosition ret = 0;
 
-		/*register*/ int i, r, len = stringLength >> 2;
+		int i;
+		int r;
+		const int len = stringLength >> 2;
 
 		// Whole words are copied out (the text is a char array). The shift is the x64 one: the count is masked to five
 		// bits, which is what the arithmetic shift always compiled to (a count of 32 or more is undefined in C++).
@@ -617,12 +592,6 @@ namespace Stuff {
 				char ch
 			);
 
-		friend bool
-			Close_Enough(
-				const char *str1,
-				const char *str2,
-				Scalar e/* = SMALL*/
-			);
 
 		void
 			operator += (const MString &str);
