@@ -1914,8 +1914,7 @@ static bool record_props(const PropRecordIn& in, unsigned long& typeRunsOut, std
         for (const auto& [tid, first, count] : in.runs) {
             if (run < s->runScratch.size() && s->runScratch[run].metadata.typeId == tid) {
                 auto& rr = s->runScratch[run++];
-                if (rr.first != first || rr.count != count)
-                    patchPropRun(rr, s->cmdScratch, listStart, first, count);
+                patchPropRun(rr, s->cmdScratch, listStart, first, count);
                 if (rr.metadata.hasLeaves) s->cachedLeaves += count;
             }
         }

@@ -305,10 +305,14 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
             feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(loVec));
         }
         if (!lodActive || !s_lodGroups.count(tid)) {
-            if (auto it = s_persistentStaticStore.find(tid); it != s_persistentStaticStore.end())
-                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(it->second));
-            if (auto it = s_bucketsByType.find(tid); it != s_bucketsByType.end())
-                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(it->second.instances));
+            if (auto it = s_persistentStaticStore.find(tid); it != s_persistentStaticStore.end()) {
+                const auto& [storeType, instances] = *it;
+                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(instances));
+            }
+            if (auto it = s_bucketsByType.find(tid); it != s_bucketsByType.end()) {
+                const auto& [bucketType, bucket] = *it;
+                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(bucket.instances));
+            }
         }
         if (feedCursor != first) colorRuns.push_back({tid, first, static_cast<uint32_t>(feedCursor) - first});
     }
