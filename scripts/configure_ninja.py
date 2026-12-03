@@ -42,8 +42,7 @@ SCCACHE_DIR = os.environ.get("SCCACHE_DIR", "G:/mc2-build/compile-cache")
 LAUNCHER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_launcher.py").replace("\\", "/")
 
 
-# The ONLY list of checkout roots that share compile-cache entries. FIXED: the sccache server reads it once at start, so it must
-# never change (lanes get a slot from tools/lane_slot.py instead of a new worktree). Import it; do not copy it.
+# The permanent checkout roots. Registered temporary worktrees are added by compile_cache_env.
 SLOT_COUNT = 7
 from smoke_lib.paths import INSTALL_ROOT
 
@@ -55,19 +54,25 @@ def _norm_root(p):
     return p.strip().replace("\\", "/").rstrip("/").lower()
 
 
-def root_in_fixed_list(root):
+def root_in_fixed_list(root, roots=SCCACHE_FIXED_ROOTS):
     r = _norm_root(root)
-    return any(r == _norm_root(f) or r.startswith(_norm_root(f) + "/") for f in SCCACHE_FIXED_ROOTS)
+    return any(r == _norm_root(f) or r.startswith(_norm_root(f) + "/") for f in roots)
 
 
 def compile_cache_env(root):
-    """Environment for a cached build. One cache dir for every checkout; SCCACHE_BASEDIRS is the constant SCCACHE_FIXED_ROOTS so the
-    absolute path of the checkout is stripped from the preprocessed text and every slot shares entries. The list never changes, so
-    the server never needs a restart after a new lane (a root outside the list builds cold: see ensure_cache_server)."""
+    """Share cache keys by stripping each checkout's own root from compiler inputs."""
+    roots = list(SCCACHE_FIXED_ROOTS)
+    if os.name == "nt" and os.path.isdir(root):
+        worktrees = subprocess.run(["git", "-C", root, "worktree", "list", "--porcelain"],
+                                   capture_output=True, text=True,
+                                   **console_child.child_kwargs(redirected=True))
+        if worktrees.returncode == 0:
+            paths = [line[len("worktree "):] for line in worktrees.stdout.splitlines() if line.startswith("worktree ")]
+            roots.extend(sorted({path for path in paths if _norm_root(path).startswith("g:/mc2-tmp/wt-")}))
     legacy = SCCACHE_DIR.replace("\\", "/").rstrip("/").lower() == "e:/mc2-compile-cache"
     return {"SCCACHE_DIR": "G:/mc2-build/compile-cache" if legacy else SCCACHE_DIR,
             "SCCACHE_CACHE_SIZE": "50G" if legacy else os.environ.get("SCCACHE_CACHE_SIZE", "50G"),
-            "SCCACHE_BASEDIRS": ";".join(SCCACHE_FIXED_ROOTS),
+            "SCCACHE_BASEDIRS": ";".join(roots),
             "SCCACHE_DIRECT": "false"}  # direct mode keys on source text and can replay another checkout's stored include list
 
 
@@ -80,16 +85,16 @@ def server_base_dirs(shown):
 
 
 def ensure_cache_server(root, env_extra):
-    """The sccache server reads SCCACHE_BASEDIRS once, at start. Restart it only when its list differs from the constant
-    (one-time migration), and never while a ninja/cl/link process is running."""
-    if not root_in_fixed_list(root):
+    """Apply changed cache roots on an idle server; leave active compilers alone."""
+    roots = env_extra.get("SCCACHE_BASEDIRS", ";".join(SCCACHE_FIXED_ROOTS)).split(";")
+    if not root_in_fixed_list(root, roots):
         print(f"[sccache] WARNING: {root} is NOT in the fixed base-dir list; it will not share the compile cache "
               "(cold build). Use tools/lane_slot.py acquire to get a slot worktree.", flush=True)
     env = dict(os.environ, **env_extra)
     shown = subprocess.run([SCCACHE_EXE, "-s"], env=env, capture_output=True, text=True,
                            **console_child.child_kwargs(redirected=True)).stdout.lower()
     wanted_dir = env_extra["SCCACHE_DIR"].replace("\\", "/").lower()
-    if server_base_dirs(shown) != {_norm_root(r) for r in SCCACHE_FIXED_ROOTS} or wanted_dir not in shown.replace("\\", "/"):
+    if server_base_dirs(shown) != {_norm_root(r) for r in roots} or wanted_dir not in shown.replace("\\", "/"):
         if os.name == "nt":
             try:
                 active = proc.names()
