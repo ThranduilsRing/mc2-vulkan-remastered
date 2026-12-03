@@ -27,6 +27,9 @@
 #include "mc2fmt.h"
 #include <algorithm>
 #include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
 #include <cstring>
 #include <sys/syscall.h>
 
@@ -399,17 +402,14 @@ WINBASEAPI DWORD WINAPI GetLastError()
     return gGetLastError;
 }
 
-static thread_local const char* g_current_wildcard = nullptr;
-static int path_filter(const struct dirent* e) {
-    return 0 == fnmatch(g_current_wildcard, e->d_name, FNM_PATHNAME | FNM_CASEFOLD);
-}
-struct FindFileData {
-    struct dirent* entries;
-    int last_retrieved_entry;
-    int num_entries;
-    char* dir_name;
-    bool initialized;
+namespace {
+struct FileSearch
+{
+    std::filesystem::path folder;
+    std::vector<std::string> names;
+    std::size_t next = 0;
 };
+}
 
 static void FillFindData(const char* dir, const char* name, LPWIN32_FIND_DATAA out) {
     *out = {};
@@ -425,97 +425,85 @@ static void FillFindData(const char* dir, const char* name, LPWIN32_FIND_DATAA o
     mc2::fmt::to_buf(out->cFileName, "{}", mc2::fmt::safe(name));
 }
 
-HANDLE WINAPI FindFirstFileA( LPCTSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData)
+HANDLE WINAPI FindFirstFileA(LPCSTR filename, LPWIN32_FIND_DATAA result)
 {
-    struct dirent** entries;
-    int n = 0;
-
-    // this will NOT work correctly if directory has wildcard
-
-    std::string pattern(lpFileName);
-    std::replace(pattern.begin(), pattern.end(), '\\', '/');
-    char* dn = strdup(pattern.c_str());
-    char* bn = strdup(pattern.c_str());
-    char* dir_name = dirname(dn);
-    char* base_name = basename(bn);
-
-    g_current_wildcard = base_name;
-    const auto native_dir = mc2_native_path(dir_name);
-    n = scandir(native_dir.c_str(), &entries, path_filter, alphasort);
-    g_current_wildcard = nullptr;
-
-
-    FindFileData* ffd = nullptr;
-
-    if(n > 0) {
-
-        ffd = new FindFileData();
-        ffd->entries = new dirent[n];
-        for(int i=0;i<n;++i) {
-            //memcpy(ffd->entries+i, entries[i], sizeof(struct dirent));
-            // sebi: for some reason AddressSanitizer and valgrind complain about memcpy :-/
-            const int len = sizeof(ffd->entries[i].d_name);
-            strncpy(ffd->entries[i].d_name, entries[i]->d_name, len - 1);
-            ffd->entries[i].d_name[len - 1] = '\0';
-            free(entries[i]);
-        }
-        free(entries);
-        entries = nullptr;
-        ffd->last_retrieved_entry = 0;
-        ffd->num_entries = n;
-        ffd->initialized = true;
-        ffd->dir_name = strdup(native_dir.c_str());
-
-        FillFindData(ffd->dir_name, ffd->entries[0].d_name, lpFindFileData);
-
+    if (!filename || !result)
+    {
+        gGetLastError = EINVAL;
+        return INVALID_HANDLE_VALUE;
     }
 
-    free(dn);
-    free(bn);
+    std::string normalized(filename);
+    std::replace(normalized.begin(), normalized.end(), '\', '/');
+    const std::filesystem::path path(normalized);
+    auto search = std::make_unique<FileSearch>();
+    const auto folder = path.has_parent_path() ? path.parent_path().string() : std::string(".");
+    search->folder = mc2_native_path(folder);
+    const auto pattern = path.filename().string();
 
-    return ffd == nullptr ? INVALID_HANDLE_VALUE : ffd;
+    const std::unique_ptr<DIR, decltype(&closedir)> directory(opendir(search->folder.c_str()), closedir);
+    if (!directory)
+    {
+        gGetLastError = errno;
+        return INVALID_HANDLE_VALUE;
+    }
+
+    for (;;)
+    {
+        errno = 0;
+        const auto* entry = readdir(directory.get());
+        if (!entry)
+        {
+            if (errno)
+            {
+                gGetLastError = errno;
+                return INVALID_HANDLE_VALUE;
+            }
+            break;
+        }
+        if (fnmatch(pattern.c_str(), entry->d_name, FNM_PATHNAME | FNM_CASEFOLD) == 0)
+            search->names.emplace_back(entry->d_name);
+    }
+    if (search->names.empty())
+    {
+        gGetLastError = ENOENT;
+        return INVALID_HANDLE_VALUE;
+    }
+    std::sort(search->names.begin(), search->names.end(),
+        [](const auto& left, const auto& right) {
+            return std::strcoll(left.c_str(), right.c_str()) < 0;
+        });
+
+    FindNextFileA(search.get(), result);
+    return search.release();
 }
 
-BOOL WINAPI FindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData)
+BOOL WINAPI FindNextFileA(HANDLE handle, LPWIN32_FIND_DATAA result)
 {
-    // a failed FindFirstFileA returns INVALID_HANDLE_VALUE; callers that loop on do/while reach here with it
-    if(hFindFile == nullptr || hFindFile == INVALID_HANDLE_VALUE) {
+    if (!handle || handle == INVALID_HANDLE_VALUE || !result)
+    {
+        gGetLastError = !result ? EINVAL : ERROR_NO_MORE_FILES;
+        return FALSE;
+    }
+
+    auto& search = *static_cast<FileSearch*>(handle);
+    if (search.next == search.names.size())
+    {
         gGetLastError = ERROR_NO_MORE_FILES;
         return FALSE;
     }
 
-    FindFileData* ffd = static_cast<FindFileData*>(hFindFile);
-    assert(ffd->initialized);
-
-    assert(ffd->last_retrieved_entry < ffd->num_entries);
-
-    if(ffd->last_retrieved_entry + 1 == ffd->num_entries) {
-        gGetLastError = ERROR_NO_MORE_FILES; 
-        return FALSE;
-    } else {
-        const int e_idx = ++ffd->last_retrieved_entry;
-        FillFindData(ffd->dir_name, ffd->entries[e_idx].d_name, lpFindFileData);
-        return TRUE;
-    }
-}
-
-BOOL WINAPI FindClose(HANDLE hFindFile)
-{
-    if(hFindFile == nullptr || hFindFile == INVALID_HANDLE_VALUE)
-        return TRUE;
-
-    FindFileData* ffd = static_cast<FindFileData*>(hFindFile);
-    assert(ffd->initialized);
-
-    free(ffd->dir_name);
-    delete[] ffd->entries;
-    delete ffd;
-
+    FillFindData(search.folder.c_str(), search.names[search.next].c_str(), result);
+    ++search.next;
     return TRUE;
 }
 
+BOOL WINAPI FindClose(HANDLE handle)
+{
+    if (!handle || handle == INVALID_HANDLE_VALUE)
+        return TRUE;
+    delete static_cast<FileSearch*>(handle);
+    return TRUE;
+}
 
-#endif // PLATFORM_WINDOWS
-
-
-
+#endif
