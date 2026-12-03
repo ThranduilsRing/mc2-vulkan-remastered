@@ -64,10 +64,23 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         vlog("GROUND-AO: baked terrain-shape AO side=%u in %.1f ms (gradients included).", side,
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
-    // Texel = (gradient x, gradient y, terrain-shape AO, 1): binding 16, sampled bilinearly by the ground shader.
+    // Binding 16 packs the macro gradient, terrain AO and the cliff flag
+    // for the coarse quad whose northwest vertex is at this texel.
     std::vector<std::array<float, 4>> packed(gradients->texels.size());
     for (size_t i = 0; i < packed.size(); ++i)
         packed[i] = {gradients->texels[i][0], gradients->texels[i][1], gradients->ao.empty() ? 1.0f : gradients->ao[i], 1.0f};
+    for (uint32_t y = 0; y + 1 < side; ++y) {
+        for (uint32_t x = 0; x + 1 < side; ++x) {
+            const size_t i = static_cast<size_t>(y) * side + x;
+            const float a = heights[i], b = heights[i + side];
+            const float c = heights[i + side + 1], d = heights[i + 1];
+            const float rise = ((x + y) & 1) == 0
+                ? std::max({std::abs(a - c), std::abs(a - b), std::abs(a - d)})
+                : std::max({std::abs(a - b), std::abs(a - d), std::abs(b - d)});
+            // 128 * sin(default CliffTerrainAngle = 45 degrees).
+            packed[static_cast<size_t>(y + 1) * gradients->side + x + 1][3] = rise > 90.509668f ? 1.0f : 0.0f;
+        }
+    }
     if (!ensure_height_capacity(s, static_cast<VkDeviceSize>(feed.heightBytes))) return false;
     // The height SSBO is version-gated (rare rewrite: mission load / crater deform) and a prior terrain submit may still read it.
     // A rewrite (crater deform) replaces the buffer instead: the old one retires on the open-frame ticket and the descriptors repoint lazily per parity.

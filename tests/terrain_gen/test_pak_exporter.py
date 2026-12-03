@@ -1,5 +1,7 @@
 # tests/terrain_gen/test_pak_exporter.py
 import sys, os, struct, math
+from io import BytesIO
+from PIL import Image
 import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '../../tools'))
 
@@ -107,3 +109,18 @@ def test_patch_pak_size_mismatch_raises(tmp_path):
     import pytest
     with pytest.raises(ValueError, match="size mismatch"):
         PakExporter().patch_pak(str(template), str(tmp_path / "out.pak"), wrong_pkt0)
+
+
+def test_cooked_missions_use_their_own_terrain_thumbnail(tmp_path):
+    template = tmp_path / "stock.pak"
+    template.write_bytes(struct.pack("<6I", 0xFEEDFACE, 24, 24, 28, 32, 36)
+                         + b"landobjslinkstock thumbnail")
+    for name, rgb in (("gaea", (12, 81, 35)), ("desert", (180, 144, 32))):
+        out = tmp_path / f"{name}.pak"
+        PakExporter().patch_pak(str(template), str(out), b"grid", Image.new("RGB", (256, 256), rgb))
+        data = out.read_bytes()
+        preview = struct.unpack_from("<I", data, 20)[0]
+        assert data[28:preview] == b"objslink"
+        image = Image.open(BytesIO(data[preview:]))
+        assert image.size == (128, 128)
+        assert image.getpixel((13, 47)) == rgb

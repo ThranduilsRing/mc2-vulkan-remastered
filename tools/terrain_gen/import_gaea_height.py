@@ -31,7 +31,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from terrain_gen.terrain_recipe import TerrainRecipe, HeightParams, MaterialParams  # noqa: E402
 from terrain_gen.material_classifier import MaterialClassifier                       # noqa: E402
-from terrain_gen.pak_exporter import PakExporter                                     # noqa: E402
+from terrain_gen.pak_exporter import PakExporter, write_terrain_pak                                     # noqa: E402
 from terrain_gen.terrain_gen import _write_fit                                       # noqa: E402
 
 
@@ -88,44 +88,6 @@ def _resize01(a: np.ndarray, n: int) -> np.ndarray:
     return np.clip(np.asarray(Image.fromarray(a.astype(np.float32), "F").resize((n, n), Image.BILINEAR)), 0, 1)
 
 
-def write_clean_pak(template: str, out_pak: Path, pkt0: bytes, clear_objects: bool = True) -> int:
-    """Rewrite a .pak: packet 0 = our terrain, packet 1 (terrain objects) emptied to
-    count=0 so the template's buildings/links do NOT come along, and the seek table
-    rebuilt for the resized packet. (patch_pak only swaps same-size packet 0, which
-    inherits ALL the template's object/move packets -> a gaea map wearing the
-    template's city.) Returns the new object count (0 when cleared)."""
-    import struct as _s
-    raw = Path(template).read_bytes()
-    magic, first = _s.unpack_from('<II', raw, 0)
-    n = first // 4 - 2
-    ent = [_s.unpack_from('<I', raw, 8 + 4 * i)[0] for i in range(n)]
-    packets = []
-    for i in range(n):
-        t = (ent[i] >> 29) & 7
-        off = ent[i] & ((1 << 29) - 1)
-        end = (ent[i + 1] & ((1 << 29) - 1)) if i + 1 < n else len(raw)
-        packets.append([t, raw[off:end]])
-    packets[0] = [0, pkt0]                                  # our gaea terrain (RAW -- the
-        # template's packet 0 is typically STORAGE_TYPE_ZLIB (t=4); pkt0 here is raw
-        # uncompressed PostcompVertex bytes from build_packet0(), so the type tag MUST
-        # be forced to RAW (0) or the engine (packet.cpp STORAGE_TYPE_ZLIB branch) and
-        # any offline tooling (mission_terrain_analyzer.decode_packet) will try to
-        # zlib-decompress raw terrain data -- silent corruption / "no MapData packet
-        # matched signature" downstream.
-    if clear_objects and n > 1:
-        packets[1] = [0, _s.pack('<i', 0)]                # terrain objects: count=0 (RAW)
-    # re-serialize with a fresh seek table (offsets shift because packet 1 resized).
-    new_first = 8 + n * 4
-    entries, body, off = [], bytearray(), new_first
-    for (t, d) in packets:
-        entries.append(((t & 7) << 29) | (off & ((1 << 29) - 1)))
-        body += d
-        off += len(d)
-    hdr = _s.pack('<II', magic, new_first) + b''.join(_s.pack('<I', e) for e in entries)
-    out_pak.write_bytes(hdr + bytes(body))
-    return 0 if clear_objects else -1
-
-
 def run(cfg: dict, out_root: Path) -> dict:
     res = int(cfg["height_resolution"])
     size = int(cfg["size"])
@@ -167,18 +129,11 @@ def run(cfg: dict, out_root: Path) -> dict:
     exp = PakExporter()
 
     # The .pak + .fit are only emitted when a stock template .pak is supplied
-    # (build_packet0 produces the terrain packet, but write_clean_pak PATCHES a
+    # (build_packet0 produces the terrain packet, but write_terrain_pak PATCHES a
     # template). Without a template (e.g. the editor "Import from..." button) we
     # still emit everything the editor apply path consumes — .elev.r32,
     # .burnin.tga, .preview.png — but SKIP the .pak/.fit step.
     have_template = bool(cfg.get("template_pak"))
-    if have_template:
-        pkt0 = exp.build_packet0(coarse.astype(np.float32), masks, recipe)
-        # Clean map by default: empty the template's terrain-objects packet so the gaea
-        # terrain doesn't inherit the template's buildings/links (patch_pak would).
-        write_clean_pak(cfg["template_pak"], out / f"{name}.pak", pkt0,
-                        clear_objects=not cfg.get("keep_objects", False))
-
     # .elev.r32 grid is size x size (= recipe.size). The editor reads it as
     # MapSizeToVertexSide(mapSizeIndex), so the dialog MUST pass
     # --size = the vertex-side for the selected map size (cellSide + 1).
@@ -194,13 +149,18 @@ def run(cfg: dict, out_root: Path) -> dict:
     # colormap (burnin): use the Gaea color directly if present, else hillshade of height.
     burnin_res = recipe.burnin_resolution()
     if color is not None:
-        Image.fromarray((color * 255).astype(np.uint8), "RGB").resize(
-            (burnin_res, burnin_res), Image.LANCZOS).save(str(out / f"{name}.burnin.tga"))
+        burnin = Image.fromarray((color * 255).astype(np.uint8), "RGB").resize(
+            (burnin_res, burnin_res), Image.LANCZOS)
         cmap_src = "gaea color"
     else:
         g = (_resize01(hn, burnin_res) * 255).astype(np.uint8)
-        Image.fromarray(np.stack([g, g, g], -1), "RGB").save(str(out / f"{name}.burnin.tga"))
+        burnin = Image.fromarray(np.stack([g, g, g], -1), "RGB")
         cmap_src = "height greyscale"
+    burnin.save(str(out / f"{name}.burnin.tga"))
+    if have_template:
+        pkt0 = exp.build_packet0(coarse.astype(np.float32), masks, recipe)
+        write_terrain_pak(cfg["template_pak"], out / f"{name}.pak", pkt0, burnin,
+                        clear_objects=not cfg.get("keep_objects", False))
 
     # full-res visual-height layer (render-only; feeds visual_height arc).
     vis = (_resize01(hn, res) * recipe.height.max_elevation + recipe.height.min_elevation).astype("<f4")

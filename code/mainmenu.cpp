@@ -403,6 +403,24 @@ static PlayerFrontEnd::ModLayers saveLayers( FitIniFile& file )
 		mc2::mods::dependencies( PlayerFrontEnd::loadModField( deps ), rules.mods, mc2::mods::catalogue( "mods" ) ) };
 }
 
+static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*& mechlopedia)
+{
+	const auto layers = saveLayers(file);
+	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
+	if (layers != previous)
+	{
+		PlayerFrontEnd::mountLayers(layers);
+		InitModSearchPaths("./mods/");
+		const auto validated = LogisticsData::preflightModCampaignSave(file);
+		PlayerFrontEnd::mountLayers(previous);
+		InitModSearchPaths("./mods/");
+		if (!validated)
+			return validated;
+		switchModLayers(layers, mechlopedia);
+	}
+	return LogisticsData::instance->load(file);
+}
+
 // A campaign that cannot start or load: tell the player with the existing one-button dialog (the host-left dialog slot) instead of silently doing nothing.
 static void showCampaignRefusal( bool& dialogFlag, mc2::czstring text )
 {
@@ -661,7 +679,7 @@ void MainMenu::update()
 				name += ".fit";
 			FitIniFile file;
 			if ( NO_ERR == file.open( name.c_str(), READ, 50, true ) &&
-				( switchModLayers( saveLayers( file ), mechlopedia ), LogisticsData::instance->load( file ) ) )
+				loadCampaignSave(file, mechlopedia))
 			{
 				file.close();
 				mc2::fmt::print_err( "boot-load-save: loaded {}\n", name );
@@ -967,7 +985,7 @@ void MainMenu::update()
 					bSave = bLoad = 0;
 				}
 				// A save made under other mod layers loads after they are mounted in this session.
-				else if ( ( switchModLayers( saveLayers( file ), mechlopedia ), !LogisticsData::instance->load( file ) ) )
+				else if (!loadCampaignSave(file, mechlopedia))
 				{
 					// the save could not be loaded (logged by load; a campaign-file failure changes no state): stay on the menu
 					endAnim.end();
@@ -1180,6 +1198,7 @@ void MainMenu::renderPlanetBackground(LogisticsScreen& scene)
 
 void MainMenu::render()
 {
+	gos_SetUiCanvasActive( !introMovie );
     if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
     if (!introMovie && !bOptions && !bDrawMechlopedia && !coopOpen)
         // Owner 11-15: the community/credits panel appears only once the real menu
@@ -1189,10 +1208,6 @@ void MainMenu::render()
                                      (intro.allAnimObjectsDone() || introOver || bHostLeftDlg));
     if (!introMovie && bDrawBackground && !bOptions && !bDrawMechlopedia)
         if (coopOpen) drawCoopLobby();
-	// UI-ASPECT-ANCHOR-1: front-end frame — draw the UI on the 16:9 canvas
-	// (re-asserted every frame; auto-cleared at flushHUDBatch).
-	gos_SetUiCanvasActive( true );
-
 	if (introMovie)
 	{
 		introMovie->render();
@@ -1209,7 +1224,12 @@ void MainMenu::render()
 	{
 		float dw = 0.f, dh = 0.f;
 		if ( GuiRuntime::GetDisplaySize( dw, dh ) && dw > 0.f )
-			GuiRuntime::DrawUiRect( 0.f, 0.f, dw, dh, 0xff000000, true );
+		{
+			int x, y, w, h;
+			gos_ComputeUiCanvasBox( static_cast<int>(dw), static_cast<int>(dh), &x, &y, &w, &h );
+			GuiRuntime::DrawUiRect( static_cast<float>(x), static_cast<float>(y),
+				static_cast<float>(w), static_cast<float>(h), 0xff000000, true );
+		}
 	}
 	if ( bOptions )
 	{
@@ -1303,6 +1323,7 @@ void MainMenu::render()
 		{
 			markedReady = true;
 			mc2::fmt::print_out("[MENU_READY v1] animation_complete=1 buttons_drawn=1\n");
+			std::fflush(stdout);
 		}
 		mc2::screen_settle::tickFrontEnd(-1, -1);
 	}

@@ -13,6 +13,7 @@
 #include "armor_alloc.h"
 
 #include <span>
+#include <string_view>
 #include "heat_model.h"
 #ifndef MCLIB_H
 #include"mclib.h"
@@ -434,10 +435,12 @@ class BattleMech : public Mover {
 		}
 			
 		virtual void init (bool create, ObjectTypePtr _type);
+		void initWithAppearance(bool create, ObjectTypePtr type, std::string_view appearanceName);
 
 		virtual long init (FitIniFile* mechFile);
 
 		virtual long init (DWORD variantNum);
+		long initFromChassis(DWORD variantNum, std::string_view chassis);
 
 		virtual long init (FilePtr mechFile);
 
@@ -702,7 +705,9 @@ class BattleMech : public Mover {
 		void setPendingComponentLocations (std::span<const int> locations);
 		int pendingComponentLocations[MAX_MOVER_INVENTORY_ITEMS] = {};
 		long numPendingComponentLocations = 0;
-		bool weaponsMountedByLocation = false;	// runtime only: set by resetComponents, never saved
+		bool weaponsMountedByLocation = false;
+		bool mountModeRestored = false;
+		void restoreLegacyMountMode();
 
 		// LOCOMOTION-FACET-1 (slice 4): the mech-walker locomotion model is now a
 		// DATA facet set on the type profile at BattleMechType::init (see
@@ -776,7 +781,7 @@ class BattleMech : public Mover {
 			return false;
 		}
 		
-		void resetComponents (long totalComponents, long* componentList);
+		bool resetComponents (long totalComponents, long* componentList);
 		
 		virtual float getLOSFactor (void)
 		{

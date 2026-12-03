@@ -11,7 +11,7 @@
 #include "Gates/gate.h"
 #include "tune_mode_state.h"
 
-float  s_hud_scale = 0.85f;  // default while iterating; RAlt+5 cycles
+float  s_hud_scale = 0.92f;  // RAlt+5 cycles
 bool   s_hud_scale_active = false;  // gated: only shrink during mission
 // When set, HUD draw calls recorded while it is on are tagged scaleExempt and
 // are NOT shrunk by the bottom-band s_hud_scale transform in flushHUDBatch.
@@ -100,7 +100,14 @@ bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw,
         if (obh) *obh = h;
         return false;
     }
-    return computeUiCanvas16x9(w, h, ox, oy, obw, obh);
+    int cw, ch;
+    const bool fitted = computeUiCanvas16x9(w, h, nullptr, nullptr, &cw, &ch);
+    // The minimap, roster and command buttons form one continuous dock.
+    if (ox) *ox = 0;
+    if (oy) *oy = h - ch;
+    if (obw) *obw = cw;
+    if (obh) *obh = ch;
+    return fitted;
 }
 
 // HUD scale — clamped to [0.5, 1.0]. 1.0 disables the transform entirely.

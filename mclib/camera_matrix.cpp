@@ -196,6 +196,13 @@ void Camera::setOrthogonal(void)
 		//-------------------------------------------------------
 		//
 		float left_clip = -static_cast<float>((near_clip * tan(horizontal_fov*0.5f)));
+		if (g_cameraProjAspectNative && this == eye && !InEditor)
+		{
+			// Keep the existing 16:9 vertical framing as the mission viewport widens.
+			left_clip *= (9.0f / 16.0f) / height2width;
+			horizontalSphereClipConstant = -left_clip / near_clip;
+			verticalSphereClipConstant = horizontalSphereClipConstant * height2width;
+		}
 		float top_clip = -left_clip * height2width;
 		float bottom_clip = -top_clip;
 		float right_clip = -left_clip;

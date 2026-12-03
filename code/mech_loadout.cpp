@@ -107,11 +107,18 @@ static unsigned int packageHardpointFromCsv(const BattleMech* mech, CSVFile* mec
 
 long BattleMech::init (DWORD variantNum)
 {
+	const char* chassis = getObjectType()->getAppearanceTypeName();
+	return initFromChassis(variantNum, chassis ? chassis : "");
+}
+
+long BattleMech::initFromChassis(DWORD variantNum, std::string_view chassis)
+{
 	ZoneScopedN("BattleMech::init(variantNum)");
 	CSVFile mechFile;
 	
 	FullPathFileName csvName;
-	csvName.init(objectPath,getObjectType()->getAppearanceTypeName(),".csv");
+	const std::string chassisName(chassis);
+	csvName.init(objectPath, chassisName.c_str(), ".csv");
 
 	variantID = variantNum;
 	
@@ -774,7 +781,7 @@ constexpr int JUMPJET_SLOT = 16;
 constexpr int SENSOR_SLOT = 12;
 constexpr int ELECTRONIC_SLOT = 13;
 constexpr int WEAPONAMMO_SLOT = 17;
-void BattleMech::resetComponents (long totalComponents, long *componentList)
+bool BattleMech::resetComponents (long totalComponents, long *componentList)
 {
 	// Create a master component list for this mech.
 	// Remove all of the components logistics can replace.
@@ -784,64 +791,9 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 	mc2::components::resetSnapshot(localMasterComponentList, inventory,
 		numOther + numWeapons + numAmmos, ItemLocationToInvLocation, logisticsTable);
 
-	appearance->resetWeaponNodes();
-		
-	armorBaseline.restore(armor, numArmorComponents);
-	//If we added Armor to the mech, remove the armor so that player's new armor
-	// components are all that is added, adjust the max and current armor settings.
-	if (numArmorComponents)
-	{
-		float totalArmorPoints = ARMOR_POINTS_PER_NEWARMOR * numArmorComponents;
-		
-		long armorPercent = ARMOR_HEAD_PERCENT * totalArmorPoints;
-		armor[MECH_ARMOR_LOCATION_HEAD].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_HEAD].curArmor = armor[MECH_ARMOR_LOCATION_HEAD].maxArmor;
-	
-		armorPercent = ARMOR_CTORSO_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_CTORSO].curArmor = armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor;
-	
-		armorPercent = ARMOR_LTORSO_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_LTORSO].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_LTORSO].curArmor = armor[MECH_ARMOR_LOCATION_LTORSO].maxArmor;
-	
-		armorPercent = ARMOR_RTORSO_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_RTORSO].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_RTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RTORSO].maxArmor;
-		
-		armorPercent = ARMOR_LARM_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_LARM].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_LARM].curArmor = armor[MECH_ARMOR_LOCATION_LARM].maxArmor;
-	
-		armorPercent = ARMOR_RARM_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_RARM].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_RARM].curArmor = armor[MECH_ARMOR_LOCATION_RARM].maxArmor;
-	
-		armorPercent = ARMOR_LLEG_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_LLEG].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_LLEG].curArmor = armor[MECH_ARMOR_LOCATION_LLEG].maxArmor;
-	
-		armorPercent = ARMOR_RLEG_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_RLEG].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_RLEG].curArmor = armor[MECH_ARMOR_LOCATION_RLEG].maxArmor;
-	
-		armorPercent = ARMOR_RCTORSO_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_RCTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor;
-	
-		armorPercent = ARMOR_RLTORSO_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_RLTORSO].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_RLTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RLTORSO].maxArmor;
-	
-		armorPercent = ARMOR_RRTORSO_PERCENT * totalArmorPoints; 
-		armor[MECH_ARMOR_LOCATION_RRTORSO].maxArmor -= armorPercent;
-		armor[MECH_ARMOR_LOCATION_RRTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RRTORSO].maxArmor;
-	}
-	
 	float newArmorPoints = 0.0f;
 	// Rebuilding a loadout always starts with the standard engine.
 	localMasterComponentList[0] = 1;
-	numJumpJets = 0;
 	long numElectronics = 0;
 	long pendingWeaponCursor = 0;
 
@@ -854,37 +806,21 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 	long ammoSlots[MAX_MOVER_INVENTORY_ITEMS];
 	long numWeaponSlots = 0;
 	long numAmmoSlots = 0;
-	// MECH-LOCATION-STOCK-SAFE-1: a stock design (no lab-authored location) keeps the legacy sequential
-	// mount, the legacy stale-item handling and the legacy per-item damage on a lost location. Derived
-	// from the variant on every resetComponents, so a quick-load rebuild restores the right mode.
-	weaponsMountedByLocation = mc2::components::mountedByLocation(std::span<const int>(pendingComponentLocations,
+	const bool mountedByLocation = mc2::components::mountedByLocation(std::span<const int>(pendingComponentLocations,
 		static_cast<size_t>(std::min<long>(numPendingComponentLocations, totalComponents))));
-	for (long t = WEAPONAMMO_SLOT; weaponsMountedByLocation && t < MAX_MOVER_INVENTORY_ITEMS; t++)
+	for (long t = 0; (mountedByLocation || weaponsMountedByLocation) && t < MAX_MOVER_INVENTORY_ITEMS; t++)
 	{
 		const long stale = localMasterComponentList[t];
 		if (stale && stale != 255)
 		{
-			const long staleForm = MasterComponent::masterList[stale].getForm();
-			if (staleForm == COMPONENT_FORM_WEAPON || staleForm == COMPONENT_FORM_WEAPON_ENERGY ||
-				staleForm == COMPONENT_FORM_WEAPON_BALLISTIC || staleForm == COMPONENT_FORM_WEAPON_MISSILE ||
-				staleForm == COMPONENT_FORM_AMMO)
+			const long form = MasterComponent::masterList[stale].getForm();
+			if (form == COMPONENT_FORM_WEAPON || form == COMPONENT_FORM_WEAPON_ENERGY ||
+				form == COMPONENT_FORM_WEAPON_BALLISTIC || form == COMPONENT_FORM_WEAPON_MISSILE ||
+				form == COMPONENT_FORM_AMMO)
 				localMasterComponentList[t] = 0xff;
 		}
 	}
-	auto mountWeaponAmmo = [&](long masterId, long location)
-	{
-		const auto picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, location);
-		if (!picked || numWeaponSlots + numAmmoSlots >= 54)
-			STOP(("TOO many weapons and/or Ammo components on this mech"));
-		const long slot = static_cast<long>(*picked);
-		slotUsed[slot] = true;
-		localMasterComponentList[slot] = masterId;
-		if (MasterComponent::masterList[masterId].getForm() == COMPONENT_FORM_AMMO)
-			ammoSlots[numAmmoSlots++] = slot;
-		else
-			weaponSlots[numWeaponSlots++] = slot;
-	};
-	
+
 	for (long newItems = 0;newItems < totalComponents;newItems++)
 	{
 		switch (MasterComponent::masterList[componentList[newItems]].getForm())
@@ -913,27 +849,11 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 			case COMPONENT_FORM_ECM:
 			case COMPONENT_FORM_PROBE:
 			case COMPONENT_FORM_JAMMER:
-				localMasterComponentList[ELECTRONIC_SLOT+numElectronics] = componentList[newItems];
-				numElectronics++;
-				if (numElectronics > 3)
-					STOP(("TOO many electronic warfare components on this mech"));
-			break;
-			
-			case COMPONENT_FORM_WEAPON:
-			case COMPONENT_FORM_WEAPON_ENERGY:
-			case COMPONENT_FORM_WEAPON_BALLISTIC:
-			case COMPONENT_FORM_WEAPON_MISSILE:
-			case COMPONENT_FORM_AMMO:
-				{
-					const long labLocation = (newItems < numPendingComponentLocations) ? pendingComponentLocations[newItems] : -1;
-					mountWeaponAmmo(componentList[newItems], labLocation);
+				if (numElectronics == 3)
+					return false;
+				localMasterComponentList[ELECTRONIC_SLOT + numElectronics++] = componentList[newItems];
+				break;
 
-					//Heidi does not give me ammo.  Add manually here, beside the weapon it feeds.
-					if (MasterComponent::masterList[componentList[newItems]].getWeaponAmmoMasterId())
-						mountWeaponAmmo(MasterComponent::masterList[componentList[newItems]].getWeaponAmmoMasterId(), labLocation);
-				}
-			break;
-			
 			case COMPONENT_FORM_BULK:
 				newArmorPoints += MasterComponent::masterList[componentList[newItems]].getWeaponDamage();
 			break;			
@@ -944,7 +864,42 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 		}
 	}
 	
-	if (!weaponsMountedByLocation)
+	if (mountedByLocation)
+		for (long t = 0; t < MAX_MOVER_INVENTORY_ITEMS; ++t)
+			slotUsed[t] = localMasterComponentList[t] && localMasterComponentList[t] != 255;
+
+	auto mountWeaponAmmo = [&](long masterId, long location)
+	{
+		auto picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, WEAPONAMMO_SLOT, slotUsed, location);
+		if (!picked && location >= 0)
+			picked = mc2::components::pickWeaponAmmoSlot(logisticsTable, 0, slotUsed, location);
+		if (!picked || numWeaponSlots + numAmmoSlots >= 54)
+			return false;
+		const long slot = static_cast<long>(*picked);
+		slotUsed[slot] = true;
+		localMasterComponentList[slot] = masterId;
+		if (MasterComponent::masterList[masterId].getForm() == COMPONENT_FORM_AMMO)
+			ammoSlots[numAmmoSlots++] = slot;
+		else
+			weaponSlots[numWeaponSlots++] = slot;
+		return true;
+	};
+
+	for (long i = 0; i < totalComponents; ++i)
+	{
+		auto& item = MasterComponent::masterList[componentList[i]];
+		const auto form = item.getForm();
+		if (form != COMPONENT_FORM_WEAPON && form != COMPONENT_FORM_WEAPON_ENERGY &&
+			form != COMPONENT_FORM_WEAPON_BALLISTIC && form != COMPONENT_FORM_WEAPON_MISSILE &&
+			form != COMPONENT_FORM_AMMO)
+			continue;
+		const long location = i < numPendingComponentLocations ? pendingComponentLocations[i] : -1;
+		const auto ammo = item.getWeaponAmmoMasterId();
+		if (!mountWeaponAmmo(componentList[i], location) || (ammo && !mountWeaponAmmo(ammo, location)))
+			return false;
+	}
+
+	if (!mountedByLocation)
 	{
 		// Legacy: every weapon/ammo entry in table order, exactly as the sequential loops did.
 		numWeaponSlots = numAmmoSlots = 0;
@@ -962,6 +917,62 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 		}
 	}
 
+	appearance->resetWeaponNodes();
+
+	armorBaseline.restore(armor, numArmorComponents);
+	//If we added Armor to the mech, remove the armor so that player's new armor
+	// components are all that is added, adjust the max and current armor settings.
+	if (numArmorComponents)
+	{
+		float totalArmorPoints = ARMOR_POINTS_PER_NEWARMOR * numArmorComponents;
+
+		long armorPercent = ARMOR_HEAD_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_HEAD].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_HEAD].curArmor = armor[MECH_ARMOR_LOCATION_HEAD].maxArmor;
+
+		armorPercent = ARMOR_CTORSO_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_CTORSO].curArmor = armor[MECH_ARMOR_LOCATION_CTORSO].maxArmor;
+
+		armorPercent = ARMOR_LTORSO_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_LTORSO].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_LTORSO].curArmor = armor[MECH_ARMOR_LOCATION_LTORSO].maxArmor;
+
+		armorPercent = ARMOR_RTORSO_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_RTORSO].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_RTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RTORSO].maxArmor;
+
+		armorPercent = ARMOR_LARM_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_LARM].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_LARM].curArmor = armor[MECH_ARMOR_LOCATION_LARM].maxArmor;
+
+		armorPercent = ARMOR_RARM_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_RARM].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_RARM].curArmor = armor[MECH_ARMOR_LOCATION_RARM].maxArmor;
+
+		armorPercent = ARMOR_LLEG_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_LLEG].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_LLEG].curArmor = armor[MECH_ARMOR_LOCATION_LLEG].maxArmor;
+
+		armorPercent = ARMOR_RLEG_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_RLEG].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_RLEG].curArmor = armor[MECH_ARMOR_LOCATION_RLEG].maxArmor;
+
+		armorPercent = ARMOR_RCTORSO_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_RCTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RCTORSO].maxArmor;
+
+		armorPercent = ARMOR_RLTORSO_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_RLTORSO].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_RLTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RLTORSO].maxArmor;
+
+		armorPercent = ARMOR_RRTORSO_PERCENT * totalArmorPoints;
+		armor[MECH_ARMOR_LOCATION_RRTORSO].maxArmor -= armorPercent;
+		armor[MECH_ARMOR_LOCATION_RRTORSO].curArmor = armor[MECH_ARMOR_LOCATION_RRTORSO].maxArmor;
+	}
+
+	weaponsMountedByLocation = mountedByLocation;
+	numJumpJets = 0;
 	numAntiMissileSystems = numOther = numWeapons = numAmmos = 0;
 
 	long realItemNum = 0;
@@ -1390,4 +1401,5 @@ void BattleMech::resetComponents (long totalComponents, long *componentList)
 	maxWeaponDamage = calcMaxTargetDamage();
 
 	setHeatLoadout({componentList, static_cast<size_t>(totalComponents)});
+	return true;
 }

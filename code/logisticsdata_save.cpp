@@ -295,33 +295,8 @@ void LogisticsData::clearVariants()
 	}
 }
 
-std::expected<void, long> LogisticsData::load( FitIniFile& file )
+std::expected<void, long> LogisticsData::validateCampaignSave(FitIniFile& file)
 {
-	// Validate the save's campaign into a throwaway first: a save whose campaign file is gone or broken leaves the running state untouched
-	// (later failures below, e.g. a bad version number, have already cleared it).
-	{
-		LogisticsMissionInfo probe;
-		if ( const auto probed = probe.load( file ); !probed )
-		{
-			MC2_LOG(Io, Error, "campaign save: the saved campaign cannot be restored, the save is not loaded and nothing was changed");
-			return std::unexpected(probed.error());
-		}
-	}
-
-	mc2::rules::publish( mc2::rules::readFit(file, mc2::rules::legacyCampaignMods) );
-	ensureMechBayDataLoaded("save-load");
-	resetCampaignRoster();
-	resourcePoints = 0;
-
-	if ( !missionInfo )
-		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
-
-	if ( const auto restored = missionInfo->load( file ); !restored )
-	{
-		MC2_LOG(Io, Error, "campaign save: the saved campaign cannot be restored after the roster was cleared (code {})", restored.error());
-		return std::unexpected(restored.error());
-	}
-
 	long result = file.seekBlock( "Version" );
 	if (result != NO_ERR)
 	{
@@ -343,12 +318,35 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 		return std::unexpected(-1L);
 	}
 
-	file.seekBlock( "General" );	
-	
-	long variantCount, pilotCount, inventoryCount;
-	variantCount = pilotCount = inventoryCount = 0;
+	LogisticsMissionInfo probe;
+	return probe.load(file);
+}
 
-	file.readIdLong( "VariantCount", variantCount );
+std::expected<void, long> LogisticsData::load( FitIniFile& file )
+{
+	if (auto validated = validateCampaignSave(file); !validated)
+		return validated;
+
+	ensureMechBayDataLoaded("save-load");
+	VARIANT_LIST savedVariants;
+	std::vector<LayoutNote> savedNotes;
+	if (auto staged = readSavedVariants(file, savedVariants, savedNotes); !staged)
+		return staged;
+
+	if (!missionInfo)
+		missionInfo = std::make_unique_for_overwrite<LogisticsMissionInfo>();
+	if (const auto restored = missionInfo->load(file); !restored)
+		return std::unexpected(restored.error());
+
+	mc2::rules::publish(mc2::rules::readFit(file, mc2::rules::legacyCampaignMods));
+	resetCampaignRoster();
+	resourcePoints = 0;
+	for (auto& variant : savedVariants)
+		variants.push_back(std::move(variant));
+	layoutNotes = std::move(savedNotes);
+
+	file.seekBlock("General");
+	long pilotCount = 0, inventoryCount = 0;
 	file.readIdLong( "PilotCount", pilotCount );
 	file.readIdLong( "InventoryCount", inventoryCount );
 	file.readIdBoolean( "FirstTimeResults", MissionResults::FirstTimeResults);
@@ -369,18 +367,6 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	}
 
 	char tmp[64];
-
-	// load variants
-	for ( int i = 0; i < variantCount; i++ )
-	{
-		mc2::fmt::to_buf(tmp, "Variant{:d}", mc2::fmt::as_i32(i));
-		file.seekBlock( tmp );
-		if ( !loadVariant( file ) )
-		{
-			gosASSERT( 0 );
-			return std::unexpected(-1L);
-		}
-	}
 
 	// load pilots
 	for (int i = 0; i < pilotCount; i++ )
@@ -479,7 +465,54 @@ std::expected<void, long> LogisticsData::load( FitIniFile& file )
 	return {};
 }
 
-std::expected<void, long> LogisticsData::loadVariant( FitIniFile& file )
+std::expected<void, long> LogisticsData::loadVariant(FitIniFile& file)
+{
+	return readSavedVariant(file, variants, layoutNotes);
+}
+
+std::expected<void, long> LogisticsData::readSavedVariants(
+	FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes)
+{
+	long count = 0;
+	file.seekBlock("General");
+	file.readIdLong("VariantCount", count);
+	for (long i = 0; i < count; ++i)
+	{
+		const auto block = std::format("Variant{}", i);
+		if (file.seekBlock(block.c_str()) != NO_ERR)
+			return std::unexpected(INVALID_FILE_NAME);
+		if (auto variant = readSavedVariant(file, destination, notes); !variant)
+			return variant;
+	}
+	return {};
+}
+
+std::expected<void, long> LogisticsData::preflightModCampaignSave(FitIniFile& file)
+{
+	if (auto validated = validateCampaignSave(file); !validated)
+		return validated;
+	long count = 0;
+	file.seekBlock("General");
+	file.readIdLong("VariantCount", count);
+	if (count <= 0)
+		return {};
+
+	auto* previous = std::exchange(instance, nullptr);
+	struct RestoreInstance {
+		LogisticsData* previous;
+		~RestoreInstance() { LogisticsData::instance = previous; }
+	};
+	LogisticsData probe;
+	RestoreInstance restore{previous};
+	probe.initComponents();
+	probe.initVariants();
+	VARIANT_LIST savedVariants;
+	std::vector<LayoutNote> savedNotes;
+	return probe.readSavedVariants(file, savedVariants, savedNotes);
+}
+
+std::expected<void, long> LogisticsData::readSavedVariant(
+	FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes)
 {
 	char tmp[256] = {};
 
@@ -497,7 +530,7 @@ std::expected<void, long> LogisticsData::loadVariant( FitIniFile& file )
 	// go out and find that chassis
 	for ( auto vIter = variants.begin(); vIter != variants.end(); ++vIter )
 	{
-		if ( mc2purchase::identityMatches(mc2purchase::chassisSource((*vIter)->getFileName()),
+		if ( (*vIter)->isDesignerMech() && mc2purchase::identityMatches(mc2purchase::chassisSource((*vIter)->getFileName()),
 			(*vIter)->getFileName(), chassisPack, *chassisKey) )
 		{
 			pChassis = (*vIter)->getChassis();
@@ -506,7 +539,6 @@ std::expected<void, long> LogisticsData::loadVariant( FitIniFile& file )
 
 	if ( !pChassis ) // we can always try and make it ourseleves, but it should have been loaded by now
 	{
-		gosASSERT( 0 );
 		return std::unexpected(INVALID_FILE_NAME);
 	}
 
@@ -531,18 +563,14 @@ std::expected<void, long> LogisticsData::loadVariant( FitIniFile& file )
 	// create the variant, add to the list
 	auto variant = std::make_unique<LogisticsVariant>( pChassis, 0 );
 	LogisticsVariant* pVariant = variant.get();
-	variants.push_back( std::move(variant) );
-	
 	pVariant->setName( *variantName );
 
 	auto record = mc2pkg::readLocationVariant(file);
 	if (!record) {
-		variants.pop_back();
 		return std::unexpected(INVALID_FILE_NAME);
 	}
 	for (const auto& item : record->items) {
 		if (!getComponent(item.id)) {
-			variants.pop_back();
 			return std::unexpected(INVALID_FILE_NAME);
 		}
 	}
@@ -556,11 +584,9 @@ std::expected<void, long> LogisticsData::loadVariant( FitIniFile& file )
 		migrated.armor = record->armor;
 		migrated.armorExplicit = record->armorExplicit;
 		if (!pVariant->restoreLocationRecord(std::move(migrated))) {
-			variants.pop_back();
 			return std::unexpected(INVALID_FILE_NAME);
 		}
 	} else if (!pVariant->restoreLocationRecord(std::move(*record))) {
-		variants.pop_back();
 		return std::unexpected(INVALID_FILE_NAME);
 	}
 	if ( report.moved > 0 || !report.dropped.empty() )
@@ -575,9 +601,10 @@ std::expected<void, long> LogisticsData::loadVariant( FitIniFile& file )
 			note.name, note.chassis, note.layoutRev, note.report.kept, note.report.moved, static_cast<int>( note.report.dropped.size() ) );
 		for ( const LogisticsVariant::DroppedComponent& d : note.report.dropped )
 			mc2::fmt::print_err( "[LOADOUT_MIGRATE] dropped variant=\"{}\" component=\"{}\" id={} cost={} reason={}\n", note.name, d.name, d.id, d.cost, d.reason );
-		layoutNotes.push_back( std::move( note ) );
+		notes.push_back( std::move( note ) );
 	}
 
+	destination.push_back(std::move(variant));
 	return {};
 }
 

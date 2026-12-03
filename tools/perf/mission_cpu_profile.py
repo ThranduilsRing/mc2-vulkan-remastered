@@ -208,7 +208,7 @@ def capture_mission(install, mission, seconds, trace, extra_env, full_sweep=Fals
                     "MC2_VISUAL_BOOKMARK_CAPTURE": str(bookmark_file),
                     "MC2_VISUAL_CAPTURE_DIR": str(trace.parent), "MC2_VISUAL_CAPTURE_FRAME": "120",
                     "MC2_VISUAL_SETTLE": "30", "MC2_VK_GPU_TIMESTAMPS": "0",
-                    "MC2_WIDTH": "1920", "MC2_HEIGHT": "1080", "MC2_FPS_CAP": "0", "MC2_VSYNC": "0",
+                    "MC2_WIDTH": "3840", "MC2_HEIGHT": "2160", "MC2_FPS_CAP": "0", "MC2_VSYNC": "0",
                     "MC2_DETERMINISTIC_RNG": "1"})
         # The PNG sweep freezes simulation; the subsequent performance schedule resumes live simulation.
         env.pop("MC2_SMOKE_FIXED_TIMESTEP", None)
@@ -266,7 +266,14 @@ def export_zones(trace, bookmarks=None, warmup_seconds=0):
         timer.start()
         try:
             with child.stdout:
-                zones = summarize(csv.DictReader(child.stdout), bookmarks=bookmarks, warmup_seconds=warmup_seconds)
+                def clean(lines):
+                    for index, line in enumerate(lines):
+                        # Unwrapped message rows omit the zone's start and duration columns.
+                        fields = line.rstrip("\n").split(",")
+                        if index == 0 or (len(fields) >= 7 and fields[-4].isdigit() and fields[-3].isdigit()):
+                            yield line
+
+                zones = summarize(csv.DictReader(clean(child.stdout)), bookmarks=bookmarks, warmup_seconds=warmup_seconds)
             if child.wait(timeout=10):
                 raise RuntimeError(f"Tracy export failed; see {log.name}")
             return zones
@@ -459,7 +466,7 @@ def profile(args, name, directory, psutil):
         view = next(m for m in camera_bookmarks(name, True)["bookmarks"] if m["name"] == chosen)
         channel = directory / "commands.txt"
         channel.write_text(f"bench_output {directory / 'frames.jsonl'}\n{battle.view_command(view)}\n", encoding="utf-8")
-        env = [f"{k}={v}" for k, v in battle.environment(channel, 1920, 1080).items()]
+        env = [f"{k}={v}" for k, v in battle.environment(channel, 3840, 2160).items()]
     started = time.monotonic()
     # Standard bounded perf lease prevents a second MC2 instance feeding Tracy.
     with host_lease.exclusive_window(f"mission CPU perf {name}", timeout_s=1200):
