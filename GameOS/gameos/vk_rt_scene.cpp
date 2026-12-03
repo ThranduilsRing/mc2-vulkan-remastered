@@ -1153,12 +1153,24 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         if (vkBeginCommandBuffer(cb, &begin) != VK_SUCCESS) return false;
         mc2vkts::GpuTimer::cmdReset(cb, query, 2);
         mc2vkts::GpuTimer::cmdWrite(cb, query, 2, 0);
+        auto barrier = [&](VkPipelineStageFlags2 source, VkAccessFlags2 sourceAccess, VkPipelineStageFlags2 target, VkAccessFlags2 targetAccess) {
+            VkMemoryBarrier2 memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+            memory.srcStageMask = source; memory.srcAccessMask = sourceAccess;
+            memory.dstStageMask = target; memory.dstAccessMask = targetAccess;
+            VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+            dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &memory;
+            ctx->cmdPipelineBarrier2(cb, dep);
+        };
         if (first) {
             const uint32_t header[]{std::bit_cast<uint32_t>(push.halfMap), push.side,
                 std::bit_cast<uint32_t>(push.sun[0]), std::bit_cast<uint32_t>(push.sun[1]),
                 std::bit_cast<uint32_t>(push.sun[2]), std::bit_cast<uint32_t>(push.sun[3])};
             vkCmdUpdateBuffer(cb, buffer, 0, sizeof(header), header);
             vkCmdFillBuffer(cb, buffer, sizeof(header), sizeof(uint32_t) * count, 0);
+        } else {
+            barrier(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                    VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
         }
         infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
@@ -1167,18 +1179,8 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
             vkCmdDispatch(cb, (kSunChunkSamples + 7) / 8, (kSunChunkSamples + 7) / 8, 1);
         }
-        // Ready updates follow the initial clear and earlier receiver reads.
-        auto barrier = [&](VkPipelineStageFlags2 source, VkAccessFlags2 writes, VkPipelineStageFlags2 target, VkAccessFlags2 access) {
-            VkMemoryBarrier2 memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-            memory.srcStageMask = source; memory.srcAccessMask = writes;
-            memory.dstStageMask = target; memory.dstAccessMask = access;
-            VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-            dep.memoryBarrierCount = 1; dep.pMemoryBarriers = &memory;
-            ctx->cmdPipelineBarrier2(cb, dep);
-        };
-        barrier(VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        if (first) barrier(VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                           VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         const uint32_t ready = 1;
         for (uint32_t chunk : chunks) vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + chunk), sizeof(ready), &ready);
         barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
