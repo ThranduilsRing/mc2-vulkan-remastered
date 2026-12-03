@@ -28,9 +28,15 @@ Future runner plan (local now; hosted infrastructure requires owner authorizatio
 Build on a Linux filesystem (WSL ext4, not `/mnt/a`). Keep a full Git history and
 materialized LFS/vendor assets: launch provenance checks require Git ancestry.
 The tested toolchain is Clang/libc++ 20, lld, Vulkan-Headers 1.4.350,
-DXC 1.9.2609 and Slang 2026.20. Install system development packages for SDL2,
-SDL2_mixer, SDL2_ttf, zlib, FFmpeg (avformat/avcodec/avutil/swscale/swresample),
-plus CMake, Ninja, glslang-tools and spirv-cross. Set `JOBS` to the lane allocation.
+DXC 1.9.2609 and Slang 2026.20. SDL3, SDL3_mixer and SDL3_ttf are not system
+packages: the first configure runs `scripts/provision_deps.py`, which builds the
+versions pinned in `3rdparty/vcpkg.json` through vcpkg into a shared directory
+(`MC2_DEPS`, default `~/.cache/mc2-deps`). That build needs `git`, `curl`, `zip`,
+`unzip`, `pkg-config`, autoconf, automake, libtool and network access. Install
+system development packages for zlib, FFmpeg
+(avformat/avcodec/avutil/swscale/swresample), libvulkan, libcurl, plus CMake 3.25
+or later, Ninja, glslang-tools and spirv-cross; `scripts/ci_linux.sh` has the
+exact apt list. Set `JOBS` to the lane allocation.
 
 ```sh
 cmake -S . -B build64-ninja -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \

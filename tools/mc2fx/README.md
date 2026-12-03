@@ -114,7 +114,7 @@ evidence fails. `MC2FX_EXE` and `MC2_FX_INSTALL_ROOT` select their locations.
 - The tools are self-contained but expect to run with the game's `data\` folder as
   the working directory — the launchers handle that. Running `mc2fx.exe` from
   elsewhere is fine as long as you pass a full path to the `.fx` file.
-- `mc2fx_preview.exe` needs `SDL2.dll` and `glew32.dll` (already in the game root);
-  launch it via `mc2fx-preview.bat` so it finds them.
+- `mc2fx_preview.exe` is an SDL3 + Vulkan program and needs `SDL3.dll` (already in the
+  game root); launch it via `mc2fx-preview.bat` so it finds it.
 - Always keep a backup of the stock `data\effects\mc2.fx`, or work on copies and
   deploy through a mod folder rather than overwriting the original.

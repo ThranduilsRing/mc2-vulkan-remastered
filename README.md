@@ -31,9 +31,9 @@ I have moved almost everything to modern/latest Khronos Group recommendations. K
 | Renderer | Vulkan only. The OpenGL backend and GLEW were removed; there is no GL fallback. |
 | Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux) |
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
-| Platforms | Windows 10/11 x64 (full game); native Linux build (engine and tests, no launcher) |
+| Platforms | Windows 10/11 x64 (full game); native Linux build (engine and tests) |
 | Content | Stock campaign plus community campaigns (19 campaigns, roughly 400 missions) |
-| Art | Remastered building kit by default; a launcher checkbox or `--classic-assets` switches to Classic art |
+| Art | Remastered building kit by default; an Options setting or `--classic-assets` switches to Classic art |
 | Tests | About 3,000 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
 
 ## Features
@@ -48,7 +48,7 @@ What is in the code today:
 - **Simulation**: a fixed 30 Hz tick independent of frame rate and camera, with determinism checks on Windows and Linux. Save formats are unchanged.
 - **Engine modernization**: the hand-rolled math library was replaced by glm, custom containers and heaps by the standard library and the CRT allocator, ad-hoc logging by a single `std::format`-based facade, and `MC2_*` environment switches by a typed, compile-time-checked gate table. A ratchet (`tools/cxx17_ratchet`) counts legacy idioms per directory and only allows the counts to go down.
 - **Mod filesystem**: a layered resolver (active mod, its dependencies, base data, FST archives) shared by the engine, editor and installer.
-- **Tooling**: Dear ImGui overlays (graphics options, render-pass inspector), a launcher with campaign/mod picker and import, a Mission Editor and UI Editor, Bink cinematics through FFmpeg, and a crash reporter that writes a report bundle.
+- **Tooling**: Dear ImGui overlays (graphics options, render-pass inspector), an in-game campaign/mod picker and an import tool (`tools/mc2_import`), a Mission Editor and UI Editor, Bink cinematics through FFmpeg, and a crash reporter that writes a report bundle.
 
 Multiplayer is compiled out for now (`MC2_MULTIPLAYER` is OFF).
 
@@ -118,7 +118,7 @@ To run what you build you need the game data: the release zips, or an existing i
 
    Output: `build64-ninja/mc2.exe`. The first configure runs `scripts/provision_deps.py`, which fetches a pinned vcpkg checkout and builds SDL3, SDL3_mixer and SDL3_ttf into a shared directory (override with the `MC2_DEPS` environment variable). RelWithDebInfo is the supported configuration.
 
-   `scripts/bootstrap_worktree_build.py` configures a Visual Studio 2022 tree (`build64/`) instead.
+   A Visual Studio 2022 tree (`build64/`) can be configured with plain CMake instead; see [BUILD-WIN.md](BUILD-WIN.md).
 3. Deploy into a game install. The exe, shaders and payload must stay in lockstep, so do not copy them by hand. Commit first: the exe embeds the git SHA it was built from.
 
    ```bat
@@ -129,7 +129,7 @@ To run what you build you need the game data: the release zips, or an existing i
 
 ### Linux (native)
 
-Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/ci_linux.sh` installs the apt packages and builds `mc2` and the unit tests; [docs/linux-build.md](docs/linux-build.md) lists the shader toolchain versions and the exact `cmake` command, and covers the software-Vulkan (lavapipe) determinism run. The launcher, crash dialog and dev shell are Windows-only.
+Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/ci_linux.sh` installs the apt packages and builds `mc2` and the unit tests; [docs/linux-build.md](docs/linux-build.md) lists the shader toolchain versions and the exact `cmake` command, and covers the software-Vulkan (lavapipe) determinism run. The crash dialog and dev shell are Windows-only.
 
 ### Offline checks
 
@@ -146,8 +146,7 @@ Runtime checks: `py -3 scripts/run_smoke.py --lite --keep-logs` for a quick pass
 ## Running
 
 ```bash
-mc2-launcher.exe            # campaign/mod picker, Import, Engine Options, Graphics
-mc2.exe                     # brings the launcher up first
+mc2.exe                     # main menu: New Campaign (campaign/mod picker), Options (Graphics, Engine Options)
 mc2.exe -mission mc2_01     # skip the menus and load a mission directly
 mc2.exe --classic-assets    # Classic building art for this run only (--remastered-assets is the reverse)
 ```
@@ -193,7 +192,7 @@ The Remastered kit has a heavier night tail than Classic art (CPU p95 about 20 m
 
 ## Modding
 
-The launcher imports community campaigns from an existing MC2, MC2X or MCO install. These fan mods are support targets, and an automated mod battery loads them:
+`tools/mc2_import` imports community campaigns from an existing MC2, MC2X or MCO install (see [docs/modding/IMPORT-CAMPAIGNS.md](docs/modding/IMPORT-CAMPAIGNS.md)). These fan mods are support targets, and an automated mod battery loads them:
 
 - MC2X-CVE-G
 - MC2X-REAP3

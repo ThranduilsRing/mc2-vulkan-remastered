@@ -175,7 +175,7 @@ cd <your-game-folder>
 $env:MC2_ACTIVE_MOD = "mission-edit-example"
 ```
 
-…or run `mc2_launcher.exe` and pick **Mission Edit Example (mc2_01 Remixed)** from the list.
+…or run `mc2.exe` and pick **Mission Edit Example (mc2_01 Remixed)** under **New Campaign**.
 
 ### Test it without replaying the campaign: the `-mission` quick-start flag
 

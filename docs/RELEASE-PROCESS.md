@@ -26,7 +26,7 @@ identifies the exact source commit. Do not infer a version from an old install.
 | Place | What it carries | Bump action |
 |---|---|---|
 | `cmake/GenerateBuildFingerprint.cmake` → `build64/generated/build_fingerprint.h` | git SHA + dirty flag, embedded in the exe and printed as the `[BUILD_FINGERPRINT v1]` startup banner | automatic — but **commit before building**; a `-dirty` fingerprint is unattributable and `scripts/deploy_payload.py` warns on it |
-| Release lane / deploy folder name (e.g. `A:/Games/mc2-opengl/releases/mc2-win64-v0.5.1`) and the `DEPLOY` env consumed by `scripts/build_release.sh` | the human-facing version string | create a new lane per release; point `DEPLOY` at it |
+| Release lane / deploy folder name (e.g. `<releases-dir>/mc2-win64-v0.5.1`) and the `DEPLOY` env consumed by `scripts/build_release.sh` | the human-facing version string | create a new lane per release; point `DEPLOY` at it |
 | `CMakeLists.txt` project VERSION + GitHub Release tag/name | what users see | bump the project VERSION; tag `v<version>` |
 
 Bump policy: patch (`v0.5.0` → `v0.5.1`) for fix rounds on the same feature
@@ -41,7 +41,7 @@ example: the v0.5.1 draft (`.claude/RELEASE-NOTES-DRAFT-v0.5.1.md`) uses this
 shape:
 
 ```markdown
-# MC2 OpenGL v<version> — release notes
+# MC2 Remastered v<version> — release notes
 
 ## Fixed GitHub issues
 - **#NN** — one line: symptom -> fix (note any opt-in gate + default).
@@ -101,7 +101,7 @@ result under `release_assets/<version>/tracy/`:
 
 ```
 py -3 tools/tracy_capture_compare.py baseline \
-    --install <deployed release lane, e.g. A:/Games/mc2-opengl/releases/mc2-win64-v0.5.1> \
+    --install <deployed release folder, e.g. <releases-dir>/mc2-win64-v0.5.1> \
     --name v<version> --out-dir release_assets/v<version>/tracy
 ```
 

@@ -1,11 +1,13 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Docs Index
 
 ## Start here
 
 - [docs/STARTER-GUIDE.md](STARTER-GUIDE.md) — orientation for new contributors/agents
 - [../README.md](../README.md) — project overview
-- [../BUILD-WIN.md](../BUILD-WIN.md) — build, deploy, first smoke test
+- [../BUILD-WIN.md](../BUILD-WIN.md) — build, deploy, first smoke test (Windows)
+- [linux-build.md](linux-build.md) — native Linux build and test ratchet
+- [../README.md](../README.md) "Dependencies" table — the one place dependency versions are listed
 
 ## For modders
 
@@ -32,7 +34,7 @@
 - [docs/known_issues.md](known_issues.md)
 - [docs/game-rules.md](game-rules.md) — the Game Rules (called shots, skill weight, salvage, C-Bill multiplier) and how the harness refuses non-default runs
 - [ARCHITECTURE-MAP.md](ARCHITECTURE-MAP.md) - MC2 Architecture Map (orientation, not reference)
-- [architecture.md](architecture.md) - MC2 OpenGL Architecture Reference
+- [architecture.md](architecture.md) - MC2 Architecture Reference (coordinate spaces and map dimensions; the pipeline sections are partly stale)
 - [render-pipeline-map.md](render-pipeline-map.md) - Render Pipeline Map
 - [renderpass-contract-spec.md](renderpass-contract-spec.md) - Render Pass Contract Registry - Spec
 - [render-binding-registry.md](render-binding-registry.md) - Render Binding Registry
@@ -59,7 +61,7 @@
 
 - [docs/active_campaigns.md](active_campaigns.md)
 - [docs/renderworld_arc_status.md](renderworld_arc_status.md)
-- Historical arc docs (model-override, R-V arc recons, terrain-8z, trackv, superpowers, observations, plans, recon, seam recon-1 reports) were archived 2026-10-09 to `E:/mc2-archive-2026-10/docs/arc-docs-2026-10-09.tar.gz` (sha256 beside it); recover single files from git history.
+- Historical arc docs (model-override, R-V arc recons, terrain-8z, trackv, superpowers, observations, plans, recon, seam recon-1 reports) were removed from the tree on 2026-10-09; recover single files from git history.
 - [docs/render-perf-snapshot.md](render-perf-snapshot.md)
 - [POSTPROCESS-COMPUTE-BLUR-1.md](POSTPROCESS-COMPUTE-BLUR-1.md) - POSTPROCESS-COMPUTE-BLUR-1
 - [VFX-DISTORTION-1.md](VFX-DISTORTION-1.md) - VFX-DISTORTION-1 - heat-haze refraction (procedural, clean-room)

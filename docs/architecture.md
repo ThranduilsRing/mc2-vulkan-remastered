@@ -1,7 +1,8 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# MC2 OpenGL Architecture Reference
+<!-- doc-status: stale | reviewed:2026-12-03 -->
+# MC2 Architecture Reference
 
-> **PARTIALLY STALE (banner added 2026-07-09; last full refresh 2026-04-11).**
+> **PARTIALLY STALE (banner added 2026-07-09; last full refresh 2026-04-11).** The OpenGL backend
+> has since been removed; GL terms in the pipeline sections below describe the former renderer.
 > Coordinate-space and map-dimension sections remain valid. The pipeline/render-order
 > sections describe the legacy tessellated path only: bloom was deleted 2026-06-22,
 > shadows are CSM 3x8192 (default-ON since 2026-06-18), and the default terrain

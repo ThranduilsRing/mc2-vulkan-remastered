@@ -9,14 +9,14 @@ verified on-screen change using ONLY this page.
 
 ```powershell
 # 1. Launch straight into the screen you're iterating on (example: Mech Bay)
-cd A:\Games\mc2-opengl\<deploy-lane>
+cd <install-dir>
 $env:MC2_DEV_SHELL="1"; $env:MC2_NO_LAUNCHER="1"
 $env:MC2_BOOT_TO_BAY="campaign"; $env:MC2_BOOT_TO_MISSION="mc2_03"; $env:MC2_BOOT_TO_SCREEN="bay"
 .\mc2.exe
 # (missions instead: .\mc2.exe -mission mc2_01 — skips all menus)
 
 # 2. In a second shell: auto-reload on save (shaders + front-end .fit layouts)
-py -3 <repo>\tools\dev_shell\watch.py A:\Games\mc2-opengl\<deploy-lane>
+py -3 <repo>\tools\dev_shell\watch.py <install-dir>
 
 # 3. Edit files. Save. Look at the game. That's it.
 ```
@@ -26,12 +26,12 @@ py -3 <repo>\tools\dev_shell\watch.py A:\Games\mc2-opengl\<deploy-lane>
 | Command | What |
 |---|---|
 | `ping` | liveness + frame counter |
-| `reload_shaders [--force] [--name PROG]` | recompile changed (or all) shader programs; reply carries the FULL GLSL error text; failed reload keeps the old program live |
+| `reload_shaders [--force] [--name PROG]` | recompile changed (or all) shader programs; reply carries the FULL shader compile error text; failed reload keeps the old program live |
 | `screenshot --name X` | TGA of the presented frame to `<deploy>/dev_shell_out/` (Vulkan backend only; `last_screenshot` reports the result) |
 | `last_screenshot` | confirm the capture landed |
 | `ui_reload` | re-read the ACTIVE front-end screen's `.fit` from `data/art/` and rebuild it in place |
 | `texture_refresh --name SUBSTR` | re-read edited loose `.tga`s whose path contains SUBSTR from disk and re-upload (reply: `refreshed` + `skipped_no_file`; FST-only textures skip — drop a loose copy to override) |
-| `framegraph [--collect true]` | pass graph JSON: contract passes, derived edges, per-pass GL state + draw counts + GPU ms. `--collect true` first, wait a second, call again |
+| `framegraph [--collect true]` | pass graph JSON: contract passes, derived edges, per-pass render state + draw counts + GPU ms. `--collect true` first, wait a second, call again |
 | `get_gate/set_gate --name MC2_X [--value V]` | env peek/poke (honest: init-read gates need restart) |
 | `quit` | clean exit |
 

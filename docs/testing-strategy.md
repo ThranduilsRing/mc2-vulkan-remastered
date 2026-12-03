@@ -192,17 +192,10 @@ fixes) -- the gate must build the current binary, not a snapshot.
 
 ```bash
 # One-time configure of the ASan build dir (parallel to build64/).
-"$CMAKE" -S . -B build64-asan -G "Visual Studio 17 2022" -A x64 \
-    -DCMAKE_PREFIX_PATH=A:/Games/mc2-opengl-src/3rdparty/3rdparty \
-    -DGLEW_INCLUDE_DIR=A:/Games/mc2-opengl-src/3rdparty/3rdparty/include \
-    -DGLEW_SHARED_LIBRARY_RELEASE=A:/Games/mc2-opengl-src/3rdparty/3rdparty/lib/x64/glew32.lib \
-    -DZLIB_INCLUDE_DIR=A:/Games/mc2-opengl-src/3rdparty/3rdparty/include \
-    -DZLIB_LIBRARY=A:/Games/mc2-opengl-src/3rdparty/3rdparty/lib/x64/zlibstatic.lib \
-    -DZLIB_LIBRARY_RELEASE=A:/Games/mc2-opengl-src/3rdparty/3rdparty/lib/x64/zlib.lib \
-    -DMC2_ASAN=ON
+cmake -S . -B build64-asan -G "Visual Studio 17 2022" -A x64 -DMC2_ASAN=ON
 
 # Incremental build (full clean build ~12-15 min the first time).
-"$CMAKE" --build build64-asan --config RelWithDebInfo --target mc2
+cmake --build build64-asan --config RelWithDebInfo --target mc2
 
 # Smoke gate.
 py -3 scripts/run_smoke_asan.py --mission mc2_01 --duration 30 --kill-existing
