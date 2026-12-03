@@ -2,8 +2,7 @@
 """deploy_payload.py -- deploy payload completeness gate (slice S8 seed, manifest v1).
 
 Wraps/validates a deploy of the MC2 runtime payload from a source worktree
-build to a runtime target dir (e.g. A:/Games/mc2-opengl/mc2-win64-v0.4 or
-.../mc2-win64-0.4c). Payload, by target:
+build to a runtime target dir (an unpacked release install, e.g. <games>/mc2-win64-v0.4). Payload, by target:
   both    : exe + pdb + ffmpeg DLLs + shaders/ + run-with-log.bat
   game    : + run-mc2.bat
   editor  : + run-editor.bat + tools/terrain_gen/** (authoring support -- the
@@ -3352,15 +3351,16 @@ def deploy_shaders_only(src_root, build_dir, target, exe_name):
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
-        epilog="Presets: --target game   = A:/Games/mc2-opengl/mc2-win64-v0.4 "
+        epilog="Presets (maintainer machine; other users pass a target dir): "
+               "--target game   = the dev game install "
                "(mc2.exe, build64/RelWithDebInfo); "
-               "--target editor = A:/Games/mc2-opengl/mc2-win64-v0.4 "
+               "--target editor = the same dev install "
                "(\"Mission Editor.exe\", build64/out/editor/RelWithDebInfo). "
                "Explicit target dir / --build-dir / --exe-name override preset "
                "defaults.")
     ap.add_argument("target_dir", nargs="?", default=None,
-                    help="deploy target dir (e.g. "
-                    "A:/Games/mc2-opengl/mc2-win64-v0.4); optional when "
+                    help="deploy target dir (an unpacked release install, "
+                    "e.g. <games>/mc2-win64-v0.4); optional when "
                     "--target preset is given (and then overrides the preset dir)")
     ap.add_argument("--target", type=_target_preset,
                     help="canned target preset: 'game' (v0.4, mc2.exe) or "
