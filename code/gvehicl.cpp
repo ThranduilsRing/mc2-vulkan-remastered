@@ -263,10 +263,14 @@ bool GroundVehicleType::handleCollision (GameObjectPtr collidee, GameObjectPtr c
 					collide = false; //(((MoverPtr)collidee)->getPilot()->checkSkill(MWS_PILOTING) >= 0);
 			}
 					
-			if (!(static_cast<MoverPtr>(collidee))->pathLocks && !sameTeam)
+			if (!(static_cast<MoverPtr>(collidee))->pathLocks && !sameTeam && !collide)
 			{
-				collide = true;			//Something steppable
-				
+				const auto pilot = static_cast<MoverPtr>(collider)->getPilot();
+				const auto order = pilot ? pilot->getCurTacOrder() : nullptr;
+				// Closing on a vehicle to capture it must not crush it.
+				collide = !(order && order->code == TACTICAL_ORDER_CAPTURE &&
+					order->targetWID == collidee->getWatchID(false) &&
+					collidee->isCaptureable(collider->getTeamId()));
 			}
 
 			if (collide) {

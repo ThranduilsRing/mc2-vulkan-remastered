@@ -872,6 +872,28 @@ TEST_CASE("AuthoredOrderProduction/terminal routes cancel movement and cannot fa
     }
 }
 
+TEST_CASE("ObjectiveProtection/friendly target only fails after incapacitation") {
+    struct ProtectedUnit : CDestroySpecificEnemyUnit {
+        ProtectedUnit() : CDestroySpecificEnemyUnit(0) { m_pUnitWID = 1; }
+    };
+    struct Pending : CObjectiveCondition {
+        Pending() : CObjectiveCondition(0) {}
+        condition_species_type Species() override { return DESTROY_ALL_ENEMY_UNITS; }
+        objective_status_type Status() override { return OS_UNDETERMINED; }
+    };
+    MovementWorld world;
+    CObjective objective(0);
+    objective.IsHiddenTrigger(true);
+    objective.m_conditionList.Append(new Pending);
+    auto* protectedUnit = new ProtectedUnit;
+    objective.m_failureConditionList.Append(protectedUnit);
+
+    CHECK(protectedUnit->Status() == OS_SUCCESSFUL);
+    CHECK(objective.Status() == OS_UNDETERMINED);
+    world.pilot->setStatus(WARRIOR_STATUS_EJECTED);
+    CHECK(objective.Status() == OS_FAILED);
+}
+
 TEST_CASE("AuthoredOrderProduction/unready maps recover without rejected signals or duplicate start") {
     for (bool queued : {false, true}) {
         StandingRouteWorld world;

@@ -496,12 +496,17 @@ bool CSpecificEnemyUnitObjectiveCondition::Read( FitIniFile* missionFile )
 }
 
 objective_status_type CDestroySpecificEnemyUnit::Status() {
-	assert(m_pUnitWID);
-	if (MoverIsDeadOrDisabled(m_pUnitWID) || MoverIsCaptured(m_pUnitWID, Alignment())) {
+	const auto mover = static_cast<MoverPtr>(ObjectManager->getByWatchID(m_pUnitWID));
+	if (mover && (MoverIsDeadOrDisabled(mover) || MoverIsCaptured(mover, Alignment()))) {
 		return OS_SUCCESSFUL;
 	} else {
 		return OS_UNDETERMINED;
 	}
+}
+
+objective_status_type CDestroySpecificEnemyUnit::destructionStatus() {
+	const auto mover = static_cast<MoverPtr>(ObjectManager->getByWatchID(m_pUnitWID));
+	return mover && MoverIsDeadOrDisabled(mover) ? OS_SUCCESSFUL : OS_UNDETERMINED;
 }
 
 bool CSpecificStructureObjectiveCondition::Read( FitIniFile* missionFile )
@@ -1733,7 +1738,10 @@ objective_status_type CObjective::Status() {
 		if ((OS_FAILED != objectiveStatus) && (0 < m_failureConditionList.Count())) {
 			objective_status_type failureStatus = OS_SUCCESSFUL;
 			for (auto* const pItem : m_failureConditionList) {
-				objective_status_type conditionStatus = pItem->Status();
+				// A protected unit can belong to this team from mission start.
+				const auto conditionStatus = pItem->Species() == DESTROY_SPECIFIC_ENEMY_UNIT
+					? static_cast<CDestroySpecificEnemyUnit*>(pItem)->destructionStatus()
+					: pItem->Status();
 				if (OS_FAILED == conditionStatus) {
 					failureStatus = OS_FAILED;
 					break;
