@@ -10,6 +10,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import pilot_portrait_manifest as ppm  # noqa: E402
 
+def test_stock_mission_one_profiles_use_their_own_portraits():
+    manifest = json.loads((ROOT / "data/art/pilots/manifest.json").read_text())["pilots"]
+    for mission, roster, image in (("pmwflash", "pmp_flash", "06"), ("pmwlongshot", "pmp_longshot", "11"),
+                                   ("pmwhacksaw", "pmp_hacksaw", "08")):
+        assert manifest[mission] == manifest[roster] == f"data/art/pilots/{image}.png"
+
 def test_stock_and_fixture_mod_resolve_to_individual_files(capsys, tmp_path):
     # A repo-built fixture mod stands in for the installed mods (the owner install is never read).
     make_mod(tmp_path, ROOT / "data/art/pilots")
