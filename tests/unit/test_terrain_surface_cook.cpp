@@ -83,6 +83,8 @@ TEST_CASE("surface materials: dark greens and browns carry grass, grey stays roc
     };
     const auto darkGreen = weights({0.05f, 0.10f, 0.04f});
     CHECK(darkGreen[0] > 150);                       // grass (the old classifier gave rock)
+    const auto shadedOlive = weights({0.029f, 0.034f, 0.012f});
+    CHECK(shadedOlive[0] > 220);
     const auto darkBrown = weights({0.20f, 0.15f, 0.10f});
     CHECK(darkBrown[0] > 40); CHECK(darkBrown[1] > 40);   // grass and dirt mix
     const auto grey = weights({0.30f, 0.30f, 0.30f});
