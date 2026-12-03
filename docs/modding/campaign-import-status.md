@@ -1,3 +1,4 @@
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Community campaign import inventory
 
 Inventory date: 2026-11-14. These are separate content editions, not interchangeable
@@ -5,19 +6,19 @@ engine downloads. User-owned mission, model and texture bytes are never shipped 
 **NOT RUN means unverified, not playable.** Historical starter-guide claims that all
 campaigns play are not acceptance evidence for the current Vulkan build.
 
-The lane imported all 23 locally supplied source packages and repeated each import
+The maintainers imported all 23 locally supplied source packages and repeated each import
 unchanged. Import validation does not certify gameplay. Mission observations below
-use engine commit `3eb71ee7f09759e6bb028b8b4ed76e211df9c7a8`; the external proof is
-`<archive>/proofs/mod-campaign-import-1/RESULT.html` (maintainer archive).
+use engine commit `3eb71ee7f09759e6bb028b8b4ed76e211df9c7a8`; the per-import
+results are kept in the maintainers' own records and are not part of this repository.
 
-| Campaign / edition | Download name or archive | Required download before importing | Current lane status |
+| Campaign / edition | Download name or archive | Required download before importing | Last recorded status |
 |---|---|---|---|
 | Magic: Exodus (original MC2) | Exodus_Campaign_11.exe | mc2_patch.exe plus campaign, installed together in a separate source folder | Import/repeat PASS; runtime NOT RUN |
 | Magic: unofficial expansion / Carver V | magicsunofficialexpansion, Magic_MC2_archive.zip | Full expansion; the Carver V brain/purchase patches alone are incomplete | Import/repeat PASS; runtime NOT RUN |
 | Omnitech Exodus | MCOsetup628.exe | Full Mech Commander Omnitech 628 | Import/repeat PASS; a_0_1 loads, smoke FAIL: 1 texture error |
 | Omnitech MechWarrior 2 Mercenaries | MCOsetup628.exe (mw2mercs.fit) | Same full 628 download; select the second campaign FIT | Import/repeat PASS; mw2_0_1 loads, smoke FAIL: 1 texture error |
 | Omnitech Carver V original | Carver5OForMCOsetup.exe | Omnitech 628 first | Import/repeat PASS; mc2_01 smoke PASS |
-| Omnitech Modified Carver V | CarverVRedux.2.exe | Omnitech 628 first | Import/repeat PASS; acb_carver_01 crashes: null read in TerrainTextures::createTransition (terrtxm.cpp:1582); minidump retained |
+| Omnitech Modified Carver V | CarverVRedux.2.exe | Omnitech 628 first | Import/repeat PASS; acb_carver_01 crashes: null read in `TerrainTextures::createTransition` (mclib/terrtxm.cpp); the crash dump was retained by the maintainers |
 | Omnitech Wolf Dragoons | WolfDragoonsForMCOsetup.exe | Omnitech 628 first | Import/repeat PASS; outreach smoke PASS |
 | Omnitech Liberation of Volstand | VolstandForMCOsetup.exe | Omnitech 628 first | Import/repeat PASS; runtime NOT RUN |
 | Omnitech Mercenaries Star | MercStarForMCOsetup.exe | Omnitech 628 first | Import/repeat PASS; runtime NOT RUN |
@@ -55,20 +56,20 @@ outline, not an additional playable campaign. Old Omnitech version numbers and
 MC2X design releases are engine revisions, not additional campaign names.
 
 See [player instructions](IMPORT-CAMPAIGNS.md). Per-import errors, first-mission
-results and screenshots belong to the lane's external RESULT.html; absence of a
+results and screenshots are not kept in this repository; absence of a
 screen capture must not be interpreted as a successful mission launch.
 
-## Owner install imports, 2026-11-30
+## Maintainer install imports, 2026-11-30
 
-Target: `A:/Games/mc2-opengl/mc2-win64-v0.4`; mission checks use only the
-`G:/mc2-installs/pc-lane-10` copy. Receipts: `G:/mc2-proofs/campaign-import-3/`.
+Target: a maintainer game install (`<install-dir>`); mission checks used a separate
+scratch copy of it. The receipts are kept in the maintainers' own records.
 All eight 2026-11-29 downloads passed their SHA256 sidecars. No installers ran.
-Existing editions, saves, options, launcher environment and mod selection were retained.
+Existing editions, saves, options and mod selection were retained.
 
 | Download | Import status / mod folder | Campaign FITs | Mission 1 proof |
 |---|---|---|---|
-| CarverVRedux.2.exe | Installed: `carver-v-marik-intervention-4d783818` | `carver5redux` | PASS: `acb_carver_01`, 0 content errors; `carver-final/`; earlier terrain crash did not reproduce headless |
-| Borderworlds v1.4 ZIP | Installed: `dark-gray-border-worlds-8dea68f3` | `campaign_dark_gray_borderworlds`, `campaign`, `mc2xtest1`, `mc2xtest2` | PASS: `darkgray_m00_prolog_001`, 0 content errors; `borderworlds-final/` |
+| CarverVRedux.2.exe | Installed: `carver-v-marik-intervention-4d783818` | `carver5redux` | PASS: `acb_carver_01`, 0 content errors; earlier terrain crash did not reproduce headless |
+| Borderworlds v1.4 ZIP | Installed: `dark-gray-border-worlds-8dea68f3` | `campaign_dark_gray_borderworlds`, `campaign`, `mc2xtest1`, `mc2xtest2` | PASS: `darkgray_m00_prolog_001`, 0 content errors |
 | Warlords of the Rim Colonies WRC-G | Blocked extraction; no new mod | Unavailable | NOT RUN |
 | UpRise URE-G | Blocked extraction; no new mod | Unavailable | NOT RUN |
 | REAP original REAP-G | Blocked extraction; existing REAP3 retained | Unavailable | NOT RUN |
@@ -79,7 +80,7 @@ Existing editions, saves, options, launcher environment and mod selection were r
 
 The seven blocked EXEs use Clickteam Install Creator, not Inno Setup.
 Portable innoextract 1.9 and 7-Zip 24.09 could not extract their campaign payloads;
-per-package `*-extract.log` and `*-7z.log` retain both failures. A compatible
+both failures were recorded per package. A compatible
 Clickteam extractor or separately extracted campaign folders are still required.
 
 Mission checks use engine `089e9b607c8a5906bab594e4c8349887e2b801e7`.
@@ -88,5 +89,5 @@ required a render heartbeat in headless mode. The tested harness fix removes
 only that requirement; final receipts retain crash, timeout and content checks.
 Duration-zero requires a rendered frame and cannot serve as a headless load check;
 that diagnostic was stopped. Rendered gameplay remains NOT RUN.
-The protected options.cfg and launcher_env.json MD5s match their supplied values.
-Scratch deletion was rejected by automatic approval review (blocked by policy).
+The install's options.cfg was left unchanged by the import runs.
+The scratch copy used for the checks was not deleted at the time of writing.
