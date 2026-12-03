@@ -184,9 +184,6 @@ void __stdcall gos_FileSetReadWrite( mc2::czstring FileName );
 // Set file to read only
 //
 void __stdcall gos_FileSetReadOnly( mc2::czstring FileName );
-
-//
-// sebi: checks if file exists
 //
 bool __stdcall gos_FileExists( mc2::czstring FileName );
 
