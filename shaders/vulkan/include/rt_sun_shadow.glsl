@@ -88,11 +88,15 @@ vec3 rtSunRayDir(SunRing g, int i) {
     float r = sqrt((float(i) + 0.5) * 0.125);
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
-float rtSunVisibilityRing(SunRing g) {
+float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     int blocked = 0;
     for (int k = 0; k < 8; ++k) {
         if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
-        if (k == 3 && (blocked == 0 || blocked == 4)) return blocked == 0 ? 1.0 : 0.0;
+        if (k == 3) {
+            if (blocked == 0 || blocked == 4) return blocked == 0 ? 1.0 : 0.0;
+            // Even if the four remaining rays hit, the result cannot beat the ceiling.
+            if (mix(floorFactor, 1.0, float(4 - blocked) * 0.125) >= ceiling) return 1.0;
+        }
     }
     return 1.0 - float(blocked) * 0.125;
 }
@@ -103,7 +107,7 @@ float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool 
     if (dot(N, sun) <= 0.0) return 1.0;
     SunRing g = rtSunRing(worldPos, N, sun, objectAnchored);
     float v = 1.0;
-    if ((rayMask & 0x04u) != 0u) v = rtSunVisibilityRing(g);
+    if ((rayMask & 0x04u) != 0u) v = rtSunVisibilityRing(g, 0.0, 1.0);
     if ((rayMask & 0x02u) != 0u && v > 0.0) v = min(v, rtSunMoverVisibility(g));
     return v;
 }
@@ -121,8 +125,8 @@ float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored
     if (!needS && !needM) return f;
     if (dot(N, sun) <= 0.0) return f;
     SunRing g = rtSunRing(worldPos, N, sun, objectAnchored);
-    if (needS) f = min(f, mix(sf, 1.0, rtSunVisibilityRing(g)));
     if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
+    if (needS && sf < f) f = min(f, mix(sf, 1.0, rtSunVisibilityRing(g, sf, f)));
     return f;
 }
 float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
