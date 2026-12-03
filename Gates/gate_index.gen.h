@@ -314,7 +314,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_STATIC_STALE_DROP_FATAL", Kind::Bool, Rule::Presence, {}},
     {"MC2_STATIC_UPDATE_TRACE", Kind::Bool, Rule::Std, {}},
     {"MC2_TACTICAL_ARC_OVERLAY", Kind::Bool, Rule::Lead0, {}},
-    {"MC2_TACTIC_WEIGHTS", Kind::Bool, Rule::AtoiNZ, {}},
+    {"MC2_TACTIC_WEIGHTS", Kind::Bool, Rule::DefOnAtoiNZ, {}},
     {"MC2_TERRAIN_CONTROLMAP", Kind::Bool, Rule::Lead0, {}},
     {"MC2_TERRAIN_CONTROLMAP_ALBEDO_STRENGTH", Kind::Float, Rule::Prefix, {}},
     {"MC2_TERRAIN_CONTROLMAP_FILE", Kind::String, Rule::Std, {}},
