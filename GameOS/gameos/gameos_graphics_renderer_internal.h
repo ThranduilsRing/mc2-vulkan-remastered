@@ -40,12 +40,6 @@ class gosRenderer {
             return static_cast<uint32_t>((fontList_.size()-1));
         }
 
-		uint32_t addBuffer(gosBuffer* buffer) {
-			gosASSERT(buffer);
-			bufferList_.push_back(buffer);
-			return static_cast<uint32_t>((bufferList_.size() - 1));
-		}
-
 		uint32_t addVertexDeclaration(gosVertexDeclaration* vdecl) {
 			gosASSERT(vdecl);
 			vertexDeclarationList_.push_back(vdecl);
@@ -82,16 +76,6 @@ class gosRenderer {
                 }
             }
         }
-
-		bool deleteBuffer(gosBuffer* buffer) {
-			std::vector<gosBuffer*>::iterator it = std::find(bufferList_.begin(), bufferList_.end(), buffer);
-			if (it != bufferList_.end())
-			{
-				bufferList_.erase(it);
-				return true;
-			}
-			return false;
-		}
 
 		bool deleteVertexDeclaration(gosVertexDeclaration* vdecl) {
 			std::vector<gosVertexDeclaration*>::iterator it = std::find(vertexDeclarationList_.begin(), vertexDeclarationList_.end(), vdecl);
@@ -519,7 +503,6 @@ class gosRenderer {
 
         std::vector<gosTexture*> textureList_;
         std::vector<gosFont*> fontList_;
-        std::vector<gosBuffer*> bufferList_;
         std::vector<gosVertexDeclaration*> vertexDeclarationList_;
 
         DWORD reqWidth;
