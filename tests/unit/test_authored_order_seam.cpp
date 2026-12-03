@@ -8,7 +8,7 @@
 #include "mech.h"
 #include "movemgr.h"
 #include "team.h"
-#include "Stuff/stuffheaders.hpp"
+#include "stuff/stuffheaders.hpp"
 #include "content_ir.h"
 #include "msl.h"
 #include "tgl_load_guard.h"
@@ -18,6 +18,7 @@
 #include "abl_module_archive.h"
 
 #include <cstdlib>
+#include <cstdio>
 #include <algorithm>
 #include <array>
 #include <filesystem>
@@ -32,7 +33,7 @@
 #include "missionbegin.h"
 #include "logisticsdata.h"
 #include "ablscan.h"
-#include <io.h>
+#include "platform_io.h"
 #include <stdexcept>
 #include <cstring>
 
@@ -1287,9 +1288,9 @@ TEST_CASE("AuthoredOrderProduction/OPORD eligibility matches the consumer skip r
     MechWarrior::warriorList[7] = &pilot;
     MissionFitBrain brain{};
     brain.warriorIndex = 7;
-    strcpy_s(brain.compatibilityMode, "Enhanced");
-    strcpy_s(brain.secondary.type, "Guard");
-    strcpy_s(brain.primary.type, "Guard");
+    std::snprintf(brain.compatibilityMode, sizeof(brain.compatibilityMode), "%s", "Enhanced");
+    std::snprintf(brain.secondary.type, sizeof(brain.secondary.type), "%s", "Guard");
+    std::snprintf(brain.primary.type, sizeof(brain.primary.type), "%s", "Guard");
     CHECK(missionFitOpordApplies(brain, 7, true));
     CHECK_FALSE(missionFitOpordApplies(brain, 7, false));
     CHECK_FALSE(missionFitOpordApplies(brain, 6, true));
@@ -1299,11 +1300,11 @@ TEST_CASE("AuthoredOrderProduction/OPORD eligibility matches the consumer skip r
     }
     brain.warriorIndex = 7;
     for (const auto type : {"", "Unknown", "PlayerControlled"}) {
-        strcpy_s(brain.primary.type, type);
+        std::snprintf(brain.primary.type, sizeof(brain.primary.type), "%s", type);
         CHECK_FALSE(missionFitOpordApplies(brain, 7, true));
     }
-    strcpy_s(brain.primary.type, "Guard");
-    strcpy_s(brain.archetype, "Archetype.PlayerControlled");
+    std::snprintf(brain.primary.type, sizeof(brain.primary.type), "%s", "Guard");
+    std::snprintf(brain.archetype, sizeof(brain.archetype), "%s", "Archetype.PlayerControlled");
     CHECK_FALSE(missionFitOpordApplies(brain, 7, true));
     brain.archetype[0] = 0;
     MechWarrior::warriorList[7] = nullptr;
