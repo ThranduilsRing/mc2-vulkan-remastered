@@ -141,7 +141,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     if (!out) return 0;
     if (!s_geometryFinalized || s_fatalRegistrationFailure) return 0;
     static std::vector<GpuStaticPropInstance> s_colorFeedFlat;
+    static std::vector<PropInstanceRun> colorRuns;
+    static uint64_t instanceGeneration = 1;
+    colorRuns.clear();
     size_t feedCursor = 0;
+    bool feedChanged = false;
 
     // Grouped by typeID for correct per-type geometry addressing (the island issues
     // one type-run per contiguous typeID block via firstInstance). Deterministic
@@ -293,30 +297,31 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     }
     { ZoneScopedN("VKIsl.Props.MainFeed.Flatten"); MC2_HITCH_CAUSE("VKIsl.Props.MainFeed.Flatten");
     for (uint32_t tid : typeIds) {
+        const auto first = static_cast<uint32_t>(feedCursor);
         if (lodActive) if (auto p = persistentTiers.find(tid); p != persistentTiers.end())
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*p->second));
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(*p->second));
         if (lodActive) if (auto lo = s_lodOut.find(tid); lo != s_lodOut.end()) {
             const auto& [loTid, loVec] = *lo;
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(loVec));
+            feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(loVec));
         }
-        if (lodActive && s_lodGroups.count(tid)) continue; // already re-typed above
-        auto it = s_persistentStaticStore.find(tid);
-        if (it != s_persistentStaticStore.end()) {
-            const auto& [storeKey, insts] = *it;
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(insts));
+        if (!lodActive || !s_lodGroups.count(tid)) {
+            if (auto it = s_persistentStaticStore.find(tid); it != s_persistentStaticStore.end())
+                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(it->second));
+            if (auto it = s_bucketsByType.find(tid); it != s_bucketsByType.end())
+                feedChanged |= appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(it->second.instances));
         }
-        auto bt = s_bucketsByType.find(tid);
-        if (bt != s_bucketsByType.end()) {
-            const auto& [bucketKey, b] = *bt;
-            appendPropFeed(s_colorFeedFlat, feedCursor, std::span<const GpuStaticPropInstance>(b.instances));
-        }
+        if (feedCursor != first) colorRuns.push_back({tid, first, static_cast<uint32_t>(feedCursor) - first});
     }
     }
+    if (feedChanged || s_colorFeedFlat.size() != feedCursor) ++instanceGeneration;
     s_colorFeedFlat.resize(feedCursor);
     if (s_colorFeedFlat.empty()) return 0;
 
     out->instances112 = s_colorFeedFlat.data();
     out->count        = static_cast<uint32_t>(s_colorFeedFlat.size());
+    out->runs         = colorRuns.data();
+    out->runCount     = static_cast<uint32_t>(colorRuns.size());
+    out->instanceGeneration = instanceGeneration;
     const float* mvp = gos_GetObjectFixBMVPMat4();
     if (mvp) std::memcpy(out->worldToClipGL, mvp, sizeof(out->worldToClipGL));
     else     std::memset(out->worldToClipGL, 0, sizeof(out->worldToClipGL));
