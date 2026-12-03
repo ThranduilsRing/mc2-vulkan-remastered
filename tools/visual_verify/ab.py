@@ -195,8 +195,7 @@ def install_commit(install):
 
 
 def git_ok(*args):
-    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True,
-                          **console_child.child_kwargs(redirected=True)).returncode == 0
+    return console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), *args], capture_output=True, text=True).returncode == 0
 
 
 def commit_order_problem(older, newer, what_older, what_newer):
@@ -360,9 +359,8 @@ def git_diff_files(older, newer):
     --no-renames: a moved file must list its old path too (W138g: icon-sharp moved hud/mcui_high7/* to hud/*, and rename
     detection hid the removed paths, so the window's own payload was refused)."""
     try:
-        out = subprocess.run(["git", "-C", str(ROOT), "diff", "--name-only", "--no-renames", older, newer],
-                             capture_output=True, text=True,
-                             **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "diff", "--name-only", "--no-renames", older, newer],
+                             capture_output=True, text=True)
     except OSError:
         return None
     if out.returncode != 0:
@@ -372,7 +370,7 @@ def git_diff_files(older, newer):
 
 # Deploy-cooked payload: untracked files deploy_payload generates and pins by sha256 in a tracked pin file. When the window
 # changed the pin file, the pinned outputs are the window's payload too, but only at the pinned bytes (W138h: stock-tree-upscale
-# cooks data/tgl/128/<stem>.ktx2 from data/kit/tree-upscale.json; gitignored, so `git diff` never lists them).
+# cooks data/tgl/128/<stem>.ktx2 from data/texture_pins/tree-upscale.json; gitignored, so `git diff` never lists them).
 COOKED_PAYLOAD_PINS = {e["pin_file"]: (lambda pins, e=e: cooked_outputs.expand_pins(e, pins)) for e in cooked_outputs.load()["pinned"]}
 
 
@@ -395,8 +393,7 @@ def cooked_unpinned_accepted(diff_files, commit, install_manifest):
     if not changed:
         return set()
     try:
-        r = subprocess.run(["git", "-C", str(ROOT), "show", f"{commit}:tools/cooked_outputs.json"], capture_output=True, text=True,
-                           **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "show", f"{commit}:tools/cooked_outputs.json"], capture_output=True, text=True)
         rows = json.loads(r.stdout)["unpinned"] if r.returncode == 0 else None
     except (OSError, ValueError, KeyError, TypeError):
         rows = None
@@ -414,8 +411,7 @@ def cooked_payload(diff_files, commit):
         if pin not in diff_files:
             continue
         try:
-            r = subprocess.run(["git", "-C", str(ROOT), "show", f"{commit}:{pin}"], capture_output=True, text=True,
-                               **console_child.child_kwargs(redirected=True))
+            r = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "show", f"{commit}:{pin}"], capture_output=True, text=True)
             if r.returncode == 0:
                 out.update(expand(json.loads(r.stdout)))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -440,9 +436,8 @@ LANE_BASE_BRANCH = "claude/nifty-mendeleev"
 def git_merge_base(a, b):
     """merge-base of commits a and b, or None when it cannot be computed (unknown commit, git failure)."""
     try:
-        out = subprocess.run(["git", "-C", str(ROOT), "merge-base", a, b],
-                             capture_output=True, text=True,
-                             **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "merge-base", a, b],
+                             capture_output=True, text=True)
     except OSError:
         return None
     if out.returncode != 0:
@@ -453,9 +448,8 @@ def git_merge_base(a, b):
 def lane_base_ref():
     """The tip of the lane base branch (claude/nifty-mendeleev), or None when it cannot be resolved."""
     try:
-        out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "refs/heads/" + LANE_BASE_BRANCH],
-                             capture_output=True, text=True,
-                             **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "refs/heads/" + LANE_BASE_BRANCH],
+                             capture_output=True, text=True)
     except OSError:
         return None
     if out.returncode != 0:
@@ -1161,8 +1155,7 @@ def stage_install(install: Path, exe: Path, dest: Path, shaders_from=None) -> Pa
     if not commit:
         sys.exit(f"ab.py: unknown executable identity: {exe}")
     if len(commit) != 40:
-        commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", commit + "^{commit}"], text=True,
-                                         **console_child.child_kwargs(redirected=True)).strip()
+        commit = console_child.run_console(subprocess.check_output, ["git", "-C", str(ROOT), "rev-parse", commit + "^{commit}"], text=True).strip()
     if shaders_from:
         sp = shaders_parent_of(shaders_from)
         if (dest / "shaders").exists():
@@ -1183,8 +1176,7 @@ def stage_install(install: Path, exe: Path, dest: Path, shaders_from=None) -> Pa
 def worktree_head():
     """HEAD of the worktree this tool runs from, or None when git cannot say."""
     try:
-        out = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                             **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True)
     except OSError:
         return None
     return (out.stdout.strip() or None) if out.returncode == 0 else None
@@ -1233,8 +1225,7 @@ def stage_exe_swap(install: Path, exe: Path, dest: Path) -> Path:
     if not commit:
         sys.exit(f"ab.py: unknown executable identity: {exe}")
     if len(commit) != 40:
-        commit = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", commit + "^{commit}"], text=True,
-                                         **console_child.child_kwargs(redirected=True)).strip()
+        commit = console_child.run_console(subprocess.check_output, ["git", "-C", str(ROOT), "rev-parse", commit + "^{commit}"], text=True).strip()
     new_rows = _swap_spv_rows(rows, dest, exe_dir, commit, target.name, target)
     manifest.unlink()  # copied installs may share this inode with their source
     with manifest.open("w", newline="", encoding="utf-8") as stream:

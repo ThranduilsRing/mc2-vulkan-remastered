@@ -343,6 +343,8 @@ void gos_DestroyRenderer() {
 
 void gos_RendererBeginFrame() {
     gosASSERT(g_gos_renderer);
+    // Both hosts must admit legacy quads before world and selection overlays.
+    g_disable_quads = false;
     { g_gos_renderer->beginFrame(); }
 }
 

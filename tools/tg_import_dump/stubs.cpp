@@ -54,31 +54,13 @@ void InstallTglHeap() {}
 // (2) GameOS globals (normally defined in gameos.cpp / the platform layer).
 // ===========================================================================
 gosEnvironment Environment;          // global env block; loader reads nothing critical
-HGOSHEAP       ParentClientHeap = 0; // default heap handle sentinel
 
 // ===========================================================================
 // (3) gos memory — back with CRT malloc/free. Heaps are no-op handles
 //     because file.cpp/heap.cpp use the UserHeap (CRT-backed) path, not GOS.
 // ===========================================================================
-void* __stdcall gos_Malloc(size_t bytes, HGOSHEAP /*Heap*/) { return std::malloc(bytes); }
-void  __stdcall gos_Free(void* ptr)                          { std::free(ptr); }
-void  __stdcall gos_PushCurrentHeap(HGOSHEAP /*Heap*/)       {}
-void  __stdcall gos_PopCurrentHeap()                         {}
-// Return a NON-NULL dummy handle: UserHeap::Malloc routes through gos_Malloc
-// (CRT) only when its gosHeap member is non-null (USE_GOS_HEAP build). A null
-// handle would send it down the compiled-out x86 asm path -> returns NULL ->
-// crash. The handle value is never dereferenced by our gos_* stubs.
-HGOSHEAP __stdcall gos_CreateMemoryHeap(const char* /*n*/, DWORD /*sz*/, HGOSHEAP /*p*/)
-{
-    static int dummyHeapStorage = 0;
-    return reinterpret_cast<HGOSHEAP>(&dummyHeapStorage);
-}
-void  __stdcall gos_DestroyMemoryHeap(HGOSHEAP /*Heap*/, bool /*empty*/) {}
-void  __stdcall gos_WalkMemoryHeap(HGOSHEAP /*Heap*/, bool /*vociferous*/) {}
-
-// gos placement-new overloads (operator new[](size_t, HGOSHEAP)).
-void* operator new[](size_t size, HGOSHEAP /*Heap*/) { return std::malloc(size); }
-void* operator new  (size_t size, HGOSHEAP /*Heap*/) { return std::malloc(size); }
+void* __stdcall gos_Malloc(size_t bytes) { return std::malloc(bytes); }
+void __stdcall gos_Free(void* ptr) { std::free(ptr); }
 
 // ===========================================================================
 // (4) gos file I/O — CRT-backed. NOTE: mclib/file.cpp opens .tgl via the CRT
@@ -119,8 +101,6 @@ DWORD __stdcall gos_WriteFile(HGOSFILE hfile, const void* buf, DWORD size)
     return (DWORD)std::fwrite(buf, 1, size, (FILE*)hfile);
 }
 void  __stdcall gos_GetFile(const char* /*fn*/, BYTE** /*img*/, SIZE_T* /*sz*/) {}
-void* __stdcall gos_OpenMemoryMappedFile(const char* /*fn*/, BYTE** /*img*/, DWORD* /*sz*/) { return nullptr; }
-void  __stdcall gos_CloseMemoryMappedFile(void* /*h*/) {}
 __int64 __stdcall gos_FileTimeStamp(const char* /*fn*/) { return 0; }
 void  __stdcall gos_FileSetReadWrite(const char* /*fn*/) {}
 bool  __stdcall gos_CreateDirectory(const char* /*p*/) { return true; }
@@ -136,9 +116,7 @@ void  __stdcall gos_FindDirectoriesClose() {}
 //     the CPU vertex/triangle arrays BEFORE any GPU upload, so the spike's
 //     read-out never needs a real buffer.
 // ===========================================================================
-HGOSBUFFER __stdcall gos_CreateBuffer(gosBUFFER_TYPE, gosBUFFER_USAGE, int, uint32_t, void*) { return nullptr; }
 void __stdcall gos_DestroyBuffer(HGOSBUFFER) {}
-HGOSVERTEXDECLARATION __stdcall gos_CreateVertexDeclaration(std::span<gosVERTEX_FORMAT_RECORD>) { return nullptr; }
 void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION) {}
 void __stdcall gos_DrawTriangles(gos_VERTEX*, int) {}
 void __stdcall gos_SetRenderState(gos_RenderState, int) {}

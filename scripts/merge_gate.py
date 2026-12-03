@@ -962,8 +962,8 @@ def head_delta_nonruntime(old, new, row=None):
     if not old or not new:
         return False
     try:
-        out = subprocess.run(['git', 'diff', '--name-only', f'{old}..{new}'], cwd=ROOT, capture_output=True, text=True,
-                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+        out = console_child.run_console(subprocess.run, ['git', 'diff', '--name-only', f'{old}..{new}'], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
         return False
     if row is not None:
@@ -1006,7 +1006,7 @@ def change_domains(paths):
                            "tests/saveload/", "tests/smoke/sim_determinism/", "tests/smoke/baselines.json",
                            "tests/contract/default_build_quiet_baseline.json", "tools/save_noise_mask.json")):
             domains.add("engine")  # Packaging and game-proof tools can affect every runtime check.
-        elif p.startswith(("tools/scifi_kit/", "tools/blender_pipeline/", "tools/content_pipeline/", "tools/mc2data/", "tools/ase_to_glb.py", "release_assets_src/", "mods/", "examples/mods/")) or suffix in (".blend", ".glb", ".ktx2", ".png", ".tga", ".dds", ".jpg"):
+        elif p.startswith(("tools/blender_pipeline/", "tools/content_pipeline/", "tools/mc2data/", "tools/ase_to_glb.py", "release_assets_src/", "mods/", "examples/mods/")) or suffix in (".blend", ".glb", ".ktx2", ".png", ".tga", ".dds", ".jpg"):
             domains.add("art")
         elif p.startswith("shaders/") or suffix in (".slang", ".frag", ".vert", ".comp", ".glsl"):
             domains.add("shaders")
@@ -1143,8 +1143,7 @@ def sim_plan(install, proof_dir, rows=None, pair=False):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True,
-                                   **console_child.child_kwargs(redirected=True)).strip()
+    return console_child.run_console(subprocess.check_output, ["git", *args], cwd=ROOT, text=True).strip()
 
 
 NO_BASELINE_REASON = "published executable equals HEAD; no historical baseline payload available (--base selects changes only)"

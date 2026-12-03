@@ -41,6 +41,10 @@ from . import nofocus  # noqa: E402  (OWNER RULE: no window for any child proces
 import sys as _sys  # noqa: E402
 _sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "repo_intel"))
 import lane_model  # noqa: E402
+if __package__ == "scripts.smoke_lib":
+    from scripts import console_child
+else:
+    import console_child
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -249,9 +253,8 @@ def _git_info() -> dict:
     for field, args in (("branch", ["rev-parse", "--abbrev-ref", "HEAD"]),
                         ("sha", ["rev-parse", "--short", "HEAD"])):
         try:
-            out = subprocess.run(["git", "-C", root, *args],
-                                capture_output=True, text=True, timeout=5,
-                                **nofocus.hidden_kwargs())
+            out = console_child.run_console(subprocess.run, ["git", "-C", root, *args],
+                                capture_output=True, text=True, timeout=5)
             info[field] = out.stdout.strip() or None
         except Exception:
             pass

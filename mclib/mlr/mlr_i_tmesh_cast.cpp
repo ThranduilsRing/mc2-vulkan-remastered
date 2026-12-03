@@ -24,7 +24,6 @@ MLRShape*
 		MLRState *state
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLRShape *ret = new MLRShape(20);
 	Register_Object(ret);
 
@@ -186,6 +185,5 @@ MLRShape*
 	Unregister_Pointer(coords);
 	coordsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }

@@ -187,7 +187,6 @@ using HGOSFILE = struct gosFileStream*;
 //typedef struct	_FontInfo*		HGOSFONT3D;
 using HGOSFONT3D = class gosFont*;
 using HGOSFORCEEFFECT = struct gosForceEffect*;
-using HGOSHEAP = struct gos_Heap*;
 using HSTRRES = struct gos_StringRes*; //sebi
 using HGOSBUFFER = class gosBuffer*; //sebi
 using HGOSVERTEXDECLARATION = class gosVertexDeclaration*; //sebi
@@ -1070,78 +1069,9 @@ void __stdcall gos_CloseMemoryMappedFile( void* Handle );
 //
 //////////////////////////////////////////////////////////////////////////////////
 
-//
-// By default, any gos_Malloc's or new's made by the client application will be dropped
-// into this heap: the ParentClientHeap. Use ParentClientHeap to explicitly tell the Memory Manager
-// to place allocated memory into client memory.
-//
-extern HGOSHEAP ParentClientHeap;
-
-//
-// When including GamePlatform, new and delete will map directly to gos_Malloc and gos_Free
-//
-// new also has an optional second parameter which specifies the heap to allocate from.
-//
-
-//
-// Not filling in the heap parameter on gos_Malloc's tells the Memory Manager to allocate memory in
-// the heap currently on top of the heap stack.
-//
-void* __stdcall gos_Malloc( size_t bytes, HGOSHEAP Heap = nullptr );
-void __stdcall gos_Free( void* ptr );
-
-//
-// Not filling in the heap parameter on new's tells the Memory Manager to allocate memory in
-// the heap currently on top of the heap stack.
-//
-void* __cdecl operator new (size_t size, HGOSHEAP Heap);
-void* __cdecl operator new[] (size_t size, HGOSHEAP Heap);
-
-//
-// Allows an application to create a named memory heap.
-//
-// The DWORD returned is a heap number that can be the second parameter passed to new or gos_Malloc.
-//
-// If MaximumSize is specified, GameOS will assert when more than that number of bytes is allocated.
-//
-// The memory heaps and current sizes are visible in the GameOS debugger.
-//
-HGOSHEAP __stdcall gos_CreateMemoryHeap( mc2::czstring HeapName, DWORD MaximumSize=0, HGOSHEAP parentHeap = ParentClientHeap);
-
-//
-// Allows the application to destroy a previously created memory heap.
-// Note that, at shutdown, the default heap is destroyed automatically.
-//
-// o Destroying a heap destroys all its children as well
-// o Setting shouldBeEmpty to false silences the deallocation of memory
-//   still assigned to the heap or its children. We don't encourage this
-//   as it can result in non-NULLed pointers within the client code.
-//
-void __stdcall gos_DestroyMemoryHeap( HGOSHEAP Heap, bool shouldBeEmpty = true );
-
-//
-// Sets the current heap being used by new and delete (and any gos_Mallocs that don't specifiy a heap)
-//
-// The 'default heap' for all client memory is caught by ClientHeap.
-//
-void __stdcall gos_PushCurrentHeap( HGOSHEAP Heap );
-
-HGOSHEAP __stdcall gos_GetCurrentHeap();
-
-void __stdcall gos_PopCurrentHeap();
-
-//
-// To verify that memory hasn't been corrupted during particularly dicey operations, the gos_WalkMemoryHeap
-// function has been provided.
-//
-// If a client application tries to write beyond the bounds of the memory allocated to it by the Memory Manager,
-// An exception will occur, notifying the user. Passing a NULL (or 0) as pHeap will check ALL heaps.
-//
-// o NOTE: if vociferous is set to true, the client application will receive information on the blocks allocated
-//         in the specified heap at the time of the call. These SPEWs will occur only if Environment.memoryTraceLevel
-//         is
-//
-void __stdcall gos_WalkMemoryHeap(HGOSHEAP pHeap, bool vociferous = false);
+// Allocations use the engine allocator.
+void* __stdcall gos_Malloc(size_t bytes);
+void __stdcall gos_Free(void* ptr);
 
 
 

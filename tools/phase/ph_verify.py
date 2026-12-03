@@ -31,7 +31,7 @@ def lines_of(raw):
     return raw.decode('utf-8').replace('\r\n', '\n').split('\n')
 
 
-old = lines_of(subprocess.check_output(['git', 'show', getattr(S, 'BASE', 'HEAD') + ':' + S.SRC], **console_child.child_kwargs(redirected=True)))
+old = lines_of(console_child.run_console(subprocess.check_output, ['git', 'show', getattr(S, 'BASE', 'HEAD') + ':' + S.SRC]))
 new = lines_of(open(S.SRC, 'rb').read())
 if hasattr(S, 'FRAME_HEADER'):
     # the one include the split adds next to mission_internal.h; everything else must match the base

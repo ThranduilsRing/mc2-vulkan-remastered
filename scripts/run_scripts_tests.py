@@ -108,8 +108,7 @@ def main() -> int:
         issues = ownership_problems(mods, ownership)
         selection = select_modules(mods, ownership, args.modules)
         if args.base and not args.modules:
-            paths = subprocess.check_output(["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=rtt.ROOT, text=True,
-                                            **console_child.child_kwargs(redirected=True)).split("\0")
+            paths = console_child.run_console(subprocess.check_output, ["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=rtt.ROOT, text=True).split("\0")
             import contracts_cache as cc
             import re
             with open(os.path.join(rtt.ROOT, "scripts/check-contracts.sh"), encoding="utf-8") as board:

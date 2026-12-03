@@ -61,8 +61,7 @@ def test_retired_seed_hashes_match_real_blobs():
     for rel, digest in dp.RETIRED_SEED_PAYLOAD.items():
         known = set()
         ref = "mech-pbr-retexture-final" if rel.startswith("data/textures/mech_pbr/") else "c43ed3a2b^"
-        r = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=repo, capture_output=True,
-                           **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "show", f"{ref}:{rel}"], cwd=repo, capture_output=True)
         if r.returncode == 0:
             known.add(hashlib.sha256(r.stdout).hexdigest())
         if (seed / rel).is_file():
@@ -79,7 +78,7 @@ def test_retired_seed_hashes_match_real_blobs():
 def test_retired_seed_payload_is_not_pinned_as_stock():
     import json
     repo = Path(__file__).resolve().parents[2]
-    stock = json.loads((repo / "data/kit/stock-textures.json").read_text())["sha256"]
+    stock = json.loads((repo / "data/texture_pins/stock-textures.json").read_text())["sha256"]
     retired = set(dp.RETIRED_SEED_PAYLOAD.values())
     assert not [k for k, v in stock.items() if retired & set(v if isinstance(v, list) else [v])]
 

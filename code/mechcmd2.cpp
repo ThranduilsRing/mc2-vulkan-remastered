@@ -957,7 +957,6 @@ void __stdcall InitializeGameEngine()
 		}
 		
 		{ ZoneScopedN("InitializeGameEngine MLR");
-		gos_PushCurrentHeap(MidLevelRenderer::Heap);
 	
 		MidLevelRenderer::TGAFilePool *pool = new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR);
 		MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(pool);
@@ -965,13 +964,11 @@ void __stdcall InitializeGameEngine()
 		MidLevelRenderer::MLRSortByOrder *cameraSorter = new MidLevelRenderer::MLRSortByOrder(MidLevelRenderer::MLRTexturePool::Instance);
 		theClipper = new MidLevelRenderer::MLRClipper(nullptr, cameraSorter);
 		
-		gos_PopCurrentHeap();
 		}
 	
 		//------------------------------------------------------
 		// Start the GOS FX.
 		{ ZoneScopedN("InitializeGameEngine gosFX");
-		gos_PushCurrentHeap(gosFX::Heap);
 		
 		gosFX::EffectLibrary::Instance = new gosFX::EffectLibrary();
 		Check_Object(gosFX::EffectLibrary::Instance);
@@ -997,7 +994,6 @@ void __stdcall InitializeGameEngine()
 
 		gosFX::LightManager::Instance = new gosFX::LightManager();
 	
-		gos_PopCurrentHeap();
 	
 		std::free(effectsData);
 		}

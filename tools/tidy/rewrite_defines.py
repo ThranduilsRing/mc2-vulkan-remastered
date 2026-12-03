@@ -36,6 +36,10 @@ import batch_run  # noqa: E402
 ROOT = rts.ROOT
 sys.path.insert(0, os.path.join(ROOT, "tools", "cxx17_ratchet"))
 import cxx17_ratchet as cr  # noqa: E402
+import sys as _console_sys
+from pathlib import Path as _ConsolePath
+_console_sys.path.append(str(_ConsolePath(__file__).resolve().parents[2] / "scripts"))
+import console_child  # noqa: E402
 
 console_child = rts.console_child
 DIRS = ("code", "mclib", "GameOS", "RenderCore", "GuiRuntime", "RenderWorld", "GameAdapters", "HostServices", "editor", "gui")
@@ -350,7 +354,7 @@ def rewrite_text(text: str, sites, kind: str) -> str:
 
 # ------------------------------------------------------------------ repo plumbing
 def tracked():
-    out = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split("\n")
+    out = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "ls-files"], capture_output=True, text=True).stdout.split("\n")
     return [p for p in out if p]
 
 
@@ -433,7 +437,7 @@ def taint_from_reasons(rejected):
 def other_worktree_dirty(path):
     if not path or not os.path.isdir(path):
         return set()
-    out = subprocess.run(["git", "-C", path, "status", "--porcelain"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout
+    out = console_child.run_console(subprocess.run, ["git", "-C", path, "status", "--porcelain"], capture_output=True, text=True).stdout
     return {l[3:].strip().replace("\\", "/") for l in out.split("\n") if len(l) > 3}
 
 
@@ -652,15 +656,15 @@ def cmd_run(a):
 def commit_paths(kept, subject, baseline_subject):
     """Commit `kept` by pathspec, then run the cxx17 ratchet --check --tighten and commit the baseline when it moved."""
     trailer = "\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
-    subprocess.run(["git", "-C", ROOT, "add", "--"] + kept, check=True, **console_child.child_kwargs(redirected=True))
-    subprocess.run(["git", "-C", ROOT, "commit", "-q", "-m", subject + trailer, "--"] + kept, check=True, **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-C", ROOT, "add", "--"] + kept, check=True)
+    console_child.run_console(subprocess.run, ["git", "-C", ROOT, "commit", "-q", "-m", subject + trailer, "--"] + kept, check=True)
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "cxx17_ratchet", "cxx17_ratchet.py"), "--check", "--tighten"], cwd=ROOT,
                        capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
     print((r.stdout.strip().splitlines() or [""])[-1])
     base = "tools/cxx17_ratchet/baseline.json"
     if rts.git("status", "--porcelain", "--", base).strip():
-        subprocess.run(["git", "-C", ROOT, "add", "--", base], check=True, **console_child.child_kwargs(redirected=True))
-        subprocess.run(["git", "-C", ROOT, "commit", "-q", "-m", baseline_subject + trailer, "--", base], check=True, **console_child.child_kwargs(redirected=True))
+        console_child.run_console(subprocess.run, ["git", "-C", ROOT, "add", "--", base], check=True)
+        console_child.run_console(subprocess.run, ["git", "-C", ROOT, "commit", "-q", "-m", baseline_subject + trailer, "--", base], check=True)
 
 
 class SlowProof(proof_ext.LayoutMixin, rth.Proof):

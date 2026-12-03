@@ -35,6 +35,7 @@ lnx() { ln -sfn "$1" "$2.lnk.$$" && mv -Tf "$2.lnk.$$" "$2"; }       # atomic sy
 cpx() { cp "$1" "$2.new.$$" && chmod "$3" "$2.new.$$" && mv -f "$2.new.$$" "$2"; }   # atomic copy
 
 validate() {   # every script parses and has LF endings, or nothing is installed
+  [ -f "$1/console_child.py" ] || die "missing $1/console_child.py"
   local f bad=0
   while IFS= read -r f; do
     if grep -q $'\r' "$f"; then echo "[deploy] CRLF in ${f#$1/}" >&2; bad=1; fi

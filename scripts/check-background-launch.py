@@ -134,6 +134,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+import console_child  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = ROOT / "docs" / "background-launch-inventory.md"
@@ -324,7 +325,7 @@ def rel(p: Path, root: Path = ROOT) -> str:
 def _tracked_files(root: Path = ROOT):
     """Repo-relative POSIX paths git tracks, or None when git is unavailable."""
     try:
-        out = subprocess.check_output(
+        out = console_child.run_console(subprocess.check_output,
             ["git", "-C", str(root), "ls-files"], text=True,
             stderr=subprocess.DEVNULL, timeout=30)
     except Exception:
@@ -479,12 +480,25 @@ def assignments(tree: ast.AST, src: str, scan: FileScan | None = None) -> dict:
     return FileScan(tree, src).assigns
 
 
+def _console_wrapper(node: ast.Call) -> bool:
+    f = node.func
+    return (isinstance(f, ast.Name) and f.id == "run_console"
+            or isinstance(f, ast.Attribute) and f.attr == "run_console"
+            and isinstance(f.value, ast.Name) and f.value.id == "console_child")
+
+
+def _launch_argv(node: ast.Call):
+    if _console_wrapper(node):
+        return node.args[1] if len(node.args) >= 2 else None
+    return node.args[0] if node.args else next(
+        (k.value for k in node.keywords if k.arg == "args"), None)
+
+
 def launch_argv_text(node: ast.Call, src: str, assigns: dict, depth: int = 3) -> str:
     """Source of the launched argv: first positional arg (or args=), plus the
     right-hand side of every same-file variable it mentions, `depth` levels deep.
     """
-    expr = node.args[0] if node.args else next(
-        (k.value for k in node.keywords if k.arg == "args"), None)
+    expr = _launch_argv(node)
     text = (source_segment(src, expr) if expr is not None else "") or ""
     seen: set = set()
     frontier = text
@@ -502,7 +516,7 @@ def launch_argv_text(node: ast.Call, src: str, assigns: dict, depth: int = 3) ->
 
 
 def call_name(node: ast.Call) -> str:
-    f = node.func
+    f = node.args[0] if _console_wrapper(node) and node.args else node.func
     parts = []
     while isinstance(f, ast.Attribute):
         parts.append(f.attr)
@@ -653,6 +667,8 @@ def _spawn_kind(node: ast.Call, src: str):
                   process monitor on 2026-10-09.
     None       -- no window handling at all.
     """
+    if _console_wrapper(node):
+        return "child"
     bare = False
     for kw in node.keywords:
         ks = source_segment(src, kw.value) or ""
@@ -679,8 +695,7 @@ def argv_variants(node: ast.Call, src: str, assigns: dict) -> list:
     cannot launder a different `cmd = [exe, ...]` -- and `cmd = [py, ...]` with
     `py = sys.executable` is recognised as a python launcher, not an engine one.
     """
-    expr = node.args[0] if node.args else next(
-        (k.value for k in node.keywords if k.arg == "args"), None)
+    expr = _launch_argv(node)
     direct = (source_segment(src, expr) if expr is not None else "") or ""
 
     def expand(text: str, depth: int = 3) -> str:
@@ -712,8 +727,7 @@ def literal_program(node: ast.Call):
     A literal non-engine program is never an engine launch, whatever its
     ARGUMENTS mention -- `git -C <path-with-exe-in-it>` is just git.
     """
-    expr = node.args[0] if node.args else next(
-        (k.value for k in node.keywords if k.arg == "args"), None)
+    expr = _launch_argv(node)
     if isinstance(expr, (ast.List, ast.Tuple)) and expr.elts:
         e0 = expr.elts[0]
         if isinstance(e0, ast.Constant) and isinstance(e0.value, str):

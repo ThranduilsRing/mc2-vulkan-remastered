@@ -73,9 +73,8 @@ def tag_name(tag):
 
 def resolve_tag(tag):
     tag_name(tag)
-    sha = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--verify",
-                                   f"refs/tags/{tag}^{{commit}}"], text=True,
-                                  **console_child.child_kwargs(redirected=True)).strip()
+    sha = console_child.run_console(subprocess.check_output, ["git", "-C", str(ROOT), "rev-parse", "--verify",
+                                   f"refs/tags/{tag}^{{commit}}"], text=True).strip()
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("tag did not resolve to a commit")
     return sha

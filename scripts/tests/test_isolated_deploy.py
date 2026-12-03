@@ -7,6 +7,7 @@ import os
 import re
 from pathlib import Path
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -22,6 +23,15 @@ def _no_v04_reference(monkeypatch, tmp_path):
     monkeypatch.setenv("MC2_SEED_PARITY_REF", str(tmp_path / "no-v04"))
     # pytest --basetemp / %TEMP% may sit on C:; the system-drive refusal is for real installs
     monkeypatch.setenv("MC2_ISO_ALLOW_SYSTEM_DRIVE", "1")
+
+
+def _rewrite_preserving_mtime(path, data):
+    stamp = path.stat()
+    if sys.platform == 'linux':
+        # Separate the corrupting write from the cached ctime's filesystem clock tick.
+        time.sleep(0.02)
+    path.write_bytes(data)
+    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
 
 
 def test_fresh_install_covers_deploy_payload(tmp_path, monkeypatch):
@@ -40,9 +50,6 @@ def test_fresh_install_covers_deploy_payload(tmp_path, monkeypatch):
         rels.update(rel for _, rel, _ in dp.enumerate_payload(
             str(ROOT), str(tmp_path / "build"), exe, "mc2.pdb",
             require_build=False))
-    manifest = kit_payload.runtime_manifest(json.loads((ROOT / kit_payload.MANIFEST).read_text()))
-    rels.update((kit_payload.KIT_REL / row["path"]).as_posix()
-                for row in manifest["files"])
     # Outputs written after payload copying, including cooked sidecars/receipts.
     rels.update((".deployed_manifest.csv", "data/textures/engine_normals.cookver",
                  "data/textures/mat0_normal.ktx2", "data/tgl/128/a.tga.cookstamp",
@@ -250,9 +257,7 @@ def test_verified_cache_rehashes_only_changed_members_and_rejects_corruption(tmp
     iso.verified_seed(tmp_path, use_cache=True)
     assert calls == []
     victim = tmp_path / 'bin' / 'runtime.dll'
-    stat = victim.stat()
-    victim.write_bytes(b'corrupt')  # same length; preserve mtime as well
-    os.utime(victim, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    _rewrite_preserving_mtime(victim, b'corrupt')
     with pytest.raises(SystemExit):
         iso.verified_seed(tmp_path, use_cache=True)
     assert victim in calls
@@ -322,53 +327,6 @@ def test_parallel_link_fallback_reserves_all_copied_bytes(tmp_path, monkeypatch)
         assert not (src / rel).samefile(dst / rel)
 
 
-def test_kit_seed_preserves_only_pinned_sources_and_verified_recipes(tmp_path, monkeypatch):
-    iso = lean_tool()
-    source, repo = tmp_path / 'src', tmp_path / 'repo'
-    monkeypatch.setattr(iso, 'SCRIPTS', repo / 'scripts')
-    name = 'mods/mc2-industrial-kit/model.glb'
-    path = source / name
-    path.parent.mkdir(parents=True)
-    path.write_bytes(b'model')
-    pinned = repo / 'data/kit/industrial-kit.json'
-    pinned.parent.mkdir(parents=True)
-    pinned.write_text(json.dumps({'files': [{'path': 'model.glb', 'bytes': 5,
-                                           'sha256': iso.file_sha(path)},
-                                          {'path': 'content/offline.mc2ir.json', 'bytes': 123,
-                                           'sha256': '0' * 64}]}))  # authoring IR is absent from runtime seeds
-    cache = source / 'cache/content-model'
-    cache.mkdir(parents=True)
-    recipe = cache / 'model-123.mci'
-    recipe.write_bytes(b'cooked')
-    (cache / 'industrial-cook.json').write_text(json.dumps({'files': [
-        {'path': recipe.name, 'bytes': 6, 'sha256': iso.file_sha(recipe)}]}))
-    extras = iso.kit_seed_members(source, {}, use_cache=True)
-    assert set(extras) == {name, 'cache/content-model/industrial-cook.json',
-                           'cache/content-model/model-123.mci'}
-    with monkeypatch.context() as warm:
-        warm.setattr(kit_payload, 'checked_files', lambda *a: pytest.fail('unchanged kit rehashed'))
-        assert iso.kit_seed_members(source, {}, use_cache=True) == extras
-    lean_fixture(source)
-    guard = lean_tool()._load_guard()
-    monkeypatch.setattr(iso, '_load_guard', lambda: guard)
-    monkeypatch.setattr(iso, 'check_space', lambda *a: None)
-    lane = tmp_path / 'lane'
-    assert iso.main(['--from', str(source), '--to', str(lane)]) == 0
-    installed = lane / recipe.relative_to(source)
-    assert installed.samefile(recipe)
-    replacement = installed.with_suffix('.tmp')
-    replacement.write_bytes(b'new recipe')
-    os.replace(replacement, installed)
-    assert recipe.read_bytes() == b'cooked'
-    assert installed.read_bytes() == b'new recipe'
-    assert not (lane / 'cache/content-model/industrial-cook.json').samefile(cache / 'industrial-cook.json')
-    stamp = path.stat()
-    path.write_bytes(b'wrong')
-    os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
-    with pytest.raises(ValueError, match='pinned kit'):
-        iso.kit_seed_members(source, {}, use_cache=True)
-
-
 def test_seed_inventory_reuses_and_refreshes_on_manifest_change(tmp_path, monkeypatch):
     iso = lean_tool()
     lean_fixture(tmp_path)
@@ -416,10 +374,7 @@ def test_fast_install_delta_keeps_unchanged_bytes_and_detaches_changes(tmp_path,
     if change == 'source':
         (repo / 'bin/runtime.dll').write_bytes(b'updated')
     if change == 'corrupt':
-        victim = lane / 'bin' / 'runtime.dll'
-        old = victim.stat()
-        victim.write_bytes(b'corrupt')
-        os.utime(victim, ns=(old.st_atime_ns, old.st_mtime_ns))
+        _rewrite_preserving_mtime(lane / 'bin' / 'runtime.dll', b'corrupt')
     if change == 'relink':
         # Another install linking/unlinking the shared inode bumps its ChangeTime; bytes are unchanged, so no file may be copied.
         for rel in rels:
@@ -564,12 +519,9 @@ def test_link_creation_does_not_invalidate_seed_receipts(tmp_path, monkeypatch):
     iso.verified_seed(tmp_path, use_cache=True)
     assert victim not in calls
     # Same-size corruption with restored mtime is still caught after a refresh.
-    stat = victim.stat()
-    victim.write_bytes(b'corrupt')
-    os.utime(victim, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    _rewrite_preserving_mtime(victim, b'corrupt')
     with pytest.raises(SystemExit):
         iso.verified_seed(tmp_path, use_cache=True)
-
 
 
 def test_delete_of_linked_install_then_restamp_avoids_rehash(tmp_path, monkeypatch):
@@ -586,9 +538,7 @@ def test_delete_of_linked_install_then_restamp_avoids_rehash(tmp_path, monkeypat
     assert iso.restamp_seed(tmp_path) > 0
     iso.verified_seed(tmp_path, use_cache=True)
     assert victim not in calls
-    stat = victim.stat()
-    victim.write_bytes(b'corrupt')
-    os.utime(victim, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    _rewrite_preserving_mtime(victim, b'corrupt')
     with pytest.raises(SystemExit):
         iso.verified_seed(tmp_path, use_cache=True)
 
@@ -713,10 +663,7 @@ def _hardlinks_share_inode():
 def test_seed_receipt_does_not_excuse_a_same_size_write_with_restored_mtime(tmp_path, monkeypatch):
     iso, seed, lane, _repo, rels, items = _churned_lane(tmp_path, monkeypatch)
     iso.restamp_seed(seed)
-    victim = lane / 'bin' / 'runtime.dll'
-    old = victim.stat()
-    victim.write_bytes(b'FIXTURE')  # same size, through the shared inode
-    os.utime(victim, ns=(old.st_atime_ns, old.st_mtime_ns))
+    _rewrite_preserving_mtime(lane / 'bin' / 'runtime.dll', b'FIXTURE')
     verified = dp.prepare_seed_delta(items, str(lane), allow_legacy=True)
     assert set(verified) == {'shaders_vk/a.spv'}
     assert not (lane / 'bin' / 'runtime.dll').samefile(seed / 'bin/runtime.dll')

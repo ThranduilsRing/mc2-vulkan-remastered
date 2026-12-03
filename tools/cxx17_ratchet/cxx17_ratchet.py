@@ -431,8 +431,8 @@ def list_files(dirs):
 
 
 def _git(args, inp=None):
-    return subprocess.run(["git"] + args, cwd=ROOT, input=inp, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, check=True, **console_child.child_kwargs(redirected=True)).stdout
+    return console_child.run_console(subprocess.run, ["git"] + args, cwd=ROOT, input=inp, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, check=True).stdout
 
 
 def git_blobs(dirs, mode):
@@ -513,8 +513,8 @@ def per_file_counts(res):
 
 def git_head():
     try:
-        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                                       stderr=subprocess.DEVNULL, text=True, **console_child.child_kwargs(redirected=True)).strip()
+        return console_child.run_console(subprocess.check_output, ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
+                                       stderr=subprocess.DEVNULL, text=True).strip()
     except Exception:
         return ""
 
@@ -538,8 +538,8 @@ def print_table(tab, title="", out=sys.stdout):
 def added_lines(rel):
     """{line numbers added vs HEAD} from git diff -U0, or None when git cannot tell."""
     try:
-        d = subprocess.check_output(["git", "diff", "-U0", "HEAD", "--", rel], cwd=ROOT,
-                                    stderr=subprocess.DEVNULL, text=True, errors="replace", **console_child.child_kwargs(redirected=True))
+        d = console_child.run_console(subprocess.check_output, ["git", "diff", "-U0", "HEAD", "--", rel], cwd=ROOT,
+                                    stderr=subprocess.DEVNULL, text=True, errors="replace")
     except Exception:
         return None
     added = set()

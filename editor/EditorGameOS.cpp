@@ -466,7 +466,7 @@ static void EditorViewportCaptureTick()
     if (++s_frames == EditorCliCaptureFrame()-1) ImGui::SetWindowFocus("Editor Style");
     if (s_frames < EditorCliCaptureFrame()) return;
     extern bool g_cliSmokeFrameSelection;
-    if (!s_queued && g_cliSmokeFrameSelection) {
+    if (s_frames == EditorCliCaptureFrame() && g_cliSmokeFrameSelection) {
         extern bool EditorInterface_SelectObjectAtScreenPoint(int,int,bool);
         auto* mgr=EditorObjectMgr::instance();
         auto selected=mgr->getSelectedObjectList();
@@ -523,6 +523,15 @@ static void EditorViewportCaptureTick()
             groundProjected && fabsf(projected.x-w/3)<24 && fabsf(projected.y-h/2)<24);
         }
         fflush(stderr);
+        // Include the terrain area used by the forest brush in selection captures.
+        if (expected) {
+            int row = 0, col = 0;
+            land->worldToTile(expected->getPosition(), row, col);
+            for (int r = row - 1; r <= row + 1; ++r)
+                for (int c = col - 1; c <= col + 1; ++c)
+                    land->selectVertex(r, c);
+        }
+        return; // Render the selected terrain before requesting its screenshot.
     }
     if (!s_queued) s_queued = gos::screenshot::request(path, EditorCaptureDone);
 }
@@ -677,7 +686,7 @@ DWORD __stdcall RunGameOSLogic()
     Environment.drawableWidth = sceneW;
     Environment.drawableHeight = sceneH;
     if (pp_editor) {
-        pp_editor->resize(sceneW, sceneH);
+        pp_editor->resize(viewport_w, viewport_h);
         pp_editor->beginScene();
     }
     EditorFramePhase_Begin();

@@ -17,7 +17,6 @@ void
 	MLRSpotLight::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRSpotLightClassID,
@@ -42,7 +41,6 @@ void
 MLRSpotLight::MLRSpotLight() :
 	MLRInfiniteLightWithFalloff(DefaultData)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMap = nullptr;
 }
 
@@ -55,7 +53,6 @@ MLRSpotLight::MLRSpotLight(
 	MLRInfiniteLightWithFalloff(DefaultData, stream, version)
 {
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMap = nullptr;
 	if (version > 7)
 	{

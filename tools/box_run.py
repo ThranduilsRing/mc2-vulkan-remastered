@@ -15,11 +15,14 @@ Rows: ab:<before-ref> (day + night A/B against HEAD, plus the gpu-passes ratio t
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
 Windows-only behaviour (window focus, firewall, owner-test) is not covered: those rows stay on the Windows PC.
 """
-import argparse, base64, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
+import argparse, base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time
+from contextlib import nullcontext
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import console_child  # noqa: E402
+import build_tokens  # noqa: E402
 
 BOX_FILE = os.environ.get("MC2_BOX_FILE", "A:/Games/mc2-ops/BOX")   # the one address file: host=, port=, key= lines
 
@@ -53,7 +56,9 @@ RC_BOX_INFRA = 77       # the box refused to start: /workspace has less than the
 RC_STALLED = 79         # a build/unit row held the box build ticket with no log progress for 10 min (own child ended, ticket released)
 RC_NO_BASELINE = 78    # determinism/saveload row refused: no Linux baseline file recorded
 NEWEST_BOX_CLANG_FIX = "ee183497d"   # last nifty commit that kept the Linux clang build green (BRIDGE diag tag); older tips cannot build on the box
-SCP = ["scp", "-q", "-i", KEY, "-P", PORT]
+SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"]
+SSH_POOL = Path(build_tokens.OPS if os.name == "nt" else "/tmp") / "box_ssh"
+SSH_REPO = Path(__file__).resolve().parents[1]
 # `--gate` with no rows: the headless determinism rows the PC gate runs plus the two saveload pins (tests/*/linux baselines)
 NO_GPU_ROWS = ("build", "unit", "unit-san", "lint")   # rows that never touch a GPU: no GPU lock, queue group "build"
 # plus what needs no Windows: the doctests, the Linux-capable contract rows (scripts/box_contracts.sh) and smoke-lite
@@ -182,7 +187,7 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     def git_bytes(*args):
         if git_run:
             return git_run(*args)
-        r = subprocess.run(["git", "-C", repo, *args], capture_output=True, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", repo, *args], capture_output=True)
         if r.returncode:
             raise subprocess.CalledProcessError(r.returncode, args, r.stdout, r.stderr)
         return r.stdout
@@ -518,28 +523,69 @@ exit $RES
 '''
 
 
-_STDIO_KW = {"input", "stdin", "stdout", "stderr", "capture_output"}
-
 REMOTE = REMOTE.replace("#@@FRESH_FN@@", FRESH_FN + BUILD_SEM + GAME_CHECK).replace("#@@CLIENT_TIE@@", CLIENT_TIE).replace("#@@BUILD_SEM_USE@@", "bq_acquire")
 
 
-def run(cmd, **kw):
-    return subprocess.run(cmd, **console_child.child_kwargs(redirected=bool(_STDIO_KW & kw.keys()), **kw))
+@lru_cache(maxsize=1)
+def ssh_mux_supported():
+    if os.name != "nt":
+        return True
+    client = subprocess.run(["ssh", "-V"], capture_output=True, **console_child.child_kwargs(redirected=True))
+    if b"OpenSSH_for_Windows" in client.stderr:
+        print("[box_run] native Windows OpenSSH lacks ControlMaster support; using independent sessions", file=sys.stderr)
+        return False
+    return client.returncode == 0
+
+
+def run(cmd, *, long_lived=False, **kw):
+    if cmd[0] not in ("ssh", "scp"):
+        return console_child.run_console(subprocess.run, cmd, **kw)
+
+    if ssh_mux_supported():
+        identity = f"{SSH_REPO.resolve()}:{HOST}:{PORT}:{KEY}"
+        socket = (SSH_POOL / hashlib.sha256(identity.encode()).hexdigest()[:20]).as_posix()
+        cmd = [cmd[0], "-o", f"ControlPath={socket}", "-o", "ControlMaster=auto",
+               "-o", "ControlPersist=15s", *cmd[1:]]
+    check = kw.pop("check", False)
+    capture_error = kw.get("capture_output") or kw.get("stderr") == subprocess.PIPE
+    if not kw.get("capture_output"):
+        kw["stderr"] = subprocess.PIPE
+    long_lived = long_lived or kw.get("input") is not None
+    for attempt in range(3):
+        pool = nullcontext() if long_lived else build_tokens.acquire(
+            1, total=4, minimum=1, directory=str(SSH_POOL), poll_s=0.2, timeout_s=120)
+        with pool as tokens:
+            if not long_lived and not tokens:
+                raise TimeoutError(f"SSH token pool {SSH_POOL} exhausted after 120 seconds")
+            result = subprocess.run(cmd, **console_child.child_kwargs(redirected=True, **kw))
+        stderr = result.stderr
+        message = stderr.decode(errors="replace") if isinstance(stderr, bytes) else (stderr or "")
+        if result.returncode and "timed out during banner exchange" in message.lower():
+            if attempt == 2:
+                raise OSError(f"{HOST}:{PORT}: SSH banner timed out on all 3 attempts")
+            time.sleep(2 ** attempt + random.uniform(0, 1))
+            continue
+        if message and not capture_error:
+            sys.stderr.write(message)
+        if check:
+            result.check_returncode()
+        return result
 
 
 def git(*a, repo):
-    return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def has_vk_headless(repo):
     """True when HEAD contains eac614635 (headless VK present): smoke and capture rows then run on any GPU, not only GPU 0"""
-    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
 def probe():
     try:
         r = run(["ssh", "-o", "ConnectTimeout=10", *SSH[1:], "true"], capture_output=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[box_run] SSH probe failed: {exc}", file=sys.stderr)
         return 1
     return r.returncode
 
@@ -605,7 +651,7 @@ def fetch_back(out_remote, local_out):
     # background-launch: allow ssh tar pull, the engine runs on the Linux box
     for stale in ("rows.tsv", "requested.tsv", "fingerprints.tsv"):
         (local_out / stale).unlink(missing_ok=True)
-    r = subprocess.run([*SSH, BACK.format(out=out_remote)], capture_output=True, **console_child.child_kwargs(redirected=True))
+    r = run([*SSH, BACK.format(out=out_remote)], capture_output=True)
     if r.returncode or not r.stdout:
         raise OSError(f"copy-back failed (ssh rc={r.returncode}, empty={not bool(r.stdout)})")
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
@@ -653,7 +699,7 @@ def task_verdict(tid, repo, wait):
     state, rc, rows, table, detail = "unknown", None, "", [], ""
     try:
         if wait:
-            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"])
+            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"], long_lived=True)
             if w.returncode:
                 raise OSError(f"pueue wait failed rc={w.returncode}")
         state, rc, label = task_state(tid)
@@ -708,7 +754,7 @@ def lane_key(abbrev, sha, repo=None):
 
 def check_behind_box_fix(repo):
     """Cheap pre-submit warning: a tip that lacks the newest box-clang fix on nifty cannot build on Linux; fail fast on the PC, not after a push + build."""
-    r = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True)
     if r.returncode == 1:
         print(f"[box_run] WARNING: HEAD does not contain {NEWEST_BOX_CLANG_FIX} (box clang fixes on nifty); the Linux build will probably fail. Merge claude/nifty-mendeleev first.", file=sys.stderr)
     return r.returncode
@@ -731,8 +777,8 @@ def sync_nifty(repo):
         ref, bundle = "refs/box-run/nifty", Path(tempfile.gettempdir()) / "box_nifty.bundle"
         git("update-ref", ref, nifty, repo=repo)
         try:
-            have = subprocess.run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split()
-            excl = ["^" + h for h in have if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0]
+            have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
+            excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
             run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], check=True, capture_output=True)
             run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_nifty.bundle"], check=True)
             run([*SSH, f"GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_nifty.bundle +{ref}:refs/box-run/nifty && rm /workspace/lanes_nifty.bundle"], check=True)
@@ -769,18 +815,20 @@ def deploy_box(revert=None):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tf:
             tf.add(src, arcname=".", filter=lambda ti: (setattr(ti, "uid", 0), setattr(ti, "gid", 0), ti)[2])
+            tf.add(Path(console_child.__file__), arcname="console_child.py")
         r = run([*SSH_STDIN, "rm -rf /workspace/mc2-box.incoming && mkdir -p /workspace/mc2-box.incoming && tar xf - -C /workspace/mc2-box.incoming && bash /workspace/mc2-box.incoming/deploy.sh apply"], input=buf.getvalue())
         return r.returncode
     return run([*SSH, f"bash /workspace/mc2-box.incoming/deploy.sh revert {revert}".rstrip()]).returncode
 
 
 def main():
+    global SSH_REPO
     ap =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gpu", default="auto", help="existing GPU index, or auto (discover GPUs with nvidia-smi -L; queue when busy)")
     ap.add_argument("--capture-any-gpu", action="store_true", help="allow capture and smoke rows on any discovered GPU (requires headless-present support)")
     ap.add_argument("--gate", action="store_true", help="merge gate rows and queue priority, using available GPUs")
     ap.add_argument("--seed", action="store_true", help="one-time golden install seeding")
-    ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers ssh within 15 s (merge_gate picks the box route or the Windows-full fallback with it)")
+    ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers SSH (merge_gate uses this to choose its host)")
     ap.add_argument("--queue", action="store_true", help="submit to the box's pueue group (gpuN, or gate with --gate) and print the task id at once instead of blocking")
     ap.add_argument("--wait", metavar="ID", help="wait, fetch reports and print row table: 0 PASS, 1 row FAIL, 4 NO_BASELINE, 76 LOCK_TIMEOUT, 77 BOX_INFRA")
     ap.add_argument("--status", metavar="ID", nargs="?", const="", help="with ID: ONE state line for queued task ID (exit 0 done+ok, 1 failed, 2 queued/running); with no ID: print the box's STATUS.json (GPU lock holders, load, free disk)")
@@ -793,6 +841,7 @@ def main():
     ap.add_argument("rows", nargs="*")
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
+    SSH_REPO = repo
     if a.probe:
         return probe()
     if a.cleanup:
@@ -828,10 +877,10 @@ def main():
     t = {}
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
-    have = subprocess.run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+    have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
     excl = []
     for h in have:
-        if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0:
+        if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0:
             excl.append("^" + h)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)

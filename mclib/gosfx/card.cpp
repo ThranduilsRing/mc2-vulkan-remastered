@@ -26,7 +26,6 @@ gosFX::Card__Specification::Card__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == CardClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	m_halfHeight.Load(stream, gfx_version);
 	m_aspectRatio.Load(stream, gfx_version);
@@ -81,7 +80,6 @@ gosFX::Card__Specification::Card__Specification():
 	Singleton__Specification(gosFX::CardClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_animated = false;
 	m_width = 1;
 }
@@ -96,10 +94,8 @@ gosFX::Card__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	Card__Specification *spec =
 		new gosFX::Card__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -233,7 +229,6 @@ void
 
 	Singleton__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_halfHeight = spec->m_halfHeight;
 	m_aspectRatio = spec->m_aspectRatio;
 	m_index = spec->m_index;
@@ -243,7 +238,6 @@ void
 	m_VSize = spec->m_VSize;
 	m_animated = spec->m_animated;
 	m_width = spec->m_width;
-	gos_PopCurrentHeap();
 }
 
 //------------------------------------------------------------------------------
@@ -268,7 +262,6 @@ void
 	gosFX::Card::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			CardClassID,
@@ -299,7 +292,6 @@ gosFX::Card::Card(
 	Singleton(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 }
 
@@ -319,9 +311,7 @@ gosFX::Card*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	Card *cloud = new gosFX::Card(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

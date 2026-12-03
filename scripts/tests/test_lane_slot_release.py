@@ -19,7 +19,7 @@ import console_child  # noqa: E402
 
 
 def _git(r, *a):
-    subprocess.run(["git", "-C", r, *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-C", r, *a], check=True, capture_output=True)
 
 
 @pytest.fixture
@@ -124,9 +124,8 @@ def test_release_leaves_the_free_slot_warm_at_the_detached_tip(slot, monkeypatch
     _git(slot, "commit", "-qam", "play advances")
     play = lane_slot.git(slot, "rev-parse", "HEAD")[1]
     _git(slot, "switch", "claude/lane-x")
-    monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(subprocess.run(
-        ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True,
-        **console_child.child_kwargs(redirected=True)).returncode))
+    monkeypatch.setattr(lane_slot, "_start_warm", lambda p: warmed.append(console_child.run_console(subprocess.run,
+        ["git", "-C", p, "symbolic-ref", "-q", "HEAD"], capture_output=True).returncode))
     lane_slot.main(["release", slot])
     assert warmed == [1]                                   # started once, on the detached (released) HEAD
     assert lane_slot.git(slot, "rev-parse", "HEAD")[1] == play

@@ -1023,8 +1023,7 @@ def check_texts(rel, base, new, allow=None, env=None):
 
 # ------------------------------------------------------------------ git / fs sources
 def _git(repo, args):
-    r = subprocess.run(["git"] + args, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git"] + args, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     return r.returncode, r.stdout
 
 

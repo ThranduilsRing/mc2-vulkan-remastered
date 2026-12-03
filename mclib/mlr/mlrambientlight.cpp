@@ -17,7 +17,6 @@ void
 	MLRAmbientLight::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRAmbientLightClassID,
@@ -42,7 +41,6 @@ void
 MLRAmbientLight::MLRAmbientLight() :
 	MLRLight(DefaultData)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMask = MLRState::FaceLightingMode|MLRState::VertexLightingMode;
 }
 
@@ -55,7 +53,6 @@ MLRAmbientLight::MLRAmbientLight(
 	MLRLight(DefaultData, stream, version)
 {
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMask = MLRState::FaceLightingMode|MLRState::VertexLightingMode;
 }
 

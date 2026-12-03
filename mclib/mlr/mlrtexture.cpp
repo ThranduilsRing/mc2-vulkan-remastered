@@ -12,7 +12,6 @@
 //
 MLRTexture::MLRTexture(MemoryStream *stream)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	Check_Pointer(this);
 	Check_Object(stream);
 
@@ -29,7 +28,6 @@ MLRTexture::MLRTexture(
 	int _hint
 )
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	thePool = tp;
 	textureHandle = handle;
 
@@ -56,7 +54,6 @@ MLRTexture::MLRTexture(
 	int _hint
 )
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	thePool = tp;
 	textureHandle = handle;
 
@@ -88,7 +85,6 @@ void
 MLRTexture::MLRTexture(const MLRTexture& tex)
 {
 	Check_Object(&tex);
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -109,9 +105,7 @@ MLRTexture*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLRTexture *texture = new MLRTexture(stream);
-	gos_PopCurrentHeap();
 
 	return texture;
 }

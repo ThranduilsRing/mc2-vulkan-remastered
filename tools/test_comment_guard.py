@@ -31,9 +31,8 @@ def _run(*args, cwd=None):
 
 
 def _git(repo, *args):
-    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"] + list(args),
-                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                   **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t"] + list(args),
+                   check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 @pytest.fixture
