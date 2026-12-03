@@ -7,8 +7,7 @@ from pathlib import Path
 import numpy as np
 import meshoptimizer as mo
 from meshoptimizer import _loader, optimizer, simplifier
-sys.path.insert(0, str(Path(__file__).parent / 'scifi_kit/art'))
-from meshopt_lods import read_glb, write_glb, accessor
+from tree_glb import read_glb, write_glb, accessor
 
 
 def cook(source, output, dll):

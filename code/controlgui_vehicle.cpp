@@ -659,6 +659,8 @@ void ControlGui::loadSupportPage2()
 	supportPage2.clear();
 	page2Active = false;
 	page2Selected = -1;
+	if ( !mc2::gate::isNonEmpty<"MC2_ACTIVE_MOD">() )
+		return;
 	char path[256];
 	strcpy( path, artPath );
 	strcat( path, "supportpage2.fit" );
