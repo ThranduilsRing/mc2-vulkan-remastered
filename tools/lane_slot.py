@@ -48,8 +48,7 @@ CRASH_ARCHIVE = CRASH_ROOT
 
 
 def git(root, *args):
-    r = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return r.returncode, r.stdout.strip(), r.stderr.strip()
 
 
@@ -134,9 +133,8 @@ def discard_dirty(path):
             rc, _, err = git(path, "diff", *args, "--binary", f"--output={archive}/{name}")
             if rc:
                 raise OSError(f"{name}: {err}")
-        files = subprocess.run(["git", "-C", path, "ls-files", "--others", "--exclude-standard", "-z"],
-                               check=True, capture_output=True, stdin=subprocess.DEVNULL,
-                               **console_child.child_kwargs(redirected=True)).stdout
+        files = console_child.run_console(subprocess.run, ["git", "-C", path, "ls-files", "--others", "--exclude-standard", "-z"],
+                               check=True, capture_output=True, stdin=subprocess.DEVNULL).stdout
         with tarfile.open(f"{archive}/untracked.tar", "w") as tar:
             for raw in files.split(b"\0"):
                 if raw:

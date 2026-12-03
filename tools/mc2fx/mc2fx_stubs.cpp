@@ -32,37 +32,10 @@
 void InstallMc2fxHeaps() {}
 
 // ---------------------------------------------------------------------------
-// gos memory — CRT-backed. Heaps are non-null opaque handles (never deref'd).
+// gos memory - CRT-backed.
 // ---------------------------------------------------------------------------
-// Track a coherent current-heap so SpecLibrary::Load's
-//   Verify(gos_GetCurrentHeap() == gosFX::Heap)
-// (and any heap-equality asserts in armored builds) hold. Each
-// gos_CreateMemoryHeap hands out a unique non-null handle; push/pop maintain a
-// small stack; get returns the top. Allocation itself is CRT-backed regardless.
-static HGOSHEAP s_heapStack[64];
-static int      s_heapTop = 0;  // 0 => sentinel "no heap pushed"
-static HGOSHEAP s_sentinelHeap = reinterpret_cast<HGOSHEAP>(&s_heapTop);
-
-void* __stdcall gos_Malloc(size_t bytes, HGOSHEAP /*Heap*/) { return std::malloc(bytes); }
-void  __stdcall gos_Free(void* ptr)                          { std::free(ptr); }
-void  __stdcall gos_PushCurrentHeap(HGOSHEAP Heap)
-{ if (s_heapTop < 64) s_heapStack[s_heapTop++] = Heap; }
-void  __stdcall gos_PopCurrentHeap()
-{ if (s_heapTop > 0) --s_heapTop; }
-HGOSHEAP __stdcall gos_GetCurrentHeap()
-{ return s_heapTop > 0 ? s_heapStack[s_heapTop - 1] : s_sentinelHeap; }
-HGOSHEAP __stdcall gos_CreateMemoryHeap(const char* /*n*/, DWORD /*sz*/, HGOSHEAP /*p*/)
-{
-    // Unique non-null handle per heap so equality checks distinguish heaps.
-    static unsigned char heapPool[256];
-    static int next = 0;
-    return reinterpret_cast<HGOSHEAP>(&heapPool[(next++ * 4) & 0xFF]);
-}
-void  __stdcall gos_DestroyMemoryHeap(HGOSHEAP /*Heap*/, bool /*empty*/) {}
-void  __stdcall gos_WalkMemoryHeap(HGOSHEAP /*Heap*/, bool /*vociferous*/) {}
-
-void* operator new[](size_t size, HGOSHEAP /*Heap*/) { return std::malloc(size); }
-void* operator new  (size_t size, HGOSHEAP /*Heap*/) { return std::malloc(size); }
+void* __stdcall gos_Malloc(size_t bytes) { return std::malloc(bytes); }
+void __stdcall gos_Free(void* ptr) { std::free(ptr); }
 
 // ---------------------------------------------------------------------------
 // GameOS statistics / lifecycle bookkeeping — no-ops.
@@ -83,7 +56,6 @@ int InternalFunctionPause(const char* /*fmt*/, ...) { return 0; }
 // GameOS globals referenced by Stuff/MLR/gosFX init (never load-critical).
 // ---------------------------------------------------------------------------
 gosEnvironment Environment;          // global env block
-HGOSHEAP       ParentClientHeap = 0; // default heap handle sentinel
 
 void AddDebuggerMenuItem(const char*, bool(*)(), void(*)(), bool(*)(), DWORD(*)(const char*, DWORD)) {}
 
@@ -98,8 +70,6 @@ DWORD __stdcall gos_WriteFile(HGOSFILE hfile, const void* buf, DWORD size)
 bool  __stdcall gos_DoesFileExist(const char* fn)
 { FILE* f = std::fopen(fn, "rb"); if (f) { std::fclose(f); return true; } return false; }
 void  __stdcall gos_GetFile(const char* /*fn*/, BYTE** /*img*/, SIZE_T* /*sz*/) {}
-void* __stdcall gos_OpenMemoryMappedFile(const char* /*fn*/, BYTE** /*img*/, DWORD* /*sz*/) { return nullptr; }
-void  __stdcall gos_CloseMemoryMappedFile(void* /*h*/) {}
 __int64 __stdcall gos_FileTimeStamp(const char* /*fn*/) { return 0; }
 void  __stdcall gos_FileSetReadWrite(const char* /*fn*/) {}
 bool  __stdcall gos_CreateDirectory(const char* /*p*/) { return true; }

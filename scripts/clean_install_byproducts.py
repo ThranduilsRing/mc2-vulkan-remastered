@@ -69,10 +69,9 @@ def refusal_reason(install):
 
 def tracked_sidecar_names(repo):
     """Basenames git tracks under tests/terrain/beautify: runtime sidecars the engine loads."""
-    out = subprocess.run(
+    out = console_child.run_console(subprocess.run,
         ["git", "-C", str(repo), "ls-files", "--", COOK_ROOT],
-        capture_output=True, text=True, timeout=60,
-        **console_child.child_kwargs(redirected=True))
+        capture_output=True, text=True, timeout=60)
     if out.returncode != 0:
         raise RuntimeError(f"git ls-files {COOK_ROOT} in {repo} failed: {out.stderr.strip()}")
     return {PurePosixPath(line.strip()).name.casefold()

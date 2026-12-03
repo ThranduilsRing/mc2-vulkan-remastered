@@ -37,7 +37,6 @@ void
 	MLRLightMap::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRLightMapClassID,
@@ -97,7 +96,6 @@ void
 MLRLightMap::MLRLightMap(MLRTexture *tex) :
 	RegisteredClass(DefaultData)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	state.SetTextureHandle(tex->GetTextureHandle());
 	state.SetRenderDeltaMask(MLRState::TextureMask);
 

@@ -15,6 +15,7 @@ import argparse, glob, json, os, subprocess, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import box_supervisor as sup   # noqa: E402
+import console_child           # noqa: E402  (box_supervisor put the release on sys.path)
 import status                  # noqa: E402  (box_supervisor put filler/ on sys.path)
 
 CGROUP = os.environ.get("MC2_BOX_CGROUP", "/sys/fs/cgroup")
@@ -25,7 +26,7 @@ WARN_FREE_GB = 30
 
 def sh(cmd, timeout=10):
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)  # background-launch: allow runs on the Linux box only (nvidia-smi/pueue probes); never this desktop
+        r = console_child.run_console(subprocess.run, cmd, capture_output=True, text=True, timeout=timeout)
         return r.returncode, r.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return -1, ""

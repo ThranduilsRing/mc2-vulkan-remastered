@@ -19,7 +19,6 @@ void
 	MLR_I_C_DT_PMesh::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLR_I_C_DT_PMeshClassID,
@@ -53,7 +52,6 @@ MLR_I_C_DT_PMesh::MLR_I_C_DT_PMesh(
 {
 	Check_Pointer(this);
 	Check_Pointer(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	switch(version)
 	{
@@ -103,7 +101,6 @@ MLR_I_C_DT_PMesh::MLR_I_C_DT_PMesh(
 MLR_I_C_DT_PMesh::MLR_I_C_DT_PMesh(ClassData *class_data):
 	MLR_I_DT_PMesh(class_data)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	Check_Pointer(this);
 }
 
@@ -124,9 +121,7 @@ MLR_I_C_DT_PMesh*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLR_I_C_DT_PMesh* mesh = new MLR_I_C_DT_PMesh(DefaultData, stream, version);
-	gos_PopCurrentHeap();
 
 	return mesh;
 }
@@ -225,7 +220,6 @@ MLR_I_C_DT_PMesh*
 		MLRState *state1
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLR_I_C_DT_PMesh *ret = new MLR_I_C_DT_PMesh;
 	Register_Object(ret);
 
@@ -352,7 +346,6 @@ MLR_I_C_DT_PMesh*
 	Unregister_Pointer(coords);
 	coordsOwner.reset();
 
-	gos_PopCurrentHeap();
 
 	return ret;
 }
@@ -366,7 +359,6 @@ MLRShape*
 		MLRState *state2
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLRShape *ret = new MLRShape(20);
 	Register_Object(ret);
 
@@ -597,6 +589,5 @@ MLRShape*
 	Unregister_Pointer(lengths);
 	lengthsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }

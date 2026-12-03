@@ -17,7 +17,6 @@ gosFX::EffectCloud__Specification::EffectCloud__Specification(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 	Verify(m_class == EffectCloudClassID);
 	m_totalParticleSize = gosFX::EffectCloud::ParticleSize;
 	m_particleClassSize = sizeof(gosFX::EffectCloud::Particle);
@@ -31,7 +30,6 @@ gosFX::EffectCloud__Specification::EffectCloud__Specification():
 	SpinningCloud__Specification(gosFX::EffectCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_totalParticleSize = gosFX::EffectCloud::ParticleSize;
 	m_particleClassSize = sizeof(gosFX::EffectCloud::Particle);
 }
@@ -46,10 +44,8 @@ gosFX::EffectCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	EffectCloud__Specification *spec =
 		new gosFX::EffectCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -92,7 +88,6 @@ void
 	gosFX::EffectCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			EffectCloudClassID,
@@ -123,7 +118,6 @@ gosFX::EffectCloud::EffectCloud(
 	SpinningCloud(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //------------------------------------------------------------------------------
@@ -155,9 +149,7 @@ gosFX::EffectCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	EffectCloud *cloud = new gosFX::EffectCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

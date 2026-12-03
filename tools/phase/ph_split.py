@@ -101,7 +101,7 @@ def transform(line, members, edits, lineno):
 
 def main():
     S = load(sys.argv[1])
-    raw = subprocess.check_output(['git', 'show', getattr(S, 'BASE', 'HEAD') + ':' + S.SRC], **console_child.child_kwargs(redirected=True))
+    raw = console_child.run_console(subprocess.check_output, ['git', 'show', getattr(S, 'BASE', 'HEAD') + ':' + S.SRC])
     crlf = raw.count(b'\r\n') * 2 > raw.count(b'\n')
     text = raw.decode('utf-8')
     if crlf:

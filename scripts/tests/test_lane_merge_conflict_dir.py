@@ -40,8 +40,8 @@ def _in_process(monkeypatch, tmp_path):
 
 
 def git(repo, *args):
-    r = subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                       capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                       capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return r.stdout.strip()
 
