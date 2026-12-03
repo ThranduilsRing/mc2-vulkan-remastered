@@ -12,6 +12,7 @@
 #include "mover_internal.h"
 #include "comndr.h"
 #include "objective.h"
+#include "camera.h"
 #include "afont.h"
 #include "inifile.h"
 #include "timing.h"
@@ -870,6 +871,21 @@ TEST_CASE("AuthoredOrderProduction/terminal routes cancel movement and cannot fa
             CHECK(world.mech->getPosition() == position);
         }
     }
+}
+
+TEST_CASE("CampaignCompletion/outro can end before the first letterbox update") {
+    SavedGlobals saved;
+    saved.keep(Camera::inMovieMode);
+    saved.keep(frameLength);
+    Camera::inMovieMode = false;
+    frameLength = 1.0f / 30.0f;
+
+    Camera camera;
+    camera.setMovieMode();
+    REQUIRE(Camera::inMovieMode);
+    camera.endMovieMode();
+    camera.updateLetterboxAndFade();
+    CHECK_FALSE(Camera::inMovieMode);
 }
 
 TEST_CASE("ObjectiveProtection/friendly target only fails after incapacitation") {
