@@ -86,8 +86,7 @@ def test_gate_base_only_controls_outer_selection(monkeypatch):
 
 
 def _git(repo, *a):
-    subprocess.run(["git", "-C", str(repo), *a], check=True, capture_output=True,
-                   **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], check=True, capture_output=True)
 
 
 def _repo(tmp_path):

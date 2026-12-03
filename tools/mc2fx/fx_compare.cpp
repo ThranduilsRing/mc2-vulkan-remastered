@@ -248,8 +248,8 @@ struct ShapeCloudOracle : gosFX::ShapeCloud__Specification {
 };
 struct OracleScope {
     bool triangles = ConvertToTriangleMeshes;
-    OracleScope() { ConvertToTriangleMeshes = false; gos_PushCurrentHeap(gosFX::Heap); }
-    ~OracleScope() { gos_PopCurrentHeap(); ConvertToTriangleMeshes = triangles; }
+    OracleScope() { ConvertToTriangleMeshes = false; }
+    ~OracleScope() { ConvertToTriangleMeshes = triangles; }
 };
 
 void compare_scalars(Compare& c, const EffectRecord& native, gosFX::Effect__Specification& spec) {

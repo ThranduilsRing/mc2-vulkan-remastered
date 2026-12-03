@@ -64,6 +64,6 @@ namespace EditorDebugView
 	{
 		// The shared reader applies the saved choice, then the command-line override (session only, never saved).
 		RenderCore::loadSceneDebugSettings(settingsFile().c_str(),
-			s_cliActive ? s_cliView.c_str() : nullptr, s_cliActive ? s_cliHide.c_str() : nullptr);
+			s_cliView, s_cliHide);
 	}
 }

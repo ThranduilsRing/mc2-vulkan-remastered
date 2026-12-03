@@ -3268,21 +3268,6 @@
    "new_array": 0,
    "owners": []
   },
-  "gosBuffer": {
-   "delete": 1,
-   "delete_array": 0,
-   "files": {
-    "GameOS/gameos/gameos_graphics_capi.cpp": {
-     "delete": 1,
-     "new": 1
-    }
-   },
-   "new": 1,
-   "new_array": 0,
-   "owners": [
-    ""
-   ]
-  },
   "gosFX::Card": {
    "delete": 0,
    "delete_array": 0,
@@ -3723,18 +3708,6 @@
     ""
    ]
   },
-  "gos_Heap": {
-   "delete": 0,
-   "delete_array": 0,
-   "files": {
-    "GameOS/gameos/gameos.cpp": {
-     "new": 1
-    }
-   },
-   "new": 1,
-   "new_array": 0,
-   "owners": []
-  },
   "gos_StringRes": {
    "delete": 2,
    "delete_array": 0,
@@ -3809,7 +3782,6 @@
   }
  },
  "untyped_frees": {
-  "GameOS/gameos/gameos.cpp": 1,
   "GameOS/gameos/gameos_fileio.cpp": 1,
   "GameOS/gameos/gameos_graphics.cpp": 1,
   "GameOS/gameos/gameos_graphics_internal.h": 4,

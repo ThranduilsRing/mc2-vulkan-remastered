@@ -142,8 +142,8 @@ def top_files(res, k):
 
 # ---------------------------------------------------------------- git / fs sources
 def _git(root, args, inp=None):
-    return subprocess.run(["git"] + args, cwd=root, input=inp, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, check=True, **console_child.child_kwargs(redirected=True)).stdout
+    return console_child.run_console(subprocess.run, ["git"] + args, cwd=root, input=inp, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, check=True).stdout
 
 
 def _git_try(root, args):

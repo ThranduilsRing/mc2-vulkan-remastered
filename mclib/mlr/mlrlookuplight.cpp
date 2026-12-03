@@ -18,7 +18,6 @@ void
 	MLRLookUpLight::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRLookUpLightClassID,
@@ -43,7 +42,6 @@ void
 MLRLookUpLight::MLRLookUpLight() :
 	MLRInfiniteLight(DefaultData)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	mapOrigin.x = 0.0f;
 	mapOrigin.y = 0.0f;
@@ -68,7 +66,6 @@ MLRLookUpLight::MLRLookUpLight(
 	MLRInfiniteLight(DefaultData, stream, version)
 {
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	*stream >> mapOrigin;
 	*stream >> mapZoneCountX >> mapZoneCountZ;

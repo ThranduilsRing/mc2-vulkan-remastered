@@ -19,7 +19,6 @@ gosFX::PertCloud__Specification::PertCloud__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == gosFX::PertCloudClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	m_size.Load(stream, gfx_version);
 	m_perturbation.Load(stream, gfx_version);
@@ -43,7 +42,6 @@ gosFX::PertCloud__Specification::PertCloud__Specification(unsigned sides):
 	SpinningCloud__Specification(gosFX::PertCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_particleClassSize = sizeof(gosFX::PertCloud::Particle);
 	m_vertices = sides+2;
 	m_totalParticleSize =
@@ -62,10 +60,8 @@ gosFX::PertCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	PertCloud__Specification *spec =
 		new gosFX::PertCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -171,7 +167,6 @@ void
 
 	SpinningCloud__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_size = spec->m_size;
 	m_perturbation = spec->m_perturbation;
 	m_pCenterRed = spec->m_pCenterRed;
@@ -179,7 +174,6 @@ void
 	m_pCenterBlue = spec->m_pCenterBlue;
 	m_pCenterAlpha = spec->m_pCenterAlpha;
 	m_vertices = spec->m_vertices;
-	gos_PopCurrentHeap();
 }
 
 //############################################################################
@@ -225,7 +219,6 @@ gosFX::PertCloud::PertCloud(
 	SpinningCloud(DefaultData, spec, flags)
 {
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	unsigned index = spec->m_maxParticleCount*sizeof(Particle);
 	m_P_vertices = Cast_Pointer(glm::vec3*, &m_data[index]);
@@ -252,9 +245,7 @@ gosFX::PertCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	PertCloud *cloud = new gosFX::PertCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

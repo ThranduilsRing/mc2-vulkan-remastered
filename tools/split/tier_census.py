@@ -18,7 +18,7 @@ import file_size_ratchet  # noqa: E402
 
 
 def tracked():
-    out = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.splitlines()
+    out = console_child.run_console(subprocess.run, ["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
     pats = file_size_ratchet.BUILTIN_EXCLUDES
     return [r for r in out if file_size_ratchet.wanted(r, file_size_ratchet.DEFAULT_DIRS, pats)]
 

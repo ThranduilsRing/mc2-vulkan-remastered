@@ -968,7 +968,7 @@ static void s_smoke_thread(std::stop_token stop)
 		if (g_cliSmokeWorkDone && loadTick == 0)
 			loadTick = now;
 		bool loadedDone = (loadTick != 0 && (now - loadTick) >= sec * 1000u) && !ui_script::active();
-		bool absBackstop = (now - start) >= 180000u;   // never-loaded safety exit
+		bool absBackstop = (now - start) >= (g_cliCapturePath.empty() ? 180000u : 300000u);   // capture loads can prime the full stock catalog
 		if (loadedDone || absBackstop)
 		{
 			s_emit_esmoke(loadedDone ? "smoke_thread" : "abs_backstop");
@@ -1412,7 +1412,6 @@ int EditorMFCApp::ExitInstance()
 
 	{
 		Environment.TerminateGameEngine();
-		gos_PushCurrentHeap(0); // TerminateGameEngine() forgets to do this
 	}
 	if (false) {
 		ExitGameOS();

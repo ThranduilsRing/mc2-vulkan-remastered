@@ -64,11 +64,11 @@ def test_reseed_selection_and_incremental_changes(tmp_path):
     (install / 'data').mkdir()
     (install / 'data/stock.fit').write_text('loose stock data')
     (install / 'data/session.log').write_text('skip')
-    subprocess.run(['git', 'init', '-q', str(harness)], check=True)
+    console_child.run_console(subprocess.run, ['git', 'init', '-q', str(harness)], check=True)
     (harness / 'scripts').mkdir()
     (harness / 'scripts/run_smoke.py').write_text('pass')
     (harness / 'scripts/untracked.log').write_text('skip')
-    subprocess.run(['git', '-C', str(harness), 'add', 'scripts/run_smoke.py'], check=True)
+    console_child.run_console(subprocess.run, ['git', '-C', str(harness), 'add', 'scripts/run_smoke.py'], check=True)
     files, exe = host.seed_files(install, harness)
     assert exe['src_commit'] == 'abc'
     assert set(files) == {'install/mc2.exe', 'install/mission.fst',

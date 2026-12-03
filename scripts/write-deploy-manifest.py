@@ -32,9 +32,9 @@ MANIFEST_NAME = ".deploy-manifest.json"
 
 def _git(worktree: Path, *args: str) -> str:
     try:
-        return subprocess.check_output(
+        return console_child.run_console(subprocess.check_output,
             ["git", "-C", str(worktree), *args],
-            text=True, stderr=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True)).strip()
+            text=True, stderr=subprocess.DEVNULL).strip()
     except Exception:
         return ""
 
