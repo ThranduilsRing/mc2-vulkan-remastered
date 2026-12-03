@@ -9,7 +9,6 @@
 #pragma once
 
 #include <array>
-#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -26,12 +25,12 @@ inline std::array<float, 4> menuCreditsBay(float frameWidth, float frameHeight) 
             168 * frameWidth / 800, 248 * frameHeight / 600};
 }
 
-// Owner 11-15: the credits screen shows one collapsible header per source.
-// CREDITS.txt layout: a preamble, then "Sxxx - <source name>" sections, then
-// trailing "SOURCE TABLE ..." / "COMMUNITY LINKS" sections. S001 is the base game.
+// Owner 11-15/12-03: the credits screen shows one collapsible header per group (original game, this project,
+// MCO, MC2X, their contributors). CREDITS.txt layout: a preamble (file title and notes, not shown in the menu),
+// then "== <group> ==" sections. Per-source provenance lives in docs/credits-provenance.txt, not in the menu.
 struct CreditsSection {
-    std::string title;  // header text (source name; S001 -> base game)
-    std::string body;   // contributor lines, own "[Sxxx]" tag stripped
+    std::string title;  // group name
+    std::string body;   // contributor lines
 };
 struct CreditsDoc {
     std::string preamble;
@@ -39,37 +38,20 @@ struct CreditsDoc {
 };
 inline CreditsDoc parseCredits(std::string_view text) {
     CreditsDoc doc;
-    std::string ownTag;
     std::string* out = &doc.preamble;
-    auto isId = [](std::string_view l) {
-        return l.size() > 7 && l[0] == 'S' && std::isdigit(static_cast<unsigned char>(l[1])) &&
-               std::isdigit(static_cast<unsigned char>(l[2])) && std::isdigit(static_cast<unsigned char>(l[3])) &&
-               l.substr(4, 3) == " - ";
-    };
     while (!text.empty()) {
         const size_t nl = text.find('\n');
         std::string_view line = text.substr(0, nl);
         text = nl == std::string_view::npos ? std::string_view{} : text.substr(nl + 1);
         if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-        if (isId(line) || line.starts_with("SOURCE TABLE") || line == "COMMUNITY LINKS") {
-            CreditsSection s;
-            if (isId(line)) {
-                ownTag = " [" + std::string(line.substr(0, 4)) + "]";
-                s.title = line.substr(0, 4) == "S001" ? std::string("MechCommander 2 - original game credits")
-                                                     : std::string(line.substr(7));
-            } else {
-                ownTag.clear();
-                s.title = line.starts_with("SOURCE TABLE") ? "Source table" : "Community links";
-            }
-            doc.sections.push_back(std::move(s));
+        if (line.size() > 6 && line.starts_with("== ") && line.ends_with(" ==")) {
+            doc.sections.push_back({std::string(line.substr(3, line.size() - 6)), {}});
             out = &doc.sections.back().body;
             continue;
         }
         if (out != &doc.preamble && line == "Free forever.") continue;  // the panel prints its own closing line
-        std::string l(line);
-        if (!ownTag.empty() && l.ends_with(ownTag)) l.resize(l.size() - ownTag.size());
-        if (l.empty() && out->empty()) continue;  // no leading blank line in a section
-        *out += l;
+        if (line.empty() && out->empty()) continue;  // no leading blank line
+        *out += line;
         *out += '\n';
     }
     for (auto* s : {&doc.preamble}) while (s->size() > 1 && s->ends_with("\n\n")) s->pop_back();
