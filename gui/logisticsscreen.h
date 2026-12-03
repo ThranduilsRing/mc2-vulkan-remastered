@@ -241,10 +241,9 @@ class LogisticsScreen : public aObject
 	long				fadeOutMaxColor;
 
 	long				helpTextArrayID;
-	// When non-empty, setDefsElementText(defsHelpTextKey, ...) is called
-	// alongside textObjects[helpTextArrayID].setText() so the defsUiPage
-	// element stays in sync with the legacy textObject.
+	// A bound defs element owns the help text when present.
 	std::string			defsHelpTextKey;
+	bool defsHelpHovered = false;
 	private:
 
 	void copyData( const LogisticsScreen& );

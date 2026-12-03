@@ -447,12 +447,12 @@ void LogisticsScreen::update()
 			else
 				cLoadString( helpTextID, tmp, 1024 );
 			helpText = tmp;
-			textObjects[helpTextArrayID].setText( helpText );
-			if ( !defsHelpTextKey.empty() )
-				setDefsElementText( defsHelpTextKey, tmp );
+			defsHelpHovered = !defsHelpTextKey.empty() && setDefsElementText( defsHelpTextKey, tmp );
+			textObjects[helpTextArrayID].setText( defsHelpHovered ? std::string() : helpText );
 		}
 		else
 		{
+			defsHelpHovered = false;
 			textObjects[helpTextArrayID].setText( "" );
 			if ( !defsHelpTextKey.empty() )
 				setDefsElementText( defsHelpTextKey, "" );

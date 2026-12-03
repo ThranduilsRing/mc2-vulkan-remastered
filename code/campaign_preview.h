@@ -67,23 +67,35 @@ struct Plan {
 };
 
 // `key` is a Game List row's hidden text, "<mod>::<fit>" for a campaign that lives in a mod folder (PlayerFrontEnd::splitCampaignKey).
-inline std::optional<Plan> plan(const fs::path& modsRoot, std::string_view key) {
-    const auto at = key.find("::");
-    if (at == std::string_view::npos || at == 0 || at + 2 >= key.size()) return std::nullopt;
-    const auto mod = key.substr(0, at), fit = key.substr(at + 2);
+inline Plan missionPlan(const fs::path& modsRoot, std::string_view mod, std::string_view mission) {
     const auto roots = modRoots(modsRoot, mod);
     Plan p;
-    p.mission = fitValue(slurp(roots.front() / "data" / "campaign" / (std::string(fit) + ".fit")), "Group0Mission0", "FileName");
-    if (p.mission.empty()) return std::nullopt;
+    p.mission = mission;
     const auto stem = fs::path(p.mission).stem().string();
     auto find = [&](const fs::path& rel) { for (const auto& r : roots) if (fs::exists(r / rel)) return r / rel; return fs::path(); };
-    p.missionFit = find(fs::path("data/missions") / (p.mission + ".fit"));
-    p.pak = find(fs::path("data/missions") / (p.mission + ".pak"));
-    p.png = find(fs::path("data/art/missionmaps") / (stem + ".png"));
+    for (const auto& root : roots) {
+        auto fit = root / "data/missions" / (stem + ".fit");
+        auto pak = root / "data/missions" / (stem + ".pak");
+        auto png = root / "data/art/missionmaps" / (stem + ".png");
+        if (fs::exists(fit)) p.missionFit = std::move(fit);
+        if (fs::exists(pak)) p.pak = std::move(pak);
+        if (fs::exists(png)) p.png = std::move(png);
+        if (!p.missionFit.empty() || !p.pak.empty() || !p.png.empty()) break;
+    }
     std::string color = p.missionFit.empty() ? std::string() : fitValue(slurp(p.missionFit), "ColorMap", "ColorMapName");
     if (color.empty()) color = p.mission;
     for (const char* suffix : {".burnin.jpg", ".burnin.tga", ".tga", ".jpg", ".png"})
         if (p.colormap.empty()) p.colormap = find(fs::path("data/textures") / (color + suffix));
     return p;
+}
+
+inline std::optional<Plan> plan(const fs::path& modsRoot, std::string_view key) {
+    const auto at = key.find("::");
+    if (at == std::string_view::npos || at == 0 || at + 2 >= key.size()) return std::nullopt;
+    const auto mod = key.substr(0, at), fit = key.substr(at + 2);
+    const auto roots = modRoots(modsRoot, mod);
+    const auto mission = fitValue(slurp(roots.front() / "data" / "campaign" / (std::string(fit) + ".fit")), "Group0Mission0", "FileName");
+    if (mission.empty()) return std::nullopt;
+    return missionPlan(modsRoot, mod, mission);
 }
 }  // namespace mc2::campaign_preview

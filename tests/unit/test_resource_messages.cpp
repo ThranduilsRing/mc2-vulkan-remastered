@@ -126,6 +126,8 @@ TEST_CASE("stock templates format exactly like the old sprintf")
     const unsigned long players = 8;
     CHECK(mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>(players) == printfLike(stockTemplate(IDS_MP_LM_MAP_LIST_MAX_PLAYERS), static_cast<long>(players)));
     CHECK(mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>(players) == "8 MAX PLAYERS");
+    CHECK(mc2msg::message<IDS_MP_LM_MAP_LIST_MAX_PLAYERS>(1) == "1 MAX PLAYERS");
+    CHECK(mc2msg::message<IDS_MP_LM_MAP_LIST_TYPE>("Capture") == "MISSION TYPE : Capture");
 }
 
 TEST_CASE("a mission name holding percent signs is an argument, never a format string")
