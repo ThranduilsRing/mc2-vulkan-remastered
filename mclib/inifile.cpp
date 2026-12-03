@@ -13,7 +13,8 @@
 
 #include "inifile_internal.h"
 #include "mc2fmt.h"
-
+#include <cstdint>
+#include <cstring>
 
 //---------------------------------------------------------------------------
 // Static Globals
@@ -242,10 +243,7 @@ double FitIniFile::textToDouble (mc2::czstring num)
 	return(result);
 }
 
-int FitIniFile::textToInt(mc2::czstring num)
-{
-	return static_cast<int>(textToLong(num));
-}
+int FitIniFile::textToInt(mc2::czstring text) { return static_cast<int>(textToLong(text)); }
 
 long FitIniFile::textToLong(mc2::czstring num)
 {
@@ -739,11 +737,11 @@ long FitIniFile::writeIdLong (std::string_view varName, long value)
 }
 
 //---------------------------------------------------------------------------
-long FitIniFile::writeIdShort(std::string_view varName, short value)
-{
+long FitIniFile::writeIdShort(std::string_view name, short value) {
 	char row[255];
-	mc2::fmt::to_buf(row, "s {} = {:d}\r\n", varName, static_cast<int>(value));
-	return write(reinterpret_cast<MemoryPtr>(row), strlen(row));
+	mc2::fmt::to_buf(row, "s {} = {:d}\r\n", name, static_cast<int>(value));
+	const auto bytes = strlen(row);
+	return write(reinterpret_cast<MemoryPtr>(row), bytes);
 }
 //---------------------------------------------------------------------------
 long FitIniFile::writeIdChar (std::string_view varName, char value)
