@@ -1,0 +1,56 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#define MC2_SUN_TLAS_SET 0
+#define MC2_RT_SUN_BAKE
+#include "include/rt_sun_shadow.glsl"
+
+layout(local_size_x=8, local_size_y=8) in;
+layout(std430, set=0, binding=14) readonly buffer Height { float heights[]; };
+layout(std430, set=0, binding=15) readonly buffer FineHeight { float fineHeights[]; };
+layout(push_constant) uniform BakeChunk {
+    vec4 sun;
+    float halfMap;
+    float visualBlend;
+    int mapSide;
+    int fineSide;
+    uint side;
+    uint chunk;
+} pc;
+
+float heightAt(vec2 grid, int side, bool fine) {
+    vec2 p = clamp(grid, vec2(0.0), vec2(side - 1));
+    ivec2 a = ivec2(p);
+    ivec2 b = min(a + 1, ivec2(side - 1));
+    ivec4 ix = ivec4(a.x, b.x, a.x, b.x) + side * ivec4(a.y, a.y, b.y, b.y);
+    vec4 h = fine ? vec4(fineHeights[ix.x], fineHeights[ix.y], fineHeights[ix.z], fineHeights[ix.w])
+                  : vec4(heights[ix.x], heights[ix.y], heights[ix.z], heights[ix.w]);
+    vec2 f = fract(p);
+    // Terrain patch quads are split on the northwest/southeast diagonal.
+    return h.x + (h.y - h.x) * max(f.x - f.y, 0.0) + (h.z - h.x) * max(f.y - f.x, 0.0)
+               + (h.w - h.x) * min(f.x, f.y);
+}
+
+float receiverHeight(vec2 p) {
+    float h = heightAt(p, pc.mapSide, false);
+    if (pc.fineSide <= 1) return h;
+    return mix(h, heightAt(p * 4.0, pc.fineSide, true), pc.visualBlend);
+}
+
+void main() {
+    uvec2 xy = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(xy, uvec2(kTerrainSunSide)))) return;
+    uvec2 chunkXY = uvec2(pc.chunk % pc.side, pc.chunk / pc.side);
+    vec2 grid = (vec2(chunkXY) + vec2(xy) / float(kTerrainSunIntervals)) * (kTerrainSunChunkWorld / 128.0);
+    float h = receiverHeight(grid);
+    vec2 dh = vec2(receiverHeight(grid + vec2(0.125, 0.0)) - receiverHeight(grid - vec2(0.125, 0.0)),
+                   receiverHeight(grid + vec2(0.0, 0.125)) - receiverHeight(grid - vec2(0.0, 0.125)));
+    vec3 normal = normalize(vec3(-dh.x, dh.y, 32.0));
+    vec3 world = vec3((grid * 128.0 - pc.halfMap) * vec2(1.0, -1.0), h);
+    SunRing ring = rtSunRing(world, normal, pc.sun.xyz, false, pc.sun.w);
+    float visibility = rtSunVisibilityRing(ring, 0.0, 1.0);
+    uint index = terrainSunBase(pc.side * pc.side, pc.chunk) + xy.x + xy.y * kTerrainSunSide;
+    terrainSun[index] = packHalf2x16(vec2(visibility, h));
+}
