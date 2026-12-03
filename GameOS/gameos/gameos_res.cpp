@@ -43,7 +43,7 @@ std::optional<std::string_view> lookupResourceString(HSTRRES handle, DWORD id)
     }
     else if (handle->lookup)
     {
-        if (const char* text = handle->lookup(id))
+        if (auto text = handle->lookup(id))
             return std::string_view(text);
     }
     return std::nullopt;
