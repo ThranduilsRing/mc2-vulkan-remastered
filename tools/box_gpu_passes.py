@@ -114,9 +114,11 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d))
     if pose:
         env.update(MC2_CAMERA_PARK=pose)
-        env.setdefault("MC2_VK_DEVICE", "2070" if os.name == "nt" else "NVIDIA")
+        env["MC2_VK_DEVICE"] = "2070" if os.name == "nt" else "NVIDIA"
     cmd = [*prefix, sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", mission, "--duration", str(duration),
            "--keep-logs", "--exe", str(Path(install) / ("mc2.exe" if os.name == "nt" else "mc2"))]
+    if prefix and os.name == "nt":
+        cmd += ["--gpu", "2070"]
     if ref_commit:   # the exe under test is not worktree HEAD (the before arm of an A/B)
         cmd += ["--ref-commit", ref_commit]
     p = subprocess.run(cmd, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
@@ -163,16 +165,19 @@ def do_nvprof(a):
     (out / "gpu_passes.txt").write_text(report + "\n", encoding="utf-8")
     print(report)
     metrics = {}
+    workloads = 0
     if db.is_file():
         with sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True) as con:
             tables = {name for name, in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "VULKAN_WORKLOAD" in tables:
+                workloads, = con.execute("SELECT COUNT(*) FROM VULKAN_WORKLOAD").fetchone()
             if {"GPU_METRICS", "TARGET_INFO_GPU_METRICS"} <= tables:
                 metrics = dict(con.execute("SELECT metricName, avg(value) FROM GPU_METRICS "
-                                           "JOIN TARGET_INFO_GPU_METRICS USING (metricId) GROUP BY metricName"))
+                                           "JOIN TARGET_INFO_GPU_METRICS USING (typeId, metricId) GROUP BY metricName"))
     (out / "gpu_metrics.json").write_text(json.dumps({"scope": "whole capture, device-wide", "means": metrics}, indent=1),
                                          encoding="utf-8")
-    print(f"[nvprof] trace={trace} device metric series={len(metrics)}")
-    return int(rc != 0 or not trace.is_file() or not scopes.get("Frame.span", {}).get("measured"))
+    print(f"[nvprof] trace={trace} Vulkan workloads={workloads} device metric series={len(metrics)}")
+    return int(rc != 0 or not trace.is_file() or not workloads or not scopes.get("Frame.span", {}).get("measured"))
 
 
 def run_parked(install, out, mission, label, pose, duration, skip=SKIP_WINDOWS):
