@@ -324,7 +324,11 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolve(mc2::czstring override
     const std::string cls  = normalizeKey(overrideClass);
     const std::string name = normalizeKey(appearanceName);
     for (const auto& r : records_)
-        if (r.overrideClass == cls && r.appearanceName == name) return &r;
+        if (r.overrideClass == cls && r.appearanceName == name) {
+            if (cls == "tree" && r.manifestDir == "data/model_overrides" && !mc2::options::current().updatedTrees)
+                return nullptr;
+            return &r;
+        }
     return nullptr;
 }
 

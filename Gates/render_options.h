@@ -28,6 +28,7 @@ struct RenderOptions {
     int cameraView = 2; // 0 Stock, 1 Closer, 2 Wide
     int cursorSize = 0; // mouse cursor scale: 0 1x, 1 1.5x, 2 2x, 3 3x
     bool remasteredBuildings = false; // bundled building art (default OFF = Classic, owner 2026-11-13); Classic leaves campaign/mod assets intact
+    bool updatedTrees = false;
     bool stockOverlayConcrete = false; // concrete look: false = new detail layers + terrain-matched overlay cement (default), true = stock overlay splotches
     // Post-process look.
     bool  postCas          = false;   // contrast-adaptive sharpening on the final image
@@ -160,6 +161,7 @@ inline constexpr Option kOptions[] = {
     detail::floatOpt("TexMipBias",                    &RenderOptions::texMipBias, -1.0, 1.0),
     detail::boolOpt ("PropSpecularAA",                &RenderOptions::propSpecularAA),
     detail::floatOpt("RenderScale",                   &RenderOptions::renderScale, 0.5, 1.0),
+    detail::boolOpt ("UpdatedTrees",                  &RenderOptions::updatedTrees),
 };
 
 inline constexpr std::size_t kOptionCount = sizeof(kOptions) / sizeof(kOptions[0]);
