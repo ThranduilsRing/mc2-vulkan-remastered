@@ -122,20 +122,18 @@ def test_classic_fitting_and_placement_routes():
     assert "std::unexpected(NO_MORE_ARMOR)" in body(STATS, "LogisticsVariant::removeComponent(")
 
 
-def test_world_marker_scene_depth_and_compass_overlay():
+def test_world_hud_markers_composite_over_water_and_grass():
+    # Owner 11-14, re-ruled 12-03 after the M8 regression: the red sensor/move diamonds and the compass draw on top of
+    # water and grass. Routing world HUD markers to scene depth (a79bb42af) sank them under water.
     path = "mclib/preview_draw.cpp"
     reserve = body(path, "void TG_Shape::ReserveCpuDraw")
-    assert 'if ((hud && !S_stricmp(myType->getNodeId(), "compassplane")) ||' in reserve
-    assert "cpuDrawFlags(theShape->alphaTestOn, false, clamped)" in reserve
-    assert "addTriangleBulk(node, flags," in reserve
+    assert "if (hud || !renderTGLShapes" in reserve
+    assert "cpuDrawFlags(theShape->alphaTestOn, hud, clamped)" in reserve
     draw = body(path, "void TG_Shape::CpuDraw")
-    assert 'compass = hud && !S_stricmp(theShape->getNodeId(), "compassplane")' in draw
-    assert "cpuDrawFlags(theShape->alphaTestOn, compass, clamped)" in draw
-    assert re.search(r"projectClip\(farClipped\[0\], out\[0\]\);.*?"
-                     r"if \(!hud && forcedZ >= 0.0f\)\s+out\[0\].z = out\[1\].z = out\[2\].z = forcedZ;",
-                     draw, re.S)
-    assert re.search(r"if \(compass\) \{[^}]*gos_DrawTriangles\(out, 3\);[^}]*\} else \{\s+"
-                     r"mc2::renderSubmissions\(\).addVertices\(node, out, flags\);", draw)
+    assert "cpuDrawFlags(theShape->alphaTestOn, hud, clamped)" in draw
+    assert "if (!compass && forcedZ >= 0.0f)" in draw
+    assert re.search(r"\} else if \(hud\) \{", draw)
+    assert "else if (compass) {" not in draw
 
 
 @pytest.mark.parametrize(("strength", "height", "distance", "gain"), [
