@@ -46,6 +46,7 @@ import csv
 import ctypes
 import datetime
 import glob
+from fnmatch import fnmatchcase
 import hashlib
 import itertools
 import importlib.util
@@ -2429,6 +2430,12 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2.dll", "SDL2_mixer.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
+STALE_TOP_LEVEL += ("Banshee", "BT", "bt_gamma.log", "bt_nodediag.log", "clipdiag.bat", "clipdiag_log.txt",
+                    "hitch-catcher.bat", "play_bt2018mod.bat", "view-fidelity.bat", "run-editor-gltest.bat",
+                    "stderr_pstall.log", "sweep_stock_out.txt", "sweep_stock_err.txt", "pngcap.err",
+                    "logistics_debug.log", "mc2-strings.log", "launcher.log", "cam_smooth_trace.csv",
+                    "aseconv.exe", "makefst.exe", "makersp.exe", "pak.exe", "text_tool.exe", "viewer.exe")
+STALE_PATTERNS = ("forcepose_*.bat", "* - Copy.bat", "harness_*_stdout.txt", "harness_*_stderr.txt")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
 
 
@@ -2437,7 +2444,9 @@ def remove_stale_leftovers(target_dir, keep=()):
     manifest lists (`keep`, e.g. the editor deploy's Mission Editor.pdb) is payload, never a leftover."""
     removed = []
     kept = {k.replace("\\", "/").lower() for k in keep}
-    for rel in STALE_TOP_LEVEL:
+    names = sorted(name for name in os.listdir(target_dir)
+                   if any(fnmatchcase(name.lower(), pattern.lower()) for pattern in STALE_PATTERNS))
+    for rel in (*STALE_TOP_LEVEL, *names):
         p = os.path.join(target_dir, rel)
         if os.path.isfile(p) and rel.lower() not in kept:
             os.unlink(p)
