@@ -42,6 +42,38 @@ def test_failure_ids_and_fail_closed():
     assert not finish.inherited(['new failure'], ['old failure'], Path('a'), Path('b'))
 
 
+@pytest.mark.parametrize('new', [False, True])
+def test_contract_subrows_use_base_receipt(tmp_path, monkeypatch, new):
+    base, tip = 'b' * 40, 'a' * 40
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path))
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k:
+                        '' if 'status' in c else base if 'merge-base' in c else tip)
+    summary = ('=====\n  CONTRACT CHECK RESULTS\n  kit_art  1.00s  FAIL  <---\n'
+               '  --- kit_art ---\n    ... 5 lines elided ...\n')
+
+    def output(node):
+        return (f'--- kit_art ---\nVIOLATION: test_kit.py::{node}: NEW failure (not in the ledger)\n'
+                'FAILED test_kit.py::test_other - repeated pytest tail\n' + summary)
+
+    log = tmp_path / 'finish' / base / 'contracts.log'
+    log.parent.mkdir(parents=True)
+    log.write_text(output('test_old'), encoding='utf-8')
+    finish.write_json(finish.receipt_path(base), dict(schema=finish.SCHEMA, tip=base, verdict='FAIL',
+                      rows=[dict(name='contracts', status='NEW', log=str(log), failures=['<runner>'])]))
+    assert finish.failures('contracts', 1, summary) == ['<runner>']
+    current = output('test_new' if new else 'test_old')
+    monkeypatch.setattr(finish, 'run', lambda root, cmd, log:
+                        (1, current) if log.name == 'contracts.log' else (0, ''))
+    assert finish.check(tmp_path) == int(new)
+    doc = json.loads(finish.receipt_path(tip).read_text())
+    assert doc['verdict'] == ('FAIL' if new else 'PASS')
+    row = doc['rows'][-1]
+    assert row['base_receipt'] == str(finish.receipt_path(base))
+    assert row['classification'] == ({'kit_art\ntest_kit.py::test_new': 'NEW'} if new else
+                                     {'kit_art\ntest_kit.py::test_old': 'INHERITED'})
+
+
 def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys):
     sha = 'a' * 40
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path)
