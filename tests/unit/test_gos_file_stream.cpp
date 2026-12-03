@@ -1,7 +1,3 @@
-// V4: the GOS stream handle (gosFileStream) and its gos_* entry points.
-// Disk-only: archive and mod resolution live above this layer, so this
-// fixture pins the seek/read/close contract the layers above rely on.
-
 #include "gameos.hpp"
 #include "toolos.hpp"
 #include "fileio.hpp"
