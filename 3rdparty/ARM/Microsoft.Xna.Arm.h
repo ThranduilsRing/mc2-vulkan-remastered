@@ -1,80 +1,50 @@
-//-----------------------------------------------------------------------------
-// Wrapper to simplify using the ARM API from C++, via managed -> COM interop.
-//
-// Microsoft XNA
-// Copyright (C) Microsoft Corporation. All rights reserved.
-//-----------------------------------------------------------------------------
+#pragma once
 
-#ifndef __MICROSOFT_XNA_ARM_H__
-#define __MICROSOFT_XNA_ARM_H__
+#if defined(LINUX_BUILD)
 
-#ifdef LINUX_BUILD
-
-// sebi
-namespace Microsoft
+namespace Microsoft::Xna::Arm
 {
-	namespace Xna
-	{
-		namespace Arm
-		{
-			enum AssetType {
-				AssetType_Physical,
-			};
+enum AssetType { AssetType_Physical = 1, AssetType_Virtual };
+enum ProviderType { ProviderType_Primary, ProviderType_Secondary };
 
-			enum ProviderType {
-				ProviderType_Primary,
-			};
+struct IProviderRelationship
+{
+    void AddProperty(const char*, const char*) {}
+};
+using IProviderRelationshipPtr = IProviderRelationship*;
 
+struct IProviderAsset
+{
+    void AddProperty(const char*, const char*) {}
 
-			struct IProviderRelationship {
-				virtual void AddProperty(const char* key, const char* value) = 0;
-				virtual ~IProviderRelationship() {}
-			};
-			using IProviderRelationshipPtr = IProviderRelationship *;
-
-            struct IProviderAsset
-            {
-				virtual IProviderRelationshipPtr AddRelationship(const char* texture, const char* filename) = 0;
-				virtual void AddProperty(const char* key, const char* value) = 0;
-                virtual void Close(void) = 0;
-				virtual ~IProviderAsset() {};
-            };
-            using IProviderAssetPtr = IProviderAsset *;
-
-            struct IProviderEngine {
-				virtual IProviderAsset* OpenAsset(const char* iniName, AssetType, ProviderType) = 0;
-				virtual ~IProviderEngine() {};
-            };
-            using IProviderEnginePtr = IProviderEngine *;
-
-
-			class MyProviderRelationship : public IProviderRelationship {
-				virtual void AddProperty(const char* , const char* ) override {}
-			};
-
-			class MyProviderAsset : public IProviderAsset {
-			public:
-				virtual IProviderRelationshipPtr AddRelationship(const char*, const char*) override { return new MyProviderRelationship(); }
-				virtual void AddProperty(const char* , const char* ) override {}
-				virtual void Close(void) override {}
-			};
-
-			class MyProviderEngine : public IProviderEngine {
-			public:
-				IProviderAsset* OpenAsset(const char* iniName, AssetType, ProviderType) override {
-					return new MyProviderAsset();
-				}
-			};
-
-			inline IProviderEnginePtr CreateProviderEngine(const char *toolName, const char *toolVersion) {
-				(void)toolName;
-				(void)toolVersion;
-				return new MyProviderEngine();
-			}
-        }
+    IProviderRelationshipPtr AddRelationship(const char*, const char*)
+    {
+        return &relationship;
     }
-}
 
+    void Close() {}
+
+private:
+    IProviderRelationship relationship;
+};
+using IProviderAssetPtr = IProviderAsset*;
+
+struct IProviderEngine
+{
+    IProviderAssetPtr OpenAsset(const char*, AssetType, ProviderType) { return &asset; }
+
+private:
+    IProviderAsset asset;
+};
+using IProviderEnginePtr = IProviderEngine*;
+
+// The editor uses the same metadata calls on hosts without the COM provider.
+inline IProviderEnginePtr CreateProviderEngine(const char*, const char*)
+{
+    static IProviderEngine provider;
+    return &provider;
+}
+} // namespace Microsoft::Xna::Arm
 
 #else
 
@@ -113,5 +83,3 @@ namespace Microsoft
 
 
 #endif // LINUX_BUILD
-
-#endif // __MICROSOFT_XNA_ARM_H__
