@@ -112,16 +112,16 @@ TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsi
     CHECK((closed[1].key == "::tutorial" && closed[1].text == "Training Sims"));
     CHECK((closed[2].key == "group:MC2X" && closed[2].text == "+ MC2X (3)"));
     CHECK((closed[3].key == "group:MechCommander Omnitech" && closed[3].text == "+ MechCommander Omnitech (5)"));
-    CHECK(closed[4].text == "+ Other Campaigns (1)");
+    CHECK((closed[4].key == "other-mod::campaign" && closed[4].text == "Other Campaign"));   // a family of one is top level
     const auto open = campaignListRows(entries, all);
-    REQUIRE(open.size() == 14);
+    REQUIRE(open.size() == 13);
     CHECK((open[2].text == "- MC2X (3)" && open[4].key == "MC2X-DEE::tutorial" && open[4].text == "    Metropolitan - Dead End"));
     CHECK((open[5].key == "keid-v::campaign" && open[5].text == "    [Keid-V] Young Clan Rebellion"));
     CHECK((open[6].text == "- MechCommander Omnitech (5)" && open[7].key == "clan-wars::campaign" && open[10].key == "laskos::campaign"));
     CHECK((open[11].key == "magic-expansion::campaign" && open[11].text == "    Magic Expansion"));
     CHECK((open[8].key == "exodus-original::exodus" && open[8].text == "    Exodus (0 missions)"));
     CHECK((open[9].key == "exodus-mco::campaign" && open[9].text == "    Exodus (1 mission)"));
-    CHECK((open[13].key == "other-mod::campaign" && open[13].text == "    Other Campaign"));
+    CHECK((open[12].key == "other-mod::campaign" && open[12].text == "Other Campaign"));
     fs::remove_all(root);
 }
 
