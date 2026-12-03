@@ -117,7 +117,7 @@ TEST_CASE("contact visibility: production consumers read the shared snapshot")
     for (const char* file : {"code/mech_update.cpp", "code/gvehicl_update.cpp"}) {
         const auto text = source(file);
         CHECK(text.find("view.contact = contactView") != std::string::npos);
-        CHECK(text.find("appearance->contactView = view.contact") != std::string::npos);
+        CHECK(text.find("appearance->contactView = mc2::radar::worldContact(view.contact,") != std::string::npos);   // drawn copy: foot infantry lose the sensor marker
         CHECK(text.find("setSensorLevel(view.contact.sensorLevel())") != std::string::npos);
         CHECK(text.find("setAlphaValue(view.contact.model ? 0xff : 0)") != std::string::npos);
         CHECK(text.find("setAlphaValue(contactView.model ? 0xff : 0)") != std::string::npos); // tick push agrees with the draw
