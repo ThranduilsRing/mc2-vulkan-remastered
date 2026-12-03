@@ -199,6 +199,8 @@ def _available(command, root, cache, gpu, env):
 
 
 def available(command: list, root: Path, cache: Path = CACHE_ROOT, gpu: str | None = None, env=None) -> Path | None:
+    if not (cache / ".lock").is_file():
+        return None
     with _cache_lock(cache) as locked:
         return _available(command, root, cache, gpu, env) if locked else None
 

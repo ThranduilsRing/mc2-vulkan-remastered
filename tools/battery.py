@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import ntpath
 import os
 import subprocess
 import sys
@@ -44,7 +45,12 @@ OWNER_INSTALL_ROOT = "A:/Games/mc2-opengl/"
 
 
 def install_is_owner_owned(install):
-    return (os.path.abspath(str(install)).replace("\\", "/").lower().rstrip("/") + "/").startswith(OWNER_INSTALL_ROOT.lower())
+    path = str(install)
+    if os.name != "nt" and ntpath.splitdrive(path)[0] and ntpath.isabs(path):
+        path = ntpath.normpath(path)
+    else:
+        path = os.path.abspath(path)
+    return (path.replace("\\", "/").lower().rstrip("/") + "/").startswith(OWNER_INSTALL_ROOT.lower())
 RESAVE_MISSIONS = ("mc2_01", "mc2_03", "mc2_10", "mc2_16", "mc2_24")
 #: mc2_10 last: it is the slow one under host load (run-book step 5).
 DET_MISSIONS = ("mc2_01", "mc2_03", "mc2_16", "mc2_17", "mc2_24", "mc2_10")
