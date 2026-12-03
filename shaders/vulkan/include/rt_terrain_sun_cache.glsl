@@ -1,6 +1,6 @@
 // One texture grid per 20-cell terrain LOD chunk. Shared boundary samples
 // let each chunk filter independently as its neighbours become available.
-const uint kTerrainSunIntervals = 256u;
+const uint kTerrainSunIntervals = 1024u;
 const uint kTerrainSunSide = kTerrainSunIntervals + 1u;
 const float kTerrainSunChunkWorld = 20.0 * 128.0;
 const uint kTerrainSunHeader = 6u; // half-map, chunk side, sun.xyzw
@@ -35,8 +35,9 @@ float terrainSunVisibility(vec3 world, vec4 sun) {
     vec2 a = mix(unpackHalf2x16(terrainSun[i]), unpackHalf2x16(terrainSun[i + 1u]), f.x);
     vec2 b = mix(unpackHalf2x16(terrainSun[i + kTerrainSunSide]), unpackHalf2x16(terrainSun[i + kTerrainSunSide + 1u]), f.x);
     vec2 sampleValue = mix(a, b, f.y);
-    // Elevated objects, skirts and displaced surfaces outside the cache's
-    // receiver height need a ray from their own position.
-    return abs(world.z - sampleValue.y) <= 4.0 ? sampleValue.x : -1.0;
+    // At grazing sun angles a small height error moves the shadow across many texels.
+    float halfTexel = 0.5 * kTerrainSunChunkWorld / float(kTerrainSunIntervals);
+    float heightTolerance = min(4.0, halfTexel * sun.z / max(length(sun.xy), 0.001));
+    return abs(world.z - sampleValue.y) <= heightTolerance ? sampleValue.x : -1.0;
 }
 #endif
