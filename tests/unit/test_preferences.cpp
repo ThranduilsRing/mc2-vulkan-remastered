@@ -251,7 +251,7 @@ TEST_CASE("Preferences/fresh options.cfg writes no GameRules key until one diffe
     CPrefs fresh; REQUIRE(fresh.load() == 0);   // no options.cfg: the create path
     CHECK(mc2::mods::selected(fresh.gameRules.mods, "magic-ballistic-weapons"));   // new campaigns default to the Magic packs
     CHECK(mc2::mods::selected(fresh.gameRules.mods, "magic-gamesys-tweaks"));
-    CHECK(fresh.gameRules.ai == 0);
+    CHECK(fresh.gameRules.ai == 1);   // and the Magic Enhanced AI (owner 12-03)
     REQUIRE(fresh.save().has_value());
     CHECK(mc2::options::cfg::readTextFile("options.cfg").find("GameRules") == std::string::npos);
     fresh.gameRules.heat = mc2::rules::kHeatHarsh;
