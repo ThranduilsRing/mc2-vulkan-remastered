@@ -117,6 +117,7 @@ TEST_CASE("prop_lod_tier_cache/shared_target_dynamic_order") {
 
 TEST_CASE("prop_feed_equivalence: ordered payload and packet command bytes across lifecycle") {
     std::vector<GpuStaticPropInstance> flat, original;
+    std::vector<PropInstanceRun> published;
     PropTypeGeneration oldTypes, newTypes;
     for (uint32_t frame = 0; frame < 12; ++frame) {
         CAPTURE(frame);
@@ -132,16 +133,23 @@ TEST_CASE("prop_feed_equivalence: ordered payload and packet command bytes acros
                 inst.flags = frame == 5 ? 7 : 1;
             }
         }
+        const auto previous = original;
         original.clear(); size_t cursor = 0;
+        published.clear();
+        bool changed = false;
         for (const auto& block : blocks) {
             original.insert(original.end(), block.begin(), block.end());
-            appendPropFeed(flat, cursor, std::span<const GpuStaticPropInstance>(block));
+            if (!block.empty()) published.push_back({block.front().typeID, static_cast<uint32_t>(cursor), static_cast<uint32_t>(block.size())});
+            changed |= appendPropFeed(flat, cursor, std::span<const GpuStaticPropInstance>(block));
         }
+        changed |= flat.size() != cursor;
+        CHECK(changed == (previous.size() != original.size() ||
+            (!original.empty() && std::memcmp(previous.data(), original.data(), original.size() * sizeof(original[0])) != 0)));
         flat.resize(cursor);
         REQUIRE(flat.size() == original.size());
         CHECK((flat.empty() || std::memcmp(flat.data(), original.data(), flat.size() * sizeof(flat[0])) == 0));
         const auto a = std::span<const GpuStaticPropInstance>(original), b = std::span<const GpuStaticPropInstance>(flat);
-        CHECK(oldTypes.update(a) == newTypes.update(b));
+        CHECK(oldTypes.update(a) == newTypes.updateRuns(published));
         auto commands = [&](auto feed) {
             std::vector<std::array<uint32_t, 8>> bytes;
             for (uint32_t i = 0; i < feed.size();) {
