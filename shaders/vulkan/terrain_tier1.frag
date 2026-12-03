@@ -132,6 +132,10 @@ vec2 mv_fineGrad(ivec2 p) {
                   mv_fineH(p + ivec2(0, 1)) - mv_fineH(p - ivec2(0, 1))) / 64.0;
 }
 
+vec2 mv_cachedFineGrad(int word) {
+    return vec2(heightsFine[word], heightsFine[word + 1]);
+}
+
 // Bilinear height of the 32 wu visual grid at a world XY.
 float mv_fineHeightAt(vec2 w) {
     vec2 fc = vec2(w.x + uT.halfMap, uT.halfMap - w.y) / 32.0;
@@ -139,18 +143,17 @@ float mv_fineHeightAt(vec2 w) {
     vec2 f = fc - vec2(i0);
     return mix(mix(mv_fineH(i0), mv_fineH(i0 + ivec2(1, 0)), f.x), mix(mv_fineH(i0 + ivec2(0, 1)), mv_fineH(i0 + ivec2(1, 1)), f.x), f.y);
 }
-// Horizontal distance from a dry pixel to the water, walking downhill along the surface (8 wu steps, up to 112 wu);
-// 1e4 when the descent does not reach the water plane. The shoreline bands measure THIS, not a height-through-slope
-// projection, so a gentle hollow far above and far from the river is no beach.
-float mv_waterRun(vec2 w, float waterZ) {
-    vec2 g = vec2(mv_fineHeightAt(w + vec2(16.0, 0.0)) - mv_fineHeightAt(w - vec2(16.0, 0.0)),
-                  mv_fineHeightAt(w + vec2(0.0, 16.0)) - mv_fineHeightAt(w - vec2(0.0, 16.0)));
-    if (dot(g, g) < 1e-8) return 1e4;
-    vec2 dir = -normalize(g);
+// Probe downhill along the shaded slope. Coarse steps can miss narrow wet
+// dips, but a dry hollow still needs a height sample at or below water level.
+float mv_waterRun(vec2 w, float waterZ, vec2 downhill) {
+    if (dot(downhill, downhill) < 1e-8) return 1e4;
+    const float stepWU = 28.0;
+    vec2 stepXY = normalize(downhill) * stepWU;
     float prevH = mv_fineHeightAt(w);
-    for (int k = 1; k <= 14; ++k) {
-        float h = mv_fineHeightAt(w + dir * (8.0 * float(k)));
-        if (h <= waterZ) return 8.0 * (float(k) - 1.0 + (prevH - waterZ) / max(prevH - h, 1e-4));
+    for (int k = 1; k <= 4; ++k) {
+        float h = mv_fineHeightAt(w + stepXY * float(k));
+        // Refine the crossing inside this bracket if the swash needs more detail.
+        if (h <= waterZ) return stepWU * (float(k) - 1.0 + clamp((prevH - waterZ) / max(prevH - h, 1e-4), 0.0, 1.0));
         prevH = h;
     }
     return 1e4;
@@ -168,8 +171,21 @@ vec3 mv_smoothTerrainNormal(vec2 worldXY) {
         vec2  fc = vec2(worldXY.x + uT.halfMap, uT.halfMap - worldXY.y) / 32.0;
         ivec2 i0 = ivec2(floor(fc));
         vec2  f  = fc - vec2(i0);
-        vec2 gF = mix(mix(mv_fineGrad(i0), mv_fineGrad(i0 + ivec2(1, 0)), f.x),
-                      mix(mv_fineGrad(i0 + ivec2(0, 1)), mv_fineGrad(i0 + ivec2(1, 1)), f.x), f.y);
+        const int V = int(uT.visualSide);
+        vec2 g00, g10, g01, g11;
+        if (all(greaterThanEqual(i0, ivec2(0))) && all(lessThan(i0, ivec2(V - 1)))) {
+            int word = 3 * V * V + (V + 2) * (V + 2) + 2 * (i0.y * V + i0.x);
+            g00 = mv_cachedFineGrad(word);
+            g10 = mv_cachedFineGrad(word + 2);
+            g01 = mv_cachedFineGrad(word + 2 * V);
+            g11 = mv_cachedFineGrad(word + 2 * V + 2);
+        } else {
+            g00 = mv_fineGrad(i0);
+            g10 = mv_fineGrad(i0 + ivec2(1, 0));
+            g01 = mv_fineGrad(i0 + ivec2(0, 1));
+            g11 = mv_fineGrad(i0 + ivec2(1, 1));
+        }
+        vec2 gF = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y);
         gradient = mix(gradient, gF, clamp(uT.visualDisplaceFar, 0.0, 1.0));
     }
     return normalize(vec3(gradient, 1.0));
@@ -720,7 +736,8 @@ void main() {
             float nzc        = clamp(abs(macroN.z), 0.0, 0.9995);
             float sinSlope   = max(sqrt(max(1.0 - nzc * nzc, 1e-6)), 0.03);
             float horizDist  = max(aboveWater, 0.0) * (nzc / sinSlope);
-            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < 0.4 * 120.0) horizDist = mv_waterRun(v_worldPos.xy, uT.shorelineWaterElev);
+            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < 0.4 * 120.0)
+                horizDist = mv_waterRun(v_worldPos.xy, uT.shorelineWaterElev, macroN.xy);
             // Coastal look (owner refs 1/4/6): a pale sand beach above the swash that continues under the shallows, where
             // the Beer-Lambert below turns it jade; gentle slopes only, so cliffs and quays keep their own colour.
             // Close up (ref 6) a dark wet strip follows the swash, and a lacy white swash sheet runs up the sand.
