@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import sys
 import unittest
 from unittest.mock import patch
 import uuid
@@ -297,6 +298,7 @@ class EditorObjectMgr { public:
         self.assertNotEqual(before, run(changed, 'wrong-order'))
         print(f'Save order fixture artifacts: {output}')
 
+    @unittest.skipUnless(sys.platform == "win32", "Frozen Windows editor uses the MSVC _strlwr runtime")
     def test_equal_squad_export_preserves_first_minimum_and_player_order(self):
         self.save_order_fixture('saveMechs', r'''
 int main() {
@@ -310,6 +312,7 @@ int main() {
                                'unitsByPlayer[alignment].push_back((*iter));',
                                'unitsByPlayer[alignment].insert(unitsByPlayer[alignment].begin(), (*iter));'))
 
+    @unittest.skipUnless(sys.platform == "win32", "Frozen Windows editor uses the MSVC _alloca intrinsic")
     def test_nav_export_preserves_custom_swap_permutation(self):
         self.save_order_fixture('saveDropZones', r'''
 int main() {
@@ -320,6 +323,7 @@ int main() {
 }
 ''', lambda text: text.replace('break;', 'cur = pObjects[i];'))
 
+    @unittest.skipUnless(sys.platform == "win32", "Frozen selection loop relies on the Windows heap after deleting an iterator")
     def test_selection_preserves_borrowed_copies_unique_order_and_roster_sync(self):
         root = Path(__file__).resolve().parents[2]
         output = Path(tempfile.gettempdir()) / 'mc2-el9-selection' / uuid.uuid4().hex
@@ -440,6 +444,7 @@ int main() {
         run(mutated, 'wrong-order', False)
         print(f'Selection fixture artifacts: {output}')
 
+    @unittest.skipUnless(sys.platform == "win32", "Frozen Windows editor catalog uses the MSVC __int64 type")
     def test_catalog_append_retains_names_order_first_match_and_value_copies(self):
         root = Path(__file__).resolve().parents[2]
         output = Path(tempfile.gettempdir()) / 'mc2-el8-catalog' / uuid.uuid4().hex

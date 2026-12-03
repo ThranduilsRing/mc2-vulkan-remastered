@@ -33,6 +33,10 @@
 #include "../../RenderCore/ResolutionContract.h"  // META-FIX design D: MC2_RES_ASSERT audit
 #include "vk_shared_gbuffer_gate.h"        // mc2vkgate::umbrellaOn (the VK umbrella adapter)
 #include <stdio.h>
+#ifdef _WIN32
+#include <io.h>
+#include "player_log.h"
+#endif
 #include <stdlib.h>
 #include <vector>
 #include <unordered_set>
@@ -830,16 +834,15 @@ namespace {
 int gameos_main(int argc, char** argv)
 {
 #ifdef _WIN32
-    // Explorer launches the GUI executable without stdio handles. Keep a buffered
-    // log in that case and preserve any pipes supplied by launchers and harnesses.
+    // Explorer launches the GUI executable without stdio handles.
     const bool playerLog = _fileno(stdout) < 0 && _fileno(stderr) < 0;
-    if (playerLog) {
-        std::freopen("mc2.log", "a", stdout);
-        std::freopen("mc2.log", "a", stderr);
-    }
 #else
     constexpr bool playerLog = false;
 #endif
+    if (!playerLog) {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        setvbuf(stderr, nullptr, _IONBF, 0);
+    }
     g_startup_t0 = SDL_GetPerformanceCounter();
     RenderCore::TextureService textures;
     RenderCore::TextureServiceScope textureScope(textures);
@@ -870,14 +873,6 @@ int gameos_main(int argc, char** argv)
     // The saved content choice was just applied: forget every gate a static initialiser cached.
     mc2::gate::invalidateAll();
 
-    // Make stdout line-buffered (was fully buffered on Windows when redirected, hiding
-    // output past the last explicit fflush before a crash). Harmless for interactive
-    // runs; invaluable for diagnosing startup crashes when stdout is piped to a file.
-    if (!playerLog) {
-        setvbuf(stdout, nullptr, _IONBF, 0);
-        setvbuf(stderr, nullptr, _IONBF, 0);
-    }
-
     // MC2_LOG master log gate. stdout is UNBUFFERED (above), so every
     // per-mission telemetry printf flushes synchronously -> 400ms+ console
     // hitches when stdout is connected (a console or a pipe). Default
@@ -897,17 +892,31 @@ int gameos_main(int argc, char** argv)
     // LOGGING-FACADE-P0 (A3): the facade parses MC2_LOG here, BEFORE the redirect,
     // and decides stream liveness: set to anything (incl. legacy "1", or a
     // "cat:level" spec) = live; unset = redirect, exactly as before.
-    if (!mc2::log::init() && !playerLog) {
+    const bool logEnabled = mc2::log::init();
+    if (!logEnabled || playerLog) {
 #ifdef _WIN32
         const char* nullDevice = "NUL";
 #else
         const char* nullDevice = "/dev/null";
 #endif
-        FILE* sink = freopen(nullDevice, "w", stdout);
-        (void)sink;  // NUL is always present on Windows; if it failed, the stream
-                     // simply stays connected (correct but hitchy) -- never fatal.
-        FILE* esink = freopen(nullDevice, "w", stderr);
-        (void)esink;
+#ifdef _WIN32
+        auto* log = logEnabled ? openPlayerLog("mc2.log", "mc2.prev.log") : nullptr;
+#endif
+        for (auto* stream : {stdout, stderr}) {
+            if (!freopen(nullDevice, "w", stream))
+                continue;
+#ifdef _WIN32
+            // The two descriptors share one file position. NUL covers log open failure.
+            if (log && _dup2(_fileno(log), _fileno(stream)) != 0 &&
+                !freopen(nullDevice, "w", stream))
+                continue;
+#endif
+            setvbuf(stream, nullptr, _IONBF, 0);
+        }
+#ifdef _WIN32
+        if (log)
+            fclose(log);
+#endif
     }
 
     mc2::net::redirectLogs();
