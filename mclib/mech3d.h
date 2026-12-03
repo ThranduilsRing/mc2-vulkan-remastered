@@ -85,6 +85,36 @@ inline constexpr int GestureGetUp = 22;
 inline constexpr int GestureFallenForward = 23;
 inline constexpr int GestureFallenBackward = 24;
 inline constexpr int MaxGestures = 25;
+inline constexpr const char* MechAnimationNames[MaxGestures+2] =
+{
+	"StandToPark",		//GesturePark							 0 -- Park
+	"ParkToStand",		//GestureParkToStand					 1 -- ParkToStand
+	"",					//GestureStand							 2 -- Stand
+	"STtoWK",			//GestureStandToWalk					 3 -- StandToWalk
+	"Walk",				//GestureWalk							 4 -- Walk
+	"StandToPark",		//GestureStandToPark					 5 -- StandToPark
+	"WKtoRN",			//GestureWalkToRun						 6 -- WalkToRun
+	"Run",				//GestureRun							 7 -- Run
+	"RNToWK",			//GestureRunToWalk						 8 -- RunToWalk
+	"Walk",				//GestureReverse						 9 -- Reverse
+	"WKtoST",			//GestureStandToReverse					10 -- StandToReverse
+	"LimpLeft",			//GestureLimpLeft						11 -- LimpLeft
+	"LimpRight",		//GestureLimpRight						12 -- LimpRight
+	"Idle",				//GestureIdle							13 -- Idle
+	"FallBackward",		//GestureFallBackward					14 -- FallBackward
+	"FallForward",		//GestureFallForward					15 -- FallForward
+	"HitFront",			//GestureHitFront						16 -- HitFront
+	"HitBack",			//GestureHitBack						17 -- HitBack
+	"HitLeft",			//GestureHitLeft						18 -- HitLeft
+	"HitRight",			//GestureHitRight						19 -- HitRight
+	"Jump",				//GestureJump							20 -- Jump
+	"GetupBack",		//GestureRollover						21 -- Getup from FallBack
+	"GetupFront",		//GestureGetup							22 -- Getup from FallForward
+	"FallForward",		//GestureFallenForward					23 -- Fallen Forward (Single Frame, mech on ground)
+	"FallBackward",		//GestureFallenBackward					24 -- Fallen Backward (Single Frame, mech on ground)
+	"FallBackwardDam",	//Destroyed States
+	"FallForwardDam"	//Destroyed States
+};
 
 #define MAX_MECH_ANIMATIONS				MaxGestures
 

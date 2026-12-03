@@ -40,7 +40,7 @@ private:
 	} modsPanel;
 	mcScrollBar modsScroll;
 	int modOffset = 0, highlightedMod = 0;
-	std::string modNotice;	// confirm line after a toggle with a warning (compat-core on a stock campaign)
+	std::string modNotice;	// confirm line after enabling compatibility models
 	void refreshMods();
 	void refreshRows();
 	void refreshAi();
