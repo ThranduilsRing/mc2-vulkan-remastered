@@ -77,7 +77,8 @@ def selected_files(source):
             with zipfile.ZipFile(package.safe_path(source, rel)) as archive:
                 packed.update(n.lower() for n in archive.namelist())
     files = []
-    for rel in sorted(candidates):
+    aliases = {}
+    for rel in sorted(candidates, key=lambda name: (name not in owned, name)):
         if mc2_setup.protected(rel, mods):
             continue
         is_pack = rel.startswith('paks/') and rel.endswith(('.mc2pak', 'pack-manifest.json'))
@@ -91,6 +92,12 @@ def selected_files(source):
         digest = package.sha256(path)
         if rel in owned and digest != owned[rel]['sha256']:
             raise ValueError(f'deploy hash mismatch: {rel}')
+        previous = aliases.get(rel.casefold())
+        if previous:
+            if os.name == 'nt' and path.samefile(previous[1]):
+                continue
+            raise ValueError(f'duplicate payload paths: {previous[0]}, {rel}')
+        aliases[rel.casefold()] = (rel, path)
         files.append((rel, path))
     files.extend((f'credits/{destination}', path) for path, destination, _ in credits)
     return sorted(files), sorted(mods), notes, owned
