@@ -36,7 +36,7 @@ TEST_CASE("heat save/versioned extension preserves high bits and rejects unknown
     CHECK(decoded.heat.capacity == 0);
     CHECK(decoded.chassisHeatPoints == 37); CHECK(decoded.heatSinkAdjustmentPoints == -12);
     REQUIRE(validObjectSlot(bytes, mc2_saved_objects::kMech, 1));
-    auto unknown = bytes; unknown[4] = 3;
+    auto unknown = bytes; unknown[4] = 4;
     CHECK_FALSE(objectSlotClass(unknown));
     CHECK_FALSE(decodeTaggedRecord(unknown, decoded, mechTag));
     CHECK_FALSE(decodeTaggedRecord(std::span(bytes).first(bytes.size() - 1), decoded, mechTag));
@@ -311,7 +311,7 @@ TEST_CASE("ObjectSlot tags validate class, handle, payload and required section"
         CHECK_FALSE(validObjectSlot(bytes, (c + 1) % kClassCount, 1));
         CHECK_FALSE(validObjectSlot(std::span(bytes).first(bytes.size() - 1), c, 1));
         auto bad = bytes;
-        bad[4] = 3;
+        bad[4] = 4;
         CHECK_FALSE(objectSlotClass(bad));
         bad = bytes;
         bad.push_back(0);
