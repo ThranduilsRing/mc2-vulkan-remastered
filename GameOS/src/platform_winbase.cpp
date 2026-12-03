@@ -6,7 +6,6 @@
 #include <time.h>
 #include <utime.h>
 #include <sys/time.h>
-#include <sys/mman.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -284,117 +283,6 @@ BOOL CopyFile(  LPCTSTR lpExistingFileName,
         return FALSE;
 
     return TRUE;
-}
-
-int lstrlen(LPCSTR str)
-{
-    return strlen(str);
-}
-
-int lstrlenA(LPCSTR str)
-{
-    return lstrlen(str);
-}
-
-int lstrcmpiA(LPCSTR str1, LPCSTR str2)
-{
-    return strcasecmp(str1, str2);
-}
-int lstrcmpiW(LPCWSTR str1, LPCWSTR str2)
-{
-    return wcscasecmp(str1, str2);
-}
-
-WINBASEAPI PVOID WINAPI VirtualAlloc(PVOID lpAddress, DWORD dwSize, DWORD flAllocationType, DWORD flProtect)
-{
-    if(flAllocationType == MEM_RESERVE)
-    {       
-        // to RESERVE memory in Linux, use mmap with a private, anonymous, non-accessible mapping.
-        // The following line reserves 1gb of ram starting at 0x10000000.
-        void* result = mmap(nullptr, dwSize, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-        if(result == MAP_FAILED)
-            gGetLastError = errno;
-
-        return result == MAP_FAILED ? nullptr : result;
-    }
-    else if(flAllocationType == MEM_COMMIT)
-    {
-        void* memptr;
-        if(lpAddress == nullptr) {
-            memptr = mmap(nullptr, dwSize, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
-            if(memptr == MAP_FAILED)
-                gGetLastError = errno;
-
-            if(memptr == MAP_FAILED)
-               return nullptr;
-
-            lpAddress = memptr;
-        }
-
-        assert(lpAddress!=0);
-
-        // to COMMIT memory in Linux, use mprotect on the range of memory you'd like to commit, and
-        // grant the memory READ and/or WRITE access.
-        // The following line commits 1mb of the buffer.  It will return -1 on out of memory errors.
-        //
-        int flags = 0;
-
-        if(flProtect == PAGE_READONLY)
-            flags = PROT_READ;
-        else if(flProtect == PAGE_READWRITE)
-            flags = PROT_READ | PROT_WRITE;
-
-        int result = mprotect(static_cast<void*>(lpAddress), dwSize, flags);
-        if(result == -1)
-        {
-            gGetLastError = errno;
-            return nullptr;
-        }
-        return lpAddress;
-    }
-    else
-    {
-        assert(0 && "VirtualAlloc: unsupported allocation type");
-    }
-}
-
-
-WINBASEAPI BOOL WINAPI VirtualFree(PVOID lpAddress, DWORD dwSize, DWORD dwFreeType)
-{
-    //assert(dwFreeType == MEM_RELEASE);
-    if(dwFreeType == MEM_RELEASE) {
-
-        int rv = munmap(lpAddress, dwSize);
-        if(rv == -1) {
-            gGetLastError = errno;
-            return FALSE;
-        }
-        return TRUE;
-    } 
-    /*
-    else if(deFreeType == MEM_DECOMMIT) {
-
-        // http://blog.nervus.org/managing-virtual-address-spaces-with-mmap/
-        // instead of unmapping the address, we're just gonna trick 
-        // the TLB to mark this as a new mapped area which, due to 
-        // demand paging, will not be committed until used.
-
-        mmap(lpAddress, dwSize, PROT_NONE, MAP_FIXED|MAP_PRIVATE|MAP_ANON, -1, 0);
-        msync(lpAddress, dwSize, MS_SYNC|MS_INVALIDATE);
-    }*/
-    else if(dwFreeType == MEM_DECOMMIT) {
-
-        int result = mprotect(static_cast<void*>(lpAddress), dwSize, PROT_NONE);
-        if(result == -1) {
-            gGetLastError = errno;
-            return FALSE;
-        }
-        return TRUE;
-    }
-
-    assert(0 && "VirtualFree: Unsupported dwFreeType");
-    return FALSE;
-
 }
 
 WINBASEAPI DWORD WINAPI GetLastError()
