@@ -66,7 +66,7 @@ def test_each_archive_requires_licenses(tmp_path):
 def test_archive_cannot_escape_empty_install(tmp_path):
     archive = tmp_path / 'engine.zip'
     with zipfile.ZipFile(archive, 'w') as zf:
-        for name in ('license.txt', 'EULA.txt', 'LICENSES.md', '../escape.txt'):
+        for name in (*release.ARCHIVE_LICENSE_FILES, '../escape.txt'):
             zf.writestr(name, b'content')
     with pytest.raises(ValueError, match='unsafe archive path'):
         release.extract_zip(archive, tmp_path / 'install', 'engine')

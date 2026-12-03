@@ -111,11 +111,13 @@ z() {
     # Every independently downloaded asset carries the distribution terms.
     cp "$REPO/license.txt" "$REPO/EULA.txt" "$REPO/LICENSES.md" \
        "$REPO/THIRD_PARTY_NOTICES.md" .
+    # licenses/ holds the full licence text of every third-party DLL the game ships (LGPL, zlib, FTL...).
+    rm -rf licenses && cp -r "$REPO/licenses" .
     if [ "$2" = "." ]; then
         "$SEVENZIP" a -tzip -mx=7 -mmt=1 -bso0 -bsp0 "$@"
     else
         "$SEVENZIP" a -tzip -mx=7 -mmt=1 -bso0 -bsp0 "$@" \
-            license.txt EULA.txt LICENSES.md THIRD_PARTY_NOTICES.md
+            license.txt EULA.txt LICENSES.md THIRD_PARTY_NOTICES.md licenses
     fi
 }
 

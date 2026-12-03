@@ -86,6 +86,11 @@ REQUIRED_FILES = [
     "prefs.cfg",      # engine preferences are read separately from options.cfg
     "system.cfg",
 ]
+# Every downloadable zip carries the distribution terms and the full licence text of the shipped DLLs.
+ARCHIVE_LICENSE_FILES = (
+    "license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md",
+    "licenses/SDL3.txt", "licenses/FFmpeg-LGPL-3.0.txt", "licenses/GPL-3.0.txt",
+)
 REQUIRED_DIRS = [
     "shaders",  # shaders/ must be non-empty; engine loads them by relative path
     "data",
@@ -123,7 +128,7 @@ def extract_zip(zip_path: Path, dest: Path, label: str) -> list[str]:
     extracted: list[str] = []
     with zipfile.ZipFile(zip_path, "r") as zf:
         names = {name.replace("\\", "/") for name in zf.namelist()}
-        for required in ("license.txt", "EULA.txt", "LICENSES.md"):
+        for required in ARCHIVE_LICENSE_FILES:
             if required not in names:
                 raise ValueError(f"{zip_path.name}: missing {required}")
         for info in zf.infolist():
