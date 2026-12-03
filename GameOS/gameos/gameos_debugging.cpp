@@ -6,7 +6,6 @@
 #include <cstdio>
 #include <cassert>
 #include <cstring>
-#include "utils/string_utils.h"
 #include "mc2fmt.h"
 #include "mc2_debug_out.h"
 
@@ -82,7 +81,7 @@ void __cdecl InternalFunctionSpew( const char* Group, const char* fmt, ... )
 	va_list	ap;
 
     char buf[256];
-    StringFormat(buf, sizeof(buf)-1, "SPEW: <%s>", Group ? Group : "");
+    std::snprintf(buf, sizeof(buf) - 1, "SPEW: <%s>", Group ? Group : "");
 
     va_start(ap, fmt);
     logmsg(buf, fmt, ap);

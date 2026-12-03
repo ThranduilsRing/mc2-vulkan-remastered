@@ -133,15 +133,12 @@ set(SOURCES ${SOURCES}
     # Vulkan headers, always compiled -- inert on =gl/unset, byte-identical).
     render_backend_select.cpp
 
-    utils/stream.cpp
     utils/color_utils.cpp
     utils/Image.cpp
     "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     utils/vec.cpp
     utils/timing.cpp
     ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr/miniz.c
-    utils/string_utils.cpp
-    utils/file_utils.cpp
     mc2_hitch_trace.cpp
     )
 

@@ -43,7 +43,6 @@
 #endif
 #include "utils/Image.h"
 #include "utils/vec.h"
-#include "utils/string_utils.h"
 #include "utils/timing.h"
 #include "gos_render.h"
 #include "../../RenderCore/PipelineRegistry.h"   // SHADOW-CASTER-APPLYPIPELINE-ROUTING-1
