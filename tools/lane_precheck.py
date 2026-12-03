@@ -167,7 +167,7 @@ def ensure_precheck_tree(root: str, tree: str, commit: str) -> None:
         if r.returncode:
             raise Stop(5, "cannot create warm tree: " + failure_summary(r.stdout))
         from bootstrap_worktree_build import ensure_deps
-        ensure_deps(os.path.abspath(tree), os.path.abspath(root))
+        ensure_deps(os.path.abspath(tree))
     else:
         r = git(tree, "checkout", "--quiet", "-f", "--detach", commit)
         if r.returncode:
