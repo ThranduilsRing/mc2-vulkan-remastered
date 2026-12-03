@@ -77,7 +77,6 @@ def test_seed_verifies_marker_manifest_and_bytes(tmp_path, monkeypatch, capsys, 
         return (0, json.dumps(identity)) if "ConvertTo-Json" in cmd else (0, "SHA256\n" + want)
     monkeypatch.setattr(laptop_gate, "PC_SEED", tmp_path)
     monkeypatch.setattr(laptop_gate, "ssh", ssh)
-    monkeypatch.setattr(laptop_gate, "seed_stock", lambda: None)
     monkeypatch.setattr(laptop_gate, "scp", lambda *a: transfers.append(a))
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0))
     monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path)
@@ -616,7 +615,7 @@ def test_nightly_resolves_published_tip_after_long_data_seed(monkeypatch):
     from types import SimpleNamespace
     state = {"seeded": False}
     new_head = "d" * 40
-    for name in ("cooked_preflight", "provision", "seed", "seed_ref", "sync_mods", "sync_tree", "scp"):
+    for name in ("cooked_preflight", "provision", "seed", "sync_mods", "sync_tree", "scp"):
         monkeypatch.setattr(laptop_gate, name, lambda *a, **kw: None)
     monkeypatch.setattr(laptop_gate, "seed_battery", lambda: state.update(seeded=True))
     def resolve(*a, **kw):

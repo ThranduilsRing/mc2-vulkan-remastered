@@ -56,12 +56,8 @@ if "--remote" not in sys.argv:  # remote helpers run without the repository pack
     from smoke_lib.paths import INSTALL_ROOT, PROOF_ROOT
     PC_SEED = Path(INSTALL_ROOT) / "_lean-seed"
     PROOFS = Path(PROOF_ROOT) / "laptop-gate"
-PC_STOCK = Path("G:/mc2-assets/out/scifi-kit/round2/stock")
-PC_REF = Path("E:/mc2-ref")
 PC_TMP = Path(os.environ.get("MC2_LANE_SCRATCH", "G:/mc2-tmp/gatelaptop"))
 STOCK_MISSIONS = G + "/stock-missions"
-REF = G + "/ref"   # the laptop's MC2_REF_ROOT: the subset of E:/mc2-ref the gate stages read
-REF_EXTRA = ("scifi-kit/mapping/inventory.csv",)   # kit_art row
 MODS_SRC = Path("E:/mc2-ref/campaign-mods")   # merge_gate.CANDIDATE_MODS_SOURCE on the PC (EROOT + /mc2-ref/campaign-mods)
 MODS_DST = G + "/drv/E/mc2-ref/campaign-mods"   # the same path under the laptop's MC2_GATE_EROOT
 MODS_NAMES = ("MechCommanderOmnitech", "mco-compat")   # merge_gate.CANDIDATE_MODS
@@ -197,7 +193,7 @@ def gate_env():
                 MC2_NO_CPU_PIN="1",   # CPU_SPLIT is the PC's 16-CPU split; on the 8-thread laptop it would pin 7 jobs to 4 CPUs
                 # the laptop's only fixed drive is C: (its E: is a card reader): every E:-rooted gate path lives under drv/E
                 MC2_GATE_REUSE_ROOT=G + "/drv/E/mc2-installs/_gate-reuse", MC2_STAGE_BASE=G + "/drv/E/mc2-installs",
-                MC2_ISO_ALLOW_SYSTEM_DRIVE="1", MC2_REF_ROOT=REF, MC2_STOCK_MISSIONS_DIR=STOCK_MISSIONS,
+                MC2_ISO_ALLOW_SYSTEM_DRIVE="1", MC2_STOCK_MISSIONS_DIR=STOCK_MISSIONS,
                 MC2_GATE_HOST="laptop",   # tools/gate_hosts.json: mfc=no (CMake leaves EditRel out of the default build, the editor stage is SKIPPED)
                 MC2_HOST_INFRA_OK="1",   # check-contracts.sh: a row whose tool/data cannot exist here is reported INFRA (never PASS), not red
                 # Git's usr/bin is not on the laptop PATH; bin/bash.exe is the wrapper that puts coreutils on it
@@ -538,19 +534,6 @@ def r_apply(listfile, root=INSTALL):
             os.utime(p, (int(mt[0]), int(mt[0])))
 
 
-def r_refcheck(sums):
-    """Problems with the laptop reference copy against a SHA256SUMS file ("<sha>  <rel>" lines); [] when every file matches."""
-    if not Path(sums).is_file():
-        return [f"missing {sums}"]
-    bad = []
-    for line in Path(sums).read_text(encoding="utf-8").splitlines():
-        want, rel = line.split("  ", 1)
-        p = Path(REF, rel)
-        if not p.is_file() or sha256(p) != want:
-            bad.append(f"ref mismatch: {rel}")
-    return bad
-
-
 def toolchain_problems(cn, e):
     """The executables and files configure_ninja/ninja_build/kit_payload.build_importer launch or read, resolved as they resolve them.
     Other deploy_payload children: sys.executable, git (PATH check), wmic (psutil fallback, failure tolerated), ldd (Linux only)."""
@@ -589,7 +572,6 @@ def r_preflight(window="-", published=""):
         except Exception as exc:  # noqa: BLE001
             bad.append(f"python package missing or broken: {m} ({exc})")
     for path, why in ((REPO + "/.git", "laptop clone"), (INSTALL + "/.seeded", "seeded install"),
-                      (G + "/drv/G/mc2-assets/out/scifi-kit/round2/stock/.seeded", "G: stock mirror (kit_art)"),
                       (GIT_BASH, "MC2_BASH")):
         if not Path(path).exists():
             bad.append(f"missing {why}: {path}")
@@ -603,7 +585,6 @@ def r_preflight(window="-", published=""):
     tip = None if window in (None, "-") else gate_branch(window)
     bad += published_problems((fp or {}).get("sha"), published, tip,
                               lambda a, b: console_child.run_console(subprocess.run, ["git", "-C", REPO, "merge-base", "--is-ancestor", a, b]).returncode == 0)
-    bad += r_refcheck(REF + "/SHA256SUMS")
     sys.path.insert(0, REPO + "/tools")
     from mc2data.stock_missions import resolve_missions_dir, StockDataError
     try:
@@ -626,68 +607,7 @@ def mods_problems(dst=MODS_DST):
             for n in MODS_NAMES if not Path(dst, n, "data").is_dir()]
 
 
-def r_ref_commit():
-    """Verify a freshly extracted reference copy against SHA256SUMS.new, then make it the accepted SHA256SUMS."""
-    bad = r_refcheck(REF + "/SHA256SUMS.new")
-    if bad:
-        print("\n".join(bad[:20]))
-        return 1
-    os.replace(REF + "/SHA256SUMS.new", REF + "/SHA256SUMS")
-    return 0
-
-
 # ------------------------------------------------------------------- PC half
-
-def ref_sums(src_root):
-    """SHA256SUMS text for the E:/mc2-ref subset the gate reads: REF_EXTRA."""
-    lines = []
-    lines += [f"{sha256(PC_REF / rel)}  {rel}" for rel in REF_EXTRA]
-    return "\n".join(lines) + "\n"
-
-
-def seed_ref():
-    """Copy the E:/mc2-ref subset to the laptop's REF when its accepted SHA256SUMS differs, sha-verified on the laptop."""
-    text = ref_sums(Path(__file__).resolve().parents[1])
-    want = hashlib.sha256(text.encode()).hexdigest()
-    rc, out = ssh(f'certutil -hashfile "{REF}/SHA256SUMS" SHA256', check=False)
-    if rc == 0 and want in out.replace(" ", "").lower():
-        return
-    print("copying the E:/mc2-ref subset to the laptop", flush=True)
-    tmp = Path(os.environ.get("TEMP", "."))
-    local, lst, sums = tmp / "mc2gate-ref.tar", tmp / "mc2gate-ref.lst", tmp / "SHA256SUMS.new"
-    try:
-        sums.write_text(text, encoding="utf-8", newline="\n")
-        lst.write_text("\n".join(line.split("  ", 1)[1] for line in text.splitlines()) + "\n", encoding="utf-8", newline="\n")
-        # the PC's tar is Windows bsdtar: it reads C:\ paths as files and rejects --force-local
-        if subprocess.run(["tar", "-cf", str(local), "-C", str(PC_REF), "-T", str(lst)], **console_child.child_kwargs()).returncode:
-            sys.exit("ref tar failed")
-        scp(local, f"{HOST}:{G}/tmp/ref.tar")
-        ssh(f'powershell -c "New-Item -ItemType Directory -Force {REF} | Out-Null" && tar -xf {G}/tmp/ref.tar -C {REF} '
-            f"&& del {G.replace('/', chr(92))}\\tmp\\ref.tar")
-        scp(sums, f"{HOST}:{REF}/SHA256SUMS.new")
-    finally:
-        for p in (local, lst, sums):
-            p.unlink(missing_ok=True)
-    if ssh(remote_py("ref-commit"), check=False, stream=True)[0]:
-        sys.exit("laptop reference copy failed sha verification")
-    print("reference copy verified")
-
-
-def seed_stock():
-    """One-time: mirror G:/mc2-assets/out/scifi-kit/round2/stock (kit_art row input, ~135 MB) to the laptop's drv/G."""
-    dst = G + "/drv/G/mc2-assets/out/scifi-kit/round2"
-    if ssh(f"if exist {dst.replace('/', chr(92))}\\stock\\.seeded echo yes")[1].strip() == "yes":
-        return
-    local = Path(os.environ.get("TEMP", ".")) / "mc2gate-stock.tar"
-    try:
-        if subprocess.run(["tar", "-cf", str(local), "-C", str(PC_STOCK.parent), PC_STOCK.name], **console_child.child_kwargs()).returncode:
-            sys.exit("stock tar failed")
-        scp(local, f"{HOST}:{G}/tmp/stock.tar")
-        ssh(f'powershell -c "New-Item -ItemType Directory -Force {dst} | Out-Null" && tar -xf {G}/tmp/stock.tar -C {dst} '
-            f"&& del {G.replace('/', chr(92))}\\tmp\\stock.tar && cmd /c echo ok> {dst.replace('/', chr(92))}\\stock\\.seeded")
-    finally:
-        local.unlink(missing_ok=True)
-    print("mirrored", PC_STOCK)
 
 
 def refresh_pc_seed():
@@ -735,7 +655,6 @@ def seed_identity():
 def seed():
     """Stream the PC's lean seed into C:/mc2gate/install when its identity is stale."""
     why = seed_identity()
-    seed_stock()
     if not why:
         print("laptop install already seeded"); return
     print(f"laptop seed stale: {why}", flush=True)
@@ -998,7 +917,6 @@ def pc_main(args):
     ssh(remote_py("init"), stream=True)
     provision()   # the remote preflight verifies PROVISION.sha256
     seed()
-    seed_ref()
     sync_mods()
     if scheduled(w):
         seed_battery()
@@ -1381,7 +1299,7 @@ def main():
                 "tree": lambda: r_tree(*(a.gate_args + rest)[:1]), "apply": lambda: r_apply((a.gate_args + rest)[0]),
                 "mods-tree": lambda: r_tree((a.gate_args + rest)[0], MODS_DST, "mods.tree.txt"),
                 "mods-apply": lambda: r_apply((a.gate_args + rest)[0], MODS_DST),
-                "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1]), "ref-commit": r_ref_commit}[step]() or 0
+                "sim": lambda: r_sim(a.window, [x for x in a.gate_args + rest if x != "--"]),"preflight": lambda: r_preflight(a.window, *(a.gate_args + rest)[:1])}[step]() or 0
     if a.reseed and (a.preflight or a.sim or not a.window or a.window == "nightly" or scheduled(a.window)
                      or any(x in a.gate_args + rest for x in ("--nightly", "--weekly"))):
         ap.error("--reseed requires a staged candidate gate")
