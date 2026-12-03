@@ -78,6 +78,7 @@ def test_parse_stamped_incomplete_without_first60_and_flags_crash():
     assert not st.complete() and st.crashed
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows standby-cache purge verdict")
 def test_cold_cache_verdict_needs_a_slowdown(tmp_path, monkeypatch):
     f = tmp_path / "big.fst"
     f.write_bytes(b"\0" * (9 * 1024 * 1024))

@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -436,8 +437,7 @@ def _load_env(base_path: str) -> dict:
 
 
 def _git_sha() -> str:
-    r = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short=12", "HEAD"], stdout=subprocess.PIPE, text=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "rev-parse", "--short=12", "HEAD"], stdout=subprocess.PIPE, text=True)
     return r.stdout.strip()
 
 
@@ -449,7 +449,7 @@ RC_OWNER_INSTALL = 78
 
 def owner_install_refusal(install: str, allowed: bool) -> str:
     """-> a refusal message when `install` is under the owner's install root and the merge-gate flag is absent, else ''."""
-    norm = os.path.abspath(install).replace("\\", "/").lower().rstrip("/") + "/"
+    norm = resolve_install(install).replace("\\", "/").lower().rstrip("/") + "/"
     if allowed or not norm.startswith(OWNER_INSTALL_ROOT.lower()):
         return ""
     return (f"refusing install {install}: it is under the owner's {OWNER_INSTALL_ROOT}. Pass --install <your lane install> "
@@ -459,7 +459,12 @@ def owner_install_refusal(install: str, allowed: bool) -> str:
 def resolve_install(name_or_path: str) -> str:
     """Registered install path, or an absolute caller-supplied install path."""
     hit = lane_model.lane_for(name_or_path)
-    return hit[1]["install"] if hit else os.path.abspath(os.path.expanduser(name_or_path))
+    if hit:
+        return hit[1]["install"]
+    path = os.path.expanduser(name_or_path)
+    if os.name != "nt" and ntpath.splitdrive(path)[0] and ntpath.isabs(path):
+        return ntpath.normpath(path)
+    return os.path.abspath(path)
 
 
 def build_and_deploy(install: str = INSTALL_DIR) -> None:

@@ -4,7 +4,6 @@
 #include "../../mclib/sim_overlap.h"
 #include "gameos.hpp"
 #include "toolos.hpp"
-#include "memorymanager.hpp" // gos_Heap
 #include <stdio.h>
 #include <time.h>
 #include <stdlib.h> // rand
@@ -134,39 +133,6 @@ double __stdcall gos_GetHiResTime()
 
 ////////////////////////////////////////////////////////////////////////////////
 
-HGOSHEAP __stdcall gos_CreateMemoryHeap(mc2::czstring HeapName, DWORD MaximumSize/* = 0*/, HGOSHEAP parentHeap/* = ParentClientHeap*/)
-{
-    gos_Heap* pheap = new gos_Heap();
-    memset(pheap, 0, sizeof(gos_Heap));
-    pheap->pParent = parentHeap;
-    pheap->Magic = static_cast<DWORD>((reinterpret_cast<size_t>(HeapName) & 0xffffffff));
-    if(HeapName) {
-        strncpy(pheap->Name, HeapName, sizeof(pheap->Name)-1);
-        pheap->Name[sizeof(pheap->Name)-1] = '\0';
-    }
-
-#ifdef LAB_ONLY
-    pheap->BytesAllocated = 0;
-    pheap->MaximumSize = MaximumSize;
-#endif
-
-    return pheap;
-}
-void __stdcall gos_DestroyMemoryHeap(HGOSHEAP Heap, bool shouldBeEmpty/* = true*/)
-{
-    // shouldBeEmpty ?? should Instances be zero or what?
-    delete Heap;
-    Heap = nullptr;
-}
-void __stdcall gos_PushCurrentHeap(HGOSHEAP) {}
-void __stdcall gos_PopCurrentHeap() {}
-HGOSHEAP __stdcall gos_GetCurrentHeap() { return nullptr; }
-
-void __stdcall gos_WalkMemoryHeap(HGOSHEAP pHeap, bool vociferous/* = false*/)
-{
-
-}
-
 ////////////////////////////////////////////////////////////////////////////////
 #ifdef MC2_ALLOC_STATS
 #include "alloc_stats_proof.inc"
@@ -183,19 +149,19 @@ void __stdcall gos_WalkMemoryHeap(HGOSHEAP pHeap, bool vociferous/* = false*/)
 
 void* operator new(size_t sz) {
     // A replaced operator new must not return null: callers (and the compiler) assume the result is valid.
-    void* p = gos_Malloc(sz ? sz : 1, nullptr);
+    void* p = gos_Malloc(sz ? sz : 1);
     if (!p)
         throw std::bad_alloc();
     return p;
 }
 void* operator new[](size_t sz) {
-    void* p = gos_Malloc(sz ? sz : 1, nullptr);
+    void* p = gos_Malloc(sz ? sz : 1);
     if (!p)
         throw std::bad_alloc();
     return p;
 }
-void* operator new(size_t sz, const std::nothrow_t&) noexcept { return gos_Malloc(sz ? sz : 1, nullptr); }
-void* operator new[](size_t sz, const std::nothrow_t&) noexcept { return gos_Malloc(sz ? sz : 1, nullptr); }
+void* operator new(size_t sz, const std::nothrow_t&) noexcept { return gos_Malloc(sz ? sz : 1); }
+void* operator new[](size_t sz, const std::nothrow_t&) noexcept { return gos_Malloc(sz ? sz : 1); }
 void operator delete(void* ptr) MC2_DELETE_NOEXCEPT { gos_Free(ptr); }
 void operator delete[](void* ptr) MC2_DELETE_NOEXCEPT { gos_Free(ptr); }
 void operator delete(void* ptr, const std::nothrow_t&) noexcept { gos_Free(ptr); }
@@ -224,34 +190,8 @@ void operator delete[](void* ptr, size_t, std::align_val_t) MC2_DELETE_NOEXCEPT 
 void operator delete(void* ptr, std::align_val_t, const std::nothrow_t&) noexcept { mc2a_check_owned(ptr, "delete"); mc2a_aligned_free(ptr); }
 void operator delete[](void* ptr, std::align_val_t, const std::nothrow_t&) noexcept { mc2a_check_owned(ptr, "delete"); mc2a_aligned_free(ptr); }
 
-void* __cdecl operator new[](size_t size, HGOSHEAP Heap)
+void* __stdcall gos_Malloc(size_t bytes)
 {
-    return gos_Malloc(size, Heap);
-}
-
-void* __stdcall gos_Malloc(size_t bytes, HGOSHEAP Heap/* = 0*/)
-{
-    // FIXME: TODO: !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-    // FIXME: TODO: each malloc should record memory allocation for current heap on a stack
-    // FIXME: TODO: so that when Heap destroy() is called all memory will be freed
-
-    /*
-    gosHeap* heap = NULL;
-
-    if(Heap) {
-        heap = (gosHeap*)Heap;
-    } else { 
-        heap = gos_GetCurrentHeap();
-    }
-
-    if(heap)
-        heap->BytesAllocated += bytes;
-
-    if(bytes > 1024*1024)
-    {
-        PAUSE((""));
-    }
-    */
 #ifdef MC2_ALLOC_STATS
     void* p = mc2a_malloc(bytes);
     if (p) {
@@ -268,13 +208,6 @@ void* __stdcall gos_Malloc(size_t bytes, HGOSHEAP Heap/* = 0*/)
 }
 void __stdcall gos_Free(void* ptr)
 {
-    /*
-    gosHeap* heap = (gosHeap*)gos_GetCurrentHeap();
-    if(Heap) {
-        gosHeap* heap = (gosHeap*)Heap;
-        heap->BytesAllocated -= // ??? ;
-    }
-    */
 #ifdef MC2_ALLOC_STATS
     if (ptr && !tl_inTracker) {
         g_allocStatsLive.fetch_sub(1, std::memory_order_relaxed);
@@ -564,6 +497,5 @@ bool volatile mc2IsInMouseTimer = false;
 
 ////////////////////////////////////////////////////////////////////////////////
 
-HGOSHEAP ParentClientHeap = nullptr;
 float ProcessorSpeed = 10595.42f; // sebi: put something cool
 float OneOverProcessorSpeed = 1.0f / ProcessorSpeed; // sebi: put something cool

@@ -112,8 +112,7 @@ def tags_in_log(path: Path) -> set[str]:
 def newest_smoke_logs() -> list[Path]:
     if not ARTIFACT_ROOT.is_dir():
         return []
-    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True,
-                                   **console_child.child_kwargs(redirected=True)).strip()
+    head = console_child.run_console(subprocess.check_output, ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     runs = sorted((d for d in ARTIFACT_ROOT.iterdir() if d.is_dir()),
                   key=lambda d: d.stat().st_mtime, reverse=True)
     for run in runs:

@@ -83,9 +83,9 @@ def test_floor_reservation_caps_small_build_concurrency(tmp_path, monkeypatch, c
         assert len(small) == 2
 
 
-def _waiter(directory, index, waiting, admitted, release, results):
+def _waiter(directory, index, waiting, admitted, release, results, owner):
     with build_tokens.acquire(3, total=3, directory=directory, poll_s=0.01,
-                              on_wait=lambda _: waiting.set()):
+                              on_wait=lambda _: waiting.set(), owner=owner):
         results.put(index)
         admitted.set()
         if not release.wait(120):
@@ -93,17 +93,17 @@ def _waiter(directory, index, waiting, admitted, release, results):
 
 
 @pytest.fixture
-def queued_builds(tmp_path, monkeypatch):
+def queued_builds(tmp_path, monkeypatch, request):
     monkeypatch.setenv("MC2_BUILD_POOL_FILE", str(tmp_path / "missing"))
     context = multiprocessing.get_context("spawn")
     blocker = build_tokens.acquire(3, total=3, directory=str(tmp_path))
     results = []
     children = []
     try:
-        for index in range(3):
+        for index, owner in enumerate(getattr(request, "param", (False, False, False))):
             results.append(context.Queue())  # a killed writer must not strand another child's queue lock
             waiting, admitted, release = (context.Event() for _ in range(3))
-            process = context.Process(target=_waiter, args=(str(tmp_path), index, waiting, admitted, release, results[index]))
+            process = context.Process(target=_waiter, args=(str(tmp_path), index, waiting, admitted, release, results[index], owner))
             process.start()
             children.append((process, admitted, release))
             assert waiting.wait(60), f"waiter failed to register its ticket (exit={process.exitcode})"
@@ -133,6 +133,27 @@ def test_three_waiters_admitted_in_ticket_order(queued_builds):
         release.set()
         process.join(5)
         assert process.exitcode == 0
+
+
+@pytest.mark.parametrize("queued_builds", [(False, True, True)], indirect=True)
+def test_owners_jump_lane_waiters_in_fifo_order(queued_builds, tmp_path):
+    blocker, children, results = queued_builds
+    snapshot = build_tokens.status(str(tmp_path), total=3)
+    assert [w["pid"] for w in snapshot["waiters"]] == [children[i][0].pid for i in (1, 2, 0)]
+    assert not any(admitted.is_set() for _, admitted, _ in children)
+    blocker.close()
+    for index in (1, 2, 0):
+        _, admitted, release = children[index]
+        assert admitted.wait(60)
+        assert results[index].get(timeout=5) == index
+        release.set()
+
+
+def test_owner_uses_at_most_six_tokens_from_the_shared_pool(tmp_path):
+    with build_tokens.acquire(3, total=12, directory=tmp_path) as lane:
+        with build_tokens.acquire(12, total=12, directory=tmp_path, owner=True) as owner:
+            assert len(lane) == 3
+            assert len(owner) == 6
 
 
 def test_killed_waiter_is_skipped(queued_builds):

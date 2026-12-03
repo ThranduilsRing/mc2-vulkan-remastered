@@ -39,6 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 # Allow sibling modules (env_index, etc.) to be imported when running as script
 sys.path.insert(0, str(Path(__file__).parent))
@@ -50,11 +51,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 def git(args, cwd=None, strip=True, timeout=10):
     try:
-        result = subprocess.run(
+        result = console_child.run_console(subprocess.run,
             ["git"] + args,
             capture_output=True, text=True, cwd=cwd, timeout=timeout,
-            stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            stdin=subprocess.DEVNULL
         )
         out = result.stdout.strip() if strip else result.stdout
         return out, result.returncode

@@ -29,7 +29,6 @@ void mc2::effects::shutdown()
     gos_vfx_mesh_reset();
     gos_fx_native_reset();
     mc2::particles::Batcher::Instance().ResetNative();
-	gos_PushCurrentHeap(MidLevelRenderer::Heap);
 
 	delete MidLevelRenderer::MLRTexturePool::Instance;
 	MidLevelRenderer::MLRTexturePool::Instance = nullptr;
@@ -37,10 +36,8 @@ void mc2::effects::shutdown()
 	delete theClipper;
 	theClipper = nullptr;
 
-	gos_PopCurrentHeap();
 
 	// Shutdown the GOS FX and MLR.
-	gos_PushCurrentHeap(gosFX::Heap);
 
 	delete gosFX::EffectLibrary::Instance;
 	gosFX::EffectLibrary::Instance = nullptr;
@@ -51,7 +48,6 @@ void mc2::effects::shutdown()
 	delete gosFX::LightManager::Instance;
 	gosFX::LightManager::Instance = nullptr;
 
-	gos_PopCurrentHeap();
 
 }
 void mc2::effects::reload()
@@ -59,7 +55,6 @@ void mc2::effects::reload()
     shutdown();
 
 	//Restart MLR and the GOSFx
-	gos_PushCurrentHeap(MidLevelRenderer::Heap);
 
 	MidLevelRenderer::TGAFilePool *pool = new MidLevelRenderer::TGAFilePool("data" PATH_SEPARATOR "tgl" PATH_SEPARATOR "128" PATH_SEPARATOR);
 	MidLevelRenderer::MLRTexturePool::Instance = new MidLevelRenderer::MLRTexturePool(pool);
@@ -67,10 +62,8 @@ void mc2::effects::reload()
 	MidLevelRenderer::MLRSortByOrder *cameraSorter = new MidLevelRenderer::MLRSortByOrder(MidLevelRenderer::MLRTexturePool::Instance);
 	theClipper = new MidLevelRenderer::MLRClipper(nullptr, cameraSorter);
 
-	gos_PopCurrentHeap();
 
 	// ReStart the GOS FX.
-	gos_PushCurrentHeap(gosFX::Heap);
 
 	gosFX::EffectLibrary::Instance = new gosFX::EffectLibrary();
 	Check_Object(gosFX::EffectLibrary::Instance);
@@ -93,5 +86,4 @@ void mc2::effects::reload()
 
 	gosFX::LightManager::Instance = new gosFX::LightManager();
 
-	gos_PopCurrentHeap();
 }
