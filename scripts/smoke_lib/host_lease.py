@@ -671,8 +671,8 @@ def gate_window_blocks(now: Optional[float] = None) -> bool:
 def _holder_alive(rec: Optional[dict]) -> bool:
     if not rec:
         return False
-    if rec.get("batch"):
-        heartbeat = rec.get("heartbeat", rec.get("since", 0))
+    if rec.get("batch") and "heartbeat" in rec:
+        heartbeat = rec["heartbeat"]
         if time.time() - heartbeat > HEARTBEAT_MAX_AGE_S or _owner_alive(rec) is False:
             return False
     try:
@@ -941,7 +941,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
             if not wait:
                 raise HostLeaseBusy(why + "; queued behind another lane")
             if clock() >= deadline:
-                raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: {_describe(holder)}; {why}")
+                raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: {why}" if not foreign else
+                                    f"gave up after {timeout_s:.0f} s: {_describe(holder)}; {why}")
             if clock() - last_report >= REPORT_EVERY_S:
                 last_report = clock()
                 log(bounded_wait.countdown_line("host game lease", why, deadline - clock(), timeout_s))

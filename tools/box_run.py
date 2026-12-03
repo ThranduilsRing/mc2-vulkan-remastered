@@ -777,7 +777,7 @@ def sync_nifty(repo):
         ref, bundle = "refs/box-run/nifty", Path(tempfile.gettempdir()) / "box_nifty.bundle"
         git("update-ref", ref, nifty, repo=repo)
         try:
-            have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
+            have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, check=True).stdout.split()
             excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
             run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], check=True, capture_output=True)
             run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_nifty.bundle"], check=True)
@@ -877,7 +877,11 @@ def main():
     t = {}
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
-    have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
+    have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, check=True).stdout.split()
+    parent = run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^"],
+                 capture_output=True, text=True).stdout.strip()
+    if parent and parent not in have and box_has(parent):
+        have.append(parent)
     excl = []
     for h in have:
         if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0:
