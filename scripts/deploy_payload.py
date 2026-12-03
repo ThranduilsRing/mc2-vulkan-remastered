@@ -2940,6 +2940,17 @@ def implicit_target_refusal(src_root, explicit_target):
 BOOTSTRAP_SKIP = {"cache", "crashes", "shaders", "debug_state", "_pngcap", "_rdoc", MANIFEST_NAME, RETIRED_LAUNCHER}
 
 
+def require_lane_base(install):
+    root = Path(install)
+    missing = [rel for rel in ("system.cfg", "data/art/gui/MCUI_High3.png")
+               if not (root / rel).is_file()]
+    if not missing and registered_fsts(root) is None:
+        missing.append("archives listed in system.cfg [FastFiles]")
+    if missing:
+        fail(f"fresh lane install base is incomplete at {root}: {', '.join(missing)}. "
+             "Use an empty target with --bootstrap-from pointing to a complete lane seed.")
+
+
 def bootstrap_install(src, target, exe_name, pdb_name):
     """One-time creation of a NEW lane install: copy the base files (data, assets, fst archives, DLLs, cfg) from an existing
     install; the deploy that follows adds the exe, launcher, pdb, shaders and manifest. Real copies (never hardlinks: LINK-GUARD-1)."""
@@ -3551,11 +3562,21 @@ def main():
                  f"and md5-verify after.\n"
                  f"  If you REALLY need a new install (release cut), pass --allow-new-target.")
 
-    if args.bootstrap_from:
-        if not args.allow_new_target:
-            fail("--bootstrap-from creates a new install: pass --allow-new-target too")
+    bootstrap = args.bootstrap_from
+    if bootstrap and not args.allow_new_target:
+        fail("--bootstrap-from creates a new install: pass --allow-new-target too")
+    lane_base = (args.allow_new_target and not args.from_payload and not args.shaders_only
+                 and exe_name.lower() == "mc2.exe"
+                 and Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve())
+                 and not (Path(target) / MANIFEST_NAME).is_file())
+    if lane_base:
+        fresh = not os.path.exists(target) or (os.path.isdir(target) and not any(os.scandir(target)))
+        if fresh:
+            bootstrap = bootstrap or LEAN_SEED_ROOT
+        require_lane_base(bootstrap if fresh else target)
+    if bootstrap:
         with deploy_phase("bootstrap seed", 600):
-            bootstrap_install(args.bootstrap_from, target, exe_name, pdb_name)
+            bootstrap_install(bootstrap, target, exe_name, pdb_name)
 
     if not os.path.isdir(target):
         fail(f"target dir does not exist: {target} (refusing to create deploy "
