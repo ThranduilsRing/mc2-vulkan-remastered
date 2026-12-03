@@ -69,7 +69,7 @@ def ensure_slot_scratch(slot):
 
 
 def _git(*args):
-    r = subprocess.run(["git", "-C", MAIN_ROOT, *args], capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", MAIN_ROOT, *args], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
@@ -101,8 +101,7 @@ def legacy_owner(path):
         return None, "unknown (not a slot-named dir)"
     slot = f"slot{int(m.group(1)):02d}"
     wt = f"{MAIN_ROOT.rsplit('/', 1)[0]}/mc2-{slot}"
-    out = subprocess.run(["git", "-C", wt, "branch", "--show-current"], capture_output=True, text=True,
-                         **console_child.child_kwargs(redirected=True)).stdout.strip()
+    out = console_child.run_console(subprocess.run, ["git", "-C", wt, "branch", "--show-current"], capture_output=True, text=True).stdout.strip()
     branch = out or "(detached/none)"
     return slot, f"{slot} now on {branch}"
 

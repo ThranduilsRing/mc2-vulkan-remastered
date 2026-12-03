@@ -17,8 +17,7 @@ GUARD = re.compile(r"#\s*ifndef\s+(\w+)\s*$")
 
 
 def _guards():
-    files = subprocess.run(["git", "-C", ROOT, "ls-files", "*.h", "*.hpp"], capture_output=True, text=True,
-                           **console_child.child_kwargs(redirected=True)).stdout.split("\n")
+    files = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "ls-files", "*.h", "*.hpp"], capture_output=True, text=True).stdout.split("\n")
     found = collections.defaultdict(list)
     for f in files:
         if not f or f.startswith(SKIP_PREFIXES):

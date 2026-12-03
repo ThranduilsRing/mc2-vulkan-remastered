@@ -62,8 +62,7 @@ def test_gate_stages_published_runtime_and_declared_mod_identity(tmp_path, monke
 
 
 def _git(repo, *a):
-    return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True,
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 @pytest.fixture()

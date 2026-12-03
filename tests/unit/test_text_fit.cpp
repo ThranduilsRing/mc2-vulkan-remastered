@@ -20,6 +20,29 @@ TEST_CASE("text fit: an overwide word fits its region and alignment")
     CHECK(mc2::textfit::fitWidth(0, 250) == 0.f);
 }
 
+TEST_CASE("text fit: six-digit support RP line stays inside the panel")
+{
+    // The 1024- and 1920-family layouts share these panel-local X coordinates.
+    constexpr int panelLeft = 5, textLeft = 9, panelRight = 211, inset = 2;
+    constexpr int compactRpWidth = 196;
+    constexpr int wideRpWidth = 230;
+    CHECK(mc2::textfit::fitWidth(panelRight - inset - textLeft, compactRpWidth) == 1.f);
+
+    const struct { int width, height; } displays[] = {
+        {1920, 1080}, {2560, 1440}, {3840, 2160}, {2000, 1084}, {3440, 1440},
+    };
+    for (const auto& display : displays) {
+        CAPTURE(display.width);
+        CAPTURE(display.height);
+        const float canvasWidth = std::min(static_cast<float>(display.width), display.height * (16.f / 9.f));
+        const float scale = canvasWidth / 1920.f;
+        const float offset = (display.width - canvasWidth) / 2.f;
+        const float fit = mc2::textfit::fitWidth(panelRight - inset - textLeft, wideRpWidth);
+        CHECK(offset + textLeft * scale >= offset + panelLeft * scale);
+        CHECK(offset + (textLeft + wideRpWidth * fit) * scale <= offset + panelRight * scale);
+    }
+}
+
 TEST_CASE("text fit: text that fits is unchanged")
 {
     auto f = fitLines(3, 14, 60);

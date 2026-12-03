@@ -294,8 +294,8 @@ def test_exe_reference_can_identify_dirty_build_by_bytes():
 
 
 def _identity_run(*cmd, cwd=None):
-    return subprocess.run(cmd, cwd=cwd, check=True, capture_output=True, text=True,
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, cmd, cwd=cwd, check=True,
+                                     capture_output=True, text=True).stdout.strip()
 
 
 def test_generated_identity_commit_dirty_and_noop(tmp_path):

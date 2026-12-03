@@ -143,7 +143,7 @@ void addCharacter(gosMesh* text_, const float u, const float v, const float u2, 
 
 }
 
-void gosRenderer::drawText(const char* text) {
+void gosRenderer::drawText(mc2::czstring text, bool singleLine) {
     ZoneScopedN("DrawText");
     gosASSERT(text);
 
@@ -178,15 +178,23 @@ void gosRenderer::drawText(const char* text) {
     const int region_height = getTextRegionHeight();
 
     if (region_width <= 0 || region_height <= 0) return;
+    const auto lineBreak = [&](int pos, int& width) {
+        if (!singleLine)
+            return findTextBreak(text + pos, count - pos, font, region_width, &width);
+        width = 0;
+        for (int i = pos; i < count; ++i)
+            width += font->getCharAdvance(text[i]);
+        return count - pos;
+    };
     int widest_line = 0;
     for (int p = 0, width = 0; p < count;) {
-        const int n = findTextBreak(text + p, count - p, font, region_width, &width);
+        const int n = lineBreak(p, width);
         if (n <= 0) return;
         widest_line = std::max(widest_line, width);
         p += n;
     }
     const float scale = mc2::textfit::fitWidth(region_width, widest_line);
-    const int num_lines = calcTextHeight(text, count, font, region_width);
+    const int num_lines = singleLine ? 1 : calcTextHeight(text, count, font, region_width);
     // A bounded region that the wrapped block overflows: tighten the line pitch (floor 85%), then clip the last visible
     // line with an ellipsis. Text that fits, and an unusable region, draw exactly as before.
     const mc2::textfit::Fit fit = mc2::textfit::fitLines(num_lines, font_height, region_height);
@@ -202,7 +210,7 @@ void gosRenderer::drawText(const char* text) {
     while(pos < count) {
 
         x = start_x;
-        int num_chars = findTextBreak(text + pos, count - pos, font, region_width, &str_width);
+        int num_chars = lineBreak(pos, str_width);
         const char* line = text + pos;
         int line_chars = num_chars;
         const bool clip_line = fit.ellipsize && line_index == fit.visibleLines - 1;
@@ -765,6 +773,12 @@ void __stdcall gos_TextDraw( const char *Message, ... )
 
     gosASSERT(g_gos_renderer);
     g_gos_renderer->drawText(text);
+}
+
+void gos_TextDrawSingleLine(mc2::czstring text)
+{
+    gosASSERT(g_gos_renderer);
+    g_gos_renderer->drawText(text, true);
 }
 
 void __stdcall gos_TextDrawBackground( int Left, int Top, int Right, int Bottom, DWORD Color )

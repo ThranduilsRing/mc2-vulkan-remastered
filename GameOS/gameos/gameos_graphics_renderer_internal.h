@@ -222,7 +222,7 @@ class gosRenderer {
         void drawPoints(gos_VERTEX* vertices, int count);
         void drawTris(gos_VERTEX* vertices, int count);
         void drawIndexedTris(gos_VERTEX* vertices, int num_vertices, WORD* indices, int num_indices);
-        void drawText(const char* text);
+        void drawText(mc2::czstring text, bool singleLine = false);
         // Water fast path (Stage 2 of renderWater architectural slice).
         // Issues 1-2 instanced draws against the WaterRecipe + WaterFrame SSBOs.
         // Spec: docs/superpowers/specs/2026-04-29-renderwater-fastpath-design.md.

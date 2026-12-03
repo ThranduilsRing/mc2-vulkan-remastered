@@ -901,10 +901,8 @@ void GameCamera::render (void)
 			if (mc2::gate::is<"MC2_FX_FORCE_SPAWN", "9">()) {
 				// Stock mesh classes, separated spatially; no asset bytes are changed.
 				auto* library = mc2::particles::SpecLibrary::Instance();
-				gos_PushCurrentHeap(gosFX::Heap);
 				oraclePert = std::make_unique<gosFX::PertCloud::Specification>(6);
 				oraclePert->BuildDefaults();
-				gos_PopCurrentHeap();
 				oraclePert->m_maxParticleCount = 4;
 				oraclePert->m_startingPopulation.SetCurve(4.0f);
 				oraclePert->m_particlesPerSecond.SetCurve(0.0f);

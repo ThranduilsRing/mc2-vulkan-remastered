@@ -128,6 +128,22 @@ def test_redirected_with_console_adds_nothing(monkeypatch):
     assert console_child.child_kwargs(redirected=True) == ({"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if sys.platform == "win32" else {})
 
 
+def test_run_console_marks_check_output_as_redirected(monkeypatch):
+    def check_output(argv, **kwargs):
+        return argv, kwargs
+
+    def child_kwargs(*, redirected, **kwargs):
+        assert redirected
+        return kwargs
+
+    monkeypatch.setattr(subprocess, "check_output", check_output)
+    monkeypatch.setattr(console_child, "child_kwargs", child_kwargs)
+    argv = ["git", "rev-parse", "HEAD"]
+    assert console_child.run_console(subprocess.check_output, ["git", "rev-parse", "HEAD"], text=True) == (
+        argv, {"text": True}
+    )
+
+
 def test_nofocus_hidden_kwargs_follows_the_console_rule(monkeypatch):
     """hidden_kwargs() (the smoke_lib form, ~50 callers) must not allocate a hidden
     console per child from a consoled parent -- same rule as child_kwargs()."""

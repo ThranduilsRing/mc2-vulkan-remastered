@@ -31,7 +31,8 @@ CPU_ROWS = ("deploy", "contracts", "harnesses")   # no game launch: these still 
 
 def child_env():
     """Scheduled tasks do not inherit Git Bash's coreutils PATH."""
-    env = dict(os.environ, TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MC2_")}
+    env.update(TMP=TMP_DIR, TEMP=TMP_DIR, TMPDIR=TMP_DIR)
     if os.name == "nt":
         usr_bin = os.path.join(os.environ.get("ProgramFiles", "C:/Program Files"), "Git", "usr", "bin")
         env["PATH"] = usr_bin + os.pathsep + env.get("PATH", "")
@@ -40,8 +41,7 @@ def child_env():
 
 def git(*a, cwd=None):
     """git in `cwd` (default: the main repo, whose refs are the same ones the nightly worktree sees)."""
-    return subprocess.run(["git", "-C", cwd or MAIN_ROOT, *a], capture_output=True, text=True, env=child_env(),
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", cwd or MAIN_ROOT, *a], capture_output=True, text=True, env=child_env()).stdout.strip()
 
 
 def refusal():
@@ -55,7 +55,7 @@ def run_child(cmd, label):
     """One BELOW_NORMAL child in the nightly worktree; its rc (a failure is printed)."""
     env = child_env()
     os.makedirs(TMP_DIR, exist_ok=True)
-    rc = subprocess.run(cmd, cwd=ROOT, env=env, **console_child.child_kwargs()).returncode
+    rc = console_child.run_console(subprocess.run, cmd, cwd=ROOT, env=env).returncode
     if rc:
         print(f"[nightly_gate] {label} failed rc={rc}")
     return rc
@@ -65,16 +65,16 @@ def prepare_worktree():
     """Create (once), move to nifty, configure (first use) and build (keeps the tree warm). -> reason string on failure, else None."""
     py = [sys.executable]
     if not os.path.isdir(ROOT):
-        out = subprocess.run(["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True, env=child_env(),
-                             **console_child.child_kwargs(redirected=True))
+        out = console_child.run_console(subprocess.run, ["git", "-C", MAIN_ROOT, "worktree", "add", "--detach", ROOT, NIFTY], capture_output=True, text=True, env=child_env())
         if out.returncode:
             return f"git worktree add {ROOT} failed: {out.stderr.strip()}"
     else:
-        why = refusal()
-        if why:
-            return why
-        if run_child(["git", "checkout", "--detach", NIFTY], "git checkout --detach"):
+        if run_child(["git", "reset", "--hard", "HEAD"], "git reset nightly checkout"):
+            return f"git reset failed in {ROOT}"
+        if run_child(["git", "checkout", "--detach", "--force", NIFTY], "git checkout --detach"):
             return f"git checkout --detach {NIFTY} failed in {ROOT}"
+    if git("status", "--porcelain", "--untracked-files=all", cwd=ROOT):
+        return f"{ROOT} is not clean after nightly reset (untracked inputs must be removed by the owner)"
     if run_child(py + ["scripts/provision_deps.py"], "provision_deps"):
         return "provision_deps failed"
     if not os.path.isfile(os.path.join(ROOT, "build64-ninja", "build.ninja")) and run_child(py + ["scripts/configure_ninja.py"], "configure_ninja"):

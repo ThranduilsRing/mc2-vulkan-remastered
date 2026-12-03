@@ -42,8 +42,7 @@ LOCAL_DIRS = ("scripts", "tools")
 
 
 def _git(repo, *args, nul=False):
-    r = subprocess.run(["git", "-C", repo, *args], capture_output=True, check=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", repo, *args], capture_output=True, check=True)
     out = r.stdout.decode("utf-8", "replace")
     return [x for x in out.split("\0" if nul else "\n") if x]
 
@@ -52,8 +51,7 @@ class Universe:
     def __init__(self, repo):
         self.repo = repo
         # Refresh stat info first: a file a test merely touched (same bytes, new mtime) must not read as modified.
-        subprocess.run(["git", "-C", repo, "update-index", "-q", "--really-refresh"], capture_output=True,
-                       **console_child.child_kwargs(redirected=True))
+        console_child.run_console(subprocess.run, ["git", "-C", repo, "update-index", "-q", "--really-refresh"], capture_output=True)
         self.tracked = {}       # path -> index blob sha
         for line in _git(repo, "ls-files", "-s", "-z", nul=True):
             meta, path = line.split("\t", 1)
@@ -237,8 +235,7 @@ _versions = None
 def versions():
     global _versions
     if _versions is None:
-        g = subprocess.run(["git", "--version"], capture_output=True, text=True,
-                           **console_child.child_kwargs(redirected=True)).stdout.strip()
+        g = console_child.run_console(subprocess.run, ["git", "--version"], capture_output=True, text=True).stdout.strip()
         tree = os.environ.get("MC2_NINJA_TREE") or "build64-ninja"
         _versions = f"{CACHE_VERSION}|py{sys.version.split()[0]}|{g}|ninja_tree={tree}"
     return _versions
@@ -275,8 +272,8 @@ def cache_path(repo):
     if shared:
         os.makedirs(shared, exist_ok=True)
         return os.path.normpath(os.path.join(shared, "mc2_contracts_cache.json"))
-    r = subprocess.run(["git", "-C", repo, "rev-parse", "--git-path", "mc2_contracts_cache.json"],
-                       capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", repo, "rev-parse", "--git-path", "mc2_contracts_cache.json"],
+                       capture_output=True, text=True, check=True)
     p = r.stdout.strip()
     return os.path.normpath(p if os.path.isabs(p) else os.path.join(repo, p))
 
@@ -296,8 +293,8 @@ def main(argv):
         return 2
     mode = argv[1]
     # The shell passes an MSYS-style path (/a/Games/...); git resolves it, plain python file reads would not.
-    repo = subprocess.run(["git", "-C", argv[2], "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                          check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+    repo = console_child.run_console(subprocess.run, ["git", "-C", argv[2], "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                          check=True).stdout.strip()
     if mode == "affected":
         paths = _git(repo, "diff", "--name-only", "-z", argv[3], "HEAD", nul=True)
         print("\n".join(sorted(affected_rows(repo, paths))))

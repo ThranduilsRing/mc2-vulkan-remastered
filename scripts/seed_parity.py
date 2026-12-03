@@ -78,9 +78,8 @@ def is_parity(rel: str) -> bool:
 def declared_assets() -> dict[str, str]:
     """Use the tip's tracked declarations, never a working-copy allowlist."""
     root = Path(__file__).resolve().parents[1]
-    tip = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True,
-        **console_child.child_kwargs(redirected=True)).strip()
+    tip = console_child.run_console(subprocess.check_output,
+        ["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
     return asset_parity.intentional_changes(tip, root)
 
 

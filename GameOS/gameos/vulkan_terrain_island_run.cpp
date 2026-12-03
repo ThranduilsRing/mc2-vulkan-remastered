@@ -151,6 +151,7 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     import_materials(s);
     import_forest_mask(s);
     import_concrete_detail(s);
+    import_grass_albedo(s);
     import_matnormal(s, feed);
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
     return 1;
@@ -618,6 +619,7 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->forestMaskTexture, main->forestMaskTexture);
     borrow(s->matNormalTexture, main->matNormalTexture);
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
+    borrow(s->grassAlbedoTexture, main->grassAlbedoTexture);
     s->colormapReady = main->colormapReady;
     s->colormapBreakup = main->colormapBreakup;
     s->colormapCookParams = main->colormapCookParams;
@@ -698,6 +700,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         import_materials(s);
         import_forest_mask(s);
         import_concrete_detail(s);
+        import_grass_albedo(s);
         import_matnormal(s, feed);
     }
     snapshot_cement(s, feed);
