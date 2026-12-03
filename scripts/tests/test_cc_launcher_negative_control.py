@@ -51,7 +51,7 @@ def test_remap_system_headers_not_hijacked(tmp_path, monkeypatch):
     (own / "code").mkdir()
     (own / "code" / "x.h").write_text("x")
     sdk = "C:/Windows Kits/10/Include/ucrt"
-    monkeypatch.setenv("INCLUDE", sdk.replace("/", "\\") + os.pathsep + "C:/MSVC/include")
+    monkeypatch.setenv("INCLUDE", sdk.replace("/", "\\") + ";C:/MSVC/include")
     incs = [str(own / "compat")]
     assert cl.remap(sdk + "/time.h", str(own), incs) == sdk + "/time.h"
     assert cl.remap("C:/MSVC/include/ios", str(own), incs) == "C:/MSVC/include/ios"
