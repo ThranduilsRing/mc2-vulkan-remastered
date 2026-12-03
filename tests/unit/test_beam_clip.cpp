@@ -77,3 +77,20 @@ TEST_CASE("beam_clip/behind camera endpoint clips before perspective division") 
     CHECK(mc2::beam::clipTriangle({at(std::numeric_limits<float>::infinity(), 0, 0, 1, 0),
         at(0, 0, 0, 1, 0), at(1, 1, 1, 1, 1)}).count == 0);
 }
+
+TEST_CASE("beam_clip/behind-eye bolt tip projects inside before clipping") {
+    auto tip = at(0.2f, 0.5f, -0.4f, 1, 0);
+    tip.clip = mc2::beam::cameraClip(tip.clip, true);
+    // Dividing the behind-eye tip would place it inside the left half of the viewport.
+    CHECK(mc2::beam::screenPosition(tip.clip, true, {1, 1}, {0, 0}).x == doctest::Approx(0.2f));
+
+    const auto p = mc2::beam::clipTriangle({tip, at(0.95f, 0.4f, 0.4f, 1, 1),
+        at(0.95f, 0.6f, 0.4f, 1, 1)});
+    bounded(p);
+    REQUIRE(p.count == 4);
+    for (int i = 0; i < p.count; ++i) {
+        const auto& v = p.vertices[i];
+        const auto xy = mc2::beam::screenPosition(v.clip, true, {1, 1}, {0, 0});
+        CHECK(xy.x == doctest::Approx(v.uv.x < 1 ? 1.0f : 0.95f));
+    }
+}
