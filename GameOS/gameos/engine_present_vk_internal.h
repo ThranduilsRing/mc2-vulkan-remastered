@@ -115,7 +115,6 @@ struct EnginePresentVk::Impl {
     std::vector<mc2vk::OwnedImageView> encodeViews;
     std::vector<mc2vk::OwnedFramebuffer> encodeFrames;
     VkImageResource sharedImg{};
-    VkImageResource frontendBackdrop{};
     VkImageResource scaledComposite{};
     unsigned long long compositeSceneGeneration = 0;
     mc2vk::OwnedFramebuffer scaledCompositeFramebuffer;
@@ -269,7 +268,6 @@ struct EnginePresentVk::Impl {
         if (dev != VK_NULL_HANDLE) {
             vkImageResourceDestroy(&hdrProof, dev);
             vkImageResourceDestroy(&uiLayer, dev);
-            vkImageResourceDestroy(&frontendBackdrop, dev);
             vkImageResourceDestroy(&hdrOffscreen, dev);
         }
         if (dev != VK_NULL_HANDLE) vkImageResourceDestroy(&sharedImg, dev);
