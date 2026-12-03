@@ -213,7 +213,6 @@ gosFX::Shape__Specification::Shape__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == ShapeClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//---------------
@@ -237,7 +236,6 @@ gosFX::Shape__Specification::Shape__Specification(
 	Singleton__Specification(gosFX::ShapeClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_shape = nullptr;
 	SetShape(shape);
 }
@@ -264,10 +262,8 @@ gosFX::Shape__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	Shape__Specification *spec =
 		new gosFX::Shape__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -295,10 +291,8 @@ void
 
 	Singleton__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_radius = spec->m_radius;
 	m_shape = spec->m_shape;
-	gos_PopCurrentHeap();
 
 	Check_Object(m_shape);
 	m_shape->AttachReference();
@@ -371,7 +365,6 @@ void
 	gosFX::Shape::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			ShapeClassID,
@@ -401,7 +394,6 @@ gosFX::Shape::Shape(
 ):
 	Singleton(DefaultData, spec, flags)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_radius = spec->m_radius;
 }
 
@@ -415,9 +407,7 @@ gosFX::Shape*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	Shape *cloud = new gosFX::Shape(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

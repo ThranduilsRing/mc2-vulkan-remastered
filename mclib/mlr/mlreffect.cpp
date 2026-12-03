@@ -11,7 +11,6 @@
 
 void EffectClipPolygon::Init()
 {
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	coords.resize(Limits::Max_Number_Vertices_Per_Polygon);
 	colors.resize(Limits::Max_Number_Vertices_Per_Polygon);
 	texCoords.resize(Limits::Max_Number_Vertices_Per_Polygon);
@@ -46,7 +45,6 @@ void
 	MLREffect::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLREffectClassID,
@@ -86,7 +84,6 @@ void
 MLREffect::MLREffect(int nr, ClassData *class_data):
 	RegisteredClass(class_data)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	visible = 0;
 	maxNrOf = nr;
 

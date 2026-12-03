@@ -49,6 +49,9 @@ inline std::string conflict(const Addon& candidate, const std::vector<Addon>& ad
     return {};
 }
 inline bool compatBase(std::string_view id) { return id == "mc2x-compat" || id == "mco-compat"; }
+inline bool stockCompatModels(bool stock, std::string_view id) {
+    return stock && (compatBase(id) || id == "compat-core");
+}
 // A campaign's own compat base is the only one mounted: another under it stacks two bases (an MCO session with MC2X picked).
 // No campaign base (stock campaign): the player's pick stays.
 inline std::string withCampaignBase(std::string_view deps, std::string_view campaignBase) {

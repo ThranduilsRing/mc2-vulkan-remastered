@@ -43,8 +43,7 @@ def test_keep_member_scopes_to_owned_cpp_and_drops_generated():
 
 
 def _git(repo, *a):
-    return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True,
-                          **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def test_filtered_tar_is_the_committed_owned_cpp_only(tmp_path):

@@ -28,3 +28,25 @@ TEST_CASE("terrain fine height bake equals per-tap cliffVisualHeight on the apro
     CHECK(cliff > 50);               // the filtered branch was exercised
     CHECK(border == 4 * V + 4);      // p = -1 and p = side rings
 }
+
+TEST_CASE("terrain fine gradients equal filtered central differences after edits and map replacement") {
+    for (const int side : {37, 6}) {
+        std::vector<float> raw(static_cast<size_t>(side) * side, 20.0f);
+        std::vector<float> filtered(terrain_fine_height::apronCount(side));
+        std::vector<float> gradients(2 * raw.size());
+        for (int revision = 0; revision < 3; ++revision) {
+            if (revision == 1) raw[side - 1] += 75.0f;
+            if (revision == 2) raw[side / 2 * side + side / 2] -= 60.0f;
+            terrain_fine_height::bake(raw.data(), side, filtered.data());
+            terrain_fine_height::bakeGradients(filtered.data(), side, gradients.data());
+            const auto h = [&](int x, int y) { return filtered[(y + 1) * (side + 2) + x + 1]; };
+            for (int y = 0; y < side; ++y) {
+                for (int x = 0; x < side; ++x) {
+                    const int word = 2 * (y * side + x);
+                    REQUIRE(gradients[word] == -(h(x + 1, y) - h(x - 1, y)) / 64.0f);
+                    REQUIRE(gradients[word + 1] == (h(x, y + 1) - h(x, y - 1)) / 64.0f);
+                }
+            }
+        }
+    }
+}

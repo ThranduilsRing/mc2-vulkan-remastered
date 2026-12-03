@@ -63,9 +63,8 @@ def _run(argv: list[str], *, cwd: Path | None = None, env: dict | None = None,
     shown = label or " ".join(str(a) for a in argv)
     print(f"[sim_trace_diff] {shown}", flush=True)
     try:
-        proc = subprocess.run(argv, cwd=str(cwd) if cwd else None, env=env,
-                              capture_output=True, text=True, errors="replace",
-                              **console_child.child_kwargs(redirected=True))
+        proc = console_child.run_console(subprocess.run, argv, cwd=str(cwd) if cwd else None,
+                                         env=env, capture_output=True, text=True, errors="replace")
     except OSError as exc:
         raise SetupError(f"{shown} could not start: {exc}") from exc
     if proc.returncode:

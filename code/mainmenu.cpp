@@ -19,6 +19,7 @@ struct DDSURFACEDESC2 {
 #include"mclib.h"
 #include"inifile.h"
 #include"logisticsdata.h"
+#include "icon_registry.h"
 #include "prewarm.h"
 #include"logisticsdialog.h"
 #include"gamerulesdialog.h"
@@ -77,6 +78,7 @@ bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mech
     if (layers == PlayerFrontEnd::ModLayers{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}) return false;
     if (logistics) logistics->dropScreensForModLayers();
     std::unique_ptr<Mechlopedia>(std::exchange(mechlopedia, nullptr)).reset();
+    unit_icons::shutdown();
     PlayerFrontEnd::mountLayers(layers);
     InitModSearchPaths("./mods/");
     MC2Strings::ReloadForModLayers();

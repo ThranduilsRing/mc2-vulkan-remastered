@@ -22,7 +22,6 @@ gosFX::DebrisCloud__Specification::DebrisCloud__Specification(
 {
 	Check_Pointer(this);
 	Verify(m_class == DebrisCloudClassID);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	m_minimumDeviation.Load(stream, gfx_version);	//	ConstantCurve
 	m_maximumDeviation.Load(stream, gfx_version);	//	SplineCurve
@@ -45,7 +44,6 @@ gosFX::DebrisCloud__Specification::DebrisCloud__Specification():
 	Effect__Specification(gosFX::DebrisCloudClassID)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	debrisPieces.resize(0);
 	debrisPositions.resize(0);
@@ -83,10 +81,8 @@ gosFX::DebrisCloud__Specification*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	DebrisCloud__Specification *spec =
 		new gosFX::DebrisCloud__Specification(stream, gfx_version);
-	gos_PopCurrentHeap();
 
 	return spec;
 }
@@ -139,7 +135,6 @@ void
 
 	Effect__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 
 	m_minimumDeviation = spec->m_minimumDeviation;	//	ConstantCurve
 	m_maximumDeviation = spec->m_maximumDeviation;	//	SplineCurve
@@ -172,7 +167,6 @@ void
 
 		debrisSeed[i] = spec->debrisSeed[i];
 	}
-	gos_PopCurrentHeap();
 }
 
 
@@ -333,7 +327,6 @@ void
 	gosFX::DebrisCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			DebrisCloudClassID,
@@ -363,7 +356,6 @@ gosFX::DebrisCloud::DebrisCloud(
 ):
 	Effect(DefaultData, spec, flags)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	debrisPieces.resize(spec->debrisPieces.size());
 }
@@ -378,9 +370,7 @@ gosFX::DebrisCloud*
 {
 	Check_Object(spec);
 
-	gos_PushCurrentHeap(Heap);
 	DebrisCloud *cloud = new gosFX::DebrisCloud(spec, flags);
-	gos_PopCurrentHeap();
 
 	return cloud;
 }

@@ -232,7 +232,7 @@ struct WaterIsland : mc2vk::IslandState {
     float reflectionCamera[33]{};
     int reflectionDivisor = 1;
     bool reflectionValid = false;
-    bool reflectionFull = false;   // reflectionImage is full-res (live planar tier) rather than the 1x1 stand-in
+    bool reflectionLive = false;
     bool reflectionInitialized = false;
     bool planarDepthInitialized = false;
     bool mapHasWater = false;

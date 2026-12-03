@@ -16,7 +16,6 @@ from concurrent.futures import ThreadPoolExecutor
 import console_child
 
 KIT_REL = Path("mods/mc2-industrial-kit")
-MANIFEST = Path("data/kit/industrial-kit.json")
 IMPORT_ARGS = ["--no-ground", "--static-prop"]
 MODEL_RECIPE_MAX_BYTES = 512 << 20  # content_ir.cpp's model reader cap
 REF_DEFAULT = "E:/mc2-ref"
@@ -197,7 +196,7 @@ def reconcile_stock_textures(target_dir, inventory=None, jobs=1):
     target = Path(target_dir).resolve()
     if inventory is None:
         inventory = json.loads((Path(__file__).resolve().parents[1] /
-            "data/kit/stock-textures.json").read_text())
+            "data/texture_pins/stock-textures.json").read_text())
     sources = inventory["sha256"]
     cooks = inventory["cooked_sha256"]
 
@@ -440,23 +439,6 @@ def runtime_manifest(manifest):
                                 if not (r["path"].startswith("content/") and r["path"].endswith(".mc2ir.json"))])
 
 
-def payload(src_root, manifest_path=MANIFEST, kit_rel=KIT_REL, receipts=None):
-    manifest = json.loads((Path(src_root) / manifest_path).read_text(encoding="utf-8"))
-    if manifest["schema"] != 1 or not manifest["assets"] or not manifest["files"]:
-        raise ValueError("invalid pinned kit manifest")
-    store = Path(os.environ.get("MC2_KIT_STORE", ref_path(manifest["store"])) if manifest_path == MANIFEST
-                 else ref_path(manifest["store"]))
-    checked_files(store, manifest["files"], receipts)
-    models = {p["path"] for p in manifest["files"] if p["path"].endswith(".glb")}
-    expected = {f"data/model_overrides/{a['id']}/pristine_intact_lod{i}.glb"
-                for a in manifest["assets"] for i in range(3)}
-    if models != expected:
-        raise ValueError("pinned kit asset list differs from its GLB payload")
-    manifest = runtime_manifest(manifest)
-    return manifest, [(str(store / r["path"]), (kit_rel / r["path"]).as_posix(), "kit")
-                      for r in manifest["files"]]
-
-
 def build_importer(src_root, jobs=None):
     """Ninja checks the real source/header closure even when an old exe exists."""
     from provision_deps import provision
@@ -550,8 +532,8 @@ def importer_source_key(src_root, tree=None):
             h.update(n.encode() + b"\0" + bytes.fromhex(sha(f)))
     # Vendored trees the ninja deps closure skips (it drops everything under 3rdparty/): their git tree ids join the key.
     for vendored in ("assimp", "include", "tracy"):
-        third = subprocess.run(["git", "-C", str(root), "rev-parse", f"HEAD:3rdparty/{vendored}"], capture_output=True,
-                               text=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+        third = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", f"HEAD:3rdparty/{vendored}"], capture_output=True,
+                               text=True).stdout.strip()
         h.update(f"{vendored}:".encode() + third.encode())
     print(f"[deploy_payload] importer source key ({closure}, {len(names)} files)")
     return h.hexdigest()

@@ -134,16 +134,15 @@ class Git:
         self._batch = None
 
     def run(self, args):
-        r = subprocess.run(["git", "-c", "core.quotepath=false"] + list(args), cwd=self.root, stdout=subprocess.PIPE,
-                           stderr=subprocess.PIPE, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-c", "core.quotepath=false"] + list(args), cwd=self.root, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE)
         return r.returncode, r.stdout
 
     def blob(self, spec):
         """Bytes of `rev:path` through one long-lived cat-file process, or None when the object does not exist."""
         if self._batch is None:
-            self._batch = subprocess.Popen(["git", "cat-file", "--batch"], cwd=self.root, stdin=subprocess.PIPE,
-                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                           **console_child.child_kwargs(redirected=True))
+            self._batch = console_child.run_console(subprocess.Popen, ["git", "cat-file", "--batch"], cwd=self.root, stdin=subprocess.PIPE,
+                                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             atexit.register(self.close)
         p = self._batch
         try:
@@ -1137,8 +1136,8 @@ def run_diff_guard(repo, args):
 
 # ------------------------------------------------------------------ selftest fixtures
 def _git_in(root, *a):
-    r = subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"] + list(a),
-                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"] + list(a),
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode != 0:
         raise RuntimeError("git %s failed: %s" % (" ".join(a), r.stderr.decode("utf-8", "replace")))
     return r.stdout.decode("utf-8", "replace").strip()
