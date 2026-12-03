@@ -724,9 +724,11 @@ void MechLabScreen::update()
 		setDefsElementVisible( key, false );
 		setDefsElementDisabled( key, true );
 	}
-	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
+	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow"})
 		setDefsElementVisible(key, !locationViewActive());
-	if (locationViewActive()) {
+	// Both layouts pick the mech from the same dropdown (owner 12-03); it stands where the chassis name was.
+	setDefsElementVisible("game.mcl_mc.text.mech_name", false);
+	{
 		mechList.update();
 		const int selected = static_cast<int>(mechList.GetSelectedItem());
 		if (selected >= 0 && selected < static_cast<int>(labMechs.size()) && labMechs[selected] != LogisticsData::instance->getMechToModify()) {
@@ -739,7 +741,7 @@ void MechLabScreen::update()
 			}
 			if (LogisticsData::instance->setMechToModify(labMechs[selected])) { pVariant = nullptr; begin(); return; }
 		}
-		if (!mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
+		if (locationViewActive() && !mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
 			for (int i = 0; i < 5; ++i) if (ml::actionRect(i).contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY()))) {
 				const int id = ml::actionId(i);
 				if (i >= 2 || getButton(id)->isEnabled()) handleMessage(0,id);
@@ -751,7 +753,8 @@ void MechLabScreen::update()
 	if (!previewOwnsInput && !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && !pDragComponent && pVariant && userInput->isLeftClick() &&
 		mc2::mechlab_loc::toggleRect().contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY())))
 		setLocationView(userInput->getMouseX() < mc2::mechlab_loc::toggleRect().cx());
-	if (!previewOwnsInput && (pDragComponent || !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY())))
+	if (!previewOwnsInput && (pDragComponent || (!variantList.pointInside(userInput->getMouseX(), userInput->getMouseY())
+		&& !mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()))))
 	{
 		if (locationViewActive()) updateLocationInput();
 		else {
@@ -1346,7 +1349,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	variantList.move( xOffset, yOffset );
 	variantList.render();
 	variantList.move( -xOffset, -yOffset );
-	if (locationViewActive()) {
+	{
 		if (mechList.ListBox().isShowing()) {
 			auto& list = mechList.ListBox();
 			GuiRuntime::DrawUiRect(list.globalX()*tbSx+tbOx, list.globalY()*tbSy+tbOy, list.width()*tbSx, list.height()*tbSy, 0xff101820, true);
@@ -2516,12 +2519,10 @@ void MechLabScreen::setLocationView( bool on )
 {
 	if ( mc2::options::current().mechLabLocations == on || pDragComponent )
 		return;
-	if ( !on && pVariant && pVariant->hasOffGridComponents() )
-	{	// safe default: CLASSIC cannot hold this design, so the switch is blocked (nothing is dropped or moved)
-		showDropRefusal( "This design does not fit the CLASSIC grid: strip weapons to switch, or keep LOCATIONS." );
-		soundSystem->playDigitalSample( LOG_WRONGBUTTON );
-		return;
-	}
+	// CLASSIC is a backpack grid with no hardpoints, EXPERIMENTAL places by location and hardpoint: a design never carries
+	// across, so switching unequips every weapon and item (armor stays; CANCEL still restores the saved design) (owner 12-03).
+	if ( pVariant && pVariant->stripWeapons() > 0 )
+		showDropRefusal( on ? "Switched to EXPERIMENTAL: everything was unequipped." : "Switched to CLASSIC: everything was unequipped." );
 	const auto previous = prefs.render;
 	prefs.render.mechLabLocations = on;
 	if ( !prefs.save() )
@@ -2925,6 +2926,6 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		: std::snprintf(mass,sizeof mass,"EQUIPMENT %.1f t",static_cast<double>(mc2pkg::massUsed(placed)));
 	if (mn > 0) std::snprintf(mass+mn,sizeof mass-mn," | TOTAL %.1f / %.1f t",static_cast<double>(pVariant->getWeight()),static_cast<double>(pVariant->getMaxWeight()));
 	text(strip,std::string(mass)+(special ? " | "+std::to_string(special)+" special: CLASSIC" : ""),0xffffd060,9,2);
-	text({285,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);
-	text({285,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
+	text({240,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);	// beside the armor and heat icons
+	text({240,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
 }

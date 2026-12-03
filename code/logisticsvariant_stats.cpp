@@ -159,7 +159,8 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 	if ( getHeat() + pComponent->getHeat() > getMaxHeat() )
 		return COMPONENT_TOO_HOT;
 	const int type = pComponent->getType();
-	if (!chassis->getPackage() && (type == COMPONENT_FORM_WEAPON || type == COMPONENT_FORM_WEAPON_ENERGY ||
+	// Hardpoints are an EXPERIMENTAL (location) rule; the CLASSIC backpack grid has none (owner 12-03).
+	if (offGridPlacement && !chassis->getPackage() && (type == COMPONENT_FORM_WEAPON || type == COMPONENT_FORM_WEAPON_ENERGY ||
 		type == COMPONENT_FORM_WEAPON_BALLISTIC || type == COMPONENT_FORM_WEAPON_MISSILE) &&
 		!stockWeaponLocation(pComponent)) return NO_COMPATIBLE_MOUNT;
 
