@@ -194,9 +194,9 @@ def test_smoke_report_records_the_options():
 
 
 def test_high_reflection_stays_the_live_full_res_planar_pass():
-    """High (ReflectionQuality 3) renders the live planar pass into a full-res image; fc2ee9c34 once forced it off and shrank the image to 1x1."""
+    """High (ReflectionQuality 3) renders the live planar pass (half-res since water-refl-1, owner-approved 12-03); fc2ee9c34 once forced it off and shrank the image to 1x1."""
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
     images = (ROOT / "GameOS/gameos/vulkan_water_island_images.cpp").read_text(encoding="utf-8")
     assert not re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M)
     assert re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run)
-    assert "image.extent = live ? full : VkExtent3D{1,1,1};" in images
+    assert "image.extent = live ? planar : VkExtent3D{1,1,1};" in images  # owner 12-03 "Just keep it": live planar at half res

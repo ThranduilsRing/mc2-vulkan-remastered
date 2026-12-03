@@ -80,11 +80,6 @@ constexpr ModText builtins[] = {
 	{"@jumpjets-all", "JUMP JETS FOR ALL", "Fit jump jets to any mech."}
 };
 constexpr std::string_view kCompatCore = "compat-core";
-// Owner 11-28: recommend, never force. The level names come from the AI rule's own labels so the text cannot drift.
-std::string compatCoreWarning() {
-	return "Makes most stock missions trivial. Recommended: AI set to " + std::string(mc2::rules::aiLabel(4)) + " or " +
-	       std::string(mc2::rules::aiLabel(5).substr(mc2::rules::aiLabel(5).find(": ") + 2)) + ".";
-}
 constexpr std::size_t kBuiltins = 7;
 // "@purchase-vehicles" is a row of this list but not a mod: it shows and edits the stored GameRules::purchaseVehicles rule (options.cfg GameRulesPurchaseVehicles).
 bool modOn(const mc2::rules::GameRules& g, std::string_view id) { return id == "@purchase-vehicles" ? g.purchaseVehicles : mc2::mods::selected(g.mods, id); }
@@ -106,8 +101,8 @@ std::string modName(std::size_t i) {
 std::string modDescription(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].description;
 	const auto& a = addons()[i - kBuiltins];
-	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + compatCoreWarning();
-	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Adds the " + std::string(a.id == "mc2x-compat" ? "MC2X" : "MCO") + " mechs, vehicles and models to the stock campaign.";
+	if (a.id == kCompatCore) return "Uses MC2X and MCO mech models in the stock campaign.";
+	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Uses " + std::string(a.id == "mc2x-compat" ? "MC2X" : "MCO") + " mech models in the stock campaign.";
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
@@ -152,9 +147,10 @@ GameRulesDialog::~GameRulesDialog() = default;
 bool GameRulesDialog::init()
 {
 	if ( s_instance ) return true;
-	if ( mc2::rules::kRuleCount > kPageRows )
+	const std::size_t visibleRules = slotOfRule( mc2::rules::kRuleCount );
+	if ( visibleRules > kPageRows )
 	{
-		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} rules but mcl_gamerules.fit has {} rows; dialog disabled", mc2::rules::kRuleCount, kPageRows );
+		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} visible rules but mcl_gamerules.fit has {} rows; dialog disabled", visibleRules, kPageRows );
 		return false;
 	}
 	auto d = std::make_unique<GameRulesDialog>();
@@ -311,7 +307,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
 		if (i >= kBuiltins && !on && !mc2::mods::conflict(addons()[i - kBuiltins], addons(), owner->working.mods).empty()) return 0;
 		mc2::mods::toggle(owner->working.mods, modId(i));
-		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MCO/MC2X MECHS ON. ") + compatCoreWarning() : std::string{};
+		owner->modNotice = !on && modId(i) == kCompatCore ? "MCO/MC2X MECH MODELS ON." : "";
 		owner->highlightedMod = static_cast<int>(i);
 		owner->refreshMods();
 		return 0;

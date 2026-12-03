@@ -19,8 +19,7 @@ import scipy.sparse as sp
 from PIL import Image
 from scipy.sparse.csgraph import connected_components
 
-sys.path.insert(0, str(Path(__file__).parent / 'scifi_kit/art'))
-from meshopt_lods import read_glb, write_glb, accessor  # noqa: E402
+from tree_glb import read_glb, write_glb, accessor
 
 LEVELS = ('lod0', 'lod1', 'lod2', 'lod3', 'far')
 # per-level bark: tri ratio vs source mesh, absolute error cap as a fraction of the tree bbox diagonal
