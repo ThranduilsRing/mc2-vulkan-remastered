@@ -79,3 +79,15 @@ The assignment overrides this card. For a missing detail, search the canonical r
 ## 9. Report
 - At most 12 summary lines: result, `proved at <sha>`, each proof row PASS/FAIL/NOT RUN with evidence paths, unresolved claims, cleanup , then a time and token budget table and the single biggest avoidable cost with a fix.
 - Checks are path-scoped: a check runs per merge ONLY when the diff touches the logic it guards; everything else runs nightly.
+
+## PC load (owner 12-02, after ~26 PC lanes overloaded the desktop)
+- Lane split: 4-6 PC lanes plus 6-10 box lanes.
+- Windows builds and the pytest suite run on the box; the PC is only for Windows-only checks (MSVC build/link of a Windows-only change, a Windows capture).
+- The owner's promotion build has priority over lane builds in the host build pool.
+
+## Lane rules added 12-02 (owner, CURRENT)
+- No full installs for test lanes: prove on the box or from the build tree; only a v0.4 promotion deploys a full install.
+- FULL PROOF before handback: Windows + Linux build, doctest, full pytest, check-contracts, box smoke-lite, low-angle captures for visuals, determinism replay for sim; GPUs: box 0-2, PC 2070 SUPER, laptop; never the XTX.
+- Box queue is down: use blocking box_run.py --gpu auto -- <rows>, never --queue/--wait/--status.
+- Big perf lanes are not held to pixel-identical: optimize first, list any fidelity lost with low-angle crops; a paired -fidelity lane wins it back on the new path.
+- Merge windows are short: one gate, about 45 minutes, no fix loops.
