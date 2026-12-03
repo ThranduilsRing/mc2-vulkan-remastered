@@ -21,11 +21,12 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 46
+    assert len(t) == 47
     assert t["UpdatedTrees"].default is False
     assert t["CameraView"].default == 2 and (t["CameraView"].lo, t["CameraView"].hi) == (0, 2)
     assert t["HdrOutput"].default == 0 and (t["HdrOutput"].lo, t["HdrOutput"].hi) == (0, 1)
     assert t["MechLabLocations"].default is False
+    assert t["MechBayExperimental"].default is False
     assert t["StockOverlayConcrete"].default is False
     assert t["GroundAo"].default is True
     assert t["TextureQuality"].default == -1 and (t["TextureQuality"].lo, t["TextureQuality"].hi) == (-1, 3)

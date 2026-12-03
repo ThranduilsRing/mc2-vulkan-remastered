@@ -158,5 +158,6 @@ def test_top_rows_and_header_strip_aligned(page):
 def test_default_view_is_classic_and_tab_label():
     opts = (ROOT / "Gates" / "render_options.h").read_text(encoding="utf-8")
     assert re.search(r"bool mechLabLocations = false;", opts)
+    assert re.search(r"bool mechBayExperimental = false;", opts)   # the bay has its own switch, CLASSIC by default (owner 12-03)
     for f in ("code/logistics_blank_rects.h", "code/mechlabscreen.cpp"):
         assert "EXPERIMENTAL LAYOUT" in (ROOT / f).read_text(encoding="utf-8", errors="replace"), f
