@@ -1,31 +1,24 @@
-#ifndef _STDLIB_WIN_H
-#define _STDLIB_WIN_H
+#pragma once
 
-#ifdef PLATFORM_WINDOWS
-	#include <stdlib.h>
-#else
+#include <stdio.h>
+#include <stdlib.h>
 
-#include<stdio.h>
-#include<stdlib.h> // itoa
+#if !defined(PLATFORM_WINDOWS)
 #include <errno.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-void _splitpath (const char*, char*, char*, char*, char*);
-void _itoa(int value, char* str, int radix);
-inline int _putenv_s(const char* key, const char* value)
-{
-    return (*value ? setenv(key, value, 1) : unsetenv(key)) == 0 ? 0 : errno;
-}
-
-#define _alloca alloca
-
+void _splitpath(const char* path, char* drive, char* dir, char* name, char* ext);
 #ifdef __cplusplus
 }
 #endif
 
-#endif // PLATFORM_WINDOWS
+static inline int _putenv_s(const char* name, const char* value)
+{
+    const int result = *value ? setenv(name, value, 1) : unsetenv(name);
+    return result == 0 ? 0 : errno;
+}
 
-#endif /* Not _STDLIB_WIN_H */
+#define _alloca alloca
+#endif
