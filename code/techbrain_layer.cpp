@@ -8,6 +8,7 @@
 
 #include "brain_execution_policy.h"
 #include "brain_tactic_select.h"
+#include "contact.h"
 #include "game_rules.h"
 #include "mc2fmt.h"
 #include "save_archive.h"
@@ -51,7 +52,7 @@ tb::UnitKind kindOf(MoverPtr me) {
 void MechWarrior::techBrainThink() {
 	const int level = tb::levelFromAi(mc2::rules::current().ai);
 	MoverPtr me = getVehicle();
-	if (level < 0 || !mc2::brainpolicy::techBrain() || !me || me->isDisabled() || me->isDestroyed()) return;
+	if (level < 0 || !mc2::brainpolicy::techBrain() || !me || !me->getExistsAndAwake() || me->isDisabled() || me->isDestroyed()) return;
 	if (me->getTeam() == Team::home) return;   // the player's side stays under the player
 	if (!tb::thinksWhile(me->getStatus() == OBJECT_STATUS_NORMAL)) return;
 	// A unit with an authored Brain{} runtime is driven by its OPORDs, not by this layer.
@@ -60,6 +61,18 @@ void MechWarrior::techBrainThink() {
 
 	const float now = scenarioTime;
 	tb::UnitState& st = techState;
+	const bool authoredPursuit = curTacOrder.code == TACTICAL_ORDER_ATTACK_OBJECT &&
+		curTacOrder.attackParams.pursue && curTacOrder.attackParams.method == ATTACKMETHOD_RANGED;
+	// ABL and the stock alarms release guards, patrols and scripted holds. A new order takes precedence.
+	if (!me->getExistsAndAwake() || !authoredPursuit) {
+		st.seenAt = -1.0f;
+		st.target = 0;
+		st.lastThink = -1.0f;
+		st.nextThink = now;
+		return;
+	}
+	if (orderState != ORDERSTATE_GENERAL || newTacOrderReceived[ORDERSTATE_GENERAL] ||
+	    newTacOrderReceived[ORDERSTATE_PLAYER] || newTacOrderReceived[ORDERSTATE_ALARM]) return;
 	if (now < st.nextThink) return;
 	const float dt = st.lastThink < 0.0f ? 0.0f : now - st.lastThink;
 	st.lastThink = now;
@@ -91,26 +104,34 @@ void MechWarrior::techBrainThink() {
 	}
 	const std::uint64_t leader = tb::pickLeader(std::span<const tb::Rank>(ranks.data(), static_cast<std::size_t>(rankCount)));
 
-	// Contacts, nearest first.
+	// The engine returns team contacts here. Only the mover's own contacts and recent attackers may influence its orders.
+	SensorSystem* sensor = me->getSensorSystem();
 	std::array<int, MAX_CONTACTS_PER_TEAM> contacts;
-	const long contactCount = me->getContacts(contacts.data(), (1 | 64), CONTACT_SORT_DISTANCE);
+	const long contactCount = me->getContacts(contacts.data(), CONTACT_CRITERIA_ENEMY | CONTACT_CRITERIA_NOT_DISABLED, CONTACT_SORT_DISTANCE);
 	std::array<tb::Candidate, 8> cands;
 	std::array<GameObjectPtr, 8> candObjs;
 	int n = 0, enemiesNear = 0;
 	for (long i = 0; i < contactCount && n < 8; ++i) {
 		GameObjectPtr obj = ObjectManager->get(contacts[i]);
-		if (!obj) continue;
+		if (!obj || !obj->isMover()) continue;
+		MoverPtr m = static_cast<MoverPtr>(obj);
+		const auto* attacker = getAttackerInfo(obj->getWatchID());
+		if (!tb::canTuneAttack(authoredPursuit, sensor && sensor->isContact(m), attacker && now - attacker->lastTime <= 5.0f))
+			continue;
 		const float d = flatDistance(pos, obj->getPosition());
 		if (d <= 800.0f) ++enemiesNear;
-		float health = 1.0f, threat = 1.0f;
-		if (obj->isMover()) {
-			MoverPtr m = static_cast<MoverPtr>(obj);
-			health = std::clamp(m->getTotalEffectiveness(), 0.0f, 1.0f);
-			threat = static_cast<float>(m->getThreatRating()) + 1.0f;
-		}
+		const float health = std::clamp(m->getTotalEffectiveness(), 0.0f, 1.0f);
+		const float threat = static_cast<float>(m->getThreatRating()) + 1.0f;
 		cands[n] = {static_cast<std::uint64_t>(obj->getWatchID()), d, health, g_board.attackers(static_cast<std::uint64_t>(obj->getWatchID()), static_cast<std::uint64_t>(vehicleWID), now), threat};
 		candObjs[n] = obj;
 		++n;
+	}
+	if (n == 0) {
+		st.seenAt = -1.0f;
+		st.target = 0;
+		st.lastThink = -1.0f;
+		st.nextThink = now + tb::thinkPeriod(1.0e9f, level);
+		return;
 	}
 
 	// Morale.
@@ -172,7 +193,6 @@ void MechWarrior::techBrainThink() {
 	}
 
 	if (!kp.attacks) return;   // a support unit only withdraws
-	if (n == 0) { st.seenAt = -1.0f; st.target = 0; return; }
 	if (st.seenAt < 0.0f) st.seenAt = now;
 	if (!tb::reactedKind(now, st.seenAt, level, kind)) { st.nextThink = now + 0.25f; return; }
 
@@ -220,19 +240,13 @@ void MechWarrior::techBrainThink() {
 	if (!targetChanged && curTacOrder.code == TACTICAL_ORDER_ATTACK_OBJECT && curTacOrder.targetWID == targetWID &&
 	    static_cast<int>(curTacOrder.attackParams.tactic) == tactic)
 		return;
-	TacticalOrder order;
-	order.init(ORDER_ORIGIN_SELF, TACTICAL_ORDER_ATTACK_OBJECT, false);
+	TacticalOrder order = curTacOrder;
 	order.targetWID = static_cast<decltype(order.targetWID)>(targetWID);
-	order.attackParams.type = ATTACK_TO_DESTROY;
-	order.attackParams.method = ATTACKMETHOD_RANGED;
-	order.attackParams.range = FIRERANGE_OPTIMAL;
 	order.attackParams.tactic = static_cast<TacticType>(tactic);
-	order.attackParams.pursue = true;
-	order.moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
 	setGeneralTacOrder(order);
 	st.target = targetWID;
 	if (mc2_diag::tagRequested("SMARTER_AI"))
-		mc2::fmt::print_err("[SMARTER_AI] attack wid={} target={} level={} tactic={} morale={:.2f}\n", vehicleWID, targetWID, mc2::fmt::as_i32(level), mc2::fmt::safe(tactic_table::name(tactic)), static_cast<double>(st.morale.value));
+		mc2::fmt::print_err("[SMARTER_AI] attack wid={} target={} level={} tactic={} morale={:.2f} t={:.2f}\n", vehicleWID, targetWID, mc2::fmt::as_i32(level), mc2::fmt::safe(tactic_table::name(tactic)), static_cast<double>(st.morale.value), static_cast<double>(now));
 }
 
 // TBR1 save section: the focus board and every touched warrior's unit state. Absent in older saves (fresh state), empty when the layer never ran.
