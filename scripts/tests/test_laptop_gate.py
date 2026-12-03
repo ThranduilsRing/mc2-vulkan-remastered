@@ -119,8 +119,6 @@ def test_pc_seed_refreshes_from_published_only_when_stale(tmp_path, monkeypatch)
 
 
 def test_pack_ships_only_candidate_files_that_differ(tmp_path, monkeypatch):
-    if gate_hosts.current_host() != "pc" and not laptop_gate.PC_REF.exists():
-        pytest.skip(f"PC reference tree {laptop_gate.PC_REF} is absent on this host")
     gate = tmp_path / "gate"
     install = gate / "drv/E/mc2-installs/install-stock-abc"   # the candidate, not INSTALL (the published v0.4)
     (install / "shaders").mkdir(parents=True)
