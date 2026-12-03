@@ -20,6 +20,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Default excludes
@@ -365,11 +366,10 @@ def symbol_lookup(
         present = False
         match_count = 0
         try:
-            r = subprocess.run(
+            r = console_child.run_console(subprocess.run,
                 ["git", "-C", str(root), "grep", "-n", "-F", symbol, in_ref],
                 capture_output=True, text=True, timeout=15,
-                stdin=subprocess.DEVNULL,
-                **nofocus.hidden_kwargs()
+                stdin=subprocess.DEVNULL
             )
             lines = [l for l in r.stdout.splitlines() if l.strip()]
             match_count = len(lines)

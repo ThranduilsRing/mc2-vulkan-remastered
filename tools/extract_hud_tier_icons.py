@@ -30,8 +30,7 @@ DEFAULT_REF = "7d2b1b189^"  # last commit with the tiered tree
 
 
 def git(*args):
-    return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True,
-                          **console_child.child_kwargs(redirected=True)).stdout
+    return console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), *args], check=True, capture_output=True).stdout
 
 
 def crop_cell(img, w, h):

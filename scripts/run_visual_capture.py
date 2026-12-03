@@ -1062,7 +1062,7 @@ def main() -> int:
                     "--mission", "stock:" + args.mission,
                     "--out", str(Path(args.out_dir or DEFAULT_OUT) / "editor.tga"),
                     "--frame", str(args.trigger_frame),
-                    "--arg=-smoke-inspector", "--arg=-smoke-frame-selection"]
+                    "--arg=-smoke-inspector", "--arg=-smoke-frame-selection", "--arg=-smoke-low-angle"]
         for declaration in args.env_declare:
             sys.argv.extend(["--env", declaration])
         return run_editor_capture.main()

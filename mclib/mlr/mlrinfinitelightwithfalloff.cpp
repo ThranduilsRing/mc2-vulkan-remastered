@@ -17,7 +17,6 @@ void
 	MLRInfiniteLightWithFalloff::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRInfiniteLightWithFalloffClassID,
@@ -42,7 +41,6 @@ void
 MLRInfiniteLightWithFalloff::MLRInfiniteLightWithFalloff(ClassData *class_data) :
 	MLRLight(class_data)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMask = MLRState::FaceLightingMode|MLRState::VertexLightingMode;
 	innerRadius = 0.0f;
 	outerRadius = 0.0f;
@@ -60,7 +58,6 @@ MLRInfiniteLightWithFalloff::MLRInfiniteLightWithFalloff(
 	MLRLight(class_data, stream, version)
 {
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMask = MLRState::FaceLightingMode|MLRState::VertexLightingMode;
 	Scalar inner, outer;
 	*stream >> inner >> outer;

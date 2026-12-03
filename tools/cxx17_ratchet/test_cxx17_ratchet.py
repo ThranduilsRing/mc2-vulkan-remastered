@@ -310,8 +310,8 @@ class RawEnvReads(unittest.TestCase):
 
 
 def _git(cwd, *a):
-    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t"] + list(a), cwd=cwd,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True, **console_child.child_kwargs(redirected=True))
+    return console_child.run_console(subprocess.run, ["git", "-c", "user.email=t@t", "-c", "user.name=t"] + list(a), cwd=cwd,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
 
 
 class CommittedTree(unittest.TestCase):

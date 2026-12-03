@@ -48,8 +48,7 @@ for _c in "eEfFgG":
 
 
 def base_text(path: str, base: str) -> str:
-    r = subprocess.run(["git", "-C", ROOT, "show", f"{base}:{path}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "show", f"{base}:{path}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
         raise SystemExit(f"printf_corpus: cannot read {base}:{path}: {r.stderr.decode('utf-8', 'replace').strip()}")
     return r.stdout.decode("utf-8", errors="surrogateescape")

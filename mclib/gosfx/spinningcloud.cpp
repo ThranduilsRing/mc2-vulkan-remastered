@@ -20,7 +20,6 @@ gosFX::SpinningCloud__Specification::SpinningCloud__Specification(
 	ParticleCloud__Specification(class_id, stream, gfx_version)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//-----------------
@@ -51,7 +50,6 @@ gosFX::SpinningCloud__Specification::SpinningCloud__Specification(
 	ParticleCloud__Specification(class_id)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_randomStartingRotation = false;
 	m_alignZUsingX = false;
 	m_alignZUsingY = false;
@@ -132,7 +130,6 @@ void
 
 	ParticleCloud__Specification::Copy(spec);
 
-	gos_PushCurrentHeap(Heap);
 	m_pSpin = spec->m_pSpin;
 	m_pScale = spec->m_pScale;
 
@@ -141,7 +138,6 @@ void
 	m_alignZUsingY = spec->m_alignZUsingY;
 	m_alignYUsingVelocity = spec->m_alignYUsingVelocity;
 
-	gos_PopCurrentHeap();
 }
 
 //############################################################################
@@ -157,7 +153,6 @@ void
 	gosFX::SpinningCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			SpinningCloudClassID,
@@ -188,7 +183,6 @@ gosFX::SpinningCloud::SpinningCloud(
 ):
 	ParticleCloud(class_data, spec, flags)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //------------------------------------------------------------------------------

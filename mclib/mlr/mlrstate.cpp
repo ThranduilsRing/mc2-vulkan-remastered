@@ -23,7 +23,6 @@ MLRState::MLRState(
 	int version
 )
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	Check_Pointer(this);
 	Check_Object(stream);
 	Load(stream, version);
@@ -77,9 +76,7 @@ MLRState*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLRState *state = new MLRState(stream, version);
-	gos_PopCurrentHeap();
 
 	return state;
 }

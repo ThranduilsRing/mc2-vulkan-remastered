@@ -125,8 +125,7 @@ def scan(text: str):
 
 
 def tracked_sources() -> list[str]:
-    out = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], check=True, stdout=subprocess.PIPE,
-                         **console_child.child_kwargs(redirected=True)).stdout.decode("utf-8")
+    out = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "ls-files", "-z"], check=True, stdout=subprocess.PIPE).stdout.decode("utf-8")
     return sorted(p for p in out.split("\0") if p and any(re.match(rx, p) for rx in SCOPE))
 
 

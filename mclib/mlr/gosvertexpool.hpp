@@ -167,12 +167,10 @@ namespace MidLevelRenderer {
 	inline
 		GOSVertexPool::GOSVertexPool() 
 	{ 
-		Verify(gos_GetCurrentHeap() == Heap);
 		lastUsed = 0;
 		lastUsed2uv = 0;
 		lastUsedIndex = 0;
 		
-		gos_PushCurrentHeap(StaticHeap);
 		vertices.SetLength(Limits::Max_Number_Vertices_Per_Frame+4*Limits::Max_Number_ScreenQuads_Per_Frame+1);
 		vertices2uv.SetLength(Limits::Max_Number_Vertices_Per_Frame+4*Limits::Max_Number_ScreenQuads_Per_Frame+1);
 		indices.SetLength(Limits::Max_Number_Vertices_Per_Frame+16);
@@ -181,7 +179,6 @@ namespace MidLevelRenderer {
 		vertices2uvDB.SetLength(2*Limits::Max_Number_Vertices_Per_Mesh);
 		indicesDB.SetLength(2*Limits::Max_Number_Vertices_Per_Mesh);
 
-		gos_PopCurrentHeap();
 
         //sebi !NB
         // TODO: add alignment method to DynamicArray
