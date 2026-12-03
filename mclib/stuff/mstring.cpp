@@ -428,7 +428,7 @@ void
 	{
 		for (int i = 0; i < stringLength; i++)
 		{
-			stringText[i] = static_cast<char>(toupper(stringText[i]));
+			stringText[i] = static_cast<char>(std::toupper(stringText[i]));
 		}
 	}
 }
