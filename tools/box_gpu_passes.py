@@ -140,13 +140,18 @@ def do_nvprof(a):
     bookmark = a.bookmark or NV_BOOKMARKS.get(a.mission, a.mission)
     paths = (install / "saved_bookmarks", ROOT / "tests" / "visual" / "bookmarks")
     path = next((d / f"{bookmark}.json" for d in paths if (d / f"{bookmark}.json").is_file()), None)
-    if path is None:
+    if path is not None:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        if doc["mission"] != a.mission:
+            raise SystemExit(f"[nvprof] {path} belongs to {doc['mission']}, wanted {a.mission}")
+        mark = doc["bookmarks"][0]
+        pose = ",".join(str(v) for v in (*mark["pos"][:2], mark["rot"], mark["proj"], mark["alt"]))
+    elif (a.mission, bookmark) == ("mc2_01", NV_BOOKMARKS["mc2_01"]):
+        # Owner's saved bookmark 074832, used for timing rather than visual coverage.
+        pose = "3670.9221,826.3621,86.5000,23.7500,869.2508"
+    else:
         raise SystemExit(f"[nvprof] bookmark {bookmark!r} missing from {paths}")
-    doc = json.loads(path.read_text(encoding="utf-8"))
-    if doc["mission"] != a.mission:
-        raise SystemExit(f"[nvprof] {path} belongs to {doc['mission']}, wanted {a.mission}")
-    mark = doc["bookmarks"][0]
-    pose = ",".join(str(v) for v in (*mark["pos"][:2], mark["rot"], mark["proj"], mark["alt"])) + "@120"
+    pose += "@120"
     nsys = shutil.which("nsys") or "/workspace/toolchains/nsight-systems/bin/nsys"
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
