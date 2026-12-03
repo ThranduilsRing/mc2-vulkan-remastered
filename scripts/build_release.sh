@@ -259,7 +259,7 @@ done
 # computer's hardware") and quits without persisting anything. v0.2's
 # engine zip shipped options.cfg/orgprefs.cfg/system.cfg explicitly; v0.3
 # regressed when this script first codified the packaging recipe and
-# forgot the cfg glob. Issue: ThranduilsRing/mc2-opengl-remastered#22.
+# forgot the cfg glob. Issue: ThranduilsRing/mc2-vulkan-remastered#22.
 echo "[engine] staging"
 mkdir -p "$STAGE/engine"
 cp "$DEPLOY/mc2.exe" "$STAGE/engine/"
