@@ -206,8 +206,8 @@ def git_object_db_available(repo_root: "str | Path" = None) -> bool:
     if root in _GITDIR_CACHE:
         return _GITDIR_CACHE[root]
     try:
-        r = subprocess.run(["git", "-C", root, "rev-parse", "--git-dir"],
-                           capture_output=True, timeout=30, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", root, "rev-parse", "--git-dir"],
+                           capture_output=True, timeout=30)
         avail = (r.returncode == 0)
     except Exception:  # noqa: BLE001 -- git missing entirely
         avail = False
@@ -235,8 +235,8 @@ def repo_has_commit(sha: "str | None", repo_root: "str | Path" = None) -> bool:
     if key in _COMMIT_CACHE:
         return _COMMIT_CACHE[key]
     try:
-        r = subprocess.run(["git", "-C", root, "cat-file", "-e", f"{sha}^{{commit}}"],
-                           capture_output=True, timeout=30, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", root, "cat-file", "-e", f"{sha}^{{commit}}"],
+                           capture_output=True, timeout=30)
         found = (r.returncode == 0)
     except Exception:  # noqa: BLE001 -- no git, not a repo: no witness, not a lie
         found = False
@@ -721,8 +721,8 @@ def _selftest() -> int:
         # ACTUAL behaviour, so the docstring cannot drift back into a promise.
         real_commit = None
         try:
-            rc = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-                                capture_output=True, text=True, timeout=30, **console_child.child_kwargs(redirected=True))
+            rc = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                capture_output=True, text=True, timeout=30)
             if rc.returncode == 0:
                 real_commit = rc.stdout.strip()[:12]
         except Exception:  # noqa: BLE001

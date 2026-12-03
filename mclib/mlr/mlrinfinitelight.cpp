@@ -17,7 +17,6 @@ void
 	MLRInfiniteLight::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRInfiniteLightClassID,
@@ -42,7 +41,6 @@ void
 MLRInfiniteLight::MLRInfiniteLight(ClassData *class_data) :
 	MLRLight(class_data)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMask = MLRState::FaceLightingMode|MLRState::VertexLightingMode;
 }
 
@@ -56,7 +54,6 @@ MLRInfiniteLight::MLRInfiniteLight(
 	MLRLight(class_data, stream, version)
 {
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 	lightMask = MLRState::FaceLightingMode|MLRState::VertexLightingMode;
 }
 

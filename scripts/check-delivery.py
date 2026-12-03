@@ -156,10 +156,10 @@ ef = _load("exe_fingerprint", "exe_fingerprint.py")
 # ---------------------------------------------------------------------------
 def git(*args, worktree: str = WORKTREE, ok_fail: bool = False):
     try:
-        return subprocess.check_output(["git", "-C", worktree, *args],
+        return console_child.run_console(subprocess.check_output, ["git", "-C", worktree, *args],
                                        text=True, encoding="utf-8",
                                        errors="replace",
-                                       stderr=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+                                       stderr=subprocess.DEVNULL)
     except subprocess.CalledProcessError:
         if ok_fail:
             return None
@@ -175,9 +175,9 @@ def is_ancestor(anc: str, desc: str) -> bool | None:
     """None when either end is unresolvable -- unknowable, NOT False."""
     if not commit_exists(anc) or not commit_exists(desc):
         return None
-    r = subprocess.run(["git", "-C", WORKTREE, "merge-base",
+    r = console_child.run_console(subprocess.run, ["git", "-C", WORKTREE, "merge-base",
                         "--is-ancestor", anc, desc],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **console_child.child_kwargs(redirected=True))
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return r.returncode == 0
 
 

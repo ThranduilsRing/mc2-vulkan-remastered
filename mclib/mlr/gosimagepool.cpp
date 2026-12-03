@@ -9,7 +9,6 @@
 //
 GOSImagePool::GOSImagePool()
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	texturePath = "";
 }
 
@@ -60,10 +59,8 @@ GOSImage*
 
 	if (image == nullptr)
 	{
-		gos_PushCurrentHeap(Heap);
 		image = new GOSImage(image_name);
 		Register_Object(image);
-		gos_PopCurrentHeap();
 	}
 	Check_Object(image);
 
@@ -89,10 +86,8 @@ GOSImage*
 
 	if (image == nullptr)
 	{
-		gos_PushCurrentHeap(Heap);
 		image = new GOSImage(image_name, hints);
 		Register_Object(image);
-		gos_PopCurrentHeap();
 	}
 #ifdef _ARMOR
 	else

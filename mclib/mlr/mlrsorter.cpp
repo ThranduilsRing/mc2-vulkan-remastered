@@ -161,7 +161,6 @@ void
 	MLRSorter::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRSorterClassID,
@@ -186,13 +185,10 @@ void
 MLRSorter::MLRSorter(ClassData *class_data, MLRTexturePool *tp):
 	RegisteredClass(class_data)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	texturePool = tp;
 
-	gos_PushCurrentHeap(StaticHeap);
 	rawDrawData.resize(Limits::Max_Number_Primitives_Per_Frame);
 
-	gos_PopCurrentHeap();
 }
 
 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
