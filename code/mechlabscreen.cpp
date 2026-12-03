@@ -385,6 +385,7 @@ void MechLabScreen::begin()
 		int maxCount = 0;
 		LogisticsVariant** pVar = nullptr;
 		int addedCount = 0;
+		bool ownListed = false;
 
 		LogisticsData::instance->getChassisVariants( pVariant->getChassis(),pVar, maxCount );
 		if ( maxCount )
@@ -395,13 +396,17 @@ void MechLabScreen::begin()
 
 			for ( int i = 0; i < maxCount; i++ )
 			{
-				if ( pVar[i]->allComponentsAvailable() )
+				// The mech's own variant is always offered, even when some of its parts are not for sale yet (owner 12-03:
+				// a Razorback Prime missing from its own list crashed the lab).
+				const bool own = mc2::str::iequals( pVar[i]->getName(), pVariant->getName() );
+				if ( own || pVar[i]->allComponentsAvailable() )
 				{
 					variantList.AddItem( pVar[i]->getName().c_str(), rects[1].getColor() );
-					if ( mc2::str::iequals( pVar[i]->getName(), pVariant->getName() ) )
+					if ( own )
 					{
-						variantList.SelectItem( i );
+						variantList.SelectItem( addedCount );   // its row in the list, not its index among all variants
 						variantList.EditBox().setEntry( pVar[i]->getName() );
+						ownListed = true;
 					}
 
 					addedCount++;
@@ -409,10 +414,10 @@ void MechLabScreen::begin()
 			}
 
 		}
-		if ( !addedCount ) // this is a mech we don't have access to yet
+		if ( !ownListed ) // a design of the player's own, or a mech we don't have access to yet
 		{
 			variantList.AddItem( pVariant->getName().c_str(), rects[1].getColor() );
-			variantList.SelectItem( 0 );
+			variantList.SelectItem( addedCount );   // the row just added, after any listed stock variants
 			variantList.EditBox().setEntry(pVariant->getName() );
 
 		}
