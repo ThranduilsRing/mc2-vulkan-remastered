@@ -774,6 +774,27 @@ def box_has(sha):
     return run([*SSH, f"git -C {MIRROR} cat-file -e {sha}^{{commit}}"], capture_output=True).returncode == 0
 
 
+def bundle_exclusions(repo):
+    """Commits to leave out of a push bundle. A failed mirror listing used to yield no exclusions, so box_run shipped the whole
+    1.4 GB history, which held every SSH token for 10+ minutes and idled the box GPUs (owner 12-03). Retry the listing, then fall
+    back to a local base the box is known to have; with neither, refuse instead of sending full history."""
+    for attempt in range(3):
+        p = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True)
+        have = p.stdout.split() if p.returncode == 0 else []
+        excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
+        if excl:
+            return have, excl
+        time.sleep(10 * (attempt + 1))
+    for base in ("origin/main", "claude/nifty-mendeleev", "claude/play-1113"):
+        try:
+            sha = git("rev-parse", "--verify", "-q", base + "^{commit}", repo=repo)
+        except subprocess.CalledProcessError:
+            continue
+        if sha and box_has(sha):
+            return [], ["^" + sha]
+    raise RuntimeError("BOX_INFRA: cannot learn which commits the box mirror has; refusing to send the full history")
+
+
 def sync_nifty(repo):
     """The lint row diffs against the mirror's claude/nifty-mendeleev (ungated_tags, ratchets): point it at the local nifty tip, bundling only when the mirror lacks the commit."""
     try:
@@ -787,8 +808,7 @@ def sync_nifty(repo):
         ref, bundle = "refs/box-run/nifty", Path(tempfile.gettempdir()) / "box_nifty.bundle"
         git("update-ref", ref, nifty, repo=repo)
         try:
-            have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
-            excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
+            have, excl = bundle_exclusions(repo)
             run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], check=True, capture_output=True)
             run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_nifty.bundle"], check=True)
             run([*SSH, f"GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_nifty.bundle +{ref}:refs/box-run/nifty && rm /workspace/lanes_nifty.bundle"], check=True)
@@ -887,11 +907,7 @@ def main():
     t = {}
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
-    have = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True).stdout.split()
-    excl = []
-    for h in have:
-        if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0:
-            excl.append("^" + h)
+    have, excl = bundle_exclusions(repo)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)
     bundle = Path(tempfile.gettempdir()) / f"box_{branch}.bundle"
