@@ -623,7 +623,12 @@ void Mission::updateMissionTest(bool report) {
         if (mover->isJumping()) { ++issued; continue; }
         bool jump = false;
         if (recovering && mover->canJump() && !capture && intent.goal == mc2::player::Goal::Move) {
-            for (const auto& landing : mc2::player::jumpApproaches(mover->getPosition(), location, mover->getJumpRange())) {
+            // Keep the lateral recovery waypoint when the objective is a capture target.
+            const auto jumpGoal = captureObjective ? intent.location : location;
+            for (const auto& landing : mc2::player::jumpApproaches(mover->getPosition(), jumpGoal, mover->getJumpRange())) {
+                if (captureObjective && objectiveTarget && objectiveTarget->isMover()
+                    && glm::distance(glm::vec2(landing), glm::vec2(objectiveTarget->getPosition()))
+                        <= mover->getExtentRadius() + objectiveTarget->getExtentRadius()) continue;
                 if (!Terrain::IsGameSelectTerrainPosition(landing)) continue;
                 int row, col;
                 land->worldToCell(landing, row, col);
