@@ -86,7 +86,7 @@ except Exception:
     _crash_evidence = None
 # gate-devlost-1: a real crash bundle that appears under <install>/crashes/ during a mission fails it, whatever its buckets said.
 from scripts.smoke_lib import crash_delta as _crash_delta
-
+from scripts import console_child
 # No default exe path: callers must either pass --exe explicitly or let the
 # deploy-lease system auto-select the least-recently-used deploy folder. This
 # avoids drift toward a stale fixed default and keeps load balanced across
@@ -805,7 +805,7 @@ def main():
         ap.error("--content-error-budget must be non-negative")
     if args.legacy_env:
         _legacy_ref = args.ref_commit or "HEAD"
-        _t = subprocess.run(["git", "-C", str(ROOT), "show", f"{_legacy_ref}:Gates/gate_table.json"], capture_output=True, text=True)  # background-launch: allow git show, console tool
+        _t = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "show", f"{_legacy_ref}:Gates/gate_table.json"], capture_output=True, text=True)  # background-launch: allow git show, console tool
         if _t.returncode != 0:
             sys.exit(f"--legacy-env: no Gates/gate_table.json at {_legacy_ref} (pass --ref-commit SHA of the older exe's commit)")
         _smoke_runner.set_legacy_gates(_smoke_runner.legacy_gate_names(_t.stdout))
@@ -1127,14 +1127,12 @@ def main():
     # on, it shells scripts/check-deploy-target.py; advisory unless --guard-fatal.
     if args.guard:
         try:
-            _gsha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-                                   capture_output=True, text=True, timeout=10,
-                                   **nofocus.hidden_kwargs())
+            _gsha = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                   capture_output=True, text=True, timeout=10)
             _gexp = _gsha.stdout.strip() if _gsha.returncode == 0 else None
-            _gbr = subprocess.run(["git", "-C", str(ROOT), "rev-parse",
+            _gbr = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse",
                                    "--abbrev-ref", "HEAD"],
-                                  capture_output=True, text=True, timeout=10,
-                                  **nofocus.hidden_kwargs())
+                                  capture_output=True, text=True, timeout=10)
             _gbranch = _gbr.stdout.strip() if _gbr.returncode == 0 else None
             _gcmd = [sys.executable,
                      str(ROOT / "scripts" / "check-deploy-target.py"),

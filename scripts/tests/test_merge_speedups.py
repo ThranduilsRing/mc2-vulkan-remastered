@@ -19,6 +19,8 @@ import lane_finish_check as finish
 @pytest.fixture(autouse=True)
 def _in_process_lane_merge(monkeypatch):
     """lm.main(--batch/--precheck) hands off to the trusted mc2-main copy unless already trusted; these tests drive this tree's code in-process."""
+    for key in ("MC2_GATE_NIGHTLY", "MC2_NINJA_TREE", "MC2_UNIT_BUILD_DIR"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv("MC2_LANE_MERGE_TRUSTED", "1")
 
 
@@ -79,7 +81,7 @@ def _throwaway_repo(tmp_path):
     import subprocess
 
     def git(*a):
-        result = subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+        result = console_child.run_console(subprocess.run, ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
         return result.stdout.decode().strip()
     git("init", "-q", "-b", "main")
     git("config", "user.name", "fixture")
@@ -1226,14 +1228,12 @@ def test_window_runs_harness_and_unit_before_install_or_runtime(monkeypatch, fai
 def test_art_selection_handles_git_quoted_unicode_paths(tmp_path, monkeypatch):
     import run_tools_tests as tt
     root = _throwaway_repo(tmp_path)
-    base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True,
-                                   **console_child.child_kwargs(redirected=True)).strip()
+    base = console_child.run_console(subprocess.check_output, ["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
     asset = root / "data/kit/caf\u00e9.glb"
     asset.parent.mkdir(parents=True)
     asset.write_bytes(b"fixture")
     for args in (["add", "--", str(asset)], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "asset"]):
-        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
-                       **console_child.child_kwargs(redirected=True))
+        console_child.run_console(subprocess.run, ["git", "-C", str(root), *args], check=True, capture_output=True)
     monkeypatch.setattr(tt, "ROOT", str(root))
     assert tt.art_changed(base)
 

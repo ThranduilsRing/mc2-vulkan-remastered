@@ -45,7 +45,6 @@
 
 #include "Platform/Clock.hpp"
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_main.h>
 #ifdef _WIN32
 #include <SDL3/SDL_system.h>
 #endif
@@ -828,8 +827,19 @@ namespace {
 // The early-exit checks, the gate invalidation, the [CONFIG v1] dump and every other ordering-critical statement stay
 // here in their original order; the large self-contained blocks are the file-static helpers above, called at the
 // same points.
-int main(int argc, char** argv)
+int gameos_main(int argc, char** argv)
 {
+#ifdef _WIN32
+    // Explorer launches the GUI executable without stdio handles. Keep a buffered
+    // log in that case and preserve any pipes supplied by launchers and harnesses.
+    const bool playerLog = _fileno(stdout) < 0 && _fileno(stderr) < 0;
+    if (playerLog) {
+        std::freopen("mc2.log", "a", stdout);
+        std::freopen("mc2.log", "a", stderr);
+    }
+#else
+    constexpr bool playerLog = false;
+#endif
     g_startup_t0 = SDL_GetPerformanceCounter();
     RenderCore::TextureService textures;
     RenderCore::TextureServiceScope textureScope(textures);
@@ -863,8 +873,10 @@ int main(int argc, char** argv)
     // Make stdout line-buffered (was fully buffered on Windows when redirected, hiding
     // output past the last explicit fflush before a crash). Harmless for interactive
     // runs; invaluable for diagnosing startup crashes when stdout is piped to a file.
-    setvbuf(stdout, nullptr, _IONBF, 0);
-    setvbuf(stderr, nullptr, _IONBF, 0);
+    if (!playerLog) {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        setvbuf(stderr, nullptr, _IONBF, 0);
+    }
 
     // MC2_LOG master log gate. stdout is UNBUFFERED (above), so every
     // per-mission telemetry printf flushes synchronously -> 400ms+ console
@@ -885,7 +897,7 @@ int main(int argc, char** argv)
     // LOGGING-FACADE-P0 (A3): the facade parses MC2_LOG here, BEFORE the redirect,
     // and decides stream liveness: set to anything (incl. legacy "1", or a
     // "cat:level" spec) = live; unset = redirect, exactly as before.
-    if (!mc2::log::init()) {
+    if (!mc2::log::init() && !playerLog) {
 #ifdef _WIN32
         const char* nullDevice = "NUL";
 #else

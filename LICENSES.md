@@ -18,6 +18,15 @@ repository.
 New contributions are MIT unless they modify a file from the first two
 buckets, in which case they inherit that file's license.
 
+## alariq removal in progress
+
+The first phase inventories surviving lines from the alariq fork and specifies
+the behavior needed for independent replacement. From the repository root,
+run `py -3 tools/provenance/gpl_lines.py` for a CSV of Git blame attribution.
+Use `--check` to fail while attributed lines remain. Attribution is evidence
+for the removal review. The existing licenses remain in effect pending
+completion of the rewrite and licensing review.
+
 ## Maintainer guidance: public redistribution of the combined work
 
 > This is maintainer guidance summarizing the license texts in this repo. It

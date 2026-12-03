@@ -22,7 +22,6 @@ gosFX::Singleton__Specification::Singleton__Specification(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//-------------------
@@ -45,7 +44,6 @@ gosFX::Singleton__Specification::Singleton__Specification(
 	Effect__Specification(class_id)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //------------------------------------------------------------------------------
@@ -138,7 +136,6 @@ void
 	// Copy the curves
 	//----------------
 	//
-	gos_PushCurrentHeap(Heap);
 	m_red = spec->m_red;
 	m_green = spec->m_green;
 	m_blue = spec->m_blue;
@@ -146,7 +143,6 @@ void
 	m_scale = spec->m_scale;
 	m_alignZUsingX = spec->m_alignZUsingX;
 	m_alignZUsingY = spec->m_alignZUsingY;
-	gos_PopCurrentHeap();
 }
 
 //############################################################################
@@ -162,7 +158,6 @@ void
 	gosFX::Singleton::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			SingletonClassID,
@@ -195,7 +190,6 @@ gosFX::Singleton::Singleton(
 {
 	Check_Pointer(this);
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 }
 
 //------------------------------------------------------------------------------

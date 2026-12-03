@@ -19,7 +19,6 @@ void
 	MLR_I_L_PMesh::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLR_I_L_PMeshClassID,
@@ -53,7 +52,6 @@ MLR_I_L_PMesh::MLR_I_L_PMesh(
 {
 	Check_Pointer(this);
 	Check_Pointer(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	switch(version)
 	{
@@ -80,7 +78,6 @@ MLR_I_L_PMesh::MLR_I_L_PMesh(ClassData *class_data):
 	MLR_I_C_PMesh(class_data), normals(0)
 {
 	Check_Pointer(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	actualColors = &colors;
 }
@@ -119,9 +116,7 @@ MLR_I_L_PMesh*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLR_I_L_PMesh *mesh = new MLR_I_L_PMesh(DefaultData, stream, version);
-	gos_PopCurrentHeap();
 
 	return mesh;
 }
@@ -189,7 +184,6 @@ void
 {
 	Check_Object(this); 
 	Check_Pointer(data);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	Verify(coords.size() == 0 || dataSize == coords.size());
 	Verify(texCoords.size() == 0 || dataSize == texCoords.size());
@@ -207,7 +201,6 @@ void
 	)
 {
 	Check_Object(this);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 #if 0
 	Verify(colors.size() == litColors.size());
@@ -239,7 +232,6 @@ MLRShape*
 		MLRState *state
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLRShape *ret = new MLRShape(20);
 	Register_Object(ret);
 
@@ -458,7 +450,6 @@ MLRShape*
 	Unregister_Pointer(lengths);
 	lengthsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }
 
@@ -472,7 +463,6 @@ MLR_I_L_PMesh*
 		MLRState *state
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	MLR_I_L_PMesh *ret = new MLR_I_L_PMesh;
 	Register_Object(ret);
 
@@ -596,7 +586,6 @@ MLR_I_L_PMesh*
 	Unregister_Object(coords);
 	coordsOwner.reset();
 
-	gos_PopCurrentHeap();
 	return ret;
 }
 */

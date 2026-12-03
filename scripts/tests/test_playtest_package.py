@@ -12,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import make_playtest_package as package
+import console_child  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +27,9 @@ def repository(tmp_path):
     root = tmp_path / 'repo'
     root.mkdir()
     def git(*args):
-        return subprocess.check_output(['git', '-C', str(root), '-c', 'core.hooksPath=',
+        return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), '-c', 'core.hooksPath=',
             '-c', 'commit.gpgsign=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-            *args], text=True, **package.console_child.child_kwargs(redirected=True)).strip()
+            *args], text=True).strip()
     git('init', '-q')
     (root / 'anchor').write_text('committed')
     git('add', 'anchor')
@@ -289,9 +290,8 @@ def test_cont6_synthetic_inventory(tmp_path, repository, monkeypatch):
     rules = gen.tier_rules()
     # Synthetic stand-ins for what a real run reads from the install: a real play commit (the generator
     # reads intentional-asset-changes.json at it) and the stop-check tuple for tgl.fst.
-    baseline = dict(executable_commit=subprocess.check_output(
-        ['git', '-C', str(package.REPOSITORY), 'rev-parse', 'HEAD'], text=True,
-        **package.console_child.child_kwargs(redirected=True)).strip(),
+    baseline = dict(executable_commit=console_child.run_console(subprocess.check_output,
+        ['git', '-C', str(package.REPOSITORY), 'rev-parse', 'HEAD'], text=True).strip(),
         tgl=dict(tier='B', members=4667, digest_matched=4212, extract_matched=455, bytes=34295854,
                  crc32='0xaef6a9dd', sha256='18e0f57996b212aac3fa8ddd36c5d73aa7e6fd14099e04934ae704bd6f0b9d14'))
     (config / 'tier_rules.json').write_text(json.dumps(rules))

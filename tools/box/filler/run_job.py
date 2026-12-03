@@ -146,7 +146,7 @@ def main():
     perf = [l for l in elog.splitlines() if "[PERF_COUNTERS v1]" in l]
     ms = [r["ms"] for r in cpu]
     res = {
-        "sha": sha, "sha_time": int(subprocess.run(["git", "-C", str(F / "src"), "log", "-1", "--format=%ct", sha], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.strip() or 0),
+        "sha": sha, "sha_time": int(console_child.run_console(subprocess.run, ["git", "-C", str(F / "src"), "log", "-1", "--format=%ct", sha], capture_output=True, text=True).stdout.strip() or 0),
         "port": (F / "current_port").read_text().strip() if (F / "current_port").exists() else "none",
         "pose": pose, "mission": mission, "bookmark": bkn, "gpu": gpu, "gpu_model": device, "run": n, "res": "1920x1080", "gpu_timestamps": 0,
         "duration_s": DURATION, "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "wall_s": round(wall, 1), "cores": env.get("GR_CPUS", f"{8*gpu}-{8*gpu+7}"),

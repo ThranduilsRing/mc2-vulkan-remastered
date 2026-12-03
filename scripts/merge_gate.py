@@ -962,8 +962,8 @@ def head_delta_nonruntime(old, new, row=None):
     if not old or not new:
         return False
     try:
-        out = subprocess.run(['git', 'diff', '--name-only', f'{old}..{new}'], cwd=ROOT, capture_output=True, text=True,
-                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+        out = console_child.run_console(subprocess.run, ['git', 'diff', '--name-only', f'{old}..{new}'], cwd=ROOT, capture_output=True, text=True,
+                             check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
         return False
     if row is not None:
@@ -1143,8 +1143,7 @@ def sim_plan(install, proof_dir, rows=None, pair=False):
 
 
 def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True,
-                                   **console_child.child_kwargs(redirected=True)).strip()
+    return console_child.run_console(subprocess.check_output, ["git", *args], cwd=ROOT, text=True).strip()
 
 
 NO_BASELINE_REASON = "published executable equals HEAD; no historical baseline payload available (--base selects changes only)"
@@ -1646,6 +1645,10 @@ def write_verdict(paths, *, head, branch, verdict, steps, skipped, artifacts, ti
                 advisory=[dict(name=n, status=r["status"]) for n, r in ROW_RESULTS.items() if r["status"].startswith(ADVISORY_PREFIX)],
                 artifacts=artifacts, timings={k: round(v, 1) for k, v in timings.items()},
                 cleanup_errors=list(cleanup_errors), written=time.time())
+    data["failure_summary"] = "; ".join(
+        [f"{n}: {s} (see gate.log)" for n, s in FAILED_STAGES]
+        + [f"{n}: NOT RUN ({data['skipped'].get(n, 'execution stopped before stage')})"
+           for n in dict.fromkeys([*skipped, *data["not_run"]])]) or "none"
     try:   # a --hotfix direct nifty merge is named in the verdict
         window = json.loads((ROOT / "build64-ninja/merge-window.json").read_text())
         if window.get("hotfix") and window.get("head") == head:

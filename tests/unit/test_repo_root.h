@@ -11,6 +11,10 @@
 #include <cstdlib>
 #include <filesystem>
 #include <string>
+#ifdef MC2_UNIT_SOURCE_ID
+// Expand the checkout identity into preprocessed input, even when unused defines are omitted from a cache key.
+static_assert(sizeof(MC2_UNIT_SOURCE_ID) == 65, "checkout cache identity");
+#endif
 #if defined(_WIN32)
 #include <stdlib.h>
 #endif

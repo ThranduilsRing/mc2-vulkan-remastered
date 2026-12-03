@@ -180,7 +180,7 @@ def test_fix_suggest_rows_apply_verbatim(world):
 def test_ambiguous_symbol_is_not_suggested(world, tmp_path):
     root = str(tmp_path / "amb")
     os.makedirs(root)
-    subprocess.run(["git", "init", "-q", root], check=True, **console_child.child_kwargs(redirected=True),
+    console_child.run_console(subprocess.run, ["git", "init", "-q", root], check=True,
                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     cg.commit_files(root, {"a.cpp": "void twin() {\n}\nvoid twin(int) {\n}\n", "d.md": "x\n"}, "c1")
     repo = cg.Repo(root)
@@ -220,8 +220,7 @@ def test_cli_diff_guard_flow(world):
     assert rc == 1 and "[prose]" in out and "base L3" in out
     assert _run("--repo", root, "--diff-guard", "--base", "HEAD", "docs/never-committed.md")[0] == 1
     _run("--repo", root, "--check", "docs/flow.md")
-    subprocess.run(["git", "-C", root, "checkout", "-q", "--", "docs/flow.md"], check=True,
-                   **console_child.child_kwargs(redirected=True), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    console_child.run_console(subprocess.run, ["git", "-C", root, "checkout", "-q", "--", "docs/flow.md"], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 def test_triage_report_columns_and_superseded_hint(world):
