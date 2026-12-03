@@ -1,6 +1,6 @@
 """MC2 release installer. Run with python -m scripts.installer.mc2_setup.
 
-ReleaseManifest is the wire format of make_release_manifest.build at 298f86289.
+ReleaseManifest is the wire format of make_release_manifest.build.
 A release URL identifies an immutable platform release directory containing
 manifest.json, its detached Ed25519 signature and the named assets.
 """
@@ -26,6 +26,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from tools.validate_mod_package import safe_path
 
 RELEASE_PUBLIC_KEY: bytes | None = None  # Pin the release team's public key at packaging.
+PREFS_SEED = "prefs.cfg"
 CHUNK = 1024 * 1024
 
 
@@ -58,6 +59,7 @@ class ReleaseManifest(TypedDict):
     parts: list[ReleasePart]
     files: list[ReleaseFile]
     loose_classes: NotRequired[dict[str, dict[str, int]]]
+    notes: NotRequired[list[str]]
 
 
 def protected(path: str, selected_mods: tuple[str, ...] = ()) -> bool:
@@ -74,10 +76,10 @@ def protected(path: str, selected_mods: tuple[str, ...] = ()) -> bool:
     if parts[0] == "mods":
         return len(parts) < 3 or parts[1] not in selected_mods
     return (parts[0] in {"options.cfg", "launcher_env.json", "saved_bookmarks", "editor_recent.txt",
-                         "imgui.ini", "mods.cfg", "mods_active.cfg", "savegame", "saves", "cache", "crashes", "debug_state",
+                         "imgui.ini", "orgprefs.cfg", "mods.cfg", "mods_active.cfg", "savegame", "saves", "cache", "crashes", "debug_state",
                          "pipeline-warm", "logs"}
             or parts[:2] == ["data", "savegame"]
-            or (parts[0].startswith("prefs") and parts[0].endswith(".cfg")))
+            or (parts[0].startswith("prefs") and parts[0].endswith(".cfg") and path != PREFS_SEED))
 
 
 def validate_manifest(manifest: ReleaseManifest) -> None:
@@ -327,7 +329,8 @@ def _inventory(meta, active):
 def _owned(manifest, mods):
     if not set(mods) <= set(manifest["mods"]):
         raise ValueError("selected mod is absent from this release")
-    return {row["path"]: row for row in manifest["files"] if not protected(row["path"], mods)}
+    return {row["path"]: row for row in manifest["files"]
+            if row["path"] != PREFS_SEED and not protected(row["path"], mods)}
 
 
 def _recover(install, meta):
@@ -447,7 +450,7 @@ def _fetch_manifest(release_url):
 
 
 def apply_release(action: Literal["install", "update", "repair"], install: Path, release_url: str,
-                  *, selected_mods: tuple[str, ...] = ()) -> None:
+                  *, selected_mods: tuple[str, ...] | None = ()) -> None:
     """Stage the signed release and preserve the last playable generation on failure.
 
     Repair restores only damaged owned files. Existing player files and unowned
@@ -456,6 +459,8 @@ def apply_release(action: Literal["install", "update", "repair"], install: Path,
     if action not in ("install", "update", "repair"):
         raise ValueError(f"unknown release action: {action}")
     raw, signature, manifest = _fetch_manifest(release_url)
+    if selected_mods is None:
+        selected_mods = tuple(manifest["mods"]) if action == "install" else ()
     with _locked(install, create=action == "install") as meta:
         state = _read_json(meta / "state.json", {})
         if bool(state) == (action == "install"):
@@ -483,6 +488,8 @@ def apply_release(action: Literal["install", "update", "repair"], install: Path,
                 print(f"{manifest['version']} already installed")
                 return
         needed = owned
+        if action == "install" and not _path(install, PREFS_SEED).exists():
+            needed = owned | {row["path"]: row for row in manifest["files"] if row["path"] == PREFS_SEED}
         if action == "repair":
             needed = {name: owned[name] for name in damaged}
             old = needed
@@ -568,7 +575,8 @@ def main(argv=None):
         if args.action == "rollback":
             rollback(args.directory)
         else:
-            apply_release(args.action, args.directory, args.release_url, selected_mods=tuple(args.mod))
+            apply_release(args.action, args.directory, args.release_url,
+                          selected_mods=tuple(args.mod) if args.mod else None)
     except (ValueError, OSError, HTTPException) as exc:
         parser.exit(1, f"{exc}\n")
     return 0

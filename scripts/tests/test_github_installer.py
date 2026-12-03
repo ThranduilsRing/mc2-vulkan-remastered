@@ -158,6 +158,7 @@ def test_repair_update_and_rollback_preserve_player_files(tmp_path, monkeypatch,
         doc.update(version=version, build_sha=("a" if version == "v1" else "b") * 40)
         doc["files"][0]["path"] = launcher
         doc["mods"] = ["campaign"]
+        doc["files"].append({**doc["files"][1], "path": "prefs.cfg"})
         doc["files"].append({**doc["files"][1], "path": "mods/campaign/shipped.fit"})
         doc["files"].append({**doc["files"][1], "path": f"shaders/{version}.spv"})
         doc["parts"][0]["sha256"] = sha256(payload).hexdigest()
@@ -168,7 +169,7 @@ def test_repair_update_and_rollback_preserve_player_files(tmp_path, monkeypatch,
         (root / "payload-0000.part").write_bytes(payload)
 
     install = tmp_path / "player"
-    player_files = ["options.cfg", "saves/personal.fit", "mods/mine/tree.fit",
+    player_files = ["options.cfg", "prefs.cfg", "saves/personal.fit", "mods/mine/tree.fit",
                     "saved_bookmarks/a", "prefsPlayer.cfg", "mods_active.cfg", "mods/campaign/user.fit"]
     for path in player_files:
         (install / path).parent.mkdir(parents=True, exist_ok=True)
@@ -186,6 +187,7 @@ def test_repair_update_and_rollback_preserve_player_files(tmp_path, monkeypatch,
             mirror = f"http://127.0.0.1:{server.server_port}"
             clean = tmp_path / "clean"
             setup.apply_release("install", clean, mirror + "/v1/")
+            assert (clean / "prefs.cfg").read_bytes() == b"def"
             assert setup.verify(clean) == []
             if launcher == "mc2" and setup.os.name != "nt":
                 assert (clean / launcher).stat().st_mode & 0o111
