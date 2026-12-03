@@ -23,6 +23,7 @@
 #include "mclib/vertex.h"
 #include "mclib/texture_assets.h"
 #include "RenderCore/FramePackets.h"
+#include "GuiRuntime/GraphicsOptionsWindow_internal.h"
 #include "GuiRuntime/GuiRuntime.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -143,6 +144,8 @@ struct PatchWater {
         fs.f0[0] = elapsed;
         std::copy_n(&eye.x, 3, fs.f0 + 1);
         fs.f1[0] = alphaDepth; fs.f1[1] = .022f; fs.f1[2] = .92f; fs.f1[3] = 1;
+        fs.f2[0] = gos_GetWaterGlintGain();
+        fs.f2[1] = gos_GetWaterReflStrength();
         fs.f2[3] = -1;
         fs.f3[0] = 1280; fs.f3[1] = 720;
         const float deep[] = {.03f, .13f, .20f}, shallow[] = {.22f, .45f, .38f};
