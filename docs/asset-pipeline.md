@@ -36,7 +36,7 @@
 | **UI/HUD art** | `data/art/` (~301 MB), `art/gui/` (531) `.tga`/`.png`; `art.fst` (24 MB) | `ui_editor/UiEditorImageCache.cpp:18`; `GuiRuntime/GuiRuntime.cpp`; legacy `code/controlgui.cpp` | menus 1024² TGA; HUD 256²/128² PNG | **Yes** (`mc2-art.zip` 1024/512) | GuiRuntime (ImGui) + legacy UI | `missiongui`/`campaigngui` |
 | **Fonts** | `data/defs/ui/fonts/*.fit` → `.d3f` v1/v4 (8-bit alpha) | `GameOS/gameos/gos_font.cpp:11/234` | atlas ≤4096²; ~256 glyphs | no (rasterized) | `gos_font.cpp` | UI text |
 | **Movies** | `data/movies/*.BIK` (185, 100 MB); `mc2-movies.zip` | `code/controlgui.cpp:152 playMovie`; ffmpeg headers | ~640×480/800×600 Bink | no | `MC2MoviePtr` player | mission scripting |
-| **Audio** | `data/sound/` (314, 200 MB) WAV + `betty.pak` voice | `GameOS/gameos/gameos_sound.cpp` (SDL2_mixer); `code/gamesound.h` | PCM WAV; SFX IDs `sounds.h` | n/a | `gameos_sound.cpp` (SDL2; no GPU) | `GameSoundSystem` |
+| **Audio** | `data/sound/` (314, 200 MB) WAV + `betty.pak` voice | `GameOS/gameos/gameos_sound.cpp` (SDL3_mixer); `code/gamesound.h` | PCM WAV; SFX IDs `sounds.h` | n/a | `gameos_sound.cpp` (SDL3; no GPU) | `GameSoundSystem` |
 | **Mission/game data** | `mission.fst` (19 MB) `.fit`; `*.pak` terrain; `mc2-gamedata.zip` | `code/mission_init.cpp:1928 init`; `ObjectManager::loadTerrainObjects` | text INI / binary pak | n/a | — | `code/mission.cpp`, `logistics.cpp` |
 | **Save data** | `data/missions/save.fit` (text FIT) | `code/logistics.cpp:208/216` | INI | n/a | — | `LogisticsData` |
 
@@ -92,7 +92,7 @@ Notes:
 | VFX | `gos_particle_bridge` / `particle_billboard` / MLR | `code/weaponbolt.cpp` + `gosfx` specs |
 | Textures (all) | `mclib/texture_assets.cpp` + `RenderCore/KtxLoader` | (asset-specific appearance) |
 | Text | `gos_font.cpp` | UI code |
-| Audio | `gameos_sound.cpp` (SDL2) | `GameSoundSystem` |
+| Audio | `gameos_sound.cpp` (SDL3) | `GameSoundSystem` |
 
 ## 4. Texture runtime path (disk → GPU)
 
@@ -117,15 +117,15 @@ Notes:
 - `tools/asset_baseline.py` — snapshot-based asset regression baseline tool.
 - `tools/classify_materials.py` — classify material slots from GLB against PBR material library; outputs `docs/<stem>.material_suggestions.json`.
 
-**Cook** (TGA/PNG → KTX2, BC7 via KTX-Software CLI `A:/Games/mc2-tools/ktx/ktx.exe`):
+**Cook** (TGA/PNG → KTX2, BC7 via KTX-Software `ktx` CLI; pass its location with `--ktx-tool`):
 - `tools/mc2texcook/mc2texcook.py` — single-file; presets albedo(sRGB), normal/orm/mask/emissive(UNORM).
 - `tools/mc2texcook/batch_cook.py` — batch tree cook (`--src --dst --preset --bc7 [--no-mips]`); cooks at **native** source res (no resize).
 - `tools/mc2texcook/cook_pbr_maps.py` — PBR material pack cook (albedo sRGB + normal UNORM + ORM UNORM → BC7 KTX2); target layout `gameassets/materials/<MaterialName>/`. Used for CorrugatedSteel006A.
 - `tools/mc2texcook/cook_tgl_tiers.py` — **multi-resolution tier cook** from the release `mc2-tgl.zip` → BC7 KTX2 into `data/tgl/{256,512,1024}`. Caps the longest edge per tier; **never upscales** (a 512 source in the 1024 tier stays 512). Example:
   ```
   py -3 tools/mc2texcook/cook_tgl_tiers.py \
-      --zip A:/Games/mc2-opengl-src/release_assets/0.3/mc2-tgl.zip \
-      --deploy A:/Games/mc2-opengl/mc2-win64-v0.4/data/tgl --tiers 256,512,1024 [--test]
+      --zip <path-to>/mc2-tgl.zip \
+      --deploy <install-dir>/data/tgl --tiers 256,512,1024 [--test]
   ```
 
 The static-prop runtime no longer consumes tiered KTX2/BC7 sidecars; it builds
