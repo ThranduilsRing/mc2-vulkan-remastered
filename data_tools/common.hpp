@@ -3,9 +3,8 @@
 #include <filesystem>
 #include <system_error>
 
-inline int create_path(const std::filesystem::path& output_file)
+inline int create_path(const std::filesystem::path& directory)
 {
-    const auto directory = output_file.parent_path();
     if (directory.empty())
         return 0;
 
