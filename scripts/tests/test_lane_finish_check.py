@@ -61,7 +61,8 @@ def test_receipt_inherits_only_clean_play_catchups(tmp_path, monkeypatch):
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
 
     def git(*args):
-        return subprocess.check_output(['git', *args], cwd=tmp_path, text=True).strip()
+        return subprocess.check_output(['git', *args], cwd=tmp_path, text=True,
+                                       **finish.console_child.child_kwargs(redirected=True)).strip()
 
     def commit(name):
         (tmp_path / name).write_text(name)
