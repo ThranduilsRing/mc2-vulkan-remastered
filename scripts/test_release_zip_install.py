@@ -281,6 +281,9 @@ def first_launch(exe: Path, output: Path) -> int:
     env = os.environ.copy()
     env.pop("MC2_SMOKE_MODE", None)
     env["MC2_WINDOW_OFFSCREEN"] = "1"
+    # A normal launch sends stdout to NUL unless MC2_LOG is set (gameosmain.cpp), which hid [MENU_READY v1]
+    # from this check on every clean install; MC2_LOG changes logging only, not first-run behaviour.
+    env["MC2_LOG"] = "1"
     trace_path = output / "first_launch.log"
     try:
         with trace_path.open("w") as log_file, nofocus.spawn(
