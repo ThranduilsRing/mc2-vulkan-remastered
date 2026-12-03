@@ -527,7 +527,8 @@ void main() {
     float propWeight = 1.0;
     if (kPlanarReflection == 0 && terrainStaticMaskBound()) {
         float maskTexel = 128.0 * float(max(uT.mapSide - 1, 1)) / float(textureSize(u_staticMask, 0).x);
-        propWeight = 1.0 - smoothstep(maskTexel, 2.0 * maskTexel, gmFootprint);
+        float fullBakeFootprint = 2.0 * maskTexel;
+        propWeight = 1.0 - smoothstep(maskTexel, fullBakeFootprint, gmFootprint);
     }
 #endif
     if (uT.groundMottleOn != 0) {
