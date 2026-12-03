@@ -42,18 +42,20 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
     if (!picker.load(replacementPathForLegacyFit("mcl_sm.fit").c_str()))
         return false;
 
-    // Fit the picker chrome around the taller rules list, keeping the title
-    // and footer bands separate from the stretch through the body.
+    // Span both columns with the picker frame while keeping the Load button
+    // socket at the right edge of the footer.
     auto x = [](int v) {
-        if (v < 181) return 100 + (v - 181) * 19 / 57;
-        if (v > 619) return 700 + (v - 619) * 19 / 181;
-        return 100 + (v - 181) * 600 / 438;
+        if (v < 181) return 100 + (v - 181);
+        if (v < 491) return 100 + (v - 181) * 1040 / 310;
+        if (v < 619) return 1140 + (v - 491) * 200 / 128;
+        return 1340 + (v - 619) * 57 / 181;
     };
     auto y = [](int v) {
         if (v < 173) return 104 + (v - 173) * 3 / 4;
-        if (v < 407) return 104 + (v - 173) * 420 / 234;
-        if (v < 466) return 524 + (v - 407) * 90 / 59;
-        return 614 + (v - 466) / 3;
+        if (v < 387) return 104 + (v - 173) * 480 / 214;
+        if (v < 407) return 584 + (v - 387) * 18 / 20;
+        if (v < 466) return 602 + (v - 407) * 90 / 59;
+        return 692 + (v - 466) / 3;
     };
     auto fit = [&](Rect r) {
         return Rect{x(r.x), y(r.y), x(r.x + r.w) - x(r.x), y(r.y + r.h) - y(r.y)};
@@ -71,8 +73,6 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
             stock = find("text.main_header_text_save_game_should_say_load_game_for_load_game_dialog");
         else if (suffix == "button.accept")
             stock = find("button.save_button_this_should_say_load_for_load_mission_dialog");
-        else if (suffix == "button.back" || (modsPanel && suffix == "button.defaults"))
-            stock = find("button.cancel_button");
         else if (suffix == "button.defaults" || suffix == "button.preset")
             stock = find("button.delete_button");
         if (!stock) continue;
@@ -85,30 +85,27 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
         styled.helpId = 0;
         styled.rect = fit(stock->rect);
         styled.textRect = fit(stock->textRect);
-        if (stock->rect.y == 277) {
-            styled.rect.x = suffix == "button.preset" ? 403 : 275;
-            styled.rect.y = 545;
-            styled.rect.h = 48;
-            styled.rect.w = 120;
+        if (suffix == "text.title") {
+            styled.rect.w = styled.textRect.w = 440;
+        } else if (suffix == "button.defaults" || suffix == "button.preset") {
+            styled.rect = suffix == "button.preset" ? Rect{268, 623, 180, 48} : Rect{130, 623, 125, 48};
             styled.textRect = styled.rect;
         }
         e = std::move(styled);
     }
-    // The picker uses its list widget to fill this opening in the frame.
-    if (const UiElement* list = find("list.game_list")) {
-        UiElement backdrop = *list;
-        backdrop.kind = UiElement::RectElement;
-        backdrop.rect = fit(list->rect);
-        impl->elements.push_back(std::move(backdrop));
-    }
+    if (modsPanel) return true;
     for (auto e : source) {
         if (e.key != "game.mcl_sm.rect.header_background_transparent" &&
-            e.key.compare(0, 22, "game.mcl_sm.rect.main_") != 0 &&
+            e.key != "game.mcl_sm.rect.main_back_1" &&
             e.key.compare(0, 25, "game.mcl_sm.image.mcl_sm_") != 0)
             continue;
+        if (e.key == "game.mcl_sm.rect.main_back_1")
+            e.rect = Rect{181, 173, 438, 214};
+        else if (e.key == "game.mcl_sm.image.mcl_sm_4") {
+            e.rect.x = 181;
+            e.rect.w = 310;
+        }
         e.rect = fit(e.rect);
-        if (modsPanel && e.key == "game.mcl_sm.image.mcl_sm_4")
-            e.rect.w = 700 - e.rect.x;
         impl->elements.push_back(std::move(e));
     }
     return true;
