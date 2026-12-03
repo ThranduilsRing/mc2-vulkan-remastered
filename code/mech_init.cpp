@@ -149,11 +149,11 @@ void BattleMech::initWithAppearance(bool create, ObjectTypePtr _type, std::strin
 	// MechCmdr2 features much simpler objects which only use 1 type of sprite!
 	long appearanceType = (MECH_TYPE << 24);
 
-	const std::string appearance(appearanceName);
-	AppearanceTypePtr mechAppearanceType = appearanceTypeList->getAppearance(appearanceType, appearance.c_str());
+	const std::string requestedAppearance(appearanceName);
+	AppearanceTypePtr mechAppearanceType = appearanceTypeList->getAppearance(appearanceType, requestedAppearance.c_str());
 	if (!mechAppearanceType || mechAppearanceType->baseShapeLoadFailed)
 	{
-		mc2::content::error(mc2::content::Kind::ObjectType, appearance.c_str(),
+		mc2::content::error(mc2::content::Kind::ObjectType, requestedAppearance.c_str(),
 		                   "missing mech appearance; using stock MADCAT");
 		mechAppearanceType = appearanceTypeList->getAppearance(appearanceType,"MADCAT");
 	}
