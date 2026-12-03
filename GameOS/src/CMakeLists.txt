@@ -1,7 +1,7 @@
 cmake_minimum_required (VERSION 3.10)
 project(windows)
 
-set(SOURCES ${SOURCES}
+add_library(windows ${SOURCES}
     platform_winbase.cpp
     platform_winnls.cpp
     platform_winuser.cpp
@@ -15,9 +15,7 @@ set(SOURCES ${SOURCES}
 
 include_directories("../include" )
 
-add_library(windows ${SOURCES})
 target_link_libraries(windows PUBLIC mc2_platform_system)
-
 
 # Typed gate registry (Gates/): any source in this library may call gate::get<>(); a library that does
 # not link it breaks every standalone tool that links this one (makefst, pak, aseconv, ...).
