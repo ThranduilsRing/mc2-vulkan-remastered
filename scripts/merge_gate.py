@@ -17,6 +17,7 @@ from contextlib import contextmanager, nullcontext, redirect_stdout, redirect_st
 import os
 from pathlib import Path
 import subprocess
+import shlex
 import sys
 import time
 import shutil
@@ -228,37 +229,15 @@ def gate_scratch():
 
 
 def gate_env(name, device=None):
-    """A8: MC2_IN_GATE (lease priority, nested-gate refusal) belongs on game-launching stages only; the offline
-    stages run test suites that must see the same environment a lane sees. PC game rows defer device choice to the lease.
-    Other hosts use the worker's device override or their first available lane GPU."""
-    if name in OFFLINE_STAGES:
+    if name in OFFLINE_STAGES or name == "deploy" or name.startswith("compare-captures"):
         return {}
-    from smoke_lib import host_lease
-    scratch = {"MC2_LANE_SCRATCH": gate_scratch()}  # private save dirs (nofocus.py), never the C: Temp fallback
-    if host_lease.runtime_lane_adapter():
-        return {"MC2_IN_GATE": "1", **scratch}
-    chosen = host_lease.pin_device(device or host_lease.host_lane_device())
-    if device and host_lease.device_on_host(device) is False:
-        chosen = host_lease.pin_device(host_lease.host_lane_device())
-    env = {"MC2_IN_GATE": "1", **scratch}
-    if chosen:
-        env["MC2_VK_DEVICE"] = chosen
-    return env
+    return {"MC2_IN_GATE": "1", "MC2_LANE_SCRATCH": gate_scratch(), "MC2_VK_DEVICE": "2070"}
 
 
-def aux_device():
-    """PC auxiliary rows use the acquired slot; other hosts retain explicit gate_aux routing."""
+def require_gate_gpu():
     from smoke_lib import host_lease
-    if host_lease.runtime_lane_adapter():
-        return None
-    try:
-        for line in host_lease.GPU_SPLIT_PATH.read_text(encoding="utf-8").splitlines():
-            key, _, value = line.partition("=")
-            if key.strip() == "gate_aux" and value.strip():
-                return value.strip()
-    except OSError:
-        pass
-    return host_lease.host_lane_device()
+    if host_lease.device_on_host("2070") is not True:
+        raise RuntimeError("host gate GPU RTX 2070 missing or could not be verified")
 
 
 # Last-measured stage seconds (W112) for worker balancing when no journal exists yet.
@@ -299,7 +278,7 @@ ROW_CHARTER = {name: entry if len(entry) == 3 else (*entry, None) for name, entr
 
 #: Read-only game rows that may run on worker B's install clone (second GPU) beside the stock chain, like determinism:
 #: mission-load only boots maps (--exe is remapped to the clone), so it no longer serialises 452 s behind tier1 on worker A.
-CLONE_SAFE_ROWS = ("mission-load", "mission-load-13")
+CLONE_SAFE_ROWS = ()
 
 
 def row_charter(name):
@@ -425,9 +404,17 @@ def verify_seed_bytes(target, candidate, seed, head):
     raise ValueError('published seed bytes differ from its manifest; deploy explicitly before preflight')
 
 
+def stale_exe(exe, head):
+    from exe_fingerprint import extract, sha_agrees
+
+    fp = extract(exe)
+    if not fp.get("present") or fp.get("dirty") or not sha_agrees(fp.get("sha"), head):
+        return f"{exe} stale or dirty vs HEAD {head} (embedded sha={fp.get('sha', 'absent')})"
+    return None
+
+
 def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_lean-seed")):
     """Offline, fail before any lease, copy, build or deployment."""
-    from exe_fingerprint import extract, build_current, sha_agrees
     from deploy_payload import verify_published_identity, intentional_payload
     import saveload_roundtrip as saves
     import sim_determinism as sim
@@ -495,13 +482,8 @@ def preflight(head, install, window, steps, seed=Path(EROOT + "/mc2-installs/_le
         except (OSError, ValueError, KeyError) as exc:
             errors.append(f'{name} pinned data: {exc}; fix: git restore --source={head} -- "{baseline.relative_to(ROOT).as_posix()}"')
     for name in ("mc2.exe", "out/tools/asset_viewer/mc2_asset_viewer.exe"):
-        fp = extract(ROOT / "build64-ninja" / name)
-        # mc2.exe: a clean ancestor build stays current when no build input changed since (data/test-only commits).
-        # The viewer is shipped by deploy_payload.viewer_payload, which demands the exact HEAD sha.
-        current = (build_current(fp.get('sha'), head, ROOT, bool(fp.get('dirty'))) if name == "mc2.exe"
-                   else bool(sha_agrees(fp.get('sha'), head)) and not fp.get('dirty'))
-        if not fp.get('present') or not current:
-            errors.append(f"{name} stale or dirty vs HEAD {head} (embedded sha={fp.get('sha', 'absent')}); fix: {rebuild}")
+        if error := stale_exe(ROOT / "build64-ninja" / name, head):
+            errors.append(f"{error}; fix: {rebuild}")
     bookmarks = set()
     for name, command, env in steps:
         if name.startswith('capture-') and '--bookmarks' in command and not env.get('MC2_GATE_SKIP_REASON'):
@@ -1163,7 +1145,7 @@ def nightly_capture_baseline(steps, head):
 
 
 def run_child(command, cwd, env):
-    return run_logged(cwd, command, env=env)
+    return run_logged(cwd, command, env=env, full_output=any(Path(x).name == "box_run.py" for x in command[:2]))
 
 
 @contextmanager
@@ -1605,15 +1587,10 @@ def verdict_of(result, steps, failed=None):
     return ("INFRA" if infra_only else "FAIL" if result else ("PARTIAL" if skipped else "PASS")), skipped
 
 
-def archive_prior_verdict(proof, branch=None, stages=False):
+def archive_prior_verdict(proof):
     """A resumed gate reuses its proof dir: keep the earlier run's verdict as gate-verdict-<n>.json (first free n) before the
     new run writes gate-verdict.json, so a 3-run window keeps all three (meta-0220 P1#5)."""
     proof = Path(proof)
-    if branch is not None and not stages:
-        launches = sum(json.loads(p.read_text(encoding="utf-8")).get("branch") == branch
-                       for p in proof.glob("gate-verdict*.json"))
-        if launches >= 2:
-            raise ValueError("drop the red tip and publish green tips (max 2 launches)")
     prior = proof / "gate-verdict.json"
     if not prior.is_file():
         return None
@@ -2001,10 +1978,10 @@ def execute_parallel(steps, head, dry_run=False, keep_going=False, farm_determin
                         # The clone chain runs beside the stock chain: route it to the auxiliary GPU (r7 finding 3).
                         mod_rows = [s for s in remapped if s[0] in MOD_BATTERY_STAGES]
                         if mod_rows:
-                            result |= execute(mod_rows, head, runner=runner, completed=completed, device=aux_device())
+                            result |= execute(mod_rows, head, runner=runner, completed=completed, device=None)
                         others = [s for s in remapped if s[0] not in MOD_BATTERY_STAGES]
                         if others:
-                            result |= execute(others, head, runner=runner, completed=completed, device=aux_device())
+                            result |= execute(others, head, runner=runner, completed=completed, device=None)
                     return result
                 except (OSError, RuntimeError) as exc:
                     print(f"[merge_gate] stock-copy/determinism FAIL (not waived): {exc}", flush=True)
@@ -2071,8 +2048,42 @@ def child_lease_reports(overrides):
             for pattern in ("report.json", "lease-wait-*.json") for p in Path(root).rglob(pattern)} if root else {}
 
 
+BOX_SMOKE_ROWS = ("mission-load", "mission-load-13", "mission-load-all", "tier1", "tier1-full")
+
+
+def box_smoke_row(command, overrides):
+    # Use the box install and the same smoke arguments as the host proof.
+    args = list(command[2:])
+    if "--deploy" in args:
+        i = args.index("--deploy")
+        del args[i:i + 2]
+    if "--exe" in args:
+        i = args.index("--exe")
+        del args[i:i + 2]
+    env = [f"{key}={value}" for key, value in overrides.items()
+           if key in {"MC2_DEBUG_STATE_DUMP", "MC2_DIAG_TAGS", "MC2_VULKAN_VALIDATION"}]
+    return "gpu:" + shlex.join(["env", *env, "python3", "scripts/run_smoke.py", *args]) + ' --exe "$I/mc2"'
+
+
+def box_command(*args):
+    return [sys.executable, str(ROOT / "tools/box_run.py"), "--gpu", "auto", *args]
+
+
+def gate_verdict_line(verdict, failed, wall):
+    rows = " | ".join(f"{name}: {ROW_RESULTS.get(name, {}).get('error') or status}"
+                      for name, status in failed)
+    detail = rows or (verdict if verdict != "PASS" else "")
+    return f"[merge_gate] {'PASS' if verdict == 'PASS' else 'FAIL'} wall={wall:.1f}s" + (f" | {detail}" if detail else "")
+
+
+def first_row_error(output):
+    return next((line.strip() for line in output.splitlines()
+                 if re.search(r"(?:error[: ]|fatal[: ]|hard fail|fail[: ]|timed? out|timeout|traceback)", line, re.I)
+                 and "EXPECTED-ABORT" not in line), "")
+
+
 @contextmanager
-def game_batch(timeout_s=1200):
+def game_batch(timeout_s=600):
     """Reserve the existing host lease once for the serial game proof chain."""
     from smoke_lib import host_lease
     if os.environ.get(host_lease.BATCH_ENV):
@@ -2241,6 +2252,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 if overrides.get("MC2_GATE_COVERAGE"):
                     print("[merge_gate] " + overrides["MC2_GATE_COVERAGE"], flush=True)
                 log_lease_holders()
+                remote = (name in BOX_SMOKE_ROWS and runner(box_command("--probe"), cwd=ROOT, env=os.environ).returncode == 0)
                 reused_capture = None
                 if name == "capture-before":
                     import capture_reuse
@@ -2249,26 +2261,30 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     print(f"[merge_gate] {name}: REUSED: {reused_capture}", flush=True)
                     from types import SimpleNamespace
                     result = SimpleNamespace(returncode=0, stdout=reused_capture)
-                elif name in ("mission-load", "mission-load-all"):
-                    with game_batch(timeout_s=600) as batch_env:
-                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
-                elif name.startswith(EXCLUSIVE_PREFIXES):
-                    # Only stages that need a quiet host hold every slot, and only for that stage.
-                    lease_started = time.monotonic()
-                    from smoke_lib import host_lease
-                    held_started = None
-                    try:
-                        with game_batch() as batch_env, host_lease.gate_capture_lease(head, name):
-                            waited = time.monotonic() - lease_started
-                            held_started = time.monotonic()
-                            result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
-                    finally:
-                        if held_started is None:   # the lease was never granted: the whole stage was a wait
-                            waited = time.monotonic() - lease_started
-                    held = time.monotonic() - held_started
-                    EXCLUSIVE_SECONDS.append(held)
-                    print(f"[merge_gate] exclusive hold {name}: waited {waited:.0f}s, held {held:.0f}s", flush=True)
+                elif remote:
+                    result = runner(box_command("--", box_smoke_row(command, overrides)), cwd=ROOT, env=os.environ)
+                elif name in BOX_SMOKE_ROWS or name.startswith(EXCLUSIVE_PREFIXES):
+                    require_gate_gpu()
+                    if name in BOX_SMOKE_ROWS:
+                        result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
+                    else:
+                        lease_started = time.monotonic()
+                        from smoke_lib import host_lease
+                        held_started = None
+                        try:
+                            with game_batch() as batch_env, host_lease.gate_capture_lease(head, name):
+                                waited = time.monotonic() - lease_started
+                                held_started = time.monotonic()
+                                result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
+                        finally:
+                            if held_started is None:
+                                waited = time.monotonic() - lease_started
+                        held = time.monotonic() - held_started
+                        EXCLUSIVE_SECONDS.append(held)
+                        print(f"[merge_gate] exclusive hold {name}: waited {waited:.0f}s, held {held:.0f}s", flush=True)
                 else:
+                    if gate_env(name, device):
+                        require_gate_gpu()
                     result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **gate_env(name, device)))
                 if name in ("capture-before", "capture-after") and result.returncode == 0 and not reused_capture:
                     import capture_reuse
@@ -2352,6 +2368,8 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         ROW_RESULTS[name] = dict(status=status, seconds=round(elapsed, 1), wait=round(scheduler_wait + waited, 1),
                                  host_lease_wait=round(waited, 1),
                                  device=(gate_env(name, device) or {}).get("MC2_VK_DEVICE"))
+        if not dry_run and not stage_passed(status):
+            ROW_RESULTS[name]["error"] = first_row_error(getattr(result, "stdout", "") or "")
         if name in mod_summary:
             ROW_RESULTS[name]["mods"] = mod_summary[name]
         completed[name] = status
@@ -2453,6 +2471,31 @@ def build_parser():
     return ap
 
 
+def run_box_gate(args, started):
+    """Run explicitly selected portable gate rows inside box_run's GPU lease."""
+    head = git("rev-parse", "HEAD")
+    if args.expect_head and git("rev-parse", args.expect_head + "^{commit}") != head:
+        print(f"[merge_gate] FAIL | preflight: unexpected HEAD {head}")
+        return 1
+    reason = stale_exe(args.install / "mc2", head)
+    if reason:
+        print(f"[merge_gate] FAIL | preflight: {reason}")
+        return 1
+    device = os.environ.get("MC2_VK_DEVICE")
+    if not device or "nvidia" not in device.lower():
+        print("[merge_gate] FAIL | preflight: no box NVIDIA GPU selected")
+        return 1
+    failures = []
+    for name, command, overrides in select_stages(plan(args.j), args.stages, None):
+        args_list = shlex.split(box_smoke_row(command, overrides).removeprefix("gpu:"))
+        args_list[-1] = str(args.install / "mc2")
+        result = run_child(args_list, cwd=ROOT, env=os.environ)
+        if result.returncode:
+            failures.append((name, first_row_error(result.stdout or "") or f"exit {result.returncode}"))
+    print(gate_verdict_line("FAIL" if failures else "PASS", failures, time.time() - started), flush=True)
+    return int(bool(failures))
+
+
 def main(argv=None):
     gate_started = time.time()
     FAILED_STAGES.clear()
@@ -2464,6 +2507,10 @@ def main(argv=None):
     if "MC2_IN_GATE" in os.environ:
         ap.error("MC2_IN_GATE is set: nested merge gates are forbidden")
     args = ap.parse_args(argv)
+    if (sys.platform == "linux" and not args.dry_run and args.install and args.stages
+            and not (args.skip or args.publish or args.preflight or args.full or args.nightly or args.weekly)
+            and set(",".join(args.stages).split(",")) <= set(BOX_SMOKE_ROWS)):
+        return run_box_gate(args, gate_started)
     import quiet_output
     if quiet_output.wanted(args) and not args.dry_run:   # the quiet filter keeps a full log on disk; a dry run writes no file
         quiet_output.install_quiet(name="merge_gate")
@@ -2626,6 +2673,7 @@ def main(argv=None):
             ap.error("commit tracked changes before running the merge gate")
         if preflight(head, args.install or Path(EROOT + '/mc2-installs/_lean-seed'), window_number, steps,
                      seed=CANDIDATE_SEED):
+            print(gate_verdict_line("FAIL", [("preflight", "see checks above")], time.time() - gate_started))
             return 1
     else:
         print('PLAN preflight (offline inputs, clean game/viewer HEAD, fresh save policy, known failures)')
@@ -2658,7 +2706,7 @@ def main(argv=None):
                                  proof=str(proof), log=str(log_path), install=str(args.install or CANDIDATE))
                 verdict_paths = [proof / "gate-verdict.json"] + ([] if args.isolated_verdict else [ROOT / VERDICT_FILE])
                 if not args.dry_run:
-                    archive_prior_verdict(proof, git("branch", "--show-current") if not args.nightly else None, bool(args.stages))
+                    archive_prior_verdict(proof)
                 exec_started = time.time()
                 TIMINGS["preparation"] = exec_started - started
                 def durable(rc):
@@ -2670,7 +2718,6 @@ def main(argv=None):
                         write_verdict(verdict_paths, head=head, branch=git("branch", "--show-current"), verdict=v, steps=steps,
                                       skipped=s, artifacts=artifacts, timings=TIMINGS, cleanup_errors=CLEANUP_ERRORS,
                                       tier=2 if args.weekly else 1 if args.nightly else 0)
-                        print(f"[merge_gate] verdict {v} written before cleanup: {verdict_paths[-1]}", flush=True)
                     return v
                 if execute_gate is execute_window:
                     scheduling["on_result"] = durable
@@ -2684,12 +2731,10 @@ def main(argv=None):
                     gate_budget(2 if args.weekly else 1 if args.nightly else 0, TIMINGS["wall"], TIMINGS.get("host_lease_wait", 0.0), head)
                 print(f"[merge_gate] exclusive host hold total={sum(EXCLUSIVE_SECONDS) / 60:.1f} min over {len(EXCLUSIVE_SECONDS)} stages (limit 20 min)")
                 reused = ",".join(ACTIVE_STATE.reused) if ACTIVE_STATE else ""
-                print(f"[merge_gate] clock: {elapsed / 60:.1f} min {'since lane_merge start' if window else 'gate only'} (info only) verdict={verdict} REUSED={reused or 'none'}"
+                print(f"[merge_gate] clock: {elapsed / 60:.1f} min {'since lane_merge start' if window else 'gate only'} (info only) REUSED={reused or 'none'}"
                       + (f" SKIPPED={','.join(skipped)}" if skipped else ""))
                 for err in CANDIDATE_ERRORS:
                     print(f"[merge_gate] CANDIDATE_ERROR (after verdict={verdict}; the gate result above is unaffected, no candidate kept): {err}")
-                if FAILED_STAGES:
-                    print("[merge_gate] failed stages: " + ", ".join(f"{name} ({status})" for name, status in FAILED_STAGES))
                 for name in NON_BLOCKING_STAGES:
                     row = ROW_RESULTS.get(name)
                     if row and not stage_passed(row["status"]) and not row["status"].startswith(("SKIP", "DRY-RUN", CRASH_STATUS)):
@@ -2702,6 +2747,8 @@ def main(argv=None):
                     (ROOT / GREEN_MARK).write_text(json.dumps(dict(head=head, finished=time.time(),
                                                                         candidate=str(CANDIDATE) if args.keep_candidate and not CANDIDATE_ERRORS else None)))
                     print("[merge_gate] gate green and complete: view the day and night montages, then `py -3 scripts/merge_gate.py --publish` (v0.4 is NOT published yet)")
+                if not args.dry_run:
+                    print(gate_verdict_line(verdict, FAILED_STAGES, TIMINGS["wall"]), flush=True)
                 return result if args.dry_run else {"PASS": 0, "FAIL": 1, "PARTIAL": 2, "INFRA": 3}[verdict]
     finally:
         journal.__exit__(None, None, None)

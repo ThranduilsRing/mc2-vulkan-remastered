@@ -53,11 +53,13 @@ if sys.platform != "win32":
 PATH_ENV = "MC2_HOST_LEASE_PATH"          # tests only: a private lease file (the conftests set one per pytest process)
 OFF_ENV = "MC2_HOST_LEASE"                # "off" switches leasing off, owner only (see OWNER_ENV)
 OWNER_ENV = "MC2_OWNER_NO_LEASE"          # "1" authorises OFF_ENV; the same owner switch run_smoke --no-lease needs
-TIMEOUT_ENV = "MC2_HOST_LEASE_TIMEOUT"    # seconds, default 3600
+TIMEOUT_ENV = "MC2_HOST_LEASE_TIMEOUT"    # seconds, default 600
 BATCH_ENV = "MC2_HOST_LEASE_BATCH"        # the tag of a `hold` batch lease this process's launches run under
 DEFAULT_BATCH_TTL_S = 7200.0
 MAX_BATCH_TTL_S = 6 * 3600.0              # the lane cap: no batch outlives a lane session
-DEFAULT_TIMEOUT_S = 3600.0
+DEFAULT_TIMEOUT_S = 600.0
+HEARTBEAT_INTERVAL_S = 30.0
+HEARTBEAT_MAX_AGE_S = 120.0
 WAIVER_PATH = Path("A:/Games/mc2-ops/owner_cores_waived_until")
 POLL_S = 2.0
 REPORT_EVERY_S = 30.0
@@ -158,6 +160,8 @@ def lane_uuid() -> Optional[str]:
     """Runtime non-display UUID, falling back to legacy overrides on other hosts."""
     if redirected():
         return None
+    if device == "2070":
+        return device
     detected = runtime_lane_adapter()
     if detected:
         return detected["uuid"]
@@ -259,7 +263,8 @@ def order_free_slots(free, slot_devices, usage_by_selector, secondary):
 def device_hint(env=None) -> Optional[str]:
     """The PC lease chooses the card; other hosts retain explicit device overrides."""
     if runtime_lane_adapter():
-        return held_device()
+        source = os.environ if env is None else env
+        return "2070" if source.get("MC2_VK_DEVICE") == "2070" else held_device()
     env = os.environ if env is None else env
     mode = (env.get("MC2_HARNESS_GPU") or "").lower()
     return pin_device(env.get("MC2_VK_DEVICE") or {"2070": "NVIDIA", "xtx": "AMD"}.get(mode) or None)
@@ -666,6 +671,10 @@ def gate_window_blocks(now: Optional[float] = None) -> bool:
 def _holder_alive(rec: Optional[dict]) -> bool:
     if not rec:
         return False
+    if rec.get("batch"):
+        heartbeat = rec.get("heartbeat", rec.get("since", 0))
+        if time.time() - heartbeat > HEARTBEAT_MAX_AGE_S or _owner_alive(rec) is False:
+            return False
     try:
         pid = int(rec.get("pid", 0))
     except (TypeError, ValueError):
@@ -737,10 +746,12 @@ def _batch_member(rec: Optional[dict]) -> bool:
 
 
 def _describe(rec: Optional[dict]) -> str:
-    if not rec:
-        return "unknown holder (no record)"
-    return (f"{rec.get('label', '?')} (pid {rec.get('pid')}, {' '.join(map(str, rec.get('argv', [])))}"
-            f"{', in ' + str(rec['cwd']) if rec.get('cwd') else ''})")
+    rec = rec or {}
+    now = time.time()
+    def age(field):
+        return f"{max(0, now - rec[field]):.0f}s" if field in rec else "unknown"
+    return (f"{rec.get('label', 'unknown holder')} pid={rec.get('pid', '?')} "
+            f"age={age('since')} heartbeat_age={age('heartbeat')} cwd={rec.get('cwd', '?')!r}")
 
 
 def foreign_engines() -> List[Tuple[int, str]]:
@@ -797,7 +808,7 @@ def _reclaim_idle(live, engines, log):
     for p, rec in live:
         cur = _read(p)
         key = f"{rec.get('pid')}:{rec.get('created')}"
-        if not cur or cur.get("legacy_guard") or engines:
+        if not cur or cur.get("legacy_guard") or cur.get("heartbeat") is not None or engines:
             keep.append((p, rec))
             continue
         if cur.get("batch") and _owner_alive(cur) is False:
@@ -823,6 +834,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
     global _registered
     if disabled(log):
         log(f"[host-lease] OFF ({OFF_ENV}=off, owner): {label} launches without the host lease")
+        return
+    if any(_batch_member(rec) and _holder_alive(rec) for _, rec in _records()):
         return
     check_gate_quiet(log)
     exclusive = _exclusive(exclusive) or any(word in (label + " " + sys.argv[0]).lower()
@@ -855,6 +868,8 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                     queue.append(ticket)
                 queue.sort(key=lambda t: t.get("priority", 1))   # stable: FIFO within a class
                 records = _records()
+                if any(_batch_member(rec) and _holder_alive(rec) for _, rec in records):
+                    return
                 dead = [(p, rec) for p, rec in records
                         if rec and p.exists() and not _holder_alive(rec)
                         and not (_read(p) or {}).get("legacy_guard")]
@@ -920,12 +935,13 @@ def acquire(label: str, *, wait: bool = True, timeout_s: Optional[float] = None,
                         atexit.register(release)
                         _registered = True
                     return
+                holder = live[0][1] if live else (queue[0] if queue[0] != ticket else None)
                 why = ("a game this process did not start is running: " + ", ".join(f"{img} pid {pid}" for pid, img in foreign)
                        if foreign else "the host game lease is held by " + _describe(live[0][1] if live else (queue[0] if queue and queue[0] != ticket else None)))
             if not wait:
                 raise HostLeaseBusy(why + "; queued behind another lane")
             if clock() >= deadline:
-                raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: {why}")
+                raise HostLeaseBusy(f"gave up after {timeout_s:.0f} s: {_describe(holder)}; {why}")
             if clock() - last_report >= REPORT_EVERY_S:
                 last_report = clock()
                 log(bounded_wait.countdown_line("host game lease", why, deadline - clock(), timeout_s))
@@ -1018,7 +1034,7 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
     with _queue_lock():
         paths = [p for p, r in _records() if _ours(r)]
         for path in paths:
-            rec = dict(_read(path) or {}, batch=tag, expires=clock() + ttl_s, label=f"batch {tag}")
+            rec = dict(_read(path) or {}, batch=tag, heartbeat=clock(), expires=clock() + ttl_s, label=f"batch {tag}")
             if owner:
                 rec.update(owner_pid=owner, owner_created=created)
             _write_record(path, rec)
@@ -1035,6 +1051,12 @@ def holder_loop(tag: str, ttl_s: float, *, exclusive: Optional[bool] = None, own
             log(f"[host-lease] reclaimed orphan batch holder {tag} (owner pid {cur.get('owner_pid')} dead)")
             release()
             return 0
+        if clock() - cur["heartbeat"] >= HEARTBEAT_INTERVAL_S:
+            with _queue_lock():
+                for held_path in paths:
+                    rec = _read(held_path)
+                    if rec and rec.get("pid") == os.getpid() and rec.get("batch") == tag:
+                        _write_record(held_path, dict(rec, heartbeat=clock()))
         sleep(POLL_S)
 
 
@@ -1053,6 +1075,12 @@ def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[fl
         raise ValueError(f"batch tag {tag!r}: use letters, digits, '-', '_' or '.'")
     ttl_s = min(max(ttl_s, 1.0), MAX_BATCH_TTL_S)
     owner = os.getpid() if owner_pid is None else int(owner_pid)
+    inherited = next((r for _, r in _records() if _batch_member(r) and _holder_alive(r)), None)
+    if inherited:
+        if inherited["batch"] == tag:
+            return inherited["pid"]
+        raise HostLeaseBusy(f"cannot nest a host lease batch inside {_describe(inherited)}")
+    timeout_s = timeout_s if timeout_s is not None else float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S)
     flags = 0x00000200 | 0x01000000 if sys.platform == "win32" else 0     # new process group, break away from the caller's job
     argv = [sys.executable, str(Path(__file__).resolve()), "_holder", "--tag", tag, "--ttl", str(ttl_s),
             "--owner-pid", str(owner), "--owner-created", str(child_registry.process_create_time(owner) if owner else None)]
@@ -1063,20 +1091,21 @@ def hold(tag: str, ttl_s: float = DEFAULT_BATCH_TTL_S, *, timeout_s: Optional[fl
         proc = subprocess.Popen(argv, **console_child.child_kwargs(redirected=True, creationflags=flags, **quiet))
     except OSError:                                # the caller's job forbids breakaway: the holder then lives as long as that job
         proc = subprocess.Popen(argv, **console_child.child_kwargs(redirected=True, creationflags=flags & ~0x01000000, **quiet))
-    deadline = time.monotonic() + (timeout_s if timeout_s is not None else float(os.environ.get(TIMEOUT_ENV) or DEFAULT_TIMEOUT_S))
+    deadline = time.monotonic() + timeout_s
     last = time.monotonic() - REPORT_EVERY_S + 2.0      # first line only after the holder had time to take a free lease
     while True:
         rec = next((r for _, r in _records() if r and r.get("pid") == proc.pid), None)
         if rec and rec.get("pid") == proc.pid and rec.get("batch") == tag:
             return proc.pid
+        holder = next((r for _, r in _records() if _holder_alive(r)), None)
         if proc.poll() is not None:
-            raise HostLeaseBusy(f"batch {tag}: the holder exited (rc {proc.returncode}) without the lease")
+            raise HostLeaseBusy(f"batch {tag}: holder exited (rc {proc.returncode}); {_describe(holder)}")
         if time.monotonic() >= deadline:
             proc.terminate()
-            raise HostLeaseBusy(f"batch {tag}: not held after the wait; the lease is held by {_describe(rec)}")
+            raise HostLeaseBusy(f"batch {tag}: not held after the wait; the lease is held by {_describe(holder)}")
         if time.monotonic() - last >= REPORT_EVERY_S:
             last = time.monotonic()
-            log(f"[host-lease] batch {tag}: waiting for the lease (held by {_describe(rec)})")
+            log(f"[host-lease] batch {tag}: waiting for the lease (held by {_describe(holder)})")
         time.sleep(0.25)
 
 
@@ -1141,7 +1170,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     h.add_argument("--tag", required=True, help="batch name; runs started with MC2_HOST_LEASE_BATCH=<tag> enter the held lease")
     h.add_argument("--exclusive", action="store_true", default=None)
     h.add_argument("--ttl", type=float, default=DEFAULT_BATCH_TTL_S, help=f"seconds until the lease lapses (max {MAX_BATCH_TTL_S:.0f})")
-    h.add_argument("--wait-timeout", type=float, default=None, help="seconds to wait for the lease (default MC2_HOST_LEASE_TIMEOUT or 3600)")
+    h.add_argument("--wait-timeout", type=float, default=None, help="seconds to wait for the lease (default MC2_HOST_LEASE_TIMEOUT or 600)")
     r = sub.add_parser("release", help="end a batch lease taken with hold")
     r.add_argument("--tag", required=True)
     hl = sub.add_parser("_holder")                 # the holder process itself; started by hold
