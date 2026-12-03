@@ -34,6 +34,7 @@ def _child_kwargs():
     return child_kwargs(redirected=True)
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 from smoke_lib.paths import SCIFI_OUTPUT_ROOT
+import console_child  # noqa: E402
 
 OUT = Path((SCIFI_OUTPUT_ROOT + '/art'))
 STOCK_VIEWS = Path((SCIFI_OUTPUT_ROOT + '/studies/stock-views'))
@@ -585,11 +586,11 @@ def commit(args):
         print(f'[commit] REFUSED {n}:\n   ' + '\n   '.join(fl))
     if ok:
         paths = [f'tools/scifi_kit/art/assets/{n}.{k}.json' for n in ok for k in ('params', 'analysis', 'shape')]
-        subprocess.run(['git', '-C', str(ROOT), 'add', '--'] + paths, check=True, **_child_kwargs())
+        console_child.run_console(subprocess.run, ['git', '-C', str(ROOT), 'add', '--'] + paths, check=True)
         msg = f'feat(scifi-art): archetype batch {", ".join(ok)}'
         if os.environ.get('MC2_COMMIT_TRAILER'):
             msg += '\n\n' + os.environ['MC2_COMMIT_TRAILER']
-        subprocess.run(['git', '-C', str(ROOT), 'commit', '-m', msg, '--'] + paths, check=True, **_child_kwargs())
+        console_child.run_console(subprocess.run, ['git', '-C', str(ROOT), 'commit', '-m', msg, '--'] + paths, check=True)
         set_status(ok, 'committed')
         print(f'[commit] committed {ok}')
     if refused:

@@ -84,7 +84,7 @@ def build_fixture(root: Path) -> None:
     for rel in COPIED:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / rel, root / rel)
-    subprocess.run(["git", "init", "-q", str(root)], check=True, **console_child.child_kwargs())
+    console_child.run_console(subprocess.run, ["git", "init", "-q", str(root)], check=True)
 
 
 def apply_case(root: Path, files: dict, deletes: list) -> list[Path]:

@@ -51,8 +51,7 @@ a = ap.parse_args()
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
 import console_child  # noqa: E402
 
-old = subprocess.run(["git", "show", "%s:%s" % (a.old_rev, a.old_file)], capture_output=True, text=True, encoding="utf-8",
-                     **console_child.child_kwargs(redirected=True)).stdout
+old = console_child.run_console(subprocess.run, ["git", "show", "%s:%s" % (a.old_rev, a.old_file)], capture_output=True, text=True, encoding="utf-8").stdout
 s = old.index('if (line == "toggle_pause")')
 e = old.index("if (ack) {", s)
 old_chain = norm(old[s:e])

@@ -12,6 +12,7 @@ sys.path.insert(0, str(SCRIPTS))
 import exe_fingerprint
 import make_playtest_package as package
 from smoke_lib import child_registry
+import console_child  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +27,9 @@ def repo(tmp_path):
     root = tmp_path / 'repo'
     root.mkdir()
     def git(*args):
-        return subprocess.check_output(['git', '-C', str(root), '-c', 'core.hooksPath=',
+        return console_child.run_console(subprocess.check_output, ['git', '-C', str(root), '-c', 'core.hooksPath=',
             '-c', 'commit.gpgsign=false', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-            *args], text=True, **package.console_child.child_kwargs(redirected=True)).strip()
+            *args], text=True).strip()
     git('init', '-q', '-b', 'play')
     (root / 'anchor').write_text('a')
     git('add', 'anchor')

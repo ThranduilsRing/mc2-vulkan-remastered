@@ -29,8 +29,7 @@ def test_seal_is_the_blob_id_of_the_lf_form_whatever_the_line_endings(tmp_path, 
 def test_seal_equals_what_git_prints_for_the_lf_form(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "ROOT", str(tmp_path))
     (tmp_path / "crlf.cpp").write_bytes(TEXT.replace(b"\n", b"\r\n"))
-    printed = subprocess.run(["git", "hash-object", "--no-filters", "--stdin"], input=TEXT, capture_output=True, check=True,
-                             **console_child.child_kwargs(redirected=True)).stdout.decode().strip()
+    printed = console_child.run_console(subprocess.run, ["git", "hash-object", "--no-filters", "--stdin"], input=TEXT, capture_output=True, check=True).stdout.decode().strip()
     assert mod.blob_hashes(["crlf.cpp"])["crlf.cpp"] == printed
 
 
