@@ -31,6 +31,7 @@ The assignment overrides this card. For a missing detail, search the canonical r
 - **Tooling test (owner 11-12):** the only tooling we keep is what speeds up reviews and merges. A tool, guard, test, gate row or precheck that adds wall time without catching things is deleted, not repaired. No new tooling lanes while the freeze is on.
 
 ## 2. Budget and tokens
+- **OWNER 2026-12-03: NO tool-call or 2-hour cap TODAY (12-03 only).** Ignore the 200-call / 120-min cap below and any budget warning; keep working until the lane is DONE with full proof or truly BLOCKED.
 - Budget is context, not calls: auto-compaction is at 300k tokens. Lanes cap at 200 tool calls and 2 hours of active time, including build and lease waits; any single gap between calls counts at most 20 min, so a dead session is not billed. Before your 15th read write a state note (G:/mc2-tmp/<slotNN>/notes/<branch>-state.md, the slot scratch, never in the worktree: a worktree notes/ dir blocks lane_slot release): items, file:line sites, plan, green receipts, next steps.
 - The brief's MINIMUM HAND-BACK line is the done bar.
 - A continuation names the new evidence or changed prerequisite that makes another attempt useful. After a second failed proof of the same class: record both attempts and the evidence in your state note, pick the safe default and finish. Never stop to ask a question that has a safe default; state the choice in the report. Hard cap: 6 launches per lane , failed proofs counted; brief, tool and infra faults are not; more only on the owner's word.
