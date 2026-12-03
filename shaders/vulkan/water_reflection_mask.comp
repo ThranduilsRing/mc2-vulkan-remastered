@@ -3,21 +3,20 @@ layout(local_size_x = 16, local_size_y = 16) in;
 layout(rgba16f, set = 0, binding = 0) readonly uniform image2D coverage;
 layout(std430, set = 0, binding = 1) buffer Horizontal { float horizontal[]; };
 layout(std430, set = 0, binding = 2) writeonly buffer Depth { float depth[]; };
-layout(push_constant) uniform Params { int vertical; } P;
+layout(push_constant) uniform Params { int mode, x0, y0, x1, y1; } P;
 void main() {
-    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = imageSize(coverage);
+    ivec2 lo = ivec2(P.x0, P.y0), hi = ivec2(P.x1, P.y1);
+    ivec2 p = lo + ivec2(gl_GlobalInvocationID.xy), size = imageSize(coverage);
     ivec2 blocks = (size + 7) / 8;
-    int mode = P.vertical & 3, count = blocks.x * blocks.y;
-    int divisor = (P.vertical >> 2) + 1;
-    if (any(greaterThanEqual(p, mode == 3 ? size : blocks))) return;
-    if (mode == 3) {
-        if (any(notEqual(p % divisor, ivec2(0)))) return;
+    int count = blocks.x * blocks.y;
+    if (any(greaterThanEqual(p, hi))) return;
+    if (P.mode == 3) {
         bool wet = horizontal[(p.y/8)*blocks.x+p.x/8] != 0.0;
-        depth[(p.y/divisor)*size.x+p.x/divisor] = wet ? 0.0 : 1.0;
+        depth[p.y*size.x+p.x] = wet ? 0.0 : 1.0;
         return;
     }
     bool wet = false;
-    if (mode == 0) {
+    if (P.mode == 0) {
         for (int y = 0; y < 8 && !wet; ++y)
             for (int x = 0; x < 8 && !wet; ++x) {
                 ivec2 q = p*8 + ivec2(x,y);
@@ -26,11 +25,11 @@ void main() {
         horizontal[p.y*blocks.x+p.x] = wet ? 1.0 : 0.0;
         return;
     }
-    bool vertical = mode == 2;
+    bool vertical = P.mode == 2;
     // Round the original pixel radius up to blocks: the mask stays a superset.
-    int radius = (int(ceil(float(vertical ? size.y : size.x) * 0.009)) + divisor + 7) / 8;
+    int radius = (int(ceil(float(vertical ? size.y : size.x) * 0.009)) + 8) / 8;
     for (int i = -radius; i <= radius && !wet; ++i) {
-        ivec2 q = clamp(p + (vertical ? ivec2(0,i) : ivec2(i,0)), ivec2(0), blocks-1);
+        ivec2 q = clamp(p + (vertical ? ivec2(0,i) : ivec2(i,0)), lo, hi-1);
         wet = horizontal[(vertical ? count : 0)+q.y*blocks.x+q.x] != 0.0;
     }
     horizontal[(vertical ? 0 : count)+p.y*blocks.x+p.x] = wet ? 1.0 : 0.0;

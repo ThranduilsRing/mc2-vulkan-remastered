@@ -53,6 +53,17 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         s->reflectionInitialized=true;
     }
     if (!enabled) return true;
+    // Live planar rendering is full resolution. Round the scissor out to blocks,
+    // then include the complete source footprint of the two dilation passes.
+    const auto& rect = s->reflectionScissor;
+    const int32_t right = rect.offset.x + static_cast<int32_t>(rect.extent.width);
+    const int32_t bottom = rect.offset.y + static_cast<int32_t>(rect.extent.height);
+    const int32_t haloX = (s->w * 9 + 8999) / 8000;
+    const int32_t haloY = (s->h * 9 + 8999) / 8000;
+    const int32_t x0 = std::max(0, rect.offset.x / 8 - haloX);
+    const int32_t y0 = std::max(0, rect.offset.y / 8 - haloY);
+    const int32_t x1 = std::min((s->w + 7) / 8, (right + 7) / 8 + haloX);
+    const int32_t y1 = std::min((s->h + 7) / 8, (bottom + 7) / 8 + haloY);
     MC2_VK_GPU_SCOPE(reflectionScope,cb,"VKIsl.Water.Reflection");
     // Discard the previous mask after dilation has finished reading it.
     barrier(s->coverageImage.get(),VK_IMAGE_ASPECT_COLOR_BIT,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -64,7 +75,9 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     {
     MC2_VK_GPU_SCOPE(coverageScope,cb,"VKIsl.Water.Reflection.Coverage");
     dr::Pass coverage;
-    coverage.area={{0,0},{static_cast<uint32_t>(s->w),static_cast<uint32_t>(s->h)}};
+    coverage.area={{x0 * 8, y0 * 8},
+                   {static_cast<uint32_t>(std::min(s->w, x1 * 8) - x0 * 8),
+                    static_cast<uint32_t>(std::min(s->h, y1 * 8) - y0 * 8)}};
     coverage.colorCount=2;
     const VkClearValue zero{};
     coverage.color[0]=dr::attachment(s->coverageView.get(),VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,VK_ATTACHMENT_LOAD_OP_CLEAR,VK_ATTACHMENT_STORE_OP_STORE,&zero);
@@ -74,6 +87,7 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
     dr::begin(ctx,cb,coverage);
     mc2vk::infra::setSceneViewport(cb,static_cast<uint32_t>(s->w),static_cast<uint32_t>(s->h));
+    vkCmdSetScissor(cb,0,1,&coverage.area);
     mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->maskCoverage.get());
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,s->playout.get(),0,1,&s->set[par],2,offsets);
     vkCmdDrawIndirect(cb,s->native->drawArgs(par),0,1,16);
@@ -88,10 +102,11 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
     mc2vk::infra::bind(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskCompute.get());
     vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,s->maskLayout.get(),0,1,&s->maskSet,0,nullptr);
     for (int32_t pass=0; pass<4; ++pass) {
-        const int32_t mode = pass | ((s->reflectionDivisor-1) << 2);
-        vkCmdPushConstants(cb,s->maskLayout.get(),VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(mode),&mode);
-        const int32_t width = pass==3 ? s->w : (s->w+7)/8;
-        const int32_t height = pass==3 ? s->h : (s->h+7)/8;
+        const int32_t params[5] = {pass, pass == 3 ? rect.offset.x : x0, pass == 3 ? rect.offset.y : y0,
+                                   pass == 3 ? right : x1, pass == 3 ? bottom : y1};
+        vkCmdPushConstants(cb,s->maskLayout.get(),VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(params),params);
+        const int32_t width = params[3] - params[1];
+        const int32_t height = params[4] - params[2];
         vkCmdDispatch(cb,(width+15)/16,(height+15)/16,1);
         dr::memoryBarrier(ctx,cb,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_ACCESS_2_SHADER_WRITE_BIT,
             pass==3 ? VK_PIPELINE_STAGE_2_TRANSFER_BIT : VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -108,7 +123,10 @@ bool vk_water_detail::record_reflection(WaterIsland* s, VkCommandBuffer cb, bool
         VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT);
     VkBufferImageCopy copy{};
     copy.imageSubresource={VK_IMAGE_ASPECT_DEPTH_BIT,0,0,1};
-    copy.imageExtent={static_cast<uint32_t>(s->w),static_cast<uint32_t>(s->h),1};
+    copy.bufferOffset = (static_cast<VkDeviceSize>(rect.offset.y) * s->w + rect.offset.x) * sizeof(float);
+    copy.bufferRowLength = static_cast<uint32_t>(s->w);
+    copy.imageOffset = {rect.offset.x, rect.offset.y, 0};
+    copy.imageExtent = {rect.extent.width, rect.extent.height, 1};
     vkCmdCopyBufferToImage(cb,s->maskDepth.get(),s->planarDepthImage.get(),VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&copy);
     barrier(s->planarDepthImage.get(),VK_IMAGE_ASPECT_DEPTH_BIT,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
         VK_PIPELINE_STAGE_TRANSFER_BIT,VK_ACCESS_TRANSFER_WRITE_BIT,
