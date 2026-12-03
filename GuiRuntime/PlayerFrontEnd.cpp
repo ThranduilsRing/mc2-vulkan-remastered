@@ -388,13 +388,13 @@ static void drawCommunityCredits() {
         ImGui::SeparatorText("Credits");
         ImGui::TextUnformatted("MC2X campaigns: Wolfman, et al");
         {
-            // Owner 11-15: one collapsible header per credits source, collapsed by default.
+            // Owner 11-15/12-03: one collapsible header per credits group, collapsed by default. The file's preamble
+            // (title and provenance note) is for readers of CREDITS.txt, not the menu.
             static const mc2::ui_chrome::CreditsDoc credits = [] {
                 std::ifstream stream("CREDITS.txt", std::ios::binary);
                 return mc2::ui_chrome::parseCredits(stream ? std::string(std::istreambuf_iterator<char>(stream), {})
                                                            : std::string("CREDITS.txt is missing from this installation."));
             }();
-            ImGui::TextUnformatted(credits.preamble.c_str());
             for (size_t i = 0; i < credits.sections.size(); ++i) {
                 ImGui::PushID(static_cast<int>(i));
                 if (ImGui::CollapsingHeader(credits.sections[i].title.c_str()))
