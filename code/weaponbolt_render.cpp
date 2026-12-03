@@ -14,8 +14,8 @@
 // GL scene backbuffer under VK-only present -> weapon fire VANISHES. The round-1
 // objmgr IsHUD wrap is INERT for this path because addVertices only memcpys verts
 // (no IsHUD capture) and the flush runs OUTSIDE the IsHUD scope. Fix: when the VK VFX
-// route is armed, take the IMMEDIATE gos_DrawTriangles path instead (the exac
-// mechanism the selection brackets / health bars use, PROVEN visible) so the bol
+// route is armed, take the IMMEDIATE gos_DrawTriangles path instead (the exact
+// mechanism the selection brackets / health bars use, PROVEN visible) so the bolt
 // verts are issued while objmgr has gos_State_IsHUD=1 -> composited into the VK HUD
 // tail.
 // G7b K3: the sim-written fields render reads (flags, positions, beam geometry, target hot spot, owner facing) are
