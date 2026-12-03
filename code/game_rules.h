@@ -45,6 +45,7 @@ struct GameRules {
     long pilotSkillWeight     = 100;            // percent of today's skill influence on to-hit
     long salvage              = kSalvageMC2;
     long cbillMultiplier      = 100;            // percent of the mission-objective C-Bill payout, 50..200 (salvage is a cost, not income; the additionalCBills stipend is unscaled)
+    long combatMovement       = 1;
     // Unlimited ammo is NOT a rule: it stays the player preference UnlimitedAmmo (Gates/preferences_values.h); the dialog shows that one.
     bool operator==(const GameRules&) const = default;
 };
@@ -98,6 +99,7 @@ inline constexpr std::string_view kCalledLabels[]  = {"Off", "MC2 Default (Floor
 inline constexpr std::string_view kSalvageLabels[] = {"Generous", "MC2 Default", "Scarce"};
 inline constexpr std::string_view kAiLabels[] = {"Stock", "Magic Enhanced", "TechBrain: Stock Enhanced", "TechBrain: Veteran", "TechBrain: Elite", "TechBrain: Legend"};
 inline constexpr std::string_view kSupplyLabels[] = {"MC2 Default (Unlimited)", "Limited (2)", "Limited (1)", "Limited (3)"};
+inline constexpr std::string_view kCombatMovementLabels[] = {"Stock-like", "Maneuvering"};
 }  // namespace detail
 
 inline constexpr Rule kRules[] = {
@@ -113,6 +115,7 @@ inline constexpr Rule kRules[] = {
     detail::boolRule("PurchaseVehicles",   &GameRules::purchaseVehicles),
     detail::enumRule("AI",                 &GameRules::ai,               5,              detail::kAiLabels),
     detail::enumRule("WeaponSupply",       &GameRules::weaponSupply,     3,              detail::kSupplyLabels),
+    detail::enumRule("CombatMovement",     &GameRules::combatMovement,   1,              detail::kCombatMovementLabels),
 };
 
 // Player help follows the stored value; inactive rules are explicitly identified by the dialog.
@@ -130,6 +133,7 @@ inline std::string ruleDescription(const Rule& r, long v) {
     if (k == "PurchaseVehicles") return v ? "Ground vehicles can be bought in the vehicle bay." : "Ground vehicles cannot be bought.";
     if (k == "AI") { constexpr const char* help[] = {"Use the original mission AI.", "Use the installed Magic Enhanced brain profile; otherwise use Stock.", "React after 1.5 seconds and attack the nearest target.", "React after 1 second; prefer weak targets and share targets within 300 meters.", "React after 0.5 seconds; focus fire with allies within 500 meters.", "React after 0.2 seconds; prioritize threats and share targets within 700 meters."}; return help[v]; }
     if (k == "WeaponSupply") return v == 0 ? "Buy unlimited copies of available weapons." : "Buy at most " + std::to_string(v == 1 ? 2 : v == 2 ? 1 : 3) + " new copies of each weapon per mission; spare inventory is usable first.";
+    if (k == "CombatMovement") return v ? "Pilots reposition and use cover while engaging enemies." : "Use the original combat movement.";
     return {};
 }
 
