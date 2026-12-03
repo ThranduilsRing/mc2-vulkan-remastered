@@ -472,12 +472,14 @@ TEST_CASE("game rules: campaign mods persist and override launcher choices") {
 // Owner, 11-26 (saves study P1-1): a NEW campaign starts with both Magic gameplay packs on; owner 12-03: and the Magic Enhanced AI. Only the
 // new-campaign paths read newCampaignDefaults(); GameRules{} stays the old-save and networked baseline.
 TEST_CASE("game rules: new campaigns default to the Magic packs and old saves keep theirs") {
+    const Unpublished unpublished;   // the save stamps a running mission's AI; none runs here
     const GameRules fresh = newCampaignDefaults();
     CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks", "compat-core"}));
     CHECK(fresh.ai == 1);
     GameRules stock = fresh;
     stock.mods.clear();
-    CHECK(stock == GameRules{});   // every rule value is the stock default
+    stock.ai = 0;
+    CHECK(stock == GameRules{});   // every other rule value is the stock default
     CHECK(GameRules{}.mods.empty());
     CHECK(rulesToPublish(true, fresh) == GameRules{});   // a networked game never inherits the packs
     CHECK(rulesToPublish(false, fresh) == fresh);
