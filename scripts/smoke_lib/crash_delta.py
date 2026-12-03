@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 import threading
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Optional, Sequence, Tuple
 
 from .logparse import CRASH_PATTERNS, SENTINEL_RECORD
@@ -40,7 +40,7 @@ def log_crash(text: str) -> "Optional[Tuple[str, str]]":
 
     bundle = first(_BUNDLE)
     if bundle is None and (dump := first(_MINIDUMP)):
-        bundle = str(Path(dump).parent)
+        bundle = str((PureWindowsPath(dump) if "\\" in dump else Path(dump)).parent)
     return (first(_FATAL) or first(_TAGGED) or hit)[:200], bundle or ""
 
 
