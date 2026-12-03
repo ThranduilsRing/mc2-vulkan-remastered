@@ -63,9 +63,8 @@ def compile_cache_env(root):
     """Share cache keys by stripping each checkout's own root from compiler inputs."""
     roots = list(SCCACHE_FIXED_ROOTS)
     if os.name == "nt" and os.path.isdir(root):
-        worktrees = subprocess.run(["git", "-C", root, "worktree", "list", "--porcelain"],
-                                   capture_output=True, text=True,
-                                   **console_child.child_kwargs(redirected=True))
+        worktrees = console_child.run_console(subprocess.run, ["git", "-C", root, "worktree", "list", "--porcelain"],
+                                              capture_output=True, text=True)
         if worktrees.returncode == 0:
             paths = [line[len("worktree "):] for line in worktrees.stdout.splitlines() if line.startswith("worktree ")]
             roots.extend(sorted({path for path in paths if _norm_root(path).startswith("g:/mc2-tmp/wt-")}))
