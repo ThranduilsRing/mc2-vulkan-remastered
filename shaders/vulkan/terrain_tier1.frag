@@ -289,14 +289,19 @@ void main() {
     // concrete is a SEPARATE dynamic map, still deferred here.)
     float pureConcrete = 0.0;
     bool cementHit = false;   // a solid cement atlas texel won (the shoreline wet band skips it, as GL)
-    // Bounded shallow refraction of the seabed material, fading to zero at the waterline.
-    // Displace texture reads only: terrain coverage, shadows and material classification stay fixed.
+    // A small material ripple fades out at the waterline, at grazing angles and offshore.
     vec2 seabedOffset = vec2(0.0);
     if (TS_shorelineOn > 1 && kPlanarReflection == 0) {
-        float depth = max(uT.shorelineWaterElev - v_worldPos.z, 0.0);
-        float phase = dot(v_worldPos.xy, vec2(0.003, 0.002)) + uT.shorelineTime * uT.shoreSwashSpeed;
-        seabedOffset = vec2(sin(phase), cos(phase * 1.37)) * min(depth * 0.12, 4.0)
-                     * (1.0 - smoothstep(24.0, 80.0, depth));
+        float depth = uT.shorelineWaterElev - v_worldPos.z;
+        if (depth > 0.0 && depth < 80.0) {
+            vec3 eye = mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos;
+            float rise = max(eye.z - depth, 0.0);
+            float graze = rise * inversesqrt(max(dot(eye, eye), 1e-6));
+            float strength = 0.45 * smoothstep(0.0, 24.0, depth)
+                           * (1.0 - smoothstep(24.0, 80.0, depth)) * smoothstep(0.08, 0.35, graze);
+            float phase = dot(v_worldPos.xy, vec2(0.003, 0.002)) + uT.shorelineTime * uT.shoreSwashSpeed;
+            seabedOffset = vec2(sin(phase), cos(phase * 1.37)) * strength;
+        }
     }
     if (TS_colormapReady != 0) {
         // The shared cook already applied the original nine-tap blur and coast-color repair.
