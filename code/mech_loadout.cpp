@@ -801,7 +801,7 @@ bool BattleMech::resetComponents (long totalComponents, long *componentList)
 	long numAmmoSlots = 0;
 	const bool mountedByLocation = mc2::components::mountedByLocation(std::span<const int>(pendingComponentLocations,
 		static_cast<size_t>(std::min<long>(numPendingComponentLocations, totalComponents))));
-	for (long t = 0; mountedByLocation && t < MAX_MOVER_INVENTORY_ITEMS; t++)
+	for (long t = 0; (mountedByLocation || weaponsMountedByLocation) && t < MAX_MOVER_INVENTORY_ITEMS; t++)
 	{
 		const long stale = localMasterComponentList[t];
 		if (stale && stale != 255)
