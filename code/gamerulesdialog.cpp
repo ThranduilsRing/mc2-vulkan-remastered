@@ -68,7 +68,7 @@ bool ruleActive( std::string_view key )
 		if ( k == key ) return false;
 	return true;
 }
-constexpr long kMountX = 169, kMountY = 200;
+constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
 constexpr std::size_t kModRows = 10;
 const auto& addons() { static const auto value = mc2::mods::catalogue("mods"); return value; }
 struct ModText { const char* id; const char* name; const char* description; };
@@ -168,7 +168,7 @@ bool GameRulesDialog::init()
 		return false;
 	}
 	if (!d->modsPanel.tryInitDefsOnly("mcl_gamerules.fit")) return false;
-	if (!d->useCampaignPickerFrame(false) || !d->modsPanel.useCampaignPickerFrame(true)) return false;
+	if (!d->useSoloMissionFrame(kMountX, kMountY, false) || !d->modsPanel.useSoloMissionFrame(kMountX + kModsX, kMountY, true)) return false;
 	d->modsPanel.owner = d.get();
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
@@ -187,7 +187,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	showFocus = false;
 	moveFocus( 1 );
 	moveTo( kMountX, kMountY );
-	modsPanel.moveTo(kMountX + 640, kMountY);
+	modsPanel.moveTo(kMountX + kModsX, kMountY);
 	modOffset = highlightedMod = 0;
 	modsDrag = false;
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).

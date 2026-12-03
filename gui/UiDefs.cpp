@@ -36,47 +36,40 @@ bool UiDefs::gameOsUiDefsEnabled()
     return true;   // Std row, default on
 }
 
-bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
+bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPanel)
 {
-    // Owner 12-03: the Game Rules screen wears the Solo Missions (Load Map) dialog: its riveted frame, header
-    // band, CANCEL socket bottom-left and ACCEPT socket bottom-right, stretched over the rules and mods columns.
+    // Owner 12-03: the Game Rules screen wears the Solo Missions (Load Map) dialog exactly as that screen draws it:
+    // its 800x600 art stretched over the whole screen, CANCEL / RULES / ACCEPT sockets in the bottom band.
     GameOSPage solo;
     if (!solo.load(replacementPathForLegacyFit("mcl_mp_loadmap.fit").c_str()))
         return false;
 
-    // Nine-slice the 800x600 dialog onto the two-column page: corners and bands keep their size, the middle stretches.
-    constexpr int L = -81, R = 1397, T = -26, B = 736;
-    auto x = [](int v) {
-        if (v < 115) return L + v;
-        if (v < 684) return L + 115 + (v - 115) * (R - L - 231) / 569;
-        return R - 116 + (v - 684);
-    };
-    auto y = [](int v) {
-        if (v < 101) return T + v;
-        if (v < 472) return T + 101 + (v - 101) * (B - T - 229) / 371;
-        return B - 128 + (v - 472);
-    };
-    auto fit = [&](Rect r) {
-        return Rect{x(r.x), y(r.y), x(r.x + r.w) - x(r.x), y(r.y + r.h) - y(r.y)};
-    };
+    // Load Map's 800x600 page fills the screen; this page fills it at localWidth x localHeight, mounted at mountX, mountY.
+    const int pageW = impl->localWidth > 0 ? impl->localWidth : 1778, pageH = impl->localHeight > 0 ? impl->localHeight : 1000;
+    auto x = [&](int v) { return v * pageW / 800 - mountX; };
+    auto y = [&](int v) { return v * pageH / 600 - mountY; };
+    auto fit = [&](Rect r) { return Rect{x(r.x), y(r.y), x(r.x + r.w) - x(r.x), y(r.y + r.h) - y(r.y)}; };
     const auto& source = solo.impl->elements;
     auto find = [&](const char* suffix) -> const UiElement* {
         const std::string key = std::string("game.mcl_mp_loadmap.") + suffix;
         const auto item = std::find_if(source.begin(), source.end(), [&](const UiElement& e) { return e.key == key; });
         return item == source.end() ? nullptr : &*item;
     };
-    const int socketY = y(536), socketH = 59;
     for (auto& e : impl->elements) {
         const auto suffix = e.key.substr(impl->key.size() + 1);
         const UiElement* stock = nullptr;
+        // Footer sockets in 800x600 units, left to right: BACK (Load Map's CANCEL), DEFAULTS, PRESET, mods DEFAULTS, LAUNCH (its ACCEPT).
+        int socketX = -1, socketW = 128;
         if (suffix == "text.title")
             stock = find("text.main_header");
-        else if (suffix == "button.accept")
-            stock = find("button.accept_button");
-        else if (suffix == "button.back")
-            stock = find("button.cancel_button");
-        else if (suffix == "button.defaults" || suffix == "button.preset")
-            stock = find("button.rules");
+        else if (suffix == "button.back" && !modsPanel)
+            stock = find("button.cancel_button"), socketX = 5;
+        else if (suffix == "button.accept" && !modsPanel)
+            stock = find("button.accept_button"), socketX = 666;
+        else if (suffix == "button.defaults")
+            stock = find("button.rules"), socketX = modsPanel ? 507 : 148;
+        else if (suffix == "button.preset" && !modsPanel)
+            stock = find("button.rules"), socketX = 290, socketW = 150;
         if (!stock) continue;
         UiElement styled = *stock;
         styled.key = e.key;
@@ -85,31 +78,18 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
         styled.legacyId = e.legacyId;
         styled.legacyButtonIndex = -1;
         styled.helpId = 0;
-        styled.rect = fit(stock->rect);
-        styled.textRect = fit(stock->textRect);
         if (suffix == "text.title") {
-            styled.rect = styled.textRect = Rect{L + 122, y(63), 520, 26};
-        } else if (suffix == "button.back" || suffix == "button.accept") {
-            // The sockets sit in the bottom corners of the frame at their stock size.
-            const int sx = suffix == "button.back" ? L + 5 : R - 134;
-            styled.rect = Rect{sx, socketY, 128, socketH};
-            styled.textRect = Rect{sx + 14, socketY + 14, 100, 30};
+            // Each column's title sits in Load Map's header band, over its own column.
+            const Rect header = fit(stock->rect);
+            styled.rect = styled.textRect = Rect{e.rect.x, header.y, 520, header.h};
         } else {
-            // DEFAULTS and BATTLETECH PRESET take the RULES button's look in the footer, left of centre in their column.
-            const int bx = suffix == "button.preset" ? 300 : 140, bw = suffix == "button.preset" ? 200 : 140;
-            styled.rect = Rect{bx, socketY, bw, socketH};
-            styled.textRect = Rect{bx + 10, socketY + 14, bw - 20, 30};
+            styled.rect = fit(Rect{socketX, 536, socketW, 59});
+            styled.textRect = fit(Rect{socketX + 14, 550, socketW - 28, 30});
         }
         e = std::move(styled);
     }
     if (modsPanel) return true;
-    for (auto e : source) {
-        if (e.key.compare(0, 35, "game.mcl_mp_loadmap.image.mcl_mp_ad") != 0)
-            continue;
-        e.rect = fit(e.rect);
-        impl->elements.push_back(std::move(e));
-    }
-    // Black header band and body behind the two columns, as the dialog's own black panels fill it.
+    // Black header band and body behind the two columns, then the riveted frame tiles over the screen.
     for (const Rect r : {Rect{115, 59, 569, 32}, Rect{115, 101, 569, 371}}) {
         if (const UiElement* panel = find("rect.main_header_background_black")) {
             UiElement black = *panel;
@@ -120,6 +100,12 @@ bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
             black.borderColor = 0;
             impl->elements.insert(impl->elements.begin(), std::move(black));
         }
+    }
+    for (auto e : source) {
+        if (e.key.compare(0, 35, "game.mcl_mp_loadmap.image.mcl_mp_ad") != 0)
+            continue;
+        e.rect = fit(e.rect);
+        impl->elements.push_back(std::move(e));
     }
     return true;
 }
