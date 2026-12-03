@@ -382,7 +382,7 @@ void TreeAppearance::registerStatic() {
 						decorationOffset = std::clamp(doc["offsetWu"].get<float>(), 0.0f, 128.0f);
 				}
 			}
-			if (decorationOffset > 0.0f && land && !damaged) {
+			if (appearType->updatedTrees && decorationOffset > 0.0f && land && !damaged) {
 				const glm::vec3 extra = position + glm::vec3(decorationOffset, decorationOffset * 0.67f, 0.0f);
 				const float z = TerrainRuntime::sampleVisibleGroundHeight(extra);
 				if (z > Terrain::waterElevation && std::abs(z - xlatPosition.y) < 64.0f &&
