@@ -36,6 +36,81 @@ bool UiDefs::gameOsUiDefsEnabled()
     return true;   // Std row, default on
 }
 
+bool UiDefs::GameOSPage::useCampaignPickerFrame(bool modsPanel)
+{
+    GameOSPage picker;
+    if (!picker.load(replacementPathForLegacyFit("mcl_sm.fit").c_str()))
+        return false;
+
+    // Span both columns with the picker frame while keeping the Load button
+    // socket at the right edge of the footer.
+    auto x = [](int v) {
+        if (v < 181) return 100 + (v - 181);
+        if (v < 491) return 100 + (v - 181) * 1040 / 310;
+        if (v < 619) return 1140 + (v - 491) * 200 / 128;
+        return 1340 + (v - 619) * 57 / 181;
+    };
+    auto y = [](int v) {
+        if (v < 173) return 104 + (v - 173) * 3 / 4;
+        if (v < 387) return 104 + (v - 173) * 480 / 214;
+        if (v < 407) return 584 + (v - 387) * 18 / 20;
+        if (v < 466) return 602 + (v - 407) * 90 / 59;
+        return 692 + (v - 466) / 3;
+    };
+    auto fit = [&](Rect r) {
+        return Rect{x(r.x), y(r.y), x(r.x + r.w) - x(r.x), y(r.y + r.h) - y(r.y)};
+    };
+    const auto& source = picker.impl->elements;
+    auto find = [&](const char* suffix) -> const UiElement* {
+        const std::string key = std::string("game.mcl_sm.") + suffix;
+        const auto item = std::find_if(source.begin(), source.end(), [&](const UiElement& e) { return e.key == key; });
+        return item == source.end() ? nullptr : &*item;
+    };
+    for (auto& e : impl->elements) {
+        const auto suffix = e.key.substr(impl->key.size() + 1);
+        const UiElement* stock = nullptr;
+        if (suffix == "text.title")
+            stock = find("text.main_header_text_save_game_should_say_load_game_for_load_game_dialog");
+        else if (suffix == "button.accept")
+            stock = find("button.save_button_this_should_say_load_for_load_mission_dialog");
+        else if (suffix == "button.defaults" || suffix == "button.preset")
+            stock = find("button.delete_button");
+        if (!stock) continue;
+        UiElement styled = *stock;
+        styled.key = e.key;
+        styled.text = e.text;
+        styled.textKey.clear();
+        styled.legacyId = e.legacyId;
+        styled.legacyButtonIndex = -1;
+        styled.helpId = 0;
+        styled.rect = fit(stock->rect);
+        styled.textRect = fit(stock->textRect);
+        if (suffix == "text.title") {
+            styled.rect.w = styled.textRect.w = 440;
+        } else if (suffix == "button.defaults" || suffix == "button.preset") {
+            styled.rect = suffix == "button.preset" ? Rect{268, 623, 180, 48} : Rect{130, 623, 125, 48};
+            styled.textRect = styled.rect;
+        }
+        e = std::move(styled);
+    }
+    if (modsPanel) return true;
+    for (auto e : source) {
+        if (e.key != "game.mcl_sm.rect.header_background_transparent" &&
+            e.key != "game.mcl_sm.rect.main_back_1" &&
+            e.key.compare(0, 25, "game.mcl_sm.image.mcl_sm_") != 0)
+            continue;
+        if (e.key == "game.mcl_sm.rect.main_back_1")
+            e.rect = Rect{181, 173, 438, 214};
+        else if (e.key == "game.mcl_sm.image.mcl_sm_4") {
+            e.rect.x = 181;
+            e.rect.w = 310;
+        }
+        e.rect = fit(e.rect);
+        impl->elements.push_back(std::move(e));
+    }
+    return true;
+}
+
 std::string UiDefs::replacementPathForEditorShell()
 {
     const std::filesystem::path path = defsRoot() / "ui" / "packages" / "default" / "editor" / "missionscrn.fit";
