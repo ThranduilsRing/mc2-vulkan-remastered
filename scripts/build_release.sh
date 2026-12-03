@@ -31,6 +31,7 @@ DEPLOY="${DEPLOY:-A:/Games/mc2-opengl/mc2-win64-v0.4}"
 SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
 SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
+: "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
 
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
 [ -d "$SRCDATA" ]  || { echo "SRCDATA not found: $SRCDATA"; exit 1; }
@@ -275,6 +276,10 @@ for importer in mc2_import mc2x_import mco_import; do
 done
 mkdir -p "$STAGE/engine/scripts"
 cp "$REPO/scripts/console_child.py" "$STAGE/engine/scripts/"
+cp "$REPO/tools/import_campaign.py" "$STAGE/engine/tools/"
+mkdir -p "$STAGE/engine/scripts/smoke_lib"
+cp "$REPO/scripts/smoke_lib/"{child_registry,host_os}.py "$STAGE/engine/scripts/smoke_lib/"
+cp "$REPO/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
     cp -r "$DEPLOY/assets" "$STAGE/engine/"
 fi
@@ -353,6 +358,11 @@ if [ -f "$DEPLOY/data/art/Buildings.csv" ]; then
     fi
 fi
 echo "[engine] $(ls -lh "$OUTDIR/mc2-remastered-engine.zip" | awk '{print $5}')"
+
+# Import into the disposable stock gamedata stage. Never read deployed mods.
+cp "$DEPLOY/mc2.exe" "$STAGE/gamedata/"
+py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
+    --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
 
 echo
 echo "Done. Zips in $OUTDIR :"

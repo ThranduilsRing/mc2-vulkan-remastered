@@ -64,7 +64,8 @@ def _path_reason(name: str) -> str | None:
     if any(fnmatchcase(part, pattern) for part in parts for pattern in NAME_PATTERNS):
         return "forbidden asset/tool name"
     # The reviewed external manifest declares legacy deploy-only chassis files.
-    if name.startswith("data/tgl/") and PurePosixPath(name).name in LEGACY_NAMES:
+    asset_path = parts[2:] if parts[0] == "mods" else parts
+    if asset_path[:2] == ("data", "tgl") and parts[-1] in LEGACY_NAMES:
         return "legacy BattleTech chassis asset"
     return None
 

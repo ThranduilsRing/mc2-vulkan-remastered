@@ -39,6 +39,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import re
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -200,6 +201,45 @@ def verify_tree(install: Path) -> list[str]:
         failures.append("data/missions/ missing — no missions to smoke")
 
     return failures
+
+
+def verify_campaigns(install: Path, parts: int) -> list[str]:
+    try:
+        catalogue = json.loads((install / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
+        if catalogue["parts"] != parts:
+            return [f"Campaign catalogue requires {catalogue['parts']} ZIP parts, found {parts}"]
+        rows = catalogue["campaigns"]
+        inventory = Path(__file__).resolve().parents[1] / "docs/release-campaigns.md"
+        expected = sorted(line.split("|")[3].strip()
+                          for line in inventory.read_text(encoding="utf-8").splitlines()
+                          if line.startswith("| `") and line.count("|") == 7)
+        if not expected or sorted(row["title"] for row in rows) != expected:
+            return ["Campaign ZIP catalogue does not match the release inventory"]
+        failures = []
+        actual = set()
+        for folder in (install / "mods").iterdir():
+            if not folder.is_dir():
+                continue
+            manifest = json.loads((folder / "mod.json").read_text(encoding="utf-8"))
+            if manifest.get("type") != "campaign":
+                continue
+            for fit in (folder / "data/campaign").iterdir():
+                if fit.suffix.lower() != ".fit":
+                    continue
+                match = re.search(r'(?im)^\s*st CampaignName\s*=\s*"([^"\r\n]+)"',
+                                  fit.read_text(encoding="latin1"))
+                if not match:
+                    failures.append(f"Missing campaign title: {fit}")
+                    continue
+                actual.add((folder.name, fit.stem, match[1]))
+        declared = {(row["mod"], row["fit"], row["title"]) for row in rows}
+        if actual != declared:
+            failures.append(f"Campaign FITs differ from catalogue: missing={declared - actual}, extra={actual - declared}")
+        if not failures:
+            log(f"  [campaigns] verified {len(actual)} campaign FITs")
+        return failures
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [f"Invalid campaign ZIP catalogue: {exc}"]
 
 
 def emit_manifest(install: Path, zip_sources: dict[str, str], out_path: Path) -> int:
@@ -396,6 +436,15 @@ def main() -> None:
         else:
             log(f"  absent (optional): {fname}")
 
+    campaign_parts = sorted(zip_dir.glob("mc2-campaigns-pt*.zip"))
+    expected_parts = {f"mc2-campaigns-pt{i}.zip" for i in range(1, len(campaign_parts) + 1)}
+    if not campaign_parts or {path.name for path in campaign_parts} != expected_parts:
+        fail("Missing campaign ZIPs or non-contiguous campaign part numbers")
+    for path in campaign_parts:
+        if path.stat().st_size >= 2 * 1024**3:
+            fail(f"Campaign part exceeds 2 GiB: {path.name}")
+        present_zips.append((path.name, True, path.stem))
+
     if missing_required:
         fail(f"required zips missing: {', '.join(missing_required)}")
 
@@ -427,6 +476,7 @@ def main() -> None:
 
         log("verifying assembled tree ...")
         failures = verify_tree(tmp_root)
+        failures.extend(verify_campaigns(tmp_root, len(campaign_parts)))
         file_count = sum(1 for _ in tmp_root.rglob('*') if _.is_file())
         if failures:
             for f in failures:
