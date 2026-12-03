@@ -25,11 +25,10 @@ Point the harness at wherever you unpacked them with the **`TRACY_TOOLS_DIR`**
 environment variable:
 
 ```sh
-export TRACY_TOOLS_DIR="C:/Users/<you>/Downloads/TracyProfiler"
+export TRACY_TOOLS_DIR="$HOME/Downloads/TracyProfiler"
 ```
 
-If unset, the harness looks in `C:/Users/Joe/Downloads/TracyProfiler` (the
-original author's location). `TRACY_TOOLS_DIR` is a **tooling** env var — it is
+If unset, the harness looks in `Downloads/TracyProfiler` under your home folder. `TRACY_TOOLS_DIR` is a **tooling** env var — it is
 not an `MC2_*` runtime gate and is intentionally outside
 check-env-registry.sh (retired in G8; the gate table is the registry) scope; its only home is this doc.
 
@@ -53,8 +52,8 @@ recorder.
 - **NEVER `MC2_VK_PRESENT_VERIFY=1`.** It is a diagnostic readback that taxes the
   present path ~25% and skews every VK number. The harness never sets it.
 - **VK arm needs a visible, non-minimized window.** A minimized window gives the
-  VK present path a zero surface extent and it fail-softs to GL — you would then
-  profile the GL present path while thinking you measured VK.
+  VK present path a zero surface extent, so the swapchain cannot present and the
+  numbers are meaningless; keep the window up for the whole capture.
 - **Pin the pose.** `baseline`/`regress` set `MC2_CAMERA_PARK` so a baseline
   and a later re-run measure the exact same scene.
 - **The drawable is pinned to 1920x1080** (`MC2_WIDTH`/`MC2_HEIGHT` from `scripts/smoke_lib/render_resolution.py`; `--env MC2_WIDTH=... --env
@@ -67,15 +66,14 @@ recorder.
   names the options that differ on purpose.
 - **GPU memory is recorded next to the frame rate.** The engine plots the process's dedicated video memory to Tracy as `VRAM.Process.MB` (DXGI
   `QueryVideoMemoryInfo`, every 120 frames) and prints `[VRAM v1]` lines at the end of mission load and at the end of a smoke run
-  (`GameOS/gameos/gpu_memory_report.cpp`: on VK the VMA budget/usage, on GL `GL_TEXTURE_FREE_MEMORY_ATI` on AMD or `GL_NVX_gpu_memory_info` on NVIDIA,
-  and the DXGI process counter on both; -1 = that counter does not exist on the driver). `baseline.json` keeps the plot summary and the log samples per
+  (`GameOS/gameos/gpu_memory_report.cpp`: the VMA budget/usage and the DXGI process counter; -1 = that counter does not exist on the driver). `baseline.json` keeps the plot summary and the log samples per
   arm (`vram`), `summary.md` has a GPU memory table, `tools/perf_baseline_report.py` prints a GPU memory line per trace, the smoke report carries a
   `VRAM:` line per mission (`scripts/smoke_lib/vram.py`), and the debug-state dump has a `gpu_memory` object. A trace taken with an exe that predates the
   plot says so instead of staying silent.
 
 ## The arm
 
-One arm, `vk`; the GL arm was retired on 2026-10-16 (`game_env` refuses it) because GL is deleted after VK parity.
+One arm, `vk`: the renderer is Vulkan only (`game_env` refuses any other arm).
 
 | arm | env applied | measures |
 |---|---|---|
@@ -118,7 +116,7 @@ For settings without a verb, use `MC2_OPTIONS_OVERRIDE` before launch; mid-missi
 
 ```sh
 py -3 tools/tracy_capture_compare.py capture \
-    --install A:/Games/mc2-opengl/mc2-win64-0.4c --arm vk \
+    --install <install> --arm vk \
     --mission mc2_01 --seconds 30 -o vk_before.tracy
 # add --free-timestep --fps-cap 0 --pose "x,y,rot,proj,alt@600" for FPS work
 ```
@@ -132,13 +130,13 @@ py -3 tools/tracy_capture_compare.py compare before.tracy after.tracy \
 
 ### `baseline` — capture the VK arm at a pose → dated baseline dir
 
-Records `vk` (the only arm; the GL arm was retired with GL deletion step 1) at the canonical pose, uncapped
+Records `vk` (the only arm) at the canonical pose, uncapped
 free-timestep, and writes a baseline directory with the trace, a machine-readable `baseline.json`, and
 a human `summary.md` table.
 
 ```sh
 py -3 tools/tracy_capture_compare.py baseline \
-    --install A:/Games/mc2-opengl/mc2-win64-0.4c
+    --install <install>
 # defaults: --mission mc2_10, the mc2_10 corner-park pose, 15s, arm vk,
 #           --name <UTC date>, out-dir release_assets/tracy-baselines/<name>
 ```
@@ -159,7 +157,7 @@ Re-captures the VK arm with the baseline's exact settings and diffs against it.
 ```sh
 py -3 tools/tracy_capture_compare.py regress \
     --baseline release_assets/tracy-baselines/2026-07-23 \
-    --install A:/Games/mc2-opengl/mc2-win64-0.4c
+    --install <install>
 ```
 
 Thresholds (on frame-count **drop**):
