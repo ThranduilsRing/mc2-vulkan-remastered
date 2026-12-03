@@ -7,8 +7,8 @@ import pytest
 
 
 @pytest.fixture
-def root():
-    return Path('C:/host-inventory-fixture')
+def root(tmp_path):
+    return tmp_path
 
 from tools import host_inventory as host
 
