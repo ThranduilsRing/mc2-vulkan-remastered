@@ -119,6 +119,8 @@ public:
 
 	long				save( FitIniFile& file );
 	std::expected<void, long> load( FitIniFile& file );
+	static std::expected<void, long> validateCampaignSave(FitIniFile& file);
+	static std::expected<void, long> preflightModCampaignSave(FitIniFile& file);
 
 	// Game rules of the running campaign / skirmish (code/game_rules.h). Editable between missions; the next mission start publishes the
 	// snapshot mc2::rules::current(). There is no campaign dirty flag: the next save carries the new rules.
@@ -361,6 +363,8 @@ private:
 	int												resourcePoints; // C-Bills for buying mechs
 
 	std::expected<void, long> loadVariant( FitIniFile& file );
+	std::expected<void, long> readSavedVariants(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);
+	std::expected<void, long> readSavedVariant(FitIniFile& file, VARIANT_LIST& destination, std::vector<LayoutNote>& notes);
 	std::vector<LayoutNote>	layoutNotes;
 
 
