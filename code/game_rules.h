@@ -66,11 +66,12 @@ inline GameRules battleTechPreset() {
 }
 
 // What a NEW campaign starts from and what the dialog's DEFAULTS button returns to (owner, 11-26): the stock rules with the two Magic
-// gameplay packs on. The AI rule stays Stock until the smarter-AI mission sweep is green. Only the new-campaign paths use it: GameRules{}
+// gameplay packs on and the Magic Enhanced AI (owner 12-03: "change the default brain to the magic brain"). Only the new-campaign paths use it: GameRules{}
 // stays the old-save and networked baseline, so an old save without a Mods key plays exactly as before.
 inline GameRules newCampaignDefaults() {
     GameRules r;
     r.mods = "magic-ballistic-weapons,magic-gamesys-tweaks,compat-core";
+    r.ai = 1;   // Magic Enhanced (Magic ABL 1.45)
     return r;
 }
 

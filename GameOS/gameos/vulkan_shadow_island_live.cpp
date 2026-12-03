@@ -1178,6 +1178,13 @@ extern "C" int mc2_vk_shadow_island_prewarm(int,int) {
     return s->bake.prewarmTypeBounds(in) ? 1 : 0;
 }
 
+bool mc2vk::readMoverShadowSun(float (&sun)[4]) {
+    const ShadowIsland* s = parkedIsland();
+    if (!s) return false;
+    std::copy_n(s->mover.frame().sun, 4, sun);
+    return sun[2] > 0.0f;
+}
+
 bool mc2vk::bindMoverShadowDescriptors(VkDevice device, VkDescriptorSet set, DescWriteStamp* stamp24) {
     ShadowIsland* s=parkedIsland();
     if (!s) {

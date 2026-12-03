@@ -44,6 +44,12 @@ TEST_CASE("campaign preview/every mod campaign row resolves a preview source tha
     CHECK(mc2::campaign_preview::plan(root, "dep::campaign")->colormap.filename() == "m4.tga");
     CHECK_FALSE(mc2::campaign_preview::plan(root, "campaign"));
     CHECK_FALSE(mc2::campaign_preview::plan(root, "nomod::campaign"));
+    put(root / "dep/data/missions/m4.fit", "[ColorMap]\nst ColorMapName = \"unique_terrain\"\n");
+    put(root / "dep/data/textures/unique_terrain.tga");
+    put(root / "base/data/art/missionmaps/m4.png");
+    const auto own = mc2::campaign_preview::missionPlan(root, "dep", "m4");
+    CHECK(own.png.empty());
+    CHECK(own.colormap.filename() == "unique_terrain.tga");
     fs::remove_all(root.parent_path());
 }
 

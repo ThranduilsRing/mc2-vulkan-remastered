@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import shlex
 import sys
 import threading
 from types import SimpleNamespace
@@ -10,6 +11,51 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import merge_gate as gate
+
+
+@pytest.mark.parametrize(("probe", "remote_rc"), [(1, 0), (0, 0), (0, 1)])
+def test_contracts_split_and_only_fall_back_on_failed_probe(tmp_path, monkeypatch, probe, remote_rc):
+    import contracts_cache as cc
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    board = scripts / "check-contracts.sh"
+    board.write_text('run_check "scripts_tests" ""\nrun_check_tri "tools_tests" ""\nrun_check "windows" ""\n')
+    (scripts / "box_contracts_pc_only.txt").write_text("windows\n")
+    monkeypatch.setattr(cc, "clean_tip", lambda root: "tip")
+    monkeypatch.setattr(cc, "tip_passed", lambda *args: False)
+    monkeypatch.setattr(cc, "record_tip_pass", lambda *args: None)
+    monkeypatch.setattr(gate.console_child, "run_console", lambda *args, **kwargs: "base")
+    calls = []
+
+    def runner(command, cwd, env):
+        calls.append(command)
+        rc = probe if "--probe" in command else remote_rc if command[-1].startswith("cpu:") else 0
+        return SimpleNamespace(returncode=rc, stdout="")
+
+    command = ["bash", str(board), "--rows", "scripts_tests|tools_tests|windows"]
+    result = gate.run_contracts(command, tmp_path, {"MC2_GATE_BASE": "base"}, runner)
+    assert result.returncode == remote_rc
+    if probe:
+        assert calls[1:] == [command]
+    else:
+        remote = next(c[-1] for c in calls if c[-1].startswith("cpu:"))
+        assert shlex.split(remote[4:])[-1] == "^(scripts_tests|tools_tests)$"
+        assert [c[-1] for c in calls if c[0] == "bash"] == ["^(windows)$"]
+
+
+def test_four_mission_load_shards_route_as_one_box_job(tmp_path):
+    calls = []
+
+    def runner(command, cwd, env):
+        calls.append(command)
+        return SimpleNamespace(returncode=0, stdout="")
+
+    missions = ["mc2_03", "mc2_m08", "mc2_06", "mc2_18"]
+    command = [arg for mission in missions for arg in ("--mission", mission)]
+    assert gate.box_mission_load(command, tmp_path, {}, runner).returncode == 0
+    assert calls[0][-1] == "--probe"
+    assert calls[1][-1] == "mission-load:" + ",".join(missions)
 
 
 def test_finale_keeps_windowed_audit_and_tier1_coverage():

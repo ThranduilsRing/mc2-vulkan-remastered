@@ -217,7 +217,7 @@ def route_gpu(out: dict, perf: bool = False) -> None:
         from . import host_lease
     except ImportError:
         from smoke_lib import host_lease
-    if host_lease.runtime_lane_adapter():
+    if out.get("MC2_VK_DEVICE") != "2070" and host_lease.runtime_lane_adapter():
         out.pop("MC2_VK_DEVICE", None)
     hint = gpu_hint(out)
     if hint:

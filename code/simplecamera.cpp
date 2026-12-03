@@ -404,6 +404,24 @@ void SimpleCamera::render(long xOffset, long yOffset)
 				const float offsetY = (bounds[1] + bounds[3] - viewMulY) / 2.f + fudgeY;
 				tglView.SetViewport(viewMulX,viewMulY,offsetX,offsetY);
 				auto view = getViewUniforms();
+				if ( fitToPanel_ )
+				{
+					g_previewCaptureBounds = g_previewBoundsOnly = true;
+					g_previewBoundsMinX = g_previewBoundsMinY = 1e9f;
+					g_previewBoundsMaxX = g_previewBoundsMaxY = -1e9f;
+					previewShape->PreviewDraw(view);
+					g_previewCaptureBounds = g_previewBoundsOnly = false;
+					if (g_previewBoundsMaxX >= g_previewBoundsMinX && g_previewBoundsMaxY >= g_previewBoundsMinY)
+					{
+						const float scale = briefingPreviewFitScale(g_previewBoundsMaxX - g_previewBoundsMinX,
+							g_previewBoundsMaxY - g_previewBoundsMinY, bounds[2] - bounds[0], bounds[3] - bounds[1]);
+						const float cx = (g_previewBoundsMinX + g_previewBoundsMaxX) * 0.5f;
+						const float cy = (g_previewBoundsMinY + g_previewBoundsMaxY) * 0.5f;
+						view.SetViewport(viewMulX * scale, viewMulY * scale,
+							(bounds[0] + bounds[2]) * 0.5f + (offsetX - cx) * scale,
+							(bounds[1] + bounds[3]) * 0.5f + (offsetY - cy) * scale);
+					}
+				}
 				if ( framed_ )
 				{
 					// Fill (cool, low, from the opposite side of the key) and rim (from behind, above).
@@ -428,7 +446,7 @@ void SimpleCamera::render(long xOffset, long yOffset)
 					groundC_[0] += ( cx - groundC_[0] ) * k; groundC_[1] += ( cy - groundC_[1] ) * k; groundH_ += ( hh - groundH_ ) * k;
 					haveGround_ = true;
 				}
-				const bool posted = labMech && postMechPreviewGpu( *this, labMech, offsetX, offsetY, viewMulX, viewMulY,
+				const bool posted = labMech && postMechPreviewGpu( *this, labMech, view.viewAddX, view.viewAddY, view.viewMulX, view.viewMulY,
 				                                   haveGround_ ? groundC_[0] : 0.f, groundC_[1], ( haveGround_ && !( framed_ && fitIters_ > 0 ) ) ? groundH_ : 0.f,
 				                                   framed_ ? ( floorY_ > 0.f ? floorY_ : 0.5f * ( bounds[1] + bounds[3] ) + 0.5f * fillFrac_ * ( bounds[3] - bounds[1] ) ) : 0.f, bounds, framed_, framed_ && fitIters_ > 0 );
 				if ( posted )

@@ -89,6 +89,45 @@ def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys)
         assert lane_merge.missing_receipts(str(tmp_path), [sha]) == ([sha] if change else [])
 
 
+def test_receipt_inherits_only_clean_play_catchups(tmp_path, monkeypatch):
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+
+    def git(*args):
+        return finish.console_child.run_console(subprocess.check_output, ['git', *args],
+                                                cwd=tmp_path, text=True).strip()
+
+    def commit(name):
+        (tmp_path / name).write_text(name)
+        git('add', name)
+        git('commit', '-qm', name)
+        return git('rev-parse', 'HEAD')
+
+    git('init', '-q', '-b', 'claude/play-1113')
+    git('config', 'user.name', 'Test')
+    git('config', 'user.email', 'test@example.invalid')
+    commit('base')
+    git('checkout', '-qb', 'lane')
+    lane = commit('lane')
+    receipt = dict(schema=finish.SCHEMA, tip=lane, verdict='PASS',
+                   rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')])
+    finish.write_json(finish.receipt_path(lane), receipt)
+
+    git('checkout', '-q', 'claude/play-1113')
+    play = commit('play')
+    git('checkout', '-q', 'lane')
+    git('merge', '--no-ff', '--no-edit', play)
+    clean = git('rev-parse', 'HEAD')
+    assert lane_merge.missing_receipts(str(tmp_path), [clean]) == []
+
+    (tmp_path / 'lane').write_text('modified during merge')
+    git('add', 'lane')
+    git('commit', '--amend', '--no-edit')
+    changed = git('rev-parse', 'HEAD')
+    assert lane_merge.missing_receipts(str(tmp_path), [changed]) == [changed]
+    finish.write_json(finish.receipt_path(clean), {**receipt, 'tip': clean, 'verdict': 'FAIL'})
+    assert lane_merge.missing_receipts(str(tmp_path), [clean]) == [clean]
+
+
 def test_baseline_reused_tree_but_never_cached(tmp_path, monkeypatch):
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
     monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path / 'proofs'))

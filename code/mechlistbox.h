@@ -33,7 +33,7 @@ class MechListBoxItem : public aListItem
 public:
 	
 	~MechListBoxItem() override;
-	MechListBoxItem( LogisticsMech* pMech, long count );
+	MechListBoxItem( LogisticsMech* pMech, long count, bool showCBills = true );
 
 	static void init( FitIniFile& file );
 
@@ -57,7 +57,7 @@ private:
 	aAnimGroup		animations[2][ANIMATION_COUNT];
 	
 	aObject		mechIcon;
-	bool hudArt = false;
+	bool fullColorArt = false;
 	aText		chassisName;
 	aText		variantName;
 	aText		countText;
@@ -108,7 +108,6 @@ public:
 	~MechListBox() override;
 	
 	static int		init();
-	void	drawCBills( bool bDraw );
 
 	void update() override;
 
@@ -131,7 +130,6 @@ public:
 
 private:
 
-	static bool	s_DrawCBills;
 	
 	MechListBox( const MechListBox& src );
 	MechListBox& operator=( const MechListBox& src );

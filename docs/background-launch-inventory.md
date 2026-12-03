@@ -33,7 +33,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/smoke_lib/runner.py` | 347 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 127 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 234 | `nofocus.spawn` | offscreen |
-| `scripts/test_release_zip_install.py` | 263 | `nofocus.run` | offscreen |
+| `scripts/test_release_zip_install.py` | 281 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 88 | `nofocus.run` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 126 | `nofocus.run` | offscreen |
 | `scripts/tests/test_gpu_routing.py` | 60 | `nofocus.spawn` | offscreen |

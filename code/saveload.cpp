@@ -668,8 +668,9 @@ bool Mission::openSaveFile(MissionLoadFrame& f) {
 		const std::string campaignText = f.saveV2 ? savedPacketText(loadFile, static_cast<int>(f.sectionsPacket) - 3) : std::string{};
 		const std::string modNow = PlayerFrontEnd::saveModField(PlayerFrontEnd::activeModId());
 		// Match the effective layers written by LogisticsData::save, including campaign-rule add-ons.
+		const auto& rules = LogisticsData::instance ? LogisticsData::instance->rules() : mc2::rules::current();
 		const std::string depsNow = PlayerFrontEnd::saveModField(mc2::mods::dependencies(
-			PlayerFrontEnd::activeModDeps(), LogisticsData::instance->rules().mods, mc2::mods::catalogue("mods")));
+			PlayerFrontEnd::activeModDeps(), rules.mods, mc2::mods::catalogue("mods")));
 		const std::string missionText = savedPacketText(loadFile, 2);
 		MC2_LOG(Io, Info, "save identity side=saved MissionName=\"{}\" ActiveMod=\"{}\" ModDeps=\"{}\"",
 			mc2::save::fitStringValue(missionText, "MissionName").value_or("<missing>"),

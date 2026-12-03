@@ -159,7 +159,8 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 	if ( getHeat() + pComponent->getHeat() > getMaxHeat() )
 		return COMPONENT_TOO_HOT;
 	const int type = pComponent->getType();
-	if (!chassis->getPackage() && (type == COMPONENT_FORM_WEAPON || type == COMPONENT_FORM_WEAPON_ENERGY ||
+	// Hardpoints are an EXPERIMENTAL (location) rule; the CLASSIC backpack grid has none (owner 12-03).
+	if (offGridPlacement && !chassis->getPackage() && (type == COMPONENT_FORM_WEAPON || type == COMPONENT_FORM_WEAPON_ENERGY ||
 		type == COMPONENT_FORM_WEAPON_BALLISTIC || type == COMPONENT_FORM_WEAPON_MISSILE) &&
 		!stockWeaponLocation(pComponent)) return NO_COMPATIBLE_MOUNT;
 
@@ -261,6 +262,7 @@ int LogisticsVariant::canAddComponent( LogisticsComponent* pComponent, long& x, 
 
 	if ( pComponent->getType() == COMPONENT_FORM_BULK )
 	{
+		if (chassis->omniMech) return NO_MORE_ARMOR;
 		int pts = static_cast<int>(pComponent->getDamage());
 		if ( getArmor() + ( pts > 0 ? pts : 32 ) > getMaxArmor() )
 			return NO_MORE_ARMOR;
@@ -331,14 +333,14 @@ std::vector<mc2::classic_grid::Rect> gridRects( const Infos& infos )
 
 std::optional<std::pair<long, long>> LogisticsVariant::findOffGridCell( int w, int h ) const
 {
-	if ( chassis->getPackage() )
+	if ( !chassis || chassis->getPackage() )   // a variant torn down on the lab's exit frame has no chassis (owner crash 12-03)
 		return std::nullopt;
 	return mc2::classic_grid::firstOffGridCell( chassis->componentAreaWidth, chassis->componentAreaHeight, w, h, gridRects( std::span( components, componentCount ) ) );
 }
 
 bool LogisticsVariant::hasOffGridComponents() const
 {
-	return !chassis->getPackage()
+	return chassis && !chassis->getPackage()   // null on the lab's exit frame (owner crash 12-03)
 		&& mc2::classic_grid::anyOutside( chassis->componentAreaWidth, chassis->componentAreaHeight, gridRects( std::span( components, componentCount ) ) );
 }
 
@@ -426,6 +428,8 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 	if ( !found )
 		return std::unexpected(-1);
 	const auto* info = &found->get();
+	if (chassis->omniMech && info->component && info->component->getType() == COMPONENT_FORM_BULK)
+		return std::unexpected(NO_MORE_ARMOR);
 
 	if ( info->component && info->component->getType() == COMPONENT_FORM_HEATSINK )
 	{
@@ -444,7 +448,8 @@ std::expected<void, int> LogisticsVariant::removeComponent( long xCoord, long yC
 
 	componentCount --;
 	if (hasExplicitArmor()) layoutState.armor = armorAllocation();
-	layoutState.version = 1;
+	// Retain physical placements after editing a version-2 (including classic-view) loadout.
+	layoutState.version = std::max(layoutState.version, 1);
 	layoutState.edited = true;
 
 	return {};
@@ -457,6 +462,9 @@ int		LogisticsVariant::addComponent( LogisticsComponent* pComponent, long& xCoor
 
 	if ( retVal == 0 )
 	{
+		// Materialise old-save locations before the add promotes the record to v2.
+		if (!chassis->getPackage() && layoutState.version < 2 && !restoreLocationRecord(locationRecord()))
+			return ADD_COMPONENT_FAILED;
 		const auto location = chassis->getPackage() ? std::optional<int>{} : stockWeaponLocation(pComponent);
 		if ( addComponent( pComponent->getID(), xCoord, yCoord ) )
 		{

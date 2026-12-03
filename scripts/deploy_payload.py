@@ -46,6 +46,7 @@ import csv
 import ctypes
 import datetime
 import glob
+from fnmatch import fnmatchcase
 import hashlib
 import itertools
 import importlib.util
@@ -2422,6 +2423,12 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2.dll", "SDL2_mixer.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
+STALE_TOP_LEVEL += ("Banshee", "BT", "bt_gamma.log", "bt_nodediag.log", "clipdiag.bat", "clipdiag_log.txt",
+                    "hitch-catcher.bat", "play_bt2018mod.bat", "view-fidelity.bat", "run-editor-gltest.bat",
+                    "stderr_pstall.log", "sweep_stock_out.txt", "sweep_stock_err.txt", "pngcap.err",
+                    "logistics_debug.log", "mc2-strings.log", "launcher.log", "cam_smooth_trace.csv",
+                    "aseconv.exe", "makefst.exe", "makersp.exe", "pak.exe", "text_tool.exe", "viewer.exe")
+STALE_PATTERNS = ("forcepose_*.bat", "* - Copy.bat", "harness_*_stdout.txt", "harness_*_stderr.txt")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
 
 
@@ -2430,7 +2437,9 @@ def remove_stale_leftovers(target_dir, keep=()):
     manifest lists (`keep`, e.g. the editor deploy's Mission Editor.pdb) is payload, never a leftover."""
     removed = []
     kept = {k.replace("\\", "/").lower() for k in keep}
-    for rel in STALE_TOP_LEVEL:
+    names = sorted(name for name in os.listdir(target_dir)
+                   if any(fnmatchcase(name.lower(), pattern.lower()) for pattern in STALE_PATTERNS))
+    for rel in (*STALE_TOP_LEVEL, *names):
         p = os.path.join(target_dir, rel)
         if os.path.isfile(p) and rel.lower() not in kept:
             os.unlink(p)
@@ -2469,9 +2478,9 @@ def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_t
         for candidate in candidates:
             parts = candidate.replace("\\", "/").casefold().split("/")
             if (candidate.replace("\\", "/").casefold().startswith("paks/")  # ensure_stock_pak / pack_target own the packs: a failed repack keeps the old ones
-                    or any(p in {"mods", "savegame", "captures", "_pngcap", "_rdoc"} for p in parts)
+                    or any(p in {"mods", "savegame", "saves", "saved_bookmarks", "captures", "_pngcap", "_rdoc"} for p in parts)
                     or parts[-1].endswith(".rdc")
-                    or parts[-1] in {"options.cfg", "prefs.cfg"}
+                    or parts[-1] in {"options.cfg", "prefs.cfg", "launcher_env.json", "saved_bookmarks.json"}
                     or any("/".join(parts) == p or "/".join(parts).startswith(p + "/") for p in preserved)):
                 return True
         return False
@@ -2938,6 +2947,17 @@ def implicit_target_refusal(src_root, explicit_target):
 
 
 BOOTSTRAP_SKIP = {"cache", "crashes", "shaders", "debug_state", "_pngcap", "_rdoc", MANIFEST_NAME, RETIRED_LAUNCHER}
+
+
+def require_lane_base(install):
+    root = Path(install)
+    missing = [rel for rel in ("system.cfg", "data/art/gui/MCUI_High3.png")
+               if not (root / rel).is_file()]
+    if not missing and registered_fsts(root) is None:
+        missing.append("archives listed in system.cfg [FastFiles]")
+    if missing:
+        fail(f"fresh lane install base is incomplete at {root}: {', '.join(missing)}. "
+             "Use an empty target with --bootstrap-from pointing to a complete lane seed.")
 
 
 def bootstrap_install(src, target, exe_name, pdb_name):
@@ -3551,11 +3571,21 @@ def main():
                  f"and md5-verify after.\n"
                  f"  If you REALLY need a new install (release cut), pass --allow-new-target.")
 
-    if args.bootstrap_from:
-        if not args.allow_new_target:
-            fail("--bootstrap-from creates a new install: pass --allow-new-target too")
+    bootstrap = args.bootstrap_from
+    if bootstrap and not args.allow_new_target:
+        fail("--bootstrap-from creates a new install: pass --allow-new-target too")
+    lane_base = (args.allow_new_target and not args.from_payload and not args.shaders_only
+                 and exe_name.lower() == "mc2.exe"
+                 and Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve())
+                 and not (Path(target) / MANIFEST_NAME).is_file())
+    if lane_base:
+        fresh = not os.path.exists(target) or (os.path.isdir(target) and not any(os.scandir(target)))
+        if fresh:
+            bootstrap = bootstrap or LEAN_SEED_ROOT
+        require_lane_base(bootstrap if fresh else target)
+    if bootstrap:
         with deploy_phase("bootstrap seed", 600):
-            bootstrap_install(args.bootstrap_from, target, exe_name, pdb_name)
+            bootstrap_install(bootstrap, target, exe_name, pdb_name)
 
     if not os.path.isdir(target):
         fail(f"target dir does not exist: {target} (refusing to create deploy "
@@ -4478,6 +4508,15 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         if spv_fails:
             fail("deployed SPIR-V is not the build's SPIR-V:\n  " + "\n  ".join(spv_fails), 4)
         log(f"deployed SPIR-V audit OK: {spv_n} .spv identical to the build, descriptor/push ABI matches")
+    if exe_name.lower() != EDITOR_EXE:
+        sys.path.insert(0, str(src_root))
+        from tools.mc2x_import.manifest import backfill_mc2x_credit
+        for mod_id in backfill_mc2x_credit(Path(target) / "mods"):
+            rel = f"mods/{mod_id}/mod.json"
+            if rel in hashes:
+                digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
+                hashes[rel] = (digest, size, None, stamp)
+            log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     if reuse:

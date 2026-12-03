@@ -3,7 +3,7 @@
 // The fog is a slab under top(x,y) = fogFloor(x,y) + thickness. The fog floor is the regional low ground baked from the
 // height field (TerrainFieldStore::fogFloor), so basins and rivers fill while ridges and tree tops above the top stand clear.
 // One fullscreen pass before the edge fog: no raymarch, no history, no fog-of-war cut.
-//   per pixel: 6 (Low: 4) fixed samples of the density between the slab entry and the visible surface give the optical depth
+//   per pixel: 10 (Low: 6) fixed samples of the density between the slab entry and the visible surface give the optical depth
 //   tau, alpha = 1 - exp(-tau); a noise relief on the top is lit by the live sun and ambient for rolling sunlit tops.
 //   set=0,binding=0  depthTex         -> shared scene depth (reverse-Z, 0 = sky)
 //   set=0,binding=1  ValleyFogParams  -> std140 UBO (tools/check_ubo_layout.py postfog_valley)
@@ -85,10 +85,9 @@ void main() {
     float ds = (span - start) / float(samples);
     float tau = 0.0, wsum = 0.0;
     vec3 litSum = vec3(0.0);   // density-weighted position of the fog the pixel sees: where it is lit and shadowed
-    // Spatial interleaved-gradient jitter of the sample offsets hides step banding (no history).
-    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    // Midpoints keep neighboring rays coherent in both density and lighting.
     for (int i = 0; i < samples; ++i) {
-        vec3 p = eye + ray * (start + (float(i) + jit) * ds);
+        vec3 p = eye + ray * (start + (float(i) + 0.5) * ds);
         float rho = valleyDensity(p);
         float w = rho * ds * exp(-tau);
         litSum += p * w;

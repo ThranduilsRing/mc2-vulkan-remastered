@@ -587,6 +587,7 @@ class TreeAppearanceType : public AppearanceType
 		std::unique_ptr<TG_TypeMultiShape> treeRenderShape[MAX_TREE_RENDER_LODS];
 		float						renderLodDistance[MAX_TREE_RENDER_LODS];   // authored switch distance per render LOD (batcher distance LOD)
 		long						treeRenderShapeLodCount;
+		bool						updatedTrees = false;
 
 		std::unique_ptr<TG_TypeMultiShape> treeDmgShape;
         std::unique_ptr<TG_TypeMultiShape> treeDmgRenderShape;

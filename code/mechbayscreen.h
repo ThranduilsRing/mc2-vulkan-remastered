@@ -68,7 +68,7 @@ private:
 	std::unique_ptr<LogisticsMechIcon[]>	pIcons;
 	aObject				dragIcon;
 	bool				dragLeft;
-	bool				classicStyle = false;		// stock bay layout (the LOCATIONS/CLASSIC switch; option MechLabLocations)
+	bool				classicStyle = false;		// stock bay layout (the LOCATIONS/CLASSIC switch; option MechBayExperimental)
 	bool				styleReloadPending = false;
 	std::string			fitPath;
 	void				reloadStyle();
@@ -85,8 +85,10 @@ private:
 	aAnimation			removeWeightAnim;
 	long				removeWeightAmount;
 
-	long				weightCenterX;
-	long				weightCenterY;
+	float				weightCenterX;
+	float				weightCenterY;
+	float				weightRadiusX;
+	float				weightRadiusY;
 	long				weightStartColor;
 	long				weightEndColor;
 

@@ -36,6 +36,80 @@ bool UiDefs::gameOsUiDefsEnabled()
     return true;   // Std row, default on
 }
 
+bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPanel)
+{
+    // Owner 12-03: the Game Rules screen wears the Solo Missions (Load Map) dialog exactly as that screen draws it:
+    // its 800x600 art stretched over the whole screen, CANCEL / RULES / ACCEPT sockets in the bottom band.
+    GameOSPage solo;
+    if (!solo.load(replacementPathForLegacyFit("mcl_mp_loadmap.fit").c_str()))
+        return false;
+
+    // Load Map's 800x600 page fills the screen; this page fills it at localWidth x localHeight, mounted at mountX, mountY.
+    const int pageW = impl->localWidth > 0 ? impl->localWidth : 1778, pageH = impl->localHeight > 0 ? impl->localHeight : 1000;
+    auto x = [&](int v) { return v * pageW / 800 - mountX; };
+    auto y = [&](int v) { return v * pageH / 600 - mountY; };
+    auto fit = [&](Rect r) { return Rect{x(r.x), y(r.y), x(r.x + r.w) - x(r.x), y(r.y + r.h) - y(r.y)}; };
+    const auto& source = solo.impl->elements;
+    auto find = [&](const char* suffix) -> const UiElement* {
+        const std::string key = std::string("game.mcl_mp_loadmap.") + suffix;
+        const auto item = std::find_if(source.begin(), source.end(), [&](const UiElement& e) { return e.key == key; });
+        return item == source.end() ? nullptr : &*item;
+    };
+    for (auto& e : impl->elements) {
+        const auto suffix = e.key.substr(impl->key.size() + 1);
+        const UiElement* stock = nullptr;
+        // Footer sockets in 800x600 units, left to right: BACK (Load Map's CANCEL), DEFAULTS, PRESET, mods DEFAULTS, LAUNCH (its ACCEPT).
+        int socketX = -1, socketW = 128;
+        if (suffix == "text.title")
+            stock = find("text.main_header");
+        else if (suffix == "button.back" && !modsPanel)
+            stock = find("button.cancel_button"), socketX = 5;
+        else if (suffix == "button.accept" && !modsPanel)
+            stock = find("button.accept_button"), socketX = 666;
+        else if (suffix == "button.defaults")
+            stock = find("button.rules"), socketX = modsPanel ? 507 : 148;
+        else if (suffix == "button.preset" && !modsPanel)
+            stock = find("button.rules"), socketX = 290, socketW = 150;
+        if (!stock) continue;
+        UiElement styled = *stock;
+        styled.key = e.key;
+        styled.text = e.text;
+        styled.textKey.clear();
+        styled.legacyId = e.legacyId;
+        styled.legacyButtonIndex = -1;
+        styled.helpId = 0;
+        if (suffix == "text.title") {
+            // Each column's title sits in Load Map's header band, over its own column.
+            const Rect header = fit(stock->rect);
+            styled.rect = styled.textRect = Rect{e.rect.x, header.y, 520, header.h};
+        } else {
+            styled.rect = fit(Rect{socketX, 536, socketW, 59});
+            styled.textRect = fit(Rect{socketX + 14, 550, socketW - 28, 30});
+        }
+        e = std::move(styled);
+    }
+    if (modsPanel) return true;
+    // Black header band and body behind the two columns, then the riveted frame tiles over the screen.
+    for (const Rect r : {Rect{115, 59, 569, 32}, Rect{115, 101, 569, 371}}) {
+        if (const UiElement* panel = find("rect.main_header_background_black")) {
+            UiElement black = *panel;
+            black.key += r.y == 59 ? "_rules_header" : "_rules_body";
+            black.rect = fit(r);
+            black.outline = false;
+            black.fillColor = 0xff000000;
+            black.borderColor = 0;
+            impl->elements.insert(impl->elements.begin(), std::move(black));
+        }
+    }
+    for (auto e : source) {
+        if (e.key.compare(0, 35, "game.mcl_mp_loadmap.image.mcl_mp_ad") != 0)
+            continue;
+        e.rect = fit(e.rect);
+        impl->elements.push_back(std::move(e));
+    }
+    return true;
+}
+
 std::string UiDefs::replacementPathForEditorShell()
 {
     const std::filesystem::path path = defsRoot() / "ui" / "packages" / "default" / "editor" / "missionscrn.fit";
@@ -361,6 +435,39 @@ bool UiDefs::GameOSPage::coversLegacyControl(const char* kind, int index) const
         for (size_t i = beg; i < end; ++i) idx = idx*10 + (sec[i]-'0');
         if (idx == index)
             return true;
+    }
+    return false;
+}
+
+bool UiDefs::GameOSPage::drawButtonArt(const std::string& key, float x, float y, float w, float h,
+                                     const char* label, int fontSize, bool pressed)
+{
+    for (UiElement& source : impl->elements) {
+        if (source.key != key || source.kind != UiElement::Button || source.uvW <= 0 || source.uvH <= 0)
+            continue;
+        ensureTexture(source);
+        UiElement art = source;
+        if (pressed && art.uvPressedX >= 0) {
+            art.uvX = art.uvPressedX;
+            art.uvY = art.uvPressedY;
+        }
+        art.rect = {0, 0, art.uvW, art.uvH};
+        PageScale scale{w / art.uvW, h / art.uvH, x, y};
+        if (!label) { // Stretch the rail and black face while keeping the button's corners.
+            const PageScale page = currentPageScale(impl->localWidth, impl->localHeight);
+            art.rect.w = std::max(1, static_cast<int>(w / page.sx + 0.5f));
+            art.rect.h = std::max(1, static_cast<int>(h / page.sy + 0.5f));
+            scale.sx = w / art.rect.w;
+            scale.sy = h / art.rect.h;
+            art.hasNineSlice = true;
+            art.nineSlice[0] = art.nineSlice[2] = 28;
+            art.nineSlice[1] = art.nineSlice[3] = 10;
+        }
+        const bool drawn = drawUiImageElement(art, 0, 0, scale);
+        if (label)
+            GuiRuntime::DrawUiText(x, y, w, h, label, pressed ? source.pressedTextColor : source.textColor,
+                                  fontSize, 2, "Agency Regular");
+        return drawn;
     }
     return false;
 }
@@ -695,7 +802,12 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
         if (wheelDelta == 0) wheelDelta = -GuiRuntime::GetMouseWheelDelta();
         if (wheelDelta != 0) {
             const int delta = (wheelDelta > 0) ? 3 : -3;
+            // An open combo popup owns the wheel: it draws over the list beneath it (owner 12-03).
+            const bool comboOpen = std::any_of(impl->elements.begin(), impl->elements.end(),
+                [](const UiElement& c) { return c.kind == UiElement::Combo && c.expanded && !c.items.empty(); });
             for (UiElement& e : impl->elements) {
+                if (comboOpen && e.kind != UiElement::Combo)
+                    continue;
                 bool isScrollable = false;
                 Rect checkRect = e.rect;
                 if (e.kind == UiElement::List) {

@@ -902,6 +902,9 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_deployment.inc"
 mc2_height_slice(layout_accept code/logisticsdata_modify.cpp
     "std::expected<void, int> LogisticsData::acceptMechModifications(" "\n\tbool bFound = 0;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_accept.inc" CONTENT "${layout_accept}\nreturn {};\n}\n")
+mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
+    "omniMech = mc2pkg::stockOmniMech(authoredName);" "if (!stockMountsKnown)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
     COMPILE_DEFINITIONS "MC2_LAYOUT_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")

@@ -65,6 +65,10 @@ def test_pan_uses_engine_commands_and_both_endpoint_shots(monkeypatch):
     assert commands[0].startswith("bench_view 7680.000 7680.000 ")
     assert commands[-1].startswith("bench_view -7680.000 -7680.000 ")
     assert "screenshot pan_start" in commands[0] and "screenshot pan_end" in commands[-1]
+    send.reset_mock()
+    capture.pan_camera(channel, 7680, 2, "3670.9221,826.3621,86.5,23.75,869.2508@1")
+    assert send.call_args_list[0].args[1].startswith("bench_view 3670.9221 826.3621 86.5000 869.2508 23.75\n")
+    assert send.call_args_list[-1].args[1].startswith("bench_view 3670.9221 826.3621 106.5000 869.2508 23.75\n")
 
 
 def test_camera_command_waits_for_slow_first_frame_and_its_own_ack(tmp_path, monkeypatch):
@@ -148,7 +152,7 @@ def test_post_load_starts_recorder_after_pose_and_writes_row(harness, monkeypatc
     h.out.with_suffix.side_effect = lambda suffix: stats_file if suffix == ".stats.json" else Path("trace" + suffix)
     assert capture.capture_trace(h.install, "vk", "mc2_15", 30, h.out, post_load=True, pan=owner) == 0
     if owner:
-        pan_driver.assert_called_once_with(Path("trace.commands.txt"), 7680.0, 29)
+        pan_driver.assert_called_once_with(Path("trace.commands.txt"), 7680.0, 29, None)
         assert h.events.index("camera.ack") < h.events.index("recorder.spawn")
     assert h.events.index("game.spawn") < h.events.index("pose.settled") < h.events.index("recorder.spawn")
     command.assert_any_call(Path("trace.commands.txt"), "freeze_movers status\n", timeout=120)

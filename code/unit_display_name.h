@@ -81,6 +81,12 @@ inline std::string resolve(std::string_view resource, std::string_view freeText,
 	return {};
 }
 
+// Logistics and the mission pilot must use the same callsign for carry-over.
+inline std::string pilotCallsign(std::string_view resource, std::string_view authored, std::string_view profileStem) {
+	if (usable(resource)) return std::string(resource);
+	return std::string(usable(authored) ? authored : profileStem);
+}
+
 // The string table's text for `id`, blank when the slot carries no name.
 std::string resource(long id);
 

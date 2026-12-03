@@ -35,8 +35,11 @@ struct DDSURFACEDESC2 {
 #include <cstdio>
 #include <cstdlib>
 #include "loading_detail.h"
+#include "texture_assets.h"
 #include "Gates/render_options.h"
 #include "../GuiRuntime/GuiRuntime.h"
+#include "../GuiRuntime/PlayerFrontEnd.h"
+#include "../GuiRuntime/PlayerSettings.h"
 #include "../GuiRuntime/QualityPresets.h"
 #include "../GameOS/gameos/gpu_memory_report.h"
 float loadProgress = 0.0f;
@@ -360,6 +363,8 @@ void LoadScreen::fitToWindow( long layoutW, long layoutH )
 	for ( long i = 0; i < textCount; i++ ) fit( textObjects[i] );
 	for ( long i = 0; i < animObjectsCount; i++ ) fit( animObjects[i] );
 	fit( text );
+	if ( campaignLogo.getTextureHandle() )
+		fit( campaignLogo );
 }
 
 void LoadScreen::changeRes( FitIniFile& outFile )
@@ -560,6 +565,26 @@ void LoadScreen::begin()
 void LoadScreen::init(FitIniFile& file, DWORD neverFlush)
 {
 	LogisticsScreen::init( file, "Static", "Text", "Rect", "Button", "Edit", "AnimObject", neverFlush );
+	campaignLogo.destroy();
+	const auto pack = PlayerFrontEnd::activeModId();
+	if ( !pack.empty() && animObjectsCount > 1 )
+	{
+		const bool wolfman = PlayerFrontEnd::isMc2xCampaign();
+		const auto custom = "mods/" + pack + "/data/art/loading_logo.tga";
+		const auto logo = PlayerFrontEnd::loadingLogoPath(wolfman, wolfman && fileExists("data/art/mc2x_loadlogo.tga"),
+		                                                fileExists(custom.c_str()) ? std::string_view(custom) : std::string_view());
+		if ( !logo.empty() )
+		{
+			// The stock plate crosses the first two upper door tiles.
+			const float tile = animObjects[0].width();
+			campaignLogo.init( animObjects[0].x() + tile * .84f, animObjects[0].y() + tile * .09f, tile * .41f, tile * .38f );
+			campaignLogo.setTexture( logo.c_str() );
+			DWORD width = 0, height = 0;
+			if ( mc2::textures::logicalSize(campaignLogo.getTextureHandle(), width, height) )
+				campaignLogo.setUVs( 0, 0, width - 1, height - 1 );
+			campaignLogo.setColor( 0xffffffff );
+		}
+	}
 
 	file.seekBlock( "AnimationTopOut" );
 	outAnims[0].init( &file, "" );
@@ -716,6 +741,11 @@ void LoadScreen::render( int x, int y )
 	int curX = animObjectsCount ? static_cast<int>(animObjects[0].animInfo.getXDelta()) : 0;
 	int curY = animObjectsCount ? static_cast<int>(animObjects[0].animInfo.getYDelta()) : 0;
 	const auto phase = graphics::loading_phase();
+	if ( !phase.empty() && campaignLogo.getTextureHandle() )
+	{
+		drawRect( {campaignLogo.globalX(), campaignLogo.globalY(), campaignLogo.globalRight(), campaignLogo.globalBottom()}, 0xff101518 );
+		campaignLogo.render();
+	}
 	if (!phase.empty()) curX = curY = 0;
 	text.move( x + curX, y + curY );
 	// Keep the stock localized label and colour; only the trailing dots vary with wall time.

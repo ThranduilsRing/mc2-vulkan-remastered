@@ -13,6 +13,7 @@
 #include <zlib.h>
 #include <unordered_map>
 #include "gos_profiler.h"
+#include "Gates/render_options.h"
 
 extern char missionName[];
 
@@ -672,6 +673,7 @@ void BldgAppearanceType::setAnimation (TG_MultiShapePtr shape, DWORD animationNu
 void TreeAppearanceType::init (mc2::czstring fileName)
 {
     ZoneScopedN("terrainObjects.treeType");
+	updatedTrees = mc2::options::current().updatedTrees;
 	loadInstanceObserved = false;
 	textureBindings.clear();
 	AppearanceType::init(fileName);
@@ -729,7 +731,8 @@ void TreeAppearanceType::init (mc2::czstring fileName)
 					mc2::content::error(mc2::content::Kind::Shape, static_cast<const char*>(iniName), "LOD missing distance; using default");
 				// Push out LOD-swap thresholds so high-detail meshes stay visible
 				// at greater zoom-out. See visual_preference_knobs.md.
-				lodDistance[i] *= 5.0f;
+				if (updatedTrees)
+					lodDistance[i] *= 5.0f;
 
 				treeShape[i] = std::make_unique<TG_TypeMultiShape>();
 				gosASSERT(treeShape[i] != nullptr);

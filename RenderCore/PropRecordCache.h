@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -16,17 +17,29 @@ struct PropLodTierCache {
 
     template<class TierOf, class Retype>
     bool refresh(std::span<const Instance> store, bool rebound, TierOf tierOf, Retype retype) {
-        bool changed = rebound || emitted.size() != store.size();
-        for (size_t i = 0; i < store.size(); ++i)
-            changed |= i >= emitted.size() || emitted[i] != tierOf(i);
-        if (!changed) return false;
+        std::bitset<Tiers> changed;
+        bool snapshotsChanged = rebound || emitted.size() != store.size();
+        if (snapshotsChanged) {
+            changed.set();
+        } else {
+            for (size_t i = 0; i < store.size(); ++i) {
+                const uint8_t previous = emitted[i];
+                const uint8_t next = tierOf(i);
+                if (previous == next) continue;
+                snapshotsChanged = true;
+                if (previous < Tiers) changed.set(previous);
+                if (next < Tiers) changed.set(next);
+            }
+        }
+        if (!snapshotsChanged) return false;
         emitted.resize(store.size());
-        for (auto& tier : tiers) tier.clear();
+        for (size_t tier = 0; tier < Tiers; ++tier)
+            if (changed[tier]) tiers[tier].clear();
         for (size_t i = 0; i < store.size(); ++i) {
             const uint8_t tier = tierOf(i);
             emitted[i] = tier;
             // Out-of-range snapshots are emitted directly (LOD blend bands).
-            if (tier < Tiers) tiers[tier].push_back(retype(store[i], tier));
+            if (tier < Tiers && changed[tier]) tiers[tier].push_back(retype(store[i], tier));
         }
         return true;
     }
@@ -35,14 +48,16 @@ struct PropLodTierCache {
 // Rebuild the ordered feed in place. Unchanged blocks already contain exactly
 // the bytes the consumer needs; changed blocks and new tails are copied normally.
 template<class Instance>
-void appendPropFeed(std::vector<Instance>& flat, size_t& cursor, std::span<const Instance> next) {
+bool appendPropFeed(std::vector<Instance>& flat, size_t& cursor, std::span<const Instance> next) {
     static_assert(std::is_trivially_copyable_v<Instance>);
     const size_t available = flat.size() - cursor;
     const size_t reuse = available < next.size() ? available : next.size();
-    if (reuse && std::memcmp(flat.data() + cursor, next.data(), reuse * sizeof(Instance)) != 0)
+    const bool changed = reuse && std::memcmp(flat.data() + cursor, next.data(), reuse * sizeof(Instance)) != 0;
+    if (changed)
         std::memcpy(flat.data() + cursor, next.data(), reuse * sizeof(Instance));
     if (reuse < next.size()) flat.insert(flat.end(), next.begin() + reuse, next.end());
     cursor += next.size();
+    return changed || reuse < next.size();
 }
 
 struct PropRecordCacheKey {
@@ -55,6 +70,7 @@ template<class Run, class Command, size_t Lists>
 void patchPropRun(Run& run, std::vector<Command> (&commands)[Lists],
                   const uint32_t* listStart, uint32_t first, uint32_t count) {
     auto& [runFirst, runCount, ranges, padding] = run;
+    if (runFirst == first && runCount == count) return;
     runFirst = first;
     runCount = count;
     for (size_t list = 0; list < Lists; ++list) {
@@ -66,36 +82,52 @@ void patchPropRun(Run& run, std::vector<Command> (&commands)[Lists],
     }
 }
 
+struct PropInstanceRun {
+    uint32_t typeID, first, count;
+};
+
+template<class Instance>
+void collectPropInstanceRuns(std::span<const Instance> instances, std::vector<PropInstanceRun>& runs) {
+    runs.clear();
+    for (uint32_t first = 0; first < instances.size();) {
+        const uint32_t type = instances[first].typeID;
+        uint32_t end = first + 1;
+        while (end < instances.size() && instances[end].typeID == type) ++end;
+        runs.push_back({type, first, end - first});
+        first = end;
+    }
+}
+
 // Draw metadata depends on ordered type runs, not transforms, light indices,
 // tint or fog. Keep its generation separate from the full instance upload.
 struct PropTypeGeneration {
     uint64_t generation = 0, topology = 0;
-    std::vector<uint64_t> types, runTypes;
+    std::vector<uint64_t> runTypes;
+    std::vector<uint32_t> runCounts;
     struct TypeIdentity { uint64_t operator()(uint32_t type) const { return type; } };
 
     template<class Instance, class Identity = TypeIdentity>
     uint64_t update(std::span<const Instance> instances, Identity identity = {}) {
-        bool changed = generation == 0 || types.size() != instances.size();
-        bool topologyChanged = topology == 0;
-        size_t run = 0;
-        types.resize(instances.size());
-        uint64_t key = 0;
-        for (size_t i = 0; i < instances.size(); ++i) {
-            // Resolve the recipe/object ID once per contiguous type run.
-            if (i == 0 || instances[i].typeID != instances[i - 1].typeID) {
-                key = identity(instances[i].typeID);
-                topologyChanged |= run >= runTypes.size() || runTypes[run] != key;
-                if (run == runTypes.size()) runTypes.push_back(key);
-                else runTypes[run] = key;
-                ++run;
-            }
-            changed |= types[i] != key;
-            types[i] = key;
+        std::vector<PropInstanceRun> runs;
+        collectPropInstanceRuns(instances, runs);
+        return updateRuns(runs, identity);
+    }
+
+    template<class Identity = TypeIdentity>
+    uint64_t updateRuns(std::span<const PropInstanceRun> runs, Identity identity = {}) {
+        bool topologyChanged = topology == 0 || runTypes.size() != runs.size();
+        bool populationChanged = runCounts.size() != runs.size();
+        runTypes.resize(runs.size());
+        runCounts.resize(runs.size());
+        for (size_t i = 0; i < runs.size(); ++i) {
+            const uint64_t key = identity(runs[i].typeID);
+            topologyChanged |= runTypes[i] != key;
+            populationChanged |= runCounts[i] != runs[i].count;
+            runTypes[i] = key;
+            runCounts[i] = runs[i].count;
         }
-        topologyChanged |= run != runTypes.size();
-        runTypes.resize(run);
         if (topologyChanged) ++topology;
-        if (changed) ++generation;
+        if (topologyChanged || populationChanged) ++generation;
         return generation;
     }
 };
