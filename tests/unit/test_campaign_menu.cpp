@@ -203,17 +203,19 @@ TEST_CASE("campaign menu/each Game List row loads exactly the campaign file it n
         const auto source = std::string(std::istreambuf_iterator<char>(file), {});
         REQUIRE(!source.empty());   // the key names an installed campaign file
         CHECK((entries[i].key == expected[i].key && entries[i].text == expected[i].text && entries[i].author == expected[i].author));
-        CHECK(entries[i].group == (i == 1 || i == 6 ? "MC2X" : "MechCommander Omnitech"));
+        CHECK(entries[i].group == (i == 1 ? "MC2X" : i == 6 ? "" : "MechCommander Omnitech"));   // Keid V is standalone
         const auto named = campaignSpelling(campaignInfo(source).title);   // the Omnitech FIT's misspelling is written out
         const auto untagged = entries[i].text.substr(entries[i].text.starts_with("[") ? entries[i].text.find("] ") + 2 : 0);
         CHECK((named.empty() ? entries[i].key == expected[4].key : untagged.starts_with(named)));   // the row names that file's campaign
         if (i == 2 || i == 5) CHECK(source.find(i == 2 ? "l CBills = 155000" : "l CBills = 60000") != std::string::npos);
     }
     const auto closed = campaignListRows(entries, {});
-    REQUIRE(closed.size() == 4);
-    CHECK((closed[3].key == "group:MechCommander Omnitech" && closed[3].text == "+ MechCommander Omnitech (5)"));
+    REQUIRE(closed.size() == 5);   // stock pair, Keid V, Driftwood (a family of one is a plain row), the Omnitech folder
+    CHECK(closed[2].key == "keid-v::ycr");
+    CHECK(closed[3].key == "MC2X-DWE::campaign");
+    CHECK((closed[4].key == "group:MechCommander Omnitech" && closed[4].text == "+ MechCommander Omnitech (5)"));
     const auto open = campaignListRows(entries, {"MechCommander Omnitech"});
-    CHECK((open[4].key == "clan-wars-9e856f02::clan wars" && open[5].key == "exodus-dca4afc8::campaign" && open[5].text == "    Exodus (29 missions)"));
+    CHECK((open[5].key == "clan-wars-9e856f02::clan wars" && open[6].key == "exodus-dca4afc8::campaign" && open[6].text == "    Exodus (29 missions)"));
     fs::remove_all(root);
 }
 
