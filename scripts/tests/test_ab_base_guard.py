@@ -449,8 +449,8 @@ def test_cooked_payload_accepts_pinned_outputs_only_when_the_pin_changed(tmp_pat
     # W138h: deploy cooks data/tgl/128/<stem>.ktx2 (gitignored) from data/texture_pins/tree-upscale.json; the window that adds or changes
     # the pins ships them, so --allow-data-delta accepts them at the pinned bytes. Without a pin change they keep refusing.
     r = ab.ROOT
-    (r / "data" / "kit").mkdir(parents=True)
-    (r / "data" / "kit" / "tree-upscale.json").write_text(json.dumps({"a_palm": {"ktx2_sha256": "ab" * 32}}))
+    (r / "data" / "texture_pins").mkdir(parents=True)
+    (r / "data" / "texture_pins" / "tree-upscale.json").write_text(json.dumps({"a_palm": {"ktx2_sha256": "ab" * 32}}))
     _git(r, "add", "data")
     _git(r, "commit", "-q", "-m", "pins")
     head = _git(r, "rev-parse", "HEAD")
@@ -468,8 +468,8 @@ def test_cooked_unpinned_output_is_payload_only_when_its_cook_script_changed():
 
 def test_cooked_payload_malformed_pins_fail_closed(tmp_path, repo):
     r = ab.ROOT
-    (r / "data" / "kit").mkdir(parents=True)
-    (r / "data" / "kit" / "tree-upscale.json").write_text("{not json")
+    (r / "data" / "texture_pins").mkdir(parents=True)
+    (r / "data" / "texture_pins" / "tree-upscale.json").write_text("{not json")
     _git(r, "add", "data")
     _git(r, "commit", "-q", "-m", "bad pins")
     head = _git(r, "rev-parse", "HEAD")
