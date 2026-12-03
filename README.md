@@ -6,15 +6,18 @@ This is a hobby/passion project, free of charge, and I am using it to learn abou
 right now I am averaging about 1.5 ms CPU frame times, and am targeting under 1ms. GPU is right now around 3-6 ms at 4k on most missions. 
 multiplayer will be supported soon! (updated on Dec 2, 2026)
 
-Some things I have added:
+Some features I have added:
 fast weapons esp. PPCs (no bending PPCs), splash damage on soft targets from missiles (mostly infantry)
-full high res water with reflections
-full PBR support
-rework of trees, terrain, while keeping the 'vibe' of MC2 
+ability to change sim speed, 0.25x - 4x
+I have also spent significant time getting the existing community campaigns (~35 campaigns, plus variations) playable
 
-I have attempted to keep the spirit of MC2, while also having the viewpoint of "if this game were built today, what would it look like?" I will not always hit that mark, but all of this is open source and you are welcome to modify it and to make a pull request or provide feedback. 
+I have attempted to keep the spirit of MC2, while also having the viewpoint of "if this game were built today, what would it look like?" I will not always hit that mark, but all of this is open source and you are welcome to modify it and to make a pull request or provide feedback. Generally my philosophy with this remaster is to keep the base assets (plus community assets) and use modern techniques to bring them to 'life.' 
 
 I have moved almost everything to modern/latest Khronos Group techniques. KTX2 / BCX textures, glTF, gpu-driven most things, compute, mesh, fragment shaders, slang. I am by no means done, I want to continue to implement the latest graphics features. Ray tracing has the base work done but is not enabled yet. 
+
+I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include replacing SDL2 with SDL3, having the ingest able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3d software that natively supports this) and modern .gltf/glb formats. 
+
+I started this as a remaster but really would like it to be the start of an "openBattletech" engine. 
 
 
 ![MechCommander 2 Remastered](screenshots/hero.png)
