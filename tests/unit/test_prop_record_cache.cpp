@@ -11,10 +11,12 @@ struct TierFixture {
     PropLodTierCache<TierInstance, 3> cache;
     std::vector<TierInstance> store{{0, 11}, {0, 22}};
     std::vector<uint8_t> snapshots{0, 0};
+    size_t retyped = 0;
     bool frame(bool rebound = false) {
+        retyped = 0;
         const bool rebuilt = cache.refresh(std::span<const TierInstance>(store), rebound,
             [&](size_t i) { return snapshots[i]; },
-            [](TierInstance inst, uint8_t tier) { inst.typeID = tier + 10; return inst; });
+            [&](TierInstance inst, uint8_t tier) { ++retyped; inst.typeID = tier + 10; return inst; });
         std::vector<TierInstance> actual, naive;
         for (size_t tier = 0; tier < 3; ++tier) {
             actual.insert(actual.end(), cache.tiers[tier].begin(), cache.tiers[tier].end());
@@ -42,10 +44,12 @@ TEST_CASE("prop_lod_tier_cache/unchanged") {
 }
 TEST_CASE("prop_lod_tier_cache/threshold") {
     TierFixture f;
+    f.snapshots[0] = 2;
     CHECK(f.frame(true));
     const float distances[]{0, 100, 200};
     propLodAdvance(f.snapshots[1], 120, distances, 0.08f);
     CHECK(f.frame());
+    CHECK(f.retyped == 1);
     CHECK_FALSE(f.frame());
 }
 TEST_CASE("prop_lod_tier_cache/shared_byte_snapshots") {
