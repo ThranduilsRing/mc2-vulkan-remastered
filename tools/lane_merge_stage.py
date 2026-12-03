@@ -143,7 +143,7 @@ def require_no_reverts(root, old, cand):
         if not target:
             parent = _git_util.git(root, "rev-parse", "--verify", f"{commit}^")
             if parent.returncode == 0:
-                inverse = patch_ids(root, "diff", "--no-ext-diff", parent.stdout.strip(), commit, "-R")
+                inverse = patch_ids(root, "diff", "--no-ext-diff", commit, parent.stdout.strip())
                 if inverse:
                     if known is None:
                         known = dict(patch_ids(root, "log", "-500", "--format=medium", "-p",

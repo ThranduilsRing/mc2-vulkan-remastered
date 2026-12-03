@@ -160,8 +160,6 @@ def lane_uuid() -> Optional[str]:
     """Runtime non-display UUID, falling back to legacy overrides on other hosts."""
     if redirected():
         return None
-    if device == "2070":
-        return device
     detected = runtime_lane_adapter()
     if detected:
         return detected["uuid"]
@@ -186,6 +184,8 @@ def runtime_lane_adapter():
 
 def pin_device(device: Optional[str]) -> Optional[str]:
     """Pin PC launches to the acquired slot; leave selection to the lease before acquisition."""
+    if device == "2070":
+        return device
     detected = runtime_lane_adapter()
     if detected:
         held = held_device()
