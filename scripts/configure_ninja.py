@@ -180,20 +180,27 @@ def configure(root, tree=DEFAULT_TREE, compile_cache=True, cache_pch=False):
     from provision_deps import provision
     provision()
     root = root.replace("\\", "/")
+    source = root
+    cache = f"{root}/{tree}/CMakeCache.txt"
+    if os.path.isfile(cache):
+        with open(cache, encoding="utf-8", errors="replace") as f:
+            source = next((line.strip().split("=", 1)[1] for line in f
+                           if line.startswith("CMAKE_HOME_DIRECTORY:INTERNAL=")), root)
     wanted = compile_cache and os.environ.get("MC2_COMPILE_CACHE") != "0"  # default ON; opt out with --no-compile-cache / MC2_COMPILE_CACHE=0
     compile_cache = wanted and os.path.exists(SCCACHE_EXE)
     if wanted and not compile_cache:
         print(f"[configure_ninja] WARNING: compile cache OFF, sccache.exe not found at {SCCACHE_EXE} (set MC2_SCCACHE); this tree builds uncached and slower")
-    args = [find_cmake(), "-S", root, "-B", f"{root}/{tree}", "-G", "Ninja",
+    args = [find_cmake(), "-S", source, "-B", f"{root}/{tree}", "-G", "Ninja",
             f"-DCMAKE_MAKE_PROGRAM={NINJA}", "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             # Precompiled std-library header (cmake/pch/): about 30 % less compile time for gameos, mclib and mc2. Only this dev tree
             # turns it on; the clang-tidy / proof tree (tools/build_all_targets.py) keeps it off because clang cannot read an MSVC .pch.
-            "-DMC2_PCH=ON", "-DENABLE_MC2FX=ON", "-DENABLE_MC2FX_PREVIEW=ON"] + cache_args(root)
+            ] + (["-DMC2_PCH=ON", "-DENABLE_MC2FX=ON", "-DENABLE_MC2FX_PREVIEW=ON"]
+                 if source == root else []) + cache_args(root)
     env = None
     if compile_cache:
         # sccache does not cache precompiled-header users (/Yu), so the cached tree defaults to PCH off (--cache-pch keeps it).
-        if not cache_pch:
+        if not cache_pch and "-DMC2_PCH=ON" in args:
             args[args.index("-DMC2_PCH=ON")] = "-DMC2_PCH=OFF"
         cache_flags, env = cache_cmake_args(root)
         args += cache_flags

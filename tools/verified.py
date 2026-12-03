@@ -32,9 +32,9 @@ def resolve_commit(revision: str, root: Path = ROOT) -> str:
     """Reject missing/ambiguous revisions and peel tags to a full commit SHA."""
     if not isinstance(revision, str) or not revision.strip() or "\0" in revision:
         raise ValueError("revision must name a Git commit")
-    result = subprocess.run(
+    result = console_child.run_console(subprocess.run,
         ["git", "-C", str(root), "rev-parse", "--verify", "--end-of-options", revision + "^{commit}"],
-        capture_output=True, text=True, **console_child.child_kwargs(redirected=True),
+        capture_output=True, text=True,
     )
     sha = result.stdout.strip()
     if result.returncode or not SHA_RE.fullmatch(sha):

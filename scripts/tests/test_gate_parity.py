@@ -347,15 +347,23 @@ def test_compare_captures_accepts_the_grass_turf_only_at_the_pinned_bytes():
     assert ab.cooked_unpinned_accepted(changed, "no-such-commit", {out: sha}) == set()   # unreadable manifest: fail closed
 
 
-def test_laptop_gate_refuses_an_absent_or_stale_grass_turf_before_uploading(tmp_path):
+def test_laptop_gate_checks_the_bytes_it_will_provision(tmp_path, monkeypatch):
     _tree(tmp_path)
+    fallback = tmp_path / "fallback"
+    monkeypatch.setattr(laptop_gate, "PC_REPO", fallback)
+    monkeypatch.setattr(laptop_gate, "PC_V04", tmp_path / "published")
     laptop_gate.cooked_preflight(tmp_path)   # clean tree: no exit
-    grass = tmp_path / "data" / "terrain_layers" / "grass_turf_normal.ktx2"
+    rel = "data/terrain_layers/grass_turf_normal.ktx2"
+    grass = tmp_path / rel
+    (fallback / rel).parent.mkdir(parents=True)
+    (fallback / rel).write_bytes(grass.read_bytes())
     grass.write_bytes(b"stale")
     with pytest.raises(SystemExit) as stale:
         laptop_gate.cooked_preflight(tmp_path)
     assert "grass_turf_normal.ktx2 is not the pinned bytes" in str(stale.value)
     grass.unlink()
+    laptop_gate.cooked_preflight(tmp_path)
+    (fallback / rel).unlink()
     with pytest.raises(SystemExit) as absent:
         laptop_gate.cooked_preflight(tmp_path)
     assert "grass_turf_normal.ktx2 is absent" in str(absent.value)

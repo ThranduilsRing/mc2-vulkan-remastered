@@ -550,8 +550,8 @@ def importer_source_key(src_root, tree=None):
             h.update(n.encode() + b"\0" + bytes.fromhex(sha(f)))
     # Vendored trees the ninja deps closure skips (it drops everything under 3rdparty/): their git tree ids join the key.
     for vendored in ("assimp", "include", "tracy"):
-        third = subprocess.run(["git", "-C", str(root), "rev-parse", f"HEAD:3rdparty/{vendored}"], capture_output=True,
-                               text=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+        third = console_child.run_console(subprocess.run, ["git", "-C", str(root), "rev-parse", f"HEAD:3rdparty/{vendored}"], capture_output=True,
+                               text=True).stdout.strip()
         h.update(f"{vendored}:".encode() + third.encode())
     print(f"[deploy_payload] importer source key ({closure}, {len(names)} files)")
     return h.hexdigest()

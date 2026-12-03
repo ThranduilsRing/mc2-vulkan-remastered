@@ -24,9 +24,7 @@ SpecLibrary* g_instance = nullptr;
 SpecLibrary* SpecLibrary::Instance()
 {
     if (!g_instance) {
-        gos_PushCurrentHeap(gosFX::Heap);
         g_instance = new SpecLibrary();
-        gos_PopCurrentHeap();
     }
     return g_instance;
 }
@@ -56,7 +54,6 @@ SpecLibrary::~SpecLibrary()
 
 void SpecLibrary::Load(Stuff::MemoryStream* stream)
 {
-    Verify(gos_GetCurrentHeap() == gosFX::Heap);
     Verify(m_effects.empty());
     int version = gosFX::ReadGFXVersion(stream);
     unsigned len;

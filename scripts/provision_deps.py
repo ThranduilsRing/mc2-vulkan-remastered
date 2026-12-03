@@ -22,8 +22,8 @@ from tools.farm.queue_lock import hold  # noqa: E402
 
 def run(command, env=None):
     # background-launch: allow git, vcpkg and its bootstrap console scripts; never the game
-    subprocess.run([str(arg) for arg in command], check=True, env=env,
-                   stdout=sys.stderr, **console_child.child_kwargs(redirected=True))
+    console_child.run_console(subprocess.run, [str(arg) for arg in command],
+                              check=True, env=env, stdout=sys.stderr)
 
 
 def provision():
@@ -40,9 +40,8 @@ def provision():
     with hold(str(home / "provision.lock"), timeout=600):
         if not (checkout / ".git").exists():
             run(["git", "init", checkout])
-        revision = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"],
-                                  capture_output=True, text=True,
-                                  **console_child.child_kwargs(redirected=True))
+        revision = console_child.run_console(subprocess.run, ["git", "-C", str(checkout), "rev-parse", "HEAD"],
+                                  capture_output=True, text=True)
         if revision.stdout.strip() != baseline:
             run(["git", "-C", checkout, "fetch", "--depth", "1",
                  "https://github.com/microsoft/vcpkg.git", baseline])

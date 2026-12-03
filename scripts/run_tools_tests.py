@@ -78,9 +78,8 @@ ART_PREFIXES = ("tools/scifi_kit/", "tools/blender_pipeline/", "tools/kit/", "to
 
 
 def art_changed(base: str) -> bool:
-    result = subprocess.run(["git", "diff", "--name-only", "-z", base, "HEAD"], cwd=ROOT,
-                            capture_output=True, text=True, check=True,
-                            **console_child.child_kwargs(redirected=True))
+    result = console_child.run_console(subprocess.run, ["git", "diff", "--name-only", "-z", base, "HEAD"], cwd=ROOT,
+                            capture_output=True, text=True, check=True)
     return any(p.startswith(ART_PREFIXES) or p.endswith((".blend", ".glb", ".ktx2", ".png", ".tga", ".fit", ".pak", ".fst"))
                or p.startswith(("scripts/kit", "scripts/run_tools_tests", "scripts/console_child", "scripts/test_audit_site/", "requirements", "pyproject.toml", "pytest.ini", "conftest.py"))
                for p in (line.replace("\\", "/").lower() for line in result.stdout.split("\0")))
@@ -141,10 +140,9 @@ def scoped_modules(mods, paths):
 
 
 def discover(suite="all") -> list[str]:
-    out = subprocess.run(
+    out = console_child.run_console(subprocess.run,
         ["git", "ls-files", "*test_*.py", "*_test.py"],
-        cwd=ROOT, capture_output=True, text=True, check=True,
-        **console_child.child_kwargs(redirected=True)).stdout
+        cwd=ROOT, capture_output=True, text=True, check=True).stdout
     mods = []
     for p in out.splitlines():
         base = os.path.basename(p)
@@ -281,8 +279,7 @@ def main() -> int:
 
     mods = discover(args.suite)
     if args.base:
-        paths = subprocess.check_output(["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=ROOT, text=True,
-                                        **console_child.child_kwargs(redirected=True)).split("\0")
+        paths = console_child.run_console(subprocess.check_output, ["git", "diff", "--name-only", "-z", args.base, "HEAD"], cwd=ROOT, text=True).split("\0")
         mods = scoped_modules(mods, paths)
     if args.list:
         print("\n".join(mods))

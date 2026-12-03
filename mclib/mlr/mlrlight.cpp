@@ -17,7 +17,6 @@ void
 	MLRLight::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRLightClassID,
@@ -42,7 +41,6 @@ void
 MLRLight::MLRLight(ClassData *class_data) :
 	RegisteredClass(class_data)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	intensity = 1.0f;
 
 	lightToWorld = glm::mat4(1.0f);
@@ -61,7 +59,6 @@ MLRLight::MLRLight(
 	RegisteredClass(class_data)
 {
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	glm::mat4 matrix;
 	*stream >> intensity >> color >> matrix;
@@ -92,7 +89,6 @@ MLRLight*
 		int version
 	)
 {
-	gos_PushCurrentHeap(Heap);
 	int type;
 	MLRLight *light = nullptr;
 	*stream >> type;
@@ -116,7 +112,6 @@ MLRLight*
 	default:
 		STOP(("Bad light type"));
 	}
-	gos_PopCurrentHeap();
 	return light;
 }
 

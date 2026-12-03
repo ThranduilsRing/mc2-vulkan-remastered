@@ -85,6 +85,7 @@ from smoke_lib import render_options_pin, render_resolution  # noqa: E402
 from smoke_lib import via_menu  # noqa: E402  (--via-menu: the player's boot path)
 import perf_baseline_report  # noqa: E402  (GPU memory of a trace: the VRAM plot and the [VRAM v1] log lines)
 import re
+import console_child  # noqa: E402
 
 DEFAULT_TRACY_DIR = Path("C:/Users/Joe/Downloads/TracyProfiler")
 DEFAULT_ZONES = [
@@ -152,10 +153,9 @@ def tracy_exe(name: str) -> Path:
 def git_head() -> str:
     """Short HEAD sha of the repo this script lives in (provenance stamp)."""
     try:
-        p = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+        p = console_child.run_console(subprocess.run, ["git", "rev-parse", "--short", "HEAD"],
                            cwd=str(Path(__file__).resolve().parent.parent),
-                           capture_output=True, text=True, timeout=15,
-                           **nofocus.hidden_kwargs())
+                           capture_output=True, text=True, timeout=15)
         return p.stdout.strip() if p.returncode == 0 else "unknown"
     except Exception:
         return "unknown"
