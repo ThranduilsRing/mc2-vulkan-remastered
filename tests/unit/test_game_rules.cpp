@@ -469,12 +469,12 @@ TEST_CASE("game rules: campaign mods persist and override launcher choices") {
     CHECK(rulesToPublish(true, chosen).mods.empty());
 }
 
-// Owner, 11-26 (saves study P1-1): a NEW campaign starts with both Magic gameplay packs on and the AI rule on Stock. Only the
+// Owner, 11-26 (saves study P1-1): a NEW campaign starts with both Magic gameplay packs on; owner 12-03: and the Magic Enhanced AI. Only the
 // new-campaign paths read newCampaignDefaults(); GameRules{} stays the old-save and networked baseline.
 TEST_CASE("game rules: new campaigns default to the Magic packs and old saves keep theirs") {
     const GameRules fresh = newCampaignDefaults();
     CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks", "compat-core"}));
-    CHECK(fresh.ai == 0);
+    CHECK(fresh.ai == 1);
     GameRules stock = fresh;
     stock.mods.clear();
     CHECK(stock == GameRules{});   // every rule value is the stock default
@@ -668,10 +668,11 @@ TEST_CASE("game rules: GameRules{} is the frozen legacy stock baseline (change a
 
 TEST_CASE("game rules: new-campaign defaults, legacy add-on migration and the add-on exclusions") {
     const Unpublished unpublished;
-    // newCampaignDefaults differs in Mods only (AI stays Stock): old saves, an absent key and networked games stay on stock.
+    // newCampaignDefaults differs in Mods and AI (Magic, owner 12-03): old saves, an absent key and networked games stay on stock.
     auto stock = newCampaignDefaults();
-    CHECK(stock.ai == 0);
+    CHECK(stock.ai == 1);
     stock.mods.clear();
+    stock.ai = 0;
     CHECK(stock == GameRules{});
     CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-ballistic-weapons"));
     CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-gamesys-tweaks"));
