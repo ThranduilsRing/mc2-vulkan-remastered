@@ -225,6 +225,10 @@ The tree combines code from several origins. [LICENSES.md](LICENSES.md) has the 
 - New remaster code: MIT where marked
 - Third-party libraries: their own licenses, under `3rdparty/` and in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
+## Supporting the project
+
+The game is free and stays free. Every download is the same for everyone, and sponsoring unlocks nothing in the game. If you would like to help, you can [sponsor ThranduilsRing on GitHub](https://github.com/sponsors/ThranduilsRing). Sponsorships go toward paying artists to make new, original art and assets for the game.
+
 ## Credits
 
 - **Original game:** Microsoft and FASA Interactive (2001), and Microsoft for the shared-source release that makes all of this possible.
