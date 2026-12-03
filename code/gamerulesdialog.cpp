@@ -152,9 +152,10 @@ GameRulesDialog::~GameRulesDialog() = default;
 bool GameRulesDialog::init()
 {
 	if ( s_instance ) return true;
-	if ( mc2::rules::kRuleCount > kPageRows )
+	const std::size_t visibleRules = slotOfRule( mc2::rules::kRuleCount );
+	if ( visibleRules > kPageRows )
 	{
-		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} rules but mcl_gamerules.fit has {} rows; dialog disabled", mc2::rules::kRuleCount, kPageRows );
+		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} visible rules but mcl_gamerules.fit has {} rows; dialog disabled", visibleRules, kPageRows );
 		return false;
 	}
 	auto d = std::make_unique<GameRulesDialog>();
