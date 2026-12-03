@@ -10,5 +10,5 @@ Run with stock data and compiled shaders in the working directory. For an off-sc
 | P0 terrain | A 5 x 5 height patch from the mc2_01 shoreline with a constant preview colormap. |
 | P1 mech | Stock Atlas TGL and its walk AGL feed the production mech and mover shadow passes. |
 | P2 prop | Stock pine1 TGL feeds the static-prop and mover shadow passes. |
-| Shader reload | Shader tuning opens the existing Tune Mode panel. Compilation uses Tune Mode's Windows toolchain. |
+| Shader reload | Shader tuning opens the existing Tune Mode panel. Compilation uses `glslangValidator` from `PATH`. |
 | P3 water | Stock mission water level and alpha bands feed the native cull and water draw over the patch. The patch omits the full-map shoreline sidecars and planar reflections. |
