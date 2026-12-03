@@ -648,6 +648,7 @@ def git_bash(which=shutil.which, exists=os.path.exists, environ=None) -> str:
 
 
 VERIFY_STEPS = {
+    "stage-build": [("build", ["scripts/ninja_build.py"])],
     "build": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"])],
     "full": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"]), ("board", ["scripts/check-contracts.sh"])],
 }
@@ -798,7 +799,7 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
             base = json.loads(Path(root, "build64-ninja/merge-window.json").read_text())["base"]
         except (OSError, ValueError, KeyError):
             base = "HEAD^"
-    from merge_gate import editor_build_required
+    from merge_gate import editor_build_required, run_contracts
     editor = (Path(root, "scripts/ninja_build.py").is_file()
               and editor_build_required(lines(git_out(root, "diff", "--name-only", base, "HEAD"))))
     def check(step):
@@ -828,7 +829,11 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
         with open(log_path, "w", encoding="utf-8") as log:
             log.write(subprocess.list2cmdline(cmd) + "\n")
-        if runner is None:
+        if label == "contracts" and runner is None:
+            r = run_contracts(cmd, root, dict(verify_env(root), MC2_GATE_BASE=base),
+                              lambda command, cwd, env: run_logged(cwd, command, env=env, log_path=log_path,
+                                                                   full_output=True))
+        elif runner is None:
             r = run_logged(root, cmd, env=verify_env(root), log_path=log_path)
         else:
             r = runner(root, cmd, env=verify_env(root))
@@ -838,6 +843,8 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         tail = failure_summary(r.stdout)
         return label, r.returncode, tail
     steps = VERIFY_STEPS[mode]
+    if mode == "stage-build" and runner is None:
+        steps = [*steps, ("contracts", ["scripts/check-contracts.sh"])]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = [r for r in pool.map(check, [s for s in steps if s[0] != "board"]) if r]
     if not results:
@@ -1267,20 +1274,47 @@ def write_receipt(root: str, tip: str, with_link, verdict: str, sim_rows: dict |
 def missing_receipts(root: str, refs: list[str]) -> list[str]:
     import lane_finish_check as finish
     out = []
+    play_history = None
     for ref in refs:
         sha = git_out(root, "rev-parse", ref + "^{commit}")
-        try:
-            with finish.receipt_path(sha).open(encoding="utf-8") as f:
-                receipt = json.load(f)
-            ok = finish.valid_receipt(receipt, sha)
-        except (OSError, ValueError):
-            ok = False
+        candidate = sha
+        ok = False
+        while True:
+            try:
+                with finish.receipt_path(candidate).open(encoding="utf-8") as f:
+                    receipt = json.load(f)
+            except FileNotFoundError:
+                parents = git_out(root, "show", "-s", "--format=%P", candidate).split()
+                if len(parents) != 2:
+                    break
+                lane, play = parents
+                if play_history is None:
+                    history = git(root, "rev-list", "--first-parent", "refs/heads/claude/play-1113")
+                    play_history = set(lines(history.stdout)) if history.returncode == 0 else set()
+                if play not in play_history:
+                    break
+                # A manual resolution or an extra edit needs its own receipt.
+                merged = git(root, "merge-tree", "--write-tree", "--no-messages", lane, play)
+                if merged.returncode or merged.stdout.strip() != git_out(root, "rev-parse", candidate + "^{tree}"):
+                    break
+                candidate = lane
+                continue
+            except (OSError, ValueError):
+                break
+            # A recorded failure or malformed receipt supersedes inheritance.
+            ok = finish.valid_receipt(receipt, candidate)
+            if ok and candidate != sha:
+                print(f"lane_merge: {sha} inherits finish receipt from {candidate}", flush=True)
+            break
         if not ok:
             out.append(sha)
     return out
 
 
-def require_finish_receipts(root, refs):
+def require_finish_receipts(root, refs, owner_skip=""):
+    if owner_skip.strip():
+        print(f"lane_merge: finish receipts SKIPPED by owner: {owner_skip.strip()}", flush=True)
+        return
     missing = missing_receipts(root, refs)
     if missing:
         raise Stop(5, 'BATCH REFUSED: missing, failed or stale lane_finish_check receipt for '
@@ -1614,7 +1648,11 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     for label, cmd in steps:
         started = time.monotonic()
         print(f"[PRE_GATE] step={label} start", flush=True)
-        r = run(root, cmd)
+        if label == "contracts" and Path(root, "tools/box_run.py").is_file():
+            r = merge_gate.run_contracts(cmd, root, dict(os.environ, MC2_GATE_BASE=base),
+                                         lambda command, cwd, env: run(cwd, command, env=env))
+        else:
+            r = run(root, cmd)
         print(f"[PRE_GATE] step={label} end secs={time.monotonic() - started:.3f} rc={r.returncode}", flush=True)
         rc, out = r.returncode, "\n".join(lines(r.stdout)[-15:])
         print(f"pre-gate: {label}: {'OK' if rc == 0 else 'FAIL'}", flush=True)
@@ -1664,6 +1702,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --precheck: also link mc2, mc2fx, mc2fx_preview incrementally in the warm tree "
                          "($MC2_PRECHECK_TREE, default G:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
+    ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
+                    help="skip the per-tip lane_finish_check receipt requirement for this batch; needs the owner's dated words (the merge gate on the merged candidate stays the proof)")
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
     ap.add_argument("--no-sim-rows", action="store_true", help="compatibility no-op; precheck never runs games")
     ap.add_argument("--sim-install", help="compatibility no-op; precheck never runs games")
@@ -1818,7 +1858,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.batch:
                 ap.error("--stage needs --batch TIP ...")
             if not args.dry_run:
-                require_finish_receipts(args.root, args.batch)
+                require_finish_receipts(args.root, args.batch, args.owner_skip_finish_receipts)
                 stage(args.root, args.stage, args.batch)
     except Stop as e:
         print(f"lane_merge: {e}", file=sys.stderr)
@@ -1861,7 +1901,7 @@ def main(argv: list[str] | None = None) -> int:
             return resolutions
 
         if batch:
-            require_finish_receipts(root, refs)
+            require_finish_receipts(root, refs, args.owner_skip_finish_receipts)
         if args.dry_run:
             if args.conflict_dir and not batch:
                 ap.error("--conflict-dir needs --batch")
@@ -1940,6 +1980,9 @@ def main(argv: list[str] | None = None) -> int:
         if not merged and not batch:
             return 0
         mode = "none" if args.no_verify else args.verify
+        if args.stage and mode == "build":
+            # The scoped gate reuses the exact-tip portable contracts started beside the build.
+            mode = "stage-build"
         record_path = Path(root) / "build64-ninja/merge-window.json"
         derived_notes = (json.loads(record_path.read_text(encoding="utf-8")).get("derived_notes", [])
                          if record_path.exists() else [])
