@@ -11,6 +11,7 @@ Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to t
 G:/mc2-proofs/box/<worktree>/<sha8>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
 Rows: ab:<before-ref> (day + night A/B against HEAD, plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem> | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
+nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
 (sh runs in the lane src dir with $INSTALL, $OUT, $GPU_ENV set). Merge gates share the discovered GPUs.
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
 Windows-only behaviour (window focus, firewall, owner-test) is not covered: those rows stay on the Windows PC.
@@ -359,7 +360,7 @@ GOT=""
 KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}   # game slots per GPU (a counting semaphore of K flock files gpu<g>.s<k>; cores.env GPU_SLOTS, env MC2_BOX_GPU_SLOTS overrides); gate and perf rows (ab:*, gpu-passes, any --gate run) take ALL K slots plus the legacy gate file gpu<g> (exclusive); every other game row takes ONE slot, on the gate GPU too
 case $KS in ''|*[!0-9]*|0) KS=1;; esac
 [ "$KS" -gt 5 ] && KS=5   # exclusive rows keep slots on fds 11-15
-EXCL=${MC2_BOX_GATE:+1}; for r in "${ROWS[@]}"; do case $r in ab:*|gpu-passes) EXCL=1;; esac; done
+EXCL=${MC2_BOX_GATE:+1}; for r in "${ROWS[@]}"; do case $r in ab:*|gpu-passes|nvprof:*) EXCL=1;; esac; done
 try_slot() {   # first free (gpu, slot) among the candidates: non-blocking, fd 9 keeps the winner's flock; an exclusive row (EXCL) holds the legacy gpu<c> file on fd 9 and every slot file on fds 11.., all-or-nothing
   local c k ok
   for c in $cand; do
@@ -461,6 +462,14 @@ for row in "${ROWS[@]}"; do
                  SANF="-fsanitize=address,undefined -fno-sanitize=vptr -fsanitize-recover=address -fno-omit-frame-pointer"   # vptr off: the harness links stub subsets of the engine, so typeinfo for Mover/Appearance is never emitted and a vptr check only fails the link
                  cmd="cmake -S tests/unit -B build64-tests-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS='-stdlib=libc++ $SANF' -DCMAKE_C_FLAGS='$SANF' -DCMAKE_EXE_LINKER_FLAGS='-fuse-ld=lld $SANF' -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && nice -n 19 ninja -C build64-tests-san -j$BUILD_J -k 0 mc2_tests && cd build64-tests-san && rm -f \$OUT/ubsan.* \$OUT/asan.* && ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=\$OUT/asan UBSAN_OPTIONS=print_stacktrace=1:log_path=\$OUT/ubsan ./mc2_tests --no-breaks; rc=\$?; n=\$(cat \$OUT/ubsan.* 2>/dev/null | grep -c 'runtime error'); a=\$(cat \$OUT/asan.* 2>/dev/null | grep -c 'ERROR: AddressSanitizer'); echo \"[san] rc=\$rc ubsan_findings=\$n asan_findings=\$a\"; [ \$rc = 0 ] && [ \$n = 0 ] && [ \$a = 0 ]" ;;
     gpu-passes)  cmd="python3 tools/box_gpu_passes.py run --install $I --out $OUT --name gpu_passes; rc=\$?; cat $OUT/gpu_passes.txt 2>/dev/null; exit \$rc" ;;   # fixed poses (mc2_01 day, mc2_10 night, mc2_24 battle) off-screen; its own fresh log dir; table in this row's log + $OUT/gpu_passes.json
+    nvprof:*)
+      if [[ $row =~ ^nvprof:(mc2_[0-9]{2})(:([A-Za-z0-9_][A-Za-z0-9_.-]*))?$ ]]; then
+        mark=""
+        [ -z "${BASH_REMATCH[3]}" ] || mark="--bookmark ${BASH_REMATCH[3]}"
+        cmd="python3 tools/box_gpu_passes.py nvprof --install $I --out $(fresh "$OUT/$name") --mission ${BASH_REMATCH[1]} $mark --gpu-index $GPU"
+      else
+        cmd="echo 'Expected nvprof:<mission>[:<bookmark-stem>]'; exit 2"
+      fi ;;
     build)       cmd="true" ;;   # build-only: the build/install above already ran with no GPU lock; this row just records it
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
@@ -610,7 +619,8 @@ def seed(repo):
 PUEUE = "/workspace/toolchains/pueue/pueue"   # queue: see box-game-runs.md "Queue"
 # copy-back: only *.tsv, *.json and the last 200 lines of each log (the full logs stay on the box)
 BACK = ("set -euo pipefail; cd {out}; mkdir -p .tails; for f in *.log; do if [ -f \"$f\" ]; then tail -n 200 \"$f\" > .tails/$f; fi; done; "
-        "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' -o -path './.tails/*' \\) | tar cf - -T -")
+        "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' "
+        "-o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \\) | tar cf - -T -")
 
 
 def rows_b64(rows):
@@ -737,7 +747,7 @@ def task_verdict(tid, repo, wait):
 
 def refuse_dirty(rows):
     """Rows whose numbers would silently describe the committed state while the worktree differs."""
-    return any(r == "gpu-passes" or r.startswith("ab:") for r in rows)
+    return any(r == "gpu-passes" or r.startswith(("ab:", "nvprof:")) for r in rows)
 
 
 def lane_key(abbrev, sha, repo=None):
@@ -862,7 +872,7 @@ def main():
         ap.error("ab:<before-ref> runs alone (builds and captures both arms)")
     dirty = git("status", "--porcelain", "--untracked-files=no", repo=repo)
     if dirty and refuse_dirty(a.rows):
-        print("[box_run] REFUSED: the gpu-passes / ab: rows measure the committed tip only and the worktree has uncommitted changes (the box would time the committed state, not yours). Commit first:\n" + dirty[:600], file=sys.stderr)
+        print("[box_run] REFUSED: the profiling / ab: rows measure the committed tip only and the worktree has uncommitted changes (the box would time the committed state, not yours). Commit first:\n" + dirty[:600], file=sys.stderr)
         return 2
     if dirty:
         print("[box_run] warning: uncommitted changes are NOT sent; the box runs HEAD", file=sys.stderr)
@@ -910,7 +920,7 @@ def main():
         sync_nifty(repo)
     # gpu choice
     # TODO: drop cap0 (smoke/capture rows forced onto GPU 0) once claude/vk-headless-present (eac614635) is in the base
-    cap0 = 1 if (any(r.startswith(("capture", "smoke", "screen", "gpu-passes", "valsum")) for r in a.rows) and not a.capture_any_gpu and not has_vk_headless(repo)) else 0
+    cap0 = 1 if (any(r.startswith(("capture", "smoke", "screen", "gpu-passes", "nvprof:", "valsum")) for r in a.rows) and not a.capture_any_gpu and not has_vk_headless(repo)) else 0
     gpu = a.gpu
     if gpu != "auto" and not gpu.isdigit():
         print(f"[box_run] --gpu must be an index or auto, got {gpu!r}")
