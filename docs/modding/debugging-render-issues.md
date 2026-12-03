@@ -1,152 +1,161 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Debugging Render Issues
 
 How to use the built-in ImGui panels to diagnose rendering problems at runtime.
 
 ## Opening the overlay
 
-Press **Ctrl+Shift+G** (or set `MC2_IMGUI=1` in the environment before launch — it defaults on in dev builds).
+The panels exist only in builds compiled with the `MC2_IMGUI` CMake option (it is off by default and required for the editor). In such a build the overlay itself is on unless `MC2_IMGUI=0` is set before launch.
 
-Two main windows appear: **Graphics Options** and **Renderer Features**. A third, **Object Inspector**, is opened by clicking any pixel when `MC2_IMGUI_INSPECTOR=1` is set.
+| Hotkey | Window |
+|---|---|
+| **Ctrl+Shift+G** | Graphics Options, plus the **GPU Passes** window (rolling per-pass GPU milliseconds) |
+| **Ctrl+Shift+F** | Renderer Features (read-only gate table plus the scene debug view) |
+| **Ctrl+Shift+I** | Object Inspector |
+| **Ctrl+Shift+P** | Frame Inspector (per-pass ms, draws, instances) |
+| **Ctrl+Shift+T** | Tune Mode (viewport plus docked tunable panels; Escape exits) |
+| **Ctrl+Shift+LMB** | Pick the object under the cursor (feeds the Object Inspector) |
+
+The object-ID buffer behind picking is controlled by `MC2_OBJECT_ID_BUFFER` (default on) and the inspector by `MC2_IMGUI_INSPECTOR` (default on).
 
 ## Graphics Options panel (`Ctrl+Shift+G`)
 
-Source: `GuiRuntime/GraphicsOptionsWindow.cpp`
+Source: `GuiRuntime/GraphicsOptionsWindow*.cpp`. The panel is a list of collapsing sections. The ones useful for diagnosis:
 
 ### Post-Process section
 
-Toggle bloom, FXAA, and tonemapping on/off. Useful for isolating whether a visual artifact is in the scene pass or the composite pass.
+Exposure slider, the anti-aliasing mode (Off, SMAA 1x, FXAA, CMAA2, FSR 3.1 native AA), texture quality, and checkboxes for Shadows, Shadow Debug, Motion Vectors, Screen Shadows and Shorelines (some appear only when the feature is available). Switching AA off and the debug checkboxes on and off isolates whether an artifact comes from the scene pass or the composite.
 
 ### Terrain section
 
-Toggle terrain tessellation, POM (parallax occlusion), and distance LOD. If terrain looks wrong, disable POM first to separate displacement artifacts from UV/splat issues.
+Terrain Draw, Terrain Wireframe and a surface debug-mode list. Switch to wireframe to separate geometry or tessellation problems from material and splat problems.
 
 ### Draw Packets section
 
-Shows per-frame static-prop dispatch counters: slot count, instance count, coalesce hits. If static props vanish, check `slot_count` drops to zero — that indicates a batcher flush issue, not a shader issue.
+Shows the static-prop draw-packet integrity counters: frame, packets **Emitted** versus **Expected**, distinct types, invalid ranges, overflow and material mismatches, plus a Type Inspector and a Selected Prop inspector (Ctrl+Shift+click a prop). If static props vanish, check that Emitted equals Expected and that nothing is flagged red; a mismatch points at the packet emission or batcher flush rather than a shader.
 
 ### Render Passes section
 
-Per-pass timing (CPU-side). Shadow pre-pass time, terrain time, object time, post time. Use this before opening Tracy for a quick check on which pass is slow.
+Pass switches rather than timing: Shadow Pass, Cloud Shadows, Draw Mechs and a Static Props Debug Mode selector. For per-pass milliseconds use the GPU Passes window or the Frame Inspector.
 
 ### GBuffer Preview section
 
-Cycle through intermediate buffers: depth, normals, albedo, shadow map. Indispensable for diagnosing:
-- Wrong normals → terrain flickering or incorrect PCF
-- Depth artifacts → z-fighting or reverse-Z misconfiguration
-- Shadow map content → shadow frustum coverage or bias issues
+A readiness readout only (scene target size, HDR colour, world normals, object IDs). It does not cycle through buffers; use the scene debug view in Renderer Features (below) and the Terrain surface debug modes instead.
 
 ### Env Gates section
 
-Read-only table of all active `MC2_*` env vars for this session. Confirms which feature gates actually fired on startup — avoids "I set the var but it's not working" confusion from shell inheritance issues.
+Read-only table of a short, fixed list of gates (GPU driven, GPU cull, GPU cull substrate, GPU particles, material GPU, object-ID buffer, HDRI sky, render-pass-contract assert, ImGui) with an `[ON]`/`[off]` state. It confirms which of those fired on startup, which helps with "I set the var but it did nothing" shell-inheritance mistakes. It is not a list of every `MC2_*` variable.
 
 ### Debug Overlays section
 
-Cycle the ProjectZ heatmap overlay. Shows which objects are using CPU-side depth projection vs GPU-derived depth. Anything in the hot zone that should not be there indicates a bridge path that escaped retirement.
+Contains the Advance ProjectZ Overlay button, which cycles the ProjectZ overlay. It shows which objects use CPU-side depth projection versus GPU-derived depth. Anything in the hot zone that should not be there indicates a bridge path that escaped retirement.
 
 ### Terrain Tuning section (collapsed by default)
 
-15 sliders for live terrain parameter adjustment: splat blend sharpness, POM depth, foam intensity, water foam width, shadow bias offset, etc. Changes take effect immediately; no restart needed. Write tuned values back to `shaders/` constants or INI when satisfied.
+A large set of live terrain controls: tessellation, Phong smoothing, displacement, normal maps, material tint colours, per-material normal boost and tiling, POM, colour and tinting, cell-bomb noise, normals-from-height and the material colour classifier. Changes take effect immediately; no restart is needed. To keep a tuned look, use the Visual Tuning Profile section (Set as Mission Defaults) or Tune Mode, which write `data/visual_tuning.json`; see [the ImGui editing example](examples/imgui-editing/README.md).
 
-## Renderer Features panel
+## Renderer Features panel (`Ctrl+Shift+F`)
 
-Source: `GuiRuntime/EditorInspector.cpp:125`
+Source: `GuiRuntime/EditorInspector_sections.cpp` (`drawFeaturesWindow`).
 
-Checkboxes for every `MC2_*` feature gate that can be toggled at runtime without restart. Note: some gates (like `MC2_EDITOR_MODE`) are init-time only and are greyed out here.
+A read-only four-column table: feature, env var, default and status. It has no checkboxes. Gates are read at startup, so to change one set it in the environment and relaunch. Retired names show greyed out.
 
-Use this panel to:
-- Enable `MC2_SHADOW_ENABLE` for a single session without relaunching
-- Arm `MC2_RENDER_CONTRACT_ASSERT` to catch GL state violations immediately
+Above the table is the **scene debug view**: a combo (Lit, Untextured clay, Albedo only, Normals, Lighting only, Wireframe) plus per-category visibility toggles (terrain, water, props and buildings, trees and foliage, mechs and vehicles, sky, fog and post). This is the fastest way to tell which category an artifact belongs to.
 
-## Object Inspector panel
+## Object Inspector panel (`Ctrl+Shift+I`)
 
-Requires `MC2_IMGUI_INSPECTOR=1` (set in environment before launch, or toggle from Renderer Features panel if available).
+Needs `MC2_OBJECT_ID_BUFFER` (default on) for picking. Ctrl+Shift+click an object to select it.
 
-Source: `GuiRuntime/EditorInspector.cpp:208`
+Source: `GuiRuntime/EditorInspector.cpp` and `EditorInspector_sections.cpp`. The window has a Copy All button and a camera-bookmark save.
 
 ### Object-ID section
 
-Displays the raw object-ID pixel under the cursor. Click any pixel to freeze the readback. The ID maps to a slot in the RenderWorld object table.
+Displays the object-ID pixel under the pick. The ID maps to a slot in the RenderWorld object table.
 
 ### Render Explain section
 
-Given the frozen object ID:
+Given the picked object:
 - Object type (static prop, mech, terrain tile, FX node)
 - Mesh handle, material index, pipeline ID
 - Draw-call slot, packet index, instance offset
 
-If an object renders black or wrong, this section identifies which pipeline descriptor and material GPU table slot it used — narrows the fix to one shader variant or one material row.
+If an object renders black or wrong, this section identifies which pipeline descriptor and material GPU table slot it used, narrowing the fix to one shader variant or one material row.
 
 ### StaticProp section
 
-For static-prop hits: type index, type name, SSBO instance offset, texture array layer, LOD level. Confirms the correct albedo is bound and the instance is in the expected SSBO slot.
+For static-prop hits: type index, type name, instance offset, texture layer, LOD level. Confirms the correct albedo is bound and the instance is in the expected slot.
 
 ### Render Spine section
 
-Shows the full v6 DrawPacket chain for the selected object: sorted slot, global packet index, pipeline ID, material index, base instance. Compare against expected values when debugging dispatch ordering or multi-draw instancing issues.
+Shows the DrawPacket chain for the selected object: sorted slot, global packet index, pipeline ID, material index, base instance. Compare against expected values when debugging dispatch ordering or multi-draw instancing issues.
 
 ### Mech section
 
-For mech hits: mech index, node count, LOD, batcher slot. Shows whether the mech is going through the GPU batcher path or the legacy per-draw path.
+For mech hits: mech index, node count, LOD, batcher slot. Shows whether the mech goes through the GPU batcher path or the legacy per-draw path. Experimental Mech Normals, Mech Lighting and Mech Snapshot sections follow it.
 
 ### Terrain section
 
-For terrain hits: tile X/Z, quad index, splat weights (all four channels), height, normal vector. Indispensable for splat-blend edge artifacts.
+For terrain hits: world position, tile row/column, cell row/column and terrain type. The Terrain Pass section below it shows the view-uniform binding state and the water debug mode.
 
-### Material section
+### Shadow Pass, VFX Pass and Render Pass Contracts sections
 
-Shows the GPU material table row for the selected object: albedo texture handle, normal/roughness/metallic packed handles, and the KTX sidecar path when one is loaded.
+Read-outs of the shadow pass, the VFX pass and the pass-contract state for the current frame.
+
+### Material Inventory and Material sections
+
+Material shows the GPU material table row for the selected object (albedo, normal/roughness/metallic handles and the KTX sidecar path when one is loaded). Material Inventory lists the loaded materials.
 
 ### Lookup section
 
-Arbitrary mesh handle → material handle lookup. Paste any numeric handle to resolve it without having to click in-world.
+Shows the lookup result for the current pick (mesh handle to material handle). It has no input box: select an object in the world to resolve it.
 
 ### Env Gates section (in inspector)
 
-Same as the Graphics Options Env Gates — repeated here for convenience when the Graphics Options window is not open.
+A short list showing `MC2_IMGUI`, `MC2_IMGUI_INSPECTOR` and `MC2_OBJECT_ID_BUFFER`.
 
 ## Common diagnostic workflows
 
 ### Object is invisible
 
-1. Open Object Inspector, click where the object should be.
-2. If Object-ID returns 0: object not rendered at all. Check the draw packet slot count.
-3. If Object-ID returns a valid ID but object is black: shader issue. Check Render Explain → pipeline ID → find that shader variant.
-4. If Object-ID returns valid ID and Render Explain shows wrong material index: material GPU table mismatch.
+1. Open the Object Inspector, Ctrl+Shift+click where the object should be.
+2. If Object-ID returns 0: nothing was drawn there. Check the Draw Packets Emitted/Expected counters.
+3. If Object-ID returns a valid ID but the object is black: shader or material issue. Check Render Explain, then the pipeline ID.
+4. If Render Explain shows a wrong material index: material GPU table mismatch.
 
 ### Terrain flickering or seams
 
-1. GBuffer Preview → normals. Seams in normals = tessellation adjacency issue.
-2. GBuffer Preview → depth. Striping = depth bias misconfigured. Tune in Terrain Tuning sliders.
-3. Terrain section in Inspector: check splat weights at the seam vertex.
+1. Renderer Features, scene debug view: switch to Normals, then Wireframe. Seams in normals or visible cracks in the wireframe point to a tessellation or adjacency issue.
+2. Terrain section in Graphics Options: try the surface debug modes and Terrain Wireframe.
+3. Terrain section in the Inspector: check the tile and cell under the seam.
 
 ### Shadow artifact (acne / peter-panning)
 
-1. GBuffer Preview → shadow map. Check coverage and depth distribution.
-2. Enable `MC2_DEBUG_SHADOW_FRUSTUM=1` (Renderer Features) to overlay frustum bounds.
-3. Terrain Tuning → shadow bias offset slider. Adjust while watching the scene.
+1. Post-Process: enable Shadow Debug to overlay the shadow debug map (or launch with `MC2_SHADOW_DEBUG_MODE`; see the gate table for values).
+2. Toggle Shadow Pass in Render Passes to confirm the artifact is shadow related.
+3. Adjust the shadow controls in Tune Mode (Ctrl+Shift+T) while watching the scene.
 
 ### Static props flicker or pop
 
-1. Draw Packets section → watch `slot_count` over several frames. Should be stable.
-2. Enable `MC2_STATIC_PROP_TRACE=1` from Renderer Features. Check log for admission/eviction churn.
-3. Object Inspector → StaticProp → LOD level. If LOD thrashes, check camera distance threshold.
+1. Draw Packets section: watch the Emitted and Expected counters over several frames. They should be stable.
+2. Launch with `MC2_STATIC_PROP_TRACE=1` (it is read at startup; the Renderer Features panel cannot toggle it) and check the log for admission and eviction churn.
+3. Object Inspector, StaticProp: check the LOD level. If it thrashes, check the camera distance threshold.
 
 ### Performance regression
 
-1. Render Passes timing in Graphics Options: identify the expensive pass.
-2. Toggle passes off one by one (GBuffer Preview → each channel) to confirm which sub-pass changed.
-3. Open Tracy for GPU zone detail (always compiled in; connect Tracy profiler to running process).
+1. Open the GPU Passes window (Ctrl+Shift+G) or the Frame Inspector (Ctrl+Shift+P) to find the expensive pass.
+2. Use the pass switches in Render Passes and the scene debug view categories to confirm which sub-pass changed.
+3. Open Tracy for zone detail (compiled in by default; connect the Tracy profiler to the running process).
 
 ## Environment variable quick-set
 
 Set before launching the exe (PowerShell):
 
 ```powershell
-$env:MC2_IMGUI = "1"
 $env:MC2_IMGUI_INSPECTOR = "1"
-$env:MC2_RENDER_CONTRACT_ASSERT = "1"   # catch GL state violations
+$env:MC2_RENDER_PASS_CONTRACT_ASSERT = "1"   # non-fatal render-pass scope tracker
 .\mc2.exe
 ```
 
-See `docs/modding/renderer-feature-flags.md` for the full flag list.
+`MC2_RENDER_PASS_CONTRACT_ASSERT` reports pass nesting, ownership and missing-end violations as `[RENDER_PASS_CONTRACT v1]` lines. It does not abort. `MC2_RENDER_CONTRACT_ASSERT` is registered but nothing reads it any more.
+
+See `docs/modding/renderer-feature-flags.md` for the flag list.

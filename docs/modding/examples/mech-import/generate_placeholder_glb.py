@@ -4,8 +4,9 @@ placeholder mech mesh for the mech-import example mod.
 
 This is deliberately a crude 6-box "toy soldier" silhouette (two legs, a
 torso, two arms, a head), NOT a faithful Warhammer recreation. The point of
-this example is the [Import] MESH mechanism (mclib/mech3d.cpp:346-360 opt-in
-+ mclib/msl.cpp:438-479 .glb/.fbx/.ase probe), not mech art. For a real
+this example is the [Import] MESH mechanism (Mech3DAppearanceType::init in
+mclib/mech3d_type.cpp is the opt-in; TG_TypeMultiShape::LoadFromFile in
+mclib/msl_load.cpp is the .glb/.fbx/.ase probe), not mech art. For a real
 asset pipeline (BattleTech-2018 rip -> assembled, textured GLB) see
 tools/mech_import/README.md.
 
@@ -17,15 +18,15 @@ This is the SAME convention already verified for the tree-import example
 base/feet at glTF Y=0, top/head at glTF Y=-HEIGHT.
 
 Mech import uses autoGround=true (the default 3rd argument of
-ImportGeometryFromFile; mclib/msl.cpp:463 does not override it), so after
-import assimp_importer.cpp:539-555 re-translates the whole mesh vertically
-so one end of its bounding box lands on MC2 Y=0 (tuned by MC2_GLTF_GROUND,
-default 2) -- a second safety net on top of the authoring convention above.
+ImportGeometryFromFile; TG_TypeMultiShape::LoadFromFile in mclib/msl_load.cpp
+does not override it), so the importer also re-translates the whole mesh
+vertically so one end of its bounding box lands on MC2 Y=0 -- a second safety
+net on top of the authoring convention above.
 
 Material: untextured (no baseColorTexture -> DeriveMC2TextureName returns
 false -> the multi-shape's texture slot gets the "NULLTXM" sentinel, same
-fallback ParseASEFile uses for an untextured ASE material,
-mclib/assimp_importer.cpp:263-266). This keeps the placeholder fully
+fallback ParseASEFile uses for an untextured ASE material;
+BuildTextureList in mclib/assimp_importer.cpp). This keeps the placeholder fully
 self-contained -- no .tga/.ktx2 has to ship alongside it. A real mech GLB
 would embed a textured material instead (see tools/mech_import/README.md).
 
@@ -139,7 +140,7 @@ def main() -> int:
         "bufferViews": views,
         "buffers": [{"byteLength": len(binblob)}],
         # No baseColorTexture -> DeriveMC2TextureName() returns false ->
-        # NULLTXM sentinel (mclib/assimp_importer.cpp:167-168, 263-266).
+        # NULLTXM sentinel (BuildTextureList, mclib/assimp_importer.cpp).
         # baseColorFactor only affects the flat-shaded tint, not the
         # texture-name derivation.
         "materials": [{
