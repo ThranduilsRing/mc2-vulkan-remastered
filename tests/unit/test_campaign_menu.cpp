@@ -246,8 +246,8 @@ TEST_CASE("campaign menu/Solo groups, call-in gate and art share the campaign id
     const auto packs = scanModCampaigns(root, true);
     const auto maps = modMissionEntries(packs);
     REQUIRE(maps.size() == 2);
-    CHECK(maps[0].group == "MC2X");
-    CHECK(maps[1].group == "MechCommander Omnitech");
+    CHECK(maps[0].group == "MC2X: Wolfman Campaign");   // one Solo entry per campaign (owner 12-03)
+    CHECK(maps[1].group == "MechCommander Omnitech: MCO Campaign");
     CHECK(maps[0].key != maps[1].key);
     CHECK(isMc2xCampaign(packs, "MC2X-Test"));
     CHECK_FALSE(isMc2xCampaign(packs, ""));
