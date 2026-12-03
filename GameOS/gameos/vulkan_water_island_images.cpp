@@ -321,7 +321,7 @@ bool init_reflection(WaterIsland* s) {
         if (i==0) writes[i].pImageInfo=&imageInfo; else writes[i].pBufferInfo=&buffers[i-1];
     }
     vkUpdateDescriptorSets(s->device,3,writes,0,nullptr);
-    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(int32_t)};
+    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,5 * sizeof(int32_t)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount=1; pl.pSetLayouts=&layout; pl.pushConstantRangeCount=1; pl.pPushConstantRanges=&push;
     if (!mc2vk::create(s->maskLayout,s->device,[&](auto* h){return vkCreatePipelineLayout(s->device,&pl,nullptr,h);})) return false;
