@@ -46,7 +46,6 @@ void load(const std::string& text, Preferences& p, RenderOptions& render) {
 TEST_CASE("Preferences/building art persists and command line overrides only the process") {
     using namespace mc2::options;
     CHECK_FALSE(RenderOptions{}.remasteredBuildings); // shipped default is Classic
-    CHECK_FALSE(RenderOptions{}.updatedTrees);
     const auto* option = find("RemasteredBuildings");
     REQUIRE(option);
     auto text = cfg::set("FITini\n[MechCommander2]\nFITend\n", *option, "false");
@@ -77,6 +76,22 @@ TEST_CASE("Preferences/building art persists and command line overrides only the
     g_publishChanged = oldChanged;
 }
 }
+TEST_CASE("Preferences/updated trees defaults off and persists both values") {
+    using namespace mc2::options;
+    const auto* option = find("UpdatedTrees");
+    REQUIRE(option);
+    std::string text = "FITini\n[MechCommander2]\nFITend\n";
+    RenderOptions loaded;
+    cfg::loadFromText(loaded, text);
+    CHECK_FALSE(loaded.updatedTrees);
+    text = cfg::set(text, *option, "true");
+    cfg::loadFromText(loaded, text);
+    CHECK(loaded.updatedTrees);
+    text = cfg::set(text, *option, "false");
+    cfg::loadFromText(loaded, text);
+    CHECK_FALSE(loaded.updatedTrees);
+}
+
 TEST_CASE("Preferences/unchanged options.cfg retains every byte") {
     const char* source = std::getenv("MC2_PREFS_TEST_CFG");
     const std::string text = source ? mc2::options::cfg::readTextFile(source) :
