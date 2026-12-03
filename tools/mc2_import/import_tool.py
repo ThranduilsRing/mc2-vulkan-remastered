@@ -373,12 +373,20 @@ def _compat_is_stale(deploy, t):
     """mc2x-compat built by an older recipe revision lacks the R70 ABL core, brains, pilots and shapes."""
     if t != "mc2x-compat":
         return False
-    p = os.path.join(deploy, "mods", t, "mc2x_import_report.json")
+    mod = os.path.join(deploy, "mods", t)
+    p = os.path.join(mod, "mc2x_import_report.json")
     try:
         with open(p) as f:
-            return int(json.load(f).get("recipe_rev", 1)) < _mc2x_recipe_rev()
-    except Exception:
-        return False
+            marker = json.load(f)
+        return (marker.get("generated_by") not in ("mc2x_import", "import_tool")
+                or not marker.get("source_fingerprint")
+                or int(marker.get("recipe_rev", 1)) < _mc2x_recipe_rev()
+                or not all(os.path.isfile(os.path.join(mod, rel)) for rel in (
+                    "data/missions/warriors/mc2xattack.abl",
+                    "data/missions/warriors/dredattack01.abl",
+                )))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return True
 
 
 def _staging_root(deploy):
@@ -557,8 +565,16 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
 
     # IDEMPOTENCY: campaign target marker fingerprint == this source -> skip.
     fp = probe["source_fingerprint"]
+    nc = probe.get("needs_compat")
+    if nc and nc not in all_targets:
+        if not _compat_present_with_data(deploy, nc) or _compat_is_stale(deploy, nc):
+            probe["warnings"].append("Required compat layer '%s' is missing or outdated. "
+                                     "Re-import the matching MC2X/MCO base install first." % nc)
+    refresh_mc2x = "mc2x-compat" in all_targets and (
+        not _compat_present_with_data(deploy, "mc2x-compat") or _compat_is_stale(deploy, "mc2x-compat")
+    )
     campaign_targets = [t for t in all_targets if t not in ("mco-compat", "mc2x-compat")]
-    if not force and campaign_targets:
+    if not force and campaign_targets and not refresh_mc2x:
         all_match = True
         for t in campaign_targets:
             mfp, gen = _read_marker_fp(deploy, t)
@@ -577,6 +593,14 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
     # the foreign-guard (clobbering a user's campaign mod is what actually matters).
     adopted_compat = []
     for t in all_targets:
+        if t == "mc2x-compat" and refresh_mc2x:
+            installed = os.path.join(deploy, "mods", t)
+            mfp, gen = _read_marker_fp(deploy, t)
+            if os.path.isdir(installed) and (gen not in _OWNED_BY or (mfp != fp and not force)):
+                return {"status": "error", "mods_written": [], "compat": [],
+                        "warnings": probe["warnings"], "probe": probe,
+                        "message": "Existing mc2x-compat is foreign or from another source; refusing to replace it."}
+            continue
         if _is_compat_target(t) and _compat_present_with_data(deploy, t):
             if _compat_is_stale(deploy, t):
                 # Importing the MC2X base itself: rebuild the stale layer. Otherwise (a mission-only pack
@@ -608,14 +632,6 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
                                     % (t, "foreign" if gen not in _OWNED_BY else "different source")),
                         "probe": probe}
 
-    # AUTO-CHAIN check: a transfer that depends on a compat layer not produced by this plan
-    # and not present in deploy -> warn loudly (cannot build from this source).
-    produced = set(all_targets)
-    nc = probe.get("needs_compat")
-    if nc and nc not in produced and not os.path.isdir(os.path.join(deploy, "mods", nc)):
-        probe["warnings"].append("Required compat layer '%s' is absent and cannot be built from "
-                                 "this source. Import the matching MC2X/MCO install first." % nc)
-
     # CRASH-SAFE STAGING
     staging_id = "%d" % int(time.time())
     staging = os.path.join(deploy, "mods", ".import-staging-" + staging_id)
@@ -640,16 +656,20 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
         miss = _collect_missing(staged_t)
         if miss:
             all_missing[t] = miss
-        final_t = os.path.join(deploy, "mods", t)
-        _swap_in(staged_t, final_t)
-        _clear_modindex_cache(final_t)
-        _write_import_marker(final_t, {
+        marker = {
             "generated_by": "import_tool", "tool_version": "1.0",
             "source_fingerprint": fp, "source_path": os.path.abspath(folder),
             "kind": probe["kind"], "action": probe["action"],
             "files_missing": len(miss),
             "stamp": time.strftime("%Y%m%d-%H%M%S"),
-        })
+        }
+        if t == "mc2x-compat":
+            with open(os.path.join(staged_t, "mc2x_import_report.json"), encoding="utf-8") as report:
+                marker["recipe_rev"] = json.load(report)["recipe_rev"]
+        _write_import_marker(staged_t, marker)
+        final_t = os.path.join(deploy, "mods", t)
+        _swap_in(staged_t, final_t)
+        _clear_modindex_cache(final_t)
         if t in ("mco-compat", "mc2x-compat"):
             if t not in compat_written:
                 compat_written.append(t)

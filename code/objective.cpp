@@ -1848,13 +1848,10 @@ bool CObjective::StatusChangedSuccess (void)
 		return false;
 	}
 	
-	if (m_changedStatus)
+	if (m_changedStatus && m_resolvedStatus == OS_SUCCESSFUL)
 	{
 		m_changedStatus = false;
-        //sebi:
-		//m_resolvedStatus;
-		if (m_resolvedStatus == OS_SUCCESSFUL)
-			return true;
+		return true;
 	}
 	
 	return false;
@@ -1867,11 +1864,10 @@ bool CObjective::StatusChangedFailed (void)
 		return false;
 	}
 	
-	if (m_changedStatus)
+	if (m_changedStatus && m_resolvedStatus == OS_FAILED)
 	{
 		m_changedStatus = false;
-		if (m_resolvedStatus == OS_FAILED)
-			return true;
+		return true;
 	}
 	
 	return false;

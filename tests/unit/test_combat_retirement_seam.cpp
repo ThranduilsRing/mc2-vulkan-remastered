@@ -12,6 +12,7 @@
 #include "watch_list_save_data.h"
 #include "object_slot_codec.h"
 #include "logisticsdialog.h"
+#include "logisticsdata.h"
 #include "mech.h"
 #include "contact.h"
 #include "warrior.h"
@@ -69,6 +70,7 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         mech.heatState.alphaMask.set(64); mech.heatState.alphaMask.set(71);
         mech.heatState.alphaExpireTick = 777;
         mech.chassisHeatPoints = 30; mech.heatSinkAdjustmentPoints = 12; // lab sinks the legacy inventory omits; this fixture has no logistics
+        mech.weaponsMountedByLocation = true;
         PacketFile file;
         REQUIRE(file.create(path.c_str()) == NO_ERR);
         file.reserve(1); mech.Save(&file, 0); file.close();
@@ -79,11 +81,13 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         file.close();
         MechRecord saved;
         REQUIRE(decodeTaggedRecord(bytes, saved, mechTag));
-        REQUIRE(saved.version == 2);
+        REQUIRE(saved.version == 3);
         for (int repeat = 0; repeat < 2; ++repeat) {
             mech.heatState.heatMilli = 99999; mech.heatState.alphaMask.set();
             mech.chassisHeatPoints = mech.heatSinkAdjustmentPoints = 0;
+            mech.weaponsMountedByLocation = false;
             saved.load(mech);
+            CHECK(mech.weaponsMountedByLocation);
             CHECK(mech.heatState.heatMilli == 12345);
             CHECK(mech.heatState.alphaMask == saved.heat.alphaMask);
             CHECK(mech.heatState.alphaExpireTick == 777);
@@ -94,6 +98,7 @@ TEST_CASE("heat production/real mech Save and Load preserve heat on reused objec
         REQUIRE(decodeTaggedRecord(encodeTaggedRecord(saved, mechTag), saved, mechTag));
         mech.heatState.heatMilli = 123; mech.heatState.alphaMask.set();
         saved.load(mech);
+        CHECK_FALSE(mech.weaponsMountedByLocation);
         CHECK(mech.heatState.heatMilli == 0); CHECK(mech.heatState.alphaMask.none());
         CHECK(mech.heatState.alphaExpireTick == 0);
         CHECK(mech.heatSinkAdjustmentPoints == 0); // legacy records re-derive
@@ -802,4 +807,24 @@ TEST_CASE("CombatRetirementProduction/native loader preserves absolute deadlines
         CHECK(objects.weapons[1] == liveBolt);
         CHECK(owner.getCombatClock().frac == before.frac);
     }
+}
+TEST_CASE("campaign save validation rejects unsupported versions before loading a roster") {
+    struct RestoreLogistics {
+        LogisticsData* previous = std::exchange(LogisticsData::instance, nullptr);
+        ~RestoreLogistics() { LogisticsData::instance = previous; }
+    } restore;
+    LogisticsData data;
+    data.setResourcePoints(123);
+    const auto path = (std::filesystem::temp_directory_path() / "mc2-campaign-save-version.fit").string();
+    FitIniFile save;
+    REQUIRE(save.create(path.c_str()) == NO_ERR);
+    save.writeBlock("Version");
+    save.writeIdLong("VersionNumber", -1);
+    save.writeBlock("General");
+    save.close();
+    REQUIRE(save.open(path.c_str()) == NO_ERR);
+    CHECK_FALSE(data.load(save).has_value());
+    CHECK(data.getResourcePoints() == 123);
+    save.close();
+    std::filesystem::remove(path);
 }

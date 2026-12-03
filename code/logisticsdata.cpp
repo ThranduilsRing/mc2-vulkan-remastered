@@ -55,7 +55,8 @@ LogisticsData::~LogisticsData()
 	missionInfo.reset();
 
 #ifndef VIEWER
-	ChatWindow::static_destroy();
+	if (instance == this)
+		ChatWindow::static_destroy();
 #endif
 }
 

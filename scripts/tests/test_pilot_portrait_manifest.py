@@ -18,11 +18,15 @@ def test_stock_mission_one_profiles_use_their_own_portraits():
 
 def test_stock_and_fixture_mod_resolve_to_individual_files(capsys, tmp_path):
     # A repo-built fixture mod stands in for the installed mods (the owner install is never read).
-    make_mod(tmp_path, ROOT / "data/art/pilots")
+    mod = make_mod(tmp_path, ROOT / "data/art/pilots")
+    assert ppm.validate(tmp_path, ROOT)
+    ppm.write_mod(mod, ROOT / "data/art/pilots")
     problems = ppm.validate(tmp_path, ROOT)
     table = capsys.readouterr().out
     assert "pmp_flash\tstock\tdata/art/pilots/06.png" in table
     assert problems == []
+    (mod / "data/art/pilots/demo/30.png").unlink()
+    assert any("demo/30.png does not exist" in problem for problem in ppm.validate(tmp_path, ROOT))
 
 
 def test_atlas_cell_references_fail():
