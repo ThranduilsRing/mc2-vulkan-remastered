@@ -146,7 +146,7 @@ def do_nvprof(a):
     if doc["mission"] != a.mission:
         raise SystemExit(f"[nvprof] {path} belongs to {doc['mission']}, wanted {a.mission}")
     mark = doc["bookmarks"][0]
-    pose = ",".join(str(v) for v in (*mark["pos"][:2], mark["rot"], mark["proj"], mark["alt"]))
+    pose = ",".join(str(v) for v in (*mark["pos"][:2], mark["rot"], mark["proj"], mark["alt"])) + "@120"
     nsys = shutil.which("nsys") or "/workspace/toolchains/nsight-systems/bin/nsys"
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=False)
@@ -155,7 +155,12 @@ def do_nvprof(a):
     prefix = [nsys, "profile", "--trace=vulkan,nvtx", "--vulkan-gpu-workload=batch", "--sample=none",
               "--cpuctxsw=none", "--export=sqlite", "-o", str(trace.with_suffix(""))]
     if a.gpu_index is not None:
-        prefix += [f"--gpu-metrics-devices={a.gpu_index}"]
+        probe = subprocess.run([nsys, "profile", "--gpu-metrics-devices=help"], stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, **console_child.child_kwargs(redirected=True))
+        if probe.returncode or "None of the installed GPUs are supported" in probe.stdout:
+            print("[nvprof] device counters unavailable:\n" + probe.stdout)
+        else:
+            prefix += [f"--gpu-metrics-devices={a.gpu_index}"]
     rc, samples = run_pose(install, out, a.mission, a.duration, pose=pose, prefix=prefix)
     scopes = {name: stats(values) for name, values in samples.items()}
     result = {"floor": FLOOR, "duration_s": a.duration, "poses": [{"mission": a.mission, "label": bookmark,
