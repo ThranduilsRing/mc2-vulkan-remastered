@@ -36,7 +36,7 @@ public:
     GameOSPage& operator=(const GameOSPage&) = delete;
 
     bool load(const char* path);
-    bool useCampaignPickerFrame(bool modsPanel);
+    bool useSoloMissionFrame(int mountX, int mountY, bool modsPanel);
     void clear();
 
     bool isLoaded() const;
