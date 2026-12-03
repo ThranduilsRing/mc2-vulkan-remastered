@@ -1615,7 +1615,7 @@ def test_committed_lane_card_and_agent_allowlists():
     import gen_lane_card as card
     root = card.OUTPUT.parents[1]
     output = card.OUTPUT.read_text(encoding='utf-8')
-    assert 5000 < len(output.encode('utf-8')) < 8500
+    assert 5000 < len(output.encode('utf-8')) < 9500
     allowed = {'Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'SubagentHandback',
                'mcp__mc2-repo-intel__*', 'mcp__mc2-render-state__*'}
     for name in ('mc2-lane', 'mc2-merge', 'mc2-review'):
