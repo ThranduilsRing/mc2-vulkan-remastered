@@ -675,6 +675,8 @@ std::optional<long> SoundSystem::playDigitalStream (mc2::czstring streamName)
         return std::nullopt;
     }
     mc2::overlap::assertMainThread("SoundSystem::playDigitalStream");
+    // Disabled requests still report their objective sink result synchronously.
+    if (!useSound) return startDigitalStream(streamName);
     if (useSound && streamName) pendingStreams.emplace_back(streamName);
     updateDigitalStreams();
     return NO_ERR;
