@@ -1,12 +1,5 @@
-add_definitions(-DUSE_ASSEMBLER_CODE=0)
-add_definitions(-DLINUX_BUILD)
-
-
-set(TEXT_TOOL_SOURCES "main.cpp")
-
-include_directories(${CMAKE_PREFIX_PATH}/include)
-# EXCLUDE_FROM_ALL: links gameos but 165 game-layer symbols are unresolved
-# (see .claude/cleanup/broken-targets.md). Fix later; build explicitly with
-# --target text_tool.
-add_executable(text_tool EXCLUDE_FROM_ALL ${TEXT_TOOL_SOURCES})
+# The standalone tool depends on GameOS but cannot satisfy all its game symbols.
+add_executable(text_tool EXCLUDE_FROM_ALL main.cpp)
+target_compile_definitions(text_tool PRIVATE USE_ASSEMBLER_CODE=0 LINUX_BUILD)
+target_include_directories(text_tool PRIVATE ${CMAKE_PREFIX_PATH}/include)
 target_link_libraries(text_tool gameos windows ${SDL3_LIBRARIES} SDL3_ttf::SDL3_ttf ${ADDITIONAL_LIBS})
