@@ -17,6 +17,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import box_run
 
 
+@pytest.mark.parametrize("kwargs", [{"input": b"script"}, {"long_lived": True}])
+def test_long_ssh_skips_token_pool(monkeypatch, kwargs):
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+    monkeypatch.setattr(box_run.build_tokens, "acquire", lambda **kw: pytest.fail("long SSH took a token"))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stderr=b""))
+    assert box_run.run(["ssh"], **kwargs).returncode == 0
+
+
+def test_short_ssh_reports_pool_timeout(monkeypatch):
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+
+    def acquire(*args, timeout_s, **kwargs):
+        assert timeout_s == 120
+        return box_run.build_tokens.Tokens([], timeout_s, 4)
+
+    monkeypatch.setattr(box_run.build_tokens, "acquire", acquire)
+    monkeypatch.setattr(box_run.subprocess, "run", lambda *args, **kw: pytest.fail("SSH ran without a token"))
+    with pytest.raises(TimeoutError, match="SSH token pool .* exhausted after 120 seconds"):
+        box_run.run(["ssh"])
+
+
 @pytest.fixture(autouse=True)
 def box_transport(monkeypatch, tmp_path):
     monkeypatch.setattr(box_run, "SSH_POOL", tmp_path / "ssh")
