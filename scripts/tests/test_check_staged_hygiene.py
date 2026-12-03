@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,13 +49,9 @@ def scratch():
     return root
 
 
-@pytest.fixture
-def repo(scratch, monkeypatch):
-    for name in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    root = scratch / f"repo-{uuid.uuid4().hex}"
+@pytest.fixture(scope="session")
+def git_template(scratch):
+    root = scratch / "template"
     root.mkdir()
     git(root, "init", "--quiet")
     git(root, "config", "user.name", "Hygiene test")
@@ -65,6 +62,15 @@ def repo(scratch, monkeypatch):
     git(root, "config", "core.hooksPath", str(root / "no-hooks"))
     git(root, "commit", "--quiet", "--allow-empty", "-m", "baseline")
     return root
+
+
+@pytest.fixture
+def repo(scratch, git_template, monkeypatch):
+    for name in ("GIT_INDEX_FILE", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    return shutil.copytree(git_template, scratch / f"repo-{uuid.uuid4().hex}")
 
 
 def stage(repo, path, data):
