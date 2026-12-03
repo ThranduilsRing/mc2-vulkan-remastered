@@ -54,20 +54,33 @@ def failures(kind, rc, output):
         if (rc != 1 or not summaries or len(summaries) != len(re.findall(r'^(?:FAILED|ERROR) ', output, re.M))
                 or not details or not re.search(r'^E\s', details[1], re.M)):
             return ['<runner>']
-        return sorted('\n'.join([node, phase, reason, details[1].strip()])
+        return sorted('\n'.join([node, phase, reason])
                       for phase, node, reason in summaries)
     if kind == 'contracts':
-        rows = re.findall(r'^\s+(\S+)\s+\S+s\s+FAIL\s+<---(.+)$', output, re.M)
-        # Truncated output cannot establish that no additional failure appeared.
-        if not rows or 'lines elided' in output:
+        rows = re.findall(r'^  (\S+) +\d+\.\d+s +FAIL +<---(.*)$', output, re.M)
+        if rc != 1 or not rows:
             return ['<runner>']
+        full = re.split(r'^={5,}\n  CONTRACT CHECK RESULTS$', output, maxsplit=1, flags=re.M)[0]
         failures = []
         for name, reason in rows:
-            detail = re.search(r'^  --- ' + re.escape(name) + r' ---\n(.*?)(?=^  --- |\Z)', output, re.M | re.S)
-            if not detail or not detail[1].strip():
+            header = re.escape(name) + r' ---\n'
+            detail = re.search(r'^--- ' + header + r'(.*?)(?=^--- |\Z)', full, re.M | re.S)
+            if not detail:
+                detail = re.search(r'^  --- ' + header + r'(.*?)(?=^  --- |\Z)', output, re.M | re.S)
+            if not detail or not detail[1].strip() or 'lines elided' in detail[1]:
                 return ['<runner>']
-            failures.append('\n'.join([name, reason.strip(), detail[1].strip()]))
-        return sorted(failures)
+            if name in ('kit_art', 'tools_tests'):
+                # The tools runner prints one violation per failing test. Its
+                # repeated pytest tails show only the last few failures.
+                violations = re.findall(r'^ *VIOLATION: (.+)$', detail[1], re.M)
+                if not violations:
+                    return ['<runner>']
+                for violation in violations:
+                    match = re.fullmatch(r'(\S+): NEW failure \(not in the ledger\)', violation)
+                    failures.append(name + '\n' + match[1] if match else '<runner>')
+            else:
+                failures.append('\n'.join([name, reason.strip(), detail[1].strip()]))
+        return sorted(set(failures))
     # A matching target alone cannot excuse a new compiler/linker failure.
     errors = re.findall(r'^.*?(?:fatal error |error [A-Z]+\d+:|CMake Error).*$', output, re.M)
     return sorted(set(re.sub(r'\s+', ' ', line.strip()) for line in errors)) or ['<runner>']
@@ -104,9 +117,31 @@ def inherited(current, previous, root, baseline):
     return '<runner>' not in current and normalized(current, root) <= normalized(previous, baseline)
 
 
+def baseline_receipt(base, kind):
+    receipt = receipt_path(base)
+    try:
+        doc = json.loads(receipt.read_text(encoding='utf-8'))
+        if doc.get('schema') != SCHEMA or doc.get('tip') != base:
+            return None
+        row, = (row for row in doc['rows'] if row['name'] == kind)
+        if row['status'] == 'PASS':
+            return [], ROOT, str(receipt)
+        if row['status'] in ('NEW', 'INHERITED'):
+            log = Path(row['log'])
+            if log.parts[-3:] == ('finish', base, kind + '.log'):
+                ids = failures(kind, 1, log.read_text(encoding='utf-8', errors='replace'))
+                if '<runner>' not in ids:
+                    return ids, ROOT, str(receipt)
+    except (OSError, AttributeError, KeyError, TypeError, ValueError):
+        return None
+
+
 def baseline_check(root, base, kind, ids):
-    # One reusable source/build tree per assigned worktree, on its A: volume.
-    # Never reuse failure evidence: fixtures, toolchains and environment can change.
+    if kind in ('pytest', 'contracts'):
+        cached = baseline_receipt(base, kind)
+        if cached is not None:
+            return cached
+    # Targeted baseline runs are not full-tip receipts.
     tree = root / 'build-finish-base'
     saved = Path(PROOF_ROOT) / root.name / 'finish-base' / base / (kind + '.json')
     with TreeLock(str(RECEIPTS / 'finish-base' / (root.name + '.lock')), wait_s=600):
