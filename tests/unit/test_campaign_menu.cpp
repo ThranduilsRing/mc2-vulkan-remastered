@@ -4,6 +4,7 @@
 #include "../../mclib/campaign_mod_catalogue.h"
 #include <filesystem>
 #include <fstream>
+#include <set>
 
 namespace {
 namespace fs = std::filesystem;
@@ -96,7 +97,7 @@ TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsi
         CHECK_FALSE(entry.author.empty());
         CHECK(entry.text.find("((") == std::string::npos);
         CHECK(entry.text.find("[Magic]") == std::string::npos);
-        if (entry.key == "keid-v::campaign") { CHECK(entry.text == "[Keid-V] Young Clan Rebellion"); CHECK(entry.author == "SirRunOn"); CHECK(entry.group == "MC2X"); }
+        if (entry.key == "keid-v::campaign") { CHECK(entry.text == "[Keid-V] Young Clan Rebellion"); CHECK(entry.author == "SirRunOn"); CHECK(entry.group.empty()); }   // standalone (owner 12-03)
         if (entry.key == "other-mod::campaign") { CHECK(entry.text == "Other Campaign"); CHECK(entry.group.empty()); }
         if (entry.key == "MC2X-DEE::tutorial") { CHECK(entry.group == "MC2X"); CHECK(entry.text == "Metropolitan - Dead End"); CHECK(entry.author == "Wolfman"); }
         if (entry.key == "exodus-original::exodus") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Exodus (0 missions)"); CHECK(entry.author == "Magic"); }
@@ -105,23 +106,28 @@ TEST_CASE("campaign menu/Game List rows: untagged stock, tagged Keid-V, collapsi
         if (entry.key == "laskos::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Lasko's Legion"); CHECK(entry.author == "Mechlab"); }
         if (entry.key == "magic-expansion::campaign") { CHECK(entry.group == "MechCommander Omnitech"); CHECK(entry.text == "Magic Expansion"); CHECK(entry.author == "Magic"); }
     }
-    const std::vector<std::string> none, all{"MC2X", "MechCommander Omnitech", "Other Campaigns"};
+    const std::vector<std::string> none, all{"MC2X", "MechCommander Omnitech"};
+    // Campaigns of no family (Keid V, other-mod) are top-level rows right after the stock ones, then the family folders.
+    const auto standalone = [](const auto& rows) {
+        return std::set<std::pair<std::string, std::string>>{{rows[2].key, rows[2].text}, {rows[3].key, rows[3].text}};
+    };
+    const std::set<std::pair<std::string, std::string>> expectedStandalone{
+        {"keid-v::campaign", "[Keid-V] Young Clan Rebellion"}, {"other-mod::campaign", "Other Campaign"}};
     const auto closed = campaignListRows(entries, none);
-    REQUIRE(closed.size() == 5);
+    REQUIRE(closed.size() == 6);
     CHECK((closed[0].key == kStockNoModKey && closed[0].text == "Carver V"));
     CHECK((closed[1].key == "::tutorial" && closed[1].text == "Training Sims"));
-    CHECK((closed[2].key == "group:MC2X" && closed[2].text == "+ MC2X (3)"));
-    CHECK((closed[3].key == "group:MechCommander Omnitech" && closed[3].text == "+ MechCommander Omnitech (5)"));
-    CHECK((closed[4].key == "other-mod::campaign" && closed[4].text == "Other Campaign"));   // a family of one is top level
+    CHECK(standalone(closed) == expectedStandalone);
+    CHECK((closed[4].key == "group:MC2X" && closed[4].text == "+ MC2X (2)"));
+    CHECK((closed[5].key == "group:MechCommander Omnitech" && closed[5].text == "+ MechCommander Omnitech (5)"));
     const auto open = campaignListRows(entries, all);
     REQUIRE(open.size() == 13);
-    CHECK((open[2].text == "- MC2X (3)" && open[4].key == "MC2X-DEE::tutorial" && open[4].text == "    Metropolitan - Dead End"));
-    CHECK((open[5].key == "keid-v::campaign" && open[5].text == "    [Keid-V] Young Clan Rebellion"));
-    CHECK((open[6].text == "- MechCommander Omnitech (5)" && open[7].key == "clan-wars::campaign" && open[10].key == "laskos::campaign"));
-    CHECK((open[11].key == "magic-expansion::campaign" && open[11].text == "    Magic Expansion"));
-    CHECK((open[8].key == "exodus-original::exodus" && open[8].text == "    Exodus (0 missions)"));
-    CHECK((open[9].key == "exodus-mco::campaign" && open[9].text == "    Exodus (1 mission)"));
-    CHECK((open[12].key == "other-mod::campaign" && open[12].text == "Other Campaign"));
+    CHECK(standalone(open) == expectedStandalone);
+    CHECK((open[4].text == "- MC2X (2)" && open[6].key == "MC2X-DEE::tutorial" && open[6].text == "    Metropolitan - Dead End"));
+    CHECK((open[7].text == "- MechCommander Omnitech (5)" && open[8].key == "clan-wars::campaign" && open[11].key == "laskos::campaign"));
+    CHECK((open[12].key == "magic-expansion::campaign" && open[12].text == "    Magic Expansion"));
+    CHECK((open[9].key == "exodus-original::exodus" && open[9].text == "    Exodus (0 missions)"));
+    CHECK((open[10].key == "exodus-mco::campaign" && open[10].text == "    Exodus (1 mission)"));
     fs::remove_all(root);
 }
 
@@ -140,12 +146,13 @@ TEST_CASE("campaign menu/owner legacy manifests group MC2X packs and retain auth
         const auto entries = modCampaignEntries(scanModCampaigns(root), "");
         const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.key == campaignKey(id, fit); });
         REQUIRE(entry != entries.end());
-        CHECK(entry->group == "MC2X");
+        CHECK(entry->group == (std::string_view(id) == "keid-v" ? "" : "MC2X"));   // Keid V is standalone (owner 12-03)
         CHECK(entry->author == author);
     }
     const auto rows = campaignListRows(modCampaignEntries(scanModCampaigns(root), ""), {});
-    REQUIRE(rows.size() == 3);
-    CHECK(rows.back().text == "+ MC2X (3)");
+    REQUIRE(rows.size() == 4);
+    CHECK(rows[2].key == campaignKey("keid-v", "ycr"));
+    CHECK(rows.back().text == "+ MC2X (2)");
     fs::remove_all(root);
 }
 
