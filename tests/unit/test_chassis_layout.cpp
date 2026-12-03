@@ -9,6 +9,7 @@
 #include <map>
 #include <iostream>
 #include <cstring>
+#include <charconv>
 #include <functional>
 #include <expected>
 #include "Gates/gate_cold.h"
@@ -402,10 +403,25 @@ struct LogisticsData {
     }
 };
 LogisticsData* LogisticsData::instance = nullptr;
+struct CriticalTable {
+    std::map<std::pair<int, int>, std::string> cells;
+    int readString(int row, int col, char* out, std::size_t size) const {
+        const auto it = cells.find({row, col});
+        if (it == cells.end() || it->second.size() >= size) return -1;
+        std::memcpy(out, it->second.c_str(), it->second.size() + 1);
+        return NO_ERR;
+    }
+};
 struct Chassis {
     mc2pkg::PackageChassis package;
     std::string fileName = "fixture";
     bool armorEditable = true;
+    bool omniMech = false;
+    bool stockMountsKnown = false;
+    std::array<std::vector<unsigned>, 8> stockWeaponSlots;
+    void readStockMounts(const std::string& authoredName, const CriticalTable* file) {
+#include "layout_stock_mounts.inc"
+    }
     int baseCost = 100, maxWeight = 100, baseArmor = 80, maxArmor = 432;
     mc2::armor::Allocation baseArmorLoc{9,11,9,9,8,8,9,9,4,2,2};
     std::array<int, 8> structure{3,31,21,21,17,17,21,21};
@@ -577,6 +593,73 @@ TEST_CASE("chassis_layout: lab bulk edits strip weapons, fill armor to every lim
     CHECK_FALSE(v.fillArmor()); CHECK_FALSE(v.stripArmor()); CHECK(v.componentCount == 0);
     LogisticsData::instance = nullptr;
 }
+TEST_CASE("chassis_layout: production CSV mount scan counts distinct items across designer variants") {
+    using namespace deployment_seam;
+    LogisticsData database;
+    database.components = {{41, COMPONENT_FORM_WEAPON_ENERGY}, {42, COMPONENT_FORM_WEAPON_MISSILE}};
+    LogisticsData::instance = &database;
+    const CriticalTable designer{{
+        {{4, 2}, "4"}, {{20, 1}, "VariantInfo"}, {{101, 1}, "ComponentPlacement"},
+        {{26, 5}, "41"}, {{102, 3}, "0"}, {{103, 3}, "0"},
+        {{117, 1}, "VariantInfo"}, {{198, 1}, "ComponentPlacement"},
+        {{123, 5}, "41"}, {{124, 5}, "42"}, {{125, 5}, "42"},
+        {{199, 3}, "0"}, {{200, 3}, "1"}, {{201, 3}, "1"}, {{202, 3}, "2"},
+    }};
+    Chassis atlas;
+    atlas.readStockMounts("Atlas", &designer);
+    REQUIRE(atlas.stockMountsKnown);
+    CHECK_FALSE(atlas.omniMech);
+    CHECK(atlas.stockWeaponSlots[0].empty());
+    const std::vector<unsigned> expected{Energy, Missile, Missile};
+    CHECK(atlas.stockWeaponSlots[4] == expected);
+    Chassis madCat;
+    madCat.readStockMounts("Mad Cat", &designer);
+    CHECK(madCat.omniMech);
+
+    const CriticalTable missing;
+    const CriticalTable empty{{{{20, 1}, "VariantInfo"}, {{101, 1}, "ComponentPlacement"}, {{26, 5}, "41"}}};
+    Chassis withoutTable, withEmptyTable;
+    withoutTable.readStockMounts("Atlas", &missing);
+    withEmptyTable.readStockMounts("Atlas", &empty);
+    CHECK_FALSE(withoutTable.stockMountsKnown);
+    CHECK(withEmptyTable.stockMountsKnown);
+    CHECK(withEmptyTable.stockWeaponSlots[0].empty());
+    LogisticsData::instance = nullptr;
+}
+
+TEST_CASE("chassis_layout: Omni identity fixes armor and missing tables keep compatibility") {
+    using namespace deployment_seam;
+    CHECK(stockOmniMech("Mad Cat"));
+    CHECK(stockOmniMech("MW5 Timber Wolf"));
+    CHECK_FALSE(stockOmniMech("Hollander"));
+
+    std::array<std::vector<unsigned>, 8> slots;
+    auto missile = weapon();
+    missile.mountMask = Missile;
+    const std::vector<LocationItem> loadout{{missile, 4, -1, 0}};
+    CHECK(matchLocationMounts(stockWeaponLayout(slots, false, false), loadout, 4));
+    CHECK_FALSE(matchLocationMounts(stockWeaponLayout(slots, false, true), loadout, 4));
+    slots[4].push_back(Missile);
+    CHECK(matchLocationMounts(stockWeaponLayout(slots, false, true), loadout, 4));
+    CHECK_FALSE(matchLocationMounts(stockWeaponLayout(slots, false, true), {{missile, 5, -1, 0}}, 5));
+
+    Chassis chassis;
+    chassis.omniMech = stockOmniMech("Mad Cat");
+    LogisticsComponent plating{25, COMPONENT_FORM_BULK, 32};
+    LogisticsVariant variant;
+    variant.chassis = &chassis;
+    variant.componentCount = 1;
+    variant.components[0].component = &plating;
+    const auto before = variant.armorAllocation();
+    CHECK_FALSE(variant.stepArmor(1, -1));
+    CHECK_FALSE(variant.stripArmor());
+    CHECK_FALSE(variant.fillArmor());
+    CHECK(variant.armorAllocation() == before);
+    CHECK(variant.componentCount == 1);
+    chassis.omniMech = stockOmniMech("Hollander");
+    CHECK(variant.stepArmor(1, -1));
+}
+
 // Owner report 2026-11-23: "LAYOUT WARNING" on a Marauder MAD-3R BT with an Ultra AC and a machine gun in the
 // centre torso (hardpoints B + A). The MG's mount mask was Ballistic only, so both guns wanted the one B mount.
 TEST_CASE("chassis_layout: machine gun uses the anti-personnel hardpoint and a failure names its item") {
