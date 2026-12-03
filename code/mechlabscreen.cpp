@@ -399,7 +399,9 @@ void MechLabScreen::begin()
 				// The mech's own variant is always offered, even when some of its parts are not for sale yet (owner 12-03:
 				// a Razorback Prime missing from its own list crashed the lab).
 				const bool own = mc2::str::iequals( pVar[i]->getName(), pVariant->getName() );
-				if ( own || pVar[i]->allComponentsAvailable() )
+				// A chassis's stock Prime loadout is its starter design: never locked by what the campaign sells (owner 12-03).
+				const bool prime = pVar[i]->isDesignerMech() && pVar[i]->getName().find( "Prime" ) != std::string::npos;
+				if ( own || prime || pVar[i]->allComponentsAvailable() )
 				{
 					variantList.AddItem( pVar[i]->getName().c_str(), rects[1].getColor() );
 					if ( own )
