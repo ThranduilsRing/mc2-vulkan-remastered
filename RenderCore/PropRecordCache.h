@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -16,17 +17,29 @@ struct PropLodTierCache {
 
     template<class TierOf, class Retype>
     bool refresh(std::span<const Instance> store, bool rebound, TierOf tierOf, Retype retype) {
-        bool changed = rebound || emitted.size() != store.size();
-        for (size_t i = 0; i < store.size(); ++i)
-            changed |= i >= emitted.size() || emitted[i] != tierOf(i);
-        if (!changed) return false;
+        std::bitset<Tiers> changed;
+        bool snapshotsChanged = rebound || emitted.size() != store.size();
+        if (snapshotsChanged) {
+            changed.set();
+        } else {
+            for (size_t i = 0; i < store.size(); ++i) {
+                const uint8_t previous = emitted[i];
+                const uint8_t next = tierOf(i);
+                if (previous == next) continue;
+                snapshotsChanged = true;
+                if (previous < Tiers) changed.set(previous);
+                if (next < Tiers) changed.set(next);
+            }
+        }
+        if (!snapshotsChanged) return false;
         emitted.resize(store.size());
-        for (auto& tier : tiers) tier.clear();
+        for (size_t tier = 0; tier < Tiers; ++tier)
+            if (changed[tier]) tiers[tier].clear();
         for (size_t i = 0; i < store.size(); ++i) {
             const uint8_t tier = tierOf(i);
             emitted[i] = tier;
             // Out-of-range snapshots are emitted directly (LOD blend bands).
-            if (tier < Tiers) tiers[tier].push_back(retype(store[i], tier));
+            if (tier < Tiers && changed[tier]) tiers[tier].push_back(retype(store[i], tier));
         }
         return true;
     }
