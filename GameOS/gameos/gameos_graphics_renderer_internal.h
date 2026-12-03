@@ -29,63 +29,47 @@ class gosRenderer {
         void initHeadless();   // --headless: state only, no device calls (gameos_graphics.cpp)
 
         uint32_t addTexture(gosTexture* texture) {
-            gosASSERT(texture);
-            textureList_.push_back(texture);
-            return static_cast<uint32_t>((textureList_.size()-1));
+            const auto slot = static_cast<uint32_t>(textureList_.size());
+            textureList_.emplace_back(texture);
+            return slot;
         }
 
         uint32_t addFont(gosFont* font) {
-            gosASSERT(font);
-            fontList_.push_back(font);
-            return static_cast<uint32_t>((fontList_.size()-1));
+            const auto slot = static_cast<uint32_t>(fontList_.size());
+            fontList_.emplace_back(font);
+            return slot;
         }
 
-		uint32_t addVertexDeclaration(gosVertexDeclaration* vdecl) {
-			gosASSERT(vdecl);
-			vertexDeclarationList_.push_back(vdecl);
-			return static_cast<uint32_t>((vertexDeclarationList_.size() - 1));
-		}
+        uint32_t addVertexDeclaration(gosVertexDeclaration* declaration) {
+            const auto slot = static_cast<uint32_t>(vertexDeclarationList_.size());
+            vertexDeclarationList_.emplace_back(declaration);
+            return slot;
+        }
 
-        // TODO: do same as with texture?
         void deleteFont(gosFont* font) {
-            // FIXME: bad use object list, with stable ids
-            // to not waste space
-            
-            struct equals_to {
-                gosFont* fnt_;
-                bool operator()(gosFont* fnt) {
-                    return fnt == fnt_;
-                }
-            };
-
-            equals_to eq;
-            eq.fnt_ = font;
-
-            std::vector<gosFont*>::iterator it = 
-                std::find_if(fontList_.begin(), fontList_.end(), eq);
-            if(it != fontList_.end())
-            {
-                gosFont* font = *it;
-                const bool wasCurrent = (curTextAttribs_.FontHandle == font);
-                if(0 == gosFont::destroy(font))
-                {
-                    fontList_.erase(it);
-                    // the current text font must not dangle: drawText / TextStringLength treat null as "no font"
-                    if(wasCurrent)
-                        curTextAttribs_.FontHandle = nullptr;
+            const auto entry = std::find(fontList_.begin(), fontList_.end(), font);
+            if (entry == fontList_.end()) {
+                return;
+            }
+            const bool wasCurrent = (curTextAttribs_.FontHandle == *entry);
+            if (gosFont::destroy(*entry) == 0) {
+                fontList_.erase(entry);
+                // the current text font must not dangle: drawText / TextStringLength treat null as "no font"
+                if (wasCurrent) {
+                    curTextAttribs_.FontHandle = nullptr;
                 }
             }
         }
 
-		bool deleteVertexDeclaration(gosVertexDeclaration* vdecl) {
-			std::vector<gosVertexDeclaration*>::iterator it = std::find(vertexDeclarationList_.begin(), vertexDeclarationList_.end(), vdecl);
-			if (it != vertexDeclarationList_.end())
-			{
-				vertexDeclarationList_.erase(it);
-				return true;
-			}
-			return false;
-		}
+        bool deleteVertexDeclaration(gosVertexDeclaration* declaration) {
+            const auto entry = std::find(vertexDeclarationList_.begin(),
+                                         vertexDeclarationList_.end(), declaration);
+            if (entry == vertexDeclarationList_.end()) {
+                return false;
+            }
+            vertexDeclarationList_.erase(entry);
+            return true;
+        }
 
         gosFont* findFont(const char* font_id) {
             
