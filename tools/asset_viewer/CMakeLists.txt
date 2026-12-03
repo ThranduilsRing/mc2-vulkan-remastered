@@ -40,6 +40,8 @@ add_library(mc2_tglloader STATIC
     "${CMAKE_SOURCE_DIR}/3rdparty/detmath/openlibm.cpp"
     "${CMAKE_SOURCE_DIR}/GameOS/src/platform_str.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/file.cpp"
+    "${CMAKE_SOURCE_DIR}/mclib/inifile.cpp"
+    "${CMAKE_SOURCE_DIR}/mclib/inifile_read.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/vfs.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/vfs_index.cpp"
     "${CMAKE_SOURCE_DIR}/mclib/pak_zip.cpp"

@@ -46,6 +46,10 @@
 #include <fstream>
 #include <span>
 #include "vfs_internal.h"
+#include "inifile.h"
+#include "mech3d.h"
+#include "tgl.h"
+#include <unordered_set>
 #include "../code/purchase_catalog.h"
 
 
@@ -533,6 +537,64 @@ static void IndexModDataCached(
         mc2::fmt::print_out("[mod] [{}] skipped {:d} dot-entr{} (ruling C4)\n",
                mc2::fmt::safe(modId), mc2::fmt::as_i32(skippedDot), mc2::fmt::safe(skippedDot == 1 ? "y" : "ies"));
     fflush(stdout);
+}
+
+// The compat kits carry legacy binary mech art. Detached-arm shapes identify the
+// chassis; its appearance INI supplies explicit LOD and shadow names.
+static std::unordered_set<std::string> compatMechAssets(
+    const std::unordered_map<std::string, const ModFileEntry*>& files)
+{
+    constexpr std::string_view dir = "data/tgl/";
+    std::unordered_set<std::string> models, textures;
+    for (const auto& [key, entry] : files) {
+        if (!key.starts_with(dir) || key.find('/', dir.size()) != std::string::npos || !key.ends_with("leftarm.tgl"))
+            continue;
+        const std::string base = key.substr(0, key.size() - std::string_view("leftarm.tgl").size());
+        models.insert(base + ".ini");
+        for (auto suffix : {".tgl", "leftarm.tgl", "rightarm.tgl", "fallforwarddam.tgl", "fallbackwarddam.tgl"})
+            models.insert(base + suffix);
+        for (const auto* gesture : MechAnimationNames)
+            models.insert(base + NormalizeKey(gesture) + ".agl");
+
+        const auto ini = files.find(base + ".ini");
+        if (ini == files.end()) continue;
+        const auto& [iniKey, iniEntry] = *ini;
+        FitIniFile fit;
+        if (fit.open(iniEntry->path.c_str(), READ, 0, true) != NO_ERR ||
+            fit.seekBlock("TGLData") != NO_ERR)
+            continue;
+        auto addShape = [&](const char* field) {
+            char name[256];
+            if (fit.readIdString(field, name, sizeof(name) - 1) == NO_ERR)
+                models.insert(std::string(dir) + NormalizeKey(name) + ".tgl");
+        };
+        for (const auto* field : {"FileName", "FileName0", "FileName1", "FileName2", "ShadowName"})
+            addShape(field);
+    }
+    for (const auto& key : models) {
+        const auto file = files.find(key);
+        if (!key.ends_with(".tgl") || file == files.end()) continue;
+        const auto& [shapeKey, shapeEntry] = *file;
+        // Stock multishape header: version, node count, then the TG_Texture table.
+        std::ifstream binary(shapeEntry->path, std::ios::binary); // path-audit: loose-only; inspect the indexed kit file before mounting it.
+        uint32_t header[3];
+        if (!binary.read(reinterpret_cast<char*>(header), sizeof(header)) ||
+            header[0] != 0xBAFDECAF || header[2] > kMaxShapeTextures) continue;
+        for (uint32_t i = 0; i < header[2]; ++i) {
+            TG_Texture texture{};
+            if (!binary.read(reinterpret_cast<char*>(&texture), sizeof(texture))) break;
+            const auto name = NormalizeKey(std::string_view(texture.textureName,
+                std::find(std::begin(texture.textureName), std::end(texture.textureName), '\0')));
+            textures.insert(name.substr(name.find_last_of('/') + 1));
+        }
+    }
+    for (const auto& [key, entry] : files) {
+        if (!key.starts_with(dir) || !key.ends_with(".tga")) continue;
+        const auto sizeEnd = key.find('/', dir.size());
+        if (sizeEnd != std::string::npos && key.find_first_not_of("0123456789", dir.size()) == sizeEnd &&
+            textures.contains(key.substr(sizeEnd + 1))) models.insert(key);
+    }
+    return models;
 }
 
 // ---------------------------------------------------------------------------
@@ -1046,6 +1108,21 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     }
 
     // Index dependencies in declared order (dep[0] > dep[1] > ...).
+    std::vector<std::unordered_map<std::string, ModFileEntry>> compatLayers(deps.size());
+    std::unordered_map<std::string, const ModFileEntry*> compatFiles;
+    for (size_t i = 0; i < deps.size(); ++i) {
+        const auto& dep = deps[i];
+        if (!mc2::mods::stockCompatModels(stockMode, dep)) continue;
+        const auto dir = (std::filesystem::path(absRoot) / dep / "data" / "").generic_string();
+        std::error_code ec;
+        if (!std::filesystem::is_directory(dir, ec)) continue;
+        std::unordered_map<std::string, std::vector<std::string>> shadowed;
+        auto& layer = compatLayers[i];
+        if (!TryLoadModCache(layer, shadowed, absRoot, dep.c_str(), dir.c_str()))
+            IndexModDataCached(layer, shadowed, absRoot, dep.c_str(), dir.c_str(), "data/");
+        for (const auto& [key, entry] : layer) compatFiles.try_emplace(key, &entry);
+    }
+    const auto mechAssets = compatMechAssets(compatFiles);
     for (size_t i = 0; i < deps.size(); i++) {
         const std::string& dep = deps[i];
         char depDataDir[MAX_PATH];
@@ -1056,16 +1133,23 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
             fflush(stdout);
             continue;
         }
-        {
+        size_t before = g_modIndex.size();
+        if (mc2::mods::stockCompatModels(stockMode, dep)) {
+            for (const auto& [key, entry] : compatLayers[i]) {
+                if (!mechAssets.contains(key)) continue;
+                const auto [where, inserted] = g_modIndex.try_emplace(key, entry);
+                if (!inserted)
+                    g_shadowedBy[key].push_back(dep);
+            }
+        } else {
             const std::string depJson = std::string(absRoot) + dep + "/mod.json";
             if (auto dj = ReadModJson(depJson.c_str()); dj && !dj->capabilities.empty())
                 g_modCapabilities[dep] = dj->capabilities;
             if (std::filesystem::exists(std::filesystem::path(absRoot) / dep / "data" / "defs" / "equipment"))
                 g_modCapabilities[dep].push_back("equipment_add");
+            if (!TryLoadModCache(g_modIndex, g_shadowedBy, absRoot, dep.c_str(), depDataDir))
+                IndexModDataCached(g_modIndex, g_shadowedBy, absRoot, dep.c_str(), depDataDir, "data/");
         }
-        size_t before = g_modIndex.size();
-        if (!TryLoadModCache(g_modIndex, g_shadowedBy, absRoot, dep.c_str(), depDataDir))
-            IndexModDataCached(g_modIndex, g_shadowedBy, absRoot, dep.c_str(), depDataDir, "data/");
         crashbundle_mod(dep.c_str(), static_cast<int>(i + 1));
         mc2::fmt::print_out("[mod] [{:d}/{:d}] dep '{}': {:d} new files\n",
                mc2::fmt::as_size(i+2), mc2::fmt::as_size(deps.size()+1), dep.c_str(), mc2::fmt::as_size(g_modIndex.size() - before));
@@ -1099,7 +1183,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         };
         for (auto it = g_modIndex.begin(); it != g_modIndex.end(); ) {
             const auto& [k, entry] = *it;
-            if (entry.modId != "mc2-industrial-kit" && entry.modId != "mc2-vehicle-kit" && mc2::mods::replacesStockProp(k, inPack, inStock)) {
+            if (!mc2::mods::stockCompatModels(true, entry.modId) && entry.modId != "mc2-industrial-kit" &&
+                entry.modId != "mc2-vehicle-kit" && mc2::mods::replacesStockProp(k, inPack, inStock)) {
                 it = g_modIndex.erase(it); ++propsKept;
             } else ++it;
         }
