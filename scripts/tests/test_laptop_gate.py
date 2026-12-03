@@ -77,7 +77,6 @@ def test_seed_verifies_marker_manifest_and_bytes(tmp_path, monkeypatch, capsys, 
         return (0, json.dumps(identity)) if "ConvertTo-Json" in cmd else (0, "SHA256\n" + want)
     monkeypatch.setattr(laptop_gate, "PC_SEED", tmp_path)
     monkeypatch.setattr(laptop_gate, "ssh", ssh)
-    monkeypatch.setattr(laptop_gate, "seed_stock", lambda: None)
     monkeypatch.setattr(laptop_gate, "scp", lambda *a: transfers.append(a))
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0))
     monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path)
@@ -120,8 +119,6 @@ def test_pc_seed_refreshes_from_published_only_when_stale(tmp_path, monkeypatch)
 
 
 def test_pack_ships_only_candidate_files_that_differ(tmp_path, monkeypatch):
-    if gate_hosts.current_host() != "pc" and not laptop_gate.PC_REF.exists():
-        pytest.skip(f"PC reference tree {laptop_gate.PC_REF} is absent on this host")
     gate = tmp_path / "gate"
     install = gate / "drv/E/mc2-installs/install-stock-abc"   # the candidate, not INSTALL (the published v0.4)
     (install / "shaders").mkdir(parents=True)
@@ -221,23 +218,6 @@ def test_from_payload_rejects_drifted_unchanged_file(tmp_path):
 @pytest.mark.parametrize("sm,rc", [({"verdict": "PASS"}, 0), ({"verdict": "FAIL"}, 1), ({}, 1), ({"gate_rc": 1}, 1)])
 def test_driver_exits_zero_only_on_pass(sm, rc):
     assert laptop_gate.exit_code(sm) == rc
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Pinned PC reference kits under E:/mc2-ref; no mods on the Linux box")
-def test_ref_sums_cover_both_pinned_kits_and_refcheck_flags_a_bad_file(tmp_path, monkeypatch):
-    if gate_hosts.current_host() != "pc" and not laptop_gate.PC_REF.exists():
-        pytest.skip(f"PC reference tree {laptop_gate.PC_REF} is absent on this host")
-    text = laptop_gate.ref_sums(ROOT)
-    rels = [line.split("  ", 1)[1] for line in text.splitlines()]
-    assert any(r.startswith("packages/mc2-industrial-kit/") for r in rels)
-    assert any(r.startswith("packages/mc2-vehicle-kit/") for r in rels)
-    assert "scifi-kit/mapping/inventory.csv" in rels
-    monkeypatch.setattr(laptop_gate, "REF", str(tmp_path))
-    (tmp_path / "a.txt").write_bytes(b"x")
-    good = hashlib.sha256(b"x").hexdigest()
-    (tmp_path / "S").write_text(f"{good}  a.txt\n{good}  b.txt\n", encoding="utf-8")
-    assert laptop_gate.r_refcheck(tmp_path / "S") == ["ref mismatch: b.txt"]
-    assert laptop_gate.r_refcheck(tmp_path / "none") == [f"missing {tmp_path / 'none'}"]
 
 
 def test_toolchain_problems_names_each_missing_tool_and_skips_sccache_when_the_cache_is_off(tmp_path, monkeypatch):
@@ -633,7 +613,7 @@ def test_nightly_resolves_published_tip_after_long_data_seed(monkeypatch):
     from types import SimpleNamespace
     state = {"seeded": False}
     new_head = "d" * 40
-    for name in ("cooked_preflight", "provision", "seed", "seed_ref", "sync_mods", "sync_tree", "scp"):
+    for name in ("cooked_preflight", "provision", "seed", "sync_mods", "sync_tree", "scp"):
         monkeypatch.setattr(laptop_gate, name, lambda *a, **kw: None)
     monkeypatch.setattr(laptop_gate, "seed_battery", lambda: state.update(seeded=True))
     def resolve(*a, **kw):

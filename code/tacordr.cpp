@@ -931,6 +931,7 @@ long TacticalOrder::execute (MechWarriorPtr warrior, long& message) {
 			attackParams.method = ATTACKMETHOD_RANGED;
 			attackParams.pursue = TRUE;
 			attackParams.range = FIRERANGE_OPTIMAL;
+			attackParams.targetPoint = moveParams.wayPath.numPoints > 0 ? getWayPoint(0) : warrior->getVehicle()->getPosition();
 			message = RADIO_GUARD;
 			break;
 		case TACTICAL_ORDER_STOP:

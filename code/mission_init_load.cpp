@@ -1,4 +1,5 @@
 #include "brain_execution_policy.h"
+#include "brain_tactic_select.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "../GameOS/gameos/vk_render_infra.h"
 #include "../GameOS/gameos/diagnostic_trace.h"
@@ -245,7 +246,7 @@ void Mission::loadMissionFitOpord(MissionInitFrame& f) {
 					rt->opordType[1] = brainOpordTypeId(b.secondary.type);
 					rt->opordType[2] = brainOpordTypeId(b.tertiary.type);
 					rt->opordCursor  = 0;
-					// Load weighted Tactics (MC2_TACTIC_WEIGHTS selects per tick; _WEIGHTS_B applies to attacks).
+					// Load the archetype's weighted combat tactics.
 					for (int ti = 0; ti < b.tacticCount; ++ti) {
 						int tidx = brainTacticNameToIndex(b.tacticName[ti]);
 						if (tidx >= 0 && tidx < tactic_table::kCount) rt->tacticWeights[tidx] = b.tacticWeight[ti];
@@ -417,12 +418,9 @@ void Mission::loadBrainRuntime(MissionInitFrame& f) {
 void Mission::loadTacticWeights(MissionInitFrame& f) {
 	auto& missionName = f.missionName; auto& numWarriors = f.numWarriors;
 	// TACTIC-WEIGHTS-A: load [Tactics] block from <missionName>_ai.fit into tacticWeights[].
-	// Gate: MC2_TACTIC_WEIGHTS=1 (default OFF).
-	// File absence is silent. Block absence is silent (all weights stay zero).
+	// File or block absence leaves the warrior's existing weights in place.
 	// Format: one float entry per tactic by short name, e.g. "f StopAndFire = 0.30"
-	// Normalisation is enforced at load time (sum→1); weightsNormalized flag set.
-	// Both raw-zero and absent-block warriors keep tacticWeights all-zero (FIT fallback
-	// uses uniform weights via the all-zero branch in applyPilotModulation).
+	// Positive mission weights are normalized and serve as defaults for warriors without archetype weights.
 	if (mc2::gate::get<"MC2_TACTIC_WEIGHTS">()) {
 		char tacFitName[256];
 		mc2::fmt::to_buf(tacFitName, "{}{}_ai.fit", mc2::fmt::safe(missionPath), mc2::fmt::safe(missionName));
@@ -455,7 +453,7 @@ void Mission::loadTacticWeights(MissionInitFrame& f) {
 							w->setBrainRuntimeMode(BrainRuntimeMode::Legacy);
 						}
 						MechBrainRuntime* rt = w->getBrainRuntime();
-						if (rt) {
+						if (rt && !hasTacticWeights(rt->tacticWeights) && sum > 0.0f) {
 							std::memcpy(rt->tacticWeights, loadedWeights, sizeof(rt->tacticWeights));
 							rt->weightsNormalized = 1;
 							loadCount++;

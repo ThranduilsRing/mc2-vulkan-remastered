@@ -343,7 +343,7 @@ TEST_CASE("game rules: the published snapshot defaults and republishes") {
     CHECK(current() == GameRules{});
 }
 
-// Dialog contract (code/gamerulesdialog.cpp): the page supplies one value button per descriptor row, and DEFAULTS / BATTLETECH PRESET
+// Dialog contract (code/gamerulesdialog.cpp): the page supplies one value button per visible rule, and DEFAULTS / BATTLETECH PRESET
 // are plain assignments that the cfg text must round trip. Every rule's default option is identifiable as "MC2 Default" in the dialog.
 TEST_CASE("game rules: dialog page rows equal the descriptor table presets round trip the default option says MC2 Default") {
     std::ifstream in(std::string(MC2_REPO_ROOT) + "/data/defs/ui/packages/default/game/mcl_gamerules.fit", std::ios::binary);
@@ -354,7 +354,9 @@ TEST_CASE("game rules: dialog page rows equal the descriptor table presets round
     const std::string needle = "key = \"game.mcl_gamerules.button.row";
     std::size_t buttons = 0;
     for (std::size_t at = page.find(needle); at != std::string::npos; at = page.find(needle, at + 1)) ++buttons;
-    CHECK(buttons == kRuleCount);
+    const auto visibleRules = std::count_if(std::begin(kRules), std::end(kRules),
+        [](const Rule& rule) { return rule.key != "PurchaseVehicles"; });
+    CHECK(buttons == static_cast<std::size_t>(visibleRules));
 
     for (const GameRules& preset : {GameRules{}, battleTechPreset(), newCampaignDefaults()}) {
         std::string text;

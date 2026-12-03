@@ -243,10 +243,12 @@ bool init_reflection(WaterIsland* s) {
     ZoneScopedN("VKIsl.Water.init_reflection"); MC2_HITCH_CAUSE("VKIsl.Water.init_reflection");
     VkImageCreateInfo image{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image.imageType=VK_IMAGE_TYPE_2D; image.format=VK_FORMAT_R16G16B16A16_SFLOAT;
-    // Full resolution only while the live planar reflection (High) renders into it; every other tier keeps a 1x1 sampler stand-in.
+    // Only High allocates the live planar attachments.
     const bool live = reflect_live_active();
     const VkExtent3D full{static_cast<uint32_t>(s->w),static_cast<uint32_t>(s->h),1};
-    image.extent = live ? full : VkExtent3D{1,1,1};
+    constexpr uint32_t divisor = mc2::waterplanar::WP_LIVE_DIVISOR;
+    const VkExtent3D planar{(full.width + divisor - 1) / divisor, (full.height + divisor - 1) / divisor, 1};
+    image.extent = live ? planar : VkExtent3D{1,1,1};
     image.mipLevels=1; image.arrayLayers=1; image.samples=VK_SAMPLE_COUNT_1_BIT;
     image.tiling=VK_IMAGE_TILING_OPTIMAL;
     image.usage=VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -254,15 +256,15 @@ bool init_reflection(WaterIsland* s) {
     VkImageViewCreateInfo view{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
     view.viewType=VK_IMAGE_VIEW_TYPE_2D;
     view.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-    if (s->reflectionImage && s->reflectionFull != live) {   // live tier switch: swap the colour image, bound descriptors rewrite next
+    if (s->reflectionImage && s->reflectionLive != live) {   // live tier switch: swap the colour image, bound descriptors rewrite next
         auto& ctx = mc2vk::getOrCreateEngineVulkanContext();
         ctx.retire(std::move(s->reflectionView)); ctx.retire(std::move(s->reflectionImage));
         s->reflectionInitialized = false; s->reflectionValid = false;
         for (auto& dirty : s->imageDescriptorsDirty) dirty = true;
     }
     if (!s->reflectionImage) {
-        s->reflectionFull = live;
-        if (!s->reflectionImage.create(s->allocator,s->device,image,allocation,"water.reflection.full")) return false;
+        s->reflectionLive = live;
+        if (!s->reflectionImage.create(s->allocator,s->device,image,allocation,"water.reflection.color")) return false;
         view.image=s->reflectionImage.get(); view.format=image.format;
         if (!mc2vk::create(s->reflectionView,s->device,[&](VkImageView* out){return vkCreateImageView(s->device,&view,nullptr,out);})) return false;
     }
@@ -284,7 +286,7 @@ bool init_reflection(WaterIsland* s) {
     if (!s->coverageImage.create(s->allocator,s->device,image,allocation,"water.reflection.coverage")) return false;
     view.image=s->coverageImage.get(); view.format=image.format;
     if (!mc2vk::create(s->coverageView,s->device,[&](VkImageView* out){return vkCreateImageView(s->device,&view,nullptr,out);})) return false;
-    // D32 adds 31.6 MiB at 3840x2160; the existing RGBA16F colour is reused.
+    image.extent = planar;
     image.format=VK_FORMAT_D32_SFLOAT;
     image.usage=VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!s->planarDepthImage.create(s->allocator,s->device,image,allocation,"water.reflection.depth")) return false;
@@ -294,7 +296,7 @@ bool init_reflection(WaterIsland* s) {
         s->planarDepthImage.reset();
         return false;
     }
-    const VkDeviceSize bytes = static_cast<VkDeviceSize>(s->w) * s->h * sizeof(float);
+    const VkDeviceSize bytes = static_cast<VkDeviceSize>(planar.width) * planar.height * sizeof(float);
     // The block mask keeps two 8x8 block-flag grids in this buffer and indexes nothing else.
     const VkDeviceSize horizontalBytes = mc2::waterplanar::maskScratchFloats(s->w, s->h) * sizeof(float);
     if (!make_buffer(s, s->maskHorizontal, horizontalBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "water.mask.horizontal") ||
@@ -321,7 +323,7 @@ bool init_reflection(WaterIsland* s) {
         if (i==0) writes[i].pImageInfo=&imageInfo; else writes[i].pBufferInfo=&buffers[i-1];
     }
     vkUpdateDescriptorSets(s->device,3,writes,0,nullptr);
-    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(int32_t)};
+    const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,5 * sizeof(int32_t)};
     VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
     pl.setLayoutCount=1; pl.pSetLayouts=&layout; pl.pushConstantRangeCount=1; pl.pPushConstantRanges=&push;
     if (!mc2vk::create(s->maskLayout,s->device,[&](auto* h){return vkCreatePipelineLayout(s->device,&pl,nullptr,h);})) return false;

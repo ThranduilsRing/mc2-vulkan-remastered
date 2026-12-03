@@ -62,7 +62,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/campaign_save_roundtrip.py` | 192 | `nofocus.spawn` | offscreen |
 | `tools/import_campaign.py` | 330 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
-| `tools/mod_smoke.py` | 1064 | `nofocus.run` | offscreen |
+| `tools/mod_smoke.py` | 1061 | `nofocus.run` | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 262 | `subprocess.Popen` **raw, allowed:** Tracy CSV console exporter, never an engine. | offscreen |
 | `tools/perf/rgp_capture.py` | 68 | `subprocess.Popen` **raw, allowed:** RDS console service, never an engine. | offscreen |

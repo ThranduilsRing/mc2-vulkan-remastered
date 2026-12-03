@@ -9,7 +9,7 @@ namespace mc2::waterplanar {
 // handles and ring spans; the owning water slot retires all view-local state.
 struct Target {
     int w = 0, h = 0;
-    int divisor = 1; // moving reflection uses a subrectangle of the full-size attachments
+    int divisor = 1; // moving reflection attachment resolution relative to the scene
     float water = 0;
     const float* mainWorldToClip = nullptr;
     // Camera-independent bake: use the target projection for props as well.

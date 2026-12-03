@@ -198,6 +198,52 @@ TEST_CASE("mod override outranks loose and the digest follows the winner")
 	_putenv_s(kEnvRebuildCache, "");
 }
 
+TEST_CASE("stock compat keeps mech art and stock pilot portraits")
+{
+	const std::string root = "mvh_scratch_stock_compat";
+	const std::string data = root + "/mc2x-compat/data/";
+	const auto author = [&](std::string_view key, const std::string& bytes) {
+		const std::string path = data + std::string(key);
+		fs::create_directories(fs::path(path).parent_path());
+		writeFile(path, bytes);
+	};
+	const std::string manifest = "data/art/pilots/manifest.mc2x-compat.json";
+	author("tgl/atlasleftarm.tgl", "arm");
+	author("tgl/atlasrun.agl", "animation");
+	author("tgl/atlas.ini", "FITini\n\n[TGLData]\nst FileName0 = \"atlasbody\"\nFITend\n");
+	std::string shape("\xaf\xec\xfd\xba\1\0\0\0\1\0\0\0", 12);
+	shape += "old\\shared_skin.tga";
+	shape.resize(12 + 268, '\0');
+	author("tgl/atlasbody.tgl", shape);
+	author("tgl/128/shared_skin.tga", "skin");
+	author("tgl/128/building_skin.tga", "building skin");
+	author("tgl/atlasbuilding.tgl", "building");
+	author("art/supportpage2.fit", "call-in");
+	author("objects/object2.pak", "object table");
+	author(manifest.substr(5), R"({"pilots":{"pmwflash":"data/art/pilots/26.png","pmwlongshot":"data/art/pilots/26.png"}})");
+	fs::create_directories(root + "/campaign/data");
+	_putenv_s(mc2::gate::name<"MC2_MOD_DEPS">(), "mc2x-compat");
+	InitModSearchPaths(root.c_str());
+	CHECK(LookupModOwner("data/tgl/atlasleftarm.tgl") != nullptr);
+	CHECK(LookupModOwner("data/tgl/atlasrun.agl") != nullptr);
+	CHECK(LookupModOwner("data/tgl/atlasbody.tgl") != nullptr);
+	CHECK(LookupModOwner("data/tgl/128/shared_skin.tga") != nullptr);
+	CHECK(LookupModOwner("data/tgl/128/building_skin.tga") == nullptr);
+	CHECK(LookupModOwner("data/tgl/atlasbuilding.tgl") == nullptr);
+	CHECK(LookupModOwner("data/art/supportpage2.fit") == nullptr);
+	CHECK(LookupModOwner("data/objects/object2.pak") == nullptr);
+	CHECK(LookupModOwner(manifest.c_str()) == nullptr);
+	_putenv_s(kEnvActiveMod, "campaign");
+	InitModSearchPaths(root.c_str());
+	CHECK(LookupModOwner("data/art/supportpage2.fit") != nullptr);
+	CHECK(LookupModOwner("data/objects/object2.pak") != nullptr);
+	CHECK(LookupModOwner(manifest.c_str()) != nullptr);
+	_putenv_s(kEnvActiveMod, "");
+	_putenv_s(mc2::gate::name<"MC2_MOD_DEPS">(), "");
+	InitModSearchPaths(root.c_str());
+	fs::remove_all(root);
+}
+
 TEST_CASE("duplicate FST key keeps registration order as authority order")
 {
 	// p28 P1: a later archive must not outrank an earlier one (FastFileFind returns the first registered).

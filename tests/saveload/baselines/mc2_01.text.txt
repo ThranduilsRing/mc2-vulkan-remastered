@@ -1556,6 +1556,7 @@ l CBillMultiplier = 100
 b PurchaseVehicles = FALSE
 l AI = 0
 l WeaponSupply = 0
+l CombatMovement = 1
 
 [Pilot0]
 st FileName = "pmwbubba"
