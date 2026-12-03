@@ -529,7 +529,8 @@ def test_verify_builds_editor_for_shared_gate_inputs(tmp_path, monkeypatch, chan
         return _R(1 if "EditRel" in cmd else 0, "editor link failed")
     verdict, results = lm.verify_merged(str(tmp_path), "build", runner, base=base)
     editor = merge_gate.editor_build_required([changed])
-    assert seen == [["mc2", "mc2_asset_viewer", "EditRel"] if editor else []]
+    targets = ["mc2", "mc2_asset_viewer", "EditRel"] if os.name == "nt" else ["mc2", "EditRel"]
+    assert seen == [targets if editor else []]
     assert verdict == ("FAIL" if editor else "OK")
     assert results[0][1] == int(editor)
 
