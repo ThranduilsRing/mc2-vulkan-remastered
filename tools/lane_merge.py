@@ -648,6 +648,7 @@ def git_bash(which=shutil.which, exists=os.path.exists, environ=None) -> str:
 
 
 VERIFY_STEPS = {
+    "stage-build": [("build", ["scripts/ninja_build.py"])],
     "build": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"])],
     "full": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"]), ("board", ["scripts/check-contracts.sh"])],
 }
@@ -1267,14 +1268,38 @@ def write_receipt(root: str, tip: str, with_link, verdict: str, sim_rows: dict |
 def missing_receipts(root: str, refs: list[str]) -> list[str]:
     import lane_finish_check as finish
     out = []
+    play_history = None
     for ref in refs:
         sha = git_out(root, "rev-parse", ref + "^{commit}")
-        try:
-            with finish.receipt_path(sha).open(encoding="utf-8") as f:
-                receipt = json.load(f)
-            ok = finish.valid_receipt(receipt, sha)
-        except (OSError, ValueError):
-            ok = False
+        candidate = sha
+        ok = False
+        while True:
+            try:
+                with finish.receipt_path(candidate).open(encoding="utf-8") as f:
+                    receipt = json.load(f)
+            except FileNotFoundError:
+                parents = git_out(root, "show", "-s", "--format=%P", candidate).split()
+                if len(parents) != 2:
+                    break
+                lane, play = parents
+                if play_history is None:
+                    history = git(root, "rev-list", "--first-parent", "refs/heads/claude/play-1113")
+                    play_history = set(lines(history.stdout)) if history.returncode == 0 else set()
+                if play not in play_history:
+                    break
+                # A manual resolution or an extra edit needs its own receipt.
+                merged = git(root, "merge-tree", "--write-tree", "--no-messages", lane, play)
+                if merged.returncode or merged.stdout.strip() != git_out(root, "rev-parse", candidate + "^{tree}"):
+                    break
+                candidate = lane
+                continue
+            except (OSError, ValueError):
+                break
+            # A recorded failure or malformed receipt supersedes inheritance.
+            ok = finish.valid_receipt(receipt, candidate)
+            if ok and candidate != sha:
+                print(f"lane_merge: {sha} inherits finish receipt from {candidate}", flush=True)
+            break
         if not ok:
             out.append(sha)
     return out
@@ -1945,6 +1970,9 @@ def main(argv: list[str] | None = None) -> int:
         if not merged and not batch:
             return 0
         mode = "none" if args.no_verify else args.verify
+        if args.stage and mode == "build":
+            # Promotion requires the scoped gate, which runs the authoritative Python suites.
+            mode = "stage-build"
         record_path = Path(root) / "build64-ninja/merge-window.json"
         derived_notes = (json.loads(record_path.read_text(encoding="utf-8")).get("derived_notes", [])
                          if record_path.exists() else [])
