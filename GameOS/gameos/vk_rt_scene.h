@@ -341,6 +341,8 @@ inline CutoutClass classifyCutoutTriangle(const AlphaCoverage& alpha, const floa
 
 struct VkCommandBuffer_T;   // VkCommandBuffer, without pulling volk into every includer
 struct VkAccelerationStructureKHR_T;
+struct VkBuffer_T;
+struct Mc2TerrainTier1Feed;
 
 namespace mc2vk {
 class VulkanContext;
@@ -354,6 +356,7 @@ bool demanded();
 void setConsumer(Consumer consumer, bool registered);
 // The static snapshot TLAS (props only, built once per membership change); binding 0 of the sun set. Null while unavailable or disabled.
 VkAccelerationStructureKHR_T* sunShadowTlas();
+void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer_T* heights, VkBuffer_T* fineHeights);
 // Writes the sun ray's alpha-cutout resources (kSunShadowBindings 1..11, binding 3 also says whether any mover is in the movers TLAS) and the movers-only TLAS (12) into `set`; false (set unusable this frame) until the prop materials, VBO and
 // colour-prop alpha arrays exist. Call beside writeTlas, for the set drawn this frame.
 bool writeSunCutouts(RayQuerySet& set);

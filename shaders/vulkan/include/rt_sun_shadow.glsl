@@ -18,6 +18,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=9) uniform sampler2DArray sunAlphaOn1;
 layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
 layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers only (mask 0x02)
+#include "rt_terrain_sun_cache.glsl"
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
 vec2 sunVertexUv(uint v) {
     return vec2(SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u], SunVboFloats(sunVbo).f[(v * sunVboStride + 24u) / 4u + 1u]);
@@ -73,14 +74,14 @@ float rtSunCellNoise(vec3 worldPos) {
     vec2 q = vec2(float(c.x + 37 * c.z), float(c.y + 17 * c.z));
     return fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715))));
 }
-SunRing rtSunRing(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored) {
+SunRing rtSunRing(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float tanT) {
     SunRing g;
     g.L = normalize(sun);
     g.T = normalize(cross(g.L, abs(g.L.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
     g.B = cross(g.L, g.T);
     g.rot = objectAnchored ? 0.0 : rtSunCellNoise(worldPos) * 6.2831853;
     g.origin = worldPos + N * 0.5;
-    g.tanT = moverFrame.sun.w;
+    g.tanT = tanT;
     return g;
 }
 vec3 rtSunRayDir(SunRing g, int i) {
@@ -102,12 +103,16 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
 }
 // Movers (mechs, vehicles) cast a SHARP shadow: one hard ray along the true sun direction, no jitter, no penumbra (owner 11-28). Static props keep the
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
+#ifndef MC2_RT_SUN_BAKE
 float rtSunMoverVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
     if (dot(N, sun) <= 0.0) return 1.0;
-    SunRing g = rtSunRing(worldPos, N, sun, objectAnchored);
+    SunRing g = rtSunRing(worldPos, N, sun, objectAnchored, moverFrame.sun.w);
     float v = 1.0;
-    if ((rayMask & 0x04u) != 0u) v = rtSunVisibilityRing(g, 0.0, 1.0);
+    if ((rayMask & 0x04u) != 0u && RT_SUN_PROP_MASK != 0) {
+        v = terrainSunVisibility(worldPos, moverFrame.sun);
+        if (v < 0.0) v = rtSunVisibilityRing(g, 0.0, 1.0);
+    }
     if ((rayMask & 0x02u) != 0u && v > 0.0) v = min(v, rtSunMoverVisibility(g));
     return v;
 }
@@ -120,13 +125,17 @@ float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibilit
 // floor is at or above it cannot lower the result (a term is never below its floor), so its rays are skipped. ceiling = 1.0 is the plain factor.
 float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling, float propWeight) {
     float sf = mix(1.0, sunShadowFloor(0.4), propWeight), mf = moverShadowFloor(0.4);
-    bool needS = sf < ceiling && sf < 0.999, needM = mf < ceiling && mf < 0.999;
+    bool needS = sf < ceiling && sf < 0.999 && RT_SUN_PROP_MASK != 0, needM = mf < ceiling && mf < 0.999;
     float f = ceiling;
     if (!needS && !needM) return f;
     if (dot(N, sun) <= 0.0) return f;
-    SunRing g = rtSunRing(worldPos, N, sun, objectAnchored);
+    SunRing g = rtSunRing(worldPos, N, sun, objectAnchored, moverFrame.sun.w);
     if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
-    if (needS && sf < f) f = min(f, mix(sf, 1.0, rtSunVisibilityRing(g, sf, f)));
+    if (needS && sf < f) {
+        float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);
+        if (visibility < 0.0) visibility = rtSunVisibilityRing(g, sf, f);
+        f = min(f, mix(sf, 1.0, visibility));
+    }
     return f;
 }
 float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float ceiling) {
@@ -134,3 +143,4 @@ float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored
 }
 float rtSunShadowFactorEx(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored) { return rtSunShadowFactorCeil(worldPos, N, sun, objectAnchored, 1.0); }
 float rtSunShadowFactor(vec3 worldPos, vec3 N, vec3 sun) { return rtSunShadowFactorEx(worldPos, N, sun, false); }
+#endif
