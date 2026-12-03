@@ -801,7 +801,7 @@ def test_batch_resolution_error_explains_next_step(monkeypatch, capsys):
 
 @pytest.mark.parametrize("paths,sim,game", [
     (["docs/intro.md", "tools/lane_merge.py"], False, False),
-    (["tools/scifi_kit/art/validate.py"], False, True),
+    (["tools/blender_pipeline/export.py"], False, True),
     (["shaders/vulkan/mech.frag"], False, True),
     (["RenderCore/Renderer.h"], True, True),
     (["code/mission.cpp"], True, True),
@@ -870,7 +870,7 @@ def test_gate_removes_classic_twins_of_current_checks():
 
 
 @pytest.mark.parametrize("paths,count", [(["code/mission.cpp"], 2), (["scripts/kit_payload.py"], 5),
-                                        (["tools/scifi_kit/art/intent.py"], 5), (["unknown/runtime.xyz"], 5),
+                                        (["tools/blender_pipeline/export.py"], 5), (["unknown/runtime.xyz"], 5),
                                         (["mclib/content_ir.cpp"], 5)])
 def test_gate_save_matrix_tracks_art_path(paths, count):
     import merge_gate as gate
