@@ -1001,8 +1001,8 @@ void main(void)
         } else if (F.DEEP_COLOR.w > 0.5) {
             vec2 reflectionUV=gl_FragCoord.xy/u_waterScreenSize + reactive.xy*0.015;
             if (all(greaterThan(reflectionUV,vec2(0))) && all(lessThan(reflectionUV,vec2(1)))) {
-                vec2 extent=ceil(u_waterScreenSize/F.DEEP_COLOR.w)/u_waterScreenSize;
-                reflectionUV=clamp(reflectionUV*extent,0.5/u_waterScreenSize,extent-0.5/u_waterScreenSize);
+                vec2 halfTexel = 0.5 / vec2(textureSize(u_waterReflection, 0));
+                reflectionUV = clamp(reflectionUV, halfTexel, 1.0 - halfTexel);
                 geometry=texture(u_waterReflection,reflectionUV);
             }
         }

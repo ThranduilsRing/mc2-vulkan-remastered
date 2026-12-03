@@ -19,6 +19,13 @@ static int labHeatPoints(float value) {
 	return static_cast<int>(std::min(value, static_cast<float>(mc2::heat::maxLabPoints)));
 }
 
+bool Mover::isCombatHeatHigh() {
+	if (!isMech())
+		return false;
+	const auto& heat = static_cast<BattleMech*>(this)->heatState;
+	return int64_t{heat.heatMilli} * 4 > int64_t{heat.capacity} * 3;
+}
+
 mc2::heat::Salvo BattleMech::alphaSalvo() {
 	mc2::heat::Salvo salvo;
 	for (int w = numOther; w < numOther + numWeapons && w < mc2::heat::inventorySize; ++w)

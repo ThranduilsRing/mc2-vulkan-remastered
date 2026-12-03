@@ -156,6 +156,7 @@ public:
 	CDestroySpecificEnemyUnit(int alignment) : CSpecificEnemyUnitObjectiveCondition(alignment) {}
 	condition_species_type Species() { return DESTROY_SPECIFIC_ENEMY_UNIT; }
 	objective_status_type Status();
+	objective_status_type destructionStatus();
 };
 
 class CSpecificStructureObjectiveCondition: public CObjectiveCondition { /*abstract class*/

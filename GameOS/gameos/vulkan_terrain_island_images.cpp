@@ -691,11 +691,12 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
 // visualHeightReady stays false -> UBO visualMode forced 0 -> VS draws undisplaced.
 bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (!feed.visualHeightCpu || !feed.waterShoreCellsCpu || feed.visualHeightBytes == 0) return false;
-    // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered visual heights with a one-cell apron, terrain_tier1.frag fine-normal fetch].
+    // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered heights][2*V*V fine gradients].
     const int side = feed.visualSide;
     if (side < 2 || feed.visualHeightBytes != static_cast<uint64_t>(side) * static_cast<uint64_t>(side) * sizeof(float)) return false;
     const VkDeviceSize filteredBytes = static_cast<VkDeviceSize>(terrain_fine_height::apronCount(side) * sizeof(float));
-    const VkDeviceSize bytes = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
+    const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
+    const VkDeviceSize bytes = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
     if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady) return true;
     // Ensure capacity (grow-only, like the cement buffer).
     if (!s->visualHeightBuf || bytes > s->visualHeightCapBytes) {
@@ -720,6 +721,11 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     std::vector<float> filtered(terrain_fine_height::apronCount(side));
     terrain_fine_height::bake(feed.visualHeightCpu, side, filtered.data());
     std::memcpy(static_cast<char*>(p) + 3 * static_cast<size_t>(feed.visualHeightBytes), filtered.data(), static_cast<size_t>(filteredBytes));
+    {
+        MC2_LOAD_SCOPE("cook.terrain.fineGradients");
+        terrain_fine_height::bakeGradients(filtered.data(), side,
+                                          static_cast<float*>(p) + gradientOffset / sizeof(float));
+    }
     vmaUnmapMemory(s->allocator, s->visualHeightBuf.allocation());
     s->visualHeightVersionCopied = feed.visualHeightVersion;
     s->visualHeightReady = true;

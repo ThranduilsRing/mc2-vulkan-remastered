@@ -300,10 +300,6 @@ S040 | data/hdr/DaySkyHDRI063B_LICENSE.txt -> 0
   ambientCG DaySkyHDRI063B, CC0 1.0 Universal; no individual named.
 S041 | tools/mc2texcook/cook_concrete_detail.py -> 0
   Poly Haven painted_concrete_02 and clean_asphalt normal/roughness/AO detail, CC0. Stock MC2 albedo retained. No individual creator named in local source.
-S042 | data/kit/README.md -> 0
-  Industrial/vehicle kit provenance and bake tags; no individual credited. No CREDITS files found in data/kit, tools/scifi_kit/art or scifi-kit/art reference.
-S043 | docs/scifi-kit-content-handoff.md -> 0
-  Original kit geometry/shaders; Poly Haven CC0 concrete detail.
 S045 | 3rdparty/assimp/contrib/clipper/License.txt -> 0
   No individual named in this licence/notice (organisations and generic licence examples are not people).
 S046 | 3rdparty/assimp/contrib/earcut-hpp/LICENSE -> 0
