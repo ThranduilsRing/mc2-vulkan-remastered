@@ -177,24 +177,39 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
         float maxTreeD = 0.0f;
         auto route = [&](const GpuStaticPropInstance* b, const GpuStaticPropInstance* e, const PropLodGroup& g,
                          const size_t* slots, const auto& outputs, uint8_t* snapshots = nullptr, bool staticOnly = false) {
+            std::array<float, kMaxPropLods> lower{}, upper{};
+            if (staticOnly) for (int tier = 1; tier < g.count; ++tier) {
+                lower[tier] = g.dist[tier] * (1.0f - kBand);
+                upper[tier] = g.dist[tier] * (1.0f + kBand);
+            }
+            const bool useProjectedDistance = g.tree && rowY > 1e-6f;
             for (; b != e; ++b) {
                 const StaticPropOrigin o = staticPropOriginRender(b->modelMatrix);
-                const float dx = o.x - cx, dy = o.y - cy, dz = o.z - cz;
-                float d = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (g.tree && rowY > 1e-6f) d = propLodProjectedDistance(m, o, rowY, vpScale);
+                float d;
+                if (useProjectedDistance) {
+                    d = propLodProjectedDistance(m, o, rowY, vpScale);
+                } else {
+                    const float dx = o.x - cx, dy = o.y - cy, dz = o.z - cz;
+                    d = std::sqrt(dx * dx + dy * dy + dz * dz);
+                }
                 if (s_statsOn && g.tree) maxTreeD = (std::max)(maxTreeD, d);
                 uint8_t& lod = slots ? s_lodState.dense(*slots++) : s_lodState[propLodKey(*b)];
-                propLodAdvance(lod, d, std::span<const float>(g.dist, static_cast<size_t>(g.count)), kBand);
                 int blendTier = -1;
                 float blend = 0.0f;
-                if (staticOnly) for (int tier = 1; tier < g.count; ++tier) {
-                    const float lo = g.dist[tier] * (1.0f - kBand), hi = g.dist[tier] * (1.0f + kBand);
-                    if (d > lo && d < hi) { blendTier = tier; blend = (d - lo) / (hi - lo); break; }
+                uint8_t exactTier = 0;
+                if (staticOnly) {
+                    for (int tier = 1; tier < g.count; ++tier) {
+                        const float lo = lower[tier], hi = upper[tier];
+                        if (d > lo && d < hi) {
+                            blendTier = tier;
+                            blend = (d - lo) / (hi - lo);
+                            break;
+                        }
+                        if (exactTier + 1 == tier && d >= g.dist[tier]) ++exactTier;
+                    }
                 }
-                if (staticOnly && blendTier < 0) {
-                    lod = 0;
-                    while (lod + 1 < g.count && d >= g.dist[lod + 1]) ++lod;
-                }
+                if (staticOnly && blendTier < 0) lod = exactTier;
+                else propLodAdvance(lod, d, std::span<const float>(g.dist, static_cast<size_t>(g.count)), kBand);
                 if (snapshots) {
                     *snapshots++ = blendTier >= 0 ? uint8_t{255} : lod;
                     if (blendTier < 0) continue;
