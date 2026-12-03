@@ -415,6 +415,40 @@ sys.exit(7 if want and want != fp["digest"] else 0)'
 RIDX=0
 for row in "${ROWS[@]}"; do
   RIDX=$((RIDX+1))
+  if [[ "$row" =~ ^mission-load:mc2_[a-z0-9]+(,mc2_[a-z0-9]+){0,3}$ ]]; then
+    IFS=, read -ra missions <<< "${row#mission-load:}"
+    pids=()
+    for gpu in "${!missions[@]}"; do
+      (
+        trap '[ -z "$SB" ] || rm -f "/workspace/locks/$SB.owner" "/workspace/locks/$SB.row"' EXIT
+        GPU=$gpu; MC2_GPU_STRICT=1; MC2_BOX_GATE=1
+        take_lock
+        mission=${missions[$gpu]}
+        arm=$(fresh "$OUT/load-$mission")
+        install=$(fresh "$L/tmp/load-$mission")
+        mkdir -p "$arm"
+        mkdir -p "$install"
+        for file in "$I"/*; do
+          case "${file##*/}" in
+            data|shaders|*.fst) ln -s "$file" "$install/" ;;
+            mc2) ln "$file" "$install/" ;;
+            *) cp -a "$file" "$install/" ;;
+          esac || exit 77
+        done
+        uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$gpu") || exit 77
+        gr timeout -k 30 660 env "MC2_VK_DEVICE=NVIDIA@${uuid#GPU-}" "MC2_SMOKE_ARTIFACT_ROOT=$arm" \
+          "MC2_HOST_LEASE_PATH=$arm/host_game_lease.json" \
+          python3 scripts/run_smoke.py --duration 0 --mission "$mission" --keep-logs \
+          --exe "$install/mc2" --wait-timeout 600 > "$OUT/load-$mission.log" 2>&1
+      ) &
+      pids+=("$!")
+    done
+    rc=0
+    for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+    printf '%s\t%s\n' "$row" "$rc" >> "$OUT/rows.tsv"
+    [ "$rc" = 0 ] || RES=1
+    continue
+  fi
   case $row in ab:*)
     ABOUT=$(fresh "$OUT/ab")
     marks=mc2_01_saved_205644,mc2_10_saved_204523
@@ -513,7 +547,12 @@ for row in "${ROWS[@]}"; do
   case $row in unit|unit-san) bq_unguard; bq_release; [ -s $OUT/.stalled ] && rc=79;; esac
   case $row in gpu:*|sh:*|cpu:*) game_not_run "$cmd" $rc "$OUT" "$RMARK" && { echo "[box_run] row=$row GAME_NOT_RUN: the command names mc2 but no engine log (VK_ENGINE_CONTEXT) was written; is \$I set and ./mc2 launched?"; rc=81; };; esac   # eval from argv: a row may carry spaces, quotes, slashes
   case $row in determinism:*|saveload*) [ $rc != 0 ] && grep -aq "baseline FAIL no baseline at\|check: no baseline for" $OUT/$name.log && rc=78;; esac   # NO_BASELINE: own verdict, never a plain FAIL
-  echo "[box_run] row=$row rc=$rc"; grep -a "^| mc2_\|result=\|DEPLOY_FINGERPRINT\|FAIL\|PASS" $OUT/$name.log | head -8 | cut -c1-220
+  echo "[box_run] row=$row rc=$rc"
+  if [[ "$row" == cpu:*scripts/box_contracts.sh* ]]; then
+    cat "$OUT/$name.log"
+  else
+    grep -a "^| mc2_\|result=\|DEPLOY_FINGERPRINT\|FAIL\|PASS" "$OUT/$name.log" | head -8 | cut -c1-220
+  fi
   [ "$row" = lint ] && grep -a "LINT FAIL" $OUT/$name.log | head -30 | cut -c1-300   # every red lint line comes back in the row summary
   printf "%s\t%s\n" "$row" "$rc" >> $OUT/rows.tsv
   [ $rc = 0 ] || RES=1

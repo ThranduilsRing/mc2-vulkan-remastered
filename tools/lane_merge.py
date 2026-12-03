@@ -799,7 +799,7 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
             base = json.loads(Path(root, "build64-ninja/merge-window.json").read_text())["base"]
         except (OSError, ValueError, KeyError):
             base = "HEAD^"
-    from merge_gate import editor_build_required
+    from merge_gate import editor_build_required, run_contracts
     editor = (Path(root, "scripts/ninja_build.py").is_file()
               and editor_build_required(lines(git_out(root, "diff", "--name-only", base, "HEAD"))))
     def check(step):
@@ -829,7 +829,11 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
         with open(log_path, "w", encoding="utf-8") as log:
             log.write(subprocess.list2cmdline(cmd) + "\n")
-        if runner is None:
+        if label == "contracts" and runner is None:
+            r = run_contracts(cmd, root, dict(verify_env(root), MC2_GATE_BASE=base),
+                              lambda command, cwd, env: run_logged(cwd, command, env=env, log_path=log_path,
+                                                                   full_output=True))
+        elif runner is None:
             r = run_logged(root, cmd, env=verify_env(root), log_path=log_path)
         else:
             r = runner(root, cmd, env=verify_env(root))
@@ -839,6 +843,8 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         tail = failure_summary(r.stdout)
         return label, r.returncode, tail
     steps = VERIFY_STEPS[mode]
+    if mode == "stage-build" and runner is None:
+        steps = [*steps, ("contracts", ["scripts/check-contracts.sh"])]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = [r for r in pool.map(check, [s for s in steps if s[0] != "board"]) if r]
     if not results:
@@ -1642,7 +1648,11 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     for label, cmd in steps:
         started = time.monotonic()
         print(f"[PRE_GATE] step={label} start", flush=True)
-        r = run(root, cmd)
+        if label == "contracts" and Path(root, "tools/box_run.py").is_file():
+            r = merge_gate.run_contracts(cmd, root, dict(os.environ, MC2_GATE_BASE=base),
+                                         lambda command, cwd, env: run(cwd, command, env=env))
+        else:
+            r = run(root, cmd)
         print(f"[PRE_GATE] step={label} end secs={time.monotonic() - started:.3f} rc={r.returncode}", flush=True)
         rc, out = r.returncode, "\n".join(lines(r.stdout)[-15:])
         print(f"pre-gate: {label}: {'OK' if rc == 0 else 'FAIL'}", flush=True)
@@ -1971,7 +1981,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         mode = "none" if args.no_verify else args.verify
         if args.stage and mode == "build":
-            # Promotion requires the scoped gate, which runs the authoritative Python suites.
+            # The scoped gate reuses the exact-tip portable contracts started beside the build.
             mode = "stage-build"
         record_path = Path(root) / "build64-ninja/merge-window.json"
         derived_notes = (json.loads(record_path.read_text(encoding="utf-8")).get("derived_notes", [])

@@ -11,9 +11,12 @@ trap 'rm -rf "$shim"' EXIT
 printf '#!/bin/sh\n[ "$1" = -3 ] && shift\nexec python3 "$@"\n' > "$shim/py"
 chmod +x "$shim/py"
 export PATH="$shim:$PATH"
+export PYTHONDONTWRITEBYTECODE=1
+[ ! -d "${TMPDIR:-/tmp}/pytest-deps" ] || export PYTHONPATH="$TMPDIR/pytest-deps${PYTHONPATH:+:$PYTHONPATH}"
 skip="$(grep -v '^[[:space:]]*\(#\|$\)' scripts/box_contracts_pc_only.txt | paste -sd'|' || true)"
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env
 BC=${BUILD_CPUS:-8-$(( $(nproc) - 1 ))}; BJ=0; for r in ${BC//,/ }; do BJ=$((BJ + ${r#*-} - ${r%-*} + 1)); done
 args=(-j$BJ --no-cache)
+export MC2_TEST_JOBS=$((BJ > 4 ? 4 : BJ))
 [ -n "$skip" ] && args+=(--skip-rows "^($skip)\$")
 nice -n 19 taskset -c "$BC" bash scripts/check-contracts.sh "${args[@]}" "$@"
