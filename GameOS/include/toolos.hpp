@@ -184,7 +184,8 @@ void __stdcall gos_FileSetReadWrite( mc2::czstring FileName );
 // Set file to read only
 //
 void __stdcall gos_FileSetReadOnly( mc2::czstring FileName );
-//
+
+// Check for a file visible to the GameOS file API.
 bool __stdcall gos_FileExists( mc2::czstring FileName );
 
 
