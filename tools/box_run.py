@@ -389,8 +389,10 @@ fi
 GPU=$GOT; echo "$$ $BR $SHA $(date -Is)" > /workspace/locks/$SB.owner
 echo "[box_run] gpu=$GPU slot=$SLOT locked lock_wait_secs=$((SECONDS - LW0))"
 N=$GPU; bus=$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader -i "$N"); bus=${bus: -12}
+uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$N")
+[[ $uuid =~ ^GPU-[0-9a-fA-F-]{36}$ ]] || { echo "[box_run] cannot resolve UUID for GPU $N"; exit 77; }
 export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
-export MC2_VK_DEVICE=NVIDIA SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
+export MC2_VK_DEVICE="NVIDIA@${uuid#GPU-}" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
 mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
 CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
 SLOTN=${SLOT:-0}; if [ "$SLOTN" = all ]; then SLOTN=0; fi   # an exclusive (gate) run holds every slot: SLOT=all is not a number

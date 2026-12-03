@@ -114,7 +114,10 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
     env = dict(os.environ, MC2_SMOKE_ARTIFACT_ROOT=str(d))
     if pose:
         env.update(MC2_CAMERA_PARK=pose)
-        env["MC2_VK_DEVICE"] = "2070" if os.name == "nt" else "NVIDIA"
+        if os.name == "nt":
+            env["MC2_VK_DEVICE"] = "2070"
+        else:
+            env.setdefault("MC2_VK_DEVICE", "NVIDIA")
     cmd = [*prefix, sys.executable, str(ROOT / "scripts" / "run_smoke.py"), "--mission", mission, "--duration", str(duration),
            "--keep-logs", "--exe", str(Path(install) / ("mc2.exe" if os.name == "nt" else "mc2"))]
     if prefix and os.name == "nt":
@@ -128,6 +131,10 @@ def run_pose(install, out, mission, duration, skip=SKIP_WINDOWS, ref_commit=None
         print("\n".join(p.stdout.splitlines()[-25:]), file=sys.stderr)
     log = collect_logs(d, t0)
     if pose:
+        _, _, gpu_uuid = env["MC2_VK_DEVICE"].partition("@")
+        if gpu_uuid and not re.search(rf"\[VK_DEVICE\] .*\buuid={re.escape(gpu_uuid)}\s", log, re.IGNORECASE):
+            print(f"[nvprof] Vulkan did not confirm locked GPU {gpu_uuid}", file=sys.stderr)
+            return 1, {}
         park = re.search(r"\[CAMERA_PARK v1\] frame=(\d+)", log)
         if not park:
             return 1, {}
