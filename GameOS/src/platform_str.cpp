@@ -1,6 +1,7 @@
 #include "platform_str.h"
 
 #include <cctype>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 
