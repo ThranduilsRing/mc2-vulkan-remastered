@@ -45,6 +45,7 @@ inline constexpr Row kRows[] = {
     {Section::Display, "HDR paper white", "Brightness of white UI and text on an HDR display, in nits.", Ctl::Slider, "HdrPaperWhiteNits", nullptr, nullptr, &RenderOptions::hdrPaperWhiteNits, nullptr, 0, 0, {}, 80.f, 500.f},
     {Section::Display, "Cursor size", "Size of the mouse cursor. Applies at once.", Ctl::Choice, "CursorSize", nullptr, &RenderOptions::cursorSize, nullptr, nullptr, 0, 4, {"1x", "1.5x", "2x", "3x"}},
     {Section::Display, "Remastered buildings", "On uses the bundled remastered building art. Off keeps the classic art.", Ctl::Check, "RemasteredBuildings", &RenderOptions::remasteredBuildings},
+    {Section::Display, "Updated Trees", "Use the updated tree models and textures. Applies on mission load.", Ctl::Check, "UpdatedTrees", &RenderOptions::updatedTrees},
     {Section::Display, "Pilot videos", "Show the pilot video clips in the force group bar.", Ctl::Check, "PilotVideos", nullptr, nullptr, nullptr, &Toggles::pilotVideos},
     // Quality
     {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
