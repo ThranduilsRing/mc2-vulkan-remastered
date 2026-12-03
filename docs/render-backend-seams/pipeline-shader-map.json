@@ -32,6 +32,7 @@
     "screen_shadow_csm": {"stages": ["shaders/vulkan/screen_shadow_csm.frag", "shaders/vulkan/screen_shadow_csm.vert"], "includes": []},
     "shadow_bake_bc4": {"stages": ["shaders/vulkan/shadow_bake_bc4.comp"], "includes": []},
     "shadow_bake_pcss": {"stages": ["shaders/vulkan/shadow_bake_pcss.comp"], "includes": []},
+    "rt_terrain_sun_bake": {"stages": ["shaders/vulkan/rt_terrain_sun_bake.comp"], "includes": []},
     "shadow_bake_resolve": {"stages": ["shaders/vulkan/shadow_bake_resolve.comp"], "includes": []},
     "shadow_bake_terrain_march": {"stages": ["shaders/vulkan/shadow_bake_terrain_march.comp"], "includes": []},
     "shadow_debug_overlay": {"stages": ["shaders/vulkan/shadow_debug_overlay.frag", "shaders/vulkan/shadow_debug_overlay.vert"], "includes": []},
