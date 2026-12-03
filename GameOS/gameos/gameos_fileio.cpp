@@ -14,7 +14,7 @@
 #include "platform_io.h"
 //
 
-#include <stdio.h> // fopen
+#include <cstdio>
 #include "platform_io.h"
 
 #include <errno.h>
@@ -26,131 +26,75 @@
 
 namespace {
 
-// The one place a GOS stream touches the C runtime file API. The stream
-// handle goes through it for open/seek/read/write/close, so that plumbing
-// exists once instead of once per member function.
-FILE* openStream(std::string_view path_view, gosEnum_FileWriteStatus status)
+FILE* openFileStream(mc2::czstring filename, gosEnum_FileWriteStatus access)
 {
-    const char* mode = nullptr;
-    switch(status) {
-        case READONLY:
-            mode = "rb";
-            break;
-        case READWRITE:
-            mode = "rwb";
-            break;
-        case APPEND:
-            mode = "ab";
-            break;
-        default:
-            STOP(("Unknown file open mode"));
-            gosASSERT(0);
-    }
+    if (!filename)
+        return nullptr;
 
-    const std::string path(path_view); // fopen needs a terminated string
-    FILE* file = mc2::platform::OpenData(path.c_str(), mode);
-    if(!file)
+    switch (access)
     {
-        int err = errno; // save errno from being possible overwritten by sprintf
-        mc2::fmt::print_err("gosFileStream: failed to open file: {} : {}\n", mc2::fmt::safe(path.c_str()), mc2::fmt::safe(strerror(err)));
-        STOP(("Failed to open file"));
+        case READONLY:
+            return mc2::platform::OpenData(filename, "rb");
+        case READWRITE:
+            return mc2::platform::OpenData(filename, "rwb");
+        case APPEND:
+            return mc2::platform::OpenData(filename, "ab");
     }
-    return file;
-}
-
-DWORD seekStream(FILE* file, int where, gosEnum_FileSeekType seek_type)
-{
-    // openStream returns null when the open failed (STOP only logs in release)
-    if(!file)
-        return 1;
-    int whence = 0;
-    switch(seek_type) {
-        case FROMSTART:
-            whence = SEEK_SET;
-            break;
-        case FROMCURRENT:
-            whence = SEEK_CUR;
-            break;
-        case FROMEND:
-            whence = SEEK_END;
-            break;
-        default:
-            STOP(("Unknown seek_type"));
-            gosASSERT(0);
-    }
-
-    return fseek(file, where, whence);
-}
-
-DWORD readStream(FILE* file, void* buffer, DWORD length)
-{
-    if(!file)
-        return 0;
-    size_t size = 1;
-    size_t nmemb = length;
-    size_t num_items = fread(buffer, size, nmemb, file);
-    gosASSERT(num_items == nmemb); // .. can trigger if eof
-    return num_items * size;
-}
-
-DWORD writeStream(FILE* file, const void* buffer, DWORD length)
-{
-    if(!file)
-        return 0;
-    size_t size = 1;
-    size_t nmemb = length;
-    size_t num_items = fwrite(buffer, size, nmemb, file);
-    gosASSERT(num_items == nmemb); // .. can trigger if eof
-    return num_items * size;
-}
-
-void closeStream(FILE* file)
-{
-    if(!file)
-        return;
-    fclose(file);
+    return nullptr;
 }
 
 } // namespace
 
-gosFileStream::gosFileStream( mc2::czstring FileName, gosEnum_FileWriteStatus fwstatus )
+gosFileStream::gosFileStream(mc2::czstring filename, gosEnum_FileWriteStatus access)
+    : m_writeEnabled(access),
+      m_hFile(openFileStream(filename, access)),
+      m_Filename{},
+      pNext(nullptr),
+      BytesTransfered(0)
 {
-    gosASSERT(FileName);
-    gosASSERT(strlen(FileName) < MAX_PATH);
-    // gosASSERT is compiled out in release: an over-long name must not overrun m_Filename.
-    if (strlen(FileName) >= MAX_PATH)
+    // An over-long name must not overrun m_Filename (and gosASSERT is compiled out in release).
+    if (filename && strlen(filename) >= MAX_PATH)
         STOP(("File name too long"));
-    m_writeEnabled = fwstatus;
-    strncpy(m_Filename, FileName, MAX_PATH - 1);
-    m_Filename[MAX_PATH - 1] = '\0';
-
-    // ???
-    pNext = nullptr;
-
-    m_hFile = openStream(m_Filename, fwstatus);
+    if (filename)
+        std::snprintf(m_Filename, sizeof m_Filename, "%s", filename);
 }
 
-DWORD gosFileStream::Seek( int where, gosEnum_FileSeekType seek_type)
+DWORD gosFileStream::Seek(int offset, gosEnum_FileSeekType origin)
 {
-    return seekStream(static_cast<FILE*>(m_hFile), where, seek_type);
+    if (!m_hFile)
+        return static_cast<DWORD>(-1);
+
+    int direction;
+    switch (origin)
+    {
+        case FROMSTART:   direction = SEEK_SET; break;
+        case FROMCURRENT: direction = SEEK_CUR; break;
+        case FROMEND:     direction = SEEK_END; break;
+        default: return static_cast<DWORD>(-1);
+    }
+    return static_cast<DWORD>(std::fseek(static_cast<FILE*>(m_hFile), offset, direction));
 }
 
-DWORD gosFileStream::Read( void *buffer, DWORD length )
+DWORD gosFileStream::Read(void* destination, DWORD size)
 {
-    return readStream(static_cast<FILE*>(m_hFile), buffer, length);
+    if (!m_hFile || !destination || size == 0)
+        return 0;
+    return static_cast<DWORD>(std::fread(destination, 1, size, static_cast<FILE*>(m_hFile)));
 }
 
-DWORD gosFileStream::Write( const void *buffer, DWORD length )
+DWORD gosFileStream::Write(const void* source, DWORD size)
 {
-    return writeStream(static_cast<FILE*>(m_hFile), buffer, length);
+    if (!m_hFile || m_writeEnabled == READONLY || !source || size == 0)
+        return 0;
+    return static_cast<DWORD>(std::fwrite(source, 1, size, static_cast<FILE*>(m_hFile)));
 }
 
 gosFileStream::~gosFileStream()
 {
-    closeStream(static_cast<FILE*>(m_hFile));
+    if (m_hFile)
+        std::fclose(static_cast<FILE*>(m_hFile));
 }
 
-// toolos.hpp
 void __stdcall gos_FileSetReadWrite(mc2::czstring FileName)
 {
     STOP(("gos function not implemented"));
