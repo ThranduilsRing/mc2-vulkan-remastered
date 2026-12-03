@@ -114,6 +114,7 @@ MIN_STEADY_FRAMES = 60
 # frame 600 so the scene is settled before the measurement window. This is the
 # canonical release/regression pose (a busy corner of the largest map).
 DEFAULT_POSE = "-6656,-6656,150.625,10.9094,6045.2358@600"
+CORNER_PARK_POSE = "99999,99999,-45,12.5,5853.4658@1"
 DEFAULT_BASELINE_MISSION = "mc2_10"
 DEFAULT_BASELINE_SECONDS = 15  # 15s runs (standing launch rule); ~9s of parked frames
 DEFAULT_ARMS = ["vk"]
@@ -341,14 +342,20 @@ def camera_command(channel, command, timeout=10):
     raise RuntimeError("pan camera command was not acknowledged")
 
 
-def pan_camera(channel, half_map, seconds):
+def pan_camera(channel, half_map, seconds, pose=None):
     """Drive the engine's bookmark Camera setters, never desktop key input."""
     start = time.monotonic()
     steps = int(seconds * 10)
+    if pose:
+        x, y, rot, proj, alt = map(float, pose.split("@", 1)[0].split(","))
     for step in range(steps + 1):
         time.sleep(max(0, start + step / 10 - time.monotonic()))
-        p = half_map * (1 - 2 * step / steps)
-        command = f"bench_view {p:.3f} {p:.3f} -45 5853.4658 12.5\n"
+        fraction = step / steps
+        if pose:
+            command = f"bench_view {x} {y} {rot + 20.0 * fraction:.4f} {alt} {proj}\n"
+        else:
+            p = half_map * (1 - 2 * fraction)
+            command = f"bench_view {p:.3f} {p:.3f} -45 5853.4658 12.5\n"
         if step in (0, steps):
             command += f"screenshot pan_{'start' if step == 0 else 'end'}\n"
         camera_command(channel, command)
@@ -563,12 +570,13 @@ def capture_trace(install: Path, arm: str, mission: str, seconds: int, out: Path
                     raise RuntimeError("pan requires the terrain map extent receipt")
                 row["pan_half_map"] = float(half_map[1])
                 # An acknowledged command proves the first render has finished initializing.
-                camera_command(channel, f"bench_view {half_map[1]} {half_map[1]} -45 5853.4658 12.5\n")
+                if not pose or pose == CORNER_PARK_POSE:
+                    camera_command(channel, f"bench_view {half_map[1]} {half_map[1]} -45 5853.4658 12.5\n")
             row["measurement_start_epoch"] = time.time()
             overall_deadline = time.monotonic() + seconds + 90
             recorder = start_recorder()
             if pan:
-                pan_camera(channel, float(half_map[1]), seconds - 1)
+                pan_camera(channel, float(half_map[1]), seconds - 1, None if pose == CORNER_PARK_POSE else pose)
         print(f"[capture] game pid={gp.pid} arm={arm} mission={mission} "
               f"duration={duration}s fixed_ts={fixed_timestep} fps_cap={fps_cap} pose={pose}")
 
@@ -1295,7 +1303,7 @@ def main() -> int:
     c.add_argument("--mission", default="mc2_01")
     c.add_argument("--seconds", type=int, default=30, help="post-load recording window (default 30 seconds)")
     c.add_argument("--capture-arms", default="default", help="comma-separated default,lod,visible0")
-    c.add_argument("--pan", action="store_true", help="script a corner-to-corner engine camera path after mission-ready")
+    c.add_argument("--pan", action="store_true", help="pan 20 degrees from a supplied park pose after mission-ready (default pose pans corner to corner)")
     c.add_argument("--via-menu", action="store_true",
                    help="launch as a player does (boot, main menu, stock campaign, mission; no smoke mode, no --mission, no fixed timestep). "
                         "--seconds must cover menu + mission load (use 90+); the trace includes the front end. [VIA_MENU v1]/[FIRST60 v1] lines are in the .game.log")
@@ -1304,7 +1312,7 @@ def main() -> int:
     c.add_argument("--ticks", type=int, default=0, help="capture this many headless sim ticks, including mission load; no recorder wall-clock cutoff")
     c.add_argument("--csv", action="store_true", help="also write the full per-zone csvexport table next to the trace (default: top-10 summary only)")
     c.add_argument("-o", "--output", required=True, help="output .tracy path")
-    c.add_argument("--pose", default="99999,99999,-45,12.5,5853.4658@1", metavar="X,Y,ROT,PROJ,ALT[@FRAME]",
+    c.add_argument("--pose", default=CORNER_PARK_POSE, metavar="X,Y,ROT,PROJ,ALT[@FRAME]",
                    help="MC2_CAMERA_PARK pose to pin the camera (optional)")
     c.add_argument("--free-timestep", action="store_true",
                    help="run free wall-clock timestep (required for FPS/frame-count "
