@@ -1280,7 +1280,10 @@ def missing_receipts(root: str, refs: list[str]) -> list[str]:
     return out
 
 
-def require_finish_receipts(root, refs):
+def require_finish_receipts(root, refs, owner_skip=""):
+    if owner_skip.strip():
+        print(f"lane_merge: finish receipts SKIPPED by owner: {owner_skip.strip()}", flush=True)
+        return
     missing = missing_receipts(root, refs)
     if missing:
         raise Stop(5, 'BATCH REFUSED: missing, failed or stale lane_finish_check receipt for '
@@ -1664,6 +1667,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --precheck: also link mc2, mc2fx, mc2fx_preview incrementally in the warm tree "
                          "($MC2_PRECHECK_TREE, default G:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
+    ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
+                    help="skip the per-tip lane_finish_check receipt requirement for this batch; needs the owner's dated words (the merge gate on the merged candidate stays the proof)")
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
     ap.add_argument("--no-sim-rows", action="store_true", help="compatibility no-op; precheck never runs games")
     ap.add_argument("--sim-install", help="compatibility no-op; precheck never runs games")
@@ -1818,7 +1823,7 @@ def main(argv: list[str] | None = None) -> int:
             if not args.batch:
                 ap.error("--stage needs --batch TIP ...")
             if not args.dry_run:
-                require_finish_receipts(args.root, args.batch)
+                require_finish_receipts(args.root, args.batch, args.owner_skip_finish_receipts)
                 stage(args.root, args.stage, args.batch)
     except Stop as e:
         print(f"lane_merge: {e}", file=sys.stderr)
@@ -1861,7 +1866,7 @@ def main(argv: list[str] | None = None) -> int:
             return resolutions
 
         if batch:
-            require_finish_receipts(root, refs)
+            require_finish_receipts(root, refs, args.owner_skip_finish_receipts)
         if args.dry_run:
             if args.conflict_dir and not batch:
                 ap.error("--conflict-dir needs --batch")
