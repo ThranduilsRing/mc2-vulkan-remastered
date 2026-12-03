@@ -167,7 +167,8 @@ bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
 CLIENT_TIE = r'''
 _pp=$(ps -o ppid= -p $PPID 2>/dev/null | tr -d ' ')
 if [ -n "$_pp" ] && [ "$_pp" != 1 ] && ps -o comm= -p "$_pp" 2>/dev/null | grep -q '^sshd'; then
-  ( while [ "$(ps -o ppid= -p "$BASHPID" | tr -d ' ')" = "$$" ]; do
+  ( watchdog=$BASHPID
+    while [ "$(ps -o ppid= -p "$watchdog" | tr -d ' ')" = "$$" ]; do
       if ! kill -0 "$_pp" 2>/dev/null; then
         pkill -TERM -g "$(ps -o pgid= -p $$ | tr -d ' ')"
         break
