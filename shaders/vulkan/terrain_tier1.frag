@@ -521,6 +521,15 @@ void main() {
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
     // the beach band. The field is shared with the vegetation shaders (include/world_patch_noise.glsl).
     float gmFootprint = wpnFootprint(v_worldPos.xy);   // derivatives outside the branches below
+#ifdef MC2_RT_SUN_SHADOWS
+    // The world-space mask includes the static props. Keep ray detail where its
+    // texels are visible and use the baked silhouette as the footprint grows.
+    float propWeight = 1.0;
+    if (kPlanarReflection == 0 && terrainStaticMaskBound()) {
+        float maskTexel = 128.0 * float(max(uT.mapSide - 1, 1)) / float(textureSize(u_staticMask, 0).x);
+        propWeight = 1.0 - smoothstep(maskTexel, 2.0 * maskTexel, gmFootprint);
+    }
+#endif
     if (uT.groundMottleOn != 0) {
         float natural = materialW.y + materialW.z;   // grass + dirt: the natural-ground weight
         float slopeClean = smoothstep(0.80, 0.92, abs(baseNormal.z));   // steep ground keeps the cliff/rock look
@@ -658,7 +667,7 @@ void main() {
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
-            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
+            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS),propWeight));
 #endif
         float shadow = min(mix(staticS, mix(1.0, staticS, cliffSun), cliffShare), dynS);
         // CSM-BLACKOUT-RECON-1: one-shot debug viz (env MC2_SHADOW_DEBUG_MODE=N).

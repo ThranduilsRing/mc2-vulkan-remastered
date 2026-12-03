@@ -105,21 +105,30 @@ void mv_cliffMaterial(vec3 macroN, vec3 planeLod, float blocked, inout vec3 N, i
 // real rock structure. Height-blended into the slope transition. `wpDx`/`wpDy` = screen derivatives of the world position (uniform flow).
 #define CR_TS uT.normalCliffPeriod
 // Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock.
-float crBlockedTile(ivec2 p) {
-    p = clamp(p, ivec2(0), ivec2(uT.mapSide - 2));
-    int i = p.x + p.y * uT.mapSide;
-    float a = uH.heights[i], b = uH.heights[i + uT.mapSide];
-    float c = uH.heights[i + uT.mapSide + 1], d = uH.heights[i + 1];
-    float rise = ((p.x + p.y) & 1) == 0 ? max(abs(a-c), max(abs(a-b), abs(a-d)))
-                                                   : max(max(abs(a-b), abs(a-d)), max(abs(b-c), abs(b-d)));
+float crBlockedTile(float a, float b, float c, float d, bool even) {
+    float rise = even ? max(abs(a-c), max(abs(a-b), abs(a-d)))
+                      : max(max(abs(a-b), abs(a-d)), max(abs(b-c), abs(b-d)));
     return rise > 90.509668 ? 1.0 : 0.0; // 128 * sin(default CliffTerrainAngle = 45 deg)
 }
 float crTerrainCliff(vec2 xy) {
     vec2 q = vec2(xy.x + uT.halfMap, uT.halfMap - xy.y) / 128.0 - 0.5;
     ivec2 p = ivec2(floor(q));
     vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
-    return mix(mix(crBlockedTile(p), crBlockedTile(p + ivec2(1,0)), f.x),
-               mix(crBlockedTile(p + ivec2(0,1)), crBlockedTile(p + ivec2(1,1)), f.x), f.y);
+    ivec2 lo = clamp(p, ivec2(0), ivec2(uT.mapSide - 2));
+    ivec2 hi = clamp(p + 1, ivec2(0), ivec2(uT.mapSide - 2));
+    // Adjacent tiles share a row and column. When clamping repeats a tile,
+    // its left/top vertex is the previous row or column instead.
+    ivec3 x = ivec3(lo.x, lo.x + 1, hi.x + 1);
+    int row = lo.y * uT.mapSide, next = row + uT.mapSide, last = (hi.y + 1) * uT.mapSide;
+    vec3 a = vec3(uH.heights[row + x.x], uH.heights[row + x.y], uH.heights[row + x.z]);
+    vec3 b = vec3(uH.heights[next + x.x], uH.heights[next + x.y], uH.heights[next + x.z]);
+    vec3 c = vec3(uH.heights[last + x.x], uH.heights[last + x.y], uH.heights[last + x.z]);
+    vec3 top = lo.y == hi.y ? a : b;
+    int left = lo.x == hi.x ? 0 : 1;
+    return mix(mix(crBlockedTile(a.x, b.x, b.y, a.y, ((lo.x + lo.y) & 1) == 0),
+                   crBlockedTile(a[left], b[left], b.z, a.z, ((hi.x + lo.y) & 1) == 0), f.x),
+               mix(crBlockedTile(top.x, c.x, c.y, top.y, ((lo.x + hi.y) & 1) == 0),
+                   crBlockedTile(top[left], c[left], c.z, top.z, ((hi.x + hi.y) & 1) == 0), f.x), f.y);
 }
 #define CN_TS uT.normalSlopePeriod
 // Separate ground-rock asset (mat0).
