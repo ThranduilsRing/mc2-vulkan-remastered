@@ -44,3 +44,27 @@ TEST_CASE("attack goal: a unit already in weapon range keeps its cell on a too-f
     CHECK(forceNewCell(40.0f, false));        // out of range: move
     CHECK(forceNewCell(-40.0f, true));        // too close: back off
 }
+
+TEST_CASE("combat maneuver holds a range band and adjusts to range advantage and heat") {
+    CHECK(maneuverRange(106, 100, 30, 150, 160, 10, false) == 116);
+    CHECK(maneuverRange(104, 100, 30, 150, 145, 10, false) == 104);
+    CHECK(maneuverRange(80, 100, 30, 180, 125, 10, false) == 125);
+    CHECK(maneuverRange(148, 100, 30, 150, 160, 10, true) == 150);
+    CHECK(maneuverRange(155, 100, 30, 150, 145, 10, false) == 110);
+}
+
+TEST_CASE("combat maneuver prefers usable cover and opens a firing line after sheltering") {
+    const auto exposed = maneuverScore(0, 0, 10, true, true, false, false, true);
+    CHECK(maneuverScore(0, 0, 10, true, false, false, false, true) > exposed);
+    CHECK(maneuverScore(0, 0, 10, false, false, true, false, true) > exposed);
+    CHECK(maneuverScore(0, 0, 10, false, false, false, false, true) < exposed);
+    CHECK(maneuverScore(0, 0, 10, true, true, false, false, false) >
+          maneuverScore(0, 0, 10, false, false, true, false, false));
+    CHECK(maneuverScore(0, 10, 10, true, true, false, false, true) > exposed);
+}
+
+TEST_CASE("combat maneuver hit and run breaks away within preferred range or under heat") {
+    CHECK(hitAndRunRange(120, 100, 10, false) == 110);
+    CHECK(hitAndRunRange(100, 100, 10, false) == 110);
+    CHECK(hitAndRunRange(120, 100, 10, true) == 130);
+}

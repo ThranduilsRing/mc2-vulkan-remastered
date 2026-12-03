@@ -242,48 +242,6 @@ long MechWarrior::runBrain (void) {
 	                     && brainRuntime
 	                     && (brainRuntime->mode == BrainRuntimeMode::Enhanced);
 
-	// TACTIC-WEIGHTS-B: selection MUST run BEFORE dispatch so the attack order
-	// (once-guarded) picks up selectedTactic this tick. Relocated above the brain
-	// legacy/enhanced branch for that reason.
-	// TACTIC-WEIGHTS-A: deterministic weighted tactic selection (TRACE-ONLY).
-	// Gate: MC2_TACTIC_WEIGHTS=1 (default OFF).
-	// Runs for BOTH legacy+enhanced paths; NO behavior write (deferred to TACTIC-WEIGHTS-B).
-	// missionSeed: MC2_BRAIN_MISSION_SEED env override, else 0xDEADBEEF placeholder.
-	{
-		static bool   s_tacticWeightsEnabled  = false;
-		static bool   s_tacticWeightsChecked  = false;
-		static uint32_t s_missionSeed         = 0xDEADBEEFu;
-		if (!s_tacticWeightsChecked) {
-			s_tacticWeightsChecked = true;
-			s_tacticWeightsEnabled = mc2::gate::get<"MC2_TACTIC_WEIGHTS">();
-			const std::string seedText = mc2::gate::str<"MC2_BRAIN_MISSION_SEED">();   // "" when unset or empty
-			if (!seedText.empty())
-				s_missionSeed = static_cast<uint32_t>(std::strtoul(seedText.c_str(), nullptr, 0));
-		}
-		if (s_tacticWeightsEnabled && brainRuntime) {
-			// Collect pilot stats for modulation
-			int gunnery       = static_cast<int>(static_cast<unsigned char>(skills[MWS_GUNNERY]));
-			int pilotAggr     = static_cast<int>(static_cast<unsigned char>(aggressiveness));
-			int pilotCourage  = static_cast<int>(static_cast<unsigned char>(courage));
-
-			// Wang hash: deterministic per (wid, brainTick, missionSeed)
-			uint32_t h = tacticWang(static_cast<int>(vehicleWID), s_brainTickIndex, s_missionSeed);
-
-			// Apply pilot modulation to FIT-loaded base weights
-			float wEff[NUM_TACTICS] = {};
-			applyPilotModulation(brainRuntime->tacticWeights, wEff, NUM_TACTICS,
-			                     gunnery, pilotAggr, pilotCourage);
-
-			// Weighted pick — pure, deterministic
-			int chosen = selectTactic(wEff, NUM_TACTICS, h);
-			brainRuntime->selectedTactic = chosen;
-
-			// Emit trace (no behavior write)
-			mc2::fmt::print_err("[BRAIN_TACTIC_SELECT] wid={:d} tick={:d} tactic={}({:d})\n", mc2::fmt::as_i32(vehicleWID), mc2::fmt::as_u32(s_brainTickIndex), mc2::fmt::safe(tacticName(chosen)), mc2::fmt::as_i32(chosen));
-			std::fflush(stderr);
-		}
-	}
-
 	long brainErr = 0;
 	if (!enhancedApply) {
 		// ── Legacy ABL path ──────────────────────────────────────────────────────────

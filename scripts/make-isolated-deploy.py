@@ -210,7 +210,7 @@ PLAYER_STATE_FILES = ('options.cfg', 'launcher_env.json', 'imgui.ini', 'campaign
 def seed_member(rel, guard, manifest):
     """Only runtime data and manifested payload enter the lean seed projection."""
     low = rel.casefold()
-    if low.startswith('mods/') and not low.startswith(('mods/mc2-industrial-kit/', 'mods/mc2-vehicle-kit/')):
+    if low.startswith('mods/'):
         return False
     if low in PLAYER_STATE_FILES or low.endswith(('.old', '.slim-2026-06-12')) or '.bak' in low:
         return False  # per-install player state and stale leftovers never seed another install
@@ -315,8 +315,6 @@ def verified_seed(src, use_cache=False):
     # Replace, never write through a potentially shared receipt inode.
     if use_cache:
         write_receipt(cache_path, updated)
-    # Pinned kits and their verified native recipes enter the seed through kit_seed_members() (W138 merge: it supersedes
-    # the W137 recipe rows that were added here; both carried the same pinned sources + cook receipts).
     return manifest
 
 
@@ -390,77 +388,6 @@ def content_stamp(path):
                 raise ctypes.WinError()
         changed = info.change
     return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, changed]
-
-
-def kit_seed_members(src, seed, use_cache=False):
-    """Carry pinned kits and verified native recipes, never arbitrary caches.
-
-    A changed nifty kit must be deployed into the seed once before new lanes
-    use --skip-kit. This comparison prevents silently seeding an obsolete kit.
-    """
-    import kit_payload
-    extra = {}
-    cache_path = src / '.lane-kit-verification.json'
-    try:
-        cached = json.loads(cache_path.read_text()) if use_cache else {}
-    except (OSError, ValueError):
-        cached = {}
-    if use_cache:
-        try:
-            # The deployed manifest already covers most pinned kit sources.
-            # Reuse that verified hash instead of reading gigabytes twice.
-            cached.update(json.loads((src / '.lane-seed-verification.json').read_text()))
-        except (OSError, ValueError):
-            pass
-    updated = {}
-
-    def check(root, rows):
-        seen = set()
-        for row in rows:
-            path = kit_payload.contained_path(root, row['path'])
-            rel = path.relative_to(src).as_posix().casefold()
-            if rel in seen:
-                raise ValueError(f'duplicate kit member: {rel}')
-            seen.add(rel)
-            # Another lane hardlinking this seed file bumps its NTFS ChangeTime mid-check: re-hash and
-            # re-stamp (a few tries) instead of failing; real content changes still fail the hash.
-            for attempt in range(4):
-                stamp = content_stamp(path)
-                prior = cached.get(rel, {})
-                if prior.get('stamp') != stamp or prior.get('sha256') != row['sha256']:
-                    kit_payload.checked_files(root, [row])
-                if path.stat().st_size == row['bytes'] and content_stamp(path) == stamp:
-                    break
-            else:
-                raise ValueError(f'kit changed during verification: {rel}')
-            updated[rel] = {'stamp': stamp, 'sha256': row['sha256']}
-    for name in ('industrial', 'vehicle'):
-        rel = f'data/kit/{name}-kit.json'
-        installed = src / rel
-        pinned = SCRIPTS.parent / rel
-        root = src / f'mods/mc2-{name}-kit'
-        if not root.is_dir():
-            continue
-        if installed.is_file() and installed.read_bytes().replace(b'\r\n', b'\n') != pinned.read_bytes().replace(b'\r\n', b'\n'):
-            fail(f'stale {name} seed kit; refresh from published nifty using deploy_payload.py --seed-owner-test --seed-source (see docs/plans/lane-install-fast.md)', 2)
-        manifest = kit_payload.runtime_manifest(json.loads(pinned.read_text(encoding='utf-8')))
-        check(root, manifest['files'])
-        for row in manifest['files']:
-            member = f'mods/mc2-{name}-kit/{row["path"]}'
-            extra[member] = dict(row, relpath=member)
-        receipt = src / f'cache/content-model/{name}-cook.json'
-        if not receipt.is_file():
-            fail(f'seed missing cooked {name} kit: refresh seed with a normal nifty deploy', 2)
-        rows = json.loads(receipt.read_text())['files']
-        check(receipt.parent, rows)
-        for row in rows:
-            member = f'cache/content-model/{row["path"]}'
-            extra[member] = dict(row, relpath=member)
-        extra[receipt.relative_to(src).as_posix()] = {
-            'relpath': receipt.relative_to(src).as_posix(), 'sha256': kit_payload.sha(receipt)}
-    if use_cache:
-        write_receipt(cache_path, updated)
-    return extra
 
 
 def seed_plan(src, guard, seed, use_cache=True):
@@ -978,10 +905,6 @@ def main(argv=None) -> int:
         seed_parity.require_seed(src)   # before any build work: the seed against its own parity snapshot, not live v0.4
     seed = None if args.snapshot else verified_seed(src, use_cache=not args.dry_run)
     out(f'timing manifest verification: {time.perf_counter() - started:.3f}s')
-    kit_started = time.perf_counter()
-    extras = {} if seed is None else kit_seed_members(src, seed, use_cache=not args.dry_run)
-    out(f'timing kit verification: {time.perf_counter() - kit_started:.3f}s')
-    selection = None if seed is None else {**seed, **{r.casefold(): row for r, row in extras.items()}}
     full_link, full_copy, full_lb, full_cb = (plan(src, guard) if seed is None else
                                            seed_plan(src, guard, seed, use_cache=not args.dry_run))
     to_link = [(r, n) for r, n in full_link if seed is None or seed_member(r, guard, seed)]
@@ -998,19 +921,6 @@ def main(argv=None) -> int:
         to_link.extend(static)
         static_names = {r for r, _ in static}
         to_copy = [(r, n) for r, n in to_copy if r not in static_names]
-        known = {r for r, _ in to_link + to_copy}
-        # Pinned kit sources are read-only at runtime. --skip-kit excludes
-        # them from the deploy write set; a full kit deploy detaches changed
-        # shared inodes before the existing exact-payload guard.
-        def immutable_kit_member(rel):
-            # Native recipes publish by atomic replacement; see the isolation
-            # guard's contract. Their JSON receipts remain private.
-            return rel.startswith('mods/') or rel.endswith('.mci')
-
-        to_link.extend((r, (src / r).stat().st_size) for r in extras
-                       if r not in known and immutable_kit_member(r))
-        to_copy.extend((r, (src / r).stat().st_size) for r in extras
-                       if r not in known and not immutable_kit_member(r))
     link_bytes = sum(n for _, n in to_link)
     copy_bytes = sum(n for _, n in to_copy)
     out(f'{"warm snapshot" if args.snapshot else "lean verified seed"}: {gb(full_lb + full_cb)} -> {gb(link_bytes + copy_bytes)}; '
@@ -1036,15 +946,15 @@ def main(argv=None) -> int:
     dst.mkdir(parents=True, exist_ok=True)
     out(f'timing planning + disk guard: {time.perf_counter() - started:.3f}s')
     copying = time.perf_counter()
-    linked, copied = build(src, dst, to_link, to_copy, selection)
+    linked, copied = build(src, dst, to_link, to_copy, seed)
     out(f'timing links + private copies + changed-file hashes: {time.perf_counter() - copying:.3f}s')
     # The seed is a projection, so retain only the manifest rows it contains.
     # This makes the resulting tree a verified source for the next lane, too.
     writing = time.perf_counter()
     if seed is not None:
         write_seed_manifest(dst, seed)
-        shared = {r: {'stamp': content_stamp(dst / r), 'sha256': selection[r.casefold()]['sha256']}
-                  for r, _ in to_link if r.casefold() in selection}
+        shared = {r: {'stamp': content_stamp(dst / r), 'sha256': seed[r.casefold()]['sha256']}
+                  for r, _ in to_link if r.casefold() in seed}
         (dst / '.lane-seed.json').write_text(json.dumps({'shared': shared}), encoding='utf-8')
         refresh_link_receipts(src, shared)
     out(f'timing manifest + lane receipt write: {time.perf_counter() - writing:.3f}s')

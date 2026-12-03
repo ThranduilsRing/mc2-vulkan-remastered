@@ -192,7 +192,7 @@ int main(int argc, char** argv) {
     }
     {   // Two mounted mods both ship data/model_overrides/models.json: each provider's own file merges
         // (the VFS would resolve only the winner), every key survives, the higher-priority mod wins a
-        // duplicate, and a kit declared as a dependency merges even with bundled art off.
+        // duplicate, and a kit declared as a dependency merges below the active mod.
         namespace fs = std::filesystem;
         const fs::path root = fs::temp_directory_path() / "mc2-two-mod-models-fixture";
         auto write = [&](const char* mod, const char* body) {
@@ -207,7 +207,7 @@ int main(int argc, char** argv) {
         write("bt2018-props", R"({"overrides":[
             {"type":"model","replaces":"staticprop:quonset","source":"bt_quonset/lod0.glb","fallback":"stock","renderOnly":true,"scale":1.0},
             {"type":"model","replaces":"staticprop:lookouttower","source":"bt_tower/lod0.glb","fallback":"stock","renderOnly":true,"scale":1.0}]})");
-        const auto dirs = modelOverrideProviderDirs(false, modelOverrideMountOrder("bt2018-props", "mc2-vehicle-kit", {}));
+        const auto dirs = modelOverrideProviderDirs(modelOverrideMountOrder("bt2018-props", "mc2-vehicle-kit", {}));
         CHECK(dirs.size() == 3);
         if (dirs.size() == 3) {
             CHECK(dirs[0] == "data/model_overrides");
@@ -223,9 +223,6 @@ int main(int argc, char** argv) {
         CHECK(r.resolve("staticProp", "lookouttower"));
         const auto* q = r.resolve("staticProp", "quonset");
         CHECK(q && q->manifestDir == "mods/bt2018-props/data/model_overrides" && q->sourceRelPath == "bt_quonset/lod0.glb");
-        // Bundled art on: kits first, no duplicate provider entry when a kit is also mounted.
-        const auto on = modelOverrideProviderDirs(true, modelOverrideMountOrder("bt2018-props", "mc2-vehicle-kit", {}));
-        CHECK(on.size() == 4 && on[1] == "mods/mc2-vehicle-kit/data/model_overrides" && on[3] == "mods/bt2018-props/data/model_overrides");
         fs::remove_all(root);
     }
     printf(failures ? "TESTS FAILED (%d)\n" : "ALL TESTS PASSED\n", failures);

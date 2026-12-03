@@ -564,7 +564,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_reflection_mask.comp",
-        "line": 3,
+        "line": 5,
         "role": "coverage",
         "std": null,
         "type": "image2D",
@@ -937,7 +937,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_reflection_mask.comp",
-        "line": 4,
+        "line": 6,
         "role": "Horizontal",
         "std": "std430",
         "type": "buffer",
@@ -1712,7 +1712,7 @@
       {
         "side": "glsl",
         "file": "shaders/vulkan/water_reflection_mask.comp",
-        "line": 5,
+        "line": 7,
         "role": "Depth",
         "std": "std430",
         "type": "buffer",
