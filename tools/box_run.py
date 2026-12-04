@@ -16,7 +16,7 @@ nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
 Windows-only behaviour (window focus, firewall, owner-test) is not covered: those rows stay on the Windows PC.
 """
-import argparse, base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time
+import argparse, base64, hashlib, io, json, os, random, re, shlex, shutil, subprocess, sys, tarfile, tempfile, time
 from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
@@ -48,6 +48,10 @@ HOST = os.environ.get("MC2_BOX_HOST") or _CFG.get("host", "root@14.227.95.149")
 PORT = os.environ.get("MC2_BOX_PORT") or _CFG.get("port", "30598")
 MIRROR = "/workspace/toolchains/mirror.git"
 GOLDEN_WIN = "A:/Games/mc2-opengl/mc2-win64-v0.4c"
+# The install the determinism/saveload baselines were pinned on (read only here). The box golden's simulation-input archives and loose
+# files must equal it, or every determinism:* and saveload:* row is REFUSED by the data-fingerprint precheck (v0.4c carries an older
+# tgl.fst and extra loose files).
+FINGERPRINT_REF = "G:/mc2-installs/merge-gate"
 _SSH_OPTS = ["-i", KEY, "-p", PORT, "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new", HOST]
 SSH = ["ssh", "-n", *_SSH_OPTS]        # -n: ssh must not swallow our stdin (every call that does not pipe a script in)
 SSH_STDIN = ["ssh", *_SSH_OPTS]        # the two calls that pipe the remote script in
@@ -337,6 +341,10 @@ fi
     cp "$GOLD/.data-revision" "$I/.data-revision"
   fi
 ) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
+# a lane install is reused across golden revisions: drop its loose simulation-input files the golden no longer carries (the refresh above only adds)
+for t in data/tgl data/objects data/effects data/missions data/warriors; do
+  [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || rm -f -- "$I/$f"; done
+done
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
 cp -f build64-ninja/mc2 $I/mc2 && chmod +x $I/mc2 || { echo "[box_run] DEPLOY FAILED"; exit 6; }
 # optional payload: only what THIS tree built (a lane without crashpad has no crashpad_handler; deploy must never require it)
@@ -683,6 +691,34 @@ def golden_mismatches(files, remote_hashes):
             yield rel, "hash mismatch" if expected else "missing"
 
 
+def fingerprint_counted(rel):
+    """True for a relative path sim_determinism.data_fingerprint counts as loose stock data."""
+    import sim_determinism as sd
+    parts = rel.split("/")
+    tree = next((t for t in sd.FINGERPRINT_TREES if rel.startswith(t + "/")), None)
+    if tree is None or any(d.endswith(".beauty") for d in parts[:-1]):
+        return False
+    fn = parts[-1]
+    if tree == "data/tgl" and (fn.endswith(".cookstamp") or fn.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS)):
+        return False
+    return not (tree == "data/missions" and fn.endswith(".biome.fit"))
+
+
+def fingerprint_ref_files(ref):
+    """{rel: path}: the baseline-pinned install's fingerprint archives and counted loose files."""
+    import sim_determinism as sd
+    files = {n: ref / n for n in sd.FINGERPRINT_ARCHIVES if (ref / n).is_file()}
+    for tree in sd.FINGERPRINT_TREES:
+        for path in (ref / tree).rglob("*"):
+            rel = path.relative_to(ref).as_posix()
+            if path.is_file() and fingerprint_counted(rel):
+                files[rel] = path
+    for rel in sd.load_overlay_manifest().get("overlay", {}):
+        if (ref / rel).is_file():
+            files[rel] = ref / rel
+    return files
+
+
 def box_golden_hashes():
     cmd = ("set -euo pipefail; cd /workspace/golden-install; "
            "exec 7>/workspace/locks/golden-data.lock; flock -s 7; "
@@ -700,19 +736,12 @@ def seed(check_only):
         run([*SSH, "set -e; mkdir -p /workspace/locks; "
              "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install"], check=True)
     files = golden_files(root)
-    # The loose stock INI requests Jaegermech, while the PC FST stores
-    # the stock binary under Jagermech. Retain the INI and expose the same bytes.
-    alias = "data/tgl/jaegermech.tgl"
-    if alias not in files:
-        from mc2x_import.fst import decompress_entry, fst_entries
-
-        for off, comp, real, name, is_lz, data in fst_entries(root / "tgl.fst"):
-            if name.lower().replace("\\", "/") == "data/tgl/jagermech.tgl":
-                files[alias] = decompress_entry(off, comp, real, is_lz, data)
-                break
-        else:
-            sys.exit(f"[box_run] cannot supply {alias}: PC tgl.fst lacks data/tgl/jagermech.tgl")
-    mismatches = list(golden_mismatches(files, box_golden_hashes()))
+    remote = box_golden_hashes()
+    ref = fingerprint_ref_files(Path(FINGERPRINT_REF))
+    files.update(ref)   # the baseline-pinned archives and loose simulation data win over the v0.4c copies
+    overlay = set(__import__("sim_determinism").load_overlay_manifest().get("overlay", {}))
+    extras = sorted(rel for rel in remote if fingerprint_counted(rel) and rel not in ref and rel not in overlay)
+    mismatches = list(golden_mismatches(files, remote)) + [(rel, "extra to the baseline data") for rel in extras]
     for rel, why in mismatches:
         print(f"[box_run] golden {why}: {rel}", flush=True)
     if mismatches and check_only:
@@ -721,6 +750,8 @@ def seed(check_only):
         with tempfile.TemporaryFile() as archive:
             with tarfile.open(fileobj=archive, mode="w") as tf:
                 for rel, _ in mismatches:
+                    if rel in extras:
+                        continue
                     source = files[rel]
                     if isinstance(source, bytes):
                         entry = tarfile.TarInfo(rel)
@@ -735,6 +766,9 @@ def seed(check_only):
                    "cd /workspace/golden-install; cp -a --remove-destination \"$stage/.\" .; "
                    "find \"$stage\" -type f -printf '%P\\n' >> .data-revision")
             run([*SSH_STDIN, cmd], stdin=archive, long_lived=True, check=True)
+        if extras:   # files only the old source carried: out of the golden, under the same lock
+            rm = "cd /workspace/golden-install; exec 7>/workspace/locks/golden-data.lock; flock 7; rm -f -- " + " ".join(shlex.quote(r) for r in extras)
+            run([*SSH, rm], check=True)
         for rel, why in golden_mismatches(files, box_golden_hashes()):
             print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
             return 1
