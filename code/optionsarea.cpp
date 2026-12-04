@@ -359,7 +359,9 @@ void OptionsXScreen::update()
 
 	if ( bShowWarning )
 	{
-		LogisticsOneButtonDialog::instance()->update();
+		// ACCEPT opens the notice on mouse-down. Its release must never
+		// dismiss the notice as an outside click.
+		LogisticsOneButtonDialog::instance()->update(false);
 		if ( LogisticsOneButtonDialog::instance()->isDone() )
 		{
 			LogisticsOneButtonDialog::instance()->end();
@@ -1498,7 +1500,7 @@ void OptionsHotKeys::update()
 	{
 		LogisticsOKDialog* dlg = LogisticsOKDialog::instance();
 		HK_TRACE("event=dlg_tick dlg=%p", static_cast<void*>(dlg));
-		dlg->update();
+		dlg->update(false);
 		if ( dlg->isDone() )
 		{
 			int status = dlg->getStatus();
