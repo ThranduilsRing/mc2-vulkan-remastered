@@ -1,5 +1,6 @@
+#include "Platform/FileSystem.hpp"
 #include "logistics_save_version.h"
-#include <SDL3/SDL_dialog.h>
+#include "Platform/Dialog.hpp"
 #include <array>
 #include <atomic>
 #include <filesystem>
@@ -36,7 +37,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include "resource_messages.h"
 #include"aedit.h"
 #include"logisticsdata.h"
-#include<malloc.h>
+#include "Platform/StackAllocation.hpp"
 #include"missionbriefingscreen.h"
 #include"sounds.h"
 #include"gamesound.h"
@@ -700,38 +701,30 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 	if ( !bCampaign )
 	{
 		// Saves are WRITABLE user files: they stay physical (not in the VFS index).
-		char findString[512];
-		(*std::format_to_n(findString,sizeof(findString) - 1,"{}*.fit",mc2::fmt::safe(path)).out = '\0');
 
-		WIN32_FIND_DATA	findResult;
-		HANDLE searchHandle = FindFirstFile(findString,&findResult);
-		if (searchHandle != INVALID_HANDLE_VALUE)
+		for (auto& leafName : mc2::platform::GlobLooseFiles(path, "*.fit"))
 		{
-			do
+			char* leaf = leafName.data();
+			if (mc2::platform::IsLooseFile((std::string(path) + leaf).c_str()))
 			{
-				if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+				auto pEntry = std::make_unique<aLocalizedListItem>();
+				*pEntry = s_instance->templateItem;
+				char* pExt = strstr( leaf, ".fit" );
+				if ( !pExt  )
 				{
-					auto pEntry = std::make_unique<aLocalizedListItem>();
-					*pEntry = s_instance->templateItem;
-					char* pExt = strstr( findResult.cFileName, ".fit" );
-					if ( !pExt  )
-					{
-						pExt = (strstr( findResult.cFileName, ".FIT" ) );
-					}
-					if ( pExt )
-						*pExt = '\0';
-
-					if (isCorrectVersionSaveGame(findResult.cFileName))
-					{
-						pEntry->setText( findResult.cFileName );
-						pEntry->setHiddenText( findResult.cFileName );
-						pEntry->setColor( edits[0].getColor() );
-						gameListBox.AddItem( pEntry.release() );
-					}
+					pExt = (strstr( leaf, ".FIT" ) );
 				}
-			} while (FindNextFile(searchHandle,&findResult) != 0);
+				if ( pExt )
+					*pExt = '\0';
 
-			FindClose(searchHandle);
+				if (isCorrectVersionSaveGame(leaf))
+				{
+					pEntry->setText( leaf );
+					pEntry->setHiddenText( leaf );
+					pEntry->setColor( edits[0].getColor() );
+					gameListBox.AddItem( pEntry.release() );
+				}
+			}
 		}
 	}
 }
@@ -865,10 +858,10 @@ std::filesystem::path lastLoadDirFile()
 	return ( saves.has_filename() ? saves.parent_path() : saves.parent_path().parent_path() ) / "load_from_file_dir.txt";
 }
 
-void SDLCALL onFilePicked( void*, const char* const* list, int )
+void onFilePicked( const char* path )
 {
-	if ( list && list[0] )
-		g_filePick.put( list[0] );
+	if ( path )
+		g_filePick.put( path );
 	g_filePick.open = false;
 }
 
@@ -876,14 +869,13 @@ void openFilePicker()
 {
 	if ( g_filePick.open.exchange( true ) )
 		return;
-	static const SDL_DialogFileFilter filters[] = { { "MechCommander 2 saves", "fit" }, { "All files", "*" } };
 	std::string startDir;
 	if ( const auto file = lastLoadDirFile(); !file.empty() )
 	{
 		std::ifstream in( file );	// path-audit: loose-only
 		std::getline( in, startDir );
 	}
-	SDL_ShowOpenFileDialog( onFilePicked, nullptr, nullptr, filters, 2, startDir.empty() ? nullptr : startDir.c_str(), false );
+	mc2::platform::PickSaveFile( startDir.empty() ? nullptr : startDir.c_str(), onFilePicked );
 }
 
 void rememberLoadDir( std::string_view chosen )
@@ -1145,7 +1137,7 @@ void LogisticsSaveDialog::update()
 				name.init( savePath, selectedName.c_str(), ".fit" );
 			}
 				// delete the file
-				DeleteFile( name );
+				mc2::platform::RemovePath( name );
 
 				initDialog(bCampaign ? campaignPath : savePath, bCampaign ? 1 : 0 );
 				bDeletePrompt = 0;
@@ -1807,28 +1799,21 @@ void LogisticsVariantDialog::beginTranscript()
 
 void LogisticsVariantDialog::initTranscript()
 {
-	char findString[512];
-	(*std::format_to_n(findString,sizeof(findString) - 1,"{}*.txt",mc2::fmt::safe("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR)).out = '\0');
 
 	gameListBox.removeAllItems( true );
 
 
-	WIN32_FIND_DATA	findResult;
-	HANDLE searchHandle = FindFirstFile(findString,&findResult); 
-	if ( searchHandle != INVALID_HANDLE_VALUE )
+	for (auto& leafName : mc2::platform::GlobLooseFiles("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR, "*.txt"))
 	{
-		do
+		char* leaf = leafName.data();
+		if (mc2::platform::IsLooseFile((std::string("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR) + leaf).c_str()) && S_stricmp( leaf, "transcript.txt" ) != 0 )
 		{
-			if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && S_stricmp( findResult.cFileName, "transcript.txt" ) != 0 )
-			{
-				auto pEntry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
-				*pEntry = s_instance->templateItem;
-				pEntry->setText( findResult.cFileName );
-				pEntry->setColor( edits[0].getColor() );
-				gameListBox.AddItem( pEntry.release() );
-			}				
-			
-		} while (FindNextFile(searchHandle,&findResult) != 0);
+			auto pEntry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
+			*pEntry = s_instance->templateItem;
+			pEntry->setText( leaf );
+			pEntry->setColor( edits[0].getColor() );
+			gameListBox.AddItem( pEntry.release() );
+		}
 	}
 
 	setEntryText( "" );
@@ -1844,7 +1829,7 @@ void LogisticsVariantDialog::initVariantList()
 
 	if ( count )
 	{
-		const char** pNames = static_cast<const char**>(_alloca( count * sizeof( char*) ));
+		const char** pNames = static_cast<const char**>(MC2_STACK_ALLOC( count * sizeof( char*) ));
 		LogisticsData::instance->getPlayerVariantNames( pNames, count );
 
 		int bValid = 0;
@@ -1915,7 +1900,7 @@ void LogisticsVariantDialog::update()
 				FullPathFileName path;
 				path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR, selectedName.c_str(), ".txt" );
 
-				DeleteFile( path );
+				mc2::platform::RemovePath( path );
 				initTranscript();
 
 			}

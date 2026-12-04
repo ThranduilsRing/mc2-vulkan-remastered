@@ -1,3 +1,4 @@
+#include "Platform/Process.hpp"
 // gos_visual_capture.cpp - Slice S9 v1 implementation. See header for scope.
 //
 // Determinism notes (the S9 gate):
@@ -239,13 +240,7 @@ void json_escape(std::string_view s, std::string& out) {
 
 // Sorted list of MC2_* env var NAMES currently set (the gate-env set).
 void collect_gate_env(std::vector<std::string>& names) {
-#if defined(_WIN32)
-    // _environ is declared by <stdlib.h>; do not re-declare (a namespace-scoped
-    // redeclaration would acquire internal linkage and fail to link on MSVC).
-    char** e = _environ;
-#else
-    char** e = environ;
-#endif
+    auto e = mc2::platform::ProcessEnvironment();
     for (; e && *e; ++e) {
         const char* eq = strchr(*e, '=');
         if (!eq) continue;

@@ -13,7 +13,40 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <time.h>
+#include <link.h>
+#include <malloc.h>
+
 namespace mc2::platform {
+bool SupportsShaderHotReload() { return false; }
+
+void* AllocateAlignedCrt(std::size_t size, std::size_t alignment) {
+    return std::aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment);
+}
+void FreeAlignedCrt(void* ptr) { std::free(ptr); }
+std::size_t CrtAllocationSize(void* ptr) { return malloc_usable_size(ptr); }
+
+bool EmitNativeDebugText(const char*) noexcept { return false; }
+bool EmitNativeDebugText(std::string_view) noexcept { return false; }
+
+bool IsBogusCallbackAddress(std::uintptr_t address)
+{
+    // ELF PIE can put executable segments below the Windows image address floor.
+    struct Query { std::uintptr_t address; bool executable = false; } query{address};
+    dl_iterate_phdr([](dl_phdr_info* image, std::size_t, void* context) {
+        auto& query = *static_cast<Query*>(context);
+        for (unsigned i = 0; i < image->dlpi_phnum; ++i) {
+            const auto& segment = image->dlpi_phdr[i];
+            if (segment.p_type != PT_LOAD || !(segment.p_flags & PF_X)) continue;
+            const auto begin = image->dlpi_addr + segment.p_vaddr;
+            if (query.address >= begin && query.address - begin < segment.p_memsz) {
+                query.executable = true;
+                return 1;
+            }
+        }
+        return 0;
+    }, &query);
+    return !query.executable;
+}
 std::uint64_t Counter() { timespec t{}; clock_gettime(CLOCK_MONOTONIC_RAW, &t); return static_cast<std::uint64_t>(t.tv_sec) * 1000000000 + t.tv_nsec; }
 std::uint64_t CounterFrequency() { return 1000000000; }
 void SleepNanoseconds(unsigned int ns) {
@@ -106,3 +139,218 @@ void CancelProcess(ChildProcess& child) {
     child = {};
 }
 }
+
+#include "../VulkanHost.hpp"
+
+bool mc2::platform::AllowOffscreenPresentFallback() { return true; }
+void mc2::platform::LogLoadedGraphicsModules() {}
+#include "../NativeFile.hpp"
+#include <chrono>
+#include <SDL3/SDL_vulkan.h>
+
+namespace mc2::platform {
+
+bool AppendVulkanSurfaceExtensions(std::vector<const char*>& extensions)
+{
+    unsigned count = 0;
+    const auto names = SDL_Vulkan_GetInstanceExtensions(&count);
+    if (!names) return false;
+    extensions.assign(names, names + count);
+    return true;
+}
+
+bool RetainVulkanDriver() { return false; }
+
+std::filesystem::path StreamPath(const std::filesystem::path& path) { return path; }
+
+const char* WriteStagedFile(const std::filesystem::path& path, std::span<const unsigned char> bytes)
+{
+    std::filesystem::path temporary;
+    int fd = -1;
+    const auto process = getpid();
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    // A crash leaves only its own staging file; exclusive creation isolates concurrent saves.
+    for (int attempt = 0; attempt < 64; ++attempt) {
+        temporary = path;
+        temporary += ".pending." + std::to_string(process) + "." + std::to_string(stamp) + "." + std::to_string(attempt);
+        fd = open(temporary.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600);
+        if (fd >= 0 || errno != EEXIST) break;
+    }
+    if (fd < 0) return "file_create";
+    const char* error = nullptr;
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        const auto written = write(fd, bytes.data() + offset, bytes.size() - offset);
+        if (written <= 0) { error = "file_write"; break; }
+        offset += static_cast<std::size_t>(written);
+    }
+    const int flushed = fsync(fd);
+    const int closed = close(fd);
+    if (flushed != 0 || closed != 0) error = error ? error : "file_flush";
+    if (!error) {
+        std::error_code ec;
+        std::filesystem::rename(temporary, path, ec);
+        if (ec) error = "file_replace";
+    }
+    if (error) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+    }
+    return error;
+}
+}
+
+#include <algorithm>
+
+void mc2::platform::QuerySystemRam(std::uint64_t& used, std::uint64_t& total)
+{
+	used = total = 0;
+	if ( FILE* file = std::fopen( "/proc/meminfo", "r" ) )
+	{
+		char line[128];
+		unsigned long totalKb = 0, availableKb = 0;
+		while ( std::fgets( line, sizeof( line ), file ) )
+			if ( std::sscanf( line, "MemTotal: %lu", &totalKb ) == 1 )
+				continue;
+			else if ( std::sscanf( line, "MemAvailable: %lu", &availableKb ) == 1 )
+				break;
+		std::fclose( file );
+		total = static_cast<std::uint64_t>( totalKb ) * 1024;
+		used = static_cast<std::uint64_t>( totalKb - std::min( totalKb, availableKb ) ) * 1024;
+	}
+}
+
+unsigned mc2::platform::InvokeProtected(void (*action)(void*), void* context, void**)
+{
+    action(context);
+    return 0;
+}
+
+#include <fstream>
+#include <iterator>
+
+namespace mc2::platform {
+std::vector<std::string> PythonCommand() { return {"python3"}; }
+
+void SetProcessEnvironment(const char* key, const char* value)
+{
+    if (*value) setenv(key, value, 1);
+    else unsetenv(key);
+}
+
+std::string ReadReplaceableFile(const std::filesystem::path& path)
+{
+    std::ifstream stream(path);
+    return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+}
+
+bool ReplaceConfigFile(const std::string& temporary, const std::string& path)
+{
+    std::error_code ec;
+    std::filesystem::rename(temporary, path, ec);
+    return !ec;
+}
+}
+
+#include "../ContractProcess.hpp"
+#include <chrono>
+
+namespace mc2::platform {
+std::filesystem::path CurrentExecutable()
+{
+    char module[4096];
+    const auto size = readlink("/proc/self/exe", module, sizeof(module) - 1);
+    if (size < 0) return {};
+    module[size] = 0;
+    return std::filesystem::path(module);
+}
+
+std::filesystem::path contractExecutable(const char* name)
+{
+    const auto executable = CurrentExecutable();
+    if (executable.empty()) return {};
+    return executable.parent_path() / name;
+}
+
+// Every probe owns its child and waits for it, including the timeout path.
+int runContractChild(const std::filesystem::path& executable,
+                            std::initializer_list<const char*> args, unsigned timeoutMs)
+{
+    std::vector<const char*> argv{executable.c_str()};
+    argv.insert(argv.end(), args.begin(), args.end());
+    argv.push_back(nullptr);
+    const auto child = fork();
+    if (child < 0) return -1;
+    if (child == 0) {
+        execv(executable.c_str(), const_cast<char* const*>(argv.data()));
+        _exit(127);
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    int status = 0;
+    for (;;) {
+        const auto result = waitpid(child, &status, WNOHANG);
+        if (result == child) return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+        if (result < 0 && errno != EINTR) return -1;
+        if (std::chrono::steady_clock::now() >= deadline) {
+            kill(child, SIGKILL);
+            while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+            return -1;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+}
+
+#include <sys/mman.h>
+#include <sys/stat.h>
+
+namespace mc2::platform {
+ReadOnlyMapping::ReadOnlyMapping(std::string_view path) {
+    const std::string owned(path);
+    const auto fd = ::open(owned.c_str(), O_RDONLY);
+    fd_ = fd;
+    struct stat st{};
+    if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0) {
+        size = static_cast<uint64_t>(st.st_size);
+        void* p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (p != MAP_FAILED) data = static_cast<const uint8_t*>(p);
+    }
+}
+ReadOnlyMapping::~ReadOnlyMapping() { if (data) munmap(const_cast<uint8_t*>(data), size); if (fd_ >= 0) ::close(fd_); }
+}
+
+int mc2::platform::ProcessId() { return getpid(); }
+
+bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
+{
+    std::error_code ec;
+    std::filesystem::rename(source, destination, ec);
+    return !ec;
+}
+
+std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path&) { return nullptr; }
+
+char* const* mc2::platform::ProcessEnvironment() { return environ; }
+
+void mc2::platform::InstallInvalidParameterHandler(void (*)()) {}
+void mc2::platform::InjectInvalidParameterFault() {}
+
+#include <dlfcn.h>
+
+mc2::platform::RenderDocModule mc2::platform::FindRenderDoc()
+{
+    auto module = dlopen("librenderdoc.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!module) module = dlopen("librenderdoc.so", RTLD_NOW);
+    return {module, module ? dlsym(module, "RENDERDOC_GetAPI") : nullptr, "reason=librenderdoc_not_found"};
+}
+
+bool mc2::platform::ReadMappedFile(bool (*read)(void*), void* context)
+{
+    return read(context);
+}
+
+bool mc2::platform::SupportsStartupCacheWarm() { return false; }
+mc2::platform::CacheWarmFile::CacheWarmFile(const char*) {}
+mc2::platform::CacheWarmFile::~CacheWarmFile() = default;
+std::uint64_t mc2::platform::CacheWarmFile::size() const { return 0; }
+std::size_t mc2::platform::CacheWarmFile::read(std::span<char>) { return 0; }

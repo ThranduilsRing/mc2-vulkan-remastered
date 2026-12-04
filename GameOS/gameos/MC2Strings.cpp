@@ -19,6 +19,7 @@
  * - Added locale path seam with en_us as the current fixed default.
  ***************************************************************/
 
+#include <memory>
 #include "mc2_czstring.h"
 #include "MC2Strings.h"
 #include "utils/mc2log.h"
@@ -44,11 +45,7 @@
 using ModFitCallback = void (*)(mc2::czstring absPath, void* userData);
 void EnumerateModFitFiles(mc2::czstring keyPrefix, ModFitCallback cb, void* userData);
 
-#ifdef PLATFORM_WINDOWS
-#include <windows.h>
-#else
-#include <dirent.h>
-#endif
+#include <SDL3/SDL_filesystem.h>
 
 namespace
 {
@@ -476,44 +473,23 @@ namespace
         return false;
     }
 
+    void EnumerateFitFiles(const std::string& directory, std::vector<std::string>& files)
+    {
 #ifdef PLATFORM_WINDOWS
-    void EnumerateFitFiles(const std::string& directory, std::vector<std::string>& files)
-    {
-        std::string pattern = directory + "\\*.fit";
-
-        WIN32_FIND_DATAA findData;
-        HANDLE findHandle = FindFirstFileA(pattern.c_str(), &findData);
-        if (findHandle == INVALID_HANDLE_VALUE)
-            return;
-
-        do
-        {
-            if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
-                files.push_back(directory + "\\" + findData.cFileName);
-        }
-        while (FindNextFileA(findHandle, &findData));
-
-        FindClose(findHandle);
-    }
+        constexpr SDL_GlobFlags flags = SDL_GLOB_CASEINSENSITIVE;
 #else
-    void EnumerateFitFiles(const std::string& directory, std::vector<std::string>& files)
-    {
-        DIR* dir = opendir(directory.c_str());
-        if (!dir)
-            return;
-
-        struct dirent* entry = nullptr;
-        while ((entry = readdir(dir)) != nullptr)
-        {
-            const char* name = entry->d_name;
-            const size_t len = std::strlen(name);
-            if (len > 4 && std::strcmp(name + len - 4, ".fit") == 0)
-                files.push_back(directory + "/" + name);
-        }
-
-        closedir(dir);
-    }
+        constexpr SDL_GlobFlags flags = 0;
 #endif
+        int count = 0;
+        std::unique_ptr<char*, decltype(&SDL_free)> names(
+            SDL_GlobDirectory(directory.c_str(), "*.fit", flags, &count), SDL_free);
+        for (int i = 0; i < count; ++i) {
+            const std::string path = directory + "/" + names.get()[i];
+            SDL_PathInfo info;
+            if (SDL_GetPathInfo(path.c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
+                files.push_back(path);
+        }
+    }
 
     void NormalizePath(std::string& path)
     {
@@ -1329,7 +1305,7 @@ namespace MC2Strings
         }
     }
 
-    std::string FormatMessage(const CompiledMessage& message, std::span<const MessageArg> args)
+    std::string FormatCompiledMessage(const CompiledMessage& message, std::span<const MessageArg> args)
     {
         std::string out;
         for (const MessagePiece& piece : message.pieces)
@@ -1420,6 +1396,6 @@ namespace MC2Strings
             entry.signature.assign(signature.begin(), signature.end());
             entry.revision = revision;
         }
-        return FormatMessage(entry.message, args);
+        return FormatCompiledMessage(entry.message, args);
     }
 }

@@ -1,3 +1,5 @@
+#include "Platform/Clock.hpp"
+#include "Platform/Memory.hpp"
 #include "utils/mc2log.h"
 #define LOADSCREEN_CPP
 /*************************************************************************************************\
@@ -7,14 +9,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 //===========================================================================//
 \*************************************************************************************************/
 
-#ifdef LINUX_BUILD
-#include"platform_windows.h"
-struct DDSURFACEDESC2 {
-};
-#else
-#include<windows.h>
-#include<ddraw.h>
-#endif
+#include "Platform/LegacyMouse.hpp"
 #include"loadscreen.h"
 #include <cmath>
 #include"aanimobject.h"
@@ -57,33 +52,7 @@ TGAFileHeader* LoadScreen::waitingForPlayersMemory = nullptr;
 // Owners of the raw TGA buffers the pointers above alias (the header + pixels live in one char block).
 static std::unique_ptr<char[]> s_progressBackgroundBuf, s_progressTextureBuf, s_mergedTextureBuf, s_waitingForPlayersBuf;
 
-static void systemRam( std::uint64_t& used, std::uint64_t& total )
-{
-	used = total = 0;
-#ifdef _WIN32
-	MEMORYSTATUSEX status;
-	status.dwLength = sizeof( status );
-	if ( GlobalMemoryStatusEx( &status ) )
-	{
-		total = status.ullTotalPhys;
-		used = total - std::min<std::uint64_t>( total, status.ullAvailPhys );
-	}
-#else
-	if ( FILE* file = std::fopen( "/proc/meminfo", "r" ) )
-	{
-		char line[128];
-		unsigned long totalKb = 0, availableKb = 0;
-		while ( std::fgets( line, sizeof( line ), file ) )
-			if ( std::sscanf( line, "MemTotal: %lu", &totalKb ) == 1 )
-				continue;
-			else if ( std::sscanf( line, "MemAvailable: %lu", &availableKb ) == 1 )
-				break;
-		std::fclose( file );
-		total = static_cast<std::uint64_t>( totalKb ) * 1024;
-		used = static_cast<std::uint64_t>( totalKb - std::min( totalKb, availableKb ) ) * 1024;
-	}
-#endif
-}
+
 
 static std::string loadingDetail()
 {
@@ -91,7 +60,7 @@ static std::string loadingDetail()
 	info.stage = graphics::loading_label( graphics::loading_phase() );
 	info.hasProgress = loadProgress > 0.f && loadProgress < 100.f;
 	info.progress = loadProgress;
-	systemRam( info.ramUsed, info.ramTotal );
+	mc2::platform::QuerySystemRam( info.ramUsed, info.ramTotal );
 	const mc2::gpumem::Snapshot memory = mc2::gpumem::take();
 	info.vramUsed = memory.vkUsageBytes;
 	info.vramBudget = memory.vkBudgetBytes;
@@ -467,7 +436,7 @@ void LoadScreenWrapper::begin()
 	// Present the loading UI before preferences, ABL teardown and mission setup can block.
 	graphics::begin_loading_events();
 	graphics::redraw_loading_screen();
-	mc2::fmt::print_out("[LAUNCH_UI] loading_presented_ms={}\n", SDL_GetTicks());
+	mc2::fmt::print_out("[LAUNCH_UI] loading_presented_ms={}\n", mc2::platform::TicksMilliseconds());
 }
 
 void LoadScreenWrapper::update()
@@ -677,9 +646,9 @@ void LoadScreen::update()
 			}
 
 			status = READYTOLOAD;
-			const auto prefsStart = SDL_GetTicks();
+			const auto prefsStart = mc2::platform::TicksMilliseconds();
 			prefs.applyPrefs( true );
-			mc2::fmt::print_out("[LAUNCH_UI] preferences_ms={} ready_ms={}\n", SDL_GetTicks() - prefsStart, SDL_GetTicks());
+			mc2::fmt::print_out("[LAUNCH_UI] preferences_ms={} ready_ms={}\n", mc2::platform::TicksMilliseconds() - prefsStart, mc2::platform::TicksMilliseconds());
 
 			turnOffAsyncMouse = mc2UseAsyncMouse;
 			if ( !mc2UseAsyncMouse )
@@ -751,7 +720,7 @@ void LoadScreen::render( int x, int y )
 	// Keep the stock localized label and colour; only the trailing dots vary with wall time.
 	std::string label = text.text;
 	while (!label.empty() && (label.back() == '.' || label.back() == ' ')) label.pop_back();
-	label += " " + std::string(graphics::loading_dots(SDL_GetTicks()), '.');
+	label += " " + std::string(graphics::loading_dots(mc2::platform::TicksMilliseconds()), '.');
 	const int boxWidth = std::max(static_cast<int>(text.width()), static_cast<int>(text.font.width("Terrain textures")));
 	const int boxX = std::clamp(static_cast<int>(text.x() + (text.width() - boxWidth) / 2), 0,
 	                          std::max(0, Environment.screenWidth - boxWidth));
@@ -769,7 +738,7 @@ void LoadScreen::render( int x, int y )
 		if (mc2::gate::get<"MC2_SCREENSHOT_AT_FRAME">() == -5) {
 			static Uint64 lastShot = 0;
 			static unsigned shot = 0;
-			const auto now = SDL_GetTicks();
+			const auto now = mc2::platform::TicksMilliseconds();
 			if (shot < 5 && now - lastShot >= 350) {
 				const auto path = mc2::gate::str<"MC2_SCREENSHOT_PATH">() + ".loading" + std::to_string(++shot) + ".tga";
 				if (gos::screenshot::request(path.c_str())) lastShot = now;

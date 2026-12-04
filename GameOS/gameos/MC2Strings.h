@@ -71,7 +71,7 @@ namespace MC2Strings
     bool CompileMessage(std::string_view text, std::span<const ArgKind> signature, CompiledMessage& out, std::string* why = nullptr);
 
     // Renders like the equivalent correctly-typed printf call, including platform `long` width.
-    std::string FormatMessage(const CompiledMessage& message, std::span<const MessageArg> args);
+    std::string FormatCompiledMessage(const CompiledMessage& message, std::span<const MessageArg> args);
 
     // Counts catalog changes (initial load, each overlay file, alias reload). Template caches key on it.
     unsigned long long Revision();

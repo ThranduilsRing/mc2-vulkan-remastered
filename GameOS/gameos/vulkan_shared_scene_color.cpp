@@ -20,9 +20,6 @@
 // =============================================================================
 
 
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 
 // This TU is BOTH the GL-facing producer AND the island-facing registry, so it
 // defines the island accessors — pull in their declarations.

@@ -1,4 +1,4 @@
-// mc2weapon_gui — Dear ImGui (SDL2 + Vulkan) weapon editor for MC2.
+// mc2weapon_gui — Dear ImGui (SDL3 + Vulkan) weapon editor for MC2.
 //
 // Foolproof front-end over the same CSV model as tools/mc2weapon/mc2weapon.py:
 // enum fields are dropdowns (can't typo a Type/Range/FX), numbers are validated
@@ -29,21 +29,14 @@
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_vulkan.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
 
 namespace {
 
 // Directory containing this exe (for defaults relative to the install, not cwd).
 std::string exeDir() {
 #ifdef _WIN32
-    char buf[2048];
-    DWORD n = GetModuleFileNameA(NULL, buf, (DWORD)sizeof buf);
-    if (n == 0 || n >= sizeof buf) return ".";
-    std::string p(buf, n);
-    size_t s = p.find_last_of("\\/");
-    return s == std::string::npos ? std::string(".") : p.substr(0, s);
+    const char* base = SDL_GetBasePath();
+    return base ? std::filesystem::path(base).parent_path().string() : ".";
 #else
     return ".";
 #endif

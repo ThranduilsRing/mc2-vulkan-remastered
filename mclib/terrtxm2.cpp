@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <system_error>
-#include"platform_windows.h" /*only for declaration of DeleteFile() */
 #include "texture_assets.h"
 
 #include "terrtxm2_internal.h"

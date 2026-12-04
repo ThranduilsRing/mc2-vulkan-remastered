@@ -8,7 +8,6 @@
 #include "mc2fmt.h"
 
 #ifndef PLATFORM_WINDOWS
-#include "platform_io.h"
 #endif
 
 // The sidecar path comes from FullPathFileName (lower-cased); the asset on disk is mixed case

@@ -1,12 +1,16 @@
 // Production radio state machine; only the device and queue endpoints are seams.
 #include "doctest.h"
 #include <array>
-#include <atomic>
 #include <memory>
 #include <vector>
 #include <string>
 
 namespace {
+bool videoPcmActive = false;
+namespace mc2::platform {
+bool IsVideoPcmActive() { return videoPcmActive; }
+}
+
 constexpr bool TRUE = true, FALSE = false;
 constexpr int RADIO_CHANNEL = 0, BUZZER1 = 1, BETTY_CHANNEL = 2, SUPPORT_CHANNEL = 3;
 constexpr float ALARM_TIME = 5;
@@ -31,7 +35,6 @@ struct RadioData {
     unsigned long msgType = 0;
     unsigned char priority = 0;
 };
-struct { std::atomic<bool> active{false}; } g_va;
 struct SoundSystem {
     void* stream3Handle = nullptr;
     bool otherSpeech = false;
@@ -101,12 +104,12 @@ TEST_CASE("MissionAudio/briefing and tutorial speech hold pilot radio in its que
         sound.queued = std::make_unique<RadioData>();
         sound.queued->data[0].cue = 7;
         sound.messagesInQueue = 1;
-        g_va.active = video;
+        videoPcmActive = video;
         sound.stream3Handle = video ? nullptr : &sound;
         sound.update();
         CHECK(sound.plays.empty());
         CHECK(sound.messagesInQueue == 1);
-        g_va.active = false;
+        videoPcmActive = false;
         sound.stream3Handle = nullptr;
         sound.otherSpeech = true;
         sound.update();
@@ -120,10 +123,10 @@ TEST_CASE("MissionAudio/briefing and tutorial speech hold pilot radio in its que
 TEST_CASE("MissionAudio/objective WAVs wait for Renard and busy speech in FIFO order") {
     SoundSystem sound;
     sound.pendingStreams = {"tutorial.wav", "objective.wav"};
-    g_va.active = true;
+    videoPcmActive = true;
     sound.updateDigitalStreams();
     CHECK(sound.wavPlays.empty());
-    g_va.active = false;
+    videoPcmActive = false;
     sound.otherSpeech = true;
     sound.updateDigitalStreams();
     CHECK(sound.wavPlays.empty());
@@ -198,7 +201,7 @@ TEST_CASE("MissionAudio/campaign briefing and mc2_01 voices start once without o
     int next = 0, remaining = 0;
     for (int tick = 0; tick < 450; ++tick) {
         if (remaining && --remaining == 0) {
-            g_va.active = false;
+            videoPcmActive = false;
             sound.stream3Handle = nullptr;
         }
         // mc2_01 stages 12 and 14 wait for NOT isPlayingVoiceOver.
@@ -206,7 +209,7 @@ TEST_CASE("MissionAudio/campaign briefing and mc2_01 voices start once without o
         if (!sound.isPlayingVoiceOver() && next < 4) {
             CHECK(remaining == 0);
             ++starts[next];
-            if (next < 3) g_va.active = true;
+            if (next < 3) videoPcmActive = true;
             else sound.stream3Handle = &sound;
             remaining = 90;
             ++next;

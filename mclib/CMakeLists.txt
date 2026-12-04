@@ -14,6 +14,8 @@ set(SOURCES ${SOURCES}
     mathfunc.cpp
     ../3rdparty/detmath/openlibm.cpp
     mouse.cpp
+    mouse.cpp
+    ../Platform/win32/LegacyMouse.cpp
     msl.cpp
     msl_load.cpp
     content_ir.cpp
@@ -33,6 +35,7 @@ set(SOURCES ${SOURCES}
     preview_draw.cpp
     tgl_types.cpp
     timing.cpp
+    ../Platform/LegacyTiming.cpp
     render_submissions.cpp
     effect_resources.cpp
     render_submission_diag.cpp
@@ -213,6 +216,7 @@ include_directories(${CMAKE_SOURCE_DIR})
 #add_definitions(-DBGR)
 add_library(mclib ${SOURCES})
 target_sources(mclib PRIVATE pak_zip.cpp pak_zip.h)
+target_include_directories(mclib PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(mclib PUBLIC basisu_transcoder ZLIB::ZLIB mc2_platform_system)
 target_sources(mclib PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../code/save_archive.cpp)
 mc2_enable_pch(mclib)

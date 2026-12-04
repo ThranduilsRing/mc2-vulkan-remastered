@@ -83,7 +83,7 @@ set(MC2_PCH_SKIP_mc2
     "code/gvehicl_update.cpp"
     "code/logisticsdialog.cpp"
     "code/logisticsmechdisplay.cpp"
-    "code/mc2video.cpp"
+    "Platform/mc2video.cpp"
     "code/mech_type.cpp"
     "code/mech_update.cpp"
     "code/mechbayscreen_mechs.cpp"

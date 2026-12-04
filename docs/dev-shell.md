@@ -60,7 +60,7 @@ static bool myCmd(const char* paramsJson, std::string& dataOut, std::string& err
 gos_dev_shell::registerCommand("my_cmd", myCmd);   // at init; inert when gate off
 ```
 
-Built-ins live in `GameOS/gameos/gos_dev_shell.cpp`. Protocol: line-JSON in,
+Built-ins live in `Platform/win32/DevShell.cpp`. Protocol: line-JSON in,
 `{ok,error,version,data}` out, port 9877 (`MC2_DEV_SHELL_PORT`), localhost
 only, main-thread execution at the frame-loop poll point.
 

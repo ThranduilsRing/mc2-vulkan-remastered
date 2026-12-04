@@ -11,9 +11,6 @@
 // =============================================================================
 
 
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 
 #include "gos_render.h"   // graphics::pump_loading_events
 #include "load_scope.h"

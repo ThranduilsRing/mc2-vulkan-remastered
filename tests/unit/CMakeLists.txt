@@ -321,6 +321,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/ui_chrome_sheets.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/texture_decode.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/Image.cpp     # the TGA / PNG decoders texture_decode wraps (WIC for PNG)
+    "${MC2_WORKTREE_ROOT}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     test_terrain_field_store.cpp  # the CPU terrain fields both backends draw from (no GL)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_field_store.cpp
     test_terrain_surface_asset.cpp
@@ -481,9 +482,11 @@ else()
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_io.cpp)
 endif()
 target_sources(mc2_tests PRIVATE test_platform_portability.cpp)
-target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/Dialog.cpp)
+target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/Dialog.cpp
+    ${MC2_WORKTREE_ROOT}/Platform/SdlServices.cpp
+    ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
-    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp)
+    target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp)
     target_link_libraries(mc2_tests PRIVATE winmm psapi shell32)
 else()
     target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/posix/System.cpp ${MC2_WORKTREE_ROOT}/Platform/posix/Dialog.cpp)
@@ -1009,7 +1012,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/edit_scroll.inc" CONTENT "${ed
 mc2_height_slice(import_job GuiRuntime/PlayerFrontEnd.cpp "using ImportLaunchResult =" "} importJob;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/import_job.inc" CONTENT "${import_job}};")
 target_sources(mc2_tests PRIVATE test_logistics_ui.cpp)
-set_source_files_properties(test_logistics_ui.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
+set_source_files_properties(test_logistics_ui.cpp "${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(preview_panel_guard code/simplecamera.cpp
     "void SimpleCamera::drawPreviewToPanel(" "#ifdef MC2_IMGUI\n    const uint64_t tex=")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/preview_panel_guard.inc" CONTENT "${preview_panel_guard}++composites; }")

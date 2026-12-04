@@ -33,7 +33,7 @@
 #include "contract_test_support.h"
 #ifdef _WIN32
 #define NOMINMAX
-#include <Windows.h>
+#include "Platform/ContractProcess.hpp"
 #include <process.h>
 #else
 #include <unistd.h>
@@ -533,33 +533,10 @@ TEST_CASE_FIXTURE(JobsFixture, "job_system_harness/measure_dispatch_floor") {
 // A fresh process proves the release-build fatal path without aborting the rest of the corpus.
 static int runFatalChild(std::string testCase = "job_system_harness/fatal_if_aborts_and_traces") {
 #ifdef _WIN32
-    std::wstring executable(32768, L'\0');
-    const DWORD size = GetModuleFileNameW(nullptr, executable.data(), static_cast<DWORD>(executable.size()));
-    REQUIRE((size > 0 && size < executable.size()));
-    executable.resize(size);
-    std::wstring command = L"\"" + executable + L"\" --test-case=" +
-        std::wstring(testCase.begin(), testCase.end()) + L" --no-breaks";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    startup.dwFlags = STARTF_USESTDHANDLES;
-    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-    startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-    PROCESS_INFORMATION process{};
-    DWORD consoles[2]{};
-    const DWORD flags = GetConsoleProcessList(consoles, 2) ? 0 : CREATE_NO_WINDOW;
-    REQUIRE(CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
-                          flags, nullptr, nullptr, &startup, &process) != FALSE);
-    struct CloseProcess {
-        PROCESS_INFORMATION p;
-        ~CloseProcess() { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
-    } owner{process};
-    const DWORD wait = WaitForSingleObject(process.hProcess, 30000);
-    if (wait != WAIT_OBJECT_0) TerminateProcess(process.hProcess, 125);
-    REQUIRE(wait == WAIT_OBJECT_0);
-    DWORD code{};
-    REQUIRE(GetExitCodeProcess(process.hProcess, &code) != FALSE);
-    return static_cast<int>(code);
+    const auto executable = mc2::platform::CurrentExecutable();
+    REQUIRE_FALSE(executable.empty());
+    const auto testArgument = "--test-case=" + testCase;
+    return mc2::platform::runContractChild(executable, {testArgument.c_str(), "--no-breaks"}, 30000);
 #else
 #if defined(__APPLE__)
     uint32_t size = 0;

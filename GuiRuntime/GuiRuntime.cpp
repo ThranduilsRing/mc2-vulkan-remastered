@@ -1,12 +1,12 @@
+#include "Platform/ImGuiHost.hpp"
+#include "Platform/Crash.hpp"
+#include "Platform/FileSystem.hpp"
 #include "Platform/Input.hpp"
 #include "Platform/Window.hpp"
 
 
 #include "GuiRuntime_internal.h"
 #include "UiScript.h"
-#ifdef PLATFORM_WINDOWS
-#include "Platform/win32/NativeWindow.hpp"
-#endif
 #include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
@@ -120,19 +120,9 @@ static const char* fileForFamily(std::string_view family)
 
 static std::filesystem::path executableDirectory()
 {
-#if defined(_WIN32)
-    char buffer[MAX_PATH] = {0};
-    const DWORD len = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH)
-        return std::filesystem::path(buffer).parent_path();
-#else
-    char buffer[4096] = {0};
-    const ssize_t len = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (len > 0) {
-        buffer[len] = '\0';
-        return std::filesystem::path(buffer).parent_path();
-    }
-#endif
+    if (const auto* base = mc2::platform::ExecutableDirectory())
+        // SDL includes the trailing separator. Strip it so parent searches start one level up.
+        return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(base))).parent_path();
     return std::filesystem::current_path();
 }
 
@@ -334,7 +324,7 @@ void GuiRuntime::Init() {
         s_unscaledStyle = ImGui::GetStyle();
     }
 
-    ImGui_ImplSDL3_InitForVulkan(graphics::getSDLWindow());
+    mc2::platform::InitializeImGuiHost(graphics::getSDLWindow());
     io.Fonts->Build();
 
     g_imguiInitialized = true;
@@ -367,15 +357,12 @@ void GuiRuntime::Shutdown() {
     // be corrupted by heap overwrites in the game's TGL/texture teardown paths.
     // On a process-exit path leaking GL objects is harmless; guard with SEH so
     // the crash doesn't surface to the user as a crash-report dialog.
-#if defined(_WIN32)
-    __try {
-#endif
+    mc2::platform::InvokeProtected([](void*) {
         if (s_useSDL3Backend)
-            ImGui_ImplSDL3_Shutdown();
+            mc2::platform::ShutdownImGuiHost();
         ImGui::DestroyContext();
-#if defined(_WIN32)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {}
-#endif
+    }, nullptr);
+
     s_imguiContext = nullptr;
     s_uiFonts.clear();
     s_useSDL3Backend = false;
@@ -463,7 +450,7 @@ void GuiRuntime::NewFrame() {
     // Keep SDL's OS capture/warp path disabled even when synthetic input is active.
     if (gos_NoUserPresentRequested()) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (s_useSDL3Backend)
-        ImGui_ImplSDL3_NewFrame();
+        mc2::platform::BeginImGuiHostFrame();
 
     // The foreign editor child uses physical client pixels at scale one.
     ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
@@ -486,7 +473,7 @@ void GuiRuntime::NewFrame() {
     if (s_editorMode && !ui_script::enabled()) {
         ImGuiIO& io = ImGui::GetIO();
 
-        SDL_Window* sdlWin = graphics::getSDLWindow();
+        auto* sdlWin = graphics::getSDLWindow();
         float mx = 0.f, my = 0.f;
         if (mc2::platform::CursorPosition(sdlWin, &mx, &my)) {
             const auto r = mc2::platform::WindowBounds(sdlWin);
@@ -512,18 +499,18 @@ void GuiRuntime::NewFrame() {
         // Modifier keys: inject per-frame from Win32.
         // ImGui deduplicates state-unchanged key events, so unconditional calls
         // per frame are fine and match what the official SDL/Win32 backends do.
-        io.AddKeyEvent(ImGuiMod_Ctrl,  (mc2::platform::InputKeyDown(SDL_SCANCODE_LCTRL) || mc2::platform::InputKeyDown(SDL_SCANCODE_RCTRL)));
-        io.AddKeyEvent(ImGuiMod_Shift, (mc2::platform::InputKeyDown(SDL_SCANCODE_LSHIFT) || mc2::platform::InputKeyDown(SDL_SCANCODE_RSHIFT)));
-        io.AddKeyEvent(ImGuiMod_Alt,   (mc2::platform::InputKeyDown(SDL_SCANCODE_LALT) || mc2::platform::InputKeyDown(SDL_SCANCODE_RALT)));
+        io.AddKeyEvent(ImGuiMod_Ctrl,  (mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::LeftCtrl)) || mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::RightCtrl))));
+        io.AddKeyEvent(ImGuiMod_Shift, (mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::LeftShift)) || mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::RightShift))));
+        io.AddKeyEvent(ImGuiMod_Alt,   (mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::LeftAlt)) || mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::RightAlt))));
 
         // Individual keys (edge-detect):
         // F  -> demo window toggle (via ImGui::IsKeyPressed in Render())
         // G  -> Ctrl+Shift+G opens Graphics Options (ImGui shortcut)
         static bool s_F = false, s_G = false;
-        bool F_cur = mc2::platform::InputKeyDown(SDL_SCANCODE_F);
-        bool G_cur = mc2::platform::InputKeyDown(SDL_SCANCODE_G);
+        bool F_cur = mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::F));
+        bool G_cur = mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::G));
         if (F_cur != s_F) { io.AddKeyEvent(ImGuiKey_F, F_cur); s_F = F_cur; }
-        io.AddKeyEvent(ImGuiKey_GraveAccent, mc2::platform::InputKeyDown(SDL_SCANCODE_GRAVE));
+        io.AddKeyEvent(ImGuiKey_GraveAccent, mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::Grave)));
         if (G_cur != s_G) { io.AddKeyEvent(ImGuiKey_G, G_cur); s_G = G_cur; }
     }
 #endif

@@ -8,7 +8,6 @@
   "using namespace gui_runtime_detail;"
  ],
  "includes": [
-  "SDL2/SDL_syswm.h"
  ],
  "scripts": [
   "scripts/gate_default_classifier.py"

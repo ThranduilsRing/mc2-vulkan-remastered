@@ -47,6 +47,7 @@
 #include "imgui_impl_vulkan.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
+#include "Platform/VulkanHost.hpp"
 #include "Platform/DisplayHdr.hpp"
 #include <cstdarg>
 #include <cmath>
@@ -1894,8 +1895,7 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
     if (!SDL_Vulkan_CreateSurface(window_, s.inst, nullptr, &rawSurface))
         return fail(std::string("SDL_Vulkan_CreateSurface: ") + SDL_GetError());
     s.surface = mc2vk::OwnedSurface(s.inst, rawSurface);
-#ifndef _WIN32
-    {
+    if (mc2::platform::AllowOffscreenPresentFallback()) {
         // Xvfb is only presentable from the GPU its loader picks; on the others no queue family supports the window surface.
         // Run offscreen there (no swapchain, no present): the shared image is still composited and the capture readback reads it.
         // Offscreen only when EVERY family answered and none can present. A failed query is an error, not proof of "no present": the
@@ -1919,8 +1919,6 @@ bool EnginePresentVk::init(VulkanContext& ctx, SDL_Window* window, uint32_t w, u
             plog("window surface not presentable from this GPU; running offscreen (capture readback only, no present).");
         }
     }
-#endif
-
     // ---- queue confirm + present mode -------------------------------------
     {
         std::string r;

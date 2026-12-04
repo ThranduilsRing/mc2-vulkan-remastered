@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 // Shared surface of the terrtxm2.cpp translation units (terrtxm2.cpp, terrtxm2_{bake,load}.cpp).
 //
 // terrtxm2.cpp keeps init / destroy, the colormap data access, the texture handle resolve and the save functions; the rest of
@@ -43,8 +44,6 @@
 
 #include"resizeimage.h"
 
-#include"platform_io.h"
-#include<sys/stat.h>
 #include<cstdio>
 #include<cstdint>		// BURNIN-DISK-JPEG: uint8_t for stb_image pixel buffer
 #include<cstring>
@@ -196,7 +195,7 @@ inline void saveTGAFile(MemoryPtr ColorMap, mc2::czstring fileName, long pixelWi
 	FullPathFileName outputName;
 	outputName.init(texturePath,newName,".tga");
 	
-	_chmod(outputName,_S_IREAD | _S_IWRITE);
+	mc2::platform::MakeLooseFileWritable(outputName, true);
 	
 	File outputFile;
 	outputFile.create(outputName);

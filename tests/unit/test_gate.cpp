@@ -129,7 +129,8 @@ TEST_CASE("called shot/PilotSkillWeight: 100 is bit-identical, 50 and 150 scale"
 #ifdef _WIN32
 #include <stdlib.h>
 #include <process.h>   // _spawnl: the strict-exit test runs this exe again
-#include <windows.h>   // GetModuleFileNameA
+#include "Platform/ContractProcess.hpp"
+#include "Platform/Process.hpp"
 #else
 #include <spawn.h>
 #include <sys/wait.h>
@@ -922,21 +923,9 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
         EnvVar child("DIAG_TRACE_TEST_CHILD");
         child.set("1");
 #ifdef _WIN32
-        char exe[MAX_PATH]{};
-        REQUIRE(GetModuleFileNameA(nullptr, exe, MAX_PATH) > 0);
-        const intptr_t process = _spawnl(_P_NOWAIT, exe, exe, testName, nullptr);
-        REQUIRE(process != -1);
-        const HANDLE handle = reinterpret_cast<HANDLE>(process);
-        const DWORD waited = WaitForSingleObject(handle, 15000);
-        if (waited != WAIT_OBJECT_0) {
-            CHECK(TerminateProcess(handle, 1) != 0);
-            CHECK(WaitForSingleObject(handle, 5000) == WAIT_OBJECT_0);
-        }
-        DWORD status = 1;
-        CHECK(GetExitCodeProcess(handle, &status) != 0);
-        CloseHandle(handle);
-        REQUIRE(waited == WAIT_OBJECT_0);
-        CHECK(status == 0);
+        const auto exe = mc2::platform::CurrentExecutable();
+        REQUIRE_FALSE(exe.empty());
+        CHECK(mc2::platform::runContractChild(exe, {testName}, 15000) == 0);
 #else
         char* args[] = {const_cast<char*>("/proc/self/exe"), const_cast<char*>(testName), nullptr};
         pid_t pid{};
@@ -969,7 +958,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
     REQUIRE_FALSE(error);
     const std::string path = (temp / ("mc2-diag-" + std::to_string(
 #ifdef _WIN32
-        GetCurrentProcessId()
+        mc2::platform::ProcessId()
 #else
         getpid()
 #endif
@@ -1008,21 +997,21 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
 
 #ifdef _WIN32
 TEST_CASE("an unregistered MC2_ variable under MC2_CONFIG_STRICT=1 ends the process with exit code 78") {
-    char exe[MAX_PATH] = {0};
-    REQUIRE(GetModuleFileNameA(nullptr, exe, MAX_PATH) > 0);
+    const auto exe = mc2::platform::CurrentExecutable().string();
+    REQUIRE_FALSE(exe.empty());
     EnvVar strict("MC2_CONFIG_STRICT");
     EnvVar typo("MC2_TERAIN_NOT_A_GATE");
     EnvVar child("GATE_TEST_STRICT_CHILD");
     child.set("1");
     strict.set("1");
     typo.set("1");
-    const intptr_t rc = _spawnl(_P_WAIT, exe, exe,
+    const intptr_t rc = _spawnl(_P_WAIT, exe.c_str(), exe.c_str(),
                                 "-tc=strict_exit_child", nullptr);
     CHECK(rc == 78);
     strict.set(nullptr);
     typo.set(nullptr);
     // Without strict the same environment only warns: the child's dump returns and it exits 0.
-    const intptr_t rc2 = _spawnl(_P_WAIT, exe, exe,
+    const intptr_t rc2 = _spawnl(_P_WAIT, exe.c_str(), exe.c_str(),
                                  "-tc=strict_exit_child", nullptr);
     CHECK(rc2 == 0);
 }

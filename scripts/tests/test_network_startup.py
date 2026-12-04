@@ -25,7 +25,7 @@ def test_tracy_is_opt_in_and_loopback_only():
     assert 'GetEnvVar( "TRACY_PORT" )' in src
     assert "if( m_userPort != 0 && !dataPortSearch )" in src
     assert "else if( m_userPort != 0 )" in src
-    shell = (ROOT / "GameOS/gameos/gos_dev_shell.cpp").read_text()
+    shell = (ROOT / "Platform/win32/DevShell.cpp").read_text()
     assert "htonl(INADDR_LOOPBACK)" in shell
     assert "if (!shellEnabled()) return false;" in shell
 

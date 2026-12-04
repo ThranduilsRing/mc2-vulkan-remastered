@@ -9,7 +9,6 @@ set(SOURCES ${SOURCES}
     platform_tchar.cpp
     platform_mbstring.cpp
     platform_eh.cpp
-    platform_io.cpp
     platform_mmsystem.cpp
     platform_str.cpp
 )
@@ -17,6 +16,7 @@ set(SOURCES ${SOURCES}
 include_directories("../include" )
 
 add_library(windows ${SOURCES})
+target_link_libraries(windows PUBLIC mc2_platform_system)
 
 
 # Typed gate registry (Gates/): any source in this library may call gate::get<>(); a library that does

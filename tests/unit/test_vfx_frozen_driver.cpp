@@ -1,3 +1,4 @@
+#include <csignal>
 #include "doctest.h"
 #include "contract_test_support.h"
 #include "contract_process.h"

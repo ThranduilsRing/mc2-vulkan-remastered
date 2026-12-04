@@ -11,14 +11,7 @@
 #include <set>
 #include <span>
 #include <stdexcept>
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "Platform/NativeFile.hpp"
 
 namespace mc2::vfs {
 PakIo pakIo;
@@ -71,41 +64,8 @@ void zip64(View extra, uint64_t& size, uint64_t& packed, uint64_t& offset, uint6
     require(size != UINT32_MAX && packed != UINT32_MAX && offset != UINT32_MAX && disk != UINT16_MAX);
 }
 }
-struct PakZip::Mapping {
-    const uint8_t* data = nullptr;
-    uint64_t size = 0;
-#ifdef _WIN32
-    HANDLE file = INVALID_HANDLE_VALUE, map = nullptr;
-    explicit Mapping(std::string_view path) {
-        const std::string owned(path);
-        file = CreateFileA(owned.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, // path-audit: loose-only (pak container itself, not a VFS key)
-                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        LARGE_INTEGER length{};
-        if (file != INVALID_HANDLE_VALUE && GetFileSizeEx(file, &length) && length.QuadPart > 0) {
-            size = static_cast<uint64_t>(length.QuadPart);
-            map = CreateFileMappingA(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-            if (map) data = static_cast<const uint8_t*>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
-        }
-    }
-    ~Mapping() {
-        if (data) UnmapViewOfFile(data);
-        if (map) CloseHandle(map);
-        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-    }
-#else
-    int fd = -1;
-    explicit Mapping(std::string_view path) {
-        const std::string owned(path);
-        fd = ::open(owned.c_str(), O_RDONLY);
-        struct stat st{};
-        if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0) {
-            size = static_cast<uint64_t>(st.st_size);
-            void* p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-            if (p != MAP_FAILED) data = static_cast<const uint8_t*>(p);
-        }
-    }
-    ~Mapping() { if (data) munmap(const_cast<uint8_t*>(data), size); if (fd >= 0) ::close(fd); }
-#endif
+struct PakZip::Mapping : mc2::platform::ReadOnlyMapping {
+    using ReadOnlyMapping::ReadOnlyMapping;
 };
 PakZip::PakZip(std::string_view path) : mapping_(std::make_unique<Mapping>(path)), path_(path) {
     try { parse(); valid_ = true; }
@@ -232,12 +192,10 @@ const PakZip::Entry* PakZip::find(std::string_view k) const {
 }
 // Page-in failures of the mapped file surface as EXCEPTION_IN_PAGE_ERROR; copy raw bytes under the guard.
 static bool copyGuarded(std::span<uint8_t> dst, const uint8_t* src) {
-#ifdef _MSC_VER
-    __try { std::memcpy(dst.data(), src, dst.size()); return true; }
-    __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return false; }
-#else
-    std::memcpy(dst.data(), src, dst.size()); return true;
-#endif
+    return mc2::platform::ReadMappedFile([&] {
+        std::memcpy(dst.data(), src, dst.size());
+        return true;
+    });
 }
 // Lazy local-header validation (formerly done for every entry at mount): same checks, first read only.
 uint64_t PakZip::dataOffset(const Entry& e) const {
@@ -265,14 +223,12 @@ uint64_t PakZip::dataOffset(const Entry& e) const {
     return data;
 }
 // One decoder context per thread (a ZSTD_DCtx costs ~100 KB to create per entry). Raw page-in
-// failures of the mapped file surface as EXCEPTION_IN_PAGE_ERROR; no C++ unwinding objects in this frame.
+// failures can interrupt inflate, so release its state after the guarded read.
 static bool decodeEntryGuarded(const uint8_t* input, uint64_t packed, uint64_t size, uint16_t method, uint8_t* out, size_t outCap) {
     struct Dctx { ZSTD_DCtx* p = ZSTD_createDCtx(); ~Dctx() { ZSTD_freeDCtx(p); p = nullptr; } };
     static thread_local Dctx dctx;
     z_stream z{}; bool inflating = false; // ended on every path, including a page fault mid-inflate
-#ifdef _MSC_VER
-    __try {
-#endif
+    const bool decoded = mc2::platform::ReadMappedFile([&] {
         if (method == 0) {
             if (size != packed) return false;
             std::memcpy(out, input, static_cast<size_t>(size));
@@ -290,12 +246,9 @@ static bool decodeEntryGuarded(const uint8_t* input, uint64_t packed, uint64_t s
             return !ZSTD_isError(result) && result == size;
         }
         return true;
-#ifdef _MSC_VER
-    } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
-        if (inflating) inflateEnd(&z);
-        return false;
-    }
-#endif
+    });
+    if (inflating) inflateEnd(&z);
+    return decoded;
 }
 std::optional<std::vector<uint8_t>> PakZip::read(const Entry& e) const {
     if (e.failed.load()) return std::nullopt;

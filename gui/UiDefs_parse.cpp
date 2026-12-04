@@ -1,5 +1,6 @@
 // UiDefs: defs-file text parsing, path resolution, drawing primitives.
 // Declared in UiDefs_internal.h.
+#include "Platform/FileSystem.hpp"
 #include "UiDefs_internal.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -235,19 +236,9 @@ std::vector<Block> parseTypedFit(const char* path)
 
 static std::filesystem::path executableDirectory()
 {
-#if defined(_WIN32)
-    char buffer[MAX_PATH] = {0};
-    const DWORD len = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH)
-        return std::filesystem::path(buffer).parent_path();
-#else
-    char buffer[4096] = {0};
-    const ssize_t len = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (len > 0) {
-        buffer[len] = '\0';
-        return std::filesystem::path(buffer).parent_path();
-    }
-#endif
+    if (const char* base = mc2::platform::ExecutableDirectory())
+        // SDL includes the trailing separator. Strip it so parent searches start one level up.
+        return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(base))).parent_path();
     return std::filesystem::current_path();
 }
 

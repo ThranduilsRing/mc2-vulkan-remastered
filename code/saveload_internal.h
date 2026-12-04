@@ -122,12 +122,7 @@
 #include "../GameOS/gameos/gos_terrain_lighting.h" // Stage 0.5 §0 (cont'd): mirror Init's per-mission terrain-lighting re-init (mission.cpp:2817)
 #include "apprtype.h"
 #include "Gates/gate.h"
-#ifndef LINUX_BUILD
-#include<ddraw.h>
-#else
-struct DDSURFACEDESC2 {
-};
-#endif
+#include "Platform/LegacyMouse.hpp"
 
 #include <filesystem>
 #include <system_error>

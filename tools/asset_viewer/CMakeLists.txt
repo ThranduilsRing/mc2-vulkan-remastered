@@ -153,6 +153,7 @@ set(ASSET_VIEWER_SOURCES
     TextureMetadata.cpp
     TexturePreview2D.cpp
     FileBrowser.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ToolFileDialog.cpp"
     ArchivePanel.cpp
     AssetTypeSidebar.cpp
     TextureInspectorPanel.cpp
@@ -162,6 +163,7 @@ set(ASSET_VIEWER_SOURCES
     "${CMAKE_SOURCE_DIR}/RenderCore/KtxLoader.cpp"
     "${CMAKE_SOURCE_DIR}/RenderCore/KtxBasis.cpp"
     "${CMAKE_SOURCE_DIR}/GameOS/gameos/utils/Image.cpp"
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     # engine-independent override-manifest parser (validates/round-trips models.json)
     "${CMAKE_SOURCE_DIR}/mclib/model_override_registry.cpp"
     # S1: glTF/GLB loader, mod workbench, override manifest

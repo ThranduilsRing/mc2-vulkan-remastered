@@ -15,14 +15,7 @@
 #include "Gates/gate_cold.h"   // str<>()
 #include "mc2fmt.h"
 
-#if defined(_WIN32)
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  include <windows.h>
-#else
-#  include <dlfcn.h>
-#endif
+#include "Platform/VulkanHost.hpp"
 
 namespace RdocCapture {
 
@@ -126,30 +119,13 @@ void resolveApiOnce() {
     if (s_state.apiResolved) return;
     s_state.apiResolved = true;
 
-#if defined(_WIN32)
-    HMODULE mod = GetModuleHandleA("renderdoc.dll");
-    if (!mod) {
-        // Fallback: try to load by name; succeeds if renderdoc.dll is on PATH.
-        mod = LoadLibraryA("renderdoc.dll");
-    }
-    if (!mod) {
-        mc2::fmt::print_err("[RDOC v1] event=api_unavailable reason=renderdoc_dll_not_found hint=launch_under_renderdoccmd_capture\n");
+    const auto renderDoc = mc2::platform::FindRenderDoc();
+    if (!renderDoc.module) {
+        mc2::fmt::print_err("[RDOC v1] event=api_unavailable {}\n", renderDoc.missingModule);
         std::fflush(stderr);
         return;
     }
-    auto get_api = reinterpret_cast<pRENDERDOC_GetAPI>(
-        GetProcAddress(mod, "RENDERDOC_GetAPI"));
-#else
-    void* mod = dlopen("librenderdoc.so", RTLD_NOW | RTLD_NOLOAD);
-    if (!mod) mod = dlopen("librenderdoc.so", RTLD_NOW);
-    if (!mod) {
-        mc2::fmt::print_err("[RDOC v1] event=api_unavailable reason=librenderdoc_not_found\n");
-        std::fflush(stderr);
-        return;
-    }
-    auto get_api = reinterpret_cast<pRENDERDOC_GetAPI>(
-        dlsym(mod, "RENDERDOC_GetAPI"));
-#endif
+    const auto get_api = reinterpret_cast<pRENDERDOC_GetAPI>(renderDoc.function);
     if (!get_api) {
         mc2::fmt::print_err("[RDOC v1] event=api_unavailable reason=GetAPI_missing\n");
         std::fflush(stderr);

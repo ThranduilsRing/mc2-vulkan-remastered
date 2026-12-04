@@ -1,11 +1,12 @@
+#include "Platform/NativeFile.hpp"
 // vfs_index.cpp -- the mc2::vfs mount table and merged index, split from vfs.cpp (file-size ratchet; pure move).
 // The mod layer (InitModSearchPaths and its state) stays in vfs.cpp and is read through vfs_internal.h.
+#include "Platform/FileSystem.hpp"
 #include "vfs.h"
 #include "file.h"
 #include "ffile.h"
 #include "fastfile.h"
 #include <string.h>
-#include "platform_io.h"
 #include <ctype.h>
 #include <errno.h>
 #include "platform_windows.h"
@@ -125,20 +126,17 @@ std::string stripSizeDir(const std::string& k)
 // Recursive loose scan under dir (physical, trailing '/'); rel is the logical prefix ("data/").
 void scanLoose(Index& ix, const std::string& dir, const std::string& rel, size_t& count)
 {
-	WIN32_FIND_DATAA fd;
-	HANDLE h = FindFirstFileA((dir + "*").c_str(), &fd);
-	if (h == INVALID_HANDLE_VALUE) return;
-	do {
-		if (fd.cFileName[0] == '.') continue;   // same dot rule as the mod scan (ruling C4)
-		const std::string leaf = fd.cFileName;
-		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+	for (const auto& leaf : mc2::platform::GlobLooseFiles(dir.c_str(), "*")) {
+		if (leaf[0] == '.') continue;
+		mc2::platform::PathInfo info;
+		if (!mc2::platform::QueryPath((dir + leaf).c_str(), &info)) continue;
+		if (info.type == mc2::platform::PathType::Directory) {
 			scanLoose(ix, dir + leaf + "/", rel + leaf + "/", count);
 		} else {
 			put(ix, key(rel + leaf), Provider::Loose, "loose", dir + leaf, leaf);
 			++count;
 		}
-	} while (FindNextFileA(h, &fd));
-	FindClose(h);
+	}
 }
 
 size_t estimateBytes(const Index& ix)
@@ -734,7 +732,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
         }
     }
 	auto openPhysical = [&](const std::string& phys, const char* layer, const std::string& owner) {
-		const int h = phys.empty() ? -1 : _open(phys.c_str(), _O_RDONLY | _O_BINARY); // path-audit: loose-only; ladder opens the selected mod/loose physical file.
+		const int h = phys.empty() ? -1 : mc2::platform::OpenLooseRead(phys.c_str(), true); // path-audit: loose-only; ladder opens the selected mod/loose physical file.
 		if (h == -1) return false;
 		r.fd = h; r.layer = layer; r.owner = owner; r.physicalPath = phys;
 		return true;

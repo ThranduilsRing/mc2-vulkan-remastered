@@ -1,3 +1,4 @@
+#include "Platform/FileSystem.hpp"
 #define MPSTATS_CPP
 /*************************************************************************************************\
 MPStats.cpp			: Implementation of the MPStats component.
@@ -248,7 +249,7 @@ void MPStats::update()
 
 			LogisticsVariantDialog::instance()->end();
 			
-			CopyFile(oldPath, newPath,0);
+			mc2::platform::CopyLooseFile(oldPath, newPath);
 
 			bSavingStats = 0;
 		}
