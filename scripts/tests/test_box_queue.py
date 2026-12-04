@@ -1,4 +1,4 @@
-"""box_run --queue / --wait / --status and the single-ssh run, with ssh mocked (no box, no network)."""
+"""Box job submission and retrieval with SSH mocked."""
 import base64
 import io
 import json
@@ -227,7 +227,8 @@ def queued_main(monkeypatch, tmp_path, argv, stdout="12\n", picked="2"):
         sent.append((cmd[-1], kw.get("input")))
         if "for-each-ref" in cmd[-1]:
             return SimpleNamespace(returncode=0, stdout=SHA, stderr="")
-        return SimpleNamespace(returncode=0, stdout=stdout if "pueue add" in cmd[-1] else "", stderr="")
+        reply = stdout if "pueue add" in cmd[-1] else "present\n" if "cat-file -e" in cmd[-1] else ""
+        return SimpleNamespace(returncode=0, stdout=reply, stderr="")
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: ("br" if "--abbrev-ref" in a else "deadbeef" * 5) if a[0] == "rev-parse" else "")
     if picked is not None:
@@ -264,11 +265,55 @@ def test_queue_gate_goes_to_the_gate_group(monkeypatch, tmp_path):
     assert rc == 0 and any("-g gate -a 12 --print-task-id" in s[0] for s in sent)
 
 
-def test_blocking_mode_stays_the_default_one_ssh_run(monkeypatch, tmp_path):
-    monkeypatch.setattr(box_run, "fetch_back", lambda *a: None)
+def test_blocking_mode_launches_one_detached_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(box_run, "attach_job", lambda *a: 0)
     rc, sent = queued_main(monkeypatch, tmp_path, ["--gpu", "0", "determinism"])
     assert not any("pueue" in s[0] for s in sent)
-    assert sum("bash /workspace/lanes/.box_lane_br.sh" in s[0] for s in sent) == 1
+    assert sum("setsid -f bash" in s[0] for s in sent) == 1
+
+
+def test_resume_skips_copied_rows_and_retries_from_partial_byte_offset(monkeypatch, tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as archive:
+        rows = b"first\t0\nsecond\t0\n"
+        item = tarfile.TarInfo("rows.tsv")
+        item.size = len(rows)
+        archive.addfile(item, io.BytesIO(rows))
+    data = buf.getvalue()
+    (tmp_path / ".1.copied").touch()
+    polls = iter([(255, ""), (0, f"1.tar {len(data)}\n2.tar {len(data)}\n"),
+                  (0, f"rc 0\n1.tar {len(data)}\n2.tar {len(data)}\nfinal.tar {len(data)}\n"),
+                  (0, f"rc 0\n1.tar {len(data)}\n2.tar {len(data)}\nfinal.tar {len(data)}\n")])
+    transferred = []
+    sleeps = []
+
+    def ssh(cmd, **kwargs):
+        if "stat -c" in cmd[-1]:
+            rc, stdout = next(polls)
+            return SimpleNamespace(returncode=rc, stdout=stdout, stderr="")
+        _, offset, filename = cmd[-1].rsplit(" ", 2)
+        transferred.append((offset, filename))
+        if len(transferred) == 1:
+            kwargs["stdout"].write(data[:400])
+            return SimpleNamespace(returncode=255)
+        kwargs["stdout"].write(data[int(offset) - 1:])
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(box_run, "run", ssh)
+    monkeypatch.setattr(box_run.time, "sleep", sleeps.append)
+    assert box_run.attach_job("/job", tmp_path) == 0
+    assert box_run.attach_job("/job", tmp_path) == 0
+    assert transferred == [("+1", "/job/2.tar"), ("+401", "/job/2.tar"), ("+1", "/job/final.tar")]
+    assert sleeps == [1, 1]
+    assert (tmp_path / "rows.tsv").read_bytes() == rows
+
+
+def test_mirror_presence_retries_a_disconnect(monkeypatch):
+    replies = iter([SimpleNamespace(returncode=255, stderr="disconnect"),
+                    SimpleNamespace(returncode=0, stdout="present\n")])
+    monkeypatch.setattr(box_run, "run", lambda *a, **kw: next(replies))
+    monkeypatch.setattr(box_run.time, "sleep", lambda _: None)
+    assert box_run.box_has("a" * 40)
 
 
 # ---- box-run-fixes lane: defects 1-9 -------------------------------------------------------------------------------------------
@@ -295,8 +340,10 @@ def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abb
             return SimpleNamespace(returncode=0, stdout=have)
         if cmd[0] == "git" and "bundle" in cmd:
             return SimpleNamespace(returncode=bundle_rc, stdout="", stderr="fatal: Refusing to create empty bundle.")
-        rc = box_has_rc if "cat-file -e" in last else 0
-        return SimpleNamespace(returncode=rc, stdout="9\n" if "pueue add" in last else "", stderr="")
+        stdout = "9\n" if "pueue add" in last else ""
+        if "cat-file -e" in last and box_has_rc == 0:
+            stdout = "present\n"
+        return SimpleNamespace(returncode=0, stdout=stdout, stderr="")
 
     def fake_subprocess(cmd, **kw):
         calls.append((cmd, None))
@@ -304,7 +351,7 @@ def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abb
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run.subprocess, "run", fake_subprocess)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: (abbrev if "--abbrev-ref" in a else SHA) if a[0] == "rev-parse" else "")
-    monkeypatch.setattr(box_run, "fetch_back", lambda *a: None)
+    monkeypatch.setattr(box_run, "attach_job", lambda *a: 0)
     monkeypatch.setattr(sys, "argv", ["box_run.py", "--repo", str(tmp_path), *argv])
     return box_run.main(), calls
 
@@ -357,16 +404,16 @@ def test_slot_submission_reuses_checkout_build_and_install(monkeypatch, tmp_path
     repo.mkdir()
     for branch in ("claude/first", "claude/second"):
         rc, calls = harness(monkeypatch, repo, ["--gpu", "0", "build"], have=SHA, abbrev=branch)
-        cmd = next(c for c in remote_cmds(calls) if "bash /workspace/lanes/.box_lane_" in c)
+        cmd = next(c for c in remote_cmds(calls) if "setsid -f bash" in c)
         assert ".box_lane_box-lane-02.sh" in cmd
         assert "/workspace/lanes/box-lane-02/out/deadbeef" in cmd
-        assert cmd.endswith(branch.replace("/", "_"))
+        assert f" {branch.replace('/', '_')} </dev/null" in cmd
     assert "L=/workspace/lanes/$BR; S=$L/src; I=$L/install" in box_run.REMOTE
 
 
 def test_detached_run_uses_the_detached_lane_in_every_path(monkeypatch, tmp_path):
     rc, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have=SHA, abbrev="HEAD")
-    run_cmd = [c for c in remote_cmds(calls) if "bash /workspace/lanes/.box_lane_" in c][0]
+    run_cmd = next(c for c in remote_cmds(calls) if "setsid -f bash" in c)
     assert ".box_lane_detached-deadbeef.sh" in run_cmd and "/workspace/lanes/detached-deadbeef/out/deadbeef" in run_cmd
 
 
@@ -516,7 +563,7 @@ def test_cap0_is_dropped_once_head_contains_the_headless_present_fix(monkeypatch
 
 def test_lint_row_is_cpu_only_and_skips_the_build():
     assert "lint" in box_run.NO_GPU_ROWS
-    assert "python3 tools/lane_merge.py --lint HEAD" in box_run.REMOTE
+    assert "python3 tools/lane_merge.py --lint HEAD --base claude/nifty-mendeleev" in box_run.REMOTE
     assert 'case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc' in box_run.REMOTE   # taskset 32-63, never the GPU lock
     assert 'lint|cpu:*)' in box_run.REMOTE and 'if [ -z "$SOURCE_ONLY" ]; then' in box_run.REMOTE
     assert 'grep -a "LINT FAIL"' in box_run.REMOTE

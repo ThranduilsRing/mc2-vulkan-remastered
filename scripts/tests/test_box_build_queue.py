@@ -83,7 +83,7 @@ def test_remote_script_uses_the_semaphore_and_client_tie():
     rs = box_run.REMOTE
     assert "#@@CLIENT_TIE@@" not in rs and "#@@BUILD_SEM_USE@@" not in rs and "#@@FRESH_FN@@" not in rs
     assert "bq_acquire" in rs and "bq_release" in rs and "-j$BUILD_J mc2" in rs and "-j16" not in rs and "-j$BUILD_J -k 0" in rs and "32-63" not in rs
-    assert 'kill -0 "$_pp"' in rs and "grep -q '^sshd'" in rs
+    assert '[ -z "${BOX_JOB:-}" ]' in rs and 'kill -0 "$_pp"' in rs and "grep -q '^sshd'" in rs
     assert subprocess.run([BASH, "-n"], input=rs.encode(), capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0
     # the lane trap releases a held ticket on any exit
     assert '[ -n "${TK:-}" ] && rm -f "$TK"' in rs
