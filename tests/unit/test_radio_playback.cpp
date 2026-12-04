@@ -1,6 +1,5 @@
 // Production radio state machine; only the device and queue endpoints are seams.
 #include "doctest.h"
-#include "Platform/VideoAudio.hpp"
 #include <array>
 #include <memory>
 #include <vector>
@@ -8,11 +7,10 @@
 
 namespace {
 bool videoPcmActive = false;
+namespace mc2::platform {
+bool IsVideoPcmActive() { return videoPcmActive; }
 }
 
-bool mc2::platform::IsVideoPcmActive() { return videoPcmActive; }
-
-namespace {
 constexpr bool TRUE = true, FALSE = false;
 constexpr int RADIO_CHANNEL = 0, BUZZER1 = 1, BETTY_CHANNEL = 2, SUPPORT_CHANNEL = 3;
 constexpr float ALARM_TIME = 5;
