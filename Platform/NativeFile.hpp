@@ -7,6 +7,14 @@
 #include <string>
 
 namespace mc2::platform {
+// On Windows, recover from a paging I/O error on a mapped file.
+bool ReadMappedFile(bool (*read)(void*), void* context);
+template<class Read>
+bool ReadMappedFile(Read read)
+{
+    return ReadMappedFile([](void* context) { return (*static_cast<Read*>(context))(); }, &read);
+}
+
 class ReadOnlyMapping {
 public:
     explicit ReadOnlyMapping(std::string_view path);
