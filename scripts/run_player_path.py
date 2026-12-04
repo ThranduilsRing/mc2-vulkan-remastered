@@ -146,6 +146,7 @@ def fingerprint_problems(text: str, exe: Path) -> list:
 
 def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True, warn_hitches: bool = False) -> dict:
     from smoke_lib import playpath_checks as ppc
+    windows = os.name == "nt"
     out.mkdir(parents=True, exist_ok=True)
     missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
     if missing:
@@ -188,12 +189,14 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             with lock:
                 lines.append((time.perf_counter() - t0, text_line))
             m = re.search(r"\[CAMPAIGN_PICKER\] relaunch child pid=(\d+)", text_line)
-            if m:
+            if windows and m:
                 children.append(ppc.Proc(int(m.group(1))))
 
     def game_alive() -> bool:
         if proc.poll() is None:
             return True
+        if not windows:
+            return False
         if not children:
             time.sleep(1.0)   # the relaunch line may still be in the pipe
         if not children or not children[-1].alive():
@@ -374,17 +377,21 @@ def main(argv=None) -> int:
     if a.fresh_options and owner_options_install(inst):
         print(f"refusing --fresh-options on {inst}: it would delete the owner's options.cfg", file=sys.stderr)
         return 2
-    exe = inst / "mc2.exe"
+    exe = inst / ("mc2.exe" if os.name == "nt" else "mc2")
     if not exe.exists():
-        print(f"no mc2.exe in {inst}", file=sys.stderr)
+        print(f"no {exe.name} in {inst}", file=sys.stderr)
         return 2
     extra = dict(e.split("=", 1) for e in a.env)
     root = Path(a.out) if a.out else DEFAULT_PROOFS / time.strftime("%Y%m%d-%H%M%S")
     results = []
     for n in want:
+        scenario = parse_scenario(scen_dir / f"{n}.pp")
+        if os.name != "nt" and (scenario["watch"] or any(s.startswith("focuscycle ") for s in scenario["steps"])):
+            print(f"{n}: window-message steps require Windows", file=sys.stderr)
+            return 2
         if a.fresh_options:
             (inst / "options.cfg").unlink(missing_ok=True)
-        r = run_scenario(exe, parse_scenario(scen_dir / f"{n}.pp"), root / n, extra, warn_hitches=a.warn_hitches)
+        r = run_scenario(exe, scenario, root / n, extra, warn_hitches=a.warn_hitches)
         results.append(r)
         print(f"[PLAYER_PATH] {n}: {r['result']} wall={r['wall_s']}s videos={len(r['videos_opened'])} {'; '.join(r['problems'])}", flush=True)
     (root / "summary.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
