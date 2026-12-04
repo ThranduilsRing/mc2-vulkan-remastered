@@ -268,6 +268,11 @@ void OptionsXScreen::render()
 		LogisticsOneButtonDialog::instance()->render();
 		return;
 	}
+	if ( curTab == 3 && static_cast<OptionsHotKeys&>(*tabAreas[3]).isShowingDialog() )
+	{
+		LogisticsOKDialog::instance()->render();
+		return;
+	}
 
 	if ( curTab < 2 )
 		tabAreas[curTab]->render();
@@ -363,20 +368,19 @@ void OptionsXScreen::update()
 
 		return;
 	}
-		
-	else
+	if ( curTab == 3 && static_cast<OptionsHotKeys&>(*tabAreas[3]).isShowingDialog() )
 	{
-		LogisticsScreen::update();
-		if ( bShowWarning )
-			return;
-
-		tabAreas[curTab]->update();
-		if ( curTab == 0 && !defsHelpHovered && tabAreas[0]->hasDefsUiPage() )
-			setDefsElementText( defsHelpTextKey, static_cast<const OptionsGraphics*>(tabAreas[0].get())->helpText() );
+		tabAreas[3]->update();
+		return;
 	}
-	
 
+	LogisticsScreen::update();
+	if ( bShowWarning )
+		return;
 
+	tabAreas[curTab]->update();
+	if ( curTab == 0 && !defsHelpHovered && tabAreas[0]->hasDefsUiPage() )
+		setDefsElementText( defsHelpTextKey, static_cast<const OptionsGraphics*>(tabAreas[0].get())->helpText() );
 }
 
 void OptionsXScreen::updateOptions()
@@ -1484,11 +1488,6 @@ void OptionsHotKeys::render()
 	if (!hasDefsUiPage())
 		hotKeyList.render();
 	LogisticsScreen::render();
-
-	if ( bShowDlg )
-	{
-		LogisticsOKDialog::instance()->render();
-	}
 }
 
 void OptionsHotKeys::update()
