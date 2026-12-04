@@ -122,7 +122,7 @@ void result(std::expected<void, LoadError> edit) {
     if (!edit && ui_script::enabled())
         std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
 }
-bool editValue(const char* label, Scalar& value) {
+bool editValue(const char* label, editor::document::Scalar& value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
     if (auto* number = std::get_if<std::int64_t>(&value))
         return ImGui::InputScalar(label, ImGuiDataType_S64, number, nullptr, nullptr, nullptr, enter);
