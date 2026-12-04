@@ -359,7 +359,7 @@ void GuiRuntime::Shutdown() {
     // the crash doesn't surface to the user as a crash-report dialog.
     mc2::platform::InvokeProtected([](void*) {
         if (s_useSDL3Backend)
-            ImGui_ImplSDL3_Shutdown();
+            mc2::platform::ShutdownImGuiHost();
         ImGui::DestroyContext();
     }, nullptr);
 
