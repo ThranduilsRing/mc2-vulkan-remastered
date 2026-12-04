@@ -28,6 +28,6 @@ std::filesystem::path StreamPath(const std::filesystem::path& path);
 std::FILE* OpenTraceFile(const std::filesystem::path& path);
 std::string ReadReplaceableFile(const std::filesystem::path& path);
 bool ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination);
-bool ReplaceFile(const std::string& source, const std::string& destination);
+bool ReplaceConfigFile(const std::string& source, const std::string& destination);
 const char* WriteStagedFile(const std::filesystem::path& path, std::span<const unsigned char> bytes);
 }
