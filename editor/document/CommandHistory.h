@@ -29,6 +29,7 @@ public:
     CommandHistory& operator=(const CommandHistory&) = delete;
     std::expected<void, LoadError> setText(NodeId field, std::string text, std::string label);
     std::expected<void, LoadError> setTerrain(std::span<const std::byte> packet);
+    std::expected<void, LoadError> setMissionCameraZoom(float scale, float maximum);
     std::expected<void, LoadError> setObjectiveScalar(NodeId objective, std::string_view key, Scalar value);
     std::expected<void, LoadError> setObjectiveText(NodeId objective, std::string_view key, const ObjectiveTextDraft& draft);
     std::expected<void, LoadError> setObjectiveModel(NodeId objective, const ObjectiveModelDraft& draft);
@@ -45,6 +46,7 @@ public:
     std::expected<NodeId, LoadError> changeObjectiveCondition(NodeId entry, ConditionSpecies species,
         std::optional<EntityId> target = {});
     std::expected<void, LoadError> setObjectivePayload(NodeId entry, std::string_view key, Scalar value);
+    std::expected<void, LoadError> setObjectiveAreaCenter(NodeId entry, double x, double y);
     std::expected<void, LoadError> deleteObjectiveEntry(NodeId entry);
     std::expected<void, LoadError> reorderObjectiveEntry(NodeId entry, std::uint32_t index);
     std::expected<void, LoadError> setObjectiveFlag(NodeId entry, std::optional<std::string> id,

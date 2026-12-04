@@ -30,6 +30,8 @@
 #include <cstring>
 #include <string_view>
 
+extern float zoomMax;
+
 namespace game_editor {
 namespace {
 using namespace editor::document;
@@ -41,6 +43,7 @@ Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool objectivesOpen = false;
+NodeId areaPick;
 bool reload = false, revertRequested = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
 bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
@@ -203,6 +206,10 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
             }
             if (!edited && entry.policy.empty()) {
                 const auto fields = objectivePayloadSchema(entry);
+                if (std::ranges::any_of(fields, [](const auto& field) { return field.key == "TargetCenterX"; })) {
+                    if (ImGui::Button("Pick center on map")) areaPick = entry.section;
+                    if (areaPick == entry.section) ImGui::TextWrapped("Click the terrain to set the center.");
+                }
                 for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
                     auto value = entry.payload[i];
                     if (!editValue(fields[i].key.data(), value)) continue;
@@ -442,10 +449,19 @@ void sync() {
     logSelection();
 }
 void bind() {
+    areaPick = {};
     liveTerrainRevision = document->terrainRevision();
     terrainBeforeStroke.clear();
     terrainTouched.clear();
     traceTerrain("load");
+    if (ui_script::enabled()) {
+        const auto* scale = document->find("Cameras", "NewScale");
+        if (scale && !scale->value.empty()) {
+            if (const auto* authored = std::get_if<double>(&scale->value.front()))
+                std::fprintf(stderr, "[EDITOR_MISSION_CAMERA v1] authored=%.9g runtime=%.9g\n",
+                    static_cast<float>(*authored), eye->getScaleFactor());
+        }
+    }
     objects.clear();
     std::unordered_set<GameObject*> used;
     for (const auto& entity : document->entities()) {
@@ -625,6 +641,8 @@ void draw() {
             ImGui::EndDisabled();
         }
         ImGui::BeginDisabled(!document);
+        if (ImGui::Button("Use current zoom for mission camera"))
+            result(history->setMissionCameraZoom(eye->getScaleFactor(), zoomMax));
         if (ImGui::Button("Save")) save(saveMission);
         ImGui::SameLine();
         if (ImGui::Button("Save As")) {
@@ -678,7 +696,10 @@ void draw() {
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
         ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
-    } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) requestExit();
+    } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        if (areaPick.value) areaPick = {};
+        else requestExit();
+    }
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
     if (objectivesOpen) {
@@ -686,6 +707,7 @@ void draw() {
         if (ImGui::Begin("Objectives", &objectivesOpen)) drawObjectives();
         ImGui::End();
     }
+    if (!objectivesOpen) areaPick = {};
     if (ImGui::Begin("Scene Outliner")) {
         ImGui::Text("Objects: %zu", document->entities().size());
         ImGuiListClipper clipper;
@@ -755,7 +777,13 @@ void draw() {
     const auto& io = ImGui::GetIO();
     const bool scene = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x+w && io.MousePos.y < y+h;
     if (scene && !io.WantCaptureMouse) {
-        if (terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            glm::vec3 hit;
+            if (eye->pickTerrainRay(io.MousePos.x, io.MousePos.y, hit)) {
+                result(history->setObjectiveAreaCenter(areaPick, hit.x, hit.y));
+                areaPick = {};
+            }
+        } else if (!areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x, io.MousePos.y, hit))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
@@ -821,7 +849,7 @@ void draw() {
         overlay->PopClipRect();
         glm::mat4 matrix = glm::translate(glm::mat4(1),glm::vec3(entity->position[0],entity->position[1],entity->position[2]));
         matrix = glm::rotate(matrix,glm::radians(static_cast<float>(entity->rotation)),glm::vec3(0,0,1));
-        if (terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
+        if (!areaPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
                 rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y),
                 ImGuizmo::WORLD,glm::value_ptr(matrix))) {
             Transform transformed{{matrix[3].x,matrix[3].y,matrix[3].z},glm::degrees(std::atan2(matrix[0].y,matrix[0].x))};

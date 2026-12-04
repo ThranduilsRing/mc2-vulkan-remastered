@@ -405,6 +405,23 @@ std::expected<void, LoadError> CommandHistory::erase(EntityId id)
     return commitStructure(std::move(fit), std::move(placements), ids, "Delete entity", renamed);
 }
 
+std::expected<void, LoadError> CommandHistory::setMissionCameraZoom(float scale, float maximum)
+{
+    const auto* camera = root(document_.syntax(), "Cameras");
+    if (!camera || !std::isfinite(scale) || !std::isfinite(maximum) || scale <= 0 || maximum <= 0)
+        return reject("invalid_mission_camera_zoom");
+    auto draft = document_;
+    CommandHistory edits(draft);
+    if (auto result = edits.setScalar(camera->id, "NewScale", "f", static_cast<double>(scale), "Camera scale", true); !result)
+        return result;
+    if (auto result = edits.setScalar(camera->id, "ZoomMax", "f", static_cast<double>(maximum), "Camera zoom limit", true); !result)
+        return result;
+    if (draft.fitBytes() == document_.fitBytes()) return {};
+    std::vector<EntityId> ids;
+    for (const auto& entity : document_.entities()) ids.push_back(entity.id);
+    return commitStructure(draft.fitBytes(), document_.placements_, ids, "Use current zoom for mission camera");
+}
+
 std::expected<void, LoadError> CommandHistory::setScalar(NodeId id, std::string_view key,
     std::string_view prefix, Scalar value, std::string label, bool exactReal)
 {

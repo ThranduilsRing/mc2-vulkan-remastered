@@ -119,6 +119,15 @@ std::expected<NodeId, LoadError> CommandHistory::changeObjectiveCondition(NodeId
     if (!spec->reference) target.reset();
     return editObjectiveEntries(ObjectiveEdit::changeCondition, {}, 0, entry, 0, species, target);
 }
+std::expected<void, LoadError> CommandHistory::setObjectiveAreaCenter(NodeId entry, double x, double y)
+{
+    auto draft = document_;
+    CommandHistory edits(draft);
+    if (auto result = edits.setObjectivePayload(entry, "TargetCenterX", x); !result) return result;
+    if (auto result = edits.setObjectivePayload(entry, "TargetCenterY", y); !result) return result;
+    if (draft.fitBytes() == document_.fitBytes()) return {};
+    return commitObjectiveFit(draft.fitBytes(), "Set objective area center");
+}
 std::expected<void, LoadError> CommandHistory::deleteObjectiveEntry(NodeId entry)
 {
     auto result = editObjectiveEntries(ObjectiveEdit::erase, {}, 0, entry);
