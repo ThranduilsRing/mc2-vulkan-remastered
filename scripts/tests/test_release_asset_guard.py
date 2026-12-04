@@ -38,6 +38,11 @@ FORBIDDEN_NAMES = [
 ]
 
 
+def test_release_scan_rejects_local_terrain_experiment(tmp_path):
+    rel = "data/missions/gaea_peaks_01.beauty/visual_height_preview.png"
+    assert_rejected(tmp_path, rel)
+
+
 def fake_glb(payload=b'{"nodes":[{"name":"j_COCKPIT"},{"name":"atlas_moveCore"}]}'):
     payload += b" " * (-len(payload) % 4)
     return struct.pack("<4sIII4s", b"glTF", 2, 20 + len(payload), len(payload), b"JSON") + payload

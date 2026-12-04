@@ -9,6 +9,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -48,6 +49,31 @@ NOT_PARITY = {
     "mc2.exe": b"exe", "shaders/vulkan/a.spv": b"spv", "mods/x/mod.json": b"m",
     "cache/content-model/a.mci": b"c", "options.cfg": b"cfg",
 }
+
+
+@pytest.mark.parametrize("omission", [None, "art.fst", "data/missions/mc2_01.fit", "data/tgl/custom.package.json"])
+def test_release_parity_requires_the_replacement_and_runtime_files(work, omission):
+    shared = {"data/missions/mc2_01.fit": b"mission", "data/tgl/custom.package.json": b"native"}
+    ref = tree(work / "ref", {**shared, "art.fst": b"old archive",
+                              "data/tgl/archer.package.json": b'{"texture":"chrTxrMech_Archer"}',
+                              "data/tgl/MadCat.glb.orig_bak": b"backup"})
+    install = tree(work / "release", {**{k: v for k, v in shared.items() if k != omission},
+                                     "data/art/menu.tga": b"overlay",
+                                     "data/textures/mc2_01.burnin.tga": b"4x",
+                                     "data/missions/mc2_01.beauty/gameplay_height.sig": b"sig"})
+    pak = install / "paks/stock.mc2pak"
+    pak.parent.mkdir()
+    with zipfile.ZipFile(pak, "w") as archive:
+        archive.writestr("mc2pak.json", json.dumps({"format": 1, "sources": [{"name": "art.fst", "entries": 2}]}))
+        member = zipfile.ZipInfo("data/art/menu.tga")
+        member.comment = b"art.fst"
+        archive.writestr(member, b"stock")
+        if omission != "art.fst":
+            archive.writestr("mc2pak.aliases", "data/art/alias.tga\tdata/art/menu.tga\tart.fst\n")
+    result = ap.capture_drift(install, ref)
+    assert result.missing == ([omission] if omission else [])
+    assert result.extra == []
+    assert result.ok == (omission is None)
 
 
 def tree(root, files):

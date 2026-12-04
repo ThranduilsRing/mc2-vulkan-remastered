@@ -83,7 +83,8 @@ def selected_files(source):
         if mc2_setup.protected(rel, mods):
             continue
         is_pack = rel.startswith('paks/') and rel.endswith(('.mc2pak', 'pack-manifest.json'))
-        if (not is_pack and package.excluded(rel)) or package.bt2018_extractor_only(rel):
+        if ((not is_pack and package.excluded(rel)) or package.bt2018_extractor_only(rel)
+                or guard.terrain_experiment(rel.casefold())):
             continue
         if packable(rel) and rel.lower() in packed:
             continue
