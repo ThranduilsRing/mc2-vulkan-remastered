@@ -67,13 +67,6 @@ MMRESULT HTimer = 0;
 
 RECT mouseWASInRect;
 
-volatile char mc2MouseHotSpotX = 0;
-volatile char mc2MouseHotSpotY = 0;
-volatile char mc2MouseWidth = 32;
-volatile char mc2MouseHeight = 32;
-
-volatile MemoryPtr mc2MouseData = nullptr;
-
 //Timing in Hz to update mouse
 long MOUSE_REFRESH_RATE = 30;
 
@@ -118,7 +111,7 @@ void MouseTimerInit()
 	mc2DisplayHasFlipped = true;
 
 	mouseWASInRect.top = 0;
-  	mouseWASInRect.left = 0;
+	mouseWASInRect.left = 0;
 	mouseWASInRect.right = 32;
 	mouseWASInRect.bottom = 32;
 
@@ -187,7 +180,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 	if (mc2HasLostFocus)
 		return;
 
- 	//Must immediately get out if are Flipping or Blting the display!!
+	//Must immediately get out if are Flipping or Blting the display!!
 	if (mc2IsInDisplayBackBuffer)
 		return;
 

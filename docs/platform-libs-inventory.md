@@ -8,7 +8,7 @@ Counts use function-like identifiers with the library prefixes, excluding commen
 
 77 call sites by lexical count.
 
-`code/mc2video.cpp` (77).
+code/mc2video.cpp (77).
 
 - `code/mc2video.cpp:34` `#include <libavformat/avformat.h>`
 - `code/mc2video.cpp:35` `#include <libavcodec/avcodec.h>`
@@ -22,7 +22,7 @@ Counts use function-like identifiers with the library prefixes, excluding commen
 
 53 call sites by lexical count.
 
-`GuiRuntime/GuiRuntime.cpp` (4), `GuiRuntime/PlayerFrontEnd.cpp` (3), `code/loadscreen.cpp` (6), `code/logisticsdata.cpp` (1), `code/logisticsdata_init.cpp` (1), `code/logisticsdialog.cpp` (5), `code/mc2video.cpp` (2), `code/missionbegin.cpp` (1), `code/mploadmap.cpp` (1), `code/mpprefs.cpp` (1), `mclib/soundsys.cpp` (10), `mclib/userinput.cpp` (6), `mclib/vfs.cpp` (11), `mclib/vfs_index.cpp` (1).
+`GuiRuntime/GuiRuntime.cpp` (4), `GuiRuntime/PlayerFrontEnd.cpp` (3), `code/loadscreen.cpp` (6), `code/logisticsdata.cpp` (1), `code/logisticsdata_init.cpp` (1), `code/logisticsdialog.cpp` (5), code/mc2video.cpp (2), `code/missionbegin.cpp` (1), `code/mploadmap.cpp` (1), `code/mpprefs.cpp` (1), `mclib/soundsys.cpp` (10), `mclib/userinput.cpp` (6), `mclib/vfs.cpp` (11), `mclib/vfs_index.cpp` (1).
 
 - `GuiRuntime/GuiRuntime.cpp:2` `#include <SDL3/SDL_filesystem.h>`
 - `GuiRuntime/GuiRuntime_internal.h:13` `#include "imgui_impl_sdl3.h"`
@@ -52,7 +52,7 @@ Counts use function-like identifiers with the library prefixes, excluding commen
 
 220 call sites by lexical count.
 
-`GameOS/include/platform_io.h` (2), `GameOS/include/platform_winbase.h` (12), `GameOS/include/platform_winuser.h` (3), `GuiRuntime/PlayerFrontEnd.h` (2), `code/chassis_layout.cpp` (12), `code/combat_trace.h` (1), `code/comndr.cpp` (2), `code/controlgui.cpp` (1), `code/controlgui_objectives.cpp` (1), `code/gamecam.cpp` (2), `code/gameobj.h` (1), `code/logisticsdialog.cpp` (1), `code/mech.h` (1), `code/mechlabscreen.cpp` (1), `code/missiongui_uicmd.cpp` (1), `code/net/session.h` (1), `code/objective.cpp` (1), `code/objective_text.cpp` (7), `code/objective_text.h` (2), `code/order_menu.h` (5), `code/pilotreviewarea.cpp` (2), `code/salvagemecharea.cpp` (1), `code/saved_objects_check.h` (4), `code/tactical_order_queue.h` (1), `mclib/ablenv.h` (6), `mclib/ablfile.cpp` (4), `mclib/ablscan.h` (5), `mclib/camera.cpp` (12), `mclib/csvfile.cpp` (4), `mclib/csvfile.h` (3), `mclib/debugging.h` (4), `mclib/ffile.cpp` (6), `mclib/ffile.h` (3), `mclib/file.cpp` (33), `mclib/file.h` (8), `mclib/gamelog.h` (5), `mclib/inifile.cpp` (25), `mclib/inifile.h` (4), `mclib/mission_catalog.h` (2), `mclib/move.h` (2), `mclib/packet.cpp` (16), `mclib/packet.h` (3), `mclib/pak_zip.cpp` (2), `mclib/pak_zip.h` (1), `mclib/stuff/filestream.hpp` (1), `mclib/vfs.cpp` (3), `mclib/vfs_index.cpp` (1).
+`GameOS/include/platform_io.h` (2), GameOS/include/platform_winbase.h (12), `GameOS/include/platform_winuser.h` (3), `GuiRuntime/PlayerFrontEnd.h` (2), `code/chassis_layout.cpp` (12), `code/combat_trace.h` (1), `code/comndr.cpp` (2), `code/controlgui.cpp` (1), `code/controlgui_objectives.cpp` (1), `code/gamecam.cpp` (2), `code/gameobj.h` (1), `code/logisticsdialog.cpp` (1), `code/mech.h` (1), `code/mechlabscreen.cpp` (1), `code/missiongui_uicmd.cpp` (1), `code/net/session.h` (1), `code/objective.cpp` (1), `code/objective_text.cpp` (7), `code/objective_text.h` (2), `code/order_menu.h` (5), `code/pilotreviewarea.cpp` (2), `code/salvagemecharea.cpp` (1), `code/saved_objects_check.h` (4), `code/tactical_order_queue.h` (1), `mclib/ablenv.h` (6), `mclib/ablfile.cpp` (4), `mclib/ablscan.h` (5), `mclib/camera.cpp` (12), `mclib/csvfile.cpp` (4), `mclib/csvfile.h` (3), `mclib/debugging.h` (4), `mclib/ffile.cpp` (6), `mclib/ffile.h` (3), `mclib/file.cpp` (33), `mclib/file.h` (8), `mclib/gamelog.h` (5), `mclib/inifile.cpp` (25), `mclib/inifile.h` (4), `mclib/mission_catalog.h` (2), `mclib/move.h` (2), `mclib/packet.cpp` (16), `mclib/packet.h` (3), `mclib/pak_zip.cpp` (2), `mclib/pak_zip.h` (1), `mclib/stuff/filestream.hpp` (1), `mclib/vfs.cpp` (3), `mclib/vfs_index.cpp` (1).
 
 - `GameOS/include/gameos.hpp:44` `#include "platform_windows.h"`
 - `GameOS/include/mfcplatform.hpp:11` `#include<windows.h>`
