@@ -96,6 +96,16 @@ def _no_inherited_gate_flag(monkeypatch):
     monkeypatch.setenv("MC2_NO_RECEIPT_CHECK", "1")   # batch tests drive lane_merge without a precheck receipt (R2)
 
 
+@pytest.fixture
+def local_gate_host(monkeypatch):
+    """Exercise local gate stages with synthetic children and an available gate GPU."""
+    import merge_gate
+    from smoke_lib import host_lease
+
+    monkeypatch.setattr(host_lease, "device_on_host", lambda name: name == "2070")
+    monkeypatch.setattr(merge_gate, "box_available", lambda *args: False)
+
+
 class NoLock:
     """Stand-in for ninja_build.TreeLock: never touches <repo>/build64-tests (merge_gate's harnesses row holds it ~17 min)."""
     def __init__(self, *a, **k):

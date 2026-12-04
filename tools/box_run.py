@@ -100,11 +100,12 @@ def write_payload_manifest(install, commit):
 # $BQ named <ns-timestamp>.<lane>.<pid>; the first N live tickets build, the rest wait and print their position every 60 s.
 # One build at a time (MC2_BOX_BUILDS overrides) on the dedicated BUILD_CPUS of locks/cores.env, -j = how many cores that list holds, capped at the cgroup quota. Dead tickets (pid gone) are pruned by whoever looks.
 GAME_CHECK = r'''
-# A free-text row (gpu:/sh:/cpu:) that names the game binary but produced no engine log did not run the game: rc 0 must not become PASS.
-# game_not_run <cmd> <rc> <outdir> <marker>: 0 (true) when cmd mentions ./mc2 or $I/mc2, rc is 0 and no file under outdir newer than marker holds VK_ENGINE_CONTEXT.
+# A free-text row invoking the game (directly or through --exe) must produce a fresh engine log.
 game_not_run() {
-  case "$1" in *'./mc2'*|*'$I/mc2'*|*'${I}/mc2'*) ;; *) return 1 ;; esac
   [ "$2" = 0 ] || return 1
+  local exe='["'\'']?(\./|\$I/|\$\{I\}/)mc2["'\'']?'
+  local launch="(^|[;&|()]|[[:space:]]do|[[:space:]]then|[[:space:]]--exe)[[:space:]]*$exe([[:space:];&|()<>]|$)"
+  [[ "$1" =~ $launch ]] || return 1
   [ -z "$(find "$3" -type f -newer "$4" -exec grep -la 'VK_ENGINE_CONTEXT' {} + 2>/dev/null)" ]
 }
 '''
@@ -585,7 +586,8 @@ for row in "${ROWS[@]}"; do
   [ -n "$GOT" ] && [ "$RUN" = gr ] && echo "$row" > /workspace/locks/$SB.row   # STATUS.json shows the row the GPU is on
   RMARK=$OUT/.rowmark; touch $RMARK
   case $row in unit|unit-san) bq_acquire; rm -f $OUT/.stalled; : > $OUT/$name.log; bq_guard $OUT/$name.log $OUT/.stalled & WD=$!;; esac   # unit builds queue behind every other build on the box (and are stall-watched)
-  $RUN timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?
+  # smoke artifacts (engine logs) land under $OUT, so they copy back and GAME_NOT_RUN finds the engine log (run_smoke's default is the source tree)
+  $RUN env "MC2_SMOKE_ARTIFACT_ROOT=${MC2_SMOKE_ARTIFACT_ROOT:-$OUT/smokes/$name}" timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?
   case $row in unit|unit-san) bq_unguard; bq_release; [ -s $OUT/.stalled ] && rc=79;; esac
   case $row in gpu:*|sh:*|cpu:*) game_not_run "$cmd" $rc "$OUT" "$RMARK" && { echo "[box_run] row=$row GAME_NOT_RUN: the command names mc2 but no engine log (VK_ENGINE_CONTEXT) was written; is \$I set and ./mc2 launched?"; rc=81; };; esac   # eval from argv: a row may carry spaces, quotes, slashes
   case $row in determinism:*|saveload*) [ $rc != 0 ] && grep -aq "baseline FAIL no baseline at\|check: no baseline for" $OUT/$name.log && rc=78;; esac   # NO_BASELINE: own verdict, never a plain FAIL

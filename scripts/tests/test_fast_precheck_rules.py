@@ -127,7 +127,7 @@ def test_gate_status_records_perf_warn_numbers():
     assert lm.failure_line("[runner] [PERF_COUNTER_WARN] mc2_01: x")  # kept in the child's output tail
 
 
-def test_gate_execute_passes_a_perf_warn_row():
+def test_gate_execute_passes_a_perf_warn_row(local_gate_host):
     class R:
         returncode, stdout = 0, "[PERF_COUNTER_WARN] mc2_01: draws.props=12.5>10\n"
     head = gate.git("rev-parse", "HEAD")
@@ -145,7 +145,7 @@ def test_farm_key_ignores_the_resume_out_swap(tmp_path):
     assert gate.farm_key(["a", "b"]) == ("a", "b")
 
 
-def test_gate_execute_resume_with_farm_runner_does_not_keyerror(tmp_path):
+def test_gate_execute_resume_with_farm_runner_does_not_keyerror(tmp_path, local_gate_host):
     out = tmp_path / "determinism-mc2_10"
     out.mkdir()   # previous output exists => execute() rewrites --out
     command = ["py", "tools/sim_determinism.py", "check", "mc2_10", "--out", str(out)]

@@ -14,6 +14,7 @@
     "COMMAND_REPLAY": {"status": "keep", "reason": "Error-only: tools/command_replay.py requires record_failed reason= to reject a refused fixture during opt-in recording; silent outside a failed recording."},
     "AUDIO_START": {"status": "keep", "reason": "Owner-requested audio-double-2 per-start path/channel/caller evidence; AudioBackend/start log counts plays but not pause or resume tests the count."},
     "AUDIO_CUE": {"status": "keep", "reason": "Owner-requested audio-double-2 attribution of AUDIO_START memory-resource addresses to SFX, Betty and support packet IDs."},
+    "VERSION": {"status": "keep", "reason": "Once per launch: owner-approved release name (MechCommander 2 Vulkan 0.1) and build fingerprint as the first log line, so player bug reports name the build."},
     "RENDER_WORLD": {
       "status": "keep",
       "reason": "Error-only: static-prop recipe allocation exhausted its handle partition; refusal must be loud before any registry mutation."

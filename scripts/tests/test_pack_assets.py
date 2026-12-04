@@ -135,6 +135,35 @@ def test_lossless_normal_sidecar_remains_directly_readable(tmp_path):
         assert all(np.array_equal(a, b) for a, b in zip(cooked, levels))
 
 
+@pytest.mark.parametrize("byte_limit", [False, True])
+def test_loose_pack_cache_evicts_least_recently_used(tmp_path, monkeypatch, byte_limit):
+    inst, cache = tmp_path / "inst", tmp_path / "pack-convert"
+    source = inst / "data" / "fonts" / "ui" / "variant.ttf"
+    source.parent.mkdir(parents=True)
+    monkeypatch.delenv("MC2_PAK_CACHE_MAX_ENTRIES", raising=False)
+    monkeypatch.delenv("MC2_PAK_CACHE_MAX_GB", raising=False)
+    entries = []
+
+    def build(variant, output):
+        source.write_text(f"variant={variant}\n")
+        pa.build(inst, tmp_path / output, 1, None, cache)
+        return cache / "loose" / pa.loose_cache_key(inst, pa.pack_units(inst), None)
+
+    entries.append(build(0, "first"))
+    if byte_limit:
+        size = sum(path.stat().st_size for path in entries[0].rglob("*") if path.is_file())
+        monkeypatch.setenv("MC2_PAK_CACHE_MAX_GB", str(2.5 * size / 2**30))
+    keep = 2 if byte_limit else 4
+    for variant in range(1, keep):
+        entries.append(build(variant, f"out-{variant}"))
+    build(0, "hit")
+    newest = build(keep, "new")
+
+    assert {p for p in newest.parent.iterdir() if p.name != ".locks"} == {
+        entries[0], *entries[2:], newest,
+    }
+
+
 def test_pack_cache_reuses_unchanged_stock_and_loose_packs(tmp_path, capsys):
     inst, cache = tmp_path / "inst", tmp_path / "cache"
     _stock_inst(inst)

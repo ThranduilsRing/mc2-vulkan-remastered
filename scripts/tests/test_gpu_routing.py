@@ -103,13 +103,18 @@ def test_host_lane_device_follows_the_gpus_the_host_has():
     assert host_lease.host_lane_device(split, []) == "AMD"          # unknown host: slot 0, as before
 
 
-def test_gate_env_never_forces_a_missing_gpu(monkeypatch):
+@pytest.mark.parametrize("available", [True, False, None])
+def test_gate_gpu_must_be_verified(monkeypatch, available):
     import merge_gate as gate
     from smoke_lib import host_lease
-    monkeypatch.setattr(host_lease, "host_gpu_names", lambda: ["nvidia geforce gtx 1050 ti"])
-    assert gate.gate_env("tier1")["MC2_VK_DEVICE"] == "NVIDIA"
-    assert gate.gate_env("tier1", "AMD")["MC2_VK_DEVICE"] == "NVIDIA"   # an aux/explicit AMD the host lacks falls back
-    monkeypatch.setattr(host_lease, "host_gpu_names", lambda: ["intel(r) hd graphics 630"])
-    assert "MC2_VK_DEVICE" not in gate.gate_env("tier1")
-    monkeypatch.setattr(host_lease, "host_gpu_names", lambda: ["amd radeon rx 7900 xtx"])
-    assert gate.gate_env("tier1")["MC2_VK_DEVICE"] == "AMD"
+
+    def detect(name):
+        assert name == "2070"
+        return available
+
+    monkeypatch.setattr(host_lease, "device_on_host", detect)
+    if available:
+        gate.require_gate_gpu()
+    else:
+        with pytest.raises(RuntimeError, match="RTX 2070 missing or could not be verified"):
+            gate.require_gate_gpu()
