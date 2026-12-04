@@ -385,9 +385,10 @@ void buildLocked()
 						});
 						if (mod == active.end()) continue;
 						const auto& [id, rank] = *mod;
-						if (const auto list = declaredPacks.find(id); list != declaredPacks.end() &&
-						    std::find(list->second.begin(), list->second.end(), "paks/sound.mc2pak") == list->second.end())
-							continue;
+						if (const auto list = declaredPacks.find(id); list != declaredPacks.end()) {
+							const auto& [mod, names] = *list;
+							if (std::ranges::find(names, "paks/sound.mc2pak") == names.end()) continue;
+						}
 						owner = id;
 						provider = Provider::Mod;
 					} else {
@@ -428,7 +429,8 @@ void buildLocked()
 				if (modId.find('#') != std::string::npos) continue;
 				const auto mod = std::filesystem::path(internal::modsAbsRoot()) / modId;
 				if (const auto list = declaredPacks.find(modId); list != declaredPacks.end()) {
-					for (std::string_view name : list->second) {
+					const auto& [id, names] = *list;
+					for (std::string_view name : names) {
 						if (!name.ends_with(".mc2pak")) continue;
 						name.remove_suffix(std::string_view(".mc2pak").size());
 						const auto numbered = [](std::string_view n, std::string_view prefix) {

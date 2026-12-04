@@ -521,14 +521,14 @@ static void IndexModDataCached(
 
 // The compat kits carry legacy binary mech art. Detached-arm shapes identify the
 // chassis; its appearance INI supplies explicit LOD and shadow names.
-static bool stockCompatTexture(const std::string& key)
+static bool stockCompatTexture(std::string_view key)
 {
     constexpr std::string_view dir = "data/tgl/";
     if (!key.starts_with(dir) || !key.ends_with(".tga")) return false;
     const auto sizeEnd = key.find('/', dir.size());
     return sizeEnd != std::string::npos && sizeEnd > dir.size() &&
         key.find_first_not_of("0123456789", dir.size()) == sizeEnd &&
-        g_stockCompatTextures.contains(key.substr(sizeEnd + 1));
+        g_stockCompatTextures.contains(std::string(key.substr(sizeEnd + 1)));
 }
 
 static std::unordered_set<std::string> compatMechAssets(
@@ -1231,7 +1231,7 @@ namespace mc2::vfs::internal {
 const std::unordered_map<std::string, ModFileEntry>& modIndex() { return g_modIndex; }
 const std::unordered_map<std::string, std::vector<std::string>>& modShadowedBy() { return g_shadowedBy; }
 const std::unordered_map<std::string, int>& modPriority() { return g_modPriority; }
-bool allowsPackedModEntry(std::string_view modId, const std::string& key)
+bool allowsPackedModEntry(std::string_view modId, std::string_view key)
 {
     // Shapes and their INIs stay loose. Only their referenced textures can be packed.
     return !mc2::mods::stockCompatModels(g_activeModId.empty(), modId) || stockCompatTexture(key);
