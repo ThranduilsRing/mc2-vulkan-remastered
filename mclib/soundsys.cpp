@@ -33,7 +33,6 @@
 #include <string>
 #include <vector>
 #include <array>
-#include <atomic>
 #include <format>
 #include "../GameOS/gameos/utils/mc2log.h"
 
@@ -845,7 +844,7 @@ bool SoundSystem::isPlayingVoiceOver (void)
 {
 	// VidCom sidecars now use the video PCM hook instead of STREAM3CHANNEL.
 	// ABL must wait for them before advancing to the next speech cue.
-	if (g_va.active.load(std::memory_order_relaxed))
+	if (mc2::platform::IsVideoPcmActive())
 		return true;
 	if (stream3Handle)
 		return true;

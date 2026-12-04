@@ -8,4 +8,5 @@ void PushVideoPcm(const std::int16_t* samples, int frameCount);
 void PauseVideoPcm(bool paused);
 void EndVideoPcm();
 int VideoPcmFramesConsumed();
+bool IsVideoPcmActive();
 }
