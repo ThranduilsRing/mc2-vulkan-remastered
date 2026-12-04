@@ -129,12 +129,12 @@ long MechWarrior::combatDecisionTree (void) {
 	Assert(myVehicle != nullptr, 0, " Pilot has no vehicle! ");
 	static const bool s_fireDecisionTrace = mc2::gate::get<"MC2_FIRE_DECISION_TRACE">();
 	const bool traceRefusal = s_fireDecisionTrace && curTacOrder.isCombatOrder() && mc2_diag::tagEnabled("COMBAT");
-	const auto traceTargetRefusal = [&](const char* site) {
+	const auto traceTargetRefusal = [&](std::string_view site) {
 		if (!traceRefusal)
 			return;
 		char event[144];
 		mc2::fmt::to_buf(event, "{{\"ev\":\"nofire_target\",\"wid\":{:d},\"tgt_wid\":{:d},\"site\":\"{}\"}}",
-			mc2::fmt::as_i32(vehicleWID), mc2::fmt::as_i32(curTacOrder.targetWID), mc2::fmt::safe(site));
+			mc2::fmt::as_i32(vehicleWID), mc2::fmt::as_i32(curTacOrder.targetWID), site);
 		mc2_diag::writeEvent("COMBAT", 1, 0, event);
 	};
 
