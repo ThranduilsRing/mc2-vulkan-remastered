@@ -18,19 +18,19 @@ in backticks. Source dates use the original campaign content or readme.
 | `MechCommanderOmnitech` | `mw2mercs` | MechWarrior 2 Mercenaries (Omnitech, 2014-11) | Vlada "Magic" Stevanovic | MCOsetup628.exe, 455,631,776 B | MCO |
 | `MC2X-CVE-G` | `main_campaign` | Carver V (MC2X, R08) | Microsoft / FASA; Wolfman (MC2X edition) | MC2X-CVE-G.exe, 1,035,539,884 B | Wolfman |
 | `MCO-Carver5` | `carver v original` | Carver V (Omnitech, 2002-01) | Microsoft / FASA; Omnitech team | Carver5OForMCOsetup.exe, 53,038,416 B | MCO |
-| `MC2-Exodus` | `exodus` | Exodus (MC2, v1.1) | Vlada "Magic" Stevanovic | Exodus_Campaign_11.exe in Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `MC2-MagicExpansion` | `campaign` | Magic Expansion (MC2, 2003-07) | Vlada "Magic" Stevanovic | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
+| `MC2-Exodus` | `exodus` | Exodus (MC2, v1.1) | Vlada "Magic" Stevanovic | Exodus_Campaign_11.exe in Magic_MC2_archive.zip, 49,120,406 B shared | informal community norm: release with attribution |
+| `MC2-MagicExpansion` | `campaign` | Magic Expansion (MC2, 2003-07) | Vlada "Magic" Stevanovic | Magic_MC2_archive.zip, 49,120,406 B shared | informal community norm: release with attribution |
 | `MC2X-REAP3` | `reap3_campaign` | REAP3 (MC2X, R66) | Wolfman | MC2X-REAP3-G.exe, 1,077,278,503 B | Wolfman |
-| `CarverVRedux.2/app` | `carver5redux` | Carver V - Marik Intervention (Omnitech, v2) | Author unconfirmed | CarverVRedux.2.exe, 130,633,798 B | no stated terms |
+| `CarverVRedux.2/app` | `carver5redux` | Carver V - Marik Intervention (Omnitech, v2) | The extracted installer gives no author (attribution to verify) | CarverVRedux.2.exe, 130,633,798 B | informal community norm: release with attribution |
 | `ClanEagleForMCOsetup/app` | `eagle_2.01` | Clan Eagle (Omnitech, v2.01) | TopAce | ClanEagleForMCOsetup.exe, 19,924,052 B | MCO + adaptation note |
 | `ClanWarsForMCOsetup/app` | `clan wars` | Clan Wars (Omnitech, 2015-07) | nicosuave | ClanWarsForMCOsetup.exe, 12,071,849 B | MCO |
-| `DayOfHeroesForMCOsetup.1/app` | `day of heroes` | Day of Heroes (Omnitech, v3) | MCO team (installer publisher) | DayOfHeroesForMCOsetup.1.exe, 17,230,421 B | no stated terms |
+| `DayOfHeroesForMCOsetup.1/app` | `day of heroes` | Day of Heroes (Omnitech, v3) | MCO team (installer publisher, attribution to verify) | DayOfHeroesForMCOsetup.1.exe, 17,230,421 B | informal community norm: release with attribution |
 | `DesertFoxForMCOsetup/app` | `desertfox` | Desert Fox (Omnitech, 2003-09) | Mechlab | DesertFoxForMCOsetup.exe, 4,494,352 B | MCO + adaptation note |
 | `LaskosLegionForMCOsetup/app` | `laksos legion` | Lasko's Legion (Omnitech, 2011-07) | Mechlab | LaskosLegionForMCOsetup.exe, 13,777,149 B | MCO + adaptation note |
 | `MercStarForMCOsetup/app` | `mercenarys star` | Mercenary's Star (Omnitech, 2012-10) | Mechlab | MercStarForMCOsetup.exe, 6,293,987 B | MCO + adaptation note |
 | `VolstandForMCOsetup/app` | `volstand` | The Liberation of Volstand (Omnitech, 2012-08) | Head Hunter 001 | VolstandForMCOsetup.exe, 9,627,615 B | MCO + adaptation note |
 | `WolfDragoonsForMCOsetup/app` | `wolfsdragoons` | Wolf's Dragoons (Omnitech, 2011-05) | Mechlab | WolfDragoonsForMCOsetup.exe, 26,740,083 B | MCO + adaptation note |
-| `borderworlds-v1.4/mc2_DarkGray_Borderworlds/mc2x` | `campaign_dark_gray_borderworlds` | Dark Gray - Border Worlds (MC2X, v1.4) | Till 'rollin' Maginot and Hiaz | mc2_DarkGray_Borderworlds_v1.4.zip, 441,880,474 B | no stated terms |
+| `borderworlds-v1.4/mc2_DarkGray_Borderworlds/mc2x` | `campaign_dark_gray_borderworlds` | Dark Gray - Border Worlds (MC2X, v1.4) | Till 'rollin' Maginot and Hiaz | mc2_DarkGray_Borderworlds_v1.4.zip, 441,880,474 B | informal community norm: release with attribution |
 | `driftwood-r03` | `main_campaign` | Driftwood (MC2X, R03) | Wolfman | MC2X-DWE-G.exe, 866,196,768 B | Wolfman |
 | `mothers-clan` | `main_campaign` | Mother's Clan (MC2X, R05) | Wolfman | MC2X-MCE-G.exe, 717,589,234 B | Wolfman |
 | `reap-original` | `reap_campaign` | REAP PMC Projects (MC2X, R52) | Wolfman | MC2X-REAP-G.exe, 888,902,805 B | Wolfman |
@@ -43,10 +43,10 @@ in backticks. Source dates use the original campaign content or readme.
 | `tangomaster` | `main_campaign` | TangoMaster (MC2X, Revision 05) | Wolfman | wolfman-MC2X-TME-G.exe, 666,117,138 B | Wolfman |
 | `uprise` | `main_campaign` | Uprise (MC2X, Revision 01) | Wolfman | wolfman-MC2X-URE-G.exe, 905,471,982 B | Wolfman |
 | `wrc-v24` | `main_campaign` | Warlords of the Rim Colonies (MC2X, Revision 05) | Wolfman | wolfman-MC2X-WRC-G.exe, 868,949,905 B | Wolfman |
-| `DarkRain` | `dark rain_campaign` | Dark Rain (legacy MC2, 2006-01) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `PicturesOfARebeliion` | `pictures of a rebellion` | Pictures of a Rebellion (legacy MC2, Revision 3) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `TangoMaster-legacy` | `tangomaster_campaign` | TangoMaster (legacy MC2, Revision 03) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `Keid-V` | `ycr` | Young Clan Rebellion (Keid V, 2026-06) | SirRunOn | Keid V.zip, 15,538,202 B | no stated terms |
+| `DarkRain` | `dark rain_campaign` | Dark Rain (legacy MC2, 2006-01) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | informal community norm: release with attribution |
+| `PicturesOfARebeliion` | `pictures of a rebellion` | Pictures of a Rebellion (legacy MC2, Revision 3) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | informal community norm: release with attribution |
+| `TangoMaster-legacy` | `tangomaster_campaign` | TangoMaster (legacy MC2, Revision 03) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | informal community norm: release with attribution |
+| `Keid-V` | `ycr` | Young Clan Rebellion (Keid V, 2026-06) | SirRunOn | Keid V.zip, 15,538,202 B | informal community norm: release with attribution |
 
 **MCO** quotes from `MCO EULA.txt` and `MCO EULA campaigns.txt`.
 
@@ -89,6 +89,15 @@ package name for “wolfman-MC2X”.
 BattleTech 2018 and MW5 content is outside the release. Sample mods, probes,
 test campaign entries and raw source installs stay out of the campaign ZIPs.
 The stage packages each selected campaign's imported compatibility dependency.
+
+## Duplicate assets removed in the release cut
+
+| Duplicate | Shipped copy | Bytes saved | Provider check |
+| --- | --- | ---: | --- |
+| Root FST archives | `paks/stock.mc2pak` | 262,442,831 | The release copies the active stock pak unchanged. The cut checks each FST source fingerprint and member inventory against that pak. |
+| Loose pak overrides identical to stock | `paks/stock.mc2pak` | 0 | The cut checks matching paths by size and SHA-256. This cut found no identical override to remove. |
+| Disk files identical to pak members | Base paks | 51,946,300 | The cut compares size and SHA-256 across the pak providers before omitting the disk copy. |
+| Campaign files identical to base content | Base pak or remaining base file | 43,464,200 | The cut compares SHA-256 with the base and any other bundled campaign copies at the same path before omitting the campaign copy. |
 
 A native importer would need the legacy archive readers, campaign conversion,
 compatibility builders, validation and safe installation now supplied by the
