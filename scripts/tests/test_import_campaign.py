@@ -1129,6 +1129,26 @@ def test_release_compat_core_promotion_and_override(tmp_path):
     assert (core / "data/objects/common.csv").read_bytes() == b"object,value\r\n"
 
 
+def test_import_reads_declared_compat_core_table_alias(tmp_path):
+    mods = tmp_path / "mods"
+    family = mods / "mc2x-compat"
+    core = mods / "compat-core"
+    family.mkdir(parents=True)
+    core.mkdir()
+    (family / "mod.json").write_text('{"dependencies":["compat-core"]}')
+    name = "data/objects/object2.pak"
+    with zipfile.ZipFile(core / "mod.mc2pak", "w") as pack:
+        pack.writestr(name, b"obsolete")
+    with zipfile.ZipFile(core / "mod-3.mc2pak", "w") as pack:
+        pack.writestr("table.pak", b"current")
+        pack.writestr("mc2pak.aliases", f"{name}\ttable.pak\tcore\n")
+    manifest = core / ".release-packs"
+    manifest.write_text("mod-3.mc2pak\n")
+    assert imp.asset_bytes([family], name) == b"current"
+    manifest.write_text("")
+    assert imp.asset_bytes([family], name) is None
+
+
 def test_release_typed_text_keys_preserve_values_and_sections():
     from assets.pack_assets import campaign_match
 

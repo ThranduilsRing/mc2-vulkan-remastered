@@ -801,9 +801,14 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
                 write(rel, deploy / rel)
             for mod, manifest in manifests.items():
                 write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
-                if mod.name in mounts:
-                    write(f"mods/{mod.name}/.release-shared",
-                          data=("\n".join(mounts[mod.name]) + "\n").encode("ascii"))
+                prefix = f"mods/{mod.name}/"
+                declared = list(mounts.get(mod.name, ()))
+                sound_pack = "paks/sound.mc2pak"
+                if any(name.startswith(prefix.lower()) for name in sound.get(sound_pack, {}).get("members", ())):
+                    declared.append(sound_pack)
+                declared.extend(rel.removeprefix(prefix) for rel in packs if rel.startswith(prefix))
+                write(prefix + ".release-packs",
+                      data="".join(f"{name}\n" for name in declared).encode("ascii"))
                 for rel in packs:
                     if rel.startswith(f"mods/{mod.name}/"):
                         write(rel, deploy / rel)

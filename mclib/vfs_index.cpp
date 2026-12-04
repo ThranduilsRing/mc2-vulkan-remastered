@@ -340,6 +340,15 @@ void buildLocked()
 			const auto pr = priorities.find(std::string(id.substr(0, id.rfind("#scratch"))));
 			return pr == priorities.end() ? 0 : std::get<1>(*pr);
 		};
+		std::unordered_map<std::string, std::vector<std::string>> declaredPacks;
+		for (const auto& [id, priority] : internal::modPriority()) {
+			if (id.find('#') != std::string::npos) continue;
+			const auto file = std::filesystem::path(internal::modsAbsRoot()) / id / ".release-packs";
+			std::ifstream list(file); // path-audit: loose-only (release package mount list)
+			if (!list) continue;
+			auto& names = declaredPacks[id];
+			for (std::string name; list >> name; ) names.push_back(std::move(name));
+		}
 		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount, bool sound = false) {
 			auto pak = sound ? soundPak : std::shared_ptr<PakZip>{};
 			if (!sound) {
@@ -376,12 +385,17 @@ void buildLocked()
 						});
 						if (mod == active.end()) continue;
 						const auto& [id, rank] = *mod;
+						if (const auto list = declaredPacks.find(id); list != declaredPacks.end() &&
+						    std::find(list->second.begin(), list->second.end(), "paks/sound.mc2pak") == list->second.end())
+							continue;
 						owner = id;
 						provider = Provider::Mod;
 					} else {
 						continue;
 					}
 				}
+				if (provider == Provider::Mod && !internal::allowsPackedModEntry(owner, logical))
+					continue;
 				auto& chain = ix.entries[logical];
 				auto pos = chain.begin();
 				for (; pos != chain.end(); ++pos) {
@@ -413,6 +427,24 @@ void buildLocked()
 			for (const auto& [modId, priority] : internal::modPriority()) {
 				if (modId.find('#') != std::string::npos) continue;
 				const auto mod = std::filesystem::path(internal::modsAbsRoot()) / modId;
+				if (const auto list = declaredPacks.find(modId); list != declaredPacks.end()) {
+					for (std::string_view name : list->second) {
+						if (!name.ends_with(".mc2pak")) continue;
+						name.remove_suffix(std::string_view(".mc2pak").size());
+						const auto numbered = [](std::string_view n, std::string_view prefix) {
+							return n.starts_with(prefix) && n.size() > prefix.size() &&
+							    n.find_first_not_of("0123456789", prefix.size()) == std::string_view::npos;
+						};
+						if (name == "mod" || numbered(name, "mod-"))
+							mountPack(mod / (std::string(name) + ".mc2pak"), Provider::Mod, modId);
+						else if (numbered(name, "paks/shared-") || (name.starts_with("paks/shared-") &&
+						    name.find('-', std::string_view("paks/shared-").size()) != std::string_view::npos &&
+						    numbered(name.substr(0, name.find_last_of('-')), "paks/shared-") &&
+						    numbered(name.substr(name.find_last_of('-')), "-")))
+							mountPack(std::string(name) + ".mc2pak", Provider::Mod, modId);
+					}
+					continue;
+				}
 				std::ifstream shared(mod / ".release-shared"); // path-audit: loose-only (release package mount list)
 				for (std::string unit; shared >> unit; ) {
 					constexpr std::string_view prefix = "shared-";

@@ -351,8 +351,12 @@ def test_release_shared_packs_keep_the_original_owners(tmp_path):
         path = mod / rel
         path.parent.mkdir(parents=True)
         path.write_bytes(payload)
+        mission = mod / "data/missions/shared.pak"
+        mission.parent.mkdir()
+        mission.write_bytes(b"mission")
     packs, mounts = pa.pack_shared_release_data(tmp_path, mods)
-    assert mounts == {"one": ["shared-1"], "two": ["shared-1"]}
+    assert mounts == {"one": ["paks/shared-1.mc2pak"], "two": ["paks/shared-1.mc2pak"]}
+    assert all((mod / "data/missions/shared.pak").read_bytes() == b"mission" for mod in mods)
     assert not any((mod / rel).exists() for mod in mods[:2])
     assert (mods[2] / rel).read_bytes() == b"override"
     archive = tmp_path / "mc2-campaigns-pt2.zip"
