@@ -772,11 +772,19 @@ def pack_release_loose(source, root, stock, stock_index, savings):
                 else:
                     aliases.setdefault(target.lower(), []).append((alias, line))
 
-        # Each alias has its own VFS key. Keep a stored target unless every
-        # surviving name can fall through to the same bytes in the stock pak.
+        # The VFS tries loose files before packed overrides at the same rung.
+        # Keep the packed payload if any of its names still needs it.
+        loose = {release_key(rel) for path, rel in walk(root)
+                 if path.stat().st_size and is_release_loose_sky_or_burnin(rel)}
         retained = []
         for entry in members:
             names = [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
+            if all(release_key(name) in loose for name in names):
+                rule = ('shadowed burn-in pak' if release_key(entry.filename).endswith('.burnin.jpg')
+                        else 'shadowed HDR pak')
+                savings[rule] = savings.get(rule, 0) + entry.compress_size
+                continue
+            # Each surviving name must fall through to the same stock bytes.
             twins = [stock_index.get(release_key(name)) for name in names]
             if all(twin and (twin.file_size, twin.CRC) == (entry.file_size, entry.CRC) for twin in twins):
                 digest = release_pack_digest(archive, entry)
@@ -829,6 +837,12 @@ def pack_release_loose(source, root, stock, stock_index, savings):
     return units
 
 
+def is_release_loose_sky_or_burnin(rel):
+    low = rel.lower()
+    return (low.startswith('data/hdr/') and low.endswith('.ktx2')
+            or low.startswith('data/textures/') and low.endswith('.burnin.jpg'))
+
+
 def pack_release_base(root, source_paks):
     import mc2pak
 
@@ -869,7 +883,8 @@ def pack_release_base(root, source_paks):
                 continue
             if rel.startswith("data/") and prune_release_file(path, rel):
                 continue
-            if packable(rel) and release_matches(path, base.get(release_key(rel))):
+            if (packable(rel) and not is_release_loose_sky_or_burnin(rel)
+                    and release_matches(path, base.get(release_key(rel)))):
                 savings["disk data → pak"] += path.stat().st_size
                 path.unlink()
     (root / "paks/pack-manifest.json").write_text(
