@@ -198,7 +198,11 @@ rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
 if [ -d "$STAGE/gamedata/data/model_overrides" ]; then
     ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
 fi
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data '-xr!model_overrides' ) >/dev/null
+# data/hdr and data/textures are split out so mc2-gamedata.zip stays under GitHub's 2 GiB asset cap.
+rm -f "$OUTDIR/mc2-gamedata-pt3.zip" "$OUTDIR/mc2-gamedata-pt4.zip"
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt3.zip" data/hdr ) >/dev/null
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt4.zip" data/textures ) >/dev/null
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data '-xr!model_overrides' '-x!data/hdr' '-x!data/textures' ) >/dev/null
 # Sanity: gamedata zip must NOT contain loose burnin tgas or .BIK movies.
 if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "\.burnin\.tga"; then
     echo "[gamedata] FAIL — burnin.tga leaked into gamedata.zip"; exit 1
