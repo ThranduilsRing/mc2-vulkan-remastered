@@ -9,6 +9,16 @@ f PositionY = -1984.000122
 f PositionZ = 0.000000
 b Ready = TRUE
 b NightProfileApplied = FALSE
+b SunAmbientScaled = FALSE
+b AuthoredSunValid = TRUE
+f AuthoredLightPitch = 50.000000
+f AuthoredLightYaw = 11.000000
+uc AuthoredLightRed = 255
+uc AuthoredLightGreen = 255
+uc AuthoredLightBlue = 225
+uc AuthoredAmbientRed = 71
+uc AuthoredAmbientGreen = 71
+uc AuthoredAmbientBlue = 78
 uc LightRed = 255
 uc LightGreen = 255
 uc LightBlue = 225
@@ -44,7 +54,7 @@ f LightDirPitch = 50.000000
 f DayLightPitch = 50.000000
 f DayToNightTime = -1.000000
 f LightDirYaw = 11.000000
-f NewScale = 0.816496
+f NewScale = 0.913077
 f StartRotation = -170.000000
 f[3] LODScales = 1.00, 0.50, 0.30,
 f ElevationAdjustFactor = 150.000000
@@ -1519,6 +1529,8 @@ l VariantCount = 0
 l PilotCount = 52
 l InventoryCount = 0
 b FirstTimeResults = TRUE
+st ActiveMod = "-"
+st ModDeps = "-"
 st CampaignFile = "data/campaign/campaign.fit"
 st CampaignName = "Carver V Campaign"
 st PlayerName = ""
@@ -1530,6 +1542,21 @@ st MissionFileName = "mc2_01"
 l CompletedMissions = 0
 
 [AdditionalPurchaseFiles]
+
+[GameRules]
+l DropLimitMode = 0
+b DropWeightPurchase = FALSE
+l DropWeightStep = 5
+l Heat = 1
+l AmmoExplosions = 1
+l CalledShots = 1
+l PilotSkillWeight = 100
+l Salvage = 1
+l CBillMultiplier = 100
+b PurchaseVehicles = FALSE
+l AI = 1
+l WeaponSupply = 0
+l CombatMovement = 1
 
 [Pilot0]
 st FileName = "pmwbubba"
@@ -4182,4 +4209,7 @@ b SpecialtySkill19 = FALSE
 b SpecialtySkill20 = FALSE
 b SpecialtySkill21 = FALSE
 b SpecialtySkill22 = FALSE
+
+[VehicleStockpile]
+l Kinds = 0
 FITend 
