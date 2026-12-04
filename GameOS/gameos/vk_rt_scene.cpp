@@ -10,6 +10,8 @@
 #include <chrono>
 #include <cmath>
 #include <initializer_list>
+#include <iterator>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -60,7 +62,8 @@ constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 6;
 constexpr uint32_t kSunChunkGroups = (kSunChunkSamples + 7) / 8;
 constexpr uint32_t kSunMissionGroups = 8, kSunLoadGroups = 32;
-constexpr auto kSunPublishQuiet = std::chrono::seconds(2);
+// Include the ray's 512-unit reach and the receiver's half-unit normal offset.
+constexpr float kSunCasterReach = 513.0f;
 
 struct SunChunkPush {
     float sun[4];
@@ -76,11 +79,18 @@ struct SunBakeSlot {
     uint32_t batch = 0, chunks = 0;
 };
 
+struct SunCaster {
+    VkAccelerationStructureInstanceKHR instance;
+    std::array<float, 4> bounds;   // min X, min Y, max X, max Y in ray space
+};
+
 struct TerrainSunBake {
     OwnedBuffer visibility;
     OwnedPipeline pipeline;
     std::array<SunBakeSlot, kMaxFramesInFlight> slots;
     std::vector<uint32_t> order;
+    std::vector<uint8_t> ready;
+    std::vector<SunCaster> casters;
     std::array<uint64_t, 2> heightVersions{};
     std::array<float, 4> sun{};
     std::chrono::steady_clock::time_point published{}, snapshot{};
@@ -207,6 +217,7 @@ public:
     uint64_t queuedVbo = 0;
     // Movers (part 2). The mover TLAS is rebuilt in the mech frame command buffer every frame over the static instances + every live mover.
     std::vector<VkAccelerationStructureInstanceKHR> pendingInst, staticInst;   // the static TLAS's instances (built / published)
+    std::map<VkDeviceAddress, std::array<float, 6>> sunCasterBounds;
     std::vector<Mover> movers;                      // sorted by key
     uint32_t nextSlot = 0;
     std::deque<uint32_t> freeSlots;                 // left slots, reused FIFO once nextSlot reached kMoverSlots
@@ -1042,7 +1053,7 @@ bool writeSunCutouts(RayQuerySet& set) {
     set.writeBuffer(dev, 2, s.uvIndex.get());
     set.writeBuffer(dev, 3, s.sunParams[fc.slot % s.sunParams.size()].get());
     const auto& bake = s.sunBake;
-    const bool cached = bake.visibility && bake.next && bake.snapshot == bake.published;
+    const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
     set.writeBuffer(dev, 13, cached ? bake.visibility.get() : s.sunParams[fc.slot % s.sunParams.size()].get());
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
@@ -1053,6 +1064,59 @@ bool writeSunCutouts(RayQuerySet& set) {
         set.writeImage(dev, 8 + b, s.sunSampler.get(), n);
     }
     return true;
+}
+
+static std::vector<uint32_t> invalidateSunChunks(State& s, float halfMap, uint32_t side) {
+    auto& bake = s.sunBake;
+    std::vector<SunCaster> casters;
+    for (const auto& instance : s.staticInst) {
+        if (!(instance.mask & (kMaskSunProp | kMaskCutout))) continue;
+        constexpr float inf = std::numeric_limits<float>::infinity();
+        SunCaster caster{instance, {-inf, -inf, inf, inf}};
+        if (const auto it = s.sunCasterBounds.find(instance.accelerationStructureReference); it != s.sunCasterBounds.end()) {
+            const auto& [address, local] = *it;
+            for (int axis = 0; axis < 2; ++axis) {
+                const auto& row = instance.transform.matrix[axis];
+                float lo = row[3], hi = row[3];
+                for (int j = 0; j < 3; ++j) {
+                    const float a = row[j] * local[j], b = row[j] * local[j + 3];
+                    lo += std::min(a, b);
+                    hi += std::max(a, b);
+                }
+                caster.bounds[axis] = lo;
+                caster.bounds[axis + 2] = hi;
+            }
+        }
+        casters.push_back(caster);
+    }
+    auto less = [](const SunCaster& a, const SunCaster& b) {
+        return std::memcmp(&a.instance, &b.instance, sizeof(a.instance)) < 0;
+    };
+    std::sort(casters.begin(), casters.end(), less);
+    std::vector<SunCaster> changed;
+    std::set_symmetric_difference(bake.casters.begin(), bake.casters.end(), casters.begin(), casters.end(),
+                                  std::back_inserter(changed), less);
+    bake.casters = std::move(casters);
+    std::vector<uint32_t> clear;
+    const uint32_t active = bake.order[bake.next];
+    constexpr float chunkWorld = kSunChunkQuads * 128.0f;
+    for (uint32_t chunk = 0; chunk < side * side; ++chunk) {
+        const float x = (chunk % side) * chunkWorld - halfMap;
+        const float y = halfMap - (chunk / side) * chunkWorld;
+        const bool affected = std::any_of(changed.begin(), changed.end(), [&](const SunCaster& caster) {
+            const auto& b = caster.bounds;
+            return b[0] <= x + chunkWorld + kSunCasterReach && b[2] >= x - kSunCasterReach &&
+                   b[1] <= y + kSunCasterReach && b[3] >= y - chunkWorld - kSunCasterReach;
+        });
+        if (!affected) continue;
+        if (bake.ready[chunk]) clear.push_back(chunk);
+        bake.ready[chunk] = 0;
+        if (chunk == active && bake.firstGroup) {
+            bake.firstGroup = 0;
+            bake.next = (bake.next + 1) % bake.order.size();
+        }
+    }
+    return clear;
 }
 
 void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer fineHeights) {
@@ -1071,15 +1135,16 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     }
     float sun[4]{};
     if (bake.unavailable || !s.tlas || !s.tlasProps || !readMoverShadowSun(sun)) return;
-    if (std::chrono::steady_clock::now() - bake.published < kSunPublishQuiet) return;
     const std::array<uint64_t, 2> heightVersions{feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0};
     const std::array<float, 4> direction{sun[0], sun[1], sun[2], sun[3]};
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
     const uint32_t count = side * side;
-    if (!bake.visibility || bake.snapshot != bake.published || bake.heightVersions != heightVersions || bake.sun != direction || bake.order.size() != count) {
+    if (!bake.visibility || bake.heightVersions != heightVersions || bake.sun != direction || bake.order.size() != count) {
         if (bake.visibility) ctx->retire(std::move(bake.visibility));
         bake.next = bake.firstGroup = bake.batch = 0;
-        bake.snapshot = bake.published;
+        bake.snapshot = {};
+        bake.casters.clear();
+        bake.ready.assign(count, 0);
         bake.heightVersions = heightVersions;
         bake.sun = direction;
         VkPhysicalDeviceProperties props{};
@@ -1103,7 +1168,10 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         std::stable_sort(bake.order.begin(), bake.order.end(), [&](uint32_t a, uint32_t b) { return distance2(a) < distance2(b); });
         bake.timestampNs = props.limits.timestampPeriod;
     }
-    if (bake.next >= count) return;
+    const bool first = bake.batch == 0;
+    const bool sceneChanged = bake.snapshot != bake.published;
+    if (!sceneChanged && !bake.firstGroup &&
+        std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; })) return;
     if (!slot.set.set() && !slot.set.create(*ctx, kSunBakeBindings, sizeof(SunChunkPush))) {
         bake.unavailable = true;
         return;
@@ -1143,7 +1211,15 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     // the last strip of its chunk has been queued.
     const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
     const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
-    const bool first = bake.next == 0 && bake.firstGroup == 0;
+    const auto clear = sceneChanged ? invalidateSunChunks(s, feed.halfMap, side) : std::vector<uint32_t>{};
+    // Continue the current strip, or rotate to the next dirty chunk. A
+    // frequently modified chunk cannot repeatedly jump ahead of the others.
+    for (uint32_t i = 0; i < count && bake.ready[bake.order[bake.next]]; ++i)
+        bake.next = (bake.next + 1) % count;
+    if (bake.ready[bake.order[bake.next]]) {
+        bake.snapshot = bake.published;
+        return;
+    }
     const bool chunkReady = bake.firstGroup + groups == kSunChunkGroups;
     const VkBuffer buffer = bake.visibility.get();
     const VkPipeline pipe = bake.pipeline.get();
@@ -1174,9 +1250,15 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             vkCmdUpdateBuffer(cb, buffer, 0, sizeof(header), header);
             vkCmdFillBuffer(cb, buffer, sizeof(header), sizeof(uint32_t) * count, 0);
         } else {
-            barrier(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+            barrier(VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                     VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        }
+        for (uint32_t chunk : clear) {
+            if (chunk == push.chunk && chunkReady) continue;
+            const uint32_t dirty = 0;
+            vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + chunk), sizeof(dirty), &dirty);
         }
         infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
@@ -1195,12 +1277,17 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     };
     auto done = [&bake](bool ok) { if (!ok) { bake.next = bake.batch = 0; bake.unavailable = true; } };
     if (ctx->submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return;
+    bake.snapshot = bake.published;
     slot.chunks = chunkReady ? 1 : 0;
     ++bake.batch;
     if (query) slot.batch = bake.batch;
     bake.firstGroup = chunkReady ? 0 : bake.firstGroup + groups;
-    if (chunkReady && ++bake.next == count)
-        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_complete chunks={} frames={}", count, bake.batch);
+    if (chunkReady) {
+        bake.ready[push.chunk] = 1;
+        bake.next = (bake.next + 1) % count;
+        if (std::all_of(bake.ready.begin(), bake.ready.end(), [](uint8_t ready) { return ready != 0; }))
+            MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_complete chunks={} frames={}", count, bake.batch);
+    }
 }
 
 bool sunMoversReady() {
@@ -1598,7 +1685,26 @@ static void updatePropsNow(uint64_t propVbo) {
     s.moverTlasDirty = true;
     publishMaterials(*ctx, s);
     for (auto& [ty, a] : added) {
-        if (s.propBlas[ty]) ctx->retire(std::move(s.propBlas[ty]));
+        if (s.propBlas[ty]) {
+            s.sunCasterBounds.erase(s.propBlas[ty].address());
+            ctx->retire(std::move(s.propBlas[ty]));
+        }
+        if (a) {
+            constexpr float inf = std::numeric_limits<float>::infinity();
+            std::array<float, 6> bounds{inf, inf, inf, -inf, -inf, -inf};
+            const auto k = static_cast<size_t>(std::find(types.begin(), types.end(), ty) - types.begin());
+            for (const auto& geo : perType[k]) {
+                for (uint32_t i = 0; i < 3 * geo.triangles; ++i) {
+                    float p[3];
+                    position(indices[geo.firstIndex + i], p);
+                    for (int axis = 0; axis < 3; ++axis) {
+                        bounds[axis] = std::min(bounds[axis], p[axis]);
+                        bounds[axis + 3] = std::max(bounds[axis + 3], p[axis]);
+                    }
+                }
+            }
+            s.sunCasterBounds.emplace(a.address(), bounds);
+        }
         s.propBlas[ty] = std::move(a);
     }
     if (!types.empty() && !haveMat) ++s.propsWithoutMaterial;
@@ -1674,6 +1780,7 @@ void invalidateProps() {
     mc2::movers::hiddenKeys().clear();
     s.staticInst.clear();
     s.pendingInst.clear();
+    s.sunCasterBounds.clear();
     retireEach(ctx, s.propBlas);
     s.propPool.retireAll(ctx);   // every structure above holds its own reference to a pool buffer, so a pool outlives the GPU's use of its last structure
     s.propTried.clear();
