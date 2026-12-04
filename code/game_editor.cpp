@@ -304,10 +304,10 @@ std::uint64_t liveTerrainRevision = 0;
 void traceTerrain(std::string_view event) {
     if (!land || !land->mapData ||
         document->terrainSide() != static_cast<std::size_t>(land->realVerticesMapSide)) return;
+    const auto* blocks = land->mapData->getBlocks();
+    std::uint64_t hash = 14695981039346656037ULL;
+    bool matches = true;
     if (ui_script::enabled() || mc2_diag::tagRequested("EDITOR_TERRAIN")) {
-        const auto* blocks = land->mapData->getBlocks();
-        std::uint64_t hash = 14695981039346656037ULL;
-        bool matches = true;
         for (const auto& tile : document->terrain()) {
             const auto height = std::bit_cast<std::uint32_t>(blocks->elevation);
             hash = (hash ^ height) * 1099511628211ULL;
