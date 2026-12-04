@@ -824,7 +824,6 @@ def dedupe_release_mods(root, mods):
             disk_copy = disk.get(key)
             if not any(packable_file for _, _, packable_file in sources):
                 continue
-            source = sources[0][1]
             digests = {}
 
             def digest(peer):
@@ -832,24 +831,23 @@ def dedupe_release_mods(root, mods):
                     digests[peer] = sha256_file(peer)
                 return digests[peer]
 
-            same_base = ((disk_copy or candidates)
-                         and (not candidates or release_matches(source, candidates))
-                         and (not disk_copy or digest(source) == digest(disk_copy))
-                         and all(digest(peer) == digest(source) for _, peer, _ in sources[1:]))
-            if same_base:
-                for _, peer, packable_file in sources:
-                    if not packable_file:
-                        continue
-                    manifest["dedupe_bytes"]["campaign data → base"] += peer.stat().st_size
-                    peer.unlink()
-                continue
+            remove = []
             for mod, peer, packable_file in sources:
+                if not packable_file:
+                    continue
                 lower = [other for owner, other, _ in sources
-                         if owner.name in dependencies.get(mod, ()) and other.is_file()]
-                if packable_file and lower and all(digest(other) == digest(peer) for other in lower):
-                    manifest["dedupe_bytes"].setdefault("campaign data → dependency", 0)
-                    manifest["dedupe_bytes"]["campaign data → dependency"] += peer.stat().st_size
-                    peer.unlink()
+                         if owner.name in dependencies.get(mod, ())]
+                if lower:
+                    if all(digest(other) == digest(peer) for other in lower):
+                        remove.append((peer, "campaign data → dependency"))
+                elif ((disk_copy or candidates)
+                      and (not candidates or release_matches(peer, candidates))
+                      and (not disk_copy or digest(peer) == digest(disk_copy))):
+                    remove.append((peer, "campaign data → base"))
+            for peer, reason in remove:
+                manifest["dedupe_bytes"][reason] = (
+                    manifest["dedupe_bytes"].get(reason, 0) + peer.stat().st_size)
+                peer.unlink()
     path.write_text(json.dumps(manifest), encoding="utf-8")
     for kind, size in manifest["dedupe_bytes"].items():
         print(f"[release-dedupe] {kind}: {size} bytes", flush=True)
