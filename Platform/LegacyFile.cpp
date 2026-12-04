@@ -53,5 +53,7 @@ void MakeLooseFileWritable(const char* path, bool readable)
     _chmod(path, _S_IWRITE | (readable ? _S_IREAD : 0));
 }
 
+bool CanReadLoosePath(const char* path) { return _access(path, 4) == 0; }
+
 void MakeLooseDirectory(const char* path) { _mkdir(path); }
 }

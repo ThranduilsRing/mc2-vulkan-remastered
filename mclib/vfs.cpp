@@ -1,4 +1,5 @@
 #include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 #include "Platform/Clock.hpp"
 #include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
@@ -682,7 +683,7 @@ int LookupModPriority(mc2::czstring dataPath) {
         const auto& [modId, priority] = *it;
         return priority;
     }
-    return _access(dataPath, 4) == 0 ? 999998 : 1000000;
+    return mc2::platform::CanReadLoosePath(dataPath) ? 999998 : 1000000;
 }
 
 const char* LookupModOwner(mc2::czstring dataPath) {
@@ -700,7 +701,7 @@ ModFileSource ResolveModFileSource(std::string_view dataPath) {
     const auto it = g_modIndex.find(NormalizeKey(dataPath));
     if (it == g_modIndex.end()) return source;
     const auto& [key, entry] = *it;
-    if (_access(entry.path.c_str(),4) != 0) return source;
+    if (!mc2::platform::CanReadLoosePath(entry.path.c_str())) return source;
     source.path = entry.path;
     source.editable = entry.modId == g_activeModId;
     return source;
@@ -1165,7 +1166,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     // including when the index came from cache. Other mounted mods still win.
     for (auto it = g_modIndex.begin(); it != g_modIndex.end(); ) {
         const auto& [key, entry] = *it;
-        if ((entry.modId == "mc2-industrial-kit" || entry.modId == "mc2-vehicle-kit") && _access(key.c_str(), 4) == 0)
+        if ((entry.modId == "mc2-industrial-kit" || entry.modId == "mc2-vehicle-kit") && mc2::platform::CanReadLoosePath(key.c_str()))
             it = g_modIndex.erase(it);
         else ++it;
     }
