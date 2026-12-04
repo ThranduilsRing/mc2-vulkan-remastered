@@ -1074,8 +1074,8 @@ target_sources(mc2 PRIVATE code/command_replay.cpp
 add_library(mc2_mission_test STATIC code/mission_update_test.cpp)
 target_compile_definitions(mc2_mission_test PRIVATE $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS>)
 target_include_directories(mc2_mission_test PRIVATE $<TARGET_PROPERTY:mc2,INCLUDE_DIRECTORIES>)
-if(MC2_BUILD_TESTS AND NOT WIN32)
-    add_executable(mc2_scripted_moves EXCLUDE_FROM_ALL
+if(MC2_BUILD_TESTS)
+    add_executable(mc2_scripted_moves WIN32 EXCLUDE_FROM_ALL
         $<TARGET_OBJECTS:mc2> code/mission_update_test.cpp)
     target_compile_definitions(mc2_scripted_moves PRIVATE
         $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS> MC2_SCRIPTED_MOVES_FIXTURE)
