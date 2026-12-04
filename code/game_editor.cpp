@@ -99,7 +99,7 @@ void leave() {
 void logSelection() {
     if (!ui_script::enabled()) return;
     const auto* entity = document->entity(selected);
-    const auto* object = objects.contains(selected.value) ? objects.at(selected.value) : nullptr;
+    auto* object = objects.contains(selected.value) ? objects.at(selected.value) : nullptr;
     if (!entity) return;
     const bool matches = object &&
         glm::distance(object->getPosition(), glm::vec3(entity->position[0], entity->position[1], entity->position[2])) < .01f &&
