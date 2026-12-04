@@ -35,6 +35,7 @@
 #include "vk_one_shot.h"
 #include "vk_gpu_profile.h"
 #include "vk_gpu_timestamps.h"
+#include "hitch_stats.h"
 #include "vk_island_util.h"
 #include <tracy/Tracy.hpp>
 #include "vk_rt_acceleration.h"
@@ -56,15 +57,18 @@ constexpr uint32_t kNoRow = ~0u;
 constexpr uint32_t kMatWaitCalls = 120;        // updateProps calls a new type waits for the colour-prop material feed before building without materials
 constexpr uint32_t kMatProbeWaitCalls = 600;   // MC2_VK_RT_SELFTEST: calls the material probe waits for the island's albedo arrays before it FAILs
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunWarmupFrames = 8, kSunHeaderWords = 6;
+constexpr uint32_t kSunChunkQuads = 20, kSunChunkSamples = 1025, kSunHeaderWords = 6;
+constexpr uint32_t kSunChunkGroups = (kSunChunkSamples + 7) / 8;
+constexpr uint32_t kSunMissionGroups = 8, kSunLoadGroups = 32;
+constexpr auto kSunPublishQuiet = std::chrono::seconds(2);
 
 struct SunChunkPush {
     float sun[4];
     float halfMap, visualBlend;
     int32_t mapSide, fineSide;
-    uint32_t side, chunk;
+    uint32_t side, chunk, firstRow;
 };
-static_assert(sizeof(SunChunkPush) == 40);
+static_assert(sizeof(SunChunkPush) == 44);
 
 struct SunBakeSlot {
     RayQuerySet set;
@@ -79,8 +83,8 @@ struct TerrainSunBake {
     std::vector<uint32_t> order;
     std::array<uint64_t, 2> heightVersions{};
     std::array<float, 4> sun{};
-    VkAccelerationStructureKHR tlas = VK_NULL_HANDLE;
-    uint32_t next = 0, batch = 0;
+    std::chrono::steady_clock::time_point published{}, snapshot{};
+    uint32_t next = 0, firstGroup = 0, batch = 0;
     float timestampNs = 0.0f;
     bool unavailable = false;
 };
@@ -1038,7 +1042,7 @@ bool writeSunCutouts(RayQuerySet& set) {
     set.writeBuffer(dev, 2, s.uvIndex.get());
     set.writeBuffer(dev, 3, s.sunParams[fc.slot % s.sunParams.size()].get());
     const auto& bake = s.sunBake;
-    const bool cached = bake.visibility && bake.next && bake.tlas == s.tlas.get();
+    const bool cached = bake.visibility && bake.next && bake.snapshot == bake.published;
     set.writeBuffer(dev, 13, cached ? bake.visibility.get() : s.sunParams[fc.slot % s.sunParams.size()].get());
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
@@ -1067,14 +1071,15 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
     }
     float sun[4]{};
     if (bake.unavailable || !s.tlas || !s.tlasProps || !readMoverShadowSun(sun)) return;
+    if (std::chrono::steady_clock::now() - bake.published < kSunPublishQuiet) return;
     const std::array<uint64_t, 2> heightVersions{feed.heightVersion, fineHeights ? feed.visualHeightVersion : 0};
     const std::array<float, 4> direction{sun[0], sun[1], sun[2], sun[3]};
     const uint32_t side = (static_cast<uint32_t>(feed.mapSide) - 2) / kSunChunkQuads + 1;
     const uint32_t count = side * side;
-    if (!bake.visibility || bake.tlas != s.tlas.get() || bake.heightVersions != heightVersions || bake.sun != direction || bake.order.size() != count) {
+    if (!bake.visibility || bake.snapshot != bake.published || bake.heightVersions != heightVersions || bake.sun != direction || bake.order.size() != count) {
         if (bake.visibility) ctx->retire(std::move(bake.visibility));
-        bake.next = bake.batch = 0;
-        bake.tlas = s.tlas.get();
+        bake.next = bake.firstGroup = bake.batch = 0;
+        bake.snapshot = bake.published;
         bake.heightVersions = heightVersions;
         bake.sun = direction;
         VkPhysicalDeviceProperties props{};
@@ -1134,25 +1139,26 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
             mc2vk::create(slot.timings, dev, [&](VkQueryPool* q) { return vkCreateQueryPool(dev, &qi, nullptr, q); });
         }
     }
-    // Balanced batches give eight passes on larger maps and at least one chunk
-    // per pass on small maps. Terrain draws use live rays until their chunk lands.
-    const uint32_t end = (count * (bake.batch + 1) + kSunWarmupFrames - 1) / kSunWarmupFrames;
-    const uint32_t next = std::max(bake.next + 1, end);
-    std::vector<uint32_t> chunks(bake.order.begin() + bake.next, bake.order.begin() + next);
-    const bool first = bake.next == 0;
+    // Submit one bounded strip per frame. Terrain continues to trace live until
+    // the last strip of its chunk has been queued.
+    const bool missionReady = mc2_hitch2::stats().missionReady.load(std::memory_order_relaxed);
+    const uint32_t groups = std::min(kSunChunkGroups - bake.firstGroup, missionReady ? kSunMissionGroups : kSunLoadGroups);
+    const bool first = bake.next == 0 && bake.firstGroup == 0;
+    const bool chunkReady = bake.firstGroup + groups == kSunChunkGroups;
     const VkBuffer buffer = bake.visibility.get();
     const VkPipeline pipe = bake.pipeline.get();
     const VkDescriptorSet set = slot.set.set();
     const VkPipelineLayout layout = slot.set.pipelineLayout();
     const VkQueryPool query = slot.timings.get();
     SunChunkPush push{{sun[0], sun[1], sun[2], sun[3]}, feed.halfMap, std::clamp(feed.visualDisplaceFar, 0.0f, 1.0f),
-                      feed.mapSide, fineHeights ? feed.visualSide : 0, side, 0};
-    auto record = [=, chunks = std::move(chunks)](VkCommandBuffer cb) mutable {
+                      feed.mapSide, fineHeights ? feed.visualSide : 0, side, bake.order[bake.next], bake.firstGroup * 8};
+    auto record = [=](VkCommandBuffer cb) {
         VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         if (vkBeginCommandBuffer(cb, &begin) != VK_SUCCESS) return false;
         mc2vkts::GpuTimer::cmdReset(cb, query, 2);
         mc2vkts::GpuTimer::cmdWrite(cb, query, 2, 0);
+        MC2_VK_GPU_SCOPE(scope, cb, "RT.TerrainSun.Bake");
         auto barrier = [&](VkPipelineStageFlags2 source, VkAccessFlags2 sourceAccess, VkPipelineStageFlags2 target, VkAccessFlags2 targetAccess) {
             VkMemoryBarrier2 memory{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
             memory.srcStageMask = source; memory.srcAccessMask = sourceAccess;
@@ -1174,27 +1180,27 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer heights, VkBuffer 
         }
         infra::bind(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
         vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
-        for (uint32_t chunk : chunks) {
-            push.chunk = chunk;
-            vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-            vkCmdDispatch(cb, (kSunChunkSamples + 7) / 8, (kSunChunkSamples + 7) / 8, 1);
+        vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+        vkCmdDispatch(cb, kSunChunkGroups, groups, 1);
+        if (chunkReady) {
+            const uint32_t ready = 1;
+            vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + push.chunk), sizeof(ready), &ready);
         }
-        if (first) barrier(VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                           VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-        const uint32_t ready = 1;
-        for (uint32_t chunk : chunks) vkCmdUpdateBuffer(cb, buffer, sizeof(uint32_t) * (kSunHeaderWords + chunk), sizeof(ready), &ready);
         barrier(VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                 VK_ACCESS_2_SHADER_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        scope.end();
         mc2vkts::GpuTimer::cmdWrite(cb, query, 2, 1);
         return vkEndCommandBuffer(cb) == VK_SUCCESS;
     };
     auto done = [&bake](bool ok) { if (!ok) { bake.next = bake.batch = 0; bake.unavailable = true; } };
     if (ctx->submitRecorded(std::move(record), std::move(done), nullptr) != VK_SUCCESS) return;
-    slot.chunks = next - bake.next;
+    slot.chunks = chunkReady ? 1 : 0;
     ++bake.batch;
     if (query) slot.batch = bake.batch;
-    bake.next = next;
+    bake.firstGroup = chunkReady ? 0 : bake.firstGroup + groups;
+    if (chunkReady && ++bake.next == count)
+        MC2_EVENT(Vk, "RT_TERRAIN_SUN", 1, "bake_complete chunks={} frames={}", count, bake.batch);
 }
 
 bool sunMoversReady() {
@@ -1270,6 +1276,7 @@ void noteTerrain(const TerrainSource& t) {
     // Publish: the old TLAS retires before the BLASes it referenced.
     if (s.tlas) ctx->retire(std::move(s.tlas));
     s.tlas = std::move(*tlas);
+    s.sunBake.published = std::chrono::steady_clock::now();
     if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it references the replaced BLASes; the next mover frame rebuilds it
     s.staticInst = std::move(s.pendingInst);
     s.moverTlasDirty = true;
@@ -1580,6 +1587,7 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     if (s.tlas) ctx->retire(std::move(s.tlas));
     s.tlas = std::move(*tlas);
+    s.sunBake.published = std::chrono::steady_clock::now();
     s.cutoutTrisOpaque += triOpaque;
     s.cutoutTrisMixed += triMixed;
     s.cutoutTrisDropped += triDropped;

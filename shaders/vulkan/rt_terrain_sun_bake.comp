@@ -18,6 +18,7 @@ layout(push_constant) uniform BakeChunk {
     int visualSide;
     uint side;
     uint chunk;
+    uint firstRow;
 } pc;
 
 #define uT pc
@@ -47,7 +48,7 @@ float receiverHeight(vec2 p) {
 }
 
 void main() {
-    uvec2 xy = gl_GlobalInvocationID.xy;
+    uvec2 xy = gl_GlobalInvocationID.xy + uvec2(0, pc.firstRow);
     if (any(greaterThanEqual(xy, uvec2(kTerrainSunSide)))) return;
     uvec2 chunkXY = uvec2(pc.chunk % pc.side, pc.chunk / pc.side);
     vec2 grid = (vec2(chunkXY) + vec2(xy) / float(kTerrainSunIntervals)) * (kTerrainSunChunkWorld / 128.0);
