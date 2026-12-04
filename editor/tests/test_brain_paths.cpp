@@ -154,6 +154,44 @@ TEST_CASE("B4/stock mc2_01 byte-identical save and authored round trip" * doctes
     CHECK(bytes(output("mc2_01_undo.fit")) == bytes(fit)); CHECK(bytes(output("mc2_01_undo.pak")) == bytes(pak));
 }
 
+TEST_CASE("in-game save round trip for three mc2_01 transforms" * doctest::test_suite("stock-fixture")) {
+    const auto& inputs = editor::tests::inputs();
+    const auto fit = inputs.stockDirectory / "mc2_01.fit", pak = inputs.stockDirectory / "mc2_01.pak";
+    auto doc = MissionDocument::read(fit, pak, {}, inputs.markerObjects);
+    auto reference = MissionDocument::read(fit, pak, {}, inputs.markerObjects);
+    REQUIRE(doc); REQUIRE(reference);
+    CommandHistory history(*doc), referenceHistory(*reference);
+    std::vector<std::pair<EntityId, Transform>> changes;
+    for (const auto& entity : reference->entities()) {
+        if (!entity.packetRecord) continue;
+        auto position = entity.position;
+        position[0] += 16.0;
+        changes.push_back({entity.id, {position, entity.rotation + 45.0}});
+        if (changes.size() == 3) break;
+    }
+    REQUIRE(changes.size() == 3);
+    for (const auto& [id, transform] : changes) {
+        REQUIRE(history.transform(id, transform));
+        REQUIRE(referenceHistory.transform(id, transform));
+    }
+    CHECK(doc->modified());
+    REQUIRE(doc->save(output("ingame_save"), {}));
+    REQUIRE(reference->save(output("document_save"), {}));
+    CHECK_FALSE(doc->modified());
+    REQUIRE(history.undo()); CHECK(doc->modified());
+    REQUIRE(history.redo()); CHECK_FALSE(doc->modified());
+    for (const auto* ext : {".fit", ".pak"})
+        CHECK(bytes(output(std::string("ingame_save") + ext)) == bytes(output(std::string("document_save") + ext)));
+    auto reopened = MissionDocument::read(output("ingame_save.fit"), output("ingame_save.pak"), {}, inputs.markerObjects);
+    REQUIRE(reopened);
+    CHECK(std::ranges::equal(reopened->fitBytes(), bytes(fit)));
+    for (const auto& [id, transform] : changes) {
+        REQUIRE(reopened->entity(id));
+        CHECK(reopened->entity(id)->position[0] == doctest::Approx(transform.position[0]));
+        CHECK(reopened->entity(id)->rotation == doctest::Approx(transform.rotation));
+    }
+}
+
 TEST_CASE("B4/mission brain sidecars preserve source absence and undo across structural edits") {
     auto doc = fixture(); CommandHistory history(doc);
     const auto id = history.insertUnit(unit()); REQUIRE(id);

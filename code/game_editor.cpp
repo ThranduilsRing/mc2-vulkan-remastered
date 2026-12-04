@@ -5,6 +5,8 @@
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
+#include "mission_catalog.h"
+#include "vfs.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
 #include "../editor/document/ObjectCatalog.h"
@@ -33,19 +35,54 @@ EntityId selected;
 Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
-bool reload = false;
+bool reload = false, revertRequested = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
 bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
 std::string status;
+mc2::missions::Mission saveMission;
+char saveAsName[80]{};
 
-bool hasEdits() { return history && history->canUndo(); }
+bool hasEdits() { return document && document->modified(); }
+std::string missionKey(std::string_view name, std::string_view ext) {
+    return mc2::vfs::key(std::string(missionPath) + std::string(name) + std::string(ext));
+}
+std::filesystem::path savePath(const mc2::missions::Mission& target, std::string_view ext) {
+    return mc2::missions::overridePath(std::filesystem::current_path(), target, ext);
+}
+bool save(const mc2::missions::Mission& target) {
+    const auto pak = savePath(target, ".pak");
+    if (auto saved = document->save(pak, {}); !saved) {
+        status = "Save failed: " + saved.error().reason;
+        return false;
+    }
+    saveMission = target;
+    mc2::vfs::invalidate();
+    const auto winner = mc2::vfs::lookup(missionKey(target.name, ".pak"));
+    status = "Saved to " + pak.string();
+    std::fprintf(stderr, "[MISSION_SAVE v1] path=%s winner=%s\n", pak.string().c_str(),
+        winner ? mc2::vfs::providerName(winner->provider) : "missing");
+    return true;
+}
+bool canRevert() {
+    if (!saveMission.modId.empty()) return false;
+    bool loose = false;
+    for (const auto* ext : {".fit", ".pak"}) {
+        const auto sources = mc2::vfs::candidates(missionKey(saveMission.name, ext));
+        if (sources.empty() || sources.front().provider == mc2::vfs::Provider::Mod) return false;
+        loose |= sources.front().provider == mc2::vfs::Provider::Loose;
+        if (std::none_of(sources.begin(), sources.end(), [](const auto& source) {
+            return source.provider == mc2::vfs::Provider::Pak || source.provider == mc2::vfs::Provider::Fst;
+        })) return false;
+    }
+    return loose;
+}
 void requestExit() {
     if (game_editor::exitNeedsConfirm(hasEdits())) confirmExit = true;
     else leaving = true;
 }
 // Tear the editor mission down and return to where the player came from.
 void leave() {
-    leaving = confirmExit = reload = false;
+    leaving = confirmExit = reload = revertRequested = false;
     objects.clear(); history.reset(); document.reset();
     selected = {}; status.clear(); revision = ~std::uint64_t{};
     GuiRuntime::SetEditorMode(false);
@@ -112,6 +149,12 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
+    saveMission = {};
+    saveMission.name = mc2::vfs::key(missionName);
+    const auto fitSource = mc2::vfs::resolve(missionKey(missionName, ".fit"));
+    const auto pakSource = mc2::vfs::resolve(missionKey(missionName, ".pak"));
+    if (pakSource && pakSource->provider == mc2::vfs::Provider::Mod)
+        saveMission.modId = pakSource->mountName;
     // File is the game's mounted VFS: loose files, active mod and FST all share precedence.
     auto bytes = [](std::string_view extension) {
         FullPathFileName path;
@@ -128,9 +171,13 @@ void load() {
     auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods"});
     const auto markers = resolver ? ObjectCatalog::load(*resolver, {}).navMarkerObjects()
                                   : std::vector<std::uint32_t>{};
-    auto loaded = MissionDocument::decode(std::string(reinterpret_cast<const char*>(fit.data()), fit.size()),
-        std::move(pak), missionName, {}, markers);
-    if (!loaded) {
+    const bool loosePair = fitSource && pakSource && !fitSource->physicalPath.empty() &&
+        !pakSource->physicalPath.empty() && !fitSource->pak && !pakSource->pak;
+    auto loaded = loosePair
+        ? MissionDocument::read(fitSource->physicalPath, pakSource->physicalPath, {}, markers)
+        : MissionDocument::decode(fit.empty() ? std::string{} :
+            std::string(reinterpret_cast<const char*>(fit.data()), fit.size()), std::move(pak), missionName, {}, markers);
+    if (!loaded && !loosePair) {
         std::fprintf(stderr, "Editor VFS document: mission=%s reason=%s\n", missionName, loaded.error().reason.c_str());
         if (resolver) {
             const auto stem = std::string("data/missions/") + missionName;
@@ -159,6 +206,18 @@ void load() {
     turn = std::max(turn, 2L);
     sync();
 }
+
+void reloadScene(const char* name) {
+    const auto position = eye->getPosition();
+    const auto rotation = eye->getRotation();
+    objects.clear();
+    mission->destroy();
+    char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
+    mission->init(name, MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
+    eye->activate(); eye->setPosition(position, false); eye->setRotation(rotation);
+    mission->start();
+    turn = 2;
+}
 }
 
 void enter(bool menu) {
@@ -172,6 +231,25 @@ void enter(bool menu) {
 void tick() {
     if (!GuiRuntime::IsEditorMode() || !mission || !mission->isActive()) return;
     if (leaving) { leave(); return; }
+    if (revertRequested) {
+        revertRequested = reload = false;
+        const auto name = saveMission.name;
+        if (!canRevert()) { status = "Shipped mission override is unavailable"; return; }
+        for (const auto* ext : {".fit", ".pak"}) {
+            std::error_code error;
+            std::filesystem::remove(savePath(saveMission, ext), error);
+            if (error) { status = "Revert failed: " + error.message(); mc2::vfs::invalidate(); return; }
+        }
+        mc2::vfs::invalidate();
+        history.reset(); document.reset(); selected = {};
+        reloadScene(name.c_str());
+        std::strcpy(missionName, name.c_str());
+        load();
+        if (document) {
+            status = "Reverted to shipped mission";
+            std::fprintf(stderr, "[MISSION_REVERT v1] name=%s\n", name.c_str());
+        }
+    }
     mission->editorMode = true;
     turn = std::max(turn, 2L);
     if (!document && status.empty()) load();
@@ -186,17 +264,11 @@ void tick() {
         reload = false;
         FullPathFileName path;
         path.init(missionPath, "mc2_editor_working", "");
-        auto saved = document->save(std::filesystem::path(static_cast<const char*>(path)), {});
+        auto working = *document;
+        auto saved = working.save(std::filesystem::path(static_cast<const char*>(path)), {});
         if (!saved) { status = saved.error().reason; return; }
-        const auto position = eye->getPosition();
-        const auto rotation = eye->getRotation();
-        objects.clear();
-        mission->destroy();
-        char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
-        mission->init("mc2_editor_working", MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
-        eye->activate(); eye->setPosition(position, false); eye->setRotation(rotation);
-        mission->start();
-        turn = 2;
+        mc2::vfs::invalidate();
+        reloadScene("mc2_editor_working");
         bind();
     }
     if (document) sync();
@@ -214,7 +286,7 @@ void draw() {
     if (!GuiRuntime::IsEditorMode() || !GuiRuntime::FrameActive()) return;
     if (ImGui::Begin("Tools")) {
         ImGui::TextUnformatted("Mission Editor | simulation paused");
-        ImGui::Text("Mission: %s", missionName);
+        ImGui::Text("Mission: %s%s", document ? saveMission.name.c_str() : missionName, hasEdits() ? " *" : "");
         if (ImGui::Button("Inspector")) focus();
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
@@ -224,9 +296,40 @@ void draw() {
             if (ImGui::Button("Redo")) { history->redo(); sync(); }
             ImGui::EndDisabled();
         }
-        ImGui::BeginDisabled();
-        ImGui::Button("Save (Mission Editor.exe still required)");
+        ImGui::BeginDisabled(!document);
+        if (ImGui::Button("Save")) save(saveMission);
+        ImGui::SameLine();
+        if (ImGui::Button("Save As")) {
+            saveAsName[0] = 0;
+            ImGui::OpenPopup("Save Mission As");
+        }
+        ImGui::BeginDisabled(!document || !canRevert());
+        if (ImGui::Button("Revert to shipped")) ImGui::OpenPopup("Revert Mission?");
         ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        if (ImGui::BeginPopupModal("Save Mission As", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::InputText("Mission file name", saveAsName, sizeof(saveAsName));
+            auto target = saveMission;
+            target.name = mc2::vfs::key(saveAsName);
+            const bool valid = !target.name.empty() && target.name != "mc2_editor_working" && target.name.find_first_not_of(
+                "abcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
+            const bool taken = valid && (mc2::vfs::lookup(missionKey(target.name, ".fit")) ||
+                mc2::vfs::lookup(missionKey(target.name, ".pak")));
+            ImGui::BeginDisabled(!valid || taken);
+            if (ImGui::Button("Save new mission") && save(target)) ImGui::CloseCurrentPopup();
+            ImGui::EndDisabled();
+            if (taken) ImGui::TextUnformatted("This mission name is already in use.");
+            ImGui::TextWrapped("%s", status.c_str());
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+        if (ImGui::BeginPopupModal("Revert Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Remove the loose FIT and PAK and discard unsaved edits?");
+            if (ImGui::Button("Revert")) { revertRequested = true; ImGui::CloseCurrentPopup(); }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
         ImGui::Checkbox("Grid", &grid);
         ImGui::Checkbox("Passability", &passability);
         ImGui::RadioButton("Move [W]", !rotate); if (ImGui::IsItemClicked()) rotate = false;
@@ -238,10 +341,13 @@ void draw() {
     ImGui::End();
     if (confirmExit) { ImGui::OpenPopup("Exit Editor?"); confirmExit = false; }
     if (ImGui::BeginPopupModal("Exit Editor?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        ImGui::TextUnformatted("Unsaved edits will be lost.");
+        ImGui::TextUnformatted("Save changes before exiting?");
+        if (ImGui::Button("Save and exit") && save(saveMission)) { leaving = true; ImGui::CloseCurrentPopup(); }
+        ImGui::SameLine();
         if (ImGui::Button("Discard and exit")) { leaving = true; ImGui::CloseCurrentPopup(); }
         ImGui::SameLine();
         if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
     } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) requestExit();
     GuiRuntime::DrawEditorStyle();
