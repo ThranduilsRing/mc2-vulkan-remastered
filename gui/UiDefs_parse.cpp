@@ -1,6 +1,6 @@
 // UiDefs: defs-file text parsing, path resolution, drawing primitives.
 // Declared in UiDefs_internal.h.
-#include <SDL3/SDL_filesystem.h>
+#include "Platform/FileSystem.hpp"
 #include "UiDefs_internal.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -236,7 +236,7 @@ std::vector<Block> parseTypedFit(const char* path)
 
 static std::filesystem::path executableDirectory()
 {
-    if (const char* base = SDL_GetBasePath())
+    if (const char* base = mc2::platform::ExecutableDirectory())
         // SDL includes the trailing separator. Strip it so parent searches start one level up.
         return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(base))).parent_path();
     return std::filesystem::current_path();

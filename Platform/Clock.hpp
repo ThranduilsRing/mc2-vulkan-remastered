@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdint>
 namespace mc2::platform {
+std::uint64_t TicksMilliseconds();
 std::uint64_t Counter();
 std::uint64_t CounterFrequency();
 void SleepNanoseconds(unsigned int nanoseconds);

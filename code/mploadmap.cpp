@@ -1,5 +1,4 @@
 #include "Platform/FileSystem.hpp"
-#include <SDL3/SDL_filesystem.h>
 #include <algorithm>
 #include "mc2str.h"
 #define MPLOADMAP_CPP
@@ -348,8 +347,7 @@ void MPLoadMap::seedFromCampaign()
 		for (auto& leafName : mc2::platform::GlobLooseFiles(savePath, "*.fit"))
 		{
 			char* leaf = leafName.data();
-			SDL_PathInfo info;
-			if (SDL_GetPathInfo((std::string(savePath) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
+			if (mc2::platform::IsLooseFile((std::string(savePath) + leaf).c_str()))
 			{
 				FullPathFileName path;
 				path.init( savePath, leaf, ".fit" );

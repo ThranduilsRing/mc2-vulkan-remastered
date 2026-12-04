@@ -1,5 +1,4 @@
 #include "Platform/FileSystem.hpp"
-#include <SDL3/SDL_filesystem.h>
 #include <algorithm>
 #include <memory>
 #include <span>
@@ -170,9 +169,9 @@ void MPPrefs::begin()
 	for (auto& leafName : mc2::platform::GlobLooseFiles(path2insignia, "*.tga"))
 	{
 		char* leaf = leafName.data();
-		SDL_PathInfo info;
+		mc2::platform::PathInfo info;
 		// 24 or 32 bit files
-		if (SDL_GetPathInfo((std::string(path2insignia) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE )
+		if (mc2::platform::QueryPath((std::string(path2insignia) + leaf).c_str(), &info) && info.type == mc2::platform::PathType::File )
 		{
 			auto pItem = std::make_unique<aBmpListItem>();
 			(*std::format_to_n(path, sizeof(path) - 1, "{}{}", mc2::fmt::safe(path2insignia), mc2::fmt::safe(leaf)  ).out = '\0');
