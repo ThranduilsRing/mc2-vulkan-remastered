@@ -50,6 +50,15 @@ def sample(tmp_path):
     return source, deploy
 
 
+def test_mc2x_converter_after_pak_import(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    monkeypatch.delitem(sys.modules, "mc2x_import", raising=False)
+    import mc2x_import
+
+    assert hasattr(mc2x_import, "__path__")
+    assert callable(imp.legacy.mc2x_converter().main)
+
+
 def test_mc2x_recipe_logistics_tables():
     import mc2x_import as converter
     entries = {e["t"]: e for e in converter.load_recipe()["mods"]["mc2x-compat"]}
