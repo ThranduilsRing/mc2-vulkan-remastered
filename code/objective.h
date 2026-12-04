@@ -561,6 +561,7 @@ public:
 	/* The success conditions: every one must hold for the objective to succeed. */
 	condition_list_type m_conditionList;
 	action_list_type m_actionList;
+	void ResolveSuccess();
 	condition_list_type m_failureConditionList;
 	action_list_type m_failureActionList;
 
@@ -578,6 +579,7 @@ public:
 	objectives (i.e. it disregards qualifiers like "PreviousPrimaryObjectiveMustbeComplete"). */
 	objective_status_type Status();
 	objective_status_type ReportedStatus() const { return m_resolved ? m_resolvedStatus : OS_UNDETERMINED; }
+	bool CompleteForMissionTest();
 	/* The following function evaluates the status of the objective in the context of the given
 	objectives. */
 	objective_status_type Status(CObjectives &objectives);

@@ -17,6 +17,10 @@ from sim_determinism import headless_exit_ok
 
 DEFAULT_INSTALL = (INSTALL_ROOT + '/claude-player-brain-l1')
 ISSUE_10_MINUTES = 20
+# The stock FITs have no mission time limit. Allow twenty minutes unless the
+# mission ends sooner. These authored objectives release the late waves.
+ISSUE_10_OBJECTIVES = {"mc2_03": (2, 3), "mc2_17": (5,), "mc2_18": (9,)}
+ISSUE_10_REQUIRED = {"mc2_20": {28, 29}}
 # These maps are centered on the origin. Terrain::worldToCell uses 128/3
 # world units per cell, with rows increasing southward.
 CELLS_PER_WORLD_UNIT = 3 / 128
@@ -52,7 +56,7 @@ ISSUE_10_WAYPOINTS = {
 }
 
 
-def check_waypoints(text, mission, ai, seconds):
+def check_waypoints(text, mission, ai, seconds, required=None):
     """Match the spawn to its runtime ID and apply TacticalOrder::status's same-cell test."""
     samples = {}
     time = float("inf")
@@ -82,11 +86,14 @@ def check_waypoints(text, mission, ai, seconds):
         travel = max((hypot(px - spawn_x, py - spawn_y) for _, px, py, _, _ in positions), default=0)
         orders = ",".join(map(str, sorted({order for _, _, _, order, _ in positions})))
         steps = max((count for _, _, _, _, count in positions), default=0)
+        first_order = next((t for t, _, _, order, _ in positions if order), None)
         print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} mover={mover_id} unit={name!r} waypoint={x},{y} "
               f"arrival={arrival} closest={closest:.1f} travel={travel:.1f} orders={orders} steps={steps} "
-              f"last={positions[-1][0] if positions else None} "
+              f"first_order={first_order} last={positions[-1][0] if positions else None} "
               f"verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
-        passed &= arrival is not None
+        if required is None or part in required:
+            passed &= arrival is not None
+        passed &= mover_id is not None
     return passed
 
 
@@ -128,6 +135,8 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         cmd.append("--allow-any-mission")
     if scripted_moves:
         env.update(MC2_BRAIN_FREEZE_TRACE="1", MC2_BRIDGE_MOVER_STATE="1")
+        if objectives := ISSUE_10_OBJECTIVES.get(mission):
+            env["MC2_PLAY_MISSION_GOTO"] = "complete:" + ",".join(map(str, objectives))
         cmd.append("--allow-any-mission")
     options = Path(install) / "options.cfg"
     original = options.read_bytes() if ai is not None else None
@@ -162,15 +171,18 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         for line in policies:
             print(line, flush=True)
     if scripted_moves:
-        trigger = {"mc2_03": 3, "mc2_17": 5, "mc2_18": 6}.get(mission)
-        state = rows.get(trigger, {}).get("state", "unobserved")
-        print(f"[SCRIPTED_RUN] {mission} ai={ai} budget={seconds} prerequisite={trigger}/{state} {verdict}", flush=True)
-        arrived = check_waypoints(text, mission, ai, seconds)
+        objectives = ISSUE_10_OBJECTIVES.get(mission, ())
+        states = {ident: rows.get(ident, {}).get("state", "unobserved") for ident in objectives}
+        print(f"[SCRIPTED_RUN] {mission} ai={ai} budget={seconds} prerequisites={states} {verdict}", flush=True)
+        for line in dict.fromkeys(re.findall(r"^\[MISSION_TEST_COMPLETE\].*", text, re.MULTILINE)):
+            print(line, flush=True)
+        arrived = check_waypoints(text, mission, ai, seconds, ISSUE_10_REQUIRED.get(mission, ()))
         for path in artifacts:
             print("log:", Path(path.strip()) / (mission + ".log"), flush=True)
         if not clean:
             print("\n".join(result.stdout.splitlines()[-8:]), file=sys.stderr)
-        return clean and arrived and "[BRAIN_FREEZE_TRACE] wid=" in text
+        return (clean and arrived and bool(verdict) and all(state == "PASS" for state in states.values())
+                and "[BRAIN_FREEZE_TRACE] wid=" in text)
     verdict = verdict or "[MISSION_VERDICT v1] verdict=ERROR reason=no_engine_verdict"
     if not clean:
         verdict = re.sub(r"verdict=\w+", "verdict=ERROR", verdict) + " reason=harness_failed"
