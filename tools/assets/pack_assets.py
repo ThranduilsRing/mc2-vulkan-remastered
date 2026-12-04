@@ -487,7 +487,9 @@ def pack_release_base(root):
             "members": [name for name in archive.namelist() if not name.startswith("mc2pak.")],
         }
     (root / "paks/pack-manifest.json").write_text(
-        json.dumps({"schema": "mc2-pack-manifest/2", "units": units}), encoding="utf-8")
+        json.dumps({"schema": "mc2-pack-manifest/2", "units": units,
+                    "loose": sorted(rel for _, rel in walk(root) if rel.startswith("data/"))}),
+        encoding="utf-8")
 
 LOSSLESS_IMG = {'.tga', '.png', '.jpg', '.jpeg'}
 

@@ -8,6 +8,8 @@ from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 import re
 import struct
+import shutil
+import tempfile
 import zipfile
 
 CHUNK_SIZE = 1024 * 1024
@@ -199,6 +201,12 @@ def _unsafe(name):
 def _scan_file(name, stream):
     if not name.lower().endswith(".mc2pak"):
         return _inspect(name, stream, reject_archives=True)
+    if isinstance(stream, zipfile.ZipExtFile):
+        # ZIP directories and aliases require random access. Backward seeks on
+        # a compressed outer member replay its decompression from the start.
+        with tempfile.TemporaryFile() as seekable:
+            shutil.copyfileobj(stream, seekable, CHUNK_SIZE)
+            return _scan_file(name, seekable)
     violations = []
     prefix = name.rpartition("/")[0] if name.lower().startswith("mods/") else ""
     if reason := _path_reason(name.lower()):

@@ -119,9 +119,9 @@ z() {
     # licenses/ holds the full licence text of every third-party DLL the game ships (LGPL, zlib, FTL...).
     rm -rf licenses && cp -r "$REPO/licenses" .
     if [ "$2" = "." ]; then
-        "$SEVENZIP" a -tzip -mx=7 -mmt=1 -bso0 -bsp0 "$@"
+        "$SEVENZIP" a -tzip -mx=1 -mmt=on -bso0 -bsp0 "$@"
     else
-        "$SEVENZIP" a -tzip -mx=7 -mmt=1 -bso0 -bsp0 "$@" \
+        "$SEVENZIP" a -tzip -mx=1 -mmt=on -bso0 -bsp0 "$@" \
             license.txt EULA.txt LICENSES.md THIRD_PARTY_NOTICES.md licenses
     fi
 }
@@ -192,8 +192,11 @@ for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
     ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-paks-pt$part.zip" "${files[@]}" ) >/dev/null
 done
 rm -f "$OUTDIR/mc2-gamedata.zip"
-py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/gamedata/data"
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data *.fst ) >/dev/null
+rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
+if [ -d "$STAGE/gamedata/data/model_overrides" ]; then
+    ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
+fi
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data *.fst '-xr!model_overrides' ) >/dev/null
 # Sanity: gamedata zip must NOT contain loose burnin tgas or .BIK movies.
 if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "\.burnin\.tga"; then
     echo "[gamedata] FAIL — burnin.tga leaked into gamedata.zip"; exit 1

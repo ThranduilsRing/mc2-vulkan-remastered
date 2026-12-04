@@ -64,6 +64,7 @@ from smoke_lib.logparse import parse_log  # noqa: E402
 ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-remastered-engine.zip", True,  "engine"),
     ("mc2-gamedata.zip",          True,  "gamedata"),
+    ("mc2-gamedata-pt2.zip",      False, "gamedata-pt2"),
     ("mc2-burnins-4x-pt1.zip",    False, "burnins-pt1"),
     ("mc2-burnins-4x-pt2.zip",    False, "burnins-pt2"),
     ("mc2-art.zip",               False, "art"),
@@ -317,6 +318,8 @@ def verify_packs(install: Path) -> list[str]:
     try:
         manifest = json.loads((install / "paks/pack-manifest.json").read_text(encoding="utf-8"))
         units = manifest["units"]
+        failures.extend(f"Missing loose asset {rel}" for rel in manifest["loose"]
+                        if not (install / rel).is_file())
         if not {"paks/loose.mc2pak", "paks/stock.mc2pak"} <= units.keys():
             failures.append("Missing loose or stock pack in release pack-manifest.json")
         catalogue = json.loads((install / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
@@ -354,6 +357,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
                 for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
     artifacts = Path(tempfile.mkdtemp(prefix="release-smoke-", dir=output))
     env["MC2_SMOKE_ARTIFACT_ROOT"] = str(artifacts)
+    env["MC2_SAVE_DIR"] = str(artifacts / "saves")
     cmd = [
         sys.executable,
         str(RUN_SMOKE),
@@ -377,7 +381,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         content = trace.read_text(encoding="utf-8", errors="replace")
         if trace.name == "via_menu.log":
             menu_trace = content
-        if (re.search(r"\[SPLATTING\] FAILED|\[TEXMGR_MISSING\]|CONCRETE-DETAIL:.*(?:missing|unusable)", content)
+        if (re.search(r"\[SPLATTING\] FAILED|\[TEXMGR_MISSING\]|\[CONTENT\] kind=|CONCRETE-DETAIL:.*(?:missing|unusable)", content)
                 or parse_log(content).content_errors):
             log(f"FAIL: asset or content error in {trace}")
             return 1
@@ -545,20 +549,16 @@ def main() -> None:
             fail("mc2.exe not found in assembled install (should have been caught by verify)")
 
         rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run)
-        if rc == 0:
-            rc = run_smoke(exe, out_dir, "--lite", args.duration)
-        if rc == 0:
-            catalogue = json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
-            for title in ("Carver V (MC2X, R08)", "Clan Wars"):
-                campaign = next((row for row in catalogue["campaigns"] if row["title"].startswith(title)), None)
-                if campaign is None:
-                    log(f"FAIL: campaign smoke target missing: {title}")
-                    rc = 1
-                    break
-                log(f"smoking first mission of {campaign['title']}")
-                rc = run_smoke(exe, out_dir, "--via-menu", args.duration, campaign=campaign)
-                if rc:
-                    break
+        rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
+        catalogue = json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
+        for title in ("Carver V (MC2X, R08)", "Clan Wars"):
+            campaign = next((row for row in catalogue["campaigns"] if row["title"].startswith(title)), None)
+            if campaign is None:
+                log(f"FAIL: campaign smoke target missing: {title}")
+                rc = max(rc, 1)
+                continue
+            log(f"smoking first mission of {campaign['title']}")
+            rc = max(rc, run_smoke(exe, out_dir, "--via-menu", args.duration, campaign=campaign))
         if any(p.is_file() for p in (tmp_root / "crashes").rglob("*")):
             log("FAIL: crash artifacts present")
             rc = 1
