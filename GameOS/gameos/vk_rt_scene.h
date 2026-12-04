@@ -403,7 +403,8 @@ struct LiveProp {
 // The mech island, in its frame command buffer `cb` (outside a render pass, after the skin dispatch), with its frame slot `slot` (the slot's previous
 // submit has retired): refits / builds every drawn mover's BLAS and rebuilds the frame TLAS (static instances + every live mover).
 // The first call of a frame records; a second call of the same frame has nothing to add. Main thread.
-void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos, std::span<const LiveProp> props = {});
+void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos,
+                  std::optional<std::span<const LiveProp>> placements = std::nullopt);
 
 }  // namespace mc2vk::rt::scene
 
