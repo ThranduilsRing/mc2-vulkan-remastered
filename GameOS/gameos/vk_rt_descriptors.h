@@ -147,7 +147,8 @@ public:
     // Writes the TLAS and the two storage buffers (whole range) into the set (kSmokeBindings).
     void write(VkDevice device, VkAccelerationStructureKHR tlas, VkBuffer rays, VkBuffer results) const;
     void writeTlas(VkDevice device, uint32_t binding, VkAccelerationStructureKHR tlas) const;
-    void writeBuffer(VkDevice device, uint32_t binding, VkBuffer buffer) const;
+    void writeBuffer(VkDevice device, uint32_t binding, VkBuffer buffer,
+                     VkDeviceSize offset = 0, VkDeviceSize range = VK_WHOLE_SIZE) const;
     void writeImage(VkDevice device, uint32_t binding, VkSampler sampler, VkImageView view) const;   // SHADER_READ_ONLY_OPTIMAL
     VkDescriptorSetLayout setLayout() const noexcept { return dsl_.get(); }
     VkPipelineLayout pipelineLayout() const noexcept { return layout_.get(); }
