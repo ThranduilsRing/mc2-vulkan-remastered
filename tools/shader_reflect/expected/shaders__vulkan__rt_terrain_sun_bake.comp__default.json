@@ -1,0 +1,102 @@
+{
+  "defines": [],
+  "outputs": [],
+  "shader": "shaders/vulkan/rt_terrain_sun_bake.comp",
+  "ssbos": [
+    {
+      "binding": 1,
+      "members": [
+        {
+          "array_stride": 32,
+          "matrix_stride": null,
+          "name": "sunRows",
+          "offset": 0,
+          "type": "_256"
+        }
+      ],
+      "name": "SunMaterialRows"
+    },
+    {
+      "binding": 2,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "sunUvIndex",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "SunUvIndex"
+    },
+    {
+      "binding": 3,
+      "members": [
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunVbo",
+          "offset": 0,
+          "type": "uvec2"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunVboStride",
+          "offset": 8,
+          "type": "uint"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "sunMoversPresent",
+          "offset": 12,
+          "type": "uint"
+        }
+      ],
+      "name": "SunVboParams"
+    },
+    {
+      "binding": 13,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "terrainSun",
+          "offset": 0,
+          "type": "uint"
+        }
+      ],
+      "name": "TerrainSunCache"
+    },
+    {
+      "binding": 14,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "heights",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "Height"
+    },
+    {
+      "binding": 15,
+      "members": [
+        {
+          "array_stride": 4,
+          "matrix_stride": null,
+          "name": "heightsFine",
+          "offset": 0,
+          "type": "float"
+        }
+      ],
+      "name": "FineHeight"
+    }
+  ],
+  "stage": "comp",
+  "ubos": [],
+  "variant": "default"
+}
