@@ -141,9 +141,7 @@ def primary_campaign(campaigns, source_name):
 
 def pack_strings(root, deploy, mod_id):
     if (root / "mc2xres.dll").is_file():
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "mc2x_import"))
-        import mc2x_import as converter
-        converter.write_mc2x_strings(str(root), str(deploy), mod_id)
+        legacy.mc2x_converter().write_mc2x_strings(str(root), str(deploy), mod_id)
 
 
 def fill_campaign_object_slots(root, out, refs):
