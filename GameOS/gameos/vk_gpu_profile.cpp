@@ -249,11 +249,22 @@ void readSlot(uint32_t slot, uint32_t& used) {
         const uint64_t* r = all + i * 4;
         if ((batchRes != VK_SUCCESS && batchRes != VK_NOT_READY) || r[1] == 0 || r[3] == 0) { ++g.windowDropped; continue; }
         const uint64_t b = r[0] & g.validMask, e = r[2] & g.validMask;
-        if (!haveBase) { base = b; haveBase = true; }
-        const uint64_t rb = (b - base) & g.validMask, re = (e - base) & g.validMask;
+#ifdef __APPLE__
+        // KosmicKrisp can report an available timestamp with no Metal sample.
+        if (g.ctx->driverId() == VK_DRIVER_ID_MESA_KOSMICKRISP && (!b || !e)) { ++g.windowDropped; continue; }
+#endif
+        const uint64_t halfRange = (g.validMask >> 1) + 1;
+        const uint64_t elapsed = (e - b) & g.validMask;
+        if (elapsed >= halfRange) { ++g.windowDropped; continue; }
+        // Parallel recordings allocate slots out of GPU execution order. Allow
+        // samples on either side of the first one without wrapping the span.
+        if (!haveBase) { base = b - halfRange; haveBase = true; }
+        const uint64_t rb = (b - base) & g.validMask;
+        if (elapsed > g.validMask - rb) { ++g.windowDropped; continue; }
+        const uint64_t re = rb + elapsed;
         minBegin = std::min(minBegin, rb);
         maxEnd = std::max(maxEnd, re);
-        const double ms = static_cast<double>((e - b) & g.validMask) * g.nsPerTick / 1.0e6;
+        const double ms = static_cast<double>(elapsed) * g.nsPerTick / 1.0e6;
         sumMs += ms;
         any = true;
         const char* nm = g.names[slot][i];
