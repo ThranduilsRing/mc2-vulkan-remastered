@@ -21,6 +21,7 @@ from contextlib import ExitStack, nullcontext
 from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from deploy_payload import pak_cache_entry
 
 import numpy as np
@@ -562,7 +563,24 @@ def pack_release_parts(root, pakrel, unit, files):
         path = Path(pakrel)
         if units:
             path = path.with_stem(f"{path.stem}-{len(units) + 1}")
-        pack_zip(root / path, batch, unit)
+        tiers = {}
+        members = list(batch)
+        for i, (rel, source, _) in enumerate(batch):
+            tier = re.fullmatch(r"(data/(?:tgl|textures))/\d+(?:overlay[s]?|mask)?/([^/]+\.tga)", rel.lower())
+            if tier:
+                tiers.setdefault(tier.groups(), []).append((i, source))
+        for copies in tiers.values():
+            if len(copies) < 2:
+                continue
+            originals = {}
+            for i, source in copies:
+                key = campaign_payload_key(source.read_bytes(), ".tga")
+                if key is not None:
+                    original = originals.setdefault(key, source)
+                    if original != source:
+                        print(f"[campaign-tier] {unit} {source.stat().st_size} {members[i][0]}")
+                        members[i] = (members[i][0], original, None)
+        pack_zip(root / path, members, unit)
         units[path.as_posix()] = {
             "sha256": sha256_file(root / path),
             "bytes": (root / path).stat().st_size,
@@ -594,7 +612,7 @@ def pack_shared_release_data(root, mods):
     for mod in mods:
         by_key = {}
         for source, rel in walk(mod):
-            if release_packable(rel):
+            if not rel.lower().startswith("data/missions/") and release_packable(rel):
                 by_key.setdefault(release_key(rel), []).append((source, rel))
         for entries in by_key.values():
             if len(entries) == 1:
@@ -608,6 +626,12 @@ def pack_shared_release_data(root, mods):
         twins = {}
         for mod, source, rel in entries:
             twins.setdefault(sha256_file(source), []).append((mod, source, rel))
+        if len(twins) > 1 and Path(name).suffix in (PACK_IMAGES - {".ktx2"}) | {".pak"}:
+            decoded = {}
+            for digest, copies in twins.items():
+                key = campaign_payload_key(copies[0][1].read_bytes(), Path(name).suffix)
+                decoded.setdefault(key or digest, []).extend(copies)
+            twins = decoded
         for copies in twins.values():
             if len(copies) > 1 and not any(
                     prune_release_file(source, f"mods/{mod.name}/{rel}")
@@ -628,9 +652,11 @@ def pack_shared_release_data(root, mods):
         for name, copies in entries:
             if name in packed:
                 for _, source, _ in copies:
+                    print(f"[campaign-shared] {source.relative_to(root).as_posix()} "
+                          f"{source.stat().st_size} {unit}", flush=True)
                     source.unlink()
         for owner in owners:
-            mounts.setdefault(owner, []).append(unit)
+            mounts.setdefault(owner, []).extend(parts)
     return packs, mounts
 
 
@@ -643,6 +669,247 @@ def release_packable(rel):
 def release_key(name):
     name = name.lower().replace("\\", "/")
     return name[:-5] if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2")) else name
+
+
+def campaign_payload_key(raw, suffix):
+    """Compare decoded image pixels or decoded PacketFile slots in index order."""
+    import io
+    import zlib
+
+    try:
+        if suffix == ".ktx2":
+            decoded = levels_of_ktx2(raw)
+            if decoded is None:
+                return None
+            pixels = decoded[0][0]
+        elif suffix in PACK_IMAGES:
+            with Image.open(io.BytesIO(raw)) as image:
+                pixels = np.asarray(image.convert("RGBA"))
+        elif suffix == ".pak":
+            from mission_codec import packet
+
+            magic, first = struct.unpack_from("<II", raw)
+            if magic != 0xfeedface or first % 4 or not 8 <= first <= len(raw):
+                return None
+            slots = struct.unpack_from(f"<{first // 4 - 2}I", raw, 8)
+            # Preserve empty slots and storage type 1 (in-place packets).
+            return "packet-identical", tuple(
+                (entry >> 29 if entry >> 29 in (1, 7) else 0,
+                 hashlib.sha256(packet(raw, i)).digest())
+                for i, entry in enumerate(slots))
+        elif suffix in {".csv", ".fit", ".ini", ".abl", ".txt"}:
+            text = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            if suffix in {".fit", ".ini"}:
+                # FitIniFile reads typed ids case-insensitively. Block names and values are case-sensitive.
+                text = re.sub(rb"(?m)^(\w+ [A-Za-z_][A-Za-z0-9_]*)(?=[ \t]*=)",
+                              lambda match: match[1].lower(), text)
+            lines = text.split(b"\n")
+            return "text-identical", b"\n".join(line.rstrip(b" \t") for line in lines).rstrip(b"\n")
+        else:
+            return None
+        return "pixel-identical", pixels.shape, hashlib.sha256(pixels.tobytes()).digest()
+    except (AssertionError, OSError, ValueError, RuntimeError, struct.error, zlib.error):
+        return None
+
+
+def campaign_object_upscale(raw, stock, suffix):
+    """Only classify integer enlargements of the stock 128px object art."""
+    import io
+
+    try:
+        if suffix == ".ktx2":
+            decoded = levels_of_ktx2(stock)
+            reference = next((level for level in decoded[0] if level.shape[:2] == (128, 128)),
+                             None) if decoded else None
+        else:
+            with Image.open(io.BytesIO(stock)) as image:
+                reference = np.asarray(image.convert("RGBA"))
+        if reference is None or reference.shape[:2] != (128, 128):
+            return False
+        with Image.open(io.BytesIO(raw)) as image:
+            w, h = image.size
+            if w != h or w <= 128 or w % 128:
+                return False
+            reduced = np.asarray(image.convert("RGBA").resize((128, 128), Image.Resampling.BOX))
+        delta = np.abs(reduced.astype(np.int16) - reference)
+        return np.array_equal(reduced[:, :, 3], reference[:, :, 3]) and (
+            delta[:, :, :3].mean() <= 3 and np.quantile(delta[:, :, :3], .99) <= 16)
+    except (AssertionError, OSError, ValueError, RuntimeError, struct.error):
+        return False
+
+
+def campaign_match(raw, suffix, other, other_suffix):
+    if raw == other:
+        return "byte-identical"
+    decoded = campaign_payload_key(raw, suffix)
+    return decoded[0] if decoded is not None and decoded == campaign_payload_key(other, other_suffix) else None
+
+
+def prune_campaign_copies(root, manifests):
+    """Reduce staged copies in campaign, family and shared compatibility order."""
+    from tools.mc2x_import.fst import decompress_entry, fst_entries
+
+    families = ("mc2x-compat", "mco-compat")
+    mods = {mod.name: mod for mod in manifests}
+    deps = {mod.name: list(manifest.get("dependencies", [])) for mod, manifest in manifests.items()}
+    for mod, dependencies in deps.items():
+        family = next((dep for dep in dependencies if dep in families), None)
+        print(f"[campaign-family] {mod} {family or ('compat' if mod in (*families, 'compat-core') else 'stock')}")
+
+    base_disk = {release_key(rel): path for path, rel in walk(root / "data")}
+    fst = {}
+    config = root / "system.cfg"
+    archives = re.findall(r'(?im)^\s*st\s+File\d+\s*=\s*"([^"\r\n]+\.fst)"',
+                          config.read_text(encoding="latin1")) if config.is_file() else []
+    for archive in archives:
+        if (root / archive).is_file():
+            for off, comp, real, name, lz, data in fst_entries(root / archive):
+                fst.setdefault(release_key(name), (off, comp, real, lz, data))
+
+    files = {mod.name: {rel.lower(): path for path, rel in walk(mod) if rel.lower().startswith("data/")}
+             for mod in manifests}
+    # Release manifests use the family -> core hierarchy. The core mounts
+    # below the family, including when a campaign already names it.
+    core = "compat-core"
+    loadouts = {}
+    for mod, direct in deps.items():
+        parents = list(direct)
+        for family in families:
+            if family in parents and core in deps.get(family, []):
+                if core in parents and parents.index(core) < parents.index(family):
+                    parents.remove(core)
+                if core not in parents:
+                    parents.insert(parents.index(family) + 1, core)
+        loadouts[mod] = [mod, *parents]
+
+    def eligible(rel):
+        # Campaign discovery and terrain sidecars also use native directory scans.
+        return not rel.startswith(("data/campaign/", "data/campaigns/", "data/missions/", "data/model_overrides/",
+                                   "data/defs/equipment/")) and ".beauty/" not in rel
+
+    def drop(mod, rel, rule):
+        path = files[mod].pop(rel)
+        print(f"[campaign-prune] {mod} {path.stat().st_size} {rule} {rel}")
+        path.unlink()
+
+    def share(group, parent):
+        if len(group) < 2:
+            return
+        consumers = [layers for mod, layers in loadouts.items() if mod != parent and parent in layers]
+        paths = {}
+        for mod in group:
+            for rel in files[mod]:
+                paths.setdefault(rel, []).append(mod)
+        for rel, owners in sorted(paths.items()):
+            if len(owners) < 2 or rel in files[parent]:
+                continue
+            support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
+                           and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
+            # Loose mech shapes and their skins participate in stock's compatibility allowlist.
+            if ((not eligible(rel) and not support_pak) or rel.startswith("data/tgl/")
+                    or rel.endswith(".ktx2") or any(rel + ".ktx2" in layer for layer in files.values())):
+                continue
+            twins = {}
+            digests = {}
+            for mod in owners:
+                digest = sha256_file(files[mod][rel])
+                digests[mod] = digest
+                twins.setdefault(digest, []).append(mod)
+            for digest, copies in sorted(twins.items(), key=lambda item: -len(item[1])):
+                if len(copies) < 2:
+                    break
+                # Compare the winning payload in every affected loadout.
+                # Keep absent paths absent and keep any different override.
+                for layers in consumers:
+                    before = next((mod for mod in layers if rel in files.get(mod, {})), None)
+                    after = next(mod for mod in layers if mod == parent
+                                 or (mod not in copies and rel in files.get(mod, {})))
+                    if before == after:
+                        continue
+                    if (before is None or after != parent
+                            or (digests[before] if before in digests else sha256_file(files[before][rel])) != digest):
+                        break
+                else:
+                    source = files[copies[0]][rel]
+                    dest = mods[parent] / source.relative_to(mods[copies[0]])
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, dest)
+                    files[parent][rel] = dest
+                    print(f"[campaign-promote] {parent} {source.stat().st_size} {rel}")
+                    for mod in copies:
+                        drop(mod, rel, "moved-to-" + parent)
+                    break
+
+    with ExitStack() as stack:
+        units = sorted(p.relative_to(root).as_posix() for p in (root / "paks").glob("*.mc2pak")
+                       if p.stem == "stock" or p.stem == "loose" or p.stem.startswith("loose-"))
+        base_packs = release_base_index(root, units, stack)
+        mission_fits = {rel for layer in (base_packs, fst, *files.values())
+                        for rel in layer if rel.startswith("data/missions/") and rel.endswith(".fit")}
+        mission_fits.update("data/" + rel for rel in base_disk
+                            if rel.startswith("missions/") and rel.endswith(".fit"))
+        def prune(mod, parents, *, compare_base=False):
+            for rel, path in list(files[mod].items()):
+                key = release_key(rel)
+                suffix = path.suffix.lower()
+                parent = next((files[dep][rel] for dep in parents if dep in files and rel in files[dep]), None)
+                cooked_parent = any(rel + ".ktx2" in files[dep] for dep in parents if dep in files)
+                upscale = not parent and suffix == ".tga" and re.fullmatch(r"data/tgl/\d+/[^/]+\.tga", rel)
+                base_file = base_disk.get(key.removeprefix("data/"))
+                rule = "unique"
+                if re.fullmatch(r"data/tgl/[^/]+\.tga", rel):
+                    rule = "unused-tgl-root"
+                elif suffix == ".r32" and not re.fullmatch(
+                        r"data/missions/[^/]+\.beauty/(visual_height_4x|visual_height_mips|visual_damp|height_delta)\.r32",
+                        rel) and not rel.endswith(".elev.r32"):
+                    rule = "unused-heightmap"
+                elif eligible(rel):
+                    candidates = []
+                    if parent:
+                        candidates = [(parent.suffix.lower(), parent.read_bytes)]
+                    elif not cooked_parent and (compare_base or upscale):
+                        if base_file:
+                            candidates.append((base_file.suffix.lower(), base_file.read_bytes))
+                        candidates.extend((Path(entry.filename).suffix.lower(), lambda z=z, entry=entry: z.read(entry))
+                                          for z, entry in base_packs.get(key, []) if suffix != ".ktx2"
+                                          or Path(entry.filename).suffix.lower() == ".ktx2")
+                        if key in fst:
+                            candidates.append((Path(key).suffix, lambda: decompress_entry(*fst[key])))
+                    # Stock compatibility discovery enumerates loose shape files.
+                    if parent is None and mod in (*families, "compat-core") and suffix == ".tgl":
+                        candidates = []
+                    if candidates:
+                        rule = "same-path-different"
+                        raw = path.read_bytes()
+                        matches = []
+                        for ext, read in candidates:
+                            other = read()
+                            match = campaign_match(raw, suffix, other, ext)
+                            if match and (suffix != ".ktx2" or ext == suffix):
+                                matches.append(match)
+                            elif upscale and campaign_object_upscale(raw, other, ext):
+                                matches.append("stock-upscale")
+                            else:
+                                break
+                        else:
+                            rule = next((match for match in matches if match != "byte-identical"), matches[0])
+                print(f"[campaign-inventory] {mod} {path.stat().st_size} {rule} {rel}")
+                if rule not in {"unique", "same-path-different"}:
+                    drop(mod, rel, rule)
+
+        for mod in sorted(mods.keys() - {*families, "compat-core"}):
+            parents = loadouts[mod][1:]
+            prune(mod, parents, compare_base=not parents)
+        for family in families:
+            if family in mods:
+                prune(family, loadouts[family][1:], compare_base=True)
+        if core in mods:
+            prune(core, [], compare_base=True)
+        for family in families:
+            if family in mods:
+                share(sorted(mod for mod in mods.keys() - {*families, core} if family in deps[mod]), family)
+        if core in mods:
+            share([family for family in families if core in deps.get(family, [])], core)
 
 
 def release_pack_index(archive):
