@@ -52,6 +52,12 @@ def _text_exception(name: str) -> bool:
                       "tools/import_mechs.py"}))
 
 
+def terrain_experiment(name: str) -> bool:
+    return (name in {"data/art/missionmaps/gaea_peaks_01.png", "data/missions/gaea_peaks_01.fit",
+                     "data/missions/gaea_peaks_01.pak"}
+            or name.startswith("data/missions/gaea_peaks_01.beauty/"))
+
+
 def _path_reason(name: str) -> str | None:
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
@@ -87,6 +93,8 @@ LEGACY_NAMES = _legacy_names()
 def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
     """Bounded reads; overlap catches signatures split across chunk boundaries."""
     name = PurePosixPath(name.replace("\\", "/")).as_posix().lower()
+    if reject_archives and terrain_experiment(name):
+        return [f"{name}: local terrain experiment omitted from release"]
     candidate = _text_exception(name)
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     text = candidate
