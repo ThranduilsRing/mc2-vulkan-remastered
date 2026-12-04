@@ -1,6 +1,7 @@
 #include "doctest.h"
 #include "command_replay.h"
 #include "appearance_rng.h"
+#include "sim_code_identity.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"
 #include <filesystem>
@@ -116,8 +117,8 @@ TEST_CASE("command replay preserves accepted ingress tick identity and detects s
 
 TEST_CASE("command replay rejects truncated recordings") {
     ReplayEnvironment fixture;
-    { std::ofstream file(fixture.path); file << "MC2REPLAY 2 \"unit\" 123 123 " << mc2_anim_rng::state()
-        << " \"unit-mission-mod-fingerprint\"\nH 1 1 2 3 4 5\n"; }
+    { std::ofstream file(fixture.path); file << "MC2REPLAY 3 \"unit\" 123 123 " << mc2_anim_rng::state()
+        << " \"unit-mission-mod-fingerprint\" " << MC2_SIM_CODE_HASH << "\nH 1 1 2 3 4 5\n"; }
     fixture.playing();
     CHECK_THROWS(mc2::replay::begin("unit", 123));
 }
@@ -125,10 +126,19 @@ TEST_CASE("command replay rejects truncated recordings") {
 TEST_CASE("command replay rejects previous and unknown versions with a specific diagnostic") {
     ReplayEnvironment fixture;
     fixture.playing();
-    for (unsigned version : {1u, 3u}) {
+    for (unsigned version : {1u, 2u, 4u}) {
         { std::ofstream file(fixture.path); file << "MC2REPLAY " << version << " \"unit\" 123 123 "
             << mc2_anim_rng::state() << " \"unit-mission-mod-fingerprint\"\n"; }
         CHECK_THROWS_WITH(mc2::replay::begin("unit", 123),
-            ("unsupported replay format version " + std::to_string(version) + "; expected 2").c_str());
+            ("unsupported replay format version " + std::to_string(version) + "; expected 3").c_str());
     }
+}
+
+TEST_CASE("command replay rejects a different simulation build before admitting commands") {
+    ReplayEnvironment fixture;
+    { std::ofstream file(fixture.path); file << "MC2REPLAY 3 \"unit\" 123 123 " << mc2_anim_rng::state()
+        << " \"unit-mission-mod-fingerprint\" " << std::string(64, '0') << "\nH 1 1 2 3 4 5\nE 0 1\n"; }
+    fixture.playing();
+    CHECK_THROWS_WITH(mc2::replay::begin("unit", 123), "replay simulation-code fingerprint mismatch");
+    CHECK_FALSE(mc2::replay::active());
 }

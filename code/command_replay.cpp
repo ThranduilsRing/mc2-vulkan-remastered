@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <charconv>
 #include "sim_rng_state.h"
+#include "sim_code_identity.h"
 
 namespace mc2::replay {
 namespace {
@@ -74,22 +75,28 @@ void begin(std::string_view mission, std::uint32_t seed) {
     if (!record.empty()) {
         session.record.open(record, std::ios::trunc);
         if (!session.record) throw std::runtime_error("cannot open replay recorder");
-        session.record << "MC2REPLAY 2 " << std::quoted(std::string(mission)) << ' ' << seed << ' '
-                       << mc2GetSimRngState() << ' ' << mc2_anim_rng::state() << ' ' << std::quoted(content) << '\n' << std::flush;
+        session.record << "MC2REPLAY 3 " << std::quoted(std::string(mission)) << ' ' << seed << ' '
+                       << mc2GetSimRngState() << ' ' << mc2_anim_rng::state() << ' ' << std::quoted(content)
+                       << ' ' << MC2_SIM_CODE_HASH << '\n' << std::flush;
         return;
     }
     std::ifstream file(play); // path-audit: loose-only (explicit replay artifact, outside the content VFS)
-    std::string magic, recordedMission, recordedContent;
+    std::string magic, recordedMission, recordedContent, recordedSimCode;
     unsigned version = 0;
     std::uint32_t recordedSeed = 0, initialSim = 0, initialAnim = 0;
-    file >> magic >> version >> std::quoted(recordedMission) >> recordedSeed >> initialSim >> initialAnim >> std::quoted(recordedContent);
-    if (magic == "MC2REPLAY" && version != 2)
-        throw std::runtime_error("unsupported replay format version " + std::to_string(version) + "; expected 2");
-    if (!file || magic != "MC2REPLAY" || recordedMission != mission || recordedSeed != seed ||
-        initialSim != mc2GetSimRngState() || initialAnim != mc2_anim_rng::state() || recordedContent != content)
-        throw std::runtime_error("replay mission, RNG or content fingerprint mismatch");
     std::string line;
     std::getline(file, line);
+    std::istringstream header(line);
+    header >> magic >> version;
+    if (magic == "MC2REPLAY" && version != 3)
+        throw std::runtime_error("unsupported replay format version " + std::to_string(version) + "; expected 3");
+    header >> std::quoted(recordedMission) >> recordedSeed >> initialSim >> initialAnim
+           >> std::quoted(recordedContent) >> recordedSimCode;
+    if (header && recordedSimCode != MC2_SIM_CODE_HASH)
+        throw std::runtime_error("replay simulation-code fingerprint mismatch");
+    if (!header || magic != "MC2REPLAY" || recordedMission != mission || recordedSeed != seed ||
+        initialSim != mc2GetSimRngState() || initialAnim != mc2_anim_rng::state() || recordedContent != content)
+        throw std::runtime_error("replay mission, RNG or content fingerprint mismatch");
     bool ended = false;
     while (std::getline(file, line)) {
         if (ended) throw std::runtime_error("data after replay footer");

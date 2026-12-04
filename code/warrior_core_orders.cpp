@@ -3,6 +3,7 @@
 #include "warrior_internal.h"
 #include "tactic_table.h"
 #include "mc2fmt.h"
+#include "Gates/gate.h"
 
 
 void MechWarrior::setDebugFlag (unsigned long flag, bool on) {
@@ -191,6 +192,10 @@ long MechWarrior::coreMoveTo (glm::vec3 location, unsigned long params) {
 
 	if (curTacOrder.equals(&tacOrder))
 		return(0);
+
+	if (mc2::gate::get<"MC2_PLAY_MISSION">() && mc2::gate::get<"MC2_BRAIN_FREEZE_TRACE">())
+		mc2::fmt::print_err("ABL move request part={} wid={} time={:.2f} goal={:.2f},{:.2f} setOrder={} goalPlan={}\n",
+			getVehicle()->getPartId(), getVehicle()->getWatchID(), scenarioTime, location.x, location.y, setOrder, useGoalPlan);
 
 	if (setOrder)
 		clearCurTacOrder();
