@@ -1,3 +1,6 @@
+#include "Platform/FileSystem.hpp"
+#include <SDL3/SDL_filesystem.h>
+#include <algorithm>
 #include <memory>
 #include <span>
 #include "mc2str.h"
@@ -162,27 +165,25 @@ void MPPrefs::begin()
 	comboBox[2].SelectItem( -1 );
 
     // need to add items to the save game list
-	char findString[512];
     char path[256];
-	(*std::format_to_n(findString,sizeof(findString) - 1,"{}*.tga",mc2::fmt::safe(path2insignia)).out = '\0');
 
-	WIN32_FIND_DATA	findResult;
-	HANDLE searchHandle = FindFirstFile(findString,&findResult); 
-	do
+	for (auto& leafName : mc2::platform::GlobLooseFiles(path2insignia, "*.tga"))
 	{
+		char* leaf = leafName.data();
+		SDL_PathInfo info;
 		// 24 or 32 bit files
-		if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 )
+		if (SDL_GetPathInfo((std::string(path2insignia) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE )
 		{
 			auto pItem = std::make_unique<aBmpListItem>();
-			(*std::format_to_n(path, sizeof(path) - 1, "{}{}", mc2::fmt::safe(path2insignia), mc2::fmt::safe(findResult.cFileName)  ).out = '\0');
-			if ( !pItem->setBmp( findResult.cFileName ) )
+			(*std::format_to_n(path, sizeof(path) - 1, "{}{}", mc2::fmt::safe(path2insignia), mc2::fmt::safe(leaf)  ).out = '\0');
+			if ( !pItem->setBmp( leaf ) )
 			{
 				pItem.reset();
 			}
 			else
 			{
 				long index = comboBox[2].AddItem( pItem.release() );
-				if ( strstr( findResult.cFileName, prefs.insigniaFile ) )
+				if ( strstr( leaf, prefs.insigniaFile ) )
 				{
 					comboBox[2].SelectItem( index );
 					insigniaBmp.setTexture( path );
@@ -193,9 +194,7 @@ void MPPrefs::begin()
 			}
 
 		}
-	} while (FindNextFile(searchHandle,&findResult) != 0);
-
-	FindClose(searchHandle);
+	}
 
 	if ( comboBox[2].GetSelectedItem( ) == -1 )
 	{

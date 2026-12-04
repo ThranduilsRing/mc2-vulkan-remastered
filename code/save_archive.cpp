@@ -14,7 +14,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "platform_windows.h" // Save replacement requires write-through durability after exclusive staging.
 #include <fcntl.h>
 #include <io.h>
 #include <process.h>

@@ -1,3 +1,6 @@
+#include "Platform/FileSystem.hpp"
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_iostream.h>
 #include "Platform/Clock.hpp"
 #include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
@@ -204,15 +207,7 @@ static void IndexModData(
     const char* dataDir, const char* relBase, const char* modId,
     int* skippedDotCount = nullptr
 ) {
-    char pattern[MAX_PATH];
-    mc2::fmt::to_buf(pattern, "{}*", mc2::fmt::safe(dataDir));
-    pattern[sizeof(pattern) - 1] = '\0';
-
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-
-    do {
+    for (const auto& leaf : mc2::platform::GlobLooseFiles(dataDir, "*")) {
         // Unified dot-dir/dot-file skip rule (ruling C4 in
         // docs/superpowers/strategy/superpowers-execution-roadmap.md):
         // Any entry whose name starts with '.' is skipped from g_modIndex
@@ -222,18 +217,20 @@ static void IndexModData(
         // and files so that dot-files (e.g. .gitignore) inside a mod's data/
         // tree are also excluded; no deployed mod (mods/mc2x-compat) relies
         // on a dot-file being indexed.
-        if (fd.cFileName[0] == '.') {
+        if (leaf.c_str()[0] == '.') {
             if (skippedDotCount) ++(*skippedDotCount);
             continue;
         }
 
         char fullChild[MAX_PATH], relChild[MAX_PATH];
-        mc2::fmt::to_buf(fullChild, "{}{}", mc2::fmt::safe(dataDir), mc2::fmt::safe(fd.cFileName));
+        mc2::fmt::to_buf(fullChild, "{}{}", mc2::fmt::safe(dataDir), mc2::fmt::safe(leaf.c_str()));
         fullChild[sizeof(fullChild) - 1] = '\0';
-        mc2::fmt::to_buf(relChild, "{}{}", mc2::fmt::safe(relBase), mc2::fmt::safe(fd.cFileName));
+        mc2::fmt::to_buf(relChild, "{}{}", mc2::fmt::safe(relBase), mc2::fmt::safe(leaf.c_str()));
         relChild[sizeof(relChild) - 1] = '\0';
 
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+        SDL_PathInfo info;
+        if (!SDL_GetPathInfo(fullChild, &info)) continue;
+        if (info.type == SDL_PATHTYPE_DIRECTORY) {
             char fullSub[MAX_PATH], relSub[MAX_PATH];
             mc2::fmt::to_buf(fullSub, "{}/", mc2::fmt::safe(fullChild));
             mc2::fmt::to_buf(relSub, "{}/", mc2::fmt::safe(relChild));
@@ -258,9 +255,7 @@ static void IndexModData(
                 shadowed[key].push_back(modId);
             }
         }
-    } while (FindNextFileA(h, &fd));
-
-    FindClose(h);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -294,36 +289,23 @@ static const int   kCacheVersion = 2;
 // mirrors IndexModData (ruling C4: any '.'-prefixed entry is invisible).
 // Load-time only -- metadata reads, no content I/O.
 static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig) {
-    WIN32_FILE_ATTRIBUTE_DATA da;
-    if (GetFileAttributesExA(dataDir, GetFileExInfoStandard, &da)) {
-        ULARGE_INTEGER t;
-        t.LowPart = da.ftLastWriteTime.dwLowDateTime;
-        t.HighPart = da.ftLastWriteTime.dwHighDateTime;
-        if (t.QuadPart > sig->maxMtime) sig->maxMtime = t.QuadPart;
-    }
+    SDL_PathInfo directoryInfo;
+    if (SDL_GetPathInfo(dataDir, &directoryInfo))
+        sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<SDL_Time>(0, directoryInfo.modify_time)));
 
-    char pat[MAX_PATH];
-    mc2::fmt::to_buf(pat, "{}*", mc2::fmt::safe(dataDir));
-    pat[sizeof(pat)-1] = '\0';
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pat, &fd);
-    if (h == INVALID_HANDLE_VALUE) return;
-    do {
-        if (fd.cFileName[0] == '.') continue;   // same skip rule as the indexer
-        ULARGE_INTEGER t;
-        t.LowPart = fd.ftLastWriteTime.dwLowDateTime;
-        t.HighPart = fd.ftLastWriteTime.dwHighDateTime;
-        if (t.QuadPart > sig->maxMtime) sig->maxMtime = t.QuadPart;
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            char sub[MAX_PATH];
-            mc2::fmt::to_buf(sub, "{}{}/", mc2::fmt::safe(dataDir), mc2::fmt::safe(fd.cFileName));
-            sub[sizeof(sub)-1] = '\0';
-            ComputeModDataSignature(sub, sig);
+    for (const auto& leaf : mc2::platform::GlobLooseFiles(dataDir, "*")) {
+        if (leaf[0] == '.') continue;
+        std::string child = std::string(dataDir) + leaf;
+        SDL_PathInfo info;
+        if (!SDL_GetPathInfo(child.c_str(), &info)) continue;
+        sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<SDL_Time>(0, info.modify_time)));
+        if (info.type == SDL_PATHTYPE_DIRECTORY) {
+            child += '/';
+            ComputeModDataSignature(child.c_str(), sig);
         } else {
-            sig->fileCount++;
+            ++sig->fileCount;
         }
-    } while (FindNextFileA(h, &fd));
-    FindClose(h);
+    }
 }
 
 // Write g_modIndex (filtered to entries with matching modId, for one mod layer) to cache.
@@ -645,13 +627,11 @@ struct ModJson { std::string id, name; std::vector<std::string> deps, capabiliti
 
 // Read mod.json at jsonPath. Returns nullopt if file not found or has no id.
 static std::optional<ModJson> ReadModJson(const char* jsonPath) {
-    HANDLE fh = CreateFileA(jsonPath, GENERIC_READ, FILE_SHARE_READ, nullptr, // path-audit: loose-only; manifest of the specific mod being mounted.
-                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (fh == INVALID_HANDLE_VALUE) return std::nullopt;
+    SDL_IOStream* file = SDL_IOFromFile(jsonPath, "rb"); // path-audit: loose-only; manifest of the specific mod being mounted.
+    if (!file) return std::nullopt;
     char buf[4096] = {};
-    DWORD read = 0;
-    ReadFile(fh, buf, sizeof(buf)-1, &read, nullptr);
-    CloseHandle(fh);
+    const size_t read = SDL_ReadIO(file, buf, sizeof(buf) - 1);
+    SDL_CloseIO(file);
     buf[read] = '\0';
 
     ModJson mj{JsonGetString(buf, "id"), JsonGetString(buf, "name"), JsonGetStringArray(buf, "dependencies"),
@@ -823,10 +803,10 @@ static bool ModFilesEqualBytes(const std::string& a, const std::string& b) {
 }
 
 static bool ModFileSize(const std::string& path, unsigned long long& size) {
-    WIN32_FILE_ATTRIBUTE_DATA d;
-    if (!GetFileAttributesExA(path.c_str(), GetFileExInfoStandard, &d) || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE)
         return false;
-    size = (static_cast<unsigned long long>(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
+    size = info.size;
     return true;
 }
 
@@ -983,11 +963,14 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
 
     // Resolve modsRoot to absolute path so index keys stay valid regardless of CWD changes.
     char absRoot[MAX_PATH];
-    if (!GetFullPathNameA(modsRoot, sizeof(absRoot), absRoot, nullptr)) {
+    std::error_code pathError;
+    const auto absolute = std::filesystem::absolute(std::filesystem::u8path(modsRoot), pathError).lexically_normal().u8string();
+    if (pathError || absolute.empty() || absolute.size() >= sizeof(absRoot)) {
         mc2::fmt::print_out("[mod] failed to resolve mods root: {}\n", mc2::fmt::safe(modsRoot)); fflush(stdout);
         return;
     }
-    size_t rootLen = strlen(absRoot);
+    std::memcpy(absRoot, absolute.c_str(), absolute.size() + 1);
+    size_t rootLen = absolute.size();
     if (rootLen > 0 && absRoot[rootLen-1] != '\\' && absRoot[rootLen-1] != '/') {
         absRoot[rootLen]   = '/';
         absRoot[rootLen+1] = '\0';
@@ -1071,7 +1054,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     // opt-in; MC2_SCRATCH=0 is the kill-switch. Engine read-only.
     if (!stockMode && mc2::gate::get<"MC2_SCRATCH">()) {
         const std::string scrDir = std::string(absRoot) + envMod + "/.scratch/data/";
-        if (GetFileAttributesA(scrDir.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        if (SDL_GetPathInfo(scrDir.c_str(), nullptr)) {
             size_t before = g_modIndex.size();
             const std::string scrId = modId + "#scratch";
             IndexModData(g_modIndex, g_shadowedBy, scrDir.c_str(), "data/", scrId.c_str());
@@ -1087,7 +1070,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     char activeDataDir[MAX_PATH];
     mc2::fmt::to_buf(activeDataDir, "{}{}/data/", mc2::fmt::safe(absRoot), mc2::fmt::safe(envMod));
     activeDataDir[sizeof(activeDataDir)-1] = '\0';
-    if (!stockMode && GetFileAttributesA(activeDataDir) != INVALID_FILE_ATTRIBUTES) {
+    if (!stockMode && SDL_GetPathInfo(activeDataDir, nullptr)) {
         crashbundle_mod(modId.c_str(), 0);
         size_t before = g_modIndex.size();
         if (!TryLoadModCache(g_modIndex, g_shadowedBy, absRoot, modId.c_str(), activeDataDir))
@@ -1117,7 +1100,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         char depDataDir[MAX_PATH];
         mc2::fmt::to_buf(depDataDir, "{}{}/data/", mc2::fmt::safe(absRoot), dep);
         depDataDir[sizeof(depDataDir)-1] = '\0';
-        if (GetFileAttributesA(depDataDir) == INVALID_FILE_ATTRIBUTES) {
+        if (!SDL_GetPathInfo(depDataDir, nullptr)) {
             mc2::fmt::print_out("[mod] dep '{}' not found at {}, skipping\n", dep.c_str(), mc2::fmt::safe(depDataDir));
             fflush(stdout);
             continue;
@@ -1215,7 +1198,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
                 std::erase(e.shadowedModIds, base);
             }
             if (key.rfind("data/defs/", 0) == 0)
-                e.stockExists = (GetFileAttributesA(key.c_str()) != INVALID_FILE_ATTRIBUTES);
+                e.stockExists = SDL_GetPathInfo(key.c_str(), nullptr);
             // Skip clean non-def entries early — only entries that can produce a
             // finding are classified (keeps the vector small on big mods).
             if (e.shadowedModIds.empty() && !e.stockExists &&

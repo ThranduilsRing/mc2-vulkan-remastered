@@ -1,4 +1,4 @@
-// mc2weapon_gui — Dear ImGui (SDL2 + Vulkan) weapon editor for MC2.
+// mc2weapon_gui — Dear ImGui (SDL3 + Vulkan) weapon editor for MC2.
 //
 // Foolproof front-end over the same CSV model as tools/mc2weapon/mc2weapon.py:
 // enum fields are dropdowns (can't typo a Type/Range/FX), numbers are validated

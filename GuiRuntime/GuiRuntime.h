@@ -44,7 +44,7 @@ namespace GuiRuntime {
     float GetMouseWheelDelta();
 
     // Draw data/defs UI text using ImGui's built-in font atlas.  This is the
-    // cross-platform font path for UI Editor FITs: no SDL2_ttf, no FreeType DLL,
+    // cross-platform font path for UI Editor FITs: no external FreeType DLL,
     // and no GameOS bitmap/D3F font fallback for the new UI layer.
     bool DrawUiText(float x,
                     float y,

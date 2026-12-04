@@ -23,9 +23,7 @@
 #include <cctype>
 #include <filesystem>
 
-#if defined(_WIN32)
-#include <windows.h>
-#else
+#if !defined(_WIN32)
 #include <unistd.h>
 #endif
 

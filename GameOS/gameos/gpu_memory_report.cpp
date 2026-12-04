@@ -22,7 +22,7 @@
 #endif
 
 #ifdef _WIN32
-#include <windows.h>
+#include "platform_windows.h" // DXGI provides per-adapter memory budgets.
 #include <dxgi1_4.h>
 #endif
 

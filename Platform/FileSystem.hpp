@@ -7,10 +7,38 @@
 //   user data: gos_GetUserDataDirectory
 #pragma once
 
+#include <SDL3/SDL_filesystem.h>
+
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace mc2::platform {
+
+// Match loose physical files in the same order and with the same case rules as the legacy listing.
+inline std::vector<std::string> GlobLooseFiles(const char* directory, const char* pattern) {
+#ifdef _WIN32
+    constexpr SDL_GlobFlags flags = SDL_GLOB_CASEINSENSITIVE;
+#else
+    constexpr SDL_GlobFlags flags = 0;
+#endif
+    int count = 0;
+    std::unique_ptr<char*, decltype(&SDL_free)> names(SDL_GlobDirectory(directory, pattern, flags, &count), SDL_free);
+    std::vector<std::string> files;
+    for (int i = 0; i < count; ++i)
+        files.emplace_back(names.get()[i]);
+#ifndef _WIN32
+    // The previous POSIX iterator used alphasort.
+    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
+        return std::strcoll(a.c_str(), b.c_str()) < 0;
+    });
+#endif
+    return files;
+}
 
 // Load a shared library (dlopen / SDL_LoadObject); nullptr on failure.
 void* OpenSharedLibrary(const char* fileName);

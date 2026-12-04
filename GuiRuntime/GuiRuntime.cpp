@@ -1,3 +1,4 @@
+#include <SDL3/SDL_filesystem.h>
 #include "Platform/Input.hpp"
 #include "Platform/Window.hpp"
 
@@ -120,19 +121,8 @@ static const char* fileForFamily(std::string_view family)
 
 static std::filesystem::path executableDirectory()
 {
-#if defined(_WIN32)
-    char buffer[MAX_PATH] = {0};
-    const DWORD len = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH)
-        return std::filesystem::path(buffer).parent_path();
-#else
-    char buffer[4096] = {0};
-    const ssize_t len = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (len > 0) {
-        buffer[len] = '\0';
-        return std::filesystem::path(buffer).parent_path();
-    }
-#endif
+    if (const char* base = SDL_GetBasePath())
+        return std::filesystem::u8path(base);
     return std::filesystem::current_path();
 }
 

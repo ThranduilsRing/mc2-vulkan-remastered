@@ -14,7 +14,7 @@
 #include <cstring>
 #include <chrono>
 #ifdef _WIN32
-#include <windows.h>
+#include "platform_windows.h" // Crashpad needs native crash context and emergency file handles.
 #else
 #include <unistd.h>
 #include <limits.h>

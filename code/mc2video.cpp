@@ -29,7 +29,7 @@ extern GameSoundSystem* soundSystem;
 extern void startup_phase(std::string_view name);
 
 #if defined(_WIN32)
-#  include <windows.h>
+#  include "platform_windows.h" // MSVC delay-load exception handling protects optional FFmpeg support.
 #  include <delayimp.h>
 #endif
 

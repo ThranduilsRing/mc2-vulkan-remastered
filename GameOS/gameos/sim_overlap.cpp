@@ -24,7 +24,7 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
-#include <windows.h>
+#include "platform_windows.h" // The native fast-fail code preserves the CRT crash diagnostics.
 
 #endif
 

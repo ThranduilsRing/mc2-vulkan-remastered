@@ -1,3 +1,6 @@
+#include "Platform/FileSystem.hpp"
+#include <SDL3/SDL_filesystem.h>
+#include <algorithm>
 #include "mc2str.h"
 #define MPLOADMAP_CPP
 /*************************************************************************************************\
@@ -337,45 +340,35 @@ void MPLoadMap::seedFromFile( mc2::czstring pFileName )
 
 void MPLoadMap::seedFromCampaign()
 {
-		char searchStr[255];
-		cLoadString( IDS_AUTOSAVE_NAME, searchStr, 255 );
-		std::string finalStr;
-		finalStr =  "*.fit";
 		FullPathFileName findPath;
-		findPath.init( savePath, finalStr.c_str(), ".fit" );
 
 		mc2::NewestSave newest;	// order-independent: (group, completedMissions, name) -- see save_select.h
 		FitIniFile tmpFile;
 
-		WIN32_FIND_DATA	findResult;
-		HANDLE searchHandle = FindFirstFile(findPath,&findResult); 
-		 if ( searchHandle != INVALID_HANDLE_VALUE )
-		 {
-			do
+		for (auto& leafName : mc2::platform::GlobLooseFiles(savePath, "*.fit"))
+		{
+			char* leaf = leafName.data();
+			SDL_PathInfo info;
+			if (SDL_GetPathInfo((std::string(savePath) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
 			{
-				if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
-				{
-					FullPathFileName path;
-					path.init( savePath, findResult.cFileName, ".fit" );
- 					tmpFile.open( path  );
+				FullPathFileName path;
+				path.init( savePath, leaf, ".fit" );
+				tmpFile.open( path );
 
-					 if ( NO_ERR == tmpFile.seekBlock( "General" ) )
-					 {
-						 long group = 0, missions = 0;
+				 if ( NO_ERR == tmpFile.seekBlock( "General" ) )
+				 {
+					 long group = 0, missions = 0;
 
-						tmpFile.readIdLong( "Group ", group );
-						tmpFile.readIdLong( "CompletedMissions", missions );
-						newest.consider( group, missions, findResult.cFileName );
-					 }
+					tmpFile.readIdLong( "Group ", group );
+					tmpFile.readIdLong( "CompletedMissions", missions );
+					newest.consider( group, missions, leaf );
+				 }
 
-					tmpFile.close();
+				tmpFile.close();
 
 
-				}
-			} while (FindNextFile(searchHandle,&findResult) != 0);
-		 }
-
-		 FindClose(searchHandle);
+			}
+		}
 
 		 if ( newest.valid() )
 		 {

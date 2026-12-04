@@ -29,10 +29,6 @@ bool __stdcall gos_ProbeDrawableSize(int* w, int* h);
 #include <string>
 #include <string_view>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 #include <SDL3/SDL.h>
 #include "gos_input.h"
 
