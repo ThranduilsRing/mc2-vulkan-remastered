@@ -964,7 +964,8 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     // Resolve modsRoot to absolute path so index keys stay valid regardless of CWD changes.
     char absRoot[MAX_PATH];
     std::error_code pathError;
-    const auto absolute = std::filesystem::absolute(std::filesystem::u8path(modsRoot), pathError).lexically_normal().u8string();
+    const std::filesystem::path modsPath(std::u8string_view(reinterpret_cast<const char8_t*>(modsRoot)));
+    const auto absolute = std::filesystem::absolute(modsPath, pathError).lexically_normal().u8string();
     if (pathError || absolute.empty() || absolute.size() >= sizeof(absRoot)) {
         mc2::fmt::print_out("[mod] failed to resolve mods root: {}\n", mc2::fmt::safe(modsRoot)); fflush(stdout);
         return;
