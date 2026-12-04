@@ -1932,6 +1932,31 @@ TEST_CASE("objectives/in-game edits survive mission reload")
     CHECK(saved.entries[2].front().payload.at(0) == Scalar{120.0});
 }
 
+TEST_CASE("objectives/in-game camera and area authoring survive mission reload")
+{
+    auto fit = fixture();
+    fit.insert(fit.find("FITend"), "[Cameras]\r\nf NewScale = 0.75\r\nf ZoomMax = 2\r\n");
+    auto doc = MissionDocument::decode(std::move(fit), packet(), "camera-area", {});
+    REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.setMissionCameraZoom(0.375f, 1.25f));
+    const auto entry = history.addObjectiveCondition(doc->objectives().front().section, 0, ConditionSpecies::moveAny);
+    REQUIRE(entry);
+    REQUIRE(history.setObjectiveAreaCenter(*entry, -128.5, 320.25));
+    REQUIRE(history.setObjectivePayload(*entry, "TargetRadius", 256.5));
+    const auto path = scratch() / "camera-area";
+    REQUIRE(doc->save(path, {}));
+    auto saved = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {});
+    REQUIRE(saved);
+    CHECK(saved->fitBytes() == doc->fitBytes());
+    CHECK(std::ranges::equal(saved->pakBytes(), doc->pakBytes()));
+    CHECK(saved->find("Cameras", "NewScale")->value == Value{Scalar{0.375}});
+    CHECK(saved->find("Cameras", "ZoomMax")->value == Value{Scalar{1.25}});
+    const auto& area = saved->objectives().front().entries[0].back();
+    CHECK(std::get<ConditionSpecies>(area.species) == ConditionSpecies::moveAny);
+    CHECK(area.payload == std::vector<Scalar>{-128.5, 320.25, 256.5});
+}
+
 TEST_CASE("objectives/refused resolve logs once and preserves bytes revision dirty redo budget and future IDs")
 {
     for (int shape = 0; shape < 9; ++shape) {
