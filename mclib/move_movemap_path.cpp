@@ -590,7 +590,7 @@ long MoveMap::calcPathJUMP (const mc2_move::PathQuery& query, mc2_move::SolverSc
 
 			int succRow = bestRow + cellShift[cellOffsetIndex++];
 			int succCol = bestCol + cellShift[cellOffsetIndex++];
-			if (succRow > 0 && succRow < height_loc && succCol > 0 && succCol < width_loc) {
+			if (succRow >= 0 && succRow < height_loc && succCol >= 0 && succCol < width_loc) {
 
 				MoveMapNodePtr succMapNode = &std::mdspan<MoveMapNode, std::dextents<std::size_t, 2>>(map.data(), static_cast<std::size_t>(maxHeight), static_cast<std::size_t>(max_width_loc))[succRow, succCol];
                 int cost = succMapNode->cost;

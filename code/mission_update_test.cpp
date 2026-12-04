@@ -6,6 +6,7 @@
 #include "unit_stance.h"
 #include "brain_execution_policy.h"
 #include "jump_target.h"
+#include "net/runtime.h"
 
 extern float worldUnitsPerMeter;
 namespace {
@@ -105,8 +106,17 @@ const char* missionTestStatus(int state) {
 }
 }
 
+#ifdef MC2_SCRIPTED_MOVES_FIXTURE
+bool CObjective::CompleteForMissionTest() {
+    if (!IsActive() || m_resolved)
+        return false;
+    ResolveSuccess();
+    return true;
+}
+#endif
+
 void Mission::updateMissionTest(bool report) {
-    if (!mc2::gate::get<"MC2_PLAY_MISSION">() || MPlayer || !Team::home || !Commander::home) return;
+    if (!mc2::gate::get<"MC2_PLAY_MISSION">() || MPlayer || mc2::net::active() || !Team::home || !Commander::home) return;
     auto& test = missionTest;
     if (test.finished) return;
     if (!report) {
@@ -117,6 +127,24 @@ void Mission::updateMissionTest(bool report) {
         // Dev-only: send the home lance to a world position ("x,y"), re-ordered every ~30 s until it is near.
         // Used to settle "do the enemies react when the player is inside their radius".
         const std::string gotoSpec = mc2::gate::str<"MC2_PLAY_MISSION_GOTO">();
+        // Complete selected objective ordinals after the initial mover sample.
+        // Their authored success actions run before ABL evaluates the next trigger.
+#ifdef MC2_SCRIPTED_MOVES_FIXTURE
+        if (gotoSpec.starts_with("complete:")) {
+            if (scenarioTime >= 10.0f && eye && !eye->inMovieMode) {
+                const auto selected = "," + gotoSpec.substr(9) + ",";
+                int id = 0;
+                for (auto* objective : Team::home->objectives) {
+                    if (selected.find(std::format(",{},", id)) != std::string::npos
+                        && objective->ReportedStatus() == OS_UNDETERMINED
+                        && objective->CompleteForMissionTest())
+                        mc2::fmt::print_err("Mission test completed objective {} at {:.2f} s\n", id, scenarioTime);
+                    ++id;
+                }
+            }
+            return;
+        }
+#endif
         static int gotoTick = 0;
         // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
         if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
