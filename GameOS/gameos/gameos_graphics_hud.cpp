@@ -355,6 +355,9 @@ static bool vkHudDrawRepresentable(const mc2vk::VkHudDraw& draw)
 
 void gosRenderer::flushHUDBatch()
 {
+    // Consume the front-end assertion even when Vulkan queues or drops the batch.
+    s_uiCanvasLatch = std::exchange(s_uiCanvasAssert, false);
+
     if (hudBatch_.empty()) {
         hudFlushed_ = true;
         return;
@@ -490,8 +493,8 @@ void gosRenderer::flushHUDBatch()
         // matching the viewport-relative mouse normalize; like the menu canvas, every call is remapped.
         const bool menuCanvas = tune_mode::activeSceneRect(
             Environment.drawableWidth, Environment.drawableHeight, bx, by, bw, bh) ||
-            (s_uiCanvasAssert && gos_ComputeUiCanvasBox(
-                Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh));
+            gos_ComputeUiCanvasBox(
+                Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
         const bool hudCanvas = !menuCanvas && gos_ComputeHudCanvasBox(
             Environment.drawableWidth, Environment.drawableHeight, &bx, &by, &bw, &bh);
         if (menuCanvas || hudCanvas)
@@ -736,11 +739,6 @@ void gosRenderer::flushHUDBatch()
     // the next frame's non-exempt HUD recording. Callers (cursor sprite, modal
     // dialogs) set it true around their own draws; this is the single reset.
     s_hud_scale_exempt = false;
-
-    // UI-ASPECT-ANCHOR-1: latch this frame's canvas assert for early-next-frame
-    // consumers (mouse normalize runs before any render code), then re-arm.
-    s_uiCanvasLatch  = s_uiCanvasAssert;
-    s_uiCanvasAssert = false;
 
     render_contract::endPassScope(render_contract::PassIdentity::UI,
                                   "gosRenderer_flushHUDBatch");

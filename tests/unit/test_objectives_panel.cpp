@@ -1,6 +1,8 @@
 #include "doctest.h"
 #include "objectives_panel.h"
+#include "RenderCore/CursorMap.h"
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace {
@@ -17,6 +19,23 @@ struct gosRenderer {
     void endHudPanel(size_t firstDraw, float scale);
 };
 #include "objectives_batch.inc"
+}
+
+TEST_CASE("cursor map: window and drawable canvas round trip") {
+    for (auto [w, h] : {std::array{800, 600}, std::array{1024, 768},
+                        std::array{1920, 1080}, std::array{3440, 1440}}) {
+        for (float dpi : {1.0f, 1.25f, 2.0f}) {
+            const int dw = static_cast<int>(w * dpi), dh = static_cast<int>(h * dpi);
+            int bx, by, bw, bh;
+            computeUiCanvas16x9(dw, dh, &bx, &by, &bw, &bh);
+            const auto draw = mc2::makeCursorMap(800, 600, bx, by, bw, bh, dw, dh, w, h);
+            const auto input = mc2::makeCursorMap(1, 1, bx, by, bw, bh, dw, dh, w, h);
+            for (float x : {0.0f, 19.0f, w * 0.5f, w - 1.0f})
+                CHECK(std::abs(draw.x(input.inverseX(x) * 800) - x) <= 1.0f);
+            for (float y : {0.0f, 19.0f, h * 0.5f, h - 1.0f})
+                CHECK(std::abs(draw.y(input.inverseY(y) * 600) - y) <= 1.0f);
+        }
+    }
 }
 
 TEST_CASE("objectives panel: stock size through 1080p and slower growth above") {

@@ -18,6 +18,7 @@
 #include "Gates/gate.h"
 #include "mc2fmt.h"
 #include "tune_mode_state.h"
+#include "RenderCore/CursorMap.h"
 
 // The one SDL window (owned by gos_render). Used to normalize the raw mouse by
 // the SAME coordinate space SDL delivers mouse-motion events in (window points),
@@ -207,6 +208,18 @@ void gos_TestSetRawMouse(float winPtX, float winPtY)
 // You may pass zero as any parameter you do not wish to query
 //
 ////////////////////////////////////////////////////////////////////////////////
+static mc2::CursorMap mouseCanvasMap(int winW, int winH)
+{
+    const int dw = Environment.drawableWidth > 0 ? Environment.drawableWidth : winW;
+    const int dh = Environment.drawableHeight > 0 ? Environment.drawableHeight : winH;
+    int bx, by, bw, bh;
+    if (!tune_mode::activeSceneRect(dw, dh, bx, by, bw, bh) &&
+        !gos_ComputeUiCanvasBox(dw, dh, &bx, &by, &bw, &bh))
+        gos_Compute43Box(dw, dh, &bx, &by, &bw, &bh);
+
+    return mc2::makeCursorMap(1.0f, 1.0f, bx, by, bw, bh, dw, dh, winW, winH);
+}
+
 void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDelta, int* pYDelta, int* pWheelDelta, DWORD* pButtonsPressed )
 {
     // MOUSE-DPI-COORD (BUG-A fix): normalize the raw mouse by the SDL WINDOW size
@@ -230,35 +243,9 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
 
     const input::MouseInfo* mi = input::getMouseInfo();
 
-    // [FORCE-43 v1] When the frame is pillarboxed, the visible 0..1 span is the
-    // centered 4:3 box, not the full drawable. Normalize relative to the box so
-    // the existing viewMul transform (and thus world pick) lands on the same
-    // pixels the scene was composited into. Outside the box -> <0 or >1 (no hit).
-    int bx, by, bw, bh;
-    // UI-ASPECT-ANCHOR-1: on front-end frames the UI draws into the centered
-    // 16:9 canvas, so normalize mouse relative to that box (same convention as
-    // the FORCE-43 branch below). Inactive in mission (never asserted) so the
-    // world-pick viewMul transform is untouched. Tune mode: the game (scene and HUD)
-    // runs inside the central viewport, so world pick and HUD hit-tests see that box.
-    if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh) ||
-        gos_ComputeUiCanvasBox(winW, winH,
-                               &bx, &by, &bw, &bh)) {
-        if(pXPosition)
-            *pXPosition = (mi->x_ - static_cast<float>(bx)) / static_cast<float>(bw);
-        if(pYPosition)
-            *pYPosition = (mi->y_ - static_cast<float>(by)) / static_cast<float>(bh);
-    } else if (gos_Compute43Box(winW, winH,
-                         &bx, &by, &bw, &bh)) {
-        if(pXPosition)
-            *pXPosition = (mi->x_ - static_cast<float>(bx)) / static_cast<float>(bw);
-        if(pYPosition)
-            *pYPosition = (mi->y_ - static_cast<float>(by)) / static_cast<float>(bh);
-    } else {
-        if(pXPosition)
-            *pXPosition = mi->x_ / w;
-        if(pYPosition)
-            *pYPosition = mi->y_ / h;
-    }
+    const auto canvas = mouseCanvasMap(winW, winH);
+    if (pXPosition) *pXPosition = canvas.inverseX(mi->x_);
+    if (pYPosition) *pYPosition = canvas.inverseY(mi->y_);
 
     // MC2_MOUSE_RECON: env-gated one-shot-ish confirm log. Prints the raw mouse,
     // both candidate denominators, and the resulting normalized coord so the
@@ -280,6 +267,7 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
         float snx, sny;
         if (input::scriptMouseNorm(&snx, &sny)) {
             // Script points use the full display, like physical input above.
+            int bx, by, bw, bh;
             if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh)) {
                 snx = (snx * w - bx) / bw;
                 sny = (sny * h - by) / bh;
@@ -342,28 +330,8 @@ void __stdcall gos_SetMousePosition( float XPosition, float YPosition )
         SDL_GetWindowSize(g_sdl_window, &winW, &winH);
         if (winW <= 0) winW = Environment.drawableWidth;
         if (winH <= 0) winH = Environment.drawableHeight;
-        const float w = static_cast<float>(winW);
-        const float h = static_cast<float>(winH);
-        // [FORCE-43 v1] Inverse of the box-relative normalize in gos_GetMouseInfo:
-        // map the 0..1 box coordinate back into window-point pixels.
-        int bx, by, bw, bh;
-        // UI-ASPECT-ANCHOR-1: inverse of the canvas-relative normalize above (tune viewport first, as there).
-        if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh) ||
-            gos_ComputeUiCanvasBox(winW, winH,
-                                   &bx, &by, &bw, &bh)) {
-            mc2::platform::WarpCursor(g_sdl_window,
-                                  static_cast<int>((static_cast<float>(bx) + XPosition * static_cast<float>(bw))),
-                                  static_cast<int>((static_cast<float>(by) + YPosition * static_cast<float>(bh))));
-        } else if (gos_Compute43Box(winW, winH,
-                             &bx, &by, &bw, &bh)) {
-            mc2::platform::WarpCursor(g_sdl_window,
-                                  static_cast<int>((static_cast<float>(bx) + XPosition * static_cast<float>(bw))),
-                                  static_cast<int>((static_cast<float>(by) + YPosition * static_cast<float>(bh))));
-        } else {
-            mc2::platform::WarpCursor(g_sdl_window,
-                                  static_cast<int>((XPosition * w)),
-                                  static_cast<int>((YPosition * h)));
-        }
+        const auto canvas = mouseCanvasMap(winW, winH);
+        mc2::platform::WarpCursor(g_sdl_window, canvas.x(XPosition), canvas.y(YPosition));
     }
 }
 
