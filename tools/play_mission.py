@@ -17,26 +17,30 @@ from sim_determinism import headless_exit_ok
 
 DEFAULT_INSTALL = (INSTALL_ROOT + '/claude-player-brain-l1')
 
-# Stock mission FIT part IDs and ABL patrol points (world units). The Mt. Cho
-# report identifies no unit, so its hangar patrol is only a positive control.
+# Stock mission FIT part, spawn position, and ABL waypoint (world units).
+# Runtime part IDs are reassigned at load. Mt. Cho gives us a patrol control
+# because the report identifies no units there.
 ISSUE_10_WAYPOINTS = {
-    "mc2_03": [(11, "Mobile HQ", -1728, -3008), (14, "Cargo Truck", -1728, -3008),
-               (15, "Ordnance Truck", -1728, -3008), (16, "Fuel Truck", -1728, -3008),
-               (33, "Starslayer", -5312, -1216)],
-    "mc2_16": [(28, "Shadow Cat", 5184, -2539), (29, "JaegerMech", 5184, -2539),
-               (38, "Hetzer", 5184, -2539)],
-    "mc2_17": [(8, "Highlander (center)", -5056, -1770),
-               (38, "Highlander (guard)", -6636, -661), (39, "Highlander (guard)", -6636, -661),
-               *[(part, "Liao wave", x, y) for part, x, y in (
+    "mc2_03": [(11, "Mobile HQ", -917, -6251, -1728, -3008),
+               (14, "Cargo Truck", -619, -6251, -1728, -3008),
+               (15, "Ordnance Truck", -704, -6251, -1728, -3008),
+               (16, "Fuel Truck", -789, -6251, -1728, -3008),
+               (33, "Starslayer", -6208, -2069, -5312, -1216)],
+    "mc2_16": [(part, name, 7445, y, 5184, -2539) for part, name, y in (
+        (28, "Shadow Cat", -3648), (29, "JaegerMech", -3733), (38, "Hetzer", -3861))],
+    "mc2_17": [(8, "Highlander (center)", -5483, -832, -5056, -1770),
+               (38, "Highlander (guard)", -5739, -1173, -6636, -661),
+               (39, "Highlander (guard)", -5013, -789, -6636, -661),
+               *[(part, "Liao wave", x, -7445, x, y) for part, x, y in (
                    (29, 448, -6976), (30, 491, -6976), (31, 405, -6976), (32, 661, -6890),
                    (33, 533, -6976), (34, 704, -6890), (35, 747, -6890), (36, 619, -6890),
                    (37, 363, -6976))]],
-    "mc2_18": [(part, name, x, 5142) for part, name, x in (
-        (16, "Hunchback", 4373), (17, "Hunchback", 4331), (18, "Sha Yu", 4416),
-        (19, "Sha Yu", 4245), (20, "Sha Yu", 4288), (43, "Sha Yu", 4459))],
-    "mc2_19": [(47, "Starslayer (hangar patrol)", -1045, -5568)],
-    "mc2_20": [(28, "Starslayer (MOG escort)", -5397, 3093),
-               (29, "Starslayer (MOG escort)", -5227, 3264)],
+    "mc2_18": [(part, name, x, 7531, x - 213, 5142) for part, name, x in (
+        (16, "Hunchback", 4587), (17, "Hunchback", 4544), (18, "Sha Yu", 4629),
+        (19, "Sha Yu", 4459), (20, "Sha Yu", 4501), (43, "Sha Yu", 4672))],
+    "mc2_19": [(47, "Starslayer (hangar patrol)", 1643, -5568, -1045, -5568)],
+    "mc2_20": [(28, "Starslayer (MOG escort)", -6165, 3008, -5823, 789),
+               (29, "Starslayer (MOG escort)", -5995, 3179, -5653, 960)],
 }
 
 
@@ -50,11 +54,17 @@ def check_waypoints(text, mission, ai, seconds):
         elif time <= seconds:
             samples.setdefault(int(match[2]), []).append((time, float(match[3]), float(match[4])))
     passed = True
-    for part, name, x, y in ISSUE_10_WAYPOINTS[mission]:
-        distances = [(hypot(px - x, py - y), t) for t, px, py in samples.get(part, ())]
+    for part, name, spawn_x, spawn_y, x, y in ISSUE_10_WAYPOINTS[mission]:
+        matches = []
+        for mover_id, positions in samples.items():
+            _, first_x, first_y = positions[0]
+            if hypot(first_x - spawn_x, first_y - spawn_y) <= 2:
+                matches.append(mover_id)
+        mover_id = matches[0] if len(matches) == 1 else None
+        distances = [(hypot(px - x, py - y), t) for t, px, py in samples.get(mover_id, ())]
         arrival = next((t for distance, t in distances if distance <= 96), None)
         closest = f"{min(distances)[0]:.1f}" if distances else "unobserved"
-        print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} unit={name!r} waypoint={x},{y} "
+        print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} mover={mover_id} unit={name!r} waypoint={x},{y} "
               f"arrival={arrival} closest={closest} verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
         passed &= arrival is not None
     return passed
