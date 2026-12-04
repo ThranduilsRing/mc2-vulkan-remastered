@@ -87,7 +87,8 @@ def unchanged(stage, worker, cloned):
         return f"file set changed: {sorted(set(now) ^ set(cloned))[:5]}"
     for rel in now:
         ours, theirs = worker / rel, stage / rel
-        if now[rel] != cloned[rel] or not (os.path.samefile(ours, theirs) or ours.read_bytes() == theirs.read_bytes()):
+        # Bytes decide: the importer rewrites the compat report with the same content on every import.
+        if not (os.path.samefile(ours, theirs) or ours.read_bytes() == theirs.read_bytes()):
             return f"changed file {rel}"
     return None
 
