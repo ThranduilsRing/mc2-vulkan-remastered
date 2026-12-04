@@ -1775,14 +1775,6 @@ objective_status_type CObjective::Status() {
 	}
 }
 
-bool CObjective::CompleteForMissionTest() {
-	if (!IsActive() || m_resolved)
-		return false;
-	ObservationTraversal traversal("mission_test");
-	ResolveSuccess();
-	return true;
-}
-
 void CObjective::ResolveSuccess() {
 	m_resolved = true;
 	m_changedStatus = true;
