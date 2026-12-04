@@ -15,7 +15,7 @@ I have attempted to keep the spirit of MC2, while also having the viewpoint of "
 
 I have moved almost everything to modern/latest Khronos Group techniques. KTX2 / BCX textures, glTF, gpu-driven most things, compute, mesh, fragment shaders, slang. I am by no means done, I want to continue to implement the latest graphics features. Ray tracing has the base work done but is not enabled yet. 
 
-I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include replacing SDL2 with SDL3, having the ingest able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3d software that natively supports this) and modern .gltf/glb formats. 
+I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include replacing SDL2 with SDL3, having the engine able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3d software that natively supports this) and modern .gltf/glb formats. 
 
 I started this as a remaster but really would like it to be the start of an "openBattletech" engine. 
 
