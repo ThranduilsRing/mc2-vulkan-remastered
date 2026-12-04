@@ -104,6 +104,8 @@ void select(EntityId id) {
 void focus() { inspector = true; focusInspector = true; }
 void result(std::expected<void, LoadError> edit) {
     status = edit ? "Applied" : edit.error().reason;
+    if (!edit && ui_script::enabled())
+        std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
 }
 void sync() {
     if (revision == document->revision()) return;
