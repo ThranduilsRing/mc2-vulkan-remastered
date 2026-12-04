@@ -876,9 +876,12 @@ def dedupe_release_tree_textures(directory):
     fields = ("normal", "orm", "albedo", "teamMask")
     paths = {slot[field] for slot in slots for field in fields
              if slot.get(field, "").endswith(".ktx2")}
-    variants = Counter(name.lower() for name in paths)
+    details = {path.relative_to(directory).as_posix() for path in directory.glob("*/detail/*.ktx2")
+               if path.name.lower().endswith(("_normal.ktx2", "_orm.ktx2"))}
+    candidates = paths | details
+    variants = Counter(name.lower() for name in candidates)
     canonical, aliases = {}, {}
-    for name in sorted(paths):
+    for name in sorted(candidates, key=lambda name: (name not in paths, name)):
         path = directory / name
         if (Path(name).is_absolute() or ".." in name or ":" in name or "\\" in name
                 or variants[name.lower()] > 1 or path.stem.lower() in external or not path.is_file()):

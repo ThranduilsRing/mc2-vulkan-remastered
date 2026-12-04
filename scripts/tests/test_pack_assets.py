@@ -25,6 +25,13 @@ def test_release_tree_details_keep_all_manifest_and_external_consumers(tmp_path)
     texture = pa.build_ktx2(levels)
     for name in ("a", "b", "external-glb", "external-gltf"):
         (tmp_path / f"{name}.ktx2").write_bytes(texture + (b"\0" if name == "b" else b""))
+    spare = tmp_path / "unlisted/detail/0_normal.ktx2"
+    spare.parent.mkdir(parents=True)
+    spare.write_bytes(texture)
+    for tree in ("unlisted", "other"):
+        detail = tmp_path / tree / "detail/0_orm.ktx2"
+        detail.parent.mkdir(parents=True, exist_ok=True)
+        detail.write_bytes(pa.build_ktx2(levels, kvd=pa.kvd_for("orm")))
     (tmp_path / "metadata.ktx2").write_bytes(pa.build_ktx2(levels, kvd=pa.kvd_for("other")))
     gltf = {"images": [{"uri": "external%2Dglb.png"}]}
     chunk = json.dumps(gltf).encode()
@@ -42,7 +49,10 @@ def test_release_tree_details_keep_all_manifest_and_external_consumers(tmp_path)
     manifest = tmp_path / "models.json"
     manifest.write_text(json.dumps(models))
 
-    assert pa.dedupe_release_tree_textures(tmp_path) == len(texture) + 1
+    orm = tmp_path / "other/detail/0_orm.ktx2"
+    assert pa.dedupe_release_tree_textures(tmp_path) == 2 * len(texture) + 1 + orm.stat().st_size
+    assert not spare.exists()
+    assert not (tmp_path / "unlisted/detail/0_orm.ktx2").exists()
     slots[0]["normal"] = slots[1]["albedo"] = "a.ktx2"
     assert json.loads(manifest.read_text()) == models
     assert sorted(path.stem for path in tmp_path.glob("*.ktx2")) == [
