@@ -162,7 +162,7 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
     static std::array<ConditionSpecies, 2> choices{ConditionSpecies::elapsed, ConditionSpecies::elapsed};
     auto& species = choices[list / 2];
     const auto chosen = std::ranges::find(schema, species, &ConditionSpec::species);
-    if (ImGui::BeginCombo("Condition type", chosen->name.data())) {
+    if (ImGui::BeginCombo("Condition type", chosen->name.data(), ImGuiComboFlags_HeightLargest)) {
         for (const auto& spec : schema)
             if (ImGui::Selectable(spec.name.data(), species == spec.species)) species = spec.species;
         ImGui::EndCombo();
