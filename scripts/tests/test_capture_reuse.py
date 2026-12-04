@@ -81,7 +81,7 @@ def _tree(path):
     return {str(p): (p.read_bytes() if p.is_file() else None) for p in sorted(path.rglob("*"))}
 
 
-def test_previous_after_set_is_found_through_the_real_gate_plan(tmp_path, monkeypatch):
+def test_previous_after_set_is_found_through_the_real_gate_plan(tmp_path, monkeypatch, local_gate_host):
     """Window N stores capture-after from execute(); window N+1's main() plan must find it. Nothing here builds a
     capture command by hand: both rows come out of main() -> plan() -> affected_plan() -> install_plan()."""
     import functools

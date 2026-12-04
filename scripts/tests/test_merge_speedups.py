@@ -373,7 +373,7 @@ def test_gate_dry_run_never_executes(monkeypatch, capsys):
     assert "tier1 | DRY-RUN" in capsys.readouterr().out
 
 
-def test_gate_reports_all_failed_stages(monkeypatch, capsys, tmp_path):
+def test_gate_reports_all_failed_stages(monkeypatch, capsys, tmp_path, local_gate_host):
     from contextlib import contextmanager
     import merge_gate as gate
     monkeypatch.setattr(gate, "check_capture_commit", lambda *a: None)  # synthetic launch commands
@@ -394,7 +394,7 @@ def test_gate_reports_all_failed_stages(monkeypatch, capsys, tmp_path):
 
 
 @pytest.mark.parametrize("failed", ["contracts", "harnesses"])
-def test_gate_offline_failure_still_fails_overlapped_gate(monkeypatch, failed):
+def test_gate_offline_failure_still_fails_overlapped_gate(monkeypatch, failed, local_gate_host):
     import merge_gate as gate
     from contextlib import nullcontext
     from smoke_lib import host_lease
@@ -448,7 +448,7 @@ def test_gate_recursion_guard_precedes_git_and_execution(monkeypatch, marker):
         assert exc.value.code == 2
 
 
-def test_gate_children_are_marked(monkeypatch):
+def test_gate_children_are_marked(monkeypatch, local_gate_host):
     import merge_gate as gate
     monkeypatch.setattr(gate, "git", lambda *a: "head")
     seen = []
@@ -475,7 +475,7 @@ def test_gate_stage_selection():
     assert names.index("mods") > last_proof
 
 
-def test_gate_keep_going_runs_past_a_failed_offline_stage(monkeypatch, capsys):
+def test_gate_keep_going_runs_past_a_failed_offline_stage(monkeypatch, capsys, local_gate_host):
     import merge_gate as gate
     monkeypatch.delenv("MC2_HOST_LEASE_BATCH", raising=False)
     monkeypatch.setattr(gate, "git", lambda *a: "head")
@@ -726,7 +726,7 @@ def test_gate_logs_lease_holder_and_age(monkeypatch, capsys):
     assert "pid=123" in output and "held=60s" in output and "capture lane" in output
 
 
-def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys):
+def test_gate_log_includes_child_stdout_and_stderr(tmp_path, monkeypatch, capsys, local_gate_host):
     import merge_gate as gate
     from contextlib import nullcontext
     from smoke_lib import host_lease
@@ -1020,7 +1020,7 @@ def test_offline_stages_overlap_deploy(monkeypatch):
 
 
 @pytest.mark.parametrize('with_determinism', [True, False])
-def test_auxiliary_determinism_uses_copy_while_saves_stay_serial(tmp_path, monkeypatch, with_determinism):
+def test_auxiliary_determinism_uses_copy_while_saves_stay_serial(tmp_path, monkeypatch, with_determinism, local_gate_host):
     import threading
     from contextlib import contextmanager
     import merge_gate as gate
@@ -1170,7 +1170,7 @@ def test_game_batch_releases_and_reaps_its_holder(monkeypatch, fail):
     assert [c[0] for c in calls] == ["hold", "release", "wait"]
 
 
-def test_only_capture_stages_take_the_exclusive_hold_one_at_a_time(monkeypatch):
+def test_only_capture_stages_take_the_exclusive_hold_one_at_a_time(monkeypatch, local_gate_host):
     monkeypatch.delenv("MC2_HOST_LEASE_BATCH", raising=False)
     from contextlib import contextmanager
     import merge_gate as gate
@@ -1284,7 +1284,7 @@ def test_gate_base_refused_when_nifty_unresolvable(tmp_path, monkeypatch):
         gate.main(["--dry-run", "--nightly", "--proofs-dir", str(tmp_path / "proof")])
 
 
-def test_blocked_capture_reports_missing_proof_without_launching(monkeypatch, capsys):
+def test_blocked_capture_reports_missing_proof_without_launching(monkeypatch, capsys, local_gate_host):
     from contextlib import contextmanager
     import merge_gate as gate
     monkeypatch.setattr(gate, "check_capture_commit", lambda *a: None)  # synthetic launch commands
@@ -1401,8 +1401,7 @@ def test_in_gate_flag_only_on_game_stages():
     for name in ("contracts", "harnesses", "pytest"):
         assert gate.gate_env(name) == {}
     for name in ("tier1", "mods", "saveload-mc2_01", "determinism-mc2_03"):
-        from smoke_lib import host_lease
-        assert {k: v for k, v in gate.gate_env(name).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1", "MC2_VK_DEVICE": host_lease.lane_devices()[0]}   # the PC gate fallback pins slot 0's GPU
+        assert {k: v for k, v in gate.gate_env(name).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1", "MC2_VK_DEVICE": "2070"}
 
 
 def test_conftest_clears_inherited_gate_flag():
@@ -1424,10 +1423,9 @@ def test_preflight_names_the_exact_rebuild_for_a_stale_viewer_and_main_exe(tmp_p
     fps = {"mc2.exe": dict(present=True, sha="aaaaaaaaaaaa", dirty=0),
            "mc2_asset_viewer.exe": dict(present=True, sha="aaaaaaaaaaaa", dirty=0)}
     monkeypatch.setattr(exe_fingerprint, "extract", lambda p: fps[Path(p).name])
-    monkeypatch.setattr(exe_fingerprint, "build_current", lambda *a: True)   # mc2.exe: a build-input-identical ancestor is fine
     gate.preflight("bbbbbbbbbbbb", tmp_path, 1, [], seed=tmp_path)
     out = capsys.readouterr().out
-    assert "mc2_asset_viewer.exe stale or dirty" in out and "mc2.exe stale" not in out   # the viewer needs the exact HEAD
+    assert "mc2_asset_viewer.exe stale or dirty" in out and "mc2.exe stale or dirty" in out
     assert "fix: cd " in out and out.split("fix: cd ")[1].splitlines()[0].endswith("&& py -3 scripts/ninja_build.py")
 
 

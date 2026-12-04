@@ -13,9 +13,9 @@ I have also spent significant time getting the existing community campaigns (~35
 
 I have attempted to keep the spirit of MC2, while also having the viewpoint of "if this game were built today, what would it look like?" I will not always hit that mark, but all of this is open source and you are welcome to modify it and to make a pull request or provide feedback. Generally my philosophy with this remaster is to keep the base assets (plus community assets) and use modern techniques to bring them to 'life.' 
 
-I have moved almost everything to modern/latest Khronos Group techniques. KTX2 / BCX textures, glTF, gpu-driven most things, compute, mesh, fragment shaders, slang. I am by no means done, I want to continue to implement the latest graphics features. Ray tracing has the base work done but is not enabled yet. 
+I have moved almost everything to modern/latest Khronos Group techniques. KTX2 / BCX textures, glTF, gpu-driven most things, compute, mesh, fragment shaders, slang. I am by no means done, I want to continue to implement the latest graphics features. Ray-traced sun shadows are on by default for mechs, vehicles and props, with a shadow-map fallback on hardware without ray tracing; more ray-traced features are next. 
 
-I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include replacing SDL2 with SDL3, having the ingest able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3d software that natively supports this) and modern .gltf/glb formats. 
+I have also removed nearly every legacy dependency onto the latest versions. Essentially, I spent most of 2026 paying down the "tech debt" of 25 years. Examples include bringing the code up to C++23, replacing SDL2 with SDL3 - including for audio, (supporting future devices is easier), moving the renderer to Vulkan, porting the original hand-rolled "Stuff" math library to GLM, rebuilding multiplayer on ENet, and having the engine able to ingest both the original .fbx models (it is actually quite difficult to find a modern 3d software that natively supports this) and modern .gltf/glb formats. Generally I have tried to bring up to modern / edge so that future efforts with this engine and game are easier and more maintainable 
 
 I started this as a remaster but really would like it to be the start of an "openBattletech" engine. 
 
@@ -38,7 +38,7 @@ As of now (11/14/26) I am updating in real time. I will cut a release when I fee
 | Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux) |
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
 | Platforms | Windows 10/11 x64 (full game); native Linux build (engine and tests) |
-| Content | Stock campaign plus community campaigns (19 campaigns, roughly 400 missions) |
+| Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
 | Art | Remastered building kit by default; an Options setting or `--classic-assets` switches to Classic art |
 | Tests | About 3,000 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
 
@@ -49,7 +49,7 @@ What is in the code today:
 - **Vulkan renderer** built on volk and VMA, with shaders compiled offline to SPIR-V (glslang, plus Slang for newer compute shaders) and checked against their reflection.
 - **GPU-driven frame**: compute culling and indirect draws for terrain, GPU-instanced batching for buildings, props and trees, GPU-skinned mechs, and hierarchical-Z occlusion culling.
 - **Terrain and water**: chunked terrain LOD with PBR material splatting, and high-resolution water with reflections.
-- **Lighting and post**: cascaded shadow maps, baked terrain shadows, cloud shadows, HDRI sky, image-based ambient on props, SMAA/FXAA, impact decals, and PBR materials. Ray tracing has groundwork only and is not enabled.
+- **Lighting and post**: cascaded shadow maps, baked terrain shadows, cloud shadows, HDRI sky, image-based ambient on props, SMAA/FXAA, impact decals, and PBR materials. Ray-traced sun shadows are on by default: mechs, vehicles and non-swaying props cast traced shadows near the camera (alpha-cutout parts use their real cutouts), terrain self-shadowing is baked with ray tracing at map load, trees and distant shadows stay on shadow maps, and hardware without ray tracing falls back to raster shadows.
 - **Textures and models**: KTX2 with BC-compressed textures and glTF models, produced by an offline cooker (`tools/content_pipeline`) from glTF, ASE or FBX sources.
 - **Simulation**: a fixed 30 Hz tick independent of frame rate and camera, with determinism checks on Windows and Linux. Save formats are unchanged.
 - **Engine modernization**: the hand-rolled math library was replaced by glm, custom containers and heaps by the standard library and the CRT allocator, ad-hoc logging by a single `std::format`-based facade, and `MC2_*` environment switches by a typed, compile-time-checked gate table. A ratchet (`tools/cxx17_ratchet`) counts legacy idioms per directory and only allows the counts to go down.

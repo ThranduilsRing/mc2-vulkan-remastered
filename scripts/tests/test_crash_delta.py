@@ -37,7 +37,7 @@ def _bundle(crashes, label, text, minidump=False):
 
 
 @pytest.fixture
-def offline(monkeypatch):
+def offline(monkeypatch, local_gate_host):
     monkeypatch.setattr(gate, "git", lambda *a: "head")
     monkeypatch.setattr(gate, "gate_env", lambda *a, **kw: {})
     monkeypatch.setattr(gate, "ACTIVE_STATE", None)
