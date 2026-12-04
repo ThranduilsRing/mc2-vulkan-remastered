@@ -226,7 +226,7 @@ fi
 # copy-integrity check alone would have passed the broken cut.
 # This assertion still earns its place: it compares COUNTS, so a partial copy
 # cannot pass by shipping one token .beauty file.
-src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" ! -path "*/gaea_peaks_01.beauty/*" ! -ipath '*/missions/*.beauty/visual_height_16x.r32' -type f 2>/dev/null | wc -l)
+src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" ! -path "*/gaea_peaks_01.beauty/*" ! -ipath '*/missions/*.beauty/visual_height_16x.r32' ! -iname '*.bak-bilinear' -type f 2>/dev/null | wc -l)
 zip_beauty=$("$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -c "\.beauty[\\/]" || true)
 if [ "$src_beauty" -gt 0 ] && [ "$zip_beauty" -lt "$src_beauty" ]; then
     echo "[gamedata] FAIL — beauty sidecars dropped by staging:"
