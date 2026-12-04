@@ -913,6 +913,7 @@ static void takeDeviceFault() {
         VkDeviceFaultInfoEXT info{VK_STRUCTURE_TYPE_DEVICE_FAULT_INFO_EXT};
         info.pAddressInfos=infos.empty()?nullptr:infos.data();
         info.pVendorInfos=vendors.empty()?nullptr:vendors.data();
+        counts.vendorBinarySize=0;  // The crash bundle collects textual diagnostics only.
         const VkResult r=vkGetDeviceFaultInfoEXT(ctx.device(),&counts,&info);
         if(r<0) { put("device_fault: read failed (vkGetDeviceFaultInfoEXT=%d)\n",static_cast<int>(r)); return; }
         info.description[sizeof(info.description)-1]=0;

@@ -1167,7 +1167,8 @@ bool record_mech_preview(MechIsland* s, VkCommandBuffer cb, const Mc2MechFrameFe
     MC2_VK_GPU_SCOPE(gpuScope, cb, "VKIsl.MechPreview");
     mc2vk::VulkanContext& dctx = mc2vk::getOrCreateEngineVulkanContext();
     {   // the layout moves + external dependency of the render pass this replaced: colour LOAD over the legacy preview output (SHADER_READ_ONLY ->
-        // COLOR_ATTACHMENT), the unused normal output and the private depth from UNDEFINED
+        // COLOR_ATTACHMENT), the unused normal output and the private depth from UNDEFINED. The last preview's store ops wrote all three, so each
+        // layout move waits on those writes (sync validation: WRITE_AFTER_WRITE on ui.preview.normal/depth).
         constexpr VkPipelineStageFlags2 kPrev = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
                                                 VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
         constexpr VkPipelineStageFlags2 kColorOut = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -1175,8 +1176,9 @@ bool record_mech_preview(MechIsland* s, VkCommandBuffer cb, const Mc2MechFrameFe
                                             kPrev, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, kColorOut,
                                             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
         mc2vk::dynrender::colorImageBarrier(dctx, cb, images[1], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                                            kPrev, 0, kColorOut, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-        mc2vk::dynrender::depthImageBarrier(dctx, cb, images[2], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, kPrev, 0,
+                                            kPrev, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, kColorOut, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        mc2vk::dynrender::depthImageBarrier(dctx, cb, images[2], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, kPrev,
+                                            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                                             VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
                                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
         mc2vk::dynrender::Pass pass;
