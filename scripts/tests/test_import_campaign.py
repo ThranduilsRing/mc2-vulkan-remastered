@@ -1129,6 +1129,15 @@ def test_release_compat_core_promotion_and_override(tmp_path):
     assert (core / "data/objects/common.csv").read_bytes() == b"object,value\r\n"
 
 
+def test_release_typed_text_keys_preserve_values_and_sections():
+    from assets.pack_assets import campaign_match
+
+    raw = b'[Model]\r\nst Name = "Mad Cat" \r\n'
+    assert campaign_match(raw, ".fit", b'[Model]\nst name = "Mad Cat"\n', ".fit") == "text-identical"
+    assert campaign_match(raw, ".fit", b'[Model]\nst name = "mad cat"\n', ".fit") is None
+    assert campaign_match(raw, ".fit", b'[model]\nst name = "Mad Cat"\n', ".fit") is None
+
+
 def test_release_tier_aliases_keep_both_lookup_paths(tmp_path):
     from assets import pack_assets as pa
     from PIL import Image
