@@ -65,6 +65,7 @@ inline constexpr std::uint32_t tagMapDoors = fourcc('G', 'D', 'O', 'R');
 inline constexpr std::uint32_t tagDoorLinks = fourcc('G', 'L', 'N', 'K');
 inline constexpr std::uint32_t tagWarriorStatic = fourcc('W', 'S', 'T', 'A');
 inline constexpr std::uint32_t tagWarrior = fourcc('W', 'A', 'R', 'R');
+inline constexpr std::uint32_t warriorRecordVersion = 2;
 inline constexpr std::uint32_t tagAblEnvironment = fourcc('A', 'B', 'L', 'E');
 inline constexpr std::uint32_t tagObjectSlots = fourcc('O', 'B', 'J', 'S');
 // OBJS v3 permits MECH v2 heat extensions; v2 added counted terrain coverage.
@@ -76,7 +77,7 @@ inline constexpr std::uint32_t tagWeaponNodes = fourcc('W', 'N', 'O', 'D');
 // Sections this build reads and the newest payload version of each. A newer version, or an unknown section flagged
 // required, rejects the file before the running mission is torn down; an unknown optional section is skipped.
 struct KnownSection { std::uint32_t tag; std::uint32_t maxVersion; };
-inline constexpr std::array<KnownSection, 20> knownSections{{{tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 2}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, 1}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
+inline constexpr std::array<KnownSection, 20> knownSections{{{tagStance, 1}, {tagTechBrain, 1},{tagAnimation, 5}, {tagOrders, 2}, {tagBrain, 2}, {tagWorld, 2}, {tagCommander, 1}, {tagTeam, 1}, {tagObjectManager, 1}, {tagWatchList, 1}, {tagMapCells, 1}, {tagMapAreas, 1}, {tagMapDoors, 1}, {tagDoorLinks, 1}, {tagWarriorStatic, 1}, {tagWarrior, warriorRecordVersion}, {tagAblEnvironment, 1}, {tagObjectSlots, objectSlotsVersion}, {tagWeaponNodes, 1}, {tagFix, 1}}};
 
 // Handles retain the compacted pool prefixes, free-slot order and mover-list order.
 // Object records themselves remain in stable handle order for legacy readers.
