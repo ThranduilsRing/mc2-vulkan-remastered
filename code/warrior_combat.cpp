@@ -127,6 +127,16 @@ long MechWarrior::combatDecisionTree (void) {
 
 	MoverPtr myVehicle = getVehicle();
 	Assert(myVehicle != nullptr, 0, " Pilot has no vehicle! ");
+	static const bool s_fireDecisionTrace = mc2::gate::get<"MC2_FIRE_DECISION_TRACE">();
+	const bool traceRefusal = s_fireDecisionTrace && curTacOrder.isCombatOrder() && mc2_diag::tagEnabled("COMBAT");
+	const auto traceTargetRefusal = [&](std::string_view site) {
+		if (!traceRefusal)
+			return;
+		char event[144];
+		mc2::fmt::to_buf(event, "{{\"ev\":\"nofire_target\",\"wid\":{:d},\"tgt_wid\":{:d},\"site\":\"{}\"}}",
+			mc2::fmt::as_i32(vehicleWID), mc2::fmt::as_i32(curTacOrder.targetWID), site);
+		mc2_diag::writeEvent("COMBAT", 1, 0, event);
+	};
 
 	// Let's see if we have ANY ammo...
 	bool outOfAmmo = true;
@@ -185,6 +195,7 @@ long MechWarrior::combatDecisionTree (void) {
 	}
 
 	if (!target && (curTacOrder.code != TACTICAL_ORDER_ATTACK_POINT)) {
+		traceTargetRefusal("no_target");
 		#if WARRIOR_DEBUGGING_ENABLED
 			if (debugFlags & WARRIOR_DEBUG_FLAG_COMBAT) {
 				char s[128];
@@ -197,6 +208,7 @@ long MechWarrior::combatDecisionTree (void) {
 
 	if (target) {
 		if (target->isDestroyed()) {
+			traceTargetRefusal("destroyed");
 			#if WARRIOR_DEBUGGING_ENABLED
 				if (debugFlags & WARRIOR_DEBUG_FLAG_COMBAT) {
 					char s[128];
@@ -208,6 +220,7 @@ long MechWarrior::combatDecisionTree (void) {
 		}
 
 		if (target->isDisabled() && !lastTargetObliterate) {
+			traceTargetRefusal("disabled");
 			#if WARRIOR_DEBUGGING_ENABLED
 				if (debugFlags & WARRIOR_DEBUG_FLAG_COMBAT) {
 					char s[128];
@@ -304,9 +317,10 @@ long MechWarrior::combatDecisionTree (void) {
 					if ( attackType != ATTACK_CONSERVING_AMMO || myVehicle->getWeaponIsEnergy(weaponIndex))
 					{
 						float dmgDone = 0.0f;
-						if ( NO_ERR == myVehicle->fireWeapon(target, targetTime, myVehicle->numOther + curWeapon, attackType, aimLocation, targetPoint, dmgDone) )
+						if ( NO_ERR == myVehicle->fireWeapon(target, targetTime, myVehicle->numOther + curWeapon, attackType, aimLocation, targetPoint, dmgDone) ) {
 							cantConserve = FALSE;
-						firedWeapon = true;
+							firedWeapon = true;
+						}
 						damageDoneToTarget += dmgDone;
 					}
 				}
@@ -325,12 +339,9 @@ long MechWarrior::combatDecisionTree (void) {
 	// probe to split LOS from fire-arc within NOT_LOCKED. Naturally throttled to
 	// the combat-update cadence (this function re-arms combatUpdate above).
 	{
-		static const bool s_fireDecisionTrace =
-			mc2::gate::get<"MC2_FIRE_DECISION_TRACE">();
-		if (s_fireDecisionTrace && !firedWeapon && curTacOrder.isCombatOrder() &&
-			mc2_diag::tagEnabled("COMBAT")) {
+		if (traceRefusal && !firedWeapon) {
 			std::array<long, 6> tally = {0, 0, 0, 0, 0, 0};	// [0]=rd [1]=am [2]=rn [3]=lk [4]=ch [5]=hot
-			for (long tw = 0; tw < myVehicle->numWeapons; tw++) {
+			for (long tw = 0; weaponsStatusResult >= 0 && tw < myVehicle->numWeapons; tw++) {
 				switch (weaponsStatus[tw]) {
 					case WEAPON_STATUS_NOT_READY:	tally[0]++; break;
 					case WEAPON_STATUS_OUT_OF_AMMO:	tally[1]++; break;
