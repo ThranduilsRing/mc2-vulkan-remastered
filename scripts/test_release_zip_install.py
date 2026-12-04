@@ -558,7 +558,7 @@ def main() -> None:
         rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run)
         rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
         catalogue = json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
-        for title in ("Carver V (MC2X, R08)", "Clan Wars"):
+        for title in ("Carver V (MC2X, R08)", "Carver V (Omnitech,"):
             campaign = next((row for row in catalogue["campaigns"] if row["title"].startswith(title)), None)
             if campaign is None:
                 log(f"FAIL: campaign smoke target missing: {title}")
