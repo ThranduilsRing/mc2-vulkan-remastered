@@ -789,9 +789,8 @@ void SimpleCamera::drawAnimationPanel()
 static std::string stemOfPath(mc2::czstring fileName)
 {
 	std::string nativeName(fileName);
-#ifndef _WIN32
-	std::replace(nativeName.begin(), nativeName.end(), '\\', '/');
-#endif
+	if constexpr (std::filesystem::path::preferred_separator == '/')
+	    std::replace(nativeName.begin(), nativeName.end(), '\\', '/');
 	std::string stem = std::filesystem::path(nativeName).filename().string();
 	if (const auto dot = stem.rfind('.'); dot != std::string::npos)
 		stem.resize(dot);

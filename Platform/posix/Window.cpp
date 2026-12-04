@@ -11,3 +11,5 @@ bool WindowCloaked(SDL_Window*) { return false; }
 bool InputKeyDown(int scancode) { return SDL_GetKeyboardState(nullptr)[scancode]; }
 std::uint32_t InputMouseButtons() { return SDL_GetMouseState(nullptr, nullptr); }
 }
+
+void mc2::platform::ServiceSentMessages() {}

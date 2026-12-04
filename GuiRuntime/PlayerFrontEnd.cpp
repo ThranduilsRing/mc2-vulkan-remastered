@@ -1,3 +1,5 @@
+#include "Platform/NativeFile.hpp"
+#include "Platform/Process.hpp"
 #include "../mclib/campaign_mod_catalogue.h"
 #include "PlayerFrontEnd.h"
 #include "GuiRuntime_internal.h"
@@ -78,12 +80,7 @@ void startImport() {
     importStatus = Json::object();
     // File creation and process/job setup can block too; publish through the future.
     try { importJob.start([]() -> ImportLaunchResult {
-#ifdef _WIN32
-        const char* python = "py";
-        std::vector<std::string> args{python, "-3"};
-#else
-        std::vector<std::string> args{"python3"};
-#endif
+        auto args = mc2::platform::PythonCommand();
         args.insert(args.end(), {"tools/import_campaign.py", "--auto", "--deploy", "."});
         return mc2::platform::SpawnBackground(args, "campaign-auto.log", true, true);
     }); } catch (const std::exception& e) { importError = std::string("Could not start campaign importer: ") + e.what(); }
@@ -95,12 +92,7 @@ std::optional<std::string> env(std::string_view key) {
 }
 void setEnv(std::string_view key, std::string_view value) {
     inheritedEnv.try_emplace(std::string(key), env(key));
-#ifdef _WIN32
-    _putenv_s(std::string(key).c_str(), std::string(value).c_str());
-#else
-    if (value.empty()) unsetenv(std::string(key).c_str());
-    else setenv(std::string(key).c_str(), std::string(value).c_str(), 1);
-#endif
+    mc2::platform::SetProcessEnvironment(std::string(key).c_str(), std::string(value).c_str());
 }
 // The mounted layers' mod.json "env" settings; a key the player's shell set before start-up keeps the shell's value.
 void applyLayerEnv() {
@@ -113,23 +105,7 @@ void applyLayerEnv() {
     }
 }
 Json readJson(const fs::path& path) {
-#ifdef _WIN32
-    // Read once and close, sharing delete/write: the campaign importer replaces mods/.campaign-auto.json while we poll it,
-    // and an ifstream held open without FILE_SHARE_DELETE makes that replace fail with Access denied.
-    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return Json::object();
-    std::string bytes;
-    char chunk[4096];
-    DWORD got = 0;
-    while (ReadFile(file, chunk, sizeof(chunk), &got, nullptr) && got) bytes.append(chunk, got);
-    CloseHandle(file);
-    auto result = Json::parse(bytes, nullptr, false);
-#else
-    std::ifstream stream(path);
-    if (!stream) return Json::object();
-    auto result = Json::parse(stream, nullptr, false);
-#endif
+    auto result = Json::parse(mc2::platform::ReadReplaceableFile(path), nullptr, false);
     return result.is_object() ? result : Json::object();
 }
 std::string text(const Json& json, std::string_view key, std::string_view fallback = {}) {
@@ -156,13 +132,7 @@ bool writeCfg(std::string_view target, std::string_view cfg) {
         stream << cfg;
         if (!stream.flush()) return false;
     }
-#ifdef _WIN32
-    return MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
-#else
-    std::error_code ec;
-    fs::rename(temporary, path, ec);
-    return !ec;
-#endif
+    return mc2::platform::ReplaceFile(temporary, path);
 }
 std::vector<fs::path> files(const fs::path& path) {
     std::vector<fs::path> result;

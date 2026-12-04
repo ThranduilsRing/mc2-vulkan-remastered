@@ -37,14 +37,6 @@
 #include "../GameOS/gameos/render_backend_select.h"
 #endif
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include "platform_windows.h" // Windows status polling needs delete sharing and shutdown uses native SEH.
-#ifdef PLATFORM_WINDOWS
-#include <SDL3/SDL_properties.h>
-#endif
 #else
 #include <unistd.h>
 #endif

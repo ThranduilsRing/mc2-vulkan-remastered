@@ -31,3 +31,8 @@ ChildProcess SpawnBackground(const std::vector<std::string>& args, const char* l
 std::optional<int> PollProcess(ChildProcess& child, unsigned timeoutMs = 0);
 void CancelProcess(ChildProcess& child);
 }
+
+namespace mc2::platform {
+std::vector<std::string> PythonCommand();
+void SetProcessEnvironment(const char* key, const char* value);
+}

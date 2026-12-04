@@ -72,3 +72,8 @@ namespace mc2::platform { [[noreturn]] void RaiseFatalVerification(); }
 #ifdef __cplusplus
 namespace mc2::platform { void TraceExitCaller(const char* caller); }
 #endif
+
+namespace mc2::platform {
+// Guard callers that need to recover from a native structured exception.
+unsigned InvokeProtected(void (*action)(void*), void* context, void** faultAddress = nullptr);
+}

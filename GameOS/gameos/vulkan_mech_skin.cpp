@@ -1,8 +1,5 @@
 // vulkan_mech_skin.cpp -- see the header. Built with the Vulkan renderer.
 
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 
 #include <volk.h>
 

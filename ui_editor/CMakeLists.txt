@@ -10,6 +10,7 @@ set(UI_EDITOR_SOURCES
     "UiEditorImageCache.cpp"
     "UiEditorVersion.cpp"
     "${CMAKE_SOURCE_DIR}/GameOS/gameos/utils/Image.cpp"
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
 )
 
 add_executable(ui_editor ${UI_EDITOR_SOURCES})

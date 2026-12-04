@@ -2,9 +2,6 @@
 // Structure follows vulkan_legacy_shape_island.cpp (shared-GBuffer LOAD pass,
 // parity-fenced submit) and vulkan_water_island.cpp ensure_hdri (copy-once import).
 
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 
 #include "mission_environment_gpu.h"
 #include "visual_tuning_profile.h"

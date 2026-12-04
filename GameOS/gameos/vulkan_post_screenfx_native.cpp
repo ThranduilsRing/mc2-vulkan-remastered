@@ -49,9 +49,6 @@
 #include "Gates/render_options.h"   // options.cfg PropShadowReceive
 
 
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 
 #include <volk.h>
 
