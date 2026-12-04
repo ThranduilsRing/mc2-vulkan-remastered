@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 #include "Platform/Thread.hpp"
 
 #include "mc2_czstring.h"
@@ -257,9 +258,7 @@ void init(mc2::czstring sessionId, int pid) {
     // NOT L"a,ccs=UTF-8": that opens a wide-char stream (writes UTF-8 BOM,
     //   expects fputws/fwprintf) and triggers MSVC _invalid_parameter abort
     //   on the subsequent narrow fwrite() call.
-#ifdef _WIN32
-    s.file = _wfopen(path.wstring().c_str(), L"ab");
-#endif
+    s.file = mc2::platform::OpenTraceFile(path);
     if (!s.file) {
         s.file = fopen(path.string().c_str(), "ab");
     }

@@ -285,16 +285,23 @@ bool ReplaceFile(const std::string& temporary, const std::string& path)
 #include <chrono>
 
 namespace mc2::platform {
-std::filesystem::path contractExecutable(const char* name)
+std::filesystem::path CurrentExecutable()
 {
     wchar_t module[32768];
     if (!GetModuleFileNameW(nullptr, module, 32768)) return {};
-    return std::filesystem::path(module).parent_path() / (std::string(name) + ".exe");
+    return std::filesystem::path(module);
+}
+
+std::filesystem::path contractExecutable(const char* name)
+{
+    const auto executable = CurrentExecutable();
+    if (executable.empty()) return {};
+    return executable.parent_path() / (std::string(name) + ".exe");
 }
 
 // Every probe owns its child and waits for it, including the timeout path.
 int runContractChild(const std::filesystem::path& executable,
-                            std::initializer_list<const char*> args)
+                            std::initializer_list<const char*> args, unsigned timeoutMs)
 {
     std::wstring command = L"\"" + executable.wstring() + L"\"";
     for (const char* arg : args) {
@@ -324,7 +331,7 @@ int runContractChild(const std::filesystem::path& executable,
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
         CREATE_NO_WINDOW, nullptr, nullptr, &startup, &process)) return -1;
-    const auto wait = WaitForSingleObject(process.hProcess, 60000);
+    const auto wait = WaitForSingleObject(process.hProcess, timeoutMs);
     DWORD result = 1;
     const bool exited = wait == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &result);
     if (wait != WAIT_OBJECT_0) { TerminateProcess(process.hProcess, 1); WaitForSingleObject(process.hProcess, INFINITE); }
@@ -333,3 +340,35 @@ int runContractChild(const std::filesystem::path& executable,
     return exited ? int(result) : -1;
 }
 }
+
+
+namespace mc2::platform {
+ReadOnlyMapping::ReadOnlyMapping(std::string_view path) {
+    const std::string owned(path);
+    const auto file = CreateFileA(owned.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, // path-audit: loose-only (pak container itself, not a VFS key)
+                       nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    file_ = file;
+    LARGE_INTEGER length{};
+    if (file != INVALID_HANDLE_VALUE && GetFileSizeEx(file, &length) && length.QuadPart > 0) {
+        size = static_cast<uint64_t>(length.QuadPart);
+        map_ = CreateFileMappingA(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+        if (map_) data = static_cast<const uint8_t*>(MapViewOfFile(map_, FILE_MAP_READ, 0, 0, 0));
+    }
+}
+ReadOnlyMapping::~ReadOnlyMapping() {
+    if (data) UnmapViewOfFile(data);
+    if (map_) CloseHandle(map_);
+    if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_);
+}
+}
+
+int mc2::platform::ProcessId() { return _getpid(); }
+
+bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
+{
+    return MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+
+std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path& path) { return _wfopen(path.c_str(), L"ab"); }
+
+char* const* mc2::platform::ProcessEnvironment() { return _environ; }

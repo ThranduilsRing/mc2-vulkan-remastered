@@ -730,7 +730,8 @@ target_include_directories(mc2_build_identity PRIVATE "${CMAKE_SOURCE_DIR}/GameO
 add_dependencies(mc2_build_identity build_fingerprint)
 
 
-add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC})
+add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC}
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/VideoDelayLoad.cpp")
 
 # mc2_sim: the sim translation units (the scripts/sim_include_scope.json set minus mclib/cmponent.cpp, which stays in mclib) as their own
 # static library, so the sim kernel has a link-level boundary. Same definitions and include directories as mc2 (they are directory-wide);
