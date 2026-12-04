@@ -482,7 +482,9 @@ else()
         ${MC2_WORKTREE_ROOT}/GameOS/src/platform_io.cpp)
 endif()
 target_sources(mc2_tests PRIVATE test_platform_portability.cpp)
-target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/Dialog.cpp)
+target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/Dialog.cpp
+    ${MC2_WORKTREE_ROOT}/Platform/SdlServices.cpp
+    ${MC2_WORKTREE_ROOT}/Platform/LegacyFile.cpp)
 if(WIN32)
     target_sources(mc2_tests PRIVATE ${MC2_WORKTREE_ROOT}/Platform/win32/System.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/Dialog.cpp ${MC2_WORKTREE_ROOT}/Platform/win32/ImportJobTest.cpp)
     target_link_libraries(mc2_tests PRIVATE winmm psapi shell32)
