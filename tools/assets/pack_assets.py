@@ -441,6 +441,8 @@ def pack_units(root):
 
 def pack_release_data(root, pakrel, unit):
     """Pack VFS-readable release files and leave native-path files loose."""
+    from release_asset_guard import _inspect
+
     root = Path(root)
     limit = RELEASE_PAK_LIMIT
     units = {}
@@ -462,6 +464,13 @@ def pack_release_data(root, pakrel, unit):
         batch.clear()
 
     for source, rel in sorted(walk(root), key=lambda item: item[1]):
+        if rel.startswith("data/"):
+            with source.open("rb") as payload:
+                violations = _inspect(f"mods/{unit}/{rel}", payload, reject_archives=True)
+            if violations:
+                print(f"[campaigns] excluded {violations[0]}", flush=True)
+                source.unlink()
+                continue
         if not packable(rel):
             continue
         # Budget for incompressible members and ZIP overhead.
