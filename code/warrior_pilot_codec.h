@@ -185,8 +185,8 @@ inline bool canonicalizeWarrior(MechWarriorData& v) {
         const bool isMove = t.code == TACTICAL_ORDER_MOVETO_POINT || t.code == TACTICAL_ORDER_MOVETO_OBJECT;
         const bool hasPoint = isMove || t.code == TACTICAL_ORDER_JUMPTO_POINT;
         const bool hasMode = isMove || t.code == TACTICAL_ORDER_CAPTURE;
-        if (!tail(t.moveParams.wayPath.points, std::max(n, int(hasPoint)) * 3) ||
-            !tail(t.moveParams.wayPath.mode, std::max(n, int(hasMode)))) return false;
+        if (!tail(t.moveParams.wayPath.points, std::max(n, static_cast<int>(hasPoint)) * 3) ||
+            !tail(t.moveParams.wayPath.mode, std::max(n, static_cast<int>(hasMode)))) return false;
         // derived lastMoveGoal: no runtime readers; deterministic zero sentinel.
         t.lastMoveGoal = glm::vec3(0);
         // derived network packing cache: pack() recreates it from the order.
