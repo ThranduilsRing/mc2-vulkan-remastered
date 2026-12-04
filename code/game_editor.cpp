@@ -167,7 +167,7 @@ void drawPlacement() {
                 }
                 ImGui::EndCombo();
             }
-            ImGui::SliderInt("Player (0–7)", &placementPlayer, 0, 7);
+            ImGui::SliderInt("Player", &placementPlayer, 0, 7);
             if (placementEntry && !placementEntry->variants.empty()) {
                 const auto label = std::to_string(placementVariant);
                 if (ImGui::BeginCombo("Variant", label.c_str())) {
