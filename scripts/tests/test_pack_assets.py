@@ -246,6 +246,19 @@ def test_only_vfs_readable_content_is_packed():
     assert not pa.packable("data/visual_tuning.json") and not pa.packable("mods/k/data/x.tga")
 
 
+def test_release_campaign_pack_excludes_flagged_assets(tmp_path):
+    from release_asset_guard import scan
+
+    art = tmp_path / "data/art"
+    art.mkdir(parents=True)
+    (art / "timberwolf_hud_25x30.tga").write_bytes(b"flagged name")
+    (art / "stock.tga").write_bytes(b"stock pixels")
+    result = pa.pack_release_data(tmp_path, "mod.mc2pak", "mco-compat")
+    assert result["mod.mc2pak"]["members"] == ["data/art/stock.tga"]
+    assert not (art / "timberwolf_hud_25x30.tga").exists()
+    assert not scan(tmp_path)
+
+
 def test_release_splits_loose_pack_and_keeps_clean_aliases(tmp_path, monkeypatch):
     from release_asset_guard import pack_members, scan
 
