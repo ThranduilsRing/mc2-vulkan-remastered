@@ -163,7 +163,8 @@ TEST_CASE("in-game save round trip for three mc2_01 transforms" * doctest::test_
     CommandHistory history(*doc), referenceHistory(*reference);
     std::vector<std::pair<EntityId, Transform>> changes;
     for (const auto& entity : reference->entities()) {
-        if (!entity.packetRecord || reference->isMarkerPacket(entity)) continue;
+        if (!entity.packetRecord || std::ranges::find(inputs.markerObjects, entity.objectNumber) != inputs.markerObjects.end())
+            continue;
         auto position = entity.position;
         position[0] += 16.0;
         changes.push_back({entity.id, {position, entity.rotation + 45.0}});
