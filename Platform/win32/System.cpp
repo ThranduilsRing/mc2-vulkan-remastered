@@ -404,3 +404,13 @@ mc2::platform::RenderDocModule mc2::platform::FindRenderDoc()
     return {module, module ? reinterpret_cast<void*>(GetProcAddress(module, "RENDERDOC_GetAPI")) : nullptr,
             "reason=renderdoc_dll_not_found hint=launch_under_renderdoccmd_capture"};
 }
+
+bool mc2::platform::ReadMappedFile(bool (*read)(void*), void* context)
+{
+    __try {
+        return read(context);
+    } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ?
+                EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+        return false;
+    }
+}

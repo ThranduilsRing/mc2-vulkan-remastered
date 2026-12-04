@@ -192,12 +192,10 @@ const PakZip::Entry* PakZip::find(std::string_view k) const {
 }
 // Page-in failures of the mapped file surface as EXCEPTION_IN_PAGE_ERROR; copy raw bytes under the guard.
 static bool copyGuarded(std::span<uint8_t> dst, const uint8_t* src) {
-#ifdef _MSC_VER
-    __try { std::memcpy(dst.data(), src, dst.size()); return true; }
-    __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return false; }
-#else
-    std::memcpy(dst.data(), src, dst.size()); return true;
-#endif
+    return mc2::platform::ReadMappedFile([&] {
+        std::memcpy(dst.data(), src, dst.size());
+        return true;
+    });
 }
 // Lazy local-header validation (formerly done for every entry at mount): same checks, first read only.
 uint64_t PakZip::dataOffset(const Entry& e) const {
@@ -225,14 +223,12 @@ uint64_t PakZip::dataOffset(const Entry& e) const {
     return data;
 }
 // One decoder context per thread (a ZSTD_DCtx costs ~100 KB to create per entry). Raw page-in
-// failures of the mapped file surface as EXCEPTION_IN_PAGE_ERROR; no C++ unwinding objects in this frame.
+// failures can interrupt inflate, so release its state after the guarded read.
 static bool decodeEntryGuarded(const uint8_t* input, uint64_t packed, uint64_t size, uint16_t method, uint8_t* out, size_t outCap) {
     struct Dctx { ZSTD_DCtx* p = ZSTD_createDCtx(); ~Dctx() { ZSTD_freeDCtx(p); p = nullptr; } };
     static thread_local Dctx dctx;
     z_stream z{}; bool inflating = false; // ended on every path, including a page fault mid-inflate
-#ifdef _MSC_VER
-    __try {
-#endif
+    const bool decoded = mc2::platform::ReadMappedFile([&] {
         if (method == 0) {
             if (size != packed) return false;
             std::memcpy(out, input, static_cast<size_t>(size));
@@ -250,12 +246,9 @@ static bool decodeEntryGuarded(const uint8_t* input, uint64_t packed, uint64_t s
             return !ZSTD_isError(result) && result == size;
         }
         return true;
-#ifdef _MSC_VER
-    } __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
-        if (inflating) inflateEnd(&z);
-        return false;
-    }
-#endif
+    });
+    if (inflating) inflateEnd(&z);
+    return decoded;
 }
 std::optional<std::vector<uint8_t>> PakZip::read(const Entry& e) const {
     if (e.failed.load()) return std::nullopt;

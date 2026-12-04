@@ -307,3 +307,8 @@ mc2::platform::RenderDocModule mc2::platform::FindRenderDoc()
     if (!module) module = dlopen("librenderdoc.so", RTLD_NOW);
     return {module, module ? dlsym(module, "RENDERDOC_GetAPI") : nullptr, "reason=librenderdoc_not_found"};
 }
+
+bool mc2::platform::ReadMappedFile(bool (*read)(void*), void* context)
+{
+    return read(context);
+}
