@@ -346,6 +346,12 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         env.pop(name, None)
     if campaign:
         mod, fit = campaign["mod"], campaign["fit"]
+        campaign_fit = exe.parent / "mods" / mod / "data/campaign" / f"{fit}.fit"
+        first = re.search(r'\[Group0Mission0\]([^\[]*)', campaign_fit.read_text(encoding="latin1"), re.I)
+        mission = re.search(r'\bFileName\s*=\s*"([^"/\\]+)"', first[1], re.I) if first else None
+        if not mission:
+            log(f"FAIL: no first mission in {campaign_fit}")
+            return 1
         config = resolve_one(mod, exe.parent / "mods", exe.parent)
         env.update(MC2_ACTIVE_MOD=mod, MC2_MOD_DEPS=config["mc2_mod_deps_string"],
                    MC2_BOOT_TO_BAY=fit)
@@ -368,7 +374,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
     if mode == "--lite":
         cmd.extend(("--duration", str(duration)))
     if campaign:
-        cmd.append("--skip-intro")
+        cmd.extend(("--skip-intro", "--via-bay", mission[1]))
     log(f"smoke: {' '.join(cmd)}")
     result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
     logs = sorted(artifacts.glob("*/*.log"))
