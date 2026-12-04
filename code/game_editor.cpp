@@ -136,6 +136,12 @@ void logSelection() {
     if (object && entity->packetRecord)
         std::fprintf(stderr, "Editor building: id=%llu damaged=%d live_damage=%.3f\n",
             static_cast<unsigned long long>(selected.value), entity->damaged, object->getDamage());
+    if (object && entity->exportedPart)
+        if (const auto lance = document->lance(selected)) {
+            const auto expected = ObjectManager->calcPartId(object->getObjectClass(), object->getCommanderId(), (*lance)[0], (*lance)[1]);
+            std::fprintf(stderr, "Editor lance: id=%llu group=%d mate=%d live=%ld expected=%ld\n",
+                static_cast<unsigned long long>(selected.value), (*lance)[0], (*lance)[1], object->getPartId(), expected);
+        }
 }
 
 void select(EntityId id) {
@@ -268,6 +274,14 @@ void drawObjectProperties(const Entity& entity) {
     auto squad = number("SquadNum", 0);
     if (ImGui::InputScalar("Squad", ImGuiDataType_S64, &squad, nullptr, nullptr, nullptr, ImGuiInputTextFlags_EnterReturnsTrue))
         change("SquadNum", squad);
+    const auto lance = document->lance(entity.id);
+    int group = lance ? (*lance)[0] : -1;
+    if (ImGui::InputInt("Lance (-1 unassigned)", &group, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
+        auto edit = history->assignLance(entity.id, group);
+        reload |= edit.has_value();
+        result(std::move(edit));
+    }
+    if (lance) ImGui::Text("Mate %d", (*lance)[1]);
     for (const auto& [key, label, fallback] : {std::tuple{"BaseColor", "Base Color", 0xffffffu},
             {"HighlightColor1", "Highlight 1", 0xc0c0c0u}, {"HighlightColor2", "Highlight 2", 0x808080u}}) {
         auto color = static_cast<std::uint32_t>(number(key, fallback));

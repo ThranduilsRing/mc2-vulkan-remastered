@@ -1,6 +1,7 @@
 #include "CommandHistory.h"
 #include "ObjectCatalog.h"
 #include "../../mclib/mission_codec.h"
+#include "../../code/unitdesg.h"
 
 #include <algorithm>
 #include <bit>
@@ -550,6 +551,84 @@ std::expected<void, LoadError> CommandHistory::changeObjectType(EntityId id, con
     if (auto changed = edits.setScalar(section, "CSVFile", "st", to.stem, "Unit type"); !changed) return changed;
     if (auto changed = edits.setScalar(section, "VariantNumber", "ul", std::int64_t{0}, "Unit type"); !changed) return changed;
     return commitStructure(draft.fitBytes(), document_.placements_, identities(document_), "Unit type");
+}
+
+std::optional<std::array<int, 2>> MissionDocument::lance(EntityId id) const
+{
+    const auto* unit = entity(id);
+    if (!unit || !unit->exportedPart || !unit->section) return {};
+    const auto* owner = find(*unit->section, "CommanderID");
+    const auto* commander = owner && owner->value.size() == 1 ? std::get_if<std::int64_t>(&owner->value[0]) : nullptr;
+    if (!commander) return {};
+    for (int group = 0; group < MAX_MOVERGROUPS; ++group) {
+        const auto* mates = find(std::format("Commander{}Group:{}", *commander, group), "Mates");
+        if (!mates) break;
+        if (const auto member = std::ranges::find(mates->value, Scalar{std::int64_t{*unit->exportedPart}});
+            member != mates->value.end())
+            return std::array{group, static_cast<int>(member - mates->value.begin())};
+    }
+    return {};
+}
+
+std::expected<void, LoadError> CommandHistory::assignLance(EntityId id, int group)
+{
+    const auto* unit = document_.entity(id);
+    if (!unit || !unit->exportedPart || !unit->section) return reject("missing_unit");
+    const auto* owner = document_.find(*unit->section, "CommanderID");
+    const auto* commander = owner && owner->value.size() == 1 ? std::get_if<std::int64_t>(&owner->value[0]) : nullptr;
+    if (!commander || *commander < 0 || *commander >= MAX_COMMANDERS || group < -1 || group >= MAX_MOVERGROUPS)
+        return reject("invalid_lance");
+    const auto old = document_.lance(id);
+    if (old && (*old)[0] == group) return {};
+    auto fit = document_.fitBytes();
+    auto syntax = decodeFit(fit);
+    if (!syntax) return std::unexpected(syntax.error());
+    const auto name = [&](int index) { return std::format("Commander{}Group:{}", *commander, index); };
+    const auto section = [&](int index) { return root(*syntax, name(index)); };
+    for (int index = 0; index < group; ++index)
+        if (!section(index)) return reject("lances_must_be_consecutive");
+    const Scalar part = std::int64_t{*unit->exportedPart};
+    std::vector<Edit> edits;
+    int mate = 0;
+    for (int index = 0; index < MAX_MOVERGROUPS; ++index) {
+        const auto* block = section(index);
+        if (!block) continue;
+        const auto* field = find(*syntax, *block, "Mates");
+        if (!field || field->prefix != "l" || field->value.size() != MAX_MOVERGROUP_COUNT_START)
+            return reject("malformed_group_mates");
+        auto values = field->value;
+        std::ranges::replace(values, part, Scalar{std::int64_t{0}});
+        if (index == group) {
+            const auto free = std::ranges::find_if(values, [](const Scalar& value) {
+                const auto* number = std::get_if<std::int64_t>(&value);
+                return number && *number <= 0;
+            });
+            if (free == values.end()) return reject("lance_full");
+            mate = static_cast<int>(free - values.begin());
+            *free = part;
+        }
+        if (values != field->value) edits.push_back({field->syntax, formatValue(*field, values)});
+    }
+    if (group >= 0 && !section(group)) {
+        const auto nl = newline(fit);
+        const auto size = std::to_string(MAX_MOVERGROUP_COUNT_START);
+        auto body = nl + "[" + name(group) + "]" + nl + "l[" + size + "] Mates = " + std::to_string(*unit->exportedPart);
+        for (int index = 1; index < MAX_MOVERGROUP_COUNT_START; ++index) body += ",0";
+        edits.push_back({{syntax->endMarker, syntax->endMarker}, std::move(body) + nl});
+    }
+    for (const auto& objective : document_.objectives())
+        for (const auto& list : objective.entries)
+            for (const auto& entry : list) {
+                if (entry.reference.target != id) continue;
+                const auto* block = root(*syntax, document_.section(entry.section)->name);
+                for (const auto& [key, value] : {std::pair{"Group", group}, {"Mate", mate}})
+                    if (const auto* field = block ? find(*syntax, *block, key) : nullptr) {
+                        if (group < 0) return reject("lance_referenced_by_objective");
+                        edits.push_back({field->syntax, std::to_string(value)});
+                    }
+            }
+    if (edits.empty()) return {};
+    return commitStructure(edited(std::move(fit), std::move(edits)), document_.placements_, identities(document_), "Unit lance");
 }
 
 std::expected<void, LoadError> CommandHistory::setPlayerTeam(NodeId id, std::int64_t team)

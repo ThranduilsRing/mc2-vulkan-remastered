@@ -304,6 +304,7 @@ public:
     const Field* find(std::string_view section, std::string_view name) const;
     const Entity* entity(EntityId id) const;
     std::expected<std::optional<PatrolPath>, LoadError> patrolPath(EntityId id) const;
+    std::optional<std::array<int, 2>> lance(EntityId id) const;
     std::expected<BrainAssignment, LoadError> brainAssignment(EntityId id) const;
     // Existing mission authoring formats: [0] _ai.fit, [1] _specials.fit.
     const std::array<std::optional<std::string>, 2>& brainSidecars() const { return brainSidecars_; }
