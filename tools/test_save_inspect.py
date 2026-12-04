@@ -39,6 +39,7 @@ def test_object_manager_and_watch_value_tags():
 def test_warrior_value_tags_have_no_native_noise_mask():
     assert mod.packet_kind(0, b"WSTA\x01\0\0\0" + bytes(40)) == "StaticMechWarriorData"
     assert mod.packet_kind(4, b"WARR\x01\0\0\0" + bytes(19000)) == "MechWarriorData"
+    assert mod.packet_kind(4, b"WARR\x02\0\0\0" + bytes(19000)) == "MechWarriorData"
     mask = mod.load_mask(os.path.join(HERE, "save_noise_mask.json"))
     assert mask["MechWarriorData"] == {"run": [], "build": []}
 

@@ -206,7 +206,7 @@ def packet_kind(typ: int, raw: bytes) -> str:
         return "StaticCommanderData"
     if raw[:8] == b"WSTA\x01\0\0\0" and len(raw) == 48:
         return "StaticMechWarriorData"
-    if raw[:8] == b"WARR\x01\0\0\0" and len(raw) > 8:
+    if len(raw) > 8 and raw[:8] in (b"WARR\x01\0\0\0", b"WARR\x02\0\0\0"):
         return "MechWarriorData"
     if len(raw) > 8 and raw[4:8] == b"\x01\0\0\0":
         objects = {b"TERR": "TerrainObjectData", b"BLDG": "BuildingData",
