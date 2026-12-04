@@ -20,7 +20,11 @@ static const int MAX_LOG_LINE = 1024;
 
 static void output_debug_text(mc2::czstring text)
 {
+#ifdef LINUX_BUILD
+    std::fprintf(stderr, "%s", text);
+#else
     mc2::fmt::debug_out(text);
+#endif
 }
 
 static void logmsg(mc2::czstring header, const char* fmt, va_list ap) 
