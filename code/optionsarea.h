@@ -164,6 +164,7 @@ public:
 		void begin() override;
 		void end() override;
 		void reset(bool bUseOld);
+		bool isShowingDialog() const { return bShowDlg; }
 
 		int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 

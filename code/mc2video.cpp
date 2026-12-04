@@ -360,27 +360,6 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path)
     return true;
 }
 
-static void computeLetterboxQuad(int srcW, int srcH, double sar,
-                                 int rectX, int rectY, int rectW, int rectH,
-                                 float& x0, float& y0, float& x1, float& y1)
-{
-    if (rectW <= 0 || rectH <= 0 || srcW <= 0 || srcH <= 0) {
-        x0 = static_cast<float>(rectX); y0 = static_cast<float>(rectY);
-        x1 = static_cast<float>((rectX + rectW)); y1 = static_cast<float>((rectY + rectH));
-        return;
-    }
-    double srcAspectW = static_cast<double>(srcW) * sar;
-    double scale = std::min(static_cast<double>(rectW) / srcAspectW, static_cast<double>(rectH) / srcH);
-    double quadW = srcAspectW * scale;
-    double quadH = srcH * scale;
-    double cx = rectX + rectW * 0.5;
-    double cy = rectY + rectH * 0.5;
-    x0 = static_cast<float>((cx - quadW * 0.5));
-    y0 = static_cast<float>((cy - quadH * 0.5));
-    x1 = static_cast<float>((cx + quadW * 0.5));
-    y1 = static_cast<float>((cy + quadH * 0.5));
-}
-
 VideoSession* video_open(const VideoOpenParams& p, VideoOpenResult* out)
 {
     graphics::window_checkpoint("video_before");
@@ -826,15 +805,20 @@ void video_render(VideoSession* s)
     gos_SetRenderState( gos_State_Clipping,   1 );
 
     float qx0 = s->quadX0, qy0 = s->quadY0, qx1 = s->quadX1, qy1 = s->quadY1;
-    if (s->rectX == 0 && s->rectY == 0 && s->rectW == Environment.screenWidth &&
-        s->rectH == Environment.screenHeight && Environment.drawableWidth > 0 &&
-        Environment.drawableHeight > 0) {
-        // Fullscreen movies use logical HUD coordinates. Undo their nonuniform
-        // stretch before fitting the decoded image to the window.
+    const bool fullscreen = s->rectX == 0 && s->rectY == 0 &&
+        s->rectW == Environment.screenWidth && s->rectH == Environment.screenHeight &&
+        s->rectW > 0 && s->rectH > 0 && Environment.drawableWidth > 0 &&
+        Environment.drawableHeight > 0;
+    const int previousCanvasMode = gos_GetHudCanvasExemptMode();
+    const bool previousScaleExempt = gos_GetHudScaleExempt();
+    if (fullscreen) {
+        // Fit the drawable in the logical coordinates of the full-surface HUD projection.
         const double pixelAspect = (static_cast<double>(Environment.drawableWidth) * s->rectH)
             / (static_cast<double>(Environment.drawableHeight) * s->rectW);
-        computeLetterboxQuad(s->srcW, s->srcH, s->sar / pixelAspect,
-                             0, 0, s->rectW, s->rectH, qx0, qy0, qx1, qy1);
+        computeLetterboxQuad(s->srcW, s->srcH, s->sar, 0, 0, s->rectW, s->rectH,
+                             qx0, qy0, qx1, qy1, pixelAspect);
+        gos_SetHudCanvasExemptMode(gos_HudQuadFullDrawable);
+        gos_SetHudScaleExempt(true);
     }
 
     // Letterbox/pillarbox fill — draw a black background rect if the
@@ -873,6 +857,10 @@ void video_render(VideoSession* s)
     fillQ(vq[2], qx1, qy1, 1.0f, 1.0f);
     fillQ(vq[3], qx0, qy1, 0.0f, 1.0f);
     gos_DrawQuads(vq, 4);
+    if (fullscreen) {
+        gos_SetHudCanvasExemptMode(previousCanvasMode);
+        gos_SetHudScaleExempt(previousScaleExempt);
+    }
     if (!s->loggedPresented) {
         graphics::window_checkpoint("video_during");
         VIDEO_LOG("first_frame_presented path={}", mc2::fmt::safe(s->fmt->url));

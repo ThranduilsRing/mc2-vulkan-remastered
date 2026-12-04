@@ -203,6 +203,11 @@ void		LogisticsDialog::updateAnimsOnly()
 
 void		LogisticsDialog::update()
 {
+	update(true);
+}
+
+void LogisticsDialog::update(bool dismissOnOutsideClick)
+{
 	enterAnim.update();
 	exitAnim.update();
 
@@ -227,7 +232,7 @@ void		LogisticsDialog::update()
 	if ( enterAnim.isDone() )
 		LogisticsScreen::update();
 
-	if ( userInput->leftMouseReleased() 
+	if ( dismissOnOutsideClick && userInput->leftMouseReleased()
 		&& enterAnim.isDone()
 		&& !inside( userInput->getMouseX(), userInput->getMouseY() )
 		&& !inside( userInput->getMouseDragX(), userInput->getMouseDragY() ) )

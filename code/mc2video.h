@@ -8,6 +8,7 @@
 #define MC2VIDEO_H
 
 #include "mc2_czstring.h"
+#include <algorithm>
 #include <cstdint>
 #include <chrono>
 #include <string>
@@ -83,6 +84,28 @@ struct VideoOpenResult {
     unsigned glTextureId;
     float  quadX0, quadY0, quadX1, quadY1;
 };
+
+inline void computeLetterboxQuad(int srcW, int srcH, double sar,
+                                 int rectX, int rectY, int rectW, int rectH,
+                                 float& x0, float& y0, float& x1, float& y1,
+                                 double pixelAspect = 1.0)
+{
+    if (rectW <= 0 || rectH <= 0 || srcW <= 0 || srcH <= 0) {
+        x0 = static_cast<float>(rectX); y0 = static_cast<float>(rectY);
+        x1 = static_cast<float>((rectX + rectW)); y1 = static_cast<float>((rectY + rectH));
+        return;
+    }
+    double srcAspectW = static_cast<double>(srcW) * sar / pixelAspect;
+    double scale = std::min(static_cast<double>(rectW) / srcAspectW, static_cast<double>(rectH) / srcH);
+    double quadW = srcAspectW * scale;
+    double quadH = srcH * scale;
+    double cx = rectX + rectW * 0.5;
+    double cy = rectY + rectH * 0.5;
+    x0 = static_cast<float>((cx - quadW * 0.5));
+    y0 = static_cast<float>((cy - quadH * 0.5));
+    x1 = static_cast<float>((cx + quadW * 0.5));
+    y1 = static_cast<float>((cy + quadH * 0.5));
+}
 
 VideoSession* video_open(const VideoOpenParams& p, VideoOpenResult* out);
 void          video_close(VideoSession* s);
