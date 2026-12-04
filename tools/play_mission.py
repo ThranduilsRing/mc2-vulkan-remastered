@@ -16,6 +16,14 @@ from smoke_lib.paths import INSTALL_ROOT
 from sim_determinism import headless_exit_ok
 
 DEFAULT_INSTALL = (INSTALL_ROOT + '/claude-player-brain-l1')
+ISSUE_10_MINUTES = 20
+# These maps are centered on the origin. Terrain::worldToCell uses 128/3
+# world units per cell, with rows increasing southward.
+CELLS_PER_WORLD_UNIT = 3 / 128
+
+
+def patrol_cell(x, y):
+    return int(x * CELLS_PER_WORLD_UNIT // 1), int(-y * CELLS_PER_WORLD_UNIT // 1)
 
 # Stock mission FIT part, spawn position, and ABL waypoint (world units).
 # Runtime part IDs are reassigned at load. Mt. Cho gives us a patrol control
@@ -45,27 +53,39 @@ ISSUE_10_WAYPOINTS = {
 
 
 def check_waypoints(text, mission, ai, seconds):
-    """Require the identified part to reach its authored point within 96 world units."""
+    """Match the spawn to its runtime ID and apply TacticalOrder::status's same-cell test."""
     samples = {}
     time = float("inf")
-    for match in re.finditer(r"\[MOVER v2 begin\] t=([\d.]+)|\[MOVER v2\] id=(\d+) name=\S+ team=-?\d+ pos=([-\d.]+),([-\d.]+),", text):
+    for match in re.finditer(
+        r"\[MOVER v2 begin\] t=([\d.]+)|\[MOVER v2\] id=(\d+) name=\S+ team=-?\d+ "
+        r"pos=([-\d.]+),([-\d.]+),[^\n]*?(?:\border=(\d+)/[^\n]*?\bpstep=\d+/(\d+)|$)",
+        text, re.MULTILINE,
+    ):
         if match[1]:
             time = float(match[1])
         elif time <= seconds:
-            samples.setdefault(int(match[2]), []).append((time, float(match[3]), float(match[4])))
+            samples.setdefault(int(match[2]), []).append(
+                (time, float(match[3]), float(match[4]), int(match[5] or 0), int(match[6] or 0))
+            )
     passed = True
     for part, name, spawn_x, spawn_y, x, y in ISSUE_10_WAYPOINTS[mission]:
         matches = []
         for mover_id, positions in samples.items():
-            _, first_x, first_y = positions[0]
+            _, first_x, first_y, _, _ = positions[0]
             if hypot(first_x - spawn_x, first_y - spawn_y) <= 2:
                 matches.append(mover_id)
         mover_id = matches[0] if len(matches) == 1 else None
-        distances = [(hypot(px - x, py - y), t) for t, px, py in samples.get(mover_id, ())]
-        arrival = next((t for distance, t in distances if distance <= 96), None)
-        closest = f"{min(distances)[0]:.1f}" if distances else "unobserved"
+        positions = samples.get(mover_id, ())
+        goal = patrol_cell(x, y)
+        arrival = next((t for t, px, py, _, _ in positions if patrol_cell(px, py) == goal), None)
+        closest = min((hypot(px - x, py - y) for _, px, py, _, _ in positions), default=float("inf"))
+        travel = max((hypot(px - spawn_x, py - spawn_y) for _, px, py, _, _ in positions), default=0)
+        orders = ",".join(map(str, sorted({order for _, _, _, order, _ in positions})))
+        steps = max((count for _, _, _, _, count in positions), default=0)
         print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} mover={mover_id} unit={name!r} waypoint={x},{y} "
-              f"arrival={arrival} closest={closest} verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
+              f"arrival={arrival} closest={closest:.1f} travel={travel:.1f} orders={orders} steps={steps} "
+              f"last={positions[-1][0] if positions else None} "
+              f"verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
         passed &= arrival is not None
     return passed
 
@@ -93,6 +113,8 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         env["MC2_BRIDGE_MOVER_STATE"] = "1"
     if goto:
         env["MC2_PLAY_MISSION_GOTO"] = goto
+    elif scripted_moves:
+        env.pop("MC2_PLAY_MISSION_GOTO", None)
     if mod:  # "NAME:deps:boot" -> explicit mod mission without touching smoke_missions.txt
         name, deps, boot = (mod.split(":") + ["", ""])[:3]
         env.update(MC2_ACTIVE_MOD=name, MC2_MOD_DEPS=deps, MC2_BOOT_TO_BAY=boot, MC2_MENU_CANARY_SKIP_INTRO="1")
@@ -140,6 +162,9 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         for line in policies:
             print(line, flush=True)
     if scripted_moves:
+        trigger = {"mc2_03": 3, "mc2_17": 5, "mc2_18": 6}.get(mission)
+        state = rows.get(trigger, {}).get("state", "unobserved")
+        print(f"[SCRIPTED_RUN] {mission} ai={ai} budget={seconds} prerequisite={trigger}/{state} {verdict}", flush=True)
         arrived = check_waypoints(text, mission, ai, seconds)
         for path in artifacts:
             print("log:", Path(path.strip()) / (mission + ".log"), flush=True)
@@ -170,20 +195,22 @@ def main(argv=None):
     missions.add_argument("--batch", nargs="+", help="mission names, or issue-10 for the scripted-movement regression under both AI rules")
     ap.add_argument("--install", default=DEFAULT_INSTALL)
     ap.add_argument("--ai", choices=("smarter", "stock"), help="select and verify warrior AI, restoring options.cfg after each run")
-    ap.add_argument("--minutes", type=float, default=5)
+    ap.add_argument("--minutes", type=float)
     # headless already runs uncapped; sim-speed only helps windowed runs
     ap.add_argument("--sim-speed", type=int, choices=(1, 2, 3, 4), default=1, help="fixed 1/30 s sim steps per drawn frame (1 = old behaviour)")
     ap.add_argument("--invulnerable", action="store_true", help="keep the player alive (tests objective completion, not brain skill)")
     ap.add_argument("--goto", metavar="X,Y", help="order the player lance to this world position (dev gate MC2_PLAY_MISSION_GOTO)")
     ap.add_argument("--mod", metavar="NAME:DEPS:BOOT", help="run an explicit mod mission, e.g. MC2X-DEE:mc2x-compat:campaign (bypasses the allow-list, which stays unchanged)")
     args = ap.parse_args(argv)
-    if args.minutes <= 0 or not args.minutes < float("inf"):
+    scripted_moves = args.batch == ["issue-10"]
+    minutes = args.minutes if args.minutes is not None else (ISSUE_10_MINUTES if scripted_moves else 5)
+    if minutes <= 0 or not minutes < float("inf"):
         ap.error("--minutes must be finite and positive")
     names = [name for item in (args.batch or [args.mission]) for name in item.split(",") if name]
     if not names:
         ap.error("--batch must contain at least one mission")
-    seconds = max(1, round(args.minutes * 60))
-    if args.batch == ["issue-10"]:
+    seconds = max(1, round(minutes * 60))
+    if scripted_moves:
         install = Path(args.install).resolve()
         profile = install / "mods/magic-brain-1.45/data/missions/corebrain.abx"
         if os.name != "nt" and not profile.is_file():
@@ -192,8 +219,7 @@ def main(argv=None):
                 target = install / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 copy2(source, target)
-        # Base Hermes starts its eastern patrol after 310 simulation seconds.
-        passed = sum(run_mission(mission, install, max(seconds, 420) if mission == "mc2_16" else seconds,
+        passed = sum(run_mission(mission, install, seconds,
                                  batch=True, invulnerable=True,
                                  ai=ai, scripted_moves=True)
                      for ai in ("stock", "smarter") for mission in ISSUE_10_WAYPOINTS)
