@@ -126,3 +126,53 @@ def test_player_path_forwards_explicit_hitch_policy(tmp_path, monkeypatch):
     for flag in ([], ['--warn-hitches']):
         assert pp.main(['--install', str(tmp_path), '--scenario', 'load_game', '--out', str(tmp_path)] + flag) == 0
     assert seen == [False, True]
+
+
+@pytest.mark.parametrize("first,second,expected,calls", [
+    ("HARNESS", None, "PASS", 2),
+    ("HARNESS", "HARNESS", "FAIL HARNESS", 2),
+    ("HARNESS", "PRODUCT", "FAIL PRODUCT", 2),
+    ("PRODUCT", None, "FAIL PRODUCT", 1),
+])
+def test_only_harness_failure_retries(tmp_path, monkeypatch, capsys, first, second, expected, calls):
+    import json
+
+    (tmp_path / "mc2.exe").touch()
+    outcomes = iter((first, second))
+    paths = []
+
+    def run(exe, sc, out, extra, **kw):
+        paths.append(out)
+        kind = next(outcomes)
+        out.mkdir(parents=True)
+        return dict(result="FAIL" if kind else "PASS", failure_class=kind,
+                    wall_s=0, videos_opened=[], problems=[])
+
+    monkeypatch.setattr(pp, "run_scenario", run)
+    assert pp.main(["--install", str(tmp_path), "--scenario", "load_game",
+                    "--out", str(tmp_path)]) == (expected != "PASS")
+    assert len(set(paths)) == calls
+    assert f"[PLAYER_PATH] {expected} evidence=" in capsys.readouterr().out
+    attempts = json.loads((tmp_path / "summary.json").read_text())[0]["attempts"]
+    assert [a["failure_class"] for a in attempts] == [first, second][:calls]
+
+
+def test_orphan_record_from_first_attempt_does_not_fail_retry(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    scenario = tmp_path / "retry.pp"
+    scenario.write_text(r"#! forbid \[CRASHBUNDLE\]" + "\nmark done\n", encoding="utf-8")
+    orphan = "[CRASHBUNDLE] Reason: unclean exit: session pid 123 bundle=previous"
+    proc = SimpleNamespace(pid=456, stdout=iter([
+        orphan + "\n",
+        "[INPUT_SCRIPT v1] frame=1 cmd=mark harness-attached\n",
+        "[INPUT_SCRIPT v1] frame=2 cmd=mark done\n",
+    ]), poll=lambda: None, terminate=lambda: None, wait=lambda timeout: 0)
+    monkeypatch.setattr(pp.nofocus, "spawn", lambda *a, **kw: proc)
+    monkeypatch.setattr(pp.via_menu, "lease_check", lambda: {})
+    monkeypatch.setattr(pp, "fingerprint_problems", lambda *a: [])
+    monkeypatch.setattr(pp, "REAL_SAVE_DIR", tmp_path / "real-saves")
+    out = tmp_path / "proof"
+    result = pp.run_scenario(tmp_path / "mc2.exe", pp.parse_scenario(scenario), out, {})
+    assert result["result"] == "PASS"
+    assert orphan in (out / "game.log").read_text(encoding="utf-8")

@@ -13,7 +13,6 @@
 #! nonblank after_focus
 #! nonblank after_load
 #! nonblank play_end
-await \[INPUT_SCRIPT v1\] frame=0 script= 90
 wait 150
 key SPACE
 # The menu is ready when the engine says so (a frame count is wall-time dependent: an unlocked gate install runs ~160 fps).

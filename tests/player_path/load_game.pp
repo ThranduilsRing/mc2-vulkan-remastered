@@ -7,7 +7,6 @@
 #! expect \[SAVELOAD\] op=load_slotMission file=\S*savegame
 #! expect \[LOGISTICS_START v1\] campaign=\S+ mission=mc2_01 cbills=80000 owned=0 logistics=0
 #! forbid smoke mode active
-await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
 key SPACE
 wait 1400
