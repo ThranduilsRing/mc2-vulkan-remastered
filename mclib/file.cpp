@@ -139,8 +139,7 @@ long fileExists (mc2::czstring fName, long destination_mask)
 	if (opened.fst || opened.layer == "pak")
 		return 2 & destination_mask;
 	// A directory (or anything else that stats but does not open as a file) still "exists" for the probe.
-	struct _stat st;
-	if (mc2_stat(normName,&st) != -1)
+	if (mc2::platform::QueryLoosePath(normName))
 		return 1 & destination_mask;
 
 	// Full-ladder miss. fileExists is a probe API (the CD-presence check
@@ -161,8 +160,7 @@ long fileExistsOnCD (mc2::czstring fName)
 	strcpy(bigPath,CDInstallPath);
 	strcat(bigPath,fName);
 
-	struct _stat st;
-	if (mc2_stat(bigPath,&st) != -1)
+	if (mc2::platform::QueryLoosePath(bigPath))
 	{
 		return 1;
 	}
@@ -175,12 +173,10 @@ bool file1OlderThan2 (mc2::czstring file1, mc2::czstring file2)
 {
 	if ((fileExists(file1) == 1) && (fileExists(file2) == 1))
 	{
-		struct _stat st1, st2;
-		mc2_stat(file1,&st1);
-		mc2_stat(file2,&st2);
-		
-		if (st1.st_mtime < st2.st_mtime)
-			return true;
+		std::time_t modified1, modified2;
+		if (mc2::platform::QueryLoosePath(file1, &modified1) &&
+		    mc2::platform::QueryLoosePath(file2, &modified2))
+			return modified1 < modified2;
 	}
 
 	return false;

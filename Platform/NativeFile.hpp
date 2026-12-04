@@ -19,6 +19,7 @@ long LooseFileLength(int fd);
 std::time_t LooseFileMTime(int fd);
 std::int64_t LoosePathSize(const char* path);
 long LegacyLoosePathSize(const char* path);
+bool QueryLoosePath(const char* path, std::time_t* modified = nullptr);
 void MakeLooseFileWritable(const char* path, bool readable = false);
 void MakeLooseDirectory(const char* path);
 

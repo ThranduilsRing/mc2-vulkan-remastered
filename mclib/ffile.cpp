@@ -690,7 +690,7 @@ long FastFile::writeFast (mc2::czstring fastFileName, void* buffer, int nbytes)
 
 		if(0)
 		{
-			int file = creat("d:/ffile.bin", S_IWRITE);
+			int file = mc2::platform::CreateLooseFile("d:/ffile.bin");
 			int result = mc2::platform::WriteLooseDescriptor(file, LZPacketBuffer, static_cast<unsigned int>(compressedSize));
 			mc2::platform::CloseLooseFile(file);
 
