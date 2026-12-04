@@ -132,7 +132,7 @@ bool writeCfg(std::string_view target, std::string_view cfg) {
         stream << cfg;
         if (!stream.flush()) return false;
     }
-    return mc2::platform::ReplaceFile(temporary, path);
+    return mc2::platform::ReplaceConfigFile(temporary, path);
 }
 std::vector<fs::path> files(const fs::path& path) {
     std::vector<fs::path> result;

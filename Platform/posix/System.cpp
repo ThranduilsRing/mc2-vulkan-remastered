@@ -208,7 +208,7 @@ std::string ReadReplaceableFile(const std::filesystem::path& path)
     return {std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
 }
 
-bool ReplaceFile(const std::string& temporary, const std::string& path)
+bool ReplaceConfigFile(const std::string& temporary, const std::string& path)
 {
     std::error_code ec;
     std::filesystem::rename(temporary, path, ec);

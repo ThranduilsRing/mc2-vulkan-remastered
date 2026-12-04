@@ -275,7 +275,7 @@ std::string ReadReplaceableFile(const std::filesystem::path& path)
     return bytes;
 }
 
-bool ReplaceFile(const std::string& temporary, const std::string& path)
+bool ReplaceConfigFile(const std::string& temporary, const std::string& path)
 {
     return MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 }
