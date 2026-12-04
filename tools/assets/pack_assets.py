@@ -840,9 +840,8 @@ def dedupe_release_mods(root, mods):
                 if lower:
                     if all(digest(other) == digest(peer) for other in lower):
                         remove.append((peer, "campaign data → dependency"))
-                elif ((disk_copy or candidates)
-                      and (not candidates or release_matches(peer, candidates))
-                      and (not disk_copy or digest(peer) == digest(disk_copy))):
+                elif (digest(peer) == digest(disk_copy) if disk_copy else
+                      release_matches(peer, candidates[:1] if candidates else None)):
                     remove.append((peer, "campaign data → base"))
             for peer, reason in remove:
                 manifest["dedupe_bytes"][reason] = (
