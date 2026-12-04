@@ -83,7 +83,7 @@ def test_remote_script_uses_the_semaphore_and_client_tie():
     rs = box_run.REMOTE
     assert "#@@CLIENT_TIE@@" not in rs and "#@@BUILD_SEM_USE@@" not in rs and "#@@FRESH_FN@@" not in rs
     assert "bq_acquire" in rs and "bq_release" in rs and "-j$BUILD_J mc2" in rs and "-j16" not in rs and "-j$BUILD_J -k 0" in rs and "32-63" not in rs
-    assert "client gone" in rs and "grep -q '^sshd'" in rs
+    assert 'kill -0 "$_pp"' in rs and "grep -q '^sshd'" in rs
     assert subprocess.run([BASH, "-n"], input=rs.encode(), capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0
     # the lane trap releases a held ticket on any exit
     assert '[ -n "${TK:-}" ] && rm -f "$TK"' in rs
@@ -171,6 +171,17 @@ def test_a_row_that_never_launched_mc2_is_not_a_pass(tmp_path):
     assert run_check(tmp_path, cmd, 0, "[VK_ENGINE_CONTEXT] device_name=x\n") == "OK"   # the engine logged: it ran
     assert run_check(tmp_path, cmd, 3, None) == "OK"                              # a nonzero rc is already a FAIL
     assert run_check(tmp_path, "echo hi", 0, None) == "OK"                        # rows that do not name mc2 are untouched
+
+
+@pytest.mark.parametrize("cmd, expected", [
+    ('cd build64-tests && ./mc2_tests --test-case=installed-primes', "OK"),
+    ('"${I}/mc2_tests" --no-breaks', "OK"),
+    ('echo "$I/mc2"', "OK"),
+    ('cd "$I" && "./mc2" --mission mc2_01', "NOT_RUN"),
+    ('python3 scripts/run_smoke.py --exe "$I/mc2"', "NOT_RUN"),
+])
+def test_game_check_requires_a_game_invocation(tmp_path, cmd, expected):
+    assert run_check(tmp_path, cmd, 0, None) == expected
 
 
 def test_remote_exports_install_and_out_and_wires_the_game_check():

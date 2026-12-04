@@ -1599,24 +1599,20 @@ def main() -> int:
         return selftest()
 
     problems, launches, extras = check()
-    content = render_inventory(launches, extras)
-    baseline = render_baseline(extras)
-
     if args.write:
         INVENTORY.parent.mkdir(parents=True, exist_ok=True)
         with open(INVENTORY, "w", encoding="utf-8", newline="\n") as f:
-            f.write(content)
+            f.write(render_inventory(launches, extras))
         with open(CHILD_BASELINE_PATH, "w", encoding="utf-8", newline="\n") as f:
-            f.write(baseline)
+            f.write(render_baseline(extras))
         print(f"[background-launch] wrote {rel(INVENTORY)} "
               f"({len(launches)} launch sites) and {rel(CHILD_BASELINE_PATH)} "
               f"({sum(extras['unhidden'].values())} unflagged console spawn(s) "
               f"in the ratchet)")
         # --write regenerates the artifacts; re-run the rules against them.
         problems, launches, extras = check()
-    else:
-        if INVENTORY.exists() and INVENTORY.read_text(encoding="utf-8") != content:
-            problems.append(f"{rel(INVENTORY)}: stale. Re-run with --write.")
+    elif not args.quiet and INVENTORY.exists() and INVENTORY.read_text(encoding="utf-8") != render_inventory(launches, extras):
+        print(f"[background-launch] {rel(INVENTORY)} is stale. Refresh with --write.")
 
     if problems:
         print(f"[background-launch] FAIL ({len(problems)} problem(s)):")

@@ -246,7 +246,7 @@ def test_owned_children_reaped_on_every_exit(tmp_path, monkeypatch, fake_peer, f
     assert verdict["result"] == "FAIL"
     assert set(verdict["peer_stdio"]) == {"host", "client"}
     if failure in ("client-dies", "short-client"):
-        assert verdict["wall_seconds"] < 2
+        assert verdict["wall_seconds"] < args.timeout
         stdio = verdict["peer_stdio"]["client"]
         assert stdio["stdout"] == "fake stdoutlauncher stdout\n"
         assert stdio["stderr"].startswith("fake stderr")

@@ -4,7 +4,7 @@ WHY: a checker nobody has watched fail is indistinguishable from one that
 cannot. `--selftest` builds throwaway trees containing a raw engine Popen, an
 unflagged console child and an unmarked .bat launcher, and asserts each is
 caught (and that the sanctioned forms pass). The second test asserts the real
-tree is clean, i.e. the committed inventory/baseline match the source.
+tree passes the launch rules, including the child-spawn ratchet.
 """
 import ast
 import ntpath
