@@ -66,3 +66,23 @@ void mc2::platform::ServiceSentMessages()
     MSG message;
     PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
 }
+
+
+namespace mc2::platform {
+bool PostWindowCommand(SDL_Window* window, unsigned command)
+{
+    const auto hwnd = static_cast<HWND>(NativeWindowHandle(window));
+    if (!hwnd) return false;
+    auto parent = ::GetParent(hwnd);
+    if (!parent) parent = ::GetAncestor(hwnd, GA_ROOT);
+    return ::PostMessage(parent, WM_COMMAND, command, 0) != 0;
+}
+
+bool ResizeTopLevelWindow(SDL_Window* window, int width, int height)
+{
+    const auto hwnd = static_cast<HWND>(NativeWindowHandle(window));
+    if (!hwnd) return false;
+    return ::SetWindowPos(::GetAncestor(hwnd, GA_ROOT), nullptr, 0, 0, width, height,
+                          SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) != 0;
+}
+}

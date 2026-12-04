@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 //---------------------------------------------------------------------------
 //
 // ffile.cpp - This file contains the class functions for FastFile
@@ -45,7 +46,6 @@ void CB_PRINTF(std::format_string<Args...> fmt, Args&&... args)
 #include<zlib.h>
 
 #include"platform_windows.h"
-#include"platform_io.h"
 
 #include<string.h>
 #include"platform_str.h"
@@ -691,15 +691,15 @@ long FastFile::writeFast (mc2::czstring fastFileName, void* buffer, int nbytes)
 		if(0)
 		{
 			int file = creat("d:/ffile.bin", S_IWRITE);
-			int result = write(file, LZPacketBuffer, static_cast<unsigned int>(compressedSize));
-			_close(file);
+			int result = mc2::platform::WriteLooseDescriptor(file, LZPacketBuffer, static_cast<unsigned int>(compressedSize));
+			mc2::platform::CloseLooseFile(file);
 
 			auto fbc = std::make_unique<char[]>(compressedSize);
 			auto fb = std::make_unique<char[]>(nbytes);
 
-			file = _open("d:/ffile.bin", _O_RDONLY | _O_BINARY);
-			result = _read(file, fbc.get(), static_cast<unsigned int>(compressedSize));
-			_close(file);
+			file = mc2::platform::OpenLooseRead("d:/ffile.bin", true);
+			result = mc2::platform::ReadLooseDescriptor(file, fbc.get(), static_cast<unsigned int>(compressedSize));
+			mc2::platform::CloseLooseFile(file);
 
 			gosASSERT(memcmp(LZPacketBuffer, fbc.get(), compressedSize) == 0);
 

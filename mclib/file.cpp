@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 //---------------------------------------------------------------------------
 //
 // file.cpp - This file contains the class functions for File
@@ -43,7 +44,6 @@
 #endif
 
 #include<string.h>
-#include"platform_io.h"
 #include<ctype.h>
 #include<errno.h>
 #include<cstdlib> // std::abs sebi
@@ -133,7 +133,7 @@ long fileExists (mc2::czstring fName, long destination_mask)
 	const mc2::vfs::OpenedFile opened = mc2::vfs::openRead(normName, nullptr, true);
     if (opened.layer == "match-cache") return opened.pakBytes ? (2 & destination_mask) : 0;
 	if (opened.fd != -1) {
-		_close(opened.fd);
+		mc2::platform::CloseLooseFile(opened.fd);
 		return 1 & destination_mask;
 	}
 	if (opened.fst || opened.layer == "pak")
@@ -270,7 +270,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 	{
 		mc2::vfs::guardWrite(m_fileName);
 		// sebi: changed _creat to this, because otherwise non binary file is created which is wrong
-		handle = _open(m_fileName.c_str(), _O_CREAT | _O_TRUNC | _O_BINARY | _O_RDWR, _S_IREAD | _S_IWRITE);
+		handle = mc2::platform::OpenLooseOverwrite(m_fileName.c_str());
 		if (handle == INVALID_HANDLE_VALUE)
 		{
 			lastError = errno;
@@ -327,7 +327,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 				char actualPath[2048];
 				strcpy(actualPath,CDInstallPath);
 				strcat(actualPath,m_fileName.c_str());
-				handle = _open(actualPath,_O_RDONLY);
+				handle = mc2::platform::OpenLooseRead(actualPath);
 				if (handle == INVALID_HANDLE_VALUE)
 				{
 					bool openFailed = false;
@@ -367,7 +367,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 							return (2);		//File not found.  Never returns though!
 						}
 		
-						handle = _open(actualPath,_O_RDONLY);
+						handle = mc2::platform::OpenLooseRead(actualPath);
 					}
 		
 					if (openFailed && (Environment.fullScreen == 0) && alreadyFullScreen)
@@ -475,7 +475,7 @@ long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotL
 //---------------------------------------------------------------------------
 long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 {
-	// A RAM-image parent without a descriptor (a pak-backed File) has no handle to share: refuse it rather than _read() a dead fd.
+	// A RAM-image parent without a descriptor (a pak-backed File) has no handle to share: refuse it rather than mc2::platform::ReadLooseDescriptor() a dead fd.
 	if (_parent && _parent->fastFile == nullptr && _parent->inRAM && (_parent->handle == INVALID_HANDLE_VALUE || _parent->handle == CLOSED_HANDLE_VALUE))
 	{
 		// A pack member (a .pak packet archive inside an mc2pak) is a RAM image with no descriptor to share: the child is a RAM copy of
@@ -578,7 +578,7 @@ long File::open (FilePtr _parent, unsigned long fileSize, long numChild)
 			}
 			else
 			{
-				result = _read(handle,m_ownedImage.data(),fileSize);
+				result = mc2::platform::ReadLooseDescriptor(handle,m_ownedImage.data(),fileSize);
 				if (result != fileSize)
 					lastError = errno;
 			}
@@ -642,7 +642,7 @@ long File::createWithCase(mc2::czstring fName )
 	//_fmode = _O_BINARY;
 
 	mc2::vfs::guardWrite(m_fileName);
-	handle = _creat(m_fileName.c_str(),_S_IWRITE);
+	handle = mc2::platform::CreateLooseFile(m_fileName.c_str());
 	if (handle == INVALID_HANDLE_VALUE)
 	{
 		lastError = errno;
@@ -695,7 +695,7 @@ void File::close (void)
 	if (isOpen())
 	{
 		if ((parent == nullptr) && (handle != CLOSED_HANDLE_VALUE) && (-1 != handle))
-			_close(handle);
+			mc2::platform::CloseLooseFile(handle);
 			
 		handle = CLOSED_HANDLE_VALUE;
 
@@ -835,25 +835,25 @@ long File::seek (long pos, long from)
 			switch (from)
 			{
 				case SEEK_SET:
-					_lseek(handle,pos+parentOffset,SEEK_SET);
+					mc2::platform::SeekLooseFile(handle,pos+parentOffset,SEEK_SET);
 					newPosition = pos;
 					break;
 
 				case SEEK_END:
-					_lseek(handle,getLength()+parentOffset,SEEK_SET);
-					_lseek(handle,pos,SEEK_CUR);
+					mc2::platform::SeekLooseFile(handle,getLength()+parentOffset,SEEK_SET);
+					mc2::platform::SeekLooseFile(handle,pos,SEEK_CUR);
 					newPosition = getLength() + pos;
 					break;
 
 				case SEEK_CUR:
-					_lseek(handle,pos,SEEK_CUR);
+					mc2::platform::SeekLooseFile(handle,pos,SEEK_CUR);
 					newPosition = logicalPosition + pos;
 					break;
 			}
 		}
 		else
 		{
-			newPosition = _lseek(handle,pos,from);
+			newPosition = mc2::platform::SeekLooseFile(handle,pos,from);
 		}
 
 		if (newPosition == -1)
@@ -894,7 +894,7 @@ long File::read (unsigned long pos, MemoryPtr buffer, long length)
 			if (logicalPosition != pos)
 				seek(pos);
 
-			result = _read(handle,buffer,length);
+			result = mc2::platform::ReadLooseDescriptor(handle,buffer,length);
 			if (result != length)
 				lastError = errno;
 		}
@@ -926,7 +926,7 @@ unsigned char File::readByte (void)
 	{
 		if (isOpen())
 		{
-			result = _read(handle,(&value),sizeof(value));
+			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
 			logicalPosition += sizeof(value);
 			
 			if (result != sizeof(value))
@@ -960,7 +960,7 @@ short File::readWord (void)
 	{
 		if (isOpen())
 		{
-			result = _read(handle,(&value),sizeof(value));
+			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
 			logicalPosition += sizeof(value);
 			
 			if (result != sizeof(value))
@@ -1000,7 +1000,7 @@ int File::readInt(void)
 	{
 		if (isOpen())
 		{
-			result = _read(handle,static_cast<void*>((&value)),sizeof(value));
+			result = mc2::platform::ReadLooseDescriptor(handle,static_cast<void*>((&value)),sizeof(value));
 			logicalPosition += sizeof(value);
 
 			if (result != sizeof(value))
@@ -1040,7 +1040,7 @@ float File::readFloat( void )
 	{
 		if (isOpen())
 		{
-			result = _read(handle,(&value),sizeof(value));
+			result = mc2::platform::ReadLooseDescriptor(handle,(&value),sizeof(value));
 			logicalPosition += sizeof(value);
 
 			if (result != sizeof(value))
@@ -1109,7 +1109,7 @@ long File::read (MemoryPtr buffer, long length)
 	{
 		if (isOpen())
 		{
-			result = _read(handle,buffer,length);
+			result = mc2::platform::ReadLooseDescriptor(handle,buffer,length);
 			if (result != length)
 				lastError = errno;
 			else
@@ -1205,7 +1205,7 @@ long File::readLine (MemoryPtr buffer, long maxLength)
 		if (isOpen())
 		{
 			long bytesread;
-			bytesread = _read(handle,buffer,maxLength);
+			bytesread = mc2::platform::ReadLooseDescriptor(handle,buffer,maxLength);
 			maxLength = std::min(maxLength, bytesread);
 
             //sebi support linux created files
@@ -1280,7 +1280,7 @@ long File::write (unsigned long pos, MemoryPtr buffer, long bytes)
 			}
 			else
 			{
-				result = _write(handle,buffer,bytes);
+				result = mc2::platform::WriteLooseDescriptor(handle,buffer,bytes);
 				if (result != length)
 					lastError = errno;
 			}
@@ -1315,7 +1315,7 @@ long File::writeByte (byte value)
 				result = sizeof( byte );				
 			}
 			else
-				result = _write(handle,(&value),sizeof(value));
+				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
 			if (result == sizeof(value))
 			{
 				logicalPosition += sizeof(value);
@@ -1356,7 +1356,7 @@ long File::writeWord (short value)
 				result = sizeof( value );				
 			}
 			else
-				result = _write(handle,(&value),sizeof(value));
+				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
 
 			if (result == sizeof(value))
 			{
@@ -1407,7 +1407,7 @@ long File::writeLong (long value)
 				result = sizeof( value );				
 			}
 			else
-				result = _write(handle,(&value),sizeof(value));
+				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
 
 			if (result == sizeof(value))
 			{
@@ -1448,7 +1448,7 @@ long File::writeInt (int value)
 				result = sizeof( value );				
 			}
 			else
-				result = _write(handle,(&value),sizeof(value));
+				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(value));
 
 			if (result == sizeof(value))
 			{
@@ -1491,7 +1491,7 @@ long File::writeFloat (float value)
 				result = sizeof( value );				
 			}
 			else
-				result = _write(handle,(&value),sizeof(float));
+				result = mc2::platform::WriteLooseDescriptor(handle,(&value),sizeof(float));
 
 			if (result == sizeof(float))
 			{
@@ -1596,7 +1596,7 @@ long File::write(MemoryPtr buffer, size_t bytes)
 			}
 			else
 			{
-				result = _write(handle,buffer,static_cast<unsigned int>(bytes));
+				result = mc2::platform::WriteLooseDescriptor(handle,buffer,static_cast<unsigned int>(bytes));
 				if (result != bytes)
 				{
 					lastError = errno;
@@ -1639,9 +1639,7 @@ time_t File::getFileMTime (void)
 	// A pack / FST member has no OS handle (_fstat on -1 trips the CRT invalid-parameter handler): no stamp, the epoch.
 	if (isOpen() && handle != -1 && fastFile == nullptr)
 	{
-		struct _stat st;
-		_fstat(handle,&st);
-		mTime = st.st_mtime;
+		mTime = mc2::platform::LooseFileMTime(handle);
 
 		//Time\Date Stamp is WAY out of line.
 		// Return January 1, 1970
@@ -1667,7 +1665,7 @@ unsigned long File::getLength (void)
 	{
 		/* _fstat() was being used to get the length of the file, but it was wrong. It was
 		   not giving the *logical* size, which is what we want. */
-		length = _filelength(handle);
+		length = mc2::platform::LooseFileLength(handle);
 	}
 
 	return length;

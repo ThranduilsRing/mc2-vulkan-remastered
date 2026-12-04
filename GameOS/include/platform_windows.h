@@ -11,7 +11,7 @@
 #include "platform_stdlib.h"
 #include "platform_io.h"
 	#include"platform_windef.h"
-	#include"platform_winbase.h"
+	#include"../src/platform_winbase.h"
 	#include"platform_winuser.h"
 	#include"platform_winnls.h"
 	#include"platform_mmsystem.h"

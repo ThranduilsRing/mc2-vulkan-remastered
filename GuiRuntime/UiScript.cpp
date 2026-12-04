@@ -10,13 +10,8 @@
 #include <fstream>
 #include <string_view>
 #include <atomic>
-#ifdef PLATFORM_WINDOWS
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include "Platform/win32/NativeWindow.hpp"
+#include "Platform/Window.hpp"
 #include "gos_render.h"
-#endif
 
 extern void (*mc2UiItemHook)(ImGuiContext*, ImGuiID, const ImRect&);
 namespace ui_script {
@@ -147,21 +142,11 @@ void frame() {
             held.clear(); finish("found");
         }
     } else if (step.op == "command" || step.op == "resize") {
-#ifdef PLATFORM_WINDOWS
         auto* window = graphics::getSDLWindow();
-        auto hwnd = mc2::platform::NativeWindow(window);
-        bool ok = hwnd != nullptr;
-        if (ok) {
-            auto root = ::GetAncestor(hwnd, GA_ROOT);
-            auto commandWindow = ::GetParent(hwnd);
-            if (!commandWindow) commandWindow = root;
-            ok = step.op == "command" ? !!::PostMessage(commandWindow, WM_COMMAND, step.frames, 0)
-                : !!::SetWindowPos(root, nullptr, 0, 0, static_cast<int>(step.dx), static_cast<int>(step.dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-        }
+        const bool ok = step.op == "command"
+            ? mc2::platform::PostWindowCommand(window, step.frames)
+            : mc2::platform::ResizeTopLevelWindow(window, static_cast<int>(step.dx), static_cast<int>(step.dy));
         finish(ok ? "found" : "missing");
-#else
-        finish("missing");
-#endif
     } else if (step.op == "text") { io.AddInputCharactersUTF8(step.item.c_str()); finish("found"); }
     else if (step.op == "wheel") {
         io.AddMousePosEvent(step.dx, step.dy);

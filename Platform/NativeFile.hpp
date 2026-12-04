@@ -2,11 +2,26 @@
 #include <filesystem>
 #include <cstdio>
 #include <cstdint>
+#include <ctime>
 #include <string_view>
 #include <span>
 #include <string>
 
 namespace mc2::platform {
+int OpenLooseRead(const char* path, bool binary = false);
+int OpenLooseOverwrite(const char* path);
+int CreateLooseFile(const char* path);
+int CloseLooseFile(int fd);
+std::int64_t ReadLooseDescriptor(int fd, void* buffer, unsigned int size);
+std::int64_t WriteLooseDescriptor(int fd, const void* buffer, unsigned int size);
+std::int64_t SeekLooseFile(int fd, long offset, int origin);
+long LooseFileLength(int fd);
+std::time_t LooseFileMTime(int fd);
+std::int64_t LoosePathSize(const char* path);
+long LegacyLoosePathSize(const char* path);
+void MakeLooseFileWritable(const char* path, bool readable = false);
+void MakeLooseDirectory(const char* path);
+
 // On Windows, recover from a paging I/O error on a mapped file.
 bool ReadMappedFile(bool (*read)(void*), void* context);
 template<class Read>

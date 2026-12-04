@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 #include "../GameOS/gameos/hitch_stats.h"
 #include "../GameOS/gameos/tune_mode_state.h"
 #include "footprints.h"
@@ -55,7 +56,6 @@
 
 #include<mlr/mlr.hpp>
 #include <tracy/Tracy.hpp>
-#include "platform_io.h" // _mkdir (mc2_save_camera_bookmark output dir)
 #include <time.h>     // timestamped bookmark names
 #include "../GameAdapters/StaticPropRenderAdapter.h"  // M1 CI-gate: firewall bridge for frameBegin()
 #include "../GameAdapters/VegetationAdapter.h"         // vegetation card flush (post-renderLists)
@@ -1503,9 +1503,9 @@ extern "C" void mc2_save_camera_bookmark(char* outPath, int outPathLen)
 	const char* dir = dirText.c_str();
 	if (!dir[0]) {
 		dir = "saved_bookmarks";
-		_mkdir(dir);   // best-effort create; EEXIST is fine
+		mc2::platform::MakeLooseDirectory(dir);   // best-effort create; EEXIST is fine
 	} else {
-		_mkdir(dir);
+		mc2::platform::MakeLooseDirectory(dir);
 	}
 	const char* stem = (mission && mission->getMissionFileName() &&
 	                    mission->getMissionFileName()[0])

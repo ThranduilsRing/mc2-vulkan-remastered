@@ -24,7 +24,7 @@ MechLabScreen.cpp			: Implementation of the MechLabScreen component.
 #include "../resource.h"
 #include"logisticsdialog.h"
 #include "logisticserrors.h"
-#include<malloc.h>
+#include "Platform/StackAllocation.hpp"
 #include"gamesound.h"
 #include "../GameOS/gameos/vulkan_legacy_shape_island.h"
 
@@ -391,7 +391,7 @@ void MechLabScreen::begin()
 		if ( maxCount )
 		{
 			maxCount ++;
-			pVar = static_cast<LogisticsVariant**>(_alloca( maxCount* sizeof (LogisticsVariant*) ));
+			pVar = static_cast<LogisticsVariant**>(MC2_STACK_ALLOC( maxCount* sizeof (LogisticsVariant*) ));
 			LogisticsData::instance->getChassisVariants( pVariant->getChassis(),pVar, maxCount );
 
 			for ( int i = 0; i < maxCount; i++ )
