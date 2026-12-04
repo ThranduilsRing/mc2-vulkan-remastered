@@ -710,6 +710,20 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
                 manifests[mod] = manifest
                 pending.append(manifest)
 
+    mc2x, mco, core = (mods / name for name in ("mc2x-compat", "mco-compat", "compat-core"))
+    if mc2x in manifests and mco in manifests:
+        if not (core / "mod.json").is_file():
+            from mco_import import compat_core
+
+            with tempfile.TemporaryDirectory(prefix=".compat-core-", dir=deploy) as temp:
+                compat_core.build(mc2x, mco, *compat_core.stock_tables(deploy, temp), temp)
+                shutil.move(str(Path(temp) / core.name), core)
+        manifests[core] = json.loads((core / "mod.json").read_text(encoding="utf-8"))
+        for mod in (mc2x, mco):
+            dependencies = manifests[mod].setdefault("dependencies", [])
+            if core.name not in dependencies:
+                dependencies.append(core.name)
+
     if source_paks:
         pack_release_base(deploy, source_paks)
     write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods)
@@ -720,15 +734,6 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
     from assets.pack_assets import prune_backups, prune_campaign_copies, prune_runtime_cache, walk
-    families = [mod for mod in manifests if mod.name in {"mco-compat", "mc2x-compat"}]
-    if len(families) == 2:
-        core = deploy / "mods/compat-core"
-        manifests.setdefault(core, {"id": core.name, "name": "Shared Compatibility Base",
-                                    "type": "dependency", "version": "1.0"})
-        for mod in families:
-            dependencies = manifests[mod].setdefault("dependencies", [])
-            if core.name not in dependencies:
-                dependencies.append(core.name)
     for mod in manifests:
         for path, rel in walk(mod):
             if rel.lower().startswith("data/"):

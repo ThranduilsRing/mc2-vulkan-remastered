@@ -697,7 +697,12 @@ def campaign_payload_key(raw, suffix):
                  hashlib.sha256(packet(raw, i)).digest())
                 for i, entry in enumerate(slots))
         elif suffix in {".csv", ".fit", ".ini", ".abl", ".txt"}:
-            lines = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n").split(b"\n")
+            text = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            if suffix in {".fit", ".ini"}:
+                # FitIniFile reads typed ids case-insensitively. Block names and values are case-sensitive.
+                text = re.sub(rb"(?m)^(\w+ [A-Za-z_][A-Za-z0-9_]*)(?=[ \t]*=)",
+                              lambda match: match[1].lower(), text)
+            lines = text.split(b"\n")
             return "text-identical", b"\n".join(line.rstrip(b" \t") for line in lines).rstrip(b"\n")
         else:
             return None
