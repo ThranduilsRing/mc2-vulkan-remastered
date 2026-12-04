@@ -203,7 +203,7 @@ std::string gos_FormatResourceMessage(HSTRRES handle, DWORD id, std::span<const 
         mc2::fmt::print_err("[MC2Strings] message id={:d} template rejected ({}); printing it as plain text\n", mc2::fmt::as_i32(id), mc2::fmt::safe(why.c_str()));
         return text ? std::string(text) : std::string();
     }
-    return MC2Strings::FormatMessage(compiled, args);
+    return MC2Strings::FormatCompiledMessage(compiled, args);
 }
 
 std::optional<std::size_t> gos_ResourceStringLength(HSTRRES handle, DWORD id)

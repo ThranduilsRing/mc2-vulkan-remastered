@@ -1305,7 +1305,7 @@ namespace MC2Strings
         }
     }
 
-    std::string FormatMessage(const CompiledMessage& message, std::span<const MessageArg> args)
+    std::string FormatCompiledMessage(const CompiledMessage& message, std::span<const MessageArg> args)
     {
         std::string out;
         for (const MessagePiece& piece : message.pieces)
@@ -1396,6 +1396,6 @@ namespace MC2Strings
             entry.signature.assign(signature.begin(), signature.end());
             entry.revision = revision;
         }
-        return FormatMessage(entry.message, args);
+        return FormatCompiledMessage(entry.message, args);
     }
 }
