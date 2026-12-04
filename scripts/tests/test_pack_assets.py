@@ -391,7 +391,8 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
     savings = pa.pack_release_base(stage, source)
 
     with zipfile.ZipFile(pack) as before, zipfile.ZipFile(stage / 'paks/loose.mc2pak') as after:
-        assert savings['shadowed HDR pak'] == before.getinfo(sky).compress_size
+        # Owner 12-04: no HDRI sky ships, loose or packed.
+        assert savings[pa.EXCLUDED_SKY] == before.getinfo(sky).compress_size + len(b'loose sky')
         assert savings['shadowed burn-in pak'] == before.getinfo(burnin + '.ktx2').compress_size
         assert sky not in after.namelist()
         assert burnin + '.ktx2' not in after.namelist()
@@ -401,7 +402,7 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
         assert alias.encode() in after.read('mc2pak.aliases')
         assert tier not in after.namelist()   # the different loose file at that key is the one the VFS serves
     assert (stage / tier).read_bytes() == b'loose tier'
-    assert (stage / sky).read_bytes() == b'loose sky'
+    assert not (stage / sky).exists()
     assert (stage / burnin).read_bytes() == b'loose JPEG'
     assert not (stage / rejected).exists()
     assert savings['unused 16x heights'] == 3
