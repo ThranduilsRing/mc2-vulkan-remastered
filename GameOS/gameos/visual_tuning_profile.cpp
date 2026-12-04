@@ -88,6 +88,7 @@ std::map<std::string, float> engineDefaults() {
         {"vignette",0}, {"topWarmthStrength",0},
         {"sunPitch",kSunAbsent}, {"sunYaw",kSunAbsent}, {"sunColorR",kSunAbsent}, {"sunColorG",kSunAbsent}, {"sunColorB",kSunAbsent}, {"sunAmbientScale",kSunAbsent},
         {"unitAmbientScale",1.2f}, {"buildingSpillIntensityScale",1.0f},
+        {"mechNightLightIntensityScale",2.4f},
         {"exposure",1}, {"shadowSoftness",2.5f}, {"staticPropIblStrength",0.5f}, {"moverShadowSharpness",3.0f},
         {"waterSkyTintStrength",0}, {"waterGlintWarm",0}, {"waterWaveBreakup",0}, {"waterReflections",static_cast<float>(mc2::options::current().waterReflections)},
         {"vfxBrightness",1}, {"vfxAdditiveBrightness",1},
@@ -131,6 +132,7 @@ bool validValue(std::string_view key, double value) {
     else if (key == "vignette" || key == "topWarmthStrength") hi = 1;
     else if (key.starts_with("grade") || key.starts_with("topWarmth")) hi = 2;
     else if (key == "unitAmbientScale" || key == "buildingSpillIntensityScale") hi = 2;
+    else if (key == "mechNightLightIntensityScale") hi = 4;
     else if (key == "staticPropIblStrength" || key == "moverShadowSharpness") hi = 3;
     else if (key == "mechSpecularStrength") hi = 4;
     else if (key == "vfxBrightness" || key == "vfxAdditiveBrightness") hi = 8;
@@ -200,6 +202,7 @@ void finish(Environment& env) {
     };
     env.unitAmbientScale = env.legacyTuning.at("unitAmbientScale");
     env.buildingSpillIntensityScale = env.legacyTuning.at("buildingSpillIntensityScale");
+    env.mechNightLightIntensityScale = env.legacyTuning.at("mechNightLightIntensityScale");
     env.output.grade = rgb("grade");
     env.output.shadows = rgb("gradeShadows");
     env.output.highlights = rgb("gradeHighlights");

@@ -11,7 +11,7 @@ layout(std430, set=MC2_SUN_TLAS_SET, binding=2) readonly buffer SunUvIndex { uin
 layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
     uvec2 sunVbo;
     uint sunVboStride;
-    uint sunMoversPresent;
+    uint sunMoverMask;
     float sunTreeSwayTime;
     uint sunTreesPresent;
 };
@@ -23,7 +23,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=8) uniform sampler2DArray sunAlphaOn0;
 layout(set=MC2_SUN_TLAS_SET, binding=9) uniform sampler2DArray sunAlphaOn1;
 layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
-layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers only (mask 0x02)
+layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;
 #include "rt_terrain_sun_cache.glsl"
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
 vec2 sunVertexUv(uint v) {
@@ -61,9 +61,9 @@ bool rtSunRayBlocked(vec3 origin, vec3 dir) {
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 bool rtSunMoverRayBlocked(vec3 origin, vec3 dir) {
-    if (sunMoversPresent == 0u) return false;   // no mover in the movers TLAS: no traversal
+    if (sunMoverMask == 0u) return false;
     rayQueryEXT movers;
-    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunMoverMask, origin, 0.5, dir, 512.0);
     SUN_QUERY_OCCLUDED(movers)
     return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }

@@ -582,8 +582,10 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
     std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
     const auto& env = visualTuning_environment();
     const auto radiance = mc2::environment::skyRadianceScale(env);
-    for (int c = 0; c < 3; ++c)
-        p.u_fogColor[c] = edgeFogColor_[c] * std::pow(radiance[c], 1.0f / 2.2f);
+    if (!env.lighting.night) {
+        for (int c = 0; c < 3; ++c)
+            p.u_fogColor[c] = edgeFogColor_[c] * std::pow(radiance[c], 1.0f / 2.2f);
+    }
     p._pad0 = 0.0f;
     p.u_halfExtent = mapHalfExtent_;
     p.u_fogStart = edgeFogStart_;
@@ -613,7 +615,7 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
         p.u_atmoParams[2] = atmoFalloff_;
         p.u_atmoParams[3] = atmoAnisotropy_;
         p.u_atmoSun[0] = lx; p.u_atmoSun[1] = ly; p.u_atmoSun[2] = lz;
-        p.u_atmoSun[3] = atmoSunScatter_ * sunScale;
+        p.u_atmoSun[3] = env.lighting.night ? 0.0f : atmoSunScatter_ * sunScale;
         for (int c = 0; c < 3; ++c) p.u_atmoColor[c] = p.u_fogColor[c] * 0.85f;
         p.u_atmoColor[3] = waterElevation_;
     }
@@ -692,9 +694,8 @@ bool gosPostProcess::runVkPostFogNative()
     if (fog.oob) {
         FogOobParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
-        p.u_fogColor[0] = oobFogColor_[0];
-        p.u_fogColor[1] = oobFogColor_[1];
-        p.u_fogColor[2] = oobFogColor_[2];
+        if (!visualTuning_environment().lighting.night)
+            std::memcpy(p.u_fogColor, oobFogColor_, sizeof(p.u_fogColor));
         p.u_fogOpacity  = oobFogOpacity_;
         p.u_horizonClampEnabled = fogHorizonClampEnabled_ ? 1 : 0;
         p.u_horizonFadeStartSin = fogHorizonFadeStartSin_;

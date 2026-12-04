@@ -34,6 +34,7 @@
 #include "static_caster_set.h"
 #include "vk_shared_gbuffer_gate.h"
 #include "local_light_shadow.h"
+#include "visual_tuning_profile.h"
 #include "prop_array_buckets.h"
 
 #include <tracy/Tracy.hpp>   // VK-ISLAND-TRACY-1: per-frame CPU attribution zones
@@ -998,8 +999,8 @@ static void record_local_shadows(ShadowIsland* s) {
     for (uint32_t t = 0; t < kTiles && t < tileCount; ++t) {
         if (!tiles[t].used) continue;
         used[usedCount++] = t;
-        // LIGHTS-R4: a mover lamp's tile is never baked (its projection changes every frame).
-        if (!tiles[t].mover && tiles[t].key != L.bakedKey[t]) bake[bakeCount++] = t;
+        const bool contact = (tiles[t].packedType & kContactBit) != 0;
+        if (contact || (!tiles[t].mover && tiles[t].key != L.bakedKey[t])) bake[bakeCount++] = t;
     }
     if (usedCount == 0) return;
     if (bakeCount > 0) {
@@ -1078,7 +1079,7 @@ static void record_local_shadows(ShadowIsland* s) {
     uint32_t copyCount = 0;
     for (uint32_t i = 0; i < usedCount; ++i) {
         const uint32_t t = used[i];
-        if (tiles[t].mover) continue;   // cleared in the live pass instead
+        if (tiles[t].mover && !(tiles[t].packedType & kContactBit)) continue;
         VkImageCopy& r = regions[copyCount++];
         r.srcSubresource = r.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
         r.srcOffset = r.dstOffset = {static_cast<int32_t>((t % kCols) * kTileSide), static_cast<int32_t>((t / kCols) * kTileSide), 0};
@@ -1103,7 +1104,7 @@ static void record_local_shadows(ShadowIsland* s) {
     dr::beginDepthOnly(dctx, cb, L.liveAtlas.view.get(), s->depthFormat, kAtlasW, kAtlasH, VK_ATTACHMENT_LOAD_OP_LOAD);
     for (uint32_t i = 0; i < usedCount; ++i) {
         const uint32_t t = used[i];
-        if (!tiles[t].mover) continue;
+        if (!tiles[t].mover || (tiles[t].packedType & kContactBit)) continue;
         VkClearAttachment ca{VK_IMAGE_ASPECT_DEPTH_BIT, 0, {}};
         ca.clearValue.depthStencil = {1.0f, 0};
         const VkClearRect cr{{{static_cast<int32_t>((t % kCols) * kTileSide), static_cast<int32_t>((t / kCols) * kTileSide)}, {kTileSide, kTileSide}}, 0, 1};
@@ -1218,7 +1219,9 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     { ZoneScopedN("DSP.MechActors"); s->mover.refreshMechActors(g_shadowFrameEpoch,cameraRows,light); }   // mech spheres for the per-map run masks below and for prepare()
     s->mover.setRtMovers(s->mech.moversPlanned());
     const bool propsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneProps);
-    const bool mechsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);   // scene debug view: hidden categories stop casting
+    // Vehicles in the mech feed are clipped by shadow_mech.vert and cast through the prop feed.
+    const bool mechsVisible = !visualTuning_environment().lighting.night &&
+                              RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);
     { ZoneScopedN("DSP.RecordBake"); record_bake(s); }
     { ZoneScopedN("DSP.LocalShadows"); record_local_shadows(s); }   // LOCAL-LIGHTS-2
     const auto start=std::chrono::steady_clock::now();
