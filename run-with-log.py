@@ -1,4 +1,4 @@
-"""Interactive launcher with stderr.log beside the executable."""
+"""Dev-only interactive launcher with stderr.log beside the executable."""
 import os
 from pathlib import Path
 import runpy
