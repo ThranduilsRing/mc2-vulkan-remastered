@@ -480,7 +480,11 @@ void drawLighting() {
                     value = spec.alphaByte ? (*integer >> 24) & 255 : *integer;
             }
             auto sun = visualTuning_sunValue(spec.sunKey);
-            if (const auto edit = sunEdits.find(std::string(spec.sunKey)); edit != sunEdits.end()) sun = edit->second;
+            if (const auto edit = sunEdits.find(std::string(spec.sunKey)); edit != sunEdits.end()) {
+                const auto& [editKey, editValue] = *edit;
+                (void)editKey;
+                sun = editValue;
+            }
             if (sun) value = *sun;
             std::optional<editor::document::Scalar> changed;
             if (spec.key == "FogColor") {
