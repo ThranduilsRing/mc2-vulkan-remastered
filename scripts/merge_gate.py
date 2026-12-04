@@ -1309,7 +1309,7 @@ def farm_stage(command, overrides, runner=None, local_env=None):
 
 
 def box_command(root, *args):
-    return [sys.executable, str(Path(root, "tools/box_run.py")), "--repo", str(root), *args]
+    return [sys.executable, str(Path(root, "tools/box_run.py")), "--repo", str(root), "--gpu", "auto", *args]
 
 
 def box_available(root, env, runner):
@@ -2149,10 +2149,6 @@ def box_smoke_row(command, overrides):
     return "gpu:" + shlex.join(["env", *env, "python3", "scripts/run_smoke.py", *args]) + ' --exe "$I/mc2"'
 
 
-def box_command(*args):
-    return [sys.executable, str(ROOT / "tools/box_run.py"), "--gpu", "auto", *args]
-
-
 def gate_verdict_line(verdict, failed, wall):
     rows = " | ".join(f"{name}: {ROW_RESULTS.get(name, {}).get('error') or status}"
                       for name, status in failed)
@@ -2336,7 +2332,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                 if overrides.get("MC2_GATE_COVERAGE"):
                     print("[merge_gate] " + overrides["MC2_GATE_COVERAGE"], flush=True)
                 log_lease_holders()
-                remote = (name in BOX_SMOKE_ROWS and runner(box_command("--probe"), cwd=ROOT, env=os.environ).returncode == 0)
+                remote = name in BOX_SMOKE_ROWS and box_available(ROOT, os.environ, runner)
                 reused_capture = None
                 if name == "capture-before":
                     import capture_reuse
@@ -2356,7 +2352,7 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                         with game_batch(timeout_s=600) as batch_env:
                             result = runner(command, cwd=ROOT, env=dict(os.environ, **overrides, **batch_env, **gate_env(name, device)))
                 elif remote:
-                    result = runner(box_command("--", box_smoke_row(command, overrides)), cwd=ROOT, env=os.environ)
+                    result = runner(box_command(ROOT, "--", box_smoke_row(command, overrides)), cwd=ROOT, env=os.environ)
                 elif name in BOX_SMOKE_ROWS or name.startswith(EXCLUSIVE_PREFIXES):
                     require_gate_gpu()
                     if name in BOX_SMOKE_ROWS:
