@@ -50,6 +50,14 @@ def sample(tmp_path):
     return source, deploy
 
 
+def test_campaign_source_files_exclude_programs_and_launchers(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    for name in ("mission.fit", "ABLT.EXE", "delete_saves.bat", "run.CMD", "setup.com", "test.SCR"):
+        (data / name).touch()
+    assert imp.source_files(tmp_path) == {"data/mission.fit": data / "mission.fit"}
+
+
 def test_mc2x_converter_after_pak_import(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / "tools"))
     monkeypatch.delitem(sys.modules, "mc2x_import", raising=False)

@@ -436,7 +436,8 @@ def main():
                           [mod for mod, record in permissions.items() if record.get('bundle') is not False],
                           credits_source=args.credits_source)
         rows = result['files']
-        violations = release_asset_guard.scan(args.out)
+        launchers = ("play.bat", "play-exodus.bat", "play-mw2.bat", "play-desert-fox.bat")
+        violations = release_asset_guard.scan(args.out, extra_executables=launchers)
         if violations:
             raise ValueError('\n'.join(violations))
         result['folder_release_asset_guard'] = 'PASS'
@@ -451,7 +452,7 @@ def main():
             for path in sorted(args.out.rglob('*')):
                 if path.is_file():
                     zf.write(path, path.relative_to(args.out).as_posix())
-        violations = release_asset_guard.scan(archive)
+        violations = release_asset_guard.scan(archive, extra_executables=launchers)
         if violations:
             raise ValueError('\n'.join(violations))
         result['zip_release_asset_guard'] = 'PASS'

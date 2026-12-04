@@ -52,6 +52,8 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import manifest_schema  # noqa: E402  (S12 unified identity block)
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import release_asset_guard  # noqa: E402
+from deploy_payload import _pe_imports  # noqa: E402
+import exe_fingerprint  # noqa: E402
 from resolve_campaign_config import resolve_one  # noqa: E402
 from smoke_lib.logparse import parse_log  # noqa: E402
 
@@ -68,15 +70,25 @@ ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-gamedata-pt2.zip",      True,  "gamedata-pt2"),
     ("mc2-gamedata-pt3.zip",      True,  "gamedata-pt3"),
     ("mc2-art.zip",               False, "art"),
-    ("mc2-tgl.zip",               False, "tgl"),
     ("mc2-movies.zip",            False, "movies"),
 ]
 
 
+def archive_order(zip_dir: Path) -> list[tuple[str, bool, str]]:
+    parts = [
+        (path.name, True, path.stem)
+        for family in ("campaigns", "paks")
+        for path in sorted(zip_dir.glob(f"mc2-{family}-pt*.zip"),
+                           key=lambda p: (len(p.name), p.name))
+    ]
+    return ZIP_ORDER + parts
+
+
 def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     """Render the player guide from the release archives and their member manifests."""
-    archives = sorted(zip_dir.glob('mc2-*.zip'),
-                      key=lambda p: (p.name != 'mc2-remastered-engine.zip', p.name))
+    archives = [zip_dir / name for name, _, _ in archive_order(zip_dir) if (zip_dir / name).is_file()]
+    if set(archives) != set(zip_dir.glob("*.zip")):
+        raise ValueError("Release output contains ZIPs absent from the install order")
     download = {archive.name: archive.stat().st_size for archive in archives}
     installed = {}
     for archive in archives:
@@ -104,6 +116,8 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
 
 REQUIRED_FILES = [
     "mc2.exe",
+    "crashpad_handler.exe",
+    "hiprefs.cfg",
     "mods/magic-brain-1.45/mod.json",
     "mods/magic-brain-1.45/data/missions/corebrain.abx",
     "license.txt",
@@ -173,6 +187,40 @@ def extract_zip(zip_path: Path, dest: Path, label: str) -> list[str]:
     return extracted
 
 
+def verify_binary_head(exe: Path) -> str | None:
+    fingerprint = exe_fingerprint.extract(exe)
+    head = console_child.run_console(subprocess.check_output,
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+    sha = fingerprint.get("sha", "")
+    if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
+        return f"Release executable must be built from clean HEAD {head}; found {sha}"
+    return None
+
+
+def verify_exe_imports(install: Path) -> list[str]:
+    system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
+    if sys.platform != "win32":
+        system = Path(os.environ.get("WINEPREFIX", str(Path.home() / ".wine"))) / "drive_c/windows/system32"
+    system_names = {p.name.casefold() for p in system.glob("*.dll")} - {
+        dll.casefold() for dll in REQUIRED_DLLS
+    }
+    system_names.add("vulkan-1.dll")  # Provided by the Vulkan driver.
+    shipped = {p.name.casefold() for p in install.iterdir() if p.is_file()}
+    failures = []
+    for exe in sorted(install.rglob("*")):
+        if not exe.is_file() or exe.suffix.casefold() != ".exe":
+            continue
+        try:
+            imports = _pe_imports(str(exe))
+        except RuntimeError as exc:
+            failures.append(str(exc))
+            continue
+        for dll in sorted(imports - system_names - shipped):
+            if not dll.startswith(("api-ms-", "ext-ms-")):
+                failures.append(f"{exe.relative_to(install)}: missing import {dll}")
+    return failures
+
+
 def verify_tree(install: Path) -> list[str]:
     """Return list of failure strings (empty = pass)."""
     failures: list[str] = release_asset_guard.scan(install)
@@ -197,6 +245,7 @@ def verify_tree(install: Path) -> list[str]:
     for dll in install.glob("*.dll"):
         if dll.name.lower() not in allowed:
             failures.append(f"unreviewed DLL: {dll.name}")
+    failures.extend(verify_exe_imports(install))
 
     for fname in REQUIRED_FILES:
         if not (install / fname).is_file():
@@ -518,8 +567,7 @@ def main() -> None:
     if not pak_parts or {path.name for path in pak_parts} != {
             f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
         fail("Missing pak ZIPs or non-contiguous pak part numbers")
-    for path in campaign_parts + pak_parts:
-        present_zips.append((path.name, True, path.stem))
+    present_zips.extend(archive_order(zip_dir)[len(ZIP_ORDER):])
     for fname, _, _ in present_zips:
         if (zip_dir / fname).stat().st_size >= 2 * 1024**3:
             fail(f"Release zip exceeds 2 GiB: {fname}")
@@ -555,6 +603,9 @@ def main() -> None:
 
         log("verifying assembled tree ...")
         failures = verify_tree(tmp_root)
+        if args.first_run and (tmp_root / "mc2.exe").is_file():
+            if problem := verify_binary_head(tmp_root / "mc2.exe"):
+                failures.append(problem)
         failures.extend(verify_campaigns(tmp_root, len(campaign_parts)))
         failures.extend(verify_packs(tmp_root))
         file_count = sum(1 for _ in tmp_root.rglob('*') if _.is_file())

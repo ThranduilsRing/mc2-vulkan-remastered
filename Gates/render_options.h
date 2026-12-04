@@ -279,7 +279,8 @@ struct Reject {
 // MC2_OPTIONS_OVERRIDE grammar: "Key=Value,Key=Value" with the options.cfg key names (any case). Used by the smoke matrices and capture drivers to run
 // one setting differently without editing the install's options.cfg. Returns the number of accepted entries; each rejected entry (unknown
 // key, garbage, out of range) is appended to `rejects` and changes nothing.
-inline int applyOverrides(RenderOptions& o, std::string_view spec, std::vector<Reject>& rejects) {
+inline int applyOverrides(RenderOptions& o, std::string_view spec, std::vector<Reject>& rejects,
+                          long* gameRulesAI = nullptr) {
     int accepted = 0;
     while (!spec.empty()) {
         const std::size_t comma = spec.find(',');
@@ -289,6 +290,25 @@ inline int applyOverrides(RenderOptions& o, std::string_view spec, std::vector<R
         const std::size_t eq = item.find('=');
         const std::string_view key = detail::trim(item.substr(0, eq));
         const std::string_view val = (eq == std::string_view::npos) ? std::string_view{} : item.substr(eq + 1);
+        if (detail::equalsNoCase(key, "GameRulesAI")) {
+            const auto value = detail::trim(val);
+            long ai = 0;
+            if (value.empty()) {
+                rejects.push_back({"GameRulesAI", "", Verdict::Garbage});
+                continue;
+            }
+            const auto end = value.data() + value.size();
+            const auto parsed = std::from_chars(value.data(), end, ai);
+            if (parsed.ec != std::errc{} || parsed.ptr != end)
+                rejects.push_back({"GameRulesAI", std::string(value), Verdict::Garbage});
+            else if (ai < 0 || ai > 5)
+                rejects.push_back({"GameRulesAI", std::string(value), Verdict::OutOfRange});
+            else {
+                if (gameRulesAI) *gameRulesAI = ai;
+                ++accepted;
+            }
+            continue;
+        }
         const Option* opt = find(key);
         if (!opt) { rejects.push_back({std::string(key), std::string(val), Verdict::UnknownKey}); continue; }
         if (eq == std::string_view::npos) { rejects.push_back({opt->key, std::string(), Verdict::Garbage}); continue; }
@@ -353,6 +373,7 @@ inline bool buildingArtArgument(std::string_view argument) {
 }
 
 inline std::string g_activeOverrides;
+inline long g_quickstartAI = 0;
 inline void publish(const RenderOptions& o) {
     auto effective = o;
     std::vector<Reject> rejects;
