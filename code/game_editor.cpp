@@ -334,11 +334,13 @@ void drawNavigation(const Entity& entity, std::optional<PatrolPath>& route) {
         if (waypointPick == entity.id) waypointPick = {};
         return;
     }
+    ImGui::BeginDisabled(route && route->points.size() >= 8);
     if (ImGui::Button(waypointPick == entity.id ? "Cancel Waypoint" : "Place Waypoint")) {
         waypointPick = waypointPick == entity.id ? EntityId{} : entity.id;
         areaPick = {};
         placementArmed = false;
     }
+    ImGui::EndDisabled();
     if (waypointPick == entity.id) ImGui::TextUnformatted("Click a terrain location");
     if (!route) return;
     auto path = *route;
