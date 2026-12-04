@@ -55,6 +55,20 @@
           "name": "debugMode",
           "offset": 140,
           "type": "int"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": 16,
+          "name": "treeFreeLightMatrix",
+          "offset": 144,
+          "type": "mat4"
+        },
+        {
+          "array_stride": null,
+          "matrix_stride": null,
+          "name": "terrainMaskTexel",
+          "offset": 208,
+          "type": "float"
         }
       ],
       "name": "ScreenShadowParams"

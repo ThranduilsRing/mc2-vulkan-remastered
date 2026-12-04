@@ -40,7 +40,7 @@
           "matrix_stride": null,
           "name": "poolLights",
           "offset": 0,
-          "type": "_721"
+          "type": "_738"
         }
       ],
       "name": "TerrainLightPoolVK"
