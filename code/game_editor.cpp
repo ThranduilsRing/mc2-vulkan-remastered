@@ -315,8 +315,9 @@ void traceTerrain(std::string_view event) {
             matches &= height == std::bit_cast<std::uint32_t>(tile.elevation) && blocks->terrainType == tile.material;
             ++blocks;
         }
-        std::fprintf(stderr, "[EDITOR_TERRAIN v1] %.*s hash=%016llx document_match=%d\n",
-            static_cast<int>(event.size()), event.data(), static_cast<unsigned long long>(hash), matches);
+        std::fprintf(stderr, "[EDITOR_TERRAIN v1] %.*s hash=%016llx document_match=%d types=%ld\n",
+            static_cast<int>(event.size()), event.data(), static_cast<unsigned long long>(hash), matches,
+            land->terrainTextures ? land->terrainTextures->getNumTypes() : -1L);
     }
 }
 
