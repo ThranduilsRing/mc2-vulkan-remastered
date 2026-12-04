@@ -14,7 +14,7 @@ import console_child  # noqa: E402
 
 
 @pytest.fixture
-def journal(tmp_path, monkeypatch):
+def journal(tmp_path, monkeypatch, local_gate_host):
     exe = tmp_path / "mc2.exe"
     exe.write_bytes(b"first exe")
     monkeypatch.setattr(gate, "git", lambda *a: "head")
