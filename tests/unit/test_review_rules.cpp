@@ -2,6 +2,7 @@
 #include "game_rules.h"
 #include "brain_execution_policy.h"
 #include "Gates/gate_cold.h"
+#include "Gates/render_options.h"
 #include "mc2fmt.h"
 #include "net/runtime.h"
 #include "gos_terrain_lighting.h"
@@ -36,7 +37,6 @@ void loadRules() {
 }
 constexpr int MISSION_LOAD_SP_QUICKSTART = 0;
 bool MPlayer = false;
-struct { mc2::rules::GameRules gameRules; } prefs;
 void launchRules(int loadType) {
 #include "review_launch.inc"
 }
@@ -80,10 +80,11 @@ TEST_CASE("ReviewRules/Magic profile is restricted to Smarter ABL assets") {
 }
 TEST_CASE("ReviewRules/campaign rules win including quickstart without logistics") {
     const auto oldRules = mc2::rules::current();
+    const auto oldQuickstartAI = mc2::options::g_quickstartAI;
     LogisticsData data;
     for (const long ai : {0L, 1L}) {
         data.saved.ai = ai;
-        prefs.gameRules.ai = 1 - ai;
+        mc2::options::g_quickstartAI = 1 - ai;
         for (const bool campaign : {false, true}) {
             data.missionInfo = campaign ? &data : nullptr;
             for (const int loadType : {0, 1}) {
@@ -95,6 +96,7 @@ TEST_CASE("ReviewRules/campaign rules win including quickstart without logistics
         }
     }
     LogisticsData::instance = nullptr;
+    mc2::options::g_quickstartAI = oldQuickstartAI;
     mc2::rules::publish(oldRules);
 }
 TEST_CASE("ReviewRules/disabled terrain lighting does not accumulate beacons") {

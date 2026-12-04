@@ -47,6 +47,17 @@ if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
     exit 1
 fi
 
+py -3 - "$REPO" "$DEPLOY/mc2.exe" <<'PY'
+import sys
+from pathlib import Path
+
+repo, exe = map(Path, sys.argv[1:])
+sys.path.insert(0, str(repo / 'scripts'))
+from test_release_zip_install import verify_binary_head
+
+sys.exit(verify_binary_head(exe))
+PY
+
 # ---------------------------------------------------------------------------
 # BEAUTY-SIDECAR-INSTALL-GATE-1 (2026-07-30 uninstalled-cook audit)
 # ---------------------------------------------------------------------------
