@@ -155,3 +155,24 @@ def test_only_harness_failure_retries(tmp_path, monkeypatch, capsys, first, seco
     assert f"[PLAYER_PATH] {expected} evidence=" in capsys.readouterr().out
     attempts = json.loads((tmp_path / "summary.json").read_text())[0]["attempts"]
     assert [a["failure_class"] for a in attempts] == [first, second][:calls]
+
+
+def test_orphan_record_from_first_attempt_does_not_fail_retry(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    scenario = tmp_path / "retry.pp"
+    scenario.write_text(r"#! forbid \[CRASHBUNDLE\]" + "\nmark done\n", encoding="utf-8")
+    orphan = "[CRASHBUNDLE] Reason: unclean exit: session pid 123 bundle=previous"
+    proc = SimpleNamespace(pid=456, stdout=iter([
+        orphan + "\n",
+        "[INPUT_SCRIPT v1] frame=1 cmd=mark harness-attached\n",
+        "[INPUT_SCRIPT v1] frame=2 cmd=mark done\n",
+    ]), poll=lambda: None, terminate=lambda: None, wait=lambda timeout: 0)
+    monkeypatch.setattr(pp.nofocus, "spawn", lambda *a, **kw: proc)
+    monkeypatch.setattr(pp.via_menu, "lease_check", lambda: {})
+    monkeypatch.setattr(pp, "fingerprint_problems", lambda *a: [])
+    monkeypatch.setattr(pp, "REAL_SAVE_DIR", tmp_path / "real-saves")
+    out = tmp_path / "proof"
+    result = pp.run_scenario(tmp_path / "mc2.exe", pp.parse_scenario(scenario), out, {})
+    assert result["result"] == "PASS"
+    assert orphan in (out / "game.log").read_text(encoding="utf-8")

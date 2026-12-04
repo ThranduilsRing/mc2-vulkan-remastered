@@ -261,23 +261,3 @@ def blank_problem(path: Path) -> str:
     if white > 0.97 or black > 0.97:
         return f"{'white' if white > black else 'black'} wash ({max(white, black):.0%})"
     return ""
-
-
-def own_crash_dirs(crashes: Path, before: set, pids: set) -> list:
-    """New crash bundles of this run. The next launch records an earlier session that was killed with no exit record ("unclean exit:
-    session pid N"): that is the previous run's harness kill, not this run, so a bundle naming a foreign pid is not counted."""
-    if not crashes.is_dir():
-        return []
-    out = []
-    for d in sorted(crashes.iterdir()):
-        if d.name in before:
-            continue
-        try:
-            text = (d / "crash.txt").read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            text = ""
-        m = re.search(r"unclean exit: session pid (\d+)", text)
-        if m and int(m.group(1)) not in pids:
-            continue
-        out.append(d.name)
-    return out
