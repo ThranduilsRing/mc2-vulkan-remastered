@@ -523,6 +523,7 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 			for (const Entry& c : entries)
 				if (c.provider == Provider::Loose) {
 					Entry a = c;
+					if (a.pak) a.packKey = c.member();
 					a.key = k;
 					a.viaStripAlias = true;
 					size_t pos = 0;
@@ -533,7 +534,7 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 		}
 	}
 	out.erase(std::remove_if(out.begin(), out.end(), [](const Entry& e) {
-		return e.provider == Provider::Pak && !e.pak->find(e.member());
+		return e.pak && !e.pak->find(e.member());
 	}), out.end());
 	// Last rung (after the stale-pak erase): weapon/FX art that a campaign mod (MCO) ships only under a larger
 	// data/tgl/<N>/ size dir than the requested one (ObjectTextureSize). Only Mod/Loose can serve it: an FST member is
@@ -551,6 +552,7 @@ std::vector<Entry> candidates(std::string_view logicalKey)
 				for (const Entry& c : hitEntries) {
 					if (c.provider != Provider::Mod && c.provider != Provider::Loose) continue;
 					Entry a = c;
+					if (a.pak) a.packKey = c.member();
 					a.key = k;
 					out.push_back(std::move(a));
 				}
@@ -611,13 +613,13 @@ uint64_t contentDigest(std::string_view path, bool verify)
 	bool fst = false;
 	std::string archive;
 	if (const auto e = resolve(k, [](const Entry& candidate) {
-		if (candidate.provider == Provider::Fst || candidate.provider == Provider::Pak) return true;
+		if (candidate.pak || candidate.provider == Provider::Fst) return true;
 		std::error_code ec;
 		return std::filesystem::is_regular_file(candidate.physicalPath, ec) && std::ifstream(candidate.physicalPath, std::ios::binary).is_open(); // path-audit: loose-only; probe the normalized ladder candidate's physical file.
 	})) {
-		if (e->provider == Provider::Pak) {
+		if (e->pak) {
 			// Memoized by the pak file stamp; a miss hashes the actual served bytes (fallback after a corrupt entry included).
-			constexpr const char* pakFile = "paks/stock.mc2pak";
+			const auto& pakFile = e->pak->path();
 			std::error_code pec;
 			DigestStamp pstamp;
 			pstamp.size = std::filesystem::file_size(pakFile, pec);
@@ -625,7 +627,7 @@ uint64_t contentDigest(std::string_view path, bool verify)
 			const auto pmt = std::filesystem::last_write_time(pakFile, pec);
 			if (pec) return 0;
 			pstamp.mtime = static_cast<int64_t>(pmt.time_since_epoch().count());
-			const std::string pakMemoKey = "pak:" + std::filesystem::absolute(pakFile, pec).lexically_normal().generic_string() + "\n" + k;
+			const std::string pakMemoKey = "pak:" + std::filesystem::absolute(pakFile, pec).lexically_normal().generic_string() + "\n" + e->member();
 			{
 				std::lock_guard<std::mutex> dl(g_digestMutex);
 				loadDigestsLocked();
@@ -730,7 +732,7 @@ std::optional<Entry> resolve(std::string_view logicalKey, bool (*readable)(const
 		bool ok = true;
 		if (e.mountName == "match-cache") return std::move(e);
 		if (readable) ok = readable(e);
-		else if (e.provider == Provider::Pak) ok = e.pak->find(e.member()) != nullptr;
+		else if (e.pak) ok = e.pak->find(e.member()) != nullptr;
 		else if (e.provider != Provider::Fst) {
 			FILE* fp = e.physicalPath.empty() ? nullptr : fopen(e.physicalPath.c_str(), "rb"); // path-audit: loose-only; ladder probes its normalized candidate's physical file.
 			ok = fp != nullptr;

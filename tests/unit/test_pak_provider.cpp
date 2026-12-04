@@ -158,6 +158,33 @@ TEST_CASE("pak/mod loose strip pak fst ranks") {
     CHECK(alias[4].provider==mc2::vfs::Provider::Fst); CHECK(read(k)=="m");
     for(size_t i=0;i<alias.size();++i) CHECK(alias[i].source.authorityRank==i);
 }
+TEST_CASE("pak/shared release sound follows active mod and hashes its bytes") {
+    Scratch s;
+    const char* active = mc2::gate::name<"MC2_ACTIVE_MOD">();
+    struct ClearMod { const char* name; ~ClearMod() { _putenv_s(name, ""); InitModSearchPaths("mods"); } } clear{active};
+    fs::create_directories("mods/soundmod/data");
+    mc2::vfs::PakWriter sound("paks/sound.mc2pak", {{"sound", "0000000000000000", 0, 0}});
+    std::string error;
+    constexpr const char* key = "data/sound/voice.wav";
+    REQUIRE(sound.add("loose/data/sound/voice.wav", "sound", Bytes{'b'}, &error));
+    REQUIRE(sound.add("mods/soundmod/data/sound/voice.wav", "sound", Bytes{'m'}, &error));
+    REQUIRE(sound.add("mods/soundmod/data/sound/alias.wav", "sound", Bytes{'m'}, &error));
+    REQUIRE(sound.finish(&error));
+
+    mc2::vfs::rebuild();
+    CHECK(read(key) == "b");
+    const auto base = mc2::vfs::contentDigest(key);
+    REQUIRE(base != 0);
+    _putenv_s(active, "soundmod");
+    InitModSearchPaths("mods");
+    mc2::vfs::rebuild();
+    CHECK(read(key) == "m");
+    CHECK(read("data/sound/alias.wav") == "m");
+    const auto overrideDigest = mc2::vfs::contentDigest(key);
+    CHECK(overrideDigest != 0);
+    CHECK(overrideDigest != base);
+}
+
 TEST_CASE("pak/corruption structural bounds and unsupported fallback") {
     Scratch s; auto bytes=load("paks/stock.mc2pak"); const auto k=payloads[0].first;
     const auto c=central(bytes,k), l=static_cast<size_t>(get(bytes,c+42,4)); bool reject=false, zstd=false;
