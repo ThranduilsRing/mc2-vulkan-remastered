@@ -67,6 +67,7 @@ struct PacketArchive {
     std::vector<std::byte> originalBytes;
     std::vector<Packet> packets;
 };
+inline constexpr std::size_t terrainTileBytes = 32;
 struct TerrainTile {
     std::array<float, 3> normal{};
     float elevation{};
@@ -268,7 +269,8 @@ inline std::string identifier(std::string_view text) {
 std::expected<Syntax, LoadError> decodeFit(std::string bytes);
 std::expected<PacketArchive, LoadError> decodePak(std::vector<std::byte> bytes);
 std::expected<std::vector<std::byte>, LoadError> encodePlacements(
-    const PacketArchive& source, std::span<const std::byte> placements);
+    const PacketArchive& source, std::span<const std::byte> placements,
+    std::span<const std::byte> terrain = {});
 std::string formatValue(const Field& field, const Value& value);
 
 class CommandHistory;
@@ -287,6 +289,7 @@ public:
     const PacketArchive& archive() const { return pak_; }
     const std::vector<TerrainTile>& terrain() const { return terrain_; }
     std::size_t terrainSide() const { return terrainSide_; }
+    std::uint64_t terrainRevision() const { return terrainRevision_; }
     const std::vector<Entity>& entities() const { return entities_; }
     std::span<const std::uint32_t> markerObjects() const { return markerObjects_; }
     const std::vector<Objective>& objectives() const { return objectives_; }
@@ -322,6 +325,8 @@ private:
     std::string savedFit_;
     std::array<std::optional<std::string>, 2> brainSidecars_, savedBrainSidecars_;
     std::vector<std::byte> savedPlacements_, placements_, encodedPak_;
+    std::vector<std::byte> terrainPacket_, savedTerrainPacket_;
+    std::uint64_t terrainRevision_{};
     std::unordered_map<std::string, std::unordered_map<std::string, NodeId>> index_;
     std::unordered_map<std::uint64_t, std::size_t> fieldIndex_;
     std::string mission_;
@@ -336,6 +341,7 @@ private:
     void rebuildIndex();
     bool isMarkerPacket(const Entity& entity) const;
     StructuralState structuralState() const;
+    std::expected<void, LoadError> restoreTerrain(std::vector<std::byte> packet);
     std::expected<void, LoadError> restore(const StructuralState& state);
     std::expected<StructuralState, LoadError> structuralCandidate(std::string fit,
         std::vector<std::byte> placements, const std::vector<EntityId>& ids,
