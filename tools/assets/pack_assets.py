@@ -441,6 +441,55 @@ def pack_units(root):
     return units
 
 
+BACKUP_DIRS = ('_preclaude_bak', 'mc2x_dgvoodoo_backup')
+BACKUP_SUFFIXES = ('.bak', '.old', '.orig')
+REFERENCE_TEXT = ('.fit', '.csv', '.abl', '.cfg', '.txt', '.ini', '.json', '.fst', '.tgl', '.xml', '.lua')
+
+def backup_rule(rel):
+    """Owner 12-04: backups never ship. Returns the rule a path matches (suffix / backup-name / backup-dir) or None. A bare
+    '_old' inside a name is NOT a backup (data/tgl/*_old.tgl is real content)."""
+    parts = rel.replace(chr(92), '/').lower().split('/')
+    if any(part in BACKUP_DIRS for part in parts[:-1]) or parts[-1] in BACKUP_DIRS:
+        return 'backup-dir'
+    if any(part.endswith(BACKUP_SUFFIXES) for part in parts):
+        return 'suffix'
+    if any('backup' in part for part in parts):
+        return 'backup-name'
+    return None
+
+def prune_backups(root, rules=None, label=''):
+    """Delete backup files under root, except any whose name another small text file in root references (kept and reported).
+    rules, when given, accumulates deleted bytes per rule."""
+    root = Path(root)
+    found = [(p, rel, backup_rule(rel)) for p, rel in walk(root)]
+    found = [f for f in found if f[2]]
+    if not found:
+        return 0
+    names = {p.name.lower() for p, _, _ in found}
+    candidates = {p for p, _, _ in found}
+    referenced = set()
+    for p, rel in walk(root):
+        if p in candidates or p.suffix.lower() not in REFERENCE_TEXT or p.stat().st_size > 8 * 1024**2:
+            continue
+        blob = p.read_bytes().lower()
+        referenced.update(n for n in names if n.encode() in blob)
+    removed = 0
+    for p, rel, rule in found:
+        if p.name.lower() in referenced:
+            print(f"[release] KEPT backup-named file {label}{rel}: referenced by content", flush=True)
+            continue
+        size = p.stat().st_size
+        p.unlink()
+        removed += 1
+        if rules is not None:
+            rules[rule] = rules.get(rule, 0) + size
+    for d in sorted((d for d, _, _ in os.walk(root) if Path(d) != root), key=len, reverse=True):
+        if not os.listdir(d):
+            os.rmdir(d)
+    print(f"[release] {label}dropped {removed} backup files {rules}", flush=True)
+    return removed
+
+
 def prune_release_file(source, logical_path):
     from release_asset_guard import _inspect
 
@@ -668,6 +717,10 @@ def pack_release_loose(source, root, stock, stock_index, savings):
         for name, entry in pack_members(archive):
             if name.startswith("mc2pak."):
                 continue
+            if backup_rule(name):
+                rejected.add(name.lower())
+                savings["backups"] = savings.get("backups", 0) + entry.file_size
+                continue
             with archive.open(entry) as payload:
                 if _inspect(name, payload, reject_archives=True):
                     rejected.add(name.lower())
@@ -775,6 +828,10 @@ def pack_release_base(root, source_paks):
     with ExitStack() as stack:
         base = release_base_index(root, units, stack)
         for path, rel in walk(root):
+            if rel.startswith("data/") and backup_rule(rel):
+                savings["backups"] = savings.get("backups", 0) + path.stat().st_size
+                path.unlink()
+                continue
             if rel.startswith("data/") and prune_release_file(path, rel):
                 continue
             if packable(rel) and release_matches(path, base.get(release_key(rel))):

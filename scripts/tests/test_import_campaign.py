@@ -991,3 +991,48 @@ def test_magic_original_is_an_omnitech_campaign_credited_to_magic(sample, monkey
     metadata = json.loads((deploy / "mods" / result["mod"] / "mod.json").read_text())
     assert metadata["campaign_group"] == "MechCommander Omnitech" and metadata["author"] == "Magic"
     assert "tag" not in metadata
+
+
+def test_hd_texture_skip_rule_is_per_campaign(tmp_path):
+    own = {"ex_01"}
+    for mod in imp.HD_TEXTURE_SKIP_MODS:
+        for rel in ("data/textures/a.tga", "data/textures/256/a.tga", "data/textures/32mask/m.tga",
+                    "data/tgl/x/y.TGA", "data/art/z.tga", "data/textures/mc2_01.burnin.tga"):
+            assert imp.skip_base_hd_texture(mod, rel, own), rel
+        assert not imp.skip_base_hd_texture(mod, "data/textures/ex_01.burnin.tga", own)
+        assert not imp.skip_base_hd_texture(mod, "data/textures/a.ktx2", own)
+        assert not imp.skip_base_hd_texture(mod, "data/missions/ex_01.fit", own)
+        assert not imp.skip_base_hd_texture(mod, "data/sound/s.tga", own)
+    assert not imp.skip_base_hd_texture("carver-v-12345678", "data/textures/a.tga", own)
+
+    mod = tmp_path / "exodus-fdb13205"
+    for rel in ("data/missions/ex_01.fit", "data/textures/ex_01.burnin.tga", "data/textures/mc2_01.burnin.tga",
+                "data/textures/256/a.tga", "data/art/b.tga", "data/sound/s.wav"):
+        f = mod / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    assert imp.prune_base_hd_textures(mod) == 3
+    left = sorted(p.relative_to(mod).as_posix() for p in mod.rglob("*") if p.is_file())
+    assert left == ["data/missions/ex_01.fit", "data/sound/s.wav", "data/textures/ex_01.burnin.tga"]
+
+
+def test_backup_rule_and_referenced_keep(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools"))
+    from assets import pack_assets as pa
+    for rel, rule in (("data/textures/a_backup.tga", "backup-name"), ("MC2XGame.exe.bak", "suffix"),
+                      ("app/missions/x.fit.old", "suffix"), ("data/textures/t.tga.orig", "suffix"),
+                      ("_preclaude_bak/x.txt", "backup-dir"), ("MC2X_dgVoodoo_Backup/d.dll", "backup-dir"),
+                      ("data/campaign/x-backup.abl", "backup-name"),
+                      ("data/tgl/thing_old.tgl", None), ("data/textures/a.tga", None)):
+        assert pa.backup_rule(rel) == rule, rel
+    mod = tmp_path / "m"
+    for rel, body in (("data/a_backup.tga", b"12345"), ("data/keep.fit.bak", b"1"), ("data/x.fit", b"file keep.fit.bak"),
+                      ("data/tgl/q_old.tgl", b"q"), ("_preclaude_bak/z.txt", b"zz")):
+        f = mod / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(body)
+    rules = {}
+    assert pa.prune_backups(mod, rules) == 2
+    assert rules == {"backup-name": 5, "backup-dir": 2}
+    assert (mod / "data/keep.fit.bak").exists() and (mod / "data/tgl/q_old.tgl").exists()
+    assert not (mod / "_preclaude_bak").exists()

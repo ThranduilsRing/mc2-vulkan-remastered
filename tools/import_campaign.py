@@ -617,6 +617,38 @@ def auto_import(deploy):
 
 
 
+# Owner 12-04: the Exodus and Magic Expansion campaigns carry ~8 GB of HD TGA textures that the base install already
+# provides, so the release must not ship them. Explicit per-campaign rule (release mod ids), never a generic heuristic.
+HD_TEXTURE_SKIP_MODS = ("exodus-fdb13205", "magic-expansion-ea22d07b")
+HD_TEXTURE_SKIP_DIRS = ("data/textures/", "data/tgl/", "data/art/")
+
+
+def skip_base_hd_texture(mod_id, rel, own_missions):
+    """True for a campaign file the release leaves out because the base install provides the HD texture.
+    rel is the path inside the mod ('data/...'); own_missions is the lowercase set of mission stems the mod ships."""
+    low = rel.replace("\\", "/").lower()
+    if mod_id not in HD_TEXTURE_SKIP_MODS or not low.endswith(".tga") or not low.startswith(HD_TEXTURE_SKIP_DIRS):
+        return False
+    if low.endswith(".burnin.tga") and low.count("/") == 2:
+        return low.split("/")[-1][:-len(".burnin.tga")] not in own_missions
+    return True
+
+
+def prune_base_hd_textures(mod):
+    """Delete the campaign's base-provided HD TGAs from its staged mod tree before packing."""
+    if mod.name not in HD_TEXTURE_SKIP_MODS:
+        return 0
+    missions = mod / "data/missions"
+    own = {p.stem.lower() for p in missions.iterdir()} if missions.is_dir() else set()
+    removed = 0
+    for path in sorted((mod / "data").rglob("*")):
+        if path.is_file() and skip_base_hd_texture(mod.name, path.relative_to(mod).as_posix(), own):
+            path.unlink()
+            removed += 1
+    print(f"[campaigns] {mod.name}: dropped {removed} base-provided HD TGAs (owner 12-04)", flush=True)
+    return removed
+
+
 def release_campaigns(source_root, deploy, output, source_paks=None):
     """Import the source inventory and package the selected FITs and their layers."""
     from assets.pack_assets import pack_release_base
@@ -687,6 +719,10 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     import release_asset_guard
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
+    from assets.pack_assets import prune_backups
+    for mod in manifests:
+        prune_base_hd_textures(mod)
+        prune_backups(mod, {}, f"{mod.name}: ")
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
