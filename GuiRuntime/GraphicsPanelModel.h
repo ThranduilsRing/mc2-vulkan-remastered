@@ -94,7 +94,7 @@ inline constexpr const char* kPresetNames[] = {"Low", "Medium", "High", "Ultra",
 // is the player's own choice and no preset touches it. High is the shipped default.
 struct PresetValues {
     int shadowQuality, baseQuality, spatialAA, textureQuality, reflectionQuality, waterDetail, atmosphereQuality, valleyFog, impactDecals;
-    bool rtSunShadows, rtTreeShadows, groundAo, vfxSoft, vfxLit, postCas, objectShadows, nonWeaponFx, highObjectDetail;
+    bool rtSunShadows, groundAo, vfxSoft, vfxLit, postCas, objectShadows, nonWeaponFx, highObjectDetail;
     float renderScale;
 };
 inline constexpr PresetValues kPresets[4] = {
@@ -112,7 +112,6 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
     r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
-    r.rtTreeShadows = v.rtTreeShadows;
     r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas; r.renderScale = v.renderScale;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
 }
