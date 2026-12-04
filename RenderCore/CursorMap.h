@@ -11,6 +11,8 @@ struct CursorMap {
     float sx, sy;   // display px per logical px (applies to positions and sprite sizes)
     float x(float lx) const { return ox + lx * sx; }
     float y(float ly) const { return oy + ly * sy; }
+    float inverseX(float px) const { return (px - ox) / sx; }
+    float inverseY(float py) const { return (py - oy) / sy; }
 };
 
 // canvas box (bx,by,bw,bh) is in drawable px; pass the full drawable when no canvas is active.
