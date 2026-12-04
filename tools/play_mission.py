@@ -19,7 +19,7 @@ DEFAULT_INSTALL = (INSTALL_ROOT + '/claude-player-brain-l1')
 ISSUE_10_MINUTES = 20
 # The stock FITs have no mission time limit. Allow twenty minutes unless the
 # mission ends sooner. These authored objectives release the late waves.
-ISSUE_10_OBJECTIVES = {"mc2_03": (2, 3), "mc2_17": (5,), "mc2_18": (9,)}
+ISSUE_10_OBJECTIVES = {"mc2_03": (2, 3), "mc2_17": (5,), "mc2_18": (6,)}
 ISSUE_10_REQUIRED = {"mc2_20": {28, 29}}
 # These maps are centered on the origin. Terrain::worldToCell uses 128/3
 # world units per cell, with rows increasing southward.
@@ -174,8 +174,9 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         objectives = ISSUE_10_OBJECTIVES.get(mission, ())
         states = {ident: rows.get(ident, {}).get("state", "unobserved") for ident in objectives}
         print(f"[SCRIPTED_RUN] {mission} ai={ai} budget={seconds} prerequisites={states} {verdict}", flush=True)
-        for line in dict.fromkeys(re.findall(r"^\[MISSION_TEST_COMPLETE\].*", text, re.MULTILINE)):
-            print(line, flush=True)
+        for line in dict.fromkeys(text.splitlines()):
+            if line.startswith("Mission test completed objective "):
+                print(line, flush=True)
         arrived = check_waypoints(text, mission, ai, seconds, ISSUE_10_REQUIRED.get(mission, ()))
         for path in artifacts:
             print("log:", Path(path.strip()) / (mission + ".log"), flush=True)
