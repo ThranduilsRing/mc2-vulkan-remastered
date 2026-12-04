@@ -62,6 +62,7 @@ RELEASE_REVISIONS = {
         "Test2 Game Rules layout built from 4dba5ddd3",
     ),
 }
+RELEASE_SIDECARS = Path(__file__).with_name("release-parity-sidecars.json")
 
 
 def intentional_changes(commit: str | None, root: Path | None = None) -> dict[str, str]:
@@ -386,6 +387,7 @@ def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
     for rel in packed_superseded(install):
         index.pop(_norm(rel), None)
     sources, members = release_pak_index(install) if release else (set(), set())
+    external_sidecars = json.loads(RELEASE_SIDECARS.read_text(encoding="utf-8"))["sha256"] if release else {}
     result = Result(total=len(index))
     installed = reference_index(install)
     result.extra = sorted(rel for key, (rel, _size) in installed.items()
@@ -408,13 +410,10 @@ def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
                     continue  # The release supplies the same virtual path in a pack.
                 if key == "data/tgl/madcat.glb.orig_bak":
                     continue  # Development backup, excluded from the runtime payload.
-                if key.startswith("data/tgl/") and key.endswith(".package.json"):
-                    from release_asset_guard import _inspect
+                if key in external_sidecars:
                     model = key.removesuffix(".package.json") + ".glb"
-                    if model not in members and model not in installed:
-                        with (ref / rel).open("rb") as stream:
-                            if f"{rel.casefold()}: BattleTech content signature" in _inspect(rel, stream):
-                                continue  # The release guard rejects this external chassis sidecar.
+                    if model not in members and model not in installed and _sha(ref / rel) == external_sidecars[key]:
+                        continue  # The release guard rejected these exact external chassis sidecar bytes.
             result.missing.append(rel)
             continue
         if release and key in RELEASE_REVISIONS and _sha(install / rel) == RELEASE_REVISIONS[key][0]:

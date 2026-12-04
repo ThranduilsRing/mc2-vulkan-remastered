@@ -52,11 +52,14 @@ NOT_PARITY = {
 
 
 @pytest.mark.parametrize("omission", [None, "art.fst", "data/missions/mc2_01.fit", "data/tgl/custom.package.json"])
-def test_release_parity_requires_the_replacement_and_runtime_files(work, omission):
+def test_release_parity_requires_the_replacement_and_runtime_files(work, omission, monkeypatch):
     shared = {"data/missions/mc2_01.fit": b"mission", "data/tgl/custom.package.json": b"native"}
-    ref = tree(work / "ref", {**shared, "art.fst": b"old archive",
-                              "data/tgl/archer.package.json": b'{"texture":"chrTxrMech_Archer"}',
+    external = "data/tgl/archer.package.json"
+    ref = tree(work / "ref", {**shared, "art.fst": b"old archive", external: b"external",
                               "data/tgl/MadCat.glb.orig_bak": b"backup"})
+    allowlist = work / "release-parity-sidecars.json"
+    allowlist.write_text(json.dumps({"sha256": {external: ap._sha(ref / external)}}), encoding="utf-8")
+    monkeypatch.setattr(ap, "RELEASE_SIDECARS", allowlist)
     install = tree(work / "release", {**{k: v for k, v in shared.items() if k != omission},
                                      "data/art/menu.tga": b"overlay",
                                      "data/textures/mc2_01.burnin.tga": b"4x",
