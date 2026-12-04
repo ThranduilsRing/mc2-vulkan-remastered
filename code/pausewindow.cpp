@@ -68,7 +68,6 @@ PauseWindow::PauseWindow()
 
 	finalReference = 0;
 	currentTime = 0;
-	wasDragging = 0;
 	objectivesAlreadyOn = 0;
 	bPromptToQuit = bPromptToAbort = 0;
 
@@ -157,8 +156,9 @@ void PauseWindow::update()
 	// the canvas remap; the bottom-band shrink inverse is a no-op up here).
 	// Raw getMouseX left the click rects at the pre-remap screen position
 	// (clicks landed right of the drawn buttons on wide displays).
-	long mouseX = userInput->getMouseHudX();
-	long mouseY = userInput->getMouseHudY();
+	float mouseX = userInput->normMouseX() * Environment.screenWidth;
+	float mouseY = userInput->normMouseY() * Environment.screenHeight;
+	gos_HudInverseMousePoint(mouseX, mouseY);
 
 	gosEnum_KeyIndex key;
 	bool bShift, bCtrl, bAlt;
@@ -254,7 +254,7 @@ void PauseWindow::update()
 				continue;
 			}
 
-			if ( userInput->leftMouseReleased() && !wasDragging )
+			if ( !confirmDialogUp() && userInput->leftMouseReleased() && !userInput->wasLeftDrag() )
 			{
 				{
 					handleClick( buttons[i].ID );
@@ -297,8 +297,6 @@ void PauseWindow::update()
 
 		
 	}
-
-	wasDragging = userInput->wasLeftDrag();
 
 	const std::string& campaignName = LogisticsData::instance->getCampaignName();
 	char campName[1024];
