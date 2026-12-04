@@ -4,4 +4,10 @@
 namespace mc2::platform {
 bool AppendVulkanSurfaceExtensions(std::vector<const char*>& extensions);
 bool RetainVulkanDriver();
+struct RenderDocModule {
+    void* module;
+    void* function;
+    const char* missingModule;
+};
+RenderDocModule FindRenderDoc();
 }

@@ -94,6 +94,7 @@ set(SOURCES ${SOURCES}
     gos_visual_diff.cpp
     gos_rdoc_capture.cpp
     gos_crashpad.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/CrashpadHost.cpp"
     mc2_verify.cpp
     gos_smoke.cpp
     gpu_memory_report.cpp

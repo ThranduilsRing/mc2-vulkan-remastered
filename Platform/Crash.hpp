@@ -75,5 +75,7 @@ namespace mc2::platform { void TraceExitCaller(const char* caller); }
 
 namespace mc2::platform {
 // Guard callers that need to recover from a native structured exception.
+void InstallInvalidParameterHandler(void (*log)());
+void InjectInvalidParameterFault();
 unsigned InvokeProtected(void (*action)(void*), void* context, void** faultAddress = nullptr);
 }

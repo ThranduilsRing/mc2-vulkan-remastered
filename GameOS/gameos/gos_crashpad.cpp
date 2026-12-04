@@ -13,45 +13,13 @@
 #include <cstdio>
 #include <cstring>
 #include <chrono>
-#ifdef _WIN32
-#include "platform_windows.h" // Crashpad needs native crash context and emergency file handles.
-#else
-#include <unistd.h>
-#include <limits.h>
-#endif
+#include "Platform/CrashpadHost.hpp"
 
 namespace {
 bool g_active = false;
 bool g_tried = false;
 std::string g_db;  // <exe_dir>/crashes/crashpad
 
-#ifndef _WIN32
-char g_crash_line[PATH_MAX + 96];
-size_t g_crash_line_len = 0;
-
-// Runs in the faulting process's signal handler: only write(2) of a prebuilt line. The event is returned
-// unchanged so crashpad goes on to write the dump.
-sentry_value_t on_crash(const sentry_ucontext_t*, sentry_value_t event, sentry_hint_t*, void*)
-{
-    const ssize_t r = write(2, g_crash_line, g_crash_line_len);
-    (void)r;
-    return event;
-}
-#endif
-
-std::filesystem::path exe_dir()
-{
-#ifdef _WIN32
-    if (!_wpgmptr) return {};
-    return std::filesystem::path(_wpgmptr).parent_path();
-#else
-    char p[PATH_MAX];
-    const ssize_t n = readlink("/proc/self/exe", p, sizeof p - 1);
-    if (n <= 0) return {};
-    p[n] = 0;
-    return std::filesystem::path(p).parent_path();
-#endif
-}
 }  // namespace
 
 bool crashpad_start()
@@ -59,15 +27,9 @@ bool crashpad_start()
     if (g_tried) return g_active;
     g_tried = true;
     try {
-        const std::filesystem::path dir = exe_dir();
+        const std::filesystem::path dir = mc2::platform::CrashpadExecutableDir();
         if (dir.empty()) return false;
-        const std::filesystem::path handler = dir / (
-#ifdef _WIN32
-            "crashpad_handler.exe"
-#else
-            "crashpad_handler"
-#endif
-        );
+        const auto handler = dir / mc2::platform::CrashpadHandlerName();
         std::error_code ec;
         if (!std::filesystem::exists(handler, ec)) return false;  // no handler shipped: the legacy writer stays in charge
         const std::filesystem::path db = dir / "crashes" / "crashpad";
@@ -79,17 +41,8 @@ bool crashpad_start()
         // No DSN and the null transport: nothing is ever sent. Crashpad is also given an empty upload URL.
         sentry_options_set_auto_session_tracking(o, 0);
         sentry_options_set_system_crash_reporter_enabled(o, 1);  // keep WER/OS reporting as before
-#ifdef _WIN32
-        sentry_options_set_handler_pathw(o, handler.c_str());
-        sentry_options_set_database_pathw(o, db.c_str());
-#else
-        sentry_options_set_handler_path(o, handler.c_str());
-        sentry_options_set_database_path(o, db.c_str());
-        g_crash_line_len = static_cast<size_t>(std::snprintf(g_crash_line, sizeof g_crash_line,
-            "\n[CRASH] crashpad minidump pending in %s/pending\n", g_db.c_str()));
-        if (g_crash_line_len >= sizeof g_crash_line) g_crash_line_len = sizeof g_crash_line - 1;
-        sentry_options_set_on_crash(o, on_crash, nullptr);
-#endif
+        mc2::platform::ConfigureCrashpad(o, handler, db);
+
         g_active = sentry_init(o) == 0;
     } catch (...) {
         g_active = false;
@@ -157,7 +110,6 @@ void main_phase(std::string_view literal) {   // literals only: NUL-terminated, 
 // Separate from the log ring: a verbose load cannot evict the phase that stopped advancing.
 void write_main_phase_history(void* fileHandle)
 {
-#ifdef PLATFORM_WINDOWS
     const auto end = s_phaseSerial.load(std::memory_order_acquire);
     for (auto serial = end > 64 ? end - 64 : 0; serial < end; ++serial) {
         auto& mark = s_phaseHistory[serial % 64];
@@ -168,12 +120,8 @@ void write_main_phase_history(void* fileHandle)
             mark.ms.load(), mark.frame.load(),
             mc2::fmt::safe(mark.phase.load()));
         if (sequence != mark.sequence.load()) continue;
-        DWORD wrote = 0;
-        if (n > 0) WriteFile(static_cast<HANDLE>(fileHandle), line, static_cast<DWORD>(n), &wrote, nullptr);
+        if (n > 0) mc2::platform::WriteCrashPhaseLine(fileHandle, line, n);
     }
-#else
-    (void)fileHandle;
-#endif
 }
 void end_frame_phases(uint64_t frameMs, uint32_t frame, bool asyncPresent, bool parked)
 {

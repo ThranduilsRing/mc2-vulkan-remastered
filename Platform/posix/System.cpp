@@ -295,3 +295,15 @@ bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const
 std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path&) { return nullptr; }
 
 char* const* mc2::platform::ProcessEnvironment() { return environ; }
+
+void mc2::platform::InstallInvalidParameterHandler(void (*)()) {}
+void mc2::platform::InjectInvalidParameterFault() {}
+
+#include <dlfcn.h>
+
+mc2::platform::RenderDocModule mc2::platform::FindRenderDoc()
+{
+    auto module = dlopen("librenderdoc.so", RTLD_NOW | RTLD_NOLOAD);
+    if (!module) module = dlopen("librenderdoc.so", RTLD_NOW);
+    return {module, module ? dlsym(module, "RENDERDOC_GetAPI") : nullptr, "reason=librenderdoc_not_found"};
+}
