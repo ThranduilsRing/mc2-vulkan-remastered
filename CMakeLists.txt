@@ -685,7 +685,7 @@ set(SOURCES
     "code/chatwindow.cpp"
     "code/mpstats.cpp"
     "code/mc2movie.cpp"
-    "code/mc2video.cpp"
+    "Platform/mc2video.cpp"
     )
 if(MC2_MULTIPLAYER)
     list(APPEND SOURCES "code/multplyr.cpp" "code/multplyr_send.cpp" "code/multplyr_handle.cpp")
