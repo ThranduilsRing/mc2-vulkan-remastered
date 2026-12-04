@@ -2,7 +2,7 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
-#include "Gates/gate.h"
+#include "Gates/gate_cold.h"
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
@@ -589,7 +589,7 @@ void load() {
     placementArmed = false;
     placementEntry = nullptr;
     placementCatalog.reset(); placementPolicy.reset();
-    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods", std::string(mc2::gate::str<"MC2_ACTIVE_MOD">())});
+    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods", mc2::gate::str<"MC2_ACTIVE_MOD">()});
     if (resolver) {
         placementCatalog = ObjectCatalog::load(*resolver, {});
         if (auto policy = PlacementPolicy::load(*resolver)) placementPolicy = std::move(*policy);
