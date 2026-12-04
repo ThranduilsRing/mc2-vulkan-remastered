@@ -18,11 +18,12 @@ struct PlacementPlan {
 // Pilot tables and their resolved definitions belong to this policy, never legacy globals.
 class PlacementPolicy {
 public:
+    struct Pilot { std::string profile; CatalogSource table, definition; };
     static std::expected<PlacementPolicy, LoadError> load(const FileResolver& resolver, Diagnostic log = {});
     std::expected<PlacementPlan, LoadError> make(const MissionDocument& document,
         const CatalogEntry& entry, const PlacementChoice& choice, Diagnostic log = {}) const;
+    const std::vector<Pilot>& pilots(bool friendly) const { return pilots_[friendly ? 0 : 1]; }
 private:
-    struct Pilot { std::string profile; CatalogSource table, definition; };
     std::array<std::vector<Pilot>, 2> pilots_;
 };
 }

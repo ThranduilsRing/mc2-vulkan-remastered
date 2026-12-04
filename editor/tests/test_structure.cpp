@@ -139,7 +139,8 @@ TEST_CASE("document/explicit Pilot and scoped nested Brain identity")
 TEST_CASE("document/panel commands change saved output and restore bytes through undo redo")
 {
     auto input = fit(); input.insert(input.find("FITend"), "[Player0]\r\nul DefaultTeam = 0 // alignment\r\n");
-    for (const auto operation : {"unit-team", "building-team", "player-team", "brain-mode", "legacy-module"}) {
+    for (const auto operation : {"unit-team", "building-team", "player-team", "brain-mode", "legacy-module",
+            "building-damage", "unit-properties"}) {
         CAPTURE(operation);
         auto loaded = MissionDocument::decode(input, pak(true, true), "panel-fixture", {}); REQUIRE(loaded);
         auto& doc = *loaded; CommandHistory history(doc);
@@ -156,6 +157,18 @@ TEST_CASE("document/panel commands change saved output and restore bytes through
         }
         if (std::string_view(operation) == "brain-mode") REQUIRE(history.setBrainMode(unit, "Enhanced"));
         if (std::string_view(operation) == "legacy-module") REQUIRE(history.setLegacyBrain(unit, "project_brain"));
+        if (std::string_view(operation) == "building-damage") {
+            REQUIRE(history.setObjectProperty(building, "Damage", !doc.entity(building)->damaged));
+            CHECK_FALSE(history.setObjectProperty(building, "VariantNumber", std::int64_t{1}));
+        }
+        const std::pair<std::string_view, Scalar> properties[] = {{"VariantNumber", std::int64_t{2}},
+            {"SquadNum", std::int64_t{7}}, {"SelfRepairBehavior", std::int64_t{0}},
+            {"BaseColor", std::int64_t{0x123456}}, {"HighlightColor1", std::int64_t{0x654321}},
+            {"HighlightColor2", std::int64_t{0x234567}}, {"Profile", std::string("newpilot")}};
+        if (std::string_view(operation) == "unit-properties") {
+            for (const auto& [key, value] : properties) REQUIRE(history.setObjectProperty(unit, key, value));
+            CHECK_FALSE(history.setObjectProperty(unit, "VariantNumber", std::int64_t{16}));
+        }
         const auto changedFit = doc.fitBytes(); const auto changedPak = bytes(doc);
         CHECK((changedFit != input || changedPak != originalPak));
         CHECK(doc.entity(unit)->warrior == warrior); CHECK(doc.entity(unit)->brain == brain);
@@ -169,12 +182,23 @@ TEST_CASE("document/panel commands change saved output and restore bytes through
         CHECK(reopen->fitBytes() == changedFit); CHECK(bytes(*reopen) == changedPak);
         if (std::string_view(operation) == "unit-team") CHECK(reopen->entities()[2].team == 3);
         if (std::string_view(operation) == "building-team") CHECK(reopen->entities()[0].team == -1);
+        if (std::string_view(operation) == "building-damage") CHECK(reopen->entities()[0].damaged == doc.entity(building)->damaged);
+        if (std::string_view(operation) == "unit-properties") {
+            const auto& reopenedUnit = reopen->entities()[2];
+            for (const auto& [key, value] : properties) {
+                const auto* field = reopen->find(key == "Profile" ? *reopenedUnit.warrior : *reopenedUnit.section, key);
+                REQUIRE(field); CHECK(field->value == Value{value});
+            }
+            for (std::size_t i = 1; i < std::size(properties); ++i) REQUIRE(history.undo());
+        }
         if (std::string_view(operation) == "player-team") CHECK(reopen->find("Player0", "DefaultTeam")->value == Value{std::int64_t{3}});
         REQUIRE(history.undo()); REQUIRE(doc.save(dir / "panel-undone", {}));
         CHECK(fileBytes(dir / "panel-undone.fit") == std::vector<std::byte>(reinterpret_cast<const std::byte*>(input.data()), reinterpret_cast<const std::byte*>(input.data() + input.size())));
         CHECK(fileBytes(dir / "panel-undone.pak") == originalPak);
-        REQUIRE(history.redo()); CHECK(doc.fitBytes() == changedFit); CHECK(bytes(doc) == changedPak);
-        REQUIRE(history.undo()); CHECK(doc.fitBytes() == input);
+        do { REQUIRE(history.redo()); } while (history.canRedo());
+        CHECK(doc.fitBytes() == changedFit); CHECK(bytes(doc) == changedPak);
+        do { REQUIRE(history.undo()); } while (history.canUndo());
+        CHECK(doc.fitBytes() == input);
     }
 }
 

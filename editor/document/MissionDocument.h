@@ -91,6 +91,7 @@ struct Entity {
     std::optional<std::string> objectProfile, csvFile;
     std::optional<NodeId> brain;
     std::optional<NodeId> warrior;
+    bool damaged{};
 };
 
 struct Transform {
