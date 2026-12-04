@@ -190,6 +190,17 @@ def extract_zip(zip_path: Path, dest: Path, label: str) -> list[str]:
     return extracted
 
 
+def verify_binary_head(exe: Path) -> str | None:
+    fingerprint = exe_fingerprint.extract(exe)
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True,
+        **console_child.child_kwargs(redirected=True)).strip()
+    sha = fingerprint.get("sha", "")
+    if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
+        return f"Release executable must be built from clean HEAD {head}; found {sha}"
+    return None
+
+
 def verify_exe_imports(install: Path) -> list[str]:
     system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
     if sys.platform != "win32":
@@ -597,13 +608,8 @@ def main() -> None:
         log("verifying assembled tree ...")
         failures = verify_tree(tmp_root)
         if args.first_run and (tmp_root / "mc2.exe").is_file():
-            fingerprint = exe_fingerprint.extract(tmp_root / "mc2.exe")
-            head = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True,
-                **console_child.child_kwargs(redirected=True)).strip()
-            sha = fingerprint.get("sha", "")
-            if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
-                failures.append(f"First-run executable must be built from clean HEAD {head}; found {sha}")
+            if problem := verify_binary_head(tmp_root / "mc2.exe"):
+                failures.append(problem)
         failures.extend(verify_campaigns(tmp_root, len(campaign_parts)))
         failures.extend(verify_packs(tmp_root))
         file_count = sum(1 for _ in tmp_root.rglob('*') if _.is_file())
