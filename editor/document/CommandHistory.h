@@ -5,6 +5,7 @@
 #include <deque>
 
 namespace editor::document {
+struct CatalogEntry;
 struct SetTextCommand {
     NodeId field;
     Value before, after;
@@ -56,6 +57,12 @@ public:
     std::expected<void, LoadError> erase(EntityId entity);
     std::expected<void, LoadError> transform(EntityId entity, const Transform& transform);
     std::expected<void, LoadError> setTeam(EntityId entity, std::int64_t team);
+    std::expected<void, LoadError> setObjectProperty(EntityId entity, std::string_view key, Scalar value);
+    std::expected<void, LoadError> changeObjectType(EntityId entity, const CatalogEntry& from, const CatalogEntry& to);
+    std::expected<void, LoadError> assignLance(EntityId entity, int group);
+    std::expected<void, LoadError> setMarkerRadius(EntityId entity, double radius);
+    std::expected<void, LoadError> setMissionSetting(std::string_view key, Scalar value);
+    std::expected<void, LoadError> setLighting(std::string_view key, double value);
     std::expected<void, LoadError> setPlayerTeam(NodeId player, std::int64_t team);
     std::expected<void, LoadError> setBrainMode(EntityId unit, std::string_view mode);
     std::expected<void, LoadError> setLegacyBrain(EntityId unit, std::string module);

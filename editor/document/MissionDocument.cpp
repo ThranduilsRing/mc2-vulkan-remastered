@@ -479,6 +479,7 @@ std::expected<void, LoadError> MissionDocument::validateSemantics()
         for (std::size_t i = 0; i < *count; ++i) {
             const auto record = mc2::mission::objectRecord(placements, i);
             Entity entity{EntityId{entities_.size() + 1}, {}, {}, i, static_cast<std::uint32_t>(record.type), {}, record.rotation, record.team};
+            entity.damaged = (record.damage & 0x0f) != 0;
             for (std::size_t j = 0; j < 3; ++j) entity.position[j] = record.position[j];
             if (!std::isfinite(entity.rotation) || !std::isfinite(entity.position[0]) || !std::isfinite(entity.position[1]) || !std::isfinite(entity.position[2])) return reject("Packet1", "nonfinite_placement");
             if (entity.team < -1 || entity.team >= teamCount) return reject("Packet1/TeamID", "out_of_range");
@@ -535,6 +536,7 @@ std::expected<void, LoadError> MissionDocument::validateSemantics()
         Entity entity{EntityId{entities_.size() + 1}, i, block, {}, static_cast<std::uint32_t>(*object),
             {*x, *y, number(find(section, "PositionZ")).value_or(0)}, number(find(section, "Rotation")).value_or(0),
             team};
+        entity.damaged = number(find(section, "Damage")).value_or(0) != 0;
         for (const auto& [key, target] : {std::pair{"ControlType", &entity.controlType}, std::pair{"ControlDataType", &entity.controlDataType}}) {
             if (find(section, key) && !typed(section, key, 0)) return reject(section + "/" + key, "malformed_value");
             if (const auto value = number(find(section, key))) {

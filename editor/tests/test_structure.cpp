@@ -139,7 +139,8 @@ TEST_CASE("document/explicit Pilot and scoped nested Brain identity")
 TEST_CASE("document/panel commands change saved output and restore bytes through undo redo")
 {
     auto input = fit(); input.insert(input.find("FITend"), "[Player0]\r\nul DefaultTeam = 0 // alignment\r\n");
-    for (const auto operation : {"unit-team", "building-team", "player-team", "brain-mode", "legacy-module"}) {
+    for (const auto operation : {"unit-team", "building-team", "player-team", "brain-mode", "legacy-module",
+            "building-damage", "unit-properties"}) {
         CAPTURE(operation);
         auto loaded = MissionDocument::decode(input, pak(true, true), "panel-fixture", {}); REQUIRE(loaded);
         auto& doc = *loaded; CommandHistory history(doc);
@@ -156,6 +157,18 @@ TEST_CASE("document/panel commands change saved output and restore bytes through
         }
         if (std::string_view(operation) == "brain-mode") REQUIRE(history.setBrainMode(unit, "Enhanced"));
         if (std::string_view(operation) == "legacy-module") REQUIRE(history.setLegacyBrain(unit, "project_brain"));
+        if (std::string_view(operation) == "building-damage") {
+            REQUIRE(history.setObjectProperty(building, "Damage", !doc.entity(building)->damaged));
+            CHECK_FALSE(history.setObjectProperty(building, "VariantNumber", std::int64_t{1}));
+        }
+        const std::pair<std::string_view, Scalar> properties[] = {{"VariantNumber", std::int64_t{2}},
+            {"SquadNum", std::int64_t{7}}, {"SelfRepairBehavior", std::int64_t{0}},
+            {"BaseColor", std::int64_t{0x123456}}, {"HighlightColor1", std::int64_t{0x654321}},
+            {"HighlightColor2", std::int64_t{0x234567}}, {"Profile", std::string("newpilot")}};
+        if (std::string_view(operation) == "unit-properties") {
+            for (const auto& [key, value] : properties) REQUIRE(history.setObjectProperty(unit, key, value));
+            CHECK_FALSE(history.setObjectProperty(unit, "VariantNumber", std::int64_t{16}));
+        }
         const auto changedFit = doc.fitBytes(); const auto changedPak = bytes(doc);
         CHECK((changedFit != input || changedPak != originalPak));
         CHECK(doc.entity(unit)->warrior == warrior); CHECK(doc.entity(unit)->brain == brain);
@@ -169,13 +182,106 @@ TEST_CASE("document/panel commands change saved output and restore bytes through
         CHECK(reopen->fitBytes() == changedFit); CHECK(bytes(*reopen) == changedPak);
         if (std::string_view(operation) == "unit-team") CHECK(reopen->entities()[2].team == 3);
         if (std::string_view(operation) == "building-team") CHECK(reopen->entities()[0].team == -1);
+        if (std::string_view(operation) == "building-damage") CHECK(reopen->entities()[0].damaged == doc.entity(building)->damaged);
+        if (std::string_view(operation) == "unit-properties") {
+            const auto& reopenedUnit = reopen->entities()[2];
+            for (const auto& [key, value] : properties) {
+                const auto* field = reopen->find(key == "Profile" ? *reopenedUnit.warrior : *reopenedUnit.section, key);
+                REQUIRE(field); CHECK(field->value == Value{value});
+            }
+            for (std::size_t i = 1; i < std::size(properties); ++i) REQUIRE(history.undo());
+        }
         if (std::string_view(operation) == "player-team") CHECK(reopen->find("Player0", "DefaultTeam")->value == Value{std::int64_t{3}});
         REQUIRE(history.undo()); REQUIRE(doc.save(dir / "panel-undone", {}));
         CHECK(fileBytes(dir / "panel-undone.fit") == std::vector<std::byte>(reinterpret_cast<const std::byte*>(input.data()), reinterpret_cast<const std::byte*>(input.data() + input.size())));
         CHECK(fileBytes(dir / "panel-undone.pak") == originalPak);
-        REQUIRE(history.redo()); CHECK(doc.fitBytes() == changedFit); CHECK(bytes(doc) == changedPak);
-        REQUIRE(history.undo()); CHECK(doc.fitBytes() == input);
+        do { REQUIRE(history.redo()); } while (history.canRedo());
+        CHECK(doc.fitBytes() == changedFit); CHECK(bytes(doc) == changedPak);
+        do { REQUIRE(history.undo()); } while (history.canUndo());
+        CHECK(doc.fitBytes() == input);
     }
+}
+
+TEST_CASE("document/mission briefing and settings reopen from a saved mission")
+{
+    auto doc = MissionDocument::decode(fit(), pak(true, true), "settings", {}); REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+    REQUIRE(history.setMissionSetting("Blurb2", std::string("First line\nSecond line")));
+    REQUIRE(history.setMissionSetting("Blurb2UseResourceString", false));
+    CHECK_FALSE(history.setMissionSetting("MaximumNumberOfPlayers", std::int64_t{9}));
+    CHECK_FALSE(history.setMissionSetting("MissionName", std::string("illegal\"quote")));
+    const auto path = scratch() / "settings";
+    REQUIRE(doc->save(path, {}));
+    auto reloaded = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reloaded);
+    const auto* text = reloaded->find("MissionSettings", "Blurb2");
+    REQUIRE(text);
+    const auto& briefing = std::get<std::string>(text->value.front());
+    CHECK(briefing.starts_with("First line"));
+    CHECK(briefing.ends_with("Second line"));
+    CHECK(briefing.find('\n') != std::string::npos);
+    CHECK(reloaded->find("MissionSettings", "TimeLimit")->value == Value{900.0});
+    CHECK(reloaded->find("MissionSettings", "Blurb2UseResourceString")->value == Value{false});
+    REQUIRE(history.undo()); REQUIRE(history.undo()); REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == fit());
+}
+
+TEST_CASE("document/lighting authoring round trip")
+{
+    auto input = fit();
+    input.insert(input.find("FITend"), "[Water]\r\nf Elevation = 1\r\n[Cameras]\r\nf DayToNightTime = -1\r\n");
+    auto doc = MissionDocument::decode(input, pak(true, true), "lighting", {}); REQUIRE(doc);
+    CommandHistory history(*doc);
+    for (const auto& field : lightingFields())
+        REQUIRE(history.setLighting(field.key, field.key == "SkyNumber" ? 21 : 42));
+    CHECK_FALSE(history.setLighting("SkyNumber", 22));
+    const auto path = scratch() / "lighting";
+    REQUIRE(doc->save(path, {}));
+    auto reopened = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reopened);
+    for (const auto& field : lightingFields()) {
+        const auto* saved = reopened->find(field.section, field.key);
+        REQUIRE(saved);
+        const Value expected{field.prefix == "f" ? Scalar{42.0} :
+            Scalar{std::int64_t{field.key == "SkyNumber" ? 21 : field.alphaByte ? 42 << 24 : 42}}};
+        CHECK(saved->value == expected);
+        if (!field.dayKey.empty()) {
+            const auto* day = reopened->find(field.section, field.dayKey);
+            REQUIRE(day);
+            CHECK(day->value == expected);
+        }
+    }
+    while (history.canUndo()) REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == input);
+}
+
+TEST_CASE("document/lance assignment persists and retains occupied mate slots")
+{
+    auto input = fit();
+    for (const auto part : {"[Part1]\r\n", "[Part2]\r\n"})
+        input.insert(input.find(part) + std::string_view(part).size(), "c CommanderID = 0\r\n");
+    input.insert(input.find("FITend"), "[Commander0Group:0]\r\nl[12] Mates = 1,0,2,0,0,0,0,0,0,0,0,0\r\n");
+    auto doc = MissionDocument::decode(input, pak(true, true), "lances", {}); REQUIRE(doc);
+    const auto a = doc->entities()[2].id, b = doc->entities()[3].id;
+    CommandHistory history(*doc);
+    CHECK(doc->lance(a) == std::array{0, 0});
+    CHECK(doc->lance(b) == std::array{0, 2});
+    CHECK_FALSE(history.assignLance(b, 2));
+    REQUIRE(history.assignLance(b, 1));
+    CHECK(doc->lance(a) == std::array{0, 0});
+    CHECK(doc->lance(b) == std::array{1, 0});
+    const auto path = scratch() / "lances";
+    REQUIRE(doc->save(path, {}));
+    auto reloaded = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reloaded);
+    CHECK(reloaded->lance(b) == std::array{1, 0});
+    REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == input);
+    REQUIRE(history.redo());
+    REQUIRE(history.assignLance(b, -1));
+    CHECK_FALSE(doc->lance(b));
+    CHECK(doc->lance(a) == std::array{0, 0});
 }
 
 TEST_CASE("document/three brain modes handle absent block and scoped field insertion losslessly")

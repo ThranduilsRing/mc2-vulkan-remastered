@@ -2,18 +2,23 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
+#include "Gates/gate_cold.h"
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
+#include "team.h"
 #include "mapdata.h"
 #include "terrtxm.h"
 #include "../GameOS/gameos/gos_terrain_indirect.h"
 #include "../GameOS/gameos/gos_terrain_water_stream.h"
+#include "../GameOS/gameos/visual_tuning_profile.h"
+#include "../mclib/lighting_tod_json.h"
 #include "mission_catalog.h"
 #include "vfs.h"
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
 #include "../editor/document/ObjectCatalog.h"
+#include "../editor/document/PlacementPolicy.h"
 #include "imgui.h"
 #include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "GuiRuntime.h"
@@ -30,6 +35,7 @@
 #include <cstring>
 #include <mdspan>
 #include <string_view>
+#include <tuple>
 
 extern float zoomMax;
 
@@ -39,11 +45,23 @@ using namespace editor::document;
 std::unique_ptr<MissionDocument> document;
 std::unique_ptr<CommandHistory> history;
 std::unordered_map<std::uint64_t, GameObject*> objects;
+std::unordered_map<std::uint64_t, std::int64_t> sceneTeams;
 EntityId selected;
 Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool objectivesOpen = false;
+bool missionSettingsOpen = false;
+bool lightingOpen = false, lightingReload = false, todEdited = false;
+std::array<char, 512 * 1024 + 1> todDraft{};
+std::map<std::string, float> sunEdits;
+bool placementOpen = false, placementArmed = false;
+std::optional<ObjectCatalog> placementCatalog;
+std::optional<PlacementPolicy> placementPolicy;
+const CatalogEntry* placementEntry = nullptr;
+int placementPlayer = 0;
+unsigned placementVariant = 0;
+char placementSearch[80]{};
 NodeId areaPick;
 bool reload = false, revertRequested = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
@@ -52,7 +70,7 @@ std::string status;
 mc2::missions::Mission saveMission;
 char saveAsName[80]{};
 
-bool hasEdits() { return document && document->modified(); }
+bool hasEdits() { return document && (document->modified() || todEdited || !sunEdits.empty()); }
 std::string missionKey(std::string_view name, std::string_view ext) {
     return mc2::vfs::key(std::string(missionPath) + std::string(name) + std::string(ext));
 }
@@ -60,11 +78,27 @@ std::filesystem::path savePath(const mc2::missions::Mission& target, std::string
     return mc2::missions::overridePath(std::filesystem::current_path(), target, ext);
 }
 bool save(const mc2::missions::Mission& target) {
+    std::optional<std::string> tod;
+    if (todEdited) {
+        tod = todDraft.data();
+        const auto curve = mc2::lighting::parseTodCurve(*tod);
+        if (!curve || (*curve && (*curve)->droppedKeys)) {
+            status = curve ? "Too many time-of-day keys" : curve.error();
+            return false;
+        }
+    }
     const auto pak = savePath(target, ".pak");
     if (auto saved = document->save(pak, {}); !saved) {
         status = "Save failed: " + saved.error().reason;
         return false;
     }
+    if ((tod || !sunEdits.empty()) && !visualTuning_saveLighting(visualTuning_getActiveMission(), sunEdits, tod)) {
+        status = "Mission FIT and PAK saved. Could not write the lighting profile.";
+        return false;
+    }
+    lightingReload |= tod.has_value() || !sunEdits.empty();
+    todEdited = false;
+    sunEdits.clear();
     saveMission = target;
     mc2::vfs::invalidate();
     const auto winner = mc2::vfs::lookup(missionKey(target.name, ".pak"));
@@ -93,7 +127,11 @@ void requestExit() {
 // Tear the editor mission down and return to where the player came from.
 void leave() {
     leaving = confirmExit = reload = revertRequested = false;
-    objects.clear(); history.reset(); document.reset();
+    placementOpen = placementArmed = false;
+    lightingOpen = lightingReload = false;
+    placementEntry = nullptr;
+    placementCatalog.reset(); placementPolicy.reset();
+    objects.clear(); sceneTeams.clear(); history.reset(); document.reset();
     selected = {}; status.clear(); revision = ~std::uint64_t{};
     GuiRuntime::SetEditorMode(false);
     mission->editorMode = false;
@@ -114,9 +152,19 @@ void logSelection() {
     const bool matches = object &&
         glm::distance(object->getPosition(), glm::vec3(entity->position[0], entity->position[1], entity->position[2])) < .01f &&
         std::abs(std::remainder(object->getRotation() - entity->rotation, 360.0)) < .01;
-    std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d yaw=%.3f\n",
+    std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d yaw=%.3f team=%lld live_team=%ld\n",
         static_cast<unsigned long long>(document->revision()), document->entities().size(),
-        static_cast<unsigned long long>(selected.value), entity->position[0], matches, entity->rotation);
+        static_cast<unsigned long long>(selected.value), entity->position[0], matches, entity->rotation,
+        static_cast<long long>(entity->team), object ? object->getTeamId() : -2L);
+    if (object && entity->packetRecord)
+        std::fprintf(stderr, "Editor building: id=%llu damaged=%d live_damage=%.3f\n",
+            static_cast<unsigned long long>(selected.value), entity->damaged, object->getDamage());
+    if (object && entity->exportedPart)
+        if (const auto lance = document->lance(selected)) {
+            const auto expected = ObjectManager->calcPartId(object->getObjectClass(), object->getCommanderId(), (*lance)[0], (*lance)[1]);
+            std::fprintf(stderr, "Editor lance: id=%llu group=%d mate=%d live=%ld expected=%ld\n",
+                static_cast<unsigned long long>(selected.value), (*lance)[0], (*lance)[1], object->getPartId(), expected);
+        }
 }
 
 void select(EntityId id) {
@@ -126,10 +174,219 @@ void select(EntityId id) {
     logSelection();
 }
 void focus() { inspector = true; focusInspector = true; }
+EntityId waypointPick;
 void result(std::expected<void, LoadError> edit) {
     status = edit ? "Applied" : edit.error().reason;
     if (!edit && ui_script::enabled())
         std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
+}
+void drawPlacement() {
+    if (ImGui::Begin("Place Tool", &placementOpen)) {
+        if (!placementPolicy || !placementCatalog) {
+            ImGui::TextUnformatted("Object catalog or pilot tables unavailable");
+        } else {
+            ImGui::InputText("Search objects", placementSearch, sizeof placementSearch);
+            const auto search = identifier(placementSearch);
+            if (ImGui::BeginCombo("Object type", placementEntry ? placementEntry->displayName.c_str() : "Select an object")) {
+                for (const auto& entry : placementCatalog->entries()) {
+                    if (identifier(entry.displayName).find(search) == std::string::npos &&
+                        identifier(entry.stem).find(search) == std::string::npos) continue;
+                    ImGui::PushID(&entry);
+                    const auto label = entry.displayName + "###" + entry.stem;
+                    if (ImGui::Selectable(label.c_str(), placementEntry == &entry)) {
+                        placementEntry = &entry;
+                        placementVariant = 0;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SliderInt("Player", &placementPlayer, 0, 7);
+            if (placementEntry && !placementEntry->variants.empty()) {
+                const auto label = std::to_string(placementVariant);
+                if (ImGui::BeginCombo("Variant", label.c_str())) {
+                    for (const auto& variant : placementEntry->variants)
+                        if (ImGui::Selectable(variant.name.c_str(), placementVariant == variant.index))
+                            placementVariant = variant.index;
+                    ImGui::EndCombo();
+                }
+            }
+            ImGui::BeginDisabled(!placementEntry);
+            if (ImGui::Button(placementArmed ? "Cancel placement" : "Place on map")) {
+                placementArmed = !placementArmed;
+                areaPick = {};
+                waypointPick = {};
+            }
+            ImGui::EndDisabled();
+            if (placementArmed) ImGui::TextUnformatted("Click a terrain location");
+        }
+    }
+    ImGui::End();
+    if (!placementOpen) placementArmed = false;
+}
+void placeObject(const glm::vec3& hit) {
+    const auto* mapping = document->find("Player" + std::to_string(placementPlayer), "DefaultTeam");
+    const auto* team = mapping && mapping->value.size() == 1 ? std::get_if<std::int64_t>(&mapping->value[0]) : nullptr;
+    if (!team || *team < 0 || *team >= 8) {
+        status = "Selected player has no valid team";
+        return;
+    }
+    const PlacementChoice choice{placementPlayer, static_cast<std::int32_t>(*team), {{hit.x, hit.y, hit.z}, 0}, placementVariant};
+    auto placed = placementPolicy->make(*document, *placementEntry, choice)
+        .and_then([](const PlacementPlan& plan) { return plan.insert(*history); });
+    if (!placed) { result(std::unexpected(placed.error())); return; }
+    selected = *placed;
+    placementArmed = false;
+    reload = true;
+    status = "Object placed";
+    if (ui_script::enabled())
+        std::fprintf(stderr, "Editor placed: stem=%s id=%llu\n", placementEntry->stem.c_str(),
+            static_cast<unsigned long long>(selected.value));
+}
+void drawTeam(const Entity& entity) {
+    if (entity.packetRecord && (!placementCatalog ||
+        std::ranges::none_of(placementCatalog->entries(), [&](const auto& entry) {
+            return entry.id == entity.objectNumber && entry.alignable;
+        }))) return;
+    const auto preview = entity.team < 0 ? "Neutral" : "Team " + std::to_string(entity.team);
+    if (!ImGui::BeginCombo("Alignment", preview.c_str())) return;
+    for (long team = entity.packetRecord ? -1L : 0L; team < MAX_TEAMS; ++team) {
+        if (team >= 0 && !Team::teams[team]) continue;
+        const auto label = team < 0 ? "Neutral" : "Team " + std::to_string(team);
+        if (ImGui::Selectable(label.c_str(), team == entity.team) && team != entity.team)
+            result(history->setTeam(entity.id, team));
+    }
+    ImGui::EndCombo();
+}
+void drawObjectProperties(const Entity& entity) {
+    if (!ImGui::CollapsingHeader("Object Properties")) return;
+    const auto change = [&](std::string_view key, editor::document::Scalar value) {
+        auto edit = history->setObjectProperty(entity.id, key, std::move(value));
+        reload |= edit.has_value();
+        result(std::move(edit));
+    };
+    bool damaged = entity.damaged;
+    if (ImGui::Checkbox("Damaged", &damaged)) change("Damage", damaged);
+    const CatalogEntry* type = nullptr;
+    if (placementCatalog) {
+        const auto& entries = placementCatalog->entries();
+        const auto entry = std::ranges::find_if(entries, [&](const CatalogEntry& candidate) {
+            return candidate.id == entity.objectNumber && (!entity.csvFile || entity.csvFile->empty() ||
+                identifier(candidate.stem) == identifier(*entity.csvFile));
+        });
+        if (entry != entries.end()) type = &*entry;
+        if (type && type->family != ObjectFamily::marker && ImGui::BeginCombo("Object Type", type->displayName.c_str())) {
+            for (const auto& option : entries) {
+                if (option.family != type->family || option.runtimeClass != type->runtimeClass || option.alignable != type->alignable) continue;
+                const auto label = option.displayName + "###type_" + option.stem;
+                if (ImGui::Selectable(label.c_str(), &option == type) && &option != type) {
+                    auto edit = history->changeObjectType(entity.id, *type, option);
+                    reload |= edit.has_value();
+                    result(std::move(edit));
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (!entity.section) return;
+    const auto number = [&](std::string_view key, std::int64_t fallback) {
+        const auto* field = document->find(*entity.section, key);
+        const auto* value = field && field->value.size() == 1 ? std::get_if<std::int64_t>(&field->value[0]) : nullptr;
+        return value ? *value : fallback;
+    };
+    bool repair = number("SelfRepairBehavior", 1) != 0;
+    if (ImGui::Checkbox("Self Repair", &repair)) change("SelfRepairBehavior", std::int64_t{repair});
+    auto squad = number("SquadNum", 0);
+    if (ImGui::InputScalar("Squad", ImGuiDataType_S64, &squad, nullptr, nullptr, nullptr, ImGuiInputTextFlags_EnterReturnsTrue))
+        change("SquadNum", squad);
+    const auto lance = document->lance(entity.id);
+    int group = lance ? (*lance)[0] : -1;
+    if (ImGui::InputInt("Lance (-1 unassigned)", &group, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) {
+        auto edit = history->assignLance(entity.id, group);
+        reload |= edit.has_value();
+        result(std::move(edit));
+    }
+    if (lance) ImGui::Text("Mate %d", (*lance)[1]);
+    for (const auto& [key, label, fallback] : {std::tuple{"BaseColor", "Base Color", 0xffffffu},
+            {"HighlightColor1", "Highlight 1", 0xc0c0c0u}, {"HighlightColor2", "Highlight 2", 0x808080u}}) {
+        auto color = static_cast<std::uint32_t>(number(key, fallback));
+        if (ImGui::InputScalar(label, ImGuiDataType_U32, &color, nullptr, nullptr, "%08X",
+                ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_EnterReturnsTrue))
+            change(key, static_cast<std::int64_t>(color));
+    }
+    if (type && !type->variants.empty()) {
+        const auto variant = number("VariantNumber", 0);
+        const auto current = std::ranges::find(type->variants, variant, &CatalogVariant::index);
+        const auto preview = current == type->variants.end() ? std::to_string(variant) : current->name;
+        if (ImGui::BeginCombo("Variant", preview.c_str())) {
+            for (const auto& option : type->variants)
+                if (ImGui::Selectable(option.name.c_str(), option.index == variant) && option.index != variant)
+                    change("VariantNumber", static_cast<std::int64_t>(option.index));
+            ImGui::EndCombo();
+        }
+    }
+    if (placementPolicy && entity.warrior) {
+        const auto* field = document->find(*entity.warrior, "Profile");
+        const auto* value = field && field->value.size() == 1 ? std::get_if<std::string>(&field->value[0]) : nullptr;
+        const auto profile = value ? *value : std::string{};
+        if (ImGui::BeginCombo("Warrior Profile", profile.empty() ? "Select a pilot" : profile.c_str())) {
+            for (const auto& pilot : placementPolicy->pilots(entity.team == 0))
+                if (ImGui::Selectable(pilot.profile.c_str(), pilot.profile == profile) && pilot.profile != profile)
+                    change("Profile", pilot.profile);
+            ImGui::EndCombo();
+        }
+    }
+}
+void drawNavigation(const Entity& entity, std::optional<PatrolPath>& route) {
+    const auto marker = document->markerReference(entity.id);
+    if (marker && *marker) {
+        const auto* field = document->find(**marker, "radius");
+        if (field && field->value.size() == 1) {
+            const auto* real = std::get_if<double>(&field->value[0]);
+            const auto* integer = std::get_if<std::int64_t>(&field->value[0]);
+            auto radius = real ? *real : integer ? static_cast<double>(*integer) : 0.0;
+            if (ImGui::InputDouble("Marker Radius", &radius, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+                auto changed = history->setMarkerRadius(entity.id, radius);
+                reload |= changed.has_value();
+                result(std::move(changed));
+            }
+        }
+    }
+    if (!entity.section) return;
+    if (!ImGui::CollapsingHeader("Patrol Path")) {
+        if (waypointPick == entity.id) waypointPick = {};
+        return;
+    }
+    ImGui::BeginDisabled(route && route->points.size() >= 8);
+    if (ImGui::Button(waypointPick == entity.id ? "Cancel Waypoint" : "Place Waypoint")) {
+        waypointPick = waypointPick == entity.id ? EntityId{} : entity.id;
+        areaPick = {};
+        placementArmed = false;
+    }
+    ImGui::EndDisabled();
+    if (waypointPick == entity.id) ImGui::TextUnformatted("Click a terrain location");
+    if (!route) return;
+    auto path = *route;
+    bool changed = ImGui::Checkbox("Loop", &path.loop);
+    changed |= ImGui::SliderInt("Stance", &path.stance, 0, 5);
+    for (std::size_t i = 0; i < path.points.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        const auto& point = path.points[i];
+        ImGui::Text("%zu   %.0f, %.0f, %.0f", i + 1, point.position[0], point.position[1], point.position[2]);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i == 0);
+        const bool move = ImGui::SmallButton("Move Up");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        const bool remove = ImGui::SmallButton("Remove");
+        ImGui::PopID();
+        if (move) { std::swap(path.points[i], path.points[i - 1]); changed = true; break; }
+        if (remove) { path.points.erase(path.points.begin() + i); changed = true; break; }
+    }
+    if (changed) {
+        route = path.points.empty() ? std::nullopt : std::optional{std::move(path)};
+        result(history->setPatrolPath(std::span{&entity.id, 1}, route));
+    }
 }
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
@@ -155,6 +412,106 @@ std::optional<editor::document::Scalar> editValue(std::string_view label, editor
     if (!ImGui::InputText(label.data(), buffer.data(), buffer.size(), enter)) return {};
     text = buffer.data();
     return value;
+}
+
+void drawMissionSettings() {
+    ImGui::SetNextWindowSize(ImVec2(520, 640), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Mission Settings", &missionSettingsOpen)) {
+        for (const auto& spec : missionSettingFields()) {
+            const auto* field = document->find("MissionSettings", spec.key);
+            editor::document::Scalar value = std::int64_t{static_cast<std::int64_t>(spec.minimum)};
+            if (spec.prefix == "st") value = std::string{};
+            else if (spec.prefix == "b") value = false;
+            else if (spec.prefix == "f") value = spec.minimum;
+            if (field && field->value.size() == 1) {
+                const auto& authored = field->value[0];
+                if (authored.index() == value.index()) value = authored;
+                else if (const auto* number = std::get_if<std::int64_t>(&authored)) {
+                    if (spec.prefix == "f") value = static_cast<double>(*number);
+                    else if (spec.prefix == "b") value = *number != 0;
+                }
+            }
+            std::optional<editor::document::Scalar> changed;
+            if (spec.key == "Blurb" || spec.key == "Blurb2") {
+                auto text = std::get<std::string>(value);
+                std::erase(text, '\r');
+                std::array<char, objectiveTextLimit + 1> buffer{};
+                if (text.size() < buffer.size()) {
+                    std::ranges::copy(text, buffer.begin());
+                    if (ImGui::InputTextMultiline(spec.label.data(), buffer.data(), buffer.size(), ImVec2(0, 75),
+                            ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_EnterReturnsTrue))
+                        changed = std::string(buffer.data());
+                } else ImGui::TextWrapped("%s", text.c_str());
+            } else changed = editValue(spec.label, std::move(value));
+            if (changed) {
+                auto edit = history->setMissionSetting(spec.key, std::move(*changed));
+                reload |= edit.has_value();
+                result(std::move(edit));
+            }
+        }
+    }
+    ImGui::End();
+}
+
+void drawLighting() {
+    ImGui::SetNextWindowSize(ImVec2(500, 815), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Lighting and Time of Day", &lightingOpen)) {
+        std::string_view section;
+        for (const auto& spec : lightingFields()) {
+            if (section != spec.section) {
+                section = spec.section;
+                ImGui::SeparatorText(section == "Cameras" ? "Sun, Ambient and Fog" :
+                    section == "TheSky" ? "Sky" : "Water");
+            }
+            const editor::document::Field* field = nullptr;
+            if (!spec.dayKey.empty() && document->find(spec.section, "DayToNightTime"))
+                field = document->find(spec.section, spec.dayKey);
+            if (!field) field = document->find(spec.section, spec.key);
+            double value = spec.key == "SkyNumber" ? mission->theSkyNumber : 0.0;
+            if (field && field->value.size() == 1) {
+                if (const auto* real = std::get_if<double>(&field->value[0])) value = *real;
+                if (const auto* integer = std::get_if<std::int64_t>(&field->value[0]))
+                    value = spec.alphaByte ? (*integer >> 24) & 255 : *integer;
+            }
+            auto sun = visualTuning_sunValue(spec.sunKey);
+            if (const auto edit = sunEdits.find(std::string(spec.sunKey)); edit != sunEdits.end()) sun = edit->second;
+            if (sun) value = *sun;
+            std::optional<editor::document::Scalar> changed;
+            if (spec.key == "FogColor") {
+                const auto rgb = static_cast<unsigned>(value);
+                float color[] = {((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f};
+                if (ImGui::ColorEdit3(spec.label.data(), color, ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_NoInputs)) {
+                    const auto byte = [](float channel) { return std::lround(channel * 255.f); };
+                    changed = std::int64_t{(byte(color[0]) << 16) | (byte(color[1]) << 8) | byte(color[2])};
+                }
+            } else {
+                changed = editValue(spec.label, spec.prefix == "f" ? editor::document::Scalar{value} :
+                    editor::document::Scalar{static_cast<std::int64_t>(value)});
+            }
+            if (!changed) continue;
+            const double number = spec.prefix == "f" ? std::get<double>(*changed) : std::get<std::int64_t>(*changed);
+            if (sun) {
+                const auto minimum = spec.sunKey == "sunPitch" ? 26.0 : spec.minimum;
+                if (std::isfinite(number) && number >= minimum && number <= spec.maximum)
+                    sunEdits[std::string(spec.sunKey)] = static_cast<float>(number);
+                else status = "Lighting value out of range";
+            } else {
+                auto edit = history->setLighting(spec.key, number);
+                reload |= edit.has_value();
+                result(std::move(edit));
+            }
+        }
+        ImGui::SeparatorText("Time of Day");
+        ImGui::TextWrapped("Save to apply the curve. Missions using the same scenario script share its lighting profile.");
+        if (ImGui::Button("New Curve") && !todDraft[0]) {
+            std::strcpy(todDraft.data(), R"({"start":0,"rate":0,"keys":[{"t":0,"sunPitch":30},{"t":1,"sunPitch":60}]})");
+            todEdited = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear Curve") && todDraft[0]) { todDraft[0] = '\0'; todEdited = true; }
+        todEdited |= ImGui::InputTextMultiline("Curve JSON", todDraft.data(), todDraft.size(), ImVec2(0, 115));
+    }
+    ImGui::End();
 }
 
 void drawConditions(const editor::document::Objective& objective, std::size_t list) {
@@ -215,7 +572,7 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
             if (!edited && entry.policy.empty()) {
                 const auto fields = objectivePayloadSchema(entry);
                 if (std::ranges::any_of(fields, [](const auto& field) { return field.key == "TargetCenterX"; })) {
-                    if (ImGui::Button("Pick center on map")) areaPick = entry.section;
+                    if (ImGui::Button("Pick center on map")) { areaPick = entry.section; placementArmed = false; waypointPick = {}; }
                     if (areaPick == entry.section) ImGui::TextWrapped("Click the terrain to set the center.");
                 }
                 for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
@@ -450,6 +807,7 @@ void sync() {
         const auto* entity = document->entity({id});
         object->setExists(entity != nullptr);
         if (!entity) continue;
+        if (sceneTeams.at(id) != entity->team) reload = true;
         object->setPosition(glm::vec3(entity->position[0], entity->position[1], entity->position[2]));
         object->setRotation(static_cast<float>(entity->rotation));
         object->setSelected(selected.value == id);
@@ -460,6 +818,8 @@ void sync() {
 }
 void bind() {
     areaPick = {};
+    waypointPick = {};
+    if (ui_script::enabled()) std::fprintf(stderr, "Editor mission time limit: %.3f\n", mission->m_timeLimit);
     liveTerrainRevision = document->terrainRevision();
     terrainBeforeStroke.clear();
     terrainTouched.clear();
@@ -473,6 +833,7 @@ void bind() {
         }
     }
     objects.clear();
+    sceneTeams.clear();
     std::unordered_set<GameObject*> used;
     for (const auto& entity : document->entities()) {
         GameObject* match = nullptr;
@@ -488,11 +849,20 @@ void bind() {
                 best = std::min(best, distance); match = candidate;
             }
         }
-        if (match) { objects.emplace(entity.id.value, match); used.insert(match); }
+        if (match) {
+            objects.emplace(entity.id.value, match);
+            sceneTeams.emplace(entity.id.value, entity.team);
+            used.insert(match);
+        }
     }
     revision = ~std::uint64_t{};
 }
 void load() {
+    todEdited = false;
+    sunEdits.clear();
+    const auto& tod = visualTuning_timeOfDay();
+    std::ranges::copy(tod, todDraft.begin());
+    todDraft[tod.size()] = '\0';
     saveMission = {};
     saveMission.name = mc2::vfs::key(missionName);
     const auto fitSource = mc2::vfs::resolve(missionKey(missionName, ".fit"));
@@ -512,9 +882,15 @@ void load() {
         return data;
     };
     auto fit = bytes(".fit"), pak = bytes(".pak");
-    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods"});
-    const auto markers = resolver ? ObjectCatalog::load(*resolver, {}).navMarkerObjects()
-                                  : std::vector<std::uint32_t>{};
+    placementArmed = false;
+    placementEntry = nullptr;
+    placementCatalog.reset(); placementPolicy.reset();
+    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods", mc2::gate::str<"MC2_ACTIVE_MOD">()});
+    if (resolver) {
+        placementCatalog = ObjectCatalog::load(*resolver, {});
+        if (auto policy = PlacementPolicy::load(*resolver)) placementPolicy = std::move(*policy);
+    }
+    const auto markers = placementCatalog ? placementCatalog->navMarkerObjects() : std::vector<std::uint32_t>{};
     const bool loosePair = fitSource && pakSource && !fitSource->physicalPath.empty() &&
         !pakSource->physicalPath.empty() && !fitSource->pak && !pakSource->pak;
     auto loaded = loosePair
@@ -611,7 +987,11 @@ void tick() {
         eye->freezeScriptedCameraForCapture();
     }
     if (document && liveTerrainRevision != document->terrainRevision()) reload = true;
-    if (reload && document) {
+    if (lightingReload && document) {
+        lightingReload = reload = false;
+        reloadScene(saveMission.name);
+        bind();
+    } else if (reload && document) {
         reload = false;
         FullPathFileName path;
         path.init(missionPath, "mc2_editor_working", "");
@@ -642,12 +1022,21 @@ void draw() {
         if (ImGui::Button("Inspector")) focus();
         ImGui::SameLine();
         if (ImGui::Button("Objectives")) objectivesOpen = !objectivesOpen;
+        if (ImGui::Button("Mission Settings")) missionSettingsOpen = !missionSettingsOpen;
+        if (ImGui::Button("Lighting")) lightingOpen = !lightingOpen;
+        if (document && ImGui::Button("Place Tool")) {
+            placementOpen = !placementOpen;
+            if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
+        }
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
-            if (ImGui::Button("Undo")) { history->undo(); sync(); }
+            if (ImGui::Button("Undo")) { reload |= history->undo(); sync(); }
             ImGui::EndDisabled(); ImGui::SameLine();
             ImGui::BeginDisabled(!history->canRedo());
-            if (ImGui::Button("Redo")) { history->redo(); sync(); }
+            if (ImGui::Button("Redo")) {
+                reload |= history->redo();
+                sync();
+            }
             ImGui::EndDisabled();
         }
         ImGui::BeginDisabled(!document);
@@ -707,11 +1096,15 @@ void draw() {
         ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
     } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        if (areaPick.value) areaPick = {};
+        if (placementArmed) placementArmed = false;
+        else if (areaPick.value) areaPick = {};
+        else if (waypointPick.value) waypointPick = {};
         else requestExit();
     }
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
+    if (missionSettingsOpen) drawMissionSettings();
+    if (lightingOpen && document) drawLighting();
     if (objectivesOpen) {
         ImGui::SetNextWindowSize(ImVec2(430, 520), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Objectives", &objectivesOpen)) drawObjectives();
@@ -741,6 +1134,11 @@ void draw() {
                 eye->setPosition(glm::vec3(entity->position[0], entity->position[1], entity->position[2]), false);
     }
     ImGui::End();
+    if (placementOpen) drawPlacement();
+    std::optional<PatrolPath> route;
+    if (const auto* entity = document->entity(selected); entity && entity->section)
+        if (auto path = document->patrolPath(selected)) route = std::move(*path);
+    if (waypointPick != selected || !inspector) waypointPick = {};
     if (inspector) {
         if (focusInspector) {
             GuiRuntime::FocusEditorPanel("Inspector");
@@ -751,6 +1149,9 @@ void draw() {
                 const Entity source = *entity;
                 ImGui::Text("Object %u | ID %llu | Team %lld", entity->objectNumber,
                     static_cast<unsigned long long>(selected.value), static_cast<long long>(entity->team));
+                drawTeam(source);
+                drawObjectProperties(source);
+                drawNavigation(source, route);
                 ImGui::InputDouble("X", &draft.position[0]);
                 ImGui::InputDouble("Y", &draft.position[1]);
                 ImGui::InputDouble("Z", &draft.position[2]);
@@ -787,13 +1188,26 @@ void draw() {
     const auto& io = ImGui::GetIO();
     const bool scene = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x+w && io.MousePos.y < y+h;
     if (scene && !io.WantCaptureMouse) {
-        if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            glm::vec3 hit;
+            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
+        } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            glm::vec3 hit;
+            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+                if (!route) route = PatrolPath{*document->entity(selected)->exportedPart, "Patrol"};
+                std::uint32_t id = 1;
+                while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
+                route->points.push_back({id, {hit.x, hit.y, hit.z}});
+                result(history->setPatrolPath(std::span{&selected, 1}, route));
+                waypointPick = {};
+            }
+        } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
                 result(history->setObjectiveAreaCenter(areaPick, hit.x, hit.y));
                 areaPick = {};
             }
-        } else if (!areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        } else if (!placementArmed && !areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
@@ -843,6 +1257,24 @@ void draw() {
         overlay->PushClipRect(ImVec2(static_cast<float>(x),static_cast<float>(y)), ImVec2(static_cast<float>(x+w),static_cast<float>(y+h)),true);
         if (eye->projectZ(point,screen))
             overlay->AddCircle(ImVec2(screen.x,screen.y),22.f,IM_COL32(255,220,40,255),32,2.f);
+        if (route) {
+            std::optional<ImVec2> first, previous;
+            for (const auto& waypoint : route->points) {
+                glm::vec3 position(waypoint.position[0], waypoint.position[1], waypoint.position[2]);
+                if (!eye->projectZ(position, screen)) {
+                    previous.reset();
+                    continue;
+                }
+                const ImVec2 current(screen.x, screen.y);
+                constexpr auto color = IM_COL32(255, 220, 40, 255);
+                if (&waypoint == &route->points.front()) first = current;
+                if (previous) overlay->AddLine(*previous, current, color, 2.f);
+                overlay->AddCircleFilled(current, 4.f, color);
+                previous = current;
+            }
+            if (route->loop && first && previous)
+                overlay->AddLine(*previous, *first, IM_COL32(255, 220, 40, 255), 2.f);
+        }
         if (passability && GameMap) {
             int row=0,col=0;
             land->worldToCell(point,row,col);
@@ -859,7 +1291,7 @@ void draw() {
         overlay->PopClipRect();
         glm::mat4 matrix = glm::translate(glm::mat4(1),glm::vec3(entity->position[0],entity->position[1],entity->position[2]));
         matrix = glm::rotate(matrix,glm::radians(static_cast<float>(entity->rotation)),glm::vec3(0,0,1));
-        if (!areaPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
+        if (!placementArmed && !areaPick.value && !waypointPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
                 rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y),
                 ImGuizmo::WORLD,glm::value_ptr(matrix))) {
             Transform transformed{{matrix[3].x,matrix[3].y,matrix[3].z},glm::degrees(std::atan2(matrix[0].y,matrix[0].x))};
