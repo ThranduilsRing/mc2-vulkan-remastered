@@ -376,7 +376,7 @@ def sha256_file(p):
             h.update(c)
     return h.hexdigest()
 
-def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
+def pack_zip(out, members, unit, manifest_json=None, carried_aliases=(), level=3):
     """members: sorted list of (key, Path | bytes, comment | None). Deterministic mc2pak: ZIP64 + Zstandard entries (method 93), first
     entry the stored mc2pak.json manifest the engine's PakZip requires. A pack of loose content has one synthetic source named for its
     unit (no FST TOC to hash-bind to), carried in every entry's comment; the stock pack passes its own manifest and per-entry sources."""
@@ -387,7 +387,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
     if manifest_json is None:
         manifest_json = json.dumps({'format': 1, 'sources': [{'name': name, 'size': 0, 'toc_hash': '0' * 16, 'entries': len(members)}]},
                                    separators=(',', ':')).encode()
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=3, allowZip64=True) as z:
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=level, allowZip64=True) as z:
         z.comment = b'MechCommander 2 asset pack (ZIP container, Zstandard entries). Packed by tools/assets/pack_assets.py.'
         mi = zipfile.ZipInfo('mc2pak.json', (1980, 1, 1, 0, 0, 0))
         mi.compress_type = zipfile.ZIP_STORED
@@ -408,7 +408,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
                                 else zipfile.ZIP_ZSTANDARD)
             zi.external_attr = 0o100644 << 16
             zi.comment = comment if comment is not None else name.encode('utf-8')
-            z.writestr(zi, data)
+            z.writestr(zi, data, compresslevel=level)
         aliases += carried_aliases
         if aliases:
             ai = zipfile.ZipInfo('mc2pak.aliases', (1980, 1, 1, 0, 0, 0))
@@ -937,7 +937,7 @@ def pack_release_tree_models(root, units):
     for batch in filter(None, batches):
         part = len(units) + 1
         rel = "paks/loose.mc2pak" if part == 1 else f"paks/loose-{part}.mc2pak"
-        pack_zip(root / rel, batch, "data")
+        pack_zip(root / rel, batch, "data", level=19)   # float geometry: 51% at 19 against 56% at 3, same decode cost
         units[rel] = {"sha256": sha256_file(root / rel), "bytes": (root / rel).stat().st_size,
                       "members": [key for key, _, _ in batch]}
         for _, path, _ in batch:
