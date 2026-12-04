@@ -5,6 +5,7 @@
 // (mclib/) and engine-side headers (GameOS/gameos/).
 
 #include "VegetationAdapter.h"
+#include "Platform/ContractProcess.hpp"
 #include "vegetation_population_cache.h"
 #include "../GameOS/gameos/load_scope.h"
 #include "vegetation_noise.h"
@@ -159,13 +160,8 @@ const std::optional<mc2::vegetation::Digest>& vegetationBuildDigest() {
         // The deployed engine's compiled fingerprint includes commit and build time.
         if (!MC2_BUILD_GIT_DIRTY)
             return mc2::vegetation::buildIdentity(MC2_BUILD_FP_LITERAL, false);
-        std::filesystem::path path;
-#ifdef _WIN32
-        if (!_wpgmptr) return std::nullopt;
-        path=std::filesystem::path(_wpgmptr);
-#else
-        path="/proc/self/exe";
-#endif
+        const auto path = mc2::platform::CurrentExecutable();
+        if (path.empty()) return std::nullopt;
         std::error_code ec;
         const auto size=std::filesystem::file_size(path,ec); if(ec) return std::nullopt;
         const auto modified=std::filesystem::last_write_time(path,ec); if(ec) return std::nullopt;

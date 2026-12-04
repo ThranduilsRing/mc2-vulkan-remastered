@@ -55,7 +55,7 @@ static __inline__ unsigned long long rdtsc(void)
 #else
 #include <memory.h> // memcmp
 #include <inttypes.h>
-#include <windows.h>
+#include "../../Platform/win32/NativeSdk.hpp"
 #ifdef _WIN64
 static inline unsigned long long rdtsc(void)
 {

@@ -7,9 +7,6 @@
 #define VULKAN_WATER_ISLAND_INTERNAL_H
 
 
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
 
 #include <volk.h>
 #include "Gates/gate.h"

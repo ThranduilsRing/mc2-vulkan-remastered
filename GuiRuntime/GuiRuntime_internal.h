@@ -10,7 +10,6 @@
 #include "GraphicsOptionsWindow.h"
 #include "imgui.h"
 #include "imgui_internal.h"   // DockBuilder* + ImGuiDockNode (docking branch)
-#include "imgui_impl_sdl3.h"
 
 #include <algorithm>
 #include <array>
@@ -37,17 +36,6 @@
 #include "../GameOS/gameos/render_backend_select.h"
 #endif
 
-#if defined(_WIN32)
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#ifdef PLATFORM_WINDOWS
-#include <SDL3/SDL_properties.h>
-#endif
-#else
-#include <unistd.h>
-#endif
 
 // Globals defined in GuiRuntime.cpp (or elsewhere in the engine) that the split pieces share.
 extern void __stdcall gos_InvalidateRenderStateCache();

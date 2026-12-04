@@ -3,6 +3,7 @@
 // former gos_OpenResourceDLL/gos_CloseResourceDLL loader helpers (DL_*), gos_LoadDataFromRegistry,
 // gos_SaveDataToRegistry and gos_GetUserDataDirectory; the gos_* entry points forward here. No behaviour change.
 #include "FileSystem.hpp"
+#include "Memory.hpp"
 
 #include "gameos.hpp"
 #include "mc2fmt.h"
@@ -27,6 +28,17 @@
 #endif
 
 namespace mc2::platform {
+void CreateSaveDirectory(const char* path) { CreateDirectory(path, nullptr); }
+void CopyLooseFile(const char* from, const char* to) { CopyFile(from, to, false); }
+void ResetFileAttributes(const char* path) { SetFileAttributes(path, FILE_ATTRIBUTE_NORMAL); }
+
+void ProbeStartupMemory()
+{
+    constexpr std::size_t size = 123000000;
+    if (void* allocation = VirtualAlloc(nullptr, size, MEM_COMMIT, PAGE_READWRITE))
+        VirtualFree(allocation, size, MEM_RELEASE);
+}
+
 namespace {
 
 static const char* g_user_reg_file = ".registry";

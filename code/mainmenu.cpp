@@ -1,3 +1,4 @@
+#include "Platform/FileSystem.hpp"
 #define MAINMENU_CPP
 /*************************************************************************************************\
 MainMenu.cpp			: Implementation of the MainMenu component.
@@ -6,14 +7,8 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 //===========================================================================//
 \*************************************************************************************************/
 
-#ifdef LINUX_BUILD
 #include "platform_windows.h"
-struct DDSURFACEDESC2 {
-};
-#else
-#include<windows.h>
-#include<ddraw.h>
-#endif
+#include "Platform/LegacyMouse.hpp"
 #include "mc2_czstring.h"
 #include"mainmenu.h"
 #include"mclib.h"
@@ -928,7 +923,7 @@ void MainMenu::update()
 			if ( bSave )
 			{
 				// make sure the save game directory exists, if not create it
-				CreateDirectory( savePath, nullptr );
+				mc2::platform::CreateSaveDirectory( savePath );
 
 				if ( NO_ERR != file.createWithCase( name ) )
 				{

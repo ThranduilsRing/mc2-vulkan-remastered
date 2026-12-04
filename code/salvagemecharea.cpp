@@ -21,7 +21,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "../resource.h"
 #include"gamesound.h"
 #include"mc2str.h"
-#include<malloc.h>
+#include "Platform/StackAllocation.hpp"
 #include "mc2fmt.h"
 
 // Interactive cheat gates — read once at startup, default OFF
@@ -178,7 +178,7 @@ void SalvageMechScreen::init(FitIniFile* file)
 		stockText.setText( line );
 	}
 
-	BattleMech** pSortedMechs = static_cast<BattleMech**>(_alloca( ObjectManager->numMechs * sizeof( BattleMech* ) ));
+	BattleMech** pSortedMechs = static_cast<BattleMech**>(MC2_STACK_ALLOC( ObjectManager->numMechs * sizeof( BattleMech* ) ));
 	int count = 0;
 	for (int i = 0; i < ObjectManager->numMechs; i++ )
 	{

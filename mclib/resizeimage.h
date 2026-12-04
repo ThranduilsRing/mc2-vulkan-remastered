@@ -17,7 +17,7 @@
 #include"dstd.h"
 #endif
 
-#include<malloc.h>
+#include <cstdlib>
 #include<memory.h>
 #include<math.h>
 

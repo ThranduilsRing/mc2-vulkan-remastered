@@ -85,7 +85,7 @@ set(SOURCES ${SOURCES}
     gos_terrain_lod_chunk_upload.cpp
     gos_validate.cpp
     gos_screenshot.cpp
-    gos_dev_shell.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/DevShell.cpp"
     # RENDERER-INPUT-READBACK-1: engine half of the `shadow_feed` / `pixel`
     # command-channel readback verbs (raw-GL pixel read + static-prop shadow
     # feed scan; both forbidden to code/ by the M6 firewall).
@@ -94,9 +94,11 @@ set(SOURCES ${SOURCES}
     gos_visual_diff.cpp
     gos_rdoc_capture.cpp
     gos_crashpad.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/CrashpadHost.cpp"
     mc2_verify.cpp
     gos_smoke.cpp
     gpu_memory_report.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/GpuMemory.cpp"
     debug_renderer.cpp
     gos_font.cpp
     gos_input.cpp
@@ -119,7 +121,7 @@ set(SOURCES ${SOURCES}
     draw_packet_emitter.cpp
     view_registry.cpp
     debug_state_dump.cpp
-    runtime_bridge.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/RuntimeBridge.cpp"
     runtime_bridge_protocol.cpp
     dbg_asset_globals.cpp
     visual_tuning_profile.cpp
@@ -133,6 +135,7 @@ set(SOURCES ${SOURCES}
     utils/stream.cpp
     utils/color_utils.cpp
     utils/Image.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     utils/vec.cpp
     utils/timing.cpp
     ${CMAKE_SOURCE_DIR}/3rdparty/tinyexr/miniz.c
@@ -264,9 +267,7 @@ if(MC2_VULKAN)
         # Native Vulkan presentation on the shared engine device.
         list(APPEND SOURCES engine_present_vk.cpp engine_present_vk_imgui.cpp vulkan_spatial_aa.cpp vulkan_motion_vectors.cpp vk_upscalers.cpp)
         # FSR loads the Windows-only amd_fidelityfx_vk.dll through ffx-api (windows.h, __declspec); Linux has no provider.
-        if(WIN32)
-            list(APPEND SOURCES vulkan_fsr_provider.cpp)
-        endif()
+        list(APPEND SOURCES "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/FsrProvider.cpp")
 endif()
 
 set_source_files_properties(
@@ -277,7 +278,8 @@ set_source_files_properties(
 # Vulkan bring-up + present shared by the game and the editor.
 list(APPEND SOURCES gos_host_vk.cpp present_thread.cpp)
 
-set(MAIN_SRC gameos_entry.cpp gameosmain.cpp gameosmain_init.cpp gameosmain_frame.cpp)
+set(MAIN_SRC gameos_entry.cpp gameosmain.cpp gameosmain_init.cpp gameosmain_frame.cpp
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/GameStartup.cpp")
 
 #find_package(SDL3 REQUIRED PATHS "/opt" NO_DEFAULT_PATH)
 #include_directories("${SDL3_PREFIX}/include")

@@ -15,7 +15,6 @@ CMake is re-running because D:/Repos/MC2_Remastered/build64/3rdparty/imgui/CMake
 -- Enabled exporter formats:
 -- Disabled exporter formats: OBJ OPENGEX PLY 3DS ASSBIN ASSXML COLLADA FBX STL X X3D GLTF 3MF PBRT ASSJSON STEP
 -- ENABLE_ASSIMP_IMPORTER=ON — vendored Assimp at 3rdparty/assimp/ (FBX + GLTF, static)
--- imgui SDL2 include dirs: D:/vcpkg/installed/x64-windows/include;D:/vcpkg/installed/x64-windows/include/SDL2;D:/Repos/MC2_Remastered/3rdparty/include/SDL2
 -- Target is 64 bits
 -- viewer stb_image include: D:/Repos/MC2_Remastered/3rdparty/assimp/contrib/stb
 -- Configuring done (0.4s)

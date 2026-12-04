@@ -9,8 +9,30 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace mc2::platform {
+
+// Match loose physical files in the same order and with the same case rules as the legacy listing.
+std::vector<std::string> GlobLooseFiles(const char* directory, const char* pattern);
+
+enum class PathType { Other, File, Directory };
+struct PathInfo {
+    PathType type;
+    std::int64_t modified;
+    std::uint64_t size;
+};
+bool QueryPath(const char* path, PathInfo* info = nullptr);
+bool IsLooseFile(const char* path);
+bool RemovePath(const char* path);
+void CreateSaveDirectory(const char* path);
+void CopyLooseFile(const char* from, const char* to);
+void ResetFileAttributes(const char* path);
+const char* ExecutableDirectory();
+
+// Read up to capacity bytes from a loose file. False when opening fails.
+bool ReadLooseFile(const char* path, void* buffer, std::size_t capacity, std::size_t& size);
 
 // Load a shared library (dlopen / SDL_LoadObject); nullptr on failure.
 void* OpenSharedLibrary(const char* fileName);

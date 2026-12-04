@@ -68,7 +68,7 @@ LG20_EXEMPT = ("Gates/", "tests/unit/test_gate.cpp", "RenderCore/RendererFeature
 PLATFORM_API_EXEMPT = {
     "GameOS/include/platform_io.h": ("LG06", "LG11"),
     "GameOS/src/platform_io.cpp": ("LG05", "LG06", "LG11"),
-    "GameOS/include/platform_winbase.h": ("LG11",),
+    "GameOS/src/platform_winbase.h": ("LG11",),
     "GameOS/src/platform_winbase.cpp": ("LG05", "LG06", "LG11"),
     "GameOS/include/platform_stdlib.h": ("LG06",),
     # Win32 SDK stand-ins for non-Windows builds: they must spell NULL and the SDK typedefs as <windows.h> does.

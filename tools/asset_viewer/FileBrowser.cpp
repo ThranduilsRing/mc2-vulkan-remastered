@@ -9,74 +9,10 @@
 #include <filesystem>
 #include <system_error>
 #include <cstdio>
-#ifdef _WIN32
-#  define WIN32_LEAN_AND_MEAN
-#  include <windows.h>
-#  include <shobjidl.h>   // IFileOpenDialog
-#endif
+#include "Platform/ToolFileDialog.hpp"
 namespace fs = std::filesystem;
 
-#ifdef _WIN32
-static fs::path ExeDir() {
-    wchar_t buf[MAX_PATH] = {0};
-    DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    if (n == 0 || n == MAX_PATH) return fs::current_path();
-    return fs::path(buf).parent_path();
-}
-#else
-static fs::path ExeDir() { return fs::current_path(); }
-#endif
-
-#ifdef _WIN32
-// Generic Win32 IFileOpenDialog picker.
-// filterLabel/filterPattern: e.g. L"Textures" / L"*.png;*.ktx2"
-// initialDirAbs: absolute path to open in by default; nullptr = system default.
-static bool PickFileWin32(std::string& outPath,
-                          const wchar_t* filterLabel,
-                          const wchar_t* filterPattern,
-                          const wchar_t* initialDirAbs) {
-    bool ok = false;
-    HRESULT hrInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    IFileOpenDialog* dlg = nullptr;
-    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                                   IID_PPV_ARGS(&dlg)))) {
-        COMDLG_FILTERSPEC filters[] = {
-            { filterLabel, filterPattern },
-            { L"All files (*.*)", L"*.*" },
-        };
-        dlg->SetFileTypes(2, filters);
-        // Set initial folder if the caller provided one and it exists on disk.
-        if (initialDirAbs && initialDirAbs[0] != L'\0') {
-            IShellItem* folder = nullptr;
-            if (SUCCEEDED(SHCreateItemFromParsingName(initialDirAbs, nullptr,
-                                                      IID_PPV_ARGS(&folder)))) {
-                dlg->SetFolder(folder);
-                folder->Release();
-            }
-        }
-        if (SUCCEEDED(dlg->Show(nullptr))) {
-            IShellItem* item = nullptr;
-            if (SUCCEEDED(dlg->GetResult(&item))) {
-                PWSTR wpath = nullptr;
-                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &wpath)) && wpath) {
-                    int len = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, nullptr, 0, nullptr, nullptr);
-                    if (len > 1) {
-                        std::string s((size_t)(len - 1), '\0');
-                        WideCharToMultiByte(CP_UTF8, 0, wpath, -1, s.data(), len, nullptr, nullptr);
-                        outPath = s; ok = true;
-                    }
-                    CoTaskMemFree(wpath);
-                }
-                item->Release();
-            }
-        }
-        dlg->Release();
-    }
-    if (SUCCEEDED(hrInit)) CoUninitialize();
-    return ok;
-}
-
-static bool PickTextureFileWin32(std::string& outPath) {
+static bool PickTextureFile(std::string& outPath) {
     // Build "*.png;*.jpg;...;*.ktx2" from the decoder registry (single source of truth).
     std::wstring pattern;
     for (const auto& e : textureDecoderRegistry().supportedExtensions()) {
@@ -84,16 +20,12 @@ static bool PickTextureFileWin32(std::string& outPath) {
         pattern += L"*.";
         pattern += std::wstring(e.begin(), e.end());   // ASCII ext -> wide
     }
-    return PickFileWin32(outPath, L"Textures", pattern.c_str(), nullptr);
+    return mc2::platform::PickToolFile(outPath, L"Textures", pattern.c_str(), nullptr);
 }
-#else
-static bool PickFileWin32(std::string&, const wchar_t*, const wchar_t*, const wchar_t*) { return false; }
-static bool PickTextureFileWin32(std::string&) { return false; }
-#endif
 
 FileBrowser::FileBrowser() {
     const char* rels[] = { "data/tgl/128", "data/tgl", "data/art/gui/test", "data/art/gui", "data/art", "data" };
-    fs::path roots[] = { ExeDir(), fs::current_path() };
+    fs::path roots[] = { mc2::platform::FileDialogExeDir(), fs::current_path() };
     for (const auto& root : roots) {
         for (const char* rel : rels) {
             std::error_code ec;
@@ -180,7 +112,7 @@ void FileBrowser::draw()
     ImGui::SameLine();
     if (ImGui::Button("Browse...")) {
         std::string picked;
-        if (PickTextureFileWin32(picked)) selectFile(picked);
+        if (PickTextureFile(picked)) selectFile(picked);
     }
     if (!scanError_.empty())
         ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", scanError_.c_str());
@@ -254,13 +186,13 @@ void FileBrowser::rescanTiers() {
 
 std::string FileBrowser::PickFile() {
     std::string out;
-    return PickTextureFileWin32(out) ? out : std::string();
+    return PickTextureFile(out) ? out : std::string();
 }
 
 std::string FileBrowser::PickFitFile() {
     // Resolve an absolute path to data/defs/materials/viewer, preferring ExeDir then cwd.
     const char* rel = "data/defs/materials/viewer";
-    fs::path roots[] = { ExeDir(), fs::current_path() };
+    fs::path roots[] = { mc2::platform::FileDialogExeDir(), fs::current_path() };
     std::wstring initialDir;
     for (const auto& root : roots) {
         std::error_code ec;
@@ -272,7 +204,7 @@ std::string FileBrowser::PickFitFile() {
         }
     }
     std::string out;
-    bool ok = PickFileWin32(out, L"MC2 material (*.fit)", L"*.fit",
+    bool ok = mc2::platform::PickToolFile(out, L"MC2 material (*.fit)", L"*.fit",
                             initialDir.empty() ? nullptr : initialDir.c_str());
     return ok ? out : std::string();
 }

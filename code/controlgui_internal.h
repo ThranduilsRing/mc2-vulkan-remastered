@@ -47,7 +47,7 @@ extern float worldUnitsPerMeter;   // sensor range is in world units; /this = me
 #include"render_submissions.h"
 
 #include "../resource.h"
-#include"malloc.h"
+#include "Platform/StackAllocation.hpp"
 
 #include"chatwindow.h"
 #include"../GameOS/gameos/gos_profiler.h"

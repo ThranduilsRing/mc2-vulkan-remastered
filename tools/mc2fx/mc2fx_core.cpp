@@ -27,7 +27,7 @@
 #include "mlr/mlr.hpp"
 #include "mlr/mlrtexturepool.hpp"
 #include "mlr/gosimagepool.hpp"
-#include <windows.h>
+#include "Platform/Crash.hpp"
 
 #include <cstdlib>
 #include <cmath>
@@ -172,27 +172,24 @@ void emitField(std::string& out, const char* name, const std::string& curveJson,
 // SEH probe helper — MUST be its own function (no C++ unwinding objects in
 // scope) per MSVC C2712. Returns 0 on success (bytes via *outBytes), else the
 // SEH exception code; *faultAddr set on fault.
-unsigned trySaveSpecInner(gosFX::Effect::Specification* spec,
-                          Stuff::DynamicMemoryStream* s,
-                          size_t* outBytes, void** faultAddr)
-{
-    __try {
-        spec->Save(s);
-        *outBytes = (size_t)s->GetBytesUsed();
-        return 0;
-    } __except (*faultAddr = GetExceptionInformation()->ExceptionRecord->ExceptionAddress,
-                EXCEPTION_EXECUTE_HANDLER) {
-        return GetExceptionCode();
-    }
-}
+
 
 unsigned trySaveSpec(gosFX::Effect::Specification* spec, size_t* outBytes, void** faultAddr)
 {
-    // Stream allocated/freed OUTSIDE the SEH frame so trySaveSpecInner has no
+    // Stream allocated/freed OUTSIDE the SEH frame so the handler has no
     // destructible automatics (MSVC C2712). Leak on fault (diagnostic-only).
     // Born-large per-spec: see saveBlob note — base WriteBytes never grows.
     auto s = std::make_unique<Stuff::DynamicMemoryStream>(static_cast<DWORD>(4u * 1024u * 1024u));
-    unsigned code = trySaveSpecInner(spec, s.get(), outBytes, faultAddr);
+    struct SaveWork {
+        gosFX::Effect::Specification* spec;
+        Stuff::DynamicMemoryStream* stream;
+        size_t* bytes;
+    } work{spec, s.get(), outBytes};
+    const unsigned code = mc2::platform::InvokeProtected([](void* context) {
+        auto& save = *static_cast<SaveWork*>(context);
+        save.spec->Save(save.stream);
+        *save.bytes = static_cast<size_t>(save.stream->GetBytesUsed());
+    }, &work, faultAddr);
     if (code == 0) s.reset();
     else (void)s.release(); // Preserve diagnostic-only leak on SEH fault.
     return code;

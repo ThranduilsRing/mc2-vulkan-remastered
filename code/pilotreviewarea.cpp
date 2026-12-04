@@ -16,7 +16,7 @@ SalvageMechArea.cpp			: Implementation of the SalvageMechArea component.
 #include "../resource.h"
 #include"mech.h"
 #include "warrior.h"
-#include<malloc.h>
+#include "Platform/StackAllocation.hpp"
 #include"mechicon.h"
 #include"platform_windows.h"
 #include"gamesound.h"
@@ -105,7 +105,7 @@ PilotReviewScreen::~PilotReviewScreen()
 	pilotListBox.removeAllItems( true );
 
 	long count = LogisticsData::instance->getPilotCount();
-	LogisticsPilot** pPilots = static_cast<LogisticsPilot**>(_alloca( count * sizeof(LogisticsPilot*) ));
+	LogisticsPilot** pPilots = static_cast<LogisticsPilot**>(MC2_STACK_ALLOC( count * sizeof(LogisticsPilot*) ));
 	LogisticsData::instance->getPilots( pPilots, count );
 
 
@@ -145,7 +145,7 @@ void PilotReviewScreen::init(FitIniFile* file)
 	ActivePilotListItem::s_totalWidth = pilotListBox.width() - 70;
 
 	long count = LogisticsData::instance->getPilotCount();
-	LogisticsPilot** pPilots = static_cast<LogisticsPilot**>(_alloca( count * sizeof(LogisticsPilot*) ));
+	LogisticsPilot** pPilots = static_cast<LogisticsPilot**>(MC2_STACK_ALLOC( count * sizeof(LogisticsPilot*) ));
 	LogisticsData::instance->getPilots( pPilots, count );
 
 

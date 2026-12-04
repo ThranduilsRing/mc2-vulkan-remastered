@@ -29,7 +29,7 @@ from visual_verify import ab  # noqa: E402
 
 
 @pytest.mark.parametrize("path,needed", [("editor/EditorObjectMgr_render.cpp", True),
-    ("GameOS/gameos/vulkan_fsr_provider.cpp", False), ("mclib/bdactor.h", False),
+    ("Platform/win32/FsrProvider.cpp", False), ("mclib/bdactor.h", False),
     ("CMakeLists.txt", False), ("cmake/Flags.cmake", False), ("docs/known_issues.md", False),
     ("code/logistics.cpp", False)])
 def test_editor_gate_build_scope(monkeypatch, path, needed):

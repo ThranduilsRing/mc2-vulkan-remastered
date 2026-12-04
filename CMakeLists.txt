@@ -450,11 +450,12 @@ endif()
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx" "./out/tools/mc2fx")
 endif()
-# mc2fx_preview — GUI curve previewer (SDL3+GL+ImGui; reuses mc2fx_core).
+# mc2fx_preview — GUI curve previewer (SDL3+Vulkan+ImGui; reuses mc2fx_core).
 if(ENABLE_MC2FX_PREVIEW AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx_preview/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx_preview" "./out/tools/mc2fx_preview")
 endif()
-# mc2weapon_gui — ImGui weapon editor (SDL3+GL+ImGui; CSV-only, no engine).
+# mc2weapon_gui — ImGui weapon editor (SDL3+Vulkan+ImGui; CSV-only, no engine).
+option(ENABLE_MC2WEAPON_GUI "Build the Vulkan weapon editor" ON)
 if(ENABLE_MC2WEAPON_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2weapon_gui/CMakeLists.txt")
     add_subdirectory("./tools/mc2weapon_gui" "./out/tools/mc2weapon_gui")
 endif()
@@ -684,7 +685,7 @@ set(SOURCES
     "code/chatwindow.cpp"
     "code/mpstats.cpp"
     "code/mc2movie.cpp"
-    "code/mc2video.cpp"
+    "Platform/mc2video.cpp"
     )
 if(MC2_MULTIPLAYER)
     list(APPEND SOURCES "code/multplyr.cpp" "code/multplyr_send.cpp" "code/multplyr_handle.cpp")
@@ -729,7 +730,8 @@ target_include_directories(mc2_build_identity PRIVATE "${CMAKE_SOURCE_DIR}/GameO
 add_dependencies(mc2_build_identity build_fingerprint)
 
 
-add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC})
+add_executable(mc2 WIN32 ${SOURCES} ${MAIN_SRC}
+    "${CMAKE_SOURCE_DIR}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/VideoDelayLoad.cpp")
 
 # mc2_sim: the sim translation units (the scripts/sim_include_scope.json set minus mclib/cmponent.cpp, which stays in mclib) as their own
 # static library, so the sim kernel has a link-level boundary. Same definitions and include directories as mc2 (they are directory-wide);
@@ -825,7 +827,7 @@ target_link_libraries(mc2
 
 # Delay-load all five FFmpeg DLLs so mc2.exe launches even when the
 # DLLs are missing (the game gracefully skips video playback). The
-# delay-load failure hook lives in code/mc2video.cpp.
+# delay-load failure hook lives in Platform/win32/VideoDelayLoad.cpp.
 if(MSVC)
     target_link_options(mc2 PRIVATE
         "/DELAYLOAD:${FFmpegLGPL_avcodec_DLL_NAME}"

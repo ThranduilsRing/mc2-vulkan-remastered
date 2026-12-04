@@ -1,17 +1,14 @@
 #include "mc2_czstring.h"
 #include "gameos.hpp"
 
-#ifdef LINUX_BUILD
 #include <cstdarg>
-#else
-#include <windows.h>
-#endif
 
 #include <cstdio>
 #include <cassert>
 #include <cstring>
 #include "utils/string_utils.h"
 #include "mc2fmt.h"
+#include "mc2_debug_out.h"
 
 #ifdef _DEBUG
 static int enter_debugger = 1;
@@ -24,11 +21,10 @@ static const int MAX_LOG_LINE = 1024;
 static void output_debug_text(mc2::czstring text)
 {
 #ifdef LINUX_BUILD
-    fprintf(stderr, "%s", text);
+    std::fprintf(stderr, "%s", text);
 #else
-	OutputDebugString(text);
+    mc2::fmt::debug_out(text);
 #endif
-
 }
 
 static void logmsg(mc2::czstring header, const char* fmt, va_list ap) 

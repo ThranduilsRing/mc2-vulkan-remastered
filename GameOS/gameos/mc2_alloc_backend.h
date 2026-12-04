@@ -10,27 +10,20 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
-#include <malloc.h>
 #include <string_view>
 
-#if !defined(MC2_ASAN) && !defined(__SANITIZE_ADDRESS__)
+#if defined(MC2_ASAN) || defined(__SANITIZE_ADDRESS__)
+#include "Platform/Memory.hpp"
+#else
 #include <mimalloc.h>
 #endif
 
 #if defined(MC2_ASAN) || defined(__SANITIZE_ADDRESS__)
-#if defined(_WIN32)
 inline void* mc2a_malloc(size_t n) { return std::malloc(n); }
-inline void* mc2a_aligned(size_t n, size_t al) { return _aligned_malloc(n, al); }
+inline void* mc2a_aligned(size_t n, size_t al) { return mc2::platform::AllocateAlignedCrt(n, al); }
 inline void  mc2a_free(void* p) { std::free(p); }
-inline void  mc2a_aligned_free(void* p) { _aligned_free(p); }
-inline size_t mc2a_usable(void* p) { return _msize(p); }
-#else
-inline void* mc2a_malloc(size_t n) { return std::malloc(n); }
-inline void* mc2a_aligned(size_t n, size_t al) { return std::aligned_alloc(al, (n + al - 1) / al * al); }
-inline void  mc2a_free(void* p) { std::free(p); }
-inline void  mc2a_aligned_free(void* p) { std::free(p); }
-inline size_t mc2a_usable(void* p) { return malloc_usable_size(p); }
-#endif
+inline void  mc2a_aligned_free(void* p) { mc2::platform::FreeAlignedCrt(p); }
+inline size_t mc2a_usable(void* p) { return mc2::platform::CrtAllocationSize(p); }
 inline bool  mc2a_owns(const void*) { return true; } // ASan itself reports a bad free
 #else
 inline void* mc2a_malloc(size_t n) { return mi_malloc(n); }

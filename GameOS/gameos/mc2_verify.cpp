@@ -76,10 +76,8 @@ void emit_line(mc2::czstring line)
 {
     mc2::fmt::print_err("{}\n", mc2::fmt::safe(line));
     std::fflush(stderr);
-#ifdef _WIN32
-    mc2::fmt::debug_out(line);
-    mc2::fmt::debug_out("\n");
-#endif
+    if (mc2::platform::EmitNativeDebugText(line))
+        mc2::platform::EmitNativeDebugText("\n");
     crashbundle_append(line);
 }
 

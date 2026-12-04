@@ -8,29 +8,11 @@
 #include "Gates/render_options_publish.h"
 
 
-// Opt the process into per-monitor DPI awareness unless MC2_DPI_UNAWARE is set.
+// Set the DPI policy before SDL starts the video subsystem, which applies it to the process.
 void initDpiAwareness() {
 #ifdef PLATFORM_WINDOWS
-    // DPI-AWARE-1: FIRST statement of the process — the per-process DPI
-    // context is locked by the first window ANY subsystem creates (the VK
-    // swapchain probe's hidden SDL window boots video before
-    // graphics::create_window), so this must precede everything. See the
-    // gos_render.cpp create_window comment for the field evidence (4K/225%
-    // desktop => 2x-desktop window, "zoomed" menus). MC2_DPI_UNAWARE=1 =
-    // legacy virtualized behavior.
-    {
-        if (mc2::gate::get<"MC2_DPI_UNAWARE">()) {
-            SDL_SetHint("SDL_WINDOWS_DPI_AWARENESS", "unaware");
-        } else {
-            using SetDpiCtxFn = BOOL (WINAPI*)(void*);
-            HMODULE u32 = LoadLibraryA("user32.dll");
-            SetDpiCtxFn setCtx = u32
-                ? reinterpret_cast<SetDpiCtxFn>(GetProcAddress(u32, "SetProcessDpiAwarenessContext")) : nullptr;
-            // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 == (HANDLE)-4
-            if (!setCtx || !setCtx(reinterpret_cast<void*>(-4)))
-                SetProcessDPIAware();
-        }
-    }
+    SDL_SetHintWithPriority("SDL_WINDOWS_DPI_AWARENESS",
+        mc2::gate::get<"MC2_DPI_UNAWARE">() ? "unaware" : "permonitorv2", SDL_HINT_OVERRIDE);
 #endif
 }
 

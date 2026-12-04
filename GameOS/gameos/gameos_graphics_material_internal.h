@@ -23,11 +23,6 @@
 #include <cctype>
 #include <filesystem>
 
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
 #include "gameos.hpp"
 #include "font3d.hpp"
@@ -71,11 +66,7 @@ namespace gosFX { void DiagFrameTick(); }
 #include "debug_state_dump.h"    // mc2_debug_state::getSessionId, writeShutdownState
 #include "diagnostic_trace.h"   // mc2_diag::init, shutdown
 #include "build_identity.h"  // MC2_BUILD_GIT_SHA/BRANCH/DIRTY/TIME_ISO
-#ifdef _WIN32
-#include <process.h>             // _getpid()
-#else
 #include "platform_io.h"
-#endif
 
 // Build-type name written into the BUILD diag event (gameos_graphics.cpp).
 #if defined(_DEBUG)

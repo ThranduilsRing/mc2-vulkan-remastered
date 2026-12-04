@@ -23,12 +23,6 @@
 #include <map>
 #include <string>
 #include <vector>
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-#endif
 
 namespace TuneMode {
 namespace {
@@ -242,7 +236,8 @@ std::string glslangPath() { return "glslangValidator.exe"; }   // the Vulkan SDK
 // One glslang compile, output to `out`; returns "" on success, else the compiler log.
 std::string compile(std::string_view tool, const std::filesystem::path& src, const std::vector<const char*>& defines,
                     const std::filesystem::path& out) {
-#ifdef _WIN32
+    if (!mc2::platform::SupportsShaderHotReload())
+        return "hot reload compiles on Windows only";
     const auto log = out.string() + ".log";
     std::vector<std::string> args{std::string(tool), "-V", "--target-env", "vulkan1.2"};
     for (const char* d : defines) args.emplace_back(d);
@@ -258,10 +253,6 @@ std::string compile(std::string_view tool, const std::filesystem::path& src, con
     std::filesystem::remove(log, ec);
     if (!ok) return "cannot start " + std::string(tool);
     return code == 0 ? std::string() : (text.empty() ? std::string("glslang failed") : text);
-#else
-    (void)tool; (void)src; (void)defines; (void)out;
-    return "hot reload compiles on Windows only";
-#endif
 }
 
 // Compiles every variant of the group off the frame thread; on success queues one all-or-nothing module swap.
