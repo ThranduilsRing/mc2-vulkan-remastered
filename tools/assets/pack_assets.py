@@ -12,7 +12,7 @@ Needs Python 3.14 (compression.zstd, zipfile Zstandard) and numpy + PIL. Determi
 import sys
 if sys.version_info < (3, 14):
     sys.exit("pack_assets: Python 3.14 or newer is required (ZIP Zstandard)")
-import argparse, hashlib, json, os, shutil, struct, tempfile, zipfile
+import argparse, hashlib, json, os, re, shutil, struct, tempfile, zipfile
 from collections import Counter
 from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
@@ -456,6 +456,41 @@ def backup_rule(rel):
     if any('backup' in part for part in parts):
         return 'backup-name'
     return None
+
+# Owner 12-04 ("the 100k of txm files", "water.tga files ... are for the cpu water not the new gpu water"): runtime
+# caches and CPU-water-only textures never ship.
+#  - data/textures/**/*.txm: content-keyed terrain tile cache (mclib/terrtxm.cpp txmCacheName); the engine rebuilds any
+#    missing file on first mission load.
+#  - data/textures/<colormap>.water.tga and <colormap>.waterNNNN.tga (root of data/textures only): the legacy CPU water
+#    texture and spray frames. The Vulkan GPU water island never samples them: renderWaterFastPath
+#    (gameos/gameos/gameos_graphics_water.cpp) discards both handles and the water shaders bind no such texture.
+#    Subdirectory art such as data/textures/64/water_ocean.tga is NOT matched.
+WATER_TGA = re.compile(r'^[^/]+\.water(\d{4})?\.tga$')
+
+def runtime_cache_rule(rel):
+    """Return 'txm-cache' / 'cpu-water-tga' when rel (path inside a data root) is excluded from the release, else None."""
+    low = rel.replace(chr(92), '/').lower()
+    if not low.startswith('data/textures/'):
+        return None
+    if low.endswith('.txm'):
+        return 'txm-cache'
+    if WATER_TGA.match(low[len('data/textures/'):]):
+        return 'cpu-water-tga'
+    return None
+
+def prune_runtime_cache(root, label=''):
+    """Delete the runtime_cache_rule files under root (a gamedata stage or one campaign mod tree). Returns {rule: [count, bytes]}."""
+    totals = {}
+    for p, rel in list(walk(Path(root))):
+        rule = runtime_cache_rule(rel)
+        if rule:
+            size = p.stat().st_size
+            p.unlink()
+            entry = totals.setdefault(rule, [0, 0])
+            entry[0] += 1
+            entry[1] += size
+    print(f"[release] {label}dropped runtime-cache files (owner 12-04): {totals}", flush=True)
+    return totals
 
 def prune_backups(root, rules=None, label=''):
     """Delete backup files under root, except any whose name another small text file in root references (kept and reported).
