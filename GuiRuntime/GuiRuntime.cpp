@@ -122,7 +122,8 @@ static const char* fileForFamily(std::string_view family)
 static std::filesystem::path executableDirectory()
 {
     if (const char* base = SDL_GetBasePath())
-        return std::filesystem::u8path(base);
+        // SDL includes the trailing separator. Strip it so parent searches start one level up.
+        return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(base))).parent_path();
     return std::filesystem::current_path();
 }
 
