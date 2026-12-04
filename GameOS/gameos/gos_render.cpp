@@ -35,6 +35,7 @@ extern std::atomic<uint32_t> g_mc2FrameCounter;   // gameosmain.cpp; global scop
 // FIXME: think how to make it better when different parts need window
 SDL_Window* g_sdl_window = nullptr;
 static bool g_mouse_grabbed = false;
+static bool g_fullscreen_pending = false;
 static SDL_ThreadID g_window_thread = 0;
 
 // GPU-VENDOR-DETECT-1: -1 = not yet probed, 0 = not NVIDIA, 1 = NVIDIA.
@@ -62,7 +63,6 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
     // CURSOR-GRAB-FIX-1 -- THE CHOKEPOINT.
     //
     // Every path that can arm the grab funnels through here:
-    //   create_window()            -> set_mouse_grab(true)      [startup]
     //   SDL_EVENT_WINDOW_FOCUS_GAINED -> set_mouse_grab(true)    [gameosmain]
     //   SDL_EVENT_WINDOW_MOVED / RESIZED / SIZE_CHANGED -> refresh_mouse_grab()
     //   resize_window() / set_window_fullscreen() -> refresh_mouse_grab()
@@ -82,8 +82,7 @@ static void apply_mouse_grab(SDL_Window* window, bool grabbed)
         static const char* s_lastReason = nullptr;
         if (forbidReason != s_lastReason) {
             s_lastReason = forbidReason;
-            mc2::fmt::print_out("[CURSOR_GUARD] mouse grab REFUSED ({}) -- the window is not "
-                   "visible to the user, so it may not capture the pointer.\n",
+            mc2::fmt::print_out("[CURSOR_GUARD] mouse grab REFUSED ({})\n",
                    forbidReason ? forbidReason : "?");
             fflush(stdout);
         }
@@ -108,6 +107,7 @@ void apply_os_cursor_policy(std::string_view why, bool focused)
     if (gos_UnattendedRunRequested() || !g_sdl_window) {
         return;
     }
+    focused = focused && mc2::platform::WindowOwnsForeground(g_sdl_window);
     const bool forceArrow = mc2::gate::get<"MC2_OS_CURSOR">();
     SDL_SetCursor(focused && s_nativeCursor && !forceArrow ? s_nativeCursor : SDL_GetDefaultCursor());
     const bool hide = focused && !forceArrow && (!s_nativeCursor || !s_cursorVisible);
@@ -516,17 +516,7 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             if (windowed)
                 winFlags |= SDL_WINDOW_RESIZABLE;
         }
-        // SMOKE-NO-CURSOR-STEAL-1: automated runs should not steal FOCUS either
-        // -- the user keeps typing in whatever window was already active.
-        // SDL_HINT_WINDOW_NO_ACTIVATION_WHEN_SHOWN is honored by the Windows
-        // backend (ShowWindow SW_SHOWNOACTIVATE); harmless no-op elsewhere.
-        // CURSOR-GRAB-FIX-1: this condition WAS spelled out longhand here and
-        // nowhere else; gos_UnattendedRunRequested() is the same two intents
-        // under one name, shared with the cursor-capture policy so activation
-        // and capture cannot disagree about whether a run is unattended.
-        if (gos_UnattendedRunRequested()) {
-            SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
-        }
+        SDL_SetHintWithPriority(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0", SDL_HINT_OVERRIDE);
 
         // NOFOCUS-HARDEN-1: geometry correct AT CREATION, not repaired after.
         // HIDDEN + explicit offscreen origin means the HWND is never mapped to
@@ -590,18 +580,6 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
             fflush(stdout);
         }
 
-        // Hide the OS cursor. MC2 renders its own in-game cursor sprite, so
-        // the default arrow would otherwise double up on top of it.
-        // MC2_OS_CURSOR=1: keep the native OS cursor visible instead. Use when the
-        // software cursor doesn't render (e.g. old-era MC2X/MCO campaigns at the
-        // 800-logical GUI tier, where the cursorsa sprite draws invisibly). Paired
-        // with a software-cursor-draw skip in UserInput::render so there's no double.
-        if (!gos_UnattendedRunRequested()) {
-            if (mc2::gate::get<"MC2_OS_CURSOR">())
-                mc2::platform::ShowCursor(true);
-            else
-                mc2::platform::ShowCursor(false);
-        }
     }
 
     RenderWindow* rw = new RenderWindow();
@@ -614,15 +592,6 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     note_window_pumped();
     static const bool watchdogStarted = (start_main_stall_watchdog(), true);
     (void)watchdogStarted;
-    // CURSOR-GRAB-FIX-1: still requested unconditionally -- this records the
-    // engine's INTENT to grab, which is correct for an ordinary interactive
-    // launch. apply_mouse_grab() decides whether it is ALLOWED, and refuses when
-    // the window is not user-visible. The decision deliberately does not live
-    // here: a per-call-site guard would have to be repeated at the FOCUS_GAINED
-    // re-arm and at all four refresh_mouse_grab() sites, and the next one added
-    // would be missed. See apply_mouse_grab().
-    set_mouse_grab(true);
-
     return rw;
 }
 
@@ -681,7 +650,11 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
         fullscreen = false;
     }
 
-    Uint32 flags = fullscreen ? /*SDL_WINDOW_FULLSCREEN*/ SDL_WINDOW_FULLSCREEN : 0;
+    g_fullscreen_pending = fullscreen && !mc2::platform::WindowOwnsForeground(rw->window_);
+    if (g_fullscreen_pending)
+        return true;
+
+    Uint32 flags = fullscreen ? SDL_WINDOW_FULLSCREEN : 0;
 
     const Uint32 current = SDL_GetWindowFlags(rw->window_) & SDL_WINDOW_FULLSCREEN;
     if (current != flags && !mc2::platform::SetWindowFullscreen(rw->window_, flags != 0)) {
@@ -702,6 +675,14 @@ bool set_window_fullscreen(RenderWindowHandle rw_handle, bool fullscreen)
 }
 
 //==============================================================================
+void apply_pending_fullscreen(SDL_Window* window)
+{
+    if (!g_fullscreen_pending || !mc2::platform::WindowOwnsForeground(window)) return;
+    g_fullscreen_pending = false;
+    if (!mc2::platform::SetWindowFullscreen(window, true))
+        MC2_LOG(Render, Error, "SDL_SetWindowFullscreen: {}", mc2::fmt::safe(SDL_GetError()));
+}
+
 bool is_mode_supported(int width, int height, int bpp) {
 
     const SDL_DisplayID displayIndex = SDL_GetPrimaryDisplay();

@@ -327,6 +327,7 @@ public:
     bool modified() const;
     std::uint64_t revision() const { return revision_; }
     std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log);
+    static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
 
 private:
     friend class CommandHistory;

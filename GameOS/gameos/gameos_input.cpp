@@ -174,6 +174,8 @@ bool gos_CursorCaptureForbidden(SDL_Window* window, const char** reason)
         why = "no window";
     else if (!gos_WindowUserVisible(window))
         why = "window is hidden, minimized or on no display";
+    else if (!mc2::platform::WindowOwnsForeground(window))
+        why = "window does not own the foreground";
     if (reason)
         *reason = why;
     return why != nullptr;

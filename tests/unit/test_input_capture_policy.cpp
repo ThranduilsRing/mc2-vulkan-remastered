@@ -8,6 +8,29 @@
 #include "doctest.h"
 
 #include "input_capture_policy.h"
+
+TEST_CASE("input edges preserve a full tap and the order of queued presses") {
+    input::capture::PendingEdges<5> latch;
+    latch.events = {{3, true}, {3, false}, {1, true}, {1, false}};
+    const auto press = latch.take(true);
+    CHECK(press.firstPress == 3);
+    CHECK(press.down(3, false, false));
+    CHECK_FALSE(press.down(1, true, false));
+    const auto next = latch.take(true);
+    CHECK_FALSE(next.down(3, false, true));
+    CHECK(next.firstPress == 1);
+    CHECK(next.down(1, false, false));
+    CHECK_FALSE(latch.take(true).down(1, false, true));
+}
+
+TEST_CASE("input edges combine right-only modifiers and overlapping holds") {
+    using input::capture::combinedModifierEdge;
+    using input::capture::Edge;
+    CHECK(combinedModifierEdge(Edge::Free, Edge::Pressed) == Edge::Pressed);
+    CHECK(combinedModifierEdge(Edge::Free, Edge::Released) == Edge::Released);
+    CHECK(combinedModifierEdge(Edge::Released, Edge::Pressed) == Edge::Held);
+    CHECK(combinedModifierEdge(Edge::Released, Edge::Held) == Edge::Held);
+}
 #include "../../GuiRuntime/GuiWindowPolicy.h"
 
 // Trigger paths: GuiRuntime.cpp, GuiWindowPolicy.h, gos_input.cpp, input_capture_policy.h.

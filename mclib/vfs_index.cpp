@@ -797,7 +797,12 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 	};
 	// A physical loose probe, File::open's historical order: the path itself, then the size-stripped alias.
 	auto looseProbe = [&] {
-		if (openPhysical(path, "base-loose", "loose")) return true;
+#ifdef PLATFORM_WINDOWS
+		const std::string_view original = req ? req : "";
+		if (original.size() > 2 && (original[1] == ':' || original.starts_with("\\\\") || original.starts_with("//")) &&
+		    openPhysical(req, "base-loose", "loose")) return true;
+#endif
+        if (openPhysical(path, "base-loose", "loose")) return true;
 		const std::string stripped = stripSizeDir(path);
 		return openPhysical(stripped, "base-strip", "loose");
 	};

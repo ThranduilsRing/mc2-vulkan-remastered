@@ -8,6 +8,7 @@ std::uint32_t WindowThread(void*) { return 0; }
 void SetWindowUnattended(SDL_Window*) {}
 void RepairFullscreenRect(SDL_Window*) {}
 bool WindowCloaked(SDL_Window*) { return false; }
+bool WindowOwnsForeground(SDL_Window* window) { return window && SDL_GetKeyboardFocus() == window; }
 bool InputKeyDown(int scancode) { return SDL_GetKeyboardState(nullptr)[scancode]; }
 std::uint32_t InputMouseButtons() { return SDL_GetMouseState(nullptr, nullptr); }
 }

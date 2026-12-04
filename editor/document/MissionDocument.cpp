@@ -141,6 +141,53 @@ std::expected<MissionDocument, LoadError> MissionDocument::read(const std::files
     return document;
 }
 
+std::expected<void, LoadError> MissionDocument::revertOverride(const std::filesystem::path& fit)
+{
+    if (const auto recovery = recoveryState(fit); !recovery) return recovery;
+    auto pak = fit;
+    pak.replace_extension(".pak");
+    const auto sidecars = sidecarPaths(fit);
+    const std::array files{fit, pak, sidecars[0], sidecars[1]};
+    auto backups = files;
+    std::error_code error;
+    for (auto& backup : backups) {
+        backup += ".revert-backup";
+        if (std::filesystem::exists(backup, error) || error)
+            return std::unexpected(LoadError{"revert", "Revert backup already exists or cannot be checked", 0});
+    }
+
+    std::size_t i = 0;
+    std::array<bool, files.size()> moved{};
+    for (; i < files.size(); ++i) {
+        const auto state = std::filesystem::symlink_status(files[i], error);
+        if (error == std::errc::no_such_file_or_directory) { error.clear(); continue; }
+        if (error) break;
+        if (!std::filesystem::exists(state)) continue;
+        if (!std::filesystem::is_regular_file(state)) {
+            error = std::make_error_code(std::errc::invalid_argument);
+            break;
+        }
+        std::filesystem::rename(files[i], backups[i], error);
+        if (error) break;
+        moved[i] = true;
+    }
+    if (error) {
+        const auto reason = error.message();
+        bool restored = true;
+        while (i > 0) {
+            --i;
+            if (!moved[i]) continue;
+            std::filesystem::rename(backups[i], files[i], error);
+            restored &= !error;
+        }
+        return std::unexpected(LoadError{"revert", restored ? reason : reason + " (restore .revert-backup files)", 0});
+    }
+
+    for (i = 0; i < files.size(); ++i)
+        if (moved[i]) std::filesystem::remove(backups[i], error);
+    return {};
+}
+
 std::expected<MissionDocument, LoadError> MissionDocument::decode(std::string fit, std::vector<std::byte> pak, std::string mission,
     const Diagnostic& log, std::span<const std::uint32_t> markerObjects)
 {
