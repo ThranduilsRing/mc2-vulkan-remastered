@@ -47,6 +47,8 @@ static bool s_imguiWantsMouse = false;
 static bool s_imguiWantsKeyboard = false;
 static bool s_gameModalActive = false;
 static bool s_blockedKeys[512] = {};
+static capture::PendingEdges<512> s_keyEdges;
+static capture::PendingEdges<MouseInfo::NUM_BUTTONS> s_mouseEdges;
 
 // Legacy edit-box dialogs confirm/cancel on release even while ImGui owns text.
 static bool isDialogKey(int scancode) {
@@ -55,6 +57,8 @@ static bool isDialogKey(int scancode) {
 
 static void applyInputFocus(bool focused) {
     g_pointer_capture.setFocus(focused);
+    s_keyEdges.events.clear();
+    s_mouseEdges.events.clear();
     if (!focused) {
         memset(g_keyboard_info.last_state_, 0, sizeof(g_keyboard_info.last_state_));
         resetKeypress();
@@ -275,14 +279,9 @@ void handleMouseMotion(const SDL_Event* event) {
 }
 
 void handleMouseButton(const SDL_Event* event) {
-    assert(event);
-
-    MouseInfo* mi = &g_mouse_info;
-    const auto idxOpt = sdl2idx(event->button.button);
-    if(idxOpt && *idxOpt < MouseInfo::NUM_BUTTONS) {
-        const int idx = *idxOpt;
-        mi->button_state_[idx] = event->type == SDL_EVENT_MOUSE_BUTTON_UP ? KS_PRESSED : KS_RELEASED;
-    }
+    if (g_script.active || !g_pointer_capture.focused) return;
+    if (const auto idx = sdl2idx(event->button.button))
+        s_mouseEdges.events.push_back({static_cast<std::size_t>(*idx), event->button.down});
 }
 
 static bool s_imguiHoversMouse = false;
@@ -354,6 +353,14 @@ void updateMouseState() {
         if (g_script.btn[1]) button_state |= SDL_BUTTON_MASK(SDL_BUTTON_RIGHT);
     }
 
+    const auto edges = s_mouseEdges.take();
+    for (int i = 0; i < MouseInfo::NUM_BUTTONS; ++i) {
+        const auto mask = SDL_BUTTON_MASK(i + 1);
+        if (edges.down(i, (button_state & mask) != 0, (g_pointer_capture.held & mask) != 0))
+            button_state |= mask;
+        else
+            button_state &= ~mask;
+    }
     button_state = g_pointer_capture.sample(button_state,
         capture::mouseButtonsReachGame({ s_imguiWantsMouse, s_imguiHoversMouse, s_gameModalActive }));
 
@@ -378,6 +385,8 @@ void updateMouseState() {
 
 void handleKeyEvent(const SDL_Event* event) {
     const int scancode = static_cast<int>(event->key.scancode);
+    if (!g_script.active && !event->key.repeat && scancode > 0 && scancode < 512)
+        s_keyEdges.events.push_back({static_cast<std::size_t>(scancode), event->key.down});
     if (!isDialogKey(scancode) && (s_imguiWantsKeyboard || (scancode >= 0 && scancode < 512 && s_blockedKeys[scancode]))) return;
     KeyboardInfo* ki = &g_keyboard_info;
     if(event->key.down) {
@@ -403,11 +412,21 @@ void updateKeyboardState() {
     assert(array_len <= sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
 
     ki->first_pressed_ = -1;
+    const auto edges = s_keyEdges.take(true);
 
     for(int i=0; i<array_len; ++i) {
 
         const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[i]);
-        const bool down = g_script.active ? (i < 512 && g_script.keys[i]) : state[i] != 0;
+        bool polled = state[i];
+#ifdef PLATFORM_WINDOWS
+        // The MFC parent owns the keyboard for a foreign SDL child.
+        if (i >= SDL_SCANCODE_LCTRL && i <= SDL_SCANCODE_RGUI &&
+            g_sdl_window && (SDL_GetWindowFlags(g_sdl_window) & SDL_WINDOW_EXTERNAL))
+            polled = mc2::platform::InputKeyDown(i);
+#endif
+        const bool down = g_script.active ? g_script.keys[i] :
+            edges.down(i, polled, prev == capture::Edge::Pressed ||
+                prev == capture::Edge::Held || s_blockedKeys[i]);
         static bool tuneEscapeHeld = false;
         bool consumeEscape = false;
         if (i == SDL_SCANCODE_ESCAPE) {
@@ -419,40 +438,11 @@ void updateKeyboardState() {
         ki->last_state_[i] = static_cast<uint8_t>(next);
 
 
-        if(ki->first_pressed_==-1 && next==capture::Edge::Pressed) {
+        if (next == capture::Edge::Pressed && (ki->first_pressed_ == -1 || i == edges.firstPress)) {
             ki->first_pressed_ = i;
         }
     }
 
-#ifdef PLATFORM_WINDOWS
-    // SDL_GetKeyboardState only reflects keys for SDL-owned windows. In the
-    // editor, keyboard focus stays on the MFC parent window, so SDL never
-    // processes its WM_KEYDOWN/UP and modifier key states read as KS_FREE.
-    //
-    // Fix: override the modifier key slots with Win32 hardware state.
-    // This runs AFTER the SDL scan so SDL state cannot re-zero them.
-    // We only inject the keys that the GameOS input system queries for the
-    // inspector shortcut (Ctrl, Shift, Alt); the rest remain SDL-sourced.
-    {
-        // Helper: apply one Win32 key state into last_state_[scancode].
-        const int kStateLen = static_cast<int>((sizeof(ki->last_state_)/sizeof(ki->last_state_[0])));
-        auto injectModifier = [&](SDL_Scancode sc) {
-            int idx = static_cast<int>(sc);
-            if (idx < 0 || idx >= kStateLen) return;
-            // A script owns all keys; the SDL scan advanced their edges once.
-            if (g_script.active) return;
-            const capture::Edge prev = static_cast<capture::Edge>(ki->last_state_[idx]);
-            const bool down = mc2::platform::InputKeyDown(sc);
-            ki->last_state_[idx] = static_cast<uint8_t>(capture::keyboardEdge(prev, down, s_imguiWantsKeyboard, s_blockedKeys[idx]));
-        };
-        injectModifier(SDL_SCANCODE_LCTRL);
-        injectModifier(SDL_SCANCODE_RCTRL);
-        injectModifier(SDL_SCANCODE_LSHIFT);
-        injectModifier(SDL_SCANCODE_RSHIFT);
-        injectModifier(SDL_SCANCODE_LALT);
-        injectModifier(SDL_SCANCODE_RALT);
-    }
-#endif
 }
 
 namespace {
