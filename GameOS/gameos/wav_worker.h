@@ -57,17 +57,19 @@ public:
     }
     // Decodes the file, resamples it once to the mixer rate and returns a chunk in the mixer format.
     WavDelivery request(std::string path, int rate, int channels, bool floatOut) {
-        std::packaged_task<WavChunk()> task([path = std::move(path), rate, channels, floatOut] {
+        // Resolve against the caller's active campaign before handing the open file to the worker.
+        auto file = std::make_unique<File>();
+        if (file->open(path.c_str(), READ, 0) != NO_ERR) file.reset();
+        std::packaged_task<WavChunk()> task([path = std::move(path), file = std::move(file), rate, channels, floatOut] {
             ZoneScopedN("Audio.Wav.Worker");
             ZoneText(path.c_str(), path.size());
             WavChunk chunk(nullptr, MIX_DestroyAudio);
+            if (!file || file->getLength() > INT_MAX) return chunk;
             std::vector<unsigned char> bytes;
             {
                 ZoneScopedN("Audio.Stream.LoadFile.Read");
-                File file;
-                if (file.open(path.c_str(), READ, 0) != NO_ERR || file.getLength() > INT_MAX) return chunk;
-                bytes.resize(file.getLength());
-                if (file.read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return chunk;
+                bytes.resize(file->getLength());
+                if (file->read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return chunk;
             }
             ZoneNamedN(decodeZone, "Audio.Stream.LoadFile.Decode", true);
             drwav wav;
