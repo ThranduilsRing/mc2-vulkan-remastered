@@ -4,7 +4,6 @@
 #include "gamelog.h"
 #include "Gates/preferences_cfg.h"
 #include "code/prefs.h"
-#include "Platform/FileSystem.hpp"
 #include <filesystem>
 #include <chrono>
 #include <fstream>
@@ -12,6 +11,8 @@
 #include <string>
 
 #ifdef _WIN32
+#include "Platform/win32/ProfilePath.hpp"
+
 TEST_CASE("Preferences/Windows profile paths retain Unicode") {
     char path[128];
     for (const auto profile : {L"C:/Users/\u0141ukasz", L"C:/Users/\u0418\u0432\u0430\u043d"}) {

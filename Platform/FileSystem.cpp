@@ -22,6 +22,7 @@
 #include <unistd.h>
 #else
 #include <Shlobj.h> // SHGetKnownFolderPath
+#include "win32/ProfilePath.hpp"
 #include <Objbase.h> // CoTaskMemFree
 #include <direct.h>
 #define S_ISDIR(x) ((_S_IFDIR & (x))!=0)
@@ -156,14 +157,6 @@ void SaveDataToRegistry(const char* keyName, void* pData, std::uint32_t szData)
 {
     // TODO:
 }
-
-#ifdef PLATFORM_WINDOWS
-bool ProfilePathToUtf8(const wchar_t* path, std::span<char> out)
-{
-    return !out.empty() && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
-        path, -1, out.data(), static_cast<int>(out.size()), nullptr, nullptr) > 0;
-}
-#endif
 
 bool GetUserDataDirectory(std::span<char> user_dir)
 {
