@@ -266,7 +266,8 @@ void readSlot(uint32_t slot, uint32_t& used) {
         const uint64_t rb = (b - base) & g.validMask;
         if (elapsed > g.validMask - rb) { ++g.windowDropped; continue; }
         const uint64_t re = rb + elapsed;
-        const uint64_t begin = std::min(minBegin, rb), end = std::max(maxEnd, re);
+        const uint64_t begin = std::min(minBegin, rb);
+        const uint64_t end = std::max(maxEnd, re);
         // Stale nonzero Metal samples can also be marked available. The GPU
         // interval must fit between opening the slot and reading its queries.
         if (g.kosmickrisp && static_cast<double>(end - begin) * g.nsPerTick > slotAgeNs) { ++g.windowDropped; continue; }
