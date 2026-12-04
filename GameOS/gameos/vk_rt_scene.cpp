@@ -268,7 +268,14 @@ public:
     std::vector<std::array<std::vector<Target>, 2>> typeTarget;  // by typeID: [0] opaque, [1] cutout candidates (pickCandidates)
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
-    std::vector<OwnedBuffer> sunParams;             // per frame slot {vbo address, stride, movers present}: the sun ray's cutout test reads prop uvs through it
+    struct SunParamsSlice {
+        std::array<uint32_t, 6> params;
+        FrameAlloc slice;
+    };
+    uint64_t sunParamsFrame = ~0ull;
+    std::vector<SunParamsSlice> sunParams;
+    uint64_t livePropsFrame = ~0ull;
+    std::vector<LiveProp> liveProps;
     TerrainSunBake sunBake;
     OwnedSampler sunSampler;
     uint32_t matWait = 0, matProbeWait = 0, propsWithoutMaterial = 0, deadInstances = 0, deadSway = 0, deadUntextured = 0, deadNoRow = 0;   // deadInstances: sun-dead instances left out of the last static TLAS
@@ -1039,24 +1046,30 @@ bool writeSunCutouts(RayQuerySet& set) {
     const bool off = mc2_color_prop_island_get_albedo_off_arrays(offViews, &gen) != 0;
     const bool on = mc2_color_prop_island_get_alpha_arrays(onViews, &gen) != 0;
     if (!off && !on) return false;
-    // One host-written block per frame slot: the prop VBO and whether the TLAS handed out holds any mover (no mover: the sun ray skips all mover work).
-    // A TLAS marked dirty or stale counts as holding movers.
-    const VulkanContext::FrameContext fc = ctx->frameContext();
-    if (s.sunParams.size() != fc.framesInFlight) {
-        for (OwnedBuffer& b : s.sunParams) if (b) ctx->retire(std::move(b));
+    const uint64_t frame = ctx->frameContext().frame;
+    if (s.sunParamsFrame != frame) {
         s.sunParams.clear();
-        s.sunParams.resize(fc.framesInFlight);
-        for (OwnedBuffer& b : s.sunParams)
-            if (!b.createHostWritable(ctx->allocator(), ctx->device(), 24, kStorage, "rt_scene.sun_vbo_params")) return false;
+        s.sunParamsFrame = frame;
     }
     const uint32_t moversPresent = !s.moverTlas ? 0u : s.moverTlasDirty ? 1u : s.moverLive != 0 ? 1u : 0u;
     const auto& clock = mc2::render_view::clock();
     const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const uint32_t params[] = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+    const std::array<uint32_t, 6> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
         std::bit_cast<uint32_t>(sway), treesPresent};
-    if (!s.sunParams[fc.slot % s.sunParams.size()].upload(params, sizeof(params))) return false;
+    const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
+        [&](const State::SunParamsSlice& entry) { return entry.params == params; });
+    FrameAlloc slice;
+    if (existing != s.sunParams.end()) {
+        slice = existing->slice;
+    } else {
+        // Earlier receivers may already be executing with their snapshot.
+        slice = ctx->frameAlloc(sizeof(params));
+        if (!slice) return false;
+        std::memcpy(slice.ptr, params.data(), sizeof(params));
+        s.sunParams.push_back({params, slice});
+    }
     const VkDevice dev = ctx->device();
     set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // no mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
     if (!s.sunSampler) {
@@ -1069,10 +1082,11 @@ bool writeSunCutouts(RayQuerySet& set) {
     }
     set.writeBuffer(dev, 1, s.materials.get());
     set.writeBuffer(dev, 2, s.uvIndex.get());
-    set.writeBuffer(dev, 3, s.sunParams[fc.slot % s.sunParams.size()].get());
+    set.writeBuffer(dev, 3, slice.buffer, slice.offset, slice.size);
     const auto& bake = s.sunBake;
     const bool cached = bake.visibility && bake.batch && bake.snapshot == bake.published;
-    set.writeBuffer(dev, 13, cached ? bake.visibility.get() : s.sunParams[fc.slot % s.sunParams.size()].get());
+    if (cached) set.writeBuffer(dev, 13, bake.visibility.get());
+    else set.writeBuffer(dev, 13, slice.buffer, slice.offset, slice.size);
     const VkImageView off0 = reinterpret_cast<VkImageView>(off ? offViews[0] : onViews[0]);
     const VkImageView on0 = reinterpret_cast<VkImageView>(on ? onViews[0] : offViews[0]);
     for (uint32_t b = 0; b < mc2::prop_buckets::kMaxBuckets; ++b) {   // a missing bucket or array binds the nearest valid one
@@ -1497,7 +1511,7 @@ static void updatePropsNow(uint64_t propVbo) {
     }
     bool sameInstances = ids == s.objectIds && inst.size() == s.instances.size();
     for (size_t i = 0; sameInstances && i < inst.size(); ++i)
-        sameInstances = ((inst[i].flags ^ s.instances[i].flags) & 4u) == 0 && samePlacement({inst[i].typeID, ids[i], inst[i].modelMatrix},
+        sameInstances = ((inst[i].flags ^ s.instances[i].flags) & (2u | 4u)) == 0 && samePlacement({inst[i].typeID, ids[i], inst[i].modelMatrix},
                                      {s.instances[i].typeID, s.objectIds[i], s.instances[i].modelMatrix});
     if (!updateNeeded(s.propGen != kNone, !types.empty() || !sameInstances)) {
         s.propGen = gen;   // registry light/fog writes are irrelevant to RT
@@ -1693,8 +1707,17 @@ static void updatePropsNow(uint64_t propVbo) {
     bool ok = true;
     if (!indices.empty()) {
         ok = ib.createFilled(ctx->allocator(), ctx->device(), indices.data(), indices.size() * sizeof(uint32_t), kBuildInput, "rt_scene.prop_ib");
-        if (ok && !bounds.empty())
-            ok = boundsBuffer.createFilled(ctx->allocator(), ctx->device(), bounds.data(), bounds.size() * sizeof(bounds[0]), kBuildInput, "rt_scene.tree_bounds");
+        VkDeviceAddress boundsAddress = 0;
+        if (ok && !bounds.empty()) {
+            constexpr VkDeviceSize alignment = 8;
+            static_assert(sizeof(VkAabbPositionsKHR) % alignment == 0);
+            ok = boundsBuffer.createFilled(ctx->allocator(), ctx->device(), bounds.data(), bounds.size() * sizeof(bounds[0]),
+                                           kBuildInput, "rt_scene.tree_bounds", alignment);
+            if (ok) {
+                boundsAddress = boundsBuffer.deviceAddress();
+                ok = boundsAddress != 0 && boundsAddress % alignment == 0;
+            }
+        }
         if (ok) {
             std::vector<std::vector<TriangleGeometry>> geos(types.size());
             for (size_t i = 0; i < types.size(); ++i)
@@ -1708,7 +1731,7 @@ static void updatePropsNow(uint64_t propVbo) {
                     g.opaque = pg.opaque;
                     if (!boundsOffsets[i].empty()) {
                         g.proceduralBounds = true;
-                        g.vertices = boundsBuffer.deviceAddress() + boundsOffsets[i][geos[i].size()] * sizeof(VkAabbPositionsKHR);
+                        g.vertices = boundsAddress + boundsOffsets[i][geos[i].size()] * sizeof(VkAabbPositionsKHR);
                     }
                     geos[i].push_back(g);
                 }
@@ -1873,34 +1896,41 @@ void invalidateProps() {
     s.uvIndices.clear();
     s.typeTarget.clear();
     s.propStride = 0;
-    for (OwnedBuffer& b : s.sunParams) if (b) ctx.retire(std::move(b));
     s.sunParams.clear();
+    s.liveProps.clear();
     s.matWait = s.matProbeWait = 0;
     s.matProbed = false;
 }
 
-void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos, std::span<const LiveProp> props) {
+void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos,
+                  std::optional<std::span<const LiveProp>> placements) {
     if (!demanded()) return;
     if ((consumers().consumers & (static_cast<uint32_t>(Consumer::SelfTest) | static_cast<uint32_t>(Consumer::SunShadows))) == 0) return;
     VulkanContext* ctx = rayContext();
     if (!ctx || cb == nullptr) return;
-    if (geos.empty() && props.empty() && !State::exists()) return;
+    if (geos.empty() && (!placements || placements->empty()) && !State::exists()) return;
     State& s = State::instance();
     ZoneScopedN("RT.Scene.RecordMovers");
+    const VulkanContext::FrameContext fc = ctx->frameContext();
+    const uint64_t frame = fc.frame;
+    if (placements || s.livePropsFrame != frame) {
+        s.liveProps.clear();
+        if (placements) s.liveProps.assign(placements->begin(), placements->end());
+        s.livePropsFrame = frame;
+    }
+    const std::span<const LiveProp> props = s.liveProps;
     if (geos.empty() && s.movers.empty() && props.empty()) {
         s.liveHash = 0;
         if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it may reference movers that left; the static snapshot serves the sun ray alone
         s.moverLive = 0;
         return;
     }
-    const VulkanContext::FrameContext fc = ctx->frameContext();
-    const uint64_t frame = fc.frame;
     VkCommandBuffer cmd = cb;
 
     // The self-test reads the TLAS published by an earlier frame, before this frame records its replacement.
     probeMovers(*ctx, s, frame);
-    // The first call of a frame records (the shadow island, ahead of every receiver); the mech island's call of the same frame has nothing to add.
-    if (s.moverTlas && !s.moverTlasDirty && s.moverTlasFrame == frame) return;
+    // The shadow island publishes placements. The mech island reuses them if a static publish forces a rebuild.
+    if (!placements && s.moverTlas && !s.moverTlasDirty && s.moverTlasFrame == frame) return;
 
     // A mover the home team cannot see (no body drawn) leaves the TLAS now: off-screen movers keep their last pose, hidden ones must not.
     if (!mc2::movers::hiddenKeys().empty())

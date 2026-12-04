@@ -307,8 +307,7 @@ void ShadowMechCasters::recordMovers(VkCommandBuffer cb, std::span<const GpuStat
         }
     std::vector<scene::MoverGeometry> geos;
     collectMovers(geos);   // one pass: it is also the "movers planned" answer
-    if (geos.empty() && live.empty()) return;
-    scene::recordMovers(cb, getOrCreateEngineVulkanContext().frameContext().slot, geos, live);
+    scene::recordMovers(cb, getOrCreateEngineVulkanContext().frameContext().slot, geos, std::span<const scene::LiveProp>(live));
 }
 
 uint32_t ShadowMechCasters::record(VkCommandBuffer cb, uint32_t parity, uint32_t uboOffset, const uint8_t* runMask, bool localLight, bool* pipelineBound) {
