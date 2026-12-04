@@ -6,6 +6,7 @@
 #include "beam_lights.h"
 #include "../../code/render_view.h"
 #include "local_light_shadow.h"   // LOCAL-LIGHTS-2: shadow tile selection
+#include "visual_tuning_profile.h"
 #include "vulkan_shadow_island_live.h"   // mc2_vk_local_shadows_capable
 #include "mc2_diag_verbose.h"  // QUIET-DEFAULT-BUILD-1
 #include "utils/mc2log.h"       // LOGGING-FACADE-P2: MC2_EVENT for the structured [TAG vN] lines
@@ -738,6 +739,13 @@ void PackAndDispatch() {
             // as Mech), which dimmed them 4x, shrank them and denied them a shadow tile.
             gl._pad1           = (!coned && moverLights.contains(tl)) ? 1.0f : 0.0f;
             gl.intensity       = tl->intensity;
+            if (eye->isNight && coned && tl->moverLamp &&
+                mc2_spotlight_diag::is_e_slot(eye, i) == mc2_spotlight_diag::Mech) {
+                gl.intensity *= visualTuning_environment().mechNightLightIntensityScale;
+                gl.farDistance *= 1.15f;
+                gl.oneOverDistance = 1.0f / (gl.farDistance - gl.closeDistance);
+                gl.lightType |= mc2localshadow::kContactBit;
+            }
             // Lamp-type variation: terrain fixtures (runway, taxiway and pad edge lights, dozens per base)
             // marked the ground with rows of identical small bright discs. They are markers, not floodlights:
             // a soft wash. The smallest (runway edge lights, authored reach <= 40) stay compact;
