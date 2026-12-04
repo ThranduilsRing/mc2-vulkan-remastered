@@ -42,6 +42,16 @@ def test_failure_ids_and_fail_closed():
     assert not finish.inherited(['new failure'], ['old failure'], Path('a'), Path('b'))
 
 
+
+def test_parametrized_ids_with_spaces_parse():
+    # A [...] parameter id with spaces must stay one node id, or the whole row degrades to <runner> and never inherits.
+    node = 'scripts/tests/test_x.py::test_old[winerror-INFRA (1): WinError 32]'
+    output = ('=== FAILURES ===\nscripts/tests/test_x.py:2: in test_old\nE   AssertionError: old\n'
+              f'=== short test summary info ===\nFAILED {node} - AssertionError: old\nFAILED {node.replace("winerror", "product")}\n')
+    got = finish.failures('pytest', 1, output)
+    assert got != ['<runner>'] and len(got) == 2 and got[0].startswith(node.replace('winerror', 'product'))
+    assert finish.inherited(got, got, Path('a'), Path('b'))
+
 @pytest.mark.parametrize('new', [False, True])
 def test_contract_subrows_use_base_receipt(tmp_path, monkeypatch, new):
     base, tip = 'b' * 40, 'a' * 40
