@@ -259,11 +259,8 @@ void BldgAppearance::updateFrameEffects()
 			// A beam that never meets ground within its own length lights
 			// nothing, so its pool is suppressed entirely (coneMissedGround).
 			bool coneMissedGround = false;
-			// LOCAL-LIGHTS-1: a beam that is not aimed at the sky becomes a real spot
-			// light AT THE LAMP, aimed down the authored cone with the cone's own
-			// half-angle; the per-fragment pool evaluates the cone on the ground,
-			// props, mechs and vegetation (light_pool_attenuation.hglsl). Sky
-			// beams keep the CONE-SPILL-POLICY-1 suppression below.
+			// Night fog also receives authored beams that sweep above the terrain.
+			// The surface receivers evaluate the same cone in world space.
 			// The cone leaf of a static building is only transformed while the building
 			// is drawn on the CPU path; until its first transform (nBeams < 0) a coned
 			// lamp keeps its last pose, and one never posed stays dark.
@@ -276,7 +273,8 @@ void BldgAppearance::updateFrameEffects()
 				glm::vec3 aimW;
 				float coneLen = 0.0f;
 				bool haveAim = false;
-				if (beamIdx < nBeams && (fieldLamp || beams[beamIdx].aim.z <= 0.15f))
+				if (beamIdx < nBeams && (fieldLamp || beams[beamIdx].aim.z <= 0.15f ||
+						visualTuning_environment().lighting.night))
 				{
 					// The lamp sits at the beam apex (mc2_cone_glow::ConfigureBeamLight).
 					const mc2_cone_glow::NodeBeam& b = beams[beamIdx];
@@ -289,7 +287,7 @@ void BldgAppearance::updateFrameEffects()
 				}
 				else
 				{
-					// No tagged beam (or a sky beam): the CONE-SPILL-POLICY-1 ground pool.
+					// No eligible cone: use the ground pool fallback.
 					haveAim = mc2_cone_glow::GetNodeAim(bldgShape, spotlightNodeIds_[k], aimW, coneLen);
 					spotlightLights_[k]->SetFalloffDistances(20.0f, 80.0f);
 				}
