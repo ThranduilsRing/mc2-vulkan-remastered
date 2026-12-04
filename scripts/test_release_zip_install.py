@@ -65,6 +65,8 @@ ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-remastered-engine.zip", True,  "engine"),
     ("mc2-gamedata.zip",          True,  "gamedata"),
     ("mc2-gamedata-pt2.zip",      False, "gamedata-pt2"),
+    ("mc2-gamedata-pt3.zip",      True,  "gamedata-pt3"),
+    ("mc2-gamedata-pt4.zip",      True,  "gamedata-pt4"),
     ("mc2-burnins-4x-pt1.zip",    False, "burnins-pt1"),
     ("mc2-burnins-4x-pt2.zip",    False, "burnins-pt2"),
     ("mc2-art.zip",               False, "art"),
@@ -365,6 +367,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         sys.executable,
         str(RUN_SMOKE),
         mode,
+        *((mission[1],) if campaign else ()),
         "--gpu", "2070",
         "--keep-logs",
         "--exe", str(exe),
@@ -373,7 +376,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
     if mode == "--lite":
         cmd.extend(("--duration", str(duration)))
     if campaign:
-        cmd.extend((mission[1], "--allow-any-mission", "--duration", str(duration)))
+        cmd.extend(("--allow-any-mission", "--duration", str(duration)))
     log(f"smoke: {' '.join(cmd)}")
     result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
     logs = sorted(artifacts.glob("*/*.log"))
