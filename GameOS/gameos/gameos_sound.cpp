@@ -699,6 +699,11 @@ void EndVideoPcm()
     g_va.ring.clear();
 }
 
+bool IsVideoPcmActive()
+{
+    return g_va.active.load(std::memory_order_relaxed);
+}
+
 int VideoPcmFramesConsumed()
 {
     return SDL_GetAtomicInt((&g_va.consumedFrames));
