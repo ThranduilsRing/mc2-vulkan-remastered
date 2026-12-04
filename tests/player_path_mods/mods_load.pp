@@ -5,7 +5,6 @@
 #! expect \[FIRST60 v1\]
 #! forbid \[CRASHBUNDLE\]
 setup save mco.fit mco
-await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
 key SPACE
 wait 1400

@@ -5,7 +5,6 @@
 #! expect \[INPUT_SCRIPT v1\] frame=\d+ cmd=mark cycles_done
 #! forbid \[CRASHBUNDLE\]
 #! forbid \[RENDER_BACKEND\] FATAL
-await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
 key SPACE
 wait 1400

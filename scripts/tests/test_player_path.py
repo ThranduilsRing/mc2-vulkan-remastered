@@ -126,3 +126,32 @@ def test_player_path_forwards_explicit_hitch_policy(tmp_path, monkeypatch):
     for flag in ([], ['--warn-hitches']):
         assert pp.main(['--install', str(tmp_path), '--scenario', 'load_game', '--out', str(tmp_path)] + flag) == 0
     assert seen == [False, True]
+
+
+@pytest.mark.parametrize("first,second,expected,calls", [
+    ("HARNESS", None, "PASS", 2),
+    ("HARNESS", "HARNESS", "FAIL HARNESS", 2),
+    ("HARNESS", "PRODUCT", "FAIL PRODUCT", 2),
+    ("PRODUCT", None, "FAIL PRODUCT", 1),
+])
+def test_only_harness_failure_retries(tmp_path, monkeypatch, capsys, first, second, expected, calls):
+    import json
+
+    (tmp_path / "mc2.exe").touch()
+    outcomes = iter((first, second))
+    paths = []
+
+    def run(exe, sc, out, extra, **kw):
+        paths.append(out)
+        kind = next(outcomes)
+        out.mkdir(parents=True)
+        return dict(result="FAIL" if kind else "PASS", failure_class=kind,
+                    wall_s=0, videos_opened=[], problems=[])
+
+    monkeypatch.setattr(pp, "run_scenario", run)
+    assert pp.main(["--install", str(tmp_path), "--scenario", "load_game",
+                    "--out", str(tmp_path)]) == (expected != "PASS")
+    assert len(set(paths)) == calls
+    assert f"[PLAYER_PATH] {expected} evidence=" in capsys.readouterr().out
+    attempts = json.loads((tmp_path / "summary.json").read_text())[0]["attempts"]
+    assert [a["failure_class"] for a in attempts] == [first, second][:calls]
