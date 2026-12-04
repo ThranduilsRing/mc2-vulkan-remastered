@@ -157,7 +157,7 @@ TEST_CASE("the importer accepts the printf subset with width, precision and %%")
     const std::vector<ArgKind> sig = {ArgKind::Int};
     REQUIRE(MC2Strings::CompileMessage("{n}=%d, 100%%, {}", sig, out));
     const MC2Strings::MessageArg arg{ArgKind::Int, 7, 0, {}};
-    CHECK(MC2Strings::FormatMessage(out, std::span<const MC2Strings::MessageArg>(&arg, 1)) == "{n}=7, 100%, {}");
+    CHECK(MC2Strings::FormatCompiledMessage(out, std::span<const MC2Strings::MessageArg>(&arg, 1)) == "{n}=7, 100%, {}");
 }
 
 TEST_CASE("the importer rejects malformed and type-mismatched templates")
@@ -190,7 +190,7 @@ TEST_CASE("integer width follows the length modifier like a typed printf")
     const auto render = [&](const char* text) {
         MC2Strings::CompiledMessage m;
         REQUIRE(MC2Strings::CompileMessage(text, sig, m));
-        return MC2Strings::FormatMessage(m, std::span<const MC2Strings::MessageArg>(&arg, 1));
+        return MC2Strings::FormatCompiledMessage(m, std::span<const MC2Strings::MessageArg>(&arg, 1));
     };
     CHECK(render("%lld") == "4294967297");
     CHECK(render("%ld") == printfLike("%ld", static_cast<long>(big)));   // 32-bit long on Windows, 64-bit on Linux
