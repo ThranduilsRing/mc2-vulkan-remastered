@@ -12,12 +12,13 @@ Needs Python 3.14 (compression.zstd, zipfile Zstandard) and numpy + PIL. Determi
 import sys
 if sys.version_info < (3, 14):
     sys.exit("pack_assets: Python 3.14 or newer is required (ZIP Zstandard)")
-import argparse, hashlib, json, os, re, shutil, struct, tempfile, zipfile
+import argparse, hashlib, json, os, re, shutil, struct, tempfile, threading, zipfile
 from collections import Counter
 from compression import zstd
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from contextlib import ExitStack, nullcontext
+from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deploy_payload import pak_cache_entry
@@ -375,7 +376,7 @@ def sha256_file(p):
             h.update(c)
     return h.hexdigest()
 
-def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
+def pack_zip(out, members, unit, manifest_json=None, carried_aliases=(), level=3):
     """members: sorted list of (key, Path | bytes, comment | None). Deterministic mc2pak: ZIP64 + Zstandard entries (method 93), first
     entry the stored mc2pak.json manifest the engine's PakZip requires. A pack of loose content has one synthetic source named for its
     unit (no FST TOC to hash-bind to), carried in every entry's comment; the stock pack passes its own manifest and per-entry sources."""
@@ -386,7 +387,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
     if manifest_json is None:
         manifest_json = json.dumps({'format': 1, 'sources': [{'name': name, 'size': 0, 'toc_hash': '0' * 16, 'entries': len(members)}]},
                                    separators=(',', ':')).encode()
-    with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=3, allowZip64=True) as z:
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_ZSTANDARD, compresslevel=level, allowZip64=True) as z:
         z.comment = b'MechCommander 2 asset pack (ZIP container, Zstandard entries). Packed by tools/assets/pack_assets.py.'
         mi = zipfile.ZipInfo('mc2pak.json', (1980, 1, 1, 0, 0, 0))
         mi.compress_type = zipfile.ZIP_STORED
@@ -407,7 +408,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
                                 else zipfile.ZIP_ZSTANDARD)
             zi.external_attr = 0o100644 << 16
             zi.comment = comment if comment is not None else name.encode('utf-8')
-            z.writestr(zi, data)
+            z.writestr(zi, data, compresslevel=level)
         aliases += carried_aliases
         if aliases:
             ai = zipfile.ZipInfo('mc2pak.aliases', (1980, 1, 1, 0, 0, 0))
@@ -442,7 +443,7 @@ def pack_units(root):
 
 
 BACKUP_DIRS = ('_preclaude_bak', 'mc2x_dgvoodoo_backup')
-BACKUP_SUFFIXES = ('.bak', '.old', '.orig')
+BACKUP_SUFFIXES = ('.bak', '.old', '.orig', '.orig_normal', '.bak-bilinear')   # the last two: re-cook leftovers no loader names
 REFERENCE_TEXT = ('.fit', '.csv', '.abl', '.cfg', '.txt', '.ini', '.json', '.fst', '.tgl', '.xml', '.lua')
 
 def backup_rule(rel):
@@ -739,8 +740,61 @@ def pack_release_sound(root, mods):
         return {} if manifest else {rel: record}
 
 
-def pack_release_loose(source, root, stock, stock_index, savings):
-    """Filter deploy-only assets and keep each retained alias with its target."""
+def ktx2_identity(data):
+    """What the engine decodes from a KTX2: header without the supercompression scheme, DFD, KVD and every decompressed level."""
+    if data[:12] != KTX2_MAGIC:
+        return None
+    try:
+        _, _, _, _, depth, layers, faces, _, scheme = struct.unpack_from("<9I", data, 12)
+        if depth or layers > 1 or faces != 1 or scheme not in (0, 2):
+            return None
+        dfd, dfds, kvd, kvds = struct.unpack_from("<4I", data, 48)
+        levels = read_ktx2_levels(data)[4]
+    except Exception:
+        return None
+    return (data[12:44], data[dfd:dfd + dfds], data[kvd:kvd + kvds],
+            tuple(hashlib.sha256(level).digest() for level in levels))
+
+
+RELEASE_JOBS = 4
+_release_archives = threading.local()
+
+
+def release_source_superseded(job):
+    """Rule name when the pack member serves exactly what the loose file holds, else None. A loose file wins its key over a
+    packed override (mclib/vfs_index.cpp mountPack), so shipping both stores one picture twice:
+      - the same bytes;
+      - the same KTX2 texture under another supercompression (the loader reads the levels, not the container framing);
+      - the lossless legacy pack of a TGA / PNG: the engine rebuilds the source from the MC2SRC marker and mip 0
+        (mclib/ktx2_legacy.cpp legacyBytesFromKtx2). JPEG is left out: decoders differ, the loose JPEG stays the served copy."""
+    path, archive, member, legacy = job
+    packs = _release_archives.__dict__.setdefault("open", {})
+    if archive not in packs:
+        packs[archive] = zipfile.ZipFile(archive)
+    data = Path(path).read_bytes()
+    packed = packs[archive].read(member)
+    if data == packed:
+        return "disk data → pak"
+    if not legacy:
+        identity = ktx2_identity(data)
+        return "loose KTX2 → Zstd pak twin" if identity is not None and identity == ktx2_identity(packed) else None
+    ext = Path(path).suffix.lower()
+    if ext not in (".tga", ".png"):
+        return None
+    try:
+        rgba, marker = load_source(data, ext)
+        fmt, _, width, height, levels = read_ktx2_levels(packed)
+        kvd, kvds = struct.unpack_from("<2I", packed, 56)
+    except Exception:
+        return None
+    same = (fmt in (37, 43) and packed[kvd:kvd + kvds] == kvd_for(marker)
+            and rgba.shape == (height, width, 4) and levels[0] == rgba.tobytes())
+    return "loose source → lossless pak twin" if same else None
+
+
+def pack_release_loose(source, root, stock, stock_index, savings, superseded=None):
+    """Filter deploy-only assets and keep each retained alias with its target. superseded, when given, receives
+    {loose path: rule} for the loose files whose exact content a retained pack member serves."""
     from io import BytesIO
     from release_asset_guard import _inspect, pack_members
 
@@ -755,6 +809,11 @@ def pack_release_loose(source, root, stock, stock_index, savings):
             if backup_rule(name):
                 rejected.add(name.lower())
                 savings["backups"] = savings.get("backups", 0) + entry.file_size
+                continue
+            if is_release_excluded_sky(name):
+                rejected.add(name.lower())
+                if name == entry.filename:
+                    savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + entry.compress_size
                 continue
             with archive.open(entry) as payload:
                 if _inspect(name, payload, reject_archives=True):
@@ -772,11 +831,33 @@ def pack_release_loose(source, root, stock, stock_index, savings):
                 else:
                     aliases.setdefault(target.lower(), []).append((alias, line))
 
-        # Each alias has its own VFS key. Keep a stored target unless every
-        # surviving name can fall through to the same bytes in the stock pak.
+        # The VFS tries loose files before packed overrides at the same rung (mclib/vfs_index.cpp mountPack inserts a
+        # pack entry behind every physical loose entry of its key). A packed payload whose every name has a loose file
+        # that stays is never served; a loose file whose content the pack serves is the redundant copy instead.
+        loose = {rel.lower(): path for path, rel in walk(root)
+                 if rel.startswith("data/") and path.stat().st_size}
+        names_of = {entry.filename: [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
+                    for entry in members}
+        jobs = {}
+        for entry in members:
+            for name in names_of[entry.filename]:
+                key = release_key(name)
+                if key in loose and not is_release_loose_sky_or_burnin(key):
+                    jobs[key] = (str(loose[key]), str(source), entry.filename, key != name.lower())
+        served = {}
+        if jobs:
+            with ThreadPoolExecutor(RELEASE_JOBS) as pool:
+                served = dict(zip(jobs, pool.map(release_source_superseded, jobs.values())))
         retained = []
         for entry in members:
-            names = [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
+            names = names_of[entry.filename]
+            if all(release_key(name) in loose and not served.get(release_key(name)) for name in names):
+                key = release_key(entry.filename)
+                rule = ('shadowed burn-in pak' if key.endswith('.burnin.jpg')
+                        else 'shadowed HDR pak' if key.startswith('data/hdr/') else 'shadowed loose pak')
+                savings[rule] = savings.get(rule, 0) + entry.compress_size
+                continue
+            # Each surviving name must fall through to the same stock bytes.
             twins = [stock_index.get(release_key(name)) for name in names]
             if all(twin and (twin.file_size, twin.CRC) == (entry.file_size, entry.CRC) for twin in twins):
                 digest = release_pack_digest(archive, entry)
@@ -825,8 +906,131 @@ def pack_release_loose(source, root, stock, stock_index, savings):
             size += cost
         if batch:
             flush()
+    if superseded is not None:
+        superseded.update((loose[key], rule) for key, rule in served.items() if rule)
     print(f"Release loose packs: {len(units)} parts, {len(rejected)} asset names excluded", flush=True)
     return units
+
+
+def is_release_tree_model(rel):
+    low = rel.lower()
+    return low.startswith("data/model_overrides/") and low.endswith(".glb")
+
+
+def pack_release_tree_models(root, units):
+    """Tree override GLBs are read through File (mclib/assimp_importer.cpp ContentIO::Open), so they ride the next loose
+    pack part Zstandard-compressed instead of loose and raw. Their manifest and detail KTX2 use native paths and stay loose.
+    Returns the installed bytes saved."""
+    batches, size = [[]], 0
+    for path, rel in walk(root):
+        if not is_release_tree_model(rel):
+            continue
+        cost = path.stat().st_size + path.stat().st_size // 100 + 1024 + 4 * len(rel.encode())
+        if cost >= RELEASE_PAK_LIMIT:
+            continue
+        if size + cost >= RELEASE_PAK_LIMIT:
+            batches.append([])
+            size = 0
+        batches[-1].append((rel, path, None))
+        size += cost
+    saved = 0
+    for batch in filter(None, batches):
+        part = len(units) + 1
+        rel = "paks/loose.mc2pak" if part == 1 else f"paks/loose-{part}.mc2pak"
+        pack_zip(root / rel, batch, "data", level=19)   # float geometry: 51% at 19 against 56% at 3, same decode cost
+        units[rel] = {"sha256": sha256_file(root / rel), "bytes": (root / rel).stat().st_size,
+                      "members": [key for key, _, _ in batch]}
+        for _, path, _ in batch:
+            saved += path.stat().st_size
+            path.unlink()
+        saved -= (root / rel).stat().st_size
+    return saved
+
+
+def is_release_loose_sky_or_burnin(rel):
+    low = rel.lower()
+    return (low.startswith('data/hdr/') and low.endswith('.ktx2')
+            or low.startswith('data/textures/') and low.endswith('.burnin.jpg'))
+
+
+EXCLUDED_SKY = "HDRI skies excluded"
+
+
+def is_release_excluded_sky(rel):
+    """Owner 12-04 (final): the HDRI skies under data/hdr are not visible in play and do not ship, loose or packed.
+    The engine treats a missing sky source as HDRI unavailable (GameOS/gameos/gos_postprocess.cpp setSkyNumber)."""
+    return rel.replace(chr(92), "/").lower().startswith("data/hdr/")
+
+
+def is_unused_release_height(rel):
+    return re.fullmatch(r"data/missions/[^/]+\.beauty/visual_height_16x\.r32", rel.lower()) is not None
+
+
+def dedupe_release_tree_textures(directory):
+    manifest = directory / "models.json"
+    if not manifest.is_file():
+        return 0
+    models = json.loads(manifest.read_text(encoding="utf-8"))
+    external = set()
+    for model in directory.rglob("*"):
+        if model.suffix.lower() == ".glb":
+            with model.open("rb") as stream:
+                magic, version, _, size, kind = struct.unpack("<4sIIII", stream.read(20))
+                if (magic, version, kind) != (b"glTF", 2, 0x4E4F534A):
+                    raise ValueError(f"Invalid release GLB: {model}")
+                gltf = json.loads(stream.read(size))
+        elif model.suffix.lower() == ".gltf":
+            gltf = json.loads(model.read_text(encoding="utf-8"))
+        else:
+            continue
+        # Protect external image names, including cooked sidecars for legacy URIs.
+        for image in gltf.get("images", []):
+            uri = image.get("uri", "")
+            if uri and not uri.startswith("data:"):
+                external.add(Path(unquote(uri).replace("\\", "/")).stem.lower())
+
+    slots = [slot for model in models["overrides"]
+             for slot in model.get("materials", {}).get("slots", [])]
+    fields = ("normal", "orm", "albedo", "teamMask")
+    paths = {slot[field] for slot in slots for field in fields
+             if slot.get(field, "").endswith(".ktx2")}
+    details = {path.relative_to(directory).as_posix() for path in directory.glob("*/detail/*.ktx2")
+               if path.name.lower().endswith(("_normal.ktx2", "_orm.ktx2"))}
+    candidates = paths | details
+    variants = Counter(name.lower() for name in candidates)
+    canonical, aliases = {}, {}
+    for name in sorted(candidates, key=lambda name: (name not in paths, name)):
+        path = directory / name
+        if (Path(name).is_absolute() or ".." in name or ":" in name or "\\" in name
+                or variants[name.lower()] > 1 or path.stem.lower() in external or not path.is_file()):
+            continue
+        data = path.read_bytes()
+        if data[:12] != KTX2_MAGIC:
+            continue
+        _, _, _, _, depth, layers, faces, _, scheme = struct.unpack_from("<9I", data, 12)
+        if depth or layers > 1 or faces != 1 or scheme not in (0, 2):
+            continue
+        dfd, dfds, kvd, kvds = struct.unpack_from("<4I", data, 48)
+        _, _, _, _, levels = read_ktx2_levels(data)
+        key = (data[12:44], data[dfd:dfd + dfds], data[kvd:kvd + kvds],
+               tuple(hashlib.sha256(level).digest() for level in levels))
+        winner = canonical.setdefault(key, name)
+        if winner != name:
+            aliases[name] = winner
+    if not aliases:
+        return 0
+    for slot in slots:
+        for field in fields:
+            name = slot.get(field, "")
+            if name in aliases:
+                slot[field] = aliases[name]
+    manifest.write_text(json.dumps(models, indent=2) + "\n", encoding="utf-8")
+    saved = 0
+    for name in aliases:
+        path = directory / name
+        saved += path.stat().st_size
+        path.unlink()
+    return saved
 
 
 def pack_release_base(root, source_paks):
@@ -836,6 +1040,7 @@ def pack_release_base(root, source_paks):
     source_paks = Path(source_paks)
     savings = dict.fromkeys(("FST → stock pak", "loose pak → stock pak",
                              "disk data → pak", "campaign data → base"), 0)
+    savings["tree detail mips"] = dedupe_release_tree_textures(root / "data/model_overrides")
     stock = root / "paks/stock.mc2pak"
     stock.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source_paks / "stock.mc2pak", stock)
@@ -855,7 +1060,24 @@ def pack_release_base(root, source_paks):
                 if missing:
                     raise ValueError(f"Stock pak is missing {fst.name} members: {missing[:10]}")
             savings["FST → stock pak"] = sum(fst.stat().st_size for fst in fsts)
-        units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings)
+        # Prune loose staging files before using them to shadow packed entries.
+        for path, rel in walk(root):
+            if not rel.startswith("data/"):
+                continue
+            if backup_rule(rel):
+                savings["backups"] = savings.get("backups", 0) + path.stat().st_size
+                path.unlink()
+            elif is_unused_release_height(rel):
+                savings["unused 16x heights"] = savings.get("unused 16x heights", 0) + path.stat().st_size
+                path.unlink()
+            elif is_release_excluded_sky(rel):
+                savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + path.stat().st_size
+                path.unlink()
+            else:
+                prune_release_file(path, rel)
+        superseded = {}
+        units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings, superseded)
+        savings["tree GLB → Zstd pak"] = pack_release_tree_models(root, units)
         units["paks/stock.mc2pak"] = {
             "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
             "members": list(index),
@@ -863,14 +1085,11 @@ def pack_release_base(root, source_paks):
     with ExitStack() as stack:
         base = release_base_index(root, units, stack)
         for path, rel in walk(root):
-            if rel.startswith("data/") and backup_rule(rel):
-                savings["backups"] = savings.get("backups", 0) + path.stat().st_size
-                path.unlink()
+            if not packable(rel) or is_release_loose_sky_or_burnin(rel):
                 continue
-            if rel.startswith("data/") and prune_release_file(path, rel):
-                continue
-            if packable(rel) and release_matches(path, base.get(release_key(rel))):
-                savings["disk data → pak"] += path.stat().st_size
+            rule = superseded.get(path) or (release_matches(path, base.get(release_key(rel))) and "disk data → pak")
+            if rule:
+                savings[rule] = savings.get(rule, 0) + path.stat().st_size
                 path.unlink()
     (root / "paks/pack-manifest.json").write_text(
         json.dumps({"schema": "mc2-pack-manifest/2", "units": units,
