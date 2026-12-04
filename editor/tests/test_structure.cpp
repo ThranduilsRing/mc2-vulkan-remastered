@@ -202,6 +202,31 @@ TEST_CASE("document/panel commands change saved output and restore bytes through
     }
 }
 
+TEST_CASE("document/mission briefing and settings reopen from a saved mission")
+{
+    auto doc = MissionDocument::decode(fit(), pak(true, true), "settings", {}); REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.setMissionSetting("TimeLimit", 900.0));
+    REQUIRE(history.setMissionSetting("Blurb2", std::string("First line\nSecond line")));
+    REQUIRE(history.setMissionSetting("Blurb2UseResourceString", false));
+    CHECK_FALSE(history.setMissionSetting("MaximumNumberOfPlayers", std::int64_t{9}));
+    CHECK_FALSE(history.setMissionSetting("MissionName", std::string("illegal\"quote")));
+    const auto path = scratch() / "settings";
+    REQUIRE(doc->save(path, {}));
+    auto reloaded = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reloaded);
+    const auto* text = reloaded->find("MissionSettings", "Blurb2");
+    REQUIRE(text);
+    const auto& briefing = std::get<std::string>(text->value.front());
+    CHECK(briefing.starts_with("First line"));
+    CHECK(briefing.ends_with("Second line"));
+    CHECK(briefing.find('\n') != std::string::npos);
+    CHECK(reloaded->find("MissionSettings", "TimeLimit")->value == Value{900.0});
+    CHECK(reloaded->find("MissionSettings", "Blurb2UseResourceString")->value == Value{false});
+    REQUIRE(history.undo()); REQUIRE(history.undo()); REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == fit());
+}
+
 TEST_CASE("document/lance assignment persists and retains occupied mate slots")
 {
     auto input = fit();

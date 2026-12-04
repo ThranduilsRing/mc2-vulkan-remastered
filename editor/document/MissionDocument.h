@@ -130,6 +130,11 @@ struct PatrolPoint {
     std::array<double, 3> position{};
     bool operator==(const PatrolPoint&) const = default;
 };
+struct MissionSettingField {
+    std::string_view key, label, prefix;
+    double minimum{}, maximum{};
+};
+std::span<const MissionSettingField> missionSettingFields();
 struct PatrolPath {
     std::uint32_t id{};
     std::string name;

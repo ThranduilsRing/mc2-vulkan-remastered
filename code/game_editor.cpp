@@ -49,6 +49,7 @@ Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool objectivesOpen = false;
+bool missionSettingsOpen = false;
 bool placementOpen = false, placementArmed = false;
 std::optional<ObjectCatalog> placementCatalog;
 std::optional<PlacementPolicy> placementPolicy;
@@ -391,6 +392,45 @@ std::optional<editor::document::Scalar> editValue(std::string_view label, editor
     return value;
 }
 
+void drawMissionSettings() {
+    ImGui::SetNextWindowSize(ImVec2(520, 640), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Mission Settings", &missionSettingsOpen)) {
+        for (const auto& spec : missionSettingFields()) {
+            const auto* field = document->find("MissionSettings", spec.key);
+            editor::document::Scalar value = std::int64_t{static_cast<std::int64_t>(spec.minimum)};
+            if (spec.prefix == "st") value = std::string{};
+            else if (spec.prefix == "b") value = false;
+            else if (spec.prefix == "f") value = spec.minimum;
+            if (field && field->value.size() == 1) {
+                const auto& authored = field->value[0];
+                if (authored.index() == value.index()) value = authored;
+                else if (const auto* number = std::get_if<std::int64_t>(&authored)) {
+                    if (spec.prefix == "f") value = static_cast<double>(*number);
+                    else if (spec.prefix == "b") value = *number != 0;
+                }
+            }
+            std::optional<editor::document::Scalar> changed;
+            if (spec.key == "Blurb" || spec.key == "Blurb2") {
+                auto text = std::get<std::string>(value);
+                std::erase(text, '\r');
+                std::array<char, objectiveTextLimit + 1> buffer{};
+                if (text.size() < buffer.size()) {
+                    std::ranges::copy(text, buffer.begin());
+                    if (ImGui::InputTextMultiline(spec.label.data(), buffer.data(), buffer.size(), ImVec2(0, 75),
+                            ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_EnterReturnsTrue))
+                        changed = std::string(buffer.data());
+                } else ImGui::TextWrapped("%s", text.c_str());
+            } else changed = editValue(spec.label, std::move(value));
+            if (changed) {
+                auto edit = history->setMissionSetting(spec.key, std::move(*changed));
+                reload |= edit.has_value();
+                result(std::move(edit));
+            }
+        }
+    }
+    ImGui::End();
+}
+
 void drawConditions(const editor::document::Objective& objective, std::size_t list) {
     const auto schema = conditionSchema();
     static std::array<ConditionSpecies, 2> choices{ConditionSpecies::elapsed, ConditionSpecies::elapsed};
@@ -696,6 +736,7 @@ void sync() {
 void bind() {
     areaPick = {};
     waypointPick = {};
+    if (ui_script::enabled()) std::fprintf(stderr, "Editor mission time limit: %.3f\n", mission->m_timeLimit);
     liveTerrainRevision = document->terrainRevision();
     terrainBeforeStroke.clear();
     terrainTouched.clear();
@@ -889,6 +930,7 @@ void draw() {
         if (ImGui::Button("Inspector")) focus();
         ImGui::SameLine();
         if (ImGui::Button("Objectives")) objectivesOpen = !objectivesOpen;
+        if (ImGui::Button("Mission Settings")) missionSettingsOpen = !missionSettingsOpen;
         if (document && ImGui::Button("Place Tool")) {
             placementOpen = !placementOpen;
             if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
@@ -968,6 +1010,7 @@ void draw() {
     }
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
+    if (missionSettingsOpen) drawMissionSettings();
     if (objectivesOpen) {
         ImGui::SetNextWindowSize(ImVec2(430, 520), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Objectives", &objectivesOpen)) drawObjectives();
