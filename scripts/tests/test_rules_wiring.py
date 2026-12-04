@@ -110,7 +110,7 @@ def test_legacy_selection_and_exclusions_are_preserved():
     for mod in ("magic-brain-1.45", "mw5_mechs", "mw5-vehicles", "bt2018_mechs", "sample_"):
         assert mod in catalogue
     defaults = rules.split("inline GameRules newCampaignDefaults()", 1)[1].split("enum class Kind", 1)[0]
-    assert 'r.ai' not in defaults   # the AI rule stays Stock until the smarter-AI sweep is green
+    assert 'r.ai = 1;' in defaults   # New campaigns start with Magic Enhanced AI.
     assert 'magic-ballistic-weapons,magic-gamesys-tweaks' in defaults
 
 
@@ -133,9 +133,11 @@ def test_shared_launch_and_separate_defaults():
     assert 'visibleText = "ACCEPT"' not in page
     assert page.count('visibleText = "LAUNCH"') == 1
 
-    assert 'modsPanel.moveTo(kMountX + 640, kMountY)' in dialog
-    assert "useCampaignPickerFrame(false)" in dialog and "modsPanel.useCampaignPickerFrame(true)" in dialog
+    assert 'modsPanel.moveTo(kMountX + kModsX, kMountY)' in dialog
+    assert "useSoloMissionFrame(kMountX, kMountY, false)" in dialog
+    assert "modsPanel.useSoloMissionFrame(kMountX + kModsX, kMountY, true)" in dialog
+    saves = _text("code/logisticsdialog.cpp")
+    assert '"game.mcl_sm.button.save_button_this_should_say_load_for_load_mission_dialog"' in saves
+    assert 'setDefsElementText( kSvActionBtnKey, "LOAD" )' in saves
     renderer = _text("gui/UiDefs.cpp")
-    assert 'replacementPathForLegacyFit("mcl_sm.fit")' in renderer
-    assert 'find("button.save_button_this_should_say_load_for_load_mission_dialog")' in renderer
     assert "styled.legacyId = e.legacyId" in renderer
