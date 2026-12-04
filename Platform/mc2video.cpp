@@ -4,7 +4,7 @@
 #include "mc2_czstring.h"
 #include <memory>
 #include <string_view>
-#include "mc2video.h"
+#include "../code/mc2video.h"
 #include "../GameOS/gameos/gos_render.h"
 #include "gos_crashbundle.h"
 #include "gos_profiler.h"

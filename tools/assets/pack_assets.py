@@ -808,7 +808,7 @@ KNOWN_LEGACY = {
     'legacy-palette-tga': 'colour-mapped 8-bit TGAs (terrain masks): the palette cannot ride the RGBA8 KTX2 round trip yet',
     'legacy-mesh': 'stock/mod .tgl meshes: no glb exporter + importer round trip for the TG_MultiShape format yet',
     'legacy-audio': 'WAV: no lossless modern audio loader (FLAC) in the engine yet',
-    'loose-movie': 'movies stay loose: code/mc2video.cpp hands FFmpeg a native path, so a pack member cannot be opened (needs an AVIO reader)',
+    'loose-movie': 'movies stay loose: Platform/mc2video.cpp hands FFmpeg a native path, so a pack member cannot be opened (needs an AVIO reader)',
     'packet-archive-loose': '.pak packet archives left on disk',
 }
 LOSSLESS_VK = {37, 43, 97, 109}   # RGBA8 UNORM/SRGB, RGBA16F, RGBA32F
