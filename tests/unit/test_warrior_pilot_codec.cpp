@@ -196,3 +196,23 @@ TEST_CASE("save fields: an order enum outside a TacticalOrder rejects the record
     CHECK(type == ATTACK_TO_DESTROY);   // an unnamed enumerator is never produced
     CHECK(codec.droppedOrders == 0);
 }
+
+TEST_CASE("save fields: a pending order keeps its slot-zero run mode with no waypoints") {
+    // attack, refit, get-fixed and recover read wayPath.mode[0] for the run flag although they carry no waypoints.
+    for (const auto code : {TACTICAL_ORDER_ATTACK_OBJECT, TACTICAL_ORDER_REFIT, TACTICAL_ORDER_GETFIXED, TACTICAL_ORDER_RECOVER}) {
+        MechWarriorData sample{}, restored{};
+        sample.tacOrder[0].code = code;
+        sample.tacOrder[0].moveParams.wayPath.numPoints = 0;
+        sample.tacOrder[0].moveParams.wayPath.mode[0] = TRAVEL_MODE_FAST;
+        sample.tacOrder[0].moveParams.wayPath.mode[1] = TRAVEL_MODE_FAST; // beyond the count: still derived zero
+        REQUIRE(mc2::save::canonicalizeWarrior(sample));
+        CHECK(sample.tacOrder[0].moveParams.wayPath.mode[0] == TRAVEL_MODE_FAST);
+        CHECK(sample.tacOrder[0].moveParams.wayPath.mode[1] == 0);
+        SavedQueueTargets targets, decodedTargets;
+        const auto bytes = mc2::save::encodeTaggedRecord(mc2::save::WarriorRecord{sample, targets}, mc2::save::warriorDataTag);
+        REQUIRE_FALSE(bytes.empty());
+        REQUIRE(mc2::save::decodeWarriorRecord(bytes, restored, decodedTargets));
+        CHECK(restored.tacOrder[0].code == code);
+        CHECK(restored.tacOrder[0].moveParams.wayPath.mode[0] == TRAVEL_MODE_FAST);
+    }
+}
