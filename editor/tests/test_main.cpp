@@ -4,8 +4,9 @@
 #include "ObjectCatalog.h"
 
 #include <iostream>
-#include <process.h>
 #include <chrono>
+#ifdef _WIN32
+#include <process.h>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -13,6 +14,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cerrno>
+#include <signal.h>
+#include <unistd.h>
+#endif
 #include <fstream>
 #include <string_view>
 #include <vector>
@@ -25,6 +31,15 @@ namespace {
 // The main stack owns fixture paths; doctest callbacks borrow them only during the run.
 const TestInputs* activeInputs{};
 
+unsigned long processId()
+{
+#ifdef _WIN32
+    return static_cast<unsigned long>(_getpid());
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+
 // A run killed by a fast-fail (0xC0000409) or a harness kill never reaches ScratchCleanup, so every later run sweeps the dead
 // processes' directories: "<stem>-<pid>" whose pid is no longer a live process, or that is a day old (pid reuse).
 void sweepStaleScratch(const std::filesystem::path& scratchRoot, const std::string& stem)
@@ -36,12 +51,16 @@ void sweepStaleScratch(const std::filesystem::path& scratchRoot, const std::stri
         if (!entry.is_directory(ec) || name.rfind(stem + "-", 0) != 0) continue;
         const unsigned long pid = std::strtoul(name.c_str() + stem.size() + 1, nullptr, 10);
         bool alive = false;
-        if (pid && pid != static_cast<unsigned long>(_getpid())) {
+        if (pid && pid != processId()) {
+#ifdef _WIN32
             if (HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)) {
                 DWORD code = 0;
                 alive = GetExitCodeProcess(h, &code) && code == STILL_ACTIVE;
                 CloseHandle(h);
             }
+#else
+            alive = kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
         }
         const bool old = now - entry.last_write_time(ec) > std::chrono::hours(24);
         if (!alive || old) std::filesystem::remove_all(entry.path(), ec);
@@ -100,7 +119,7 @@ int run(int argc, char** argv)
     // One scratch directory per process: a run killed mid-save leaves an active save journal, and a shared
     // directory made every later run (and any concurrent run) fail with recovery_required.
     const auto scratchRoot = std::filesystem::temp_directory_path() / "mc2-editor-tests";
-    const auto output = scratchRoot / (executable.stem().string() + "-" + std::to_string(_getpid()));
+    const auto output = scratchRoot / (executable.stem().string() + "-" + std::to_string(processId()));
     std::error_code scratchError;
     sweepStaleScratch(scratchRoot, executable.stem().string());
     std::filesystem::remove_all(output, scratchError);
