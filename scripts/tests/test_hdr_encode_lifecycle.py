@@ -79,6 +79,9 @@ def test_display_notifications_reach_worker_before_focus_filter():
     pump = body(source, "void process_events(")
     for trigger in ("SDL_EVENT_DISPLAY_FIRST", "SDL_EVENT_WINDOW_MOVED", "SDL_EVENT_WINDOW_DISPLAY_CHANGED"):
         assert trigger in pump
-    assert "SDL_SetWindowsMessageHook(displayMessageHook, nullptr)" in pump
-    assert "if (message->message == WM_DISPLAYCHANGE) mc2vk::notifyDisplayChanged()" in source
+    assert "WatchDisplayChanges(mc2vk::notifyDisplayChanged)" in pump
+    native = (SOURCE.parents[2] / "Platform/win32/GameStartup.cpp").read_text(encoding="utf-8")
+    assert "SDL_SetWindowsMessageHook(onDisplayMessage, &callback)" in native
+    assert "if (event->message == WM_DISPLAYCHANGE)" in native
+    assert "(*static_cast<void (**)()>(userdata))();" in native
     assert pump.index("mc2vk::notifyDisplayChanged()") < pump.index("if (g_focus_lost")

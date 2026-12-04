@@ -14,7 +14,8 @@ FILES = [PREFIX + name for name in (
 FILES += ['editor/EditorGosRender.cpp', 'editor/EditorGameOS.cpp',
           'editor/EditorInterface_internal.h', 'editor/EditorInterface_mouse.cpp',
           'editor/shell/main.cpp', 'editor/shell/PanelProof.cpp',
-          'ui_editor/UiEditorMain.cpp', 'ui_editor/UiEditorImageCache.cpp']
+          'ui_editor/UiEditorMain.cpp', 'ui_editor/UiEditorImageCache.cpp',
+          'Platform/win32/System.cpp']
 
 
 def code(source):
@@ -56,9 +57,12 @@ def audit(files):
         failures.append('present host: captured native pixel extent missing')
     if 'SDL_GetWindowSizeInPixels' in code(files[PREFIX + 'engine_present_vk.cpp']):
         failures.append('present worker must consume the captured extent without querying SDL')
-    for call in ('vkGetPhysicalDeviceProperties', 'GetModuleHandleW', 'fatalBackendFailure'):
+    for call in ('vkGetPhysicalDeviceProperties', 'LogLoadedGraphicsModules', 'fatalBackendFailure'):
         if not re.search(r'\b' + call + r'\s*\(', native):
             failures.append('native host query/startup missing: ' + call)
+    platform = code(files['Platform/win32/System.cpp'])
+    if not re.search(r'\bLogLoadedGraphicsModules\s*\([^)]*\)\s*\{[^}]*\bGetModuleHandleW\s*\(', platform):
+        failures.append('Win32 host must query already loaded graphics modules')
     renderer = code(files[PREFIX + 'gameos_graphics_renderer_internal.h'])
     if not re.search(r'getRenderWindowHandle\s*\([^)]*\)\s*\{\s*return win_h_;', renderer):
         failures.append('renderer must borrow the actual window, with no dummy context wrapper')
