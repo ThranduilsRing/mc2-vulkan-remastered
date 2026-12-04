@@ -78,6 +78,18 @@ void startImport() {
     importStatus = Json::object();
     // File creation and process/job setup can block too; publish through the future.
     try { importJob.start([]() -> ImportLaunchResult {
+        std::error_code ec;
+        if (!fs::is_regular_file("tools/import_campaign.py", ec)) return {};
+        bool hasSource = false;
+        for (fs::directory_iterator it("mods", ec), end; it != end && !ec; it.increment(ec)) {
+            const auto& path = it->path();
+            if (!path.filename().string().starts_with('.') && it->is_directory(ec) &&
+                !fs::exists(path / "mod.json", ec) && !fs::exists(path / ".campaign-import.json", ec)) {
+                hasSource = true;
+                break;
+            }
+        }
+        if (!hasSource) return {};
 #ifdef _WIN32
         const char* python = "py";
         std::vector<std::string> args{python, "-3"};
@@ -415,7 +427,14 @@ void drawMainMenu(bool showCredits) {
     if (!ImGui::GetCurrentContext()) return;
     if (showCredits) drawCommunityCredits();
     // Community campaigns dropped into mods/ are converted in the background; the New Campaign list shows them once done.
-    if (!importStarted) startImport();
+    if (!importStarted) {
+        std::error_code ec;
+        if (fs::is_regular_file("mods/.release-campaigns.json", ec)) {
+            for (const auto& entry : otherModCampaigns())
+                std::printf("[release-campaign] %s %s\n", entry.key.c_str(), entry.text.c_str());
+        }
+        startImport();
+    }
     if (const auto result = importJob.launchResult(); result && *result)
         std::printf("Campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
     static Uint64 nextImportRead = 0;

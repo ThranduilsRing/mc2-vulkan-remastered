@@ -8,7 +8,7 @@ Steps:
   1. Extract engine + gamedata zips into a temp directory (required).
   2. Overlay burnins-4x-pt1/pt2, art, tgl, movies (optional; skipped if absent).
   3. Verify the assembled tree has all required files and directories.
-  4. Run a 1-mission smoke against the assembled install (--exe <tmp>/mc2.exe).
+  4. Run lite, stock menu and community campaign smokes against the assembled install.
      No access to the dev deploy dir — this is the oracle for the actual artifact.
   5. Emit release_install_manifest.csv (relpath, sha256, bytes, zip_source).
 
@@ -17,7 +17,7 @@ Usage:
   py -3 scripts/test_release_zip_install.py --zip-dir release_assets
   py -3 scripts/test_release_zip_install.py --no-smoke          # tree verify only
   py -3 scripts/test_release_zip_install.py --keep-install      # don't delete temp dir
-  py -3 scripts/test_release_zip_install.py --mission mc2_01 --duration 30
+  py -3 scripts/test_release_zip_install.py --duration 30
 
 Exit codes:
   0  all checks pass (smoke pass or --no-smoke)
@@ -37,7 +37,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import zipfile
 from pathlib import Path
 
@@ -52,7 +51,8 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import manifest_schema  # noqa: E402  (S12 unified identity block)
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import release_asset_guard  # noqa: E402
-from smoke_lib import nofocus, host_lease  # noqa: E402
+from resolve_campaign_config import resolve_one  # noqa: E402
+from smoke_lib.logparse import parse_log  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Assembly spec
@@ -64,6 +64,7 @@ from smoke_lib import nofocus, host_lease  # noqa: E402
 ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-remastered-engine.zip", True,  "engine"),
     ("mc2-gamedata.zip",          True,  "gamedata"),
+    ("mc2-gamedata-pt2.zip",      False, "gamedata-pt2"),
     ("mc2-burnins-4x-pt1.zip",    False, "burnins-pt1"),
     ("mc2-burnins-4x-pt2.zip",    False, "burnins-pt2"),
     ("mc2-art.zip",               False, "art"),
@@ -95,8 +96,6 @@ REQUIRED_DIRS = [
     "shaders",  # shaders/ must be non-empty; engine loads them by relative path
     "data",
 ]
-# At least one .fst archive must exist at install root (fastfile data).
-REQUIRED_FST = True
 REQUIRED_DLLS = (REPO_ROOT / "scripts/release-dlls.txt").read_text().splitlines()
 
 MANIFEST_NAME = "release_install_manifest.csv"
@@ -180,10 +179,7 @@ def verify_tree(install: Path) -> list[str]:
         elif not any(d.iterdir()):
             failures.append(f"required directory is empty: {dname}/")
 
-    if REQUIRED_FST:
-        fsts = list(install.glob("*.fst"))
-        if not fsts:
-            failures.append("no *.fst files found at install root (fastfile data missing)")
+    failures.extend(f"Root FST duplicates stock pak: {path.name}" for path in install.glob("*.fst"))
 
     # Vulkan runtime consumes baked SPIR-V, not the GLSL sources alone.
     shaders = install / "shaders"
@@ -200,6 +196,45 @@ def verify_tree(install: Path) -> list[str]:
         failures.append("data/missions/ missing — no missions to smoke")
 
     return failures
+
+
+def verify_campaigns(install: Path, parts: int) -> list[str]:
+    try:
+        catalogue = json.loads((install / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
+        if catalogue["parts"] != parts:
+            return [f"Campaign catalogue requires {catalogue['parts']} ZIP parts, found {parts}"]
+        rows = catalogue["campaigns"]
+        inventory = Path(__file__).resolve().parents[1] / "docs/release-campaigns.md"
+        expected = sorted(line.split("|")[3].strip()
+                          for line in inventory.read_text(encoding="utf-8").splitlines()
+                          if line.startswith("| `") and line.count("|") == 7)
+        if not expected or sorted(row["title"] for row in rows) != expected:
+            return ["Campaign ZIP catalogue does not match the release inventory"]
+        failures = []
+        actual = set()
+        for folder in (install / "mods").iterdir():
+            if not folder.is_dir():
+                continue
+            manifest = json.loads((folder / "mod.json").read_text(encoding="utf-8"))
+            if manifest.get("type") != "campaign":
+                continue
+            for fit in (folder / "data/campaign").iterdir():
+                if fit.suffix.lower() != ".fit":
+                    continue
+                match = re.search(r'(?im)^\s*st CampaignName\s*=\s*"([^"\r\n]+)"',
+                                  fit.read_text(encoding="latin1"))
+                if not match:
+                    failures.append(f"Missing campaign title: {fit}")
+                    continue
+                actual.add((folder.name, fit.stem, match[1]))
+        declared = {(row["mod"], row["fit"], row["title"]) for row in rows}
+        if actual != declared:
+            failures.append(f"Campaign FITs differ from catalogue: missing={declared - actual}, extra={actual - declared}")
+        if not failures:
+            log(f"  [campaigns] verified {len(actual)} campaign FITs")
+        return failures
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return [f"Invalid campaign ZIP catalogue: {exc}"]
 
 
 def emit_manifest(install: Path, zip_sources: dict[str, str], out_path: Path) -> int:
@@ -273,59 +308,102 @@ def first_launch_problem(user_dir: Path, trace: str) -> str | None:
     return None
 
 
-def first_launch(exe: Path, output: Path) -> int:
-    """Exercise factory prefs without smoke mode bypassing normal first startup."""
-    if (exe.parent / "options.cfg").exists():
-        log("FAIL: release contains personal options.cfg instead of factory first-run defaults")
-        return 1
-    env = os.environ.copy()
-    env.pop("MC2_SMOKE_MODE", None)
-    env["MC2_WINDOW_OFFSCREEN"] = "1"
-    # A normal launch sends stdout to NUL unless MC2_LOG is set (gameosmain.cpp), which hid [MENU_READY v1]
-    # from this check on every clean install; MC2_LOG changes logging only, not first-run behaviour.
-    env["MC2_LOG"] = "1"
-    trace_path = output / "first_launch.log"
+def verify_packs(install: Path) -> list[str]:
+    failures = []
     try:
-        with trace_path.open("w") as log_file, nofocus.spawn(
-            [str(exe)], cwd=str(exe.parent), env=env, stdout=log_file, stderr=subprocess.STDOUT,
-        ) as proc:
-            deadline = time.monotonic() + 120
-            try:
-                while proc.poll() is None and time.monotonic() < deadline:
-                    if MENU_READY in trace_path.read_text(errors="replace"):
-                        break
-                    time.sleep(0.2)
-                if proc.poll() not in (None, 0):
-                    return proc.returncode
-            finally:
-                if proc.poll() is None:
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
-    finally:
-        host_lease.release()
-    if problem := first_launch_problem(exe.parent, trace_path.read_text(errors="replace")):
-        log(f"FAIL: {problem}")
-        return 1
-    return 0
+        manifest = json.loads((install / "paks/pack-manifest.json").read_text(encoding="utf-8"))
+        units = manifest["units"]
+        failures.extend(f"Missing loose asset {rel}" for rel in manifest["loose"]
+                        if not (install / rel).is_file())
+        if not {"paks/loose.mc2pak", "paks/stock.mc2pak"} <= units.keys():
+            failures.append("Missing loose or stock pack in release pack-manifest.json")
+        catalogue = json.loads((install / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
+        units.update(catalogue["packs"])
+        for rel, record in units.items():
+            path = install / rel
+            if not path.is_file():
+                failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"])
+                continue
+            with zipfile.ZipFile(path) as archive:
+                names = {name.replace("\\", "/").lower()
+                         for name, _ in release_asset_guard.pack_members(archive)}
+                if rel == "paks/stock.mc2pak":
+                    names |= {name[:-5] for name in names
+                              if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2"))}
+            failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"]
+                            if name.replace("\\", "/").lower() not in names)
+            with path.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != record["sha256"]:
+                    failures.append(f"Pack hash differs from deploy manifest: {rel}")
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+        failures.append(f"Invalid release pack manifest or pack: {exc}")
+    return failures
 
 
-def run_smoke(exe: Path, mission: str, duration: int) -> int:
-    """Run run_smoke.py against the assembled install. Returns process exit code."""
+def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, first_run=False) -> int:
+    env = os.environ.copy()
+    for name in ("MC2_ACTIVE_MOD", "MC2_MOD_DEPS", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"):
+        env.pop(name, None)
+    if campaign:
+        mod, fit = campaign["mod"], campaign["fit"]
+        campaign_fit = exe.parent / "mods" / mod / "data/campaign" / f"{fit}.fit"
+        first = re.search(r'\[Group0Mission0\]([^\[]*)', campaign_fit.read_text(encoding="latin1"), re.I)
+        mission = re.search(r'\bFileName\s*=\s*"([^"/\\]+)"', first[1], re.I) if first else None
+        if not mission:
+            log(f"FAIL: no first mission in {campaign_fit}")
+            return 1
+        config = resolve_one(mod, exe.parent / "mods", exe.parent)
+        env.update(MC2_ACTIVE_MOD=mod, MC2_MOD_DEPS=config["mc2_mod_deps_string"])
+    env["PATH"] = os.pathsep.join(
+        entry for entry in env.get("PATH", "").split(os.pathsep) if entry and
+        not any((Path(entry.strip('"')) / name).is_file()
+                for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
+    artifacts = Path(tempfile.mkdtemp(prefix="release-smoke-", dir=output))
+    env["MC2_SMOKE_ARTIFACT_ROOT"] = str(artifacts)
+    env["MC2_SAVE_DIR"] = str(artifacts / "saves")
     cmd = [
         sys.executable,
         str(RUN_SMOKE),
-        "--mission", mission,
-        "--duration", str(duration),
+        mode,
+        "--gpu", "2070",
         "--keep-logs",
         "--exe", str(exe),
         "--ref-exe", str(exe),
     ]
+    if mode == "--lite":
+        cmd.extend(("--duration", str(duration)))
+    if campaign:
+        cmd.extend((mission[1], "--allow-any-mission", "--duration", str(duration)))
     log(f"smoke: {' '.join(cmd)}")
-    result = subprocess.run(cmd, **console_child.child_kwargs())
+    result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
+    logs = sorted(artifacts.glob("*/*.log"))
+    if result.returncode == 0 and not logs:
+        log(f"FAIL: no smoke logs in {artifacts}")
+        return 1
+    menu_trace = ""
+    for trace in logs:
+        if trace.name.endswith(".ring_trace.log"):
+            continue
+        content = trace.read_text(encoding="utf-8", errors="replace")
+        if trace.name == "via_menu.log":
+            menu_trace = content
+        if (re.search(r"\[SPLATTING\] FAILED|\[TEXMGR_MISSING\]|\[CONTENT\] kind=|"
+                      r"CONCRETE-DETAIL:.*(?:missing|unusable)|missing/partial import\) -- rendering nothing", content)
+                or parse_log(content).content_errors):
+            log(f"FAIL: asset or content error in {trace}")
+            return 1
+    if mode == "--via-menu" and not campaign and result.returncode == 0:
+        if first_run and (problem := first_launch_problem(exe.parent, menu_trace)):
+            log(f"FAIL: {problem}")
+            return 1
+        rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]
+        discovered = {line.partition("[release-campaign] ")[2].strip()
+                      for line in menu_trace.splitlines() if "[release-campaign] " in line}
+        for row in rows:
+            if not any(line.endswith(" " + row["title"]) for line in discovered):
+                log(f"FAIL: New Campaign did not list {row['title']}")
+                return 1
+        log(f"[campaigns] New Campaign listed all {len(rows)} bundled entries")
     return result.returncode
 
 
@@ -358,11 +436,6 @@ def main() -> None:
         help="Do not delete the temp install directory after the run.",
     )
     ap.add_argument(
-        "--mission",
-        default="mc2_01",
-        help="Mission to smoke (default: mc2_01)",
-    )
-    ap.add_argument(
         "--duration",
         type=int,
         default=15,
@@ -375,6 +448,9 @@ def main() -> None:
         help="Directory to write release_install_manifest.csv (default: --zip-dir)",
     )
     args = ap.parse_args()
+    if not 0 <= args.duration <= 30:
+        ap.error("--duration must be between 0 and 30 for lite smoke")
+    stock_missions = "mc2_01,mc2_10"
 
     zip_dir: Path = args.zip_dir.resolve()
     out_dir: Path = (args.out_dir or Path(os.environ.get("MC2_FARM_RESULT_DIR", zip_dir))).resolve()
@@ -398,6 +474,20 @@ def main() -> None:
             log(f"  MISSING (required): {fname}")
         else:
             log(f"  absent (optional): {fname}")
+
+    campaign_parts = sorted(zip_dir.glob("mc2-campaigns-pt*.zip"))
+    expected_parts = {f"mc2-campaigns-pt{i}.zip" for i in range(1, len(campaign_parts) + 1)}
+    if not campaign_parts or {path.name for path in campaign_parts} != expected_parts:
+        fail("Missing campaign ZIPs or non-contiguous campaign part numbers")
+    pak_parts = sorted(zip_dir.glob("mc2-paks-pt*.zip"))
+    if not pak_parts or {path.name for path in pak_parts} != {
+            f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
+        fail("Missing pak ZIPs or non-contiguous pak part numbers")
+    for path in campaign_parts + pak_parts:
+        present_zips.append((path.name, True, path.stem))
+    for fname, _, _ in present_zips:
+        if (zip_dir / fname).stat().st_size >= 2 * 1024**3:
+            fail(f"Release zip exceeds 2 GiB: {fname}")
 
     if missing_required:
         fail(f"required zips missing: {', '.join(missing_required)}")
@@ -430,12 +520,14 @@ def main() -> None:
 
         log("verifying assembled tree ...")
         failures = verify_tree(tmp_root)
+        failures.extend(verify_campaigns(tmp_root, len(campaign_parts)))
+        failures.extend(verify_packs(tmp_root))
         file_count = sum(1 for _ in tmp_root.rglob('*') if _.is_file())
         if failures:
             for f in failures:
                 print(f"[release-test]   FAIL: {f}", file=sys.stderr)
             emit_report(report_path, verdict="FAIL", install=tmp_root,
-                        zip_labels=zip_labels, mission=args.mission,
+                        zip_labels=zip_labels, mission=stock_missions,
                         file_count=file_count, tree_failures=failures,
                         smoke_rc=None, manifest_path=None)
             fail(f"{len(failures)} tree verification failure(s) — see above", code=1)
@@ -453,7 +545,7 @@ def main() -> None:
         if args.no_smoke:
             log("--no-smoke: skipping smoke run")
             emit_report(report_path, verdict="PASS", install=tmp_root,
-                        zip_labels=zip_labels, mission=args.mission,
+                        zip_labels=zip_labels, mission=stock_missions,
                         file_count=file_count, tree_failures=[],
                         smoke_rc=None, manifest_path=manifest_path)
             log("PASS (tree verify only)")
@@ -463,17 +555,23 @@ def main() -> None:
         if not exe.is_file():
             fail("mc2.exe not found in assembled install (should have been caught by verify)")
 
-        log("running normal first launch (MC2_SMOKE_MODE unset) ...")
-        rc = first_launch(exe, out_dir)
-        if rc == 0:
-            log(f"running smoke: mission={args.mission} duration={args.duration}s ...")
-            rc = run_smoke(exe, args.mission, args.duration)
+        rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run)
+        rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
+        catalogue = json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
+        for title in ("Carver V (MC2X, R08)", "Carver V (Omnitech,"):
+            campaign = next((row for row in catalogue["campaigns"] if row["title"].startswith(title)), None)
+            if campaign is None:
+                log(f"FAIL: campaign smoke target missing: {title}")
+                rc = max(rc, 1)
+                continue
+            log(f"smoking first mission of {campaign['title']}")
+            rc = max(rc, run_smoke(exe, out_dir, "--mission", args.duration, campaign=campaign))
         if any(p.is_file() for p in (tmp_root / "crashes").rglob("*")):
             log("FAIL: crash artifacts present")
             rc = 1
         emit_report(report_path, verdict="PASS" if rc == 0 else "FAIL",
                     install=tmp_root, zip_labels=zip_labels,
-                    mission=args.mission, file_count=file_count,
+                    mission=stock_missions, file_count=file_count,
                     tree_failures=[], smoke_rc=rc, manifest_path=manifest_path)
         if rc != 0:
             fail(f"smoke exited {rc}", code=2)

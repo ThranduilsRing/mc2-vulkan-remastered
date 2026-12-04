@@ -17,8 +17,9 @@ from collections import Counter
 from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deploy_payload import pak_cache_entry
 
 import numpy as np
@@ -416,6 +417,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
 SCRATCH_MARKS = ('/_aoktxtmp/', '/_tga_slim_backup/')   # cook scratch and the residency-slim backup of stock TGAs (never loaded): never shipped
 
 PACK_IMAGES = {'.tga', '.png', '.jpg', '.jpeg', '.ktx2'}
+RELEASE_PAK_LIMIT = 1900 * 1024**2
 
 def packable(rel):
     """Only what the engine reads through File/VFS goes into a pack: textures and the tgl glb meshes under data/. Everything else
@@ -435,6 +437,262 @@ def pack_units(root):
         if packable(rel):
             units.setdefault(('data', 'paks/loose.mc2pak'), []).append((rel, rel))
     return units
+
+
+def prune_release_file(source, logical_path):
+    from release_asset_guard import _inspect
+
+    with source.open("rb") as payload:
+        violations = _inspect(logical_path, payload, reject_archives=True)
+    if not violations:
+        return False
+    print(f"[release] excluded {violations[0]}", flush=True)
+    source.unlink()
+    return True
+
+
+def pack_release_data(root, pakrel, unit):
+    """Pack VFS-readable release files and leave native-path files loose."""
+    root = Path(root)
+    limit = RELEASE_PAK_LIMIT
+    units = {}
+    batch = []
+    size = 0
+
+    def flush():
+        path = Path(pakrel)
+        if units:
+            path = path.with_stem(f"{path.stem}-{len(units) + 1}")
+        pack_zip(root / path, batch, unit)
+        units[path.as_posix()] = {
+            "sha256": sha256_file(root / path),
+            "bytes": (root / path).stat().st_size,
+            "members": [key for key, _, _ in batch],
+        }
+        for _, source, _ in batch:
+            source.unlink()
+        batch.clear()
+
+    for source, rel in sorted(walk(root), key=lambda item: item[1]):
+        if rel.startswith("data/") and prune_release_file(source, f"mods/{unit}/{rel}"):
+            continue
+        if not packable(rel):
+            continue
+        # Budget for incompressible members and ZIP overhead.
+        cost = source.stat().st_size
+        cost += cost // 100 + 1024 + 4 * len(rel.encode())
+        if cost >= limit:
+            continue
+        if size + cost >= limit:
+            flush()
+            size = 0
+        batch.append((rel, source, None))
+        size += cost
+    if batch:
+        flush()
+    return units
+
+
+def release_key(name):
+    name = name.lower().replace("\\", "/")
+    return name[:-5] if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2")) else name
+
+
+def release_pack_index(archive):
+    from release_asset_guard import pack_members
+
+    return {release_key(name): entry for name, entry in pack_members(archive)
+            if not name.startswith("mc2pak.")}
+
+
+def release_pack_digest(archive, entry):
+    with archive.open(entry) as payload:
+        return hashlib.file_digest(payload, "sha256").hexdigest()
+
+
+def pack_release_loose(source, root, stock, stock_index, savings):
+    """Filter deploy-only assets and keep each retained alias with its target."""
+    from io import BytesIO
+    from release_asset_guard import _inspect, pack_members
+
+    limit = RELEASE_PAK_LIMIT
+    units = {}
+    with zipfile.ZipFile(source) as archive:
+        rejected = set()
+        members = []
+        for name, entry in pack_members(archive):
+            if name.startswith("mc2pak."):
+                continue
+            with archive.open(entry) as payload:
+                if _inspect(name, payload, reject_archives=True):
+                    rejected.add(name.lower())
+                elif name == entry.filename:
+                    members.append(entry)
+
+        aliases = {}
+        if "mc2pak.aliases" in archive.namelist():
+            for line in archive.read("mc2pak.aliases").splitlines(keepends=True):
+                alias, target, _ = line.decode().rstrip("\r\n").split("\t")
+                if (alias.lower() in rejected or target.lower() in rejected
+                        or _inspect("mc2pak.aliases", BytesIO(line))):
+                    rejected.add(alias.lower())
+                else:
+                    aliases.setdefault(target.lower(), []).append((alias, line))
+
+        # Each alias has its own VFS key. Keep a stored target unless every
+        # surviving name can fall through to the same bytes in the stock pak.
+        retained = []
+        for entry in members:
+            names = [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
+            twins = [stock_index.get(release_key(name)) for name in names]
+            if all(twin and (twin.file_size, twin.CRC) == (entry.file_size, entry.CRC) for twin in twins):
+                digest = release_pack_digest(archive, entry)
+                if all(release_pack_digest(stock, twin) == digest for twin in twins):
+                    savings["loose pak → stock pak"] += entry.file_size
+                    continue
+            retained.append(entry)
+
+        manifest = archive.read("mc2pak.json")
+        batch, size = [], 0
+
+        def flush():
+            part = len(units) + 1
+            rel = "paks/loose.mc2pak" if part == 1 else f"paks/loose-{part}.mc2pak"
+            path = root / rel
+            names, table = [], []
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_ZSTANDARD, compresslevel=3) as pak:
+                pak.writestr("mc2pak.json", manifest, compress_type=zipfile.ZIP_STORED)
+                for entry in batch:
+                    info = zipfile.ZipInfo(entry.filename, entry.date_time)
+                    info.compress_type = zipfile.ZIP_ZSTANDARD
+                    info.comment = entry.comment
+                    info.file_size = entry.file_size
+                    with archive.open(entry) as payload, pak.open(info, "w") as output:
+                        shutil.copyfileobj(payload, output, 1 << 20)
+                    names.append(entry.filename)
+                    for alias, line in aliases.get(entry.filename.lower(), ()):
+                        names.append(alias)
+                        table.append(line)
+                if table:
+                    pak.writestr("mc2pak.aliases", b"".join(table), compress_type=zipfile.ZIP_STORED)
+            if path.stat().st_size >= limit:
+                raise ValueError(f"Release pack exceeds size budget: {path}")
+            units[rel] = {"sha256": sha256_file(path), "bytes": path.stat().st_size, "members": names}
+            batch.clear()
+
+        for entry in retained:
+            cost = entry.file_size + entry.file_size // 100 + 1024 + 4 * len(entry.filename.encode())
+            cost += sum(len(line) for _, line in aliases.get(entry.filename.lower(), ()))
+            if cost >= limit:
+                raise ValueError(f"Member exceeds release pack budget: {entry.filename}")
+            if size + cost >= limit:
+                flush()
+                size = 0
+            batch.append(entry)
+            size += cost
+        if batch:
+            flush()
+    print(f"Release loose packs: {len(units)} parts, {len(rejected)} asset names excluded", flush=True)
+    return units
+
+
+def pack_release_base(root, source_paks):
+    import mc2pak
+
+    root = Path(root)
+    source_paks = Path(source_paks)
+    savings = dict.fromkeys(("FST → stock pak", "loose pak → stock pak",
+                             "disk data → pak", "campaign data → base"), 0)
+    stock = root / "paks/stock.mc2pak"
+    stock.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source_paks / "stock.mc2pak", stock)
+    with zipfile.ZipFile(stock) as archive:
+        index = release_pack_index(archive)
+        fsts = list(root.glob("*.fst"))
+        if fsts:
+            configured = mc2pak.archive_paths(root)
+            stock_sources = json.loads(archive.read("mc2pak.json"))["sources"]
+            if set(configured) != set(fsts) or len(configured) != len(stock_sources):
+                raise ValueError("Stock pak and configured root FSTs cover different archives")
+            for fst, source in zip(configured, stock_sources):
+                entries = mc2pak.fst_entries(fst)
+                if mc2pak.source(fst, entries) != source:
+                    raise ValueError(f"Stock pak does not match {fst.name}")
+                missing = [entry[3] for entry in entries if mc2pak.key(entry[3]) not in index]
+                if missing:
+                    raise ValueError(f"Stock pak is missing {fst.name} members: {missing[:10]}")
+            savings["FST → stock pak"] = sum(fst.stat().st_size for fst in fsts)
+        units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings)
+        units["paks/stock.mc2pak"] = {
+            "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
+            "members": list(index),
+        }
+    with ExitStack() as stack:
+        base = release_base_index(root, units, stack)
+        for path, rel in walk(root):
+            if rel.startswith("data/") and prune_release_file(path, rel):
+                continue
+            if packable(rel) and release_matches(path, base.get(release_key(rel))):
+                savings["disk data → pak"] += path.stat().st_size
+                path.unlink()
+    (root / "paks/pack-manifest.json").write_text(
+        json.dumps({"schema": "mc2-pack-manifest/2", "units": units,
+                    "loose": sorted(rel for _, rel in walk(root) if rel.startswith("data/")),
+                    "dedupe_bytes": savings}),
+        encoding="utf-8")
+    return savings
+
+
+def release_base_index(root, units, stack):
+    base = {}
+    for rel in units:
+        archive = stack.enter_context(zipfile.ZipFile(root / rel))
+        for name, entry in release_pack_index(archive).items():
+            base.setdefault(name, []).append((archive, entry))
+    return base
+
+
+def release_matches(path, candidates):
+    if not candidates or any(entry.file_size != path.stat().st_size for _, entry in candidates):
+        return False
+    digest = sha256_file(path)
+    return all(release_pack_digest(archive, entry) == digest for archive, entry in candidates)
+
+
+def dedupe_release_mods(root, mods):
+    path = root / "paks/pack-manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    peers = {}
+    for mod in mods:
+        for source, rel in walk(mod):
+            if rel.lower().startswith("data/"):
+                peers.setdefault(release_key(rel), []).append((source, packable(rel)))
+    disk = {release_key(rel): source for source, rel in walk(root)
+            if rel.lower().startswith("data/")}
+    with ExitStack() as stack:
+        base = release_base_index(root, manifest["units"], stack)
+        for key, sources in peers.items():
+            candidates = base.get(key)
+            disk_copy = disk.get(key)
+            source = sources[0][0]
+            if (not any(packable_file for _, packable_file in sources)
+                    or not (disk_copy or candidates)
+                    or (candidates and not release_matches(source, candidates))):
+                continue
+            digest = sha256_file(source)
+            if disk_copy and sha256_file(disk_copy) != digest:
+                continue
+            # A different dependency or sibling override can become visible
+            # after removing a mod's copy. Keep every copy in that case.
+            if any(sha256_file(peer) != digest for peer, _ in sources[1:]):
+                continue
+            for peer, packable_file in sources:
+                if packable_file:
+                    manifest["dedupe_bytes"]["campaign data → base"] += peer.stat().st_size
+                    peer.unlink()
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    for kind, size in manifest["dedupe_bytes"].items():
+        print(f"[release-dedupe] {kind}: {size} bytes", flush=True)
 
 LOSSLESS_IMG = {'.tga', '.png', '.jpg', '.jpeg'}
 
@@ -907,9 +1165,11 @@ def main(argv=None):
     sub.add_parser('selftest')
     p = sub.add_parser('rt-dump'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('dest'); p.add_argument('-n', type=int, default=40)
     p = sub.add_parser('gate'); p.add_argument('install'); p.add_argument('--strict', action='store_true')
+    p = sub.add_parser('release'); p.add_argument('install'); p.add_argument('source_paks')
     a = ap.parse_args(argv)
     if a.cmd == 'inventory': inventory(a.install, a.out); return 0
     if a.cmd == 'build': build(a.install, a.out_root, a.j, a.srcindex); return 0
+    if a.cmd == 'release': pack_release_base(a.install, a.source_paks); return 0
     if a.cmd == 'selftest': return selftest()
     if a.cmd == 'rt-dump': rt_dump(a.install, a.out_root, a.dest, a.n); return 0
     if a.cmd == 'verify': return verify(a.install, a.out_root)
