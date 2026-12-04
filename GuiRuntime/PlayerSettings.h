@@ -220,7 +220,7 @@ struct ModCampaigns {
     std::map<std::string, CampaignInfo> campaigns;
     std::vector<std::string> missions;   // playable mission FIT stems ([MissionSettings]) of a pack with no campaign FIT
     std::string tag, group, author;
-    bool manifest = false;
+    bool manifest = false, bundled = false;
 };
 inline bool isMc2xCampaign(const std::vector<ModCampaigns>& mods, std::string_view activePack) {
     return !activePack.empty() && std::any_of(mods.begin(), mods.end(), [&](const auto& mod) {
@@ -252,6 +252,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         ModCampaigns mod;
         mod.id = id;
         mod.manifest = manifestExists;
+        mod.bundled = json.is_object() && json.contains("bundled") && json["bundled"] == true;
         bool archives = false;
         for (fs::directory_iterator i(dir, ec), end; !ec && i != end; i.increment(ec)) archives |= i->path().extension() == ".fst";
         mod.problem = packProblem(json.is_discarded() ? nlohmann::json(1) : json, manifestExists, fs::is_directory(dir / "data", ec), archives, id);
@@ -356,9 +357,11 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
             if (mod.group.empty()) {
                 if (fit == "campaign" && stockCampaign) continue;
             } else if (stockPair && fit == "campaign" && !whole) continue;
-            if (own == 1 && (mod.group.empty() || !mod.tag.empty())) title = mod.name;
-            const auto suffix = title.find(" (MC2X");
-            if (suffix != std::string::npos) title.resize(suffix);
+            if (!mod.bundled) {
+                if (own == 1 && (mod.group.empty() || !mod.tag.empty())) title = mod.name;
+                const auto suffix = title.find(" (MC2X");
+                if (suffix != std::string::npos) title.resize(suffix);
+            }
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
             result.push_back({campaignKey(mod.id, fit), campaignSpelling(mod.tag.empty() ? title : "[" + mod.tag + "] " + title), mod.group, mod.author,
                               info.hash, info.size, info.missions, mod.manifest});

@@ -165,6 +165,27 @@ def test_archive_magic_any_extension(tmp_path, magic):
     assert guard.scan(archive) == [f"{name}: nested archive not allowed in release payload"]
 
 
+def test_mc2pak_members_and_aliases_are_guarded(tmp_path):
+    pack = tmp_path / "mod.mc2pak"
+    outer = tmp_path / "release.zip"
+    for aliases, payload, expected in (
+        ("data/tgl/copy.tga\tdata/tgl/clean.tga\tmod\n", b"clean", None),
+        ("", guard.TOKENS[0], "BattleTech content signature"),
+        ("data/tgl/x.uasset\tdata/tgl/clean.tga\tmod\n", b"clean", "forbidden asset/tool name"),
+    ):
+        with zipfile.ZipFile(pack, "w") as archive:
+            archive.writestr("mc2pak.json", "{}")
+            archive.writestr("data/tgl/clean.tga", payload)
+            archive.writestr("mc2pak.aliases", aliases)
+        with zipfile.ZipFile(outer, "w") as archive:
+            archive.write(pack, "mods/example/mod.mc2pak")
+        violations = guard.scan(outer)
+        if expected:
+            assert any(expected in violation for violation in violations), violations
+        else:
+            assert not violations
+
+
 def test_nested_zip_is_rejected_without_extraction(tmp_path):
     inner = io.BytesIO()
     with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as out:
