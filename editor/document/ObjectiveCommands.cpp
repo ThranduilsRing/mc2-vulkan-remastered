@@ -318,7 +318,7 @@ std::expected<void, LoadError> CommandHistory::reorderObjective(NodeId id, std::
     if (!result) return std::unexpected(result.error());
     return {};
 }
-std::expected<void, LoadError> CommandHistory::resolveObjectiveEntry(NodeId id, EntityId target)
+std::expected<void, LoadError> CommandHistory::resolveObjectiveEntry(NodeId id, EntityId target, bool retarget)
 {
     const auto reject = [&](std::string reason) -> std::expected<void, LoadError> {
         return std::unexpected(rejectObjective(std::move(reason)));
@@ -327,7 +327,10 @@ std::expected<void, LoadError> CommandHistory::resolveObjectiveEntry(NodeId id, 
     for (const auto& objective : document_.objectives()) for (const auto& list : objective.entries)
         for (const auto& entry : list) if (entry.section == id) selected = &entry;
     if (!selected || (selected->reference.status != ReferenceStatus::Missing &&
-        selected->reference.status != ReferenceStatus::Ambiguous)) return reject("entry_not_resolvable");
+        selected->reference.status != ReferenceStatus::Ambiguous &&
+        !(retarget && selected->reference.status == ReferenceStatus::Resolved)))
+        return reject("entry_not_resolvable");
+    if (selected->reference.target == target) return {};
     const auto* entity = document_.entity(target);
     if (!entity) return reject("missing_entity");
     auto fit = document_.fitBytes();

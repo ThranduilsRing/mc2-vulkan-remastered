@@ -1896,6 +1896,40 @@ TEST_CASE("objectives/resolve replaces carried status with a unique exported tar
     }
 }
 
+TEST_CASE("objectives/in-game edits survive mission reload")
+{
+    ReferenceFixture input;
+    input.targets = {{true, 10, 0, 1}, {true, 30, 0, 1}};
+    auto doc = MissionDocument::decode(input.fit(), input.pak(), "game-objectives", {});
+    REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.deleteObjective(doc->objectives().front().section));
+    const auto objective = history.addObjective(0);
+    REQUIRE(objective);
+    REQUIRE(history.setObjectiveText(*objective, "Title", {false, "Retake the pass"}));
+    REQUIRE(history.setObjectiveScalar(*objective, "Priority", std::int64_t{2}));
+    const auto success = history.addObjectiveCondition(*objective, 0, ConditionSpecies::destroyUnit, EntityId{1});
+    REQUIRE(success);
+    REQUIRE(history.resolveObjectiveEntry(*success, EntityId{2}, true));
+    const auto failure = history.addObjectiveCondition(*objective, 2, ConditionSpecies::elapsed);
+    REQUIRE(failure);
+    REQUIRE(history.setObjectivePayload(*failure, "Time", 120.0));
+    const auto path = scratch() / "game-objectives";
+    REQUIRE(doc->save(path, {}));
+    auto reopened = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {});
+    REQUIRE(reopened);
+    CHECK(reopened->fitBytes() == doc->fitBytes());
+    CHECK(std::ranges::equal(reopened->pakBytes(), doc->pakBytes()));
+    REQUIRE(reopened->objectives().size() == 1);
+    const auto& saved = reopened->objectives().front();
+    CHECK(reopened->objectiveScalar(saved.section, "Title")->value == Scalar{std::string("Retake the pass")});
+    CHECK(reopened->objectiveScalar(saved.section, "Priority")->value == Scalar{std::int64_t{2}});
+    REQUIRE(saved.entries[0].size() == 1);
+    CHECK(saved.entries[0].front().reference.target == EntityId{2});
+    REQUIRE(saved.entries[2].size() == 1);
+    CHECK(saved.entries[2].front().payload.at(0) == Scalar{120.0});
+}
+
 TEST_CASE("objectives/refused resolve logs once and preserves bytes revision dirty redo budget and future IDs")
 {
     for (int shape = 0; shape < 9; ++shape) {
