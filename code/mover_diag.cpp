@@ -4,6 +4,7 @@
 
 #include "mover_internal.h"
 #include "mc2fmt.h"
+#include "../GameOS/gameos/diagnostic_trace.h"
 
 
 void DebugMoveChunk (MoverPtr mover, MoveChunkPtr chunk1, MoveChunkPtr chunk2) {
@@ -506,6 +507,15 @@ void Mover::updateDebugWindow (GameDebugWindow* debugWindow) {
 }
 
 void Mover::printFireWeaponDebugInfo (GameObjectPtr target, glm::vec3* targetPoint, long chance, long aimLocation, long roll, WeaponShotInfo* shotInfo) {
+
+	if (aimLocation >= 0 && target && mc2_diag::tagEnabled("COMBAT")) {
+		char event[192];
+		mc2::fmt::to_buf(event, "{{\"ev\":\"called_shot\",\"wid\":{:d},\"tgt_wid\":{:d},\"weapon\":{:d},\"aim\":{:d},\"chance\":{:d},\"roll\":{:d},\"loc\":{:d}}}",
+			mc2::fmt::as_i32(getWatchID(false)), mc2::fmt::as_i32(target->getWatchID(false)),
+			mc2::fmt::as_i32(shotInfo->masterId), mc2::fmt::as_i32(aimLocation), mc2::fmt::as_i32(chance),
+			mc2::fmt::as_i32(roll), mc2::fmt::as_i32(shotInfo->hitLocation));
+		mc2_diag::writeEvent("COMBAT", 1, 0, event);
+	}
 
 	if (!CombatLog)
 		return;

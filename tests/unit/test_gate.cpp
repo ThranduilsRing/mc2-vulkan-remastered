@@ -100,6 +100,19 @@ TEST_CASE("called shot/Classic and the kill-switch: stock modifiers, no aimed mi
     CHECK(calledShotFloors(1, MECH_BODY_LOCATION_HEAD, 60.0f, false)[3] == doctest::Approx(60.0f * .08f));
     for (bool vehicle : {false, true}) CHECK_FALSE(calledShotHit(vehicle, 1, 0, false));
 }
+TEST_CASE("called shot/Floors over the full roll domain") {
+    const auto location = MECH_BODY_LOCATION_LARM;
+    for (const float unaimed : {60.0f, 20.0f}) {
+        const auto chance = static_cast<long>(calledShotFloors(called_shot::kFloors, location, unaimed)[3]);
+        for (const bool vehicle : {false, true}) {
+            long aimedImpacts = 0;
+            for (long roll = 0; roll < 100; ++roll)
+                if (roll < chance && calledShotHit(vehicle, called_shot::kFloors, location))
+                    ++aimedImpacts;
+            CHECK(aimedImpacts == (unaimed == 60.0f ? 45 : 20));
+        }
+    }
+}
 TEST_CASE("called shot/Off: no called shot for either side, aimed hit chance is the plain chance") {
     for (long loc : {long(MECH_BODY_LOCATION_HEAD), long(MECH_BODY_LOCATION_LARM), long(MECH_BODY_LOCATION_RLEG)})
         CHECK(calledShotFloors(0, loc, 60.0f)[3] == 60.0f);
