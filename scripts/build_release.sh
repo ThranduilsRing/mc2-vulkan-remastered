@@ -351,10 +351,6 @@ while IFS= read -r dll || [ -n "$dll" ]; do
     [ -f "$DEPLOY/$dll" ] || { echo "[engine] missing runtime: $dll"; exit 1; }
     cp "$DEPLOY/$dll" "$STAGE/engine/"
 done < "$REPO/scripts/release-dlls.txt"
-# Player docs at the install root cover SmartScreen, runtime and launch.
-# RELEASE_README has the full feature list, known issues, and GH issue
-# triage. license.txt + EULA.txt are required for any public distribution.
-cp "$REPO/RELEASE_README.md" "$STAGE/engine/"
 # Editor splashes at the deploy root (esplash.bmp, tacsplash.bmp).
 for f in "$DEPLOY"/esplash.bmp "$DEPLOY"/tacsplash.bmp; do
     [ -e "$f" ] && cp "$f" "$STAGE/engine/"
