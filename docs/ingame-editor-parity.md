@@ -65,3 +65,5 @@ Resource identifiers are from `editor/resource.rc`. Native file pickers are incl
 ## Porting order
 
 Catalog-based placement and object properties come first, followed by lances and alignment, navigation and patrol authoring, mission and briefing settings, and lighting and time-of-day. The tables continue to distinguish the starting coverage from work landed below.
+
+The in-game Place Tool adds searchable catalog selection, player and variant defaults, and placement on terrain. It uses the shared placement policy and mission document. Asset thumbnails, scatter, stamps and the remaining property fields stay on the backlog.

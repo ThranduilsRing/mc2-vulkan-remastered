@@ -2,6 +2,7 @@
 #include "mechcmd2_internal.h"
 #include "game_editor.h"
 #include "game_editor_input.h"
+#include "Gates/gate.h"
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
@@ -14,6 +15,7 @@
 #include "../editor/document/CommandHistory.h"
 #include "../editor/document/FileResolver.h"
 #include "../editor/document/ObjectCatalog.h"
+#include "../editor/document/PlacementPolicy.h"
 #include "imgui.h"
 #include "../3rdparty/ImGuizmo/ImGuizmo.h"
 #include "GuiRuntime.h"
@@ -44,6 +46,13 @@ Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool objectivesOpen = false;
+bool placementOpen = false, placementArmed = false;
+std::optional<ObjectCatalog> placementCatalog;
+std::optional<PlacementPolicy> placementPolicy;
+const CatalogEntry* placementEntry = nullptr;
+int placementPlayer = 0;
+unsigned placementVariant = 0;
+char placementSearch[80]{};
 NodeId areaPick;
 bool reload = false, revertRequested = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
@@ -93,6 +102,9 @@ void requestExit() {
 // Tear the editor mission down and return to where the player came from.
 void leave() {
     leaving = confirmExit = reload = revertRequested = false;
+    placementOpen = placementArmed = false;
+    placementEntry = nullptr;
+    placementCatalog.reset(); placementPolicy.reset();
     objects.clear(); history.reset(); document.reset();
     selected = {}; status.clear(); revision = ~std::uint64_t{};
     GuiRuntime::SetEditorMode(false);
@@ -130,6 +142,68 @@ void result(std::expected<void, LoadError> edit) {
     status = edit ? "Applied" : edit.error().reason;
     if (!edit && ui_script::enabled())
         std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
+}
+void drawPlacement() {
+    if (ImGui::Begin("Place Tool", &placementOpen)) {
+        if (!placementPolicy || !placementCatalog) {
+            ImGui::TextUnformatted("Object catalog or pilot tables unavailable");
+        } else {
+            ImGui::InputText("Search objects", placementSearch, sizeof placementSearch);
+            const auto search = identifier(placementSearch);
+            if (ImGui::BeginCombo("Object type", placementEntry ? placementEntry->displayName.c_str() : "Select an object")) {
+                for (const auto& entry : placementCatalog->entries()) {
+                    if (identifier(entry.displayName).find(search) == std::string::npos &&
+                        identifier(entry.stem).find(search) == std::string::npos) continue;
+                    ImGui::PushID(&entry);
+                    const auto label = entry.displayName + "###" + entry.stem;
+                    if (ImGui::Selectable(label.c_str(), placementEntry == &entry)) {
+                        placementEntry = &entry;
+                        placementVariant = 0;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SliderInt("Player (0–7)", &placementPlayer, 0, 7);
+            if (placementEntry && !placementEntry->variants.empty()) {
+                const auto label = std::to_string(placementVariant);
+                if (ImGui::BeginCombo("Variant", label.c_str())) {
+                    for (const auto& variant : placementEntry->variants)
+                        if (ImGui::Selectable(variant.name.c_str(), placementVariant == variant.index))
+                            placementVariant = variant.index;
+                    ImGui::EndCombo();
+                }
+            }
+            ImGui::BeginDisabled(!placementEntry);
+            if (ImGui::Button(placementArmed ? "Cancel placement" : "Place on map")) {
+                placementArmed = !placementArmed;
+                areaPick = {};
+            }
+            ImGui::EndDisabled();
+            if (placementArmed) ImGui::TextUnformatted("Click a terrain location");
+        }
+    }
+    ImGui::End();
+    if (!placementOpen) placementArmed = false;
+}
+void placeObject(const glm::vec3& hit) {
+    const auto* mapping = document->find("Player" + std::to_string(placementPlayer), "DefaultTeam");
+    const auto* team = mapping && mapping->value.size() == 1 ? std::get_if<std::int64_t>(&mapping->value[0]) : nullptr;
+    if (!team || *team < 0 || *team >= 8) {
+        status = "Selected player has no valid team";
+        return;
+    }
+    const PlacementChoice choice{placementPlayer, static_cast<std::int32_t>(*team), {{hit.x, hit.y, hit.z}, 0}, placementVariant};
+    auto placed = placementPolicy->make(*document, *placementEntry, choice)
+        .and_then([](const PlacementPlan& plan) { return plan.insert(*history); });
+    if (!placed) { result(std::unexpected(placed.error())); return; }
+    selected = *placed;
+    placementArmed = false;
+    reload = true;
+    status = "Object placed";
+    if (ui_script::enabled())
+        std::fprintf(stderr, "Editor placed: stem=%s id=%llu\n", placementEntry->stem.c_str(),
+            static_cast<unsigned long long>(selected.value));
 }
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
@@ -215,7 +289,7 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
             if (!edited && entry.policy.empty()) {
                 const auto fields = objectivePayloadSchema(entry);
                 if (std::ranges::any_of(fields, [](const auto& field) { return field.key == "TargetCenterX"; })) {
-                    if (ImGui::Button("Pick center on map")) areaPick = entry.section;
+                    if (ImGui::Button("Pick center on map")) { areaPick = entry.section; placementArmed = false; }
                     if (areaPick == entry.section) ImGui::TextWrapped("Click the terrain to set the center.");
                 }
                 for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
@@ -512,9 +586,15 @@ void load() {
         return data;
     };
     auto fit = bytes(".fit"), pak = bytes(".pak");
-    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods"});
-    const auto markers = resolver ? ObjectCatalog::load(*resolver, {}).navMarkerObjects()
-                                  : std::vector<std::uint32_t>{};
+    placementArmed = false;
+    placementEntry = nullptr;
+    placementCatalog.reset(); placementPolicy.reset();
+    auto resolver = FileResolver::mount({std::filesystem::current_path(), "mods", std::string(mc2::gate::str<"MC2_ACTIVE_MOD">())});
+    if (resolver) {
+        placementCatalog = ObjectCatalog::load(*resolver, {});
+        if (auto policy = PlacementPolicy::load(*resolver)) placementPolicy = std::move(*policy);
+    }
+    const auto markers = placementCatalog ? placementCatalog->navMarkerObjects() : std::vector<std::uint32_t>{};
     const bool loosePair = fitSource && pakSource && !fitSource->physicalPath.empty() &&
         !pakSource->physicalPath.empty() && !fitSource->pak && !pakSource->pak;
     auto loaded = loosePair
@@ -642,12 +722,21 @@ void draw() {
         if (ImGui::Button("Inspector")) focus();
         ImGui::SameLine();
         if (ImGui::Button("Objectives")) objectivesOpen = !objectivesOpen;
+        if (document && ImGui::Button("Place Tool")) {
+            placementOpen = !placementOpen;
+            if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
+        }
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
             if (ImGui::Button("Undo")) { history->undo(); sync(); }
             ImGui::EndDisabled(); ImGui::SameLine();
             ImGui::BeginDisabled(!history->canRedo());
-            if (ImGui::Button("Redo")) { history->redo(); sync(); }
+            if (ImGui::Button("Redo")) {
+                const auto count = document->entities().size();
+                history->redo();
+                reload |= document->entities().size() > count;
+                sync();
+            }
             ImGui::EndDisabled();
         }
         ImGui::BeginDisabled(!document);
@@ -707,7 +796,8 @@ void draw() {
         ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
     } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-        if (areaPick.value) areaPick = {};
+        if (placementArmed) placementArmed = false;
+        else if (areaPick.value) areaPick = {};
         else requestExit();
     }
     GuiRuntime::DrawEditorStyle();
@@ -741,6 +831,7 @@ void draw() {
                 eye->setPosition(glm::vec3(entity->position[0], entity->position[1], entity->position[2]), false);
     }
     ImGui::End();
+    if (placementOpen) drawPlacement();
     if (inspector) {
         if (focusInspector) {
             GuiRuntime::FocusEditorPanel("Inspector");
@@ -787,13 +878,16 @@ void draw() {
     const auto& io = ImGui::GetIO();
     const bool scene = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x+w && io.MousePos.y < y+h;
     if (scene && !io.WantCaptureMouse) {
-        if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            glm::vec3 hit;
+            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
+        } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
                 result(history->setObjectiveAreaCenter(areaPick, hit.x, hit.y));
                 areaPick = {};
             }
-        } else if (!areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        } else if (!placementArmed && !areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
@@ -859,7 +953,7 @@ void draw() {
         overlay->PopClipRect();
         glm::mat4 matrix = glm::translate(glm::mat4(1),glm::vec3(entity->position[0],entity->position[1],entity->position[2]));
         matrix = glm::rotate(matrix,glm::radians(static_cast<float>(entity->rotation)),glm::vec3(0,0,1));
-        if (!areaPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
+        if (!placementArmed && !areaPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
                 rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y),
                 ImGuizmo::WORLD,glm::value_ptr(matrix))) {
             Transform transformed{{matrix[3].x,matrix[3].y,matrix[3].z},glm::degrees(std::atan2(matrix[0].y,matrix[0].x))};
