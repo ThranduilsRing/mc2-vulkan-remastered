@@ -422,10 +422,7 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
         if (r.key.kind == Kind::Terrain) sbt = terrainBase + r.key.ordinal;
         else if (r.typeId < typeRowBase.size() && typeRowBase[r.typeId] != kNoRow) sbt = kPropRowBase + typeRowBase[r.typeId];
         uint8_t mask = kMaskStatic;
-        float canopy[3];
-        if (r.key.kind == Kind::StaticProp && (r.flags & 2u) == 0u && mc2PeekStaticPropTreeCanopy(r.typeId, canopy)) {
-            mask = kMaskTree;
-        } else if (r.key.kind == Kind::StaticProp && r.typeId < typeRowBase.size() && typeRowBase[r.typeId] != kNoRow) {
+        if (r.key.kind == Kind::StaticProp && r.typeId < typeRowBase.size() && typeRowBase[r.typeId] != kNoRow) {
             const uint32_t first = typeRowBase[r.typeId];
             uint32_t end = static_cast<uint32_t>(propRows.size());
             for (uint32_t base : typeRowBase) if (base > first && base < end) end = base;
@@ -436,6 +433,12 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
             }
             const bool eligible = sunPropEligible(r.flags, materials);
             mask |= sunPropMask(eligible, cutout);
+            float canopy[3];
+            if (first < end && (r.flags & 2u) == 0u && mc2PeekStaticPropTreeCanopy(r.typeId, canopy)) {
+                mask |= kMaskTree;
+                // Procedural leaf candidates need the tree query; the original prop query still handles rigid trunks.
+                if (propRows[first].canopy[1] > 0.0f) mask = kMaskTree;
+            }
             if (!eligible && (r.flags & 4u) != 0) ++s.deadSway;
             else if (!eligible) ++s.deadUntextured;   // some packet has no albedo layer: opaque in the raster too (untextured samples vec4(1))
         } else if (r.key.kind == Kind::StaticProp) {
@@ -1519,7 +1522,7 @@ static void updatePropsNow(uint64_t propVbo) {
                 if (opaquePart) partRow.flags &= ~kMatCutout;
                 perType[k].push_back({partFirst[part], partTris[part], opaquePart});
                 // MC2_VK_RT_SELFTEST targets: every triangle of the type, narrowed to candidates after the packet loop.
-                for (uint32_t tri = 0; selftest && tri < partTris[part]; ++tri) {
+                for (uint32_t tri = 0; selftest && canopy[1] <= 0.0f && tri < partTris[part]; ++tri) {
                     float v[9];
                     for (int j = 0; j < 3; ++j) position(indices[partFirst[part] + 3 * tri + j], &v[3 * j]);
                     const float e1[3] = {v[3] - v[0], v[4] - v[1], v[5] - v[2]}, e2[3] = {v[6] - v[0], v[7] - v[1], v[8] - v[2]};
@@ -1730,6 +1733,7 @@ void invalidateProps() {
     retireEach(ctx, s.propBlas);
     s.propPool.retireAll(ctx);   // every structure above holds its own reference to a pool buffer, so a pool outlives the GPU's use of its last structure
     s.propTried.clear();
+    s.swayPadding.clear();
     s.instances.clear();
     s.objectIds.clear();
     s.propVbo = 0;

@@ -48,7 +48,7 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 // Static props (mask 0x0C = opaque set | alpha-cut set) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
 // movers-only TLAS rebuilt when a pose changed. Penumbra rays are props only; a mover casts one hard ray (rtSunMoverVisibility).
 // Both ray-mask bits describe props: opaque (0x04) and alpha-cut (0x08), not scene categories.
-// Trees retain raster shadows; hiding props must exclude both ray-traced material sets.
+// Hiding props excludes both ray-traced material sets.
 #ifdef DEBUG_VIEW_VK_GLSL
 #define RT_SUN_PROP_MASK (dvHidden(DV_PROPS) ? 0 : 0x0C)
 #else
@@ -139,6 +139,9 @@ bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin,
 
 float rtSunTreeVisibility(vec3 origin, vec3 dir) {
     if (sunTreesPresent == 0u) return 1.0;
+#ifdef DEBUG_VIEW_VK_GLSL
+    if (dvHidden(DV_TREES)) return 1.0;
+#endif
     rayQueryEXT query;
     rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10, origin, 0.5, dir, 512.0);
     while (rayQueryProceedEXT(query)) {
@@ -168,12 +171,13 @@ float rtSunTreeShadow(vec3 worldPos, vec3 N) {
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
 layout(set=0, binding=22) uniform sampler2D treeFreeGroundMask;
 float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
-    if (sunTreesPresent == 0u || weight <= 0.0 || textureSize(treeFreeGroundMask, 0).x <= 1 || sunShadowFloor(0.4) >= 0.999)
-        return baked;
     float span = 128.0 * float(max(uT.mapSide - 1, 1));
     vec2 uv = vec2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
+    vec2 uvDx = dFdx(uv), uvDy = dFdy(uv);
+    if (sunTreesPresent == 0u || weight <= 0.0 || textureSize(treeFreeGroundMask, 0).x <= 1 || sunShadowFloor(0.4) >= 0.999)
+        return baked;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return baked;
-    float terrainAndProps = mix(sunShadowFloor(0.4), 1.0, texture(treeFreeGroundMask, uv).r);
+    float terrainAndProps = mix(sunShadowFloor(0.4), 1.0, textureGrad(treeFreeGroundMask, uv, uvDx, uvDy).r);
     float nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N));
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
     return mix(baked, mix(nearShadow, 1.0, under), weight);

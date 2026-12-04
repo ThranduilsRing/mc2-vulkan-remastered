@@ -8,7 +8,7 @@
 // MEMBERSHIP: the full registry, never the camera frustum: off-screen geometry is in the TLAS so a ray leaving the view still hits it.
 // FOG OF WAR: terrain and static props are map geometry that the raster draws under the fog too (the fog darkens them, it does not hide them), so every one
 // is ray-visible. Movers (part 2) are gameplay-hidden outside sensor range and must enter with an instance mask a consumer can exclude.
-// GEOMETRY: props trace their raster mesh (the colour-prop VBO; tree sway (flags bit 2) is not applied), one BLAS geometry per non-empty packet; a packet
+// GEOMETRY: props trace their raster mesh (the colour-prop VBO), one BLAS geometry per non-empty packet; a packet
 // the raster alpha-tests (vegetation, fences) is a NON-OPAQUE geometry that a ray query must alpha-test (MATERIALS below), every other geometry is OPAQUE. Terrain traces the terrain_tier1.vert surface: the 4x visual-bake grid (hiresNearHeight's interior path) when the bake is loaded, else the
 // coarse 128-unit grid, split per quad by the shared terrain_diagonal.h rule (as the raster patches), cut into the kTerrainTileCoarse world tiles (one BLAS each). The per-patch visualMode 0 (GL keeps
 // a few patches undisplaced) is not mirrored: the traced surface is displaced everywhere the bake exists. TLAS space is MC2 world (x, y, z up).
@@ -120,7 +120,7 @@ struct Record {
     Key key;
     uint32_t typeId = 0;          // static props: the registry typeID (the BLAS slot); terrain: 0
     float transform[12] = {};     // row-major 3x4, object -> TLAS space
-    uint32_t flags = 0;           // raster instance flags: sway excludes a sun caster
+    uint32_t flags = 0;           // raster instance flags, including leaf sway
 };
 
 // The 24-bit instance custom index holds a bounded ID only: a static prop's per-type object ID (0x100000 | recipe) or terrain's 0. A 32-bit generational
