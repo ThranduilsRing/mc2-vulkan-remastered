@@ -4,11 +4,12 @@
     py -3 tools/box_run.py --gpu auto -- smoke-lite
     py -3 tools/box_run.py --gpu 0 -- smoke-lite capture:mc2_01:mc2_01_saved_205644 determinism:mc2_10
     py -3 tools/box_run.py --seed          # once: build the golden install on the box (needs the Windows golden)
+    py -3 tools/box_run.py --resume RUN_ID
 
 Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to the box mirror, clang build in
 /workspace/lanes/box-lane-NN/src (worktree slot, reused across branches), install = hardlink copy of the golden install
 (big immutable data linked, the rest copied) + deploy_payload, run the rows, copy reports back to
-G:/mc2-proofs/box/<worktree>/<sha8>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
+G:/mc2-proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
 Rows: ab:<before-ref> (day + night A/B against HEAD, plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem> | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
 nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
@@ -526,7 +527,7 @@ for row in "${ROWS[@]}"; do
                  cmd="grep -q '^CMAKE_HOME_DIRECTORY:INTERNAL=/' build64-tests/CMakeCache.txt 2>/dev/null || rm -rf build64-tests; cmake -S \$PWD/tests/unit -B \$PWD/build64-tests -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS=-stdlib=libc++ -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && nice -n 19 ninja -C build64-tests -j$BUILD_J -k 0 mc2_tests && cd build64-tests && { ./mc2_tests --no-breaks --test-case-exclude=\"\$(grep -v '^#' ../tests/unit/box_exclude.txt | sed 's/ *#.*//' | paste -sd,)\" -r=xml -o=unit.xml > unit_out.txt 2>&1; python3 ../tools/box/unit_report.py unit.xml unit_out.txt; }" ;;   # verdict = doctest XML (should_fail controls are counted as controls, never as red)
                  # cwd = the build dir: cmake emits sources relative to it, so a __FILE__-relative test finds its files only from there.
                  # tests/unit/box_exclude.txt: the cases that are data- or ABI-dependent on this box, each with its reason (tracked, not a ratchet row)
-    lint)        cmd="python3 tools/lane_merge.py --lint HEAD" ;;   # CPU-only: lane_merge's own lint (exit code = verdict) against the mirror's claude/nifty-mendeleev
+    lint)        cmd="python3 tools/lane_merge.py --lint HEAD --base claude/nifty-mendeleev" ;;   # sync_nifty provisions this ref
     unit-san)    # same doctest tier under clang ASan+UBSan in its OWN tree (build64-tests-san); UBSan recovers (all findings listed) and is counted from log_path files
                  SANF="-fsanitize=address,undefined -fno-sanitize=vptr -fsanitize-recover=address -fno-omit-frame-pointer"   # vptr off: the harness links stub subsets of the engine, so typeinfo for Mover/Appearance is never emitted and a vptr check only fails the link
                  cmd="cmake -S tests/unit -B build64-tests-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS='-stdlib=libc++ $SANF' -DCMAKE_C_FLAGS='$SANF' -DCMAKE_EXE_LINKER_FLAGS='-fuse-ld=lld $SANF' -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && nice -n 19 ninja -C build64-tests-san -j$BUILD_J -k 0 mc2_tests && cd build64-tests-san && rm -f \$OUT/ubsan.* \$OUT/asan.* && ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=\$OUT/asan UBSAN_OPTIONS=print_stacktrace=1:log_path=\$OUT/ubsan ./mc2_tests --no-breaks; rc=\$?; n=\$(cat \$OUT/ubsan.* 2>/dev/null | grep -c 'runtime error'); a=\$(cat \$OUT/asan.* 2>/dev/null | grep -c 'ERROR: AddressSanitizer'); echo \"[san] rc=\$rc ubsan_findings=\$n asan_findings=\$a\"; [ \$rc = 0 ] && [ \$n = 0 ] && [ \$a = 0 ]" ;;
@@ -760,6 +761,7 @@ checkpoint() (
   set -euo pipefail
   cd "$1"
   job=$2; part=$3
+  touch "$job/next-mark"
   mkdir -p .tails
   for log in *.log; do
     if [ -f "$log" ] && [ "$log" -nt "$job/mark" ]; then
@@ -770,7 +772,7 @@ checkpoint() (
     -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \) -print0 |
     tar cf "$job/$part.tmp" --null -T -
   mv "$job/$part.tmp" "$job/$part.tar"
-  touch "$job/mark"
+  mv "$job/next-mark" "$job/mark"
 )
 '''
 
