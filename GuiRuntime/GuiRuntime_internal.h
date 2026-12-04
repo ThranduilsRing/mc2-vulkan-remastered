@@ -37,9 +37,6 @@
 #include "../GameOS/gameos/render_backend_select.h"
 #endif
 
-#else
-#include <unistd.h>
-#endif
 
 // Globals defined in GuiRuntime.cpp (or elsewhere in the engine) that the split pieces share.
 extern void __stdcall gos_InvalidateRenderStateCache();

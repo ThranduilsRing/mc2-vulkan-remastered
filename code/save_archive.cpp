@@ -247,7 +247,7 @@ bool writeFile(const std::filesystem::path& path, Document document, Diagnostic 
     Archive errors(diagnostic);
     Bytes bytes;
     if (!encode(std::move(document), bytes, diagnostic)) return false;
-    if (const char* error = mc2::platform::WriteStagedFile(path, bytes)) errors.reject(error);
+    if (const auto* error = mc2::platform::WriteStagedFile(path, bytes)) errors.reject(error);
     return errors.good();
 }
 
