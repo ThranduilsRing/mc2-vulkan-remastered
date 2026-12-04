@@ -1,6 +1,7 @@
 """tools/assets: the pack builder's lossless round trip, alias dedupe, gray / PNG-named-TGA conversion, and the tgl sidecar classifier."""
 import io
 import json
+import struct
 import sys
 import zipfile
 from pathlib import Path
@@ -17,6 +18,36 @@ import tgl_audit  # noqa: E402
 
 def _tga(path, arr, mode):
     PIL.fromarray(arr, mode).save(path)
+
+
+def test_release_tree_details_keep_all_manifest_and_external_consumers(tmp_path):
+    levels = [np.full((8, 8, 4), 255, dtype=np.uint8), np.zeros((4, 4, 4), dtype=np.uint8)]
+    texture = pa.build_ktx2(levels)
+    for name in ("a", "b", "external-glb", "external-gltf"):
+        (tmp_path / f"{name}.ktx2").write_bytes(texture + (b"\0" if name == "b" else b""))
+    (tmp_path / "metadata.ktx2").write_bytes(pa.build_ktx2(levels, kvd=pa.kvd_for("other")))
+    gltf = {"images": [{"uri": "external%2Dglb.png"}]}
+    chunk = json.dumps(gltf).encode()
+    chunk += b" " * (-len(chunk) % 4)
+    (tmp_path / "lod1.glb").write_bytes(struct.pack("<4sIIII", b"glTF", 2, 20 + len(chunk),
+                                                    len(chunk), 0x4E4F534A) + chunk)
+    (tmp_path / "worn.gltf").write_text(json.dumps({"images": [{"uri": "external-gltf.ktx2"}]}))
+    slots = [{"normal": "b.ktx2", "orm": "metadata.ktx2"},
+             {"albedo": "b.ktx2", "teamMask": "external-glb.ktx2"}]
+    models = {"overrides": [
+        {"source": "worn.gltf", "lods": [{"lod": 1, "source": "lod1.glb"}],
+         "materials": {"slots": slots}},
+        {"source": "lod1.glb", "materials": {"slots": [{"normal": "a.ktx2", "orm": "external-gltf.ktx2"}]}},
+    ]}
+    manifest = tmp_path / "models.json"
+    manifest.write_text(json.dumps(models))
+
+    assert pa.dedupe_release_tree_textures(tmp_path) == len(texture) + 1
+    slots[0]["normal"] = slots[1]["albedo"] = "a.ktx2"
+    assert json.loads(manifest.read_text()) == models
+    assert sorted(path.stem for path in tmp_path.glob("*.ktx2")) == [
+        "a", "external-glb", "external-gltf", "metadata"]
+    assert (tmp_path / "a.ktx2").read_bytes() == texture
 
 
 def test_classifier_classes():
@@ -328,6 +359,8 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
     alias = 'data/textures/fallback.burnin.jpg.ktx2'
     aliased = 'data/textures/aliased.burnin.jpg'
     tier = 'data/tgl/1024/paint.ktx2'
+    unused_height = 'data/missions/test.beauty/visual_height_16x.r32'
+    used_height = 'data/missions/test.beauty/visual_height_4x.r32'
     pack = source / 'loose.mc2pak'
     pa.pack_zip(source / 'stock.mc2pak', [(sky, b'loose sky', None)], 'stock')
     pa.pack_zip(pack, [
@@ -339,7 +372,8 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
     ], 'data', carried_aliases=[f'{alias}\t{aliased}.ktx2\tdata\n'])
     for name, content in [(sky, b'loose sky'), (burnin, b'loose JPEG'), (empty, b''),
                           (rejected, b'PK\x03\x04nested archive'),
-                          (aliased, b'loose JPEG'), (tier, b'loose tier')]:
+                          (aliased, b'loose JPEG'), (tier, b'loose tier'),
+                          (unused_height, b'16x'), (used_height, b'4x')]:
         path = stage / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
@@ -359,6 +393,9 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
     assert (stage / sky).read_bytes() == b'loose sky'
     assert (stage / burnin).read_bytes() == b'loose JPEG'
     assert not (stage / rejected).exists()
+    assert savings['unused 16x heights'] == 3
+    assert not (stage / unused_height).exists()
+    assert (stage / used_height).read_bytes() == b'4x'
 
 
 def test_release_base_packing_preserves_campaign_layers(tmp_path):
