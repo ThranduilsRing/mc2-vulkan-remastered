@@ -83,7 +83,8 @@ State& state() { return s; }
 VKAPI_ATTR VkResult VKAPI_CALL vkGetDeviceFaultInfoEXT(VkDevice, VkDeviceFaultCountsEXT* c, VkDeviceFaultInfoEXT* i) {
     ++calls;
     if(mode==2 || (mode==3 && i)) return VK_ERROR_UNKNOWN;
-    if(!i) { c->addressInfoCount=1; c->vendorInfoCount=1; return VK_SUCCESS; }
+    if(!i) { c->addressInfoCount=1; c->vendorInfoCount=1; c->vendorBinarySize=4096; return VK_SUCCESS; }
+    if(c->vendorBinarySize!=0 || i->pVendorBinaryData) return VK_ERROR_UNKNOWN;
     std::strcpy(i->description,"synthetic page fault");
     i->pAddressInfos[0].reportedAddress=0x12345678000;
     i->pAddressInfos[0].addressType=VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT;
@@ -91,7 +92,7 @@ VKAPI_ATTR VkResult VKAPI_CALL vkGetDeviceFaultInfoEXT(VkDevice, VkDeviceFaultCo
     std::strcpy(i->pVendorInfos[0].description,"synthetic vendor");
     i->pVendorInfos[0].vendorFaultCode=0x42;
     i->pVendorInfos[0].vendorFaultData=0x99;
-    return VK_SUCCESS;
+    return VK_INCOMPLETE;
 }
 ''' + collect + snapshot + r'''
     CloseHandle(f);
