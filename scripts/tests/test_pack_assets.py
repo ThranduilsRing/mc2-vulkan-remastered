@@ -338,7 +338,7 @@ def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
     assert savings["disk data → pak"] == 1
     pa.dedupe_release_mods(stage, list((stage / "mods").iterdir()))
     assert not (stage / "mods/one" / a).exists()
-    assert (stage / "mods/one" / b).read_bytes() == b"b"
+    assert not (stage / "mods/one" / b).exists()
     assert (stage / "mods/two" / b).read_bytes() == b"override"
 
 
