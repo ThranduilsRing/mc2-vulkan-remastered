@@ -60,6 +60,7 @@ static std::unordered_map<std::string, ModFileEntry> g_modIndex;
 // Built alongside g_modIndex in IndexModData; queried at level-2 emit.
 static std::unordered_map<std::string, std::vector<std::string>> g_shadowedBy;
 static std::string g_activeModId;
+static std::unordered_set<std::string> g_stockCompatTextures;
 static std::string g_modsAbsRoot;   // absolute mods root with trailing '/', set by InitModSearchPaths
 static std::unordered_map<std::string, int> g_modPriority;
 // mod.json "capabilities" per mounted mod id (active + deps). A package capability switches on the
@@ -520,11 +521,21 @@ static void IndexModDataCached(
 
 // The compat kits carry legacy binary mech art. Detached-arm shapes identify the
 // chassis; its appearance INI supplies explicit LOD and shadow names.
+static bool stockCompatTexture(const std::string& key)
+{
+    constexpr std::string_view dir = "data/tgl/";
+    if (!key.starts_with(dir) || !key.ends_with(".tga")) return false;
+    const auto sizeEnd = key.find('/', dir.size());
+    return sizeEnd != std::string::npos && sizeEnd > dir.size() &&
+        key.find_first_not_of("0123456789", dir.size()) == sizeEnd &&
+        g_stockCompatTextures.contains(key.substr(sizeEnd + 1));
+}
+
 static std::unordered_set<std::string> compatMechAssets(
     const std::unordered_map<std::string, const ModFileEntry*>& files)
 {
     constexpr std::string_view dir = "data/tgl/";
-    std::unordered_set<std::string> models, textures;
+    std::unordered_set<std::string> models;
     for (const auto& [key, entry] : files) {
         if (!key.starts_with(dir) || key.find('/', dir.size()) != std::string::npos || !key.ends_with("leftarm.tgl"))
             continue;
@@ -564,14 +575,8 @@ static std::unordered_set<std::string> compatMechAssets(
             if (!binary.read(reinterpret_cast<char*>(&texture), sizeof(texture))) break;
             const auto name = NormalizeKey(std::string_view(texture.textureName,
                 std::find(std::begin(texture.textureName), std::end(texture.textureName), '\0')));
-            textures.insert(name.substr(name.find_last_of('/') + 1));
+            g_stockCompatTextures.insert(name.substr(name.find_last_of('/') + 1));
         }
-    }
-    for (const auto& [key, entry] : files) {
-        if (!key.starts_with(dir) || !key.ends_with(".tga")) continue;
-        const auto sizeEnd = key.find('/', dir.size());
-        if (sizeEnd != std::string::npos && key.find_first_not_of("0123456789", dir.size()) == sizeEnd &&
-            textures.contains(key.substr(sizeEnd + 1))) models.insert(key);
     }
     return models;
 }
@@ -865,6 +870,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     g_modPriority.clear();
     g_shadowedBy.clear();
     g_activeModId.clear();
+    g_stockCompatTextures.clear();
     g_modCapabilities.clear();
 
     // Parse MC2_LOG_FILE_RESOLVE: absent/empty -> 0; any non-numeric non-empty -> 1 (compat);
@@ -1105,7 +1111,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         size_t before = g_modIndex.size();
         if (mc2::mods::stockCompatModels(stockMode, dep)) {
             for (const auto& [key, entry] : compatLayers[i]) {
-                if (!mechAssets.contains(key)) continue;
+                if (!mechAssets.contains(key) && !stockCompatTexture(key)) continue;
                 const auto [where, inserted] = g_modIndex.try_emplace(key, entry);
                 if (!inserted)
                     g_shadowedBy[key].push_back(dep);
@@ -1225,6 +1231,11 @@ namespace mc2::vfs::internal {
 const std::unordered_map<std::string, ModFileEntry>& modIndex() { return g_modIndex; }
 const std::unordered_map<std::string, std::vector<std::string>>& modShadowedBy() { return g_shadowedBy; }
 const std::unordered_map<std::string, int>& modPriority() { return g_modPriority; }
+bool allowsPackedModEntry(std::string_view modId, const std::string& key)
+{
+    // Shapes and their INIs stay loose. Only their referenced textures can be packed.
+    return !mc2::mods::stockCompatModels(g_activeModId.empty(), modId) || stockCompatTexture(key);
+}
 const std::string& modsAbsRoot() { return g_modsAbsRoot; }
 bool shouldSearchMods(std::string_view fileName) { return ShouldSearchMods(fileName); }
 bool isAbsolutePath(std::string_view p) { return IsAbsolutePath(p); }

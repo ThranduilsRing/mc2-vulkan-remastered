@@ -611,7 +611,7 @@ def pack_shared_release_data(root, mods):
     for mod in mods:
         by_key = {}
         for source, rel in walk(mod):
-            if release_packable(rel):
+            if not rel.lower().startswith("data/missions/") and release_packable(rel):
                 by_key.setdefault(release_key(rel), []).append((source, rel))
         for entries in by_key.values():
             if len(entries) == 1:
@@ -655,7 +655,7 @@ def pack_shared_release_data(root, mods):
                           f"{source.stat().st_size} {unit}", flush=True)
                     source.unlink()
         for owner in owners:
-            mounts.setdefault(owner, []).append(unit)
+            mounts.setdefault(owner, []).extend(parts)
     return packs, mounts
 
 
@@ -770,7 +770,7 @@ def prune_campaign_copies(root, manifests):
 
     def eligible(rel):
         # Campaign discovery and terrain sidecars also use native directory scans.
-        return not rel.startswith(("data/campaign/", "data/campaigns/", "data/model_overrides/",
+        return not rel.startswith(("data/campaign/", "data/campaigns/", "data/missions/", "data/model_overrides/",
                                    "data/defs/equipment/")) and ".beauty/" not in rel
 
     def drop(mod, rel, rule):

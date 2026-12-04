@@ -217,6 +217,57 @@ TEST_CASE("pak/shared release campaign ranks above selected add-ons") {
     mc2::vfs::rebuild();
     CHECK(read(key) == "b");
     CHECK(read("data/art/other.tga") == "o");
+    save("mods/campaign/.release-packs", {});
+    mc2::vfs::rebuild();
+    CHECK(read(key) == "a");
+    const std::string declared = "paks/shared-1-2.mc2pak\n";
+    save("mods/campaign/.release-packs", Bytes(declared.begin(), declared.end()));
+    mc2::vfs::rebuild();
+    CHECK(read(key) == "b");
+    CHECK(mc2::vfs::candidates("data/art/other.tga").empty());
+}
+
+TEST_CASE("pak/stock compatibility filters shared object tables and sound") {
+    Scratch s;
+    const auto* active = mc2::gate::name<"MC2_ACTIVE_MOD">();
+    const auto* deps = mc2::gate::name<"MC2_MOD_DEPS">();
+    struct Clear {
+        const char* active;
+        const char* deps;
+        ~Clear() { _putenv_s(active, ""); _putenv_s(deps, ""); InitModSearchPaths("mods"); }
+    } clear{active, deps};
+    fs::create_directories("mods/mc2x-compat/data/tgl");
+    const std::string skin = "shared_skin.tga";
+    Bytes shape{0xaf, 0xec, 0xfd, 0xba, 1, 0, 0, 0, 1, 0, 0, 0};
+    shape.insert(shape.end(), skin.begin(), skin.end());
+    shape.resize(12 + 268);
+    save("mods/mc2x-compat/data/tgl/atlasleftarm.tgl", shape);
+    fs::create_directories("mods/campaign/data");
+    const std::string list = "paks/shared-1.mc2pak\npaks/sound.mc2pak\n";
+    save("mods/mc2x-compat/.release-packs", Bytes(list.begin(), list.end()));
+    const std::vector<mc2::vfs::PakZip::Source> sources{{"mod", "0000000000000000", 0, 0}};
+    std::string error;
+    const char* table = "data/objects/object2.pak";
+    const char* voice = "data/sound/voice.wav";
+    const char* texture = "data/tgl/128/shared_skin.tga";
+    mc2::vfs::PakWriter shared("paks/shared-1.mc2pak", sources);
+    REQUIRE(shared.add(table, "mod", Bytes{'x'}, &error));
+    REQUIRE(shared.add(texture, "mod", Bytes{'t'}, &error));
+    REQUIRE(shared.finish(&error));
+    mc2::vfs::PakWriter sound("paks/sound.mc2pak", sources);
+    REQUIRE(sound.add("mods/mc2x-compat/data/sound/voice.wav", "mod", Bytes{'x'}, &error));
+    REQUIRE(sound.finish(&error));
+    _putenv_s(deps, "mc2x-compat");
+    InitModSearchPaths("mods");
+    mc2::vfs::rebuild();
+    CHECK(mc2::vfs::candidates(table).empty());
+    CHECK(mc2::vfs::candidates(voice).empty());
+    CHECK(read(texture) == "t");
+    _putenv_s(active, "campaign");
+    InitModSearchPaths("mods");
+    mc2::vfs::rebuild();
+    CHECK(read(table) == "x");
+    CHECK(read(voice) == "x");
 }
 
 TEST_CASE("pak/corruption structural bounds and unsupported fallback") {
