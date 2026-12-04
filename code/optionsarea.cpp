@@ -260,9 +260,17 @@ void OptionsXScreen::render()
 	rects[1].setColor( 0xff000000 );
 	rects[1].render();
 	gos_SetRenderState( gos_State_IsHUD, 1 );
+	rects[1].setColor( 0 );
+	// The Graphics ImGui window composites above legacy dialog art. When a
+	// modal owns the screen, submit only the modal over the black background.
+	if ( bShowWarning )
+	{
+		LogisticsOneButtonDialog::instance()->render();
+		return;
+	}
+
 	if ( curTab < 2 )
 		tabAreas[curTab]->render();
-	rects[1].setColor( 0 );
 	LogisticsScreen::render();
 
 
@@ -270,11 +278,6 @@ void OptionsXScreen::render()
 
 	if ( curTab >= 2 )
 		tabAreas[curTab]->render();
-
-	if ( bShowWarning )
-	{
-		LogisticsOneButtonDialog::instance()->render();
-	}
 }
 
 int	OptionsXScreen::handleMessage( unsigned long message, unsigned long who)
@@ -353,7 +356,10 @@ void OptionsXScreen::update()
 	{
 		LogisticsOneButtonDialog::instance()->update();
 		if ( LogisticsOneButtonDialog::instance()->isDone() )
+		{
+			LogisticsOneButtonDialog::instance()->end();
 			bDone = true;
+		}
 
 		return;
 	}
@@ -361,6 +367,8 @@ void OptionsXScreen::update()
 	else
 	{
 		LogisticsScreen::update();
+		if ( bShowWarning )
+			return;
 
 		tabAreas[curTab]->update();
 		if ( curTab == 0 && !defsHelpHovered && tabAreas[0]->hasDefsUiPage() )
@@ -774,7 +782,15 @@ void OptionsGraphics::drawPanel()
 					beginRow("Video card", "Graphics adapter used by the game. Applied when you press ACCEPT.");
 					{
 						const int cards = cardList.ListBox().GetItemCount();
-						if (cards > 0)
+						// Vulkan exposes the active adapter only. A read-only field
+						// avoids drawing that same name in a redundant pop-up.
+						if (cards == 1)
+						{
+							const auto* card = static_cast<const aTextListItem*>(cardList.ListBox().GetItem(0));
+							ImGui::AlignTextToFramePadding();
+							ImGui::TextUnformatted(card->getText());
+						}
+						else if (cards > 1)
 						{
 							const auto cardName = [&](int i) {
 								aTextListItem* t = dynamic_cast<aTextListItem*>(cardList.ListBox().GetItem(i));
