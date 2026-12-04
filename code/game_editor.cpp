@@ -228,6 +228,12 @@ void enter(bool menu) {
     defaultedMission = !missionName[0];
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
 }
+bool confirmWindowClose() {
+    if (!GuiRuntime::IsEditorMode() || !hasEdits()) return false;
+    confirmExit = true;
+    return true;
+}
+
 void tick() {
     if (!GuiRuntime::IsEditorMode() || !mission || !mission->isActive()) return;
     if (leaving) { leave(); return; }
