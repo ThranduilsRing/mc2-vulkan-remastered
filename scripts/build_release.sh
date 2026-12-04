@@ -196,9 +196,7 @@ for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
 done
 rm -f "$OUTDIR/mc2-gamedata.zip"
 rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
-if [ -d "$STAGE/gamedata/data/model_overrides" ]; then
-    ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
-fi
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
 # data/hdr and data/textures are split out so mc2-gamedata.zip stays under GitHub's 2 GiB asset cap.
 rm -f "$OUTDIR/mc2-gamedata-pt3.zip" "$OUTDIR/mc2-gamedata-pt4.zip"
 ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt3.zip" data/hdr ) >/dev/null
