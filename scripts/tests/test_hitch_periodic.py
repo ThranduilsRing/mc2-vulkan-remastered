@@ -158,9 +158,12 @@ def test_memory_tick_keeps_bench_and_connected_plots_without_duplicate_poll():
     assert tick.index('publishSnapshot();') < tick.index('frame % kPlotEveryFrames')
     destroy = between(source("vulkan_context.cpp"), 'void VulkanContext::destroy()', 'bool VulkanContext::deviceLocalMemory')
     assert destroy.index('mc2::gpumem::finish();') < destroy.index('vmaDestroyAllocator(')
-    plot = tick.split('if (!TracyIsConnected) return;', 1)[1]
+    plot = tick.split('if (!TracyIsConnected || !mc2::platform::GpuAdapterRule()) return;', 1)[1]
     assert 'if (!mc2::battlebench::output)' in plot
-    assert plot.count('QueryVideoMemoryInfo') == 1
+    assert plot.count('mc2::platform::QueryGpuMemory(renderAdapterLuid, true)') == 1
+    native = (ROOT / 'Platform/win32/GpuMemory.cpp').read_text(encoding='utf-8')
+    query = between(native, 'GpuMemory QueryGpuMemory(', 'const char* GpuAdapterRule()')
+    assert query.count('QueryVideoMemoryInfo') == 1
     assert 'if (snapshot.dxgiProcessUsageBytes >= 0)' in plot
     assert 'TracyPlot("VRAM.Process.MB"' in plot
 
