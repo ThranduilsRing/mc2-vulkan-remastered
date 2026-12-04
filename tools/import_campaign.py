@@ -23,6 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import console_child
 from smoke_lib.child_registry import pid_alive
 
+EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
+
 
 def fst_entries(path):
     try:
@@ -64,6 +66,8 @@ def source_files(root):
                 raise ValueError(f"Linked source paths are unsupported: {p}")
         for name in files:
             p = Path(directory) / name
+            if p.suffix.lower() in EXECUTABLE_SUFFIXES:
+                continue
             rel = safe_path(p.relative_to(root).as_posix())
             if flat:
                 rel = "data/" + rel
@@ -727,7 +731,7 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
                     if rel.startswith(f"mods/{mod.name}/"):
                         write(rel, deploy / rel)
                 for path in sorted((mod / "data").rglob("*")):
-                    if not path.is_file():
+                    if not path.is_file() or path.suffix.lower() in EXECUTABLE_SUFFIXES:
                         continue
                     rel = path.relative_to(mod)
                     if mod in campaign_mods and rel.parts[:2] == ("data", "campaign"):

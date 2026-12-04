@@ -157,6 +157,14 @@ void SaveDataToRegistry(const char* keyName, void* pData, std::uint32_t szData)
     // TODO:
 }
 
+#ifdef PLATFORM_WINDOWS
+bool ProfilePathToUtf8(const wchar_t* path, std::span<char> out)
+{
+    return !out.empty() && WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS,
+        path, -1, out.data(), static_cast<int>(out.size()), nullptr, nullptr) > 0;
+}
+#endif
+
 bool GetUserDataDirectory(std::span<char> user_dir)
 {
     if (user_dir.empty())
@@ -168,10 +176,12 @@ bool GetUserDataDirectory(std::span<char> user_dir)
 
 #ifdef PLATFORM_WINDOWS
 	PWSTR homeDir = nullptr;
-	SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &homeDir);
-	wcstombs(cfg_dir, homeDir, cfg_dir_size-1);
-	cfg_dir[cfg_dir_size-1] = '\0';
+	const HRESULT result = SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &homeDir);
+	const bool converted = SUCCEEDED(result) && homeDir &&
+		mc2::platform::ProfilePathToUtf8(homeDir, cfg_dir);
 	CoTaskMemFree(homeDir);
+	if (!converted)
+		return false;
 #else
     const char* home_dir = getenv("HOME");
     if(home_dir == nullptr)
@@ -224,7 +234,8 @@ bool GetUserDataDirectory(std::span<char> user_dir)
     }
 
     size_t conf_len = strlen(mc2_conf_dir);
-    conf_len = len - 1 < conf_len ? len - 1 : conf_len;
+    if (conf_len >= len)
+        return false;
 
     strncpy(user_dir.data(), mc2_conf_dir, conf_len);
     user_dir[conf_len] = '\0';

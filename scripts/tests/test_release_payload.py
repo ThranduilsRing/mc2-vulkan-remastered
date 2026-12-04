@@ -1,5 +1,6 @@
 """Release validation rejects stale runtime files and missing baked shaders."""
 from pathlib import Path
+import re
 import sys
 import zipfile
 import pytest
@@ -89,7 +90,36 @@ def test_archive_cannot_escape_empty_install(tmp_path):
     assert not (tmp_path / 'escape.txt').exists()
 
 
-def test_release_requires_baked_shaders(tmp_path):
+def test_all_shipped_exes_have_satisfied_imports(tmp_path, monkeypatch):
+    (tmp_path / "mc2.exe").touch()
+    (tmp_path / "Mission Editor.exe").touch()
+    monkeypatch.setattr(release, "_pe_imports",
+                        lambda path: {"mfc140.dll"} if path.endswith("Mission Editor.exe") else {"vulkan-1.dll"})
+    assert release.verify_exe_imports(tmp_path) == ["Mission Editor.exe: missing import mfc140.dll"]
+    (tmp_path / "mfc140.dll").touch()
+    assert release.verify_exe_imports(tmp_path) == []
+
+
+def test_player_guides_match_packager_zip_list(tmp_path):
+    script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
+    packed = set(re.findall(r'"\$OUTDIR/(mc2-[\w-]+\.zip)"', script))
+    assert "$OUTDIR/mc2-paks-pt$part.zip" in script
+    assert 'f"mc2-campaigns-pt{part}.zip"' in (
+        release.REPO_ROOT / "tools/import_campaign.py").read_text(encoding="utf-8")
+    packed.update(("mc2-paks-pt1.zip", "mc2-campaigns-pt1.zip"))
+    for name in packed:
+        with zipfile.ZipFile(tmp_path / name, "w"):
+            pass
+    for name in ("INSTALL.txt", "RELEASE_README.md"):
+        output = tmp_path / name
+        release.write_install_guide(tmp_path, release.REPO_ROOT / name, output)
+        listed = re.findall(r"mc2-[\w-]+\.zip", output.read_text(encoding="utf-8"))
+        assert set(listed) == packed
+        assert len(listed) == len(packed)
+
+
+def test_release_requires_baked_shaders(tmp_path, monkeypatch):
+    monkeypatch.setattr(release, "_pe_imports", lambda path: set())
     for name in release.REQUIRED_FILES + release.REQUIRED_DLLS:
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)

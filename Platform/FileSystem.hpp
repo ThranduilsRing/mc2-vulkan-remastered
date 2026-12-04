@@ -48,5 +48,8 @@ void LoadDataFromRegistry(const char* keyName, void* data, std::uint32_t* size, 
 void SaveDataToRegistry(const char* keyName, void* data, std::uint32_t size);
 // gos_GetUserDataDirectory: per-user config directory (created when missing) into userDir; false on failure.
 bool GetUserDataDirectory(std::span<char> userDir);
+#ifdef _WIN32
+bool ProfilePathToUtf8(const wchar_t* path, std::span<char> out);
+#endif
 
 } // namespace mc2::platform

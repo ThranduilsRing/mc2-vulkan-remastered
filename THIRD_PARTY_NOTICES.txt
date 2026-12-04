@@ -1,7 +1,7 @@
 MECHCOMMANDER 2 VULKAN - THIRD-PARTY NOTICES
 
 Third-party libraries and assets used by this build. These are not shown in the in-game credits.
-Each library's own licence file ships with its source in 3rdparty/; those terms continue to apply.
+The release includes licence texts under licenses/. See THIRD_PARTY_NOTICES.md for the component list.
 
 S047 - 3rdparty/assimp/contrib/openddlparser/CREDITS
 
