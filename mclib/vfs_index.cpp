@@ -356,10 +356,12 @@ void buildLocked()
 						owner.remove_prefix(5);
 						const auto& active = internal::modPriority();
 						const auto mod = std::find_if(active.begin(), active.end(), [&](const auto& item) {
-							return item.first.find('#') == std::string::npos && mc2::vfs::key(item.first) == owner;
+							const auto& [id, rank] = item;
+							return id.find('#') == std::string::npos && mc2::vfs::key(id) == owner;
 						});
 						if (mod == active.end()) continue;
-						owner = mod->first;
+						const auto& [id, rank] = *mod;
+						owner = id;
 						provider = Provider::Mod;
 					} else {
 						continue;
