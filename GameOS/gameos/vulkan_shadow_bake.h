@@ -18,6 +18,7 @@
 #include "shadow_bake_math.h"
 #include "shadow_dirty_tiles.h"
 #include "shadow_mask_asset.h"
+#include "static_caster_set.h"
 #include "vk_compute_pipeline.h"
 #include "vk_owned.h"
 #include "vk_frame_ring.h"
@@ -73,7 +74,7 @@ struct ShadowBakeTileParams {
 
 class ShadowBake {
 public:
-    ShadowBake() = default;
+    explicit ShadowBake(bool excludeTrees = false) : excludeTrees_(excludeTrees) {}
     ShadowBake(const ShadowBake&) = delete;
     ShadowBake& operator=(const ShadowBake&) = delete;
 
@@ -86,6 +87,7 @@ public:
     // Called once per frame after the island opened the frame's recording. Retires a submitted bake (timings, transients) and records a new one into `cb`
     // when the inputs are ready and differ from the last bake's. True when it recorded (the caller counts a pass and submits).
     bool update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInputs& in);
+    void mirrorCasterEventsTo(ShadowBake& bake) { casterEventMirror_ = &bake; }
     void markSubmitted(uint64_t epoch);
 
     // A frame must be opened for the bake even when no caster pass runs: a bake is due, or a submitted one waits to retire.
@@ -111,6 +113,10 @@ public:
     void invalidate();
 
 private:
+    bool acceptsCaster(const GpuStaticPropInstance& leaf) const;
+    const bool excludeTrees_;
+    ShadowBake* casterEventMirror_ = nullptr;
+    std::vector<mc2shadow::StaticCasterSet::CasterEvent> mirroredEvents_;
     struct TileWork {
         mc2shadow::Window window;
         float casterTop = 0.0f;

@@ -4,6 +4,7 @@
 #include <volk.h>
 #include "load_scope.h"
 #include "Gates/gate.h"
+#include "Gates/render_options.h"
 #include "hitch_stats.h"
 #include "vk_render_pass_timer.h"
 #include "vk_gpu_profile.h"   // VK-GPU-ZONES: MC2_VK_GPU_SCOPE
@@ -195,6 +196,9 @@ struct ShadowIsland : mc2vk::IslandState {
     // The mech casters share the depth format and the UBO above, the static map the depth format and the geometry; declared last so they are released first.
     mc2vk::ShadowMechCasters        mech;
     mc2vk::ShadowBake               bake;   // borrows the alpha layout and the caster geometry above, so it is released first
+    mc2vk::ShadowBake               bakeWithoutTrees{true};
+    bool treeBakeInitialized = false;
+    bool treeBakeInitAttempted = false;
     mc2vk::MoverShadowState         mover;
     mc2vk::OwnedImageView           debugArrayView; // compatibility view of the same one-layer D16 map, never a second allocation
 
@@ -764,6 +768,12 @@ static void fill_bake_geometry(ShadowIsland* s, mc2vk::ShadowBakeInputs& in, std
 // The static shadow bake: retires a finished bake and records the next one when its inputs are ready and differ from the last. Like the static map it
 // counts as a pass, so its frame is submitted even when every other pass declines.
 static void record_bake(ShadowIsland* s) {
+    if (!s->treeBakeInitAttempted && mc2::options::current().rtTreeShadows && mc2vk::rt::scene::sunMoversDemanded() &&
+        !mc2_static_prop_has_gpu_tree_lods()) {
+        s->treeBakeInitAttempted = true;
+        s->treeBakeInitialized = s->bakeWithoutTrees.init(s->device, s->allocator, s->phys, s->alphaDsl.get(), spv_dir());
+        if (s->treeBakeInitialized) s->bake.mirrorCasterEventsTo(s->bakeWithoutTrees);
+    }
     mc2vk::ShadowBakeInputs in;
     std::vector<uint32_t> firstPacket, packetCount;
     if (s->geomUploaded) {
@@ -776,6 +786,7 @@ static void record_bake(ShadowIsland* s) {
         in.alphaAbsent = mc2_color_prop_island_get_material_feed(&mf) && mf.arrayKeyOn == 0;
     }
     if (s->bake.update(s->cbuf[s->parity], s->recordEpoch, in)) ++s->passCount;
+    if (s->treeBakeInitialized && s->bakeWithoutTrees.update(s->cbuf[s->parity], s->recordEpoch, in)) ++s->passCount;
 }
 
 // The start every pass shares: the island is up, the caster geometry is resident, the frame's recording is open and the casters are staged.
@@ -1252,7 +1263,7 @@ extern "C" void mc2_vk_shadow_island_submit_frame() {
     if (!s) return;
     if (!s->recording) {
         ++g_shadowFrameEpoch;
-        if (s->disabled || !s->inited || !s->bake.wantsFrame()) return;
+        if (s->disabled || !s->inited || (!s->bake.wantsFrame() && !s->bakeWithoutTrees.wantsFrame())) return;
         if (!begin_frame(s,g_shadowFrameEpoch)) return;
         record_bake(s);
     }
@@ -1273,6 +1284,7 @@ extern "C" void mc2_vk_shadow_island_submit_frame() {
     s->frameTicket[s->parity] = sctx.tracker().now();
     timerGuard.submitted();
     s->bake.markSubmitted(s->recordEpoch);
+    s->bakeWithoutTrees.markSubmitted(s->recordEpoch);
     sctx.kick();   // the CSM pass starts on the GPU now, while the CPU records the scene
 }
 
@@ -1289,14 +1301,15 @@ extern "C" int mc2_vk_shadow_island_load_bake(int, int) {
     // or the bake waits for alpha (kMaxAlphaWaitFrames) until the first in-mission frame refreshes it.
     refresh_alpha_casters(s);
     int steps = 0, idle = 0, submits = 0;
-    while (s->bake.wantsFrame() && idle < 2 * static_cast<int>(mc2vk::kMaxFramesInFlight) + 2 && steps < 1024
+    while ((s->bake.wantsFrame() || s->bakeWithoutTrees.wantsFrame()) && idle < 2 * static_cast<int>(mc2vk::kMaxFramesInFlight) + 2 && steps < 1024
            && std::chrono::steady_clock::now() < deadline) {
-        const bool before = s->bake.inFlight();
+        const bool before = s->bake.inFlight() || s->bakeWithoutTrees.inFlight();
         mc2_vk_shadow_island_submit_frame();
         s->bake.waitForCacheLoad(deadline);
+        s->bakeWithoutTrees.waitForCacheLoad(deadline);
         ++steps;
         if (s->disabled) break;
-        const bool busy = s->bake.inFlight();
+        const bool busy = s->bake.inFlight() || s->bakeWithoutTrees.inFlight();
         submits += (busy && !before) ? 1 : 0;
         idle = busy ? 0 : idle + 1;
     }
@@ -1363,6 +1376,19 @@ extern "C" void* mc2_vk_shadow_island_get_bake_mask_view() {
     return s ? reinterpret_cast<void*>(s->bake.maskView()) : nullptr;
 }
 
+extern "C" void* mc2_vk_shadow_island_get_tree_free_mask_view() {
+    const auto* s = parkedIsland();
+    return s ? reinterpret_cast<void*>(s->bakeWithoutTrees.maskView()) : nullptr;
+}
+
+extern "C" void* mc2_vk_shadow_island_get_tree_free_object_view(float* matrix16, float* texelWorld) {
+    const auto* s = parkedIsland();
+    if (!s || !s->bakeWithoutTrees.maskView() || !s->bakeWithoutTrees.objectView()) return nullptr;
+    std::memcpy(matrix16, s->bakeWithoutTrees.objectMatrix(), 16 * sizeof(float));
+    *texelWorld = s->bakeWithoutTrees.layout().texelWorld;
+    return reinterpret_cast<void*>(s->bakeWithoutTrees.objectView());
+}
+
 
 extern "C" void* mc2_vk_shadow_island_get_mover_debug_view() {
     return productReady(g_dynShadowReadyThisFrame)?reinterpret_cast<void*>(parkedIsland()->debugArrayView.get()):nullptr;
@@ -1414,8 +1440,9 @@ extern "C" void mc2_vk_shadow_island_invalidate_geometry() {
     if (!parked) return;
     release_geometry(parked);
     // The bake's products may still be read by a frame in flight; a map boundary idles once rather than ever on a rebake.
-    if (parked->bake.hasProducts()) mc2vk::getOrCreateEngineVulkanContext().waitIdle("shadow_bake_release");
+    if (parked->bake.hasProducts() || parked->bakeWithoutTrees.hasProducts()) mc2vk::getOrCreateEngineVulkanContext().waitIdle("shadow_bake_release");
     parked->bake.invalidate();
+    parked->bakeWithoutTrees.invalidate();
     vlog("caster geometry invalidated (map boundary).");
 }
 

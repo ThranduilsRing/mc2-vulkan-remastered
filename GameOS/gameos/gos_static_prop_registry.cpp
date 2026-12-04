@@ -83,6 +83,7 @@ const bool s_perInstanceLight =
 // to the static-prop registry (spawn/despawn/immutable-field write). A clean
 // generation across frames means the persistent static store is reusable.
 static uint64_t s_registryGeneration = 0;
+static uint64_t s_rtTreeGeneration = 0;
 static uint64_t s_contentRevision = 0;
 
 
@@ -410,6 +411,7 @@ int32_t registerRecipe(TG_MultiShape* multi,
     rng.shapeName[0]      = '\0';         // populated by late-spawn path if Appearance* available
     rng.population        = 0xFFu;        // SHADOW-STATIC-BUILDINGS-2: unset until setRecipePopulation()
     rng.noShadow          = false;        // SHADOW-FOLIAGE: casts unless setRecipeNoShadow(true)
+    rng.rtTreeRecipe      = -1;
     s_recipes.insert(s_recipes.end(), batch.begin(), batch.end());
     ++s_registryGeneration;   // 2b Stage 2: spawn = structural change
     ++s_contentRevision;
@@ -974,11 +976,23 @@ void getRtPropInstances(std::vector<GpuStaticPropInstance>& out, std::vector<int
         for (size_t r = 0; r < s_recipeRanges.size(); ++r) {
             const RecipeRange& rng = s_recipeRanges[r];
             if (pass == 0 ? rng.population != bldg : (rng.noShadow || rng.population == bldg)) continue;
-            const size_t n = appendRecipeLeaves(rng, out);
+            const RecipeRange& draw = recipeValid(rng.rtTreeRecipe) ? s_recipeRanges[static_cast<size_t>(rng.rtTreeRecipe)] : rng;
+            const size_t n = appendRecipeLeaves(draw, out);
             recipeOfLeaf.insert(recipeOfLeaf.end(), n, static_cast<int32_t>(r));
         }
     }
 }
+
+void setRtTreeRecipe(int32_t base, int32_t active) {
+    if (!recipeValid(base)) return;
+    int32_t& selected = s_recipeRanges[static_cast<size_t>(base)].rtTreeRecipe;
+    const int32_t next = base == active ? -1 : active;
+    if (selected == next) return;
+    selected = next;
+    ++s_rtTreeGeneration;
+}
+
+uint64_t getRtPropGeneration() { return s_registryGeneration + s_rtTreeGeneration; }
 
 size_t getRecipeShadowLeaves(int32_t recipeIndex, std::vector<GpuStaticPropInstance>& out) {
     if (!recipeValid(recipeIndex)) return 0;

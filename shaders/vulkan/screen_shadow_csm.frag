@@ -16,6 +16,9 @@ layout(location=0) out vec4 FragColor;
 layout(set=0,binding=0) uniform sampler2D sceneDepthTex;
 layout(set=0,binding=1) uniform sampler2D sceneNormalTex;
 layout(set=0,binding=2) uniform sampler2DShadow shadowMap;
+#ifdef MC2_RT_SUN_SHADOWS
+layout(set=0,binding=4) uniform sampler2DShadow treeFreeShadowMap;
+#endif
 layout(std140,set=0,binding=3) uniform ScreenShadowParams {
     mat4 inverseViewProj;
     mat4 lightSpaceMatrix;
@@ -23,13 +26,15 @@ layout(std140,set=0,binding=3) uniform ScreenShadowParams {
     int enableDynamicShadows;
     float mechSoft;
     int debugMode;
+    mat4 treeFreeLightMatrix;
+    float terrainMaskTexel;
 } u;
-float objectStaticVisibility(vec3 worldPos) {
-    vec4 p=u.lightSpaceMatrix*vec4(worldPos,1.0);
+float objectStaticVisibility(sampler2DShadow map, mat4 lightMatrix, vec3 worldPos) {
+    vec4 p=lightMatrix*vec4(worldPos,1.0);
     vec3 q=p.xyz/p.w; q.xy=q.xy*0.5+0.5;
     if (q!=clamp(q,0.0,1.0)) return 1.0;
-    vec4 taps=textureGather(shadowMap,q.xy,q.z-3.0/65535.0);
-    vec2 f=fract(q.xy*vec2(textureSize(shadowMap,0))-0.5);
+    vec4 taps=textureGather(map,q.xy,q.z-3.0/65535.0);
+    vec2 f=fract(q.xy*vec2(textureSize(map,0))-0.5);
     float shadow = mix(mix(taps.w,taps.z,f.x),mix(taps.x,taps.y,f.x),f.y);
     return mix(sunShadowFloor(0.4), 1.0, shadow);
 }
@@ -68,8 +73,13 @@ void main() {
             if (dot(Ng, N) > 0.3) N = Ng;
         }
     }
-    float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(worldPos):1.0;
+    float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(shadowMap,u.lightSpaceMatrix,worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
+    float treeWeight = rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
+    if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && sunTreesPresent != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
+        float baseShadow = prop ? 1.0 : objectStaticVisibility(treeFreeShadowMap,u.treeFreeLightMatrix,worldPos);
+        shadow = mix(shadow, min(baseShadow, rtSunTreeShadow(worldPos, N)), treeWeight);
+    }
     shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,!prop,shadow));
 #endif
     if (u.enableDynamicShadows!=0) {

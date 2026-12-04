@@ -30,6 +30,7 @@ vec3 mv_lampPoolNormal(vec3 wp, vec3 macroN, float lod);
 #include "include/terrain_frame_vk.glsl"   // TerrainFrameUBO + set-0 resources + CSM shadow helpers
 #include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
+#define MC2_TERRAIN_RT_TREE_RECEIVER 1
 #include "include/rt_sun_shadow.glsl"
 #endif
 #define TS_authoredMaterialsOnly (uT.reserved220 != 0.0)
@@ -678,6 +679,8 @@ void main() {
         float dynS=kPlanarReflection != 0 && kReflectCutMovers != 0 ? 1.0 : terrainDynamicShadow(v_worldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
+        if (TS_enableShadows!=0)
+            staticS=rtSunTerrainTreeShadow(v_worldPos,shadowN,staticS,propWeight);
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
             staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
 #endif

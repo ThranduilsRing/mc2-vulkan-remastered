@@ -14,6 +14,7 @@
 #include "Gates/gate.h"
 #include "gameos.hpp"   // gos_GetUserDataDirectory
 #include "shadow_mask_asset.h"
+#include "gos_static_prop_registry_internal.h"
 #include "shadow_dirty_tiles.h"
 #include "static_caster_set.h"
 #include "terrain_field_store.h"
@@ -239,6 +240,7 @@ void ShadowBake::releaseTransients() {
 }
 
 void ShadowBake::invalidate() {
+    mirroredEvents_.clear();
     // A map boundary may wait for its disk worker; gameplay frames never wait for it.
     if (cacheStore_.valid()) cacheStore_.get();
     coldPending_ = false; coldNextTile_ = 0;
@@ -518,7 +520,8 @@ bool ShadowBake::update(VkCommandBuffer cb, uint64_t epoch, const ShadowBakeInpu
 
 bool ShadowBake::wantsFrame() const {
     if (!inited_) return false;
-    if (recorded_ || objectDirty_ || incActive_ || mc2shadow::staticCasterSet().hasEvents()) return true;
+    if (recorded_ || objectDirty_ || incActive_ || !mirroredEvents_.empty() ||
+        (!excludeTrees_ && mc2shadow::staticCasterSet().hasEvents())) return true;
     return mc2shadow::staticCasterSet().version() != 0 && !maskReady_;
 }
 
@@ -692,7 +695,6 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     uint64_t casterHash = 0;
     if (recordedMask_) {
         casterHash = casters.resolveForBake(bakedSetVersion_, leaves_);
-        // Keep the gameplay shadow recipe (tree LOD0), including its cutout canopy.
     }
     cpuStage_[0] = std::chrono::duration<double, std::milli>(clk::now() - tResolve).count();
     std::vector<mc2shadow::LightBox> boxes;
@@ -719,7 +721,7 @@ bool ShadowBake::recordBake(VkCommandBuffer cb, const ShadowBakeInputs& in) {
     std::vector<GpuStaticPropInstance> objInst;
     casters.resolve(objInst, false);
     std::erase_if(objInst, [this](const auto& leaf) {
-        return leaf.typeID >= typeBounds_.size() || !typeBounds_[leaf.typeID].valid;
+        return !acceptsCaster(leaf) || leaf.typeID >= typeBounds_.size() || !typeBounds_[leaf.typeID].valid;
     });
     std::sort(objInst.begin(), objInst.end(), [](const auto& a, const auto& b) { return a.typeID < b.typeID; });
     std::vector<uint32_t> objTypes;
@@ -999,6 +1001,7 @@ void ShadowBake::planRegion(mc2shadow::Rect r, int originX, int originY, int reg
             const auto& box = (*cv.boxes)[c];
             if (!needed.overlaps({box.lx0, box.ly0, box.lx1, box.ly1})) continue;
             const auto& leaf = (*cv.leaves)[(*cv.live)[c]];
+            if (!acceptsCaster(leaf)) continue;
             mc2shadow::Vec3 lo, hi;
             instanceBox(leaf.modelMatrix, typeBounds_[leaf.typeID].mn, typeBounds_[leaf.typeID].mx, lo, hi);
             // A projected AABB also includes empty corners; reject casters whose
@@ -1119,6 +1122,7 @@ std::optional<mc2shadow::Rect> ShadowBake::leavesFootprint(const std::vector<Gpu
     std::optional<mc2shadow::Rect> out;
     const float tanT = std::tan(mc2shadow::kSunAngularRadiusDeg * 0.01745329252f);
     for (const GpuStaticPropInstance& leaf : leaves) {
+        if (!acceptsCaster(leaf)) continue;
         if (leaf.typeID >= typeBounds_.size() || !typeBounds_[leaf.typeID].valid) continue;
         mc2shadow::Vec3 lo, hi;
         instanceBox(leaf.modelMatrix, typeBounds_[leaf.typeID].mn, typeBounds_[leaf.typeID].mx, lo, hi);
@@ -1155,12 +1159,24 @@ bool ShadowBake::updateIncremental(VkCommandBuffer cb, uint64_t epoch, const Sha
     }
     mc2shadow::StaticCasterSet& set = mc2shadow::staticCasterSet();
     mc2terrain::TerrainFieldStore* store = gos_TerrainFieldStore();
-    if (set.hasEvents()) {
-        for (const auto& ev : set.takeEvents()) {
+    std::vector<mc2shadow::StaticCasterSet::CasterEvent> events;
+    if (excludeTrees_) events.swap(mirroredEvents_);
+    else if (set.hasEvents()) {
+        events = set.takeEvents();
+        if (casterEventMirror_) {
+            auto& mirror = casterEventMirror_->mirroredEvents_;
+            mirror.insert(mirror.end(), events.begin(), events.end());
+        }
+    }
+    if (!events.empty()) {
+        for (const auto& ev : events) {
+            if (excludeTrees_ && std::none_of(ev.before.begin(), ev.before.end(), [this](const auto& leaf) { return acceptsCaster(leaf); }) &&
+                std::none_of(ev.after.begin(), ev.after.end(), [this](const auto& leaf) { return acceptsCaster(leaf); })) continue;
             if (!ev.moverDemotion) objectDirty_ = true;
             applyLiveEvent(ev.before, ev.after);
             for (const auto* side : {&ev.before, &ev.after}) {
                 for (const auto& leaf : *side) {
+                    if (!acceptsCaster(leaf)) continue;
                     if (leaf.typeID >= typeBounds_.size() || !typeBounds_[leaf.typeID].valid) continue;
                     mc2shadow::Vec3 lo, hi;
                     instanceBox(leaf.modelMatrix, typeBounds_[leaf.typeID].mn, typeBounds_[leaf.typeID].mx, lo, hi);
@@ -1461,6 +1477,11 @@ void ShadowBake::applyLiveEvent(const std::vector<GpuStaticPropInstance>& before
         if (!found) { liveStale_ = true; objectFullDirty_ = true; ++liveRebuilds_; return; }
     }
     for (const GpuStaticPropInstance& leaf : after) appendLive(leaf);
+}
+
+bool ShadowBake::acceptsCaster(const GpuStaticPropInstance& leaf) const {
+    float canopy[3];
+    return !excludeTrees_ || (leaf.flags & 2u) != 0u || !mc2PeekStaticPropTreeCanopy(leaf.typeID, canopy);
 }
 
 bool ShadowBake::diagOn() {

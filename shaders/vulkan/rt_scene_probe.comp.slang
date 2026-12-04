@@ -5,7 +5,7 @@
 // results[2*i] = (hit, t, primitiveId, instanceCustomIndex); results[2*i+1] = (material row, albedo layer, packet / tile, flags), all -1 on a miss.
 // Material row of a hit = instance SBT record offset + geometry index (one geometry per prop packet, one per terrain tile).
 
-struct MaterialRow {         // vk_rt_scene.h MaterialRow, 32 bytes
+struct MaterialRow {         // vk_rt_scene.h MaterialRow, 48 bytes
     int albedoLayer;
     uint flags;
     float alphaCut;
@@ -14,6 +14,7 @@ struct MaterialRow {         // vk_rt_scene.h MaterialRow, 32 bytes
     float uvScaleY;
     uint firstIndex;         // into uvIndex: this geometry's triangles, 3 rebased VBO vertex indices each
     uint packet;
+    float4 canopy;
 };
 static const uint kMatAlphaOn = 1u;
 static const uint kMatCutout = 2u;
