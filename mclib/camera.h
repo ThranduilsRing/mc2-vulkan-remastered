@@ -237,7 +237,6 @@ class Camera
 		float					lightTimeToFinal;
 
 		float					newScaleFactor;			//Smooth Zooming
-		float                   missionStartScale = 0.0f;
 		float					camera_fov;				//Smooth Perspective zooming.
 		float					cosHalfFOV;				//Cosine of half the FOV for view cone.
 		
@@ -536,7 +535,7 @@ class Camera
 			init();
 		}
 
-		long init (FitIniFile *cameraFile, bool useAuthoredScale = false);
+		long init (FitIniFile *cameraFile);
 
 		// Virtual so a teardown through a Camera pointer reaches GameCamera::destroy, which frees the sky and compass appearances
 		// (they used to be swept up with the appearance heap). Idempotent: every free nulls its pointer, so ~Camera after an explicit destroy is safe.
