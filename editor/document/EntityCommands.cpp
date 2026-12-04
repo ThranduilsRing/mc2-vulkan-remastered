@@ -631,6 +631,16 @@ std::expected<void, LoadError> CommandHistory::assignLance(EntityId id, int grou
     return commitStructure(edited(std::move(fit), std::move(edits)), document_.placements_, identities(document_), "Unit lance");
 }
 
+std::expected<void, LoadError> CommandHistory::setMarkerRadius(EntityId id, double radius)
+{
+    if (!std::isfinite(radius) || radius <= 0 || radius > std::numeric_limits<float>::max())
+        return reject("invalid_marker_radius");
+    const auto marker = document_.markerReference(id);
+    if (!marker) return std::unexpected(marker.error());
+    if (!*marker) return reject("missing_marker");
+    return setScalar(**marker, "radius", "f", radius, "Navigation marker radius");
+}
+
 std::expected<void, LoadError> CommandHistory::setPlayerTeam(NodeId id, std::int64_t team)
 {
     const auto* section = document_.section(id);

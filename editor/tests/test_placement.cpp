@@ -142,6 +142,15 @@ TEST_CASE("placement/marker transform delete and renumber have exact atomic hist
     const auto secondRadius = doc->find(**secondBlock, "radius")->id;
     const auto fit = doc->fitBytes();
     const auto pak = std::vector<std::byte>(doc->pakBytes().begin(), doc->pakBytes().end());
+    REQUIRE(history.setMarkerRadius(*two, 768));
+    CHECK_FALSE(history.setMarkerRadius(*two, 0));
+    REQUIRE(doc->save(paths.placementOutput / "marker-radius", {}));
+    auto resized = MissionDocument::read(paths.placementOutput / "marker-radius.fit",
+        paths.placementOutput / "marker-radius.pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(resized);
+    const auto* radius = resized->find("NavMarker" + std::to_string(baseCount + 1), "radius");
+    REQUIRE(radius); CHECK(radius->value == Value{768.0});
+    REQUIRE(history.undo());
     const auto revision = doc->revision(), budget = history.bytesUsed();
     CHECK_FALSE(history.transform(*one, value.transform));
     auto invalid = value.transform; invalid.rotation = std::numeric_limits<double>::infinity();
