@@ -968,6 +968,10 @@ set_source_files_properties(test_hud_frame.cpp PROPERTIES INCLUDE_DIRECTORIES "$
 mc2_height_slice(objectives_canvas GameOS/gameos/gameos_graphics_params.cpp
     "static bool computeUiCanvas16x9(" "bool __stdcall gos_ComputeUiCanvasBox(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objectives_canvas.inc" CONTENT "${objectives_canvas}")
+mc2_height_slice(camera_screen_xy mclib/camera.h
+    "float rhw = 1.0f;" "screen.w = fabs(rhw);")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/camera_screen_xy.inc" CONTENT "${camera_screen_xy}")
+set_source_files_properties(test_camera_frustum_harness.cpp PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}")
 mc2_height_slice(objectives_batch GameOS/gameos/gameos_graphics_hud.cpp
     "void gosRenderer::endHudPanel(" "static int get_next_break(")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/objectives_batch.inc" CONTENT "${objectives_batch}")

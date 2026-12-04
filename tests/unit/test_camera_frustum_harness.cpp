@@ -8,7 +8,41 @@
 #include <vector>
 #include "camera_frustum_math.h"
 #include "tacmap_footprint.h"
+#include "xform_conventions.h"
 #include "../../3rdparty/glm/glm/ext/matrix_transform.hpp"
+
+TEST_CASE("camera projection: mission anchors match the rendered point") {
+    const glm::mat4 toNdc = mc2xform::makePixelHomogToGLNDC();
+    for (auto extent : {glm::vec2(800, 600), glm::vec2(1920, 1080), glm::vec2(3440, 1440)}) {
+        const float viewMulX = 800, viewMulY = 600, viewAddX = 0, viewAddY = 0;
+        glm::mat4 projection(0.0f);
+        projection[0][0] = -extent.y / extent.x;
+        projection[1][1] = -1.0f;
+        projection[2][0] = projection[2][1] = 0.5f;
+        projection[2][3] = 1.0f;
+        for (float pitch : {10.f, 20.f, 75.f, 90.f}) {
+            for (float yaw : {0.f, 45.f, 90.f, 135.f, 180.f, 225.f, 270.f, 315.f}) {
+                const float az = glm::radians(yaw), el = glm::radians(pitch);
+                for (float distance : {50.f, 150.f}) {
+                    const glm::vec3 eye = distance * glm::vec3(cosf(az) * cosf(el), sinf(az) * cosf(el), sinf(el));
+                    const auto view = glm::lookAt(eye, glm::vec3(0), glm::vec3(-cosf(az) * sinf(el), -sinf(az) * sinf(el), cosf(el)));
+                    for (float x : {-12.f, -.001f, 0.f, .001f, 12.f}) {
+                        for (float y : {-12.f, -.001f, 0.f, .001f, 12.f}) {
+                            glm::vec4 camera = view * glm::vec4(x, y, 0, 1);
+                            camera.z = -camera.z;
+                            const glm::vec4 xformCoords = projection * camera;
+                            glm::vec4 screen{};
+#include "camera_screen_xy.inc"
+                            const glm::vec4 clip = xformCoords * toNdc;
+                            CHECK(std::abs(screen.x * extent.x / viewMulX - (1 + clip.x / clip.w) * extent.x / 2) <= 1);
+                            CHECK(std::abs(screen.y * extent.y / viewMulY - (1 - clip.y / clip.w) * extent.y / 2) <= 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 // Trigger paths: mclib/tacmap_footprint.h, code/gametacmap.cpp.
 TEST_CASE("tacmap_footprint/corner_unprojection") {
