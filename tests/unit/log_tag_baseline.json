@@ -9450,6 +9450,17 @@
    "count": 1
   },
   {
+   "tag": "RT_TERRAIN_SUN",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "bake_frame",
+    "chunks",
+    "gpu_ms"
+   ],
+   "count": 1
+  },
+  {
    "tag": "SALVAGE",
    "ver": -1,
    "stream": "stdout",
@@ -10387,7 +10398,8 @@
     "target",
     "level",
     "tactic",
-    "morale"
+    "morale",
+    "t"
    ],
    "count": 1
   },
@@ -12144,6 +12156,15 @@
    "stream": "stderr",
    "keys": [
     "MC2_VERIFY_MODE"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VERSION",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [
+    "build"
    ],
    "count": 1
   },
@@ -14169,21 +14190,6 @@
     "w",
     "h",
     "alpha"
-   ],
-   "count": 1
-  },
-  {
-   "tag": "VK_VFX_TRACE",
-   "ver": -1,
-   "stream": "stdout",
-   "keys": [
-    "path",
-    "culled",
-    "view",
-    "v0",
-    "v1",
-    "v2",
-    "argb0"
    ],
    "count": 1
   },

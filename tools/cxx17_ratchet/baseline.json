@@ -54,7 +54,7 @@
    "LG05": 80,
    "LG06": 128,
    "LG07": 0,
-   "LG08": 6,
+   "LG08": 5,
    "LG09": 6,
    "LG10": 9,
    "LG11": 31,
@@ -553,7 +553,7 @@
    "LG05": 6
   },
   "GameOS/gameos/gos_static_prop_batcher_shadow.cpp": {
-   "LG08": 2
+   "LG08": 1
   },
   "GameOS/gameos/gos_static_prop_batcher_state.cpp": {},
   "GameOS/gameos/gos_static_prop_batcher_submit.cpp": {},
@@ -3545,7 +3545,7 @@
    "LG20": 1
   }
  },
- "head": "b63a04aac",
+ "head": "cce823e96",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",
