@@ -4,7 +4,6 @@
 #include "tactic_table.h"
 #include "mc2fmt.h"
 #include "Gates/gate.h"
-#include "mc2_gate.h"
 
 
 void MechWarrior::setDebugFlag (unsigned long flag, bool on) {
