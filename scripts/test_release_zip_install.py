@@ -599,7 +599,8 @@ def main() -> None:
         if args.first_run and (tmp_root / "mc2.exe").is_file():
             fingerprint = exe_fingerprint.extract(tmp_root / "mc2.exe")
             head = subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+                ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True,
+                **console_child.child_kwargs(redirected=True)).strip()
             sha = fingerprint.get("sha", "")
             if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
                 failures.append(f"First-run executable must be built from clean HEAD {head}; found {sha}")
