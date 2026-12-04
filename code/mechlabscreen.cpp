@@ -661,9 +661,7 @@ void MechLabScreen::update()
 					status = UP;
 				else
 				{	// keep the lab open with the edits intact and say why nothing was saved
-					LogisticsOneButtonDialog::instance()->setText( accepted.error() == INVALID_VARIANT
-						? "The variant was not saved: its layout or armor is not valid for this chassis. Your changes are still open."
-						: "The variant was not saved. Your changes are still open." );
+					LogisticsOneButtonDialog::instance()->setText( accepted.error() );
 					LogisticsOneButtonDialog::instance()->begin();
 					bErrorDlg = true;
 				}
@@ -1577,8 +1575,15 @@ int	MechLabScreen::handleMessage( unsigned long msg, unsigned long who)
 					LogisticsVariant* pCurVar = LogisticsData::instance->getVariant( varName.c_str() ).transform([](auto ref) { return &ref.get(); }).value_or(nullptr);
 					if ( pCurVar && *pCurVar == *pVariant )
 					{
-						LogisticsData::instance->acceptMechModificationsUseOldVariant( pCurVar->getName().c_str() );
-						status = UP;
+						const auto accepted = LogisticsData::instance->acceptMechModificationsUseOldVariant( pCurVar->getName().c_str() );
+						if (accepted)
+							status = UP;
+						else
+						{
+							LogisticsOneButtonDialog::instance()->setText( accepted.error() );
+							LogisticsOneButtonDialog::instance()->begin();
+							bErrorDlg = true;
+						}
 					}
 					else
 					{	

@@ -228,12 +228,14 @@ TEST_CASE("chassis_layout: production FIT adapter old save and exact v1 v2 v1 co
     CHECK(record.classicReadOnly); CHECK(record.items[0].x == original[0].x);
 }
 
+namespace deployment_seam { void checkStockPrimeAccept(const LocationVariant&); }
+
 TEST_CASE("chassis_layout: installed stock variants production save round trip") {
     const auto install = mc2::gate::str<"MC2_GATE_INSTALL">();
     if (install.empty()) { MESSAGE("installed corpus unavailable; MC2_GATE_INSTALL unset"); return; }
     const auto directory = std::filesystem::path(install) / "data" / "objects";
     REQUIRE(std::filesystem::is_directory(directory));
-    int chassis = 0, variants = 0, items = 0;
+    int chassis = 0, variants = 0, items = 0, primes = 0;
     const auto path = std::filesystem::temp_directory_path() / "mc2_installed_variant.fit";
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
         if (entry.path().extension() != ".csv") continue;
@@ -249,6 +251,11 @@ TEST_CASE("chassis_layout: installed stock variants production save round trip")
                 original.items.push_back({id, static_cast<int>(numeric(row[2])), static_cast<int>(numeric(row[3])), 1});
             }
             items += static_cast<int>(original.items.size());
+            if (start + 3 < rows.size() && rows[start + 3].size() > 1 &&
+                rows[start + 3][1].find("Prime") != std::string::npos) {
+                deployment_seam::checkStockPrimeAccept(original);
+                ++primes;
+            }
             FitIniFile saved; REQUIRE(saved.create(path.string().c_str()) == NO_ERR); saved.writeBlock("Variant0");
             REQUIRE(writeLocationVariant(saved, original)); saved.close();
             REQUIRE(saved.open(path.string().c_str()) == NO_ERR); REQUIRE(saved.seekBlock("Variant0") == NO_ERR);
@@ -263,7 +270,8 @@ TEST_CASE("chassis_layout: installed stock variants production save round trip")
         chassis += found;
     }
     CHECK(chassis == 68); CHECK(variants == 146);
-    std::cout << "INSTALLED_CHASSIS_CORPUS chassis=" << chassis << " variants=" << variants << " items=" << items << '\n';
+    CHECK(primes == 37);
+    std::cout << "INSTALLED_CHASSIS_CORPUS chassis=" << chassis << " variants=" << variants << " items=" << items << " primes=" << primes << '\n';
 }
 
 TEST_CASE("chassis_layout: every repository stock designer variant uses exact CSV placement") {
@@ -389,8 +397,10 @@ struct LogisticsData {
         explicit operator bool() const { return p != nullptr; }
     } modifiedVariant;
     void* currentlyModifiedMech = nullptr;
+    std::vector<LogisticsVariant*> variants;
     bool settleWeaponSupply(LogisticsVariant*, bool) { return true; }   // the campaign supply rule has its own seam test
-    std::expected<void, int> acceptMechModifications(const char* name);
+    std::expected<void, const char*> acceptMechModifications(const char* name);
+    const char* mechLabSaveRefusal() const;
     std::optional<std::reference_wrapper<LogisticsComponent>> getComponent(int id) {
         for (auto& c : components) if (c.id == id) return c;
         return std::nullopt;
@@ -418,6 +428,8 @@ struct Chassis {
     bool armorEditable = true;
     bool omniMech = false;
     bool stockMountsKnown = false;
+    bool packaged = true;
+    int chassisNameID = 0;
     std::array<std::vector<unsigned>, 8> stockWeaponSlots;
     void readStockMounts(const std::string& authoredName, const CriticalTable* file) {
 #include "layout_stock_mounts.inc"
@@ -425,7 +437,7 @@ struct Chassis {
     int baseCost = 100, maxWeight = 100, baseArmor = 80, maxArmor = 432;
     mc2::armor::Allocation baseArmorLoc{9,11,9,9,8,8,9,9,4,2,2};
     std::array<int, 8> structure{3,31,21,21,17,17,21,21};
-    const auto* getPackage() const { return &package; }
+    const auto* getPackage() const { return packaged ? &package : nullptr; }
 };
 struct LogisticsVariant {
     struct ComponentInfo {
@@ -439,6 +451,7 @@ struct LogisticsVariant {
     ComponentInfo components[54];
     Chassis* chassis = nullptr;
     mc2pkg::LocationVariant layoutState;
+    bool availableToUser = true, designer = false, experimental = true;
     std::string variantName = "fixture";
     int getComponents(long&, long*);
     int getPackageMounts(long&, unsigned*) const;
@@ -465,10 +478,41 @@ struct LogisticsVariant {
         return std::unexpected(-1);
     }
     auto locationRecord() const { return layoutState; } // legality is covered by the shared validator cases
+    const Chassis* getChassis() const { return chassis; }
+    bool isDesignerMech() const { return designer; }
+    bool operator==(const LogisticsVariant&) const;
+    bool matchesStockLoadout(const LogisticsVariant&) const;
+    const char* mechLabSaveRefusal() const { return mc2pkg::mechLabSaveRefusal(layoutState, experimental, 0, 0); }
 };
 #include "layout_deployment.inc"
-constexpr int INVALID_VARIANT = 1027;
 #include "layout_accept.inc"
+
+void checkStockPrimeAccept(const LocationVariant& record) {
+    LogisticsData database;
+    LogisticsData::instance = &database;
+    for (const auto& item : record.items)
+        database.components.push_back({item.id, OTHER});
+    Chassis chassis;
+    chassis.packaged = false;
+    LogisticsVariant prime;
+    prime.chassis = &chassis;
+    prime.designer = true;
+    auto grandfathered = record;
+    grandfathered.grandfathered = true;
+    grandfathered.grandfatherReason.verdict = PlaceVerdict::OverPayload;
+    REQUIRE(prime.restoreLocationRecord(grandfathered));
+    auto draft = prime;
+    draft.designer = false;
+    database.variants = {&prime};
+    database.currentlyModifiedMech = &draft;
+    database.modifiedVariant = &draft;
+    for (bool experimental : {false, true}) {
+        draft.experimental = experimental;
+        CAPTURE(experimental);
+        CHECK(database.acceptMechModifications("Prime copy"));
+    }
+    LogisticsData::instance = nullptr;
+}
 }
 
 TEST_CASE("chassis_layout: production restore retains grandfathered items and Phase A deployment bytes") {
@@ -486,13 +530,17 @@ TEST_CASE("chassis_layout: production restore retains grandfathered items and Ph
     long idsBefore[54]{}, idsAfter[54]{}; unsigned mountsBefore[54]{}, mountsAfter[54]{}; long count = 54;
     v.getComponents(count, idsBefore); count = 54; REQUIRE(v.getPackageMounts(count, mountsBefore) == 0);
     auto changed = before; changed.version = 2; changed.grandfathered = true;
+    changed.grandfatherReason.verdict = PlaceVerdict::NoFreeSlots;
     changed.armor.fill(255);
     for (auto& item : changed.items) { item.location = 7; item.slot = 11; item.hardpoint = 0xdeadbeef; }
     REQUIRE(v.restoreLocationRecord(changed)); CHECK(v.componentCount == 3); CHECK(v.layoutState.grandfathered);
     database.modifiedVariant = &v;
     database.currentlyModifiedMech = &v;
     const auto rejected = database.acceptMechModifications("invalid");
-    REQUIRE_FALSE(rejected); CHECK(rejected.error() == INVALID_VARIANT);
+    REQUIRE_FALSE(rejected); CHECK(std::string_view(rejected.error()) == "no free slot");
+    v.experimental = false;
+    CHECK(database.acceptMechModifications("classic"));
+    v.experimental = true;
     v.layoutState.grandfathered = false;
     CHECK(database.acceptMechModifications("legal"));
     count = 54; v.getComponents(count, idsAfter); count = 54; REQUIRE(v.getPackageMounts(count, mountsAfter) == 0);
