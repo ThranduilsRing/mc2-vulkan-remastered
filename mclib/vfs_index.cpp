@@ -293,8 +293,8 @@ void buildLocked()
 			for (long a = 0; fastFiles && a < numFastFiles; ++a)
 				if (fastFiles[a]) registeredNames.insert(key(std::filesystem::path(fastFiles[a]->getFileName()).filename().string()));
 			std::map<std::string, std::string> mountSource; // FST mount name -> normalized file name
-			auto mountStock = [&](const std::shared_ptr<PakZip>& archive, const std::string& k,
-			                      std::string_view source, const std::string& logical) {
+			auto mountStock = [&](const std::shared_ptr<PakZip>& archive, std::string_view k,
+			                      std::string_view source, std::string logical) {
 				if (!eligible[std::string(source)]) return;
 				auto& chain = ix.entries[logical];
 				auto pos = chain.end();
