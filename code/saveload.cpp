@@ -349,7 +349,7 @@ void Mission::save (mc2::czstring saveFileName)
     sections.add(mc2::save::tagDoorLinks, 1, true, {});
     sections.add(mc2::save::tagObjectSlots, mc2::save::objectSlotsVersion, true, {});
     sections.add(mc2::save::tagWarriorStatic, 1, true, {});
-    sections.add(mc2::save::tagWarrior, 1, true, {});
+    sections.add(mc2::save::tagWarrior, mc2::save::warriorRecordVersion, true, {});
     sections.add(mc2::save::tagAblEnvironment, 1, true, {});
     {
         auto handles = [](auto slots) {

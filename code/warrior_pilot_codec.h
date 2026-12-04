@@ -229,7 +229,7 @@ struct WarriorRecord {
 inline Bytes encodeWarriorRecord(WarriorRecord record) {
     Archive a;
     auto tag = warriorDataTag;
-    std::uint32_t version = 2;
+    std::uint32_t version = warriorRecordVersion;
     a(tag, version, record);
     return a.good() ? a.bytes() : Bytes{};
 }
@@ -242,7 +242,8 @@ inline bool decodeWarriorRecord(std::span<const std::uint8_t> bytes,
     WarriorRecord record{value, targets};
     a(tag, version, record);
     if (droppedOrders) *droppedOrders = record.droppedOrders;
-    return a.finish() && tag == warriorDataTag && (version == 1 || version == 2) && canonicalizeWarrior(value) &&
+    return a.finish() && tag == warriorDataTag && (version == 1 || version == warriorRecordVersion) &&
+        canonicalizeWarrior(value) &&
         targets.targets.size() == static_cast<size_t>(value.numTacOrdersQueued);
 }
 
