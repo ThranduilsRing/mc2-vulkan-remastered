@@ -10,13 +10,13 @@ QUICK START
 
 @ZIP_LIST@
 
-   The folders inside the zips merge together. Do NOT extract each
-   zip into its own subfolder.
+   Extract in the order listed. Merge folders and allow replacement when
+   prompted.
 
 2) Do NOT install under "C:\Program Files\" or any folder that
    requires Administrator to write to. The game and editor write
-   logs and save files into their own folder; if that folder is
-   protected, saves and configuration may silently fail.
+   logs, crash reports and configuration into the install folder. Campaign
+   saves go to %USERPROFILE%\.mechcommander2\savegame.
 
    Recommended locations:
    - C:\Games\MC2-Remastered\

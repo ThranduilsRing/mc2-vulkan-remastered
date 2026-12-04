@@ -48,6 +48,17 @@ if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
     exit 1
 fi
 
+py -3 - "$REPO" "$DEPLOY/mc2.exe" <<'PY'
+import sys
+from pathlib import Path
+
+repo, exe = map(Path, sys.argv[1:])
+sys.path.insert(0, str(repo / 'scripts'))
+from test_release_zip_install import verify_binary_head
+
+sys.exit(verify_binary_head(exe))
+PY
+
 # ---------------------------------------------------------------------------
 # BEAUTY-SIDECAR-INSTALL-GATE-1 (2026-07-30 uninstalled-cook audit)
 # ---------------------------------------------------------------------------
@@ -258,19 +269,14 @@ py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/movies"
 ( cd "$STAGE/movies" && z "$OUTDIR/mc2-movies.zip" data ) >/dev/null
 echo "[movies] $(ls -lh "$OUTDIR/mc2-movies.zip" | awk '{print $5}') (${#biks[@]} BIK files)"
 
-# ---------- mc2-art.zip / mc2-tgl.zip ----------
-# These are the 4× upscaled overlays for static art and 3D model textures.
-# They live in art_4x_gpu/ and tgl_4x_gpu/ respectively.
-for kind in art tgl; do
-    src="$SRCDATA/${kind}_4x_gpu"
-    [ -d "$src" ] || { echo "[$kind] skipping — $src not found"; continue; }
-    mkdir -p "$STAGE/$kind/data"
-    cp -r "$src" "$STAGE/$kind/data/$kind"
-    rm -f "$OUTDIR/mc2-$kind.zip"
-    py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/$kind"
-    ( cd "$STAGE/$kind" && z "$OUTDIR/mc2-$kind.zip" data ) >/dev/null
-    echo "[$kind] $(ls -lh "$OUTDIR/mc2-$kind.zip" | awk '{print $5}')"
-done
+# ---------- mc2-art.zip ----------
+if [ -d "$SRCDATA/art_4x_gpu" ]; then
+    mkdir -p "$STAGE/art/data"
+    cp -r "$SRCDATA/art_4x_gpu" "$STAGE/art/data/art"
+    rm -f "$OUTDIR/mc2-art.zip"
+    py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/art"
+    ( cd "$STAGE/art" && z "$OUTDIR/mc2-art.zip" data ) >/dev/null
+fi
 
 # ---------- mc2-remastered-engine.zip ----------
 # mc2.exe + shaders/ + runtime DLLs at the install root + assets/ (font data)
@@ -300,10 +306,7 @@ cp -r "$DEPLOY/shaders" "$STAGE/engine/"
 if ! find "$STAGE/engine/shaders/vulkan" -name '*.spv' -type f -size +0c -print -quit | grep -q .; then
     echo "[engine] FAIL: missing baked Vulkan SPIR-V"; exit 1
 fi
-for importer in mc2_import mc2x_import mco_import; do
-    mkdir -p "$STAGE/engine/tools"
-    cp -r "$REPO/tools/$importer" "$STAGE/engine/tools/"
-done
+git -C "$REPO" archive HEAD tools/mc2_import tools/mc2x_import tools/mco_import | tar -x -C "$STAGE/engine"
 mkdir -p "$STAGE/engine/scripts"
 cp "$REPO/scripts/console_child.py" "$STAGE/engine/scripts/"
 cp "$REPO/tools/import_campaign.py" "$STAGE/engine/tools/"
@@ -319,6 +322,7 @@ fi
 if [ -f "$DEPLOY/Mission Editor.exe" ]; then
     cp "$DEPLOY/Mission Editor.exe" "$STAGE/engine/"
 fi
+cp "$DEPLOY/crashpad_handler.exe" "$STAGE/engine/"
 if [ -f "$STAGE/engine/Mission Editor.exe" ]; then
     printf '%s\r\n' '@echo off' 'cd /d "%~dp0" || exit /b 1' '"Mission Editor.exe" %* 2>editor-stderr.log' > "$STAGE/engine/run-editor.bat"
 fi
@@ -340,36 +344,36 @@ while IFS= read -r dll || [ -n "$dll" ]; do
     [ -f "$DEPLOY/$dll" ] || { echo "[engine] missing runtime: $dll"; exit 1; }
     cp "$DEPLOY/$dll" "$STAGE/engine/"
 done < "$REPO/scripts/release-dlls.txt"
-# Player docs at the install root cover SmartScreen, runtime and launch.
-# RELEASE_README has the full feature list, known issues, and GH issue
-# triage. license.txt + EULA.txt are required for any public distribution.
-cp "$REPO/RELEASE_README.md" "$STAGE/engine/"
 # Editor splashes at the deploy root (esplash.bmp, tacsplash.bmp).
 for f in "$DEPLOY"/esplash.bmp "$DEPLOY"/tacsplash.bmp; do
     [ -e "$f" ] && cp "$f" "$STAGE/engine/"
 done
-# Factory preferences only. First launch creates options.cfg from minprefs.cfg;
+# Factory preferences only. First launch creates options.cfg from hiprefs.cfg;
 # never distribute the packager's personal settings or harness configurations.
 for cfg in minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do
     cp "$DEPLOY/$cfg" "$STAGE/engine/"
 done
+cp "$REPO/res/hiprefs.cfg" "$STAGE/engine/"
 rm -f "$OUTDIR/mc2-remastered-engine.zip"
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/engine"
 ( cd "$STAGE/engine" && z "$OUTDIR/mc2-remastered-engine.zip" . ) >/dev/null
-py -3 - "$REPO" "$OUTDIR" "$STAGE/engine/INSTALL.txt" <<'PY'
+py -3 - "$REPO" "$OUTDIR" "$STAGE/engine" <<'PY'
 import sys
 from pathlib import Path
 
 repo, archives, output = map(Path, sys.argv[1:])
 sys.path.insert(0, str(repo / 'scripts'))
-from test_release_zip_install import write_install_guide
+from test_release_zip_install import verify_exe_imports, write_install_guide
 
-write_install_guide(archives, repo / 'INSTALL.txt', output)
+failures = verify_exe_imports(output)
+if failures:
+    sys.exit('\n'.join(failures))
+write_install_guide(archives, repo / 'INSTALL.txt', output / 'INSTALL.txt')
+write_install_guide(archives, repo / 'RELEASE_README.md', output / 'RELEASE_README.md')
 PY
-( cd "$STAGE/engine" && "$SEVENZIP" a -tzip -mx=1 -bso0 -bsp0 "$OUTDIR/mc2-remastered-engine.zip" INSTALL.txt )
-# Sanity: engine zip must contain the cfg files that gate the sniffer
-# branch. minprefs.cfg is the factory source for first-launch options.cfg.
-for required_cfg in minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do
+( cd "$STAGE/engine" && "$SEVENZIP" a -tzip -mx=1 -bso0 -bsp0 "$OUTDIR/mc2-remastered-engine.zip" INSTALL.txt RELEASE_README.md )
+# Sanity: engine zip must contain the factory preference files.
+for required_cfg in hiprefs.cfg minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do
     if ! "$SEVENZIP" l "$OUTDIR/mc2-remastered-engine.zip" | grep -q " $required_cfg\$"; then
         echo "[engine] FAIL — $required_cfg missing from engine.zip (sniffer-loop regression)"; exit 1
     fi

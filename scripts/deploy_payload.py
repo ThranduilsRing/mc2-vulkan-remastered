@@ -3724,7 +3724,8 @@ def dll_source_dirs(src_root):
     for edition in ("BuildTools", "Community", "Professional", "Enterprise"):
         base = os.path.join(pf, "Microsoft Visual Studio", "2022", edition, "VC", "Redist", "MSVC")
         for ver in sorted(glob.glob(os.path.join(base, "*")), reverse=True):
-            dirs.extend(glob.glob(os.path.join(ver, "x64", "Microsoft.VC*.CRT")))
+            for component in ("CRT", "MFC"):
+                dirs.extend(glob.glob(os.path.join(ver, "x64", f"Microsoft.VC*.{component}")))
     return [d for d in dirs if os.path.isdir(d)]
 
 

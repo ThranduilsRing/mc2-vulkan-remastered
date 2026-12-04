@@ -828,6 +828,7 @@ target_link_libraries(mc2
 # DLLs are missing (the game gracefully skips video playback). The
 # delay-load failure hook lives in Platform/win32/VideoDelayLoad.cpp.
 if(MSVC)
+    target_sources(mc2 PRIVATE res/mc2-utf8.manifest)
     target_link_options(mc2 PRIVATE
         "/DELAYLOAD:${FFmpegLGPL_avcodec_DLL_NAME}"
         "/DELAYLOAD:${FFmpegLGPL_avformat_DLL_NAME}"
