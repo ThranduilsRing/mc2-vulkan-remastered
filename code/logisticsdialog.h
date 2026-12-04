@@ -46,6 +46,7 @@ public:
 
 		virtual void		render();
 		virtual void		update();
+		void				update(bool dismissOnOutsideClick);
 
 		void begin();
 		void end();
