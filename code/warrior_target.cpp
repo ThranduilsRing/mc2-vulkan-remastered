@@ -6,6 +6,7 @@
 #include "warrior_internal.h"
 #include "sim_trace.h"
 #include "mc2fmt.h"
+#include "Gates/gate.h"
 
 
 
@@ -652,8 +653,18 @@ long MechWarrior::calcWeaponsStatus (GameObjectPtr target, int* weaponList, glm:
 							lineOfFire = myVehicle->getTeam()->teamLineOfSight(targetPosition, CELL_DISTANCE);
 					}
 					
-					if (!lineOfFire || (relAngle < -fireArc) || (relAngle > fireArc))
+					if (!lineOfFire || (relAngle < -fireArc) || (relAngle > fireArc)) {
 						weaponList[curWeapon] = WEAPON_STATUS_NOT_LOCKED;
+						static const bool traceFire = mc2::gate::get<"MC2_FIRE_DECISION_TRACE">();
+						if (traceFire && curTacOrder.isCombatOrder() && mc2_diag::tagEnabled("COMBAT")) {
+							char event[224];
+							mc2::fmt::to_buf(event, "{{\"ev\":\"firelock\",\"wid\":{:d},\"tgt_wid\":{:d},\"widx\":{:d},\"los\":{},\"angle\":{:.2f},\"arc\":{:.2f},\"extent\":{:.2f}}}",
+								mc2::fmt::as_i32(vehicleWID), mc2::fmt::as_i32(target ? target->getWatchID(false) : 0),
+								mc2::fmt::as_i32(weaponIndex), lineOfFire, relAngle, fireArc,
+								target ? target->getAppearRadius() : 0.0f);
+							mc2_diag::writeEvent("COMBAT", 1, 0, event);
+						}
+					}
 					else 
 					{
 						long aimLocation = -1;
