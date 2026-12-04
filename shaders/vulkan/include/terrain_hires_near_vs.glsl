@@ -8,7 +8,9 @@
 // Edges stitched to a coarser neighbour (edgeStitch byte Sc, in coarse units) are linear
 // between those corner heights, matching the neighbour's straight edge: no cracks.
 
+#define TERRAIN_BAKED_CLIFF_HEIGHT
 #include "terrain_visual_surface.glsl"
+#undef TERRAIN_BAKED_CLIFF_HEIGHT
 
 float hiresNearHeight(ivec2 lo, bool stitch, out int fx, out int fy) {
     int maxF = (uT.mapSide - 1) * 4;
