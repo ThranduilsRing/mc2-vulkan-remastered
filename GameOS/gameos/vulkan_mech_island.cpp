@@ -36,6 +36,7 @@
 #include "vulkan_context.h"
 #include "vk_dynamic_rendering.h"
 #include "vulkan_mech_island.h"
+#include "gos_mech_batcher.h"
 #include "vulkan_mech_skin.h"
 #include "vk_texture_residency.h"
 #include "vk_texture_table.h"
@@ -749,6 +750,8 @@ static void record_ray_movers(MechIsland* s, VkCommandBuffer cb, uint32_t par, c
             if (i >= feed.instanceCount || !region || feed.motionKeys[i] == 0) continue;
             mc2vk::rt::scene::MoverGeometry g;
             g.key = feed.motionKeys[i];
+            g.vehicle = (static_cast<const GpuMechInstance*>(feed.instances64)[i].renderFlags &
+                         kMechRenderFlagLegacyVehicle) != 0;
             g.vertices = skinned + static_cast<uint64_t>(*region) * mc2vk::MechSkinPass::kVertexStride;
             g.vertexStride = mc2vk::MechSkinPass::kVertexStride;
             g.vertexCount = run.vertexCount;

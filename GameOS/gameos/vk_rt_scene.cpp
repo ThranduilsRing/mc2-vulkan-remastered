@@ -3,6 +3,7 @@
 // owners and published only when the TLAS over it was built, then the replaced TLAS and BLASes retire through VulkanContext::retire.
 #include "vk_rt_scene.h"
 #include "vk_rt_descriptors.h"
+#include "visual_tuning_profile.h"
 
 #include <algorithm>
 #include <array>
@@ -209,6 +210,7 @@ struct Mover {
     uint32_t refits = 0;       // since the last build
     uint64_t lastSeen = 0;     // the frame it was last drawn
     float anchor[3] = {};      // root bone, MC2 world, at lastSeen
+    bool vehicle = false;
 };
 
 class State final : public IslandState {
@@ -1051,12 +1053,13 @@ bool writeSunCutouts(RayQuerySet& set) {
         s.sunParams.clear();
         s.sunParamsFrame = frame;
     }
-    const uint32_t moversPresent = !s.moverTlas ? 0u : s.moverTlasDirty ? 1u : s.moverLive != 0 ? 1u : 0u;
+    const uint32_t moverMask = s.moverTlas && (s.moverTlasDirty || s.moverLive != 0)
+        ? (visualTuning_environment().lighting.night ? kMaskNightMover : kMaskMover) : 0u;
     const auto& clock = mc2::render_view::clock();
     const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const std::array<uint32_t, 6> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+    const std::array<uint32_t, 6> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moverMask,
         std::bit_cast<uint32_t>(sway), treesPresent};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
@@ -1945,6 +1948,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         uint32_t key;
         size_t start, count;   // into tris
         float anchor[3];
+        bool vehicle;
     };
     std::vector<TriangleGeometry> tris;
     std::vector<Actor> actors;
@@ -1954,7 +1958,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         if (g.key == 0 || g.vertices == 0 || g.indices == 0 || g.vertexCount == 0 || g.triangleCount == 0) continue;
         if (std::find(s.suppressed.begin(), s.suppressed.end(), g.key) != s.suppressed.end()) continue;
         if (mc2::movers::hiddenKeys().contains(g.key)) continue;
-        if (actors.empty() || actors.back().key != g.key) actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}});
+        if (actors.empty() || actors.back().key != g.key)
+            actors.push_back({g.key, tris.size(), 0, {g.anchor[0], g.anchor[1], g.anchor[2]}, g.vehicle});
         TriangleGeometry t;
         t.vertices = g.vertices;
         t.vertexStride = g.vertexStride;
@@ -2009,6 +2014,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         if (it == s.movers.end() || it->key != a.key) continue;   // dropped: no slot
         Mover& m = *it;
         m.lastSeen = frame;
+        m.vehicle = a.vehicle;
         std::copy(a.anchor, a.anchor + 3, m.anchor);
         const std::span<const TriangleGeometry> g(tris.data() + a.start, a.count);
         sigs.clear();
@@ -2092,7 +2098,8 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     for (const Mover& m : s.movers) {
         const std::optional<uint32_t> index = moverCustomIndex(m.slot);
         if (!m.blas || !index) continue;
-        s.instStage.push_back(makeInstance(m.blas.address(), xf, *index, kMaskMover));
+        s.instStage.push_back(makeInstance(m.blas.address(), xf, *index,
+                                          m.vehicle ? kMaskMover | kMaskNightMover : kMaskMover));
     }
     s.liveHash = liveHash;
     if (liveCount != 0) {
@@ -2101,7 +2108,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
             if ((p.flags & 4u) != 0 || p.typeId >= s.propBlas.size() || !s.propBlas[p.typeId]) continue;
             propTransform(p.model, lx);
             const uint32_t sbt = (p.typeId < s.typeRowBase.size() && s.typeRowBase[p.typeId] != kNoRow) ? kPropRowBase + s.typeRowBase[p.typeId] : kMoverRow;
-            s.instStage.push_back(makeInstance(s.propBlas[p.typeId].address(), lx, kMechIdLast + 1, kMaskMover, sbt));
+            s.instStage.push_back(makeInstance(s.propBlas[p.typeId].address(), lx, kMechIdLast + 1, kMaskMover | kMaskNightMover, sbt));
         }
     }
     s.moverLive = static_cast<uint32_t>(s.instStage.size());

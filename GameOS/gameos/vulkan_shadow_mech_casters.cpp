@@ -4,6 +4,8 @@
 #include <volk.h>
 
 #include "vulkan_shadow_mech_casters.h"
+#include "gos_mech_batcher.h"
+#include "../../RenderCore/gpu_abi/GpuMechInstance.h"
 
 #include "diagnostic_trace.h"
 #include "mc2fmt.h"
@@ -283,6 +285,9 @@ void ShadowMechCasters::collectMovers(std::vector<mc2vk::rt::scene::MoverGeometr
             if (i >= moverKeys_.size() || moverKeys_[i] == 0 || !region) continue;
             scene::MoverGeometry g;
             g.key = moverKeys_[i];
+            uint32_t renderFlags;
+            std::memcpy(&renderFlags, skinInstances_.data() + i * kMechInstanceBytes + offsetof(GpuMechInstance, renderFlags), sizeof(renderFlags));
+            g.vehicle = (renderFlags & kMechRenderFlagLegacyVehicle) != 0;
             g.vertices = skinned + static_cast<uint64_t>(*region) * MechSkinPass::kVertexStride;
             g.vertexStride = MechSkinPass::kVertexStride;
             g.vertexCount = run.vertexCount;

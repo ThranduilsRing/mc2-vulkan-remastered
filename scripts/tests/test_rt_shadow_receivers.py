@@ -31,7 +31,7 @@ def test_sun_rays_trace_props_movers_and_trees():
     assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02", text)   # movers: the small movers-only TLAS
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
     assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
-    assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
+    assert "sunMoverMask == 0u" in text   # no mover in the TLAS: the mover ray is skipped
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 
