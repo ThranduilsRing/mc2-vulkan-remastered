@@ -274,9 +274,13 @@ def test_release_splits_loose_pack_and_keeps_clean_aliases(tmp_path, monkeypatch
         "data/tgl/removed_alias.tga\tdata/tgl/chrtxrmech_test.tga\tdata\n",
         "data/tgl/chrtxrmech_alias.tga\tdata/tgl/first.tga\tdata\n",
     ])
+    descriptor = stage / "data/tgl/example.package.json"
+    descriptor.parent.mkdir(parents=True)
+    descriptor.write_bytes(b'{"texture":"chrTxrMech_example"}')
     monkeypatch.setattr(pa, "RELEASE_PAK_LIMIT", 2000)
     pa.pack_release_base(stage, source)
     assert (stage / "paks/stock.mc2pak").read_bytes() == (source / "stock.mc2pak").read_bytes()
+    assert not descriptor.exists()
     assert not scan(stage)
     with zipfile.ZipFile(stage / "paks/loose.mc2pak") as pack:
         assert {name: pack.read(entry) for name, entry in pack_members(pack)

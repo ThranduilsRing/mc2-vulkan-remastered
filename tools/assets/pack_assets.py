@@ -439,10 +439,20 @@ def pack_units(root):
     return units
 
 
-def pack_release_data(root, pakrel, unit):
-    """Pack VFS-readable release files and leave native-path files loose."""
+def prune_release_file(source, logical_path):
     from release_asset_guard import _inspect
 
+    with source.open("rb") as payload:
+        violations = _inspect(logical_path, payload, reject_archives=True)
+    if not violations:
+        return False
+    print(f"[release] excluded {violations[0]}", flush=True)
+    source.unlink()
+    return True
+
+
+def pack_release_data(root, pakrel, unit):
+    """Pack VFS-readable release files and leave native-path files loose."""
     root = Path(root)
     limit = RELEASE_PAK_LIMIT
     units = {}
@@ -464,13 +474,8 @@ def pack_release_data(root, pakrel, unit):
         batch.clear()
 
     for source, rel in sorted(walk(root), key=lambda item: item[1]):
-        if rel.startswith("data/"):
-            with source.open("rb") as payload:
-                violations = _inspect(f"mods/{unit}/{rel}", payload, reject_archives=True)
-            if violations:
-                print(f"[campaigns] excluded {violations[0]}", flush=True)
-                source.unlink()
-                continue
+        if rel.startswith("data/") and prune_release_file(source, f"mods/{unit}/{rel}"):
+            continue
         if not packable(rel):
             continue
         # Budget for incompressible members and ZIP overhead.
@@ -625,6 +630,8 @@ def pack_release_base(root, source_paks):
     with ExitStack() as stack:
         base = release_base_index(root, units, stack)
         for path, rel in walk(root):
+            if rel.startswith("data/") and prune_release_file(path, rel):
+                continue
             if packable(rel) and release_matches(path, base.get(release_key(rel))):
                 savings["disk data → pak"] += path.stat().st_size
                 path.unlink()
