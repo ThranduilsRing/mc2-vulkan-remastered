@@ -810,6 +810,11 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
                 rejected.add(name.lower())
                 savings["backups"] = savings.get("backups", 0) + entry.file_size
                 continue
+            if is_release_excluded_sky(name):
+                rejected.add(name.lower())
+                if name == entry.filename:
+                    savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + entry.compress_size
+                continue
             with archive.open(entry) as payload:
                 if _inspect(name, payload, reject_archives=True):
                     rejected.add(name.lower())
@@ -948,6 +953,15 @@ def is_release_loose_sky_or_burnin(rel):
             or low.startswith('data/textures/') and low.endswith('.burnin.jpg'))
 
 
+EXCLUDED_SKY = "HDRI skies excluded"
+
+
+def is_release_excluded_sky(rel):
+    """Owner 12-04 (final): the HDRI skies under data/hdr are not visible in play and do not ship, loose or packed.
+    The engine treats a missing sky source as HDRI unavailable (GameOS/gameos/gos_postprocess.cpp setSkyNumber)."""
+    return rel.replace(chr(92), "/").lower().startswith("data/hdr/")
+
+
 def is_unused_release_height(rel):
     return re.fullmatch(r"data/missions/[^/]+\.beauty/visual_height_16x\.r32", rel.lower()) is not None
 
@@ -1055,6 +1069,9 @@ def pack_release_base(root, source_paks):
                 path.unlink()
             elif is_unused_release_height(rel):
                 savings["unused 16x heights"] = savings.get("unused 16x heights", 0) + path.stat().st_size
+                path.unlink()
+            elif is_release_excluded_sky(rel):
+                savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + path.stat().st_size
                 path.unlink()
             else:
                 prune_release_file(path, rel)
