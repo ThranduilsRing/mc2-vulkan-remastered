@@ -227,6 +227,35 @@ TEST_CASE("document/mission briefing and settings reopen from a saved mission")
     CHECK(doc->fitBytes() == fit());
 }
 
+TEST_CASE("document/lighting authoring round trip")
+{
+    auto input = fit();
+    input.insert(input.find("FITend"), "[Water]\r\nf Elevation = 1\r\n[Cameras]\r\nf DayToNightTime = -1\r\n");
+    auto doc = MissionDocument::decode(input, pak(true, true), "lighting", {}); REQUIRE(doc);
+    CommandHistory history(*doc);
+    for (const auto& field : lightingFields())
+        REQUIRE(history.setLighting(field.key, field.key == "SkyNumber" ? 21 : 42));
+    CHECK_FALSE(history.setLighting("SkyNumber", 22));
+    const auto path = scratch() / "lighting";
+    REQUIRE(doc->save(path, {}));
+    auto reopened = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reopened);
+    for (const auto& field : lightingFields()) {
+        const auto* saved = reopened->find(field.section, field.key);
+        REQUIRE(saved);
+        const Value expected{field.prefix == "f" ? Scalar{42.0} :
+            Scalar{std::int64_t{field.key == "SkyNumber" ? 21 : field.alphaByte ? 42 << 24 : 42}}};
+        CHECK(saved->value == expected);
+        if (!field.dayKey.empty()) {
+            const auto* day = reopened->find(field.section, field.dayKey);
+            REQUIRE(day);
+            CHECK(day->value == expected);
+        }
+    }
+    while (history.canUndo()) REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == input);
+}
+
 TEST_CASE("document/lance assignment persists and retains occupied mate slots")
 {
     auto input = fit();

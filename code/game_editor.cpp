@@ -11,6 +11,8 @@
 #include "terrtxm.h"
 #include "../GameOS/gameos/gos_terrain_indirect.h"
 #include "../GameOS/gameos/gos_terrain_water_stream.h"
+#include "../GameOS/gameos/visual_tuning_profile.h"
+#include "../mclib/lighting_tod_json.h"
 #include "mission_catalog.h"
 #include "vfs.h"
 #include "../editor/document/CommandHistory.h"
@@ -50,6 +52,9 @@ std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
 bool objectivesOpen = false;
 bool missionSettingsOpen = false;
+bool lightingOpen = false, lightingReload = false, todEdited = false;
+std::array<char, 512 * 1024 + 1> todDraft{};
+std::map<std::string, float> sunEdits;
 bool placementOpen = false, placementArmed = false;
 std::optional<ObjectCatalog> placementCatalog;
 std::optional<PlacementPolicy> placementPolicy;
@@ -65,7 +70,7 @@ std::string status;
 mc2::missions::Mission saveMission;
 char saveAsName[80]{};
 
-bool hasEdits() { return document && document->modified(); }
+bool hasEdits() { return document && (document->modified() || todEdited || !sunEdits.empty()); }
 std::string missionKey(std::string_view name, std::string_view ext) {
     return mc2::vfs::key(std::string(missionPath) + std::string(name) + std::string(ext));
 }
@@ -73,11 +78,27 @@ std::filesystem::path savePath(const mc2::missions::Mission& target, std::string
     return mc2::missions::overridePath(std::filesystem::current_path(), target, ext);
 }
 bool save(const mc2::missions::Mission& target) {
+    std::optional<std::string> tod;
+    if (todEdited) {
+        tod = todDraft.data();
+        const auto curve = mc2::lighting::parseTodCurve(*tod);
+        if (!curve || (*curve && (*curve)->droppedKeys)) {
+            status = curve ? "Too many time-of-day keys" : curve.error();
+            return false;
+        }
+    }
     const auto pak = savePath(target, ".pak");
     if (auto saved = document->save(pak, {}); !saved) {
         status = "Save failed: " + saved.error().reason;
         return false;
     }
+    if ((tod || !sunEdits.empty()) && !visualTuning_saveLighting(visualTuning_getActiveMission(), sunEdits, tod)) {
+        status = "Mission FIT and PAK saved. Could not write the lighting profile.";
+        return false;
+    }
+    lightingReload |= tod.has_value() || !sunEdits.empty();
+    todEdited = false;
+    sunEdits.clear();
     saveMission = target;
     mc2::vfs::invalidate();
     const auto winner = mc2::vfs::lookup(missionKey(target.name, ".pak"));
@@ -107,6 +128,7 @@ void requestExit() {
 void leave() {
     leaving = confirmExit = reload = revertRequested = false;
     placementOpen = placementArmed = false;
+    lightingOpen = lightingReload = false;
     placementEntry = nullptr;
     placementCatalog.reset(); placementPolicy.reset();
     objects.clear(); sceneTeams.clear(); history.reset(); document.reset();
@@ -427,6 +449,67 @@ void drawMissionSettings() {
                 result(std::move(edit));
             }
         }
+    }
+    ImGui::End();
+}
+
+void drawLighting() {
+    ImGui::SetNextWindowSize(ImVec2(500, 815), ImGuiCond_FirstUseEver);
+    if (ImGui::Begin("Lighting and Time of Day", &lightingOpen)) {
+        std::string_view section;
+        for (const auto& spec : lightingFields()) {
+            if (section != spec.section) {
+                section = spec.section;
+                ImGui::SeparatorText(section == "Cameras" ? "Sun, Ambient and Fog" :
+                    section == "TheSky" ? "Sky" : "Water");
+            }
+            const editor::document::Field* field = nullptr;
+            if (!spec.dayKey.empty() && document->find(spec.section, "DayToNightTime"))
+                field = document->find(spec.section, spec.dayKey);
+            if (!field) field = document->find(spec.section, spec.key);
+            double value = spec.key == "SkyNumber" ? mission->theSkyNumber : 0.0;
+            if (field && field->value.size() == 1) {
+                if (const auto* real = std::get_if<double>(&field->value[0])) value = *real;
+                if (const auto* integer = std::get_if<std::int64_t>(&field->value[0]))
+                    value = spec.alphaByte ? (*integer >> 24) & 255 : *integer;
+            }
+            auto sun = visualTuning_sunValue(spec.sunKey);
+            if (const auto edit = sunEdits.find(std::string(spec.sunKey)); edit != sunEdits.end()) sun = edit->second;
+            if (sun) value = *sun;
+            std::optional<editor::document::Scalar> changed;
+            if (spec.key == "FogColor") {
+                const auto rgb = static_cast<unsigned>(value);
+                float color[] = {((rgb >> 16) & 255) / 255.f, ((rgb >> 8) & 255) / 255.f, (rgb & 255) / 255.f};
+                if (ImGui::ColorEdit3(spec.label.data(), color, ImGuiColorEditFlags_Uint8 | ImGuiColorEditFlags_NoInputs)) {
+                    const auto byte = [](float channel) { return std::lround(channel * 255.f); };
+                    changed = std::int64_t{(byte(color[0]) << 16) | (byte(color[1]) << 8) | byte(color[2])};
+                }
+            } else {
+                changed = editValue(spec.label, spec.prefix == "f" ? editor::document::Scalar{value} :
+                    editor::document::Scalar{static_cast<std::int64_t>(value)});
+            }
+            if (!changed) continue;
+            const double number = spec.prefix == "f" ? std::get<double>(*changed) : std::get<std::int64_t>(*changed);
+            if (sun) {
+                const auto minimum = spec.sunKey == "sunPitch" ? 26.0 : spec.minimum;
+                if (std::isfinite(number) && number >= minimum && number <= spec.maximum)
+                    sunEdits[std::string(spec.sunKey)] = static_cast<float>(number);
+                else status = "Lighting value out of range";
+            } else {
+                auto edit = history->setLighting(spec.key, number);
+                reload |= edit.has_value();
+                result(std::move(edit));
+            }
+        }
+        ImGui::SeparatorText("Time of Day");
+        ImGui::TextWrapped("Save to apply the curve. Missions using the same scenario script share its lighting profile.");
+        if (ImGui::Button("New Curve") && !todDraft[0]) {
+            std::strcpy(todDraft.data(), R"({"start":0,"rate":0,"keys":[{"t":0,"sunPitch":30},{"t":1,"sunPitch":60}]})");
+            todEdited = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Clear Curve") && todDraft[0]) { todDraft[0] = '\0'; todEdited = true; }
+        todEdited |= ImGui::InputTextMultiline("Curve JSON", todDraft.data(), todDraft.size(), ImVec2(0, 115));
     }
     ImGui::End();
 }
@@ -775,6 +858,11 @@ void bind() {
     revision = ~std::uint64_t{};
 }
 void load() {
+    todEdited = false;
+    sunEdits.clear();
+    const auto& tod = visualTuning_timeOfDay();
+    std::ranges::copy(tod, todDraft.begin());
+    todDraft[tod.size()] = '\0';
     saveMission = {};
     saveMission.name = mc2::vfs::key(missionName);
     const auto fitSource = mc2::vfs::resolve(missionKey(missionName, ".fit"));
@@ -899,7 +987,11 @@ void tick() {
         eye->freezeScriptedCameraForCapture();
     }
     if (document && liveTerrainRevision != document->terrainRevision()) reload = true;
-    if (reload && document) {
+    if (lightingReload && document) {
+        lightingReload = reload = false;
+        reloadScene(saveMission.name);
+        bind();
+    } else if (reload && document) {
         reload = false;
         FullPathFileName path;
         path.init(missionPath, "mc2_editor_working", "");
@@ -931,6 +1023,7 @@ void draw() {
         ImGui::SameLine();
         if (ImGui::Button("Objectives")) objectivesOpen = !objectivesOpen;
         if (ImGui::Button("Mission Settings")) missionSettingsOpen = !missionSettingsOpen;
+        if (ImGui::Button("Lighting")) lightingOpen = !lightingOpen;
         if (document && ImGui::Button("Place Tool")) {
             placementOpen = !placementOpen;
             if (placementOpen) GuiRuntime::FocusEditorPanel("Place Tool");
@@ -1011,6 +1104,7 @@ void draw() {
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
     if (missionSettingsOpen) drawMissionSettings();
+    if (lightingOpen && document) drawLighting();
     if (objectivesOpen) {
         ImGui::SetNextWindowSize(ImVec2(430, 520), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Objectives", &objectivesOpen)) drawObjectives();
