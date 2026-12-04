@@ -2304,7 +2304,9 @@ void __stdcall gos_SetHudCanvasActive(bool on);
 // Per-call canvas exemption bracket: -1 (default) = follow the shrink-exempt
 // bracket (cursor / modal dialogs / world-anchored overlays stay full-surface);
 // 0 = force canvas remap (force-group bar: shrink-exempt but hits via
-// getMouseHudX); 1 = force exemption. Save/restore around draws.
+// getMouseHudX); 1 = force mission-canvas exemption. Full-drawable quads
+// skip both mission and front-end canvases. Save/restore around draws.
+constexpr int gos_HudQuadFullDrawable = 2;
 void __stdcall gos_SetHudCanvasExemptMode(int mode);
 int  __stdcall gos_GetHudCanvasExemptMode();
 bool __stdcall gos_ComputeHudCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);

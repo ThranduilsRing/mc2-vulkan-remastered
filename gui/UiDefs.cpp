@@ -60,9 +60,14 @@ bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPa
         const UiElement* stock = nullptr;
         // Footer sockets in 800x600 units, left to right: BACK (Load Map's CANCEL), DEFAULTS, PRESET, mods DEFAULTS, LAUNCH (its ACCEPT).
         int socketX = -1, socketW = 128;
-        if (suffix == "text.title")
-            stock = find("text.main_header");
-        else if (suffix == "button.back" && !modsPanel)
+        if (suffix == "text.title") {
+            if (const auto* header = find("text.main_header")) {
+                const Rect band = fit(header->rect);
+                e.rect = e.textRect = Rect{e.rect.x, band.y, e.rect.w, band.h};
+            }
+            continue;
+        }
+        if (suffix == "button.back" && !modsPanel)
             stock = find("button.cancel_button"), socketX = 5;
         else if (suffix == "button.accept" && !modsPanel)
             stock = find("button.accept_button"), socketX = 666;
@@ -78,14 +83,8 @@ bool UiDefs::GameOSPage::useSoloMissionFrame(int mountX, int mountY, bool modsPa
         styled.legacyId = e.legacyId;
         styled.legacyButtonIndex = -1;
         styled.helpId = 0;
-        if (suffix == "text.title") {
-            // Each column's title sits in Load Map's header band, over its own column.
-            const Rect header = fit(stock->rect);
-            styled.rect = styled.textRect = Rect{e.rect.x, header.y, 520, header.h};
-        } else {
-            styled.rect = fit(Rect{socketX, 536, socketW, 59});
-            styled.textRect = fit(Rect{socketX + 14, 550, socketW - 28, 30});
-        }
+        styled.rect = fit(Rect{socketX, 536, socketW, 59});
+        styled.textRect = fit(Rect{socketX + 14, 550, socketW - 28, 30});
         e = std::move(styled);
     }
     if (modsPanel) return true;
