@@ -120,6 +120,11 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
 static bool g_exit = false;
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
+static void request_window_close(std::string_view why)
+{
+    if (!game_editor::confirmWindowClose(why))
+        request_exit(why);
+}
 static bool g_focus_lost = false;
 static mc2::focus::RegainMeter s_focusMeter;   // [FOCUS v1]: alt-tab back -> first frame, first present, worst settle frame
 
@@ -138,8 +143,8 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     switch (SDL_GetKeyFromScancode(keysym->scancode, SDL_KMOD_NONE, false)) {
         case SDLK_ESCAPE:
             // Documented quit is RAlt+Escape (docs/modding-guide.md). LAlt+Esc is the Windows window-cycle shortcut and must not end the game.
-            if((keysym->mod & SDL_KMOD_RALT) != 0)
-                request_exit("ralt_escape");
+            if (!keysym->repeat && (keysym->mod & SDL_KMOD_RALT) != 0)
+                request_window_close("ralt_escape");
             break;
         case 'd':
             if(alt_debug)
@@ -320,8 +325,7 @@ void process_events( void ) {
             input::handleKeyEvent(&event);
             break;
         case SDL_EVENT_QUIT:
-            if (!game_editor::confirmWindowClose())
-                request_exit("sdl_quit");   // WM_CLOSE / Alt+F4 / the OS closing a ghosted window
+            request_window_close("sdl_quit");   // WM_CLOSE / Alt+F4
             break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
                 float w = static_cast<float>(event.window.data1);
@@ -359,21 +363,7 @@ void process_events( void ) {
                 s_focusMeter.gained(SDL_GetTicks());
                 graphics::window_checkpoint("focus_gained_before");
                 graphics::window_checkpoint("focus_gained_after", true);
-                // Re-assert the mouse grab on focus regain. The initial
-                // grab at window-creation can be only partially applied on
-                // multi-monitor setups (symptom: cursor escapes to the
-                // leftmost column of the adjacent monitor without losing
-                // focus). Re-asserting once focus is actually confirmed
-                // makes the clamp stick.
-                //
-                // CURSOR-GRAB-FIX-1: this re-arm is what made every previous
-                // one-shot suppression useless -- an offscreen window still
-                // receives FOCUS_GAINED and re-clipped the user's pointer to a
-                // rect at (-32000,-32000). It stays unconditional on purpose:
-                // graphics::apply_mouse_grab() re-evaluates
-                // gos_CursorCaptureForbidden() on EVERY call, so the refusal
-                // survives arbitrarily many focus events. Do not add a second
-                // copy of the policy here.
+                graphics::apply_pending_fullscreen(graphics::getSDLWindow());
                 graphics::set_mouse_grab(true);
                 graphics::apply_os_cursor_policy("focus_gained", true);
                 g_focus_lost = false;
@@ -397,13 +387,16 @@ void process_events( void ) {
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
-            //input::handleMouseButton(&event);
+            input::handleMouseButton(&event);
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             input::handleMouseWheel(&event);
             break;
         }
     }
+
+    if (const auto reason = game_editor::takeConfirmedWindowClose(); !reason.empty())
+        request_exit(reason);
 
     graphics::note_real_pump();
     input::updateMouseState();
