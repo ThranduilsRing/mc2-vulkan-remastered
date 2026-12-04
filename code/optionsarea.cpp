@@ -1166,8 +1166,8 @@ void OptionsGamePlay::resetCamera()
 void OptionsGamePlay::init(long xOffset, long yOffset)
 {
 
-	camera.init(rects[1].globalX() + xOffset, rects[1].globalY() + yOffset, 
-		rects[1].globalRight() + xOffset, rects[1].globalBottom()+yOffset);
+	camera.init(rects[3].globalX() + xOffset, rects[3].globalY() + yOffset,
+		rects[3].globalRight() + xOffset, rects[3].globalBottom() + yOffset);
 
 	camera.setInMission();
 
@@ -1324,7 +1324,10 @@ void OptionsGamePlay::update()
 		if ( camera.getObjectAppearance() )
 			camera.setColors( rects[37].getColor(), rects[37].getColor(), rects[36].getColor() );
 		else
+		{
 			camera.setMech( "Bushwacker", rects[36].getColor(), rects[37].getColor(), rects[37].getColor() );
+			camera.setFramedPose( 0.9f, -35.f, 15.f );
+		}
 	}
 }
 
@@ -1349,6 +1352,7 @@ void OptionsGamePlay::begin()
 	{
 		camera.setMech( "Bushwacker", prefs.baseColor, 
 			prefs.highlightColor, prefs.highlightColor );
+		camera.setFramedPose( 0.9f, -35.f, 15.f );
 	}
 }
 
