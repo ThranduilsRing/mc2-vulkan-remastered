@@ -137,6 +137,30 @@ TEST_CASE("save fields: MechWarriorData independent recursive census") {
     CHECK_FALSE(mc2::save::decodeWarriorRecord(bytes, decoded, restored));
 }
 
+TEST_CASE("save fields: single-destination move orders retain their implicit waypoint") {
+    MechWarriorData sample{}, restored{};
+    fillAll(sample);
+    auto& order = sample.curTacOrder;
+    order.code = TACTICAL_ORDER_MOVETO_POINT;
+    auto& path = order.moveParams.wayPath;
+    path.numPoints = 0;
+    path.points[0] = -3392.0f;
+    path.points[1] = 234.0f;
+    path.mode[0] = TRAVEL_MODE_FAST;
+
+    REQUIRE(mc2::save::canonicalizeWarrior(sample));
+    SavedQueueTargets targets, restoredTargets;
+    targets.targets.assign(MAX_QUEUED_TACORDERS_PER_WARRIOR, 19);
+    auto bytes = mc2::save::encodeTaggedRecord(mc2::save::WarriorRecord{sample, targets}, mc2::save::warriorDataTag);
+    REQUIRE(mc2::save::decodeWarriorRecord(bytes, restored, restoredTargets));
+    const auto& loaded = restored.curTacOrder.moveParams.wayPath;
+    CHECK(loaded.numPoints == 0);
+    CHECK(loaded.points[0] == -3392.0f);
+    CHECK(loaded.points[1] == 234.0f);
+    CHECK(loaded.mode[0] == TRAVEL_MODE_FAST);
+    CHECK(loaded.points[3] == 0.0f);
+}
+
 TEST_CASE("save fields: warrior derived tails are deterministic and active paused steps survive") {
     MechWarriorData sample{}, restored{};
     fillAll(sample);
