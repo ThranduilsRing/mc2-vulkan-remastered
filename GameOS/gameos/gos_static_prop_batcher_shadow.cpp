@@ -136,6 +136,11 @@ int mc2_static_prop_lod_skips_late(uint32_t typeID) {
     return PropList::tierSkipsFringe(m.tier) ? 1 : 0;
 }
 
+bool mc2_static_prop_has_gpu_tree_lods() {
+    if (!mc2::gate::get<"MC2_VK_PROP_LOD">()) return false;
+    return std::any_of(s_lodGroups.begin(), s_lodGroups.end(), [](const auto& item) { return item.second.tree; });
+}
+
 extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
     ZoneScopedN("VKIsl.Props.MainFeed");
     if (!out) return 0;
