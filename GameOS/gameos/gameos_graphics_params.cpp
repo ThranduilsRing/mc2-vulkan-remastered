@@ -47,6 +47,7 @@ bool s_hudCanvasActive = false;  // sticky: mission HUD canvas (mission.cpp)
 // use last frame's state, and MISSION frames — which never assert — fall back
 // to the legacy full-surface behavior untouched (world pick unaffected).
 void __stdcall gos_SetUiCanvasActive(bool on) { s_uiCanvasAssert = on; }
+bool gos_IsUiCanvasActive() { return s_uiCanvasAssert || s_uiCanvasLatch; }
 void __stdcall gos_SetHudCanvasActive(bool on) { s_hudCanvasActive = on; }
 void __stdcall gos_SetHudCanvasExemptMode(int mode) { s_hud_canvas_exempt_mode = mode; }
 int  __stdcall gos_GetHudCanvasExemptMode() { return s_hud_canvas_exempt_mode; }
@@ -71,8 +72,7 @@ static bool computeUiCanvas16x9(int w, int h, int* ox, int* oy, int* obw, int* o
 
 bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh)
 {
-    const bool active = (s_uiCanvasAssert || s_uiCanvasLatch);
-    if (!active)
+    if (!gos_IsUiCanvasActive())
     {
         if (ox)  *ox  = 0;
         if (oy)  *oy  = 0;

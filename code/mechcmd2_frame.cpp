@@ -94,7 +94,9 @@ void __stdcall UpdateRenderers()
 			userInput->setViewport(viewMulX,viewMulY,viewAddX,viewAddY);
 
 			gos_SetRenderState( gos_State_IsHUD, 1 );
+			gos_SetHudScaleExempt(true);
 			optionsScreenWrapper->render();
+			gos_SetHudScaleExempt(false);
 			gos_SetRenderState( gos_State_IsHUD, 0 );
 		}
 

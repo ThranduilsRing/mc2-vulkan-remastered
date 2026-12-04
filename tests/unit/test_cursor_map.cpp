@@ -106,3 +106,23 @@ TEST_CASE("cursor map: letterboxed canvas and display != drawable") {
     CHECK(m.x(400) == doctest::Approx(500.0f));
     CHECK(m.y(300) == doctest::Approx((187 + 562.5f) * 0.5f));
 }
+
+TEST_CASE("cursor map: the drawn button centre and inside corners map to its authored rect") {
+    for (const auto& box : std::array<std::array<int, 6>, 4>{{
+        {800, 600, 0, 75, 800, 450},
+        {1920, 1080, 0, 0, 1920, 1080},
+        {3440, 1440, 440, 0, 2560, 1440},
+        {800, 600, 0, 0, 800, 600},
+    }}) {
+        const auto [dw, dh, bx, by, bw, bh] = box;
+        const auto draw = mc2::makeCursorMap(800, 600, bx, by, bw, bh, dw, dh, dw, dh);
+        const auto input = mc2::makeCursorMap(1, 1, bx, by, bw, bh, dw, dh, dw, dh);
+        for (const auto& point : std::array<std::array<int, 2>, 5>{{
+            {499, 396}, {436, 368}, {562, 368}, {436, 425}, {562, 425},
+        }}) {
+            const auto [x, y] = point;
+            CHECK(input.inverseX(draw.x(x)) * 800 == doctest::Approx(x));
+            CHECK(input.inverseY(draw.y(y)) * 600 == doctest::Approx(y));
+        }
+    }
+}
