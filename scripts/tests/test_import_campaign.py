@@ -1097,6 +1097,38 @@ def test_release_campaign_content_dedupe(tmp_path):
     assert all(path.is_file() for path in kept)
 
 
+def test_release_compat_core_promotion_and_override(tmp_path):
+    from assets import pack_assets as pa
+
+    stock = tmp_path
+    core, mc2x, mco = (tmp_path / "mods" / name
+                       for name in ("compat-core", "mc2x-compat", "mco-compat"))
+    campaigns = [tmp_path / "mods" / name for name in ("campaign-a", "campaign-b")]
+
+    def write(layer, name, data):
+        path = layer / "data/objects" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    write(stock, "override.fit", b"stock")
+    write(core, "override.fit", b"core")
+    override = write(mc2x, "override.fit", b"stock")
+    copies = [write(layer, "common.csv", val) for layer, val in (
+        (campaigns[0], b"object,value\r\n"), (campaigns[1], b"object,value \n"),
+        (mco, b"object,value"))]
+    manifests = {core: {}, mc2x: {"dependencies": [core.name]},
+                 mco: {"dependencies": [core.name]},
+                 **{mod: {"dependencies": [mc2x.name]} for mod in campaigns}}
+
+    pa.prune_campaign_copies(tmp_path, manifests)
+
+    assert override.read_bytes() == b"stock"
+    assert all(not copy.exists() for copy in copies)
+    assert not (mc2x / "data/objects/common.csv").exists()
+    assert (core / "data/objects/common.csv").read_bytes() == b"object,value\r\n"
+
+
 def test_release_tier_aliases_keep_both_lookup_paths(tmp_path):
     from assets import pack_assets as pa
     from PIL import Image
