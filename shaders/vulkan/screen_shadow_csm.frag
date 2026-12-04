@@ -75,12 +75,14 @@ void main() {
     }
     float shadow=u.enableShadows!=0 && !prop?objectStaticVisibility(shadowMap,u.lightSpaceMatrix,worldPos):1.0;
 #ifdef MC2_RT_SUN_SHADOWS
-    float treeWeight = rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
+    // Buildings keep the same live tree reception at every camera distance.
+    float treeWeight = prop ? 1.0 : rtSunTreeWeight(worldPos.xy, u.terrainMaskTexel);
     if (u.terrainMaskTexel > 0.0 && u.enableShadows != 0 && sunTreesPresent != 0u && treeWeight > 0.0 && sunShadowFloor(0.4) < 0.999) {
         float baseShadow = prop ? 1.0 : objectStaticVisibility(treeFreeShadowMap,u.treeFreeLightMatrix,worldPos);
         shadow = mix(shadow, min(baseShadow, rtSunTreeShadow(worldPos, N, 512.0)), treeWeight);
     }
-    shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,!prop,shadow));
+    // Object receivers trace from their own surface, including at ground contact.
+    shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow));
 #endif
     if (u.enableDynamicShadows!=0) {
         float v=moverVisibilityEx(worldPos,N,prop?1.0:0.0);
