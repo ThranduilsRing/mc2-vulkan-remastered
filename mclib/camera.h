@@ -237,6 +237,7 @@ class Camera
 		float					lightTimeToFinal;
 
 		float					newScaleFactor;			//Smooth Zooming
+		float                   missionStartScale = 0.0f;
 		float					camera_fov;				//Smooth Perspective zooming.
 		float					cosHalfFOV;				//Cosine of half the FOV for view cone.
 		
@@ -535,7 +536,7 @@ class Camera
 			init();
 		}
 
-		long init (FitIniFile *cameraFile);
+		long init (FitIniFile *cameraFile, bool useAuthoredScale = false);
 
 		// Virtual so a teardown through a Camera pointer reaches GameCamera::destroy, which frees the sky and compass appearances
 		// (they used to be swept up with the appearance heap). Idempotent: every free nulls its pointer, so ~Camera after an explicit destroy is safe.
@@ -1217,7 +1218,7 @@ class Camera
 		// This is the per-frame cursor picker: it replaces the O(quads)
 		// inverseProject walk (85-126 ms on a 1024-cell map). Discrete click paths
 		// keep inverseProject. rawHit (optional) receives the un-snapped hit.
-		bool pickTerrainRay (long screenX, long screenY, glm::vec3 &outWorld, glm::vec3 *rawHit = nullptr);
+		bool pickTerrainRay (long screenX, long screenY, glm::vec3 &outWorld, glm::vec3 *rawHit = nullptr, bool editorViewport = false);
 
 		// screenToTerrainApprox: screenToGroundPlaneApprox refined onto the
 		// terrain surface by iterating the plane height (fixed 3 steps, O(1),

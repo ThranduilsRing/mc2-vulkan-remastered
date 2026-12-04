@@ -14,7 +14,12 @@ struct StructuralCommand {
     StructuralState before, after;
     std::string label;
 };
-using DocumentCommand = std::variant<SetTextCommand, StructuralCommand>;
+struct TerrainChange {
+    std::size_t offset;
+    std::array<std::byte, terrainTileBytes> before, after;
+};
+using TerrainCommand = std::vector<TerrainChange>;
+using DocumentCommand = std::variant<SetTextCommand, StructuralCommand, TerrainCommand>;
 
 class CommandHistory {
 public:
@@ -23,6 +28,8 @@ public:
     CommandHistory(const CommandHistory&) = delete;
     CommandHistory& operator=(const CommandHistory&) = delete;
     std::expected<void, LoadError> setText(NodeId field, std::string text, std::string label);
+    std::expected<void, LoadError> setTerrain(std::span<const std::byte> packet);
+    std::expected<void, LoadError> setMissionCameraZoom(float scale, float maximum);
     std::expected<void, LoadError> setObjectiveScalar(NodeId objective, std::string_view key, Scalar value);
     std::expected<void, LoadError> setObjectiveText(NodeId objective, std::string_view key, const ObjectiveTextDraft& draft);
     std::expected<void, LoadError> setObjectiveModel(NodeId objective, const ObjectiveModelDraft& draft);
@@ -31,12 +38,15 @@ public:
     std::expected<NodeId, LoadError> copyObjective(NodeId objective);
     std::expected<void, LoadError> deleteObjective(NodeId objective);
     std::expected<void, LoadError> reorderObjective(NodeId objective, std::uint32_t index);
-    std::expected<void, LoadError> resolveObjectiveEntry(NodeId entry, EntityId target);
+    std::expected<void, LoadError> resolveObjectiveEntry(NodeId entry, EntityId target, bool retarget = false);
     std::expected<NodeId, LoadError> addObjectiveEntry(NodeId objective, std::size_t list);
     std::expected<NodeId, LoadError> addObjectiveAction(NodeId objective, std::size_t list, const ActionDraft& draft);
     std::expected<NodeId, LoadError> addObjectiveCondition(NodeId objective, std::size_t list, ConditionSpecies species,
         std::optional<EntityId> target = {});
+    std::expected<NodeId, LoadError> changeObjectiveCondition(NodeId entry, ConditionSpecies species,
+        std::optional<EntityId> target = {});
     std::expected<void, LoadError> setObjectivePayload(NodeId entry, std::string_view key, Scalar value);
+    std::expected<void, LoadError> setObjectiveAreaCenter(NodeId entry, double x, double y);
     std::expected<void, LoadError> deleteObjectiveEntry(NodeId entry);
     std::expected<void, LoadError> reorderObjectiveEntry(NodeId entry, std::uint32_t index);
     std::expected<void, LoadError> setObjectiveFlag(NodeId entry, std::optional<std::string> id,
@@ -66,7 +76,7 @@ private:
     std::deque<DocumentCommand> commands_;
     std::size_t cursor_{}, used_{}, evicted_{}, budget_;
     Diagnostic log_;
-    enum class ObjectiveEdit { add, copy, erase, reorder };
+    enum class ObjectiveEdit { add, copy, erase, reorder, changeCondition };
     LoadError rejectObjective(std::string reason);
     std::expected<void, LoadError> setObjectivePresentation(NodeId objective,
         std::span<const std::pair<std::string_view, Scalar>> changes, std::string label);

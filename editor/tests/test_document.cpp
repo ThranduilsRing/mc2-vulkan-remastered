@@ -259,6 +259,39 @@ TEST_CASE("document/Q3 lossless syntax, history and publication")
     CHECK(q3DocumentTests() == 0);
 }
 
+TEST_CASE("document/in-game terrain brush save and undo")
+{
+    auto document = MissionDocument::decode(fixtureFit(), fixturePak(), "terrain", {});
+    REQUIRE(document);
+    CommandHistory history(*document);
+    auto edited = document->archive().packets[0].decoded;
+    const auto put = [&](std::size_t offset, std::uint32_t value) {
+        for (unsigned i = 0; i < 4; ++i) edited[offset + i] = static_cast<std::byte>(value >> (8 * i));
+    };
+    put(12, std::bit_cast<std::uint32_t>(96.25f));
+    put(16, 0xffff0123);
+    put(24, 4);
+    REQUIRE(history.setTerrain(edited));
+    CHECK(document->modified());
+    REQUIRE(history.undo());
+    CHECK_FALSE(document->modified());
+    REQUIRE(history.redo());
+    const auto path = std::filesystem::absolute("scratch/terrain-brush");
+    std::filesystem::create_directories(path.parent_path());
+    REQUIRE(document->save(path, {}));
+    CHECK_FALSE(document->modified());
+    auto reloaded = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {});
+    REQUIRE(reloaded);
+    CHECK(reloaded->archive().packets[0].decoded == edited);
+    CHECK(reloaded->fitBytes() == document->fitBytes());
+    CHECK(reloaded->terrain().front().elevation == 96.25f);
+    CHECK(reloaded->terrain().front().texture == 0xffff0123);
+    CHECK(reloaded->terrain().front().material == 4);
+    CHECK(reloaded->archive().packets[1].decoded == document->archive().packets[1].decoded);
+    REQUIRE(history.undo());
+    CHECK(document->modified());
+}
+
 // Trigger: MissionPackage.* and EditorInterface_imgui.cpp's package action.
 TEST_CASE("package/saved mission round trip and export refusal")
 {
