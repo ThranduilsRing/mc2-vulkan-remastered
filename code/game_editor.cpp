@@ -229,7 +229,7 @@ void drawTeam(const Entity& entity) {
 }
 void drawObjectProperties(const Entity& entity) {
     if (!ImGui::CollapsingHeader("Object Properties")) return;
-    const auto change = [&](std::string_view key, Scalar value) {
+    const auto change = [&](std::string_view key, editor::document::Scalar value) {
         auto edit = history->setObjectProperty(entity.id, key, std::move(value));
         reload |= edit.has_value();
         result(std::move(edit));
