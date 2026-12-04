@@ -54,6 +54,7 @@ def test_four_mission_load_shards_route_as_one_box_job(tmp_path):
     missions = ["mc2_03", "mc2_m08", "mc2_06", "mc2_18"]
     command = [arg for mission in missions for arg in ("--mission", mission)]
     assert gate.box_mission_load(command, tmp_path, {}, runner).returncode == 0
+    assert calls[0][1:-1] == [str(tmp_path / "tools/box_run.py"), "--repo", str(tmp_path), "--gpu", "auto"]
     assert calls[0][-1] == "--probe"
     assert calls[1][-1] == "mission-load:" + ",".join(missions)
 
@@ -152,7 +153,7 @@ def test_farm_stage_preserves_checks_and_fetches_failures(tmp_path, failure):
 
 
 @pytest.mark.parametrize('failure', [None, 'farm', 'save'])
-def test_farm_trio_overlaps_serial_saves_after_deploy(tmp_path, monkeypatch, failure):
+def test_farm_trio_overlaps_serial_saves_after_deploy(tmp_path, monkeypatch, failure, local_gate_host):
     saving, farming, mods_done = threading.Event(), threading.Event(), threading.Event()
     calls = []
     @contextmanager
@@ -220,7 +221,7 @@ def test_dead_farm_worker_skips_claim_wait_and_runs_locally(tmp_path):
     assert seen == ['alive', 'local']   # no submit, no wait: the 30 s claim window is never entered
 
 
-def test_farm_local_fallback_runs_with_the_gate_stage_env(tmp_path, monkeypatch):
+def test_farm_local_fallback_runs_with_the_gate_stage_env(tmp_path, monkeypatch, local_gate_host):
     """W115: the fallback dropped execute()'s env, so the gate's own determinism child lost MC2_IN_GATE and GATE QUIET refused it."""
     envs = []
     def run(command, **kw):
@@ -241,7 +242,7 @@ def test_farm_local_fallback_runs_with_the_gate_stage_env(tmp_path, monkeypatch)
     assert 'farm_stage(command, remote_envs[farm_key(command)], local_env=env)' in Path(gate.__file__).read_text(encoding='utf-8')
 
 
-def test_interrupt_is_held_until_the_running_stage_ends(monkeypatch):
+def test_interrupt_is_held_until_the_running_stage_ends(monkeypatch, local_gate_host):
     gate.STOP_REQUESTED.clear()
     ran = []
     def runner(command, **kw):
@@ -299,7 +300,7 @@ def test_publish_refuses_without_green_mark(tmp_path, monkeypatch):
     assert gate.publish('abc123') == 1
 
 
-def test_stock_takes_all_saves_after_tier1_and_mods(tmp_path, monkeypatch):
+def test_stock_takes_all_saves_after_tier1_and_mods(tmp_path, monkeypatch, local_gate_host):
     mods_done, tier_done = threading.Event(), threading.Event()
     saving = threading.Event()
     seen = []
@@ -334,8 +335,8 @@ def test_stock_takes_all_saves_after_tier1_and_mods(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize('with_determinism', [True, False])
-def test_mission_load_runs_on_the_clone_beside_the_stock_chain(tmp_path, monkeypatch, with_determinism):
-    """speed-paredown-1: mission-load (452 s, read-only) leaves worker A's serial chain for worker B's clone."""
+def test_base_mission_load_overlaps_the_stock_chain(tmp_path, monkeypatch, with_determinism, local_gate_host):
+    """Base-aware mission load has its own worker and can route to the box."""
     from contextlib import nullcontext
     monkeypatch.setattr(gate, 'game_batch', lambda **kw: nullcontext({}))
     playpath_started = threading.Event()
@@ -357,13 +358,13 @@ def test_mission_load_runs_on_the_clone_beside_the_stock_chain(tmp_path, monkeyp
     monkeypatch.setattr(gate, 'run_child', child)
     install = tmp_path / 'install'
     steps = [('deploy', ['deploy'], {}), ('tier1', ['tier1'], {}),
-             ('mission-load', ['mission-load', '--exe', str(install / 'mc2.exe')], {}),
+             ('mission-load', ['mission-load', '--exe', str(install / 'mc2.exe')], {'MC2_GATE_BASE': 'base'}),
              ('playpath', ['playpath', '--install', str(install)], {})]
-    if with_determinism:   # a non-sim diff schedules no determinism row: mission-load alone still takes the clone
+    if with_determinism:
         steps.append(('determinism-mc2_24', ['determinism', '--install', str(install)], {}))
     assert gate.execute_parallel(steps, 'head') == 0
     exe = seen['mission-load'][seen['mission-load'].index('--exe') + 1]
-    assert Path(exe).parent == tmp_path / 'clone'
+    assert Path(exe).parent == install
     assert seen['playpath'][-1] == str(install)
 
 

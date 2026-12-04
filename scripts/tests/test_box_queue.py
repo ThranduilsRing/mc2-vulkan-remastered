@@ -225,6 +225,8 @@ def queued_main(monkeypatch, tmp_path, argv, stdout="12\n", picked="2"):
 
     def fake_run(cmd, **kw):
         sent.append((cmd[-1], kw.get("input")))
+        if "for-each-ref" in cmd[-1]:
+            return SimpleNamespace(returncode=0, stdout=SHA, stderr="")
         return SimpleNamespace(returncode=0, stdout=stdout if "pueue add" in cmd[-1] else "", stderr="")
     monkeypatch.setattr(box_run, "run", fake_run)
     monkeypatch.setattr(box_run, "git", lambda *a, repo=None: ("br" if "--abbrev-ref" in a else "deadbeef" * 5) if a[0] == "rev-parse" else "")
@@ -326,7 +328,7 @@ def test_failed_bundle_prints_stderr_and_stops_when_the_box_lacks_the_sha(monkey
 
 def test_fetch_force_updates_and_prunes_the_stale_lane_ref(monkeypatch, tmp_path):
     rc, calls = harness(monkeypatch, tmp_path, ["--gpu", "0", "sh:true"], have="a" * 40, box_has_rc=1, bundle_rc=0)
-    fetch = [c for c in remote_cmds(calls) if " fetch " in c]
+    fetch = [c for c in remote_cmds(calls) if " fetch " in c and "refs/lanes/br" in c]
     assert len(fetch) == 1 and "update-ref -d refs/lanes/br" in fetch[0] and "fetch -q -f" in fetch[0] and "+refs/box-run/br:refs/lanes/br" in fetch[0]
 
 
@@ -456,7 +458,7 @@ def test_build_and_unit_rows_queue_in_the_build_group_and_hold_no_gpu_slot(monke
 
 def test_build_runs_before_the_gpu_lock_and_on_the_build_cores():
     r = box_run.REMOTE
-    assert r.index("ninja -C build64-ninja") < r.index("take_lock; LOCKED=1") < r.index("$RUN timeout -k 30")   # build, then lazy lock, then rows
+    assert r.index("ninja -C build64-ninja") < r.index("take_lock; LOCKED=1") < r.index("$RUN env")
     # box-queue-stall/box-health-fix: BUILD_CPUS comes from cores.env, -j from the build semaphore (bq_j), not a fixed 32-63 / -j16
     assert "BCPUS=${BUILD_CPUS:-" in r and "BUILD_J=$(bq_j \"$BCPUS\")" in r and "-j$BUILD_J mc2" in r
     assert "    build)" in r
@@ -486,7 +488,7 @@ def test_only_game_rows_take_the_lock_cpu_rows_run_first_under_timeout():
     assert "build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc;; determinism:*|saveload*) RUN=grh;; *) RUN=gr; [ -z \"$LOCKED\" ] && { take_lock" in r      # lock lazily, game rows only
     # r7 finding 3: the headless determinism/saveload rows (no window, no device) run on the build cores and never take the GPU lock
     assert 'grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run' in r
-    assert "$RUN timeout -k 30 $TMO bash -c" in r and "unit) TMO=1200" in r and "smoke*|capture:*|screen:*) TMO=600" in r and "*) TMO=1800" in r
+    assert "$RUN env" in r and "timeout -k 30 $TMO bash -c" in r and "unit) TMO=1200" in r and "smoke*|capture:*|screen:*) TMO=600" in r and "*) TMO=1800" in r
     assert "sh:*|cpu:*)  cmd=" in r and "gpu:*)" in r
     assert "(SECONDS - LW0)" in r   # the 30 min lock wait is not eaten by the build
 
