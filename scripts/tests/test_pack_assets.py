@@ -273,6 +273,29 @@ def test_release_splits_loose_pack_and_keeps_clean_aliases(tmp_path, monkeypatch
         assert pack.read("data/tgl/second.tga") == b"different pixels"
 
 
+def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    a, b = "data/tgl/a.tga", "data/tgl/b.tga"
+    pa.pack_zip(source / "stock.mc2pak", [(a, b"a", None), (b, b"b", None)], "stock")
+    pa.pack_zip(source / "loose.mc2pak", [(a, b"a", None), ("data/tgl/c.tga", b"c", None)], "data")
+    for owner, name, payload in [
+        (stage, "data/tgl/c.tga", b"c"),
+        (stage / "mods/one", a, b"a"),
+        (stage / "mods/one", b, b"b"),
+        (stage / "mods/two", b, b"override"),
+    ]:
+        path = owner / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+    savings = pa.pack_release_base(stage, source)
+    assert savings["loose pak → stock pak"] == 1
+    assert savings["disk data → pak"] == 1
+    pa.dedupe_release_mods(stage, list((stage / "mods").iterdir()))
+    assert not (stage / "mods/one" / a).exists()
+    assert (stage / "mods/one" / b).read_bytes() == b"b"
+    assert (stage / "mods/two" / b).read_bytes() == b"override"
+
+
 def test_ui_fonts_roundtrip(tmp_path):
     src, out = tmp_path / "src", tmp_path / "packs"
     rel = "data/fonts/ui/Roboto-Medium.ttf"

@@ -445,8 +445,14 @@ def import_campaign(source, deploy):
                                     break
                             if buildings.is_file():
                                 break
+                        stock = deploy / "paks/stock.mc2pak"
+                        if not buildings.is_file() and stock.is_file():
+                            with zipfile.ZipFile(stock) as pak:
+                                name = "data/art/buildings.csv"
+                                if name in pak.namelist():
+                                    buildings.write_bytes(pak.read(name))
                     if not buildings.is_file():
-                        raise ValueError("Missing stock Buildings.csv in base data/ and FSTs; repair the game install first.")
+                        raise ValueError("Missing stock Buildings.csv in base data, FSTs and stock pak; repair the game install first.")
                     build_args += ["--stock-buildings", str(buildings)]
                 rc = legacy._run_step(build, build_args)
                 if rc not in (0, None):
@@ -611,10 +617,10 @@ def auto_import(deploy):
 
 
 
-def release_campaigns(source_root, deploy, output):
+def release_campaigns(source_root, deploy, output, source_paks=None):
     """Import the source inventory and package the selected FITs and their layers."""
     import release_asset_guard
-    from assets.pack_assets import pack_release_data
+    from assets.pack_assets import dedupe_release_mods, pack_release_base, pack_release_data
 
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
@@ -673,6 +679,9 @@ def release_campaigns(source_root, deploy, output):
                 manifests[mod] = manifest
                 pending.append(manifest)
 
+    if source_paks:
+        pack_release_base(deploy, source_paks)
+        dedupe_release_mods(deploy, manifests)
     packs = {}
     for mod in manifests:
         for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
@@ -753,7 +762,7 @@ def main(argv=None):
         if args.release_zip_dir:
             if not args.source:
                 parser.error("the prepared release source root is required")
-            release_campaigns(Path(args.source), Path(args.deploy), args.release_zip_dir)
+            release_campaigns(Path(args.source), Path(args.deploy), args.release_zip_dir, os.environ.get("RELEASE_PAKS"))
             return 0
         if args.auto:
             auto_import(args.deploy)
