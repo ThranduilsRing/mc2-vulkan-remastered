@@ -1065,3 +1065,146 @@ def test_release_runtime_cache_rules(tmp_path):
     assert totals == {"txm-cache": [1, 4], "cpu-water-tga": [2, 8]}
     left = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file())
     assert left == ["data/textures/64/water_ocean.tga", "data/textures/keep.tga"]
+
+
+def test_release_campaign_content_dedupe(tmp_path):
+    from assets import pack_assets as pa
+    from PIL import Image
+
+    def texture(root, rel, image, **options):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target, **options)
+        return target
+
+    mod = tmp_path / "mods/campaign"
+    compat = tmp_path / "mods/mc2x-compat"
+    stock = Image.new("RGB", (128, 128), (120, 75, 30))
+    enlarged = stock.resize((512, 512))
+    texture(tmp_path, "data/tgl/128/stock.tga", stock)
+    texture(tmp_path, "data/tgl/128/custom.tga", stock)
+    texture(tmp_path, "data/textures/reencoded.tga", Image.new("RGB", stock.size, "blue"))
+    texture(compat, "data/textures/reencoded.tga", stock)
+    removed = [
+        texture(mod, "data/tgl/root.tga", stock),
+        texture(mod, "data/tgl/128/stock.tga", enlarged),
+        texture(mod, "data/textures/reencoded.tga", stock, compression="tga_rle"),
+    ]
+    kept = [
+        texture(mod, "data/tgl/128/custom.tga", Image.new("RGB", enlarged.size, "red")),
+        texture(mod, "data/textures/unique.burnin.tga", enlarged),
+    ]
+    for rel, group in [("data/textures/cache.r32", removed),
+                       ("data/missions/demo.beauty/visual_height_4x.r32", kept)]:
+        path = mod / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"height")
+        group.append(path)
+    pa.prune_campaign_copies(tmp_path, {mod: {"dependencies": [compat.name]}, compat: {}})
+    assert all(not path.exists() for path in removed)
+    assert all(path.is_file() for path in kept)
+
+
+def test_release_compat_core_promotion_and_override(tmp_path):
+    from assets import pack_assets as pa
+
+    stock = tmp_path
+    core, mc2x, mco = (tmp_path / "mods" / name
+                       for name in ("compat-core", "mc2x-compat", "mco-compat"))
+    campaigns = [tmp_path / "mods" / name for name in ("campaign-a", "campaign-b", "campaign-c")]
+
+    def write(layer, name, data):
+        path = layer / "data" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    write(stock, "objects/override.fit", b"stock")
+    write(core, "objects/override.fit", b"core")
+    override = write(mc2x, "objects/override.fit", b"stock")
+    for mod in campaigns[:2]:
+        write(mod, "sound/common.wav", b"shared sound")
+        write(mod, "textures/family.tga", b"shared texture")
+        write(mod, "textures/missing.tga", b"absent from campaign-c")
+        write(mod, "missions/terrain.pak", b"shared terrain")
+        write(mod, "missions/scout.pak", b"mission archive")
+        write(mod, "missions/scout.fit", b"[Terrain]")
+    for rel in ("textures/family.tga", "missions/terrain.pak"):
+        write(campaigns[2], rel, b"campaign override")
+    write(campaigns[2], "sound/common.wav", b"campaign audio")
+    write(mco, "sound/common.wav", b"shared sound")
+    for mod, text in zip(campaigns, (b"value\r\n", b"value \n", b"value")):
+        write(mod, "objects/reencoded.csv", text)
+    manifests = {core: {}, mc2x: {"dependencies": [core.name]},
+                 mco: {"dependencies": [core.name]},
+                 **{mod: {"dependencies": [mc2x.name]} for mod in campaigns}}
+
+    def resolved(layers):
+        result = {}
+        for layer in layers:
+            for path in (layer / "data").rglob("*"):
+                if path.is_file():
+                    result.setdefault(path.relative_to(layer).as_posix(), path.read_bytes())
+        return result
+
+    loadouts = [[mod, mc2x, core, stock] for mod in campaigns] + [[mco, core, stock]]
+    before = [resolved(layers) for layers in loadouts]
+    pa.prune_campaign_copies(tmp_path, manifests)
+
+    assert [resolved(layers) for layers in loadouts] == before
+    assert override.read_bytes() == b"stock"
+    assert (core / "data/sound/common.wav").read_bytes() == b"shared sound"
+    assert (mc2x / "data/textures/family.tga").read_bytes() == b"shared texture"
+    assert (mc2x / "data/missions/terrain.pak").read_bytes() == b"shared terrain"
+    for owner in (*campaigns[:2], mc2x, mco):
+        assert not (owner / "data/sound/common.wav").exists()
+    for mod in campaigns[:2]:
+        assert not (mod / "data/textures/family.tga").exists()
+        assert not (mod / "data/missions/terrain.pak").exists()
+        assert (mod / "data/missions/scout.pak").is_file()
+        assert (mod / "data/textures/missing.tga").is_file()
+
+
+def test_import_reads_declared_compat_core_table_alias(tmp_path):
+    mods = tmp_path / "mods"
+    family = mods / "mc2x-compat"
+    core = mods / "compat-core"
+    family.mkdir(parents=True)
+    core.mkdir()
+    (family / "mod.json").write_text('{"dependencies":["compat-core"]}')
+    name = "data/objects/object2.pak"
+    with zipfile.ZipFile(core / "mod.mc2pak", "w") as pack:
+        pack.writestr(name, b"obsolete")
+    with zipfile.ZipFile(core / "mod-3.mc2pak", "w") as pack:
+        pack.writestr("table.pak", b"current")
+        pack.writestr("mc2pak.aliases", f"{name}\ttable.pak\tcore\n")
+    manifest = core / ".release-packs"
+    manifest.write_text("mod-3.mc2pak\n")
+    assert imp.asset_bytes([family], name) == b"current"
+    manifest.write_text("")
+    assert imp.asset_bytes([family], name) is None
+
+
+def test_release_typed_text_keys_preserve_values_and_sections():
+    from assets.pack_assets import campaign_match
+
+    raw = b'[Model]\r\nst Name = "Mad Cat" \r\n'
+    assert campaign_match(raw, ".fit", b'[Model]\nst name = "Mad Cat"\n', ".fit") == "text-identical"
+    assert campaign_match(raw, ".fit", b'[Model]\nst name = "mad cat"\n', ".fit") is None
+    assert campaign_match(raw, ".fit", b'[model]\nst name = "Mad Cat"\n', ".fit") is None
+
+
+def test_release_tier_aliases_keep_both_lookup_paths(tmp_path):
+    from assets import pack_assets as pa
+    from PIL import Image
+
+    members = []
+    for tier, options in [(128, {}), (256, {"compression": "tga_rle"})]:
+        rel = f"data/tgl/{tier}/object.tga"
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True)
+        Image.new("RGB", (8, 8), "blue").save(path, **options)
+        members.append((path, rel))
+    pa.pack_release_parts(tmp_path, "mod.mc2pak", "demo", members)
+    with zipfile.ZipFile(tmp_path / "mod.mc2pak") as archive:
+        assert archive.read("mc2pak.aliases") == b"data/tgl/256/object.tga\tdata/tgl/128/object.tga\tdemo\n"

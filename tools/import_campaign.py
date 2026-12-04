@@ -714,6 +714,20 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
                 manifests[mod] = manifest
                 pending.append(manifest)
 
+    mc2x, mco, core = (mods / name for name in ("mc2x-compat", "mco-compat", "compat-core"))
+    if mc2x in manifests and mco in manifests:
+        if not (core / "mod.json").is_file():
+            from mco_import import compat_core
+
+            with tempfile.TemporaryDirectory(prefix=".compat-core-", dir=deploy) as temp:
+                compat_core.build(mc2x, mco, *compat_core.stock_tables(deploy, temp), temp)
+                shutil.move(str(Path(temp) / core.name), core)
+        manifests[core] = json.loads((core / "mod.json").read_text(encoding="utf-8"))
+        for mod in (mc2x, mco):
+            dependencies = manifests[mod].setdefault("dependencies", [])
+            if core.name not in dependencies:
+                dependencies.append(core.name)
+
     if source_paks:
         pack_release_base(deploy, source_paks)
     write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods)
@@ -723,11 +737,15 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     import release_asset_guard
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
-    from assets.pack_assets import prune_backups, prune_runtime_cache
+    from assets.pack_assets import prune_backups, prune_campaign_copies, prune_runtime_cache, walk
     for mod in manifests:
+        for path, rel in walk(mod):
+            if rel.lower().startswith("data/"):
+                print(f"[campaign-before] {mod.name} {path.stat().st_size} {rel}")
         prune_base_hd_textures(mod)
         prune_backups(mod, {}, f"{mod.name}: ")
         prune_runtime_cache(mod, f"{mod.name}: ")
+    prune_campaign_copies(deploy, manifests)
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
@@ -735,6 +753,14 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     shared.update(sound)
     packs = dict(shared)
     for mod in manifests:
+        retained = [(path.stat().st_size, rel) for path, rel in walk(mod) if rel.startswith("data/")]
+        for size, rel in retained:
+            print(f"[campaign-after] {mod.name} {size} {rel}")
+        total = sum(size for size, _ in retained)
+        print(f"[campaign-retained] {mod.name} {total}", flush=True)
+        if total > 150_000_000:
+            for size, rel in sorted(retained, reverse=True)[:20]:
+                print(f"[campaign-largest] {mod.name} {size} {rel}", flush=True)
         for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
             packs[f"mods/{mod.name}/{rel}"] = record
 
@@ -744,6 +770,7 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     with tempfile.TemporaryDirectory(prefix=".campaign-zips-", dir=output) as temp:
         part = 0
         limit = 2 * 1024**3
+        compressed = {}
         with contextlib.ExitStack() as stack:
             archive = None
             budget = limit
@@ -769,6 +796,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
                     archive.write(path, name)
                 else:
                     archive.writestr(name, data)
+                group = name.split("/")[1] if name.startswith("mods/") else name.split("/")[0]
+                compressed[group] = compressed.get(group, 0) + archive.getinfo(name).compress_size
                 budget += cost
 
             write("docs/release-campaigns.md", path=inventory)
@@ -776,9 +805,14 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
                 write(rel, deploy / rel)
             for mod, manifest in manifests.items():
                 write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
-                if mod.name in mounts:
-                    write(f"mods/{mod.name}/.release-shared",
-                          data=("\n".join(mounts[mod.name]) + "\n").encode("ascii"))
+                prefix = f"mods/{mod.name}/"
+                declared = list(mounts.get(mod.name, ()))
+                sound_pack = "paks/sound.mc2pak"
+                if any(name.startswith(prefix.lower()) for name in sound.get(sound_pack, {}).get("members", ())):
+                    declared.append(sound_pack)
+                declared.extend(rel.removeprefix(prefix) for rel in packs if rel.startswith(prefix))
+                write(prefix + ".release-packs",
+                      data="".join(f"{name}\n" for name in declared).encode("ascii"))
                 for rel in packs:
                     if rel.startswith(f"mods/{mod.name}/"):
                         write(rel, deploy / rel)
@@ -805,6 +839,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
         for path in output.glob("mc2-campaigns-pt*.zip"):
             if path.stem.removeprefix("mc2-campaigns-pt").isdigit() and int(path.stem.split("pt")[-1]) > part:
                 path.unlink()
+        for group, size in sorted(compressed.items()):
+            print(f"[campaign-zip] {group} {size}", flush=True)
 
 
 def main(argv=None):

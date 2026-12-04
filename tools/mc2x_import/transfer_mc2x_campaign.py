@@ -28,9 +28,12 @@ Usage:
       --out  <deploy>/mods/MC2X-DEE
 """
 import argparse
+import json
 from pathlib import Path
 import os
+import re
 import sys
+import zipfile
 
 # FROZEN-AWARE: bundled modules live under sys._MEIPASS when PyInstaller-frozen.
 sys.path.insert(0, getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__))))
@@ -119,15 +122,75 @@ def loose_asset(layer, name):
     return current if current.is_file() else None
 
 
+def packed_asset(layer, name):
+    declared = loose_asset(layer, ".release-packs")
+    install = layer.parent.parent
+    archives = []
+    if declared is not None:
+        for rel in declared.read_text(encoding="ascii").split():
+            if re.fullmatch(r"mod(?:-[0-9]+)?\.mc2pak", rel):
+                archives.append((layer, rel, name))
+            elif re.fullmatch(r"paks/shared-[0-9]+(?:-[0-9]+)?\.mc2pak", rel):
+                archives.append((install, rel, name))
+            elif rel == "paks/sound.mc2pak":
+                archives.append((install, rel, f"mods/{layer.name.lower()}/{name}"))
+    else:
+        def parts(root, stem):
+            yield root, stem + ".mc2pak", name
+            for index in range(2, 10000):
+                rel = f"{stem}-{index}.mc2pak"
+                if loose_asset(root, rel) is None:
+                    break
+                yield root, rel, name
+
+        shared = loose_asset(layer, ".release-shared")
+        if shared is not None:
+            for stem in shared.read_text(encoding="ascii").split():
+                if re.fullmatch(r"shared-[0-9]+", stem):
+                    archives.extend(parts(install, "paks/" + stem))
+        archives.extend(parts(layer, "mod"))
+        if (layer / "paks").is_dir():
+            archives.extend(parts(layer, "paks/loose"))
+            archives.append((layer, "paks/stock.mc2pak", name))
+    for root, rel, key in archives:
+        path = loose_asset(root, rel)
+        if path is None:
+            continue
+        with zipfile.ZipFile(path) as archive:
+            names = {entry.replace("\\", "/").lower(): entry for entry in archive.namelist()}
+            if key not in names and "mc2pak.aliases" in names:
+                for line in archive.read(names["mc2pak.aliases"]).decode().splitlines():
+                    alias, target, _source = line.split("\t")
+                    if alias.replace("\\", "/").lower() == key:
+                        key = target
+                        break
+            if key in names:
+                return archive.read(names[key])
+    return None
+
+
 def asset_bytes(layers, name, archive_entries=None):
     """Loose files win; archives use stable case-insensitive filename order."""
     reader = archive_entries or fst.fst_entries
-    for layer in map(Path, layers):
+    layers = list(map(Path, layers))
+    visited = set()
+    name = name.replace("\\", "/").lower()
+    for index, layer in enumerate(layers):
+        if layer in visited:
+            continue
+        visited.add(layer)
         if linked(layer) or not layer.is_dir():
             continue
         path = loose_asset(layer, name)
         if path is not None:
             return path.read_bytes()
+        packed = packed_asset(layer, name)
+        if packed is not None:
+            return packed
+        if layer.name in ("mc2x-compat", "mco-compat"):
+            metadata = loose_asset(layer, "mod.json")
+            if metadata and "compat-core" in json.loads(metadata.read_text(encoding="utf-8")).get("dependencies", []):
+                layers.insert(index + 1, layer.with_name("compat-core"))
         archives = sorted((p for p in layer.glob("*.fst") if not linked(p)),
                           key=lambda p: (p.name.casefold(), p.name))
         for archive in archives:
