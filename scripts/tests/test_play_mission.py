@@ -5,9 +5,10 @@ import pytest
 
 
 def test_scripted_move_requires_the_named_part_at_the_waypoint_before_deadline(monkeypatch):
-    monkeypatch.setitem(driver.ISSUE_10_WAYPOINTS, "test", [(11, "Mobile HQ", 500, 600)])
-    before = "[MOVER v2 begin] t=14.0 count=2\n[MOVER v2] id=12 name=Flea team=1 pos=500,600,0\n"
-    after = "[MOVER v2 begin] t=16.0 count=2\n[MOVER v2] id=11 name=MobileHQ team=1 pos=500,600,0\n"
+    monkeypatch.setitem(driver.ISSUE_10_WAYPOINTS, "test", [(11, "Mobile HQ", 400, 400, 500, 600)])
+    before = ("[MOVER v2 begin] t=14.0 count=2\n[MOVER v2] id=711 name=Flea team=1 pos=500,600,0\n"
+              "[MOVER v2] id=709 name=MobileHQ team=1 pos=400,400,0\n")
+    after = "[MOVER v2 begin] t=16.0 count=2\n[MOVER v2] id=709 name=MobileHQ team=1 pos=500,600,0\n"
     assert not driver.check_waypoints(before + after, "test", "stock", 15)
     assert driver.check_waypoints(before + after, "test", "stock", 16)
 
