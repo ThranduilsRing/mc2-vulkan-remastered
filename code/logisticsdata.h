@@ -115,6 +115,7 @@ public:
 	bool canAddWeapon(LogisticsComponent* component);
 	bool hasRecoveredWeapon(LogisticsComponent* component);
 	bool settleWeaponSupply(LogisticsVariant* target, bool commit);
+	const char* mechLabSaveRefusal() const;
 
 
 	long				save( FitIniFile& file );
@@ -215,7 +216,7 @@ public:
 
 	std::expected<void, int> setMechToModify( LogisticsMech* pVariant );
 	LogisticsMech*		getMechToModify( ){ return currentlyModifiedMech; }
-	std::expected<void, int> acceptMechModifications( mc2::czstring pNewVariantName );
+	std::expected<void, const char*> acceptMechModifications( mc2::czstring pNewVariantName );
 	std::expected<void, int> cancelMechModfications();
 	bool				canReplaceVariant( mc2::czstring name );
 	bool				canDeleteVariant( mc2::czstring name );
@@ -236,7 +237,7 @@ public:
 	long				getMaxTeams() const;
 	long				getMaxPlayers() const;
 
-	std::expected<void, int> acceptMechModificationsUseOldVariant( mc2::czstring name );
+	std::expected<void, const char*> acceptMechModificationsUseOldVariant( mc2::czstring name );
 
 	const std::string&	getCampaignName() const;
 

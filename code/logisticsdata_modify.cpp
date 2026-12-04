@@ -366,15 +366,23 @@ void decryptFile (mc2::czstring inputFile, mc2::czstring outputFile)
 	}
 }
 
-std::expected<void, int> LogisticsData::acceptMechModifications( mc2::czstring name )
+const char* LogisticsData::mechLabSaveRefusal() const
 {
-	if ( !currentlyModifiedMech )
-		return std::unexpected(-1);
-	// Reject before changing money, names or inventory. Campaign persistence
-	// still keeps grandfathered equipment; reusing its old variant is allowed.
-	if (!modifiedVariant || !mc2pkg::canSaveLocationVariant(modifiedVariant->locationRecord()))
-		return std::unexpected(INVALID_VARIANT);
-	if (!settleWeaponSupply(modifiedVariant.get(), true)) return std::unexpected(INVALID_VARIANT);
+	if (!currentlyModifiedMech || !modifiedVariant)
+		return "There is no open variant to save.";
+	// Stock designs predate the equipment limits applied to edits.
+	const bool stockDesign = !modifiedVariant->getChassis()->getPackage()
+		&& std::any_of(variants.begin(), variants.end(), [this](const auto& variant) {
+			return variant->isDesignerMech() && modifiedVariant->matchesStockLoadout(*variant);
+		});
+	return stockDesign ? nullptr : modifiedVariant->mechLabSaveRefusal();
+}
+
+std::expected<void, const char*> LogisticsData::acceptMechModifications( mc2::czstring name )
+{
+	if (const auto* reason = mechLabSaveRefusal()) return std::unexpected(reason);
+	if (!settleWeaponSupply(modifiedVariant.get(), true))
+		return std::unexpected("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
 
 	bool bFound = 0;
 	if ( oldVariant )
@@ -463,12 +471,13 @@ std::expected<void, int> LogisticsData::acceptMechModifications( mc2::czstring n
 
 	return {};
 }
-std::expected<void, int> LogisticsData::acceptMechModificationsUseOldVariant( mc2::czstring name )
+std::expected<void, const char*> LogisticsData::acceptMechModificationsUseOldVariant( mc2::czstring name )
 {
-	if ( !currentlyModifiedMech )
-		return std::unexpected(-1);
+	if (const auto* reason = mechLabSaveRefusal()) return std::unexpected(reason);
 	auto target = getVariant(name);
-	if (!target || !settleWeaponSupply(&target->get(), true)) return std::unexpected(INVALID_VARIANT);
+	if (!target) return std::unexpected("The selected variant is no longer available.");
+	if (!settleWeaponSupply(&target->get(), true))
+		return std::unexpected("Weapon supply exhausted. Strip weapons from recovered mechs or wait until the next mission.");
 
 	if ( oldVariant )
 	{

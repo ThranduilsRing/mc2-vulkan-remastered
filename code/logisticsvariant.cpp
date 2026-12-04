@@ -440,6 +440,15 @@ bool LogisticsVariant::operator==( const LogisticsVariant& src ) const
 }
 
 
+bool LogisticsVariant::matchesStockLoadout(const LogisticsVariant& src) const
+{
+	if (chassis != src.chassis || layoutState.edited || !(*this == src))
+		return false;
+	return std::equal(components, components + componentCount, src.components, [](const auto& a, const auto& b) {
+		return a.xCoord == b.xCoord && a.yCoord == b.yCoord;
+	});
+}
+
 int LogisticsVariant::init( CSVFile* file, LogisticsChassis* pChassis, int Variant )
 {
 	bDesignerMech = true;

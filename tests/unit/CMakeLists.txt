@@ -895,8 +895,10 @@ mc2_height_slice(layout_armor_edit code/logisticsvariant.cpp
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_deployment.inc"
     CONTENT "${layout_mount_helpers}\n${layout_flat}\n${layout_mounts}\n${layout_restore}\n${layout_armor_stats}\n${layout_armor_pool}\n${layout_armor_edit}")
 mc2_height_slice(layout_accept code/logisticsdata_modify.cpp
-    "std::expected<void, int> LogisticsData::acceptMechModifications(" "\n\tbool bFound = 0;")
-file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_accept.inc" CONTENT "${layout_accept}\nreturn {};\n}\n")
+    "const char* LogisticsData::mechLabSaveRefusal()" "\n\tbool bFound = 0;")
+mc2_height_slice(layout_accept_stock code/logisticsvariant.cpp
+    "bool LogisticsVariant::operator==( " "int LogisticsVariant::init( CSVFile*")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_accept.inc" CONTENT "${layout_accept_stock}\n${layout_accept}\nreturn {};\n}\n")
 mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
     "omniMech = mc2pkg::stockOmniMech(authoredName);" "if (!stockMountsKnown)")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
