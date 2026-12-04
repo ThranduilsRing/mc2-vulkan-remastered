@@ -9,7 +9,9 @@ def test_scripted_move_requires_the_named_part_at_the_waypoint_before_deadline(m
     before = ("[MOVER v2 begin] t=14.0 count=2\n[MOVER v2] id=711 name=Flea team=1 pos=500,600,0\n"
               "[MOVER v2] id=709 name=MobileHQ team=1 pos=400,400,0\n")
     after = "[MOVER v2 begin] t=16.0 count=2\n[MOVER v2] id=709 name=MobileHQ team=1 pos=500,600,0\n"
+    adjacent = "[MOVER v2 begin] t=15.0 count=2\n[MOVER v2] id=709 name=MobileHQ team=1 pos=513,600,0\n"
     assert not driver.check_waypoints(before + after, "test", "stock", 15)
+    assert not driver.check_waypoints(before + adjacent, "test", "stock", 15)
     assert driver.check_waypoints(before + after, "test", "stock", 16)
 
 spec = importlib.util.spec_from_file_location("play_mission", Path(__file__).resolve().parents[2] / "tools/play_mission.py")
