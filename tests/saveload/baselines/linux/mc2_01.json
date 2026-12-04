@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1100"
  },
  "exe": {
-  "sha": "c5a573f1351d",
+  "sha": "a8419b722731",
   "dirty": 0
  },
  "comparison": {
@@ -51,9 +51,9 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "89c349af03d0408b",
- "resave_identical": true,
- "resave_matches_policy": true,
+ "overall": "9bd3459a63b501ee",
+ "resave_identical": false,
+ "resave_matches_policy": false,
  "runs": [
   [
    "data",
@@ -66,8 +66,8 @@
    "text",
    2,
    1,
-   34300,
-   "7d85c0803a0e543b"
+   34592,
+   "6b4fb1fc5c081599"
   ],
   [
    "data",
@@ -136,8 +136,8 @@
    "data",
    1905,
    1,
-   39463,
-   "e90812a270a6fd56"
+   39387,
+   "1c01e6b4cfad51ff"
   ],
   [
    "StaticMechWarriorData",
@@ -182,11 +182,11 @@
    "df3f619804a92fdb"
   ],
   [
-   "MechData",
+   "data",
    2168,
    134,
-   476166,
-   "b87fd2da8f7bef8d"
+   488628,
+   "124c1fd4a932b24f"
   ],
   [
    "GroundVehicleData",
@@ -367,8 +367,8 @@
    "text",
    3737,
    1,
-   67828,
-   "52bb728f60e16f40"
+   68188,
+   "472d6f02b3738d8c"
   ],
   [
    "data",
@@ -381,8 +381,8 @@
    "sections",
    3740,
    1,
-   253674,
-   "f3f808063ee43ea9"
+   245967,
+   "50fc64264530ee8c"
   ],
   [
    "empty",
@@ -395,7 +395,7 @@
  "about": "digest of the quicksave a round-trip fixture writes; tools/saveload_roundtrip.py --baseline / --check",
  "sim_speed": 1,
  "data_fingerprint": {
-  "digest": "631bc626ca376941",
+  "digest": "83436998c4ddbf5f",
   "inputs": [
    "mission.fst",
    "tgl.fst",
@@ -408,7 +408,7 @@
    "data/missions/",
    "data/warriors/"
   ],
-  "stock_digest": "8703ccf15c7c117f",
+  "stock_digest": "2598baa7bda8f798",
   "overlay": {
    "data/missions/gaea_peaks_01.fit": "aa24a7b6e35ae2b2",
    "data/missions/gaea_peaks_01.pak": "af7be4e2f5a9c1c4"
