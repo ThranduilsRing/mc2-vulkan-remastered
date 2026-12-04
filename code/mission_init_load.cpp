@@ -926,7 +926,7 @@ void Mission::initWeatherCamera(MissionInitFrame& f) {
 
 	mc2SetMissionLightProfileName(missionFileName);   // LOCAL-LIGHTS-4: before the profile applies in init
 	eye->allowTimeOfDay = true;   // the mission camera only: a sidecar timeOfDay curve applies here, never to the mech-bay preview camera
-	result = eye->init(missionFile, missionFile->isLoadedFromDisk());
+	result = eye->init(missionFile);
 	gosASSERT(result == NO_ERR);
 
 	eye->inMovieMode = false;

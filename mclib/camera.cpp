@@ -236,7 +236,7 @@ float mc2MoverShadowNightFade(float* darknessOut, float* moonLumOut, float* ambi
 
 	
 //---------------------------------------------------------------------------
-long Camera::init (FitIniFilePtr cameraFile, bool useAuthoredScale)
+long Camera::init (FitIniFilePtr cameraFile )
 {
 	long result = cameraFile->seekBlock("Cameras");
 	gosASSERT(result == NO_ERR);
@@ -499,8 +499,6 @@ long Camera::init (FitIniFilePtr cameraFile, bool useAuthoredScale)
 
 	result = cameraFile->readIdFloat("NewScale",newScaleFactor);
 	gosASSERT(result == NO_ERR);
-	missionStartScale = useAuthoredScale && result == NO_ERR && newScaleFactor > 0.0f && newScaleFactor <= 1.0f
-		? newScaleFactor : 0.0f;
 
 	float startRotation = 0.0;
 	result = cameraFile->readIdFloat("StartRotation",startRotation);

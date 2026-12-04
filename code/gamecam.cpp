@@ -1117,13 +1117,6 @@ long GameCamera::activate (void)
 	}
 		
 	allNormal();
-	if (missionStartScale > 0.0f)
-	{
-		// Apply authored zoom after allNormal() sets the startup pitch and altitude.
-		const float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
-		const float maxAltitude = AltitudeMaximumLo + (AltitudeMaximumHi - AltitudeMaximumLo) * anglePercent;
-		zoomValue(std::min(maxAltitude, AltitudeMinimum + (1.0f - missionStartScale) * maxAltitude));
-	}
 	
 	//updateDaylight(true);
 	
