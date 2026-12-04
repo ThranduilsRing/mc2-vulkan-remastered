@@ -27,6 +27,8 @@ import stat
 import subprocess
 import sys
 import time
+import zipfile
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -46,6 +48,21 @@ SKIP_SUFFIXES = (".cookstamp",)
 GOLDEN_NAMES = {"mc2-win64-v0.4c", "mc2-win64-0.4c"}
 INTENTIONAL = "intentional-asset-changes.json"
 AUXILIARY = {"crashpad_handler.exe", "mc2res_64.dll"}
+
+RELEASE_ADDITIONS = {
+    r"data/art/mcl_splashscreen_planet_1_opaque\.tga": "Opaque splash planet overlay",
+    r"data/textures/(?:e3demo|mc2_(?:0[1-9]|1[0-9]|2[0-4]|m0[1-9]|m10)|tut_0[1-5])\.burnin\.tga":
+        "Optional 4x burn-in overlay for stock missions",
+    r"data/missions/mc2_(?:0[1-9]|1[0-9]|2[0-4])\.beauty/gameplay_height\.sig":
+        "Cooked gameplay-height signature read with the terrain beauty sidecar",
+}
+RELEASE_REVISIONS = {
+    "data/defs/ui/packages/default/game/mcl_gamerules.fit": (
+        "734a5cb464179f669226eb1635e0d6042ab1c47440a29f07cbf1d7b55f0be2bd",
+        "Test2 Game Rules layout built from 4dba5ddd3",
+    ),
+}
+RELEASE_SIDECARS = Path(__file__).with_name("release-parity-sidecars.json")
 
 
 def intentional_changes(commit: str | None, root: Path | None = None) -> dict[str, str]:
@@ -321,9 +338,35 @@ def _sha(path: Path) -> str:
     return digest.hexdigest()
 
 
+def release_pak_index(install: Path) -> tuple[set[str], set[str]]:
+    """Read stock archive provenance and virtual member names from the shipped packs."""
+    sources, members = set(), set()
+    for path in (install / "paks").glob("*.mc2pak"):
+        if not re.fullmatch(r"(?:stock|loose(?:-[0-9]+)?)\.mc2pak", path.name):
+            continue
+        with zipfile.ZipFile(path) as archive:
+            names = {_norm(name) for name in archive.namelist()}
+            members.update(names)
+            represented = Counter(entry.comment.decode("utf-8") for entry in archive.infolist())
+            if "mc2pak.aliases" in names:
+                for line in archive.read("mc2pak.aliases").decode("utf-8").splitlines():
+                    alias, target, source = line.split("\t")
+                    if target in names:
+                        members.add(alias)
+                        represented[source] += 1
+            if path.name == "stock.mc2pak":
+                manifest = json.loads(archive.read("mc2pak.json"))
+                if manifest.get("format") != 1:
+                    raise ValueError(f"invalid stock pack manifest: {path}")
+                sources.update(_norm(row["name"]) for row in manifest["sources"]
+                               if 0 < row["entries"] == represented[row["name"]])
+    return sources, members
+
+
 def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
             sample_bytes: int = SAMPLE_BYTES, skip: "set[str] | None" = None,
-            payload: dict[str, str] | None = None, declared: dict[str, str] | None = None) -> Result:
+            payload: dict[str, str] | None = None, declared: dict[str, str] | None = None,
+            *, release: bool = False) -> Result:
     """Missing, size-different and (sampled) content-different parity files of `install` against `ref`.
 
     `skip` holds casefolded relpaths this deploy itself owns (the payload): those are shipped on purpose and
@@ -343,16 +386,37 @@ def compare(install: Path | str, ref: Path | str, sample: int = SAMPLE_FILES,
     # copies the packs supersede, and the lossy BC7 sidecars they drop, are not missing and must not be synced back from v0.4.
     for rel in packed_superseded(install):
         index.pop(_norm(rel), None)
+    sources, members = release_pak_index(install) if release else (set(), set())
+    external_sidecars = json.loads(RELEASE_SIDECARS.read_text(encoding="utf-8"))["sha256"] if release else {}
     result = Result(total=len(index))
-    result.extra = sorted(rel for key, (rel, _size) in reference_index(install).items()
+    installed = reference_index(install)
+    result.extra = sorted(rel for key, (rel, _size) in installed.items()
                           if key not in index and key not in skip
                           and not rel.casefold().endswith(SKIP_SUFFIXES))
+    if release:
+        # A loose UI overlay may also have the same virtual path in a packed release.
+        result.extra = [rel for rel in result.extra if not (
+            any(re.fullmatch(pattern, _norm(rel)) for pattern in RELEASE_ADDITIONS)
+            or (re.fullmatch(r"data/art/[^/]+\.tga", _norm(rel)) and _norm(rel) in members))]
     equal: list[str] = []
-    for rel, size in index.values():
+    for key, (rel, size) in index.items():
         try:
             got = (install / rel).stat().st_size
         except OSError:
+            if release:
+                if key in sources and "/" not in key and key.endswith(ROOT_SUFFIX):
+                    continue  # Stock VFS mounts the FST contents from the stock pack.
+                if key in members:
+                    continue  # The release supplies the same virtual path in a pack.
+                if key == "data/tgl/madcat.glb.orig_bak":
+                    continue  # Development backup, excluded from the runtime payload.
+                if key in external_sidecars:
+                    model = key.removesuffix(".package.json") + ".glb"
+                    if model not in members and model not in installed and _sha(ref / rel) == external_sidecars[key]:
+                        continue  # The release guard rejected these exact external chassis sidecar bytes.
             result.missing.append(rel)
+            continue
+        if release and key in RELEASE_REVISIONS and _sha(install / rel) == RELEASE_REVISIONS[key][0]:
             continue
         if got != size:
             result.size.append(rel)
@@ -487,7 +551,9 @@ def capture_drift(install: Path | str, ref: Path | str | None = None) -> Result 
     ref = Path(ref) if ref is not None else default_ref()
     if is_exempt(install, ref) or not ref.is_dir():
         return None
-    return compare(install, ref)
+    install = Path(install)
+    release = (install / "paks/stock.mc2pak").is_file() and not (install / ".deployed_manifest.csv").exists()
+    return compare(install, ref, release=release)
 
 
 def jobs() -> int:
@@ -514,7 +580,7 @@ def main(argv=None) -> int:
     if not ref.is_dir():
         print(f"{PREFIX} SKIPPED reference not found: {ref.as_posix()}")
         return 0
-    result = enforce(install, ref, sync_missing=args.sync, jobs=jobs())
+    result = enforce(install, ref, jobs=jobs()) if args.sync else capture_drift(install, ref)
     print(verdict_line(result, ref))
     for line in detail_lines(result, install, ref):
         print(line)
