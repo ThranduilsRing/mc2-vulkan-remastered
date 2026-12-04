@@ -192,9 +192,8 @@ def extract_zip(zip_path: Path, dest: Path, label: str) -> list[str]:
 
 def verify_binary_head(exe: Path) -> str | None:
     fingerprint = exe_fingerprint.extract(exe)
-    head = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True,
-        **console_child.child_kwargs(redirected=True)).strip()
+    head = console_child.run_console(subprocess.check_output,
+        ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
     sha = fingerprint.get("sha", "")
     if not fingerprint.get("present") or fingerprint.get("dirty") or len(sha) < 12 or not head.startswith(sha):
         return f"Release executable must be built from clean HEAD {head}; found {sha}"
