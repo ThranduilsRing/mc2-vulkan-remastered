@@ -110,6 +110,15 @@ std::expected<void, LoadError> CommandHistory::setObjectivePayload(NodeId id, st
     if (decoded != value) return reject("reader_conversion_changes_value");
     return commitObjectiveFit(std::move(fit), "Edit objective payload");
 }
+std::expected<NodeId, LoadError> CommandHistory::changeObjectiveCondition(NodeId entry, ConditionSpecies species,
+    std::optional<EntityId> target)
+{
+    const auto specs = conditionSchema();
+    const auto spec = std::ranges::find(specs, species, &ConditionSpec::species);
+    if (spec == specs.end()) return std::unexpected(rejectObjective("unsupported_condition_creation"));
+    if (!spec->reference) target.reset();
+    return editObjectiveEntries(ObjectiveEdit::changeCondition, {}, 0, entry, 0, species, target);
+}
 std::expected<void, LoadError> CommandHistory::deleteObjectiveEntry(NodeId entry)
 {
     auto result = editObjectiveEntries(ObjectiveEdit::erase, {}, 0, entry);
@@ -140,11 +149,16 @@ std::expected<NodeId, LoadError> CommandHistory::editObjectiveEntries(ObjectiveE
     const auto& entries = objective->entries[list];
     const auto found = std::ranges::find(entries, id, &ObjectiveEntry::section);
     if (edit != ObjectiveEdit::add && found == entries.end()) return reject("missing_entry");
+    const bool changing = edit == ObjectiveEdit::changeCondition;
+    if (changing && (list % 2 != 0 || !found->policy.empty())) return reject("unsupported_condition_edit");
     std::vector<NodeId> order;
     for (const auto& entry : entries) order.push_back(entry.section);
     if (edit == ObjectiveEdit::add) {
         if (entries.size() >= nodeLimit) return reject("entry_count_limit");
         index = static_cast<std::uint32_t>(order.size()); order.push_back({});
+    } else if (changing) {
+        index = static_cast<std::uint32_t>(found - entries.begin());
+        order[index] = {};
     } else if (edit == ObjectiveEdit::erase) std::erase(order, id);
     else {
         if (!found->policy.empty()) return reject(std::string(found->policy));
@@ -189,9 +203,10 @@ std::expected<NodeId, LoadError> CommandHistory::editObjectiveEntries(ObjectiveE
             }
         }
     }
-    if (edit == ObjectiveEdit::add) {
+    if (edit == ObjectiveEdit::add || changing) {
         const auto name = base + std::to_string(index);
-        for (const auto& section : fresh->sections) if (!section.parent && identifier(section.name) == identifier(name))
+        for (const auto& section : fresh->sections) if (!section.parent &&
+            (!changing || &section != &freshSection(id)) && identifier(section.name) == identifier(name))
             return reject("entry_add_would_awaken_ignored_tail");
         auto text = (fresh->endMarker && fit[fresh->endMarker - 1] != '\n' ? std::string(nl) : std::string{}) + "[" + name + "]" + nl + "st " + suffixes[list] +
             "SpeciesString = \"BooleanFlagIsSet\"" + nl +
@@ -225,13 +240,13 @@ std::expected<NodeId, LoadError> CommandHistory::editObjectiveEntries(ObjectiveE
         if (entry.reference.status != ReferenceStatus::Resolved || entry.reference.target != target)
             return reject("target_not_unique_or_ineligible");
         const auto added = entry.section;
-        auto result = commit(StructuralCommand{document_.structuralState(), std::move(*candidate), "Add targeted condition"});
+        auto result = commit(StructuralCommand{document_.structuralState(), std::move(*candidate), "Edit targeted condition"});
         if (!result) return reject(result.error().reason);
         return added;
     }
     auto result = commitObjectiveFit(std::move(fit), "Edit objective entries", renamed);
     if (!result) return std::unexpected(result.error());
-    return edit == ObjectiveEdit::add ? document_.objective(owner)->entries[list][index].section : id;
+    return edit == ObjectiveEdit::add || changing ? document_.objective(owner)->entries[list][index].section : id;
 }
 
 std::expected<void, LoadError> CommandHistory::setObjectiveFlag(NodeId id, std::optional<std::string> flagID,

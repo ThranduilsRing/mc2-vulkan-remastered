@@ -36,6 +36,8 @@ public:
     std::expected<NodeId, LoadError> addObjectiveAction(NodeId objective, std::size_t list, const ActionDraft& draft);
     std::expected<NodeId, LoadError> addObjectiveCondition(NodeId objective, std::size_t list, ConditionSpecies species,
         std::optional<EntityId> target = {});
+    std::expected<NodeId, LoadError> changeObjectiveCondition(NodeId entry, ConditionSpecies species,
+        std::optional<EntityId> target = {});
     std::expected<void, LoadError> setObjectivePayload(NodeId entry, std::string_view key, Scalar value);
     std::expected<void, LoadError> deleteObjectiveEntry(NodeId entry);
     std::expected<void, LoadError> reorderObjectiveEntry(NodeId entry, std::uint32_t index);
@@ -66,7 +68,7 @@ private:
     std::deque<DocumentCommand> commands_;
     std::size_t cursor_{}, used_{}, evicted_{}, budget_;
     Diagnostic log_;
-    enum class ObjectiveEdit { add, copy, erase, reorder };
+    enum class ObjectiveEdit { add, copy, erase, reorder, changeCondition };
     LoadError rejectObjective(std::string reason);
     std::expected<void, LoadError> setObjectivePresentation(NodeId objective,
         std::span<const std::pair<std::string_view, Scalar>> changes, std::string label);

@@ -1908,7 +1908,9 @@ TEST_CASE("objectives/in-game edits survive mission reload")
     REQUIRE(objective);
     REQUIRE(history.setObjectiveText(*objective, "Title", {false, "Retake the pass"}));
     REQUIRE(history.setObjectiveScalar(*objective, "Priority", std::int64_t{2}));
-    const auto success = history.addObjectiveCondition(*objective, 0, ConditionSpecies::destroyUnit, EntityId{1});
+    const auto placeholder = history.addObjectiveCondition(*objective, 0, ConditionSpecies::elapsed);
+    REQUIRE(placeholder);
+    const auto success = history.changeObjectiveCondition(*placeholder, ConditionSpecies::destroyUnit, EntityId{1});
     REQUIRE(success);
     REQUIRE(history.resolveObjectiveEntry(*success, EntityId{2}, true));
     const auto failure = history.addObjectiveCondition(*objective, 2, ConditionSpecies::elapsed);

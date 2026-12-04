@@ -174,7 +174,17 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
             result(history->deleteObjectiveEntry(entry.section));
             edited = true;
         } else {
-            if (info != schema.end() && info->reference) {
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!current || *current == species || !entry.policy.empty() ||
+                (spec->reference && !document->entity(selected)));
+            const bool changeType = ImGui::Button("Use condition type above");
+            ImGui::EndDisabled();
+            if (changeType) {
+                result(history->changeObjectiveCondition(entry.section, species,
+                    spec->reference ? std::optional{selected} : std::nullopt).transform([](NodeId) {}));
+                edited = true;
+            }
+            if (!edited && info != schema.end() && info->reference) {
                 if (entry.reference.target)
                     ImGui::Text("Target ID %llu", static_cast<unsigned long long>(entry.reference.target->value));
                 else ImGui::TextUnformatted(entry.reference.reason.data());
