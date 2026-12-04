@@ -30,7 +30,7 @@ in backticks. Source dates use the original campaign content or readme.
 | `MercStarForMCOsetup/app` | `mercenarys star` | Mercenary's Star (Omnitech, 2012-10) | Mechlab | MercStarForMCOsetup.exe, 6,293,987 B | MCO + adaptation note |
 | `VolstandForMCOsetup/app` | `volstand` | The Liberation of Volstand (Omnitech, 2012-08) | Head Hunter 001 | VolstandForMCOsetup.exe, 9,627,615 B | MCO + adaptation note |
 | `WolfDragoonsForMCOsetup/app` | `wolfsdragoons` | Wolf's Dragoons (Omnitech, 2011-05) | Mechlab | WolfDragoonsForMCOsetup.exe, 26,740,083 B | MCO + adaptation note |
-| `borderworlds/mc2_DarkGray_Borderworlds_v1.4.zip` | `campaign_dark_gray_borderworlds` | Dark Gray - Border Worlds (MC2X, v1.4) | Author unconfirmed | mc2_DarkGray_Borderworlds_v1.4.zip, 441,880,474 B | no stated terms |
+| `borderworlds-v1.4/mc2_DarkGray_Borderworlds/mc2x` | `campaign_dark_gray_borderworlds` | Dark Gray - Border Worlds (MC2X, v1.4) | Till 'rollin' Maginot and Hiaz | mc2_DarkGray_Borderworlds_v1.4.zip, 441,880,474 B | no stated terms |
 | `driftwood-r03` | `main_campaign` | Driftwood (MC2X, R03) | Wolfman | MC2X-DWE-G.exe, 866,196,768 B | Wolfman |
 | `mothers-clan` | `main_campaign` | Mother's Clan (MC2X, R05) | Wolfman | MC2X-MCE-G.exe, 717,589,234 B | Wolfman |
 | `reap-original` | `reap_campaign` | REAP PMC Projects (MC2X, R52) | Wolfman | MC2X-REAP-G.exe, 888,902,805 B | Wolfman |
@@ -44,7 +44,7 @@ in backticks. Source dates use the original campaign content or readme.
 | `uprise` | `main_campaign` | Uprise (MC2X, Revision 01) | Wolfman | wolfman-MC2X-URE-G.exe, 905,471,982 B | Wolfman |
 | `wrc-v24` | `main_campaign` | Warlords of the Rim Colonies (MC2X, Revision 05) | Wolfman | wolfman-MC2X-WRC-G.exe, 868,949,905 B | Wolfman |
 | `DarkRain` | `dark rain_campaign` | Dark Rain (legacy MC2, 2006-01) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `PicturesOfARebeliion` | `pictures of a rebellion` | Pictures of a Rebellion (legacy MC2, 2004-07) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
+| `PicturesOfARebeliion` | `pictures of a rebellion` | Pictures of a Rebellion (legacy MC2, Revision 3) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
 | `TangoMaster-legacy` | `tangomaster_campaign` | TangoMaster (legacy MC2, Revision 03) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
 | `Keid-V` | `ycr` | Young Clan Rebellion (Keid V, 2026-06) | SirRunOn | Keid V.zip, 15,538,202 B | no stated terms |
 
