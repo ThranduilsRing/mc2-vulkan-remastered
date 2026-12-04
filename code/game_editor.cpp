@@ -33,6 +33,7 @@
 #include <cstring>
 #include <mdspan>
 #include <string_view>
+#include <tuple>
 
 extern float zoomMax;
 
@@ -132,6 +133,9 @@ void logSelection() {
         static_cast<unsigned long long>(document->revision()), document->entities().size(),
         static_cast<unsigned long long>(selected.value), entity->position[0], matches, entity->rotation,
         static_cast<long long>(entity->team), object ? object->getTeamId() : -2L);
+    if (object && entity->packetRecord)
+        std::fprintf(stderr, "Editor building: id=%llu damaged=%d live_damage=%.3f\n",
+            static_cast<unsigned long long>(selected.value), entity->damaged, object->getDamage());
 }
 
 void select(EntityId id) {
@@ -222,6 +226,77 @@ void drawTeam(const Entity& entity) {
             result(history->setTeam(entity.id, team));
     }
     ImGui::EndCombo();
+}
+void drawObjectProperties(const Entity& entity) {
+    if (!ImGui::CollapsingHeader("Object Properties")) return;
+    const auto change = [&](std::string_view key, Scalar value) {
+        auto edit = history->setObjectProperty(entity.id, key, std::move(value));
+        reload |= edit.has_value();
+        result(std::move(edit));
+    };
+    bool damaged = entity.damaged;
+    if (ImGui::Checkbox("Damaged", &damaged)) change("Damage", damaged);
+    const CatalogEntry* type = nullptr;
+    if (placementCatalog) {
+        const auto& entries = placementCatalog->entries();
+        const auto entry = std::ranges::find_if(entries, [&](const CatalogEntry& candidate) {
+            return candidate.id == entity.objectNumber && (!entity.csvFile || entity.csvFile->empty() ||
+                identifier(candidate.stem) == identifier(*entity.csvFile));
+        });
+        if (entry != entries.end()) type = &*entry;
+        if (type && type->family != ObjectFamily::marker && ImGui::BeginCombo("Object Type", type->displayName.c_str())) {
+            for (const auto& option : entries) {
+                if (option.family != type->family || option.runtimeClass != type->runtimeClass || option.alignable != type->alignable) continue;
+                const auto label = option.displayName + "###type_" + option.stem;
+                if (ImGui::Selectable(label.c_str(), &option == type) && &option != type) {
+                    auto edit = history->changeObjectType(entity.id, *type, option);
+                    reload |= edit.has_value();
+                    result(std::move(edit));
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (!entity.section) return;
+    const auto number = [&](std::string_view key, std::int64_t fallback) {
+        const auto* field = document->find(*entity.section, key);
+        const auto* value = field && field->value.size() == 1 ? std::get_if<std::int64_t>(&field->value[0]) : nullptr;
+        return value ? *value : fallback;
+    };
+    bool repair = number("SelfRepairBehavior", 1) != 0;
+    if (ImGui::Checkbox("Self Repair", &repair)) change("SelfRepairBehavior", std::int64_t{repair});
+    auto squad = number("SquadNum", 0);
+    if (ImGui::InputScalar("Squad", ImGuiDataType_S64, &squad, nullptr, nullptr, nullptr, ImGuiInputTextFlags_EnterReturnsTrue))
+        change("SquadNum", squad);
+    for (const auto& [key, label, fallback] : {std::tuple{"BaseColor", "Base Color", 0xffffffu},
+            {"HighlightColor1", "Highlight 1", 0xc0c0c0u}, {"HighlightColor2", "Highlight 2", 0x808080u}}) {
+        auto color = static_cast<std::uint32_t>(number(key, fallback));
+        if (ImGui::InputScalar(label, ImGuiDataType_U32, &color, nullptr, nullptr, "%08X",
+                ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_EnterReturnsTrue))
+            change(key, static_cast<std::int64_t>(color));
+    }
+    if (type && !type->variants.empty()) {
+        const auto variant = number("VariantNumber", 0);
+        const auto current = std::ranges::find(type->variants, variant, &CatalogVariant::index);
+        const auto preview = current == type->variants.end() ? std::to_string(variant) : current->name;
+        if (ImGui::BeginCombo("Variant", preview.c_str())) {
+            for (const auto& option : type->variants)
+                if (ImGui::Selectable(option.name.c_str(), option.index == variant) && option.index != variant)
+                    change("VariantNumber", static_cast<std::int64_t>(option.index));
+            ImGui::EndCombo();
+        }
+    }
+    if (placementPolicy && entity.warrior) {
+        const auto* field = document->find(*entity.warrior, "Profile");
+        const auto* value = field && field->value.size() == 1 ? std::get_if<std::string>(&field->value[0]) : nullptr;
+        const auto profile = value ? *value : std::string{};
+        if (ImGui::BeginCombo("Warrior Profile", profile.empty() ? "Select a pilot" : profile.c_str())) {
+            for (const auto& pilot : placementPolicy->pilots(entity.team == 0))
+                if (ImGui::Selectable(pilot.profile.c_str(), pilot.profile == profile) && pilot.profile != profile)
+                    change("Profile", pilot.profile);
+            ImGui::EndCombo();
+        }
+    }
 }
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
@@ -752,13 +827,11 @@ void draw() {
         }
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
-            if (ImGui::Button("Undo")) { history->undo(); sync(); }
+            if (ImGui::Button("Undo")) { reload |= history->undo(); sync(); }
             ImGui::EndDisabled(); ImGui::SameLine();
             ImGui::BeginDisabled(!history->canRedo());
             if (ImGui::Button("Redo")) {
-                const auto count = document->entities().size();
-                history->redo();
-                reload |= document->entities().size() > count;
+                reload |= history->redo();
                 sync();
             }
             ImGui::EndDisabled();
@@ -867,6 +940,7 @@ void draw() {
                 ImGui::Text("Object %u | ID %llu | Team %lld", entity->objectNumber,
                     static_cast<unsigned long long>(selected.value), static_cast<long long>(entity->team));
                 drawTeam(source);
+                drawObjectProperties(source);
                 ImGui::InputDouble("X", &draft.position[0]);
                 ImGui::InputDouble("Y", &draft.position[1]);
                 ImGui::InputDouble("Z", &draft.position[2]);
