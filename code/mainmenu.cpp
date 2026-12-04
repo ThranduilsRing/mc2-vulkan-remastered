@@ -1,3 +1,4 @@
+#include "Platform/FileSystem.hpp"
 #define MAINMENU_CPP
 /*************************************************************************************************\
 MainMenu.cpp			: Implementation of the MainMenu component.
@@ -922,7 +923,7 @@ void MainMenu::update()
 			if ( bSave )
 			{
 				// make sure the save game directory exists, if not create it
-				CreateDirectory( savePath, nullptr );
+				mc2::platform::CreateSaveDirectory( savePath );
 
 				if ( NO_ERR != file.createWithCase( name ) )
 				{

@@ -1,3 +1,4 @@
+#include "Platform/Memory.hpp"
 #include "steady_ticks.h"
 #include "vk_scene_renderer.h"
 #include "render_submissions.h"
@@ -246,8 +247,7 @@ void __stdcall InitializeGameEngine()
 	// In order to do that, we must force Win2K/XP to enlarge
 	// its swapfile at the get go to insure goodness and that
 	// the message does not come up during game run.
-	DWORD testMemLength = 123000000;
-	void *testMem = VirtualAlloc(nullptr,testMemLength,MEM_COMMIT,PAGE_READWRITE);
+	mc2::platform::ProbeStartupMemory();
 
 #ifndef LINUX_BUILD
    	MEMORYSTATUS ms;
@@ -270,8 +270,6 @@ void __stdcall InitializeGameEngine()
    	}
 #endif
 
-	if (testMem)
-		VirtualFree(testMem,testMemLength,MEM_RELEASE);
 
 	cLoadString(IDS_MC2_FILEMISSING,FileMissingString,511);
 	cLoadString(IDS_MC2_CDMISSING,CDMissingString,1023);

@@ -1,3 +1,4 @@
+#include "Platform/FileSystem.hpp"
 // TerrainColorMap: fractal base mesh, shadow burn-in, detail / water texture reset and light recalc, and the base texture reset.
 // Declared in the class headers; shared names in terrtxm2_internal.h.
 #include "mc2_czstring.h"
@@ -119,7 +120,7 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 	FullPathFileName OEMheightName;
 	OEMheightName.init(terrainPath,fileName,".tga");
 	
-	SetFileAttributes(OEMheightName,FILE_ATTRIBUTE_NORMAL);
+	mc2::platform::ResetFileAttributes(OEMheightName);
  	
 	TGAFileHeader tgaOutput;
 	tgaOutput.cm_entry_size = 0;
@@ -165,7 +166,7 @@ void TerrainColorMap::refractalizeBaseMesh (mc2::czstring fileName, long Thresho
 	FullPathFileName heightName;
 	heightName.init(terrainPath,newName,".tga");
 	
-	SetFileAttributes(heightName,FILE_ATTRIBUTE_NORMAL);
+	mc2::platform::ResetFileAttributes(heightName);
 	
 	std::vector<unsigned char> outputStore(static_cast<size_t>(edgeSize) * static_cast<size_t>(edgeSize));
 	MemoryPtr outputData = outputStore.data();

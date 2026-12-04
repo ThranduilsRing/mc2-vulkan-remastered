@@ -15,8 +15,8 @@ int OpenLooseOverwrite(const char* path)
 
 int CreateLooseFile(const char* path) { return _creat(path, _S_IWRITE); }
 int CloseLooseFile(int fd) { return _close(fd); }
-std::int64_t ReadLooseDescriptor(int fd, void* buffer, unsigned int size) { return _read(fd, buffer, size); }
-std::int64_t WriteLooseDescriptor(int fd, const void* buffer, unsigned int size) { return _write(fd, buffer, size); }
+std::int64_t ReadLooseDescriptor(int fd, void* buffer, std::size_t size) { return _read(fd, buffer, size); }
+std::int64_t WriteLooseDescriptor(int fd, const void* buffer, std::size_t size) { return _write(fd, buffer, size); }
 std::int64_t SeekLooseFile(int fd, long offset, int origin) { return _lseek(fd, offset, origin); }
 long LooseFileLength(int fd) { return _filelength(fd); }
 

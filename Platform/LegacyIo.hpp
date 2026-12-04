@@ -6,7 +6,7 @@
 #include <sys/stat.h>
 
 #ifdef PLATFORM_WINDOWS
-    #include <io.h> 
+    #include <io.h>
     #define mc2_stat _stat
 #else
     #include <unistd.h>
@@ -36,8 +36,8 @@
 #define _close ::close
 #define _read ::read
 #define _write ::write
-#define _lseek ::lseek 
-#define _chmod ::chmod 
+#define _lseek ::lseek
+#define _chmod ::chmod
 
 // on Windows write means read also, there are no write-only wiles
 #define _S_IWRITE (S_IWUSR|S_IRUSR|S_IRGRP|S_IROTH)
@@ -89,4 +89,3 @@ These may be OR'd together.  */
 #endif // PLATFORM_WINDOWS
 
 #endif // PLATFORM_IO_H
-

@@ -310,15 +310,6 @@ void UserInput::update (void)
 	leftClick = rightClick = middleClick = false;
 	leftDoubleClick = rightDoubleClick = middleDoubleClick = false;
 
-	
-	DWORD LEFT_MOUSE_CODE = VK_LBUTTON;
-	DWORD RIGHT_MOUSE_CODE = VK_RBUTTON;
-	if ( GetSystemMetrics(SM_SWAPBUTTON) )
-	{
-		RIGHT_MOUSE_CODE = VK_LBUTTON;
-		LEFT_MOUSE_CODE = VK_RBUTTON;
-	}
-
 	//-----------------
 	// Poll the mouse.
 	DWORD buttonStates;
@@ -344,14 +335,6 @@ void UserInput::update (void)
 	middleMouseButtonState = (buttonStates & 2) >> 1 ?  MC2_MOUSE_DOWN : MC2_MOUSE_UP;
 	rightMouseButtonState = (buttonStates & 4) >> 2 ?   MC2_MOUSE_DOWN : MC2_MOUSE_UP;;
 
-    /*
-	SHORT code = GetAsyncKeyState(LEFT_MOUSE_CODE);
-	SHORT rCode = GetAsyncKeyState( RIGHT_MOUSE_CODE );
-	SHORT mCode = GetAsyncKeyState( VK_MBUTTON );
-	leftMouseButtonState = code ? MC2_MOUSE_DOWN : MC2_MOUSE_UP;
-	rightMouseButtonState = rCode ? MC2_MOUSE_DOWN : MC2_MOUSE_UP;
-	middleMouseButtonState = mCode ? MC2_MOUSE_DOWN : MC2_MOUSE_UP;
-    */
 
 	//---------------------------------------------------------
 	// Adjust MouseWheelDelta to get old Broken Win2K values.

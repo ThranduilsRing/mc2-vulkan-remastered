@@ -13,7 +13,7 @@ set(SOURCES ${SOURCES}
     lzdecomp.cpp
     mathfunc.cpp
     ../3rdparty/detmath/openlibm.cpp
-    ../Platform/LegacyMouse.cpp
+    ../Platform/win32/LegacyMouse.cpp
     msl.cpp
     msl_load.cpp
     content_ir.cpp
@@ -33,6 +33,7 @@ set(SOURCES ${SOURCES}
     preview_draw.cpp
     tgl_types.cpp
     timing.cpp
+    ../Platform/LegacyTiming.cpp
     render_submissions.cpp
     effect_resources.cpp
     render_submission_diag.cpp
