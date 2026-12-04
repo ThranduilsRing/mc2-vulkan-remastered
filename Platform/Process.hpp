@@ -4,6 +4,8 @@
 namespace mc2::platform {
 struct CpuSample { unsigned long long idle = 0, total = 0, self = 0; };
 CpuSample SampleCpu();
+int ProcessId();
+char* const* ProcessEnvironment();
 std::optional<int> OtherGameProcesses();
 [[noreturn]] void ExitImmediately(std::uint32_t code);
 // Opens a folder only for an explicitly interactive crash dialog action.

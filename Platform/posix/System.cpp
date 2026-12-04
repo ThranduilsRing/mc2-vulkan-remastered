@@ -220,18 +220,25 @@ bool ReplaceFile(const std::string& temporary, const std::string& path)
 #include <chrono>
 
 namespace mc2::platform {
-std::filesystem::path contractExecutable(const char* name)
+std::filesystem::path CurrentExecutable()
 {
     char module[4096];
     const auto size = readlink("/proc/self/exe", module, sizeof(module) - 1);
     if (size < 0) return {};
     module[size] = 0;
-    return std::filesystem::path(module).parent_path() / name;
+    return std::filesystem::path(module);
+}
+
+std::filesystem::path contractExecutable(const char* name)
+{
+    const auto executable = CurrentExecutable();
+    if (executable.empty()) return {};
+    return executable.parent_path() / name;
 }
 
 // Every probe owns its child and waits for it, including the timeout path.
 int runContractChild(const std::filesystem::path& executable,
-                            std::initializer_list<const char*> args)
+                            std::initializer_list<const char*> args, unsigned timeoutMs)
 {
     std::vector<const char*> argv{executable.c_str()};
     argv.insert(argv.end(), args.begin(), args.end());
@@ -242,7 +249,7 @@ int runContractChild(const std::filesystem::path& executable,
         execv(executable.c_str(), const_cast<char* const*>(argv.data()));
         _exit(127);
     }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     int status = 0;
     for (;;) {
         const auto result = waitpid(child, &status, WNOHANG);
@@ -257,3 +264,34 @@ int runContractChild(const std::filesystem::path& executable,
     }
 }
 }
+
+#include <sys/mman.h>
+#include <sys/stat.h>
+
+namespace mc2::platform {
+ReadOnlyMapping::ReadOnlyMapping(std::string_view path) {
+    const std::string owned(path);
+    const auto fd = ::open(owned.c_str(), O_RDONLY);
+    fd_ = fd;
+    struct stat st{};
+    if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0) {
+        size = static_cast<uint64_t>(st.st_size);
+        void* p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+        if (p != MAP_FAILED) data = static_cast<const uint8_t*>(p);
+    }
+}
+ReadOnlyMapping::~ReadOnlyMapping() { if (data) munmap(const_cast<uint8_t*>(data), size); if (fd_ >= 0) ::close(fd_); }
+}
+
+int mc2::platform::ProcessId() { return getpid(); }
+
+bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const std::filesystem::path& destination)
+{
+    std::error_code ec;
+    std::filesystem::rename(source, destination, ec);
+    return !ec;
+}
+
+std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path&) { return nullptr; }
+
+char* const* mc2::platform::ProcessEnvironment() { return environ; }

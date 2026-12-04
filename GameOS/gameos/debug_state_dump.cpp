@@ -108,14 +108,11 @@ extern "C" void mc2_render_backend_mech_region_health(
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#ifdef _WIN32
-#include <process.h>   // for _getpid()
-#endif
+#include "Platform/Process.hpp"
 #include <sstream>
 #include <string>
 #include <string_view>
-#define WIN32_LEAN_AND_MEAN
-#include "platform_windows.h"
+#include "Platform/NativeFile.hpp"
 #include "Gates/gate.h"
 #include "Gates/render_options.h"
 #include "gpu_memory_report.h"
@@ -175,7 +172,7 @@ static std::string& s_sessionId() {
     static std::string id = []() {
         auto us = std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
-        return std::to_string(static_cast<long long>(_getpid()))
+        return std::to_string(static_cast<long long>(mc2::platform::ProcessId()))
                + "-"
                + std::to_string(static_cast<long long>(us));
     }();
@@ -183,14 +180,14 @@ static std::string& s_sessionId() {
 }
 
 static int s_pid() {
-    static int pid = _getpid();
+    static int pid = mc2::platform::ProcessId();
     return pid;
 }
 
 bool writeFileAtomic(const std::filesystem::path& dir,
                      std::string_view finalName,
                      std::string_view content) {
-    const std::string tmpName = std::string(finalName) + ".tmp." + std::to_string(static_cast<long long>(_getpid()));
+    const std::string tmpName = std::string(finalName) + ".tmp." + std::to_string(static_cast<long long>(mc2::platform::ProcessId()));
     const std::filesystem::path tmpPath  = dir / tmpName;
     const std::filesystem::path finalPath = dir / finalName;
 
@@ -200,10 +197,7 @@ bool writeFileAtomic(const std::filesystem::path& dir,
         f << content;
     }
 
-    // Atomic replace on same filesystem (MoveFileEx is atomic on NTFS for same-dir rename).
-    // MOVEFILE_WRITE_THROUGH: flush OS cache before returning so MCP readers see durable data.
-    if (MoveFileExW(tmpPath.wstring().c_str(), finalPath.wstring().c_str(),
-                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (mc2::platform::ReplaceNativeFile(tmpPath, finalPath)) {
         return true;
     }
     // Fallback: remove tmp

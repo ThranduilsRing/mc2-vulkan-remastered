@@ -11,14 +11,7 @@
 #include <set>
 #include <span>
 #include <stdexcept>
-#ifdef _WIN32
-#include "platform_windows.h" // Read-only package mapping avoids copying the archive into memory.
-#else
-#include <fcntl.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
+#include "Platform/NativeFile.hpp"
 
 namespace mc2::vfs {
 PakIo pakIo;
@@ -71,41 +64,8 @@ void zip64(View extra, uint64_t& size, uint64_t& packed, uint64_t& offset, uint6
     require(size != UINT32_MAX && packed != UINT32_MAX && offset != UINT32_MAX && disk != UINT16_MAX);
 }
 }
-struct PakZip::Mapping {
-    const uint8_t* data = nullptr;
-    uint64_t size = 0;
-#ifdef _WIN32
-    HANDLE file = INVALID_HANDLE_VALUE, map = nullptr;
-    explicit Mapping(std::string_view path) {
-        const std::string owned(path);
-        file = CreateFileA(owned.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, // path-audit: loose-only (pak container itself, not a VFS key)
-                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        LARGE_INTEGER length{};
-        if (file != INVALID_HANDLE_VALUE && GetFileSizeEx(file, &length) && length.QuadPart > 0) {
-            size = static_cast<uint64_t>(length.QuadPart);
-            map = CreateFileMappingA(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-            if (map) data = static_cast<const uint8_t*>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
-        }
-    }
-    ~Mapping() {
-        if (data) UnmapViewOfFile(data);
-        if (map) CloseHandle(map);
-        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-    }
-#else
-    int fd = -1;
-    explicit Mapping(std::string_view path) {
-        const std::string owned(path);
-        fd = ::open(owned.c_str(), O_RDONLY);
-        struct stat st{};
-        if (fd >= 0 && fstat(fd, &st) == 0 && st.st_size > 0) {
-            size = static_cast<uint64_t>(st.st_size);
-            void* p = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
-            if (p != MAP_FAILED) data = static_cast<const uint8_t*>(p);
-        }
-    }
-    ~Mapping() { if (data) munmap(const_cast<uint8_t*>(data), size); if (fd >= 0) ::close(fd); }
-#endif
+struct PakZip::Mapping : mc2::platform::ReadOnlyMapping {
+    using ReadOnlyMapping::ReadOnlyMapping;
 };
 PakZip::PakZip(std::string_view path) : mapping_(std::make_unique<Mapping>(path)), path_(path) {
     try { parse(); valid_ = true; }
