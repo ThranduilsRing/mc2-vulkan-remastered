@@ -1,4 +1,4 @@
-"""Interactive owner launcher; unattended runs use scripts/run_smoke.py."""
+"""Dev-only interactive launcher; unattended runs use scripts/run_smoke.py."""
 import os
 from pathlib import Path
 import subprocess
