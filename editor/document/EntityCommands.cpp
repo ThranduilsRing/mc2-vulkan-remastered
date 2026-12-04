@@ -641,6 +641,67 @@ std::expected<void, LoadError> CommandHistory::setMarkerRadius(EntityId id, doub
     return setScalar(**marker, "radius", "f", radius, "Navigation marker radius");
 }
 
+std::span<const MissionSettingField> missionSettingFields()
+{
+    static constexpr MissionSettingField fields[] = {
+        {"MissionName", "Mission Title", "st", 0, 255}, {"MissionNameUseResourceString", "Use Title String ID", "b"},
+        {"MissionNameResourceStringID", "Title String ID", "ul", 0, INT32_MAX},
+        {"Blurb", "Results Text", "st", 0, 2000}, {"BlurbUseResourceString", "Use Results String ID", "b"},
+        {"BlurbResourceStringID", "Results String ID", "ul", 0, INT32_MAX},
+        {"Blurb2", "Briefing Text", "st", 0, 2000}, {"Blurb2UseResourceString", "Use Briefing String ID", "b"},
+        {"Blurb2ResourceStringID", "Briefing String ID", "ul", 0, INT32_MAX},
+        {"Author", "Author", "st", 0, 255}, {"TimeLimit", "Time Limit (seconds)", "f", -1, INT32_MAX},
+        {"DropWeightLimit", "Drop Weight Limit", "f", 30, 999}, {"ResourcePoints", "Resource Points", "l", 0, INT32_MAX},
+        {"IsSinglePlayer", "Single Player (0 or 1)", "ul", 0, 1},
+        {"MaximumNumberOfTeams", "Maximum Teams", "ul", 2, 8}, {"MaximumNumberOfPlayers", "Maximum Players", "ul", 2, 8},
+        {"scenarioTuneNum", "Scenario Tune", "uc", 0, 255}, {"AVIFilename", "Video Filename", "st", 0, 79},
+        {"AdditionalCBills", "Additional C-Bills", "l", 0, INT32_MAX},
+        {"NumRandomRPbuildings", "Random Resource Buildings", "ul", 0, 32},
+        {"DownloadURL", "Download URL", "st", 0, 255}, {"MissionType", "Mission Type", "ul", 0, 6},
+        {"AirStrikesEnabledDefault", "Air Strikes", "b"}, {"MineLayersEnabledDefault", "Mine Layers", "b"},
+        {"ScoutCoptersEnabledDefault", "Scout Copters", "b"}, {"SensorProbesEnabledDefault", "Sensor Probes", "b"},
+        {"UnlimitedAmmoEnabledDefault", "Unlimited Ammo", "b"}, {"AllTechEnabledDefault", "All Tech", "b"},
+        {"RepairVehicleEnabledDefault", "Repair Vehicle", "b"}, {"SalvageCraftEnabledDefault", "Salvage Craft", "b"},
+        {"ResourceBuildingsEnabledDefault", "Resource Buildings", "b"}, {"NoVariantsEnabledDefault", "No Variants", "b"},
+        {"ArtilleryPieceEnabledDefault", "Artillery Piece", "b"}, {"RPsForMechsEnabledDefault", "Resource Points for Mechs", "b"},
+    };
+    return fields;
+}
+
+std::expected<void, LoadError> CommandHistory::setMissionSetting(std::string_view key, Scalar value)
+{
+    const auto fields = missionSettingFields();
+    const auto spec = std::ranges::find(fields, key, &MissionSettingField::key);
+    if (spec == fields.end()) return reject("unknown_mission_setting");
+    const auto section = std::ranges::find_if(document_.syntax().sections, [](const Section& section) {
+        return !section.parent && identifier(section.name) == "missionsettings";
+    });
+    if (section == document_.syntax().sections.end()) return reject("missing_mission_settings");
+    if (spec->prefix == "st") {
+        auto* text = std::get_if<std::string>(&value);
+        if (!text || text->size() > spec->maximum || text->find('"') != text->npos || text->find('\0') != text->npos)
+            return reject("invalid_mission_text");
+        if (key == "Blurb" || key == "Blurb2") {
+            std::string wire = text->starts_with('\n') ? "\r\n" : "";
+            for (const char c : *text) {
+                if (c == '\n') wire += '\r';
+                if (c != '\r') wire += c;
+            }
+            *text = std::move(wire);
+        } else if (!validText(*text)) return reject("invalid_mission_text");
+    } else if (spec->prefix == "b") {
+        if (!std::holds_alternative<bool>(value)) return reject("invalid_mission_setting");
+    } else {
+        const auto* real = std::get_if<double>(&value);
+        const auto* integer = std::get_if<std::int64_t>(&value);
+        if (spec->prefix == "f" ? !real : !integer) return reject("invalid_mission_setting");
+        const auto number = real ? *real : static_cast<double>(*integer);
+        if (!std::isfinite(number) || number < spec->minimum || number > spec->maximum)
+            return reject("mission_setting_out_of_range");
+    }
+    return setScalar(section->id, key, spec->prefix, std::move(value), std::string(spec->label), true);
+}
+
 std::expected<void, LoadError> CommandHistory::setPlayerTeam(NodeId id, std::int64_t team)
 {
     const auto* section = document_.section(id);

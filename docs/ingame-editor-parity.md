@@ -74,4 +74,6 @@ The Inspector's Object Properties controls author damage, catalog type within th
 
 Units can be assigned to a lance under their existing commander. An assignment fills the first free mate slot and can create the next consecutive lance. The editor retains other units' mate slots and carries resolved objective references along when a unit changes lance.
 
-The catalog places navigation markers, and the Inspector edits their activation radius. The Patrol Path controls place and display a unit's waypoints, reorder or remove points, and set stance and looping. Player defaults, the broader AI and Brain tools, mission settings and briefing text, and lighting and time of day remain.
+The catalog places navigation markers, and the Inspector edits their activation radius. The Patrol Path controls place and display a unit's waypoints, reorder or remove points, and set stance and looping.
+
+Mission Settings edits title, briefing and results text, their resource string IDs, mission limits, author and media fields, and multiplayer defaults. Player defaults, the broader AI and Brain tools, and lighting and time of day remain.
