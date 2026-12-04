@@ -114,6 +114,8 @@
 #include "mc2fmt.h"
 #include "../../mclib/sim_overlap.h"
 
+static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
+
 // Tier-1 instrumentation (stability spec §5.1): single source of truth for
 // the frame=... field used by TGL_POOL, DESTROY, and GL_ERROR log lines.
 // Definition lives in mclib/tgl.cpp so data tools (aseconv, pak, makefst,
@@ -851,6 +853,9 @@ int gameos_main(int argc, char** argv)
     mc2::overlap::registerThread(mc2::overlap::Owner::Main);   // thread registry: this thread owns Main (and Render)
     initDpiAwareness();
 
+    // Player-facing release name (window title and first log line): matches project(mc2 VERSION) in CMakeLists.txt.
+    std::printf("[VERSION] %s build=%s\n", kReleaseName, MC2_BUILD_FP_LITERAL);
+
     {   // the vfs digest cache key carries the build id (install-drift-audit 5.2); the prop-mesh cache is content-keyed and survives deploys
         const auto fp = std::string_view(MC2_BUILD_FP_LITERAL);
         const uint64_t buildKey = mc2::content::fastHash({reinterpret_cast<const uint8_t*>(fp.data()), fp.size()});
@@ -992,7 +997,7 @@ int gameos_main(int argc, char** argv)
     // the MC2_WINDOWED env var is set.
     // --headless (stage 1, docs/sim/headless-load.md): no window, device, renderer, GUI or audio; the sim runs on the frame loop's logic half.
     const bool headless = SmokeMode::state().headless;
-    graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window("mc2", w, h,
+    graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window(kReleaseName, w, h,
         Environment.fullScreen == 0);
     g_loadingWindow = win;
     if(!win && !headless)

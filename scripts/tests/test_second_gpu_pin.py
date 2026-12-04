@@ -109,11 +109,13 @@ def test_identical_cards_have_distinct_uuid_lease_slots(detected_pair):
     assert host_lease.eligible_slots(host_lease.device_hint({})) == [0, 1]
 
 
-def test_merge_gate_stock_and_aux_rows_defer_to_the_lease(detected_pair):
+def test_merge_gate_local_rows_pin_the_gate_gpu():
     import merge_gate
     for row in ("tier1", "capture", "battle-bench", "fault-injection"):
-        for requested in (None, "NVIDIA", f"AMD@{DISPLAY}", merge_gate.aux_device()):
-            assert {k: v for k, v in merge_gate.gate_env(row, requested).items() if k != "MC2_LANE_SCRATCH"} == {"MC2_IN_GATE": "1"}
+        for requested in (None, "NVIDIA", f"AMD@{DISPLAY}"):
+            assert {k: v for k, v in merge_gate.gate_env(row, requested).items() if k != "MC2_LANE_SCRATCH"} == {
+                "MC2_IN_GATE": "1", "MC2_VK_DEVICE": "2070",
+            }
     assert merge_gate.gate_env("pytest") == {}
 
 

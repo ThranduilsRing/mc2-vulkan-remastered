@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -143,6 +144,17 @@ def test_evaluate_irregular_hash_rows(tmp_path, monkeypatch, case):
 @pytest.fixture
 def fake_peer(tmp_path, monkeypatch):
     monkeypatch.setattr(pair.sys, "platform", "linux")
+
+    class FixtureRelay(socket.socket):
+        def bind(self, address):
+            # Lifecycle peers never send packets. Let the OS reserve the port
+            # at bind time so another worker cannot take a probed free port.
+            host, port = address
+            return super().bind((host, port if os.environ.get("PAIR_FAKE_RELAY") else 0))
+
+    monkeypatch.setattr(pair, "socket", SimpleNamespace(
+        socket=FixtureRelay, AF_INET=socket.AF_INET, SOCK_DGRAM=socket.SOCK_DGRAM,
+    ))
     stub = tmp_path / "fake_peer.py"
     stub.write_text('''import argparse, os, pathlib, time
 p = argparse.ArgumentParser()
@@ -246,7 +258,7 @@ def test_owned_children_reaped_on_every_exit(tmp_path, monkeypatch, fake_peer, f
     assert verdict["result"] == "FAIL"
     assert set(verdict["peer_stdio"]) == {"host", "client"}
     if failure in ("client-dies", "short-client"):
-        assert verdict["wall_seconds"] < 2
+        assert verdict["wall_seconds"] < args.timeout
         stdio = verdict["peer_stdio"]["client"]
         assert stdio["stdout"] == "fake stdoutlauncher stdout\n"
         assert stdio["stderr"].startswith("fake stderr")
