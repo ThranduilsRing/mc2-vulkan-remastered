@@ -1,4 +1,4 @@
-"""Static guard: the ground receivers keep the static-mask, ray traced and mover-map shadow terms, and the sun ray traces props and movers.
+"""Static guard: receivers keep their shadow terms and sun rays trace props, movers and trees.
 
 Lost once in the GL retirement (overlay, decal and vegetation had no RT or mover term) and once in a revert (the mover bit of the sun ray mask).
 """
@@ -25,11 +25,12 @@ def test_ground_receivers_keep_rt_and_mover_terms():
         assert mover_term in text, name
 
 
-def test_sun_ray_traces_props_and_movers():
+def test_sun_rays_trace_props_movers_and_trees():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", text)   # props: the static snapshot TLAS, never rebuilt per frame
     assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02", text)   # movers: the small movers-only TLAS
-    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 2   # one static, one mover
+    assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
+    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
     assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
