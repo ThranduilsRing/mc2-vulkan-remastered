@@ -4,9 +4,33 @@
 // through toScreen(); the mouse arrives in legacy canvas coordinates, so the hit rect IS the draw rect. These
 // cases pin that at 800x600, 1080p and 4K, plus the refusal reasons a panel reports.
 #include "doctest.h"
+#include "chassis_layout.h"
 #include "mechlab_loc_layout.h"
+#include <ostream>
 
 using namespace mc2::mechlab_loc;
+
+TEST_CASE("mechlab save: CLASSIC Bushwacker accepts a legal loadout with jump jets") {
+    mc2pkg::ChassisLayout chassis;
+    chassis.maxHeat = 27;
+    chassis.payload = 37;
+    mc2pkg::LocationVariant record;
+    record.version = 2;
+    record.items = {{1, 0, 0}, {2, -2, -2, 0, 6, 3}};
+    std::vector<mc2pkg::LayoutComponent> parts(2);
+    parts[0].heat = 25;
+    parts[0].kind = mc2pkg::EquipmentKind::Weapon;
+    parts[1].kind = mc2pkg::EquipmentKind::JumpJet;
+    CHECK_FALSE(mc2pkg::validateLocations(chassis, record, parts));
+    CHECK(mc2pkg::mechLabSaveRefusal(record, false, 25 - 27, 144 - 272) == nullptr);
+    CHECK(mc2pkg::mechLabSaveRefusal(record, true, 25 - 27, 144 - 272) != nullptr);
+    CHECK(mc2pkg::mechLabSaveRefusal(record, false, 28 - 27, 144 - 272) != nullptr);
+    CHECK(mc2pkg::mechLabSaveRefusal(record, false, 25 - 27, 273 - 272) != nullptr);
+    for (auto verdict : {mc2pkg::PlaceVerdict::OverPayload, mc2pkg::PlaceVerdict::NoFreeSlots}) {
+        record.grandfatherReason.verdict = verdict;
+        CHECK(std::string_view(mc2pkg::mechLabSaveRefusal(record, true, 0, 0)) == mc2pkg::verdictText(verdict));
+    }
+}
 
 TEST_CASE("mechlab loc: title switch fits the title bar and divides its hit area") {
     const auto rect = toggleRect();
