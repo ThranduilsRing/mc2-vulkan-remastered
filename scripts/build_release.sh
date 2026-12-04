@@ -180,11 +180,16 @@ echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
 find "$STAGE/gamedata/data/textures" -maxdepth 1 -name "*.burnin.tga" -delete
+# Deduplicate against the colormap overlay that the assembled install will actually mount.
+for burnin in "$STAGE"/burnins-pt?/data/textures/*.burnin.tga; do
+    ln "$burnin" "$STAGE/gamedata/data/textures/"
+done
 find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/null || true
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
 RELEASE_PAKS="$RELEASE_PAKS" py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
     --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
+find "$STAGE/gamedata/data/textures" -maxdepth 1 -name "*.burnin.tga" -delete
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
 part=0
 for pak in "$STAGE/gamedata/paks/"*.mc2pak; do

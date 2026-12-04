@@ -326,8 +326,9 @@ def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
     pa.pack_zip(source / "loose.mc2pak", [(a, b"a", None), ("data/tgl/c.tga", b"c", None)], "data")
     for owner, name, payload in [
         (stage, "data/tgl/c.tga", b"c"),
+        (stage, b, b"loose b"),
         (stage / "mods/one", a, b"a"),
-        (stage / "mods/one", b, b"b"),
+        (stage / "mods/one", b, b"loose b"),
         (stage / "mods/two", b, b"override"),
     ]:
         path = owner / name
