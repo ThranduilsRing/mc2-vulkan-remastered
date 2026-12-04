@@ -6,13 +6,8 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 //===========================================================================//
 \*************************************************************************************************/
 
-#ifdef LINUX_BUILD
 #include "platform_windows.h"
-struct DDSURFACEDESC2 {
-};
-#else
-#include<ddraw.h>
-#endif
+#include "Platform/LegacyMouse.hpp"
 #include "mc2_czstring.h"
 #include"mainmenu.h"
 #include"mclib.h"
