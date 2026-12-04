@@ -9,12 +9,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 //===========================================================================//
 \*************************************************************************************************/
 
-#ifdef LINUX_BUILD
-struct DDSURFACEDESC2 {
-};
-#else
-#include<ddraw.h>
-#endif
+#include "Platform/LegacyMouse.hpp"
 #include"loadscreen.h"
 #include <cmath>
 #include"aanimobject.h"

@@ -47,12 +47,9 @@
 #include"userinput.h"
 #include"platform_windows.h"
 // sebi
+#include "LegacyMouse.hpp"
 #ifndef LINUX_BUILD
-#include<mmsystem.h>
-#include<ddraw.h>
-#else
-struct DDSURFACEDESC2 {
-};
+#include <mmsystem.h>
 #endif
 
 #include<gameos.hpp>
