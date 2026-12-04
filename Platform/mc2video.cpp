@@ -181,6 +181,15 @@ struct VideoSession {
     // Audio — Task 12
     int              aStream   = -1;
     AVCodecContext*  aCodec    = nullptr;
+    struct SidecarIO {
+        File file;
+        AVIOContext* io = nullptr;
+        ~SidecarIO() {
+            if (io) av_freep(&io->buffer);
+            avio_context_free(&io);
+        }
+    };
+    std::unique_ptr<SidecarIO> sidecarIO;
     AVFormatContext* aFmt      = nullptr;
     AVFrame*         aFrame    = nullptr;
     AVPacket*        aPkt      = nullptr;
@@ -218,14 +227,13 @@ struct VideoSession {
 // Sidecars use the same decoder/resampler and consumed-sample clock as
 // embedded audio. Missing or unsupported WAVs fall back to embedded audio.
 extern char soundPath[80];   // mclib/paths.cpp
-static bool tryOpenAudio(VideoSession* s, std::string_view path);
+static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar = false);
 static bool tryStartSidecarWAV(VideoSession* s, mc2::czstring waveShortName)
 {
     if (!soundSystem || !waveShortName || !waveShortName[0]) return false;
     char wavPath[1024];
     mc2::fmt::to_buf(wavPath, "{}{}.wav", mc2::fmt::safe(soundPath), mc2::fmt::safe(waveShortName));
-    if (!fileExists(wavPath)) return false;
-    if (!tryOpenAudio(s, wavPath)) return false;
+    if (!tryOpenAudio(s, wavPath, true)) return false;
     s->audioSidecar = true;
     return true;
 }
@@ -234,11 +242,40 @@ static bool tryStartSidecarWAV(VideoSession* s, mc2::czstring waveShortName)
 // opened, SwrContext was initialised, and beginVideoPCMStream succeeded.
 // On any failure, partial state (aCodec/swr) is torn down cleanly and
 // s->aStream is reset to -1.
-static bool tryOpenAudio(VideoSession* s, std::string_view path)
+static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar)
 {
     // Audio must decode ahead even while a future video frame is held. A separate
     // demux cursor also puts WAV sidecars on the same consumed-sample clock.
     const std::string inputPath(path); // FFmpeg requires a NUL-terminated path.
+    std::unique_ptr<VideoSession::SidecarIO> sidecarIO;
+    if (sidecar) {
+        sidecarIO = std::make_unique<VideoSession::SidecarIO>();
+        if (sidecarIO->file.open(inputPath.c_str(), READ, 0) != NO_ERR) return false;
+        constexpr int bufferSize = 32768;
+        auto* buffer = static_cast<unsigned char*>(av_malloc(bufferSize));
+        if (!buffer) return false;
+        sidecarIO->io = avio_alloc_context(buffer, bufferSize, 0, &sidecarIO->file,
+            [](void* opaque, uint8_t* data, int size) {
+                const auto read = static_cast<File*>(opaque)->read(data, size);
+                return read > 0 ? static_cast<int>(read) : AVERROR_EOF;
+            }, nullptr,
+            [](void* opaque, int64_t offset, int whence) -> int64_t {
+                auto& file = *static_cast<File*>(opaque);
+                whence &= ~AVSEEK_FORCE;
+                if (whence == AVSEEK_SIZE) return file.getLength();
+                const int64_t base = whence == SEEK_END ? file.getLength() :
+                                     whence == SEEK_CUR ? file.getLogicalPosition() : 0;
+                if (offset < -base || offset > static_cast<int64_t>(file.getLength()) - base)
+                    return AVERROR(EINVAL);
+                const auto target = static_cast<long>(base + offset);
+                return file.seek(target) == NO_ERR ? target : AVERROR(EIO);
+            });
+        if (!sidecarIO->io) { av_free(buffer); return false; }
+        s->aFmt = avformat_alloc_context();
+        if (!s->aFmt) return false;
+        s->aFmt->pb = sidecarIO->io;
+        s->aFmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+    }
     if (avformat_open_input(&s->aFmt, inputPath.c_str(), nullptr, nullptr) < 0) return false;
     if (avformat_find_stream_info(s->aFmt, nullptr) < 0) {
         avformat_close_input(&s->aFmt);
@@ -298,6 +335,7 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path)
 
     std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=tryOpenAudio\n", static_cast<unsigned long long>(mc2::platform::TicksMilliseconds()), inputPath.c_str());
     s->audioStreamStarted = true;
+    s->sidecarIO = std::move(sidecarIO);
     s->aFrame = av_frame_alloc();
     s->aPkt = av_packet_alloc();
     VIDEO_TRACE("speech start: source={}", path);

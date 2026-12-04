@@ -686,11 +686,13 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
 
 def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods):
     import release_asset_guard
-    from assets.pack_assets import pack_release_data, pack_shared_release_data
+    from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
+    sound = pack_release_sound(deploy, manifests)
     shared, mounts = pack_shared_release_data(deploy, manifests)
+    shared.update(sound)
     packs = dict(shared)
     for mod in manifests:
         for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
