@@ -720,7 +720,19 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
     from assets.pack_assets import prune_backups, prune_campaign_copies, prune_runtime_cache, walk
+    families = [mod for mod in manifests if mod.name in {"mco-compat", "mc2x-compat"}]
+    if len(families) == 2:
+        core = deploy / "mods/compat-core"
+        manifests.setdefault(core, {"id": core.name, "name": "Shared Compatibility Base",
+                                    "type": "dependency", "version": "1.0"})
+        for mod in families:
+            dependencies = manifests[mod].setdefault("dependencies", [])
+            if core.name not in dependencies:
+                dependencies.append(core.name)
     for mod in manifests:
+        for path, rel in walk(mod):
+            if rel.lower().startswith("data/"):
+                print(f"[campaign-before] {mod.name} {path.stat().st_size} {rel}")
         prune_base_hd_textures(mod)
         prune_backups(mod, {}, f"{mod.name}: ")
         prune_runtime_cache(mod, f"{mod.name}: ")
@@ -733,6 +745,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     packs = dict(shared)
     for mod in manifests:
         retained = [(path.stat().st_size, rel) for path, rel in walk(mod) if rel.startswith("data/")]
+        for size, rel in retained:
+            print(f"[campaign-after] {mod.name} {size} {rel}")
         total = sum(size for size, _ in retained)
         print(f"[campaign-retained] {mod.name} {total}", flush=True)
         if total > 150_000_000:
