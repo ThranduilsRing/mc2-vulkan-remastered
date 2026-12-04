@@ -20,7 +20,6 @@ ISSUE_10_MINUTES = 20
 # The stock FITs have no mission time limit. Allow twenty minutes unless the
 # mission ends sooner. These authored objectives release the late waves.
 ISSUE_10_OBJECTIVES = {"mc2_03": (2, 3), "mc2_17": (5,), "mc2_18": (6,)}
-ISSUE_10_REQUIRED = {"mc2_20": {28, 29}}
 # These maps are centered on the origin. Terrain::worldToCell uses 128/3
 # world units per cell, with rows increasing southward.
 CELLS_PER_WORLD_UNIT = 3 / 128
@@ -56,7 +55,7 @@ ISSUE_10_WAYPOINTS = {
 }
 
 
-def check_waypoints(text, mission, ai, seconds, required=None):
+def check_waypoints(text, mission, ai, seconds):
     """Match the spawn to its runtime ID and apply TacticalOrder::status's same-cell test."""
     samples = {}
     time = float("inf")
@@ -91,9 +90,7 @@ def check_waypoints(text, mission, ai, seconds, required=None):
               f"arrival={arrival} closest={closest:.1f} travel={travel:.1f} orders={orders} steps={steps} "
               f"first_order={first_order} last={positions[-1][0] if positions else None} "
               f"verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
-        if required is None or part in required:
-            passed &= arrival is not None
-        passed &= mover_id is not None
+        passed &= arrival is not None
     return passed
 
 
@@ -126,7 +123,7 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         name, deps, boot = (mod.split(":") + ["", ""])[:3]
         env.update(MC2_ACTIVE_MOD=name, MC2_MOD_DEPS=deps, MC2_BOOT_TO_BAY=boot, MC2_MENU_CANARY_SKIP_INTRO="1")
     # The harness owns install leasing, process priority, timeouts and cleanup.
-    exe = "mc2.exe" if os.name == "nt" or not scripted_moves else "mc2"
+    exe = "mc2_scripted_moves" if scripted_moves else "mc2.exe" if os.name == "nt" else "mc2"
     cmd = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe",
            str(Path(install) / exe), "--mission", mission,
            "--headless", "--ticks", str((seconds + 2) * 30), "--sim-speed", str(sim_speed),
@@ -173,17 +170,19 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
     if scripted_moves:
         objectives = ISSUE_10_OBJECTIVES.get(mission, ())
         states = {ident: rows.get(ident, {}).get("state", "unobserved") for ident in objectives}
-        print(f"[SCRIPTED_RUN] {mission} ai={ai} budget={seconds} prerequisites={states} {verdict}", flush=True)
         for line in dict.fromkeys(text.splitlines()):
             if line.startswith("Mission test completed objective "):
                 print(line, flush=True)
-        arrived = check_waypoints(text, mission, ai, seconds, ISSUE_10_REQUIRED.get(mission, ()))
+        arrived = check_waypoints(text, mission, ai, seconds)
+        passed = (clean and arrived and bool(verdict) and all(state == "PASS" for state in states.values())
+                  and "[BRAIN_FREEZE_TRACE] wid=" in text)
+        print(f"[SCRIPTED_RUN] {mission} ai={ai} verdict={'PASS' if passed else 'FAIL'} "
+              f"budget={seconds} prerequisites={states} {verdict}", flush=True)
         for path in artifacts:
             print("log:", Path(path.strip()) / (mission + ".log"), flush=True)
         if not clean:
             print("\n".join(result.stdout.splitlines()[-8:]), file=sys.stderr)
-        return (clean and arrived and bool(verdict) and all(state == "PASS" for state in states.values())
-                and "[BRAIN_FREEZE_TRACE] wid=" in text)
+        return passed
     verdict = verdict or "[MISSION_VERDICT v1] verdict=ERROR reason=no_engine_verdict"
     if not clean:
         verdict = re.sub(r"verdict=\w+", "verdict=ERROR", verdict) + " reason=harness_failed"
