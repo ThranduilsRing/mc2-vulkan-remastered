@@ -80,7 +80,6 @@ def test_release_requires_baked_shaders(tmp_path):
         (tmp_path / name).mkdir(exist_ok=True)
         (tmp_path / name / "fixture").touch()
     (tmp_path / "data/missions").mkdir()
-    (tmp_path / "test.fst").touch()
     (tmp_path / "shaders/test.vert").touch()
     (tmp_path / "shaders/test.frag").touch()
     assert release.verify_tree(tmp_path) == [
@@ -88,6 +87,9 @@ def test_release_requires_baked_shaders(tmp_path):
     (tmp_path / "shaders/vulkan").mkdir()
     (tmp_path / "shaders/vulkan/test.vert.spv").write_bytes(b"\x03\x02\x23\x07")
     assert release.verify_tree(tmp_path) == []
+    (tmp_path / "test.fst").touch()
+    assert release.verify_tree(tmp_path) == ["Root FST duplicates stock pak: test.fst"]
+    (tmp_path / "test.fst").unlink()
     (tmp_path / "glew32.dll").touch()
     assert release.verify_tree(tmp_path) == ["unreviewed DLL: glew32.dll"]
     (tmp_path / "glew32.dll").unlink()
