@@ -219,7 +219,7 @@ void SoundEngine::destroy() {
 }
 
 SoundEngine* g_sound_engine = nullptr;
-static MIX_Mixer* gosAudio_GetMixer() { return g_sound_engine ? g_sound_engine->mixer : nullptr; }
+MIX_Mixer* gosAudio_GetMixer() { return g_sound_engine ? g_sound_engine->mixer : nullptr; }
 MIX_Track* gosAudio_GetTrack(int channel) { return g_sound_engine ? g_sound_engine->tracks[channel] : nullptr; }
 
 ////////////////////////////////////////////////////////////////////////////////
