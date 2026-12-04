@@ -35,6 +35,7 @@ EntityId selected;
 Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
 bool inspector = true, focusInspector = false, grid = false, passability = false, rotate = false;
+bool objectivesOpen = false;
 bool reload = false, revertRequested = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
 bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
@@ -121,6 +122,147 @@ void result(std::expected<void, LoadError> edit) {
     if (!edit && ui_script::enabled())
         std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
 }
+bool editValue(const char* label, Scalar& value) {
+    constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
+    if (auto* number = std::get_if<std::int64_t>(&value))
+        return ImGui::InputScalar(label, ImGuiDataType_S64, number, nullptr, nullptr, nullptr, enter);
+    if (auto* real = std::get_if<double>(&value))
+        return ImGui::InputDouble(label, real, 0, 0, "%.9g", enter);
+    if (auto* flag = std::get_if<bool>(&value)) return ImGui::Checkbox(label, flag);
+    auto& text = std::get<std::string>(value);
+    std::array<char, objectiveTextLimit + 1> buffer{};
+    if (text.size() >= buffer.size()) {
+        ImGui::TextWrapped("%s: %s", label, text.c_str());
+        return false;
+    }
+    std::copy(text.begin(), text.end(), buffer.begin());
+    if (!ImGui::InputText(label, buffer.data(), buffer.size(), enter)) return false;
+    text = buffer.data();
+    return true;
+}
+
+void drawConditions(const editor::document::Objective& objective, std::size_t list) {
+    const auto schema = conditionSchema();
+    static std::array<ConditionSpecies, 2> choices{ConditionSpecies::elapsed, ConditionSpecies::elapsed};
+    auto& species = choices[list / 2];
+    const auto chosen = std::ranges::find(schema, species, &ConditionSpec::species);
+    if (ImGui::BeginCombo("Condition type", chosen->name.data())) {
+        for (const auto& spec : schema)
+            if (ImGui::Selectable(spec.name.data(), species == spec.species)) species = spec.species;
+        ImGui::EndCombo();
+    }
+    const auto spec = std::ranges::find(schema, species, &ConditionSpec::species);
+    ImGui::BeginDisabled(spec->reference && !document->entity(selected));
+    const bool added = ImGui::Button("Add condition");
+    ImGui::EndDisabled();
+    if (spec->reference) ImGui::TextWrapped("Select the target in the scene or outliner.");
+    if (added) {
+        result(history->addObjectiveCondition(objective.section, list, species,
+            spec->reference ? std::optional{selected} : std::nullopt).transform([](NodeId) {}));
+        return;
+    }
+    for (const auto& entry : objective.entries[list]) {
+        const auto current = std::get_if<ConditionSpecies>(&entry.species);
+        const auto info = current ? std::ranges::find(schema, *current, &ConditionSpec::species) : schema.end();
+        ImGui::PushID(std::to_string(entry.section.value).c_str());
+        if (!ImGui::TreeNode("##condition", "%s", info != schema.end() ? info->name.data() : "Legacy condition")) {
+            ImGui::PopID();
+            continue;
+        }
+        bool edited = false;
+        if (ImGui::Button("Delete condition")) {
+            result(history->deleteObjectiveEntry(entry.section));
+            edited = true;
+        } else {
+            if (info != schema.end() && info->reference) {
+                if (entry.reference.target)
+                    ImGui::Text("Target ID %llu", static_cast<unsigned long long>(entry.reference.target->value));
+                else ImGui::TextUnformatted(entry.reference.reason.data());
+                ImGui::BeginDisabled(!document->entity(selected));
+                const bool retarget = ImGui::Button("Use selected object");
+                ImGui::EndDisabled();
+                if (retarget) {
+                    result(history->resolveObjectiveEntry(entry.section, selected, true));
+                    edited = true;
+                }
+            }
+            if (!edited && entry.policy.empty()) {
+                const auto fields = objectivePayloadSchema(entry);
+                for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
+                    auto value = entry.payload[i];
+                    if (!editValue(fields[i].key.data(), value)) continue;
+                    result(history->setObjectivePayload(entry.section, fields[i].key, std::move(value)));
+                    edited = true;
+                    break;
+                }
+            }
+        }
+        ImGui::TreePop();
+        ImGui::PopID();
+        if (edited) return;
+    }
+}
+
+void drawObjectives() {
+    static NodeId selection;
+    static int team = 0;
+    ImGui::SliderInt("Team", &team, 0, 7);
+    if (ImGui::Button("Add objective")) {
+        auto added = history->addObjective(team);
+        if (added) selection = *added;
+        result(std::move(added).transform([](NodeId) {}));
+    }
+    const auto label = [](const editor::document::Objective& objective) {
+        const auto* title = document->objectiveScalar(objective.section, "Title");
+        return std::to_string(objective.exportedIndex + 1) + ". " +
+            (title ? std::get<std::string>(title->value) : std::string{});
+    };
+    const auto* objective = document->objective(selection);
+    if (objective && objective->team != static_cast<unsigned>(team)) objective = nullptr;
+    if (ImGui::BeginCombo("Objective", objective ? label(*objective).c_str() : "Select objective")) {
+        for (const auto& item : document->objectives()) {
+            if (item.team != static_cast<unsigned>(team)) continue;
+            ImGui::PushID(std::to_string(item.section.value).c_str());
+            if (ImGui::Selectable(label(item).c_str(), selection == item.section)) {
+                selection = item.section;
+                objective = &item;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    if (!objective) return;
+    if (ImGui::Button("Delete objective")) {
+        result(history->deleteObjective(selection));
+        return;
+    }
+    const auto* priority = document->objectiveScalar(selection, "Priority");
+    bool primary = priority && std::get<std::int64_t>(priority->value) == 1;
+    if (ImGui::Checkbox("Primary objective", &primary)) {
+        result(history->setObjectiveScalar(selection, "Priority", std::int64_t{primary ? 1 : 2}));
+        return;
+    }
+    for (auto key : {"Title", "Description"}) {
+        if (const auto* field = document->objectiveScalar(selection, key)) {
+            auto value = field->value;
+            if (editValue(key, value)) {
+                ObjectiveTextDraft text;
+                text.literal = std::get<std::string>(std::move(value));
+                result(history->setObjectiveText(selection, key, text));
+                return;
+            }
+        }
+    }
+    for (const auto list : {std::size_t{0}, std::size_t{2}}) {
+        if (!ImGui::CollapsingHeader(list ? "Failure conditions" : "Success conditions")) continue;
+        ImGui::PushID(static_cast<int>(list));
+        const auto before = document->revision();
+        drawConditions(*objective, list);
+        ImGui::PopID();
+        if (before != document->revision()) return;
+    }
+}
+
 void sync() {
     if (revision == document->revision()) return;
     for (const auto& [id, object] : objects) {
@@ -302,6 +444,8 @@ void draw() {
         ImGui::TextUnformatted("Mission Editor | simulation paused");
         ImGui::Text("Mission: %s%s", document ? saveMission.name.c_str() : missionName, hasEdits() ? " *" : "");
         if (ImGui::Button("Inspector")) focus();
+        ImGui::SameLine();
+        if (ImGui::Button("Objectives")) objectivesOpen = !objectivesOpen;
         if (history) {
             ImGui::BeginDisabled(!history->canUndo());
             if (ImGui::Button("Undo")) { history->undo(); sync(); }
@@ -366,6 +510,11 @@ void draw() {
     } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) requestExit();
     GuiRuntime::DrawEditorStyle();
     if (!document) return;
+    if (objectivesOpen) {
+        ImGui::SetNextWindowSize(ImVec2(430, 520), ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Objectives", &objectivesOpen)) drawObjectives();
+        ImGui::End();
+    }
     if (ImGui::Begin("Scene Outliner")) {
         ImGui::Text("Objects: %zu", document->entities().size());
         ImGuiListClipper clipper;

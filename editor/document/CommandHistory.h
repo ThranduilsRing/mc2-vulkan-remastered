@@ -31,7 +31,7 @@ public:
     std::expected<NodeId, LoadError> copyObjective(NodeId objective);
     std::expected<void, LoadError> deleteObjective(NodeId objective);
     std::expected<void, LoadError> reorderObjective(NodeId objective, std::uint32_t index);
-    std::expected<void, LoadError> resolveObjectiveEntry(NodeId entry, EntityId target);
+    std::expected<void, LoadError> resolveObjectiveEntry(NodeId entry, EntityId target, bool retarget = false);
     std::expected<NodeId, LoadError> addObjectiveEntry(NodeId objective, std::size_t list);
     std::expected<NodeId, LoadError> addObjectiveAction(NodeId objective, std::size_t list, const ActionDraft& draft);
     std::expected<NodeId, LoadError> addObjectiveCondition(NodeId objective, std::size_t list, ConditionSpecies species,
