@@ -324,6 +324,7 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
     sky = 'data/hdr/sky.ktx2'
     burnin = 'data/textures/ready.burnin.jpg'
     empty = 'data/textures/empty.burnin.jpg'
+    rejected = 'data/textures/rejected.burnin.jpg'
     alias = 'data/textures/fallback.burnin.jpg.ktx2'
     aliased = 'data/textures/aliased.burnin.jpg'
     tier = 'data/tgl/1024/paint.ktx2'
@@ -332,10 +333,12 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
     pa.pack_zip(pack, [
         (sky, b'packed sky', None), (burnin + '.ktx2', b'packed burn-in', None),
         (empty + '.ktx2', b'fallback for empty file', None),
+        (rejected + '.ktx2', b'fallback for rejected file', None),
         (aliased + '.ktx2', b'fallback for missing alias', None),
         (tier, b'packed tier', None),
     ], 'data', carried_aliases=[f'{alias}\t{aliased}.ktx2\tdata\n'])
     for name, content in [(sky, b'loose sky'), (burnin, b'loose JPEG'), (empty, b''),
+                          (rejected, b'PK\x03\x04nested archive'),
                           (aliased, b'loose JPEG'), (tier, b'loose tier')]:
         path = stage / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -349,11 +352,13 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
         assert sky not in after.namelist()
         assert burnin + '.ktx2' not in after.namelist()
         assert after.read(empty + '.ktx2') == b'fallback for empty file'
+        assert after.read(rejected + '.ktx2') == b'fallback for rejected file'
         assert after.read(aliased + '.ktx2') == b'fallback for missing alias'
         assert alias.encode() in after.read('mc2pak.aliases')
         assert after.read(tier) == b'packed tier'
     assert (stage / sky).read_bytes() == b'loose sky'
     assert (stage / burnin).read_bytes() == b'loose JPEG'
+    assert not (stage / rejected).exists()
 
 
 def test_release_base_packing_preserves_campaign_layers(tmp_path):
