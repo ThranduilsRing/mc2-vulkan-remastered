@@ -867,7 +867,7 @@ def plan(jobs, proof_dir=None, capture_before_runs=1, before_dir=None):
     # spawns infantry after tick 2404: --ticks is a required SIMID length (zero
     # tolerance), so the baseline prefix alone cannot satisfy this audit.
     # mc2_01 (day) runs headless like 03/16, a proper row since the laptop --sim step needed it (W132 ran it by hand)
-    for mission in ("mc2_01", "mc2_03", "mc2_10", "mc2_16", "mc2_24"):
+    for mission in ("mc2_01", "mc2_03", "mc2_10", "mc2_10-stock", "mc2_16", "mc2_24"):
         steps.append(("determinism-" + mission,
                       [py, "tools/sim_determinism.py", "check", mission, "--install", install, "--allow-owner-install", "--out", str(proof / ("determinism-" + mission)),
                        # mc2_10 reaches only ~650 of the 800 sim frames in 20 s under load; 2x gets there in half the host time (both runs of a pair share the speed)
@@ -1108,7 +1108,7 @@ def install_plan(steps, install):
 
 
 #: The sim-proof rows tools/laptop_gate.py --sim runs against the deployed candidate (determinism 01/03/10/24, saveload 03/10).
-SIM_STAGES = ("determinism-mc2_01", "determinism-mc2_03", "determinism-mc2_10", "determinism-mc2_24", "saveload-mc2_01", "saveload-mc2_03", "saveload-mc2_10")
+SIM_STAGES = ("determinism-mc2_01", "determinism-mc2_03", "determinism-mc2_10", "determinism-mc2_10-stock", "determinism-mc2_24", "saveload-mc2_01", "saveload-mc2_03", "saveload-mc2_10")
 
 
 def sim_plan(install, proof_dir, rows=None, pair=False):

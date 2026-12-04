@@ -16,8 +16,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <format>
-#include <iterator>
-#include <memory>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -72,24 +70,15 @@ int to_buf(char (&buf)[N], std::format_string<A...> f, A&&... a) noexcept {
 
 // printf to a stream, as one fwrite of the formatted text. The stream is whatever FILE* the call site used, so the MC2_LOG-unset redirect of
 // stdout/stderr to NUL and the call site's own fflush() keep working; nothing is added to the text (no level, no newline, no prefix).
-// Not for crash or allocator paths: the text is built in a per-thread std::string.
-namespace detail {
-// Never destroyed: handlers registered with atexit run after the main thread's thread_local objects are gone, and several of them print
-// summary lines the smoke gates read. The string lives in raw per-thread storage that no destructor ever runs on.
-inline std::string& scratch() {
-    alignas(std::string) thread_local unsigned char storage[sizeof(std::string)];
-    thread_local std::string* const buf = std::construct_at(reinterpret_cast<std::string*>(storage));
-    return *buf;
-}
-}  // namespace detail
+// Not for crash or allocator paths: formatting can allocate.
 
 // Returns what printf returns: the number of characters written, or a negative value when formatting or the write failed.
 template <class... A>
 int print(std::FILE* f, std::format_string<A...> fmt, A&&... a) noexcept {
     try {
-        std::string& buf = detail::scratch();
-        buf.clear();
-        std::vformat_to(std::back_inserter(buf), fmt.get(), std::make_format_args(a...));
+        // libc++ 20's string back-inserter can overrun its fixed buffer when a
+        // field fills the buffer exactly and is followed by literal text.
+        const std::string buf = std::vformat(fmt.get(), std::make_format_args(a...));
         const size_t written = std::fwrite(buf.data(), 1, buf.size(), f);
         return written == buf.size() ? static_cast<int>(written) : kFormatError;
     } catch (...) {

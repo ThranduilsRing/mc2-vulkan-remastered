@@ -64,7 +64,7 @@ SSH_REPO = Path(__file__).resolve().parents[1]
 # `--gate` with no rows: the headless determinism rows the PC gate runs plus the two saveload pins (tests/*/linux baselines)
 NO_GPU_ROWS = ("build", "unit", "unit-san", "lint")   # rows that never touch a GPU: no GPU lock, queue group "build"
 # plus what needs no Windows: the doctests, the Linux-capable contract rows (scripts/box_contracts.sh) and smoke-lite
-GATE_ROWS = ([f"determinism:mc2_{n}" for n in ("01", "03", "10", "16", "24")] + ["saveload:mc2_01", "saveload:mc2_10"]
+GATE_ROWS = ([f"determinism:mc2_{n}" for n in ("01", "03", "10", "10-stock", "16", "24")] + ["saveload:mc2_01", "saveload:mc2_10"]
              + ["unit", "sh:bash scripts/box_contracts.sh", "smoke-lite"])
 
 # a retry must never reuse a row's --out dir (sim_determinism refuses an existing one and the row would be VOID): one fresh dir per attempt
@@ -348,6 +348,18 @@ mkdir -p $I/shaders && cp -a $S/shaders/. $I/shaders/ && cp -a build64-ninja/sha
 git -C $S checkout -q -f --detach $SHA || exit 6
 # data overlay: the arm's own tracked data/ changes (lane diff vs the base) go over the golden's data, before the manifest hashes them
 python3 -c 'from tools.box_run import apply_data_overlay; import sys; apply_data_overlay(".", *sys.argv[1:4], sys.argv[4], "/workspace/golden-install")' "$OVL_BASE" "$SHA" "$BUILD_SHA" "$I" || { echo "[box_run] DEPLOY FAILED: data overlay"; exit 6; }
+PYTHONPATH=scripts python3 - "$I" <<'PY' || { echo "[box_run] DEPLOY FAILED: Magic AI profile"; exit 6; }
+import shutil
+import sys
+from pathlib import Path
+from deploy_payload import magic_brain_payload
+
+install = Path(sys.argv[1])
+for source, relative, _ in magic_brain_payload(Path.cwd(), install):
+    target = install / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+PY
 # The game truncates these caches in place (see GAME_REWRITTEN_DATA in ab.py).
 # Break links after restoring overlays, including in already-warm installs.
 while IFS= read -r -d '' cache; do
