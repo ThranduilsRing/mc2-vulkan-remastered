@@ -17,4 +17,6 @@ void main() {
     float slice = sqrt(clamp(distanceWu / froxelRange, 0.0, 1.0)) * float(volume.grid.z - 1);
     vec2 pixel = clamp(TexCoord * vec2(volume.grid.xy), vec2(0.5), vec2(volume.grid.xy) - 0.5);
     outFog = texture(scattering, vec3(pixel, slice + 0.5) / vec3(textureSize(scattering, 0)));
+    // Keep the existing night grade through the haze while compositing the lit shafts.
+    outFog.a *= 0.4;
 }

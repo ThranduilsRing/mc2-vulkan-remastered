@@ -28,7 +28,7 @@ float spotScattering(PoolLight light, vec3 world, vec3 ray, float halfStep) {
     vec3 aim = lpa_spotAim(light.lightType);
     float packedCos = float(light.lightType >> 24u) / 255.0;
     // The receiver cone includes broad ground spill. Use a narrower shaft in air.
-    float edge = mix(1.0, packedCos, 0.28);
+    float edge = mix(1.0, packedCos, 0.42);
     float edge2 = edge * edge;
     float axisOffset = dot(aim, offset);
     float axisRay = dot(aim, ray);
