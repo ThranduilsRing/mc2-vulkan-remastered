@@ -18,6 +18,7 @@ from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from contextlib import ExitStack, nullcontext
+from urllib.parse import unquote
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from deploy_payload import pak_cache_entry
@@ -843,6 +844,74 @@ def is_release_loose_sky_or_burnin(rel):
             or low.startswith('data/textures/') and low.endswith('.burnin.jpg'))
 
 
+def is_unused_release_height(rel):
+    return re.fullmatch(r"data/missions/[^/]+\.beauty/visual_height_16x\.r32", rel.lower()) is not None
+
+
+def dedupe_release_tree_textures(directory):
+    manifest = directory / "models.json"
+    if not manifest.is_file():
+        return 0
+    models = json.loads(manifest.read_text(encoding="utf-8"))
+    external = set()
+    for model in directory.rglob("*"):
+        if model.suffix.lower() == ".glb":
+            with model.open("rb") as stream:
+                magic, version, _, size, kind = struct.unpack("<4sIIII", stream.read(20))
+                if (magic, version, kind) != (b"glTF", 2, 0x4E4F534A):
+                    raise ValueError(f"Invalid release GLB: {model}")
+                gltf = json.loads(stream.read(size))
+        elif model.suffix.lower() == ".gltf":
+            gltf = json.loads(model.read_text(encoding="utf-8"))
+        else:
+            continue
+        # Protect external image names, including cooked sidecars for legacy URIs.
+        for image in gltf.get("images", []):
+            uri = image.get("uri", "")
+            if uri and not uri.startswith("data:"):
+                external.add(Path(unquote(uri).replace("\\", "/")).stem.lower())
+
+    slots = [slot for model in models["overrides"]
+             for slot in model.get("materials", {}).get("slots", [])]
+    fields = ("normal", "orm", "albedo", "teamMask")
+    paths = {slot[field] for slot in slots for field in fields
+             if slot.get(field, "").endswith(".ktx2")}
+    variants = Counter(name.lower() for name in paths)
+    canonical, aliases = {}, {}
+    for name in sorted(paths):
+        path = directory / name
+        if (Path(name).is_absolute() or ".." in name or ":" in name or "\\" in name
+                or variants[name.lower()] > 1 or path.stem.lower() in external or not path.is_file()):
+            continue
+        data = path.read_bytes()
+        if data[:12] != KTX2_MAGIC:
+            continue
+        _, _, _, _, depth, layers, faces, _, scheme = struct.unpack_from("<9I", data, 12)
+        if depth or layers > 1 or faces != 1 or scheme not in (0, 2):
+            continue
+        dfd, dfds, kvd, kvds = struct.unpack_from("<4I", data, 48)
+        _, _, _, _, levels = read_ktx2_levels(data)
+        key = (data[12:44], data[dfd:dfd + dfds], data[kvd:kvd + kvds],
+               tuple(hashlib.sha256(level).digest() for level in levels))
+        winner = canonical.setdefault(key, name)
+        if winner != name:
+            aliases[name] = winner
+    if not aliases:
+        return 0
+    for slot in slots:
+        for field in fields:
+            name = slot.get(field, "")
+            if name in aliases:
+                slot[field] = aliases[name]
+    manifest.write_text(json.dumps(models, indent=2) + "\n", encoding="utf-8")
+    saved = 0
+    for name in aliases:
+        path = directory / name
+        saved += path.stat().st_size
+        path.unlink()
+    return saved
+
+
 def pack_release_base(root, source_paks):
     import mc2pak
 
@@ -850,6 +919,7 @@ def pack_release_base(root, source_paks):
     source_paks = Path(source_paks)
     savings = dict.fromkeys(("FST → stock pak", "loose pak → stock pak",
                              "disk data → pak", "campaign data → base"), 0)
+    savings["tree detail mips"] = dedupe_release_tree_textures(root / "data/model_overrides")
     stock = root / "paks/stock.mc2pak"
     stock.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source_paks / "stock.mc2pak", stock)
@@ -875,6 +945,9 @@ def pack_release_base(root, source_paks):
                 continue
             if backup_rule(rel):
                 savings["backups"] = savings.get("backups", 0) + path.stat().st_size
+                path.unlink()
+            elif is_unused_release_height(rel):
+                savings["unused 16x heights"] = savings.get("unused 16x heights", 0) + path.stat().st_size
                 path.unlink()
             else:
                 prune_release_file(path, rel)
