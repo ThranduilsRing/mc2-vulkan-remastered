@@ -180,8 +180,9 @@ inline bool canonicalizeWarrior(MechWarriorData& v) {
     };
     auto order = [&](TacticalOrder& t) {
         const int n = t.moveParams.wayPath.numPoints;
+        // Slot zero is the order's travel mode (run flag) even with no waypoints: attack, refit, get-fixed and recover read it.
         if (n < 0 || n > MAX_WAYPTS) return false;
-        if (!tail(t.moveParams.wayPath.points, n * 3) || !tail(t.moveParams.wayPath.mode, n)) return false;
+        if (!tail(t.moveParams.wayPath.points, n * 3) || !tail(t.moveParams.wayPath.mode, std::max(n, 1))) return false;
         // derived lastMoveGoal: no runtime readers; deterministic zero sentinel.
         t.lastMoveGoal = glm::vec3(0);
         // derived network packing cache: pack() recreates it from the order.
