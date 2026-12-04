@@ -101,9 +101,8 @@ class Tokens:
 
 def _lock_file(path):
     fh = open(path, "a+b")
-    if fh.seek(0, 2) == 0:
-        fh.write(b"x")
-        fh.flush()
+    # Windows allows locking past EOF. Initializing byte zero before acquiring
+    # the lock races another opener that already locked the empty file.
     if _try_lock(fh):
         return fh
     fh.close()
