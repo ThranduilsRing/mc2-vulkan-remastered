@@ -1031,6 +1031,9 @@ void Mission::init (mc2::czstring missionName, MissionLoadType loadType, long dr
 		(!LogisticsData::instance || !LogisticsData::instance->hasCampaignRules())) {
 		auto rules = mc2::rules::current();
 		rules.ai = prefs.gameRules.ai;
+		// Keep the stock determinism fixture independent of the installed preferences.
+		if (mc2::gate::str<"MC2_OPTIONS_OVERRIDE">() == "GameRulesAI=0")
+			rules.ai = mc2::rules::GameRules{}.ai;
 		mc2::rules::publish(mc2::rules::rulesToPublish(MPlayer || mc2::net::active(), rules));
 	}
 	f.missionFileView = &missionFile;

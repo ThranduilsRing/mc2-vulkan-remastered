@@ -1,0 +1,39 @@
+{
+ "mission": "mc2_10",
+ "frames": 800,
+ "chain_schema": 2,
+ "chain": "bd73581d7a84005b",
+ "full": "bfde9ce6736eab91",
+ "visible_chain": "c3ed9f01a7e9970f",
+ "sha": "a5f88b743ca8",
+ "seed": "0x157EB29B",
+ "data_fingerprint": {
+  "digest": "83436998c4ddbf5f",
+  "inputs": [
+   "mission.fst",
+   "tgl.fst",
+   "effect.fst",
+   "misc.fst",
+   "camera.fst",
+   "data/tgl/",
+   "data/objects/",
+   "data/effects/",
+   "data/missions/",
+   "data/warriors/"
+  ],
+  "stock_digest": "2598baa7bda8f798",
+  "overlay": {
+   "data/missions/gaea_peaks_01.fit": "aa24a7b6e35ae2b2",
+   "data/missions/gaea_peaks_01.pak": "af7be4e2f5a9c1c4"
+  },
+  "problems": []
+ },
+ "gates": {
+  "MC2_SMOKE_FIXED_TIMESTEP": "1",
+  "MC2_SIM_IDENTITY_TRACE": "1"
+ },
+ "env": {
+  "MC2_OPTIONS_OVERRIDE": "GameRulesAI=0"
+ },
+ "about": "chain digest of the first N [SIMID v1] lines; tools/sim_determinism.py check <mission>"
+}

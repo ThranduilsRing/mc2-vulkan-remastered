@@ -514,6 +514,8 @@ def run_mission(mission: str, duration: str, out: str, extra_env: dict | None = 
     battle_fixture = mission == "battle"
     if battle_fixture:
         mission = "mc2_24"  # battle is the CPU profiler's 128-clone/two-vehicle fixture, not a map.
+    if mission == "mc2_10-stock":
+        mission = "mc2_10"  # The stock AI pin reuses the same mission and seed.
     target = smoke_target(install, ref_exe, ref_commit)
     logs = []
     for tag in ("a", "b")[:runs]:
