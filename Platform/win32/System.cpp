@@ -372,3 +372,35 @@ bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const
 std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path& path) { return _wfopen(path.c_str(), L"ab"); }
 
 char* const* mc2::platform::ProcessEnvironment() { return _environ; }
+
+namespace mc2::platform {
+namespace {
+void (*invalidParameterLog)() = nullptr;
+
+void onInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t)
+{
+    invalidParameterLog();
+    __fastfail(FAST_FAIL_INVALID_ARG);
+}
+}
+
+void InstallInvalidParameterHandler(void (*log)())
+{
+    invalidParameterLog = log;
+    _set_invalid_parameter_handler(onInvalidParameter);
+}
+
+void InjectInvalidParameterFault()
+{
+    wchar_t* invalid = nullptr;
+    wcscpy_s(invalid, 4, L"x");
+}
+}
+
+mc2::platform::RenderDocModule mc2::platform::FindRenderDoc()
+{
+    auto module = GetModuleHandleA("renderdoc.dll");
+    if (!module) module = LoadLibraryA("renderdoc.dll");
+    return {module, module ? reinterpret_cast<void*>(GetProcAddress(module, "RENDERDOC_GetAPI")) : nullptr,
+            "reason=renderdoc_dll_not_found hint=launch_under_renderdoccmd_capture"};
+}

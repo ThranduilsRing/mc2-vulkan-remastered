@@ -20,13 +20,7 @@
 #ifdef TRACY_ENABLE
 #include <tracy/Tracy.hpp>
 #endif
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include "platform_windows.h" // The native fast-fail code preserves the CRT crash diagnostics.
-
-#endif
+#include "Platform/Crash.hpp"
 
 namespace mc2::overlap {
 namespace {
@@ -139,19 +133,11 @@ void logFatal(std::string_view what) {
     if (g_fatalSink) g_fatalSink(line);               // stderr is NUL in normal play; the bundle (WriteFile) is the durable record
 }
 void onSigAbort(int) { logFatal("SIGABRT"); std::signal(SIGABRT, SIG_DFL); std::abort(); }
-#ifdef _WIN32
-void onInvalidParameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {
-    logFatal("invalid-parameter");
-    __fastfail(FAST_FAIL_INVALID_ARG);
-}
-#endif
 
 void faultInject() {
     switch (mc2::gate::get<"MC2_SIM_FAULT_INJECT">()) {
     case 1: throw std::runtime_error("fault-inject worker throw");
-#ifdef _WIN32
-    case 2: { wchar_t* bad = nullptr; wcscpy_s(bad, 4, L"x"); break; }   // CRT invalid parameter
-#endif
+    case 2: mc2::platform::InjectInvalidParameterFault(); break;
     case 3: violation("fault-inject", "test-knob", true); break;
     default: break;
     }
@@ -206,9 +192,7 @@ void installFatalHandlers(void (*fatalSink)(std::string_view)) {
     static std::once_flag once;
     std::call_once(once, [] {
         std::signal(SIGABRT, onSigAbort);
-#ifdef _WIN32
-        _set_invalid_parameter_handler(onInvalidParameter);
-#endif
+        mc2::platform::InstallInvalidParameterHandler([] { logFatal("invalid-parameter"); });
     });
 }
 
