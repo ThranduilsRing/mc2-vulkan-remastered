@@ -221,6 +221,7 @@ protected:
 		LogisticsVariant& operator=( const LogisticsVariant&  );
 
 		bool			operator==( const LogisticsVariant& src ) const;
+		bool matchesStockLoadout(const LogisticsVariant& src) const;
 		const std::string&	getFileName() const { return chassis->fileName; }
 
 		long			save( FitIniFile& file, long counter );
@@ -240,6 +241,7 @@ protected:
 		// grid. Auto-placement that finds the grid full takes a cell in virtual rows BELOW the grid (y >= areaHeight).
 		void setOffGridPlacement( bool on ) { offGridPlacement = on; }
 		bool hasOffGridComponents() const;   // some item lies outside the CLASSIC grid: CLASSIC cannot show this design
+		const char* mechLabSaveRefusal() const;
 		std::optional<std::pair<long, long>> findOffGridCell( int w, int h ) const;
 
 		const LogisticsChassis* getChassis() const { return chassis; }

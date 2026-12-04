@@ -344,6 +344,21 @@ bool LogisticsVariant::hasOffGridComponents() const
 		&& mc2::classic_grid::anyOutside( chassis->componentAreaWidth, chassis->componentAreaHeight, gridRects( std::span( components, componentCount ) ) );
 }
 
+const char* LogisticsVariant::mechLabSaveRefusal() const
+{
+	const bool locationRules = offGridPlacement || chassis->getPackage();
+	if (!locationRules)
+	{
+		const auto cells = gridRects(std::span(components, componentCount));
+		for (auto cell = cells.begin(); cell != cells.end(); ++cell)
+			if (mc2::classic_grid::outside(chassis->componentAreaWidth, chassis->componentAreaHeight, *cell)
+				|| std::any_of(cells.begin(), cell, [&](const auto& other) { return mc2::classic_grid::overlaps(*cell, other); }))
+				return "Equipment does not fit in the CLASSIC grid.";
+	}
+	return mc2pkg::mechLabSaveRefusal(locationRules ? locationRecord() : mc2pkg::LocationVariant{},
+		locationRules, getHeat() - getMaxHeat(), getArmor() - getMaxArmor());
+}
+
 bool LogisticsVariant::hasJumpJets() const
 {
 	for ( int i = 0; i < componentCount; i++ )

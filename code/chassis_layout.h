@@ -242,6 +242,14 @@ struct LocationVariant {
     GrandfatherReason grandfatherReason; // derived by validateLocations; not saved
 };
 inline bool canSaveLocationVariant(const LocationVariant& record) { return !record.grandfathered; }
+inline const char* mechLabSaveRefusal(const LocationVariant& record, bool locationRules,
+                                    int excessHeat, int excessArmor) {
+    if (excessHeat > 0) return "The loadout exceeds the chassis cooling capacity.";
+    if (excessArmor > 0) return "The loadout exceeds the chassis armor maximum.";
+    if (locationRules && !canSaveLocationVariant(record))
+        return verdictText(record.grandfatherReason.verdict);
+    return nullptr;
+}
 // Shared production FIT adapters. A malformed record fails atomically; legality
 // is checked AFTER restoring the complete list, never by addComponent/grid fit.
 std::optional<LocationVariant> readLocationVariant(FitIniFile&);
