@@ -100,6 +100,11 @@ inline constexpr uint64_t kMoverUnseenFrames = 600;
 // A mech's key is its RenderWorld object handle (bit 31 clear); a vehicle's carries bit 31 (shape address based, no liveness query).
 constexpr bool moverIsHandleKey(uint32_t key) { return (key & 0x80000000u) == 0; }
 constexpr bool moverLeaves(bool handleKey, bool alive, uint64_t unseenFrames) { return handleKey ? !alive : unseenFrames >= kMoverUnseenFrames; }
+// A mover TLAS build reads its host-written instance buffer when the GPU runs it, so a second build in one frame (a publish dirtied the TLAS
+// between the shadow and mech islands) must not overwrite the buffer the first build reads: it takes a fresh one, the old one retires with the frame.
+constexpr bool moverInstancesNeedFresh(uint32_t capacity, uint32_t count, uint64_t writtenFrame, uint64_t frame) {
+    return capacity < count || writtenFrame == frame;
+}
 // The skin output is MC2 Stuff space (x, y = -mc2 x, mc2 z (up), mc2 y order as GpuStaticPropInstance): the mover instance transform into MC2 world
 // (the static-prop axis swap with an identity model), and the same map for one point.
 void moverTransform(float out[12]);
