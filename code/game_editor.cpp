@@ -96,10 +96,24 @@ void leave() {
     logistics->start(log_SPLASH);
 }
 
+void logSelection() {
+    if (!ui_script::enabled()) return;
+    const auto* entity = document->entity(selected);
+    const auto* object = objects.contains(selected.value) ? objects.at(selected.value) : nullptr;
+    if (!entity) return;
+    const bool matches = object &&
+        glm::distance(object->getPosition(), glm::vec3(entity->position[0], entity->position[1], entity->position[2])) < .01f &&
+        std::abs(std::remainder(object->getRotation() - entity->rotation, 360.0)) < .01;
+    std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d yaw=%.3f\n",
+        static_cast<unsigned long long>(document->revision()), document->entities().size(),
+        static_cast<unsigned long long>(selected.value), entity->position[0], matches, entity->rotation);
+}
+
 void select(EntityId id) {
     selected = id;
     for (const auto& [key, object] : objects) object->setSelected(key == id.value);
     if (const auto* entity = document->entity(id)) draft = {entity->position, entity->rotation};
+    logSelection();
 }
 void focus() { inspector = true; focusInspector = true; }
 void result(std::expected<void, LoadError> edit) {
@@ -119,15 +133,7 @@ void sync() {
     }
     revision = document->revision();
     if (const auto* entity = document->entity(selected)) draft = {entity->position, entity->rotation};
-    if (ui_script::enabled()) {
-        auto* object = objects.contains(selected.value) ? objects.at(selected.value) : nullptr;
-        const auto* entity = document->entity(selected);
-        const bool matches = !entity || (object &&
-            glm::distance(object->getPosition(), glm::vec3(entity->position[0],entity->position[1],entity->position[2])) < .01f);
-        std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d\n",
-            static_cast<unsigned long long>(revision), document->entities().size(),
-            static_cast<unsigned long long>(selected.value), entity ? entity->position[0] : 0., matches);
-    }
+    logSelection();
 }
 void bind() {
     objects.clear();
@@ -369,10 +375,9 @@ void draw() {
             char label[128];
             auto* object = objects.contains(entity.id.value) ? objects.at(entity.id.value) : nullptr;
             const char* name = object ? object->getName() : "Unmapped";
-            std::snprintf(label, sizeof(label), "%s %llu##entity", name ? name : "Object", static_cast<unsigned long long>(entity.id.value));
-            ImGui::PushID(i);
+            const auto id = static_cast<unsigned long long>(entity.id.value);
+            std::snprintf(label, sizeof(label), "%.62s %llu###entity_%llu", name ? name : "Object", id, id);
             if (ImGui::Selectable(label, selected == entity.id)) select(entity.id);
-            ImGui::PopID();
         }
     }
     ImGui::End();
