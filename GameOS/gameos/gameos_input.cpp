@@ -213,9 +213,12 @@ static mc2::CursorMap mouseCanvasMap(int winW, int winH)
     const int dw = Environment.drawableWidth > 0 ? Environment.drawableWidth : winW;
     const int dh = Environment.drawableHeight > 0 ? Environment.drawableHeight : winH;
     int bx, by, bw, bh;
-    if (!tune_mode::activeSceneRect(dw, dh, bx, by, bw, bh) &&
-        !gos_ComputeUiCanvasBox(dw, dh, &bx, &by, &bw, &bh))
-        gos_Compute43Box(dw, dh, &bx, &by, &bw, &bh);
+    if (!tune_mode::activeSceneRect(dw, dh, bx, by, bw, bh)) {
+        if (gos_IsUiCanvasActive())
+            gos_ComputeUiCanvasBox(dw, dh, &bx, &by, &bw, &bh);
+        else
+            gos_Compute43Box(dw, dh, &bx, &by, &bw, &bh);
+    }
 
     return mc2::makeCursorMap(1.0f, 1.0f, bx, by, bw, bh, dw, dh, winW, winH);
 }
@@ -267,13 +270,8 @@ void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDe
         float snx, sny;
         if (input::scriptMouseNorm(&snx, &sny)) {
             // Script points use the full display, like physical input above.
-            int bx, by, bw, bh;
-            if (tune_mode::activeSceneRect(winW, winH, bx, by, bw, bh)) {
-                snx = (snx * w - bx) / bw;
-                sny = (sny * h - by) / bh;
-            }
-            if (pXPosition) *pXPosition = snx;
-            if (pYPosition) *pYPosition = sny;
+            if (pXPosition) *pXPosition = canvas.inverseX(snx * w);
+            if (pYPosition) *pYPosition = canvas.inverseY(sny * h);
         }
     }
 

@@ -565,31 +565,19 @@ void UiDefs::GameOSPage::update(LogisticsScreen* target, int xOffset, int yOffse
     if (!isLoaded() || !target || !userInput)
         return;
 
-    // GameOS mouse coordinates live in Environment.screenWidth/Height space
-    // (the legacy logical resolution), NOT window pixels -- the GL backend
-    // scales legacy draws and input between Environment space and the real
-    // window.  Elements live in the page's local space, so the hit-test
-    // transform is Environment -> local.  When Environment matches the
-    // authored local size (800x600) this is the identity; if the port is
-    // ever switched to native-resolution Environment it stays correct.
-    const float mouseSx = (Environment.screenWidth > 0 && impl->localWidth > 0)
-        ? static_cast<float>(impl->localWidth) / static_cast<float>(Environment.screenWidth)
-        : 1.0f;
-    const float mouseSy = (Environment.screenHeight > 0 && impl->localHeight > 0)
-        ? static_cast<float>(impl->localHeight) / static_cast<float>(Environment.screenHeight)
-        : 1.0f;
-
+    // The page fills the active UI canvas. Convert directly to authored pixels
+    // so a camera viewport left over from a mission cannot resize its hit areas.
     const bool clicked = userInput->isLeftClick();
     const bool released = userInput->leftMouseReleased();
-    const int mx = static_cast<int>(userInput->getMouseX() * mouseSx) - xOffset;
-    const int my = static_cast<int>(userInput->getMouseY() * mouseSy) - yOffset;
+    const int mx = static_cast<int>(std::floor(userInput->normMouseX() * impl->localWidth)) - xOffset;
+    const int my = static_cast<int>(std::floor(userInput->normMouseY() * impl->localHeight)) - yOffset;
 
     if (clicked && uiDefsTraceEnabled())
-        uiDefsTrace("click: raw=(%d,%d) env=%dx%d drawable=%dx%d local=(%d,%d) mscale=(%.3f,%.3f) offset=(%d,%d)",
+        uiDefsTrace("click: raw=(%d,%d) env=%dx%d drawable=%dx%d local=(%d,%d) offset=(%d,%d)",
                     (int)userInput->getMouseX(), (int)userInput->getMouseY(),
                     (int)Environment.screenWidth, (int)Environment.screenHeight,
                     (int)Environment.drawableWidth, (int)Environment.drawableHeight,
-                    mx, my, mouseSx, mouseSy, xOffset, yOffset);
+                    mx, my, xOffset, yOffset);
 
     // GuiCombo: consume click when it lands in an expanded popup or collapses it.
     bool clickConsumed = false;
