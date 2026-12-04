@@ -35,24 +35,6 @@
     "credits_file": "mods/magic-gamesys-tweaks/README.txt",
     "credits_sha256": "0ea4102955ca6aa5c267d292669dc4bd4d5093042ca2349bb7afd503f92649de"
   },
-  "mc2-industrial-kit": {
-    "bundle": true,
-    "permission_source": "Owner playtester-build-1 brief, 2026-11-15; owner CC0 source ruling 2026-10-21",
-    "terms": "CC0 1.0 sources; original kit geometry/shaders; attribution given",
-    "author": "MC2 remaster asset contributors; Poly Haven; ambientCG",
-    "credits_file": "CREDITS.txt",
-    "provenance": "tools/playtest/kit_cc0_sources.json",
-    "credits_sha256": "c6a7672c5c756c6d8bc06905ec39a3b9eea07a362279dfd9f8116834de214433"
-  },
-  "mc2-vehicle-kit": {
-    "bundle": true,
-    "permission_source": "Owner playtester-build-1 brief, 2026-11-15; owner CC0 source ruling 2026-10-21",
-    "terms": "CC0 1.0 sources; original kit geometry/shaders; attribution given",
-    "author": "MC2 remaster asset contributors; Poly Haven; ambientCG",
-    "credits_file": "CREDITS.txt",
-    "provenance": "tools/playtest/kit_cc0_sources.json",
-    "credits_sha256": "c6a7672c5c756c6d8bc06905ec39a3b9eea07a362279dfd9f8116834de214433"
-  },
   "owner-cc0-trees": {
     "bundle": true,
     "kind": "loose",

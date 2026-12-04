@@ -29,8 +29,18 @@ import time
 import traceback
 from pathlib import Path
 
-# Default portable KTX-Software CLI (KTX-Software 4.4.2) for the --bc7 path.
-_DEFAULT_KTX_TOOL = r"A:/Games/mc2-tools/ktx/ktx.exe"
+# Maintainer-workstation copy of the KTX-Software CLI; last-resort fallback only (checked when it exists).
+_LEGACY_KTX_TOOL = "A:/Games/mc2-tools/ktx/ktx.exe"  # drive-path: ok optional workstation fallback; --ktx-tool, MC2_KTX_EXE and PATH take precedence
+
+
+def _find_ktx_tool():
+    """The ktx CLI (KTX-Software 4.4.2) for the --bc7 path: MC2_KTX_EXE, then PATH, then the legacy workstation copy."""
+    import os
+    import shutil
+    for candidate in (os.environ.get("MC2_KTX_EXE"), shutil.which("ktx")):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return _LEGACY_KTX_TOOL if Path(_LEGACY_KTX_TOOL).is_file() else None
 
 # --- Wire in the single-file cook tool (sibling module) ---------------------
 _HERE = Path(__file__).resolve().parent
@@ -145,13 +155,15 @@ def main() -> int:
                          "SINGLE-LEVEL (mip 0 only). Use for texmgr data/textures "
                          "sidecars (MC2_TEXMGR_COMPRESSED_UPLOAD) which load with "
                          "DisableMipmap. Default --bc7 keeps mips (static-prop set).")
-    ap.add_argument("--ktx-tool", default=_DEFAULT_KTX_TOOL,
-                    help=f"Path to the KTX-Software ktx CLI (default: {_DEFAULT_KTX_TOOL}). "
+    ap.add_argument("--ktx-tool", default=None,
+                    help="Path to the KTX-Software ktx CLI (default: $MC2_KTX_EXE, else `ktx` on PATH). "
                          "Only used with --bc7.")
     args = ap.parse_args()
 
-    if args.bc7 and not Path(args.ktx_tool).is_file():
-        print(f"ERROR: --bc7 requires the ktx CLI; not found: {args.ktx_tool}",
+    if args.ktx_tool is None:
+        args.ktx_tool = _find_ktx_tool()
+    if args.bc7 and not (args.ktx_tool and Path(args.ktx_tool).is_file()):
+        print(f"ERROR: --bc7 requires the ktx CLI; not found ({args.ktx_tool or 'set MC2_KTX_EXE, put ktx on PATH, or pass --ktx-tool'})",
               file=sys.stderr)
         return 1
 

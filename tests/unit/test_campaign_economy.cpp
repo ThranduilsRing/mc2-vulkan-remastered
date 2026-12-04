@@ -2,11 +2,26 @@
 #include "doctest.h"
 
 #include "campaign_economy.h"
+#include "preview_choice.h"
 
 #include <map>
+#include <ostream>
 #include <string>
 
 using namespace mc2::economy;
+
+TEST_CASE("logistics pilot names prefer localized resources, then authored names") {
+    CHECK(pilotDisplayName("Bubba", "Other", "CALLSIGN", "pmwbubba") == "Bubba");
+    CHECK(pilotDisplayName("", "Bubba", "BUBBA", "pmwbubba") == "Bubba");
+    CHECK(pilotDisplayName("", "", "BUBBA", "pmwbubba") == "BUBBA");
+    CHECK(pilotDisplayName("  ", "", "", "pmwbubba") == "pmwbubba");
+}
+
+TEST_CASE("briefing preview fit preserves the requested size and caps both axes") {
+    CHECK(briefingPreviewFitScale(160, 70, 200, 100) == 1.0f);
+    CHECK(briefingPreviewFitScale(400, 70, 200, 100) == doctest::Approx(0.47f));
+    CHECK(briefingPreviewFitScale(80, 400, 200, 100) == doctest::Approx(0.235f));
+}
 
 TEST_CASE("campaign economy: only campaigns that declare it get a profile") {
     CHECK(profileFor("", {}) == Profile{});

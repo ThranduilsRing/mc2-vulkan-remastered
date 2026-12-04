@@ -294,7 +294,8 @@ int MechLabScreen::init( FitIniFile& file )
 		ml::kPreview.x + ml::kPreview.w, ml::kPreview.y + ml::kPreview.h);
 	textObjects[11].moveTo(240, 488);
 	textObjects[12].moveTo(240, 506);
-	textObjects[4].moveTo(27, 499);
+	textObjects[4].moveTo(27, 497);
+	textObjects[4].resize(100, 23);
 	textObjects[5].moveTo(130, 497);
 	// Legacy FIT indices differ from the generated page's Static20/Static32.
 	for (int i : {21, 33}) {
@@ -388,6 +389,7 @@ void MechLabScreen::begin()
 		int maxCount = 0;
 		LogisticsVariant** pVar = nullptr;
 		int addedCount = 0;
+		bool ownListed = false;
 
 		LogisticsData::instance->getChassisVariants( pVariant->getChassis(),pVar, maxCount );
 		if ( maxCount )
@@ -398,13 +400,19 @@ void MechLabScreen::begin()
 
 			for ( int i = 0; i < maxCount; i++ )
 			{
-				if ( pVar[i]->allComponentsAvailable() )
+				// The mech's own variant is always offered, even when some of its parts are not for sale yet (owner 12-03:
+				// a Razorback Prime missing from its own list crashed the lab).
+				const bool own = mc2::str::iequals( pVar[i]->getName(), pVariant->getName() );
+				// A chassis's stock Prime loadout is its starter design: never locked by what the campaign sells (owner 12-03).
+				const bool prime = pVar[i]->isDesignerMech() && pVar[i]->getName().find( "Prime" ) != std::string::npos;
+				if ( own || prime || pVar[i]->allComponentsAvailable() )
 				{
 					variantList.AddItem( pVar[i]->getName().c_str(), rects[1].getColor() );
-					if ( mc2::str::iequals( pVar[i]->getName(), pVariant->getName() ) )
+					if ( own )
 					{
-						variantList.SelectItem( i );
+						variantList.SelectItem( addedCount );   // its row in the list, not its index among all variants
 						variantList.EditBox().setEntry( pVar[i]->getName() );
+						ownListed = true;
 					}
 
 					addedCount++;
@@ -412,10 +420,10 @@ void MechLabScreen::begin()
 			}
 
 		}
-		if ( !addedCount ) // this is a mech we don't have access to yet
+		if ( !ownListed ) // a design of the player's own, or a mech we don't have access to yet
 		{
 			variantList.AddItem( pVariant->getName().c_str(), rects[1].getColor() );
-			variantList.SelectItem( 0 );
+			variantList.SelectItem( addedCount );   // the row just added, after any listed stock variants
 			variantList.EditBox().setEntry(pVariant->getName() );
 
 		}
@@ -720,15 +728,24 @@ void MechLabScreen::update()
 		setDefsElementVisible( key, false );
 		setDefsElementDisabled( key, true );
 	}
-	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.for_add_arrow", "game.mcl_mc.image.for_remove_arrow", "game.mcl_mc.text.mech_name"})
+	for (const char* key : {"game.mcl_mc.button.add_component_button", "game.mcl_mc.button.remove_component_button", "game.mcl_mc.image.mcl_mc_3", "game.mcl_mc.image.for_remove_arrow"})
 		setDefsElementVisible(key, !locationViewActive());
-	if (locationViewActive()) {
+	// Both layouts pick the mech from the same dropdown (owner 12-03); it stands where the chassis name was.
+	setDefsElementVisible("game.mcl_mc.text.mech_name", false);
+	{
 		mechList.update();
 		const int selected = static_cast<int>(mechList.GetSelectedItem());
 		if (selected >= 0 && selected < static_cast<int>(labMechs.size()) && labMechs[selected] != LogisticsData::instance->getMechToModify()) {
+			auto original = LogisticsData::instance->getVariant(varName.c_str());
+			if (pVariant && (!original || !(original->get() == *pVariant))) {
+				for (std::size_t i = 0; i < labMechs.size(); ++i)
+					if (labMechs[i] == LogisticsData::instance->getMechToModify()) mechList.SelectItem(static_cast<long>(i));
+				handleMessage(0, MB_MSG_NEXT); // Existing accept/cancel flow keeps edits on cancellation.
+				return;
+			}
 			if (LogisticsData::instance->setMechToModify(labMechs[selected])) { pVariant = nullptr; begin(); return; }
 		}
-		if (!mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
+		if (locationViewActive() && !mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && userInput->isLeftClick())
 			for (int i = 0; i < 5; ++i) if (ml::actionRect(i).contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY()))) {
 				const int id = ml::actionId(i);
 				if (i >= 2 || getButton(id)->isEnabled()) handleMessage(0,id);
@@ -740,7 +757,8 @@ void MechLabScreen::update()
 	if (!previewOwnsInput && !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY()) && !pDragComponent && pVariant && userInput->isLeftClick() &&
 		mc2::mechlab_loc::toggleRect().contains(static_cast<float>(userInput->getMouseX()), static_cast<float>(userInput->getMouseY())))
 		setLocationView(userInput->getMouseX() < mc2::mechlab_loc::toggleRect().cx());
-	if (!previewOwnsInput && (pDragComponent || !variantList.pointInside(userInput->getMouseX(), userInput->getMouseY())))
+	if (!previewOwnsInput && (pDragComponent || (!variantList.pointInside(userInput->getMouseX(), userInput->getMouseY())
+		&& !mechList.pointInside(userInput->getMouseX(), userInput->getMouseY()))))
 	{
 		if (locationViewActive()) updateLocationInput();
 		else {
@@ -1178,38 +1196,53 @@ void MechLabScreen::render(int xOffset, int yOffset)
 
 	for (int i : {6, 7, 8, 9, 10, 13, 15, 16}) textObjects[i].showGUIWindow(false);
 	// Bounded by the FIT's StaticCount (56 in the shipped mcl_mc.fit); statics[55] is the heat icon the update path shows.
-	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54})
+	for (int i : {16, 22, 23, 24, 26, 29, 30, 31, 34, 47, 48, 49, 50, 51, 52, 53, 54, 55})
 		if (i < staticCount) statics[i].showGUIWindow(false);
 	LogisticsScreen::render(xOffset, yOffset );
+	if ( locationViewActive() )
+		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 	if (pCurComponent) {
+		const float infoX = locationViewActive() ? 430.f : 245.f;
+		const float infoW = locationViewActive() ? 170.f : 110.f;
+		const float iconX = locationViewActive() ? 357.f : 195.f;
+		const float iconW = locationViewActive() ? 68.f : 44.f;
+		const float scale = std::min(iconW / (pCurComponent->getComponentWidth() * 48.f),
+			64.f / (pCurComponent->getComponentHeight() * 32.f));
+		headerIcon.resize(pCurComponent->getComponentWidth() * 48.f * scale,
+			pCurComponent->getComponentHeight() * 32.f * scale);
+		headerIcon.moveTo(iconX + xOffset, 60 + yOffset);
+		aObject::beginGuiBridge(tbSx, tbSy, tbOx, tbOy);
+		headerIcon.render();
+		aObject::endGuiBridge();
 		auto line = [&](float y, std::string_view value, std::uint32_t color) {
-			GuiRuntime::DrawUiText(((locationViewActive() ? 357 : 195) + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				150 * tbSx, 12 * tbSy, value.data(), locationViewActive() ? 0xffc66600 : color, static_cast<int>(10 * tbSy), 0, "");
+			GuiRuntime::DrawUiText((infoX + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
+				infoW * tbSx, 12 * tbSy, value.data(), locationViewActive() ? 0xffc66600 : color, static_cast<int>(10 * tbSy), 0, "");
 		};
 		char value[96];
 		line(60, pCurComponent->getName(), 0xffe8eef4);
 		mc2::fmt::to_buf(value, "Cost {}", pCurComponent->getCost());
-		line(73, value, 0xffffd060);
+		line(76, value, 0xffffd060);
 		if (pCurComponent->getType() == COMPONENT_FORM_HEATSINK)
 			mc2::fmt::to_buf(value, "Cooling +{:.1f}", pCurComponent->getDamage());
 		else
 			mc2::fmt::to_buf(value, "Heat {:.1f}  Damage {:.1f}", pCurComponent->getHeat(), pCurComponent->getDamage());
-		line(86, value, 0xffe8eef4);
+		line(92, value, 0xffe8eef4);
 		// LogisticsComponent::range is never loaded (garbage); the CSV carries only short/medium/long
 		static constexpr const char* kRange[] = { "Short", "Medium", "Long", "-" };
 		mc2::fmt::to_buf(value, "Range {} ({})  Cycle {:.1f}s", kRange[std::clamp<int>(pCurComponent->getRangeType(), 0, 3)], weaponRangeNumbers(pCurComponent->getRangeType()), pCurComponent->getRecycleTime());
-		line(99, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
+		line(110, pCurComponent->getType() == COMPONENT_FORM_HEATSINK ? "" : value, 0xffa0c8e0);
 		auto meter = [&](float x, float y, float fraction, std::uint32_t color) {
-			if (locationViewActive()) x += 162;
+			x += infoX;
+			const float width = (infoW - 5) * .5f;
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				70 * tbSx, 2 * tbSy, 0xff25323e, true);
+				width * tbSx, 2 * tbSy, 0xff25323e, true);
 			GuiRuntime::DrawUiRect((x + xOffset) * tbSx + tbOx, (y + yOffset) * tbSy + tbOy,
-				70 * tbSx * std::clamp(fraction, 0.f, 1.f), 2 * tbSy, color, true);
+				width * tbSx * std::clamp(fraction, 0.f, 1.f), 2 * tbSy, color, true);
 		};
-		meter(195, 97, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
-		meter(270, 97, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
+		meter(0, 104, pCurComponent->getHeat() / LogisticsComponent::MAX_HEAT, 0xffff6040);
+		meter((infoW + 5) * .5f, 104, pCurComponent->getDamage() / LogisticsComponent::MAX_DAMAGE, 0xff80c8ff);
 		if (pCurComponent->getType() != COMPONENT_FORM_HEATSINK)
-			meter(195, 110, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
+			meter(0, 122, (std::min<int>(pCurComponent->getRangeType(), 2) + 1) / 3.f, 0xff80c8ff);
 	}
 
 	if ( MPlayer && ChatWindow::instance() )
@@ -1320,7 +1353,7 @@ void MechLabScreen::render(int xOffset, int yOffset)
 	variantList.move( xOffset, yOffset );
 	variantList.render();
 	variantList.move( -xOffset, -yOffset );
-	if (locationViewActive()) {
+	{
 		if (mechList.ListBox().isShowing()) {
 			auto& list = mechList.ListBox();
 			GuiRuntime::DrawUiRect(list.globalX()*tbSx+tbOx, list.globalY()*tbSy+tbOy, list.width()*tbSx, list.height()*tbSy, 0xff101820, true);
@@ -1357,9 +1390,6 @@ void MechLabScreen::render(int xOffset, int yOffset)
 			static_cast<int>(16.f * tbSy), 0, "");
 	}
 
-
-	if ( locOn )
-		mc2::logistics_blank::blankRects( mc2::logistics_blank::kLab, tbSx, tbSy, tbOx, tbOy, xOffset, yOffset );
 
 	if ( bSaveDlg )
 	{
@@ -1694,6 +1724,12 @@ void	MechLabScreen::setComponent( LogisticsComponent* pComponent, bool bMessageF
 	char text[64];
 	if ( pCurComponent )
 	{
+		FullPathFileName iconPath;
+		iconPath.init(artPath, pCurComponent->getIconFileName(), "tga");
+		headerIcon.setTexture(iconPath);
+		headerIcon.setComponent(*pCurComponent);
+		headerIcon.setUVs(0.f, 0.f, pCurComponent->getComponentWidth() * 48.f, pCurComponent->getComponentHeight() * 32.f);
+		headerIcon.setColor(0xffffffff);
 		textObjects[6].setText( pComponent->getName() );
 
 
@@ -2487,12 +2523,10 @@ void MechLabScreen::setLocationView( bool on )
 {
 	if ( mc2::options::current().mechLabLocations == on || pDragComponent )
 		return;
-	if ( !on && pVariant && pVariant->hasOffGridComponents() )
-	{	// safe default: CLASSIC cannot hold this design, so the switch is blocked (nothing is dropped or moved)
-		showDropRefusal( "This design does not fit the CLASSIC grid: strip weapons to switch, or keep LOCATIONS." );
-		soundSystem->playDigitalSample( LOG_WRONGBUTTON );
-		return;
-	}
+	// CLASSIC is a backpack grid with no hardpoints, EXPERIMENTAL places by location and hardpoint: a design never carries
+	// across, so switching unequips every weapon and item (armor stays; CANCEL still restores the saved design) (owner 12-03).
+	if ( pVariant && pVariant->stripWeapons() > 0 )
+		showDropRefusal( on ? "Switched to EXPERIMENTAL: everything was unequipped." : "Switched to CLASSIC: everything was unequipped." );
 	const auto previous = prefs.render;
 	prefs.render.mechLabLocations = on;
 	if ( !prefs.save() )
@@ -2772,7 +2806,7 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 			locationFrame.render();
 		}
 	};
-	static constexpr const char* labels[]{"ADD","REMOVE","strip armor","max armor","strip weapons"};
+	static constexpr const char* labels[]{"ADD","REMOVE","STRIP ARMOR","MAX ARMOR","STRIP WEAPONS"};
 	for (int i=0; i<5; ++i) {
 		const auto r = ml::actionRect(i); fill(r,0xff000000); frame(r);
 		const bool enabled = i >= 2 || getButton(ml::actionId(i))->isEnabled();
@@ -2896,6 +2930,6 @@ void MechLabScreen::drawLocationView(float tbSx, float tbSy, float tbOx, float t
 		: std::snprintf(mass,sizeof mass,"EQUIPMENT %.1f t",static_cast<double>(mc2pkg::massUsed(placed)));
 	if (mn > 0) std::snprintf(mass+mn,sizeof mass-mn," | TOTAL %.1f / %.1f t",static_cast<double>(pVariant->getWeight()),static_cast<double>(pVariant->getMaxWeight()));
 	text(strip,std::string(mass)+(special ? " | "+std::to_string(special)+" special: CLASSIC" : ""),0xffffd060,9,2);
-	text({285,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);
-	text({285,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
+	text({240,491,50,15},std::format("{}/{}",mc2::armor::total(allocation),pool),0xffc66600,11);	// beside the armor and heat icons
+	text({240,509,50,15},std::format("{}/{}",pVariant->getHeat(),pVariant->getMaxHeat()),0xffc66600,11);
 }

@@ -35,7 +35,7 @@ from content_pipeline import texcook  # noqa: E402
 
 STOCK_DIR = Path("A:/Games/mc2-opengl/mc2-win64-v0.4c/data/tgl/128")   # golden install, read only  # drive-path: ok PC-only cook source; laptop_gate provisions the cooked sidecars
 PALETTE = REPO / "data/vegetation/palettes/mc2_01.json"
-PINS = REPO / "data/kit/stock-textures.json"
+PINS = REPO / "data/texture_pins/stock-textures.json"
 SIZE = 1024
 
 # Ramps: (palette swatch name, value lift). Lift raises the very dark stock values (30-45/255) toward natural foliage.

@@ -33,6 +33,10 @@
 #include "../../RenderCore/ResolutionContract.h"  // META-FIX design D: MC2_RES_ASSERT audit
 #include "vk_shared_gbuffer_gate.h"        // mc2vkgate::umbrellaOn (the VK umbrella adapter)
 #include <stdio.h>
+#ifdef _WIN32
+#include <io.h>
+#include "player_log.h"
+#endif
 #include <stdlib.h>
 #include <vector>
 #include <unordered_set>
@@ -109,6 +113,8 @@
 #include "Gates/gate_cold.h"   // typed gate registry: main-entered marker, invalidateAll, [CONFIG v1]
 #include "mc2fmt.h"
 #include "../../mclib/sim_overlap.h"
+
+static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
 
 // Tier-1 instrumentation (stability spec §5.1): single source of truth for
 // the frame=... field used by TGL_POOL, DESTROY, and GL_ERROR log lines.
@@ -829,6 +835,16 @@ namespace {
 // same points.
 int gameos_main(int argc, char** argv)
 {
+#ifdef _WIN32
+    // Explorer launches the GUI executable without stdio handles.
+    const bool playerLog = _fileno(stdout) < 0 && _fileno(stderr) < 0;
+#else
+    constexpr bool playerLog = false;
+#endif
+    if (!playerLog) {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        setvbuf(stderr, nullptr, _IONBF, 0);
+    }
     g_startup_t0 = SDL_GetPerformanceCounter();
     RenderCore::TextureService textures;
     RenderCore::TextureServiceScope textureScope(textures);
@@ -836,6 +852,9 @@ int gameos_main(int argc, char** argv)
     mc2::gate::markMainEntered();
     mc2::overlap::registerThread(mc2::overlap::Owner::Main);   // thread registry: this thread owns Main (and Render)
     initDpiAwareness();
+
+    // Player-facing release name (window title and first log line): matches project(mc2 VERSION) in CMakeLists.txt.
+    std::printf("[VERSION] %s build=%s\n", kReleaseName, MC2_BUILD_FP_LITERAL);
 
     {   // the vfs digest cache key carries the build id (install-drift-audit 5.2); the prop-mesh cache is content-keyed and survives deploys
         const auto fp = std::string_view(MC2_BUILD_FP_LITERAL);
@@ -859,12 +878,6 @@ int gameos_main(int argc, char** argv)
     // The saved content choice was just applied: forget every gate a static initialiser cached.
     mc2::gate::invalidateAll();
 
-    // Make stdout line-buffered (was fully buffered on Windows when redirected, hiding
-    // output past the last explicit fflush before a crash). Harmless for interactive
-    // runs; invaluable for diagnosing startup crashes when stdout is piped to a file.
-    setvbuf(stdout, nullptr, _IONBF, 0);
-    setvbuf(stderr, nullptr, _IONBF, 0);
-
     // MC2_LOG master log gate. stdout is UNBUFFERED (above), so every
     // per-mission telemetry printf flushes synchronously -> 400ms+ console
     // hitches when stdout is connected (a console or a pipe). Default
@@ -884,17 +897,31 @@ int gameos_main(int argc, char** argv)
     // LOGGING-FACADE-P0 (A3): the facade parses MC2_LOG here, BEFORE the redirect,
     // and decides stream liveness: set to anything (incl. legacy "1", or a
     // "cat:level" spec) = live; unset = redirect, exactly as before.
-    if (!mc2::log::init()) {
+    const bool logEnabled = mc2::log::init();
+    if (!logEnabled || playerLog) {
 #ifdef _WIN32
         const char* nullDevice = "NUL";
 #else
         const char* nullDevice = "/dev/null";
 #endif
-        FILE* sink = freopen(nullDevice, "w", stdout);
-        (void)sink;  // NUL is always present on Windows; if it failed, the stream
-                     // simply stays connected (correct but hitchy) -- never fatal.
-        FILE* esink = freopen(nullDevice, "w", stderr);
-        (void)esink;
+#ifdef _WIN32
+        auto* log = logEnabled ? openPlayerLog("mc2.log", "mc2.prev.log") : nullptr;
+#endif
+        for (auto* stream : {stdout, stderr}) {
+            if (!freopen(nullDevice, "w", stream))
+                continue;
+#ifdef _WIN32
+            // The two descriptors share one file position. NUL covers log open failure.
+            if (log && _dup2(_fileno(log), _fileno(stream)) != 0 &&
+                !freopen(nullDevice, "w", stream))
+                continue;
+#endif
+            setvbuf(stream, nullptr, _IONBF, 0);
+        }
+#ifdef _WIN32
+        if (log)
+            fclose(log);
+#endif
     }
 
     mc2::net::redirectLogs();
@@ -970,7 +997,7 @@ int gameos_main(int argc, char** argv)
     // the MC2_WINDOWED env var is set.
     // --headless (stage 1, docs/sim/headless-load.md): no window, device, renderer, GUI or audio; the sim runs on the frame loop's logic half.
     const bool headless = SmokeMode::state().headless;
-    graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window("mc2", w, h,
+    graphics::RenderWindowHandle win = headless ? graphics::RenderWindowHandle{} : graphics::create_window(kReleaseName, w, h,
         Environment.fullScreen == 0);
     g_loadingWindow = win;
     if(!win && !headless)

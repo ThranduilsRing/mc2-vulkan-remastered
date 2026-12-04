@@ -55,8 +55,11 @@ struct MechRecord {
     std::uint32_t version = 1;
     // v2 capacity inputs. Restore must not depend on a logistics name lookup.
     std::int32_t chassisHeatPoints = 0, heatSinkAdjustmentPoints = 0;
+    bool weaponsMountedByLocation = false;
     void load(BattleMech& mech) {
         mech.Load(&value); // reconstruct capacity, including on reused objects
+        mech.mountModeRestored = version >= 3;
+        mech.weaponsMountedByLocation = mech.mountModeRestored && weaponsMountedByLocation;
         mech.heatState.heatMilli = heat.heatMilli;
         mech.heatState.alphaMask = heat.alphaMask;
         mech.heatState.alphaExpireTick = heat.alphaExpireTick;
@@ -90,19 +93,20 @@ struct MechRecord {
         if (a.reading()) v.damageThisFrame = 0;
         if (version >= 2) { heatFields(a, heat); a(chassisHeatPoints, heatSinkAdjustmentPoints); }
         else if (a.reading()) heat = {};
+        if (version >= 3) a(weaponsMountedByLocation);
     }
 };
 inline Bytes encodeTaggedRecord(MechRecord record, std::uint32_t tag) {
     Archive a;
     a(tag, record.version, record);
-    return a.good() && tag == mechTag && (record.version == 1 || record.version == 2) ? a.bytes() : Bytes{};
+    return a.good() && tag == mechTag && record.version >= 1 && record.version <= 3 ? a.bytes() : Bytes{};
 }
 inline bool decodeTaggedRecord(std::span<const std::uint8_t> bytes, MechRecord& record, std::uint32_t expected) {
     Archive a(bytes);
     std::uint32_t tag = 0;
     MechRecord staged;
     a(tag, staged.version);
-    if (!a.good() || tag != mechTag || tag != expected || (staged.version != 1 && staged.version != 2)) return false;
+    if (!a.good() || tag != mechTag || tag != expected || staged.version < 1 || staged.version > 3) return false;
     a(staged);
     if (!a.finish()) return false;
     record = std::move(staged);

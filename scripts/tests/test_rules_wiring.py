@@ -133,12 +133,9 @@ def test_shared_launch_and_separate_defaults():
     assert 'visibleText = "ACCEPT"' not in page
     assert page.count('visibleText = "LAUNCH"') == 1
 
-    def rect_at(text):
-        return tuple(int(v) for v in re.match(r'(\d+),(\d+),(\d+),(\d+)"', text).groups())
-
-    panel = rect_at(page.split('rect = "', 1)[1])
-    launch = rect_at(page.split('visibleText = "LAUNCH"', 1)[0].rsplit('rect = "', 1)[1])
     assert 'modsPanel.moveTo(kMountX + 640, kMountY)' in dialog
-    # The one shared LAUNCH sits inside the MC2-framed rules panel (it no longer spans the mods panel's column).
-    assert panel[0] <= launch[0] and launch[0] + launch[2] <= panel[0] + panel[2]
-    assert panel[1] <= launch[1] and launch[1] + launch[3] <= panel[1] + panel[3]
+    assert "useCampaignPickerFrame(false)" in dialog and "modsPanel.useCampaignPickerFrame(true)" in dialog
+    renderer = _text("gui/UiDefs.cpp")
+    assert 'replacementPathForLegacyFit("mcl_sm.fit")' in renderer
+    assert 'find("button.save_button_this_should_say_load_for_load_mission_dialog")' in renderer
+    assert "styled.legacyId = e.legacyId" in renderer

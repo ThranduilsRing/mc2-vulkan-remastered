@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # tools/blender_pipeline — BLENDER-ASSET-PIPELINE-1
 
 Headless, batchable upscale/reimagine pipeline for EXISTING game assets:
@@ -8,7 +8,7 @@ stock .ase + .ini ──extract──▶ GLB ──transform (blender -b)──�
                  (ase_to_glb.py)      (recipe scripts)               (data/tgl ini | models.json)
 ```
 
-Proven end-to-end on Blender **5.1.1** (`C:\Program Files\Blender Foundation\Blender 5.1\blender.exe`):
+Proven end-to-end on Blender **5.1.1**:
 `mc2srcdata/tgl/quonset.ase` (46 tris) → weld+crease+subdiv (276 tris, stock
 texture URI carried over) → `QuonsetHD.glb` + `quonset.ini` `[Import] Source=`
 override injected into a deploy lane — no C++ changes, no game relaunch needed
@@ -22,7 +22,7 @@ py -3 tools/blender_pipeline/batch_driver.py my_batch.json --dry-run
 
 # real run (also mirrors tgl_ini outputs into a deploy lane's data/tgl)
 py -3 tools/blender_pipeline/batch_driver.py my_batch.json `
-    --deploy-tgl-dir "A:/Games/mc2-opengl/mc2-win64-v0.3/data/tgl"
+    --deploy-tgl-dir "<install-dir>/data/tgl"
 ```
 
 Blender discovery (`blender_runner.py` here, the single copy): `--blender` CLI arg >
@@ -40,8 +40,9 @@ code — no pip deps anywhere in this pipeline) and
 - `out.kind`:
   - **`tgl_ini`** — writes `<SourceName>.glb` + a copy of the stock ini with an
     `[Import] st Source = "<SourceName>"` block (the proven
-    `data/tgl/quonset.ini` seam; consumed by `mclib/bdactor.cpp` /
-    `gvactor.cpp` / `genactor.cpp` / `mech3d.cpp` LOD0 GLB probe).
+    `data/tgl/quonset.ini` seam; read by `tglReadImportSource` in
+    `mclib/tgl_load_guard.cpp` and the `[Import]` probes in `mclib/bdactor_type.cpp` /
+    `gvactor_geometry.cpp` / `genactor.cpp` / `mech3d_type.cpp`: LOD0 GLB probe).
   - **`models_json`** — LOD chain for the model-override registry
     (`mclib/model_override_registry.h`, TREE-OVERRIDE-LOD-MVP-1): copies
     `<name>_lod0..N.glb` and merge-writes a `models.json` entry
@@ -81,7 +82,7 @@ Disable with `out.carry_textures: false`.
   `use_creases` respects them (how `upscale_mesh` keeps hard edges hard).
 - `Material.use_nodes` is deprecated (removal in 6.0) — guarded here.
 
-## Front-end CLIs (no manifest authoring needed)
+## Front-end CLI (no manifest authoring needed)
 
 ### asset_edit.py — interactive Blender edit round-trip
 
@@ -112,23 +113,22 @@ py -3 -m pytest tools/blender_pipeline/tests/ -q     # 100+ tests, no Blender ne
 
 Covers manifest validation, plan/dry-run, override-ini idempotence,
 models.json entry shape + stale-duplicate merge, GLB read/write + texture
-carry-over, runner discovery order, recipe arg parsing — plus the four
-front-end CLIs (name resolution, manifest synthesis, sharding, report
-flagging, GLB post-export validation, texture-ref extraction).
+carry-over, runner discovery order, recipe arg parsing — plus the
+`asset_edit.py` front-end (name resolution, manifest synthesis, GLB
+post-export validation, texture-ref extraction).
 
 ## Unified CLI (mc2asset.py)
 
-The four front-ends share one stock srcdata resolver, `srcdata.py`
+`asset_edit.py` and the `list` helper share one stock srcdata resolver, `srcdata.py`
 (probe order: explicit CLI flag > `MC2_SRCDATA` env var > repo-relative
-`mc2srcdata`/`mc2-srcdata` checkouts > canonical `A:/Games/mc2-srcdata`
-> legacy sibling checkouts). `mc2asset.py` is a thin dispatcher — same
-flags, one entry point:
+`mc2srcdata`/`mc2-srcdata` checkouts > sibling checkouts > maintainer-workstation
+fallback paths, then extraction from the deployed `tgl.fst`; each candidate is
+verified against the shipped stock data before use, see `srcdata.py` and
+`tools/mc2data/stock_corpus.py`). `mc2asset.py` is a thin dispatcher with two
+subcommands:
 
 ```powershell
-py -3 tools/blender_pipeline/mc2asset.py hd quonset
-py -3 tools/blender_pipeline/mc2asset.py sweep --filter "tree*" --limit 5
 py -3 tools/blender_pipeline/mc2asset.py edit status quonset
-py -3 tools/blender_pipeline/mc2asset.py tex quonset --dry-run
 py -3 tools/blender_pipeline/mc2asset.py list quon
 ```
 
@@ -140,16 +140,6 @@ through the submaterial table (standard ASE semantics), so each submaterial
 becomes a distinct GLB material with its own texture. Out-of-range MTLIDs
 are clamped with a warning. Single-material assets are byte-identical to
 the pre-remap converter.
-
-## Visual contact sheet (Blender-render, not engine-faithful)
-
-`contact_sheet.py` + `render_glb_blender.py` (branch
-`claude/asset-visual-gate-1`, worktree `A:/Games/mc2-blender-gate`) render
-STOCK vs HD GLBs headlessly from 3 orbit angles into a labeled side-by-side
-PNG. EEVEE neutral rig — silhouette/topology comparison only, NOT MC2
-shaders. The engine-faithful path is a follow-up: an asset_viewer
-`--render-glb-to-png` mode (planned, not implemented) reusing the existing `--smoke-backend-a-render`
-offscreen pathway.
 
 ## Reviewed material mapping and packaging
 
@@ -163,9 +153,9 @@ override records. It uses the normal mip-aware, depth-writing core and blends
 the remaining coverage after vegetation. Other overrides default to the normal
 core/fringe schedule; being an override does not select a hard alpha cutoff.
 
-## Follow-ons (from .claude/BLENDER-CAPABILITY-SURVEY-1.md)
+## Follow-ons
 
-- **#1 tree impostors / far-LOD cards** — biggest payoff; reuse this driver +
+- **Tree impostors / far-LOD cards** — biggest payoff; reuse this driver +
   a new `bake_impostor` recipe (ortho ring renders → atlas + quad GLB); needs
   engine billboard-card support first.
 - FST-packed `.tgl`-binary-only assets have no extractor (stock coverage via

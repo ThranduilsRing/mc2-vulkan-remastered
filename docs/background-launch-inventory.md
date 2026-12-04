@@ -33,7 +33,7 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `scripts/smoke_lib/runner.py` | 347 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 127 | `nofocus.spawn` | offscreen |
 | `scripts/sweep_campaign.py` | 234 | `nofocus.spawn` | offscreen |
-| `scripts/test_release_zip_install.py` | 263 | `nofocus.run` | offscreen |
+| `scripts/test_release_zip_install.py` | 289 | `nofocus.spawn` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 88 | `nofocus.run` | offscreen |
 | `scripts/tests/test_abl_static_alloc.py` | 126 | `nofocus.run` | offscreen |
 | `scripts/tests/test_gpu_routing.py` | 60 | `nofocus.spawn` | offscreen |
@@ -62,20 +62,20 @@ FAILS the checker unless it carries `# background-launch: allow <why>`.
 | `tools/campaign_save_roundtrip.py` | 192 | `nofocus.spawn` | offscreen |
 | `tools/import_campaign.py` | 330 | `subprocess.run` **raw, allowed:** innoextract console archive reader only; never runs the installer or engine | offscreen |
 | `tools/menu_oracle.py` | 110 | `nofocus.spawn` | desktop-composite |
-| `tools/mod_smoke.py` | 1064 | `nofocus.run` | offscreen |
+| `tools/mod_smoke.py` | 1061 | `nofocus.run` | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 226 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
 | `tools/perf/mission_cpu_profile.py` | 262 | `subprocess.Popen` **raw, allowed:** Tracy CSV console exporter, never an engine. | offscreen |
 | `tools/perf/rgp_capture.py` | 68 | `subprocess.Popen` **raw, allowed:** RDS console service, never an engine. | offscreen |
 | `tools/perf/rgp_capture.py` | 72 | `subprocess.Popen` **raw, allowed:** minimized no-activate profiler panel, never an engine. | offscreen |
 | `tools/renderdoc/capture.py` | 144 | `nofocus.run` | offscreen |
-| `tools/tracy_capture_compare.py` | 407 | `subprocess.run` **raw, allowed:** windowless Tracy csvexport console tool. | offscreen |
-| `tools/tracy_capture_compare.py` | 476 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
-| `tools/tracy_capture_compare.py` | 520 | `nofocus.spawn` | offscreen |
-| `tools/tracy_capture_compare.py` | 657 | `subprocess.run` **raw, allowed:** Tracy CSV console exporter, hidden; never an engine. | offscreen |
-| `tools/tracy_capture_compare.py` | 677 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
-| `tools/tracy_capture_compare.py` | 727 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
-| `tools/tracy_capture_compare.py` | 763 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
-| `tools/tracy_capture_compare.py` | 816 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
+| `tools/tracy_capture_compare.py` | 414 | `subprocess.run` **raw, allowed:** windowless Tracy csvexport console tool. | offscreen |
+| `tools/tracy_capture_compare.py` | 483 | `subprocess.Popen` **raw, allowed:** Tracy console recorder, never an engine. | offscreen |
+| `tools/tracy_capture_compare.py` | 527 | `nofocus.spawn` | offscreen |
+| `tools/tracy_capture_compare.py` | 670 | `subprocess.run` **raw, allowed:** Tracy CSV console exporter, hidden; never an engine. | offscreen |
+| `tools/tracy_capture_compare.py` | 690 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
+| `tools/tracy_capture_compare.py` | 740 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
+| `tools/tracy_capture_compare.py` | 776 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
+| `tools/tracy_capture_compare.py` | 829 | `subprocess.run` **raw, allowed:** Tracy csvexport console tool, not the game; windowless via hidden_kwargs | offscreen |
 | `tools/window_cycle.py` | 122 | `nofocus.spawn` | offscreen |
 
 Total engine launch sites: 68

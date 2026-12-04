@@ -569,41 +569,20 @@ bool gos_GetDisplayModeByIndex(int DisplayIndex, int ModeIndex, int* XRes, int* 
 
 
 
-gosBuffer* __stdcall gos_CreateBuffer(gosBUFFER_TYPE type, gosBUFFER_USAGE usage, int element_size, uint32_t count, void* buffer_data)
-{
-    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_CreateBuffer");
-    if (element_size <= 0 || count > SIZE_MAX / static_cast<size_t>(element_size)) return nullptr;
-    auto* buffer = new gosBuffer;
-    buffer->element_size_ = element_size;
-    buffer->count_ = count;
-    buffer->type_ = type;
-    buffer->usage_ = usage;
-    buffer->bytes_.resize(static_cast<size_t>(element_size) * count);
-    if (buffer_data) std::memcpy(buffer->bytes_.data(), buffer_data, buffer->bytes_.size());
-    return buffer;
-}
+
 
 
 void __stdcall gos_DestroyBuffer(gosBuffer* buffer)
 {
     mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_DestroyBuffer");
-    delete buffer;
+    // gos_CreateBuffer was removed with the heap family: no gosBuffer exists to destroy.
+    gosASSERT(!buffer);
 }
 
 
 
 
-HGOSVERTEXDECLARATION __stdcall gos_CreateVertexDeclaration(std::span<gosVERTEX_FORMAT_RECORD> recordSpan)
-{
-    mc2::overlap::assertOwner(mc2::overlap::Owner::Render, "gos_CreateVertexDeclaration");
-    gosVERTEX_FORMAT_RECORD* const records = recordSpan.data();
-    const int count = static_cast<int>(recordSpan.size());
-	gosASSERT(records && count > 0);
-    gosASSERT(g_gos_renderer);
-	gosVertexDeclaration* vdecl = gosVertexDeclaration::create(records, count);
-	g_gos_renderer->addVertexDeclaration(vdecl);
-	return vdecl;
-}
+
 
 void __stdcall gos_DestroyVertexDeclaration(HGOSVERTEXDECLARATION vdecl)
 {

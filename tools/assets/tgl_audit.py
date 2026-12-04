@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Audit of data/tgl/128 KTX2 sidecars against their stock TGAs (read-only; writes a markdown table).
 
-  tgl_audit.py <install> <audit.md> [--tree-upscale data/kit/tree-upscale.json]
+  tgl_audit.py <install> <audit.md> [--tree-upscale data/texture_pins/tree-upscale.json]
 
 Classes: (a) cook of a same-stem stock TGA, (b) STOCK-TREE-UPSCALE atlas (higher resolution than its TGA by design),
 (c) imported texture with no TGA twin, (d) anything else (twin of another size, undecodable).
@@ -72,7 +72,7 @@ def render(rows):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument('install'); ap.add_argument('out')
-    ap.add_argument('--tree-upscale', default=str(Path(__file__).resolve().parents[2] / 'data/kit/tree-upscale.json'))
+    ap.add_argument('--tree-upscale', default=str(Path(__file__).resolve().parents[2] / 'data/texture_pins/tree-upscale.json'))
     a = ap.parse_args(argv)
     trees = set(json.loads(Path(a.tree_upscale).read_text()))
     rows = audit(a.install, trees)

@@ -105,21 +105,14 @@ void mv_cliffMaterial(vec3 macroN, vec3 planeLod, float blocked, inout vec3 N, i
 // real rock structure. Height-blended into the slope transition. `wpDx`/`wpDy` = screen derivatives of the world position (uniform flow).
 #define CR_TS uT.normalCliffPeriod
 // Terrain-only MOVE rule (EditorData_save.cpp); object footprints never select rock.
-float crBlockedTile(ivec2 p) {
-    p = clamp(p, ivec2(0), ivec2(uT.mapSide - 2));
-    int i = p.x + p.y * uT.mapSide;
-    float a = uH.heights[i], b = uH.heights[i + uT.mapSide];
-    float c = uH.heights[i + uT.mapSide + 1], d = uH.heights[i + 1];
-    float rise = ((p.x + p.y) & 1) == 0 ? max(abs(a-c), max(abs(a-b), abs(a-d)))
-                                                   : max(max(abs(a-b), abs(a-d)), max(abs(b-c), abs(b-d)));
-    return rise > 90.509668 ? 1.0 : 0.0; // 128 * sin(default CliffTerrainAngle = 45 deg)
-}
 float crTerrainCliff(vec2 xy) {
     vec2 q = vec2(xy.x + uT.halfMap, uT.halfMap - xy.y) / 128.0 - 0.5;
-    ivec2 p = ivec2(floor(q));
+    q = clamp(q, 0.0, float(uT.mapSide - 2));
     vec2 f = smoothstep(vec2(0.0), vec2(1.0), fract(q));
-    return mix(mix(crBlockedTile(p), crBlockedTile(p + ivec2(1,0)), f.x),
-               mix(crBlockedTile(p + ivec2(0,1)), crBlockedTile(p + ivec2(1,1)), f.x), f.y);
+    // The gradient texture has a one-vertex border. Gather the four raw
+    // flags so the transition retains its smoothstep weights.
+    vec4 cliff = textureGather(u_macroGradient, (floor(q) + 2.0) / float(uT.mapSide + 2), 3);
+    return mix(mix(cliff.w, cliff.z, f.x), mix(cliff.x, cliff.y, f.x), f.y);
 }
 #define CN_TS uT.normalSlopePeriod
 // Separate ground-rock asset (mat0).

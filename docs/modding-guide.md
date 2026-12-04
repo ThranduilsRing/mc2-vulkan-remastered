@@ -1,11 +1,13 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
-# MC2 OpenGL Modding Guide
+<!-- doc-status: current | reviewed:2026-12-03 -->
+# MC2 Vulkan Modding and Development Guide
 
 To play downloaded Magic, Omnitech or Wolfman campaigns, start with
 [Import community campaigns](modding/IMPORT-CAMPAIGNS.md) and the
 [campaign status table](modding/campaign-import-status.md).
 
-A practical guide to modifying the MechCommander 2 OpenGL renderer. Covers building, shader editing, texture upscaling, debug tools, and autonomous development workflows.
+A practical guide to modifying the MechCommander 2 renderer and content. Covers building, shader editing, texture upscaling, debug tools, and development workflows.
+
+> **Renderer note.** The renderer is Vulkan only; the OpenGL backend was removed. Sections 2, 3 and 7 below still describe the former OpenGL pipeline (GL shader names, G-buffer attachments, driver quirks) and are kept as background on the algorithms, not as current file names or API. Shader sources now live in `shaders/vulkan/` (GLSL and Slang) and are compiled offline to SPIR-V at build time. For the current structure see [render-pipeline-map.md](render-pipeline-map.md), [render-contract.md](render-contract.md) and [shaders-slang.md](shaders-slang.md).
 
 ---
 
@@ -13,48 +15,28 @@ A practical guide to modifying the MechCommander 2 OpenGL renderer. Covers build
 
 ### Prerequisites
 
-- **Visual Studio 2022 Build Tools** (MSVC v143)
-- **CMake** (bundled with VS Build Tools, or standalone 3.10+)
-- **Git** (for source management)
-- **Python 3.10+** (for texture upscaling scripts only)
+See [BUILD-WIN.md](../BUILD-WIN.md) for the full list (Visual Studio 2022 Build Tools, Vulkan SDK, Git LFS, Python 3.10+, CMake 3.25+). Versions of every dependency are in the README.md "Dependencies" table.
 
 ### Build
 
-Always use `RelWithDebInfo`. Release builds crash with `GL_INVALID_ENUM` due to debug callback registration.
+Always use `RelWithDebInfo`; Debug is too slow to run missions.
 
-```bash
-CMAKE="C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe"
-"$CMAKE" --build build64 --config RelWithDebInfo --target mc2
+```bat
+py -3 scripts/configure_ninja.py --no-compile-cache --build
+py -3 scripts/ninja_build.py
 ```
 
-Output: `build64/RelWithDebInfo/mc2.exe`
+Output: `build64-ninja/mc2.exe`. Full options, the Visual Studio generator and Linux are covered in [BUILD-WIN.md](../BUILD-WIN.md) and [linux-build.md](linux-build.md).
 
 ### Deploy
 
-The game runs from a separate deployment directory, not the source tree. The exe and shaders must stay in lockstep (a shader-only or exe-only copy silently drifts the two apart), so the canonical way to deploy is `scripts/deploy_payload.py`, which copies the exe together with shaders and the rest of the payload and verifies the result against a manifest:
+The game runs from a separate deployment directory, not the source tree. The exe and compiled shaders must stay in lockstep (an exe-only or shader-only copy silently drifts the two apart), so deploy only with `scripts/deploy_payload.py`, which copies the exe together with the shaders and the rest of the payload and verifies the result against a manifest. Commit first: the exe embeds the git SHA it was built from.
 
-```bash
-py -3 scripts/deploy_payload.py <deploy-dir> --source-root . --build-dir build64/RelWithDebInfo --exe-name mc2.exe
+```bat
+py -3 scripts/deploy_payload.py <deploy-dir> --target game --ninja --allow-new-target
 ```
 
-If `<deploy-dir>` isn't one of the script's known canonical targets, add `--allow-new-target` to confirm the new location deliberately.
-
-#### Fallback: manual copy (no Python available)
-
-Only use this if you cannot run the Python deploy script. It requires Git Bash or MSYS2 (in PowerShell, use `Copy-Item` and `Compare-Object` instead), and you must copy the exe and shaders together every time -- a manual deploy that updates one without the other will silently drift.
-
-```bash
-DEPLOY="<deploy-dir>"
-cp -f build64/RelWithDebInfo/mc2.exe "$DEPLOY/"
-diff -q build64/RelWithDebInfo/mc2.exe "$DEPLOY/mc2.exe"
-
-for f in shaders/*.frag shaders/*.vert shaders/*.geom shaders/*.tcs shaders/*.tes shaders/include/*; do
-    cp -f "$f" "$DEPLOY/$f"
-    diff -q "$f" "$DEPLOY/$f"
-done
-```
-
-**Never use `cp -r`** on Windows/MSYS2 -- it silently fails. Always copy files individually and verify with `diff -q`.
+Leave out `--ninja` for a Visual Studio-generator build. `--allow-new-target` confirms a folder the script does not already know. Shader-only changes can be redeployed with `--shaders-only`.
 
 ### Run
 
@@ -305,7 +287,7 @@ mc2.exe --validate --frames 60 --log validate.json --screenshot validate.tga
 }
 ```
 
-**Exit codes**: 0 = success, 1 = error (shader compile failure or GL errors).
+**Exit codes**: 0 = success, 1 = error (shader compile failure or graphics API errors).
 
 **Feature overrides**:
 ```bash
@@ -317,14 +299,14 @@ mc2.exe --validate --disable bloom --enable shadows --frames 30
 For AI-assisted development (e.g., with Claude Code):
 
 1. Edit shader or C++ source
-2. Build: `cmake --build build64 --config RelWithDebInfo --target mc2`
-3. Deploy: copy exe + changed shaders to deploy directory
+2. Build: `py -3 scripts/ninja_build.py`
+3. Deploy: `py -3 scripts/deploy_payload.py <deploy-dir> --target game --ninja`
 4. Validate: `mc2.exe --validate --frames 60 --log validate.json`
 5. Read `validate.json` -- check `exit_code`, `shader_errors`, `avg_frame_ms`
 6. If errors: diagnose from shader error messages, fix, repeat from step 1
 7. If clean: the change is safe, commit
 
-No screenshot evaluation is needed for most changes -- the JSON telemetry catches crashes, shader failures, and GL errors automatically.
+No screenshot evaluation is needed for most changes -- the JSON telemetry catches crashes, shader failures, and graphics API errors automatically.
 
 ### Tracy Profiler
 

@@ -27,7 +27,7 @@ def _fake_pc(monkeypatch, tmp_path, gate_verdict, sim_rc, diff_paths="mclib/move
     monkeypatch.setattr(laptop_gate, "PROOFS", tmp_path)
     monkeypatch.setattr(laptop_gate.subprocess, "check_output", lambda cmd, *a, **k: (diff_paths + "\0") if "diff" in cmd else HEAD + "\n")
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0))
-    for name in ("provision", "seed", "seed_ref", "sync_mods", "sync_tree", "scp"):
+    for name in ("provision", "seed", "sync_mods", "sync_tree", "scp"):
         monkeypatch.setattr(laptop_gate, name, lambda *a, _n=name, **k: calls.append(_n))
     monkeypatch.setattr(laptop_gate, "published_sha", lambda: "p")
     monkeypatch.setattr(laptop_gate, "remote_py", lambda *a: " ".join(a))
@@ -57,6 +57,18 @@ def test_default_run_skips_sim_when_the_diff_is_not_sim_sensitive(tmp_path, monk
     calls = _fake_pc(monkeypatch, tmp_path, "PASS", 0, diff_paths="docs/README.md")
     assert laptop_gate.pc_main(_args()) == 0
     assert not [c for c in calls if isinstance(c, tuple)]
+
+
+def test_reseed_command_refreshes_then_syncs_transfers_and_pulls(tmp_path, monkeypatch):
+    calls = _fake_pc(monkeypatch, tmp_path, "PASS", 0, diff_paths="tools/laptop_gate.py")
+    monkeypatch.setattr(laptop_gate, "refresh_pc_seed", lambda: calls.append("refresh PC seed"))
+    monkeypatch.setattr(laptop_gate, "transfer_stage", lambda branch: calls.append(branch))
+    monkeypatch.setattr(laptop_gate, "pull_and_accept", lambda *a: (calls.append("pull") or (True, "", {"verdict": "PASS"})))
+    monkeypatch.setattr(sys, "argv", ["laptop_gate.py", "W", "--reseed", "--attached"])
+    monkeypatch.setenv("MC2_JOBS_DIR", str(tmp_path))
+    assert laptop_gate.main() == 0
+    expected = ["refresh PC seed", "seed", "sync_tree", "claude/stage-W", "ssh preflight W p", "ssh RUN", "pull"]
+    assert [call for call in calls if call in expected] == expected
 
 
 def test_red_sim_fails_the_run_and_red_gate_skips_sim(tmp_path, monkeypatch):

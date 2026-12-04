@@ -10,6 +10,8 @@ namespace mc2::waterplanar {
 #define WP_INLINE
 #endif
 
+const int WP_LIVE_DIVISOR = 2;
+
 WP_INLINE float wp_mirror_z(float worldZ, float waterElevation) {
     return 2.0f * waterElevation - worldZ;
 }

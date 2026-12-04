@@ -28,7 +28,7 @@ Subcommands:
 Facts baked in (recon 2026-07-18):
   * Tracy tools: tracy-capture.exe (headless recorder: -a HOST -p PORT -s SECONDS -f -o out.tracy)
     and tracy-csvexport.exe (.tracy -> per-zone-stats CSV; -f NAME filters by zone-name
-    SUBSTRING). Default location C:/Users/Joe/Downloads/TracyProfiler, override with
+    SUBSTRING). Default location <home>/Downloads/TracyProfiler, override with
     env TRACY_TOOLS_DIR. The two exes are NOT committed to the repo (large third-party
     binaries) -- see docs/tracy-harness.md for the download source.
   * Every non-ASAN MC2 build compiles with TRACY_ENABLE + TRACY_ON_DEMAND
@@ -85,8 +85,9 @@ from smoke_lib import render_options_pin, render_resolution  # noqa: E402
 from smoke_lib import via_menu  # noqa: E402  (--via-menu: the player's boot path)
 import perf_baseline_report  # noqa: E402  (GPU memory of a trace: the VRAM plot and the [VRAM v1] log lines)
 import re
+import console_child  # noqa: E402
 
-DEFAULT_TRACY_DIR = Path("C:/Users/Joe/Downloads/TracyProfiler")
+DEFAULT_TRACY_DIR = Path.home() / "Downloads" / "TracyProfiler"
 DEFAULT_ZONES = [
     "DrawScreen",
     "renderWaterFastPath",
@@ -113,6 +114,7 @@ MIN_STEADY_FRAMES = 60
 # frame 600 so the scene is settled before the measurement window. This is the
 # canonical release/regression pose (a busy corner of the largest map).
 DEFAULT_POSE = "-6656,-6656,150.625,10.9094,6045.2358@600"
+CORNER_PARK_POSE = "99999,99999,-45,12.5,5853.4658@1"
 DEFAULT_BASELINE_MISSION = "mc2_10"
 DEFAULT_BASELINE_SECONDS = 15  # 15s runs (standing launch rule); ~9s of parked frames
 DEFAULT_ARMS = ["vk"]
@@ -152,10 +154,9 @@ def tracy_exe(name: str) -> Path:
 def git_head() -> str:
     """Short HEAD sha of the repo this script lives in (provenance stamp)."""
     try:
-        p = subprocess.run(["git", "rev-parse", "--short", "HEAD"],
+        p = console_child.run_console(subprocess.run, ["git", "rev-parse", "--short", "HEAD"],
                            cwd=str(Path(__file__).resolve().parent.parent),
-                           capture_output=True, text=True, timeout=15,
-                           **nofocus.hidden_kwargs())
+                           capture_output=True, text=True, timeout=15)
         return p.stdout.strip() if p.returncode == 0 else "unknown"
     except Exception:
         return "unknown"
@@ -341,14 +342,20 @@ def camera_command(channel, command, timeout=10):
     raise RuntimeError("pan camera command was not acknowledged")
 
 
-def pan_camera(channel, half_map, seconds):
+def pan_camera(channel, half_map, seconds, pose=None):
     """Drive the engine's bookmark Camera setters, never desktop key input."""
     start = time.monotonic()
     steps = int(seconds * 10)
+    if pose:
+        x, y, rot, proj, alt = map(float, pose.split("@", 1)[0].split(","))
     for step in range(steps + 1):
         time.sleep(max(0, start + step / 10 - time.monotonic()))
-        p = half_map * (1 - 2 * step / steps)
-        command = f"bench_view {p:.3f} {p:.3f} -45 5853.4658 12.5\n"
+        fraction = step / steps
+        if pose:
+            command = f"bench_view {x} {y} {rot + 20.0 * fraction:.4f} {alt} {proj}\n"
+        else:
+            p = half_map * (1 - 2 * fraction)
+            command = f"bench_view {p:.3f} {p:.3f} -45 5853.4658 12.5\n"
         if step in (0, steps):
             command += f"screenshot pan_{'start' if step == 0 else 'end'}\n"
         camera_command(channel, command)
@@ -555,20 +562,26 @@ def capture_trace(install: Path, arm: str, mission: str, seconds: int, out: Path
             # Park is logged before the first draw's cold uploads. A command
             # consumed on the next frame proves that draw has returned.
             camera_command(channel, "freeze_movers status\n", timeout=POST_LOAD_COMMAND_TIMEOUT)
+            park = pose if pose and pose != CORNER_PARK_POSE else None
+            if park:
+                x, y, rot, proj, alt = map(float, park.split("@", 1)[0].split(","))
+                camera_command(channel, f"bench_view {x} {y} {rot:.4f} {alt} {proj}\n")
             time.sleep(POST_LOAD_SETTLE)
+            if park or pan:
+                camera_command(channel, f"bench_output {out.with_suffix('.frames.jsonl')}\n")
             if pan:
-                channel.write_text(f"bench_output {out.with_suffix('.frames.jsonl')}\n", encoding="utf-8")
                 half_map = re.search(r"halfMap=([\d.]+)", game_log.read_text(encoding="utf-8", errors="replace"))
                 if not half_map:
                     raise RuntimeError("pan requires the terrain map extent receipt")
                 row["pan_half_map"] = float(half_map[1])
                 # An acknowledged command proves the first render has finished initializing.
-                camera_command(channel, f"bench_view {half_map[1]} {half_map[1]} -45 5853.4658 12.5\n")
+                if not park:
+                    camera_command(channel, f"bench_view {half_map[1]} {half_map[1]} -45 5853.4658 12.5\n")
             row["measurement_start_epoch"] = time.time()
             overall_deadline = time.monotonic() + seconds + 90
             recorder = start_recorder()
             if pan:
-                pan_camera(channel, float(half_map[1]), seconds - 1)
+                pan_camera(channel, float(half_map[1]), seconds - 1, park)
         print(f"[capture] game pid={gp.pid} arm={arm} mission={mission} "
               f"duration={duration}s fixed_ts={fixed_timestep} fps_cap={fps_cap} pose={pose}")
 
@@ -1295,7 +1308,7 @@ def main() -> int:
     c.add_argument("--mission", default="mc2_01")
     c.add_argument("--seconds", type=int, default=30, help="post-load recording window (default 30 seconds)")
     c.add_argument("--capture-arms", default="default", help="comma-separated default,lod,visible0")
-    c.add_argument("--pan", action="store_true", help="script a corner-to-corner engine camera path after mission-ready")
+    c.add_argument("--pan", action="store_true", help="pan 20 degrees from a supplied park pose after mission-ready (default pose pans corner to corner)")
     c.add_argument("--via-menu", action="store_true",
                    help="launch as a player does (boot, main menu, stock campaign, mission; no smoke mode, no --mission, no fixed timestep). "
                         "--seconds must cover menu + mission load (use 90+); the trace includes the front end. [VIA_MENU v1]/[FIRST60 v1] lines are in the .game.log")
@@ -1304,7 +1317,7 @@ def main() -> int:
     c.add_argument("--ticks", type=int, default=0, help="capture this many headless sim ticks, including mission load; no recorder wall-clock cutoff")
     c.add_argument("--csv", action="store_true", help="also write the full per-zone csvexport table next to the trace (default: top-10 summary only)")
     c.add_argument("-o", "--output", required=True, help="output .tracy path")
-    c.add_argument("--pose", default="99999,99999,-45,12.5,5853.4658@1", metavar="X,Y,ROT,PROJ,ALT[@FRAME]",
+    c.add_argument("--pose", default=CORNER_PARK_POSE, metavar="X,Y,ROT,PROJ,ALT[@FRAME]",
                    help="MC2_CAMERA_PARK pose to pin the camera (optional)")
     c.add_argument("--free-timestep", action="store_true",
                    help="run free wall-clock timestep (required for FPS/frame-count "

@@ -32,12 +32,7 @@
         "MC2_EDITOR_IN_ALL": "ON",
         "ENABLE_MC2FX": "ON",
         "ENABLE_MC2FX_PREVIEW": "ON",
-        "ENABLE_MC2WEAPON_GUI": "ON",
-        "CMAKE_PREFIX_PATH": "${sourceDir}/3rdparty/cmake",
-        "GLEW_INCLUDE_DIR": "${sourceDir}/3rdparty/include",
-        "GLEW_LIBRARY": "${sourceDir}/3rdparty/lib/x64/glew32.lib",
-        "GLEW_SHARED_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32.lib",
-        "GLEW_STATIC_LIBRARY_RELEASE": "${sourceDir}/3rdparty/lib/x64/glew32s.lib"
+        "ENABLE_MC2WEAPON_GUI": "ON"
       }
     },
     {

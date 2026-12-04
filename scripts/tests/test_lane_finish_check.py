@@ -42,6 +42,48 @@ def test_failure_ids_and_fail_closed():
     assert not finish.inherited(['new failure'], ['old failure'], Path('a'), Path('b'))
 
 
+
+def test_parametrized_ids_with_spaces_parse():
+    # A [...] parameter id with spaces must stay one node id, or the whole row degrades to <runner> and never inherits.
+    node = 'scripts/tests/test_x.py::test_old[winerror-INFRA (1): WinError 32]'
+    output = ('=== FAILURES ===\nscripts/tests/test_x.py:2: in test_old\nE   AssertionError: old\n'
+              f'=== short test summary info ===\nFAILED {node} - AssertionError: old\nFAILED {node.replace("winerror", "product")}\n')
+    got = finish.failures('pytest', 1, output)
+    assert got != ['<runner>'] and len(got) == 2 and got[0].startswith(node.replace('winerror', 'product'))
+    assert finish.inherited(got, got, Path('a'), Path('b'))
+
+@pytest.mark.parametrize('new', [False, True])
+def test_contract_subrows_use_base_receipt(tmp_path, monkeypatch, new):
+    base, tip = 'b' * 40, 'a' * 40
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+    monkeypatch.setattr(finish, 'PROOF_ROOT', str(tmp_path))
+    monkeypatch.setattr(finish.subprocess, 'check_output', lambda c, **k:
+                        '' if 'status' in c else base if 'merge-base' in c else tip)
+    summary = ('=====\n  CONTRACT CHECK RESULTS\n  kit_art  1.00s  FAIL  <---\n'
+               '  --- kit_art ---\n    ... 5 lines elided ...\n')
+
+    def output(node):
+        return (f'--- kit_art ---\nVIOLATION: test_kit.py::{node}: NEW failure (not in the ledger)\n'
+                'FAILED test_kit.py::test_other - repeated pytest tail\n' + summary)
+
+    log = tmp_path / 'finish' / base / 'contracts.log'
+    log.parent.mkdir(parents=True)
+    log.write_text(output('test_old'), encoding='utf-8')
+    finish.write_json(finish.receipt_path(base), dict(schema=finish.SCHEMA, tip=base, verdict='FAIL',
+                      rows=[dict(name='contracts', status='NEW', log=str(log), failures=['<runner>'])]))
+    assert finish.failures('contracts', 1, summary) == ['<runner>']
+    current = output('test_new' if new else 'test_old')
+    monkeypatch.setattr(finish, 'run', lambda root, cmd, log:
+                        (1, current) if log.name == 'contracts.log' else (0, ''))
+    assert finish.check(tmp_path) == int(new)
+    doc = json.loads(finish.receipt_path(tip).read_text())
+    assert doc['verdict'] == ('FAIL' if new else 'PASS')
+    row = doc['rows'][-1]
+    assert row['base_receipt'] == str(finish.receipt_path(base))
+    assert row['classification'] == ({'kit_art\ntest_kit.py::test_new': 'NEW'} if new else
+                                     {'kit_art\ntest_kit.py::test_old': 'INHERITED'})
+
+
 def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys):
     sha = 'a' * 40
     monkeypatch.setattr(finish, 'RECEIPTS', tmp_path)
@@ -55,6 +97,45 @@ def test_receipt_rejects_stale_failed_and_partial(tmp_path, monkeypatch, capsys)
     for change in ({'tip': 'b' * 40}, {'verdict': 'FAIL'}, {'rows': []}, {'schema': 0}, {}):
         finish.write_json(finish.receipt_path(sha), {**doc, **change})
         assert lane_merge.missing_receipts(str(tmp_path), [sha]) == ([sha] if change else [])
+
+
+def test_receipt_inherits_only_clean_play_catchups(tmp_path, monkeypatch):
+    monkeypatch.setattr(finish, 'RECEIPTS', tmp_path / 'receipts')
+
+    def git(*args):
+        return finish.console_child.run_console(subprocess.check_output, ['git', *args],
+                                                cwd=tmp_path, text=True).strip()
+
+    def commit(name):
+        (tmp_path / name).write_text(name)
+        git('add', name)
+        git('commit', '-qm', name)
+        return git('rev-parse', 'HEAD')
+
+    git('init', '-q', '-b', 'claude/play-1113')
+    git('config', 'user.name', 'Test')
+    git('config', 'user.email', 'test@example.invalid')
+    commit('base')
+    git('checkout', '-qb', 'lane')
+    lane = commit('lane')
+    receipt = dict(schema=finish.SCHEMA, tip=lane, verdict='PASS',
+                   rows=[dict(name=n, status='PASS') for n in (*finish.TARGETS, 'pytest', 'contracts')])
+    finish.write_json(finish.receipt_path(lane), receipt)
+
+    git('checkout', '-q', 'claude/play-1113')
+    play = commit('play')
+    git('checkout', '-q', 'lane')
+    git('merge', '--no-ff', '--no-edit', play)
+    clean = git('rev-parse', 'HEAD')
+    assert lane_merge.missing_receipts(str(tmp_path), [clean]) == []
+
+    (tmp_path / 'lane').write_text('modified during merge')
+    git('add', 'lane')
+    git('commit', '--amend', '--no-edit')
+    changed = git('rev-parse', 'HEAD')
+    assert lane_merge.missing_receipts(str(tmp_path), [changed]) == [changed]
+    finish.write_json(finish.receipt_path(clean), {**receipt, 'tip': clean, 'verdict': 'FAIL'})
+    assert lane_merge.missing_receipts(str(tmp_path), [clean]) == [clean]
 
 
 def test_baseline_reused_tree_but_never_cached(tmp_path, monkeypatch):

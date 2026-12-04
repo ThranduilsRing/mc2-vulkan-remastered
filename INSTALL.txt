@@ -1,16 +1,18 @@
-MechCommander 2 - Remastered (Vulkan) v0.4 beta
-================================================
+MechCommander 2 - Remastered (Vulkan)
+=====================================
 
 QUICK START
 -----------
 
-1) Extract ALL six zips into the SAME folder.
+1) Extract ALL the zips into the SAME folder. The first two are required;
+   the rest are optional but recommended (see RELEASE_README.md).
    - mc2-remastered-engine.zip
    - mc2-gamedata.zip
    - mc2-movies.zip
    - mc2-burnins-4x-pt1.zip
    - mc2-burnins-4x-pt2.zip
    - mc2-art.zip
+   - mc2-tgl.zip
 
    The folders inside the zips merge together. Do NOT extract each
    zip into its own subfolder.
@@ -69,7 +71,7 @@ REQUIREMENTS
   current driver; update the GPU driver if the game reports no Vulkan device)
 - On a laptop with two GPUs, Windows picks one per app: set mc2.exe to
   "High performance" under Settings > System > Display > Graphics.
-- ~5 GB free disk space
+- ~6 GB free disk space
 
 
 KNOWN ISSUES IN THIS BETA
@@ -88,7 +90,7 @@ See RELEASE_README.md for the full list and GitHub-issue triage.
 WHERE TO FILE BUGS
 ------------------
 
-   https://github.com/ThranduilsRing/mc2-opengl-remastered/issues
+   https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues
 
 Please attach  stderr.log  (game) or  editor-stderr.log  (editor)
 to any bug report.

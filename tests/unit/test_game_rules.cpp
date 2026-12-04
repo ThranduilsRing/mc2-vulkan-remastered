@@ -343,7 +343,7 @@ TEST_CASE("game rules: the published snapshot defaults and republishes") {
     CHECK(current() == GameRules{});
 }
 
-// Dialog contract (code/gamerulesdialog.cpp): the page supplies one value button per descriptor row, and DEFAULTS / BATTLETECH PRESET
+// Dialog contract (code/gamerulesdialog.cpp): the page supplies one value button per visible rule, and DEFAULTS / BATTLETECH PRESET
 // are plain assignments that the cfg text must round trip. Every rule's default option is identifiable as "MC2 Default" in the dialog.
 TEST_CASE("game rules: dialog page rows equal the descriptor table presets round trip the default option says MC2 Default") {
     std::ifstream in(std::string(MC2_REPO_ROOT) + "/data/defs/ui/packages/default/game/mcl_gamerules.fit", std::ios::binary);
@@ -354,7 +354,9 @@ TEST_CASE("game rules: dialog page rows equal the descriptor table presets round
     const std::string needle = "key = \"game.mcl_gamerules.button.row";
     std::size_t buttons = 0;
     for (std::size_t at = page.find(needle); at != std::string::npos; at = page.find(needle, at + 1)) ++buttons;
-    CHECK(buttons == kRuleCount);
+    const auto visibleRules = std::count_if(std::begin(kRules), std::end(kRules),
+        [](const Rule& rule) { return rule.key != "PurchaseVehicles"; });
+    CHECK(buttons == static_cast<std::size_t>(visibleRules));
 
     for (const GameRules& preset : {GameRules{}, battleTechPreset(), newCampaignDefaults()}) {
         std::string text;
@@ -467,15 +469,17 @@ TEST_CASE("game rules: campaign mods persist and override launcher choices") {
     CHECK(rulesToPublish(true, chosen).mods.empty());
 }
 
-// Owner, 11-26 (saves study P1-1): a NEW campaign starts with both Magic gameplay packs on and the AI rule on Stock. Only the
+// Owner, 11-26 (saves study P1-1): a NEW campaign starts with both Magic gameplay packs on; owner 12-03: and the Magic Enhanced AI. Only the
 // new-campaign paths read newCampaignDefaults(); GameRules{} stays the old-save and networked baseline.
 TEST_CASE("game rules: new campaigns default to the Magic packs and old saves keep theirs") {
+    const Unpublished unpublished;   // the save stamps a running mission's AI; none runs here
     const GameRules fresh = newCampaignDefaults();
     CHECK(mc2::mods::split(fresh.mods) == std::vector<std::string>({"magic-ballistic-weapons", "magic-gamesys-tweaks", "compat-core"}));
-    CHECK(fresh.ai == 0);
+    CHECK(fresh.ai == 1);
     GameRules stock = fresh;
     stock.mods.clear();
-    CHECK(stock == GameRules{});   // every rule value is the stock default
+    stock.ai = 0;
+    CHECK(stock == GameRules{});   // every other rule value is the stock default
     CHECK(GameRules{}.mods.empty());
     CHECK(rulesToPublish(true, fresh) == GameRules{});   // a networked game never inherits the packs
     CHECK(rulesToPublish(false, fresh) == fresh);
@@ -666,10 +670,11 @@ TEST_CASE("game rules: GameRules{} is the frozen legacy stock baseline (change a
 
 TEST_CASE("game rules: new-campaign defaults, legacy add-on migration and the add-on exclusions") {
     const Unpublished unpublished;
-    // newCampaignDefaults differs in Mods only (AI stays Stock): old saves, an absent key and networked games stay on stock.
+    // newCampaignDefaults differs in Mods and AI (Magic, owner 12-03): old saves, an absent key and networked games stay on stock.
     auto stock = newCampaignDefaults();
-    CHECK(stock.ai == 0);
+    CHECK(stock.ai == 1);
     stock.mods.clear();
+    stock.ai = 0;
     CHECK(stock == GameRules{});
     CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-ballistic-weapons"));
     CHECK(mc2::mods::selected(newCampaignDefaults().mods, "magic-gamesys-tweaks"));

@@ -93,8 +93,7 @@ def check_diff(diff: str, allowed: set[str]) -> list[str]:
 
 
 def git(*args: str) -> str:
-    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"git {' '.join(args[:2])} failed rc={r.returncode}: {r.stderr.strip()[:200]}")
     return r.stdout

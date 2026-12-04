@@ -95,10 +95,12 @@ def manifest_problems(manifest: dict | None = None, root: str = ROOT) -> list[st
     return bad
 
 
-def problems(root: str = ROOT, manifest: dict | None = None, hasher=_sha256) -> list[str]:
+def problems(root: str = ROOT, manifest: dict | None = None, hasher=_sha256, source=None) -> list[str]:
     """One line per problem under `root` (a PC worktree after a deploy or cook): a required unpinned output that is absent, a pinned output
     that is absent or not the pinned bytes. Missing and stale pinned outputs are summarised per pin file (the first three named)."""
     manifest = manifest or load()
+    if source is None:
+        source = lambda rel, kind: os.path.join(root, rel)
     bad = manifest_problems(manifest, root)
     for entry in manifest["pinned"]:
         try:
@@ -106,15 +108,16 @@ def problems(root: str = ROOT, manifest: dict | None = None, hasher=_sha256) -> 
                 want = expand_pins(entry, json.load(fh))
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue   # manifest_problems already named the missing or unreadable pin file
-        absent = [rel for rel in sorted(want) if not os.path.isfile(os.path.join(root, rel))]
-        stale = [rel for rel in sorted(want) if rel not in absent and hasher(os.path.join(root, rel)) != want[rel]]
+        paths = {rel: source(rel, entry["provision"]) for rel in sorted(want)}
+        absent = [rel for rel, path in paths.items() if not os.path.isfile(path)]
+        stale = [rel for rel, path in paths.items() if rel not in absent and hasher(path) != want[rel]]
         for label, rels in (("absent", absent), ("not the pinned bytes", stale)):
             if rels:
                 more = f" (+{len(rels) - 3} more)" if len(rels) > 3 else ""
                 bad.append(f"{len(rels)} of {len(want)} {entry['id']} outputs {label}: {', '.join(rels[:3])}{more}; "
                            f"cook with {entry['cook']} (or deploy_payload.py) before the gate")
     for row in manifest["unpinned"]:
-        path = os.path.join(root, row["out"])
+        path = source(row["out"], row["provision"])
         if row.get("required") and not os.path.isfile(path):
             bad.append(f"required cooked output {row['out']} is absent; cook with {row['cook']} (or deploy_payload.py) before the gate")
         elif row.get("sha256") and os.path.isfile(path) and hasher(path) != row["sha256"]:

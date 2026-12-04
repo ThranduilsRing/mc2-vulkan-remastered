@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import os
 from pathlib import Path
 import re
@@ -56,6 +57,12 @@ def warm(install: Path, missions: list[str]) -> None:
         raise RuntimeError("install has no mc2.exe")
     if not missions or any(not re.fullmatch(r"[A-Za-z0-9_-]+", m) for m in missions):
         raise RuntimeError("missions must be comma-separated mission stems")
+    with (install / ".deployed_manifest.csv").open(encoding="utf-8-sig", newline="") as manifest:
+        next(manifest)
+        sha = next((row["src_commit"] for row in csv.DictReader(manifest)
+                    if row["relpath"] == "mc2.exe"), "")
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", sha):
+        raise RuntimeError("deploy manifest has no valid mc2.exe source SHA")
     require_idle(install)
     env = warm_env(os.environ)
     tag = f"pipeline-warm-{os.getpid()}"
@@ -71,7 +78,7 @@ def warm(install: Path, missions: list[str]) -> None:
             # --lite cannot select missions; this is its ordinary rendering runner path.
             command = ["-B", str(ROOT / "scripts/run_smoke.py"),
                        "--exe", str(install / "mc2.exe"), "--mission", mission,
-                       "--duration", "2", "--keep-logs", "--wait-timeout", "600"]
+                       "--ref-commit", sha, "--duration", "2", "--keep-logs", "--wait-timeout", "600"]
             # background-launch: allow Python smoke runner; nofocus env and the host lease batch are held, the runner takes the install folder lease itself (waits for it).
             result = subprocess.run([sys.executable, *command], cwd=ROOT, env=child_env, capture_output=True,
                                     text=True, timeout=780, **console_child.child_kwargs(redirected=True))

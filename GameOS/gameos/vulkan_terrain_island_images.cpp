@@ -64,10 +64,23 @@ bool snapshot_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
         vlog("GROUND-AO: baked terrain-shape AO side=%u in %.1f ms (gradients included).", side,
              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
-    // Texel = (gradient x, gradient y, terrain-shape AO, 1): binding 16, sampled bilinearly by the ground shader.
+    // Binding 16 packs the macro gradient, terrain AO and the cliff flag
+    // for the coarse quad whose northwest vertex is at this texel.
     std::vector<std::array<float, 4>> packed(gradients->texels.size());
     for (size_t i = 0; i < packed.size(); ++i)
         packed[i] = {gradients->texels[i][0], gradients->texels[i][1], gradients->ao.empty() ? 1.0f : gradients->ao[i], 1.0f};
+    for (uint32_t y = 0; y + 1 < side; ++y) {
+        for (uint32_t x = 0; x + 1 < side; ++x) {
+            const size_t i = static_cast<size_t>(y) * side + x;
+            const float a = heights[i], b = heights[i + side];
+            const float c = heights[i + side + 1], d = heights[i + 1];
+            const float rise = ((x + y) & 1) == 0
+                ? std::max({std::abs(a - c), std::abs(a - b), std::abs(a - d)})
+                : std::max({std::abs(a - b), std::abs(a - d), std::abs(b - d)});
+            // 128 * sin(default CliffTerrainAngle = 45 degrees).
+            packed[static_cast<size_t>(y + 1) * gradients->side + x + 1][3] = rise > 90.509668f ? 1.0f : 0.0f;
+        }
+    }
     if (!ensure_height_capacity(s, static_cast<VkDeviceSize>(feed.heightBytes))) return false;
     // The height SSBO is version-gated (rare rewrite: mission load / crater deform) and a prior terrain submit may still read it.
     // A rewrite (crater deform) replaces the buffer instead: the old one retires on the open-frame ticket and the descriptors repoint lazily per parity.
@@ -691,11 +704,12 @@ bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
 // visualHeightReady stays false -> UBO visualMode forced 0 -> VS draws undisplaced.
 bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     if (!feed.visualHeightCpu || !feed.waterShoreCellsCpu || feed.visualHeightBytes == 0) return false;
-    // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered visual heights with a one-cell apron, terrain_tier1.frag fine-normal fetch].
+    // Planes: [V*V visual][2*V*V shore][(V+2)^2 filtered heights][2*V*V fine gradients].
     const int side = feed.visualSide;
     if (side < 2 || feed.visualHeightBytes != static_cast<uint64_t>(side) * static_cast<uint64_t>(side) * sizeof(float)) return false;
     const VkDeviceSize filteredBytes = static_cast<VkDeviceSize>(terrain_fine_height::apronCount(side) * sizeof(float));
-    const VkDeviceSize bytes = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
+    const VkDeviceSize gradientOffset = 3 * static_cast<VkDeviceSize>(feed.visualHeightBytes) + filteredBytes;
+    const VkDeviceSize bytes = gradientOffset + 2 * static_cast<VkDeviceSize>(feed.visualHeightBytes);
     if (feed.visualHeightVersion == s->visualHeightVersionCopied && s->visualHeightReady) return true;
     // Ensure capacity (grow-only, like the cement buffer).
     if (!s->visualHeightBuf || bytes > s->visualHeightCapBytes) {
@@ -720,6 +734,11 @@ bool snapshot_visual_height(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     std::vector<float> filtered(terrain_fine_height::apronCount(side));
     terrain_fine_height::bake(feed.visualHeightCpu, side, filtered.data());
     std::memcpy(static_cast<char*>(p) + 3 * static_cast<size_t>(feed.visualHeightBytes), filtered.data(), static_cast<size_t>(filteredBytes));
+    {
+        MC2_LOAD_SCOPE("cook.terrain.fineGradients");
+        terrain_fine_height::bakeGradients(filtered.data(), side,
+                                          static_cast<float*>(p) + gradientOffset / sizeof(float));
+    }
     vmaUnmapMemory(s->allocator, s->visualHeightBuf.allocation());
     s->visualHeightVersionCopied = feed.visualHeightVersion;
     s->visualHeightReady = true;

@@ -19,7 +19,6 @@ void
 	MLRTexturePool::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRTexturePoolClassID,
@@ -52,7 +51,6 @@ void
 MLRTexturePool::MLRTexturePool(MemoryStream *stream):
 	RegisteredClass(DefaultData)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	unLoadedImages = false;
 
@@ -63,7 +61,6 @@ MLRTexturePool::MLRTexturePool(MemoryStream *stream):
 //
 void MLRTexturePool::Stop (void)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	int i;
 
@@ -87,7 +84,6 @@ void MLRTexturePool::Stop (void)
 //
 void MLRTexturePool::Restart (void)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	freeHandle = new int [handleMax];
 	Register_Pointer(freeHandle);
@@ -111,7 +107,6 @@ MLRTexturePool::MLRTexturePool(GOSImagePool *image_pool, int insDep):
 	RegisteredClass(DefaultData)
 {
 	Check_Object(image_pool);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	instanceDepth = insDep;
 	instanceMax = 1<<insDep;
@@ -168,9 +163,7 @@ MLRTexturePool*
 {
 	Check_Object(stream);
 
-	gos_PushCurrentHeap(Heap);
 	MLRTexturePool *pool = new MLRTexturePool(stream);
-	gos_PopCurrentHeap();
 
 	return pool;
 }
@@ -224,7 +217,6 @@ MLRTexture*
 		{
 			if(!textureArray[j])
 			{
-				gos_PushCurrentHeap(Heap);
 				textureArray[j] = 
 					new MLRTexture(
 						this, 
@@ -233,7 +225,6 @@ MLRTexture*
 						j+1
 					);
 				Register_Object(textureArray[j]);
-				gos_PopCurrentHeap();
 
 				storedTextures++;
 
@@ -247,7 +238,6 @@ MLRTexture*
 
 	int newHandle;
 
-	gos_PushCurrentHeap(Heap);
 	if(firstFreeHandle < lastFreeHandle)
 	{
 		newHandle = (freeHandle[firstFreeHandle&(handleMax-1)])<<instanceDepth;
@@ -284,7 +274,6 @@ MLRTexture*
 	}
 
 	Register_Object(textureArray[newHandle]);
-	gos_PopCurrentHeap();
 
 	unLoadedImages = true;
 
@@ -320,7 +309,6 @@ MLRTexture*
 
 	int newHandle;
 
-	gos_PushCurrentHeap(Heap);
 	if(firstFreeHandle < lastFreeHandle)
 	{
 		newHandle = (freeHandle[firstFreeHandle&(handleMax-1)])<<instanceDepth;
@@ -355,7 +343,6 @@ MLRTexture*
 	}
 
 	Register_Object(textureArray[newHandle]);
-	gos_PopCurrentHeap();
 
 	return textureArray[newHandle];
 }

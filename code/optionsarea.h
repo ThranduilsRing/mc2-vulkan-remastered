@@ -114,6 +114,7 @@ public:
 	void begin() override;
 	void end() override;
 	void reset( const CPrefs& newPrefs);
+	const char* helpText() const { return hoveredHelp ? hoveredHelp : "Graphics settings are saved automatically and apply live."; }
 
 	int		handleMessage( unsigned long message, unsigned long fromWho ) override;
 

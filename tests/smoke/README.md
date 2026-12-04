@@ -1,4 +1,4 @@
-<!-- doc-status: stale | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Smoke Gate
 
 This is the default "did I break it" regression gate for render/init/cull/asset-path changes.
@@ -6,8 +6,10 @@ This is the default "did I break it" regression gate for render/init/cull/asset-
 ## Default command
 
 ```powershell
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\run_smoke.py --tier tier1 --with-menu-canary
+py -3 scripts/run_smoke.py --tier tier1 --exe <install-dir>/mc2.exe --with-menu-canary
 ```
+
+`tier1` needs an explicit install: `--exe <path>/mc2.exe`, or `--deploy <name>` for a known deploy folder. Run it from the repo root.
 
 > **NEVER `--kill-existing`.** It taskkills any concurrent mc2.exe -> false
 > `crash_silent`. run_smoke holds a concurrency-safe lock and refuses if another
@@ -18,7 +20,7 @@ py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\run_smok
 Recommended local fast loop:
 
 ```powershell
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\run_smoke.py --tier tier1 --with-menu-canary --duration 8 --fail-fast
+py -3 scripts/run_smoke.py --tier tier1 --exe <install-dir>/mc2.exe --with-menu-canary --duration 8 --fail-fast
 ```
 
 Exit `0` means:

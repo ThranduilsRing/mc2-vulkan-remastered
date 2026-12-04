@@ -40,7 +40,7 @@ LogisticsMechIcon& LogisticsMechIcon::operator =( const LogisticsMechIcon& src )
 		chassisName = src.chassisName;
 		iconConnector = src.iconConnector;
 		icon = src.icon;
-		hudArt = src.hudArt;
+		fullColorArt = src.fullColorArt;
 		pilotIcon = src.pilotIcon;
 		outline = src.outline;
 		for ( int i = 0; i < ICON_ANIM_COUNT; i++ )
@@ -143,7 +143,7 @@ void LogisticsMechIcon::setMech( LogisticsMech* pNewMech )
 
 	if ( pMech )
 	{
-        hudArt = unit_icons::apply(icon, s_pTemplateIcon->icon, pMech->getIconIndex(),
+        fullColorArt = unit_icons::apply(icon, s_pTemplateIcon->icon, pMech->getIconIndex(),
                                    { pMech->getFileName(), pMech->getVariant()->getChassis()->getAuthoredName(),
                                      pMech->getVariant()->getMaxWeight(), pMech->getVariant()->getChassis()->isVehicle() });
 
@@ -216,7 +216,7 @@ void LogisticsMechIcon::renderObject( aObject& obj, long animIndex, long xOffset
 		color = animations[animIndex].getCurrentColor(animations[animIndex].getState());
 	}
 
-	obj.setColor( unit_icons::logisticsIconColor(&obj == &icon && hudArt, color) );
+	obj.setColor( unit_icons::logisticsIconColor(&obj == &icon && fullColorArt, color) );
 	obj.render( xOffset, yOffset );
 }
 

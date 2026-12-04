@@ -84,10 +84,49 @@ def test_centre_column_shares_edges(page):
     arc = R(p, "list.list")
     assert abs((arc[0] + arc[2]) - (cl + cr)) <= 2
     m5, p5 = R(p, "button.refund_drop_weight_button"), R(p, "button.buy_drop_weight_button")
+    assert m5 == R(p, "button.refund_drop_weight_button", "textRect")
+    assert p5 == R(p, "button.buy_drop_weight_button", "textRect")
+    assert m5[2] <= arc[0] and arc[2] <= p5[0]
     assert bl[2] <= m5[0] and p5[2] <= br[0]
     cur0, cur1 = R(p, "image.brackets_around_current_team_weight_limit_thing"), R(p, "image.brackets_around_current_team_weight_limit_thing_01")
     assert cur0[2] == cur1[0] and cur0[0] == m5[0] and cur1[2] == p5[2]
     assert bl[0] >= tw[0] and br[2] <= tw[2]
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (2560, 1440), (3840, 2160), (2000, 1084)])
+def test_weight_gauge_containment(page, size):
+    p, _ = page
+    scale = min(size[0] / 800, size[1] / 600)
+    ox, oy = (size[0] - 800 * scale) / 2, (size[1] - 600 * scale) / 2
+
+    def display(rect):
+        l, t, r, b = rect
+        return l * scale + ox, t * scale + oy, r * scale + ox, b * scale + oy
+
+    def inside(inner, outer):
+        l, t, r, b = display(inner)
+        ol, ot, or_, ob = display(outer)
+        assert ol <= l <= r <= or_ and ot <= t <= b <= ob
+
+    panel = R(p, "rect.team_weight")
+    for part in ("list.list", "text.team_weight_limit_header", "image.team_weight_icon",
+                 "button.refund_drop_weight_button", "button.buy_drop_weight_button",
+                 "image.team_weight_bracket_left", "image.team_weight_bracket_right"):
+        inside(R(p, part), panel)
+
+    arc = R(p, "list.list")
+    l, t, r, b = arc
+    # The stock 115x60 mask has its ray origin at (57, 57) and radius 50.
+    sx, sy = (r - l) / 115, (b - t) / 60
+    cx, cy = l + 57 * sx, t + 57 * sy
+    inside((cx - 50 * sx, cy - 50 * sy, cx + 50 * sx, cy), arc)
+    assert abs(cx - (l + r) / 2) <= sx / 2
+    left_box = R(p, "image.brackets_around_current_team_weight_limit_thing")
+    right_box = R(p, "image.brackets_around_current_team_weight_limit_thing_01")
+    readout_box = (left_box[0], left_box[1], right_box[2], right_box[3])
+    inside(readout_box, panel)
+    for part in ("text.current_team_weight_header", "text.team_weight_readout"):
+        inside(R(p, part), readout_box)
 
 
 def test_lower_row_edges_and_bottoms(page):
@@ -119,5 +158,6 @@ def test_top_rows_and_header_strip_aligned(page):
 def test_default_view_is_classic_and_tab_label():
     opts = (ROOT / "Gates" / "render_options.h").read_text(encoding="utf-8")
     assert re.search(r"bool mechLabLocations = false;", opts)
+    assert re.search(r"bool mechBayExperimental = false;", opts)   # the bay has its own switch, CLASSIC by default (owner 12-03)
     for f in ("code/logistics_blank_rects.h", "code/mechlabscreen.cpp"):
         assert "EXPERIMENTAL LAYOUT" in (ROOT / f).read_text(encoding="utf-8", errors="replace"), f

@@ -41,6 +41,43 @@ def test_bootstrap_rejects_non_install_and_self(tmp_path):
         dp.bootstrap_install(str(src), str(src), "mc2.exe", "mc2.pdb")
 
 
+@pytest.mark.parametrize("complete", [True, False])
+def test_fresh_lane_deploy_manifest(tmp_path, monkeypatch, capsys, complete):
+    seed = fake_install(tmp_path / "seed")
+    install_root = tmp_path / "installs"
+    target = install_root / "lane"
+    cfg = '[FastFiles]\nst File0 = "textures.fst"\n'
+    (seed / "system.cfg").write_text(cfg)
+    atlas = Path("data/art/gui/MCUI_High3.png")
+    if complete:
+        (seed / atlas).parent.mkdir(parents=True)
+        (seed / atlas).write_bytes(b"atlas")
+    monkeypatch.setattr(dp, "INSTALL_ROOT", install_root)
+    monkeypatch.setattr(dp, "LEAN_SEED_ROOT", seed)
+    monkeypatch.setattr(dp, "sweep_deploy_packs", lambda: None)
+    monkeypatch.setattr(dp, "check_locks", lambda *args: None)
+    monkeypatch.setattr(dp, "take_folder_lease", lambda *args: False)
+    monkeypatch.setattr(dp, "sweep_asides", lambda *args: None)
+    monkeypatch.setattr(sys, "argv", ["deploy_payload.py", str(target), "--exe-name", "mc2.exe",
+                                     "--ninja", "--allow-new-target"])
+
+    def deploy_fixture(args, root, build, destination, exe, pdb):
+        assert (Path(destination) / atlas).read_bytes() == b"atlas"
+        assert (Path(destination) / "system.cfg").read_text() == cfg
+        hashes = dp.deploy([(str(seed / exe), exe, "exe")], destination, False)
+        dp.write_manifest(destination, hashes, "fixture")
+
+    monkeypatch.setattr(dp, "run_deploy", deploy_fixture)
+    if complete:
+        dp.main()
+        assert dp.read_manifest(target)["mc2.exe"][0] == dp.sha256_file(seed / "mc2.exe")
+    else:
+        with pytest.raises(SystemExit):
+            dp.main()
+        assert "MCUI_High3.png" in capsys.readouterr().err
+        assert not target.exists()
+
+
 def test_native_bootstrap_omits_windows_binaries_and_owner_record(tmp_path):
     src, target = fake_install(tmp_path / "src"), tmp_path / "lane"
     (src / ".mc2_deploy_lane.json").write_text("{}")

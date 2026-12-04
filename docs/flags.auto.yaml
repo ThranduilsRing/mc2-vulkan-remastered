@@ -2403,8 +2403,8 @@ flags:
     registry: {feature_id: MC2_FEATURE_TACTICAL_ARC_OVERLAY, kind: Trace, order: -1, default_on: false}
   - name: MC2_TACTIC_WEIGHTS
     kind: Bool
-    default: false
-    rule: AtoiNZ
+    default: true
+    rule: DefOnAtoiNZ
     owner: code
     doc: "TACTIC-WEIGHTS-A: load [Tactics] block from <missionName>_ai.fit into tacticWeights[]."
     verified: true

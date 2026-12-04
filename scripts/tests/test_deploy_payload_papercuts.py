@@ -254,10 +254,9 @@ def test_deploy_logs_hash_and_copy_phases(tmp_path, monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("kit_enabled", [True, False])
-def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, capsys, kit_enabled, target_name="lane"):
+def test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, kit_enabled, target_name="lane"):
     import asset_parity
     import kit_payload
-    from smoke_lib import render_options_pin
     build, target = tmp_path / "build", tmp_path / "target"
     build.mkdir()
     target.mkdir()
@@ -273,12 +272,7 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     monkeypatch.setattr(dp, "check_install_complete", lambda *a: [])
     monkeypatch.setattr(dp, "ensure_terrain_materials", lambda *a: {})
     monkeypatch.setattr(dp, "enumerate_payload", lambda *a, **kw: [(str(build / "mc2"), "mc2", "exe")])
-    monkeypatch.setattr(render_options_pin, "record", lambda *a: {"values": {"RemasteredBuildings": kit_enabled}})
-    monkeypatch.setattr(kit_payload, "payload", lambda *a, **kw: ({"fake": True}, []))
     monkeypatch.setattr(kit_payload, "build_importer", lambda *a: "importer")
-    phases = []
-    monkeypatch.setattr(kit_payload, "reconcile_stock_textures", lambda *a, **kw: phases.append("stock"))
-    monkeypatch.setattr(kit_payload, "finish", lambda *a, **kw: phases.append("cook"))
     registry = target / "data/model_overrides/models.json"
     registry.parent.mkdir(parents=True)
     registry.write_text("{}")
@@ -304,14 +298,13 @@ def test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, caps
     assert all((target / rel).read_bytes() == b"owner bytes" for rel in probes)
     out = capsys.readouterr().out
     assert ("WARN: tree model precook failed: bad tree" in out) == kit_enabled
-    assert all(f"phase {phase} seconds=" in out for phase in ("hash/verify", "copy", "stock receipts", "kit cook"))
-    assert phases == (["stock", "cook", "cook"] if kit_enabled else [])
+    assert all(f"phase {phase} seconds=" in out for phase in ("hash/verify", "copy"))
     assert len(recorded) == (0 if kit_enabled else 1)  # failed cooks cannot publish reusable evidence
 
 
 
 def test_run_deploy_game_target_fails_when_tree_precook_fails(tmp_path, monkeypatch, capsys):
-    test_run_deploy_logs_stock_receipts_and_kit_cook(tmp_path, monkeypatch, capsys, False, target_name="game")
+    test_run_deploy_logs_copy_phases(tmp_path, monkeypatch, capsys, False, target_name="game")
 
 def test_mod_height_cook_is_lazy_without_paks(tmp_path, monkeypatch):
     import builtins
@@ -381,6 +374,19 @@ def test_stale_leftovers_keep_manifest_listed_editor_pdb(tmp_path):
     assert (tmp_path / "Mission Editor.pdb").exists()
     (tmp_path / "glew32.dll").write_bytes(b"x")
     assert dp.remove_stale_leftovers(str(tmp_path), keep={"glew32.dll": ("a" * 64, 1, None, None)}) == []   # manifest-listed = payload
+
+
+def test_release_stale_purge_preserves_player_state_and_tracy(tmp_path):
+    import deploy_payload as dp
+    stale = ('clipdiag.bat', 'forcepose_2_vk.bat', 'run-editor - Copy.bat', 'harness_bay_stdout.txt', 'aseconv.exe')
+    keep = ('run-mc2-tracy.bat', 'options.cfg', 'launcher_env.json', 'editor_recent.txt',
+            'mods/test/clipdiag.bat', 'saves/a.fit', 'saved_bookmarks/a.json', 'forcepose_payload.bat')
+    for rel in (*stale, *keep):
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b'keep-or-retire')
+    assert set(dp.remove_stale_leftovers(str(tmp_path), keep=('forcepose_payload.bat',))) == set(stale)
+    assert all((tmp_path / rel).read_bytes() == b'keep-or-retire' for rel in keep)
 
 
 def test_seed_build_dlls_uses_configured_vcpkg_root(tmp_path, monkeypatch):

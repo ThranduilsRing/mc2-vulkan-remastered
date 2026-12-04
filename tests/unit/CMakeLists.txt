@@ -310,6 +310,7 @@ add_executable(mc2_tests
     test_terrain_normal_load.cpp
     test_sim_tick_clock.cpp  # R1: the fixed 30 Hz sim tick accumulator (frame-rate independence, game-speed scaling)
     test_mc2log.cpp         # LOGGING-FACADE-P0: mc2::log facade (level gate, vformat fail-soft, MC2_EVENT bytes, MC2_LOG spec)
+    test_player_log.cpp
     test_mc2fmt.cpp         # STEP3-LOGGING-B0: mc2fmt.h to_buf/to_buf_n/safe/as_* vs snprintf (offline)
     test_printf_corpus.cpp  # STEP3-LOGGING-B0: generated format corpus, printf vs mc2::fmt::to_buf byte equality
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/mc2log.cpp  # LOGGING-FACADE-P0: leaf TU (no engine deps)
@@ -627,13 +628,8 @@ target_sources(mc2_tests PRIVATE
 target_compile_features(mc2_tests PRIVATE cxx_std_23)
 target_include_directories(mc2_tests PRIVATE
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils
-    ${MC2_WORKTREE_ROOT}/3rdparty/include/SDL3
 )
 find_package(Threads REQUIRED)
-if(WIN32)
-    list(PREPEND CMAKE_PREFIX_PATH "${MC2_WORKTREE_ROOT}/3rdparty" "${MC2_WORKTREE_ROOT}/3rdparty/cmake")
-    list(PREPEND CMAKE_LIBRARY_PATH "${MC2_WORKTREE_ROOT}/3rdparty/lib/x64")
-endif()
 find_package(SDL3 CONFIG REQUIRED COMPONENTS SDL3)
 # KtxBasis.cpp needs the vendored transcoder; this standalone project must build it itself (a bare
 # "basisu_transcoder" is only a -l flag here: "ld.lld: unable to find library -lbasisu_transcoder" on the box).
@@ -901,6 +897,9 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_deployment.inc"
 mc2_height_slice(layout_accept code/logisticsdata_modify.cpp
     "std::expected<void, int> LogisticsData::acceptMechModifications(" "\n\tbool bFound = 0;")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_accept.inc" CONTENT "${layout_accept}\nreturn {};\n}\n")
+mc2_height_slice(layout_stock_mounts code/logisticsvariant.cpp
+    "omniMech = mc2pkg::stockOmniMech(authoredName);" "if (!stockMountsKnown)")
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/layout_stock_mounts.inc" CONTENT "${layout_stock_mounts}")
 set_source_files_properties(test_chassis_layout.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR}"
     COMPILE_DEFINITIONS "MC2_LAYOUT_SOURCE_ROOT=\"${MC2_WORKTREE_ROOT}\"")

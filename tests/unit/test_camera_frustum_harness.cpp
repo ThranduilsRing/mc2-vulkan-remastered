@@ -95,6 +95,22 @@ TEST_CASE("camera_frustum_harness/aabb_straddling_admitted") {
     return;
 }
 
+TEST_CASE("camera_frustum_harness/terrain_patch_straddles_near_plane") {
+    // Eye at the origin, looking down +Z. The perspective near plane is z=1.
+    const float planes[6][4] = {
+        {1, 0, 1, 0}, {-1, 0, 1, 0}, {0, 1, 1, 0}, {0, -1, 1, 0},
+        {0, 0, 1, -1}, {0, 0, -1, 1000},
+    };
+    const float mn[3] = {-2, -2, -1};
+    const float acrossNear[3] = {2, 2, 4};
+    const float beforeNear[3] = {2, 2, 0.5f};
+    const float beyondFarMin[3] = {-2, -2, 1001};
+    const float beyondFarMax[3] = {2, 2, 1004};
+    CHECK(cf::aabbInFrustum(planes, mn, acrossNear));
+    CHECK_FALSE(cf::aabbInFrustum(planes, mn, beforeNear));
+    CHECK_FALSE(cf::aabbInFrustum(planes, beyondFarMin, beyondFarMax));
+}
+
 TEST_CASE("camera_frustum_harness/aabb_zero_extent_no_nan") {
     float pl[6][4]; unitFrustum(pl);
     const float p[3] = {0.0f,0.0f,0.0f};

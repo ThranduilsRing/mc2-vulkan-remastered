@@ -723,8 +723,16 @@ void TreeAppearance::selectActiveLOD()
 		_camP.z =  eye->getCameraOrigin().y;
 		glm::vec3 _d; _d = position - _camP;
 		const float _dist = glm::length(_d);
-		if (activeLOD < _maxAvailLOD && _dist > _far)  _wantLOD = _maxAvailLOD; // far->impostor
-		else if (activeLOD > 0       && _dist < _near) _wantLOD = 0;            // near->LOD0
+		if (!appearType->updatedTrees && !appearType->treeRenderShape[0]) {
+			_wantLOD = 0;
+			for (int lod = 1; lod <= _maxAvailLOD; ++lod)
+				if (staticReg[lod].registered && _dist > appearType->lodDistance[lod])
+					_wantLOD = lod;
+		} else if (activeLOD < _maxAvailLOD && _dist > _far) {
+			_wantLOD = _maxAvailLOD;
+		} else if (activeLOD > 0 && _dist < _near) {
+			_wantLOD = 0;
+		}
 	}
 	_wantLOD = std::clamp(_wantLOD, 0, _maxAvailLOD);
 	if (_wantLOD != activeLOD) {

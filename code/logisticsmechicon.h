@@ -68,7 +68,7 @@ private:
 	aText		chassisName;
 	aObject		iconConnector;
 	aObject		icon;
-	bool hudArt = false;
+	bool fullColorArt = false;
 	aObject		pilotIcon;
 	aObject		outline;
 

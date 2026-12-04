@@ -81,7 +81,7 @@ def _throwaway_repo(tmp_path):
     import subprocess
 
     def git(*a):
-        result = subprocess.run(["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True, **console_child.child_kwargs(redirected=True))
+        result = console_child.run_console(subprocess.run, ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True, capture_output=True)
         return result.stdout.decode().strip()
     git("init", "-q", "-b", "main")
     git("config", "user.name", "fixture")
@@ -218,12 +218,16 @@ def test_build_compacts_new_growth_without_compiling_twice(monkeypatch, tmp_path
     monkeypatch.delenv("MC2_NINJA_TREE", raising=False)
     tree_lock = ninja_build.TreeLock
     monkeypatch.setattr(ninja_build, "TreeLock", lambda root, tree: tree_lock(str(tmp_path), "tree"))
+    monkeypatch.setattr(ninja_build, "ensure_tree", lambda *a: None)
     monkeypatch.setattr(sys, "argv", [ninja_build.__file__, "mc2", "-j1", *flags])
     pending = iter(guards)
     monkeypatch.setattr(ninja_build, "drop_oversize_pdb", lambda *a: next(pending))
+    monkeypatch.setattr(ninja_build, "ensure_tree", lambda *_: None)
     monkeypatch.setattr(ninja_build, "tree_uses_cache", lambda *a: False)
     commands = []
     monkeypatch.setattr(ninja_build, "under_vcvars", lambda command, env: commands.append(command) or returncode)
+    monkeypatch.setattr(ninja_build, "ninja_outputs", lambda *_: set())
+    monkeypatch.setattr(ninja_build.deps_guard, "scan", lambda *_: {})
     with pytest.raises(SystemExit) as stopped:
         ninja_build.main()
     assert stopped.value.code == returncode
@@ -801,7 +805,7 @@ def test_batch_resolution_error_explains_next_step(monkeypatch, capsys):
 
 @pytest.mark.parametrize("paths,sim,game", [
     (["docs/intro.md", "tools/lane_merge.py"], False, False),
-    (["tools/scifi_kit/art/validate.py"], False, True),
+    (["tools/blender_pipeline/export.py"], False, True),
     (["shaders/vulkan/mech.frag"], False, True),
     (["RenderCore/Renderer.h"], True, True),
     (["code/mission.cpp"], True, True),
@@ -870,7 +874,7 @@ def test_gate_removes_classic_twins_of_current_checks():
 
 
 @pytest.mark.parametrize("paths,count", [(["code/mission.cpp"], 2), (["scripts/kit_payload.py"], 5),
-                                        (["tools/scifi_kit/art/intent.py"], 5), (["unknown/runtime.xyz"], 5),
+                                        (["tools/blender_pipeline/export.py"], 5), (["unknown/runtime.xyz"], 5),
                                         (["mclib/content_ir.cpp"], 5)])
 def test_gate_save_matrix_tracks_art_path(paths, count):
     import merge_gate as gate
@@ -1228,14 +1232,12 @@ def test_window_runs_harness_and_unit_before_install_or_runtime(monkeypatch, fai
 def test_art_selection_handles_git_quoted_unicode_paths(tmp_path, monkeypatch):
     import run_tools_tests as tt
     root = _throwaway_repo(tmp_path)
-    base = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True,
-                                   **console_child.child_kwargs(redirected=True)).strip()
+    base = console_child.run_console(subprocess.check_output, ["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
     asset = root / "data/kit/caf\u00e9.glb"
     asset.parent.mkdir(parents=True)
     asset.write_bytes(b"fixture")
     for args in (["add", "--", str(asset)], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "asset"]):
-        subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
-                       **console_child.child_kwargs(redirected=True))
+        console_child.run_console(subprocess.run, ["git", "-C", str(root), *args], check=True, capture_output=True)
     monkeypatch.setattr(tt, "ROOT", str(root))
     assert tt.art_changed(base)
 

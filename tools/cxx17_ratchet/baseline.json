@@ -49,10 +49,10 @@
   "GameOS": {
    "LG01": 0,
    "LG02": 1,
-   "LG03": 68,
+   "LG03": 64,
    "LG04": 5,
    "LG05": 80,
-   "LG06": 129,
+   "LG06": 128,
    "LG07": 0,
    "LG08": 6,
    "LG09": 6,
@@ -151,7 +151,7 @@
    "LG10": 23,
    "LG11": 35,
    "LG12a": 25,
-   "LG12b": 37,
+   "LG12b": 33,
    "LG13": 0,
    "LG14": 62,
    "LG15": 0,
@@ -190,12 +190,12 @@
    "LG03": 306,
    "LG04": 12,
    "LG05": 102,
-   "LG06": 56,
+   "LG06": 57,
    "LG07": 2,
    "LG08": 9,
    "LG09": 2,
    "LG10": 9,
-   "LG11": 54,
+   "LG11": 52,
    "LG12a": 35,
    "LG12b": 6,
    "LG13": 15,
@@ -353,7 +353,7 @@
   "GameOS/gameos/engine_present_vk_internal.h": {},
   "GameOS/gameos/focus_regain_meter.h": {},
   "GameOS/gameos/gameos.cpp": {
-   "LG03": 5,
+   "LG03": 3,
    "LG09": 1
   },
   "GameOS/gameos/gameos_debugging.cpp": {
@@ -361,6 +361,7 @@
    "LG12a": 4,
    "LG12b": 1
   },
+  "GameOS/gameos/gameos_entry.cpp": {},
   "GameOS/gameos/gameos_fileio.cpp": {
    "LG03": 2,
    "LG05": 4,
@@ -374,7 +375,7 @@
   },
   "GameOS/gameos/gameos_graphics_bridge.cpp": {},
   "GameOS/gameos/gameos_graphics_capi.cpp": {
-   "LG03": 8,
+   "LG03": 6,
    "LG05": 5,
    "LG06": 5,
    "LG18": 1
@@ -391,7 +392,7 @@
   },
   "GameOS/gameos/gameos_graphics_hud.cpp": {
    "LG04": 1,
-   "LG06": 8,
+   "LG06": 7,
    "LG12b": 3,
    "LG17": 2
   },
@@ -413,11 +414,10 @@
   },
   "GameOS/gameos/gameos_graphics_renderer_internal.h": {
    "LG03": 1,
-   "LG06": 2,
+   "LG06": 1,
    "LG17": 5,
    "LG18": 1
   },
-  "GameOS/gameos/gameos_graphics_shadow.cpp": {},
   "GameOS/gameos/gameos_graphics_texture.cpp": {
    "LG06": 2,
    "LG11": 1
@@ -687,6 +687,9 @@
   "GameOS/gameos/native_render_state.h": {},
   "GameOS/gameos/owned_handle.h": {},
   "GameOS/gameos/particle_stall_probe.h": {},
+  "GameOS/gameos/player_log.h": {
+   "LG06": 1
+  },
   "GameOS/gameos/present_imgui_snapshot.h": {},
   "GameOS/gameos/present_mode_select.h": {},
   "GameOS/gameos/present_surface_policy.h": {},
@@ -1513,8 +1516,7 @@
   "code/controlgui_render.cpp": {},
   "code/controlgui_update.cpp": {},
   "code/controlgui_vehicle.cpp": {
-   "LG05": 1,
-   "LG12b": 1
+   "LG05": 1
   },
   "code/cursor_world_pick.h": {},
   "code/damage_schema.h": {},
@@ -1726,7 +1728,9 @@
   },
   "code/light.h": {},
   "code/loading_detail.h": {},
-  "code/loadscreen.cpp": {},
+  "code/loadscreen.cpp": {
+   "LG11": 1
+  },
   "code/loadscreen.h": {},
   "code/locomotion_facet.h": {},
   "code/logistics.cpp": {
@@ -2078,8 +2082,7 @@
   "code/mploadmap.cpp": {
    "LG03": 3,
    "LG05": 1,
-   "LG11": 3,
-   "LG12b": 3
+   "LG11": 2
   },
   "code/mploadmap.h": {},
   "code/mpparameterscreen.cpp": {
@@ -3474,9 +3477,9 @@
   "mclib/vertex.h": {},
   "mclib/vfs.cpp": {
    "LG05": 2,
-   "LG06": 10,
+   "LG06": 11,
    "LG10": 2,
-   "LG11": 24
+   "LG11": 22
   },
   "mclib/vfs.h": {
    "LG06": 2
@@ -3542,7 +3545,7 @@
    "LG20": 1
   }
  },
- "head": "f45373822",
+ "head": "b63a04aac",
  "idioms": {
   "LG01": "NULL",
   "LG02": "typedef",

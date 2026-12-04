@@ -45,7 +45,6 @@ namespace gosFX
 	void InitializeClasses();
 	void TerminateClasses();
 
-	extern HGOSHEAP Heap;
 
 	// [B1 C16] Per-frame diagnostic tick for GOSFX_HEAP + GOSFX_CHILD counters.
 	// Env-gated on MC2_GPU_PARTICLES=1; no-op otherwise. Safe to call every frame.

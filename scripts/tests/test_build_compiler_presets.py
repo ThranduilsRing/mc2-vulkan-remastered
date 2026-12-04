@@ -424,7 +424,7 @@ def test_compile_cache_defers_restart_when_inventory_unavailable(monkeypatch, ca
         raise cn.proc.InventoryUnavailable("snapshot failed") if failure == "psutil" else OSError("inventory unavailable")
     monkeypatch.setattr(cn.subprocess, "run", child)
     monkeypatch.setattr(cn.proc, "names", names)
-    cn.ensure_cache_server("A:/Games/mc2-slot10", cn.compile_cache_env("A:/Games/mc2-slot10"))
+    cn.ensure_cache_server("A:/Games/mc2-slot10", {"SCCACHE_DIR": cn.SCCACHE_DIR})
     assert len(calls) == 1
     assert "restart deferred" in capsys.readouterr().out
 
@@ -452,7 +452,7 @@ def test_compile_cache_real_pc_stats(monkeypatch, mismatch):
     monkeypatch.setattr(cn.subprocess, "run", child)
     monkeypatch.setattr(cn.proc, "names", lambda: set())
     monkeypatch.setattr(cn, "pin_cache_server", lambda: None)
-    cn.ensure_cache_server("A:/Games/mc2-slot10", cn.compile_cache_env("A:/Games/mc2-slot10"))
+    cn.ensure_cache_server("A:/Games/mc2-slot10", {"SCCACHE_DIR": cn.SCCACHE_DIR})
     if mismatch:
         assert calls[-2:] == [[cn.SCCACHE_EXE, "--stop-server"], [cn.SCCACHE_EXE, "--start-server"]]
     else:

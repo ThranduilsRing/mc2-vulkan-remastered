@@ -8,12 +8,12 @@ Dev preview capture: `MECH_PREVIEW_CHASSIS=<name substring>` selects the purchas
 
 ## Adding a new MC2_* gate (checklist)
 
-1. Register FIRST in `RenderCore/RendererFeatureRegistry.h` (`kFeatureTable` for a renderer feature gate, `kAuxEnvVars` for a trace/aux var).
-2. Read it via `getenv`/`envFlag`/`selftestEnvFlag`/`envFlagDefaultOn` (the last is the default-ON kill-switch pattern — see `MC2_SMART_LOAD` below).
-3. `sh scripts/check-env-registry.sh` must pass — unregistered `MC2_*` reads are CI-blocking (exit 1 on unknown vars; see header comment at the top of the script).
+1. Add a row to the typed gate table (`Gates/gate_rows_*.inc`, included by `Gates/gate_table.cpp`): rows are one per line, sorted by name, with a doc string of at most 160 characters. Renderer feature gates also register in `RenderCore/RendererFeatureRegistry.h` (`kFeatureTable` for a feature gate, `kAuxEnvVars` for a trace/aux var).
+2. Read it with `gate::get<"MC2_X">()` (`Gates/gate.h`); a name that is not in the table does not compile. Use `gate::ScopedOverride` to set one from a test driver (`Gates/README.md`).
+3. Run `py -3 tools/gate_gen.py --write` to regenerate the derived files, then `py -3 tools/gate_gen.py --check`; a table that disagrees with its derived files fails the check.
 4. Mark the gate `passthrough` in its `Gates/gate_table.cpp` row; `scripts/run_smoke.py` generates its passthrough list from those rows (the parent environment is inherited anyway, see below).
 5. Document it here in `docs/tier1_env_vars.md`: default value, polarity, one-line effect.
-6. Prove gate-ON vs gate-OFF smoke: `py -3 scripts/run_smoke.py --tier tier1 --duration 30 --keep-logs`
+6. Prove gate-ON vs gate-OFF smoke: `py -3 scripts/run_smoke.py --tier tier1 --exe <install-dir>/mc2.exe --duration 30 --keep-logs`
 
 ## Player-path harness input (PLAYER-PATH-1)
 

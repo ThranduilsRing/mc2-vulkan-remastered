@@ -5,23 +5,18 @@ model for the tree-import example mod.
 This is deliberately as simple as the building-import example's box: two
 crossed alpha-tested quads (a classic "billboard cross" foliage card), NOT a
 faithful recreation of the stock oak1 tree. The point of this example is the
-model-override MECHANISM (registry entry, resolve seam, autoGround, texture
-reuse), not tree art.
+model-override MECHANISM (registry entry, resolve seam, texture reuse), not
+tree art.
 
 Coordinate convention (mclib/assimp_importer.cpp, MC2_GLTF_AXIS=0 default):
   mc2.x = -gltf.x ; mc2.y = -gltf.y ; mc2.z = gltf.z   (axisMap case 0)
   -> author glTF Y in [-HEIGHT, 0]  =>  MC2 Y in [0, HEIGHT] (canopy up).
 
-UNLIKE the building-import box (a staticProp override, autoGround=false,
-must be pivoted exactly), trees resolve with autoGround=true
-(mclib/bdactor.cpp:4123 omits the 3rd ImportGeometryFromFile arg, so it
-takes the header default `bool autoGround = true`,
-mclib/assimp_importer.h:38). After import, assimp_importer.cpp:539-555
-re-translates the whole mesh vertically so one end of its bounding box
-lands on MC2 Y=0 (tuned by MC2_GLTF_GROUND, default 2) -- so even if this
-placeholder's pivot is slightly off, the engine grounds it for you. A
-staticProp override gets NO such correction; ship a wrong pivot and it
-floats or sinks.
+Tree and staticProp overrides share one import path (importOverrideRenderShape
+in mclib/bdactor_type.cpp passes autoGround=false to ImportGeometryFromFile),
+so the engine applies NO grounding correction: the glTF must carry its own
+pivot, with the trunk base at Y=0 after the axis map. Ship a wrong pivot and
+the tree floats or sinks.
 
 Material: one material named "a_oak1", alphaMode MASK, base-color image
 named "a_oak1.png". The engine derives the MC2 texture name from that

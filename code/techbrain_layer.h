@@ -6,8 +6,7 @@
 //   contact, how it chooses its target, how far it coordinates with its team, which tactics it draws from and how well it holds together
 //   under fire. No level changes a unit's stats (armor, damage, speed, heat, the pilot's own gunnery): "harder" means better decisions only.
 // LEVELS (GameRules::ai = 2 + level; 0 and 1 are Stock and Magic Enhanced and never reach this file):
-//   0 Stock Enhanced  engages a detected enemy after a short pause, nearest target, StopAndFire only: stock movement and behaviour plus
-//                     the Magic-style rule that a seen enemy is always engaged.
+//   0 Stock Enhanced  tunes an authored attack after a short pause, using the nearest local threat.
 //   1 Veteran         faster reaction, prefers the weaker of the near targets, shares a target with nearby allies, mixes Joust/flanks.
 //   2 Elite           fast reaction, focus fire on what allies already attack, flanking tactics.
 //   3 Legend          near-instant reaction, threat-first targeting, wide coordination, rear flanks, hit-and-run, pursuit.
@@ -56,6 +55,10 @@ constexpr const LevelParams& params(int level) { return kLevels[std::clamp(level
 // scripted ambusher powers up only on its first TARGETED/ATTACK_ORDER event with no current target; a TechBrain attack order
 // given while it was still powered down set that target first, so the power-up never ran and the unit stood inactive.
 constexpr bool thinksWhile(bool poweredUp) { return poweredUp; }
+
+constexpr bool canTuneAttack(bool authoredPursuit, bool ownContact, bool recentAttacker) {
+	return authoredPursuit && (ownContact || recentAttacker);
+}
 
 struct Candidate {
 	std::uint64_t wid;

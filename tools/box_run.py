@@ -11,15 +11,19 @@ Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to t
 G:/mc2-proofs/box/<worktree>/<sha8>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
 Rows: ab:<before-ref> (day + night A/B against HEAD, plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem> | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
+nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
 (sh runs in the lane src dir with $INSTALL, $OUT, $GPU_ENV set). Merge gates share the discovered GPUs.
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
 Windows-only behaviour (window focus, firewall, owner-test) is not covered: those rows stay on the Windows PC.
 """
-import argparse, base64, hashlib, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
+import argparse, base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time
+from contextlib import nullcontext
+from functools import lru_cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import console_child  # noqa: E402
+import build_tokens  # noqa: E402
 
 BOX_FILE = os.environ.get("MC2_BOX_FILE", "A:/Games/mc2-ops/BOX")   # the one address file: host=, port=, key= lines
 
@@ -53,7 +57,9 @@ RC_BOX_INFRA = 77       # the box refused to start: /workspace has less than the
 RC_STALLED = 79         # a build/unit row held the box build ticket with no log progress for 10 min (own child ended, ticket released)
 RC_NO_BASELINE = 78    # determinism/saveload row refused: no Linux baseline file recorded
 NEWEST_BOX_CLANG_FIX = "ee183497d"   # last nifty commit that kept the Linux clang build green (BRIDGE diag tag); older tips cannot build on the box
-SCP = ["scp", "-q", "-i", KEY, "-P", PORT]
+SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"]
+SSH_POOL = Path(build_tokens.OPS if os.name == "nt" else "/tmp") / "box_ssh"
+SSH_REPO = Path(__file__).resolve().parents[1]
 # `--gate` with no rows: the headless determinism rows the PC gate runs plus the two saveload pins (tests/*/linux baselines)
 NO_GPU_ROWS = ("build", "unit", "unit-san", "lint")   # rows that never touch a GPU: no GPU lock, queue group "build"
 # plus what needs no Windows: the doctests, the Linux-capable contract rows (scripts/box_contracts.sh) and smoke-lite
@@ -162,7 +168,14 @@ bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
 CLIENT_TIE = r'''
 _pp=$(ps -o ppid= -p $PPID 2>/dev/null | tr -d ' ')
 if [ -n "$_pp" ] && [ "$_pp" != 1 ] && ps -o comm= -p "$_pp" 2>/dev/null | grep -q '^sshd'; then
-  ( while kill -0 "$_pp" 2>/dev/null; do sleep 5; done; echo "[box_run] client gone: ending this lane run" >&2; pkill -TERM -g "$(ps -o pgid= -p $$ | tr -d ' ')" ) >/dev/null 2>&1 &
+  ( watchdog=$BASHPID
+    while [ "$(ps -o ppid= -p "$watchdog" | tr -d ' ')" = "$$" ]; do
+      if ! kill -0 "$_pp" 2>/dev/null; then
+        pkill -TERM -g "$(ps -o pgid= -p $$ | tr -d ' ')"
+        break
+      fi
+      sleep 5
+    done ) >/dev/null 2>&1 &
 fi
 '''
 
@@ -182,7 +195,7 @@ def apply_data_overlay(repo, base, tip, arm, install, golden, git_run=None):
     def git_bytes(*args):
         if git_run:
             return git_run(*args)
-        r = subprocess.run(["git", "-C", repo, *args], capture_output=True, **console_child.child_kwargs(redirected=True))
+        r = console_child.run_console(subprocess.run, ["git", "-C", repo, *args], capture_output=True)
         if r.returncode:
             raise subprocess.CalledProcessError(r.returncode, args, r.stdout, r.stderr)
         return r.stdout
@@ -275,7 +288,6 @@ if [ "${FREE_GB:-0}" -lt "${MC2_BOX_MIN_FREE_GB:-15}" ]; then echo "[box_run] BO
 [ -f /workspace/locks/cores.env ] && . /workspace/locks/cores.env   # the one core map (BUILD_CPUS, GPU<n>_CPUS)
 rm -f "$OUT"/rows.tsv "$OUT"/fingerprints.tsv   # both are append-only: a stale PASS from an earlier run at this sha must never come back
 printf '%s\n' "${ROWS[@]}" > "$OUT/requested.tsv"
-[ -d $GOLD ] || { echo "[box_run] no golden install: run 'py -3 tools/box_run.py --seed' once"; exit 3; }
 BCPUS=${BUILD_CPUS:-8-$(( $(nproc) - 1 ))}   # builds: the dedicated BUILD_CPUS of cores.env at nice 19, one build at a time (bq_acquire), no GPU lock held (the lock only wraps game rows)
 BUILD_J=$(bq_j "$BCPUS")
 export GIT_LFS_SKIP_SMUDGE=1
@@ -284,7 +296,10 @@ git -C $MIRROR worktree prune 2>/dev/null   # an evicted lane dir leaves a dangl
 if [ -e $S/.git ]; then git -C $S checkout -q -f --detach $SHA; else git -C $MIRROR worktree add -q -f --detach $S $SHA; fi
 [ -e $S/.git ] && [ "$(git -C $S rev-parse HEAD 2>/dev/null)" = "$SHA" ] || { echo "[box_run] BOX_INFRA: could not provision the lane source at $SHA ($S; was the lane dir evicted?)"; exit 77; }   # never a silent exit 0 with nothing run
 tick source
-ONLY_LINT=1; for r in "${ROWS[@]}"; do [ "$r" = lint ] || ONLY_LINT=""; done   # a lint-only run is pure Python + git: no configure, no build, no install
+SOURCE_ONLY=1
+for r in "${ROWS[@]}"; do
+  case $r in lint|cpu:*) ;; *) SOURCE_ONLY=""; break;; esac
+done
 cd $S
 build_install() {
 #@@BUILD_SEM_USE@@
@@ -308,6 +323,20 @@ if [ ! -d $I ]; then
   cp -a $GOLD/data/missions $I/data/ 2>/dev/null; [ -d $GOLD/data/terrain_layers ] && cp -a $GOLD/data/terrain_layers $I/data/
   for f in $GOLD/*; do b=$(basename $f); [ "$b" = data ] && continue; case $b in *.fst) cp -al $f $I/;; *) cp -a $f $I/;; esac; done
 fi
+(
+  flock -s 7
+  if [ -f "$GOLD/.data-revision" ] && ! cmp -s "$GOLD/.data-revision" "$I/.data-revision"; then
+    # Replace linked files, never write through an existing hardlink.
+    while IFS= read -r rel; do
+      mkdir -p "$I/$(dirname "$rel")" || exit
+      case "$rel" in
+        data/missions/*|data/terrain_layers/*|assets/*) cp --remove-destination "$GOLD/$rel" "$I/$rel" ;;
+        *) ln -f "$GOLD/$rel" "$I/$rel" ;;
+      esac || exit
+    done < "$GOLD/.data-revision"
+    cp "$GOLD/.data-revision" "$I/.data-revision"
+  fi
+) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
 cp -f build64-ninja/mc2 $I/mc2 && chmod +x $I/mc2 || { echo "[box_run] DEPLOY FAILED"; exit 6; }
 # optional payload: only what THIS tree built (a lane without crashpad has no crashpad_handler; deploy must never require it)
@@ -317,6 +346,12 @@ mkdir -p $I/shaders && cp -a $S/shaders/. $I/shaders/ && cp -a build64-ninja/sha
 git -C $S checkout -q -f --detach $SHA || exit 6
 # data overlay: the arm's own tracked data/ changes (lane diff vs the base) go over the golden's data, before the manifest hashes them
 python3 -c 'from tools.box_run import apply_data_overlay; import sys; apply_data_overlay(".", *sys.argv[1:4], sys.argv[4], "/workspace/golden-install")' "$OVL_BASE" "$SHA" "$BUILD_SHA" "$I" || { echo "[box_run] DEPLOY FAILED: data overlay"; exit 6; }
+# The game truncates these caches in place (see GAME_REWRITTEN_DATA in ab.py).
+# Break links after restoring overlays, including in already-warm installs.
+while IFS= read -r -d '' cache; do
+  cp -p "$cache" "$cache.new.$$" && mv -f "$cache.new.$$" "$cache" ||
+    { echo "[box_run] DEPLOY FAILED: cannot isolate $cache"; exit 6; }
+done < <(find "$I/data/textures" "$I/data/tgl" -type f -links +1 \( -iname '*.lst' -o -iname '*.txm' -o -iname '*.agl' \) -print0)
 python3 -c 'from tools.box_run import write_payload_manifest; import sys; write_payload_manifest(sys.argv[1], sys.argv[2])' "$I" "$BUILD_SHA" || { echo "[box_run] DEPLOY FAILED: manifest"; exit 6; }
 mkdir -p "$I/saved_bookmarks"
 for bookmark in mc2_01_saved_205644 mc2_10_saved_204523; do
@@ -329,7 +364,8 @@ for row in "${ROWS[@]}"; do case $row in ab:*) AB_BEFORE=$(git rev-parse --verif
 BUILD_SHA=${AB_BEFORE:-$SHA}
 OVL_BASE=${AB_BEFORE:-$(git merge-base "$SHA" refs/heads/claude/nifty-mendeleev 2>/dev/null)}   # no nifty ref on the mirror: base empty, overlay files=0
 [ -n "$OVL_BASE" ] || echo "[box_run] data_overlay: no base ref (mirror lacks claude/nifty-mendeleev); only an ab: row names one"
-if [ -z "$ONLY_LINT" ]; then
+if [ -z "$SOURCE_ONLY" ]; then
+  [ -d "$GOLD" ] || { echo "[box_run] no golden install: run 'py -3 tools/box_run.py --seed' once"; exit 3; }
   git checkout -q -f --detach "$BUILD_SHA" || exit 6
   build_install
 fi
@@ -354,7 +390,7 @@ GOT=""
 KS=${MC2_BOX_GPU_SLOTS:-${GPU_SLOTS:-3}}   # game slots per GPU (a counting semaphore of K flock files gpu<g>.s<k>; cores.env GPU_SLOTS, env MC2_BOX_GPU_SLOTS overrides); gate and perf rows (ab:*, gpu-passes, any --gate run) take ALL K slots plus the legacy gate file gpu<g> (exclusive); every other game row takes ONE slot, on the gate GPU too
 case $KS in ''|*[!0-9]*|0) KS=1;; esac
 [ "$KS" -gt 5 ] && KS=5   # exclusive rows keep slots on fds 11-15
-EXCL=${MC2_BOX_GATE:+1}; for r in "${ROWS[@]}"; do case $r in ab:*|gpu-passes) EXCL=1;; esac; done
+EXCL=${MC2_BOX_GATE:+1}; for r in "${ROWS[@]}"; do case $r in ab:*|gpu-passes|nvprof:*) EXCL=1;; esac; done
 try_slot() {   # first free (gpu, slot) among the candidates: non-blocking, fd 9 keeps the winner's flock; an exclusive row (EXCL) holds the legacy gpu<c> file on fd 9 and every slot file on fds 11.., all-or-nothing
   local c k ok
   for c in $cand; do
@@ -383,8 +419,10 @@ fi
 GPU=$GOT; echo "$$ $BR $SHA $(date -Is)" > /workspace/locks/$SB.owner
 echo "[box_run] gpu=$GPU slot=$SLOT locked lock_wait_secs=$((SECONDS - LW0))"
 N=$GPU; bus=$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader -i "$N"); bus=${bus: -12}
+uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$N")
+[[ $uuid =~ ^GPU-[0-9a-fA-F-]{36}$ ]] || { echo "[box_run] cannot resolve UUID for GPU $N"; exit 77; }
 export DRI_PRIME="pci-$(echo "$bus" | tr ':.' '__')" MESA_VK_DEVICE_SELECT_FORCE_DEFAULT_DEVICE=1
-export MC2_VK_DEVICE=NVIDIA SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
+export MC2_VK_DEVICE="NVIDIA@${uuid#GPU-}" SDL_VIDEODRIVER=x11 SDL_AUDIODRIVER=dummy OMP_NUM_THREADS=1 MC2_LOG=1 TMPDIR=$L/tmp
 mkdir -p $TMPDIR; cv=GPU${N}_CPUS; CPUS=${!cv:-"$((4*N))-$((4*N+3))"}   # cores.env GPU<n>_CPUS, else 4 per GPU
 CORES=(); for r in ${CPUS//,/ }; do for c in $(seq "${r%-*}" "${r#*-}"); do CORES+=("$c"); done; done
 SLOTN=${SLOT:-0}; if [ "$SLOTN" = all ]; then SLOTN=0; fi   # an exclusive (gate) run holds every slot: SLOT=all is not a number
@@ -407,6 +445,40 @@ sys.exit(7 if want and want != fp["digest"] else 0)'
 RIDX=0
 for row in "${ROWS[@]}"; do
   RIDX=$((RIDX+1))
+  if [[ "$row" =~ ^mission-load:mc2_[a-z0-9]+(,mc2_[a-z0-9]+){0,3}$ ]]; then
+    IFS=, read -ra missions <<< "${row#mission-load:}"
+    pids=()
+    for gpu in "${!missions[@]}"; do
+      (
+        trap '[ -z "$SB" ] || rm -f "/workspace/locks/$SB.owner" "/workspace/locks/$SB.row"' EXIT
+        GPU=$gpu; MC2_GPU_STRICT=1; MC2_BOX_GATE=1
+        take_lock
+        mission=${missions[$gpu]}
+        arm=$(fresh "$OUT/load-$mission")
+        install=$(fresh "$L/tmp/load-$mission")
+        mkdir -p "$arm"
+        mkdir -p "$install"
+        for file in "$I"/*; do
+          case "${file##*/}" in
+            data|shaders|*.fst) ln -s "$file" "$install/" ;;
+            mc2) ln "$file" "$install/" ;;
+            *) cp -a "$file" "$install/" ;;
+          esac || exit 77
+        done
+        uuid=$(nvidia-smi --query-gpu=uuid --format=csv,noheader -i "$gpu") || exit 77
+        gr timeout -k 30 660 env "MC2_VK_DEVICE=NVIDIA@${uuid#GPU-}" "MC2_SMOKE_ARTIFACT_ROOT=$arm" \
+          "MC2_HOST_LEASE_PATH=$arm/host_game_lease.json" \
+          python3 scripts/run_smoke.py --duration 0 --mission "$mission" --keep-logs \
+          --exe "$install/mc2" --wait-timeout 600 > "$OUT/load-$mission.log" 2>&1
+      ) &
+      pids+=("$!")
+    done
+    rc=0
+    for pid in "${pids[@]}"; do wait "$pid" || rc=$?; done
+    printf '%s\t%s\n' "$row" "$rc" >> "$OUT/rows.tsv"
+    [ "$rc" = 0 ] || RES=1
+    continue
+  fi
   case $row in ab:*)
     ABOUT=$(fresh "$OUT/ab")
     marks=mc2_01_saved_205644,mc2_10_saved_204523
@@ -456,6 +528,14 @@ for row in "${ROWS[@]}"; do
                  SANF="-fsanitize=address,undefined -fno-sanitize=vptr -fsanitize-recover=address -fno-omit-frame-pointer"   # vptr off: the harness links stub subsets of the engine, so typeinfo for Mover/Appearance is never emitted and a vptr check only fails the link
                  cmd="cmake -S tests/unit -B build64-tests-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS='-stdlib=libc++ $SANF' -DCMAKE_C_FLAGS='$SANF' -DCMAKE_EXE_LINKER_FLAGS='-fuse-ld=lld $SANF' -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && nice -n 19 ninja -C build64-tests-san -j$BUILD_J -k 0 mc2_tests && cd build64-tests-san && rm -f \$OUT/ubsan.* \$OUT/asan.* && ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=\$OUT/asan UBSAN_OPTIONS=print_stacktrace=1:log_path=\$OUT/ubsan ./mc2_tests --no-breaks; rc=\$?; n=\$(cat \$OUT/ubsan.* 2>/dev/null | grep -c 'runtime error'); a=\$(cat \$OUT/asan.* 2>/dev/null | grep -c 'ERROR: AddressSanitizer'); echo \"[san] rc=\$rc ubsan_findings=\$n asan_findings=\$a\"; [ \$rc = 0 ] && [ \$n = 0 ] && [ \$a = 0 ]" ;;
     gpu-passes)  cmd="python3 tools/box_gpu_passes.py run --install $I --out $OUT --name gpu_passes; rc=\$?; cat $OUT/gpu_passes.txt 2>/dev/null; exit \$rc" ;;   # fixed poses (mc2_01 day, mc2_10 night, mc2_24 battle) off-screen; its own fresh log dir; table in this row's log + $OUT/gpu_passes.json
+    nvprof:*)
+      if [[ $row =~ ^nvprof:(mc2_[0-9]{2})(:([A-Za-z0-9_][A-Za-z0-9_.-]*))?$ ]]; then
+        mark=""
+        [ -z "${BASH_REMATCH[3]}" ] || mark="--bookmark ${BASH_REMATCH[3]}"
+        cmd="python3 tools/box_gpu_passes.py nvprof --install $I --out $(fresh "$OUT/$name") --mission ${BASH_REMATCH[1]} $mark --gpu-index $GPU"
+      else
+        cmd="echo 'Expected nvprof:<mission>[:<bookmark-stem>]'; exit 2"
+      fi ;;
     build)       cmd="true" ;;   # build-only: the build/install above already ran with no GPU lock; this row just records it
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
@@ -501,11 +581,17 @@ for row in "${ROWS[@]}"; do
   [ -n "$GOT" ] && [ "$RUN" = gr ] && echo "$row" > /workspace/locks/$SB.row   # STATUS.json shows the row the GPU is on
   RMARK=$OUT/.rowmark; touch $RMARK
   case $row in unit|unit-san) bq_acquire; rm -f $OUT/.stalled; : > $OUT/$name.log; bq_guard $OUT/$name.log $OUT/.stalled & WD=$!;; esac   # unit builds queue behind every other build on the box (and are stall-watched)
-  $RUN timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?
+  # smoke artifacts (engine logs) land under $OUT, so they copy back and GAME_NOT_RUN finds the engine log (run_smoke's default is the source tree)
+  $RUN env "MC2_SMOKE_ARTIFACT_ROOT=${MC2_SMOKE_ARTIFACT_ROOT:-$OUT/smokes/$name}" timeout -k 30 $TMO bash -c 'cd "$1" && eval "$2"' _ "$S" "$cmd" > $OUT/$name.log 2>&1; rc=$?
   case $row in unit|unit-san) bq_unguard; bq_release; [ -s $OUT/.stalled ] && rc=79;; esac
   case $row in gpu:*|sh:*|cpu:*) game_not_run "$cmd" $rc "$OUT" "$RMARK" && { echo "[box_run] row=$row GAME_NOT_RUN: the command names mc2 but no engine log (VK_ENGINE_CONTEXT) was written; is \$I set and ./mc2 launched?"; rc=81; };; esac   # eval from argv: a row may carry spaces, quotes, slashes
   case $row in determinism:*|saveload*) [ $rc != 0 ] && grep -aq "baseline FAIL no baseline at\|check: no baseline for" $OUT/$name.log && rc=78;; esac   # NO_BASELINE: own verdict, never a plain FAIL
-  echo "[box_run] row=$row rc=$rc"; grep -a "^| mc2_\|result=\|DEPLOY_FINGERPRINT\|FAIL\|PASS" $OUT/$name.log | head -8 | cut -c1-220
+  echo "[box_run] row=$row rc=$rc"
+  if [[ "$row" == cpu:*scripts/box_contracts.sh* ]]; then
+    cat "$OUT/$name.log"
+  else
+    grep -a "^| mc2_\|result=\|DEPLOY_FINGERPRINT\|FAIL\|PASS" "$OUT/$name.log" | head -8 | cut -c1-220
+  fi
   [ "$row" = lint ] && grep -a "LINT FAIL" $OUT/$name.log | head -30 | cut -c1-300   # every red lint line comes back in the row summary
   printf "%s\t%s\n" "$row" "$rc" >> $OUT/rows.tsv
   [ $rc = 0 ] || RES=1
@@ -518,53 +604,149 @@ exit $RES
 '''
 
 
-_STDIO_KW = {"input", "stdin", "stdout", "stderr", "capture_output"}
-
 REMOTE = REMOTE.replace("#@@FRESH_FN@@", FRESH_FN + BUILD_SEM + GAME_CHECK).replace("#@@CLIENT_TIE@@", CLIENT_TIE).replace("#@@BUILD_SEM_USE@@", "bq_acquire")
 
 
-def run(cmd, **kw):
-    return subprocess.run(cmd, **console_child.child_kwargs(redirected=bool(_STDIO_KW & kw.keys()), **kw))
+@lru_cache(maxsize=1)
+def ssh_mux_supported():
+    # Native OpenSSH lacks ControlMaster and Git for Windows can reset the mux socket.
+    return os.name != "nt"
+
+
+def run(cmd, *, long_lived=False, **kw):
+    if cmd[0] not in ("ssh", "scp"):
+        return console_child.run_console(subprocess.run, cmd, **kw)
+
+    if ssh_mux_supported():
+        identity = f"{SSH_REPO.resolve()}:{HOST}:{PORT}:{KEY}"
+        socket = (SSH_POOL / hashlib.sha256(identity.encode()).hexdigest()[:20]).as_posix()
+        cmd = [cmd[0], "-o", f"ControlPath={socket}", "-o", "ControlMaster=auto",
+               "-o", "ControlPersist=15s", *cmd[1:]]
+    check = kw.pop("check", False)
+    capture_error = kw.get("capture_output") or kw.get("stderr") == subprocess.PIPE
+    if not kw.get("capture_output"):
+        kw["stderr"] = subprocess.PIPE
+    long_lived = long_lived or kw.get("input") is not None
+    for attempt in range(3):
+        pool = nullcontext() if long_lived else build_tokens.acquire(
+            1, total=4, minimum=1, directory=str(SSH_POOL), poll_s=0.2, timeout_s=120)
+        with pool as tokens:
+            if not long_lived and not tokens:
+                raise TimeoutError(f"SSH token pool {SSH_POOL} exhausted after 120 seconds")
+            result = subprocess.run(cmd, **console_child.child_kwargs(redirected=True, **kw))
+        stderr = result.stderr
+        message = stderr.decode(errors="replace") if isinstance(stderr, bytes) else (stderr or "")
+        if result.returncode and "timed out during banner exchange" in message.lower():
+            if attempt == 2:
+                raise OSError(f"{HOST}:{PORT}: SSH banner timed out on all 3 attempts")
+            time.sleep(2 ** attempt + random.uniform(0, 1))
+            continue
+        if message and not capture_error:
+            sys.stderr.write(message)
+        if check:
+            result.check_returncode()
+        return result
 
 
 def git(*a, repo):
-    return subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
 
 
 def has_vk_headless(repo):
     """True when HEAD contains eac614635 (headless VK present): smoke and capture rows then run on any GPU, not only GPU 0"""
-    return subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0
+    return console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", "eac614635", "HEAD"], capture_output=True).returncode == 0
 
 
 def probe():
     try:
         r = run(["ssh", "-o", "ConnectTimeout=10", *SSH[1:], "true"], capture_output=True, timeout=15)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"[box_run] SSH probe failed: {exc}", file=sys.stderr)
         return 1
     return r.returncode
 
 
-def seed(repo):
-    """One-time: /workspace/golden-install (+terrain_layers, textures from the Windows golden) and /workspace/golden-material."""
-    gw = Path(GOLDEN_WIN)
-    tmp = Path(tempfile.mkdtemp(prefix="box_seed_"))
-    tar = tmp / "tl.tar"
-    import tarfile
-    with tarfile.open(tar, "w") as tf:
-        tf.add(gw / "data" / "terrain_layers", arcname="data/terrain_layers")
-    run([*SCP, str(tar), f"{HOST}:/workspace/tl.tar"], check=True)
-    sh = ("set -e; [ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install; "
-          "cd /workspace/golden-install && tar -xf /workspace/tl.tar && rm /workspace/tl.tar; rm -rf cache mods; "
-          "[ -d /workspace/golden-material ] || cp -a /workspace/gamerun/golden /workspace/golden-material; "
-          "du -sh /workspace/golden-install /workspace/golden-material")
-    run([*SSH, sh], check=True)
-    tar.unlink(missing_ok=True); tmp.rmdir()
+def golden_files(root):
+    files = [*root.glob("*.fst"), *(root / "data").rglob("*"), *(root / "assets").rglob("*")]
+    return {path.relative_to(root).as_posix(): path for path in sorted(files) if path.is_file()}
+
+
+def golden_mismatches(files, remote_hashes):
+    for rel, source in files.items():
+        if isinstance(source, bytes):
+            digest = hashlib.sha256(source).hexdigest()
+        else:
+            with source.open("rb") as asset:
+                digest = hashlib.file_digest(asset, "sha256").hexdigest()
+        expected = remote_hashes.get(rel)
+        if digest != expected:
+            yield rel, "hash mismatch" if expected else "missing"
+
+
+def box_golden_hashes():
+    cmd = ("set -euo pipefail; cd /workspace/golden-install; "
+           "exec 7>/workspace/locks/golden-data.lock; flock -s 7; "
+           "{ find data assets -type f -print0; printf '%s\\0' *.fst; } | xargs -0 -r sha256sum -z")
+    raw = run([*SSH, cmd], capture_output=True, check=True).stdout
+    return {entry[66:].decode(): entry[:64].decode() for entry in raw.split(b"\0") if entry}
+
+
+def seed(check_only):
+    """Check or repair PC-owned golden assets, preserving box-specific files."""
+    root = Path(GOLDEN_WIN)
+    if not (root / "data").is_dir() or not (root / "assets").is_dir():
+        sys.exit(f"[box_run] PC golden data missing: {root}")
+    if not check_only:
+        run([*SSH, "set -e; mkdir -p /workspace/locks; "
+             "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install"], check=True)
+    files = golden_files(root)
+    # The loose stock INI requests Jaegermech, while the PC FST stores
+    # the stock binary under Jagermech. Retain the INI and expose the same bytes.
+    alias = "data/tgl/jaegermech.tgl"
+    if alias not in files:
+        from mc2x_import.fst import decompress_entry, fst_entries
+
+        for off, comp, real, name, is_lz, data in fst_entries(root / "tgl.fst"):
+            if name.lower().replace("\\", "/") == "data/tgl/jagermech.tgl":
+                files[alias] = decompress_entry(off, comp, real, is_lz, data)
+                break
+        else:
+            sys.exit(f"[box_run] cannot supply {alias}: PC tgl.fst lacks data/tgl/jagermech.tgl")
+    mismatches = list(golden_mismatches(files, box_golden_hashes()))
+    for rel, why in mismatches:
+        print(f"[box_run] golden {why}: {rel}", flush=True)
+    if mismatches and check_only:
+        return 1
+    if mismatches:
+        with tempfile.TemporaryFile() as archive:
+            with tarfile.open(fileobj=archive, mode="w") as tf:
+                for rel, _ in mismatches:
+                    source = files[rel]
+                    if isinstance(source, bytes):
+                        entry = tarfile.TarInfo(rel)
+                        entry.size = len(source)
+                        tf.addfile(entry, io.BytesIO(source))
+                    else:
+                        tf.add(source, arcname=rel)
+            archive.seek(0)
+            cmd = ("set -e; stage=$(mktemp -d /workspace/golden-stage.XXXXXX); "
+                   "trap 'rm -rf -- \"$stage\"' EXIT; tar -xf - -C \"$stage\"; "
+                   "exec 7>/workspace/locks/golden-data.lock; flock 7; "
+                   "cd /workspace/golden-install; cp -a --remove-destination \"$stage/.\" .; "
+                   "find \"$stage\" -type f -printf '%P\\n' >> .data-revision")
+            run([*SSH_STDIN, cmd], stdin=archive, long_lived=True, check=True)
+        for rel, why in golden_mismatches(files, box_golden_hashes()):
+            print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
+            return 1
+    print(f"[box_run] golden parity PASS ({len(files)} files; {len(mismatches)} synced)")
+    return 0
 
 
 PUEUE = "/workspace/toolchains/pueue/pueue"   # queue: see box-game-runs.md "Queue"
 # copy-back: only *.tsv, *.json and the last 200 lines of each log (the full logs stay on the box)
 BACK = ("set -euo pipefail; cd {out}; mkdir -p .tails; for f in *.log; do if [ -f \"$f\" ]; then tail -n 200 \"$f\" > .tails/$f; fi; done; "
-        "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' -o -path './.tails/*' \\) | tar cf - -T -")
+        "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' "
+        "-o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \\) | tar cf - -T -")
 
 
 def rows_b64(rows):
@@ -605,7 +787,7 @@ def fetch_back(out_remote, local_out):
     # background-launch: allow ssh tar pull, the engine runs on the Linux box
     for stale in ("rows.tsv", "requested.tsv", "fingerprints.tsv"):
         (local_out / stale).unlink(missing_ok=True)
-    r = subprocess.run([*SSH, BACK.format(out=out_remote)], capture_output=True, **console_child.child_kwargs(redirected=True))
+    r = run([*SSH, BACK.format(out=out_remote)], capture_output=True)
     if r.returncode or not r.stdout:
         raise OSError(f"copy-back failed (ssh rc={r.returncode}, empty={not bool(r.stdout)})")
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
@@ -653,7 +835,7 @@ def task_verdict(tid, repo, wait):
     state, rc, rows, table, detail = "unknown", None, "", [], ""
     try:
         if wait:
-            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"])
+            w = run([*SSH, f"{PUEUE} wait {tid} >/dev/null 2>&1"], long_lived=True)
             if w.returncode:
                 raise OSError(f"pueue wait failed rc={w.returncode}")
         state, rc, label = task_state(tid)
@@ -691,7 +873,7 @@ def task_verdict(tid, repo, wait):
 
 def refuse_dirty(rows):
     """Rows whose numbers would silently describe the committed state while the worktree differs."""
-    return any(r == "gpu-passes" or r.startswith("ab:") for r in rows)
+    return any(r == "gpu-passes" or r.startswith(("ab:", "nvprof:")) for r in rows)
 
 
 def lane_key(abbrev, sha, repo=None):
@@ -708,7 +890,7 @@ def lane_key(abbrev, sha, repo=None):
 
 def check_behind_box_fix(repo):
     """Cheap pre-submit warning: a tip that lacks the newest box-clang fix on nifty cannot build on Linux; fail fast on the PC, not after a push + build."""
-    r = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True, **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(repo), "merge-base", "--is-ancestor", NEWEST_BOX_CLANG_FIX, "HEAD"], capture_output=True)
     if r.returncode == 1:
         print(f"[box_run] WARNING: HEAD does not contain {NEWEST_BOX_CLANG_FIX} (box clang fixes on nifty); the Linux build will probably fail. Merge claude/nifty-mendeleev first.", file=sys.stderr)
     return r.returncode
@@ -716,6 +898,27 @@ def check_behind_box_fix(repo):
 
 def box_has(sha):
     return run([*SSH, f"git -C {MIRROR} cat-file -e {sha}^{{commit}}"], capture_output=True).returncode == 0
+
+
+def bundle_exclusions(repo):
+    """Commits to leave out of a push bundle. A failed mirror listing used to yield no exclusions, so box_run shipped the whole
+    1.4 GB history, which held every SSH token for 10+ minutes and idled the box GPUs (owner 12-03). Retry the listing, then fall
+    back to a local base the box is known to have; with neither, refuse instead of sending full history."""
+    for attempt in range(3):
+        p = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True)
+        have = p.stdout.split() if p.returncode == 0 else []
+        excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
+        if excl:
+            return have, excl
+        time.sleep(10 * (attempt + 1))
+    for base in ("origin/main", "claude/nifty-mendeleev", "claude/play-1113"):
+        try:
+            sha = git("rev-parse", "--verify", "-q", base + "^{commit}", repo=repo)
+        except subprocess.CalledProcessError:
+            continue
+        if sha and box_has(sha):
+            return [], ["^" + sha]
+    raise RuntimeError("BOX_INFRA: cannot learn which commits the box mirror has; refusing to send the full history")
 
 
 def sync_nifty(repo):
@@ -731,8 +934,7 @@ def sync_nifty(repo):
         ref, bundle = "refs/box-run/nifty", Path(tempfile.gettempdir()) / "box_nifty.bundle"
         git("update-ref", ref, nifty, repo=repo)
         try:
-            have = subprocess.run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split()
-            excl = ["^" + h for h in have if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0]
+            have, excl = bundle_exclusions(repo)
             run(["git", "-C", str(repo), "bundle", "create", "-q", str(bundle), ref, *excl], check=True, capture_output=True)
             run([*SCP, str(bundle), f"{HOST}:/workspace/lanes_nifty.bundle"], check=True)
             run([*SSH, f"GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_nifty.bundle +{ref}:refs/box-run/nifty && rm /workspace/lanes_nifty.bundle"], check=True)
@@ -769,18 +971,20 @@ def deploy_box(revert=None):
         buf = io.BytesIO()
         with tarfile.open(fileobj=buf, mode="w") as tf:
             tf.add(src, arcname=".", filter=lambda ti: (setattr(ti, "uid", 0), setattr(ti, "gid", 0), ti)[2])
+            tf.add(Path(console_child.__file__), arcname="console_child.py")
         r = run([*SSH_STDIN, "rm -rf /workspace/mc2-box.incoming && mkdir -p /workspace/mc2-box.incoming && tar xf - -C /workspace/mc2-box.incoming && bash /workspace/mc2-box.incoming/deploy.sh apply"], input=buf.getvalue())
         return r.returncode
     return run([*SSH, f"bash /workspace/mc2-box.incoming/deploy.sh revert {revert}".rstrip()]).returncode
 
 
 def main():
+    global SSH_REPO
     ap =argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--gpu", default="auto", help="existing GPU index, or auto (discover GPUs with nvidia-smi -L; queue when busy)")
     ap.add_argument("--capture-any-gpu", action="store_true", help="allow capture and smoke rows on any discovered GPU (requires headless-present support)")
     ap.add_argument("--gate", action="store_true", help="merge gate rows and queue priority, using available GPUs")
-    ap.add_argument("--seed", action="store_true", help="one-time golden install seeding")
-    ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers ssh within 15 s (merge_gate picks the box route or the Windows-full fallback with it)")
+    ap.add_argument("--seed", action="store_true", help="sync PC golden assets (with --dry-run: check parity only)")
+    ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers SSH (merge_gate uses this to choose its host)")
     ap.add_argument("--queue", action="store_true", help="submit to the box's pueue group (gpuN, or gate with --gate) and print the task id at once instead of blocking")
     ap.add_argument("--wait", metavar="ID", help="wait, fetch reports and print row table: 0 PASS, 1 row FAIL, 4 NO_BASELINE, 76 LOCK_TIMEOUT, 77 BOX_INFRA")
     ap.add_argument("--status", metavar="ID", nargs="?", const="", help="with ID: ONE state line for queued task ID (exit 0 done+ok, 1 failed, 2 queued/running); with no ID: print the box's STATUS.json (GPU lock holders, load, free disk)")
@@ -793,6 +997,7 @@ def main():
     ap.add_argument("rows", nargs="*")
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
+    SSH_REPO = repo
     if a.probe:
         return probe()
     if a.cleanup:
@@ -804,7 +1009,7 @@ def main():
     if a.wait or a.status:
         return task_verdict(a.wait or a.status, repo, wait=bool(a.wait))
     if a.seed:
-        return seed(repo)
+        return seed(a.dry_run)
     if a.gate and not a.rows:
         a.rows = GATE_ROWS
     if not a.rows:
@@ -813,7 +1018,7 @@ def main():
         ap.error("ab:<before-ref> runs alone (builds and captures both arms)")
     dirty = git("status", "--porcelain", "--untracked-files=no", repo=repo)
     if dirty and refuse_dirty(a.rows):
-        print("[box_run] REFUSED: the gpu-passes / ab: rows measure the committed tip only and the worktree has uncommitted changes (the box would time the committed state, not yours). Commit first:\n" + dirty[:600], file=sys.stderr)
+        print("[box_run] REFUSED: the profiling / ab: rows measure the committed tip only and the worktree has uncommitted changes (the box would time the committed state, not yours). Commit first:\n" + dirty[:600], file=sys.stderr)
         return 2
     if dirty:
         print("[box_run] warning: uncommitted changes are NOT sent; the box runs HEAD", file=sys.stderr)
@@ -828,11 +1033,11 @@ def main():
     t = {}
     t0 = time.time()
     # bundle: exclude every commit the mirror already has
-    have = subprocess.run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True, **console_child.child_kwargs(redirected=True)).stdout.split()
-    excl = []
-    for h in have:
-        if subprocess.run(["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True, **console_child.child_kwargs(redirected=True)).returncode == 0:
-            excl.append("^" + h)
+    have, excl = bundle_exclusions(repo)
+    parent = run(["git", "-C", str(repo), "rev-parse", "--verify", "-q", "HEAD^"],
+                 capture_output=True, text=True).stdout.strip()
+    if parent and parent not in have and box_has(parent) and "^" + parent not in excl:
+        excl.append("^" + parent)
     ref = f"refs/box-run/{branch}"
     git("update-ref", ref, sha, repo=repo)
     bundle = Path(tempfile.gettempdir()) / f"box_{branch}.bundle"
@@ -857,11 +1062,10 @@ def main():
         run([*SSH, f"mkdir -p /workspace/lanes && git -C {MIRROR} update-ref -d refs/lanes/{branch}; GIT_LFS_SKIP_SMUDGE=1 git -C {MIRROR} fetch -q -f /workspace/lanes_{branch}.bundle "
                    f"+{ref}:refs/lanes/{branch} && rm /workspace/lanes_{branch}.bundle"], check=True)
     t["bundle+push"] = time.time() - t0
-    if "lint" in a.rows or any(r.startswith("ab:") for r in a.rows):
-        sync_nifty(repo)
+    sync_nifty(repo)
     # gpu choice
     # TODO: drop cap0 (smoke/capture rows forced onto GPU 0) once claude/vk-headless-present (eac614635) is in the base
-    cap0 = 1 if (any(r.startswith(("capture", "smoke", "screen", "gpu-passes", "valsum")) for r in a.rows) and not a.capture_any_gpu and not has_vk_headless(repo)) else 0
+    cap0 = 1 if (any(r.startswith(("capture", "smoke", "screen", "gpu-passes", "nvprof:", "valsum")) for r in a.rows) and not a.capture_any_gpu and not has_vk_headless(repo)) else 0
     gpu = a.gpu
     if gpu != "auto" and not gpu.isdigit():
         print(f"[box_run] --gpu must be an index or auto, got {gpu!r}")

@@ -21,10 +21,12 @@ def values(**changes):
 
 def test_table_has_the_engines_options_with_their_defaults():
     t = {o.key: o for o in rop.table()}
-    assert len(t) == 45   # includes valley fog, BackgroundMode, CursorSize and the advanced texture rows
+    assert len(t) == 47
+    assert t["UpdatedTrees"].default is False
     assert t["CameraView"].default == 2 and (t["CameraView"].lo, t["CameraView"].hi) == (0, 2)
     assert t["HdrOutput"].default == 0 and (t["HdrOutput"].lo, t["HdrOutput"].hi) == (0, 1)
     assert t["MechLabLocations"].default is False
+    assert t["MechBayExperimental"].default is False
     assert t["StockOverlayConcrete"].default is False
     assert t["GroundAo"].default is True
     assert t["TextureQuality"].default == -1 and (t["TextureQuality"].lo, t["TextureQuality"].hi) == (-1, 3)
@@ -204,9 +206,9 @@ def test_smoke_report_records_the_options():
 
 
 def test_high_reflection_stays_the_live_full_res_planar_pass():
-    """High (ReflectionQuality 3) renders the live planar pass into a full-res image; fc2ee9c34 once forced it off and shrank the image to 1x1."""
+    """High (ReflectionQuality 3) renders the live planar pass (half-res since water-refl-1, owner-approved 12-03); fc2ee9c34 once forced it off and shrank the image to 1x1."""
     run = (ROOT / "GameOS/gameos/vulkan_water_island_run.cpp").read_text(encoding="utf-8")
     images = (ROOT / "GameOS/gameos/vulkan_water_island_images.cpp").read_text(encoding="utf-8")
     assert not re.search(r"^ {4}reflectThisFrame\s*=\s*false;", run, re.M)
     assert re.search(r"if \(reflect_bake_active\(\)\) reflectThisFrame = false;", run)
-    assert "image.extent = live ? full : VkExtent3D{1,1,1};" in images
+    assert "image.extent = live ? planar : VkExtent3D{1,1,1};" in images  # owner 12-03 "Just keep it": live planar at half res

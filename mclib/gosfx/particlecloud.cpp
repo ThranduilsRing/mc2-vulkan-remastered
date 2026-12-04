@@ -23,7 +23,6 @@ gosFX::ParticleCloud__Specification::ParticleCloud__Specification(
 {
 	Check_Pointer(this);
 	Check_Object(stream);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//-------------------
@@ -61,7 +60,6 @@ gosFX::ParticleCloud__Specification::ParticleCloud__Specification(
 ):
 	Effect__Specification(class_id)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	m_maxParticleCount = 0;
 	Check_Pointer(this);
 }
@@ -234,7 +232,6 @@ void
 {
 	Check_Object(this);
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	Effect__Specification::Copy(spec);
 
@@ -243,7 +240,6 @@ void
 	// Copy the curves
 	//----------------
 	//
-	gos_PushCurrentHeap(Heap);
 	m_startingPopulation = spec->m_startingPopulation;
 	m_particlesPerSecond = spec->m_particlesPerSecond;
 	m_emitterSizeX = spec->m_emitterSizeX;
@@ -265,7 +261,6 @@ void
 	m_pBlue = spec->m_pBlue;
 	m_pAlpha = spec->m_pAlpha;
 	m_maxParticleCount = spec->m_maxParticleCount;
-	gos_PopCurrentHeap();
 }
 
 //############################################################################
@@ -281,7 +276,6 @@ void
 	gosFX::ParticleCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == Heap);
 	DefaultData =
 		new ClassData(
 			ParticleCloudClassID,
@@ -314,7 +308,6 @@ gosFX::ParticleCloud::ParticleCloud(
 {
 	Check_Pointer(this);
 	Check_Object(spec);
-	Verify(gos_GetCurrentHeap() == Heap);
 
 	//
 	//------------------------------------------------

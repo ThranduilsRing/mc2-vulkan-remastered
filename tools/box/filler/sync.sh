@@ -4,7 +4,7 @@
 # Fetches the nifty tip from the incremental git bundle, builds it (clang-20 + ccache, -j16 on cores 32-47, nice 19) and swaps
 # exe + shaders into /workspace/filler/install (a cp -al clone of /workspace/gamerun/install). Writes /workspace/filler/current_sha last.
 set -euo pipefail
-export GIT_LFS_SKIP_SMUDGE=1   # LFS objects (3rdparty.zip) are not on the box and not needed for the Linux build
+export GIT_LFS_SKIP_SMUDGE=1   # LFS objects are not on the box and not needed for the Linux build
 F=/workspace/filler
 B=${1:-$F/incoming/nifty.bundle}
 mkdir -p $F/incoming $F/results $F/tmp $F/logs

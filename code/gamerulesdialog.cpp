@@ -6,6 +6,8 @@
 #include "gamerulesdialog.h"
 #include "mainmenu.h"
 #include "imgui.h"
+#include "../GuiRuntime/GuiRuntime.h"
+#include <algorithm>
 #include <cctype>
 #include <string>
 #include "mclib.h"
@@ -66,7 +68,7 @@ bool ruleActive( std::string_view key )
 		if ( k == key ) return false;
 	return true;
 }
-constexpr long kMountX = 169, kMountY = 200;
+constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
 constexpr std::size_t kModRows = 10;
 const auto& addons() { static const auto value = mc2::mods::catalogue("mods"); return value; }
 struct ModText { const char* id; const char* name; const char* description; };
@@ -80,11 +82,6 @@ constexpr ModText builtins[] = {
 	{"@jumpjets-all", "JUMP JETS FOR ALL", "Fit jump jets to any mech."}
 };
 constexpr std::string_view kCompatCore = "compat-core";
-// Owner 11-28: recommend, never force. The level names come from the AI rule's own labels so the text cannot drift.
-std::string compatCoreWarning() {
-	return "Makes most stock missions trivial. Recommended: AI set to " + std::string(mc2::rules::aiLabel(4)) + " or " +
-	       std::string(mc2::rules::aiLabel(5).substr(mc2::rules::aiLabel(5).find(": ") + 2)) + ".";
-}
 constexpr std::size_t kBuiltins = 7;
 // "@purchase-vehicles" is a row of this list but not a mod: it shows and edits the stored GameRules::purchaseVehicles rule (options.cfg GameRulesPurchaseVehicles).
 bool modOn(const mc2::rules::GameRules& g, std::string_view id) { return id == "@purchase-vehicles" ? g.purchaseVehicles : mc2::mods::selected(g.mods, id); }
@@ -106,8 +103,8 @@ std::string modName(std::size_t i) {
 std::string modDescription(std::size_t i) {
 	if (i < kBuiltins) return builtins[i].description;
 	const auto& a = addons()[i - kBuiltins];
-	if (a.id == kCompatCore) return std::string("Adds every MC2X and MCO mech, vehicle and model to the stock campaign. ") + compatCoreWarning();
-	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Adds the " + std::string(a.id == "mc2x-compat" ? "MC2X" : "MCO") + " mechs, vehicles and models to the stock campaign.";
+	if (a.id == kCompatCore) return "Uses MC2X and MCO mech models in the stock campaign.";
+	if (a.id == "mc2x-compat" || a.id == "mco-compat") return "Uses " + std::string(a.id == "mc2x-compat" ? "MC2X" : "MCO") + " mech models in the stock campaign.";
 	if (a.id == "core_unlocks") return "Buy Clan Gauss Rifles and ER PPCs.";
 	if (a.id == "sample_equipment") return "Adds a harder-hitting medium laser.";
 	if (a.id == "sample_new_variant") return "Adds an Atlas with ER PPC and large laser.";
@@ -152,9 +149,10 @@ GameRulesDialog::~GameRulesDialog() = default;
 bool GameRulesDialog::init()
 {
 	if ( s_instance ) return true;
-	if ( mc2::rules::kRuleCount > kPageRows )
+	const std::size_t visibleRules = slotOfRule( mc2::rules::kRuleCount );
+	if ( visibleRules > kPageRows )
 	{
-		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} rules but mcl_gamerules.fit has {} rows; dialog disabled", mc2::rules::kRuleCount, kPageRows );
+		MC2_LOG( Ui, Error, "[GAME_RULES] the descriptor table has {} visible rules but mcl_gamerules.fit has {} rows; dialog disabled", visibleRules, kPageRows );
 		return false;
 	}
 	auto d = std::make_unique<GameRulesDialog>();
@@ -170,19 +168,12 @@ bool GameRulesDialog::init()
 		return false;
 	}
 	if (!d->modsPanel.tryInitDefsOnly("mcl_gamerules.fit")) return false;
+	if (!d->useSoloMissionFrame(kMountX, kMountY, false) || !d->modsPanel.useSoloMissionFrame(kMountX + kModsX, kMountY, true)) return false;
 	d->modsPanel.owner = d.get();
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.accept", false);
 	d->modsPanel.setDefsElementVisible("game.mcl_gamerules.button.back", false);
 	d->setDefsElementVisible("game.mcl_gamerules.text.description", true);
 	for ( const char* k : kAiKeys ) { d->setDefsElementVisible( aiKey( k ), false ); d->modsPanel.setDefsElementVisible( aiKey( k ), false ); }
-	if (addons().size() + kBuiltins > kModRows) {
-		d->modsScroll.init(0, 0, 16, 360);
-		d->modsScroll.setOrange();
-		d->modsScroll.SetScrollMax(static_cast<float>(addons().size() + kBuiltins - kModRows));
-		// A scroll bar reports every arrow click to its parent; without one an arrow click crashed (owner 11-29).
-		// Parent only, not a child: the dialog places, updates and renders the bar itself.
-		d->modsScroll.setParent(&d->modsPanel);
-	}
 	s_instance = std::move( d );
 	return true;
 }
@@ -196,9 +187,9 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	showFocus = false;
 	moveFocus( 1 );
 	moveTo( kMountX, kMountY );
-	modsPanel.moveTo(kMountX + 640, kMountY);
+	modsPanel.moveTo(kMountX + kModsX, kMountY);
 	modOffset = highlightedMod = 0;
-	modsScroll.SetScrollPos(0);
+	modsDrag = false;
 	// The compatibility base is picked from the campaign's manifest; shown read-only (upper case: see the value buttons).
 	std::string base = PlayerFrontEnd::activeBase();
 	campaignBase = PlayerFrontEnd::activeModId().empty() ? std::string{} : base;
@@ -282,20 +273,17 @@ void GameRulesDialog::refreshAi()
 		setDefsElementTextColor( aiKey( name ), l == techLevel ? sel : norm );
 		setDefsElementVisible( aiKey( name ), aiOpen );
 	}
-	// The open list covers the row below and the BACK button: hide what it covers.
+	// The open list covers the value button below it.
 	if ( ai + 1 < kPageRows )
 	{
 		const bool covered = aiOpen || aiHold > 0;	// a hidden button still hit-tests, so it is also disabled while covered
 		setDefsElementVisible( rowKey( "button", ai + 1 ), !covered && ruleOfSlot( ai + 1 ) < mc2::rules::kRuleCount );
 		setDefsElementDisabled( rowKey( "button", ai + 1 ), covered );
 	}
-	setDefsElementVisible( "game.mcl_gamerules.button.back", !aiOpen );
 }
 
 int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned long who)
 {
-	// modsScroll's arrows and tab: the bar already moved, update() reads the position. Its ids (101/102) overlap the row ids.
-	if (message == aMSG_SCROLLUP || message == aMSG_SCROLLDOWN || message == aMSG_SCROLLTO) return 0;
 	if (who >= kRowBase && who < kRowBase + kModRows) {
 		const auto i = who - kRowBase + owner->modOffset;
 		if (i >= addons().size() + kBuiltins || lockedBase(i)) return 0;
@@ -310,7 +298,7 @@ int GameRulesDialog::ModsPanel::handleMessage(unsigned long message, unsigned lo
 		const bool on = mc2::mods::selected(owner->working.mods, modId(i));
 		if (i >= kBuiltins && !on && !mc2::mods::conflict(addons()[i - kBuiltins], addons(), owner->working.mods).empty()) return 0;
 		mc2::mods::toggle(owner->working.mods, modId(i));
-		owner->modNotice = !on && modId(i) == kCompatCore ? std::string("MCO/MC2X MECHS ON. ") + compatCoreWarning() : std::string{};
+		owner->modNotice = !on && modId(i) == kCompatCore ? "MCO/MC2X MECH MODELS ON." : "";
 		owner->highlightedMod = static_cast<int>(i);
 		owner->refreshMods();
 		return 0;
@@ -478,18 +466,22 @@ void GameRulesDialog::update()
 	if ( aiHold > 0 && --aiHold == 0 ) refreshAi();
 	LogisticsScreen::update();
 	modsPanel.update();
-	if (addons().size() + kBuiltins > kModRows) {
-		float x, y, w, h, sx, sy, ox, oy;
-		if (modsPanel.getDefsElementScreenRect(rowKey("button", 0), x, y, w, h)) {
-			aObject::getCanvasTransform(sx, sy, ox, oy);
-			modsScroll.moveTo(static_cast<long>((x + w + 3 - ox) / sx), static_cast<long>((y - oy) / sy));
-			modsScroll.resize(12, static_cast<long>(h * kModRows / sy * 36 / 32));
+	const auto mouse = ImGui::GetIO().MousePos;
+	if (const int total = static_cast<int>(addons().size() + kBuiltins), maxOff = total - static_cast<int>(kModRows); maxOff > 0) {
+		float x, y, w, h, lx, ly, lw, lh;
+		int offset = modOffset;
+		if (modsTrack(x, y, w, h) && modsPanel.getDefsElementScreenRect(rowKey("text", 0), lx, ly, lw, lh)) {
+			const float thumbH = std::max(w, h * kModRows / total);
+			if (userInput->getMouseLeftButtonState() != MC2_MOUSE_DOWN) modsDrag = false;
+			else if (userInput->isLeftClick() && mouse.x >= x - w && mouse.x <= x + 2 * w && mouse.y >= y && mouse.y <= y + h) modsDrag = true;
+			if (modsDrag) offset = static_cast<int>((mouse.y - y - thumbH * 0.5f) / (h - thumbH) * maxOff + 0.5f);
+			float wheel = static_cast<float>(userInput->getMouseWheelDelta());	// > 0 = down, as the defs lists read it
+			if (wheel == 0) wheel = -GuiRuntime::GetMouseWheelDelta();
+			if (wheel != 0 && mouse.x >= lx && mouse.x <= x + 2 * w && mouse.y >= y && mouse.y <= y + h) offset += wheel > 0 ? 1 : -1;
 		}
-		modsScroll.update();
-		const int offset = static_cast<int>(modsScroll.GetScrollPos());
+		offset = std::clamp(offset, 0, maxOff);
 		if (offset != modOffset) { modOffset = offset; refreshMods(); }
 	}
-	const auto mouse = ImGui::GetIO().MousePos;
 	for (std::size_t row = 0; row < kModRows && row + modOffset < addons().size() + kBuiltins; ++row) {
 		float x, y, w, h;
 		if (modsPanel.getDefsElementScreenRect(rowKey("text", row), x, y, w, h) && mouse.x >= x && mouse.x <= x + 540 * w / 290 && mouse.y >= y && mouse.y <= y + h) {
@@ -567,9 +559,25 @@ void GameRulesDialog::render()
 	modsPanel.render(0, 0);
     if (highlightedMod >= modOffset && highlightedMod < modOffset + static_cast<int>(kModRows) && modsPanel.getDefsElementScreenRect(rowKey("text", highlightedMod - modOffset), hx, hy, hw, hh))
         drawDefsRect(hx - 2, hy, 540 * hw / 290, hh, kActiveValueColor, false);
-	if (addons().size() + kBuiltins > kModRows) {
-		aObject::beginGuiBridgeCanvas();
-		modsScroll.render();
-		aObject::endGuiBridge();
+	float x, y, w, h;
+	if (const int total = static_cast<int>(addons().size() + kBuiltins); total > static_cast<int>(kModRows) && modsTrack(x, y, w, h)) {
+		const float thumbH = std::max(w, h * kModRows / total);
+		const float thumbY = y + (h - thumbH) * modOffset / (total - static_cast<int>(kModRows));
+		drawDefsRect(x, y, w, h, kActiveColor, false);
+		drawDefsRect(x + 2, thumbY + 2, w - 4, thumbH - 4, modsDrag ? kActiveValueColor : kActiveColor, true);
 	}
+}
+
+// The mods list's scroll track: beside the value column, spanning exactly its kModRows rows (owner 12-03: the old bar overhung them).
+bool GameRulesDialog::modsTrack(float& x, float& y, float& w, float& h)
+{
+	float bx, by, bw, bh, lx, ly, lw, lh;
+	if (!modsPanel.getDefsElementScreenRect(rowKey("button", 0), bx, by, bw, bh) ||
+		!modsPanel.getDefsElementScreenRect(rowKey("button", kModRows - 1), lx, ly, lw, lh))
+		return false;
+	w = bh * 0.35f;
+	x = bx + bw + bh * 0.2f;
+	y = by;
+	h = ly + lh - by;
+	return true;
 }

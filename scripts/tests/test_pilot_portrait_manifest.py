@@ -10,13 +10,23 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import pilot_portrait_manifest as ppm  # noqa: E402
 
+def test_stock_mission_one_profiles_use_their_own_portraits():
+    manifest = json.loads((ROOT / "data/art/pilots/manifest.json").read_text())["pilots"]
+    for mission, roster, image in (("pmwflash", "pmp_flash", "06"), ("pmwlongshot", "pmp_longshot", "11"),
+                                   ("pmwhacksaw", "pmp_hacksaw", "08")):
+        assert manifest[mission] == manifest[roster] == f"data/art/pilots/{image}.png"
+
 def test_stock_and_fixture_mod_resolve_to_individual_files(capsys, tmp_path):
     # A repo-built fixture mod stands in for the installed mods (the owner install is never read).
-    make_mod(tmp_path, ROOT / "data/art/pilots")
+    mod = make_mod(tmp_path, ROOT / "data/art/pilots")
+    assert ppm.validate(tmp_path, ROOT)
+    ppm.write_mod(mod, ROOT / "data/art/pilots")
     problems = ppm.validate(tmp_path, ROOT)
     table = capsys.readouterr().out
     assert "pmp_flash\tstock\tdata/art/pilots/06.png" in table
     assert problems == []
+    (mod / "data/art/pilots/demo/30.png").unlink()
+    assert any("demo/30.png does not exist" in problem for problem in ppm.validate(tmp_path, ROOT))
 
 
 def test_atlas_cell_references_fail():
@@ -53,6 +63,20 @@ def test_import_slices_individual_portraits(tmp_path):
     own = Image.open(mod / manifest["pmwcustom"])
     assert own.size == (20, 28) and own.getpixel((10, 14))[:3] == (200, 30, 30)
     assert sorted(p.name for p in (mod / "data/art/pilots/demo").iterdir()) == ["30.png"]
+
+
+def test_archived_sheet_resolves_authored_portrait_and_blank_defaults(tmp_path):
+    stock = ROOT / "data/art/pilots"
+    mod = make_mod(tmp_path, stock)
+    sheet = mod / "data/art/sheet.tga"
+    content = sheet.read_bytes()
+    sheet.unlink()
+
+    manifest, files, _, _ = ppm.build_mod(mod, stock, read_sheet={"data/art/sheet.tga": content}.get)
+    portrait = manifest["pilots"]["pmwcustom"]
+    assert portrait == "data/art/pilots/demo/30.png"
+    assert files[portrait].getpixel((10, 14))[:3] == (200, 30, 30)
+    assert manifest["pilots"]["pmwblank"] == ppm.DEFAULT_FILE
 
 
 def test_deploy_backfills_manifests_only_for_mods_without_one(tmp_path):

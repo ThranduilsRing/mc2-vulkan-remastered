@@ -1178,15 +1178,6 @@ class Camera
 		                        const glm::vec3& mn,
 		                        const glm::vec3& mx) const;
 
-		// [LOW-CAMERA-TERRAIN-CULL-1 / FIX-2] As quadAabbInFrustum, but omits the
-		// near plane (index 4 in the {left,right,bottom,top,near,far} order) so the
-		// terrain LOD-chunk cull does not drop terrain near the eye at a low /
-		// grazing pitch. The other 5 planes (left/right/top/bottom/far) are tested
-		// identically — this is NOT a global cull-widen. Terrain-only; gated.
-		bool quadAabbInFrustumSkipNear (const float planes[6][4],
-		                                const glm::vec3& mn,
-		                                const glm::vec3& mx) const;
-
 		// F6 T2: per-frame frustum-planes cache, populated by Terrain::geometry
 		// once per frame before the setupTextures loop. Shared with
 		// TerrainQuad::setupTextures' water-corner admission path.

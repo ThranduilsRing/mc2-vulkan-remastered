@@ -63,9 +63,8 @@ def _run(argv: list[str], *, cwd: Path | None = None, env: dict | None = None,
     shown = label or " ".join(str(a) for a in argv)
     print(f"[sim_trace_diff] {shown}", flush=True)
     try:
-        proc = subprocess.run(argv, cwd=str(cwd) if cwd else None, env=env,
-                              capture_output=True, text=True, errors="replace",
-                              **console_child.child_kwargs(redirected=True))
+        proc = console_child.run_console(subprocess.run, argv, cwd=str(cwd) if cwd else None,
+                                         env=env, capture_output=True, text=True, errors="replace")
     except OSError as exc:
         raise SetupError(f"{shown} could not start: {exc}") from exc
     if proc.returncode:
@@ -125,9 +124,7 @@ def _prepare_worktree(path: Path, commit: str) -> None:
 
 
 def _ensure_deps(worktree: Path) -> None:
-    """Reuse bootstrap_worktree_build.ensure_deps (untracked 3rdparty binaries)."""
-    if (worktree / "3rdparty" / "lib" / "x64" / "SDL2.lib").is_file():
-        return
+    """Provision the shared SDL SDK via bootstrap_worktree_build.ensure_deps (idempotent)."""
     scripts = str(ROOT / "scripts")
     if scripts not in sys.path:
         sys.path.insert(0, scripts)
@@ -136,11 +133,9 @@ def _ensure_deps(worktree: Path) -> None:
     except ImportError as exc:
         raise SetupError(f"cannot import bootstrap_worktree_build: {exc}") from exc
     try:
-        bootstrap.ensure_deps(str(worktree), str(ROOT))
+        bootstrap.ensure_deps(str(worktree))
     except SystemExit as exc:
-        raise SetupError(f"3rdparty bootstrap exited {exc.code} for {worktree}") from exc
-    if not (worktree / "3rdparty" / "lib" / "x64" / "SDL2.lib").is_file():
-        raise SetupError(f"bootstrap did not populate {worktree / '3rdparty'}")
+        raise SetupError(f"dependency provisioning exited {exc.code} for {worktree}") from exc
 
 
 def _cmake_env() -> dict:

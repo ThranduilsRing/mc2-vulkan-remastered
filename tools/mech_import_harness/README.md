@@ -1,4 +1,4 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # mech_import_harness — game-free mech importer harness
 
 Exercise the mech GLB/FBX importer from the CLI **without launching MC2**. Turns
@@ -10,16 +10,17 @@ Meta-fix `MECH-IMPORT-HARNESS-1`. The harness is the rig the skeletal importer
 
 ## Slices
 
-- **1A (this) — inspect + validate.** Assimp-only; links nothing but
-  `assimp::assimp`. Reads the raw `aiScene` (skeleton, bones, inverse-bind
-  matrices, weights, animation clips) and reports / validates source-data
-  correctness. No MC2 coord conversion, no FK, no TG types, no export.
-- **1B — FK + pose dump** (later): links the mclib TG subset + a `stubs.cpp`
-  (copied from `tools/tgl_loader_standalone_spike`), runs the real MC2
-  skeleton/FK conversion, and `export-pose` writes a posed **OBJ** to open in
-  Blender. Cross-checked against `tools/mech_import/fk_bake.py` (numeric oracle).
-- **1C — game parity** (later): dumps the exact `GpuMechBone[]` the game uploads
-  to `GpuMechBatcher`, so a green harness guarantees a correct in-game skin.
+- **1A — inspect + validate.** Assimp-only. Reads the raw `aiScene` (skeleton, bones,
+  inverse-bind matrices, weights, animation clips) and reports / validates source-data
+  correctness.
+- **1B — FK + pose dump** (implemented): `pose` runs the shared MC2 skeleton/FK conversion
+  (`mclib/mech_skel_import.cpp`, the same TU the game importer links) and writes a posed
+  **OBJ** to open in Blender. Cross-checked against `tools/mech_import/fk_bake.py` (numeric oracle).
+- **1C — game parity** (implemented): `gpu-bones` dumps, as JSON, the `GpuMechBone[]` payload
+  built by the same shared functions, so a green harness guarantees a correct in-game skin.
+
+The harness links `assimp::assimp` plus `mclib/mech_skel_import.cpp` (Assimp + std only, no TG types,
+gameos or renderer).
 
 ## Build (standalone — does NOT touch the game's build64/)
 
@@ -33,6 +34,8 @@ cmake --build build64-harness --config RelWithDebInfo --target mech_import_harne
 ```
 build64-harness/RelWithDebInfo/mech_import_harness.exe inspect  <model.glb|.fbx>
 build64-harness/RelWithDebInfo/mech_import_harness.exe validate <model.glb|.fbx>
+build64-harness/RelWithDebInfo/mech_import_harness.exe pose      <model.glb|.fbx> --clip <name> --frame <n> [--out <pose.obj>] [--compare-rest]
+build64-harness/RelWithDebInfo/mech_import_harness.exe gpu-bones <model.glb|.fbx> (--clip <name> --frame <n> | --rest) [--out <bones.json>]
 ```
 
 `inspect` prints geometry, materials, skeleton (bones / root / parent hierarchy /

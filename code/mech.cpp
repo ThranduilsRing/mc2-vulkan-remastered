@@ -19,6 +19,13 @@ static int labHeatPoints(float value) {
 	return static_cast<int>(std::min(value, static_cast<float>(mc2::heat::maxLabPoints)));
 }
 
+bool Mover::isCombatHeatHigh() {
+	if (!isMech())
+		return false;
+	const auto& heat = static_cast<BattleMech*>(this)->heatState;
+	return int64_t{heat.heatMilli} * 4 > int64_t{heat.capacity} * 3;
+}
+
 mc2::heat::Salvo BattleMech::alphaSalvo() {
 	mc2::heat::Salvo salvo;
 	for (int w = numOther; w < numOther + numWeapons && w < mc2::heat::inventorySize; ++w)
@@ -101,6 +108,19 @@ void BattleMech::rederiveHeatCapacity() {
 		}
 	}
 	recomputeHeatCapacity();
+}
+
+void BattleMech::restoreLegacyMountMode()
+{
+	if (mountModeRestored || !LogisticsData::instance)
+		return;
+	const auto variant = LogisticsData::instance->getVariant(variantName);
+	if (!variant)
+		return;
+	long count = variant->get().getComponentCount();
+	std::vector<int> locations(static_cast<size_t>(count), -1);
+	variant->get().getComponentLocations(count, locations.data());
+	weaponsMountedByLocation = mc2::components::mountedByLocation(locations);
 }
 
 
@@ -923,7 +943,7 @@ void BattleMech::Save (PacketFilePtr file, long packetNum)
 	CopyTo(&data);
 
 	//PacketNum incremented in ObjectManager!!
-	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{data, heatState, 2, chassisHeatPoints, heatSinkAdjustmentPoints}, mc2::save::mechTag);
+	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::MechRecord{data, heatState, 3, chassisHeatPoints, heatSinkAdjustmentPoints, weaponsMountedByLocation}, mc2::save::mechTag);
 	if (bytes.empty()) Fatal(0, "Invalid mech ObjectSlot");
 	file->writePacket(packetNum, bytes.data(), static_cast<unsigned int>(bytes.size()), STORAGE_TYPE_ZLIB);
 }

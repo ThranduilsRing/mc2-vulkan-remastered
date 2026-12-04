@@ -9,9 +9,11 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 #include <share.h>
+#endif
 
 TEST_CASE("ObjectTypeManager refuses a failing pak and remains safely empty")
 {
@@ -90,6 +92,7 @@ TEST_CASE("ObjectTypeManager refuses a failing pak and remains safely empty")
     REQUIRE_FALSE(std::filesystem::exists(state.stem + "_missing.pak"));
     CHECK(manager.init((state.stem + "_missing").c_str(), 0, 0) != NO_ERR);
     empty();
+#ifdef _WIN32
     {
         struct LockedPak {
             int handle = -1;
@@ -100,6 +103,7 @@ TEST_CASE("ObjectTypeManager refuses a failing pak and remains safely empty")
         CHECK(manager.init(state.stem.c_str(), 0, 0) != NO_ERR);
         empty();
     }
+#endif
     {
         std::ofstream out(state.stem + ".pak", std::ios::binary | std::ios::trunc);
         const unsigned int header[4] = {0x12345678, 0, 0, 0};

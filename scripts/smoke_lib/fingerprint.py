@@ -24,6 +24,10 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Optional, Sequence
 from . import nofocus  # noqa: E402  (OWNER RULE: no window for any child process)
+if __package__ == "scripts.smoke_lib":
+    from scripts import console_child
+else:
+    import console_child
 
 FINGERPRINT_RE = re.compile(
     r"\[BUILD_FINGERPRINT v1\] "
@@ -76,10 +80,9 @@ def build_inputs_changed(paths: Sequence[str]) -> list[str]:
 
 def _git(repo_root, *args) -> Optional[str]:
     try:
-        return subprocess.check_output(
+        return console_child.run_console(subprocess.check_output,
             ["git", "-C", str(repo_root), *args], text=True,
-            stderr=subprocess.DEVNULL, timeout=30,
-            **nofocus.hidden_kwargs()).strip()
+            stderr=subprocess.DEVNULL, timeout=30).strip()
     except Exception:
         return None
 

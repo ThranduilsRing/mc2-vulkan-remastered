@@ -139,13 +139,13 @@ been dropped; see the release notes of each release for the fixed list):
 
 | # | Title | Status |
 |---|-------|--------|
-| [#10](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/10) | Enemies missing scripted moves | Open — brain-stall diagnostics added (`MC2_BRAIN_FREEZE_TRACE`) |
-| [#12](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/12) | Power generator glow upside-down | Open |
-| [#14](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/14) | Pop-up turrets visible while underground | Open |
-| [#17](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/17) | Mechs reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
-| [#23](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/23) | Mission planner background turns gray | Open |
-| [#26](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/26) | Cursor glitches in bottom 1/3 of screen | Open |
-| [#37](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues/37) | Expanded terrain | Open (feature request) |
+| [#10](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/10) | Enemies missing scripted moves | Open — brain-stall diagnostics added (`MC2_BRAIN_FREEZE_TRACE`) |
+| [#12](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/12) | Power generator glow upside-down | Open |
+| [#14](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/14) | Pop-up turrets visible while underground | Open |
+| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | Mechs reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
+| [#23](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/23) | Mission planner background turns gray | Open |
+| [#26](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/26) | Cursor glitches in bottom 1/3 of screen | Open |
+| [#37](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/37) | Expanded terrain | Open (feature request) |
 
 ## Troubleshooting
 
@@ -161,7 +161,7 @@ colormaps — re-import it with the CLI from its original install.
 third-party mods that predate this release. Some icon atlas files are
 resolution-sensitive and must stay at their original sizes.
 
-**No sound:** SDL2_mixer requires audio to be available at startup. Check that
+**No sound:** SDL3_mixer requires audio to be available at startup. Check that
 your default audio device is active before launching.
 
 **Editor won't launch:** `Mission Editor.exe` must run with CWD set to the

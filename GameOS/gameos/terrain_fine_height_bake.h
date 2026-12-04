@@ -20,4 +20,16 @@ inline void bake(const float* raw, int side, float* out) {
         for (int x = -1; x <= side; ++x)
             *out++ = cliffVisualHeight(tap, x, y);
 }
+
+// Interior taps have all four neighbours in the filtered apron.
+inline void bakeGradients(const float* filtered, int side, float* out) {
+    const size_t stride = static_cast<size_t>(side + 2);
+    for (int y = 0; y < side; ++y) {
+        const float* row = filtered + (y + 1) * stride + 1;
+        for (int x = 0; x < side; ++x, ++row) {
+            *out++ = -(row[1] - row[-1]) / 64.0f;
+            *out++ = (row[stride] - *(row - stride)) / 64.0f;
+        }
+    }
+}
 } // namespace terrain_fine_height
