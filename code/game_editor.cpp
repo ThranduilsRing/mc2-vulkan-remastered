@@ -28,6 +28,7 @@
 #include <bit>
 #include <cstdio>
 #include <cstring>
+#include <mdspan>
 #include <string_view>
 
 extern float zoomMax;
@@ -130,23 +131,30 @@ void result(std::expected<void, LoadError> edit) {
     if (!edit && ui_script::enabled())
         std::fprintf(stderr, "Editor command rejected: %s\n", status.c_str());
 }
-bool editValue(const char* label, editor::document::Scalar& value) {
+std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
-    if (auto* number = std::get_if<std::int64_t>(&value))
-        return ImGui::InputScalar(label, ImGuiDataType_S64, number, nullptr, nullptr, nullptr, enter);
-    if (auto* real = std::get_if<double>(&value))
-        return ImGui::InputDouble(label, real, 0, 0, "%.9g", enter);
-    if (auto* flag = std::get_if<bool>(&value)) return ImGui::Checkbox(label, flag);
+    if (auto* number = std::get_if<std::int64_t>(&value)) {
+        if (ImGui::InputScalar(label.data(), ImGuiDataType_S64, number, nullptr, nullptr, nullptr, enter)) return value;
+        return {};
+    }
+    if (auto* real = std::get_if<double>(&value)) {
+        if (ImGui::InputDouble(label.data(), real, 0, 0, "%.9g", enter)) return value;
+        return {};
+    }
+    if (auto* flag = std::get_if<bool>(&value)) {
+        if (ImGui::Checkbox(label.data(), flag)) return value;
+        return {};
+    }
     auto& text = std::get<std::string>(value);
     std::array<char, objectiveTextLimit + 1> buffer{};
     if (text.size() >= buffer.size()) {
-        ImGui::TextWrapped("%s: %s", label, text.c_str());
-        return false;
+        ImGui::TextWrapped("%s: %s", label.data(), text.c_str());
+        return {};
     }
     std::copy(text.begin(), text.end(), buffer.begin());
-    if (!ImGui::InputText(label, buffer.data(), buffer.size(), enter)) return false;
+    if (!ImGui::InputText(label.data(), buffer.data(), buffer.size(), enter)) return {};
     text = buffer.data();
-    return true;
+    return value;
 }
 
 void drawConditions(const editor::document::Objective& objective, std::size_t list) {
@@ -211,9 +219,9 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
                     if (areaPick == entry.section) ImGui::TextWrapped("Click the terrain to set the center.");
                 }
                 for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
-                    auto value = entry.payload[i];
-                    if (!editValue(fields[i].key.data(), value)) continue;
-                    result(history->setObjectivePayload(entry.section, fields[i].key, std::move(value)));
+                    auto value = editValue(fields[i].key, entry.payload[i]);
+                    if (!value) continue;
+                    result(history->setObjectivePayload(entry.section, fields[i].key, std::move(*value)));
                     edited = true;
                     break;
                 }
@@ -266,10 +274,9 @@ void drawObjectives() {
     }
     for (auto key : {"Title", "Description"}) {
         if (const auto* field = document->objectiveScalar(selection, key)) {
-            auto value = field->value;
-            if (editValue(key, value)) {
+            if (auto value = editValue(key, field->value)) {
                 ObjectiveTextDraft text;
-                text.literal = std::get<std::string>(std::move(value));
+                text.literal = std::get<std::string>(std::move(*value));
                 result(history->setObjectiveText(selection, key, text));
                 return;
             }
@@ -294,21 +301,23 @@ std::vector<PostcompVertex> terrainBeforeStroke;
 std::vector<bool> terrainTouched;
 std::uint64_t liveTerrainRevision = 0;
 
-void traceTerrain(const char* event) {
-    if (!ui_script::enabled() || !land || !land->mapData ||
+void traceTerrain(std::string_view event) {
+    if (!land || !land->mapData ||
         document->terrainSide() != static_cast<std::size_t>(land->realVerticesMapSide)) return;
-    const auto* blocks = land->mapData->getBlocks();
-    std::uint64_t hash = 14695981039346656037ULL;
-    bool matches = true;
-    for (const auto& tile : document->terrain()) {
-        const auto height = std::bit_cast<std::uint32_t>(blocks->elevation);
-        hash = (hash ^ height) * 1099511628211ULL;
-        hash = (hash ^ blocks->terrainType) * 1099511628211ULL;
-        matches &= height == std::bit_cast<std::uint32_t>(tile.elevation) && blocks->terrainType == tile.material;
-        ++blocks;
+    if (ui_script::enabled() || mc2_diag::tagRequested("EDITOR_TERRAIN")) {
+        const auto* blocks = land->mapData->getBlocks();
+        std::uint64_t hash = 14695981039346656037ULL;
+        bool matches = true;
+        for (const auto& tile : document->terrain()) {
+            const auto height = std::bit_cast<std::uint32_t>(blocks->elevation);
+            hash = (hash ^ height) * 1099511628211ULL;
+            hash = (hash ^ blocks->terrainType) * 1099511628211ULL;
+            matches &= height == std::bit_cast<std::uint32_t>(tile.elevation) && blocks->terrainType == tile.material;
+            ++blocks;
+        }
+        std::fprintf(stderr, "[EDITOR_TERRAIN v1] %.*s hash=%016llx document_match=%d\n",
+            static_cast<int>(event.size()), event.data(), static_cast<unsigned long long>(hash), matches);
     }
-    std::fprintf(stderr, "[EDITOR_TERRAIN v1] %s hash=%016llx document_match=%d\n", event,
-        static_cast<unsigned long long>(hash), matches);
 }
 
 void drawTerrainTools() {
@@ -344,6 +353,7 @@ void paintTerrain(const glm::vec3& hit, bool begin) {
     const auto side = static_cast<int>(document->terrainSide());
     if (side != land->realVerticesMapSide) return;
     auto* blocks = land->mapData->getBlocks();
+    const std::mdspan<PostcompVertex, std::dextents<int, 2>> vertices(blocks, side, side);
     const auto step = Terrain::worldUnitsPerVertex;
     const auto x = (hit.x - land->mapTopLeft3d.x) / step;
     const auto y = (land->mapTopLeft3d.y - hit.y) / step;
@@ -363,7 +373,7 @@ void paintTerrain(const glm::vec3& hit, bool begin) {
         int count = 0;
         for (int row = std::max(0, centerY - 1); row <= std::min(centerY + 1, side - 1); ++row)
             for (int col = std::max(0, centerX - 1); col <= std::min(centerX + 1, side - 1); ++col) {
-                sum += blocks[row * side + col].elevation;
+                sum += vertices[row, col].elevation;
                 ++count;
             }
         land->setVertexHeight(index, sum / count);
@@ -394,7 +404,7 @@ void paintTerrain(const glm::vec3& hit, bool begin) {
                 int count = 0;
                 for (const auto& [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}}) {
                     if (row + dy < 0 || row + dy >= side || col + dx < 0 || col + dx >= side) continue;
-                    sum += blocks[(row + dy) * side + col + dx].elevation;
+                    sum += vertices[row + dy, col + dx].elevation;
                     ++count;
                 }
                 height = current + (sum / count - current) * falloff;
@@ -454,7 +464,7 @@ void bind() {
     terrainBeforeStroke.clear();
     terrainTouched.clear();
     traceTerrain("load");
-    if (ui_script::enabled()) {
+    if (ui_script::enabled() || mc2_diag::tagRequested("EDITOR_MISSION_CAMERA")) {
         const auto* scale = document->find("Cameras", "NewScale");
         if (scale && !scale->value.empty()) {
             if (const auto* authored = std::get_if<double>(&scale->value.front()))
