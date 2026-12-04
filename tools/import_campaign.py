@@ -643,6 +643,7 @@ def release_campaigns(source_root, deploy, output):
         print(f"[campaigns] {source}: {result['status']}", flush=True)
         mod = mods / result["mod"]
         manifest = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
+        manifest["bundled"] = True
         manifests[mod] = manifest
         fit_dir = mod / "data/campaign"
         paths = {p.stem.lower(): p for p in fit_dir.iterdir() if p.suffix.lower() == ".fit"}

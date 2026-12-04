@@ -2,7 +2,8 @@
 
 Set `MC2_CAMPAIGN_SOURCES` to a directory containing the original inputs under
 the paths below. Extract the Omnitech installers with innoextract and the Wolfman
-Clickteam installers with cicdec into the named directories. Use the original
+Clickteam installers with cicdec into the named directories. Use `cicdec -v 24`
+for the WRC and TCE installers. Use the original
 installed content for the named base folders. The release builder runs the
 campaign importer against a disposable copy of stock gamedata and packages the
 selected campaign FITs and their compatibility dependencies. Each source size
@@ -15,11 +16,11 @@ in backticks. Source dates use the original campaign content or readme.
 | --- | --- | --- | --- | --- | --- |
 | `MechCommanderOmnitech` | `campaign` | Exodus (Omnitech, 2012-08) | Vlada "Magic" Stevanovic | MCOsetup628.exe, 455,631,776 B | MCO |
 | `MechCommanderOmnitech` | `mw2mercs` | MechWarrior 2 Mercenaries (Omnitech, 2014-11) | Vlada "Magic" Stevanovic | MCOsetup628.exe, 455,631,776 B | MCO |
-| `MC2X-CVE-G` | `main_campaign` | Carver V (MC2X, R08) | Microsoft / FASA; Wolfman (MC2X edition) | MC2X-CVE-G.exe, 1,035,539,884 B | no stated terms |
+| `MC2X-CVE-G` | `main_campaign` | Carver V (MC2X, R08) | Microsoft / FASA; Wolfman (MC2X edition) | MC2X-CVE-G.exe, 1,035,539,884 B | Wolfman |
 | `MCO-Carver5` | `carver v original` | Carver V (Omnitech, 2002-01) | Microsoft / FASA; Omnitech team | Carver5OForMCOsetup.exe, 53,038,416 B | MCO |
 | `MC2-Exodus` | `exodus` | Exodus (MC2, v1.1) | Vlada "Magic" Stevanovic | Exodus_Campaign_11.exe in Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
 | `MC2-MagicExpansion` | `campaign` | Magic Expansion (MC2, 2003-07) | Vlada "Magic" Stevanovic | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `MC2X-REAP3` | `reap3_campaign` | REAP3 (MC2X, R66) | Wolfman | MC2X-REAP3-G.exe, 1,077,278,503 B | no stated terms |
+| `MC2X-REAP3` | `reap3_campaign` | REAP3 (MC2X, R66) | Wolfman | MC2X-REAP3-G.exe, 1,077,278,503 B | Wolfman |
 | `CarverVRedux.2/app` | `carver5redux` | Carver V - Marik Intervention (Omnitech, v2) | Author unconfirmed | CarverVRedux.2.exe, 130,633,798 B | no stated terms |
 | `ClanEagleForMCOsetup/app` | `eagle_2.01` | Clan Eagle (Omnitech, v2.01) | TopAce | ClanEagleForMCOsetup.exe, 19,924,052 B | MCO + adaptation note |
 | `ClanWarsForMCOsetup/app` | `clan wars` | Clan Wars (Omnitech, 2015-07) | nicosuave | ClanWarsForMCOsetup.exe, 12,071,849 B | MCO |
@@ -30,21 +31,22 @@ in backticks. Source dates use the original campaign content or readme.
 | `VolstandForMCOsetup/app` | `volstand` | The Liberation of Volstand (Omnitech, 2012-08) | Head Hunter 001 | VolstandForMCOsetup.exe, 9,627,615 B | MCO + adaptation note |
 | `WolfDragoonsForMCOsetup/app` | `wolfsdragoons` | Wolf's Dragoons (Omnitech, 2011-05) | Mechlab | WolfDragoonsForMCOsetup.exe, 26,740,083 B | MCO + adaptation note |
 | `borderworlds/mc2_DarkGray_Borderworlds_v1.4.zip` | `campaign_dark_gray_borderworlds` | Dark Gray - Border Worlds (MC2X, v1.4) | Author unconfirmed | mc2_DarkGray_Borderworlds_v1.4.zip, 441,880,474 B | no stated terms |
-| `driftwood-r03` | `main_campaign` | Driftwood (MC2X, R03) | Wolfman | MC2X-DWE-G.exe, 866,196,768 B | no stated terms |
-| `mothers-clan` | `main_campaign` | Mother's Clan (MC2X, R05) | Wolfman | MC2X-MCE-G.exe, 717,589,234 B | no stated terms |
-| `reap-original` | `reap_campaign` | REAP PMC Projects (MC2X, R52) | Wolfman | MC2X-REAP-G.exe, 888,902,805 B | no stated terms |
-| `wolfman-MC2X-DEE` | `campaign` | Dead End (MC2X, 2005-11) | Wolfman | wolfman-MC2X-DEE.exe, 437,836,717 B | no stated terms |
-| `wolfman-MC2X-HPE` | `campaign` | The Houdini Project (MC2X, 2005-11) | Wolfman | wolfman-MC2X-HPE.exe, 367,175,023 B | no stated terms |
-| `wolfman-MC2X-RWC` | `campaign` | Rebirth of the White Company (MC2X, 2005-11) | StarFox and Wolfman | wolfman-MC2X-RWC.exe, 321,278,407 B | no stated terms |
-| `wolfman-MC2X-TCE` | `campaign` | Dark Rain (MC2X TCE, 2006-01) | Wolfman | wolfman-MC2X-TCE.exe, 506,624,279 B | no stated terms |
-| `wolfman-MC2X-TCE` | `mc2xtest1` | Pictures of a Rebellion (MC2X TCE, 2004-07) | Wolfman | wolfman-MC2X-TCE.exe, 506,624,279 B | no stated terms |
-| `tangomaster` | `main_campaign` | TangoMaster (MC2X, Revision 05) | Wolfman | wolfman-MC2X-TME-G.exe, 666,117,138 B | no stated terms |
-| `uprise` | `main_campaign` | Uprise (MC2X, Revision 01) | Wolfman | wolfman-MC2X-URE-G.exe, 905,471,982 B | no stated terms |
-| `warlords-of-the-rim-colonies` | `main_campaign` | Warlords of the Rim Colonies (MC2X, 2018-03) | Wolfman | wolfman-MC2X-WRC-G.exe, 868,949,905 B | no stated terms |
+| `driftwood-r03` | `main_campaign` | Driftwood (MC2X, R03) | Wolfman | MC2X-DWE-G.exe, 866,196,768 B | Wolfman |
+| `mothers-clan` | `main_campaign` | Mother's Clan (MC2X, R05) | Wolfman | MC2X-MCE-G.exe, 717,589,234 B | Wolfman |
+| `reap-original` | `reap_campaign` | REAP PMC Projects (MC2X, R52) | Wolfman | MC2X-REAP-G.exe, 888,902,805 B | Wolfman |
+| `reap2` | `reap2_campaign` | REAP2 (MC2X, R55) | Wolfman | MC2X-REAP2-G.exe, 1,143,650,361 B | Wolfman |
+| `wolfman-MC2X-DEE` | `campaign` | Dead End (MC2X, Revision 06) | Wolfman | wolfman-MC2X-DEE.exe, 437,836,717 B | Wolfman |
+| `wolfman-MC2X-HPE` | `campaign` | The Houdini Project (MC2X, Revision 02) | Wolfman | wolfman-MC2X-HPE.exe, 367,175,023 B | Wolfman |
+| `wolfman-MC2X-RWC` | `campaign` | Rebirth of the White Company (MC2X, Revision 04) | StarFox and Wolfman | wolfman-MC2X-RWC.exe, 321,278,407 B | Wolfman |
+| `tce-v24` | `campaign` | Dark Rain (MC2X TCE, Revision 03) | Wolfman | wolfman-MC2X-TCE.exe, 506,624,279 B | Wolfman |
+| `tce-v24` | `mc2xtest1` | Pictures of a Rebellion (MC2X TCE, Revision 03) | Wolfman | wolfman-MC2X-TCE.exe, 506,624,279 B | Wolfman |
+| `tangomaster` | `main_campaign` | TangoMaster (MC2X, Revision 05) | Wolfman | wolfman-MC2X-TME-G.exe, 666,117,138 B | Wolfman |
+| `uprise` | `main_campaign` | Uprise (MC2X, Revision 01) | Wolfman | wolfman-MC2X-URE-G.exe, 905,471,982 B | Wolfman |
+| `wrc-v24` | `main_campaign` | Warlords of the Rim Colonies (MC2X, Revision 05) | Wolfman | wolfman-MC2X-WRC-G.exe, 868,949,905 B | Wolfman |
 | `DarkRain` | `dark rain_campaign` | Dark Rain (legacy MC2, 2006-01) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
 | `PicturesOfARebeliion` | `pictures of a rebellion` | Pictures of a Rebellion (legacy MC2, 2004-07) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
 | `TangoMaster-legacy` | `tangomaster_campaign` | TangoMaster (legacy MC2, Revision 03) | Wolfman | Magic_MC2_archive.zip, 49,120,406 B shared | no stated terms |
-| `Keid-V` | `ycr` | Young Clan Rebellion (Keid V, 2026-06) | Author unconfirmed | Keid V.zip, 15,538,202 B | no stated terms |
+| `Keid-V` | `ycr` | Young Clan Rebellion (Keid V, 2026-06) | SirRunOn | Keid V.zip, 15,538,202 B | no stated terms |
 
 **MCO** quotes from `MCO EULA.txt` and `MCO EULA campaigns.txt`.
 
@@ -63,6 +65,13 @@ distribute the Art Assets on a non-commercial basis only.”
 > If the original author(s) think that this is inappropriate, we will remove
 > the campaign and download link to this campaign.
 
+**Wolfman** quotes from the MC2X readmes. The newer editions substitute the
+package name for “wolfman-MC2X”.
+
+> wolfman-MC2X is for non-commercial enterprise only !
+>
+> Read Microsoft's Shared Source Limited Permissive License for use of MechCommander® 2 carefully.
+
 ## Copies and editions
 
 | Group | Copies found | Selection and evidence |
@@ -75,7 +84,7 @@ distribute the Art Assets on a non-commercial basis only.”
 | Dark Rain and Pictures of a Rebellion | Magic archive, installed DarkRain and PicturesOfARebeliion, standalone installers, TCE entries | Keep the legacy MC2 and MC2X TCE editions. Prefer the supplied Magic archive and TCE sources, owner to confirm. |
 | Metropolitan | MC2X CVE-G, DEE tutorial, HPE tutorial, MCE test FIT, Border Worlds test FIT, several generated Test Mission Collection FITs, and MC2X design builds | Exclude test campaign entries from New Campaign. Keep mission assets where the selected importer includes them. |
 | Desert Fox | DesertFoxForMCOsetup, raw desertfoxformcosetup, and desert-fox-478ca2f8 | Keep one import from the installer. Same campaign FIT stem and 2003-09 source FIT date. |
-| REAP | REAP-G, REAP2-G installer, REAP3-G, installed reap-pmc-projects and reap3 | Keep PMC Projects and REAP3. Their source FITs start different missions, reap01 and reap3m01. REAP2 lineage owner to confirm. |
+| REAP | REAP-G, REAP2-G, REAP3-G, installed reap-pmc-projects, reap2 and reap3 | Keep all three campaigns. Their source FITs start different missions, reap01, m01 and reap3m01. |
 
 BattleTech 2018 and MW5 content is outside the release. Sample mods, probes,
 test campaign entries and raw source installs stay out of the campaign ZIPs.
