@@ -32,14 +32,8 @@ into that folder. Folder contents merge — do not extract into subfolders.
 | `mc2-remastered-engine.zip` | `mc2.exe`, shaders, DLLs, Mission Editor, tools | yes |
 | `mc2-gamedata.zip` | Game archives, maps, sounds, configs | yes |
 | `mc2-movies.zip` | BIK cinematics | optional (gameplay works without intros) |
-| `mc2-burnins-4x-pt1.zip` | 4× upscaled mission lightmaps (part 1) | optional but recommended |
-| `mc2-burnins-4x-pt2.zip` | 4× upscaled mission lightmaps (part 2) | optional but recommended |
 | `mc2-art.zip` | 4× upscaled UI and art textures | optional but recommended |
 | `mc2-tgl.zip` | 4× upscaled 3D-model textures | optional but recommended |
-
-The `burnins-4x` zips are technically optional — the game falls back to
-stock-resolution lightmaps inside the FST archives — but terrain colormaps
-look noticeably blurry without them.
 
 The game-data zip contains stock assets under the accompanying Microsoft
 license terms, including non-commercial restrictions. The maintainer must

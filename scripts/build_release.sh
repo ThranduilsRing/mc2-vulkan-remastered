@@ -6,12 +6,10 @@
 # instead of 4× upscaled). The packaging step had been done manually and the
 # overlay was forgotten. This script codifies the recipe so it cannot regress.
 #
-# Output: 7 zips in release_assets/ — engine, gamedata (no loose burnins,
-# no .BIK), burnins-4x-pt1, burnins-4x-pt2 (overlay split into two halves
-# to stay under GitHub's 2 GB per-asset cap; combined raw-deflate of the
-# 4x-upscaled overlay was 2.3 GB in v0.3), art, tgl, movies. Burnins are
-# an optional overlay — FST archives carry stock-resolution fallbacks,
-# and either part can be applied independently. Movies (data/movies/*.BIK,
+# Output: zips in release_assets/ — engine, gamedata (no loose burnins,
+# no .BIK), art, tgl, movies. The April 4x burn-in overlay is no longer
+# shipped (owner 12-04: never loaded, the .burnin.jpg colormap wins; the
+# stock-res burnins inside stock.mc2pak remain the fallback). Movies (data/movies/*.BIK,
 # ~100 MB) ship in their own zip so end users can skip them — gameplay
 # works without intro cinematics, and bundling them into gamedata.zip
 # would needlessly inflate the must-download path.
@@ -113,7 +111,7 @@ disk_guard() {   # $1=path  $2=need-gb  $3=label
     fi
     return 0
 }
-disk_guard "$OUTDIR"          20 "release re-cut (7 zips)"
+disk_guard "$OUTDIR"          20 "release re-cut (5 zips)"
 disk_guard "${TMPDIR:-/tmp}"   8 "release staging tree (mktemp -d)"
 
 mkdir -p "$OUTDIR"
@@ -158,44 +156,8 @@ for source, relative, _ in profile:
 shutil.copyfile(repo / 'THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
 PY
 
-# ---------- mc2-burnins-4x.zip ----------
-# Verify all source burnins are 4× upscaled (any stock-resolution file would
-# defeat the point of the overlay). 4× of stock 1280/1536/768 is 5120/6144/3072.
-echo "[burnins-4x] verifying source dimensions"
-bad=0
-for f in "$SRCDATA"/textures/burnin_4x/*.burnin.tga; do
-    [ -f "$f" ] || continue
-    dim=$(xxd -s 12 -l 4 -p "$f")
-    case "$dim" in
-        00140014|00180018|000c000c) ;;
-        *) echo "  WRONG: $f -> $dim"; bad=1 ;;
-    esac
-done
-[ "$bad" -eq 0 ] || { echo "[burnins-4x] aborting — non-4× file in burnin_4x/"; exit 1; }
-
-# Split into two parts so each zip stays under GitHub's 2 GB per-asset cap.
-# Part 1: campaign-A missions (mc2_NN.burnin.tga).
-# Part 2: campaign-M missions (mc2_mNN), tutorials (tut_NN), and e3demo.
-mkdir -p "$STAGE/burnins-pt1/data/textures" "$STAGE/burnins-pt2/data/textures"
-for f in "$SRCDATA"/textures/burnin_4x/*.burnin.tga; do
-    [ -f "$f" ] || continue
-    name=$(basename "$f")
-    case "$name" in
-        mc2_m*|tut_*|e3demo*) cp -f "$f" "$STAGE/burnins-pt2/data/textures/" ;;
-        mc2_*)                cp -f "$f" "$STAGE/burnins-pt1/data/textures/" ;;
-        *)                    cp -f "$f" "$STAGE/burnins-pt2/data/textures/" ;;
-    esac
-done
-rm -f "$OUTDIR/mc2-burnins-4x-pt1.zip" "$OUTDIR/mc2-burnins-4x-pt2.zip"
-py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/burnins-pt1"
-py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/burnins-pt2"
-( cd "$STAGE/burnins-pt1" && z "$OUTDIR/mc2-burnins-4x-pt1.zip" data ) >/dev/null
-( cd "$STAGE/burnins-pt2" && z "$OUTDIR/mc2-burnins-4x-pt2.zip" data ) >/dev/null
-echo "[burnins-4x-pt1] $(ls -lh "$OUTDIR/mc2-burnins-4x-pt1.zip" | awk '{print $5}')"
-echo "[burnins-4x-pt2] $(ls -lh "$OUTDIR/mc2-burnins-4x-pt2.zip" | awk '{print $5}')"
-
 # ---------- mc2-gamedata.zip ----------
-# Everything in DEPLOY/data/ except burnin .tga (now in mc2-burnins-4x.zip)
+# Everything in DEPLOY/data/ except loose burnin .tga (never shipped; stock.mc2pak carries the stock-res fallback)
 # and movies/*.BIK (now in mc2-movies.zip). Root FSTs are import inputs;
 # their verified stock pak is the only archive representation shipped.
 echo "[gamedata] staging"
