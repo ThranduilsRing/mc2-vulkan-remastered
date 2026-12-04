@@ -166,11 +166,10 @@ def test_gate_row_charter_names_cost_and_defect_class():
             assert (datetime.date.today() - datetime.date.fromisoformat(last_catch.split(",")[0])).days <= 21, name
 
 
-def test_mission_load_runs_on_the_clone_worker(monkeypatch):
-    """mission-load is read-only: it joins determinism on worker B's clone instead of serialising behind tier1 on worker A."""
-    assert "mission-load" in gate.CLONE_SAFE_ROWS
+def test_mission_load_can_target_the_box_install():
     command = dict((n, c) for n, c, _ in gate.plan(1))["mission-load"]
-    assert "--exe" in command and "--install" not in command   # --exe is what the clone remap rewrites
+    assert "--exe" in command and "--install" not in command
+    assert gate.box_smoke_row(command, {}).endswith(' --exe "$I/mc2"')
 
 
 @pytest.mark.parametrize("reused", [False, True])
@@ -201,7 +200,7 @@ def test_gate_budget_is_advisory_and_excludes_lease_wait(monkeypatch, capsys, tm
     assert "head=abc123" in line and line.index("tier1=900s") < line.index("deploy=855s")   # slowest first, for the orchestrator tick
 
 
-def test_child_lease_wait_is_excluded_from_gate_budget(tmp_path, monkeypatch, capsys):
+def test_child_lease_wait_is_excluded_from_gate_budget(tmp_path, monkeypatch, capsys, local_gate_host):
     import json
     monkeypatch.setattr(gate, "git", lambda *a: "head")
     monkeypatch.setattr(gate, "log_lease_holders", lambda: None)
@@ -244,7 +243,7 @@ def _budget_fixture(monkeypatch):
     monkeypatch.setattr(gate, "FAILED_STAGES", [])
 
 
-def test_child_lease_timeout_wait_is_excluded_from_gate_budget(tmp_path, monkeypatch, capsys):
+def test_child_lease_timeout_wait_is_excluded_from_gate_budget(tmp_path, monkeypatch, capsys, local_gate_host):
     """The real run_smoke.main() lease-timeout exit (no report.json yet) under the real gate.execute()."""
     from unittest.mock import patch
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -282,7 +281,7 @@ def test_child_lease_timeout_wait_is_excluded_from_gate_budget(tmp_path, monkeyp
     assert "[GATE_BUDGET] OVER" not in capsys.readouterr().out
 
 
-def test_gate_own_lease_timeout_is_lease_wait(tmp_path, monkeypatch, capsys):
+def test_gate_own_lease_timeout_is_lease_wait(tmp_path, monkeypatch, capsys, local_gate_host):
     """A capture row whose own host hold times out never runs its child: the wait is lease wait, not stage time."""
     from smoke_lib import host_lease
     _budget_fixture(monkeypatch)
