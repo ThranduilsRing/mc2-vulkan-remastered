@@ -52,7 +52,7 @@ struct Entry {
 	bool viaStripAlias = false; // served by the size-stripped alias (data/tgl/128/x.tga -> loose data/tgl/x.tga)
 	SourceRecord source;        // authority of this candidate (equals its index in candidates())
 	std::shared_ptr<PakZip> pak;
-	std::string packKey;       // pack member holding the bytes when it is not `key`: a lossless "<name>.ktx2" served as the legacy "<name>"
+	std::string packKey;       // Physical pack member when its name differs from the logical key.
 	const std::string& member() const { return packKey.empty() ? key : packKey; }
 };
 

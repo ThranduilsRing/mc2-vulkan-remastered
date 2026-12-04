@@ -360,6 +360,9 @@ def test_release_shared_packs_keep_the_original_owners(tmp_path):
         for name in packs:
             outer.write(tmp_path / name, name)
     assert not scan(archive)
+    with zipfile.ZipFile(tmp_path / "paks/shared-1.mc2pak") as pack:
+        assert dict(pack_members(pack))[rel].file_size == 4
+        assert pack.read(rel) == b"same"
 
 
 def test_release_sound_pack_dedupes_bytes_without_flattening_overrides(tmp_path):
@@ -383,9 +386,6 @@ def test_release_sound_pack_dedupes_bytes_without_flattening_overrides(tmp_path)
         assert pa.zread(archive, "mods/campaign/" + name) == b"override"
         assert pa.zread(archive, "mods/campaign/data/sound/repeat.wav") == b"override"
         assert sum(not entry.startswith("mc2pak.") for entry in archive.namelist()) == 2
-    with zipfile.ZipFile(tmp_path / "paks/shared-1.mc2pak") as pack:
-        assert dict(pack_members(pack))[rel].file_size == 4
-        assert pack.read(rel) == b"same"
 
 
 def test_ui_fonts_roundtrip(tmp_path):
