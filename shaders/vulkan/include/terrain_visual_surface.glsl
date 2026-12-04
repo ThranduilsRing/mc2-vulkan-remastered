@@ -6,7 +6,15 @@ float hiresEdgeW(int fx, int fy) {
     int d = min(min(fx, fy), min(maxF - fx, maxF - fy));
     return clamp(float(d) * 0.125, 0.0, 1.0);
 }
-float hiresFineAt(int fx, int fy) { return cliffVisualHeight(ivec2(fx, fy)); }
+float hiresFineAt(int fx, int fy) {
+#ifdef TERRAIN_BAKED_CLIFF_HEIGHT
+    // Same filtered plane as the terrain fragment shader, with a one-cell apron.
+    int side = uT.visualSide;
+    if (fx >= -1 && fy >= -1 && fx <= side && fy <= side)
+        return heightsFine[3 * side * side + (fy + 1) * (side + 2) + fx + 1];
+#endif
+    return cliffVisualHeight(ivec2(fx, fy));
+}
 float hiresCornerH(int cx, int cy) {
     cx = clamp(cx, 0, uT.mapSide - 1);
     cy = clamp(cy, 0, uT.mapSide - 1);
