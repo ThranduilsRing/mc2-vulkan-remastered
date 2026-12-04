@@ -242,6 +242,7 @@ struct HudDrawCall {
     DWORD                    foregroundColor; // kHudTextQuadBatch only
     bool                     scaleExempt = false; // skip s_hud_scale shrink (cursor, modal dialogs)
     bool                     canvasExempt = false; // skip 16:9 HUD-canvas remap (cursor, world-anchored overlays, dialogs)
+    bool                     fullDrawable = false;
 };
 
 

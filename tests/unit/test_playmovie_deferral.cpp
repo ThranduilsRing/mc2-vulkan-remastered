@@ -176,3 +176,25 @@ TEST_CASE("ControlGui::playMovie from the sim worker defers the decoder open to 
     CHECK(probe.opens == 1);
     CHECK(probe.opensWithoutRender == 0);
 }
+
+TEST_CASE("VideoQuad/fullscreen fits the drawable at the source aspect")
+{
+    for (const int drawableW : {1440, 1920, 2520}) {
+        constexpr int drawableH = 1080;
+        constexpr int logicalW = 800, logicalH = 600;
+        const double pixelAspect = (double(drawableW) * logicalH) / (double(drawableH) * logicalW);
+        for (const int sourceH : {180, 240, 300}) {
+            float x0, y0, x1, y1;
+            computeLetterboxQuad(320, sourceH, 1.0, 0, 0, logicalW, logicalH,
+                                 x0, y0, x1, y1, pixelAspect);
+            const double imageW = (x1 - x0) * (double(drawableW) / logicalW);
+            const double imageH = (y1 - y0) * (double(drawableH) / logicalH);
+            CHECK(imageW / imageH == doctest::Approx(320.0 / sourceH));
+            CHECK(imageW <= drawableW + 0.01);
+            CHECK(imageH <= drawableH + 0.01);
+            CHECK(std::max(imageW / drawableW, imageH / drawableH) == doctest::Approx(1.0));
+            CHECK(x0 + x1 == doctest::Approx(logicalW));
+            CHECK(y0 + y1 == doctest::Approx(logicalH));
+        }
+    }
+}

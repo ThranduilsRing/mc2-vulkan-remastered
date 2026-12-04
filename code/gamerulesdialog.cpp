@@ -194,7 +194,7 @@ void GameRulesDialog::begin( const mc2::rules::GameRules& start, bool campaignSt
 	std::string base = PlayerFrontEnd::activeBase();
 	campaignBase = PlayerFrontEnd::activeModId().empty() ? std::string{} : base;
 	for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-	modsTitle = "MODS  -  BASE: " + (base.empty() ? std::string("NONE") : base);
+	modsTitle = "MODS - BASE: " + (base.empty() ? std::string("NONE") : base);
 	status = RUNNING;
 	bDone = false;
 	refreshRows();

@@ -503,7 +503,7 @@ void gosRenderer::flushHUDBatch()
             const float lx = static_cast<float>(width_)  * (static_cast<float>(bx) / dw);
             const float ly = static_cast<float>(height_) * (static_cast<float>(by) / dh);
             for (HudDrawCall& call : hudBatch_) {
-                if (hudCanvas && call.canvasExempt)
+                if (call.fullDrawable || (hudCanvas && call.canvasExempt))
                     continue;   // cursor, world-anchored overlays, modals stay full-space
                 for (gos_VERTEX& v : call.vertices) {
                     v.x = v.x * fx + lx;
