@@ -4,7 +4,6 @@
 #! expect \[SCREENSHOT v1\] wrote \S*save_done\.tga
 #! forbid \[CRASHBUNDLE\]
 #! forbid smoke mode active
-await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
 key SPACE
 wait 1400

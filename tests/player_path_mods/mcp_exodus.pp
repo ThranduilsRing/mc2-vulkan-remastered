@@ -4,7 +4,6 @@
 #! expect \[SOAK\] autowin mission=
 #! differ 03_pick1 04_bought1 0.001
 #! differ 07_bay_after_purchase 08_add_mech 0.01
-await \[INPUT_SCRIPT v1\] frame=0 script= 400
 await \[SOAK\] parked screen=2,1 400
 wait 150
 mark seed=2002

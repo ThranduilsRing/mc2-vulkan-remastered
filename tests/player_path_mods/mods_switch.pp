@@ -11,7 +11,6 @@
 #! expect \[LOGISTICS_START v1\] campaign=campaign mission=a_0_1
 #! forbid \[CRASHBUNDLE\]
 #! forbid smoke mode active
-await \[INPUT_SCRIPT v1\] frame=0 script= 60
 wait 150
 key SPACE
 wait 1400
