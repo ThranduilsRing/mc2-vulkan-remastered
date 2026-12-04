@@ -192,7 +192,9 @@ def main(argv=None):
                 target = install / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
                 copy2(source, target)
-        passed = sum(run_mission(mission, install, seconds, batch=True, invulnerable=True,
+        # Base Hermes starts its eastern patrol after 310 simulation seconds.
+        passed = sum(run_mission(mission, install, max(seconds, 420) if mission == "mc2_16" else seconds,
+                                 batch=True, invulnerable=True,
                                  ai=ai, scripted_moves=True)
                      for ai in ("stock", "smarter") for mission in ISSUE_10_WAYPOINTS)
         return 0 if passed == 2 * len(ISSUE_10_WAYPOINTS) else 1
