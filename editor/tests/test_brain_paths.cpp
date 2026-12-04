@@ -185,7 +185,16 @@ TEST_CASE("in-game save round trip for three mc2_01 transforms" * doctest::test_
         CHECK(bytes(output(std::string("ingame_save") + ext)) == bytes(output(std::string("document_save") + ext)));
     auto reopened = MissionDocument::read(output("ingame_save.fit"), output("ingame_save.pak"), {}, inputs.markerObjects);
     REQUIRE(reopened);
-    CHECK(std::ranges::equal(reopened->fitBytes(), bytes(fit)));
+    for (const auto& objective : reference->objectives()) for (const auto& list : objective.entries)
+        for (const auto& entry : list) if (entry.reference.status == ReferenceStatus::Resolved) {
+            const auto* loaded = reopened->objective(objective.section);
+            REQUIRE(loaded);
+            bool preserved = false;
+            for (const auto& entries : loaded->entries) for (const auto& item : entries)
+                if (item.section == entry.section)
+                    preserved = item.reference.status == ReferenceStatus::Resolved && item.reference.target == entry.reference.target;
+            CHECK(preserved);
+        }
     REQUIRE(reopened->archive().packets.size() == doc->archive().packets.size());
     for (std::size_t i = 0; i < doc->archive().packets.size(); ++i)
         if (i != 1) CHECK(reopened->archive().packets[i].decoded == doc->archive().packets[i].decoded);

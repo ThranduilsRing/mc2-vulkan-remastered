@@ -1010,7 +1010,7 @@ TEST_CASE("objectives/condition payload edits preserve reader values and reject 
         REQUIRE(history.undo()); CHECK(doc->fitBytes() == original);
         REQUIRE(history.redo()); CHECK(doc->fitBytes() == created);
         for (const auto& field : spec.fields) {
-            CAPTURE(spec.name, field.key, list);
+            CAPTURE(spec.name); CAPTURE(field.key); CAPTURE(list);
             const auto stem = std::format("payload-{}-{}-{}", list, spec.name, field.key);
             REQUIRE(doc->save(output / (stem + "-before"), {}));
             const Scalar changed = field.type == 0 ? Scalar{std::int64_t{-17}} : Scalar{-1.25};
@@ -1606,7 +1606,7 @@ TEST_CASE("objectives/reference oracle rejects wrong identities statuses kinds a
             auto document = MissionDocument::decode(input.fit(), input.pak(), "oracle", [&](auto line) { logs.push_back(line); });
             REQUIRE(document);
             const auto expected = targetOracle(input);
-            CAPTURE(species, shape);
+            CAPTURE(species); CAPTURE(shape);
             CHECK(expected.accepts(reference(*document)));
             CHECK(logs.size() == (expected.status == ReferenceStatus::Missing || expected.status == ReferenceStatus::Ambiguous ? 1 : 0));
             CHECK(document->fitBytes() == input.fit()); CHECK(std::ranges::equal(document->pakBytes(), input.pak()));
@@ -1662,7 +1662,7 @@ TEST_CASE("objectives/array WIDs use XY while malformed signed WIDs read as zero
             (declaration == std::string_view("l") ? "broken\r\n" : "7\r\n");
         if (!xy) input.x = input.y = "";
         auto doc = MissionDocument::decode(input.fit(), input.pak(), "wid-declaration", {});
-        CAPTURE(unit, declaration, xy);
+        CAPTURE(unit); CAPTURE(declaration); CAPTURE(xy);
         if (declaration == std::string_view("l")) {
             REQUIRE(doc); CHECK(reference(*doc).status == ReferenceStatus::RuntimeOnlyWid);
             CHECK(doc->fitBytes() == input.fit()); continue;
@@ -1717,8 +1717,10 @@ TEST_CASE("objectives/transforms retain each unchanged referring coordinate lexe
         CommandHistory history(*doc);
         Transform transform{{1.25, -4.5, 0}, axis == -1 ? 90.0 : 0.0};
         if (axis >= 0) transform.position[axis] += 1;
-        if (axis == 0 || axis == 1) { CHECK_FALSE(history.transform(EntityId{1}, transform)); continue; }
         REQUIRE(history.transform(EntityId{1}, transform));
+        CHECK(reference(*doc).target == EntityId{1});
+        CHECK(doc->find(doc->objectives()[0].entries[0][0].section, "PositionX")->value == Value{transform.position[0]});
+        CHECK(doc->find(doc->objectives()[0].entries[0][0].section, "PositionY")->value == Value{transform.position[1]});
         for (const auto& source : reference(*doc).sources) {
             if (source.key == "PositionX" && axis != 0) CHECK(source.lexeme == input.x);
             if (source.key == "PositionY" && axis != 1) CHECK(source.lexeme == input.y);
@@ -1798,14 +1800,13 @@ TEST_CASE("objectives/referenced deletes reject once and resolved moves undo exa
         REQUIRE(history.undo()); REQUIRE(history.undo());
         CommandHistory controlHistory(control);
         const auto expectedCopy = controlHistory.copyObjective(objective); REQUIRE(expectedCopy); CHECK(*copied == *expectedCopy);
-        CHECK_FALSE(history.transform(target, {{12, 34, 0}, 0}));
-        REQUIRE(history.transform(target, {{1.25, -4.5, 1}, 0}));
-        if (marker) CHECK(doc->find("NavMarker0", "xPos")->value == Value{1.25});
+        REQUIRE(history.transform(target, {{12, 34, 1}, 45}));
+        if (marker) CHECK(doc->find("NavMarker0", "xPos")->value == Value{12.0});
         for (const auto& item : doc->objectives()) {
             for (const auto list : {0, 2}) {
                 const auto entry = item.entries[list][0].section;
-                CHECK(doc->find(entry, "PositionX")->value == Value{1.25});
-                CHECK(doc->find(entry, "PositionY")->value == Value{-4.5});
+                CHECK(doc->find(entry, "PositionX")->value == Value{12.0});
+                CHECK(doc->find(entry, "PositionY")->value == Value{34.0});
                 CHECK(doc->find(entry, "Commander")->value == Value{std::int64_t{7}});
                 CHECK(item.entries[list][0].reference.target == target);
             }
