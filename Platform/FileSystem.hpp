@@ -21,6 +21,7 @@ enum class PathType { Other, File, Directory };
 struct PathInfo {
     PathType type;
     std::int64_t modified;
+    std::uint64_t size;
 };
 bool QueryPath(const char* path, PathInfo* info = nullptr);
 bool IsLooseFile(const char* path);

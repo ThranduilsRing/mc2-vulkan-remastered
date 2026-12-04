@@ -40,6 +40,7 @@ bool QueryPath(const char* path, PathInfo* result)
         result->type = info.type == SDL_PATHTYPE_FILE ? PathType::File :
                        info.type == SDL_PATHTYPE_DIRECTORY ? PathType::Directory : PathType::Other;
         result->modified = info.modify_time;
+        result->size = info.size;
     }
     return true;
 }
