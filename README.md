@@ -38,7 +38,7 @@ As of now (11/14/26) I am updating in real time. I will cut a release when I fee
 | Language | C++23 (MSVC on Windows, Clang 20 with libc++ on Linux) |
 | Windowing, input, audio | SDL3, SDL3_mixer, SDL3_ttf (replacing SDL2) |
 | Platforms | Windows 10/11 x64 (full game); native Linux build (engine and tests) |
-| Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions) |
+| Content | Stock campaign plus 33 bundled community campaigns (34 campaigns, about 740 missions), plus 22 solo-only missions (in Solo Missions, not part of any campaign) |
 | Art | Remastered building kit by default; an Options setting or `--classic-assets` switches to Classic art |
 | Tests | About 3,000 doctest cases, static contract checks, pytest suites, smoke runs and simulation-determinism checks |
 
