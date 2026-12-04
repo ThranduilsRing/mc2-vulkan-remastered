@@ -169,6 +169,10 @@ rm -f "$STAGE/gamedata/data/missions/gaea_peaks_01.fit" "$STAGE/gamedata/data/mi
     "$STAGE/gamedata/data/art/missionmaps/gaea_peaks_01.png"
 find "$STAGE/gamedata/data/textures" -maxdepth 1 -name "*.burnin.tga" -delete
 find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/null || true
+# Owner 12-04: no loose .txm terrain-tile cache (the engine rebuilds it) and no CPU-water *.water*.tga (the Vulkan GPU
+# water never samples them). Rules live in tools/assets/pack_assets.py runtime_cache_rule; campaign zips apply the same
+# rule in tools/import_campaign.py write_release_campaigns.
+py -3.14 -c "import sys; sys.path.insert(0, sys.argv[1]); from assets.pack_assets import prune_runtime_cache; prune_runtime_cache(sys.argv[2], 'gamedata: ')" "$REPO/tools" "$STAGE/gamedata"
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
 RELEASE_PAKS="$RELEASE_PAKS" py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \

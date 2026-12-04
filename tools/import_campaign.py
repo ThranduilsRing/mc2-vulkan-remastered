@@ -719,10 +719,11 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     import release_asset_guard
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
-    from assets.pack_assets import prune_backups
+    from assets.pack_assets import prune_backups, prune_runtime_cache
     for mod in manifests:
         prune_base_hd_textures(mod)
         prune_backups(mod, {}, f"{mod.name}: ")
+        prune_runtime_cache(mod, f"{mod.name}: ")
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
