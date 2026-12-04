@@ -3677,6 +3677,16 @@
    "count": 1
   },
   {
+   "tag": "EDITOR_MISSION_CAMERA",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "authored",
+    "runtime"
+   ],
+   "count": 1
+  },
+  {
    "tag": "EDITOR_MODEL",
    "ver": 1,
    "stream": "buffer",
@@ -3750,6 +3760,16 @@
     "typesDroppedNoLayer",
     "alphaOffCmd",
     "alphaOnCmd"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "EDITOR_TERRAIN",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "hash",
+    "document_match"
    ],
    "count": 1
   },
@@ -6858,9 +6878,28 @@
   {
    "tag": "MISSION_REVERT",
    "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "name"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_REVERT",
+   "ver": 1,
    "stream": "stdout",
    "keys": [
     "name"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "MISSION_SAVE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "path",
+    "winner"
    ],
    "count": 1
   },
@@ -8830,6 +8869,15 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "event"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RDOC",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "event",
     "MC2_RDC_CAPTURE_PATH"
    ],
@@ -8864,18 +8912,7 @@
     "event",
     "reason"
    ],
-   "count": 3
-  },
-  {
-   "tag": "RDOC",
-   "ver": 1,
-   "stream": "stderr",
-   "keys": [
-    "event",
-    "reason",
-    "hint"
-   ],
-   "count": 1
+   "count": 2
   },
   {
    "tag": "RDOC",
@@ -9457,6 +9494,16 @@
     "bake_frame",
     "chunks",
     "gpu_ms"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "RT_TERRAIN_SUN",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
+    "chunks",
+    "frames"
    ],
    "count": 1
   },
@@ -13655,6 +13702,18 @@
    "ver": 1,
    "stream": "stderr",
    "keys": [
+    "frame",
+    "slot",
+    "count",
+    "n"
+   ],
+   "count": 1
+  },
+  {
+   "tag": "VK_RT_SCENE",
+   "ver": 1,
+   "stream": "stderr",
+   "keys": [
     "gen",
     "types",
     "instances",
@@ -14744,6 +14803,7 @@
   "ASSET_PARITY",
   "ASSET_SCALE",
   "AUDIO_START",
+  "BRAIN_FREEZE_TRACE",
   "BRAIN_POLICY",
   "BUILD_FINGERPRINT",
   "CAMERA_PARK",
@@ -14806,6 +14866,7 @@
   "PERF_COUNTERS",
   "PERF_COUNTER_WARN",
   "PERF_WINDOW",
+  "PLAYER_PATH",
   "PLAYER_PILOT",
   "PRESENT_THREAD",
   "RENDER_BACKEND",
