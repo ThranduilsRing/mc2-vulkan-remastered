@@ -20,7 +20,6 @@
 #include "ffile.h"
 #include "fastfile.h"
 #include <string.h>
-#include "platform_io.h"
 #include <ctype.h>
 #include <errno.h>
 #include "platform_windows.h"

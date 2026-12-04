@@ -24,8 +24,7 @@
 #endif
 
 #include "mc2_czstring.h"
-#include<sys/types.h>
-#include<sys/stat.h>
+#include "Platform/NativeFile.hpp"
 
 #include<span>
 //---------------------------------------------------------------------------
@@ -94,9 +93,7 @@ class FastFile
 		{
 			if (isOpen() && (length == 0))
 			{
-				struct stat st;
-				stat(fileName.get(),&st);
-				length = st.st_size;
+				length = mc2::platform::LegacyLoosePathSize(fileName.get());
 			}
 
 			return length;			

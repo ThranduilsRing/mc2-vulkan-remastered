@@ -7,9 +7,6 @@
 
 #include "GuiRuntime_internal.h"
 #include "UiScript.h"
-#ifdef PLATFORM_WINDOWS
-#include "Platform/win32/NativeWindow.hpp"
-#endif
 #include "../mclib/file.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"

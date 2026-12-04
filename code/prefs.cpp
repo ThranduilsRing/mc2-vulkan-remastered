@@ -3,7 +3,6 @@
 //===========================================================================//
 
 #include "mc2_czstring.h"
-#include"platform_io.h" // for _chmod()
 
 #include <cstring>
 #include"prefs.h"

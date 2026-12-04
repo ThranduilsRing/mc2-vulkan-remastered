@@ -1,7 +1,7 @@
+#include "Platform/NativeFile.hpp"
 #include "../mclib/campaign_mod_catalogue.h"
 // Copyright (C) Microsoft Corporation. All rights reserved.
 #include "mc2_czstring.h"
-#include "platform_io.h"
 #include "platform_str.h"
 #include "prefs.h"
 #include "Gates/gate.h"
@@ -124,7 +124,8 @@ std::expected<void, int> CPrefs::writeText(std::string text) {
         const bool closed = std::fclose(output) == 0;
         if (!written || !closed) { std::remove(temporary.c_str()); return std::unexpected(-1); }
     } else return std::unexpected(-1);
-    _chmod(current.c_str(), _S_IWRITE); _chmod(backup.c_str(), _S_IWRITE);
+    mc2::platform::MakeLooseFileWritable(current.c_str());
+    mc2::platform::MakeLooseFileWritable(backup.c_str());
     std::remove(backup.c_str());
     std::rename(current.c_str(), backup.c_str());
     if (std::rename(temporary.c_str(), current.c_str()) != 0) {

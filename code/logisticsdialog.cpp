@@ -37,7 +37,7 @@ LogisticsDialog.cpp			: Implementation of the LogisticsDialog component.
 #include "resource_messages.h"
 #include"aedit.h"
 #include"logisticsdata.h"
-#include<malloc.h>
+#include "Platform/StackAllocation.hpp"
 #include"missionbriefingscreen.h"
 #include"sounds.h"
 #include"gamesound.h"
@@ -1824,7 +1824,7 @@ void LogisticsVariantDialog::initVariantList()
 
 	if ( count )
 	{
-		const char** pNames = static_cast<const char**>(_alloca( count * sizeof( char*) ));
+		const char** pNames = static_cast<const char**>(MC2_STACK_ALLOC( count * sizeof( char*) ));
 		LogisticsData::instance->getPlayerVariantNames( pNames, count );
 
 		int bValid = 0;

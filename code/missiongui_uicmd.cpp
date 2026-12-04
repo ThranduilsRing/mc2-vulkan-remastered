@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 // MissionInterfaceManager: UI-command channel: file polling, verb dispatch and the ack epilogue.
 // Declared in missiongui.h; shared names in missiongui_internal.h.
 #include <atomic>
@@ -161,8 +162,7 @@ void MissionInterfaceManager::processUiCommandChannel()
 	if (!s_path || !s_path[0])
 		return;
 
-	struct _stat64 st;
-	if (_stat64(s_path, &st) != 0 || st.st_size <= 0)
+	if (mc2::platform::LoosePathSize(s_path) <= 0)
 		return;
 
 	// Consume: read everything, then truncate so the driver appends fresh

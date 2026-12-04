@@ -1,3 +1,4 @@
+#include "Platform/NativeFile.hpp"
 // vfs_index.cpp -- the mc2::vfs mount table and merged index, split from vfs.cpp (file-size ratchet; pure move).
 // The mod layer (InitModSearchPaths and its state) stays in vfs.cpp and is read through vfs_internal.h.
 #include "Platform/FileSystem.hpp"
@@ -6,7 +7,6 @@
 #include "ffile.h"
 #include "fastfile.h"
 #include <string.h>
-#include "platform_io.h"
 #include <ctype.h>
 #include <errno.h>
 #include "platform_windows.h"
@@ -723,7 +723,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
         }
     }
 	auto openPhysical = [&](const std::string& phys, const char* layer, const std::string& owner) {
-		const int h = phys.empty() ? -1 : _open(phys.c_str(), _O_RDONLY | _O_BINARY); // path-audit: loose-only; ladder opens the selected mod/loose physical file.
+		const int h = phys.empty() ? -1 : mc2::platform::OpenLooseRead(phys.c_str(), true); // path-audit: loose-only; ladder opens the selected mod/loose physical file.
 		if (h == -1) return false;
 		r.fd = h; r.layer = layer; r.owner = owner; r.physicalPath = phys;
 		return true;

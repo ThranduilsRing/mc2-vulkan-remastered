@@ -909,7 +909,7 @@ void ControlGui::renderObjective( const ObjectiveUiRow& row, long xPos, long yPo
 			numberOfDots = 3;
 		}
 		
-		char* dots = static_cast<char*>(_alloca( sizeof( char ) * (numberOfDots+1) ));
+		char* dots = static_cast<char*>(MC2_STACK_ALLOC( sizeof( char ) * (numberOfDots+1) ));
         int i;
 		for (i = 0; i < numberOfDots - 2; i++ )
 			dots[i] = '.';
