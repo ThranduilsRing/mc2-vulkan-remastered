@@ -127,7 +127,7 @@ void Mission::updateMissionTest(bool report) {
                     if (selected.find(std::format(",{},", id)) != std::string::npos
                         && objective->ReportedStatus() == OS_UNDETERMINED
                         && objective->CompleteForMissionTest())
-                        mc2::fmt::print_err("[MISSION_TEST_COMPLETE] id={} time={:.2f}\n", id, scenarioTime);
+                        mc2::fmt::print_err("Mission test completed objective {} at {:.2f} s\n", id, scenarioTime);
                     ++id;
                 }
             }
