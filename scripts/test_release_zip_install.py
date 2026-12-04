@@ -353,8 +353,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
             log(f"FAIL: no first mission in {campaign_fit}")
             return 1
         config = resolve_one(mod, exe.parent / "mods", exe.parent)
-        env.update(MC2_ACTIVE_MOD=mod, MC2_MOD_DEPS=config["mc2_mod_deps_string"],
-                   MC2_BOOT_TO_BAY=fit)
+        env.update(MC2_ACTIVE_MOD=mod, MC2_MOD_DEPS=config["mc2_mod_deps_string"])
     env["PATH"] = os.pathsep.join(
         entry for entry in env.get("PATH", "").split(os.pathsep) if entry and
         not any((Path(entry.strip('"')) / name).is_file()
@@ -374,7 +373,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
     if mode == "--lite":
         cmd.extend(("--duration", str(duration)))
     if campaign:
-        cmd.extend(("--skip-intro", "--via-bay", mission[1]))
+        cmd.extend((mission[1], "--allow-any-mission", "--duration", str(duration)))
     log(f"smoke: {' '.join(cmd)}")
     result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
     logs = sorted(artifacts.glob("*/*.log"))
@@ -566,7 +565,7 @@ def main() -> None:
                 rc = max(rc, 1)
                 continue
             log(f"smoking first mission of {campaign['title']}")
-            rc = max(rc, run_smoke(exe, out_dir, "--via-menu", args.duration, campaign=campaign))
+            rc = max(rc, run_smoke(exe, out_dir, "--mission", args.duration, campaign=campaign))
         if any(p.is_file() for p in (tmp_root / "crashes").rglob("*")):
             log("FAIL: crash artifacts present")
             rc = 1
