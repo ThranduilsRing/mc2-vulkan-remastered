@@ -53,6 +53,7 @@ struct MissionEnvironment {
     } sky;
     float unitAmbientScale = 1.2f;
     float buildingSpillIntensityScale = 1.0f;
+    float mechNightLightIntensityScale = 2.4f;
     struct Output {
         float exposureMultiplier = 1;
         std::optional<float> exposureEV = 0.0f;
