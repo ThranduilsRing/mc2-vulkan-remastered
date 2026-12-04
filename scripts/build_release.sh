@@ -27,7 +27,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-DEPLOY="${DEPLOY:-A:/Games/mc2-opengl/mc2-win64-v0.4}"
+: "${DEPLOY:?Set DEPLOY to the clean, unpacked release staging install}"
 SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
 SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
@@ -36,6 +36,10 @@ SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
 [ -d "$SRCDATA" ]  || { echo "SRCDATA not found: $SRCDATA"; exit 1; }
 [ -x "$SEVENZIP" ] || { echo "7z not at: $SEVENZIP"; exit 1; }
+if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
+    echo "DEPLOY contains packed overrides. Stage the unpacked release inputs before cutting zips."
+    exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # BEAUTY-SIDECAR-INSTALL-GATE-1 (2026-07-30 uninstalled-cook audit)
@@ -174,8 +178,21 @@ cp -r "$DEPLOY/data" "$STAGE/gamedata/"
 find "$STAGE/gamedata/data/textures" -maxdepth 1 -name "*.burnin.tga" -delete
 find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/null || true
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
+cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
+py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
+    --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
+py -3 "$REPO/tools/mc2pak.py" pack --install "$STAGE/gamedata"
+py -3 "$REPO/tools/assets/pack_assets.py" release "$STAGE/gamedata"
+rm -f "$OUTDIR"/mc2-paks-pt*.zip
+part=0
+for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
+    part=$((part + 1))
+    files=("paks/${pak##*/}")
+    if [ "$part" -eq 1 ]; then files+=(paks/pack-manifest.json); fi
+    ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-paks-pt$part.zip" "${files[@]}" ) >/dev/null
+done
 rm -f "$OUTDIR/mc2-gamedata.zip"
-py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/gamedata"
+py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/gamedata/data"
 ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data *.fst ) >/dev/null
 # Sanity: gamedata zip must NOT contain loose burnin tgas or .BIK movies.
 if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "\.burnin\.tga"; then
@@ -359,10 +376,15 @@ if [ -f "$DEPLOY/data/art/Buildings.csv" ]; then
 fi
 echo "[engine] $(ls -lh "$OUTDIR/mc2-remastered-engine.zip" | awk '{print $5}')"
 
-# Import into the disposable stock gamedata stage. Never read deployed mods.
-cp "$DEPLOY/mc2.exe" "$STAGE/gamedata/"
-py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
-    --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
+for archive in "$OUTDIR"/*.zip; do
+    bytes=$(wc -c < "$archive")
+    if [ "$bytes" -ge 2147483648 ]; then
+        echo "[release] FAIL — ${archive##*/} exceeds 2 GiB ($bytes bytes)"
+        exit 1
+    fi
+    py -3 "$REPO/scripts/release_asset_guard.py" "$archive"
+    echo "[release] guard PASS ${archive##*/} ($bytes bytes)"
+done
 
 echo
 echo "Done. Zips in $OUTDIR :"
@@ -372,6 +394,6 @@ echo
 echo "RELEASE GATE (do NOT publish until this passes):"
 echo "  py -3 scripts/test_release_zip_install.py --zip-dir \"$OUTDIR\""
 echo "  -> installs the zips ONLY (no dev deploy) into a temp tree, verifies,"
-echo "     smokes mc2_01, writes release_install_{manifest.csv,report.json}."
+echo "     runs lite and menu smokes, writes release_install_{manifest.csv,report.json}."
 echo "  Archive release_install_report.json (verdict must be PASS) WITH the zips."
 echo "  See docs/release-checklist.md."

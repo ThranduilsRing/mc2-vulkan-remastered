@@ -616,6 +616,7 @@ def auto_import(deploy):
 def release_campaigns(source_root, deploy, output):
     """Import the source inventory and package the selected FITs and their layers."""
     import release_asset_guard
+    from assets.pack_assets import pack_release_data
 
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
@@ -674,6 +675,11 @@ def release_campaigns(source_root, deploy, output):
                 manifests[mod] = manifest
                 pending.append(manifest)
 
+    packs = {}
+    for mod in manifests:
+        for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
+            packs[f"mods/{mod.name}/{rel}"] = record
+
     notices = [repo / name for name in ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")]
     notices += sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())
     output.mkdir(parents=True, exist_ok=True)
@@ -710,6 +716,9 @@ def release_campaigns(source_root, deploy, output):
             write("docs/release-campaigns.md", path=inventory)
             for mod, manifest in manifests.items():
                 write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
+                for rel in packs:
+                    if rel.startswith(f"mods/{mod.name}/"):
+                        write(rel, deploy / rel)
                 for path in sorted((mod / "data").rglob("*")):
                     if not path.is_file():
                         continue
@@ -720,7 +729,7 @@ def release_campaigns(source_root, deploy, output):
                     write(f"mods/{mod.name}/{rel.as_posix()}", path, fits.get(path))
         with zipfile.ZipFile(Path(temp) / "mc2-campaigns-pt1.zip", "a") as first:
             first.writestr("mods/.release-campaigns.json",
-                           json.dumps({"parts": part, "campaigns": expected}))
+                           json.dumps({"parts": part, "campaigns": expected, "packs": packs}))
         for path in sorted(Path(temp).glob("*.zip")):
             if path.stat().st_size >= limit:
                 raise ValueError(f"Release part exceeds 2 GiB: {path.name}")

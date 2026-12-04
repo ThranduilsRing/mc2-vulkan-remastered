@@ -1386,7 +1386,9 @@ def main():
         from smoke_lib import via_menu as _via
         timestamp = dt.datetime.now().strftime("%Y-%m-%dT%H-%M-%S-%f") + f"-{os.getpid()}"
         artifact_dir = ARTIFACT_ROOT / timestamp
-        summary = _via.run_via_menu(Path(args.exe), artifact_dir, timeout_s=float(args.duration), skip_intro=args.skip_intro, bay_mission=args.via_bay)
+        summary = _via.run_via_menu(Path(args.exe), artifact_dir, timeout_s=float(args.duration),
+                                    campaign=os.environ.get("MC2_BOOT_TO_BAY") or _via.STOCK_CAMPAIGN,
+                                    skip_intro=args.skip_intro, bay_mission=args.via_bay)
         if cold_result is not None:
             summary["cold_cache"] = cold_result
         # The menu path starts a campaign under the options.cfg rules (the direct --mission path always runs the defaults).

@@ -170,6 +170,54 @@ def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
     return [f"{name}: {reason}" for reason in sorted(reasons)]
 
 
+def pack_members(archive):
+    """Yield physical and aliased member names with their ZIP entries."""
+    entries = archive.infolist()
+    if not entries or entries[0].filename != "mc2pak.json":
+        raise ValueError("missing leading mc2pak.json")
+    by_name = {}
+    for entry in entries:
+        key = entry.filename.replace("\\", "/").lower()
+        if key in by_name:
+            raise ValueError(f"duplicate pack member: {key}")
+        by_name[key] = entry
+        yield entry.filename, entry
+    if "mc2pak.aliases" in by_name:
+        for line in archive.read(by_name["mc2pak.aliases"]).decode().splitlines():
+            alias, target, _source = line.split("\t")
+            key = alias.replace("\\", "/").lower()
+            if key in by_name or target.lower() not in by_name:
+                raise ValueError(f"invalid pack alias: {line}")
+            by_name[key] = None
+            yield alias, by_name[target.lower()]
+
+
+def _unsafe(name):
+    return ".." in PurePosixPath(name).parts or name.startswith("/") or ":" in name
+
+
+def _scan_file(name, stream):
+    if not name.lower().endswith(".mc2pak"):
+        return _inspect(name, stream, reject_archives=True)
+    violations = []
+    prefix = name.rpartition("/")[0] if name.lower().startswith("mods/") else ""
+    if reason := _path_reason(name.lower()):
+        violations.append(f"{name}: {reason}")
+    with zipfile.ZipFile(stream) as pack:
+        for member, entry in pack_members(pack):
+            member = member.replace("\\", "/")
+            if _unsafe(member) or entry is None:
+                violations.append(f"{name}: invalid pack member: {member}")
+                continue
+            if entry.is_dir():
+                continue
+            logical = f"{prefix}/{member}" if prefix else member
+            with pack.open(entry) as payload:
+                violations.extend(f"{name}: {issue}" for issue in
+                                  _inspect(logical, payload, reject_archives=True))
+    return violations
+
+
 def scan(path: str | Path) -> list[str]:
     """Return violations; unreadable inputs fail closed. Zip members are streamed."""
     path = Path(path)
@@ -183,19 +231,19 @@ def scan(path: str | Path) -> list[str]:
                 elif item.is_file():
                     try:
                         with item.open("rb") as stream:
-                            violations.extend(_inspect(name, stream, reject_archives=True))
+                            violations.extend(_scan_file(name, stream))
                     except OSError as exc:
                         violations.append(f"{name}: unreadable: {exc}")
         else:
             with zipfile.ZipFile(path) as archive:
                 for member in archive.infolist():
                     name = member.filename.replace("\\", "/")
-                    if ".." in PurePosixPath(name).parts or name.startswith("/") or ":" in name:
+                    if _unsafe(name):
                         violations.append(f"{name}: unsafe archive path")
                     elif not member.is_dir():
                         with archive.open(member) as stream:
-                            violations.extend(_inspect(name, stream, reject_archives=True))
-    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile) as exc:
+                            violations.extend(_scan_file(name, stream))
+    except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:
         violations.append(f"{path}: scan failed: {exc}")
     return violations
 
