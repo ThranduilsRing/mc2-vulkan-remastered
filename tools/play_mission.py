@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Run the player brain through the off-screen/headless mission harness."""
 import argparse
+from math import hypot
 import os
 from pathlib import Path
 import re
+from shutil import copy2
 import subprocess
 import sys
 
@@ -14,6 +16,48 @@ from smoke_lib.paths import INSTALL_ROOT
 from sim_determinism import headless_exit_ok
 
 DEFAULT_INSTALL = (INSTALL_ROOT + '/claude-player-brain-l1')
+
+# Stock mission FIT part IDs and ABL patrol points (world units). The Mt. Cho
+# report identifies no unit, so its hangar patrol is only a positive control.
+ISSUE_10_WAYPOINTS = {
+    "mc2_03": [(11, "Mobile HQ", -1728, -3008), (14, "Cargo Truck", -1728, -3008),
+               (15, "Ordnance Truck", -1728, -3008), (16, "Fuel Truck", -1728, -3008),
+               (33, "Starslayer", -5312, -1216)],
+    "mc2_16": [(28, "Shadow Cat", 5184, -2539), (29, "JaegerMech", 5184, -2539),
+               (38, "Hetzer", 5184, -2539)],
+    "mc2_17": [(8, "Highlander (center)", -5056, -1770),
+               (38, "Highlander (guard)", -6636, -661), (39, "Highlander (guard)", -6636, -661),
+               *[(part, "Liao wave", x, y) for part, x, y in (
+                   (29, 448, -6976), (30, 491, -6976), (31, 405, -6976), (32, 661, -6890),
+                   (33, 533, -6976), (34, 704, -6890), (35, 747, -6890), (36, 619, -6890),
+                   (37, 363, -6976))]],
+    "mc2_18": [(part, name, x, 5142) for part, name, x in (
+        (16, "Hunchback", 4373), (17, "Hunchback", 4331), (18, "Sha Yu", 4416),
+        (19, "Sha Yu", 4245), (20, "Sha Yu", 4288), (43, "Sha Yu", 4459))],
+    "mc2_19": [(47, "Starslayer (hangar patrol)", -1045, -5568)],
+    "mc2_20": [(28, "Starslayer (MOG escort)", -5397, 3093),
+               (29, "Starslayer (MOG escort)", -5227, 3264)],
+}
+
+
+def check_waypoints(text, mission, ai, seconds):
+    """Require the identified part to reach its authored point within 96 world units."""
+    samples = {}
+    time = float("inf")
+    for match in re.finditer(r"\[MOVER v2 begin\] t=([\d.]+)|\[MOVER v2\] id=(\d+) name=\S+ team=-?\d+ pos=([-\d.]+),([-\d.]+),", text):
+        if match[1]:
+            time = float(match[1])
+        elif time <= seconds:
+            samples.setdefault(int(match[2]), []).append((time, float(match[3]), float(match[4])))
+    passed = True
+    for part, name, x, y in ISSUE_10_WAYPOINTS[mission]:
+        distances = [(hypot(px - x, py - y), t) for t, px, py in samples.get(part, ())]
+        arrival = next((t for distance, t in distances if distance <= 96), None)
+        closest = f"{min(distances)[0]:.1f}" if distances else "unobserved"
+        print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} unit={name!r} waypoint={x},{y} "
+              f"arrival={arrival} closest={closest} verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
+        passed &= arrival is not None
+    return passed
 
 
 def parse_report(text):
@@ -28,7 +72,7 @@ def parse_report(text):
     return verdict, rows
 
 
-def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_speed=1, goto=None, mod=None, ai=None):
+def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_speed=1, goto=None, mod=None, ai=None, scripted_moves=False):
     env = dict(os.environ, MC2_PLAY_MISSION="1",
                MC2_PLAY_MISSION_SKIP_CINEMATICS="1", MC2_PLAY_MISSION_SECONDS=str(seconds),
                MC2_RNG_SEED="42", MC2_SMOKE_SEED="42", MC2_DETERMINISTIC_RNG="1",
@@ -43,11 +87,15 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         name, deps, boot = (mod.split(":") + ["", ""])[:3]
         env.update(MC2_ACTIVE_MOD=name, MC2_MOD_DEPS=deps, MC2_BOOT_TO_BAY=boot, MC2_MENU_CANARY_SKIP_INTRO="1")
     # The harness owns install leasing, process priority, timeouts and cleanup.
+    exe = "mc2.exe" if os.name == "nt" or not scripted_moves else "mc2"
     cmd = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe",
-           str(Path(install) / "mc2.exe"), "--mission", mission,
+           str(Path(install) / exe), "--mission", mission,
            "--headless", "--ticks", str((seconds + 2) * 30), "--sim-speed", str(sim_speed),
            "--duration", str(seconds + 30), "--keep-logs", "--wait-timeout", "1200"]
     if mod:
+        cmd.append("--allow-any-mission")
+    if scripted_moves:
+        env.update(MC2_BRAIN_FREEZE_TRACE="1", MC2_BRIDGE_MOVER_STATE="1")
         cmd.append("--allow-any-mission")
     options = Path(install) / "options.cfg"
     original = options.read_bytes() if ai is not None else None
@@ -81,6 +129,13 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         clean = clean and any(re.search(r"policy=legacy reason=" + re.escape(expected) + r"$", line) for line in policies)
         for line in policies:
             print(line, flush=True)
+    if scripted_moves:
+        arrived = check_waypoints(text, mission, ai, seconds)
+        for path in artifacts:
+            print("log:", Path(path.strip()) / (mission + ".log"), flush=True)
+        if not clean:
+            print("\n".join(result.stdout.splitlines()[-8:]), file=sys.stderr)
+        return clean and arrived and "[BRAIN_FREEZE_TRACE] wid=" in text
     verdict = verdict or "[MISSION_VERDICT v1] verdict=ERROR reason=no_engine_verdict"
     if not clean:
         verdict = re.sub(r"verdict=\w+", "verdict=ERROR", verdict) + " reason=harness_failed"
@@ -102,7 +157,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     missions = ap.add_mutually_exclusive_group(required=True)
     missions.add_argument("--mission")
-    missions.add_argument("--batch", nargs="+", help="mission names, space or comma separated; duplicates repeat runs")
+    missions.add_argument("--batch", nargs="+", help="mission names, or issue-10 for the scripted-movement regression under both AI rules")
     ap.add_argument("--install", default=DEFAULT_INSTALL)
     ap.add_argument("--ai", choices=("smarter", "stock"), help="select and verify warrior AI, restoring options.cfg after each run")
     ap.add_argument("--minutes", type=float, default=5)
@@ -118,6 +173,19 @@ def main(argv=None):
     if not names:
         ap.error("--batch must contain at least one mission")
     seconds = max(1, round(args.minutes * 60))
+    if args.batch == ["issue-10"]:
+        install = Path(args.install).resolve()
+        profile = install / "mods/magic-brain-1.45/data/missions/corebrain.abx"
+        if os.name != "nt" and not profile.is_file():
+            from deploy_payload import magic_brain_payload
+            for source, relative, _ in magic_brain_payload(ROOT, install):
+                target = install / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                copy2(source, target)
+        passed = sum(run_mission(mission, install, seconds, batch=True, invulnerable=True,
+                                 ai=ai, scripted_moves=True)
+                     for ai in ("stock", "smarter") for mission in ISSUE_10_WAYPOINTS)
+        return 0 if passed == 2 * len(ISSUE_10_WAYPOINTS) else 1
     passed = sum(run_mission(name, args.install, seconds, bool(args.batch), **({"ai": args.ai} if args.ai else {}), **({"invulnerable": True} if args.invulnerable else {}), **({"sim_speed": args.sim_speed} if args.sim_speed != 1 else {}), **({"goto": args.goto} if args.goto else {}), **({"mod": args.mod} if args.mod else {})) for name in names)
     if args.batch:
         print(f"[MISSION_BATCH v1] passed={passed} failed={len(names) - passed} total={len(names)}", flush=True)
