@@ -237,6 +237,7 @@ class Camera
 		float					lightTimeToFinal;
 
 		float					newScaleFactor;			//Smooth Zooming
+		float                   missionStartScale = 0.0f;
 		float					camera_fov;				//Smooth Perspective zooming.
 		float					cosHalfFOV;				//Cosine of half the FOV for view cone.
 		
