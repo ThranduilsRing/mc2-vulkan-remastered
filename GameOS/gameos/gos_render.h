@@ -162,6 +162,7 @@ void                get_window_size         (RenderWindowHandle rw_handle, int* 
 void                get_drawable_size       (RenderWindowHandle rw_handle, int* width, int* height);
 void                set_mouse_grab          (bool grabbed);
 void                refresh_mouse_grab      ();
+void                apply_pending_fullscreen(SDL_Window* window);
 void                apply_os_cursor_policy  (std::string_view why, bool focused);
 void                set_native_cursor       (SDL_Cursor* cursor, bool visible);
 // Main-thread checkpoints during synchronous loads; queues input without running game logic.

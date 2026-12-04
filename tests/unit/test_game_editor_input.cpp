@@ -10,3 +10,19 @@ TEST_CASE("editor exit confirms only when there are edits") {
     CHECK_FALSE(game_editor::exitNeedsConfirm(false));
     CHECK(game_editor::exitNeedsConfirm(true));
 }
+
+TEST_CASE("editor exit confirmation resumes the requested action") {
+    game_editor::ExitConfirmation confirmation;
+    CHECK(confirmation.accept()); // Exit Editor returns to logistics.
+    CHECK(confirmation.takeClose().empty());
+    confirmation.requestClose("ralt_escape");
+    CHECK(confirmation.takeClose().empty());
+    confirmation.cancel();
+    CHECK(confirmation.takeClose().empty());
+    for (auto reason : {"sdl_quit", "ralt_escape"}) {
+        confirmation.requestClose(reason);
+        CHECK_FALSE(confirmation.accept());
+        CHECK(confirmation.takeClose() == reason);
+        CHECK(confirmation.takeClose().empty());
+    }
+}

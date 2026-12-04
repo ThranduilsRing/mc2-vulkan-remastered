@@ -1,4 +1,5 @@
 #include "Platform/FileSystem.hpp"
+#include "Platform/NativeFile.hpp"
 #include "logistics_save_version.h"
 #include "Platform/Dialog.hpp"
 #include <array>
@@ -780,12 +781,12 @@ static bool scanSaveVersion( std::string_view text, long& versionNumber )
 // parses and indexes every block, which made the load dialog scan the whole save
 // directory (256 saves x ~150 KB) on open. Only saves whose Version block is
 // outside the window pay for a full-file read.
-static bool quickReadSaveVersion( std::string_view filePath, long& versionNumber )
+static bool quickReadSaveVersion( const std::filesystem::path& filePath, long& versionNumber )
 {
 	constexpr size_t kWindow = 64 * 1024;
 	char buffer[kWindow];
 
-	std::ifstream in( std::string( filePath ), std::ios::binary );	// path-audit: loose-only
+	std::ifstream in( mc2::platform::StreamPath(filePath), std::ios::binary );	// path-audit: loose-only
 	if ( !in )
 		return false;
 
@@ -820,7 +821,7 @@ static bool quickReadSaveVersion( std::string_view filePath, long& versionNumber
 bool isCorrectVersionCampaignSave(std::string_view path)
 {
 	long version = 0;
-	return quickReadSaveVersion(path, version) && mc2::logistics_save::saveVersionReadable(version);
+	return quickReadSaveVersion(std::filesystem::u8path(path), version) && mc2::logistics_save::saveVersionReadable(version);
 }
 
 // Everything a load-by-path needs before any state is torn down: readable version stamp, the "FITend"
@@ -828,10 +829,14 @@ bool isCorrectVersionCampaignSave(std::string_view path)
 bool validateSaveFileForLoad(std::string_view path)
 {
 	// The menu's load buffer is 1024 bytes: a longer path would silently fall back to savePath + stem and load another save.
-	if ( path.size() >= 1024 || !isCorrectVersionCampaignSave( path ) )
+	if ( path.size() >= 1024 )
+        return false;
+    const auto native = std::filesystem::u8path(path);
+    long version = 0;
+    if ( !quickReadSaveVersion(native, version) || !mc2::logistics_save::saveVersionReadable(version) )
 		return false;
 	{
-		std::ifstream in( std::string( path ), std::ios::binary );	// path-audit: loose-only
+		std::ifstream in( mc2::platform::StreamPath(native), std::ios::binary );	// path-audit: loose-only
 		if ( !in )
 			return false;
 		in.seekg( 0, std::ios::end );
@@ -878,13 +883,19 @@ void openFilePicker()
 	mc2::platform::PickSaveFile( startDir.empty() ? nullptr : startDir.c_str(), onFilePicked );
 }
 
-void rememberLoadDir( std::string_view chosen )
+std::string pathUtf8(const std::filesystem::path& path)
+{
+    const auto utf8 = path.u8string();
+    return {utf8.begin(), utf8.end()};
+}
+
+void rememberLoadDir( const std::filesystem::path& chosen )
 {
 	const auto file = lastLoadDirFile();
 	if ( file.empty() )
 		return;
 	std::ofstream out( file, std::ios::trunc );	// path-audit: loose-only
-	out << std::filesystem::path( std::string( chosen ) ).parent_path().string() << '\n';
+	out << pathUtf8(chosen.parent_path()) << '\n';
 }
 }
 
@@ -919,15 +930,16 @@ void LogisticsSaveDialog::updateLoadFromFile()
 	if ( !picked )
 		return;
 	const std::string& chosen = *picked;
-	rememberLoadDir( chosen );
+	const auto native = std::filesystem::u8path(chosen);
+	rememberLoadDir( native );
 	if ( !validateSaveFileForLoad( chosen ) )
 	{
-		loadFileError = "Not a loadable MechCommander 2 save: " + std::filesystem::path( chosen ).filename().string();
+		loadFileError = "Not a loadable MechCommander 2 save: " + pathUtf8(native.filename());
 		return;
 	}
 	loadFileError.clear();
 	externalPath = chosen;
-	selectedName = std::filesystem::path( chosen ).stem().string();
+	selectedName = pathUtf8(native.stem());
 	status = YES;
 	beginFadeOut( 1.0 );
 	end();

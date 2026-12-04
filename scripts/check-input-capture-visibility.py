@@ -494,9 +494,18 @@ def check(read=None):
     gui = get("GuiRuntime/GuiRuntime.cpp") or ""
     if not re.search(r"if\s*\(gos_NoUserPresentRequested\(\)\)\s*io\.ConfigFlags\s*\|=\s*ImGuiConfigFlags_NoMouse\s*;", gui):
         problems.append("GuiRuntime/GuiRuntime.cpp: unattended ImGui must set NoMouse before backend frames.")
-    render = get("GameOS/gameos/gos_render.cpp") or ""
-    if not re.search(r"if\s*\(!gos_UnattendedRunRequested\(\)\)\s*\{\s*if\s*\([^{}]*\)\s*mc2::platform::ShowCursor\(true\);\s*else\s*mc2::platform::ShowCursor\(false\);", render):
-        problems.append("GameOS/gameos/gos_render.cpp: unattended startup must not hide the OS cursor.")
+    render_path = "GameOS/gameos/gos_render.cpp"
+    render = get(render_path) or ""
+    cursor = function_body(render, "apply_os_cursor_policy")
+    cursor_body = render[cursor[0]:cursor[1]] if cursor else ""
+    if not all(token in cursor_body for token in ("gos_UnattendedRunRequested()", "WindowOwnsForeground(g_sdl_window)")):
+        problems.append(f"{render_path}: OS cursor changes must respect foreground ownership and unattended startup.")
+    startup = get_with_strings(render_path) or ""
+    if not re.search(r'SDL_SetHintWithPriority\(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN,\s*"0",\s*SDL_HINT_OVERRIDE\)', startup):
+        problems.append(f"{render_path}: startup must show the game without activating it.")
+    capture = get("GameOS/gameos/gameos_input.cpp") or ""
+    if "WindowOwnsForeground(window)" not in capture:
+        problems.append("GameOS/gameos/gameos_input.cpp: cursor capture requires foreground ownership.")
 
     return problems
 

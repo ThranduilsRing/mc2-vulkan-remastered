@@ -228,6 +228,10 @@ TEST_CASE("load from file: validateSaveFileForLoad accepts a generated good save
     const auto good = dir / "good.fit";
     { std::ofstream(good) << "FITini\n\n[Version]\nl VersionNumber = 10004\n\n[General]\nst Name = \"fixture\"\nl Funds = 100\n\nFITend\n"; }
     CHECK(validateSaveFileForLoad(good.string()));
+    const auto unicode = dir / u8"Jos\u00e9-\u4fdd\u5b58.fit";
+    std::filesystem::copy_file(good, unicode, std::filesystem::copy_options::overwrite_existing);
+    const auto utf8 = unicode.u8string();
+    CHECK(validateSaveFileForLoad(std::string(utf8.begin(), utf8.end())));
     const auto size = std::filesystem::file_size(good);
     for (const auto keep : {size - 8, size / 2, std::uintmax_t{3}}) {
         const auto cut = dir / "cut.fit";

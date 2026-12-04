@@ -47,6 +47,8 @@ bool objectivesOpen = false;
 NodeId areaPick;
 bool reload = false, revertRequested = false;
 bool leaving = false, confirmExit = false, fromMenu = false, defaultedMission = false;
+ExitConfirmation exitConfirmation;
+bool sceneKeyboard = false;
 bool snapEyeToGround = false;	// the game camera eases Z up to the terrain over ~40 s; the editor opens already on the ground
 std::string status;
 mc2::missions::Mission saveMission;
@@ -84,7 +86,9 @@ bool canRevert() {
             return source.provider == mc2::vfs::Provider::Pak || source.provider == mc2::vfs::Provider::Fst;
         })) return false;
     }
-    return loose;
+    std::error_code error;
+    return loose || std::filesystem::exists(savePath(saveMission, "_ai.fit"), error) ||
+        std::filesystem::exists(savePath(saveMission, "_specials.fit"), error);
 }
 void requestExit() {
     if (game_editor::exitNeedsConfirm(hasEdits())) confirmExit = true;
@@ -93,6 +97,8 @@ void requestExit() {
 // Tear the editor mission down and return to where the player came from.
 void leave() {
     leaving = confirmExit = reload = revertRequested = false;
+    sceneKeyboard = false;
+    exitConfirmation.cancel();
     objects.clear(); history.reset(); document.reset();
     selected = {}; status.clear(); revision = ~std::uint64_t{};
     GuiRuntime::SetEditorMode(false);
@@ -572,11 +578,14 @@ void enter(bool menu) {
     defaultedMission = !missionName[0];
     if (defaultedMission) std::strcpy(missionName, "mc2_01");
 }
-bool confirmWindowClose() {
+bool confirmWindowClose(std::string_view reason) {
     if (!GuiRuntime::IsEditorMode() || !hasEdits()) return false;
+    exitConfirmation.requestClose(reason);
     confirmExit = true;
     return true;
 }
+
+std::string_view takeConfirmedWindowClose() { return exitConfirmation.takeClose(); }
 
 void tick() {
     if (!GuiRuntime::IsEditorMode() || !mission || !mission->isActive()) return;
@@ -585,10 +594,10 @@ void tick() {
         revertRequested = reload = false;
         const auto name = saveMission.name;
         if (!canRevert()) { status = "Shipped mission override is unavailable"; return; }
-        for (const auto* ext : {".fit", ".pak"}) {
-            std::error_code error;
-            std::filesystem::remove(savePath(saveMission, ext), error);
-            if (error) { status = "Revert failed: " + error.message(); mc2::vfs::invalidate(); return; }
+        if (const auto reverted = MissionDocument::revertOverride(savePath(saveMission, ".fit")); !reverted) {
+            status = "Revert failed: " + reverted.error().reason;
+            mc2::vfs::invalidate();
+            return;
         }
         mc2::vfs::invalidate();
         history.reset(); document.reset(); selected = {};
@@ -680,7 +689,7 @@ void draw() {
             ImGui::EndPopup();
         }
         if (ImGui::BeginPopupModal("Revert Mission?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::TextUnformatted("Remove the loose FIT and PAK and discard unsaved edits?");
+            ImGui::TextUnformatted("Remove the loose mission files and discard unsaved edits?");
             if (ImGui::Button("Revert")) { revertRequested = true; ImGui::CloseCurrentPopup(); }
             ImGui::SameLine();
             if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
@@ -699,14 +708,23 @@ void draw() {
     if (confirmExit) { ImGui::OpenPopup("Exit Editor?"); confirmExit = false; }
     if (ImGui::BeginPopupModal("Exit Editor?", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::TextUnformatted("Save changes before exiting?");
-        if (ImGui::Button("Save and exit") && save(saveMission)) { leaving = true; ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button("Save and exit") && save(saveMission)) {
+            leaving = exitConfirmation.accept();
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::SameLine();
-        if (ImGui::Button("Discard and exit")) { leaving = true; ImGui::CloseCurrentPopup(); }
+        if (ImGui::Button("Discard and exit")) {
+            leaving = exitConfirmation.accept();
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+        if (ImGui::Button("Cancel") || (!ImGui::GetIO().KeyAlt && ImGui::IsKeyPressed(ImGuiKey_Escape))) {
+            exitConfirmation.cancel();
+            ImGui::CloseCurrentPopup();
+        }
         ImGui::TextWrapped("%s", status.c_str());
         ImGui::EndPopup();
-    } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    } else if (!ImGui::GetIO().KeyAlt && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         if (areaPick.value) areaPick = {};
         else requestExit();
     }
@@ -786,6 +804,12 @@ void draw() {
     if (!GuiRuntime::EditorSceneRect(x,y,w,h)) return;
     const auto& io = ImGui::GetIO();
     const bool scene = io.MousePos.x >= x && io.MousePos.y >= y && io.MousePos.x < x+w && io.MousePos.y < y+h;
+    const bool popupOpen = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+    for (auto button : {ImGuiMouseButton_Left, ImGuiMouseButton_Right, ImGuiMouseButton_Middle}) {
+        if (ImGui::IsMouseClicked(button))
+            sceneKeyboard = scene && !io.WantCaptureMouse && !popupOpen;
+    }
+    if (popupOpen) sceneKeyboard = false;
     if (scene && !io.WantCaptureMouse) {
         if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
@@ -812,7 +836,7 @@ void draw() {
             eye->moveLeft(io.MouseDelta.x * 6.f); eye->moveUp(io.MouseDelta.y * 6.f);
         }
     }
-    if (!io.WantTextInput) {
+    if (sceneKeyboard && !io.WantCaptureKeyboard && !io.WantTextInput) {
         const float step = frameLength * 600.f;
         if (ImGui::IsKeyDown(ImGuiKey_A) || ImGui::IsKeyDown(ImGuiKey_LeftArrow)) eye->moveLeft(step);
         if (ImGui::IsKeyDown(ImGuiKey_D) || ImGui::IsKeyDown(ImGuiKey_RightArrow)) eye->moveRight(step);
