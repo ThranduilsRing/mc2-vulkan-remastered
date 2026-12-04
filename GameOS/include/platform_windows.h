@@ -4,7 +4,7 @@
 #define NOMINMAX
 
 #ifdef PLATFORM_WINDOWS
-	#include<windows.h>
+	#include "../../Platform/win32/NativeSdk.hpp"
 #else
 #include "platform_intrinsics.h"
 #include "platform_str.h"

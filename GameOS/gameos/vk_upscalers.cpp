@@ -13,15 +13,12 @@
 #include <chrono>
 
 namespace mc2vk {
-#ifdef _WIN32
-RenderCore::IUpscalerProvider* fsrUpscaler();   // vulkan_fsr_provider.cpp
-#endif
+RenderCore::IUpscalerProvider* fsrUpscaler();
 
 void registerBuiltinUpscalers() {
     static const bool done = [] {
-#ifdef _WIN32
-        RenderCore::registerUpscaler(fsrUpscaler());
-#endif
+        if (auto* provider = fsrUpscaler())
+            RenderCore::registerUpscaler(provider);
         return true;
     }();
     (void)done;

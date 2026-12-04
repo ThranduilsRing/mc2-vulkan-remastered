@@ -20,10 +20,8 @@
 #include <thread>
 #include <utility>
 #include <vector>
-#ifdef _WIN32
-#include "platform_windows.h" // Cache warming must allow concurrent readers, writers, and file replacement.
+#include "Platform/NativeFile.hpp"
 #include "Platform/Thread.hpp"
-#endif
 
 extern FastFile** fastFiles;
 extern long numFastFiles;
@@ -57,9 +55,10 @@ void collectModFile(KeyPtr key, void* user)
 	addModFile(std::string_view(key), *static_cast<std::vector<Entry>*>(user));
 }
 
-#ifdef _WIN32
 void runPlan(std::vector<Entry> plan)
 {
+	if (!mc2::platform::SupportsStartupCacheWarm())
+		return;
 	mc2::platform::BackgroundThread();
 	constexpr size_t kChunk = 1u << 20;
 	std::vector<char> buf(kChunk);
@@ -69,25 +68,20 @@ void runPlan(std::vector<Entry> plan)
 	for (const Entry& e : plan) {
 		if (g_stop.load(std::memory_order_relaxed))
 			break;
-		HANDLE h = CreateFileA(e.path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, // path-audit: loose-only (VFS-resolved paths; OS cache warm only)
-			nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-		if (h == INVALID_HANDLE_VALUE)
+		mc2::platform::CacheWarmFile file(e.path.c_str());
+		if (!file)
 			continue;
-		LARGE_INTEGER sz{};
-		GetFileSizeEx(h, &sz);
-		const auto size = static_cast<unsigned long long>(sz.QuadPart);
-		if (e.fromMod && (size > kModFileMaxBytes || modBytes + size > kModBudgetBytes)) {
-			CloseHandle(h);
+		const auto size = file.size();
+		if (e.fromMod && (size > kModFileMaxBytes || modBytes + size > kModBudgetBytes))
 			continue;
-		}
-		DWORD got = 0;
-		while (!g_stop.load(std::memory_order_relaxed)
-			&& ReadFile(h, buf.data(), static_cast<DWORD>(kChunk), &got, nullptr) && got) {
+		while (!g_stop.load(std::memory_order_relaxed)) {
+			const auto got = file.read(buf);
+			if (!got)
+				break;
 			bytes += got;
 			if (e.fromMod)
 				modBytes += got;
 		}
-		CloseHandle(h);
 		++files;
 	}
 	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -97,9 +91,6 @@ void runPlan(std::vector<Entry> plan)
 		g_stop.load() ? " (stopped)" : "");
 	std::fflush(stdout);
 }
-#else
-void runPlan(std::vector<Entry>) {}
-#endif
 
 } // namespace
 

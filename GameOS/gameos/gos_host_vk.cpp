@@ -23,9 +23,7 @@
 #include <string_view>
 #include <cstdio>
 #include <tracy/Tracy.hpp>
-#ifdef _WIN32
-#include "platform_windows.h" // Loaded-module diagnostics must inspect the process without loading a DLL.
-#endif
+#include "Platform/VulkanHost.hpp"
 #ifdef MC2_VULKAN
 #include "vulkan_context.h"
 #include "engine_present_vk.h"
@@ -93,12 +91,7 @@ void initVulkanBackend(graphics::RenderWindowHandle win, int w, int h) {
         mc2vk::VulkanContext& vkctx = mc2vk::getOrCreateEngineVulkanContext();
         const bool vkok = vkctx.init(/*wantPresent=*/true);
         vkctx.logHealth();
-#ifdef _WIN32
-        std::printf("[NO_GL_RUNTIME v1] context=none opengl32_loaded=%d glew32_loaded=%d\n",
-            GetModuleHandleW(L"opengl32.dll") != nullptr ? 1 : 0,
-            GetModuleHandleW(L"glew32.dll") != nullptr ? 1 : 0);
-        std::fflush(stdout);
-#endif
+        mc2::platform::LogLoadedGraphicsModules();
         if (!vkok || !vkctx.valid()) {
             // No GL fallback: show the reason and exit.
             mc2::fatalBackendFailure(vkctx.health().fallbackReason.empty()

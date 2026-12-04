@@ -1,6 +1,8 @@
 #define NOMINMAX
 #include "../GameStartup.hpp"
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <initializer_list>
 #include <io.h>
 #include <SDL3/SDL_system.h>
@@ -16,11 +18,19 @@ extern "C" {
 namespace mc2::platform {
 bool UsePlayerLog() { return _fileno(stdout) < 0 && _fileno(stderr) < 0; }
 
+bool HasNativeStartupArgument(const char* name)
+{
+    for (int i = 1; i < __argc; ++i)
+        if (std::strcmp(__argv[i], name) == 0)
+            return true;
+    return false;
+}
+
 void RedirectGameOutput(bool loggingEnabled)
 {
     const char* nullDevice = "NUL";
 
-    auto* log = logEnabled ? openPlayerLog("mc2.log", "mc2.prev.log") : nullptr;
+    auto* log = loggingEnabled ? openPlayerLog("mc2.log", "mc2.prev.log") : nullptr;
     for (auto* stream : {stdout, stderr}) {
         if (!freopen(nullDevice, "w", stream))
             continue;

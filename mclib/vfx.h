@@ -62,6 +62,10 @@ inline constexpr int SHAPE_FILE_VERSION = '01.1'; // 1.10 backwards for big-endi
 #pragma Align_members(1)
 #endif
 
+#ifndef TYPEDEFS1
+#include "../Platform/LegacyAbi.hpp"
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -75,11 +79,6 @@ extern "C" {
 
 using UBYTE = unsigned char;
 using UWORD = unsigned short;
-#ifdef _WIN32
-using ULONG = unsigned long;
-#else
-using ULONG = uint32_t;
-#endif
 using BYTE = unsigned char;
 
 // sebi
@@ -87,11 +86,6 @@ using BYTE = unsigned char;
 //typedef unsigned		  WORD;
 //#endif
 
-#ifdef _WIN32
-using LONG = signed   long;
-#else
-using LONG = int32_t;
-#endif
 using FLOAT = float;
 using FIXED16 = LONG;   // 16:16 fixed-VFX_POINT type [-32K,+32K]
 using FIXED30 = LONG;   // 2:30 fixed-VFX_POINT type [-1.999,+1.999]

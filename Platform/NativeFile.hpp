@@ -30,6 +30,21 @@ private:
     int fd_ = -1;
 };
 
+class CacheWarmFile {
+public:
+    explicit CacheWarmFile(const char* path);
+    ~CacheWarmFile();
+    CacheWarmFile(const CacheWarmFile&) = delete;
+    CacheWarmFile& operator=(const CacheWarmFile&) = delete;
+    explicit operator bool() const { return handle_ != nullptr; }
+    std::uint64_t size() const;
+    std::size_t read(std::span<char> buffer);
+private:
+    void* handle_ = nullptr;
+};
+
+bool SupportsStartupCacheWarm();
+
 // Extend long Windows paths for native file streams.
 std::filesystem::path StreamPath(const std::filesystem::path& path);
 // Exclusively stage, flush, then replace. Returns the failed operation, or nullptr.

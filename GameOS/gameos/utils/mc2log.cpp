@@ -2,6 +2,7 @@
 #include "mc2log.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
+#include "Platform/Process.hpp"
 
 #include <chrono>
 #include <cstdlib>
@@ -12,10 +13,6 @@
 // Installed by GameOS at startup; standalone tools keep the logger independent.
 static std::atomic<void (*)(const char*)> crashSink{nullptr};
 extern "C" void mc2_log_set_crash_sink(void (*sink)(const char*)) { crashSink.store(sink); }
-
-#ifdef _WIN32
-extern "C" __declspec(dllimport) void __stdcall OutputDebugStringA(const char*);
-#endif
 
 namespace mc2::log {
 
@@ -197,19 +194,9 @@ bool init() noexcept {
 
 void writeRaw(Stream s, std::string_view line) noexcept {
     if (s == Stream::Dbg) {
-#ifdef _WIN32
-        char buf[1024];
-        while (!line.empty()) {
-            size_t n = line.size() < sizeof(buf) - 1 ? line.size() : sizeof(buf) - 1;
-            std::memcpy(buf, line.data(), n);
-            buf[n] = '\0';
-            OutputDebugStringA(buf);
-            line.remove_prefix(n);
-        }
-        return;
-#else
+        if (mc2::platform::EmitNativeDebugText(line))
+            return;
         s = Stream::Err;
-#endif
     }
     std::FILE* f = fileFor(s);
     if (f && !line.empty()) std::fwrite(line.data(), 1, line.size(), f);
