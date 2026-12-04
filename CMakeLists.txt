@@ -827,7 +827,7 @@ target_link_libraries(mc2
 
 # Delay-load all five FFmpeg DLLs so mc2.exe launches even when the
 # DLLs are missing (the game gracefully skips video playback). The
-# delay-load failure hook lives in code/mc2video.cpp.
+# delay-load failure hook lives in Platform/win32/VideoDelayLoad.cpp.
 if(MSVC)
     target_link_options(mc2 PRIVATE
         "/DELAYLOAD:${FFmpegLGPL_avcodec_DLL_NAME}"

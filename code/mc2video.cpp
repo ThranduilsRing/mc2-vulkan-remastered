@@ -66,19 +66,19 @@ void VIDEO_LOG(std::format_string<Args...> fmt, Args&&... args)
 
 
 
-void videoDelayLoadFailed(const char* dll, unsigned notification)
+void videoDelayLoadFailed(std::string_view dll, unsigned notification)
 {
     if (!g_ffmpegAvailable) return;
     VIDEO_LOG("FFmpeg delay-load failed post-probe (dll={}, notify={:d}). "
               "This should not happen if the gate is respected.",
-              mc2::fmt::safe(dll), mc2::fmt::as_u32(notification));
+              dll, mc2::fmt::as_u32(notification));
     g_ffmpegAvailable = false;
 }
 
-void videoProbeFailed(const char* dll, unsigned error)
+void videoProbeFailed(std::string_view dll, unsigned error)
 {
     VIDEO_LOG("FFmpeg unavailable: LoadLibraryA({}) failed (err={:d}). "
-              "Video playback disabled for this session.", mc2::fmt::safe(dll), mc2::fmt::as_u32(error));
+              "Video playback disabled for this session.", dll, mc2::fmt::as_u32(error));
     g_ffmpegAvailable = false;
 }
 

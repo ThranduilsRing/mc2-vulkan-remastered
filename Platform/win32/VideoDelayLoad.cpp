@@ -1,9 +1,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <delayimp.h>
+#include <string_view>
 
-void videoDelayLoadFailed(const char* dll, unsigned notification);
-void videoProbeFailed(const char* dll, unsigned error);
+void videoDelayLoadFailed(std::string_view dll, unsigned notification);
+void videoProbeFailed(std::string_view dll, unsigned error);
 void videoProbePassed();
 
 // Delay-load failure hook. Defense-in-depth: flags unavailability if a
