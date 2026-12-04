@@ -181,7 +181,10 @@ inline bool canonicalizeWarrior(MechWarriorData& v) {
     auto order = [&](TacticalOrder& t) {
         const int n = t.moveParams.wayPath.numPoints;
         if (n < 0 || n > MAX_WAYPTS) return false;
-        if (!tail(t.moveParams.wayPath.points, n * 3) || !tail(t.moveParams.wayPath.mode, n)) return false;
+        // Single-destination move orders read slot zero even when no waypoints were appended.
+        const bool isMove = t.code == TACTICAL_ORDER_MOVETO_POINT || t.code == TACTICAL_ORDER_MOVETO_OBJECT;
+        const int used = isMove ? std::max(n, 1) : n;
+        if (!tail(t.moveParams.wayPath.points, used * 3) || !tail(t.moveParams.wayPath.mode, used)) return false;
         // derived lastMoveGoal: no runtime readers; deterministic zero sentinel.
         t.lastMoveGoal = glm::vec3(0);
         // derived network packing cache: pack() recreates it from the order.
