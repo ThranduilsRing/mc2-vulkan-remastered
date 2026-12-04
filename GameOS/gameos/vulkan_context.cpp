@@ -15,15 +15,7 @@
 
 #ifdef MC2_VULKAN
 
-// VK-RUNG8-ITEM3: the external-memory/-semaphore Win32 device extension family was
-// removed (Metal-gate blocker). This define now survives ONLY for the Win32 SURFACE
-// extension-name macro (VK_KHR_WIN32_SURFACE_EXTENSION_NAME), gated behind
-// VK_USE_PLATFORM_WIN32_KHR in volk/vulkan_core.h, enabled below when wantPresent.
-// On a macOS/Metal port this whole define + the surface pair become a platform branch
-// (VK_EXT_metal_surface via SDL_Vulkan_GetInstanceExtensions).
-#if defined(_WIN32) && !defined(VK_USE_PLATFORM_WIN32_KHR)
-#define VK_USE_PLATFORM_WIN32_KHR
-#endif
+#include "Platform/VulkanHost.hpp"
 
 #include "vulkan_context.h"
 #include "gpu_memory_report.h"
@@ -31,12 +23,9 @@
 #include "present_thread.h"
 #include "present_thread_wait.h"
 #include "../../mclib/sim_overlap.h"
-#ifndef _WIN32
-#define NO_SDL_VULKAN_TYPEDEFS
 #include <span>
 #include <string_view>
-#include <SDL3/SDL_vulkan.h>
-#endif
+
 #include <tracy/Tracy.hpp>
 #include "mc2_diag_verbose.h"
 #include "diagnostic_trace.h"
@@ -447,22 +436,7 @@ bool VulkanContext::init(bool wantPresent) {
 
     // No interop instance caps are requested: physical-device properties2 is core at the 1.2 floor.
 
-    // VK-P13 T3: surface instance extensions so the shared device can create a
-    // VkSurfaceKHR for the hidden present window (SDL_Vulkan_CreateSurface needs
-    // the instance to carry these). On Windows the surface pair is well-known
-    // (SDL requires exactly these), so we do not need an SDL window before
-    // instance creation.
-    if (wantPresent) {
-#ifdef _WIN32
-        instExts.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-        instExts.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-#else
-        unsigned count = 0;
-        const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
-        if (!extensions) return false;
-        instExts.assign(extensions, extensions + count);
-#endif
-    }
+    if (wantPresent && !mc2::platform::AppendVulkanSurfaceExtensions(instExts)) return false;
 
     swapchainColorspace_ = false;
     if (wantPresent) {
@@ -1563,15 +1537,8 @@ void VulkanContext::destroy() {
         messenger_ = VK_NULL_HANDLE;
     }
     if (instance_ != VK_NULL_HANDLE) {
-#ifdef _WIN32
-        // NVIDIA 560.94 can leave an ICD worker running after vkDestroyInstance
-        // unloads its code (nvoglv64.dll_unloaded+0xe76052). Keep the module mapped
-        // until process exit terminates those workers; Vulkan objects still tear down.
-        HMODULE nvidiaIcd = nullptr;
-        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, L"nvoglv64.dll", &nvidiaIcd)) {
+        if (mc2::platform::RetainVulkanDriver())
             ctxlog("NVIDIA ICD retained until process exit (shutdown worker lifetime).");
-        }
-#endif
         vkDestroyInstance(instance_, nullptr);
         instance_ = VK_NULL_HANDLE;
     }

@@ -6,33 +6,13 @@
 #include <cstring>
 #include <stdlib.h>
 #include <cassert>
-#ifndef _WIN32
-#define STB_IMAGE_STATIC
-#define STB_IMAGE_IMPLEMENTATION
-#include "../../../3rdparty/stb/stb_image.h"
-#include <climits>
-#include "platform_io.h"
-#endif
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include "platform_windows.h" // WIC uses COM to decode PNG files on Windows.
-#include <objbase.h>
-#include <wincodec.h>
-#endif
+#include <SDL3/SDL_stdinc.h>
 
 //#include "math/vec.h"
 //#include "system/types.h"
 //#include "system/defines.h"
 
 
-#ifdef _WIN32
-#pragma warning(disable : 4996)
-#else
-#define stricmp strcasecmp
-#endif
 
 
 void Image::clear(){
@@ -149,19 +129,19 @@ bool Image::loadFromFile(mc2::czstring fileName){
 	if (ext == nullptr) return false;
 
 	ext++;
-	if (stricmp(ext, "tga") == 0)
+	if (SDL_strcasecmp(ext, "tga") == 0)
 	{
 		return loadTGA(fileName);
 	}
-	else if (stricmp(ext, "bmp") == 0)
+	else if (SDL_strcasecmp(ext, "bmp") == 0)
 	{
 		return loadBMP(fileName);
 	}
-	else if (stricmp(ext, "jpg") == 0 || stricmp(ext, "jpeg") == 0)
+	else if (SDL_strcasecmp(ext, "jpg") == 0 || SDL_strcasecmp(ext, "jpeg") == 0)
 	{
 		return loadJPG(fileName);
 	}
-	else if (stricmp(ext, "png") == 0)
+	else if (SDL_strcasecmp(ext, "png") == 0)
 	{
 		return loadPNG(fileName);
 	}
@@ -185,240 +165,6 @@ bool Image::loadPNG(mc2::czstring fileName)
 bool Image::loadPNG(const unsigned char* mem, size_t len)
 {
 	return loadWICFromMemory(mem, len);
-}
-
-bool Image::loadWICFromMemory(const unsigned char* mem, size_t len)
-{
-#ifdef _WIN32
-	clear();
-
-	if (!mem || len == 0)
-		return false;
-
-	HRESULT comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	const bool shouldUninitializeCom = SUCCEEDED(comInit);
-	if (comInit == RPC_E_CHANGED_MODE)
-		comInit = S_OK;
-
-	if (FAILED(comInit))
-		return false;
-
-	IWICImagingFactory* factory = nullptr;
-	IWICStream* stream = nullptr;
-	IWICBitmapDecoder* decoder = nullptr;
-	IWICBitmapFrameDecode* frame = nullptr;
-	IWICFormatConverter* converter = nullptr;
-
-	bool ok = false;
-
-	HRESULT hr = CoCreateInstance(
-		CLSID_WICImagingFactory,
-		nullptr,
-		CLSCTX_INPROC_SERVER,
-		IID_PPV_ARGS(&factory));
-
-	if (SUCCEEDED(hr))
-		hr = factory->CreateStream(&stream);
-
-	if (SUCCEEDED(hr))
-		hr = stream->InitializeFromMemory(
-			const_cast<BYTE*>(reinterpret_cast<const BYTE*>(mem)),
-			static_cast<DWORD>(len));
-
-	if (SUCCEEDED(hr))
-		hr = factory->CreateDecoderFromStream(
-			stream,
-			nullptr,
-			WICDecodeMetadataCacheOnLoad,
-			&decoder);
-
-	if (SUCCEEDED(hr))
-		hr = decoder->GetFrame(0, &frame);
-
-	UINT decodedWidth = 0;
-	UINT decodedHeight = 0;
-	if (SUCCEEDED(hr))
-		hr = frame->GetSize(&decodedWidth, &decodedHeight);
-
-	if (SUCCEEDED(hr))
-		hr = factory->CreateFormatConverter(&converter);
-
-	if (SUCCEEDED(hr))
-		hr = converter->Initialize(
-		frame,
-		GUID_WICPixelFormat32bppRGBA,
-		WICBitmapDitherTypeNone,
-		nullptr,
-		0.0,
-		WICBitmapPaletteTypeCustom);
-
-	if (SUCCEEDED(hr) && decodedWidth > 0 && decodedHeight > 0)
-	{
-		const UINT stride = decodedWidth * 4;
-		const UINT imageBytes = stride * decodedHeight;
-		auto decodedPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(imageBytes);
-		unsigned char* decodedPixels = decodedPixelsOwner.get();
-
-		hr = converter->CopyPixels(nullptr, stride, imageBytes, decodedPixels);
-		if (SUCCEEDED(hr))
-		{
-			pixels = std::move(decodedPixelsOwner);
-			width = decodedWidth;
-			height = decodedHeight;
-			format = FORMAT_RGBA8;
-			ok = true;
-		}
-		else
-		{
-			decodedPixelsOwner.reset();
-		}
-	}
-
-	if (converter) converter->Release();
-	if (frame) frame->Release();
-	if (decoder) decoder->Release();
-	if (stream) stream->Release();
-	if (factory) factory->Release();
-
-	if (shouldUninitializeCom)
-		CoUninitialize();
-
-	return ok;
-#else
-    clear();
-    if (!mem || len == 0 || len > INT_MAX) return false;
-    int w = 0, h = 0, channels = 0;
-    auto* decoded = stbi_load_from_memory(mem, static_cast<int>(len), &w, &h, &channels, 4);
-    if (!decoded) return false;
-    auto* destination = create(FORMAT_RGBA8, w, h);
-    std::memcpy(destination, decoded, static_cast<size_t>(w) * h * 4);
-    stbi_image_free(decoded);
-    return true;
-#endif
-}
-
-bool Image::loadWIC(mc2::czstring fileName)
-{
-#ifdef _WIN32
-	clear();
-
-	if (!fileName || !fileName[0])
-		return false;
-
-	int wideLength = MultiByteToWideChar(CP_UTF8, 0, fileName, -1, nullptr, 0);
-	UINT codePage = CP_UTF8;
-	if (wideLength <= 0)
-	{
-		codePage = CP_ACP;
-		wideLength = MultiByteToWideChar(codePage, 0, fileName, -1, nullptr, 0);
-	}
-
-	if (wideLength <= 0)
-		return false;
-
-	auto wideFileNameOwner = std::make_unique_for_overwrite<wchar_t[]>(wideLength);
-	wchar_t* wideFileName = wideFileNameOwner.get();
-	if (MultiByteToWideChar(codePage, 0, fileName, -1, wideFileName, wideLength) <= 0)
-	{
-		wideFileNameOwner.reset();
-		return false;
-	}
-
-	HRESULT comInit = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	const bool shouldUninitializeCom = SUCCEEDED(comInit);
-	if (comInit == RPC_E_CHANGED_MODE)
-		comInit = S_OK;
-
-	if (FAILED(comInit))
-	{
-		wideFileNameOwner.reset();
-		return false;
-	}
-
-	IWICImagingFactory* factory = nullptr;
-	IWICBitmapDecoder* decoder = nullptr;
-	IWICBitmapFrameDecode* frame = nullptr;
-	IWICFormatConverter* converter = nullptr;
-
-	bool ok = false;
-
-	HRESULT hr = CoCreateInstance(
-		CLSID_WICImagingFactory,
-		nullptr,
-		CLSCTX_INPROC_SERVER,
-		IID_PPV_ARGS(&factory));
-
-	if (SUCCEEDED(hr))
-		hr = factory->CreateDecoderFromFilename(
-		wideFileName,
-		nullptr,
-		GENERIC_READ,
-		WICDecodeMetadataCacheOnLoad,
-		&decoder);
-
-	if (SUCCEEDED(hr))
-		hr = decoder->GetFrame(0, &frame);
-
-	UINT decodedWidth = 0;
-	UINT decodedHeight = 0;
-	if (SUCCEEDED(hr))
-		hr = frame->GetSize(&decodedWidth, &decodedHeight);
-
-	if (SUCCEEDED(hr))
-		hr = factory->CreateFormatConverter(&converter);
-
-	if (SUCCEEDED(hr))
-		hr = converter->Initialize(
-		frame,
-		GUID_WICPixelFormat32bppRGBA,
-		WICBitmapDitherTypeNone,
-		nullptr,
-		0.0,
-		WICBitmapPaletteTypeCustom);
-
-	if (SUCCEEDED(hr) && decodedWidth > 0 && decodedHeight > 0)
-	{
-		const UINT stride = decodedWidth * 4;
-		const UINT imageBytes = stride * decodedHeight;
-		auto decodedPixelsOwner = std::make_unique_for_overwrite<unsigned char[]>(imageBytes);
-		unsigned char* decodedPixels = decodedPixelsOwner.get();
-
-		hr = converter->CopyPixels(nullptr, stride, imageBytes, decodedPixels);
-		if (SUCCEEDED(hr))
-		{
-			pixels = std::move(decodedPixelsOwner);
-			width = decodedWidth;
-			height = decodedHeight;
-			format = FORMAT_RGBA8;
-			ok = true;
-		}
-		else
-		{
-			decodedPixelsOwner.reset();
-		}
-	}
-
-	if (converter) converter->Release();
-	if (frame) frame->Release();
-	if (decoder) decoder->Release();
-	if (factory) factory->Release();
-
-	if (shouldUninitializeCom)
-		CoUninitialize();
-
-	wideFileNameOwner.reset();
-	return ok;
-#else
-    clear();
-    if (!fileName || !fileName[0]) return false;
-    int w = 0, h = 0, channels = 0;
-    auto* decoded = stbi_load(mc2_native_path(fileName).c_str(), &w, &h, &channels, 4);
-    if (!decoded) return false;
-    auto* destination = create(FORMAT_RGBA8, w, h);
-    std::memcpy(destination, decoded, static_cast<size_t>(w) * h * 4);
-    stbi_image_free(decoded);
-    return true;
-#endif
 }
 
 bool Image::loadTGA(mc2::czstring fileName){

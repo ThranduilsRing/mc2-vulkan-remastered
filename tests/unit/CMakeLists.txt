@@ -321,6 +321,7 @@ add_executable(mc2_tests
     ${MC2_WORKTREE_ROOT}/mclib/ui_chrome_sheets.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/texture_decode.cpp
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/utils/Image.cpp     # the TGA / PNG decoders texture_decode wraps (WIC for PNG)
+    "${MC2_WORKTREE_ROOT}/Platform/$<IF:$<PLATFORM_ID:Windows>,win32,posix>/ImageDecode.cpp"
     test_terrain_field_store.cpp  # the CPU terrain fields both backends draw from (no GL)
     ${MC2_WORKTREE_ROOT}/GameOS/gameos/terrain_field_store.cpp
     test_terrain_surface_asset.cpp

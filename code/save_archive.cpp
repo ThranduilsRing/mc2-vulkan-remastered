@@ -10,19 +10,7 @@
 #include <fstream>
 #include <system_error>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include "platform_windows.h" // Save replacement requires write-through durability after exclusive staging.
-#include <fcntl.h>
-#include <io.h>
-#include <process.h>
-#include <sys/stat.h>
-#else
-#include <fcntl.h>
-#include <unistd.h>
-#endif
+#include "Platform/NativeFile.hpp"
 
 namespace mc2::save {
 namespace {
@@ -259,58 +247,7 @@ bool writeFile(const std::filesystem::path& path, Document document, Diagnostic 
     Archive errors(diagnostic);
     Bytes bytes;
     if (!encode(std::move(document), bytes, diagnostic)) return false;
-    std::filesystem::path temporary;
-    int fd = -1;
-#ifdef _WIN32
-    const auto process = _getpid();
-#else
-    const auto process = getpid();
-#endif
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-    // A crash leaves only its own staging file; exclusive creation isolates concurrent saves.
-    for (int attempt = 0; attempt < 64; ++attempt) {
-        temporary = path;
-        temporary += ".pending." + std::to_string(process) + "." + std::to_string(stamp) + "." + std::to_string(attempt);
-#ifdef _WIN32
-        fd = _wopen(temporary.c_str(), _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _S_IREAD | _S_IWRITE);
-#else
-        fd = open(temporary.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0600);
-#endif
-        if (fd >= 0 || errno != EEXIST) break;
-    }
-    if (fd < 0) { errors.reject("file_create"); return false; }
-    std::size_t offset = 0;
-    while (offset < bytes.size()) {
-#ifdef _WIN32
-        const auto written = _write(fd, bytes.data() + offset, static_cast<unsigned int>(bytes.size() - offset));
-#else
-        const auto written = write(fd, bytes.data() + offset, bytes.size() - offset);
-#endif
-        if (written <= 0) { errors.reject("file_write"); break; }
-        offset += static_cast<std::size_t>(written);
-    }
-#ifdef _WIN32
-    const int flushed = _commit(fd);
-    const int closed = _close(fd);
-#else
-    const int flushed = fsync(fd);
-    const int closed = close(fd);
-#endif
-    if (flushed != 0 || closed != 0) errors.reject("file_flush");
-    if (errors.good()) {
-#ifdef _WIN32
-        if (!MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-            errors.reject("file_replace");
-#else
-        std::error_code ec;
-        std::filesystem::rename(temporary, path, ec);
-        if (ec) errors.reject("file_replace");
-#endif
-    }
-    if (!errors.good()) {
-        std::error_code ignored;
-        std::filesystem::remove(temporary, ignored);
-    }
+    if (const char* error = mc2::platform::WriteStagedFile(path, bytes)) errors.reject(error);
     return errors.good();
 }
 

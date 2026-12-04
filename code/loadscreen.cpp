@@ -1,3 +1,4 @@
+#include "Platform/Memory.hpp"
 #include "utils/mc2log.h"
 #define LOADSCREEN_CPP
 /*************************************************************************************************\
@@ -8,11 +9,9 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 \*************************************************************************************************/
 
 #ifdef LINUX_BUILD
-#include"platform_windows.h"
 struct DDSURFACEDESC2 {
 };
 #else
-#include "platform_windows.h" // System memory telemetry needs available RAM, which SDL does not expose.
 #include<ddraw.h>
 #endif
 #include"loadscreen.h"
@@ -57,33 +56,7 @@ TGAFileHeader* LoadScreen::waitingForPlayersMemory = nullptr;
 // Owners of the raw TGA buffers the pointers above alias (the header + pixels live in one char block).
 static std::unique_ptr<char[]> s_progressBackgroundBuf, s_progressTextureBuf, s_mergedTextureBuf, s_waitingForPlayersBuf;
 
-static void systemRam( std::uint64_t& used, std::uint64_t& total )
-{
-	used = total = 0;
-#ifdef _WIN32
-	MEMORYSTATUSEX status;
-	status.dwLength = sizeof( status );
-	if ( GlobalMemoryStatusEx( &status ) )
-	{
-		total = status.ullTotalPhys;
-		used = total - std::min<std::uint64_t>( total, status.ullAvailPhys );
-	}
-#else
-	if ( FILE* file = std::fopen( "/proc/meminfo", "r" ) )
-	{
-		char line[128];
-		unsigned long totalKb = 0, availableKb = 0;
-		while ( std::fgets( line, sizeof( line ), file ) )
-			if ( std::sscanf( line, "MemTotal: %lu", &totalKb ) == 1 )
-				continue;
-			else if ( std::sscanf( line, "MemAvailable: %lu", &availableKb ) == 1 )
-				break;
-		std::fclose( file );
-		total = static_cast<std::uint64_t>( totalKb ) * 1024;
-		used = static_cast<std::uint64_t>( totalKb - std::min( totalKb, availableKb ) ) * 1024;
-	}
-#endif
-}
+
 
 static std::string loadingDetail()
 {
@@ -91,7 +64,7 @@ static std::string loadingDetail()
 	info.stage = graphics::loading_label( graphics::loading_phase() );
 	info.hasProgress = loadProgress > 0.f && loadProgress < 100.f;
 	info.progress = loadProgress;
-	systemRam( info.ramUsed, info.ramTotal );
+	mc2::platform::QuerySystemRam( info.ramUsed, info.ramTotal );
 	const mc2::gpumem::Snapshot memory = mc2::gpumem::take();
 	info.vramUsed = memory.vkUsageBytes;
 	info.vramBudget = memory.vkBudgetBytes;

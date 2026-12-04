@@ -59,3 +59,10 @@ std::uint32_t InputMouseButtons() {
     return buttons;
 }
 }
+
+void mc2::platform::ServiceSentMessages()
+{
+    // Service sent messages while leaving posted input queued for SDL.
+    MSG message;
+    PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE);
+}

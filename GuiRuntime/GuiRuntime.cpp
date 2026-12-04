@@ -1,3 +1,4 @@
+#include "Platform/Crash.hpp"
 #include <SDL3/SDL_filesystem.h>
 #include "Platform/Input.hpp"
 #include "Platform/Window.hpp"
@@ -358,15 +359,12 @@ void GuiRuntime::Shutdown() {
     // be corrupted by heap overwrites in the game's TGL/texture teardown paths.
     // On a process-exit path leaking GL objects is harmless; guard with SEH so
     // the crash doesn't surface to the user as a crash-report dialog.
-#if defined(_WIN32)
-    __try {
-#endif
+    mc2::platform::InvokeProtected([](void*) {
         if (s_useSDL3Backend)
             ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
-#if defined(_WIN32)
-    } __except (EXCEPTION_EXECUTE_HANDLER) {}
-#endif
+    }, nullptr);
+
     s_imguiContext = nullptr;
     s_uiFonts.clear();
     s_useSDL3Backend = false;

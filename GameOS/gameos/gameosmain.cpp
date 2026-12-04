@@ -33,10 +33,7 @@
 #include "../../RenderCore/ResolutionContract.h"  // META-FIX design D: MC2_RES_ASSERT audit
 #include "vk_shared_gbuffer_gate.h"        // mc2vkgate::umbrellaOn (the VK umbrella adapter)
 #include <stdio.h>
-#ifdef _WIN32
-#include <io.h>
-#include "player_log.h"
-#endif
+#include "Platform/GameStartup.hpp"
 #include <stdlib.h>
 #include <vector>
 #include <unordered_set>
@@ -49,9 +46,6 @@
 
 #include "Platform/Clock.hpp"
 #include <SDL3/SDL.h>
-#ifdef _WIN32
-#include <SDL3/SDL_system.h>
-#endif
 #include "gos_input.h"
 
 #include "utils/color_utils.h"
@@ -122,17 +116,6 @@ static constexpr const char* kReleaseName = "MechCommander 2 Vulkan 0.1";
 // makersp) that link mclib without gameosmain still resolve the symbol.
 // This TU owns the per-frame increment; everyone else is a read-only extern.
 
-// Force discrete GPU selection on hybrid-graphics laptops (NVIDIA Optimus,
-// AMD PowerXpress). Without these exports, an unknown OpenGL executable is
-// routed to the Intel integrated GPU by default, which is catastrophic for
-// our terrain/shadow/post-process workload. These symbols are looked up by
-// the driver by exported name; they do not need to be referenced from code.
-#if defined(_WIN32)
-extern "C" {
-    __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
-    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
-}
-#endif
 static bool g_exit = false;
 static std::string_view g_exitWhy = "game_request";   // first requester wins; written once as the EXIT_REASON trace event when the frame loop ends
 static void request_exit(std::string_view why) { if (!g_exit) g_exitWhy = why; g_exit = true; }
@@ -296,19 +279,13 @@ static void handle_key_down( SDL_KeyboardEvent* keysym ) {
     }
 }
 
-#if defined(_WIN32) && defined(MC2_VULKAN)
-static bool SDLCALL displayMessageHook(void*, MSG* message) {
-    if (message->message == WM_DISPLAYCHANGE) mc2vk::notifyDisplayChanged();
-    return true;
-}
-#endif
 
 void process_events( void ) {
 
     input::beginUpdateMouseState();
 
-#if defined(_WIN32) && defined(MC2_VULKAN)
-    SDL_SetWindowsMessageHook(displayMessageHook, nullptr);
+#if defined(MC2_VULKAN)
+    mc2::platform::WatchDisplayChanges(mc2vk::notifyDisplayChanged);
 #endif
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -835,12 +812,7 @@ namespace {
 // same points.
 int gameos_main(int argc, char** argv)
 {
-#ifdef _WIN32
-    // Explorer launches the GUI executable without stdio handles.
-    const bool playerLog = _fileno(stdout) < 0 && _fileno(stderr) < 0;
-#else
-    constexpr bool playerLog = false;
-#endif
+    const bool playerLog = mc2::platform::UsePlayerLog();
     if (!playerLog) {
         setvbuf(stdout, nullptr, _IONBF, 0);
         setvbuf(stderr, nullptr, _IONBF, 0);
@@ -898,31 +870,7 @@ int gameos_main(int argc, char** argv)
     // and decides stream liveness: set to anything (incl. legacy "1", or a
     // "cat:level" spec) = live; unset = redirect, exactly as before.
     const bool logEnabled = mc2::log::init();
-    if (!logEnabled || playerLog) {
-#ifdef _WIN32
-        const char* nullDevice = "NUL";
-#else
-        const char* nullDevice = "/dev/null";
-#endif
-#ifdef _WIN32
-        auto* log = logEnabled ? openPlayerLog("mc2.log", "mc2.prev.log") : nullptr;
-#endif
-        for (auto* stream : {stdout, stderr}) {
-            if (!freopen(nullDevice, "w", stream))
-                continue;
-#ifdef _WIN32
-            // The two descriptors share one file position. NUL covers log open failure.
-            if (log && _dup2(_fileno(log), _fileno(stream)) != 0 &&
-                !freopen(nullDevice, "w", stream))
-                continue;
-#endif
-            setvbuf(stream, nullptr, _IONBF, 0);
-        }
-#ifdef _WIN32
-        if (log)
-            fclose(log);
-#endif
-    }
+    if (!logEnabled || playerLog) mc2::platform::RedirectGameOutput(logEnabled);
 
     mc2::net::redirectLogs();
     // [CONFIG v1]: which MC2_* variables are set, what they parsed to, and the unregistered / bad ones.

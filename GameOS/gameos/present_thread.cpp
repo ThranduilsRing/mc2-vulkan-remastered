@@ -22,12 +22,7 @@
 #include <thread>
 #include <vector>
 #include <cassert>
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include "platform_windows.h" // The hung-window watchdog needs native sent-message servicing.
-#endif
+#include "Platform/Window.hpp"
 
 namespace mc2vk::present_thread {
 namespace {
@@ -136,14 +131,8 @@ void run() {
 
 void pumpWindowMessages() {
     graphics::pump_window_events();
-    detail::serviceWindow(std::this_thread::get_id() == mainThread.load(std::memory_order_relaxed), [] {
-#ifdef _WIN32
-        MSG m;
-        // Runs sent messages; posted input stays queued for SDL. No PM_QS_SENDMESSAGE: a sent-only peek after SDL's pump makes Windows
-        // call the thread hung ("Not Responding") 5 s after the last message it retrieved, however often main pumps.
-        PeekMessageW(&m, nullptr, 0, 0, PM_NOREMOVE);
-#endif
-    }, graphics::note_window_pumped);
+    detail::serviceWindow(std::this_thread::get_id() == mainThread.load(std::memory_order_relaxed), mc2::platform::ServiceSentMessages,
+                          graphics::note_window_pumped);
 }
 
 namespace { std::atomic<uint64_t> s_lastPresentedMs{0}; }

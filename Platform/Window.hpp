@@ -16,4 +16,5 @@ void SetWindowGrab(SDL_Window* window, bool grabbed);
 bool SetRelativeMouse(SDL_Window* window, bool relative);
 void WarpCursor(SDL_Window* window, float x, float y);
 void ShowCursor(bool visible);
+void ServiceSentMessages();
 }
