@@ -13,6 +13,8 @@ def test_scripted_move_requires_the_named_part_at_the_waypoint_before_deadline(m
     assert not driver.check_waypoints(before + after, "test", "stock", 15)
     assert not driver.check_waypoints(before + adjacent, "test", "stock", 15)
     assert driver.check_waypoints(before + after, "test", "stock", 16)
+    assert driver.check_waypoints(before + adjacent, "test", "stock", 15, required=set())
+    assert not driver.check_waypoints(adjacent, "test", "stock", 15, required=set())
 
 spec = importlib.util.spec_from_file_location("play_mission", Path(__file__).resolve().parents[2] / "tools/play_mission.py")
 driver = importlib.util.module_from_spec(spec)

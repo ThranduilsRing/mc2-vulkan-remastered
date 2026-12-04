@@ -117,6 +117,22 @@ void Mission::updateMissionTest(bool report) {
         // Dev-only: send the home lance to a world position ("x,y"), re-ordered every ~30 s until it is near.
         // Used to settle "do the enemies react when the player is inside their radius".
         const std::string gotoSpec = mc2::gate::str<"MC2_PLAY_MISSION_GOTO">();
+        // Complete selected objective ordinals after the initial mover sample.
+        // Their authored success actions run before ABL evaluates the next trigger.
+        if (gotoSpec.starts_with("complete:")) {
+            if (scenarioTime >= 10.0f && eye && !eye->inMovieMode) {
+                const auto selected = "," + gotoSpec.substr(9) + ",";
+                int id = 0;
+                for (auto* objective : Team::home->objectives) {
+                    if (selected.find(std::format(",{},", id)) != std::string::npos
+                        && objective->ReportedStatus() == OS_UNDETERMINED
+                        && objective->CompleteForMissionTest())
+                        mc2::fmt::print_err("[MISSION_TEST_COMPLETE] id={} time={:.2f}\n", id, scenarioTime);
+                    ++id;
+                }
+            }
+            return;
+        }
         static int gotoTick = 0;
         // "attack:<name>": the home lance gets the classic player attack order on the first enemy whose name contains <name>.
         if (gotoSpec.starts_with("attack:") && eye && !eye->inMovieMode) {
