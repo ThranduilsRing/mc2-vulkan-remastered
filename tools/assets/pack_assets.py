@@ -454,6 +454,18 @@ def prune_release_file(source, logical_path):
 def pack_release_data(root, pakrel, unit):
     """Pack VFS-readable release files and leave native-path files loose."""
     root = Path(root)
+    files = [(source, rel) for source, rel in sorted(walk(root), key=lambda item: item[1])
+             if not (rel.startswith("data/") and prune_release_file(source, f"mods/{unit}/{rel}"))
+             and packable(rel)]
+    units = pack_release_parts(root, pakrel, unit, files)
+    packed = {key for record in units.values() for key in record["members"]}
+    for source, rel in files:
+        if rel in packed:
+            source.unlink()
+    return units
+
+
+def pack_release_parts(root, pakrel, unit, files):
     limit = RELEASE_PAK_LIMIT
     units = {}
     batch = []
@@ -469,15 +481,9 @@ def pack_release_data(root, pakrel, unit):
             "bytes": (root / path).stat().st_size,
             "members": [key for key, _, _ in batch],
         }
-        for _, source, _ in batch:
-            source.unlink()
         batch.clear()
 
-    for source, rel in sorted(walk(root), key=lambda item: item[1]):
-        if rel.startswith("data/") and prune_release_file(source, f"mods/{unit}/{rel}"):
-            continue
-        if not packable(rel):
-            continue
+    for source, rel in files:
         # Budget for incompressible members and ZIP overhead.
         cost = source.stat().st_size
         cost += cost // 100 + 1024 + 4 * len(rel.encode())
@@ -491,6 +497,58 @@ def pack_release_data(root, pakrel, unit):
     if batch:
         flush()
     return units
+
+
+def pack_shared_release_data(root, mods):
+    """Store cross-campaign twins once, mounted at each original mod's priority."""
+    by_name = {}
+    for mod in mods:
+        by_key = {}
+        for source, rel in walk(mod):
+            if release_packable(rel):
+                by_key.setdefault(release_key(rel), []).append((source, rel))
+        for entries in by_key.values():
+            if len(entries) == 1:
+                source, rel = entries[0]
+                by_name.setdefault(rel.lower(), []).append((mod, source, rel))
+
+    groups = {}
+    for name, entries in sorted(by_name.items()):
+        if len(entries) < 2:
+            continue
+        twins = {}
+        for mod, source, rel in entries:
+            twins.setdefault(sha256_file(source), []).append((mod, source, rel))
+        for copies in twins.values():
+            if len(copies) > 1 and not any(
+                    prune_release_file(source, f"mods/{mod.name}/{rel}")
+                    for mod, source, rel in copies):
+                owners = tuple(sorted(mod.name for mod, _, _ in copies))
+                groups.setdefault(owners, []).append((name, copies))
+
+    packs, mounts = {}, {}
+    for group, (owners, entries) in enumerate(sorted(groups.items()), 1):
+        unit = f"shared-{group}"
+        pakrel = f"paks/{unit}.mc2pak"
+        parts = pack_release_parts(root, pakrel, unit,
+                                   [(copies[0][1], name) for name, copies in entries])
+        if not parts:
+            continue
+        packs.update(parts)
+        packed = {key for record in parts.values() for key in record["members"]}
+        for name, copies in entries:
+            if name in packed:
+                for _, source, _ in copies:
+                    source.unlink()
+        for owner in owners:
+            mounts.setdefault(owner, []).append(unit)
+    return packs, mounts
+
+
+def release_packable(rel):
+    low = rel.lower()
+    return packable(rel) or (low.endswith(PACKET_ARCHIVE)
+                             and low.startswith(("data/sound/", "data/objects/", "data/missions/")))
 
 
 def release_key(name):
@@ -666,7 +724,17 @@ def dedupe_release_mods(root, mods):
     for mod in mods:
         for source, rel in walk(mod):
             if rel.lower().startswith("data/"):
-                peers.setdefault(release_key(rel), []).append((source, packable(rel)))
+                peers.setdefault(release_key(rel), []).append((mod, source, release_packable(rel)))
+    dependencies = {}
+    if isinstance(mods, dict):
+        for mod, metadata in mods.items():
+            seen = {mod.name}
+            pending = list(metadata.get("dependencies", ()))
+            for dep in pending:
+                if dep not in seen:
+                    seen.add(dep)
+                    pending.extend(mods.get(mod.parent / dep, {}).get("dependencies", ()))
+            dependencies[mod] = seen - {mod.name}
     disk = {release_key(rel): source for source, rel in walk(root)
             if rel.lower().startswith("data/")}
     with ExitStack() as stack:
@@ -674,21 +742,33 @@ def dedupe_release_mods(root, mods):
         for key, sources in peers.items():
             candidates = base.get(key)
             disk_copy = disk.get(key)
-            source = sources[0][0]
-            if (not any(packable_file for _, packable_file in sources)
-                    or not (disk_copy or candidates)
-                    or (candidates and not release_matches(source, candidates))):
+            if not any(packable_file for _, _, packable_file in sources):
                 continue
-            digest = sha256_file(source)
-            if disk_copy and sha256_file(disk_copy) != digest:
-                continue
-            # A different dependency or sibling override can become visible
-            # after removing a mod's copy. Keep every copy in that case.
-            if any(sha256_file(peer) != digest for peer, _ in sources[1:]):
-                continue
-            for peer, packable_file in sources:
-                if packable_file:
+            source = sources[0][1]
+            digests = {}
+
+            def digest(peer):
+                if peer not in digests:
+                    digests[peer] = sha256_file(peer)
+                return digests[peer]
+
+            same_base = ((disk_copy or candidates)
+                         and (not candidates or release_matches(source, candidates))
+                         and (not disk_copy or digest(source) == digest(disk_copy))
+                         and all(digest(peer) == digest(source) for _, peer, _ in sources[1:]))
+            if same_base:
+                for _, peer, packable_file in sources:
+                    if not packable_file:
+                        continue
                     manifest["dedupe_bytes"]["campaign data → base"] += peer.stat().st_size
+                    peer.unlink()
+                continue
+            for mod, peer, packable_file in sources:
+                lower = [other for owner, other, _ in sources
+                         if owner.name in dependencies.get(mod, ()) and other.is_file()]
+                if packable_file and lower and all(digest(other) == digest(peer) for other in lower):
+                    manifest["dedupe_bytes"].setdefault("campaign data → dependency", 0)
+                    manifest["dedupe_bytes"]["campaign data → dependency"] += peer.stat().st_size
                     peer.unlink()
     path.write_text(json.dumps(manifest), encoding="utf-8")
     for kind, size in manifest["dedupe_bytes"].items():
