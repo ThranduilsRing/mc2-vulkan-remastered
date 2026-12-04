@@ -342,6 +342,29 @@ def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
     assert (stage / "mods/two" / b).read_bytes() == b"override"
 
 
+def test_release_shared_packs_keep_the_original_owners(tmp_path):
+    from release_asset_guard import pack_members, scan
+
+    mods = [tmp_path / "mods" / name for name in ("one", "two", "three")]
+    rel = "data/art/shared.tga"
+    for mod, payload in zip(mods, (b"same", b"same", b"override")):
+        path = mod / rel
+        path.parent.mkdir(parents=True)
+        path.write_bytes(payload)
+    packs, mounts = pa.pack_shared_release_data(tmp_path, mods)
+    assert mounts == {"one": ["shared-1"], "two": ["shared-1"]}
+    assert not any((mod / rel).exists() for mod in mods[:2])
+    assert (mods[2] / rel).read_bytes() == b"override"
+    archive = tmp_path / "mc2-campaigns-pt2.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as outer:
+        for name in packs:
+            outer.write(tmp_path / name, name)
+    assert not scan(archive)
+    with zipfile.ZipFile(tmp_path / "paks/shared-1.mc2pak") as pack:
+        assert dict(pack_members(pack))[rel].file_size == 4
+        assert pack.read(rel) == b"same"
+
+
 def test_ui_fonts_roundtrip(tmp_path):
     src, out = tmp_path / "src", tmp_path / "packs"
     rel = "data/fonts/ui/Roboto-Medium.ttf"

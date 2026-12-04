@@ -364,9 +364,20 @@ void buildLocked()
 			}
 		};
 		mountParts("paks/loose.mc2pak", Provider::Loose, "loose");
-		if (!internal::modsAbsRoot().empty())
-			for (const auto& [modId, priority] : internal::modPriority())
-				if (modId.find('#') == std::string::npos) mountParts(std::filesystem::path(internal::modsAbsRoot()) / modId / "mod.mc2pak", Provider::Mod, modId);
+		if (!internal::modsAbsRoot().empty()) {
+			for (const auto& [modId, priority] : internal::modPriority()) {
+				if (modId.find('#') != std::string::npos) continue;
+				const auto mod = std::filesystem::path(internal::modsAbsRoot()) / modId;
+				std::ifstream shared(mod / ".release-shared"); // path-audit: loose-only (release package mount list)
+				for (std::string unit; shared >> unit; ) {
+					constexpr std::string_view prefix = "shared-";
+					if (unit.starts_with(prefix) && unit.size() > prefix.size() &&
+					    unit.find_first_not_of("0123456789", prefix.size()) == std::string::npos)
+						mountParts(std::filesystem::path("paks") / (unit + ".mc2pak"), Provider::Mod, modId);
+				}
+				mountParts(mod / "mod.mc2pak", Provider::Mod, modId);
+			}
+		}
 		for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
 			chain[i].source.authorityRank = static_cast<unsigned>(i);
 			chain[i].shadowed = static_cast<unsigned>(chain.size() - i - 1);

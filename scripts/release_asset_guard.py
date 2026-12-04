@@ -175,8 +175,9 @@ def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
 def pack_members(archive):
     """Yield physical and aliased member names with their ZIP entries."""
     entries = archive.infolist()
-    if not entries or entries[0].filename != "mc2pak.json":
-        raise ValueError("missing leading mc2pak.json")
+    if (not entries or entries[0].filename != "mc2pak.json"
+            or entries[0].header_offset != 0 or entries[0].compress_type != zipfile.ZIP_STORED):
+        raise ValueError("missing leading stored mc2pak.json")
     by_name = {}
     for entry in entries:
         key = entry.filename.replace("\\", "/").lower()
@@ -185,13 +186,15 @@ def pack_members(archive):
         by_name[key] = entry
         yield entry.filename, entry
     if "mc2pak.aliases" in by_name:
+        targets = dict(by_name)
         for line in archive.read(by_name["mc2pak.aliases"]).decode().splitlines():
             alias, target, _source = line.split("\t")
             key = alias.replace("\\", "/").lower()
-            if key in by_name or target.lower() not in by_name:
+            entry = targets.get(target)
+            if key in by_name or entry is None or entry.is_dir() or target in ("mc2pak.json", "mc2pak.aliases"):
                 raise ValueError(f"invalid pack alias: {line}")
             by_name[key] = None
-            yield alias, by_name[target.lower()]
+            yield alias, entry
 
 
 def _unsafe(name):
