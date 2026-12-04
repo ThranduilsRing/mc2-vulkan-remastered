@@ -11,13 +11,21 @@
 //   set=0,binding=3  staticMask      -> the terrain's baked static ground-shadow mask (binding 17 of the ground set)
 //   set=1            mc2veg::GroundLighting: uT (halfMap, mapSide, static light matrix) and uEnv (live sun and ambient)
 // Output is straight alpha; the pipeline blends SRC_ALPHA / ONE_MINUS_SRC_ALPHA.
-#version 450
+#version 460
+#ifdef MC2_RT_SUN_SHADOWS
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 #define PREC highp
 #define TERRAIN_RESOURCE_SET 1
 #define TERRAIN_OBJECT_RECEIVER 1
 #include "include/terrain_frame_vk.glsl"
 #include "include/noise2d_vk.glsl"
+#ifdef MC2_RT_SUN_SHADOWS
+#include "include/rt_sun_shadow.glsl"
+#endif
 
 layout(location = 0) in vec2 TexCoord;
 layout(location = 0) out vec4 outFog;
@@ -107,8 +115,17 @@ void main() {
     float ndl = dot(sunDir, sunDir) > 1e-6 ? max(dot(normal, normalize(sunDir)), 0.0) : 0.0;
     vec3 amb = uEnv.ambLive.rgb;
     vec3 light = amb + uEnv.sunLive.rgb * fog.sunTint.rgb * (0.25 + 0.55 * ndl);
-    // The terrain's baked static shadow at the density-weighted lit point (indexed like ground_shadow.glsl): fog scatters
-    // around it, so shaded valleys sit darker. Deep fog is dimmer than the top.
+    // A ground mask has already projected the casters onto the terrain. Query the
+    // live sun at the actual fog height so its shadow cannot repeat above the caster.
+#ifdef MC2_RT_SUN_SHADOWS
+    if (uT.enableShadows != 0 && moverFrame.sun.z > 0.0 && fog.sunTint.w > 0.0) {
+        SunRing ring = rtSunRing(lit, vec3(0.0), moverFrame.sun.xyz, false, moverFrame.sun.w);
+        float shadow = rtSunVisibilityRing(ring, 0.0, 1.0);
+        shadow = min(shadow, rtSunMoverVisibility(ring));
+        shadow = min(shadow, rtSunTreeVisibility(lit, ring.L, 512.0));
+        light = amb + (light - amb) * mix(1.0, shadow, fog.sunTint.w);
+    }
+#else
     if (fog.sunTint.w > 0.0 && textureSize(staticMask, 0).x > 1) {
         vec2 uv = vec2(lit.x + uT.halfMap, uT.halfMap - lit.y) / (128.0 * float(max(uT.mapSide - 1, 1)));
         if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)))) {
@@ -116,6 +133,7 @@ void main() {
             light = amb + (light - amb) * mix(1.0, shadow, fog.sunTint.w);
         }
     }
+#endif
     // A sunlit top is fogColor itself (brighter and bluer than the ground) while the scene light is at least 1; dimmer scenes
     // dim the fog with them. Clamped to the atmosphere layer's HDR white (fog_policy.hglsl atmosphereLayer).
     light *= mix(0.72, 1.0, clamp((lit.z - fogFloorAt(lit.xy)) / max(fog.layer.x, 1.0), 0.0, 1.0));
