@@ -207,13 +207,13 @@ void load() {
     sync();
 }
 
-void reloadScene(const char* name) {
+void reloadScene(std::string_view name) {
     const auto position = eye->getPosition();
     const auto rotation = eye->getRotation();
     objects.clear();
     mission->destroy();
     char commanders[MAX_MC_PLAYERS][3] = {{0,0,0},{1,1,1},{2,0,2},{3,3,3},{4,4,4},{5,5,5},{6,6,6},{7,7,7}};
-    mission->init(name, MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
+    mission->init(std::string(name).c_str(), MissionLoadType::MISSION_LOAD_SP_QUICKSTART, 0, nullptr, commanders, 2);
     eye->activate(); eye->setPosition(position, false); eye->setRotation(rotation);
     mission->start();
     turn = 2;
@@ -248,7 +248,7 @@ void tick() {
         }
         mc2::vfs::invalidate();
         history.reset(); document.reset(); selected = {};
-        reloadScene(name.c_str());
+        reloadScene(name);
         std::strcpy(missionName, name.c_str());
         load();
         if (document) {
