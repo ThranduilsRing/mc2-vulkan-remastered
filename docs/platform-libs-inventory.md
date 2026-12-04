@@ -118,3 +118,9 @@ Counts use function-like identifiers with the library prefixes, excluding commen
 - `mclib/vfs.cpp:28` `#include "platform_windows.h"`
 - `mclib/vfs_index.cpp:10` `#include "platform_io.h"`
 - `mclib/vfs_index.cpp:13` `#include "platform_windows.h"`
+
+## After migration
+
+Direct FFmpeg, SDL3 and SDL3_mixer calls and includes in the scanned roots are zero. The cursor type is forward declared. FFmpeg lives under `Platform/`, SDL services live under `Platform/`, and video PCM uses the GameOS mixer backend. Direct OS filesystem calls now use `Platform/NativeFile.hpp`. The native editor-window operations use `Platform/Window.hpp`.
+
+`GameOS/include/gameos.hpp` and `GameOS/include/platform_windows.h` still expose the legacy GameOS compatibility ABI through its Platform and GameOS backend headers. `platform_winbase.h` belongs to the GameOS backend and the unused MFC compatibility header is editor-local. Win32 preprocessor sites in the scanned roots remain zero. The Windows SDK ABI, standard C library and third-party libraries outside the lane brief are outside the new include check.
