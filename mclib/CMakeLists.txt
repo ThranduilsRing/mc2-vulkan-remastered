@@ -13,6 +13,7 @@ set(SOURCES ${SOURCES}
     lzdecomp.cpp
     mathfunc.cpp
     ../3rdparty/detmath/openlibm.cpp
+    mouse.cpp
     ../Platform/win32/LegacyMouse.cpp
     msl.cpp
     msl_load.cpp

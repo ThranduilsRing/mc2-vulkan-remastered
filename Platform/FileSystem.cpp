@@ -3,6 +3,7 @@
 // former gos_OpenResourceDLL/gos_CloseResourceDLL loader helpers (DL_*), gos_LoadDataFromRegistry,
 // gos_SaveDataToRegistry and gos_GetUserDataDirectory; the gos_* entry points forward here. No behaviour change.
 #include "FileSystem.hpp"
+#include "Memory.hpp"
 
 #include "gameos.hpp"
 #include "mc2fmt.h"
