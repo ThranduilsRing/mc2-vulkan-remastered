@@ -30,12 +30,17 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 : "${DEPLOY:?Set DEPLOY to the clean, unpacked release staging install}"
 SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
+RELEASE_PAKS="${RELEASE_PAKS:-A:/Games/mc2-opengl/mc2-win64-v0.4/paks}"
 SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
 : "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
 
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
 [ -d "$SRCDATA" ]  || { echo "SRCDATA not found: $SRCDATA"; exit 1; }
 [ -x "$SEVENZIP" ] || { echo "7z not at: $SEVENZIP"; exit 1; }
+[ -f "$RELEASE_PAKS/stock.mc2pak" ] && [ -f "$RELEASE_PAKS/loose.mc2pak" ] || {
+    echo "RELEASE_PAKS must contain stock.mc2pak and loose.mc2pak: $RELEASE_PAKS"
+    exit 1
+}
 if [ -f "$DEPLOY/paks/loose.mc2pak" ]; then
     echo "DEPLOY contains packed overrides. Stage the unpacked release inputs before cutting zips."
     exit 1
@@ -181,8 +186,7 @@ cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
 py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
     --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
-py -3 "$REPO/tools/mc2pak.py" pack --install "$STAGE/gamedata"
-py -3 "$REPO/tools/assets/pack_assets.py" release "$STAGE/gamedata"
+py -3 "$REPO/tools/assets/pack_assets.py" release "$STAGE/gamedata" "$RELEASE_PAKS"
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
 part=0
 for pak in "$STAGE/gamedata/paks/"*.mc2pak; do

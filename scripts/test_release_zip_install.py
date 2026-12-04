@@ -381,7 +381,8 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         content = trace.read_text(encoding="utf-8", errors="replace")
         if trace.name == "via_menu.log":
             menu_trace = content
-        if (re.search(r"\[SPLATTING\] FAILED|\[TEXMGR_MISSING\]|\[CONTENT\] kind=|CONCRETE-DETAIL:.*(?:missing|unusable)", content)
+        if (re.search(r"\[SPLATTING\] FAILED|\[TEXMGR_MISSING\]|\[CONTENT\] kind=|"
+                      r"CONCRETE-DETAIL:.*(?:missing|unusable)|missing/partial import\) -- rendering nothing", content)
                 or parse_log(content).content_errors):
             log(f"FAIL: asset or content error in {trace}")
             return 1

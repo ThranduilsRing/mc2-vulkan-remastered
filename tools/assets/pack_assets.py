@@ -416,6 +416,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
 SCRATCH_MARKS = ('/_aoktxtmp/', '/_tga_slim_backup/')   # cook scratch and the residency-slim backup of stock TGAs (never loaded): never shipped
 
 PACK_IMAGES = {'.tga', '.png', '.jpg', '.jpeg', '.ktx2'}
+RELEASE_PAK_LIMIT = 1900 * 1024**2
 
 def packable(rel):
     """Only what the engine reads through File/VFS goes into a pack: textures and the tgl glb meshes under data/. Everything else
@@ -440,7 +441,7 @@ def pack_units(root):
 def pack_release_data(root, pakrel, unit):
     """Pack VFS-readable release files and leave native-path files loose."""
     root = Path(root)
-    limit = 1900 * 1024**2
+    limit = RELEASE_PAK_LIMIT
     units = {}
     batch = []
     size = 0
@@ -477,10 +478,86 @@ def pack_release_data(root, pakrel, unit):
     return units
 
 
-def pack_release_base(root):
+def pack_release_loose(source, root):
+    """Filter deploy-only assets and keep each retained alias with its target."""
+    from io import BytesIO
+    from release_asset_guard import _inspect, pack_members
+
+    limit = RELEASE_PAK_LIMIT
+    units = {}
+    with zipfile.ZipFile(source) as archive:
+        rejected = set()
+        members = []
+        for name, entry in pack_members(archive):
+            if name.startswith("mc2pak."):
+                continue
+            with archive.open(entry) as payload:
+                if _inspect(name, payload, reject_archives=True):
+                    rejected.add(name.lower())
+                elif name == entry.filename:
+                    members.append(entry)
+
+        aliases = {}
+        if "mc2pak.aliases" in archive.namelist():
+            for line in archive.read("mc2pak.aliases").splitlines(keepends=True):
+                alias, target, _ = line.decode().rstrip("\r\n").split("\t")
+                if (alias.lower() in rejected or target.lower() in rejected
+                        or _inspect("mc2pak.aliases", BytesIO(line))):
+                    rejected.add(alias.lower())
+                else:
+                    aliases.setdefault(target.lower(), []).append((alias, line))
+
+        manifest = archive.read("mc2pak.json")
+        batch, size = [], 0
+
+        def flush():
+            part = len(units) + 1
+            rel = "paks/loose.mc2pak" if part == 1 else f"paks/loose-{part}.mc2pak"
+            path = root / rel
+            names, table = [], []
+            with zipfile.ZipFile(path, "w", zipfile.ZIP_ZSTANDARD, compresslevel=3) as pak:
+                pak.writestr("mc2pak.json", manifest, compress_type=zipfile.ZIP_STORED)
+                for entry in batch:
+                    info = zipfile.ZipInfo(entry.filename, entry.date_time)
+                    info.compress_type = zipfile.ZIP_ZSTANDARD
+                    info.comment = entry.comment
+                    info.file_size = entry.file_size
+                    with archive.open(entry) as payload, pak.open(info, "w") as output:
+                        shutil.copyfileobj(payload, output, 1 << 20)
+                    names.append(entry.filename)
+                    for alias, line in aliases.get(entry.filename.lower(), ()):
+                        names.append(alias)
+                        table.append(line)
+                if table:
+                    pak.writestr("mc2pak.aliases", b"".join(table), compress_type=zipfile.ZIP_STORED)
+            if path.stat().st_size >= limit:
+                raise ValueError(f"Release pack exceeds size budget: {path}")
+            units[rel] = {"sha256": sha256_file(path), "bytes": path.stat().st_size, "members": names}
+            batch.clear()
+
+        for entry in members:
+            cost = entry.file_size + entry.file_size // 100 + 1024 + 4 * len(entry.filename.encode())
+            cost += sum(len(line) for _, line in aliases.get(entry.filename.lower(), ()))
+            if cost >= limit:
+                raise ValueError(f"Member exceeds release pack budget: {entry.filename}")
+            if size + cost >= limit:
+                flush()
+                size = 0
+            batch.append(entry)
+            size += cost
+        if batch:
+            flush()
+    print(f"Release loose packs: {len(units)} parts, {len(rejected)} asset names excluded", flush=True)
+    return units
+
+
+def pack_release_base(root, source_paks):
     root = Path(root)
-    units = pack_release_data(root, "paks/loose.mc2pak", "data")
+    source_paks = Path(source_paks)
     stock = root / "paks/stock.mc2pak"
+    stock.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source_paks / "stock.mc2pak", stock)
+    units = pack_release_loose(source_paks / "loose.mc2pak", root)
     with zipfile.ZipFile(stock) as archive:
         units["paks/stock.mc2pak"] = {
             "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
@@ -962,11 +1039,11 @@ def main(argv=None):
     sub.add_parser('selftest')
     p = sub.add_parser('rt-dump'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('dest'); p.add_argument('-n', type=int, default=40)
     p = sub.add_parser('gate'); p.add_argument('install'); p.add_argument('--strict', action='store_true')
-    p = sub.add_parser('release'); p.add_argument('install')
+    p = sub.add_parser('release'); p.add_argument('install'); p.add_argument('source_paks')
     a = ap.parse_args(argv)
     if a.cmd == 'inventory': inventory(a.install, a.out); return 0
     if a.cmd == 'build': build(a.install, a.out_root, a.j, a.srcindex); return 0
-    if a.cmd == 'release': pack_release_base(a.install); return 0
+    if a.cmd == 'release': pack_release_base(a.install, a.source_paks); return 0
     if a.cmd == 'selftest': return selftest()
     if a.cmd == 'rt-dump': rt_dump(a.install, a.out_root, a.dest, a.n); return 0
     if a.cmd == 'verify': return verify(a.install, a.out_root)

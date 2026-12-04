@@ -246,6 +246,33 @@ def test_only_vfs_readable_content_is_packed():
     assert not pa.packable("data/visual_tuning.json") and not pa.packable("mods/k/data/x.tga")
 
 
+def test_release_splits_loose_pack_and_keeps_clean_aliases(tmp_path, monkeypatch):
+    from release_asset_guard import pack_members, scan
+
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    clean = b"stock pixels"
+    pa.pack_zip(source / "stock.mc2pak", [("data/art/stock.tga", clean, None)], "stock")
+    pa.pack_zip(source / "loose.mc2pak", [
+        ("data/tgl/first.tga", clean, None),
+        ("data/tgl/second.tga", b"different pixels", None),
+        ("data/tgl/chrtxrmech_test.tga", b"excluded pixels", None),
+    ], "data", carried_aliases=[
+        "data/tgl/first_alias.tga\tdata/tgl/first.tga\tdata\n",
+        "data/tgl/removed_alias.tga\tdata/tgl/chrtxrmech_test.tga\tdata\n",
+        "data/tgl/chrtxrmech_alias.tga\tdata/tgl/first.tga\tdata\n",
+    ])
+    monkeypatch.setattr(pa, "RELEASE_PAK_LIMIT", 2000)
+    pa.pack_release_base(stage, source)
+    assert (stage / "paks/stock.mc2pak").read_bytes() == (source / "stock.mc2pak").read_bytes()
+    assert not scan(stage)
+    with zipfile.ZipFile(stage / "paks/loose.mc2pak") as pack:
+        assert {name: pack.read(entry) for name, entry in pack_members(pack)
+                if not name.startswith("mc2pak.")} == {
+                    "data/tgl/first.tga": clean, "data/tgl/first_alias.tga": clean}
+    with zipfile.ZipFile(stage / "paks/loose-2.mc2pak") as pack:
+        assert pack.read("data/tgl/second.tga") == b"different pixels"
+
+
 def test_ui_fonts_roundtrip(tmp_path):
     src, out = tmp_path / "src", tmp_path / "packs"
     rel = "data/fonts/ui/Roboto-Medium.ttf"
