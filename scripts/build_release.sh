@@ -35,6 +35,7 @@ SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
 : "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
 
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
+[ -f "$DEPLOY/mission.fst" ] || { echo "DEPLOY is missing stock mission.fst for Magic Enhanced AI"; exit 1; }
 [ -d "$SRCDATA" ]  || { echo "SRCDATA not found: $SRCDATA"; exit 1; }
 [ -x "$SEVENZIP" ] || { echo "7z not at: $SEVENZIP"; exit 1; }
 [ -f "$RELEASE_PAKS/stock.mc2pak" ] && [ -f "$RELEASE_PAKS/loose.mc2pak" ] || {
@@ -135,6 +136,27 @@ z() {
 # from gamedata without touching the deployed install.
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
+
+py -3 - "$REPO" "$DEPLOY" "$STAGE/engine" <<'PY'
+import shutil
+import sys
+from pathlib import Path
+
+repo, deploy, engine = map(Path, sys.argv[1:])
+sys.path.insert(0, str(repo / 'scripts'))
+from deploy_payload import magic_brain_payload
+
+profile = magic_brain_payload(repo, deploy)
+required = {'mods/magic-brain-1.45/mod.json', 'mods/magic-brain-1.45/data/missions/corebrain.abx'}
+paths = {relative for _, relative, _ in profile}
+if not required <= paths or not any('/warriors/' in path for path in paths):
+    sys.exit('[engine] FAIL: incomplete Magic Enhanced AI profile')
+for source, relative, _ in profile:
+    target = engine / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+shutil.copyfile(repo / 'THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
+PY
 
 # ---------- mc2-burnins-4x.zip ----------
 # Verify all source burnins are 4× upscaled (any stock-resolution file would
@@ -319,9 +341,8 @@ fi
 if [ -f "$DEPLOY/Mission Editor.exe" ]; then
     cp "$DEPLOY/Mission Editor.exe" "$STAGE/engine/"
 fi
-# Editor launcher bat -- runs editor from the install root via %~dp0.
-if [ -f "$DEPLOY/run-editor.bat" ]; then
-    cp "$DEPLOY/run-editor.bat" "$STAGE/engine/"
+if [ -f "$STAGE/engine/Mission Editor.exe" ]; then
+    printf '%s\r\n' '@echo off' 'cd /d "%~dp0" || exit /b 1' '"Mission Editor.exe" %* 2>editor-stderr.log' > "$STAGE/engine/run-editor.bat"
 fi
 # Example mods (documented in the modding guide + STARTER-GUIDE): shipped from
 # the REPO tree (canonical, reviewed content) — NOT from the deploy's mods/
@@ -341,15 +362,10 @@ while IFS= read -r dll || [ -n "$dll" ]; do
     [ -f "$DEPLOY/$dll" ] || { echo "[engine] missing runtime: $dll"; exit 1; }
     cp "$DEPLOY/$dll" "$STAGE/engine/"
 done < "$REPO/scripts/release-dlls.txt"
-for f in "$DEPLOY"/run-with-log.bat "$DEPLOY"/run-mc2.bat; do
-    [ -e "$f" ] && cp "$f" "$STAGE/engine/"
-done
-# Idiot-proof docs at the install root. INSTALL.txt covers SmartScreen,
-# VC++ runtime, "don't install under Program Files", and the bat picker.
+# Player docs at the install root cover SmartScreen, runtime and launch.
 # RELEASE_README has the full feature list, known issues, and GH issue
 # triage. license.txt + EULA.txt are required for any public distribution.
 cp "$REPO/RELEASE_README.md" "$STAGE/engine/"
-cp "$REPO/INSTALL.txt" "$STAGE/engine/"   # from the repo (canonical), like RELEASE_README.md: a deploy dir has none
 # Editor splashes at the deploy root (esplash.bmp, tacsplash.bmp).
 for f in "$DEPLOY"/esplash.bmp "$DEPLOY"/tacsplash.bmp; do
     [ -e "$f" ] && cp "$f" "$STAGE/engine/"
@@ -362,6 +378,17 @@ done
 rm -f "$OUTDIR/mc2-remastered-engine.zip"
 py -3 "$REPO/scripts/release_asset_guard.py" "$STAGE/engine"
 ( cd "$STAGE/engine" && z "$OUTDIR/mc2-remastered-engine.zip" . ) >/dev/null
+py -3 - "$REPO" "$OUTDIR" "$STAGE/engine/INSTALL.txt" <<'PY'
+import sys
+from pathlib import Path
+
+repo, archives, output = map(Path, sys.argv[1:])
+sys.path.insert(0, str(repo / 'scripts'))
+from test_release_zip_install import write_install_guide
+
+write_install_guide(archives, repo / 'INSTALL.txt', output)
+PY
+( cd "$STAGE/engine" && "$SEVENZIP" a -tzip -mx=1 -bso0 -bsp0 "$OUTDIR/mc2-remastered-engine.zip" INSTALL.txt )
 # Sanity: engine zip must contain the cfg files that gate the sniffer
 # branch. minprefs.cfg is the factory source for first-launch options.cfg.
 for required_cfg in minprefs.cfg orgprefs.cfg prefs.cfg system.cfg; do

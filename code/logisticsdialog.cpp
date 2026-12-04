@@ -623,6 +623,8 @@ void LogisticsSaveDialog::beginLoad(bool bSkipSaveScan)
 void LogisticsSaveDialog::beginCampaign()
 {
 	beginLoad(true); // skip save-game scan — overwritten by initDialog(campaignPath, 1) below
+	textObjects[0].setText( "LAUNCH GAME" );
+	setDefsElementText( kSvTitleKey, "LAUNCH GAME" );
 	edits[0].limitEntry( 20 );
 	bCampaign= true;
 	initDialog(campaignPath, 1);

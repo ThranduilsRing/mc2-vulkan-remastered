@@ -73,8 +73,8 @@ then press **Refresh** in the picker. Extract legacy installer EXEs into a separ
 source folder first. The game migrates legacy launcher options into `options.cfg`
 on startup and logs invalid/unknown entries with `MC2_LOG=1`.
 
-If you hit a problem, `run-with-log.bat` captures a `stderr.log` next to the
-executable.
+To capture a bug report log, open Command Prompt in the game folder, run
+`set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
 
 On first launch `minprefs.cfg` seeds `options.cfg`; the initial resolution comes
 from the desktop. `MC2_VK_DEVICE` selects a GPU by name substring. Crash dumps
