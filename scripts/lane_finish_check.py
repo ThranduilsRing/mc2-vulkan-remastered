@@ -138,7 +138,9 @@ def baseline_receipt(base, kind):
 
 
 def baseline_check(root, base, kind, ids):
-    if kind in ('pytest', 'contracts'):
+    # Compare pytest failures under this run's environment. A saved green
+    # receipt from another host or run cannot rule out a baseline failure here.
+    if kind == 'contracts':
         cached = baseline_receipt(base, kind)
         if cached is not None:
             return cached
