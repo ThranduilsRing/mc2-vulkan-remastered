@@ -403,7 +403,8 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=()):
             by_hash[digest] = key
             stored_lower.add(key.lower())
             zi = zipfile.ZipInfo(key, (1980, 1, 1, 0, 0, 0))
-            zi.compress_type = zipfile.ZIP_ZSTANDARD
+            zi.compress_type = (zipfile.ZIP_STORED if len(data) >= MAX_PAK_MEMBER - 8 * 1024**2
+                                else zipfile.ZIP_ZSTANDARD)
             zi.external_attr = 0o100644 << 16
             zi.comment = comment if comment is not None else name.encode('utf-8')
             z.writestr(zi, data)
@@ -418,6 +419,7 @@ SCRATCH_MARKS = ('/_aoktxtmp/', '/_tga_slim_backup/')   # cook scratch and the r
 
 PACK_IMAGES = {'.tga', '.png', '.jpg', '.jpeg', '.ktx2'}
 RELEASE_PAK_LIMIT = 1900 * 1024**2
+MAX_PAK_MEMBER = 1024**3  # PakZip::kMaxInRamImage
 
 def packable(rel):
     """Only what the engine reads through File/VFS goes into a pack: textures and the tgl glb meshes under data/. Everything else
@@ -486,6 +488,8 @@ def pack_release_parts(root, pakrel, unit, files):
     for source, rel in files:
         # Budget for incompressible members and ZIP overhead.
         cost = source.stat().st_size
+        if cost > MAX_PAK_MEMBER:
+            continue
         cost += cost // 100 + 1024 + 4 * len(rel.encode())
         if cost >= limit:
             continue
@@ -586,17 +590,18 @@ def pack_release_sound(root, mods):
                 replacement = Path(scratch) / source.name
                 with zipfile.ZipFile(source) as archive:
                     entries = list(pack_members(archive))
-                    if not any(is_sound(name) for name, _ in entries):
+                    if not any(is_sound(name) and entry.file_size <= MAX_PAK_MEMBER for name, entry in entries):
                         continue
                     retained, extracted = {}, {}
                     for name, entry in entries:
-                        if is_sound(name):
+                        if is_sound(name) and entry.file_size <= MAX_PAK_MEMBER:
                             if entry.filename not in extracted:
                                 payload = Path(scratch) / f"{source.stem}-{len(extracted)}.sound"
                                 with archive.open(entry) as stream, payload.open("wb") as target:
                                     shutil.copyfileobj(stream, target)
                                 extracted[entry.filename] = payload
-                            members[f"{layer}/{release_key(name)}"] = extracted[entry.filename]
+                            owner = f"stock/{entry.comment.decode()}" if layer == "stock" else layer
+                            members[f"{owner}/{release_key(name)}"] = extracted[entry.filename]
                         elif name != "mc2pak.aliases":
                             retained.setdefault(entry.filename, []).append((name, entry))
                     aliases = []
@@ -615,12 +620,14 @@ def pack_release_sound(root, mods):
                             pack.writestr("mc2pak.aliases", "".join(aliases), zipfile.ZIP_STORED)
                 replacement.replace(source)
                 record.update(sha256=sha256_file(source), bytes=source.stat().st_size,
-                              members=[name for name in record["members"] if not is_sound(name)])
+                              members=[name for names in retained.values() for name, _ in names
+                                       if name != "mc2pak.json"])
 
         for layer, directory in [("loose", root), *((f"mods/{mod.name.lower()}", mod) for mod in mods)]:
             disk_names = set()
             for source, rel in sorted(walk(directory), key=lambda item: item[1]):
-                if not is_sound(rel) or prune_release_file(source, f"{layer}/{rel}"):
+                if (not is_sound(rel) or prune_release_file(source, f"{layer}/{rel}")
+                        or source.stat().st_size > MAX_PAK_MEMBER):
                     continue
                 name = f"{layer}/{release_key(rel)}"
                 if name in disk_names and sha256_file(source) != sha256_file(members[name]):
@@ -641,7 +648,7 @@ def pack_release_sound(root, mods):
         record = {"sha256": sha256_file(out), "bytes": out.stat().st_size, "members": list(members)}
         if manifest:
             manifest["units"][rel] = record
-            manifest["loose"] = [name for name in manifest["loose"] if not is_sound(name)]
+            manifest["loose"] = [name for name in manifest["loose"] if (root / name).is_file()]
             path.write_text(json.dumps(manifest), encoding="utf-8")
         print(f"[release-sound] {len(members)} names, {len(unique)} unique payloads, "
               f"{sum(unique.values())} unique bytes, {out.stat().st_size} packed bytes", flush=True)
@@ -796,60 +803,6 @@ def release_matches(path, candidates):
     digest = sha256_file(path)
     return all(release_pack_digest(archive, entry) == digest for archive, entry in candidates)
 
-
-def dedupe_release_mods(root, mods):
-    path = root / "paks/pack-manifest.json"
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    peers = {}
-    for mod in mods:
-        for source, rel in walk(mod):
-            if rel.lower().startswith("data/"):
-                peers.setdefault(release_key(rel), []).append((mod, source, release_packable(rel)))
-    dependencies = {}
-    if isinstance(mods, dict):
-        for mod, metadata in mods.items():
-            seen = {mod.name}
-            pending = list(metadata.get("dependencies", ()))
-            for dep in pending:
-                if dep not in seen:
-                    seen.add(dep)
-                    pending.extend(mods.get(mod.parent / dep, {}).get("dependencies", ()))
-            dependencies[mod] = seen - {mod.name}
-    disk = {release_key(rel): source for source, rel in walk(root)
-            if rel.lower().startswith("data/")}
-    with ExitStack() as stack:
-        base = release_base_index(root, manifest["units"], stack)
-        for key, sources in peers.items():
-            candidates = base.get(key)
-            disk_copy = disk.get(key)
-            if not any(packable_file for _, _, packable_file in sources):
-                continue
-            digests = {}
-
-            def digest(peer):
-                if peer not in digests:
-                    digests[peer] = sha256_file(peer)
-                return digests[peer]
-
-            remove = []
-            for mod, peer, packable_file in sources:
-                if not packable_file:
-                    continue
-                lower = [other for owner, other, _ in sources
-                         if owner.name in dependencies.get(mod, ())]
-                if lower:
-                    if all(digest(other) == digest(peer) for other in lower):
-                        remove.append((peer, "campaign data → dependency"))
-                elif (digest(peer) == digest(disk_copy) if disk_copy else
-                      release_matches(peer, candidates[:1] if candidates else None)):
-                    remove.append((peer, "campaign data → base"))
-            for peer, reason in remove:
-                manifest["dedupe_bytes"][reason] = (
-                    manifest["dedupe_bytes"].get(reason, 0) + peer.stat().st_size)
-                peer.unlink()
-    path.write_text(json.dumps(manifest), encoding="utf-8")
-    for kind, size in manifest["dedupe_bytes"].items():
-        print(f"[release-dedupe] {kind}: {size} bytes", flush=True)
 
 LOSSLESS_IMG = {'.tga', '.png', '.jpg', '.jpeg'}
 

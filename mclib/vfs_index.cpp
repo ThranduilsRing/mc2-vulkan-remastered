@@ -259,6 +259,9 @@ void buildLocked()
 	// A representation replaces its source at that archive's rank. In particular a matching
 	// later source must never jump over an earlier FST that has since gained the same key.
 	std::error_code pakEc;
+	std::shared_ptr<PakZip> soundPak;
+	if (std::filesystem::is_regular_file("paks/sound.mc2pak", pakEc))
+		soundPak = std::make_shared<PakZip>("paks/sound.mc2pak");
 	if (mc2::gate::get<"MC2_PAK">() && std::filesystem::is_regular_file("paks/stock.mc2pak", pakEc)) {
 		auto pak = std::make_shared<PakZip>("paks/stock.mc2pak");
 		if (pak->valid()) {
@@ -290,25 +293,36 @@ void buildLocked()
 			for (long a = 0; fastFiles && a < numFastFiles; ++a)
 				if (fastFiles[a]) registeredNames.insert(key(std::filesystem::path(fastFiles[a]->getFileName()).filename().string()));
 			std::map<std::string, std::string> mountSource; // FST mount name -> normalized file name
-			for (const auto& [k, pe] : pak->entries()) {
-				if (k == "mc2pak.json" || !eligible[pe.source]) continue;
-				const std::string logical = legacyLogicalKey(k);
+			auto mountStock = [&](const std::shared_ptr<PakZip>& archive, const std::string& k,
+			                      std::string_view source, const std::string& logical) {
+				if (!eligible[std::string(source)]) return;
 				auto& chain = ix.entries[logical];
 				auto pos = chain.end();
-				const bool registered = registeredNames.contains(pe.source);
+				const bool registered = registeredNames.contains(std::string(source));
 				for (auto it = chain.begin(); it != chain.end(); ++it) {
 					if (it->provider != Provider::Fst) continue;
 					if (!registered) { pos = it; break; }
 					auto& srcName = mountSource[it->mountName];
 					if (srcName.empty()) srcName = key(std::filesystem::path(it->mountName.substr(4)).filename().string());
-					if (srcName == pe.source) { pos = it; break; }
+					if (srcName == source) { pos = it; break; }
 				}
 				// Absent sources are below every currently registered FST: absence cannot promote a representation.
 				if (!registered) pos = chain.end();
 				Entry e; e.key = logical; e.provider = Provider::Pak; e.mountName = "pak";
 				if (logical != k) e.packKey = k;
-				e.name = logical.substr(logical.find_last_of('/') + 1); e.pak = pak;
+				e.name = logical.substr(logical.find_last_of('/') + 1); e.pak = archive;
 				chain.insert(pos, std::move(e)); ++count;
+			};
+			for (const auto& [k, pe] : pak->entries()) {
+				if (k != "mc2pak.json" && k != "mc2pak.aliases")
+					mountStock(pak, k, pe.source, legacyLogicalKey(k));
+			}
+			if (soundPak && soundPak->valid()) {
+				for (const auto& [k, pe] : soundPak->entries()) {
+					const auto at = k.find("/data/sound/");
+					if (k.starts_with("stock/") && at != std::string::npos && at > 6)
+						mountStock(soundPak, k, std::string_view(k).substr(6, at - 6), k.substr(at + 1));
+				}
 			}
 			for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
 				chain[i].source.authorityRank = static_cast<unsigned>(i);
@@ -327,9 +341,13 @@ void buildLocked()
 			return pr == priorities.end() ? 0 : std::get<1>(*pr);
 		};
 		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount, bool sound = false) {
-			std::error_code ec;
-			if (!std::filesystem::is_regular_file(file, ec)) return;
-			auto pak = std::make_shared<PakZip>(file.string());
+			auto pak = sound ? soundPak : std::shared_ptr<PakZip>{};
+			if (!sound) {
+				std::error_code ec;
+				if (!std::filesystem::is_regular_file(file, ec)) return;
+				pak = std::make_shared<PakZip>(file.string());
+			}
+			if (!pak) return;
 			if (!pak->valid()) {
 				mc2::fmt::print_out("[PAK] rejected {}: not a valid pack\n", mc2::fmt::safe(file.string().c_str()));
 				return;
@@ -347,10 +365,7 @@ void buildLocked()
 					if (at == std::string_view::npos) continue;
 					owner = key.substr(0, at);
 					logical = key.substr(at + 1);
-					if (owner == "stock" && mc2::gate::get<"MC2_PAK">()) {
-						provider = Provider::Pak;
-						owner = "pak";
-					} else if (owner == "loose") {
+					if (owner == "loose") {
 						provider = Provider::Loose;
 					} else if (owner.starts_with("mods/")) {
 						owner.remove_prefix(5);

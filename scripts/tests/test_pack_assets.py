@@ -319,7 +319,7 @@ def test_release_splits_loose_pack_and_keeps_clean_aliases(tmp_path, monkeypatch
         assert pack.read("data/tgl/second.tga") == b"different pixels"
 
 
-def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
+def test_release_base_packing_preserves_campaign_layers(tmp_path):
     source, stage = tmp_path / "source", tmp_path / "stage"
     a, b = "data/tgl/a.tga", "data/tgl/b.tga"
     pa.pack_zip(source / "stock.mc2pak", [(a, b"a", None), (b, b"b", None)], "stock")
@@ -337,9 +337,8 @@ def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
     savings = pa.pack_release_base(stage, source)
     assert savings["loose pak → stock pak"] == 1
     assert savings["disk data → pak"] == 1
-    pa.dedupe_release_mods(stage, list((stage / "mods").iterdir()))
-    assert not (stage / "mods/one" / a).exists()
-    assert not (stage / "mods/one" / b).exists()
+    assert (stage / "mods/one" / a).read_bytes() == b"a"
+    assert (stage / "mods/one" / b).read_bytes() == b"loose b"
     assert (stage / "mods/two" / b).read_bytes() == b"override"
 
 
@@ -366,7 +365,7 @@ def test_release_shared_packs_keep_the_original_owners(tmp_path):
         assert pack.read(rel) == b"same"
 
 
-def test_release_sound_pack_dedupes_bytes_without_flattening_overrides(tmp_path):
+def test_release_sound_pack_dedupes_bytes_without_flattening_overrides(tmp_path, monkeypatch):
     name = "data/sound/stock.wav"
     mod = tmp_path / "mods/Campaign"
     base = tmp_path / "paks"
@@ -378,12 +377,22 @@ def test_release_sound_pack_dedupes_bytes_without_flattening_overrides(tmp_path)
     (mod / name).write_bytes(b"override")
     (mod / name).with_name("repeat.wav").write_bytes(b"override")
 
+    oversized = "data/sound/large.wav"
+    large = tmp_path / oversized
+    large.parent.mkdir(parents=True)
+    large.write_bytes(b"larger than limit")
+    doc = json.loads(manifest.read_text())
+    doc["loose"] = [oversized]
+    manifest.write_text(json.dumps(doc))
+    monkeypatch.setattr(pa, "MAX_PAK_MEMBER", len(b"override"))
     assert pa.pack_release_sound(tmp_path, [mod]) == {}
+    assert large.read_bytes() == b"larger than limit"
+    assert json.loads(manifest.read_text())["loose"] == [oversized]
     assert not (mod / name).exists()
     with zipfile.ZipFile(base / "stock.mc2pak") as archive:
         assert name not in archive.namelist()
     with zipfile.ZipFile(base / "sound.mc2pak") as archive:
-        assert pa.zread(archive, "stock/" + name) == b"stock"
+        assert pa.zread(archive, "stock/stock/" + name) == b"stock"
         assert pa.zread(archive, "mods/campaign/" + name) == b"override"
         assert pa.zread(archive, "mods/campaign/data/sound/repeat.wav") == b"override"
         assert sum(not entry.startswith("mc2pak.") for entry in archive.namelist()) == 2
