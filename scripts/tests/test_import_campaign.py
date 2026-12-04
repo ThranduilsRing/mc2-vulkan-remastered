@@ -1075,6 +1075,7 @@ def test_release_campaign_content_dedupe(tmp_path):
     enlarged = stock.resize((512, 512))
     texture(tmp_path, "data/tgl/128/stock.tga", stock)
     texture(tmp_path, "data/tgl/128/custom.tga", stock)
+    texture(tmp_path, "data/textures/reencoded.tga", Image.new("RGB", stock.size, "blue"))
     texture(compat, "data/textures/reencoded.tga", stock)
     removed = [
         texture(mod, "data/tgl/root.tga", stock),
@@ -1094,3 +1095,19 @@ def test_release_campaign_content_dedupe(tmp_path):
     pa.prune_campaign_copies(tmp_path, {mod: {"dependencies": [compat.name]}, compat: {}})
     assert all(not path.exists() for path in removed)
     assert all(path.is_file() for path in kept)
+
+
+def test_release_tier_aliases_keep_both_lookup_paths(tmp_path):
+    from assets import pack_assets as pa
+    from PIL import Image
+
+    members = []
+    for tier, options in [(128, {}), (256, {"compression": "tga_rle"})]:
+        rel = f"data/tgl/{tier}/object.tga"
+        path = tmp_path / rel
+        path.parent.mkdir(parents=True)
+        Image.new("RGB", (8, 8), "blue").save(path, **options)
+        members.append((path, rel))
+    pa.pack_release_parts(tmp_path, "mod.mc2pak", "demo", members)
+    with zipfile.ZipFile(tmp_path / "mod.mc2pak") as archive:
+        assert archive.read("mc2pak.aliases") == b"data/tgl/256/object.tga\tdata/tgl/128/object.tga\tdemo\n"
