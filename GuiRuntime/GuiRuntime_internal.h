@@ -10,7 +10,6 @@
 #include "GraphicsOptionsWindow.h"
 #include "imgui.h"
 #include "imgui_internal.h"   // DockBuilder* + ImGuiDockNode (docking branch)
-#include "imgui_impl_sdl3.h"
 
 #include <algorithm>
 #include <array>

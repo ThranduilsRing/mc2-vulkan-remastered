@@ -1,7 +1,6 @@
 // vfs_index.cpp -- the mc2::vfs mount table and merged index, split from vfs.cpp (file-size ratchet; pure move).
 // The mod layer (InitModSearchPaths and its state) stays in vfs.cpp and is read through vfs_internal.h.
 #include "Platform/FileSystem.hpp"
-#include <SDL3/SDL_filesystem.h>
 #include "vfs.h"
 #include "file.h"
 #include "ffile.h"
@@ -129,9 +128,9 @@ void scanLoose(Index& ix, const std::string& dir, const std::string& rel, size_t
 {
 	for (const auto& leaf : mc2::platform::GlobLooseFiles(dir.c_str(), "*")) {
 		if (leaf[0] == '.') continue;
-		SDL_PathInfo info;
-		if (!SDL_GetPathInfo((dir + leaf).c_str(), &info)) continue;
-		if (info.type == SDL_PATHTYPE_DIRECTORY) {
+		mc2::platform::PathInfo info;
+		if (!mc2::platform::QueryPath((dir + leaf).c_str(), &info)) continue;
+		if (info.type == mc2::platform::PathType::Directory) {
 			scanLoose(ix, dir + leaf + "/", rel + leaf + "/", count);
 		} else {
 			put(ix, key(rel + leaf), Provider::Loose, "loose", dir + leaf, leaf);

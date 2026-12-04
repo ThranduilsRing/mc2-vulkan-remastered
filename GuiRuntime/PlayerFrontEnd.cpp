@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 #include "Platform/NativeFile.hpp"
 #include "Platform/Process.hpp"
 #include "../mclib/campaign_mod_catalogue.h"
@@ -15,7 +16,6 @@
 #include "Gates/gate_cold.h"
 #include "Gates/render_options_cfg.h"
 #include "../3rdparty/include/nlohmann/json.hpp"
-#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -346,7 +346,7 @@ static void drawCommunityCredits() {
         ImGui::Spacing();
         ImGui::TextUnformatted("Two individuals in particular have kept this game alive for 25+ years:");
         const auto openURL = ImGui::GetPlatformIO().Platform_OpenInShellFn;
-        ImGui::GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, auto url) { return SDL_OpenURL(url) == 0; };
+        ImGui::GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, auto url) { return mc2::platform::OpenUrl(url) == 0; };
         ImGui::TextLinkOpenURL("Wolfman", "https://mc2x.net/");
         ImGui::SameLine(); ImGui::TextUnformatted("and Magic,");
         ImGui::TextUnformatted("supported by many, many others.");
@@ -389,8 +389,8 @@ void drawMainMenu(bool showCredits) {
     if (const auto result = importJob.launchResult(); result && *result)
         std::printf("Campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
     static Uint64 nextImportRead = 0;
-    if (importJob.valid() && SDL_GetTicks() >= nextImportRead) {
-        nextImportRead = SDL_GetTicks() + 250;
+    if (importJob.valid() && mc2::platform::TicksMilliseconds() >= nextImportRead) {
+        nextImportRead = mc2::platform::TicksMilliseconds() + 250;
         importStatus = readJson("mods/.campaign-auto.json");
         if (const auto result = importJob.poll()) {
             if (*result) std::printf("Automatic campaign import failed (code %d); see campaign-auto.log\n", *result);

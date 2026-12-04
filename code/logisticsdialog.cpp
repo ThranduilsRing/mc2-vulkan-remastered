@@ -1,7 +1,6 @@
 #include "Platform/FileSystem.hpp"
-#include <SDL3/SDL_filesystem.h>
 #include "logistics_save_version.h"
-#include <SDL3/SDL_dialog.h>
+#include "Platform/Dialog.hpp"
 #include <array>
 #include <atomic>
 #include <filesystem>
@@ -701,8 +700,7 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 		for (auto& leafName : mc2::platform::GlobLooseFiles(path, "*.fit"))
 		{
 			char* leaf = leafName.data();
-			SDL_PathInfo info;
-			if (SDL_GetPathInfo((std::string(path) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
+			if (mc2::platform::IsLooseFile((std::string(path) + leaf).c_str()))
 			{
 				auto pEntry = std::make_unique<aLocalizedListItem>();
 				*pEntry = s_instance->templateItem;
@@ -855,10 +853,10 @@ std::filesystem::path lastLoadDirFile()
 	return ( saves.has_filename() ? saves.parent_path() : saves.parent_path().parent_path() ) / "load_from_file_dir.txt";
 }
 
-void SDLCALL onFilePicked( void*, const char* const* list, int )
+void onFilePicked( const char* path )
 {
-	if ( list && list[0] )
-		g_filePick.put( list[0] );
+	if ( path )
+		g_filePick.put( path );
 	g_filePick.open = false;
 }
 
@@ -866,14 +864,13 @@ void openFilePicker()
 {
 	if ( g_filePick.open.exchange( true ) )
 		return;
-	static const SDL_DialogFileFilter filters[] = { { "MechCommander 2 saves", "fit" }, { "All files", "*" } };
 	std::string startDir;
 	if ( const auto file = lastLoadDirFile(); !file.empty() )
 	{
 		std::ifstream in( file );	// path-audit: loose-only
 		std::getline( in, startDir );
 	}
-	SDL_ShowOpenFileDialog( onFilePicked, nullptr, nullptr, filters, 2, startDir.empty() ? nullptr : startDir.c_str(), false );
+	mc2::platform::PickSaveFile( startDir.empty() ? nullptr : startDir.c_str(), onFilePicked );
 }
 
 void rememberLoadDir( std::string_view chosen )
@@ -1135,7 +1132,7 @@ void LogisticsSaveDialog::update()
 				name.init( savePath, selectedName.c_str(), ".fit" );
 			}
 				// delete the file
-				SDL_RemovePath( name );
+				mc2::platform::RemovePath( name );
 
 				initDialog(bCampaign ? campaignPath : savePath, bCampaign ? 1 : 0 );
 				bDeletePrompt = 0;
@@ -1804,8 +1801,7 @@ void LogisticsVariantDialog::initTranscript()
 	for (auto& leafName : mc2::platform::GlobLooseFiles("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR, "*.txt"))
 	{
 		char* leaf = leafName.data();
-		SDL_PathInfo info;
-		if (SDL_GetPathInfo((std::string("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE && S_stricmp( leaf, "transcript.txt" ) != 0 )
+		if (mc2::platform::IsLooseFile((std::string("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR) + leaf).c_str()) && S_stricmp( leaf, "transcript.txt" ) != 0 )
 		{
 			auto pEntry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
 			*pEntry = s_instance->templateItem;
@@ -1899,7 +1895,7 @@ void LogisticsVariantDialog::update()
 				FullPathFileName path;
 				path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR, selectedName.c_str(), ".txt" );
 
-				SDL_RemovePath( path );
+				mc2::platform::RemovePath( path );
 				initTranscript();
 
 			}

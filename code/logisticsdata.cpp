@@ -6,7 +6,7 @@ LogisticsData.cpp			: Implementation of the LogisticsData component.
 //===========================================================================//
 \*************************************************************************************************/
 
-#include <SDL3/SDL_filesystem.h>
+#include "Platform/FileSystem.hpp"
 #include "logisticsdata_internal.h"
 #include "mc2fmt.h"
 #include "encyclopedia_lists.h"
@@ -186,7 +186,7 @@ void LogisticsData::startMultiPlayer()
 		loadVariant(file);
 		file.close();
 
-		SDL_RemovePath("tmp.fit");
+		mc2::platform::RemovePath("tmp.fit");
 	}
 
 	missionInfo->setMultiplayer();

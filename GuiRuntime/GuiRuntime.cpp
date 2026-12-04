@@ -1,5 +1,6 @@
+#include "Platform/ImGuiHost.hpp"
 #include "Platform/Crash.hpp"
-#include <SDL3/SDL_filesystem.h>
+#include "Platform/FileSystem.hpp"
 #include "Platform/Input.hpp"
 #include "Platform/Window.hpp"
 
@@ -122,7 +123,7 @@ static const char* fileForFamily(std::string_view family)
 
 static std::filesystem::path executableDirectory()
 {
-    if (const auto* base = SDL_GetBasePath())
+    if (const auto* base = mc2::platform::ExecutableDirectory())
         // SDL includes the trailing separator. Strip it so parent searches start one level up.
         return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(base))).parent_path();
     return std::filesystem::current_path();
@@ -326,7 +327,7 @@ void GuiRuntime::Init() {
         s_unscaledStyle = ImGui::GetStyle();
     }
 
-    ImGui_ImplSDL3_InitForVulkan(graphics::getSDLWindow());
+    mc2::platform::InitializeImGuiHost(graphics::getSDLWindow());
     io.Fonts->Build();
 
     g_imguiInitialized = true;
@@ -452,7 +453,7 @@ void GuiRuntime::NewFrame() {
     // Keep SDL's OS capture/warp path disabled even when synthetic input is active.
     if (gos_NoUserPresentRequested()) ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouse;
     if (s_useSDL3Backend)
-        ImGui_ImplSDL3_NewFrame();
+        mc2::platform::BeginImGuiHostFrame();
 
     // The foreign editor child uses physical client pixels at scale one.
     ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
@@ -475,7 +476,7 @@ void GuiRuntime::NewFrame() {
     if (s_editorMode && !ui_script::enabled()) {
         ImGuiIO& io = ImGui::GetIO();
 
-        SDL_Window* sdlWin = graphics::getSDLWindow();
+        auto* sdlWin = graphics::getSDLWindow();
         float mx = 0.f, my = 0.f;
         if (mc2::platform::CursorPosition(sdlWin, &mx, &my)) {
             const auto r = mc2::platform::WindowBounds(sdlWin);
@@ -501,18 +502,18 @@ void GuiRuntime::NewFrame() {
         // Modifier keys: inject per-frame from Win32.
         // ImGui deduplicates state-unchanged key events, so unconditional calls
         // per frame are fine and match what the official SDL/Win32 backends do.
-        io.AddKeyEvent(ImGuiMod_Ctrl,  (mc2::platform::InputKeyDown(SDL_SCANCODE_LCTRL) || mc2::platform::InputKeyDown(SDL_SCANCODE_RCTRL)));
-        io.AddKeyEvent(ImGuiMod_Shift, (mc2::platform::InputKeyDown(SDL_SCANCODE_LSHIFT) || mc2::platform::InputKeyDown(SDL_SCANCODE_RSHIFT)));
-        io.AddKeyEvent(ImGuiMod_Alt,   (mc2::platform::InputKeyDown(SDL_SCANCODE_LALT) || mc2::platform::InputKeyDown(SDL_SCANCODE_RALT)));
+        io.AddKeyEvent(ImGuiMod_Ctrl,  (mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::LeftCtrl)) || mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::RightCtrl))));
+        io.AddKeyEvent(ImGuiMod_Shift, (mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::LeftShift)) || mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::RightShift))));
+        io.AddKeyEvent(ImGuiMod_Alt,   (mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::LeftAlt)) || mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::RightAlt))));
 
         // Individual keys (edge-detect):
         // F  -> demo window toggle (via ImGui::IsKeyPressed in Render())
         // G  -> Ctrl+Shift+G opens Graphics Options (ImGui shortcut)
         static bool s_F = false, s_G = false;
-        bool F_cur = mc2::platform::InputKeyDown(SDL_SCANCODE_F);
-        bool G_cur = mc2::platform::InputKeyDown(SDL_SCANCODE_G);
+        bool F_cur = mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::F));
+        bool G_cur = mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::G));
         if (F_cur != s_F) { io.AddKeyEvent(ImGuiKey_F, F_cur); s_F = F_cur; }
-        io.AddKeyEvent(ImGuiKey_GraveAccent, mc2::platform::InputKeyDown(SDL_SCANCODE_GRAVE));
+        io.AddKeyEvent(ImGuiKey_GraveAccent, mc2::platform::InputKeyDown(mc2::platform::ScanCode(mc2::platform::Key::Grave)));
         if (G_cur != s_G) { io.AddKeyEvent(ImGuiKey_G, G_cur); s_G = G_cur; }
     }
 #endif

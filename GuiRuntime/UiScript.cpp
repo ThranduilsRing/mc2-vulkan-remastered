@@ -15,7 +15,6 @@
 #define NOMINMAX
 #endif
 #include "Platform/win32/NativeWindow.hpp"
-#include <SDL3/SDL.h>
 #include "gos_render.h"
 #endif
 

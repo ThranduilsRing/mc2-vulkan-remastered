@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 #include "Gates/preferences_legacy.h"
 /*************************************************************************************************\
 MissionBegin.cpp			: Implementation of the MissionBegin component.
@@ -1779,7 +1780,7 @@ void MissionBegin::updateScreenAdvance(LogisticsScreen* pCurScreen, bool& soakFo
 		soundSystem->stopSupportSample();
 		if ( pCurScreen->getStatus() == LogisticsScreen::NEXT || soakForceNext )
 		{
-			if (curScreenX == 3) mc2::fmt::print_out("[LAUNCH_UI] click_ms={}\n", SDL_GetTicks());
+			if (curScreenX == 3) mc2::fmt::print_out("[LAUNCH_UI] click_ms={}\n", mc2::platform::TicksMilliseconds());
 			pCurScreen->end();
 			if ( curScreenX < 4 )
 			{

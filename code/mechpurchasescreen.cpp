@@ -1,3 +1,4 @@
+#include "Platform/Input.hpp"
 #include "game_rules.h"
 #define MECHPURCHASESCREEN_CPP
 /*************************************************************************************************\
@@ -649,20 +650,20 @@ void MechPurchaseScreen::renderPurchaseGroups(int xOffset, int yOffset)
 		// F6 source / Space open-close / F7 next mech / F8 buy: keyboard-only, no on-screen hint.
 		const auto* keys = input::getKeyboardInfo();
 		if (!purchaseGroups.empty()) {
-			if (keys->last_state_[SDL_SCANCODE_F6] == static_cast<int>(input::KS_PRESSED))
+			if (keys->last_state_[mc2::platform::ScanCode(mc2::platform::Key::F6)] == static_cast<int>(input::KS_PRESSED))
 				purchaseKeyboardGroup = (purchaseKeyboardGroup + 1) % purchaseGroups.size();
-			if (keys->last_state_[SDL_SCANCODE_SPACE] == static_cast<int>(input::KS_PRESSED))
+			if (keys->last_state_[mc2::platform::ScanCode(mc2::platform::Key::Space)] == static_cast<int>(input::KS_PRESSED))
 				purchaseGroups[purchaseKeyboardGroup].open = !purchaseGroups[purchaseKeyboardGroup].open;
 			auto& group = purchaseGroups[purchaseKeyboardGroup];
 			const auto valid = shown(group);
-			if (keys->last_state_[SDL_SCANCODE_F7] == static_cast<int>(input::KS_PRESSED) && !valid.empty()) {
+			if (keys->last_state_[mc2::platform::ScanCode(mc2::platform::Key::F7)] == static_cast<int>(input::KS_PRESSED) && !valid.empty()) {
 				auto selected = std::find_if(valid.begin(), valid.end(), [&](auto i) { return purchaseMechs[i].get() == purchaseSelection; });
 				if (selected == valid.end() || ++selected == valid.end()) selected = valid.begin();
 				group.open = true;
 				purchaseSelection = purchaseMechs[*selected].get();
 				inventoryListBox.SelectItem(-1); setMech(purchaseSelection);
 			}
-			if (keys->last_state_[SDL_SCANCODE_F8] == static_cast<int>(input::KS_PRESSED) && purchaseSelection && matchesCategory(purchaseSelection))
+			if (keys->last_state_[mc2::platform::ScanCode(mc2::platform::Key::F8)] == static_cast<int>(input::KS_PRESSED) && purchaseSelection && matchesCategory(purchaseSelection))
 				addMech(purchaseSelection);
 		}
 		for (std::size_t g = 0; g < purchaseGroups.size(); ++g)

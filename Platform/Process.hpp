@@ -3,6 +3,7 @@
 #include <optional>
 #include <string_view>
 namespace mc2::platform {
+bool OpenUrl(const char* url);
 struct CpuSample { unsigned long long idle = 0, total = 0, self = 0; };
 CpuSample SampleCpu();
 int ProcessId();

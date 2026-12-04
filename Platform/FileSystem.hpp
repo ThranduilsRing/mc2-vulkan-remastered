@@ -7,12 +7,7 @@
 //   user data: gos_GetUserDataDirectory
 #pragma once
 
-#include <SDL3/SDL_filesystem.h>
-
-#include <algorithm>
 #include <cstdint>
-#include <cstring>
-#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -20,25 +15,20 @@
 namespace mc2::platform {
 
 // Match loose physical files in the same order and with the same case rules as the legacy listing.
-inline std::vector<std::string> GlobLooseFiles(const char* directory, const char* pattern) {
-#ifdef _WIN32
-    constexpr SDL_GlobFlags flags = SDL_GLOB_CASEINSENSITIVE;
-#else
-    constexpr SDL_GlobFlags flags = 0;
-#endif
-    int count = 0;
-    std::unique_ptr<char*, decltype(&SDL_free)> names(SDL_GlobDirectory(directory, pattern, flags, &count), SDL_free);
-    std::vector<std::string> files;
-    for (int i = 0; i < count; ++i)
-        files.emplace_back(names.get()[i]);
-#ifndef _WIN32
-    // The previous POSIX iterator used alphasort.
-    std::sort(files.begin(), files.end(), [](const auto& a, const auto& b) {
-        return std::strcoll(a.c_str(), b.c_str()) < 0;
-    });
-#endif
-    return files;
-}
+std::vector<std::string> GlobLooseFiles(const char* directory, const char* pattern);
+
+enum class PathType { Other, File, Directory };
+struct PathInfo {
+    PathType type;
+    std::int64_t modified;
+};
+bool QueryPath(const char* path, PathInfo* info = nullptr);
+bool IsLooseFile(const char* path);
+bool RemovePath(const char* path);
+const char* ExecutableDirectory();
+
+// Read up to capacity bytes from a loose file. False when opening fails.
+bool ReadLooseFile(const char* path, void* buffer, std::size_t capacity, std::size_t& size);
 
 // Load a shared library (dlopen / SDL_LoadObject); nullptr on failure.
 void* OpenSharedLibrary(const char* fileName);

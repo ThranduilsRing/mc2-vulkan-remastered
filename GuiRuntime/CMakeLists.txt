@@ -1,4 +1,5 @@
 add_library(gui_runtime STATIC
+    "../Platform/ImGuiHost.cpp"
     GuiRuntime.cpp
     GuiRuntime_draw.cpp
     UiScript.cpp

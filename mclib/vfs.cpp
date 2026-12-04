@@ -1,6 +1,4 @@
 #include "Platform/FileSystem.hpp"
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_iostream.h>
 #include "Platform/Clock.hpp"
 #include "steady_ticks.h"
 #include "campaign_mod_catalogue.h"
@@ -228,9 +226,9 @@ static void IndexModData(
         mc2::fmt::to_buf(relChild, "{}{}", mc2::fmt::safe(relBase), mc2::fmt::safe(leaf.c_str()));
         relChild[sizeof(relChild) - 1] = '\0';
 
-        SDL_PathInfo info;
-        if (!SDL_GetPathInfo(fullChild, &info)) continue;
-        if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        mc2::platform::PathInfo info;
+        if (!mc2::platform::QueryPath(fullChild, &info)) continue;
+        if (info.type == mc2::platform::PathType::Directory) {
             char fullSub[MAX_PATH], relSub[MAX_PATH];
             mc2::fmt::to_buf(fullSub, "{}/", mc2::fmt::safe(fullChild));
             mc2::fmt::to_buf(relSub, "{}/", mc2::fmt::safe(relChild));
@@ -289,17 +287,17 @@ static const int   kCacheVersion = 2;
 // mirrors IndexModData (ruling C4: any '.'-prefixed entry is invisible).
 // Load-time only -- metadata reads, no content I/O.
 static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig) {
-    SDL_PathInfo directoryInfo;
-    if (SDL_GetPathInfo(dataDir, &directoryInfo))
-        sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<SDL_Time>(0, directoryInfo.modify_time)));
+    mc2::platform::PathInfo directoryInfo;
+    if (mc2::platform::QueryPath(dataDir, &directoryInfo))
+        sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<std::int64_t>(0, directoryInfo.modified)));
 
     for (const auto& leaf : mc2::platform::GlobLooseFiles(dataDir, "*")) {
         if (leaf[0] == '.') continue;
         std::string child = std::string(dataDir) + leaf;
-        SDL_PathInfo info;
-        if (!SDL_GetPathInfo(child.c_str(), &info)) continue;
-        sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<SDL_Time>(0, info.modify_time)));
-        if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        mc2::platform::PathInfo info;
+        if (!mc2::platform::QueryPath(child.c_str(), &info)) continue;
+        sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<std::int64_t>(0, info.modified)));
+        if (info.type == mc2::platform::PathType::Directory) {
             child += '/';
             ComputeModDataSignature(child.c_str(), sig);
         } else {
@@ -627,11 +625,9 @@ struct ModJson { std::string id, name; std::vector<std::string> deps, capabiliti
 
 // Read mod.json at jsonPath. Returns nullopt if file not found or has no id.
 static std::optional<ModJson> ReadModJson(const char* jsonPath) {
-    SDL_IOStream* file = SDL_IOFromFile(jsonPath, "rb"); // path-audit: loose-only; manifest of the specific mod being mounted.
-    if (!file) return std::nullopt;
     char buf[4096] = {};
-    const size_t read = SDL_ReadIO(file, buf, sizeof(buf) - 1);
-    SDL_CloseIO(file);
+    size_t read = 0;
+    if (!mc2::platform::ReadLooseFile(jsonPath, buf, sizeof(buf) - 1, read)) return std::nullopt;
     buf[read] = '\0';
 
     ModJson mj{JsonGetString(buf, "id"), JsonGetString(buf, "name"), JsonGetStringArray(buf, "dependencies"),
@@ -803,8 +799,8 @@ static bool ModFilesEqualBytes(const std::string& a, const std::string& b) {
 }
 
 static bool ModFileSize(const std::string& path, unsigned long long& size) {
-    SDL_PathInfo info;
-    if (!SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE)
+    mc2::platform::PathInfo info;
+    if (!mc2::platform::QueryPath(path.c_str(), &info) || info.type != mc2::platform::PathType::File)
         return false;
     size = info.size;
     return true;
@@ -1055,7 +1051,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     // opt-in; MC2_SCRATCH=0 is the kill-switch. Engine read-only.
     if (!stockMode && mc2::gate::get<"MC2_SCRATCH">()) {
         const std::string scrDir = std::string(absRoot) + envMod + "/.scratch/data/";
-        if (SDL_GetPathInfo(scrDir.c_str(), nullptr)) {
+        if (mc2::platform::QueryPath(scrDir.c_str(), nullptr)) {
             size_t before = g_modIndex.size();
             const std::string scrId = modId + "#scratch";
             IndexModData(g_modIndex, g_shadowedBy, scrDir.c_str(), "data/", scrId.c_str());
@@ -1071,7 +1067,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
     char activeDataDir[MAX_PATH];
     mc2::fmt::to_buf(activeDataDir, "{}{}/data/", mc2::fmt::safe(absRoot), mc2::fmt::safe(envMod));
     activeDataDir[sizeof(activeDataDir)-1] = '\0';
-    if (!stockMode && SDL_GetPathInfo(activeDataDir, nullptr)) {
+    if (!stockMode && mc2::platform::QueryPath(activeDataDir, nullptr)) {
         crashbundle_mod(modId.c_str(), 0);
         size_t before = g_modIndex.size();
         if (!TryLoadModCache(g_modIndex, g_shadowedBy, absRoot, modId.c_str(), activeDataDir))
@@ -1101,7 +1097,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         char depDataDir[MAX_PATH];
         mc2::fmt::to_buf(depDataDir, "{}{}/data/", mc2::fmt::safe(absRoot), dep);
         depDataDir[sizeof(depDataDir)-1] = '\0';
-        if (!SDL_GetPathInfo(depDataDir, nullptr)) {
+        if (!mc2::platform::QueryPath(depDataDir, nullptr)) {
             mc2::fmt::print_out("[mod] dep '{}' not found at {}, skipping\n", dep.c_str(), mc2::fmt::safe(depDataDir));
             fflush(stdout);
             continue;
@@ -1199,7 +1195,7 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
                 std::erase(e.shadowedModIds, base);
             }
             if (key.rfind("data/defs/", 0) == 0)
-                e.stockExists = SDL_GetPathInfo(key.c_str(), nullptr);
+                e.stockExists = mc2::platform::QueryPath(key.c_str(), nullptr);
             // Skip clean non-def entries early — only entries that can produce a
             // finding are classified (keeps the vector small on big mods).
             if (e.shadowedModIds.empty() && !e.stockExists &&

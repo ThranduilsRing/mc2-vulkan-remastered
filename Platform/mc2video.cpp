@@ -1,3 +1,4 @@
+#include "Platform/Clock.hpp"
 //=============================================================================
 // FFmpeg-backed video decoder — sole translation unit with FFmpeg symbols.
 //=============================================================================
@@ -14,7 +15,6 @@
 #include <cstdlib>
 #include <algorithm>   // std::min
 #include <bit>
-#include <SDL3/SDL_timer.h>
 
 #include "file.h"   // fileExists
 #include "vfs.h"
@@ -296,7 +296,7 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path)
         return false;
     }
 
-    std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=tryOpenAudio\n", static_cast<unsigned long long>(SDL_GetTicks()), inputPath.c_str());
+    std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=tryOpenAudio\n", static_cast<unsigned long long>(mc2::platform::TicksMilliseconds()), inputPath.c_str());
     s->audioStreamStarted = true;
     s->aFrame = av_frame_alloc();
     s->aPkt = av_packet_alloc();
@@ -891,7 +891,7 @@ void video_restart(VideoSession* s)
     if (s->aCodec && soundSystem &&
         reinterpret_cast<SoundSystem*>(soundSystem)->beginVideoPCMStream(s->aOutRate, s->aOutChannels)) {
         s->audioStreamStarted = true;
-        std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=video_restart\n", static_cast<unsigned long long>(SDL_GetTicks()), s->aFmt->url);
+        std::fprintf(stderr, "[AUDIO_START] ticks=%llu path=%s channel=video-pcm caller=video_restart\n", static_cast<unsigned long long>(mc2::platform::TicksMilliseconds()), s->aFmt->url);
     }
 }
 
