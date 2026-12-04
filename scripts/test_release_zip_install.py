@@ -67,7 +67,6 @@ ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-gamedata.zip",          True,  "gamedata"),
     ("mc2-gamedata-pt2.zip",      True,  "gamedata-pt2"),
     ("mc2-gamedata-pt3.zip",      True,  "gamedata-pt3"),
-    ("mc2-gamedata-pt4.zip",      True,  "gamedata-pt4"),
     ("mc2-art.zip",               False, "art"),
     ("mc2-tgl.zip",               False, "tgl"),
     ("mc2-movies.zip",            False, "movies"),

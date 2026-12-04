@@ -30,7 +30,10 @@ SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
 RELEASE_PAKS="${RELEASE_PAKS:-A:/Games/mc2-opengl/mc2-win64-v0.4/paks}"
 SEVENZIP="${SEVENZIP:-/c/Program Files/7-Zip/7z.exe}"
-: "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
+# MC2_RELEASE_BASE_ONLY=1 cuts the base zips without importing or packaging any campaign (size work on the base payload).
+if [ "${MC2_RELEASE_BASE_ONLY:-0}" != "1" ]; then
+    : "${MC2_CAMPAIGN_SOURCES:?Set MC2_CAMPAIGN_SOURCES to the prepared source directory in docs/release-campaigns.md}"
+fi
 
 [ -d "$DEPLOY" ]   || { echo "DEPLOY not found: $DEPLOY"; exit 1; }
 [ -f "$DEPLOY/mission.fst" ] || { echo "DEPLOY is missing stock mission.fst for Magic Enhanced AI"; exit 1; }
@@ -175,8 +178,15 @@ find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/nul
 py -3.14 -c "import sys; sys.path.insert(0, sys.argv[1]); from assets.pack_assets import prune_runtime_cache; prune_runtime_cache(sys.argv[2], 'gamedata: ')" "$REPO/tools" "$STAGE/gamedata"
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
-RELEASE_PAKS="$RELEASE_PAKS" py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
-    --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
+# The campaigns import in parallel worker installs (tools/release_import.py; MC2_RELEASE_IMPORT_JOBS, 1 = the serial
+# importer) and are then packaged by import_campaign.release_campaigns unchanged.
+if [ "${MC2_RELEASE_BASE_ONLY:-0}" = "1" ]; then
+    RELEASE_PAKS="$RELEASE_PAKS" py -3.14 "$REPO/tools/release_import.py" --base-only \
+        --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
+else
+    RELEASE_PAKS="$RELEASE_PAKS" py -3.14 "$REPO/tools/release_import.py" "$MC2_CAMPAIGN_SOURCES" \
+        --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
+fi
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
 part=0
 for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
@@ -189,10 +199,13 @@ done
 rm -f "$OUTDIR/mc2-gamedata.zip"
 rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
 ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
-# data/hdr and data/textures are split out so mc2-gamedata.zip stays under GitHub's 2 GiB asset cap.
+# data/textures is split out so mc2-gamedata.zip stays under GitHub's 2 GiB asset cap. data/hdr does not ship
+# (owner 12-04; pack_assets.is_release_excluded_sky drops it from the stage and the paks).
 rm -f "$OUTDIR/mc2-gamedata-pt3.zip" "$OUTDIR/mc2-gamedata-pt4.zip"
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt3.zip" data/hdr ) >/dev/null
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt4.zip" data/textures ) >/dev/null
+if [ -d "$STAGE/gamedata/data/hdr" ] && [ -n "$(ls -A "$STAGE/gamedata/data/hdr")" ]; then
+    echo "[gamedata] FAIL: data/hdr survived the release pack"; exit 1
+fi
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt3.zip" data/textures ) >/dev/null
 ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data '-xr!model_overrides' '-x!data/hdr' '-x!data/textures' ) >/dev/null
 # Sanity: gamedata zip must NOT contain loose burnin tgas or .BIK movies.
 if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "\.burnin\.tga"; then
@@ -213,7 +226,7 @@ fi
 # copy-integrity check alone would have passed the broken cut.
 # This assertion still earns its place: it compares COUNTS, so a partial copy
 # cannot pass by shipping one token .beauty file.
-src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" ! -path "*/gaea_peaks_01.beauty/*" -type f 2>/dev/null | wc -l)
+src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" ! -path "*/gaea_peaks_01.beauty/*" ! -ipath '*/missions/*.beauty/visual_height_16x.r32' ! -iname '*.bak-bilinear' -type f 2>/dev/null | wc -l)
 zip_beauty=$("$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -c "\.beauty[\\/]" || true)
 if [ "$src_beauty" -gt 0 ] && [ "$zip_beauty" -lt "$src_beauty" ]; then
     echo "[gamedata] FAIL — beauty sidecars dropped by staging:"
