@@ -2434,6 +2434,10 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
                     continue
             TIMINGS["host_lease_wait"] = TIMINGS.get("host_lease_wait", 0.0) + child_wait
             waited += child_wait
+            if name == "playpath" and not stage_passed(status):
+                verdict = re.search(r"^\[PLAYER_PATH\] FAIL (PRODUCT|HARNESS) evidence=", getattr(result, "stdout", "") or "", re.M)
+                if verdict:
+                    status = f"FAIL {verdict.group(1)}"
             if name in MOD_BATTERY_STAGES and (per_mod := mod_battery_results(getattr(result, "stdout", "") or "")):
                 mod_summary[name] = per_mod
                 print(f"[merge_gate] {name} per-mod: " + ", ".join(f"{m}={w}" for m, w in per_mod.items()), flush=True)
@@ -2462,6 +2466,11 @@ def execute(steps, head, dry_run=False, runner=run_child, completed=None, device
         ROW_RESULTS[name] = dict(status=status, seconds=round(elapsed, 1), wait=round(scheduler_wait + waited, 1),
                                  host_lease_wait=round(waited, 1),
                                  device=(gate_env(name, device) or {}).get("MC2_VK_DEVICE"))
+        if name == "playpath":
+            if status.startswith(CRASH_STATUS) or status == "FAIL PRODUCT":
+                ROW_RESULTS[name]["failure_class"] = "PRODUCT"
+            elif status == "FAIL HARNESS":
+                ROW_RESULTS[name]["failure_class"] = "HARNESS"
         if not dry_run and not stage_passed(status):
             ROW_RESULTS[name]["error"] = first_row_error(getattr(result, "stdout", "") or "")
         if name in mod_summary:

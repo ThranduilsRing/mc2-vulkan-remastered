@@ -46,6 +46,8 @@ from smoke_lib.paths import PROOF_ROOT
 
 DEFAULT_PROOFS = Path((PROOF_ROOT + '/player-path'))
 STRIP_ENV = via_menu.STRIP_ENV + ("MC2_BOOT_TO_BAY", "MC2_BOOT_VIDEO", "MC2_MENU_CANARY_SKIP_INTRO", "MC2_INPUT_SCRIPT")
+ATTACHED = r"^\[INPUT_SCRIPT v1\] frame=\d+ cmd=mark harness-attached$"
+PRODUCT_FAULT = re.compile(r"^CRASH:|MC2 Remastered Crash Report|\[CRASHBUNDLE\]|VK_ERROR_DEVICE_LOST", re.M)
 DEFAULT_FORBID = [r"^CRASH:", r"MC2 Remastered Crash Report", r"requireOwner"]
 REAL_SAVE_DIR = Path.home() / ".mechcommander2" / "savegame"   # the player's saves: a run must never write here
 
@@ -112,7 +114,7 @@ def parse_scenario(path: Path) -> dict:
     return sc
 
 
-def build_env(extra: dict, script: Path, watch: bool = False) -> dict:
+def build_env(extra: dict, script: Path) -> dict:
     env = dict(os.environ)
     for k in STRIP_ENV:
         env.pop(k, None)
@@ -120,8 +122,7 @@ def build_env(extra: dict, script: Path, watch: bool = False) -> dict:
     env["MC2_NO_CURSOR_GRAB"] = "1"
     tags = env.get("MC2_DIAG_TAGS") or "GPU_CULL,LIGHTBAKE_PROOF,ANIM_GATE,TerrainLOD_prod,CONFIG,BUILD,DEVICE,SHADER_COMPILE"
     if tags != "*":   # FIRST60 marks the mission; CAMPAIGN_PICKER prints a relaunched child's pid, without which the run loses the child
-        tags = ",".join(dict.fromkeys(tags.split(",") + ["FIRST60", "CAMPAIGN_PICKER"]))
-    if watch and tags != "*":   # the trace tags a hang or silent death leaves behind
+        tags = ",".join(dict.fromkeys(tags.split(",") + ["FIRST60", "CAMPAIGN_PICKER", "MISSION"]))
         tags = ",".join(dict.fromkeys(tags.split(",") + ["MAIN_STALL", "SLOW_LOAD", "EXIT_REASON", "HITCH", "PRESENT_THREAD"]))
     env["MC2_DIAG_TAGS"] = tags
     env["MC2_INPUT_SCRIPT"] = str(script)
@@ -146,15 +147,18 @@ def fingerprint_problems(text: str, exe: Path) -> list:
 
 def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True, warn_hitches: bool = False) -> dict:
     from smoke_lib import playpath_checks as ppc
+    windows = os.name == "nt"
+    out = out.resolve()
+    exe = exe.resolve()
     out.mkdir(parents=True, exist_ok=True)
     missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
     if missing:
         res = {"scenario": sc["name"], "result": "FAIL", "problems": [f"install not prepared, missing: {', '.join(missing)}"], "wall_s": 0.0, "exit_code": None,
-               "lease": None, "videos_opened": [], "captures": [], "log": "", "env": {}}
+               "lease": None, "videos_opened": [], "captures": [], "log": "", "env": {}, "failure_class": "HARNESS"}
         (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
         return res
     script = out / "input.script"
-    script.write_text("# player-path input script (appended by run_player_path.py)\n", encoding="utf-8")
+    script.write_text("mark harness-attached\n", encoding="utf-8")
     Path(str(script) + ".resume").unlink(missing_ok=True)   # a relaunched child resumes from this checkpoint; a fresh run starts at 0
     if "MC2_SAVE_DIR" in extra_env:
         raise SystemExit("[PLAYER_PATH] REFUSED: --env MC2_SAVE_DIR is owned by the harness")
@@ -167,7 +171,7 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             for f in src.parent.glob(src.name + ".*") if not src.exists() else [src]:
                 shutil.copy2(f, SAVE_DIR / (s[2] + f.suffix if src.suffix == "" else s[2] + ".fit"))
     lease = via_menu.lease_check()
-    env = build_env(extra_env, script, sc["watch"])
+    env = build_env(extra_env, script)
     trace = exe.resolve().parent / "debug_state" / "diagnostic_trace.jsonl"
     trace0 = ppc.trace_size(trace)
     crashes = exe.resolve().parent / "crashes"
@@ -185,23 +189,25 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     def pump():
         for raw in proc.stdout:
             text_line = raw.rstrip("\r\n")
-            with lock:
-                lines.append((time.perf_counter() - t0, text_line))
             m = re.search(r"\[CAMPAIGN_PICKER\] relaunch child pid=(\d+)", text_line)
-            if m:
-                children.append(ppc.Proc(int(m.group(1))))
+            with lock:
+                if windows and m and all(c.pid != int(m.group(1)) for c in children):
+                    children.append(ppc.Proc(int(m.group(1))))
+                lines.append((time.perf_counter() - t0, text_line))
 
     def game_alive() -> bool:
         if proc.poll() is None:
             return True
+        if not windows:
+            return False
         if not children:
-            time.sleep(1.0)   # the relaunch line may still be in the pipe
+            th.join(timeout=1.0)   # the relaunch line may still be in the pipe
         if not children or not children[-1].alive():
             # a relaunch whose pid line never arrived: follow the newest game's own mc2.exe child, so it is driven and ended, never orphaned
-            known = {c.pid for c in children}
             for pid in ppc.child_pids(children[-1].pid if children else proc.pid):
-                if pid not in known:
-                    children.append(ppc.Proc(pid))
+                with lock:
+                    if all(c.pid != pid for c in children):
+                        children.append(ppc.Proc(pid))
         return bool(children) and children[-1].alive()
 
     def cur_pid() -> int:
@@ -215,26 +221,38 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     steps = [s.replace("{out}", str(out).replace("\\", "/")) for s in sc["steps"]]
     deadline = t0 + sc["timeout"]
 
-    def find(rx, start, until):
+    def find(rx, start, until, progress_grace=0):
         pat = re.compile(rx)
-        while time.perf_counter() < until:
+        while True:
             with lock:
                 snap = lines[start:]
-            for i, (_, text) in enumerate(snap):
+            for i, (_, text) in enumerate(snap, start + 1):
                 if pat.search(text):
-                    return start + i + 1
+                    return i
+            start += len(snap)
+            if progress_grace and snap:
+                until = min(deadline, max(until, t0 + snap[-1][0] + progress_grace))
             if not game_alive():
-                time.sleep(0.3)   # let the pump drain
+                th.join(timeout=1)   # drain the terminated engine's final lines
                 with lock:
                     snap = lines[start:]
                 for i, (_, text) in enumerate(snap):
                     if pat.search(text):
                         return start + i + 1
                 return -1
+            if time.perf_counter() >= until:
+                return -2
             time.sleep(0.2)
-        return -2
 
-    for step in steps:
+    # The engine must read and execute the probe. A slow boot gets more time while
+    # logs arrive, with the scenario's wall clock as the hard cap.
+    attached = find(ATTACHED, 0, min(deadline, t0 + 120), progress_grace=120)
+    if attached < 0:
+        fail = ("input attachment timed out" if attached == -2
+                else f"game exited (rc={proc.returncode}) before input attachment")
+    else:
+        cursor = attached
+    for step in steps if attached >= 0 else ():
         if not game_alive():
             fail = f"game exited early rc={proc.returncode} before step '{step}'"
             break
@@ -280,7 +298,6 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     rc = rc if rc is not None else proc.poll()
     if not fail and not done:
         fail = "script ended without `mark done`"
-    time.sleep(1.0)
     for ch in children:
         ch.terminate()   # processes this harness learned of from its own game's relaunch line
     if proc.poll() is None:
@@ -298,11 +315,16 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     problems = [fail] if fail else []
     if quit_problem:
         problems.append(quit_problem)
+    pids = {proc.pid} | {c.pid for c in children}
+    new_crashes = ppc.own_crash_dirs(crashes, crashes0, pids)
     if sc["watch"]:
-        pids = {proc.pid} | {c.pid for c in children}
-        new_crashes = ppc.own_crash_dirs(crashes, crashes0, pids)
         problems += ppc.exit_problems(ppc.trace_events(trace, trace0), pids, ppc.hitch_ms(text), new_crashes,
-                                     gate_load=warn_hitches)
+                                     gate_load=warn_hitches, check_exit=attached != -2)
+    else:
+        problems += [f"crash bundle {d}" for d in new_crashes]
+    fault = PRODUCT_FAULT.search(text)
+    if fault:
+        problems.append(f"engine fault: {fault.group(0)}")
     for name in sc["nonblank"]:
         bp = ppc.blank_problem(out / f"{name}.tga")
         if bp:
@@ -330,8 +352,12 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     shots = sorted(str(p) for p in out.glob("*.tga")) + sorted(str(p) for p in out.glob("*.png"))
     for ch in children:
         ch.close()
-    res = {"scenario": sc["name"], "relaunches": len(children), "result": "FAIL" if problems else "PASS", "problems": problems, "wall_s": round(time.perf_counter() - t0, 1),
-           "exit_code": rc, "lease": lease, "videos_opened": [m.group(1) for m in re.finditer(r"\[VIDEO\] init: opened (\S+)", text)],
+    failure_class = None
+    if problems:
+        failure_class = ("HARNESS" if attached == -2 and rc is None and not new_crashes and not fault
+                         else "PRODUCT")
+    res = {"scenario": sc["name"], "attached_s": all_lines[attached - 1][0] if attached > 0 else None, "relaunches": len(children), "result": "FAIL" if problems else "PASS", "problems": problems, "wall_s": round(time.perf_counter() - t0, 1),
+           "exit_code": rc, "failure_class": failure_class, "lease": lease, "videos_opened": [m.group(1) for m in re.finditer(r"\[VIDEO\] init: opened (\S+)", text)],
            "captures": shots, "log": str(out / "game.log"), "env": {k: v for k, v in extra_env.items()}}
     (out / "result.json").write_text(json.dumps(res, indent=1), encoding="utf-8")
     return res
@@ -374,23 +400,39 @@ def main(argv=None) -> int:
     if a.fresh_options and owner_options_install(inst):
         print(f"refusing --fresh-options on {inst}: it would delete the owner's options.cfg", file=sys.stderr)
         return 2
-    exe = inst / "mc2.exe"
+    exe = inst / ("mc2.exe" if os.name == "nt" else "mc2")
     if not exe.exists():
-        print(f"no mc2.exe in {inst}", file=sys.stderr)
+        print(f"no {exe.name} in {inst}", file=sys.stderr)
         return 2
     extra = dict(e.split("=", 1) for e in a.env)
     root = Path(a.out) if a.out else DEFAULT_PROOFS / time.strftime("%Y%m%d-%H%M%S")
     results = []
+    retry_used = False
     for n in want:
-        if a.fresh_options:
-            (inst / "options.cfg").unlink(missing_ok=True)
-        r = run_scenario(exe, parse_scenario(scen_dir / f"{n}.pp"), root / n, extra, warn_hitches=a.warn_hitches)
-        results.append(r)
-        print(f"[PLAYER_PATH] {n}: {r['result']} wall={r['wall_s']}s videos={len(r['videos_opened'])} {'; '.join(r['problems'])}", flush=True)
+        scenario = parse_scenario(scen_dir / f"{n}.pp")
+        if os.name != "nt" and (scenario["watch"] or any(s.startswith("focuscycle ") for s in scenario["steps"])):
+            print(f"{n}: window-message steps require Windows", file=sys.stderr)
+            return 2
+        attempts = []
+        for attempt in range(2):
+            if a.fresh_options:
+                (inst / "options.cfg").unlink(missing_ok=True)
+            out = root / n if not attempt else root / n / "retry"
+            r = run_scenario(exe, scenario, out, extra, warn_hitches=a.warn_hitches)
+            attempts.append(r)
+            kind = r.get("failure_class")
+            label = f"FAIL {kind}" if kind else r["result"]
+            print(f"[PLAYER_PATH] {n}: {label} wall={r['wall_s']}s videos={len(r['videos_opened'])} {'; '.join(r['problems'])}", flush=True)
+            if kind != "HARNESS" or retry_used:
+                break
+            retry_used = True
+            print(f"[PLAYER_PATH] {n}: retrying HARNESS failure once", flush=True)
+        results.append(dict(r, attempts=attempts))
     (root / "summary.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
-    ok = all(r["result"] == "PASS" for r in results)
-    print(f"[PLAYER_PATH] {'PASS' if ok else 'FAIL'} evidence={root}", flush=True)
-    return 0 if ok else 1
+    failures = {r.get("failure_class") or "HARNESS" for r in results if r["result"] == "FAIL"}
+    verdict = ("FAIL PRODUCT" if "PRODUCT" in failures else "FAIL HARNESS") if failures else "PASS"
+    print(f"[PLAYER_PATH] {verdict} evidence={root}", flush=True)
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":
