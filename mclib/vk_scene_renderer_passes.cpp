@@ -24,6 +24,7 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 		// The colour island consumes this same snapshot after terrain.
 		{ ZoneScopedN("DSP.MechBatcherFlush"); GpuMechBatcher::instance().flush(); }
 		if (gos_IsModernShadowPathActive()) {
+			mc2vk::rt::scene::recordFrame();
 			const glm::mat4 camera=eye->worldToClipGL();
 			float rows[16];
 			std::memcpy(rows,&camera,sizeof(rows)); // Camera::projectModernClipGL uses these four explicit rows

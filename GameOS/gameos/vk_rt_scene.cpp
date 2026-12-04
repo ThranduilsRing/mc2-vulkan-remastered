@@ -1035,7 +1035,8 @@ bool writeSunCutouts(RayQuerySet& set) {
     const uint32_t moversPresent = !s.moverTlas ? 0u : s.moverTlasDirty ? 1u : s.moverLive != 0 ? 1u : 0u;
     const auto& clock = mc2::render_view::clock();
     const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
-    const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows ? 1u : 0u;
+    const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
+        !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
     const uint32_t params[] = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
         std::bit_cast<uint32_t>(sway), treesPresent};
     if (!s.sunParams[fc.slot % s.sunParams.size()].upload(params, sizeof(params))) return false;
@@ -1334,7 +1335,7 @@ static void updatePropsNow(uint64_t propVbo) {
         invalidateProps();
         s.propVbo = propVbo;
     }
-    const uint64_t gen = GpuStaticPropRegistry::getRegistryGeneration();
+    const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
     if (gen == s.propGen || gen == s.propGenFailed) {
         if (!s.frameCmd) probeMaterials(*ctx, s);   // frame builds must be submitted before a blocking diagnostic trace
         return;
@@ -1686,7 +1687,7 @@ void updateProps(uint64_t propVbo) {
     if (!demanded() || !propVbo) return;
     State& s = State::instance();
     if (!deferPropBuild(s.propGen != kNone, propVbo == s.propVbo)) updatePropsNow(propVbo);
-    else if (const uint64_t gen = GpuStaticPropRegistry::getRegistryGeneration(); gen != s.propGen && gen != s.propGenFailed) s.queuedVbo = propVbo;
+    else if (const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration(); gen != s.propGen && gen != s.propGenFailed) s.queuedVbo = propVbo;
     else probeMaterials(*rayContext(), s);
 }
 
@@ -1695,6 +1696,8 @@ void recordFrame() {
     if (!demanded() || !State::exists()) return;
     auto& ctx = *rayContext();
     State& s = State::instance();
+    const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
+    if (gen != s.propGen && gen != s.propGenFailed && s.propVbo) s.queuedVbo = s.propVbo;
     if (!s.queuedVbo) return;
     const VkCommandBuffer cmd = ctx.acquireRecordCommandBuffer();
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};

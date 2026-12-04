@@ -771,7 +771,8 @@ static void fill_bake_geometry(ShadowIsland* s, mc2vk::ShadowBakeInputs& in, std
 // The static shadow bake: retires a finished bake and records the next one when its inputs are ready and differ from the last. Like the static map it
 // counts as a pass, so its frame is submitted even when every other pass declines.
 static void record_bake(ShadowIsland* s) {
-    if (!s->treeBakeInitAttempted && mc2::options::current().rtTreeShadows && mc2vk::rt::scene::sunMoversDemanded()) {
+    if (!s->treeBakeInitAttempted && mc2::options::current().rtTreeShadows && mc2vk::rt::scene::sunMoversDemanded() &&
+        !mc2_static_prop_has_gpu_tree_lods()) {
         s->treeBakeInitAttempted = true;
         s->treeBakeInitialized = s->bakeWithoutTrees.init(s->device, s->allocator, s->phys, s->alphaDsl.get(), spv_dir());
         if (s->treeBakeInitialized) s->bake.mirrorCasterEventsTo(s->bakeWithoutTrees);

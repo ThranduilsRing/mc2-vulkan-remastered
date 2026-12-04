@@ -93,6 +93,7 @@ struct RecipeRange {
     // shadow casting (flat alpha cards otherwise cast solid blob shadows; the
     // shadow depth pass has no alpha discard). Set via setRecipeNoShadow().
     bool               noShadow;
+    int32_t            rtTreeRecipe = -1; // selected render LOD for sun rays, owned by the base recipe
     // static-world-s2: the render extract skips this range's object; it stays in the live set across frames and
     // flush skips the cachedFrame_ check. Cleared by any markVisible (a visit), invalidate, or the caller.
     bool               resident = false;

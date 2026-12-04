@@ -737,6 +737,7 @@ void TreeAppearance::selectActiveLOD()
 	_wantLOD = std::clamp(_wantLOD, 0, _maxAvailLOD);
 	if (_wantLOD != activeLOD) {
 		activeLOD = _wantLOD;
+		GpuStaticPropRegistry::setRtTreeRecipe(getShadowCasterRecipeIndex(), getStaticRecipeIndex());
 		// Only force a full re-bake if the target LOD isn't already registered+baked.
 		// Switching between pre-registered LODs (shared LOD0 light slot) needs NO
 		// re-bake — stay on the cheap touch() path; markVisible(staticReg[activeLOD])
