@@ -191,11 +191,27 @@ def test_runner_does_not_receive_host_knobs_or_wait_for_failed_client(tmp_path, 
         assert config.env_extra["MC2_FORCE_ALL_VISIBLE"] == "0"
         assert config.env_extra["MC2_VK_DEVICE"] == "NVIDIA"
         assert config.env_extra["MC2_VK_GPU_TIMESTAMPS"] == "0"
+        if not battle_commands:
+            assert (config.env_extra["MC2_WIDTH"], config.env_extra["MC2_HEIGHT"]) == ("3840", "2160")
         return SimpleNamespace(stdout_text="failed", exit_code=1, killed_by_timeout=False)
     monkeypatch.setattr(profile.runner, "run_one", failed_run)
     assert profile.capture_mission(tmp_path, "mc2_01", 10, tmp_path / "test.tracy", []) == 1
     if battle_commands:
         assert channel.read_text() == "spawn clone 0 0\n"
+
+
+def test_export_zones_skips_message_rows(tmp_path, monkeypatch):
+    from io import StringIO
+
+    rows = StringIO("name,src_file,src_line,ns_since_start,exec_time_ns,thread,value\n"
+                    "Frame,frame.cpp,10,0,100,1,\n"
+                    "message, with, commas,100,1\n"
+                    "DrawScreen,render.cpp,20,10,50,1,\n")
+    child = SimpleNamespace(stdout=rows, poll=lambda: 0, wait=lambda **kwargs: 0,
+                            kill=lambda: pytest.fail("export timed out"))
+    monkeypatch.setattr(profile.tracy, "tracy_exe", lambda name: tmp_path / name)
+    monkeypatch.setattr(profile.subprocess, "Popen", lambda *args, **kwargs: child)
+    assert set(profile.export_zones(tmp_path / "test.tracy")) == {"Frame", "DrawScreen"}
 
 
 @pytest.mark.parametrize('has_samples', [True, False])

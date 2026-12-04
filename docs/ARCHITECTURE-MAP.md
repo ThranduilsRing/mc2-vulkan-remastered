@@ -1,8 +1,15 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: stale | reviewed:2026-12-03 -->
 # MC2 Architecture Map (orientation, not reference)
 
-Branch `claude/nifty-mendeleev`, written 2026-10-08. Detail lives in `CLAUDE.md`, `docs/render-pipeline-map.md`
-(June, partly stale: trust symbols, not line numbers) and the memory `INDEX-*.md` files. This page only
+> **Partly stale.** Section 1 (directory map) and section 3 (where to look) are usable; verify file names
+> against the tree. Sections 2 and 4 were written while an OpenGL backend still existed: the "GL path" column,
+> the "islands" naming and the GL state-inheritance traps describe the pre-removal design. The renderer is now
+> Vulkan only, so read those sections as a list of symbols to search for, not as the current frame flow.
+> For the current renderer see [render-pipeline-map.md](render-pipeline-map.md) and
+> [render-contract.md](render-contract.md).
+
+Written 2026-10-08. Detail lives in `docs/render-pipeline-map.md`
+(June, partly stale: trust symbols, not line numbers). This page only
 answers "where am I and where do I look".
 
 ## 1. Top-level directories
@@ -11,7 +18,7 @@ answers "where am I and where do I look".
 |---|---|---|---|
 | `code/` | Game logic (the original MC2 `mechcmd2`): missions, mechs, AI/ABL brains, camera, logistics, UI screens | ~280 files | often |
 | `mclib/` | Engine lib: terrain, TGL shapes, texture manager (`txmmgr.cpp`), ABL interpreter, gosFX, MLR | ~580 | often (render glue lives here) |
-| `GameOS/gameos/` | Platform + renderer: SDL window, GL backend, GPU-driven batchers, postprocess, all `vulkan_*` | ~270 | often (main work area) |
+| `GameOS/gameos/` | Platform + renderer: SDL window, Vulkan backend, GPU-driven batchers, postprocess, all `vulkan_*` | ~270 | often (main work area) |
 | `RenderCore/` | Backend-neutral contracts: `IRenderBackend.h`, `DrawPacket.h`, pass/feature registries, `vulkan_contract.h` | ~50 | often (mostly headers) |
 | `RenderWorld/`, `GameAdapters/` | Visibility/pick seam; adapters feeding Mech/Sky/StaticProp/Vegetation into RenderCore | small | sometimes |
 | `GuiRuntime/`, `gui/` | ImGui layer (inspector, graphics options) / legacy in-game GUI widgets | small | sometimes |
@@ -25,11 +32,11 @@ answers "where am I and where do I look".
 | `data/`, `res/`, `mods/`, `examples/`, `run/` | Game data/config, resource DLL, mod samples, run helpers | mixed | rarely |
 | `3rdparty/`, `Tracy/`, `ARM/` | Vendored libs (SDL, imgui, VMA, Tracy, ...) | ~1550 | never |
 | `build64/`, `build64-h-*`, `build*`, `out/`, `_harness_out/`, `artifacts/`, `scratch/`, `staging/`, `screenshots/`, `graphify-out/` | Generated output | huge | never (not source) |
-| `3rdparty.zip`, `brain_task_queue_test.obj` | Stray artifacts | - | never |
+| `brain_task_queue_test.obj` | Stray artifacts | - | never |
 
 CMake targets: `mc2` (the game), libs `mclib`, `gui`, `rendercore`, `renderworld`, `gameadapters`,
 `gui_runtime`, `editorbridge`, `mc2res_*`; tools `viewer`, `EditRel`, `ui_editor`, `text_tool`, `makefst`, `pak`,
-`aseconv`, `makersp`. Build RelWithDebInfo only: `build64/RelWithDebInfo/mc2.exe`.
+`aseconv`, `makersp`. Build RelWithDebInfo only (`build64-ninja/mc2.exe`, see [BUILD-WIN.md](../BUILD-WIN.md)).
 
 ## 2. Frame lifecycle (GL spine, with VK islands alongside)
 
@@ -80,7 +87,7 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 | AI / brains / ABL | `code/brain_tactic_select.cpp`, `code/ablmc2.cpp`, `mclib/ablexec.cpp` |
 | Gates / env vars | `RenderCore/RendererFeatureRegistry.h`, `docs/tier1_env_vars.md`, `docs/flags.auto.yaml`, `repo_query.py env --domain X` |
 | GL/VK contracts | `RenderCore/vulkan_contract.h`, `RenderCore/RenderPassContract.h`, `scripts/check-contracts.sh` |
-| Build / deploy | `CLAUDE.md`, `BUILD-WIN.md`, `scripts/bootstrap_worktree_build.py`, `scripts/deploy_payload.py` |
+| Build / deploy | `BUILD-WIN.md`, `docs/linux-build.md`, `scripts/configure_ninja.py`, `scripts/ninja_build.py`, `scripts/deploy_payload.py` |
 | Smoke tests | `scripts/run_smoke.py` (tier1 = mc2_01/03/10/17/24), `GameOS/gameos/gos_smoke.cpp` |
 | Offline checks | `scripts/check-contracts.sh`, `tools/build_contract_harnesses.py --run --unit`, `scripts/tests/` |
 | Visual captures / A-B | `tools/visual_verify/ab.py`, `tools/visual_verify/capture.py`, `GameOS/gameos/gos_visual_capture.cpp`, `docs/visual-verify.md` |
@@ -93,7 +100,7 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 
 ## 4. Known traps (from memory must-reads)
 
-- Work only in `A:/Games/mc2-main`; `mc2-opengl-src` is stale. Commit first, then build/deploy (exe embeds git sha). Never push.
+- Commit first, then build/deploy (the exe embeds the git sha).
 - `render()` enqueues; GL fires in `renderLists()`. A new GPU-direct path hooked before the flush draws in the wrong order.
 - Fast paths inherit GL state (blend, sampler, depth, VAO element buffer, program). Set everything explicitly; see
   memory `gpu_direct_renderer_bringup_checklist`.

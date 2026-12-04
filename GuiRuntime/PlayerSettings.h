@@ -222,8 +222,20 @@ struct ModCampaigns {
     std::string tag, group, author;
     bool manifest = false;
 };
+inline bool isMc2xCampaign(const std::vector<ModCampaigns>& mods, std::string_view activePack) {
+    return !activePack.empty() && std::any_of(mods.begin(), mods.end(), [&](const auto& mod) {
+        return mod.id == activePack && mod.group == "MC2X";
+    });
+}
+
+inline std::string loadingLogoPath(bool mc2x, bool wolfmanArt, std::string_view packLogo) {
+    if (mc2x && wolfmanArt) return "data/art/mc2x_loadlogo.tga";
+    return std::string(packLogo);
+}
+
 // Reads mods/<id>/mod.json, data/campaign/*.fit and data/missions/*.fit. Plain folders only; FST archives are the importer's job.
-inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& modsRoot) {
+inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& modsRoot, bool includeCampaignMissions = false,
+                                                   std::string_view onlyPack = {}) {
     namespace fs = std::filesystem;
     std::vector<ModCampaigns> result;
     std::error_code ec;
@@ -233,7 +245,7 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
     std::sort(dirs.begin(), dirs.end());
     for (const auto& dir : dirs) {
         const auto id = dir.filename().string();
-        if (id.empty() || id[0] == '.') continue;
+        if (id.empty() || id[0] == '.' || (!onlyPack.empty() && id != onlyPack)) continue;
         std::ifstream manifest(dir / "mod.json");
         const bool manifestExists = manifest.is_open();
         const auto json = manifestExists ? nlohmann::json::parse(manifest, nullptr, false) : nlohmann::json::object();
@@ -250,13 +262,16 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
             mod.campaigns.emplace(i->path().stem().string(), campaignInfo(std::string(std::istreambuf_iterator<char>(input), {})));
         }
         ec.clear();
-        if (mod.campaigns.empty()) {
+        if (includeCampaignMissions || mod.campaigns.empty()) {
             for (fs::directory_iterator i(dir / "data" / "missions", ec), end; !ec && i != end; i.increment(ec)) {
                 const auto ext = i->path().extension().string();
                 if (ext != ".fit" && ext != ".FIT") continue;
                 std::ifstream input(i->path());
-                if (std::string(std::istreambuf_iterator<char>(input), {}).find("[MissionSettings]") != std::string::npos)
+                for (std::string line; std::getline(input, line); ) {
+                    if (line.find("[MissionSettings]") == std::string::npos) continue;
                     mod.missions.push_back(i->path().stem().string());
+                    break;
+                }
             }
             std::sort(mod.missions.begin(), mod.missions.end());
             ec.clear();
@@ -272,6 +287,8 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         mod.author = text("author");
         const auto by = description.find("By:");
         if (mod.author.empty() && by != std::string::npos) mod.author = description.substr(by + 3);
+        // These legacy manifests omit the credit supplied in the original pack readmes.
+        if (mod.author.empty() && (id == "DarkRain" || id == "TangoMaster")) mod.author = "Wolfman";
         const auto first = mod.author.find_first_not_of(" \t");
         mod.author = first == std::string::npos ? "Unknown (credits not supplied)" : mod.author.substr(first);
         mod.group = text("campaign_group");
@@ -282,10 +299,14 @@ inline std::vector<ModCampaigns> scanModCampaigns(const std::filesystem::path& m
         const bool magic = !id.starts_with("MC2X-") && (text("tag") == "Magic" || omni)
                            && ((mod.campaigns.contains("tutorial") && mod.campaigns.contains("campaign")) || mod.campaigns.contains("mw2mercs"));
         if (magic) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }
-        else if (mod.group.empty() && (id.starts_with("MC2X-") || (std::find(deps.begin(), deps.end(), "cveg") == deps.end() && std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end()))) mod.group = "MC2X";
+        else if (mod.group.empty() && (id.starts_with("MC2X-") || std::find(deps.begin(), deps.end(), "mc2x-compat") != deps.end())) mod.group = "MC2X";
         else if (mod.group.empty() && (id.starts_with("MCO-") || omni)) mod.group = "MechCommander Omnitech";
         if (id == "MechCommanderOmnitech" && !manifestExists) { mod.group = "MechCommander Omnitech"; mod.author = "Magic"; }   // MCO itself: Magic's
-        mod.tag = id == "keid-v" ? "Keid-V" : std::string();
+        if (id == "keid-v") {
+            // Keid V is a standalone campaign, not an MC2X pack: it lists at top level beside the stock campaigns (owner 12-03).
+            mod.tag = "Keid-V";
+            mod.group.clear();
+        }
         const auto dash = description.find(" - ");
         if (dash != std::string::npos && by != std::string::npos) {
             mod.name = description.substr(dash + 3, by - dash - 3);
@@ -334,8 +355,8 @@ inline std::vector<MenuCampaign> modCampaignEntries(const std::vector<ModCampaig
             std::string title = info.title.empty() || whole ? mod.name : info.title;
             if (mod.group.empty()) {
                 if (fit == "campaign" && stockCampaign) continue;
-                if (own == 1) title = mod.name;
             } else if (stockPair && fit == "campaign" && !whole) continue;
+            if (own == 1 && (mod.group.empty() || !mod.tag.empty())) title = mod.name;
             const auto suffix = title.find(" (MC2X");
             if (suffix != std::string::npos) title.resize(suffix);
             if (title == "Metropolitan" || title == "Test Mission Collection") title = "Metropolitan - " + mod.name.substr(0, mod.name.find(" ("));
@@ -379,7 +400,8 @@ inline std::vector<MenuCampaign> modMissionEntries(const std::vector<ModCampaign
     for (const auto& mod : mods) {
         if (mod.kind != "campaign" || !mod.problem.empty() || (hidden && hidden(mod.id))) continue;
         for (const auto& mission : mod.missions)
-            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), mission + " [" + mod.id + "]"});
+            result.push_back({campaignKey(mod.id, std::string(kMissionKeyPrefix) + mission), mission + " [" + mod.id + "]",
+                              mod.group.empty() || mod.group == mod.name ? mod.name : mod.group + ": " + mod.name});   // one Solo Missions entry per campaign (owner 12-03)
     }
     return result;
 }

@@ -247,12 +247,6 @@ long Terrain::update (void)
 		// Diagnostic: one-shot dump of planes + first superchunk AABB + camera pos.
 		// MC2_TERRAIN_LOD_CHUNK_NO_CULL=1 bypasses frustum so GPU path can be tested.
 		static const bool s_noCull = false;
-		// [LOW-CAMERA-TERRAIN-CULL-1 / FIX-2] When set, drop the near plane from the
-		// terrain AABB frustum test so near terrain isn't culled at a low/grazing
-		// pitch (near plane at NearPlaneDistance=-400). Other 5 planes intact;
-		// default OFF -> byte-identical to today.
-		// Default ON for this low-camera build; set MC2_LOWCAM_TERRAIN_NEAR=0 to disable.
-		static const bool s_lowCamNear = true;
 		static bool s_cullDiagDone = false;
 		if (!s_cullDiagDone && gCurrentFrame == 2) {
 			s_cullDiagDone = true;
@@ -375,10 +369,7 @@ long Terrain::update (void)
 				scMn.x = sc.worldMinX; scMn.y = sc.worldMinY; scMn.z = sc.worldMinZ;
 				scMx.x = sc.worldMaxX; scMx.y = sc.worldMaxY; scMx.z = sc.worldMaxZ;
 
-				// [LOW-CAMERA-TERRAIN-CULL-1 / FIX-2] skip-near variant when gated.
-				sc.inFrustum = s_noCull ? true
-					: (s_lowCamNear ? eye->quadAabbInFrustumSkipNear(planes, scMn, scMx)
-					                : eye->quadAabbInFrustum(planes, scMn, scMx));
+				sc.inFrustum = s_noCull || eye->quadAabbInFrustum(planes, scMn, scMx);
 				if (!sc.inFrustum)
 				{
 					// Cull all constituent blocks without testing them.
@@ -419,11 +410,7 @@ long Terrain::update (void)
 						bmMx.z = bm.cullZMax;
 
 						// CRIT-1: write inFrustum BEFORE any continue.
-						// [LOW-CAMERA-TERRAIN-CULL-1 / FIX-2] skip-near variant when gated.
-						bool passedCull = s_noCull ? true
-							: (s_lowCamNear ? eye->quadAabbInFrustumSkipNear(planes, bmMn, bmMx)
-							                : eye->quadAabbInFrustum(planes, bmMn, bmMx));
-						bm.inFrustum = passedCull;
+						bm.inFrustum = s_noCull || eye->quadAabbInFrustum(planes, bmMn, bmMx);
 
 
 						chooseProjectedLod(bm, halfMap, eye);

@@ -86,7 +86,7 @@ except Exception:
     _crash_evidence = None
 # gate-devlost-1: a real crash bundle that appears under <install>/crashes/ during a mission fails it, whatever its buckets said.
 from scripts.smoke_lib import crash_delta as _crash_delta
-
+from scripts import console_child
 # No default exe path: callers must either pass --exe explicitly or let the
 # deploy-lease system auto-select the least-recently-used deploy folder. This
 # avoids drift toward a stale fixed default and keeps load balanced across
@@ -719,7 +719,7 @@ def main():
     ap.add_argument("--exe", default=None,
                     help="explicit path to mc2.exe; skips auto-selection but still "
                          "leases the folder (use --no-lease to bypass leasing). "
-                         "Use this for lane installs (G:/mc2-installs/<branch>/mc2.exe); "
+                         "Use this for any install outside the built-in names (<install>/mc2.exe);"
                          "--deploy accepts only the short names")
     ref = ap.add_mutually_exclusive_group()
     ref.add_argument("--ref-commit", metavar="SHA",
@@ -737,7 +737,7 @@ def main():
                          "lane installs use --exe <path>/mc2.exe); "
                          "waits (see --wait-timeout) while another run holds it")
     ap.add_argument("--override-gate-quiet", action="store_true",
-                    help="OWNER ONLY: run although a merge gate holds A:/Games/mc2-ops/GATE_QUIET.json (default: refuse, rc 75)")
+                    help="OWNER ONLY: run although a merge gate holds the GATE_QUIET.json marker in the ops directory (default: refuse, rc 75)")
     ap.add_argument("--no-lease", action="store_true",
                     help="OWNER ONLY (requires MC2_OWNER_NO_LEASE=1): skip the "
                          "deploy-folder lease system entirely. Agents never use "
@@ -805,7 +805,7 @@ def main():
         ap.error("--content-error-budget must be non-negative")
     if args.legacy_env:
         _legacy_ref = args.ref_commit or "HEAD"
-        _t = subprocess.run(["git", "-C", str(ROOT), "show", f"{_legacy_ref}:Gates/gate_table.json"], capture_output=True, text=True)  # background-launch: allow git show, console tool
+        _t = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "show", f"{_legacy_ref}:Gates/gate_table.json"], capture_output=True, text=True)  # background-launch: allow git show, console tool
         if _t.returncode != 0:
             sys.exit(f"--legacy-env: no Gates/gate_table.json at {_legacy_ref} (pass --ref-commit SHA of the older exe's commit)")
         _smoke_runner.set_legacy_gates(_smoke_runner.legacy_gate_names(_t.stdout))
@@ -914,7 +914,7 @@ def main():
         if args.deploy and re.search(r"[\\/:]", args.deploy) or (args.deploy and _lease_available and args.deploy not in dict(_deploy_lease.DEPLOY_FOLDERS)):
             print(f"[runner] ERROR: --deploy takes only a short name "
                   f"({', '.join(n for n, _ in (_deploy_lease.DEPLOY_FOLDERS if _lease_available else ()))}), got '{args.deploy}'. "
-                  f"For a lane install such as G:/mc2-installs/<branch> pass --exe <path>/mc2.exe.",
+                  f"For any other install pass --exe <path>/mc2.exe.",
                   file=sys.stderr)
             sys.exit(2)
         if args.exe is not None and not Path(args.exe).is_file():
@@ -1127,14 +1127,12 @@ def main():
     # on, it shells scripts/check-deploy-target.py; advisory unless --guard-fatal.
     if args.guard:
         try:
-            _gsha = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"],
-                                   capture_output=True, text=True, timeout=10,
-                                   **nofocus.hidden_kwargs())
+            _gsha = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse", "HEAD"],
+                                   capture_output=True, text=True, timeout=10)
             _gexp = _gsha.stdout.strip() if _gsha.returncode == 0 else None
-            _gbr = subprocess.run(["git", "-C", str(ROOT), "rev-parse",
+            _gbr = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "rev-parse",
                                    "--abbrev-ref", "HEAD"],
-                                  capture_output=True, text=True, timeout=10,
-                                  **nofocus.hidden_kwargs())
+                                  capture_output=True, text=True, timeout=10)
             _gbranch = _gbr.stdout.strip() if _gbr.returncode == 0 else None
             _gcmd = [sys.executable,
                      str(ROOT / "scripts" / "check-deploy-target.py"),

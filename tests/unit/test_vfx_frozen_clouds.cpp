@@ -554,7 +554,6 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_mesh/submaterials and polygon fans preser
 {
     mc2::gate::ScopedOverride<"MC2_VFX_ORACLE_SHAPE"> native{"1"};
     using namespace MidLevelRenderer;
-    gos_PushCurrentHeap(MidLevelRenderer::Heap);
     auto* shape = new MLRShape(2);
     for (unsigned i = 0; i < 2; ++i) {
         auto* prim = new MLR_I_PMesh;
@@ -571,7 +570,6 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_mesh/submaterials and polygon fans preser
         shape->Add(prim);
         prim->DetachReference();
     }
-    gos_PopCurrentHeap();
     DrawScalableShapeInformation draw;
     draw.shape = shape;
     glm::mat4 transform(1.0f);
@@ -653,7 +651,6 @@ struct ProbeImagePool : MidLevelRenderer::TGAFilePool {
 
 TEST_CASE_FIXTURE(FrozenPlatform, "gos_image_pool/remove, unload and reload keep the name map consistent")
 {
-    gos_PushCurrentHeap(MidLevelRenderer::Heap);
     {
         ProbeImagePool pool;
         auto* a = pool.GetImage("tex_a");
@@ -676,7 +673,6 @@ TEST_CASE_FIXTURE(FrozenPlatform, "gos_image_pool/remove, unload and reload keep
         CHECK(pool.GetImage("tex_b") != nullptr);
         CHECK(pool.entries() == 1);
     } // the destructor deletes what is left
-    gos_PopCurrentHeap();
 }
 
 TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/CardCloud draw flush and clip leave RNG unchanged")
@@ -767,7 +763,6 @@ const char* const kPassTextures[3] = {"b6_base", "b6_detail", "b6_glow"};
 MidLevelRenderer::MLR_I_MT_PMesh* makeTexturedMultipassQuad(MidLevelRenderer::MLRTexturePool& pool, float offset)
 {
     using namespace MidLevelRenderer;
-    gos_PushCurrentHeap(MidLevelRenderer::Heap);
     auto* mesh = new MLR_I_MT_PMesh;
     const glm::vec3 positions[] = {{offset,0,0}, {offset+1,0,0}, {offset+1,1,0}, {offset,1,0}};
     unsigned short indices[] = {0,1,2,3};
@@ -782,7 +777,6 @@ MidLevelRenderer::MLR_I_MT_PMesh* makeTexturedMultipassQuad(MidLevelRenderer::ML
         state.SetAlphaMode(pass == 0 ? MLRState::OneZeroMode : MLRState::OneOneMode);
         mesh->SetReferenceState(state, pass);
     }
-    gos_PopCurrentHeap();
     return mesh;
 }
 
@@ -860,9 +854,7 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/B6 holder: textured multipass MLR_
     CHECK(streamBytes(resaved) == savedBytes);
 
     // Copy() collapses to one pass and releases the owned pass slots.
-    gos_PushCurrentHeap(MidLevelRenderer::Heap);
     loaded->Copy(mesh);
-    gos_PopCurrentHeap();
     CHECK(loaded->GetNumPasses() == 1);
 
     loaded->DetachReference();
@@ -888,9 +880,7 @@ TEST_CASE_FIXTURE(FrozenPlatform, "vfx_frozen/B6 holder: debris cloud specificat
         spec.centerOfForce = glm::vec3(1.0f, 2.0f, 3.0f);
         const float radii[] = {0.5f, 2.0f, 1.25f};
         for (int i = 0; i < 3; ++i) {
-            gos_PushCurrentHeap(MidLevelRenderer::Heap);
             auto* shape = new MLRShape(1);
-            gos_PopCurrentHeap();
             auto* prim = makeTexturedMultipassQuad(textures.pool, static_cast<float>(i));
             shape->Add(prim);
             prim->DetachReference();

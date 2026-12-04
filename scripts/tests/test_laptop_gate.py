@@ -77,10 +77,9 @@ def test_seed_verifies_marker_manifest_and_bytes(tmp_path, monkeypatch, capsys, 
         return (0, json.dumps(identity)) if "ConvertTo-Json" in cmd else (0, "SHA256\n" + want)
     monkeypatch.setattr(laptop_gate, "PC_SEED", tmp_path)
     monkeypatch.setattr(laptop_gate, "ssh", ssh)
-    monkeypatch.setattr(laptop_gate, "seed_stock", lambda: None)
     monkeypatch.setattr(laptop_gate, "scp", lambda *a: transfers.append(a))
     monkeypatch.setattr(laptop_gate.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0))
-    monkeypatch.setenv("TEMP", str(tmp_path))
+    monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path)
     laptop_gate.seed()
     output = capsys.readouterr().out
     assert "laptop-vs-PC seed identity: " in output and reason in output
@@ -101,9 +100,25 @@ def test_invalid_pc_seed_cannot_touch_laptop(tmp_path, monkeypatch, files):
         laptop_gate.seed()
 
 
+def test_pc_seed_refreshes_from_published_only_when_stale(tmp_path, monkeypatch):
+    import seed_parity
+
+    published, seed = tmp_path / "published", tmp_path / "seed"
+    published.mkdir()
+    seed.mkdir()
+    for root, data in ((published, b"new"), (seed, b"old")):
+        (root / "mc2.exe").write_bytes(data)
+        _manifest(root / ".deployed_manifest.csv", {"mc2.exe": data})
+    monkeypatch.setattr(laptop_gate, "PC_V04", published)
+    monkeypatch.setattr(laptop_gate, "PC_SEED", seed)
+    monkeypatch.setattr(seed_parity, "declared_assets", lambda: {})
+    laptop_gate.refresh_pc_seed()
+    assert (seed / "mc2.exe").read_bytes() == b"new"
+    monkeypatch.setattr(seed_parity, "refresh_seed", lambda *args: pytest.fail("current seed refreshed"))
+    laptop_gate.refresh_pc_seed()
+
+
 def test_pack_ships_only_candidate_files_that_differ(tmp_path, monkeypatch):
-    if gate_hosts.current_host() != "pc" and not laptop_gate.PC_REF.exists():
-        pytest.skip(f"PC reference tree {laptop_gate.PC_REF} is absent on this host")
     gate = tmp_path / "gate"
     install = gate / "drv/E/mc2-installs/install-stock-abc"   # the candidate, not INSTALL (the published v0.4)
     (install / "shaders").mkdir(parents=True)
@@ -203,23 +218,6 @@ def test_from_payload_rejects_drifted_unchanged_file(tmp_path):
 @pytest.mark.parametrize("sm,rc", [({"verdict": "PASS"}, 0), ({"verdict": "FAIL"}, 1), ({}, 1), ({"gate_rc": 1}, 1)])
 def test_driver_exits_zero_only_on_pass(sm, rc):
     assert laptop_gate.exit_code(sm) == rc
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Pinned PC reference kits under E:/mc2-ref; no mods on the Linux box")
-def test_ref_sums_cover_both_pinned_kits_and_refcheck_flags_a_bad_file(tmp_path, monkeypatch):
-    if gate_hosts.current_host() != "pc" and not laptop_gate.PC_REF.exists():
-        pytest.skip(f"PC reference tree {laptop_gate.PC_REF} is absent on this host")
-    text = laptop_gate.ref_sums(ROOT)
-    rels = [line.split("  ", 1)[1] for line in text.splitlines()]
-    assert any(r.startswith("packages/mc2-industrial-kit/") for r in rels)
-    assert any(r.startswith("packages/mc2-vehicle-kit/") for r in rels)
-    assert "scifi-kit/mapping/inventory.csv" in rels
-    monkeypatch.setattr(laptop_gate, "REF", str(tmp_path))
-    (tmp_path / "a.txt").write_bytes(b"x")
-    good = hashlib.sha256(b"x").hexdigest()
-    (tmp_path / "S").write_text(f"{good}  a.txt\n{good}  b.txt\n", encoding="utf-8")
-    assert laptop_gate.r_refcheck(tmp_path / "S") == ["ref mismatch: b.txt"]
-    assert laptop_gate.r_refcheck(tmp_path / "none") == [f"missing {tmp_path / 'none'}"]
 
 
 def test_toolchain_problems_names_each_missing_tool_and_skips_sccache_when_the_cache_is_off(tmp_path, monkeypatch):
@@ -336,7 +334,7 @@ def test_every_module_the_remote_half_imports_is_provisioned():
     """The remote half runs from C:/mc2gate/bin alone (w126: console_child missing -> ModuleNotFoundError on --remote init).
     Every non-stdlib module laptop_gate.py or a helper imports at module level must be a HELPER provision() uploads."""
     shipped = {Path(h).stem: ROOT / h for h in laptop_gate.HELPERS}
-    uploaded = {rel for rel, _src in laptop_gate.provision_files(eroot=ROOT)}
+    uploaded = {rel for rel, _src in laptop_gate.provision_files()}
     todo, seen = [ROOT / "tools" / "laptop_gate.py"], set()
     while todo:
         path = todo.pop()
@@ -352,7 +350,7 @@ def test_every_module_the_remote_half_imports_is_provisioned():
     # the candidate's farm runner never goes live before promote (W130 review P1): nothing is provisioned outside C:/mc2gate
     assert not any(":" in rel or rel.startswith("/") for rel in uploaded)
     assert "bin/laptop_gate.py" in uploaded
-    assert {"drv/E/" + rel for rel in laptop_gate.E_EXTRA} <= uploaded
+    assert laptop_gate.CATALOG_DST in uploaded
     # every generated deploy input the PC cooks from a PC-only source reaches the laptop clone (W129 run 3 pixel red)
     layers = {r for r in deploy_payload.TERRAIN_LAYER_PAYLOAD if "concrete_detail" in r or "cliff_rock" in r}
     assert layers == set(laptop_gate.cooked_extra("published", ROOT))
@@ -384,11 +382,23 @@ def test_provision_uses_worktree_when_published_cook_is_missing(tmp_path, monkey
     worktree = tmp_path / "cook.bin"
     worktree.write_bytes(b"cooked")
     rel = "drv/A/Games/mc2-main/cook.bin"
-    assert dict(laptop_gate.provision_files(eroot=tmp_path))[rel] == worktree
+    assert dict(laptop_gate.provision_files())[rel] == worktree
     published = laptop_gate.PC_V04 / "cook.bin"
     published.parent.mkdir()
     published.write_bytes(b"published")
-    assert dict(laptop_gate.provision_files(eroot=tmp_path))[rel] == published
+    assert dict(laptop_gate.provision_files())[rel] == published
+
+
+def test_missing_optional_catalog_is_logged_and_left_out_of_manifest(tmp_path, monkeypatch, capsys):
+    sums = []
+    monkeypatch.setattr(laptop_gate, "provision_files", lambda: [(laptop_gate.CATALOG_DST, tmp_path / "catalog")])
+    monkeypatch.setattr(laptop_gate, "mission_files", lambda: [])
+    monkeypatch.setattr(laptop_gate, "PC_TMP", tmp_path)
+    monkeypatch.setattr(laptop_gate, "ssh", lambda *_: None)
+    monkeypatch.setattr(laptop_gate, "scp", lambda src, _: sums.append(src.read_text().split()))
+    laptop_gate.provision()
+    assert "optional art catalog unavailable" in capsys.readouterr().out
+    assert sums == [[]]
 
 
 def test_provision_problems_names_missing_and_stale_files(tmp_path):
@@ -603,7 +613,7 @@ def test_nightly_resolves_published_tip_after_long_data_seed(monkeypatch):
     from types import SimpleNamespace
     state = {"seeded": False}
     new_head = "d" * 40
-    for name in ("cooked_preflight", "provision", "seed", "seed_ref", "sync_mods", "sync_tree", "scp"):
+    for name in ("cooked_preflight", "provision", "seed", "sync_mods", "sync_tree", "scp"):
         monkeypatch.setattr(laptop_gate, name, lambda *a, **kw: None)
     monkeypatch.setattr(laptop_gate, "seed_battery", lambda: state.update(seeded=True))
     def resolve(*a, **kw):

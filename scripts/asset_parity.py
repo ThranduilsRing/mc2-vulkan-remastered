@@ -58,15 +58,15 @@ def intentional_changes(commit: str | None, root: Path | None = None) -> dict[st
         return {}
     import console_child
     root = root or Path(__file__).resolve().parents[1]
-    proc = subprocess.run(["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
-                          capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "ls-tree", "--name-only", commit, "--", INTENTIONAL],
+                          capture_output=True, text=True)
     if proc.returncode:
         # An unavailable commit grants no exceptions; ancestry/identity gates own commit availability.
         return {}
     if not proc.stdout.strip():
         return {}
-    proc = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
-                          capture_output=True, text=True, **console_child.child_kwargs(redirected=True))
+    proc = console_child.run_console(subprocess.run, ["git", "-C", str(root), "show", f"{commit}:{INTENTIONAL}"],
+                          capture_output=True, text=True)
     if proc.returncode:
         raise ValueError(f"cannot read {INTENTIONAL} at {commit}")
     entries = json.loads(proc.stdout)
@@ -193,6 +193,9 @@ def is_deploy_artifact(rel: str) -> bool:
     name = parts[-1]
     return (parts[0] in {"logs", "debug_state", "crashes", "_rdoc", "_pngcap", "dev_shell_out", "terrain_gen_out"}
             or parts[:3] == ["data", "tgl", "_aoktxtmp"]
+            or parts == ["data", "art", "missionmaps", "gaea_peaks_01.png"]
+            or (len(parts) == 3 and parts[:2] == ["data", "missions"]
+                and name in {"gaea_peaks_01.fit", "gaea_peaks_01.pak", "gaea_peaks_01.beauty"})
             or name.endswith((".rdc", ".dmp", ".mdmp"))
             or (len(parts) == 1 and (name in {"bt_gamma.log", "bt_nodediag.log", "editor-catalog-trace.log",
                 "editor-startup.log", "launcher.log", "logistics_debug.log", "mc2-strings.log", "tgl.fst.slim-2026-06-12"}

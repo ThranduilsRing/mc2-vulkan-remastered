@@ -2,8 +2,7 @@
 """deploy_payload.py -- deploy payload completeness gate (slice S8 seed, manifest v1).
 
 Wraps/validates a deploy of the MC2 runtime payload from a source worktree
-build to a runtime target dir (e.g. A:/Games/mc2-opengl/mc2-win64-v0.4 or
-.../mc2-win64-0.4c). Payload, by target:
+build to a runtime target dir (an unpacked release install, e.g. <games>/mc2-win64-v0.4). Payload, by target:
   both    : exe + pdb + ffmpeg DLLs + shaders/ + run-with-log.bat
   game    : + run-mc2.bat
   editor  : + run-editor.bat + tools/terrain_gen/** (authoring support -- the
@@ -46,6 +45,7 @@ import csv
 import ctypes
 import datetime
 import glob
+from fnmatch import fnmatchcase
 import hashlib
 import itertools
 import importlib.util
@@ -149,10 +149,9 @@ def deploy_inputs(src_root):
     """Hash authored inputs, never the multi-GB kit store or cooked outputs."""
     roots = ["data", "mods", "examples", "assets", "scripts", "tools", "cmake", "CMakeLists.txt",
              "run-mc2.bat", "run-editor.bat", "run-with-log.bat", "3rdparty/smaa", "3rdparty/cmaa2"]
-    result = subprocess.run(["git", "-C", str(src_root), "ls-files", "-z", "--cached",
+    result = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--cached",
                              "--others", "--exclude-standard", "--", *roots],
-                            capture_output=True, check=True, timeout=30,
-                            **console_child.child_kwargs(redirected=True))
+                            capture_output=True, check=True, timeout=30)
     names = set(os.fsdecode(p) for p in result.stdout.split(b"\0") if p)
     # Loose deploy members may be ignored by Git, but are still live inputs.
     names.update(rel for rel in IMPORTED_STRUCTURE_PAYLOAD + GAME_DATA_PAYLOAD + TERRAIN_LAYER_PAYLOAD
@@ -195,13 +194,6 @@ def reusable_payload(src_root, target, inputs):
             s = Path(src).stat()
             if [s.st_size, s.st_mtime_ns, s.st_ctime_ns] != stamp:
                 return False, f"kit source changed: {src}"
-        for kit in ("mods/mc2-industrial-kit", "mods/mc2-vehicle-kit"):
-            expected = {rel for rel in saved["outputs"] if rel.startswith(kit + "/")}
-            if expected:
-                actual = {p.relative_to(target).as_posix() for p in (Path(target) / kit).rglob("*")
-                          if p.is_file() and p.name != ".modindex-cache"}
-                if actual != expected:
-                    return False, f"kit inventory changed: {kit}"
         for src in random.SystemRandom().sample(list(saved["sources"]), min(6, len(saved["sources"]))):
             content = Path(src).read_bytes()
             if src.endswith(".mcasset.json"):
@@ -631,10 +623,10 @@ def ensure_cliff_rock(src_root, cooker=subprocess.run):
         cook_failed("cliff rock cook failed rc=%s: %s" % (r.returncode, (r.stdout + r.stderr).strip()[-300:]))
 
 # STOCK-TREE-UPSCALE: 1024 stock tree atlases, generated from the stock 128 TGAs (tools/tree_retexture/gen_stock_trees.py,
-# pins in data/kit/tree-upscale.json; about 1.4 MB each, so not tracked). They land as loose same-stem sidecars that the
+# pins in data/texture_pins/tree-upscale.json; about 1.4 MB each, so not tracked). They land as loose same-stem sidecars that the
 # texture loader prefers over the stock 128 KTX2; a missing one renders stock.
 TREE_UPSCALE_COOK = "tools/tree_retexture/gen_stock_trees.py"
-TREE_UPSCALE_PINS = "data/kit/tree-upscale.json"
+TREE_UPSCALE_PINS = "data/texture_pins/tree-upscale.json"
 
 
 def tree_upscale_payload(src_root):
@@ -691,10 +683,10 @@ def ensure_tree_upscale(src_root, cooker=subprocess.run):
 
 
 # ACTOR-PBR-MIPS: stock vehicle normal + ORM PNGs get same-stem BC7 KTX2 sidecars with a full mip chain, cooked at deploy
-# (tools/content_pipeline/cook_actor_pbr.py, pins in data/kit/actor-pbr-pins.json; generated, not tracked). The loader prefers the
+# (tools/content_pipeline/cook_actor_pbr.py, pins in data/texture_pins/actor-pbr-pins.json; generated, not tracked). The loader prefers the
 # sidecar over the PNG; a missing or stale one is removed and the PNG renders as before.
 ACTOR_PBR_COOK = "tools/content_pipeline/cook_actor_pbr.py"
-ACTOR_PBR_PINS = "data/kit/actor-pbr-pins.json"
+ACTOR_PBR_PINS = "data/texture_pins/actor-pbr-pins.json"
 
 
 def actor_pbr_payload(src_root):
@@ -1011,9 +1003,8 @@ def magic_brain_payload(src_root, target):
     profile = Path(src_root) / "mods/magic-brain-1.45"
     if not profile.is_dir():
         return []  # a source tree without the profile ships none (bare test roots, trimmed checkouts)
-    tracked = subprocess.run(["git", "-C", str(src_root), "ls-files", "-z", "--",
-                              "mods/magic-brain-1.45"], check=True, capture_output=True,
-                             **console_child.child_kwargs(redirected=True)).stdout
+    tracked = console_child.run_console(subprocess.run, ["git", "-C", str(src_root), "ls-files", "-z", "--",
+                              "mods/magic-brain-1.45"], check=True, capture_output=True).stdout
     items = [(str(Path(src_root) / name), name, "support")
              for name in tracked.decode().split("\0") if name and (Path(src_root) / name).is_file()]
     generated = Path(src_root) / "build/magic-brain-1.45"
@@ -1583,10 +1574,9 @@ def repo_root():
 
 def git_head(root):
     try:
-        out = subprocess.run(
+        out = console_child.run_console(subprocess.run,
             ["git", "-C", root, "rev-parse", "HEAD"],
             capture_output=True, text=True, timeout=30,
-            **console_child.child_kwargs(redirected=True),
         )
         if out.returncode == 0:
             return out.stdout.strip()
@@ -2432,6 +2422,12 @@ def deploy(items, target_dir, allow_stale_pdb, preserve=(), cache=None,
 STALE_TOP_LEVEL = ("mc2res_64d.dll", "glew32.dll", "SDL2.dll", "SDL2_mixer.dll", "SDL2_ttf.dll", "mc2.exe.bak-prebuffer",
                    "mc2-launcher.exe.bak-2026-06-28", "tgl.fst.slim-2026-06-12", "system.cfg.bak-precam", "options.cfg.old",
                    ".mc2_deploy_lane.json", ".smoke_warm", ".preflight_cache.json", "Launch-NoLauncher.bat")
+STALE_TOP_LEVEL += ("Banshee", "BT", "bt_gamma.log", "bt_nodediag.log", "clipdiag.bat", "clipdiag_log.txt",
+                    "hitch-catcher.bat", "play_bt2018mod.bat", "view-fidelity.bat", "run-editor-gltest.bat",
+                    "stderr_pstall.log", "sweep_stock_out.txt", "sweep_stock_err.txt", "pngcap.err",
+                    "logistics_debug.log", "mc2-strings.log", "launcher.log", "cam_smooth_trace.csv",
+                    "aseconv.exe", "makefst.exe", "makersp.exe", "pak.exe", "text_tool.exe", "viewer.exe")
+STALE_PATTERNS = ("forcepose_*.bat", "* - Copy.bat", "harness_*_stdout.txt", "harness_*_stderr.txt")
 STALE_DIRS = ("data/textures/_txm_cache_bak", "data/textures/txm_backup", "dev_shell_out", "terrain_gen_out", "_pngcap", "importer")
 
 
@@ -2440,7 +2436,9 @@ def remove_stale_leftovers(target_dir, keep=()):
     manifest lists (`keep`, e.g. the editor deploy's Mission Editor.pdb) is payload, never a leftover."""
     removed = []
     kept = {k.replace("\\", "/").lower() for k in keep}
-    for rel in STALE_TOP_LEVEL:
+    names = sorted(name for name in os.listdir(target_dir)
+                   if any(fnmatchcase(name.lower(), pattern.lower()) for pattern in STALE_PATTERNS))
+    for rel in (*STALE_TOP_LEVEL, *names):
         p = os.path.join(target_dir, rel)
         if os.path.isfile(p) and rel.lower() not in kept:
             os.unlink(p)
@@ -2479,9 +2477,9 @@ def retire_unowned(target_dir, keep, preserve=(), own_shaders=False, deploying_t
         for candidate in candidates:
             parts = candidate.replace("\\", "/").casefold().split("/")
             if (candidate.replace("\\", "/").casefold().startswith("paks/")  # ensure_stock_pak / pack_target own the packs: a failed repack keeps the old ones
-                    or any(p in {"mods", "savegame", "captures", "_pngcap", "_rdoc"} for p in parts)
+                    or any(p in {"mods", "savegame", "saves", "saved_bookmarks", "captures", "_pngcap", "_rdoc"} for p in parts)
                     or parts[-1].endswith(".rdc")
-                    or parts[-1] in {"options.cfg", "prefs.cfg"}
+                    or parts[-1] in {"options.cfg", "prefs.cfg", "launcher_env.json", "saved_bookmarks.json"}
                     or any("/".join(parts) == p or "/".join(parts).startswith(p + "/") for p in preserved)):
                 return True
         return False
@@ -2950,6 +2948,17 @@ def implicit_target_refusal(src_root, explicit_target):
 BOOTSTRAP_SKIP = {"cache", "crashes", "shaders", "debug_state", "_pngcap", "_rdoc", MANIFEST_NAME, RETIRED_LAUNCHER}
 
 
+def require_lane_base(install):
+    root = Path(install)
+    missing = [rel for rel in ("system.cfg", "data/art/gui/MCUI_High3.png")
+               if not (root / rel).is_file()]
+    if not missing and registered_fsts(root) is None:
+        missing.append("archives listed in system.cfg [FastFiles]")
+    if missing:
+        fail(f"fresh lane install base is incomplete at {root}: {', '.join(missing)}. "
+             "Use an empty target with --bootstrap-from pointing to a complete lane seed.")
+
+
 def bootstrap_install(src, target, exe_name, pdb_name):
     """One-time creation of a NEW lane install: copy the base files (data, assets, fst archives, DLLs, cfg) from an existing
     install; the deploy that follows adds the exe, launcher, pdb, shaders and manifest. Real copies (never hardlinks: LINK-GUARD-1)."""
@@ -3342,15 +3351,16 @@ def deploy_shaders_only(src_root, build_dir, target, exe_name):
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__.splitlines()[0],
-        epilog="Presets: --target game   = A:/Games/mc2-opengl/mc2-win64-v0.4 "
+        epilog="Presets (maintainer machine; other users pass a target dir): "
+               "--target game   = the dev game install "
                "(mc2.exe, build64/RelWithDebInfo); "
-               "--target editor = A:/Games/mc2-opengl/mc2-win64-v0.4 "
+               "--target editor = the same dev install "
                "(\"Mission Editor.exe\", build64/out/editor/RelWithDebInfo). "
                "Explicit target dir / --build-dir / --exe-name override preset "
                "defaults.")
     ap.add_argument("target_dir", nargs="?", default=None,
-                    help="deploy target dir (e.g. "
-                    "A:/Games/mc2-opengl/mc2-win64-v0.4); optional when "
+                    help="deploy target dir (an unpacked release install, "
+                    "e.g. <games>/mc2-win64-v0.4); optional when "
                     "--target preset is given (and then overrides the preset dir)")
     ap.add_argument("--target", type=_target_preset,
                     help="canned target preset: 'game' (v0.4, mc2.exe) or "
@@ -3478,8 +3488,8 @@ def main():
         if not args.seed_source or not destination:
             ap.error('--seed-owner-test requires --seed-source INSTALL and target_dir (or --target)')
         source, target = args.seed_source, Path(destination)
-        head = subprocess.check_output(['git', '-C', args.source_root, 'rev-parse', 'HEAD'],
-                                       text=True, **console_child.child_kwargs(redirected=True)).strip()
+        head = console_child.run_console(subprocess.check_output, ['git', '-C', args.source_root, 'rev-parse', 'HEAD'],
+                                       text=True).strip()
         verify_published_identity(source, args.source_root, head)
         check_locks(str(target), 'mc2.exe', 0)
         held = take_folder_lease(str(target), 0)
@@ -3561,11 +3571,21 @@ def main():
                  f"and md5-verify after.\n"
                  f"  If you REALLY need a new install (release cut), pass --allow-new-target.")
 
-    if args.bootstrap_from:
-        if not args.allow_new_target:
-            fail("--bootstrap-from creates a new install: pass --allow-new-target too")
+    bootstrap = args.bootstrap_from
+    if bootstrap and not args.allow_new_target:
+        fail("--bootstrap-from creates a new install: pass --allow-new-target too")
+    lane_base = (args.allow_new_target and not args.from_payload and not args.shaders_only
+                 and exe_name.lower() == "mc2.exe"
+                 and Path(target).resolve().is_relative_to(Path(INSTALL_ROOT).resolve())
+                 and not (Path(target) / MANIFEST_NAME).is_file())
+    if lane_base:
+        fresh = not os.path.exists(target) or (os.path.isdir(target) and not any(os.scandir(target)))
+        if fresh:
+            bootstrap = bootstrap or LEAN_SEED_ROOT
+        require_lane_base(bootstrap if fresh else target)
+    if bootstrap:
         with deploy_phase("bootstrap seed", 600):
-            bootstrap_install(args.bootstrap_from, target, exe_name, pdb_name)
+            bootstrap_install(bootstrap, target, exe_name, pdb_name)
 
     if not os.path.isdir(target):
         fail(f"target dir does not exist: {target} (refusing to create deploy "
@@ -3586,8 +3606,8 @@ def main():
         print("WARNING: --verdict is ignored (it applies only to a v0.4 game build deploy)", file=sys.stderr)
     try:
         if args.from_payload:
-            head = args.payload_head or subprocess.check_output(['git', '-C', src_root, 'rev-parse', 'HEAD'],
-                                                                text=True, **console_child.child_kwargs(redirected=True)).strip()
+            head = args.payload_head or console_child.run_console(subprocess.check_output, ['git', '-C', src_root, 'rev-parse', 'HEAD'],
+                                                                text=True).strip()
             with deploy_phase("published payload", 600):
                 deploy_from_payload(args.from_payload, target, src_root, head)
         elif args.shaders_only:
@@ -3729,11 +3749,10 @@ def tests_only_since(src_root, gated, head):
     if not gated or not head:
         return None
     try:
-        if subprocess.run(["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True,
-                          **console_child.child_kwargs(redirected=True)).returncode:
+        if console_child.run_console(subprocess.run, ["git", "-C", src_root, "merge-base", "--is-ancestor", gated, head], capture_output=True).returncode:
             return None
-        out = subprocess.run(["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
-                             check=True, **console_child.child_kwargs(redirected=True)).stdout.split()
+        out = console_child.run_console(subprocess.run, ["git", "-C", src_root, "diff", "--name-only", f"{gated}..{head}"], capture_output=True, text=True,
+                             check=True).stdout.split()
     except (OSError, subprocess.CalledProcessError):
         return None
     ok = all(any(fnmatch.fnmatchcase(p, g) for g in VERDICT_KEEP_GLOBS)
@@ -3955,10 +3974,11 @@ def _mc2pak_python():
     """The interpreter that can run tools/mc2pak.py (ZIP Zstandard needs Python 3.14), or None."""
     if sys.version_info >= (3, 14):
         return [sys.executable]
+    command = ["py", "-3.14"] if os.name == "nt" else ["python3.14"]
     try:
-        r = subprocess.run(["py", "-3.14", "-c", "import sys"], capture_output=True, timeout=30,
+        r = subprocess.run([*command, "-c", "from zipfile import ZIP_ZSTANDARD"], capture_output=True, timeout=30,
                            **console_child.child_kwargs(redirected=True))
-        return ["py", "-3.14"] if r.returncode == 0 else None
+        return command if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -3974,7 +3994,8 @@ def registered_fsts(target):
         return None
     found = []
     for _, name in sorted(names, key=lambda item: int(item[0])):
-        path = next((p for p in (Path(target) / name, Path(target) / "data/assets" / name) if p.is_file()), None)
+        relative = name.replace("\\", "/")
+        path = next((p for p in (Path(target) / relative, Path(target) / "data/assets" / relative) if p.is_file()), None)
         if path is None:
             return None
         found.append((name, path))
@@ -4392,33 +4413,10 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
             items.extend(viewer_payload(build_dir, args.build64_root, source_head, src_root,
                                         require_clean=bool(getattr(args, "require_clean", True))))
     import kit_payload
-    from smoke_lib import render_options_pin
-    kit_manifest = None
-    vehicle_manifest = None
-    kit_tool = None
-    remastered = render_options_pin.record(Path(target), os.environ)["values"]["RemasteredBuildings"]
-    kit_prepare_started = time.perf_counter()
-    if not args.classic_assets and not getattr(args, "skip_kit", False) and not reuse and remastered:
-        try:
-            with deploy_phase("kit preparation and importer", 600):
-                # The kit stores are read-only reference trees: their stamped hashes are shared by every install.
-                kit_receipts = kit_payload.HashReceipts(
-                    Path(target) / '.deploy-receipts.json',
-                    shared=kit_payload.HashReceipts(kit_payload.cook_cache_root() / 'store-receipts.json'))
-                kit_manifest, kit_items = kit_payload.payload(src_root, receipts=kit_receipts)
-                items.extend(kit_items)
-                vehicle_manifest, vehicle_items = kit_payload.payload(src_root,
-                    Path("data/kit/vehicle-kit.json"), Path("mods/mc2-vehicle-kit"), receipts=kit_receipts)
-                items.extend(vehicle_items)
-                kit_receipts.save()
-                kit_tool = kit_payload.build_importer(src_root)
-        except (OSError, ValueError, KeyError) as exc:
-            fail(f"RemasteredBuildings requires the pinned kit: {exc}; use --classic-assets for Classic")
     declared_items = intentional_payload(src_root, target, getattr(args, "asset_store", None)
                                          or os.environ.get("MC2_ASSET_STORE", ASSET_STORE_ROOT))
     declared_paths = {rel for _, rel, _ in declared_items}
     items = [item for item in items if item[1] not in declared_paths] + declared_items
-    kit_prepare_seconds = time.perf_counter() - kit_prepare_started
     log(f"payload: {len(items)} files "
         f"({sum(1 for *_x, k in items if k == 'shader')} shaders, "
         f"{sum(1 for *_x, k in items if k == 'defs')} defs)")
@@ -4458,26 +4456,6 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
                         deploying_target="editor" if exe_name.casefold() == "mission editor.exe" else "game")
     if getattr(args, "skip_kit", False):
         hashes = carry_rows({rel: row for rel, row in previous.items() if rel.startswith("mods/")}, target) | hashes
-    if kit_manifest:
-        try:
-            phase_started = time.perf_counter()
-            with deploy_phase("stock texture receipts", 300):
-                kit_payload.reconcile_stock_textures(target,
-                    jobs=kit_payload.jobs_limit())
-            log(f"phase stock receipts seconds={time.perf_counter() - phase_started:.3f}")
-            phase_started = time.perf_counter()
-            with deploy_phase("kit cook", 900):
-                importer_key = kit_payload.importer_source_key(src_root, Path(kit_tool).parent)
-                kit_payload.finish(target, kit_manifest, kit_tool, importer_key=importer_key)
-                if vehicle_manifest:
-                    kit_payload.finish(target, vehicle_manifest, kit_tool, kit_rel=Path("mods/mc2-vehicle-kit"),
-                                       importer_key=importer_key)
-            log(f"phase kit cook seconds={kit_prepare_seconds + time.perf_counter() - phase_started:.3f}")
-        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
-            fail(f"pinned industrial kit deploy failed: {exc}")
-    else:
-        log("phase stock receipts seconds=0.000 (skipped)")
-        log("phase kit cook seconds=0.000 (skipped)")
     # ASSET-PARITY-1 (owner 2026-11-11): a lane install must carry v0.4's data/, assets/ and *.fst. Sync what
     # differs from v0.4 (read only) or, with --no-asset-sync, fail with the counts; the verdict line is
     # [ASSET_PARITY], read by run_smoke and refused by the capture tools.
@@ -4503,7 +4481,7 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
     if not reuse and (Path(target) / "data/model_overrides/models.json").is_file():
         try:
             with deploy_phase("tree cook", 900):
-                kit_tool = kit_tool or kit_payload.build_importer(src_root)
+                kit_tool = kit_payload.build_importer(src_root)
                 kit_payload.finish_trees(target, kit_tool,
                     importer_key=kit_payload.importer_source_key(src_root, Path(kit_tool).parent))
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
@@ -4530,6 +4508,15 @@ def _run_deploy(args, src_root, build_dir, target, exe_name, pdb_name):
         if spv_fails:
             fail("deployed SPIR-V is not the build's SPIR-V:\n  " + "\n  ".join(spv_fails), 4)
         log(f"deployed SPIR-V audit OK: {spv_n} .spv identical to the build, descriptor/push ABI matches")
+    if exe_name.lower() != EDITOR_EXE:
+        sys.path.insert(0, str(src_root))
+        from tools.mc2x_import.manifest import backfill_mc2x_credit
+        for mod_id in backfill_mc2x_credit(Path(target) / "mods"):
+            rel = f"mods/{mod_id}/mod.json"
+            if rel in hashes:
+                digest, size, stamp = hash_with_stamp(Path(target) / rel, sha256_file)
+                hashes[rel] = (digest, size, None, stamp)
+            log(f"MC2X campaign credit: {mod_id}")
     hashes = {rel: row for rel, row in hashes.items() if not asset_parity.is_deploy_artifact(rel)}
     restamp_rewritten(target, hashes)  # kit cook, asset sync, tree cook and DLL fixes ran after the hashes were taken
     if reuse:

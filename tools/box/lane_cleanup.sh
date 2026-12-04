@@ -17,14 +17,31 @@ FILLER_SRC=${FILLER_SRC:-$W/filler/src}; NIFTY_KEY=claude_nifty-mendeleev; IDLE_
 DRY=0; ARGS=(); for a in "$@"; do if [ "$a" = --dry-run ]; then DRY=1; else ARGS+=("$a"); fi; done
 act() { if [ $DRY = 1 ]; then echo "[lane_cleanup] would: $*"; else echo "[lane_cleanup] $*"; "$@"; fi; }
 
+legacy_watchdog() {
+  local p=$1 parent=$2 command=$3 script=$4 fd
+  # Old client-tie subshells can outlive their runner. They retain its argv
+  # but only have /dev/null descriptors, with no script or lane lock open.
+  [[ "$parent" = 1 && "$command" = "bash $script "* ]] || return 1
+  for fd in 0 1 2; do
+    [ "$(readlink "$p/fd/$fd")" = /dev/null ] || return 1
+  done
+  local fds=("$p"/fd/*)
+  [ "${#fds[@]}" = 3 ]
+}
+
 live() {   # live <key>: 0 when a process uses the lane
-  local k=$1 L=$LANES/$1 p c owner_pid owner_lane
+  local k=$1 L=$LANES/$1 p c pid parent command owner_pid owner_lane
   for p in "$LOCKS"/gpu*.owner; do
     [ -f "$p" ] || continue
     read -r owner_pid owner_lane _ < "$p"
     [ "$owner_lane" = "$k" ] && kill -0 "$owner_pid" 2>/dev/null && return 0
   done
-  ps -eo args | grep -v grep | grep -qF -e "$L/" -e ".box_lane_$k.sh" && return 0
+  while read -r pid parent command; do
+    case "$command" in
+      *"$L/"*|*".box_lane_$k.sh"*)
+        legacy_watchdog "/proc/$pid" "$parent" "$command" "$LANES/.box_lane_$k.sh" || return 0 ;;
+    esac
+  done < <(ps -eo pid=,ppid=,args=)
   [ "${NO_PROC_SCAN:-0}" = 1 ] || for p in /proc/[0-9]*; do c=$(readlink "$p/cwd" 2>/dev/null) || continue; case "$c" in "$L"|"$L"/*) return 0;; esac; done
   [ -e "$L/.lane.lock" ] && { ( flock -n 8 ) 8<"$L/.lane.lock" || return 0; }
   return 1
@@ -32,7 +49,7 @@ live() {   # live <key>: 0 when a process uses the lane
 
 nifty_ref() {   # a ref of the nifty tip in the mirror, or nothing
   git -C "$MIRROR" fetch -q "$FILLER_SRC" +refs/filler/nifty:refs/nifty-tip 2>/dev/null
-  for r in refs/nifty-tip refs/lanes/$NIFTY_KEY; do git -C "$MIRROR" rev-parse -q --verify "$r" >/dev/null && { echo "$r"; return; }; done
+  for r in refs/heads/claude/nifty-mendeleev refs/nifty-tip refs/lanes/$NIFTY_KEY; do git -C "$MIRROR" rev-parse -q --verify "$r" >/dev/null && { echo "$r"; return; }; done
 }
 merged() { git -C "$MIRROR" merge-base --is-ancestor "refs/lanes/$1" "$2" 2>/dev/null; }
 
@@ -47,8 +64,28 @@ load_active() {   # text of every queued/running/stashed/paused pueue task (comm
   ACTIVE=$("$PUEUE" status --json 2>/dev/null | jq -r '.tasks[]|select(.status|tostring|test("Queued|Running|Stashed|Paused|Locked"))|[.command,.path,(.label//"")]|join(" ")' 2>/dev/null) || ACTIVE_FAIL=1
   [ -n "$ACTIVE" ] || { "$PUEUE" status --json >/dev/null 2>&1 || ACTIVE_FAIL=1; }
 }
+diskwatch_paused() {
+  local k=$1 pid state cwd
+  [ -r "$W/diskwatch.paused" ] || return 1
+  while read -r pid; do
+    state=$(ps -o stat= -p "$pid")
+    [[ "$state" == T* ]] || continue
+    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+    case "$cwd" in "$LANES/$k"|"$LANES/$k/"*) return 0 ;; esac
+    ps -o args= -p "$pid" | grep -qF ".box_lane_$k.sh" && return 0
+  done < "$W/diskwatch.paused"
+  return 1
+}
+prune_imported_bundles() {
+  local bundle ref sha
+  while IFS= read -r -d '' bundle; do
+    read -r sha ref < <(git bundle list-heads "$bundle")
+    [ -n "$sha" ] && git -C "$MIRROR" cat-file -e "$sha^{commit}" 2>/dev/null && act rm -- "$bundle"
+  done < <(find "$W" -maxdepth 1 -name 'lanes_*.bundle' -type f -mmin +60 -print0)
+}
 hard_busy() {   # hard_busy <key>: prints why the lane must not be removed (RUNNING, QUEUED, WANT, QUEUE-UNKNOWN), or nothing
   local k=$1
+  if diskwatch_paused "$k"; then echo DISKWATCH-PAUSED; return; fi
   if live "$k"; then echo RUNNING; return; fi
   load_active
   if [ $ACTIVE_FAIL = 1 ]; then echo QUEUE-UNKNOWN; return; fi   # cannot read the queue: assume busy
@@ -82,6 +119,7 @@ outs() {
 }
 
 daily() {
+  prune_imported_bundles
   outs 1440
   local n k; n=$(nifty_ref)
   [ -z "$n" ] && { echo "[lane_cleanup] no nifty ref in the mirror: merged-lane cleanup skipped"; return 0; }
@@ -95,6 +133,7 @@ daily() {
 }
 
 mirror() {
+  prune_imported_bundles
   local n k r; n=$(nifty_ref)
   act git -C "$MIRROR" worktree prune
   if [ -n "$n" ]; then

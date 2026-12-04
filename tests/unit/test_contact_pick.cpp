@@ -117,7 +117,7 @@ TEST_CASE("contact visibility: production consumers read the shared snapshot")
     for (const char* file : {"code/mech_update.cpp", "code/gvehicl_update.cpp"}) {
         const auto text = source(file);
         CHECK(text.find("view.contact = contactView") != std::string::npos);
-        CHECK(text.find("appearance->contactView = view.contact") != std::string::npos);
+        CHECK(text.find("appearance->contactView = mc2::radar::worldContact(view.contact,") != std::string::npos);   // drawn copy: foot infantry lose the sensor marker
         CHECK(text.find("setSensorLevel(view.contact.sensorLevel())") != std::string::npos);
         CHECK(text.find("setAlphaValue(view.contact.model ? 0xff : 0)") != std::string::npos);
         CHECK(text.find("setAlphaValue(contactView.model ? 0xff : 0)") != std::string::npos); // tick push agrees with the draw
@@ -246,6 +246,27 @@ TEST_CASE("contact pick: mover hover uses concrete description rather than GameO
         REQUIRE(target == &moverName);
         CHECK(mc2::hoverNameId(visible.quality, 55, *target, vehicle) == moverName);
         CHECK(mc2::hoverNameId(CONTACT_NONE, 55, *target, vehicle) == 0);
+    }
+}
+
+TEST_CASE("contact pick: hover frame joins at the corners at 1080p and 4K")
+{
+    for (const auto width : {1920L, 3840L}) {
+        const long height = width * 9 / 16;
+        for (const long y : {0L, height * 3 / 5 - 20, height - 2}) {
+            const auto box = mc2::hoverNameBox(width - 3, y, 124, 30, width, height);
+            const auto [top, right, bottom, left] = mc2::hoverNameFrame(box);
+            CHECK(box.right <= width);
+            CHECK(box.bottom <= height);
+            CHECK(top.right == right.right);
+            CHECK(top.bottom == right.top);
+            CHECK(right.bottom == bottom.top);
+            CHECK(right.right == bottom.right);
+            CHECK(bottom.left == left.left);
+            CHECK(bottom.top == left.bottom);
+            CHECK(left.top == top.bottom);
+            CHECK(left.left == top.left);
+        }
     }
 }
 

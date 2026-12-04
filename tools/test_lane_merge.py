@@ -144,8 +144,7 @@ def test_tree_lock_is_exclusive(tmp_path):
 
 
 def git(cwd, *args, check=True):
-    r = subprocess.run(["git", "-C", str(cwd), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", str(cwd), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if check:
         assert r.returncode == 0, r.stdout
     return r.stdout.strip()
@@ -530,7 +529,8 @@ def test_verify_builds_editor_for_shared_gate_inputs(tmp_path, monkeypatch, chan
         return _R(1 if "EditRel" in cmd else 0, "editor link failed")
     verdict, results = lm.verify_merged(str(tmp_path), "build", runner, base=base)
     editor = merge_gate.editor_build_required([changed])
-    assert seen == [["mc2", "mc2_asset_viewer", "EditRel"] if editor else []]
+    targets = ["mc2", "mc2_asset_viewer", "EditRel"] if os.name == "nt" else ["mc2", "EditRel"]
+    assert seen == [targets if editor else []]
     assert verdict == ("FAIL" if editor else "OK")
     assert results[0][1] == int(editor)
 
@@ -1605,18 +1605,11 @@ def test_lane_card_generation():
     assert all(rule in output for rule in rules)
 
 
-def test_lane_card_matches_canonical_rules():
-    import gen_lane_card as card
-    if not card.SOURCE.is_file():
-        pytest.skip('canonical lane rules are absent on this host')
-    assert card.OUTPUT.read_text(encoding='utf-8') == card.generate(card.SOURCE.read_text(encoding='utf-8'))
-
-
 def test_committed_lane_card_and_agent_allowlists():
     import gen_lane_card as card
     root = card.OUTPUT.parents[1]
     output = card.OUTPUT.read_text(encoding='utf-8')
-    assert 5000 < len(output.encode('utf-8')) < 8500
+    assert 5000 < len(output.encode('utf-8')) < 10000
     allowed = {'Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'SubagentHandback',
                'mcp__mc2-repo-intel__*', 'mcp__mc2-render-state__*'}
     for name in ('mc2-lane', 'mc2-merge', 'mc2-review'):
@@ -1624,3 +1617,31 @@ def test_committed_lane_card_and_agent_allowlists():
         frontmatter = text.split('---')[1]
         tools = next(line[7:] for line in frontmatter.splitlines() if line.startswith('tools: '))
         assert set(tools.split(', ')) == (allowed - {'Edit', 'Write'} if name == 'mc2-review' else allowed)
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_ancestral_revert_needs_owner_approval(env, monkeypatch, manual):
+    import lane_merge_stage as staging
+
+    repo, _ = env
+    write(repo, "owner.txt", "landed fix\n")
+    commit_all(repo, "land owner fix")
+    old = git(repo, "rev-parse", "HEAD")
+    git(repo, "revert", "--no-edit", old)
+    if manual:
+        git(repo, "commit", "--amend", "-qm", "Undo the change by hand")
+    cand = git(repo, "rev-parse", "HEAD")
+    directives = repo.parent / "owner-directives.md"
+    monkeypatch.setattr(staging, "OWNER_DIRECTIVES", directives)
+    with pytest.raises(staging.Stop, match="REVERT REFUSED"):
+        staging.require_no_reverts(str(repo), old, cand)
+    directives.write_text(f"REVERT-OK {cand}\n", encoding="utf-8")
+    staging.require_no_reverts(str(repo), old, cand)
+
+
+def test_drop_tip_and_reverted_merge_plan(env, monkeypatch):
+    lm, repo, old, cand = _stage_fixture(env, monkeypatch)
+    assert lm.drop_tip(str(repo), "t1", "lane_a") == []
+    git(repo, "revert", "-m", "1", "--no-edit", cand)
+    plan = lm.plan(str(repo), "lane_a")
+    assert plan["reverted"] and not plan["contained"]

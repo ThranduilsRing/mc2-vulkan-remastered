@@ -488,7 +488,9 @@ def main() -> None:
             print(f"Patching pak from template: {args.template_pak}")
             exp  = PakExporter()
             pkt0 = exp.build_packet0(height, masks, recipe)
-            exp.patch_pak(args.template_pak, str(out / f"{name}.pak"), pkt0)
+            if foliage_only:
+                burnin = BurninRenderer().render(masks, recipe, BIOMES[recipe.biome])
+            exp.patch_pak(args.template_pak, str(out / f"{name}.pak"), pkt0, burnin)
             print(f"  {name}.pak")
             # Write companion .fit so the editor can open the new mission directly
             _write_fit(out / f"{name}.fit", f"{name}.burnin", recipe)

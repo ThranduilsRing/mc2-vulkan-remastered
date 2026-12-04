@@ -4,7 +4,7 @@
 data/textures/vehicle_pbr/<stem>_normal.png and <stem>_orm.png get <stem>_normal.ktx2 / <stem>_orm.ktx2 beside them
 (BC7 UNORM, linear). The texture loader prefers a same-stem sidecar over its PNG (mclib/texture_assets.cpp), and a loose
 PNG shipped by a mod still wins over the base sidecar. Albedo stays PNG (the CPU repaint reads it).
-Normals use mip_chain("normal") (renormalised), ORM mip_chain("orm") (linear box). Pins: data/kit/actor-pbr-pins.json.
+Normals use mip_chain("normal") (renormalised), ORM mip_chain("orm") (linear box). Pins: data/texture_pins/actor-pbr-pins.json.
 
   py -3 tools/content_pipeline/cook_actor_pbr.py [--root DIR] [--pins] [--only STEM_SUBSTR] [--jobs N]
 """
@@ -23,7 +23,7 @@ from tools.content_pipeline import texcook  # noqa: E402
 
 TREES = ("data/textures/vehicle_pbr",)
 KINDS = {"_normal": "normal", "_orm": "orm"}
-PINS = "data/kit/actor-pbr-pins.json"
+PINS = "data/texture_pins/actor-pbr-pins.json"
 
 
 def sources(root: Path):

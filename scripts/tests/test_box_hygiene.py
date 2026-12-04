@@ -135,15 +135,51 @@ def test_ccache_and_diskwatch_paths():
 
 # --- lane_cleanup.sh ----------------------------------------------------------------------------------------------
 
+def test_golden_parity_names_missing_and_changed_assets(tmp_path):
+    for rel in ("data/tgl/jagermech.glb", "data/tgl/128/a_treeclump1.ktx2", "art.fst"):
+        asset = tmp_path / rel
+        asset.parent.mkdir(parents=True, exist_ok=True)
+        asset.write_bytes(b"abc")
+    remote = {"art.fst": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+              "data/tgl/128/a_treeclump1.ktx2": "old"}
+    files = box_run.golden_files(tmp_path)
+    files["data/tgl/jaegermech.tgl"] = b"abc"
+    assert list(box_run.golden_mismatches(files, remote)) == [
+        ("data/tgl/128/a_treeclump1.ktx2", "hash mismatch"),
+        ("data/tgl/jagermech.glb", "missing"),
+        ("data/tgl/jaegermech.tgl", "missing"),
+    ]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses Linux /proc descriptor layout")
+def test_cleanup_distinguishes_orphan_watchdog_from_runner(tmp_path):
+    proc = tmp_path / "proc"
+    (proc / "fd").mkdir(parents=True)
+    for fd in ("0", "1", "2"):
+        (proc / "fd" / fd).symlink_to("/dev/null")
+    script = (BOX / "lane_cleanup.sh").read_text().split('case "${ARGS[0]:-}"')[0]
+    test = tmp_path / "watchdog.sh"
+    test.write_text(script + f'''
+set -e
+script=/workspace/lanes/.box_lane_zz_t.sh
+legacy_watchdog "{proc}" 1 "bash $script auto zz_t" "$script"
+! legacy_watchdog "{proc}" 42 "bash $script auto zz_t" "$script"
+touch "{proc}/fd/255"
+! legacy_watchdog "{proc}" 1 "bash $script auto zz_t" "$script"
+''')
+    result = bash(f'bash "{test.as_posix()}"')
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 @pytest.fixture
 def lanes(tmp_path):
     w = tmp_path / "w"
     (w / "lanes" / "zz_t" / "out" / "a1b2c3d4").mkdir(parents=True)
     (w / "lanes" / ".box_lane_zz_t.sh").write_text("x")
     m = tmp_path / "m.git"
-    subprocess.run(["git", "init", "-q", "--bare", str(m)], check=True, **console_child.child_kwargs())
-    subprocess.run(["git", "-C", str(m), "config", "user.name", "test"], check=True, **console_child.child_kwargs())
-    subprocess.run(["git", "-C", str(m), "config", "user.email", "test@localhost"], check=True, **console_child.child_kwargs())
+    console_child.run_console(subprocess.run, ["git", "init", "-q", "--bare", str(m)], check=True)
+    console_child.run_console(subprocess.run, ["git", "-C", str(m), "config", "user.name", "test"], check=True)
+    console_child.run_console(subprocess.run, ["git", "-C", str(m), "config", "user.email", "test@localhost"], check=True)
     (w / "locks").mkdir()
     q = tmp_path / "queue.txt"      # stand-in for `pueue status --json`: one line of command/path/label per queued or running task
     q.write_text("")
@@ -383,8 +419,8 @@ def test_evict_dry_run_lists_oldest_first_and_spares_the_keep_lane(lanes):
 
 def test_evict_takes_branches_merged_into_nifty_before_older_unmerged_ones(lanes):
     w, m, env = lanes
-    g = lambda *a: subprocess.run(["git", "-C", m.as_posix(), *a], capture_output=True, text=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
-    tree = subprocess.run(["git", "-C", m.as_posix(), "mktree"], input="", text=True, capture_output=True, check=True, **console_child.child_kwargs(redirected=True)).stdout.strip()   # the empty tree
+    g = lambda *a: console_child.run_console(subprocess.run, ["git", "-C", m.as_posix(), *a], capture_output=True, text=True, check=True).stdout.strip()
+    tree = console_child.run_console(subprocess.run, ["git", "-C", m.as_posix(), "mktree"], input="", text=True, capture_output=True, check=True).stdout.strip()   # the empty tree
     base = g("commit-tree", tree, "-m", "base")
     tip = g("commit-tree", tree, "-p", base, "-m", "nifty")
     other = g("commit-tree", tree, "-m", "unmerged")

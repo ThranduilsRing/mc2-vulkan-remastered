@@ -1,8 +1,6 @@
 #pragma once
 // brain_tactic_select.h — TACTIC-WEIGHTS-A deterministic weighted tactic selection.
-// Gate: MC2_TACTIC_WEIGHTS (default OFF).
-// TRACE-ONLY: selectTactic result is stored to MechBrainRuntime::selectedTactic and
-// emitted as [BRAIN_TACTIC_SELECT] trace.  NOT wired into attackParams.tactic (TACTIC-WEIGHTS-B).
+// Used by TechBrain and by attack and guard orders without an explicit tactic.
 //
 // All functions are PURE (no global mutation, no warrior mutation) so they are
 // harness-linkable and unit-testable without the full engine.
@@ -10,6 +8,11 @@
 // Wang-hash determinism: same (tacticWeights, wid, tick, missionSeed) -> same tactic ALWAYS.
 
 #include <cstdint>
+
+inline constexpr float kDefaultCombatTacticWeights[] = {
+    0, 0.2f, 0.2f, 0.1f, 0, 0, 0.1f, 0, 0.3f, 0, 0, 0.1f
+};
+bool hasTacticWeights(const float* weights);
 
 // ---------------------------------------------------------------------------
 // Wang hash — deterministic PRNG for tactic selection.

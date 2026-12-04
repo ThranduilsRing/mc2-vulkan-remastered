@@ -51,7 +51,6 @@ unpacked_data--
 data-orig
 1033
 assets
-!tools/scifi_kit/art/assets/
 ABLT
 Tools
 .codelite
@@ -239,9 +238,9 @@ tests/smoke/editor/playtest-*/
 # tools/callers.py computes the caller inventory at check time (--output dumps it)
 /tests/callers.json
 
-# stock-tree-upscale: generated 1024 tree sidecars (tools/tree_retexture/gen_stock_trees.py, pins data/kit/tree-upscale.json)
+# stock-tree-upscale: generated 1024 tree sidecars (tools/tree_retexture/gen_stock_trees.py, pins data/texture_pins/tree-upscale.json)
 data/tgl/128/*.ktx2
-# actor-pbr-mips: generated mech/vehicle normal + ORM BC7 chains (tools/content_pipeline/cook_actor_pbr.py, pins data/kit/actor-pbr-pins.json)
+# actor-pbr-mips: generated mech/vehicle normal + ORM BC7 chains (tools/content_pipeline/cook_actor_pbr.py, pins data/texture_pins/actor-pbr-pins.json)
 data/textures/mech_pbr/*.ktx2
 data/textures/vehicle_pbr/*.ktx2
 /cache/

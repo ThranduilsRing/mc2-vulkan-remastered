@@ -76,12 +76,29 @@ struct Mech : BattleMech {
         SensorManager->freeSensor(sensorSystem); sensorSystem = nullptr;
         adoptAppearance(std::make_unique<StubAppearance>());
     }
-    void load(std::vector<long> items, std::vector<int> locations) {
+    bool load(std::vector<long> items, std::vector<int> locations) {
         setPendingComponentLocations(locations);
-        resetComponents(static_cast<long>(items.size()), items.data());
+        return resetComponents(static_cast<long>(items.size()), items.data());
     }
     ~Mech() { releaseAppearance(); }
 };
+}
+
+TEST_CASE("mech loadout/rejects exhaustion without changing the deployed equipment") {
+    using namespace loadout_stock_test;
+    using namespace mc2::loadout;
+    Fixture fixture;
+    Mech mech;
+    mech.start();
+    REQUIRE(mech.load({ENGINE, LASER}, {-1, HEAD}));
+    CHECK(mech.inventory[mech.numOther].bodyLocation == HEAD);
+    CHECK_FALSE(mech.load(std::vector<long>(12, AC), std::vector<int>(12, LARM)));
+    CHECK(mech.numWeapons == 1);
+    CHECK(mech.inventory[mech.numOther].bodyLocation == HEAD);
+    REQUIRE(mech.load(std::vector<long>(27, AC), {}));
+    CHECK_FALSE(mech.load(std::vector<long>(28, AC), {}));
+    CHECK(mech.numWeapons == 27);
+    CHECK(mech.numAmmos == 27);
 }
 
 TEST_CASE("mech loadout/stock variant mounts weapons sequentially from slot 17 in table order") {

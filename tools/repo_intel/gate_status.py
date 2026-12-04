@@ -70,6 +70,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 _MC2_NAME = re.compile(r"^MC2_[A-Z0-9_]+$")
 _QUOTED_MC2 = re.compile(r'"(MC2_[A-Z0-9_]+)"')
@@ -148,12 +149,11 @@ def parse_runner_env_policy(repo_root: Path) -> dict:
 
 def _grep_readers(repo_root: Path, var: str, cap: int = 20) -> list[dict]:
     try:
-        r = subprocess.run(
+        r = console_child.run_console(subprocess.run,
             ["git", "-C", str(repo_root), "grep", "-n", "--fixed-strings",
              f'"{var}"', "--", *_READER_DIRS],
             capture_output=True, text=True, timeout=15,
-            stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            stdin=subprocess.DEVNULL
         )
     except Exception:
         return []

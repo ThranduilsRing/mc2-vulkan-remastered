@@ -19,6 +19,7 @@
 #include "mc2fmt.h"
 #include "mc2str.h"
 #include "objective_text.h"
+#include "campaign_economy.h"
 #include "pilot_kill_result.h"
 
 #include <optional>
@@ -92,14 +93,13 @@ std::expected<void, int> LogisticsPilot::init( char* pilotFileName )
 	int result = pilotFile.seekBlock( "General" );
 	gosASSERT( result == 0 );
 
-	long tmp;
-	result = pilotFile.readIdLong( "descIndex", tmp );
-	gosASSERT( result == NO_ERR );
-
-	cLoadString( tmp, path, 256 );
-
-	name = path;
-	unit_icons::registerPilotName( path, fileName );
+	long nameId = 0;
+	pilotFile.readIdLong( "descIndex", nameId );
+	const auto localized = nameId > 0 ? cLoadString( static_cast<unsigned int>( nameId ), sizeof( path ) ) : std::string{};
+	const auto authored = objective_text::readPlain( pilotFile, "Name" ).value_or( "" );
+	const auto callsign = objective_text::readPlain( pilotFile, "Callsign" ).value_or( "" );
+	name = mc2::economy::pilotDisplayName( localized, authored, callsign, fileName );
+	unit_icons::registerPilotName( name.c_str(), fileName );
 
 	result = pilotFile.readIdLong("PictureIndex", photoIndex);
 	if (result != NO_ERR)

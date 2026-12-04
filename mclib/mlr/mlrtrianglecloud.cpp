@@ -26,7 +26,6 @@ void
 	MLRTriangleCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRTriangleCloudClassID,
@@ -57,7 +56,6 @@ void
 MLRTriangleCloud::MLRTriangleCloud(int nr) :
 	MLREffect(nr, DefaultData)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	usedNrOfTriangles = nullptr;
 
 	Check_Pointer(this);

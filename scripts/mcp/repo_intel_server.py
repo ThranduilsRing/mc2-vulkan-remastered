@@ -63,6 +63,7 @@ import deploy_status as dstat
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 # OWNER RULE: no window for any child process (hidden_kwargs: CREATE_NO_WINDOW + SW_HIDE).
 from smoke_lib import nofocus  # noqa: E402
+import console_child  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Server
@@ -113,11 +114,10 @@ def _git_fast(args: list, cwd: Path, timeout: int = 5) -> tuple:
     """Run a single git command with a hard timeout. Returns (stdout, ok).
     stdin=DEVNULL: prevents git from reading the MCP stdio pipe."""
     try:
-        r = subprocess.run(
+        r = console_child.run_console(subprocess.run,
             ["git"] + args,
             capture_output=True, text=True, cwd=str(cwd), timeout=timeout,
-            stdin=subprocess.DEVNULL,
-            **nofocus.hidden_kwargs()
+            stdin=subprocess.DEVNULL
         )
         return r.stdout.strip(), r.returncode == 0
     except subprocess.TimeoutExpired:

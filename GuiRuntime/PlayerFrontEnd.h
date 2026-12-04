@@ -2,6 +2,7 @@
 #include "Gates/render_options.h"
 #include "../code/game_rules.h"
 #include <algorithm>
+#include <future>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -23,10 +24,10 @@ std::string takeCampaignStart();
 // New Campaign menu: every installed campaign (stock + each mod), not only the mounted layer's.
 struct CampaignMenuEntry { std::string key, text, group, author; };
 std::vector<CampaignMenuEntry> otherModCampaigns();   // all installed campaigns with manifest labels and families; key = "<mod>::<fit>"
-std::vector<CampaignMenuEntry> packMissions();        // Solo Missions of every installed mission pack; key = "<mod>::mission:<stem>"
+std::future<std::vector<CampaignMenuEntry>> scanPackMissions();
 inline constexpr std::string_view kStockNoModKey = "::campaign";   // stock campaign with no mod layer mounted
 inline bool isCrossModKey(std::string_view key) { return key.find("::") != std::string_view::npos; }
-// A packMissions() key -> its pack and mission stem; false (both empty) for a stock Solo Missions row.
+// A packed mission key -> its pack and mission stem; false for stock and loose rows.
 inline bool splitPackMission(std::string_view key, std::string& pack, std::string& stem) {
     constexpr std::string_view sep = "::mission:";
     const auto at = key.find(sep);
@@ -44,6 +45,7 @@ inline std::string saveLoadMod(bool recorded, std::string_view modField, std::st
     return recorded ? loadModField(modField) : std::string(activeMod);
 }
 std::string activeModId();                           // the mounted campaign mod ("" = stock)
+bool isMc2xCampaign();
 std::string activeModDeps();                           // the mounted add-on layers (MC2_MOD_DEPS)
 std::string activeBase();                              // the mounted compatibility base ("" = none), shown read-only in Game Rules
 // The mod layers a game runs under: the campaign mod (MC2_ACTIVE_MOD, "" = stock) and the add-ons over it (MC2_MOD_DEPS).
@@ -60,23 +62,30 @@ bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit);
 // One Game List row: a campaign key, a stock key or a family header; `text` is what the row shows.
 struct CampaignListRow { std::string key, text; };
 constexpr std::string_view kGroupRow = "group:";   // a family header's key: every campaign key carries "::", so it never collides
-// The Game List's rows: the stock campaigns (no tag), every standalone campaign, then each family's header and, while open, its campaigns.
+// Stock campaigns and collapsible pack groups, including packs with no declared family.
 template<class Entries>
 inline std::vector<CampaignListRow> campaignListRows(const Entries& entries, const std::vector<std::string>& openGroups) {
     std::vector<CampaignListRow> rows{{std::string(kStockNoModKey), "Carver V"}, {"::tutorial", "Training Sims"}};
+    const auto family = [](const auto& entry) -> std::string_view { return entry.group; };
+    const auto open = [&](std::string_view group) { return std::find(openGroups.begin(), openGroups.end(), group) != openGroups.end(); };
+    // A campaign of no family (Keid V, a loose campaign mod) is a top-level row beside the stock ones (owner 12-03).
     for (const auto& entry : entries)
         if (entry.group.empty()) rows.push_back({entry.key, entry.text});
-    const auto open = [&](std::string_view group) { return std::find(openGroups.begin(), openGroups.end(), group) != openGroups.end(); };
     std::vector<std::string> groups;
     for (const auto& entry : entries)
-        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), entry.group) == groups.end()) groups.push_back(entry.group);
+        if (!entry.group.empty() && std::find(groups.begin(), groups.end(), family(entry)) == groups.end()) groups.emplace_back(family(entry));
     std::sort(groups.begin(), groups.end());   // MC2X above MechCommander Omnitech, whatever campaign sorts first
     for (const auto& group : groups) {
-        const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return entry.group == group; });
+        const long count = std::count_if(entries.begin(), entries.end(), [&](const auto& entry) { return family(entry) == group; });
+        if (count == 1) {   // a family of one is a plain top-level row, not a folder (owner 12-03)
+            const auto only = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) { return family(entry) == group; });
+            rows.push_back({only->key, only->text});
+            continue;
+        }
         rows.push_back({std::string(kGroupRow) + group, (open(group) ? "- " : "+ ") + group + " (" + std::to_string(count) + ")"});
         if (open(group))
             for (const auto& entry : entries)
-                if (entry.group == group) rows.push_back({entry.key, "    " + entry.text});
+                if (family(entry) == group) rows.push_back({entry.key, "    " + entry.text});
     }
     return rows;
 }

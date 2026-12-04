@@ -147,6 +147,14 @@ def _adopt_shared_console() -> bool:
     return False
 
 
+def run_console(launch, argv, /, **kwargs):
+    """Run Git or another console tool with the caller's subprocess API."""
+    redirected = launch is subprocess.check_output or bool(
+        {"capture_output", "input", "stdin", "stdout", "stderr"} & kwargs.keys()
+    )
+    return launch(argv, **child_kwargs(redirected=redirected, **kwargs))
+
+
 def child_kwargs(*, redirected: bool = False, **extra) -> dict:
     """Kwargs to splat into a console-child subprocess call.
 

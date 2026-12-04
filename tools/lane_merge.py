@@ -67,7 +67,7 @@ import _git_util, lane_merge_baseline, lane_merge_conflicts, lane_merge_trust  #
 from lint_slots import LintSlots, cpu_masks, pin_cpus, scratch_dir, sweep_stale_scratch  # noqa: E402
 from lane_precheck import PRECHECK_TREE, SCRATCH_CLONE_ARGS, Stop, TreeLock, _inside, base_rot, ensure_precheck_tree, failure_line, failure_summary, precheck_scratch_base  # noqa: E402,F401
 from lane_sim_rows import SIM_ROWS, default_sim_install, run_sim_rows, sim_rows_satisfied, sim_sensitive_paths, tip_changed_paths  # noqa: E402,F401
-from lane_merge_stage import STAGE_HELP, bisect, bisect_step, promote, refuse_direct_nifty, stage  # noqa: E402,F401
+from lane_merge_stage import STAGE_HELP, bisect, bisect_step, drop_tip, promote, refuse_direct_nifty, stage, tip_reverted  # noqa: E402,F401
 
 #: Commit trailer line(s): --trailer or $MC2_COMMIT_TRAILER (or $MC2_MERGE_TRAILER); none by default (the merging model names itself).
 TRAILER = os.environ.get("MC2_COMMIT_TRAILER") or os.environ.get("MC2_MERGE_TRAILER", "")
@@ -179,9 +179,9 @@ def run_logged(root, cmd, env=None, log_path=None, full_output=False):
     if log_path:
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
     with open(log_path, "a", encoding="utf-8") if log_path else nullcontext() as log:
-        with subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              text=True, encoding="utf-8", errors="replace",
-                              **console_child.child_kwargs(redirected=True)) as child:
+        with console_child.run_console(subprocess.Popen, cmd, cwd=root, env=env,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                       text=True, encoding="utf-8", errors="replace") as child:
             stopped = threading.Event()
             started = time.monotonic()
             def heartbeat():
@@ -243,12 +243,13 @@ def plan(root: str, ref: str, head_ref: str = "HEAD") -> dict:
         raise Stop(4, "index has staged changes that the merge commit would sweep in:\n  " + "\n  ".join(staged))
     head = git_out(root, "rev-parse", head_ref)
     contained = git(root, "merge-base", "--is-ancestor", sha, head).returncode == 0
+    reverted = contained and tip_reverted(root, sha, head)
     base = git_out(root, "merge-base", head, sha) if not contained else sha
     lane_files = lines(git_out(root, "diff", "--name-only", base, sha))
     nifty_files = lines(git_out(root, "diff", "--name-only", base, head))
     dirty = {p for _, p in entries}
     overlap = sorted(set(lane_files) & dirty)
-    return {"sha": sha, "head": head, "base": base, "contained": contained, "lane_files": lane_files,
+    return {"sha": sha, "head": head, "base": base, "contained": contained and not reverted, "reverted": reverted, "lane_files": lane_files,
             "nifty_files": nifty_files, "overlap": overlap}
 
 
@@ -273,8 +274,8 @@ def resolved_tree(root, tree, resolutions):
     with tempfile.TemporaryDirectory(prefix="lane-merge-index-") as temp:
         env = dict(os.environ, GIT_INDEX_FILE=os.path.join(temp, "index"))
         def indexed(*args, data=None):
-            r = subprocess.run(["git", "-C", root, *args], input=data, env=env,
-                               capture_output=True, **console_child.child_kwargs(redirected=True))
+            r = console_child.run_console(subprocess.run, ["git", "-C", root, *args], input=data, env=env,
+                               capture_output=True)
             if r.returncode:
                 raise Stop(5, "cannot plan reviewed conflict tree: " + r.stderr.decode("utf-8", "replace"))
             return r.stdout.decode("utf-8").strip()
@@ -648,6 +649,7 @@ def git_bash(which=shutil.which, exists=os.path.exists, environ=None) -> str:
 
 
 VERIFY_STEPS = {
+    "stage-build": [("build", ["scripts/ninja_build.py"])],
     "build": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"])],
     "full": [("build", ["scripts/ninja_build.py"]), ("scripts_tests", ["scripts/run_scripts_tests.py"]), ("tools_tests", ["scripts/run_tools_tests.py"]), ("board", ["scripts/check-contracts.sh"])],
 }
@@ -721,6 +723,31 @@ LEDGER = Path('A:/Games/mc2-ops/ledger.py')
 JOB_STATE = Path.home() / '.claude/plugins/data/codex-openai-codex/state'
 
 
+def mark_reverted(ledger, task):
+    # The existing ledger CLI has a fixed outcome list. Use its writer and
+    # the same lock so a concurrent job append cannot be lost.
+    import importlib.util
+    import msvcrt
+
+    spec = importlib.util.spec_from_file_location("mc2_ops_ledger", ledger)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with (ledger.parent / "ledger.lock").open("a+b") as lock:
+        lock.write(b"0")
+        lock.flush()
+        lock.seek(0)
+        msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            rows = module.read()
+            for row in rows:
+                if row["task_id"] == task:
+                    row["outcome"] = "reverted"
+            module.write(rows)
+        finally:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 def mark_shipped(root, refs):
     """Mark recorded lane task IDs, including Codex jobs identified by assignment branch."""
     import csv
@@ -730,36 +757,47 @@ def mark_shipped(root, refs):
         return
     branches = set()
     current = git_out(root, "branch", "--show-current")
+    reverted_branches = set()
+    head = git_out(root, "rev-parse", "HEAD")
     for ref in refs:
+        ref_branches = set()
         named = ref.removeprefix('refs/heads/')
         if named.startswith('claude/'):
-            branches.add(named)
+            ref_branches.add(named)
         else:
-            branches.update(lines(git_out(root, "for-each-ref", "--format=%(refname:short)",
-                                          "--points-at", ref, "refs/heads/claude/")))
+            ref_branches.update(lines(git_out(root, "for-each-ref", "--format=%(refname:short)",
+                                              "--points-at", ref, "refs/heads/claude/")))
+        sha = git_out(root, "rev-parse", ref)
+        (reverted_branches if tip_reverted(root, sha, head) else branches).update(ref_branches)
     branches.discard(current)
-    if not branches:
+    reverted_branches.discard(current)
+    if not branches and not reverted_branches:
         return
-    names = {b.removeprefix('claude/') for b in branches}
+    names = {b.removeprefix('claude/') for b in branches | reverted_branches}
     with ledger.with_suffix('.tsv').open(encoding='utf-8', newline='') as stream:
         rows = list(csv.DictReader(stream, delimiter='\t'))
     for row in rows:
         task = row['task_id']
-        if row['outcome'] == 'shipped':
-            continue
-        matched = task in names or task in branches
-        if not matched and row['provider'].lower() in ('codex', 'deepseek'):
+        branch = task if task.startswith('claude/') else 'claude/' + task
+        if task not in names and branch not in branches | reverted_branches and row['provider'].lower() in ('codex', 'deepseek'):
             for path in JOB_STATE.glob(f'*/jobs/{task}.json'):
                 job = json.loads(path.read_text(encoding='utf-8'))
-                branch = re.search(r'\bbranch=(\S+)', (job.get('request') or {}).get('prompt', ''))
-                matched = bool(branch and branch[1] in branches)
-                if matched:
+                match = re.search(r'\bbranch=(\S+)', (job.get('request') or {}).get('prompt', ''))
+                if match and match[1] in branches | reverted_branches:
+                    branch = match[1]
                     break
-        if matched:
-            result = run(root, [sys.executable, '-B', str(ledger), 'mark', task, 'shipped'])
+        if branch in branches | reverted_branches:
+            outcome = 'reverted' if branch in reverted_branches else 'shipped'
+            if row['outcome'] == outcome:
+                continue
+            if outcome == 'reverted':
+                mark_reverted(ledger, task)
+                print(f'ledger: reverted {task}')
+                continue
+            result = run(root, [sys.executable, '-B', str(ledger), 'mark', task, outcome])
             if result.returncode:
-                raise Stop(6, f'ledger mark shipped failed for {task}:\n{result.stdout}')
-            print(f'ledger: shipped {task}')
+                raise Stop(6, f'ledger mark {outcome} failed for {task}:\n{result.stdout}')
+            print(f'ledger: {outcome} {task}')
 
 
 def host_jobs():
@@ -798,7 +836,7 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
             base = json.loads(Path(root, "build64-ninja/merge-window.json").read_text())["base"]
         except (OSError, ValueError, KeyError):
             base = "HEAD^"
-    from merge_gate import editor_build_required
+    from merge_gate import editor_build_required, run_contracts
     editor = (Path(root, "scripts/ninja_build.py").is_file()
               and editor_build_required(lines(git_out(root, "diff", "--name-only", base, "HEAD"))))
     def check(step):
@@ -828,7 +866,11 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         os.makedirs(os.path.dirname(log_path), exist_ok=True)
         with open(log_path, "w", encoding="utf-8") as log:
             log.write(subprocess.list2cmdline(cmd) + "\n")
-        if runner is None:
+        if label == "contracts" and runner is None:
+            r = run_contracts(cmd, root, dict(verify_env(root), MC2_GATE_BASE=base),
+                              lambda command, cwd, env: run_logged(cwd, command, env=env, log_path=log_path,
+                                                                   full_output=True))
+        elif runner is None:
             r = run_logged(root, cmd, env=verify_env(root), log_path=log_path)
         else:
             r = runner(root, cmd, env=verify_env(root))
@@ -838,6 +880,8 @@ def verify_merged(root: str, mode: str, runner=None, base=None) -> tuple[str, li
         tail = failure_summary(r.stdout)
         return label, r.returncode, tail
     steps = VERIFY_STEPS[mode]
+    if mode == "stage-build" and runner is None:
+        steps = [*steps, ("contracts", ["scripts/check-contracts.sh"])]
     with ThreadPoolExecutor(max_workers=3) as pool:
         results = [r for r in pool.map(check, [s for s in steps if s[0] != "board"]) if r]
     if not results:
@@ -1267,20 +1311,47 @@ def write_receipt(root: str, tip: str, with_link, verdict: str, sim_rows: dict |
 def missing_receipts(root: str, refs: list[str]) -> list[str]:
     import lane_finish_check as finish
     out = []
+    play_history = None
     for ref in refs:
         sha = git_out(root, "rev-parse", ref + "^{commit}")
-        try:
-            with finish.receipt_path(sha).open(encoding="utf-8") as f:
-                receipt = json.load(f)
-            ok = finish.valid_receipt(receipt, sha)
-        except (OSError, ValueError):
-            ok = False
+        candidate = sha
+        ok = False
+        while True:
+            try:
+                with finish.receipt_path(candidate).open(encoding="utf-8") as f:
+                    receipt = json.load(f)
+            except FileNotFoundError:
+                parents = git_out(root, "show", "-s", "--format=%P", candidate).split()
+                if len(parents) != 2:
+                    break
+                lane, play = parents
+                if play_history is None:
+                    history = git(root, "rev-list", "--first-parent", "refs/heads/claude/play-1113")
+                    play_history = set(lines(history.stdout)) if history.returncode == 0 else set()
+                if play not in play_history:
+                    break
+                # A manual resolution or an extra edit needs its own receipt.
+                merged = git(root, "merge-tree", "--write-tree", "--no-messages", lane, play)
+                if merged.returncode or merged.stdout.strip() != git_out(root, "rev-parse", candidate + "^{tree}"):
+                    break
+                candidate = lane
+                continue
+            except (OSError, ValueError):
+                break
+            # A recorded failure or malformed receipt supersedes inheritance.
+            ok = finish.valid_receipt(receipt, candidate)
+            if ok and candidate != sha:
+                print(f"lane_merge: {sha} inherits finish receipt from {candidate}", flush=True)
+            break
         if not ok:
             out.append(sha)
     return out
 
 
-def require_finish_receipts(root, refs):
+def require_finish_receipts(root, refs, owner_skip=""):
+    if owner_skip.strip():
+        print(f"lane_merge: finish receipts SKIPPED by owner: {owner_skip.strip()}", flush=True)
+        return
     missing = missing_receipts(root, refs)
     if missing:
         raise Stop(5, 'BATCH REFUSED: missing, failed or stale lane_finish_check receipt for '
@@ -1614,7 +1685,11 @@ def pre_gate(root: str, exe: str | None = None, nightly_proofs: str | None = Non
     for label, cmd in steps:
         started = time.monotonic()
         print(f"[PRE_GATE] step={label} start", flush=True)
-        r = run(root, cmd)
+        if label == "contracts" and Path(root, "tools/box_run.py").is_file():
+            r = merge_gate.run_contracts(cmd, root, dict(os.environ, MC2_GATE_BASE=base),
+                                         lambda command, cwd, env: run(cwd, command, env=env))
+        else:
+            r = run(root, cmd)
         print(f"[PRE_GATE] step={label} end secs={time.monotonic() - started:.3f} rc={r.returncode}", flush=True)
         rc, out = r.returncode, "\n".join(lines(r.stdout)[-15:])
         print(f"pre-gate: {label}: {'OK' if rc == 0 else 'FAIL'}", flush=True)
@@ -1653,6 +1728,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--promote", metavar="W", help="fast-forward nifty to the claude/stage-W candidate; only on a complete PASS verdict for its HEAD")
     ap.add_argument("--hotfix", action="store_true", help="logged escape: merge directly into nifty without stage/gate/promote (recorded in the next gate verdict)")
     ap.add_argument("--verdict", help="with --promote: gate verdict JSON (default <root>/build64-ninja/gate-verdict.json)")
+    ap.add_argument("--drop-tip", nargs=2, metavar=("WINDOW", "TIP"), help="rebuild a stage without a red tip")
     ap.add_argument("--bisect", metavar="W", help="after a candidate verdict (--red / --green): halve a red batch, reject a red single tip")
     ap.add_argument("--red", action="store_true", help="with --bisect: the candidate failed")
     ap.add_argument("--green", action="store_true", help="with --bisect: the candidate passed (and was promoted)")
@@ -1664,6 +1740,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="with --precheck: also link mc2, mc2fx, mc2fx_preview incrementally in the warm tree "
                          "($MC2_PRECHECK_TREE, default G:/mc2-installs/_precheck/tree; first use is a one-time cold build)")
     ap.add_argument("--no-receipt-check", action="store_true", help="compatibility no-op; precheck receipts are informational")
+    ap.add_argument("--owner-skip-finish-receipts", metavar="OWNER_QUOTE", default="",
+                    help="skip the per-tip lane_finish_check receipt requirement for this batch; needs the owner's dated words (the merge gate on the merged candidate stays the proof)")
     ap.add_argument("--no-link", action="store_true", help="with --precheck: skip the link even when the tip changes compiled inputs")
     ap.add_argument("--no-sim-rows", action="store_true", help="compatibility no-op; precheck never runs games")
     ap.add_argument("--sim-install", help="compatibility no-op; precheck never runs games")
@@ -1696,6 +1774,9 @@ def print_plan(root: str, p: dict, args, message: str, resolutions: dict, head_r
     print(f"PLAN lane={p['sha'][:9]} head={p['head'][:9]} base={p['base'][:9]} "
           f"lane_files={len(p['lane_files'])} nifty_files={len(p['nifty_files'])} "
           f"overlap={len(p['overlap'])}")
+    if p.get("reverted"):
+        print("PLAN lane tip was reverted in HEAD")
+        return
     if p["contained"]:
         print("PLAN lane tip is already contained in HEAD: nothing to merge")
         return False, head_ref
@@ -1739,7 +1820,7 @@ def plan_batch(root: str, args, refs: list[str], resolutions_for) -> bool:
                if getattr(args, "conflict_dir", None) else None)
     for i, ref in enumerate(refs, 1):
         p = plan(root, ref, head_ref)
-        if preview and not p["contained"]:
+        if preview and not (p["contained"] or p.get("reverted")):
             ptree, pconf = virtual_merge(root, p["sha"], head_ref)
             preview.add_tip(i, ref, p["sha"], ptree, pconf)
         resolutions = resolutions_for(p)
@@ -1814,11 +1895,19 @@ def main(argv: list[str] | None = None) -> int:
             if args.red == args.green:
                 ap.error("--bisect needs exactly one of --red / --green")
             return bisect(args.root, args.bisect, args.green)
+        if args.drop_tip:
+            if args.stage or args.batch or args.ref:
+                ap.error("--drop-tip takes just WINDOW TIP")
+            args.stage, tip = args.drop_tip
+            args.batch = drop_tip(args.root, args.stage, tip)
+            if not args.batch:
+                stage(args.root, args.stage, [])
+                return 0
         if args.stage:
             if not args.batch:
                 ap.error("--stage needs --batch TIP ...")
             if not args.dry_run:
-                require_finish_receipts(args.root, args.batch)
+                require_finish_receipts(args.root, args.batch, args.owner_skip_finish_receipts)
                 stage(args.root, args.stage, args.batch)
     except Stop as e:
         print(f"lane_merge: {e}", file=sys.stderr)
@@ -1861,7 +1950,7 @@ def main(argv: list[str] | None = None) -> int:
             return resolutions
 
         if batch:
-            require_finish_receipts(root, refs)
+            require_finish_receipts(root, refs, args.owner_skip_finish_receipts)
         if args.dry_run:
             if args.conflict_dir and not batch:
                 ap.error("--conflict-dir needs --batch")
@@ -1884,6 +1973,9 @@ def main(argv: list[str] | None = None) -> int:
         for idx, ref in enumerate(refs, 1):
             p = plan(root, ref)
             resolutions = resolutions_for(p)
+            if p.get("reverted"):
+                print(f"REVERTED {p['sha'][:9]} was reverted in HEAD")
+                continue
             if p["contained"]:
                 print(f"MERGED {p['head'][:9]} lane tip already contained files=0 ratchets=SKIPPED overlap=0")
                 continue
@@ -1940,6 +2032,9 @@ def main(argv: list[str] | None = None) -> int:
         if not merged and not batch:
             return 0
         mode = "none" if args.no_verify else args.verify
+        if args.stage and mode == "build":
+            # The scoped gate reuses the exact-tip portable contracts started beside the build.
+            mode = "stage-build"
         record_path = Path(root) / "build64-ninja/merge-window.json"
         derived_notes = (json.loads(record_path.read_text(encoding="utf-8")).get("derived_notes", [])
                          if record_path.exists() else [])

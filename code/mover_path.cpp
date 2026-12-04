@@ -314,7 +314,7 @@ long Mover::calcMoveGoal (GameObjectPtr target,
 	bool avoidStationaryMovers = movingToRepair;
 	bool noTravelOffMap = !GameMap->getOffMap(cellPositionRow, cellPositionCol);
 
-	if (moveParams & MOVEPARAM_MYSTERY_PARAM) {
+	if (moveParams & MOVEPARAM_EXACT_GOAL) {
 		newGoal = moveGoal;
 		return(NO_ERR);
 	}

@@ -356,6 +356,11 @@ bool LogisticsScreen::loadDefsPageVariant(const char* legacyFitPath, const char*
 	return true;
 }
 
+bool LogisticsScreen::useSoloMissionFrame(int mountX, int mountY, bool modsPanel)
+{
+	return defsUiPage && defsUiPage->useSoloMissionFrame(mountX, mountY, modsPanel);
+}
+
 aButton* LogisticsScreen::getButton( long who )
 {
 	for ( int i = 0; i < buttonCount; i++ )
@@ -447,12 +452,12 @@ void LogisticsScreen::update()
 			else
 				cLoadString( helpTextID, tmp, 1024 );
 			helpText = tmp;
-			textObjects[helpTextArrayID].setText( helpText );
-			if ( !defsHelpTextKey.empty() )
-				setDefsElementText( defsHelpTextKey, tmp );
+			defsHelpHovered = !defsHelpTextKey.empty() && setDefsElementText( defsHelpTextKey, tmp );
+			textObjects[helpTextArrayID].setText( defsHelpHovered ? std::string() : helpText );
 		}
 		else
 		{
+			defsHelpHovered = false;
 			textObjects[helpTextArrayID].setText( "" );
 			if ( !defsHelpTextKey.empty() )
 				setDefsElementText( defsHelpTextKey, "" );
@@ -1197,6 +1202,12 @@ bool LogisticsScreen::placeOnDefsElement(aObject& widget, const std::string& key
 	widget.moveTo(x, y);
 	widget.resize(w, h);
 	return true;
+}
+
+bool LogisticsScreen::drawDefsButtonArt(const std::string& key, float x, float y, float w, float h,
+	const char* label, int fontSize, bool pressed)
+{
+	return defsUiPage && defsUiPage->drawButtonArt(key, x, y, w, h, label, fontSize, pressed);
 }
 
 bool LogisticsScreen::getDefsElementScreenRect(const std::string& key, float& x, float& y, float& w, float& h)

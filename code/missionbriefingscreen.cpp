@@ -191,6 +191,7 @@ void MissionBriefingScreen::render(int xOffset, int yOffset )
 			}
 		}
 		camera.setPreviewOffscreen( true );
+		camera.fitPreviewToPanel();
 		camera.render();
 		const bool clipped = GuiRuntime::PushUiClipRect(px, py, pw, ph);
 		camera.drawPreviewToPanel(px, py, pw, ph);
@@ -914,8 +915,7 @@ void MissionBriefingScreen::syncObjectivesToDefs( bool setItems )
 	setDefsListItemColors( "game.mcl_mn.list.mission_objectives", objColors );
 }
 
-// The tab row sits on the strip above the text list (the stock page leaves it blank); each tab is a blue-outlined button in the
-// page's own colours, the selected one filled.
+// The tab row sits on the stock page's empty strip above the text list.
 void MissionBriefingScreen::drawBriefingTabs()
 {
 	float lx, ly, lw, lh;
@@ -939,10 +939,8 @@ void MissionBriefingScreen::drawBriefingTabs()
 	{
 		const float x = lx + i * ( tabW + gap );
 		const bool active = tabs[i].id == activeTab;
-		GuiRuntime::DrawUiRect( x, y, tabW, tabH, active ? 0xff005392 : 0xff001a2e, true );
-		GuiRuntime::DrawUiRect( x, y, tabW, tabH, 0xff005392, false );
-		GuiRuntime::DrawUiText( x, y + 2.f * scale, tabW, tabH, tabs[i].label, active ? 0xffffffff : 0xff5C96C2,
-			static_cast<int>( 16.f * scale + 0.5f ), 1, "Agency Regular" );
+		drawDefsButtonArt( "game.mcl_mn.button.main_menu_button", x, y, tabW, tabH,
+			tabs[i].label, static_cast<int>( 16.f * scale + 0.5f ), active );
 		tabHits[tabHitCount++] = { tabs[i].id, x, y, tabW, tabH };
 	}
 }

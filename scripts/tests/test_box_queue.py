@@ -10,9 +10,78 @@ import tarfile
 from types import SimpleNamespace
 
 import pytest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event, Semaphore
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
 import box_run
+
+
+@pytest.mark.parametrize("kwargs", [{"input": b"script"}, {"long_lived": True}])
+def test_long_ssh_skips_token_pool(monkeypatch, kwargs):
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+    monkeypatch.setattr(box_run.build_tokens, "acquire", lambda **kw: pytest.fail("long SSH took a token"))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, stderr=b""))
+    assert box_run.run(["ssh"], **kwargs).returncode == 0
+
+
+def test_short_ssh_reports_pool_timeout(monkeypatch):
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+
+    def acquire(*args, timeout_s, **kwargs):
+        assert timeout_s == 120
+        return box_run.build_tokens.Tokens([], timeout_s, 4)
+
+    monkeypatch.setattr(box_run.build_tokens, "acquire", acquire)
+    monkeypatch.setattr(box_run.subprocess, "run", lambda *args, **kw: pytest.fail("SSH ran without a token"))
+    with pytest.raises(TimeoutError, match="SSH token pool .* exhausted after 120 seconds"):
+        box_run.run(["ssh"])
+
+
+@pytest.fixture(autouse=True)
+def box_transport(monkeypatch, tmp_path):
+    monkeypatch.setattr(box_run, "SSH_POOL", tmp_path / "ssh")
+    monkeypatch.setattr(box_run, "ssh_mux_supported", lambda: False)
+
+
+def test_ssh_and_scp_share_four_session_slots(monkeypatch):
+    entered, release = Semaphore(0), Event()
+
+    def child(cmd, **kwargs):
+        entered.release()
+        assert release.wait(10)
+        return SimpleNamespace(returncode=0, stderr=b"")
+
+    monkeypatch.setattr(box_run.subprocess, "run", child)
+    with ThreadPoolExecutor(max_workers=5) as workers:
+        results = [workers.submit(box_run.run, [kind]) for kind in ("ssh", "scp", "ssh", "scp", "ssh")]
+        try:
+            assert all(entered.acquire(timeout=5) for _ in range(4))
+            assert not entered.acquire(timeout=0.3)
+        finally:
+            release.set()
+        assert all(result.result(timeout=5).returncode == 0 for result in results)
+
+
+@pytest.mark.parametrize("last_error", [b"", b"Connection timed out during banner exchange"])
+def test_banner_timeouts_retry_three_times_with_jitter(monkeypatch, last_error):
+    timeout = b"Connection timed out during banner exchange"
+    errors = iter((timeout, timeout, last_error))
+    delays = []
+    monkeypatch.setattr(box_run.time, "sleep", delays.append)
+    monkeypatch.setattr(box_run.random, "uniform", lambda *_: 0.25)
+
+    def child(cmd, **kwargs):
+        error = next(errors)
+        return SimpleNamespace(returncode=255 if error else 0, stderr=error)
+
+    monkeypatch.setattr(box_run.subprocess, "run", child)
+    if last_error:
+        with pytest.raises(OSError, match="SSH banner timed out on all 3 attempts"):
+            box_run.run(["ssh"])
+    else:
+        assert box_run.run(["ssh"]).returncode == 0
+    assert delays == [1.25, 2.25]
 import console_child  # noqa: E402  (box_run put scripts/ on sys.path)
 
 
@@ -132,7 +201,7 @@ def test_copy_back_failure_cannot_reuse_stale_green_rows(monkeypatch, tmp_path, 
     (tmp_path / "rows.tsv").write_text("sh:true\t0\n")
     monkeypatch.setattr(box_run, "ssh_out", lambda cmd: tasks(**{"5": {"status": {"Done": "Success"}, "label": "box_run:br:abcd1234:build"}}))
     monkeypatch.setattr(box_run, "local_reports", lambda *a: tmp_path)
-    monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=255, stdout=b""))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=255, stdout=b"", stderr=b""))
     assert box_run.task_verdict(5, tmp_path, wait=False) == 77
     assert not (tmp_path / "rows.tsv").exists()
     assert "copy-back failed" in capsys.readouterr().out
@@ -145,7 +214,7 @@ def test_fetch_back_extracts_what_the_box_tarred(monkeypatch, tmp_path):
         ti = tarfile.TarInfo("./rows.tsv")
         ti.size = len(data)
         tf.addfile(ti, io.BytesIO(data))
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=buf.getvalue(), returncode=0))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(stdout=buf.getvalue(), returncode=0, stderr=b""))
     box_run.fetch_back("/workspace/x", tmp_path)
     assert (tmp_path / "rows.tsv").read_text() == "smoke-lite\t0\n"
     assert "*.tsv" in box_run.BACK and "*.json" in box_run.BACK and "tail -n 200" in box_run.BACK
@@ -220,6 +289,8 @@ def harness(monkeypatch, tmp_path, argv, have="", box_has_rc=0, bundle_rc=0, abb
     def fake_run(cmd, **kw):
         calls.append((cmd, kw.get("input")))
         last = cmd[-1]
+        if "for-each-ref" in last:
+            return SimpleNamespace(returncode=0, stdout=have)
         if cmd[0] == "git" and "bundle" in cmd:
             return SimpleNamespace(returncode=bundle_rc, stdout="", stderr="fatal: Refusing to create empty bundle.")
         rc = box_has_rc if "cat-file -e" in last else 0
@@ -353,10 +424,10 @@ def test_sh_rows_with_spaces_and_slashes_are_passed_as_argv_not_spliced(tmp_path
 
 
 def test_presubmit_warns_when_the_tip_lacks_the_box_clang_fix(monkeypatch, capsys):
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=1))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=1, stderr=b""))
     assert box_run.check_behind_box_fix(".") == 1
     assert "WARNING" in capsys.readouterr().err
-    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=0))
+    monkeypatch.setattr(box_run.subprocess, "run", lambda cmd, **kw: SimpleNamespace(returncode=0, stderr=b""))
     assert box_run.check_behind_box_fix(".") == 0 and capsys.readouterr().err == ""
 
 
@@ -445,7 +516,7 @@ def test_lint_row_is_cpu_only_and_skips_the_build():
     assert "lint" in box_run.NO_GPU_ROWS
     assert "python3 tools/lane_merge.py --lint HEAD" in box_run.REMOTE
     assert 'case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc' in box_run.REMOTE   # taskset 32-63, never the GPU lock
-    assert 'ONLY_LINT=1' in box_run.REMOTE and 'if [ -z "$ONLY_LINT" ]; then' in box_run.REMOTE
+    assert 'lint|cpu:*)' in box_run.REMOTE and 'if [ -z "$SOURCE_ONLY" ]; then' in box_run.REMOTE
     assert 'grep -a "LINT FAIL"' in box_run.REMOTE
 
 
@@ -458,7 +529,7 @@ def test_gpu_lock_is_a_counting_semaphore_of_slot_files():
     assert "gpu=$GPU slot=$SLOT locked lock_wait_secs=" in r                    # the old grep key survives
     assert "timeout 1 tail -f /dev/null" in r and "timeout 3 tail" not in r      # 1 s poll
     assert "GATE_GPU" not in r[r.index("try_slot() {"):r.index("release_slots()")]  # the gate GPU takes slots like any GPU (it was one exclusive legacy lock: k=1, rc 76 timeouts)
-    assert "EXCL=${MC2_BOX_GATE:+1}" in r and "ab:*|gpu-passes) EXCL=1" in r        # gate and perf rows are the exclusive ones
+    assert "EXCL=${MC2_BOX_GATE:+1}" in r and "ab:*|gpu-passes|nvprof:*) EXCL=1" in r
     assert "SB=gpu$c; return 0" in r and "SLOT=all" in r                          # exclusive: the legacy gpu<c> file (the supervisor's gate guard) plus every slot
     assert r'printf "gpu-lock\t76\n" >> "$OUT/rows.tsv"; exit 76' in r            # a lock timeout is a rows.tsv row
     ce = (Path(box_run.__file__).parent / "box" / "cores.env").read_text()

@@ -405,6 +405,7 @@ def import_campaign(source, deploy):
                 status = "installed"
             pack_strings(root, deploy, target.name)
             metadata.update(id=mod_id, name=spelled(primary["name"]))
+            legacy.manifest.credit_mc2x(metadata, mod_id)
             (target / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
             saved["files"] = {p.relative_to(target).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                               for p in target.rglob("*") if p.is_file() and not p.name.startswith(".")}
@@ -467,7 +468,7 @@ def import_campaign(source, deploy):
             fill_campaign_object_slots(root, out, refs)
             import_logistics_art(root, out)
         if compat == "mc2x-compat":
-            write_pilot_portraits(out)
+            write_pilot_portraits(out, root)
             validate_mc2x_tables(root, files, campaigns,
                                 [out] + [Path(ref).parent for ref in refs])
             pack_strings(root, staged, mod_id)
@@ -505,6 +506,7 @@ def import_campaign(source, deploy):
                     "author": author, "campaign_group": group,
                     "credits": "Original campaign authors retain all content credits; imported from a user-supplied download.",
                     "type": "campaign", "version": "1.0", "dependencies": [compat] if compat else []}
+        legacy.manifest.credit_mc2x(metadata, mod_id)
         (out / "mod.json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
         hashes = {p.relative_to(out).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in out.rglob("*") if p.is_file()}
@@ -640,7 +642,8 @@ def write_pilot_portraits(out, root=None):
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import pilot_portrait_manifest
     pilot_portrait_manifest.write_mod(out, Path(__file__).resolve().parents[1] / "data/art/pilots",
-                                       [Path(root) / "data/art"] if root else None)
+                                       [Path(root) / "data/art"] if root else None,
+                                       (lambda path: asset_bytes([root], path)) if root else None)
 
 
 def import_logistics_art(root, out):

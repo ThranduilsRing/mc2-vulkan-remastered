@@ -15,8 +15,8 @@ RETIRED = set(json.loads((ROOT / "Gates" / "retired_names.json").read_text(encod
 
 
 def _head(path):
-    r = subprocess.run(["git", "show", f"HEAD:{path}"], cwd=ROOT, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "show", f"HEAD:{path}"], cwd=ROOT, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     return r.stdout if r.returncode == 0 else ""
 
 

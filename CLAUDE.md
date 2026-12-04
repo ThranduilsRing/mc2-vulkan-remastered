@@ -2,6 +2,8 @@
 
 MechCommander 2 engine port: Vulkan-only engine renderer, PBR terrain, shadows, ImGui UI, mod support.
 
+**[DO NOT REMOVE] Standing goal (owner 12-02):** approach the theoretical maximum render speed / frame rate. Frame perf as "what would it take" against the hardware floor (RX 7900 XTX), never "not reachable".
+
 ## Operating mode (invariants; every new rule replaces one)
 
 - **Lane rules (every agent, every model):** `A:/Games/mc2-ops/lane-rules.md`. Read it first. Parallelism: `A:/Games/mc2-ops/JOBS`.

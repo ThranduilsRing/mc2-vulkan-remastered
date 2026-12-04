@@ -302,11 +302,24 @@ std::vector<CampaignMenuEntry> otherModCampaigns() {
     return result;
 }
 
-std::vector<CampaignMenuEntry> packMissions() {
-    std::vector<CampaignMenuEntry> result;
-    for (auto& entry : modMissionEntries(scanModCampaigns("mods"), importSourceHidden))
-        result.push_back({std::move(entry.key), std::move(entry.text)});
-    return result;
+std::future<std::vector<CampaignMenuEntry>> scanPackMissions() {
+    return std::async(std::launch::async, [status = importStatus] {
+        std::vector<CampaignMenuEntry> result;
+        auto hidden = [&](std::string_view id) {
+            return status.contains("sources") && status["sources"].contains(std::string(id)) &&
+                   !status["sources"][std::string(id)].contains("error");
+        };
+        for (auto& entry : modMissionEntries(scanModCampaigns("mods", true), hidden))
+            result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group)});
+        return result;
+    });
+}
+
+bool isMc2xCampaign() {
+    const auto active = activeModId();
+    if (active.empty()) return false;
+    const auto mods = scanModCampaigns("mods", false, active);
+    return isMc2xCampaign(mods, active);
 }
 
 bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {
@@ -373,14 +386,15 @@ static void drawCommunityCredits() {
         ImGui::GetPlatformIO().Platform_OpenInShellFn = openURL;
         ImGui::Spacing();
         ImGui::SeparatorText("Credits");
+        ImGui::TextUnformatted("MC2X campaigns: Wolfman, et al");
         {
-            // Owner 11-15: one collapsible header per credits source, collapsed by default.
+            // Owner 11-15/12-03: one collapsible header per credits group, collapsed by default. The file's preamble
+            // (title and provenance note) is for readers of CREDITS.txt, not the menu.
             static const mc2::ui_chrome::CreditsDoc credits = [] {
                 std::ifstream stream("CREDITS.txt", std::ios::binary);
                 return mc2::ui_chrome::parseCredits(stream ? std::string(std::istreambuf_iterator<char>(stream), {})
                                                            : std::string("CREDITS.txt is missing from this installation."));
             }();
-            ImGui::TextUnformatted(credits.preamble.c_str());
             for (size_t i = 0; i < credits.sections.size(); ++i) {
                 ImGui::PushID(static_cast<int>(i));
                 if (ImGui::CollapsingHeader(credits.sections[i].title.c_str()))

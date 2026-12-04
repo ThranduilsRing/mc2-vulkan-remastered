@@ -132,6 +132,10 @@ vec2 mv_fineGrad(ivec2 p) {
                   mv_fineH(p + ivec2(0, 1)) - mv_fineH(p - ivec2(0, 1))) / 64.0;
 }
 
+vec2 mv_cachedFineGrad(int word) {
+    return vec2(heightsFine[word], heightsFine[word + 1]);
+}
+
 // Bilinear height of the 32 wu visual grid at a world XY.
 float mv_fineHeightAt(vec2 w) {
     vec2 fc = vec2(w.x + uT.halfMap, uT.halfMap - w.y) / 32.0;
@@ -139,18 +143,17 @@ float mv_fineHeightAt(vec2 w) {
     vec2 f = fc - vec2(i0);
     return mix(mix(mv_fineH(i0), mv_fineH(i0 + ivec2(1, 0)), f.x), mix(mv_fineH(i0 + ivec2(0, 1)), mv_fineH(i0 + ivec2(1, 1)), f.x), f.y);
 }
-// Horizontal distance from a dry pixel to the water, walking downhill along the surface (8 wu steps, up to 112 wu);
-// 1e4 when the descent does not reach the water plane. The shoreline bands measure THIS, not a height-through-slope
-// projection, so a gentle hollow far above and far from the river is no beach.
-float mv_waterRun(vec2 w, float waterZ) {
-    vec2 g = vec2(mv_fineHeightAt(w + vec2(16.0, 0.0)) - mv_fineHeightAt(w - vec2(16.0, 0.0)),
-                  mv_fineHeightAt(w + vec2(0.0, 16.0)) - mv_fineHeightAt(w - vec2(0.0, 16.0)));
-    if (dot(g, g) < 1e-8) return 1e4;
-    vec2 dir = -normalize(g);
+// Probe downhill along the shaded slope. Coarse steps can miss narrow wet
+// dips, but a dry hollow still needs a height sample at or below water level.
+float mv_waterRun(vec2 w, float waterZ, vec2 downhill) {
+    if (dot(downhill, downhill) < 1e-8) return 1e4;
+    const float stepWU = 28.0;
+    vec2 stepXY = normalize(downhill) * stepWU;
     float prevH = mv_fineHeightAt(w);
-    for (int k = 1; k <= 14; ++k) {
-        float h = mv_fineHeightAt(w + dir * (8.0 * float(k)));
-        if (h <= waterZ) return 8.0 * (float(k) - 1.0 + (prevH - waterZ) / max(prevH - h, 1e-4));
+    for (int k = 1; k <= 4; ++k) {
+        float h = mv_fineHeightAt(w + stepXY * float(k));
+        // Refine the crossing inside this bracket if the swash needs more detail.
+        if (h <= waterZ) return stepWU * (float(k) - 1.0 + clamp((prevH - waterZ) / max(prevH - h, 1e-4), 0.0, 1.0));
         prevH = h;
     }
     return 1e4;
@@ -168,8 +171,21 @@ vec3 mv_smoothTerrainNormal(vec2 worldXY) {
         vec2  fc = vec2(worldXY.x + uT.halfMap, uT.halfMap - worldXY.y) / 32.0;
         ivec2 i0 = ivec2(floor(fc));
         vec2  f  = fc - vec2(i0);
-        vec2 gF = mix(mix(mv_fineGrad(i0), mv_fineGrad(i0 + ivec2(1, 0)), f.x),
-                      mix(mv_fineGrad(i0 + ivec2(0, 1)), mv_fineGrad(i0 + ivec2(1, 1)), f.x), f.y);
+        const int V = int(uT.visualSide);
+        vec2 g00, g10, g01, g11;
+        if (all(greaterThanEqual(i0, ivec2(0))) && all(lessThan(i0, ivec2(V - 1)))) {
+            int word = 3 * V * V + (V + 2) * (V + 2) + 2 * (i0.y * V + i0.x);
+            g00 = mv_cachedFineGrad(word);
+            g10 = mv_cachedFineGrad(word + 2);
+            g01 = mv_cachedFineGrad(word + 2 * V);
+            g11 = mv_cachedFineGrad(word + 2 * V + 2);
+        } else {
+            g00 = mv_fineGrad(i0);
+            g10 = mv_fineGrad(i0 + ivec2(1, 0));
+            g01 = mv_fineGrad(i0 + ivec2(0, 1));
+            g11 = mv_fineGrad(i0 + ivec2(1, 1));
+        }
+        vec2 gF = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y);
         gradient = mix(gradient, gF, clamp(uT.visualDisplaceFar, 0.0, 1.0));
     }
     return normalize(vec3(gradient, 1.0));
@@ -289,14 +305,19 @@ void main() {
     // concrete is a SEPARATE dynamic map, still deferred here.)
     float pureConcrete = 0.0;
     bool cementHit = false;   // a solid cement atlas texel won (the shoreline wet band skips it, as GL)
-    // Bounded shallow refraction of the seabed material, fading to zero at the waterline.
-    // Displace texture reads only: terrain coverage, shadows and material classification stay fixed.
+    // A small material ripple fades out at the waterline, at grazing angles and offshore.
     vec2 seabedOffset = vec2(0.0);
     if (TS_shorelineOn > 1 && kPlanarReflection == 0) {
-        float depth = max(uT.shorelineWaterElev - v_worldPos.z, 0.0);
-        float phase = dot(v_worldPos.xy, vec2(0.003, 0.002)) + uT.shorelineTime * uT.shoreSwashSpeed;
-        seabedOffset = vec2(sin(phase), cos(phase * 1.37)) * min(depth * 0.12, 4.0)
-                     * (1.0 - smoothstep(24.0, 80.0, depth));
+        float depth = uT.shorelineWaterElev - v_worldPos.z;
+        if (depth > 0.0 && depth < 80.0) {
+            vec3 eye = mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos;
+            float rise = max(eye.z - depth, 0.0);
+            float graze = rise * inversesqrt(max(dot(eye, eye), 1e-6));
+            float strength = 0.45 * smoothstep(0.0, 24.0, depth)
+                           * (1.0 - smoothstep(24.0, 80.0, depth)) * smoothstep(0.08, 0.35, graze);
+            float phase = dot(v_worldPos.xy, vec2(0.003, 0.002)) + uT.shorelineTime * uT.shoreSwashSpeed;
+            seabedOffset = vec2(sin(phase), cos(phase * 1.37)) * strength;
+        }
     }
     if (TS_colormapReady != 0) {
         // The shared cook already applied the original nine-tap blur and coast-color repair.
@@ -521,6 +542,16 @@ void main() {
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
     // the beach band. The field is shared with the vegetation shaders (include/world_patch_noise.glsl).
     float gmFootprint = wpnFootprint(v_worldPos.xy);   // derivatives outside the branches below
+#ifdef MC2_RT_SUN_SHADOWS
+    // The world-space mask includes the static props. Keep ray detail where its
+    // texels are visible and use the baked silhouette as the footprint grows.
+    float propWeight = 1.0;
+    if (kPlanarReflection == 0 && terrainStaticMaskBound()) {
+        float maskTexel = 128.0 * float(max(uT.mapSide - 1, 1)) / float(textureSize(u_staticMask, 0).x);
+        float fullBakeFootprint = 2.0 * maskTexel;
+        propWeight = 1.0 - smoothstep(maskTexel, fullBakeFootprint, gmFootprint);
+    }
+#endif
     if (uT.groundMottleOn != 0) {
         float natural = materialW.y + materialW.z;   // grass + dirt: the natural-ground weight
         float slopeClean = smoothstep(0.80, 0.92, abs(baseNormal.z));   // steep ground keeps the cliff/rock look
@@ -658,7 +689,7 @@ void main() {
 #ifdef MC2_RT_SUN_SHADOWS
         // The ray result only matters below min(staticS, dynS) (shadow = min(M(staticS), dynS), M(x) >= x): that is its ceiling.
         if (TS_enableShadows!=0 && v_worldPos.z>=uT.shorelineWaterElev)
-            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS)));
+            staticS=min(staticS,rtSunShadowFactorCeil(v_worldPos,shadowN,moverFrame.sun.xyz,false,min(staticS,dynS),propWeight));
 #endif
         float shadow = min(mix(staticS, mix(1.0, staticS, cliffSun), cliffShare), dynS);
         // CSM-BLACKOUT-RECON-1: one-shot debug viz (env MC2_SHADOW_DEBUG_MODE=N).
@@ -715,7 +746,8 @@ void main() {
             float nzc        = clamp(abs(macroN.z), 0.0, 0.9995);
             float sinSlope   = max(sqrt(max(1.0 - nzc * nzc, 1e-6)), 0.03);
             float horizDist  = max(aboveWater, 0.0) * (nzc / sinSlope);
-            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < 0.4 * 120.0) horizDist = mv_waterRun(v_worldPos.xy, uT.shorelineWaterElev);
+            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < 0.4 * 120.0)
+                horizDist = mv_waterRun(v_worldPos.xy, uT.shorelineWaterElev, macroN.xy);
             // Coastal look (owner refs 1/4/6): a pale sand beach above the swash that continues under the shallows, where
             // the Beer-Lambert below turns it jade; gentle slopes only, so cliffs and quays keep their own colour.
             // Close up (ref 6) a dark wet strip follows the swash, and a lacy white swash sheet runs up the sand.

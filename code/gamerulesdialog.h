@@ -38,9 +38,10 @@ private:
 		GameRulesDialog* owner = nullptr;
 		int handleMessage(unsigned long, unsigned long who) override;
 	} modsPanel;
-	mcScrollBar modsScroll;
+	bool modsDrag = false;	// the mods scroll thumb is held
+	bool modsTrack(float& x, float& y, float& w, float& h);
 	int modOffset = 0, highlightedMod = 0;
-	std::string modNotice;	// confirm line after a toggle with a warning (compat-core on a stock campaign)
+	std::string modNotice;	// confirm line after enabling compatibility models
 	void refreshMods();
 	void refreshRows();
 	void refreshAi();

@@ -379,29 +379,32 @@ TEST_CASE("ui_chrome checked-in data/art/ui manifest: every widget file exists a
     CHECK(widgets > 1000);
 }
 
-TEST_CASE("ui_chrome credits parse into collapsible per-source sections") {
-    // Trigger path: PlayerFrontEnd drawCommunityCredits (owner 11-15: collapsible by source).
+TEST_CASE("ui_chrome credits parse into collapsible groups") {
+    // Trigger path: PlayerFrontEnd drawCommunityCredits (owner 12-03: grouped by original game, MCO, MC2X, contributors).
     const auto doc = mc2::ui_chrome::parseCredits(
-        "MECHCOMMANDER 2 - COMMUNITY CREDITS\r\n\r\nIntro line.\n\nS001 - CREDITS.BIK\n\nMitch Gitelman - Producer [S001]\n\n"
-        "S002 - wolfman-MC2X-TCE Readme.pdf\n\nWolfman - MC2X core [S002, S003]\n\nSOURCE TABLE - file -> count\nS001 | CREDITS.BIK -> 214\n\n"
-        "COMMUNITY LINKS\nWolfman: https://mc2x.net/\n\nFree forever.\n");
-    CHECK(doc.preamble == "MECHCOMMANDER 2 - COMMUNITY CREDITS\n\nIntro line.\n");
-    REQUIRE(doc.sections.size() == 4);
-    CHECK(doc.sections[0].title == "MechCommander 2 - original game credits");
+        "MECHCOMMANDER 2 VULKAN - CREDITS\r\n\r\nNote line.\n\n== MechCommander 2 - original game ==\n\nMitch Gitelman - Producer\n\n"
+        "== MC2X ==\n\nWolfman - MC2X core\n\nFree forever.\n");
+    CHECK(doc.preamble == "MECHCOMMANDER 2 VULKAN - CREDITS\n\nNote line.\n");
+    REQUIRE(doc.sections.size() == 2);
+    CHECK(doc.sections[0].title == "MechCommander 2 - original game");
     CHECK(doc.sections[0].body == "Mitch Gitelman - Producer\n");
-    CHECK(doc.sections[1].title == "wolfman-MC2X-TCE Readme.pdf");
-    CHECK(doc.sections[1].body == "Wolfman - MC2X core [S002, S003]\n");
-    CHECK(doc.sections[2].title == "Source table");
-    CHECK(doc.sections[3].title == "Community links");
-    CHECK(doc.sections[3].body.find("Free forever.") == std::string::npos);
+    CHECK(doc.sections[1].title == "MC2X");
+    CHECK(doc.sections[1].body == "Wolfman - MC2X core\n");
 }
 
-TEST_CASE("ui_chrome shipped credits have one section per source") {
+TEST_CASE("ui_chrome shipped credits are grouped without source ids") {
     std::ifstream input(std::filesystem::path(MC2_REPO_ROOT) / "CREDITS.txt", std::ios::binary);
     REQUIRE(input.good());
     const auto doc = mc2::ui_chrome::parseCredits(std::string(std::istreambuf_iterator<char>(input), {}));
-    REQUIRE(doc.sections.size() >= 3);
-    CHECK(doc.sections.front().title == "MechCommander 2 - original game credits");
-    CHECK(doc.sections.front().body.find("[S001]") == std::string::npos);
-    for (const auto& s : doc.sections) { INFO(s.title); CHECK(!s.title.empty()); CHECK(!s.body.empty()); }
+    std::vector<std::string> titles;
+    for (const auto& s : doc.sections) {
+        INFO(s.title);
+        CHECK(!s.body.empty());
+        CHECK(s.body.find("[S0") == std::string::npos);  // owner 12-03: no source ids in the menu
+        CHECK(s.body.find("[S1") == std::string::npos);
+        titles.push_back(s.title);
+    }
+    const std::vector<std::string> expected{"MechCommander 2 - original game", "MechCommander 2 Vulkan - this project",
+        "MechCommander Omnitech (MCO)", "MC2X", "Contributors to MCO and MC2X", "Special thanks"};
+    CHECK(titles == expected);
 }

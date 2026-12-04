@@ -31,7 +31,6 @@ void
 	MLRIndexedTriangleCloud::InitializeClass()
 {
 	Verify(!DefaultData);
-	Verify(gos_GetCurrentHeap() == StaticHeap);
 	DefaultData =
 		new ClassData(
 			MLRIndexedTriangleCloudClassID,
@@ -61,7 +60,6 @@ void
 MLRIndexedTriangleCloud::MLRIndexedTriangleCloud(int nr) :
 	MLRTriangleCloud(nr)
 {
-	Verify(gos_GetCurrentHeap() == Heap);
 	usedNrOfPoints = nullptr;
 
 	Check_Pointer(this);

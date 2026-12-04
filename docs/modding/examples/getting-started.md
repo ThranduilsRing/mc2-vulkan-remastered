@@ -1,9 +1,9 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: current | reviewed:2026-12-03 -->
 # Chapter 0 — Getting Started With MC2 Data Mods
 
 > **AVAILABILITY**
-> - **Works on:** this checkout (any branch that has `mclib/file.cpp`'s mod-overlay block, `tools/mc2mod/mc2mod.py`, and `tools/mc2_launcher/`). Verified present on the current branch at the time this doc was written.
-> - **Core env var:** `MC2_ACTIVE_MOD` — unset by default. Unset = base game, `g_modIndex` stays empty, zero overlay overhead.
+> - **Works on:** this checkout (any branch that has the mod overlay in `mclib/vfs.cpp`, `tools/mc2mod/mc2mod.py`, and the in-game mod picker in `GuiRuntime/PlayerFrontEnd.cpp`). The standalone launcher was retired; its picker now lives in the game's main menu.
+> - **Core env var:** `MC2_ACTIVE_MOD` — unset by default. Unset with no add-ons mounted (`MC2_MOD_DEPS` empty, no installed content pack) = base game, `g_modIndex` stays empty, zero overlay overhead.
 > - **Diagnostics env vars:** `MC2_LOG_FILE_RESOLVE` (0/1/2, default 0 = off), `MC2_RESOLVE_TRACE_FILE` (path, only read when `MC2_LOG_FILE_RESOLVE=2`), `MC2_REBUILD_MOD_CACHE` (any value = force rebuild, default off).
 > - **No build required.** Everything in this chapter is data-only and works against a compiled `mc2.exe` you already have — you never touch `shaders/` or C++ source.
 > - Two env vars you may see referenced elsewhere — `MC2_EQUIPMENT_ADD` and `MC2_UNIT_PROFILE_DATA` — **do not exist on this checkout.** They live only on the unmerged local branch `claude/unit-profile-seam` (tip `59f16541`). If an example doc in this collection marks a feature "Coming soon", that's why.
@@ -26,7 +26,7 @@ If you just want to swap a weapon stat, add a mech variant, or drop in a replace
 
 A data mod is a folder under the game's `mods/` directory (next to `mc2.exe`) that **shadows** files in the base game's `data/` tree. When the mod is active, any file the mod ships at a given relative path is used *instead of* the base game's file at that same path — whole file, no merging, no diffing. Files the mod doesn't ship fall through to the base game unchanged.
 
-This is implemented in `mclib/file.cpp` (`InitModSearchPaths`, `mclib/file.cpp:679`), which builds an in-memory index (`g_modIndex`) at startup and consults it before any base-game file lookup.
+This is implemented in `mclib/vfs.cpp` (`InitModSearchPaths`), which builds an in-memory index (`g_modIndex`) at startup and consults it before any base-game file lookup.
 
 ### Folder anatomy
 
@@ -53,20 +53,20 @@ Only files under `mods/<id>/data/` are indexed and considered for overlay — `m
   "id": "my-cool-mod",
   "name": "My Cool Mod",
   "type": "campaign",
-  "description": "One-line blurb shown in the launcher.",
+  "description": "One-line blurb shown in the mod picker.",
   "dependencies": ["some-shared-asset-pack"]
 }
 ```
 
 | Field | Read by | Required? | Notes |
 |---|---|---|---|
-| `id` | engine (`file.cpp:536`) + launcher | No — falls back to the folder name if `mod.json` is missing or `id` is blank | This is the value you pass to `MC2_ACTIVE_MOD` |
-| `name` | launcher only | No | Display name in the picker |
-| `type` | launcher only (`tools/mc2_launcher/mc2_launcher.cpp:96-107`) | No, defaults to `"campaign"` | Only `type: "campaign"` mods are shown as selectable entries in the launcher. `type: "dependency"` mods are hidden from the picker and are mounted automatically when a campaign mod that lists them in `dependencies` is selected. |
-| `description` | launcher only | No | Shown under the mod name in the picker |
-| `dependencies` | engine (`file.cpp:538`, `693-740`) | No | Array of other mod folder names to mount underneath this mod, in the order given |
+| `id` | engine (`ReadModJson`, `mclib/vfs.cpp`) + picker | No — falls back to the folder name if `mod.json` is missing or `id` is blank | This is the value you pass to `MC2_ACTIVE_MOD` |
+| `name` | engine (display name) + picker | No | Display name in the picker; the folder name is used when absent |
+| `type` | picker (`GuiRuntime/PlayerFrontEnd.cpp`, `mclib/campaign_mod_catalogue.h`) | No | `"campaign"` mods are listed as campaigns under **New Campaign**. `"dependency"` mods (for example the compatibility bases) are mounted automatically when a campaign that lists them in `dependencies` is selected. A mod without `type: "campaign"` and without a `campaign` key is an add-on the player turns on in the mod rows of the game rules dialog; `"hidden": true` keeps a mod out of that list |
+| `description` | picker | No | Shown under the mod name in the add-on list |
+| `dependencies` | engine (`ReadModJson`, `InitModSearchPaths`) | No | Array of other mod folder names to mount underneath this mod, in the order given |
 
-If `mod.json` is entirely missing, the engine still works — it treats the folder name as the mod id and loads it with no dependencies (you'll see `[mod] warning: no mod.json for '<name>', loading with no dependencies` on stdout).
+If `mod.json` is entirely missing, the engine still works — it treats the folder name as the mod id; its dependencies then come only from `MC2_MOD_DEPS` (you'll see `[mod] no mod.json for '<name>'; folder name as id, deps from MC2_MOD_DEPS` on stdout).
 
 ## 3. Whole-file shadowing and priority
 
@@ -80,9 +80,9 @@ active mod  >  dependency[0]  >  dependency[1]  >  ...  >  base data/  >  FastFi
 - Its declared `dependencies` are indexed next, in the order listed in `mod.json` — the first dependency in the array outranks the second, and so on.
 - Anything none of those ship falls through to the base game's `data/` tree, then packed FastFiles, then (practically unreachable on a modern install) the original CD path.
 - Indexing is **first-wins**: once a relative path (e.g. `data/objects/compbas.csv`) is claimed by a higher-priority layer, a lower-priority layer's file at the same path is simply never looked at. There is no field-level or line-level merging — if you want to change one row of a CSV, you ship the *entire* CSV.
-- Matching is case-insensitive and backslash/forward-slash-insensitive (`mclib/file.cpp:215`, `NormalizeKey`).
+- Matching is case-insensitive and backslash/forward-slash-insensitive (`NormalizeKey`, `mclib/vfs.cpp`).
 
-This whole mechanism is session-scoped: it's built once at process startup from the `MC2_ACTIVE_MOD` value and never changes for the life of that `mc2.exe` process.
+The overlay is rebuilt on every mount (`InitModSearchPaths` re-reads `MC2_ACTIVE_MOD` and `MC2_MOD_DEPS` each time), which is how the in-game picker switches layers without a restart. Setting the variable in your shell only takes effect at the next `mc2.exe` start.
 
 ## 4. Setting `MC2_ACTIVE_MOD`
 
@@ -101,13 +101,13 @@ Remove-Item Env:MC2_ACTIVE_MOD
 .\mc2.exe
 ```
 
-`MC2_ACTIVE_MOD` is read once, at process start (`mclib/file.cpp:668`) — setting or clearing it while `mc2.exe` is already running does nothing; you must restart the process.
+The shell variable is read when `mc2.exe` starts (and again on each mount); changing it in your shell while `mc2.exe` is already running does nothing, so restart the process.
 
-### Option B — the launcher picker (recommended for players)
+### Option B — the in-game picker (recommended for players)
 
-`tools/mc2_launcher/` builds a small picker EXE that scans `<its own folder>/mods/*/mod.json`, lists every `type: "campaign"` entry plus a "Base Game" option, and launches `mc2.exe` (expected next to the launcher) with `MC2_ACTIVE_MOD` set (or cleared, for "Base Game") in the child process's environment (`tools/mc2_launcher/mc2_launcher.cpp:117-140`). If the launcher finds zero mods in `mods/`, it skips the picker UI entirely and launches straight into base game mode.
+`mc2.exe` scans `<install>/mods/*/mod.json` (`GuiRuntime/PlayerFrontEnd.cpp`) and lists the campaign mods under **New Campaign** next to the stock campaign. Picking one mounts the mod and its dependencies and sets `MC2_ACTIVE_MOD` for the session; `type: "dependency"` mods are mounted as the base a campaign asks for and are not listed. Add-ons (mods that are not campaigns) are switched on in the mod rows of the game rules dialog.
 
-Drop your mod folder into `<game-folder>/mods/`, run the launcher, and pick it from the list.
+Drop your mod folder into `<game-folder>/mods/`, run `mc2.exe`, and pick it from **New Campaign**.
 
 ## 5. Packaging and installing with `mc2mod.py`
 
@@ -129,7 +129,7 @@ py -3 tools/mc2mod/mc2mod.py install <package>.mc2mod --deploy <your-deploy-dir>
 py -3 tools/mc2mod/mc2mod.py uninstall <id> --deploy <your-deploy-dir> [--force]
 ```
 
-**`install` refuses to write into the project's canonical dev deploy roots** (hard-coded in `tools/mc2mod/mc2mod.py:55-58`, currently `a:/games/mc2-opengl/mc2-win64-v0.4` and `a:/games/mc2-opengl/mc2-win64-0.4c`). This is a safety rail for this repository's own development lanes, not a general restriction — **point `--deploy` at your own copy of the game folder** (wherever you personally extracted/installed it) and it will work normally. If you get `ERROR: refusing to install into canonical deploy root`, you've pointed `--deploy` at one of those two specific dev paths; use a different folder.
+**`install` refuses to write into the project's canonical dev deploy roots** (the maintainers' own dev installs, hard-coded as `_CANONICAL_DEPLOY_ROOTS` in `tools/mc2mod/mc2mod.py`). This is a safety rail for this repository's own development lanes, not a general restriction — **point `--deploy` at your own copy of the game folder** (wherever you personally extracted/installed it) and it will work normally. If you get `ERROR: refusing to install into canonical deploy root`, you've pointed `--deploy` at one of those dev installs; use a different folder.
 
 `version` in `mod.json` is optional and defaults to `"0.0.0"` if omitted — the package filename becomes `<id>-<version>.mc2mod`.
 
@@ -141,13 +141,11 @@ py -3 tools/mc2mod/mc2mod.py uninstall <id> --deploy <your-deploy-dir> [--force]
 | `MC2_RESOLVE_TRACE_FILE` | file path | Only consulted when `MC2_LOG_FILE_RESOLVE=2`. Appends one JSON line per file-resolution attempt: `{"key", "req", "layer", "path", "shadowed"}` where `layer` is one of `mod:<id>`, `base-loose`, `base-strip`, `fastfile`, `cd`, or `MISS` |
 | `MC2_REBUILD_MOD_CACHE` | any non-empty value | Forces a fresh directory scan instead of trusting `mods/<id>/.modindex-cache` |
 
-### The stale-cache trap
+### The index cache
 
-Each mod layer gets a cache file at `mods/<id>/.modindex-cache` (`mclib/file.cpp:281`) so a repeat launch does one sequential file read instead of rescanning the whole tree. The cache is invalidated by comparing its own mtime against the mtime of `data/` **and its immediate + one-more-level subdirectories only** (`GetModDataMtime`, `mclib/file.cpp:298-333`) — a two-level sweep, not a full recursive walk.
+Each mod layer gets a cache file at `mods/<id>/.modindex-cache` (`mclib/vfs.cpp`, `TryLoadModCache`) so a repeat launch does one sequential file read instead of rescanning the whole tree. The cache stores a validity signature (the count of non-dot files and the newest modification time over every file and directory under `data/`, from one recursive walk), recomputed and compared on load. Adding, removing, renaming or editing a file at any depth therefore rebuilds the index on the next launch (`mclib/mod_cache_sig.h`).
 
-Practical consequence: if you add or remove a file **three or more directory levels below `data/`** (e.g. `data/tgl/mymech/textures/newfile.tga` — `textures` is level 3), the directory whose mtime actually changes (`textures`) isn't one the cache checks, so the mod may still launch with the stale file list until the cache is forced to rebuild. **Editing the contents of a file that's already in the cache is always safe** — the cache only stores *paths*, so content changes are picked up fresh on every launch regardless.
-
-If your mod isn't picking up a change you just made:
+If your mod still isn't picking up a change (for example a tool that restores old modification times), force a rebuild:
 
 ```powershell
 $env:MC2_REBUILD_MOD_CACHE = "1"

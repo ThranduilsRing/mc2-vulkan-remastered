@@ -40,7 +40,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from smoke_lib import fingerprint, nofocus  # noqa: E402
 from smoke_lib import via_menu  # noqa: E402
-from smoke_lib import playpath_checks as ppc  # noqa: E402
 
 SCEN_DIR = ROOT / "tests" / "player_path"
 from smoke_lib.paths import PROOF_ROOT
@@ -146,6 +145,7 @@ def fingerprint_problems(text: str, exe: Path) -> list:
 
 
 def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True, warn_hitches: bool = False) -> dict:
+    from smoke_lib import playpath_checks as ppc
     out.mkdir(parents=True, exist_ok=True)
     missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
     if missing:

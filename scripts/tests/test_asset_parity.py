@@ -240,7 +240,7 @@ def test_tree_cook_reuses_only_hash_pinned_published_assets(work, monkeypatch, s
     import deploy_payload as dp
     content = b"pinned tree"
     rel = "data/tgl/128/palm.ktx2"
-    root = tree(work / "src", {"data/kit/tree-upscale.json": json.dumps(
+    root = tree(work / "src", {"data/texture_pins/tree-upscale.json": json.dumps(
         {"palm": {"ktx2_sha256": hashlib.sha256(content).hexdigest()}}).encode()})
     seed = tree(work / "seed", {rel: content if seed_valid else b"wrong tree!"})
     ref = tree(work / "published", {rel: content})
@@ -256,7 +256,7 @@ def test_tree_cook_reuses_only_hash_pinned_published_assets(work, monkeypatch, s
 
 def test_tree_cook_rejects_unpinned_cache_and_runs_cooker(work, monkeypatch):
     import deploy_payload as dp
-    root = tree(work / "src", {"data/kit/tree-upscale.json": json.dumps(
+    root = tree(work / "src", {"data/texture_pins/tree-upscale.json": json.dumps(
         {"palm": {"ktx2_sha256": hashlib.sha256(b"pinned").hexdigest()}}).encode()})
     seed = tree(work / "seed", {"data/tgl/128/palm.ktx2": b"corrupt"})
     monkeypatch.setenv("MC2_LEAN_SEED", str(seed))
@@ -366,8 +366,8 @@ def declaration_repo(work, monkeypatch):
     root = work / "repo"
     root.mkdir()
     def git(*args):
-        return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
-                              text=True, **console_child.child_kwargs(redirected=True)).stdout.strip()
+        return console_child.run_console(subprocess.run, ["git", "-C", str(root), *args], check=True, capture_output=True,
+                              text=True).stdout.strip()
     git("init", "-q")
     git("config", "user.email", "test@example.invalid")
     git("config", "user.name", "Parity Test")
@@ -498,15 +498,13 @@ def test_declared_sha_matches_tracked_blob():
     """A declared asset that is also git-tracked must equal the tracked blob, or deploy fails on it."""
     import subprocess
     declared = json.loads((ROOT / ap.INTENTIONAL).read_text(encoding="utf-8"))
-    tracked = set(subprocess.run(["git", "-C", str(ROOT), "ls-files", "--", "data", "assets"],
-                                 capture_output=True, text=True, check=True,
-                                 **console_child.child_kwargs(redirected=True)).stdout.split("\n"))
+    tracked = set(console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "ls-files", "--", "data", "assets"],
+                                 capture_output=True, text=True, check=True).stdout.split("\n"))
     bad = []
     for rel, sha in declared.items():
         if rel not in tracked:
             continue
-        blob = subprocess.run(["git", "-C", str(ROOT), "show", f"HEAD:{rel}"], capture_output=True, check=True,
-                              **console_child.child_kwargs(redirected=True)).stdout
+        blob = console_child.run_console(subprocess.run, ["git", "-C", str(ROOT), "show", f"HEAD:{rel}"], capture_output=True, check=True).stdout
         if hashlib.sha256(blob).hexdigest() != sha:
             bad.append(rel)
     assert not bad, f"{ap.INTENTIONAL} sha differs from the tracked blob: {bad}"

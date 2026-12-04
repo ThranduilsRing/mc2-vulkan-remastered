@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-29 -->
 # Known issues (current)
 
-To report a new issue: [GitHub Issues](https://github.com/ThranduilsRing/mc2-opengl-remastered/issues)
+To report a new issue: [GitHub Issues](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues)
 
 Renderer reconciliation (2026-10-29): the owned GL execution backend is removed;
 Vulkan is unconditional (`GameOS/gameos/render_backend_select.cpp`). Historical
@@ -80,7 +80,7 @@ diagnostic; it does not select a renderer. Fatal VK failure has no GL fallback
 - **Torn grey scene on fail-soft — FIXED (historical: the GL fallback is gone, see tier1_env_vars.md "VK init failure policy") (VK-FAILSOFT-DISARM-1/2, `0c9723be`/`51942bd2`/`1c57d6f6`/`ad982de2`).** A session fail-soft used to flip present to GL while leaving the VK content family armed → VK-owned layers vanished, only residual GL VFX/decals remained (a torn half-grey scene, sometimes with pause-bobbing mechs on the GL path). Now `forceGLFallback` disarms the umbrella (complete GL scene instead), and present-level failures (minimized window, `NATIVE_WINDOW_IN_USE` swapchain flake) DEFER + retry instead of forcing GL — the session stays VK. See the "VK fail-soft semantics" section in `tier1_env_vars.md`.
 - **Weapon VFX under VK — all classes now composite (VFX-6/7, `f6e1b3d1`/`9963130479`).** Earlier only lasers showed: gosFX effect geometry (AC tracers, missile trails, muzzle flashes, explosions) draws at `theClipper->RenderNow()`, outside the objmgr IsHUD scope, into the discarded GL scene. Now that flush is routed through the composited tail (gated `MC2_VK_VFX`) with (ONE,ONE) additive pipes for muzzle-flash sprites.
 - **S2b grey transient (~1-in-4 real-time launches)** — historically an intermittent grey field launch. The `NATIVE_WINDOW_IN_USE` swapchain-flake-at-boot path was the leading mechanism and is now covered by the defer-retry fail-soft fix above; a live confirmation soak (repeated real-time launches at `ad982de2`+) is the remaining follow-up. If grey recurs, grab `debug_state/latest_render_state.json` immediately — the per-island `used_vulkan`/`fallback_reason` receipts distinguish a fail-soft from a genuine render bug.
-- **Former field-config gaps are superseded:** VK shadows are owned by `GameOS/gameos/gameos_graphics_shadow.cpp` and `vulkan_shadow_island_live.cpp`; HDRI upload/draw is owned by `vulkan_sky_island.cpp`. `Gates/gate_table.json` defaults `MC2_SHADOW_ENABLE` and `MC2_HDRI_SKY` ON. The July shadows-OFF/no-HDRI statement is not a current non-goal or parity blocker; fresh quality checks require captures.
+- **Former field-config gaps are superseded:** VK shadows are owned by `GameOS/gameos/vulkan_shadow_island_live.cpp`; HDRI upload/draw is owned by `vulkan_sky_island.cpp`. `Gates/gate_table.json` defaults `MC2_SHADOW_ENABLE` and `MC2_HDRI_SKY` ON. The July shadows-OFF/no-HDRI statement is not a current non-goal or parity blocker; fresh quality checks require captures.
 
 ---
 

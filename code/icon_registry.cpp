@@ -419,12 +419,34 @@ bool apply(aObject& widget, const aObject& source, long index, const Subject& su
     widget.setFileWidth(static_cast<float>(registry.edge)); widget.setFileHeight(static_cast<float>(registry.edge));
     // aObject adds 0.1 texel; preserve its old logical-pixel bias on upscaled art.
     const auto scale = pick.hud || pick.own ? AssetScale::Vec2{1.f, 1.f} : sourceScale[sheet];
-    widget.setUVs(icon->x + .1f * scale.x - .1f, icon->y + .1f * scale.y - .1f,
-                  icon->x + icon->width + .1f * scale.x - .1f, icon->y + icon->height + .1f * scale.y - .1f);
-    // The cell is the template's rect.
-    fitWidget(widget, static_cast<int>(source.width()), static_cast<int>(source.height()), icon->width, icon->height);
-    if (pick.hud) widget.setColor(0xffffffff);
-    return pick.hud != nullptr;
+    int left = 0, top = 0, right = icon->width, bottom = icon->height;
+    if (pick.named) {
+        // Loose icons can contain a mech in one corner of a larger black canvas.
+        int minX = right, minY = bottom, maxX = 0, maxY = 0;
+        for (int y = 0; y < bottom; ++y) {
+            for (int x = 0; x < right; ++x) {
+                const auto pixel = icon->pixels[static_cast<size_t>(y) * right + x];
+                if (!(pixel >> 24) || !(pixel & 0x00ffffffu)) continue;
+                minX = std::min(minX, x);
+                minY = std::min(minY, y);
+                maxX = std::max(maxX, x + 1);
+                maxY = std::max(maxY, y + 1);
+            }
+        }
+        if (minX < maxX && minY < maxY) {
+            left = minX;
+            top = minY;
+            right = maxX;
+            bottom = maxY;
+        }
+    }
+    const float biasX = .1f * scale.x - .1f, biasY = .1f * scale.y - .1f;
+    widget.setUVs(icon->x + left + biasX, icon->y + top + biasY,
+                  icon->x + right + biasX, icon->y + bottom + biasY);
+    fitWidget(widget, static_cast<int>(source.width()), static_cast<int>(source.height()), right - left, bottom - top);
+    const bool fullColor = pick.hud || pick.named;
+    if (fullColor) widget.setColor(0xffffffff);
+    return fullColor;
 }
 
 void blit(std::string sheet, long index, bool back, uint32_t* dest, int stride, int width, int height, std::string chassis) {
@@ -550,5 +572,6 @@ void shutdown() {
         page = 0;
     }
     texture = 0; registry = {}; damageIcons.clear(); sourceScale.clear(); namedPriority.clear(); warned.clear();
+    pilotKeyByName.clear();
 }
 }

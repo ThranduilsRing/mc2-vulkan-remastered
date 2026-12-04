@@ -904,7 +904,8 @@ fi
 [ -n "$JOBS" ] || JOBS="$(_default_jobs)"
 if [ "$JOBS" -gt 1 ]; then PARALLEL=1; fi
 # The outer board owns the host budget; each active row gets one worker.
-export MC2_TEST_JOBS=1
+export MC2_TEST_JOBS="${MC2_BOX_CONTRACT_TEST_JOBS:-1}"
+unset MC2_BOX_CONTRACT_TEST_JOBS
 if [ "$SELFTEST_RENDER" -eq 1 ]; then
     _selftest_rows
 else
@@ -1621,7 +1622,6 @@ run_nightly "abl_static_alloc"           "_host_need clang++ && py -3 -B -m pyte
 # (assembles release zips + launches a smoke; not an offline contract).
 # tools_tests retains its known-failure exit-code handling in lane_merge precheck.
 run_check "logistics_art"               "py -3 -B tools/test_cook_logistics_art.py -q -p no:cacheprovider"
-run_check_tri "kit_art"                 "py -3 scripts/run_tools_tests.py --suite art --timeout-s 900 --base \"$_ART_BASE\""
 run_check "scripts_tests"              "py -3 scripts/run_scripts_tests.py --base \"$_ART_BASE\""
 run_check_tri "tools_tests"            "py -3 scripts/run_tools_tests.py --timeout-s 900 --base \"$_ART_BASE\""
 run_nightly "anim_parity"                 "py -3 -B -m pytest tools/anim_parity/test_audit.py tools/content_pipeline/tests -q -p no:cacheprovider"

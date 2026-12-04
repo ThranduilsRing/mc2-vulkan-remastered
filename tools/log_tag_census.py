@@ -131,8 +131,7 @@ def census_of_text(text: str):
 
 
 def tracked(exts):
-    r = subprocess.run(["git", "-C", ROOT, "ls-files"], stdout=subprocess.PIPE, text=True, errors="replace",
-                       **console_child.child_kwargs(redirected=True))
+    r = console_child.run_console(subprocess.run, ["git", "-C", ROOT, "ls-files"], stdout=subprocess.PIPE, text=True, errors="replace")
     return [f for f in r.stdout.split() if f.endswith(exts) and not f.startswith(SKIP_PREFIX)]
 
 

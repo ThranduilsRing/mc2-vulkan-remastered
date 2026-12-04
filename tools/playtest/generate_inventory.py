@@ -1,6 +1,5 @@
 """Read-only playtest inventory checks; trigger: tools/playtest/, package script."""
 import argparse
-import ast
 from collections import Counter, defaultdict
 import csv
 import hashlib
@@ -16,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
 import make_playtest_package as package
 sys.path.insert(0, str(package.REPOSITORY))
 from tools.mc2data import stock_missions, stock_corpus
+import console_child  # noqa: E402
 
 GOLDEN = Path(os.environ.get('MC2_PLAYTEST_GOLDEN', 'A:/Games/mc2-opengl/mc2-win64-v0.4c'))
 EXTRACT = Path(os.environ['MC2_PLAYTEST_EXTRACT']) if os.environ.get('MC2_PLAYTEST_EXTRACT') else None
@@ -54,8 +54,7 @@ def check_rule(rel, row, rule, source, executable, intentional, files):
         if intentional.get(rel) != row['sha256']:
             raise ValueError('tree intentional hash mismatch: ' + rel)
     elif check == 'commit-blob':
-        blob = subprocess.check_output(['git', '-C', str(package.REPOSITORY), 'show', executable + ':' + rel],
-            **package.console_child.child_kwargs(redirected=True))
+        blob = console_child.run_console(subprocess.check_output, ['git', '-C', str(package.REPOSITORY), 'show', executable + ':' + rel])
         if hashlib.sha256(blob).hexdigest() != row['sha256']:
             raise ValueError('commit blob mismatch: ' + rel)
     elif check.startswith('canonical-and-'):
@@ -326,63 +325,8 @@ def generate_inventory(source, golden, extract):
 
 
 def git(*args):
-    return subprocess.check_output(['git', '-C', str(package.REPOSITORY), *args],
-        text=True, **package.console_child.child_kwargs(redirected=True)).strip()
-
-
-def kit_sources():
-    ph = ('concrete_panels worn_corrugated_iron weathered_planks rough_wood hessian_230 '
-          'gravel_road rubberized_track metal_plate red_brick_03 japanese_stone_wall '
-          'granite_wall marble_01 clay_roof_tiles_02 roof_slates_03 precast_concrete_wall '
-          'concrete_block_wall concrete_slab_wall').split()
-    acg = 'CorrugatedSteel009 PaintedMetal002 PaintedMetal003 Metal052C Metal061B'.split()
-    assets = ph + acg + ['uploads_files_4996646_Broadleaf_GLTF']
-    commits = set(git('log', '--format=%H', '--ancestry-path',
-        '9711e7083^..9f71cda79', '--', 'tools/scifi_kit', 'data/kit').splitlines())
-    for name in ('industrial-kit.json', 'vehicle-kit.json'):
-        manifest = json.loads((package.REPOSITORY / 'data/kit' / name).read_text())
-        commits.update(v for k, v in manifest.items() if k.endswith('source_bake_commit'))
-    used = {asset: [] for asset in assets}
-    for commit in sorted(commits):
-        text = git('show', commit + ':tools/scifi_kit/art/material_sources.py')
-        for call in ast.walk(ast.parse(text)):
-            if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name):
-                continue
-            index = {'ph': 1, 'acg': 1, 'phc': 0}.get(call.func.id)
-            if index is None:
-                continue
-            asset = ast.literal_eval(call.args[index])
-            if asset not in used:
-                raise ValueError(f'unapproved bake source: {commit}: {asset}')
-            if commit not in used[asset]:
-                used[asset].append(commit)
-    rows = []
-    for asset in assets:
-        site = 'Poly Haven' if asset in ph else 'ambientCG' if asset in acg else 'CGTrader'
-        url = ('https://polyhaven.com/a/' + asset if asset in ph else
-               'https://ambientcg.com/view?id=' + asset if asset in acg else
-               'https://www.cgtrader.com/')
-        rows.append(dict(asset=asset, site=site, URL=url,
-            licence='CC0 1.0' if site != 'CGTrader' else 'CC0 1.0 per owner ruling 2026-11-16',
-            evidence=['gameasset-inventory-2026-10-21.md (E archive plans)',
-                'provenance.json (G drive mc2-assets/pbr/polyhaven; nine civil sets)']
-                if site == 'Poly Haven' else ['Owner ruling 2026-11-16'] if site == 'CGTrader'
-                else ['gameasset-inventory-2026-10-21.md (E archive plans)'],
-            bake_commits=used[asset]))
-    (package.PERMISSIONS.parent / 'kit_cc0_sources.json').write_text(json.dumps(rows, indent=2) + '\n')
-    permissions = json.loads(package.PERMISSIONS.read_text())
-    for mod in ('mc2-industrial-kit', 'mc2-vehicle-kit'):
-        permissions[mod] = dict(bundle=True,
-            permission_source='Owner playtester-build-1 brief, 2026-11-15; owner CC0 source ruling 2026-10-21',
-            terms='CC0 1.0 sources; original kit geometry/shaders; attribution given',
-            author='MC2 remaster asset contributors; Poly Haven; ambientCG',
-            credits_file='CREDITS.txt', provenance='tools/playtest/kit_cc0_sources.json')
-    permissions['owner-cc0-trees'] = dict(bundle=True, kind='loose',
-        permission_source='Owner ruling 2026-11-16 (CGTrader Broadleaf pack is CC0)',
-        terms='CC0 1.0', author='CGTrader Broadleaf pack contributors; MC2 remaster asset contributors',
-        credits_file='CREDITS.txt', provenance='tools/playtest/kit_cc0_sources.json#uploads_files_4996646_Broadleaf_GLTF')
-    package.PERMISSIONS.write_text(json.dumps(permissions, indent=2) + '\n')
-    return {'sources': len(rows), 'commits': len(commits), 'status': 'PASS'}
+    return console_child.run_console(subprocess.check_output, ['git', '-C', str(package.REPOSITORY), *args],
+        text=True).strip()
 
 
 def audit_packets(source):
@@ -411,7 +355,6 @@ def main():
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--receipt', type=Path, required=True)
     parser.add_argument('--pin-credits', action='store_true')
-    parser.add_argument('--kit-sources', action='store_true')
     parser.add_argument('--inventory', action='store_true')
     parser.add_argument('--golden', type=Path, default=GOLDEN)
     parser.add_argument('--extract', type=Path, default=EXTRACT)
@@ -426,11 +369,6 @@ def main():
         args.receipt.write_text(json.dumps(receipt, indent=2) + '\n', encoding='utf-8')
         print(json.dumps(receipt, indent=2))
         return int(result['status'] != 'PASS')
-    if args.kit_sources:
-        result = kit_sources()
-        args.receipt.write_text(json.dumps(result) + '\n')
-        print(f"R4 sources={result['sources']} commits={result['commits']}")
-        return 0
     if args.pin_credits:
         permissions = json.loads(args.permissions.read_text())
         count = 0
