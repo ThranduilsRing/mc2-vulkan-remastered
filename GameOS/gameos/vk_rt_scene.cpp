@@ -223,6 +223,8 @@ public:
     std::deque<uint32_t> freeSlots;                 // left slots, reused FIFO once nextSlot reached kMoverSlots
     std::vector<OwnedBuffer> moverInst;             // per frame slot: the TLAS build input (host-written; the slot's previous submit retired)
     std::vector<uint32_t> moverInstCap;             // instances per moverInst
+    std::vector<uint64_t> moverInstFrame;           // the frame that last wrote each moverInst (a same-frame rebuild takes a fresh buffer)
+    uint32_t moverInstSameFrame = 0;                // same-frame fresh buffers taken (logged, rate-limited)
     std::vector<VkAccelerationStructureInstanceKHR> instStage;
     AccelStructure moverTlas;
     bool moverTlasDirty = true;
@@ -2009,10 +2011,13 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (s.moverInst.size() < fc.framesInFlight) {
         s.moverInst.resize(fc.framesInFlight);
         s.moverInstCap.resize(fc.framesInFlight, 0);
+        s.moverInstFrame.resize(fc.framesInFlight, UINT64_MAX);
     }
     const uint32_t fs = slot % static_cast<uint32_t>(s.moverInst.size());
     bool ok = count > 0;
-    if (ok && s.moverInstCap[fs] < count) {
+    if (ok && moverInstancesNeedFresh(s.moverInstCap[fs], count, s.moverInstFrame[fs], frame)) {
+        if (s.moverInstFrame[fs] == frame && ++s.moverInstSameFrame <= 8)
+            MC2_EVENT(Vk, "VK_RT_SCENE", 1, "mover instances same-frame rebuild frame={} slot={} count={} n={}", frame, fs, count, s.moverInstSameFrame);
         if (s.moverInst[fs]) ctx->retire(std::move(s.moverInst[fs]));
         const uint32_t cap = std::max<uint32_t>(count + count / 2, 64);
         s.moverInstCap[fs] = 0;
@@ -2025,6 +2030,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     }
     const VkDeviceAddress instBase = ok ? s.moverInst[fs].deviceAddress() : 0;
     if (ok) ok = s.moverInst[fs].upload(s.instStage.data(), static_cast<VkDeviceSize>(count) * kInstanceBytes);
+    if (ok) s.moverInstFrame[fs] = frame;
     if (ok) {
         BuildFlags flags;
         flags.preferFastTrace = false;   // a handful of movers, rebuilt whenever a pose changed: build speed wins

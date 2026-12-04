@@ -21,6 +21,13 @@ void model(float tx, float ty, float tz, float out[16]) {
 }
 }  // namespace
 
+TEST_CASE("rt scene: a second mover TLAS build in one frame never overwrites the instance buffer the first build reads") {
+    CHECK_FALSE(moverInstancesNeedFresh(64, 10, 41, 42));   // first build of the frame: the slot's buffer is free to rewrite
+    CHECK(moverInstancesNeedFresh(64, 10, 42, 42));         // same frame (publish dirtied the TLAS): fresh buffer
+    CHECK(moverInstancesNeedFresh(8, 10, 41, 42));          // growth
+    CHECK_FALSE(moverInstancesNeedFresh(64, 10, UINT64_MAX, 0));   // never written
+}
+
 TEST_CASE("rt scene: demand requires capability and a registered consumer") {
     Demand d;
     CHECK_FALSE(d.needed(false));
