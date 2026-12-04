@@ -48,6 +48,7 @@ std::size_t cost(const DocumentCommand& command)
     return std::visit([](const auto& c) {
         using T = std::decay_t<decltype(c)>;
         if constexpr (std::is_same_v<T, SetTextCommand>) return cost(c) + sizeof(DocumentCommand) - sizeof(c);
+        else if constexpr (std::is_same_v<T, TerrainCommand>) return sizeof(DocumentCommand) + c.capacity() * sizeof(TerrainChange);
         else return sizeof(c) + c.label.capacity() + cost(c.before) + cost(c.after);
     }, command);
 }
@@ -91,8 +92,32 @@ std::expected<void, LoadError> CommandHistory::apply(const DocumentCommand& comm
     return std::visit([&](const auto& c) -> std::expected<void, LoadError> {
         using T = std::decay_t<decltype(c)>;
         if constexpr (std::is_same_v<T, SetTextCommand>) return document_.assign(c.field, forward ? c.after : c.before);
+        else if constexpr (std::is_same_v<T, TerrainCommand>) {
+            auto packet = document_.terrainPacket_;
+            for (const auto& change : c)
+                std::ranges::copy(forward ? change.after : change.before, packet.begin() + change.offset);
+            return document_.restoreTerrain(std::move(packet));
+        }
         else return document_.restore(forward ? c.after : c.before);
     }, command);
+}
+std::expected<void, LoadError> CommandHistory::setTerrain(std::span<const std::byte> packet)
+{
+    const auto before = std::span(document_.terrainPacket_);
+    if (packet.size() != before.size())
+        return std::unexpected(LoadError{"Packet0", "terrain_dimension_changed", 0});
+    TerrainCommand changes;
+    for (std::size_t offset = 0; offset < packet.size(); offset += terrainTileBytes) {
+        const auto oldTile = before.subspan(offset, terrainTileBytes);
+        const auto newTile = packet.subspan(offset, terrainTileBytes);
+        if (std::ranges::equal(oldTile, newTile)) continue;
+        auto& change = changes.emplace_back();
+        change.offset = offset;
+        std::ranges::copy(oldTile, change.before.begin());
+        std::ranges::copy(newTile, change.after.begin());
+    }
+    if (changes.empty()) return {};
+    return commit(std::move(changes));
 }
 std::expected<void, LoadError> CommandHistory::commit(DocumentCommand command)
 {

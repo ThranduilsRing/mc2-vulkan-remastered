@@ -123,13 +123,15 @@ std::expected<PacketArchive, LoadError> decodePak(std::vector<std::byte> bytes)
 }
 
 std::expected<std::vector<std::byte>, LoadError> encodePlacements(
-    const PacketArchive& source, std::span<const std::byte> placements)
+    const PacketArchive& source, std::span<const std::byte> placements, std::span<const std::byte> terrain)
 {
     const auto fail = [](std::string reason) { return std::unexpected(LoadError{"Packet1", std::move(reason), 0}); };
     if (source.packets.size() < 2 || placements.size() > packetByteLimit) return fail("packet_size_limit");
     if (!placements.empty() && (placements.size() < 4 || u32(placements, 0) > nodeLimit ||
         placements.size() != 4 + static_cast<std::size_t>(u32(placements, 0)) * 40)) return fail("placement_count_mismatch");
-    if (std::ranges::equal(placements, source.packets[1].decoded)) return source.originalBytes;
+    const bool terrainChanged = !terrain.empty() && !std::ranges::equal(terrain, source.packets[0].decoded);
+    const bool placementsChanged = !std::ranges::equal(placements, source.packets[1].decoded);
+    if (!terrainChanged && !placementsChanged) return source.originalBytes;
     const auto tableEnd = u32(source.originalBytes, 4);
     std::vector<std::byte> output(source.originalBytes.begin(), source.originalBytes.begin() + tableEnd);
     const auto put = [&](std::size_t offset, std::uint32_t value) {
@@ -137,10 +139,11 @@ std::expected<std::vector<std::byte>, LoadError> encodePlacements(
     };
     for (std::size_t i = 0; i < source.packets.size(); ++i) {
         const auto& packet = source.packets[i];
-        const auto bytes = i == 1 ? placements : std::span(source.originalBytes).subspan(packet.encoded.begin, packet.encoded.end - packet.encoded.begin);
+        const bool edited = (i == 0 && terrainChanged) || (i == 1 && placementsChanged);
+        const auto bytes = edited ? (i == 0 ? terrain : placements) :
+            std::span(source.originalBytes).subspan(packet.encoded.begin, packet.encoded.end - packet.encoded.begin);
         if (bytes.size() > pakByteLimit - output.size()) return fail("file_size_limit");
-        // Edited placements use raw storage; other packets retain their exact compression payloads.
-        const auto storage = i == 1 ? (bytes.empty() ? 7U : 0U) : packet.storage;
+        const auto storage = edited ? (bytes.empty() ? 7U : 0U) : packet.storage;
         put(8 + i * 4, static_cast<std::uint32_t>(output.size()) | (storage << 29));
         output.insert(output.end(), bytes.begin(), bytes.end());
     }

@@ -33,7 +33,7 @@ StructuralState MissionDocument::structuralState() const
 
 std::expected<void, LoadError> MissionDocument::restore(const StructuralState& state)
 {
-    auto encoded = encodePlacements(pak_, state.placements);
+    auto encoded = encodePlacements(pak_, state.placements, terrainPacket_);
     if (!encoded) return std::unexpected(encoded.error());
     syntax_ = state.syntax;
     entities_ = state.entities;
