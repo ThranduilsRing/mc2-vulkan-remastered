@@ -214,6 +214,7 @@ RELEASE_PAKS="$RELEASE_PAKS" py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAI
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
 part=0
 for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
+    case "${pak##*/}" in shared-*) continue ;; esac
     part=$((part + 1))
     files=("paks/${pak##*/}")
     if [ "$part" -eq 1 ]; then files+=(paks/pack-manifest.json); fi
@@ -221,9 +222,7 @@ for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
 done
 rm -f "$OUTDIR/mc2-gamedata.zip"
 rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
-if [ -d "$STAGE/gamedata/data/model_overrides" ]; then
-    ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
-fi
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
 # data/hdr and data/textures are split out so mc2-gamedata.zip stays under GitHub's 2 GiB asset cap.
 rm -f "$OUTDIR/mc2-gamedata-pt3.zip" "$OUTDIR/mc2-gamedata-pt4.zip"
 ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt3.zip" data/hdr ) >/dev/null

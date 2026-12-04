@@ -619,8 +619,7 @@ def auto_import(deploy):
 
 def release_campaigns(source_root, deploy, output, source_paks=None):
     """Import the source inventory and package the selected FITs and their layers."""
-    import release_asset_guard
-    from assets.pack_assets import dedupe_release_mods, pack_release_base, pack_release_data
+    from assets.pack_assets import pack_release_base
 
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
@@ -681,8 +680,19 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
 
     if source_paks:
         pack_release_base(deploy, source_paks)
-        dedupe_release_mods(deploy, manifests)
-    packs = {}
+    write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods)
+
+
+def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods):
+    import release_asset_guard
+    from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
+
+    repo = Path(__file__).resolve().parents[1]
+    inventory = repo / "docs/release-campaigns.md"
+    sound = pack_release_sound(deploy, manifests)
+    shared, mounts = pack_shared_release_data(deploy, manifests)
+    shared.update(sound)
+    packs = dict(shared)
     for mod in manifests:
         for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
             packs[f"mods/{mod.name}/{rel}"] = record
@@ -721,8 +731,13 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
                 budget += cost
 
             write("docs/release-campaigns.md", path=inventory)
+            for rel in shared:
+                write(rel, deploy / rel)
             for mod, manifest in manifests.items():
                 write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
+                if mod.name in mounts:
+                    write(f"mods/{mod.name}/.release-shared",
+                          data=("\n".join(mounts[mod.name]) + "\n").encode("ascii"))
                 for rel in packs:
                     if rel.startswith(f"mods/{mod.name}/"):
                         write(rel, deploy / rel)
