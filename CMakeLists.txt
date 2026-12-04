@@ -7,7 +7,7 @@ if(CMAKE_VERSION VERSION_LESS 3.25)
 endif()
 cmake_policy(SET CMP0079 NEW)
 include(cmake/Mc2Vcpkg.cmake)
-project(mc2 VERSION 0.5.2)
+project(mc2 VERSION 0.1.0)
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
 # sccache cannot cache a compile that writes the shared compiler PDB (/Zi + /Fd), so the cached tree swaps /Zi for /Z7 (debug info

@@ -46,7 +46,7 @@ def _foreground_mc2():
     pyautogui/mss grab the desktop composite and a non-activated window still
     renders. The find-window walk is kept because callers may want the hwnd.
     """
-    for title in ("mc2", "MechCommander 2", "mc2 - Remastered"):
+    for title in ("MechCommander 2 Vulkan 0.1", "mc2", "MechCommander 2", "mc2 - Remastered"):
         hwnd = _user32.FindWindowW(None, title)
         if hwnd:
             if nofocus.set_foreground_window(hwnd):
