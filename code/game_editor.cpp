@@ -6,6 +6,7 @@
 #include "diagnostic_trace.h"
 #include "vk_scene_renderer.h"
 #include "gameplay_pick.h"
+#include "team.h"
 #include "mapdata.h"
 #include "terrtxm.h"
 #include "../GameOS/gameos/gos_terrain_indirect.h"
@@ -41,6 +42,7 @@ using namespace editor::document;
 std::unique_ptr<MissionDocument> document;
 std::unique_ptr<CommandHistory> history;
 std::unordered_map<std::uint64_t, GameObject*> objects;
+std::unordered_map<std::uint64_t, std::int64_t> sceneTeams;
 EntityId selected;
 Transform draft;
 std::uint64_t revision = ~std::uint64_t{};
@@ -105,7 +107,7 @@ void leave() {
     placementOpen = placementArmed = false;
     placementEntry = nullptr;
     placementCatalog.reset(); placementPolicy.reset();
-    objects.clear(); history.reset(); document.reset();
+    objects.clear(); sceneTeams.clear(); history.reset(); document.reset();
     selected = {}; status.clear(); revision = ~std::uint64_t{};
     GuiRuntime::SetEditorMode(false);
     mission->editorMode = false;
@@ -126,9 +128,10 @@ void logSelection() {
     const bool matches = object &&
         glm::distance(object->getPosition(), glm::vec3(entity->position[0], entity->position[1], entity->position[2])) < .01f &&
         std::abs(std::remainder(object->getRotation() - entity->rotation, 360.0)) < .01;
-    std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d yaw=%.3f\n",
+    std::fprintf(stderr, "Editor document sync: revision=%llu objects=%zu selected=%llu x=%.3f matches=%d yaw=%.3f team=%lld live_team=%ld\n",
         static_cast<unsigned long long>(document->revision()), document->entities().size(),
-        static_cast<unsigned long long>(selected.value), entity->position[0], matches, entity->rotation);
+        static_cast<unsigned long long>(selected.value), entity->position[0], matches, entity->rotation,
+        static_cast<long long>(entity->team), object ? object->getTeamId() : -2L);
 }
 
 void select(EntityId id) {
@@ -204,6 +207,21 @@ void placeObject(const glm::vec3& hit) {
     if (ui_script::enabled())
         std::fprintf(stderr, "Editor placed: stem=%s id=%llu\n", placementEntry->stem.c_str(),
             static_cast<unsigned long long>(selected.value));
+}
+void drawTeam(const Entity& entity) {
+    if (entity.packetRecord && (!placementCatalog ||
+        std::ranges::none_of(placementCatalog->entries(), [&](const auto& entry) {
+            return entry.id == entity.objectNumber && entry.alignable;
+        }))) return;
+    const auto preview = entity.team < 0 ? "Neutral" : "Team " + std::to_string(entity.team);
+    if (!ImGui::BeginCombo("Alignment", preview.c_str())) return;
+    for (long team = entity.packetRecord ? -1L : 0L; team < MAX_TEAMS; ++team) {
+        if (team >= 0 && !Team::teams[team]) continue;
+        const auto label = team < 0 ? "Neutral" : "Team " + std::to_string(team);
+        if (ImGui::Selectable(label.c_str(), team == entity.team) && team != entity.team)
+            result(history->setTeam(entity.id, team));
+    }
+    ImGui::EndCombo();
 }
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
@@ -524,6 +542,7 @@ void sync() {
         const auto* entity = document->entity({id});
         object->setExists(entity != nullptr);
         if (!entity) continue;
+        if (sceneTeams.at(id) != entity->team) reload = true;
         object->setPosition(glm::vec3(entity->position[0], entity->position[1], entity->position[2]));
         object->setRotation(static_cast<float>(entity->rotation));
         object->setSelected(selected.value == id);
@@ -547,6 +566,7 @@ void bind() {
         }
     }
     objects.clear();
+    sceneTeams.clear();
     std::unordered_set<GameObject*> used;
     for (const auto& entity : document->entities()) {
         GameObject* match = nullptr;
@@ -562,7 +582,11 @@ void bind() {
                 best = std::min(best, distance); match = candidate;
             }
         }
-        if (match) { objects.emplace(entity.id.value, match); used.insert(match); }
+        if (match) {
+            objects.emplace(entity.id.value, match);
+            sceneTeams.emplace(entity.id.value, entity.team);
+            used.insert(match);
+        }
     }
     revision = ~std::uint64_t{};
 }
@@ -842,6 +866,7 @@ void draw() {
                 const Entity source = *entity;
                 ImGui::Text("Object %u | ID %llu | Team %lld", entity->objectNumber,
                     static_cast<unsigned long long>(selected.value), static_cast<long long>(entity->team));
+                drawTeam(source);
                 ImGui::InputDouble("X", &draft.position[0]);
                 ImGui::InputDouble("Y", &draft.position[1]);
                 ImGui::InputDouble("Z", &draft.position[2]);
