@@ -16,7 +16,7 @@ nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
 Windows-only behaviour (window focus, firewall, owner-test) is not covered: those rows stay on the Windows PC.
 """
-import argparse, base64, hashlib, io, json, os, random, re, shutil, subprocess, sys, tarfile, tempfile, time
+import argparse, base64, hashlib, io, json, os, random, re, shlex, shutil, subprocess, sys, tarfile, tempfile, time, uuid
 from contextlib import nullcontext
 from functools import lru_cache
 from pathlib import Path
@@ -57,7 +57,7 @@ RC_BOX_INFRA = 77       # the box refused to start: /workspace has less than the
 RC_STALLED = 79         # a build/unit row held the box build ticket with no log progress for 10 min (own child ended, ticket released)
 RC_NO_BASELINE = 78    # determinism/saveload row refused: no Linux baseline file recorded
 NEWEST_BOX_CLANG_FIX = "ee183497d"   # last nifty commit that kept the Linux clang build green (BRIDGE diag tag); older tips cannot build on the box
-SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"]
+SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "StrictHostKeyChecking=accept-new"]
 SSH_POOL = Path(build_tokens.OPS if os.name == "nt" else "/tmp") / "box_ssh"
 SSH_REPO = Path(__file__).resolve().parents[1]
 # `--gate` with no rows: the headless determinism rows the PC gate runs plus the two saveload pins (tests/*/linux baselines)
@@ -163,11 +163,11 @@ bq_unguard() { [ -n "${WD:-}" ] && { kill "$WD" 2>/dev/null; wait "$WD" 2>/dev/n
 bq_release() { [ -n "$TK" ] && rm -f "$TK"; TK=""; }
 '''
 
-# Client tie (owner P0): a foreground run is a child of its ssh session. When the local box_run dies the session's sshd exits and this
-# script would run on as an orphan; the watchdog ends the whole session group. A queued (pueue) task is detached by design: no tie.
+# Retain the watchdog for direct foreground callers. Blocking box_run jobs
+# have their own session and explicitly opt out.
 CLIENT_TIE = r'''
 _pp=$(ps -o ppid= -p $PPID 2>/dev/null | tr -d ' ')
-if [ -n "$_pp" ] && [ "$_pp" != 1 ] && ps -o comm= -p "$_pp" 2>/dev/null | grep -q '^sshd'; then
+if [ -z "${BOX_JOB:-}" ] && [ -n "$_pp" ] && [ "$_pp" != 1 ] && ps -o comm= -p "$_pp" 2>/dev/null | grep -q '^sshd'; then
   ( watchdog=$BASHPID
     while [ "$(ps -o ppid= -p "$watchdog" | tr -d ' ')" = "$$" ]; do
       if ! kill -0 "$_pp" 2>/dev/null; then
@@ -444,6 +444,9 @@ print("digest=%s stock=%s baseline=%s problems=%d" % (fp["digest"], fp["stock_di
 sys.exit(7 if want and want != fp["digest"] else 0)'
 RIDX=0
 for row in "${ROWS[@]}"; do
+  if [ -n "${BOX_JOB:-}" ] && [ "$RIDX" != 0 ]; then
+    checkpoint "$OUT" "$BOX_JOB" "$RIDX" || exit 77
+  fi
   RIDX=$((RIDX+1))
   if [[ "$row" =~ ^mission-load:mc2_[a-z0-9]+(,mc2_[a-z0-9]+){0,3}$ ]]; then
     IFS=, read -ra missions <<< "${row#mission-load:}"
@@ -596,6 +599,9 @@ for row in "${ROWS[@]}"; do
   [ $rc = 0 ] || RES=1
   tick "row:$name"
 done
+if [ -n "${BOX_JOB:-}" ] && [ "$RIDX" != 0 ]; then
+  checkpoint "$OUT" "$BOX_JOB" "$RIDX" || exit 77
+fi
 # keep run_smoke reports, drop the heavy per-run logs unless asked
 [ -d $S/smoke_logs ] && cp -a $S/smoke_logs $OUT/ 2>/dev/null
 grep -a -h "DEPLOY_FINGERPRINT\|BUILD_FINGERPRINT" $OUT/*.log 2>/dev/null | sort -u | head -3 | cut -c1-200
@@ -747,6 +753,46 @@ BACK = ("set -euo pipefail; cd {out}; mkdir -p .tails; for f in *.log; do if [ -
         "find . -type f \\( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' "
         "-o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \\) | tar cf - -T -")
 
+# The ordered tar deltas are immutable once published. ctime also catches files
+# copied with their original timestamps (such as smoke reports).
+CHECKPOINT = r'''
+checkpoint() (
+  set -euo pipefail
+  cd "$1"
+  job=$2; part=$3
+  mkdir -p .tails
+  for log in *.log; do
+    if [ -f "$log" ] && [ "$log" -nt "$job/mark" ]; then
+      tail -n 200 "$log" > ".tails/$log"
+    fi
+  done
+  find . -type f -cnewer "$job/mark" \( -name '*.tsv' -o -name '*.json' -o -name '*.png' -o -name '*.jpg' \
+    -o -name '*.nsys-rep' -o -path './nvprof_*/gpu_passes.txt' -o -path './.tails/*' \) -print0 |
+    tar cf "$job/$part.tmp" --null -T -
+  mv "$job/$part.tmp" "$job/$part.tar"
+  touch "$job/mark"
+)
+'''
+
+JOB = CHECKPOINT + r'''
+set -o pipefail
+export BOX_JOB=$1
+out=$2
+shift 2
+exec 6>"$BOX_JOB/lock"
+flock -n 6 || exit 0
+[ ! -e "$BOX_JOB/started" ] || exit 0
+touch "$BOX_JOB/started"
+touch "$BOX_JOB/mark"
+export -f checkpoint
+"$@" 6>&-
+rc=$?
+cp "$BOX_JOB/run.log" "$out/run.log"
+checkpoint "$out" "$BOX_JOB" final || rc=77
+printf '%s\n' "$rc" > "$BOX_JOB/rc.tmp"
+mv "$BOX_JOB/rc.tmp" "$BOX_JOB/rc"
+'''
+
 
 def rows_b64(rows):
     return base64.b64encode("\n".join(rows).encode()).decode()
@@ -780,6 +826,102 @@ from smoke_lib.paths import PROOF_ROOT
 def local_reports(repo, sha8):
     """Where the fetched reports land: the proofs archive, never the worktree (a copy under <repo>/proofs gets committed)."""
     return Path(os.environ.get("MC2_BOX_PROOFS", (PROOF_ROOT + '/box'))) / Path(repo).resolve().name / sha8
+
+
+def retry_ssh(cmd, **kwargs):
+    for attempt in range(4):
+        try:
+            result = run(cmd, timeout=60, **kwargs)
+            if result.returncode:
+                raise OSError(f"ssh rc={result.returncode}: {result.stderr!r}"[-400:])
+            return result.stdout
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            if attempt == 3:
+                raise OSError(f"box transfer failed after 4 attempts: {exc}") from exc
+            print(f"[box_run] SSH retry {attempt + 1}: {exc}", flush=True)
+            time.sleep(2 ** attempt)
+
+
+def launch_job(job, script, args, out_remote):
+    # A dropped launch acknowledgement can be retried with the same run ID.
+    # Validate the script before starting, even if SSH delivered a partial stdin.
+    data = REMOTE.encode()
+    digest = hashlib.sha256(data).hexdigest()
+    launch = (f"set -e; mkdir -p {job} {out_remote}; "
+              f"cat > {script}.new.$$; "
+              f"test \"$(sha256sum {script}.new.$$ | cut -d' ' -f1)\" = {digest}; "
+              f"mv {script}.new.$$ {script}; "
+              f"setsid -f bash -c {shlex.quote(JOB)} box-job {job} {out_remote} "
+              f"{args} </dev/null >>{job}/run.log 2>&1")
+    retry_ssh([*SSH_STDIN, launch], input=data, capture_output=True)
+
+
+def copy_part(job, name, length, local_out):
+    part = local_out / f".{name}.part"
+    receipt = local_out / f".{name}.copied"
+    if receipt.exists():
+        return
+    for attempt in range(4):
+        offset = part.stat().st_size if part.exists() else 0
+        if offset < length:
+            try:
+                with part.open("ab") as stream:
+                    run([*SSH, f"tail -c +{offset + 1} {job}/{name}.tar"],
+                        stdout=stream, stderr=subprocess.PIPE, timeout=180, long_lived=True)
+            except (OSError, subprocess.TimeoutExpired):
+                pass  # SSH's stdout already contains the received prefix.
+        if part.exists() and part.stat().st_size == length:
+            with tarfile.open(part) as archive:
+                archive.extractall(local_out, filter="data")
+            receipt.touch()
+            part.unlink()
+            print(f"[box_run] copied checkpoint {name}", flush=True)
+            return
+        if attempt < 3:
+            time.sleep(2 ** attempt)
+    raise OSError(f"copy-back of checkpoint {name} incomplete after 4 attempts")
+
+
+def attach_job(job, local_out):
+    local_out.mkdir(parents=True, exist_ok=True)
+    lock = build_tokens._lock_file(local_out / ".attach.lock")
+    if lock is None:
+        raise OSError(f"another client is already retrieving {local_out}")
+    with lock:
+        return poll_job(job, local_out)
+
+
+def poll_job(job, local_out):
+    # Poll with a short SSH request. The delay runs remotely so the SSH
+    # session can be interrupted and re-opened without impacting the worker.
+    poll = (f"sleep 2; cd {job} || exit 1; "
+            "if [ -f rc ]; then printf 'rc '; cat rc; "
+            "elif [ ! -f started ]; then echo pending; "
+            "elif flock -n lock true; then printf 'rc '; cat rc 2>/dev/null || echo 77; fi; "
+            "for f in *.tar; do [ ! -f \"$f\" ] || stat -c '%n %s' \"$f\"; done")
+    deadline = time.monotonic() + 60
+    while True:
+        rc, parts = None, []
+        for line in retry_ssh([*SSH, poll], capture_output=True, text=True).splitlines():
+            name, _, size = line.partition(" ")
+            if line == "pending":
+                if time.monotonic() >= deadline:
+                    raise OSError("detached box worker did not start")
+            elif name == "rc" and size.isdigit():
+                rc = int(size)
+            elif re.fullmatch(r"(\d+|final)\.tar", name) and size.isdigit():
+                parts.append((name[:-4], int(size)))
+            else:
+                raise OSError(f"invalid box checkpoint status: {line!r}")
+        for name, size in sorted(parts, key=lambda p: int(p[0]) if p[0].isdigit() else float("inf")):
+            copy_part(job, name, size, local_out)
+        if rc is not None:
+            if rc != RC_BOX_INFRA and not any(name == "final" for name, _ in parts):
+                raise OSError("box job finished without a final checkpoint")
+            log = local_out / ".tails" / "run.log"
+            if log.exists():
+                print(log.read_text(errors="replace").rstrip())
+            return rc
 
 
 def fetch_back(out_remote, local_out):
@@ -896,7 +1038,9 @@ def check_behind_box_fix(repo):
 
 
 def box_has(sha):
-    return run([*SSH, f"git -C {MIRROR} cat-file -e {sha}^{{commit}}"], capture_output=True).returncode == 0
+    cmd = (f"git -C {MIRROR} rev-parse --git-dir >/dev/null && "
+           f"{{ if git -C {MIRROR} cat-file -e {sha}^{{commit}} 2>/dev/null; then echo present; fi; }}")
+    return retry_ssh([*SSH, cmd], capture_output=True, text=True).strip() == "present"
 
 
 def bundle_exclusions(repo):
@@ -904,12 +1048,16 @@ def bundle_exclusions(repo):
     1.4 GB history, which held every SSH token for 10+ minutes and idled the box GPUs (owner 12-03). Retry the listing, then fall
     back to a local base the box is known to have; with neither, refuse instead of sending full history."""
     for attempt in range(3):
-        p = run([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"], capture_output=True, text=True)
-        have = p.stdout.split() if p.returncode == 0 else []
+        try:
+            have = retry_ssh([*SSH, f"git -C {MIRROR} for-each-ref --format='%(objectname)'"],
+                             capture_output=True, text=True).split()
+        except OSError:
+            break  # Transport retries exhausted. Try a known base below.
         excl = ["^" + h for h in have if console_child.run_console(subprocess.run, ["git", "-C", str(repo), "cat-file", "-e", h + "^{commit}"], capture_output=True).returncode == 0]
         if excl:
             return have, excl
-        time.sleep(10 * (attempt + 1))
+        if attempt < 2:
+            time.sleep(2 ** attempt)
     for base in ("origin/main", "claude/nifty-mendeleev", "claude/play-1113"):
         try:
             sha = git("rev-parse", "--verify", "-q", base + "^{commit}", repo=repo)
@@ -917,7 +1065,7 @@ def bundle_exclusions(repo):
             continue
         if sha and box_has(sha):
             return [], ["^" + sha]
-    raise RuntimeError("BOX_INFRA: cannot learn which commits the box mirror has; refusing to send the full history")
+    raise OSError("cannot learn which commits the box mirror has; refusing to send the full history")
 
 
 def sync_nifty(repo):
@@ -985,6 +1133,7 @@ def main():
     ap.add_argument("--seed", action="store_true", help="sync PC golden assets (with --dry-run: check parity only)")
     ap.add_argument("--probe", action="store_true", help="exit 0 if the box answers SSH (merge_gate uses this to choose its host)")
     ap.add_argument("--queue", action="store_true", help="submit to the box's pueue group (gpuN, or gate with --gate) and print the task id at once instead of blocking")
+    ap.add_argument("--resume", metavar="RUN_ID", help="reattach to a detached run and retrieve its remaining reports")
     ap.add_argument("--wait", metavar="ID", help="wait, fetch reports and print row table: 0 PASS, 1 row FAIL, 4 NO_BASELINE, 76 LOCK_TIMEOUT, 77 BOX_INFRA")
     ap.add_argument("--status", metavar="ID", nargs="?", const="", help="with ID: ONE state line for queued task ID (exit 0 done+ok, 1 failed, 2 queued/running); with no ID: print the box's STATUS.json (GPU lock holders, load, free disk)")
     ap.add_argument("--gpu-strict", action="store_true", help="wait for --gpu N only; otherwise fall back to another discovered GPU")
@@ -997,6 +1146,16 @@ def main():
     a = ap.parse_args([x for x in sys.argv[1:] if x != "--"])
     repo = Path(a.repo)
     SSH_REPO = repo
+    if a.resume:
+        if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*/[0-9a-f]{8}/[0-9a-f]{32}", a.resume):
+            ap.error("invalid box run ID")
+        lane, sha8, nonce = a.resume.split("/")
+        local_out = local_reports(repo, sha8) / nonce
+        print(f"[box_run] run={a.resume} reports={local_out}", flush=True)
+        rc = attach_job(f"/workspace/lanes/{lane}/out/{sha8}/{nonce}/.job", local_out)
+        name, code = verdict(rc, row_codes(local_out / "rows.tsv"))
+        print(f"[box_run] verdict={name}")
+        return code
     if a.probe:
         return probe()
     if a.cleanup:
@@ -1071,10 +1230,6 @@ def main():
         return 2
     out_remote = f"/workspace/lanes/{branch}/out/{sha[:8]}"
     local_out = local_reports(repo, sha[:8])
-    local_out.mkdir(parents=True, exist_ok=True)
-    if a.gate:   # a receipt must come from THIS run, never a leftover of an earlier run at the same sha
-        for stale in ("rows.tsv", "fingerprints.tsv", "gate_receipt.json"):
-            (local_out / stale).unlink(missing_ok=True)
     # one ssh: the remote script arrives on stdin (cat > file) and runs at once; rows travel as one base64 argument
     script = f"/workspace/lanes/.box_lane_{branch}.sh"
     runner = "env MC2_GPU_STRICT=1 bash" if a.gpu_strict else "bash"
@@ -1113,22 +1268,25 @@ def main():
         print(f"[box_run] queued task={tid} group={grp} sha={sha[:12]} reports={local_out}" if tid else f"[box_run] queue submit FAILED rc={r.returncode} {err.strip()[-200:]}")
         return 0 if tid else 1
     t1 = time.time()
-    r = run([*SSH_STDIN, f"cat > {script}.new.$$ && mv -f {script}.new.$$ {script} && {runner} {script} {gpu} {branch} {sha} {out_remote} {cap0} {rows_b64(a.rows)} {identity}"], input=REMOTE.encode(), stderr=subprocess.PIPE)
-    t["remote (build+install+rows)"] = time.time() - t1
-    err_bytes = getattr(r, "stderr", None) or b""
-    err_text = err_bytes.decode(errors="replace") if isinstance(err_bytes, bytes) else str(err_bytes)
-    if err_text:
-        sys.stderr.write(err_text)   # stderr was captured only to name the cause on a BOX_INFRA line; show it as before
-    first_err = next((ln.strip() for ln in err_text.splitlines() if ln.strip()), "")
-    t2 = time.time()
-    fetch_back(out_remote, local_out)
-    t["copy-back"] = time.time() - t2
-    print(f"[box_run] gpu={gpu} (see run log for the one taken) sha={sha[:12]} rc={r.returncode} reports={local_out}")
+    nonce = uuid.uuid4().hex
+    run_id = f"{branch}/{sha[:8]}/{nonce}"
+    out_remote = f"{out_remote}/{nonce}"
+    job = f"{out_remote}/.job"
+    local_out = local_out / nonce
+    script = f"{job}/.box_lane_{branch}.sh"
+    args = " ".join(shlex.quote(arg) for arg in
+                    (script, gpu, branch, sha, out_remote, str(cap0), rows_b64(a.rows), identity))
+    print(f"[box_run] run={run_id} reports={local_out}", flush=True)
+    launch_job(job, script, f"{runner} {args}", out_remote)
+    rc = attach_job(job, local_out)
+    t["remote + copy-back"] = time.time() - t1
+    print(f"[box_run] gpu={gpu} (see run log for the one taken) sha={sha[:12]} rc={rc} reports={local_out}")
     print("[box_run] timings: " + ", ".join(f"{k}={v:.0f}s" for k, v in t.items()) + f", total={time.time() - t0:.0f}s")
-    name, code = verdict(r.returncode, row_codes(local_out / "rows.tsv"))
+    name, code = verdict(rc, row_codes(local_out / "rows.tsv"))
     print(f"[box_run] verdict={name}")
     if a.gate:
-        return gate_verdict(write_receipt(local_out, sha, identity, a.rows, r.returncode), first_err)
+        rec = write_receipt(local_out, sha, identity, a.rows, rc)
+        return 3 if rc == RC_BOX_INFRA else gate_verdict(rec)
     return code
 
 
