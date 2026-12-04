@@ -6,7 +6,7 @@
 //
 // This code will run in a separate callback to update the mouse
 // positions at a fixed frame rate which is different from the game's
-// 
+//
 // Essential for software and low frame rate situations
 //
 // Code is actually fairly simple BUT must work right ALL the time.
@@ -47,7 +47,7 @@
 #include"userinput.h"
 #include"platform_windows.h"
 // sebi
-#include "LegacyMouse.hpp"
+#include "../LegacyMouse.hpp"
 #ifndef LINUX_BUILD
 #include <mmsystem.h>
 #endif
@@ -98,7 +98,7 @@ void MouseTimerInit()
 	//Create mouseBuffer to hold screen contents under the mouse cursor.
 	// This buffer MUST be at bit depth of screen!!
 	// OR we could create a 32Bit buffer and convert during Blts both ways.
-	// FASTEST would be created to screen Bit Depth BUT this means that 
+	// FASTEST would be created to screen Bit Depth BUT this means that
 	// the mouseBuffer must be recreated if we change to 32 bit rendering.
 	// Should we even allow changing to 32-Bit Rendering?
 	//
@@ -107,13 +107,13 @@ void MouseTimerInit()
 	//
 	mouseBuffer = static_cast<MemoryPtr>(malloc(sizeof(DWORD) * MOUSE_WIDTH * MOUSE_WIDTH));
 	memset(mouseBuffer,0,sizeof(DWORD) * MOUSE_WIDTH * MOUSE_WIDTH);
-	
+
 	if (!mc2MouseData)
 	{
 		mc2MouseData = static_cast<MemoryPtr>(malloc(sizeof(DWORD) * MOUSE_WIDTH * MOUSE_WIDTH));
 		memset(mc2MouseData,0,sizeof(DWORD) * MOUSE_WIDTH * MOUSE_WIDTH);
 	}
-	
+
 	mc2MouseThreadStarted = true;
 	mc2DisplayHasFlipped = true;
 
@@ -138,18 +138,18 @@ void MouseTimerKill()
 			;
 
 		timeKillEvent(HTimer);
-		
+
 		while (mc2IsInMouseTimer)
 			;
-		
+
 		HTimer=0;
 	}
-	
+
 	mc2MouseThreadStarted = false;		//Keep us from calling silly stuff during startup and shutdown if we exception
-	
+
 	free(mouseBuffer);
 	mouseBuffer = nullptr;
-	
+
 	free(mc2MouseData);
 	mc2MouseData = nullptr;
 #endif // LINUX_BUILD
@@ -162,12 +162,12 @@ WORD GetNumberOfBits( DWORD dwMask )
     WORD wBits = 0;
     while( dwMask )
     {
-        dwMask = dwMask & ( dwMask - 1 );  
+        dwMask = dwMask & ( dwMask - 1 );
         wBits++;
     }
     return wBits;
 }
- 
+
 
 #ifndef LINUX_BUILD
 //
@@ -182,24 +182,24 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 	mouseSurfaceDesc.dwSize = sizeof(DDSURFACEDESC2);
 	long screenX = Environment.screenWidth;
 	long screenY = Environment.screenHeight;
-	
+
 	//Must immediately get out, We are NOT the main app anymore!!
 	if (mc2HasLostFocus)
 		return;
-		
+
  	//Must immediately get out if are Flipping or Blting the display!!
 	if (mc2IsInDisplayBackBuffer)
 		return;
-		
+
 	//Called this while we are already in it, let it finish the last request first!!
 	if (mc2IsInMouseTimer)
 		return;
-		
+
 	//Thread hasn't started yet?  Should not be possible but insure safety.
 	// These mouse thingies are NOTORIOUSLY hard to debug!!
 	if (!mc2MouseThreadStarted)
 		return;
-	
+
 	//For some unknown reason, our offscreen buffer is now NULL.  DO not allow this to run!!
 	if (!mouseBuffer)
 		return;
@@ -221,7 +221,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 		WinRect.right	= clientToScreen.x + Environment.screenWidth - 1;
 		WinRect.bottom	= clientToScreen.y + Environment.screenHeight - 1;
 	}
-	
+
 	//	-if Screen has not been flipped since we were last here...
 	if (!mc2DisplayHasFlipped)
 	{
@@ -263,7 +263,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 								*screenPos = *mBuffer;
 								mBuffer++;
 								screenPos++;
-	
+
 								//Copy second byte
 								*screenPos = *mBuffer;
 								mBuffer++;
@@ -284,7 +284,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 						}
 					}
 				}
-				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24) 
+				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24)
 				{
 					MemoryPtr mBuffer = mouseBuffer;
 					for (long y=mouseWASInRect.top;y<mouseWASInRect.bottom;y++)
@@ -332,7 +332,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 						}
 					}
 				}
-				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32) 
+				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32)
 				{
 					MemoryPtr mBuffer = mouseBuffer;
 					for (long y=mouseWASInRect.top;y<mouseWASInRect.bottom;y++)
@@ -411,7 +411,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 			// We do not need to unlock.  It was never locked.
 			goto mouseTimerDone;
 		}
-		
+
 		// Must now Unlock to the rect.
 		//		-Unlock Rect Cursor WAS in.
 		unlockResult = FrontBufferSurface->Unlock(&mouseWASInRect);
@@ -445,7 +445,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 		{
 			pt.x = WinRect.right;
 		}
-		
+
 		if (pt.y < WinRect.top)
 		{
 			pt.y = WinRect.top;
@@ -454,7 +454,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 		{
 			pt.y = WinRect.bottom;
 		}
-		
+
 		//At this point, pt.x and pt.y contain the relative coords of the mouse in
 		// OUR window space.
 		if (!Environment.fullScreen)
@@ -462,7 +462,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 			screenX = WinRect.right;
 			screenY = WinRect.bottom;
 		}
-		
+
 		//	-Lock Rect Cursor IS in.
 		// In order to do this, you need the current mouse cursor hot spot.
 		// the mouse HOTSPOT is at the pt coordinates.  The rect is relative to that.
@@ -470,27 +470,27 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 		mouseWASInRect.top = pt.y - mc2MouseHotSpotY;
 		mouseWASInRect.right = mouseWASInRect.left + mc2MouseWidth;
 		mouseWASInRect.bottom = mouseWASInRect.top + mc2MouseHeight;
-		
+
 		if (mouseWASInRect.left >= (screenX-1))
 		{
 			mouseWASInRect.left = screenX-1;
 		}
-		
+
 		if (mouseWASInRect.top >= (screenY-1))
 		{
 			mouseWASInRect.top = screenY-1;
 		}
-		
+
 		if (mouseWASInRect.right >= (screenX-1))
 		{
 			mouseWASInRect.right = screenX-1;
 		}
-		
+
 		if (mouseWASInRect.bottom >= (screenY-1))
 		{
 			mouseWASInRect.bottom = screenY-1;
 		}
-		
+
 		//Lock can wait because the above unlock might not have been done baking yet!
 		if (FrontBufferSurface)
 			lockResult = FrontBufferSurface->Lock(nullptr,&mouseSurfaceDesc,DDLOCK_WAIT,nullptr);
@@ -503,7 +503,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 			//	-Copy Screen Contents of Rect to mouseBuffer.
 			// Get the pixel Format and use it to copy data from the screen
 			// to the mouseBuffer.
-			// 
+			//
 			// Our new mouseRect may include negative numbers which are off screen.
 			// Clip so that ALL numbers are greater then zero!!
 			//
@@ -515,7 +515,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 					MemoryPtr screenPos = static_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) +
 											((mouseWASInRect.left << 1) +
 											(y * mouseSurfaceDesc.lPitch));
-											
+
 					for (long x=mouseWASInRect.left;x<mouseWASInRect.right;x++)
 					{
 						//Only copy bytes that are on screen.
@@ -525,7 +525,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							*mBuffer = *screenPos;
 							mBuffer++;
 							screenPos++;
-							
+
 							//Copy second byte
 							*mBuffer = *screenPos;
 							mBuffer++;
@@ -538,7 +538,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							//Skip first byte
 							mBuffer++;
 							screenPos++;
-							
+
 							//Skip second byte
 							mBuffer++;
 							screenPos++;
@@ -546,7 +546,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 					}
 				}
 			}
-			else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24) 
+			else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24)
 			{
 				MemoryPtr mBuffer = mouseBuffer;
 				for (long y=mouseWASInRect.top;y<mouseWASInRect.bottom;y++)
@@ -554,7 +554,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 					MemoryPtr screenPos = static_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) +
 											((mouseWASInRect.left * 3) +
 											(y * mouseSurfaceDesc.lPitch));
-											
+
 					for (long x=mouseWASInRect.left;x<mouseWASInRect.right;x++)
 					{
 						//Only copy bytes that are on screen.
@@ -564,12 +564,12 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							*mBuffer = *screenPos;
 							mBuffer++;
 							screenPos++;
-							
+
 							//Copy second byte
 							*mBuffer = *screenPos;
 							mBuffer++;
 							screenPos++;
-							
+
 							//Copy third byte
 							*mBuffer = *screenPos;
 							mBuffer++;
@@ -582,11 +582,11 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							//Skip first byte
 							mBuffer++;
 							screenPos++;
-							
+
 							//Skip second byte
 							mBuffer++;
 							screenPos++;
-							
+
 							//Skip third byte
 							mBuffer++;
 							screenPos++;
@@ -594,7 +594,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 					}
 				}
 			}
-			else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32) 
+			else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32)
 			{
 				MemoryPtr mBuffer = mouseBuffer;
 				for (long y=mouseWASInRect.top;y<mouseWASInRect.bottom;y++)
@@ -602,7 +602,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 					MemoryPtr screenPos = static_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) +
 											((mouseWASInRect.left << 2) +
 											(y * mouseSurfaceDesc.lPitch));
-											
+
 					for (long x=mouseWASInRect.left;x<mouseWASInRect.right;x++)
 					{
 						//Only copy bytes that are on screen.
@@ -612,17 +612,17 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							*mBuffer = *screenPos;
 							mBuffer++;
 							screenPos++;
-							
+
 							//Copy second byte
 							*mBuffer = *screenPos;
 							mBuffer++;
 							screenPos++;
-							
+
 							//Copy third byte
 							*mBuffer = *screenPos;
 							mBuffer++;
 							screenPos++;
-							
+
 							//Copy fourth byte
 							*mBuffer = *screenPos;
 							mBuffer++;
@@ -635,15 +635,15 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							//Skip first byte
 							mBuffer++;
 							screenPos++;
-							
+
 							//Skip second byte
 							mBuffer++;
 							screenPos++;
-							
+
 							//Skip third byte
 							mBuffer++;
 							screenPos++;
-							
+
 							//Skip fourth byte
 							mBuffer++;
 							screenPos++;
@@ -663,7 +663,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 				}
 				goto mouseTimerDone;
 			}
-			
+
 			// 	-BLT mouse cursor to Rect.
 			// mc2MouseData should contain a 32-bit image of the mouse cursor.
 			// BLT it to the mouseSurface.
@@ -685,10 +685,10 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 						MemoryPtr screenPos = static_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) +
 												((mouseWASInRect.left << 1) +
 												(y * mouseSurfaceDesc.lPitch));
-												
+
 						for (long x=mouseWASInRect.left;x<mouseWASInRect.right;x++)
 						{
-							//We are pointing at the top left corner of where 
+							//We are pointing at the top left corner of where
 							// the mouse cursor will draw.  mc2MouseData is a 32bit
 							// bitmap with Alpha information.  Go!
 
@@ -697,11 +697,11 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							BYTE baseColorRed	= (mColor & 0x00ff0000)>>16;
 							BYTE baseColorGreen	= (mColor & 0x0000ff00)>>8;
 							BYTE baseColorBlue 	= (mColor & 0x000000ff);
-							
+
 							//Check for color key instead
 							if ((baseColorRed != 0xff) || (baseColorGreen != 0x0) || (baseColorBlue != 0xff))
 								baseAlpha = 0x1;
-							
+
 							// Check if our rect is off screen and do not BLT!!
 							if (baseAlpha && (x > WinRect.left) && (y > WinRect.top))
 							{
@@ -719,7 +719,7 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 									clr += (baseColorGreen >> 3) << 5;
 									clr += (baseColorBlue >> 3);
 								}
-								
+
 								*screenPos = clr & 0xff;
 								screenPos++;
 								*screenPos = clr >> 8;
@@ -730,16 +730,16 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 								screenPos++;
 								screenPos++;
 							}
-							
+
 							//Always iterate across shape, even if not drawn
 							mData++;
 						}
-						
+
 						//Skip portion of mouse which is off bottom or right.
 						mData += mc2MouseWidth - (mouseWASInRect.right - mouseWASInRect.left);
 					}
 				}
-				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24) 
+				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 24)
 				{
 					DWORD * mData = reinterpret_cast<DWORD *>(mc2MouseData);
 					for (long y=mouseWASInRect.top;y<mouseWASInRect.bottom;y++)
@@ -747,10 +747,10 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 						MemoryPtr screenPos = static_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) +
 												((mouseWASInRect.left * 3) +
 												(y * mouseSurfaceDesc.lPitch));
-												
+
 						for (long x=mouseWASInRect.left;x<mouseWASInRect.right;x++)
 						{
-							//We are pointing at the top left corner of where 
+							//We are pointing at the top left corner of where
 							// the mouse cursor will draw.  mc2MouseData is a 32bit
 							// bitmap with Alpha information.  Go!
 							DWORD mColor = *mData;
@@ -758,11 +758,11 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							BYTE baseColorRed	= (mColor & 0x00ff0000)>>16;
 							BYTE baseColorGreen	= (mColor & 0x0000ff00)>>8;
 							BYTE baseColorBlue 	= (mColor & 0x000000ff);
-							
+
 							//Check for color key instead
 							if ((baseColorRed != 0xff) || (baseColorGreen != 0x0) || (baseColorBlue != 0xff))
 								baseAlpha = 0x1;
-							
+
 							// Check if our rect is off screen and do not BLT!!
 							if (baseAlpha && (x > WinRect.left) && (y > WinRect.top))
 							{
@@ -781,16 +781,16 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 								screenPos++;
 								screenPos++;
 							}
-							
+
 							//Always iterate across shape, even if not drawn
 							mData++;
 						}
-						
+
 						//Skip portion of mouse which is off bottom or right.
 						mData += mc2MouseWidth - (mouseWASInRect.right - mouseWASInRect.left);
 					}
 				}
-				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32) 
+				else if (mouseSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32)
 				{
 					DWORD * mData = reinterpret_cast<DWORD *>(mc2MouseData);
 					for (long y=mouseWASInRect.top;y<mouseWASInRect.bottom;y++)
@@ -798,10 +798,10 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 						MemoryPtr screenPos = static_cast<MemoryPtr>(mouseSurfaceDesc.lpSurface) +
 												((mouseWASInRect.left << 2) +
 												(y * mouseSurfaceDesc.lPitch));
-												
+
 						for (long x=mouseWASInRect.left;x<mouseWASInRect.right;x++)
 						{
-							//We are pointing at the top left corner of where 
+							//We are pointing at the top left corner of where
 							// the mouse cursor will draw.  mc2MouseData is a 32bit
 							// bitmap with Alpha information.  Go!
 							DWORD mColor = *mData;
@@ -809,11 +809,11 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 							BYTE baseColorRed	= (mColor & 0x00ff0000)>>16;
 							BYTE baseColorGreen	= (mColor & 0x0000ff00)>>8;
 							BYTE baseColorBlue 	= (mColor & 0x000000ff);
-							
+
 							//Check for color key instead
 							if ((baseColorRed != 0xff) || (baseColorGreen != 0x0) || (baseColorBlue != 0xff))
 								baseAlpha = 0x1;
-							
+
 							// Check if our rect is off screen and do not BLT!!
 							if (baseAlpha && (x > WinRect.left) && (y > WinRect.top))
 							{
@@ -834,17 +834,17 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 								screenPos++;
 								screenPos++;	//Jam one more for 32 Bits
 							}
-							
+
 							//Always iterate across shape, even if not drawn
 							mData++;
 						}
-						
+
 						//Skip portion of mouse which is off bottom or right.
 						mData += mc2MouseWidth - (mouseWASInRect.right - mouseWASInRect.left);
 					}
 				}
 			}
-			
+
 			//	-Unlock Rect Cursor IS in.
 			unlockResult = FrontBufferSurface->Unlock(&mouseWASInRect);
 			if (unlockResult != DD_OK)
@@ -861,12 +861,12 @@ void CALLBACK MouseTimer(UINT wTimerID, UINT msg, DWORD dwUser, DWORD dw1, DWORD
 			// some other unforseen event.  Just don't update it.
 			// We do not need to unlock.  It was never locked.
 			goto mouseTimerDone;
-		}	
+		}
 	}
 
 
 mouseTimerDone:
-	
+
 	//ALL done.  It is now safe to allow DisplayBackBuffer to run.
 	mc2IsInMouseTimer = false;
 	mc2DisplayHasFlipped = false;

@@ -25,6 +25,9 @@ struct PathInfo {
 bool QueryPath(const char* path, PathInfo* info = nullptr);
 bool IsLooseFile(const char* path);
 bool RemovePath(const char* path);
+void CreateSaveDirectory(const char* path);
+void CopyLooseFile(const char* from, const char* to);
+void ResetFileAttributes(const char* path);
 const char* ExecutableDirectory();
 
 // Read up to capacity bytes from a loose file. False when opening fails.
