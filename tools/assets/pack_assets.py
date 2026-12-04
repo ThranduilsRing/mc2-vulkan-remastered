@@ -869,6 +869,15 @@ def pack_release_base(root, source_paks):
                 if missing:
                     raise ValueError(f"Stock pak is missing {fst.name} members: {missing[:10]}")
             savings["FST → stock pak"] = sum(fst.stat().st_size for fst in fsts)
+        # Prune loose staging files before using them to shadow packed entries.
+        for path, rel in walk(root):
+            if not rel.startswith("data/"):
+                continue
+            if backup_rule(rel):
+                savings["backups"] = savings.get("backups", 0) + path.stat().st_size
+                path.unlink()
+            else:
+                prune_release_file(path, rel)
         units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings)
         units["paks/stock.mc2pak"] = {
             "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
@@ -877,12 +886,6 @@ def pack_release_base(root, source_paks):
     with ExitStack() as stack:
         base = release_base_index(root, units, stack)
         for path, rel in walk(root):
-            if rel.startswith("data/") and backup_rule(rel):
-                savings["backups"] = savings.get("backups", 0) + path.stat().st_size
-                path.unlink()
-                continue
-            if rel.startswith("data/") and prune_release_file(path, rel):
-                continue
             if (packable(rel) and not is_release_loose_sky_or_burnin(rel)
                     and release_matches(path, base.get(release_key(rel)))):
                 savings["disk data → pak"] += path.stat().st_size
