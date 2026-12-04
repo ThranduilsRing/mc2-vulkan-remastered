@@ -28,7 +28,7 @@ def test_ground_receivers_keep_rt_and_mover_terms():
 def test_sun_rays_trace_props_movers_and_trees():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", text)   # props: the static snapshot TLAS, never rebuilt per frame
-    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02", text)   # movers: the small movers-only TLAS
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunMoverMask", text)
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
     assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
     assert "sunMoverMask == 0u" in text   # no mover in the TLAS: the mover ray is skipped
