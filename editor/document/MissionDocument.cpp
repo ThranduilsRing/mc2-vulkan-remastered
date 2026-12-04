@@ -61,6 +61,19 @@ std::uint32_t u32(std::span<const std::byte> bytes, std::size_t p)
     return n;
 }
 float f32(std::span<const std::byte> bytes, std::size_t p) { return std::bit_cast<float>(u32(bytes, p)); }
+std::expected<TerrainTile, LoadError> readTile(std::span<const std::byte> bytes, std::size_t p) {
+    TerrainTile tile;
+    for (std::size_t i = 0; i < 3; ++i) tile.normal[i] = f32(bytes, p + i * 4);
+    tile.elevation = f32(bytes, p + 12);
+    if (!std::isfinite(tile.elevation) || !std::ranges::all_of(tile.normal, [](float n) { return std::isfinite(n); }))
+        return std::unexpected(LoadError{"Packet0", "nonfinite_terrain", p});
+    tile.texture = u32(bytes, p + 16);
+    tile.light = u32(bytes, p + 20);
+    tile.material = u32(bytes, p + 24);
+    for (std::size_t i = 0; i < tile.flags.size(); ++i)
+        tile.flags[i] = std::to_integer<std::uint8_t>(bytes[p + 28 + i]);
+    return tile;
+}
 std::optional<double> number(const Field* field)
 {
     if (!field || field->value.size() != 1) return {};
@@ -446,22 +459,18 @@ std::expected<void, LoadError> MissionDocument::validateSemantics()
         }
     }
     const auto& terrain = pak_.packets[0].decoded;
-    if (terrain.empty() || terrain.size() % 32) return reject("Packet0", "invalid_terrain_length");
-    const auto tiles = terrain.size() / 32;
+    if (terrain.empty() || terrain.size() % terrainTileBytes) return reject("Packet0", "invalid_terrain_length");
+    const auto tiles = terrain.size() / terrainTileBytes;
     const auto side = static_cast<std::size_t>(std::sqrt(static_cast<double>(tiles)));
     if (side < 2 || side > 1024 || side * side != tiles) return reject("Packet0", "terrain_dimension_limit");
     terrainSide_ = side;
     terrain_.reserve(tiles);
-    for (std::size_t p = 0; p < terrain.size(); p += 32) {
-        TerrainTile tile;
-        for (std::size_t i = 0; i < 3; ++i) tile.normal[i] = f32(terrain, p + i * 4);
-        tile.elevation = f32(terrain, p + 12);
-        if (!std::isfinite(tile.elevation) || !std::isfinite(tile.normal[0]) || !std::isfinite(tile.normal[1]) || !std::isfinite(tile.normal[2]))
-            return reject("Packet0", "nonfinite_terrain");
-        tile.texture = u32(terrain, p + 16); tile.light = u32(terrain, p + 20); tile.material = u32(terrain, p + 24);
-        for (std::size_t i = 0; i < 4; ++i) tile.flags[i] = std::to_integer<std::uint8_t>(terrain[p + 28 + i]);
-        terrain_.push_back(tile);
+    for (std::size_t p = 0; p < terrain.size(); p += terrainTileBytes) {
+        auto tile = readTile(terrain, p);
+        if (!tile) return reject(tile.error().field, tile.error().reason);
+        terrain_.push_back(*tile);
     }
+    savedTerrainPacket_ = terrainPacket_ = terrain;
     const auto& placements = pak_.packets[1].decoded;
     if (!placements.empty()) {
         if (placements.size() < 4) return reject("Packet1", "truncated_placements");
@@ -649,7 +658,26 @@ std::string MissionDocument::fitBytes() const
 }
 bool MissionDocument::modified() const
 {
-    return placements_ != savedPlacements_ || fitBytes() != savedFit_ || brainSidecars_ != savedBrainSidecars_;
+    return placements_ != savedPlacements_ || fitBytes() != savedFit_ ||
+        terrainPacket_ != savedTerrainPacket_ || brainSidecars_ != savedBrainSidecars_;
+}
+
+std::expected<void, LoadError> MissionDocument::restoreTerrain(std::vector<std::byte> packet)
+{
+    auto tiles = terrain_;
+    for (std::size_t i = 0; i < tiles.size(); ++i) {
+        auto tile = readTile(packet, i * terrainTileBytes);
+        if (!tile) return std::unexpected(tile.error());
+        tiles[i] = *tile;
+    }
+    auto encoded = encodePlacements(pak_, placements_, packet);
+    if (!encoded) return std::unexpected(encoded.error());
+    encodedPak_ = std::move(*encoded);
+    terrain_ = std::move(tiles);
+    terrainPacket_ = std::move(packet);
+    ++terrainRevision_;
+    ++revision_;
+    return {};
 }
 
 std::expected<void, LoadError> MissionDocument::assign(NodeId id, Value value)
@@ -770,6 +798,7 @@ std::expected<void, LoadError> MissionDocument::save(const std::filesystem::path
     if (ec) return reject(rollback() ? "journal_archive_failed" : "rollback_failed");
     savedFit_ = output;
     savedPlacements_ = placements_;
+    savedTerrainPacket_ = terrainPacket_;
     savedBrainSidecars_ = brainSidecars_;
     mission_ = mission;
     return {};

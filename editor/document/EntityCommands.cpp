@@ -253,6 +253,30 @@ std::expected<void, LoadError> CommandHistory::transform(EntityId id, const Tran
     }
     auto placements = document_.placements_;
     auto fit = document_.fitBytes();
+    std::vector<Edit> objectiveEdits;
+    for (const auto& objective : document_.objectives()) for (const auto& list : objective.entries)
+        for (const auto& entry : list) {
+            if (entry.reference.status != ReferenceStatus::Resolved || entry.reference.target != id) continue;
+            const auto x = static_cast<float>(transform.position[0]), y = static_cast<float>(transform.position[1]);
+            const bool movedX = x != static_cast<float>(entity->position[0]);
+            const bool movedY = y != static_cast<float>(entity->position[1]);
+            if (movedX) objectiveEdits.push_back({document_.find(entry.section, "PositionX")->syntax, real(x)});
+            if (movedY) objectiveEdits.push_back({document_.find(entry.section, "PositionY")->syntax, real(y)});
+            if ((!movedX && !movedY) || !document_.terrainSide()) continue;
+            // MFC's objective writer stores terrain row as CellX and column as CellY.
+            const float halfMap = static_cast<float>(document_.terrainSide()) * 64.0f;
+            const auto row = (halfMap - y) * (3.0f / 128.0f);
+            const auto column = (x + halfMap) * (3.0f / 128.0f);
+            for (const auto& [key, cell] : {std::pair{"CellX", row}, std::pair{"CellY", column}})
+                if (const auto* field = document_.find(entry.section, key)) {
+                    if (cell < std::numeric_limits<int>::min() || static_cast<double>(cell) > std::numeric_limits<int>::max())
+                        return reject("invalid_transform");
+                    const auto value = static_cast<std::uint32_t>(static_cast<int>(cell));
+                    if (field->value != Value{static_cast<std::int64_t>(value)})
+                        objectiveEdits.push_back({field->syntax, std::to_string(value)});
+                }
+        }
+    fit = edited(std::move(fit), std::move(objectiveEdits));
     if (entity->packetRecord) {
         putTransform(placements, 4 + *entity->packetRecord * 40, transform);
         if (*marker) {
@@ -379,6 +403,23 @@ std::expected<void, LoadError> CommandHistory::erase(EntityId id)
         fit = edited(std::move(fit), std::move(edits));
     }
     return commitStructure(std::move(fit), std::move(placements), ids, "Delete entity", renamed);
+}
+
+std::expected<void, LoadError> CommandHistory::setMissionCameraZoom(float scale, float maximum)
+{
+    const auto* camera = root(document_.syntax(), "Cameras");
+    if (!camera || !std::isfinite(scale) || !std::isfinite(maximum) || scale <= 0 || maximum <= 0)
+        return reject("invalid_mission_camera_zoom");
+    auto draft = document_;
+    CommandHistory edits(draft);
+    if (auto result = edits.setScalar(camera->id, "NewScale", "f", static_cast<double>(scale), "Camera scale", true); !result)
+        return result;
+    if (auto result = edits.setScalar(camera->id, "ZoomMax", "f", static_cast<double>(maximum), "Camera zoom limit", true); !result)
+        return result;
+    if (draft.fitBytes() == document_.fitBytes()) return {};
+    std::vector<EntityId> ids;
+    for (const auto& entity : document_.entities()) ids.push_back(entity.id);
+    return commitStructure(draft.fitBytes(), document_.placements_, ids, "Use current zoom for mission camera");
 }
 
 std::expected<void, LoadError> CommandHistory::setScalar(NodeId id, std::string_view key,

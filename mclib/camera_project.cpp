@@ -282,9 +282,9 @@ bool mc2::pickScreenRay(Camera& camera, long screenX, long screenY, double (&ro)
 	return true;
 }
 
-bool Camera::pickTerrainRay (long screenX, long screenY, glm::vec3 &outWorld, glm::vec3 *rawHit)
+bool Camera::pickTerrainRay (long screenX, long screenY, glm::vec3 &outWorld, glm::vec3 *rawHit, bool editorViewport)
 {
-	if (turn < 4 || !land || !Terrain::mapData)
+	if ((!editorViewport && turn < 4) || !land || !Terrain::mapData)
 		return pickFail(1, screenX, screenY);
 	double ro[3], d[3];
 	if (!mc2::pickScreenRay(*this, screenX, screenY, ro, d)) return false;
@@ -311,8 +311,8 @@ bool Camera::pickTerrainRay (long screenX, long screenY, glm::vec3 &outWorld, gl
 		glm::vec3 hp(hx, hy, hz);
 		Stuff::Vector4D sc;
 		projectForSelectionPicking(hp, sc);
-		const float ex = sc.x - static_cast<float>(screenX);
-		const float ey = sc.y - static_cast<float>(screenY);
+		const float ex = sc.x - (editorViewport ? viewAddX : 0.0f) - static_cast<float>(screenX);
+		const float ey = sc.y - (editorViewport ? viewAddY : 0.0f) - static_cast<float>(screenY);
 		if (!(sc.z >= 0.0f && sc.z < 1.0f) || ex*ex + ey*ey > 9.0f)
 			return pickFail(12, screenX, screenY);
 	}

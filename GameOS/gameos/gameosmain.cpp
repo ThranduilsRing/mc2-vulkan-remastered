@@ -1,5 +1,6 @@
 #include "mc2_czstring.h"
 #include "../../code/net/runtime.h"
+#include "../../code/game_editor.h"
 #include "load_scope.h"
 #include "diagnostic_trace.h"
 #include "mclib/pak_zip.h"
@@ -319,7 +320,8 @@ void process_events( void ) {
             input::handleKeyEvent(&event);
             break;
         case SDL_EVENT_QUIT:
-            request_exit("sdl_quit");   // WM_CLOSE / Alt+F4 / the OS closing a ghosted window
+            if (!game_editor::confirmWindowClose())
+                request_exit("sdl_quit");   // WM_CLOSE / Alt+F4 / the OS closing a ghosted window
             break;
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: {
                 float w = static_cast<float>(event.window.data1);

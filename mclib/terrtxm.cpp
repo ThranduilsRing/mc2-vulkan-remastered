@@ -138,6 +138,7 @@ long TerrainTextures::init (mc2::czstring fileName, mc2::czstring baseName)
 {
 	ZoneScopedN("TerrainTextures::init");
 	MC2_LOAD_SCOPE("txm.init");
+	configuredEdge = TERRAIN_TXM_SIZE;
 	metadataLoaded = true;
 	const auto inputsStart = std::chrono::steady_clock::now();
 	txmSources = mc2::TerrainCacheKey{"txm-composite-v3-digest"};
@@ -1958,6 +1959,11 @@ void TerrainTextures::destroy (void)
 	details = nullptr;
 	numTxms = 0;
 	numDetails = 0;
+	// Overlay compositing can promote the edge for this mission only.
+	if (configuredEdge) {
+		TERRAIN_TXM_SIZE = configuredEdge;
+		configuredEdge = 0;
+	}
 
 }
 

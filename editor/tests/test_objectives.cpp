@@ -1010,7 +1010,7 @@ TEST_CASE("objectives/condition payload edits preserve reader values and reject 
         REQUIRE(history.undo()); CHECK(doc->fitBytes() == original);
         REQUIRE(history.redo()); CHECK(doc->fitBytes() == created);
         for (const auto& field : spec.fields) {
-            CAPTURE(spec.name, field.key, list);
+            CAPTURE(spec.name); CAPTURE(field.key); CAPTURE(list);
             const auto stem = std::format("payload-{}-{}-{}", list, spec.name, field.key);
             REQUIRE(doc->save(output / (stem + "-before"), {}));
             const Scalar changed = field.type == 0 ? Scalar{std::int64_t{-17}} : Scalar{-1.25};
@@ -1606,7 +1606,7 @@ TEST_CASE("objectives/reference oracle rejects wrong identities statuses kinds a
             auto document = MissionDocument::decode(input.fit(), input.pak(), "oracle", [&](auto line) { logs.push_back(line); });
             REQUIRE(document);
             const auto expected = targetOracle(input);
-            CAPTURE(species, shape);
+            CAPTURE(species); CAPTURE(shape);
             CHECK(expected.accepts(reference(*document)));
             CHECK(logs.size() == (expected.status == ReferenceStatus::Missing || expected.status == ReferenceStatus::Ambiguous ? 1 : 0));
             CHECK(document->fitBytes() == input.fit()); CHECK(std::ranges::equal(document->pakBytes(), input.pak()));
@@ -1662,7 +1662,7 @@ TEST_CASE("objectives/array WIDs use XY while malformed signed WIDs read as zero
             (declaration == std::string_view("l") ? "broken\r\n" : "7\r\n");
         if (!xy) input.x = input.y = "";
         auto doc = MissionDocument::decode(input.fit(), input.pak(), "wid-declaration", {});
-        CAPTURE(unit, declaration, xy);
+        CAPTURE(unit); CAPTURE(declaration); CAPTURE(xy);
         if (declaration == std::string_view("l")) {
             REQUIRE(doc); CHECK(reference(*doc).status == ReferenceStatus::RuntimeOnlyWid);
             CHECK(doc->fitBytes() == input.fit()); continue;
@@ -1717,8 +1717,10 @@ TEST_CASE("objectives/transforms retain each unchanged referring coordinate lexe
         CommandHistory history(*doc);
         Transform transform{{1.25, -4.5, 0}, axis == -1 ? 90.0 : 0.0};
         if (axis >= 0) transform.position[axis] += 1;
-        if (axis == 0 || axis == 1) { CHECK_FALSE(history.transform(EntityId{1}, transform)); continue; }
         REQUIRE(history.transform(EntityId{1}, transform));
+        CHECK(reference(*doc).target == EntityId{1});
+        CHECK(doc->find(doc->objectives()[0].entries[0][0].section, "PositionX")->value == Value{transform.position[0]});
+        CHECK(doc->find(doc->objectives()[0].entries[0][0].section, "PositionY")->value == Value{transform.position[1]});
         for (const auto& source : reference(*doc).sources) {
             if (source.key == "PositionX" && axis != 0) CHECK(source.lexeme == input.x);
             if (source.key == "PositionY" && axis != 1) CHECK(source.lexeme == input.y);
@@ -1798,14 +1800,13 @@ TEST_CASE("objectives/referenced deletes reject once and resolved moves undo exa
         REQUIRE(history.undo()); REQUIRE(history.undo());
         CommandHistory controlHistory(control);
         const auto expectedCopy = controlHistory.copyObjective(objective); REQUIRE(expectedCopy); CHECK(*copied == *expectedCopy);
-        CHECK_FALSE(history.transform(target, {{12, 34, 0}, 0}));
-        REQUIRE(history.transform(target, {{1.25, -4.5, 1}, 0}));
-        if (marker) CHECK(doc->find("NavMarker0", "xPos")->value == Value{1.25});
+        REQUIRE(history.transform(target, {{12, 34, 1}, 45}));
+        if (marker) CHECK(doc->find("NavMarker0", "xPos")->value == Value{12.0});
         for (const auto& item : doc->objectives()) {
             for (const auto list : {0, 2}) {
                 const auto entry = item.entries[list][0].section;
-                CHECK(doc->find(entry, "PositionX")->value == Value{1.25});
-                CHECK(doc->find(entry, "PositionY")->value == Value{-4.5});
+                CHECK(doc->find(entry, "PositionX")->value == Value{12.0});
+                CHECK(doc->find(entry, "PositionY")->value == Value{34.0});
                 CHECK(doc->find(entry, "Commander")->value == Value{std::int64_t{7}});
                 CHECK(item.entries[list][0].reference.target == target);
             }
@@ -1893,6 +1894,67 @@ TEST_CASE("objectives/resolve replaces carried status with a unique exported tar
         CHECK(outputOracle(reopened->fitBytes(), reopened->pakBytes(), "Objective0Condition0").accepts(reference(*reopened)));
         CHECK(reference(*reopened).target == EntityId{3});
     }
+}
+
+TEST_CASE("objectives/in-game edits survive mission reload")
+{
+    ReferenceFixture input;
+    input.targets = {{true, 10, 0, 1}, {true, 30, 0, 1}};
+    auto doc = MissionDocument::decode(input.fit(), input.pak(), "game-objectives", {});
+    REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.deleteObjective(doc->objectives().front().section));
+    const auto objective = history.addObjective(0);
+    REQUIRE(objective);
+    REQUIRE(history.setObjectiveText(*objective, "Title", {false, "Retake the pass"}));
+    REQUIRE(history.setObjectiveScalar(*objective, "Priority", std::int64_t{2}));
+    const auto placeholder = history.addObjectiveCondition(*objective, 0, ConditionSpecies::elapsed);
+    REQUIRE(placeholder);
+    const auto success = history.changeObjectiveCondition(*placeholder, ConditionSpecies::destroyUnit, EntityId{1});
+    REQUIRE(success);
+    REQUIRE(history.resolveObjectiveEntry(*success, EntityId{2}, true));
+    const auto failure = history.addObjectiveCondition(*objective, 2, ConditionSpecies::elapsed);
+    REQUIRE(failure);
+    REQUIRE(history.setObjectivePayload(*failure, "Time", 120.0));
+    const auto path = scratch() / "game-objectives";
+    REQUIRE(doc->save(path, {}));
+    auto reopened = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {});
+    REQUIRE(reopened);
+    CHECK(reopened->fitBytes() == doc->fitBytes());
+    CHECK(std::ranges::equal(reopened->pakBytes(), doc->pakBytes()));
+    REQUIRE(reopened->objectives().size() == 1);
+    const auto& saved = reopened->objectives().front();
+    CHECK(reopened->objectiveScalar(saved.section, "Title")->value == Scalar{std::string("Retake the pass")});
+    CHECK(reopened->objectiveScalar(saved.section, "Priority")->value == Scalar{std::int64_t{2}});
+    REQUIRE(saved.entries[0].size() == 1);
+    CHECK(saved.entries[0].front().reference.target == EntityId{2});
+    REQUIRE(saved.entries[2].size() == 1);
+    CHECK(saved.entries[2].front().payload.at(0) == Scalar{120.0});
+}
+
+TEST_CASE("objectives/in-game camera and area authoring survive mission reload")
+{
+    auto fit = fixture();
+    fit.insert(fit.find("FITend"), "[Cameras]\r\nf NewScale = 0.75\r\nf ZoomMax = 2\r\n");
+    auto doc = MissionDocument::decode(std::move(fit), packet(), "camera-area", {});
+    REQUIRE(doc);
+    CommandHistory history(*doc);
+    REQUIRE(history.setMissionCameraZoom(0.375f, 1.25f));
+    const auto entry = history.addObjectiveCondition(doc->objectives().front().section, 0, ConditionSpecies::moveAny);
+    REQUIRE(entry);
+    REQUIRE(history.setObjectiveAreaCenter(*entry, -128.5, 320.25));
+    REQUIRE(history.setObjectivePayload(*entry, "TargetRadius", 256.5));
+    const auto path = scratch() / "camera-area";
+    REQUIRE(doc->save(path, {}));
+    auto saved = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {});
+    REQUIRE(saved);
+    CHECK(saved->fitBytes() == doc->fitBytes());
+    CHECK(std::ranges::equal(saved->pakBytes(), doc->pakBytes()));
+    CHECK(saved->find("Cameras", "NewScale")->value == Value{Scalar{0.375}});
+    CHECK(saved->find("Cameras", "ZoomMax")->value == Value{Scalar{1.25}});
+    const auto& area = saved->objectives().front().entries[0].back();
+    CHECK(std::get<ConditionSpecies>(area.species) == ConditionSpecies::moveAny);
+    CHECK(area.payload == std::vector<Scalar>{-128.5, 320.25, 256.5});
 }
 
 TEST_CASE("objectives/refused resolve logs once and preserves bytes revision dirty redo budget and future IDs")

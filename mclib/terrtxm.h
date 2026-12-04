@@ -122,6 +122,7 @@ struct TransitionType
 class TerrainTextures
 {
 	bool metadataLoaded = false;
+	int configuredEdge = 0;
 	//Data Members
 	//-------------
 	protected:
