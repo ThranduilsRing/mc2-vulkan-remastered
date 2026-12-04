@@ -1,5 +1,6 @@
 #include "CommandHistory.h"
 
+#include <algorithm>
 namespace editor::document {
 namespace {
 std::size_t cost(const SetTextCommand& command)
