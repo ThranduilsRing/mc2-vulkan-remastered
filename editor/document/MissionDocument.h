@@ -135,6 +135,13 @@ struct MissionSettingField {
     double minimum{}, maximum{};
 };
 std::span<const MissionSettingField> missionSettingFields();
+struct LightingField {
+    std::string_view section, key, label, prefix;
+    double minimum, maximum;
+    std::string_view dayKey{}, sunKey{};
+    bool alphaByte = false;
+};
+std::span<const LightingField> lightingFields();
 struct PatrolPath {
     std::uint32_t id{};
     std::string name;

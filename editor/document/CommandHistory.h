@@ -62,6 +62,7 @@ public:
     std::expected<void, LoadError> assignLance(EntityId entity, int group);
     std::expected<void, LoadError> setMarkerRadius(EntityId entity, double radius);
     std::expected<void, LoadError> setMissionSetting(std::string_view key, Scalar value);
+    std::expected<void, LoadError> setLighting(std::string_view key, double value);
     std::expected<void, LoadError> setPlayerTeam(NodeId player, std::int64_t team);
     std::expected<void, LoadError> setBrainMode(EntityId unit, std::string_view mode);
     std::expected<void, LoadError> setLegacyBrain(EntityId unit, std::string module);

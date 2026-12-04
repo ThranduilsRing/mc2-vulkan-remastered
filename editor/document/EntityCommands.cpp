@@ -702,6 +702,66 @@ std::expected<void, LoadError> CommandHistory::setMissionSetting(std::string_vie
     return setScalar(section->id, key, spec->prefix, std::move(value), std::string(spec->label), true);
 }
 
+std::span<const LightingField> lightingFields()
+{
+    static constexpr LightingField fields[] = {
+        {"Cameras", "LightDirPitch", "Sun Elevation", "f", 5, 90, "DayLightPitch", "sunPitch"},
+        {"Cameras", "LightDirYaw", "Sun Azimuth", "f", -360, 360, {}, "sunYaw"},
+        {"Cameras", "LightRed", "Sun Red", "uc", 0, 255, "DayLightRed", "sunColorR"},
+        {"Cameras", "LightGreen", "Sun Green", "uc", 0, 255, "DayLightGreen", "sunColorG"},
+        {"Cameras", "LightBlue", "Sun Blue", "uc", 0, 255, "DayLightBlue", "sunColorB"},
+        {"Cameras", "AmbientRed", "Ambient Red", "uc", 0, 255, "DayAmbientRed"},
+        {"Cameras", "AmbientGreen", "Ambient Green", "uc", 0, 255, "DayAmbientGreen"},
+        {"Cameras", "AmbientBlue", "Ambient Blue", "uc", 0, 255, "DayAmbientBlue"},
+        {"Cameras", "FogStart", "Fog Top", "f", -1e7, 1e7},
+        {"Cameras", "FogFull", "Fog Bottom", "f", -1e7, 1e7},
+        {"Cameras", "FogColor", "Fog Color", "ul", 0, 0xffffff},
+        {"TheSky", "SkyNumber", "Sky", "l", 1, 21},
+        {"Water", "Elevation", "Water Elevation", "f", -1e7, 1e7},
+        {"Water", "Frequency", "Wave Frequency", "f", 0, 1e7},
+        {"Water", "Ampliture", "Wave Amplitude", "f", 0, 1e7},
+        {"Water", "ShallowDepth", "Shallow Offset", "f", 0, 1e7},
+        {"Water", "AlphaDepth", "Alpha Offset", "f", 0, 1e7},
+        {"Water", "AlphaShallow", "Shallow Alpha", "ul", 0, 255, {}, {}, true},
+        {"Water", "AlphaMiddle", "Middle Alpha", "ul", 0, 255, {}, {}, true},
+        {"Water", "AlphaDeep", "Deep Alpha", "ul", 0, 255, {}, {}, true},
+    };
+    return fields;
+}
+
+std::expected<void, LoadError> CommandHistory::setLighting(std::string_view key, double value)
+{
+    const auto fields = lightingFields();
+    const auto spec = std::ranges::find(fields, key, &LightingField::key);
+    if (spec == fields.end() || !std::isfinite(value) || value < spec->minimum || value > spec->maximum ||
+        (spec->prefix != "f" && value != std::trunc(value)))
+        return reject("invalid_lighting_value");
+    const auto section = std::ranges::find_if(document_.syntax().sections, [&](const Section& block) {
+        return !block.parent && identifier(block.name) == identifier(spec->section);
+    });
+    const Scalar scalar = spec->prefix == "f" ? Scalar{value} :
+        Scalar{static_cast<std::int64_t>(value) * (spec->alphaByte ? 0x1000000 : 1)};
+    if (section == document_.syntax().sections.end()) {
+        if (spec->section != "TheSky") return reject("missing_lighting_section");
+        const auto nl = newline(document_.fitBytes());
+        auto fit = document_.fitBytes();
+        fit.insert(document_.syntax().sections.back().syntax.end, nl + "[TheSky]" + nl +
+            "l SkyNumber = " + std::to_string(static_cast<int>(value)) + nl);
+        return commitStructure(std::move(fit),
+            document_.placements_, identities(document_), "Sky");
+    }
+    const auto id = section->id;
+    if (spec->dayKey.empty() || !document_.find(id, "DayToNightTime"))
+        return setScalar(id, key, spec->prefix, scalar, std::string(spec->label), true);
+
+    auto draft = document_;
+    CommandHistory edits(draft);
+    if (auto changed = edits.setScalar(id, key, spec->prefix, scalar, {}, true); !changed) return changed;
+    if (auto changed = edits.setScalar(id, spec->dayKey, spec->prefix, scalar, {}, true); !changed) return changed;
+    if (draft.fitBytes() == document_.fitBytes()) return {};
+    return commitStructure(draft.fitBytes(), document_.placements_, identities(document_), std::string(spec->label));
+}
+
 std::expected<void, LoadError> CommandHistory::setPlayerTeam(NodeId id, std::int64_t team)
 {
     const auto* section = document_.section(id);
