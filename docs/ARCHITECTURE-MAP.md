@@ -95,7 +95,7 @@ Islands share color/depth/GBuffer via `vulkan_shared_scene_color.cpp`, `vulkan_s
 | GPU debugging | `tools/renderdoc/`, `docs/renderdoc-automation.md`, `MC2_DEBUG_VIEW=N` |
 | Repo intel (use before grepping) | `tools/repo_intel/repo_query.py` (`preflight`, `env`, `binding`), `tools/repo_intel/grep_tool.py`, `gate_status.py` |
 | Mods / data | `docs/modding-guide.md`, `mclib/anim_override_registry.cpp`, `docs/asset-pipeline.md` |
-| Dev loop without relaunch | `docs/dev-shell.md`, `GameOS/gameos/gos_dev_shell.cpp` |
+| Dev loop without relaunch | `docs/dev-shell.md`, `Platform/win32/DevShell.cpp` |
 | Latest status | memory `HANDOFF-2026-10-08b-vk-parity.md`, `docs/known_issues.md` |
 
 ## 4. Known traps (from memory must-reads)
