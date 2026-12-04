@@ -463,30 +463,34 @@ def test_release_base_ships_one_copy_of_a_loose_file_and_its_packed_twin(tmp_pat
     assert changed not in served and jpg not in served
 
 
-def test_release_tree_models_ride_a_loose_pack_part(tmp_path):
-    """Tree override GLBs are File / VFS reads (assimp_importer.cpp ContentIO), so the release stores them Zstandard-packed;
-    the natively read manifest and detail KTX2, and every mod's tree, stay loose."""
+def test_release_base_excludes_updated_trees_content(tmp_path):
+    """Owner 12-04: no Updated Trees content in the base. Tree records and the model folders only they use go; another
+    class's record, its files and every mod's tree stay, so the option finds nothing and the stock trees remain."""
     source, stage = tmp_path / "source", tmp_path / "stage"
     pa.pack_zip(source / "stock.mc2pak", [("data/art/stock.tga", b"stock", None)], "stock")
     pa.pack_zip(source / "loose.mc2pak", [("data/tgl/a.tga", b"a", None)], "data")
     body = b'{"asset":{"version":"2.0"}} '
     glb = struct.pack("<4sIIII", b"glTF", 2, 20 + len(body), len(body), 0x4E4F534A) + body
-    model = "data/model_overrides/oak/pristine_intact_lod0.glb"
-    kept = {"data/model_overrides/models.json": b'{"overrides": []}',
-            "data/model_overrides/oak/detail/0_normal.ktx2": b"detail", "mods/kit/" + model: glb}
-    for name, payload in {model: glb, **kept}.items():
+    building = {"class": "building", "appearanceName": "hangar", "source": "hangar/intact.glb"}
+    tree = {"class": "tree", "appearanceName": "oak", "source": "oak/pristine_intact_lod0.glb",
+            "lods": [{"lod": 1, "source": "oak/pristine_intact_lod1.glb"}],
+            "materials": {"slots": [{"normal": "oak/detail/0_normal.ktx2"}]}}
+    root = "data/model_overrides/"
+    gone = {root + "oak/pristine_intact_lod0.glb": glb, root + "oak/pristine_intact_lod1.glb": glb,
+            root + "oak/detail/0_normal.ktx2": b"detail", root + "oak/detail/cook.json": b"{}"}
+    kept = {root + "hangar/intact.glb": glb, "mods/kit/" + root + "oak/pristine_intact_lod0.glb": glb}
+    files = {root + "models.json": json.dumps({"overrides": [tree, building]}).encode(), **gone, **kept}
+    for name, payload in files.items():
         (stage / name).parent.mkdir(parents=True, exist_ok=True)
         (stage / name).write_bytes(payload)
 
     savings = pa.pack_release_base(stage, source)
 
-    with zipfile.ZipFile(stage / "paks/loose-2.mc2pak") as pack:
-        assert pack.namelist()[0] == "mc2pak.json" and pack.read(model) == glb
-    assert not (stage / model).exists()
+    assert savings[pa.EXCLUDED_TREES] == sum(map(len, gone.values()))
+    assert not (stage / root / "oak").exists()
     assert all((stage / name).read_bytes() == payload for name, payload in kept.items())
-    manifest = json.loads((stage / "paks/pack-manifest.json").read_text(encoding="utf-8"))
-    assert manifest["units"]["paks/loose-2.mc2pak"]["members"] == [model]
-    assert savings["tree GLB → Zstd pak"] == len(glb) - (stage / "paks/loose-2.mc2pak").stat().st_size
+    assert json.loads((stage / root / "models.json").read_text(encoding="utf-8"))["overrides"] == [building]
+    assert not (stage / "paks/loose-2.mc2pak").exists()
 
 
 def test_release_base_packing_preserves_campaign_layers(tmp_path):

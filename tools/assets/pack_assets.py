@@ -912,41 +912,6 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
     return units
 
 
-def is_release_tree_model(rel):
-    low = rel.lower()
-    return low.startswith("data/model_overrides/") and low.endswith(".glb")
-
-
-def pack_release_tree_models(root, units):
-    """Tree override GLBs are read through File (mclib/assimp_importer.cpp ContentIO::Open), so they ride the next loose
-    pack part Zstandard-compressed instead of loose and raw. Their manifest and detail KTX2 use native paths and stay loose.
-    Returns the installed bytes saved."""
-    batches, size = [[]], 0
-    for path, rel in walk(root):
-        if not is_release_tree_model(rel):
-            continue
-        cost = path.stat().st_size + path.stat().st_size // 100 + 1024 + 4 * len(rel.encode())
-        if cost >= RELEASE_PAK_LIMIT:
-            continue
-        if size + cost >= RELEASE_PAK_LIMIT:
-            batches.append([])
-            size = 0
-        batches[-1].append((rel, path, None))
-        size += cost
-    saved = 0
-    for batch in filter(None, batches):
-        part = len(units) + 1
-        rel = "paks/loose.mc2pak" if part == 1 else f"paks/loose-{part}.mc2pak"
-        pack_zip(root / rel, batch, "data", level=19)   # float geometry: 51% at 19 against 56% at 3, same decode cost
-        units[rel] = {"sha256": sha256_file(root / rel), "bytes": (root / rel).stat().st_size,
-                      "members": [key for key, _, _ in batch]}
-        for _, path, _ in batch:
-            saved += path.stat().st_size
-            path.unlink()
-        saved -= (root / rel).stat().st_size
-    return saved
-
-
 def is_release_loose_sky_or_burnin(rel):
     low = rel.lower()
     return (low.startswith('data/hdr/') and low.endswith('.ktx2')
@@ -960,6 +925,53 @@ def is_release_excluded_sky(rel):
     """Owner 12-04 (final): the HDRI skies under data/hdr are not visible in play and do not ship, loose or packed.
     The engine treats a missing sky source as HDRI unavailable (GameOS/gameos/gos_postprocess.cpp setSkyNumber)."""
     return rel.replace(chr(92), "/").lower().startswith("data/hdr/")
+
+
+EXCLUDED_TREES = "Updated Trees content excluded"
+
+
+def prune_release_updated_trees(directory):
+    """Owner 12-04 ("just nix the trees for now"): the Updated Trees content does not ship in the base. That is every
+    data/model_overrides record of class tree (the engine drops those records when the option is off,
+    mclib/model_override_registry.cpp tree filter) and each model directory only those records use. The shipped manifest
+    keeps the other records, so the option finds no tree record and the stock trees stay. Returns the bytes removed."""
+    manifest = directory / "models.json"
+    if not manifest.is_file():
+        return 0
+    models = json.loads(manifest.read_text(encoding="utf-8"))
+
+    def is_tree(record):
+        return any(isinstance(value, str) and value.lower() == "tree" for value in record.values())
+
+    def folders(node, out):
+        if isinstance(node, dict):
+            for value in node.values():
+                folders(value, out)
+        elif isinstance(node, list):
+            for value in node:
+                folders(value, out)
+        elif isinstance(node, str) and node.lower().endswith((".glb", ".gltf", ".ktx2")):
+            parts = node.replace(chr(92), "/").split("/")
+            if len(parts) > 1 and ".." not in parts and ":" not in parts[0] and parts[0]:
+                out.add(parts[0].lower())
+        return out
+
+    trees = [record for record in models["overrides"] if is_tree(record)]
+    if not trees:
+        return 0
+    kept = [record for record in models["overrides"] if not is_tree(record)]
+    doomed = folders(trees, set()) - folders(kept, set())
+    removed = 0
+    for child in sorted(directory.iterdir()):
+        if child.is_dir() and child.name.lower() in doomed:
+            for path, _ in list(walk(child)):
+                removed += path.stat().st_size
+                path.unlink()
+            for folder, _, _ in sorted(os.walk(child), key=lambda item: len(item[0]), reverse=True):
+                os.rmdir(folder)
+    models["overrides"] = kept
+    manifest.write_text(json.dumps(models, indent=2) + "\n", encoding="utf-8")
+    return removed
 
 
 def is_unused_release_height(rel):
@@ -1040,6 +1052,7 @@ def pack_release_base(root, source_paks):
     source_paks = Path(source_paks)
     savings = dict.fromkeys(("FST → stock pak", "loose pak → stock pak",
                              "disk data → pak", "campaign data → base"), 0)
+    savings[EXCLUDED_TREES] = prune_release_updated_trees(root / "data/model_overrides")
     savings["tree detail mips"] = dedupe_release_tree_textures(root / "data/model_overrides")
     stock = root / "paks/stock.mc2pak"
     stock.parent.mkdir(parents=True, exist_ok=True)
@@ -1077,7 +1090,6 @@ def pack_release_base(root, source_paks):
                 prune_release_file(path, rel)
         superseded = {}
         units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings, superseded)
-        savings["tree GLB → Zstd pak"] = pack_release_tree_models(root, units)
         units["paks/stock.mc2pak"] = {
             "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
             "members": list(index),
