@@ -779,13 +779,13 @@ void draw() {
     if (scene && !io.WantCaptureMouse) {
         if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x, io.MousePos.y, hit)) {
+            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
                 result(history->setObjectiveAreaCenter(areaPick, hit.x, hit.y));
                 areaPick = {};
             }
         } else if (!areaPick.value && terrainBrush != TerrainBrush::select && land && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
-            if (eye->pickTerrainRay(io.MousePos.x, io.MousePos.y, hit))
+            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true))
                 paintTerrain(hit, ImGui::IsMouseClicked(ImGuiMouseButton_Left));
         } else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGuizmo::IsOver()) {
             auto* picked = pickGameplaySelection(userInput->getMouseX(), userInput->getMouseY());
