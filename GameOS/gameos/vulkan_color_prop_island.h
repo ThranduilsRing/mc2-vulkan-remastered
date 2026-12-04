@@ -80,6 +80,7 @@ void mc2_static_prop_retype_far_tier(std::span<GpuStaticPropInstance> instances,
 // Shadow casters and the RT scene: re-type tree chain instances to the chain's shadow tier, in place (order kept).
 void mc2_static_prop_retype_shadow_tier(std::span<GpuStaticPropInstance> instances);
 int mc2_static_prop_lod_skips_late(uint32_t typeID);
+bool mc2_static_prop_has_gpu_tree_lods();
 #endif
 
 #endif // MC2_VULKAN_COLOR_PROP_ISLAND_H

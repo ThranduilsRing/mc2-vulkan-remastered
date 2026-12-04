@@ -112,6 +112,7 @@ layout(set = 0, binding = 7, std430) readonly buffer TypeHotColors {
 const float kPropBaseLightDirStrength = 0.45;
 
 #include "include/prop_night_vk.glsl"
+#include "include/tree_sway.glsl"
 
 // Resolves the per-vertex hot-colour magic tags against the eye's night state, as lighting.hglsl get_base_light does for the GL prop path: the lit-window,
 // outside-light and building-base-light tags are self-illuminated at night and read dark grey (windows) or zero by day, the blink tags stay dark and any other
@@ -215,9 +216,7 @@ void main() {
     }
     // Single-level stock-leaf sway; trunk and baked shadows remain fixed.
     if (tree && (inst.flags & 4u) != 0u) {
-        float height = clamp(0.5 + sign(canopy.z) * (a_position.y - canopy.x) / (2.0 * abs(canopy.z)), 0.0, 1.0);
-        float phase = uFrame.sway.x * 1.3 + dot(world_mc2.xy, vec2(0.017,0.023));
-        world_mc2.xy += vec2(1.0,0.6) * sin(phase) * height * height * min(canopy.y * 0.025,1.5);
+        world_mc2 = swayTreeVertex(world_mc2, a_position.y, canopy, uFrame.sway.x);
         clip = uFrame.worldToClipGL * vec4(world_mc2,1.0);
         clip.z += uFrame.objectDepthBias * clip.z;
         gl_Position = clip; vWorldPos = world_mc2;

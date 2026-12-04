@@ -1420,6 +1420,7 @@ TEST_CASE("render options default to what the gate rows they replaced defaulted 
     CHECK(d.tonemapMode == 0);
     CHECK(d.shadowQuality == 2);
     CHECK(d.rtSunShadows);
+    CHECK(d.rtTreeShadows);
     CHECK(d.waterReflections == 2);
     CHECK(d.shorelineLegacySuppress);
     CHECK(d.cpuPhongRetire);
@@ -1460,7 +1461,7 @@ TEST_CASE("render option keys are unique and findable") {
     CHECK(mo::find("NotAnOption") == nullptr);
     CHECK(mo::find("cpuphongretire") == mo::find("CpuPhongRetire"));   // keys are case-insensitive like options.cfg
     CHECK(mo::find("PostCAS") != mo::find("PostCASSharpness"));
-    CHECK(mo::kOptionCount == 47);
+    CHECK(mo::kOptionCount == 48);
 }
 
 TEST_CASE("RT sun shadows default on and the player can persist Off") {

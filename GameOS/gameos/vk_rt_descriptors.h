@@ -61,7 +61,7 @@ inline constexpr std::array<BindingDesc, 13> kSceneProbeBindings = {{
     {0, BindingKind::AccelerationStructure, "tlas"},
     {1, BindingKind::StorageBuffer, "rays"},       // in: as kSmokeBindings
     {2, BindingKind::StorageBuffer, "results"},    // out: 2 x vec4 per ray ((hit, t, primitive id, custom index), (material row, albedo layer, packet / tile, flags))
-    {3, BindingKind::StorageBuffer, "materials"},  // scene::MaterialRow[] (32 bytes each)
+    {3, BindingKind::StorageBuffer, "materials"},  // scene::MaterialRow[]
     {4, BindingKind::StorageBuffer, "uv_index"},   // uint[]: the prop geometries' rebased indices (MaterialRow::firstIndex addresses it)
     {5, BindingKind::SampledImage, "alpha_off"},   // the colour-prop island's alpha-OFF size bucket 0 (buckets 1..3 on 10..12)
     {6, BindingKind::SampledImage, "alpha_on"},    // its alpha-ON size buckets 0..3 (PROP-ARRAY-BUCKETS; the layer names the bucket)

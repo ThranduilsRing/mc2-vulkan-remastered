@@ -8,7 +8,7 @@
 // MEMBERSHIP: the full registry, never the camera frustum: off-screen geometry is in the TLAS so a ray leaving the view still hits it.
 // FOG OF WAR: terrain and static props are map geometry that the raster draws under the fog too (the fog darkens them, it does not hide them), so every one
 // is ray-visible. Movers (part 2) are gameplay-hidden outside sensor range and must enter with an instance mask a consumer can exclude.
-// GEOMETRY: props trace their raster mesh (the colour-prop VBO; tree sway (flags bit 2) is not applied), one BLAS geometry per non-empty packet; a packet
+// GEOMETRY: props trace their raster mesh (the colour-prop VBO), one BLAS geometry per non-empty packet; a packet
 // the raster alpha-tests (vegetation, fences) is a NON-OPAQUE geometry that a ray query must alpha-test (MATERIALS below), every other geometry is OPAQUE. Terrain traces the terrain_tier1.vert surface: the 4x visual-bake grid (hiresNearHeight's interior path) when the bake is loaded, else the
 // coarse 128-unit grid, split per quad by the shared terrain_diagonal.h rule (as the raster patches), cut into the kTerrainTileCoarse world tiles (one BLAS each). The per-patch visualMode 0 (GL keeps
 // a few patches undisplaced) is not mirrored: the traced surface is displaced everywhere the bake exists. TLAS space is MC2 world (x, y, z up).
@@ -69,6 +69,7 @@ inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mec
 // raster shadows.
 inline constexpr uint8_t kMaskSunProp = 0x04;
 inline constexpr uint8_t kMaskCutout = 0x08;
+inline constexpr uint8_t kMaskTree = 0x10;
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
@@ -80,7 +81,7 @@ constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {
 }
 
 // A TLAS built for the sun ray alone keeps only the instances that ray can hit; any other consumer (the self-test) keeps every instance.
-constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & kMaskSunTrace) != 0; }
+constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & (kMaskSunTrace | kMaskTree)) != 0; }
 
 constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
     return (instanceFlags & 4u) == 0 && hasMaterials;
@@ -119,7 +120,7 @@ struct Record {
     Key key;
     uint32_t typeId = 0;          // static props: the registry typeID (the BLAS slot); terrain: 0
     float transform[12] = {};     // row-major 3x4, object -> TLAS space
-    uint32_t flags = 0;           // raster instance flags: sway excludes a sun caster
+    uint32_t flags = 0;           // raster instance flags, including leaf sway
 };
 
 // The 24-bit instance custom index holds a bounded ID only: a static prop's per-type object ID (0x100000 | recipe) or terrain's 0. A 32-bit generational
@@ -215,9 +216,11 @@ struct MaterialRow {
     float uvScaleX = 1.0f, uvScaleY = 1.0f;   // the raster's per-packet crop: uv = fract(uv) * scale
     uint32_t firstIndex = 0;     // props: first of this geometry's rebased indices in the published uv-index buffer
     uint32_t packet = 0;         // props: the global packet; terrain: the tile ID
+    float canopy[3]{};            // procedural leaf vertices use the raster sway parameters
+    float padding = 0.0f;
     friend constexpr bool operator==(const MaterialRow&, const MaterialRow&) = default;
 };
-static_assert(sizeof(MaterialRow) == 32);
+static_assert(sizeof(MaterialRow) == 48);
 
 inline constexpr uint32_t kMoverRow = 0;
 inline constexpr uint32_t kPropRowBase = 1;

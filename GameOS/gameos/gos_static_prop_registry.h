@@ -107,6 +107,8 @@ int32_t getRecipeIndexForType(uint32_t typeID);
 
 // RT scene prop set (buildings, then castable non-buildings) with each leaf's owning recipe index (multi-node props: every node maps, not only node 0).
 void getRtPropInstances(std::vector<GpuStaticPropInstance>& out, std::vector<int32_t>& recipeOfLeaf);
+void setRtTreeRecipe(int32_t base, int32_t active);
+uint64_t getRtPropGeneration();
 
 // Inspector accessor: shape filename for a registered recipe.
 // Returns nullptr for out-of-range, tombstoned, or null-shapeName entries.

@@ -181,8 +181,10 @@ struct ScreenFxShadowParams {
     int enableShadows, enableDynamicShadows;
     float mechSoft;
     int debugMode;
+    float treeFreeLightMatrix[16];
+    float terrainMaskTexel, padding[3];
 };
-static_assert(sizeof(ScreenFxShadowParams)==144,"ScreenShadowParams std140");
+static_assert(sizeof(ScreenFxShadowParams)==224,"ScreenShadowParams std140");
 
 } // namespace
 
@@ -211,7 +213,7 @@ struct gosPostProcess::VkPostScreenFx {
     // A single set makes next-frame preparation wait for the previous GPU pass.
     struct Frame {
         VkDescriptorSet cloudSet = VK_NULL_HANDLE, shoreSet = VK_NULL_HANDLE, shadowSet = VK_NULL_HANDLE;
-        mc2vk::DescWriteStamp moverStamp{}, staticStamp{};   // shadowSet bindings 24 and 2
+        mc2vk::DescWriteStamp moverStamp{}, staticStamp{}, treeFreeStamp{};
         VkCommandBuffer cbuf[2]{}; // shadow, then cloud/shoreline
         mc2vk::OwnedCommandPool cpool[2];   // one pool per cb (the two are recorded and submitted at different points of the frame): vkResetCommandPool instead of per-cb reset
         mc2vk::OwnedBuffer cloudUbo, shoreUbo, shadowUbo;
@@ -427,7 +429,7 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         r = mc2vk::createChecked(s->shoreDsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorSetLayout(shore) failed (%d).", static_cast<int>(r)); return false; }
 
-        VkDescriptorSetLayoutBinding shadowBinds[6]{};
+        VkDescriptorSetLayoutBinding shadowBinds[7]{};
         shadowBinds[0].binding = 0; shadowBinds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         shadowBinds[0].descriptorCount = 1; shadowBinds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         shadowBinds[1].binding = 1; shadowBinds[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -440,12 +442,13 @@ bool build_state(gosPostProcess::VkPostScreenFx* s, int w, int h) {
         shadowBinds[4].descriptorCount=1; shadowBinds[4].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
         shadowBinds[5].binding=25; shadowBinds[5].descriptorType=VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         shadowBinds[5].descriptorCount=1; shadowBinds[5].stageFlags=VK_SHADER_STAGE_FRAGMENT_BIT;
-        lci.bindingCount = 6; lci.pBindings = shadowBinds;
+        shadowBinds[6] = shadowBinds[2]; shadowBinds[6].binding = 4;
+        lci.bindingCount = 7; lci.pBindings = shadowBinds;
         r = mc2vk::createChecked(s->shadowDsl, s->device, [&](auto* h) { return vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); });
         if (r != VK_SUCCESS) { vlog("vkCreateDescriptorSetLayout(shadow) failed (%d).", static_cast<int>(r)); return false; }
 
         VkDescriptorPoolSize sizes[2]{};
-        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 7 * mc2vk::kMaxFramesInFlight;
+        sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 8 * mc2vk::kMaxFramesInFlight;
         sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 4 * mc2vk::kMaxFramesInFlight;
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -763,6 +766,20 @@ bool gosPostProcess::runVkPostScreenShadowStaticNative()
     const auto sunTlas = mc2vk::rt::scene::sunShadowTlas();
     const bool useSun = sunTlas && s->sunPipe && mc2vk::rt::scene::writeSunCutouts(frame.sunSet);
     if (useSun) frame.sunSet.writeTlas(s->device, 0, sunTlas);
+    const auto treeFree = useSun ? reinterpret_cast<VkImageView>(
+        mc2_vk_shadow_island_get_tree_free_object_view(p.treeFreeLightMatrix, &p.terrainMaskTexel)) : VK_NULL_HANDLE;
+    if (useSun) {
+        const VkDescriptorImageInfo image{s->shadowCompareSampler.get(), treeFree ? treeFree : s->depthSampleView.get(),
+            treeFree ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const bool write = frame.treeFreeStamp.needsWrite({mc2vk::descKeyWord(frame.shadowSet), mc2vk::descKeyWord(image.imageView),
+            mc2vk::descKeyWord(image.sampler), mc2vk::descKeyWord(image.imageLayout)});
+        if (write) {
+            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+            w.dstSet = frame.shadowSet; w.dstBinding = 4; w.descriptorCount = 1;
+            w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; w.pImageInfo = &image;
+            vkUpdateDescriptorSets(s->device, 1, &w, 0, nullptr);
+        }
+    }
     void* m = nullptr;
     if ((m = frame.shadowUbo.map()) != nullptr) {
         std::memcpy(m, &p, sizeof(p));
