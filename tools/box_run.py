@@ -763,6 +763,8 @@ def seed(check_only):
     files.update(ref)   # the baseline-pinned archives and loose simulation data win over the v0.4c copies
     overlay = set(__import__("sim_determinism").load_overlay_manifest().get("overlay", {}))
     extras = sorted(rel for rel in remote if fingerprint_counted(rel) and rel not in ref and rel not in overlay)
+    for rel in [r for r in files if fingerprint_counted(r) and r not in ref and r not in overlay]:
+        del files[rel]   # v0.4c-only loose simulation files stay out of the golden
     mismatches = list(golden_mismatches(files, remote)) + [(rel, "extra to the baseline data") for rel in extras]
     for rel, why in mismatches:
         print(f"[box_run] golden {why}: {rel}", flush=True)
