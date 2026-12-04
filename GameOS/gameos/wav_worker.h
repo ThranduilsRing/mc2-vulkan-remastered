@@ -2,6 +2,7 @@
 #include "gos_profiler.h"
 #include "../../3rdparty/dr_wav.h"
 #include "audio_resample.h"
+#include "../../mclib/file.h"
 #include <SDL3/SDL.h>
 #include <SDL3_mixer/SDL_mixer.h>
 #include <climits>
@@ -56,17 +57,23 @@ public:
     }
     // Decodes the file, resamples it once to the mixer rate and returns a chunk in the mixer format.
     WavDelivery request(std::string path, int rate, int channels, bool floatOut) {
-        std::packaged_task<WavChunk()> task([path = std::move(path), rate, channels, floatOut] {
+        // Resolve against the caller's active campaign before handing the open file to the worker.
+        auto file = std::make_unique<File>();
+        if (file->open(path.c_str(), READ, 0) != NO_ERR) file.reset();
+        std::packaged_task<WavChunk()> task([path = std::move(path), file = std::move(file), rate, channels, floatOut] {
             ZoneScopedN("Audio.Wav.Worker");
             ZoneText(path.c_str(), path.size());
-            size_t size = 0;
-            std::unique_ptr<void, decltype(&SDL_free)> bytes(nullptr, SDL_free);
-            { ZoneScopedN("Audio.Stream.LoadFile.Read"); bytes.reset(SDL_LoadFile(path.c_str(), &size)); }
             WavChunk chunk(nullptr, MIX_DestroyAudio);
-            if (!bytes || size > static_cast<size_t>(INT_MAX)) return chunk;
+            if (!file || file->getLength() > INT_MAX) return chunk;
+            std::vector<unsigned char> bytes;
+            {
+                ZoneScopedN("Audio.Stream.LoadFile.Read");
+                bytes.resize(file->getLength());
+                if (file->read(bytes.data(), static_cast<long>(bytes.size())) != static_cast<long>(bytes.size())) return chunk;
+            }
             ZoneNamedN(decodeZone, "Audio.Stream.LoadFile.Decode", true);
             drwav wav;
-            if (!drwav_init_memory(&wav, bytes.get(), size, nullptr)) return chunk;
+            if (!drwav_init_memory(&wav, bytes.data(), bytes.size(), nullptr)) return chunk;
             struct Uninit { drwav* w; ~Uninit() { drwav_uninit(w); } } uninit{&wav};
             if (wav.channels < 1 || wav.channels > 8 || wav.sampleRate < 1000 || wav.sampleRate > 384000 || !wav.totalPCMFrameCount) return chunk;
             std::vector<float> source(static_cast<size_t>(wav.totalPCMFrameCount) * wav.channels);

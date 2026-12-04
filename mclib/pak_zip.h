@@ -42,6 +42,7 @@ public:
     PakZip(const PakZip&) = delete;
     PakZip& operator=(const PakZip&) = delete;
     bool valid() const { return valid_; }
+    const std::string& path() const { return path_; }
     const Entry* find(std::string_view key) const;
     std::optional<std::vector<uint8_t>> read(const Entry& entry) const;
     const std::map<std::string, Entry>& entries() const { return entries_; }

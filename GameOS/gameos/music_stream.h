@@ -2,6 +2,7 @@
 #include "mc2_czstring.h"
 #include "../../3rdparty/dr_wav.h"
 #include "audio_resample.h"
+#include "../../mclib/file.h"
 #include <SDL3/SDL.h>
 #include <array>
 #include <algorithm>
@@ -23,7 +24,26 @@ public:
     static constexpr int PrebufferChunks = 4;
     static std::unique_ptr<MusicStream> open(mc2::czstring path, int rate, int channels, bool floatOut = false) {
         auto result = std::make_unique<MusicStream>();
-        if (!drwav_init_file(&result->wav_, path, nullptr)) return {};
+        if (result->file_.open(path, READ, 0) != NO_ERR ||
+            !drwav_init(&result->wav_,
+                [](void* data, void* buffer, size_t count) -> size_t {
+                    auto& file = *static_cast<File*>(data);
+                    const auto available = file.getLength() - file.getLogicalPosition();
+                    return std::max(0L, file.read(static_cast<MemoryPtr>(buffer),
+                                                  static_cast<long>(std::min<size_t>(count, available))));
+                },
+                [](void* data, int offset, drwav_seek_origin origin) -> drwav_bool32 {
+                    auto& file = *static_cast<File*>(data);
+                    const auto base = origin == DRWAV_SEEK_SET ? 0L :
+                                      origin == DRWAV_SEEK_CUR ? file.getLogicalPosition() : file.getLength();
+                    const auto target = static_cast<int64_t>(base) + offset;
+                    return target >= 0 && target <= file.getLength() &&
+                           file.seek(static_cast<long>(target)) == NO_ERR;
+                },
+                [](void* data, drwav_int64* position) -> drwav_bool32 {
+                    *position = static_cast<File*>(data)->getLogicalPosition();
+                    return true;
+                }, &result->file_, nullptr)) return {};
         result->opened_ = true;
         if (result->wav_.channels < 1 || result->wav_.channels > 8 ||
             result->wav_.sampleRate < 1000 || result->wav_.sampleRate > 384000 ||
@@ -143,6 +163,7 @@ private:
     std::array<float, 2048 * 8> pcm_{};
     int outChannels_ = 2;
     bool floatOut_ = false;
+    File file_;
     bool opened_ = false, eof_ = false, firstCycle_ = true;
     size_t cycleBytes_ = 0;
     std::array<Chunk, QueueChunks> queue_;
