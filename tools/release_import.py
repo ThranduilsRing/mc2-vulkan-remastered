@@ -181,9 +181,13 @@ def main(argv=None):
         parser.error("the prepared release source root is required")
     jobs = args.jobs or max(1, (os.cpu_count() or 4) // 4)   # half the physical cores on an SMT machine
     if jobs > 1:
-        results = parallel_import(Path(args.source).resolve(), stage, jobs, args.release_zip_dir / "import-logs")
+        def key(path):   # not resolve(): a prepared source may be a link, and release_campaigns joins the unresolved root
+            return os.path.normcase(os.path.abspath(path))
+
+        results = {key(source): value for source, value in
+                   parallel_import(Path(args.source), stage, jobs, args.release_zip_dir / "import-logs").items()}
         serial = ic.import_campaign
-        ic.import_campaign = lambda source, deploy: results.pop(Path(source).resolve(), None) or serial(source, deploy)
+        ic.import_campaign = lambda source, deploy: results.pop(key(source), None) or serial(source, deploy)
     ic.release_campaigns(Path(args.source), stage, args.release_zip_dir, paks)
     return 0
 
