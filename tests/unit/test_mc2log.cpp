@@ -4,6 +4,7 @@
 #include "doctest.h"
 #include "msvc_printf_reference.h"
 #include "../../GameOS/gameos/utils/mc2log.h"
+#include "../../mclib/mc2format.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -66,6 +67,14 @@ struct std::formatter<Counted> : std::formatter<int> {
         return std::formatter<int>::format(c.v, ctx);
     }
 };
+
+TEST_CASE("mc2format: writes literal text after a 256-byte field") {
+    Capture cap(mc2::log::Stream::Err);
+    REQUIRE(cap.f);
+    const std::string field(256, 'x');
+    CHECK(mc2::fmt::print(cap.f, "[format] {} keys={}\n", field, 80) == 274);
+    CHECK(cap.str() == "[format] " + field + " keys=80\n");
+}
 
 TEST_CASE("mc2log: disabled level evaluates neither format nor arguments") {
     resetSpec();
