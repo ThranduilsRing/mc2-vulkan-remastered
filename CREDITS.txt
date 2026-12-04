@@ -254,7 +254,12 @@ Cipher - Mech icons
 Zarax - The ZaraxTowers model
 d4f_mac - Main menu and loading art
 Mike Turner and mantis - Map design for the Omnitech mission e_4_7
-Mechlab - MC2 add-ons and the Desert Fox campaign
+Mechlab - MC2 add-ons and the Desert Fox, Lasko's Legion, Mercenary's Star and Wolf's Dragoons campaigns
+TopAce - Clan Eagle campaign
+nicosuave - Clan Wars campaign
+Head Hunter 001 - The Liberation of Volstand campaign
+Till "rollin" Maginot and Hiaz - Dark Gray - Border Worlds campaign
+SirRunOn - Keid V / Young Clan Rebellion campaign
 StarFox - Rebirth of the White Company campaign design
 haloman - Houdini Project beta testing and recommendations
 Jussi Saarivirta - MC2 Synapses, the original Warrior Brain Tool

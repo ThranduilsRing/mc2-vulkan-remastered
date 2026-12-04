@@ -725,12 +725,19 @@ def cmd_auto(folder, deploy, force=False, dry_run=False, want_json=False):
             "message": msg, "probe": probe}
 
 
+def mc2x_converter():
+    import mc2x_import
+    if hasattr(mc2x_import, "__path__"):
+        # The pak tooling can load the package before the standalone converter.
+        from mc2x_import import mc2x_import
+    return mc2x_import
+
+
 def _run_step(step, args):
     """Drive an underlying tool in-process by calling its main(argv)."""
     kind = step["kind"]
     if kind == "mc2x_import":
-        import mc2x_import
-        return mc2x_import.main(args)
+        return mc2x_converter().main(args)
     if kind == "build_mco_compat":
         # build_mco_compat.main() parses sys.argv; shim argv.
         import build_mco_compat

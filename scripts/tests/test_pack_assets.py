@@ -275,6 +275,73 @@ def test_only_vfs_readable_content_is_packed():
     assert not pa.packable("data/visual_tuning.json") and not pa.packable("mods/k/data/x.tga")
 
 
+def test_release_campaign_pack_excludes_flagged_assets(tmp_path):
+    from release_asset_guard import scan
+
+    art = tmp_path / "data/art"
+    art.mkdir(parents=True)
+    (art / "timberwolf_hud_25x30.tga").write_bytes(b"flagged name")
+    (art / "stock.tga").write_bytes(b"stock pixels")
+    result = pa.pack_release_data(tmp_path, "mod.mc2pak", "mco-compat")
+    assert result["mod.mc2pak"]["members"] == ["data/art/stock.tga"]
+    assert not (art / "timberwolf_hud_25x30.tga").exists()
+    assert not scan(tmp_path)
+
+
+def test_release_splits_loose_pack_and_keeps_clean_aliases(tmp_path, monkeypatch):
+    from release_asset_guard import pack_members, scan
+
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    clean = b"stock pixels"
+    pa.pack_zip(source / "stock.mc2pak", [("data/art/stock.tga", clean, None)], "stock")
+    pa.pack_zip(source / "loose.mc2pak", [
+        ("data/tgl/first.tga", clean, None),
+        ("data/tgl/second.tga", b"different pixels", None),
+        ("data/tgl/chrtxrmech_test.tga", b"excluded pixels", None),
+    ], "data", carried_aliases=[
+        "data/tgl/first_alias.tga\tdata/tgl/first.tga\tdata\n",
+        "data/tgl/removed_alias.tga\tdata/tgl/chrtxrmech_test.tga\tdata\n",
+        "data/tgl/chrtxrmech_alias.tga\tdata/tgl/first.tga\tdata\n",
+    ])
+    descriptor = stage / "data/tgl/example.package.json"
+    descriptor.parent.mkdir(parents=True)
+    descriptor.write_bytes(b'{"texture":"chrTxrMech_example"}')
+    monkeypatch.setattr(pa, "RELEASE_PAK_LIMIT", 2000)
+    pa.pack_release_base(stage, source)
+    assert (stage / "paks/stock.mc2pak").read_bytes() == (source / "stock.mc2pak").read_bytes()
+    assert not descriptor.exists()
+    assert not scan(stage)
+    with zipfile.ZipFile(stage / "paks/loose.mc2pak") as pack:
+        assert {name: pack.read(entry) for name, entry in pack_members(pack)
+                if not name.startswith("mc2pak.")} == {
+                    "data/tgl/first.tga": clean, "data/tgl/first_alias.tga": clean}
+    with zipfile.ZipFile(stage / "paks/loose-2.mc2pak") as pack:
+        assert pack.read("data/tgl/second.tga") == b"different pixels"
+
+
+def test_release_dedupe_preserves_differing_mod_layers(tmp_path):
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    a, b = "data/tgl/a.tga", "data/tgl/b.tga"
+    pa.pack_zip(source / "stock.mc2pak", [(a, b"a", None), (b, b"b", None)], "stock")
+    pa.pack_zip(source / "loose.mc2pak", [(a, b"a", None), ("data/tgl/c.tga", b"c", None)], "data")
+    for owner, name, payload in [
+        (stage, "data/tgl/c.tga", b"c"),
+        (stage / "mods/one", a, b"a"),
+        (stage / "mods/one", b, b"b"),
+        (stage / "mods/two", b, b"override"),
+    ]:
+        path = owner / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+    savings = pa.pack_release_base(stage, source)
+    assert savings["loose pak → stock pak"] == 1
+    assert savings["disk data → pak"] == 1
+    pa.dedupe_release_mods(stage, list((stage / "mods").iterdir()))
+    assert not (stage / "mods/one" / a).exists()
+    assert (stage / "mods/one" / b).read_bytes() == b"b"
+    assert (stage / "mods/two" / b).read_bytes() == b"override"
+
+
 def test_ui_fonts_roundtrip(tmp_path):
     src, out = tmp_path / "src", tmp_path / "packs"
     rel = "data/fonts/ui/Roboto-Medium.ttf"

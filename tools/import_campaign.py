@@ -141,9 +141,7 @@ def primary_campaign(campaigns, source_name):
 
 def pack_strings(root, deploy, mod_id):
     if (root / "mc2xres.dll").is_file():
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "mc2x_import"))
-        import mc2x_import as converter
-        converter.write_mc2x_strings(str(root), str(deploy), mod_id)
+        legacy.mc2x_converter().write_mc2x_strings(str(root), str(deploy), mod_id)
 
 
 def fill_campaign_object_slots(root, out, refs):
@@ -447,8 +445,14 @@ def import_campaign(source, deploy):
                                     break
                             if buildings.is_file():
                                 break
+                        stock = deploy / "paks/stock.mc2pak"
+                        if not buildings.is_file() and stock.is_file():
+                            with zipfile.ZipFile(stock) as pak:
+                                name = "data/art/buildings.csv"
+                                if name in pak.namelist():
+                                    buildings.write_bytes(pak.read(name))
                     if not buildings.is_file():
-                        raise ValueError("Missing stock Buildings.csv in base data/ and FSTs; repair the game install first.")
+                        raise ValueError("Missing stock Buildings.csv in base data, FSTs and stock pak; repair the game install first.")
                     build_args += ["--stock-buildings", str(buildings)]
                 rc = legacy._run_step(build, build_args)
                 if rc not in (0, None):
@@ -613,13 +617,153 @@ def auto_import(deploy):
 
 
 
+def release_campaigns(source_root, deploy, output, source_paks=None):
+    """Import the source inventory and package the selected FITs and their layers."""
+    import release_asset_guard
+    from assets.pack_assets import dedupe_release_mods, pack_release_base, pack_release_data
+
+    repo = Path(__file__).resolve().parents[1]
+    inventory = repo / "docs/release-campaigns.md"
+    selected = {}
+    for line in inventory.read_text(encoding="utf-8").splitlines():
+        if line.startswith("| `") and line.count("|") == 7:
+            source, fit, title, author, _, _ = (field.strip() for field in line.split("|")[1:-1])
+            choices = selected.setdefault(source.strip("`"), {})
+            fit = fit.strip("`")
+            if fit in choices:
+                raise ValueError(f"Duplicate release selection: {source}/{fit}")
+            choices[fit] = (title, author)
+    if not selected:
+        raise ValueError(f"No release campaigns in {inventory}")
+    missing = [source for source in selected if not (source_root / source).exists()]
+    if missing:
+        raise ValueError("Missing original campaign sources: " + ", ".join(missing))
+
+    mods = deploy / "mods"
+    manifests = {}
+    fits = {}
+    expected = []
+    for source, choices in selected.items():
+        result = import_campaign(source_root / source, deploy)
+        print(f"[campaigns] {source}: {result['status']}", flush=True)
+        mod = mods / result["mod"]
+        manifest = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
+        manifest["bundled"] = True
+        manifests[mod] = manifest
+        fit_dir = mod / "data/campaign"
+        paths = {p.stem.lower(): p for p in fit_dir.iterdir() if p.suffix.lower() == ".fit"}
+        for fit, (title, author) in choices.items():
+            path = paths.get(fit.lower())
+            if path is None:
+                raise ValueError(f"{source}: missing {fit}.fit (found {', '.join(paths)})")
+            raw = path.read_bytes().decode("latin1")
+            raw, replaced = re.subn(r'(?im)^([ \t]*st CampaignName[ \t]*=[ \t]*)"[^"\r\n]*"',
+                                    lambda match: match[1] + f'"{title}"', raw, count=1)
+            if not replaced:
+                raw, replaced = re.subn(r"(?im)^\[Campaign\][ \t]*(\r?\n)",
+                                        lambda match: match[0] + f'st CampaignName = "{title}"' + match[1],
+                                        raw, count=1)
+            if not replaced:
+                raise ValueError(f"{path}: no campaign header")
+            fits[path] = raw.encode("latin1")
+            expected.append({"mod": mod.name, "fit": path.stem, "title": title})
+            manifest["author"] = author
+
+    pending = list(manifests.values())
+    campaign_mods = set(manifests)
+    while pending:
+        for dep in pending.pop().get("dependencies", []):
+            mod = mods / safe_path(dep)
+            if mod not in manifests:
+                manifest = json.loads((mod / "mod.json").read_text(encoding="utf-8"))
+                manifests[mod] = manifest
+                pending.append(manifest)
+
+    if source_paks:
+        pack_release_base(deploy, source_paks)
+        dedupe_release_mods(deploy, manifests)
+    packs = {}
+    for mod in manifests:
+        for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
+            packs[f"mods/{mod.name}/{rel}"] = record
+
+    notices = [repo / name for name in ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")]
+    notices += sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".campaign-zips-", dir=output) as temp:
+        part = 0
+        limit = 2 * 1024**3
+        with contextlib.ExitStack() as stack:
+            archive = None
+            budget = limit
+
+            def write(name, path=None, data=None):
+                nonlocal archive, budget, part
+                size = path.stat().st_size if data is None else len(data)
+                # Reserve room for deflate expansion and both ZIP headers.
+                cost = size + size // 100 + 1024 + 4 * len(name.encode("utf-8"))
+                if budget + cost >= limit:
+                    stack.close()
+                    part += 1
+                    archive = stack.enter_context(zipfile.ZipFile(
+                        Path(temp) / f"mc2-campaigns-pt{part}.zip", "w",
+                        compression=zipfile.ZIP_DEFLATED, compresslevel=1))
+                    budget = 65536
+                    for notice in notices:
+                        archive.write(notice, notice.relative_to(repo).as_posix())
+                        budget += 2 * notice.stat().st_size + 1024
+                if budget + cost >= limit:
+                    raise ValueError(f"Campaign file exceeds the per-zip budget: {name}")
+                if data is None:
+                    archive.write(path, name)
+                else:
+                    archive.writestr(name, data)
+                budget += cost
+
+            write("docs/release-campaigns.md", path=inventory)
+            for mod, manifest in manifests.items():
+                write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
+                for rel in packs:
+                    if rel.startswith(f"mods/{mod.name}/"):
+                        write(rel, deploy / rel)
+                for path in sorted((mod / "data").rglob("*")):
+                    if not path.is_file():
+                        continue
+                    rel = path.relative_to(mod)
+                    if mod in campaign_mods and rel.parts[:2] == ("data", "campaign"):
+                        if path not in fits and path.suffix.lower() == ".fit":
+                            continue
+                    write(f"mods/{mod.name}/{rel.as_posix()}", path, fits.get(path))
+        with zipfile.ZipFile(Path(temp) / "mc2-campaigns-pt1.zip", "a") as first:
+            first.writestr("mods/.release-campaigns.json",
+                           json.dumps({"parts": part, "campaigns": expected, "packs": packs}))
+        for path in sorted(Path(temp).glob("*.zip")):
+            if path.stat().st_size >= limit:
+                raise ValueError(f"Release part exceeds 2 GiB: {path.name}")
+            violations = release_asset_guard.scan(path)
+            if violations:
+                raise ValueError("\n".join(violations[:20]))
+            print(f"[campaigns] guard PASS {path.name} ({path.stat().st_size} bytes)", flush=True)
+        for path in Path(temp).glob("*.zip"):
+            path.replace(output / path.name)
+        for path in output.glob("mc2-campaigns-pt*.zip"):
+            if path.stem.removeprefix("mc2-campaigns-pt").isdigit() and int(path.stem.split("pt")[-1]) > part:
+                path.unlink()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", help="Downloaded ZIP or separate campaign install folder")
     parser.add_argument("--auto", action="store_true", help="Import raw campaigns found in the game's mods folder")
+    parser.add_argument("--release-zip-dir", type=Path, help="Package the release inventory from the prepared source root")
     parser.add_argument("--deploy", default=str(Path(__file__).resolve().parents[1]), help="Folder containing mc2.exe")
     args = parser.parse_args(argv)
     try:
+        if args.release_zip_dir:
+            if not args.source:
+                parser.error("the prepared release source root is required")
+            release_campaigns(Path(args.source), Path(args.deploy), args.release_zip_dir, os.environ.get("RELEASE_PAKS"))
+            return 0
         if args.auto:
             auto_import(args.deploy)
             return 0
