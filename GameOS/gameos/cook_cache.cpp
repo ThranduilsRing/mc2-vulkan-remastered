@@ -13,12 +13,7 @@
 #include <system_error>
 #include <utility>
 
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#endif
+#include <SDL3/SDL_filesystem.h>
 
 namespace mc2cache {
 
@@ -80,14 +75,9 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
     const bool wrote = std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
     const bool closed = std::fclose(f) == 0;
     if (!wrote || !closed) { fs::remove(tmp, ec); return false; }
-    // Windows rename does not replace an existing (possibly damaged) cache entry.
-#ifdef _WIN32
-    if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
-        ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
-#else
-    fs::rename(tmp, path, ec);
-#endif
-    if (ec) { fs::remove(tmp, ec); return false; }
+    // Replace an older cooked entry only after its new contents are complete.
+    if (!SDL_RenamePath(reinterpret_cast<const char*>(tmp.u8string().c_str()),
+                        reinterpret_cast<const char*>(path.u8string().c_str()))) { fs::remove(tmp, ec); return false; }
     // Bound disk use per kind: keep the newest maxFiles entries, sweep this kind's stale temp files.
     const std::string tracker = std::string(dir) + '|' + std::string(kind.prefix);
     {

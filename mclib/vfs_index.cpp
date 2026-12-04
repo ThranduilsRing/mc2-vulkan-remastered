@@ -1,5 +1,7 @@
 // vfs_index.cpp -- the mc2::vfs mount table and merged index, split from vfs.cpp (file-size ratchet; pure move).
 // The mod layer (InitModSearchPaths and its state) stays in vfs.cpp and is read through vfs_internal.h.
+#include "Platform/FileSystem.hpp"
+#include <SDL3/SDL_filesystem.h>
 #include "vfs.h"
 #include "file.h"
 #include "ffile.h"
@@ -125,20 +127,17 @@ std::string stripSizeDir(const std::string& k)
 // Recursive loose scan under dir (physical, trailing '/'); rel is the logical prefix ("data/").
 void scanLoose(Index& ix, const std::string& dir, const std::string& rel, size_t& count)
 {
-	WIN32_FIND_DATAA fd;
-	HANDLE h = FindFirstFileA((dir + "*").c_str(), &fd);
-	if (h == INVALID_HANDLE_VALUE) return;
-	do {
-		if (fd.cFileName[0] == '.') continue;   // same dot rule as the mod scan (ruling C4)
-		const std::string leaf = fd.cFileName;
-		if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+	for (const auto& leaf : mc2::platform::GlobLooseFiles(dir.c_str(), "*")) {
+		if (leaf[0] == '.') continue;
+		SDL_PathInfo info;
+		if (!SDL_GetPathInfo((dir + leaf).c_str(), &info)) continue;
+		if (info.type == SDL_PATHTYPE_DIRECTORY) {
 			scanLoose(ix, dir + leaf + "/", rel + leaf + "/", count);
 		} else {
 			put(ix, key(rel + leaf), Provider::Loose, "loose", dir + leaf, leaf);
 			++count;
 		}
-	} while (FindNextFileA(h, &fd));
-	FindClose(h);
+	}
 }
 
 size_t estimateBytes(const Index& ix)

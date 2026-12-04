@@ -11,7 +11,6 @@ MainMenu.cpp			: Implementation of the MainMenu component.
 struct DDSURFACEDESC2 {
 };
 #else
-#include<windows.h>
 #include<ddraw.h>
 #endif
 #include "mc2_czstring.h"

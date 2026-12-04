@@ -12,7 +12,7 @@
 #include <span>
 #include <stdexcept>
 #ifdef _WIN32
-#include <windows.h>
+#include "platform_windows.h" // Read-only package mapping avoids copying the archive into memory.
 #else
 #include <fcntl.h>
 #include <sys/mman.h>

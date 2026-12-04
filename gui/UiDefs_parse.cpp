@@ -1,5 +1,6 @@
 // UiDefs: defs-file text parsing, path resolution, drawing primitives.
 // Declared in UiDefs_internal.h.
+#include <SDL3/SDL_filesystem.h>
 #include "UiDefs_internal.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -235,19 +236,8 @@ std::vector<Block> parseTypedFit(const char* path)
 
 static std::filesystem::path executableDirectory()
 {
-#if defined(_WIN32)
-    char buffer[MAX_PATH] = {0};
-    const DWORD len = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH)
-        return std::filesystem::path(buffer).parent_path();
-#else
-    char buffer[4096] = {0};
-    const ssize_t len = readlink("/proc/self/exe", buffer, sizeof(buffer) - 1);
-    if (len > 0) {
-        buffer[len] = '\0';
-        return std::filesystem::path(buffer).parent_path();
-    }
-#endif
+    if (const char* base = SDL_GetBasePath())
+        return std::filesystem::u8path(base);
     return std::filesystem::current_path();
 }
 

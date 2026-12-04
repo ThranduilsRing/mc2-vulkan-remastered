@@ -26,7 +26,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "platform_windows.h" // The hung-window watchdog needs native sent-message servicing.
 #endif
 
 namespace mc2vk::present_thread {

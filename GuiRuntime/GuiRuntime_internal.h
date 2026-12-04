@@ -41,7 +41,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "platform_windows.h" // Windows status polling needs delete sharing and shutdown uses native SEH.
 #ifdef PLATFORM_WINDOWS
 #include <SDL3/SDL_properties.h>
 #endif

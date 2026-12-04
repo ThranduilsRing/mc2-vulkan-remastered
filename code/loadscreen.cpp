@@ -12,7 +12,7 @@ LoadScreen.cpp			: Implementation of the LoadScreen component.
 struct DDSURFACEDESC2 {
 };
 #else
-#include<windows.h>
+#include "platform_windows.h" // System memory telemetry needs available RAM, which SDL does not expose.
 #include<ddraw.h>
 #endif
 #include"loadscreen.h"

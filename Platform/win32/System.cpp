@@ -1,5 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+#include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_thread.h>
 #include <windows.h>
 #include <timeapi.h>
 #include <psapi.h>
@@ -15,8 +17,8 @@
 #include "../Memory.hpp"
 #include "../Process.hpp"
 namespace mc2::platform {
-std::uint64_t Counter() { LARGE_INTEGER value; QueryPerformanceCounter(&value); return value.QuadPart; }
-std::uint64_t CounterFrequency() { LARGE_INTEGER value; QueryPerformanceFrequency(&value); return value.QuadPart; }
+std::uint64_t Counter() { return SDL_GetPerformanceCounter(); }
+std::uint64_t CounterFrequency() { return SDL_GetPerformanceFrequency(); }
 void SleepNanoseconds(unsigned int ns) { Sleep(ns / 1000000); }
 void TimerResolution(bool enabled) { if (enabled) timeBeginPeriod(1); else timeEndPeriod(1); }
 void SleepUntilPrecise(std::chrono::steady_clock::time_point due) {
@@ -37,7 +39,7 @@ void SleepUntilPrecise(std::chrono::steady_clock::time_point due) {
     while (std::chrono::steady_clock::now() < due) YieldProcessor();
 }
 namespace {
-unsigned __stdcall threadEntry(void* p) {
+int SDLCALL threadEntry(void* p) {
     auto entry = *static_cast<void (**)()>(p);
     delete static_cast<void (**)()>(p);
     entry(); return 0;
@@ -45,16 +47,25 @@ unsigned __stdcall threadEntry(void* p) {
 }
 void* StartThread(void (*entry)(), std::size_t stackBytes) {
     auto arg = std::make_unique<void (*)()>(entry);
-    auto handle = reinterpret_cast<void*>(_beginthreadex(nullptr, static_cast<unsigned>(stackBytes), threadEntry, arg.get(), 0, nullptr));
+    const auto props = SDL_CreateProperties();
+    if (!props ||
+        !SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER,
+                                 reinterpret_cast<void*>(threadEntry)) ||
+        !SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, arg.get()) ||
+        !SDL_SetNumberProperty(props, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, stackBytes))
+        std::abort();
+    auto* handle = SDL_CreateThreadWithProperties(props);
+    SDL_DestroyProperties(props);
     if (!handle) std::abort();
-    arg.release(); return handle;
+    arg.release();
+    return handle;
 }
-void JoinThread(void* t) { if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); } }
-void DetachThread(void* t) { if (t) CloseHandle(t); }
+void JoinThread(void* t) { if (t) SDL_WaitThread(static_cast<SDL_Thread*>(t), nullptr); }
+void DetachThread(void* t) { if (t) SDL_DetachThread(static_cast<SDL_Thread*>(t)); }
 void GuardThreadStack() { ULONG reserve = 64 * 1024; SetThreadStackGuarantee(&reserve); }
 void BackgroundThread() { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
 void LowestThreadPriority() { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
-std::uint32_t CurrentThreadId() { return GetCurrentThreadId(); }
+std::uint32_t CurrentThreadId() { return static_cast<std::uint32_t>(SDL_GetCurrentThreadID()); }
 bool DebuggerAttached() { return IsDebuggerPresent() != FALSE; }
 ProcessMemory QueryProcessMemory() {
     PROCESS_MEMORY_COUNTERS p{}; p.cb = sizeof(p);

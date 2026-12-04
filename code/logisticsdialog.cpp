@@ -1,3 +1,5 @@
+#include "Platform/FileSystem.hpp"
+#include <SDL3/SDL_filesystem.h>
 #include "logistics_save_version.h"
 #include <SDL3/SDL_dialog.h>
 #include <array>
@@ -695,38 +697,31 @@ void LogisticsSaveDialog::initDialog( mc2::czstring path, bool bCampaign )
 	if ( !bCampaign )
 	{
 		// Saves are WRITABLE user files: they stay physical (not in the VFS index).
-		char findString[512];
-		(*std::format_to_n(findString,sizeof(findString) - 1,"{}*.fit",mc2::fmt::safe(path)).out = '\0');
 
-		WIN32_FIND_DATA	findResult;
-		HANDLE searchHandle = FindFirstFile(findString,&findResult);
-		if (searchHandle != INVALID_HANDLE_VALUE)
+		for (auto& leafName : mc2::platform::GlobLooseFiles(path, "*.fit"))
 		{
-			do
+			char* leaf = leafName.data();
+			SDL_PathInfo info;
+			if (SDL_GetPathInfo((std::string(path) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE)
 			{
-				if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+				auto pEntry = std::make_unique<aLocalizedListItem>();
+				*pEntry = s_instance->templateItem;
+				char* pExt = strstr( leaf, ".fit" );
+				if ( !pExt  )
 				{
-					auto pEntry = std::make_unique<aLocalizedListItem>();
-					*pEntry = s_instance->templateItem;
-					char* pExt = strstr( findResult.cFileName, ".fit" );
-					if ( !pExt  )
-					{
-						pExt = (strstr( findResult.cFileName, ".FIT" ) );
-					}
-					if ( pExt )
-						*pExt = '\0';
-
-					if (isCorrectVersionSaveGame(findResult.cFileName))
-					{
-						pEntry->setText( findResult.cFileName );
-						pEntry->setHiddenText( findResult.cFileName );
-						pEntry->setColor( edits[0].getColor() );
-						gameListBox.AddItem( pEntry.release() );
-					}
+					pExt = (strstr( leaf, ".FIT" ) );
 				}
-			} while (FindNextFile(searchHandle,&findResult) != 0);
+				if ( pExt )
+					*pExt = '\0';
 
-			FindClose(searchHandle);
+				if (isCorrectVersionSaveGame(leaf))
+				{
+					pEntry->setText( leaf );
+					pEntry->setHiddenText( leaf );
+					pEntry->setColor( edits[0].getColor() );
+					gameListBox.AddItem( pEntry.release() );
+				}
+			}
 		}
 	}
 }
@@ -1140,7 +1135,7 @@ void LogisticsSaveDialog::update()
 				name.init( savePath, selectedName.c_str(), ".fit" );
 			}
 				// delete the file
-				DeleteFile( name );
+				SDL_RemovePath( name );
 
 				initDialog(bCampaign ? campaignPath : savePath, bCampaign ? 1 : 0 );
 				bDeletePrompt = 0;
@@ -1802,28 +1797,22 @@ void LogisticsVariantDialog::beginTranscript()
 
 void LogisticsVariantDialog::initTranscript()
 {
-	char findString[512];
-	(*std::format_to_n(findString,sizeof(findString) - 1,"{}*.txt",mc2::fmt::safe("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR)).out = '\0');
 
 	gameListBox.removeAllItems( true );
 
 
-	WIN32_FIND_DATA	findResult;
-	HANDLE searchHandle = FindFirstFile(findString,&findResult); 
-	if ( searchHandle != INVALID_HANDLE_VALUE )
+	for (auto& leafName : mc2::platform::GlobLooseFiles("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR, "*.txt"))
 	{
-		do
+		char* leaf = leafName.data();
+		SDL_PathInfo info;
+		if (SDL_GetPathInfo((std::string("data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR) + leaf).c_str(), &info) && info.type == SDL_PATHTYPE_FILE && S_stricmp( leaf, "transcript.txt" ) != 0 )
 		{
-			if ((findResult.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && S_stricmp( findResult.cFileName, "transcript.txt" ) != 0 )
-			{
-				auto pEntry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
-				*pEntry = s_instance->templateItem;
-				pEntry->setText( findResult.cFileName );
-				pEntry->setColor( edits[0].getColor() );
-				gameListBox.AddItem( pEntry.release() );
-			}				
-			
-		} while (FindNextFile(searchHandle,&findResult) != 0);
+			auto pEntry = std::make_unique<aAnimTextListItem>(IDS_DIALOG_LIST_FONT);
+			*pEntry = s_instance->templateItem;
+			pEntry->setText( leaf );
+			pEntry->setColor( edits[0].getColor() );
+			gameListBox.AddItem( pEntry.release() );
+		}
 	}
 
 	setEntryText( "" );
@@ -1910,7 +1899,7 @@ void LogisticsVariantDialog::update()
 				FullPathFileName path;
 				path.init( "data" PATH_SEPARATOR "multiplayer" PATH_SEPARATOR "transcripts" PATH_SEPARATOR, selectedName.c_str(), ".txt" );
 
-				DeleteFile( path );
+				SDL_RemovePath( path );
 				initTranscript();
 
 			}

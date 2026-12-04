@@ -4,7 +4,7 @@
 #ifdef LINUX_BUILD
 #include <cstdarg>
 #else
-#include <windows.h>
+#include "platform_windows.h" // The debugger output channel is independent of SDL log output.
 #endif
 
 #include <cstdio>

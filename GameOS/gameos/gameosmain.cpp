@@ -1029,7 +1029,7 @@ int gameos_main(int argc, char** argv)
 #ifdef MC2_IMGUI
     if (!headless) {
     GuiRuntime::Init();
-    // SDL_ImplSDL2_NewFrame sets DisplaySize from SDL_GetWindowSize (logical pixels).
+    // SDL_ImplSDL3_NewFrame sets DisplaySize from SDL_GetWindowSize (logical pixels).
     // Set it explicitly here as well so the very first frame is correct even before
     // the first NewFrame call, and FramebufferScale is initialised for HiDPI paths.
     {

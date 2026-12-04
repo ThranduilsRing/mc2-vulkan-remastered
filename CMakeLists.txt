@@ -450,11 +450,12 @@ endif()
 if(ENABLE_MC2FX AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx" "./out/tools/mc2fx")
 endif()
-# mc2fx_preview — GUI curve previewer (SDL3+GL+ImGui; reuses mc2fx_core).
+# mc2fx_preview — GUI curve previewer (SDL3+Vulkan+ImGui; reuses mc2fx_core).
 if(ENABLE_MC2FX_PREVIEW AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2fx_preview/CMakeLists.txt")
     add_subdirectory("./tools/mc2fx_preview" "./out/tools/mc2fx_preview")
 endif()
-# mc2weapon_gui — ImGui weapon editor (SDL3+GL+ImGui; CSV-only, no engine).
+# mc2weapon_gui — ImGui weapon editor (SDL3+Vulkan+ImGui; CSV-only, no engine).
+option(ENABLE_MC2WEAPON_GUI "Build the Vulkan weapon editor" ON)
 if(ENABLE_MC2WEAPON_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/mc2weapon_gui/CMakeLists.txt")
     add_subdirectory("./tools/mc2weapon_gui" "./out/tools/mc2weapon_gui")
 endif()

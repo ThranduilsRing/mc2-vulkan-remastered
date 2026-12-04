@@ -21,7 +21,7 @@
 #include <utility>
 #include <vector>
 #ifdef _WIN32
-#include <windows.h>
+#include "platform_windows.h" // Cache warming must allow concurrent readers, writers, and file replacement.
 #include "Platform/Thread.hpp"
 #endif
 

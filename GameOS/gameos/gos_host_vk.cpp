@@ -24,7 +24,7 @@
 #include <cstdio>
 #include <tracy/Tracy.hpp>
 #ifdef _WIN32
-#include <windows.h>
+#include "platform_windows.h" // Loaded-module diagnostics must inspect the process without loading a DLL.
 #endif
 #ifdef MC2_VULKAN
 #include "vulkan_context.h"

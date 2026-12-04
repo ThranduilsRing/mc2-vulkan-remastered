@@ -18,7 +18,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include "platform_windows.h" // WIC uses COM to decode PNG files on Windows.
 #include <objbase.h>
 #include <wincodec.h>
 #endif
