@@ -38,7 +38,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
-from smoke_lib import fingerprint, nofocus  # noqa: E402
+from smoke_lib import crash_delta, fingerprint, nofocus  # noqa: E402
 from smoke_lib import via_menu  # noqa: E402
 
 SCEN_DIR = ROOT / "tests" / "player_path"
@@ -47,7 +47,7 @@ from smoke_lib.paths import PROOF_ROOT
 DEFAULT_PROOFS = Path((PROOF_ROOT + '/player-path'))
 STRIP_ENV = via_menu.STRIP_ENV + ("MC2_BOOT_TO_BAY", "MC2_BOOT_VIDEO", "MC2_MENU_CANARY_SKIP_INTRO", "MC2_INPUT_SCRIPT")
 ATTACHED = r"^\[INPUT_SCRIPT v1\] frame=\d+ cmd=mark harness-attached$"
-PRODUCT_FAULT = re.compile(r"^CRASH:|MC2 Remastered Crash Report|\[CRASHBUNDLE\]|VK_ERROR_DEVICE_LOST", re.M)
+ORPHAN_RECORD = "[CRASHBUNDLE] Reason: unclean exit: session pid "
 DEFAULT_FORBID = [r"^CRASH:", r"MC2 Remastered Crash Report", r"requireOwner"]
 REAL_SAVE_DIR = Path.home() / ".mechcommander2" / "savegame"   # the player's saves: a run must never write here
 
@@ -121,9 +121,9 @@ def build_env(extra: dict, script: Path) -> dict:
     env["MC2_LOG"] = "1"                      # stdout is live; otherwise it goes to NUL and no marker survives
     env["MC2_NO_CURSOR_GRAB"] = "1"
     tags = env.get("MC2_DIAG_TAGS") or "GPU_CULL,LIGHTBAKE_PROOF,ANIM_GATE,TerrainLOD_prod,CONFIG,BUILD,DEVICE,SHADER_COMPILE"
-    if tags != "*":   # FIRST60 marks the mission; CAMPAIGN_PICKER prints a relaunched child's pid, without which the run loses the child
-        tags = ",".join(dict.fromkeys(tags.split(",") + ["FIRST60", "CAMPAIGN_PICKER", "MISSION"]))
-        tags = ",".join(dict.fromkeys(tags.split(",") + ["MAIN_STALL", "SLOW_LOAD", "EXIT_REASON", "HITCH", "PRESENT_THREAD"]))
+    if tags != "*":
+        tags = ",".join(dict.fromkeys(tags.split(",") + ["FIRST60", "CAMPAIGN_PICKER", "MISSION",
+                                                        "MAIN_STALL", "SLOW_LOAD", "EXIT_REASON", "HITCH", "PRESENT_THREAD"]))
     env["MC2_DIAG_TAGS"] = tags
     env["MC2_INPUT_SCRIPT"] = str(script)
     env.update(extra)
@@ -147,9 +147,7 @@ def fingerprint_problems(text: str, exe: Path) -> list:
 
 def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: bool = True, warn_hitches: bool = False) -> dict:
     from smoke_lib import playpath_checks as ppc
-    windows = os.name == "nt"
     out = out.resolve()
-    exe = exe.resolve()
     out.mkdir(parents=True, exist_ok=True)
     missing = [n for n in sc["needs"] if not (exe.parent / n).exists()]
     if missing:
@@ -171,16 +169,15 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
             for f in src.parent.glob(src.name + ".*") if not src.exists() else [src]:
                 shutil.copy2(f, SAVE_DIR / (s[2] + f.suffix if src.suffix == "" else s[2] + ".fit"))
     lease = via_menu.lease_check()
-    env = build_env(extra_env, script)
+    env = dict(build_env(extra_env, script), MC2_SAVE_DIR=str(SAVE_DIR))
     trace = exe.resolve().parent / "debug_state" / "diagnostic_trace.jsonl"
     trace0 = ppc.trace_size(trace)
-    crashes = exe.resolve().parent / "crashes"
-    crashes0 = {d.name for d in crashes.iterdir()} if crashes.is_dir() else set()
-    env["MC2_SAVE_DIR"] = str(SAVE_DIR)
+    crashes = crash_delta.Watch(exe.resolve().parent)
     require_save_redirect(env, out)
     t0 = time.perf_counter()
-    proc = nofocus.spawn(via_menu.game_argv(exe), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+    proc = nofocus.spawn(via_menu.game_argv(exe.resolve()), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                          errors="replace", cwd=str(exe.resolve().parent), env=env, show_window=show_window)
+    windows = os.name == "nt"
     lines: list[tuple[float, str]] = []
     lock = threading.Lock()
 
@@ -311,20 +308,25 @@ def run_scenario(exe: Path, sc: dict, out: Path, extra_env: dict, show_window: b
     with lock:
         all_lines = list(lines)
     (out / "game.log").write_text("\n".join(f"{t:9.3f} {x}" for t, x in all_lines), encoding="utf-8", errors="replace")
-    text = "\n".join(x for _, x in all_lines)
+    # On Windows, the next boot logs the orphan record from our terminated
+    # attempt. Keep it in game.log without evaluating it as a new crash.
+    text = "\n".join(x for _, x in all_lines if not x.startswith(ORPHAN_RECORD))
     problems = [fail] if fail else []
     if quit_problem:
         problems.append(quit_problem)
     pids = {proc.pid} | {c.pid for c in children}
-    new_crashes = ppc.own_crash_dirs(crashes, crashes0, pids)
+    new_crashes = [path for path, _ in crashes.new_real()]
     if sc["watch"]:
         problems += ppc.exit_problems(ppc.trace_events(trace, trace0), pids, ppc.hitch_ms(text), new_crashes,
                                      gate_load=warn_hitches, check_exit=attached != -2)
     else:
         problems += [f"crash bundle {d}" for d in new_crashes]
-    fault = PRODUCT_FAULT.search(text)
+    fault = crash_delta.log_crash(text)
     if fault:
-        problems.append(f"engine fault: {fault.group(0)}")
+        problems.append(f"engine fault: {fault[0]}")
+    elif "VK_ERROR_DEVICE_LOST" in text:
+        fault = True
+        problems.append("engine fault: VK_ERROR_DEVICE_LOST")
     for name in sc["nonblank"]:
         bp = ppc.blank_problem(out / f"{name}.tga")
         if bp:
