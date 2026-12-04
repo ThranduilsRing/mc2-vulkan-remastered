@@ -69,6 +69,7 @@ inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mec
 // raster shadows.
 inline constexpr uint8_t kMaskSunProp = 0x04;
 inline constexpr uint8_t kMaskCutout = 0x08;
+inline constexpr uint8_t kMaskTree = 0x10;
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
@@ -80,7 +81,7 @@ constexpr uint8_t sunPropMask(bool eligible, bool hasCutoutGeometry) {
 }
 
 // A TLAS built for the sun ray alone keeps only the instances that ray can hit; any other consumer (the self-test) keeps every instance.
-constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & kMaskSunTrace) != 0; }
+constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly || (mask & (kMaskSunTrace | kMaskTree)) != 0; }
 
 constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
     return (instanceFlags & 4u) == 0 && hasMaterials;
@@ -215,9 +216,11 @@ struct MaterialRow {
     float uvScaleX = 1.0f, uvScaleY = 1.0f;   // the raster's per-packet crop: uv = fract(uv) * scale
     uint32_t firstIndex = 0;     // props: first of this geometry's rebased indices in the published uv-index buffer
     uint32_t packet = 0;         // props: the global packet; terrain: the tile ID
+    float canopy[3]{};            // procedural leaf vertices use the raster sway parameters
+    float padding = 0.0f;
     friend constexpr bool operator==(const MaterialRow&, const MaterialRow&) = default;
 };
-static_assert(sizeof(MaterialRow) == 32);
+static_assert(sizeof(MaterialRow) == 48);
 
 inline constexpr uint32_t kMoverRow = 0;
 inline constexpr uint32_t kPropRowBase = 1;

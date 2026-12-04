@@ -713,8 +713,10 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
 
     bind_static_shadow(s,feed);
     const auto mask=s->staticVisibilityExternalView;
-    if (mask!=s->staticVisibilityBoundView) {
+    const auto treeFree = reinterpret_cast<VkImageView>(mc2_vk_shadow_island_get_tree_free_mask_view());
+    if (mask!=s->staticVisibilityBoundView || treeFree!=s->treeFreeVisibilityBoundView) {
         s->staticVisibilityBoundView=mask;
+        s->treeFreeVisibilityBoundView=treeFree;
         write_descriptors(s);
     }
     // LOCAL-LIGHTS-2: the local-light shadow atlas appears once per session (binding 19).

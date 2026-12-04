@@ -5,10 +5,16 @@
 #define MC2_SUN_TLAS_SET 1
 #endif
 layout(set=MC2_SUN_TLAS_SET, binding=0) uniform accelerationStructureEXT sunPropTlas;
-struct SunMaterialRow { int albedoLayer; uint flags; float alphaCut; int materialId; float uvScaleX; float uvScaleY; uint firstIndex; uint packet; };
+struct SunMaterialRow { int albedoLayer; uint flags; float alphaCut; int materialId; float uvScaleX; float uvScaleY; uint firstIndex; uint packet; vec4 canopy; };
 layout(std430, set=MC2_SUN_TLAS_SET, binding=1) readonly buffer SunMaterialRows { SunMaterialRow sunRows[]; };
 layout(std430, set=MC2_SUN_TLAS_SET, binding=2) readonly buffer SunUvIndex { uint sunUvIndex[]; };
-layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams { uvec2 sunVbo; uint sunVboStride; uint sunMoversPresent; };   // sunMoversPresent: 0 when the TLAS holds no mover
+layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
+    uvec2 sunVbo;
+    uint sunVboStride;
+    uint sunMoversPresent;
+    float sunTreeSwayTime;
+    uint sunTreesPresent;
+};
 layout(set=MC2_SUN_TLAS_SET, binding=4) uniform sampler2DArray sunAlphaOff0;
 layout(set=MC2_SUN_TLAS_SET, binding=5) uniform sampler2DArray sunAlphaOff1;
 layout(set=MC2_SUN_TLAS_SET, binding=6) uniform sampler2DArray sunAlphaOff2;
@@ -104,6 +110,76 @@ float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
 // Movers (mechs, vehicles) cast a SHARP shadow: one hard ray along the true sun direction, no jitter, no penumbra (owner 11-28). Static props keep the
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
 #ifndef MC2_RT_SUN_BAKE
+#include "tree_sway.glsl"
+
+vec3 sunTreeVertex(uint i, mat4x3 objectToWorld, vec3 canopy) {
+    uint at = sunUvIndex[i] * sunVboStride / 4u;
+    SunVboFloats vertices = SunVboFloats(sunVbo);
+    vec3 p = vec3(vertices.f[at], vertices.f[at + 1u], vertices.f[at + 2u]);
+    return swayTreeVertex(objectToWorld * vec4(p, 1.0), p.y, canopy, sunTreeSwayTime);
+}
+
+// A procedural leaf candidate has a conservative rest-pose bound. Intersect the exact displaced triangle.
+bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin, vec3 dir, out float t) {
+    uint i = sunRows[row].firstIndex + prim * 3u;
+    vec3 canopy = sunRows[row].canopy.xyz;
+    vec3 a = sunTreeVertex(i, objectToWorld, canopy);
+    vec3 ab = sunTreeVertex(i + 1u, objectToWorld, canopy) - a;
+    vec3 ac = sunTreeVertex(i + 2u, objectToWorld, canopy) - a;
+    vec3 p = cross(dir, ac);
+    float det = dot(ab, p);
+    if (abs(det) < 1e-8) return false;
+    vec3 oa = origin - a;
+    vec3 q = cross(oa, ab);
+    vec2 bary = vec2(dot(oa, p), dot(dir, q)) / det;
+    t = dot(ac, q) / det;
+    return all(greaterThanEqual(bary, vec2(0.0))) && bary.x + bary.y <= 1.0 &&
+        t >= 0.5 && t <= 512.0 && sunCutoutKeeps(row, prim, bary);
+}
+
+float rtSunTreeVisibility(vec3 origin, vec3 dir) {
+    if (sunTreesPresent == 0u) return 1.0;
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10, origin, 0.5, dir, 512.0);
+    while (rayQueryProceedEXT(query)) {
+        uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) +
+                   rayQueryGetIntersectionGeometryIndexEXT(query, false);
+        uint prim = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+        if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT) {
+            float t;
+            if (sunTreeIntersection(row, prim, rayQueryGetIntersectionObjectToWorldEXT(query, false), origin, dir, t))
+                rayQueryGenerateIntersectionEXT(query, t);
+        } else if (sunCutoutKeeps(row, prim, rayQueryGetIntersectionBarycentricsEXT(query, false))) {
+            rayQueryConfirmIntersectionEXT(query);
+        }
+    }
+    return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT ? 1.0 : 0.0;
+}
+
+float rtSunTreeWeight(vec2 xy, float maskTexel) {
+    float footprint = max(length(dFdx(xy)), length(dFdy(xy)));
+    return 1.0 - smoothstep(maskTexel, 2.0 * maskTexel, footprint);
+}
+
+float rtSunTreeShadow(vec3 worldPos, vec3 N) {
+    return mix(sunShadowFloor(0.4), 1.0, rtSunTreeVisibility(worldPos + N * 0.5, normalize(moverFrame.sun.xyz)));
+}
+
+#ifdef MC2_TERRAIN_RT_TREE_RECEIVER
+layout(set=0, binding=22) uniform sampler2D treeFreeGroundMask;
+float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
+    if (sunTreesPresent == 0u || weight <= 0.0 || textureSize(treeFreeGroundMask, 0).x <= 1 || sunShadowFloor(0.4) >= 0.999)
+        return baked;
+    float span = 128.0 * float(max(uT.mapSide - 1, 1));
+    vec2 uv = vec2(worldPos.x + uT.halfMap, uT.halfMap - worldPos.y) / span;
+    if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return baked;
+    float terrainAndProps = mix(sunShadowFloor(0.4), 1.0, texture(treeFreeGroundMask, uv).r);
+    float nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N));
+    float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
+    return mix(baked, mix(nearShadow, 1.0, under), weight);
+}
+#endif
+
 float rtSunMoverVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
     if (dot(N, sun) <= 0.0) return 1.0;

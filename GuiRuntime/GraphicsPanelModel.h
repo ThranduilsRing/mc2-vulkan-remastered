@@ -51,6 +51,7 @@ inline constexpr Row kRows[] = {
     {Section::Quality, "Texture quality", "Road, runway and cement tile resolution and overlay detail. Applies to the next mission loaded. Auto picks by video memory.", Ctl::Choice, "TextureQuality", nullptr, &RenderOptions::textureQuality, nullptr, nullptr, -1, 5, {"Auto", "Low", "Medium", "High", "Ultra"}},
     {Section::Quality, "Shadow quality", "Resolution and range of sun shadows. Applies after a restart.", Ctl::Choice, "ShadowQuality", nullptr, &RenderOptions::shadowQuality, nullptr, nullptr, 0, 3, {"Low", "Medium", "High"}},
     {Section::Quality, "Ray-traced sun shadows", "Sharp contact shadows under nearby props. Falls back to raster shadows on hardware without ray tracing.", Ctl::Check, "RtSunShadows", &RenderOptions::rtSunShadows},
+    {Section::Quality, "Ray-traced tree shadows", "Nearby tree shadows follow moving leaves. Uses ray-traced sun shadows when supported.", Ctl::Check, "RtTreeShadows", &RenderOptions::rtTreeShadows},
     {Section::Quality, "Rendering budget", "How much memory bandwidth and shader work the scene may use.", Ctl::Choice, "BaseQuality", nullptr, &RenderOptions::baseQuality, nullptr, nullptr, 0, 3, {"Potato", "Low", "Normal"}},
     {Section::Quality, "Anti-aliasing", "SMAA is the default and has no motion smear. FSR native AA is temporal and may trail on fast movers.", Ctl::Choice, "SpatialAA", nullptr, &RenderOptions::spatialAA, nullptr, nullptr, 0, 5, {"Off", "SMAA", "FXAA", "CMAA2", "FSR native AA"}},
     {Section::Quality, "Sharpening", "Contrast-adaptive sharpening of the final image.", Ctl::Check, "PostCAS", &RenderOptions::postCas},
@@ -93,7 +94,7 @@ inline constexpr const char* kPresetNames[] = {"Low", "Medium", "High", "Ultra",
 // is the player's own choice and no preset touches it. High is the shipped default.
 struct PresetValues {
     int shadowQuality, baseQuality, spatialAA, textureQuality, reflectionQuality, waterDetail, atmosphereQuality, valleyFog, impactDecals;
-    bool rtSunShadows, groundAo, vfxSoft, vfxLit, postCas, objectShadows, nonWeaponFx, highObjectDetail;
+    bool rtSunShadows, rtTreeShadows, groundAo, vfxSoft, vfxLit, postCas, objectShadows, nonWeaponFx, highObjectDetail;
     float renderScale;
 };
 inline constexpr PresetValues kPresets[4] = {
@@ -111,6 +112,7 @@ inline void applyPreset(Preset p, RenderOptions& r, Toggles& t) {
     r.shadowQuality = v.shadowQuality; r.baseQuality = v.baseQuality; r.spatialAA = v.spatialAA; r.textureQuality = v.textureQuality;
     r.reflectionQuality = v.reflectionQuality; r.waterDetail = v.waterDetail; r.atmosphereQuality = v.atmosphereQuality;
     r.valleyFog = v.valleyFog; r.impactDecals = v.impactDecals; r.rtSunShadows = v.rtSunShadows; r.groundAo = v.groundAo;
+    r.rtTreeShadows = v.rtTreeShadows;
     r.vfxSoftParticles = v.vfxSoft; r.vfxLitParticles = v.vfxLit; r.postCas = v.postCas; r.renderScale = v.renderScale;
     t.objectShadows = v.objectShadows; t.nonWeaponFx = v.nonWeaponFx; t.highObjectDetail = v.highObjectDetail;
 }

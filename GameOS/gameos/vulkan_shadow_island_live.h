@@ -216,6 +216,8 @@ int mc2_vk_shadow_island_get_object_matrix(float* matrix16);
 // BC4 visibility mask. Row zero is north; the image includes mip levels.
 int mc2_vk_shadow_island_bake_ready();
 void* mc2_vk_shadow_island_get_bake_mask_view();
+void* mc2_vk_shadow_island_get_tree_free_mask_view();
+void* mc2_vk_shadow_island_get_tree_free_object_view(float* matrix16, float* texelWorld);
 
 // Health accessor (mirrors mc2_render_backend_water_region_health).
 void mc2_render_backend_shadow_region_health(

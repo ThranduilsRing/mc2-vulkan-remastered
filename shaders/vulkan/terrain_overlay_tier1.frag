@@ -25,6 +25,7 @@
 #include "include/terrain_frame_vk.glsl"
 #include "include/debug_view_vk.glsl"
 #ifdef MC2_RT_SUN_SHADOWS
+#define MC2_TERRAIN_RT_TREE_RECEIVER 1
 #include "include/rt_sun_shadow.glsl"
 #endif
 #include "include/concrete_detail_vk.glsl"
@@ -101,6 +102,8 @@ void main() {
     float ovlStatic=uT.enableShadows!=0?terrainStaticShadow(WorldPos):1.0;
     float ovlDyn=terrainDynamicShadow(WorldPos,shadowN);
 #ifdef MC2_RT_SUN_SHADOWS
+    float treeWeight = rtSunTreeWeight(WorldPos.xy, 128.0 * float(max(uT.mapSide - 1, 1)) / float(textureSize(u_staticMask, 0).x));
+    if (uT.enableShadows!=0) ovlStatic = rtSunTerrainTreeShadow(WorldPos, shadowN, ovlStatic, treeWeight);
     if (uT.enableShadows!=0 && WorldPos.z>=uT.shorelineWaterElev)
         ovlStatic=min(ovlStatic,rtSunShadowFactorCeil(WorldPos,shadowN,moverFrame.sun.xyz,false,min(ovlStatic,ovlDyn)));
 #endif
