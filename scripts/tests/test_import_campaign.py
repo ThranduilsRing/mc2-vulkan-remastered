@@ -1057,3 +1057,40 @@ def test_release_runtime_cache_rules(tmp_path):
     assert totals == {"txm-cache": [1, 4], "cpu-water-tga": [2, 8]}
     left = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file())
     assert left == ["data/textures/64/water_ocean.tga", "data/textures/keep.tga"]
+
+
+def test_release_campaign_content_dedupe(tmp_path):
+    from assets import pack_assets as pa
+    from PIL import Image
+
+    def texture(root, rel, image, **options):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target, **options)
+        return target
+
+    mod = tmp_path / "mods/campaign"
+    compat = tmp_path / "mods/mc2x-compat"
+    stock = Image.new("RGB", (128, 128), (120, 75, 30))
+    enlarged = stock.resize((512, 512))
+    texture(tmp_path, "data/tgl/128/stock.tga", stock)
+    texture(tmp_path, "data/tgl/128/custom.tga", stock)
+    texture(compat, "data/textures/reencoded.tga", stock)
+    removed = [
+        texture(mod, "data/tgl/root.tga", stock),
+        texture(mod, "data/tgl/128/stock.tga", enlarged),
+        texture(mod, "data/textures/reencoded.tga", stock, compression="tga_rle"),
+    ]
+    kept = [
+        texture(mod, "data/tgl/128/custom.tga", Image.new("RGB", enlarged.size, "red")),
+        texture(mod, "data/textures/unique.burnin.tga", enlarged),
+    ]
+    for rel, group in [("data/textures/cache.r32", removed),
+                       ("data/missions/demo.beauty/visual_height_4x.r32", kept)]:
+        path = mod / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"height")
+        group.append(path)
+    pa.prune_campaign_copies(tmp_path, {mod: {"dependencies": [compat.name]}, compat: {}})
+    assert all(not path.exists() for path in removed)
+    assert all(path.is_file() for path in kept)

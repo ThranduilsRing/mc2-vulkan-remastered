@@ -607,6 +607,12 @@ def pack_shared_release_data(root, mods):
         twins = {}
         for mod, source, rel in entries:
             twins.setdefault(sha256_file(source), []).append((mod, source, rel))
+        if len(twins) > 1 and Path(name).suffix in PACK_IMAGES | {".pak"}:
+            decoded = {}
+            for digest, copies in twins.items():
+                key = campaign_payload_key(copies[0][1].read_bytes(), Path(name).suffix)
+                decoded.setdefault(key or digest, []).extend(copies)
+            twins = decoded
         for copies in twins.values():
             if len(copies) > 1 and not any(
                     prune_release_file(source, f"mods/{mod.name}/{rel}")
@@ -627,6 +633,8 @@ def pack_shared_release_data(root, mods):
         for name, copies in entries:
             if name in packed:
                 for _, source, _ in copies:
+                    print(f"[campaign-shared] {source.relative_to(root).as_posix()} "
+                          f"{source.stat().st_size} {unit}", flush=True)
                     source.unlink()
         for owner in owners:
             mounts.setdefault(owner, []).append(unit)
@@ -641,7 +649,126 @@ def release_packable(rel):
 
 def release_key(name):
     name = name.lower().replace("\\", "/")
-    return name[:-5] if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2")) else name
+    return name[:-5] if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2", ".jpeg.ktx2")) else name
+
+
+def campaign_payload_key(raw, suffix):
+    """Compare decoded image pixels or decoded PacketFile slots in index order."""
+    import io
+    import zlib
+
+    try:
+        if suffix == ".ktx2":
+            decoded = levels_of_ktx2(raw)
+            if decoded is None:
+                return None
+            pixels = decoded[0][0]
+        elif suffix in PACK_IMAGES:
+            with Image.open(io.BytesIO(raw)) as image:
+                pixels = np.asarray(image.convert("RGBA"))
+        elif suffix == ".pak":
+            from mission_codec import packet
+
+            magic, first = struct.unpack_from("<II", raw)
+            if magic != 0xfeedface or first % 4 or not 8 <= first <= len(raw):
+                return None
+            slots = struct.unpack_from(f"<{first // 4 - 2}I", raw, 8)
+            # Preserve empty slots and storage type 1 (in-place packets).
+            return "packet-identical", tuple(
+                (entry >> 29 if entry >> 29 in (1, 7) else 0,
+                 hashlib.sha256(packet(raw, i)).digest())
+                for i, entry in enumerate(slots))
+        else:
+            return None
+        return "pixel-identical", pixels.shape, hashlib.sha256(pixels.tobytes()).digest()
+    except (AssertionError, OSError, ValueError, RuntimeError, struct.error, zlib.error):
+        return None
+
+
+def campaign_object_upscale(raw, stock, suffix):
+    """Only classify integer enlargements of the stock 128px object art."""
+    import io
+
+    try:
+        if suffix == ".ktx2":
+            decoded = levels_of_ktx2(stock)
+            reference = next((level for level in decoded[0] if level.shape[:2] == (128, 128)),
+                             None) if decoded else None
+        else:
+            with Image.open(io.BytesIO(stock)) as image:
+                reference = np.asarray(image.convert("RGBA"))
+        if reference is None or reference.shape[:2] != (128, 128):
+            return False
+        with Image.open(io.BytesIO(raw)) as image:
+            w, h = image.size
+            if w != h or w <= 128 or w % 128:
+                return False
+            reduced = np.asarray(image.convert("RGBA").resize((128, 128), Image.Resampling.BOX))
+        delta = np.abs(reduced.astype(np.int16) - reference)
+        return np.array_equal(reduced[:, :, 3], reference[:, :, 3]) and (
+            delta[:, :, :3].mean() <= 3 and np.quantile(delta[:, :, :3], .99) <= 16)
+    except (AssertionError, OSError, ValueError, RuntimeError, struct.error):
+        return False
+
+
+def prune_campaign_copies(root, manifests):
+    """Work on the release import stage, using the base and declared dependencies."""
+    base_disk = {release_key(rel): path for path, rel in walk(root / "data")}
+    with ExitStack() as stack:
+        units = sorted(p.relative_to(root).as_posix() for p in (root / "paks").glob("*.mc2pak")
+                       if p.stem == "stock" or p.stem == "loose" or p.stem.startswith("loose-"))
+        base_packs = release_base_index(root, units, stack)
+        files = {mod.name: {rel.lower(): path for path, rel in walk(mod) if rel.lower().startswith("data/")}
+                 for mod in manifests}
+        for mod, manifest in manifests.items():
+            peers = [files[dep] for dep in manifest.get("dependencies", []) if dep in files]
+            for rel, path in files[mod.name].items():
+                size = path.stat().st_size
+                key = release_key(rel)
+                suffix = path.suffix.lower()
+                disk = [p[key] for p in peers if key in p and p[key].is_file()]
+                base_file = base_disk.get(key.removeprefix("data/"))
+                packed = base_packs.get(key, [])
+                rule = "unique"
+                if re.fullmatch(r"data/tgl/[^/]+\.tga", rel):
+                    rule = "unused-tgl-root"
+                elif suffix == ".r32" and not re.fullmatch(
+                        r"data/missions/[^/]+\.beauty/(visual_height_4x|visual_height_mips|visual_damp|height_delta)\.r32",
+                        rel) and not rel.endswith(".elev.r32"):
+                    rule = "unused-heightmap"
+                elif not rel.startswith(("data/campaign/", "data/missions/", "data/model_overrides/")):
+                    # The VFS can't substitute a packed file for a native-path consumer.
+                    vfs_asset = release_packable(rel) or (
+                        suffix in {".tgl", ".agl", ".ase", ".csv", ".fit"}
+                        and rel.startswith(("data/tgl/", "data/objects/", "data/art/")))
+                    candidates = [(p.suffix.lower(), p.read_bytes) for p in disk if vfs_asset]
+                    if base_file and vfs_asset:
+                        candidates.append((base_file.suffix.lower(), base_file.read_bytes))
+                    if vfs_asset:
+                        candidates.extend((Path(entry.filename).suffix.lower(),
+                                           lambda z=z, entry=entry: z.read(entry)) for z, entry in packed)
+                    if candidates:
+                        rule = "same-path-different"
+                        raw = path.read_bytes()
+                        decoded = campaign_payload_key(raw, suffix)
+                        matches = []
+                        upscale = not disk and re.fullmatch(r"data/tgl/128/[^/]+\.tga", rel)
+                        for ext, read in candidates:
+                            other = read()
+                            if raw == other:
+                                matches.append("byte-identical")
+                            elif decoded is not None and decoded == campaign_payload_key(other, ext):
+                                matches.append(decoded[0])
+                            elif upscale and campaign_object_upscale(raw, other, ext):
+                                matches.append("stock-upscale")
+                            else:
+                                break
+                        else:
+                            rule = min(matches, key=("stock-upscale", "pixel-identical",
+                                                     "packet-identical", "byte-identical").index)
+                print(f"[campaign-inventory] {mod.name} {size} {rule} {rel}")
+                if rule not in {"unique", "same-path-different"}:
+                    path.unlink()
 
 
 def release_pack_index(archive):

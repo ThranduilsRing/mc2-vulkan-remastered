@@ -719,11 +719,12 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     import release_asset_guard
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
-    from assets.pack_assets import prune_backups, prune_runtime_cache
+    from assets.pack_assets import prune_backups, prune_campaign_copies, prune_runtime_cache, walk
     for mod in manifests:
         prune_base_hd_textures(mod)
         prune_backups(mod, {}, f"{mod.name}: ")
         prune_runtime_cache(mod, f"{mod.name}: ")
+    prune_campaign_copies(deploy, manifests)
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
@@ -731,6 +732,12 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     shared.update(sound)
     packs = dict(shared)
     for mod in manifests:
+        retained = [(path.stat().st_size, rel) for path, rel in walk(mod) if rel.startswith("data/")]
+        total = sum(size for size, _ in retained)
+        print(f"[campaign-retained] {mod.name} {total}", flush=True)
+        if total > 150_000_000:
+            for size, rel in sorted(retained, reverse=True)[:20]:
+                print(f"[campaign-largest] {mod.name} {size} {rel}", flush=True)
         for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
             packs[f"mods/{mod.name}/{rel}"] = record
 
@@ -740,6 +747,7 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     with tempfile.TemporaryDirectory(prefix=".campaign-zips-", dir=output) as temp:
         part = 0
         limit = 2 * 1024**3
+        compressed = {}
         with contextlib.ExitStack() as stack:
             archive = None
             budget = limit
@@ -765,6 +773,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
                     archive.write(path, name)
                 else:
                     archive.writestr(name, data)
+                group = name.split("/")[1] if name.startswith("mods/") else name.split("/")[0]
+                compressed[group] = compressed.get(group, 0) + archive.getinfo(name).compress_size
                 budget += cost
 
             write("docs/release-campaigns.md", path=inventory)
@@ -801,6 +811,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
         for path in output.glob("mc2-campaigns-pt*.zip"):
             if path.stem.removeprefix("mc2-campaigns-pt").isdigit() and int(path.stem.split("pt")[-1]) > part:
                 path.unlink()
+        for group, size in sorted(compressed.items()):
+            print(f"[campaign-zip] {group} {size}", flush=True)
 
 
 def main(argv=None):
