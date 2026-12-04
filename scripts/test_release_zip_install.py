@@ -96,8 +96,6 @@ REQUIRED_DIRS = [
     "shaders",  # shaders/ must be non-empty; engine loads them by relative path
     "data",
 ]
-# At least one .fst archive must exist at install root (fastfile data).
-REQUIRED_FST = True
 REQUIRED_DLLS = (REPO_ROOT / "scripts/release-dlls.txt").read_text().splitlines()
 
 MANIFEST_NAME = "release_install_manifest.csv"
@@ -181,10 +179,7 @@ def verify_tree(install: Path) -> list[str]:
         elif not any(d.iterdir()):
             failures.append(f"required directory is empty: {dname}/")
 
-    if REQUIRED_FST:
-        fsts = list(install.glob("*.fst"))
-        if not fsts:
-            failures.append("no *.fst files found at install root (fastfile data missing)")
+    failures.extend(f"Root FST duplicates stock pak: {path.name}" for path in install.glob("*.fst"))
 
     # Vulkan runtime consumes baked SPIR-V, not the GLSL sources alone.
     shaders = install / "shaders"
@@ -332,6 +327,9 @@ def verify_packs(install: Path) -> list[str]:
             with zipfile.ZipFile(path) as archive:
                 names = {name.replace("\\", "/").lower()
                          for name, _ in release_asset_guard.pack_members(archive)}
+                if rel == "paks/stock.mc2pak":
+                    names |= {name[:-5] for name in names
+                              if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2"))}
             failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"]
                             if name.replace("\\", "/").lower() not in names)
             with path.open("rb") as stream:
@@ -374,6 +372,9 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
     log(f"smoke: {' '.join(cmd)}")
     result = subprocess.run(cmd, env=env, **console_child.child_kwargs())
     logs = sorted(artifacts.glob("*/*.log"))
+    if result.returncode == 0 and not logs:
+        log(f"FAIL: no smoke logs in {artifacts}")
+        return 1
     menu_trace = ""
     for trace in logs:
         if trace.name.endswith(".ring_trace.log"):

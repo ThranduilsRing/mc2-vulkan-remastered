@@ -174,9 +174,8 @@ echo "[burnins-4x-pt2] $(ls -lh "$OUTDIR/mc2-burnins-4x-pt2.zip" | awk '{print $
 
 # ---------- mc2-gamedata.zip ----------
 # Everything in DEPLOY/data/ except burnin .tga (now in mc2-burnins-4x.zip)
-# and movies/*.BIK (now in mc2-movies.zip), plus all .fst archives at the
-# install root. FST contains stock-resolution burnins as a fallback; the
-# overlay zip is optional.
+# and movies/*.BIK (now in mc2-movies.zip). Root FSTs are import inputs;
+# their verified stock pak is the only archive representation shipped.
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
@@ -184,9 +183,8 @@ find "$STAGE/gamedata/data/textures" -maxdepth 1 -name "*.burnin.tga" -delete
 find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/null || true
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
-py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
+RELEASE_PAKS="$RELEASE_PAKS" py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
     --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
-py -3 "$REPO/tools/assets/pack_assets.py" release "$STAGE/gamedata" "$RELEASE_PAKS"
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
 part=0
 for pak in "$STAGE/gamedata/paks/"*.mc2pak; do
@@ -200,7 +198,7 @@ rm -f "$OUTDIR/mc2-gamedata-pt2.zip"
 if [ -d "$STAGE/gamedata/data/model_overrides" ]; then
     ( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata-pt2.zip" data/model_overrides ) >/dev/null
 fi
-( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data *.fst '-xr!model_overrides' ) >/dev/null
+( cd "$STAGE/gamedata" && z "$OUTDIR/mc2-gamedata.zip" data '-xr!model_overrides' ) >/dev/null
 # Sanity: gamedata zip must NOT contain loose burnin tgas or .BIK movies.
 if "$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -q "\.burnin\.tga"; then
     echo "[gamedata] FAIL — burnin.tga leaked into gamedata.zip"; exit 1
