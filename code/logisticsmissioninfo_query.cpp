@@ -274,8 +274,6 @@ void LogisticsMissionInfo::setSkipLogistics(bool skip)
 }
 bool	LogisticsMissionInfo::skipPilotReview()
 {
-	// need to subtract a mission, since we already set this one complete if we
-	// got here
 	const auto pInfo = getPreviousMission();
 	if ( !pInfo )
 		return 0;
@@ -285,8 +283,6 @@ bool	LogisticsMissionInfo::skipPilotReview()
 }
 bool	LogisticsMissionInfo::skipSalvageScreen()
 {
-	// need to subtract a mission, since we already set this one complete if we
-	// got here
 	const auto pInfo = getPreviousMission();
 	if ( !pInfo )
 		return 0;
@@ -305,29 +301,11 @@ bool	LogisticsMissionInfo::skipPurchasing()
 
 std::optional<std::reference_wrapper<LogisticsMissionInfo::MissionInfo>> LogisticsMissionInfo::getPreviousMission()
 {
-	if ( currentMission > 0 )
-	{
-		MissionGroup* pGroup = &groups[currentStage]; 
-		return *pGroup->mission(currentMission-1);
-	}
-	else if ( currentStage > 0 )
-	{
-		MissionGroup* pGroup = &groups[currentStage]-1; 
-		int Count  = static_cast<int>(std::ssize(pGroup->infos));
-		if ( Count )
-			return *pGroup->mission(Count-1);
-		else
-			return std::nullopt;
-	}
-	else if ( currentStage == 0 )	//There may be only one stage.  I.e. Tutorials!
-	{
-		MissionGroup* pGroup = &groups[currentStage]; 
-		int Count  = static_cast<int>(std::ssize(pGroup->infos));
-		if ( Count )
-			return *pGroup->mission(Count-1);
-		else
-			return std::nullopt;
-	}
+	// Completing a mission can select an earlier slot or advance to a new group.
+	if ( groups && !lastMissionName.empty() && lastStage >= 0 && lastStage < groupCount )
+		if ( MissionInfo* info = groups[lastStage].at(lastMission) )
+			return *info;
+	return std::nullopt;
 
 	return std::nullopt;
 }
