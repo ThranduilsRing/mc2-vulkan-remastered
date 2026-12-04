@@ -72,4 +72,6 @@ The Inspector adds alignment for units and alignable buildings, with neutral ali
 
 The Inspector's Object Properties controls author damage, catalog type within the same family and runtime class, unit variant, warrior profile, squad number, paint colors, and self-repair. Type changes keep the placement and reset the variant for units. Warrior profile changes apply to the shared warrior record when multiple parts reference it. Squad number and self-repair are mission authoring fields used by EditRel. Cross-family type changes and multi-object editing remain open.
 
-Units can be assigned to a lance under their existing commander. An assignment fills the first free mate slot and can create the next consecutive lance. The editor retains other units' mate slots and carries resolved objective references along when a unit changes lance. Player defaults, navigation markers and paths, mission settings and briefing text, and lighting and time of day remain.
+Units can be assigned to a lance under their existing commander. An assignment fills the first free mate slot and can create the next consecutive lance. The editor retains other units' mate slots and carries resolved objective references along when a unit changes lance.
+
+The catalog places navigation markers, and the Inspector edits their activation radius. The Patrol Path controls place and display a unit's waypoints, reorder or remove points, and set stance and looping. Player defaults, the broader AI and Brain tools, mission settings and briefing text, and lighting and time of day remain.

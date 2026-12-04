@@ -151,6 +151,7 @@ void select(EntityId id) {
     logSelection();
 }
 void focus() { inspector = true; focusInspector = true; }
+EntityId waypointPick;
 void result(std::expected<void, LoadError> edit) {
     status = edit ? "Applied" : edit.error().reason;
     if (!edit && ui_script::enabled())
@@ -191,6 +192,7 @@ void drawPlacement() {
             if (ImGui::Button(placementArmed ? "Cancel placement" : "Place on map")) {
                 placementArmed = !placementArmed;
                 areaPick = {};
+                waypointPick = {};
             }
             ImGui::EndDisabled();
             if (placementArmed) ImGui::TextUnformatted("Click a terrain location");
@@ -312,6 +314,55 @@ void drawObjectProperties(const Entity& entity) {
         }
     }
 }
+void drawNavigation(const Entity& entity, std::optional<PatrolPath>& route) {
+    const auto marker = document->markerReference(entity.id);
+    if (marker && *marker) {
+        const auto* field = document->find(**marker, "radius");
+        if (field && field->value.size() == 1) {
+            const auto* real = std::get_if<double>(&field->value[0]);
+            const auto* integer = std::get_if<std::int64_t>(&field->value[0]);
+            auto radius = real ? *real : integer ? static_cast<double>(*integer) : 0.0;
+            if (ImGui::InputDouble("Marker Radius", &radius, 0, 0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue)) {
+                auto changed = history->setMarkerRadius(entity.id, radius);
+                reload |= changed.has_value();
+                result(std::move(changed));
+            }
+        }
+    }
+    if (!entity.section) return;
+    if (!ImGui::CollapsingHeader("Patrol Path")) {
+        if (waypointPick == entity.id) waypointPick = {};
+        return;
+    }
+    if (ImGui::Button(waypointPick == entity.id ? "Cancel Waypoint" : "Place Waypoint")) {
+        waypointPick = waypointPick == entity.id ? EntityId{} : entity.id;
+        areaPick = {};
+        placementArmed = false;
+    }
+    if (waypointPick == entity.id) ImGui::TextUnformatted("Click a terrain location");
+    if (!route) return;
+    auto path = *route;
+    bool changed = ImGui::Checkbox("Loop", &path.loop);
+    changed |= ImGui::SliderInt("Stance", &path.stance, 0, 5);
+    for (std::size_t i = 0; i < path.points.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        const auto& point = path.points[i];
+        ImGui::Text("%zu   %.0f, %.0f, %.0f", i + 1, point.position[0], point.position[1], point.position[2]);
+        ImGui::SameLine();
+        ImGui::BeginDisabled(i == 0);
+        const bool move = ImGui::SmallButton("Move Up");
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        const bool remove = ImGui::SmallButton("Remove");
+        ImGui::PopID();
+        if (move) { std::swap(path.points[i], path.points[i - 1]); changed = true; break; }
+        if (remove) { path.points.erase(path.points.begin() + i); changed = true; break; }
+    }
+    if (changed) {
+        route = path.points.empty() ? std::nullopt : std::optional{std::move(path)};
+        result(history->setPatrolPath(std::span{&entity.id, 1}, route));
+    }
+}
 std::optional<editor::document::Scalar> editValue(std::string_view label, editor::document::Scalar value) {
     constexpr auto enter = ImGuiInputTextFlags_EnterReturnsTrue;
     if (auto* number = std::get_if<std::int64_t>(&value)) {
@@ -396,7 +447,7 @@ void drawConditions(const editor::document::Objective& objective, std::size_t li
             if (!edited && entry.policy.empty()) {
                 const auto fields = objectivePayloadSchema(entry);
                 if (std::ranges::any_of(fields, [](const auto& field) { return field.key == "TargetCenterX"; })) {
-                    if (ImGui::Button("Pick center on map")) { areaPick = entry.section; placementArmed = false; }
+                    if (ImGui::Button("Pick center on map")) { areaPick = entry.section; placementArmed = false; waypointPick = {}; }
                     if (areaPick == entry.section) ImGui::TextWrapped("Click the terrain to set the center.");
                 }
                 for (std::size_t i = 0; i < std::min(fields.size(), entry.payload.size()); ++i) {
@@ -642,6 +693,7 @@ void sync() {
 }
 void bind() {
     areaPick = {};
+    waypointPick = {};
     liveTerrainRevision = document->terrainRevision();
     terrainBeforeStroke.clear();
     terrainTouched.clear();
@@ -909,6 +961,7 @@ void draw() {
     } else if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         if (placementArmed) placementArmed = false;
         else if (areaPick.value) areaPick = {};
+        else if (waypointPick.value) waypointPick = {};
         else requestExit();
     }
     GuiRuntime::DrawEditorStyle();
@@ -943,6 +996,10 @@ void draw() {
     }
     ImGui::End();
     if (placementOpen) drawPlacement();
+    std::optional<PatrolPath> route;
+    if (const auto* entity = document->entity(selected); entity && entity->section)
+        if (auto path = document->patrolPath(selected)) route = std::move(*path);
+    if (waypointPick != selected || !inspector) waypointPick = {};
     if (inspector) {
         if (focusInspector) {
             GuiRuntime::FocusEditorPanel("Inspector");
@@ -955,6 +1012,7 @@ void draw() {
                     static_cast<unsigned long long>(selected.value), static_cast<long long>(entity->team));
                 drawTeam(source);
                 drawObjectProperties(source);
+                drawNavigation(source, route);
                 ImGui::InputDouble("X", &draft.position[0]);
                 ImGui::InputDouble("Y", &draft.position[1]);
                 ImGui::InputDouble("Z", &draft.position[2]);
@@ -994,6 +1052,16 @@ void draw() {
         if (placementArmed && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) placeObject(hit);
+        } else if (waypointPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            glm::vec3 hit;
+            if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
+                if (!route) route = PatrolPath{1, "Patrol"};
+                std::uint32_t id = 1;
+                while (std::ranges::find(route->points, id, &PatrolPoint::id) != route->points.end()) ++id;
+                route->points.push_back({id, {hit.x, hit.y, hit.z}});
+                result(history->setPatrolPath(std::span{&selected, 1}, route));
+                waypointPick = {};
+            }
         } else if (areaPick.value && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             glm::vec3 hit;
             if (eye->pickTerrainRay(io.MousePos.x - x, io.MousePos.y - y, hit, nullptr, true)) {
@@ -1050,6 +1118,23 @@ void draw() {
         overlay->PushClipRect(ImVec2(static_cast<float>(x),static_cast<float>(y)), ImVec2(static_cast<float>(x+w),static_cast<float>(y+h)),true);
         if (eye->projectZ(point,screen))
             overlay->AddCircle(ImVec2(screen.x,screen.y),22.f,IM_COL32(255,220,40,255),32,2.f);
+        if (route) {
+            std::optional<ImVec2> first, previous;
+            for (const auto& waypoint : route->points) {
+                if (!eye->projectZ(glm::vec3(waypoint.position[0], waypoint.position[1], waypoint.position[2]), screen)) {
+                    previous.reset();
+                    continue;
+                }
+                const ImVec2 current(screen.x, screen.y);
+                constexpr auto color = IM_COL32(255, 220, 40, 255);
+                if (&waypoint == &route->points.front()) first = current;
+                if (previous) overlay->AddLine(*previous, current, color, 2.f);
+                overlay->AddCircleFilled(current, 4.f, color);
+                previous = current;
+            }
+            if (route->loop && first && previous)
+                overlay->AddLine(*previous, *first, IM_COL32(255, 220, 40, 255), 2.f);
+        }
         if (passability && GameMap) {
             int row=0,col=0;
             land->worldToCell(point,row,col);
@@ -1066,7 +1151,7 @@ void draw() {
         overlay->PopClipRect();
         glm::mat4 matrix = glm::translate(glm::mat4(1),glm::vec3(entity->position[0],entity->position[1],entity->position[2]));
         matrix = glm::rotate(matrix,glm::radians(static_cast<float>(entity->rotation)),glm::vec3(0,0,1));
-        if (!placementArmed && !areaPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
+        if (!placementArmed && !areaPick.value && !waypointPick.value && terrainBrush == TerrainBrush::select && ImGuizmo::Manipulate(glm::value_ptr(view),glm::value_ptr(projection),
                 rotate ? ImGuizmo::ROTATE_Z : ImGuizmo::OPERATION(ImGuizmo::TRANSLATE_X | ImGuizmo::TRANSLATE_Y),
                 ImGuizmo::WORLD,glm::value_ptr(matrix))) {
             Transform transformed{{matrix[3].x,matrix[3].y,matrix[3].z},glm::degrees(std::atan2(matrix[0].y,matrix[0].x))};
