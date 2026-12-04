@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mc2_env_pin as env_pin  # noqa: E402
 
-KNOWN_SCREENS = ("campaign_missions", "logistics", "briefing", "purchase", "mechbay", "bay", "loadout", "pilots", "launch", "load", "encyclopedia", "mainmenu", "loadgame", "loadsave", "game_rules", "options", "options_advanced")
+KNOWN_SCREENS = ("campaign_missions", "logistics", "briefing", "purchase", "mechbay", "bay", "loadout", "pilots", "promotion", "launch", "load", "encyclopedia", "mainmenu", "loadgame", "loadsave", "game_rules", "options", "options_advanced")
 _LINE = re.compile(r"\[SCREEN_SHOT v1\] (OK|FAIL)\b(.*)")
 
 
