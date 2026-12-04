@@ -123,7 +123,9 @@ def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_
         name, deps, boot = (mod.split(":") + ["", ""])[:3]
         env.update(MC2_ACTIVE_MOD=name, MC2_MOD_DEPS=deps, MC2_BOOT_TO_BAY=boot, MC2_MENU_CANARY_SKIP_INTRO="1")
     # The harness owns install leasing, process priority, timeouts and cleanup.
-    exe = "mc2_scripted_moves" if scripted_moves else "mc2.exe" if os.name == "nt" else "mc2"
+    exe = "mc2.exe"
+    if scripted_moves:
+        exe = "mc2_scripted_moves.exe" if os.name == "nt" else "mc2_scripted_moves"
     cmd = [sys.executable, str(ROOT / "scripts/run_smoke.py"), "--exe",
            str(Path(install) / exe), "--mission", mission,
            "--headless", "--ticks", str((seconds + 2) * 30), "--sim-speed", str(sim_speed),
