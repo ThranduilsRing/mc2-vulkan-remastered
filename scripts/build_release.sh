@@ -179,6 +179,10 @@ echo "[burnins-4x-pt2] $(ls -lh "$OUTDIR/mc2-burnins-4x-pt2.zip" | awk '{print $
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
+# The local Gaea terrain experiment is not part of the release mission catalog.
+rm -rf "$STAGE/gamedata/data/missions/gaea_peaks_01.beauty"
+rm -f "$STAGE/gamedata/data/missions/gaea_peaks_01.fit" "$STAGE/gamedata/data/missions/gaea_peaks_01.pak" \
+    "$STAGE/gamedata/data/art/missionmaps/gaea_peaks_01.png"
 find "$STAGE/gamedata/data/textures" -maxdepth 1 -name "*.burnin.tga" -delete
 find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/null || true
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
@@ -222,7 +226,7 @@ fi
 # copy-integrity check alone would have passed the broken cut.
 # This assertion still earns its place: it compares COUNTS, so a partial copy
 # cannot pass by shipping one token .beauty file.
-src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" -type f 2>/dev/null | wc -l)
+src_beauty=$(find "$DEPLOY/data/missions" -mindepth 2 -path "*.beauty/*" ! -path "*/gaea_peaks_01.beauty/*" -type f 2>/dev/null | wc -l)
 zip_beauty=$("$SEVENZIP" l "$OUTDIR/mc2-gamedata.zip" | grep -c "\.beauty[\\/]" || true)
 if [ "$src_beauty" -gt 0 ] && [ "$zip_beauty" -lt "$src_beauty" ]; then
     echo "[gamedata] FAIL — beauty sidecars dropped by staging:"
