@@ -42,9 +42,25 @@ def test_source_shaders_cannot_replace_baked_spirv(tmp_path):
 
 
 def test_retired_launcher_is_rejected(tmp_path):
-    (tmp_path / 'mc2-launcher.exe').touch()
-    assert any('retired' in f for f in release.verify_tree(tmp_path))
-    assert not any('mods/' in f for f in release.verify_tree(tmp_path))
+    names = ('mc2-launcher.exe', 'run-mc2.bat', 'run-with-log.bat')
+    for name in names:
+        (tmp_path / name).touch()
+    failures = release.verify_tree(tmp_path)
+    assert all(any(name in f and 'must not ship' in f for f in failures) for name in names)
+
+
+def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
+    for name in ('mc2-remastered-engine.zip', 'mc2-gamedata-pt4.zip'):
+        with zipfile.ZipFile(tmp_path / name, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr('shared.bin', bytes(60_000_000))
+    guide = tmp_path / 'INSTALL.txt'
+    template = Path(__file__).resolve().parents[2] / 'INSTALL.txt'
+    release.write_install_guide(tmp_path, template, guide)
+    text = guide.read_text(encoding='utf-8')
+    assert 'ALL 2 zips' in text
+    assert 'mc2-gamedata-pt4.zip' in text
+    assert '0.1 GB installed' in text
+    assert '@ZIP_LIST@' not in text
 
 
 def test_personal_configs_and_backups_are_rejected(tmp_path):
@@ -75,7 +91,9 @@ def test_archive_cannot_escape_empty_install(tmp_path):
 
 def test_release_requires_baked_shaders(tmp_path):
     for name in release.REQUIRED_FILES + release.REQUIRED_DLLS:
-        (tmp_path / name).touch()
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
     for name in release.REQUIRED_DIRS:
         (tmp_path / name).mkdir(exist_ok=True)
         (tmp_path / name / "fixture").touch()

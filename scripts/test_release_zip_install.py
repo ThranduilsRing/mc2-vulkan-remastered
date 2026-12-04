@@ -30,6 +30,7 @@ import argparse
 import csv
 import datetime
 import hashlib
+import math
 import json
 import os
 import re
@@ -74,6 +75,31 @@ ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-movies.zip",            False, "movies"),
 ]
 
+
+def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
+    """Render the player guide from the release archives and their member manifests."""
+    archives = sorted(zip_dir.glob('mc2-*.zip'),
+                      key=lambda p: (p.name != 'mc2-remastered-engine.zip', p.name))
+    download = {archive.name: archive.stat().st_size for archive in archives}
+    installed = {}
+    for archive in archives:
+        with zipfile.ZipFile(archive) as package:
+            installed.update((member.filename.casefold(), member.file_size)
+                             for member in package.infolist() if not member.is_dir())
+    download_gb = sum(download.values()) / 1e9
+    installed_gb = sum(installed.values()) / 1e9
+    tokens = {
+        '@ZIP_COUNT@': str(len(archives)),
+        '@ZIP_LIST@': '\n'.join(f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items()),
+        '@DOWNLOAD_GB@': f'{download_gb:.1f}',
+        '@INSTALLED_GB@': f'{installed_gb:.1f}',
+        '@FREE_GB@': str(math.ceil(download_gb + installed_gb)),
+    }
+    guide = template.read_text(encoding='utf-8')
+    for token, value in tokens.items():
+        guide = guide.replace(token, value)
+    output.write_text(guide, encoding='utf-8')
+
 # ---------------------------------------------------------------------------
 # Required-tree spec (must be present after engine + gamedata extract)
 # Derived from build_release.sh sanity checks and mechcmd2.cpp:971 sniffer path.
@@ -81,6 +107,8 @@ ZIP_ORDER: list[tuple[str, bool, str]] = [
 
 REQUIRED_FILES = [
     "mc2.exe",
+    "mods/magic-brain-1.45/mod.json",
+    "mods/magic-brain-1.45/data/missions/corebrain.abx",
     "license.txt",
     "EULA.txt",
     "LICENSES.md",
@@ -154,6 +182,9 @@ def verify_tree(install: Path) -> list[str]:
 
     if (install / "mc2-launcher.exe").exists():
         failures.append("retired mc2-launcher.exe must not ship; launch mc2.exe")
+    for launcher in ("run-mc2.bat", "run-with-log.bat"):
+        if (install / launcher).exists():
+            failures.append(f"developer launcher must not ship: {launcher}")
     for path in install.iterdir():
         name = path.name.lower()
         if path.is_file() and (".bak" in name or name.startswith(("harness_", "h2prefs"))):
@@ -396,6 +427,10 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
             log(f"FAIL: asset or content error in {trace}")
             return 1
     if mode == "--via-menu" and not campaign and result.returncode == 0:
+        policy = "[BRAIN_POLICY] mission=mc2_01 policy=legacy reason=player-smarter-magic-1.45"
+        if not any(line.endswith(policy) for line in menu_trace.splitlines()):
+            log("FAIL: the first stock mission did not activate the Magic Enhanced profile")
+            return 1
         if first_run and (problem := first_launch_problem(exe.parent, menu_trace)):
             log(f"FAIL: {problem}")
             return 1
