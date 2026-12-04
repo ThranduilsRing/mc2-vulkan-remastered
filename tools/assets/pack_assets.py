@@ -561,7 +561,24 @@ def pack_release_parts(root, pakrel, unit, files):
         path = Path(pakrel)
         if units:
             path = path.with_stem(f"{path.stem}-{len(units) + 1}")
-        pack_zip(root / path, batch, unit)
+        tiers = {}
+        members = list(batch)
+        for i, (rel, source, _) in enumerate(batch):
+            tier = re.fullmatch(r"(data/(?:tgl|textures))/\d+(?:overlay[s]?|mask)?/([^/]+\.tga)", rel.lower())
+            if tier:
+                tiers.setdefault(tier.groups(), []).append((i, source))
+        for copies in tiers.values():
+            if len(copies) < 2:
+                continue
+            originals = {}
+            for i, source in copies:
+                key = campaign_payload_key(source.read_bytes(), ".tga")
+                if key is not None:
+                    original = originals.setdefault(key, source)
+                    if original != source:
+                        print(f"[campaign-tier] {unit} {source.stat().st_size} {members[i][0]}")
+                        members[i] = (members[i][0], original, None)
+        pack_zip(root / path, members, unit)
         units[path.as_posix()] = {
             "sha256": sha256_file(root / path),
             "bytes": (root / path).stat().st_size,
@@ -607,7 +624,7 @@ def pack_shared_release_data(root, mods):
         twins = {}
         for mod, source, rel in entries:
             twins.setdefault(sha256_file(source), []).append((mod, source, rel))
-        if len(twins) > 1 and Path(name).suffix in PACK_IMAGES | {".pak"}:
+        if len(twins) > 1 and Path(name).suffix in (PACK_IMAGES - {".ktx2"}) | {".pak"}:
             decoded = {}
             for digest, copies in twins.items():
                 key = campaign_payload_key(copies[0][1].read_bytes(), Path(name).suffix)
@@ -649,7 +666,7 @@ def release_packable(rel):
 
 def release_key(name):
     name = name.lower().replace("\\", "/")
-    return name[:-5] if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2", ".jpeg.ktx2")) else name
+    return name[:-5] if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2")) else name
 
 
 def campaign_payload_key(raw, suffix):
@@ -741,12 +758,17 @@ def prune_campaign_copies(root, manifests):
                     vfs_asset = release_packable(rel) or (
                         suffix in {".tgl", ".agl", ".ase", ".csv", ".fit"}
                         and rel.startswith(("data/tgl/", "data/objects/", "data/art/")))
-                    candidates = [(p.suffix.lower(), p.read_bytes) for p in disk if vfs_asset]
-                    if base_file and vfs_asset:
-                        candidates.append((base_file.suffix.lower(), base_file.read_bytes))
-                    if vfs_asset:
+                    candidates = []
+                    if vfs_asset and disk:
+                        candidates = [(p.suffix.lower(), p.read_bytes) for p in disk]
+                    elif vfs_asset:
+                        if base_file:
+                            candidates.append((base_file.suffix.lower(), base_file.read_bytes))
                         candidates.extend((Path(entry.filename).suffix.lower(),
                                            lambda z=z, entry=entry: z.read(entry)) for z, entry in packed)
+                    # Stock mode discovers compatibility mechs from their loose shapes.
+                    if mod.name in {"mc2x-compat", "mco-compat"} and suffix == ".tgl":
+                        candidates = []
                     if candidates:
                         rule = "same-path-different"
                         raw = path.read_bytes()
@@ -757,7 +779,8 @@ def prune_campaign_copies(root, manifests):
                             other = read()
                             if raw == other:
                                 matches.append("byte-identical")
-                            elif decoded is not None and decoded == campaign_payload_key(other, ext):
+                            elif (suffix != ".ktx2" and decoded is not None
+                                  and decoded == campaign_payload_key(other, ext)):
                                 matches.append(decoded[0])
                             elif upscale and campaign_object_upscale(raw, other, ext):
                                 matches.append("stock-upscale")
