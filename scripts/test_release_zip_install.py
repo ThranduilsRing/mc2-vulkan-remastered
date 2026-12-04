@@ -6,7 +6,7 @@ the zips and extracts them gets a working install.
 
 Steps:
   1. Extract engine + gamedata zips into a temp directory (required).
-  2. Overlay burnins-4x-pt1/pt2, art, tgl, movies (optional; skipped if absent).
+  2. Overlay art, tgl, movies (optional; skipped if absent).
   3. Verify the assembled tree has all required files and directories.
   4. Run lite, stock menu and community campaign smokes against the assembled install.
      No access to the dev deploy dir — this is the oracle for the actual artifact.
@@ -68,8 +68,6 @@ ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-gamedata-pt2.zip",      True,  "gamedata-pt2"),
     ("mc2-gamedata-pt3.zip",      True,  "gamedata-pt3"),
     ("mc2-gamedata-pt4.zip",      True,  "gamedata-pt4"),
-    ("mc2-burnins-4x-pt1.zip",    False, "burnins-pt1"),
-    ("mc2-burnins-4x-pt2.zip",    False, "burnins-pt2"),
     ("mc2-art.zip",               False, "art"),
     ("mc2-tgl.zip",               False, "tgl"),
     ("mc2-movies.zip",            False, "movies"),
