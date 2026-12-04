@@ -326,7 +326,7 @@ void buildLocked()
 			const auto pr = priorities.find(std::string(id.substr(0, id.rfind("#scratch"))));
 			return pr == priorities.end() ? 0 : std::get<1>(*pr);
 		};
-		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount) {
+		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount, bool sound = false) {
 			std::error_code ec;
 			if (!std::filesystem::is_regular_file(file, ec)) return;
 			auto pak = std::make_shared<PakZip>(file.string());
@@ -338,15 +338,42 @@ void buildLocked()
 			for (const auto& [k, pe] : pak->entries()) {
 				if (k == "mc2pak.json" || k == "mc2pak.aliases") continue;
 				// "<name>.tga.ktx2" (also .png / .jpg) is the lossless pack of "<name>.tga": it is served at the original's key and rung.
-				const std::string logical = legacyLogicalKey(k);
+				auto provider = prov;
+				auto owner = mount;
+				std::string logical = legacyLogicalKey(k);
+				if (sound) {
+					std::string_view key(k);
+					const auto at = key.find("/data/sound/");
+					if (at == std::string_view::npos) continue;
+					owner = key.substr(0, at);
+					logical = key.substr(at + 1);
+					if (owner == "stock" && mc2::gate::get<"MC2_PAK">()) {
+						provider = Provider::Pak;
+						owner = "pak";
+					} else if (owner == "loose") {
+						provider = Provider::Loose;
+					} else if (owner.starts_with("mods/")) {
+						owner.remove_prefix(5);
+						const auto& active = internal::modPriority();
+						const auto mod = std::find_if(active.begin(), active.end(), [&](const auto& item) {
+							return item.first.find('#') == std::string::npos && mc2::vfs::key(item.first) == owner;
+						});
+						if (mod == active.end()) continue;
+						owner = mod->first;
+						provider = Provider::Mod;
+					} else {
+						continue;
+					}
+				}
 				auto& chain = ix.entries[logical];
 				auto pos = chain.begin();
 				for (; pos != chain.end(); ++pos) {
-					if (prov == Provider::Loose ? pos->provider > Provider::Loose
-					                            : (pos->provider > Provider::Mod || (pos->provider == Provider::Mod && modRank(pos->mountName) > modRank(mount))))
+					if (pos->provider > provider ||
+					    (provider == Provider::Mod && pos->provider == Provider::Mod &&
+					     modRank(pos->mountName) > modRank(owner)))
 						break;
 				}
-				Entry e; e.key = logical; e.provider = prov; e.mountName = std::string(mount);
+				Entry e; e.key = logical; e.provider = provider; e.mountName = std::string(owner);
 				if (logical != k) e.packKey = k;
 				e.name = logical.substr(logical.find_last_of('/') + 1); e.pak = pak;
 				chain.insert(pos, std::move(e)); ++count;
@@ -364,6 +391,7 @@ void buildLocked()
 			}
 		};
 		mountParts("paks/loose.mc2pak", Provider::Loose, "loose");
+		mountPack("paks/sound.mc2pak", Provider::Loose, "sound", true);
 		if (!internal::modsAbsRoot().empty()) {
 			for (const auto& [modId, priority] : internal::modPriority()) {
 				if (modId.find('#') != std::string::npos) continue;
@@ -765,7 +793,7 @@ OpenedFile openRead(const char* path, const char* req, bool probeOnly)
 			if (e.provider == Provider::Pak || e.pak) {
 				if (probeOnly && e.pak->find(e.member())) { r.layer = r.owner = "pak"; done = true; continue; }
 				if (const auto* pe = e.pak->find(e.member())) r.pakBytes = e.pak->read(*pe);
-				if (r.pakBytes && !e.packKey.empty()) {
+				if (r.pakBytes && legacyLogicalKey(e.member()) != e.member()) {
 					auto fn = g_legacyKtx2.load();
 					r.pakBytes = fn ? fn(*r.pakBytes) : std::nullopt;
 				}

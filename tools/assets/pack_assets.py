@@ -12,7 +12,7 @@ Needs Python 3.14 (compression.zstd, zipfile Zstandard) and numpy + PIL. Determi
 import sys
 if sys.version_info < (3, 14):
     sys.exit("pack_assets: Python 3.14 or newer is required (ZIP Zstandard)")
-import argparse, hashlib, json, os, shutil, struct, zipfile
+import argparse, hashlib, json, os, shutil, struct, tempfile, zipfile
 from collections import Counter
 from compression import zstd
 from concurrent.futures import ProcessPoolExecutor
@@ -566,6 +566,86 @@ def release_pack_index(archive):
 def release_pack_digest(archive, entry):
     with archive.open(entry) as payload:
         return hashlib.file_digest(payload, "sha256").hexdigest()
+
+
+def pack_release_sound(root, mods):
+    """Make one sound pack with logical names at their original VFS layers."""
+    from release_asset_guard import pack_members
+
+    def is_sound(name):
+        return release_key(name).startswith("data/sound/")
+
+    path = root / "paks/pack-manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+    members, loose = {}, []
+    with tempfile.TemporaryDirectory(dir=root) as scratch:
+        if manifest:
+            for rel, record in manifest["units"].items():
+                source = root / rel
+                layer = "stock" if rel == "paks/stock.mc2pak" else "loose"
+                replacement = Path(scratch) / source.name
+                with zipfile.ZipFile(source) as archive:
+                    entries = list(pack_members(archive))
+                    if not any(is_sound(name) for name, _ in entries):
+                        continue
+                    retained, extracted = {}, {}
+                    for name, entry in entries:
+                        if is_sound(name):
+                            if entry.filename not in extracted:
+                                payload = Path(scratch) / f"{source.stem}-{len(extracted)}.sound"
+                                with archive.open(entry) as stream, payload.open("wb") as target:
+                                    shutil.copyfileobj(stream, target)
+                                extracted[entry.filename] = payload
+                            members[f"{layer}/{release_key(name)}"] = extracted[entry.filename]
+                        elif name != "mc2pak.aliases":
+                            retained.setdefault(entry.filename, []).append((name, entry))
+                    aliases = []
+                    with zipfile.ZipFile(replacement, "w", zipfile.ZIP_ZSTANDARD, compresslevel=3) as pack:
+                        for names in retained.values():
+                            name, entry = names[0]
+                            info = zipfile.ZipInfo(name, entry.date_time)
+                            info.compress_type = entry.compress_type
+                            info.comment = entry.comment
+                            info.file_size = entry.file_size
+                            with archive.open(entry) as stream, pack.open(info, "w") as target:
+                                shutil.copyfileobj(stream, target)
+                            aliases.extend(f"{alias}\t{name.lower()}\t{entry.comment.decode()}\n"
+                                           for alias, _ in names[1:])
+                        if aliases:
+                            pack.writestr("mc2pak.aliases", "".join(aliases), zipfile.ZIP_STORED)
+                replacement.replace(source)
+                record.update(sha256=sha256_file(source), bytes=source.stat().st_size,
+                              members=[name for name in record["members"] if not is_sound(name)])
+
+        for layer, directory in [("loose", root), *((f"mods/{mod.name.lower()}", mod) for mod in mods)]:
+            disk_names = set()
+            for source, rel in sorted(walk(directory), key=lambda item: item[1]):
+                if not is_sound(rel) or prune_release_file(source, f"{layer}/{rel}"):
+                    continue
+                name = f"{layer}/{release_key(rel)}"
+                if name in disk_names and sha256_file(source) != sha256_file(members[name]):
+                    raise ValueError(f"Conflicting case variants for {name}")
+                disk_names.add(name)
+                members[name] = source
+                loose.append(source)
+        if not members:
+            return {}
+        rel = "paks/sound.mc2pak"
+        out = root / rel
+        unique = {sha256_file(source): source.stat().st_size for source in set(members.values())}
+        pack_zip(out, [(name, source, None) for name, source in sorted(members.items())], "sound")
+        if out.stat().st_size >= RELEASE_PAK_LIMIT:
+            raise ValueError(f"Shared sound pack exceeds release budget: {out}")
+        for source in loose:
+            source.unlink()
+        record = {"sha256": sha256_file(out), "bytes": out.stat().st_size, "members": list(members)}
+        if manifest:
+            manifest["units"][rel] = record
+            manifest["loose"] = [name for name in manifest["loose"] if not is_sound(name)]
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+        print(f"[release-sound] {len(members)} names, {len(unique)} unique payloads, "
+              f"{sum(unique.values())} unique bytes, {out.stat().st_size} packed bytes", flush=True)
+        return {} if manifest else {rel: record}
 
 
 def pack_release_loose(source, root, stock, stock_index, savings):
