@@ -1103,30 +1103,58 @@ def test_release_compat_core_promotion_and_override(tmp_path):
     stock = tmp_path
     core, mc2x, mco = (tmp_path / "mods" / name
                        for name in ("compat-core", "mc2x-compat", "mco-compat"))
-    campaigns = [tmp_path / "mods" / name for name in ("campaign-a", "campaign-b")]
+    campaigns = [tmp_path / "mods" / name for name in ("campaign-a", "campaign-b", "campaign-c")]
 
     def write(layer, name, data):
-        path = layer / "data/objects" / name
+        path = layer / "data" / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
         return path
 
-    write(stock, "override.fit", b"stock")
-    write(core, "override.fit", b"core")
-    override = write(mc2x, "override.fit", b"stock")
-    copies = [write(layer, "common.csv", val) for layer, val in (
-        (campaigns[0], b"object,value\r\n"), (campaigns[1], b"object,value \n"),
-        (mco, b"object,value"))]
+    write(stock, "objects/override.fit", b"stock")
+    write(core, "objects/override.fit", b"core")
+    override = write(mc2x, "objects/override.fit", b"stock")
+    for mod in campaigns[:2]:
+        write(mod, "sound/common.wav", b"shared sound")
+        write(mod, "textures/family.tga", b"shared texture")
+        write(mod, "textures/missing.tga", b"absent from campaign-c")
+        write(mod, "missions/terrain.pak", b"shared terrain")
+        write(mod, "missions/scout.pak", b"mission archive")
+        write(mod, "missions/scout.fit", b"[Terrain]")
+    for rel in ("textures/family.tga", "missions/terrain.pak"):
+        write(campaigns[2], rel, b"campaign override")
+    write(campaigns[2], "sound/common.wav", b"campaign audio")
+    write(mco, "sound/common.wav", b"shared sound")
+    for mod, text in zip(campaigns, (b"value\r\n", b"value \n", b"value")):
+        write(mod, "objects/reencoded.csv", text)
     manifests = {core: {}, mc2x: {"dependencies": [core.name]},
                  mco: {"dependencies": [core.name]},
                  **{mod: {"dependencies": [mc2x.name]} for mod in campaigns}}
 
+    def resolved(layers):
+        result = {}
+        for layer in layers:
+            for path in (layer / "data").rglob("*"):
+                if path.is_file():
+                    result.setdefault(path.relative_to(layer).as_posix(), path.read_bytes())
+        return result
+
+    loadouts = [[mod, mc2x, core, stock] for mod in campaigns] + [[mco, core, stock]]
+    before = [resolved(layers) for layers in loadouts]
     pa.prune_campaign_copies(tmp_path, manifests)
 
+    assert [resolved(layers) for layers in loadouts] == before
     assert override.read_bytes() == b"stock"
-    assert all(not copy.exists() for copy in copies)
-    assert not (mc2x / "data/objects/common.csv").exists()
-    assert (core / "data/objects/common.csv").read_bytes() == b"object,value\r\n"
+    assert (core / "data/sound/common.wav").read_bytes() == b"shared sound"
+    assert (mc2x / "data/textures/family.tga").read_bytes() == b"shared texture"
+    assert (mc2x / "data/missions/terrain.pak").read_bytes() == b"shared terrain"
+    for owner in (*campaigns[:2], mc2x, mco):
+        assert not (owner / "data/sound/common.wav").exists()
+    for mod in campaigns[:2]:
+        assert not (mod / "data/textures/family.tga").exists()
+        assert not (mod / "data/missions/terrain.pak").exists()
+        assert (mod / "data/missions/scout.pak").is_file()
+        assert (mod / "data/textures/missing.tga").is_file()
 
 
 def test_import_reads_declared_compat_core_table_alias(tmp_path):

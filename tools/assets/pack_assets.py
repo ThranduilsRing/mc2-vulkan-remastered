@@ -767,6 +767,19 @@ def prune_campaign_copies(root, manifests):
 
     files = {mod.name: {rel.lower(): path for path, rel in walk(mod) if rel.lower().startswith("data/")}
              for mod in manifests}
+    # Release manifests use the family -> core hierarchy. The core mounts
+    # below the family, including when a campaign already names it.
+    core = "compat-core"
+    loadouts = {}
+    for mod, direct in deps.items():
+        parents = list(direct)
+        for family in families:
+            if family in parents and core in deps.get(family, []):
+                if core in parents and parents.index(core) < parents.index(family):
+                    parents.remove(core)
+                if core not in parents:
+                    parents.insert(parents.index(family) + 1, core)
+        loadouts[mod] = [mod, *parents]
 
     def eligible(rel):
         # Campaign discovery and terrain sidecars also use native directory scans.
@@ -781,27 +794,59 @@ def prune_campaign_copies(root, manifests):
     def share(group, parent):
         if len(group) < 2:
             return
-        common = set(files[group[0]]).intersection(*(files[mod] for mod in group[1:]))
-        for rel in sorted(common - files[parent].keys()):
-            if (not eligible(rel) or rel.startswith("data/missions/") or rel.endswith(".ktx2")
-                    or any(rel + ".ktx2" in files[mod] for mod in (*group, parent))):
+        consumers = [layers for mod, layers in loadouts.items() if mod != parent and parent in layers]
+        paths = {}
+        for mod in group:
+            for rel in files[mod]:
+                paths.setdefault(rel, []).append(mod)
+        for rel, owners in sorted(paths.items()):
+            if len(owners) < 2 or rel in files[parent]:
                 continue
-            paths = [files[mod][rel] for mod in group]
-            suffix = paths[0].suffix.lower()
-            raw = paths[0].read_bytes()
-            if all(campaign_match(raw, suffix, path.read_bytes(), suffix) for path in paths[1:]):
-                dest = mods[parent] / paths[0].relative_to(mods[group[0]])
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(paths[0], dest)
-                files[parent][rel] = dest
-                print(f"[campaign-promote] {parent} {len(raw)} {rel}")
-                for mod in group:
-                    drop(mod, rel, "moved-to-" + parent)
+            support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
+                           and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
+            # Loose mech shapes and their skins participate in stock's compatibility allowlist.
+            if ((not eligible(rel) and not support_pak) or rel.startswith("data/tgl/")
+                    or rel.endswith(".ktx2") or any(rel + ".ktx2" in layer for layer in files.values())):
+                continue
+            twins = {}
+            digests = {}
+            for mod in owners:
+                digest = sha256_file(files[mod][rel])
+                digests[mod] = digest
+                twins.setdefault(digest, []).append(mod)
+            for digest, copies in sorted(twins.items(), key=lambda item: -len(item[1])):
+                if len(copies) < 2:
+                    break
+                # Compare the winning payload in every affected loadout.
+                # Keep absent paths absent and keep any different override.
+                for layers in consumers:
+                    before = next((mod for mod in layers if rel in files.get(mod, {})), None)
+                    after = next(mod for mod in layers if mod == parent
+                                 or (mod not in copies and rel in files.get(mod, {})))
+                    if before == after:
+                        continue
+                    if (before is None or after != parent
+                            or (digests[before] if before in digests else sha256_file(files[before][rel])) != digest):
+                        break
+                else:
+                    source = files[copies[0]][rel]
+                    dest = mods[parent] / source.relative_to(mods[copies[0]])
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, dest)
+                    files[parent][rel] = dest
+                    print(f"[campaign-promote] {parent} {source.stat().st_size} {rel}")
+                    for mod in copies:
+                        drop(mod, rel, "moved-to-" + parent)
+                    break
 
     with ExitStack() as stack:
         units = sorted(p.relative_to(root).as_posix() for p in (root / "paks").glob("*.mc2pak")
                        if p.stem == "stock" or p.stem == "loose" or p.stem.startswith("loose-"))
         base_packs = release_base_index(root, units, stack)
+        mission_fits = {rel for layer in (base_packs, fst, *files.values())
+                        for rel in layer if rel.startswith("data/missions/") and rel.endswith(".fit")}
+        mission_fits.update("data/" + rel for rel in base_disk
+                            if rel.startswith("missions/") and rel.endswith(".fit"))
         def prune(mod, parents, *, compare_base=False):
             for rel, path in list(files[mod].items()):
                 key = release_key(rel)
@@ -852,24 +897,18 @@ def prune_campaign_copies(root, manifests):
                     drop(mod, rel, rule)
 
         for mod in sorted(mods.keys() - {*families, "compat-core"}):
-            parents = list(deps[mod])
-            for family in families:
-                if family in parents and "compat-core" in deps.get(family, []) and "compat-core" not in parents:
-                    parents.insert(parents.index(family) + 1, "compat-core")
+            parents = loadouts[mod][1:]
             prune(mod, parents, compare_base=not parents)
         for family in families:
-            if family not in mods:
-                continue
-            group = sorted(mod for mod, parents in deps.items() if family in parents)
-            if all(deps[mod] == [family] for mod in group):
-                share(group, family)
-            prune(family, [dep for dep in deps[family] if dep in mods], compare_base=True)
-        if "compat-core" in mods:
-            share([family for family in families if "compat-core" in deps.get(family, [])], "compat-core")
-            for family in families:
-                if "compat-core" in deps.get(family, []):
-                    prune(family, ["compat-core"])
-            prune("compat-core", [], compare_base=True)
+            if family in mods:
+                prune(family, loadouts[family][1:], compare_base=True)
+        if core in mods:
+            prune(core, [], compare_base=True)
+        for family in families:
+            if family in mods:
+                share(sorted(mod for mod in mods.keys() - {*families, core} if family in deps[mod]), family)
+        if core in mods:
+            share([family for family in families if core in deps.get(family, [])], core)
 
 
 def release_pack_index(archive):

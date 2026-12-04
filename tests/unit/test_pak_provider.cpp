@@ -227,7 +227,7 @@ TEST_CASE("pak/shared release campaign ranks above selected add-ons") {
     CHECK(mc2::vfs::candidates("data/art/other.tga").empty());
 }
 
-TEST_CASE("pak/stock compatibility filters shared object tables and sound") {
+TEST_CASE("pak/stock compatibility filters hoisted object tables, sound, and terrain textures") {
     Scratch s;
     const auto* active = mc2::gate::name<"MC2_ACTIVE_MOD">();
     const auto* deps = mc2::gate::name<"MC2_MOD_DEPS">();
@@ -250,9 +250,11 @@ TEST_CASE("pak/stock compatibility filters shared object tables and sound") {
     const char* table = "data/objects/object2.pak";
     const char* voice = "data/sound/voice.wav";
     const char* texture = "data/tgl/128/shared_skin.tga";
+    const char* terrain = "data/textures/128/shared_terrain.tga";
     mc2::vfs::PakWriter shared("paks/shared-1.mc2pak", sources);
     REQUIRE(shared.add(table, "mod", Bytes{'x'}, &error));
     REQUIRE(shared.add(texture, "mod", Bytes{'t'}, &error));
+    REQUIRE(shared.add(terrain, "mod", Bytes{'g'}, &error));
     REQUIRE(shared.finish(&error));
     mc2::vfs::PakWriter sound("paks/sound.mc2pak", sources);
     REQUIRE(sound.add("mods/mc2x-compat/data/sound/voice.wav", "mod", Bytes{'x'}, &error));
@@ -262,12 +264,14 @@ TEST_CASE("pak/stock compatibility filters shared object tables and sound") {
     mc2::vfs::rebuild();
     CHECK(mc2::vfs::candidates(table).empty());
     CHECK(mc2::vfs::candidates(voice).empty());
+    CHECK(mc2::vfs::candidates(terrain).empty());
     CHECK(read(texture) == "t");
     _putenv_s(active, "campaign");
     InitModSearchPaths("mods");
     mc2::vfs::rebuild();
     CHECK(read(table) == "x");
     CHECK(read(voice) == "x");
+    CHECK(read(terrain) == "g");
 }
 
 TEST_CASE("pak/corruption structural bounds and unsupported fallback") {
