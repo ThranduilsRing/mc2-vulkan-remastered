@@ -356,10 +356,19 @@ void buildLocked()
 			++mounts;
 			mc2::fmt::print_out("[VFS] mount pack name={} files={}\n", mc2::fmt::safe(file.string().c_str()), count);
 		};
-		mountPack("paks/loose.mc2pak", Provider::Loose, "loose");
+		auto mountParts = [&](const std::filesystem::path& file, Provider prov, std::string_view mount) {
+			mountPack(file, prov, mount);
+			for (unsigned part = 2; ; ++part) {
+				const auto next = file.parent_path() / (file.stem().string() + "-" + std::to_string(part) + ".mc2pak");
+				std::error_code ec;
+				if (!std::filesystem::is_regular_file(next, ec)) break;
+				mountPack(next, prov, mount);
+			}
+		};
+		mountParts("paks/loose.mc2pak", Provider::Loose, "loose");
 		if (!internal::modsAbsRoot().empty())
 			for (const auto& [modId, priority] : internal::modPriority())
-				if (modId.find('#') == std::string::npos) mountPack(std::filesystem::path(internal::modsAbsRoot()) / modId / "mod.mc2pak", Provider::Mod, modId);
+				if (modId.find('#') == std::string::npos) mountParts(std::filesystem::path(internal::modsAbsRoot()) / modId / "mod.mc2pak", Provider::Mod, modId);
 		for (auto& [k, chain] : ix.entries) for (size_t i = 0; i < chain.size(); ++i) {
 			chain[i].source.authorityRank = static_cast<unsigned>(i);
 			chain[i].shadowed = static_cast<unsigned>(chain.size() - i - 1);

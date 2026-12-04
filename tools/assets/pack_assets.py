@@ -436,6 +436,59 @@ def pack_units(root):
             units.setdefault(('data', 'paks/loose.mc2pak'), []).append((rel, rel))
     return units
 
+
+def pack_release_data(root, pakrel, unit):
+    """Pack VFS-readable release files and leave native-path files loose."""
+    root = Path(root)
+    limit = 1900 * 1024**2
+    units = {}
+    batch = []
+    size = 0
+
+    def flush():
+        path = Path(pakrel)
+        if units:
+            path = path.with_stem(f"{path.stem}-{len(units) + 1}")
+        pack_zip(root / path, batch, unit)
+        units[path.as_posix()] = {
+            "sha256": sha256_file(root / path),
+            "bytes": (root / path).stat().st_size,
+            "members": [key for key, _, _ in batch],
+        }
+        for _, source, _ in batch:
+            source.unlink()
+        batch.clear()
+
+    for source, rel in sorted(walk(root), key=lambda item: item[1]):
+        if not packable(rel):
+            continue
+        # Budget for incompressible members and ZIP overhead.
+        cost = source.stat().st_size
+        cost += cost // 100 + 1024 + 4 * len(rel.encode())
+        if cost >= limit:
+            continue
+        if size + cost >= limit:
+            flush()
+            size = 0
+        batch.append((rel, source, None))
+        size += cost
+    if batch:
+        flush()
+    return units
+
+
+def pack_release_base(root):
+    root = Path(root)
+    units = pack_release_data(root, "paks/loose.mc2pak", "data")
+    stock = root / "paks/stock.mc2pak"
+    with zipfile.ZipFile(stock) as archive:
+        units["paks/stock.mc2pak"] = {
+            "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
+            "members": [name for name in archive.namelist() if not name.startswith("mc2pak.")],
+        }
+    (root / "paks/pack-manifest.json").write_text(
+        json.dumps({"schema": "mc2-pack-manifest/2", "units": units}), encoding="utf-8")
+
 LOSSLESS_IMG = {'.tga', '.png', '.jpg', '.jpeg'}
 
 def load_srcindex(path):
@@ -907,9 +960,11 @@ def main(argv=None):
     sub.add_parser('selftest')
     p = sub.add_parser('rt-dump'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('dest'); p.add_argument('-n', type=int, default=40)
     p = sub.add_parser('gate'); p.add_argument('install'); p.add_argument('--strict', action='store_true')
+    p = sub.add_parser('release'); p.add_argument('install')
     a = ap.parse_args(argv)
     if a.cmd == 'inventory': inventory(a.install, a.out); return 0
     if a.cmd == 'build': build(a.install, a.out_root, a.j, a.srcindex); return 0
+    if a.cmd == 'release': pack_release_base(a.install); return 0
     if a.cmd == 'selftest': return selftest()
     if a.cmd == 'rt-dump': rt_dump(a.install, a.out_root, a.dest, a.n); return 0
     if a.cmd == 'verify': return verify(a.install, a.out_root)
