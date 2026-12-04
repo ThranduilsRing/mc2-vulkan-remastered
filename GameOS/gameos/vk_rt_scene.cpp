@@ -26,8 +26,11 @@
 #include "Gates/render_options.h"
 #include "../../RenderCore/gpu_abi/GpuStaticPropInstance.h"
 #include "../../RenderWorld/RenderWorld.h"
+#include "../../code/render_view.h"
+#include "../../code/sim_tick_clock.h"
 #include "gos_static_prop_batcher.h"
 #include "gos_static_prop_registry.h"
+#include "gos_static_prop_registry_internal.h"
 #include "prop_array_buckets.h"
 #include "texture_decode.h"
 #include "mover_hidden_keys.h"
@@ -203,6 +206,7 @@ public:
     uint64_t queuedVbo = 0;
     // Movers (part 2). The mover TLAS is rebuilt in the mech frame command buffer every frame over the static instances + every live mover.
     std::vector<VkAccelerationStructureInstanceKHR> pendingInst, staticInst;   // the static TLAS's instances (built / published)
+    bool treesPresent = false;
     std::vector<Mover> movers;                      // sorted by key
     uint32_t nextSlot = 0;
     std::deque<uint32_t> freeSlots;                 // left slots, reused FIFO once nextSlot reached kMoverSlots
@@ -226,6 +230,7 @@ public:
     std::vector<uint32_t> suppressed;               // the self-test's despawned victim stays out
     std::vector<AccelStructure> propBlas;           // by typeID; empty: no geometry (or not built yet)
     std::vector<uint8_t> propTried;                 // by typeID: a build was attempted with the current VBO
+    std::vector<float> swayPadding;                // by typeID: conservative local-space padding of procedural leaf bounds
     std::vector<AccelStructure> terrainBlas;        // by chunk
     AccelStructure tlas;
     std::vector<GpuStaticPropInstance> instances;   // the registry snapshot the records point into
@@ -417,7 +422,10 @@ std::optional<AccelStructure> buildTlas(VulkanContext& ctx, State& s, const std:
         if (r.key.kind == Kind::Terrain) sbt = terrainBase + r.key.ordinal;
         else if (r.typeId < typeRowBase.size() && typeRowBase[r.typeId] != kNoRow) sbt = kPropRowBase + typeRowBase[r.typeId];
         uint8_t mask = kMaskStatic;
-        if (r.key.kind == Kind::StaticProp && r.typeId < typeRowBase.size() && typeRowBase[r.typeId] != kNoRow) {
+        float canopy[3];
+        if (r.key.kind == Kind::StaticProp && (r.flags & 2u) == 0u && mc2PeekStaticPropTreeCanopy(r.typeId, canopy)) {
+            mask = kMaskTree;
+        } else if (r.key.kind == Kind::StaticProp && r.typeId < typeRowBase.size() && typeRowBase[r.typeId] != kNoRow) {
             const uint32_t first = typeRowBase[r.typeId];
             uint32_t end = static_cast<uint32_t>(propRows.size());
             for (uint32_t base : typeRowBase) if (base > first && base < end) end = base;
@@ -1019,10 +1027,14 @@ bool writeSunCutouts(RayQuerySet& set) {
         s.sunParams.clear();
         s.sunParams.resize(fc.framesInFlight);
         for (OwnedBuffer& b : s.sunParams)
-            if (!b.createHostWritable(ctx->allocator(), ctx->device(), 16, kStorage, "rt_scene.sun_vbo_params")) return false;
+            if (!b.createHostWritable(ctx->allocator(), ctx->device(), 24, kStorage, "rt_scene.sun_vbo_params")) return false;
     }
     const uint32_t moversPresent = !s.moverTlas ? 0u : s.moverTlasDirty ? 1u : s.moverLive != 0 ? 1u : 0u;
-    const uint32_t params[4] = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent};
+    const auto& clock = mc2::render_view::clock();
+    const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
+    const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows ? 1u : 0u;
+    const uint32_t params[] = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moversPresent,
+        std::bit_cast<uint32_t>(sway), treesPresent};
     if (!s.sunParams[fc.slot % s.sunParams.size()].upload(params, sizeof(params))) return false;
     const VkDevice dev = ctx->device();
     set.writeTlas(dev, 12, (s.moverTlas ? s.moverTlas : s.tlas).get());   // no mover TLAS yet: the static one (movers are absent from it, so nothing is hit twice)
@@ -1272,6 +1284,7 @@ void noteTerrain(const TerrainSource& t) {
     s.tlas = std::move(*tlas);
     if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it references the replaced BLASes; the next mover frame rebuilds it
     s.staticInst = std::move(s.pendingInst);
+    s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.moverTlasDirty = true;
     publishMaterials(*ctx, s);
     retireEach(*ctx, s.terrainBlas);
@@ -1340,17 +1353,6 @@ static void updatePropsNow(uint64_t propVbo) {
     std::vector<GpuStaticPropInstance> inst;
     std::vector<int32_t> leafRecipe;
     GpuStaticPropRegistry::getRtPropInstances(inst, leafRecipe);   // per-leaf recipe: every node of a multi-node prop, not only node 0
-    if ((consumers().consumers & static_cast<uint32_t>(Consumer::SelfTest)) == 0) {
-        // The sun ray cannot see swaying trees; do not build their BLASes or TLAS instances.
-        size_t kept = 0;
-        for (size_t i = 0; i < inst.size(); ++i) {
-            if ((inst[i].flags & 4u) != 0) continue;
-            inst[kept] = inst[i];
-            leafRecipe[kept++] = leafRecipe[i];
-        }
-        inst.resize(kept);
-        leafRecipe.resize(kept);
-    }
     std::vector<uint32_t> ids(inst.size(), 0);
     for (size_t i = 0; i < inst.size(); ++i) {
         const int32_t recipe = leafRecipe[i];
@@ -1361,13 +1363,36 @@ static void updatePropsNow(uint64_t propVbo) {
     if (s.propBlas.size() < feed.typeCount) {
         s.propBlas.resize(feed.typeCount);
         s.propTried.resize(feed.typeCount, 0);
+        s.swayPadding.resize(feed.typeCount, 0.0f);
     }
     const uint32_t vertexCount = static_cast<uint32_t>(feed.vboBytes / feed.vertexStride);
     const std::span<const uint32_t> ibo(static_cast<const uint32_t*>(iboCpu), static_cast<size_t>(iboBytes / 4));
     std::vector<uint32_t> types, indices, firstIndex;
+    std::vector<float> swayPadding(feed.typeCount);
+    for (const GpuStaticPropInstance& g : inst) {
+        if (g.typeID >= feed.typeCount || (g.flags & 6u) != 4u) continue;
+        float canopy[3];
+        if (!mc2PeekStaticPropTreeCanopy(g.typeID, canopy)) continue;
+        // Rows of the inverse linear transform are cross products of the other two columns / det.
+        // Expand in local coordinates by the worst of the three inverse rows applied to the sway bounds.
+        float m[12];
+        propTransform(g.modelMatrix, m);
+        float cof[3][3];
+        for (int i = 0; i < 3; ++i) {
+            const int j = (i + 1) % 3, k = (i + 2) % 3;
+            cof[i][0] = m[4 + j] * m[8 + k] - m[8 + j] * m[4 + k];
+            cof[i][1] = m[8 + j] * m[k] - m[j] * m[8 + k];
+            cof[i][2] = m[j] * m[4 + k] - m[4 + j] * m[k];
+        }
+        const float det = std::abs(m[0] * cof[0][0] + m[4] * cof[0][1] + m[8] * cof[0][2]);
+        if (det <= 0.0f) continue;
+        for (const auto& row : cof)
+            swayPadding[g.typeID] = std::max(swayPadding[g.typeID], (1.5f * std::abs(row[0]) + 0.9f * std::abs(row[1])) / det);
+    }
     for (const GpuStaticPropInstance& g : inst) {
         const uint32_t ty = g.typeID;
-        if (ty >= feed.typeCount || s.propTried[ty] || std::find(types.begin(), types.end(), ty) != types.end()) continue;
+        if (ty >= feed.typeCount || (s.propTried[ty] && swayPadding[ty] <= s.swayPadding[ty]) ||
+            std::find(types.begin(), types.end(), ty) != types.end()) continue;
         types.push_back(ty);
     }
     bool sameInstances = ids == s.objectIds && inst.size() == s.instances.size();
@@ -1445,6 +1470,8 @@ static void updatePropsNow(uint64_t propVbo) {
     };
     for (size_t k = 0; k < types.size(); ++k) {
         const uint32_t ty = types[k];
+        float canopy[3]{};
+        if (swayPadding[ty] > 0.0f) mc2PeekStaticPropTreeCanopy(ty, canopy);
         rowBase[ty] = static_cast<uint32_t>(rows.size());
         allTris.clear();
         const uint32_t first = feed.typeFirstPacket[ty], count = feed.typePacketCount[ty];
@@ -1487,6 +1514,7 @@ static void updatePropsNow(uint64_t propVbo) {
                 if (partTris[part] == 0) continue;
                 const bool opaquePart = !cutout || part == 0;
                 MaterialRow partRow = row;
+                std::copy_n(canopy, 3, partRow.canopy);
                 partRow.firstIndex = uvBase + partFirst[part];
                 if (opaquePart) partRow.flags &= ~kMatCutout;
                 perType[k].push_back({partFirst[part], partTris[part], opaquePart});
@@ -1538,11 +1566,35 @@ static void updatePropsNow(uint64_t propVbo) {
         return;
     }
     OwnedBuffer ib;
+    OwnedBuffer boundsBuffer;
+    std::vector<VkAabbPositionsKHR> bounds;
+    std::vector<std::vector<size_t>> boundsOffsets(types.size());
+    for (size_t i = 0; i < types.size(); ++i) {
+        const float padding = swayPadding[types[i]];
+        if (padding <= 0.0f) continue;
+        for (const Geo& pg : perType[i]) {
+            boundsOffsets[i].push_back(bounds.size());
+            for (uint32_t t = 0; t < pg.triangles; ++t) {
+                float v[3][3];
+                for (uint32_t corner = 0; corner < 3; ++corner)
+                    position(indices[pg.firstIndex + 3 * t + corner], v[corner]);
+                const float pad = padding + 0.01f;
+                bounds.push_back({std::min({v[0][0], v[1][0], v[2][0]}) - pad,
+                                  std::min({v[0][1], v[1][1], v[2][1]}) - pad,
+                                  std::min({v[0][2], v[1][2], v[2][2]}) - pad,
+                                  std::max({v[0][0], v[1][0], v[2][0]}) + pad,
+                                  std::max({v[0][1], v[1][1], v[2][1]}) + pad,
+                                  std::max({v[0][2], v[1][2], v[2][2]}) + pad});
+            }
+        }
+    }
     std::vector<AccelStructure> built;
     BuildStats st;
     bool ok = true;
     if (!indices.empty()) {
         ok = ib.createFilled(ctx->allocator(), ctx->device(), indices.data(), indices.size() * sizeof(uint32_t), kBuildInput, "rt_scene.prop_ib");
+        if (ok && !bounds.empty())
+            ok = boundsBuffer.createFilled(ctx->allocator(), ctx->device(), bounds.data(), bounds.size() * sizeof(bounds[0]), kBuildInput, "rt_scene.tree_bounds");
         if (ok) {
             std::vector<std::vector<TriangleGeometry>> geos(types.size());
             for (size_t i = 0; i < types.size(); ++i)
@@ -1554,12 +1606,17 @@ static void updatePropsNow(uint64_t propVbo) {
                     g.indices = ib.deviceAddress() + static_cast<uint64_t>(pg.firstIndex) * 4;
                     g.triangleCount = pg.triangles;
                     g.opaque = pg.opaque;
+                    if (!boundsOffsets[i].empty()) {
+                        g.proceduralBounds = true;
+                        g.vertices = boundsBuffer.deviceAddress() + boundsOffsets[i][geos[i].size()] * sizeof(VkAabbPositionsKHR);
+                    }
                     geos[i].push_back(g);
                 }
             ok = buildStatic(*ctx, s, geos, "rt_scene.prop", built, st, &s.propPool);
         }
     }
     if (ib) ctx->retire(std::move(ib));
+    if (boundsBuffer) ctx->retire(std::move(boundsBuffer));
     std::vector<std::pair<uint32_t, AccelStructure>> added;
     for (size_t i = 0; i < built.size(); ++i) added.emplace_back(types[i], std::move(built[i]));
 
@@ -1587,6 +1644,7 @@ static void updatePropsNow(uint64_t propVbo) {
     if (s.moverTlas)
         ctx->retire(std::move(s.moverTlas));
     s.staticInst = std::move(s.pendingInst);
+    s.treesPresent = std::any_of(s.staticInst.begin(), s.staticInst.end(), [](const auto& inst) { return (inst.mask & kMaskTree) != 0; });
     s.moverTlasDirty = true;
     publishMaterials(*ctx, s);
     for (auto& [ty, a] : added) {
@@ -1602,7 +1660,10 @@ static void updatePropsNow(uint64_t propVbo) {
     s.propStride = feed.vertexStride;
     if (s.typeTarget.size() < feed.typeCount) s.typeTarget.resize(feed.typeCount);
     for (size_t k = 0; k < types.size(); ++k) s.typeTarget[types[k]] = targets[k];
-    for (uint32_t ty : types) s.propTried[ty] = 1;
+    for (uint32_t ty : types) {
+        s.propTried[ty] = 1;
+        s.swayPadding[ty] = swayPadding[ty];
+    }
     s.propGen = gen;
     s.propGenFailed = kNone;
     s.propNeedFailed = 0;

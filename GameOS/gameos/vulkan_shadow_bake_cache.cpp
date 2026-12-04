@@ -31,7 +31,7 @@ uint64_t ShadowBake::contentKey(const ShadowBakeInputs& in, uint64_t casterHash)
     // Each input hashed on its own first, so a key that differs between two runs says which input moved ([SHADOW_BAKE] key parts).
     keyParts_ = {};
     keyParts_[0] = mc2shadow::hashWords(heights_.data(), heights_.size() * sizeof(float));
-    keyParts_[1] = casterHash;
+    keyParts_[1] = excludeTrees_ ? casterHash ^ 0x5cb071b74c67a17bull : casterHash;
     if (const auto geom = geometryHash(in)) {
         keyParts_[2] = *geom;
         if (in.alphaReady) keyParts_[3] = mc2shadow::fnv1a(in.packetAlpha.data(), in.packetAlpha.size_bytes());

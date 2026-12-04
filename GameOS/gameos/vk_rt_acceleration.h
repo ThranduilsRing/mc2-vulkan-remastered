@@ -262,6 +262,7 @@ struct TriangleGeometry {
     VkIndexType indexType = VK_INDEX_TYPE_UINT32;
     uint32_t triangleCount = 0;
     bool opaque = true;
+    bool proceduralBounds = false;                 // vertices addresses VkAabbPositionsKHR, one per primitive
 };
 
 struct BuildFlags {

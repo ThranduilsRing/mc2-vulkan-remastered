@@ -54,6 +54,13 @@ VkBuildAccelerationStructureFlagsKHR toVkFlags(const BuildFlags& f) {
 
 VkAccelerationStructureGeometryKHR trianglesOf(const TriangleGeometry& g) {
     VkAccelerationStructureGeometryKHR geo{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+    if (g.proceduralBounds) {
+        geo.geometryType = VK_GEOMETRY_TYPE_AABBS_KHR;
+        geo.geometry.aabbs.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_AABBS_DATA_KHR;
+        geo.geometry.aabbs.data.deviceAddress = g.vertices;
+        geo.geometry.aabbs.stride = sizeof(VkAabbPositionsKHR);
+        return geo;
+    }
     geo.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
     geo.flags = g.opaque ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
     geo.geometry.triangles = {VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR};
@@ -325,7 +332,7 @@ GeometrySignature signatureOf(const TriangleGeometry& g) {
     GeometrySignature s;
     s.vertexCount = g.vertexCount;
     s.triangleCount = g.triangleCount;
-    s.vertexFormat = static_cast<uint32_t>(g.vertexFormat);
+    s.vertexFormat = static_cast<uint32_t>(g.proceduralBounds ? VK_FORMAT_UNDEFINED : g.vertexFormat);
     s.indexType = g.indices ? static_cast<uint32_t>(g.indexType) : static_cast<uint32_t>(VK_INDEX_TYPE_NONE_KHR);
     s.vertexStride = g.vertexStride;
     s.geometryFlags = g.opaque ? static_cast<uint32_t>(VK_GEOMETRY_OPAQUE_BIT_KHR) : 0u;
