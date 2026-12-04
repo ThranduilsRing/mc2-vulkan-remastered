@@ -1036,3 +1036,24 @@ def test_backup_rule_and_referenced_keep(tmp_path):
     assert rules == {"backup-name": 5, "backup-dir": 2}
     assert (mod / "data/keep.fit.bak").exists() and (mod / "data/tgl/q_old.tgl").exists()
     assert not (mod / "_preclaude_bak").exists()
+
+
+def test_release_runtime_cache_rules(tmp_path):
+    """Owner 12-04: .txm tile cache and CPU-water *.water*.tga never ship; other textures do."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from assets import pack_assets as pa
+    for rel, rule in (("data/textures/00000001.00000002.r64.m1.abc.txm", "txm-cache"),
+                      ("data/textures/a_0_5.water.tga", "cpu-water-tga"),
+                      ("data/textures/a_0_5.water0003.tga", "cpu-water-tga"),
+                      ("data/textures/64/water_ocean.tga", None), ("data/textures/waterfall.tga", None),
+                      ("data/textures/a.burnin.tga", None), ("data/art/x.water.tga", None)):
+        assert pa.runtime_cache_rule(rel) == rule, rel
+    for rel in ("data/textures/c.txm", "data/textures/m.water.tga", "data/textures/m.water0000.tga",
+                "data/textures/keep.tga", "data/textures/64/water_ocean.tga"):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"1234")
+    totals = pa.prune_runtime_cache(tmp_path)
+    assert totals == {"txm-cache": [1, 4], "cpu-water-tga": [2, 8]}
+    left = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file())
+    assert left == ["data/textures/64/water_ocean.tga", "data/textures/keep.tga"]
