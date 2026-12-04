@@ -12,10 +12,10 @@ Needs Python 3.14 (compression.zstd, zipfile Zstandard) and numpy + PIL. Determi
 import sys
 if sys.version_info < (3, 14):
     sys.exit("pack_assets: Python 3.14 or newer is required (ZIP Zstandard)")
-import argparse, hashlib, json, os, re, shutil, struct, tempfile, zipfile
+import argparse, hashlib, json, os, re, shutil, struct, tempfile, threading, zipfile
 from collections import Counter
 from compression import zstd
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from contextlib import ExitStack, nullcontext
 from urllib.parse import unquote
@@ -443,7 +443,7 @@ def pack_units(root):
 
 
 BACKUP_DIRS = ('_preclaude_bak', 'mc2x_dgvoodoo_backup')
-BACKUP_SUFFIXES = ('.bak', '.old', '.orig')
+BACKUP_SUFFIXES = ('.bak', '.old', '.orig', '.orig_normal', '.bak-bilinear')   # the last two: re-cook leftovers no loader names
 REFERENCE_TEXT = ('.fit', '.csv', '.abl', '.cfg', '.txt', '.ini', '.json', '.fst', '.tgl', '.xml', '.lua')
 
 def backup_rule(rel):
@@ -740,8 +740,61 @@ def pack_release_sound(root, mods):
         return {} if manifest else {rel: record}
 
 
-def pack_release_loose(source, root, stock, stock_index, savings):
-    """Filter deploy-only assets and keep each retained alias with its target."""
+def ktx2_identity(data):
+    """What the engine decodes from a KTX2: header without the supercompression scheme, DFD, KVD and every decompressed level."""
+    if data[:12] != KTX2_MAGIC:
+        return None
+    try:
+        _, _, _, _, depth, layers, faces, _, scheme = struct.unpack_from("<9I", data, 12)
+        if depth or layers > 1 or faces != 1 or scheme not in (0, 2):
+            return None
+        dfd, dfds, kvd, kvds = struct.unpack_from("<4I", data, 48)
+        levels = read_ktx2_levels(data)[4]
+    except Exception:
+        return None
+    return (data[12:44], data[dfd:dfd + dfds], data[kvd:kvd + kvds],
+            tuple(hashlib.sha256(level).digest() for level in levels))
+
+
+RELEASE_JOBS = 4
+_release_archives = threading.local()
+
+
+def release_source_superseded(job):
+    """Rule name when the pack member serves exactly what the loose file holds, else None. A loose file wins its key over a
+    packed override (mclib/vfs_index.cpp mountPack), so shipping both stores one picture twice:
+      - the same bytes;
+      - the same KTX2 texture under another supercompression (the loader reads the levels, not the container framing);
+      - the lossless legacy pack of a TGA / PNG: the engine rebuilds the source from the MC2SRC marker and mip 0
+        (mclib/ktx2_legacy.cpp legacyBytesFromKtx2). JPEG is left out: decoders differ, the loose JPEG stays the served copy."""
+    path, archive, member, legacy = job
+    packs = _release_archives.__dict__.setdefault("open", {})
+    if archive not in packs:
+        packs[archive] = zipfile.ZipFile(archive)
+    data = Path(path).read_bytes()
+    packed = packs[archive].read(member)
+    if data == packed:
+        return "disk data → pak"
+    if not legacy:
+        identity = ktx2_identity(data)
+        return "loose KTX2 → Zstd pak twin" if identity is not None and identity == ktx2_identity(packed) else None
+    ext = Path(path).suffix.lower()
+    if ext not in (".tga", ".png"):
+        return None
+    try:
+        rgba, marker = load_source(data, ext)
+        fmt, _, width, height, levels = read_ktx2_levels(packed)
+        kvd, kvds = struct.unpack_from("<2I", packed, 56)
+    except Exception:
+        return None
+    same = (fmt in (37, 43) and packed[kvd:kvd + kvds] == kvd_for(marker)
+            and rgba.shape == (height, width, 4) and levels[0] == rgba.tobytes())
+    return "loose source → lossless pak twin" if same else None
+
+
+def pack_release_loose(source, root, stock, stock_index, savings, superseded=None):
+    """Filter deploy-only assets and keep each retained alias with its target. superseded, when given, receives
+    {loose path: rule} for the loose files whose exact content a retained pack member serves."""
     from io import BytesIO
     from release_asset_guard import _inspect, pack_members
 
@@ -773,16 +826,30 @@ def pack_release_loose(source, root, stock, stock_index, savings):
                 else:
                     aliases.setdefault(target.lower(), []).append((alias, line))
 
-        # The VFS tries loose files before packed overrides at the same rung.
-        # Keep the packed payload if any of its names still needs it.
-        loose = {release_key(rel) for path, rel in walk(root)
-                 if path.stat().st_size and is_release_loose_sky_or_burnin(rel)}
+        # The VFS tries loose files before packed overrides at the same rung (mclib/vfs_index.cpp mountPack inserts a
+        # pack entry behind every physical loose entry of its key). A packed payload whose every name has a loose file
+        # that stays is never served; a loose file whose content the pack serves is the redundant copy instead.
+        loose = {rel.lower(): path for path, rel in walk(root)
+                 if rel.startswith("data/") and path.stat().st_size}
+        names_of = {entry.filename: [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
+                    for entry in members}
+        jobs = {}
+        for entry in members:
+            for name in names_of[entry.filename]:
+                key = release_key(name)
+                if key in loose and not is_release_loose_sky_or_burnin(key):
+                    jobs[key] = (str(loose[key]), str(source), entry.filename, key != name.lower())
+        served = {}
+        if jobs:
+            with ThreadPoolExecutor(RELEASE_JOBS) as pool:
+                served = dict(zip(jobs, pool.map(release_source_superseded, jobs.values())))
         retained = []
         for entry in members:
-            names = [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
-            if all(release_key(name) in loose for name in names):
-                rule = ('shadowed burn-in pak' if release_key(entry.filename).endswith('.burnin.jpg')
-                        else 'shadowed HDR pak')
+            names = names_of[entry.filename]
+            if all(release_key(name) in loose and not served.get(release_key(name)) for name in names):
+                key = release_key(entry.filename)
+                rule = ('shadowed burn-in pak' if key.endswith('.burnin.jpg')
+                        else 'shadowed HDR pak' if key.startswith('data/hdr/') else 'shadowed loose pak')
                 savings[rule] = savings.get(rule, 0) + entry.compress_size
                 continue
             # Each surviving name must fall through to the same stock bytes.
@@ -834,8 +901,45 @@ def pack_release_loose(source, root, stock, stock_index, savings):
             size += cost
         if batch:
             flush()
+    if superseded is not None:
+        superseded.update((loose[key], rule) for key, rule in served.items() if rule)
     print(f"Release loose packs: {len(units)} parts, {len(rejected)} asset names excluded", flush=True)
     return units
+
+
+def is_release_tree_model(rel):
+    low = rel.lower()
+    return low.startswith("data/model_overrides/") and low.endswith(".glb")
+
+
+def pack_release_tree_models(root, units):
+    """Tree override GLBs are read through File (mclib/assimp_importer.cpp ContentIO::Open), so they ride the next loose
+    pack part Zstandard-compressed instead of loose and raw. Their manifest and detail KTX2 use native paths and stay loose.
+    Returns the installed bytes saved."""
+    batches, size = [[]], 0
+    for path, rel in walk(root):
+        if not is_release_tree_model(rel):
+            continue
+        cost = path.stat().st_size + path.stat().st_size // 100 + 1024 + 4 * len(rel.encode())
+        if cost >= RELEASE_PAK_LIMIT:
+            continue
+        if size + cost >= RELEASE_PAK_LIMIT:
+            batches.append([])
+            size = 0
+        batches[-1].append((rel, path, None))
+        size += cost
+    saved = 0
+    for batch in filter(None, batches):
+        part = len(units) + 1
+        rel = "paks/loose.mc2pak" if part == 1 else f"paks/loose-{part}.mc2pak"
+        pack_zip(root / rel, batch, "data")
+        units[rel] = {"sha256": sha256_file(root / rel), "bytes": (root / rel).stat().st_size,
+                      "members": [key for key, _, _ in batch]}
+        for _, path, _ in batch:
+            saved += path.stat().st_size
+            path.unlink()
+        saved -= (root / rel).stat().st_size
+    return saved
 
 
 def is_release_loose_sky_or_burnin(rel):
@@ -954,7 +1058,9 @@ def pack_release_base(root, source_paks):
                 path.unlink()
             else:
                 prune_release_file(path, rel)
-        units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings)
+        superseded = {}
+        units = pack_release_loose(source_paks / "loose.mc2pak", root, archive, index, savings, superseded)
+        savings["tree GLB → Zstd pak"] = pack_release_tree_models(root, units)
         units["paks/stock.mc2pak"] = {
             "sha256": sha256_file(stock), "bytes": stock.stat().st_size,
             "members": list(index),
@@ -962,9 +1068,11 @@ def pack_release_base(root, source_paks):
     with ExitStack() as stack:
         base = release_base_index(root, units, stack)
         for path, rel in walk(root):
-            if (packable(rel) and not is_release_loose_sky_or_burnin(rel)
-                    and release_matches(path, base.get(release_key(rel)))):
-                savings["disk data → pak"] += path.stat().st_size
+            if not packable(rel) or is_release_loose_sky_or_burnin(rel):
+                continue
+            rule = superseded.get(path) or (release_matches(path, base.get(release_key(rel))) and "disk data → pak")
+            if rule:
+                savings[rule] = savings.get(rule, 0) + path.stat().st_size
                 path.unlink()
     (root / "paks/pack-manifest.json").write_text(
         json.dumps({"schema": "mc2-pack-manifest/2", "units": units,

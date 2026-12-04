@@ -399,13 +399,93 @@ def test_release_base_drops_only_fully_shadowed_sky_and_burnin_groups(tmp_path):
         assert after.read(rejected + '.ktx2') == b'fallback for rejected file'
         assert after.read(aliased + '.ktx2') == b'fallback for missing alias'
         assert alias.encode() in after.read('mc2pak.aliases')
-        assert after.read(tier) == b'packed tier'
+        assert tier not in after.namelist()   # the different loose file at that key is the one the VFS serves
+    assert (stage / tier).read_bytes() == b'loose tier'
     assert (stage / sky).read_bytes() == b'loose sky'
     assert (stage / burnin).read_bytes() == b'loose JPEG'
     assert not (stage / rejected).exists()
     assert savings['unused 16x heights'] == 3
     assert not (stage / unused_height).exists()
     assert (stage / used_height).read_bytes() == b'4x'
+
+
+def _stored_ktx2(data):
+    """The same texture without supercompression (what the cooks leave loose)."""
+    levels = pa.read_ktx2_levels(data)[4]
+    dfd, dfds, kvd, kvds = struct.unpack_from("<4I", data, 48)
+    head = bytearray(data[:80])
+    meta = 80 + 24 * len(levels)
+    struct.pack_into("<I", head, 44, 0)
+    struct.pack_into("<4I", head, 48, meta, dfds, meta + dfds, kvds)
+    index, body = b"", b""
+    for level in levels:
+        index += struct.pack("<QQQ", meta + dfds + kvds + len(body), len(level), len(level))
+        body += level
+    return bytes(head) + index + data[dfd:dfd + dfds] + data[kvd:kvd + kvds] + body
+
+
+def test_release_base_ships_one_copy_of_a_loose_file_and_its_packed_twin(tmp_path):
+    """A loose file wins its key over the pack (vfs_index.cpp mountPack). The release keeps the pack member when it serves
+    the loose file's exact content (lossless legacy pack of a TGA / PNG, the same KTX2 levels) and drops the loose file;
+    it keeps the loose file and drops the never-served pack member when they differ or the source is a JPEG."""
+    import shutil
+
+    rng = np.random.default_rng(7)
+    src, source, stage = tmp_path / "src", tmp_path / "source", tmp_path / "stage"
+    rgba = rng.integers(0, 255, (16, 16, 4), dtype=np.uint8)
+    tga, tier, changed = "data/tgl/128/T.tga", "data/tgl/256/T.tga", "data/tgl/128/changed.tga"
+    png, jpg, stored = "data/art/map.png", "data/textures/random_maps/r.jpg", "data/textures/n.ktx2"
+    for name in (tga, tier, changed, png, jpg, stored):
+        (src / name).parent.mkdir(parents=True, exist_ok=True)
+    for name in (tga, tier):
+        _tga(src / name, rgba, "RGBA")
+    _tga(src / changed, rgba[::-1].copy(), "RGBA")
+    PIL.fromarray(rgba[..., :3].copy(), "RGB").save(src / png)
+    PIL.fromarray(rgba[..., :3].copy(), "RGB").save(src / jpg)
+    (src / stored).write_bytes(_stored_ktx2(pa.build_ktx2(pa.mip_chain(rgba))))
+    pa.build(src, source, 1)
+    pa.pack_zip(source / "paks/stock.mc2pak", [("data/art/stock.tga", b"stock", None)], "stock")
+    shutil.copytree(src, stage)
+    _tga(stage / changed, 255 - rgba, "RGBA")
+    twins = sum((stage / name).stat().st_size for name in (tga, tier, png))
+
+    savings = pa.pack_release_base(stage, source / "paks")
+
+    assert savings["loose source → lossless pak twin"] == twins
+    assert savings["loose KTX2 → Zstd pak twin"] == (src / stored).stat().st_size
+    assert savings["shadowed loose pak"] > 0
+    assert not any((stage / name).exists() for name in (tga, tier, png, stored))
+    assert (stage / changed).is_file() and (stage / jpg).read_bytes() == (src / jpg).read_bytes()
+    with zipfile.ZipFile(stage / "paks/loose.mc2pak") as pack:
+        served = {name.lower() for name in _served(pack)}
+    assert {tga.lower(), tier.lower(), png, stored} <= served
+    assert changed not in served and jpg not in served
+
+
+def test_release_tree_models_ride_a_loose_pack_part(tmp_path):
+    """Tree override GLBs are File / VFS reads (assimp_importer.cpp ContentIO), so the release stores them Zstandard-packed;
+    the natively read manifest and detail KTX2, and every mod's tree, stay loose."""
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    pa.pack_zip(source / "stock.mc2pak", [("data/art/stock.tga", b"stock", None)], "stock")
+    pa.pack_zip(source / "loose.mc2pak", [("data/tgl/a.tga", b"a", None)], "data")
+    body = b'{"asset":{"version":"2.0"}} '
+    glb = struct.pack("<4sIIII", b"glTF", 2, 20 + len(body), len(body), 0x4E4F534A) + body
+    model = "data/model_overrides/oak/pristine_intact_lod0.glb"
+    kept = {"data/model_overrides/models.json": b'{"overrides": []}',
+            "data/model_overrides/oak/detail/0_normal.ktx2": b"detail", "mods/kit/" + model: glb}
+    for name, payload in {model: glb, **kept}.items():
+        (stage / name).parent.mkdir(parents=True, exist_ok=True)
+        (stage / name).write_bytes(payload)
+
+    savings = pa.pack_release_base(stage, source)
+
+    with zipfile.ZipFile(stage / "paks/loose-2.mc2pak") as pack:
+        assert pack.namelist()[0] == "mc2pak.json" and pack.read(model) == glb
+    assert not (stage / model).exists()
+    assert all((stage / name).read_bytes() == payload for name, payload in kept.items())
+    manifest = json.loads((stage / "paks/pack-manifest.json").read_text(encoding="utf-8"))
+    assert manifest["units"]["paks/loose-2.mc2pak"]["members"] == [model]
+    assert savings["tree GLB → Zstd pak"] == len(glb) - (stage / "paks/loose-2.mc2pak").stat().st_size
 
 
 def test_release_base_packing_preserves_campaign_layers(tmp_path):
