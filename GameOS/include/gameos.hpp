@@ -2281,6 +2281,7 @@ void  gos_HudInverseMousePoint(float& x, float& y);
 // canvas rect within a w x h surface, returns true only when active AND the
 // canvas differs from the full surface. Killswitch MC2_UI_ASPECT_ANCHOR=0.
 void __stdcall gos_SetUiCanvasActive(bool on);
+bool gos_IsUiCanvasActive();
 bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);
 
 // UI-ASPECT-ANCHOR-1, in-mission HUD variant. mission.cpp asserts
