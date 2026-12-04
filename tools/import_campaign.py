@@ -619,7 +619,7 @@ def auto_import(deploy):
 
 def release_campaigns(source_root, deploy, output, source_paks=None):
     """Import the source inventory and package the selected FITs and their layers."""
-    from assets.pack_assets import dedupe_release_mods, pack_release_base
+    from assets.pack_assets import pack_release_base
 
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
@@ -680,7 +680,6 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
 
     if source_paks:
         pack_release_base(deploy, source_paks)
-        dedupe_release_mods(deploy, manifests)
     write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods)
 
 

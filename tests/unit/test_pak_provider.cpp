@@ -185,6 +185,40 @@ TEST_CASE("pak/shared release sound follows active mod and hashes its bytes") {
     CHECK(overrideDigest != base);
 }
 
+TEST_CASE("pak/shared release campaign ranks above selected add-ons") {
+    Scratch s;
+    const char* active = mc2::gate::name<"MC2_ACTIVE_MOD">();
+    const char* deps = mc2::gate::name<"MC2_MOD_DEPS">();
+    struct ClearMods {
+        const char* active;
+        const char* deps;
+        ~ClearMods() { _putenv_s(active, ""); _putenv_s(deps, ""); InitModSearchPaths("mods"); }
+    } clear{active, deps};
+    constexpr const char* key = "data/art/shared.tga";
+    save("data/art/shared.tga", Bytes{'b'});
+    save("mods/addon/data/art/shared.tga", Bytes{'a'});
+    fs::create_directories("mods/campaign/data");
+    save("mods/campaign/.release-shared", Bytes{'s','h','a','r','e','d','-','1','\n'});
+    std::string error;
+    const std::vector<mc2::vfs::PakZip::Source> sources{{"shared", "0000000000000000", 0, 0}};
+    mc2::vfs::PakWriter first("paks/shared-1.mc2pak", sources);
+    REQUIRE(first.add("data/art/other.tga", "shared", Bytes{'o'}, &error));
+    REQUIRE(first.finish(&error));
+    mc2::vfs::PakWriter second("paks/shared-1-2.mc2pak", sources);
+    REQUIRE(second.add(key, "shared", Bytes{'b'}, &error));
+    REQUIRE(second.finish(&error));
+
+    _putenv_s(deps, "addon");
+    InitModSearchPaths("mods");
+    mc2::vfs::rebuild();
+    REQUIRE(read(key) == "a");
+    _putenv_s(active, "campaign");
+    InitModSearchPaths("mods");
+    mc2::vfs::rebuild();
+    CHECK(read(key) == "b");
+    CHECK(read("data/art/other.tga") == "o");
+}
+
 TEST_CASE("pak/corruption structural bounds and unsupported fallback") {
     Scratch s; auto bytes=load("paks/stock.mc2pak"); const auto k=payloads[0].first;
     const auto c=central(bytes,k), l=static_cast<size_t>(get(bytes,c+42,4)); bool reject=false, zstd=false;
