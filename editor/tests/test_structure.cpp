@@ -202,6 +202,34 @@ TEST_CASE("document/panel commands change saved output and restore bytes through
     }
 }
 
+TEST_CASE("document/lance assignment persists and retains occupied mate slots")
+{
+    auto input = fit();
+    for (const auto part : {"[Part1]\r\n", "[Part2]\r\n"})
+        input.insert(input.find(part) + std::string_view(part).size(), "c CommanderID = 0\r\n");
+    input.insert(input.find("FITend"), "[Commander0Group:0]\r\nl[12] Mates = 1,0,2,0,0,0,0,0,0,0,0,0\r\n");
+    auto doc = MissionDocument::decode(input, pak(true, true), "lances", {}); REQUIRE(doc);
+    const auto a = doc->entities()[2].id, b = doc->entities()[3].id;
+    CommandHistory history(*doc);
+    CHECK(doc->lance(a) == std::array{0, 0});
+    CHECK(doc->lance(b) == std::array{0, 2});
+    CHECK_FALSE(history.assignLance(b, 2));
+    REQUIRE(history.assignLance(b, 1));
+    CHECK(doc->lance(a) == std::array{0, 0});
+    CHECK(doc->lance(b) == std::array{1, 0});
+    const auto path = scratch() / "lances";
+    REQUIRE(doc->save(path, {}));
+    auto reloaded = MissionDocument::read(path.string() + ".fit", path.string() + ".pak", {}, editor::tests::inputs().markerObjects);
+    REQUIRE(reloaded);
+    CHECK(reloaded->lance(b) == std::array{1, 0});
+    REQUIRE(history.undo());
+    CHECK(doc->fitBytes() == input);
+    REQUIRE(history.redo());
+    REQUIRE(history.assignLance(b, -1));
+    CHECK_FALSE(doc->lance(b));
+    CHECK(doc->lance(a) == std::array{0, 0});
+}
+
 TEST_CASE("document/three brain modes handle absent block and scoped field insertion losslessly")
 {
     for (int absent = 0; absent < 3; ++absent) {
