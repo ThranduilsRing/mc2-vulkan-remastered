@@ -236,7 +236,7 @@ float mc2MoverShadowNightFade(float* darknessOut, float* moonLumOut, float* ambi
 
 	
 //---------------------------------------------------------------------------
-long Camera::init (FitIniFilePtr cameraFile )
+long Camera::init (FitIniFilePtr cameraFile, bool useAuthoredScale)
 {
 	long result = cameraFile->seekBlock("Cameras");
 	gosASSERT(result == NO_ERR);
@@ -499,6 +499,7 @@ long Camera::init (FitIniFilePtr cameraFile )
 
 	result = cameraFile->readIdFloat("NewScale",newScaleFactor);
 	gosASSERT(result == NO_ERR);
+	const float authoredScale = result == NO_ERR ? newScaleFactor : 0.0f;
 
 	float startRotation = 0.0;
 	result = cameraFile->readIdFloat("StartRotation",startRotation);
@@ -621,7 +622,12 @@ long Camera::init (FitIniFilePtr cameraFile )
 	float anglePercent = (projectionAngle - MIN_PERSPECTIVE) / (MAX_PERSPECTIVE - MIN_PERSPECTIVE);
 	float testMax = Camera::AltitudeMaximumLo + ((Camera::AltitudeMaximumHi - Camera::AltitudeMaximumLo) * anglePercent);
 
-	newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
+	// Editable missions store perspective zoom as a scale. Restore the altitude
+	// and its easing target together using the same curve as camera input.
+	if (useAuthoredScale && authoredScale > 0.0f && authoredScale <= 1.0f)
+		zoomValue(std::min(testMax, AltitudeMinimum + (1.0f - authoredScale) * testMax));
+	else
+		newScaleFactor = 1.0f - ((cameraAltitude - AltitudeMinimum) / testMax);
 
 	terrainLightNight = false;
 	terrainLightCalc = true;

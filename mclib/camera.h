@@ -535,7 +535,7 @@ class Camera
 			init();
 		}
 
-		long init (FitIniFile *cameraFile);
+		long init (FitIniFile *cameraFile, bool useAuthoredScale = false);
 
 		// Virtual so a teardown through a Camera pointer reaches GameCamera::destroy, which frees the sky and compass appearances
 		// (they used to be swept up with the appearance heap). Idempotent: every free nulls its pointer, so ~Camera after an explicit destroy is safe.
