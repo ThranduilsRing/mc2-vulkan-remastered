@@ -38,6 +38,16 @@ long LegacyLoosePathSize(const char* path)
     return stat(path, &info) == 0 ? info.st_size : 0;
 }
 
+bool QueryLoosePath(const char* path, std::time_t* modified)
+{
+    struct _stat info;
+    if (mc2_stat(path, &info) != 0)
+        return false;
+    if (modified)
+        *modified = info.st_mtime;
+    return true;
+}
+
 void MakeLooseFileWritable(const char* path, bool readable)
 {
     _chmod(path, _S_IWRITE | (readable ? _S_IREAD : 0));
