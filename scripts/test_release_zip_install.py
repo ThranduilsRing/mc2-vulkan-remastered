@@ -64,7 +64,7 @@ from smoke_lib.logparse import parse_log  # noqa: E402
 ZIP_ORDER: list[tuple[str, bool, str]] = [
     ("mc2-remastered-engine.zip", True,  "engine"),
     ("mc2-gamedata.zip",          True,  "gamedata"),
-    ("mc2-gamedata-pt2.zip",      False, "gamedata-pt2"),
+    ("mc2-gamedata-pt2.zip",      True,  "gamedata-pt2"),
     ("mc2-gamedata-pt3.zip",      True,  "gamedata-pt3"),
     ("mc2-gamedata-pt4.zip",      True,  "gamedata-pt4"),
     ("mc2-burnins-4x-pt1.zip",    False, "burnins-pt1"),
