@@ -156,6 +156,20 @@ TEST_CASE("campaign menu/owner legacy manifests group MC2X packs and retain auth
     fs::remove_all(root);
 }
 
+TEST_CASE("campaign menu/bundled campaign retains its edition and version") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_campaign_release_fixture";
+    fs::remove_all(root);
+    const std::string title = "Driftwood (MC2X, R03)";
+    put(root / "driftwood/mod.json", R"({"id":"driftwood","name":"Driftwood","type":"campaign",
+        "bundled":true,"campaign_group":"MC2X"})");
+    put(root / "driftwood/data/campaign/main_campaign.fit", "[Campaign]\nst CampaignName = \"" + title + "\"\n");
+    const auto entries = modCampaignEntries(scanModCampaigns(root), "");
+    REQUIRE(entries.size() == 1);
+    CHECK(entries.front().text == title);
+    fs::remove_all(root);
+}
+
 // Trigger: GuiRuntime/PlayerSettings.h modCampaignEntries, code/mainmenu.cpp mountCampaign.
 // The seven installed campaign mods as their manifests and campaign FIT headers read: each Game List row loads exactly the file it names.
 // The gate's raw Omnitech folder (no manifest) is Magic's and sits in the Omnitech family; installed twice from identical files (raw
