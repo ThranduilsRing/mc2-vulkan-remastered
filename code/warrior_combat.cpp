@@ -294,6 +294,7 @@ long MechWarrior::combatDecisionTree (void) {
 		cantConserve = TRUE;
 
 	bool firedWeapon = false;
+	bool shotLeft = false;
 	if (myVehicle->canFireWeapons() && (weaponsStatusResult > 0)) {
 		// First, a taunt...
 		// Only Taunt Moving things!!
@@ -319,8 +320,11 @@ long MechWarrior::combatDecisionTree (void) {
 						float dmgDone = 0.0f;
 						if ( NO_ERR == myVehicle->fireWeapon(target, targetTime, myVehicle->numOther + curWeapon, attackType, aimLocation, targetPoint, dmgDone) ) {
 							cantConserve = FALSE;
-							firedWeapon = true;
+							shotLeft = true;
 						}
+						// A fire ATTEMPT still counts for STOP_AND_FIRE below (stock behaviour,
+						// pinned by the sim determinism baselines); only the trace wants success.
+						firedWeapon = true;
 						damageDoneToTarget += dmgDone;
 					}
 				}
@@ -339,7 +343,7 @@ long MechWarrior::combatDecisionTree (void) {
 	// probe to split LOS from fire-arc within NOT_LOCKED. Naturally throttled to
 	// the combat-update cadence (this function re-arms combatUpdate above).
 	{
-		if (traceRefusal && !firedWeapon) {
+		if (traceRefusal && !shotLeft) {
 			std::array<long, 6> tally = {0, 0, 0, 0, 0, 0};	// [0]=rd [1]=am [2]=rn [3]=lk [4]=ch [5]=hot
 			for (long tw = 0; weaponsStatusResult >= 0 && tw < myVehicle->numWeapons; tw++) {
 				switch (weaponsStatus[tw]) {
