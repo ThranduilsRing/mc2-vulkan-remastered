@@ -1,17 +1,14 @@
 #include "mc2_czstring.h"
 #include "gameos.hpp"
 
-#ifdef LINUX_BUILD
 #include <cstdarg>
-#else
-#include "platform_windows.h" // The debugger output channel is independent of SDL log output.
-#endif
 
 #include <cstdio>
 #include <cassert>
 #include <cstring>
 #include "utils/string_utils.h"
 #include "mc2fmt.h"
+#include "mc2_debug_out.h"
 
 #ifdef _DEBUG
 static int enter_debugger = 1;
@@ -23,12 +20,7 @@ static const int MAX_LOG_LINE = 1024;
 
 static void output_debug_text(mc2::czstring text)
 {
-#ifdef LINUX_BUILD
-    fprintf(stderr, "%s", text);
-#else
-	OutputDebugString(text);
-#endif
-
+    mc2::fmt::debug_out(text);
 }
 
 static void logmsg(mc2::czstring header, const char* fmt, va_list ap) 

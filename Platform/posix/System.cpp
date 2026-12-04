@@ -13,7 +13,40 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <time.h>
+#include <link.h>
+#include <malloc.h>
+
 namespace mc2::platform {
+bool SupportsShaderHotReload() { return false; }
+
+void* AllocateAlignedCrt(std::size_t size, std::size_t alignment) {
+    return std::aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment);
+}
+void FreeAlignedCrt(void* ptr) { std::free(ptr); }
+std::size_t CrtAllocationSize(void* ptr) { return malloc_usable_size(ptr); }
+
+bool EmitNativeDebugText(const char*) noexcept { return false; }
+bool EmitNativeDebugText(std::string_view) noexcept { return false; }
+
+bool IsBogusCallbackAddress(std::uintptr_t address)
+{
+    // ELF PIE can put executable segments below the Windows image address floor.
+    struct Query { std::uintptr_t address; bool executable = false; } query{address};
+    dl_iterate_phdr([](dl_phdr_info* image, std::size_t, void* context) {
+        auto& query = *static_cast<Query*>(context);
+        for (unsigned i = 0; i < image->dlpi_phnum; ++i) {
+            const auto& segment = image->dlpi_phdr[i];
+            if (segment.p_type != PT_LOAD || !(segment.p_flags & PF_X)) continue;
+            const auto begin = image->dlpi_addr + segment.p_vaddr;
+            if (query.address >= begin && query.address - begin < segment.p_memsz) {
+                query.executable = true;
+                return 1;
+            }
+        }
+        return 0;
+    }, &query);
+    return !query.executable;
+}
 std::uint64_t Counter() { timespec t{}; clock_gettime(CLOCK_MONOTONIC_RAW, &t); return static_cast<std::uint64_t>(t.tv_sec) * 1000000000 + t.tv_nsec; }
 std::uint64_t CounterFrequency() { return 1000000000; }
 void SleepNanoseconds(unsigned int ns) {
@@ -108,6 +141,9 @@ void CancelProcess(ChildProcess& child) {
 }
 
 #include "../VulkanHost.hpp"
+
+bool mc2::platform::AllowOffscreenPresentFallback() { return true; }
+void mc2::platform::LogLoadedGraphicsModules() {}
 #include "../NativeFile.hpp"
 #include <chrono>
 #include <SDL3/SDL_vulkan.h>
@@ -312,3 +348,9 @@ bool mc2::platform::ReadMappedFile(bool (*read)(void*), void* context)
 {
     return read(context);
 }
+
+bool mc2::platform::SupportsStartupCacheWarm() { return false; }
+mc2::platform::CacheWarmFile::CacheWarmFile(const char*) {}
+mc2::platform::CacheWarmFile::~CacheWarmFile() = default;
+std::uint64_t mc2::platform::CacheWarmFile::size() const { return 0; }
+std::size_t mc2::platform::CacheWarmFile::read(std::span<char>) { return 0; }

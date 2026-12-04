@@ -3,6 +3,7 @@
 #include <initializer_list>
 
 namespace mc2::platform {
+bool HasNativeStartupArgument(const char*) { return false; }
 bool UsePlayerLog() { return false; }
 
 void RedirectGameOutput(bool)

@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <string_view>
 namespace mc2::platform {
 struct CpuSample { unsigned long long idle = 0, total = 0, self = 0; };
 CpuSample SampleCpu();
@@ -10,6 +11,10 @@ std::optional<int> OtherGameProcesses();
 [[noreturn]] void ExitImmediately(std::uint32_t code);
 // Opens a folder only for an explicitly interactive crash dialog action.
 void OpenFolder(const wchar_t* path);
+bool EmitNativeDebugText(const char* text) noexcept;
+bool EmitNativeDebugText(std::string_view text) noexcept;
+bool IsBogusCallbackAddress(std::uintptr_t address);
+bool SupportsShaderHotReload();
 }
 
 #include <string>

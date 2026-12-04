@@ -9,7 +9,11 @@
 #include <shellapi.h>
 #include <process.h>
 #include <cstdlib>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <memory>
+#include <malloc.h>
 #include <thread>
 #include "../Clock.hpp"
 #include "../Crash.hpp"
@@ -17,6 +21,36 @@
 #include "../Memory.hpp"
 #include "../Process.hpp"
 namespace mc2::platform {
+bool SupportsShaderHotReload() { return true; }
+
+void* AllocateAlignedCrt(std::size_t size, std::size_t alignment) { return _aligned_malloc(size, alignment); }
+void FreeAlignedCrt(void* ptr) { _aligned_free(ptr); }
+std::size_t CrtAllocationSize(void* ptr) { return _msize(ptr); }
+
+bool EmitNativeDebugText(const char* text) noexcept
+{
+    OutputDebugStringA(text);
+    return true;
+}
+
+bool EmitNativeDebugText(std::string_view text) noexcept
+{
+    char buf[1024];
+    while (!text.empty()) {
+        const auto count = std::min(text.size(), sizeof(buf) - 1);
+        std::memcpy(buf, text.data(), count);
+        buf[count] = '\0';
+        OutputDebugStringA(buf);
+        text.remove_prefix(count);
+    }
+    return true;
+}
+
+bool IsBogusCallbackAddress(std::uintptr_t address)
+{
+    // Preserve the historical Windows image address floor.
+    return address < std::uintptr_t{0x00007F0000000000ULL};
+}
 std::uint64_t Counter() { return SDL_GetPerformanceCounter(); }
 std::uint64_t CounterFrequency() { return SDL_GetPerformanceFrequency(); }
 void SleepNanoseconds(unsigned int ns) { Sleep(ns / 1000000); }
@@ -160,6 +194,17 @@ void CancelProcess(ChildProcess& child) {
 }
 
 #include "../VulkanHost.hpp"
+
+bool mc2::platform::AllowOffscreenPresentFallback() { return false; }
+
+void mc2::platform::LogLoadedGraphicsModules()
+{
+    // Inspect only modules already loaded by the process.
+    std::printf("[NO_GL_RUNTIME v1] context=none opengl32_loaded=%d glew32_loaded=%d\n",
+        GetModuleHandleW(L"opengl32.dll") != nullptr,
+        GetModuleHandleW(L"glew32.dll") != nullptr);
+    std::fflush(stdout);
+}
 #include "../NativeFile.hpp"
 #include <chrono>
 #include <fcntl.h>
@@ -226,7 +271,6 @@ const char* WriteStagedFile(const std::filesystem::path& path, std::span<const u
 }
 }
 
-#include <algorithm>
 
 void mc2::platform::QuerySystemRam(std::uint64_t& used, std::uint64_t& total)
 {
@@ -413,4 +457,33 @@ bool mc2::platform::ReadMappedFile(bool (*read)(void*), void* context)
                 EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
         return false;
     }
+}
+
+bool mc2::platform::SupportsStartupCacheWarm() { return true; }
+
+mc2::platform::CacheWarmFile::CacheWarmFile(const char* path)
+{
+    // Cache warming shares loose files with readers, writers, and atomic replacement.
+    const auto handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, // path-audit: loose-only (OS cache warm only)
+        nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (handle != INVALID_HANDLE_VALUE)
+        handle_ = handle;
+}
+
+mc2::platform::CacheWarmFile::~CacheWarmFile()
+{
+    if (handle_) CloseHandle(handle_);
+}
+
+std::uint64_t mc2::platform::CacheWarmFile::size() const
+{
+    LARGE_INTEGER bytes{};
+    GetFileSizeEx(handle_, &bytes);
+    return static_cast<std::uint64_t>(bytes.QuadPart);
+}
+
+std::size_t mc2::platform::CacheWarmFile::read(std::span<char> buffer)
+{
+    DWORD bytes = 0;
+    return ReadFile(handle_, buffer.data(), static_cast<DWORD>(buffer.size()), &bytes, nullptr) ? bytes : 0;
 }

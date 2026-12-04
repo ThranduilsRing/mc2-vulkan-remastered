@@ -24,10 +24,6 @@
 #include <vector>
 #include "Gates/gate.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 namespace
 {
     struct NamedEntry
