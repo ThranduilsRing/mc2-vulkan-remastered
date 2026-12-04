@@ -60,5 +60,32 @@ TEST_CASE("campaign accessors with no groups answer empty") {
     CHECK_FALSE(info.setNextMission("m0101").has_value());
 }
 
+TEST_CASE("campaign results use the completed mission's salvage and pilot review settings") {
+    LogisticsMissionInfo info;
+    info.groupCount = 1;
+    info.groups = std::make_unique<LogisticsMissionInfo::MissionGroup[]>(1);
+    auto& group = info.groups[0];
+    group.numberToBeCompleted = 3;
+    for (const char* name : {"first", "chosen", "last"}) {
+        auto mission = std::make_unique<LogisticsMissionInfo::MissionInfo>();
+        mission->fileName = name;
+        mission->mandatory = true;
+        group.infos.push_back(std::move(mission));
+    }
+    group.infos[1]->playSalvage = true;
+    group.infos[1]->playPilotPromotion = true;
+    group.infos[2]->playSalvage = false;
+    group.infos[2]->playPilotPromotion = false;
+    info.currentMission = 1;
+    info.currentMissionName = "chosen";
+
+    info.setMissionComplete();
+
+    CHECK(info.currentMission == 0);
+    CHECK(info.getLastMission() == "chosen");
+    CHECK_FALSE(info.skipSalvageScreen());
+    CHECK_FALSE(info.skipPilotReview());
+}
+
 // Game global the campaign class reads (defined in the game executable, not in the unit support set).
 char missionName[1024] = {};

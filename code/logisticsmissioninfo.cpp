@@ -66,6 +66,7 @@ void LogisticsMissionInfo::clear()
 	}
 
 	additionalPurchaseFiles.clear();
+	lastMissionName.clear();
 
 
 
