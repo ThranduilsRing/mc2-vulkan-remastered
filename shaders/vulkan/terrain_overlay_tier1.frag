@@ -80,6 +80,9 @@ void main() {
     }
     vec4 tex_color = texture(tex1, Texcoord);
     vec2 cdWpDx = dFdx(WorldPos.xy), cdWpDy = dFdy(WorldPos.xy);   // CONCRETE-ROAD-PBR-DETAIL: uniform-flow derivatives
+#ifdef MC2_RT_SUN_SHADOWS
+    rtSunPixelWorld = min(length(cdWpDx), length(cdWpDy));   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
+#endif
     vec3 missionFlat = cementReceiverLight();
 
     uint ovCw          = overlayCementWord(WorldPos.xy);
