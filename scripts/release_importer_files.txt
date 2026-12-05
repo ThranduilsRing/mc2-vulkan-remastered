@@ -4,6 +4,7 @@
 tools/import_campaign.py
 tools/fs_links.py
 tools/pilot_portrait_manifest.py
+tools/campaign_content_check.py
 tools/mc2_import
 tools/mc2x_import
 tools/mco_import
