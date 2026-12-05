@@ -21,6 +21,7 @@
 #include <filesystem>
 #endif
 #include <algorithm>
+#include "../GameOS/gameos/load_scope.h"
 
 #ifndef HEAP_H
 #include"heap.h"
@@ -246,6 +247,9 @@ bool File::eof (void)
 long File::open (mc2::czstring fName, FileMode _mode, long numChild, bool doNotLower)
 {
 	gosASSERT( !isOpen() );
+	// Inside a synchronous load on the window thread (engine startup, mission load) every file open is a chance to answer the OS;
+	// the pump is rate-limited and the pointer is null on workers and in play.
+	if (mc2::load::checkpoint) mc2::load::checkpoint();
 	//-------------------------------------------------------------
 	m_fileName = fName;
 	fileMode = _mode;
