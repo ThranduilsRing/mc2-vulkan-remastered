@@ -2,7 +2,7 @@
 # Editor Chunk-Path Parity — 8z-B Gate Document
 
 **Branch:** `claude/terrain-gen-pcg`
-**Worktree:** `A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/`
+**Worktree:** `A:/Games/mc2-main/`
 **Date:** 2026-06-10
 **Prior doc:** `docs/terrain-8z-fastpath-drop-recon.md` (H2 recon; T13 editor-quarantine finding)
 
@@ -209,4 +209,4 @@ This is the cleanest end state but requires:
 
 ---
 
-*Read-only recon. No source code modified. All citations verified in worktree `A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/` on branch `claude/terrain-gen-pcg`, 2026-06-10.*
+*Read-only recon. No source code modified. All citations verified in worktree `A:/Games/mc2-main/` on branch `claude/terrain-gen-pcg`, 2026-06-10.*

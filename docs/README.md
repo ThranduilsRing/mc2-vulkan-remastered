@@ -42,7 +42,7 @@
 - [debug_state_schema.md](debug_state_schema.md) - MC2 Debug State JSON Schema
 - [data-provenance.md](data-provenance.md) - Game Data Provenance
 - [toolchain-bom.md](toolchain-bom.md) - Toolchain bill-of-materials
-- [engine-standalone-seams.md](engine-standalone-seams.md) - Engine Standalone Seams - ENGINE-STANDALONE-SEAMS-RECON-1
+- [engine-standalone-seams.md](archive/engine-standalone-seams.md) - Engine Standalone Seams - ENGINE-STANDALONE-SEAMS-RECON-1 (archived)
 - [material-m0-contract.md](material-m0-contract.md) - Material M0 - GPU material contract pin
 - [lighting-divergence-map.md](lighting-divergence-map.md) - Lighting divergence map (ARCH-CONVERGE-S2)
 - [amd-driver-rules.md](amd-driver-rules.md) - AMD Driver Rules (RX 7900 XTX, driver 26.3.1)
@@ -51,7 +51,7 @@
 - [hud-tab-registry.md](hud-tab-registry.md) - HUD tab registry (MC2_HUD_IMGUI_TABS, slice C)
 - [mcp-render-state.md](mcp-render-state.md) - MC2 Render-State MCP Server
 - [testing-strategy.md](testing-strategy.md) - MC2 Automated Testing Strategy
-- [testing-strategy-engine-hooks.md](testing-strategy-engine-hooks.md) - Engine-Side Hooks Required by the Testing Strategy
+- [testing-strategy-engine-hooks.md](archive/testing-strategy-engine-hooks.md) - Engine-Side Hooks Required by the Testing Strategy (archived)
 - [vfx-oracle-coverage.md](vfx-oracle-coverage.md) - VFX Oracle Coverage Matrix
 - [vfx-bloom-participation.md](vfx-bloom-participation.md) - VFX bloom participation (VFX-BLOOM-PARTICIPATION-1)
 - [terrain-clipmap-bridge.md](terrain-clipmap-bridge.md) - Terrain clipmap bridge - bake-mip / morph interface contract
@@ -62,26 +62,26 @@
 - [docs/active_campaigns.md](active_campaigns.md)
 - [docs/renderworld_arc_status.md](renderworld_arc_status.md)
 - Historical arc docs (model-override, R-V arc recons, terrain-8z, trackv, superpowers, observations, plans, recon, seam recon-1 reports) were removed from the tree on 2026-10-09; recover single files from git history.
-- [docs/render-perf-snapshot.md](render-perf-snapshot.md)
-- [POSTPROCESS-COMPUTE-BLUR-1.md](POSTPROCESS-COMPUTE-BLUR-1.md) - POSTPROCESS-COMPUTE-BLUR-1
+- [docs/archive/render-perf-snapshot.md](archive/render-perf-snapshot.md) (archived)
+- [POSTPROCESS-COMPUTE-BLUR-1.md](archive/POSTPROCESS-COMPUTE-BLUR-1.md) - POSTPROCESS-COMPUTE-BLUR-1 (archived)
 - [VFX-DISTORTION-1.md](VFX-DISTORTION-1.md) - VFX-DISTORTION-1 - heat-haze refraction (procedural, clean-room)
-- [VFX-SCENECOLOR-GRAB-1.md](VFX-SCENECOLOR-GRAB-1.md) - VFX-SCENECOLOR-GRAB-1
+- [VFX-SCENECOLOR-GRAB-1.md](archive/VFX-SCENECOLOR-GRAB-1.md) - VFX-SCENECOLOR-GRAB-1 (archived)
 - [VISUAL-CAPTURE-MATRIX-1-DESIGN.md](VISUAL-CAPTURE-MATRIX-1-DESIGN.md) - VISUAL-CAPTURE-MATRIX-1 Design
 - [advisor-landscape-audit-2026-05-14.md](advisor-landscape-audit-2026-05-14.md) - Advisor Landscape Audit - 2026-05-14
-- [asset-modernization-recon.md](asset-modernization-recon.md) - Asset modernization recon - geometry import + texture compression
-- [baseline-A-post-8z.md](baseline-A-post-8z.md) - Baseline A - post-8z frozen render/perf reference
+- [asset-modernization-recon.md](archive/asset-modernization-recon.md) - Asset modernization recon - geometry import + texture compression (archived)
+- [baseline-A-post-8z.md](archive/baseline-A-post-8z.md) - Baseline A - post-8z frozen render/perf reference (archived)
 - [bt2018-skel-1b-runtime-scope.md](bt2018-skel-1b-runtime-scope.md) - BT2018-SKEL-ENGINE-1B-RUNTIME - imported mech per-frame animation
 - [bt2018-skel-gpu-draw-engagement-recon-1.md](bt2018-skel-gpu-draw-engagement-recon-1.md) - BT2018-SKEL-GPU-DRAW-ENGAGEMENT-RECON-1 - findings
-- [editor-build-architecture-integrity-audit.md](editor-build-architecture-integrity-audit.md) - Editor Build - Architecture Integrity Audit
+- [editor-build-architecture-integrity-audit.md](archive/editor-build-architecture-integrity-audit.md) - Editor Build - Architecture Integrity Audit (archived)
 - [editor-chunk-path-parity.md](editor-chunk-path-parity.md) - Editor Chunk-Path Parity - 8z-B Gate Document
 - [gpu-static-prop-cull-lessons.md](gpu-static-prop-cull-lessons.md) - GPU static-prop path - cull infrastructure lessons
 - [hzb-staticprop-cull-recon.md](hzb-staticprop-cull-recon.md) - HZB Static-Prop Cull - Recon
 - [hzb-visibility-mvp.md](hzb-visibility-mvp.md) - HZB Visibility Substrate (MVP)
-- [modernization-roadmap-2026-06-09.md](modernization-roadmap-2026-06-09.md) - MC2-OpenGL Modernization Roadmap
+- [modernization-roadmap-2026-06-09.md](archive/modernization-roadmap-2026-06-09.md) - MC2-OpenGL Modernization Roadmap (archived)
 - [nvidia-hardening-s2.md](nvidia-hardening-s2.md) - NVIDIA Hardening S2 - plan
 - [render-contract-audit-2026-05-14.md](render-contract-audit-2026-05-14.md) - Render Contract Audit - 2026-05-14
-- [shadow-soak-1.md](shadow-soak-1.md) - SHADOW-SOAK-1: First Debug/Tuning Soak
-- [static-prop-v3-soak-state.md](static-prop-v3-soak-state.md) - Static-Prop Extraction v3 - Soak State (pre-authority-flip)
+- [shadow-soak-1.md](archive/shadow-soak-1.md) - SHADOW-SOAK-1: First Debug/Tuning Soak (archived)
+- [static-prop-v3-soak-state.md](archive/static-prop-v3-soak-state.md) - Static-Prop Extraction v3 - Soak State (pre-authority-flip) (archived)
 - [thermal-ir-design.md](thermal-ir-design.md) - Thermal / IR view - design (THERMAL-IR-DESIGN-1)
 - [thermal-view-mech-heat-mvp-defer.md](thermal-view-mech-heat-mvp-defer.md) - Thermal ViewMode - engine-bearing units read hot (THERMAL-VIEW-MECH-HOT-1)
 - [trackv-post-grounding-soak-1.md](trackv-post-grounding-soak-1.md) - VISUAL-CAPTURE-MATRIX-SOAK-1: Track V Post + Grounding MVP
@@ -103,13 +103,13 @@ Core references:
 - [docs/tracy-harness.md](tracy-harness.md) — canonical Tracy capture/compare/baseline/regress harness (perf measurement + per-release baselines)
 - [docs/visual-verify.md](visual-verify.md) — `tools/visual_verify/` region-level visual verification: capture every saved camera pose from a build, crop the known artifact regions, diff vs a blessed golden, emit a verdict report + contact sheets (automates the manual verification-fleet loop)
 - [docs/renderdoc-automation.md](renderdoc-automation.md) — `tools/renderdoc/` draw-call attribution: capture a posed frame under RenderDoc, then walk pixel-history to report which draws wrote a screen region (shaders/blend/depth/marker) and dump full pipeline state for one draw — the automation the manual black-band tint-hunt needed (complements the Tier-5 parity hook)
-- [../CONTRIBUTING.md](../CONTRIBUTING.md) — branch/PR flow, mandatory build config, the tier-1 smoke gate
+- [../CONTRIBUTING.md](../CONTRIBUTING.md) — branch/PR flow, mandatory build config, and the "Before you merge" contract
 - [asan-follow-ups.md](asan-follow-ups.md) - ASan MVP - Follow-up Findings
 - [asan-triage.md](asan-triage.md) - ASan Findings Triage - 2026-04-24
 - [asset-viewer-backend-a-shader-contract.md](asset-viewer-backend-a-shader-contract.md) - Backend-A Shader Contract - static_prop.{vert,frag}
 - [asset-viewer-backend-a-uvv-check.md](asset-viewer-backend-a-uvv-check.md) - Backend-A UV-V Verification Check (Task 8)
 - [background-launch-inventory.md](background-launch-inventory.md) - Background-launch inventory (generated)
-- [build-parallel-and-tooling.md](build-parallel-and-tooling.md) - Parallel build, smoke, and deploy-dir/worktree map (STALE: 2026-06 multi-worktree era)
+- [build-parallel-and-tooling.md](archive/build-parallel-and-tooling.md) - Parallel build, smoke, and deploy-dir/worktree map (STALE: 2026-06 multi-worktree era) (archived)
 - [game-auto-tools.md](game-auto-tools.md) - Game Auto Tools
 - [gameplay-driver.md](gameplay-driver.md) - Gameplay driver - driving a running mission from an agent
 - [oracle-dynamic-pipeline-gate.md](oracle-dynamic-pipeline-gate.md) - Oracle Gate - Legacy Dynamic Pipeline (mech/vehicle/turret/effects)
