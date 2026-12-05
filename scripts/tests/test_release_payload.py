@@ -217,3 +217,38 @@ def test_base_only_install_fails_on_a_tree_defect_before_any_smoke(tmp_path, mon
     with pytest.raises(SystemExit):
         release.check_base_only(tmp_path, [("mc2-gamedata.zip", True, "gamedata")], tmp_path, args)
     assert calls["smoke"] == []
+
+
+def _promote(tmp_path, final_files, cut_files):
+    import shutil
+    import subprocess
+    script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
+    function = script[script.index("promote_release_set() {"):].split("\n}\n", 1)[0] + "\n}\n"
+    final, cut = tmp_path / "release_assets", tmp_path / "release_assets.cut"
+    for directory, names in ((final, final_files), (cut, cut_files)):
+        for name in names:
+            (directory / name).parent.mkdir(parents=True, exist_ok=True)
+            (directory / name).write_text(f"{directory.name}:{name}")
+    bash = shutil.which("bash") or r"C:\Program Files\Git\bin\bash.exe"
+    subprocess.run([bash, "-c", f'set -euo pipefail\n{function}\npromote_release_set "$1" "$2"',
+                    "bash", cut.as_posix(), final.as_posix()], check=True)
+    return final, cut
+
+
+def test_build_release_cuts_into_a_fresh_dir_and_promotes_after_the_last_guard():
+    script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
+    assert script.index('OUTDIR="$CUT_DIR"') < script.index("mc2-gamedata.zip")
+    assert script.index("done\n\npromote_release_set") > script.index("release_asset_guard.py\" \"$archive\"")
+    assert "promote_release_set \"$CUT_DIR\" \"$FINAL_OUTDIR\"" in script
+    assert "$CUT_DIR" in script.split("trap ", 1)[1].split("\n", 1)[0]
+    assert "$OUTDIR\"" not in script.split("trap ", 1)[1].split("\n", 1)[0]   # the trap never removes the promoted set
+
+
+def test_promotion_replaces_the_old_set_and_drops_stale_zips(tmp_path):
+    final, cut = _promote(tmp_path, ["mc2-art.zip", "mc2-gamedata.zip", "import-logs/old.txt",
+                                     "release_install_report.json"],
+                          ["mc2-gamedata.zip", "mc2-remastered-engine.zip", "import-logs/new.txt"])
+    assert sorted(p.relative_to(final).as_posix() for p in final.rglob("*") if p.is_file()) == [
+        "import-logs/new.txt", "mc2-gamedata.zip", "mc2-remastered-engine.zip"]
+    assert (final / "mc2-gamedata.zip").read_text() == "release_assets.cut:mc2-gamedata.zip"
+    assert not cut.exists()
