@@ -25,7 +25,7 @@ mech-paint/faction oracle. Baseline MUST be the dirty tree. Reproduce it with
 ## Capture command (canonical)
 
 ```bash
-cd A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev
+cd A:/Games/mc2-main/
 py -3 scripts/run_smoke.py --mission mc2_01 --duration 30 --keep-logs
 ```
 
