@@ -73,7 +73,7 @@ struct StockArchives {
     ~StockArchives() { FastFileFini(); }
 };
 
-constexpr int kPatchSide = 5;
+constexpr int kPatchSide = 9;
 constexpr float kTerrainStep = 128.f;
 constexpr float kHalfMap = (kPatchSide - 1) * kTerrainStep * .5f;
 using PatchHeights = std::array<float, kPatchSide * kPatchSide>;
@@ -470,17 +470,17 @@ int main(int argc, char** argv) {
     const auto place = [&](float preferredX, float preferredY) {
         for (int ring = 0; ring < 12; ++ring) for (int step = 0; step < 16; ++step) {
             const float a = step * 6.2831853f / 16.f;
-            const float x = std::clamp(preferredX + ring * 14.f * std::cos(a), -kHalfMap + 24.f, kHalfMap - 24.f);
-            const float y = std::clamp(preferredY + ring * 14.f * std::sin(a), -kHalfMap + 24.f, kHalfMap - 24.f);
+            const float x = std::clamp(preferredX + ring * 40.f * std::cos(a), -kHalfMap + 60.f, kHalfMap - 60.f);
+            const float y = std::clamp(preferredY + ring * 40.f * std::sin(a), -kHalfMap + 60.f, kHalfMap - 60.f);
             if (groundAt(heights, x, y) >= landLine) return glm::vec3(x, y, groundAt(heights, x, y));
         }
         return glm::vec3(preferredX, preferredY, groundAt(heights, preferredX, preferredY));
     };
-    const glm::vec3 mechSpot = place(-30, 10), sphereSpot = place(0, -60);
-    StockProp props[] = {{"data/tgl/pine1.tgl", place(70, 30)},
-                         {"data/tgl/mediumautocannonturret.tgl", place(50, -50)},
-                         {"data/tgl/d_spotlightcontrol.tgl", place(-80, -40)},
-                         {"data/tgl/d_lightpost.tgl", place(-60, 60)}};
+    const glm::vec3 mechSpot = place(-60, 20), sphereSpot = place(10, -170);
+    StockProp props[] = {{"data/tgl/pine1.tgl", place(200, 90)},
+                         {"data/tgl/mediumautocannonturret.tgl", place(150, -150)},
+                         {"data/tgl/d_spotlightcontrol.tgl", place(-240, -120)},
+                         {"data/tgl/d_lightpost.tgl", place(-180, 180)}};
     for (auto& prop : props) std::printf("toy_scene prop=%s %s at %.0f,%.0f,%.1f\n", prop.file, prop.load() ? "loaded" : "unavailable",
                                          prop.position.x, prop.position.y, prop.position.z);
     std::printf("toy_scene mech at %.0f,%.0f,%.1f sphere at %.0f,%.0f,%.1f\n", mechSpot.x, mechSpot.y, mechSpot.z,
@@ -522,7 +522,7 @@ int main(int argc, char** argv) {
     gos_terrain_lighting::mission_init(kPatchSide * kPatchSide, 256);
     toy_scene::OrbitCamera camera;
     toy_scene::parseCameraSpec(options.camera, camera);
-    camera.target = {{0, 0, groundAt(heights, 0, 0) + 14.f}};
+    camera.target = {{0, 0, groundAt(heights, 0, 0) + 30.f}};
     const toy_scene::LightPreset* preset = toy_scene::findPreset(options.preset);
     int presetIndex = int(preset - toy_scene::kPresets);
     Lighting lighting;
@@ -557,7 +557,7 @@ int main(int argc, char** argv) {
             ImGui::NewLine();
             ImGui::SliderAngle("Orbit yaw", &camera.yaw);
             ImGui::SliderFloat("Elevation", &camera.elevation, 1, 89.9f);
-            ImGui::SliderFloat("Distance", &camera.distance, 30, 400);
+            ImGui::SliderFloat("Distance", &camera.distance, 60, 1500);
             auto picker = [&](const char* label, char* path) {
                 if (ImGui::BeginCombo(label, *path ? path : "Unassigned")) {
                     if (ImGui::Selectable("Unassigned", !*path)) { *path = 0; rebuild = true; }
@@ -625,10 +625,13 @@ int main(int argc, char** argv) {
         mc2ToRender(up, glm::vec3(view.up[0], view.up[1], view.up[2]));
         const auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 5000.f, 1.f);
         const auto vp = projection * glm::lookAtRH(eye, target, up);
-        const auto vpRows = glm::transpose(vp);
+        // worldToClipGL consumes MC2 (z-up) world positions in every pass; shapes carry render-space transforms and the shaders convert.
+        const glm::mat4 mc2ToRenderMatrix(glm::vec4(-1, 0, 0, 0), glm::vec4(0, 0, 1, 0), glm::vec4(0, 1, 0, 0), glm::vec4(0, 0, 0, 1));
+        const glm::mat4 vpMc2 = vp * mc2ToRenderMatrix;
+        const auto vpRows = glm::transpose(vpMc2);
         lighting.apply(*preset);
         const glm::vec3 lightDir(lighting.dir[0], lighting.dir[1], lighting.dir[2]);
-        gos_SetWorldToClipGL(glm::transpose(vp));
+        gos_SetWorldToClipGL(glm::transpose(vpMc2));
         gos_SetTerrainCameraPos(view.eye[0], view.eye[1], view.eye[2]);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
             RenderCore::ViewPacket packet;
@@ -636,10 +639,10 @@ int main(int argc, char** argv) {
             packet.frame = g_mc2RenderFrame;
             packet.viewport[2] = 1280;
             packet.viewport[3] = 720;
-            std::memcpy(packet.uniforms.worldToClipGL, &vp, sizeof(vp));
-            packet.uniforms.cameraWorldPos[0] = eye.x;
-            packet.uniforms.cameraWorldPos[1] = eye.y;
-            packet.uniforms.cameraWorldPos[2] = eye.z;
+            std::memcpy(packet.uniforms.worldToClipGL, &vpMc2, sizeof(vpMc2));
+            packet.uniforms.cameraWorldPos[0] = view.eye[0];
+            packet.uniforms.cameraWorldPos[1] = view.eye[1];
+            packet.uniforms.cameraWorldPos[2] = view.eye[2];
             packets->addView(packet);
             RenderCore::framePackets().publish();
         }
@@ -678,6 +681,7 @@ int main(int argc, char** argv) {
             mechBatcher.flush();
         }
         auto* post = getGosPostProcess();
+        post->setMapHalfExtent(kHalfMap);   // the patch is the map: fog and out-of-bounds shading key off its edge
         post->beginScene();
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data(),
                                        static_cast<unsigned int>(casters.size()));
@@ -692,12 +696,12 @@ int main(int argc, char** argv) {
         terrain.colormapWidth = terrain.colormapHeight = 64; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
         terrain.atlasTopLeftX = -kHalfMap; terrain.atlasTopLeftY = kHalfMap;
         terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
-        std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
+        std::memcpy(terrain.worldToClipGL, &vpMc2, sizeof(terrain.worldToClipGL));
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
         post->markTerrainDrawn();
         if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
         if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { ok = false; break; }
-        if (!water.recipes.empty() && !water.draw(vp, eye, lightDir, elapsed)) {
+        if (!water.recipes.empty() && !water.draw(vpMc2, glm::vec3(view.eye[0], view.eye[1], view.eye[2]), lightDir, elapsed)) {
             std::fprintf(stderr, "toy_scene water pass failed\n");
             ok = false;
             break;
