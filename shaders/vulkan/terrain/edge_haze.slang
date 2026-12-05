@@ -1,0 +1,15 @@
+#include "glsl_compat.slang"
+// Shared map-edge haze helper.
+// Fades the last ~one-tile band of terrain to sky colour so the hard
+// map boundary / magenta void is hidden without re-enabling global fog.
+//
+// NOTE: bare float/float3 types only — NO PREC qualifier.  This header may be
+// included before any #define PREC ... in the including shader.
+
+#include "fog_policy.slang"
+
+static const float3 EDGE_HAZE_SKY = float3(0.58, 0.65, 0.75);
+
+float edgeHazeAmount(float2 worldXY, float halfMap) {
+    return smoothstep(halfMap - mc2FogDistance(256.0), halfMap - mc2FogDistance(32.0), max(abs(worldXY.x), abs(worldXY.y)));
+}

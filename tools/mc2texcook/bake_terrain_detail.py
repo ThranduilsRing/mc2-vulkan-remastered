@@ -5,11 +5,14 @@ WHAT: terrain_tier1.frag used to compose the ground relief per pixel from ~10 ta
 macro tap, a 4.3x fine tap, each with 3 hex vertices). The composition is a pure function of the source scan, so it is baked
 once here into a small texture set the shader reads with 1-2 fetches per material.
 
-  L (per material, 4096^2 BC7 + mips): hex-untiled base + 0.6 * hex-untiled macro tap, periodic over P_L = 8 material tiles.
-     grass/dirt/rock/forest. Own periodic hex lattice (N x M cells over the period), so the wrap is seamless and the whole
-     8x8-tile block never repeats inside it.
-  H (grass, dirt; 4096^2 BC7 + mips): the fine tap (the shader samples it in its own rotated 4.3x domain), hex-untiled over
-     P_H = 6 source tiles.
+  L (per material, 2048^2 BC7 + mips): the LOW band of the source (gaussian sigma SIGMA_L source texels) hex-untiled + 0.6 * the
+     hex-untiled macro tap, periodic over P_L = 8 material tiles. Own periodic hex lattice (N x M cells over the period), so the
+     wrap is seamless and the whole 8x8-tile block never repeats inside it. Carries the large-scale relief, i.e. every feature
+     a viewer can use to spot a repeat.
+  D (per material, 2048^2 BC7 + mips): the HIGH band of the source (source minus its low band) at native resolution: the shader
+     samples it with one plain tap at the material tiling (grass/dirt add a second tap in the rotated 4.3x fine domain). The
+     high band has no landmarks, so its short period does not read as tiling once L carries the non-repeating low band, and
+     near-camera texel density stays equal to the old base tap (0.094 wu/texel grass, 0.19 dirt/rock) instead of 4x coarser.
 
 Channels (all layers): R,G = the composite slope in the shader's decoded space d = (2r-1, 1-2g), stored as 0.5 + d/(2*RANGE) with
 the y sign flipped to match the source convention; B = source AO (grass turf only, else 255); A = blended height.
@@ -35,10 +38,12 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
+RANGE_D = 1.0         # D layers: +-RANGE_D (the source normals are 8 bit over +-1)
+SIGMA_L = 10.0         # source texels: L/D band split
+SIGMA_MACRO = 4.0
 RANGE = 2.0            # stored slope range: +-RANGE (the shader multiplies the decoded value by this)
 BLEND_POW = 3.0        # the shader's cube blend weight; kept for the same look
 P_L = 8.0              # L period in material tiles
-P_H = 6.0              # H period in source tiles
 
 # (name, source relative to data dir, layer role, macro matrix numerators/8 or None, ao)
 MATERIALS = {
@@ -47,7 +52,7 @@ MATERIALS = {
     "rock":   dict(src="textures/mat0_normal.ktx2",             macro=None,              ao=False, fine=False),
     "forest": dict(src="terrain_layers/forest_floor_normal.ktx2", macro=None,            ao=False, fine=False),
 }
-LAYER_ORDER = ["grass_L", "dirt_L", "rock_L", "forest_L", "grass_H", "dirt_H"]
+LAYER_ORDER = ["grass_L", "dirt_L", "rock_L", "forest_L", "grass_D", "dirt_D", "rock_D", "forest_D"]
 
 
 def read_ktx2_l0(path):
@@ -183,35 +188,59 @@ def bake_taps(levels, size, lattice, A, seed, texels_per_tile_src=2048.0, rot_st
     return out
 
 
+def blur_wrap(img, sigma):
+    pad = int(math.ceil(sigma * 4))
+    p = np.pad(img, ((pad, pad), (pad, pad), (0, 0)), mode="wrap")
+    b = cv2.GaussianBlur(p, (0, 0), sigma)
+    return np.ascontiguousarray(b[pad:-pad, pad:-pad])
+
+
+def source_d(src):
+    f = src.astype(np.float32) / 255.0
+    d = np.empty(src.shape, np.float32)
+    d[..., 0] = f[..., 0] * 2.0 - 1.0
+    d[..., 1] = 1.0 - f[..., 1] * 2.0
+    d[..., 2] = f[..., 2]
+    d[..., 3] = f[..., 3]
+    return d
+
+
+def pyramid_of(d):
+    levels = [d]
+    while levels[-1].shape[0] > 128:
+        levels.append(cv2.resize(levels[-1], (levels[-1].shape[1] // 2, levels[-1].shape[0] // 2), interpolation=cv2.INTER_AREA))
+    return levels
+
+
 def make_L(name, cfg, src, size, seed):
-    levels = source_pyramid(src)
+    d = source_d(src)
     lat = Lattice(P_L, 5)
-    base = bake_taps(levels, size, lat, ((1.0, 0.0), (0.0, 1.0)), seed)
+    base = bake_taps(pyramid_of(blur_wrap(d, SIGMA_L)), size, lat, ((1.0, 0.0), (0.0, 1.0)), seed)
     comp = base.copy()
     if cfg["macro"] is not None:
         m = np.array(cfg["macro"], np.float32) / P_L
         lat2 = Lattice(P_L, 2)
-        macro = bake_taps(levels, size, lat2, m.tolist(), seed + 7)
+        macro = bake_taps(pyramid_of(blur_wrap(d, SIGMA_MACRO)), size, lat2, m.tolist(), seed + 7)
         comp[..., 0:2] += 0.6 * macro[..., 0:2]
     if not cfg["ao"]:
         comp[..., 2] = 1.0
     return comp
 
 
-def make_H(name, cfg, src, size, seed):
-    levels = source_pyramid(src)
-    lat = Lattice(P_H, 4)
-    h = bake_taps(levels, size, lat, ((1.0, 0.0), (0.0, 1.0)), seed + 31)
-    # the fine tap of the shader carries no AO
-    h[..., 2] = 1.0
-    return h
+def make_D(name, cfg, src, size, seed):
+    """High band at the source's native resolution."""
+    d = source_d(src)
+    out = d - blur_wrap(d, SIGMA_L)
+    out[..., 2] = 1.0
+    out[..., 3] = 0.0
+    return out
 
 
-def encode_rgba8(comp):
+def encode_rgba8(comp, rng=RANGE):
     """Stored texel: R = 0.5 + d.x/(2*RANGE); G = 0.5 - d.y/(2*RANGE); B = AO; A = height."""
     out = np.empty(comp.shape, np.uint8)
-    r = np.clip(0.5 + comp[..., 0] / (2.0 * RANGE), 0.0, 1.0)
-    g = np.clip(0.5 - comp[..., 1] / (2.0 * RANGE), 0.0, 1.0)
+    r = np.clip(0.5 + comp[..., 0] / (2.0 * rng), 0.0, 1.0)
+    g = np.clip(0.5 - comp[..., 1] / (2.0 * rng), 0.0, 1.0)
     out[..., 0] = np.round(r * 255.0)
     out[..., 1] = np.round(g * 255.0)
     out[..., 2] = np.round(np.clip(comp[..., 2], 0, 1) * 255.0)
@@ -230,7 +259,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", required=True, help="data dir holding textures/ and terrain_layers/ (the source detail normals)")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--size", type=int, default=4096)
+    ap.add_argument("--size", type=int, default=2048)
     ap.add_argument("--only", default="")
     ap.add_argument("--preview", action="store_true", help="also write 1024 px PNG previews (normal view)")
     ap.add_argument("--raw", action="store_true", help="write RGBA8 PNG at full size instead of BC7 (inspection)")
@@ -242,12 +271,12 @@ def main():
     for name, cfg in MATERIALS.items():
         src = read_ktx2_l0(Path(a.data) / cfg["src"])
         seed = int(hashlib.sha1(name.encode()).hexdigest()[:8], 16)
-        jobs = [(f"{name}_L", make_L)] + ([(f"{name}_H", make_H)] if cfg["fine"] else [])
+        jobs = [(f"{name}_L", make_L), (f"{name}_D", make_D)]
         for lname, fn in jobs:
             if only and lname not in only:
                 continue
             comp = fn(name, cfg, src, a.size, seed)
-            rgba8 = encode_rgba8(comp)
+            rgba8 = encode_rgba8(comp, RANGE_D if lname.endswith("_D") else RANGE)
             stats = {"d_xy_p999": float(np.percentile(np.abs(comp[..., 0:2]), 99.9)), "d_xy_rms": float(np.sqrt((comp[..., 0:2] ** 2).mean()))}
             if a.preview:
                 prev = cv2.resize(rgba8[..., :3], (1024, 1024), interpolation=cv2.INTER_AREA)
@@ -262,7 +291,7 @@ def main():
             manifest[lname] = stats
             print(lname, stats, flush=True)
     (out / "bake_manifest.json").write_text(json.dumps(
-        {"size": a.size, "range": RANGE, "P_L": P_L, "P_H": P_H, "layers": LAYER_ORDER, "stats": manifest}, indent=1))
+        {"size": a.size, "range": RANGE, "range_d": RANGE_D, "sigma_l": SIGMA_L, "P_L": P_L, "layers": LAYER_ORDER, "stats": manifest}, indent=1))
 
 
 if __name__ == "__main__":

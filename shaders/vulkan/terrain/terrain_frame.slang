@@ -1,0 +1,59 @@
+#include "glsl_compat.slang"
+// terrain_frame_vk.glsl -- VK-PARITY-OVERLAY-1: the terrain island's set-0 resource
+// declarations + lighting/shadow helpers, shared by the VK terrain OVERLAY / DECAL
+// fragment shaders (terrain_overlay_tier1.frag, terrain_decal_tier1.frag). The overlay
+// pass reuses the terrain island's descriptor set 0 (same TerrainFrameUBO slot layout,
+// cement atlas/words, light pool, static/dynamic/CSM shadow maps) so overlays see the
+// SAME lighting inputs as the terrain they sit on.
+// The fragment-side set-0 resources and shadow helpers live here; the UBO block itself is in
+// terrain_frame_ubo_vk.glsl so vertex stages share the same declaration.
+// The INCLUDER must enable GL_GOOGLE_include_directive and define PREC.
+#ifndef TERRAIN_FRAME_VK_GLSL
+#define TERRAIN_FRAME_VK_GLSL
+#include "lighting.slang"
+
+#include "../include/terrain_frame_ubo_vk.slang"
+#include "../include/environment_ubo_vk.slang"   // uEnv: the per-frame mission environment block (binding 26)
+#include "mover_shadow.slang"
+
+[[vk::binding(2, 0)]] Sampler2D<float4> u_colormap;
+// CEMENT/ROAD: the VK-owned copy-once import of the GL cement atlas (REPEAT sampler) +
+// the map-load snapshot of the GL per-vertex cement-word SSBO (GL binding 25).
+[[vk::binding(3, 0)]] Sampler2DArray<float4> u_cementArt;
+[[vk::binding(4, 0)]] StructuredBuffer<uint> uC_cementWordsF;
+
+// VK-PARITY-TERRAIN-2: the GL terrain light pool (GL binding 28) + world-XY light grid
+// (GL bindings 29/30). Per-parity host-visible copies of the SAME CPU arrays the GL
+// producer (gos_terrain_lighting.cpp PackAndDispatch / BuildAndUploadLightGrid) uploads
+// each frame. Member names match the GL frag so the shared include body compiles as-is.
+struct PoolLight {
+    float3  position;        // MC2 world (same frame as v_worldPos)
+    uint  lightType;       // 1=point 2=spot 3=terrain, 0=skip
+    float3  color;           // R/G/B normalized 0..1
+    float closeDistance;
+    float farDistance;
+    float oneOverDistance;
+    float _plPad1;         // >0.5 = mover-attached (producer flag)
+    float intensity;
+};
+[[vk::binding(11, 0)]] StructuredBuffer<PoolLight> poolLights;
+[[vk::binding(12, 0)]] StructuredBuffer<uint2> lightGridCells;
+[[vk::binding(13, 0)]] StructuredBuffer<uint> lightGridIndices;
+// LOCAL-LIGHTS-2: local-light shadow atlas (shadow island; D16 depth, plain sampler + gather).
+[[vk::binding(19, 0)]] Sampler2D<float4> u_localShadowAtlas;
+#define MC2_LOCAL_SHADOW_ATLAS 1
+#define TLP_CEMENT_WORD(i) uC_cementWordsF[i]
+#define TLP_POOL_BUDGET uT._lightPad0   // per-cell pool light cap, 0 = unlimited
+#include "terrain_light_pool.slang"
+// Night ground uses a prelit receiver scale; the weather-dimmed camera ambient
+// makes unbaked cement much darker than the neighbouring burnin. Share the ground
+// receiver response at night, retaining the existing flat light exactly by day.
+float3 cementReceiverLight() {
+    float3 flatLight = float3(uT.missionFlatR, uT.missionFlatG, uT.missionFlatB);
+    return lerp(flatLight, 0.6 * sqrt(max(flatLight * uEnv.sceneLight.x * uEnv.sceneLight.yzw,
+                                  float3(0.0))), moverFrame.light.x);
+}
+#ifndef TERRAIN_OBJECT_RECEIVER
+#include "ground_shadow.slang"
+#endif
+#endif
