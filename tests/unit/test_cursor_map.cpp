@@ -126,3 +126,23 @@ TEST_CASE("cursor map: the drawn button centre and inside corners map to its aut
         }
     }
 }
+
+#include "RenderCore/EdgePanReach.h"
+TEST_CASE("edge pan: strips of a window that hangs off its display are unreachable") {
+    // 4096x2160 centred on a 3840x2160 display: 128 px off each side, none top/bottom.
+    auto e = mc2::edgePanInsets(-128, 0, 4096, 2160, 0, 0, 3840, 2160);
+    CHECK(e.left == doctest::Approx(128.0f));
+    CHECK(e.right == doctest::Approx(128.0f));
+    CHECK(e.top == doctest::Approx(0.0f));
+    CHECK(e.bottom == doctest::Approx(0.0f));
+    // The cursor stops at display x=0 = window x=128: that must count as the left edge zone.
+    const float screenScrollLeft = 2.0f;
+    CHECK(128.0f <= screenScrollLeft + e.left);
+    // Fully on-screen window: no insets.
+    e = mc2::edgePanInsets(100, 100, 1600, 900, 0, 0, 1920, 1080);
+    CHECK(e.left + e.right + e.top + e.bottom == doctest::Approx(0.0f));
+}
+TEST_CASE("edge pan: an off-screen parked window has no unreachable strips") {
+    const auto e = mc2::edgePanInsets(-32000, -32000, 4096, 2160, 0, 0, 3840, 2160);
+    CHECK(e.left + e.right + e.top + e.bottom == doctest::Approx(0.0f));
+}
