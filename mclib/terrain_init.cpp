@@ -1,5 +1,6 @@
 // Terrain: Terrain::init (mission terrain load), the block / mover list helpers it uses.
 // Declared in the class headers; shared names in terrain_internal.h.
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include <algorithm>
 #include <chrono>
@@ -64,7 +65,7 @@ BeautySigVerdict computeBeautySig(std::string_view terrainName, int mapSide, con
 		sigPath = "data/missions/" + stem + ".beauty/gameplay_height.sig";
 		if (const auto modPath = LookupModAbsolutePath(sigPath)) sigPath = modPath;
 	}
-	if (FILE* sg = fopen(sigPath.c_str(), "rb"))   // path-audit: loose-only (sidecar beside the beauty bake)
+	if (FILE* sg = mc2::platform::OpenData(sigPath.c_str(), "rb"))   // path-audit: loose-only (sidecar beside the beauty bake)
 	{
 		char line[96] = "";
 		if (fgets(line, sizeof(line), sg))
@@ -348,7 +349,7 @@ void Terrain::lodControlMap() {
 				const char* stem = stemStr.c_str();
 				mc2::fmt::to_buf(cmPath, "data/missions/{}.beauty/control_map.png", mc2::fmt::safe(stem));
 			}
-			FILE* cf = fopen(cmPath, "rb");
+			FILE* cf = mc2::platform::OpenData(cmPath, "rb");
 			if (!cf)
 			{
 				mc2::fmt::print_out("[TERRAIN_CONTROLMAP v1] sidecar NOT FOUND path={} (gate on, mapSide={:d}) -- passthrough (legacy classifier)\n", mc2::fmt::safe(cmPath), mc2::fmt::as_i32(mapSide));
@@ -440,7 +441,7 @@ void Terrain::lodOverlayV2() {
 				const char* stem = stemStr.c_str();
 				mc2::fmt::to_buf(ovPath, "data/missions/{}.beauty/overlay_v2.png", mc2::fmt::safe(stem));
 			}
-			FILE* of = fopen(ovPath, "rb");
+			FILE* of = mc2::platform::OpenData(ovPath, "rb");
 			if (!of)
 			{
 				mc2::fmt::print_out("[TERRAIN_OVERLAY_V2 v1] sidecar NOT FOUND path={} (gate on) -- passthrough (legacy cement-word + overlay pass)\n", mc2::fmt::safe(ovPath));
@@ -495,7 +496,7 @@ void Terrain::lodOverlayV2() {
 							if (plen > 4 && strcmp(boundsPath + plen - 4, ".png") == 0)
 								boundsPath[plen - 4] = '\0';
 							strncat(boundsPath, ".bounds.txt", sizeof(boundsPath) - strlen(boundsPath) - 1);
-							FILE* bf = fopen(boundsPath, "r");
+							FILE* bf = mc2::platform::OpenData(boundsPath, "r");
 							if (bf)
 							{
 								float bx, by, bw, bh;
@@ -576,7 +577,7 @@ void Terrain::lodShorelineMask() {
 				if (const auto modPath = LookupModAbsolutePath(slPath))
 					mc2::fmt::to_buf(slPath, "{}", mc2::fmt::safe(modPath));
 			}
-			FILE* sf = fopen(slPath, "rb");
+			FILE* sf = mc2::platform::OpenData(slPath, "rb");
 			if (!sf)
 			{
 				// FAIL-LOUD (DEPLOY-CURRENT-1): this was MC2_DIAGF, which only
@@ -636,7 +637,7 @@ void Terrain::lodShorelineMask() {
 							if (splen > 4 && strcmp(sBoundsPath + splen - 4, ".png") == 0)
 								sBoundsPath[splen - 4] = '\0';
 							strncat(sBoundsPath, ".bounds.txt", sizeof(sBoundsPath) - strlen(sBoundsPath) - 1);
-							FILE* sbf = fopen(sBoundsPath, "r");
+							FILE* sbf = mc2::platform::OpenData(sBoundsPath, "r");
 							if (sbf)
 							{
 								float sbx, sby, sbw, sbh;
@@ -693,7 +694,7 @@ bool loadShoreField(mc2::czstring stem, int mapSide, std::vector<float>& out, in
 	mc2::fmt::to_buf(path, "data/missions/{}.beauty/shore_field.r16f", mc2::fmt::safe(stem));
 	if (const auto modPath = LookupModAbsolutePath(path))
 		mc2::fmt::to_buf(path, "{}", mc2::fmt::safe(modPath));
-	FILE* f = fopen(path, "rb");  // path-audit: loose-only
+	FILE* f = mc2::platform::OpenData(path, "rb");  // path-audit: loose-only
 	if (!f) return false;
 	// Header: "SHF1", uint32 side, float32 water elevation, uint32 reserved; then side*side float16
 	// of (height - water elevation) -- float16 is precise near zero, where the coast is cut.
@@ -782,7 +783,7 @@ void Terrain::lodWaterShore() {
 				if (const auto modPath = LookupModAbsolutePath(wsPath))
 					mc2::fmt::to_buf(wsPath, "{}", mc2::fmt::safe(modPath));
 			}
-			FILE* wf = fopen(wsPath, "rb");  // path-audit: loose-only
+			FILE* wf = mc2::platform::OpenData(wsPath, "rb");  // path-audit: loose-only
 			if (!wf)
 			{
 				mc2::fmt::print_out("[WATER_SHORE_EDGE v1] hi-res height NOT FOUND path={} (mode 2 requested) -- water shore falls back to mask mode\n", mc2::fmt::safe(wsPath));
@@ -902,7 +903,7 @@ void Terrain::lodVisualHeight(TerrainLodInitFrame& lf) {
 					fflush(stdout);
 					return;
 				}
-				FILE* vf = fopen(vhPath, "rb");
+				FILE* vf = mc2::platform::OpenData(vhPath, "rb");
 			if (!vf && s_ravineCells == 0) {
 				s_visualHeightSynth = true; // pending: reloadVisualHeightWithPassability finishes this load
 				return;
@@ -963,7 +964,7 @@ void Terrain::lodVisualHeight(TerrainLodInitFrame& lf) {
 							const char* mipPath = mipPathStr.c_str();
 							if (mipFsPath.has_parent_path())
 							{
-								FILE* mf = fopen(mipPath, "rb");
+								FILE* mf = mc2::platform::OpenData(mipPath, "rb");
 								if (mf)
 								{
 									fseek(mf, 0, SEEK_END);
@@ -1145,7 +1146,7 @@ void Terrain::lodVisualHeight(TerrainLodInitFrame& lf) {
 								const char* dampPath = dampPathStr.c_str();
 								std::vector<float> damp(static_cast<size_t>(mapSide) * static_cast<size_t>(mapSide), 1.0f);
 								bool haveSidecar = false;
-								if (FILE* df = fopen(dampPath, "rb"))
+								if (FILE* df = mc2::platform::OpenData(dampPath, "rb"))
 								{
 									fseek(df, 0, SEEK_END);
 									long dsz = ftell(df);

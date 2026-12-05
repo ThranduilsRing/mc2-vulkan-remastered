@@ -2,6 +2,7 @@
 // Mirrors visual_tuning_profile.cpp's TinyJson reader 1:1 (fopen + minimal
 // parser + gos_Set* setters); this file owns a SEPARATE JSON schema.
 
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "terrain_material_lib.h"
 
@@ -177,7 +178,7 @@ void terrainMaterials_apply(const char* /*missionName*/) {
     if (!materialLibGateOn && !controlAlbedoGateOn)
         return;  // all gates OFF -> silent no-op
 
-    FILE* f = fopen(path, "r");
+    FILE* f = mc2::platform::OpenData(path, "r");
     if (!f) {
         if (materialLibGateOn)
             mc2::fmt::print_err("[TerrainMaterialLib] gate ON but no file at '{}' -- no-op\n", mc2::fmt::safe(path));

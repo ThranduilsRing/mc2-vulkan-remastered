@@ -19,6 +19,7 @@
  * - Added locale path seam with en_us as the current fixed default.
  ***************************************************************/
 
+#include "Platform/DataPath.hpp"
 #include <memory>
 #include "mc2_czstring.h"
 #include "MC2Strings.h"
@@ -232,7 +233,7 @@ namespace
     {
         out.clear();
 
-        std::ifstream in(path, std::ios::in | std::ios::binary);
+        std::ifstream in = mc2::platform::OpenDataStream(path, std::ios::in | std::ios::binary);
         if (!in)
             return false;
 

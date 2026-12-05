@@ -1263,6 +1263,8 @@ run_check "split_path_contracts"   "py -3 scripts/check-split-path-contracts.py 
 # META-FIX-BATCH-1 (design E): canonical-key chokepoint confinement
 # (FastFileFind/elfHash callers) + raw read-open count ratchet.
 run_nightly "path_normalization"     "sh scripts/check-path-normalization.sh"
+# LINUX-DATA-CASE-1: data files open through mc2::platform::OpenData (case-insensitive on Linux/macOS); raw read-open count only shrinks.
+run_check "data_path_seam"         "py -3 scripts/check-data-path-seam.py --quiet"
 # META-FIX-BATCH-2 (design D): resolution/aspect two-space contract — modern
 # dirs never read Environment.screenWidth/Height (RULE A), legacy-layer reads
 # only shrink (RULE B generated ratchet), and the four #45/#49/HUD-RES-CLAMP

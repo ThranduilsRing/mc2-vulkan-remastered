@@ -20,6 +20,7 @@
 #include "Platform/Dialog.hpp"
 #include "Platform/FileSystem.hpp"
 #include "Platform/SaveDir.hpp"
+#include "Platform/DataPath.hpp"
 #include "render_resource_owners.h"
 #include "vfs.h"
 
@@ -457,6 +458,9 @@ void __stdcall InitializeGameEngine()
                     gos_TerminateApplication();
                 }
 
+#ifndef PLATFORM_WINDOWS
+                S_snprintf(transcriptsPath, sizeof(transcriptsPath), "%s" PATH_SEPARATOR "transcripts", userDataDir);
+#endif
                 // MC2_SAVE_DIR: player-path harness redirect so a scripted run never touches the player's saves.
                 const std::string saveDirOverride = mc2::gate::str<"MC2_SAVE_DIR">();
                 static_assert(sizeof(savePath) == mc2::platform::kSavePathCapacity);

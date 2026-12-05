@@ -3,7 +3,7 @@
 
 #include "mc2_czstring.h"
 #include <memory.h>
-#include <malloc.h>
+#include <cstdlib>
 #include <string.h>
 #include <ctype.h> // for tolower
 #include <cassert>

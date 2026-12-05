@@ -15,6 +15,7 @@ sidecar `render_options`), the engine's values are the record and a disagreement
 from __future__ import annotations
 
 import json
+import platform
 import re
 import struct
 import sys
@@ -54,6 +55,9 @@ def _default_of(kind: str, text: str):
 def table_from_text(src: str) -> "tuple[Option, ...]":
     """The option table in declaration order of one version of Gates/render_options.h (`git show <commit>:Gates/render_options.h` gives an old exe's)."""
     body = src[src.index("struct RenderOptions {"):src.index("bool operator==")]
+    apple_silicon = sys.platform == "darwin" and platform.machine() == "arm64"
+    body = re.sub(r"#if defined\(__APPLE__\) && defined\(__aarch64__\)\n(.*?)#else\n(.*?)#endif",
+                  r"\1" if apple_silicon else r"\2", body, flags=re.S)
     defaults = {m.group(2): (m.group(1), m.group(3))
                 for m in re.finditer(r"^\s*(bool|int|float)\s+(\w+)\s*=\s*([^;]+);", body, re.M)}
     rows = []

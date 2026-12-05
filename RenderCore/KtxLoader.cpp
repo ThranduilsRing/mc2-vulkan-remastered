@@ -2,6 +2,7 @@
 // Minimal KTX2 RGBA8 loader -- Phase 0 (no Basis/supercompression transcoding).
 // No GL headers. No external dependencies.
 
+#include "Platform/DataPath.hpp"
 #include "KtxLoader.h"
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "../mclib/mc2fmt.h"
@@ -190,7 +191,7 @@ KtxParseResult ktxParse(std::span<const uint8_t> file)
 
 bool ktxLoadRgba8(const char* path, KtxImage& out)
 {
-    std::FILE* f = path ? std::fopen(path, "rb") : nullptr;
+    std::FILE* f = path ? mc2::platform::OpenData(path, "rb") : nullptr;
     if (!f)
         return false;
     std::vector<uint8_t> bytes;

@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "utils/Image.h"
 #include <memory>
@@ -172,7 +173,7 @@ bool Image::loadTGA(mc2::czstring fileName){
 
 	FILE *file;
 
-	if ((file = fopen(fileName, "rb")) == nullptr) return false;
+	if ((file = mc2::platform::OpenData(fileName, "rb")) == nullptr) return false;
 	return loadTGA(file);
 }
 
@@ -422,7 +423,7 @@ bool Image::loadCompressedTGA(const TGAHeader* header, const unsigned char* mem,
 bool Image::loadBMP(mc2::czstring fileName){
 	clear();
 
-	FILE *file = fopen(fileName, "rb");
+	FILE *file = mc2::platform::OpenData(fileName, "rb");
 	if (file == nullptr) return false;
 
 	return loadBMP(file);

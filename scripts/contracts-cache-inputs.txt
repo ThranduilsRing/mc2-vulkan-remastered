@@ -53,6 +53,7 @@ vk_shaders_compile: shaders GameOS RenderCore tools/check_vk_shaders.py tools/sh
 bookmark_honesty: tests/visual tools/visual_verify scripts/check-visual-bookmark-honesty.py
 delivery_installs: scripts/deploy_payload.py scripts/make-isolated-deploy.py scripts/check-delivery.py release_assets release_assets_src tools/fs_links.py
 split_path_contracts: @CPP tools/split scripts/check-split-path-contracts.py
+data_path_seam: @CPP Platform scripts/check-data-path-seam.py scripts/data-path-seam-baseline.txt
 capture_provenance: tests/visual tools/visual_verify scripts/run_visual_capture.py scripts/check-capture-provenance.py
 gate_farm: tools/box tools/gate_hosts.py tools/laptop_gate.py scripts/merge_gate.py scripts/tests/test_gate_farm.py scripts/tests/test_box_queue.py
 mod_smoke: mods examples/mods data tools/mod_smoke.py scripts/tests/test_mod_smoke.py scripts/tests/test_stage_root.py tests/smoke/test_mod_smoke_staging.py
