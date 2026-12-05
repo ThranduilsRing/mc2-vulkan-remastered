@@ -146,3 +146,61 @@ TEST_CASE("edge pan: an off-screen parked window has no unreachable strips") {
     const auto e = mc2::edgePanInsets(-32000, -32000, 4096, 2160, 0, 0, 3840, 2160);
     CHECK(e.left + e.right + e.top + e.bottom == doctest::Approx(0.0f));
 }
+
+// ---- visible area of the window + video panel corner anchor ----
+namespace {
+// HUD canvas box as gos_ComputeHudCanvasBox gives it: bottom-left 16:9 block, full width when narrower.
+struct Box { float x, y, w, h; };
+Box hudBox(float w, float h) {
+    float cw = h * 16.0f / 9.0f, ch = h;
+    if (cw > w) { cw = w; ch = w * 9.0f / 16.0f; }
+    return { 0.0f, h - ch, cw, ch };
+}
+// Right edge of a panel authored 7 px inside the canvas right edge, after the corner shift, in surface pixels.
+float panelRight(float surfW, float surfH, const mc2::VisibleFractions& v) {
+    const Box b = hudBox(surfW, surfH);
+    const auto s = mc2::videoPanelCornerShift(v, b.x, b.y, b.w, b.h, surfW, surfH);
+    return b.x + b.w - 7.0f + s.fx * surfW;
+}
+}
+TEST_CASE("visible rect: window fits the display") {
+    const auto v = mc2::visibleWindowFractions(100, 50, 1600, 900, 0, 0, 1920, 1080);
+    CHECK(v.left == doctest::Approx(0.0f)); CHECK(v.top == doctest::Approx(0.0f));
+    CHECK(v.right == doctest::Approx(1.0f)); CHECK(v.bottom == doctest::Approx(1.0f));
+}
+TEST_CASE("visible rect: window wider than the display, centred") {
+    const auto v = mc2::visibleWindowFractions(-128, 0, 4096, 2160, 0, 0, 3840, 2160);
+    CHECK(v.left == doctest::Approx(128.0f / 4096)); CHECK(v.right == doctest::Approx(3968.0f / 4096));
+    CHECK(v.top == doctest::Approx(0.0f)); CHECK(v.bottom == doctest::Approx(1.0f));
+}
+TEST_CASE("visible rect: window wider than the display, left aligned") {
+    const auto v = mc2::visibleWindowFractions(0, 0, 4096, 2160, 0, 0, 3840, 2160);
+    CHECK(v.left == doctest::Approx(0.0f)); CHECK(v.right == doctest::Approx(3840.0f / 4096));
+}
+TEST_CASE("visible rect: window partly on a second monitor sees only its own display part") {
+    // Display A 0..3840: a 1920 wide window at x=3000 shows 840 px of itself.
+    const auto v = mc2::visibleWindowFractions(3000, 100, 1920, 1000, 0, 0, 3840, 2160);
+    CHECK(v.left == doctest::Approx(0.0f)); CHECK(v.right == doctest::Approx(840.0f / 1920));
+    // Display B 3840..5760: the same kind of window starting at x=3600 shows its right 1680 px.
+    const auto w = mc2::visibleWindowFractions(3600, 100, 1920, 1000, 3840, 0, 1920, 1080);
+    CHECK(w.left == doctest::Approx(240.0f / 1920)); CHECK(w.right == doctest::Approx(1.0f));
+}
+TEST_CASE("video panel corner: fully visible windows put the panel at the screen corner") {
+    const mc2::VisibleFractions full{ 0, 0, 1, 1 };
+    CHECK(panelRight(1920, 1080, full) == doctest::Approx(1920.0f - 7.0f));
+    CHECK(panelRight(3840, 2160, full) == doctest::Approx(3840.0f - 7.0f));
+    // 4096x2160, all visible: the corner of the 4096 canvas, not the 3840 16:9 block.
+    CHECK(panelRight(4096, 2160, full) == doctest::Approx(4096.0f - 7.0f));
+    CHECK(panelRight(5120, 2160, full) == doctest::Approx(5120.0f - 7.0f));
+    CHECK(panelRight(1080, 1920, full) == doctest::Approx(1080.0f - 7.0f));
+    // Tall window: the 16:9 canvas sits at the bottom, the panel goes up to the top of the window.
+    const Box b = hudBox(1080, 1920);
+    const auto s = mc2::videoPanelCornerShift(full, b.x, b.y, b.w, b.h, 1080, 1920);
+    CHECK(s.fy * 1920.0f == doctest::Approx(-b.y));
+}
+TEST_CASE("video panel corner: 4096x2160 on a 3840x2160 display") {
+    const auto centred = mc2::visibleWindowFractions(-128, 0, 4096, 2160, 0, 0, 3840, 2160);
+    CHECK(panelRight(4096, 2160, centred) == doctest::Approx(3968.0f - 7.0f));   // visible right edge is 3968
+    const auto left = mc2::visibleWindowFractions(0, 0, 4096, 2160, 0, 0, 3840, 2160);
+    CHECK(panelRight(4096, 2160, left) == doctest::Approx(3840.0f - 7.0f));
+}

@@ -335,6 +335,7 @@ extern float s_hud_scale;
 extern bool  s_hud_scale_active;
 extern bool  s_hud_scale_exempt;
 extern int   s_hud_canvas_exempt_mode;
+extern float g_hudPostOffsetFx, g_hudPostOffsetFy;
 extern bool  s_uiCanvasAssert;
 extern bool  s_uiCanvasLatch;
 extern bool  s_hudCanvasActive;
