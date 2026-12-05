@@ -21,16 +21,17 @@ std::string FoldAscii(std::string_view s)
 }
 } // namespace
 
-const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, bool refresh)
+const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
 {
     const std::string key = dir.empty() ? std::string(".") : dir.generic_string();
     std::error_code ec;
     const fs::path listed = dir.empty() ? fs::path(".") : dir;
     auto it = dirs_.find(key);
-    if (it != dirs_.end()) {
-        if (!refresh) return &it->second;
+    if (it != dirs_.end() && refresh != Refresh::Force) {
+        if (refresh == Refresh::Never) return &it->second;
         const auto stamp = fs::last_write_time(listed, ec);
-        if (!ec && stamp == it->second.stamp) return &it->second;
+        const bool settled = stamp < fs::file_time_type::clock::now() - settle_;
+        if (!ec && stamp == it->second.stamp && settled) return &it->second;
     }
     Dir fresh;
     fresh.stamp = fs::last_write_time(listed, ec);
@@ -47,6 +48,14 @@ const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, bool refresh)
     return &(dirs_[key] = std::move(fresh));
 }
 
+const std::vector<std::string>* CaseIndex::Names(const fs::path& dir, const std::string& name, Refresh refresh)
+{
+    const Dir* listing = Lookup(dir, refresh);
+    if (!listing) return nullptr;
+    const auto hit = listing->byLower.find(FoldAscii(name));
+    return hit == listing->byLower.end() ? nullptr : &hit->second;
+}
+
 std::string CaseIndex::Resolve(std::string_view input)
 {
     std::string normalized(input);
@@ -54,26 +63,19 @@ std::string CaseIndex::Resolve(std::string_view input)
     const fs::path path(normalized);
     fs::path result = path.root_path();
     bool lost = false; // an unmatched parent: the rest is kept as given
+    std::error_code ec;
     for (const auto& part : path.relative_path()) {
         const std::string name = part.string();
         if (lost || name.empty() || name == "." || name == "..") { result /= part; continue; }
-        const Dir* dir = Lookup(result, false);
-        const std::vector<std::string>* names = nullptr;
-        if (dir) {
-            auto hit = dir->byLower.find(FoldAscii(name));
-            if (hit != dir->byLower.end()) names = &hit->second;
-            if (!names) { // the directory may have changed since it was listed
-                dir = Lookup(result, true);
-                if (dir) {
-                    hit = dir->byLower.find(FoldAscii(name));
-                    if (hit != dir->byLower.end()) names = &hit->second;
-                }
-            }
-        }
-        if (!names) { lost = true; result /= part; continue; }
-        if (std::find(names->begin(), names->end(), name) != names->end()) { result /= part; continue; }
-        if (names->size() == 1) { result /= names->front(); continue; }
-        lost = true; // case aliases: never guess between them
+        if (fs::exists(result / part, ec)) { result /= part; continue; } // exact spelling wins
+        const auto* names = Names(result, name, Refresh::Never);
+        // A cached hit must still exist, a cached miss must still be a miss.
+        if (names && names->size() == 1 && !fs::exists(result / names->front(), ec))
+            names = Names(result, name, Refresh::Force);
+        else if (!names)
+            names = Names(result, name, Refresh::IfChanged);
+        if (names && names->size() == 1) { result /= names->front(); continue; }
+        lost = true; // unmatched, or case aliases: never guess between them
         result /= part;
     }
     return result.string();

@@ -59,7 +59,7 @@ TEST_CASE("data_path/index lists each directory once, not per lookup")
     TempTree t("cache");
     t.File("Data/One.txt");
     t.File("Data/Two.txt");
-    CaseIndex index;
+    CaseIndex index(std::chrono::milliseconds(0)); // no settle window: only a changed directory is re-listed
     index.Resolve((t.root / "data/one.txt").generic_string());
     const std::size_t first = index.Scans();
     for (int i = 0; i < 50; ++i) {
