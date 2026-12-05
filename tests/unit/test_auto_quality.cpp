@@ -1,0 +1,132 @@
+#include "doctest.h"
+#include "../../GuiRuntime/AutoQuality.h"
+#include <string>
+#include <vector>
+
+namespace aq = mc2::options::autoquality;
+namespace gp = mc2::options::gfxpanel;
+namespace mo = mc2::options;
+
+namespace {
+mo::DeviceInfo dev(const char* name, int type, unsigned long long mib, bool rt, bool unified = false) {
+    mo::DeviceInfo d;
+    d.known = true; d.name = name; d.type = type; d.vramBytes = mib * aq::kMiB; d.rayQuery = rt; d.unifiedMemory = unified;
+    return d;
+}
+}  // namespace
+
+TEST_CASE("auto quality/tier table over device descriptions") {
+    struct Row { mo::DeviceInfo d; aq::Tier tier; gp::Preset preset; bool textureAuto; };
+    const std::vector<Row> rows = {
+        {dev("Intel HD 630", 1, 8192, false, true),   aq::Tier::Standard, gp::Preset::High, false},
+        {dev("GTX 1050 Ti", 2, 4096, false),           aq::Tier::UltraAutoTextures, gp::Preset::Ultra, true},
+        {dev("RTX 2070 SUPER", 2, 8192, true),         aq::Tier::Ultra, gp::Preset::Ultra, false},
+        {dev("RX 7900 XTX", 2, 24576, true),           aq::Tier::Ultra, gp::Preset::Ultra, false},
+        {dev("RTX 4060", 2, 8188, true),               aq::Tier::Ultra, gp::Preset::Ultra, false},
+        {dev("Apple M1", 1, 10922, false, true),       aq::Tier::Standard, gp::Preset::High, false},
+        {dev("2 GB discrete", 2, 2048, false),         aq::Tier::Standard, gp::Preset::High, false},
+        {dev("1 GB discrete", 2, 1024, false),         aq::Tier::Minimum, gp::Preset::Medium, false},
+        {dev("llvmpipe", 4, 16000, false, true),       aq::Tier::Software, gp::Preset::Low, false},
+        {dev("GTX 1060 6 GB", 2, 6069, false),         aq::Tier::Ultra, gp::Preset::Ultra, false},
+        {dev("GTX 1060 3 GB", 2, 3072, false),         aq::Tier::UltraAutoTextures, gp::Preset::Ultra, true},
+    };
+    for (const auto& r : rows) {
+        INFO(r.d.name);
+        const aq::Pick p = aq::pickPreset(r.d);
+        CHECK(p.tier == r.tier);
+        CHECK(p.preset == r.preset);
+        CHECK(p.textureAuto == r.textureAuto);
+    }
+    CHECK(aq::pickPreset(mo::DeviceInfo{}).preset == gp::Preset::High);   // unknown device: the shipped default
+}
+
+TEST_CASE("auto quality/only the software tier lowers the render scale; ray tracing stays on in every tier") {
+    for (const auto& d : {dev("a", 1, 4096, true), dev("b", 2, 4096, true), dev("c", 2, 8192, true), dev("d", 2, 1024, true), dev("e", 4, 100, true)}) {
+        mo::RenderOptions r; gp::Toggles t;
+        const aq::Pick p = aq::pickPreset(d);
+        aq::applyPick(p, r, t);
+        CHECK(r.rtSunShadows);
+        CHECK(r.rtTreeShadows);
+        CHECK((r.renderScale < 1.f) == (p.tier == aq::Tier::Software));
+    }
+}
+
+TEST_CASE("auto quality/ultra on a 3 to 6 GiB card leaves textures on Auto and still shows as Ultra") {
+    mo::RenderOptions r; gp::Toggles t;
+    const auto d = dev("GTX 1050 Ti", 2, 4096, false);
+    aq::applyPick(aq::pickPreset(d), r, t);
+    CHECK(r.textureQuality == -1);
+    const aq::Shown s = aq::shownPreset(r, t, d);
+    CHECK(s.preset == gp::Preset::Ultra);
+    CHECK(s.textureAuto);
+    mo::RenderOptions full; gp::Toggles tf;
+    aq::applyPick(aq::pickPreset(dev("x", 2, 8192, true)), full, tf);
+    CHECK(full.textureQuality == 3);
+    CHECK_FALSE(aq::shownPreset(full, tf, dev("x", 2, 8192, true)).textureAuto);
+    r.shadowQuality = 0;
+    CHECK(aq::shownPreset(r, t, d).preset == gp::Preset::Custom);   // a changed row is Custom
+}
+
+TEST_CASE("auto quality/a card without ray queries has RT forced off and its rows disabled, and still matches its preset") {
+    const auto noRt = dev("GTX 1050 Ti", 2, 4096, false);
+    const auto rt = dev("RTX 4060", 2, 8188, true);
+    mo::RenderOptions r;   // RT on, as saved
+    mo::clampToDevice(r, noRt);
+    CHECK_FALSE(r.rtSunShadows);
+    CHECK_FALSE(r.rtTreeShadows);
+    mo::RenderOptions r2;
+    mo::clampToDevice(r2, rt);
+    CHECK(r2.rtSunShadows);
+    CHECK(r2.rtTreeShadows);
+    CHECK_FALSE(mo::rtSupported(noRt));
+    CHECK(mo::rtSupported(rt));
+    CHECK(mo::rtSupported(mo::DeviceInfo{}));   // no device (tools): nothing forced
+    int rtRows = 0;
+    for (const auto& row : gp::kRows) rtRows += gp::rowNeedsRayTracing(row) ? 1 : 0;
+    CHECK(rtRows == 2);
+    gp::Toggles t;
+    CHECK(aq::shownPreset(r, t, noRt).preset == gp::Preset::High);   // High's RT bit is clamped before comparing
+}
+
+TEST_CASE("auto quality/publish forces RT off on a card without it and the saved value comes back on an RT card") {
+    mo::RenderOptions saved;   // RT on
+    mo::g_device = {};
+    mo::publish(saved);
+    CHECK(mo::current().rtSunShadows);
+    mo::setDevice(dev("GTX 1050 Ti", 2, 4096, false));
+    CHECK_FALSE(mo::current().rtSunShadows);
+    CHECK_FALSE(mo::current().rtTreeShadows);
+    mo::publish(saved);   // every later publish clamps too
+    CHECK_FALSE(mo::current().rtSunShadows);
+    CHECK(saved.rtSunShadows);   // the saved struct is untouched
+    mo::setDevice(dev("RTX 4060", 2, 8188, true));
+    mo::publish(saved);
+    CHECK(mo::current().rtSunShadows);
+    mo::g_device = {};
+}
+
+TEST_CASE("auto quality/saved graphics settings are detected and never overwritten") {
+    CHECK_FALSE(aq::hasSavedGraphics(""));
+    CHECK_FALSE(aq::hasSavedGraphics("FITini\r\n[MechCommander2]\r\nPilotVideos=TRUE\r\nResolutionX=1920\r\nFITend\r\n"));
+    // An options.cfg from released 0.1 carries the graphics keys.
+    const std::string v01 = "FITini\r\n[MechCommander2]\r\nPilotVideos=TRUE\r\nShadowQuality=2\r\nSpatialAA=1\r\nRenderScale=1\r\nFITend\r\n";
+    CHECK(aq::hasSavedGraphics(v01));
+    mo::RenderOptions o;
+    mo::cfg::loadFromText(o, v01);
+    const mo::RenderOptions loaded = o;
+    // CPrefs::load runs the pick only when hasSavedGraphics is false; with it true the loaded values are what the game uses.
+    if (!aq::hasSavedGraphics(v01)) { gp::Toggles t; aq::applyPick(aq::pickPreset(dev("RTX 4060", 2, 8188, true)), o, t); }
+    CHECK(o == loaded);
+    CHECK(o.textureQuality == -1);   // High's Auto, not Ultra's 3
+}
+
+TEST_CASE("auto quality/override channel can ask a harness run for the automatic pick") {
+    mo::RenderOptions o;
+    std::vector<mo::Reject> rejects;
+    mo::g_autoQualityForced = false;
+    CHECK(mo::applyOverrides(o, "AutoQuality=1", rejects) == 1);
+    CHECK(rejects.empty());
+    CHECK(mo::g_autoQualityForced);
+    mo::applyOverrides(o, "AutoQuality=0", rejects);
+    CHECK_FALSE(mo::g_autoQualityForced);
+}

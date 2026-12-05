@@ -43,6 +43,7 @@ public:
 private:
     std::vector<mc2::options::PreferenceValue> snapshotValues() const;
     std::expected<void, int> writeText(std::string text);
+    void autoPickGraphics();
     bool loadedDefault_ = false;
     std::string sourceText_;
     std::vector<mc2::options::PreferenceValue> loadedValues_;
