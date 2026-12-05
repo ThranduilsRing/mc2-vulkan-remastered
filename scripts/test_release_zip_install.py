@@ -564,7 +564,8 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
 # ---------------------------------------------------------------------------
 
 def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_dir: Path, args) -> None:
-    """The base game must install and play by itself: campaign, pak, art and movie parts are optional downloads.
+    """The base game must install and play by itself: campaign, art and movie parts are optional downloads; the paks
+    parts are part of the base game (stock data and sound live in them).
 
     Extracts only the required zips into a fresh directory, verifies the tree and smokes the stock menu and missions."""
     root = Path(tempfile.mkdtemp(prefix="mc2_release_base_"))
@@ -670,7 +671,7 @@ def main() -> None:
         fail("Non-contiguous pak part numbers")
     if bool(campaign_parts) != bool(pak_parts):
         fail("The campaign and pak parts go together: found only " + ("campaigns" if campaign_parts else "paks"))
-    base_zips = [z for z in present_zips if z[1]]
+    base_zips = [z for z in present_zips if z[1]] + [(p.name, True, p.stem) for p in pak_parts]
     duplicates = cross_zip_duplicates(zip_dir)
     if duplicates:
         fail("Members shipped in more than one zip: " + "; ".join(
