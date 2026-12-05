@@ -326,7 +326,7 @@ const ModelOverrideRecord* ModelOverrideRegistry::resolve(mc2::czstring override
     const std::string name = normalizeKey(appearanceName);
     for (const auto& r : records_)
         if (r.overrideClass == cls && r.appearanceName == name) {
-            if (cls == "tree" && r.manifestDir == "data/model_overrides" && !mc2::options::current().updatedTrees)
+            if (cls == "tree" && r.manifestDir == "data/model_overrides" && (!mc2::options::current().updatedTrees || !r.sourcePresent))
                 break;
             return &r;
         }
@@ -390,6 +390,19 @@ static std::unique_ptr<std::once_flag>& modelOverridesLoad() {
     static auto once = std::make_unique<std::once_flag>();
     return once;
 }
+void ModelOverrideRegistry::probeTreeModels(const std::filesystem::path& root) {
+    treeModels_ = false;
+    for (auto& r : records_) {
+        if (r.overrideClass != "tree" || r.manifestDir != "data/model_overrides") continue;
+        std::error_code ec;
+        r.sourcePresent = std::filesystem::exists(root / r.manifestDir / r.sourceRelPath, ec);   // path-audit: loose-only (Assimp opens the GLB directly)
+        treeModels_ = treeModels_ || r.sourcePresent;
+    }
+}
+
+bool updatedTreesActive() {
+    return mc2::options::current().updatedTrees && ModelOverrideRegistry::instance().hasTreeModels();
+}
 void ModelOverrideRegistry::reloadForModLayers() { modelOverridesLoad() = std::make_unique<std::once_flag>(); }
 
 ModelOverrideRegistry& ModelOverrideRegistry::instance() {
@@ -413,6 +426,7 @@ ModelOverrideRegistry& ModelOverrideRegistry::instance() {
                 mc2::fmt::print_err("[MODOVERRIDE] {}: {:d} override(s), {:d} condition pick(s) merged (total {:d})\n",
                                     dir.c_str(), mc2::fmt::as_i32(n), mc2::fmt::as_i32(c), mc2::fmt::as_i32(g.count()));
         }
+        g.probeTreeModels(std::filesystem::path());
         std::string kept;
         for (const auto& dir : modelOverrideProviderDirs(mounts)) {
             int k = 0;
