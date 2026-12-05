@@ -4,6 +4,7 @@
 #include "doctest.h"
 
 #include "KtxLoader.h"
+#include "vfs.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -404,4 +405,25 @@ TEST_CASE("ktx2: packed textures decode to their source pixels (PACK_ROUNDTRIP_D
         ++checked;
     }
     CHECK(checked > 0);
+}
+
+TEST_CASE("ktx2 legacy rebuild: a BC5 / BC7 recook hands legacy readers decoded TGA pixels") {
+    // "MC2SRC\0tga 4 8" is the marker the packer keeps from the lossless original (tga, 4 channels, descriptor 8).
+    for (uint32_t fmt : {141u, 145u}) {
+        auto file = makeKtx2(fmt, 4, 4, 16);
+        const std::string kv = std::string("MC2SRC\0tga 4 8", 14) + '\0';
+        std::vector<uint8_t> kvd(4 + kv.size());
+        putU32(kvd, 0, (uint32_t)kv.size());
+        std::memcpy(kvd.data() + 4, kv.data(), kv.size());
+        while (kvd.size() % 4) kvd.push_back(0);
+        putU32(file, 56, (uint32_t)file.size());
+        putU32(file, 60, (uint32_t)kvd.size());
+        file.insert(file.end(), kvd.begin(), kvd.end());
+        const auto tga = mc2::vfs::legacyBytesFromKtx2(file);
+        REQUIRE(tga);
+        REQUIRE(tga->size() == 18 + 4 * 4 * 4);
+        CHECK((*tga)[2] == 2);
+        CHECK((*tga)[12] == 4);
+        CHECK((*tga)[16] == 32);
+    }
 }

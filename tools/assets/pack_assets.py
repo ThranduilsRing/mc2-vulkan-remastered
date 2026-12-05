@@ -2220,6 +2220,7 @@ def recook(root, out_root, jobs=4, cache=None):
     global BC_ON
     BC_ON = True
     root, out_root = Path(root), Path(out_root)
+    cache = Path(cache) if cache else None
     manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {},
                 'recook': bc_cook_module().POLICY}
     recook_loose(root, out_root, manifest, jobs, cache)
