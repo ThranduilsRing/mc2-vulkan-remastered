@@ -16,7 +16,7 @@ layout(set = 0, binding = 5) uniform sampler3D scattering;
 
 const int kShaftSamples = 12;
 #ifndef kBeamGainMax
-#define kBeamGainMax 2.0
+#define kBeamGainMax 1.0
 #endif
 #ifndef kBeamFalloff
 #define kBeamFalloff 2.0
@@ -25,7 +25,7 @@ const int kShaftSamples = 12;
 #define kBeamFade 4.0
 #endif
 #ifndef kMechLampScale
-#define kMechLampScale 0.6
+#define kMechLampScale 0.5
 #endif
 
 float froxelOpacity(vec2 pixel, float t) {
