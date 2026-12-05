@@ -31,6 +31,8 @@ bool MissionInterfaceManager::moveCameraAround( bool lineOfSight, bool passable,
 		// A window wider than its display leaves edge strips the cursor cannot reach: the scroll zone starts at the reachable edge.
 		float padL, padR, padU, padD;
 		gos_GetEdgePanInsets(&padL, &padR, &padU, &padD);
+		padL *= Environment.screenWidth; padR *= Environment.screenWidth;
+		padU *= Environment.screenHeight; padD *= Environment.screenHeight;
 		if ( mouseX <= (screenScrollLeft + padL))
 			scrollLeft();
 
