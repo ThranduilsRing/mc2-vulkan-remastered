@@ -950,7 +950,9 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
         return ("/" not in name and name.endswith(".pak")) or (name.count("/") == 1 and name.split("/")[0].endswith(".beauty"))
 
     def has_map(mod, stem):
-        return any(map_of(key) == stem for key in files.get(mod, {}) if key.startswith("data/missions/"))
+        """The consumer carries a file of that map (a mission file or a colormap): a hoisted twin could change what it
+        reads (dedup-5 resolution failure: a hoisted corona.burnin.jpg outranked carver-v-mc2x's own corona.burnin.tga)."""
+        return any(map_of(key) == stem for key in files.get(mod, {}))
 
     def share(group, parent):
         if len(group) < 2:
@@ -995,7 +997,7 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                     if before == after:
                         continue
                     if (before is None and after == parent and hoistable and not plays(layers[0], stem)
-                            and not (payload and has_map(layers[0], stem)) and lookup(layers[1:], rel) is None):
+                            and not has_map(layers[0], stem) and lookup(layers[1:], rel) is None):
                         continue
                     if (before is None or after != parent
                             or (digests[before] if before in digests else unit_digest(before, rel)) != digest):

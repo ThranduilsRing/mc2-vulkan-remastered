@@ -1292,6 +1292,24 @@ def test_release_played_mission_hoist_keeps_units_and_consumers(tmp_path):
     assert not (compat / "data/missions").exists()
 
 
+def test_release_shared_colormap_never_outranks_a_consumers_own_colormap(tmp_path):
+    from PIL import Image
+    from assets import pack_assets as pa
+
+    compat, manifests, fits = _family_stage(tmp_path, ("a", "b", "c", "d"), b"[Campaign]\r\n")
+    for name in ("a", "b"):
+        jpg = tmp_path / "mods" / name / "data/textures/corona.burnin.jpg"
+        jpg.parent.mkdir(parents=True)
+        Image.new("RGB", (8, 8), (9, 9, 9)).save(jpg, "JPEG")
+    own = tmp_path / "mods/c/data/textures/corona.burnin.tga"
+    own.parent.mkdir(parents=True)
+    Image.new("RGBA", (8, 8), (200, 1, 1, 255)).save(own)
+    pa.prune_campaign_copies(tmp_path, manifests, campaign_fits=fits)
+    # c reads its own burn-in TGA; a hoisted JPEG would win the probe order for c.
+    assert own.is_file() and not (compat / "data/textures/corona.burnin.jpg").exists()
+    assert (tmp_path / "mods/a/data/textures/corona.burnin.jpg").is_file()
+
+
 def test_release_movies_match_shipped_native_files(tmp_path):
     from assets import pack_assets as pa
 
