@@ -317,9 +317,38 @@ def convert_one(job):
     except Exception as e:   # undecodable source (truncated file): stays as it is and the gate reports it
         return {'skip': f'{type(e).__name__}: {e}'}
 
+def job_bytes(src):
+    """A job's source: file bytes, or the bytes themselves (a stock.mc2pak member is read out of its pack)."""
+    return src if isinstance(src, (bytes, bytearray)) else Path(src).read_bytes()
+
+def bc_cook_module():
+    try:
+        from assets import bc_cook
+    except ImportError:
+        import bc_cook
+    return bc_cook
+
+def ktx2_kvd(data):
+    """The key/value block of a KTX2 as stored (what a recook carries over: the MC2SRC legacy-source marker)."""
+    off, n = struct.unpack_from('<2I', data, 56)
+    return bytes(data[off:off + n])
+
+def kvd_marker(kvd):
+    """'kind n desc' of the MC2SRC entry in a key/value block, or 'self 0 0' when it has none."""
+    at = 0
+    while at + 4 <= len(kvd):
+        n = struct.unpack_from('<I', kvd, at)[0]
+        kv = kvd[at + 4:at + 4 + n]
+        if kv.startswith(b'MC2SRC\0'):
+            return kv[7:].split(b'\0')[0].decode()
+        at += 4 + ((n + 3) & ~3)
+    return 'self 0 0'
+
 def _convert_cached(job):
     h = hashlib.sha256(f"{job['conv_fp']}|{job['ext']}|{job.get('srgb', False)}|{job.get('legacy_alias')}|".encode())
-    h.update(Path(job['src']).read_bytes())
+    h.update(job_bytes(job['src']))
+    if job.get('bc'):   # the BC outcome depends on the policy, the encoder binary, the file name (role) and the carried key/values
+        h.update(f"|bc:{bc_cook_module().cache_id()}|{job.get('key')}|".encode() + job.get('kvd', b''))
     if job.get('sidecar_path'):
         h.update(b'|sidecar|' + Path(job['sidecar_path']).read_bytes())
     entry = Path(job['tex_cache']) / h.hexdigest()[:2] / h.hexdigest()
@@ -348,9 +377,9 @@ def _convert_cached_locked(job, entry, reserve):
 def _convert(job):
     res = {}
     if job['ext'] == '.ktx2':   # an already lossless sidecar: re-encoded with Zstd, levels untouched
-        levels, srgb = ktx2_to_levels(Path(job['src']).read_bytes())
-        marker = 'self 0 0'
-        kvd = b''
+        levels, srgb = ktx2_to_levels(job_bytes(job['src']))
+        kvd = job.get('kvd', b'')   # a recook carries the member's own legacy-source marker
+        marker = kvd_marker(kvd)
     else:
         rgba, marker = load_source(job['src'], job['ext'])
         if job.get('sidecar_path'):
@@ -359,7 +388,18 @@ def _convert(job):
             res['sidecar_superseded'] = bool(ok)
         levels, srgb = mip_chain(rgba), job.get('srgb', False)
         kvd = kvd_for(marker) if job.get('legacy_alias') else b''
-    data = build_ktx2(levels, srgb, kvd)
+    data = None
+    res['format'] = 'rgba8'
+    if job.get('bc'):   # BC7 / BC5 when it matches the lossless chain, else the chain stays RGBA8 and says why
+        cooked = bc_cook_module().recook(levels, job['key'], srgb, kvd)
+        if 'stats' in cooked:
+            res['bc'] = cooked['stats']
+        if cooked['accepted']:
+            data, res['format'] = cooked['ktx2'], 'bc5' if cooked['vk'] == 141 else 'bc7'
+        else:
+            res['bc_kept'] = cooked['reason']
+    if data is None:
+        data = build_ktx2(levels, srgb, kvd)
     Path(job['dst']).parent.mkdir(parents=True, exist_ok=True)
     Path(job['dst']).write_bytes(data)
     h = hashlib.sha256()
@@ -396,7 +436,7 @@ def pack_zip(out, members, unit, manifest_json=None, carried_aliases=(), level=3
         z.writestr(mi, manifest_json)
         by_hash, aliases, stored_lower = {}, [], set()
         for key, src, comment in members:
-            data = src if isinstance(src, bytes) else Path(src).read_bytes()
+            data = src if isinstance(src, bytes) else src() if callable(src) else Path(src).read_bytes()   # a callable defers a big read to its turn
             digest = hashlib.sha256(data).digest()
             if data and not own_manifest and digest in by_hash:   # identical bytes (the 512 / 1024 tree tiers): one stored copy, the name rides mc2pak.aliases
                 if key.lower() not in stored_lower:   # a case-only twin of a stored member is the same name to the engine
@@ -1893,8 +1933,32 @@ def stock_twin(z, idx, key):
                 return None
     return None
 
+BC_ON = False   # set by build() / recook(): lossless textures are offered to the BC7 / BC5 recook (tools/assets/bc_cook.py)
+
+def merge_bc_notes(manifest, notes):
+    if notes.get('bc_kept'):
+        manifest.setdefault('bc_kept', []).extend(notes['bc_kept'])
+    for reason, n in notes.get('bc_not_tried', {}).items():
+        counts = manifest.setdefault('bc_not_tried', {})
+        counts[reason] = counts.get(reason, 0) + n
+
+def note_bc(manifest, rec, rel, r):
+    """Record a conversion's format in the manifest; a texture the BC recook refused is listed in bc_kept with the reason."""
+    rec['format'] = r.get('format', 'rgba8')
+    if rec['format'] != 'rgba8':
+        rec['bc'] = r['bc']
+    elif r.get('bc_kept'):
+        if 'bc' in r:   # encoded and measured, and missed the bar: listed one by one
+            manifest.setdefault('bc_kept', []).append({'path': rel, 'reason': r['bc_kept'], 'bc': r['bc']})
+        else:           # never offered to the encoder (UI art, tiny textures): counted by reason
+            counts = manifest.setdefault('bc_not_tried', {})
+            counts[r['bc_kept']] = counts.get(r['bc_kept'], 0) + 1
+
 def converter_fingerprint():
-    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    h = hashlib.sha256(Path(__file__).read_bytes())
+    if BC_ON:   # every cache keyed by the converter (loose packs, stock pak, per-texture) follows the BC policy and encoder
+        h.update(b'|bc|' + bc_cook_module().cache_id().encode())
+    return h.hexdigest()
 
 def loose_cache_key(root, units, srcindex):
     """Everything the loose packs are made from: each unit member's bytes, the earlier pack a re-pack keeps, the converter and the source index."""
@@ -1914,9 +1978,12 @@ def loose_cache_key(root, units, srcindex):
                         h.update(f'|old|{i.filename}|{i.CRC}|{i.file_size}'.encode())
     return h.hexdigest()[:32]
 
-def build(root, out_root, jobs=4, srcindex=None, cache=None):
+def build(root, out_root, jobs=4, srcindex=None, cache=None, bc=False):
     """cache: a directory that keeps the converted loose packs (keyed by their inputs) and the converted stock pak (keyed by its FST
-    manifest), so a deploy whose inputs did not change reuses them instead of re-converting."""
+    manifest), so a deploy whose inputs did not change reuses them instead of re-converting. bc: textures that meet the quality bar
+    are packed as BC7 / BC5 instead of RGBA8 (needs the bcenc binary)."""
+    global BC_ON
+    BC_ON = bool(bc)
     root, out_root = Path(root), Path(out_root)
     cache = Path(cache) if cache else None
     idx = load_srcindex(srcindex)
@@ -1984,6 +2051,8 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
                     meta.append((name, pakrel, rel, key, 'indexed-source', found[0]))
                 else:
                     manifest['lossy_only'].append({'path': rel, 'format': f'ktx2 vk{fmt} {w}x{h}', 'reason': 'no lossless source found'})
+    for job, m in zip(work, meta):
+        job.update(key=m[2], bc=BC_ON)
     if cache:
         conv_fp = converter_fingerprint()
         for job in work:
@@ -1997,6 +2066,7 @@ def _build_loose(root, out_root, jobs, srcindex, cache, idx, units, manifest, lo
             continue
         rec = {'ktx2': f'{pakrel}:{newkey}', 'source_kind': kind, 'source': job['src'] if kind == 'indexed-source' else rel,
                'pixels_sha256': r['pixels_sha256'], 'ktx2_sha256': r['ktx2_sha256'], 'marker': r['marker']}
+        note_bc(manifest, rec, rel, r)
         if kind == 'self-lossless':
             rec['source'] = rel + ' (lossless ktx2 re-encoded, no source art exists)'
         if 'sidecar_psnr' in r:
@@ -2081,6 +2151,7 @@ def _build_stock(root, out_root, manifest, jobs, cache, reserve):
                 shutil.copyfile(hit / 'stock.mc2pak', out)
                 manifest['converted'].update(part['converted'])
                 manifest['skipped'] += part['skipped']
+                merge_bc_notes(manifest, part.get('bc_notes', {}))
                 manifest['units']['paks/stock.mc2pak'] = {'sha256': sha256_file(out), 'bytes': out.stat().st_size, 'files': part['files']}
                 print(f'packed paks/stock.mc2pak reused from cache {hit.name}', flush=True)
                 return
@@ -2090,7 +2161,8 @@ def _build_stock(root, out_root, manifest, jobs, cache, reserve):
             ext = Path(i.filename).suffix.lower()
             data = z.read(i)
             if ext in LOSSLESS_IMG:
-                work.append({'src': data, 'ext': ext, 'dst': str(out_root / '_stage' / 'stock' / (i.filename + '.ktx2')), 'legacy_alias': True})
+                work.append({'src': data, 'ext': ext, 'dst': str(out_root / '_stage' / 'stock' / (i.filename + '.ktx2')), 'legacy_alias': True,
+                             'key': i.filename, 'bc': BC_ON})
                 metas.append(i)
             else:
                 passthrough.append((i.filename, data, i.comment))
@@ -2101,15 +2173,19 @@ def _build_stock(root, out_root, manifest, jobs, cache, reserve):
     with ProcessPoolExecutor(jobs) as ex:
         results = list(ex.map(convert_one, work, chunksize=8))
     members = list(passthrough)
+    notes = {}
     for i, job, r in zip(metas, work, results):
         if r is None or 'skip' in r:
             manifest['skipped'].append({'path': 'stock.mc2pak:' + i.filename, 'reason': (r or {}).get('skip', 'kept')})
             members.append((i.filename, z_read(src, i.filename), i.comment))
             continue
-        manifest['converted']['stock.mc2pak:' + i.filename] = {
+        rec = {
             'ktx2': f'paks/stock.mc2pak:{i.filename}.ktx2', 'source_kind': 'stock-fst-member', 'source': 'stock.mc2pak:' + i.filename,
             'pixels_sha256': r['pixels_sha256'], 'ktx2_sha256': r['ktx2_sha256'], 'marker': r['marker']}
+        note_bc(notes, rec, 'stock.mc2pak:' + i.filename, r)
+        manifest['converted']['stock.mc2pak:' + i.filename] = rec
         members.append((i.filename + '.ktx2', Path(job['dst']), i.comment))
+    merge_bc_notes(manifest, notes)
     members.sort(key=lambda t: t[0].lower())
     out = out_root / 'paks' / 'stock.mc2pak'
     pack_zip(out, members, 'stock', man_bytes, carried_stock_aliases(src_aliases, {k.lower() for k, _s, _c in members}))
@@ -2120,7 +2196,7 @@ def _build_stock(root, out_root, manifest, jobs, cache, reserve):
         hit.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out, hit / 'stock.mc2pak')
         part = {'files': len(members), 'skipped': [e for e in manifest['skipped'] if str(e['path']).startswith('stock.mc2pak:')],
-                'converted': {k: v for k, v in manifest['converted'].items() if k.startswith('stock.mc2pak:')}}
+                'converted': {k: v for k, v in manifest['converted'].items() if k.startswith('stock.mc2pak:')}, 'bc_notes': notes}
         (hit / 'part.json').write_text(json.dumps(part), encoding='utf-8')
 
 def carried_stock_aliases(lines, stored):
@@ -2136,6 +2212,69 @@ def carried_stock_aliases(lines, stored):
 def z_read(path, name):
     with zipfile.ZipFile(path) as z:
         return z.read(name)
+
+def recook(root, out_root, jobs=4, cache=None):
+    """Recook the lossless textures of root/paks/loose.mc2pak and root/paks/stock.mc2pak to BC7 / BC5 where they meet the quality bar
+    (bc_cook.LIMITS); every other member, alias row, comment and manifest stays as it was, and a texture that misses the bar keeps its
+    original bytes and is listed in the manifest's bc_kept with the reason. root is only read."""
+    global BC_ON
+    BC_ON = True
+    root, out_root = Path(root), Path(out_root)
+    manifest = {'schema': 'mc2-pack-manifest/2', 'units': {}, 'converted': {}, 'lossy_only': [], 'skipped': [], 'dropped': {}, 'remove': {},
+                'recook': bc_cook_module().POLICY}
+    recook_loose(root, out_root, manifest, jobs, cache)
+    build_stock(root, out_root, manifest, jobs, cache)
+    shutil.rmtree(out_root / '_stage', ignore_errors=True)
+    _finish(out_root, manifest)
+
+def recook_loose(root, out_root, manifest, jobs, cache=None):
+    src = root / 'paks' / 'loose.mc2pak'
+    if not src.is_file():
+        return
+    work, metas, members = [], [], []
+    with zipfile.ZipFile(src) as z:
+        man_bytes = z.read('mc2pak.json')
+        aliases = z.read('mc2pak.aliases').decode().splitlines(keepends=True) if 'mc2pak.aliases' in z.namelist() else []
+        for i in z.infolist():
+            if i.filename.startswith('mc2pak.'):
+                continue
+            head = z.open(i).read(4096) if i.filename.lower().endswith('.ktx2') else b''
+            fmt = struct.unpack_from('<I', head, 12)[0] if head[:12] == KTX2_MAGIC else None
+            if fmt in (37, 43):
+                data = z.read(i)
+                work.append({'src': data, 'ext': '.ktx2', 'dst': str(out_root / '_stage' / 'loose' / i.filename), 'legacy_alias': False,
+                             'srgb': fmt == 43, 'kvd': ktx2_kvd(data), 'key': i.filename, 'bc': True})
+                metas.append(i)
+            else:
+                members.append((i.filename, (lambda n=i.filename: z_read(src, n)), i.comment))
+    if cache:
+        conv_fp = converter_fingerprint()
+        for job in work:
+            job.update(tex_cache=str(cache / 'tex'), conv_fp=conv_fp)
+    work_order = sorted(range(len(work)), key=lambda k: -len(work[k]['src']))   # the big maps first: the pool never ends on one
+    with ProcessPoolExecutor(jobs) as ex:
+        out = list(ex.map(convert_one, [work[k] for k in work_order], chunksize=1))
+    results = [None] * len(work)
+    for k, r in zip(work_order, out):
+        results[k] = r
+    notes = {}
+    for i, job, r in zip(metas, work, results):
+        if r is None or 'skip' in r:
+            manifest['skipped'].append({'path': i.filename, 'reason': (r or {}).get('skip', 'kept')})
+            members.append((i.filename, (lambda n=i.filename: z_read(src, n)), i.comment))
+            continue
+        rec = {'ktx2': f'paks/loose.mc2pak:{i.filename}', 'source_kind': 'lossless-pack-member', 'source': 'paks/loose.mc2pak:' + i.filename,
+               'pixels_sha256': r['pixels_sha256'], 'ktx2_sha256': r['ktx2_sha256'], 'marker': r['marker']}
+        note_bc(notes, rec, i.filename, r)
+        manifest['converted'][i.filename] = rec
+        # a texture that stays lossless keeps the member's own bytes
+        members.append((i.filename, Path(job['dst']) if rec['format'] != 'rgba8' else (lambda n=i.filename: z_read(src, n)), i.comment))
+    merge_bc_notes(manifest, notes)
+    members.sort(key=lambda t: t[0].lower())
+    out_pak = out_root / 'paks' / 'loose.mc2pak'
+    pack_zip(out_pak, members, 'loose', man_bytes, aliases)
+    manifest['units']['paks/loose.mc2pak'] = {'sha256': sha256_file(out_pak), 'bytes': out_pak.stat().st_size, 'files': len(members)}
+    print(f'recooked paks/loose.mc2pak: {len(members)} files, {out_pak.stat().st_size >> 20} MB', flush=True)
 
 def zread(z, key):
     """Member bytes, following the pack's mc2pak.aliases table (duplicate-content names have no member of their own)."""
@@ -2176,21 +2315,32 @@ def _verify_chunk(root, out_root, items):
         z = zips.get(pakrel) or zips.setdefault(pakrel, zipfile.ZipFile(out_root / pakrel))
         data = zread(z, key)
         fmt, sc, w, h, raws = read_ktx2_levels(data)
-        ok = fmt in (37, 43) and sc == 2
+        bc = c.get('format', 'rgba8') != 'rgba8'
+        ok = fmt in (141, 145, 146) if bc else fmt in (37, 43) and sc == 2
         kind = c['source_kind']
         if kind == 'stock-fst-member':
             ref_rgba, marker = load_source(stock.read(rel.split(':', 1)[1]), os.path.splitext(rel)[1].lower())
             ref = mip_chain(ref_rgba)
         elif kind == 'self-lossless':
             ref, _ = ktx2_to_levels((root / rel).read_bytes())
+        elif kind == 'lossless-pack-member':
+            with zipfile.ZipFile(root / 'paks' / 'loose.mc2pak') as lz:
+                ref, _ = ktx2_to_levels(zread(lz, rel))
         elif kind == 'indexed-source':
             ref_rgba, marker = load_source(c['source'], os.path.splitext(c['source'])[1].lower())
             ref = mip_chain(ref_rgba)
         else:
             ref_rgba, marker = load_source(root / rel, os.path.splitext(rel)[1].lower())
             ref = mip_chain(ref_rgba)
-            ok = ok and legacy_roundtrip(data, root / rel, ref_rgba)
-        ok = ok and len(ref) == len(raws) and all(r.tobytes() == x for r, x in zip(ref, raws))
+            ok = ok and (bc or legacy_roundtrip(data, root / rel, ref_rgba))
+        if bc:   # a recooked texture matches its lossless source within the policy bar, over the whole chain
+            cook = bc_cook_module()
+            ok = ok and len(ref) == len(raws) and cook.is_recook(data[:4096])
+            if ok:
+                dec = [cook.decode_level(fmt, r.shape[1], r.shape[0], x) for r, x in zip(ref, raws)]
+                ok = cook.judge(cook.measure(ref, dec, cook.classify(rel.split(':', 1)[-1]))) is None
+        else:
+            ok = ok and len(ref) == len(raws) and all(r.tobytes() == x for r, x in zip(ref, raws))
         if not ok:
             bad.append(rel)
         n += 1
@@ -2251,8 +2401,10 @@ def gate(root, strict=False):
                     head = z.open(i).read(18)
                     offenders.append((name, 'legacy-palette-tga' if ext == '.tga' and len(head) > 2 and head[2] == 1 else 'legacy-texture'))
                 elif ext == '.ktx2':
-                    fmt, ts, w, hh, d, ly, fc, lv, sc = struct.unpack_from('<IIIIIIIII', z.open(i).read(48), 12)
-                    if fmt not in LOSSLESS_VK or sc != 2:
+                    head = z.open(i).read(4096)
+                    fmt, ts, w, hh, d, ly, fc, lv, sc = struct.unpack_from('<IIIIIIIII', head, 12)
+                    recooked = fmt in (141, 145, 146) and bc_cook_module().is_recook(head)   # BC with a lossless source behind it, measured at cook time
+                    if (fmt not in LOSSLESS_VK or sc != 2) and not recooked:
                         offenders.append((name, 'ktx2-not-lossless'))
                 elif ext in MESH_LEGACY:
                     offenders.append((name, 'legacy-mesh'))
@@ -2318,6 +2470,9 @@ def main(argv=None):
     p = sub.add_parser('inventory'); p.add_argument('install'); p.add_argument('--out', default='inventory.json')
     p = sub.add_parser('build'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('-j', type=int, default=4)
     p.add_argument('--srcindex', help='JSON {lowercase stem: [[path, bytes], ...]} of lossless source art found on disk')
+    p.add_argument('--bc', action='store_true', help='pack textures that meet the quality bar as BC7 / BC5 (needs the bcenc binary)')
+    p = sub.add_parser('recook', help='recook the lossless textures of <install>/paks/{loose,stock}.mc2pak to BC7 / BC5 into <out-root>/paks')
+    p.add_argument('install'); p.add_argument('out_root'); p.add_argument('-j', type=int, default=4); p.add_argument('--cache')
     p = sub.add_parser('verify'); p.add_argument('install'); p.add_argument('out_root')
     sub.add_parser('selftest')
     p = sub.add_parser('rt-dump'); p.add_argument('install'); p.add_argument('out_root'); p.add_argument('dest'); p.add_argument('-n', type=int, default=40)
@@ -2325,7 +2480,8 @@ def main(argv=None):
     p = sub.add_parser('release'); p.add_argument('install'); p.add_argument('source_paks')
     a = ap.parse_args(argv)
     if a.cmd == 'inventory': inventory(a.install, a.out); return 0
-    if a.cmd == 'build': build(a.install, a.out_root, a.j, a.srcindex); return 0
+    if a.cmd == 'build': build(a.install, a.out_root, a.j, a.srcindex, bc=a.bc); return 0
+    if a.cmd == 'recook': recook(a.install, a.out_root, a.j, a.cache); return 0
     if a.cmd == 'release': pack_release_base(a.install, a.source_paks); return 0
     if a.cmd == 'selftest': return selftest()
     if a.cmd == 'rt-dump': rt_dump(a.install, a.out_root, a.dest, a.n); return 0
