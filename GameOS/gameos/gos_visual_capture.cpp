@@ -65,6 +65,9 @@ extern float scenarioTime;   // mclib/timing.h; CAPTURE-LIVE-CLOCK reads it to t
 #include <vector>
 #include <optional>
 #include <algorithm>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#endif
 
 #include "render_backend_select.h"
 #include "build_identity.h"  // Stable build identity declarations

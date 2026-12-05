@@ -10,11 +10,23 @@
 #include <thread>
 #include <pthread.h>
 #include <sys/resource.h>
+#ifdef __APPLE__
+#include <mach/mach.h>
+#else
 #include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #include <time.h>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#include <mach/mach_vm.h>
+#include <malloc/malloc.h>
+#include <sys/sysctl.h>
+#else
 #include <link.h>
 #include <malloc.h>
+#endif
 
 namespace mc2::platform {
 bool SupportsShaderHotReload() { return false; }
@@ -23,13 +35,29 @@ void* AllocateAlignedCrt(std::size_t size, std::size_t alignment) {
     return std::aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment);
 }
 void FreeAlignedCrt(void* ptr) { std::free(ptr); }
+#ifdef __APPLE__
+std::size_t CrtAllocationSize(void* ptr) { return malloc_size(ptr); }
+#else
 std::size_t CrtAllocationSize(void* ptr) { return malloc_usable_size(ptr); }
+#endif
 
 bool EmitNativeDebugText(const char*) noexcept { return false; }
 bool EmitNativeDebugText(std::string_view) noexcept { return false; }
 
 bool IsBogusCallbackAddress(std::uintptr_t address)
 {
+#ifdef __APPLE__
+    // Mach-O code addresses are validated against the VM region that holds them.
+    mach_vm_address_t start = address;
+    mach_vm_size_t size = 0;
+    vm_region_basic_info_data_64_t info{};
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t object = MACH_PORT_NULL;
+    const auto status = mach_vm_region(mach_task_self(), &start, &size, VM_REGION_BASIC_INFO_64,
+        reinterpret_cast<vm_region_info_t>(&info), &count, &object);
+    if (object != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object);
+    return status != KERN_SUCCESS || start > address || address - start >= size || !(info.protection & VM_PROT_EXECUTE);
+#else
     // ELF PIE can put executable segments below the Windows image address floor.
     struct Query { std::uintptr_t address; bool executable = false; } query{address};
     dl_iterate_phdr([](dl_phdr_info* image, std::size_t, void* context) {
@@ -46,6 +74,7 @@ bool IsBogusCallbackAddress(std::uintptr_t address)
         return 0;
     }, &query);
     return !query.executable;
+#endif
 }
 std::uint64_t Counter() { timespec t{}; clock_gettime(CLOCK_MONOTONIC_RAW, &t); return static_cast<std::uint64_t>(t.tv_sec) * 1000000000 + t.tv_nsec; }
 std::uint64_t CounterFrequency() { return 1000000000; }
@@ -72,19 +101,35 @@ void* StartThread(void (*entry)(), std::size_t bytes) {
 void JoinThread(void* p) { auto* t = static_cast<Thread*>(p); if (t) { pthread_join(t->id, nullptr); delete t; } }
 void DetachThread(void* p) { auto* t = static_cast<Thread*>(p); if (t) { pthread_detach(t->id); delete t; } }
 void GuardThreadStack() {} // crashpad's signal handler owns its alternate stack.
+#ifdef __APPLE__
+void BackgroundThread() { pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0); }
+std::uint32_t CurrentThreadId() { return pthread_mach_thread_np(pthread_self()); }
+#else
 void BackgroundThread() { setpriority(PRIO_PROCESS, static_cast<id_t>(syscall(SYS_gettid)), 19); }
-void LowestThreadPriority() { BackgroundThread(); }
 std::uint32_t CurrentThreadId() { return static_cast<std::uint32_t>(syscall(SYS_gettid)); }
+#endif
+void LowestThreadPriority() { BackgroundThread(); }
 bool DebuggerAttached() { return false; }
 ProcessMemory QueryProcessMemory() {
     ProcessMemory result;
     rusage usage{};
-    if (getrusage(RUSAGE_SELF, &usage) == 0) { result.peakWorkingSet = static_cast<std::uint64_t>(usage.ru_maxrss) * 1024; result.pageFaults = usage.ru_minflt + usage.ru_majflt; }
+    if (getrusage(RUSAGE_SELF, &usage) == 0) {
+        result.peakWorkingSet = static_cast<std::uint64_t>(usage.ru_maxrss);
+        result.pageFaults = usage.ru_minflt + usage.ru_majflt;
+    }
+#ifdef __APPLE__
+    mach_task_basic_info_data_t info{};
+    mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
+    if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS)
+        result.workingSet = info.resident_size;
+#else
+    result.peakWorkingSet *= 1024;
     if (FILE* f = std::fopen("/proc/self/statm", "r")) {
         unsigned long pages = 0, resident = 0;
         if (std::fscanf(f, "%lu %lu", &pages, &resident) == 2) result.workingSet = static_cast<std::uint64_t>(resident) * sysconf(_SC_PAGESIZE);
         std::fclose(f);
     }
+#endif
     return result;
 }
 CpuSample SampleCpu() { return {}; } // Host-load diagnostic remains unknown off Windows.
@@ -205,6 +250,20 @@ const char* WriteStagedFile(const std::filesystem::path& path, std::span<const u
 void mc2::platform::QuerySystemRam(std::uint64_t& used, std::uint64_t& total)
 {
 	used = total = 0;
+#ifdef __APPLE__
+	std::uint64_t memory = 0;
+	std::size_t bytes = sizeof( memory );
+	if ( sysctlbyname( "hw.memsize", &memory, &bytes, nullptr, 0 ) != 0 )
+		return;
+	total = memory;
+	vm_statistics64_data_t vm{};
+	mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+	if ( host_statistics64( mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>( &vm ), &count ) == KERN_SUCCESS )
+	{
+		const std::uint64_t available = ( static_cast<std::uint64_t>( vm.free_count ) + vm.inactive_count + vm.purgeable_count ) * vm_page_size;
+		used = total - std::min( total, available );
+	}
+#else
 	if ( FILE* file = std::fopen( "/proc/meminfo", "r" ) )
 	{
 		char line[128];
@@ -218,6 +277,7 @@ void mc2::platform::QuerySystemRam(std::uint64_t& used, std::uint64_t& total)
 		total = static_cast<std::uint64_t>( totalKb ) * 1024;
 		used = static_cast<std::uint64_t>( totalKb - std::min( totalKb, availableKb ) ) * 1024;
 	}
+#endif
 }
 
 unsigned mc2::platform::InvokeProtected(void (*action)(void*), void* context, void**)
@@ -258,11 +318,19 @@ bool ReplaceConfigFile(const std::string& temporary, const std::string& path)
 namespace mc2::platform {
 std::filesystem::path CurrentExecutable()
 {
+#ifdef __APPLE__
+    std::uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> module(size);
+    if (_NSGetExecutablePath(module.data(), &size) != 0) return {};
+    return std::filesystem::path(module.data());
+#else
     char module[4096];
     const auto size = readlink("/proc/self/exe", module, sizeof(module) - 1);
     if (size < 0) return {};
     module[size] = 0;
     return std::filesystem::path(module);
+#endif
 }
 
 std::filesystem::path contractExecutable(const char* name)
@@ -330,7 +398,11 @@ bool mc2::platform::ReplaceNativeFile(const std::filesystem::path& source, const
 
 std::FILE* mc2::platform::OpenTraceFile(const std::filesystem::path&) { return nullptr; }
 
+#ifdef __APPLE__
+char* const* mc2::platform::ProcessEnvironment() { return *_NSGetEnviron(); }
+#else
 char* const* mc2::platform::ProcessEnvironment() { return environ; }
+#endif
 
 void mc2::platform::InstallInvalidParameterHandler(void (*)()) {}
 void mc2::platform::InjectInvalidParameterFault() {}

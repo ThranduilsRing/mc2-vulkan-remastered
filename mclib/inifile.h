@@ -151,6 +151,9 @@ class FitIniFile : public File
 		long readIdInt (std::string_view varName, int &value);
 		long readIdLong (std::string_view varName, long &value);
 		long readIdULong (std::string_view varName, uint64_t &value);
+#ifdef __APPLE__
+		long readIdULong (std::string_view varName, unsigned long &value);
+#endif
         // sebi
 		long readIdULong (std::string_view varName, DWORD &value);
 		
