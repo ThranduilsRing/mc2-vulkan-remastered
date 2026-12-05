@@ -275,7 +275,7 @@ bool TerrainFieldStore::setMaterialNormals(std::span<const RenderCore::KtxImage>
 
 bool TerrainFieldStore::setBakedDetail(std::span<const RenderCore::KtxImage> layers) {
     bakedDetail_ = {};
-    if (layers.size() != 6) return false;
+    if (layers.size() != 8) return false;
     const auto& first = layers.front();
     int fullChain = 1;
     for (int edge = first.width; edge > 1; edge >>= 1) ++fullChain;
