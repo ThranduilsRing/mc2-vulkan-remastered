@@ -39,6 +39,7 @@ Full licence texts, copied from the vendored sources under `3rdparty/`, are in `
 | Zstandard (asset viewer and unit tests only) | licenses/zstd.txt |
 | unordered_dense | licenses/unordered_dense.txt |
 | FastNoiseLite | licenses/FastNoiseLite.txt |
+| Tracy Profiler client v0.13.1 (compiled in) | licenses/Tracy.txt |
 | Tracy client's bundled libbacktrace | licenses/libbacktrace.txt |
 | bcdec | licenses/bcdec.txt |
 | dr_wav | licenses/dr_wav.txt |
