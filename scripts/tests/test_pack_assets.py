@@ -471,10 +471,13 @@ def test_release_base_excludes_updated_trees_content(tmp_path):
     pa.pack_zip(source / "loose.mc2pak", [("data/tgl/a.tga", b"a", None)], "data")
     body = b'{"asset":{"version":"2.0"}} '
     glb = struct.pack("<4sIIII", b"glTF", 2, 20 + len(body), len(body), 0x4E4F534A) + body
-    building = {"class": "building", "appearanceName": "hangar", "source": "hangar/intact.glb"}
-    tree = {"class": "tree", "appearanceName": "oak", "source": "oak/pristine_intact_lod0.glb",
+    # Shipped record shape: the class is the "replaces" prefix; material slots carry their own unrelated "class".
+    building = {"type": "model", "replaces": "staticProp:hangar", "renderOnly": True, "fallback": "stock",
+                "source": "hangar/intact.glb", "materials": {"slots": [{"class": "metal"}]}}
+    tree = {"type": "model", "replaces": "tree:oak", "renderOnly": True, "fallback": "stock",
+            "source": "oak/pristine_intact_lod0.glb",
             "lods": [{"lod": 1, "source": "oak/pristine_intact_lod1.glb"}],
-            "materials": {"slots": [{"normal": "oak/detail/0_normal.ktx2"}]}}
+            "materials": {"slots": [{"class": "wood", "normal": "oak/detail/0_normal.ktx2"}]}}
     root = "data/model_overrides/"
     gone = {root + "oak/pristine_intact_lod0.glb": glb, root + "oak/pristine_intact_lod1.glb": glb,
             root + "oak/detail/0_normal.ktx2": b"detail", root + "oak/detail/cook.json": b"{}"}
