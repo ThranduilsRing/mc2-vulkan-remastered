@@ -20,7 +20,6 @@ NAME = re.compile(r"MC2_[A-Z0-9_]{4,}")
 # (file relative to the repo root, variable, n-th constant of that name in the file, 0-based) -> gate named nearby. Only ever delete lines.
 KNOWN_OFFENDERS = {
     # known dead gates (documented env var, no read)
-    ("code/mech_update.cpp", "s_linkupTrace", 0): "MC2_LINKUP_TRACE",
     # heuristic hits (a gate name is only nearby); review each, delete the line once it is a gate read or judged intentional
     ("code/controlgui_objectives.cpp", "s_on", 0): "MC2_IMGUI",
     ("code/controlgui_objectives.cpp", "s_on", 1): "MC2_IMGUI",
@@ -48,8 +47,6 @@ KNOWN_OFFENDERS = {
     ("GameOS/gameos/gameos_graphics_tparams.cpp", "s_fatal", 0): "MC2_FRAMECTX_MISMATCH_FATAL",
     ("GameOS/gameos/gameosmain.cpp", "s_useRenderFrameDriver", 0): "MC2_RENDER_PASS_TIME",
     ("GameOS/gameos/gameosmain_frame.cpp", "s_capTrace", 0): "MC2_HEARTBEAT",
-    ("GameOS/gameos/gameosmain_frame.cpp", "s_dpCompareEnabled", 0): "MC2_DRAW_PACKET_V3",
-    ("GameOS/gameos/gameosmain_frame.cpp", "s_v3Enabled", 0): "MC2_DRAW_PACKET_V3",
     ("GameOS/gameos/gos_mech_batcher_geometry.cpp", "s_mechRestoreTrace", 0): "MC2_DIAGFE",
     ("GameOS/gameos/gos_mech_batcher_geometry.cpp", "s_nodeTrace", 0): "MC2_DIAGFE",
     ("GameOS/gameos/gos_static_prop_registry_flush_range.cpp", "s_leafDiag", 0): "MC2_FORCE_DYNAMIC_TREES",
@@ -69,11 +66,6 @@ KNOWN_OFFENDERS = {
     ("mclib/assimp_importer.cpp", "s_mechSkelTrace", 0): "MC2_GLTF_AXIS",
     ("mclib/bdactor_diag.cpp", "s_diagEnabled", 0): "MC2_FRAME_JOBS",
     ("mclib/bdactor_diag.cpp", "s_enabled", 0): "MC2_LIGHTBAKE",
-    ("mclib/bdactor_lightbake.cpp", "s_bakeOrdProbe", 0): "MC2_LIGHTBAKE",
-    ("mclib/bdactor_update.cpp", "s_beamDiag", 0): "MC2_LIGHT_CONE_NODES",
-    ("mclib/bdactor_update.cpp", "s_coneDiag", 0): "MC2_CONE_SPILL_COUPLING",
-    ("mclib/bdactor_update.cpp", "s_reach", 0): "MC2_LIGHT_CONE_DIAG",
-    ("mclib/camera_matrix.cpp", "s_rzTrace", 0): "MC2_REVERSE_Z_TRACE",
     ("mclib/cone_glow.cpp", "s", 0): "MC2_CONE_POOL_POLICY",
     ("mclib/cone_glow.cpp", "s", 1): "MC2_LIGHT_CONE_GLOW_ALPHA",
     ("mclib/cone_glow.cpp", "s", 2): "MC2_LIGHT_CONE_SPILL",
@@ -86,12 +78,9 @@ KNOWN_OFFENDERS = {
     ("mclib/mech3d_render.cpp", "s_mrtNull", 0): "MC2_DIAGF",
     ("mclib/mech3d_update.cpp", "s_animCadGuard", 0): "MC2_DIAG_TAGS",
     ("mclib/quad_draw.cpp", "s_dbc", 0): "MC2_WINDOWED",
-    ("mclib/quad_draw.cpp", "s_m2dPzParity", 0): "MC2_M2D_PZ_PARITY",
     ("mclib/terrain_geometry.cpp", "s_blockFrustumFallback", 0): "MC2_DIAGFE",
     ("mclib/terrain_geometry.cpp", "s_fastpathDropLog", 0): "MC2_FASTPATH_DROP_LOG",
     ("mclib/terrain_geometry.cpp", "s_s6CostOn", 0): "MC2_GPU_DRIVEN_WATER",
-    ("mclib/terrain_update.cpp", "s_noSkirts", 0): "MC2_TERRAIN_LOD_CHUNK_NO_SKIRTS",
-    ("mclib/terrain_update.cpp", "s_noStitch", 0): "MC2_TERRAIN_LOD_CHUNK_NO_SKIRTS",
     ("mclib/vk_object_light_gather.cpp", "s_lightClampProbe", 0): "MC2_LIGHT_CLAMP_FIXTURE",
     ("mclib/vk_object_light_gather.cpp", "s_lightRowCensus", 0): "MC2_LIGHT_POS_COLUMN_FIX",
     ("mclib/vk_object_light_gather.cpp", "s_spotDiagPackEnabled", 0): "MC2_LIGHT_CLAMP_FIXTURE",
