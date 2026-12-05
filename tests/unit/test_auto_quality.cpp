@@ -55,6 +55,7 @@ TEST_CASE("auto quality/ultra on a 3 to 6 GiB card leaves textures on Auto and s
     mo::RenderOptions r; gp::Toggles t;
     const auto d = dev("GTX 1050 Ti", 2, 4096, false);
     aq::applyPick(aq::pickPreset(d), r, t);
+    mo::clampToDevice(r, d);   // what the game reads on a card without ray queries
     CHECK(r.textureQuality == -1);
     const aq::Shown s = aq::shownPreset(r, t, d);
     CHECK(s.preset == gp::Preset::Ultra);
@@ -107,9 +108,9 @@ TEST_CASE("auto quality/publish forces RT off on a card without it and the saved
 
 TEST_CASE("auto quality/saved graphics settings are detected and never overwritten") {
     CHECK_FALSE(aq::hasSavedGraphics(""));
-    CHECK_FALSE(aq::hasSavedGraphics("FITini\r\n[MechCommander2]\r\nPilotVideos=TRUE\r\nResolutionX=1920\r\nFITend\r\n"));
+    CHECK_FALSE(aq::hasSavedGraphics("FITini\r\n[MechCommander2]\r\nb PilotVideos = TRUE\r\nl ResolutionX = 1920\r\nFITend\r\n"));
     // An options.cfg from released 0.1 carries the graphics keys.
-    const std::string v01 = "FITini\r\n[MechCommander2]\r\nPilotVideos=TRUE\r\nShadowQuality=2\r\nSpatialAA=1\r\nRenderScale=1\r\nFITend\r\n";
+    const std::string v01 = "FITini\r\n[MechCommander2]\r\nb PilotVideos = TRUE\r\nl ShadowQuality = 2\r\nl SpatialAA = 1\r\nf RenderScale = 1\r\nFITend\r\n";
     CHECK(aq::hasSavedGraphics(v01));
     mo::RenderOptions o;
     mo::cfg::loadFromText(o, v01);
