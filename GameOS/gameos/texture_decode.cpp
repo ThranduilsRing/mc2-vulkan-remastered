@@ -352,6 +352,55 @@ size_t textureArrayLevelBytes(const TextureArrayCpu& a, uint32_t level) {
     return 0;
 }
 
+NativeFormat nativeUploadFormat(uint32_t f) {
+    switch (f) {
+        case 37: return {37, false, false, 0, 37};
+        case 43: return {43, false, true, 0, 43};
+        case 131: return {131, true, false, 8, 37};
+        case 132: return {132, true, true, 8, 43};
+        case 133: return {133, true, false, 8, 37};
+        case 134: return {134, true, true, 8, 43};
+        case 137: return {137, true, false, 16, 37};
+        case 138: return {138, true, true, 16, 43};
+        case 141: return {141, true, false, 16, 37};
+        case 143: case 144: return {f, true, false, 16, 0};   // BC6H floats: no RGBA8 form
+        case 145: return {145, true, false, 16, 37};
+        case 146: return {146, true, true, 16, 43};
+        default: return {};
+    }
+}
+
+bool buildBc7ArrayFromChains(TextureArrayCpu& a, std::span<const Bc7Chain> members) {
+    if (!a.width || !a.height || a.layers != members.size() || a.width > RenderCore::kKtxMaxEdge || a.height > RenderCore::kKtxMaxEdge) return false;
+    const auto chainLength = [](uint32_t w, uint32_t h) { uint32_t n = 1; for (; w > 1 || h > 1; w >>= (w > 1 ? 1u : 0u), h >>= (h > 1 ? 1u : 0u)) ++n; return n; };
+    std::vector<uint32_t> chain(members.size());
+    for (size_t k = 0; k < members.size(); ++k) {
+        const auto& m = members[k];
+        chain[k] = chainLength(m.width, m.height);
+        if (!m.blocks || !m.width || !m.height || m.width > a.width || m.height > a.height ||
+            m.blocks->size() != bc7ChainBytes(m.width, m.height, chain[k])) return false;
+    }
+    a.vkFormat = kVkFormatBc7Unorm;
+    a.levels.assign(chainLength(a.width, a.height), {});
+    for (uint32_t lvl = 0; lvl < a.levels.size(); ++lvl) {
+        const uint32_t lw = mipExtent(a.width, lvl), lh = mipExtent(a.height, lvl);
+        const size_t layerBytes = bc7LevelBytes(lw, lh), layerRow = size_t{(lw + 3) / 4} * 16u;
+        a.levels[lvl].assign(layerBytes * members.size(), 0);
+        for (size_t k = 0; k < members.size(); ++k) {
+            const auto& m = members[k];
+            const uint32_t src = std::min(lvl, chain[k] - 1u);
+            size_t offset = 0;
+            for (uint32_t i = 0; i < src; ++i) offset += bc7LevelBytes(mipExtent(m.width, i), mipExtent(m.height, i));
+            const uint32_t sw = mipExtent(m.width, src), sh = mipExtent(m.height, src);
+            const size_t srcRow = size_t{(sw + 3) / 4} * 16u;
+            if (srcRow > layerRow || (sh + 3) / 4 > (lh + 3) / 4) return false;
+            for (uint32_t row = 0; row < (sh + 3) / 4; ++row)
+                std::memcpy(a.levels[lvl].data() + k * layerBytes + row * layerRow, m.blocks->data() + offset + row * srcRow, srcRow);
+        }
+    }
+    return true;
+}
+
 std::vector<uint8_t> encodeTextureArray(uint64_t key, const TextureArrayCpu& a) {
     std::vector<uint8_t> bytes;
     size_t size = 56;
@@ -366,13 +415,13 @@ std::vector<uint8_t> encodeTextureArray(uint64_t key, const TextureArrayCpu& a) 
 
 bool decodeTextureArray(uint64_t key, std::span<const uint8_t> bytes, TextureArrayCpu& a) {
     if (bytes.size() < 56 || !a.width || !a.height || !a.layers || a.width > 16384 || a.height > 16384 ||
-        a.vkFormat != kVkFormatRgba8Unorm) return false;
+        (a.vkFormat != kVkFormatRgba8Unorm && a.vkFormat != kVkFormatBc7Unorm)) return false;
     const uint64_t fields[] = {key, 1, a.width, a.height, a.layers, a.vkFormat};
     for (size_t i = 0; i < 6; ++i) if (mc2cache::getLE(bytes, i * 8, 8) != fields[i]) return false;
     size_t offset = 48;
     uint32_t levels = 0;
     for (uint32_t w = a.width, h = a.height;; w = std::clamp(w / 2, 1u, a.width), h = std::clamp(h / 2, 1u, a.height)) {
-        const uint64_t size = uint64_t{w} * h * a.layers * 4;
+        const uint64_t size = textureArrayLevelBytes(a, levels);
         if (size > bytes.size() - 8 - offset) return false;
         offset += static_cast<size_t>(size); ++levels;
         if (w == 1 && h == 1) break;

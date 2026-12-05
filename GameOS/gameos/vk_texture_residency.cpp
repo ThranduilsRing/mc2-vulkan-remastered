@@ -16,6 +16,7 @@
 #include "utils/mc2log.h"
 #include "diagnostic_trace.h"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <utility>
 #include <chrono>
@@ -188,17 +189,19 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     constexpr auto need=VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     if ((properties.optimalTilingFeatures & need)!=need) {
         // A device without this BC format (BC6H has no RGBA8 form): decode the chain on the CPU and upload RGBA8 instead.
-        if (!blocks || layers!=1 || (image.vkFormat>=143 && image.vkFormat<=144)) return {};
+        if (!blocks || layers!=1 || !mc2tex::nativeUploadFormat(image.vkFormat).rgba8Fallback) return {};
         RenderCore::KtxImage decoded;
         decoded.alpha=image.alpha; decoded.width=image.width; decoded.height=image.height; decoded.isSrgb=image.isSrgb;
-        decoded.mipCount=image.mipCount; decoded.vkFormat=image.isSrgb ? 43u : 37u;
+        decoded.mipCount=image.mipCount; decoded.vkFormat=mc2tex::nativeUploadFormat(image.vkFormat).rgba8Fallback;
         for (int level=0;level<image.mipCount;++level) {
             std::vector<uint8_t> rgba;
             if (!RenderCore::ktxDecodeBlocksToRgba8(image,level,rgba)) return {};
             decoded.mipByteOffsets.push_back(decoded.pixels.size());
             decoded.pixels.insert(decoded.pixels.end(),rgba.begin(),rgba.end());
         }
-        std::fprintf(stderr,"[VK_RESIDENCY v1] bc_unsupported vkFormat=%u fallback=rgba8 %ux%u\n",image.vkFormat,w,h);
+        static std::atomic<uint64_t> loggedFormats{0};   // one line per unsupported format, not per texture
+        const uint64_t bit=1ull<<(image.vkFormat&63u);
+        if (!(loggedFormats.fetch_or(bit)&bit)) std::fprintf(stderr,"[VK_RESIDENCY v1] bc_unsupported vkFormat=%u fallback=rgba8 (logged once per format)\n",image.vkFormat);
         return upload(decoded,useMips,async,layers,arrayView,vegetation);
     }
     std::vector<VkBufferImageCopy> copies;
