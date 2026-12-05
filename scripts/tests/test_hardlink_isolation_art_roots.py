@@ -40,3 +40,29 @@ def test_art_gui_is_one_mutated_root_not_a_file_list():
     for rel in ("data/art/gui/mcl_cm_op1_1.tga", "data/art/gui/mcl_cm_op3_4.tga", "data/art/gui/mcl_cm_5.png",
                 "data/art/gui/mcl_mn_4.tga", "data/art/gui/some_future_sheet.tga"):
         assert chk.classify(rel) == "mutated"
+
+
+def test_fix_tree_kit_never_writes_through_a_hardlinked_destination(tmp_path):
+    """The kit copied each cooked file onto its install path in place: a hardlinked high-tier atlas changed in every install
+    sharing the inode. It must be replaced by a new directory entry instead."""
+    import ast
+    import os
+    tree = ast.parse((ROOT / "tools/examples/fix_tree_kit.py").read_text())
+    calls = [ast.unparse(n.func) + "(" + ", ".join(ast.unparse(a) for a in n.args) + ")"
+             for n in ast.walk(tree) if isinstance(n, ast.Call)]
+    assert "shutil.copy2(p, dest)" not in calls
+    assert "os.replace(pending, dest)" in calls
+    # the same write, run against a real hardlinked 256-tier atlas
+    other = tmp_path / "other/data/tgl/256/a_treeclump1.ktx2"
+    mine = tmp_path / "mine/data/tgl/256/a_treeclump1.ktx2"
+    other.parent.mkdir(parents=True)
+    mine.parent.mkdir(parents=True)
+    other.write_bytes(b"shared atlas")
+    os.link(other, mine)
+    src = tmp_path / "cooked.ktx2"
+    src.write_bytes(b"new cook")
+    pending = mine.with_name(mine.name + ".tmp")
+    import shutil
+    shutil.copy2(src, pending)
+    os.replace(pending, mine)
+    assert other.read_bytes() == b"shared atlas" and mine.read_bytes() == b"new cook"
