@@ -10,6 +10,7 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 
 #include"optionsarea.h"
 #include "Gates/gate.h"
+#include "model_override_registry.h"
 #include "Gates/gate_cold.h"   // str<>()
 #include "../GuiRuntime/GuiRuntime.h"
 #include "../GuiRuntime/PlayerFrontEnd.h"
@@ -826,6 +827,8 @@ void OptionsGraphics::drawPanel()
 					const gp::Row& row = gp::kRows[i];
 					if (static_cast<int>(row.section) != sec)
 						continue;
+					if (std::string_view(row.key) == "UpdatedTrees" && !ModelOverrideRegistry::instance().hasTreeModels())
+						continue;   // no tree models installed: the option would change nothing
 					beginRow(row.label, row.help);
 					if (row.ctl == gp::Ctl::Check)
 					{

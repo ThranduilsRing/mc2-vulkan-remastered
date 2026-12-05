@@ -225,6 +225,22 @@ int main(int argc, char** argv) {
         CHECK(q && q->manifestDir == "mods/bt2018-props/data/model_overrides" && q->sourceRelPath == "bt_quonset/lod0.glb");
         fs::remove_all(root);
     }
+    {   // A release install ships the tree manifest without the tree GLBs: no tree model counts as installed.
+        namespace fs = std::filesystem;
+        const auto root = fs::temp_directory_path() / "mc2-tree-probe-fixture";
+        fs::remove_all(root);
+        fs::create_directories(root / "data/model_overrides/island_tree_02");
+        const auto manifest = root / "data/model_overrides/models.json";
+        { std::ofstream out(manifest); out << R"({"overrides":[{"type":"model","replaces":"tree:tc1_1","renderOnly":true,"fallback":"stock","scale":1.0,"source":"island_tree_02/lod0.glb"}]})"; }
+        ModelOverrideRegistry r;
+        CHECK(r.mergeFromFile(manifest.generic_string(), "data/model_overrides") == 1);
+        r.probeTreeModels(root);
+        CHECK(!r.hasTreeModels());
+        { std::ofstream out(root / "data/model_overrides/island_tree_02/lod0.glb"); out << "glb"; }
+        r.probeTreeModels(root);
+        CHECK(r.hasTreeModels());
+        fs::remove_all(root);
+    }
     printf(failures ? "TESTS FAILED (%d)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

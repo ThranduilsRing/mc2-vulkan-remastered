@@ -10,6 +10,7 @@
 #pragma once
 #include "mc2_czstring.h"
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -60,6 +61,7 @@ struct ModelOverrideRecord {
     std::string sourceRelPath;    // pristine intact LOD0 (.glb/.gltf, manifest-relative)
     std::string manifestDir;      // directory from which this record's paths resolve
     float       scale = 1.0f;     // must be exactly 1.0
+    bool        sourcePresent = true;   // the install's own tree models: false when the GLB is not installed (the release ships none), so the stock tree draws
     std::vector<ModelOverrideLod> lods;        // pristine intact LOD1.. (ascending)
     ModelOverrideChain destroyed;              // pristine destroyed chain (optional)
     std::vector<ModelOverrideCondition> conditions;
@@ -93,6 +95,10 @@ public:
     // broadleafs are buildings that reuse the stock tree shapes).
     const ModelOverrideRecord* resolveBuilding(mc2::czstring shapeName) const;
     int count() const { return static_cast<int>(records_.size()); }
+    // True when at least one install tree model is on disk. False in a release install: Updated Trees then has nothing to switch to.
+    bool hasTreeModels() const { return treeModels_; }
+    // Marks each install tree record by whether its GLB exists under `root`/<manifestDir>.
+    void probeTreeModels(const std::filesystem::path& root);
     const std::string& manifestDir() const { return manifestDir_; }
     static ModelOverrideRegistry& instance();
     static void reloadForModLayers();   // in-session mod-layer switch: the next instance() merges the newly mounted providers
@@ -101,7 +107,11 @@ private:
     std::vector<ModelOverrideRecord> records_;
     std::vector<Selection> selections_;
     std::string manifestDir_;
+    bool treeModels_ = false;
 };
+
+// The Updated Trees option, honoured only when tree models are installed (otherwise stock trees, no cook, no load errors).
+bool updatedTreesActive();
 
 // Mounted mod roots ("mods/<id>"), lowest priority first, in the order the file VFS mounts
 // them (mclib/vfs.cpp InitModSearchPaths): MC2_MOD_DEPS and the active mod.json's
