@@ -9,6 +9,7 @@
 #if defined(__i386__) || defined(__x86_64__)
 #include <x86intrin.h>
 #endif
+
 #define __forceinline inline __attribute__((always_inline))
 #define __cdecl
 #define __stdcall
@@ -25,3 +26,12 @@ inline unsigned char _BitScanForward(unsigned long* index, unsigned long mask)
     return 1;
 }
 #endif
+
+inline unsigned long long mc2ReadCycleCounter()
+{
+#if defined(_MSC_VER) || defined(__i386__) || defined(__x86_64__)
+    return __rdtsc();
+#else
+    return __builtin_readcyclecounter();
+#endif
+}

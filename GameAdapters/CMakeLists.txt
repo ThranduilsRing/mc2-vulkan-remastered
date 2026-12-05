@@ -12,6 +12,7 @@ add_library(gameadapters STATIC
 )
 
 target_link_libraries(gameadapters PUBLIC rendercore renderworld)
+target_link_libraries(gameadapters PRIVATE SDL3::SDL3)
 
 # Adapter .cpp reaches game-side headers + GOS internal headers. This
 # is the ONLY library where the firewall script allows such reach-through.
