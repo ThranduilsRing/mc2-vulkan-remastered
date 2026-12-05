@@ -411,4 +411,18 @@ void draw() {
     pollShaders();
 }
 
+bool requestReload(const char* group) {
+    if (s_job.valid() || !group) return false;
+    auto& groups = shaderGroups();
+    for (int i = 0; i < static_cast<int>(groups.size()); ++i)
+        if (std::string_view(groups[i].name) == group) { startCompile(i); return true; }
+    return false;
+}
+
+std::string reloadStatus() {
+    std::string text;
+    for (const auto& g : shaderGroups()) text += std::string(g.name) + ": " + g.status + "; ";
+    return text;
+}
+
 }  // namespace TuneMode

@@ -25,6 +25,13 @@
 #include "RenderCore/FramePackets.h"
 #include "GuiRuntime/GraphicsOptionsWindow_internal.h"
 #include "GuiRuntime/GuiRuntime.h"
+#include "GuiRuntime/TuneMode.h"
+#include "gos_terrain_lighting.h"
+#include "vk_render_infra.h"
+#include "utils/terrain_daylight.h"
+#include "mclib/lighting_state.h"
+#include "RenderCore/axis_convert.h"
+#include <zlib.h>
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -35,12 +42,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <array>
+#include <algorithm>
 #include <memory>
 #include <optional>
 
 extern void gos_CreateRenderer(graphics::RenderWindowHandle, int, int);
 extern void gos_DestroyRenderer();
 extern void gos_SetPropLightContract(const float*, const float*, float, const float*);
+void gos_SetNightState(bool isNight, float nightFactor);
+void gos_SetTerrainDaylightLevel(float level);
 extern uint32_t g_mc2RenderFrame;
 extern FastFile** fastFiles;
 extern long maxFastFiles;
@@ -157,25 +171,26 @@ struct PatchWater {
     }
 };
 
-// Only mesh construction is local: the batcher owns materials and GPU uploads.
+// Only mesh construction is local: the batcher owns materials and GPU uploads. Meshes are in MC2 world space (z up).
 std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
     auto mesh = std::make_unique<TG_TypeMultiShape>();
     mesh->AllocateImportedShapes(1);
     std::vector<TG_TypeVertex> vertices;
     std::vector<TG_TypeTriangle> triangles;
     const int rows = plane ? 1 : 32, cols = plane ? 1 : 64;
+    constexpr float kRadius = 10.0f;
     for (int y = 0; y <= rows; ++y) for (int x = 0; x <= cols; ++x) {
         const float u = float(x) / cols, v = float(y) / rows;
         const float theta = u * 6.28318530718f, phi = v * 3.14159265359f;
-        glm::vec3 n = plane ? glm::vec3(0, 1, 0) :
-            glm::vec3(std::sin(phi) * std::cos(theta), std::cos(phi), std::sin(phi) * std::sin(theta));
-        glm::vec3 p = plane ? glm::vec3((u - .5f) * 80, 0, (.5f - v) * 80) :
-            n * 20.0f + glm::vec3(0, 20, 0);
+        glm::vec3 n = plane ? glm::vec3(0, 0, 1) :
+            glm::vec3(std::sin(phi) * std::cos(theta), std::sin(phi) * std::sin(theta), std::cos(phi));
+        glm::vec3 p = plane ? glm::vec3((u - .5f) * 40, (.5f - v) * 40, 0) : n * kRadius + glm::vec3(0, 0, kRadius);
         vertices.push_back({p, n, 0xffffffffu});
     }
     for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x) {
         const uint32_t a = y * (cols + 1) + x, b = a + cols + 1;
-        const uint32_t indices[6] = {a, a + 1, b, a + 1, b + 1, b};
+        // Winding that faces outward in z-up space.
+        const uint32_t indices[6] = {a, b, a + 1, a + 1, b, b + 1};
         for (int t = 0; t < 2; ++t) {
             TG_TypeTriangle tri{};
             float uv[6];
@@ -197,24 +212,206 @@ std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
     mesh->SetImportedTextures(1, &texture, &alpha);
     return mesh;
 }
+
+// A stock TGL object drawn through the static-prop batcher (the path buildings, turrets and trees take in a mission).
+struct StockProp {
+    const char* file;
+    glm::vec3 position{};
+    TG_TypeMultiShape type;
+    std::unique_ptr<TG_MultiShape> shape;
+    std::vector<DWORD> textures;
+    bool loaded = false;
+
+    bool load() {
+        if (type.LoadBinaryCopy(file) != 0) return false;
+        for (DWORD i = 0; i < type.GetNumTextures(); ++i) {
+            char name[256]{};
+            if (type.GetTextureName(i, name, sizeof(name)) != 0) continue;
+            const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
+            const auto handle = mc2::textures::load(path.c_str(), gos_Texture_Alpha, gosHint_DontShrink);
+            type.SetTextureHandle(i, handle);
+            if (handle != 0xffffffffu) textures.push_back(handle);
+        }
+        shape.reset(type.CreateFrom());
+        return loaded = shape != nullptr;
+    }
+    void release() {
+        shape.reset();
+        for (const auto handle : textures) mc2::textures::release(handle);
+        textures.clear();
+    }
+};
+
+float groundAt(const PatchHeights& heights, float x, float y) {
+    const float fx = std::clamp((x + kHalfMap) / kTerrainStep, 0.f, float(kPatchSide - 1) - 1e-3f);
+    const float fy = std::clamp((kHalfMap - y) / kTerrainStep, 0.f, float(kPatchSide - 1) - 1e-3f);
+    const int ix = int(fx), iy = int(fy);
+    const float tx = fx - ix, ty = fy - iy;
+    const auto h = [&](int xx, int yy) { return heights[yy * kPatchSide + xx]; };
+    return (h(ix, iy) * (1 - tx) + h(ix + 1, iy) * tx) * (1 - ty) + (h(ix, iy + 1) * (1 - tx) + h(ix + 1, iy + 1) * tx) * ty;
+}
+
+// Terrain base colour from height above the water line: sand, grass, dirt, rock. Stands in for the mission colormap.
+std::vector<uint8_t> makeColormap(const PatchHeights& heights, float waterElevation, int side) {
+    std::vector<uint8_t> rgba(size_t(side) * side * 4);
+    for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) {
+        const float x = (float(i) + .5f) / side * 2 * kHalfMap - kHalfMap;
+        const float y = kHalfMap - (float(j) + .5f) / side * 2 * kHalfMap;
+        const float above = groundAt(heights, x, y) - waterElevation;
+        const float grass[3] = {70, 104, 52}, sand[3] = {176, 160, 118}, rock[3] = {112, 106, 98};
+        float c[3];
+        const float s = std::clamp(above / 6.f, 0.f, 1.f), r = std::clamp((above - 30.f) / 40.f, 0.f, 1.f);
+        for (int k = 0; k < 3; ++k) c[k] = (sand[k] * (1 - s) + grass[k] * s) * (1 - r) + rock[k] * r;
+        const float noise = .9f + .1f * std::sin(i * 2.7f) * std::sin(j * 3.1f);
+        uint8_t* px = &rgba[(size_t(j) * side + i) * 4];
+        for (int k = 0; k < 3; ++k) px[k] = uint8_t(std::clamp(c[k] * noise, 0.f, 255.f));
+        px[3] = 255;
+    }
+    return rgba;
+}
+
+// Lighting the way a mission camera publishes it, through the same producers the renderer reads.
+struct Lighting {
+    float dir[3]{};
+    void apply(const toy_scene::LightPreset& preset) {
+        mc2::lighting::LightingState state;
+        state.pitch = preset.pitch; state.yaw = preset.yaw;
+        mc2::lighting::sunDirFromAngles(state.pitch, state.yaw, state.sunDir);
+        gos_SetTerrainLightDir(state.sunDir[0], state.sunDir[1], state.sunDir[2]);
+        RenderCore::LegacyMissionLighting in;
+        in.cameraDirection = {state.sunDir[0], state.sunDir[1], state.sunDir[2]};
+        gos_GetTerrainLightDir(&dir[0], &dir[1], &dir[2]);
+        in.effectiveDirection = {dir[0], dir[1], dir[2]};
+        const float flatIntensity = std::clamp(state.sunDir[2], 0.f, 1.f);
+        for (int c = 0; c < 3; ++c) {
+            in.directionalColor[c] = preset.sun[c] / 255.f;
+            in.ambientColor[c] = preset.ambient[c] / 255.f;
+            in.flatLight[c] = std::min(1.f, (preset.sun[c] * flatIntensity + preset.ambient[c]) / 255.f);
+        }
+        in.sunZ = flatIntensity;
+        in.authoredPitch = preset.pitch;
+        in.night = preset.night;
+        in.nightFactor = preset.nightFactor;
+        in.daylightLevel = terrain_daylight::level(preset.pitch, preset.night, preset.nightFactor);
+        visualTuning_setMissionLighting(in);
+        gos_SetTerrainMissionFlatLight(in.flatLight[0], in.flatLight[1], in.flatLight[2]);
+        gos_SetNightState(preset.night, preset.nightFactor);
+        gos_SetTerrainDaylightLevel(in.daylightLevel);
+        const float sun[3] = {float(preset.sun[0]), float(preset.sun[1]), float(preset.sun[2])};
+        const float ambient[3] = {float(preset.ambient[0]), float(preset.ambient[1]), float(preset.ambient[2])};
+        gos_SetPropLightContract(sun, ambient, 0, dir);
+    }
+};
+
+// Minimal PNG writer: the capture hook emits a bottom-up PPM; a lane wants one openable picture.
+bool writePngFromPpm(const std::string& ppm, const std::string& png) {
+    std::ifstream in(ppm, std::ios::binary);
+    std::string magic;
+    int width = 0, height = 0, maxval = 0;
+    if (!(in >> magic >> width >> height >> maxval) || magic != "P6" || width <= 0 || height <= 0) return false;
+    in.get();
+    std::vector<unsigned char> raw(size_t(width) * height * 3);
+    in.read(reinterpret_cast<char*>(raw.data()), std::streamsize(raw.size()));
+    if (size_t(in.gcount()) != raw.size()) return false;
+    std::vector<unsigned char> scan;
+    scan.reserve(size_t(height) * (width * 3 + 1));
+    for (int y = height - 1; y >= 0; --y) {   // the dump is bottom-up
+        scan.push_back(0);
+        scan.insert(scan.end(), raw.begin() + size_t(y) * width * 3, raw.begin() + size_t(y + 1) * width * 3);
+    }
+    uLongf packedSize = compressBound(uLong(scan.size()));
+    std::vector<unsigned char> packed(packedSize);
+    if (compress2(packed.data(), &packedSize, scan.data(), uLong(scan.size()), 6) != Z_OK) return false;
+    std::ofstream out(png, std::ios::binary);
+    if (!out) return false;
+    const auto put32 = [](std::vector<unsigned char>& v, uint32_t x) {
+        for (int s = 24; s >= 0; s -= 8) v.push_back(uint8_t(x >> s));
+    };
+    const auto chunk = [&](const char* type, const std::vector<unsigned char>& data) {
+        std::vector<unsigned char> body(type, type + 4);
+        body.insert(body.end(), data.begin(), data.end());
+        std::vector<unsigned char> head;
+        put32(head, uint32_t(data.size()));
+        out.write(reinterpret_cast<const char*>(head.data()), 4);
+        out.write(reinterpret_cast<const char*>(body.data()), std::streamsize(body.size()));
+        std::vector<unsigned char> tail;
+        put32(tail, uint32_t(crc32(0, body.data(), uInt(body.size()))));
+        out.write(reinterpret_cast<const char*>(tail.data()), 4);
+    };
+    out.write("\x89PNG\r\n\x1a\n", 8);
+    std::vector<unsigned char> header;
+    put32(header, uint32_t(width)); put32(header, uint32_t(height));
+    header.insert(header.end(), {8, 2, 0, 0, 0});
+    chunk("IHDR", header);
+    chunk("IDAT", std::vector<unsigned char>(packed.begin(), packed.begin() + packedSize));
+    chunk("IEND", {});
+    return bool(out);
+}
+
+double msSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
+
+struct Options {
+    bool headless = false, ui = true, tune = false;
+    int frames = 0, captureAt = 6;
+    std::string capture, screenshot, preset = "day", camera = "low";
+    std::string reload;   // shader group to recompile after the scene is up
+    int reloadAt = 20;
+};
+
+bool parseArgs(int argc, char** argv, Options& o) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        const auto value = [&](std::string& dst) { if (i + 1 >= argc) return false; dst = argv[++i]; return true; };
+        const auto number = [&](int& dst, int lo, int hi) {
+            if (i + 1 >= argc) return false;
+            char* end = nullptr;
+            const long v = std::strtol(argv[++i], &end, 10);
+            if (*end || v < lo || v > hi) return false;
+            dst = int(v);
+            return true;
+        };
+        if (a == "--headless") o.headless = true;
+        else if (a == "--frames") { if (!number(o.frames, 1, 100000)) return false; }
+        else if (a == "--capture-at") { if (!number(o.captureAt, 1, 100000)) return false; }
+        else if (a == "--screenshot") { if (!value(o.screenshot)) return false; }
+        else if (a == "--capture") { if (!value(o.capture)) return false; }
+        else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; }
+        else if (a == "--camera") { toy_scene::OrbitCamera probe; if (!value(o.camera) || !toy_scene::parseCameraSpec(o.camera, probe)) return false; }
+        else if (a == "--ui") o.ui = true;
+        else if (a == "--no-ui") o.ui = false;
+        else if (a == "--tune") o.tune = true;
+        else if (a == "--reload") { if (!value(o.reload)) return false; }
+        else if (a == "--reload-at") { if (!number(o.reloadAt, 1, 100000)) return false; }
+        else return false;
+    }
+    if (!o.capture.empty()) {
+        o.headless = true;
+        o.ui = false;
+        o.screenshot = o.capture + ".ppm";
+        if (!o.frames) o.frames = o.captureAt + 2;
+        o.frames = std::max(o.frames, o.captureAt + 1);
+    } else if (!o.screenshot.empty() && !o.frames) {
+        o.captureAt = 3;
+        o.frames = 12;
+    }
+    return !(o.headless && !o.frames);
+}
 }
 
 int main(int argc, char** argv) {
     const auto start = std::chrono::steady_clock::now();
-    bool headless = false;
-    int frames = 0;
-    const char* screenshot = nullptr;
-    for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "--headless")) headless = true;
-        else if (!std::strcmp(argv[i], "--frames") && i + 1 < argc) {
-            char* end = nullptr;
-            const long count = std::strtol(argv[++i], &end, 10);
-            if (*end || count < 1 || count > 10000) return 2;
-            frames = int(count);
-        } else if (!std::strcmp(argv[i], "--screenshot") && i + 1 < argc) screenshot = argv[++i];
-        else { std::fprintf(stderr, "Usage: mc2_toy_scene [--headless --frames N --screenshot file.ppm]\n"); return 2; }
+    Options options;
+    if (!parseArgs(argc, argv, options)) {
+        std::fprintf(stderr,
+            "Usage: mc2_toy_scene [--capture out.png] [--frames N] [--capture-at N] [--preset day|dusk|night] "
+            "[--camera low|cinematic|mid|high|yaw,elev,dist] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
+            "[--headless --frames N --screenshot file.ppm]\n");
+        return 2;
     }
-    if (headless && !frames) return 2;
+    const bool headless = options.headless;
+    const char* screenshot = options.screenshot.empty() ? nullptr : options.screenshot.c_str();
     std::optional<mc2::gate::ScopedOverride<"MC2_WINDOW_OFFSCREEN">> offscreen;
     std::optional<mc2::gate::ScopedOverride<"MC2_NO_CURSOR_GRAB">> noCursor;
     std::optional<mc2::gate::ScopedOverride<"MC2_VK_PRESENT_DUMP_PPM">> dumpPath;
@@ -223,7 +420,7 @@ int main(int argc, char** argv) {
         offscreen.emplace("1");
         noCursor.emplace("1");
     }
-    const auto captureFrame = std::to_string(frames > 0 ? std::min(frames, 3) : 3);
+    const auto captureFrame = std::to_string(options.captureAt);
     if (screenshot) {
         dumpPath.emplace(screenshot);
         dumpFrame.emplace(captureFrame.c_str());
@@ -239,6 +436,7 @@ int main(int argc, char** argv) {
     auto& context = mc2vk::getOrCreateEngineVulkanContext();
     auto& present = mc2vk::getOrCreateEnginePresentVk();
     if (!context.valid() || !present.valid() || !getGosPostProcess()) return 1;
+    const double deviceMs = msSince(start);
     visualTuning_applyProfile("toy_scene");
     context.beginFrame();
     StockArchives archives;
@@ -247,7 +445,7 @@ int main(int argc, char** argv) {
     const bool stockTerrain = loadTerrainPatch(heights, heightDatum);
     PatchWater water;
     if (stockTerrain) water.load(heights, heightDatum);
-    std::printf("toy_scene terrain=%s\n", stockTerrain ? "mc2_01" : "flat preview");
+    std::printf("toy_scene terrain=%s water_elevation=%.2f\n", stockTerrain ? "mc2_01" : "flat preview", water.elevation);
     mc2::textures::startSources();
     TG_TypeMultiShape atlasType;
     TG_AnimateShape atlasWalk;
@@ -267,20 +465,26 @@ int main(int argc, char** argv) {
     }
     std::printf("toy_scene mech=%s\n", atlas ? "Atlas walk" : "unavailable");
     auto& batcher = GpuStaticPropBatcher::instance();
-    TG_TypeMultiShape pineType;
-    std::unique_ptr<TG_MultiShape> pine;
-    std::vector<DWORD> pineTextures;
-    if (pineType.LoadBinaryCopy("data/tgl/pine1.tgl") == 0) {
-        for (DWORD i = 0; i < pineType.GetNumTextures(); ++i) {
-            char name[256]{};
-            if (pineType.GetTextureName(i, name, sizeof(name)) != 0) continue;
-            const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
-            const auto handle = mc2::textures::load(path.c_str(), gos_Texture_Alpha, gosHint_DontShrink);
-            pineType.SetTextureHandle(i, handle);
-            if (handle != 0xffffffffu) pineTextures.push_back(handle);
+    // The objects are placed on land above the water line, spread around the patch centre.
+    const float landLine = water.recipes.empty() ? -1e9f : water.elevation + 3.f;
+    const auto place = [&](float preferredX, float preferredY) {
+        for (int ring = 0; ring < 12; ++ring) for (int step = 0; step < 16; ++step) {
+            const float a = step * 6.2831853f / 16.f;
+            const float x = std::clamp(preferredX + ring * 14.f * std::cos(a), -kHalfMap + 24.f, kHalfMap - 24.f);
+            const float y = std::clamp(preferredY + ring * 14.f * std::sin(a), -kHalfMap + 24.f, kHalfMap - 24.f);
+            if (groundAt(heights, x, y) >= landLine) return glm::vec3(x, y, groundAt(heights, x, y));
         }
-        pine.reset(pineType.CreateFrom());
-    }
+        return glm::vec3(preferredX, preferredY, groundAt(heights, preferredX, preferredY));
+    };
+    const glm::vec3 mechSpot = place(-30, 10), sphereSpot = place(0, -60);
+    StockProp props[] = {{"data/tgl/pine1.tgl", place(70, 30)},
+                         {"data/tgl/mediumautocannonturret.tgl", place(50, -50)},
+                         {"data/tgl/d_spotlightcontrol.tgl", place(-80, -40)},
+                         {"data/tgl/d_lightpost.tgl", place(-60, 60)}};
+    for (auto& prop : props) std::printf("toy_scene prop=%s %s at %.0f,%.0f,%.1f\n", prop.file, prop.load() ? "loaded" : "unavailable",
+                                         prop.position.x, prop.position.y, prop.position.z);
+    std::printf("toy_scene mech at %.0f,%.0f,%.1f sphere at %.0f,%.0f,%.1f\n", mechSpot.x, mechSpot.y, mechSpot.z,
+                sphereSpot.x, sphereSpot.y, sphereSpot.z);
     std::unique_ptr<TG_TypeMultiShape> mesh;
     std::vector<GpuStaticPropInstance> casters;
     ModelOverrideRecord material;
@@ -301,7 +505,7 @@ int main(int argc, char** argv) {
     if (std::filesystem::is_regular_file(atlasAlbedo))
         std::snprintf(albedo, sizeof(albedo), "%s", atlasAlbedo);
     std::vector<std::string> textures;
-    for (const auto* root : {"data", "mods"}) {
+    if (options.ui) for (const auto* root : {"data", "mods"}) {
         std::error_code error;
         std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, error), end;
         while (!error && it != end) {
@@ -314,78 +518,100 @@ int main(int argc, char** argv) {
         }
     }
     std::sort(textures.begin(), textures.end());
+    const auto colormap = makeColormap(heights, water.recipes.empty() ? -1e9f : water.elevation, 64);
+    gos_terrain_lighting::mission_init(kPatchSide * kPatchSide, 256);
     toy_scene::OrbitCamera camera;
-    camera.target = {{0, 20, 0}};
-    if (atlas || pine) camera.distance = 160.f;
-    std::array<float, 3> sun{{-.4f, .3f, .8f}};
+    toy_scene::parseCameraSpec(options.camera, camera);
+    camera.target = {{0, 0, groundAt(heights, 0, 0) + 14.f}};
+    const toy_scene::LightPreset* preset = toy_scene::findPreset(options.preset);
+    int presetIndex = int(preset - toy_scene::kPresets);
+    Lighting lighting;
+    if (options.tune) tune_mode::setActive(true);
+    const double assetsMs = msSince(start);
     bool running = true, ok = true;
     while (running) {
-        const auto elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+        const float elapsed = float(msSince(start) / 1000.0);
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
             if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) running = false;
         }
         if (!running) break;
-        if (headless && std::chrono::steady_clock::now() - start > std::chrono::seconds(30)) { ok = false; break; }
+        if (headless && msSince(start) > 60000) { ok = false; break; }
         ++g_mc2RenderFrame;
         ++turn;
         GuiRuntime::NewFrame();
-        ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
-        ImGui::Begin("Toy Scene - production material");
-        rebuild |= ImGui::Checkbox("Plane preset", &plane);
-        ImGui::SliderAngle("Orbit yaw", &camera.yaw);
-        ImGui::SliderFloat("Elevation", &camera.elevation, 1, 89.9f);
-        ImGui::SliderFloat("Distance", &camera.distance, 30, 300);
-        ImGui::SliderFloat3("Sun direction", sun.data(), -1, 1);
-        auto picker = [&](const char* label, char* path) {
-            if (ImGui::BeginCombo(label, *path ? path : "Unassigned")) {
-                if (ImGui::Selectable("Unassigned", !*path)) { *path = 0; rebuild = true; }
-                for (const auto& file : textures) if (ImGui::Selectable(file.c_str(), file == path)) {
-                    std::snprintf(path, 512, "%s", file.c_str()); rebuild = true;
-                }
-                ImGui::EndCombo();
+        if (options.ui) {
+            ImGui::SetNextWindowPos(ImVec2(16, 16), ImGuiCond_FirstUseEver);
+            ImGui::SetNextWindowSize(ImVec2(340, 0), ImGuiCond_FirstUseEver);
+            ImGui::Begin("Toy Scene - production material");
+            rebuild |= ImGui::Checkbox("Plane preset", &plane);
+            for (int p = 0; p < int(std::size(toy_scene::kPresets)); ++p) {
+                if (p) ImGui::SameLine();
+                if (ImGui::RadioButton(toy_scene::kPresets[p].name, &presetIndex, p)) preset = &toy_scene::kPresets[p];
             }
-            ImGui::PushID(label);
-            ImGui::InputText("File", path, 512);
-            ImGui::PopID();
-        };
-        picker("Albedo (stock / mods)", albedo);
-        picker("Normal (stock / mods)", normal);
-        picker("ORM (stock / mods)", orm);
-        rebuild |= ImGui::SliderFloat("Roughness", &params.roughness, 0, 1);
-        rebuild |= ImGui::SliderFloat("Metallic", &params.metallic, 0, 1);
-        rebuild |= ImGui::SliderFloat("Normal strength", &params.normalStrength, 0, 2);
-        rebuild |= ImGui::SliderFloat("AO strength", &params.aoStrength, 0, 1);
-        rebuild |= ImGui::SliderFloat2("UV scale", params.uvScale, .1f, 10);
-        rebuild |= ImGui::Button("Apply texture set");
-        if (ImGui::Button("Shader tuning")) tune_mode::setActive(!tune_mode::active());
-        ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
-        ImGui::TextUnformatted(atlas ? "Mech: Atlas walk" : "Mech: unavailable");
-        ImGui::TextUnformatted(pine ? "Prop: pine1" : "Prop: unavailable");
-        ImGui::TextUnformatted(water.recipes.empty() ? "Water: unavailable" : "Water: mc2_01 shoreline");
-        ImGui::End();
+            for (const auto& bookmark : toy_scene::kBookmarks) {
+                if (ImGui::Button(bookmark.name)) toy_scene::parseCameraSpec(bookmark.name, camera);
+                ImGui::SameLine();
+            }
+            ImGui::NewLine();
+            ImGui::SliderAngle("Orbit yaw", &camera.yaw);
+            ImGui::SliderFloat("Elevation", &camera.elevation, 1, 89.9f);
+            ImGui::SliderFloat("Distance", &camera.distance, 30, 400);
+            auto picker = [&](const char* label, char* path) {
+                if (ImGui::BeginCombo(label, *path ? path : "Unassigned")) {
+                    if (ImGui::Selectable("Unassigned", !*path)) { *path = 0; rebuild = true; }
+                    for (const auto& file : textures) if (ImGui::Selectable(file.c_str(), file == path)) {
+                        std::snprintf(path, 512, "%s", file.c_str()); rebuild = true;
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::PushID(label);
+                ImGui::InputText("File", path, 512);
+                ImGui::PopID();
+            };
+            picker("Albedo (stock / mods)", albedo);
+            picker("Normal (stock / mods)", normal);
+            picker("ORM (stock / mods)", orm);
+            rebuild |= ImGui::SliderFloat("Roughness", &params.roughness, 0, 1);
+            rebuild |= ImGui::SliderFloat("Metallic", &params.metallic, 0, 1);
+            rebuild |= ImGui::SliderFloat("Normal strength", &params.normalStrength, 0, 2);
+            rebuild |= ImGui::SliderFloat("AO strength", &params.aoStrength, 0, 1);
+            rebuild |= ImGui::SliderFloat2("UV scale", params.uvScale, .1f, 10);
+            rebuild |= ImGui::Button("Apply texture set");
+            if (ImGui::Button("Shader tuning")) tune_mode::setActive(!tune_mode::active());
+            ImGui::TextUnformatted(stockTerrain ? "Terrain: mc2_01" : "Terrain: flat preview");
+            ImGui::TextUnformatted(atlas ? "Mech: Atlas walk" : "Mech: unavailable");
+            ImGui::TextUnformatted(water.recipes.empty() ? "Water: unavailable" : "Water: mc2_01 shoreline");
+            ImGui::End();
+        }
+        if (!options.reload.empty() && g_mc2RenderFrame == static_cast<uint32_t>(options.reloadAt))
+            std::printf("toy_scene reload group=%s requested=%d\n", options.reload.c_str(), TuneMode::requestReload(options.reload.c_str()) ? 1 : 0);
+        if (!options.reload.empty() && g_mc2RenderFrame > static_cast<uint32_t>(options.reloadAt) && g_mc2RenderFrame % 30 == 0)
+            std::printf("toy_scene reload status=%s swap=%s\n", TuneMode::reloadStatus().c_str(), mc2vk::infra::moduleReloadStatus().c_str());
         if (rebuild) {
             context.waitIdle("toy material update");
             batcher.onMapUnload();
             mesh = makeMesh(plane);
             params.albedoPath = albedo; params.normalPath = normal; params.ormPath = orm;
             batcher.registerMultiShape(mesh.get(), true, &material);
-            if (pine) batcher.registerMultiShape(&pineType, false, nullptr, true);
+            for (auto& prop : props) if (prop.loaded) batcher.registerMultiShape(&prop.type, false, nullptr, true);
             batcher.finalizeGeometry();
             casters.assign(1, {});
             auto& preview = casters.front();
             for (int i = 0; i < 4; ++i) preview.modelMatrix[i * 5] = 1;
+            preview.modelMatrix[3] = sphereSpot.x; preview.modelMatrix[7] = sphereSpot.y;
+            preview.modelMatrix[11] = sphereSpot.z + (plane ? 1.f : 0.f);
             preview.actorTint = mc2::prop_light::kNeutral | 0xffffu;
-            if (pine) {
-                glm::vec3 position(46, 0, 0);
+            for (auto& prop : props) {
+                if (!prop.loaded) continue;
+                glm::vec3 position = prop.position;
                 glm::quat rotation(1, 0, 0, 0);
-                pine->TransformMultiShape_HierarchyOnly(&position, &rotation);
-                for (int i = 0; i < pine->GetNumShapes(); ++i) {
-                    const auto* leaf = pine->GetShapeRec(i);
+                prop.shape->TransformMultiShape_HierarchyOnly(&position, &rotation);
+                for (int i = 0; i < prop.shape->GetNumShapes(); ++i) {
+                    const auto* leaf = prop.shape->GetShapeRec(i);
                     GpuStaticPropInstance instance{};
-                    if (leaf->node && pineType.GetTypeNode(i)->GetNodeType() == SHAPE_NODE &&
+                    if (leaf->node && prop.type.GetTypeNode(i)->GetNodeType() == SHAPE_NODE &&
                         batcher.buildRecipeFromShape(leaf->node.get(), leaf->shapeToWorld, 0, 0, 0, &instance))
                         casters.push_back(instance);
                 }
@@ -393,21 +619,15 @@ int main(int argc, char** argv) {
             rebuild = false;
         }
         const auto view = camera.view();
-        const glm::vec3 eye(-view.eye[0], view.eye[2], view.eye[1]);
-        const glm::vec3 target(-camera.target[0], camera.target[2], camera.target[1]);
-        const auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 1000.f, 1.f);
-        const glm::vec3 up(-view.up[0], view.up[2], view.up[1]);
+        glm::vec3 eye, target, up;
+        mc2ToRender(eye, glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
+        mc2ToRender(target, glm::vec3(camera.target[0], camera.target[1], camera.target[2]));
+        mc2ToRender(up, glm::vec3(view.up[0], view.up[1], view.up[2]));
+        const auto projection = glm::perspectiveRH_ZO(glm::radians(45.0f), 1280.f / 720.f, 5000.f, 1.f);
         const auto vp = projection * glm::lookAtRH(eye, target, up);
         const auto vpRows = glm::transpose(vp);
-        const glm::vec3 requestedSun(sun[0], sun[1], sun[2]);
-        const auto lightDir = glm::dot(requestedSun, requestedSun) > 0.0001f
-            ? glm::normalize(requestedSun) : glm::vec3(0, 0, 1);
-        const std::array<float, 3> ambient{{.18f, .2f, .25f}};
-        auto lighting = visualTuning_environment().lighting;
-        lighting.ambientColor = ambient;
-        std::copy_n(&lightDir.x, 3, lighting.effectiveDirection.begin());
-        lighting.sunZ = std::max(0.f, lightDir.z);
-        visualTuning_setMissionLighting(lighting);
+        lighting.apply(*preset);
+        const glm::vec3 lightDir(lighting.dir[0], lighting.dir[1], lighting.dir[2]);
         gos_SetWorldToClipGL(glm::transpose(vp));
         gos_SetTerrainCameraPos(view.eye[0], view.eye[1], view.eye[2]);
         if (auto* packets = RenderCore::framePackets().begin(g_mc2RenderFrame)) {
@@ -423,14 +643,30 @@ int main(int argc, char** argv) {
             packets->addView(packet);
             RenderCore::framePackets().publish();
         }
-        const float light[3] = {1, .95f, .88f};
-        gos_SetPropLightContract(light, ambient.data(), 0, &lightDir.x);
+        // Local lights (night lamp and searchlight) join the shared terrain/object light pool, as a mission's lamps do.
+        gos_terrain_lighting::BeginFrame();
+        if (preset->night) {
+            const auto& lamp = props[3], & searchlight = props[2];
+            gos_terrain_lighting::GpuTerrainLight pool{};
+            pool.position[0] = lamp.position.x; pool.position[1] = lamp.position.y; pool.position[2] = lamp.position.z + 22.f;
+            pool.lightType = 3u;
+            pool.color[0] = 1.f; pool.color[1] = .82f; pool.color[2] = .55f;
+            pool.closeDistance = 0; pool.farDistance = 120; pool.oneOverDistance = 1.f / 120.f; pool.intensity = 1.6f;
+            gos_terrain_lighting::QueueBeaconLight(pool);
+            pool.position[0] = searchlight.position.x; pool.position[1] = searchlight.position.y; pool.position[2] = searchlight.position.z + 30.f;
+            const glm::vec3 aim = glm::normalize(glm::vec3(.8f, .35f, -.5f));
+            pool.lightType = gos_terrain_lighting::PackPoolLightType(2u, aim.x, aim.y, aim.z, .9f, 0u);
+            pool.color[0] = .85f; pool.color[1] = .92f; pool.color[2] = 1.f;
+            pool.farDistance = 260; pool.oneOverDistance = 1.f / 260.f; pool.intensity = 2.4f;
+            gos_terrain_lighting::QueueBeaconLight(pool);
+        }
+        gos_terrain_lighting::PackAndDispatch();
         for (const auto& instance : casters) batcher.submitCachedInstance(instance);
         bool mechSubmitted = false;
         if (atlas) {
             const auto frame = static_cast<long>(elapsed * atlasWalk.GetFrameRate()) % atlasWalk.GetNumFrames();
             atlas->SetFrameNum(static_cast<float>(frame));
-            glm::vec3 position(-35, 0, 0);
+            glm::vec3 position = mechSpot;
             glm::quat rotation(1, 0, 0, 0);
             atlas->TransformMultiShape_HierarchyOnly(&position, &rotation);
             GpuMechSubmitDesc mech{};
@@ -444,21 +680,16 @@ int main(int argc, char** argv) {
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data(),
                                        static_cast<unsigned int>(casters.size()));
         mc2_vk_shadow_island_submit_frame();
-        const uint8_t color[4] = {100, 105, 110, 255};
         const Mc2TerrainTier1Patch patch{0, 0, kPatchSide - 1, kPatchSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
+        mc2_terrain_tier1_fill_shared_params(&terrain, nullptr);   // lighting, tints, shadows, light pool: the game's producers
         terrain.patches = &patch; terrain.patchCount = 1;
         terrain.mapSide = kPatchSide; terrain.halfMap = kHalfMap;
         terrain.heightCpu = heights.data(); terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
-        terrain.colormapBytes = color; terrain.colormapByteCount = sizeof(color);
-        terrain.colormapWidth = terrain.colormapHeight = 1; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
+        terrain.colormapBytes = colormap.data(); terrain.colormapByteCount = colormap.size();
+        terrain.colormapWidth = terrain.colormapHeight = 64; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
         terrain.atlasTopLeftX = -kHalfMap; terrain.atlasTopLeftY = kHalfMap;
         terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
-        terrain.lightingEnabled = 1; terrain.ambientFloor = .2f; terrain.ambientDayGate = 1;
-        terrain.shadowsEnabled = 1;
-        std::copy_n(&lightDir.x, 3, terrain.terrainLightDir);
-        std::copy_n(view.eye.data(), 3, terrain.cameraPosMC2);
-        std::fill_n(terrain.missionFlatLight, 3, 1.f);
         std::memcpy(terrain.worldToClipGL, &vp, sizeof(terrain.worldToClipGL));
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
         post->markTerrainDrawn();
@@ -475,23 +706,31 @@ int main(int argc, char** argv) {
         present.setCaptureFrame(g_mc2RenderFrame, 0);
         if (!present.presentFrame(1280, 720, screenshot != nullptr)) { ok = false; break; }
         if (g_mc2RenderFrame == 1) {
-            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-            std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true\n", ms); std::fflush(stdout);
+            std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
+            std::fflush(stdout);
         }
-        if (frames && g_mc2RenderFrame >= static_cast<uint32_t>(frames)) running = false;
+        if (options.frames && g_mc2RenderFrame >= static_cast<uint32_t>(options.frames)) running = false;
     }
     context.waitIdle("toy shutdown");
     batcher.onMapUnload();
     mechBatcher.onMapUnload();
     atlas.reset();
-    pine.reset();
-    for (const auto handle : pineTextures) mc2::textures::release(handle);
+    for (auto& prop : props) prop.release();
     if (atlasTexture != 0xffffffffu) mc2::textures::release(atlasTexture);
     mesh.reset();
+    gos_terrain_lighting::mission_shutdown();
     GuiRuntime::Shutdown();
     gos_DestroyRenderer();
     gos::host::shutdownVulkanBackend();
     graphics::destroy_window(window);
     SDL_Quit();
-    return ok && (!screenshot || std::filesystem::exists(screenshot)) ? 0 : 1;
+    bool wrote = !screenshot || std::filesystem::exists(screenshot);
+    if (wrote && !options.capture.empty()) {
+        wrote = writePngFromPpm(options.screenshot, options.capture);
+        std::error_code ignored;
+        std::filesystem::remove(options.screenshot, ignored);
+        std::printf("toy_scene capture=%s %s preset=%s camera=%s\n", options.capture.c_str(), wrote ? "written" : "FAILED",
+                    options.preset.c_str(), options.camera.c_str());
+    }
+    return ok && wrote ? 0 : 1;
 }
