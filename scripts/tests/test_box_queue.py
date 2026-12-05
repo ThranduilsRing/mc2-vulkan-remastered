@@ -530,9 +530,9 @@ def test_filler_push_is_noop_at_the_current_sha_and_otherwise_bundles_and_syncs(
 
 def test_only_game_rows_take_the_lock_cpu_rows_run_first_under_timeout():
     r = box_run.REMOTE
-    assert "case $r in build|unit|unit-san|lint|cpu:*|sh:*|determinism:*|saveload*|scripted-moves) CR+=" in r and 'ROWS=("${CR[@]}" "${GR[@]}")' in r   # cpu rows first
+    assert "case $r in build|unit|unit-san|lint|cpu:*|sh:*|bm:*|determinism:*|saveload*|scripted-moves) CR+=" in r and 'ROWS=("${CR[@]}" "${GR[@]}")' in r   # cpu rows first
     assert "unit-san)" in r and "build64-tests-san" in r and "-fsanitize=address,undefined" in r   # sanitizer row: own tree
-    assert "build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z \"$LOCKED\" ] && { take_lock" in r      # lock lazily, game rows only
+    assert "build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z \"$LOCKED\" ] && { take_lock" in r      # lock lazily, game rows only
     # r7 finding 3: the headless determinism/saveload rows (no window, no device) run on the build cores and never take the GPU lock
     assert 'grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run' in r
     assert "$RUN env" in r and "timeout -k 30 $TMO bash -c" in r and "unit) TMO=1200" in r and "smoke*|capture:*|screen:*) TMO=600" in r and "*) TMO=1800" in r
@@ -564,7 +564,7 @@ def test_cap0_is_dropped_once_head_contains_the_headless_present_fix(monkeypatch
 def test_lint_row_is_cpu_only_and_skips_the_build():
     assert "lint" in box_run.NO_GPU_ROWS
     assert "python3 tools/lane_merge.py --lint HEAD --base claude/nifty-mendeleev" in box_run.REMOTE
-    assert 'case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc' in box_run.REMOTE   # taskset 32-63, never the GPU lock
+    assert 'case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc' in box_run.REMOTE   # taskset 32-63, never the GPU lock
     assert 'lint|cpu:*)' in box_run.REMOTE and 'if [ -z "$SOURCE_ONLY" ]; then' in box_run.REMOTE
     assert 'grep -a "LINT FAIL"' in box_run.REMOTE
 

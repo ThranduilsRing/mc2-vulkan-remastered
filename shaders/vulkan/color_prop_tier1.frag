@@ -155,6 +155,7 @@ layout(set = 0, binding = 14) uniform sampler2DShadow uTreeObjectMap;
 // GL static_prop.frag's pool term: albedo-modulated additive pool light at the MC2-frame world position.
 vec3 propPoolLight(vec3 albedo) {
     if ((kPlanarReflection != 0 && kReflectCutPools != 0 && uEnv.nightState.z <= 0.0) || uFrame.poolI.x <= 0) return vec3(0.0);
+    g_olpNormal = normalize(vNormalStuff + vec3(1e-6));
     return albedo * olp_objectPoolLight(vWorldPos, uFrame.poolI.x, uFrame.poolI.y,
                                         uFrame.poolF.x, uFrame.poolF.y,
                                         uFrame.poolI.z, uFrame.poolI.w,

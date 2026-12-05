@@ -202,11 +202,13 @@ void main() {
 #endif
 
 #ifndef MECH_PREVIEW
-        if (uFrame.poolI.x > 0)
+        if (uFrame.poolI.x > 0) {
+            g_olpNormal = normalize(Nshade);
             rgb += tex_color.rgb * olp_objectPoolLight(vWorldPos, uFrame.poolI.x, uFrame.poolI.y,
                                                        uFrame.poolF.x, uFrame.poolF.y,
                                                        uFrame.poolI.z, uFrame.poolI.w,
                                                        uFrame.poolF.z);
+        }
 #endif
 
         // World fog is applied once by the opaque pass; studio stays exempt.

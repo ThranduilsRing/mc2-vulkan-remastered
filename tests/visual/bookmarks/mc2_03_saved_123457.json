@@ -1,0 +1,21 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_03",
+  "_note": "Saved in-game via Save Camera Bookmark button. Duplicate entry keeps >=2 bookmarks (single-pose files silently fail).",
+  "bookmarks": [
+    {
+      "name": "saved_123457",
+      "pos": [-1557.3331, -4458.6670, 389.4771],
+      "rot": 167.5000,
+      "proj": 18.1875,
+      "alt": 1277.0922
+    },
+    {
+      "name": "saved_123457_dup",
+      "pos": [-1557.3331, -4458.6670, 389.4771],
+      "rot": 167.5000,
+      "proj": 18.1875,
+      "alt": 1277.0922
+    }
+  ]
+}
