@@ -3133,6 +3133,9 @@ size_t __stdcall gos_GetMachineInformation( MachineInfo mi, int Param1=0, int Pa
 int gos_GetWindowDisplayIndex();
 int gos_GetNumDisplayModes(int DisplayIndex);
 bool gos_GetDisplayModeByIndex(int DisplayIndex, int ModeIndex, int* XRes, int* YRes, int* BitDepth);
+// Desktop mode size of a display, for hiding resolutions it cannot show. False when unknown or when the run is a harness/offscreen
+// run (the display there is not the one being tested), so nothing is clamped.
+bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height);
 
 //
 //

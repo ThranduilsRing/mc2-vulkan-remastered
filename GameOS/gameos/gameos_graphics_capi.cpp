@@ -12,6 +12,8 @@
 #include "vk_texture_residency.h"
 #include "utils/mc2log.h"
 #include "WindowInput.hpp"
+#include "gos_render.h"
+#include "gos_smoke.h"
 
 #include "window_mode.h"
 
@@ -559,6 +561,13 @@ int gos_GetNumDisplayModes(int DisplayIndex)
 bool gos_GetDisplayModeByIndex(int DisplayIndex, int ModeIndex, int* XRes, int* YRes, int* BitDepth)
 {
     return mc2::platform::GetDisplayModeByIndex(DisplayIndex, ModeIndex, XRes, YRes, BitDepth);
+}
+
+bool gos_GetDesktopDisplaySize(int DisplayIndex, int* Width, int* Height)
+{
+    if (gos_UnattendedRunRequested() || SmokeMode::state().enabled)
+        return false;
+    return mc2::platform::GetDesktopSize(DisplayIndex, Width, Height);
 }
 
 

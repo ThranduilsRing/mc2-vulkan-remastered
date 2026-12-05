@@ -9,6 +9,8 @@ OptionsArea.cpp			: Implementation of the OptionsArea component.
 \*************************************************************************************************/
 
 #include"optionsarea.h"
+#include "RenderCore/DisplayFit.h"
+#include <vector>
 #include "Gates/gate.h"
 #include "model_override_registry.h"
 #include "Gates/gate_cold.h"   // str<>()
@@ -451,10 +453,14 @@ void OptionsGraphics::init(long xOffset, long yOffset)
     // so every WxH showed up ~4x in the combo. Keep the first occurrence of
     // each WxHxbpp (SDL lists highest refresh first); numResolutionModes ends
     // up as the UNIQUE count and stays in sync with the combo indices.
+    // Hide sizes the display cannot show (a DCI 4096x2160 mode on a 3840x2160 desktop). Filtered when the screen opens.
+    int deskW = 0, deskH = 0;
+    if ( !gos_GetDesktopDisplaySize(displayIndex, &deskW, &deskH) ) deskW = deskH = 0;
     int unique = 0;
     for ( int i = 0; i < num_modes; i++ ) {
         ResModes m;
         gos_GetDisplayModeByIndex(displayIndex, i, &m.xRes, &m.yRes, &m.bitDepth);
+        if ( !mc2::displayfit::fits(m.xRes, m.yRes, deskW, deskH) ) continue;
         bool dup = false;
         for ( int j = 0; j < unique; j++ ) {
             if ( resolutionModes[j].xRes == m.xRes &&
@@ -469,6 +475,7 @@ void OptionsGraphics::init(long xOffset, long yOffset)
         ++unique;
     }
     numResolutionModes = unique;
+    desktopW = deskW; desktopH = deskH;
 
     /*
 	for ( int i = IDS_RESOLUTION0; i < IDS_RESOLUTION9 + 1; i++ )
@@ -1028,6 +1035,17 @@ void OptionsGraphics::reset(const CPrefs& newPrefs)
         }
     }
 
+    if(index==-1 && desktopW > 0) {
+        // The saved size is not offered here (bigger than the display): show the size the game actually runs at.
+        std::vector<mc2::displayfit::Mode> offered;
+        for(int i=0;i<numResolutionModes;++i) offered.push_back({resolutionModes[i].xRes, resolutionModes[i].yRes, resolutionModes[i].bitDepth});
+        const auto pick = mc2::displayfit::chooseStartup(newPrefs.resolutionX, newPrefs.resolutionY, offered, desktopW, desktopH);
+        for(int i=0;i<numResolutionModes;++i)
+            if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h && resolutionModes[i].bitDepth == newPrefs.bitDepth) { index = i; break; }
+        if(index==-1)
+            for(int i=0;i<numResolutionModes;++i)
+                if(resolutionModes[i].xRes == pick.w && resolutionModes[i].yRes == pick.h) { index = i; break; }
+    }
     resolutionList.SelectItem(index==-1 ? 0 : index);
 
     /*
