@@ -4,7 +4,8 @@ MechCommander 2 - Remastered (Vulkan)
 QUICK START
 -----------
 
-1) Download ALL @ZIP_COUNT@ zips and SHA256SUMS.txt into one folder, and check them.
+1) Download all @BASE_COUNT@ base zips (required), any campaign zips you want (optional) and
+   SHA256SUMS.txt into one folder, and check them.
    Allow about @FREE_GB@ GB free while unpacking (@DOWNLOAD_GB@ GB of downloads
    and @INSTALLED_GB@ GB installed).
 
