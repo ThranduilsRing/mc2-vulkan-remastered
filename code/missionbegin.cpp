@@ -40,6 +40,7 @@ MissionBegin.cpp			: Implementation of the MissionBegin component.
 #include"../GuiRuntime/GuiRuntime.h"   // MENU-STALE-CLEAR-2: ImGui-layer dim rect
 #include "imgui.h"
 #include "gos_render.h"
+#include"../GameOS/gameos/gos_smoke.h"   // SmokeMode: harness starts build their screens synchronously
 #include"../GameOS/gameos/gos_dev_shell.h"   // DEV-SHELL-1: ui_reload command registration
 #include"../GameOS/gameos/gos_screenshot.h"
 #include <cstdlib>
@@ -136,6 +137,7 @@ MissionBegin::~MissionBegin()
 // (texture-cache refresh is a separate slice).
 bool MissionBegin::reloadCurrentScreenLayout( std::string& infoOut, std::string& errOut )
 {
+	ensureScreens();
 	char path[256];
 	FitIniFile file;
 
@@ -505,6 +507,7 @@ void MissionBegin::begin()
 	if ( mainMenu ) // already initialized
 	{
 		ZoneScopedN("MissionBegin::begin reuseExistingScreens");
+		ensureScreens();
 
 		// Headless harness: on re-entry (e.g. after setCurrentMissionAnyStage
 		// cross-stage jump) the default below stomps to [0][1] mission-select,
@@ -596,6 +599,17 @@ void MissionBegin::begin()
 	file.close();
 	}
 
+	// The opening movie plays first and the menu needs none of the logistics screens, so a plain interactive start builds them behind
+	// the movie, one per frame (updateSplash); harness and boot-to-* starts, multiplayer and a skipped intro build them now.
+	const bool harnessStart = SmokeMode::state().enabled || mc2::gate::isNonEmpty<"MC2_BOOT_TO_BAY">() ||
+		mc2::gate::isNonEmpty<"MC2_BOOT_TO_SCREEN">() || mc2::gate::isNonEmpty<"MC2_BOOT_LOAD_SAVE">() ||
+		mc2::gate::isNonEmpty<"MC2_BOOT_TO_MISSION">() || mc2::gate::isNonEmpty<"MC2_BOOT_TO_MECHLAB">();
+	if ( mainMenu->introPlaying() && !harnessStart && !MPlayer )
+	{
+		screenBuild.arm( kScreenBuildSteps );
+		splashFramesSeen = 0;
+		return;
+	}
 	buildScreens();
 	if ( singlePlayerScreens[0][1] )
 		singlePlayerScreens[0][1]->begin();
@@ -603,198 +617,151 @@ void MissionBegin::begin()
 
 void MissionBegin::buildScreens()
 {
-	std::unique_ptr<MissionSelectionScreen>		pMissionSelectionScreen;
-	std::unique_ptr<MechBayScreen>				pMechBayScreen;
-	std::unique_ptr<PilotReadyScreen>			pPilotSelectionScreen;
-	std::unique_ptr<MechLabScreen>				pMechLabScreen;
-	std::unique_ptr<MechPurchaseScreen>			pPurchaseMechScreen;
-	std::unique_ptr<MissionBriefingScreen>		pBriefingScreen;
-	std::unique_ptr<LoadScreenWrapper>			pLoadScreen;
+	screenBuild.cancel();
+	for ( int step = 0; step < kScreenBuildSteps; ++step )
+		if ( !buildScreenStep( step ) )
+			return;
+	finishScreens();
+}
 
+// One screen per step, built straight into its grid slot. Order and per-screen setup are the one-shot build's.
+bool MissionBegin::buildScreenStep( int step )
+{
 	char path[256];
 	FitIniFile file;
-
-	// initialize mission selection
-	{ ZoneScopedN("MissionBegin::begin missionSelection");
-	pMissionSelectionScreen = std::make_unique<MissionSelectionScreen>();
-	strcpy( path, artPath );
-	strcat( path, "mcl_cm_layout.fit" );
-	if ( NO_ERR != file.open( path ) )
-	{
+	const auto openLayout = [&]( const char* name ) {
+		strcpy( path, artPath );
+		strcat( path, name );
+		if ( NO_ERR == file.open( path ) )
+			return true;
 		char error[256];
 		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
 		Assert( 0, 0, error );
-		return;
-	}
+		return false;
+	};
 
-	
-	pMissionSelectionScreen->init( &file );	
-	file.close();
-	}
-
-	// initialize mission briefing
-	{ ZoneScopedN("MissionBegin::begin missionBriefing");
-	pBriefingScreen = std::make_unique<MissionBriefingScreen>();
-	strcpy( path, artPath );
-	strcat( path, "mcl_mn.fit" );
-	
-	if ( NO_ERR != file.open( path ) )
+	switch ( step )
 	{
-		char error[256];
-		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
-		Assert( 0, 0, error );
-		return;
-	}
-	pBriefingScreen->init( &file );	
-	file.close();
-	}
-
-	// initialize mech bay
-	{ ZoneScopedN("MissionBegin::begin mechBay");
-	strcpy( path, artPath );
-	strcat( path, "mcl_mb_layout.fit" );
-	
-	pMechBayScreen = std::make_unique<MechBayScreen>();
-	if ( NO_ERR != file.open( path ) )
+	case 0: // mission selection
 	{
-		char error[256];
-		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
-		Assert( 0, 0, error );
-		return;
+		ZoneScopedN("MissionBegin::begin missionSelection");
+		auto screen = std::make_unique<MissionSelectionScreen>();
+		if ( !openLayout( "mcl_cm_layout.fit" ) ) return false;
+		screen->init( &file );
+		file.close();
+		singlePlayerScreens[0][1] = std::move(screen);
+		break;
 	}
-
-	// initialize animations, these are held in the mech bay file
-	pMechBayScreen->init( &file );	
-	file.seekBlock( "DownAnim" );
-	downAnim.init(&file, "");
-	file.seekBlock("UpAnim"); 
-	upAnim.init( &file, "" );
-	file.seekBlock( "NextAnim" );
-	leftAnim.init( &file, "" );
-	file.seekBlock( "BackAnim" );
-	rightAnim.init( &file, "" );
-	file.close();
-	}
-
-
-	// initialize pilot ready
-	{ ZoneScopedN("MissionBegin::begin pilotReady");
-	strcpy( path, artPath );
-	strcat( path, "mcl_pr_layout.fit" );
-	if ( NO_ERR != file.open( path ) )
+	case 1: // mission briefing
 	{
-		char error[256];
-		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
-		Assert( 0, 0, error );
-		return;	
+		ZoneScopedN("MissionBegin::begin missionBriefing");
+		auto screen = std::make_unique<MissionBriefingScreen>();
+		if ( !openLayout( "mcl_mn.fit" ) ) return false;
+		screen->init( &file );
+		file.close();
+		singlePlayerScreens[1][1] = std::move(screen);
+		break;
 	}
-
-
-
-	// initialize pilot ready
-	pPilotSelectionScreen = std::make_unique<PilotReadyScreen>();
-	pPilotSelectionScreen->init( &file );
-
-	file.close();
-	}
-
-
-	// initalize purchase pilot
-	{ ZoneScopedN("MissionBegin::begin mechPurchase");
-	pPurchaseMechScreen = std::make_unique<MechPurchaseScreen>();
-
-	strcpy( path, artPath );
-	strcat( path, "mcl_m$.fit" );
-
-	if ( NO_ERR != file.open( path ) )
+	case 2: // mech bay
 	{
-		char error[256];
-		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
-		Assert( 0, 0, error );
-		return;		
+		ZoneScopedN("MissionBegin::begin mechBay");
+		auto screen = std::make_unique<MechBayScreen>();
+		if ( !openLayout( "mcl_mb_layout.fit" ) ) return false;
+		// initialize animations, these are held in the mech bay file
+		screen->init( &file );
+		file.seekBlock( "DownAnim" );
+		downAnim.init(&file, "");
+		file.seekBlock("UpAnim");
+		upAnim.init( &file, "" );
+		file.seekBlock( "NextAnim" );
+		leftAnim.init( &file, "" );
+		file.seekBlock( "BackAnim" );
+		rightAnim.init( &file, "" );
+		file.close();
+		singlePlayerScreens[2][1] = std::move(screen);
+		break;
 	}
-
-	pPurchaseMechScreen->init( file );
-	file.close();
-	}
-
-	// initialize mech lab
-	{ ZoneScopedN("MissionBegin::begin mechLab");
-	pMechLabScreen = std::make_unique<MechLabScreen>();
-
-	strcpy( path, artPath );
-	strcat( path, "mcl_mc.fit" );
-	if ( NO_ERR != file.open( path ) )
+	case 3: // pilot ready
 	{
-		char error[256];
-		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
-		Assert( 0, 0, error );
-		return;		
+		ZoneScopedN("MissionBegin::begin pilotReady");
+		if ( !openLayout( "mcl_pr_layout.fit" ) ) return false;
+		auto screen = std::make_unique<PilotReadyScreen>();
+		screen->init( &file );
+		file.close();
+		singlePlayerScreens[3][1] = std::move(screen);
+		break;
 	}
-
-	pMechLabScreen->init( file );
-	file.close();
-	}
-
-	// initialize mech lab
-	{ ZoneScopedN("MissionBegin::begin loadScreen");
-	pLoadScreen = std::make_unique<LoadScreenWrapper>();
-
-	strcpy( path, artPath );
-	strcat( path, "mcl_loadingscreen.fit" );
-	if ( NO_ERR != file.open( path ) )
+	case 4: // purchase mech
 	{
-		char error[256];
-		(*std::format_to_n( error, sizeof(error) - 1, "couldn't open file {}", mc2::fmt::safe(path) ).out = '\0');
-		Assert( 0, 0, error );
-		return;		
+		ZoneScopedN("MissionBegin::begin mechPurchase");
+		auto screen = std::make_unique<MechPurchaseScreen>();
+		if ( !openLayout( "mcl_m$.fit" ) ) return false;
+		screen->init( file );
+		file.close();
+		singlePlayerScreens[2][0] = std::move(screen);
+		break;
 	}
-
-	pLoadScreen->init( file );
-	file.close();
+	case 5: // mech lab
+	{
+		ZoneScopedN("MissionBegin::begin mechLab");
+		auto screen = std::make_unique<MechLabScreen>();
+		if ( !openLayout( "mcl_mc.fit" ) ) return false;
+		screen->init( file );
+		file.close();
+		singlePlayerScreens[2][2] = std::move(screen);
+		break;
 	}
+	case 6: // load screen
+	{
+		ZoneScopedN("MissionBegin::begin loadScreen");
+		auto screen = std::make_unique<LoadScreenWrapper>();
+		if ( !openLayout( "mcl_loadingscreen.fit" ) ) return false;
+		screen->init( file );
+		file.close();
+		singlePlayerScreens[4][1] = std::move(screen);
+		break;
+	}
+	default:
+		break;
+	}
+	return true;
+}
 
-	singlePlayerScreens[0][1] = std::move(pMissionSelectionScreen);
-	singlePlayerScreens[1][1] = std::move(pBriefingScreen);
-	singlePlayerScreens[2][1] = std::move(pMechBayScreen);
-	singlePlayerScreens[3][1] = std::move(pPilotSelectionScreen);
-	singlePlayerScreens[2][0] = std::move(pPurchaseMechScreen);
-	singlePlayerScreens[2][2] = std::move(pMechLabScreen);
-	singlePlayerScreens[4][1] = std::move(pLoadScreen);
-
+void MissionBegin::finishScreens()
+{
 	for (auto & singlePlayerScreen : singlePlayerScreens)
 	{
 		for ( int j = 0; j < DIM_SCREEN_Y; j++ )
 		{
 			if ( singlePlayerScreen[j] )
 			{
-				/*if (  singlePlayerScreens[i][j]->getButton(MB_MSG_NEXT) )
-					singlePlayerScreens[i][j]->getButton(MB_MSG_NEXT)->setPressFX( -1 );
-
-				if ( singlePlayerScreens[i][j]->getButton(MB_MSG_PREV) )
-					singlePlayerScreens[i][j]->getButton(MB_MSG_PREV)->setPressFX( -1 );*/
 				if ( singlePlayerScreen[j]->getButton(MB_MSG_MAINMENU) )
 					singlePlayerScreen[j]->getButton(MB_MSG_MAINMENU)->setPressFX( LOG_MAINMENUBUTTON );
 			}
-			
 		}
 	}
 
-
-
-
 	for (int i = 0; i < 5/*dim screen X*/; i+=1)
-	{
-		int j;
-		for (j = 0; j < 3/*dim screen Y*/; j += 1)
-		{
+		for (int j = 0; j < 3/*dim screen Y*/; j += 1)
 			screens[i][j] = singlePlayerScreens[i][j].get();
-		}
+}
+
+void MissionBegin::ensureScreens()
+{
+	if ( !screenBuild.pending() )
+		return;
+	ZoneScopedN("MissionBegin::ensureScreens");
+	if ( screenBuild.finishAll( [this]( int step ) { return buildScreenStep( step ); } ) == mc2::DeferredSteps::Result::Done )
+	{
+		finishScreens();
+		if ( singlePlayerScreens[0][1] )
+			singlePlayerScreens[0][1]->begin();
 	}
 }
 
 void MissionBegin::dropScreens()
 {
+	ensureScreens();
 	// A mod-layer switch: the screens hold pointers into the logistics catalog and art read from the old layers, so they go before the
 	// catalog reloads and restoreScreens() makes them again after. The main menu (the caller's owner) stays.
 	if ( curScreenX > -1 && curScreenY > -1 && screens[curScreenX][curScreenY] )
@@ -810,6 +777,7 @@ void MissionBegin::dropScreens()
 
 void MissionBegin::restoreScreens()
 {
+	ensureScreens();
 	buildScreens();
 	if ( curScreenX > -1 )
 	{
@@ -831,6 +799,7 @@ void MissionBegin::init()
 
 void MissionBegin::end()
 {
+	screenBuild.cancel();	// nothing was built to tear down
 	// The tutorial logistics module lives on the ABL pools: free it before they close (BUGS row 72).
 	releaseLogisticsBrain();
 	closeABL();
@@ -905,8 +874,20 @@ bool MissionBegin::updateSplash() {
 	if ( bSplash )
 	{
 		mainMenu->update();
+		if ( screenBuild.pending() && LogisticsScreen::RUNNING == mainMenu->getStatus() )
+		{
+			// Behind the opening movie: the first frames present the movie, then one screen per frame.
+			if ( ++splashFramesSeen >= 3 &&
+				 screenBuild.step( [this]( int step ) { return buildScreenStep( step ); } ) == mc2::DeferredSteps::Result::Done )
+			{
+				finishScreens();
+				if ( singlePlayerScreens[0][1] )
+					singlePlayerScreens[0][1]->begin();
+			}
+		}
 		if ( LogisticsScreen::RUNNING != mainMenu->getStatus() )
 		{
+			ensureScreens();
 			bSplash = 0;
 			if ( LogisticsScreen::RESTART == mainMenu->getStatus() )
 			{
@@ -1905,6 +1886,7 @@ const char* MissionBegin::update()
 	updateDumpFrontEndState();
 
 	if (updateSplash()) return pendingPreVideo.empty() ? nullptr : pendingPreVideo.c_str();
+	ensureScreens();
 
 	leftAnim.update();
 	rightAnim.update();
@@ -1968,6 +1950,8 @@ const char* MissionBegin::update()
 
 void MissionBegin::render()
 {
+	if ( !bSplash )
+		ensureScreens();
 	if (ImGui::GetCurrentContext()) ImGui::GetIO().MouseDrawCursor = true;
 	// The logistics capture harness uses -5 to record the first five renders
 	// of each screen, including transition frames, without desktop interaction.
@@ -2184,6 +2168,7 @@ void MissionBegin::beginSplash( const char* playerName)
 
 void MissionBegin::beginMPlayer()
 {
+	ensureScreens();
 	// already set up
 	if ( multiplayerScreens[0][1] )
 		return;
@@ -2341,6 +2326,7 @@ void MissionBegin::setUpMultiplayerLogisticsScreens()
 
 void MissionBegin::setToMissionBriefing()
 {
+	ensureScreens();
 	bReadyToLoad = 0;
 
 	if ( screens[curScreenX][curScreenY] )
@@ -2356,6 +2342,7 @@ void MissionBegin::setToMissionBriefing()
 
 void MissionBegin::restartMPlayer( const char* playerName )
 {
+	ensureScreens();
 	bReadyToLoad = 0;
 	bDone = 0;
 
@@ -2404,6 +2391,7 @@ void MissionBegin::beginZone()
 }
 void MissionBegin::beginAtConnectionScreen()
 {
+	ensureScreens();
 
 	beginMPlayer();
 	int i;
