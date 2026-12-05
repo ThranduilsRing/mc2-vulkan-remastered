@@ -52,6 +52,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import manifest_schema  # noqa: E402  (S12 unified identity block)
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import release_asset_guard  # noqa: E402
+import release_packer  # noqa: E402
 from deploy_payload import _pe_imports  # noqa: E402
 import exe_fingerprint  # noqa: E402
 from resolve_campaign_config import resolve_one  # noqa: E402
@@ -319,6 +320,11 @@ def missing_parts(zip_dir: Path) -> list[str]:
     return [name for name in names if name.endswith(".zip") and not (zip_dir / name).is_file()]
 
 
+def sha256_file(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
 def verify_tree(install: Path) -> list[str]:
     """Return list of failure strings (empty = pass)."""
     failures: list[str] = release_asset_guard.scan(install)
@@ -344,6 +350,13 @@ def verify_tree(install: Path) -> list[str]:
         if dll.name.lower() not in allowed:
             failures.append(f"unreviewed DLL: {dll.name}")
     failures.extend(verify_exe_imports(install))
+
+    if release_packer.engine_uses_sand_layer():
+        sand = install / release_packer.SAND_LAYER
+        if not sand.is_file():
+            failures.append(f"sand layer missing: {release_packer.SAND_LAYER} (the accepted beach falls back to dirt)")
+        elif sha256_file(sand) != release_packer.SAND_SHA256:
+            failures.append(f"sand layer differs from the accepted file: {release_packer.SAND_LAYER}")
 
     for fname in REQUIRED_FILES:
         if not (install / fname).is_file():

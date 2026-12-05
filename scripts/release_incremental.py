@@ -116,6 +116,24 @@ def stage_paks(lane: Path, paks: Path, stage: Path) -> None:
     print("[incremental] paks staged and verified against pack-manifest.json", flush=True)
 
 
+def stage_late_data(stage: Path, late_dir: Path) -> None:
+    """Add the data files that land after the inputs froze (the sand layer) to the staged base data, sha-verified.
+    Missing is fatal when this engine uses the layer: the shore would fall back to dirt."""
+    for rel, expected in release_packer.LATE_DATA.items():
+        source = late_dir / Path(rel).name
+        if not source.is_file():
+            if release_packer.engine_uses_sand_layer():
+                raise SystemExit(f"[incremental] FAIL: this engine uses {rel} but {source} does not exist")
+            print(f"[incremental] late data {rel}: not staged (the engine does not use it and {source} is absent)")
+            continue
+        if sha256(source) != expected:
+            raise SystemExit(f"[incremental] FAIL: {source} is not the accepted {rel} (sha256 {expected})")
+        target = stage / "gamedata" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+        print(f"[incremental] late data staged and verified: {rel}", flush=True)
+
+
 def repair_campaigns(camp: Path, stage: Path, omni: Path | None) -> dict[str, dict]:
     """Run the importer's own repair (tools/campaign_content_check.py) over the unpacked campaigns, then re-check them all."""
     import campaign_content_check as check
@@ -180,6 +198,7 @@ def pack_campaigns(camp: Path, out: Path) -> list[Path]:
 
 def cmd_content(args) -> int:
     stage_paks(args.lane, args.paks, args.stage)
+    stage_late_data(args.stage, Path(os.environ.get("MC2_RELEASE_LATE_DIR", release_packer.LATE_DATA_DIR)))
     repair_campaigns(args.camp, args.stage, args.omni)
     for path in pack_campaigns(args.camp, args.out):
         print(f"[incremental] {path.name} {path.stat().st_size}", flush=True)
