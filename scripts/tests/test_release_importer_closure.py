@@ -121,5 +121,5 @@ def test_no_control_bytes_in_tracked_scripts_and_tools():
 def test_player_import_guide_uses_a_command_the_release_ships():
     """The release asset guard allows no .bat besides run-editor.bat, so the guide must give the importer command itself."""
     guide = (REPO / "docs/modding/IMPORT-CAMPAIGNS.md").read_text(encoding="utf-8")
-    assert "tools\import_campaign.py" in guide
+    assert r"tools\import_campaign.py" in guide
     assert "tools/import_campaign.py" in LIST.read_text(encoding="utf-8")
