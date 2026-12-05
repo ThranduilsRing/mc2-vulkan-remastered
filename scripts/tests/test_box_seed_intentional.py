@@ -47,3 +47,15 @@ def test_dry_run_seed_flags_the_same_file_when_it_is_not_declared(tmp_path, monk
 def test_intentional_asset_paths_reads_the_committed_declaration():
     paths = box_run.intentional_asset_paths()
     assert paths and all(isinstance(path, str) and path.startswith(("data/", "assets/")) for path in paths)
+
+
+def test_revision_keep_cmd_appends_only_existing_unlisted_declared_paths():
+    cmd = box_run.revision_keep_cmd({"data/art/b.tga", "data/art/a.tga"})
+    assert cmd.index("data/art/a.tga") < cmd.index("data/art/b.tga")   # sorted, deterministic
+    assert '[ -f "$l" ]' in cmd and "grep -qxF" in cmd and ">> .data-revision" in cmd   # existing + not yet listed -> appended
+
+
+def test_lane_install_links_declared_intentional_assets():
+    src = box_run.REMOTE
+    assert 'intentional-asset-changes.json' in src and '[ -f "$GOLD/$rel" ] || continue' in src
+    assert src.index("intentional-asset-changes.json") < src.index("cp -f build64-ninja/mc2")
