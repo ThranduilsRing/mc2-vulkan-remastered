@@ -4,6 +4,8 @@ import io
 from pathlib import Path
 import sys
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import campaign_content_check as check  # noqa: E402
@@ -76,3 +78,42 @@ def test_ammo_of_a_retired_weapon_becomes_an_empty_slot_and_a_live_weapon_keeps_
     live = campaign(tmp_path / "live", [("assassin", 0)])
     assert check.repair_campaign(live, finder({"assassin.csv": chassis(1), "compbas.csv": components(True)}))["ammo"] == []
     assert not (live / "data/objects").exists()
+
+
+def _mods(tmp_path, with_compbas=True, pak=False):
+    mods = tmp_path / "mods"
+    (mods / "c1/data/missions").mkdir(parents=True)
+    (mods / "c1/data/missions/m1.fit").write_bytes(b'st CSVFile = "vulture"\r\nul VariantNumber = 0\r\n')
+    (mods / "c1/mod.json").write_text("{}")
+    base = tmp_path / "install/data/objects"
+    base.mkdir(parents=True)
+    (base / "vulture.csv").write_bytes(chassis(1, with_ammo=False))
+    if with_compbas and not pak:
+        (base / "compbas.csv").write_bytes(components(True))
+    if pak:
+        import zipfile
+        (tmp_path / "install/paks").mkdir()
+        with zipfile.ZipFile(tmp_path / "install/paks/stock.mc2pak", "w") as z:
+            z.writestr("data/objects/compbas.csv", components(True))
+    return mods, base
+
+
+def test_compbas_is_resolved_through_the_stock_pak(tmp_path):
+    mods, base = _mods(tmp_path, pak=True)
+    assert check.main([str(mods), "--base", str(base)]) == 0
+
+
+def test_an_unresolved_compbas_is_a_hard_error(tmp_path):
+    mods, base = _mods(tmp_path, with_compbas=False)
+    with pytest.raises(SystemExit, match="compbas.csv not found"):
+        check.main([str(mods), "--base", str(base)])
+
+
+def test_an_unknown_mod_or_an_empty_mods_dir_is_a_hard_error(tmp_path):
+    mods, base = _mods(tmp_path)
+    with pytest.raises(SystemExit, match="unknown --mod nope"):
+        check.main([str(mods), "--base", str(base), "--mod", "nope"])
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(SystemExit, match="no campaign mods"):
+        check.main([str(empty), "--base", str(base)])
