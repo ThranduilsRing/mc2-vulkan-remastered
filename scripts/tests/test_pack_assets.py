@@ -634,3 +634,44 @@ def test_campaign_ktx2_equality_covers_every_level_and_colour_space():
     a = pa.ColormapSource("a", "data/textures/x.tga", lambda: plain, True)
     assert pa.same_colormap(a, pa.ColormapSource("b", "data/textures/x.tga", lambda: plain, True))
     assert not pa.same_colormap(a, pa.ColormapSource("b", "data/textures/x.tga", lambda: pa.build_ktx2(chain, srgb=True), True))
+
+
+def test_release_loose_keeps_aliases_whose_stored_name_is_excluded(tmp_path):
+    """rel01 review Astra 4: excluding the stored name (a tree tier) re-homes the payload under a surviving alias;
+    an alias whose payload the content guard refuses still goes."""
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    stage.mkdir()
+    pa.pack_zip(source / "stock.mc2pak", [("data/art/stock.tga", b"stock", None)], "stock")
+    pa.pack_zip(source / "loose.mc2pak", [
+        ("data/tgl/1024/cp_oak_0.tga", b"oak", None),
+        ("data/tgl/1024/cp_elm_0.tga", b"elm", None),
+        ("data/tgl/chrtxrmech_test.tga", b"excluded pixels", None),
+    ], "data", carried_aliases=[
+        "data/tgl/128/cp_oak_0.tga\tdata/tgl/1024/cp_oak_0.tga\tdata\n",
+        "data/tgl/64/cp_oak_0.tga\tdata/tgl/1024/cp_oak_0.tga\tdata\n",
+        "data/tgl/512/cp_elm_0.tga\tdata/tgl/1024/cp_elm_0.tga\tdata\n",
+        "data/tgl/removed_alias.tga\tdata/tgl/chrtxrmech_test.tga\tdata\n",
+    ])
+    pa.pack_release_base(stage, source)
+    with zipfile.ZipFile(stage / "paks/loose.mc2pak") as pack:
+        from release_asset_guard import pack_members
+        served = {name.lower(): pack.read(entry) for name, entry in pack_members(pack) if not name.startswith("mc2pak.")}
+    assert served == {"data/tgl/128/cp_oak_0.tga": b"oak", "data/tgl/64/cp_oak_0.tga": b"oak"}
+
+
+def test_release_trees_keep_directories_a_retained_record_names(tmp_path):
+    """rel01 review Astra 6: a tree-only directory goes; one a retained record also names (any file type, padded path)
+    stays."""
+    directory = tmp_path / "data/model_overrides"
+    tree = {"replaces": "tree:oak", "source": "shared/tree.glb",
+            "lods": [{"lod": 1, "source": " pines/lod1.glb "}]}
+    prop = {"replaces": "staticProp:hut", "source": "hut/hut.glb",
+            "materials": {"slots": [{"class": "wood", "normal": "shared/bark.tga"}]}}
+    for rel in ("shared/tree.glb", "shared/bark.tga", "pines/lod1.glb", "hut/hut.glb"):
+        (directory / rel).parent.mkdir(parents=True, exist_ok=True)
+        (directory / rel).write_bytes(b"x")
+    (directory / "models.json").write_text(json.dumps({"overrides": [tree, prop]}))
+    assert pa.prune_release_updated_trees(directory) == 1
+    assert not (directory / "pines").exists()
+    assert (directory / "shared/bark.tga").is_file() and (directory / "shared/tree.glb").is_file()
+    assert (directory / "hut/hut.glb").is_file()

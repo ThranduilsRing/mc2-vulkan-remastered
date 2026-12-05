@@ -1479,45 +1479,72 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
     with zipfile.ZipFile(source) as archive:
         rejected = set()
         members = []
+        dropped = {}  # stored name -> entry of a payload whose own name is excluded
+        unsafe = set()  # stored names the content guard refused: no alias may carry those bytes either
         for name, entry in pack_members(archive):
             if name.startswith("mc2pak."):
                 continue
             if backup_rule(name):
                 rejected.add(name.lower())
                 savings["backups"] = savings.get("backups", 0) + entry.file_size
-                continue
-            if is_release_excluded_sky(name):
+            elif is_release_excluded_sky(name):
                 rejected.add(name.lower())
                 if name == entry.filename:
                     savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + entry.compress_size
-                continue
-            if is_release_excluded_tree_tier(name):
+            elif is_release_excluded_tree_tier(name):
                 rejected.add(name.lower())
                 if name == entry.filename:
                     savings[EXCLUDED_TREE_TIERS] = savings.get(EXCLUDED_TREE_TIERS, 0) + entry.compress_size
+            else:
+                with archive.open(entry) as payload:
+                    if _inspect(name, payload, reject_archives=True):
+                        rejected.add(name.lower())
+                        if name == entry.filename:
+                            unsafe.add(name.lower())
+                    elif name == entry.filename:
+                        members.append(entry)
                 continue
-            with archive.open(entry) as payload:
-                if _inspect(name, payload, reject_archives=True):
-                    rejected.add(name.lower())
-                elif name == entry.filename:
-                    members.append(entry)
+            if name == entry.filename:
+                dropped[name.lower()] = entry
 
-        aliases = {}
+        # rel01 review (Astra 4): an alias is a logical name of its own. When only the stored name is excluded (a tree
+        # tier, a sky, a backup name), the payload stays under its first surviving alias and the others point there.
+        aliases, orphans = {}, {}
         if "mc2pak.aliases" in archive.namelist():
             for line in archive.read("mc2pak.aliases").splitlines(keepends=True):
                 alias, target, _ = line.decode().rstrip("\r\n").split("\t")
-                if (alias.lower() in rejected or target.lower() in rejected
+                if (alias.lower() in rejected or target.lower() in unsafe
                         or _inspect("mc2pak.aliases", BytesIO(line))):
                     rejected.add(alias.lower())
+                elif target.lower() in rejected:
+                    orphans.setdefault(target.lower(), []).append((alias, line))
                 else:
                     aliases.setdefault(target.lower(), []).append((alias, line))
+        stored = {}  # original stored name -> the name the release pack stores the payload under
+        for target, names in orphans.items():
+            entry = dropped.get(target)
+            if entry is None:
+                rejected.update(alias.lower() for alias, _ in names)
+                continue
+            home = names[0][0]
+            stored[entry.filename] = home
+            members.append(entry)
+
+            def retarget(line, home=home):
+                fields = line.decode().rstrip("\r\n").split("\t")
+                return "\t".join([fields[0], home.lower(), *fields[2:]]).encode() + b"\n"
+
+            aliases[home.lower()] = [(alias, retarget(line)) for alias, line in names[1:]]
+
+        def name_of(entry):
+            return stored.get(entry.filename, entry.filename)
 
         # The VFS tries loose files before packed overrides at the same rung (mclib/vfs_index.cpp mountPack inserts a
         # pack entry behind every physical loose entry of its key). A packed payload whose every name has a loose file
         # that stays is never served; a loose file whose content the pack serves is the redundant copy instead.
         loose = {rel.lower(): path for path, rel in walk(root)
                  if rel.startswith("data/") and path.stat().st_size}
-        names_of = {entry.filename: [entry.filename] + [alias for alias, _ in aliases.get(entry.filename.lower(), ())]
+        names_of = {entry.filename: [name_of(entry)] + [alias for alias, _ in aliases.get(name_of(entry).lower(), ())]
                     for entry in members}
         jobs = {}
         for entry in members:
@@ -1533,7 +1560,7 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
         for entry in members:
             names = names_of[entry.filename]
             if all(release_key(name) in loose and not served.get(release_key(name)) for name in names):
-                key = release_key(entry.filename)
+                key = release_key(name_of(entry))
                 rule = ('shadowed burn-in pak' if key.endswith('.burnin.jpg')
                         else 'shadowed HDR pak' if key.startswith('data/hdr/') else 'shadowed loose pak')
                 savings[rule] = savings.get(rule, 0) + entry.compress_size
@@ -1558,14 +1585,14 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
             with zipfile.ZipFile(path, "w", zipfile.ZIP_ZSTANDARD, compresslevel=3) as pak:
                 pak.writestr("mc2pak.json", manifest, compress_type=zipfile.ZIP_STORED)
                 for entry in batch:
-                    info = zipfile.ZipInfo(entry.filename, entry.date_time)
+                    info = zipfile.ZipInfo(name_of(entry), entry.date_time)
                     info.compress_type = zipfile.ZIP_ZSTANDARD
                     info.comment = entry.comment
                     info.file_size = entry.file_size
                     with archive.open(entry) as payload, pak.open(info, "w") as output:
                         shutil.copyfileobj(payload, output, 1 << 20)
-                    names.append(entry.filename)
-                    for alias, line in aliases.get(entry.filename.lower(), ()):
+                    names.append(name_of(entry))
+                    for alias, line in aliases.get(name_of(entry).lower(), ()):
                         names.append(alias)
                         table.append(line)
                 if table:
@@ -1576,10 +1603,10 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
             batch.clear()
 
         for entry in retained:
-            cost = entry.file_size + entry.file_size // 100 + 1024 + 4 * len(entry.filename.encode())
-            cost += sum(len(line) for _, line in aliases.get(entry.filename.lower(), ()))
+            cost = entry.file_size + entry.file_size // 100 + 1024 + 4 * len(name_of(entry).encode())
+            cost += sum(len(line) for _, line in aliases.get(name_of(entry).lower(), ()))
             if cost >= limit:
-                raise ValueError(f"Member exceeds release pack budget: {entry.filename}")
+                raise ValueError(f"Member exceeds release pack budget: {name_of(entry)}")
             if size + cost >= limit:
                 flush()
                 size = 0
@@ -1633,24 +1660,28 @@ def prune_release_updated_trees(directory):
         replaces = record.get("replaces", "") if isinstance(record, dict) else ""
         return isinstance(replaces, str) and ":" in replaces and replaces.split(":", 1)[0].strip().lower() == "tree"
 
-    def folders(node, out):
+    # A retained record may name a folder through any asset (a texture, a padded path), so the keep
+    # side counts every path-like string; only model files mark a folder as a tree folder.
+    def folders(node, out, any_path=False):
         if isinstance(node, dict):
             for value in node.values():
-                folders(value, out)
+                folders(value, out, any_path)
         elif isinstance(node, list):
             for value in node:
-                folders(value, out)
-        elif isinstance(node, str) and node.lower().endswith((".glb", ".gltf", ".ktx2")):
-            parts = node.replace(chr(92), "/").split("/")
-            if len(parts) > 1 and ".." not in parts and ":" not in parts[0] and parts[0]:
-                out.add(parts[0].lower())
+                folders(value, out, any_path)
+        elif isinstance(node, str):
+            path = node.strip()
+            if any_path or path.lower().endswith((".glb", ".gltf", ".ktx2")):
+                parts = path.replace(chr(92), "/").split("/")
+                if len(parts) > 1 and ".." not in parts and ":" not in parts[0] and parts[0]:
+                    out.add(parts[0].lower())
         return out
 
     trees = [record for record in models["overrides"] if is_tree(record)]
     if not trees:
         return 0
     kept = [record for record in models["overrides"] if not is_tree(record)]
-    doomed = folders(trees, set()) - folders(kept, set())
+    doomed = folders(trees, set()) - folders(kept, set(), any_path=True)
     removed = 0
     for child in sorted(directory.iterdir()):
         if child.is_dir() and child.name.lower() in doomed:
