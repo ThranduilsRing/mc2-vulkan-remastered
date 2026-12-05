@@ -63,7 +63,7 @@ set(editor_document_test_sources tests/test_main.cpp tests/test_document.cpp tes
 add_executable(editor_document_tests ${editor_document_test_sources})
 target_compile_features(editor_document_tests PRIVATE cxx_std_23)
 target_include_directories(editor_document_tests PRIVATE "${CMAKE_SOURCE_DIR}/3rdparty/include")
-target_link_libraries(editor_document_tests PRIVATE editor_document ZLIB::ZLIB)
+target_link_libraries(editor_document_tests PRIVATE editor_document ZLIB::ZLIB mc2_platform_system)
 
 add_executable(editor_catalog_probe EXCLUDE_FROM_ALL tests/catalog_probe.cpp)
 target_compile_features(editor_catalog_probe PRIVATE cxx_std_23)
