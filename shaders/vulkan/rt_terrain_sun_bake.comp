@@ -57,7 +57,7 @@ void main() {
                    receiverHeight(grid + vec2(0.0, 0.125)) - receiverHeight(grid - vec2(0.0, 0.125)));
     vec3 normal = normalize(vec3(-dh.x, dh.y, 32.0));
     vec3 world = vec3((grid * 128.0 - pc.halfMap) * vec2(1.0, -1.0), h);
-    SunRing ring = rtSunRing(world, normal, pc.sun.xyz, false, pc.sun.w);
+    SunRing ring = rtSunRing(world, normal, pc.sun.xyz, 0.0, pc.sun.w);
     float visibility = rtSunVisibilityRing(ring, 0.0, 1.0);
     uint index = terrainSunBase(pc.side * pc.side, pc.chunk) + xy.x + xy.y * kTerrainSunSide;
     terrainSun[index] = packHalf2x16(vec2(visibility, h));

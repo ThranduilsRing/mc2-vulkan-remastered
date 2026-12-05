@@ -1,0 +1,33 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#define PREC
+#define TERRAIN_RESOURCE_SET 1
+#define TERRAIN_OBJECT_RECEIVER
+#include "include/terrain_frame_vk.glsl"
+#include "include/fog_froxel.glsl"
+#include "include/fog_medium.glsl"
+
+// The froxel grid holds the night fog's extinction only (A = one minus transmittance from the eye). The lamps'
+// in-scatter is integrated per pixel in volumetric_fog.frag: a light term stored per froxel showed the grid's
+// slices and columns as steps in the glow and the shafts.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image3D scattering;
+
+void main() {
+    ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(column, volume.grid.xy))) return;
+    vec2 ndc = (vec2(column) + 0.5) / vec2(volume.grid.xy) * 2.0 - 1.0;
+    vec3 origin = fogWorldAt(ndc, 1.0);
+    vec3 ray = normalize(fogWorldAt(ndc, 0.5) - origin);
+    float opacity = 0.0;
+    imageStore(scattering, ivec3(column, 0), vec4(0.0));
+    float previous = 0.0;
+    for (int z = 1; z < volume.grid.z; ++z) {
+        float fraction = float(z) / float(volume.grid.z - 1);
+        float end = float(volume.grid.w) * fraction * fraction;
+        float sigma = fogDensity(origin + ray * (0.5 * (previous + end)));
+        opacity += (1.0 - opacity) * (1.0 - exp(-sigma * (end - previous)));
+        imageStore(scattering, ivec3(column, z), vec4(0.0, 0.0, 0.0, opacity));
+        previous = end;
+    }
+}
