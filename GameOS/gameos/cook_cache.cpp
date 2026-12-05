@@ -15,6 +15,8 @@
 
 #include <SDL3/SDL_filesystem.h>
 
+#include "Platform/FileSystem.hpp"
+
 namespace mc2cache {
 
 namespace {
@@ -33,7 +35,8 @@ std::filesystem::path entryPath(std::string_view dir, const CacheKind& kind, uin
     std::string name(kind.prefix);
     name += hex;
     name += kind.ext;
-    return std::filesystem::path(dir) / name;
+    const auto path = std::filesystem::path(dir) / name;
+    return dir.starts_with("cache/") ? mc2::platform::runtimeCacheRoot / path : path;
 }
 
 std::optional<std::vector<uint8_t>> readEntry(std::string_view dir, const CacheKind& kind, uint64_t key) {
@@ -64,9 +67,9 @@ bool writeEntry(std::string_view dir, const CacheKind& kind, uint64_t key, std::
     if (dir.empty() || bytes.empty()) return false;
     namespace fs = std::filesystem;
     std::error_code ec;
-    const fs::path dirPath{dir};
-    fs::create_directories(dirPath, ec);
     const auto path = entryPath(dir, kind, key);
+    const auto dirPath = path.parent_path();
+    fs::create_directories(dirPath, ec);
     static std::atomic<uint32_t> counter{0};
     auto tmp = path;
     tmp += ".tmp" + std::to_string(counter.fetch_add(1)) + "-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());

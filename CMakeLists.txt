@@ -846,6 +846,10 @@ foreach(_dll ${FFmpegLGPL_RUNTIME_DLLS})
                 "${_dll}" "$<TARGET_FILE_DIR:mc2>")
 endforeach()
 install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
+    install(FILES EULA.txt license.txt LICENSES.md THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+endif()
 
 # crashpad_handler(.exe) is the out-of-process minidump writer; it must sit next to mc2(.exe).
 add_dependencies(mc2 crashpad_handler)

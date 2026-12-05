@@ -92,12 +92,10 @@ add_executable(tg_import_dump
 )
 mc2_link_gate(tg_import_dump)
 
-target_compile_definitions(tg_import_dump PRIVATE
-    PLATFORM_WINDOWS
-    LINUX_BUILD
-    _CRT_SECURE_NO_WARNINGS
-    ENABLE_ASSIMP_IMPORTER   # compile the real importer body
-)
+target_compile_definitions(tg_import_dump PRIVATE LINUX_BUILD ENABLE_ASSIMP_IMPORTER)
+if(WIN32)
+    target_compile_definitions(tg_import_dump PRIVATE PLATFORM_WINDOWS _CRT_SECURE_NO_WARNINGS)
+endif()
 
 target_include_directories(tg_import_dump PRIVATE
     ${MC2_ROOT}/mclib

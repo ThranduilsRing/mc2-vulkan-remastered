@@ -451,6 +451,9 @@ void __stdcall InitializeGameEngine()
                 }
     
                 S_snprintf(savePath, sizeof(savePath), "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR, userDataDir, "savegame" );
+#ifndef PLATFORM_WINDOWS
+                S_snprintf(transcriptsPath, sizeof(transcriptsPath), "%s" PATH_SEPARATOR "transcripts", userDataDir);
+#endif
                 // MC2_SAVE_DIR: player-path harness redirect so a scripted run never touches the player's saves.
                 const std::string saveDirOverride = mc2::gate::str<"MC2_SAVE_DIR">();
                 if (!saveDirOverride.empty())

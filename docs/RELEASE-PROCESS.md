@@ -115,6 +115,133 @@ Hygiene is baked in: uncapped (`MC2_FPS_CAP=0`), free-timestep, no
 Full details and the `regress` cross-check against a
 prior release's baseline: [tracy-harness.md](tracy-harness.md).
 
+## 3b. Linux-hosted beta builds
+
+Build from a clean, committed checkout. Use the same revision for both
+platforms and keep the generated shaders with their executable.
+
+### Linux x86-64
+
+On the Linux box, the native build and doctest commands from the lane checkout
+are:
+
+```powershell
+py -3 tools/box_run.py --gpu 0 build unit
+```
+
+The box configures Ninja with Clang 20 and `RelWithDebInfo`. In its configured
+source tree, build the portable editor with
+`cmake --build build64-ninja --target EditorShell`. Package the resulting
+`Mission Editor Shell` as the WIP editor.
+
+Use a gzip-compressed tarball for the Ubuntu 24.04 x86-64 beta. It preserves
+executable permissions and can be extracted with standard tools without a
+FUSE dependency. The native vcpkg triplet links SDL3 and SDL3_mixer statically.
+The host supplies the Vulkan loader and driver, FFmpeg 6, libc++, libc++abi,
+libunwind, libatomic, and libcurl.
+
+Assemble in a fresh directory from the release-reviewed stock install. Run
+`python3 scripts/release_asset_guard.py "$stage"` on the loose inputs before
+packing. Keep local mods out of the stage. Run
+the following from the source root with Python 3.14, NumPy, and Pillow:
+
+```bash
+PYTHONPATH=scripts python3.14 tools/mc2pak.py pack --install "$stage"
+PYTHONPATH=scripts python3.14 tools/assets/pack_assets.py build "$stage" "$packed"
+python3 tools/assets/apply_pack.py "$stage" "$packed"
+cmake --install build64-ninja --prefix "$stage" --component LinuxBeta
+```
+
+Carry the stock FSTs for the compatibility fallback and
+the reviewed files outside the packer's coverage. Include `mc2`, its shaders,
+the editor, `crashpad_handler`, `EULA.txt`, `license.txt`, `LICENSES.md`, and
+`THIRD_PARTY_NOTICES.md`. The install component places the launcher and license
+files beside `mc2`. Archive the final stage with
+`tar --format=posix -I 'gzip -1' -cf mc2-linux-x86_64.tar.gz -C "$stage" .`.
+
+Options and ImGui settings are stored under `$XDG_CONFIG_HOME/mechcommander2` (default
+`~/.config/mechcommander2`). Saves are under
+`$XDG_DATA_HOME/mechcommander2/savegame` (default
+`~/.local/share/mechcommander2/savegame`). Existing Linux saves can be copied
+there from the prior `.mechcommander2/savegame` directory. Cooked caches and
+diagnostics use `$XDG_CACHE_HOME/mechcommander2` and
+`$XDG_STATE_HOME/mechcommander2` (defaults `~/.cache/mechcommander2` and
+`~/.local/state/mechcommander2`).
+
+### Windows x86-64 from Linux
+
+Provision the Microsoft headers and import libraries with [xwin](https://github.com/Jake-Shadle/xwin)
+and use [LLVM's WinMsvc toolchain](https://github.com/llvm/llvm-project/blob/llvmorg-20.1.8/llvm/cmake/platforms/WinMsvc.cmake)
+with native Clang, LLD, and LLVM resource tools. The Windows vcpkg triplet must
+chainload that toolchain and disable its Visual Studio environment discovery.
+Keep the Windows target dependencies separate from the Linux triplet. Set
+`cross` to an absolute scratch path without spaces, `vcpkg` to the repository's
+pinned vcpkg checkout, and `vulkan` to the Linux Vulkan SDK root.
+
+```bash
+xwin --accept-license splat --output "$cross/sdk" \
+  --use-winsysroot-style --preserve-ms-arch-notation
+llvm_platforms=https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-20.1.8/llvm/cmake/platforms
+for file in WinMsvc.cmake ClangClCMakeCompileRules.cmake; do
+  curl -fLsS "$llvm_platforms/$file" -o "$cross/$file"
+done
+mkdir -p "$cross/triplets"
+ln -s "$cross"/sdk/"Windows Kits"/10/Include/* "$cross/rc-include"
+ln -s "$cross"/sdk/VC/Tools/MSVC/*/include "$cross/crt-include"
+ln -s "$PWD/3rdparty/glm/glm" "$cross/crt-include/glm"
+rc_flags="-I$cross/rc-include/um -I$cross/rc-include/shared -I$cross/rc-include/ucrt -I$cross/crt-include"
+curl -fLsS https://raw.githubusercontent.com/KhronosGroup/Vulkan-Loader/v1.4.350/loader/vulkan-1.def \
+  -o "$cross/vulkan-1.def"
+/usr/lib/llvm-20/bin/llvm-dlltool -m i386:x86-64 -d "$cross/vulkan-1.def" -l "$cross/vulkan-1.lib"
+cat >"$cross/llvm-rc.sh" <<'EOF'
+#!/bin/sh
+set -eu
+root=$(dirname "$0")
+set -- "$root"/sdk/"Windows Kits"/10/Include/* "$@"
+sdk=$1
+shift
+exec /usr/lib/llvm-20/bin/llvm-rc /C 1252 /I "$sdk/um" /I "$sdk/shared" /I "$sdk/ucrt" "$@"
+EOF
+chmod +x "$cross/llvm-rc.sh"
+cat >"$cross/triplets/x64-windows.cmake" <<EOF
+set(VCPKG_TARGET_ARCHITECTURE x64)
+set(VCPKG_CRT_LINKAGE dynamic)
+set(VCPKG_LIBRARY_LINKAGE dynamic)
+set(VCPKG_BUILD_TYPE release)
+set(VCPKG_LOAD_VCVARS_ENV OFF)
+set(VCPKG_CHAINLOAD_TOOLCHAIN_FILE "$cross/WinMsvc.cmake")
+set(VCPKG_CMAKE_CONFIGURE_OPTIONS
+    -DLLVM_NATIVE_TOOLCHAIN=/usr/lib/llvm-20
+    -DLLVM_WINSYSROOT=$cross/sdk
+    -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL
+    -DCMAKE_RC_COMPILER=$cross/llvm-rc.sh
+    "-DCMAKE_RC_FLAGS=$rc_flags"
+    -DHOST_ARCH=x86_64)
+EOF
+cmake -S . -B build-win-beta -G Ninja \
+  -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMC2_IMGUI=ON \
+  -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_TRY_COMPILE_CONFIGURATION=RelWithDebInfo \
+  -DCMAKE_TOOLCHAIN_FILE="$vcpkg/scripts/buildsystems/vcpkg.cmake" \
+  -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$cross/WinMsvc.cmake" \
+  -DVCPKG_OVERLAY_TRIPLETS="$cross/triplets" -DVCPKG_TARGET_TRIPLET=x64-windows \
+  -DVCPKG_HOST_TRIPLET=x64-linux -DVCPKG_MANIFEST_DIR="$PWD/3rdparty" \
+  -DLLVM_NATIVE_TOOLCHAIN=/usr/lib/llvm-20 -DLLVM_WINSYSROOT="$cross/sdk" \
+  -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL "-DCMAKE_RC_FLAGS=$rc_flags" \
+  -DHOST_ARCH=x86_64 -DCMAKE_RC_COMPILER="$cross/llvm-rc.sh" \
+  -DVulkan_LIBRARY="$cross/vulkan-1.lib" -DVulkan_INCLUDE_DIR="$vulkan/include" \
+  -DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO='/debug /INCREMENTAL:NO /DEFAULTLIB:gdi32.lib' \
+  -DCMAKE_C_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin' \
+  -DCMAKE_CXX_FLAGS_RELWITHDEBINFO='/O2 /Z7 /DNDEBUG /clang:-flto=thin /clang:-Wno-enum-enum-conversion'
+cmake --build build-win-beta --target mc2
+```
+
+The shared FP contract applies `/fp:precise` and
+`/clang:-ffp-contract=off`. Keep fast math disabled. Package the Windows
+executable with its matching shaders, DLLs, portable editor, and the same
+license files. Reseed the farm harness with `tools/farm/host.py reseed`, then
+submit smoke-lite with the cross-built executable and check its fingerprint.
+The Windows farm smoke is the release verification step.
+
 ## 4. References
 
 - [release-checklist.md](release-checklist.md) — the zip gate in detail

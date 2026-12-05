@@ -270,6 +270,10 @@ def test_file_link_failure_falls_back_to_independent_copy(tmp_path, monkeypatch)
 
 
 def _make_junction(link, target):
+    if sys.platform != "win32":
+        link.symlink_to(target, target_is_directory=True)
+        return
+
     import subprocess
     sys.path.append(str(Path(__file__).resolve().parents[2] / "scripts"))
     import console_child
