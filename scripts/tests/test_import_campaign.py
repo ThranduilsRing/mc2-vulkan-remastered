@@ -726,6 +726,35 @@ def test_imported_id_resolves_legacy_manifest_without_changing_stock(sample):
     assert not _modmission_env_guard(entry, deploy, {"MC2_ACTIVE_MOD": mod})[0]
 
 
+def test_release_install_campaign_stands_in_for_a_missing_catalog_mod(tmp_path):
+    """dedup-6: a release install has no import receipts and no dev folder names; the caller's released campaign that
+    carries the catalog mission FIT runs it. A present catalog mod, or a caller without that FIT, still loses."""
+    from scripts.run_smoke import _modmission_env_guard
+    from scripts.smoke_lib.manifest import Entry
+
+    released = tmp_path / "mods/eagle-2-01-ae7328a8"
+    (released / "data/missions").mkdir(parents=True)
+    (released / "data/missions/cfv2_mission1_escort.fit").write_bytes(b"[Mission]\r\n")
+    (released / "mod.json").write_text(json.dumps({"id": released.name, "dependencies": ["mco-compat"]}))
+    entry = Entry(tier="tier3", stem="cfv2_mission1_escort", mod="MCO-ClanEagle", deps="mco-compat")
+    caller = {"MC2_ACTIVE_MOD": released.name}
+    assert _modmission_env_guard(entry, tmp_path, caller) == (
+        True, {"MC2_ACTIVE_MOD": released.name, "MC2_MOD_DEPS": "mco-compat"}, "")
+    # No caller selection, or a caller mod without the FIT: the missing catalog mod is still an error.
+    assert not _modmission_env_guard(entry, tmp_path, {})[0]
+    other = Entry(tier="tier3", stem="desfox1", mod="desertfoxformcosetup", deps="mco-compat")
+    assert "mod dir not found" in _modmission_env_guard(other, tmp_path, caller)[2]
+    # A wrong id in mod.json does not stand in.
+    (released / "mod.json").write_text(json.dumps({"id": "someone-else"}))
+    assert not _modmission_env_guard(entry, tmp_path, caller)[0]
+    # A deploy that has the catalog mod keeps using it (dev installs).
+    (released / "mod.json").write_text(json.dumps({"id": released.name, "dependencies": ["mco-compat"]}))
+    dev = tmp_path / "mods/MCO-ClanEagle/data/missions"
+    dev.mkdir(parents=True)
+    (dev / "cfv2_mission1_escort.fit").write_bytes(b"[Mission]\r\n")
+    assert _modmission_env_guard(entry, tmp_path, caller)[1]["MC2_ACTIVE_MOD"] == "MCO-ClanEagle"
+
+
 def test_batch_preserves_callers_relative_source_directory():
     batch = (ROOT / "import-campaign.bat").read_text().lower()
     assert "cd /d" not in batch and "pushd" not in batch
@@ -1381,6 +1410,48 @@ def test_release_shared_colormap_never_outranks_a_consumers_own_colormap(tmp_pat
     # c reads its own burn-in TGA; a hoisted JPEG would win the probe order for c.
     assert own.is_file() and not (compat / "data/textures/corona.burnin.jpg").exists()
     assert (tmp_path / "mods/a/data/textures/corona.burnin.jpg").is_file()
+
+
+def test_release_prune_twice_changes_nothing(tmp_path):
+    """dedup-6 review: a second prune of a pruned stage keeps movie_pack and moves nothing (the first pass left an
+    unplayed mission script a core share had emptied from mco-compat, and forgot which mods need the movie ZIP)."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from assets import pack_assets as pa
+
+    overlay = tmp_path / "base-movies"
+    overlay.mkdir()
+    (overlay / "intro.bik").write_bytes(b"stock movie")
+    mods = tmp_path / "mods"
+    core, mc2x, mco = mods / "compat-core", mods / "mc2x-compat", mods / "mco-compat"
+    manifests, fits = {core: {}, mc2x: {"dependencies": [core.name]}, mco: {"dependencies": [core.name]}}, {}
+    for layer in (core, mc2x, mco):
+        (layer / "data").mkdir(parents=True)
+    for layer in (mc2x, mco):
+        (layer / "data/missions").mkdir()
+        (layer / "data/missions/miscfunc.abx").write_bytes(b"shared script")
+    for name in ("exodus", "magic"):
+        mod = mods / name
+        manifests[mod] = {"type": "campaign", "dependencies": [mco.name]}
+        fit = mod / "data/campaign/main.fit"
+        fit.parent.mkdir(parents=True)
+        fit.write_bytes(b'[Group0Mission0]\r\nst FileName = "m01"\r\n')
+        fits[fit] = fit.read_bytes()
+        (mod / "data/missions").mkdir()
+        (mod / "data/missions/miscfunc.abx").write_bytes(b"shared script")
+        (mod / "data/movies").mkdir()
+        (mod / "data/movies/intro.bik").write_bytes(b"stock movie")
+
+    def state():
+        return {rel: path.read_bytes() for path, rel in pa.walk(mods) if not rel.endswith(".release-prune.json")}
+
+    first = pa.prune_campaign_copies(tmp_path, manifests, movie_overlay=overlay, campaign_fits=fits)
+    after_first = state()
+    assert first["movie_pack"] == ["exodus", "magic"]
+    # The first pass already reaches the fixed point: one copy of the script, served by compat-core.
+    assert [rel for rel in after_first if rel.endswith("miscfunc.abx")] == ["compat-core/data/missions/miscfunc.abx"]
+    second = pa.prune_campaign_copies(tmp_path, manifests, movie_overlay=overlay, campaign_fits=fits)
+    assert second == first
+    assert state() == after_first
 
 
 def test_release_movies_match_shipped_native_files(tmp_path):
