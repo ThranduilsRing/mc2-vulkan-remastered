@@ -18,6 +18,7 @@ import os
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -101,7 +102,9 @@ def encode_levels(levels, role):
             f.write(b'BCE1' + struct.pack('<II', 5 if role == 'normal' else 7, len(levels)))
             for lv in levels:
                 f.write(struct.pack('<II', lv.shape[1], lv.shape[0]) + np.ascontiguousarray(lv).tobytes())
-        subprocess.run([str(enc), str(src), str(dst)], check=True, stdout=subprocess.DEVNULL)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+        import console_child
+        subprocess.run([str(enc), str(src), str(dst)], check=True, **console_child.child_kwargs(redirected=True))
         blob = dst.read_bytes()
     out, at = [], 0
     for lv in levels:
