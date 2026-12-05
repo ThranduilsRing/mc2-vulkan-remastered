@@ -447,6 +447,16 @@ if [ -n "${LINUX_INSTALL:-}" ]; then
     py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$REPO/INSTALL-LINUX.txt"
 fi
 
+# EXPERIMENTAL macOS Apple Silicon tarball from the same zips. MACOS_RUNTIME is the output of
+# `build_release_macos.py bundle` run on the Mac (mc2, crashpad_handler, lib/*.dylib, vulkan/, shaders/vulkan), copied
+# here: the bundle step needs otool and codesign, the package step does not. The tarball lands in $OUTDIR with the zips.
+if [ -n "${MACOS_RUNTIME:-}" ]; then
+    py -3 "$REPO/scripts/build_release_macos.py" package --zip-dir "$OUTDIR" --runtime "$MACOS_RUNTIME" --out "$OUTDIR"
+    py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
+    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$REPO/INSTALL-MACOS.txt" \
+        ${LINUX_INSTALL:+--refer "$REPO/INSTALL-LINUX.txt"}
+fi
+
 echo
 echo "Done. Zips in $OUTDIR :"
 ls -lh "$OUTDIR"/*.zip
