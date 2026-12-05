@@ -69,7 +69,7 @@ bool ruleActive( std::string_view key )
 	return true;
 }
 constexpr long kMountX = 169, kMountY = 200, kModsX = 640;   // the mods column sits kModsX right of the rules column
-constexpr std::size_t kModRows = 10;
+constexpr std::size_t kModRows = GameRulesDialog::kPageRows;   // as many mod rows as the rules column shows (owner 12-05: a 10-row cap scrolled needlessly)
 const auto& addons() { static const auto value = mc2::mods::catalogue("mods"); return value; }
 struct ModText { const char* id; const char* name; const char* description; };
 constexpr ModText builtins[] = {
