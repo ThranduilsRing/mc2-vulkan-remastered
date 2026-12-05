@@ -323,3 +323,13 @@ git -C mc2srcdata log --stat origin/master..HEAD ; git -C mc2srcdata status
   folder of a local install, which is not part of the distributed zips).
 - **alariq's original import source** (retail CD vs 2006 free release) is
   undocumented upstream.
+
+### SHORELINE-SAND-1 — beach sand detail layer (2026-12-06)
+
+`data/terrain_layers/beach_sand_normal.ktx2` (detail-normal array layer 7, `MAT_LAYER_SAND`) is cooked by
+`tools/mc2texcook/cook_beach_sand.py` from Poly Haven `sand_01` (normal and diffuse, 2k), CC0 1.0 Universal, no individual
+creator named in the local source. RGB is the GL tangent normal (sand grain at 4 repeats plus soft procedural wind ripples), A is
+the high-passed luma of the sand_01 diffuse (grain only: the sand hue comes from the shader constant `SAND_HUE`, the mean of
+that diffuse, and the light and shade from the map's own colormap). No MC2 stock art is used: the stock set has no beach or sand
+texture, only the six ground normals. Cooked output kept at `G:/mc2-release-inputs/shoreline-sand/` with its sha256 in
+`tools/cooked_outputs.json`.

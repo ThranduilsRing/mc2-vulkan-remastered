@@ -96,6 +96,7 @@ layout(set = 0, binding = 21) uniform sampler2DArray u_grassAlbedo;
 #define MAT_LAYER_SNOW     4
 #define MAT_LAYER_FOREST   6   // optional 7th layer: under-forest ground (forest_floor_normal.ktx2); absent -> array depth 6
 #define MAT_LAYER_MARBLE_CLIFF 5   // mat5_normal.tga: RGB = marble microsurface normal, A = the cooked cliff displacement
+#define MAT_LAYER_SAND     7   // optional 8th layer: beach sand (beach_sand_normal.ktx2, A = grain luma); absent -> array depth <= 7
 
 // Profile class controls preserve each texture's authored relative density.
 // Flat reference: dirt/snow 768 wu; slope reference: triplanar rock 320 wu;
@@ -107,7 +108,24 @@ layout(set = 0, binding = 21) uniform sampler2DArray u_grassAlbedo;
 #define MATV_TILING_SNOW (768.0 / uT.normalFlatPeriod)
 const float GM_STRENGTH       = 0.9;   // ground mottle (world_patch_noise.glsl) blend on full natural ground
 const float GM_LUMA_KEEP      = 0.25;   // share of the colormap brightness the mottle keeps (dark soil keeps all of it)
-const float GM_BEACH_WU       = 40.0;   // horizontal run above the waterline that stays clean beach (~10 m)
+// SHORELINE-SAND-1 beach sand tone: Poly Haven sand_01 mean hue (0.648, 0.586, 0.436); the colormap supplies light and shade.
+#ifndef SAND_LUMA_GAIN
+#define SAND_LUMA_GAIN 1.30
+#endif
+#ifndef SAND_LUMA_LIFT
+#define SAND_LUMA_LIFT 0.07
+#endif
+#ifndef SAND_HUE
+#define SAND_HUE vec3(0.648, 0.586, 0.436)
+#endif
+#ifndef SAND_MODE
+#define SAND_MODE 1            // 0: one constant sand hue; 1: the map's own colormap colour shifted toward sand by the sand weight
+#endif
+#ifndef SAND_BAND              // transition width scale: 1 = wide irregular drift (default), 0.45 = narrow band
+#define SAND_BAND 1.0
+#endif
+const float SAND_GRAIN        = 0.55;   // albedo modulation by the sand layer's grain luma
+const float GM_BEACH_WU       = 40.0;  // horizontal run above the waterline that stays clean beach (~10 m)
 const float GM_COAST_DRY_WU   = 400.0;  // straw fades out to the inland sward over this run (~100 m)
 const float MATV_WU_PER_TILE  = 768.0;  // MAT_WORLD_UNITS_PER_TILE (terrain_lod_chunk.frag:240)
 #include "include/terrain_detail_clamp.glsl"
@@ -161,10 +179,12 @@ float mv_waterRun(vec2 w, float waterZ, vec2 downhill) {
 }
 
 float mv_macroGradientB = 0.0;
+vec2 mv_coarseGradient = vec2(0.0);   // the 128 wu macro gradient before the fine-bake blend: the wide-scale slope (SHORELINE-SAND-1)
 vec3 mv_smoothTerrainNormal(vec2 worldXY) {
     vec2 cell = vec2(worldXY.x + uT.halfMap, uT.halfMap - worldXY.y) / 128.0;
     vec4 macroGradient = textureLod(u_macroGradient, (cell + 1.5) / float(uT.mapSide + 2), 0.0);
     vec2 gradient = macroGradient.rg;
+    mv_coarseGradient = gradient;
     mv_macroGradientB = macroGradient.b;
     // TERRAIN-HIRES-NEAR-1: with the 4x bake live, shade from the bake's own gradient
     // (central differences at 32 wu, bilinear between fine vertices), same convention.
@@ -543,6 +563,40 @@ void main() {
     // (5-30 m) on natural ground, straw toward the coast, never on concrete/roads/runway, rock, cliffs, snow or
     // the beach band. The field is shared with the vegetation shaders (include/world_patch_noise.glsl).
     float gmFootprint = wpnFootprint(v_worldPos.xy);   // derivatives outside the branches below
+
+    // SHORELINE-SAND-1: the beach is sand, a ground material of its own blended in toward the waterline (no recoloured dirt, no
+    // hard masks). Every input is a continuous field of the rendered height above the water plane and the wide-scale (128 wu)
+    // slope, jittered by low-frequency noise, so no contour of it is straight or faceted at any zoom:
+    //   rise  : sand up to ~1.5 wu (0.4 m) above the water, gone by ~5 wu, with the contour broken up by +-1.2 wu of noise
+    //   reach : the analytic run to the waterline over the wide-scale slope (height / tan slope, >= 0.05) under ~40..110 wu
+    //   gentle: gone where the wide-scale slope exceeds ~13..23 deg (hillsides, cliffs, quays keep their own ground)
+    //   dry   : only where the colormap's ground is already dry soil (dirt / desaturated rock class), not green sward or forest
+    //   sub   : continues under the shallows (the water shader tints it) and fades out by 40 wu of depth
+    // A pond or river bank over grass classes or steeper than the guard gets no sand; a gentle dirt bank gets a narrow rim.
+    float sandW = 0.0, sandWet = 0.0;
+    if (TS_shorelineOn > 1 && kPlanarReflection == 0 && !TS_authoredMaterialsOnly) {
+        float aboveS = v_worldPos.z - uT.shorelineWaterElev;
+        if (aboveS < 8.0 && aboveS > -40.0) {
+            float tanS = length(mv_coarseGradient);
+            float nSlow = fbm(v_worldPos.xy * 0.017 + 3.0, 2), nFine = fbm(v_worldPos.xy * 0.063 + 11.0, 2);
+            float runS = max(aboveS, 0.0) / max(tanS, 0.05);
+            float rise = 1.0 - smoothstep(1.2 * SAND_BAND, 6.0 * SAND_BAND, aboveS + (nFine * 1.7 + nSlow * 1.4) * SAND_BAND);
+            float reach = 1.0 - smoothstep(30.0 * SAND_BAND, 140.0 * SAND_BAND, runS + (nSlow * 36.0 + nFine * 14.0) * SAND_BAND);
+            float gentle = 1.0 - smoothstep(0.23, 0.42, tanS);
+            float dry = smoothstep(0.12, 0.55, clamp(materialW.x + materialW.z + 0.35 * materialW.y, 0.0, 1.0));
+            float sub = 1.0 - smoothstep(4.0, 40.0, -aboveS);
+            sandW = rise * reach * gentle * dry * sub * (1.0 - F3pc) * (1.0 - materialSnow);
+            // Wet sand (owner 12-06: "the water wave action should also make the sand wet not blue when it recedes"): the beach is wet up to
+            // the height the last wave ran up to, sand-coloured and darker (never water-coloured: the old multiply was (0.62, 0.68, 0.70)),
+            // drying back down the beach. A pure function of the wave phase (the water shader's swashPhase): the run-up rises with the
+            // sine and the dry-out lags it by ~1 rad, so the wet line follows the water out slowly. No frame history.
+            float swashPh = uT.shorelineTime * uT.shoreSwashSpeed + dot(v_worldPos.xy, vec2(0.003, 0.002));
+            float runUp = 2.6 * (0.52 + 0.48 * max(sin(swashPh), 0.85 * sin(swashPh - 1.0)));
+            sandWet = sandW * (1.0 - smoothstep(runUp * 0.5, runUp + 0.8, aboveS + nFine * 0.6));
+        }
+    }
+    if (textureSize(u_matNormalArray, 0).z > MAT_LAYER_SAND) mv_sandW = sandW;
+
     if (uT.groundMottleOn != 0) {
         float natural = materialW.y + materialW.z;   // grass + dirt: the natural-ground weight
         float slopeClean = smoothstep(0.80, 0.92, abs(baseNormal.z));   // steep ground keeps the cliff/rock look
@@ -565,8 +619,26 @@ void main() {
             // Dark soil (night maps, scorched or shaded colormap) keeps its own brightness: the mottle never lightens it.
             float keep = mix(1.0, GM_LUMA_KEEP, smoothstep(0.12, 0.26, lb));
             gmCol *= mix(1.0, clamp(lb / max(lt, 1e-3), 0.3, 1.5), keep);
-            baseColor = mix(baseColor, gmCol, wMottle * GM_STRENGTH);
+            baseColor = mix(baseColor, gmCol, wMottle * GM_STRENGTH * (1.0 - sandW));
         }
+    }
+    if (sandW > 0.001) {
+        // Sand colour: the colormap's own light and shade (luma) carries over, the hue is sand, a touch lighter than dry soil so the
+        // beach reads as sand against the ground it grades into; wet sand is darker and a little more saturated.
+        float lbS = dot(baseColor, vec3(0.299, 0.587, 0.114));
+        float lS = clamp(lbS * SAND_LUMA_GAIN + SAND_LUMA_LIFT, 0.0, 0.9);
+        lS *= 1.0 - 0.34 * sandWet;
+#if SAND_MODE == 1
+        // The map's own ground colour at this spot, lifted and pulled toward the sand hue: a warm tropical, a grey northern or a
+        // desert beach each keeps its own cast, and the colormap's detail survives (it is not replaced by a constant).
+        vec3 cmChroma = baseColor / max(lbS, 0.02);
+        vec3 sandChroma = SAND_HUE / dot(SAND_HUE, vec3(0.299, 0.587, 0.114));
+        vec3 sandCol = lS * mix(clamp(cmChroma, vec3(0.5), vec3(1.7)), sandChroma, 0.5);
+#else
+        vec3 sandCol = SAND_HUE * (lS / dot(SAND_HUE, vec3(0.299, 0.587, 0.114)));
+#endif
+        sandCol = mix(vec3(dot(sandCol, vec3(0.299, 0.587, 0.114))), sandCol, 1.0 + 0.25 * sandWet);
+        baseColor = mix(baseColor, sandCol, sandW * 0.92);
     }
 
     // Uniform flow, close to use: avoid keeping the footprint live through cement/tint work.
@@ -724,6 +796,7 @@ void main() {
             float aoAll = clamp(mix(1.0, aoShape, uT.groundAoShape), 0.0, 1.0) * clamp(mix(1.0, aoMat, uT.groundAoMaterial), 0.0, 1.0);
             g_groundAoMul = mix(1.0, aoAll, 1.0 - cliffSun * shadow);
         }
+        baseColor *= 1.0 + mv_sandGrain * SAND_GRAIN * mv_sandW;   // SHORELINE-SAND-1: the sand layer's own grain
         lit = shadeGround(baseColor, N, normalLight, shadow, pureConcrete, v_worldPos, macroN, resolveLampNormal, lampLod);
         lit = max(lit + cdSpec * shadow, vec3(0.0));
 
@@ -739,34 +812,24 @@ void main() {
             float nzc        = clamp(abs(macroN.z), 0.0, 0.9995);
             float sinSlope   = max(sqrt(max(1.0 - nzc * nzc, 1e-6)), 0.03);
             float horizDist  = max(aboveWater, 0.0) * (nzc / sinSlope);
-            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < 0.4 * 120.0)
+            if (TS_visualMode != 0 && aboveWater > 0.0 && aboveWater < (TS_shorelineOn == 1 ? 0.4 * 120.0 : 1.0))
                 horizDist = mv_waterRun(v_worldPos.xy, uT.shorelineWaterElev, macroN.xy);
-            // Coastal look (owner refs 1/4/6): a pale sand beach above the swash that continues under the shallows, where
-            // the Beer-Lambert below turns it jade; gentle slopes only, so cliffs and quays keep their own colour.
-            // Close up (ref 6) a dark wet strip follows the swash, and a lacy white swash sheet runs up the sand.
-            // Night (scene light below 1, day exactly 1): a gentle cool-grey sand strip, no wet strip, a dim swash.
-            float beachNight = clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0);
-            if (TS_shorelineOn == 2 && horizDist < 110.0 && aboveWater > -40.0) {
+            if (sandWet > 0.01) {   // wet sand is a little glossier: a grazing sheen in the sand's own colour, never blue
+                vec3 eyeW = normalize(mc2ToRender(uT.cameraPosMC2.xyz) - v_worldPos);
+                float sheenW = pow(1.0 - clamp(dot(eyeW, N), 0.0, 1.0), 4.0);
+                lit += baseColor * sandWet * sheenW * 0.35 * shadow;
+            }
+            // SHORELINE-SAND-1: the beach itself (sand ground, wet edge) is now ground material, composed before lighting (sandW above).
+            // What remains here is the swash froth on the sand: above the waterline only, gentle wide-scale slopes only.
+            if (TS_shorelineOn == 2 && horizDist < 60.0 && aboveWater > 0.0 && aboveWater < 1.0) {
                 float lumR = clamp(dot(lit, vec3(0.299, 0.587, 0.114)) / max(dot(baseColor, vec3(0.299, 0.587, 0.114)), 0.04), 0.0, 2.5);
-                // Steep banks keep their own colour: a ledge whose mean rise from the waterline exceeds the beach slope is no beach.
-                float bankRise = max(aboveWater, 0.0) / max(horizDist, 1.0);
-                float mask = smoothstep(0.93, 0.975, nzc) * (1.0 - smoothstep(0.23, 0.39, bankRise))
-                           * (cementHit ? 0.0 : 1.0) * (1.0 - F3pc) * (1.0 - materialSnow);
-                float beach = (1.0 - smoothstep(35.0, 80.0, horizDist + fbm(v_worldPos.xy * 0.011, 2) * 30.0))
-                            * (1.0 - smoothstep(4.0, 40.0, -aboveWater)) * mask;
-                lit = mix(lit, mix(vec3(0.97, 0.92, 0.79), vec3(0.74, 0.77, 0.80), beachNight) * lumR, beach * mix(0.8, 0.4, beachNight));
-                mask *= 1.0 - beachNight;
-                float above = smoothstep(0.0, 0.3, aboveWater) * mask, near = 1.0;
-                float run = mix(8.0, uT.shoreSwashRun, near) + uT.shoreSwashRunAmp * sin(uT.shorelineTime * uT.shoreSwashSpeed + dot(v_worldPos.xy, vec2(0.003, 0.002)) - 0.9);
-                float lace = fbm(v_worldPos.xy * 0.15 + uT.shorelineTime * vec2(0.12, 0.05), 2);
-                // One wet-to-dry gradient: the submerged sand is as wet as the swash strip and dries up the beach. A wet
-                // strip above the waterline only read as pale/dark/pale rings around the islands (owner paradise 11-29).
-                float wet = mask * (1.0 - smoothstep(4.0, 40.0, -aboveWater))
-                          * (1.0 - smoothstep(0.0, run + 30.0, horizDist + fbm(v_worldPos.xy * 0.04, 2) * 5.0));
-                lit *= 1.0 - 0.3 * wet;
+                float beachNight = clamp((1.0 - uEnv.sceneLight.x) * 2.5, 0.0, 1.0);
+                float mask = (1.0 - smoothstep(0.23, 0.42, length(mv_coarseGradient))) * (cementHit ? 0.0 : 1.0) * (1.0 - F3pc) * (1.0 - materialSnow)
+                           * (1.0 - beachNight);
+                float above = smoothstep(0.0, 0.3, aboveWater) * mask;
                 // Stranded froth on the draining film: glsl-studies liquids/lib/08 `residual` (MIT-adapted), the water
                 // shader's swash front re-derived on the sand side so both agree on phase.
-                if (uT.shorelineFoamStrength > 0.0 && horizDist < 60.0 && aboveWater > 0.0 && aboveWater < 1.0) {
+                if (uT.shorelineFoamStrength > 0.0) {
                     const float S = 100.0;
                     vec2  p = v_worldPos.xy / S, down = normalize(macroN.xy + vec2(1e-4)), tang = vec2(-down.y, down.x);
                     float along = dot(p, tang), across = dot(p, down), tS = uT.shorelineTime + 4.25;
@@ -790,7 +853,7 @@ void main() {
             // horizDist projects the height through the MACRO slope, so a steep macro normal over a gentle detail normal puts
             // hillsides far above the river inside the run. A pixel within the run of a <=20 deg shore (the slope guard below) is
             // at most tan(20 deg) * run above the water; anything higher is not at the water's edge.
-            if (horizDist > 0.0 && horizDist < shoreReach && aboveWater < 0.4 * shoreReach) {
+            if (TS_shorelineOn == 1 && horizDist > 0.0 && horizDist < shoreReach && aboveWater < 0.4 * shoreReach) {
                 float horizDistJ = max(horizDist + fbm(v_worldPos.xy * 0.055, 2) * uT.shorelineEdgeJitter, 0.0);
                 float slWet  = 1.0 - smoothstep(0.0, max(uT.shorelineWetRun, 1e-4), horizDistJ);
                 float slFoam = 1.0 - smoothstep(0.0, max(uT.shorelineFoamRun, 1e-4), horizDistJ);
