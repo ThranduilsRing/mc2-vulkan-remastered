@@ -236,9 +236,8 @@ void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom)
         SDL_GetWindowSize(g_sdl_window, &ww, &wh);
         if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_sdl_window), &d)) {
             const auto e = mc2::edgePanInsets(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
-            const float sx = static_cast<float>(Environment.screenWidth) / ww;
-            const float sy = static_cast<float>(Environment.screenHeight) / wh;
-            in[0] = e.left * sx; in[1] = e.right * sx; in[2] = e.top * sy; in[3] = e.bottom * sy;
+            // Fractions of the window, so this layer never reads the logical canvas size (res-aspect contract RULE B).
+            in[0] = e.left / ww; in[1] = e.right / ww; in[2] = e.top / wh; in[3] = e.bottom / wh;
         }
     }
     if (left) *left = in[0];
