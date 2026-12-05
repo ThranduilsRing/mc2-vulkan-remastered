@@ -112,19 +112,35 @@ TEST_CASE("data_path/OpenData reads a re-cased file and passes write modes throu
     CHECK(mc2::platform::OpenData((t.root / "data/none.txt").generic_string().c_str(), "rb") == nullptr);
 }
 
-TEST_CASE("data_path/stock check names every missing file and accepts a re-cased install")
+TEST_CASE("data_path/stock check: paks present, FSTs present, or neither")
 {
     TempTree t("stock");
     const auto empty = mc2::platform::MissingStockFiles(t.root);
-    CHECK(empty.size() == 8);
+    CHECK(empty.size() == 3); // system.cfg, the stock content, data/tgl/128
     const std::string message = mc2::platform::StockMissingMessage(t.root, empty);
     CHECK(message.find("system.cfg") != std::string::npos);
+    CHECK(message.find("stock.mc2pak") != std::string::npos);
     CHECK(message.find("tgl.fst") != std::string::npos);
     CHECK(message.find(t.root.string()) != std::string::npos);
 
+    // The release layout: engine config, both paks, no FST at all. Re-cased names must be found too.
+    TempTree paks("stockpaks");
+    paks.File("SYSTEM.CFG");
+    paks.File("Paks/Stock.MC2PAK");
+    paks.File("Paks/Loose.MC2PAK");
+    CHECK(mc2::platform::MissingStockFiles(paks.root).empty());
+
+    // A classic install: every FST plus loose tgl textures, no pak.
+    TempTree fst("stockfst");
     for (const char* name : {"SYSTEM.CFG", "Mission.FST", "TGL.fst", "Textures.fst", "misc.FST", "Effect.fst", "INSIGNIA.FST"})
-        t.File(name);
-    CHECK(mc2::platform::MissingStockFiles(t.root).size() == 1); // tgl/128 still absent
-    t.File("Data/TGL/128/a.tga");
-    CHECK(mc2::platform::MissingStockFiles(t.root).empty());
+        fst.File(name);
+    CHECK(mc2::platform::MissingStockFiles(fst.root).size() == 1); // tgl/128 still absent
+    fst.File("Data/TGL/128/a.tga");
+    CHECK(mc2::platform::MissingStockFiles(fst.root).empty());
+
+    // Five of six FSTs and no pak is still a broken install.
+    TempTree partial("stockpartial");
+    for (const char* name : {"system.cfg", "mission.fst", "tgl.fst", "textures.fst", "misc.fst", "effect.fst"}) partial.File(name);
+    partial.File("data/tgl/128/a.tga");
+    CHECK(mc2::platform::MissingStockFiles(partial.root).size() == 1);
 }
