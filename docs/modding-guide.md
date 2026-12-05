@@ -15,7 +15,7 @@ A practical guide to modifying the MechCommander 2 renderer and content. Covers 
 
 ### Prerequisites
 
-See [BUILD-WIN.md](../BUILD-WIN.md) for the full list (Visual Studio 2022 Build Tools, Vulkan SDK, Git LFS, Python 3.10+, CMake 3.25+). Versions of every dependency are in the README.md "Dependencies" table.
+See [BUILD-WIN.md](../BUILD-WIN.md) for the full list (Visual Studio 2022 Build Tools, Vulkan SDK, Git LFS, Python 3.14+, CMake 3.25+). Versions of every dependency are in the README.md "Dependencies" table.
 
 ### Build
 
