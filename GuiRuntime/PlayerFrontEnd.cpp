@@ -167,6 +167,7 @@ void scan() {
     texture.clear();
     const auto deps = activeModDeps();
     for (const auto& dir : files("mods")) {
+        if (mc2::load::checkpoint) mc2::load::checkpoint();   // inside a mod switch (Rules ACCEPT): pump per pack
         std::error_code ec;
         if (!fs::is_directory(dir, ec)) continue;
         const auto id = dir.filename().string();

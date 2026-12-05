@@ -24,6 +24,16 @@ struct PathInfo {
     std::uint64_t size;
 };
 bool QueryPath(const char* path, PathInfo* info = nullptr);
+
+// The direct children of directory (no "." or ".."), in GlobLooseFiles(directory, "*") order, each carrying the
+// type, size and last-write time QueryPath reports (files straight from the listing). Recursive walks use this instead of
+// GlobLooseFiles + QueryPath per entry: one directory read per directory rather than one path query per file
+// (a per-file query made the 19K-file compat-core walk ~40x slower and stalled the main thread on a mod switch).
+struct DirectoryEntry {
+    std::string name;
+    PathInfo info;
+};
+std::vector<DirectoryEntry> ListDirectory(const char* directory);
 bool IsLooseFile(const char* path);
 bool RemovePath(const char* path);
 void CreateSaveDirectory(const char* path);
