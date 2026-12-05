@@ -1247,6 +1247,9 @@ def test_release_reap_family_layer_takes_played_mission_twins(tmp_path):
                     "data/missions/corona.beauty/visual_height_mips.r32"):
             (mod / rel).parent.mkdir(parents=True, exist_ok=True)
             (mod / rel).write_bytes(rel.encode())
+    # A bake preview no loader reads is dropped first, so it never splits the .beauty unit.
+    preview = tmp_path / "mods" / names[0] / "data/missions/corona.beauty/visual_height_preview.png"
+    preview.write_bytes(b"preview")
     pa.add_family_layers(tmp_path / "mods", manifests)
     family = tmp_path / "mods/reap-compat"
     assert manifests[family]["hidden"] and manifests[family]["dependencies"] == ["mc2x-compat"]
@@ -1260,6 +1263,7 @@ def test_release_reap_family_layer_takes_played_mission_twins(tmp_path):
         assert (family / rel).is_file() and not (compat / rel).exists()
         assert not (tmp_path / "mods" / names[0] / rel).exists()
     assert (tmp_path / "mods" / names[0] / "data/missions/corona.fit").is_file()
+    assert not preview.exists() and not (family / "data/missions/corona.beauty/visual_height_preview.png").exists()
 
 
 def test_release_played_mission_hoist_keeps_units_and_consumers(tmp_path):
