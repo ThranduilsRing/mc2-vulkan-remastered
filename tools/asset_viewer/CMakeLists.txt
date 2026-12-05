@@ -183,6 +183,7 @@ set(ASSET_VIEWER_SOURCES
 )
 
 add_executable(mc2_asset_viewer ${ASSET_VIEWER_SOURCES})
+mc2_add_win32_resources(mc2_asset_viewer "MechCommander 2 Asset Viewer" "mc2_asset_viewer.exe")
 
 target_compile_features(mc2_asset_viewer PRIVATE cxx_std_17)
 
