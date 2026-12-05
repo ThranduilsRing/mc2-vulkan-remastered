@@ -1022,17 +1022,21 @@ static bool record_scene_clear(mc2vk::VulkanContext& cctx, VkCommandBuffer cb, i
 // scene images and a command buffer, so the island, whose birth compiles every terrain pipeline (seconds on a cold pipeline cache), waits
 // for the first terrain frame instead of delaying the first thing the player sees.
 static int pre_island_scene_clear(int w, int h) {
-    struct PreIslandClear {
+    struct PreIslandClear : mc2vk::IslandState {
         mc2vk::OwnedCommandPool pool[mc2vk::kMaxFramesInFlight];
         VkCommandBuffer cb[mc2vk::kMaxFramesInFlight]{};
         mc2vk::GpuTicket submitted[mc2vk::kMaxFramesInFlight];
         int waitStrikes = 0;
         bool disabled = false, built = false;
     };
-    static PreIslandClear& e = *new PreIslandClear;   // leaked on purpose: its pools must not be destroyed after the device at exit
-    if (e.disabled) return 0;
     if (!mc2vk::ensureEngineVulkanContext()) return 0;
     mc2vk::VulkanContext& cctx = mc2vk::getOrCreateEngineVulkanContext();
+    // Parked in the context's slot, not a static: the context destroys it (after a device idle) ahead of the device, so the pools are
+    // freed cleanly at shutdown and validation sees no leaked command pool.
+    auto& slot = cctx.islandSlot(mc2vk::IslandSlot::PreIslandClear);
+    if (!slot) slot = std::make_unique<PreIslandClear>();
+    PreIslandClear& e = static_cast<PreIslandClear&>(*slot);
+    if (e.disabled) return 0;
     if (!cctx.valid()) return 0;
     const VkImageResource* colorRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_COLOR0);
     const VkImageResource* normalRes = mc2SharedSceneColorGetResource(MC2_SHARED_SCENE_NORMAL);
