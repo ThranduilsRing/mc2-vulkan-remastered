@@ -149,8 +149,8 @@ bool lpa_evaluate(vec3 wp, vec3 lightPos, uint packed, bool mover,
     const float lit = smoothstep(0.03, 0.30, falloff) * kLampOcclusion;
     falloff *= mix(1.0, lpa_localShadow(wp, lightPos, packed, farD), lit);
 #ifdef MC2_RT_POINT_SHADOWS
-    // A mover's own glow (mover) rides inside its hull and is never traced; a lamp under 1/255 is not worth a ray.
-    if (!mover && ((packed >> 4) & 15u) == 0u && falloff > 0.004)
+    // Only coned lamps (searchlights, towers) are traced: a small omni building lamp sits on its own prop, and a few rays through that geometry read as spokes of shadow on the yard (owner 12-06). A mover's own glow is never traced; a lamp under 1/255 is not worth a ray.
+    if (!mover && (packed >> 24) != 0u && ((packed >> 4) & 15u) == 0u && falloff > 0.004)
         falloff *= mix(1.0, lpa_rtLampVisibility(wp, lightPos, len, packed), lit);
 #endif
     return true;
