@@ -36,6 +36,7 @@
     "tools/tracy_capture_compare.py": "engine launcher through nofocus.spawn/run (vetted by exe_guard); launch-site audit 2026-10-10"
   },
   "direct_spawn": {
+    "tools/assets/bc_cook.py": "Runs only the offline bcenc BC7/BC5 block encoder to completion with console_child and redirected stdio; never the game.",
     "scripts/lane_finish_check.py": "Offline lane hand-off runs only Ninja targets, the deploy importer builder, pytest, contracts and git; console_child suppresses child windows. No engine launch.",
     "tools/difficulty_table.py": "Runs only the offline battle-value evaluator executable to completion with console_child and captured stdio; never the game.",
     "tools/import_mechs.py": "Runs only dotnet build/extraction, ktx, umodel and Python asset builders with console_child and redirected output; never launches the game.",
