@@ -130,12 +130,13 @@ std::optional<int> OtherGameProcesses() {
 void OpenFolder(const wchar_t* path) { ShellExecuteW(nullptr, L"open", path, nullptr, nullptr, SW_SHOWNORMAL); }
 
 // Same enumeration SDL_GlobDirectory runs (FindFirstFileExW over "<dir>\*", UTF-8 names, "." and ".." dropped), so the
-// order matches GlobLooseFiles; type, size and time come from the find data with SDL_GetPathInfo's rules and units.
+// order matches GlobLooseFiles; type, size and file time come from the find data with SDL_GetPathInfo's rules and units.
 std::vector<DirectoryEntry> ListDirectory(const char* directory)
 {
     std::vector<DirectoryEntry> entries;
     std::string pattern = directory ? directory : "";
     while (!pattern.empty() && (pattern.back() == '/' || pattern.back() == '\\')) pattern.pop_back();
+    const std::string base = pattern + "/";
     pattern += "\\*";
     const int wideCount = MultiByteToWideChar(CP_UTF8, 0, pattern.c_str(), -1, nullptr, 0);
     if (wideCount <= 0) return entries;
@@ -162,6 +163,11 @@ std::vector<DirectoryEntry> ListDirectory(const char* directory)
             entry.info.size = (static_cast<std::uint64_t>(found.nFileSizeHigh) << 32) | found.nFileSizeLow;
         }
         entry.info.modified = SDL_TimeFromWindows(found.ftLastWriteTime.dwLowDateTime, found.ftLastWriteTime.dwHighDateTime);
+        // NTFS updates a directory's time in its parent's listing lazily (a child added since can be missing). Directories, which
+        // are few, are queried by path so their time is the one QueryPath reports; file times in the listing are current.
+        PathInfo exact{};
+        if (entry.info.type == PathType::Directory && QueryPath((base + entry.name).c_str(), &exact))
+            entry.info.modified = exact.modified;
         entries.push_back(std::move(entry));
     } while (FindNextFileW(find, &found));
     FindClose(find);
