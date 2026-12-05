@@ -32,6 +32,9 @@ DXGI = {VK_BC5: 83, VK_BC7: 98, VK_BC7_SRGB: 99}
 # Scene textures only. UI / HUD art (data/art, multiplayer insignia, movies) is decoded to RGBA8 on the CPU at load, so BC buys no
 # upload or VRAM saving there and text / pixel-art edges are where block codecs show.
 BC_ROOTS = ('data/textures/', 'data/tgl/', 'data/terrain_layers/', 'data/vegetation/', 'data/model_overrides/')
+# Normals go to BC5 only where the loader rebuilds Z from the two channels: the prop / vehicle material maps
+# (GameOS/gameos/gos_prop_material_cpu.h). The terrain layer arrays read RGBA8 normals and keep them.
+BC5_NORMAL_ROOTS = ('data/textures/vehicle_pbr/', 'data/model_overrides/')
 MIN_EDGE = 64   # smaller textures cost nothing on disk and are the most exposed to 4x4 blocks
 MIP_GATE_EDGE = 64   # lower mips pack more detail per texel, so their PSNR falls with size; they are on screen only when tiny
 
@@ -280,6 +283,8 @@ def recook(levels, rel, srgb, kvd=b''):
     if min(h, w) < MIN_EDGE:
         return {'accepted': False, 'reason': f'an edge under {MIN_EDGE} px: no disk gain, most exposed to 4x4 blocks'}
     role = classify(rel)
+    if role == 'normal' and not rel.lower().replace('\\', '/').lstrip('/').startswith(BC5_NORMAL_ROOTS):
+        return {'accepted': False, 'reason': 'normal map read by a loader that keeps RGBA8 (terrain layer arrays have no BC5 Z rebuild)'}
     vk = vk_for(role, srgb)
     blocks = encode_levels(levels, role)
     decoded = [decode_level(vk, lv.shape[1], lv.shape[0], b) for lv, b in zip(levels, blocks)]
