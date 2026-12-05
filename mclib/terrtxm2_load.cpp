@@ -690,6 +690,26 @@ long TerrainColorMap::init (char *fileName)
 			if (g_terrainAuthoredDetailNormal)
 				mc2::fmt::print_out("[TerrainMaterials] authored detail normal={}\n", mc2::fmt::safe(detailPath));
 			fields->setGrassSourceAo(usedCooked && turf);
+			{
+				// TERRAIN-BAKE: the baked ground detail is derived from the stock rock/turf/sand/forest sources; any other source set
+				// (mod, biome, authored-only) keeps the old taps. All six layers or none.
+				bool baked = false;
+				FullPathFileName rockPath;
+				rockPath.init(texturePath, normalNames[0], ".tga");
+				if (usedCooked && turf && sand && !authoredNormal && fields->materialNormals().layers == 7 && !LookupModOwner(rockPath)) {
+					static const char* const kBaked[6] = {"grass_L", "dirt_L", "rock_L", "forest_L", "grass_H", "dirt_H"};
+					std::vector<RenderCore::KtxImage> layers;
+					for (const char* name : kBaked) {
+						const std::string source = std::string("data/terrain_layers/baked/") + name + ".tga";
+						auto layer = mc2::textures::loadCookedSidecar(source);
+						if (!layer) break;
+						layers.push_back(std::move(*layer));
+					}
+					baked = layers.size() == 6 && fields->setBakedDetail(layers);
+				}
+				if (!baked) fields->setBakedDetail({});
+				mc2::fmt::print_out("[SPLATTING] baked ground detail: {}\n", baked ? "on" : "off (old taps)");
+			}
 			mc2::fmt::print_out("[SPLATTING] cooked detail normals: {}{}\n", usedCooked ? "cooked sidecars" : "absent, TGA import",
 				usedCooked && turf ? ", grass layer = grass_turf_normal" : "");
 			});

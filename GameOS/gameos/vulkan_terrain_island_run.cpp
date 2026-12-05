@@ -153,6 +153,7 @@ extern "C" int mc2_vk_terrain_island_prewarm(int w, int h) {
     import_concrete_detail(s);
     import_grass_albedo(s);
     import_matnormal(s, feed);
+    import_baked_detail(s);
     if (feed.visualHeightCpu) snapshot_visual_height(s, feed);
     return 1;
 }
@@ -243,6 +244,7 @@ void fill_frame_ubo(TerrainIsland* s, const Mc2TerrainTier1Feed& feed,
     // 0: not imported, 1: imported, 2: imported and carrying the cliff layer (layer 5), which the cliff material samples.
     u.detailReady    = !s->matNormalReady ? 0 : (s->matNormalLayers > 5u ? 2 : 1);
     u.nfhStrength    = feed.nfhStrength;
+    u.bakedDetail    = s->bakedDetailReady ? 15 : 0;   // TERRAIN-BAKE: bit per baked material (rock 1, grass 2, dirt 4, forest 8)
     u.concreteDetail = (detail && !mc2::options::current().stockOverlayConcrete && s->concreteDetailReady && feed.lightingEnabled && feed.detailEnabled) ? 1 : 0;
     if (u.concreteDetail && s->cliffRockPresent) u.concreteDetail |= 2;   // TERRAIN-CLIFF-ROCK (bit 2: rock layers 2/3 bound)
     if (u.concreteDetail && (u.concreteDetail & 2) && g_terrainAuthoredMaterialsOnly && !s->concreteDetailRockKey.empty()) u.concreteDetail |= 8;   // TERRAIN-BIOME (bit 8: biome cliff rock on an authored-only mission)
@@ -618,6 +620,8 @@ static bool borrow_terrain_images(TerrainIsland* s) {
     borrow(s->materialTexture, main->materialTexture);
     borrow(s->forestMaskTexture, main->forestMaskTexture);
     borrow(s->matNormalTexture, main->matNormalTexture);
+    borrow(s->bakedDetailTexture, main->bakedDetailTexture);
+    s->bakedDetailReady = main->bakedDetailReady;
     borrow(s->concreteDetailTexture, main->concreteDetailTexture);
     borrow(s->grassAlbedoTexture, main->grassAlbedoTexture);
     s->colormapReady = main->colormapReady;
@@ -702,6 +706,7 @@ static int run_terrain(int w, int h, TerrainIsland* supplied = nullptr,
         import_concrete_detail(s);
         import_grass_albedo(s);
         import_matnormal(s, feed);
+        import_baked_detail(s);
     }
     snapshot_cement(s, feed);
 

@@ -124,6 +124,11 @@ public:
     const MaterialNormalArray& materialNormals() const { return materialNormals_; }
     void setGrassSourceAo(bool on) { materialNormals_.grassSourceAo = on && static_cast<bool>(materialNormals_.image); }
 
+    // TERRAIN-BAKE: the baked ground-detail array (tools/mc2texcook/bake_terrain_detail.py): BC7 UNORM, square, the same size, mip-complete.
+    // Layers: grass L, dirt L, rock L, forest L, grass H, dirt H. Cleared (and false returned) on any mismatch; the shader then keeps the old taps.
+    bool setBakedDetail(std::span<const RenderCore::KtxImage> layers);
+    const MaterialNormalArray& bakedDetail() const { return bakedDetail_; }
+
     bool setSurfaceAsset(SurfaceAsset asset, uint64_t expectedSource);
     bool loadSurfaceAsset(std::span<const uint8_t> bytes, uint64_t expectedSource);
     void clearSurfaceAsset();
@@ -157,6 +162,7 @@ private:
     uint64_t treeVersion_ = 0;
     ColormapAtlas colormapAtlas_;
     MaterialNormalArray materialNormals_;
+    MaterialNormalArray bakedDetail_;
     SurfaceAsset surfaceAsset_;
     uint64_t surfaceVersion_ = 0;
 };

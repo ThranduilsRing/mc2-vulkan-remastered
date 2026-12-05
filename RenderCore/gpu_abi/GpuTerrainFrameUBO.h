@@ -164,7 +164,8 @@ struct TerrainFrameUBO {
     float shoreSwashSpeed;
     float shoreSwashRun;
     float shoreSwashRunAmp;
-    int32_t _pad[113];  // @cpp_only slot tail padding to the 1024B stride
+    int32_t bakedDetail;   // TERRAIN-BAKE: bit per material sampled from the baked binding-23 array (rock 1, grass 2, dirt 4, forest 8); 0 = old taps
+    int32_t _pad[112];  // @cpp_only slot tail padding to the 1024B stride
 };
 
 #include "GpuTerrainFrameUBO.layout.gen.h"
