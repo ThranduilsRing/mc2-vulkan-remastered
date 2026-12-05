@@ -1,5 +1,6 @@
 // model_override_registry.cpp -- see the header.
 // ONLY engine TU permitted to include nlohmann/json (scripts/check-json-isolation.sh).
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "model_override_registry.h"
 #include <nlohmann/json.hpp>
@@ -185,7 +186,7 @@ static ModelOverrideChain parseChain(const json& e, std::string_view field, std:
 // No duplicate-key check here -- callers apply their own policy.
 static std::vector<ModelOverrideRecord> parseManifest(std::string_view manifestPath, std::string_view dir) {
     std::vector<ModelOverrideRecord> out;
-    std::ifstream in{std::filesystem::path(manifestPath)};
+    std::ifstream in = mc2::platform::OpenDataStream(manifestPath);
     if (!in.is_open()) return out;
     json root;
     try { in >> root; }

@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "Platform/NativeFile.hpp"
 //---------------------------------------------------------------------------
 //
@@ -158,7 +159,7 @@ long FastFile::open (mc2::czstring fName)
 		
 	strncpy(fileName.get(),fName,fNameLength+1);
 
-	handle = fopen(fileName.get(),"rb");
+	handle = mc2::platform::OpenData(fileName.get(),"rb");
 	if (handle != nullptr)
 	{
 		logicalPosition = 0;
@@ -170,7 +171,7 @@ long FastFile::open (mc2::czstring fName)
 		char actualPath[2048];
 		strcpy(actualPath,CDInstallPath);
 		strcat(actualPath,fileName.get());
-		handle = fopen(actualPath,"r");
+		handle = mc2::platform::OpenData(actualPath,"r");
 		if (handle == nullptr)
 		{
 			if (!Environment.checkCDForFiles)
@@ -192,7 +193,7 @@ long FastFile::open (mc2::czstring fName)
 					return (2);		//File not found.  Never returns though!
 				}
 
-				handle = fopen(actualPath,"r");
+				handle = mc2::platform::OpenData(actualPath,"r");
 			}
 
 			if (openFailed && (Environment.fullScreen == 0) && alreadyFullScreen)

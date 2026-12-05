@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "brain_special_dispatch.h"
 #include "mc2fmt.h"
@@ -37,7 +38,7 @@ int scanFsmTodosFromFile(mc2::czstring missionName, BrainSpecialBody& outBody) {
     char fitPath[256];
     (*std::format_to_n(fitPath, (sizeof(fitPath)) - 1, "data/missions/{}_specials.fit", mc2::fmt::safe(missionName)).out = '\0');
 
-    std::ifstream inFile(fitPath);
+    std::ifstream inFile = mc2::platform::OpenDataStream(fitPath);
     if (!inFile.is_open()) {
         return 0;
     }

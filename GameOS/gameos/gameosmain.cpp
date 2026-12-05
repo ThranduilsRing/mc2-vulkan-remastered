@@ -1,4 +1,6 @@
 #include "mc2_czstring.h"
+#include "mc2_dialog.h"
+#include "Platform/DataPath.hpp"
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
 #include "../../code/net/user_paths.h"
@@ -879,6 +881,16 @@ int gameos_main(int argc, char** argv)
         return 2;
     }
     initPlayerSettings();
+
+    // First-run check: the engine runs on a stock install; without its core files startup used to
+    // crash later in Mission::initTeamsAndCommanders. Stderr is still live here (redirected below).
+    if (const auto missing = mc2::platform::MissingStockFiles("."); !missing.empty()) {
+        const std::string message = mc2::platform::StockMissingMessage(".", missing);
+        std::fprintf(stderr, "[STOCK_FILES_MISSING] %s\n", message.c_str());
+        std::fflush(stderr);
+        mc2MessageBox(message.c_str(), "MechCommander 2", 0x10, 1);
+        return 2;
+    }
 #endif
 
     // The saved content choice was just applied: forget every gate a static initialiser cached.

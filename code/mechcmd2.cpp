@@ -17,6 +17,7 @@
 #include "net/user_paths.h"
 #include "startup_preload.h"
 #include "Platform/GameStartup.hpp"
+#include "Platform/DataPath.hpp"
 #include "render_resource_owners.h"
 #include "vfs.h"
 

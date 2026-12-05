@@ -1,6 +1,7 @@
 // texture_decode.cpp - backend-neutral decode and upload policy for gos textures (see texture_decode.h).
 // No GL and no state of its own: every call works on the caller's DecodedTexture.
 
+#include "Platform/DataPath.hpp"
 #include "texture_decode.h"
 #include "cook_cache.h"
 #include "../../mclib/fast_hash.h"
@@ -150,7 +151,7 @@ std::optional<DecodedTexture> decodeFile(const char* path, gos_TextureFormat req
     // A TGA file goes through the same header check as cached bytes: read it whole, decode from memory.
     if (endsWithTga(path) || (std::strlen(path) >= 5 && _stricmp(path + std::strlen(path) - 5, ".ktx2") == 0)) {
         std::vector<uint8_t> bytes;
-        if (FILE* f = std::fopen(path, "rb")) {
+        if (FILE* f = mc2::platform::OpenData(path, "rb")) {
             std::fseek(f, 0, SEEK_END);
             const long n = std::ftell(f);
             std::fseek(f, 0, SEEK_SET);
