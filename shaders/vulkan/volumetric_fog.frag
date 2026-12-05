@@ -15,6 +15,18 @@ layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 5) uniform sampler3D scattering;
 
 const int kShaftSamples = 12;
+#ifndef kBeamGainMax
+#define kBeamGainMax 2.0
+#endif
+#ifndef kBeamFalloff
+#define kBeamFalloff 2.0
+#endif
+#ifndef kBeamFade
+#define kBeamFade 4.0
+#endif
+#ifndef kMechLampScale
+#define kMechLampScale 0.6
+#endif
 
 float froxelOpacity(vec2 pixel, float t) {
     float slice = sqrt(clamp(t / float(volume.grid.w), 0.0, 1.0)) * float(volume.grid.z - 1);
@@ -46,9 +58,9 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     } else {
         float outerAngle = lpa_acos01(packedCos);
         coreAngle = clamp((outerAngle - radians(12.0)) * 0.5, radians(4.0), radians(24.0));
-        rimAngle = coreAngle * 1.4;
+        rimAngle = coreAngle * 2.0;
         edge = cos(rimAngle);
-        gain = clamp((1.0 - packedCos) / (1.0 - cos(coreAngle)), 1.0, 12.0);
+        gain = clamp((1.0 - packedCos) / (1.0 - cos(coreAngle)), 1.0, kBeamGainMax);
     }
 
     // Clip the span to the forward cone: points inside satisfy a*t*t + 2*bq*t + c >= 0 in front of the apex.
@@ -103,10 +115,11 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         if (mechLamp) {
             float align = (cosAxis - edge) / (1.0 - edge);
             float cone = 0.24 * smoothstep(0.0, 0.56, align) + 0.76 * smoothstep(0.69, 0.95, align);
-            profile = cone * (1.0 - smoothstep(0.65, 1.0, range)) / (1.0 + 12.0 * range * range);
+            profile = kMechLampScale * cone * (1.0 - smoothstep(0.65, 1.0, range)) / (1.0 + 12.0 * range * range);
         } else {
-            float cone = 1.0 - smoothstep(coreAngle, rimAngle, lpa_acos01(cosAxis));
-            profile = gain * cone * (1.0 - smoothstep(0.7, 1.0, range)) / (1.0 + 2.0 * range);
+            float across = lpa_acos01(cosAxis) / coreAngle;
+            float cone = exp(-kBeamFalloff * across * across) * (1.0 - smoothstep(1.6, 2.0, across));
+            profile = gain * cone * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
         }
         if (profile <= 0.0) continue;
         // Broad forward scattering retains visible side-on light at gameplay angles.
