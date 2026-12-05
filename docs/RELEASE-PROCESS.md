@@ -74,8 +74,10 @@ release" — never listed as shipped until re-verified against the merged tree.
    the changelog from the draft.
 4. Tag: git tag v<version> && push the tag (user-gated).
 5. Package: DEPLOY=<release lane> bash scripts/build_release.sh
-   -> release_assets/*.zip (engine, gamedata, art,
-   movies; the script verifies nothing leaked between zips; the April 4x burn-in overlay is not shipped).
+   -> release_assets/mc2-base-ptN.zip (engine, gamedata, art, movies and paks,
+   filled into the fewest parts under 1.95 GiB), mc2-campaigns-ptN.zip and SHA256SUMS.txt;
+   the script verifies nothing leaked between zips and that INSTALL.txt, RELEASE_README.md
+   and SHA256SUMS.txt name exactly the files produced (scripts/check_release_docs.py); the April 4x burn-in overlay is not shipped).
    Launch mc2.exe directly; the standalone launcher is retired. Example
    mods come from examples/mods/ and ship outside active mods/ so they
    cannot alter stock missions. No local deploy mods belong in the release.

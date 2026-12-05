@@ -1479,19 +1479,8 @@ def test_release_movies_match_shipped_native_files(tmp_path):
     for mod in manifests.keys() - {family, quiet}:
         assert not (mod / "data/movies/common.bik").exists()
         assert (mod / "data/movies/override.bik").is_file()
-    # rel01 review Astra 10: campaigns that now read a movie only the movie ZIP ships declare that ZIP.
+    # The movies ship in the base parts now, so the campaigns that read them need no extra download.
     assert result["movie_pack"] == ["exodus", "magic"]
-    zips = tmp_path / "zips"
-    zips.mkdir()
-    with zipfile.ZipFile(zips / "mc2-campaigns-pt1.zip", "w") as part:
-        part.writestr("mods/.release-campaigns.json", json.dumps({"movie_pack": result["movie_pack"]}))
-    assert install.movie_pack_requirement(zips) == ["mc2-movies.zip (movies of exodus, magic)"]
-    (zips / "mc2-movies.zip").write_bytes(b"")
-    assert install.movie_pack_requirement(zips) == []
-    with zipfile.ZipFile(zips / "mc2-campaigns-pt1.zip", "w") as part:
-        part.writestr("mods/.release-campaigns.json", json.dumps({"movie_pack": []}))
-    (zips / "mc2-movies.zip").unlink()
-    assert install.movie_pack_requirement(zips) == []
 
 
 def test_release_case_variants_with_different_bytes_stop_the_cut(tmp_path):
