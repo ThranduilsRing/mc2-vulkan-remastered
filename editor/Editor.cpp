@@ -16,6 +16,7 @@
 
 #ifndef EDITORINTERFACE_H
 #include "EditorInterface.h"
+#include "object_texture_tier.h"
 #endif
 
 #include <GameOS.hpp>
@@ -624,7 +625,7 @@ void InitializeGameEngine()
 			if (result != NO_ERR)
 				ObjectTextureSize = 128;
 			else
-				ObjectTextureSize = objectTextureRes;
+				ObjectTextureSize = mc2::clampObjectTextureTier(objectTextureRes);   // only 32/64/128 ship
 
 			result = prefs->readIdLong("Brightness",gammaLevel);
 			if (result != NO_ERR)
