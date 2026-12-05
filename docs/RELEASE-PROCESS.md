@@ -81,6 +81,9 @@ release" — never listed as shipped until re-verified against the merged tree.
    Launch mc2.exe directly; the standalone launcher is retired. Example
    mods come from examples/mods/ and ship outside active mods/ so they
    cannot alter stock missions. No local deploy mods belong in the release.
+   No tree models ship (owner 12-05): build_release.sh empties data/model_overrides/ to a
+   models.json with no overrides, and release_asset_guard.py rejects any data/model_overrides
+   *.glb or *.mci, any cache/ directory and any *.vpb.
 6. Gate: py -3 scripts/test_release_zip_install.py --zip-dir <OUTDIR>
    -> must PASS (exit 0). This is the zips-only install + smoke proof; see
    release-checklist.md for exit codes and why.

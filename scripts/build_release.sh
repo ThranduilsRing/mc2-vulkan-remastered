@@ -217,6 +217,13 @@ PY
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
 cp -r "$DEPLOY/data" "$STAGE/gamedata/"
+# Owner 12-05: no high-poly tree models and no vegetation population in the release. Every model_overrides tree dir
+# (island_tree_*, broadleaf-*, ...) and cooked/*.mci recipe goes; models.json stays as an EMPTY list so the engine
+# keeps its stock trees. The runtime caches (cache/veg-population *.vpb, cache/content-model) are never copied.
+rm -rf "$STAGE/gamedata/data/model_overrides" "$STAGE/gamedata/cache"
+mkdir -p "$STAGE/gamedata/data/model_overrides"
+printf '{"overrides": []}\n' > "$STAGE/gamedata/data/model_overrides/models.json"
+find "$STAGE/gamedata" -name '*.vpb' -type f -delete
 # The local Gaea terrain experiment is not part of the release mission catalog.
 rm -rf "$STAGE/gamedata/data/missions/gaea_peaks_01.beauty"
 rm -f "$STAGE/gamedata/data/missions/gaea_peaks_01.fit" "$STAGE/gamedata/data/missions/gaea_peaks_01.pak" \
