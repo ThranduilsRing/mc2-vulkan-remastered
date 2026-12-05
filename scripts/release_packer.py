@@ -195,7 +195,7 @@ def append_guides(out_dir: Path, repo: Path = REPO) -> None:
 
 def write_sums(out_dir: Path) -> Path:
     lines = []
-    for path in sorted(out_dir.glob("*.zip")):
+    for path in sorted([*out_dir.glob("*.zip"), *out_dir.glob("*.tar.gz")]):
         digest = hashlib.sha256()
         with open(path, "rb") as source:
             for chunk in iter(lambda: source.read(1 << 20), b""):

@@ -131,7 +131,8 @@ def test_guides_are_rendered_from_the_real_parts_and_pass_the_document_check(tmp
         guide = package.read("INSTALL.txt").decode()
     for name in names:
         assert name in guide
-    assert f"ALL {len(names)} zips" in guide and "NEW, EMPTY folder" in guide and "SHA256SUMS.txt" in guide
+    base = [n for n in names if n.startswith("mc2-base")]
+    assert f"all {len(base)} base zips (required), any campaign zips you want (optional)" in guide and "NEW, EMPTY folder" in guide and "SHA256SUMS.txt" in guide
     assert not list(out.glob("*.base"))
 
 
@@ -190,3 +191,20 @@ def test_sums_name_every_zip_in_sha256sum_format(tmp_path):
     assert [line.split(" *")[1] for line in lines] == sorted(p.name for p in out.glob("*.zip"))
     digest, name = lines[0].split(" *")
     assert digest == hashlib.sha256((out / name).read_bytes()).hexdigest()
+
+
+def test_sums_cover_the_linux_tarball_and_the_docs_check_requires_its_line(tmp_path):
+    out = _release_dir(tmp_path)
+    packer.append_guides(out)
+    (out / "mc2-linux-x86_64.tar.gz").write_bytes(b"tarball")
+    packer.write_sums(out)
+    assert "*mc2-linux-x86_64.tar.gz" in (out / "SHA256SUMS.txt").read_text()
+    assert docs.check(out, [], []) == []
+    sums = (out / "SHA256SUMS.txt").read_text().splitlines()
+    (out / "SHA256SUMS.txt").write_text("\n".join(line for line in sums if "tar.gz" not in line) + "\n")
+    assert any("no line for mc2-linux-x86_64.tar.gz" in p for p in docs.check(out, [], []))
+
+
+def test_the_first_part_reserve_can_refuse_the_largest_entry():
+    with pytest.raises(ValueError, match="cannot fit"):
+        packer.plan_parts([90, 10], cap=100, fixed_each=5, fixed_first=10)

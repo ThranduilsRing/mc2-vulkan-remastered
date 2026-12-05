@@ -212,7 +212,7 @@ PY
 
 # ---------- gamedata (packed into mc2-base-ptN.zip) ----------
 # Everything in DEPLOY/data/ except loose burnin .tga (never shipped; stock.mc2pak carries the stock-res fallback)
-# and movies/*.BIK (now in mc2-movies.zip). Root FSTs are import inputs;
+# and movies/*.BIK (now in the mc2-base-ptN.zip parts). Root FSTs are import inputs;
 # their verified stock pak is the only archive representation shipped.
 echo "[gamedata] staging"
 mkdir -p "$STAGE/gamedata"
@@ -328,6 +328,12 @@ cp -r "$DEPLOY/shaders" "$STAGE/engine/"
 if ! find "$STAGE/engine/shaders/vulkan" -name '*.spv' -type f -size +0c -print -quit | grep -q .; then
     echo "[engine] FAIL: missing baked Vulkan SPIR-V"; exit 1
 fi
+if find "$STAGE/engine/shaders/vulkan" -name '*.spv' -type f -size 0c -print -quit | grep -q .; then
+    echo "[engine] FAIL: an empty baked .spv"; exit 1
+fi
+# The build's shader list rides in the engine part: the release gate and the Linux cut compare against it, so one
+# surviving .spv cannot stand in for the set.
+(cd "$STAGE/engine/shaders/vulkan" && sha256sum -- *.spv) > "$STAGE/engine/shaders/vulkan/SPV-MANIFEST.txt"
 # The in-game campaign importer's file set lives in one list so the closure test and the packager cannot drift.
 git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files.txt") | tar -x -C "$STAGE/engine"
 cp "$REPO/CREDITS.txt" "$STAGE/engine/"
@@ -425,10 +431,13 @@ promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
 OUTDIR="$FINAL_OUTDIR"
 
 # Linux x86-64 tarball from the same zips (shared paks and campaigns); LINUX_INSTALL is a Linux install holding
-# mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR/linux so it never mixes with the Windows zips.
+# mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR with the zips.
 if [ -n "${LINUX_INSTALL:-}" ]; then
     py -3 "$REPO/scripts/build_release_linux.py" --zip-dir "$OUTDIR" --linux-install "$LINUX_INSTALL" \
-        --out "$OUTDIR/linux" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
+        --out "$OUTDIR" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
+    # The tarball is an upload beside the zips: SHA256SUMS.txt lists it and INSTALL-LINUX.txt may only name real files.
+    py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
+    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$REPO/INSTALL-LINUX.txt"
 fi
 
 echo
