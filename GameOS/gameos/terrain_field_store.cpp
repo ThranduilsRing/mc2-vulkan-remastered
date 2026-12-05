@@ -2,6 +2,7 @@
 
 #include "terrain_field_store.h"
 #include "water_shore_cells.h"
+#include "terrain_visual_smooth.h"
 
 #include <algorithm>
 #include <atomic>
@@ -132,6 +133,18 @@ bool TerrainFieldStore::setVisualHeight(const float* fine, int side, const float
     visualMipFloats_ = mipFloats;
     visualVersion_ = nextVersion();
     return true;
+}
+
+size_t TerrainFieldStore::liftShallowPonds(float waterElev) {
+    if (visualSide_ < 3) return 0;
+    const size_t fineCount = static_cast<size_t>(visualSide_) * static_cast<size_t>(visualSide_);
+    std::vector<float> fine(visual_.begin(), visual_.begin() + (std::ptrdiff_t)fineCount);
+    const size_t lifted = mc2terrain::fillShallowPonds(fine, visualSide_, waterElev);
+    if (!lifted) return 0;
+    std::copy(fine.begin(), fine.end(), visual_.begin());
+    waterShoreCells_ = bakeWaterShoreCells(visual_.data(), visualSide_);
+    visualVersion_ = nextVersion();
+    return lifted;
 }
 
 void TerrainFieldStore::clearVisualHeight() {
