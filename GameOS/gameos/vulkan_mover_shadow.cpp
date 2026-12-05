@@ -29,12 +29,10 @@ namespace mc2vk {
 using namespace mc2shadow;
 
 namespace {
-// TEMP (night-lights-fix-1 owner sheet): MC2_NIGHT_MOON_SHADOW overrides the strength for the three-strength comparison; removed before commit.
-float moonShadowStrength() { const char* e = std::getenv("MC2_NIGHT_MOON_SHADOW"); return e ? static_cast<float>(std::atof(e)) : mc2_mission_light::kNightMoonShadowStrength; }
 // Night fade of every directional sun shadow: none by day, the faint moon shadow (mc2_mission_light::kNightMoonShadowStrength of the day
 // darkening) at full night; evening missions keep a soft low-sun shadow in between. Statics and movers share one strength.
-float nightShadowFade() { return mc2_mission_light::moonShadowFade(mc2NightLightFactor(), moonShadowStrength()); }
-float moverShadowFade() { float d,m,a; mc2MoverShadowNightFade(&d,&m,&a); return mc2_mission_light::moonShadowFade(d, moonShadowStrength()); }
+float nightShadowFade() { return mc2_mission_light::moonShadowFade(mc2NightLightFactor(), mc2_mission_light::kNightMoonShadowStrength); }
+float moverShadowFade() { float d,m,a; mc2MoverShadowNightFade(&d,&m,&a); return mc2_mission_light::moonShadowFade(d, mc2_mission_light::kNightMoonShadowStrength); }
 }
 
 bool MoverShadowState::init(VulkanContext& ctx, bool unionPath) {
