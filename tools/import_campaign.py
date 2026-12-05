@@ -741,7 +741,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
         prune_base_hd_textures(mod)
         prune_backups(mod, {}, f"{mod.name}: ")
         prune_runtime_cache(mod, f"{mod.name}: ")
-    prune_campaign_copies(deploy, manifests)
+    burnin_overlay = os.environ.get("RELEASE_BURNINS")
+    prune_campaign_copies(deploy, manifests, burnin_overlay=Path(burnin_overlay) if burnin_overlay else None)
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)

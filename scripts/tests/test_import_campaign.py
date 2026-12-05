@@ -1097,6 +1097,32 @@ def test_release_campaign_content_dedupe(tmp_path):
     assert all(path.is_file() for path in kept)
 
 
+def test_release_burnins_match_shipped_overlay(tmp_path):
+    from assets import pack_assets as pa
+    from PIL import Image
+
+    overlay = tmp_path / "burnin_4x"
+    overlay.mkdir()
+    stock = Image.new("RGB", (8, 8), "green")
+    custom = Image.new("RGB", (8, 8), "red")
+    for name in ("identical", "different"):
+        stock.save(overlay / f"{name}.burnin.tga")
+    family = tmp_path / "mods/mco-compat"
+    manifests = {family: {}}
+    for name in ("exodus", "magic"):
+        mod = tmp_path / "mods" / name
+        manifests[mod] = {"dependencies": [family.name]}
+        textures = mod / "data/textures"
+        textures.mkdir(parents=True)
+        stock.save(textures / "identical.burnin.tga", compression="tga_rle")
+        custom.save(textures / "different.burnin.tga")
+    pa.prune_campaign_copies(tmp_path, manifests, burnin_overlay=overlay)
+    for mod in manifests.keys() - {family}:
+        assert not (mod / "data/textures/identical.burnin.tga").exists()
+        assert (mod / "data/textures/different.burnin.tga").is_file()
+    assert not (family / "data/textures/different.burnin.tga").exists()
+
+
 def test_release_compat_core_promotion_and_override(tmp_path):
     from assets import pack_assets as pa
 
