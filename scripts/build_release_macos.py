@@ -12,7 +12,7 @@ Two steps, because only a Mac has otool, install_name_tool and codesign:
   package  (any host)    python3 scripts/build_release_macos.py package --runtime RUNTIME_DIR --out DIR \
                               (--zip-dir DIR | --engine-tarball FILE) [--bundle-data]
            Adds the platform-neutral engine content (configs, notices, importer scripts, default mods) from the Windows
-           release zips, plus the launcher, INSTALL-MACOS.txt and licences, and writes mc2-macos-arm64.tar.gz. The shared
+           release zips, plus the launcher, INSTALL-MACOS.txt and licences, and writes mc2-macos-arm64-experimental.tar.gz. The shared
            game data zips are unchanged from Windows and Linux.
 """
 from __future__ import annotations
@@ -32,8 +32,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 
-ENGINE_TARBALL = "mc2-macos-arm64.tar.gz"
-BUNDLE_TARBALL = "mc2-macos-arm64-bundle.tar.gz"
+ENGINE_TARBALL = "mc2-macos-arm64-experimental.tar.gz"
+BUNDLE_TARBALL = "mc2-macos-arm64-experimental-bundle.tar.gz"
 EXECUTABLES = ("mc2", "crashpad_handler", "run-mc2")
 MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/")
