@@ -145,7 +145,9 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
     template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
              "Extract the shared data archives, in this order, into the same folder (change the zip names to where you\n"
-             "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data)
+             "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data +
+             "\n\n   unzip prints \"caution: filename not matched\" for a pattern a part does not contain (and exits with 11)."
+             "\n   That is normal; the files that do match are still extracted.")
     (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).encode("utf-8")))
 
 
