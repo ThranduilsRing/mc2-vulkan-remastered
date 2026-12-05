@@ -1,4 +1,9 @@
 # All projects, including standalone tools/tests, consume the same pinned SDK.
+# A Linux-to-Windows build supplies its own vcpkg toolchain and target triplet.
+# Native provisioning would install Linux libraries into that configuration.
+if(NOT CMAKE_HOST_WIN32 AND CMAKE_SYSTEM_NAME STREQUAL "Windows" AND CMAKE_TOOLCHAIN_FILE)
+    return()
+endif()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../scripts/provision_deps.py"
     RESULT_VARIABLE _mc2_provision_result OUTPUT_VARIABLE _mc2_installed

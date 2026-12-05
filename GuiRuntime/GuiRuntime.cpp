@@ -8,6 +8,7 @@
 #include "GuiRuntime_internal.h"
 #include "UiScript.h"
 #include "../mclib/file.h"
+#include "../code/net/user_paths.h"
 #include "GuiWindowPolicy.h"
 #include "TuneMode.h"
 #include <optional>
@@ -295,6 +296,11 @@ void GuiRuntime::Init() {
     IMGUI_CHECKVERSION();
     s_imguiContext = ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+#ifndef PLATFORM_WINDOWS
+    static std::string iniPath;
+    iniPath = mc2::net::userFile("imgui.ini");
+    io.IniFilename = iniPath.c_str();
+#endif
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     // Stop the ImGui SDL backend from managing the OS
     // cursor (it calls SDL_ShowCursor/SDL_SetCursor every frame over its

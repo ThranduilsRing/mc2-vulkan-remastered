@@ -56,6 +56,8 @@
 #include <vector>
 #include "../../mclib/battle_bench_wait.h"
 
+#include "Platform/FileSystem.hpp"
+
 namespace mc2vk {
 
 VulkanContext::VulkanContext() = default;
@@ -702,7 +704,11 @@ bool VulkanContext::init(bool wantPresent) {
             if (&cands[i] == pick) ctxlog("[VK_DEVICE] index=%zu of %zu uuid=%s name=\"%s\" MC2_VK_DEVICE=\"%s\"", i, cands.size(), uuidOf(pick->caps).c_str(), pick->name.c_str(), mc2::gate::str<"MC2_VK_DEVICE">().c_str());
         health_.profileLine = profile::formatLine(pick->name, pick->caps, pick->ev);
         profileLog(health_.profileLine);
-        ctxlog("vk caps report %s", profile::writeCapsReport(pick->pd, instanceApi, "debug_state/vk_caps.json") ? "written to debug_state/vk_caps.json" : "write failed");   // once per run, beside the diagnostic trace
+        const auto capsPath = (mc2::platform::runtimeStateRoot / "debug_state/vk_caps.json").string();
+        if (profile::writeCapsReport(pick->pd, instanceApi, capsPath))
+            ctxlog("vk caps report written to %s", capsPath.c_str());
+        else
+            ctxlog("vk caps report write failed");
         rtSel_ = profile::selectRt(caps);
         rtCaps_ = caps.rt;
         profileLog(profile::formatRtLine(caps, rtSel_));

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <vector>
@@ -33,6 +34,10 @@ const char* ExecutableDirectory();
 
 // Read up to capacity bytes from a loose file. False when opening fails.
 bool ReadLooseFile(const char* path, void* buffer, std::size_t capacity, std::size_t& size);
+
+// Set by the Linux game before startup. Tools keep their working-directory paths.
+inline std::filesystem::path runtimeCacheRoot;
+inline std::filesystem::path runtimeStateRoot;
 
 // Load a shared library (dlopen / SDL_LoadObject); nullptr on failure.
 void* OpenSharedLibrary(const char* fileName);

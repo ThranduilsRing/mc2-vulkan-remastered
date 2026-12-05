@@ -5,6 +5,7 @@
 #include <bit>
 #include <algorithm>
 #include <filesystem>
+#include "Platform/FileSystem.hpp"
 #include <system_error>
 #include "content_error.h"
 //
@@ -1475,16 +1476,24 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 		std::string tileKey;
 		if (mc2::overlayHandleCombined(overlayInfo,Terrain::terrainTextures2 != nullptr))
 			tileKey = overlayTileKey(overlayInfo);
+		const bool userCache = !mc2::platform::runtimeCacheRoot.empty();
+		const std::string txmDirectory = userCache
+			? (mc2::platform::runtimeCacheRoot / "cache/txm/").string() : texturePath;
 		if (quickLoad)
 		{
 			char nameData[256];
 			txmCacheName(nameData,typeInfo,overlayInfo,tileKey);
 
 			FullPathFileName testPath;
-			testPath.init(texturePath,nameData,"");
+			testPath.init(txmDirectory.c_str(),nameData,"",userCache);
 
 			File txmFile;
 			long fr = txmFile.open(testPath);
+			if (fr != NO_ERR && userCache)
+			{
+				testPath.init(texturePath,nameData,"");
+				fr = txmFile.open(testPath);
+			}
 			if (fr == NO_ERR)
 			{
 				long mipSize = TERRAIN_TXM_SIZE;
@@ -1526,10 +1535,10 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 		if (!listTransitionFile)
 		{
 			//Check for the magic list and then for all of the textures on the magic list.
-			{ std::error_code dirEc; std::filesystem::create_directory(texturePath, dirEc); }
+			{ std::error_code dirEc; std::filesystem::create_directories(txmDirectory, dirEc); }
 
 			FullPathFileName listPath;
-			listPath.init(texturePath,localBaseName,".lst");
+			listPath.init(txmDirectory.c_str(),localBaseName,".lst",userCache);
 
 			listTransitionFile = std::make_unique<File>();
 			listTransitionFile->create(listPath);
@@ -1697,7 +1706,7 @@ long TerrainTextures::createTransition (DWORD typeInfo, DWORD overlayInfo)
 			txmCacheName(nameData,typeInfo,overlayInfo,tileKey);
 
 			FullPathFileName testPath;
-			testPath.init(texturePath,nameData,"");
+			testPath.init(txmDirectory.c_str(),nameData,"",userCache);
 
 			if (listTransitionFile)
 			{
