@@ -231,13 +231,17 @@ std::vector<uint64_t> abiOf(const std::vector<uint32_t>& w) {
     return abi;
 }
 
-std::string glslangPath() { return "glslangValidator.exe"; }   // the Vulkan SDK installer puts its Bin on PATH
+const char* glslangPath() {
+#ifdef _WIN32
+    return "glslangValidator.exe";
+#else
+    return "glslangValidator";
+#endif
+}
 
 // One glslang compile, output to `out`; returns "" on success, else the compiler log.
 std::string compile(std::string_view tool, const std::filesystem::path& src, const std::vector<const char*>& defines,
                     const std::filesystem::path& out) {
-    if (!mc2::platform::SupportsShaderHotReload())
-        return "hot reload compiles on Windows only";
     const auto log = out.string() + ".log";
     std::vector<std::string> args{std::string(tool), "-V", "--target-env", "vulkan1.2"};
     for (const char* d : defines) args.emplace_back(d);
