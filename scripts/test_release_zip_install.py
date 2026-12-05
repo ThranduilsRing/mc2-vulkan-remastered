@@ -164,6 +164,7 @@ REQUIRED_FILES = [
     "mods/magic-gamesys-tweaks/data/missions/gamesys.fit",
     "tools/import_campaign.py",
     "tools/pilot_portrait_manifest.py",
+    "tools/campaign_content_check.py",
     "license.txt",
     "EULA.txt",
     "LICENSES.md",
