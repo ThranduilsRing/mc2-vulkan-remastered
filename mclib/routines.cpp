@@ -101,20 +101,10 @@ bool RollDice (long percent)
 {
 	++s_simDraws;
 	MC2_SIM_TRACE_STACK("RNGCALL");
-	// DETERMINISTIC-RNG-1 (RISK#2): stock RollDice calls CRT rand() DIRECTLY,
-	// bypassing gos_rand. Under MC2_DETERMINISTIC_RNG it must share the single
-	// LCG stream, so route through gos_rand() (same 15-bit [0,32767] range as
-	// the legacy CRT draw on Windows, identical shaping). Mask wider CRT draws
-	// so the legacy path still uses 15 bits on POSIX and the multiply fits int.
-	static bool s_checked = false;
-	static bool s_det     = false;
-	if (!s_checked) {
-		s_checked = true;
-		s_det = mc2::gate::get<"MC2_DETERMINISTIC_RNG">();
-	}
-	if (s_det)
-		return (((gos_rand()*100)>>15) < percent);
-	return ((((rand() & 0x7fff)*100)>>15) < percent);
+	// RollDice draws only from gos_rand(): the 15-bit [0,32767] stream, shaped as the legacy MSVC CRT draw was.
+	// There is no direct CRT rand() path: its width is platform-defined (RAND_MAX is 2^31-1 on macOS), and
+	// rand()*100 overflowed int there so every roll hit.
+	return (((gos_rand()*100)>>15) < percent);
 }
 
 
