@@ -51,7 +51,7 @@ def test_retired_launcher_is_rejected(tmp_path):
 
 
 def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
-    for name in ('mc2-remastered-engine.zip', 'mc2-gamedata-pt4.zip'):
+    for name in ('mc2-remastered-engine.zip', 'mc2-gamedata-pt3.zip'):
         with zipfile.ZipFile(tmp_path / name, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('shared.bin', bytes(60_000_000))
     guide = tmp_path / 'INSTALL.txt'
@@ -59,7 +59,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
     release.write_install_guide(tmp_path, template, guide)
     text = guide.read_text(encoding='utf-8')
     assert 'ALL 2 zips' in text
-    assert 'mc2-gamedata-pt4.zip' in text
+    assert 'mc2-gamedata-pt3.zip' in text
     assert '0.1 GB installed' in text
     assert '@ZIP_LIST@' not in text
 
@@ -102,7 +102,8 @@ def test_all_shipped_exes_have_satisfied_imports(tmp_path, monkeypatch):
 
 def test_player_guides_match_packager_zip_list(tmp_path):
     script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
-    packed = set(re.findall(r'"\$OUTDIR/(mc2-[\w-]+\.zip)"', script))
+    # Only archives the script creates (its `z` calls) ship; `rm -f` of a retired archive (pt4, HDRI) is cleanup, not packing.
+    packed = set(re.findall(r'\bz "\$OUTDIR/(mc2-[\w-]+\.zip)"', script))
     assert "$OUTDIR/mc2-paks-pt$part.zip" in script
     assert 'f"mc2-campaigns-pt{part}.zip"' in (
         release.REPO_ROOT / "tools/import_campaign.py").read_text(encoding="utf-8")
