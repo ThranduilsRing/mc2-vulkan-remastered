@@ -1,6 +1,9 @@
 #include "mc2_czstring.h"
+#include "mc2_dialog.h"
+#include "Platform/DataPath.hpp"
 #include "../../code/net/runtime.h"
 #include "../../code/game_editor.h"
+#include "../../code/net/user_paths.h"
 #include "load_scope.h"
 #include "diagnostic_trace.h"
 #include "mclib/pak_zip.h"
@@ -9,7 +12,10 @@
 #include "../../GuiRuntime/GuiRuntime.h"
 #include <memory>
 #include <atomic>
+#include <filesystem>
 #include <print>
+#include <stdexcept>
+#include <string_view>
 #include "mc2fmt.h"
 #include "Gates/render_options.h"
 #include "gameos.hpp"
@@ -46,6 +52,7 @@
 #include "utils/timing_math.h"
 
 #include "Platform/Clock.hpp"
+#include "Platform/FileSystem.hpp"
 #include <SDL3/SDL.h>
 #include "gos_input.h"
 
@@ -829,7 +836,9 @@ int gameos_main(int argc, char** argv)
         mc2::vfs::setDigestBuildKey(buildKey);
     }
     mc2::gate::enableEnvPolicy();   // player run: non-player gates serve defaults unless MC2_DEV=1
+#ifdef PLATFORM_WINDOWS
     initPlayerSettings();
+#endif
     mc2::gate::reportEnvPolicy(stdout);
     if (mc2::gate::envPolicyActive()) {   // player runs only: dev/lane runs (MC2_DEV=1) never delete from the shared user cache
         std::array<char, 1024> userDir{};
@@ -841,6 +850,48 @@ int gameos_main(int argc, char** argv)
     }
     try { mc2::net::configure(argc, argv); }
     catch (const std::exception& error) { std::fprintf(stderr, "Invalid multiplayer argument: %s\n", error.what()); return 2; }
+
+#ifndef PLATFORM_WINDOWS
+    const auto xdgRoot = [](std::string_view value, std::string_view fallback) {
+        std::filesystem::path root(value);
+        if (!root.is_absolute()) {
+            const char* home = std::getenv("HOME");
+            if (home)
+                root = std::filesystem::path(home) / fallback;
+        }
+        if (!root.is_absolute())
+            throw std::runtime_error("set HOME and XDG directories to absolute paths");
+        return root / "mechcommander2";
+    };
+    const bool isolateNetworkLogs = !mc2::net::userDirectory.empty();
+    try {
+        mc2::platform::runtimeCacheRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CACHE_HOME")), ".cache");
+        mc2::platform::runtimeStateRoot = xdgRoot(mc2::fmt::safe(std::getenv("XDG_STATE_HOME")), ".local/state");
+        if (!isolateNetworkLogs) {
+            mc2::net::userDirectory = xdgRoot(mc2::fmt::safe(std::getenv("XDG_CONFIG_HOME")), ".config");
+            std::filesystem::create_directories(mc2::net::userDirectory);
+            for (const char* name : {"options.cfg", "prefs.cfg", "orgprefs.cfg"}) {
+                if (std::filesystem::is_regular_file(name))
+                    std::filesystem::copy_file(name, mc2::net::userFile(name),
+                                               std::filesystem::copy_options::skip_existing);
+            }
+        }
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "Cannot initialize user settings: %s\n", error.what());
+        return 2;
+    }
+    initPlayerSettings();
+
+    // First-run check: the engine runs on a stock install; without its core files startup used to
+    // crash later in Mission::initTeamsAndCommanders. Stderr is still live here (redirected below).
+    if (const auto missing = mc2::platform::MissingStockFiles("."); !missing.empty()) {
+        const std::string message = mc2::platform::StockMissingMessage(".", missing);
+        std::fprintf(stderr, "%s\n", message.c_str());
+        std::fflush(stderr);
+        mc2MessageBox(message.c_str(), "MechCommander 2", 0x10, 1);
+        return 2;
+    }
+#endif
 
     // The saved content choice was just applied: forget every gate a static initialiser cached.
     mc2::gate::invalidateAll();
@@ -867,7 +918,10 @@ int gameos_main(int argc, char** argv)
     const bool logEnabled = mc2::log::init();
     if (!logEnabled || playerLog) mc2::platform::RedirectGameOutput(logEnabled);
 
-    mc2::net::redirectLogs();
+#ifndef PLATFORM_WINDOWS
+    if (isolateNetworkLogs)
+#endif
+        mc2::net::redirectLogs();
     // [CONFIG v1]: which MC2_* variables are set, what they parsed to, and the unregistered / bad ones.
     mc2::gate::dumpConfig(stderr);
 

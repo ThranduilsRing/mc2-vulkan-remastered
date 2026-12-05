@@ -5,6 +5,7 @@
 // This TU is the ONLY place that bridges the engine-independent EffectDef
 // parse (fx_def_registry.h) to the live gosFX/MLR spec types, so the parse
 // layer above stays header-light like its siblings.
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "fx_def_registry.h"
 
@@ -57,7 +58,7 @@ std::string fxdefTrim(std::string_view s) {
 // and just drop that field; the rest of the def still loads ("friendly
 // warning, not failure" per proposal §3.1).
 std::optional<EffectDef> fxdefParseOne(std::string_view path) {
-    std::ifstream in{std::string(path)};
+    std::ifstream in = mc2::platform::OpenDataStream(path);
     if (!in.is_open()) return std::nullopt;
 
     json root;

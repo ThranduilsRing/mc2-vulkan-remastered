@@ -145,6 +145,7 @@ TEST_CASE("called shot/PilotSkillWeight: 100 is bit-identical, 50 and 150 scale"
 #include "Platform/ContractProcess.hpp"
 #include "Platform/Process.hpp"
 #else
+#include "Platform/ContractProcess.hpp"
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -940,7 +941,9 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
         REQUIRE_FALSE(exe.empty());
         CHECK(mc2::platform::runContractChild(exe, {testName}, 15000) == 0);
 #else
-        char* args[] = {const_cast<char*>("/proc/self/exe"), const_cast<char*>(testName), nullptr};
+        auto executable = mc2::platform::CurrentExecutable().string();
+        REQUIRE_FALSE(executable.empty());
+        char* args[] = {executable.data(), const_cast<char*>(testName), nullptr};
         pid_t pid{};
         REQUIRE(posix_spawn(&pid, args[0], nullptr, nullptr, args, environ) == 0);
         int status{};

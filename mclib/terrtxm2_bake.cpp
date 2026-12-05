@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "Platform/FileSystem.hpp"
 // TerrainColorMap: fractal base mesh, shadow burn-in, detail / water texture reset and light recalc, and the base texture reset.
 // Declared in the class headers; shared names in terrtxm2_internal.h.
@@ -1206,7 +1207,7 @@ void TerrainColorMap::resetBaseTexture (mc2::czstring fileName)
 		mc2::fmt::to_buf(ktx2Name, "{}.burnin", mc2::fmt::safe(fileName));
 		FullPathFileName ktx2Path;
 		ktx2Path.init(texturePath, ktx2Name, ".ktx2");
-		FILE* probe = std::fopen(static_cast<const char*>(ktx2Path), "rb");
+		FILE* probe = mc2::platform::OpenData(static_cast<const char*>(ktx2Path), "rb");
 		if (probe) {
 			fclose(probe);
 			mc2::fmt::to_buf_n(ktx2ColormapPath, sizeof(ktx2ColormapPath), "{}", mc2::fmt::safe(static_cast<const char*>(ktx2Path)));

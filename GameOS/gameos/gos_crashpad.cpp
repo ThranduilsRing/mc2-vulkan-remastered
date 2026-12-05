@@ -1,4 +1,5 @@
 #include "gos_crashpad.h"
+#include "gameos.hpp"
 #include "gos_render.h"
 #include "hung_watch.h"
 #include "diagnostic_trace.h"
@@ -32,7 +33,13 @@ bool crashpad_start()
         const auto handler = dir / mc2::platform::CrashpadHandlerName();
         std::error_code ec;
         if (!std::filesystem::exists(handler, ec)) return false;  // no handler shipped: the legacy writer stays in charge
-        const std::filesystem::path db = dir / "crashes" / "crashpad";
+#ifdef _WIN32
+        const auto db = dir / "crashes" / "crashpad";
+#else
+        char userDir[1024];
+        if (!gos_GetUserDataDirectory(userDir)) return false;
+        const auto db = std::filesystem::path(userDir) / "crashes" / "crashpad";
+#endif
         std::filesystem::create_directories(db, ec);
         g_db = db.string();
 

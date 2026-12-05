@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "stream.h"
 #include <stdio.h>
@@ -80,7 +81,7 @@ int file_stream::open(mc2::czstring fpath, mc2::czstring mode)
 {
 	if(_file)
 		fclose(_file);
-	if((_file = fopen(fpath, mode))==nullptr)
+	if((_file = mc2::platform::OpenData(fpath, mode))==nullptr)
 		return -1;
 
 	//save path for different purposes
