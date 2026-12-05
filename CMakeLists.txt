@@ -851,6 +851,7 @@ install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
     install(FILES EULA.txt license.txt LICENSES.md THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+    install(DIRECTORY licenses DESTINATION "." COMPONENT LinuxBeta)
 endif()
 
 # crashpad_handler(.exe) is the out-of-process minidump writer; it must sit next to mc2(.exe).
