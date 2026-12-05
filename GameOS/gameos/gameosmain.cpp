@@ -307,6 +307,8 @@ void process_events( void ) {
         const bool displayChange = (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) ||
             event.type == SDL_EVENT_WINDOW_MOVED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED;
         if (displayChange) mc2vk::notifyDisplayChanged();
+        if (displayChange || event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED)
+            gos_InvalidateVisibleRect();
 #endif
 #ifdef MC2_IMGUI
         if (g_imguiInitialized) {

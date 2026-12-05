@@ -2290,6 +2290,13 @@ bool gos_IsUiCanvasActive();
 // (windowed 4096x2160 on a narrower monitor), as a fraction of the window width (left/right) or height (top/bottom);
 // callers scale by the logical screenWidth/Height. Zero when fully on-screen.
 void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom);
+// The part of the window the player can see (window clipped to its display), as window fractions; 0,0,1,1 when it
+// fits. Cached; the SDL event loop calls gos_InvalidateVisibleRect on move/resize/display change.
+void gos_GetVisibleRectFractions(float* left, float* top, float* right, float* bottom);
+void gos_InvalidateVisibleRect();
+// Post-canvas offset (full-surface fractions) added to HUD draws recorded while set; the video panel uses it to sit in
+// the corner of the visible area. Reset to 0,0 after the draws.
+void __stdcall gos_SetHudPostOffset(float fx, float fy);
 bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);
 
 // UI-ASPECT-ANCHOR-1, in-mission HUD variant. mission.cpp asserts

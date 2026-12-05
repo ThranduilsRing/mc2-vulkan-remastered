@@ -27,4 +27,31 @@ inline EdgeInsets edgePanInsets(float winX, float winY, float winW, float winH,
     return e;
 }
 
+// The part of the window the player can see, as fractions of the window (0..1): the window rect clipped to the
+// display it is on. Same math as the edge-pan insets (one source), so a window that fits the display is 0,0,1,1.
+struct VisibleFractions { float left, top, right, bottom; };
+
+inline VisibleFractions visibleWindowFractions(float winX, float winY, float winW, float winH,
+                                               float dispX, float dispY, float dispW, float dispH)
+{
+    if (winW <= 0.0f || winH <= 0.0f)
+        return { 0.0f, 0.0f, 1.0f, 1.0f };
+    const EdgeInsets e = edgePanInsets(winX, winY, winW, winH, dispX, dispY, dispW, dispH);
+    return { e.left / winW, e.top / winH, 1.0f - e.right / winW, 1.0f - e.bottom / winH };
+}
+
+// The video panel's shift from its place in the HUD canvas to the top-right corner of the visible area, as
+// fractions of the full surface (add fx * width, fy * height in whatever space the panel is drawn in). The panel
+// keeps its authored margin from the canvas corner, so the canvas box (box* in surface pixels, surface surfW x
+// surfH) is the reference. A 16:9 window that fits its display gives 0,0.
+struct CornerShift { float fx, fy; };
+
+inline CornerShift videoPanelCornerShift(const VisibleFractions& vis, float boxX, float boxY, float boxW, float boxH,
+                                         float surfW, float surfH)
+{
+    if (surfW <= 0.0f || surfH <= 0.0f)
+        return { 0.0f, 0.0f };
+    return { vis.right - (boxX + boxW) / surfW, vis.top - boxY / surfH };
+}
+
 } // namespace mc2

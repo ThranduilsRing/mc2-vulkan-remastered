@@ -51,6 +51,8 @@ bool gos_IsUiCanvasActive() { return s_uiCanvasAssert || s_uiCanvasLatch; }
 void __stdcall gos_SetHudCanvasActive(bool on) { s_hudCanvasActive = on; }
 void __stdcall gos_SetHudCanvasExemptMode(int mode) { s_hud_canvas_exempt_mode = mode; }
 int  __stdcall gos_GetHudCanvasExemptMode() { return s_hud_canvas_exempt_mode; }
+float  g_hudPostOffsetFx = 0.0f, g_hudPostOffsetFy = 0.0f;
+void __stdcall gos_SetHudPostOffset(float fx, float fy) { g_hudPostOffsetFx = fx; g_hudPostOffsetFy = fy; }
 
 // Pure rect math: centered 16:9 canvas inside w x h. Returns true when the
 // canvas differs from the full surface.

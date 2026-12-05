@@ -516,6 +516,15 @@ void gosRenderer::flushHUDBatch()
         }
     }
 
+    // Video panel corner anchor: shifts the frame and video quad together, after the canvas remap.
+    for (HudDrawCall& call : hudBatch_) {
+        if (call.postOffsetFx == 0.0f && call.postOffsetFy == 0.0f)
+            continue;
+        const float ox = call.postOffsetFx * static_cast<float>(width_);
+        const float oy = call.postOffsetFy * static_cast<float>(height_);
+        for (gos_VERTEX& v : call.vertices) { v.x += ox; v.y += oy; }
+    }
+
     // META-FIX design D (MC2_RES_ASSERT) chokepoint (iii): HUD canvas
     // consistency. (a) the canvas box lies inside the drawable; (b) the
     // forward HUD remap — hud-scale bottom-band shrink THEN canvas, composed

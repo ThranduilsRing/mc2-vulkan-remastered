@@ -41,6 +41,7 @@ ControlGui.h			: Interface for the ControlGui component.  This thing holds the t
 #ifndef MC2movie_H
 #include"mc2movie.h"
 #endif
+#include"RenderCore/EdgePanReach.h"
 
 #ifndef MPSTATS_H
 #include"mpstats.h"
@@ -447,6 +448,7 @@ class ControlGui
 
 		std::unique_ptr<StaticInfo[]>			videoInfos;
 		long				videoInfoCount;
+		static mc2::CornerShift videoPanelCornerShift();	// video panel anchor: top-right of the visible area
 		GUI_RECT			videoRect;
 		GUI_RECT			videoTextRect;
 		std::unique_ptr<MC2Movie>			bMovie;
