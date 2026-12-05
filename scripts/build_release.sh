@@ -200,6 +200,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE" "$CUT_DIR" ${LANE_DIR:+"$LANE_DIR"}' EXIT   # a cut that fails before promotion leaves nothing behind
 
 py -3 - "$REPO" "$DEPLOY" "$STAGE/engine" <<'PY'
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -209,6 +210,14 @@ sys.path.insert(0, str(repo / 'scripts'))
 from deploy_payload import magic_brain_payload
 
 profile = magic_brain_payload(repo, deploy)
+if os.environ.get('MC2_RELEASE_PRIOR_ZIPS'):
+    # An incremental cut has no stock mission.fst to regenerate the warrior brains from: the previous release's generated
+    # warriors stay, and the repo's tracked profile files (mod.json, corebrain.abx) are laid over them.
+    have = {relative for _, relative, _ in profile}
+    prior = deploy / 'mods/magic-brain-1.45'
+    profile += [(str(p), 'mods/magic-brain-1.45/' + p.relative_to(prior).as_posix(), 'support')
+                for p in sorted(prior.rglob('*')) if p.is_file()
+                and 'mods/magic-brain-1.45/' + p.relative_to(prior).as_posix() not in have]
 required = {'mods/magic-brain-1.45/mod.json', 'mods/magic-brain-1.45/data/missions/corebrain.abx'}
 paths = {relative for _, relative, _ in profile}
 if not required <= paths or not any('/warriors/' in path for path in paths):
