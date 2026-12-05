@@ -496,6 +496,30 @@ def test_release_base_excludes_updated_trees_content(tmp_path):
     assert not (stage / "paks/loose-2.mc2pak").exists()
 
 
+def test_release_base_excludes_tree_atlases_of_unused_tgl_tiers(tmp_path):
+    """Owner 12-04: the engine reads object textures from data/tgl/128 only, so the tree atlases (cp_*, a_cp_*, cook.json)
+    of tgl 256/512/1024 do not ship, loose or packed; tgl/128 and non-tree textures in those tiers stay."""
+    source, stage = tmp_path / "source", tmp_path / "stage"
+    pa.pack_zip(source / "stock.mc2pak", [("data/art/stock.tga", b"stock", None)], "stock")
+    gone = {f"data/tgl/{tier}/{name}": b"x" * 7 for tier in (256, 512, 1024)
+            for name in ("cp_oak_0.tga", "a_cp_oak_1.tga", "cook.json")}
+    packed_gone = "data/tgl/1024/cp_pine_0.tga"
+    kept = {"data/tgl/128/cp_oak_0.tga": b"k128", "data/tgl/128/cook.json": b"{}",
+            "data/tgl/1024/mech_diffuse.tga": b"mech", "data/tgl/512/a_treeclump1.tga": b"clump"}
+    pa.pack_zip(source / "loose.mc2pak", [(packed_gone, b"pk", None), ("data/tgl/a.tga", b"a", None)], "data")
+    for name, payload in {**gone, **kept}.items():
+        (stage / name).parent.mkdir(parents=True, exist_ok=True)
+        (stage / name).write_bytes(payload)
+
+    savings = pa.pack_release_base(stage, source)
+
+    assert savings[pa.EXCLUDED_TREE_TIERS] >= sum(map(len, gone.values()))
+    assert not any((stage / name).exists() for name in gone)
+    assert all((stage / name).read_bytes() == payload for name, payload in kept.items())
+    with zipfile.ZipFile(stage / "paks/loose.mc2pak") as pack:
+        assert packed_gone not in {name.lower() for name in _served(pack)}
+
+
 def test_release_base_packing_preserves_campaign_layers(tmp_path):
     source, stage = tmp_path / "source", tmp_path / "stage"
     a, b = "data/tgl/a.tga", "data/tgl/b.tga"
