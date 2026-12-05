@@ -1001,26 +1001,70 @@ def test_magic_original_is_an_omnitech_campaign_credited_to_magic(sample, monkey
     assert "tag" not in metadata
 
 
-def test_hd_texture_skip_rule_is_per_campaign(tmp_path):
-    for mod in imp.HD_TEXTURE_SKIP_MODS:
-        for rel in ("data/textures/a.tga", "data/textures/256/a.tga", "data/textures/32mask/m.tga",
-                    "data/tgl/x/y.TGA", "data/art/z.tga"):
-            assert imp.skip_base_hd_texture(mod, rel), rel
-        for rel in ("data/textures/ex_01.burnin.tga", "data/textures/mc2_01.burnin.tga",
-                    "data/textures/a.ktx2", "data/missions/ex_01.fit", "data/sound/s.tga"):
-            assert not imp.skip_base_hd_texture(mod, rel)
-    assert not imp.skip_base_hd_texture("carver-v-12345678", "data/textures/a.tga")
+def test_hd_texture_rule_drops_only_what_the_layers_below_serve(tmp_path, monkeypatch):
+    """rel01 review GLM B1 / Astra 5: an Exodus/Magic HD copy goes only where a lower layer serves the same picture."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from assets import pack_assets as pa
+    from PIL import Image
+    import numpy as np
 
-    mod = tmp_path / "exodus-fdb13205"
-    for rel in ("data/missions/ex_01.fit", "data/textures/ex_01.burnin.tga", "data/textures/mc2_01.burnin.tga",
-                "data/textures/256/a.tga", "data/art/b.tga", "data/sound/s.wav"):
-        f = mod / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(b"x")
-    assert imp.prune_base_hd_textures(mod) == 2
-    left = sorted(p.relative_to(mod).as_posix() for p in mod.rglob("*") if p.is_file())
-    assert left == ["data/missions/ex_01.fit", "data/sound/s.wav", "data/textures/ex_01.burnin.tga",
-                    "data/textures/mc2_01.burnin.tga"]
+    for mod in pa.BASE_HD_TEXTURE_MODS:
+        for rel in ("data/textures/a.tga", "data/textures/256/a.tga", "data/tgl/x/y.TGA", "data/art/z.tga"):
+            assert pa.base_hd_texture_candidate(mod, rel), rel
+        for rel in ("data/textures/ex_01.burnin.tga", "data/textures/a.ktx2", "data/missions/ex_01.fit",
+                    "data/sound/s.tga"):
+            assert not pa.base_hd_texture_candidate(mod, rel)
+    assert not pa.base_hd_texture_candidate("carver-v-12345678", "data/textures/a.tga")
+
+    rng = np.random.default_rng(7)
+    art = rng.integers(0, 256, (8, 8, 4), np.uint8)
+    art[..., 3] = 255
+    other = art.copy()
+    other[..., :3] = 255 - other[..., :3]
+
+    def save(root, rel, pixels, scale=1):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(np.kron(pixels, np.ones((scale, scale, 1), np.uint8))).save(target)
+        return target
+
+    compat = tmp_path / "mods/mco-compat"
+    compat.mkdir(parents=True)
+    exodus, carver = tmp_path / "mods/exodus-fdb13205", tmp_path / "mods/carver-v-12345678"
+    save(tmp_path, "data/tgl/128/upscaled.tga", art)
+    save(tmp_path, "data/tgl/128/recoloured.tga", art)
+    save(compat, "data/art/copied.tga", art)
+    dropped = [save(exodus, "data/tgl/128/upscaled.tga", art, 4), save(exodus, "data/art/copied.tga", art),
+               save(exodus, "data/textures/mc2_01.normalmap.tga", other)]
+    kept = [save(exodus, "data/tgl/128/rommel.tga", art, 4),        # nothing below serves it (unique MCO unit art)
+            save(exodus, "data/tgl/128/recoloured.tga", other, 4),  # different art at a key the base serves
+            save(exodus, "data/textures/e_4_7.water0001.tga", art),  # per-map water art the base lacks
+            save(carver, "data/tgl/128/upscaled.tga", art, 2)]       # the rule is per campaign
+    monkeypatch.setattr(pa, "OUR_GENERATED_TGAS", {pa.sha256_file(dropped[2]): "mc2_01.normalmap.tga"})
+    manifests = {compat: {}, exodus: {"dependencies": [compat.name]}, carver: {}}
+    pa.prune_campaign_copies(tmp_path, manifests)
+    assert [p.name for p in dropped if p.exists()] == []
+    assert [p.name for p in kept if not p.exists()] == []
+
+
+def test_same_picture_accepts_rescales_and_rejects_other_art():
+    sys.path.insert(0, str(ROOT / "tools"))
+    from assets import pack_assets as pa
+    import numpy as np
+
+    rng = np.random.default_rng(3)
+    art = rng.integers(0, 256, (16, 16, 4), np.uint8)
+    art[..., 3] = 255
+    big = np.kron(art, np.ones((4, 4, 1), np.uint8))
+    assert pa.same_picture(art, art) and pa.same_picture(big, art) and pa.same_picture(art, big)
+    noisy = np.clip(big.astype(np.int16) + rng.integers(-6, 7, big.shape), 0, 255).astype(np.uint8)
+    noisy[..., 3] = 255
+    assert pa.same_picture(noisy, art)                       # an upscaler's re-encode noise
+    recolour = art.copy()
+    recolour[..., 0] = 255 - recolour[..., 0]
+    assert not pa.same_picture(np.kron(recolour, np.ones((4, 4, 1), np.uint8)), art)
+    assert not pa.same_picture(art[:, :8], art)              # different aspect
+    assert not pa.same_picture(np.kron(art, np.ones((3, 2, 1), np.uint8)), art)  # non-uniform scale
 
 
 def test_backup_rule_and_referenced_keep(tmp_path):
@@ -1105,6 +1149,7 @@ def test_release_campaign_content_dedupe(tmp_path):
 
 
 def test_release_burnins_require_generated_provenance_and_raw_stock_jpg(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools"))
     from assets import pack_assets as pa
     from PIL import Image
 
@@ -1114,11 +1159,14 @@ def test_release_burnins_require_generated_provenance_and_raw_stock_jpg(tmp_path
     custom = Image.new("RGB", (8, 8), "red")
     base = tmp_path / "data/textures"
     base.mkdir(parents=True)
-    for name in ("identical", "different", "no-base", "packed-png", "campaign-jpg"):
+    for name in ("identical", "different", "no-base", "packed-png", "campaign-jpg", "truncated"):
         stock.save(overlay / f"{name}.burnin.tga")
     for name in ("identical", "different", "campaign-jpg"):
         stock.save(base / f"{name}.burnin.jpg")
     stock.save(base / "packed-png.burnin.jpg", format="PNG")
+    # Astra 11: starts FF D8 FF but does not decode, so the loader falls back to the campaign TGA.
+    whole = (base / "identical.burnin.jpg").read_bytes()
+    (base / "truncated.burnin.jpg").write_bytes(whole[:len(whole) // 2])
     family = tmp_path / "mods/mco-compat"
     manifests = {family: {}}
     for name in ("exodus", "magic"):
@@ -1126,7 +1174,7 @@ def test_release_burnins_require_generated_provenance_and_raw_stock_jpg(tmp_path
         manifests[mod] = {"dependencies": [family.name]}
         textures = mod / "data/textures"
         textures.mkdir(parents=True)
-        for stem in ("identical", "no-base", "packed-png", "campaign-jpg"):
+        for stem in ("identical", "no-base", "packed-png", "campaign-jpg", "truncated"):
             stock.save(textures / f"{stem}.burnin.tga")
         custom.save(textures / "campaign-jpg.burnin.jpg")
         custom.save(textures / "different.burnin.tga")
@@ -1138,6 +1186,11 @@ def test_release_burnins_require_generated_provenance_and_raw_stock_jpg(tmp_path
             assert not (mod / f"data/textures/{stem}.burnin.tga").exists()
         assert (mod / "data/textures/no-base.burnin.tga").is_file()
         assert (mod / "data/textures/campaign-jpg.burnin.jpg").is_file()
+        assert pa.usable_burnin_jpeg((base / "identical.burnin.jpg").read_bytes())
+        assert not pa.usable_burnin_jpeg((base / "truncated.burnin.jpg").read_bytes())
+    # The two campaigns' truncated twins move to the family layer as one copy; the TGA itself is never dropped.
+    assert (family / "data/textures/truncated.burnin.tga").is_file() or all(
+        (mod / "data/textures/truncated.burnin.tga").is_file() for mod in manifests.keys() - {family})
     assert not (family / "data/textures/different.burnin.tga").exists()
 
 
@@ -1331,14 +1384,19 @@ def test_release_shared_colormap_never_outranks_a_consumers_own_colormap(tmp_pat
 
 
 def test_release_movies_match_shipped_native_files(tmp_path):
+    sys.path.insert(0, str(ROOT / "tools"))
+    sys.path.insert(0, str(ROOT / "scripts"))
     from assets import pack_assets as pa
+    import test_release_zip_install as install
 
     overlay = tmp_path / "base-movies"
     overlay.mkdir()
     (overlay / "COMMON.BIK").write_bytes(b"stock movie")
     (overlay / "override.bik").write_bytes(b"stock movie")
     family = tmp_path / "mods/mco-compat"
-    manifests = {family: {}}
+    quiet = tmp_path / "mods/quiet"
+    (quiet / "data").mkdir(parents=True)
+    manifests = {family: {}, quiet: {}}
     for name in ("exodus", "magic"):
         mod = tmp_path / "mods" / name
         manifests[mod] = {"dependencies": [family.name]}
@@ -1346,10 +1404,40 @@ def test_release_movies_match_shipped_native_files(tmp_path):
         movies.mkdir(parents=True)
         (movies / "common.bik").write_bytes(b"stock movie")
         (movies / "override.bik").write_bytes(b"campaign movie")
-    pa.prune_campaign_copies(tmp_path, manifests, movie_overlay=overlay)
-    for mod in manifests.keys() - {family}:
+    result = pa.prune_campaign_copies(tmp_path, manifests, movie_overlay=overlay)
+    for mod in manifests.keys() - {family, quiet}:
         assert not (mod / "data/movies/common.bik").exists()
         assert (mod / "data/movies/override.bik").is_file()
+    # rel01 review Astra 10: campaigns that now read a movie only the movie ZIP ships declare that ZIP.
+    assert result["movie_pack"] == ["exodus", "magic"]
+    zips = tmp_path / "zips"
+    zips.mkdir()
+    with zipfile.ZipFile(zips / "mc2-campaigns-pt1.zip", "w") as part:
+        part.writestr("mods/.release-campaigns.json", json.dumps({"movie_pack": result["movie_pack"]}))
+    assert install.movie_pack_requirement(zips) == ["mc2-movies.zip (movies of exodus, magic)"]
+    (zips / "mc2-movies.zip").write_bytes(b"")
+    assert install.movie_pack_requirement(zips) == []
+    with zipfile.ZipFile(zips / "mc2-campaigns-pt1.zip", "w") as part:
+        part.writestr("mods/.release-campaigns.json", json.dumps({"movie_pack": []}))
+    (zips / "mc2-movies.zip").unlink()
+    assert install.movie_pack_requirement(zips) == []
+
+
+def test_release_case_variants_with_different_bytes_stop_the_cut(tmp_path):
+    """rel01 review Astra 10: one folded name, two payloads -> refuse instead of keeping an arbitrary one."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    from assets import pack_assets as pa
+
+    a, b = tmp_path / "A", tmp_path / "B"
+    a.mkdir(), b.mkdir()
+    (a / "COMMON.BIK").write_bytes(b"one")
+    (b / "common.bik").write_bytes(b"one")
+    assert list(pa.casefold_index([(a / "COMMON.BIK", "data/movies/COMMON.BIK"),
+                                   (b / "common.bik", "data/movies/common.bik")], "t")) == ["data/movies/common.bik"]
+    (b / "common.bik").write_bytes(b"two")
+    with pytest.raises(ValueError, match="differ only in case"):
+        pa.casefold_index([(a / "COMMON.BIK", "data/movies/COMMON.BIK"),
+                           (b / "common.bik", "data/movies/common.bik")], "t")
 
 
 def test_release_compat_core_promotion_and_override(tmp_path):
@@ -1455,3 +1543,14 @@ def test_release_tier_aliases_keep_both_lookup_paths(tmp_path):
     pa.pack_release_parts(tmp_path, "mod.mc2pak", "demo", members)
     with zipfile.ZipFile(tmp_path / "mod.mc2pak") as archive:
         assert archive.read("mc2pak.aliases") == b"data/tgl/256/object.tga\tdata/tgl/128/object.tga\tdemo\n"
+
+
+def test_release_packs_declare_the_sound_pack_wherever_it_ships():
+    """rel01 review Astra 2: a base-manifest sound pack is still declared by every campaign whose sounds it holds."""
+    sound = {"paks/sound.mc2pak": {"members": ["stock/stock/data/sound/a.wav", "mods/campaign/data/sound/b.wav"]}}
+    packs = {"mods/Campaign/mod.mc2pak": {}, "mods/quiet/mod.mc2pak": {}}
+    mounts = {"Campaign": ["paks/shared-1.mc2pak"]}
+    assert imp.release_pack_declarations("Campaign", mounts, sound, packs) == [
+        "paks/shared-1.mc2pak", "paks/sound.mc2pak", "mod.mc2pak"]
+    assert imp.release_pack_declarations("quiet", mounts, sound, packs) == ["mod.mc2pak"]
+    assert imp.release_pack_declarations("Campaign", mounts, {}, packs) == ["paks/shared-1.mc2pak", "mod.mc2pak"]
