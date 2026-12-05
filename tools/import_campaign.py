@@ -728,7 +728,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     import release_asset_guard
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
-    from assets.pack_assets import prune_backups, prune_campaign_copies, prune_runtime_cache, walk
+    from assets.pack_assets import add_family_layers, prune_backups, prune_campaign_copies, prune_runtime_cache, walk
+    add_family_layers(deploy / "mods", manifests)
     for mod in manifests:
         for path, rel in walk(mod):
             if rel.lower().startswith("data/"):

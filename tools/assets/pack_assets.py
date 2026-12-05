@@ -819,12 +819,39 @@ def same_colormap(a, b):
     return left.shape == right.shape and np.array_equal(left, right)
 
 
+# Owner 12-04 (B2): the REAP campaigns share content no other MC2X campaign has. Their family layer mounts between each
+# REAP campaign and mc2x-compat; it is a hidden dependency, never a player pick (campaign_mod_catalogue.h skips hidden).
+FAMILY_LAYERS = {
+    "reap-compat": (re.compile(r"reap(?:2|3|-pmc-projects)-[0-9a-f]{8}"), "mc2x-compat", "REAP Family Base"),
+}
+
+
+def add_family_layers(mods_root, manifests):
+    """Create each family layer that has 2+ member campaigns and mount it directly above the members' compat base."""
+    for family, (members, base, name) in FAMILY_LAYERS.items():
+        owners = [mod for mod, manifest in manifests.items()
+                  if members.fullmatch(mod.name) and base in manifest.get("dependencies", [])]
+        if len(owners) < 2:
+            continue
+        layer = Path(mods_root) / family
+        (layer / "data").mkdir(parents=True, exist_ok=True)
+        manifests.setdefault(layer, {"id": family, "name": name, "type": "dependency", "version": "1.0",
+                                     "description": "Content shared by the " + name.removesuffix(" Base") + " campaigns.",
+                                     "hidden": True, "bundled": True, "dependencies": [base]})
+        for mod in owners:
+            dependencies = manifests[mod]["dependencies"]
+            if family not in dependencies:
+                dependencies.insert(dependencies.index(base), family)
+        print(f"[campaign-family-layer] {family} over {base}: {', '.join(sorted(m.name for m in owners))}", flush=True)
+
+
 def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay=None, campaign_fits=None):
     """Reduce staged copies in campaign, family and shared compatibility order.
     campaign_fits maps each released campaign FIT path to its bytes: the missions a campaign actually plays."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
 
-    families = ("mc2x-compat", "mco-compat")
+    # Narrow families first: a REAP twin lands in reap-compat before the MC2X-wide pass looks at it.
+    families = (*FAMILY_LAYERS, "mc2x-compat", "mco-compat")
     mods = {mod.name: mod for mod in manifests}
     deps = {mod.name: list(manifest.get("dependencies", [])) for mod, manifest in manifests.items()}
     for mod, dependencies in deps.items():
@@ -893,6 +920,35 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
     def plays(mod, stem):
         return any(stem == name or stem.startswith(name + "_") for name in referenced.get(mod, ()))
 
+    digest_cache = {}
+
+    def file_digest(path):
+        if path not in digest_cache:
+            digest_cache[path] = sha256_file(path)
+        return digest_cache[path]
+
+    def unit_digest(mod, rel):
+        """A .beauty sidecar dir is one unit: terrain_init.cpp finds visual_height_mips/visual_damp/gameplay_height.sig
+        beside the resolved visual_height_4x.r32 (replace_filename), so its files only move together."""
+        if ".beauty/" not in rel:
+            return file_digest(files[mod][rel])
+        folder = rel.rsplit("/", 1)[0] + "/"
+        return hashlib.sha256("".join(f"{key}\t{file_digest(files[mod][key])}\n" for key in sorted(files[mod])
+                                      if key.startswith(folder)).encode()).hexdigest()
+
+    def mission_payload(rel):
+        """The heavy per-map mission files: the terrain .pak (mission_init.cpp opens it through File, i.e. the VFS) and
+        the .beauty sidecars (terrain_init.cpp resolves them with LookupModAbsolutePath, the merged mod index of the
+        campaign and its dependencies). The mission .fit/.abl stay with the campaign: the solo-mission list scans
+        <mod>/data/missions/*.fit natively (GuiRuntime/PlayerSettings.h scanModCampaigns)."""
+        if not rel.startswith("data/missions/"):
+            return False
+        name = rel[len("data/missions/"):]
+        return ("/" not in name and name.endswith(".pak")) or (name.count("/") == 1 and name.split("/")[0].endswith(".beauty"))
+
+    def has_map(mod, stem):
+        return any(map_of(key) == stem for key in files.get(mod, {}) if key.startswith("data/missions/"))
+
     def share(group, parent):
         if len(group) < 2:
             return
@@ -904,21 +960,24 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
         for rel, owners in sorted(paths.items()):
             stem = map_of(rel) if campaign_fits else None
             unplayed = stem is not None and not any(plays(mod, stem) for mod in owners)
+            # Owner 12-04 (dedup-6): played missions hoist too. Their payload resolves through the VFS (mission_payload),
+            # and a consumer that holds no file of that map never opens it.
+            payload = stem is not None and mission_payload(rel)
             # Owner 12-04 (B2): colormaps of maps several campaigns share (the REAP family) hoist too. The loader reads
             # data/textures colormaps through the VFS, and a consumer that never plays the map never asks for them.
-            hoistable = unplayed or (stem is not None and rel.startswith("data/textures/"))
+            hoistable = unplayed or payload or (stem is not None and rel.startswith("data/textures/"))
             if len(owners) < 2 or rel in files[parent] or rel in overlays or (".burnin." in rel and not hoistable):
                 continue
             support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
                            and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
             # Loose mech shapes and their skins participate in stock's compatibility allowlist.
-            if ((not eligible(rel) and not support_pak and not unplayed) or rel.startswith("data/tgl/")
+            if ((not eligible(rel) and not support_pak and not unplayed and not payload) or rel.startswith("data/tgl/")
                     or rel.endswith(".ktx2") or any(rel + ".ktx2" in layer for layer in files.values())):
                 continue
             twins = {}
             digests = {}
             for mod in owners:
-                digest = sha256_file(files[mod][rel])
+                digest = unit_digest(mod, rel)
                 digests[mod] = digest
                 twins.setdefault(digest, []).append(mod)
             for digest, copies in sorted(twins.items(), key=lambda item: -len(item[1])):
@@ -933,10 +992,10 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                     if before == after:
                         continue
                     if (before is None and after == parent and hoistable and not plays(layers[0], stem)
-                            and lookup(layers[1:], rel) is None):
+                            and not (payload and has_map(layers[0], stem)) and lookup(layers[1:], rel) is None):
                         continue
                     if (before is None or after != parent
-                            or (digests[before] if before in digests else sha256_file(files[before][rel])) != digest):
+                            or (digests[before] if before in digests else unit_digest(before, rel)) != digest):
                         break
                 else:
                     source = files[copies[0]][rel]
@@ -944,6 +1003,7 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(source, dest)
                     files[parent][rel] = dest
+                    digest_cache[dest] = digest_cache.get(source) or file_digest(source)
                     print(f"[campaign-promote] {parent} {source.stat().st_size} {rel}")
                     for mod in copies:
                         drop(mod, rel, "moved-to-" + parent)
@@ -1118,9 +1178,20 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
             prune(core, [], compare_base=True)
         for family in families:
             if family in mods:
-                share(sorted(mod for mod in mods.keys() - {*families, core} if family in deps[mod]), family)
+                # A narrower family layer (reap-compat over mc2x-compat) is one more member of its base family.
+                share(sorted(mod for mod in mods.keys() - {family, core} if family in deps[mod]), family)
         if core in mods:
             share([family for family in families if core in deps.get(family, [])], core)
+        # No consumer may read a .beauty dir split across two layers (see unit_digest).
+        for camp, layers in loadouts.items():
+            winner, owner = set(), {}
+            for mod in layers:
+                for key in files.get(mod, {}):
+                    if ".beauty/" in key and key.startswith("data/missions/") and key not in winner:
+                        winner.add(key)
+                        folder = key.rsplit("/", 1)[0]
+                        if owner.setdefault(folder, mod) != mod:
+                            raise ValueError(f"{camp}: {folder} split across {owner[folder]} and {mod}")
 
 
 def release_pack_index(archive):
