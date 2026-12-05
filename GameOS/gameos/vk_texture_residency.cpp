@@ -188,17 +188,10 @@ std::shared_ptr<TextureResidency::Image> TextureResidency::upload(const RenderCo
     VkFormatProperties properties{}; vkGetPhysicalDeviceFormatProperties(ctx_.physicalDevice(), VkFormat(image.vkFormat), &properties);
     constexpr auto need=VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
     if ((properties.optimalTilingFeatures & need)!=need) {
-        // A device without this BC format (BC6H has no RGBA8 form): decode the chain on the CPU and upload RGBA8 instead.
-        if (!blocks || layers!=1 || !mc2tex::nativeUploadFormat(image.vkFormat).rgba8Fallback) return {};
+        // A device without this BC format (BC6H has no RGBA8 form): decode every layer of the chain on the CPU and upload RGBA8 instead.
+        if (!blocks) return {};
         RenderCore::KtxImage decoded;
-        decoded.alpha=image.alpha; decoded.width=image.width; decoded.height=image.height; decoded.isSrgb=image.isSrgb;
-        decoded.mipCount=image.mipCount; decoded.vkFormat=mc2tex::nativeUploadFormat(image.vkFormat).rgba8Fallback;
-        for (int level=0;level<image.mipCount;++level) {
-            std::vector<uint8_t> rgba;
-            if (!RenderCore::ktxDecodeBlocksToRgba8(image,level,rgba)) return {};
-            decoded.mipByteOffsets.push_back(decoded.pixels.size());
-            decoded.pixels.insert(decoded.pixels.end(),rgba.begin(),rgba.end());
-        }
+        if (!mc2tex::decodeBlockArrayToRgba8(image,layers,decoded)) return {};
         static std::atomic<uint64_t> loggedFormats{0};   // one line per unsupported format, not per texture
         const uint64_t bit=1ull<<(image.vkFormat&63u);
         if (!(loggedFormats.fetch_or(bit)&bit)) std::fprintf(stderr,"[VK_RESIDENCY v1] bc_unsupported vkFormat=%u fallback=rgba8 (logged once per format)\n",image.vkFormat);
