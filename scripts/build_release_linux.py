@@ -35,9 +35,29 @@ EDITOR_LAUNCHER = '#!/bin/sh\nset -eu\ncd -- "$(dirname -- "$0")"\nexec "./Missi
 MIN_ELF = b"\x7fELF"
 
 
+SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
+STOCK_PAK = "paks/stock.mc2pak"
+
+
 def is_elf(path: Path) -> bool:
+    """An x86-64 Linux executable: ELF magic, class 64, little-endian, e_machine EM_X86_64."""
     with path.open("rb") as stream:
-        return stream.read(4) == MIN_ELF
+        head = stream.read(20)
+    return len(head) == 20 and head[:4] == MIN_ELF and head[4] == 2 and head[5] == 1 and head[18:20] == b"\x3e\x00"
+
+
+def lf_bytes(data: bytes) -> bytes:
+    """Shell scripts and notes ship with LF endings whatever host cuts the tarball."""
+    return data.replace(b"\r\n", b"\n")
+
+
+def expected_shaders(zip_dir: Path) -> list[str]:
+    """The .spv names the build produced, from the manifest release zips carry; a missing manifest fails closed."""
+    for archive in sorted(zip_dir.glob("*.zip")):
+        with zipfile.ZipFile(archive) as package:
+            if SPV_MANIFEST in package.namelist():
+                return sorted(zip_install.parse_spv_manifest(package.read(SPV_MANIFEST).decode("utf-8")))
+    raise SystemExit(f"[linux-release] no {SPV_MANIFEST} in the release zips in {zip_dir}")
 
 
 def copy_zip(archive: Path, stage: Path, skip) -> int:
@@ -81,7 +101,7 @@ def engine_skip(name: str) -> bool:
             or name.startswith("shaders/"))
 
 
-def stage_linux_files(stage: Path, install: Path, editor: Path | None) -> None:
+def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: list[str]) -> None:
     import shutil
     for name in ("mc2", "crashpad_handler"):
         source = install / name
@@ -89,18 +109,22 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None) -> None:
             raise SystemExit(f"[linux-release] missing or non-ELF {source}")
         shutil.copyfile(source, stage / name)
     spirv = sorted((install / "shaders" / "vulkan").glob("*.spv"))
-    if not spirv or any(item.stat().st_size == 0 for item in spirv):
-        raise SystemExit(f"[linux-release] missing baked Vulkan SPIR-V in {install / 'shaders' / 'vulkan'}")
+    have = {item.name for item in spirv}
+    absent = [name for name in shaders if name not in have]
+    empty = [item.name for item in spirv if item.stat().st_size == 0]
+    if not spirv or absent or empty:
+        raise SystemExit(f"[linux-release] Linux SPIR-V in {install / 'shaders' / 'vulkan'} is incomplete: "
+                         f"{len(absent)} missing ({', '.join(absent[:5])}), {len(empty)} empty ({', '.join(empty[:5])})")
     (stage / "shaders" / "vulkan").mkdir(parents=True, exist_ok=True)
     for item in spirv:
         shutil.copyfile(item, stage / "shaders" / "vulkan" / item.name)
-    shutil.copyfile(REPO / "scripts" / "run-mc2-linux.sh", stage / "run-mc2")
+    (stage / "run-mc2").write_bytes(lf_bytes((REPO / "scripts" / "run-mc2-linux.sh").read_bytes()))
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(REPO / name, stage / name)
     shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
     if editor:
         shutil.copyfile(editor, stage / "Mission Editor Shell")
-        (stage / "run-editor").write_text(EDITOR_LAUNCHER, encoding="utf-8")
+        (stage / "run-editor").write_bytes(lf_bytes(EDITOR_LAUNCHER.encode("utf-8")))
 
 
 def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
@@ -108,10 +132,10 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
     # A release zip may also carry Windows binaries; the Linux install keeps only the shared data from it.
     data = ("\n".join(f"   unzip -o {name} 'data/*' 'paks/*' 'mods/*' 'art/*'" for name in order)
             if order else "   (no data archives were found next to this build)")
-    template = (REPO / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
              "Extract the shared data archives, in this order, into the same folder:\n" + data)
-    (stage / "INSTALL-LINUX.txt").write_text(template.replace("@DATA_STEP@", where), encoding="utf-8")
+    (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).encode("utf-8")))
 
 
 def tar_stage(stage: Path, out: Path) -> list[tuple[str, int, str]]:
@@ -152,13 +176,16 @@ def main() -> int:
     zips = sorted(args.zip_dir.glob("*.zip"))
     if not any("mc2.exe" in zip_names(z) for z in zips):
         raise SystemExit(f"[linux-release] no release zip with the engine (mc2.exe) in {args.zip_dir}")
+    if args.bundle_data and not data_zips(args.zip_dir):
+        raise SystemExit(f"[linux-release] --bundle-data found no data zips in {args.zip_dir}; refusing a bundle without the game data")
+    shaders = expected_shaders(args.zip_dir)
     args.out.mkdir(parents=True, exist_ok=True)
     name = BUNDLE_TARBALL if args.bundle_data else ENGINE_TARBALL
     with tempfile.TemporaryDirectory(prefix="mc2-linux-release-") as scratch:
         stage = Path(scratch)
         for archive in zips:   # engine-owned members of every zip, whatever the zip layout
             copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
-        stage_linux_files(stage, args.linux_install, args.editor)
+        stage_linux_files(stage, args.linux_install, args.editor, shaders)
         if args.bundle_data:
             for archive in data_zips(args.zip_dir):
                 copy_zip(archive, stage, lambda n: not is_data(n))
@@ -168,6 +195,8 @@ def main() -> int:
     manifest = args.out / (name + ".manifest.txt")
     manifest.write_text("".join(f"{digest}  {size:>12}  {path}\n" for path, size, digest in rows), encoding="utf-8")
     violations = release_asset_guard.scan(tarball, extra_executables=())
+    if args.bundle_data and STOCK_PAK not in {path for path, _, _ in rows}:
+        violations.append(f"{STOCK_PAK}: a data-included bundle must carry the stock pak")
     for violation in violations:
         print(f"[linux-release] guard: {violation}")
     if violations:

@@ -1,5 +1,6 @@
 """Release validation rejects stale runtime files and missing baked shaders."""
 from pathlib import Path
+import hashlib
 import re
 import sys
 import zipfile
@@ -31,15 +32,46 @@ def test_dll_allowlist_rejects_unreviewed_files(tmp_path):
     assert any('SDL3.dll' in f for f in failures)
 
 
+def _manifest(shaders, **blobs):
+    rows = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in blobs.items())
+    (shaders / "SPV-MANIFEST.txt").write_text(rows, encoding="utf-8")
+
+
+def _shader_failures(root):
+    return [f for f in release.verify_tree(root) if "shaders/vulkan" in f or "SPV-MANIFEST" in f]
+
+
 def test_source_shaders_cannot_replace_baked_spirv(tmp_path):
     shaders = tmp_path / 'shaders/vulkan'
     shaders.mkdir(parents=True)
     (shaders / 'test.vert').write_text('source')
     (shaders / 'test.frag').write_text('source')
     (shaders / 'test.vert.spv').touch()
-    assert any('baked .spv' in f for f in release.verify_tree(tmp_path))
+    assert _shader_failures(tmp_path)          # no manifest: the expected shader list is unknown
+    _manifest(shaders, **{"test.vert.spv": b"\x03\x02\x23\x07"})
+    assert any("missing or empty" in f for f in _shader_failures(tmp_path))
     (shaders / 'test.vert.spv').write_bytes(b'\x03\x02\x23\x07')
-    assert not any('baked .spv' in f for f in release.verify_tree(tmp_path))
+    assert not _shader_failures(tmp_path)
+
+
+def test_one_surviving_spirv_does_not_satisfy_the_shader_inventory(tmp_path):
+    shaders = tmp_path / 'shaders/vulkan'
+    shaders.mkdir(parents=True)
+    _manifest(shaders, **{"a.vert.spv": b"aaaa", "b.frag.spv": b"bbbb"})
+    (shaders / 'a.vert.spv').write_bytes(b"aaaa")
+    assert any("b.frag.spv missing or empty" in f for f in _shader_failures(tmp_path))
+    (shaders / 'b.frag.spv').write_bytes(b"xxxx")
+    assert any("b.frag.spv differs" in f for f in _shader_failures(tmp_path))
+    (shaders / 'b.frag.spv').write_bytes(b"bbbb")
+    assert not _shader_failures(tmp_path)
+
+
+def test_a_missing_last_part_listed_in_sha256sums_is_reported(tmp_path):
+    (tmp_path / "mc2-base-pt1.zip").write_bytes(b"x")
+    (tmp_path / "SHA256SUMS.txt").write_text("0 *mc2-base-pt1.zip\n0 *mc2-base-pt2.zip\n0 *mc2-campaigns-pt1.zip\n")
+    assert release.missing_parts(tmp_path) == ["mc2-base-pt2.zip", "mc2-campaigns-pt1.zip"]
+    (tmp_path / "SHA256SUMS.txt").unlink()
+    assert release.missing_parts(tmp_path)    # no list at all fails closed
 
 
 def test_retired_launcher_is_rejected(tmp_path):
@@ -58,7 +90,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
     template = Path(__file__).resolve().parents[2] / 'INSTALL.txt'
     release.write_install_guide(tmp_path, template, guide)
     text = guide.read_text(encoding='utf-8')
-    assert 'ALL 2 zips' in text
+    assert 'all 2 base zips (required), any campaign zips you want (optional)' in text
     assert 'mc2-base-pt2.zip' in text
     assert '0.1 GB installed' in text
     assert '@ZIP_LIST@' not in text
@@ -165,9 +197,10 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "shaders/test.vert").touch()
     (tmp_path / "shaders/test.frag").touch()
     assert release.verify_tree(tmp_path) == [
-        "shaders/vulkan/ contains no non-empty baked .spv files"]
+        "shaders/vulkan/SPV-MANIFEST.txt missing: the build's shader list is unknown"]
     (tmp_path / "shaders/vulkan").mkdir()
     (tmp_path / "shaders/vulkan/test.vert.spv").write_bytes(b"\x03\x02\x23\x07")
+    _manifest(tmp_path / "shaders/vulkan", **{"test.vert.spv": b"\x03\x02\x23\x07"})
     assert release.verify_tree(tmp_path) == []
     (tmp_path / "test.fst").touch()
     assert release.verify_tree(tmp_path) == ["Root FST duplicates stock pak: test.fst"]
