@@ -3,9 +3,9 @@
   "mission": "mc2_04",
   "_note": "SHORELINE-SAND-1 proof poses: two mc2_04 coast cells (decoded from the mission .pak MapData, water = elev <= 83, ~50% water neighbourhood, shore gradient 0.12), a mid view and a low angle at each.",
   "bookmarks": [
-    {"name": "sand_a_mid", "pos": [960.0, -3008.0, 0.0], "rot": 0.0, "proj": 40.0, "alt": 650.0},
-    {"name": "sand_a_low", "pos": [960.0, -3008.0, 0.0], "rot": 90.0, "proj": 16.0, "alt": 240.0},
-    {"name": "sand_b_mid", "pos": [1856.0, -4032.0, 0.0], "rot": 180.0, "proj": 40.0, "alt": 650.0},
-    {"name": "sand_b_low", "pos": [1856.0, -4032.0, 0.0], "rot": 270.0, "proj": 16.0, "alt": 240.0}
+    {"name": "sand_a_mid", "pos": [960.0, -3008.0, 0.0], "rot": 0.0, "proj": 40.0, "alt": 650.0, "covers": ["shoreline", "sand"]},
+    {"name": "sand_a_low", "pos": [960.0, -3008.0, 0.0], "rot": 90.0, "proj": 16.0, "alt": 240.0, "covers": ["shoreline", "sand"]},
+    {"name": "sand_b_mid", "pos": [1856.0, -4032.0, 0.0], "rot": 180.0, "proj": 40.0, "alt": 650.0, "covers": ["shoreline", "sand"]},
+    {"name": "sand_b_low", "pos": [1856.0, -4032.0, 0.0], "rot": 270.0, "proj": 16.0, "alt": 240.0, "covers": ["shoreline", "sand"]}
   ]
 }
