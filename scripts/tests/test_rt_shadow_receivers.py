@@ -30,13 +30,13 @@ def test_sun_rays_trace_props_movers_and_trees():
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", text)   # props: the static snapshot TLAS, never rebuilt per frame
     assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0\.5, dir, kSunMoverRayReach\)", text)   # movers: the small movers-only TLAS, per ray kind
     assert float(re.search(r"const float kSunMoverRayReach = ([0-9.]+);", text).group(1)) >= 2048.0   # a low-sun shadow never ends at the ray's reach
-    assert "rtSunMoverRayBlockedMask(g.origin, g.L, 0x02u)" in text   # mechs: one hard ray (mask 0x02)
-    assert "rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kSunRayOrder[k]), 0x20u)" in text   # live props: the penumbra ring (0x20)
+    assert "0x20u : 0u" in text and "rtSunMoverRayBlockedMask(g.origin, g.L, mask)" in text   # live props (0x20) share the mech's ONE hard ray (owner 12-05)
+    assert "rtSunLivePropVisibility" not in text   # no 16-ray ring for turrets
     assert "rtSunMoverRayBlockedMask(origin, dir, 0x22u)" in text   # the fog's hard ray sees both
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
     assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
     assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
-    assert "(sunMoversPresent & 1u) != 0u" in text and "(sunMoversPresent & 2u) == 0u" in text   # each ray kind skips an absent set
+    assert "(sunMoversPresent & 1u) != 0u" in text and "(sunMoversPresent & 2u) != 0u" in text   # each ray kind skips an absent set
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 
@@ -50,10 +50,10 @@ def test_penumbra_ray_set_is_full_and_early_out_spans_it():
     angles = sorted((2.39996323 * i) % (2 * math.pi) for i in order[:4])   # the Vogel angle of each early-out ray
     gaps = [(angles[(j + 1) % 4] - angles[j]) % (2 * math.pi) for j in range(4)]
     assert max(gaps) < math.radians(120), [math.degrees(g) for g in gaps]   # no wedge of the disk left unsampled: a one-sided early-out truncates penumbrae
-    # The static-prop ring and the live-prop ring: 16 rays each, the same early out.
-    assert len(re.findall(r"for \(int k = 0; k < kSunRays; \+\+k\)", text)) == 2 and "const int kSunRays = 16;" in text
-    assert len(re.findall(r"k == 3", text)) == 2
-    assert "rtSunMoverRayBlockedMask(g.origin, g.L, 0x02u)" in text   # mechs: ONE hard unjittered ray along the true sun direction (owner 11-28)
+    # Only the static-prop ring: 16 rays and the early out. Movers (mechs, live props) are one hard ray, never a ring.
+    assert len(re.findall(r"for \(int k = 0; k < kSunRays; \+\+k\)", text)) == 1 and "const int kSunRays = 16;" in text
+    assert len(re.findall(r"k == 3", text)) == 1
+    assert "0x02u : 0u" in text   # mechs: ONE hard unjittered ray along the true sun direction (owner 11-28)
 
 
 def test_surface_penumbra_is_a_fixed_pattern_fog_keeps_cell_rotation():

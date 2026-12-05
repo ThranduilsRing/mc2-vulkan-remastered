@@ -73,8 +73,8 @@ inline constexpr uint8_t kMaskTree = 0x10;
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
-// A live rigid prop (turret, demoted static owner) in the movers TLAS. Kept apart from kMaskMover so the surface sun term gives it the static props'
-// soft penumbra (the 16-ray ring) while a mech keeps its one hard ray (owner 11-28); a one-ray turret drew a 1-pixel aliased stair edge.
+// A live rigid prop (turret, demoted static owner) in the movers TLAS. Kept apart from kMaskMover so each ray kind can skip an empty set; like a mech it
+// casts ONE hard sun ray (owner 12-05: "one hard ray looks the same as soft"; the 16-ray ring cost +1.6-1.9 ms on terrain).
 // rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskLiveProp = 0x20;
 static_assert((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
@@ -416,7 +416,7 @@ struct MoverGeometry {
     float anchor[3] = {};
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
-// kMaskLiveProp: the static props' soft penumbra, not the mech's hard ray), with the type's own material rows so cutout geometry keeps its alpha test.
+// kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.
 // `model` is GpuStaticPropInstance::modelMatrix.
 struct LiveProp {
     uint32_t typeId = 0;
