@@ -116,7 +116,7 @@ and the nightly and weekly tiers are in
 Any new `MC2_*` environment variable (a temporary kill-switch, see above) is a row in the typed gate table
 (`Gates/gate_table.cpp`) and is read through `gate::get<"MC2_X">()`; a name that
 is not in the table does not compile. After adding a row run
-`py -3 tools/gate_gen.py --write` and `py -3 tools/gate_gen.py --check`. See
+`py -3 tools/gate_gen.py --sync-verified`, then `py -3 tools/gate_gen.py --check`. See
 [Gates/README.md](Gates/README.md) and the checklist at the top of
 [docs/tier1_env_vars.md](docs/tier1_env_vars.md).
 

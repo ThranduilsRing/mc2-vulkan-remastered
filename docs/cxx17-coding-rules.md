@@ -1,7 +1,7 @@
 <!-- doc-status: current | reviewed:2026-10-11 -->
 # C++ Coding Rules (C++23)
 
-> **Standard: C++23** (default since commit `9493e60bf`; `MC2_CXX_STANDARD=23`, MSVC `/std:c++latest`).
+> **Standard: C++23** (default since commit `9493e60bf`; `MC2_CXX_STANDARD=23`, MSVC `/std:c++23preview`).
 > The file name and the sections below date from the C++17 flip (CXX17-1, 2026-05-24). They are kept as the
 > C++ coding rules for C++23 under the owner-approved modernization override. Mentions of C++17 in the body
 > describe feature origin or flip history, not the current standard.
@@ -24,7 +24,7 @@ modernization.
 ## 2. Status
 
 -   **Project standard:** C++23 (`MC2_CXX_STANDARD=23`, default since
-    `9493e60bf`; MSVC `/std:c++latest`).
+    `9493e60bf`; MSVC `/std:c++23preview`).
 -   **C++17 flip date (history):** 2026-05-24.
 -   **C++17 flip commit (history):** `5c03835` (CXX17-1 -- root CMakeLists.txt sets
     project-wide C++17; three modules previously on `cxx_std_17`

@@ -56,7 +56,7 @@ nice -n 10 ./build64-tests/mc2_tests
 Set `INSTALL` and `PROOF_DIR` to the lane's assigned install and proof paths.
 Deploy committed HEAD into one explicit stock-derived install with
 `python3 scripts/deploy_payload.py "$INSTALL" --target game --ninja --allow-new-target --classic-assets`.
-The launcher, crash dialog and socket dev shell remain Windows-only. Linux uses
+The crash dialog and socket dev shell remain Windows-only. Linux uses
 SDL Vulkan surfaces and Tracy's monotonic clock for guests without invariant TSC.
 
 Install Xvfb, mesa-vulkan-drivers and Python pytest/psutil. Then run through the harness:
@@ -68,7 +68,7 @@ nice -n 10 xvfb-run -a python3 tools/sim_determinism.py check mc2_10 \
   --install "$INSTALL" --sim-speed 4 --out "$PROOF_DIR"
 ```
 
-Linux chains live in `tests/smoke/sim_determinism/linux/`; Windows pins stay separate.
+Linux chains are pinned separately from the Windows ones; no Linux baselines are committed under `tests/smoke/sim_determinism/` yet.
 The Linux fixture selects 320x180, Potato shadows and no spatial AA for software
 rendering. Its vegetation smoke floors are inapplicable; the determinism tool
 still requires 300 contiguous ticks, seed/data identity and every simulation digest.

@@ -26,18 +26,17 @@ identifies the exact source commit. Do not infer a version from an old install.
 | Place | What it carries | Bump action |
 |---|---|---|
 | `cmake/GenerateBuildFingerprint.cmake` → `build64/generated/build_fingerprint.h` | git SHA + dirty flag, embedded in the exe and printed as the `[BUILD_FINGERPRINT v1]` startup banner | automatic — but **commit before building**; a `-dirty` fingerprint is unattributable and `scripts/deploy_payload.py` warns on it |
-| Release lane / deploy folder name (e.g. `<releases-dir>/mc2-win64-v0.5.1`) and the `DEPLOY` env consumed by `scripts/build_release.sh` | the human-facing version string | create a new lane per release; point `DEPLOY` at it |
+| Release lane / deploy folder name (e.g. `<releases-dir>/mc2-win64-v0.1.1`) and the `DEPLOY` env consumed by `scripts/build_release.sh` | the human-facing version string | create a new lane per release; point `DEPLOY` at it |
 | `CMakeLists.txt` project VERSION + GitHub Release tag/name | what users see | bump the project VERSION; tag `v<version>` |
 
-Bump policy: patch (`v0.5.0` → `v0.5.1`) for fix rounds on the same feature
+Bump policy: patch (`v0.1.0` → `v0.1.1`) for fix rounds on the same feature
 set; minor for a new feature wave; `-rc1` suffixes for candidate lanes that
 may still be respun.
 
 ## 2. Per-release changelog template
 
 Draft release notes as `.claude/RELEASE-NOTES-DRAFT-v<version>.md` while the
-merge wave is in flight, then finalize into the GitHub Release body. Worked
-example: the v0.5.1 draft (`.claude/RELEASE-NOTES-DRAFT-v0.5.1.md`) uses this
+merge wave is in flight, then finalize into the GitHub Release body. Use this
 shape:
 
 ```markdown
@@ -55,8 +54,8 @@ shape:
 - deferred items, with the branch they sit on and why.
 ```
 
-Rules: every fixed issue gets its number; anything shipped default-OFF states
-its gate name and default; staged-but-unmerged work goes under "Not in this
+Rules: every fixed issue gets its number; kill-switches state their
+gate name and default (nothing ships default-OFF); staged-but-unmerged work goes under "Not in this
 release" — never listed as shipped until re-verified against the merged tree.
 
 ## 3. End-to-end runbook
@@ -101,7 +100,7 @@ result under `release_assets/<version>/tracy/`:
 
 ```
 py -3 tools/tracy_capture_compare.py baseline \
-    --install <deployed release folder, e.g. <releases-dir>/mc2-win64-v0.5.1> \
+    --install <deployed release folder, e.g. <releases-dir>/mc2-win64-v0.1.1> \
     --name v<version> --out-dir release_assets/v<version>/tracy
 ```
 
@@ -128,3 +127,7 @@ prior release's baseline: [tracy-harness.md](tracy-harness.md).
   it came from.
 - [tracy-harness.md](tracy-harness.md) — the Tracy perf harness and the
   per-release baseline command (step 2a / §3a).
+
+## 4. Signed installer parts (not part of the zip release)
+
+`scripts/make_release_manifest.py` builds signed, split release parts from a deployed install and never publishes anything; `scripts/installer/mc2_setup.py` is the matching installer. The `scripts/build_release.sh` zip flow above does not call either. If you use it: Python 3.14 plus `cryptography`, `MC2_RELEASE_SIGNING_KEY` naming an external Ed25519 PEM key (keep it outside the checkout and reuse it across updates so existing installers can authenticate), a new output directory per release, and rehearse over loopback before publishing. The old runbook is archived at [archive/RELEASING.md](archive/RELEASING.md).

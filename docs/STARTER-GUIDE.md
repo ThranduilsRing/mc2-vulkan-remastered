@@ -36,7 +36,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 - **Graphics…** — Display resolution, **Enable VSync**, **Limit frame rate** / Frame Rate
   cap, and **Crisp near shadows**. Pick your monitor resolution; cap the frame rate if you
   want quieter fans.
-- **Engine Options…** — runtime feature toggles (these set `MC2_*` environment gates).
+- **Engine Options…** — runtime feature toggles (these are `options.cfg` keys, see `Gates/preferences_cfg.h`; the `MC2_*` environment gates are developer kill-switches).
   Defaults are safe; leave them unless you know what you're changing.
 - **Cheats** — optional. `Infinite money` and `Salvage all` for a relaxed/sandbox run.
 
