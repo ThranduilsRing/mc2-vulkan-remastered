@@ -1,3 +1,6 @@
+<!-- doc-status: archived | reviewed:2026-12-05 -->
+> **ARCHIVED 2026-12-05.** Point-in-time or superseded document (GL-era content, retired gates, or a finished snapshot). Kept for history only; verify against the code before using anything here. Current docs are indexed in [../README.md](../README.md).
+
 # G6 (mclib family) -- behaviour notes and corrections
 
 The generated plan docs/gate-codemod-g6.md (deleted with its generator tools/gate_codemod.py, retired 2026-10-12, cull wave 1; archived on E:/mc2-archive-2026-10/docs/cull-wave1-4-2026-10-12.tar.gz) was written before the rewrite and was never regenerated (the sources it
