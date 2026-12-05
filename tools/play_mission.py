@@ -28,8 +28,8 @@ CELLS_PER_WORLD_UNIT = 3 / 128
 
 # WarriorStatus values carried in the [MOVER v2] order field: 3 ejected, 4 dead.
 WARRIOR_GONE_STATUSES = (3, 4)
-# Two terrain cells of travel before death proves the unit followed its path.
-MOVED_MIN_UNITS = 85.0
+# A unit that dies must first have closed on its waypoint by two terrain cells, or its death hides a stall.
+MOVED_MIN_UNITS = 2 / CELLS_PER_WORLD_UNIT
 
 
 def patrol_cell(x, y):
@@ -68,39 +68,44 @@ def check_waypoints(text, mission, ai, seconds):
     time = float("inf")
     for match in re.finditer(
         r"\[MOVER v2 begin\] t=([\d.]+)|\[MOVER v2\] id=(\d+) name=\S+ team=-?\d+ "
-        r"pos=([-\d.]+),([-\d.]+),[^\n]*?(?:\border=(\d+)/[^\n]*?\bpstep=\d+/(\d+)|$)",
+        r"pos=([-\d.]+),([-\d.]+),[^\n]*?(?:\border=(\d+)/[^\n]*?\bpstep=(-?\d+)/(\d+)|$)",
         text, re.MULTILINE,
     ):
         if match[1]:
             time = float(match[1])
         elif time <= seconds:
             samples.setdefault(int(match[2]), []).append(
-                (time, float(match[3]), float(match[4]), int(match[5] or 0), int(match[6] or 0))
+                (time, float(match[3]), float(match[4]), int(match[5] or 0), int(match[7] or 0), int(match[6] or 0))
             )
     passed = True
     for part, name, spawn_x, spawn_y, x, y in ISSUE_10_WAYPOINTS[mission]:
         matches = []
         for mover_id, positions in samples.items():
-            _, first_x, first_y, _, _ = positions[0]
+            _, first_x, first_y = positions[0][:3]
             if hypot(first_x - spawn_x, first_y - spawn_y) <= 2:
                 matches.append(mover_id)
         mover_id = matches[0] if len(matches) == 1 else None
         positions = samples.get(mover_id, ())
         goal = patrol_cell(x, y)
-        arrival = next((t for t, px, py, _, _ in positions if patrol_cell(px, py) == goal), None)
-        closest = min((hypot(px - x, py - y) for _, px, py, _, _ in positions), default=float("inf"))
-        travel = max((hypot(px - spawn_x, py - spawn_y) for _, px, py, _, _ in positions), default=0)
-        orders = ",".join(map(str, sorted({order for _, _, _, order, _ in positions})))
-        steps = max((count for _, _, _, _, count in positions), default=0)
-        first_order = next((t for t, _, _, order, _ in positions if order), None)
+        arrival = next((t for t, px, py, *_ in positions if patrol_cell(px, py) == goal), None)
+        closest = min((hypot(px - x, py - y) for _, px, py, *_ in positions), default=float("inf"))
+        travel = max((hypot(px - spawn_x, py - spawn_y) for _, px, py, *_ in positions), default=0)
+        orders = ",".join(map(str, sorted({p[3] for p in positions})))
+        steps = max((p[4] for p in positions), default=0)
+        first_order = next((t for t, _, _, order, *_ in positions if order), None)
         print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} mover={mover_id} unit={name!r} waypoint={x},{y} "
               f"arrival={arrival} closest={closest:.1f} travel={travel:.1f} orders={orders} steps={steps} "
               f"first_order={first_order} last={positions[-1][0] if positions else None} "
               f"verdict={'PASS' if arrival is not None else 'NO_ARRIVAL'}", flush=True)
         # A unit the player's lance ejects or destroys en route cannot arrive: that is combat, not a stalled
-        # move. It still has to have held a path and left its spawn, so a frozen unit stays a failure.
-        gone = next((t for t, _, _, status, _ in positions if status in WARRIOR_GONE_STATUSES), None)
-        moved = steps > 0 and travel >= MOVED_MIN_UNITS
+        # move. Before its death it must have walked its path (path step advanced) and closed on the waypoint by
+        # two cells, measured only up to the death sample: drifting away, bouncing in place or being teleported
+        # with a frozen path all stay failures.
+        gone = next((t for t, _, _, status, *_ in positions if status in WARRIOR_GONE_STATUSES), None)
+        alive = [p for p in positions if gone is not None and p[0] <= gone]
+        closest_alive = min((hypot(p[1] - x, p[2] - y) for p in alive), default=float("inf"))
+        stepped = max((p[5] for p in alive), default=0) > 0
+        moved = stepped and hypot(spawn_x - x, spawn_y - y) - closest_alive >= MOVED_MIN_UNITS
         ok = arrival is not None or (gone is not None and moved)
         print(f"[SCRIPTED_MOVE_RESULT] {mission} ai={ai} part={part} gone_at={gone} moved={moved} ok={ok}", flush=True)
         passed &= ok

@@ -180,3 +180,40 @@ def test_overlapping_ai_batches_leave_options_cfg_untouched(tmp_path, monkeypatc
         t.join()
     assert not state["overlap"]
     assert (tmp_path / "options.cfg").read_bytes() == original
+
+
+def _mover_log(rows):
+    """Rows of (t, x, y, status, pstep cur, pstep total) as the audit prints them."""
+    return "".join(
+        f"[MOVER v2 begin] t={t:.1f} count=1\n[MOVER v2] id=33 name=Starslayer team=1 pos={x:.1f},{y:.1f},0.0 hp=1.00 "
+        f"pilot=Reg order={st}/x target=-1 brain=0 mstate=1 pgoal=0.0,0.0,0.0 pstep={cur}/{tot} pcost=0 "
+        "tgtpos=0.0,0.0,0.0\n" for t, x, y, st, cur, tot in rows)
+
+
+_SPAWN = (-6208.0, -2069.0)
+
+
+@pytest.mark.parametrize("rows", [
+    # C1 displaced by a pursue path, never closing on the waypoint
+    [(0, *_SPAWN, 0, 0, 0), (6, *_SPAWN, 0, 0, 40), (10, -6100.0, -2200.0, 0, 8, 40), (12, -6080.0, -2230.0, 4, 8, 40)],
+    # C2 advanced two cells, froze, then died
+    [(0, *_SPAWN, 0, 0, 0), (4, -6165.3, -2069.0, 0, 1, 60), (6, -6122.7, -2069.0, 0, 2, 60), (20, -6122.7, -2069.0, 4, 2, 60)],
+    # C3 killed at spawn after collision bounces, path step never advanced
+    [(0, *_SPAWN, 0, 0, 0), (4, -6165.3, -2069.0, 0, 0, 60), (6, -6122.7, -2069.0, 0, 0, 60), (8, -6122.7, -2069.0, 4, 0, 60)],
+    # C4 teleported with a frozen path, then died
+    [(0, *_SPAWN, 0, 0, 0), (4, -5400.0, -1400.0, 0, 0, 60), (6, -5400.0, -1400.0, 4, 0, 60)],
+    # killed at spawn
+    [(0, *_SPAWN, 0, 0, 0), (4, *_SPAWN, 4, 0, 60)],
+    # progress made only after the death sample does not count; dead line prints pstep=-1/0 (A3)
+    [(0, *_SPAWN, 0, 0, 0), (4, *_SPAWN, 4, -1, 0), (6, -5400.0, -1400.0, 4, -1, 0)],
+])
+def test_scripted_move_death_without_progress_fails(monkeypatch, rows):
+    monkeypatch.setitem(driver.ISSUE_10_WAYPOINTS, "t", [(33, "Starslayer", *_SPAWN, -5312, -1216)])
+    assert not driver.check_waypoints(_mover_log(rows), "t", "stock", 1200)
+
+
+def test_scripted_move_progressed_then_killed_passes(monkeypatch):
+    monkeypatch.setitem(driver.ISSUE_10_WAYPOINTS, "t", [(33, "Starslayer", *_SPAWN, -5312, -1216)])
+    rows = [(0, *_SPAWN, 0, 0, 0), (4, -6000.0, -1900.0, 0, 3, 60), (8, -5800.0, -1700.0, 0, 7, 60),
+            (10, -5800.0, -1700.0, 4, -1, 0)]
+    assert driver.check_waypoints(_mover_log(rows), "t", "stock", 1200)

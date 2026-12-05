@@ -13,6 +13,7 @@
 
 #include "mechcmd2_internal.h"
 #include "prefs_init.h"
+#include "object_texture_tier.h"
 #include "net/user_paths.h"
 #include "startup_preload.h"
 #include "Platform/GameStartup.hpp"
@@ -780,7 +781,9 @@ void __stdcall InitializeGameEngine()
 				if (result != NO_ERR)
 					ObjectTextureSize = 128;
                 else {
-                    ObjectTextureSize = tmp;
+                    ObjectTextureSize = mc2::clampObjectTextureTier(tmp);
+                    if (ObjectTextureSize != tmp)
+                        MC2_LOG(Io, Warn, "ObjectTextureRes={} is not a shipped tier (32/64/128); using {}", tmp, ObjectTextureSize);
                 }
 	
 				result = prefsFile.readIdFloat("DoubleClickThreshold",doubleClickThreshold);
