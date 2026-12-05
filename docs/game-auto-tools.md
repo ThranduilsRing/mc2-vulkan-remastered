@@ -18,10 +18,10 @@
 Run from anywhere:
 
 ```powershell
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\game_auto.py launch
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\game_auto.py kill
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\game_auto.py script A:\path\to\menu_canary.txt
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\scripts\game_auto.py record A:\path\to\menu_canary.txt
+py -3 A:\Games\mc2-main\scripts\game_auto.py launch
+py -3 A:\Games\mc2-main\scripts\game_auto.py kill
+py -3 A:\Games\mc2-main\scripts\game_auto.py script A:\path\to\menu_canary.txt
+py -3 A:\Games\mc2-main\scripts\game_auto.py record A:\path\to\menu_canary.txt
 ```
 
 ## Recorder

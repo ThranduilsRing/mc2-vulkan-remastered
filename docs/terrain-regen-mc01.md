@@ -175,7 +175,7 @@ Opus review of this lane (G:/mc2-tmp/review-terrain-regen-mc01.md) found the fol
 
 **What the engine already has** (so (A) is not greenfield):
 - A reauth visual height sidecar, `<mission>.beauty/visual_height_4x.r32` (4x the sim grid), and a gameplay/visual height
-  split in `terrain_runtime.h` (about lines 36-57). `MC2_TERRAIN_VISUAL_DISPLACE` exists and is default OFF.
+  split in `terrain_runtime.h` (about lines 36-57). `MC2_TERRAIN_VISUAL_DISPLACE` exists and is default ON (gate-table default; `=0` kills it).
 - A hi-res fine bake (GL binding 26 / VK set 0 binding 10). The Vulkan LOD path displaces only the far LOD bands, not
   LOD0 (`gos_terrain_lod_chunk_draw.cpp` about line 58). So the hi-res height is NOT drawn up close today.
 

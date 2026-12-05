@@ -42,7 +42,7 @@ records the arc's steady-state shape after the CXX17 stabilization pass.
 - `Terrain::IsGameSelectTerrainPosition + doMove(wPos)` ground-click path UNCHANGED (canonical)
 - `Terrain::worldToTile` returns tile R/C + type + elevation directly; GPU substrate would add no new info
 - **If/when an editor consumer emerges** wanting per-quad GPU identity (per-pixel inspect / brush preview / etc.), M3.1 ships then. Use `subKind = Base / Water / Decal / Mine` payload — NOT separate `RenderObjectKind` values for terrain variants.
-- Spec: [docs/superpowers/specs/2026-05-23-renderworld-slice-m3-terrain-spec.md](superpowers/specs/2026-05-23-renderworld-slice-m3-terrain-spec.md)
+- Spec: `docs/superpowers/specs/2026-05-23-renderworld-slice-m3-terrain-spec.md` (removed from the repo)
 
 ### M4 — VFX
 
@@ -55,7 +55,7 @@ records the arc's steady-state shape after the CXX17 stabilization pass.
 - **Rationale (load-bearing):** GL spec §17.3.6 — integer color attachments don't blend (last-write-wins per fragment). Translucent/additive particle fragments writing the objectID buffer would clobber the mech/static-prop ID underneath even when visually transparent. This breaks M2.6 mech-pick through muzzle flashes, smoke, tracers, impacts. The correct behavior is "VFX is click-through; pick the object underneath."
 - **Source-game-object lookup** ("which mech fired this explosion?") stays in game logic — source known at fire-event time; GPU should not rediscover via pixel readback.
 - **gosFX dev-override caveat:** `MC2_DISABLE_GOSFX=0` remains broken under unified-projection F1 (per CLAUDE.md known issues). Future VFX work must NOT use that path as a substrate proof.
-- Spec: [docs/superpowers/specs/2026-05-23-renderworld-slice-m4-vfx-spec.md](superpowers/specs/2026-05-23-renderworld-slice-m4-vfx-spec.md)
+- Spec: `docs/superpowers/specs/2026-05-23-renderworld-slice-m4-vfx-spec.md` (removed from the repo)
 
 ### M5 — Overlay
 
@@ -67,7 +67,7 @@ records the arc's steady-state shape after the CXX17 stabilization pass.
   - `HoverKindIndicator` (consumer of M2.6 / M3; cursor-hover kind label)
   - `RenderWorldDebugOverlay` (debug visualization of pick results / heatmap)
   - `M5-perf: overlay/decal GPU port` (perf migration, not a RenderWorld identity slice — separate from the arc)
-- Spec: [docs/superpowers/specs/2026-05-23-renderworld-slice-m5-overlay-spec.md](superpowers/specs/2026-05-23-renderworld-slice-m5-overlay-spec.md)
+- Spec: `docs/superpowers/specs/2026-05-23-renderworld-slice-m5-overlay-spec.md` (removed from the repo)
 
 ### M6 — Firewall lockdown (positive decision; SHIPPED)
 
@@ -139,7 +139,7 @@ Self-tests (per-mission, env-gated):
 6. `[VISIBILITY v1]` log sanity — PASS
 7. Object-ID env-ON canaries (M1.5 / M2.5 / M2.6) — PASS 5/5 each; terrain tripwire ZERO hits; `mlr_mech_draws=0` across all 5 missions (Q6 hypothesis holds)
 
-Full report: [docs/superpowers/explorations/2026-05-24-cxx17-stabilization-gauntlet.md](superpowers/explorations/2026-05-24-cxx17-stabilization-gauntlet.md)
+Full report: `docs/superpowers/explorations/2026-05-24-cxx17-stabilization-gauntlet.md` (removed from the repo)
 
 ---
 
@@ -167,6 +167,6 @@ Anything else is a new project. The arc reached steady state on 2026-05-24.
 
 - [Migration guide](renderworld_migration_guide.md) — contributor onboarding (646 lines)
 - [CXX17 coding rules](cxx17-coding-rules.md) — language feature usage
-- [Gauntlet report (this stabilization)](superpowers/explorations/2026-05-24-cxx17-stabilization-gauntlet.md)
+- `Gauntlet report (this stabilization)` (removed from the repo)
 - CLAUDE.md "Active campaigns" — slice-level summaries
 - CLAUDE.md "Critical inline rules" — emoji ban, build config, GL conventions, etc.

@@ -1,4 +1,5 @@
-> STALE: 2026-06 multi-worktree era. Verify paths and commands before use.
+<!-- doc-status: archived | reviewed:2026-12-05 -->
+> **ARCHIVED 2026-12-05.** Point-in-time or superseded document (GL-era content, retired gates, or a finished snapshot). Kept for history only; verify against the code before using anything here. Current docs are indexed in [../README.md](../README.md).
 
 # Parallel build, smoke, and deploy-dir/worktree map
 
