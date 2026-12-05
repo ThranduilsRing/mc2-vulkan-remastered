@@ -219,7 +219,8 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     if (!spheres_.empty()) {
         const auto basis=lightBasis(sun);
         const auto focus = eye ? eye->getPosition() : glm::vec3(0.0f);
-        const MoverSphere region{{focus.x,focus.y,focus.z}, eye ? eye->getCameraAltitude() : 1200.0f};
+        const Vec3 focusPoint{focus.x,focus.y,focus.z};
+        const MoverSphere region{focusPoint, moverRegionRadius(eye ? eye->getCameraAltitude() : 1200.0f, focusPoint, spheres_)};
         const Window window=fitMoverWindow(spheres_,basis,ground_,mapSide,region);
         extent_=window.texelWorld*mapSide;
         windowMatrix(basis,window,frame_.matrix);
