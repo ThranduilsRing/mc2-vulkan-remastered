@@ -15,18 +15,14 @@ layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 5) uniform sampler3D scattering;
 
 const int kShaftSamples = 12;
-#ifndef kBeamGainMax
-#define kBeamGainMax 1.0
-#endif
-#ifndef kBeamFalloff
-#define kBeamFalloff 2.0
-#endif
-#ifndef kBeamFade
-#define kBeamFade 8.0
-#endif
-#ifndef kMechLampScale
-#define kMechLampScale 0.45
-#endif
+// Beam shape, tuned at mc2_05 night on the 2070 (searchlight site, lamp side view, owner bookmark 144534):
+// the core keeps the receiver cone's peak (a flux gain clipped the shafts white), a Gaussian cross-section
+// gives the shaft soft edges, and the length fade keeps the far end from pooling into a bright oval.
+const float kBeamFalloff = 2.0;
+const float kBeamFade = 8.0;
+// The per-pixel integral carries more of a mech lamp's light than the -1 froxel average did (1.65x at 144534):
+// this keeps the mech-lamp glow at its -1 level.
+const float kMechLampScale = 0.45;
 
 float froxelOpacity(vec2 pixel, float t) {
     float slice = sqrt(clamp(t / float(volume.grid.w), 0.0, 1.0)) * float(volume.grid.z - 1);
@@ -36,8 +32,8 @@ float froxelOpacity(vec2 pixel, float t) {
 // In-scatter of one coned lamp along origin + t * ray, t in [0, tMax]: sigma(t) * T(t) * profile * phase * shadow.
 // Mech lamps (mover bit) keep the -1 two-lobe profile on the 0.42-narrowed receiver cone. Searchlights and building
 // lamps light the air only in their drawn core (the receiver cone widens it for ground spill, cone_glow.cpp
-// ConfigureBeamLight: outer = clamp(2 * core + 12, 25, 60) deg), carrying the cone's flux (gain) with a gentle
-// fall along the beam, so a beam reads as a shaft instead of a dim wide wash.
+// ConfigureBeamLight: outer = clamp(2 * core + 12, 25, 60) deg) with a Gaussian cross-section and a fall along the
+// beam, so a beam reads as a shaft instead of a dim wide wash.
 vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixel, float jitter) {
     uint packed = light.lightType;
     float reach = light.farDistance;
@@ -52,15 +48,13 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
     vec3 aim = lpa_spotAim(packed);
     float packedCos = float(packed >> 24u) / 255.0;
     bool mechLamp = (packed & 8u) != 0u;
-    float coreAngle = 0.0, rimAngle = 0.0, gain = 1.0, edge;
+    float coreAngle = 0.0, edge;
     if (mechLamp) {
         edge = mix(1.0, packedCos, 0.42);
     } else {
         float outerAngle = lpa_acos01(packedCos);
         coreAngle = clamp((outerAngle - radians(12.0)) * 0.5, radians(4.0), radians(24.0));
-        rimAngle = coreAngle * 2.0;
-        edge = cos(rimAngle);
-        gain = clamp((1.0 - packedCos) / (1.0 - cos(coreAngle)), 1.0, kBeamGainMax);
+        edge = cos(coreAngle * 2.0);
     }
 
     // Clip the span to the forward cone: points inside satisfy a*t*t + 2*bq*t + c >= 0 in front of the apex.
@@ -119,7 +113,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         } else {
             float across = lpa_acos01(cosAxis) / coreAngle;
             float cone = exp(-kBeamFalloff * across * across) * (1.0 - smoothstep(1.6, 2.0, across));
-            profile = gain * cone * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
+            profile = cone * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
         }
         if (profile <= 0.0) continue;
         // Broad forward scattering retains visible side-on light at gameplay angles.
