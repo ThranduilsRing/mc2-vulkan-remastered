@@ -437,6 +437,18 @@ py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR"
 promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
 OUTDIR="$FINAL_OUTDIR"
 
+# A tarball's player guide is a template in the repo (the data step is filled in when the tarball is cut), so the
+# upload check reads the rendered copy from inside the tarball: every file name it uses must be a real upload.
+refer_tarball_guide() {  # tarball guide-name
+    local scratch
+    scratch=$(mktemp -d)
+    tar --force-local -xzf "$1" -C "$scratch" "$2"
+    local status=0
+    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$(cygpath -m "$scratch" 2>/dev/null || echo "$scratch")/$2" || status=$?
+    rm -rf "$scratch"
+    return $status
+}
+
 # Linux x86-64 tarball from the same zips (shared paks and campaigns); LINUX_INSTALL is a Linux install holding
 # mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR with the zips.
 if [ -n "${LINUX_INSTALL:-}" ]; then
@@ -444,7 +456,7 @@ if [ -n "${LINUX_INSTALL:-}" ]; then
         --out "$OUTDIR" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
     # The tarball is an upload beside the zips: SHA256SUMS.txt lists it and INSTALL-LINUX.txt may only name real files.
     py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
-    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$REPO/INSTALL-LINUX.txt"
+    refer_tarball_guide "$OUTDIR/mc2-linux-x86_64.tar.gz" INSTALL-LINUX.txt
 fi
 
 # EXPERIMENTAL macOS Apple Silicon tarball from the same zips. MACOS_RUNTIME is the output of
@@ -453,8 +465,7 @@ fi
 if [ -n "${MACOS_RUNTIME:-}" ]; then
     py -3 "$REPO/scripts/build_release_macos.py" package --zip-dir "$OUTDIR" --runtime "$MACOS_RUNTIME" --out "$OUTDIR"
     py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
-    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$REPO/INSTALL-MACOS.txt" \
-        ${LINUX_INSTALL:+--refer "$REPO/INSTALL-LINUX.txt"}
+    refer_tarball_guide "$OUTDIR/mc2-macos-arm64-experimental.tar.gz" INSTALL-MACOS.txt
 fi
 
 echo

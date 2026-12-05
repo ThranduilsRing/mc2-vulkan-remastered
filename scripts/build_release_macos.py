@@ -275,7 +275,7 @@ def package(args: argparse.Namespace) -> int:
         data = ("\n".join(f"   unzip -o {z} 'data/*' 'paks/*' 'mods/*' 'art/*'" for z in zip_order)
                 if zip_order else "   unzip -o <each shared data zip> 'data/*' 'paks/*' 'mods/*' 'art/*'")
         where = ("This tarball already contains the game data; skip step 2." if args.bundle_data else
-                 "Extract the shared data archives, in this order, into the same folder:\n" + data)
+                 "Extract the shared data archives, in this order, into the same folder\n   (unzip's 'filename not matched' warnings are normal: not every archive has every folder):\n" + data)
         template = (REPO / "INSTALL-MACOS.txt").read_text(encoding="utf-8")
         (stage / "INSTALL-MACOS.txt").write_text(template.replace("@DATA_STEP@", where), encoding="utf-8")
         rows = reproducible_tar(stage, args.out / name)
