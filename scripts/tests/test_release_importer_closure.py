@@ -95,3 +95,21 @@ def test_packager_stages_exactly_the_listed_files():
     assert "scripts/release_importer_files.txt" in script
     assert all((REPO / line.strip()).exists() for line in LIST.read_text(encoding="utf-8").splitlines()
                if line.strip() and not line.startswith("#"))
+
+
+def test_no_control_bytes_in_tracked_scripts_and_tools():
+    """A literal NUL inside a shell heredoc silently breaks the packaging step and makes git treat the file as binary."""
+    import subprocess
+    tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", "scripts", "tools"],
+                             check=True, capture_output=True).stdout.decode().split("\0")
+    allowed = {9, 10, 13}
+    # Control bytes already present at base 6b298bbc7, outside the release path; fix them in their own lane.
+    inherited = {"scripts/tests/test_frame_gpu_holes.py", "tools/save_inspect.py"}
+    bad = {}
+    for name in tracked:
+        if not name.endswith((".sh", ".py", ".txt")) or name in inherited or not (REPO / name).is_file():
+            continue
+        found = sorted({b for b in (REPO / name).read_bytes() if b < 32 and b not in allowed})
+        if found:
+            bad[name] = found
+    assert bad == {}
