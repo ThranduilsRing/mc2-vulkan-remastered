@@ -1,5 +1,6 @@
 // UiDefs: defs-file text parsing, path resolution, drawing primitives.
 // Declared in UiDefs_internal.h.
+#include "Platform/DataPath.hpp"
 #include "Platform/FileSystem.hpp"
 #include "UiDefs_internal.h"
 #include "Gates/gate.h"
@@ -194,7 +195,7 @@ bool pointInRect(const Rect& r, int x, int y)
 std::vector<Block> parseTypedFit(const char* path)
 {
     std::vector<Block> blocks;
-    std::ifstream in(path);
+    std::ifstream in = mc2::platform::OpenDataStream(path);
     if (!in)
         return blocks;
 
@@ -292,7 +293,7 @@ bool uiPackageVersionCheckPassed()
     }
 
     const std::filesystem::path manifest = defsRoot() / "ui" / "PACKAGE.fit";
-    std::ifstream in(manifest);
+    std::ifstream in = mc2::platform::OpenDataStream(manifest);
     if (!in.is_open()) {
         uiDefsLog("package manifest MISSING: %s (exe expects version %d) -- "
                   "treating data/defs/ui as version-skewed; front-end falls back to legacy UI. "
@@ -413,7 +414,7 @@ bool readUiTextureSize(const std::filesystem::path& path, int& width, int& heigh
 {
     width = 0;
     height = 0;
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in = mc2::platform::OpenDataStream(path, std::ios::binary);
     if (!in)
         return false;
 

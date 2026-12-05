@@ -1,4 +1,5 @@
 // GameOS/gameos/asset_scale.cpp
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "asset_scale.h"
 #include <string_view>
@@ -124,7 +125,7 @@ bool parseLine(std::string_view raw, std::string& path,
 
 void loadManifest(mc2::czstring manifestPath) {
     State& st = state();
-    FILE* f = std::fopen(manifestPath, "rb");
+    FILE* f = mc2::platform::OpenData(manifestPath, "rb");
     if (!f) {
         log("[ASSET_SCALE v1] event=manifest_missing path=%s", manifestPath);
         return;
