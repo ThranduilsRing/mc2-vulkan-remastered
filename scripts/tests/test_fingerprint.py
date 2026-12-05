@@ -303,6 +303,8 @@ def test_generated_identity_commit_dirty_and_noop(tmp_path):
     src.mkdir()
     (src / "scripts").mkdir()
     (src / "scripts/build_inputs.txt").write_text("code/\n")
+    (src / "cmake").mkdir()
+    (src / "cmake/pipeline_definition_sources.txt").write_text("# no pipeline sources in this fixture\n")
     (src / "code").mkdir()
     marker = src / "code/input.cpp"
     marker.write_text("// baseline\n")
