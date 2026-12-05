@@ -1788,7 +1788,9 @@ def pack_release_base(root, source_paks):
                 raise ValueError("Stock pak and configured root FSTs cover different archives")
             for fst, source in zip(configured, stock_sources):
                 entries = mc2pak.fst_entries(fst)
-                if mc2pak.source(fst, entries) != source:
+                if "sha256" not in source:
+                    raise ValueError(f"Stock pak records no full digest of {fst.name}; re-pack it")
+                if not mc2pak.source_matches(source, fst, entries):
                     raise ValueError(f"Stock pak does not match {fst.name}")
                 missing = [entry[3] for entry in entries if mc2pak.key(entry[3]) not in index]
                 if missing:
