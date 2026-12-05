@@ -84,6 +84,19 @@ def archive_order(zip_dir: Path) -> list[tuple[str, bool, str]]:
     return ZIP_ORDER + parts
 
 
+def movie_pack_requirement(zip_dir: Path) -> list[str]:
+    """mc2-movies.zip turns required when campaigns read movies only it ships (rel01 review, Astra 10)."""
+    first = zip_dir / "mc2-campaigns-pt1.zip"
+    if (zip_dir / "mc2-movies.zip").is_file() or not first.is_file():
+        return []
+    with zipfile.ZipFile(first) as package:
+        try:
+            users = json.loads(package.read("mods/.release-campaigns.json")).get("movie_pack", [])
+        except KeyError:
+            return []
+    return [f"mc2-movies.zip (movies of {', '.join(users)})"] if users else []
+
+
 def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     """Render the player guide from the release archives and their member manifests."""
     archives = [zip_dir / name for name, _, _ in archive_order(zip_dir) if (zip_dir / name).is_file()]
@@ -568,6 +581,7 @@ def main() -> None:
             f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
         fail("Missing pak ZIPs or non-contiguous pak part numbers")
     present_zips.extend(archive_order(zip_dir)[len(ZIP_ORDER):])
+    missing_required += movie_pack_requirement(zip_dir)
     for fname, _, _ in present_zips:
         if (zip_dir / fname).stat().st_size >= 2 * 1024**3:
             fail(f"Release zip exceeds 2 GiB: {fname}")

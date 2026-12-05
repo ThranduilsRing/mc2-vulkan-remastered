@@ -621,31 +621,8 @@ def auto_import(deploy):
 
 
 
-# Owner 12-04: the Exodus and Magic Expansion campaigns carry ~8 GB of HD TGA textures that the base install already
-# provides, so the release must not ship them. Explicit per-campaign rule (release mod ids), never a generic heuristic.
-HD_TEXTURE_SKIP_MODS = ("exodus-fdb13205", "magic-expansion-ea22d07b")
-HD_TEXTURE_SKIP_DIRS = ("data/textures/", "data/tgl/", "data/art/")
-
-
-def skip_base_hd_texture(mod_id, rel):
-    """True for a staged campaign texture superseded by base HD art."""
-    low = rel.replace("\\", "/").lower()
-    if mod_id not in HD_TEXTURE_SKIP_MODS or not low.endswith(".tga") or not low.startswith(HD_TEXTURE_SKIP_DIRS):
-        return False
-    return not low.endswith(".burnin.tga")
-
-
-def prune_base_hd_textures(mod):
-    """Delete the campaign's base-provided HD TGAs from its staged mod tree before packing."""
-    if mod.name not in HD_TEXTURE_SKIP_MODS:
-        return 0
-    removed = 0
-    for path in sorted((mod / "data").rglob("*")):
-        if path.is_file() and skip_base_hd_texture(mod.name, path.relative_to(mod).as_posix()):
-            path.unlink()
-            removed += 1
-    print(f"[campaigns] {mod.name}: dropped {removed} base-provided HD TGAs (owner 12-04)", flush=True)
-    return removed
+# The Exodus/Magic HD-copy rule (owner 12-04) runs inside pack_assets.prune_campaign_copies (prune_base_hd), where the
+# layers below each campaign are known: it drops a copy only where they serve the same picture (rel01 GLM B1, Astra 5).
 
 
 def release_campaigns(source_root, deploy, output, source_paks=None):
@@ -728,28 +705,44 @@ def release_campaigns(source_root, deploy, output, source_paks=None):
     write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods)
 
 
+def release_pack_declarations(mod_name, mounts, sound, packs):
+    """The packs a mod's .release-packs names: its shared packs, the sound pack when it holds any of the mod's sound
+    names (wherever the pack ships), and its own packs."""
+    prefix = f"mods/{mod_name}/"
+    declared = list(mounts.get(mod_name, ()))
+    sound_pack = "paks/sound.mc2pak"
+    if any(name.startswith(prefix.lower()) for name in sound.get(sound_pack, {}).get("members", ())):
+        declared.append(sound_pack)
+    declared.extend(rel.removeprefix(prefix) for rel in packs if rel.startswith(prefix))
+    return declared
+
+
 def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods):
     import release_asset_guard
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
-    from assets.pack_assets import prune_backups, prune_campaign_copies, prune_runtime_cache, walk
+    from assets.pack_assets import add_family_layers, prune_backups, prune_campaign_copies, prune_runtime_cache, walk
+    add_family_layers(deploy / "mods", manifests)
     for mod in manifests:
         for path, rel in walk(mod):
             if rel.lower().startswith("data/"):
                 print(f"[campaign-before] {mod.name} {path.stat().st_size} {rel}")
-        prune_base_hd_textures(mod)
         prune_backups(mod, {}, f"{mod.name}: ")
         prune_runtime_cache(mod, f"{mod.name}: ")
     burnin_overlay = os.environ.get("RELEASE_BURNINS")
     movie_overlay = os.environ.get("RELEASE_MOVIES")
-    prune_campaign_copies(deploy, manifests,
+    pruned = prune_campaign_copies(deploy, manifests,
                           burnin_overlay=Path(burnin_overlay) if burnin_overlay else None,
-                          movie_overlay=Path(movie_overlay) if movie_overlay else None)
+                          movie_overlay=Path(movie_overlay) if movie_overlay else None,
+                          campaign_fits=fits)
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
     shared, mounts = pack_shared_release_data(deploy, manifests)
-    shared.update(sound)
+    # A sound pack the base manifest records ships in the paks zips; the campaign zips only declare it.
+    base_manifest = deploy / "paks/pack-manifest.json"
+    base_units = json.loads(base_manifest.read_text(encoding="utf-8"))["units"] if base_manifest.is_file() else {}
+    shared.update({rel: record for rel, record in sound.items() if rel not in base_units})
     packs = dict(shared)
     for mod in manifests:
         retained = [(path.stat().st_size, rel) for path, rel in walk(mod) if rel.startswith("data/")]
@@ -805,11 +798,7 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
             for mod, manifest in manifests.items():
                 write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
                 prefix = f"mods/{mod.name}/"
-                declared = list(mounts.get(mod.name, ()))
-                sound_pack = "paks/sound.mc2pak"
-                if any(name.startswith(prefix.lower()) for name in sound.get(sound_pack, {}).get("members", ())):
-                    declared.append(sound_pack)
-                declared.extend(rel.removeprefix(prefix) for rel in packs if rel.startswith(prefix))
+                declared = release_pack_declarations(mod.name, mounts, sound, packs)
                 write(prefix + ".release-packs",
                       data="".join(f"{name}\n" for name in declared).encode("ascii"))
                 for rel in packs:
@@ -825,7 +814,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
                     write(f"mods/{mod.name}/{rel.as_posix()}", path, fits.get(path))
         with zipfile.ZipFile(Path(temp) / "mc2-campaigns-pt1.zip", "a") as first:
             first.writestr("mods/.release-campaigns.json",
-                           json.dumps({"parts": part, "campaigns": expected, "packs": packs}))
+                           json.dumps({"parts": part, "campaigns": expected, "packs": packs,
+                                       "movie_pack": pruned["movie_pack"]}))
         for path in sorted(Path(temp).glob("*.zip")):
             if path.stat().st_size >= limit:
                 raise ValueError(f"Release part exceeds 2 GiB: {path.name}")

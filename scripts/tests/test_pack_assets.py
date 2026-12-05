@@ -590,7 +590,11 @@ def test_release_sound_pack_dedupes_bytes_without_flattening_overrides(tmp_path,
     doc["loose"] = [oversized]
     manifest.write_text(json.dumps(doc))
     monkeypatch.setattr(pa, "MAX_PAK_MEMBER", len(b"override"))
-    assert pa.pack_release_sound(tmp_path, [mod]) == {}
+    sound = pa.pack_release_sound(tmp_path, [mod])
+    # The base manifest owns the pack now, and the caller still sees it to declare it (rel01 review, Astra 2).
+    assert list(sound) == ["paks/sound.mc2pak"]
+    assert "mods/campaign/" + name in sound["paks/sound.mc2pak"]["members"]
+    assert json.loads(manifest.read_text())["units"]["paks/sound.mc2pak"] == sound["paks/sound.mc2pak"]
     assert large.read_bytes() == b"larger than limit"
     assert json.loads(manifest.read_text())["loose"] == [oversized]
     assert not (mod / name).exists()
@@ -613,3 +617,20 @@ def test_ui_fonts_roundtrip(tmp_path):
     with zipfile.ZipFile(out / "paks/loose.mc2pak") as packed:
         assert pa.zread(packed, rel) == font.read_bytes()
     assert pa.verify(src, out) == 0
+
+
+def test_campaign_ktx2_equality_covers_every_level_and_colour_space():
+    """rel01 review GLM B5 / Astra 8: KTX2 twins match only on the full identity, never on mip 0 alone."""
+    rng = np.random.default_rng(5)
+    mip0 = rng.integers(0, 256, (8, 8, 4), np.uint8)
+    chain = pa.mip_chain(mip0)
+    plain = pa.build_ktx2(chain)
+    assert pa.campaign_match(plain, ".ktx2", pa.build_ktx2(chain), ".ktx2") == "byte-identical"
+    authored = [chain[0], 255 - chain[1], *chain[2:]]  # same mip 0, different distance mip
+    assert pa.campaign_payload_key(plain, ".ktx2") == pa.campaign_payload_key(pa.build_ktx2(authored), ".ktx2")
+    assert pa.campaign_match(plain, ".ktx2", pa.build_ktx2(authored), ".ktx2") is None
+    assert pa.campaign_match(plain, ".ktx2", pa.build_ktx2(chain, srgb=True), ".ktx2") is None
+    assert pa.campaign_match(plain, ".ktx2", pa.build_ktx2(chain, kvd=b"\x04\0\0\0a\0b\0"), ".ktx2") is None
+    a = pa.ColormapSource("a", "data/textures/x.tga", lambda: plain, True)
+    assert pa.same_colormap(a, pa.ColormapSource("b", "data/textures/x.tga", lambda: plain, True))
+    assert not pa.same_colormap(a, pa.ColormapSource("b", "data/textures/x.tga", lambda: pa.build_ktx2(chain, srgb=True), True))
