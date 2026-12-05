@@ -113,8 +113,7 @@ void CPrefs::autoPickGraphics() {
     if (!report) return;
     s_logged = true;
     const auto shown = aq::shownPreset(render, t, dev);
-    mc2::fmt::print_err("[AUTO_QUALITY v1] gpu=\"{}\" device_type={} vram_mib={} unified={} rt={} source={} tier={} preset={}{} render_scale={:g} why={}
-",
+    mc2::fmt::print_err("[AUTO_QUALITY v1] gpu=\"{}\" device_type={} vram_mib={} unified={} rt={} source={} tier={} preset={}{} render_scale={:g} why={}\n",
         mc2::fmt::safe(dev.name.c_str()), dev.type, dev.vramBytes / aq::kMiB, dev.unifiedMemory ? 1 : 0, dev.rayQuery ? 1 : 0, source, static_cast<int>(pick.tier),
         mc2::options::gfxpanel::kPresetNames[static_cast<int>(shown.preset)], shown.textureAuto ? "(textures:auto)" : "", render.renderScale,
         mc2::fmt::safe(aq::g_chosen.active ? pick.why : saved ? "saved graphics settings" : "not chosen"));
