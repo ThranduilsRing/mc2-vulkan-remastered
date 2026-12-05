@@ -744,7 +744,7 @@ def campaign_match(raw, suffix, other, other_suffix):
     return decoded[0] if decoded is not None and decoded == campaign_payload_key(other, other_suffix) else None
 
 
-def prune_campaign_copies(root, manifests):
+def prune_campaign_copies(root, manifests, *, burnin_overlay=None):
     """Reduce staged copies in campaign, family and shared compatibility order."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
 
@@ -756,6 +756,11 @@ def prune_campaign_copies(root, manifests):
         print(f"[campaign-family] {mod} {family or ('compat' if mod in (*families, 'compat-core') else 'stock')}")
 
     base_disk = {release_key(rel): path for path, rel in walk(root / "data")}
+    # The release installs the separate 4x overlay as loose data/textures.
+    # The packed gamedata staging tree does not contain these files.
+    burnins = {release_key(path.name): path for path in burnin_overlay.glob("*.burnin.tga")
+               if path.is_file()} if burnin_overlay is not None else {}
+    burnins = {"data/textures/" + name: path for name, path in burnins.items()}
     fst = {}
     config = root / "system.cfg"
     archives = re.findall(r'(?im)^\s*st\s+File\d+\s*=\s*"([^"\r\n]+\.fst)"',
@@ -800,7 +805,7 @@ def prune_campaign_copies(root, manifests):
             for rel in files[mod]:
                 paths.setdefault(rel, []).append(mod)
         for rel, owners in sorted(paths.items()):
-            if len(owners) < 2 or rel in files[parent]:
+            if len(owners) < 2 or rel in files[parent] or rel in burnins:
                 continue
             support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
                            and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
@@ -855,6 +860,7 @@ def prune_campaign_copies(root, manifests):
                 cooked_parent = any(rel + ".ktx2" in files[dep] for dep in parents if dep in files)
                 upscale = not parent and suffix == ".tga" and re.fullmatch(r"data/tgl/\d+/[^/]+\.tga", rel)
                 base_file = base_disk.get(key.removeprefix("data/"))
+                shipped_burnin = burnins.get(rel)
                 rule = "unique"
                 if re.fullmatch(r"data/tgl/[^/]+\.tga", rel):
                     rule = "unused-tgl-root"
@@ -866,6 +872,8 @@ def prune_campaign_copies(root, manifests):
                     candidates = []
                     if parent:
                         candidates = [(parent.suffix.lower(), parent.read_bytes)]
+                    elif shipped_burnin and not cooked_parent:
+                        candidates = [(".tga", shipped_burnin.read_bytes)]
                     elif not cooked_parent and (compare_base or upscale):
                         if base_file:
                             candidates.append((base_file.suffix.lower(), base_file.read_bytes))
