@@ -200,9 +200,9 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
         props_.push_back(prop); spheres_.push_back(sphere);
     };
     for (const auto& prop:props) select(prop);
-    // With the ray-traced sun bound, every caster of this map is traced per pixel instead (rigid props in the movers TLAS, buildings in the
-    // static snapshot, mechs as skinned movers). Its receivers take min(map, ray), so the map's texels drew stair-steps and a filter halo around
-    // the exact ray edge (fog-shadow-fix-3: the turret's blocky shadow); the map stays empty then and serves only the non-RT fallback.
+    // With the ray-traced sun bound, a caster the rays can see is traced per pixel instead: rigid props in the movers TLAS, buildings in the
+    // static snapshot, mechs as skinned movers. Receivers take min(map, ray), so a caster drawn in both showed the map's texels as stair-steps
+    // and a filter halo around the exact ray edge (fog-shadow-fix-3). The map keeps only the casters no TLAS places, so none goes unshadowed.
     const bool rayTraced=mc2vk::rt::scene::sunMoversDemanded() && mc2vk::rt::scene::sunShadowTlas()!=nullptr;
     // Static buildings receive their own shadow from this map on the non-RT path, so they cast into it by day. At night the baked mask has faded
     // them out and the mover floor would keep a moon shadow the night look does not want from a building.
@@ -210,8 +210,13 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     if (!rayTraced && nightShadowFade()<0.5f) for (const auto& prop:buildings) select(prop);
     buildingsSelected_=props_.size()-rigid;
     appendMechs(cameraRows,sun,ground_);
+    rasterProps_.clear(); rasterSpheres_.clear();
+    for (size_t i=0;i<props_.size();++i)
+        if (!rayTraced || !mc2vk::rt::scene::liveLeafTraced(props_[i].typeID,props_[i].flags)) { rasterProps_.push_back(props_[i]); rasterSpheres_.push_back(spheres_[i]); }
+    // Mechs: the pass draws only the runs the movers TLAS lacks (runsOutsideTlas); mechsRaster_ says whether any in-view one is such.
+    if (mechsRaster_ || !rayTraced) rasterSpheres_.insert(rasterSpheres_.end(),spheres_.begin()+static_cast<std::ptrdiff_t>(props_.size()),spheres_.end());
     frame_={};
-    frame_.flags[0]=spheres_.empty() || rayTraced?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
+    frame_.flags[0]=rasterSpheres_.empty()?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
     frame_.sun[0]=sun.x; frame_.sun[1]=sun.y; frame_.sun[2]=sun.z;
     const float sharp=visualTuning_moverShadowSharpness();
     frame_.sun[3]=std::tan(moverSunAngularRadiusDeg(sharp) * 0.01745329252f);
@@ -221,17 +226,20 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     int side=0; float halfMap=0; gos_GetTerrainChunkGridInfo(&side,&halfMap);
     frame_.mask[0]=-halfMap; frame_.mask[1]=halfMap;
     frame_.mask[2]=1.0f/((std::max)(side-1,1)*kWorldUnitsPerVertex); frame_.mask[3]=maskReady?1.0f:0.0f;
-    if (!spheres_.empty()) {
+    if (!rasterSpheres_.empty()) {
         const auto basis=lightBasis(sun);
         const auto focus = eye ? eye->getPosition() : glm::vec3(0.0f);
         const Vec3 focusPoint{focus.x,focus.y,focus.z};
-        const MoverSphere region{focusPoint, moverRegionRadius(eye ? eye->getCameraAltitude() : 1200.0f, focusPoint, spheres_)};
-        const Window window=fitMoverWindow(spheres_,basis,ground_,mapSide,region);
+        // On RT the map holds only the rare caster no TLAS places: it keeps the camera-altitude region (about 0.25 wu/texel at play zoom)
+        // instead of growing to every caster in reach (up to 0.75 wu/texel, visible blocks).
+        const MoverSphere region{focusPoint, moverRegionRadius(eye ? eye->getCameraAltitude() : 1200.0f, focusPoint,
+            rayTraced ? std::span<const MoverSphere>() : std::span<const MoverSphere>(rasterSpheres_))};
+        const Window window=fitMoverWindow(rasterSpheres_,basis,ground_,mapSide,region);
         extent_=window.texelWorld*mapSide;
         windowMatrix(basis,window,frame_.matrix);
         frame_.params[0]=window.texelWorld; frame_.params[1]=1.0f/(window.dMax-window.dMin);
         frame_.params[2]=(std::max)(0.2f,window.texelWorld*0.35f); frame_.params[3]=1.0f/mapSide;
-        if (frame_.flags[1]) buildMoverCoverage(frame_,spheres_,basis,window);
+        if (frame_.flags[1]) buildMoverCoverage(frame_,rasterSpheres_,basis,window);
     }
     auto& ctx=getOrCreateEngineVulkanContext();
     active_=ctx.frameAlloc(sizeof(frame_));

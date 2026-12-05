@@ -211,3 +211,16 @@ TEST_CASE("mover fit: a caster inside the cap stays covered at every zoom") {
     CHECK(moverRegionRadius(350, focus, std::span(&far, 1)) == kMoverRegionCap);
     CHECK(moverRegionRadius(2000, focus, std::span(&far, 1)) == 2048);
 }
+
+TEST_CASE("mover fit: on RT the map keeps the camera-altitude region, about 0.25 wu per texel at play zoom") {
+    // fog-shadow-fix-3: the RT raster map holds only casters no TLAS places, fit without growing to far casters (the 1536 cap gave
+    // 0.754 wu per 4096 texel, visible blocks on the turret's shadow).
+    const Vec3 focus{0, 0, 0};
+    const float radius = moverRegionRadius(500, focus, {});
+    CHECK(radius == 512);
+    const MoverSphere caster{{10, 0, 0}, 5};
+    const Window w = fitMoverWindow(std::span(&caster, 1), lightBasis(normalized({1, 0, 1})), 0, 4096, {focus, radius});
+    CHECK(w.texelWorld == doctest::Approx((2 * 512 + 16) / 4096.0f));
+    CHECK(w.texelWorld < 0.26f);
+    CHECK(moverRegionRadius(250, focus, {}) == 256);   // closer zoom: finer still
+}
