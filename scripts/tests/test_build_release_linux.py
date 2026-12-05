@@ -69,3 +69,26 @@ def test_guard_scans_tarballs_and_rejects_stray_elf(tmp_path):
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
     assert sorted(guard.scan(tarball)) == ["evil.exe: unapproved executable", "helper: unapproved ELF executable"]
+
+
+def test_any_zip_layout_works(tmp_path):
+    zips = tmp_path / "zips"
+    zips.mkdir()
+    with zipfile.ZipFile(zips / "release-part1.zip", "w") as zf:
+        zf.writestr("mc2.exe", b"MZ")
+        zf.writestr("system.cfg", b"cfg")
+        zf.writestr("data/a.txt", b"a")
+    with zipfile.ZipFile(zips / "release-part2.zip", "w") as zf:
+        zf.writestr("paks/stock.mc2pak", b"pak")
+    make_install(tmp_path / "inst")
+    argv = ["x", "--zip-dir", str(zips), "--linux-install", str(tmp_path / "inst"), "--out", str(tmp_path / "out")]
+    old, sys.argv = sys.argv, argv
+    try:
+        assert linux.main() == 0
+    finally:
+        sys.argv = old
+    with tarfile.open(tmp_path / "out" / linux.ENGINE_TARBALL) as archive:
+        names = archive.getnames()
+        notes = archive.extractfile("INSTALL-LINUX.txt").read().decode()
+    assert "system.cfg" in names and "data/a.txt" not in names and "mc2.exe" not in names
+    assert "unzip -o release-part1.zip" in notes and "unzip -o release-part2.zip" in notes

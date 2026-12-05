@@ -25,7 +25,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import release_asset_guard  # noqa: E402
 import test_release_zip_install as zip_install  # noqa: E402
 
-ENGINE_ZIP = "mc2-remastered-engine.zip"
 ENGINE_TARBALL = "mc2-linux-x86_64.tar.gz"
 BUNDLE_TARBALL = "mc2-linux-x86_64-bundle.tar.gz"
 # Windows-only engine zip members: binaries, runtime DLLs, launchers and the Windows player guides.
@@ -59,6 +58,23 @@ def copy_zip(archive: Path, stage: Path, skip) -> int:
     return count
 
 
+def is_data(name: str) -> bool:
+    """Game data that Windows and Linux share; the default Magic packs under mods/ ship with the engine."""
+    return name.startswith(("data/", "paks/", "art/")) or (name.startswith("mods/") and not name.startswith("mods/magic-"))
+
+
+def zip_names(archive: Path) -> list[str]:
+    with zipfile.ZipFile(archive) as package:
+        return [m.filename.replace("\\", "/") for m in package.infolist() if not m.is_dir()]
+
+
+def data_zips(zip_dir: Path) -> list[Path]:
+    """Every zip that carries shared data, in the Windows install order (known names first, any other layout after)."""
+    known = {name: index for index, (name, _, _) in enumerate(zip_install.archive_order(zip_dir))}
+    zips = [z for z in zip_dir.glob("*.zip") if any(is_data(n) for n in zip_names(z))]
+    return sorted(zips, key=lambda z: (known.get(z.name, len(known)), z.name))
+
+
 def engine_skip(name: str) -> bool:
     # shaders ship from the Linux install so they stay with their executable
     return (name.lower().endswith(WINDOWS_ONLY_SUFFIXES) or name in WINDOWS_ONLY_NAMES
@@ -88,8 +104,10 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None) -> None:
 
 
 def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
-    order = [name for name, _, _ in zip_install.archive_order(zip_dir) if name != ENGINE_ZIP and (zip_dir / name).is_file()]
-    data = "\n".join(f"   unzip -o {name}" for name in order) if order else "   (no data archives were found next to this build)"
+    order = [z.name for z in data_zips(zip_dir)]
+    # A release zip may also carry Windows binaries; the Linux install keeps only the shared data from it.
+    data = ("\n".join(f"   unzip -o {name} 'data/*' 'paks/*' 'mods/*' 'art/*'" for name in order)
+            if order else "   (no data archives were found next to this build)")
     template = (REPO / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
              "Extract the shared data archives, in this order, into the same folder:\n" + data)
@@ -131,19 +149,19 @@ def main() -> int:
     parser.add_argument("--bundle-data", action="store_true", help="also unpack every shared data zip (a self-contained install)")
     args = parser.parse_args()
 
-    engine = args.zip_dir / ENGINE_ZIP
-    if not engine.is_file():
-        raise SystemExit(f"[linux-release] missing {engine}")
+    zips = sorted(args.zip_dir.glob("*.zip"))
+    if not any("mc2.exe" in zip_names(z) for z in zips):
+        raise SystemExit(f"[linux-release] no release zip with the engine (mc2.exe) in {args.zip_dir}")
     args.out.mkdir(parents=True, exist_ok=True)
     name = BUNDLE_TARBALL if args.bundle_data else ENGINE_TARBALL
     with tempfile.TemporaryDirectory(prefix="mc2-linux-release-") as scratch:
         stage = Path(scratch)
-        copy_zip(engine, stage, engine_skip)
+        for archive in zips:   # engine-owned members of every zip, whatever the zip layout
+            copy_zip(archive, stage, lambda n: engine_skip(n) or is_data(n))
         stage_linux_files(stage, args.linux_install, args.editor)
         if args.bundle_data:
-            for archive, _, _ in zip_install.archive_order(args.zip_dir):
-                if archive != ENGINE_ZIP and (args.zip_dir / archive).is_file():
-                    copy_zip(args.zip_dir / archive, stage, lambda _name: False)
+            for archive in data_zips(args.zip_dir):
+                copy_zip(archive, stage, lambda n: not is_data(n))
         write_install_notes(stage, args.zip_dir, args.bundle_data)
         rows = tar_stage(stage, args.out / name)
     tarball = args.out / name
