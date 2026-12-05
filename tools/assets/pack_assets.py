@@ -745,7 +745,11 @@ def campaign_match(raw, suffix, other, other_suffix):
     return decoded[0] if decoded is not None and decoded == campaign_payload_key(other, other_suffix) else None
 
 
-def prune_campaign_copies(root, manifests):
+# Exodus and Magic also contain this earlier generated mc2_01 upscale.
+APRIL_MC2_01_TGA = "3d1744c705226a566df68f98494e2b8463ca0f4a8803702e3cc7a13b30f56764"
+
+
+def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay=None):
     """Reduce staged copies in campaign, family and shared compatibility order."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
 
@@ -757,6 +761,13 @@ def prune_campaign_copies(root, manifests):
         print(f"[campaign-family] {mod} {family or ('compat' if mod in (*families, 'compat-core') else 'stock')}")
 
     base_disk = {release_key(rel): path for path, rel in walk(root / "data")}
+    generated = {"data/textures/" + path.name.lower(): path
+                 for path in burnin_overlay.glob("*.burnin.*")
+                 if path.is_file()} if burnin_overlay is not None else {}
+    # The movie ZIP installs these loose, outside gamedata staging.
+    overlays = {"data/movies/" + release_key(path.name): path
+                for path in movie_overlay.glob("*.bik", case_sensitive=False)
+                if path.is_file()} if movie_overlay is not None else {}
     fst = {}
     config = root / "system.cfg"
     archives = re.findall(r'(?im)^\s*st\s+File\d+\s*=\s*"([^"\r\n]+\.fst)"',
@@ -801,7 +812,7 @@ def prune_campaign_copies(root, manifests):
             for rel in files[mod]:
                 paths.setdefault(rel, []).append(mod)
         for rel, owners in sorted(paths.items()):
-            if len(owners) < 2 or rel in files[parent]:
+            if len(owners) < 2 or rel in files[parent] or rel in overlays or ".burnin." in rel:
                 continue
             support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
                            and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
@@ -856,8 +867,26 @@ def prune_campaign_copies(root, manifests):
                 cooked_parent = any(rel + ".ktx2" in files[dep] for dep in parents if dep in files)
                 upscale = not parent and suffix == ".tga" and re.fullmatch(r"data/tgl/\d+/[^/]+\.tga", rel)
                 base_file = base_disk.get(key.removeprefix("data/"))
+                overlay = overlays.get(rel)
                 rule = "unique"
-                if re.fullmatch(r"data/tgl/[^/]+\.tga", rel):
+                burnin = re.fullmatch(r"data/textures/[^/]+\.burnin\.(?:tga|ktx2)", rel)
+                if burnin:
+                    jpg = rel.rsplit(".", 1)[0] + ".jpg"
+                    stock_jpg = base_disk.get(jpg.removeprefix("data/"))
+                    if stock_jpg and stock_jpg.suffix.lower() == ".jpg" and not any(
+                            jpg in files[layer] or jpg + ".ktx2" in files[layer]
+                            for layer in (mod, *parents) if layer in files):
+                        # A loose raw JPEG wins the same VFS key as a packed JPG
+                        # alias and bypasses the loader's packed-PNG TGA fallback.
+                        with stock_jpg.open("rb") as payload:
+                            raw_jpg = payload.read(3) == b"\xff\xd8\xff"
+                        if raw_jpg:
+                            reference = generated.get(rel)
+                            digest = sha256_file(path)
+                            if ((reference and digest == sha256_file(reference)) or
+                                    (rel == "data/textures/mc2_01.burnin.tga" and digest == APRIL_MC2_01_TGA)):
+                                rule = "generated-burnin-use-stock-jpg"
+                elif re.fullmatch(r"data/tgl/[^/]+\.tga", rel):
                     rule = "unused-tgl-root"
                 elif suffix == ".r32" and not re.fullmatch(
                         r"data/missions/[^/]+\.beauty/(visual_height_4x|visual_height_mips|visual_damp|height_delta)\.r32",
@@ -867,6 +896,8 @@ def prune_campaign_copies(root, manifests):
                     candidates = []
                     if parent:
                         candidates = [(parent.suffix.lower(), parent.read_bytes)]
+                    elif overlay and not cooked_parent:
+                        candidates = [(overlay.suffix.lower(), overlay.read_bytes)]
                     elif not cooked_parent and (compare_base or upscale):
                         if base_file:
                             candidates.append((base_file.suffix.lower(), base_file.read_bytes))
