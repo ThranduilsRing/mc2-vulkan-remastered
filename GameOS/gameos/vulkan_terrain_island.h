@@ -223,6 +223,8 @@ struct Mc2TerrainTier1Feed {
 int mc2_terrain_tier1_get_frame_feed(Mc2TerrainTier1Feed* out);
 // Immutable mission inputs are available before the first visible patch list.
 int mc2_terrain_tier1_get_load_feed(Mc2TerrainTier1Feed* out);
+// Everything in the feed that is not the field store's arrays (lighting, tints, shoreline, light pool, camera); fieldStore may be null.
+void mc2_terrain_tier1_fill_shared_params(Mc2TerrainTier1Feed* out, const void* fieldStore);
 
 // Observation only, under the existing MC2_VK_FEED_DUMP capture switch.
 // Activity is copied after geometry; the consumer records the exact staged UBOs.
