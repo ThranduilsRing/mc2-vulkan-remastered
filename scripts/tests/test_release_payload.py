@@ -147,3 +147,15 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "SDL3.dll").touch()
     (tmp_path / "prefs.cfg").unlink()
     assert release.verify_tree(tmp_path) == ["required file missing: prefs.cfg"]
+
+
+def test_no_member_ships_in_two_zips(tmp_path):
+    for name, members in {"a.zip": ["paks/sound.mc2pak", "license.txt", "licenses/zstd.txt"],
+                          "b.zip": ["mods/x/mod.json", "license.txt", "licenses/zstd.txt"]}.items():
+        with zipfile.ZipFile(tmp_path / name, "w") as package:
+            for member in members:
+                package.writestr(member, "x")
+    assert release.cross_zip_duplicates(tmp_path) == {}
+    with zipfile.ZipFile(tmp_path / "b.zip", "a") as package:
+        package.writestr("Paks/Sound.mc2pak", "x")
+    assert release.cross_zip_duplicates(tmp_path) == {"paks/sound.mc2pak": ["a.zip", "b.zip"]}
