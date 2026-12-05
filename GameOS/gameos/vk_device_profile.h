@@ -493,9 +493,11 @@ inline std::string pipelineCacheStem(uint32_t vendor, uint32_t device, uint32_t 
     return buf;
 }
 
-// App pipeline cache file envelope. The blob is valid for the device and driver that wrote it, whichever exe wrote it: the driver validates every
-// entry against the SPIR-V and pipeline state it is given, and rejecting on the exe made every deploy recompile all pipelines at the first mission
-// load. `buildId` is kept for diagnostics (the log shows which exe wrote the file). The magic changes with the layout, so older files fail it and are deleted.
+// App pipeline cache file envelope. `buildId` holds the pipeline DEFINITION fingerprint (pipelineDefinitionFingerprint: every shipped SPIR-V module plus the
+// source of every file that defines pipeline state), not the exe: an exe with the same shaders and pipeline state keeps the cache across deploys, while any
+// shader or pipeline-state change discards it. Keying on the exe made every deploy recompile all pipelines at the first mission load; keying on the device
+// and driver alone let a blob from an older exe survive a pipeline change and the AMD ICD silently dropped draws with it (owner install 11-21).
+// The magic changes with the layout, so older files fail it and are deleted.
 struct PipeCacheHeader {
     uint64_t magic = 0x324548434143324dull;   // "M2CACHE2"
     uint64_t bytes = 0, hash = 0;
@@ -504,17 +506,26 @@ struct PipeCacheHeader {
     uint64_t buildId = 0;
 };
 
+// The pipeline definition fingerprint: the digest of every shipped SPIR-V module combined with the build-time hash of the pipeline-defining sources.
+inline uint64_t pipelineDefinitionFingerprint(uint64_t spirvDigest, std::string_view sourceHash) {
+    uint64_t h = 14695981039346656037ull ^ spirvDigest;
+    h *= 1099511628211ull;
+    for (const char c : sourceHash) { h ^= static_cast<unsigned char>(c); h *= 1099511628211ull; }
+    return h ? h : 1ull;
+}
+
 inline uint64_t buildIdFromLiteral(std::string_view s) {
     uint64_t h = 14695981039346656037ull;
     for (const char c : s) { h ^= static_cast<unsigned char>(c); h *= 1099511628211ull; }
     return h ? h : 1ull;
 }
 
-// nullptr when the header read from a file of `fileBytes` matches `want` (device and driver identity, any buildId); otherwise the reject reason.
+// nullptr when the header read from a file of `fileBytes` matches `want` (device, driver and pipeline definition fingerprint); otherwise the reject reason.
 inline const char* pipelineCacheEnvelopeReject(const PipeCacheHeader* got, uint64_t fileBytes, const PipeCacheHeader& want, uint64_t maxBytes) {
     if (!got || fileBytes < sizeof(PipeCacheHeader)) return "truncated";
     if (got->magic != want.magic) return "old_format";
     if (got->vendor != want.vendor || got->device != want.device || got->driver != want.driver || std::memcmp(got->uuid, want.uuid, 16) != 0) return "device_mismatch";
+    if (got->buildId != want.buildId) return "definition_mismatch";
     if (got->bytes < 32 || got->bytes > maxBytes || fileBytes != sizeof(PipeCacheHeader) + got->bytes) return "truncated";
     return nullptr;
 }

@@ -7,6 +7,7 @@ const int MC2_BUILD_GIT_DIRTY = @_dirty@;
 const char MC2_BUILD_GIT_BRANCH[] = "@_branch@";
 const char MC2_BUILD_TIME_ISO[] = "@_built@";
 const char MC2_BUILD_SRC_WORKTREE[] = "@SRC_DIR@";
+const char MC2_PIPELINE_SRC_HASH[] = "@_pipeline_src@";
 const char MC2_BUILD_FP_LITERAL[] = "MC2FP1|@_sha@|@_dirty@|@_branch@|@_built@|@SRC_DIR@|FP1END";
 
 // The banner and conditional dirty marker are binary provenance contracts.
