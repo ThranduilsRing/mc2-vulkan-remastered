@@ -51,3 +51,10 @@ def test_pack_campaigns_rewrites_the_catalogue_for_the_new_part_count(tmp_path):
     with zipfile.ZipFile(paths[0]) as archive:
         assert json.loads(archive.read(inc.CATALOGUE))["parts"] == 1
         assert archive.namelist().count(inc.CATALOGUE) == 1
+
+
+def test_spv_manifest_parses_text_and_binary_mode_sha256sum_lines():
+    import test_release_zip_install as release
+    digest = "ab" * 32
+    text = f"{digest}  a.comp.spv\n{digest} *b.frag.spv\n"
+    assert release.parse_spv_manifest(text) == {"a.comp.spv": digest, "b.frag.spv": digest}

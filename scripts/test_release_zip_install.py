@@ -285,9 +285,10 @@ def parse_spv_manifest(text: str) -> dict[str, str]:
     """{shader name: sha256} from the build's SPIR-V manifest (one "<sha256>  <name>" line per .spv)."""
     rows = {}
     for line in text.splitlines():
-        digest, _, name = line.strip().partition("  ")
-        if name:
-            rows[name] = digest
+        # sha256sum writes "<sha>  <name>" in text mode and "<sha> *<name>" in binary mode (the default under Git Bash on Windows)
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.strip())
+        if match:
+            rows[match[2]] = match[1]
     return rows
 
 
