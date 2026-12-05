@@ -43,6 +43,8 @@
 #include "../GameOS/gameos/utils/mc2log.h"
 #include "mc2fmt.h"
 #include "fast_hash.h"
+#include "compat_assets_cache.h"
+#include "../GameOS/gameos/cook_cache.h"
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -433,7 +435,8 @@ static bool TryLoadModCache(
     std::unordered_map<std::string, std::vector<std::string>>& shadowed,
     const char* absModRoot,   // e.g. "A:/Games/.../mods/"
     const char* modId,        // e.g. "mc2x-pbr"
-    const char* dataDir       // e.g. "...mods/mc2x-pbr/data/"
+    const char* dataDir,      // e.g. "...mods/mc2x-pbr/data/"
+    ModCacheSignature* sigOut = nullptr  // the layer's current signature, hit or miss
 ) {
     if (mc2::gate::get<"MC2_REBUILD_MOD_CACHE">()) {
         mc2::fmt::print_out("[mod-cache] refresh modid='{}' reason=MC2_REBUILD_MOD_CACHE\n", mc2::fmt::safe(modId));
@@ -451,6 +454,7 @@ static bool TryLoadModCache(
     // the v1 "dir mtimes, 2 levels" rule missed all three.
     ModCacheSignature diskSig;
     ComputeModDataSignature(dataDir, &diskSig);
+    if (sigOut) *sigOut = diskSig;
 
     bool sigMismatch = false;
     auto loaded = LoadModIndexCache(idx, shadowed, cachePath, modId, diskSig, dataDir, &sigMismatch);
@@ -477,7 +481,8 @@ static void IndexModDataCached(
     const char* absModRoot,
     const char* modId,
     const char* dataDir,
-    const char* relBase
+    const char* relBase,
+    ModCacheSignature* sigOut = nullptr
 ) {
     // Snapshot keys before to identify newly added entries after the walk.
     std::unordered_map<std::string, ModFileEntry> layer;
@@ -519,6 +524,7 @@ static void IndexModDataCached(
     // invisible to the signature walk, so writing it never dirties the sig).
     ModCacheSignature sig;
     ComputeModDataSignature(dataDir, &sig);
+    if (sigOut) *sigOut = sig;
     WriteModIndexCache(cachePath, modId, sig, fresh);
     mc2::fmt::print_out("[mod-cache] miss modid='{}' indexed={:d} wrote cache (sig files={:d} maxMtime={:d})\n",
            mc2::fmt::safe(modId), mc2::fmt::as_size(fresh.size()), mc2::fmt::as_u64(sig.fileCount), mc2::fmt::as_u64(sig.maxMtime));
@@ -527,6 +533,9 @@ static void IndexModDataCached(
                mc2::fmt::safe(modId), mc2::fmt::as_i32(skippedDot), mc2::fmt::safe(skippedDot == 1 ? "y" : "ies"));
     fflush(stdout);
 }
+
+// Inside a declared load (a mod switch in session) the window is pumped between mount stages; elsewhere, and on workers, a no-op.
+static void modMountCheckpoint() { if (mc2::load::checkpoint) mc2::load::checkpoint(); }
 
 // The compat kits carry legacy binary mech art. Detached-arm shapes identify the
 // chassis; its appearance INI supplies explicit LOD and shadow names.
@@ -548,6 +557,7 @@ static std::unordered_set<std::string> compatMechAssets(
     for (const auto& [key, entry] : files) {
         if (!key.starts_with(dir) || key.find('/', dir.size()) != std::string::npos || !key.ends_with("leftarm.tgl"))
             continue;
+        modMountCheckpoint();
         const std::string base = key.substr(0, key.size() - std::string_view("leftarm.tgl").size());
         models.insert(base + ".ini");
         for (auto suffix : {".tgl", "leftarm.tgl", "rightarm.tgl", "fallforwarddam.tgl", "fallbackwarddam.tgl"})
@@ -573,6 +583,7 @@ static std::unordered_set<std::string> compatMechAssets(
     for (const auto& key : models) {
         const auto file = files.find(key);
         if (!key.ends_with(".tgl") || file == files.end()) continue;
+        modMountCheckpoint();
         const auto& [shapeKey, shapeEntry] = *file;
         // Stock multishape header: version, node count, then the TG_Texture table.
         std::ifstream binary(shapeEntry->path, std::ios::binary); // path-audit: loose-only; inspect the indexed kit file before mounting it.
@@ -588,6 +599,37 @@ static std::unordered_set<std::string> compatMechAssets(
         }
     }
     return models;
+}
+
+// compatMechAssets through cache/vfs, keyed by the compat layers in order; an entry is used only when every layer's current
+// signature matches the one it was built from, so the result is always what the scan would return now.
+static std::unordered_set<std::string> compatMechAssetsCached(
+    const std::unordered_map<std::string, const ModFileEntry*>& files, const std::vector<CompatAssetsLayer>& layers,
+    std::unordered_set<std::string>& compatTextures)
+{
+    constexpr mc2cache::CacheKind kind{"compat-assets-", ".txt", 8, 16 * 1024 * 1024};
+    constexpr std::string_view dir = "cache/vfs";
+    std::string ids = kCompatAssetsHeader;
+    for (const auto& layer : layers) ids += "\n" + layer.modId;
+    const uint64_t key = mc2::content::fastHash(std::span(reinterpret_cast<const uint8_t*>(ids.data()), ids.size()));
+    if (!mc2::gate::get<"MC2_REBUILD_MOD_CACHE">()) {
+        if (const auto bytes = mc2cache::readEntry(dir, kind, key)) {
+            if (auto cached = parseCompatAssetsCache(std::string(bytes->begin(), bytes->end()), layers)) {
+                mc2::fmt::print_out("[mod-cache] compat-assets hit layers={:d} models={:d} textures={:d}\n",
+                    mc2::fmt::as_size(layers.size()), mc2::fmt::as_size(cached->models.size()), mc2::fmt::as_size(cached->textures.size()));
+                compatTextures.merge(cached->textures);
+                return std::move(cached->models);
+            }
+        }
+    }
+    CompatAssets fresh;
+    fresh.models = compatMechAssets(files, fresh.textures);
+    const std::string text = formatCompatAssetsCache(layers, fresh);
+    const bool wrote = mc2cache::writeEntry(dir, kind, key, std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+    mc2::fmt::print_out("[mod-cache] compat-assets miss layers={:d} models={:d} textures={:d} wrote={:d}\n",
+        mc2::fmt::as_size(layers.size()), mc2::fmt::as_size(fresh.models.size()), mc2::fmt::as_size(fresh.textures.size()), mc2::fmt::as_i32(wrote ? 1 : 0));
+    compatTextures.merge(fresh.textures);
+    return std::move(fresh.models);
 }
 
 // ---------------------------------------------------------------------------
@@ -873,9 +915,6 @@ static void ScanModDuplicateContent(const char* absRoot, const std::string& acti
     fflush(stdout);
 }
 
-// Inside a declared load (a mod switch in session) the window is pumped between mount stages; elsewhere, and on workers, a no-op.
-static void modMountCheckpoint() { if (mc2::load::checkpoint) mc2::load::checkpoint(); }
-
 static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // Parse MC2_LOG_FILE_RESOLVE: absent/empty -> 0; any non-numeric non-empty -> 1 (compat);
     // numeric -> atoi (so "1" -> 1, "2" -> 2).
@@ -1089,6 +1128,7 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
     // Index dependencies in declared order (dep[0] > dep[1] > ...).
     std::vector<std::unordered_map<std::string, ModFileEntry>> compatLayers(deps.size());
     std::unordered_map<std::string, const ModFileEntry*> compatFiles;
+    std::vector<CompatAssetsLayer> compatKey;
     for (size_t i = 0; i < deps.size(); ++i) {
         const auto& dep = deps[i];
         if (!mc2::mods::stockCompatModels(stockMode, dep)) continue;
@@ -1098,12 +1138,13 @@ static void BuildModLayers(ModLayerState& state, mc2::czstring modsRoot) {
         if (!std::filesystem::is_directory(dir, ec)) continue;
         std::unordered_map<std::string, std::vector<std::string>> shadowed;
         auto& layer = compatLayers[i];
-        if (!TryLoadModCache(layer, shadowed, absRoot, dep.c_str(), dir.c_str()))
-            IndexModDataCached(layer, shadowed, absRoot, dep.c_str(), dir.c_str(), "data/");
+        auto& keyed = compatKey.emplace_back(CompatAssetsLayer{dep, {}});
+        if (!TryLoadModCache(layer, shadowed, absRoot, dep.c_str(), dir.c_str(), &keyed.sig))
+            IndexModDataCached(layer, shadowed, absRoot, dep.c_str(), dir.c_str(), "data/", &keyed.sig);
         for (const auto& [key, entry] : layer) compatFiles.try_emplace(key, &entry);
     }
     modMountCheckpoint();
-    const auto mechAssets = compatMechAssets(compatFiles, state.compatTextures);
+    const auto mechAssets = compatMechAssetsCached(compatFiles, compatKey, state.compatTextures);
     for (size_t i = 0; i < deps.size(); i++) {
         const std::string& dep = deps[i];
         modMountCheckpoint();

@@ -71,9 +71,11 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
 // terrain load per mission. Not rebuilt: sound banks and fonts, and the gates the game reads once into statics.
 // A mod-layer switch, and the campaign start or save load riding on it, is a declared load: the window is pumped at every stage
 // checkpoint, the hang dump is held off by those checkpoints, and the SLOW_LOAD limit applies between them. Nests (an outer one owns it).
+// The load is timed from a real pump taken as it opens, so the frame's earlier menu work is judged as a frame, not as load time.
 struct ModSwitchLoad {
-    graphics::HangLoadScope open;
     bool owned = graphics::loading_phase().empty();
+    bool pumped = (graphics::pump_window_events(), true);
+    graphics::HangLoadScope open;
     explicit ModSwitchLoad(std::string_view phase) {
         if (!owned) return;
         graphics::begin_loading_events();
