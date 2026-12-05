@@ -371,6 +371,24 @@ NativeFormat nativeUploadFormat(uint32_t f) {
     }
 }
 
+bool decodeBlockArrayToRgba8(const RenderCore::KtxImage& image, uint32_t layers, RenderCore::KtxImage& out) {
+    const uint32_t target = nativeUploadFormat(image.vkFormat).rgba8Fallback;
+    if (!target || !layers || image.mipCount < 1 || image.mipByteOffsets.size() != static_cast<size_t>(image.mipCount)) return false;
+    RenderCore::KtxImage decoded;
+    decoded.alpha = image.alpha; decoded.width = image.width; decoded.height = image.height; decoded.isSrgb = image.isSrgb;
+    decoded.mipCount = image.mipCount; decoded.vkFormat = target;
+    for (int level = 0; level < image.mipCount; ++level) {
+        decoded.mipByteOffsets.push_back(decoded.pixels.size());
+        for (uint32_t layer = 0; layer < layers; ++layer) {
+            std::vector<uint8_t> rgba;
+            if (!RenderCore::ktxDecodeBlocksToRgba8(image, level, rgba, nullptr, nullptr, layer)) return false;
+            decoded.pixels.insert(decoded.pixels.end(), rgba.begin(), rgba.end());
+        }
+    }
+    out = std::move(decoded);
+    return true;
+}
+
 bool buildBc7ArrayFromChains(TextureArrayCpu& a, std::span<const Bc7Chain> members) {
     if (!a.width || !a.height || a.layers != members.size() || a.width > RenderCore::kKtxMaxEdge || a.height > RenderCore::kKtxMaxEdge) return false;
     const auto chainLength = [](uint32_t w, uint32_t h) { uint32_t n = 1; for (; w > 1 || h > 1; w >>= (w > 1 ? 1u : 0u), h >>= (h > 1 ? 1u : 0u)) ++n; return n; };

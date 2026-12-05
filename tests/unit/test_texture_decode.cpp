@@ -874,6 +874,35 @@ TEST_CASE("native upload format: block formats keep themselves and their colour 
     CHECK(mc2tex::nativeUploadFormat(9999).vkFormat == 0);
 }
 
+TEST_CASE("block array fallback: a device without BC gets every layer of every mip as RGBA8 in the same layout") {
+    // Two BC1 layers, 4x4 then 2x2 (one block per layer per mip): layer 0 is solid red, layer 1 solid blue.
+    const auto block = [](uint16_t colour0) {
+        return std::vector<uint8_t>{uint8_t(colour0 & 0xff), uint8_t(colour0 >> 8), 0, 0, 0, 0, 0, 0};
+    };
+    RenderCore::KtxImage image;
+    image.width = 4; image.height = 4; image.mipCount = 2; image.vkFormat = 131; image.isCompressed = true; image.blockSizeBytes = 8;
+    for (int mip = 0; mip < 2; ++mip) {
+        image.mipByteOffsets.push_back(image.pixels.size());
+        for (uint16_t colour : {uint16_t(0xF800), uint16_t(0x001F)}) {
+            const auto b = block(colour);
+            image.pixels.insert(image.pixels.end(), b.begin(), b.end());
+        }
+    }
+    RenderCore::KtxImage out;
+    REQUIRE(mc2tex::decodeBlockArrayToRgba8(image, 2, out));
+    CHECK(out.vkFormat == 37);
+    CHECK(out.mipByteOffsets == std::vector<size_t>{0, 4u * 4u * 4u * 2u});
+    CHECK(out.pixels.size() == 4u * 4u * 4u * 2u + 2u * 2u * 4u * 2u);
+    const size_t layer1 = 4u * 4u * 4u, mip1 = out.mipByteOffsets[1], mip1layer1 = mip1 + 2u * 2u * 4u;
+    CHECK((out.pixels[0] > 200 && out.pixels[2] < 40));                       // layer 0, mip 0: red
+    CHECK((out.pixels[layer1] < 40 && out.pixels[layer1 + 2] > 200));        // layer 1, mip 0: blue
+    CHECK((out.pixels[mip1] > 200 && out.pixels[mip1 + 2] < 40));            // layer 0, mip 1
+    CHECK((out.pixels[mip1layer1] < 40 && out.pixels[mip1layer1 + 2] > 200));  // layer 1, mip 1
+    CHECK_FALSE(mc2tex::decodeBlockArrayToRgba8(image, 3, out));              // blocks do not cover a third layer
+    image.vkFormat = 143;
+    CHECK_FALSE(mc2tex::decodeBlockArrayToRgba8(image, 2, out));              // BC6H has no RGBA8 form
+}
+
 TEST_CASE("BC7 array from cooked chains: authored mips go through, members sit upper-left, nothing is decoded") {
     const auto chain = [](uint32_t w, uint32_t h, uint8_t seed) {
         std::vector<uint8_t> blocks;
