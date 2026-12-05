@@ -29,7 +29,7 @@
 #endif
 
 namespace mc2::platform {
-bool SupportsShaderHotReload() { return false; }
+bool SupportsShaderHotReload() { return true; }
 
 void* AllocateAlignedCrt(std::size_t size, std::size_t alignment) {
     return std::aligned_alloc(alignment, (size + alignment - 1) / alignment * alignment);
