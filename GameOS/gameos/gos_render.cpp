@@ -592,9 +592,6 @@ RenderWindow* create_window(const char* pwinname, int width, int height, bool wi
     note_window_pumped();
     static const bool watchdogStarted = (start_main_stall_watchdog(), true);
     (void)watchdogStarted;
-    // Grab intent from the first frame so MOVED/RESIZED refreshes clip the cursor before any focus event
-    // (12-04 dropped this). apply_mouse_grab() still refuses when the capture is forbidden.
-    set_mouse_grab(true);
     return rw;
 }
 
