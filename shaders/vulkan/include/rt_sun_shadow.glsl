@@ -68,20 +68,30 @@ bool rtSunRayBlocked(vec3 origin, vec3 dir) {
 // receiver bias. lpa_evaluate fades the occlusion out with the lamp's own falloff.
 float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed) {
     if (sunLampShadows == 0u) return 1.0;
-    // Own-structure skip: a pole, wall or hull around the lamp never shadows it (mech/vehicle hull 30, other lamps 30: a wall-top lamp sits inside its wall).
+    // Own-structure skip: a pole, wall or hull around the lamp never shadows it (30 wu: a wall-top lamp sits inside its wall).
     float tMax = len - 30.0;
     const float tMin = 3.0 + 0.06 * len;   // the atlas path's receiver bias (lpa_localShadow): ground-hugging kerbs and pads never shadow the ground under them
     if (tMax <= tMin + 1.0) return 1.0;
     vec3 dir = (lightPos - wp) / max(len, 1e-3);
-    rayQueryEXT props;
-    rayQueryInitializeEXT(props, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, RT_SUN_PROP_MASK, wp, tMin, dir, tMax);
-    SUN_QUERY_OCCLUDED(props)
-    if (rayQueryGetIntersectionTypeEXT(props, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
-    if (sunLampMoverMask == 0u) return 1.0;
-    rayQueryEXT movers;
-    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunLampMoverMask, wp, tMin, dir, tMax);
-    SUN_QUERY_OCCLUDED(movers)
-    return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;
+    // The lamp is a lit housing, not a point: four rays to its rim give a soft penumbra on a fixed world-stable pattern (no noise, no history).
+    const float kLampRadius = 8.0;
+    vec3 t1 = normalize(cross(dir, abs(dir.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+    vec3 t2 = cross(dir, t1);
+    float blocked = 0.0;
+    for (int i = 0; i < 4; ++i) {
+        vec3 rim = ((i < 2) ? t1 : t2) * ((i & 1) == 0 ? kLampRadius : -kLampRadius);
+        vec3 d = normalize(lightPos + rim - wp);
+        rayQueryEXT props;
+        rayQueryInitializeEXT(props, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, RT_SUN_PROP_MASK, wp, tMin, d, tMax);
+        SUN_QUERY_OCCLUDED(props)
+        if (rayQueryGetIntersectionTypeEXT(props, true) != gl_RayQueryCommittedIntersectionNoneEXT) { blocked += 1.0; continue; }
+        if (sunLampMoverMask == 0u) continue;
+        rayQueryEXT movers;
+        rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunLampMoverMask, wp, tMin, d, tMax);
+        SUN_QUERY_OCCLUDED(movers)
+        if (rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT) blocked += 1.0;
+    }
+    return 1.0 - 0.25 * blocked;
 }
 #endif
 // sunMoversPresent bits (vk_rt_scene.h sunMoversPresentBits): 1 = a mech / vehicle (mask 0x02), 2 = a live rigid prop (mask 0x20, kMaskLiveProp),
