@@ -271,7 +271,7 @@ public:
     TerrainGrid terrainGrid;                        // MC2_VK_RT_SELFTEST only
     uint32_t propStride = 0;
     struct SunParamsSlice {
-        std::array<uint32_t, 6> params;
+        std::array<uint32_t, 8> params;
         FrameAlloc slice;
     };
     uint64_t sunParamsFrame = ~0ull;
@@ -1053,14 +1053,19 @@ bool writeSunCutouts(RayQuerySet& set) {
         s.sunParams.clear();
         s.sunParamsFrame = frame;
     }
-    const uint32_t moverMask = s.moverTlas && (s.moverTlasDirty || s.moverLive != 0)
-        ? (visualTuning_environment().lighting.night ? kMaskNightMover : kMaskMover) : 0u;
+    const bool night = visualTuning_environment().lighting.night;
+    const bool moversLive = s.moverTlas && (s.moverTlasDirty || s.moverLive != 0);
+    const uint32_t moverMask = moversLive ? (night ? kMaskNightMover : kMaskMover) : 0u;
+    // LOCAL-LIGHTS-RT (rt_sun_shadow.glsl lpa_rtLampVisibility): at night the lamps without an atlas tile trace the
+    // props and every mover (mechs too: they block the lamps even though they cast no moon shadow).
+    const bool lampShadows = night && mc2::options::current().rtLampShadows;
+    const uint32_t lampMoverMask = lampShadows && moversLive ? kMaskMover : 0u;
     const auto& clock = mc2::render_view::clock();
     const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
         !mc2_static_prop_has_gpu_tree_lods() ? 1u : 0u;
-    const std::array<uint32_t, 6> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moverMask,
-        std::bit_cast<uint32_t>(sway), treesPresent};
+    const std::array<uint32_t, 8> params = {static_cast<uint32_t>(s.propVbo), static_cast<uint32_t>(s.propVbo >> 32), s.propStride, moverMask,
+        std::bit_cast<uint32_t>(sway), treesPresent, lampShadows ? 1u : 0u, lampMoverMask};
     const auto existing = std::find_if(s.sunParams.begin(), s.sunParams.end(),
         [&](const State::SunParamsSlice& entry) { return entry.params == params; });
     FrameAlloc slice;

@@ -27,8 +27,13 @@ inline constexpr float kFovMargin = 1.05f;
 
 // LIGHTS-R4: lightType bit 3 = a mover's lamp (gos_terrain_lighting.h kPoolMoverLampBit; lockstep).
 inline constexpr uint32_t kMoverLampBit = 1u << 3;
-// Bit 2 marks a night mech lamp with short contact shadows (light_pool_attenuation.hglsl).
+// Bit 2 marks a night mech lamp (gos_terrain_lighting.cpp). Its lamp sits on the mech's hull, so its near plane is set
+// past the hull (kContactNear) instead of at the housing: the mech no longer shadows its own beam while everything
+// beyond the hull (its arms, other mechs, buildings, trees) casts over the lamp's full reach.
 inline constexpr uint32_t kContactBit = 1u << 2;
+inline constexpr float kContactNear = 30.0f;
+// The near plane of a tile's projection. Lockstep with lpa_localShadow.
+inline constexpr float nearPlane(uint32_t packed) { return (packed & kContactBit) ? kContactNear : kNear; }
 
 // One tile's light: the pool record fields the projection is built from. key identifies the light AND its
 // projection, so a tile whose key is unchanged keeps its baked static casters.
@@ -74,8 +79,9 @@ inline void lightMatrix(const Tile& tile, float m[16]) {
     r[0] /= rl; r[1] /= rl; r[2] /= rl;
     const float u[3] = {r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]};
     const float t = tanHalf(tile.packedType);
-    const float F = tile.farDistance > kNear + 1.0f ? tile.farDistance : kNear + 1.0f;
-    const float A = F / (F - kNear), B = -F * kNear / (F - kNear);
+    const float N = nearPlane(tile.packedType);
+    const float F = tile.farDistance > N + 1.0f ? tile.farDistance : N + 1.0f;
+    const float A = F / (F - N), B = -F * N / (F - N);
     const float* p = tile.pos;
     const float dr = r[0] * p[0] + r[1] * p[1] + r[2] * p[2];
     const float du = u[0] * p[0] + u[1] * p[1] + u[2] * p[2];
@@ -165,7 +171,7 @@ template <class Leaf>
 inline void pickTileCasters(const std::vector<Leaf>& leaves, const Tile& T, std::vector<uint32_t>& pick) {
     float aim[3];
     decodeAim(T.packedType, aim);
-    const float reach = ((T.packedType & kContactBit) ? std::min(T.farDistance, 160.0f) : T.farDistance) + 40.0f;
+    const float reach = T.farDistance + 40.0f;
     pick.clear();
     for (uint32_t i = 0; i < leaves.size(); ++i) {
         const float* m = leaves[i].modelMatrix;

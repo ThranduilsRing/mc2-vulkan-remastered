@@ -1,11 +1,14 @@
 #ifndef MC2_FOG_FROXEL_GLSL
 #define MC2_FOG_FROXEL_GLSL
-// Slice boundaries are quadratic in distance from the near plane. RGB stores
-// accumulated incident scattering and A stores one minus transmittance.
+// Slice boundaries are quadratic in distance from the near plane. A stores one minus transmittance from the eye;
+// RGB is unused (the lamps' in-scatter is integrated per pixel by the composite).
+// std140, lockstep with vulkan_post_fog_native.cpp FroxelParams (240 B).
 layout(set = 0, binding = 1, std140) uniform FroxelParams {
     mat4 invViewProj;
     ivec4 grid; // xyz dimensions, w = range in world units
     vec4 medium; // density per world unit, anisotropy, shaft intensity, unused
+    ivec4 shaft; // x = coned pool lights listed in shaftLights
+    uvec4 shaftLights[8]; // pool indices of the coned lights in view, nearest first, four per vector
 } volume;
 
 vec3 fogWorldAt(vec2 ndc, float depth) {

@@ -1,3 +1,3 @@
 {"schema_v":1,"mission":"mc2_05","_note":"night-fog-streaks-2 pan: A then B (B reached by a camera move)","bookmarks":[
-{"name":"pan_a","pos":[4958.4277,-3623.5823,242.7574],"rot":-151.9577,"proj":6,"alt":1000},
-{"name":"pan_b","pos":[4958.4277,-3623.5823,242.7574],"rot":-136.9577,"proj":6,"alt":1000}]}
+{"name":"pan_a","pos":[4958.4277,-3623.5823,242.7574],"rot":-151.9577,"proj":6,"alt":1000,"covers":["night_fog","searchlight_beam"]},
+{"name":"pan_b","pos":[4958.4277,-3623.5823,242.7574],"rot":-136.9577,"proj":6,"alt":1000,"covers":["night_fog","searchlight_beam","camera_pan_history"]}]}

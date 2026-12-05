@@ -1,22 +1,141 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#define PREC highp
+#define TERRAIN_RESOURCE_SET 1
+#define TERRAIN_OBJECT_RECEIVER 1
+#include "include/terrain_frame_vk.glsl"
 #include "include/fog_froxel.glsl"
+#include "include/fog_medium.glsl"
 
+// Night fog composite. Extinction comes from the froxel grid (smooth: no lights in it); the coned lamps' in-scatter is
+// integrated along this pixel's own ray, so the glow and the shafts have no froxel slice or column steps.
 layout(location = 0) in vec2 TexCoord;
 layout(location = 0) out vec4 outFog;
 layout(set = 0, binding = 0) uniform sampler2D depthTex;
 layout(set = 0, binding = 5) uniform sampler3D scattering;
 
+const int kShaftSamples = 12;
+
+float froxelOpacity(vec2 pixel, float t) {
+    float slice = sqrt(clamp(t / float(volume.grid.w), 0.0, 1.0)) * float(volume.grid.z - 1);
+    return textureLod(scattering, vec3(pixel, slice + 0.5) / vec3(textureSize(scattering, 0)), 0.0).a;
+}
+
+// In-scatter of one coned lamp along origin + t * ray, t in [0, tMax]: sigma(t) * T(t) * profile * phase * shadow.
+// Mech lamps (mover bit) keep the -1 two-lobe profile on the 0.42-narrowed receiver cone. Searchlights and building
+// lamps light the air only in their drawn core (the receiver cone widens it for ground spill, cone_glow.cpp
+// ConfigureBeamLight: outer = clamp(2 * core + 12, 25, 60) deg), carrying the cone's flux (gain) with a gentle
+// fall along the beam, so a beam reads as a shaft instead of a dim wide wash.
+vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixel, float jitter) {
+    uint packed = light.lightType;
+    float reach = light.farDistance;
+    vec3 offset = origin - light.position;
+    float b = dot(offset, ray);
+    float disc = b * b - (dot(offset, offset) - reach * reach);
+    if (disc <= 0.0) return vec3(0.0);
+    float lo = max(-b - sqrt(disc), 0.0);
+    float hi = min(-b + sqrt(disc), tMax);
+    if (hi <= lo) return vec3(0.0);
+
+    vec3 aim = lpa_spotAim(packed);
+    float packedCos = float(packed >> 24u) / 255.0;
+    bool mechLamp = (packed & 8u) != 0u;
+    float coreAngle = 0.0, rimAngle = 0.0, gain = 1.0, edge;
+    if (mechLamp) {
+        edge = mix(1.0, packedCos, 0.42);
+    } else {
+        float outerAngle = lpa_acos01(packedCos);
+        coreAngle = clamp((outerAngle - radians(12.0)) * 0.5, radians(4.0), radians(24.0));
+        rimAngle = coreAngle * 1.4;
+        edge = cos(rimAngle);
+        gain = clamp((1.0 - packedCos) / (1.0 - cos(coreAngle)), 1.0, 12.0);
+    }
+
+    // Clip the span to the forward cone: points inside satisfy a*t*t + 2*bq*t + c >= 0 in front of the apex.
+    float edge2 = edge * edge;
+    float axisOffset = dot(aim, offset);
+    float axisRay = dot(aim, ray);
+    if (abs(axisRay) > 1e-6) {
+        float apex = -axisOffset / axisRay;
+        if (axisRay > 0.0) lo = max(lo, apex); else hi = min(hi, apex);
+    } else if (axisOffset <= 0.0) return vec3(0.0);
+    float a = axisRay * axisRay - edge2;
+    float bq = axisOffset * axisRay - edge2 * b;
+    float c = axisOffset * axisOffset - edge2 * dot(offset, offset);
+    if (abs(a) < 1e-6) {
+        if (bq > 0.0) lo = max(lo, -0.5 * c / bq);
+        else if (bq < 0.0) hi = min(hi, -0.5 * c / bq);
+        else if (c < 0.0) return vec3(0.0);
+    } else {
+        float discriminant = bq * bq - a * c;
+        if (discriminant <= 0.0) {
+            if (a < 0.0) return vec3(0.0);
+        } else {
+            float root = sqrt(discriminant);
+            float first = (-bq - root) / a;
+            float second = (-bq + root) / a;
+            if (a < 0.0) {
+                lo = max(lo, second);
+                hi = min(hi, first);
+            } else if (axisRay > 0.0) {
+                lo = max(lo, second);
+            } else {
+                hi = min(hi, first);
+            }
+        }
+    }
+    if (hi <= lo) return vec3(0.0);
+
+    float g = volume.medium.y;
+    float dt = (hi - lo) / float(kShaftSamples);
+    float sum = 0.0;
+    for (int j = 0; j < kShaftSamples; ++j) {
+        float t = lo + (float(j) + jitter) * dt;
+        vec3 world = origin + t * ray;
+        float sigma = fogDensity(world);
+        if (sigma <= 0.0) continue;
+        vec3 delta = offset + t * ray;
+        float len = max(length(delta), 1e-3);
+        vec3 fromLamp = delta / len;
+        float cosAxis = dot(aim, fromLamp);
+        float range = len / reach;
+        float profile;
+        if (mechLamp) {
+            float align = (cosAxis - edge) / (1.0 - edge);
+            float cone = 0.24 * smoothstep(0.0, 0.56, align) + 0.76 * smoothstep(0.69, 0.95, align);
+            profile = cone * (1.0 - smoothstep(0.65, 1.0, range)) / (1.0 + 12.0 * range * range);
+        } else {
+            float cone = 1.0 - smoothstep(coreAngle, rimAngle, lpa_acos01(cosAxis));
+            profile = gain * cone * (1.0 - smoothstep(0.7, 1.0, range)) / (1.0 + 2.0 * range);
+        }
+        if (profile <= 0.0) continue;
+        // Broad forward scattering retains visible side-on light at gameplay angles.
+        float phase = (1.0 - g * g) * pow(1.0 + g * g + 2.0 * g * dot(fromLamp, ray), -1.5);
+        float transmittance = 1.0 - froxelOpacity(pixel, t);
+        sum += sigma * transmittance * profile * phase * lpa_localShadow(world, light.position, packed, reach);
+    }
+    return light.color * light.intensity * (sum * dt);
+}
+
 void main() {
     vec2 ndc = TexCoord * 2.0 - 1.0;
     float depth = texelFetch(depthTex, ivec2(gl_FragCoord.xy), 0).r;
     float froxelRange = float(volume.grid.w);
+    vec3 origin = fogWorldAt(ndc, 1.0);
+    vec3 ray = normalize(fogWorldAt(ndc, 0.5) - origin);
     float distanceWu = froxelRange;
     if (depth > 0.0)
-        distanceWu = distance(fogWorldAt(ndc, depth), fogWorldAt(ndc, 1.0));
-    float slice = sqrt(clamp(distanceWu / froxelRange, 0.0, 1.0)) * float(volume.grid.z - 1);
+        distanceWu = min(distance(fogWorldAt(ndc, depth), origin), froxelRange);
     vec2 pixel = clamp(TexCoord * vec2(volume.grid.xy), vec2(0.5), vec2(volume.grid.xy) - 0.5);
-    outFog = texture(scattering, vec3(pixel, slice + 0.5) / vec3(textureSize(scattering, 0)));
+    // Fixed screen-space offset of the shaft samples (interleaved gradient noise): shadow edges inside a beam
+    // become fine grain instead of bands. Spatial only, the same every frame.
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 inScatter = vec3(0.0);
+    for (int k = 0; k < volume.shaft.x; ++k) {
+        uint i = volume.shaftLights[k >> 2][k & 3];
+        if (int(i) >= uT.numPoolLights) continue;
+        inScatter += lampInScatter(poolLights[i], origin, ray, distanceWu, pixel, jitter);
+    }
     // Keep the existing night grade through the haze while compositing the lit shafts.
-    outFog.a *= 0.4;
+    outFog = vec4(inScatter * volume.medium.z, froxelOpacity(pixel, distanceWu) * 0.4);
 }

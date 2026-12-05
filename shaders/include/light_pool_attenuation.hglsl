@@ -98,7 +98,8 @@ float lpa_localShadow(vec3 wp, vec3 lightPos, uint packed, float farD)
     float tanHalf = sqrt(max(1.0 - c * c, 1e-6)) / max(c, 1e-3) * 1.05;
     vec3 d = wp - lightPos;
     float z = dot(d, f);
-    const float kNear = 12.0;   // clips the lamp's own housing (local_light_shadow.h kNear)
+    // The near plane clips the lamp's own housing, or a night mech lamp's whole hull (local_light_shadow.h nearPlane).
+    float kNear = (packed & 4u) != 0u ? 30.0 : 12.0;
     if (z <= kNear) return 1.0;
     vec2 ndc = vec2(dot(d, r), dot(d, u)) / (z * tanHalf);
     if (abs(ndc.x) >= 1.0 || abs(ndc.y) >= 1.0) return 1.0;
@@ -114,14 +115,18 @@ float lpa_localShadow(vec3 wp, vec3 lightPos, uint packed, float farD)
     // shadowing the ground under them while props and trees (tens of units tall) still cast.
     float bias = 3.0 + 0.06 * z;
     vec4 lit = step(vec4(z - bias), zs);
-    if ((packed & 4u) != 0u)   // Night mech lamp (local_light_shadow.h kContactBit).
-        lit = mix(lit, vec4(1.0), smoothstep(vec4(35.0), vec4(85.0), vec4(z) - zs));
     vec2 w = fract(uv * vec2(2048.0, 1024.0) - 0.5);
     return mix(mix(lit.w, lit.z, w.x), mix(lit.x, lit.y, w.x), w.y);
 #else
     return 1.0;
 #endif
 }
+// LOCAL-LIGHTS-RT: receivers built with ray-traced sun shadows also trace a lamp that holds no atlas tile (omni pole and
+// building lamps, coned lamps past the atlas' nearest few). Defined in rt_sun_shadow.glsl; 1.0 when the player option is off.
+#if defined(MC2_RT_SUN_SHADOWS) && !defined(MC2_RT_SUN_BAKE)
+#define MC2_RT_POINT_SHADOWS 1
+float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed);
+#endif
 // Shared incident local light: radial fade, spot cone and local visibility.
 // Material response and mover/contact composition remain with the receiver.
 bool lpa_evaluate(vec3 wp, vec3 lightPos, uint packed, bool mover,
@@ -133,6 +138,11 @@ bool lpa_evaluate(vec3 wp, vec3 lightPos, uint packed, bool mover,
     falloff = lpa_spotCone(delta, packed, len, farD, falloff);
     if (falloff <= 0.0) return false;
     falloff *= lpa_localShadow(wp, lightPos, packed, farD);
+#ifdef MC2_RT_POINT_SHADOWS
+    // A mover's own glow (mover) rides inside its hull and is never traced; a lamp under 1/255 is not worth a ray.
+    if (!mover && ((packed >> 4) & 15u) == 0u && falloff > 0.004)
+        falloff *= lpa_rtLampVisibility(wp, lightPos, len, packed);
+#endif
     return true;
 }
 #endif
