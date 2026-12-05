@@ -408,10 +408,11 @@ TEST_CASE("ktx2: packed textures decode to their source pixels (PACK_ROUNDTRIP_D
 }
 
 TEST_CASE("ktx2 legacy rebuild: a BC5 / BC7 recook hands legacy readers decoded TGA pixels") {
-    // "MC2SRC\0tga 4 8" is the marker the packer keeps from the lossless original (tga, 4 channels, descriptor 8).
+    // "MC2SRC\0tga 32 8" is the marker the packer keeps from the lossless original: a TGA, 32 bits per pixel,
+    // descriptor 8 (tools/assets/pack_assets.py writes f'tga {bpp} {desc}').
     for (uint32_t fmt : {141u, 145u}) {
         auto file = makeKtx2(fmt, 4, 4, 16);
-        const std::string kv = std::string("MC2SRC\0tga 4 8", 14) + '\0';
+        const std::string kv = std::string("MC2SRC\0tga 32 8", 15) + '\0';
         std::vector<uint8_t> kvd(4 + kv.size());
         putU32(kvd, 0, (uint32_t)kv.size());
         std::memcpy(kvd.data() + 4, kv.data(), kv.size());
