@@ -1082,6 +1082,11 @@ def pack_release_loose(source, root, stock, stock_index, savings, superseded=Non
                 if name == entry.filename:
                     savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + entry.compress_size
                 continue
+            if is_release_excluded_tree_tier(name):
+                rejected.add(name.lower())
+                if name == entry.filename:
+                    savings[EXCLUDED_TREE_TIERS] = savings.get(EXCLUDED_TREE_TIERS, 0) + entry.compress_size
+                continue
             with archive.open(entry) as payload:
                 if _inspect(name, payload, reject_archives=True):
                     rejected.add(name.lower())
@@ -1195,6 +1200,14 @@ def is_release_excluded_sky(rel):
 
 
 EXCLUDED_TREES = "Updated Trees content excluded"
+EXCLUDED_TREE_TIERS = "tree atlases in tgl 256/512/1024 excluded"
+
+
+def is_release_excluded_tree_tier(rel):
+    """Owner 12-04 ("we don't need or use the 1024 tree texture. Or the 256 or 512"): the engine reads object textures
+    only from data/tgl/<ObjectTextureSize>/, which defaults to 128 (mclib/bdactor.cpp), so the tree atlases (cp_*, a_cp_*
+    and the cook.json receipt) in the 256/512/1024 tiers never load. tgl/32, 64 and 128 and non-tree textures stay."""
+    return re.fullmatch(r"data/tgl/(256|512|1024)/((a_)?cp_[^/]+|cook\.json)", rel.replace(chr(92), "/").lower()) is not None
 
 
 def prune_release_updated_trees(directory):
@@ -1353,6 +1366,9 @@ def pack_release_base(root, source_paks):
                 path.unlink()
             elif is_release_excluded_sky(rel):
                 savings[EXCLUDED_SKY] = savings.get(EXCLUDED_SKY, 0) + path.stat().st_size
+                path.unlink()
+            elif is_release_excluded_tree_tier(rel):
+                savings[EXCLUDED_TREE_TIERS] = savings.get(EXCLUDED_TREE_TIERS, 0) + path.stat().st_size
                 path.unlink()
             else:
                 prune_release_file(path, rel)
