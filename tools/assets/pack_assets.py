@@ -940,8 +940,12 @@ def prune_release_updated_trees(directory):
         return 0
     models = json.loads(manifest.read_text(encoding="utf-8"))
 
-    def is_tree(record):
-        return any(isinstance(value, str) and value.lower() == "tree" for value in record.values())
+    def is_tree(node):   # the class sits in the record's match block
+        if isinstance(node, dict):
+            return any(is_tree(value) for value in node.values())
+        if isinstance(node, list):
+            return any(is_tree(value) for value in node)
+        return isinstance(node, str) and node.lower() == "tree"
 
     def folders(node, out):
         if isinstance(node, dict):
