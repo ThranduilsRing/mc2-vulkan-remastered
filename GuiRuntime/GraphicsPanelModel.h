@@ -137,6 +137,9 @@ inline Preset detectPreset(const RenderOptions& r, const Toggles& t) {
     return Preset::Custom;
 }
 
+// The ray-traced rows: forced off (and shown disabled) on a card without ray queries.
+inline bool rowNeedsRayTracing(const Row& row) { return row.rb == &RenderOptions::rtSunShadows || row.rb == &RenderOptions::rtTreeShadows; }
+
 // Value access for one row, as an int (bool rows 0/1). Sliders use the float member directly.
 inline int rowValue(const Row& row, const RenderOptions& r, const Toggles& t) {
     if (row.rb) return r.*row.rb ? 1 : 0;

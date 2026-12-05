@@ -38,6 +38,7 @@
 #include "vk_one_shot.h"
 #include "Gates/gate.h"
 #include "Gates/gate_cold.h"   // str<>()
+#include "Gates/render_options.h"   // setDevice: the picked card, for the automatic quality pick and the RT-unsupported rule
 
 #include "vk_mem_alloc.h"
 
@@ -711,6 +712,14 @@ bool VulkanContext::init(bool wantPresent) {
             ctxlog("vk caps report write failed");
         rtSel_ = profile::selectRt(caps);
         rtCaps_ = caps.rt;
+        {
+            VkPhysicalDeviceProperties dp{}; vkGetPhysicalDeviceProperties(phys_, &dp);
+            VkPhysicalDeviceMemoryProperties dm{}; vkGetPhysicalDeviceMemoryProperties(phys_, &dm);
+            mc2::options::DeviceInfo info;
+            info.name = dp.deviceName; info.type = static_cast<int>(dp.deviceType); info.vramBytes = pick->vram; info.rayQuery = rtSel_.rayQuery;
+            info.unifiedMemory = dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || dp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU || dm.memoryHeapCount == 1;
+            mc2::options::setDevice(std::move(info));
+        }
         profileLog(profile::formatRtLine(caps, rtSel_));
         extDeny = mc2::gate::str<"MC2_VK_EXT_DENY">();
         extSel_ = profile::selectExt(caps, extDeny);

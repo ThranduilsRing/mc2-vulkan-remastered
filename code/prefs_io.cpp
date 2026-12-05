@@ -3,11 +3,13 @@
 // Copyright (C) Microsoft Corporation. All rights reserved.
 #include "mc2_czstring.h"
 #include "platform_str.h"
+#include <cstring>
 #include "prefs.h"
 #include "Gates/gate.h"
 #include "net/user_paths.h"
 #include "Gates/preferences_cfg.h"
 #include "Gates/render_options_publish.h"
+#include "GuiRuntime/AutoQuality.h"
 static const std::vector<mc2::mods::Addon>& installedAddons() {
     static const auto addons = mc2::mods::catalogue("mods");
     return addons;
@@ -79,6 +81,7 @@ int CPrefs::load(mc2::czstring name) {
         for (const auto& id : mc2::mods::split(mc2::rules::newCampaignDefaults().mods))
             if (!mc2::mods::selected(gameRules.mods, id)) mc2::mods::toggle(gameRules.mods, id);
     }
+    autoPickGraphics();
     loadedValues_ = snapshotValues();
     // Startup reads these before SoundSystem exists; loading the defaults-screen draft must not publish it.
     if (this == &prefs) mc2::options::runtimePreferences() = static_cast<const mc2::options::Preferences&>(*this);
@@ -86,6 +89,35 @@ int CPrefs::load(mc2::czstring name) {
     loadedKeyboard_ = preferenceHotKeysFingerprint();
 #endif
     return 0;
+}
+
+// First launch (no saved graphics settings): choose the preset from the graphics card. A saved choice is never touched. Harness runs keep their own
+// explicit settings, so they skip the pick unless the override channel asks for it (MC2_OPTIONS_OVERRIDE=AutoQuality=1). One log line per process.
+void CPrefs::autoPickGraphics() {
+    namespace aq = mc2::options::autoquality;
+    static bool s_logged = false;
+    const bool report = !s_logged;
+    const auto& dev = mc2::options::g_device;
+    const bool harness = mc2::gate::get<"MC2_WINDOW_OFFSCREEN">() || mc2::gate::get<"MC2_SMOKE_MODE">() || mc2::gate::get<"MC2_NO_CURSOR_GRAB">();
+    const bool saved = aq::hasSavedGraphics(sourceText_);
+    const char* source = saved ? "saved" : (harness && !mc2::options::g_autoQualityForced) ? "harness" : !dev.known ? "no_device" : "first_launch";
+    aq::g_chosen = {};
+    mc2::options::gfxpanel::Toggles t{pilotVideos, useShadows, useNonWeaponEffects, useHighObjectDetail, asyncMouse};
+    aq::Pick pick;
+    if (!std::strcmp(source, "first_launch")) {
+        pick = aq::pickPreset(dev);
+        aq::applyPick(pick, render, t);
+        useShadows = t.objectShadows; useNonWeaponEffects = t.nonWeaponFx; useHighObjectDetail = t.highObjectDetail;
+        aq::g_chosen = {true, pick};
+    }
+    if (!report) return;
+    s_logged = true;
+    const auto shown = aq::shownPreset(render, t, dev);
+    mc2::fmt::print_err("[AUTO_QUALITY v1] gpu=\"{}\" device_type={} vram_mib={} unified={} rt={} source={} tier={} preset={}{} render_scale={:g} why={}
+",
+        mc2::fmt::safe(dev.name.c_str()), dev.type, dev.vramBytes / aq::kMiB, dev.unifiedMemory ? 1 : 0, dev.rayQuery ? 1 : 0, source, static_cast<int>(pick.tier),
+        mc2::options::gfxpanel::kPresetNames[static_cast<int>(shown.preset)], shown.textureAuto ? "(textures:auto)" : "", render.renderScale,
+        mc2::fmt::safe(aq::g_chosen.active ? pick.why : saved ? "saved graphics settings" : "not chosen"));
 }
 
 std::expected<void, int> CPrefs::save() {

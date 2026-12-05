@@ -126,6 +126,7 @@ add_executable(mc2_tests
     test_spawn_tree_clear.cpp
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
+    test_auto_quality.cpp
     test_campaign_menu.cpp
     test_save_dir.cpp
     test_campaign_preview.cpp
