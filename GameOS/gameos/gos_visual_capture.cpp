@@ -724,6 +724,64 @@ void restore_camera_pose() {
 
 }  // namespace
 
+// ---------------------------------------------------------------------------
+// FRAME-SEQUENCE: MC2_CAMERA_PARK="x,y,rot,proj,alt@F>x1,y1,rot1,proj1,alt1+N" with MC2_VISUAL_CAPTURE_DIR
+// (and no bookmark file) writes N+1 PNGs seq_0000.png.. of the LIVE sim (units keep moving) while the camera
+// pans linearly from the park pose to the end pose. WHY: popping, lag and shimmer show only across frames,
+// and the bookmark sweep freezes the sim. One PNG per readback: a request is in flight for a few frames, so
+// consecutive PNGs are a few render frames apart (the sidecar records each one's frame number and rendered pose).
+// ---------------------------------------------------------------------------
+namespace {
+struct SeqCfg {
+    bool parsed = false, enabled = false;
+    long startFrame = 300;
+    int n = 0;                 // captures after the first
+    float a[5] = {0, 0, 0, 0, 0}, b[5] = {0, 0, 0, 0, 0};
+    int taken = 0;
+};
+SeqCfg g_seq;
+
+void parse_seq_cfg() {
+    if (g_seq.parsed) return;
+    g_seq.parsed = true;
+    const std::string text = mc2::gate::str<"MC2_CAMERA_PARK">();
+    const size_t gt = text.find('>');
+    if (gt == std::string::npos) return;
+    parse_capture_cfg();
+    if (!g_cap.dir) return;
+    const size_t at = text.find('@');
+    const bool atFirst = at != std::string::npos && at < gt;
+    if (atFirst) g_seq.startFrame = atol(text.c_str() + at + 1);
+    const size_t plus = text.find('+', gt);
+    if (plus == std::string::npos) return;
+    g_seq.n = atoi(text.c_str() + plus + 1);
+    const std::string head = text.substr(0, atFirst ? at : gt);
+    const std::string tail = text.substr(gt + 1, plus - gt - 1);
+    if (g_seq.n < 1 || sscanf(head.c_str(), "%f,%f,%f,%f,%f", &g_seq.a[0], &g_seq.a[1], &g_seq.a[2], &g_seq.a[3], &g_seq.a[4]) != 5) return;
+    if (sscanf(tail.c_str(), "%f,%f,%f,%f,%f", &g_seq.b[0], &g_seq.b[1], &g_seq.b[2], &g_seq.b[3], &g_seq.b[4]) != 5) return;
+    g_seq.enabled = true;
+    mc2::fmt::print_err("[VISUAL_CAPTURE v1] sequence armed start_frame={:d} captures={:d} dir={}\n", mc2::fmt::as_i32(g_seq.startFrame), mc2::fmt::as_i32(g_seq.n + 1), mc2::fmt::safe(g_cap.dir));
+}
+
+bool seq_active() {
+    parse_seq_cfg();
+    parse_replay_cfg();
+    return g_seq.enabled && g_seq.taken <= g_seq.n && g_replay.path == nullptr;
+}
+
+void seq_set_pose(int k) {
+    if (!eye) return;
+    const float t = g_seq.n > 0 ? static_cast<float>(k) / static_cast<float>(g_seq.n) : 0.0f;
+    float v[5];
+    for (int i = 0; i < 5; ++i) v[i] = g_seq.a[i] + (g_seq.b[i] - g_seq.a[i]) * t;
+    glm::vec3 p; p.x = v[0]; p.y = v[1]; p.z = 0.0f;
+    eye->setPosition(p, false);
+    glm::vec3 rot; rot.x = v[3]; rot.y = v[2]; rot.z = v[4];
+    eye->setRotation(rot);
+}
+
+}  // namespace
+
 namespace gos { namespace visual_capture {
 
 bool active() {
@@ -739,7 +797,7 @@ bool active() {
     const bool capActive = (!bookmarkConfigured && g_cap.frame >= 0 &&
                             g_cap.dir && !g_cap.done);
     const bool replayActive = (g_replay.path != nullptr && !g_replay.finished);
-    return capActive || replayActive;
+    return capActive || replayActive || seq_active();
 }
 
 }}  // namespace gos::visual_capture (reopened below)
@@ -782,7 +840,8 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
     const bool capActive = (!bookmarkConfigured && g_cap.frame >= 0 &&
                             g_cap.dir && !g_cap.done);
     const bool replayActive = (g_replay.path != nullptr && !g_replay.finished);
-    if (!capActive && !replayActive) return;       // zero-cost unset path
+    const bool seqActive = seq_active();
+    if (!capActive && !replayActive && !seqActive) return;       // zero-cost unset path
 
     // Only ride the smoke harness (no new driver). Outside smoke mode, do
     // nothing (mission name / seed determinism is only defined there).
@@ -791,6 +850,23 @@ void onPostRenderFrame(unsigned int frame, int sceneW, int sceneH) {
 
     const std::string mission = SmokeMode::state().mission.empty()
         ? std::string("unknown") : SmokeMode::state().mission;
+
+    // ---- (0) frame sequence: live sim, scripted camera pan (see SeqCfg) -----
+    if (seqActive) {
+        if (g_vkReq.pending) {
+            if (++g_vkReq.heldFrames >= kMaxCaptureHold) {
+                mc2::fmt::print_err("[VISUAL_CAPTURE v1] WARN no present readback for {} after {:d} frames -- capture dropped\n", g_vkReq.png.c_str(), mc2::fmt::as_u32(kMaxCaptureHold));
+                g_vkReq.pending = false;
+            }
+        } else if (static_cast<long>(frame) >= g_seq.startFrame + 2) {   // the park tick sets the first pose at startFrame; its image is the one after
+            char base[64];
+            mc2::fmt::to_buf(base, "seq_{:04d}", mc2::fmt::as_u32(static_cast<unsigned>(g_seq.taken)));
+            capture_to(g_cap.dir, base, mission, "seq", frame, sceneW, sceneH, static_cast<int>(g_seq.startFrame), /*deterministic=*/false);
+            ++g_seq.taken;
+            if (g_seq.taken <= g_seq.n) seq_set_pose(g_seq.taken);
+        }
+        return;
+    }
 
     // ---- (1) single-frame free-capture primitive (EYEBALL MODE) -----------
     // capActive is already false whenever a bookmark file is configured (see
