@@ -103,3 +103,18 @@ A native importer would need the legacy archive readers, campaign conversion,
 compatibility builders, validation and safe installation now supplied by the
 Python tooling. The release build still needs the importer and Pillow. Players
 only need them to auto-import additional raw campaigns.
+
+## Content warnings and their causes
+
+`tools/campaign_content_check.py <mods dir> --base <stock data/objects>` lists the engine's two load-time content
+warnings for every campaign without launching the game. The importer then repairs each campaign it imports, inside that
+campaign only (`repair_chassis_refs`):
+
+| Warning | Cause | Importer rule |
+| --- | --- | --- |
+| missing variant (Clan Eagle, Clan Wars, Volstand, Wolf's Dragoons) | The campaign was written for the Omnitech base, whose chassis tables of stock-named mechs (Atlas, Vulture, Hollander and others) carry more variants than the stock game's. The MCO compatibility layer only carries the mechs stock lacks. | The campaign receives the Omnitech chassis table when it has the referenced variants. |
+| missing variant (MC2X campaigns: Rommel, Jenner IIC, HFD Elemental) | The original download has no such variant either; the engine already uses variant zero. | The mission reference becomes variant zero, so the load is silent and identical. |
+| orphan ammo 205 (Clan Wars, Eagle, Day of Heroes, Desert Fox, Lasko, Mercenary's Star, Volstand, Wolf's Dragoons) | Omnitech chassis carry Machine Gun ammo, but the stock component table the MCO layer runs on retired the Machine Gun (row 105), so the ammo has no weapon and the engine already zeroes it. | The ammo item becomes an empty slot. |
+
+Open: the MCO layer runs on the stock component table, so Omnitech-only components (Machine Gun, double heat sinks,
+several launchers) stay retired. Carrying the Omnitech table would restore them but changes every MCO campaign.
