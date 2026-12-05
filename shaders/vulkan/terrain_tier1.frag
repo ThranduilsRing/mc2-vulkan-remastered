@@ -661,6 +661,9 @@ void main() {
         // fragments skip the material detail-normal fetches, so the two concrete fetches replace them (no net fetch increase).
         vec3 cdSpec = vec3(0.0);
         vec2 cdWpDx = dFdx(v_worldPos.xy), cdWpDy = dFdy(v_worldPos.xy);   // uniform flow, late: nothing extra stays live through the detail-normal block
+#ifdef MC2_RT_SUN_SHADOWS
+        rtSunPixelWorld = min(length(cdWpDx), length(cdWpDy));   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
+#endif
         if (!TS_authoredMaterialsOnly && !TERRAIN_CUT_DETAIL && TS_concreteDetail != 0 && pureConcrete > 0.0) cdApply(cdRoad > 0.5 ? CD_LAYER_ROAD : CD_LAYER_PAD, v_worldPos.xy, cdWpDx, cdWpDy, lightDir, pureConcrete, baseColor, normalLight, cdSpec, N);
         if (roadCoverage > 0.0) {
             // The road follows the real terrain: carry the macro tilt through the detail normal and take the sun
@@ -693,6 +696,19 @@ void main() {
         else if (kCsmDebugMode == 3) { fragColor = vec4(vec3(staticS), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
         else if (kCsmDebugMode == 4) { fragColor = vec4(vec3(dynS), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
         else if (kCsmDebugMode == 5) { fragColor = vec4(vec3(shadow), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
+#ifdef MC2_RT_SUN_SHADOWS
+        // Ray-traced sun paths in isolation: 21 the static props (cache or per-pixel rays), 22 the movers TLAS ray (turrets, mechs).
+        else if (kCsmDebugMode == 21) { fragColor = vec4(vec3(rtSunVisibilityMasked(v_worldPos, shadowN, moverFrame.sun.xyz, 0x04u, false)), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
+        else if (kCsmDebugMode == 22) { fragColor = vec4(vec3(rtSunVisibilityMasked(v_worldPos, shadowN, moverFrame.sun.xyz, 0x02u, false)), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }
+        // 23: which path answers the static-prop sun term: green cache, red traced (texel above the footprint limit), yellow traced
+        // (edge test or height check), blue traced (cache not ready), black back-facing.
+        else if (kCsmDebugMode == 23) {
+            rtSunPath = 0;
+            if (dot(shadowN, moverFrame.sun.xyz) > 0.0) terrainSunVisibility(v_worldPos, moverFrame.sun);
+            const vec3 pathColor[5] = vec3[5](vec3(0.0), vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));
+            fragColor = vec4(pathColor[clamp(rtSunPath, 0, 4)], 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return;
+        }
+#endif
         else if (kCsmDebugMode == 6) { fragColor = vec4(baseColor, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }   // VK-PARITY-F3: albedo (GL MC2_LIGHTING_DEBUG_VIEW=40)
         else if (kCsmDebugMode == 7) { fragColor = vec4(vec3(clamp(dot(N, lightDir), 0.02, 1.0)), 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }   // sun N.L diffuse (GL MC2_LIGHTING_DEBUG_VIEW=sun)
         else if (kCsmDebugMode == 8) { fragColor = vec4(N * 0.5 + 0.5, 1.0); GBuffer1 = vec4(0.5,0.5,1.0,1.0); return; }   // surface normal (GL ...=normal)

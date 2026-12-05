@@ -67,45 +67,47 @@ bool rtSunMoverRayBlocked(vec3 origin, vec3 dir) {
     SUN_QUERY_OCCLUDED(movers)
     return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
-// Soft sun shadow: rays jittered over the sun disk (half-angle tan = moverFrame.sun.w, the raster mover penumbra's own
-// value). The Vogel pattern is rotated per 2 world-unit cell (>= one pixel at play zoom) by interleaved-gradient noise on
-// the cell coordinates: a blue-ish, world-anchored pattern, spatial only, that neither grains per pixel nor swims with the
-// camera. An object-anchored receiver (a mech) takes a fixed rotation, so no world pattern slides over it as it moves.
-// Four rays spread evenly in angle over the golden-angle spiral and spanning the radius set (0.25 .. 0.97 of the disk) decide fully lit or fully shadowed texels; only
-// penumbra texels pay for the other four.
+// Soft sun shadow: rays spread over the sun disk (half-angle tan = moverFrame.sun.w, the raster mover penumbra's own value) on one
+// fixed 16-ray Vogel spiral. A surface receiver takes no rotation: a rotation that changed per 2 world-unit cell drew the penumbra as
+// 2 wu blocks (fog-shadow-fix-3, owner: blotchy stair-stepped shadow edges), and a per-pixel one would grain. With a fixed pattern a
+// penumbra is a smooth 16-level ramp, exact per pixel and world-stable. The valley fog marches far-apart samples through the beam and
+// keeps a per-cell rotation (rtSunCellRotation) so its samples decorrelate.
+// Four rays spread in angle (about 90 degrees apart) and over the outer half of the disk decide fully lit or fully shadowed pixels;
+// only penumbra pixels pay for the other twelve.
 struct SunRing { vec3 L; vec3 T; vec3 B; vec3 origin; float rot; float tanT; };
-const int kSunRayOrder[8] = int[8](3, 1, 7, 5, 0, 2, 4, 6);
-float rtSunCellNoise(vec3 worldPos) {
+const int kSunRays = 16;
+const int kSunRayOrder[16] = int[16](13, 6, 4, 15, 0, 1, 2, 3, 5, 7, 8, 9, 10, 11, 12, 14);
+float rtSunCellRotation(vec3 worldPos) {
     ivec3 c = ivec3(floor(worldPos * 0.5));
     vec2 q = vec2(float(c.x + 37 * c.z), float(c.y + 17 * c.z));
-    return fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715))));
+    return fract(52.9829189 * fract(dot(q, vec2(0.06711056, 0.00583715)))) * 6.2831853;
 }
-SunRing rtSunRing(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored, float tanT) {
+SunRing rtSunRing(vec3 worldPos, vec3 N, vec3 sun, float rot, float tanT) {
     SunRing g;
     g.L = normalize(sun);
     g.T = normalize(cross(g.L, abs(g.L.z) < 0.99 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
     g.B = cross(g.L, g.T);
-    g.rot = objectAnchored ? 0.0 : rtSunCellNoise(worldPos) * 6.2831853;
+    g.rot = rot;
     g.origin = worldPos + N * 0.5;
     g.tanT = tanT;
     return g;
 }
 vec3 rtSunRayDir(SunRing g, int i) {
     float a = g.rot + 2.39996323 * float(i);
-    float r = sqrt((float(i) + 0.5) * 0.125);
+    float r = sqrt((float(i) + 0.5) / float(kSunRays));
     return normalize(g.L + g.tanT * r * (cos(a) * g.T + sin(a) * g.B));
 }
 float rtSunVisibilityRing(SunRing g, float floorFactor, float ceiling) {
     int blocked = 0;
-    for (int k = 0; k < 8; ++k) {
+    for (int k = 0; k < kSunRays; ++k) {
         if (rtSunRayBlocked(g.origin, rtSunRayDir(g, kSunRayOrder[k]))) ++blocked;
         if (k == 3) {
             if (blocked == 0 || blocked == 4) return blocked == 0 ? 1.0 : 0.0;
-            // Even if the four remaining rays hit, the result cannot beat the ceiling.
-            if (mix(floorFactor, 1.0, float(4 - blocked) * 0.125) >= ceiling) return 1.0;
+            // Even if every remaining ray hits, the result cannot beat the ceiling.
+            if (mix(floorFactor, 1.0, float(4 - blocked) / float(kSunRays)) >= ceiling) return 1.0;
         }
     }
-    return 1.0 - float(blocked) * 0.125;
+    return 1.0 - float(blocked) / float(kSunRays);
 }
 // Movers (mechs, vehicles) cast a SHARP shadow: one hard ray along the true sun direction, no jitter, no penumbra (owner 11-28). Static props keep the
 // soft penumbra above. Visibility of the receiver for the masks asked: the penumbra rays of the static props, the single ray of the movers.
@@ -190,7 +192,7 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
 float rtSunMoverVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
     if (dot(N, sun) <= 0.0) return 1.0;
-    SunRing g = rtSunRing(worldPos, N, sun, objectAnchored, moverFrame.sun.w);
+    SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
     float v = 1.0;
     if ((rayMask & 0x04u) != 0u && RT_SUN_PROP_MASK != 0) {
         v = terrainSunVisibility(worldPos, moverFrame.sun);
@@ -212,7 +214,7 @@ float rtSunShadowFactorCeil(vec3 worldPos, vec3 N, vec3 sun, bool objectAnchored
     float f = ceiling;
     if (!needS && !needM) return f;
     if (dot(N, sun) <= 0.0) return f;
-    SunRing g = rtSunRing(worldPos, N, sun, objectAnchored, moverFrame.sun.w);
+    SunRing g = rtSunRing(worldPos, N, sun, 0.0, moverFrame.sun.w);
     if (needM) f = min(f, mix(mf, 1.0, rtSunMoverVisibility(g)));
     if (needS && sf < f) {
         float visibility = objectAnchored ? -1.0 : terrainSunVisibility(worldPos, moverFrame.sun);

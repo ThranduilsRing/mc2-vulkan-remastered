@@ -10,6 +10,7 @@
 #include "vk_one_shot.h"
 #include "vulkan_mech_island.h"
 #include "terrain_field_store.h"
+#include "vk_rt_scene.h"
 #include "diagnostic_trace.h"
 #include <tracy/Tracy.hpp>
 #include "../../RenderCore/gpu_abi/GpuMechInstance.h"
@@ -199,14 +200,18 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
         props_.push_back(prop); spheres_.push_back(sphere);
     };
     for (const auto& prop:props) select(prop);
-    // Static buildings receive their own shadow from this map, so they cast into it by day. At night the baked mask has faded them out and the
-    // mover floor would keep a moon shadow the night look does not want from a building.
+    // With the ray-traced sun bound, every caster of this map is traced per pixel instead (rigid props in the movers TLAS, buildings in the
+    // static snapshot, mechs as skinned movers). Its receivers take min(map, ray), so the map's texels drew stair-steps and a filter halo around
+    // the exact ray edge (fog-shadow-fix-3: the turret's blocky shadow); the map stays empty then and serves only the non-RT fallback.
+    const bool rayTraced=mc2vk::rt::scene::sunMoversDemanded() && mc2vk::rt::scene::sunShadowTlas()!=nullptr;
+    // Static buildings receive their own shadow from this map on the non-RT path, so they cast into it by day. At night the baked mask has faded
+    // them out and the mover floor would keep a moon shadow the night look does not want from a building.
     const size_t rigid=props_.size();
-    if (nightShadowFade()<0.5f) for (const auto& prop:buildings) select(prop);
+    if (!rayTraced && nightShadowFade()<0.5f) for (const auto& prop:buildings) select(prop);
     buildingsSelected_=props_.size()-rigid;
     appendMechs(cameraRows,sun,ground_);
     frame_={};
-    frame_.flags[0]=spheres_.empty()?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
+    frame_.flags[0]=spheres_.empty() || rayTraced?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
     frame_.sun[0]=sun.x; frame_.sun[1]=sun.y; frame_.sun[2]=sun.z;
     const float sharp=visualTuning_moverShadowSharpness();
     frame_.sun[3]=std::tan(moverSunAngularRadiusDeg(sharp) * 0.01745329252f);
