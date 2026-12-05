@@ -1,5 +1,6 @@
 #pragma once
 #include "campaign_mods.h"
+#include "../GameOS/gameos/load_scope.h"
 #include <filesystem>
 #include <fstream>
 #include "../3rdparty/include/nlohmann/json.hpp"
@@ -19,7 +20,10 @@ inline std::set<std::string> files(const std::filesystem::path& root, std::strin
     std::error_code ec;
     for (std::filesystem::recursive_directory_iterator it(dir / "data", ec), end; it != end && !ec; it.increment(ec)) {
         if (it->path().filename().string().starts_with('.')) { if (it->is_directory(ec)) it.disable_recursion_pending(); continue; }
-        if (!it->is_regular_file(ec)) continue;
+        if (!it->is_regular_file(ec)) {
+            if (mc2::load::checkpoint) mc2::load::checkpoint();   // a whole add-on tree is walked inside a mod switch: pump per directory
+            continue;
+        }
         auto key = it->path().lexically_relative(dir).generic_string();
         std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         result.insert(std::move(key));

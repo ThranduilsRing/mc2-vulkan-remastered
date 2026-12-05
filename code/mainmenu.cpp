@@ -69,22 +69,57 @@ void coopProofWidget(std::string_view name, float left, float top, float right, 
 // read from the old ones and kept: the VFS index, the string catalog, the model/anim/effect override registries, the appearance types,
 // the weapon effect table, cached textures, the logistics catalog and every front-end screen pointing into it. Object types, compbas, gamesys, ABL brains and
 // terrain load per mission. Not rebuilt: sound banks and fonts, and the gates the game reads once into statics.
-bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mechlopedia) {
-    if (layers == PlayerFrontEnd::ModLayers{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}) return false;
+// A mod-layer switch, and the campaign start or save load riding on it, is a declared load: the window is pumped at every stage
+// checkpoint, the hang dump is held off by those checkpoints, and the SLOW_LOAD limit applies between them. Nests (an outer one owns it).
+// The load is timed from a real pump taken as it opens, so the frame's earlier menu work is judged as a frame, not as load time.
+struct ModSwitchLoad {
+    bool owned = graphics::loading_phase().empty();
+    bool pumped = (graphics::pump_window_events(), true);
+    graphics::HangLoadScope open;
+    explicit ModSwitchLoad(std::string_view phase) {
+        if (!owned) return;
+        graphics::begin_loading_events();
+        graphics::loading_events_phase(phase);   // a string literal: the pump keeps the view
+    }
+    ~ModSwitchLoad() { if (owned) graphics::end_loading_events(); }
+    ModSwitchLoad(const ModSwitchLoad&) = delete;
+    ModSwitchLoad& operator=(const ModSwitchLoad&) = delete;
+};
+// One stage of a switch is done: name the next one in the load-pump rows and pump the window.
+void modSwitchStage(std::string_view phase) {
+    graphics::loading_events_phase(phase);
+    graphics::pump_loading_events();
+}
+// vfsMounted: the caller already mounted these layers and rebuilt the VFS for them (a save validated under its own layers).
+bool switchModLayers(const PlayerFrontEnd::ModLayers& layers, Mechlopedia*& mechlopedia, bool vfsMounted = false) {
+    if (!vfsMounted && layers == PlayerFrontEnd::ModLayers{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()}) return false;
+    const ModSwitchLoad load("mod_switch.drop_screens");
+    graphics::pump_loading_events();
     if (logistics) logistics->dropScreensForModLayers();
     std::unique_ptr<Mechlopedia>(std::exchange(mechlopedia, nullptr)).reset();
     unit_icons::shutdown();
-    PlayerFrontEnd::mountLayers(layers);
-    InitModSearchPaths("./mods/");
+    if (!vfsMounted) {
+        modSwitchStage("mod_switch.vfs");
+        PlayerFrontEnd::mountLayers(layers);
+        InitModSearchPaths("./mods/");
+    }
+    modSwitchStage("mod_switch.strings");
     MC2Strings::ReloadForModLayers();
+    modSwitchStage("mod_switch.overrides");
     ModelOverrideRegistry::reloadForModLayers();
     AnimOverrideRegistry::reloadForModLayers();
     mc2fxdefs::EffectDefRegistry::reloadForModLayers();
+    modSwitchStage("mod_switch.appearance_types");
     Mission::reloadAppearanceTypes();
+    modSwitchStage("mod_switch.weapon_effects");
     if (weaponEffects) { weaponEffects->destroy(); weaponEffects->init("Effects"); }   // kept from boot into the next mission
+    modSwitchStage("mod_switch.textures");
     mc2::textures::flushSources(false);
+    modSwitchStage("mod_switch.logistics");
     if (LogisticsData::instance) LogisticsData::instance->reloadForModLayers();
+    modSwitchStage("mod_switch.screens");
     if (logistics) logistics->buildScreensForModLayers();
+    graphics::pump_loading_events();
     MC2_LOG(Io, Info, "mod layers switched in session: mod={} deps={}", layers.mod, layers.deps);
     return true;
 }
@@ -402,17 +437,24 @@ static std::expected<void, long> loadCampaignSave(FitIniFile& file, Mechlopedia*
 {
 	const auto layers = saveLayers(file);
 	const PlayerFrontEnd::ModLayers previous{PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps()};
+	const ModSwitchLoad load("save_load.mount");
 	if (layers != previous)
 	{
+		// The save is checked under its own layers; that mount is kept when it passes (one VFS rebuild), restored when it fails.
 		PlayerFrontEnd::mountLayers(layers);
 		InitModSearchPaths("./mods/");
+		modSwitchStage("save_load.validate");
 		const auto validated = LogisticsData::preflightModCampaignSave(file);
-		PlayerFrontEnd::mountLayers(previous);
-		InitModSearchPaths("./mods/");
 		if (!validated)
+		{
+			modSwitchStage("save_load.restore");
+			PlayerFrontEnd::mountLayers(previous);
+			InitModSearchPaths("./mods/");
 			return validated;
-		switchModLayers(layers, mechlopedia);
+		}
+		switchModLayers(layers, mechlopedia, true);
 	}
+	modSwitchStage("save_load.campaign");
 	return LogisticsData::instance->load(file);
 }
 
@@ -875,7 +917,9 @@ void MainMenu::update()
 				prefs.gameRules = chosen;	// remembered as the next new campaign's starting point
 				(void)prefs.save();
 				const PlayerFrontEnd::ModLayers mounted{ PlayerFrontEnd::activeModId(), PlayerFrontEnd::activeModDeps() };
+				const ModSwitchLoad load( "campaign_start.mount" );
 				switchModLayers( PlayerFrontEnd::rulesLayers( chosen, std::exchange( rulesFrom, std::nullopt ).value_or( mounted ) ), mechlopedia );	// + the MODS rows' add-ons
+				modSwitchStage( "campaign_start.catalog" );
 				if ( LogisticsData::instance->startNewCampaign( rulesCampaign.c_str() ) )
 				{
 					LogisticsData::instance->setRules( chosen );
