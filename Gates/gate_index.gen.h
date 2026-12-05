@@ -10,7 +10,7 @@
 
 namespace mc2::gate::detail {
 
-inline constexpr std::size_t kGateCount = 410;
+inline constexpr std::size_t kGateCount = 411;
 
 inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_ABL_ARG_GUARD", Kind::Bool, Rule::Lead1, {}},
@@ -353,6 +353,7 @@ inline constexpr IndexEntry kIndex[kGateCount] = {
     {"MC2_UI_SCRIPT", Kind::String, Rule::Std, {}},
     {"MC2_UNIT_DEFINITION_SOURCE", Kind::Enum, Rule::Std, "legacy|generated"},
     {"MC2_UNIT_PROFILE_DATA", Kind::Bool, Rule::Lead0, {}},
+    {"MC2_USER_DIR", Kind::String, Rule::Std, {}},
     {"MC2_VEGETATION_ATLAS", Kind::String, Rule::Std, {}},
     {"MC2_VEGETATION_CARDS", Kind::Bool, Rule::Lead0, {}},
     {"MC2_VEGETATION_DENSITY", Kind::Int, Rule::Prefix, {}},

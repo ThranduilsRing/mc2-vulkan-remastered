@@ -855,6 +855,12 @@ int gameos_main(int argc, char** argv)
 
 #ifndef PLATFORM_WINDOWS
     const auto xdgRoot = [](std::string_view value, std::string_view fallback) {
+        // MC2_USER_DIR (see GetUserDataDirectory) keeps config, cache and state together under one isolated root.
+        if (const std::string userRoot = mc2::gate::str<"MC2_USER_DIR">(); std::filesystem::path(userRoot).is_absolute()) {
+            std::string leaf = std::filesystem::path(fallback).filename().string();
+            if (!leaf.empty() && leaf.front() == '.') leaf.erase(0, 1);
+            return std::filesystem::path(userRoot) / leaf / "mechcommander2";
+        }
         std::filesystem::path root(value);
         if (!root.is_absolute()) {
             const char* home = std::getenv("HOME");
