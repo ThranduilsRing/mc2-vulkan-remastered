@@ -1,4 +1,5 @@
 #include "doctest.h"
+#include <initializer_list>
 #include "object_texture_tier.h"
 
 #include <initializer_list>
