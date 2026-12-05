@@ -141,7 +141,7 @@ def process(x, gpu):
         shutil.rmtree(wd / "sr", ignore_errors=True)
         rc = run_seedvr2(gpu, wd / "in.mkv", wd / "sr", res, log, vt, bl)
         outf = sorted(glob.glob(str(wd / "sr/**/*.png"), recursive=True))
-        if rc == 0 and len(outf) == x["frames"]: ok = True; break
+        if rc == 0 and len(outf) == x["frames"]: ok = True; rec["settings_used"] = dict(vae_tile=vt, blocks_to_swap=bl, attempt=1 if vt == 512 else 2, first_attempt_failed=vt != 512); break
         print(st, "attempt failed rc", rc, "frames", len(outf), flush=True)
     if not ok: return fail("seedvr2 failed or frame count mismatch")
     t_sr = time.time() - t0
@@ -205,6 +205,16 @@ def worker(gpu):
 
 def merge():
     allm = [json.load(open(p)) for p in sorted(MAN.glob("*.json"))]
+    # annotate retries seen in worker logs (workers started before settings_used existed)
+    import re
+    fails = {}
+    for lg in LOGS.glob("worker*.log"):
+        for ln in open(lg, errors="replace"):
+            m = re.match(r"(\S+) attempt failed rc (\d+) frames (\d+)", ln)
+            if m: fails.setdefault(m.group(1), []).append(dict(rc=int(m.group(2)), frames=int(m.group(3)), settings="vae_tile=512 blocks_to_swap=24 (OOM on first attempt)"))
+    for m in allm:
+        s = m["clip"].rsplit(".", 1)[0]
+        if s in fails: m["failed_attempts"] = fails[s]; m.setdefault("settings_used", dict(vae_tile=256, blocks_to_swap=30, attempt=2, first_attempt_failed=True))
     json.dump(dict(settings=SETTINGS, clips=allm), open(ROOT / "manifest.json", "w"), indent=1)
     with open(ROOT / "hd/SHA256SUMS", "w") as f:
         for p in sorted(OUT.glob("*.webm")): f.write(f"{sha256(p)}  data/movies/{p.name}\n")
