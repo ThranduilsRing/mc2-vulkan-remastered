@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <string>
 namespace mc2::platform {
 namespace {
 // The game window may be exclusive fullscreen: a message box behind it is invisible and the process looks hung.
@@ -12,8 +13,15 @@ BOOL CALLBACK hideOwnWindow(HWND hwnd, LPARAM) {
     return TRUE;
 }
 DWORD WINAPI fatalMessageThread(LPVOID text) {
-    MessageBoxA(nullptr, static_cast<const char*>(text), "MechCommander 2",
-                MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+    // The text is UTF-8 (it can name a profile folder with non-ASCII characters): show it through the wide API.
+    const char* utf8 = static_cast<const char*>(text);
+    const int wideCount = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+    std::wstring wide(wideCount > 0 ? static_cast<size_t>(wideCount) : 0, L'\0');
+    if (wideCount > 0) MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide.data(), wideCount);
+    if (wideCount > 0)
+        MessageBoxW(nullptr, wide.c_str(), L"MechCommander 2", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
+    else
+        MessageBoxA(nullptr, utf8, "MechCommander 2", MB_OK | MB_ICONERROR | MB_TOPMOST | MB_SETFOREGROUND);
     return 0;
 }
 }  // namespace

@@ -50,7 +50,7 @@ var.
 **Step 2 — open a Claude Code session in the worktree**
 
 ```
-claude   (from A:\Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\)
+claude   (from A:\Games\mc2-main\)
 ```
 
 The project `.mcp.json` at the worktree root auto-registers `mc2-render-state`.

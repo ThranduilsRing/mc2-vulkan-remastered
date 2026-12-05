@@ -23,6 +23,31 @@ Portions of this software are copyright © 2025 The FreeType Project (https://fr
 
 FFmpeg source: https://github.com/FFmpeg/FFmpeg at n7.1.3-45-g2d6ee37238. Build scripts: https://github.com/BtbN/FFmpeg-Builds (tag autobuild-2026-04-23-13-16).
 
+## Vendored code compiled into the executables
+
+Full licence texts, copied from the vendored sources under `3rdparty/`, are in `licenses/`.
+
+| Library | Licence file |
+|---|---|
+| Vulkan Memory Allocator | licenses/VulkanMemoryAllocator.txt |
+| volk | licenses/volk.txt |
+| vk-bootstrap | licenses/vk-bootstrap.txt |
+| GLM | licenses/glm.txt |
+| stb (stb_image) | licenses/stb.txt |
+| tinyexr (with its OpenEXR notice) | licenses/tinyexr.txt |
+| Basis Universal | licenses/basisu.txt |
+| Zstandard (asset viewer and unit tests only) | licenses/zstd.txt |
+| unordered_dense | licenses/unordered_dense.txt |
+| FastNoiseLite | licenses/FastNoiseLite.txt |
+| Tracy Profiler client v0.13.1 (compiled in) | licenses/Tracy.txt |
+| Tracy client's bundled libbacktrace | licenses/libbacktrace.txt |
+| bcdec | licenses/bcdec.txt |
+| dr_wav | licenses/dr_wav.txt |
+| Assimp (editor and asset viewer) | licenses/assimp.txt |
+| SMAA | licenses/SMAA.txt |
+| CMAA2 | licenses/CMAA2.txt |
+| ImGuizmo | licenses/ImGuizmo.txt |
+
 ## ENet v1.3.18
 MIT License, copyright (c) 2002-2024 Lee Salzman.
 Source: https://github.com/lsalzman/enet/tree/v1.3.18

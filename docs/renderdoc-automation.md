@@ -12,7 +12,7 @@ not duplicate, the two RenderDoc pieces that already shipped:
 
 - **Engine hook** — `GameOS/gameos/gos_rdoc_capture.cpp` (Sketch C, in-process
   `TriggerCapture()` via the `MC2_RDC_*` env gates). See
-  [docs/testing-strategy-engine-hooks.md](testing-strategy-engine-hooks.md)
+  [docs/archive/testing-strategy-engine-hooks.md](archive/testing-strategy-engine-hooks.md)
   "Sketch C -- Tier 5" for the design and the `renderdoc_app.h` vendoring.
 - **Parity orchestrator** — `scripts/renderdoc_capture.py` (launch → capture →
   `renderdoccmd convert` → normalized pipeline-state diff for regression).

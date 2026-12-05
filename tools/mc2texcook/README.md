@@ -6,7 +6,7 @@ Cook tool for MC2 modding.  Converts TGA/PNG/EXR source art to KTX2
 
 ## Requirements
 
-- Python 3.10 or later
+- Python 3.14 or later
 - Pillow: `pip install Pillow`
 
 ## Usage

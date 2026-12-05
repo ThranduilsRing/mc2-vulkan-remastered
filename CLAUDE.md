@@ -34,7 +34,7 @@ py -3 scripts/deploy_payload.py --target game --ninja                         # 
 
 ## Proof
 
-Proof ladder (offline first), lane proof rules and default run lengths: lane-rules section 7. Merge candidate and schedule run the full board:
+**Before you merge** (every agent and model): `CONTRIBUTING.md` section "Before you merge". `py -3 scripts/lane_finish_check.py` must PASS at your final commit, and a test your change makes stale is fixed in the same change. Proof ladder (offline first), lane proof rules and default run lengths: lane-rules section 7. Merge candidate and schedule run the full board:
 
 ```bash
 bash scripts/check-contracts.sh                                # full board (~50-90 s)
@@ -53,6 +53,6 @@ py -3 -B -m pytest scripts/tests/ -q -p no:cacheprovider -n auto   # full suite,
 
 ## Code rules
 
-- C++23 (`MC2_CXX_STANDARD=23`, MSVC `/std:c++latest`), RelWithDebInfo. Full relink after class-layout changes.
+- C++23 (`MC2_CXX_STANDARD=23`, MSVC `/std:c++23preview`), RelWithDebInfo. Full relink after class-layout changes.
 - Tracy zones: 100ns floor, none in per-element hot loops.
 - No emoji in code or logs.

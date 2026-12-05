@@ -36,7 +36,7 @@ playing, and is honest about what works and what isn't fully verified yet.
 - **Graphics…** — Display resolution, **Enable VSync**, **Limit frame rate** / Frame Rate
   cap, and **Crisp near shadows**. Pick your monitor resolution; cap the frame rate if you
   want quieter fans.
-- **Engine Options…** — runtime feature toggles (these set `MC2_*` environment gates).
+- **Engine Options…** — runtime feature toggles (these are `options.cfg` keys, see `Gates/preferences_cfg.h`; the `MC2_*` environment gates are developer kill-switches).
   Defaults are safe; leave them unless you know what you're changing.
 - **Cheats** — optional. `Infinite money` and `Salvage all` for a relaxed/sandbox run.
 
@@ -49,8 +49,8 @@ playing, and is honest about what works and what isn't fully verified yet.
 
 1. Have the original campaign installed somewhere (a normal MC2 / MC2X / MCO install — the
    folder that contains `data/` and/or the `.fst` archives).
-2. Install Python 3. From the game folder run `py -3 tools/mc2_import/import_tool.py probe "SOURCE"`.
-3. Run `py -3 tools/mc2_import/import_tool.py auto "SOURCE" --deploy .`.
+2. Install Python 3.14 or newer and Pillow (`py -3 -m pip install Pillow`).
+3. From the game folder run `py -3 tools/import_campaign.py "SOURCE" --deploy .`.
    Linux: use `python3` in place of `py -3`. `--dry-run` previews, `--force` reimports,
    Ctrl+C cancels. Read warnings and missing-file counts before playing.
 4. Start the game: the new campaign appears under **New Campaign**.

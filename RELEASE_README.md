@@ -15,8 +15,11 @@ plus bundled MC2X and MCO community campaigns. See the
 - A GPU and current driver supporting Vulkan 1.2, descriptor indexing,
   timeline semaphores, buffer device address, dynamic rendering and
   synchronization2. Unsupported devices fail at startup; there is no GL fallback.
-- Microsoft Visual C++ 2015–2022 x64 runtime (app-local runtime DLLs ship
-  with the engine). Install GPU drivers separately; vulkan-1.dll is not bundled.
+- The Microsoft Visual C++ runtime ships app-local with the engine; no
+  redistributable install is needed. Install GPU drivers separately;
+  vulkan-1.dll is not bundled.
+- To import your own MC2X or MCO campaigns: Python 3.14 or newer with Pillow
+  (`py -3 -m pip install Pillow`). Playing needs no Python.
 
 ## Install
 
@@ -39,15 +42,17 @@ campaign and every installed community campaign, and its Game Rules screen picks
 add-ons and cheats. **Options** holds graphics, display and Remastered/Classic art.
 Starting a campaign from another mod restarts the game into it and resumes there.
 
-Import uses the portable Python 3 CLI shipped under `tools/` (standard library only).
-From the installed game folder, probe then import your MC2, MC2X or MCO source:
+Import uses the Python 3 CLI shipped under `tools/`; it needs Python 3.14 or newer
+(campaign packs use Zstandard zip entries older Python cannot read) and Pillow.
+From the installed game folder, import your MC2X or MCO source (the game also runs
+this on campaigns dropped into `mods/`):
 
 ```
-py -3 tools/mc2_import/import_tool.py probe "SOURCE"
-py -3 tools/mc2_import/import_tool.py auto "SOURCE" --deploy .
+py -3 tools/import_campaign.py "SOURCE" --deploy .
 ```
 
-On Linux use `python3` instead of `py -3`. Add `--dry-run` to preview or `--force`
+`tools/mc2_import/import_tool.py auto` imports the base game only and skips the MCO
+mech roster. On Linux use `python3` instead of `py -3`. Add `--dry-run` to preview or `--force`
 to replace an existing import. Ctrl+C cancels; check warnings/missing-file counts,
 then press **Refresh** in the picker. Extract legacy installer EXEs into a separate
 source folder first. The game migrates legacy launcher options into `options.cfg`
@@ -56,12 +61,12 @@ on startup and logs invalid/unknown entries with `MC2_LOG=1`.
 To capture a bug report log, open Command Prompt in the game folder, run
 `set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
 
-On first launch `minprefs.cfg` seeds `options.cfg`; the initial resolution comes
+On first launch `hiprefs.cfg` seeds `options.cfg`; the initial resolution comes
 from the desktop. `MC2_VK_DEVICE` selects a GPU by name substring. Crash dumps
 are written to `crashes/minidump.dmp` beside the executable; user data lives in
 `%USERPROFILE%/.mechcommander2`. Saves use version 10004; older saves are filtered
-out and compatibility may change until the final release. Every subdirectory
-of `mods/` is activated, so install only mods you intend to use.
+out and compatibility may change until the final release. Add-ons are
+activated from the picker's Game Rules screen, not by sitting in `mods/`.
 
 ## Mission Editor
 
@@ -76,7 +81,6 @@ Treat as preview — save support and asset-import polish are still in progress.
 
 | Key | Effect |
 |-----|--------|
-| RAlt+F1 | Toggle bloom |
 | RAlt+F2 | Shadow debug overlay |
 | RAlt+F3 | Toggle shadows |
 | RAlt+F5 | Terrain draw killswitch |
@@ -86,9 +90,9 @@ Treat as preview — save support and asset-import polish are still in progress.
 
 - **Some static props pop in and out** — edge-case in the GPU visibility cull
   for small props near tile boundaries.
-- **Widescreen**: the 3D scene renders 4:3 internally and stretches to fill
-  the screen; HUD is fixed 800×600. A proper "hor+" widescreen mode is
-  planned.
+- **Widescreen**: the 3D scene renders at the window's native aspect ratio
+  (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look). Remaining
+  widescreen reports are tracked in issue #45.
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
   scale on some campaigns, `<missing-string>` labels on a few MC2X
   campaigns).
@@ -100,13 +104,19 @@ been dropped; see the release notes of each release for the fixed list):
 
 | # | Title | Status |
 |---|-------|--------|
+| [#8](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/8) | `data/missions/PurBonus*` files appear to be missing | Open |
+| [#9](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/9) | Called shot seems to not work | Open |
 | [#10](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/10) | Enemies missing scripted moves | Open — brain-stall diagnostics added (`MC2_BRAIN_FREEZE_TRACE`) |
-| [#12](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/12) | Power generator glow upside-down | Open |
-| [#14](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/14) | Pop-up turrets visible while underground | Open |
-| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | Mechs reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
-| [#23](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/23) | Mission planner background turns gray | Open |
-| [#26](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/26) | Cursor glitches in bottom 1/3 of screen | Open |
+| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | Mechs sometimes seem reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
+| [#24](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/24) | Paint scheme picker has red and blue channels swapped, and lacks 3D preview | Open |
+| [#34](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/34) | Near clipping plane | Open |
+| [#35](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/35) | Edge of the map transparency | Open |
 | [#37](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/37) | Expanded terrain | Open (feature request) |
+| [#42](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/42) | Salvaged mechs don't recover after mission | Open |
+| [#43](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/43) | Blocky graphic artifacts on AAR screen | Open |
+| [#45](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/45) | Distorted rendering on widescreen/ultrawide monitors | Open |
+| [#49](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/49) | Windowed mode trapped in 800x600 | Open |
+| [#53](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/53) | Missing graphical elements | Open |
 
 ## Troubleshooting
 

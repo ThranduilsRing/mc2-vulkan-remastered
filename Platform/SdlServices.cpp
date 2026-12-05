@@ -45,6 +45,22 @@ bool QueryPath(const char* path, PathInfo* result)
     return true;
 }
 
+#ifndef _WIN32
+// POSIX stat is a cheap inode read, so the glob + per-entry query is already one pass; Win32 lists natively (win32/System.cpp).
+std::vector<DirectoryEntry> ListDirectory(const char* directory)
+{
+    std::vector<DirectoryEntry> entries;
+    std::string base = directory ? directory : "";
+    if (!base.empty() && base.back() != '/') base += '/';
+    for (auto& leaf : GlobLooseFiles(base.c_str(), "*")) {
+        DirectoryEntry entry{std::move(leaf), {}};
+        if (QueryPath((base + entry.name).c_str(), &entry.info))
+            entries.push_back(std::move(entry));
+    }
+    return entries;
+}
+#endif
+
 bool IsLooseFile(const char* path)
 {
     PathInfo info;

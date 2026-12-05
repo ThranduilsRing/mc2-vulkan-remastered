@@ -5,9 +5,9 @@
 >
 > How each object type travels from asset-on-disk to pixels on screen. This is the **living** map —
 > refresh it in place (see Maintenance). The prior `render-pipeline-matrix.md` is now a frozen
-> snapshot at [`observations/2026-05-14-render-pipeline-matrix.md`](observations/2026-05-14-render-pipeline-matrix.md)
+> snapshot at `observations/2026-05-14-render-pipeline-matrix.md` (removed from the repo)
 > (its cross-cutting-concerns and pattern-family sections are still worth reading); the
-> [`observations/2026-05-25-pipeline-master-index.md`](observations/2026-05-25-pipeline-master-index.md)
+> `observations/2026-05-25-pipeline-master-index.md` (removed from the repo)
 > series is likewise a dated snapshot. Both predate the GPU-driven default-on flips captured here.
 
 Line numbers drift — symbols are stable. Grep the symbol when precision matters.
@@ -258,7 +258,7 @@ RENDERED BY: gos_tex_vertex_lighted.vert  +  gos_tex_vertex_lighted.frag
 
 ## 6. VFX / particles (gosFX) — `mc2.fx → CardCloud oracle → GPU billboards`
 
-**Status: GPU particle pipeline is OPT-IN** (`MC2_GPU_PARTICLES=1`; default OFF, legacy CPU/MLR; reverted 2026-06-15 4ad31a9e). Covers weapon FX, explosions,
+**Status: GPU particle pipeline is ON by default** (`MC2_GPU_PARTICLES`, gate-table default true; `=0` suppresses the Card/CardCloud draws, the CPU routes are retired). Covers weapon FX, explosions,
 smoke, trails, and "lights" (which are CardCloud billboards).
 
 ```
@@ -362,7 +362,7 @@ added/renamed. Re-grep the most-cited symbols and bump the `Verified:` date in t
 snapshots (the `observations/2026-*` series) are never edited — supersede them with a banner instead.
 
 Cross-references: `docs/render-contract.md` (submission-space contracts) ·
-`docs/render-perf-snapshot.md` (bucket map + slice state) ·
+`docs/archive/render-perf-snapshot.md` (bucket map + slice state) ·
 `observations/2026-05-14-render-pipeline-matrix.md` (cross-cutting concerns + pattern families) ·
 `.planning/codebase/ARCHITECTURE.md` (higher-level frame flow) ·
 `memory/INDEX-RENDERING.md` / `INDEX-TERRAIN.md` / `INDEX-MECH.md`.

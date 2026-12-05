@@ -11,7 +11,7 @@ Dependency versions are listed once, in the table in [README.md](README.md) ("De
 - Visual Studio 2022 Build Tools with the **MSVC v143** workload, installed in its default location (the Ninja scripts look there for `vcvars64.bat`, CMake and Ninja).
 - LunarG Vulkan SDK (version in the README table). `find_package(Vulkan)` is required, and the SDK provides `glslangValidator`, `spirv-cross` and `slangc` for the offline shader build.
 - Git with Git LFS (`.zip` and `.exr` files are LFS objects). Run `git lfs install` once before cloning.
-- Python 3.10 or later (`py -3`) and CMake 3.25 or later.
+- Python 3.14 or later (`py -3`) and CMake 3.25 or later.
 - Network access on the first configure.
 
 Third-party sources are tracked in `3rdparty/`; there is nothing to download or extract by hand. SDL3, SDL3_mixer and SDL3_ttf are the exception: the first configure runs `scripts/provision_deps.py`, which fetches the vcpkg checkout pinned by `3rdparty/vcpkg.json` and builds them into a shared directory. Set the `MC2_DEPS` environment variable (absolute path) to choose where; later configures and other worktrees reuse it.

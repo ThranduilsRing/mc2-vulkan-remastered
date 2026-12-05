@@ -126,6 +126,7 @@ add_executable(mc2_tests
     test_quality_presets.cpp
     test_graphics_panel_model.cpp
     test_campaign_menu.cpp
+    test_save_dir.cpp
     test_campaign_preview.cpp
     test_rendercore.cpp     # RENDERCORE-UNIT-TESTS-1: GL-free substrate invariants
     test_frame_arena.cpp    # FRAME-ARENA-1: FrameArena typed L2 allocator invariants

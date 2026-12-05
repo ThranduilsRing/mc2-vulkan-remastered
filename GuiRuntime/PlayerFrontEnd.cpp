@@ -167,6 +167,7 @@ void scan() {
     texture.clear();
     const auto deps = activeModDeps();
     for (const auto& dir : files("mods")) {
+        if (mc2::load::checkpoint) mc2::load::checkpoint();   // inside a mod switch (Rules ACCEPT): pump per pack
         std::error_code ec;
         if (!fs::is_directory(dir, ec)) continue;
         const auto id = dir.filename().string();
@@ -280,7 +281,7 @@ std::vector<CampaignMenuEntry> otherModCampaigns() {
     // Rescanned on every menu open (cheap: a few small FITs); import sources stay hidden while the importer reports them.
     std::vector<CampaignMenuEntry> result;
     for (auto& entry : modCampaignEntries(scanModCampaigns("mods"), "", importSourceHidden))
-        result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group), std::move(entry.author)});
+        result.push_back({std::move(entry.key), std::move(entry.text), std::move(entry.group), std::move(entry.author), std::move(entry.unavailable)});
     return result;
 }
 
@@ -304,9 +305,19 @@ bool isMc2xCampaign() {
     return isMc2xCampaign(mods, active);
 }
 
+static std::string campaignRefusalText;
+const std::string& campaignRefusal() { return campaignRefusalText; }
+
 bool campaignLayers(std::string_view key, ModLayers& layers, std::string& fit) {
     std::string mod;
+    campaignRefusalText.clear();
     if (!splitCampaignKey(key, mod, fit)) return false;
+    // A partial install lists the campaign as unavailable; picking it must not start it with content missing.
+    for (const auto& installed : scanModCampaigns("mods", false, mod)) {
+        if (installed.unavailable.empty()) continue;
+        campaignRefusalText = "This campaign is unavailable: " + installed.unavailable + ".";
+        return false;
+    }
     // The mounted texture pack and add-ons stay; the campaign's compatibility base replaces the mounted one.
     scan();
     campaign = mod;
@@ -406,7 +417,7 @@ void drawMainMenu(bool showCredits) {
         startImport();
     }
     if (const auto result = importJob.launchResult(); result && *result)
-        std::printf("Campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
+        std::printf("Campaign importer did not start (code %d); Python 3.14 or newer with Pillow is required\n", *result);
     static Uint64 nextImportRead = 0;
     if (importJob.valid() && mc2::platform::TicksMilliseconds() >= nextImportRead) {
         nextImportRead = mc2::platform::TicksMilliseconds() + 250;

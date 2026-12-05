@@ -84,6 +84,22 @@ def archive_order(zip_dir: Path) -> list[tuple[str, bool, str]]:
     return ZIP_ORDER + parts
 
 
+NOTICE_FILES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
+
+
+def cross_zip_duplicates(zip_dir: Path) -> dict[str, list[str]]:
+    """Members present in more than one release zip: every file ships once, except the licence notices each part carries."""
+    owners: dict[str, list[str]] = {}
+    for archive in sorted(zip_dir.glob("*.zip")):
+        with zipfile.ZipFile(archive) as package:
+            for member in package.infolist():
+                key = member.filename.casefold()
+                if member.is_dir() or key in NOTICE_FILES or key.startswith("licenses/"):
+                    continue
+                owners.setdefault(key, []).append(archive.name)
+    return {name: zips for name, zips in owners.items() if len(zips) > 1}
+
+
 def movie_pack_requirement(zip_dir: Path) -> list[str]:
     """mc2-movies.zip turns required when campaigns read movies only it ships (rel01 review, Astra 10)."""
     first = zip_dir / "mc2-campaigns-pt1.zip"
@@ -99,7 +115,11 @@ def movie_pack_requirement(zip_dir: Path) -> list[str]:
 
 def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     """Render the player guide from the release archives and their member manifests."""
-    archives = [zip_dir / name for name, _, _ in archive_order(zip_dir) if (zip_dir / name).is_file()]
+    order = [(name, required, label) for name, required, label in archive_order(zip_dir) if (zip_dir / name).is_file()]
+    archives = [zip_dir / name for name, _, _ in order]
+    # The base game plays on its own; community-campaign parts, art and movies only add to it.
+    optional_names = {name for name, required, label in order
+                      if not required or label.startswith(("campaigns-pt", "paks-pt"))}
     if set(archives) != set(zip_dir.glob("*.zip")):
         raise ValueError("Release output contains ZIPs absent from the install order")
     download = {archive.name: archive.stat().st_size for archive in archives}
@@ -112,7 +132,11 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     installed_gb = sum(installed.values()) / 1e9
     tokens = {
         '@ZIP_COUNT@': str(len(archives)),
-        '@ZIP_LIST@': '\n'.join(f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items()),
+        '@ZIP_LIST@': '\n'.join(
+            ['   Required (the base game):'] +
+            [f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items() if name not in optional_names] +
+            ['', '   Optional (community campaigns, art and movies; the paks and campaigns parts go together):'] +
+            [f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items() if name in optional_names]),
         '@DOWNLOAD_GB@': f'{download_gb:.1f}',
         '@INSTALLED_GB@': f'{installed_gb:.1f}',
         '@FREE_GB@': str(math.ceil(download_gb + installed_gb)),
@@ -133,6 +157,13 @@ REQUIRED_FILES = [
     "hiprefs.cfg",
     "mods/magic-brain-1.45/mod.json",
     "mods/magic-brain-1.45/data/missions/corebrain.abx",
+    # New Campaign's default add-ons (code/game_rules.h newCampaignDefaults) and the in-game importer's files.
+    "mods/magic-ballistic-weapons/mod.json",
+    "mods/magic-ballistic-weapons/data/objects/compbas.csv",
+    "mods/magic-gamesys-tweaks/mod.json",
+    "mods/magic-gamesys-tweaks/data/missions/gamesys.fit",
+    "tools/import_campaign.py",
+    "tools/pilot_portrait_manifest.py",
     "license.txt",
     "EULA.txt",
     "LICENSES.md",
@@ -210,28 +241,53 @@ def verify_binary_head(exe: Path) -> str | None:
     return None
 
 
+# DLLs every Windows 10+ machine provides. An import outside this list, the api-ms-/ext-ms- forwarders and the shipped
+# files must ship in the zip: a DLL that merely sits in the packaging machine's System32 (Visual Studio installs VC
+# runtime satellites there) is not on a clean PC.
+OS_DLLS = frozenset(name + ".dll" for name in (
+    "advapi32 bcrypt bcryptprimitives cfgmgr32 combase comctl32 comdlg32 crypt32 d2d1 d3d11 d3d12 dbghelp dwmapi dwrite dxgi "
+    "gdi32 hid imm32 iphlpapi kernel32 kernelbase msvcrt ncrypt netapi32 ntdll ole32 oleaut32 powrprof psapi rpcrt4 secur32 "
+    "setupapi shcore shell32 shlwapi ucrtbase user32 userenv usp10 uxtheme version wininet winhttp winmm wintrust ws2_32 "
+    "wtsapi32 vulkan-1 gdiplus msimg32 odbc32 oleacc oledlg urlmon".split())   # vulkan-1 is the GPU driver's loader
+) | {"winspool.drv"}   # the MFC runtime (Mission Editor) imports these System32 libraries; winspool is a .drv
+# Redistributable runtime families that must ship even when the build machine's System32 has them.
+SHIPPED_RUNTIME_PREFIXES = ("msvcp", "vcruntime", "mfc", "concrt", "vccorlib", "vcomp")
+
+
 def verify_exe_imports(install: Path) -> list[str]:
-    system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
-    if sys.platform != "win32":
-        system = Path(os.environ.get("WINEPREFIX", str(Path.home() / ".wine"))) / "drive_c/windows/system32"
-    system_names = {p.name.casefold() for p in system.glob("*.dll")} - {
-        dll.casefold() for dll in REQUIRED_DLLS
-    }
-    system_names.add("vulkan-1.dll")  # Provided by the Vulkan driver.
-    shipped = {p.name.casefold() for p in install.iterdir() if p.is_file()}
-    failures = []
-    for exe in sorted(install.rglob("*")):
-        if not exe.is_file() or exe.suffix.casefold() != ".exe":
+    """Walk imports from every shipped .exe through the DLLs that ship next to them."""
+    shipped = {p.name.casefold(): p for p in install.iterdir() if p.is_file()}
+    failures: list[str] = []
+    seen: set[Path] = set()
+    todo = [p for p in sorted(install.rglob("*"))
+            if p.is_file() and p.suffix.casefold() == ".exe"]
+    while todo:
+        path = todo.pop()
+        if path in seen:
             continue
+        seen.add(path)
         try:
-            imports = _pe_imports(str(exe))
+            imports = _pe_imports(str(path))
         except RuntimeError as exc:
             failures.append(str(exc))
             continue
-        for dll in sorted(imports - system_names - shipped):
-            if not dll.startswith(("api-ms-", "ext-ms-")):
-                failures.append(f"{exe.relative_to(install)}: missing import {dll}")
-    return failures
+        for dll in sorted(name.casefold() for name in imports):
+            if dll in shipped:
+                todo.append(shipped[dll])
+            elif dll.startswith(SHIPPED_RUNTIME_PREFIXES):
+                failures.append(f"{path.relative_to(install)}: runtime DLL not in the zip: {dll}")
+            elif dll not in OS_DLLS and not dll.startswith(("api-ms-", "ext-ms-")):
+                failures.append(f"{path.relative_to(install)}: missing import {dll}")
+    return sorted(failures)
+
+
+def clean_pc_path() -> str:
+    """PATH of a PC with nothing installed: the game must find every non-OS DLL beside it."""
+    if sys.platform == "win32":
+        return str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32")
+    return os.pathsep.join(entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry and
+                           not any((Path(entry.strip('"')) / name).is_file()
+                                   for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
 
 
 def verify_tree(install: Path) -> list[str]:
@@ -432,7 +488,8 @@ def verify_packs(install: Path) -> list[str]:
     return failures
 
 
-def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, first_run=False) -> int:
+def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, first_run=False,
+              bundled_campaigns=True) -> int:
     env = os.environ.copy()
     for name in ("MC2_ACTIVE_MOD", "MC2_MOD_DEPS", "MC2_BOOT_TO_BAY", "MC2_BOOT_TO_MISSION"):
         env.pop(name, None)
@@ -446,10 +503,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
             return 1
         config = resolve_one(mod, exe.parent / "mods", exe.parent)
         env.update(MC2_ACTIVE_MOD=mod, MC2_MOD_DEPS=config["mc2_mod_deps_string"])
-    env["PATH"] = os.pathsep.join(
-        entry for entry in env.get("PATH", "").split(os.pathsep) if entry and
-        not any((Path(entry.strip('"')) / name).is_file()
-                for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
+    env["PATH"] = clean_pc_path()
     artifacts = Path(tempfile.mkdtemp(prefix="release-smoke-", dir=output))
     env["MC2_SMOKE_ARTIFACT_ROOT"] = str(artifacts)
     env["MC2_SAVE_DIR"] = str(artifacts / "saves")
@@ -493,20 +547,56 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
         if first_run and (problem := first_launch_problem(exe.parent, menu_trace)):
             log(f"FAIL: {problem}")
             return 1
-        rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]
+        rows = json.loads((exe.parent / "mods/.release-campaigns.json").read_text(encoding="utf-8"))["campaigns"]             if bundled_campaigns else []
         discovered = {line.partition("[release-campaign] ")[2].strip()
                       for line in menu_trace.splitlines() if "[release-campaign] " in line}
         for row in rows:
             if not any(line.endswith(" " + row["title"]) for line in discovered):
                 log(f"FAIL: New Campaign did not list {row['title']}")
                 return 1
-        log(f"[campaigns] New Campaign listed all {len(rows)} bundled entries")
+        if bundled_campaigns:
+            log(f"[campaigns] New Campaign listed all {len(rows)} bundled entries")
     return result.returncode
 
 
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
+
+def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_dir: Path, args) -> None:
+    """The base game must install and play by itself: campaign, art and movie parts are optional downloads; the paks
+    parts are part of the base game (stock data and sound live in them).
+
+    Extracts only the required zips into a fresh directory, verifies the tree and smokes the stock menu and missions."""
+    root = Path(tempfile.mkdtemp(prefix="mc2_release_base_"))
+    log(f"base-only install: {root}")
+    try:
+        for fname, _required, label in base_zips:
+            log(f"extracting {fname} (base only) ...")
+            extract_zip(zip_dir / fname, root, label)
+        failures = verify_tree(root)
+        if args.first_run and (root / "mc2.exe").is_file():
+            if problem := verify_binary_head(root / "mc2.exe"):
+                failures.append(problem)
+        for f in failures:
+            print(f"[release-test]   FAIL: {f}", file=sys.stderr)
+        if failures:
+            fail(f"base-only install: {len(failures)} tree verification failure(s) — see above")
+        if args.no_smoke:
+            return
+        rc = run_smoke(root / "mc2.exe", out_dir, "--via-menu", args.duration, first_run=args.first_run,
+                       bundled_campaigns=False)
+        rc = max(rc, run_smoke(root / "mc2.exe", out_dir, "--lite", args.duration))
+        if any(p.is_file() for p in (root / "crashes").rglob("*")):
+            log("FAIL: base-only crash artifacts present")
+            rc = 1
+        if rc != 0:
+            fail(f"base-only smoke exited {rc}", code=2)
+        log("base-only install PASS (stock menu and missions)")
+    finally:
+        if not args.keep_install:
+            shutil.rmtree(root, ignore_errors=True)
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(
@@ -574,12 +664,18 @@ def main() -> None:
 
     campaign_parts = sorted(zip_dir.glob("mc2-campaigns-pt*.zip"))
     expected_parts = {f"mc2-campaigns-pt{i}.zip" for i in range(1, len(campaign_parts) + 1)}
-    if not campaign_parts or {path.name for path in campaign_parts} != expected_parts:
-        fail("Missing campaign ZIPs or non-contiguous campaign part numbers")
+    if {path.name for path in campaign_parts} != expected_parts:
+        fail("Non-contiguous campaign part numbers")
     pak_parts = sorted(zip_dir.glob("mc2-paks-pt*.zip"))
-    if not pak_parts or {path.name for path in pak_parts} != {
-            f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
-        fail("Missing pak ZIPs or non-contiguous pak part numbers")
+    if {path.name for path in pak_parts} != {f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
+        fail("Non-contiguous pak part numbers")
+    if bool(campaign_parts) != bool(pak_parts):
+        fail("The campaign and pak parts go together: found only " + ("campaigns" if campaign_parts else "paks"))
+    base_zips = [z for z in present_zips if z[1]] + [(p.name, True, p.stem) for p in pak_parts]
+    duplicates = cross_zip_duplicates(zip_dir)
+    if duplicates:
+        fail("Members shipped in more than one zip: " + "; ".join(
+            f"{name} in {', '.join(zips)}" for name, zips in sorted(duplicates.items())[:10]))
     present_zips.extend(archive_order(zip_dir)[len(ZIP_ORDER):])
     missing_required += movie_pack_requirement(zip_dir)
     for fname, _, _ in present_zips:
@@ -592,6 +688,8 @@ def main() -> None:
     # ------------------------------------------------------------------
     # 2. Extract into a temp directory.
     # ------------------------------------------------------------------
+    if campaign_parts and not missing_required:
+        check_base_only(zip_dir, base_zips, out_dir, args)   # the optional parts are absent for a base-only player
     tmp_root = Path(tempfile.mkdtemp(prefix="mc2_release_test_"))
     log(f"temp install: {tmp_root}")
     if not args.keep_install:
@@ -620,8 +718,9 @@ def main() -> None:
         if args.first_run and (tmp_root / "mc2.exe").is_file():
             if problem := verify_binary_head(tmp_root / "mc2.exe"):
                 failures.append(problem)
-        failures.extend(verify_campaigns(tmp_root, len(campaign_parts)))
-        failures.extend(verify_packs(tmp_root))
+        if campaign_parts:
+            failures.extend(verify_campaigns(tmp_root, len(campaign_parts)))
+            failures.extend(verify_packs(tmp_root))
         file_count = sum(1 for _ in tmp_root.rglob('*') if _.is_file())
         if failures:
             for f in failures:
@@ -655,10 +754,12 @@ def main() -> None:
         if not exe.is_file():
             fail("mc2.exe not found in assembled install (should have been caught by verify)")
 
-        rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run)
+        rc = run_smoke(exe, out_dir, "--via-menu", args.duration, first_run=args.first_run,
+                       bundled_campaigns=bool(campaign_parts))
         rc = max(rc, run_smoke(exe, out_dir, "--lite", args.duration))
-        catalogue = json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
-        for title in ("Carver V (MC2X, R08)", "Carver V (Omnitech,"):
+        catalogue = (json.loads((tmp_root / "mods/.release-campaigns.json").read_text(encoding="utf-8"))
+                     if campaign_parts else {"campaigns": []})
+        for title in (("Carver V (MC2X, R08)", "Carver V (Omnitech,") if campaign_parts else ()):
             campaign = next((row for row in catalogue["campaigns"] if row["title"].startswith(title)), None)
             if campaign is None:
                 log(f"FAIL: campaign smoke target missing: {title}")

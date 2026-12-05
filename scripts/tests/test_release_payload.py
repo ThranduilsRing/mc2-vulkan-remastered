@@ -95,9 +95,41 @@ def test_all_shipped_exes_have_satisfied_imports(tmp_path, monkeypatch):
     (tmp_path / "Mission Editor.exe").touch()
     monkeypatch.setattr(release, "_pe_imports",
                         lambda path: {"mfc140.dll"} if path.endswith("Mission Editor.exe") else {"vulkan-1.dll"})
-    assert release.verify_exe_imports(tmp_path) == ["Mission Editor.exe: missing import mfc140.dll"]
+    assert release.verify_exe_imports(tmp_path) == ["Mission Editor.exe: runtime DLL not in the zip: mfc140.dll"]
     (tmp_path / "mfc140.dll").touch()
     assert release.verify_exe_imports(tmp_path) == []
+
+
+@pytest.mark.parametrize("satellite", ["msvcp140_2.dll", "concrt140.dll", "mfc140u.dll", "vcruntime140_threads.dll",
+                                       "vcomp140.dll", "vccorlib140.dll"])
+def test_vc_runtime_satellites_must_ship_even_when_the_build_machine_has_them(tmp_path, monkeypatch, satellite):
+    """Visual Studio puts these in the packaging machine's System32; a clean PC has none of them."""
+    (tmp_path / "mc2.exe").touch()
+    monkeypatch.setattr(release, "_pe_imports", lambda path: {satellite, "kernel32.dll"})
+    assert release.verify_exe_imports(tmp_path) == [f"mc2.exe: runtime DLL not in the zip: {satellite}"]
+    (tmp_path / satellite).touch()
+    assert release.verify_exe_imports(tmp_path) == []
+
+
+def test_imports_are_walked_through_shipped_dlls_and_unknown_dlls_fail(tmp_path, monkeypatch):
+    graph = {"mc2.exe": {"SDL3.dll", "KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll"},
+             "SDL3.dll": {"msvcp140_2.dll", "setupapi.dll"}, "msvcp140_2.dll": {"vcruntime140.dll"},
+             "crashpad_handler.exe": {"dbgcore.dll"}}
+    (tmp_path / "bin").mkdir()
+    for name in ("mc2.exe", "SDL3.dll", "crashpad_handler.exe"):
+        (tmp_path / name).touch()
+    monkeypatch.setattr(release, "_pe_imports", lambda path: graph.get(Path(path).name, set()))
+    assert release.verify_exe_imports(tmp_path) == [
+        "SDL3.dll: runtime DLL not in the zip: msvcp140_2.dll", "crashpad_handler.exe: missing import dbgcore.dll"]
+    (tmp_path / "msvcp140_2.dll").touch()
+    assert release.verify_exe_imports(tmp_path) == [
+        "crashpad_handler.exe: missing import dbgcore.dll", "msvcp140_2.dll: runtime DLL not in the zip: vcruntime140.dll"]
+
+
+def test_release_smoke_path_is_system32_only(monkeypatch):
+    monkeypatch.setattr(release.sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", "C:/Windows")
+    assert Path(release.clean_pc_path()) == Path("C:/Windows/System32")
 
 
 def test_player_guides_match_packager_zip_list(tmp_path):
@@ -147,3 +179,77 @@ def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     (tmp_path / "SDL3.dll").touch()
     (tmp_path / "prefs.cfg").unlink()
     assert release.verify_tree(tmp_path) == ["required file missing: prefs.cfg"]
+
+
+def test_no_member_ships_in_two_zips(tmp_path):
+    for name, members in {"a.zip": ["paks/sound.mc2pak", "license.txt", "licenses/zstd.txt"],
+                          "b.zip": ["mods/x/mod.json", "license.txt", "licenses/zstd.txt"]}.items():
+        with zipfile.ZipFile(tmp_path / name, "w") as package:
+            for member in members:
+                package.writestr(member, "x")
+    assert release.cross_zip_duplicates(tmp_path) == {}
+    with zipfile.ZipFile(tmp_path / "b.zip", "a") as package:
+        package.writestr("Paks/Sound.mc2pak", "x")
+    assert release.cross_zip_duplicates(tmp_path) == {"paks/sound.mc2pak": ["a.zip", "b.zip"]}
+
+
+def _base_only_world(tmp_path, monkeypatch, tree_failures=()):
+    """Two zip names, extraction recorded, smokes recorded."""
+    calls = {"extract": [], "smoke": []}
+    monkeypatch.setattr(release, "extract_zip", lambda zip_path, dest, label: calls["extract"].append((zip_path.name, dest)) or [])
+    monkeypatch.setattr(release, "verify_tree", lambda root: list(tree_failures))
+    monkeypatch.setattr(release, "run_smoke", lambda exe, out, mode, dur, **kw: calls["smoke"].append((mode, kw)) or 0)
+    args = type("Args", (), dict(first_run=False, no_smoke=False, duration=1, keep_install=False))()
+    return calls, args
+
+
+def test_base_only_install_smokes_the_stock_menu_and_missions_without_the_optional_parts(tmp_path, monkeypatch):
+    calls, args = _base_only_world(tmp_path, monkeypatch)
+    base = [("mc2-remastered-engine.zip", True, "engine"), ("mc2-gamedata.zip", True, "gamedata")]
+    release.check_base_only(tmp_path, base, tmp_path, args)
+    assert [name for name, _ in calls["extract"]] == ["mc2-remastered-engine.zip", "mc2-gamedata.zip"]
+    assert calls["smoke"] == [("--via-menu", {"first_run": False, "bundled_campaigns": False}), ("--lite", {})]
+    assert not calls["extract"][0][1].exists()   # the base-only directory is removed
+
+
+def test_base_only_install_fails_on_a_tree_defect_before_any_smoke(tmp_path, monkeypatch):
+    calls, args = _base_only_world(tmp_path, monkeypatch, tree_failures=["required file missing: mc2.exe"])
+    with pytest.raises(SystemExit):
+        release.check_base_only(tmp_path, [("mc2-gamedata.zip", True, "gamedata")], tmp_path, args)
+    assert calls["smoke"] == []
+
+
+def _promote(tmp_path, final_files, cut_files):
+    import subprocess
+    script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
+    function = script[script.index("promote_release_set() {"):].split("\n}\n", 1)[0] + "\n}\n"
+    final, cut = tmp_path / "release_assets", tmp_path / "release_assets.cut"
+    for directory, names in ((final, final_files), (cut, cut_files)):
+        for name in names:
+            (directory / name).parent.mkdir(parents=True, exist_ok=True)
+            (directory / name).write_text(f"{directory.name}:{name}")
+    from tools.lane_merge import git_bash   # a bare "bash" from a Python child is the WSL launcher, not Git Bash
+    program = "set -euo pipefail\n" + function + '\npromote_release_set "$1" "$2"'
+    subprocess.run([git_bash(), "-c", program,
+                    "bash", cut.as_posix(), final.as_posix()], check=True,
+                   **release.console_child.child_kwargs(redirected=True))
+    return final, cut
+
+
+def test_build_release_cuts_into_a_fresh_dir_and_promotes_after_the_last_guard():
+    script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
+    assert script.index('OUTDIR="$CUT_DIR"') < script.index("mc2-gamedata.zip")
+    assert script.index("done\n\npromote_release_set") > script.index("release_asset_guard.py\" \"$archive\"")
+    assert "promote_release_set \"$CUT_DIR\" \"$FINAL_OUTDIR\"" in script
+    assert "$CUT_DIR" in script.split("trap ", 1)[1].split("\n", 1)[0]
+    assert "$OUTDIR\"" not in script.split("trap ", 1)[1].split("\n", 1)[0]   # the trap never removes the promoted set
+
+
+def test_promotion_replaces_the_old_set_and_drops_stale_zips(tmp_path):
+    final, cut = _promote(tmp_path, ["mc2-art.zip", "mc2-gamedata.zip", "import-logs/old.txt",
+                                     "release_install_report.json"],
+                          ["mc2-gamedata.zip", "mc2-remastered-engine.zip", "import-logs/new.txt"])
+    assert sorted(p.relative_to(final).as_posix() for p in final.rglob("*") if p.is_file()) == [
+        "import-logs/new.txt", "mc2-gamedata.zip", "mc2-remastered-engine.zip"]
+    assert (final / "mc2-gamedata.zip").read_text() == "release_assets.cut:mc2-gamedata.zip"
+    assert not cut.exists()

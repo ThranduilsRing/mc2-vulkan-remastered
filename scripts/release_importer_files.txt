@@ -1,0 +1,13 @@
+# Files and directories the engine zip stages so the in-game campaign importer (tools/import_campaign.py) runs on a release install.
+# scripts/build_release.sh archives exactly these paths; scripts/tests/test_release_importer_closure.py proves every import
+# the importer reaches resolves inside this set, the standard library or Pillow.
+tools/import_campaign.py
+tools/fs_links.py
+tools/pilot_portrait_manifest.py
+tools/mc2_import
+tools/mc2x_import
+tools/mco_import
+scripts/console_child.py
+scripts/proc.py
+scripts/smoke_lib/child_registry.py
+scripts/smoke_lib/host_os.py

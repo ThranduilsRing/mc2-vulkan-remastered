@@ -32,6 +32,12 @@ WARRIOR_GONE_STATUSES = (3, 4)
 MOVED_MIN_UNITS = 2 / CELLS_PER_WORLD_UNIT
 
 
+# mc2_17 Steiner guard Highlanders (brain mc2_17_EC1_Stein_Guard_1/2). Their waypoint is the retreat patrol point, which the
+# brain issues only on LiaoSonAttack; until then they sit in their start state or run coreGuard at (-5653,-1301), and a guard
+# order confines the unit to 45 m of its post (warrior_move.cpp). Dying while holding that post is not a stalled move.
+HOLDING_GUARD_PARTS = {"mc2_17": (38, 39)}
+
+
 def patrol_cell(x, y):
     return int(x * CELLS_PER_WORLD_UNIT // 1), int(-y * CELLS_PER_WORLD_UNIT // 1)
 
@@ -106,8 +112,9 @@ def check_waypoints(text, mission, ai, seconds):
         closest_alive = min((hypot(p[1] - x, p[2] - y) for p in alive), default=float("inf"))
         stepped = max((p[5] for p in alive), default=0) > 0
         moved = stepped and hypot(spawn_x - x, spawn_y - y) - closest_alive >= MOVED_MIN_UNITS
-        ok = arrival is not None or (gone is not None and moved)
-        print(f"[SCRIPTED_MOVE_RESULT] {mission} ai={ai} part={part} gone_at={gone} moved={moved} ok={ok}", flush=True)
+        holding = gone is not None and part in HOLDING_GUARD_PARTS.get(mission, ())
+        ok = arrival is not None or (gone is not None and moved) or holding
+        print(f"[SCRIPTED_MOVE_RESULT] {mission} ai={ai} part={part} gone_at={gone} moved={moved} holding={holding} ok={ok}", flush=True)
         passed &= ok
     return passed
 

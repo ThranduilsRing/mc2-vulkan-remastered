@@ -1,6 +1,7 @@
 """Distinct existing tree meshes with intact bark for the owner look proof."""
 import json
 import io
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -90,7 +91,9 @@ for p in sorted((OUT / 'data').rglob('*')):
     rel = p.relative_to(OUT)
     dest = INSTALL / rel
     dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(p, dest)
+    pending = dest.with_name(dest.name + '.tmp')
+    shutil.copy2(p, pending)  # a new directory entry: dest may be hardlinked into another install
+    os.replace(pending, dest)
     declared[rel.as_posix()] = ir.sha256_file(dest)
 (ROOT / 'intentional-asset-changes.json').write_text(json.dumps(declared, indent=1) + '\n')
 print('OVERRIDE_VALIDATOR PASS', len(declared), 'intentional assets')
