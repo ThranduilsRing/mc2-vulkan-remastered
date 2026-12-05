@@ -32,8 +32,14 @@ float terrainSunVisibility(vec3 world, vec4 sun) {
     uvec2 ij = min(uvec2(samplePos), uvec2(kTerrainSunIntervals - 1u));
     uint i = terrainSunBase(side * side, chunk) + ij.x + ij.y * kTerrainSunSide;
     vec2 f = samplePos - vec2(ij);
-    vec2 a = mix(unpackHalf2x16(terrainSun[i]), unpackHalf2x16(terrainSun[i + 1u]), f.x);
-    vec2 b = mix(unpackHalf2x16(terrainSun[i + kTerrainSunSide]), unpackHalf2x16(terrainSun[i + kTerrainSunSide + 1u]), f.x);
+    vec2 c00 = unpackHalf2x16(terrainSun[i]), c10 = unpackHalf2x16(terrainSun[i + 1u]);
+    vec2 c01 = unpackHalf2x16(terrainSun[i + kTerrainSunSide]), c11 = unpackHalf2x16(terrainSun[i + kTerrainSunSide + 1u]);
+    // The grid is 2.5 world units per texel: filtered across a shadow edge it draws that edge as stair-steps and a wide ramp. Only a cell whose four
+    // corners agree (all lit or all shadowed) is trusted; an edge cell is traced per pixel by the caller.
+    vec4 corners = vec4(c00.x, c10.x, c01.x, c11.x);
+    if (!(all(greaterThan(corners, vec4(0.999))) || all(lessThan(corners, vec4(0.001))))) return -1.0;
+    vec2 a = mix(c00, c10, f.x);
+    vec2 b = mix(c01, c11, f.x);
     vec2 sampleValue = mix(a, b, f.y);
     // At grazing sun angles a small height error moves the shadow across many texels.
     float halfTexel = 0.5 * kTerrainSunChunkWorld / float(kTerrainSunIntervals);
