@@ -247,8 +247,9 @@ def test_build_release_cuts_into_a_fresh_dir_and_promotes_after_the_last_guard()
     docs_check = script.index("check_release_docs.py\" --zip-dir")
     assert guard < script.index("release_packer.py\" sums") < docs_check < script.index("promote_release_set \"$CUT_DIR\"")
     assert "promote_release_set \"$CUT_DIR\" \"$FINAL_OUTDIR\"" in script
-    assert "$CUT_DIR" in script.split("trap ", 1)[1].split("\n", 1)[0]
-    assert "$OUTDIR\"" not in script.split("trap ", 1)[1].split("\n", 1)[0]   # the trap never removes the promoted set
+    windows_trap = script.rsplit("trap ", 1)[1].split("\n", 1)[0]   # the last trap: the macOS branch above has its own
+    assert "$CUT_DIR" in windows_trap
+    assert "$OUTDIR\"" not in windows_trap   # the trap never removes the promoted set
 
 
 def test_promotion_replaces_the_old_set_and_drops_stale_zips(tmp_path):
