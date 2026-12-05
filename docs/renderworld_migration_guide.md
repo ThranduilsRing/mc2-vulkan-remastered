@@ -554,11 +554,11 @@ debt.
 
 ## 11. Build-dir trap warning
 
-The root checkout (`A:/Games/mc2-opengl-src/build64/`) is `terrain-pbr-mod`
-branch and is STALE. Always build the worktree:
+The root checkout (`A:/Games/mc2-opengl-src/build64/`) is STALE. Always build
+in the canonical worktree, `A:/Games/mc2-main` (or your lane slot):
 
 ```
-A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/build64/
+A:/Games/mc2-main/build64-ninja/
 ```
 
 M2.5 T5 burned a session on a false-alarm: a self-test failure that was
@@ -566,15 +566,15 @@ actually root-build pollution leaking into the deploy path. Symptom: env
 flag set, log empty, no clear shader-prefix bug. Diagnosis: wrong `mc2.exe`
 deployed.
 
-Pre-flight every build with the canonical `/mc2-build` skill (which pins
-the worktree path) or set:
+Pre-flight every build from the canonical worktree with the Ninja scripts:
 
 ```
-cmake --build "A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/build64" --config RelWithDebInfo
+cd A:/Games/mc2-main
+py -3 scripts/configure_ninja.py --no-compile-cache --build
+py -3 scripts/ninja_build.py
 ```
 
-ALWAYS `--config RelWithDebInfo`. Release crashes with `GL_INVALID_ENUM`
-(see CLAUDE.md inline rule).
+RelWithDebInfo is the supported configuration (see CLAUDE.md inline rule).
 
 ---
 
@@ -703,7 +703,7 @@ Working order for "add `Terrain=2` (M3) pickup":
 
 ### C++17 language features
 
-The project is C++17 project-wide since 2026-05-24 (commit `5c03835`).
+The project is C++23 project-wide (`MC2_CXX_STANDARD=23`, MSVC `/std:c++23preview`; the 2026-05-24 C++17 baseline, commit `5c03835`, is superseded).
 For which C++17 features are allowed immediately, which need caution,
 and which to avoid for now, see `docs/cxx17-coding-rules.md`. Rule of
 thumb for RenderWorld slices: the runtime renderer is hot and audited

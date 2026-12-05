@@ -21,11 +21,11 @@ matching condition is met. Read them all before touching anything.
 ## Build / deploy
 
 - **Build:** ALWAYS `--config RelWithDebInfo`. Release crashes with `GL_INVALID_ENUM`.
-- **Full relink before deploy** when load-bearing functions change: `rm build64/RelWithDebInfo/mc2.exe` (+ changed `.obj`) before `cmake --build`, or `--clean-first`. Incremental leaks stale linkage when inline funcs / templates / static state change. Class-layout changes: `memory/feedback_class_layout_change_needs_clean_first.md`.
+- **Full relink before deploy** when load-bearing functions change: delete `build64-ninja/mc2.exe` (+ changed `.obj`) before `py -3 scripts/ninja_build.py` (the Ninja tree; never delete part of a build tree otherwise). Incremental leaks stale linkage when inline funcs / templates / static state change. Class-layout changes: `memory/feedback_class_layout_change_needs_clean_first.md`.
 - **Deploy:** NEVER `cp -r`. ALWAYS `cp -f` per file + `diff -q`. `cp -r` silently fails on Windows/MSYS2.
 - **Deploy ONLY to the 5 canonical deploy folders** (`mc2-win64-v0.4` / `v0.4c` / `0.4c` / `abl-validate` / `v0.3` under `A:/Games/mc2-opengl`). `deploy_payload.py` ENFORCES this (`DEPLOY_ALLOWLIST` + `--allow-new-target` override). **NEVER `cp -r` a full install to a per-lane folder** (`mc2-<lane>-test`) — each is ~5GB and bloats `A:/Games/mc2-opengl` by tens of GB. Pick a FREE canonical folder (a sibling may hold the lease) + md5-verify after. New install / release cut = deliberate `--allow-new-target`.
 - **Shaders deploy in lockstep with exe.** Any slice touching a shader MUST redeploy the shader tree, not just mc2.exe. See `memory/shader_exe_deploy_lockstep.md`.
-- **Parallel build+smoke + deploy-dir/worktree map + verification tooling:** `docs/build-parallel-and-tooling.md`.
+- **Parallel build+smoke + deploy-dir/worktree map + verification tooling:** `docs/archive/build-parallel-and-tooling.md`.
 - **Git:** NEVER push to `alariq/mc2` origin. All work is local.
 
 ## GPU resource invariants (S2 NVIDIA hardening — enforced)
@@ -51,7 +51,7 @@ Four rules. No exceptions for new code.
 
 - **Vulkan-prep:** new GPU-resource code uses explicit device-mediated binding (`device.bindVertexBuffer(vb)`, NOT `vb.bind()`); assume zero implicit cross-call GL state. PREP not a port. Full: `memory/vulkan_prep_explicit_device_discipline.md`.
 - **Change discipline:** don't touch what you don't have to (every touch has blast radius); when you must, bring it to modern standard. Standalone cleanup slices need a blocking/debt justification. Full: `memory/minimal_touch_modern_when_touched.md`.
-- **C++17 features:** project standard is C++17 since 2026-05-24 (commit `5c03835`). For which features are allowed / cautioned / avoided, see `docs/cxx17-coding-rules.md`. Rule: language upgrade != feature spree; minimal touch + measured wins.
+- **C++17 features:** project standard is C++23 (`MC2_CXX_STANDARD=23`, MSVC `/std:c++23preview`; the 2026-05-24 C++17 baseline, commit `5c03835`, has been superseded). For which features are allowed / cautioned / avoided, see `docs/cxx17-coding-rules.md`. Rule: language upgrade != feature spree; minimal touch + measured wins.
 - **Frame-currentness contract (review checklist, not a framework):** an optimization may skip expensive work, but it may NOT skip the cheap current-frame liveness stamp a downstream consumer needs to claim the object is current. When adding any per-frame `continue` / early-return that bypasses `update()`/`touch()`, ask: what stamp does this skip also drop (`cachedFrame_`, watch-ID currentness, animation advance), and who trusts it? The proven instance + counter pattern is R2B-STATIC-NATURAL-TOUCH-PRESERVE-1 (`07a1f8ac`); audits + guards in `docs/frame-contracts/`. AMD often tolerates a stale state NVIDIA drops — so surface the invalid contract with a consumer-boundary counter (e.g. `persistent_vanish`) even when the symptom is vendor-confined.
 
 ## Editor discipline
