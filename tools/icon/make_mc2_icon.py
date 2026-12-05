@@ -67,7 +67,9 @@ def write_ico(path: Path, imgs):
 
 
 def main():
-    src = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("A:/Games/mc2-srcdata")
+    if len(sys.argv) < 2:
+        sys.exit("usage: make_mc2_icon.py <stock art source dir>")
+    src = Path(sys.argv[1])
     em = emblem(src)
     OUT.mkdir(parents=True, exist_ok=True)
     imgs = [render(em, n) for n in SIZES]

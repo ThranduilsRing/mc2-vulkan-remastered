@@ -10,6 +10,8 @@
 #include "Gates/preferences_cfg.h"
 #include "Gates/render_options_publish.h"
 #include "GuiRuntime/AutoQuality.h"
+// GameOS/gameos/gameos_input.cpp: the one parse of MC2_WINDOW_OFFSCREEN / MC2_NO_CURSOR_GRAB (the unit binary stubs it).
+bool gos_UnattendedRunRequested();
 static const std::vector<mc2::mods::Addon>& installedAddons() {
     static const auto addons = mc2::mods::catalogue("mods");
     return addons;
@@ -98,7 +100,7 @@ void CPrefs::autoPickGraphics() {
     static bool s_logged = false;
     const bool report = !s_logged;
     const auto& dev = mc2::options::g_device;
-    const bool harness = mc2::gate::get<"MC2_WINDOW_OFFSCREEN">() || mc2::gate::get<"MC2_SMOKE_MODE">() || mc2::gate::get<"MC2_NO_CURSOR_GRAB">();
+    const bool harness = gos_UnattendedRunRequested() || mc2::gate::get<"MC2_SMOKE_MODE">();
     const bool saved = aq::hasSavedGraphics(sourceText_);
     const char* source = saved ? "saved" : (harness && !mc2::options::g_autoQualityForced) ? "harness" : !dev.known ? "no_device" : "first_launch";
     aq::g_chosen = {};
