@@ -221,7 +221,7 @@ float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool 
     if ((rayMask & 0x02u) != 0u && v > 0.0) v = min(v, rtSunMoverVisibility(g));
     return v;
 }
-// Props and movers fade with the sun at night; a mover keeps the moon like the raster mover shadow (moverShadowFloor).
+// Props and movers fade with the sun at night; vehicles and live props keep the moon (moverShadowFloor), night mechs cast none (owner 12-04).
 float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibility, applied with moverShadowFloor
     if (moverShadowFloor(0.4) >= 0.999) return 1.0;
     return rtSunVisibilityMasked(worldPos, N, sun, sunShadowFloor(0.4) >= 0.999 ? 0x02u : 0x06u, false);
