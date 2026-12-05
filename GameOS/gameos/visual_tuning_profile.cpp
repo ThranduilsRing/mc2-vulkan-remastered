@@ -95,7 +95,7 @@ std::map<std::string, float> engineDefaults() {
         {"vfxLitStrength",0.7f}, {"mechSpecularStrength",0.05f},
         {"cloudStrength",0.30f}, {"cloudCoverage",0.20f}, {"cloudSoftness",0.12f}, {"cloudWaterScale",0.5f},
         {"atmoDensity",1.0f}, {"atmoHeightFalloff",8e-4f}, {"atmoSunScatter",0.35f}, {"atmoAnisotropy",0.55f},
-        {"nightFogDensity",0.00011f}, {"nightFogAnisotropy",0.32f}, {"nightFogShaftIntensity",720.0f},
+        {"nightFogDensity",0.0005f}, {"nightFogAnisotropy",0.32f}, {"nightFogShaftIntensity",720.0f},
         {"valleyFogThickness",0}, {"valleyFogSigma",0.05f}, {"valleyFogCoverage",0.45f},
         {"valleyFogColorR",0.86f}, {"valleyFogColorG",0.9f}, {"valleyFogColorB",0.98f},
         {"terrainNormalFlatPeriod",768}, {"terrainNormalFlatStrength",1},
