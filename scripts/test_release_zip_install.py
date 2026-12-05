@@ -59,29 +59,29 @@ from smoke_lib.logparse import parse_log  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Assembly spec
-# Triples: (zip_filename, required, label)
-# Engine and gamedata are required; everything else is an optional overlay.
-# Order matters — later zips overwrite earlier ones (overlays win).
+# The base game ships as mc2-base-ptN.zip (engine, gamedata, art, movies and every pak, filled to the part cap by
+# scripts/release_packer.py); community campaigns ship as mc2-campaigns-ptN.zip. Base parts are required, campaign
+# parts are optional. Later parts overwrite earlier ones, base first.
 # ---------------------------------------------------------------------------
 
-ZIP_ORDER: list[tuple[str, bool, str]] = [
-    ("mc2-remastered-engine.zip", True,  "engine"),
-    ("mc2-gamedata.zip",          True,  "gamedata"),
-    ("mc2-gamedata-pt2.zip",      True,  "gamedata-pt2"),
-    ("mc2-gamedata-pt3.zip",      True,  "gamedata-pt3"),
-    ("mc2-art.zip",               False, "art"),
-    ("mc2-movies.zip",            False, "movies"),
-]
+BASE_STEM = "mc2-base"
+CAMPAIGN_STEM = "mc2-campaigns"
+
+
+def part_number(path: Path, stem: str) -> int | None:
+    match = re.fullmatch(rf"{re.escape(stem)}-pt(\d+)\.zip", path.name)
+    return int(match.group(1)) if match else None
+
+
+def family_parts(zip_dir: Path, stem: str) -> list[Path]:
+    return sorted((p for p in zip_dir.glob(f"{stem}-pt*.zip") if part_number(p, stem) is not None),
+                  key=lambda p: part_number(p, stem))
 
 
 def archive_order(zip_dir: Path) -> list[tuple[str, bool, str]]:
-    parts = [
-        (path.name, True, path.stem)
-        for family in ("campaigns", "paks")
-        for path in sorted(zip_dir.glob(f"mc2-{family}-pt*.zip"),
-                           key=lambda p: (len(p.name), p.name))
-    ]
-    return ZIP_ORDER + parts
+    """(name, required, label) in install order: base parts (required), then campaign parts (optional)."""
+    return ([(p.name, True, p.stem) for p in family_parts(zip_dir, BASE_STEM)]
+            + [(p.name, False, p.stem) for p in family_parts(zip_dir, CAMPAIGN_STEM)])
 
 
 NOTICE_FILES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
@@ -100,26 +100,12 @@ def cross_zip_duplicates(zip_dir: Path) -> dict[str, list[str]]:
     return {name: zips for name, zips in owners.items() if len(zips) > 1}
 
 
-def movie_pack_requirement(zip_dir: Path) -> list[str]:
-    """mc2-movies.zip turns required when campaigns read movies only it ships (rel01 review, Astra 10)."""
-    first = zip_dir / "mc2-campaigns-pt1.zip"
-    if (zip_dir / "mc2-movies.zip").is_file() or not first.is_file():
-        return []
-    with zipfile.ZipFile(first) as package:
-        try:
-            users = json.loads(package.read("mods/.release-campaigns.json")).get("movie_pack", [])
-        except KeyError:
-            return []
-    return [f"mc2-movies.zip (movies of {', '.join(users)})"] if users else []
-
-
 def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     """Render the player guide from the release archives and their member manifests."""
     order = [(name, required, label) for name, required, label in archive_order(zip_dir) if (zip_dir / name).is_file()]
     archives = [zip_dir / name for name, _, _ in order]
-    # The base game plays on its own; community-campaign parts, art and movies only add to it.
-    optional_names = {name for name, required, label in order
-                      if not required or label.startswith(("campaigns-pt", "paks-pt"))}
+    # The base game plays on its own; the community-campaign parts only add to it.
+    optional_names = {name for name, required, _ in order if not required}
     if set(archives) != set(zip_dir.glob("*.zip")):
         raise ValueError("Release output contains ZIPs absent from the install order")
     download = {archive.name: archive.stat().st_size for archive in archives}
@@ -135,8 +121,9 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
         '@ZIP_LIST@': '\n'.join(
             ['   Required (the base game):'] +
             [f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items() if name not in optional_names] +
-            ['', '   Optional (community campaigns, art and movies; the paks and campaigns parts go together):'] +
+            ['', '   Optional (community campaigns; extract them into the same folder after the base game):'] +
             [f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items() if name in optional_names]),
+        '@BASE_COUNT@': str(len(download) - len(optional_names)),
         '@DOWNLOAD_GB@': f'{download_gb:.1f}',
         '@INSTALLED_GB@': f'{installed_gb:.1f}',
         '@FREE_GB@': str(math.ceil(download_gb + installed_gb)),
@@ -564,8 +551,8 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
 # ---------------------------------------------------------------------------
 
 def check_base_only(zip_dir: Path, base_zips: list[tuple[str, bool, str]], out_dir: Path, args) -> None:
-    """The base game must install and play by itself: campaign, art and movie parts are optional downloads; the paks
-    parts are part of the base game (stock data and sound live in them).
+    """The base game must install and play by itself: only the campaign parts are optional downloads (the stock data,
+    sound, art and movies all live in the base parts).
 
     Extracts only the required zips into a fresh directory, verifies the tree and smokes the stock menu and missions."""
     root = Path(tempfile.mkdtemp(prefix="mc2_release_base_"))
@@ -650,34 +637,25 @@ def main() -> None:
     # ------------------------------------------------------------------
     log(f"zip-dir: {zip_dir}")
     missing_required: list[str] = []
-    present_zips: list[tuple[str, bool, str]] = []
-    for fname, required, label in ZIP_ORDER:
-        p = zip_dir / fname
-        if p.is_file():
-            present_zips.append((fname, required, label))
-            log(f"  found [{label}]: {fname} ({p.stat().st_size // 1024 // 1024} MB)")
-        elif required:
-            missing_required.append(fname)
-            log(f"  MISSING (required): {fname}")
-        else:
-            log(f"  absent (optional): {fname}")
-
-    campaign_parts = sorted(zip_dir.glob("mc2-campaigns-pt*.zip"))
-    expected_parts = {f"mc2-campaigns-pt{i}.zip" for i in range(1, len(campaign_parts) + 1)}
-    if {path.name for path in campaign_parts} != expected_parts:
-        fail("Non-contiguous campaign part numbers")
-    pak_parts = sorted(zip_dir.glob("mc2-paks-pt*.zip"))
-    if {path.name for path in pak_parts} != {f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
-        fail("Non-contiguous pak part numbers")
-    if bool(campaign_parts) != bool(pak_parts):
-        fail("The campaign and pak parts go together: found only " + ("campaigns" if campaign_parts else "paks"))
-    base_zips = [z for z in present_zips if z[1]] + [(p.name, True, p.stem) for p in pak_parts]
+    present_zips = archive_order(zip_dir)
+    base_zips = [z for z in present_zips if z[1]]
+    campaign_zips = [z for z in present_zips if not z[1]]
+    for fname, _required, label in present_zips:
+        log(f"  found [{label}]: {fname} ({(zip_dir / fname).stat().st_size // 1024 // 1024} MB)")
+    unknown = sorted(p.name for p in zip_dir.glob("*.zip") if p.name not in {z[0] for z in present_zips})
+    if unknown:
+        fail("zips outside the release layout (mc2-base-ptN / mc2-campaigns-ptN): " + ", ".join(unknown))
+    for stem in (BASE_STEM, CAMPAIGN_STEM):
+        numbers = [part_number(p, stem) for p in family_parts(zip_dir, stem)]
+        if numbers != list(range(1, len(numbers) + 1)):
+            fail(f"Non-contiguous {stem} part numbers: {numbers}")
+    if not base_zips:
+        missing_required.append(f"{BASE_STEM}-pt1.zip")
+    campaign_parts = [zip_dir / z[0] for z in campaign_zips]
     duplicates = cross_zip_duplicates(zip_dir)
     if duplicates:
         fail("Members shipped in more than one zip: " + "; ".join(
             f"{name} in {', '.join(zips)}" for name, zips in sorted(duplicates.items())[:10]))
-    present_zips.extend(archive_order(zip_dir)[len(ZIP_ORDER):])
-    missing_required += movie_pack_requirement(zip_dir)
     for fname, _, _ in present_zips:
         if (zip_dir / fname).stat().st_size >= 2 * 1024**3:
             fail(f"Release zip exceeds 2 GiB: {fname}")
