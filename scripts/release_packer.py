@@ -6,13 +6,14 @@ PART_CAP (1.95 GiB, a margin below the 2 GiB limit); the result is deterministic
 deflate size, so the plan does not depend on content type.
 
   release_packer.py base --stage DIR --out DIR      pack stage/{engine,gamedata,art,movies} into mc2-base-ptN.zip
-  release_packer.py guides --out DIR                render INSTALL.txt / RELEASE_README.md from the real parts into part 1
+  release_packer.py guides --out DIR                render INSTALL.txt / RELEASE_README.md from the real parts into the last base part
   release_packer.py sums --out DIR                  write SHA256SUMS.txt for every zip in DIR
 """
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import fnmatch
 import hashlib
 import os
 import shutil
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import zlib
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +30,11 @@ PART_CAP = int(1.95 * 1024**3)
 LEVEL = 1
 FIRST_PART_RESERVE = 1 << 20   # the generated player guides are appended to part 1 after the cut
 BASE_STEM = "mc2-base"
+# Planning room kept free in the last base part for everything the engine build still changes (exes, DLLs, shaders,
+# guides, notices, tools): their size may move between cuts without moving a single stable entry into another part.
+VOLATILE_RESERVE = 256 * 1024**2
+STABLE_ROOTS = ("data/", "paks/")   # content frozen with the recooked inputs; everything else is engine or guide
+VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data files that still change
 REPO = Path(__file__).resolve().parents[1]
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
@@ -91,6 +98,38 @@ def plan_parts(costs: list[int], cap: int = PART_CAP, fixed_each: int = 0, fixed
     return [sorted(part) for part in parts]
 
 
+def plan_split(costs: list[int], last_reserve: int, cap: int = PART_CAP, fixed_each: int = 0) -> list[list[int]]:
+    """First-fit-decreasing for the stable entries over the fewest parts, where the LAST part keeps last_reserve bytes
+    free for the volatile entries. The plan reads only the stable costs and the reserve, so it never moves when the
+    volatile bytes change."""
+    for count in range(1, len(costs) + 2):
+        free = [cap - fixed_each] * (count - 1) + [cap - fixed_each - last_reserve]
+        parts: list[list[int]] = [[] for _ in free]
+        for index in sorted(range(len(costs)), key=lambda i: (-costs[i], i)):
+            for number, room in enumerate(free):
+                if costs[index] <= room:
+                    free[number] -= costs[index]
+                    parts[number].append(index)
+                    break
+            else:
+                break
+        else:
+            return [sorted(part) for part in parts]
+    raise ValueError(f"the stable entries cannot be planned under the {cap} byte cap")
+
+
+def is_volatile(name: str, flagged: tuple[str, ...] = ()) -> bool:
+    """Volatile = still expected to change before the cut: the engine build, the guides and notices, and any data
+    file the owner flags late (glob patterns, case-insensitive). Stable = the frozen game data and paks."""
+    lowered = name.casefold()
+    return (not lowered.startswith(STABLE_ROOTS)
+            or any(fnmatch.fnmatchcase(lowered, pattern.casefold()) for pattern in flagged))
+
+
+def flagged_from_env() -> tuple[str, ...]:
+    return tuple(item.strip() for item in os.environ.get(VOLATILE_ENV, "").split(",") if item.strip())
+
+
 def tree_entries(root: Path, skip: set[str] = frozenset()) -> list[Entry]:
     """Every file under root, posix-sorted so the part boundaries never depend on directory iteration order."""
     rows = sorted((p.relative_to(root).as_posix(), p) for p in root.rglob("*") if p.is_file())
@@ -103,10 +142,26 @@ def notice_entries(repo: Path = REPO) -> list[Entry]:
     return [Entry(p.relative_to(repo).as_posix(), p) for p in files]
 
 
+def add_file(archive: zipfile.ZipFile, entry: Entry) -> None:
+    """Write a file with a fixed timestamp and mode, so the zip bytes depend on the content alone, never on the
+    mtime or permissions of the staging tree."""
+    info = fixed_info(entry.name)
+    info.compress_level = LEVEL
+    info.file_size = entry.path.stat().st_size
+    with entry.path.open("rb") as source, archive.open(info, "w") as sink:
+        shutil.copyfileobj(source, sink, 1 << 20)
+
+
 def write_parts(entries: list[Entry], out_dir: Path, stem: str, notices: list[Entry],
-                cap: int = PART_CAP, first_reserve: int = FIRST_PART_RESERVE, jobs: int | None = None
+                cap: int = PART_CAP, first_reserve: int = FIRST_PART_RESERVE, jobs: int | None = None,
+                volatile: Callable[[str], bool] | None = None, notice_parts: str = "all"
                 ) -> tuple[list[Path], dict[str, int]]:
-    """Pack entries (plus the licence notices in every part) into stem-ptN.zip; returns the paths and compressed sizes."""
+    """Pack entries into stem-ptN.zip; returns the paths and compressed sizes.
+
+    Default: the licence notices ride in every part and part 1 keeps room for the guides. With `volatile` (a name
+    predicate) the stable entries are planned first into the leading parts and every volatile entry, the notices and
+    the guides land together in the LAST part with whatever stable remainder fits, so the earlier parts are final once
+    the inputs are frozen. notice_parts is "all", "last" or "none"."""
     taken = {e.name.casefold() for e in notices}
     entries = [e for e in entries if e.name.casefold() not in taken]
     with concurrent.futures.ThreadPoolExecutor(jobs or os.cpu_count() or 4) as pool:
@@ -114,15 +169,31 @@ def write_parts(entries: list[Entry], out_dir: Path, stem: str, notices: list[En
         notice_sizes = list(pool.map(deflated_size, notices))
     costs = [entry_cost(e.name, s) for e, s in zip(entries, sizes)]
     fixed = sum(entry_cost(e.name, s) for e, s in zip(notices, notice_sizes))
-    plan = plan_parts(costs, cap, fixed_each=fixed, fixed_first=first_reserve)
+    if volatile is None:
+        plan = plan_parts(costs, cap, fixed_each=fixed if notice_parts == "all" else 0, fixed_first=first_reserve)
+    else:
+        flat = [i for i, e in enumerate(entries) if volatile(e.name)]
+        flat_set = set(flat)
+        stable = [i for i in range(len(entries)) if i not in flat_set]
+        flagged_cost = sum(costs[i] for i in flat if entries[i].name.casefold().startswith(STABLE_ROOTS))
+        plan = [[stable[j] for j in part] for part in
+                plan_split([costs[i] for i in stable], VOLATILE_RESERVE + flagged_cost, cap)]
+        plan[-1] = sorted(plan[-1] + flat)
+        last_cost = sum(costs[i] for i in plan[-1]) + first_reserve + (fixed if notice_parts != "none" else 0)
+        if last_cost > cap:
+            raise ValueError(f"the last part needs {last_cost} bytes for the volatile entries, over the cap {cap}")
+
+    def notice_in(number: int) -> bool:
+        return notice_parts == "all" or (notice_parts == "last" and number == len(plan))
+
     out_dir.mkdir(parents=True, exist_ok=True)
     paths, stored = [], {}
     for number, indexes in enumerate(plan, 1):
         path = out_dir / part_name(stem, number)
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=LEVEL) as archive:
-            for entry in notices + [entries[i] for i in indexes]:
+            for entry in (notices if notice_in(number) else []) + [entries[i] for i in indexes]:
                 if entry.data is None:
-                    archive.write(entry.path, entry.name)
+                    add_file(archive, entry)
                 else:
                     archive.writestr(fixed_info(entry.name), entry.data)
                 stored[entry.name] = archive.getinfo(entry.name).compress_size
@@ -151,8 +222,11 @@ def base_entries(stage: Path) -> list[Entry]:
     return entries
 
 
-def pack_base(stage: Path, out_dir: Path) -> list[Path]:
-    paths, _ = write_parts(base_entries(stage), out_dir, BASE_STEM, notice_entries())
+def pack_base(stage: Path, out_dir: Path, flagged: tuple[str, ...] | None = None) -> list[Path]:
+    """The base game: frozen data and paks first, the still-changing engine files together in the last part."""
+    flagged = flagged_from_env() if flagged is None else flagged
+    paths, _ = write_parts(base_entries(stage), out_dir, BASE_STEM, notice_entries(),
+                           volatile=lambda name: is_volatile(name, flagged), notice_parts="last")
     return paths
 
 
@@ -160,12 +234,13 @@ GUIDES = ("INSTALL.txt", "RELEASE_README.md")
 
 
 def append_guides(out_dir: Path, repo: Path = REPO) -> None:
-    """Add the player guides to part 1. They quote every part's size, part 1's included, so the text is rendered again
+    """Add the player guides to the last base part. They quote every part's size, part 1's included, so the text is rendered again
     against the part that holds it until it stops changing."""
     sys.path.insert(0, str(repo / "scripts"))
     from test_release_zip_install import write_install_guide
-    part1 = out_dir / part_name(BASE_STEM, 1)
-    pristine = out_dir / f"{BASE_STEM}-pt1.base"   # not *.zip: the guide renderer scans the directory's zips
+    parts = sorted(out_dir.glob(f"{BASE_STEM}-pt*.zip"), key=lambda p: int(p.stem.rsplit("pt", 1)[1]))
+    part1 = parts[-1]   # the last base part carries the guides with the other volatile files
+    pristine = out_dir / f"{part1.stem}.base"   # not *.zip: the guide renderer scans the directory's zips
     shutil.move(part1, pristine)
 
     def render() -> dict[str, bytes]:
@@ -212,13 +287,15 @@ def main() -> int:
     base = sub.add_parser("base")
     base.add_argument("--stage", type=Path, required=True)
     base.add_argument("--out", type=Path, required=True)
+    base.add_argument("--volatile", action="append", default=[], metavar="GLOB",
+                      help=f"a data file or pak that still changes (repeatable; also ${VOLATILE_ENV}, comma separated)")
     guides = sub.add_parser("guides")
     guides.add_argument("--out", type=Path, required=True)
     sums = sub.add_parser("sums")
     sums.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.cmd == "base":
-        for path in pack_base(args.stage, args.out):
+        for path in pack_base(args.stage, args.out, flagged_from_env() + tuple(args.volatile)):
             print(f"[base] {path.name} {path.stat().st_size}", flush=True)
     elif args.cmd == "guides":
         append_guides(args.out)
