@@ -58,6 +58,7 @@
 #include "vulkan_shared_scene_depth.h"
 #include "vk_shared_gbuffer_gate.h"
 #include "vk_vegetation_ground.h"
+#include "gos_terrain_lighting.h"
 #include "terrain_field_store.h"
 #include "vulkan_post_chain.h"
 
@@ -149,12 +150,56 @@ constexpr float kValleyNoiseScale = 900.0f;   // bank size (wu)
 constexpr float kValleyRelief = 90.0f;        // rolling of the lit top (wu)
 constexpr float kValleySoftTop = 60.0f;       // density ramp under the top (wu)
 
+// std140 POD of shaders/vulkan/include/fog_froxel.glsl FroxelParams.
+constexpr uint32_t kMaxShaftLights = 32;
 struct FroxelParams {
     float invViewProj[16];
     int32_t grid[4];
     float medium[4];
+    int32_t shaft[4];                      // x = lights in shaftLights
+    uint32_t shaftLights[kMaxShaftLights];  // uvec4[8]
 };
+static_assert(sizeof(FroxelParams) == 240, "FroxelParams std140 offsets drifted");
 constexpr VkExtent3D kFroxelExtent{96, 54, 25};
+
+// The coned pool lights whose reach meets the view, nearest first: the composite integrates each one along every
+// pixel's ray, so the list is culled here to the four side planes of the frustum (column-major viewProj, world MC2
+// frame) and capped. Omni lights have no beam and are left to the receivers.
+uint32_t pickShaftLights(const float viewProj[16], const float eye[3], uint32_t out[kMaxShaftLights]) {
+    uint32_t count = 0;
+    const auto* pool = gos_terrain_lighting::GetLightPoolCpu(&count);
+    if (!pool) return 0;
+    float planes[4][4];
+    for (int p = 0; p < 4; ++p) {
+        const int row = p / 2;
+        const float sign = (p % 2) ? -1.0f : 1.0f;
+        float len = 0.0f;
+        for (int c = 0; c < 4; ++c) {
+            planes[p][c] = viewProj[c * 4 + 3] + sign * viewProj[c * 4 + row];
+            if (c < 3) len += planes[p][c] * planes[p][c];
+        }
+        len = std::sqrt(std::max(len, 1e-12f));
+        for (float& v : planes[p]) v /= len;
+    }
+    struct Cand { float d; uint32_t index; };
+    static std::vector<Cand> cands;   // render thread only; kept to avoid a per-frame allocation
+    cands.clear();
+    for (uint32_t i = 0; i < count; ++i) {
+        const auto& L = pool[i];
+        if ((L.lightType & 0xFu) == 0u || (L.lightType >> 24) == 0u || L.intensity <= 0.0f || L.farDistance <= 0.0f) continue;
+        bool inside = true;
+        for (const auto& pl : planes)
+            if (pl[0] * L.position[0] + pl[1] * L.position[1] + pl[2] * L.position[2] + pl[3] < -L.farDistance) { inside = false; break; }
+        if (!inside) continue;
+        const float dx = L.position[0] - eye[0], dy = L.position[1] - eye[1], dz = L.position[2] - eye[2];
+        cands.push_back({std::max(std::sqrt(dx * dx + dy * dy + dz * dz) - L.farDistance, 0.0f), i});
+    }
+    const size_t keep = std::min<size_t>(cands.size(), kMaxShaftLights);
+    std::partial_sort(cands.begin(), cands.begin() + keep, cands.end(),
+                      [](const Cand& a, const Cand& b) { return a.d < b.d; });
+    for (size_t k = 0; k < keep; ++k) out[k] = cands[k].index;
+    return static_cast<uint32_t>(keep);
+}
 
 } // namespace
 
@@ -815,6 +860,11 @@ bool gosPostProcess::runVkPostFogNative()
         froxel.medium[0] = env.legacyTuning.at("nightFogDensity");
         froxel.medium[1] = env.legacyTuning.at("nightFogAnisotropy");
         froxel.medium[2] = env.legacyTuning.at("nightFogShaftIntensity");
+        // The eye: the near plane (reverse-Z depth 1) at the view centre.
+        const float* iv = inverseViewProj_;
+        const float eyeW = iv[11] + iv[15];
+        const float eye[3] = {(iv[8] + iv[12]) / eyeW, (iv[9] + iv[13]) / eyeW, (iv[10] + iv[14]) / eyeW};
+        froxel.shaft[0] = static_cast<int32_t>(pickShaftLights(viewProj_, eye, froxel.shaftLights));
         if (void* mapped = frame.froxelUbo.map()) {
             std::memcpy(mapped, &froxel, sizeof(froxel));
             frame.froxelUbo.unmap();
@@ -864,7 +914,9 @@ bool gosPostProcess::runVkPostFogNative()
     if (useFroxels) {
         MC2_VK_GPU_SCOPE(compositeScope, cb, "VKIsl.Post.FroxelComposite");
         mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->froxelComposite.get());
-        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &frame.froxelSet, 0, nullptr);
+        // Set 1: the pool lights, their shadow atlas and the terrain heights for the per-pixel in-scatter.
+        const VkDescriptorSet sets[] = {frame.froxelSet, s->groundLighting.set(slot)};
+        vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 2, sets, 4, ground->offsets.data());
         vkCmdDraw(cb, 3, 1, 0, 0);
     }
     const auto fogDraws = fog.record([&](RenderCore::vulkan::PostprocessSubPassId pass) {

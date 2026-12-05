@@ -30,8 +30,19 @@ def test_sun_rays_trace_props_movers_and_trees():
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", text)   # props: the static snapshot TLAS, never rebuilt per frame
     assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunMoverMask", text)
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
-    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
+    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 5   # sun: props, movers, trees; night lamps: props, movers
     assert "sunMoverMask == 0u" in text   # no mover in the TLAS: the mover ray is skipped
+
+
+def test_lamp_rays_trace_props_and_movers_only_where_enabled():
+    text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
+    lamp = text[text.index("float lpa_rtLampVisibility("):]
+    lamp = lamp[:lamp.index("\n}\n")]
+    assert "sunLampShadows == 0u" in lamp   # option off or daytime: no lamp ray at all
+    assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", lamp)
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunLampMoverMask", lamp)
+    attenuation = (SHADERS.parent / "include" / "light_pool_attenuation.hglsl").read_text(encoding="utf-8")
+    assert "lpa_rtLampVisibility(" in attenuation and "!mover" in attenuation   # mech lamps keep their atlas tile, never a lamp ray
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 

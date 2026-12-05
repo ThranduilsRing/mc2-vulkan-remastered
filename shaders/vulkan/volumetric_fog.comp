@@ -5,118 +5,13 @@
 #define TERRAIN_OBJECT_RECEIVER
 #include "include/terrain_frame_vk.glsl"
 #include "include/fog_froxel.glsl"
+#include "include/fog_medium.glsl"
 
+// The froxel grid holds the night fog's extinction only (A = one minus transmittance from the eye). The lamps'
+// in-scatter is integrated per pixel in volumetric_fog.frag: a light term stored per froxel showed the grid's
+// slices and columns as steps in the glow and the shafts.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image3D scattering;
-layout(set = 1, binding = 1, std430) readonly buffer TerrainHeight { float heights[]; };
-
-float groundHeight(vec2 cell) {
-    ivec2 a = ivec2(floor(cell));
-    ivec2 b = min(a + 1, ivec2(uT.mapSide - 1));
-    vec2 f = fract(cell);
-    return mix(mix(heights[a.y * uT.mapSide + a.x], heights[a.y * uT.mapSide + b.x], f.x),
-               mix(heights[b.y * uT.mapSide + a.x], heights[b.y * uT.mapSide + b.x], f.x), f.y);
-}
-
-// Intersect the slice with the forward cone, then integrate only the lit span.
-// Midpoint sampling of the whole slice can miss even the core of a distant beam.
-float spotScattering(PoolLight light, vec3 world, vec3 ray, float halfStep) {
-    vec3 offset = world - light.position;
-    float reach = light.farDistance;
-    if (dot(offset, offset) >= (reach + halfStep) * (reach + halfStep)) return 0.0;
-
-    vec3 aim = lpa_spotAim(light.lightType);
-    float packedCos = float(light.lightType >> 24u) / 255.0;
-    // The receiver cone includes broad ground spill. Use a narrower shaft in air.
-    float edge = mix(1.0, packedCos, 0.42);
-    float edge2 = edge * edge;
-    float axisOffset = dot(aim, offset);
-    float axisRay = dot(aim, ray);
-    float axialNear = axisOffset - halfStep * axisRay;
-    float axialFar = axisOffset + halfStep * axisRay;
-    if (max(axialNear, axialFar) <= 0.0 || min(axialNear, axialFar) >= reach) return 0.0;
-
-    float lo = -halfStep;
-    float hi = halfStep;
-    if (abs(axisRay) > 1e-6) {
-        float apex = -axisOffset / axisRay;
-        float cap = (reach - axisOffset) / axisRay;
-        lo = max(lo, min(apex, cap));
-        hi = min(hi, max(apex, cap));
-    }
-    // Points inside the cone satisfy a*t*t + 2*b*t + c >= 0.
-    float a = axisRay * axisRay - edge2;
-    float b = axisOffset * axisRay - edge2 * dot(offset, ray);
-    float c = axisOffset * axisOffset - edge2 * dot(offset, offset);
-    if (abs(a) < 1e-6) {
-        if (b > 0.0) lo = max(lo, -0.5 * c / b);
-        else if (b < 0.0) hi = min(hi, -0.5 * c / b);
-        else if (c < 0.0) return 0.0;
-    } else {
-        float discriminant = b * b - a * c;
-        if (discriminant <= 0.0) {
-            if (a < 0.0) return 0.0;
-        } else {
-            float root = sqrt(discriminant);
-            float first = (-b - root) / a;
-            float second = (-b + root) / a;
-            if (a < 0.0) {
-                lo = max(lo, second);
-                hi = min(hi, first);
-            } else if (axisRay > 0.0) {
-                lo = max(lo, second);
-            } else {
-                hi = min(hi, first);
-            }
-        }
-    }
-    if (hi <= lo) return 0.0;
-
-    float sum = 0.0;
-    for (int j = 0; j < 2; ++j) {
-        float t = mix(lo, hi, j == 0 ? 0.211325 : 0.788675);
-        vec3 sampleWorld = world + t * ray;
-        vec3 delta = offset + t * ray;
-        float len = max(length(delta), 1e-3);
-        vec3 fromLamp = delta / len;
-        float align = (dot(aim, fromLamp) - edge) / (1.0 - edge);
-        float cone = 0.24 * smoothstep(0.0, 0.56, align) + 0.76 * smoothstep(0.69, 0.95, align);
-        float range = len / reach;
-        float distanceFade = (1.0 - smoothstep(0.65, 1.0, range)) / (1.0 + 12.0 * range * range);
-        // Broad forward scattering retains visible side-on light at gameplay angles.
-        float g = volume.medium.y;
-        float phase = (1.0 - g*g) * pow(1.0 + g*g + 2.0*g*dot(fromLamp, ray), -1.5);
-        vec2 groundCell = clamp((vec2(sampleWorld.x, -sampleWorld.y) + uT.halfMap) / 128.0,
-                                vec2(0.0), vec2(uT.mapSide - 1));
-        if (sampleWorld.z >= groundHeight(groundCell))
-            sum += cone * distanceFade * phase * lpa_localShadow(sampleWorld, light.position, light.lightType, reach);
-    }
-    return sum * (hi - lo) / (4.0 * halfStep);
-}
-
-vec3 localScattering(vec3 world, vec3 ray, float halfStep) {
-    int lo = 0;
-    int hi = uT.numPoolLights;
-    int dim = uT.lightGridDim;
-    if (dim > 0) {
-        vec2 gridPos = (world.xy - vec2(uT.lightGridMinX, uT.lightGridMinY)) *
-                       vec2(uT.lightGridInvCellX, uT.lightGridInvCellY);
-        ivec2 cell = ivec2(floor(gridPos));
-        if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(dim)))) return vec3(0.0);
-        uvec2 list = lightGridCells[cell.y * dim + cell.x];
-        lo = int(list.x);
-        hi = lo + int(list.y);
-    }
-    vec3 scatter = vec3(0.0);
-    for (int k = lo; k < hi; ++k) {
-        int i = dim > 0 ? int(lightGridIndices[k]) : k;
-        if (i >= uT.numPoolLights || poolLights[i].lightType >> 24u == 0u) continue;
-        PoolLight light = poolLights[i];
-        float falloff = spotScattering(light, world, ray, halfStep);
-        scatter += light.color * light.intensity * falloff;
-    }
-    return scatter * volume.medium.z;
-}
 
 void main() {
     ivec2 column = ivec2(gl_GlobalInvocationID.xy);
@@ -124,24 +19,15 @@ void main() {
     vec2 ndc = (vec2(column) + 0.5) / vec2(volume.grid.xy) * 2.0 - 1.0;
     vec3 origin = fogWorldAt(ndc, 1.0);
     vec3 ray = normalize(fogWorldAt(ndc, 0.5) - origin);
-    vec4 integrated = vec4(0.0);
-    imageStore(scattering, ivec3(column, 0), integrated);
+    float opacity = 0.0;
+    imageStore(scattering, ivec3(column, 0), vec4(0.0));
     float previous = 0.0;
     for (int z = 1; z < volume.grid.z; ++z) {
         float fraction = float(z) / float(volume.grid.z - 1);
         float end = float(volume.grid.w) * fraction * fraction;
-        vec3 world = origin + ray * (0.5 * (previous + end));
-        vec2 cell = (vec2(world.x, -world.y) + uT.halfMap) / 128.0;
-        if (all(greaterThanEqual(cell, vec2(0.0))) && all(lessThanEqual(cell, vec2(uT.mapSide - 1)))) {
-            float height = world.z - groundHeight(cell);
-            if (height > -24.0 && height < 1400.0) {
-                float sigma = volume.medium.x * smoothstep(-24.0, 12.0, height) * exp(-max(height, 0.0) / 360.0);
-                float weight = (1.0 - integrated.a) * (1.0 - exp(-sigma * (end - previous)));
-                vec3 light = localScattering(world, ray, 0.5 * (end - previous));
-                integrated += weight * vec4(light, 1.0);
-            }
-        }
-        imageStore(scattering, ivec3(column, z), integrated);
+        float sigma = fogDensity(origin + ray * (0.5 * (previous + end)));
+        opacity += (1.0 - opacity) * (1.0 - exp(-sigma * (end - previous)));
+        imageStore(scattering, ivec3(column, z), vec4(0.0, 0.0, 0.0, opacity));
         previous = end;
     }
 }
