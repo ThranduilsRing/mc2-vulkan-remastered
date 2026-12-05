@@ -352,6 +352,10 @@ def _convert_cached(job):
     if job.get('sidecar_path'):
         h.update(b'|sidecar|' + Path(job['sidecar_path']).read_bytes())
     entry = Path(job['tex_cache']) / h.hexdigest()[:2] / h.hexdigest()
+    if job.get('bc'):
+        # A recook writes tens of thousands of entries: the shared pak cache's per-write sweep and prefix locks serialize every worker.
+        # Entries are published atomically and keyed by content, so concurrent workers need no lock.
+        return _convert_cached_locked(job, entry, lambda size: None)
     with pak_cache_entry(entry.parent) as reserve:
         return _convert_cached_locked(job, entry, reserve)
 
