@@ -27,9 +27,18 @@
 #include "GuiRuntime/GuiRuntime.h"
 #include "GuiRuntime/TuneMode.h"
 #include "gos_terrain_lighting.h"
+#include "gos_terrain_lod_chunk_internal.h"
 #include "vk_render_infra.h"
 #include "utils/terrain_daylight.h"
 #include "mclib/lighting_state.h"
+#include "mclib/camera.h"
+#include "mclib/mover_lamps.h"
+#include "mclib/cone_glow.h"
+#include "mclib/spotlight_diag.h"
+#include "mclib/terrain_normal_load.h"
+#include "mclib/vk_scene_renderer.h"
+#include <glm/gtc/type_ptr.hpp>
+#include <span>
 #include "RenderCore/axis_convert.h"
 #include <zlib.h>
 #include <SDL3/SDL.h>
@@ -73,10 +82,11 @@ struct StockArchives {
     ~StockArchives() { FastFileFini(); }
 };
 
-constexpr int kPatchSide = 9;
-constexpr float kTerrainStep = 128.f;
-constexpr float kHalfMap = (kPatchSide - 1) * kTerrainStep * .5f;
-using PatchHeights = std::array<float, kPatchSide * kPatchSide>;
+constexpr int kMaxSide = 17;   // storage bound; the live patch is gSide x gSide vertices of gStep world units
+int gSide = 9;
+float gStep = 128.f;
+float gHalf = (9 - 1) * 128.f * .5f;
+using PatchHeights = std::array<float, kMaxSide * kMaxSide>;
 bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     PacketFile mission;
     if (mission.open("data/missions/mc2_01.pak") != NO_ERR || mission.seekPacket(0) != NO_ERR)
@@ -86,24 +96,25 @@ bool loadTerrainPatch(PatchHeights& heights, float& heightDatum) {
     const int count = bytes / sizeof(PostcompVertex);
     const int side = static_cast<int>(std::sqrt(count));
     constexpr int centerX = 72, centerY = 33; // shoreline in mc2_01
-    if (side <= centerX + kPatchSide / 2 || side > 2048 || side * side != count) return false;
+    if (side <= centerX + gSide / 2 || side > 2048 || side * side != count) return false;
     std::vector<PostcompVertex> vertices(count);
     if (mission.readPacket(0, reinterpret_cast<unsigned char*>(vertices.data())) != bytes) return false;
-    const int firstX = centerX - kPatchSide / 2, firstY = centerY - kPatchSide / 2;
+    const int firstX = centerX - gSide / 2, firstY = centerY - gSide / 2;
     heightDatum = vertices[centerY * side + centerX].elevation;
-    for (int y = 0; y < kPatchSide; ++y)
-        for (int x = 0; x < kPatchSide; ++x)
-            heights[y * kPatchSide + x] = vertices[(firstY + y) * side + firstX + x].elevation - heightDatum;
+    for (int y = 0; y < gSide; ++y)
+        for (int x = 0; x < gSide; ++x)
+            heights[y * gSide + x] = vertices[(firstY + y) * side + firstX + x].elevation - heightDatum;
     return true;
 }
 
 struct PatchWater {
     std::vector<WaterStream::WaterRecipe> recipes;
-    std::array<gos_terrain_lighting::GpuTerrainVertexInput, kPatchSide * kPatchSide> vertices{};
-    std::array<uint64_t, kPatchSide * kPatchSide> revisions{};
+    std::array<gos_terrain_lighting::GpuTerrainVertexInput, kMaxSide * kMaxSide> vertices{};
+    std::array<uint64_t, kMaxSide * kMaxSide> revisions{};
     float elevation = 0, alphaDepth = 1;
     DWORD alphaShallow = 0, alphaMiddle = 0, alphaDeep = 0;
 
+    // The water of the mission shoreline patch: the real mission water block.
     void load(const PatchHeights& heights, float heightDatum) {
         FitIniFile fit;
         if (fit.open("data/missions/mc2_01.fit") != NO_ERR || fit.seekBlock("Water") != NO_ERR ||
@@ -112,23 +123,40 @@ struct PatchWater {
             fit.readIdULong("AlphaMiddle", alphaMiddle) != NO_ERR ||
             fit.readIdULong("AlphaDeep", alphaDeep) != NO_ERR) return;
         elevation -= heightDatum;
+        build(heights);
+    }
+    // A synthetic scene sets the same fields by hand (mc2_01 values for the alpha bands) and shares the build.
+    void loadSynthetic(const PatchHeights& heights, float waterElevation) {
+        alphaDepth = 36.f;
+        alphaShallow = 0x40000000u; alphaMiddle = 0x90000000u; alphaDeep = 0xf0000000u;
+        FitIniFile fit;   // the alpha bands of the stock shoreline mission when its data is installed
+        float ignored = 0;
+        if (fit.open("data/missions/mc2_01.fit") == NO_ERR && fit.seekBlock("Water") == NO_ERR &&
+            fit.readIdFloat("Elevation", ignored) == NO_ERR) {
+            fit.readIdFloat("AlphaDepth", alphaDepth); fit.readIdULong("AlphaShallow", alphaShallow);
+            fit.readIdULong("AlphaMiddle", alphaMiddle); fit.readIdULong("AlphaDeep", alphaDeep);
+        }
+        elevation = waterElevation;
+        build(heights);
+    }
+    void build(const PatchHeights& heights) {
         revisions.fill(1);
-        for (int y = 0; y < kPatchSide; ++y) for (int x = 0; x < kPatchSide; ++x) {
-            const int i = y * kPatchSide + x;
-            vertices[i] = {{x * kTerrainStep - kHalfMap, kHalfMap - y * kTerrainStep},
+        for (int y = 0; y < gSide; ++y) for (int x = 0; x < gSide; ++x) {
+            const int i = y * gSide + x;
+            vertices[i] = {{x * gStep - gHalf, gHalf - y * gStep},
                            heights[i], 0, {0, 0, 1}, 0};
         }
-        for (int y = 0; y < kPatchSide - 1; ++y) for (int x = 0; x < kPatchSide - 1; ++x) {
-            const uint32_t i = y * kPatchSide + x;
+        for (int y = 0; y < gSide - 1; ++y) for (int x = 0; x < gSide - 1; ++x) {
+            const uint32_t i = y * gSide + x;
             const auto& a = vertices[i];
             const auto& b = vertices[i + 1];
-            const auto& c = vertices[i + kPatchSide + 1];
-            const auto& d = vertices[i + kPatchSide];
+            const auto& c = vertices[i + gSide + 1];
+            const auto& d = vertices[i + gSide];
             const uint32_t uv = (x ^ y) & WaterStream::kFlagBitUvModeBottomLeft;
             recipes.push_back({a.xy[0], a.xy[1], b.xy[0], b.xy[1], c.xy[0], c.xy[1], d.xy[0], d.xy[1],
                                a.elevation, b.elevation, c.elevation, d.elevation, i, uv, 0, 0});
         }
-        gos_SetMapHalfExtent(kHalfMap);
+        gos_SetMapHalfExtent(gHalf);
         gos_SetWaterElevation(elevation);
     }
 
@@ -136,10 +164,10 @@ struct PatchWater {
         WaterStream::VkNativeInputs inputs{};
         std::memcpy(inputs.mvp, &vp, sizeof(vp));
         inputs.waterElevation = elevation;
-        inputs.mapSide = kPatchSide;
+        inputs.mapSide = gSide;
         inputs.recipeCount = static_cast<uint32_t>(recipes.size());
         gos_terrain_lighting::VkProducerSnapshot lighting{};
-        lighting.numVertices = lighting.windowCount = static_cast<uint32_t>(vertices.size());
+        lighting.numVertices = lighting.windowCount = static_cast<uint32_t>(gSide * gSide);
         lighting.vertices = vertices.data();
         lighting.vertexVersions = revisions.data();
         std::fill_n(lighting.lightRgb, 3, 255);
@@ -150,7 +178,7 @@ struct PatchWater {
         vk_water_detail::WaterVsParams vs{};
         std::memcpy(vs.worldToClipGL, &vp, sizeof(vp));
         vs.p0[0] = elevation; vs.p0[1] = alphaDepth;
-        vs.p0[2] = -kHalfMap; vs.p0[3] = kHalfMap;
+        vs.p0[2] = -gHalf; vs.p0[3] = gHalf;
         vs.p2[2] = static_cast<float>(alphaShallow >> 24);
         vs.p2[3] = static_cast<float>(alphaMiddle >> 24);
         vs.p3[0] = static_cast<float>(alphaDeep >> 24);
@@ -166,7 +194,7 @@ struct PatchWater {
         std::copy_n(deep, 3, fs.DEEP_COLOR);
         std::copy_n(shallow, 3, fs.SHALLOW_COLOR);
         fs.f7[0] = elevation;
-        fs.f8[2] = kHalfMap;
+        fs.f8[2] = gHalf;
         return vk_water_detail::runPatch(1280, 720, recipes, vs, fs, inputs, lighting) != 0;
     }
 };
@@ -243,11 +271,11 @@ struct StockProp {
 };
 
 float groundAt(const PatchHeights& heights, float x, float y) {
-    const float fx = std::clamp((x + kHalfMap) / kTerrainStep, 0.f, float(kPatchSide - 1) - 1e-3f);
-    const float fy = std::clamp((kHalfMap - y) / kTerrainStep, 0.f, float(kPatchSide - 1) - 1e-3f);
+    const float fx = std::clamp((x + gHalf) / gStep, 0.f, float(gSide - 1) - 1e-3f);
+    const float fy = std::clamp((gHalf - y) / gStep, 0.f, float(gSide - 1) - 1e-3f);
     const int ix = int(fx), iy = int(fy);
     const float tx = fx - ix, ty = fy - iy;
-    const auto h = [&](int xx, int yy) { return heights[yy * kPatchSide + xx]; };
+    const auto h = [&](int xx, int yy) { return heights[yy * gSide + xx]; };
     return (h(ix, iy) * (1 - tx) + h(ix + 1, iy) * tx) * (1 - ty) + (h(ix, iy + 1) * (1 - tx) + h(ix + 1, iy + 1) * tx) * ty;
 }
 
@@ -255,8 +283,8 @@ float groundAt(const PatchHeights& heights, float x, float y) {
 std::vector<uint8_t> makeColormap(const PatchHeights& heights, float waterElevation, int side) {
     std::vector<uint8_t> rgba(size_t(side) * side * 4);
     for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) {
-        const float x = (float(i) + .5f) / side * 2 * kHalfMap - kHalfMap;
-        const float y = kHalfMap - (float(j) + .5f) / side * 2 * kHalfMap;
+        const float x = (float(i) + .5f) / side * 2 * gHalf - gHalf;
+        const float y = gHalf - (float(j) + .5f) / side * 2 * gHalf;
         const float above = groundAt(heights, x, y) - waterElevation;
         const float grass[3] = {70, 104, 52}, sand[3] = {176, 160, 118}, rock[3] = {112, 106, 98};
         float c[3];
@@ -302,6 +330,170 @@ struct Lighting {
         gos_SetPropLightContract(sun, ambient, 0, dir);
     }
 };
+
+// The camera a mission owns, reduced to what the shared lighting producers read: the sun/ambient members, night state, the world-light
+// pool (slot-indexed; the light-pool packer reads the same array) and the position the local shadow tiles are chosen around.
+struct ToyCamera : Camera {
+    void setup() {
+        worldLights = static_cast<TG_LightPtr*>(std::calloc(MAX_LIGHTS_IN_WORLD, sizeof(TG_LightPtr)));
+        activeLights = static_cast<TG_LightPtr*>(std::calloc(MAX_LIGHTS_IN_WORLD, sizeof(TG_LightPtr)));
+        terrainLights = static_cast<TG_LightPtr*>(std::calloc(MAX_LIGHTS_IN_WORLD, sizeof(TG_LightPtr)));
+        numLights = MAX_LIGHTS_IN_WORLD; numActiveLights = MAX_LIGHTS_IN_WORLD; numTerrainLights = 0;
+    }
+    void publish(const toy_scene::LightPreset& p, const glm::vec3& focusMc2, const glm::vec3& eyeMc2) {
+        isNight = p.night; nightFactor = p.nightFactor;
+        lightPitch = p.pitch; lightYaw = p.yaw;
+        float d[3];
+        mc2::lighting::sunDirFromAngles(p.pitch, p.yaw, d);
+        lightDirection = glm::vec3(d[0], d[1], d[2]);
+        lightRed = p.sun[0]; lightGreen = p.sun[1]; lightBlue = p.sun[2];
+        ambientRed = p.ambient[0]; ambientGreen = p.ambient[1]; ambientBlue = p.ambient[2];
+        bakeSnapshot = lightMembers();
+        position = focusMc2;
+        physicalPos = eyeMc2;
+        for (long i = 0; i < MAX_LIGHTS_IN_WORLD; ++i) activeLights[i] = worldLights[i];   // slot-aligned, as the packer indexes it
+    }
+};
+
+glm::vec3 nodePositionMc2(TG_MultiShape* shape, long nodeId) {
+    const TG_ShapeRec* rec = shape->GetShapeRec(int(nodeId));
+    if (!rec) return glm::vec3(0);
+    const float* m = glm::value_ptr(rec->shapeToWorld);   // render space; MC2 = (-x, z, y)
+    return glm::vec3(-m[3], m[11], m[7]);
+}
+
+// The lamps of a scene object, registered and updated the way the mission's building and mech appearances do it: one world light
+// per authored beam of every SpotLight_ leaf, aimed from the leaf's live pose each frame, plus the leaf's cone glow.
+struct LampSource {
+    TG_MultiShape* shape = nullptr;
+    bool mover = false;
+    std::string label;
+    std::vector<long> nodeIds;
+    std::vector<TG_LightPtr> lights;
+    std::vector<DWORD> slots;
+    bool manual = false;               // the model has no SpotLight_ leaf: one authored beam of the scene instead
+    mc2_cone_glow::NodeBeam manualBeam{};
+};
+struct LampRig {
+    std::vector<LampSource> sources;
+    static TG_LightPtr makeBuildingLight() {
+        TG_LightPtr light = static_cast<TG_LightPtr>(std::malloc(sizeof(TG_Light)));
+        light->init(TG_LIGHT_POINT);
+        light->SetaRGB(0xffe8c870);
+        light->SetIntensity(0.5f);
+        light->SetFalloffDistances(20.0f, 80.0f);
+        return light;
+    }
+    void add(TG_MultiShape* shape, bool mover, const char* label, const mc2_cone_glow::NodeBeam* fallback) {
+        if (!shape) return;
+        LampSource src;
+        src.shape = shape; src.mover = mover; src.label = label;
+        int leaves = 0;
+        for (int i = 0; i < shape->GetNumShapes(); ++i) {
+            const TG_ShapeRec* rec = shape->GetShapeRec(i);
+            if (!rec || !rec->node || !rec->node->GetIsSpotlight()) continue;
+            const char* name = rec->node->getNodeName();
+            if (!name) continue;
+            const long nodeId = shape->GetNodeNameId(name);
+            if (nodeId == -1) continue;
+            ++leaves;
+            if (mover) {
+                mc2_mover_lamps::registerLamps(shape, nodeId, src.nodeIds, src.lights, src.slots, mc2_spotlight_diag::Mech, this);
+            } else {
+                const int n = std::max(1, mc2_cone_glow::GetNodeBeams(shape, nodeId, nullptr, 8));
+                for (int b = 0; b < n; ++b) {
+                    TG_LightPtr light = makeBuildingLight();
+                    const long slot = eye->addWorldLight(light);
+                    if (slot < 0) { std::free(light); break; }
+                    src.nodeIds.push_back(nodeId); src.lights.push_back(light); src.slots.push_back(DWORD(slot));
+                    mc2_spotlight_diag::tag_slot(eye, slot, mc2_spotlight_diag::Bldg, this);
+                }
+            }
+        }
+        if (!leaves && fallback) {
+            TG_LightPtr light = makeBuildingLight();
+            const long slot = eye->addWorldLight(light);
+            if (slot >= 0) {
+                src.manual = true; src.manualBeam = *fallback;
+                src.nodeIds.push_back(-1); src.lights.push_back(light); src.slots.push_back(DWORD(slot));
+                mc2_spotlight_diag::tag_slot(eye, slot, mover ? mc2_spotlight_diag::Mech : mc2_spotlight_diag::Bldg, this);
+            } else std::free(light);
+        }
+        std::printf("toy_scene lamps %s: spotlight_leaves=%d lights=%zu route=%s\n", label, leaves, src.lights.size(),
+                    src.manual ? "authored-by-scene (no SpotLight_ leaf)" : "model SpotLight_ leaf");
+        sources.push_back(std::move(src));
+    }
+    // After the shapes are posed for this frame. `night` gates every lamp as the mission's owners gate theirs.
+    void update(const mc2::tgl::ViewUniforms& view, bool night, float nightFactor, bool glow, bool report) {
+        for (auto& src : sources) {
+            mc2_mover_lamps::LampCursor cursor;
+            long beamNode = -2;
+            int beamIdx = 0, nBeams = 0;
+            mc2_cone_glow::NodeBeam beams[8];
+            for (size_t k = 0; k < src.lights.size(); ++k) {
+                TG_LightPtr light = src.lights[k];
+                glm::vec3 childPos(0);
+                bool aimed = false;
+                bool first = false;
+                if (src.manual) {
+                    mc2_cone_glow::ConfigureBeamLight(light, src.manualBeam);
+                    childPos = src.manualBeam.apex;
+                    aimed = true;
+                } else {
+                    childPos = nodePositionMc2(src.shape, src.nodeIds[k]);
+                    if (src.mover) {
+                        aimed = cursor.next(src.shape, src.nodeIds[k], light, childPos);
+                        first = cursor.lampIdx == 0;
+                        if (report) std::printf("toy_scene lamp %s k=%zu aimed=%d pos=%.1f,%.1f,%.1f aim=%.2f,%.2f,%.2f\n", src.label.c_str(), k,
+                                                aimed ? 1 : 0, childPos.x, childPos.y, childPos.z,
+                                                cursor.lamps[std::min(cursor.lampIdx, mc2_mover_lamps::kMaxLamps - 1)].aim.x,
+                                                cursor.lamps[std::min(cursor.lampIdx, mc2_mover_lamps::kMaxLamps - 1)].aim.y,
+                                                cursor.lamps[std::min(cursor.lampIdx, mc2_mover_lamps::kMaxLamps - 1)].aim.z);
+                    } else {
+                        if (src.nodeIds[k] != beamNode) {
+                            beamNode = src.nodeIds[k]; beamIdx = 0;
+                            nBeams = mc2_cone_glow::GetNodeBeams(src.shape, beamNode, beams, 8);
+                        } else ++beamIdx;
+                        first = beamIdx == 0;
+                        light->spotCosOuter = 0.0f;
+                        if (beamIdx < nBeams && beams[beamIdx].aim.z <= 0.15f) {
+                            mc2_cone_glow::ConfigureBeamLight(light, beams[beamIdx]);
+                            childPos = beams[beamIdx].apex;
+                            aimed = true;
+                        } else light->SetFalloffDistances(20.0f, 80.0f);
+                        if (report) std::printf("toy_scene lamp %s k=%zu beams=%d aimed=%d pos=%.1f,%.1f,%.1f\n", src.label.c_str(), k, nBeams,
+                                                aimed ? 1 : 0, childPos.x, childPos.y, childPos.z);
+                    }
+                }
+                light->SetPosition(&childPos);
+                light->active = night;
+                light->ownerEnabled = night ? 1 : 0;
+                if (night && glow && first && !src.manual)
+                    mc2_cone_glow::QueueConeGlow(view, src.shape, src.nodeIds[k], light->GetaRGB(), nightFactor, src.mover);
+            }
+        }
+    }
+    void release() {
+        for (auto& src : sources) {
+            for (size_t k = 0; k < src.lights.size(); ++k) {
+                if (eye) eye->removeWorldLight(src.slots[k], src.lights[k]);
+                std::free(src.lights[k]);
+            }
+            src.lights.clear();
+        }
+        sources.clear();
+    }
+};
+
+// The detail scene's colormap: grass, dirt, rock, sand in four hard-edged bands (north-south seams the detail normals must cross cleanly).
+void paintDetailBands(std::vector<uint8_t>& rgba, int side) {
+    const uint8_t classes[4][3] = {{70, 104, 52}, {120, 92, 62}, {112, 106, 98}, {176, 160, 118}};
+    for (int j = 0; j < side; ++j) for (int i = 0; i < side; ++i) {
+        const uint8_t* c = classes[std::min(3, i * 4 / side)];
+        uint8_t* px = &rgba[(size_t(j) * side + i) * 4];
+        px[0] = c[0]; px[1] = c[1]; px[2] = c[2]; px[3] = 255;
+    }
+}
 
 // Minimal PNG writer: the capture hook emits a bottom-up PPM; a lane wants one openable picture.
 bool writePngFromPpm(const std::string& ppm, const std::string& png) {
@@ -356,6 +548,15 @@ struct Options {
     bool headless = false, ui = true, tune = false;
     int frames = 0, captureAt = 6;
     std::string capture, screenshot, preset = "day", camera = "low";
+    std::string scene = "patch";
+    bool cameraGiven = false, presetGiven = false;
+    float time = -1.f;      // fixed scene clock in seconds (mech loop, walk cycle, water, wave phase); < 0 = frame / 60
+    int phase = -1;         // shoreline wave phase step 0..7 (a fixed point of the swash cycle); < 0 = follow the clock
+    float yawRate = 0.f;    // degrees per second the camera orbits with the clock (motion sequences)
+    bool glow = true;       // queue the lamp cone glow (the mission's light shaft)
+    std::string mech = "auto";   // mech model with a lamp: a stock name, or auto = the first stock mech that has a SpotLight_ leaf
+    int debugView = -2;     // terrain debug view (gos_SetTerrainDebugMode: 2 raw colormap, 4 material weights, 10 height normal); -2 = leave
+    int mechMode = 2;       // 0 stand, 1 walk in place, 2 walk the loop around the pole lamp (night-lamp scene)
     std::string reload;   // shader group to recompile after the scene is up
     int reloadAt = 20;
 };
@@ -377,14 +578,26 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--capture-at") { if (!number(o.captureAt, 1, 100000)) return false; }
         else if (a == "--screenshot") { if (!value(o.screenshot)) return false; }
         else if (a == "--capture") { if (!value(o.capture)) return false; }
-        else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; }
-        else if (a == "--camera") { toy_scene::OrbitCamera probe; if (!value(o.camera) || !toy_scene::parseCameraSpec(o.camera, probe)) return false; }
+        else if (a == "--scene") { if (!value(o.scene) || !toy_scene::findScene(o.scene)) return false; }
+        else if (a == "--time") { std::string v; if (!value(v)) return false; o.time = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--phase") { if (!number(o.phase, 0, 7)) return false; }
+        else if (a == "--yaw-rate") { std::string v; if (!value(v)) return false; o.yawRate = std::strtof(v.c_str(), nullptr); }
+        else if (a == "--no-glow") o.glow = false;
+        else if (a == "--mech") { if (!value(o.mech)) return false; }
+        else if (a == "--mech-mode") { if (!number(o.mechMode, 0, 2)) return false; }
+        else if (a == "--debug-view") { std::string v; if (!value(v)) return false; o.debugView = int(std::strtol(v.c_str(), nullptr, 10)); }
+        else if (a == "--preset") { if (!value(o.preset) || !toy_scene::findPreset(o.preset)) return false; o.presetGiven = true; }
+        else if (a == "--camera") { toy_scene::OrbitCamera probe; if (!value(o.camera) || !toy_scene::parseCameraSpec(o.camera, probe)) return false; o.cameraGiven = true; }
         else if (a == "--ui") o.ui = true;
         else if (a == "--no-ui") o.ui = false;
         else if (a == "--tune") o.tune = true;
         else if (a == "--reload") { if (!value(o.reload)) return false; o.tune = true; }
         else if (a == "--reload-at") { if (!number(o.reloadAt, 1, 100000)) return false; }
         else return false;
+    }
+    if (const auto* scene = toy_scene::findScene(o.scene)) {   // a scene supplies the preset and camera the command line left out
+        if (!o.presetGiven) o.preset = scene->preset;
+        if (!o.cameraGiven) o.camera = scene->camera;
     }
     if (!o.capture.empty()) {
         o.headless = true;
@@ -405,8 +618,9 @@ int main(int argc, char** argv) {
     Options options;
     if (!parseArgs(argc, argv, options)) {
         std::fprintf(stderr,
-            "Usage: mc2_toy_scene [--capture out.png] [--frames N] [--capture-at N] [--preset day|dusk|night] "
-            "[--camera low|cinematic|mid|high|yaw,elev,dist] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
+            "Usage: mc2_toy_scene [--capture out.png] [--scene patch|nightlamp|shoreline|detail] [--frames N] [--capture-at N] "
+            "[--preset day|dusk|night] [--camera <bookmark>|yaw,elev,dist] [--time S] [--phase 0..7] [--yaw-rate DEG_PER_S] "
+            "[--mech auto|<name>] [--mech-mode 0|1|2] [--no-glow] [--debug-view N] [--no-ui|--ui] [--tune] [--reload Terrain|Water --reload-at N] "
             "[--headless --frames N --screenshot file.ppm]\n");
         return 2;
     }
@@ -440,49 +654,124 @@ int main(int argc, char** argv) {
     visualTuning_applyProfile("toy_scene");
     context.beginFrame();
     StockArchives archives;
+    const auto* sceneInfo = toy_scene::findScene(options.scene);
+    const auto sceneKind = sceneInfo->kind;
+    const bool synthetic = sceneKind != toy_scene::SceneKind::Patch;
     PatchHeights heights{};
     float heightDatum = 0;
-    const bool stockTerrain = loadTerrainPatch(heights, heightDatum);
     PatchWater water;
-    if (stockTerrain) water.load(heights, heightDatum);
-    std::printf("toy_scene terrain=%s water_elevation=%.2f\n", stockTerrain ? "mc2_01" : "flat preview", water.elevation);
+    bool stockTerrain = false;
+    if (!synthetic) {
+        stockTerrain = loadTerrainPatch(heights, heightDatum);
+        if (stockTerrain) water.load(heights, heightDatum);
+    } else {
+        // Synthetic scenes: a 17 x 17 patch of 64 wu quads (1024 wu across), closed-form heights, no mission data.
+        gSide = 17; gStep = 64.f; gHalf = (gSide - 1) * gStep * .5f;
+        for (int j = 0; j < gSide; ++j) for (int i = 0; i < gSide; ++i)
+            heights[j * gSide + i] = toy_scene::sceneHeight(sceneKind, i * gStep - gHalf, gHalf - j * gStep);
+        stockTerrain = true;
+        if (sceneKind == toy_scene::SceneKind::Shoreline) water.loadSynthetic(heights, 0.f);
+    }
+    std::printf("toy_scene scene=%s terrain=%s water_elevation=%.2f patch=%dx%d step=%.0f\n", options.scene.c_str(),
+                synthetic ? "synthetic" : (stockTerrain ? "mc2_01" : "flat preview"), water.elevation, gSide, gSide, gStep);
     mc2::textures::startSources();
+    mc2::VkSceneRenderer::start();   // the legacy submission queues the lamp cone glow draws into
+    // The mission's detail-normal array (mat0-5 + forest + beach sand sidecars), loaded by the mission's own loader template into the
+    // terrain field store. Without it the terrain shader falls back to flat normals and no sand layer.
+    bool cookedNormals = false;
+    if (auto* fields = gos_TerrainFieldStore()) {
+        const char* normalNames[9] = {"mat0_normal", "mat1_normal", "mat2_normal", "mat3_normal", "mat4_normal",
+                                      "mat5_normal", "mat6_normal", "mat7_normal", "mat8_normal"};
+        std::vector<RenderCore::KtxImage> cooked(8);
+        cookedNormals = mc2::terrain::loadCookedNormals(std::span(cooked), false, false,
+            [&](int mat, bool alt) {
+                const std::string own = std::string("data/textures/") + normalNames[mat] + ".tga";
+                const char* source = alt ? (mat == 7 ? mc2::terrain::kBeachSandSource : mat == 6 ? mc2::terrain::kForestFloorSource :
+                                            mat == 1 ? mc2::terrain::kGrassTurfSource : mc2::terrain::kDirtSandSource) : own.c_str();
+                return mc2::textures::loadCookedSidecar(source);
+            },
+            [&](std::span<const RenderCore::KtxImage> layers) { return fields->setMaterialNormals(layers); });
+        if (!cookedNormals) fields->setMaterialNormals({});
+    }
+    std::printf("[SPLATTING] cooked detail normals: %s
+", cookedNormals ? "cooked sidecars" : "absent, flat detail normals");
+    // The lamp mech: the stock model with a SpotLight_ leaf (auto), or the one named; the patch scene keeps the Atlas.
     TG_TypeMultiShape atlasType;
     TG_AnimateShape atlasWalk;
     std::unique_ptr<TG_MultiShape> atlas;
+    std::string mechName;
     DWORD atlasTexture = 0xffffffffu;
     auto& mechBatcher = GpuMechBatcher::instance();
-    if (atlasType.LoadBinaryCopy("data/tgl/atlas.tgl") == 0 &&
-        atlasWalk.LoadBinaryCopy("data/tgl/atlaswalk.agl") == 0 && atlasWalk.GetNumFrames() > 0) {
-        atlas.reset(atlasType.CreateFrom());
-        atlasWalk.SetAnimationState(atlas.get());
-        char name[256]{};
-        atlasType.GetTextureName(0, name, sizeof(name));
-        const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
-        atlasTexture = mc2::textures::load(path.c_str(), gos_Texture_Solid, gosHint_DontShrink);
-        mechBatcher.registerVehicleType(&atlasType);
-        mechBatcher.finalizeGeometry();
+    const bool wantMech = sceneKind == toy_scene::SceneKind::Patch || sceneKind == toy_scene::SceneKind::NightLamp;
+    if (wantMech) {
+        const std::string requested = options.mech != "auto" ? options.mech : (sceneKind == toy_scene::SceneKind::NightLamp ? "auto" : "atlas");
+        const char* candidates[] = {"anubis", "madcat", "thor", "atlas", "hunchback", "bushwacker", "vulture", "catapult", "raven", "uller",
+                                    "werewolf", "zeus", "cougar", "cyclops", "highlander", "shadowcat", "starslayer", "wolfhound", "jaegermech"};
+        const auto hasLamp = [](TG_MultiShape* shape) {
+            for (int i = 0; i < shape->GetNumShapes(); ++i) {
+                const TG_ShapeRec* rec = shape->GetShapeRec(i);
+                if (rec && rec->node && rec->node->GetIsSpotlight()) return true;
+            }
+            return false;
+        };
+        for (const char* name : candidates) {
+            if (requested != "auto" && requested != name) continue;
+            TG_TypeMultiShape type;
+            TG_AnimateShape walk;
+            if (type.LoadBinaryCopy((std::string("data/tgl/") + name + ".tgl").c_str()) != 0) continue;
+            std::unique_ptr<TG_MultiShape> probe(type.CreateFrom());
+            const bool lamp = probe && hasLamp(probe.get());
+            std::printf("toy_scene mech_candidate=%s lamp_leaf=%d\n", name, lamp ? 1 : 0);
+            if (requested == "auto" && !lamp) continue;
+            if (walk.LoadBinaryCopy((std::string("data/tgl/") + name + "walk.agl").c_str()) != 0 || walk.GetNumFrames() <= 0) continue;
+            probe.reset();
+            atlasType = std::move(type);
+            atlasWalk = std::move(walk);
+            mechName = name;
+            break;
+        }
+        if (!mechName.empty()) {
+            atlas.reset(atlasType.CreateFrom());
+            atlasWalk.SetAnimationState(atlas.get());
+            char name[256]{};
+            atlasType.GetTextureName(0, name, sizeof(name));
+            const auto path = (std::filesystem::path("data/tgl/128") / name).generic_string();
+            atlasTexture = mc2::textures::load(path.c_str(), gos_Texture_Solid, gosHint_DontShrink);
+            mechBatcher.registerVehicleType(&atlasType);
+            mechBatcher.finalizeGeometry();
+        }
     }
-    std::printf("toy_scene mech=%s\n", atlas ? "Atlas walk" : "unavailable");
+    std::printf("toy_scene mech=%s\n", atlas ? mechName.c_str() : "none");
     auto& batcher = GpuStaticPropBatcher::instance();
     // The objects are placed on land above the water line, spread around the patch centre.
     const float landLine = water.recipes.empty() ? -1e9f : water.elevation + 3.f;
     const auto place = [&](float preferredX, float preferredY) {
+        if (synthetic) return glm::vec3(preferredX, preferredY, groundAt(heights, preferredX, preferredY));
         for (int ring = 0; ring < 12; ++ring) for (int step = 0; step < 16; ++step) {
             const float a = step * 6.2831853f / 16.f;
-            const float x = std::clamp(preferredX + ring * 40.f * std::cos(a), -kHalfMap + 60.f, kHalfMap - 60.f);
-            const float y = std::clamp(preferredY + ring * 40.f * std::sin(a), -kHalfMap + 60.f, kHalfMap - 60.f);
+            const float x = std::clamp(preferredX + ring * 40.f * std::cos(a), -gHalf + 60.f, gHalf - 60.f);
+            const float y = std::clamp(preferredY + ring * 40.f * std::sin(a), -gHalf + 60.f, gHalf - 60.f);
             if (groundAt(heights, x, y) >= landLine) return glm::vec3(x, y, groundAt(heights, x, y));
         }
         return glm::vec3(preferredX, preferredY, groundAt(heights, preferredX, preferredY));
     };
-    const glm::vec3 mechSpot = place(-60, 20), sphereSpot = place(10, -170);
-    StockProp props[] = {{"data/tgl/pine1.tgl", place(200, 90)},
-                         {"data/tgl/mediumautocannonturret.tgl", place(150, -150)},
-                         {"data/tgl/d_spotlightcontrol.tgl", place(-240, -120)},
-                         {"data/tgl/d_lightpost.tgl", place(-180, 180)}};
-    for (auto& prop : props) std::printf("toy_scene prop=%s %s at %.0f,%.0f,%.1f\n", prop.file, prop.load() ? "loaded" : "unavailable",
-                                         prop.position.x, prop.position.y, prop.position.z);
+    const bool nightLamp = sceneKind == toy_scene::SceneKind::NightLamp;
+    const glm::vec3 mechSpot = nightLamp ? place(-90, -60) : place(-60, 20);
+    const glm::vec3 sphereSpot = nightLamp ? place(-40, -110) : sceneKind == toy_scene::SceneKind::Shoreline ? place(70, 120)
+                              : sceneKind == toy_scene::SceneKind::Detail ? place(380, 380) : place(10, -170);
+    // Props: index 0 pine, 1 turret, 2 searchlight, 3 lamp post (the patch scene's set); the synthetic scenes use only what they show.
+    StockProp props[] = {{"data/tgl/pine1.tgl", nightLamp ? place(70, -70) : place(200, 90)},
+                         {"data/tgl/mediumautocannonturret.tgl", nightLamp ? place(-70, 90) : place(150, -150)},
+                         {"data/tgl/d_spotlightcontrol.tgl", nightLamp ? place(190, 40) : place(-240, -120)},
+                         {"data/tgl/d_lightpost.tgl", nightLamp ? place(0, 0) : place(-180, 180)}};
+    const bool propWanted[] = {!synthetic || nightLamp || sceneKind == toy_scene::SceneKind::Shoreline, !synthetic || nightLamp, !synthetic || nightLamp,
+                               !synthetic || nightLamp};
+    if (sceneKind == toy_scene::SceneKind::Shoreline) props[0].position = place(140, 260);
+    int propIndex = 0;
+    for (auto& prop : props) {
+        const bool loaded = propWanted[propIndex++] && prop.load();
+        std::printf("toy_scene prop=%s %s at %.0f,%.0f,%.1f\n", prop.file, loaded ? "loaded" : "not used", prop.position.x, prop.position.y, prop.position.z);
+    }
     std::printf("toy_scene mech at %.0f,%.0f,%.1f sphere at %.0f,%.0f,%.1f\n", mechSpot.x, mechSpot.y, mechSpot.z,
                 sphereSpot.x, sphereSpot.y, sphereSpot.z);
     std::unique_ptr<TG_TypeMultiShape> mesh;
@@ -518,19 +807,43 @@ int main(int argc, char** argv) {
         }
     }
     std::sort(textures.begin(), textures.end());
-    const auto colormap = makeColormap(heights, water.recipes.empty() ? -1e9f : water.elevation, 64);
-    gos_terrain_lighting::mission_init(kPatchSide * kPatchSide, 256);
+    // Colormap: height bands for the mission patch; the detail scene lays the four ground classes side by side with hard edges so the
+    // class seams of the detail normals are visible; the other synthetic scenes use the height bands against a datum under the ground.
+    const float colorDatum = water.recipes.empty() ? (synthetic ? -8.f : -1e9f) : water.elevation;
+    auto colormap = makeColormap(heights, colorDatum, 64);
+    if (sceneKind == toy_scene::SceneKind::Detail) paintDetailBands(colormap, 64);
+    gos_terrain_lighting::mission_init(gSide * gSide, 256);
     toy_scene::OrbitCamera camera;
     toy_scene::parseCameraSpec(options.camera, camera);
-    camera.target = {{0, 0, groundAt(heights, 0, 0) + 30.f}};
+    const bool followMech = options.camera == "lamp-mech";
+    const float yawBase = camera.yaw;
+    constexpr float kLoopRadius = 130.f, kLoopSpeed = 22.f;
+    const float swashSpeed = gos_TerrainShorelineKnobs().swashSpeed;
+    float mechYawSign = -1.f, mechYawZero = 1.57079632679f;   // calibrated from the lamp beam once the mech is posed
+    camera.target = nightLamp ? std::array<float, 3>{{0, 0, groundAt(heights, 0, 0) + 12.f}}
+                              : std::array<float, 3>{{0, 0, groundAt(heights, 0, 0) + (synthetic ? 4.f : 30.f)}};
     const toy_scene::LightPreset* preset = toy_scene::findPreset(options.preset);
     int presetIndex = int(preset - toy_scene::kPresets);
     Lighting lighting;
+    ToyCamera toyCamera;
+    toyCamera.setup();
+    eye = &toyCamera;
+    LampRig lamps;
+    // A model without a SpotLight_ leaf gets one beam authored by the scene (reported in the log), so the pool path is still exercised.
+    mc2_cone_glow::NodeBeam poleBeam{props[3].position + glm::vec3(0, 0, 22.f), glm::vec3(0, 0, -1), 110.f, 0.5f};
+    mc2_cone_glow::NodeBeam searchBeam{props[2].position + glm::vec3(0, 0, 30.f), glm::normalize(glm::vec3(-190.f, -40.f, -30.f)), 260.f, 0.97f};
+    if (nightLamp || sceneKind == toy_scene::SceneKind::Patch) {
+        lamps.add(props[3].loaded ? props[3].shape.get() : nullptr, false, "pole-lamp", &poleBeam);
+        lamps.add(props[2].loaded ? props[2].shape.get() : nullptr, false, "searchlight", &searchBeam);
+        lamps.add(atlas.get(), true, "mech", nullptr);
+    }
     if (options.tune) tune_mode::setActive(true);
     const double assetsMs = msSince(start);
     bool running = true, ok = true;
     while (running) {
-        const float elapsed = float(msSince(start) / 1000.0);
+        // One scene clock drives the mech walk, the mech loop, the water and the orbit: fixed by --time, else frame / 60. No wall clock,
+        // so two runs of the same command render the same pixels.
+        const float elapsed = options.time >= 0.f ? options.time : float(g_mc2RenderFrame) / 60.f;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             ImGui_ImplSDL3_ProcessEvent(&event);
@@ -618,6 +931,17 @@ int main(int argc, char** argv) {
             }
             rebuild = false;
         }
+        // The lamp mech's pose: stands, walks in place, or loops around the pole lamp; the camera may follow it.
+        glm::vec3 mechAt = mechSpot;
+        float mechHeading = 0.f;
+        if (nightLamp && options.mechMode == 2) {
+            const auto pose = toy_scene::mechLoopPose(elapsed, 0.f, 0.f, kLoopRadius, kLoopSpeed);
+            mechAt = glm::vec3(pose.x, pose.y, groundAt(heights, pose.x, pose.y));
+            mechHeading = pose.heading;
+        }
+        const float waterClock = options.phase >= 0 ? toy_scene::wavePhaseSeconds(options.phase, 8, swashSpeed) : elapsed;
+        if (options.yawRate != 0.f) camera.yaw = yawBase + options.yawRate * 0.01745329252f * elapsed;
+        if (followMech) camera.target = {{mechAt.x, mechAt.y, mechAt.z + 12.f}};
         const auto view = camera.view();
         glm::vec3 eye, target, up;
         mc2ToRender(eye, glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
@@ -648,64 +972,102 @@ int main(int argc, char** argv) {
         }
         // Local lights (night lamp and searchlight) join the shared terrain/object light pool, as a mission's lamps do.
         gos_terrain_lighting::BeginFrame();
-        if (preset->night) {
-            const auto& lamp = props[3], & searchlight = props[2];
-            gos_terrain_lighting::GpuTerrainLight pool{};
-            const glm::vec3 lampAt = mc2ToRender(lamp.position + glm::vec3(0, 0, 22.f));
-            pool.position[0] = lampAt.x; pool.position[1] = lampAt.y; pool.position[2] = lampAt.z;
-            pool.lightType = 3u;
-            pool.color[0] = 1.f; pool.color[1] = .82f; pool.color[2] = .55f;
-            pool.closeDistance = 0; pool.farDistance = 120; pool.oneOverDistance = 1.f / 120.f; pool.intensity = 1.6f;
-            gos_terrain_lighting::QueueBeaconLight(pool);
-            const glm::vec3 searchAt = mc2ToRender(searchlight.position + glm::vec3(0, 0, 30.f));
-            pool.position[0] = searchAt.x; pool.position[1] = searchAt.y; pool.position[2] = searchAt.z;
-            const glm::vec3 aim = mc2ToRender(glm::normalize(glm::vec3(.8f, .35f, -.5f)));
-            pool.lightType = gos_terrain_lighting::PackPoolLightType(2u, aim.x, aim.y, aim.z, .9f, 0u);
-            pool.color[0] = .85f; pool.color[1] = .92f; pool.color[2] = 1.f;
-            pool.farDistance = 260; pool.oneOverDistance = 1.f / 260.f; pool.intensity = 2.4f;
-            gos_terrain_lighting::QueueBeaconLight(pool);
-        }
-        gos_terrain_lighting::PackAndDispatch();
-        for (const auto& instance : casters) batcher.submitCachedInstance(instance);
+        // The mech first (its lamp leaves need this frame's pose), then every lamp as the mission's owners register and aim them.
         bool mechSubmitted = false;
+        const bool frameOne = g_mc2RenderFrame == 1;
         if (atlas) {
-            const auto frame = static_cast<long>(elapsed * atlasWalk.GetFrameRate()) % atlasWalk.GetNumFrames();
+            const float frameRate = atlasWalk.GetFrameRate();
+            const long frame = options.mechMode == 0 ? 0 : static_cast<long>(elapsed * frameRate) % atlasWalk.GetNumFrames();
             atlas->SetFrameNum(static_cast<float>(frame));
-            glm::vec3 position = mc2ToRender(mechSpot);
-            glm::quat rotation(1, 0, 0, 0);
-            atlas->TransformMultiShape_HierarchyOnly(&position, &rotation);
+            const auto pose = [&](float rotY) {
+                glm::vec3 position = mc2ToRender(mechAt);
+                glm::quat rotation = glm::angleAxis(rotY, glm::vec3(0, 1, 0));
+                atlas->TransformMultiShape_HierarchyOnly(&position, &rotation);
+            };
+            const LampSource* moverLamps = nullptr;
+            for (const auto& src : lamps.sources) if (src.mover && !src.lights.empty()) moverLamps = &src;
+            if (frameOne && nightLamp && moverLamps) {
+                // Calibrate the model's facing from its own lamp beam: which way the beam points at yaw 0, and which way yaw turns it.
+                const auto aimAngle = [&](float rotY) {
+                    pose(rotY);
+                    mc2_cone_glow::NodeBeam b[mc2_mover_lamps::kMaxLamps];
+                    const long node = moverLamps->nodeIds[0];
+                    const int n = mc2_cone_glow::GetMoverBeams(atlas.get(), node, nodePositionMc2(atlas.get(), node), b, mc2_mover_lamps::kMaxLamps);
+                    return n > 0 ? std::atan2(b[0].aim.y, b[0].aim.x) : 1e9f;
+                };
+                const float a0 = aimAngle(0.f), a1 = aimAngle(.5f);
+                if (a0 < 1e8f && a1 < 1e8f) {
+                    float d = a1 - a0;
+                    while (d > 3.14159265f) d -= 6.2831853f;
+                    while (d < -3.14159265f) d += 6.2831853f;
+                    mechYawSign = d >= 0.f ? 1.f : -1.f;
+                    mechYawZero = a0;
+                }
+                std::printf("toy_scene mech_facing_calibration beam_angle_at_yaw0=%.3f at_yaw0.5=%.3f sign=%.0f\n", a0, a1, mechYawSign);
+            }
+            float rotY = 0.f;
+            if (options.mechMode == 2 && nightLamp) {
+                float d = mechHeading - mechYawZero;
+                while (d > 3.14159265f) d -= 6.2831853f;
+                while (d < -3.14159265f) d += 6.2831853f;
+                rotY = mechYawSign * d;
+            }
+            pose(rotY);
             GpuMechSubmitDesc mech{};
             mech.mechShape = atlas.get();
             mech.slot0TexHandle = atlasTexture;
             mechSubmitted = mechBatcher.submitActor(mech);
             mechBatcher.flush();
         }
+        toyCamera.publish(*preset, glm::vec3(camera.target[0], camera.target[1], camera.target[2]), glm::vec3(view.eye[0], view.eye[1], view.eye[2]));
+        mc2::VkSceneRenderer::beginFrame();   // clears the legacy submission queue the lamp glow is queued into
+        {
+            mc2::tgl::ViewUniforms glowView;
+            glowView.worldToClip = glm::transpose(vp);   // legacy row-vector convention over render-space shapes
+            glowView.cameraValid = true; glowView.perspective = true; glowView.night = preset->night; glowView.nightFactor = preset->nightFactor;
+            gos_GetViewport(&glowView.viewMulX, &glowView.viewMulY, &glowView.viewAddX, &glowView.viewAddY);
+            lamps.update(glowView, preset->night, preset->nightFactor, options.glow, frameOne || g_mc2RenderFrame == unsigned(options.captureAt));
+        }
+        gos_terrain_lighting::PackAndDispatch();
+        for (const auto& instance : casters) batcher.submitCachedInstance(instance);
         auto* post = getGosPostProcess();
-        post->setMapHalfExtent(kHalfMap);   // the patch is the map: fog and out-of-bounds shading key off its edge
+        post->setMapHalfExtent(gHalf);   // the patch is the map: fog and out-of-bounds shading key off its edge
         post->beginScene();
         mc2_vk_shadow_island_run_movers(&vpRows[0][0], &lightDir.x, casters.data(),
                                        static_cast<unsigned int>(casters.size()));
         mc2_vk_shadow_island_submit_frame();
-        const Mc2TerrainTier1Patch patch{0, 0, kPatchSide - 1, kPatchSide - 1, 1};
+        const Mc2TerrainTier1Patch patch{0, 0, gSide - 1, gSide - 1, 1};
         Mc2TerrainTier1Feed terrain{};
         mc2_terrain_tier1_fill_shared_params(&terrain, nullptr);   // lighting, tints, shadows, light pool: the game's producers
         terrain.patches = &patch; terrain.patchCount = 1;
-        terrain.mapSide = kPatchSide; terrain.halfMap = kHalfMap;
+        terrain.mapSide = gSide; terrain.halfMap = gHalf;
         terrain.heightCpu = heights.data(); terrain.heightBytes = sizeof(heights); terrain.heightVersion = 1;
         terrain.colormapBytes = colormap.data(); terrain.colormapByteCount = colormap.size();
         terrain.colormapWidth = terrain.colormapHeight = 64; terrain.colormapVkFormat = 37; terrain.colormapVersion = 1;
-        terrain.atlasTopLeftX = -kHalfMap; terrain.atlasTopLeftY = kHalfMap;
+        terrain.atlasTopLeftX = -gHalf; terrain.atlasTopLeftY = gHalf;
         terrain.atlasOneOverWorldUnits = .5f / terrain.halfMap;
         std::memcpy(terrain.worldToClipGL, &vpMc2, sizeof(terrain.worldToClipGL));
+        // Shoreline: the swash, wet sand and foam bands follow the shoreline clock; --phase pins it to a step of one swash cycle.
+        if (options.phase >= 0 || sceneKind == toy_scene::SceneKind::Shoreline) {
+            if (sceneKind == toy_scene::SceneKind::Shoreline) { terrain.shorelineOn = true; terrain.shorelineWaterElev = water.elevation; }
+            if (options.phase >= 0) terrain.shorelineTime = waterClock;
+            else terrain.shorelineTime = elapsed;
+        }
+        if (frameOne)
+            std::printf("toy_scene shoreline on=%d water_elev=%.2f time=%.3f strength=%.2f foam=%.2f wetRun=%.1f foamRun=%.1f jitter=%.1f\n",
+                        terrain.shorelineOn ? 1 : 0, terrain.shorelineWaterElev, terrain.shorelineTime, terrain.shorelineStrength,
+                        terrain.shorelineFoamStrength, terrain.shorelineWetRun, terrain.shorelineFoamRun, terrain.shorelineEdgeJitter);
+        if (options.debugView != -2) gos_SetTerrainDebugMode(float(options.debugView));
         if (!mc2_vk_terrain_island_run_feed(1280, 720, &terrain)) { ok = false; break; }
         post->markTerrainDrawn();
         if (!mc2_vk_color_prop_island_run(1280, 720)) { ok = false; break; }
         if (mechSubmitted && !mc2_vk_mech_island_run(1280, 720)) { ok = false; break; }
-        if (!water.recipes.empty() && !water.draw(vpMc2, glm::vec3(view.eye[0], view.eye[1], view.eye[2]), lightDir, elapsed)) {
+        if (!water.recipes.empty() && !water.draw(vpMc2, glm::vec3(view.eye[0], view.eye[1], view.eye[2]), lightDir, waterClock)) {
             std::fprintf(stderr, "toy_scene water pass failed\n");
             ok = false;
             break;
         }
+        if (options.glow && preset->night) mc2::VkSceneRenderer::renderLegacyGlow();   // the lamps' cone glow (additive light shafts)
         mc2_color_prop_island_end_frame();
         post->endScene();
         GuiRuntime::Render();
@@ -715,8 +1077,13 @@ int main(int argc, char** argv) {
             std::printf("toy_scene startup_scene_ms=%.3f scene_ready=true device_ms=%.0f assets_ms=%.0f\n", msSince(start), deviceMs, assetsMs);
             std::fflush(stdout);
         }
+        if (g_mc2RenderFrame == static_cast<uint32_t>(options.captureAt)) {
+            std::printf("toy_scene captured_frame_ms=%.3f frame=%u scene_clock=%.3f\n", msSince(start), g_mc2RenderFrame, elapsed);
+            std::fflush(stdout);
+        }
         if (options.frames && g_mc2RenderFrame >= static_cast<uint32_t>(options.frames)) running = false;
     }
+    lamps.release();
     context.waitIdle("toy shutdown");
     batcher.onMapUnload();
     mechBatcher.onMapUnload();
