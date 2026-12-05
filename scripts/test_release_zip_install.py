@@ -278,6 +278,46 @@ def clean_pc_path() -> str:
                                    for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
 
 
+SPV_MANIFEST = "shaders/vulkan/SPV-MANIFEST.txt"
+
+
+def parse_spv_manifest(text: str) -> dict[str, str]:
+    """{shader name: sha256} from the build's SPIR-V manifest (one "<sha256>  <name>" line per .spv)."""
+    rows = {}
+    for line in text.splitlines():
+        digest, _, name = line.strip().partition("  ")
+        if name:
+            rows[name] = digest
+    return rows
+
+
+def verify_shader_inventory(install: Path) -> list[str]:
+    """Every .spv the build produced is installed, non-empty and byte-identical (a lone shader proves nothing)."""
+    manifest = install / SPV_MANIFEST
+    if not manifest.is_file():
+        return [f"{SPV_MANIFEST} missing: the build's shader list is unknown"]
+    expected = parse_spv_manifest(manifest.read_text(encoding="utf-8"))
+    if not expected:
+        return [f"{SPV_MANIFEST} lists no shaders"]
+    failures = []
+    for name, digest in sorted(expected.items()):
+        path = install / "shaders" / "vulkan" / name
+        if not path.is_file() or path.stat().st_size == 0:
+            failures.append(f"shaders/vulkan/{name} missing or empty")
+        elif sha256_file(path) != digest:
+            failures.append(f"shaders/vulkan/{name} differs from the build's shader")
+    return failures
+
+
+def missing_parts(zip_dir: Path) -> list[str]:
+    """Zips SHA256SUMS.txt lists that are absent, so a lost last part cannot look like a complete set."""
+    sums = zip_dir / "SHA256SUMS.txt"
+    if not sums.is_file():
+        return ["SHA256SUMS.txt (the expected part list)"]
+    names = [line.partition(" *")[2].strip() for line in sums.read_text(encoding="utf-8").splitlines() if line.strip()]
+    return [name for name in names if name.endswith(".zip") and not (zip_dir / name).is_file()]
+
+
 def verify_tree(install: Path) -> list[str]:
     """Return list of failure strings (empty = pass)."""
     failures: list[str] = release_asset_guard.scan(install)
@@ -319,8 +359,7 @@ def verify_tree(install: Path) -> list[str]:
 
     # Vulkan runtime consumes baked SPIR-V, not the GLSL sources alone.
     shaders = install / "shaders"
-    if not any(p.stat().st_size > 0 for p in (shaders / "vulkan").glob("*.spv")):
-        failures.append("shaders/vulkan/ contains no non-empty baked .spv files")
+    failures.extend(verify_shader_inventory(install))
     if shaders.is_dir():
         if not any(shaders.glob("**/*.vert")):
             failures.append("shaders/ contains no .vert files")
@@ -661,6 +700,7 @@ def main() -> None:
         if (zip_dir / fname).stat().st_size >= 2 * 1024**3:
             fail(f"Release zip exceeds 2 GiB: {fname}")
 
+    missing_required.extend(missing_parts(zip_dir))
     if missing_required:
         fail(f"required zips missing: {', '.join(missing_required)}")
 
