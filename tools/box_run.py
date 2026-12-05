@@ -770,6 +770,7 @@ def seed(check_only):
             run([*SSH_STDIN, cmd], stdin=archive, long_lived=True, check=True)
         if extras:   # files only the old source carried: out of the golden, under the same lock
             rm = "cd /workspace/golden-install; exec 7>/workspace/locks/golden-data.lock; flock 7; rm -f -- " + " ".join(shlex.quote(r) for r in extras)
+            rm += "; while IFS= read -r l; do [ -e \"$l\" ] && printf '%s\\n' \"$l\"; done < .data-revision > .data-revision.new; mv -f .data-revision.new .data-revision"   # lanes link every listed file: drop the deleted ones
             run([*SSH, rm], check=True)
         for rel, why in golden_mismatches(files, box_golden_hashes()):
             print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
