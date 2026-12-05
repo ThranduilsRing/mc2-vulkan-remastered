@@ -1,4 +1,6 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: archived | reviewed:2026-12-05 -->
+> **ARCHIVED 2026-12-05.** Point-in-time or superseded document (GL-era content, retired gates, or a finished snapshot). Kept for history only; verify against the code before using anything here. Current docs are indexed in [../README.md](../README.md).
+
 # VFX-SCENECOLOR-GRAB-1
 
 Feedback-safe **scene-color copy** frame resource. Gated, default-OFF. This is

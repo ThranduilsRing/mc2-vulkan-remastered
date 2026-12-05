@@ -1,4 +1,6 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: archived | reviewed:2026-12-05 -->
+> **ARCHIVED 2026-12-05.** Point-in-time or superseded document (GL-era content, retired gates, or a finished snapshot). Kept for history only; verify against the code before using anything here. Current docs are indexed in [../README.md](../README.md).
+
 # Baseline A — post-8z frozen render/perf reference
 
 **Stamp:** post-8z, pre-GlStateGuard, pre-visual-lanes
