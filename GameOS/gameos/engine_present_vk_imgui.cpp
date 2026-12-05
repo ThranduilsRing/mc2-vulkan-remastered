@@ -264,7 +264,10 @@ bool recordPendingImgui(EnginePresentVk::Impl& s, VkCommandBuffer cb) {
         uint32_t skipped = 0;
         for (int n = 0; n < drawData->CmdListsCount; ++n) {
             for (ImDrawCmd& c : drawData->CmdLists[n]->CmdBuffer) {
-                if (c.UserCallback || c.ElemCount == 0 || c.GetTexID() == fontTex)
+                // A null fontTex means the backend font upload was refused (VRAM admission) or not done yet: its commands carry id 0,
+                // which must not pass as "already a descriptor set" (the backend would bind a null set and draw with set 0 unbound).
+                // They fall through to the resolve below, which has no VK image for 0 and clips them out until the font retries.
+                if (c.UserCallback || c.ElemCount == 0 || (fontTex != 0 && c.GetTexID() == fontTex))
                     continue;
                 saved.push_back({&c, c.TextureId, c.ClipRect});
                 const ImTextureID set = imguiTexResolve(s, cb, static_cast<uint64_t>(c.GetTexID()));
