@@ -290,7 +290,7 @@ def main():
                 stats["bytes"] = len(data)
             manifest[lname] = stats
             print(lname, stats, flush=True)
-    (out / "bake_manifest.json").write_text(json.dumps(
+    (out / ("bake_manifest.json" if not only else "bake_manifest_" + "_".join(sorted(only)) + ".json")).write_text(json.dumps(
         {"size": a.size, "range": RANGE, "range_d": RANGE_D, "sigma_l": SIGMA_L, "P_L": P_L, "layers": LAYER_ORDER, "stats": manifest}, indent=1))
 
 
