@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import codecs
+import hashlib
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 import re
@@ -15,6 +16,11 @@ import zipfile
 CHUNK_SIZE = 1024 * 1024
 EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
 ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "run-editor.bat"}
+# Original game files packed from the stock FSTs that carry an executable suffix. The engine never runs them; they are
+# pinned by member path and content hash and accepted only inside paks/stock.mc2pak, so a mod or campaign copy still fails.
+STOCK_PAK_EXECUTABLES = {
+    "data/missions/warriors/ablt.exe": "23930b83f39b99ad954867eb8038923931a6ec73e4fc8b0e90b865a4ef6d7ef3",  # ABL tool from stock mission.fst
+}
 TOKENS = tuple(b"chr" + name for name in (b"TxrMech_", b"PrfMech_", b"MatMech_"))
 NODES = (b"j_" + b"COCKPIT", b"atlas_" + b"moveCore")
 MW5_GENERATOR = b"tools/" + b"mw5_mechs"
@@ -216,6 +222,18 @@ def _unsafe(name):
     return ".." in PurePosixPath(name).parts or name.startswith("/") or ":" in name
 
 
+def _stock_pak_executable(pak_name, logical, pack, entry) -> bool:
+    expected = STOCK_PAK_EXECUTABLES.get(logical.casefold())
+    pak = pak_name.replace("\\", "/").casefold()
+    if expected is None or "mods/" in pak or not (pak == "stock.mc2pak" or pak.endswith("paks/stock.mc2pak")):
+        return False
+    digest = hashlib.sha256()
+    with pack.open(entry) as payload:
+        for chunk in iter(lambda: payload.read(CHUNK_SIZE), b""):
+            digest.update(chunk)
+    return digest.hexdigest() == expected
+
+
 def _scan_file(name, stream):
     if not name.lower().endswith(".mc2pak"):
         return _inspect(name, stream, reject_archives=True)
@@ -238,7 +256,7 @@ def _scan_file(name, stream):
             if entry.is_dir():
                 continue
             logical = f"{prefix}/{member}" if prefix else member
-            if unapproved_executable(logical, ()):
+            if unapproved_executable(logical, ()) and not _stock_pak_executable(name, logical, pack, entry):
                 violations.append(f"{name}: {logical}: unapproved executable")
             with pack.open(entry) as payload:
                 violations.extend(f"{name}: {issue}" for issue in
