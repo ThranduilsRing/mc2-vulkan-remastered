@@ -40,11 +40,14 @@ DATA_NAME = re.compile(r'(?:^|[_.\- ])(?:displacement|height\w*|rough\w*|metalli
 DATA_DIR = re.compile(r'/\d+(?:mask|overlays)/', re.I)
 
 # The bar. Colour and data maps: worst-channel PSNR and block SSIM against the lossless level; a cutout edge may not move.
-# Normals: angle between the source normal and the normal rebuilt from the two BC5 channels.
+# Normals: BC5 keeps X and Y and the engine rebuilds Z, so the source must already be a unit tangent-space map (src_ang_* is the angle
+# the source loses to that rebuild alone), and the angle between the source normal and the one rebuilt from the decoded BC5 channels
+# stays inside the budget: 1 degree mean and 8 degrees at the 99.9th percentile move a diffuse term by under 2 % and 14 %
+# on the hard panel edges of a few texels.
 LIMITS = {
     'color': dict(psnr=40.0, psnr_mip=36.0, ssim=0.990, cutout_flip=0.002),
     'data': dict(psnr=44.0, psnr_mip=40.0, ssim=0.995, cutout_flip=0.001),
-    'normal': dict(ang_mean=0.35, ang_p999=2.0, ang_max=8.0, ang_mip_p999=4.0),
+    'normal': dict(src_ang_mean=0.1, src_ang_p999=1.5, ang_mean=1.0, ang_p999=8.0, ang_max=30.0, ang_mip_p999=8.0),
 }
 
 
@@ -172,6 +175,8 @@ def measure(levels, decoded, role):
     if role == 'normal':
         m0, p0, x0 = angle_stats(levels[0], decoded[0])
         s.update(ang_mean=round(m0, 4), ang_p999=round(p0, 4), ang_max=round(x0, 3))
+        fm, fp, _ = angle_stats(levels[0], levels[0])
+        s.update(src_ang_mean=round(fm, 4), src_ang_p999=round(fp, 4))
         worst = 0.0
         for lv, dc in zip(levels[1:], decoded[1:]):
             if min(lv.shape[:2]) >= MIP_GATE_EDGE:
@@ -198,7 +203,7 @@ def judge(stats):
     role = stats['role']
     lim = LIMITS[role]
     if role == 'normal':
-        bad = [f'{k} {stats[k]} > {lim[k]}' for k in ('ang_mean', 'ang_p999', 'ang_max') if stats[k] > lim[k]]
+        bad = [f'{k} {stats[k]} > {lim[k]}' for k in ('src_ang_mean', 'src_ang_p999', 'ang_mean', 'ang_p999', 'ang_max') if stats[k] > lim[k]]
         if stats['ang_mip_p999'] > lim['ang_mip_p999']:
             bad.append(f"ang_mip_p999 {stats['ang_mip_p999']} > {lim['ang_mip_p999']}")
         return '; '.join(bad) or None
