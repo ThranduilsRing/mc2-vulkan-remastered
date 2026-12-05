@@ -80,6 +80,7 @@
   "tools/box/env.sh": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
   "tools/box/filler/run_job.py": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
   "tools/box/filler/sync.sh": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
+  "tools/box/install_python314.sh": "Linux box one-time installer for Python 3.14 (run as root on the box); documented in its header.",
   "tools/box/install_vvl.sh": "Linux box one-time installer for the Vulkan validation layer (scp to the box, run as root); documented in its header.",
   "tools/box/lane_cleanup.sh": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
   "tools/box/mc2-diskwatch.sh": "Linux box maintenance script: run on the box by hand or by tools/box_run.py remote shell (box-hygiene lane); not called from Python.",
