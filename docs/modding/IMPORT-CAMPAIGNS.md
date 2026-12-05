@@ -1,6 +1,6 @@
 # Import community campaigns
 
-You need an installed copy of this game and Python **3.12 or newer** (python.org;
+You need an installed copy of this game and Python **3.14 or newer** with Pillow (`py -3 -m pip install Pillow`; python.org;
 enable the Windows Python launcher). Keep your original downloads. Importing
 copies their content into the game's `mods` folder and leaves the source alone.
 
@@ -10,9 +10,16 @@ https://www.moddb.com/mods/mechcommander-omnitech/downloads
 https://www.moddb.com/mods/wolfman-mc2x/downloads
 https://www.wolfman-x.net/
 
-For ZIPs or already installed campaign folders, drag the ZIP/folder onto
-`import-campaign.bat` beside `mc2.exe`. You can also double-click the BAT and paste
-the path **without quotes**. Read the result before closing its window.
+For ZIPs or already installed campaign folders, open a Command Prompt in the game
+folder (beside `mc2.exe`) and run:
+
+```
+py -3 tools\import_campaign.py "C:\path\to\campaign.zip" --deploy .
+```
+
+Developer builds also include `import-campaign.bat`: drag the ZIP/folder onto it, or
+double-click it and paste the path **without quotes**. Read the result before closing
+the window.
 
 For the original Inno Setup EXE downloads, get the Windows ZIP from
 https://constexpr.org/innoextract/ and unzip it into a folder on PATH (for example,

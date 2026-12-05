@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -739,10 +740,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
     shared, mounts = pack_shared_release_data(deploy, manifests)
-    # A sound pack the base manifest records ships in the paks zips; the campaign zips only declare it.
-    base_manifest = deploy / "paks/pack-manifest.json"
-    base_units = json.loads(base_manifest.read_text(encoding="utf-8"))["units"] if base_manifest.is_file() else {}
-    shared.update({rel: record for rel, record in sound.items() if rel not in base_units})
+    # paks/sound.mc2pak ships exactly once, in the base paks zips (build_release.sh packs every non-shared pack in
+    # paks/); the campaign zips only declare it, so it never joins the files they carry.
     packs = dict(shared)
     for mod in manifests:
         retained = [(path.stat().st_size, rel) for path, rel in walk(mod) if rel.startswith("data/")]
@@ -832,6 +831,17 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
             print(f"[campaign-zip] {group} {size}", flush=True)
 
 
+def environment_problem():
+    """Campaign packs store entries with Zstandard (zip method 93), which zipfile reads only from Python 3.14, and the
+    logistics art step needs Pillow; say so up front instead of failing deep inside an import."""
+    if sys.version_info < (3, 14):
+        return (f"Python 3.14 or newer is required (this is {sys.version_info.major}.{sys.version_info.minor}): "
+                "campaign packs use Zstandard zip entries that older Python cannot read. Install Python 3.14 from python.org.")
+    if importlib.util.find_spec("PIL") is None:
+        return "Pillow is required to build campaign art: run  py -3 -m pip install Pillow  and import again."
+    return None
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", help="Downloaded ZIP or separate campaign install folder")
@@ -839,6 +849,9 @@ def main(argv=None):
     parser.add_argument("--release-zip-dir", type=Path, help="Package the release inventory from the prepared source root")
     parser.add_argument("--deploy", default=str(Path(__file__).resolve().parents[1]), help="Folder containing mc2.exe")
     args = parser.parse_args(argv)
+    if (problem := environment_problem()):
+        print(f"Import failed: {problem}", file=sys.stderr)
+        return 1
     try:
         if args.release_zip_dir:
             if not args.source:

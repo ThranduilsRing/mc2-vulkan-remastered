@@ -75,7 +75,7 @@ release" — never listed as shipped until re-verified against the merged tree.
    the changelog from the draft.
 4. Tag: git tag v<version> && push the tag (user-gated).
 5. Package: DEPLOY=<release lane> bash scripts/build_release.sh
-   -> release_assets/*.zip (engine, gamedata, art, tgl,
+   -> release_assets/*.zip (engine, gamedata, art,
    movies; the script verifies nothing leaked between zips; the April 4x burn-in overlay is not shipped).
    Launch mc2.exe directly; the standalone launcher is retired. Example
    mods come from examples/mods/ and ship outside active mods/ so they
