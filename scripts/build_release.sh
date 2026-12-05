@@ -479,7 +479,11 @@ if [ -n "${LINUX_INSTALL:-}" ]; then
         --out "$OUTDIR" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
     # The tarball is an upload beside the zips: SHA256SUMS.txt lists it and INSTALL-LINUX.txt may only name real files.
     py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
-    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$REPO/INSTALL-LINUX.txt"
+    # The repo's INSTALL-LINUX.txt is a template (@DATA_STEP@); the document players read is the rendered copy inside the tarball.
+    LINUX_NOTES="$(mktemp)"
+    tar -xzOf "$(ls "$OUTDIR"/mc2-linux-x86_64*.tar.gz | head -n 1)" INSTALL-LINUX.txt > "$LINUX_NOTES"
+    py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$LINUX_NOTES"
+    rm -f "$LINUX_NOTES"
 fi
 
 echo

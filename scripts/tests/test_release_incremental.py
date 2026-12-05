@@ -58,3 +58,20 @@ def test_spv_manifest_parses_text_and_binary_mode_sha256sum_lines():
     digest = "ab" * 32
     text = f"{digest}  a.comp.spv\n{digest} *b.frag.spv\n"
     assert release.parse_spv_manifest(text) == {"a.comp.spv": digest, "b.frag.spv": digest}
+
+
+def test_linux_install_notes_name_real_zips_pass_the_docs_check_and_mark_campaigns_optional(tmp_path):
+    import build_release_linux as linux
+    import check_release_docs as docs
+    out, stage = tmp_path / "zips", tmp_path / "stage"
+    out.mkdir()
+    stage.mkdir()
+    make_zip(out / "mc2-base-pt1.zip", {"data/a.txt": b"a", "mc2.exe": b"x"})
+    make_zip(out / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}"})
+    linux.write_install_notes(stage, out, bundled=False)
+    text = (stage / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    assert "@DATA_STEP@" not in text and "Optional" in text and "sha256sum -c" in text
+    assert docs.check_doc("INSTALL-LINUX.txt", text, docs.uploads(out), must_list=False) == []
+    # the repo template itself carries a token: it must never be the document the cut checks
+    template = (ROOT / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
+    assert docs.check_doc("t", template, docs.uploads(out), must_list=False) == ["t: unrendered template token"]
