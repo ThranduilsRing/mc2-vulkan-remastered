@@ -1,5 +1,6 @@
 #include "NativeFile.hpp"
 #include "LegacyIo.hpp"
+#include "DataPath.hpp"
 #include <fcntl.h>
 #include <string_view>
 
@@ -45,13 +46,13 @@ std::time_t LooseFileMTime(int fd)
 std::int64_t LoosePathSize(const char* path)
 {
     struct _stat64 info;
-    return _stat64(path, &info) == 0 ? info.st_size : -1;
+    return _stat64(ResolveDataPath(path).c_str(), &info) == 0 ? info.st_size : -1;
 }
 
 long LegacyLoosePathSize(const char* path)
 {
     struct stat info;
-    return stat(path, &info) == 0 ? info.st_size : 0;
+    return stat(ResolveDataPath(path).c_str(), &info) == 0 ? info.st_size : 0;
 }
 
 bool QueryLoosePath(const char* path, std::time_t* modified)
@@ -69,7 +70,7 @@ void MakeLooseFileWritable(const char* path, bool readable)
     _chmod(path, _S_IWRITE | (readable ? _S_IREAD : 0));
 }
 
-bool CanReadLoosePath(const char* path) { return _access(path, 4) == 0; }
+bool CanReadLoosePath(const char* path) { return _access(ResolveDataPath(path).c_str(), 4) == 0; }
 
 void MakeLooseDirectory(const char* path) { _mkdir(path); }
 }

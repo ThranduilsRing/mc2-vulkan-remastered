@@ -1,4 +1,5 @@
 #include "Clock.hpp"
+#include "DataPath.hpp"
 #include "Dialog.hpp"
 #include "FileSystem.hpp"
 #include "Input.hpp"
@@ -18,7 +19,8 @@ std::vector<std::string> GlobLooseFiles(const char* directory, const char* patte
     constexpr SDL_GlobFlags flags = 0;
 #endif
     int count = 0;
-    std::unique_ptr<char*, decltype(&SDL_free)> names(SDL_GlobDirectory(directory, pattern, flags, &count), SDL_free);
+    const std::string native = ResolveDataPath(directory);   // a re-cased install lists as its on-disk spelling
+    std::unique_ptr<char*, decltype(&SDL_free)> names(SDL_GlobDirectory(native.c_str(), pattern, flags, &count), SDL_free);
     std::vector<std::string> files;
     for (int i = 0; i < count; ++i)
         files.emplace_back(names.get()[i]);
@@ -34,7 +36,7 @@ std::vector<std::string> GlobLooseFiles(const char* directory, const char* patte
 bool QueryPath(const char* path, PathInfo* result)
 {
     SDL_PathInfo info;
-    if (!SDL_GetPathInfo(path, result ? &info : nullptr))
+    if (!SDL_GetPathInfo(ResolveDataPath(path).c_str(), result ? &info : nullptr))
         return false;
     if (result) {
         result->type = info.type == SDL_PATHTYPE_FILE ? PathType::File :
@@ -57,7 +59,7 @@ const char* ExecutableDirectory() { return SDL_GetBasePath(); }
 
 bool ReadLooseFile(const char* path, void* buffer, std::size_t capacity, std::size_t& size)
 {
-    SDL_IOStream* file = SDL_IOFromFile(path, "rb");
+    SDL_IOStream* file = SDL_IOFromFile(ResolveDataPath(path).c_str(), "rb");
     if (!file)
         return false;
     size = SDL_ReadIO(file, buffer, capacity);
