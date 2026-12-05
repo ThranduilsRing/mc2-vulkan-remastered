@@ -220,6 +220,9 @@ struct ShadowIsland : mc2vk::IslandState {
         uint64_t leavesVersion = ~0ull, leavesGeneration = ~0ull;
         uint32_t tilesDrawn = 0;
         uint64_t bakesTotal = 0;
+        // The [LOCAL_SHADOW v1] window: CPU cost of recording the tiles and the static re-bakes it carried.
+        double windowCpuMs = 0.0, windowCpuMaxMs = 0.0;
+        uint32_t windowFrames = 0, windowBakes = 0;
     } local;
 
     ShadowIsland() = default;
@@ -986,6 +989,7 @@ static void record_local_shadows(ShadowIsland* s) {
     const Tile* tiles = currentTiles(&tileCount);
     if (!tiles || tileCount == 0) return;
     ZoneScopedN("VKIsl.Shadow.LocalLights");
+    const auto cpuStart = std::chrono::steady_clock::now();
 
     const auto& casterSet = mc2shadow::staticCasterSet();
     // Static lamp tiles refresh once per submitted, drained caster/height burst.
@@ -1132,10 +1136,19 @@ static void record_local_shadows(ShadowIsland* s) {
     liveScope.end();
     L.tilesDrawn = usedCount;
     ++s->passCount;
-    static uint64_t frames = 0;
-    if (++frames % 600 == 1 && mc2::gate::get<"MC2_DIAG_VERBOSE">())
-        vlog("[LOCAL_SHADOW v1] tiles=%u baked_now=%u bakes_total=%llu static_leaves=%zu mech_casters=%d",
-             usedCount, bakeCount, static_cast<unsigned long long>(L.bakesTotal), L.leaves.size(), s->mech.hasCasters() ? 1 : 0);
+    const double cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
+    L.windowCpuMs += cpuMs;
+    L.windowCpuMaxMs = std::max(L.windowCpuMaxMs, cpuMs);
+    L.windowBakes += bakeCount;
+    if (++L.windowFrames == 120) {
+        if (mc2::gate::get<"MC2_DIAG_VERBOSE">())
+            vlog("[LOCAL_SHADOW v1] tiles=%u baked_now=%u bakes_total=%llu static_leaves=%zu mech_casters=%d frames=%u cpu_ms_mean=%.4f "
+                 "cpu_ms_max=%.4f rebakes_per_frame=%.2f",
+                 usedCount, bakeCount, static_cast<unsigned long long>(L.bakesTotal), L.leaves.size(), s->mech.hasCasters() ? 1 : 0,
+                 L.windowFrames, L.windowCpuMs / L.windowFrames, L.windowCpuMaxMs, static_cast<double>(L.windowBakes) / L.windowFrames);
+        L.windowCpuMs = L.windowCpuMaxMs = 0.0;
+        L.windowFrames = L.windowBakes = 0;
+    }
     if (bakeCount > 0 && false)
         for (uint32_t i = 0; i < usedCount; ++i) {
             const Tile& T = tiles[used[i]];
