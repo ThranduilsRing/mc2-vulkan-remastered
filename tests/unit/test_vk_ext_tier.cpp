@@ -182,16 +182,21 @@ TEST_CASE("ext tier: deny all, a list and an unknown token") {
     CHECK(vkp::formatExtLine(xtx(), none, "all").find("deny=all reason=") != std::string::npos);
 }
 
-TEST_CASE("pipeline cache envelope: same device and driver accepted whichever build wrote it, other driver/old/truncated rejected") {
+TEST_CASE("pipeline cache envelope: same pipeline definition accepted whichever exe wrote it, changed SPIR-V/driver/old/truncated rejected") {
     vkp::PipeCacheHeader want;
     want.vendor = 0x1002; want.device = 0x744c; want.driver = 7; want.uuid[3] = 9;
-    want.buildId = vkp::buildIdFromLiteral("MC2FP1|aaaa|0|b|t|src|FP1END");
+    want.buildId = vkp::pipelineDefinitionFingerprint(0x1111, "srchash-a");
     vkp::PipeCacheHeader got = want;
     got.bytes = 100;
     const uint64_t size = sizeof(got) + got.bytes, cap = 1u << 20;
     CHECK(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap) == nullptr);
-    got.buildId = vkp::buildIdFromLiteral("MC2FP1|bbbb|0|b|t|src|FP1END");
-    CHECK(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap) == nullptr);   // another exe's blob is reused: a deploy must not recompile every pipeline
+    // Another exe (new git sha, new build time) with unchanged shaders and pipeline sources yields the same fingerprint: the blob is reused.
+    got.buildId = vkp::pipelineDefinitionFingerprint(0x1111, "srchash-a");
+    CHECK(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap) == nullptr);
+    got.buildId = vkp::pipelineDefinitionFingerprint(0x1112, "srchash-a");   // a SPIR-V module changed
+    CHECK(std::string_view(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap)) == "definition_mismatch");
+    got.buildId = vkp::pipelineDefinitionFingerprint(0x1111, "srchash-b");   // pipeline-defining source changed
+    CHECK(std::string_view(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap)) == "definition_mismatch");
     got = want; got.bytes = 100; got.magic = 0x314548434143324dull;   // previous format
     CHECK(std::string_view(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap)) == "old_format");
     got = want; got.bytes = 100; got.driver = 8;

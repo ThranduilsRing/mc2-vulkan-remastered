@@ -141,6 +141,23 @@ uint64_t hashBytes(const void* data, size_t n) {
     for (size_t i=0;i<n;++i) { h ^= p[i]; h *= 1099511628211ull; }
     return h;
 }
+// Digest of every shipped SPIR-V module (name and bytes, in name order): half of the pipeline definition fingerprint that keys the on-disk cache.
+uint64_t spirvDigest(uint32_t* modules) {
+    std::string dir=mc2::gate::str<"MC2_VULKAN_SPV_DIR">();
+    if(!dir.empty() && dir.back()!='/' && dir.back()!='\\') dir+='/';
+    std::vector<std::filesystem::path> files; std::error_code ec;
+    for(std::filesystem::directory_iterator it(dir,ec),end; !ec && it!=end; it.increment(ec)) if(it->path().extension()==".spv") files.push_back(it->path());
+    std::sort(files.begin(),files.end());
+    uint64_t digest=14695981039346656037ull; std::vector<char> bytes;
+    for(const auto& f:files) {
+        const std::string name=f.filename().generic_string(); digest^=hashBytes(name.data(),name.size()); digest*=1099511628211ull;
+        std::ifstream in(f,std::ios::binary|std::ios::ate); if(!in) continue;
+        bytes.resize(static_cast<size_t>(in.tellg())); in.seekg(0); in.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+        digest^=hashBytes(bytes.data(),bytes.size()); digest*=1099511628211ull;
+    }
+    if(modules) *modules=static_cast<uint32_t>(files.size());
+    return digest;
+}
 constexpr uint64_t MiB=1024ull*1024;
 constexpr uint64_t maxCache=64*MiB;
 using CacheHeader=mc2vk::profile::PipeCacheHeader;
@@ -255,10 +272,12 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
     s.cachePath=cacheDir/(mc2vk::profile::pipelineCacheStem(p.vendorID,p.deviceID,p.driverVersion,std::span<const uint8_t>(p.pipelineCacheUUID,VK_UUID_SIZE),extKey)+".bin");
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] file={} ext_key={:08x}\n",mc2::fmt::safe(s.cachePath.filename().string().c_str()),mc2::fmt::as_u32(extKey));
     std::vector<unsigned char> data; const char* status="cold"; const char* reason="none"; uint64_t fileBuild=0; bool dropFile=false;
-    s.identity.buildId=mc2vk::profile::buildIdFromLiteral(MC2_BUILD_FP_LITERAL);
+    uint32_t spvModules=0;
+    s.identity.buildId=mc2vk::profile::pipelineDefinitionFingerprint(spirvDigest(&spvModules),MC2_PIPELINE_SRC_HASH);
+    const bool discardRequested=mc2::gate::get<"MC2_PIPELINE_CACHE_DISCARD">();   // escape hatch: a cache that misrenders is recompiled from scratch
     { std::ifstream in(s.cachePath,std::ios::binary|std::ios::ate); if(in) {
         const auto total=in.tellg(); in.seekg(0); CacheHeader h{}; in.read(reinterpret_cast<char*>(&h),sizeof(h));
-        const char* bad=mc2vk::profile::pipelineCacheEnvelopeReject(in?&h:nullptr,static_cast<uint64_t>(total),s.identity,maxCache);
+        const char* bad=discardRequested ? "discard_requested" : mc2vk::profile::pipelineCacheEnvelopeReject(in?&h:nullptr,static_cast<uint64_t>(total),s.identity,maxCache);
         fileBuild=in?h.buildId:0;
         if(!bad) {
             data.resize(static_cast<size_t>(h.bytes)); in.read(reinterpret_cast<char*>(data.data()),data.size());
@@ -281,8 +300,8 @@ void init(VkDevice device, VkPhysicalDevice physical, uint32_t extKey) {
         }
         for(const auto& f:stale) { std::error_code rc; if(std::filesystem::remove(f,rc)) { ++sweptFiles; mc2::fmt::print_err("[VK_PIPECACHE] deleted_stale file={}\n",mc2::fmt::safe(f.filename().string().c_str())); } }
     }
-    mc2::fmt::print_err("[VK_PIPECACHE] status={} reason={}{} file_build={:016x} exe_build={:016x} swept={:d}\n",mc2::fmt::safe(status),mc2::fmt::safe(reason),
-        mc2::fmt::safe(dropFile?(removed?" deleted=1":" deleted=0"):""),mc2::fmt::as_u64(fileBuild),mc2::fmt::as_u64(s.identity.buildId),mc2::fmt::as_u32(sweptFiles));
+    mc2::fmt::print_err("[VK_PIPECACHE] status={} reason={}{} file_def={:016x} exe_def={:016x} spv_modules={:d} swept={:d}\n",mc2::fmt::safe(status),mc2::fmt::safe(reason),
+        mc2::fmt::safe(dropFile?(removed?" deleted=1":" deleted=0"):""),mc2::fmt::as_u64(fileBuild),mc2::fmt::as_u64(s.identity.buildId),mc2::fmt::as_u32(spvModules),mc2::fmt::as_u32(sweptFiles));
     VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO}; ci.initialDataSize=data.size(); ci.pInitialData=data.data();
     if(vkCreatePipelineCache(device,&ci,nullptr,&s.cache)!=VK_SUCCESS) { ci.initialDataSize=0; ci.pInitialData=nullptr; status="driver_rejected"; vkCreatePipelineCache(device,&ci,nullptr,&s.cache); }
     if (mc2::gate::get<"MC2_DIAG_VERBOSE">()) mc2::fmt::print_err("[VK_PIPELINE_CACHE v1] status={} initial_bytes={:d} {}\n",mc2::fmt::safe(status),mc2::fmt::as_size(data.size()),mc2::fmt::safe(s.driver));
