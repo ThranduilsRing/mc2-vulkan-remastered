@@ -122,6 +122,8 @@ def stage_linux_files(stage: Path, install: Path, editor: Path | None, shaders: 
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(REPO / name, stage / name)
     shutil.copytree(REPO / "licenses", stage / "licenses", dirs_exist_ok=True)
+    (stage / "icons").mkdir(exist_ok=True)   # the engine sets the window icon from icons/mc2.png (gos_render.cpp)
+    shutil.copyfile(REPO / "res" / "icons" / "mc2.png", stage / "icons" / "mc2.png")
     if editor:
         shutil.copyfile(editor, stage / "Mission Editor Shell")
         (stage / "run-editor").write_bytes(lf_bytes(EDITOR_LAUNCHER.encode("utf-8")))

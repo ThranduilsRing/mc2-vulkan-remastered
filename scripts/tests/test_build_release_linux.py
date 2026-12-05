@@ -121,6 +121,7 @@ def test_every_shipped_script_and_launcher_has_lf_endings(tmp_path, monkeypatch)
     for name in ("CREDITS.txt", "EULA.txt", "license.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_NOTICES.txt"):
         shutil.copyfile(linux.REPO / name, fake / name)
     shutil.copytree(linux.REPO / "licenses", fake / "licenses")
+    shutil.copytree(linux.REPO / "res" / "icons", fake / "res" / "icons")
     for rel in ("scripts/run-mc2-linux.sh", "INSTALL-LINUX.txt"):
         data = (linux.REPO / rel).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
         (fake / rel).write_bytes(data)

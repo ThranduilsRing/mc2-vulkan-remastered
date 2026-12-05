@@ -35,6 +35,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -52,6 +53,7 @@ sys.path.insert(0, str(REPO_ROOT / "scripts"))
 import manifest_schema  # noqa: E402  (S12 unified identity block)
 import console_child  # noqa: E402  (stdio-inheriting children keep their output; scripts/console_child.py)
 import release_asset_guard  # noqa: E402
+import pe_icon  # noqa: E402
 from deploy_payload import _pe_imports  # noqa: E402
 import exe_fingerprint  # noqa: E402
 from resolve_campaign_config import resolve_one  # noqa: E402
@@ -242,6 +244,25 @@ OS_DLLS = frozenset(name + ".dll" for name in (
 SHIPPED_RUNTIME_PREFIXES = ("msvcp", "vcruntime", "mfc", "concrt", "vccorlib", "vcomp")
 
 
+def verify_exe_icons(install: Path) -> list[str]:
+    """mc2.exe (and the asset viewer) must carry the MC2 application icon: a 16 and a 256 px image in RT_GROUP_ICON."""
+    failures: list[str] = []
+    for name in ("mc2.exe", "mc2_asset_viewer.exe"):
+        exe = install / name
+        if not exe.is_file():
+            continue
+        try:
+            sizes = pe_icon.icon_sizes(exe)
+        except (ValueError, struct.error) as exc:
+            failures.append(f"{name}: unreadable PE resources ({exc})")
+            continue
+        missing = [s for s in (16, 256) if s not in sizes]
+        if missing:
+            failures.append(f"{name}: application icon missing size(s) {missing} (found {sizes}); "
+                            "Explorer would show the generic program icon")
+    return failures
+
+
 def verify_exe_imports(install: Path) -> list[str]:
     """Walk imports from every shipped .exe through the DLLs that ship next to them."""
     shipped = {p.name.casefold(): p for p in install.iterdir() if p.is_file()}
@@ -343,6 +364,7 @@ def verify_tree(install: Path) -> list[str]:
         if dll.name.lower() not in allowed:
             failures.append(f"unreviewed DLL: {dll.name}")
     failures.extend(verify_exe_imports(install))
+    failures.extend(verify_exe_icons(install))
 
     for fname in REQUIRED_FILES:
         if not (install / fname).is_file():
