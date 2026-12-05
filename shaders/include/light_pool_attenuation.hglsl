@@ -144,7 +144,9 @@ bool lpa_evaluate(vec3 wp, vec3 lightPos, uint packed, bool mover,
     // A lamp is LIGHT (owner 12-05): what blocks it only removes this lamp's own added light, and only where that light is
     // visible. The occlusion fades out with the lamp's own falloff, so a weakly lit stretch of ground never shows a shadow
     // shape: no map-wide fans, and a blocked spot is never darker than its unlit night value (the pool is additive).
-    const float lit = smoothstep(0.03, 0.30, falloff);
+    // A blocked spot keeps (1 - kLampOcclusion) of the lamp: the occlusion reads as a soft dimming of the lit pool, never a dark wedge.
+    const float kLampOcclusion = 0.65;
+    const float lit = smoothstep(0.03, 0.30, falloff) * kLampOcclusion;
     falloff *= mix(1.0, lpa_localShadow(wp, lightPos, packed, farD), lit);
 #ifdef MC2_RT_POINT_SHADOWS
     // A mover's own glow (mover) rides inside its hull and is never traced; a lamp under 1/255 is not worth a ray.

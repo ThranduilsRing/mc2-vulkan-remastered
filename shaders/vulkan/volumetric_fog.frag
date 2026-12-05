@@ -27,6 +27,8 @@ const float kBeamFade = 8.0;
 // The per-pixel integral carries more of a mech lamp's light than the -1 froxel average did (1.65x at 144534):
 // this keeps the mech-lamp glow at its -1 level.
 const float kMechLampScale = 0.45;
+// Peak of the rolled-off shaft: luminance L maps to L / (1 + L / kShaftShoulder), so the sum can never pass kShaftShoulder.
+const float kShaftShoulder = 0.55;
 
 float froxelOpacity(vec2 pixel, float t) {
     float slice = sqrt(clamp(t / float(volume.grid.w), 0.0, 1.0)) * float(volume.grid.z - 1);
@@ -148,5 +150,9 @@ void main() {
         inScatter += lampInScatter(poolLights[i], origin, ray, distanceWu, pixel, jitter);
     }
     // Keep the existing night grade through the haze while compositing the lit shafts.
-    outFog = vec4(inScatter * volume.medium.z, froxelOpacity(pixel, distanceWu) * 0.4);
+    // Soft shoulder on the integrated shaft: the near end of a lamp (a mech pool seen along its own beam) integrates the densest air
+    // under the brightest profile and clipped white; the shoulder is the identity for a dim shaft and rolls the peak off (owner 12-05).
+    vec3 shaft = inScatter * volume.medium.z;
+    shaft /= 1.0 + max(max(shaft.r, shaft.g), shaft.b) / kShaftShoulder;
+    outFog = vec4(shaft, froxelOpacity(pixel, distanceWu) * 0.4);
 }
