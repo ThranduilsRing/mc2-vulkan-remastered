@@ -12,7 +12,7 @@ Steps (each timed, summary printed at the end): lock a GPU, git-bundle HEAD to t
 (big immutable data linked, the rest copied) + deploy_payload, run the rows, copy reports back to
 G:/mc2-proofs/box/<worktree>/<sha8>/<run>/ (MC2_BOX_PROOFS), print the DEPLOY_FINGERPRINT line, release the lock.
 
-Rows: ab:<before-ref> (day + night A/B against HEAD, plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem> | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
+Rows: ab:<before-ref>[=<bookmark1>,<bookmark2>][@WxH] (A/B against HEAD, default day mc2_01 + night mc2_10; bookmarks may be files; diff images under ab/compare; plus the gpu-passes ratio table) | gpu-passes (per-pass GPU table, mc2_01/mc2_10/mc2_24; refuses a dirty worktree) | smoke-lite | smoke-tier1 | valsum (Khronos sync + best-practices summary, 4 x 300 s) | syncval[:aa_off|aa_fxaa|aa_cmaa|cold_bake|imgui|resize|nowater|gpuav|canary] | capture:<mission>:<bookmark-stem-or-file>[@WxH] (a bookmark FILE path on this PC is shipped with the row) | seq:<mission>:<bookmark-stem-or-file>[:<frames>[:<drot>[,<dx>,<dy>]]][@WxH] (live-sim frame SEQUENCE with a camera pan: seq_NNNN.png + seq_summary.txt per-frame diff) | screen:<id>[@N] (logistics, campaign_missions, mechbay: front-end screenshot) | determinism:<mission>[:audit] | saveload[:<mission>] | unit | unit-san (doctests under ASan+UBSan, CPU-only) | build | lint | cpu:<command> | sh:<command> (no GPU lock) | gpu:<command> (takes the lock)
 nvprof:<mission>[:<bookmark>] collects a fixed-pose Nsight Systems trace and per-pass GPU table.
 (sh runs in the lane src dir with $INSTALL, $OUT, $GPU_ENV set). Merge gates share the discovered GPUs.
 Legacy capture rows are forced onto GPU 0 by `--gpu auto`.
@@ -391,7 +391,7 @@ for bookmark in mc2_01_saved_205644 mc2_10_saved_204523; do
 done
 }
 AB_BEFORE=""
-for row in "${ROWS[@]}"; do case $row in ab:*) AB_BEFORE=$(git rev-parse --verify "${row#ab:}^{commit}") || exit 6;; esac; done
+for row in "${ROWS[@]}"; do case $row in ab:*) abr=${row#ab:}; abr=${abr%%@*}; abr=${abr%%=*}; AB_BEFORE=$(git rev-parse --verify "$abr^{commit}") || exit 6;; esac; done
 [ -z "$AB_BEFORE" ] || git merge-base --is-ancestor "$AB_BEFORE" "$SHA" || { echo "[box_run] AB REFUSED: before is not an ancestor of tip"; exit 6; }
 BUILD_SHA=${AB_BEFORE:-$SHA}
 OVL_BASE=${AB_BEFORE:-$(git merge-base "$SHA" refs/heads/claude/nifty-mendeleev 2>/dev/null)}   # no nifty ref on the mirror: base empty, overlay files=0
@@ -463,7 +463,7 @@ gr() { taskset -c "$CORE" xvfb-run -a -s "-screen 0 1920x1080x24" "$@" 9>&- 11>&
 }
 # CPU rows first, then game rows: the GPU lock is only ever held around the game rows
 # determinism:* and saveload* run the engine with --headless (no window, no device: gameos_graphics.cpp), so they are CPU rows too (r7 finding 3)
-CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|determinism:*|saveload*|scripted-moves) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}"); LOCKED=""
+CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|bm:*|determinism:*|saveload*|scripted-moves) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}"); LOCKED=""
 grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run -a -s "-screen 0 640x480x24" "$@" 9>&- 8>&-; }   # headless engine rows: build cores, no GPU lock, private xvfb (SDL init only)
 RES=0
 FPPY='import sys, json, os
@@ -516,15 +516,17 @@ for row in "${ROWS[@]}"; do
   fi
   case $row in ab:*)
     ABOUT=$(fresh "$OUT/ab")
-    marks=mc2_01_saved_205644,mc2_10_saved_204523
+    marks=mc2_01_saved_205644,mc2_10_saved_204523; abres=""
+    case $row in *@*x*) w=${row##*@}; abres="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
+    case $row in *=*) marks=${row#*=}; marks=${marks%%@*};; esac
     take_lock
-    gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
+    gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/a" > "$OUT/ab_before.log" 2>&1; rc=$?
     gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --name gpu_passes_base --ref-commit "$AB_BEFORE" > "$OUT/ab_gpu_base.log" 2>&1; gprc=$?   # same lock, same arm: its own fresh log dir
     rm -f /workspace/locks/$SB.owner /workspace/locks/$SB.row; release_slots; GOT=""; SB=""; LOCKED=""
     BUILD_SHA=$SHA; build_install
     if [ "$rc" = 0 ]; then
       take_lock; LOCKED=1
-      gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
+      gr timeout -k 30 600 python3 tools/visual_verify/capture.py --install "$I" --bookmarks "$marks" $abres --out "$ABOUT/b" > "$OUT/ab_after.log" 2>&1; rc=$?
       gr timeout -k 30 1500 python3 tools/box_gpu_passes.py run --install "$I" --out "$ABOUT" --name gpu_passes_tip --ref-commit "$SHA" > "$OUT/ab_gpu_tip.log" 2>&1; gprc2=$?; [ "$gprc" = 0 ] && gprc=$gprc2
       if [ "$rc" = 0 ]; then
         grc python3 tools/visual_verify/ab.py --compare-only "$ABOUT/a" "$ABOUT/b" --allow-data-delta --out-root "$ABOUT/compare" > "$OUT/ab_compare.log" 2>&1; rc=$?
@@ -540,15 +542,20 @@ for row in "${ROWS[@]}"; do
     [ "$rc" = 0 ] || RES=1
     continue ;;
   esac
-  name=$(printf %s "$row" | tr -c 'A-Za-z0-9._-' _); case $row in sh:*|cpu:*|gpu:*) name=row$RIDX-$(printf %s "$row" | cksum | cut -d' ' -f1);; esac; echo "[box_run] row=$row"   # free-text rows: index + hash, never the row text (File name too long)
-  case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
-  case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|capture:*|screen:*) TMO=600;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
+  name=$(printf %s "$row" | tr -c 'A-Za-z0-9._-' _); case $row in sh:*|cpu:*|gpu:*|bm:*) name=row$RIDX-$(printf %s "$row" | cksum | cut -d' ' -f1);; esac; echo "[box_run] row=$row"   # free-text rows: index + hash, never the row text (File name too long)
+  case $row in build|unit|unit-san|lint|cpu:*|sh:*|bm:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
+  case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|capture:*|screen:*) TMO=600;; seq:*) TMO=900;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
   case $row in
     smoke-lite)  QS=""; [ -n "$EXCL" ] && [ "$GOT" = "${GATE_GPU:-0}" ] && [ -x /workspace/bin/quiet-slot ] && QS="/workspace/bin/quiet-slot --gpu ${GATE_GPU:-0} --"   # gate GPU: pause and drain the idle filler first (its mc2 jobs are foreign engines that hold the game lease)
                  cmd="$QS python3 scripts/run_smoke.py --lite --keep-logs --exe $I/mc2" ;;
     smoke-tier1) cmd="python3 scripts/run_smoke.py --tier tier1 --keep-logs --exe $I/mc2" ;;
     screen:*)    sc=${row#screen:}; cmd="python3 scripts/screen_shot.py --screen $sc --exe $I/mc2 --out-dir $(fresh $OUT/$name)" ;;
-    capture:*)   IFS=: read -r _ m b <<< "$row"; cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets --out-dir $(fresh $OUT/$name)" ;;
+    bm:*)        bmn=${row#bm:}; bmb=${bmn#*=}; bmn=${bmn%%=*}; cmd="mkdir -p tests/visual/bookmarks && printf %s '$bmb' | base64 -d > tests/visual/bookmarks/$bmn.json" ;;   # an owner bookmark file shipped from the PC with the row
+    capture:*)   rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--env-declare MC2_WIDTH=${w%x*} --env-declare MC2_HEIGHT=${w#*x}";; esac
+                 IFS=: read -r _ m b <<< "$rr"; cmd="python3 scripts/run_visual_capture.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $rw --out-dir $(fresh $OUT/$name)" ;;
+    seq:*)       rw=""; rr=${row}; case $rr in *@*x*) w=${rr##*@}; rr=${rr%@*}; rw="--size $w";; esac
+                 IFS=: read -r _ m b sn sp <<< "$rr"; sq="--frames ${sn:-30}"; [ -z "$sp" ] || sq="$sq --drot ${sp%%,*}"; case $sp in *,*) sq="$sq --dpos ${sp#*,}";; esac
+                 cmd="python3 scripts/run_frame_sequence.py --mission $m --bookmarks tests/visual/bookmarks/$b.json --exe $I/mc2 --classic-assets $sq $rw --out-dir $(fresh $OUT/$name)" ;;
     determinism:*) m=${row#*:}; extra=""; ae=""; case $m in *:audit) m=${m%:audit}; ae="MC2_SIM_OVERLAP_AUDIT=12";; esac   # :audit = R0 overlap-audit arm: level 2 (render-owns fence) + 10 ms jitter; any [SIM_OVERLAP v1] VIOLATION line fails the row
                    [ "$m" = mc2_24 ] && extra="--ticks 2600"   # mc2_24: the finale spawns infantry after tick 2404 (as the PC gate)
                    cmd="$ae python3 tools/sim_determinism.py check $m --install $I --headless-both $extra --out $(fresh $OUT/$name)" ;;
@@ -874,6 +881,40 @@ checkpoint "$out" "$BOX_JOB" final || rc=77
 printf '%s\n' "$rc" > "$BOX_JOB/rc.tmp"
 mv "$BOX_JOB/rc.tmp" "$BOX_JOB/rc"
 '''
+
+
+def expand_bookmark_rows(rows):
+    """Rows that name a bookmark FILE on this PC (capture:/seq:/ab:...=) get a leading bm:<name>=<base64> row that writes it into the box
+    lane's tests/visual/bookmarks, and name the stem instead: a lane no longer has to commit an owner bookmark before the box can use it."""
+    staged, out = [], []
+    def stem_for(tok):
+        p = Path(tok)
+        if not (("/" in tok or "\\" in tok or tok.lower().endswith(".json")) and p.is_file()):
+            return tok
+        name = "owner_" + re.sub(r"[^A-Za-z0-9_.-]", "_", p.stem)
+        row = "bm:%s=%s" % (name, base64.b64encode(p.read_bytes()).decode())
+        if row not in staged:
+            staged.append(row)
+        return name
+    for r in rows:
+        m = None
+        if r.startswith("capture:"):
+            m = re.match(r"^capture:([A-Za-z0-9_]+):(.+?)((?:@\d+x\d+)?)$", r)
+            if m:
+                r = "capture:%s:%s%s" % (m.group(1), stem_for(m.group(2)), m.group(3))
+        elif r.startswith("seq:"):
+            m = re.match(r"^seq:([A-Za-z0-9_]+):(.+?)((?::\d+(?::[-0-9.,]+)?)?(?:@\d+x\d+)?)$", r)
+            if m:
+                r = "seq:%s:%s%s" % (m.group(1), stem_for(m.group(2)), m.group(3))
+        elif r.startswith("ab:") and "=" in r:
+            ref, rest = r[3:].split("=", 1)
+            res = ""
+            if "@" in rest:
+                rest, res = rest.rsplit("@", 1)
+                res = "@" + res
+            r = "ab:%s=%s%s" % (ref, ",".join(stem_for(t) for t in rest.split(",")), res)
+        out.append(r)
+    return staged + out
 
 
 def rows_b64(rows):
@@ -1254,8 +1295,9 @@ def main():
         a.rows = GATE_ROWS
     if not a.rows:
         ap.error("give at least one row, e.g. smoke-lite")
-    if any(r.startswith("ab:") for r in a.rows) and len(a.rows) != 1:
+    if any(r.startswith("ab:") for r in a.rows) and len([r for r in a.rows if not r.startswith("bm:")]) != 1:
         ap.error("ab:<before-ref> runs alone (builds and captures both arms)")
+    a.rows = expand_bookmark_rows(a.rows)
     dirty = git("status", "--porcelain", "--untracked-files=no", repo=repo)
     if dirty and refuse_dirty(a.rows):
         print("[box_run] REFUSED: the profiling / ab: rows measure the committed tip only and the worktree has uncommitted changes (the box would time the committed state, not yours). Commit first:\n" + dirty[:600], file=sys.stderr)
