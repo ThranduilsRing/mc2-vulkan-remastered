@@ -181,7 +181,7 @@ def test_disk_guard_counts_stage_size_and_blocks_main(tmp_path, monkeypatch):
 def test_estimate_is_only_the_copied_files_on_one_volume(tmp_path):
     inst = _install(tmp_path / "inst")
     est = ab.estimate_stage_bytes(inst, tmp_path / "stage")
-    assert est == len(b"exe") + len(b"fst") + len(b"cfg") + len(b"ini") + len(b"log") + len(b"{}") + len(b"pipe")
+    assert est == len(b"exe") + len(b"fst") + len(b"cfg") + len(b"ini") + len(b"log") + len(b"{}") + len(b"pipe") + len(b"spv")
 
 
 def test_shaders_a_stages_side_a_with_the_other_shaders_and_fixes_the_manifest(tmp_path, monkeypatch):
@@ -260,3 +260,14 @@ def test_data_tree_skips_linux_top_level_binary(tmp_path):
     files = ab.data_tree_files(tmp_path)
     assert "data/a.fit" in files
     assert not {"mc2", "mc2.exe", "mc2.pdb", "libfoo.so", "mc2.debug"} & set(files)
+
+
+def test_shaders_are_copies_not_links(tmp_path):
+    """Deploys rewrite shaders/vulkan/*.spv; a stage that hardlinks them aliases the source install's (and its seed's) shaders."""
+    src = _install(tmp_path / "inst")
+    stats = ab.stage_tree(src, tmp_path / "stage")
+    staged = tmp_path / "stage" / "shaders/vulkan/x.spv"
+    assert staged.read_bytes() == b"spv" and not os.path.samestat(os.stat(src / "shaders/vulkan/x.spv"), os.stat(staged))
+    assert stats["linked"] >= 1  # data still links
+    staged.write_bytes(b"rewritten in place")
+    assert (src / "shaders/vulkan/x.spv").read_bytes() == b"spv"
