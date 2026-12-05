@@ -21,7 +21,7 @@ smoke gate every change must pass, the coding-rule documents, and licensing.
 
 ## Build (mandatory configuration)
 
-Requires Visual Studio 2022 Build Tools (MSVC v143), the Vulkan SDK, Python 3.10+
+Requires Visual Studio 2022 Build Tools (MSVC v143), the Vulkan SDK, Python 3.14+
 and CMake 3.25+. Third-party sources are in the tree; the first configure
 provisions SDL3 through vcpkg. Dependency versions are in the table in
 [README.md](README.md).

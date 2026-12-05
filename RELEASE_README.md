@@ -81,7 +81,6 @@ Treat as preview — save support and asset-import polish are still in progress.
 
 | Key | Effect |
 |-----|--------|
-| RAlt+F1 | Toggle bloom |
 | RAlt+F2 | Shadow debug overlay |
 | RAlt+F3 | Toggle shadows |
 | RAlt+F5 | Terrain draw killswitch |
@@ -91,9 +90,9 @@ Treat as preview — save support and asset-import polish are still in progress.
 
 - **Some static props pop in and out** — edge-case in the GPU visibility cull
   for small props near tile boundaries.
-- **Widescreen**: the 3D scene renders 4:3 internally and stretches to fill
-  the screen; HUD is fixed 800×600. A proper "hor+" widescreen mode is
-  planned.
+- **Widescreen**: the 3D scene renders at the window's native aspect ratio
+  (set `MC2_CAMERA_ASPECT_NATIVE=0` for the old stretched 4:3 look). Remaining
+  widescreen reports are tracked in issue #45.
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
   scale on some campaigns, `<missing-string>` labels on a few MC2X
   campaigns).
@@ -105,13 +104,19 @@ been dropped; see the release notes of each release for the fixed list):
 
 | # | Title | Status |
 |---|-------|--------|
+| [#8](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/8) | `data/missions/PurBonus*` files appear to be missing | Open |
+| [#9](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/9) | Called shot seems to not work | Open |
 | [#10](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/10) | Enemies missing scripted moves | Open — brain-stall diagnostics added (`MC2_BRAIN_FREEZE_TRACE`) |
-| [#12](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/12) | Power generator glow upside-down | Open |
-| [#14](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/14) | Pop-up turrets visible while underground | Open |
-| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | Mechs reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
-| [#23](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/23) | Mission planner background turns gray | Open |
-| [#26](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/26) | Cursor glitches in bottom 1/3 of screen | Open |
+| [#17](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/17) | Mechs sometimes seem reluctant to fire weapons | Open — fire-decision diagnostics added (`MC2_FIRE_DECISION_TRACE`) |
+| [#24](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/24) | Paint scheme picker has red and blue channels swapped, and lacks 3D preview | Open |
+| [#34](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/34) | Near clipping plane | Open |
+| [#35](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/35) | Edge of the map transparency | Open |
 | [#37](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/37) | Expanded terrain | Open (feature request) |
+| [#42](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/42) | Salvaged mechs don't recover after mission | Open |
+| [#43](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/43) | Blocky graphic artifacts on AAR screen | Open |
+| [#45](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/45) | Distorted rendering on widescreen/ultrawide monitors | Open |
+| [#49](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/49) | Windowed mode trapped in 800x600 | Open |
+| [#53](https://github.com/ThranduilsRing/mc2-vulkan-remastered/issues/53) | Missing graphical elements | Open |
 
 ## Troubleshooting
 
