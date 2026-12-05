@@ -83,6 +83,10 @@ void main() {
     }
     // Object receivers trace from their own surface, including at ground contact.
     shadow=min(shadow,rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow));
+    // A prop face turned from the live sun gets none of it: the self-shadow fix-2 gave buildings and turrets through the raster map,
+    // exact per pixel here. The sun rays skip back faces, and the prop's vertex-baked light (static light direction) would leave
+    // such a face sunlit (fog-shadow-fix-3: the compound walls read lit with the sun behind them).
+    if (prop && dot(N, moverFrame.sun.xyz) <= 0.0) shadow = min(shadow, sunShadowFloor(0.4));
 #endif
     if (u.enableDynamicShadows!=0) {
         float v=moverVisibilityEx(worldPos,N,prop?1.0:0.0);

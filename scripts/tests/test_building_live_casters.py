@@ -51,6 +51,15 @@ def test_rt_raster_map_keeps_only_the_casters_no_tlas_places():
     assert "s->mover.setMechsRaster(mechsRaster);" in live
 
 
+def test_rt_prop_faces_turned_from_the_sun_self_shadow():
+    # Off the raster map, a building or turret face turned from the sun must still read in shade (fix-2's self-shadow win): the
+    # sun rays skip back faces, and the vertex-baked prop light would leave it sunlit.
+    csm = _code("shaders/vulkan/screen_shadow_csm.frag")
+    rt = csm.split("float treeWeight", 1)[1].split("#endif", 1)[0]
+    assert "if (prop && dot(N, moverFrame.sun.xyz) <= 0.0) shadow = min(shadow, sunShadowFloor(0.4));" in rt
+    assert rt.index("rtSunShadowFactorCeil(") < rt.index("if (prop && dot(N, moverFrame.sun.xyz) <= 0.0)")
+
+
 def test_live_only_types_get_a_blas_for_the_movers_tlas():
     scene = _code("GameOS/gameos/vk_rt_scene.cpp")
     record = scene.split("void recordMovers(", 1)[1]
