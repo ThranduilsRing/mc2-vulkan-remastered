@@ -886,7 +886,7 @@ int gameos_main(int argc, char** argv)
     // crash later in Mission::initTeamsAndCommanders. Stderr is still live here (redirected below).
     if (const auto missing = mc2::platform::MissingStockFiles("."); !missing.empty()) {
         const std::string message = mc2::platform::StockMissingMessage(".", missing);
-        std::fprintf(stderr, "[STOCK_FILES_MISSING] %s\n", message.c_str());
+        std::fprintf(stderr, "%s\n", message.c_str());
         std::fflush(stderr);
         mc2MessageBox(message.c_str(), "MechCommander 2", 0x10, 1);
         return 2;
