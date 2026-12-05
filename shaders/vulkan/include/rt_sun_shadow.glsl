@@ -46,7 +46,7 @@ bool sunCutoutKeeps(uint row, uint prim, vec2 bary) {
 // A ray query cannot be a function parameter: the cutout-aware proceed loop is a macro.
 #define SUN_QUERY_OCCLUDED(q)     while (rayQueryProceedEXT(q))         if (sunCutoutKeeps(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(q, false) + uint(rayQueryGetIntersectionGeometryIndexEXT(q, false)),                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)), rayQueryGetIntersectionBarycentricsEXT(q, false)))             rayQueryConfirmIntersectionEXT(q);
 // Static props (mask 0x0C = opaque set | alpha-cut set) trace the static snapshot TLAS (built on a membership change, fast trace, never rebuilt per frame); movers (mask 0x02) a small
-// movers-only TLAS rebuilt when a pose changed. Penumbra rays are props only (static and live); a mech casts one hard ray (rtSunMoverVisibility).
+// movers-only TLAS rebuilt when a pose changed. Penumbra rays are static props only; a mech or live prop casts one hard ray (rtSunMoverVisibility).
 // Both ray-mask bits describe props: opaque (0x04) and alpha-cut (0x08), not scene categories.
 // Hiding props excludes both ray-traced material sets.
 #ifdef DEBUG_VIEW_VK_GLSL
@@ -199,21 +199,12 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
 
 // Valley fog beam samples: one hard ray against mechs and live props alike.
 float rtSunMoverHardVisibility(SunRing g) { return rtSunMoverRayBlocked(g.origin, g.L) ? 0.0 : 1.0; }
-// A live rigid prop (turret) is a prop: it takes the static props' 16-ray penumbra, so its edge is a smooth ramp exact per pixel instead of the
-// one-pixel aliased stair a single hard ray draws (fog-shadow-fix-3). Same early out as rtSunVisibilityRing.
-float rtSunLivePropVisibility(SunRing g) {
-    if ((sunMoversPresent & 2u) == 0u) return 1.0;
-    int blocked = 0;
-    for (int k = 0; k < kSunRays; ++k) {
-        if (rtSunMoverRayBlockedMask(g.origin, rtSunRayDir(g, kSunRayOrder[k]), 0x20u)) ++blocked;
-        if (k == 3 && (blocked == 0 || blocked == 4)) return blocked == 0 ? 1.0 : 0.0;
-    }
-    return 1.0 - float(blocked) / float(kSunRays);
-}
-// The surface mover term: a mech's one hard ray (owner 11-28) and a live prop's soft ring. Both keep the mover floor (a moon shadow at night).
+// The surface mover term: ONE hard ray along the true sun direction against whatever the movers TLAS holds, mechs (0x02) and live rigid props
+// (turrets, 0x20) alike (owner 12-05: "one hard ray looks the same as soft to me"; the 16-ray ring cost +1.6-1.9 ms on terrain). Only the kinds
+// present are asked, so an absent set costs no traversal. Keeps the mover floor (a moon shadow at night).
 float rtSunMoverVisibility(SunRing g) {
-    float mech = ((sunMoversPresent & 1u) != 0u && rtSunMoverRayBlockedMask(g.origin, g.L, 0x02u)) ? 0.0 : 1.0;
-    return mech > 0.0 ? min(mech, rtSunLivePropVisibility(g)) : 0.0;
+    uint mask = ((sunMoversPresent & 1u) != 0u ? 0x02u : 0u) | ((sunMoversPresent & 2u) != 0u ? 0x20u : 0u);
+    return (mask != 0u && rtSunMoverRayBlockedMask(g.origin, g.L, mask)) ? 0.0 : 1.0;
 }
 float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool objectAnchored) {
     if (dot(N, sun) <= 0.0) return 1.0;
