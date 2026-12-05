@@ -100,8 +100,11 @@ def test_packager_stages_exactly_the_listed_files():
 def test_no_control_bytes_in_tracked_scripts_and_tools():
     """A literal NUL inside a shell heredoc silently breaks the packaging step and makes git treat the file as binary."""
     import subprocess
-    tracked = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--", "scripts", "tools"],
-                             check=True, capture_output=True).stdout.decode().split("\0")
+    sys.path.insert(0, str(REPO / "scripts"))
+    import console_child
+    tracked = console_child.run_console(
+        subprocess.check_output, ["git", "-C", str(REPO), "ls-files", "-z", "--", "scripts", "tools"]
+    ).decode().split("\0")
     allowed = {9, 10, 13}
     # Control bytes already present at base 6b298bbc7, outside the release path; fix them in their own lane.
     inherited = {"scripts/tests/test_frame_gpu_holes.py", "tools/save_inspect.py"}
