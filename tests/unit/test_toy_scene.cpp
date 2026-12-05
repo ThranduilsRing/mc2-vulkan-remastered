@@ -48,3 +48,48 @@ TEST_CASE("toy scene camera specs and presets resolve by name") {
     CHECK_FALSE(toy_scene::findPreset("day")->night);
     CHECK(toy_scene::findPreset("noon") == nullptr);
 }
+
+TEST_CASE("toy scenes resolve by name and every scene default camera is a bookmark of that scene") {
+    for (const char* name : {"patch", "nightlamp", "shoreline", "detail"}) {
+        const auto* scene = toy_scene::findScene(name);
+        REQUIRE(scene != nullptr);
+        REQUIRE(toy_scene::findPreset(scene->preset) != nullptr);
+        toy_scene::OrbitCamera camera;
+        CHECK(toy_scene::parseCameraSpec(scene->camera, camera));
+    }
+    CHECK(toy_scene::findScene("moon") == nullptr);
+    toy_scene::OrbitCamera camera;
+    CHECK(toy_scene::parseCameraSpec("lamp-grazing", camera));
+    CHECK(camera.elevation == doctest::Approx(3.5f));   // a grazing low angle is a first-class view
+    CHECK(toy_scene::parseCameraSpec("detail-grazing", camera));
+    CHECK(camera.elevation < 10.0f);
+}
+
+TEST_CASE("synthetic scene terrain is deterministic and has the shape each scene needs") {
+    using namespace toy_scene;
+    CHECK(sceneHeight(SceneKind::NightLamp, 12.5f, -40.f) == sceneHeight(SceneKind::NightLamp, 12.5f, -40.f));
+    CHECK(nightLampHeight(0.f, 0.f) == doctest::Approx(0.f));             // the lamp plateau is flat
+    CHECK(nightLampHeight(-400.f, 0.f) < -20.f);                          // the west slope falls away
+    CHECK(shorelineHeight(0.f, -100.f) < shorelineHeight(0.f, -10.f));    // the bottom shelves down into the water
+    CHECK(shorelineHeight(0.f, 60.f) > 0.f);                              // the beach is above the waterline datum
+    CHECK(shorelineHeight(0.f, 60.f) < 6.f);                              // and rises gently (sand lives within ~5 wu)
+    CHECK(std::abs(detailHeight(0.f, 0.f)) < 4.f);
+    CHECK(sceneHeight(SceneKind::Patch, 1.f, 2.f) == 0.f);
+}
+
+TEST_CASE("mech loop keeps its radius, heads along the tangent, and wave phase steps are fixed points of the swash cycle") {
+    using namespace toy_scene;
+    for (float t : {0.f, 1.5f, 7.f, 30.f}) {
+        const auto pose = mechLoopPose(t, 10.f, -5.f, 150.f, 12.f);
+        CHECK(std::hypot(pose.x - 10.f, pose.y + 5.f) == doctest::Approx(150.f));
+    }
+    const auto a = mechLoopPose(0.f, 0.f, 0.f, 100.f, 10.f);
+    CHECK(a.x == doctest::Approx(100.f));
+    CHECK(std::cos(a.heading) == doctest::Approx(0.f).epsilon(0.001));   // counter-clockwise: at +x it moves along +y
+    CHECK(std::sin(a.heading) == doctest::Approx(1.f));
+    CHECK(mechLoopPose(5.f, 0.f, 0.f, 0.f, 10.f).x == doctest::Approx(0.f));   // radius 0 = stand still
+    CHECK(wavePhaseSeconds(0, 8, 1.0f) == doctest::Approx(0.f));
+    CHECK(wavePhaseSeconds(4, 8, 1.0f) == doctest::Approx(3.14159265f));
+    CHECK(wavePhaseSeconds(8, 8, 1.0f) == doctest::Approx(0.f));   // steps wrap
+    CHECK(wavePhaseSeconds(-1, 8, 1.0f) == wavePhaseSeconds(7, 8, 1.0f));
+}

@@ -576,6 +576,12 @@ for row in "${ROWS[@]}"; do
     toy:*)       # toy:<day|dusk|night>[:<low|cinematic|mid|high|yaw,elev,dist>]: one picture from the standalone toy scene (no mission load); the PNG lands in the run's report dir
                  IFS=: read -r _ tp tc <<< "$row"; tc=${tc:-low}
                  cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --capture $OUT/toy_${tp}_$(printf %s "$tc" | tr -c 'A-Za-z0-9' _).png --preset $tp --camera $tc" ;;
+    scene:*)     # scene:<patch|nightlamp|shoreline|detail>[:<camera|->[:<preset|->[:<extra toy args, '+' for spaces>]]]: one picture from a toy scene
+                 # (e.g. scene:nightlamp:lamp-grazing:night:--time+4  scene:shoreline:shore-grazing:day:--phase+3). The stdout (timings, lamp diagnostics) goes to $OUT/scene_<tag>.log too.
+                 IFS=: read -r _ sn sc sp sx <<< "$row"; sc=${sc:--}; sp=${sp:--}
+                 sargs=""; [ "$sc" = - ] || sargs="$sargs --camera $sc"; [ "$sp" = - ] || sargs="$sargs --preset $sp"; sargs="$sargs ${sx//+/ }"
+                 stag=$(printf %s "${sn}_${sc}_${sp}_${sx}" | tr -c 'A-Za-z0-9' _)
+                 cmd="ninja -C build64-ninja -j$BUILD_J mc2_toy_scene && cp -f build64-ninja/tools/toy_scene/mc2_toy_scene $I/ && cd $I && ./mc2_toy_scene --scene $sn --capture $OUT/scene_${stag}.png $sargs 2>&1 | tee $OUT/scene_${stag}.log; test \${PIPESTATUS[0]} -eq 0" ;;
     sh:*|cpu:*)  cmd="${row#*:}" ;;   # CPU-only command: no GPU lock
     gpu:*)       cmd="${row#gpu:}" ;;   # arbitrary command that runs the game: takes the lock
     syncval*)    # SYNCVAL row type: Khronos sync validation as a standing gate. syncval (= tier1) | syncval:aa_off | :aa_fxaa | :aa_cmaa | :cold_bake | :nowater | :canary
