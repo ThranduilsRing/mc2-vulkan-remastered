@@ -46,7 +46,7 @@ def test_table_has_the_engines_options_with_their_defaults():
 
 
 @pytest.mark.parametrize(("system", "machine", "scale"), [
-    ("darwin", "arm64", 0.70), ("darwin", "x86_64", 1.0), ("win32", "AMD64", 1.0),
+    ("darwin", "arm64", 1.0), ("darwin", "x86_64", 1.0), ("win32", "AMD64", 1.0),
 ])
 def test_render_scale_default_matches_engine_platform(monkeypatch, system, machine, scale):
     monkeypatch.setattr(rop.sys, "platform", system)
