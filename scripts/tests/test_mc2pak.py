@@ -110,3 +110,34 @@ def test_deploy_payload_toc_hash_matches_the_packer(tmp_path):
         toc = data[:8 + struct.unpack_from('<I', data, 4)[0] * 266]
         assert dp._toc_hash(toc) == pak.fast_hash(toc) == stored[name]
         assert dp._toc_hash(toc[:-3]) == pak.fast_hash(toc[:-3])  # the unaligned tail loop too
+
+
+def test_verify_refuses_an_fst_with_the_same_table_but_different_bytes(tmp_path, capsys):
+    """size, entry count and table all equal: only the full-file digest can tell this FST from the one the pak was cut from."""
+    install = tmp_path / 'install'
+    make_install(install)
+    out = tmp_path / 'p.mc2pak'
+    assert pak.main(['pack', '--install', str(install), '--out', str(out)]) == 0
+    with zipfile.ZipFile(out) as z:
+        assert all(len(s['sha256']) == 64 for s in json.loads(z.read('mc2pak.json'))['sources'])
+    fst = install / 'first.fst'
+    data = bytearray(fst.read_bytes())
+    data[-1] ^= 0xFF  # last byte of the last member's body, past the table
+    fst.write_bytes(bytes(data))
+    assert pak.main(['verify', str(out), '--against-install', str(install)]) == 1
+    assert 'source changed: first.fst' in capsys.readouterr().err
+
+
+def test_release_base_refuses_a_stock_pak_cut_from_different_fst_bytes(tmp_path):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/assets'))
+    import pack_assets as pa
+    source, stage = tmp_path / 'source', tmp_path / 'stage'
+    make_install(stage)
+    source.mkdir()
+    assert pak.main(['pack', '--install', str(stage), '--out', str(source / 'stock.mc2pak')]) == 0
+    fst = stage / 'second.fst'
+    data = bytearray(fst.read_bytes())
+    data[-1] ^= 0xFF
+    fst.write_bytes(bytes(data))
+    with pytest.raises(ValueError, match='Stock pak does not match second.fst'):
+        pa.pack_release_base(stage, source)

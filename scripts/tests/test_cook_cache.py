@@ -186,3 +186,23 @@ def test_shared_store_receipts_skip_rehash_across_installs(tmp_path, monkeypatch
     monkeypatch.setattr(kit, "sha", lambda p: pytest.fail("rehashed"))
     second = kit.HashReceipts(tmp_path / "b.json", shared=kit.HashReceipts(tmp_path / "shared.json"))
     assert second.digest(f) == want
+
+
+def test_concurrent_table_writes_from_threads_do_not_collide(tmp_path):
+    """Two deploys finishing together in one process share a pid; each must write its own temp file."""
+    table, errors = tmp_path / "inode-sums.json", []
+    gate = threading.Barrier(2)
+
+    def run():
+        try:
+            gate.wait()
+            for i in range(300):
+                kit.write_table(table, {"row": i})
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors
+    assert not list(tmp_path.glob("*.tmp"))

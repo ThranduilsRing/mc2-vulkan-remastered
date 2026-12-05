@@ -262,8 +262,9 @@ def replace_retry(pending, path, attempts=8):
 
 
 def write_table(path, rows):
-    """Per-pid temp file plus replace_retry for a machine-wide receipt table; never fatal."""
-    pending = path.with_name(path.name + f'.{os.getpid()}.tmp')
+    """Per-writer temp file plus replace_retry for a machine-wide receipt table; never fatal. The thread id is part of the name:
+    two deploys in one process (threads) share a pid and would open, replace and unlink the same temp file."""
+    pending = path.with_name(path.name + f'.{os.getpid()}.{threading.get_ident()}.tmp')
     try:
         pending.write_text(json.dumps(rows, separators=(',', ':')))
         if not replace_retry(pending, path):
