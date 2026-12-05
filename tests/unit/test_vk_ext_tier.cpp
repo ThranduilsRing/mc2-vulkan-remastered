@@ -182,7 +182,7 @@ TEST_CASE("ext tier: deny all, a list and an unknown token") {
     CHECK(vkp::formatExtLine(xtx(), none, "all").find("deny=all reason=") != std::string::npos);
 }
 
-TEST_CASE("pipeline cache envelope: build identity accepted, mismatch/old/truncated rejected") {
+TEST_CASE("pipeline cache envelope: same device and driver accepted whichever build wrote it, other driver/old/truncated rejected") {
     vkp::PipeCacheHeader want;
     want.vendor = 0x1002; want.device = 0x744c; want.driver = 7; want.uuid[3] = 9;
     want.buildId = vkp::buildIdFromLiteral("MC2FP1|aaaa|0|b|t|src|FP1END");
@@ -191,7 +191,7 @@ TEST_CASE("pipeline cache envelope: build identity accepted, mismatch/old/trunca
     const uint64_t size = sizeof(got) + got.bytes, cap = 1u << 20;
     CHECK(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap) == nullptr);
     got.buildId = vkp::buildIdFromLiteral("MC2FP1|bbbb|0|b|t|src|FP1END");
-    CHECK(std::string_view(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap)) == "build_mismatch");
+    CHECK(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap) == nullptr);   // another exe's blob is reused: a deploy must not recompile every pipeline
     got = want; got.bytes = 100; got.magic = 0x314548434143324dull;   // previous format
     CHECK(std::string_view(vkp::pipelineCacheEnvelopeReject(&got, size, want, cap)) == "old_format");
     got = want; got.bytes = 100; got.driver = 8;
