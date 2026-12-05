@@ -51,7 +51,7 @@ def test_retired_launcher_is_rejected(tmp_path):
 
 
 def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
-    for name in ('mc2-remastered-engine.zip', 'mc2-gamedata-pt3.zip'):
+    for name in ('mc2-base-pt1.zip', 'mc2-base-pt2.zip'):
         with zipfile.ZipFile(tmp_path / name, 'w', zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('shared.bin', bytes(60_000_000))
     guide = tmp_path / 'INSTALL.txt'
@@ -59,7 +59,7 @@ def test_install_guide_lists_split_archives_and_counts_overlays_once(tmp_path):
     release.write_install_guide(tmp_path, template, guide)
     text = guide.read_text(encoding='utf-8')
     assert 'ALL 2 zips' in text
-    assert 'mc2-gamedata-pt3.zip' in text
+    assert 'mc2-base-pt2.zip' in text
     assert '0.1 GB installed' in text
     assert '@ZIP_LIST@' not in text
 
@@ -134,12 +134,13 @@ def test_release_smoke_path_is_system32_only(monkeypatch):
 
 def test_player_guides_match_packager_zip_list(tmp_path):
     script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
-    # Only archives the script creates (its `z` calls) ship; `rm -f` of a retired archive (pt4, HDRI) is cleanup, not packing.
-    packed = set(re.findall(r'\bz "\$OUTDIR/(mc2-[\w-]+\.zip)"', script))
-    assert "$OUTDIR/mc2-paks-pt$part.zip" in script
-    assert 'f"mc2-campaigns-pt{part}.zip"' in (
-        release.REPO_ROOT / "tools/import_campaign.py").read_text(encoding="utf-8")
-    packed.update(("mc2-paks-pt1.zip", "mc2-campaigns-pt1.zip"))
+    # The script no longer cuts named zips: every archive comes from the part packer, whose stems the verifier knows.
+    assert not re.search(r'\bz "\$OUTDIR/', script)
+    assert 'release_packer.py" base' in script and 'release_packer.py" guides' in script
+    assert 'release_packer.py" sums' in script and 'check_release_docs.py" --zip-dir' in script
+    assert release.BASE_STEM == "mc2-base" and release.CAMPAIGN_STEM == "mc2-campaigns"
+    assert '"mc2-campaigns"' in (release.REPO_ROOT / "tools/import_campaign.py").read_text(encoding="utf-8")
+    packed = {"mc2-base-pt1.zip", "mc2-base-pt2.zip", "mc2-campaigns-pt1.zip", "mc2-campaigns-pt2.zip"}
     for name in packed:
         with zipfile.ZipFile(tmp_path / name, "w"):
             pass
@@ -205,9 +206,12 @@ def _base_only_world(tmp_path, monkeypatch, tree_failures=()):
 
 def test_base_only_install_smokes_the_stock_menu_and_missions_without_the_optional_parts(tmp_path, monkeypatch):
     calls, args = _base_only_world(tmp_path, monkeypatch)
-    base = [("mc2-remastered-engine.zip", True, "engine"), ("mc2-gamedata.zip", True, "gamedata")]
+    for name in ("mc2-base-pt1.zip", "mc2-base-pt2.zip", "mc2-campaigns-pt1.zip"):
+        (tmp_path / name).touch()
+    base = [row for row in release.archive_order(tmp_path) if row[1]]
+    assert [row[0] for row in base] == ["mc2-base-pt1.zip", "mc2-base-pt2.zip"]
     release.check_base_only(tmp_path, base, tmp_path, args)
-    assert [name for name, _ in calls["extract"]] == ["mc2-remastered-engine.zip", "mc2-gamedata.zip"]
+    assert [name for name, _ in calls["extract"]] == ["mc2-base-pt1.zip", "mc2-base-pt2.zip"]
     assert calls["smoke"] == [("--via-menu", {"first_run": False, "bundled_campaigns": False}), ("--lite", {})]
     assert not calls["extract"][0][1].exists()   # the base-only directory is removed
 
@@ -215,7 +219,7 @@ def test_base_only_install_smokes_the_stock_menu_and_missions_without_the_option
 def test_base_only_install_fails_on_a_tree_defect_before_any_smoke(tmp_path, monkeypatch):
     calls, args = _base_only_world(tmp_path, monkeypatch, tree_failures=["required file missing: mc2.exe"])
     with pytest.raises(SystemExit):
-        release.check_base_only(tmp_path, [("mc2-gamedata.zip", True, "gamedata")], tmp_path, args)
+        release.check_base_only(tmp_path, [("mc2-base-pt1.zip", True, "mc2-base-pt1")], tmp_path, args)
     assert calls["smoke"] == []
 
 
@@ -238,18 +242,20 @@ def _promote(tmp_path, final_files, cut_files):
 
 def test_build_release_cuts_into_a_fresh_dir_and_promotes_after_the_last_guard():
     script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
-    assert script.index('OUTDIR="$CUT_DIR"') < script.index("mc2-gamedata.zip")
-    assert script.index("done\n\npromote_release_set") > script.index("release_asset_guard.py\" \"$archive\"")
+    assert script.index('OUTDIR="$CUT_DIR"') < script.index("release_packer.py\" base")
+    guard = script.index("release_asset_guard.py\" \"$archive\"")
+    docs_check = script.index("check_release_docs.py\" --zip-dir")
+    assert guard < script.index("release_packer.py\" sums") < docs_check < script.index("promote_release_set \"$CUT_DIR\"")
     assert "promote_release_set \"$CUT_DIR\" \"$FINAL_OUTDIR\"" in script
     assert "$CUT_DIR" in script.split("trap ", 1)[1].split("\n", 1)[0]
     assert "$OUTDIR\"" not in script.split("trap ", 1)[1].split("\n", 1)[0]   # the trap never removes the promoted set
 
 
 def test_promotion_replaces_the_old_set_and_drops_stale_zips(tmp_path):
-    final, cut = _promote(tmp_path, ["mc2-art.zip", "mc2-gamedata.zip", "import-logs/old.txt",
+    final, cut = _promote(tmp_path, ["mc2-base-pt3.zip", "mc2-base-pt1.zip", "import-logs/old.txt",
                                      "release_install_report.json"],
-                          ["mc2-gamedata.zip", "mc2-remastered-engine.zip", "import-logs/new.txt"])
+                          ["mc2-base-pt1.zip", "mc2-base-pt2.zip", "import-logs/new.txt"])
     assert sorted(p.relative_to(final).as_posix() for p in final.rglob("*") if p.is_file()) == [
-        "import-logs/new.txt", "mc2-gamedata.zip", "mc2-remastered-engine.zip"]
-    assert (final / "mc2-gamedata.zip").read_text() == "release_assets.cut:mc2-gamedata.zip"
+        "import-logs/new.txt", "mc2-base-pt1.zip", "mc2-base-pt2.zip"]
+    assert (final / "mc2-base-pt1.zip").read_text() == "release_assets.cut:mc2-base-pt1.zip"
     assert not cut.exists()
