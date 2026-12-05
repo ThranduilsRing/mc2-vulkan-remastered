@@ -749,6 +749,14 @@ def box_golden_hashes():
     return {entry[66:].decode(): entry[:64].decode() for entry in raw.split(b"\0") if entry}
 
 
+def intentional_asset_paths():
+    """Install-relative paths listed in intentional-asset-changes.json (empty when unreadable)."""
+    try:
+        return set(json.loads((Path(__file__).resolve().parents[1] / "intentional-asset-changes.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
 def seed(check_only):
     """Check or repair PC-owned golden assets, preserving box-specific files."""
     root = Path(GOLDEN_WIN)
@@ -762,7 +770,8 @@ def seed(check_only):
     ref = fingerprint_ref_files(Path(FINGERPRINT_REF))
     files.update(ref)   # the baseline-pinned archives and loose simulation data win over the v0.4c copies
     overlay = set(__import__("sim_determinism").load_overlay_manifest().get("overlay", {}))
-    extras = sorted(rel for rel in remote if fingerprint_counted(rel) and rel not in ref and rel not in overlay)
+    keep = overlay | intentional_asset_paths()   # declared intentional assets stay in the golden: the capture asset guard needs them
+    extras = sorted(rel for rel in remote if fingerprint_counted(rel) and rel not in ref and rel not in keep)
     for rel in [r for r in files if fingerprint_counted(r) and r not in ref and r not in overlay]:
         del files[rel]   # v0.4c-only loose simulation files stay out of the golden
     mismatches = list(golden_mismatches(files, remote)) + [(rel, "extra to the baseline data") for rel in extras]
