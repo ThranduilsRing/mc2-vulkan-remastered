@@ -1,5 +1,6 @@
 #include "gos_render.h"   // graphics::pump_loading_events
 #include "../../mclib/camera.h"
+#include "../../mclib/mission_light_profile.h"
 #include "vulkan_mover_shadow.h"
 #include "shadow_quality.h"
 #include "visual_tuning_profile.h"
@@ -28,11 +29,12 @@ namespace mc2vk {
 using namespace mc2shadow;
 
 namespace {
-// Night fade of every directional sun shadow: none by day, a faint moon shadow (15% of the day
-// darkening) at full night; evening missions keep a soft low-sun shadow in between.
-float nightShadowFade() { return 0.85f * std::clamp(mc2NightLightFactor(), 0.0f, 1.0f); }
-// Mover (mech/prop) shadows fade by the moon's share of the light, not the static shadows' flat 0.85.
-float moverShadowFade() { float d,m,a; return mc2MoverShadowNightFade(&d,&m,&a); }
+// TEMP (night-lights-fix-1 owner sheet): MC2_NIGHT_MOON_SHADOW overrides the strength for the three-strength comparison; removed before commit.
+float moonShadowStrength() { const char* e = std::getenv("MC2_NIGHT_MOON_SHADOW"); return e ? static_cast<float>(std::atof(e)) : mc2_mission_light::kNightMoonShadowStrength; }
+// Night fade of every directional sun shadow: none by day, the faint moon shadow (mc2_mission_light::kNightMoonShadowStrength of the day
+// darkening) at full night; evening missions keep a soft low-sun shadow in between. Statics and movers share one strength.
+float nightShadowFade() { return mc2_mission_light::moonShadowFade(mc2NightLightFactor(), moonShadowStrength()); }
+float moverShadowFade() { float d,m,a; mc2MoverShadowNightFade(&d,&m,&a); return mc2_mission_light::moonShadowFade(d, moonShadowStrength()); }
 }
 
 bool MoverShadowState::init(VulkanContext& ctx, bool unionPath) {

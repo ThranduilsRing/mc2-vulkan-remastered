@@ -283,3 +283,13 @@ TEST_CASE("mover night shadow keeps a readable floor and leaves the day alone") 
     CHECK(moverNightFade(1.0f, 0.0f, 0.0f) == doctest::Approx(0.25f));
     CHECK(moverNightFade(2.0f, 0.0f, 1.0f) == doctest::Approx(0.325f));
 }
+
+TEST_CASE("night moon shadow keeps only the named faint share of the day darkness") {
+    using namespace mc2_mission_light;
+    // Full night: the day floor 0.4 (60% darkening) keeps kNightMoonShadowStrength of it, for statics and movers alike.
+    const float floorNight = moverShadowFloor(0.4f, moonShadowFade(1.0f));
+    CHECK(1.0f - floorNight == doctest::Approx(0.6f * kNightMoonShadowStrength));
+    CHECK(kNightMoonShadowStrength <= 0.35f);                    // a faint hint, never a dark shape
+    CHECK(moonShadowFade(0.0f) == 0.0f);                          // day: the full shadow
+    CHECK(moonShadowFade(0.5f, 0.2f) == doctest::Approx(0.4f));   // evening blends linearly
+}
