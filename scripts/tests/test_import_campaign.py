@@ -1197,7 +1197,7 @@ def test_release_unplayed_mission_twins_move_to_family_layer(tmp_path):
     manifests, fits = {compat: {}}, {}
     for name in ("a", "b", "c"):
         mod = tmp_path / "mods" / name
-        manifests[mod] = {"dependencies": [compat.name]}
+        manifests[mod] = {"type": "campaign", "dependencies": [compat.name]}
         fit = mod / "data/campaign/main.fit"
         fit.parent.mkdir(parents=True)
         fit.write_bytes(b'[Group0Mission0]\r\nst FileName = "played"\r\n' if name == "a" else b"[Campaign]\r\n")
@@ -1208,9 +1208,21 @@ def test_release_unplayed_mission_twins_move_to_family_layer(tmp_path):
                     "data/missions/played.pak", "data/missions/played.fit"):
             (mod / rel).parent.mkdir(parents=True, exist_ok=True)
             (mod / rel).write_bytes(rel.encode())
+    # Two dependency layers under the same family: their FIT twins are no Solo Missions entry, so they still move.
+    for name in ("d", "e"):
+        mod = tmp_path / "mods" / name
+        manifests[mod] = {"type": "dependency", "dependencies": [compat.name]}
+        (mod / "data/missions").mkdir(parents=True)
+        (mod / "data/missions/side.fit").write_bytes(b"side mission")
     pa.prune_campaign_copies(tmp_path, manifests, campaign_fits=fits)
-    for rel in ("data/missions/demo.pak", "data/missions/demo.fit", "data/textures/demo.burnin.tga"):
+    for rel in ("data/missions/demo.pak", "data/textures/demo.burnin.tga"):
         assert (compat / rel).is_file() and not (tmp_path / "mods/a" / rel).exists()
+    # The Solo Missions list scans each campaign's own data/missions/*.fit: a campaign keeps every mission FIT it ships.
+    for name in ("a", "b"):
+        assert (tmp_path / "mods" / name / "data/missions/demo.fit").is_file()
+    assert not (compat / "data/missions/demo.fit").exists()
+    assert (compat / "data/missions/side.fit").is_file()
+    assert not (tmp_path / "mods/d/data/missions/side.fit").exists()
     # dedup-6: a played mission's terrain pak hoists too (VFS-read); its FIT stays for the native solo-mission scan.
     for name in ("a", "b"):
         assert (tmp_path / "mods" / name / "data/missions/played.fit").is_file()

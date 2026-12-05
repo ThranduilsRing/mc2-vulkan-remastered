@@ -905,8 +905,8 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
         path.unlink()
 
     # Owner 12-04: a campaign is its released missions. Maps no released campaign FIT plays (for example the MC2X
-    # demo missions every MC2X install carries) are only reachable from the editor, so twins of their mission files and
-    # colormaps may move into the family layer even for consumers that never had them.
+    # demo missions every MC2X install carries) start only from Solo Missions or the editor, so twins of their mission
+    # payloads and colormaps may move into the family layer even for consumers that never had them (the FITs stay).
     referenced = {}
     for fit, raw in (campaign_fits or {}).items():
         names = re.findall(rb'(?im)^\s*st\s+FileName\s*=\s*"([^"\r\n]+)"', raw)
@@ -922,6 +922,11 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
 
     def plays(mod, stem):
         return any(stem == name or stem.startswith(name + "_") for name in referenced.get(mod, ()))
+
+    campaign_layers = {mod.name for mod, manifest in manifests.items() if manifest.get("type") == "campaign"}
+
+    def solo_fit(rel):
+        return rel.startswith("data/missions/") and rel.endswith(".fit") and "/" not in rel[len("data/missions/"):]
 
     digest_cache = {}
 
@@ -972,6 +977,11 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
             # data/textures colormaps through the VFS, and a consumer that never plays the map never asks for them.
             hoistable = unplayed or payload or (stem is not None and rel.startswith("data/textures/"))
             if len(owners) < 2 or rel in files[parent] or rel in overlays or (".burnin." in rel and not hoistable):
+                continue
+            # The Solo Missions list (GuiRuntime/PlayerFrontEnd.cpp:294 -> PlayerSettings.h:266 scanModCampaigns) reads each
+            # campaign's own data/missions/*.fit from disk and skips dependency layers, so a campaign keeps every mission
+            # FIT it ships, played or not; only compat layers pass FIT twins on to their parent.
+            if solo_fit(rel) and any(mod in campaign_layers for mod in owners):
                 continue
             support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
                            and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
