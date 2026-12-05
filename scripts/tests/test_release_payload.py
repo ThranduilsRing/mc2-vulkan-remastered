@@ -95,9 +95,41 @@ def test_all_shipped_exes_have_satisfied_imports(tmp_path, monkeypatch):
     (tmp_path / "Mission Editor.exe").touch()
     monkeypatch.setattr(release, "_pe_imports",
                         lambda path: {"mfc140.dll"} if path.endswith("Mission Editor.exe") else {"vulkan-1.dll"})
-    assert release.verify_exe_imports(tmp_path) == ["Mission Editor.exe: missing import mfc140.dll"]
+    assert release.verify_exe_imports(tmp_path) == ["Mission Editor.exe: runtime DLL not in the zip: mfc140.dll"]
     (tmp_path / "mfc140.dll").touch()
     assert release.verify_exe_imports(tmp_path) == []
+
+
+@pytest.mark.parametrize("satellite", ["msvcp140_2.dll", "concrt140.dll", "mfc140u.dll", "vcruntime140_threads.dll",
+                                       "vcomp140.dll", "vccorlib140.dll"])
+def test_vc_runtime_satellites_must_ship_even_when_the_build_machine_has_them(tmp_path, monkeypatch, satellite):
+    """Visual Studio puts these in the packaging machine's System32; a clean PC has none of them."""
+    (tmp_path / "mc2.exe").touch()
+    monkeypatch.setattr(release, "_pe_imports", lambda path: {satellite, "kernel32.dll"})
+    assert release.verify_exe_imports(tmp_path) == [f"mc2.exe: runtime DLL not in the zip: {satellite}"]
+    (tmp_path / satellite).touch()
+    assert release.verify_exe_imports(tmp_path) == []
+
+
+def test_imports_are_walked_through_shipped_dlls_and_unknown_dlls_fail(tmp_path, monkeypatch):
+    graph = {"mc2.exe": {"SDL3.dll", "KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll"},
+             "SDL3.dll": {"msvcp140_2.dll", "setupapi.dll"}, "msvcp140_2.dll": {"vcruntime140.dll"},
+             "crashpad_handler.exe": {"dbgcore.dll"}}
+    (tmp_path / "bin").mkdir()
+    for name in ("mc2.exe", "SDL3.dll", "crashpad_handler.exe"):
+        (tmp_path / name).touch()
+    monkeypatch.setattr(release, "_pe_imports", lambda path: graph.get(Path(path).name, set()))
+    assert release.verify_exe_imports(tmp_path) == [
+        "SDL3.dll: runtime DLL not in the zip: msvcp140_2.dll", "crashpad_handler.exe: missing import dbgcore.dll"]
+    (tmp_path / "msvcp140_2.dll").touch()
+    assert release.verify_exe_imports(tmp_path) == [
+        "crashpad_handler.exe: missing import dbgcore.dll", "msvcp140_2.dll: runtime DLL not in the zip: vcruntime140.dll"]
+
+
+def test_release_smoke_path_is_system32_only(monkeypatch):
+    monkeypatch.setattr(release.sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", "C:/Windows")
+    assert Path(release.clean_pc_path()) == Path("C:/Windows/System32")
 
 
 def test_player_guides_match_packager_zip_list(tmp_path):

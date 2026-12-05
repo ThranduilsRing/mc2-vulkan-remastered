@@ -241,28 +241,52 @@ def verify_binary_head(exe: Path) -> str | None:
     return None
 
 
+# DLLs every Windows 10+ machine provides. An import outside this list, the api-ms-/ext-ms- forwarders and the shipped
+# files must ship in the zip: a DLL that merely sits in the packaging machine's System32 (Visual Studio installs VC
+# runtime satellites there) is not on a clean PC.
+OS_DLLS = frozenset(name + ".dll" for name in (
+    "advapi32 bcrypt bcryptprimitives cfgmgr32 combase comctl32 comdlg32 crypt32 d2d1 d3d11 d3d12 dbghelp dwmapi dwrite dxgi "
+    "gdi32 hid imm32 iphlpapi kernel32 kernelbase msvcrt ncrypt netapi32 ntdll ole32 oleaut32 powrprof psapi rpcrt4 secur32 "
+    "setupapi shcore shell32 shlwapi ucrtbase user32 userenv usp10 uxtheme version wininet winhttp winmm wintrust ws2_32 "
+    "wtsapi32 vulkan-1".split()))   # vulkan-1 is the GPU driver's loader
+# Redistributable runtime families that must ship even when the build machine's System32 has them.
+SHIPPED_RUNTIME_PREFIXES = ("msvcp", "vcruntime", "mfc", "concrt", "vccorlib", "vcomp")
+
+
 def verify_exe_imports(install: Path) -> list[str]:
-    system = Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32"
-    if sys.platform != "win32":
-        system = Path(os.environ.get("WINEPREFIX", str(Path.home() / ".wine"))) / "drive_c/windows/system32"
-    system_names = {p.name.casefold() for p in system.glob("*.dll")} - {
-        dll.casefold() for dll in REQUIRED_DLLS
-    }
-    system_names.add("vulkan-1.dll")  # Provided by the Vulkan driver.
-    shipped = {p.name.casefold() for p in install.iterdir() if p.is_file()}
-    failures = []
-    for exe in sorted(install.rglob("*")):
-        if not exe.is_file() or exe.suffix.casefold() != ".exe":
+    """Walk imports from every shipped .exe through the DLLs that ship next to them."""
+    shipped = {p.name.casefold(): p for p in install.iterdir() if p.is_file()}
+    failures: list[str] = []
+    seen: set[Path] = set()
+    todo = [p for p in sorted(install.rglob("*"))
+            if p.is_file() and p.suffix.casefold() == ".exe"]
+    while todo:
+        path = todo.pop()
+        if path in seen:
             continue
+        seen.add(path)
         try:
-            imports = _pe_imports(str(exe))
+            imports = _pe_imports(str(path))
         except RuntimeError as exc:
             failures.append(str(exc))
             continue
-        for dll in sorted(imports - system_names - shipped):
-            if not dll.startswith(("api-ms-", "ext-ms-")):
-                failures.append(f"{exe.relative_to(install)}: missing import {dll}")
-    return failures
+        for dll in sorted(name.casefold() for name in imports):
+            if dll in shipped:
+                todo.append(shipped[dll])
+            elif dll.startswith(SHIPPED_RUNTIME_PREFIXES):
+                failures.append(f"{path.relative_to(install)}: runtime DLL not in the zip: {dll}")
+            elif dll not in OS_DLLS and not dll.startswith(("api-ms-", "ext-ms-")):
+                failures.append(f"{path.relative_to(install)}: missing import {dll}")
+    return sorted(failures)
+
+
+def clean_pc_path() -> str:
+    """PATH of a PC with nothing installed: the game must find every non-OS DLL beside it."""
+    if sys.platform == "win32":
+        return str(Path(os.environ.get("SystemRoot", "C:/Windows")) / "System32")
+    return os.pathsep.join(entry for entry in os.environ.get("PATH", "").split(os.pathsep) if entry and
+                           not any((Path(entry.strip('"')) / name).is_file()
+                                   for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
 
 
 def verify_tree(install: Path) -> list[str]:
@@ -477,10 +501,7 @@ def run_smoke(exe: Path, output: Path, mode: str, duration: int, campaign=None, 
             return 1
         config = resolve_one(mod, exe.parent / "mods", exe.parent)
         env.update(MC2_ACTIVE_MOD=mod, MC2_MOD_DEPS=config["mc2_mod_deps_string"])
-    env["PATH"] = os.pathsep.join(
-        entry for entry in env.get("PATH", "").split(os.pathsep) if entry and
-        not any((Path(entry.strip('"')) / name).is_file()
-                for name in ("py.exe", "python.exe", "python3.exe", "python", "python3")))
+    env["PATH"] = clean_pc_path()
     artifacts = Path(tempfile.mkdtemp(prefix="release-smoke-", dir=output))
     env["MC2_SMOKE_ARTIFACT_ROOT"] = str(artifacts)
     env["MC2_SAVE_DIR"] = str(artifacts / "saves")
