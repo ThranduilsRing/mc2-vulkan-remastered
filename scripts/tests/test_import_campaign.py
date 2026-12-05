@@ -1211,9 +1211,81 @@ def test_release_unplayed_mission_twins_move_to_family_layer(tmp_path):
     pa.prune_campaign_copies(tmp_path, manifests, campaign_fits=fits)
     for rel in ("data/missions/demo.pak", "data/missions/demo.fit", "data/textures/demo.burnin.tga"):
         assert (compat / rel).is_file() and not (tmp_path / "mods/a" / rel).exists()
+    # dedup-6: a played mission's terrain pak hoists too (VFS-read); its FIT stays for the native solo-mission scan.
     for name in ("a", "b"):
-        assert (tmp_path / "mods" / name / "data/missions/played.pak").is_file()
-    assert not (compat / "data/missions/played.pak").exists()
+        assert (tmp_path / "mods" / name / "data/missions/played.fit").is_file()
+        assert not (tmp_path / "mods" / name / "data/missions/played.pak").exists()
+    assert (compat / "data/missions/played.pak").is_file()
+    assert not (compat / "data/missions/played.fit").exists()
+
+
+def _family_stage(tmp_path, names, fit_body):
+    compat = tmp_path / "mods/mc2x-compat"
+    (compat / "data").mkdir(parents=True)
+    manifests, fits = {compat: {}}, {}
+    for name in names:
+        mod = tmp_path / "mods" / name
+        manifests[mod] = {"dependencies": [compat.name]}
+        fit = mod / "data/campaign/main.fit"
+        fit.parent.mkdir(parents=True)
+        fit.write_bytes(fit_body)
+        fits[fit] = fit.read_bytes()
+    return compat, manifests, fits
+
+
+def test_release_reap_family_layer_takes_played_mission_twins(tmp_path):
+    from assets import pack_assets as pa
+
+    names = ("reap2-d77739be", "reap3-edca8b4d", "reap-pmc-projects-212d8159", "uprise-d4358f96")
+    compat, manifests, fits = _family_stage(tmp_path, names, b'[Group0Mission0]\r\nst FileName = "corona"\r\n')
+    pmc = tmp_path / "mods" / names[2] / "data/campaign/main.fit"
+    pmc.write_bytes(b"[Campaign]\r\n")
+    fits[pmc] = pmc.read_bytes()
+    for name in names[:2]:
+        mod = tmp_path / "mods" / name
+        for rel in ("data/missions/corona.pak", "data/missions/corona.fit", "data/missions/corona.beauty/visual_height_4x.r32",
+                    "data/missions/corona.beauty/visual_height_mips.r32"):
+            (mod / rel).parent.mkdir(parents=True, exist_ok=True)
+            (mod / rel).write_bytes(rel.encode())
+    pa.add_family_layers(tmp_path / "mods", manifests)
+    family = tmp_path / "mods/reap-compat"
+    assert manifests[family]["hidden"] and manifests[family]["dependencies"] == ["mc2x-compat"]
+    for name in names[:3]:
+        assert manifests[tmp_path / "mods" / name]["dependencies"] == ["reap-compat", "mc2x-compat"]
+    assert manifests[tmp_path / "mods" / names[3]]["dependencies"] == ["mc2x-compat"]
+    pa.prune_campaign_copies(tmp_path, manifests, campaign_fits=fits)
+    # reap-pmc lacks the map and never plays it; uprise is not a consumer of reap-compat.
+    for rel in ("data/missions/corona.pak", "data/missions/corona.beauty/visual_height_4x.r32",
+                "data/missions/corona.beauty/visual_height_mips.r32"):
+        assert (family / rel).is_file() and not (compat / rel).exists()
+        assert not (tmp_path / "mods" / names[0] / rel).exists()
+    assert (tmp_path / "mods" / names[0] / "data/missions/corona.fit").is_file()
+
+
+def test_release_played_mission_hoist_keeps_units_and_consumers(tmp_path):
+    from assets import pack_assets as pa
+
+    compat, manifests, fits = _family_stage(tmp_path, ("a", "b", "c"), b'[Group0Mission0]\r\nst FileName = "m1"\r\n')
+    for name in ("a", "b"):
+        mod = tmp_path / "mods" / name
+        for rel in ("data/missions/m1.pak", "data/missions/m1.fit", "data/missions/m1.beauty/visual_height_4x.r32",
+                    "data/missions/m1.beauty/visual_damp.r32"):
+            (mod / rel).parent.mkdir(parents=True, exist_ok=True)
+            (mod / rel).write_bytes(rel.encode() + (name.encode() if rel.endswith("damp.r32") else b""))
+    # c's campaign never plays m1, but c lists its own m1 mission FIT (solo missions) without a pak: a hoisted pak would
+    # change what that FIT opens.
+    cfit = tmp_path / "mods/c/data/campaign/main.fit"
+    cfit.write_bytes(b"[Campaign]\r\n")
+    fits[cfit] = cfit.read_bytes()
+    (tmp_path / "mods/c/data/missions").mkdir(parents=True)
+    (tmp_path / "mods/c/data/missions/m1.fit").write_bytes(b"c")
+    pa.prune_campaign_copies(tmp_path, manifests, campaign_fits=fits)
+    for name in ("a", "b"):
+        mod = tmp_path / "mods" / name
+        # One sibling differs, so the whole .beauty dir stays; the pak stays because c has the map.
+        assert (mod / "data/missions/m1.beauty/visual_height_4x.r32").is_file()
+        assert (mod / "data/missions/m1.pak").is_file()
+    assert not (compat / "data/missions").exists()
 
 
 def test_release_movies_match_shipped_native_files(tmp_path):
