@@ -128,7 +128,7 @@ frame loop continues to call each pass-owner's draw functions directly",
 
 The full per-pass routing table (owner subsystem, identity spine, dispatch driver,
 and the three modern-spine axes for all ~13 passes) lives in
-`docs/engine-standalone-seams.md` ("Modern-spine vs legacy pass routing"). See also
+`docs/archive/engine-standalone-seams.md` ("Modern-spine vs legacy pass routing"). See also
 `docs/render-backend-seams/render-contract-index-1.md`.
 
 > **Staleness note (corrected 2026-06-22 RENDER-CONTRACT-INDEX-1).** The staleness
@@ -189,7 +189,7 @@ GPU-native world geometry.
 
 ### Stuff / camera space
 
-Used by older MC2/MLR math. See [architecture.md](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/docs/architecture.md).
+Used by older MC2/MLR math. See [architecture.md](architecture.md).
 
 ### Projected space
 
@@ -238,13 +238,13 @@ Status:
   reduction; projection re-homed here, NOT a debt)
 
 Primary files:
-- [mclib/quad.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/mclib/quad.cpp)
-- [mclib/terrain.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/mclib/terrain.cpp)
-- [code/gamecam.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/code/gamecam.cpp)
-- [GameOS/gameos/gameos_graphics.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/GameOS/gameos/gameos_graphics.cpp)
-- [shaders/gos_terrain.vert](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_terrain.vert)
-- [shaders/gos_terrain.tesc](A:/Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\shaders\gos_terrain.tesc)
-- [shaders/gos_terrain.tese](A:/Games\mc2-opengl-src\.claude\worktrees\nifty-mendeleev\shaders\gos_terrain.tese)
+- [mclib/quad.cpp](../mclib/quad.cpp)
+- [mclib/terrain.cpp](../mclib/terrain.cpp)
+- [code/gamecam.cpp](../code/gamecam.cpp)
+- [GameOS/gameos/gameos_graphics.cpp](../GameOS/gameos/gameos_graphics.cpp)
+- `8064c6930:shaders/gos_terrain.vert`
+- `8064c6930:shaders/gos_terrain.tesc`
+- `8064c6930:shaders/gos_terrain.tese`
 
 Authoritative submission space:
 - raw MC2 world space
@@ -265,7 +265,7 @@ Shadow owner:
 - forward terrain shading
 
 CPU cull + reduction producer (post-VPL-retirement, by design - NOT debt):
-- The slim reduction loop in [mclib/terrain.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/mclib/terrain.cpp)
+- The slim reduction loop in [mclib/terrain.cpp](../mclib/terrain.cpp)
   (`ZoneScopedN("Terrain::geometry slimReduce")` at `terrain.cpp:1466`)
   is the SOLE CPU producer of BOTH:
   (a) the cull cascade - `rv->clipInfo = clipR;` then, `if (rv->clipInfo)`,
@@ -308,9 +308,9 @@ Status:
 - aligned with terrain path
 
 Primary files:
-- [GameOS/gameos/gos_postprocess.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/GameOS/gameos/gos_postprocess.cpp)
-- [shaders/gos_grass.geom](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_grass.geom)
-- [shaders/gos_grass.frag](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_grass.frag)
+- [GameOS/gameos/gos_postprocess.cpp](../GameOS/gameos/gos_postprocess.cpp)
+- `999572d6c^:shaders/gos_grass.geom`
+- `999572d6c^:shaders/gos_grass.frag`
 
 Authoritative submission space:
 - terrain-derived world-space inputs
@@ -349,7 +349,7 @@ Status:
   (see also VPL-RETIREMENT-DEFERRED.md item 7).
 
 Primary design:
-- [2026-04-15-world-space-overlay-design.md](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/docs/plans/2026-04-15-world-space-overlay-design.md)
+- `c7b3361c4^:docs/plans/2026-04-15-world-space-overlay-design.md`
 
 Types intended to move here:
 - alpha cement / transition overlays
@@ -382,9 +382,9 @@ Status:
 - do not casually convert
 
 Primary files:
-- [mclib/quad.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/mclib/quad.cpp)
-- [shaders/gos_tex_vertex.vert](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_tex_vertex.vert)
-- [shaders/gos_tex_vertex.frag](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_tex_vertex.frag)
+- [mclib/quad.cpp](../mclib/quad.cpp)
+- `8064c6930:shaders/gos_tex_vertex.vert`
+- `8064c6930:shaders/gos_tex_vertex.frag`
 
 Authoritative submission space:
 - CPU-projected space
@@ -468,8 +468,8 @@ Status:
 - kept as a resolved-bridge record, not an active violation
 
 Primary files:
-- [mclib/quad.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/mclib/quad.cpp)
-- [mclib/terrain.cpp](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/mclib/terrain.cpp)
+- [mclib/quad.cpp](../mclib/quad.cpp)
+- [mclib/terrain.cpp](../mclib/terrain.cpp)
 
 Original problem (now closed):
 - terrain base vertices submitted in world-space while triangle acceptance
@@ -505,8 +505,8 @@ Status:
 - not end-state architecture
 
 Primary files:
-- [shaders/gos_tex_vertex.vert](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_tex_vertex.vert)
-- [shaders/gos_tex_vertex.frag](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/shaders/gos_tex_vertex.frag)
+- `8064c6930:shaders/gos_tex_vertex.vert`
+- `8064c6930:shaders/gos_tex_vertex.frag`
 
 Why it existed:
 - it enabled world-space-like terrain overlays before a dedicated typed path existed
@@ -524,7 +524,7 @@ Status:
 - bridge / compatibility layer
 
 Primary design:
-- [2026-04-11-gbuffer-postprocess-shadow-design.md](A:/Games/mc2-opengl-src/.claude/worktrees/nifty-mendeleev/docs/plans/2026-04-11-gbuffer-postprocess-shadow-design.md)
+- `c7b3361c4^:docs/plans/2026-04-11-gbuffer-postprocess-shadow-design.md`
 
 Notes:
 - the post pass was a valid bridge for legacy projected paths

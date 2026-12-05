@@ -10,7 +10,7 @@ been removed; terrain colormap KTX2 support remains separate.
 **Status:** Strategy / design doc (long-term), 2026-06-10.
 **Scope:** What stays source data vs becomes cooked runtime data; who owns cooking, validation, and consumption; manifest formats; cache layout; fallback policy; rollout order.
 **Siblings:** `mod-packaging-deploy-architecture.md` (packaging/deploy lane), `telemetry-oracle-cockpit-architecture.md` (observability), `mc2-modding-toolchain-architecture.md` (tool ownership). This doc owns the **cook lane**: source → validated → cooked → loaded.
-**Grounding:** `docs/asset-pipeline.md` (canonical inventory), `docs/asset-manifest-schema.md` (shape gate), `docs/asset-modernization-recon.md` (compression landscape), docs/ibl-plan.md (archived 2026-10-11, E:/mc2-archive-2026-10/docs/cull-wave1-docs-2026-10-11.tar.gz) (V-IBL-STATIC-0), `tools/asset_cook/` (Track G cook driver), `tools/mc2texcook/` (texture cooks incl. `burnin_jpeg.py`).
+**Grounding:** `docs/asset-pipeline.md` (canonical inventory), `docs/asset-manifest-schema.md` (shape gate), `docs/archive/asset-modernization-recon.md` (compression landscape), docs/ibl-plan.md (archived 2026-10-11, E:/mc2-archive-2026-10/docs/cull-wave1-docs-2026-10-11.tar.gz) (V-IBL-STATIC-0), `tools/asset_cook/` (Track G cook driver), `tools/mc2texcook/` (texture cooks incl. `burnin_jpeg.py`).
 
 ---
 
@@ -37,7 +37,7 @@ Three tiers, per asset. "Source" = hand-authored truth, versioned/archived. "Coo
 | Heightmap | mission `.pak` quad verts | none — procedural (`gos_terrain_height_tex.cpp:38`) | R32F GL texture |
 | Static prop / tree geometry | `.ase` (2,947 in `mc2srcdata/tgl/`) + compiled `.tgl`/`tgl.fst`; override source = authored `.glb` | cooked override GLB + per-asset `manifest.json` + `models.generated.json` (`tools/asset_cook/trackg_cook.py stage/assemble`; 2,015 props proven via `cook_all_stock.py`) | meshdump JSONs (workbench `--export-tgl-meshdump-all`) |
 | Static prop textures | 128² originals + upscale archives (`mc2-tgl.zip`) | `data/tgl/{128,256,512,1024}/*.ktx2` BC7 tiers (`cook_tgl_tiers.py`; shipped 2026-06-02) | — |
-| Mech/vehicle geometry+tex | `.ini`+`.ase` + `.txm` paint-hash sources | same manifest+GLB shape as props (via `[Import] Source=` opt-in, `docs/asset-modernization-recon.md` §1); textures: bucketed `.ktx2` | `.tgl`/`.agl` compile cache |
+| Mech/vehicle geometry+tex | `.ini`+`.ase` + `.txm` paint-hash sources | same manifest+GLB shape as props (via `[Import] Source=` opt-in, `docs/archive/asset-modernization-recon.md` §1); textures: bucketed `.ktx2` | `.tgl`/`.agl` compile cache |
 | IBL | `data/hdr/DaySkyHDRI063B_4K.exr` (+license sidecar) | **target:** prefiltered specular cubemap mips + irradiance SH/cube + BRDF LUT as `.ktx2` sidecars next to the `.exr` (`<name>.specular.ktx2`, `<name>.irradiance.ktx2`, shared `brdf_lut.ktx2`) | none (cook offline; current runtime loads raw EXR each boot, `gos_hdri.cpp:12`) |
 | VFX meshes/cards | `data/effects/mc2.fx` (#XFG, gosFX) + procedural particle SSBOs | none near-term; long-term: billboard atlas `.ktx2` for MLR tex pool | GPU particle buffers |
 | UI/HUD art | `data/art/` TGA/PNG + upscale archives | BC7 `.ktx2` tiers (blocked on GameOS compressed-upload path, recon §3) | font atlases (`gos_font.cpp` rasterized) |

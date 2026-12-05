@@ -1,4 +1,6 @@
-<!-- doc-status: current | reviewed:2026-10-11 -->
+<!-- doc-status: archived | reviewed:2026-12-05 -->
+> **ARCHIVED 2026-12-05.** Point-in-time or superseded document (GL-era content, retired gates, or a finished snapshot). Kept for history only; verify against the code before using anything here. Current docs are indexed in [../README.md](../README.md).
+
 # SHADOW-SOAK-1: First Debug/Tuning Soak
 
 **Branch:** `claude/shadow-lane`  
@@ -152,7 +154,7 @@ After 60s, check `debug_state\latest_render_state.json` for:
 ## Tier1 smoke (run when ready to gate)
 
 ```powershell
-py -3 A:\Games\mc2-opengl-src\.claude\worktrees\shadow-lane\scripts\run_smoke.py --tier tier1 --duration 30 --kill-existing --keep-logs
+py -3 A:\Games\mc2-main\scripts\run_smoke.py --tier tier1 --duration 30 --kill-existing --keep-logs
 ```
 
 ---

@@ -5,11 +5,13 @@ Extracted from CLAUDE.md 2026-05-24. These are the procedural disciplines that
 govern HOW work is done — when to spawn subagents, when to ask for adversarial
 review, when META-FIX is required, when to grep-verify.
 
-## Operating mode: single lane
+## Operating mode: parallel lane slots
 
-All work happens in one checkout, `A:/Games/mc2-main`, on branch
-`claude/nifty-mendeleev`. There are no lanes, lane leases, or per-lane worktrees.
-`docs/archive/dev-velocity.md` describes the retired multi-lane system; do not follow it.
+`A:/Games/mc2-main` is the canonical checkout (the orchestrator's). Lanes work in
+parallel, each in its own worktree slot (`py -3 tools/lane_slot.py acquire|release|status`),
+one writer per worktree; merges happen only in merge windows (`tools/lane_merge.py`).
+See `CLAUDE.md` for the operating mode and `docs/archive/dev-velocity.md` for the
+history of the earlier multi-lane system.
 
 ## Subagent bookend-review discipline (STANDING USER RULE, 2026-07-25)
 
@@ -93,16 +95,12 @@ disputed is `6d9360046` — it committed the *script*, a `--selftest` with
 negative controls, and the exact CLI, and stated the number as a consequence of
 running it. Commit the script in the **same** commit as the claim.
 
-Checked by `check-contract-coverage.py` arm (f): if HEAD carries the trailer,
-the script it names must exist in HEAD. The check is deliberately opt-in — it
+The trailer is a convention: no check enforces it today (the former
+`check-contract-coverage.py` arm that verified the named script exists in HEAD
+is gone), so the author must keep it true. It is deliberately opt-in — a tool
 cannot tell that a message states a number (SHAs and line numbers look like
-numbers too), so it does not guess. It guarantees that a trailer, once
-written, is true. A reproduction command nobody else can run is worse than no
-trailer.
-
-Not a replacement for `.claude/MEASUREMENT-LEDGER.md`, which records six
-already-settled disputes. Keep that as a record; do not grow it — new numbers
-go in the trailer, at the moment of the claim.
+numbers too). A reproduction command nobody else can run is worse than no
+trailer. Put new numbers in the trailer, at the moment of the claim.
 
 ## Slice-preflight discipline (anti-rediscovery / stale-base gate)
 
@@ -200,16 +198,13 @@ because no live state exposed it. Pattern reference: `9d0556c0`
 (`"shadow"` block). Aligns with the *measure-before-infer* /
 *forced-constant-verify-over-code-theory* discipline.
 
-## Smoke sessions are USER-DRIVEN
+## Agent smoke sessions are OFF-SCREEN
 
-**The user can see and control every smoke session.** `run_smoke.py` launches
-mc2.exe in a real game window the user is watching live. Smoke feedback like
-"I saw the triangle" is **first-hand visual observation.**
-
-Anti-patterns: DO NOT ask user to "re-run manually to reproduce" or "confirm
-with X env var"; they're already the visual observer. When user says "still
-doing it" they mean the most recent smoke — find the latest artifact dir and
-analyze its `ring_trace.log`.
+Agent launches through `run_smoke.py` / `run_visual_capture.py` park the game window
+off-screen with no focus or cursor grab (`scripts/smoke_lib/nofocus.py`), so nobody
+watches them live. Read the run's logs and captures, not the desktop. Owner-reported
+symptoms ("still doing it") refer to the owner's own most recent play or smoke: find
+the latest artifact dir and analyze its `ring_trace.log`.
 
 After every smoke the user reports a bug in: read
 `tests/smoke/artifacts/<latest>/{mission}.ring_trace.log` for that run's probe
