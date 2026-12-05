@@ -160,12 +160,19 @@ extern float g_waterGlintWarm;   // visual_tuning_profile.cpp
 extern float g_waterWaveBreakup; // visual_tuning_profile.cpp
 
 namespace {
-bool prepareNative(WaterIsland* s, mc2vk::VulkanContext& ctx) {
+bool prepareNative(WaterIsland* s, mc2vk::VulkanContext& ctx,
+                   const void* recipes = nullptr, uint32_t count = 0, uint32_t vertices = 0) {
     ZoneNamedN(prepareNativeZone, "VKIsl.Water.prepareNative", true); MC2_HITCH_CAUSE("VKIsl.Water.prepareNative");
     if (s->native && s->native->ready()) return true;
     if (s->nativeFailed) return false;
-    const auto capacity = WaterStream::GetNativeCapacity();
+    const auto capacity = vertices
+        ? std::optional<WaterStream::NativeCapacity>{{vertices, count}}
+        : WaterStream::GetNativeCapacity();
     if (!capacity) return false;
+    if (!vertices) {
+        recipes = WaterStream::GetRecipes();
+        count = WaterStream::GetRecipeCount();
+    }
     // GetNativeCapacity adds 4096 records of slack after counting eligible quads.
     // A dry map skips the reflection pass, including its attachment transitions.
     s->mapHasWater = capacity->eligibleBound > 4096u;
@@ -173,14 +180,14 @@ bool prepareNative(WaterIsland* s, mc2vk::VulkanContext& ctx) {
     mc2vk::gpuprof::rearmWaterReflectionCost();   // WATER-REFLECT-TIER: one cost line per mission
     ZoneScopedN("VKIsl.Water.PrepareNative");
     if (!s->recipeUploaded) {
-        if (!upload_recipes_device(s, WaterStream::GetRecipes(), WaterStream::GetRecipeCount())) return false;
+        if (!upload_recipes_device(s, recipes, count)) return false;
         s->recipeUploaded = true;
-        g_health.recipeCount = WaterStream::GetRecipeCount();
+        g_health.recipeCount = count;
     }
     ctx.waitIdle("water_native_init");
     auto np = s->native ? std::move(s->native) : std::make_unique<mc2vk::NativeProducers>();
     (void)mc2vk::takeLastCreateFailure();
-    if (!np->init(ctx, capacity->vertices, WaterStream::GetRecipeCount(), s->recipeBuf.get(), capacity->eligibleBound)) {
+    if (!np->init(ctx, capacity->vertices, count, s->recipeBuf.get(), capacity->eligibleBound)) {
         // The native cull/pack producers are the only water feed: a build failure here is a water init failure.
         mc2vk::onIslandInitFailure(mc2vk::IslandKind::Water, true, mc2vk::takeLastCreateFailure(), "native_producers_init_failed");
         return false;   // fatal does not return; Retry tries again next frame
@@ -198,7 +205,7 @@ bool prepareNative(WaterIsland* s, mc2vk::VulkanContext& ctx) {
 //   sceneColorTex/sceneDepthTex — GL scene MainColor + depth textures (w x h).
 //   mvp16 — the 16 raw floats GL uploads (glUniformMatrix4fv GL_FALSE) for u_worldToClipGL.
 //   nativeInputsIn — the per-frame scalars of the native Vulkan cull/pack (WaterStream::VkNativeInputs); the thin records are produced on the GPU.
-//   recipes/recipeCount — mission-static recipe array (64B each; uploaded once).
+//   recipes/recipeCount — scene-static recipe array (64B each; uploaded once).
 //   vsP/fsP — the packed uniform params (LOCKSTEP with water_geom.{vert,frag}).
 // Returns 1 if the VK water pass rendered this frame; 0 = declined (no water this frame: the GL water draw is gone).
 extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
@@ -250,12 +257,12 @@ extern "C" int mc2_vk_water_island_prewarm(int w,int h) {
     return submitted && recorded ? 1 : 0;
 }
 
-extern "C" int mc2_vk_water_island_run(
+static int run_water(
     int w, int h,
     const void* recipes, unsigned int recipeCount,
     const void* vsParams, const void* fsParams,
     uint64_t hdriGeneration,
-    const void* nativeInputsIn) {
+    const void* nativeInputsIn, const gos_terrain_lighting::VkProducerSnapshot* patchLighting) {
     if (!nativeInputsIn || recipeCount == 0 || w <= 0 || h <= 0) return 0;
     ZoneScopedN("VKIsl.Water.Run");   // VK-ISLAND-TRACY-1 per-frame island total (CPU)
 
@@ -428,13 +435,15 @@ extern "C" int mc2_vk_water_island_run(
     // Fallback for callers whose mission did not run the load prewarm.
     if ((!s->native || !s->native->ready()) && !s->nativeFailed) {
         gos_terrain_lighting::VkProducerSnapshot snap0{};
-        if (gos_terrain_lighting::GetVkProducerSnapshot(snap0) && snap0.numVertices > 0)
+        if (patchLighting)
+            prepareNative(s, slotCtx, recipes, recipeCount, patchLighting->numVertices);
+        else if (gos_terrain_lighting::GetVkProducerSnapshot(snap0) && snap0.numVertices > 0)
             prepareNative(s, slotCtx);
     }
     nat = (s->native && s->native->ready()) ? static_cast<const WaterStream::VkNativeInputs*>(nativeInputsIn) : nullptr;
     bool anyThinNative = false;
     for (bool thinNative : s->thinNative) anyThinNative |= thinNative;
-    if (nat && !anyThinNative) {
+    if (nat && !anyThinNative && !patchLighting) {
         gos_terrain_lighting::VkProducerSnapshot first{};
         if (!gos_terrain_lighting::GetVkProducerSnapshot(first) || !first.numVertices) nat = nullptr;
     }
@@ -482,8 +491,8 @@ extern "C" int mc2_vk_water_island_run(
                               s->shHReal && s->shHSdf;
         float bounds[4]{};
         // Conservative superset of the GPU cull: false means it admits no water triangle. Also bounds the live reflection walk.
-        waterInView = s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat);
-        reflectThisFrame=waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
+        waterInView = patchLighting || (s->mapHasWater && WaterStream::AnyWaterChunkInFrustum(*nat));
+        reflectThisFrame=!patchLighting && waterInView && gos_GetWaterReflectionQuality()==2 && mc2::options::current().reflectionQuality>0
             && !reflect_bake_active() && WaterStream::NativeWaterInFrustum(*nat,shoreSdf,bounds);
         const auto pixels=mc2::waterplanar::paddedPixels(bounds,w,h);
         s->reflectionScissor={{pixels[0],pixels[1]},{static_cast<uint32_t>(pixels[2]-pixels[0]),static_cast<uint32_t>(pixels[3]-pixels[1])}};
@@ -577,7 +586,11 @@ extern "C" int mc2_vk_water_island_run(
     }   // VK-ISLAND-TRACY-1: close VKIsl.Water.Feed
 
     bool wavesOk;
-    { ZoneScopedN("VKIsl.Water.WavePackets"); wavesOk = prepare_wave_packets(s, par); }
+    {
+        ZoneScopedN("VKIsl.Water.WavePackets");
+        const float patchHalfMap = patchLighting ? static_cast<const WaterVsParams*>(vsParams)->p0[3] : 0.0f;
+        wavesOk = prepare_wave_packets(s, par, patchHalfMap);
+    }
     if (!wavesOk) { setFallback("wave_packet_bake_failed"); return 0; }
     bool bakeOk;
     { ZoneScopedN("VKIsl.Water.ReflectBake"); bakeOk = prepare_reflect_bake(s, nat->waterElevation); }
@@ -650,7 +663,8 @@ extern "C" int mc2_vk_water_island_run(
         // STEP 3.4P: the native producers (terrain lighting, cull/pack, draw args) are recorded ahead of the render pass in this command buffer.
         {
             gos_terrain_lighting::VkProducerSnapshot snap{};
-            gos_terrain_lighting::GetVkProducerSnapshot(snap);   // none = zero window: the cull reads the previous lighting
+            if (patchLighting) snap = *patchLighting;
+            else gos_terrain_lighting::GetVkProducerSnapshot(snap);   // none = zero window: the cull reads the previous lighting
             mc2vk::WaterCullFrame wf{};
             std::memcpy(wf.mvp, nat->mvp, sizeof(wf.mvp));
             wf.frameCos = nat->frameCos; wf.waterElevation = nat->waterElevation; wf.shoreExt = nat->shoreExt;
@@ -816,3 +830,19 @@ extern "C" int mc2_vk_water_island_run(
     return 0;
 }
 
+
+extern "C" int mc2_vk_water_island_run(
+    int w, int h, const void* recipes, unsigned int recipeCount,
+    const void* vsParams, const void* fsParams, uint64_t hdriGeneration,
+    const void* nativeInputs) {
+    return run_water(w, h, recipes, recipeCount, vsParams, fsParams, hdriGeneration, nativeInputs, nullptr);
+}
+
+int vk_water_detail::runPatch(
+    int w, int h, std::span<const WaterStream::WaterRecipe> recipes,
+    const WaterVsParams& vs, const WaterFsParams& fs,
+    const WaterStream::VkNativeInputs& inputs,
+    const gos_terrain_lighting::VkProducerSnapshot& lighting) {
+    return run_water(w, h, recipes.data(), static_cast<unsigned int>(recipes.size()),
+                     &vs, &fs, 0, &inputs, &lighting);
+}

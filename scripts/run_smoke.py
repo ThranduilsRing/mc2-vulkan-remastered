@@ -809,6 +809,31 @@ def main():
                     help="print only verdicts, gate rows, failures/warnings, artifact paths and the DEPLOY_FINGERPRINT lines; "
                          "the full output goes to a log (path on the last line)")
     args = ap.parse_args()
+    # The developer scene uses the same offscreen launch owner, without a mission.
+    if args.exe and Path(args.exe).stem == "mc2_toy_scene":
+        exe = Path(args.exe).resolve()
+        if not os.environ.get("MC2_TOOL_CAPTURE"):
+            ap.error("toy capture requires MC2_TOOL_CAPTURE to name its output file")
+        capture = Path(os.environ["MC2_TOOL_CAPTURE"]).resolve()
+        capture.parent.mkdir(parents=True, exist_ok=True)
+        cwd = next((p for p in exe.parents if (p / "CMakeCache.txt").is_file()), exe.parent)
+        env = dict(os.environ, MC2_VK_PRESENT_DUMP_PPM=str(capture), MC2_VK_PRESENT_DUMP_FRAME="3")
+        proc = nofocus.spawn(
+            [str(exe), "--headless", "--frames", "12", "--screenshot", str(capture)],
+            cwd=str(cwd), env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
+        try:
+            output, _ = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            output, _ = proc.communicate()
+            print(output)
+            print("[TOY_CAPTURE] FAIL timeout")
+            sys.exit(1)
+        print(output)
+        passed = proc.returncode == 0 and capture.is_file() and "scene_ready=true" in output
+        print(f"[TOY_CAPTURE] {'PASS' if passed else 'FAIL'} path={capture}")
+        sys.exit(0 if passed else 1)
     import quiet_output
     if quiet_output.wanted(args):
         quiet_output.install_quiet(name="run_smoke")
