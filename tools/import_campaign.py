@@ -740,7 +740,8 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
     movie_overlay = os.environ.get("RELEASE_MOVIES")
     prune_campaign_copies(deploy, manifests,
                           burnin_overlay=Path(burnin_overlay) if burnin_overlay else None,
-                          movie_overlay=Path(movie_overlay) if movie_overlay else None)
+                          movie_overlay=Path(movie_overlay) if movie_overlay else None,
+                          campaign_fits=fits)
     repo = Path(__file__).resolve().parents[1]
     inventory = repo / "docs/release-campaigns.md"
     sound = pack_release_sound(deploy, manifests)
