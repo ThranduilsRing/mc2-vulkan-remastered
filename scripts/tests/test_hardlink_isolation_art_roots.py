@@ -14,7 +14,7 @@ def test_art_ui_and_pilots_are_mutated_roots():
 
 
 def test_declared_mip_tgas_are_private_and_stock_is_shared(tmp_path):
-    for mip in (32, 64, 128, 256, 512, 1024):
+    for mip in (32, 64, 128):   # 256/512/1024 tree tiers no longer ship (owner 12-04, b7ae83a11)
         rel = f"data/tgl/{mip}/a_cp_broadleaf-maple_0.tga"
         path = tmp_path / rel
         path.parent.mkdir(parents=True)

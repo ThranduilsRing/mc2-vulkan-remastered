@@ -54,7 +54,8 @@ def test_penumbra_rotation_is_cell_anchored_not_per_pixel():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert "floor(worldPos * 0.5)" in text   # 2 world-unit cells (>= one pixel at play zoom), not the old sub-pixel half-unit cell
     assert "objectAnchored ? 0.0" in text   # mech receivers: no world pattern slides over a moving object
-    assert "rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,!prop,shadow)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
+    # Object receivers (mechs and props, 9f420558b) trace from their own surface: object-anchored, never the terrain sun cache.
+    assert "rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
 
 
 def test_trees_and_water_trace_movers():
