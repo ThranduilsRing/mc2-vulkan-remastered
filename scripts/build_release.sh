@@ -192,10 +192,12 @@ cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
 # The campaigns import in parallel worker installs (tools/release_import.py; MC2_RELEASE_IMPORT_JOBS, 1 = the serial
 # importer) and are then packaged by import_campaign.release_campaigns unchanged.
 if [ "${MC2_RELEASE_BASE_ONLY:-0}" = "1" ]; then
-    RELEASE_PAKS="$RELEASE_PAKS" py -3.14 "$REPO/tools/release_import.py" --base-only \
+    RELEASE_PAKS="$RELEASE_PAKS" RELEASE_BURNINS="$SRCDATA/textures/burnin_4x" RELEASE_MOVIES="$DEPLOY/data/movies" \
+        py -3.14 "$REPO/tools/release_import.py" --base-only \
         --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
 else
-    RELEASE_PAKS="$RELEASE_PAKS" py -3.14 "$REPO/tools/release_import.py" "$MC2_CAMPAIGN_SOURCES" \
+    RELEASE_PAKS="$RELEASE_PAKS" RELEASE_BURNINS="$SRCDATA/textures/burnin_4x" RELEASE_MOVIES="$DEPLOY/data/movies" \
+        py -3.14 "$REPO/tools/release_import.py" "$MC2_CAMPAIGN_SOURCES" \
         --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
 fi
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
