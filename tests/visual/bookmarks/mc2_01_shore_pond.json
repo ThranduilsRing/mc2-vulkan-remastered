@@ -1,0 +1,9 @@
+{
+  "schema_v": 1,
+  "mission": "mc2_01",
+  "_note": "Airfield beach: a one-vertex pit 2 wu under the water plane drew a faceted water sliver and a foam cut-out on dry sand (shore-blotch-1). Both poses must show an unbroken foam edge; the top-down pose sits on the old blotch.",
+  "bookmarks": [
+    {"name": "shore_pond_top", "pos": [2650.0, -200.0, 410.9], "rot": 0.0, "proj": 80.0, "alt": 500.0},
+    {"name": "shore_pond_low", "pos": [2700.0, -250.0, 410.9], "rot": -90.0, "proj": 18.0, "alt": 260.0}
+  ]
+}
