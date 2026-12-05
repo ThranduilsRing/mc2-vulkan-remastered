@@ -31,8 +31,7 @@ Fetch removes both private arm trees. Laptop absolute timings characterize
 that machine; compare host and laptop deltas separately.
 
 Fresh release proof: package with `scripts/build_release.sh`, then prepare a
-data-delta directory containing `release-assets/mc2-remastered-engine.zip`,
-`release-assets/mc2-gamedata.zip`, and the lane's interpreted harness under
+data-delta directory containing every `release-assets/mc2-base-ptN.zip`, and the lane's interpreted harness under
 `release-proof/` (the `harness/` entries returned by `host.seed_files`). Run
 `py -3 tools/farm/host.py submit --exe <lane>/build64-ninja/mc2.exe --data-delta <delta> tools/farm/release-smoke.json`.
 The release validator extracts only those zips into an empty temporary directory,

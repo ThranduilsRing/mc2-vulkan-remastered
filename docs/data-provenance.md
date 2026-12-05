@@ -48,8 +48,7 @@ Last researched: 2026-07-16 (issue-fix batch, branch `claude/github-issue-fixes-
    additive `data/` files (see below).
 5. **Release zips** are packaged from the deployed install + `mc2srcdata` by
    [`scripts/build_release.sh`](../scripts/build_release.sh)
-   (`mc2-gamedata.zip` = `data/` + `*.fst`; upscale overlays and movies ship
-   as separate optional zips; `mods/` is not packaged).
+   (`mc2-base-ptN.zip` = engine + `data/` + paks + art + movies, filled to <2 GiB parts; `mods/` is not packaged).
 
 ## The `mc2_patch.exe` question — answered at the content level
 

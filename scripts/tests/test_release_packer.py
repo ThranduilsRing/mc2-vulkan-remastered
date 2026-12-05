@@ -1,0 +1,192 @@
+"""The release part packer, the player guides it renders and the document/upload cross-check (owner 12-05)."""
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import check_release_docs as docs  # noqa: E402
+import release_packer as packer  # noqa: E402
+import test_release_zip_install as release  # noqa: E402
+
+
+def test_fill_places_the_biggest_first_into_the_first_part_with_room():
+    assert packer.plan_parts([40, 40, 40, 10, 90], cap=100) == [[3, 4], [0, 1], [2]]
+    assert packer.plan_parts([10, 10, 10], cap=100) == [[0, 1, 2]]
+    assert packer.plan_parts([], cap=100) == []
+
+
+def test_awkward_order_of_large_entries_still_makes_the_minimum_parts():
+    # 0.1's shape: three big paks and many small files; in file order a sequential fill needs 3 parts, first-fit needs 2
+    costs = [60, 70, 60, 30, 20, 30]
+    assert len(packer.plan_parts(costs, cap=140)) == 2
+    assert packer.plan_parts(costs, cap=140) == packer.plan_parts(list(costs), cap=140)
+
+
+def test_reserves_apply_per_part_and_the_first_part_keeps_room_for_the_guides():
+    assert packer.plan_parts([30, 30, 30], cap=100, fixed_each=10, fixed_first=20) == [[0, 1], [2]]
+    assert packer.plan_parts([30, 30, 30], cap=100, fixed_each=10) == [[0, 1, 2]]
+
+
+def test_an_entry_larger_than_a_part_is_refused():
+    with pytest.raises(ValueError, match="cannot fit"):
+        packer.plan_parts([10, 101], cap=100)
+    with pytest.raises(ValueError, match="cannot fit"):
+        packer.plan_parts([95], cap=100, fixed_each=10)
+
+
+def test_the_cap_keeps_a_margin_under_the_github_limit():
+    assert packer.PART_CAP < packer.GITHUB_ASSET_LIMIT
+    assert packer.GITHUB_ASSET_LIMIT - packer.PART_CAP >= 50 * 1024**2
+
+
+def _tree(root: Path, files: dict[str, bytes]) -> None:
+    for name, data in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(data)
+
+
+def _stage(tmp_path: Path) -> Path:
+    stage = tmp_path / "stage"
+    rng = os.urandom
+    _tree(stage / "engine", {"mc2.exe": rng(3000), "shaders/a.spv": rng(2000)})
+    _tree(stage / "gamedata", {"data/missions/m.fit": b"x" * 5000, "data/art/ui.tga": rng(4000),
+                               "paks/stock.mc2pak": rng(9000), "paks/shared-1.mc2pak": rng(500),
+                               "paks/sound.mc2pak": rng(7000), "paks/pack-manifest.json": b"{}"})
+    _tree(stage / "movies", {"data/movies/a.bik": rng(6000)})
+    _tree(stage / "art", {"data/art/big.png": rng(5000)})
+    return stage
+
+
+def _notices(tmp_path: Path) -> list[packer.Entry]:
+    return [packer.Entry("license.txt", data=b"terms"), packer.Entry("licenses/x.txt", data=b"lgpl")]
+
+
+def test_base_entries_cover_every_tree_in_a_fixed_order_and_skip_shared_paks(tmp_path):
+    names = [e.name for e in packer.base_entries(_stage(tmp_path))]
+    assert names == ["mc2.exe", "shaders/a.spv", "data/art/ui.tga", "data/missions/m.fit", "data/art/big.png",
+                     "data/movies/a.bik", "paks/sound.mc2pak", "paks/stock.mc2pak", "paks/pack-manifest.json"]
+    assert names == [e.name for e in packer.base_entries(_stage(tmp_path / "again"))]
+
+
+def test_parts_stay_under_the_cap_carry_the_notices_and_are_deterministic(tmp_path):
+    entries = packer.base_entries(_stage(tmp_path))
+    first, stored = packer.write_parts(entries, tmp_path / "a", "mc2-base", _notices(tmp_path), cap=16000, first_reserve=0)
+    second, _ = packer.write_parts(entries, tmp_path / "b", "mc2-base", _notices(tmp_path), cap=16000, first_reserve=0)
+    assert len(first) > 1
+    assert [p.name for p in first] == [f"mc2-base-pt{i}.zip" for i in range(1, len(first) + 1)]
+    for part in first:
+        assert part.stat().st_size < 16000
+        with zipfile.ZipFile(part) as package:
+            assert {"license.txt", "licenses/x.txt"} <= set(package.namelist())
+    for a, b in zip(first, second):
+        assert hashlib.sha256(a.read_bytes()).digest() == hashlib.sha256(b.read_bytes()).digest()
+    members = [n for part in first for n in zipfile.ZipFile(part).namelist() if n not in {"license.txt", "licenses/x.txt"}]
+    assert sorted(members) == sorted(e.name for e in entries)   # every entry exactly once
+    assert set(stored) >= {e.name for e in entries}
+
+
+def test_a_recut_with_fewer_parts_removes_the_stale_part(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "mc2-base-pt7.zip").write_bytes(b"stale")
+    packer.write_parts(packer.base_entries(_stage(tmp_path)), out, "mc2-base", _notices(tmp_path))
+    assert sorted(p.name for p in out.glob("*.zip")) == ["mc2-base-pt1.zip"]
+
+
+def test_the_planned_cost_never_undercounts_the_real_part_size(tmp_path):
+    entries = packer.base_entries(_stage(tmp_path))
+    paths, _ = packer.write_parts(entries, tmp_path / "o", "mc2-base", _notices(tmp_path), cap=10**9)
+    planned = sum(packer.entry_cost(e.name, packer.deflated_size(e)) for e in entries + _notices(tmp_path))
+    assert paths[0].stat().st_size <= planned
+
+
+def _release_dir(tmp_path: Path) -> Path:
+    """A packed base (3 tiny parts) plus two campaign parts, the guides appended and the sums written."""
+    out = tmp_path / "release"
+    packer.write_parts(packer.base_entries(_stage(tmp_path)), out, "mc2-base", _notices(tmp_path), cap=22000, first_reserve=2048)
+    for index in (1, 2):
+        packer.write_parts([packer.Entry(f"mods/c{index}/mod.json", data=b"{}" * index)], tmp_path / f"c{index}",
+                           "mc2-campaigns", _notices(tmp_path))
+        (tmp_path / f"c{index}" / "mc2-campaigns-pt1.zip").replace(out / f"mc2-campaigns-pt{index}.zip")
+    return out
+
+
+def test_guides_are_rendered_from_the_real_parts_and_pass_the_document_check(tmp_path):
+    out = _release_dir(tmp_path)
+    packer.append_guides(out)
+    packer.write_sums(out)
+    assert docs.check(out, [], []) == []
+    names = sorted(p.name for p in out.glob("*.zip"))
+    assert names[0] == "mc2-base-pt1.zip" and names[-2:] == ["mc2-campaigns-pt1.zip", "mc2-campaigns-pt2.zip"]
+    assert len(names) >= 4
+    with zipfile.ZipFile(out / "mc2-base-pt1.zip") as package:
+        guide = package.read("INSTALL.txt").decode()
+    for name in names:
+        assert name in guide
+    assert f"ALL {len(names)} zips" in guide and "NEW, EMPTY folder" in guide and "SHA256SUMS.txt" in guide
+    assert not list(out.glob("*.base"))
+
+
+def test_the_document_check_fails_on_a_wrong_name_count_size_or_hash(tmp_path):
+    out = _release_dir(tmp_path)
+    packer.append_guides(out)
+    packer.write_sums(out)
+    names = sorted(p.name for p in out.glob("*.zip"))
+    notes = tmp_path / "notes.md"
+    notes.write_text("Download " + ", ".join(names) + ".")
+    assert docs.check(out, [notes], []) == []
+    notes.write_text("Download " + ", ".join(names[:-1]) + ".")
+    assert docs.check(out, [notes], []) == [f"notes.md: does not name {names[-1]}"]
+    notes.write_text("Download all of mc2-gamedata.zip, " + ", ".join(names) + f". {names[1]} (9999.0 MB), all 99 zips")
+    problems = docs.check(out, [notes], [])
+    assert any("mc2-gamedata.zip, which is not in the upload set" in p for p in problems)
+    assert any(f"{names[1]} is listed as 9999.0 MB" in p for p in problems)
+    assert any("says 99 zips" in p for p in problems)
+    (out / names[-1]).write_bytes(b"changed")
+    assert any(f"hash of {names[-1]} differs" in p for p in docs.check(out, [], []))
+    (out / "SHA256SUMS.txt").unlink()
+    assert "SHA256SUMS.txt is missing" in docs.check(out, [], [])
+
+
+def test_the_document_check_rejects_a_guide_that_names_a_part_the_output_lacks(tmp_path):
+    out = _release_dir(tmp_path)
+    packer.append_guides(out)
+    packer.write_sums(out)
+    (out / "mc2-campaigns-pt2.zip").unlink()
+    problems = docs.check(out, [], [], hashes=False)
+    assert any("names mc2-campaigns-pt2.zip, which is not in the upload set" in p for p in problems)
+    assert any("SHA256SUMS.txt: line for mc2-campaigns-pt2.zip" in p for p in problems)
+
+
+def test_a_linux_guide_may_name_the_tarball_only_when_it_exists(tmp_path):
+    out = _release_dir(tmp_path)
+    packer.append_guides(out)
+    guide = tmp_path / "INSTALL-LINUX.txt"
+    guide.write_text("tar -xzf mc2-linux-x86_64-0.1.1.tar.gz")
+    assert docs.check(out, [], [guide], hashes=False)[0].startswith("INSTALL-LINUX.txt: names mc2-linux-x86_64-0.1.1.tar.gz")
+    (out / "mc2-linux-x86_64-0.1.1.tar.gz").write_bytes(b"x")
+    assert not any(p.startswith("INSTALL-LINUX.txt") for p in docs.check(out, [], [guide], hashes=False))
+
+
+def test_the_verifier_orders_and_validates_the_new_layout(tmp_path):
+    for name in ("mc2-base-pt2.zip", "mc2-base-pt10.zip", "mc2-base-pt1.zip", "mc2-campaigns-pt1.zip"):
+        (tmp_path / name).touch()
+    assert release.archive_order(tmp_path) == [
+        ("mc2-base-pt1.zip", True, "mc2-base-pt1"), ("mc2-base-pt2.zip", True, "mc2-base-pt2"),
+        ("mc2-base-pt10.zip", True, "mc2-base-pt10"), ("mc2-campaigns-pt1.zip", False, "mc2-campaigns-pt1")]
+
+
+def test_sums_name_every_zip_in_sha256sum_format(tmp_path):
+    out = _release_dir(tmp_path)
+    lines = packer.write_sums(out).read_text().splitlines()
+    assert [line.split(" *")[1] for line in lines] == sorted(p.name for p in out.glob("*.zip"))
+    digest, name = lines[0].split(" *")
+    assert digest == hashlib.sha256((out / name).read_bytes()).hexdigest()

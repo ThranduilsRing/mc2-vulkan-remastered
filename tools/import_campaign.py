@@ -720,6 +720,7 @@ def release_pack_declarations(mod_name, mounts, sound, packs):
 
 def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_mods):
     import release_asset_guard
+    import release_packer
     from assets.pack_assets import pack_release_data, pack_release_sound, pack_shared_release_data
 
     from assets.pack_assets import add_family_layers, prune_backups, prune_campaign_copies, prune_runtime_cache, walk
@@ -755,68 +756,39 @@ def write_release_campaigns(deploy, output, manifests, fits, expected, campaign_
         for rel, record in pack_release_data(mod, "mod.mc2pak", mod.name).items():
             packs[f"mods/{mod.name}/{rel}"] = record
 
-    notices = [repo / name for name in ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")]
-    notices += sorted(p for p in (repo / "licenses").rglob("*") if p.is_file())
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".campaign-zips-", dir=output) as temp:
-        part = 0
-        limit = 2 * 1024**3
-        compressed = {}
-        with contextlib.ExitStack() as stack:
-            archive = None
-            budget = limit
-
-            def write(name, path=None, data=None):
-                nonlocal archive, budget, part
-                size = path.stat().st_size if data is None else len(data)
-                # Reserve room for deflate expansion and both ZIP headers.
-                cost = size + size // 100 + 1024 + 4 * len(name.encode("utf-8"))
-                if budget + cost >= limit:
-                    stack.close()
-                    part += 1
-                    archive = stack.enter_context(zipfile.ZipFile(
-                        Path(temp) / f"mc2-campaigns-pt{part}.zip", "w",
-                        compression=zipfile.ZIP_DEFLATED, compresslevel=1))
-                    budget = 65536
-                    for notice in notices:
-                        archive.write(notice, notice.relative_to(repo).as_posix())
-                        budget += 2 * notice.stat().st_size + 1024
-                if budget + cost >= limit:
-                    raise ValueError(f"Campaign file exceeds the per-zip budget: {name}")
-                if data is None:
-                    archive.write(path, name)
-                else:
-                    archive.writestr(name, data)
-                group = name.split("/")[1] if name.startswith("mods/") else name.split("/")[0]
-                compressed[group] = compressed.get(group, 0) + archive.getinfo(name).compress_size
-                budget += cost
-
-            write("docs/release-campaigns.md", path=inventory)
-            for rel in shared:
-                write(rel, deploy / rel)
-            for mod, manifest in manifests.items():
-                write(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8"))
-                prefix = f"mods/{mod.name}/"
-                declared = release_pack_declarations(mod.name, mounts, sound, packs)
-                write(prefix + ".release-packs",
-                      data="".join(f"{name}\n" for name in declared).encode("ascii"))
-                for rel in packs:
-                    if rel.startswith(f"mods/{mod.name}/"):
-                        write(rel, deploy / rel)
-                for path in sorted((mod / "data").rglob("*")):
-                    if not path.is_file() or path.suffix.lower() in EXECUTABLE_SUFFIXES:
+        entries = [release_packer.Entry("docs/release-campaigns.md", inventory)]
+        entries += [release_packer.Entry(rel, deploy / rel) for rel in shared]
+        for mod, manifest in manifests.items():
+            entries.append(release_packer.Entry(f"mods/{mod.name}/mod.json", data=json.dumps(manifest).encode("utf-8")))
+            prefix = f"mods/{mod.name}/"
+            declared = release_pack_declarations(mod.name, mounts, sound, packs)
+            entries.append(release_packer.Entry(prefix + ".release-packs",
+                                                data="".join(f"{name}\n" for name in declared).encode("ascii")))
+            entries += [release_packer.Entry(rel, deploy / rel) for rel in packs if rel.startswith(prefix)]
+            for path in sorted((mod / "data").rglob("*")):
+                if not path.is_file() or path.suffix.lower() in EXECUTABLE_SUFFIXES:
+                    continue
+                rel = path.relative_to(mod)
+                if mod in campaign_mods and rel.parts[:2] == ("data", "campaign"):
+                    if path not in fits and path.suffix.lower() == ".fit":
                         continue
-                    rel = path.relative_to(mod)
-                    if mod in campaign_mods and rel.parts[:2] == ("data", "campaign"):
-                        if path not in fits and path.suffix.lower() == ".fit":
-                            continue
-                    write(f"mods/{mod.name}/{rel.as_posix()}", path, fits.get(path))
+                name = f"mods/{mod.name}/{rel.as_posix()}"
+                entries.append(release_packer.Entry(name, path, fits.get(path)))
+        # Fill each part to the packer's cap (1.95 GiB of stored bytes); the catalogue below rides in part 1's reserve.
+        written, stored = release_packer.write_parts(entries, Path(temp), "mc2-campaigns", release_packer.notice_entries())
+        part = len(written)
+        compressed = {}
+        for name, size in stored.items():
+            group = name.split("/")[1] if name.startswith("mods/") else name.split("/")[0]
+            compressed[group] = compressed.get(group, 0) + size
         with zipfile.ZipFile(Path(temp) / "mc2-campaigns-pt1.zip", "a") as first:
             first.writestr("mods/.release-campaigns.json",
                            json.dumps({"parts": part, "campaigns": expected, "packs": packs,
                                        "movie_pack": pruned["movie_pack"]}))
         for path in sorted(Path(temp).glob("*.zip")):
-            if path.stat().st_size >= limit:
+            if path.stat().st_size >= release_packer.GITHUB_ASSET_LIMIT:
                 raise ValueError(f"Release part exceeds 2 GiB: {path.name}")
             violations = release_asset_guard.scan(path)
             if violations:
