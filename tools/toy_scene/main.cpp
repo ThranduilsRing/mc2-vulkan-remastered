@@ -586,7 +586,7 @@ int main(int argc, char** argv) {
             ImGui::End();
         }
         if (!options.reload.empty() && g_mc2RenderFrame == static_cast<uint32_t>(options.reloadAt))
-            std::printf("toy_scene reload group=%s requested=%d\n", options.reload.c_str(), TuneMode::requestReload(options.reload.c_str()) ? 1 : 0);
+            std::printf("toy_scene reload group=%s requested=%d\n", options.reload.c_str(), TuneMode::requestReload(options.reload) ? 1 : 0);
         if (!options.reload.empty() && g_mc2RenderFrame > static_cast<uint32_t>(options.reloadAt) && g_mc2RenderFrame % 30 == 0)
             std::printf("toy_scene reload status=%s swap=%s\n", TuneMode::reloadStatus().c_str(), mc2vk::infra::moduleReloadStatus().c_str());
         if (rebuild) {
