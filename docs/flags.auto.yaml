@@ -3,9 +3,9 @@
 # Where each gate is read, what the smoke runner forwards and what tier1_env_vars.md says are not here: ask
 # tools/repo_intel (env_var, gate_status), which scan the sources.
 generator_version: "3.0.0"
-gate_count: 410
+gate_count: 411
 registry_entry_count: 120
-verified_count: 396
+verified_count: 397
 flags:
   - name: MC2_ABL_ARG_GUARD
     kind: Bool
@@ -2719,6 +2719,15 @@ flags:
     smoke_passthrough: true
     verified: true
     registry: {feature_id: MC2_FEATURE_UNIT_PROFILE_DATA, kind: Feature, order: -1, default_on: false}
+  - name: MC2_USER_DIR
+    kind: String
+    default: ""
+    rule: Std
+    owner: code
+    doc: "Absolute folder replacing the per-user root (.mechcommander2): saves, caches, crash data. For isolated test profiles; MC2_SAVE_DIR wins for saves."
+    reread: true
+    smoke_passthrough: true
+    verified: true
   - name: MC2_VEGETATION_ATLAS
     kind: String
     default: ""
