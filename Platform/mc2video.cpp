@@ -303,9 +303,10 @@ static bool tryOpenAudio(VideoSession* s, std::string_view path, bool sidecar)
     }
 
     // Build SwrContext.
-    AVChannelLayout inLayout;
+    // Zero-initialised: av_channel_layout_copy/default uninit their destination first, so stack garbage is freed.
+    AVChannelLayout inLayout{};
     av_channel_layout_copy(&inLayout, &s->aCodec->ch_layout);
-    AVChannelLayout outLayout;
+    AVChannelLayout outLayout{};
     av_channel_layout_default(&outLayout, s->aOutChannels);
 
     s->swr = nullptr;
