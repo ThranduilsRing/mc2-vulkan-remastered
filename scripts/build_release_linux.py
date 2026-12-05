@@ -144,7 +144,8 @@ def write_install_notes(stage: Path, zip_dir: Path, bundled: bool) -> None:
     data += "\n\n   Check each download first:  sha256sum -c SHA256SUMS.txt --ignore-missing"
     template = (REPO / "INSTALL-LINUX.txt").read_bytes().decode("utf-8")
     where = ("This tarball already contains the game data; skip step 2." if bundled else
-             "Extract the shared data archives, in this order, into the same folder:\n" + data)
+             "Extract the shared data archives, in this order, into the same folder (change the zip names to where you\n"
+             "   saved them, e.g. ~/Downloads/mc2-base-pt1.zip; the campaign zips are optional):\n" + data)
     (stage / "INSTALL-LINUX.txt").write_bytes(lf_bytes(template.replace("@DATA_STEP@", where).encode("utf-8")))
 
 

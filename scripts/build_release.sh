@@ -484,6 +484,9 @@ if [ -n "${LINUX_INSTALL:-}" ]; then
     tar -xzOf "$(ls "$OUTDIR"/mc2-linux-x86_64*.tar.gz | head -n 1)" INSTALL-LINUX.txt > "$LINUX_NOTES"
     py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR" --refer "$LINUX_NOTES"
     rm -f "$LINUX_NOTES"
+    # A tarball that cannot start from the zips must not ship: extract the base zips and the tarball into an empty folder
+    # the way INSTALL-LINUX.txt says, then reach the main menu and a mission frame (runs on the build box; fails closed).
+    py -3 "$REPO/scripts/test_linux_clean_install.py" --zip-dir "$OUTDIR" --box
 fi
 
 echo
