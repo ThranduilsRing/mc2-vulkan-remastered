@@ -140,7 +140,7 @@ Build on a Linux filesystem (under WSL, use ext4, not `/mnt/c`). `bash scripts/c
 ### Linux and macOS status
 
 - Linux x86-64: native Vulkan build, run on the Linux box for the unit, determinism, save/load and smoke rows. The beta tarball recipe is in [docs/RELEASE-PROCESS.md](docs/RELEASE-PROCESS.md) section 3b. Settings, saves, caches and logs follow the XDG directories (`~/.config`, `~/.local/share`, `~/.cache`, `~/.local/state` under `mechcommander2`).
-- macOS Apple Silicon (arm64): native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal), run on an M1 MacBook Air. Build steps are in [docs/macos-build.md](docs/macos-build.md). The scene render scale defaults to 0.70 on Apple Silicon (raise it in the graphics options). The engine zip is unsigned and not notarized, and Intel Macs are not supported.
+- macOS Apple Silicon (arm64): native Vulkan build through Mesa KosmicKrisp (Vulkan on Metal), run on an M1 MacBook Air. Build steps are in [docs/macos-build.md](docs/macos-build.md). The scene render scale defaults to 1.0 like every platform (lower it in the graphics options for an M1). The engine zip is unsigned and not notarized, and Intel Macs are not supported.
 - Saves, replays and multiplayer are same-platform for now: Windows, Linux and macOS simulation chains are pinned separately.
 
 ### Offline checks
