@@ -55,7 +55,7 @@ empty)
     timeout -k 5 60 ./mc2 > "$OUT/empty.out" 2> "$OUT/empty.err"; rc=$?
     echo "empty-install exit code: $rc"; echo "--- stderr:"; cat "$OUT/empty.err"; echo "--- stdout:"; cat "$OUT/empty.out"
     rm -rf "$R"
-    [ "$rc" = 2 ] && grep -q STOCK_FILES_MISSING "$OUT/empty.err"; exit $?
+    [ "$rc" = 2 ] && grep -q "cannot start: required game files" "$OUT/empty.err"; exit $?
     ;;
 esac
 
