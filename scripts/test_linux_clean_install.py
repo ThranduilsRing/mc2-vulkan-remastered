@@ -105,7 +105,7 @@ def run_local(zip_dir: Path, work: Path, zips: list[str], timeout: int) -> int:
         words = [str((zip_dir / zip_name).resolve()) if word == zip_name else word for word in words]
         print("[linux-clean-install] guide step:", " ".join(shlex.quote(w) for w in words))
         done = subprocess.run(["unzip", "-q", *words[1:]], cwd=install)
-        if done.returncode not in (0, 1):   # 1 = unzip warnings (e.g. Windows-only members skipped by the filters)
+        if done.returncode not in (0, 1, 11):   # 1 = warnings, 11 = a guide pattern this part does not contain (the guide says so)
             fail(f"unzip failed ({done.returncode}) for {zip_name}")
     env = {k: v for k, v in os.environ.items() if not k.startswith(("MC2_", "XDG_"))}
     env.update(HOME=str(home), XDG_CONFIG_HOME=str(home / "config"), XDG_DATA_HOME=str(home / "data"),
