@@ -343,6 +343,15 @@ fi
     done < "$GOLD/.data-revision"
     cp "$GOLD/.data-revision" "$I/.data-revision"
   fi
+  # declared intentional assets are linked whatever the golden revision list says (the capture asset guard requires them)
+  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$S/intentional-asset-changes.json" 2>/dev/null | while IFS= read -r rel; do
+    [ -f "$GOLD/$rel" ] || continue
+    mkdir -p "$I/$(dirname "$rel")" || exit
+    case "$rel" in
+      data/missions/*|data/terrain_layers/*|assets/*) cp --remove-destination "$GOLD/$rel" "$I/$rel" ;;
+      *) ln -f "$GOLD/$rel" "$I/$rel" ;;
+    esac || exit
+  done
 ) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
 # a lane install is reused across golden revisions: drop its loose simulation-input files the golden no longer carries (the refresh above only adds)
 for t in data/tgl data/objects data/effects data/missions data/warriors; do
@@ -757,6 +766,12 @@ def intentional_asset_paths():
         return set()
 
 
+def revision_keep_cmd(paths):
+    """Remote shell (run in the golden under its lock): list every existing declared intentional path in .data-revision."""
+    return ("touch .data-revision; for l in " + " ".join(shlex.quote(p) for p in sorted(paths)) +
+            "; do [ -f \"$l\" ] && ! grep -qxF -- \"$l\" .data-revision && printf '%s\\n' \"$l\" >> .data-revision; done; true")
+
+
 def seed(check_only):
     """Check or repair PC-owned golden assets, preserving box-specific files."""
     root = Path(GOLDEN_WIN)
@@ -806,6 +821,9 @@ def seed(check_only):
         for rel, why in golden_mismatches(files, box_golden_hashes()):
             print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
             return 1
+    if not check_only:
+        run([*SSH, "cd /workspace/golden-install; exec 7>/workspace/locks/golden-data.lock; flock 7; "
+             + revision_keep_cmd(intentional_asset_paths())], check=True)
     print(f"[box_run] golden parity PASS ({len(files)} files; {len(mismatches)} synced)")
     return 0
 
