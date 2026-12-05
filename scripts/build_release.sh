@@ -20,7 +20,7 @@
 #   $SRCDATA — mc2srcdata tree. Default: A:/Games/mc2-srcdata
 #   $OUTDIR  — where zips land. Default: <repo>/release_assets
 #
-# Re-running is safe: zips are rewritten in place.
+# Re-running is safe: the set is cut beside $OUTDIR and replaces it only after every guard passes.
 
 set -euo pipefail
 
@@ -125,10 +125,30 @@ disk_guard() {   # $1=path  $2=need-gb  $3=label
     fi
     return 0
 }
-disk_guard "$OUTDIR"          20 "release re-cut (5 zips)"
+# The whole zip set is cut into a fresh sibling directory and promoted over $FINAL_OUTDIR only after every guard has passed:
+# a failed re-cut leaves the previous release set untouched, and zips of a part this cut does not make (art) cannot survive.
+FINAL_OUTDIR="$OUTDIR"
+CUT_DIR="$FINAL_OUTDIR.cut"
+OUTDIR="$CUT_DIR"
+rm -rf "$CUT_DIR"
+# The previous set stays until promotion, so both sets share the volume for a while.
+disk_guard "$FINAL_OUTDIR"    40 "release re-cut (old set kept beside the new one)"
 disk_guard "${TMPDIR:-/tmp}"   8 "release staging tree (mktemp -d)"
 
 mkdir -p "$OUTDIR"
+
+promote_release_set() {   # $1=fresh cut dir  $2=release dir: replace the old set with the new one
+    local new="$1" final="$2" f
+    mkdir -p "$final"
+    for f in "$final"/*.zip; do
+        [ -e "$f" ] && [ ! -e "$new/${f##*/}" ] && rm -f "$f"
+    done
+    rm -rf "$final/import-logs" "$final/release_install_manifest.csv" "$final/release_install_report.json"
+    for f in "$new"/*; do
+        [ -e "$f" ] && mv -f "$f" "$final/"
+    done
+    rmdir "$new"
+}
 
 z() {
     # Every independently downloaded asset carries the distribution terms.
@@ -147,7 +167,7 @@ z() {
 # Stage a clean tree we can shape, so we can exclude stock-resolution burnins
 # from gamedata without touching the deployed install.
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+trap 'rm -rf "$STAGE" "$CUT_DIR"' EXIT   # a cut that fails before promotion leaves nothing behind
 
 py -3 - "$REPO" "$DEPLOY" "$STAGE/engine" <<'PY'
 import shutil
@@ -418,6 +438,9 @@ for archive in "$OUTDIR"/*.zip; do
     py -3 "$REPO/scripts/release_asset_guard.py" "$archive"
     echo "[release] guard PASS ${archive##*/} ($bytes bytes)"
 done
+
+promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
+OUTDIR="$FINAL_OUTDIR"
 
 echo
 echo "Done. Zips in $OUTDIR :"
