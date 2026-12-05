@@ -26,10 +26,10 @@ struct OrbitCamera {
 // Named views for one-command captures. Low angles are first-class: the game camera is 360 degrees of azimuth, 10-90 of elevation.
 struct Bookmark { const char* name; float yawDegrees, elevationDegrees, distance; };
 inline constexpr Bookmark kBookmarks[] = {
-    {"low", 35.0f, 12.0f, 150.0f},
-    {"cinematic", -50.0f, 7.0f, 110.0f},
-    {"mid", 20.0f, 30.0f, 200.0f},
-    {"high", 25.0f, 58.0f, 260.0f},
+    {"low", 35.0f, 12.0f, 420.0f},
+    {"cinematic", -50.0f, 7.0f, 320.0f},
+    {"mid", 20.0f, 30.0f, 600.0f},
+    {"high", 25.0f, 58.0f, 800.0f},
 };
 
 inline const Bookmark* findBookmark(std::string_view name) {
