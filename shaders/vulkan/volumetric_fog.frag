@@ -18,7 +18,11 @@ const int kShaftSamples = 12;
 // Beam shape, tuned at mc2_05 night on the 2070 (searchlight site, lamp side view, owner bookmark 144534):
 // the core keeps the receiver cone's peak (a flux gain clipped the shafts white), a Gaussian cross-section
 // gives the shaft soft edges, and the length fade keeps the far end from pooling into a bright oval.
-const float kBeamFalloff = 2.0;
+// Owner 12-05: the beam core was white-hot and the shaft too narrow. kBeamCore scales the core brightness, kBeamWiden
+// the shaft's angular width, kBeamFalloff the Gaussian softness (lower = a softer, wider cone edge).
+const float kBeamFalloff = 1.6;
+const float kBeamCore = 0.7;
+const float kBeamWiden = 1.3;
 const float kBeamFade = 8.0;
 // The per-pixel integral carries more of a mech lamp's light than the -1 froxel average did (1.65x at 144534):
 // this keeps the mech-lamp glow at its -1 level.
@@ -53,7 +57,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         edge = mix(1.0, packedCos, 0.42);
     } else {
         float outerAngle = lpa_acos01(packedCos);
-        coreAngle = clamp((outerAngle - radians(12.0)) * 0.5, radians(4.0), radians(24.0));
+        coreAngle = clamp((outerAngle - radians(12.0)) * 0.5, radians(4.0), radians(24.0)) * kBeamWiden;
         edge = cos(coreAngle * 2.0);
     }
 
@@ -113,7 +117,7 @@ vec3 lampInScatter(PoolLight light, vec3 origin, vec3 ray, float tMax, vec2 pixe
         } else {
             float across = lpa_acos01(cosAxis) / coreAngle;
             float cone = exp(-kBeamFalloff * across * across) * (1.0 - smoothstep(1.6, 2.0, across));
-            profile = cone * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
+            profile = kBeamCore * cone * (1.0 - smoothstep(0.6, 1.0, range)) / (1.0 + kBeamFade * range * range);
         }
         if (profile <= 0.0) continue;
         // Broad forward scattering retains visible side-on light at gameplay angles.
