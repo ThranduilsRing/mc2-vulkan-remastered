@@ -753,6 +753,9 @@ APRIL_MC2_01_TGA = "3d1744c705226a566df68f98494e2b8463ca0f4a8803702e3cc7a13b30f5
 # undecodable or non-square JPEG falls back; then <map>.burnin.tga; then <map>.tga (shadows burned in at load).
 COLORMAP = re.compile(r"data/textures/([^/.]+)\.(burnin\.jpg|burnin\.tga|tga)")
 COLORMAP_FORMS = ("burnin.jpg", "burnin.tga", "tga")
+# Owner 12-04: a campaign keeps only what the game reads. The terrain beautify bake writes these authoring previews beside
+# its sidecars; no engine loader reads them (scripts/check-deploy-hygiene.py DIAGNOSTIC_PATTERNS).
+BAKE_DIAGNOSTIC = re.compile(r"data/missions/[^/]+\.beauty/[^/]*(?:[_.]preview\.png|_heatmap\.png|_report\.json)")
 # Terrain material normals (terrtxm2_load.cpp materialArrays) resolve through the VFS like any texture.
 TERRAIN_NORMAL = re.compile(r"data/textures/(?:mat\d|detail)_normal\.tga")
 
@@ -1128,6 +1131,8 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                                 rule = "generated-burnin-use-stock-jpg"
                 elif re.fullmatch(r"data/tgl/[^/]+\.tga", rel):
                     rule = "unused-tgl-root"
+                elif BAKE_DIAGNOSTIC.fullmatch(rel):
+                    rule = "bake-diagnostic"
                 elif suffix == ".r32" and not re.fullmatch(
                         r"data/missions/[^/]+\.beauty/(visual_height_4x|visual_height_mips|visual_damp|height_delta)\.r32",
                         rel) and not rel.endswith(".elev.r32"):
