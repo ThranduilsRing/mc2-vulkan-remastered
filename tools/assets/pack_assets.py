@@ -765,7 +765,7 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                  if path.is_file()} if burnin_overlay is not None else {}
     # The movie ZIP installs these loose, outside gamedata staging.
     overlays = {"data/movies/" + release_key(path.name): path
-                for path in movie_overlay.glob("*.bik", case_sensitive=True)
+                for path in movie_overlay.glob("*.bik", case_sensitive=False)
                 if path.is_file()} if movie_overlay is not None else {}
     fst = {}
     config = root / "system.cfg"

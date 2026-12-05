@@ -1135,7 +1135,7 @@ def test_release_movies_match_shipped_native_files(tmp_path):
 
     overlay = tmp_path / "base-movies"
     overlay.mkdir()
-    (overlay / "common.bik").write_bytes(b"stock movie")
+    (overlay / "COMMON.BIK").write_bytes(b"stock movie")
     (overlay / "override.bik").write_bytes(b"stock movie")
     family = tmp_path / "mods/mco-compat"
     manifests = {family: {}}
