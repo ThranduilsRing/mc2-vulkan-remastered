@@ -68,6 +68,18 @@ size_t bc7LevelBytes(uint32_t width, uint32_t height);
 // The byte size of a tightly packed BC7 chain of `mipCount` levels, level 0 first; 0 for an empty size or count.
 size_t bc7ChainBytes(uint32_t width, uint32_t height, uint32_t mipCount);
 
+// How a KTX2 vkFormat reaches the GPU: block formats upload as themselves (the sRGB flag keeps the colour space), and
+// `rgba8Fallback` is the RGBA8 format a CPU decode takes when the device lacks the block format (0: no RGBA8 form, BC6H).
+// An unknown vkFormat reports vkFormat 0.
+struct NativeFormat {
+    uint32_t vkFormat = 0;
+    bool block = false;
+    bool srgb = false;
+    uint32_t blockBytes = 0;     // bytes per 4x4 block; 0 for an uncompressed format
+    uint32_t rgba8Fallback = 0;
+};
+NativeFormat nativeUploadFormat(uint32_t ktxVkFormat);
+
 // Decodes level 0 (bc7LevelBytes(width, height) bytes of blocks, optionally followed by the lower levels of a chain) to RGBA8 on
 // the CPU, for a consumer that only takes RGBA8.
 // The bytes come out as stored: an sRGB-encoded level stays sRGB-encoded. Empty when fewer bytes than level 0 are given.
@@ -103,6 +115,18 @@ struct TextureArrayCpu {
 
 // The byte size one level of `a` must have (all layers); 0 for an unknown format.
 size_t textureArrayLevelBytes(const TextureArrayCpu& a, uint32_t level);
+
+// One BC7 level-0-first chain (the blocks of every mip, tightly packed) of a `width` x `height` image.
+struct Bc7Chain {
+    uint32_t width = 0;
+    uint32_t height = 0;
+    const std::vector<uint8_t>* blocks = nullptr;
+};
+
+// Fills `a` (width, height and layers already set) as a BC7 UNORM array from one full-chain member per layer: each member sits
+// in the upper-left of its layer, and a mip below a member's own chain repeats its last level. The members' authored mips go
+// through as they are, so no texel is decoded or re-encoded. False when a member is not a complete chain that fits the array.
+bool buildBc7ArrayFromChains(TextureArrayCpu& a, std::span<const Bc7Chain> members);
 
 // Lossless cooked array. Decode validates the caller's dimensions and complete mip chain.
 std::vector<uint8_t> encodeTextureArray(uint64_t key, const TextureArrayCpu& array);
