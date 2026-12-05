@@ -197,3 +197,17 @@ TEST_CASE("mech actor table: masks follow the refreshed epoch, never the cleared
     CHECK_FALSE(t.viewMask(8, runs, view));
     CHECK(view == std::vector<uint8_t>(runs.size(), 1));   // another epoch: all ones
 }
+
+TEST_CASE("mover fit: a caster inside the cap stays covered at every zoom") {
+    const Vec3 focus{0, 0, 0};
+    const MoverSphere building{{900, 0, 0}, 60};
+    // Zoomed in (altitude 350) the old altitude-only radius left this building outside the map.
+    const MoverSphere spheres[]{building};
+    for (float altitude : {350.0f, 700.0f, 1100.0f})
+        CHECK(moverRegionRadius(altitude, focus, spheres) >= 900 + 60);
+    // The radius moves in whole steps, and never exceeds the cap for a farther caster.
+    CHECK(moverRegionRadius(350, focus, spheres) == moverRegionRadius(351, focus, spheres));
+    const MoverSphere far{{9000, 0, 0}, 60};
+    CHECK(moverRegionRadius(350, focus, std::span(&far, 1)) == kMoverRegionCap);
+    CHECK(moverRegionRadius(2000, focus, std::span(&far, 1)) == 2048);
+}

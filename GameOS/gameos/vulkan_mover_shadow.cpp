@@ -182,7 +182,7 @@ void MoverShadowState::refreshMechActors(uint64_t epoch, const float cameraRows[
 }
 
 bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRows[16], Vec3 sun,
-                               std::span<const GpuStaticPropInstance> props, bool maskReady) {
+                               std::span<const GpuStaticPropInstance> props, std::span<const GpuStaticPropInstance> buildings, bool maskReady) {
     updateGround();
     if (mech_.epoch != epoch) refreshMechActors(epoch, cameraRows, sun);   // the table stays valid for the whole epoch (the sun pass reads it after this)
     props_.clear(); spheres_.clear();
@@ -191,13 +191,19 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     // absent from the bake. Every leaf whose swept shadow meets the view stays
     // in the live map, independently of nearby mechs and baked-mask readiness.
     uint32_t casters=0;
-    for (const auto& prop:props) {
-        if (prop.typeID >= bounds_.size() || !bounds_[prop.typeID].valid) continue;
+    const auto select=[&](const GpuStaticPropInstance& prop) {
+        if (prop.typeID >= bounds_.size() || !bounds_[prop.typeID].valid) return;
         const auto sphere=propSphere(prop,bounds_[prop.typeID]);
-        if (!sweptShadowInView(sphere,sun,ground_,view)) continue;
+        if (!sweptShadowInView(sphere,sun,ground_,view)) return;
         ++casters;
         props_.push_back(prop); spheres_.push_back(sphere);
-    }
+    };
+    for (const auto& prop:props) select(prop);
+    // Static buildings receive their own shadow from this map, so they cast into it by day. At night the baked mask has faded them out and the
+    // mover floor would keep a moon shadow the night look does not want from a building.
+    const size_t rigid=props_.size();
+    if (nightShadowFade()<0.5f) for (const auto& prop:buildings) select(prop);
+    buildingsSelected_=props_.size()-rigid;
     appendMechs(cameraRows,sun,ground_);
     frame_={};
     frame_.flags[0]=spheres_.empty()?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
