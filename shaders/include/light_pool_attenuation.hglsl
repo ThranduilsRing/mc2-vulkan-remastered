@@ -75,7 +75,10 @@ float lpa_spotCone(vec3 delta, uint packed, float len, float farD, float omniFal
     float t = clamp(1.0 - lpa_acos01(cd) / max(outer, 1e-3), 0.0, 1.0);
     float angular = t * t * (3.0 - 2.0 * t) * t;
     float d0 = 0.35 * farD;
-    float r = len / max(farD, 1e-3);
+    // A searchlight or building lamp lights surfaces only within kGroundReach of its drawn reach (owner 12-06: a hill hundreds of
+    // wu away glowed in the beam's shape). The shaft keeps the full reach (volumetric_fog.frag); mech lamps keep their own tuned pool.
+    const float kGroundReach = 0.65;
+    float r = len / max(((packed & 8u) != 0u ? farD : farD * kGroundReach), 1e-3);
     float window = clamp(1.0 - r * r * r * r, 0.0, 1.0);
     float distance = window * window / (1.0 + (len / d0) * (len / d0));
     return angular * distance * 2.0;
