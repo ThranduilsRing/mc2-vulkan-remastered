@@ -86,6 +86,21 @@ TEST_CASE("rt scene: a live rigid leaf is traced once its type holds a BLAS, els
         }
 }
 
+TEST_CASE("rt scene: live props are their own movers-TLAS mask so the sun gives them the penumbra ring and mechs one hard ray") {
+    // rt_sun_shadow.glsl traces mask 0x02 with one ray (mechs, owner 11-28) and mask 0x20 with the 16-ray ring (a turret's soft edge,
+    // like the static props); the fog's hard ray uses 0x22.
+    CHECK(kMaskMover == 0x02);
+    CHECK(kMaskLiveProp == 0x20);
+    CHECK((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
+    // sunMoversPresent: bit 1 mechs, bit 2 live props; each ray kind skips its traversal when its set is empty.
+    CHECK(sunMoversPresentBits(false, true, 3, 3) == 0u);                                   // no TLAS: nothing to trace
+    CHECK(sunMoversPresentBits(true, true, 0, 0) == (kSunMoversMech | kSunMoversLiveProp)); // a dirty TLAS may hold either
+    CHECK(sunMoversPresentBits(true, false, 2, 0) == kSunMoversMech);
+    CHECK(sunMoversPresentBits(true, false, 0, 5) == kSunMoversLiveProp);
+    CHECK(sunMoversPresentBits(true, false, 1, 1) == (kSunMoversMech | kSunMoversLiveProp));
+    CHECK(sunMoversPresentBits(true, false, 0, 0) == 0u);
+}
+
 TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {
     CHECK(kMaskSunProp == 0x04);
     CHECK(kMaskCutout == 0x08);

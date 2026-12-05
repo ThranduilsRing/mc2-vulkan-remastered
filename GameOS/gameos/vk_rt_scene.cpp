@@ -234,6 +234,7 @@ public:
     bool moverTlasDirty = true;
     uint64_t liveHash = 0;           // the live props (type + pose) of the last built movers TLAS: a change rebuilds it
     uint32_t moverLive = 0;          // mover instances in the last built movers TLAS (the sun ray skips mover work at 0)
+    uint32_t moverLiveProps = 0;     // of those, the live rigid props (kMaskLiveProp)
     // Live rigid props offered this frame and the ones the movers TLAS cannot place (sway flag, or a type with no BLAS): those cast nowhere on RT.
     uint32_t liveOffered = 0, liveSway = 0, liveNoBlas = 0;
     // Live-only types (registered for the raster, absent from the static snapshot) whose BLAS the movers TLAS needs: built by the next prop update.
@@ -1063,7 +1064,7 @@ bool writeSunCutouts(RayQuerySet& set) {
         s.sunParams.clear();
         s.sunParamsFrame = frame;
     }
-    const uint32_t moversPresent = !s.moverTlas ? 0u : s.moverTlasDirty ? 1u : s.moverLive != 0 ? 1u : 0u;
+    const uint32_t moversPresent = sunMoversPresentBits(static_cast<bool>(s.moverTlas), s.moverTlasDirty, s.moverLive - s.moverLiveProps, s.moverLiveProps);
     const auto& clock = mc2::render_view::clock();
     const float sway = std::max(0.0f, clock.scenarioTime - (1.0f - clock.alpha) * mc2::sim::kTickSecondsF);
     const uint32_t treesPresent = s.tlas && s.treesPresent && mc2::options::current().rtTreeShadows &&
@@ -1941,7 +1942,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (geos.empty() && s.movers.empty() && props.empty()) {
         s.liveHash = 0;
         if (s.moverTlas) ctx->retire(std::move(s.moverTlas));   // it may reference movers that left; the static snapshot serves the sun ray alone
-        s.moverLive = 0;
+        s.moverLive = s.moverLiveProps = 0;
         return;
     }
     VkCommandBuffer cmd = cb;
@@ -2080,7 +2081,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         std::none_of(s.movers.begin(), s.movers.end(), [](const Mover& m) { return static_cast<bool>(m.blas); })) {
         if (s.moverTlas) ctx->retire(std::move(s.moverTlas));
         s.liveHash = liveHash;
-        s.moverLive = 0;
+        s.moverLive = s.moverLiveProps = 0;
         s.moverTlasDirty = false;
         logMoverLedger(*ctx, s, frame, 0);
         return;
@@ -2125,16 +2126,18 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         s.instStage.push_back(makeInstance(m.blas.address(), xf, *index, kMaskMover));
     }
     s.liveHash = liveHash;
+    const size_t mechInstances = s.instStage.size();
     if (liveCount != 0) {
         float lx[12];
         for (const LiveProp& p : props) {
             if (!liveLeafTraceable(p.flags, p.typeId < s.propBlas.size() && s.propBlas[p.typeId])) continue;
             propTransform(p.model, lx);
             const uint32_t sbt = (p.typeId < s.typeRowBase.size() && s.typeRowBase[p.typeId] != kNoRow) ? kPropRowBase + s.typeRowBase[p.typeId] : kMoverRow;
-            s.instStage.push_back(makeInstance(s.propBlas[p.typeId].address(), lx, kMechIdLast + 1, kMaskMover, sbt));
+            s.instStage.push_back(makeInstance(s.propBlas[p.typeId].address(), lx, kMechIdLast + 1, kMaskLiveProp, sbt));
         }
     }
     s.moverLive = static_cast<uint32_t>(s.instStage.size());
+    s.moverLiveProps = static_cast<uint32_t>(s.instStage.size() - mechInstances);
     const uint32_t count = static_cast<uint32_t>(s.instStage.size());
     if (s.moverInst.size() < fc.framesInFlight) {
         s.moverInst.resize(fc.framesInFlight);

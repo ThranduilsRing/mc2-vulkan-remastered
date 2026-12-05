@@ -121,7 +121,7 @@ void main() {
     if (uT.enableShadows != 0 && moverFrame.sun.z > 0.0 && fog.sunTint.w > 0.0) {
         SunRing ring = rtSunRing(lit, vec3(0.0), moverFrame.sun.xyz, rtSunCellRotation(lit), moverFrame.sun.w);
         float shadow = rtSunVisibilityRing(ring, 0.0, 1.0);
-        shadow = min(shadow, rtSunMoverVisibility(ring));
+        shadow = min(shadow, rtSunMoverHardVisibility(ring));
         shadow = min(shadow, rtSunTreeVisibility(lit, ring.L, 512.0));
         light = amb + (light - amb) * mix(1.0, shadow, fog.sunTint.w);
     }

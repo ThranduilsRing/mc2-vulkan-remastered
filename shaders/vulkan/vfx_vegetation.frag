@@ -66,7 +66,7 @@ const float kBladePickWU = 4.5;
 void main() {
     float footprintWU = wpnFootprint(v_worldPos.xy);   // world units per pixel, before the discard (derivatives)
 #ifdef MC2_RT_SUN_SHADOWS
-    rtSunPixelWorld = min(length(dFdx(v_worldPos.xy)), length(dFdy(v_worldPos.xy)));   // sun cache screen-footprint switch
+    rtSunPixelWorld = rtSunFinestPixelWorld(dFdx(v_worldPos.xy), dFdy(v_worldPos.xy));   // sun cache screen-footprint switch
 #endif
     vec4 texel = texture(uAtlas, vec3(v_uv, float(v_atlasLayer)));
     // Coarse mips average thin blades toward zero alpha, so a fixed 0.5 cut erases distant grass
