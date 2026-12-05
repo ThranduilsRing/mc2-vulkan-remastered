@@ -97,7 +97,7 @@ struct RenderOptions {
     bool propSpecularAA = true;
     // Scene resolution relative to the output (0.5..1), upscaled spatially with a native-resolution HUD. 1 = native; the Low preset renders below
     // native so an integrated GPU keeps its frame rate. Applies after a restart.
-    float renderScale = 1.0f;   // macOS default scale stays 1.0 until the owner decides
+    float renderScale = 1.0f;
     bool operator==(const RenderOptions&) const = default;
 };
 

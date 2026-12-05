@@ -1,0 +1,62 @@
+MechCommander 2 - Remastered (Vulkan), macOS Apple Silicon beta
+===============================================================
+
+REQUIREMENTS
+------------
+
+- An Apple Silicon Mac (M1 or newer), macOS 14 or later. Intel Macs are not supported.
+- Nothing else to install: the Vulkan loader, the KosmicKrisp driver (Vulkan on Metal), SDL3 and
+  FFmpeg are inside this tarball. Homebrew is not needed.
+
+INSTALL
+-------
+
+1) Extract this tarball into a folder you own with tar (not under /Applications):
+
+     mkdir -p ~/Games/MC2-Remastered
+     tar -xzf mc2-macos-arm64*.tar.gz -C ~/Games/MC2-Remastered
+     cd ~/Games/MC2-Remastered
+
+2) @DATA_STEP@
+
+3) This build is unsigned and not notarised. If the tarball came through a browser, macOS
+   marks it as quarantined and Gatekeeper refuses to start the game ("cannot be opened because
+   the developer cannot be verified"). Clear the flag once, for the whole folder:
+
+     xattr -dr com.apple.quarantine ~/Games/MC2-Remastered
+
+   Alternatively run ./run-mc2 once, open System Settings > Privacy & Security, scroll to the
+   blocked item and press "Open Anyway" (for each bundled library macOS names). Extracting with
+   tar from the Terminal normally leaves no quarantine flag at all.
+
+4) Play:
+
+     ./run-mc2
+
+WHERE THINGS ARE KEPT
+---------------------
+
+- Options and settings:   ~/.config/mechcommander2
+- Saves:                  ~/.local/share/mechcommander2/savegame
+- Caches:                 ~/.cache/mechcommander2
+- Logs and diagnostics:   ~/.local/state/mechcommander2
+  (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME are honoured.)
+- Mods and imported campaigns go in the mods/ folder of the install.
+
+TROUBLESHOOTING
+---------------
+
+- A message about Vulkan, or nothing happens: start through ./run-mc2 (it points the game at
+  the bundled loader and driver). Check with: VK_DRIVER_FILES=$PWD/vulkan/icd.d/libkosmickrisp_icd.json
+- To capture a log:   MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
+- A crash leaves a minidump under crashes/ in the install folder.
+- The game renders at the scene scale set in the graphics options; lower it for a smoother
+  frame rate on an M1.
+- Saves, replays and multiplayer are same-platform for now: a Windows save does not load on a Mac.
+
+LICENSES
+--------
+
+See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/. The bundled FFmpeg
+is an LGPL build (no GPL components); it, SDL3 and the Vulkan loader are shared libraries in lib/
+and can be replaced with API-compatible builds.
