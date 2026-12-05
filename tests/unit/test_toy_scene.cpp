@@ -25,3 +25,26 @@ TEST_CASE("toy scene orbit stays orthonormal at low and overhead angles") {
         CHECK(ee == doctest::Approx(camera.distance * camera.distance));
     }
 }
+
+TEST_CASE("toy scene orbit is MC2 z-up: elevation raises the eye, not the north axis") {
+    toy_scene::OrbitCamera camera;
+    camera.yaw = 0.0f; camera.elevation = 30.0f; camera.distance = 100.0f;
+    const auto view = camera.view();
+    CHECK(view.eye[2] == doctest::Approx(50.0f));
+    CHECK(view.eye[1] == doctest::Approx(86.6025f));
+    CHECK(view.up[2] > 0.0f);
+}
+
+TEST_CASE("toy scene camera specs and presets resolve by name") {
+    toy_scene::OrbitCamera camera;
+    CHECK(toy_scene::parseCameraSpec("low", camera));
+    CHECK(camera.elevation == doctest::Approx(12.0f));
+    CHECK(toy_scene::parseCameraSpec("90,45,200", camera));
+    CHECK(camera.distance == doctest::Approx(200.0f));
+    CHECK_FALSE(toy_scene::parseCameraSpec("sideways", camera));
+    CHECK_FALSE(toy_scene::parseCameraSpec("1,2,0", camera));
+    REQUIRE(toy_scene::findPreset("night") != nullptr);
+    CHECK(toy_scene::findPreset("night")->night);
+    CHECK_FALSE(toy_scene::findPreset("day")->night);
+    CHECK(toy_scene::findPreset("noon") == nullptr);
+}
