@@ -41,7 +41,7 @@ def test_bootstrap_rejects_non_install_and_self(tmp_path):
         dp.bootstrap_install(str(src), str(src), "mc2.exe", "mc2.pdb")
 
 
-@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("complete", [True, False, "packed"])
 def test_fresh_lane_deploy_manifest(tmp_path, monkeypatch, capsys, complete):
     seed = fake_install(tmp_path / "seed")
     install_root = tmp_path / "installs"
@@ -49,7 +49,11 @@ def test_fresh_lane_deploy_manifest(tmp_path, monkeypatch, capsys, complete):
     cfg = '[FastFiles]\nst File0 = "textures.fst"\n'
     (seed / "system.cfg").write_text(cfg)
     atlas = Path("data/art/gui/MCUI_High3.png")
-    if complete:
+    if complete == "packed":
+        (seed / "paks").mkdir()
+        with dp.zipfile.ZipFile(seed / "paks/loose.mc2pak", "w") as archive:
+            archive.writestr(atlas.as_posix() + ".ktx2", b"cooked atlas")
+    elif complete:
         (seed / atlas).parent.mkdir(parents=True)
         (seed / atlas).write_bytes(b"atlas")
     monkeypatch.setattr(dp, "INSTALL_ROOT", install_root)
@@ -62,7 +66,11 @@ def test_fresh_lane_deploy_manifest(tmp_path, monkeypatch, capsys, complete):
                                      "--ninja", "--allow-new-target"])
 
     def deploy_fixture(args, root, build, destination, exe, pdb):
-        assert (Path(destination) / atlas).read_bytes() == b"atlas"
+        if complete == "packed":
+            with dp.zipfile.ZipFile(Path(destination) / "paks/loose.mc2pak") as archive:
+                assert archive.read(atlas.as_posix() + ".ktx2") == b"cooked atlas"
+        else:
+            assert (Path(destination) / atlas).read_bytes() == b"atlas"
         assert (Path(destination) / "system.cfg").read_text() == cfg
         hashes = dp.deploy([(str(seed / exe), exe, "exe")], destination, False)
         dp.write_manifest(destination, hashes, "fixture")

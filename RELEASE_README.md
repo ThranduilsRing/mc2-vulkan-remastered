@@ -6,11 +6,8 @@ tag must match it. The startup build fingerprint identifies the exact commit.
 A modernized build of MechCommander 2: PBR terrain, real-time shadows,
 tessellation, modern post-processing, an in-game campaign/mod picker, and a Mission
 Editor. Original gameplay and missions are unchanged. Plays the stock campaign
-plus a large library of community campaigns (MC2X / MCO) — 19 campaigns,
-~398 missions.
-
-For a guided download-to-playing walkthrough (including importing community
-campaigns), see [docs/STARTER-GUIDE.md](docs/STARTER-GUIDE.md).
+plus bundled MC2X and MCO community campaigns. See the
+[campaign inventory](docs/release-campaigns.md).
 
 ## Requirements
 
@@ -20,37 +17,20 @@ campaigns), see [docs/STARTER-GUIDE.md](docs/STARTER-GUIDE.md).
   synchronization2. Unsupported devices fail at startup; there is no GL fallback.
 - Microsoft Visual C++ 2015–2022 x64 runtime (app-local runtime DLLs ship
   with the engine). Install GPU drivers separately; vulkan-1.dll is not bundled.
-- ~6 GB free disk space
 
 ## Install
 
-Create a new empty folder, then download the release zips and extract each
-into that folder. Folder contents merge — do not extract into subfolders.
+Download all @ZIP_COUNT@ archives. Allow about @FREE_GB@ GB free while unpacking
+(@DOWNLOAD_GB@ GB of downloads and @INSTALLED_GB@ GB installed).
 
-| Zip | Contents | Required? |
-|-----|----------|-----------|
-| `mc2-remastered-engine.zip` | `mc2.exe`, shaders, DLLs, Mission Editor, tools | yes |
-| `mc2-gamedata.zip` | Game archives, maps, sounds, configs | yes |
-| `mc2-movies.zip` | BIK cinematics | optional (gameplay works without intros) |
-| `mc2-burnins-4x-pt1.zip` | 4× upscaled mission lightmaps (part 1) | optional but recommended |
-| `mc2-burnins-4x-pt2.zip` | 4× upscaled mission lightmaps (part 2) | optional but recommended |
-| `mc2-art.zip` | 4× upscaled UI and art textures | optional but recommended |
-| `mc2-tgl.zip` | 4× upscaled 3D-model textures | optional but recommended |
+@ZIP_LIST@
 
-The `burnins-4x` zips are technically optional — the game falls back to
-stock-resolution lightmaps inside the FST archives — but terrain colormaps
-look noticeably blurry without them.
+Extract them in the order listed into the same new folder. Merge folders and
+allow replacement when prompted.
 
 The game-data zip contains stock assets under the accompanying Microsoft
 license terms, including non-commercial restrictions. The maintainer must
-confirm redistribution rights before publishing it. Community campaigns are
-imported from an existing MC2X/MCO install using the CLI below.
-
-**Optional:** Extract `mc2-load-points.zip` (53 KB) into
-`%USERPROFILE%\.mechcommander2\savegame\` (create the folder if it doesn't
-exist). Provides pre-built save games — one per campaign mission — each with a
-full pilot roster and 1,000,000 CBills. Load from the **Load Game** menu to
-jump to any mission.
+confirm redistribution rights before publishing it.
 
 ## Run
 
@@ -73,8 +53,8 @@ then press **Refresh** in the picker. Extract legacy installer EXEs into a separ
 source folder first. The game migrates legacy launcher options into `options.cfg`
 on startup and logs invalid/unknown entries with `MC2_LOG=1`.
 
-If you hit a problem, `run-with-log.bat` captures a `stderr.log` next to the
-executable.
+To capture a bug report log, open Command Prompt in the game folder, run
+`set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
 
 On first launch `minprefs.cfg` seeds `options.cfg`; the initial resolution comes
 from the desktop. `MC2_VK_DEVICE` selects a GPU by name substring. Crash dumps
@@ -111,9 +91,7 @@ Treat as preview — save support and asset-import polish are still in progress.
   planned.
 - Imported-campaign cosmetic edge cases (deploy-screen skill/rank icon
   scale on some campaigns, `<missing-string>` labels on a few MC2X
-  campaigns) — see [docs/STARTER-GUIDE.md](docs/STARTER-GUIDE.md) §7 for the
-  full honest list and workarounds (including the `MC2_ABL_SKIP_ERRORED_MODULES`
-  flag needed only by MC2-Exodus).
+  campaigns).
 
 ### Tracked GitHub issues
 

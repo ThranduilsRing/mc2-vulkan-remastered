@@ -1769,19 +1769,21 @@ objective_status_type CObjective::Status() {
 			}
 			return m_resolvedStatus;
 		} else {
-			m_resolved = true;
-			m_changedStatus = true;
-			m_resolvedStatus = OS_SUCCESSFUL;
-			ObserveState("resolve", OS_UNDETERMINED, m_resolvedStatus);
-			if (!IsHiddenTrigger()) {
-				soundSystem->playBettySample(BETTY_OBJECTIVE_COMPLETE);
-			}
-			for (auto* const pItem : m_actionList) {
-				Dispatch(*pItem, "success");
-			}
+			ResolveSuccess();
 			return m_resolvedStatus;
 		}
 	}
+}
+
+void CObjective::ResolveSuccess() {
+	m_resolved = true;
+	m_changedStatus = true;
+	m_resolvedStatus = OS_SUCCESSFUL;
+	ObserveState("resolve", OS_UNDETERMINED, m_resolvedStatus);
+	if (!IsHiddenTrigger())
+		soundSystem->playBettySample(BETTY_OBJECTIVE_COMPLETE);
+	for (auto* const action : m_actionList)
+		Dispatch(*action, "success");
 }
 
 objective_status_type CObjective::Status(CObjectives &objectives) {

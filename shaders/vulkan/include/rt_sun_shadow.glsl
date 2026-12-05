@@ -11,7 +11,7 @@ layout(std430, set=MC2_SUN_TLAS_SET, binding=2) readonly buffer SunUvIndex { uin
 layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
     uvec2 sunVbo;
     uint sunVboStride;
-    uint sunMoversPresent;
+    uint sunMoverMask;
     float sunTreeSwayTime;
     uint sunTreesPresent;
 };
@@ -23,7 +23,7 @@ layout(set=MC2_SUN_TLAS_SET, binding=8) uniform sampler2DArray sunAlphaOn0;
 layout(set=MC2_SUN_TLAS_SET, binding=9) uniform sampler2DArray sunAlphaOn1;
 layout(set=MC2_SUN_TLAS_SET, binding=10) uniform sampler2DArray sunAlphaOn2;
 layout(set=MC2_SUN_TLAS_SET, binding=11) uniform sampler2DArray sunAlphaOn3;
-layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;   // movers only (mask 0x02)
+layout(set=MC2_SUN_TLAS_SET, binding=12) uniform accelerationStructureEXT sunMoverTlas;
 #include "rt_terrain_sun_cache.glsl"
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer SunVboFloats { float f[]; };
 vec2 sunVertexUv(uint v) {
@@ -61,9 +61,9 @@ bool rtSunRayBlocked(vec3 origin, vec3 dir) {
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
 bool rtSunMoverRayBlocked(vec3 origin, vec3 dir) {
-    if (sunMoversPresent == 0u) return false;   // no mover in the movers TLAS: no traversal
+    if (sunMoverMask == 0u) return false;
     rayQueryEXT movers;
-    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunMoverMask, origin, 0.5, dir, 512.0);
     SUN_QUERY_OCCLUDED(movers)
     return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
@@ -120,7 +120,7 @@ vec3 sunTreeVertex(uint i, mat4x3 objectToWorld, vec3 canopy) {
 }
 
 // A procedural leaf candidate has a conservative rest-pose bound. Intersect the exact displaced triangle.
-bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin, vec3 dir, out float t) {
+bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin, vec3 dir, float rayEnd, out float t) {
     uint i = sunRows[row].firstIndex + prim * 3u;
     vec3 canopy = sunRows[row].canopy.xyz;
     vec3 a = sunTreeVertex(i, objectToWorld, canopy);
@@ -134,23 +134,23 @@ bool sunTreeIntersection(uint row, uint prim, mat4x3 objectToWorld, vec3 origin,
     vec2 bary = vec2(dot(oa, p), dot(dir, q)) / det;
     t = dot(ac, q) / det;
     return all(greaterThanEqual(bary, vec2(0.0))) && bary.x + bary.y <= 1.0 &&
-        t >= 0.5 && t <= 512.0 && sunCutoutKeeps(row, prim, bary);
+        t >= 0.5 && t <= rayEnd && sunCutoutKeeps(row, prim, bary);
 }
 
-float rtSunTreeVisibility(vec3 origin, vec3 dir) {
+float rtSunTreeVisibility(vec3 origin, vec3 dir, float rayEnd) {
     if (sunTreesPresent == 0u) return 1.0;
 #ifdef DEBUG_VIEW_VK_GLSL
     if (dvHidden(DV_TREES)) return 1.0;
 #endif
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10, origin, 0.5, dir, 512.0);
+    rayQueryInitializeEXT(query, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10, origin, 0.5, dir, rayEnd);
     while (rayQueryProceedEXT(query)) {
         uint row = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false) +
                    rayQueryGetIntersectionGeometryIndexEXT(query, false);
         uint prim = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
         if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionAABBEXT) {
             float t;
-            if (sunTreeIntersection(row, prim, rayQueryGetIntersectionObjectToWorldEXT(query, false), origin, dir, t))
+            if (sunTreeIntersection(row, prim, rayQueryGetIntersectionObjectToWorldEXT(query, false), origin, dir, rayEnd, t))
                 rayQueryGenerateIntersectionEXT(query, t);
         } else if (sunCutoutKeeps(row, prim, rayQueryGetIntersectionBarycentricsEXT(query, false))) {
             rayQueryConfirmIntersectionEXT(query);
@@ -164,8 +164,8 @@ float rtSunTreeWeight(vec2 xy, float maskTexel) {
     return 1.0 - smoothstep(maskTexel, 2.0 * maskTexel, footprint);
 }
 
-float rtSunTreeShadow(vec3 worldPos, vec3 N) {
-    return mix(sunShadowFloor(0.4), 1.0, rtSunTreeVisibility(worldPos + N * 0.5, normalize(moverFrame.sun.xyz)));
+float rtSunTreeShadow(vec3 worldPos, vec3 N, float rayEnd) {
+    return mix(sunShadowFloor(0.4), 1.0, rtSunTreeVisibility(worldPos + N * 0.5, normalize(moverFrame.sun.xyz), rayEnd));
 }
 
 #ifdef MC2_TERRAIN_RT_TREE_RECEIVER
@@ -178,7 +178,10 @@ float rtSunTerrainTreeShadow(vec3 worldPos, vec3 N, float baked, float weight) {
         return baked;
     if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return baked;
     float terrainAndProps = mix(sunShadowFloor(0.4), 1.0, textureGrad(treeFreeGroundMask, uv, uvDx, uvDy).r);
-    float nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N));
+    // Replacing the baked tree mask needs a ray that reaches past the far edge of the map.
+    vec3 sun = normalize(moverFrame.sun.xyz);
+    float rayEnd = max(512.0, 2.0 * span / max(length(sun.xy), 0.01));
+    float nearShadow = min(terrainAndProps, rtSunTreeShadow(worldPos, N, rayEnd));
     float under = smoothstep(0.0, TERRAIN_WATER_SHADOW_DEPTH, uT.shorelineWaterElev - worldPos.z);
     return mix(baked, mix(nearShadow, 1.0, under), weight);
 }

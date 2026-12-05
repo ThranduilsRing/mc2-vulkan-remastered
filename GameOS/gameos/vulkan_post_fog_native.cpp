@@ -58,6 +58,8 @@
 #include "vulkan_shared_scene_depth.h"
 #include "vk_shared_gbuffer_gate.h"
 #include "vk_vegetation_ground.h"
+#include "vk_rt_descriptors.h"
+#include "vk_rt_scene.h"
 #include "terrain_field_store.h"
 #include "vulkan_post_chain.h"
 
@@ -173,6 +175,7 @@ struct gosPostProcess::VkPostFogNative {
     // Match the engine frame ring so fog does not serialize next-frame setup.
     struct Frame {
         VkDescriptorSet edgeSet = VK_NULL_HANDLE, oobSet = VK_NULL_HANDLE, valleySet = VK_NULL_HANDLE;
+        mc2vk::rt::RayQuerySet sunSet;
         VkCommandBuffer cbuf = VK_NULL_HANDLE;
         mc2vk::OwnedCommandPool cpool;   // per-frame-slot pool: vkResetCommandPool instead of per-cb reset
         mc2vk::OwnedBuffer edgeUbo, oobUbo, valleyUbo;
@@ -191,8 +194,8 @@ struct gosPostProcess::VkPostFogNative {
     mc2vk::OwnedPipelineLayout playout;
     mc2vk::OwnedPipeline   edgePipe;
     mc2vk::OwnedPipeline   oobPipe;
-    mc2vk::OwnedShaderModule valleyFrag;
-    mc2vk::OwnedPipeline   valleyPipe;
+    mc2vk::OwnedShaderModule valleyFrag, valleySunFrag;
+    mc2vk::OwnedPipeline   valleyPipe, valleySunPipe;
     mc2veg::GroundLighting groundLighting;   // set 1 of the valley fog: the terrain's frame UBO and live environment
     // VALLEY-FOG (ground-fog-4): the loaded mission's fog floor (TerrainFieldStore::fogFloor), re-uploaded when the height
     // field's version changes.
@@ -352,22 +355,23 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
     // Descriptor layout / pool / 3 sets (subgraph interface: 0=sampler, 1=UBO, frag). VALLEY-FOG (ground-fog-4) adds
     // 2 = the fog-floor SSBO and 3 = the terrain static-shadow mask copy; the edge/oob shaders read neither.
     {
-        VkDescriptorSetLayoutBinding binds[4]{};
+        VkDescriptorSetLayoutBinding binds[5]{};
         binds[0].binding = 0; binds[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         binds[0].descriptorCount = 1; binds[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         binds[1].binding = 1; binds[1].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         binds[1].descriptorCount = 1; binds[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
         binds[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         binds[3] = {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+        binds[4] = {25, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo lci{};
         lci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        lci.bindingCount = 4; lci.pBindings = binds;
+        lci.bindingCount = 5; lci.pBindings = binds;
         if (!mc2vk::create(s->dsl, s->device, [&](VkDescriptorSetLayout* h) { r = vkCreateDescriptorSetLayout(s->device, &lci, nullptr, h); return r; })) {
             vlog("vkCreateDescriptorSetLayout failed (%d).", static_cast<int>(r)); return false;
         }
         VkDescriptorPoolSize sizes[3]{};
         sizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER; sizes[0].descriptorCount = 6 * mc2vk::kMaxFramesInFlight;
-        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;
+        sizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;         sizes[1].descriptorCount = 6 * mc2vk::kMaxFramesInFlight;
         sizes[2].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;         sizes[2].descriptorCount = 3 * mc2vk::kMaxFramesInFlight;
         VkDescriptorPoolCreateInfo pci{};
         pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -434,8 +438,15 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         plci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         // Set 1 (the terrain's lighting subset) is bound by the valley fog draw only.
         if (!s->groundLighting.init(s->device, true)) { setFallback("ground_lighting_init_failed"); return false; }
-        const VkDescriptorSetLayout setLayouts[2] = { s->dsl.get(), s->groundLighting.layout() };
+        VkDescriptorSetLayout setLayouts[3] = { s->dsl.get(), s->groundLighting.layout(), VK_NULL_HANDLE };
         plci.setLayoutCount = 2; plci.pSetLayouts = setLayouts;
+        auto& context = mc2vk::getOrCreateEngineVulkanContext();
+        if (context.rt().rayQuery) {
+            for (auto& frame : s->frames)
+                if (!frame.sunSet.create(context, mc2vk::rt::kSunShadowBindings, 0, VK_SHADER_STAGE_FRAGMENT_BIT)) return false;
+            setLayouts[2] = s->frames[0].sunSet.setLayout();
+            plci.setLayoutCount = 3;
+        }
         if (!mc2vk::create(s->playout, s->device, [&](VkPipelineLayout* h) { r = vkCreatePipelineLayout(s->device, &plci, nullptr, h); return r; })) {
             vlog("vkCreatePipelineLayout failed (%d).", static_cast<int>(r)); return false;
         }
@@ -500,6 +511,10 @@ bool build_state(gosPostProcess::VkPostFogNative* s, int w, int h) {
         if (!make_pipeline(s->edgeVert.get(), s->edgeFrag.get(), s->edgePipe, "postfog.edgePipe")) return false;
         if (!make_pipeline(s->oobVert.get(), s->oobFrag.get(), s->oobPipe, "postfog.oobPipe")) return false;
         if (!make_pipeline(s->edgeVert.get(), s->valleyFrag.get(), s->valleyPipe, "postfog.valleyPipe")) return false;
+        if (setLayouts[2]) {
+            s->valleySunFrag = mc2vk::OwnedShaderModule(s->device, load_spv(s->device, spv_dir() + "valley_fog_rt.frag.spv"));
+            if (!s->valleySunFrag || !make_pipeline(s->edgeVert.get(), s->valleySunFrag.get(), s->valleySunPipe, "postfog.valleySunPipe")) return false;
+        }
     }
 
     {
@@ -582,8 +597,10 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
     std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
     const auto& env = visualTuning_environment();
     const auto radiance = mc2::environment::skyRadianceScale(env);
-    for (int c = 0; c < 3; ++c)
-        p.u_fogColor[c] = edgeFogColor_[c] * std::pow(radiance[c], 1.0f / 2.2f);
+    if (!env.lighting.night) {
+        for (int c = 0; c < 3; ++c)
+            p.u_fogColor[c] = edgeFogColor_[c] * std::pow(radiance[c], 1.0f / 2.2f);
+    }
     p._pad0 = 0.0f;
     p.u_halfExtent = mapHalfExtent_;
     p.u_fogStart = edgeFogStart_;
@@ -613,7 +630,7 @@ void gosPostProcess::fillWorldFogParams(EdgeFogParams& p) const {
         p.u_atmoParams[2] = atmoFalloff_;
         p.u_atmoParams[3] = atmoAnisotropy_;
         p.u_atmoSun[0] = lx; p.u_atmoSun[1] = ly; p.u_atmoSun[2] = lz;
-        p.u_atmoSun[3] = atmoSunScatter_ * sunScale;
+        p.u_atmoSun[3] = env.lighting.night ? 0.0f : atmoSunScatter_ * sunScale;
         for (int c = 0; c < 3; ++c) p.u_atmoColor[c] = p.u_fogColor[c] * 0.85f;
         p.u_atmoColor[3] = waterElevation_;
     }
@@ -692,9 +709,8 @@ bool gosPostProcess::runVkPostFogNative()
     if (fog.oob) {
         FogOobParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, 16 * sizeof(float));
-        p.u_fogColor[0] = oobFogColor_[0];
-        p.u_fogColor[1] = oobFogColor_[1];
-        p.u_fogColor[2] = oobFogColor_[2];
+        if (!visualTuning_environment().lighting.night)
+            std::memcpy(p.u_fogColor, oobFogColor_, sizeof(p.u_fogColor));
         p.u_fogOpacity  = oobFogOpacity_;
         p.u_horizonClampEnabled = fogHorizonClampEnabled_ ? 1 : 0;
         p.u_horizonFadeStartSin = fogHorizonFadeStartSin_;
@@ -705,6 +721,7 @@ bool gosPostProcess::runVkPostFogNative()
             frame.oobUbo.unmap();
         }
     }
+    bool useValleySun = false;
     if (fog.valley) {
         ValleyFogParams p{};
         std::memcpy(p.invViewProj, inverseViewProj_, sizeof(p.invViewProj));
@@ -735,6 +752,15 @@ bool gosPostProcess::runVkPostFogNative()
             maskCopy.srcSet = ground->set; maskCopy.srcBinding = 17;
             maskCopy.dstSet = frame.valleySet; maskCopy.dstBinding = 3; maskCopy.descriptorCount = 1;
             vkUpdateDescriptorSets(s->device, 0, nullptr, 1, &maskCopy);
+            const auto sunTlas = s->valleySunPipe ? mc2vk::rt::scene::sunShadowTlas() : VK_NULL_HANDLE;
+            useValleySun = sunTlas && mc2vk::rt::scene::writeSunCutouts(frame.sunSet);
+            if (useValleySun) {
+                frame.sunSet.writeTlas(s->device, 0, sunTlas);
+                VkCopyDescriptorSet sunCopy = maskCopy;
+                sunCopy.srcBinding = 25;
+                sunCopy.dstBinding = 25;
+                vkUpdateDescriptorSets(s->device, 0, nullptr, 1, &sunCopy);
+            }
         }
     }
 
@@ -754,10 +780,14 @@ bool gosPostProcess::runVkPostFogNative()
     const auto fogDraws = fog.record([&](RenderCore::vulkan::PostprocessSubPassId pass) {
         if (pass==RenderCore::vulkan::PostprocessSubPassId::ValleyFog) {
             MC2_VK_GPU_SCOPE(valleyScope, cb, "VKIsl.Post.ValleyFog");
-            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->valleyPipe.get());
+            mc2vk::infra::bind(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, useValleySun ? s->valleySunPipe.get() : s->valleyPipe.get());
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 0, 1, &frame.valleySet, 0, nullptr);
             const auto groundSet = s->groundLighting.set(mc2vk::getOrCreateEngineVulkanContext().frameContext().slot);
             vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 1, 1, &groundSet, 4, ground->offsets.data());
+            if (useValleySun) {
+                const VkDescriptorSet sunSet = frame.sunSet.set();
+                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s->playout.get(), 2, 1, &sunSet, 0, nullptr);
+            }
             vkCmdDraw(cb, 3, 1, 0, 0);
             return;
         }

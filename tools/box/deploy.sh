@@ -100,6 +100,7 @@ case "${1:-}" in
     done
     ccache -M 12G >/dev/null 2>&1 || echo "[deploy] ccache -M failed"
     restart
+    bash "$REL/$TS/install_python314.sh" || echo "[deploy] python3.14 install failed (pack_assets/mc2pak box rows will be red)"   # side by side, never replaces python3
     prune "$REL" '[0-9]*Z' 3; prune "$BKR" '[0-9]*Z' 10
     echo "[deploy] applied release $TS (backup $BK)" ;;
   revert)

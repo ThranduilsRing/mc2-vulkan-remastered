@@ -15,10 +15,12 @@ material_gpu_mirror
 mission_codec_golden
 mod_packaging
 mod_smoke
+packed_assets_gate
 script_callers
 shadow_bake_init
 sim_fp_contract
 staged_hygiene
+tools_tests
 vk_pipeline_layout
 vk_shaders_compile
 # analyze_dangling, sim_fp_contract: need C:\LLVM\bin\clang-cl.exe (/fp:precise MSVC-ABI probes)
@@ -29,3 +31,5 @@ vk_shaders_compile
 # vk_pipeline_layout, vk_shaders_compile: need glslc/spirv-cross/slangc (no Vulkan SDK on the box)
 # staged_hygiene: the box mirror has no claude/nifty-mendeleev ref
 # ktx2_valid: needs the KTX-Software 4.4.2 `ktx` tool (A:/Games/mc2-tools/ktx on the PC); the box has none
+# packed_assets_gate: pack_assets needs Python 3.14 (ZIP Zstandard); the box python is older (M10 gate 2026-12-04)
+# tools_tests: the box has no scipy (tools/tests/test_campaign_globe.py) and editor/tests/test_placement_proofs.py drives the frozen Windows editor (M10 gate 2026-12-04)

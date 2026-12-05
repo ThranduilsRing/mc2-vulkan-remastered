@@ -167,6 +167,13 @@ std::expected<std::optional<AuthoredRoute>, std::string> readAuthoredRoute(
     case 1: route.kind = OrderKind::TraversePath; break;
     case 2: route.kind = OrderKind::PatrolPath; break;
     }
+    for (int i = 0; i < count; ++i) {
+        const auto key = "waypoint" + std::to_string(i) + "id";
+        if (!fields.contains(key)) continue;
+        std::uint32_t pointId{};
+        if (!number(key, "ul", pointId) || !pointId) return std::unexpected("point_id");
+        fields.erase(key);
+    }
     if (fields.size() != 3 + static_cast<std::size_t>(count) * 3)
         return std::unexpected("stray_key");
     for (int i = 0; i < count; ++i) {

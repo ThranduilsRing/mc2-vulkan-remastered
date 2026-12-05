@@ -56,6 +56,15 @@ TEST_CASE("absent and None produce no route handoff") {
     CHECK_FALSE(*read("[Part9]\nul Pilot=7\n"));
     CHECK((**read(routeText(0, 0))).kind == mc2::sim::OrderKind::None);
 }
+TEST_CASE("editor point identities preserve authored route admission") {
+    const auto text = routeText() + "ul EditorPathId = 9\nst EditorPathName = \"Road patrol\"\n"
+        "ul Waypoint0Id = 5\nul Waypoint1Id = 3\n";
+    const auto parsed = read(text);
+    REQUIRE(parsed); REQUIRE(*parsed);
+    CHECK((**parsed).path.points.size() == 2);
+    CHECK_FALSE(read(text + "ul Waypoint2Id = 2\n"));
+    CHECK_FALSE(read(routeText() + "ul Waypoint0Id = 0\n"));
+}
 TEST_CASE("malformed entire orders have one reason and no published prefix") {
     for (const auto text : {"[Part9]\nOrderType = 1\n", "[Part9]\nOrderType=1\n",
                            "[Part9]\nWaypointCount = 1\n"}) {

@@ -157,7 +157,8 @@ mc2.exe -mission mc2_01     # skip the menus and load a mission directly
 mc2.exe --classic-assets    # Classic building art for this run only (--remastered-assets is the reverse)
 ```
 
-To report a problem, `run-with-log.bat` writes `stderr.log` next to the exe.
+To capture a bug report log, open Command Prompt in the game folder, run
+`set MC2_LOG=1`, then run `mc2.exe >stderr.log 2>&1`.
 
 ## Project layout
 

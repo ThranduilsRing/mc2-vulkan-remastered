@@ -4,33 +4,31 @@ MechCommander 2 - Remastered (Vulkan)
 QUICK START
 -----------
 
-1) Extract ALL the zips into the SAME folder. The first two are required;
-   the rest are optional but recommended (see RELEASE_README.md).
-   - mc2-remastered-engine.zip
-   - mc2-gamedata.zip
-   - mc2-movies.zip
-   - mc2-burnins-4x-pt1.zip
-   - mc2-burnins-4x-pt2.zip
-   - mc2-art.zip
-   - mc2-tgl.zip
+1) Download and extract ALL @ZIP_COUNT@ zips into the SAME folder.
+   Allow about @FREE_GB@ GB free while unpacking (@DOWNLOAD_GB@ GB of downloads
+   and @INSTALLED_GB@ GB installed).
 
-   The folders inside the zips merge together. Do NOT extract each
-   zip into its own subfolder.
+@ZIP_LIST@
+
+   Extract in the order listed. Merge folders and allow replacement when
+   prompted.
 
 2) Do NOT install under "C:\Program Files\" or any folder that
    requires Administrator to write to. The game and editor write
-   logs and save files into their own folder; if that folder is
-   protected, saves and configuration may silently fail.
+   logs, crash reports and configuration into the install folder. Campaign
+   saves go to %USERPROFILE%\.mechcommander2\savegame.
 
    Recommended locations:
    - C:\Games\MC2-Remastered\
    - D:\Games\MC2-Remastered\
    - %USERPROFILE%\Games\MC2-Remastered\
 
-3) Double-click  run-mc2.bat  to play.
+3) Double-click  mc2.exe  to play.
 
    - For the editor:        run-editor.bat
-   - To capture a crash log: run-with-log.bat (writes stderr.log)
+   - To capture a game log, open Command Prompt in the game folder and run:
+       set MC2_LOG=1
+       mc2.exe >stderr.log 2>&1
 
 
 SMARTSCREEN / "WINDOWS PROTECTED YOUR PC"
@@ -71,7 +69,6 @@ REQUIREMENTS
   current driver; update the GPU driver if the game reports no Vulkan device)
 - On a laptop with two GPUs, Windows picks one per app: set mc2.exe to
   "High performance" under Settings > System > Display > Graphics.
-- ~6 GB free disk space
 
 
 KNOWN ISSUES IN THIS BETA

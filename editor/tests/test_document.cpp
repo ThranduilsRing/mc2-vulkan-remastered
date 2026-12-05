@@ -12,6 +12,25 @@
 #include <stdexcept>
 
 using namespace editor::document;
+
+TEST_CASE("revert restores earlier moves on failure and removes the sidecars on success") {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("mc2-revert-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(dir);
+    const auto fit = dir / "mission.fit", pak = dir / "mission.pak";
+    const auto ai = dir / "mission_ai.fit", specials = dir / "mission_specials.fit";
+    for (const auto& path : {fit, ai, specials}) std::ofstream(path) << "override";
+    fs::create_directory(pak);
+    CHECK_FALSE(MissionDocument::revertOverride(fit));
+    for (const auto& path : {fit, ai, specials}) CHECK(fs::file_size(path) == 8);
+    fs::remove(pak);
+    std::ofstream(pak) << "override";
+    CHECK(MissionDocument::revertOverride(fit));
+    CHECK(fs::is_empty(dir));
+    fs::remove_all(dir);
+}
+
 namespace {
 void require(bool value, const char* name) { if (!value) throw std::runtime_error(name); }
 void u32(std::vector<std::byte>& bytes, std::size_t p, std::uint32_t value)

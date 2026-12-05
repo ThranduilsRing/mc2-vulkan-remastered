@@ -73,6 +73,7 @@ Environment s_environment;
 std::map<std::string, float> s_sunBaseline;
 VisualTuningSource s_editableSource;
 std::string s_profilePath = "data/visual_tuning.json";
+std::string s_profileLogicalPath = "data/visual_tuning.json";
 bool s_hasFile = false;
 int s_appliedKeys = 0;
 
@@ -87,6 +88,7 @@ std::map<std::string, float> engineDefaults() {
         {"vignette",0}, {"topWarmthStrength",0},
         {"sunPitch",kSunAbsent}, {"sunYaw",kSunAbsent}, {"sunColorR",kSunAbsent}, {"sunColorG",kSunAbsent}, {"sunColorB",kSunAbsent}, {"sunAmbientScale",kSunAbsent},
         {"unitAmbientScale",1.2f}, {"buildingSpillIntensityScale",1.0f},
+        {"mechNightLightIntensityScale",2.4f},
         {"exposure",1}, {"shadowSoftness",2.5f}, {"staticPropIblStrength",0.5f}, {"moverShadowSharpness",3.0f},
         {"waterSkyTintStrength",0}, {"waterGlintWarm",0}, {"waterWaveBreakup",0}, {"waterReflections",static_cast<float>(mc2::options::current().waterReflections)},
         {"vfxBrightness",1}, {"vfxAdditiveBrightness",1},
@@ -130,6 +132,7 @@ bool validValue(std::string_view key, double value) {
     else if (key == "vignette" || key == "topWarmthStrength") hi = 1;
     else if (key.starts_with("grade") || key.starts_with("topWarmth")) hi = 2;
     else if (key == "unitAmbientScale" || key == "buildingSpillIntensityScale") hi = 2;
+    else if (key == "mechNightLightIntensityScale") hi = 4;
     else if (key == "staticPropIblStrength" || key == "moverShadowSharpness") hi = 3;
     else if (key == "mechSpecularStrength") hi = 4;
     else if (key == "vfxBrightness" || key == "vfxAdditiveBrightness") hi = 8;
@@ -199,6 +202,7 @@ void finish(Environment& env) {
     };
     env.unitAmbientScale = env.legacyTuning.at("unitAmbientScale");
     env.buildingSpillIntensityScale = env.legacyTuning.at("buildingSpillIntensityScale");
+    env.mechNightLightIntensityScale = env.legacyTuning.at("mechNightLightIntensityScale");
     env.output.grade = rgb("grade");
     env.output.shadows = rgb("gradeShadows");
     env.output.highlights = rgb("gradeHighlights");
@@ -264,7 +268,8 @@ void overlay(Environment& env, const Json& values, std::string_view providerView
     for (auto it=values.begin(); it!=values.end(); ++it) {
         if (it.key() == "terrainLightingV1Strength" || it.key() == "terrainLightingV2Floor") continue;
         if (it.key() == "timeOfDay") {   // optional time-of-day curve block: kept as JSON text, parsed by mclib/lighting_tod_json.h
-            if (it->is_object()) env.timeOfDay = it->dump();
+            if (it->is_boolean() && *it == false) env.timeOfDay.clear();
+            else if (it->is_object()) env.timeOfDay = it->dump();
             else env.diagnostics.push_back("invalid value: " + provider + ":timeOfDay");
             continue;
         }
@@ -524,6 +529,7 @@ std::vector<VisualTuningSource> loadSources(std::map<std::string,float>& session
     std::vector<VisualTuningSource> sources{base};
     s_editableSource = base;
     const auto sessionPath = mc2::gate::str<"MC2_VISUAL_TUNING_FILE">();
+    s_profileLogicalPath = sessionPath.empty() ? std::string("data/visual_tuning.json") : std::string(sessionPath);
     if (!sessionPath.empty()) {
         s_editableSource = readProfileSource(sessionPath);
         if (s_editableSource.provider == "base-loose") s_editableSource.editable = true;
@@ -573,6 +579,38 @@ bool visualTuning_hasProfileFile() { return s_hasFile; }
 int visualTuning_getAppliedKeyCount() { return s_appliedKeys; }
 
 namespace {
+bool writeProfileEntry(std::string_view mission, const Json& changes) {
+    // Re-read the logical name so a mod's physical path is never resolved as base data.
+    auto source = readProfileSource(s_profileLogicalPath);
+    if (!s_editableSource.editable || source.path != s_profilePath || !source.error.empty()) return false;
+    Json doc = Json::object();
+    if (!source.text.empty()) {
+        std::vector<std::string> diagnostics;
+        auto parsed = parseSource(source, diagnostics);
+        if (!parsed) return false;
+        doc = std::move(*parsed);
+    }
+    if (doc.contains("missions") && !doc["missions"].is_object()) return false;
+    auto& entry = mission.empty() ? doc["defaults"] : doc["missions"][std::string(mission)];
+    if (!entry.is_null() && !entry.is_object()) return false;
+    entry.update(changes);
+    doc["schemaVersion"] = Environment::kSchemaVersion;
+    doc["colorContract"] = "legacy-authored-v1";
+    const auto bytes = doc.dump(2) + "\n";
+    const auto temporary = s_profilePath + ".tmp";
+    std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+    if (output) output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    output.close();
+    std::error_code error;
+    if (output) std::filesystem::rename(temporary, s_profilePath, error);
+    if (!output || error) {
+        std::filesystem::remove(temporary, error);
+        return false;
+    }
+    s_hasFile = true;
+    return true;
+}
+
 bool saveCurrent(const std::vector<std::string>* only, bool toDefaults) {
     if (s_environment.mission.empty() && !toDefaults) return false;
     if (!s_editableSource.editable) {
@@ -624,47 +662,32 @@ bool saveCurrent(const std::vector<std::string>* only, bool toDefaults) {
     }
 
 
-    // Re-read the editable provider so external changes to unrelated missions survive.
-    auto source = readProfileSource(s_profilePath);
-    if (!source.error.empty()) return false;
-    Json doc = Json::object();
-    if (!source.text.empty()) {
-        std::vector<std::string> diagnostics;
-        auto parsed = parseSource(source,diagnostics);
-        if (!parsed) return false;
-        doc = std::move(*parsed);
-    }
-    if (doc.contains("missions") && !doc["missions"].is_object()) return false;
-    if (!doc.contains("missions")) doc["missions"] = Json::object();
-    auto& entry = toDefaults ? doc["defaults"] : doc["missions"][s_environment.mission];
-    if (!entry.is_null() && !entry.is_object()) return false;
-    if (entry.is_null()) entry = Json::object();
+    Json changes = Json::object();
     for (const auto& [key,value] : current) {
         if (only && std::find(only->begin(), only->end(), key) == only->end()) continue;   // per-panel save
         if (key.starts_with("sun") && value == kSunAbsent) continue; // absent sun keys keep whatever the profile holds
         if (!validValue(key,value)) return false;
-        entry[key] = value;
+        changes[key] = value;
     }
-    doc["schemaVersion"] = Environment::kSchemaVersion;
-    doc["colorContract"] = "legacy-authored-v1";
-    const auto bytes = doc.dump(2) + "\n";
-    const auto temporary = s_profilePath + ".tmp";
-    std::ofstream output(temporary,std::ios::binary | std::ios::trunc);
-    if (!output || !output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()))) {
-        mc2::fmt::print_err("[VisualTuning] cannot write '{}'\n",s_profilePath);
-        return false;
-    }
-    output.close();
-    std::error_code error;
-    if (output) std::filesystem::rename(temporary,s_profilePath,error);
-    if (!output || error) {
-        std::filesystem::remove(temporary,error);
-        return false;
-    }
-    s_hasFile = true;
-    return true;
+    return writeProfileEntry(toDefaults ? std::string_view{} : s_environment.mission, changes);
 }
 } // namespace
+
+bool visualTuning_saveLighting(std::string_view mission, const std::map<std::string, float>& sun,
+                               const std::optional<std::string>& timeOfDay) {
+    if (mission.empty()) return false;
+    Json changes = Json::object();
+    for (const auto& [key, value] : sun) {
+        if (!key.starts_with("sun") || !validValue(key, value)) return false;
+        changes[key] = value;
+    }
+    if (timeOfDay) {
+        const auto block = timeOfDay->empty() ? Json(false) : Json::parse(*timeOfDay, nullptr, false);
+        if (!timeOfDay->empty() && !block.is_object()) return false;
+        changes["timeOfDay"] = block;
+    }
+    return writeProfileEntry(mission, changes);
+}
 
 bool visualTuning_saveCurrentToMission() { return saveCurrent(nullptr, false); }
 

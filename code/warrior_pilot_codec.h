@@ -180,8 +180,13 @@ inline bool canonicalizeWarrior(MechWarriorData& v) {
     };
     auto order = [&](TacticalOrder& t) {
         const int n = t.moveParams.wayPath.numPoints;
+        // Slot zero is the order's travel mode (run flag) even with no waypoints: attack, refit, get-fixed and recover read it.
         if (n < 0 || n > MAX_WAYPTS) return false;
-        if (!tail(t.moveParams.wayPath.points, n * 3) || !tail(t.moveParams.wayPath.mode, n)) return false;
+        // Move and jump orders also keep point slot zero without appending a waypoint.
+        const bool isMove = t.code == TACTICAL_ORDER_MOVETO_POINT || t.code == TACTICAL_ORDER_MOVETO_OBJECT;
+        const bool hasPoint = isMove || t.code == TACTICAL_ORDER_JUMPTO_POINT;
+        if (!tail(t.moveParams.wayPath.points, std::max(n, static_cast<int>(hasPoint)) * 3) ||
+            !tail(t.moveParams.wayPath.mode, std::max(n, 1))) return false;
         // derived lastMoveGoal: no runtime readers; deterministic zero sentinel.
         t.lastMoveGoal = glm::vec3(0);
         // derived network packing cache: pack() recreates it from the order.
@@ -220,6 +225,15 @@ struct WarriorRecord {
         droppedOrders = fields.droppedOrders;
     }
 };
+
+inline Bytes encodeWarriorRecord(WarriorRecord record) {
+    Archive a;
+    auto tag = warriorDataTag;
+    std::uint32_t version = warriorRecordVersion;
+    a(tag, version, record);
+    return a.good() ? a.bytes() : Bytes{};
+}
+
 // droppedOrders (optional): orders reset to no-order because a saved order enum was out of domain; the caller logs it.
 inline bool decodeWarriorRecord(std::span<const std::uint8_t> bytes,
                                 MechWarriorData& value, SavedQueueTargets& targets, int* droppedOrders = nullptr) {
@@ -228,7 +242,8 @@ inline bool decodeWarriorRecord(std::span<const std::uint8_t> bytes,
     WarriorRecord record{value, targets};
     a(tag, version, record);
     if (droppedOrders) *droppedOrders = record.droppedOrders;
-    return a.finish() && tag == warriorDataTag && version == 1 && canonicalizeWarrior(value) &&
+    return a.finish() && tag == warriorDataTag && (version == 1 || version == warriorRecordVersion) &&
+        canonicalizeWarrior(value) &&
         targets.targets.size() == static_cast<size_t>(value.numTacOrdersQueued);
 }
 

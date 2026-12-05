@@ -13,6 +13,8 @@ import tempfile
 import zipfile
 
 CHUNK_SIZE = 1024 * 1024
+EXECUTABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".scr"}
+ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "run-editor.bat"}
 TOKENS = tuple(b"chr" + name for name in (b"TxrMech_", b"PrfMech_", b"MatMech_"))
 NODES = (b"j_" + b"COCKPIT", b"atlas_" + b"moveCore")
 MW5_GENERATOR = b"tools/" + b"mw5_mechs"
@@ -54,6 +56,12 @@ def _text_exception(name: str) -> bool:
                       "tools/import_mechs.py"}))
 
 
+def terrain_experiment(name: str) -> bool:
+    return (name in {"data/art/missionmaps/gaea_peaks_01.png", "data/missions/gaea_peaks_01.fit",
+                     "data/missions/gaea_peaks_01.pak"}
+            or name.startswith("data/missions/gaea_peaks_01.beauty/"))
+
+
 def _path_reason(name: str) -> str | None:
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
@@ -70,6 +78,11 @@ def _path_reason(name: str) -> str | None:
     if asset_path[:2] == ("data", "tgl") and parts[-1] in LEGACY_NAMES:
         return "legacy BattleTech chassis asset"
     return None
+
+
+def unapproved_executable(name: str, allowed=ENGINE_EXECUTABLES) -> bool:
+    name = name.casefold()
+    return PurePosixPath(name).suffix in EXECUTABLE_SUFFIXES and name not in allowed
 
 
 def _legacy_names() -> set[str]:
@@ -90,6 +103,8 @@ LEGACY_NAMES = _legacy_names()
 def _inspect(name: str, stream, *, reject_archives: bool = False) -> list[str]:
     """Bounded reads; overlap catches signatures split across chunk boundaries."""
     name = PurePosixPath(name.replace("\\", "/")).as_posix().lower()
+    if reject_archives and terrain_experiment(name):
+        return [f"{name}: local terrain experiment omitted from release"]
     candidate = _text_exception(name)
     decoder = codecs.getincrementaldecoder("utf-8")("strict")
     text = candidate
@@ -223,16 +238,19 @@ def _scan_file(name, stream):
             if entry.is_dir():
                 continue
             logical = f"{prefix}/{member}" if prefix else member
+            if unapproved_executable(logical, ()):
+                violations.append(f"{name}: {logical}: unapproved executable")
             with pack.open(entry) as payload:
                 violations.extend(f"{name}: {issue}" for issue in
                                   _inspect(logical, payload, reject_archives=True))
     return violations
 
 
-def scan(path: str | Path) -> list[str]:
+def scan(path: str | Path, *, extra_executables=()) -> list[str]:
     """Return violations; unreadable inputs fail closed. Zip members are streamed."""
     path = Path(path)
     violations = []
+    allowed = ENGINE_EXECUTABLES.union(extra_executables)
     try:
         if path.is_dir():
             for item in sorted(path.rglob("*")):
@@ -240,6 +258,8 @@ def scan(path: str | Path) -> list[str]:
                 if item.is_symlink():
                     violations.append(f"{name}: symlink cannot be reviewed")
                 elif item.is_file():
+                    if unapproved_executable(name, allowed):
+                        violations.append(f"{name}: unapproved executable")
                     try:
                         with item.open("rb") as stream:
                             violations.extend(_scan_file(name, stream))
@@ -252,6 +272,8 @@ def scan(path: str | Path) -> list[str]:
                     if _unsafe(name):
                         violations.append(f"{name}: unsafe archive path")
                     elif not member.is_dir():
+                        if unapproved_executable(name, allowed):
+                            violations.append(f"{name}: unapproved executable")
                         with archive.open(member) as stream:
                             violations.extend(_scan_file(name, stream))
     except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:

@@ -2,6 +2,7 @@
 """Run game rows for the CURRENT worktree HEAD on the rented Linux box (RTX 4060; GPUs discovered at submission).
 
     py -3 tools/box_run.py --gpu auto -- smoke-lite
+    py -3 tools/box_run.py --gpu auto -- scripted-moves  # issue #10; both AI rules
     py -3 tools/box_run.py --gpu 0 -- smoke-lite capture:mc2_01:mc2_01_saved_205644 determinism:mc2_10
     py -3 tools/box_run.py --seed          # once: build the golden install on the box (needs the Windows golden)
     py -3 tools/box_run.py --resume RUN_ID
@@ -49,6 +50,10 @@ HOST = os.environ.get("MC2_BOX_HOST") or _CFG.get("host", "root@14.227.95.149")
 PORT = os.environ.get("MC2_BOX_PORT") or _CFG.get("port", "30598")
 MIRROR = "/workspace/toolchains/mirror.git"
 GOLDEN_WIN = "A:/Games/mc2-opengl/mc2-win64-v0.4c"
+# The install the determinism/saveload baselines were pinned on (read only here). The box golden's simulation-input archives and loose
+# files must equal it, or every determinism:* and saveload:* row is REFUSED by the data-fingerprint precheck (v0.4c carries an older
+# tgl.fst and extra loose files).
+FINGERPRINT_REF = "G:/mc2-installs/merge-gate"
 _SSH_OPTS = ["-i", KEY, "-p", PORT, "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=30", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new", HOST]
 SSH = ["ssh", "-n", *_SSH_OPTS]        # -n: ssh must not swallow our stdin (every call that does not pipe a script in)
 SSH_STDIN = ["ssh", *_SSH_OPTS]        # the two calls that pipe the remote script in
@@ -62,7 +67,7 @@ SCP = ["scp", "-B", "-i", KEY, "-P", PORT, "-o", "ConnectTimeout=15", "-o", "Ser
 SSH_POOL = Path(build_tokens.OPS if os.name == "nt" else "/tmp") / "box_ssh"
 SSH_REPO = Path(__file__).resolve().parents[1]
 # `--gate` with no rows: the headless determinism rows the PC gate runs plus the two saveload pins (tests/*/linux baselines)
-NO_GPU_ROWS = ("build", "unit", "unit-san", "lint")   # rows that never touch a GPU: no GPU lock, queue group "build"
+NO_GPU_ROWS = ("build", "unit", "unit-san", "lint", "scripted-moves")   # rows that never touch a GPU: no GPU lock, queue group "build"
 # plus what needs no Windows: the doctests, the Linux-capable contract rows (scripts/box_contracts.sh) and smoke-lite
 GATE_ROWS = ([f"determinism:mc2_{n}" for n in ("01", "03", "10", "10-stock", "16", "24")] + ["saveload:mc2_01", "saveload:mc2_10"]
              + ["unit", "sh:bash scripts/box_contracts.sh", "smoke-lite"])
@@ -338,7 +343,20 @@ fi
     done < "$GOLD/.data-revision"
     cp "$GOLD/.data-revision" "$I/.data-revision"
   fi
+  # declared intentional assets are linked whatever the golden revision list says (the capture asset guard requires them)
+  python3 -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))))' "$S/intentional-asset-changes.json" 2>/dev/null | while IFS= read -r rel; do
+    [ -f "$GOLD/$rel" ] || continue
+    mkdir -p "$I/$(dirname "$rel")" || exit
+    case "$rel" in
+      data/missions/*|data/terrain_layers/*|assets/*) cp --remove-destination "$GOLD/$rel" "$I/$rel" ;;
+      *) ln -f "$GOLD/$rel" "$I/$rel" ;;
+    esac || exit
+  done
 ) 7>/workspace/locks/golden-data.lock || { echo "[box_run] DEPLOY FAILED: golden data refresh"; exit 6; }
+# a lane install is reused across golden revisions: drop its loose simulation-input files the golden no longer carries (the refresh above only adds)
+for t in data/tgl data/objects data/effects data/missions data/warriors; do
+  [ -d "$I/$t" ] && (cd "$I" && find "$t" -type f -print0) | while IFS= read -r -d '' f; do [ -e "$GOLD/$f" ] || rm -f -- "$I/$f"; done
+done
 # deploy_payload.py is Windows-shaped (SDL2.dll, the Windows game exe); on Linux the lane build is the binary plus its shaders
 cp -f build64-ninja/mc2 $I/mc2 && chmod +x $I/mc2 || { echo "[box_run] DEPLOY FAILED"; exit 6; }
 # optional payload: only what THIS tree built (a lane without crashpad has no crashpad_handler; deploy must never require it)
@@ -445,7 +463,7 @@ gr() { taskset -c "$CORE" xvfb-run -a -s "-screen 0 1920x1080x24" "$@" 9>&- 11>&
 }
 # CPU rows first, then game rows: the GPU lock is only ever held around the game rows
 # determinism:* and saveload* run the engine with --headless (no window, no device: gameos_graphics.cpp), so they are CPU rows too (r7 finding 3)
-CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|determinism:*|saveload*) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}"); LOCKED=""
+CR=(); GR=(); for r in "${ROWS[@]}"; do case $r in build|unit|unit-san|lint|cpu:*|sh:*|determinism:*|saveload*|scripted-moves) CR+=("$r");; *) GR+=("$r");; esac; done; ROWS=("${CR[@]}" "${GR[@]}"); LOCKED=""
 grh() { nice -n 19 taskset -c "$BCPUS" xvfb-run -a -s "-screen 0 640x480x24" "$@" 9>&- 8>&-; }   # headless engine rows: build cores, no GPU lock, private xvfb (SDL init only)
 RES=0
 FPPY='import sys, json, os
@@ -523,7 +541,7 @@ for row in "${ROWS[@]}"; do
     continue ;;
   esac
   name=$(printf %s "$row" | tr -c 'A-Za-z0-9._-' _); case $row in sh:*|cpu:*|gpu:*) name=row$RIDX-$(printf %s "$row" | cksum | cut -d' ' -f1);; esac; echo "[box_run] row=$row"   # free-text rows: index + hash, never the row text (File name too long)
-  case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc;; determinism:*|saveload*) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
+  case $row in build|unit|unit-san|lint|cpu:*|sh:*) RUN=grc;; determinism:*|saveload*|scripted-moves) RUN=grh;; *) RUN=gr; [ -z "$LOCKED" ] && { take_lock; LOCKED=1; };; esac
   case $row in unit-san) TMO=3000;; unit) TMO=1200;; lint) TMO=3600;; smoke*|capture:*|screen:*) TMO=600;; gpu-passes) TMO=1500;; valsum) TMO=3000;; determinism:*|saveload*) TMO=900;; *) TMO=1800;; esac   # a hung row must not hold a GPU or the lane
   case $row in
     smoke-lite)  QS=""; [ -n "$EXCL" ] && [ "$GOT" = "${GATE_GPU:-0}" ] && [ -x /workspace/bin/quiet-slot ] && QS="/workspace/bin/quiet-slot --gpu ${GATE_GPU:-0} --"   # gate GPU: pause and drain the idle filler first (its mc2 jobs are foreign engines that hold the game lease)
@@ -541,6 +559,7 @@ for row in "${ROWS[@]}"; do
                  # cwd = the build dir: cmake emits sources relative to it, so a __FILE__-relative test finds its files only from there.
                  # tests/unit/box_exclude.txt: the cases that are data- or ABI-dependent on this box, each with its reason (tracked, not a ratchet row)
     lint)        cmd="python3 tools/lane_merge.py --lint HEAD --base claude/nifty-mendeleev" ;;   # sync_nifty provisions this ref
+    scripted-moves) TMO=3600; cmd="ninja -C build64-ninja -j$BUILD_J mc2_scripted_moves && cp -f build64-ninja/mc2_scripted_moves $I/mc2_scripted_moves && python3 tools/play_mission.py --install $I --batch issue-10" ;;
     unit-san)    # same doctest tier under clang ASan+UBSan in its OWN tree (build64-tests-san); UBSan recovers (all findings listed) and is counted from log_path files
                  SANF="-fsanitize=address,undefined -fno-sanitize=vptr -fsanitize-recover=address -fno-omit-frame-pointer"   # vptr off: the harness links stub subsets of the engine, so typeinfo for Mover/Appearance is never emitted and a vptr check only fails the link
                  cmd="cmake -S tests/unit -B build64-tests-san -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_C_COMPILER=clang-20 -DCMAKE_CXX_COMPILER=clang++-20 -DCMAKE_CXX_FLAGS='-stdlib=libc++ $SANF' -DCMAKE_C_FLAGS='$SANF' -DCMAKE_EXE_LINKER_FLAGS='-fuse-ld=lld $SANF' -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache && nice -n 19 ninja -C build64-tests-san -j$BUILD_J -k 0 mc2_tests && cd build64-tests-san && rm -f \$OUT/ubsan.* \$OUT/asan.* && ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=\$OUT/asan UBSAN_OPTIONS=print_stacktrace=1:log_path=\$OUT/ubsan ./mc2_tests --no-breaks; rc=\$?; n=\$(cat \$OUT/ubsan.* 2>/dev/null | grep -c 'runtime error'); a=\$(cat \$OUT/asan.* 2>/dev/null | grep -c 'ERROR: AddressSanitizer'); echo \"[san] rc=\$rc ubsan_findings=\$n asan_findings=\$a\"; [ \$rc = 0 ] && [ \$n = 0 ] && [ \$a = 0 ]" ;;
@@ -703,12 +722,54 @@ def golden_mismatches(files, remote_hashes):
             yield rel, "hash mismatch" if expected else "missing"
 
 
+def fingerprint_counted(rel):
+    """True for a relative path sim_determinism.data_fingerprint counts as loose stock data."""
+    import sim_determinism as sd
+    parts = rel.split("/")
+    tree = next((t for t in sd.FINGERPRINT_TREES if rel.startswith(t + "/")), None)
+    if tree is None or any(d.endswith(".beauty") for d in parts[:-1]):
+        return False
+    fn = parts[-1]
+    if tree == "data/tgl" and (fn.endswith(".cookstamp") or fn.lower().endswith(sd.PACKED_RENDER_ONLY_EXTS)):
+        return False
+    return not (tree == "data/missions" and fn.endswith(".biome.fit"))
+
+
+def fingerprint_ref_files(ref):
+    """{rel: path}: the baseline-pinned install's fingerprint archives and counted loose files."""
+    import sim_determinism as sd
+    files = {n: ref / n for n in sd.FINGERPRINT_ARCHIVES if (ref / n).is_file()}
+    for tree in sd.FINGERPRINT_TREES:
+        for path in (ref / tree).rglob("*"):
+            rel = path.relative_to(ref).as_posix()
+            if path.is_file() and fingerprint_counted(rel):
+                files[rel] = path
+    for rel in sd.load_overlay_manifest().get("overlay", {}):
+        if (ref / rel).is_file():
+            files[rel] = ref / rel
+    return files
+
+
 def box_golden_hashes():
     cmd = ("set -euo pipefail; cd /workspace/golden-install; "
            "exec 7>/workspace/locks/golden-data.lock; flock -s 7; "
            "{ find data assets -type f -print0; printf '%s\\0' *.fst; } | xargs -0 -r sha256sum -z")
     raw = run([*SSH, cmd], capture_output=True, check=True).stdout
     return {entry[66:].decode(): entry[:64].decode() for entry in raw.split(b"\0") if entry}
+
+
+def intentional_asset_paths():
+    """Install-relative paths listed in intentional-asset-changes.json (empty when unreadable)."""
+    try:
+        return set(json.loads((Path(__file__).resolve().parents[1] / "intentional-asset-changes.json").read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return set()
+
+
+def revision_keep_cmd(paths):
+    """Remote shell (run in the golden under its lock): list every existing declared intentional path in .data-revision."""
+    return ("touch .data-revision; for l in " + " ".join(shlex.quote(p) for p in sorted(paths)) +
+            "; do [ -f \"$l\" ] && ! grep -qxF -- \"$l\" .data-revision && printf '%s\\n' \"$l\" >> .data-revision; done; true")
 
 
 def seed(check_only):
@@ -720,19 +781,15 @@ def seed(check_only):
         run([*SSH, "set -e; mkdir -p /workspace/locks; "
              "[ -d /workspace/golden-install ] || cp -a /workspace/gamerun/install /workspace/golden-install"], check=True)
     files = golden_files(root)
-    # The loose stock INI requests Jaegermech, while the PC FST stores
-    # the stock binary under Jagermech. Retain the INI and expose the same bytes.
-    alias = "data/tgl/jaegermech.tgl"
-    if alias not in files:
-        from mc2x_import.fst import decompress_entry, fst_entries
-
-        for off, comp, real, name, is_lz, data in fst_entries(root / "tgl.fst"):
-            if name.lower().replace("\\", "/") == "data/tgl/jagermech.tgl":
-                files[alias] = decompress_entry(off, comp, real, is_lz, data)
-                break
-        else:
-            sys.exit(f"[box_run] cannot supply {alias}: PC tgl.fst lacks data/tgl/jagermech.tgl")
-    mismatches = list(golden_mismatches(files, box_golden_hashes()))
+    remote = box_golden_hashes()
+    ref = fingerprint_ref_files(Path(FINGERPRINT_REF))
+    files.update(ref)   # the baseline-pinned archives and loose simulation data win over the v0.4c copies
+    overlay = set(__import__("sim_determinism").load_overlay_manifest().get("overlay", {}))
+    keep = overlay | intentional_asset_paths()   # declared intentional assets stay in the golden: the capture asset guard needs them
+    extras = sorted(rel for rel in remote if fingerprint_counted(rel) and rel not in ref and rel not in keep)
+    for rel in [r for r in files if fingerprint_counted(r) and r not in ref and r not in overlay]:
+        del files[rel]   # v0.4c-only loose simulation files stay out of the golden
+    mismatches = list(golden_mismatches(files, remote)) + [(rel, "extra to the baseline data") for rel in extras]
     for rel, why in mismatches:
         print(f"[box_run] golden {why}: {rel}", flush=True)
     if mismatches and check_only:
@@ -741,6 +798,8 @@ def seed(check_only):
         with tempfile.TemporaryFile() as archive:
             with tarfile.open(fileobj=archive, mode="w") as tf:
                 for rel, _ in mismatches:
+                    if rel in extras:
+                        continue
                     source = files[rel]
                     if isinstance(source, bytes):
                         entry = tarfile.TarInfo(rel)
@@ -755,9 +814,16 @@ def seed(check_only):
                    "cd /workspace/golden-install; cp -a --remove-destination \"$stage/.\" .; "
                    "find \"$stage\" -type f -printf '%P\\n' >> .data-revision")
             run([*SSH_STDIN, cmd], stdin=archive, long_lived=True, check=True)
+        if extras:   # files only the old source carried: out of the golden, under the same lock
+            rm = "cd /workspace/golden-install; exec 7>/workspace/locks/golden-data.lock; flock 7; rm -f -- " + " ".join(shlex.quote(r) for r in extras)
+            rm += "; while IFS= read -r l; do [ -e \"$l\" ] && printf '%s\\n' \"$l\"; done < .data-revision > .data-revision.new; mv -f .data-revision.new .data-revision"   # lanes link every listed file: drop the deleted ones
+            run([*SSH, rm], check=True)
         for rel, why in golden_mismatches(files, box_golden_hashes()):
             print(f"[box_run] golden sync failed ({why}): {rel}", file=sys.stderr)
             return 1
+    if not check_only:
+        run([*SSH, "cd /workspace/golden-install; exec 7>/workspace/locks/golden-data.lock; flock 7; "
+             + revision_keep_cmd(intentional_asset_paths())], check=True)
     print(f"[box_run] golden parity PASS ({len(files)} files; {len(mismatches)} synced)")
     return 0
 

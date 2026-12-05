@@ -188,12 +188,11 @@ def test_writer_merge_keeps_other_entries(tmp_path):
 
 
 def test_staleness_warn_against_real_repo(deploy):
-    # Point the manifest at an ancient commit of THIS repo; commits touching
-    # code/mclib/GameOS/shaders since then must trigger the STALE warn.
+    # Use the parent of the most recent code change to bound the history walk.
     repo = SCRIPTS.parent
     old = console_child.run_console(subprocess.check_output,
-        ["git", "-C", str(repo), "rev-list", "--max-parents=0", "HEAD"],
-        text=True).splitlines()[0].strip()
+        ["git", "-C", str(repo), "log", "-1", "--first-parent", "--format=%P",
+         "HEAD", "--", *checker.CODE_PATHS], text=True).split()[0]
     mpath = deploy / writer.MANIFEST_NAME
     data = json.loads(mpath.read_text())
     data["git_head"] = old

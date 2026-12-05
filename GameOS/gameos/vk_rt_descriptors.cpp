@@ -101,8 +101,8 @@ void RayQuerySet::writeTlas(VkDevice device, uint32_t binding, VkAccelerationStr
     vkUpdateDescriptorSets(device, 1, &w, 0, nullptr);
 }
 
-void RayQuerySet::writeBuffer(VkDevice device, uint32_t binding, VkBuffer buffer) const {
-    const VkDescriptorBufferInfo info{buffer, 0, VK_WHOLE_SIZE};
+void RayQuerySet::writeBuffer(VkDevice device, uint32_t binding, VkBuffer buffer, VkDeviceSize offset, VkDeviceSize range) const {
+    const VkDescriptorBufferInfo info{buffer, offset, range};
     VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
     w.dstSet = set_;
     w.dstBinding = binding;

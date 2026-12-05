@@ -8,7 +8,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 shim="$(mktemp -d)"
 trap 'rm -rf "$shim"' EXIT
-printf '#!/bin/sh\n[ "$1" = -3 ] && shift\nexec python3 "$@"\n' > "$shim/py"
+# python3.14 (tools/box/install_python314.sh) when present: pack_assets/mc2pak need it; the system python3 stays 3.12
+PY=python3; command -v python3.14 >/dev/null 2>&1 && PY=python3.14
+printf '#!/bin/sh\n[ "$1" = -3 ] && shift\nexec %s "$@"\n' "$PY" > "$shim/py"
 chmod +x "$shim/py"
 export PATH="$shim:$PATH"
 export PYTHONDONTWRITEBYTECODE=1

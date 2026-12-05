@@ -17,6 +17,7 @@ The game folder ships these libraries as separate DLLs. Each library's full lice
 | avcodec-61.dll, avformat-61.dll, avutil-59.dll, swresample-5.dll, swscale-8.dll | FFmpeg | n7.1.3-45-g2d6ee37238 (BtbN lgpl-shared build, tag autobuild-2026-04-23-13-16) | LGPL v3 (dynamically linked; you may replace these DLLs with your own build) | licenses/FFmpeg-LGPL-3.0.txt, licenses/GPL-3.0.txt |
 | amd_fidelityfx_vk.dll | AMD FidelityFX SDK (FSR) | as shipped in 3rdparty/fidelityfx | MIT-style (AMD) | licenses/AMD-FidelityFX.txt |
 | msvcp140*.dll, vcruntime140*.dll | Microsoft Visual C++ Runtime | 14.x | Microsoft Visual Studio redistributable terms | - |
+| mfc140.dll | Microsoft Foundation Classes runtime (Mission Editor) | 14.x | Microsoft Visual Studio redistributable terms | - |
 
 Portions of this software are copyright © 2025 The FreeType Project (https://freetype.org). All rights reserved.
 
@@ -40,6 +41,18 @@ Adapted for C++ namespaces, bit_cast word access and deterministic simulation ma
 ## nlohmann/json v3.11.3
 MIT License. Source: https://github.com/nlohmann/json
 Single-header, vendored at 3rdparty/include/nlohmann/json.hpp.
+
+## UI fonts
+
+| Font | Copyright | License |
+| --- | --- | --- |
+| Roboto Medium | Google Inc., 2011 | [Apache 2.0](licenses/Apache-2.0.txt) |
+| Cousine | Google Corporation, 2010 | [SIL Open Font License 1.1](licenses/Cousine.txt) |
+| Liberation Sans | Google Corporation, 2010 and Red Hat, Inc., 2012 | [SIL Open Font License 1.1](licenses/Liberation-Sans.txt) |
+| Liberation Sans Narrow | Oracle and/or its affiliates, 2010 | [Liberation Font License](licenses/Liberation-Sans-Narrow.txt) and [GPL 2.0](licenses/GPL-2.0.txt) |
+
+Liberation Sans Narrow source is available from the
+[Liberation font project](https://github.com/liberationfonts/liberation-sans-narrow/releases).
 
 ## mimalloc v3.6.1
 MIT License, copyright Microsoft Corporation, Daan Leijen. Source: https://github.com/microsoft/mimalloc/tree/v3.6.1

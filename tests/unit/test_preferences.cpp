@@ -9,6 +9,29 @@
 #include <fstream>
 #include <cstdlib>
 #include <string>
+
+#ifdef _WIN32
+#include "Platform/win32/ProfilePath.hpp"
+
+TEST_CASE("Preferences/Windows profile paths retain Unicode") {
+    char path[128];
+    for (const auto profile : {L"C:/Users/\u0141ukasz", L"C:/Users/\u0418\u0432\u0430\u043d"}) {
+        REQUIRE(mc2::platform::ProfilePathToUtf8(profile, path));
+        CHECK(std::filesystem::u8path(path).native() == profile);
+        CHECK_FALSE(mc2::platform::ProfilePathToUtf8(profile, std::span(path).first(9)));
+    }
+}
+#endif
+
+TEST_CASE("Preferences/quickstart AI parses mixed overrides") {
+    mc2::options::RenderOptions options;
+    std::vector<mc2::options::Reject> rejects;
+    long ai = 0;
+    CHECK(mc2::options::applyOverrides(options,
+        " ShadowQuality=0, gamerulesai = 4,GameRulesAI=9,GameRulesAI=1x", rejects, &ai) == 2);
+    CHECK(ai == 4);
+    CHECK(rejects.size() == 2);
+}
 namespace {
 using mc2::options::Preferences;
 using mc2::options::RenderOptions;

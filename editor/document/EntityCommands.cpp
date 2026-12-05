@@ -1,4 +1,7 @@
 #include "CommandHistory.h"
+#include "ObjectCatalog.h"
+#include "../../mclib/mission_codec.h"
+#include "../../code/unitdesg.h"
 
 #include <algorithm>
 #include <bit>
@@ -487,6 +490,276 @@ std::expected<void, LoadError> CommandHistory::setTeam(EntityId id, std::int64_t
     auto placements = document_.placements_;
     put(placements, 4 + *entity->packetRecord * 40 + 24, std::bit_cast<std::uint32_t>(static_cast<std::int32_t>(team)));
     return commitStructure(document_.fitBytes(), std::move(placements), identities(document_), "Building team");
+}
+
+std::expected<void, LoadError> CommandHistory::setObjectProperty(EntityId id, std::string_view key, Scalar value)
+{
+    const auto* entity = document_.entity(id);
+    if (!entity) return reject("missing_entity");
+    if (key == "Damage") {
+        const auto* damaged = std::get_if<bool>(&value);
+        if (!damaged) return reject("invalid_damage");
+        if (*damaged == entity->damaged) return {};
+        if (entity->section)
+            return setScalar(*entity->section, key, "f", *damaged ? 1.0 : 0.0, "Unit damage");
+        auto placements = document_.placements_;
+        const auto record = mc2::mission::objectRecord(placements, *entity->packetRecord);
+        const auto damage = (static_cast<std::uint32_t>(record.damage) & ~0x0fu) | (*damaged ? 1u : 0u);
+        put(placements, 4 + *entity->packetRecord * 40 + 20, damage);
+        return commitStructure(document_.fitBytes(), std::move(placements), identities(document_), "Building damage");
+    }
+    if (!entity->section) return reject("missing_unit");
+    if (key == "Profile") {
+        const auto* profile = std::get_if<std::string>(&value);
+        if (!entity->warrior) return reject("missing_warrior_assignment");
+        if (!profile || profile->empty() || profile->size() > 98 ||
+            profile->find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != profile->npos)
+            return reject("invalid_pilot_profile");
+        return setScalar(*entity->warrior, key, "st", std::move(value), "Warrior profile");
+    }
+    const auto* number = std::get_if<std::int64_t>(&value);
+    if (!number || *number < 0 || *number > std::numeric_limits<std::uint32_t>::max())
+        return reject("invalid_unit_property");
+    if (key == "SelfRepairBehavior") {
+        if (*number > 1) return reject("invalid_repair_behavior");
+    } else if (key == "VariantNumber") {
+        if (*number > 15) return reject("invalid_variant");
+    } else if (key != "SquadNum" &&
+        key != "BaseColor" && key != "HighlightColor1" && key != "HighlightColor2") {
+        return reject("unknown_unit_property");
+    }
+    return setScalar(*entity->section, key, "ul", std::move(value), std::string(key));
+}
+
+std::expected<void, LoadError> CommandHistory::changeObjectType(EntityId id, const CatalogEntry& from, const CatalogEntry& to)
+{
+    const auto* entity = document_.entity(id);
+    if (!entity || from.id != entity->objectNumber || from.family != to.family ||
+        from.runtimeClass != to.runtimeClass || from.alignable != to.alignable || from.family == ObjectFamily::marker)
+        return reject("incompatible_object_type");
+    if (from.id == to.id && from.stem == to.stem) return {};
+    if (entity->packetRecord) {
+        auto placements = document_.placements_;
+        put(placements, 4 + *entity->packetRecord * 40, to.id);
+        return commitStructure(document_.fitBytes(), std::move(placements), identities(document_), "Building type");
+    }
+    if (!validText(to.stem) || to.stem.empty()) return reject("invalid_object_type");
+    auto draft = document_;
+    CommandHistory edits(draft);
+    const auto section = *entity->section;
+    if (auto changed = edits.setScalar(section, "ObjectNumber", "ul", std::int64_t{to.id}, "Unit type"); !changed) return changed;
+    if (auto changed = edits.setScalar(section, "CSVFile", "st", to.stem, "Unit type"); !changed) return changed;
+    if (auto changed = edits.setScalar(section, "VariantNumber", "ul", std::int64_t{0}, "Unit type"); !changed) return changed;
+    return commitStructure(draft.fitBytes(), document_.placements_, identities(document_), "Unit type");
+}
+
+std::optional<std::array<int, 2>> MissionDocument::lance(EntityId id) const
+{
+    const auto* unit = entity(id);
+    if (!unit || !unit->exportedPart || !unit->section) return {};
+    const auto* owner = find(*unit->section, "CommanderID");
+    const auto* commander = owner && owner->value.size() == 1 ? std::get_if<std::int64_t>(&owner->value[0]) : nullptr;
+    if (!commander) return {};
+    for (int group = 0; group < MAX_MOVERGROUPS; ++group) {
+        const auto* mates = find(std::format("Commander{}Group:{}", *commander, group), "Mates");
+        if (!mates) break;
+        if (const auto member = std::ranges::find(mates->value, Scalar{std::int64_t{*unit->exportedPart}});
+            member != mates->value.end())
+            return std::array{group, static_cast<int>(member - mates->value.begin())};
+    }
+    return {};
+}
+
+std::expected<void, LoadError> CommandHistory::assignLance(EntityId id, int group)
+{
+    const auto* unit = document_.entity(id);
+    if (!unit || !unit->exportedPart || !unit->section) return reject("missing_unit");
+    const auto* owner = document_.find(*unit->section, "CommanderID");
+    const auto* commander = owner && owner->value.size() == 1 ? std::get_if<std::int64_t>(&owner->value[0]) : nullptr;
+    if (!commander || *commander < 0 || *commander >= MAX_COMMANDERS || group < -1 || group >= MAX_MOVERGROUPS)
+        return reject("invalid_lance");
+    const auto old = document_.lance(id);
+    if (old && (*old)[0] == group) return {};
+    auto fit = document_.fitBytes();
+    auto syntax = decodeFit(fit);
+    if (!syntax) return std::unexpected(syntax.error());
+    const auto name = [&](int index) { return std::format("Commander{}Group:{}", *commander, index); };
+    const auto section = [&](int index) { return root(*syntax, name(index)); };
+    for (int index = 0; index < group; ++index)
+        if (!section(index)) return reject("lances_must_be_consecutive");
+    const Scalar part = std::int64_t{*unit->exportedPart};
+    std::vector<Edit> edits;
+    int mate = 0;
+    for (int index = 0; index < MAX_MOVERGROUPS; ++index) {
+        const auto* block = section(index);
+        if (!block) continue;
+        const auto* field = find(*syntax, *block, "Mates");
+        if (!field || field->prefix != "l" || field->value.size() != MAX_MOVERGROUP_COUNT_START)
+            return reject("malformed_group_mates");
+        auto values = field->value;
+        std::ranges::replace(values, part, Scalar{std::int64_t{0}});
+        if (index == group) {
+            const auto free = std::ranges::find_if(values, [](const Scalar& value) {
+                const auto* number = std::get_if<std::int64_t>(&value);
+                return number && *number <= 0;
+            });
+            if (free == values.end()) return reject("lance_full");
+            mate = static_cast<int>(free - values.begin());
+            *free = part;
+        }
+        if (values != field->value) edits.push_back({field->syntax, formatValue(*field, values)});
+    }
+    if (group >= 0 && !section(group)) {
+        const auto nl = newline(fit);
+        const auto size = std::to_string(MAX_MOVERGROUP_COUNT_START);
+        auto body = nl + "[" + name(group) + "]" + nl + "l[" + size + "] Mates = " + std::to_string(*unit->exportedPart);
+        for (int index = 1; index < MAX_MOVERGROUP_COUNT_START; ++index) body += ",0";
+        edits.push_back({{syntax->endMarker, syntax->endMarker}, std::move(body) + nl});
+    }
+    for (const auto& objective : document_.objectives())
+        for (const auto& list : objective.entries)
+            for (const auto& entry : list) {
+                if (entry.reference.target != id) continue;
+                const auto* block = root(*syntax, document_.section(entry.section)->name);
+                for (const auto& [key, value] : {std::pair{"Group", group}, {"Mate", mate}})
+                    if (const auto* field = block ? find(*syntax, *block, key) : nullptr) {
+                        if (group < 0) return reject("lance_referenced_by_objective");
+                        edits.push_back({field->syntax, std::to_string(value)});
+                    }
+            }
+    if (edits.empty()) return {};
+    return commitStructure(edited(std::move(fit), std::move(edits)), document_.placements_, identities(document_), "Unit lance");
+}
+
+std::expected<void, LoadError> CommandHistory::setMarkerRadius(EntityId id, double radius)
+{
+    if (!std::isfinite(radius) || radius <= 0 || radius > std::numeric_limits<float>::max())
+        return reject("invalid_marker_radius");
+    const auto marker = document_.markerReference(id);
+    if (!marker) return std::unexpected(marker.error());
+    if (!*marker) return reject("missing_marker");
+    return setScalar(**marker, "radius", "f", radius, "Navigation marker radius");
+}
+
+std::span<const MissionSettingField> missionSettingFields()
+{
+    static constexpr MissionSettingField fields[] = {
+        {"MissionName", "Mission Title", "st", 0, 255}, {"MissionNameUseResourceString", "Use Title String ID", "b"},
+        {"MissionNameResourceStringID", "Title String ID", "ul", 0, INT32_MAX},
+        {"Blurb", "Results Text", "st", 0, 2000}, {"BlurbUseResourceString", "Use Results String ID", "b"},
+        {"BlurbResourceStringID", "Results String ID", "ul", 0, INT32_MAX},
+        {"Blurb2", "Briefing Text", "st", 0, 2000}, {"Blurb2UseResourceString", "Use Briefing String ID", "b"},
+        {"Blurb2ResourceStringID", "Briefing String ID", "ul", 0, INT32_MAX},
+        {"Author", "Author", "st", 0, 255}, {"TimeLimit", "Time Limit (seconds)", "f", -1, INT32_MAX},
+        {"DropWeightLimit", "Drop Weight Limit", "f", 30, 999}, {"ResourcePoints", "Resource Points", "l", 0, INT32_MAX},
+        {"IsSinglePlayer", "Single Player (0 or 1)", "ul", 0, 1},
+        {"MaximumNumberOfTeams", "Maximum Teams", "ul", 2, 8}, {"MaximumNumberOfPlayers", "Maximum Players", "ul", 2, 8},
+        {"scenarioTuneNum", "Scenario Tune", "uc", 0, 255}, {"AVIFilename", "Video Filename", "st", 0, 79},
+        {"AdditionalCBills", "Additional C-Bills", "l", 0, INT32_MAX},
+        {"NumRandomRPbuildings", "Random Resource Buildings", "ul", 0, 32},
+        {"DownloadURL", "Download URL", "st", 0, 255}, {"MissionType", "Mission Type", "ul", 0, 6},
+        {"AirStrikesEnabledDefault", "Air Strikes", "b"}, {"MineLayersEnabledDefault", "Mine Layers", "b"},
+        {"ScoutCoptersEnabledDefault", "Scout Copters", "b"}, {"SensorProbesEnabledDefault", "Sensor Probes", "b"},
+        {"UnlimitedAmmoEnabledDefault", "Unlimited Ammo", "b"}, {"AllTechEnabledDefault", "All Tech", "b"},
+        {"RepairVehicleEnabledDefault", "Repair Vehicle", "b"}, {"SalvageCraftEnabledDefault", "Salvage Craft", "b"},
+        {"ResourceBuildingsEnabledDefault", "Resource Buildings", "b"}, {"NoVariantsEnabledDefault", "No Variants", "b"},
+        {"ArtilleryPieceEnabledDefault", "Artillery Piece", "b"}, {"RPsForMechsEnabledDefault", "Resource Points for Mechs", "b"},
+    };
+    return fields;
+}
+
+std::expected<void, LoadError> CommandHistory::setMissionSetting(std::string_view key, Scalar value)
+{
+    const auto fields = missionSettingFields();
+    const auto spec = std::ranges::find(fields, key, &MissionSettingField::key);
+    if (spec == fields.end()) return reject("unknown_mission_setting");
+    const auto section = std::ranges::find_if(document_.syntax().sections, [](const Section& section) {
+        return !section.parent && identifier(section.name) == "missionsettings";
+    });
+    if (section == document_.syntax().sections.end()) return reject("missing_mission_settings");
+    if (spec->prefix == "st") {
+        auto* text = std::get_if<std::string>(&value);
+        if (!text || text->size() > spec->maximum || text->find('"') != text->npos || text->find('\0') != text->npos)
+            return reject("invalid_mission_text");
+        if (key == "Blurb" || key == "Blurb2") {
+            std::string wire = text->starts_with('\n') ? "\r\n" : "";
+            for (const char c : *text) {
+                if (c == '\n') wire += '\r';
+                if (c != '\r') wire += c;
+            }
+            *text = std::move(wire);
+        } else if (!validText(*text)) return reject("invalid_mission_text");
+    } else if (spec->prefix == "b") {
+        if (!std::holds_alternative<bool>(value)) return reject("invalid_mission_setting");
+    } else {
+        const auto* real = std::get_if<double>(&value);
+        const auto* integer = std::get_if<std::int64_t>(&value);
+        if (spec->prefix == "f" ? !real : !integer) return reject("invalid_mission_setting");
+        const auto number = real ? *real : static_cast<double>(*integer);
+        if (!std::isfinite(number) || number < spec->minimum || number > spec->maximum)
+            return reject("mission_setting_out_of_range");
+    }
+    return setScalar(section->id, key, spec->prefix, std::move(value), std::string(spec->label), true);
+}
+
+std::span<const LightingField> lightingFields()
+{
+    static constexpr LightingField fields[] = {
+        {"Cameras", "LightDirPitch", "Sun Elevation", "f", 5, 90, "DayLightPitch", "sunPitch"},
+        {"Cameras", "LightDirYaw", "Sun Azimuth", "f", -360, 360, {}, "sunYaw"},
+        {"Cameras", "LightRed", "Sun Red", "uc", 0, 255, "DayLightRed", "sunColorR"},
+        {"Cameras", "LightGreen", "Sun Green", "uc", 0, 255, "DayLightGreen", "sunColorG"},
+        {"Cameras", "LightBlue", "Sun Blue", "uc", 0, 255, "DayLightBlue", "sunColorB"},
+        {"Cameras", "AmbientRed", "Ambient Red", "uc", 0, 255, "DayAmbientRed"},
+        {"Cameras", "AmbientGreen", "Ambient Green", "uc", 0, 255, "DayAmbientGreen"},
+        {"Cameras", "AmbientBlue", "Ambient Blue", "uc", 0, 255, "DayAmbientBlue"},
+        {"Cameras", "FogStart", "Fog Top", "f", -1e7, 1e7},
+        {"Cameras", "FogFull", "Fog Bottom", "f", -1e7, 1e7},
+        {"Cameras", "FogColor", "Fog Color", "ul", 0, 0xffffff},
+        {"TheSky", "SkyNumber", "Sky", "l", 1, 21},
+        {"Water", "Elevation", "Water Elevation", "f", -1e7, 1e7},
+        {"Water", "Frequency", "Wave Frequency", "f", 0, 1e7},
+        {"Water", "Ampliture", "Wave Amplitude", "f", 0, 1e7},
+        {"Water", "ShallowDepth", "Shallow Offset", "f", 0, 1e7},
+        {"Water", "AlphaDepth", "Alpha Offset", "f", 0, 1e7},
+        {"Water", "AlphaShallow", "Shallow Alpha", "ul", 0, 255, {}, {}, true},
+        {"Water", "AlphaMiddle", "Middle Alpha", "ul", 0, 255, {}, {}, true},
+        {"Water", "AlphaDeep", "Deep Alpha", "ul", 0, 255, {}, {}, true},
+    };
+    return fields;
+}
+
+std::expected<void, LoadError> CommandHistory::setLighting(std::string_view key, double value)
+{
+    const auto fields = lightingFields();
+    const auto spec = std::ranges::find(fields, key, &LightingField::key);
+    if (spec == fields.end() || !std::isfinite(value) || value < spec->minimum || value > spec->maximum ||
+        (spec->prefix != "f" && value != std::trunc(value)))
+        return reject("invalid_lighting_value");
+    const auto section = std::ranges::find_if(document_.syntax().sections, [&](const Section& block) {
+        return !block.parent && identifier(block.name) == identifier(spec->section);
+    });
+    const Scalar scalar = spec->prefix == "f" ? Scalar{value} :
+        Scalar{static_cast<std::int64_t>(value) * (spec->alphaByte ? 0x1000000 : 1)};
+    if (section == document_.syntax().sections.end()) {
+        if (spec->section != "TheSky") return reject("missing_lighting_section");
+        const auto nl = newline(document_.fitBytes());
+        auto fit = document_.fitBytes();
+        fit.insert(document_.syntax().sections.back().syntax.end, nl + "[TheSky]" + nl +
+            "l SkyNumber = " + std::to_string(static_cast<int>(value)) + nl);
+        return commitStructure(std::move(fit),
+            document_.placements_, identities(document_), "Sky");
+    }
+    const auto id = section->id;
+    if (spec->dayKey.empty() || !document_.find(id, "DayToNightTime"))
+        return setScalar(id, key, spec->prefix, scalar, std::string(spec->label), true);
+
+    auto draft = document_;
+    CommandHistory edits(draft);
+    if (auto changed = edits.setScalar(id, key, spec->prefix, scalar, {}, true); !changed) return changed;
+    if (auto changed = edits.setScalar(id, spec->dayKey, spec->prefix, scalar, {}, true); !changed) return changed;
+    if (draft.fitBytes() == document_.fitBytes()) return {};
+    return commitStructure(draft.fitBytes(), document_.placements_, identities(document_), std::string(spec->label));
 }
 
 std::expected<void, LoadError> CommandHistory::setPlayerTeam(NodeId id, std::int64_t team)
