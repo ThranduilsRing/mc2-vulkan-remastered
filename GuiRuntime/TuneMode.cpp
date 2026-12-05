@@ -411,8 +411,8 @@ void draw() {
     pollShaders();
 }
 
-bool requestReload(const char* group) {
-    if (s_job.valid() || !group) return false;
+bool requestReload(std::string_view group) {
+    if (s_job.valid() || group.empty()) return false;
     auto& groups = shaderGroups();
     for (int i = 0; i < static_cast<int>(groups.size()); ++i)
         if (std::string_view(groups[i].name) == group) { startCompile(i); return true; }
