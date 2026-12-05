@@ -66,7 +66,7 @@ py -3 oracle_report.py --logs <artifact_or_log_dir> ^
 
 Logs are `<mission>.out.log` / `<mission>.err.log` pairs (e.g. the Baseline A
 archive at `.claude/baseline-A-logs/`). Run a fresh capture with the headless
-pattern from `docs/baseline-A-post-8z.md`, then point the reporter at it.
+pattern from `docs/archive/baseline-A-post-8z.md`, then point the reporter at it.
 
 ## Budget vocabulary
 

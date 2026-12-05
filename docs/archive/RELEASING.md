@@ -1,3 +1,6 @@
+<!-- doc-status: archived | 2026-12-05 | superseded by docs/RELEASE-PROCESS.md (zip release via scripts/build_release.sh) -->
+> **ARCHIVED 2026-12-05.** The v0.5-beta1 pyz-installer runbook. The 0.1 release is packaged by `scripts/build_release.sh` and gated by `scripts/test_release_zip_install.py`; see [../RELEASE-PROCESS.md](../RELEASE-PROCESS.md).
+
 # Cutting an MC2 release
 
 Use promoted Windows and Linux deployments with intact `.deployed_manifest.csv` inventories. Review the loose assets, paks, and campaign permissions for redistribution before cutting the release. The builder checks the executable fingerprints and deploy hashes, scans the payload for forbidden assets, and records any campaigns omitted for missing inputs in the signed manifest and release notes.

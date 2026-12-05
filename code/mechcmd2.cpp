@@ -17,6 +17,9 @@
 #include "net/user_paths.h"
 #include "startup_preload.h"
 #include "Platform/GameStartup.hpp"
+#include "Platform/Dialog.hpp"
+#include "Platform/FileSystem.hpp"
+#include "Platform/SaveDir.hpp"
 #include "render_resource_owners.h"
 #include "vfs.h"
 
@@ -447,14 +450,22 @@ void __stdcall InitializeGameEngine()
                 char userDataDir[1024] = {0};
                 if(!gos_GetUserDataDirectory(userDataDir)) {
 				    MC2_LOG(Io, Debug, "Failed to get user data directory");
+                    // The failing folder is named for the player; a silent exit left them with no clue.
+                    const char* reason = mc2::platform::UserDataDirectoryFailure();
+                    mc2::platform::ShowFatalDialog(*reason ? reason : "MechCommander 2 could not find or create its user data folder.",
+                        !mc2::gate::str<"MC2_SAVE_DIR">().empty());
                     gos_TerminateApplication();
                 }
-    
-                S_snprintf(savePath, sizeof(savePath), "%s" PATH_SEPARATOR "%s" PATH_SEPARATOR, userDataDir, "savegame" );
+
                 // MC2_SAVE_DIR: player-path harness redirect so a scripted run never touches the player's saves.
                 const std::string saveDirOverride = mc2::gate::str<"MC2_SAVE_DIR">();
-                if (!saveDirOverride.empty())
-                    S_snprintf(savePath, sizeof(savePath), "%s" PATH_SEPARATOR, saveDirOverride.c_str());
+                static_assert(sizeof(savePath) == mc2::platform::kSavePathCapacity);
+                if (!mc2::platform::FormatSaveDirectory(savePath, userDataDir, saveDirOverride, PATH_SEPARATOR[0])) {
+                    MC2_LOG(Io, Debug, "Save directory path does not fit in {} bytes", mc2::platform::kSavePathCapacity);
+                    mc2::platform::ShowFatalDialog((std::string("The save folder path is too long for MechCommander 2:\n\n") +
+                        (saveDirOverride.empty() ? userDataDir : saveDirOverride.c_str())).c_str(), !saveDirOverride.empty());
+                    gos_TerminateApplication();
+                }
 
                 MC2_LOG(Io, Debug, "{}", mc2::fmt::safe(savePath));
 
@@ -1186,7 +1197,8 @@ void __stdcall InitializeGameEngine()
 		if constexpr (std::filesystem::path::preferred_separator == '/')
 		    std::replace(nativePath.begin(), nativePath.end(), '\\', '/');
 		std::error_code error;
-		std::filesystem::create_directory(nativePath, error);
+		if (!mc2::platform::EnsureDirectoryUtf8(nativePath, error))
+			MC2_LOG(Io, Debug, "Could not create directory {}: {}", mc2::fmt::safe(nativePath.c_str()), mc2::fmt::safe(error.message().c_str()));
 	}
 
 	//Startup the Office Watson Handler.

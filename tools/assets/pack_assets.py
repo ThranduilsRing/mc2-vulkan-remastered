@@ -987,7 +987,12 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
     overlays = casefold_index(((path, "data/movies/" + path.name)
                                for path in movie_overlay.glob("*.bik", case_sensitive=False) if path.is_file()),
                               "movie overlay") if movie_overlay is not None else {}
-    movie_pack_users = set()
+    # A second prune of the same stage finds the movie copies already gone, so the mods that now rely on the movie ZIP
+    # are kept beside the mod dirs (the campaign zips list their members explicitly and never carry this file).
+    record = Path(next(iter(manifests))).parent / ".release-prune.json" if manifests else None
+    movie_pack_users = set(json.loads(record.read_text(encoding="utf-8"))["movie_pack_users"]
+                           if record is not None and record.is_file() else ())
+    changes = [0]
     fst = {}
     config = root / "system.cfg"
     archives = re.findall(r'(?im)^\s*st\s+File\d+\s*=\s*"([^"\r\n]+\.fst)"',
@@ -1023,6 +1028,7 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
         path = files[mod].pop(rel)
         print(f"[campaign-prune] {mod} {path.stat().st_size} {rule} {rel}")
         path.unlink()
+        changes[0] += 1
 
     # Owner 12-04: a campaign is its released missions. Maps no released campaign FIT plays (for example the MC2X
     # demo missions every MC2X install carries) start only from Solo Missions or the editor, so twins of their mission
@@ -1133,6 +1139,13 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                             or (digests[before] if before in digests else unit_digest(before, rel)) != digest):
                         break
                 else:
+                    # The layers under the parent may already serve these bytes (an earlier core share took the
+                    # parent's own copy): then the twins just go, instead of a second copy in the parent.
+                    below = lookup(loadouts[parent][1:], rel) if ".beauty/" not in rel else None
+                    if below is not None and not below.ktx2 and hashlib.sha256(below.raw()).hexdigest() == digest:
+                        for mod in copies:
+                            drop(mod, rel, "served-by-" + below.layer)
+                        break
                     source = files[copies[0]][rel]
                     dest = mods[parent] / source.relative_to(mods[copies[0]])
                     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1258,10 +1271,6 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                     if lower is not None:
                         drop(mod, rel, f"hd-same-picture-as-{lower}")
 
-        prune_colormaps()
-        prune_terrain_normals()
-        prune_base_hd()
-
         def prune(mod, parents, *, compare_base=False):
             for rel, path in list(files[mod].items()):
                 key = release_key(rel)
@@ -1333,20 +1342,30 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                         movie_pack_users.add(mod)  # now served by mc2-movies.zip only
                     drop(mod, rel, rule)
 
-        for mod in sorted(mods.keys() - {*families, "compat-core"}):
-            # Owner 12-04: a campaign also drops what base serves where no compat layer overrides the path.
-            prune(mod, loadouts[mod][1:], compare_base=True)
-        for family in families:
-            if family in mods:
-                prune(family, loadouts[family][1:], compare_base=True)
-        if core in mods:
-            prune(core, [], compare_base=True)
-        for family in families:
-            if family in mods:
-                # A narrower family layer (reap-compat over mc2x-compat) is one more member of its base family.
-                share(sorted(mod for mod in mods.keys() - {family, core} if family in deps[mod]), family)
-        if core in mods:
-            share([family for family in families if core in deps.get(family, [])], core)
+        # Repeat until a round changes nothing, so pruning the result again is a no-op: a core share can empty a family
+        # path that a later round fills from its campaigns, or leave a campaign copy that a lower layer now serves.
+        # Every round that changes anything removes files, so this ends.
+        while True:
+            start = changes[0]
+            prune_colormaps()
+            prune_terrain_normals()
+            prune_base_hd()
+            for mod in sorted(mods.keys() - {*families, "compat-core"}):
+                # Owner 12-04: a campaign also drops what base serves where no compat layer overrides the path.
+                prune(mod, loadouts[mod][1:], compare_base=True)
+            for family in families:
+                if family in mods:
+                    prune(family, loadouts[family][1:], compare_base=True)
+            if core in mods:
+                prune(core, [], compare_base=True)
+            for family in families:
+                if family in mods:
+                    # A narrower family layer (reap-compat over mc2x-compat) is one more member of its base family.
+                    share(sorted(mod for mod in mods.keys() - {family, core} if family in deps[mod]), family)
+            if core in mods:
+                share([family for family in families if core in deps.get(family, [])], core)
+            if changes[0] == start:
+                break
         # No consumer may read a .beauty dir split across two layers (see unit_digest).
         for camp, layers in loadouts.items():
             winner, owner = set(), {}
@@ -1357,6 +1376,8 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                         folder = key.rsplit("/", 1)[0]
                         if owner.setdefault(folder, mod) != mod:
                             raise ValueError(f"{camp}: {folder} split across {owner[folder]} and {mod}")
+    if record is not None:
+        record.write_text(json.dumps({"movie_pack_users": sorted(movie_pack_users & set(mods))}), encoding="utf-8")
     # rel01 review (Astra 10): mods whose movie copy now comes only from the movie ZIP (their own or a dependency's)
     # declare that ZIP as a requirement (.release-campaigns.json "movie_pack"; the install check enforces it).
     return {"movie_pack": sorted(mod for mod, layers in loadouts.items() if movie_pack_users & set(layers))}
@@ -1832,7 +1853,9 @@ def pack_release_base(root, source_paks):
                 raise ValueError("Stock pak and configured root FSTs cover different archives")
             for fst, source in zip(configured, stock_sources):
                 entries = mc2pak.fst_entries(fst)
-                if mc2pak.source(fst, entries) != source:
+                if "sha256" not in source:
+                    raise ValueError(f"Stock pak records no full digest of {fst.name}; re-pack it")
+                if not mc2pak.source_matches(source, fst, entries):
                     raise ValueError(f"Stock pak does not match {fst.name}")
                 missing = [entry[3] for entry in entries if mc2pak.key(entry[3]) not in index]
                 if missing:

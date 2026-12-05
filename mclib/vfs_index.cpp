@@ -126,10 +126,8 @@ std::string stripSizeDir(const std::string& k)
 // Recursive loose scan under dir (physical, trailing '/'); rel is the logical prefix ("data/").
 void scanLoose(Index& ix, const std::string& dir, const std::string& rel, size_t& count)
 {
-	for (const auto& leaf : mc2::platform::GlobLooseFiles(dir.c_str(), "*")) {
+	for (const auto& [leaf, info] : mc2::platform::ListDirectory(dir.c_str())) {
 		if (leaf[0] == '.') continue;
-		mc2::platform::PathInfo info;
-		if (!mc2::platform::QueryPath((dir + leaf).c_str(), &info)) continue;
 		if (info.type == mc2::platform::PathType::Directory) {
 			scanLoose(ix, dir + leaf + "/", rel + leaf + "/", count);
 		} else {
@@ -349,11 +347,18 @@ void buildLocked()
 			auto& names = declaredPacks[id];
 			for (std::string name; list >> name; ) names.push_back(std::move(name));
 		}
-		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount, bool sound = false) {
+		// A pack named in a mod's .release-packs that is not on disk would otherwise drop that mod's assets without a trace.
+		std::set<std::string> reportedMissing;
+		auto mountPack = [&](const std::filesystem::path& file, Provider prov, std::string_view mount, bool sound = false, bool declared = false) {
 			auto pak = sound ? soundPak : std::shared_ptr<PakZip>{};
 			if (!sound) {
 				std::error_code ec;
-				if (!std::filesystem::is_regular_file(file, ec)) return;
+				if (!std::filesystem::is_regular_file(file, ec)) {
+					if (declared && reportedMissing.insert(file.generic_string()).second)
+						mc2::fmt::print_out("[PAK] declared pack missing {} for {}\n", mc2::fmt::safe(file.generic_string().c_str()),
+						                    mc2::fmt::safe(std::string(mount).c_str()));
+					return;
+				}
 				pak = std::make_shared<PakZip>(file.string());
 			}
 			if (!pak) return;
@@ -438,12 +443,12 @@ void buildLocked()
 							    n.find_first_not_of("0123456789", prefix.size()) == std::string_view::npos;
 						};
 						if (name == "mod" || numbered(name, "mod-"))
-							mountPack(mod / (std::string(name) + ".mc2pak"), Provider::Mod, modId);
+							mountPack(mod / (std::string(name) + ".mc2pak"), Provider::Mod, modId, false, true);
 						else if (numbered(name, "paks/shared-") || (name.starts_with("paks/shared-") &&
 						    name.find('-', std::string_view("paks/shared-").size()) != std::string_view::npos &&
 						    numbered(name.substr(0, name.find_last_of('-')), "paks/shared-") &&
 						    numbered(name.substr(name.find_last_of('-')), "-")))
-							mountPack(std::string(name) + ".mc2pak", Provider::Mod, modId);
+							mountPack(std::string(name) + ".mc2pak", Provider::Mod, modId, false, true);
 					}
 					continue;
 				}
@@ -531,6 +536,16 @@ void invalidate()
 	g_index.built = false;
 	g_generation.fetch_add(1, std::memory_order_relaxed);
 }
+
+void internal::publishModLayers(const std::function<void()>& swap)
+{
+	std::lock_guard<std::mutex> lk(g_indexMutex);
+	swap();
+	g_index.built = false;
+	g_generation.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::unique_lock<std::mutex> internal::lockModLayers() { return std::unique_lock<std::mutex>(g_indexMutex); }
 
 Stats stats()
 {

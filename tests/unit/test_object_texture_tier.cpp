@@ -1,5 +1,8 @@
 #include "doctest.h"
+#include <initializer_list>
 #include "object_texture_tier.h"
+
+#include <initializer_list>
 
 TEST_CASE("object texture tier: prefs clamp to the shipped 32/64/128 tiers") {
     for (const long shipped : {32L, 64L, 128L}) CHECK(mc2::clampObjectTextureTier(shipped) == shipped);

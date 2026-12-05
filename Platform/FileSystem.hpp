@@ -24,6 +24,16 @@ struct PathInfo {
     std::uint64_t size;
 };
 bool QueryPath(const char* path, PathInfo* info = nullptr);
+
+// The direct children of directory (no "." or ".."), in GlobLooseFiles(directory, "*") order, each carrying the
+// type, size and last-write time QueryPath reports (files straight from the listing). Recursive walks use this instead of
+// GlobLooseFiles + QueryPath per entry: one directory read per directory rather than one path query per file
+// (a per-file query made the 19K-file compat-core walk ~40x slower and stalled the main thread on a mod switch).
+struct DirectoryEntry {
+    std::string name;
+    PathInfo info;
+};
+std::vector<DirectoryEntry> ListDirectory(const char* directory);
 bool IsLooseFile(const char* path);
 bool RemovePath(const char* path);
 void CreateSaveDirectory(const char* path);
@@ -48,5 +58,7 @@ void LoadDataFromRegistry(const char* keyName, void* data, std::uint32_t* size, 
 void SaveDataToRegistry(const char* keyName, void* data, std::uint32_t size);
 // gos_GetUserDataDirectory: per-user config directory (created when missing) into userDir; false on failure.
 bool GetUserDataDirectory(std::span<char> userDir);
+// Player-readable reason (naming the folder) for the last GetUserDataDirectory failure; empty when it did not fail.
+const char* UserDataDirectoryFailure();
 
 } // namespace mc2::platform

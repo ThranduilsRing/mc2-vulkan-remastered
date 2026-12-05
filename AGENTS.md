@@ -20,5 +20,7 @@ Other tools: `tools/menu_oracle.py` (needs the user's visible desktop), `tools/l
 (free compbas ordinals), `tools/mc2x_import/fst.py` (FST extraction).
 
 Rules: RelWithDebInfo only. Features ship default-ON or not at all (gates are temporary kill-switches).
-Offline checks (`scripts/check-contracts.sh`, doctest tier) green before engine changes land.
+Before any merge, pass [CONTRIBUTING.md](CONTRIBUTING.md) "Before you merge": `py -3 scripts/lane_finish_check.py`
+(all targets, full `scripts/tests` pytest, `scripts/check-contracts.sh`) PASS at your final commit; fix any test
+your change makes stale in the same change.
 Mod installs in `A:/Games/mc2-opengl/` must keep working.

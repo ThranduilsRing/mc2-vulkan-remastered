@@ -10,7 +10,7 @@ same feature-mask language (slope / curvature / cliff / flat / shoreline).
 | Slice | Status | What |
 |---|---|---|
 | **B1 MISSION-TERRAIN-ANALYZER-1** | ✅ DONE | read-only `.pak`+`.fit` → debug masks + report. No writes. |
-| B4 TERRAIN-SLOPE-BIAS-VISUAL-1 | next | terrain-shader (`shaders/vulkan/`) slopeZ rock/cliff bias + veg suppress, default-OFF gate |
+| B4 TERRAIN-SLOPE-BIAS-VISUAL-1 | next | terrain-shader (`shaders/vulkan/`) slopeZ rock/cliff bias + veg suppress; planned (a feature ships ON, any gate is only a kill-switch) |
 | B2 SIDECAR-FORMAT-1 | gated on B1 trust | baseHash + reversible delta package |
 | B3 SMOOTH-PASS-1 | gated on B2 | protection-weighted height edit, applied via `patch_pak` in `tools/terrain_gen/pak_exporter.py` |
 
