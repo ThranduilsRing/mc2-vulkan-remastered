@@ -126,10 +126,8 @@ std::string stripSizeDir(const std::string& k)
 // Recursive loose scan under dir (physical, trailing '/'); rel is the logical prefix ("data/").
 void scanLoose(Index& ix, const std::string& dir, const std::string& rel, size_t& count)
 {
-	for (const auto& leaf : mc2::platform::GlobLooseFiles(dir.c_str(), "*")) {
+	for (const auto& [leaf, info] : mc2::platform::ListDirectory(dir.c_str())) {
 		if (leaf[0] == '.') continue;
-		mc2::platform::PathInfo info;
-		if (!mc2::platform::QueryPath((dir + leaf).c_str(), &info)) continue;
 		if (info.type == mc2::platform::PathType::Directory) {
 			scanLoose(ix, dir + leaf + "/", rel + leaf + "/", count);
 		} else {
@@ -528,6 +526,14 @@ uint64_t generation() { return g_generation.load(std::memory_order_relaxed); }
 void invalidate()
 {
 	std::lock_guard<std::mutex> lk(g_indexMutex);
+	g_index.built = false;
+	g_generation.fetch_add(1, std::memory_order_relaxed);
+}
+
+void internal::publishModLayers(const std::function<void()>& swap)
+{
+	std::lock_guard<std::mutex> lk(g_indexMutex);
+	swap();
 	g_index.built = false;
 	g_generation.fetch_add(1, std::memory_order_relaxed);
 }

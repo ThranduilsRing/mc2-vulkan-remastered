@@ -228,6 +228,29 @@ TEST_CASE("active mod override wins over loose base data (mods/ resolution order
 	_putenv_s(kEnvRebuildCache, "");
 }
 
+TEST_CASE("a mod mount publishes its layer set in one step: one index invalidation per mount")
+{
+	// A worker's lookup during a mount must see the previous layer set, never a half-built one: the mount builds off to the side
+	// and swaps under the index lock, so the merged index is invalidated exactly once (it was invalidated before and after).
+	_putenv_s(kEnvRebuildCache, "1");
+	buildModTree();
+	setActiveMod(kModId);
+	const auto before = mc2::vfs::generation();
+	InitModSearchPaths(kModsRoot);
+	CHECK(mc2::vfs::generation() == before + 1);
+	REQUIRE(LookupModOwner(kRelDataPath) != nullptr);
+	CHECK(strcmp(LookupModOwner(kRelDataPath), kModId) == 0);
+
+	setActiveMod(nullptr);
+	const auto stock = mc2::vfs::generation();
+	InitModSearchPaths(kModsRoot);
+	CHECK(mc2::vfs::generation() == stock + 1);
+	CHECK(LookupModOwner(kRelDataPath) == nullptr);
+
+	removeModTree();
+	_putenv_s(kEnvRebuildCache, "");
+}
+
 TEST_CASE("mod search is gated: absolute paths and .. are never mod-resolved")
 {
 	_putenv_s(kEnvRebuildCache, "1");

@@ -2,6 +2,7 @@
 #define NOMINMAX
 #include <SDL3/SDL_timer.h>
 #include <SDL3/SDL_thread.h>
+#include <SDL3/SDL_time.h>
 #include <windows.h>
 #include <timeapi.h>
 #include <psapi.h>
@@ -17,6 +18,7 @@
 #include <thread>
 #include "../Clock.hpp"
 #include "../Crash.hpp"
+#include "../FileSystem.hpp"
 #include "../Thread.hpp"
 #include "../Memory.hpp"
 #include "../Process.hpp"
@@ -126,6 +128,45 @@ std::optional<int> OtherGameProcesses() {
 }
 [[noreturn]] void ExitImmediately(std::uint32_t code) { TerminateProcess(GetCurrentProcess(), code); std::_Exit(static_cast<int>(code)); }
 void OpenFolder(const wchar_t* path) { ShellExecuteW(nullptr, L"open", path, nullptr, nullptr, SW_SHOWNORMAL); }
+
+// Same enumeration SDL_GlobDirectory runs (FindFirstFileExW over "<dir>\*", UTF-8 names, "." and ".." dropped), so the
+// order matches GlobLooseFiles; type, size and time come from the find data with SDL_GetPathInfo's rules and units.
+std::vector<DirectoryEntry> ListDirectory(const char* directory)
+{
+    std::vector<DirectoryEntry> entries;
+    std::string pattern = directory ? directory : "";
+    while (!pattern.empty() && (pattern.back() == '/' || pattern.back() == '\\')) pattern.pop_back();
+    pattern += "\\*";
+    const int wideCount = MultiByteToWideChar(CP_UTF8, 0, pattern.c_str(), -1, nullptr, 0);
+    if (wideCount <= 0) return entries;
+    std::wstring widePattern(static_cast<std::size_t>(wideCount), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, pattern.c_str(), -1, widePattern.data(), wideCount);
+
+    WIN32_FIND_DATAW found;
+    const HANDLE find = FindFirstFileExW(widePattern.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (find == INVALID_HANDLE_VALUE) return entries;
+    do {
+        const wchar_t* name = found.cFileName;
+        if (name[0] == L'.' && (name[1] == L'\0' || (name[1] == L'.' && name[2] == L'\0'))) continue;
+        const int bytes = WideCharToMultiByte(CP_UTF8, 0, name, -1, nullptr, 0, nullptr, nullptr);
+        if (bytes <= 1) continue;
+        DirectoryEntry entry;
+        entry.name.resize(static_cast<std::size_t>(bytes - 1));
+        WideCharToMultiByte(CP_UTF8, 0, name, -1, entry.name.data(), bytes, nullptr, nullptr);
+        const DWORD attributes = found.dwFileAttributes;
+        if (attributes & FILE_ATTRIBUTE_DIRECTORY) {
+            entry.info.type = PathType::Directory;
+            entry.info.size = 0;
+        } else {
+            entry.info.type = (attributes & (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_DEVICE)) ? PathType::Other : PathType::File; // SDL_GetPathInfo's split
+            entry.info.size = (static_cast<std::uint64_t>(found.nFileSizeHigh) << 32) | found.nFileSizeLow;
+        }
+        entry.info.modified = SDL_TimeFromWindows(found.ftLastWriteTime.dwLowDateTime, found.ftLastWriteTime.dwHighDateTime);
+        entries.push_back(std::move(entry));
+    } while (FindNextFileW(find, &found));
+    FindClose(find);
+    return entries;
+}
 }
 
 namespace mc2::platform { [[noreturn]] void RaiseFatalVerification() { RaiseException(0xE0564631, EXCEPTION_NONCONTINUABLE, 0, nullptr); ExitImmediately(0xE0564631); } }

@@ -1,5 +1,6 @@
 // vfs_internal.h -- the mod layer's state as seen by the mc2::vfs index (vfs_index.cpp). Defined in vfs.cpp.
 #pragma once
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -18,4 +19,6 @@ bool allowsPackedModEntry(std::string_view modId, std::string_view key);
 const std::string& modsAbsRoot();                                                     // absolute mods root, trailing '/'
 bool shouldSearchMods(std::string_view fileName);
 bool isAbsolutePath(std::string_view p);
+// Swap a freshly built mod layer into the state above while holding the index lock, then invalidate the index (defined in vfs_index.cpp).
+void publishModLayers(const std::function<void()>& swap);
 } // namespace mc2::vfs::internal
