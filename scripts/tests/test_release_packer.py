@@ -236,7 +236,10 @@ def _cut(tmp_path: Path, name: str, exe: bytes, flagged=(), mtime=None) -> list[
             os.utime(path, (mtime, mtime))
     return packer.write_parts(packer.base_entries(stage), tmp_path / f"{name}-out", "mc2-base", _notices(tmp_path),
                               cap=14000, first_reserve=500,
-                              volatile=lambda n: packer.is_volatile(n, tuple(flagged)), notice_parts="last")[0]
+                              volatile=lambda n: packer.is_volatile(n, tuple(flagged)))[0]
+
+
+NOTICE_NAMES = {"license.txt", "licenses/x.txt"}
 
 
 def test_volatile_names_are_the_engine_build_the_guides_and_the_flagged_data():
@@ -255,13 +258,14 @@ def test_the_split_puts_every_volatile_file_in_the_last_part_and_a_changed_engin
     assert len(first) == len(second) >= 2
     for part in first[:-1] + second[:-1]:
         names = zipfile.ZipFile(part).namelist()
-        assert names and all(not packer.is_volatile(n) for n in names), names
+        assert names and all(not packer.is_volatile(n) for n in names if n not in NOTICE_NAMES), names
+        assert NOTICE_NAMES <= set(names)   # every zip carries the licence files (the install gate requires it)
     last = set(zipfile.ZipFile(first[-1]).namelist())
     assert {"mc2.exe", "shaders/vulkan/a.spv", "license.txt", "licenses/x.txt"} <= last
     for a, b in zip(first[:-1], second[:-1]):   # stable parts: byte-identical, timestamps inside the zip included
         assert a.read_bytes() == b.read_bytes()
     assert first[-1].read_bytes() != second[-1].read_bytes()
-    every = [n for part in first for n in zipfile.ZipFile(part).namelist()]
+    every = [n for part in first for n in zipfile.ZipFile(part).namelist() if n not in NOTICE_NAMES]
     assert len(every) == len(set(every))
 
 

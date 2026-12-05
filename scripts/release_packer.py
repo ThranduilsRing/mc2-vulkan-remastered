@@ -178,7 +178,7 @@ def write_parts(entries: list[Entry], out_dir: Path, stem: str, notices: list[En
     Default: the licence notices ride in every part and part 1 keeps room for the guides. With `volatile` (a name
     predicate) the stable entries are planned first into the leading parts and every volatile entry, the notices and
     the guides land together in the LAST part with whatever stable remainder fits, so the earlier parts are final once
-    the inputs are frozen. notice_parts is "all", "last" or "none"."""
+    the inputs are frozen. notice_parts is "all" (the release gate wants the licence files in every zip), "last" or "none"."""
     taken = {e.name.casefold() for e in notices}
     entries = [e for e in entries if e.name.casefold() not in taken]
     with concurrent.futures.ThreadPoolExecutor(jobs or os.cpu_count() or 4) as pool:
@@ -194,7 +194,8 @@ def write_parts(entries: list[Entry], out_dir: Path, stem: str, notices: list[En
         stable = [i for i in range(len(entries)) if i not in flat_set]
         flagged_cost = sum(costs[i] for i in flat if entries[i].name.casefold().startswith(STABLE_ROOTS))
         plan = [[stable[j] for j in part] for part in
-                plan_split([costs[i] for i in stable], VOLATILE_RESERVE + flagged_cost, cap)]
+                plan_split([costs[i] for i in stable], VOLATILE_RESERVE + flagged_cost, cap,
+                           fixed_each=fixed if notice_parts == "all" else 0)]
         plan[-1] = sorted(plan[-1] + flat)
         last_cost = sum(costs[i] for i in plan[-1]) + first_reserve + (fixed if notice_parts != "none" else 0)
         if last_cost > cap:
@@ -243,7 +244,7 @@ def pack_base(stage: Path, out_dir: Path, flagged: tuple[str, ...] | None = None
     """The base game: frozen data and paks first, the still-changing engine files together in the last part."""
     flagged = (flagged_from_env() if flagged is None else flagged) + tuple(LATE_DATA)
     paths, _ = write_parts(base_entries(stage), out_dir, BASE_STEM, notice_entries(),
-                           volatile=lambda name: is_volatile(name, flagged), notice_parts="last")
+                           volatile=lambda name: is_volatile(name, flagged))
     return paths
 
 
