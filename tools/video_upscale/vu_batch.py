@@ -137,11 +137,11 @@ def process(x, gpu):
     sh(["ffmpeg", "-v", "error", "-y", "-framerate", fps, "-i", str(wd / "src/%06d.png"), "-c:v", "ffv1", str(wd / "in.mkv")])
     res = min(tw, th)
     ok = False
-    for vt, bl in ((512, 24), (256, 30)):
+    for vt, bl in ((256, 30), (512, 24)):  # 512/24 OOMs at chunk boundaries on 8 GB cards; 256/30 is as fast and reliable
         shutil.rmtree(wd / "sr", ignore_errors=True)
         rc = run_seedvr2(gpu, wd / "in.mkv", wd / "sr", res, log, vt, bl)
         outf = sorted(glob.glob(str(wd / "sr/**/*.png"), recursive=True))
-        if rc == 0 and len(outf) == x["frames"]: ok = True; rec["settings_used"] = dict(vae_tile=vt, blocks_to_swap=bl, attempt=1 if vt == 512 else 2, first_attempt_failed=vt != 512); break
+        if rc == 0 and len(outf) == x["frames"]: ok = True; rec["settings_used"] = dict(vae_tile=vt, blocks_to_swap=bl, attempt=1 if vt == 256 else 2, first_attempt_failed=vt != 256); break
         print(st, "attempt failed rc", rc, "frames", len(outf), flush=True)
     if not ok: return fail("seedvr2 failed or frame count mismatch")
     t_sr = time.time() - t0

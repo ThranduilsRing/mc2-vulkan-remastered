@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Hard-link a frame range of a clip's SeedVR2 output (work/<clip>/sr/in/in_NNNNNN.png) into keep/<clip>/ as it appears, so the
 # batch's cleanup (rmtree of work/<clip>) does not destroy frames needed for later compositing (CINEMA1 map re-lettering).
 # usage: keep_frames.sh <clip> <first_idx0> <last_idx0>    (0-based frame indices)
