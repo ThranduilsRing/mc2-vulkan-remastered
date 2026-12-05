@@ -580,8 +580,8 @@ void main() {
             float tanS = length(mv_coarseGradient);
             float nSlow = fbm(v_worldPos.xy * 0.017 + 3.0, 2), nFine = fbm(v_worldPos.xy * 0.063 + 11.0, 2);
             float runS = max(aboveS, 0.0) / max(tanS, 0.05);
-            float rise = 1.0 - smoothstep(1.2 * SAND_BAND, 6.0 * SAND_BAND, aboveS + (nFine * 1.7 + nSlow * 1.4) * SAND_BAND);
-            float reach = 1.0 - smoothstep(30.0 * SAND_BAND, 140.0 * SAND_BAND, runS + (nSlow * 36.0 + nFine * 14.0) * SAND_BAND);
+            float rise = 1.0 - smoothstep(1.0 * SAND_BAND, 5.0 * SAND_BAND, aboveS + (nFine * 1.7 + nSlow * 1.4) * SAND_BAND);
+            float reach = 1.0 - smoothstep(22.0 * SAND_BAND, 95.0 * SAND_BAND, runS + (nSlow * 36.0 + nFine * 14.0) * SAND_BAND);
             float gentle = 1.0 - smoothstep(0.23, 0.42, tanS);
             float dry = smoothstep(0.12, 0.55, clamp(materialW.x + materialW.z + 0.35 * materialW.y, 0.0, 1.0));
             float sub = 1.0 - smoothstep(4.0, 40.0, -aboveS);
