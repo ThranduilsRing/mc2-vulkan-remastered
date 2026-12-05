@@ -25,6 +25,12 @@ ISSUE_10_OBJECTIVES = {"mc2_03": (2, 3), "mc2_17": (5,), "mc2_18": (6,)}
 CELLS_PER_WORLD_UNIT = 3 / 128
 
 
+# WarriorStatus values carried in the [MOVER v2] order field: 3 ejected, 4 dead.
+WARRIOR_GONE_STATUSES = (3, 4)
+# Two terrain cells of travel before death proves the unit followed its path.
+MOVED_MIN_UNITS = 85.0
+
+
 def patrol_cell(x, y):
     return int(x * CELLS_PER_WORLD_UNIT // 1), int(-y * CELLS_PER_WORLD_UNIT // 1)
 
@@ -89,8 +95,14 @@ def check_waypoints(text, mission, ai, seconds):
         print(f"[SCRIPTED_MOVE] {mission} ai={ai} part={part} mover={mover_id} unit={name!r} waypoint={x},{y} "
               f"arrival={arrival} closest={closest:.1f} travel={travel:.1f} orders={orders} steps={steps} "
               f"first_order={first_order} last={positions[-1][0] if positions else None} "
-              f"verdict={'PASS' if arrival is not None else 'FAIL'}", flush=True)
-        passed &= arrival is not None
+              f"verdict={'PASS' if arrival is not None else 'NO_ARRIVAL'}", flush=True)
+        # A unit the player's lance ejects or destroys en route cannot arrive: that is combat, not a stalled
+        # move. It still has to have held a path and left its spawn, so a frozen unit stays a failure.
+        gone = next((t for t, _, _, status, _ in positions if status in WARRIOR_GONE_STATUSES), None)
+        moved = steps > 0 and travel >= MOVED_MIN_UNITS
+        ok = arrival is not None or (gone is not None and moved)
+        print(f"[SCRIPTED_MOVE_RESULT] {mission} ai={ai} part={part} gone_at={gone} moved={moved} ok={ok}", flush=True)
+        passed &= ok
     return passed
 
 
