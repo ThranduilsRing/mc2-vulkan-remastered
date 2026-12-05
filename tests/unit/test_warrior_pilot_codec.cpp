@@ -163,6 +163,24 @@ TEST_CASE("save fields: single-destination move orders retain their implicit way
     CHECK(loaded.points[3] == 0.0f);
 }
 
+TEST_CASE("save fields: a zero-waypoint withdraw order keeps its destination") {
+    MechWarriorData sample{}, restored{};
+    auto& order = sample.curTacOrder;
+    order.code = TACTICAL_ORDER_WITHDRAW;
+    order.moveParams.wayPath.numPoints = 0;
+    order.moveParams.wayPath.points[0] = 120.0f;
+    order.moveParams.wayPath.points[1] = -45.0f;
+    order.moveParams.wayPath.points[2] = 7.0f;
+    REQUIRE(mc2::save::canonicalizeWarrior(sample));
+    SavedQueueTargets targets, restoredTargets;
+    const auto bytes = mc2::save::encodeWarriorRecord({sample, targets});
+    REQUIRE(mc2::save::decodeWarriorRecord(bytes, restored, restoredTargets));
+    const auto& loaded = restored.curTacOrder.moveParams.wayPath;
+    CHECK(loaded.points[0] == 120.0f);
+    CHECK(loaded.points[1] == -45.0f);
+    CHECK(loaded.points[2] == 7.0f);
+}
+
 TEST_CASE("save fields: pending commander jump and running capture retain implicit fields") {
     MechWarriorData sample{}, restored{};
     fillAll(sample);
