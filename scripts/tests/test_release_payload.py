@@ -220,7 +220,6 @@ def test_base_only_install_fails_on_a_tree_defect_before_any_smoke(tmp_path, mon
 
 
 def _promote(tmp_path, final_files, cut_files):
-    import shutil
     import subprocess
     script = (release.REPO_ROOT / "scripts/build_release.sh").read_text(encoding="utf-8")
     function = script[script.index("promote_release_set() {"):].split("\n}\n", 1)[0] + "\n}\n"
@@ -229,9 +228,11 @@ def _promote(tmp_path, final_files, cut_files):
         for name in names:
             (directory / name).parent.mkdir(parents=True, exist_ok=True)
             (directory / name).write_text(f"{directory.name}:{name}")
-    bash = shutil.which("bash") or r"C:\Program Files\Git\bin\bash.exe"
-    subprocess.run([bash, "-c", f'set -euo pipefail\n{function}\npromote_release_set "$1" "$2"',
-                    "bash", cut.as_posix(), final.as_posix()], check=True)
+    from tools.lane_merge import git_bash   # a bare "bash" from a Python child is the WSL launcher, not Git Bash
+    program = "set -euo pipefail\n" + function + '\npromote_release_set "$1" "$2"'
+    subprocess.run([git_bash(), "-c", program,
+                    "bash", cut.as_posix(), final.as_posix()], check=True,
+                   **release.console_child.child_kwargs(redirected=True))
     return final, cut
 
 
