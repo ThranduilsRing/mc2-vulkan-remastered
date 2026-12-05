@@ -112,27 +112,51 @@ inline uint64_t tileKey(const float pos[3], uint32_t packed, float farDistance) 
     return h ? h : 1;
 }
 
-// Picks up to kTiles coned pool lights nearest the camera (MC2 XY), keeps static lights in the tiles they held last frame
-// (so its baked static casters stay valid) and writes tile+1 into bits 4-7 of the chosen records. `enabled` false clears
-// every tile (no record then carries a tile). Light = gos_terrain_lighting::GpuTerrainLight.
+// Mover (mech) lamps hold at most half the tiles while static lamps want them: a squad's lamps near the camera would
+// otherwise push every building lamp out of the atlas.
+inline constexpr uint32_t kMaxMoverTiles = kTiles / 2;
+// A mover lamp keeps last frame's tile when it is this close (MC2 units) to that tile's lamp: its tile then re-bakes only
+// when it has moved past kContactRebakeMove (vulkan_shadow_island_live.cpp), not every time the movers reshuffle.
+inline constexpr float kMoverStick = 8.0f;
+// A night mech lamp's tile re-bakes its static casters once the lamp has moved this far (MC2 units) or its aim, cone or reach
+// changed. The receivers' depth bias (lpa_localShadow: 3 + 0.06 z) covers the stale lamp offset in between.
+inline constexpr float kContactRebakeMove = 0.5f;
+
+// Picks up to kTiles coned pool lights nearest the camera (MC2 XY), at most kMaxMoverTiles of them mover lamps while static
+// lamps fill the rest, keeps static lights in the tiles they held last frame (so its baked static casters stay valid) and
+// mover lamps in the tile of their lamp's last position, and writes tile+1 into bits 4-7 of the chosen records. `enabled`
+// false clears every tile (no record then carries a tile). Light = gos_terrain_lighting::GpuTerrainLight.
 template <class Light>
 inline void selectTiles(std::span<Light> lights, float camX, float camY, bool enabled) {
     const uint32_t count = static_cast<uint32_t>(lights.size());
     struct Cand { uint32_t index; float d2; uint64_t key; int tile; };
-    Cand best[kTiles];
-    uint32_t nBest = 0;
+    Cand stat[kTiles], mov[kTiles];
+    uint32_t nStat = 0, nMov = 0;
+    const auto offer = [](Cand* list, uint32_t& n, const Cand& c) {
+        if (n < kTiles) { list[n++] = c; return; }
+        uint32_t worst = 0;
+        for (uint32_t k = 1; k < n; ++k) if (list[k].d2 > list[worst].d2) worst = k;
+        if (c.d2 < list[worst].d2) list[worst] = c;
+    };
     if (enabled) {
         for (uint32_t i = 0; i < count; ++i) {
             const uint32_t lt = lights[i].lightType;
             if ((lt & 0xFu) == 0u || (lt >> 24) == 0u || lights[i]._pad1 > 0.5f) continue;
             const float dx = lights[i].position[0] - camX, dy = lights[i].position[1] - camY;
             const Cand c{i, dx * dx + dy * dy, 0, -1};
-            if (nBest < kTiles) { best[nBest++] = c; continue; }
-            uint32_t worst = 0;
-            for (uint32_t k = 1; k < nBest; ++k) if (best[k].d2 > best[worst].d2) worst = k;
-            if (c.d2 < best[worst].d2) best[worst] = c;
+            if ((lt & kMoverLampBit) != 0u) offer(mov, nMov, c); else offer(stat, nStat, c);
         }
     }
+    // The fair share: movers take up to half, or more when too few static lamps are near; the nearest of each class win.
+    const auto byDistance = [](const Cand& a, const Cand& b) { return a.d2 < b.d2; };
+    std::sort(stat, stat + nStat, byDistance);
+    std::sort(mov, mov + nMov, byDistance);
+    const uint32_t movTake = std::min(nMov, std::max(kMaxMoverTiles, kTiles - std::min(nStat, kTiles)));
+    const uint32_t statTake = std::min(nStat, kTiles - movTake);
+    Cand best[kTiles];
+    uint32_t nBest = 0;
+    for (uint32_t k = 0; k < statTake; ++k) best[nBest++] = stat[k];
+    for (uint32_t k = 0; k < movTake; ++k) best[nBest++] = mov[k];
     bool kept[kTiles] = {};
     for (uint32_t k = 0; k < nBest; ++k) {
         const Light& L = lights[best[k].index];
@@ -141,6 +165,25 @@ inline void selectTiles(std::span<Light> lights, float camX, float camY, bool en
         best[k].key = tileKey(L.position, L.lightType, L.farDistance);
         for (uint32_t t = 0; t < kTiles; ++t)
             if (!kept[t] && g_tiles[t].used && !g_tiles[t].mover && g_tiles[t].key == best[k].key) { best[k].tile = static_cast<int>(t); kept[t] = true; break; }
+    }
+    for (uint32_t k = 0; k < nBest; ++k) {
+        const Light& L = lights[best[k].index];
+        if ((L.lightType & kMoverLampBit) == 0u) continue;
+        int nearest = -1;
+        float nearestD2 = kMoverStick * kMoverStick;
+        for (uint32_t t = 0; t < kTiles; ++t) {
+            if (kept[t] || !g_tiles[t].used || !g_tiles[t].mover) continue;
+            const float dx = g_tiles[t].pos[0] - L.position[0], dy = g_tiles[t].pos[1] - L.position[1], dz = g_tiles[t].pos[2] - L.position[2];
+            const float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < nearestD2) { nearestD2 = d2; nearest = static_cast<int>(t); }
+        }
+        if (nearest < 0) continue;
+        Tile& T = g_tiles[nearest];
+        T.pos[0] = L.position[0]; T.pos[1] = L.position[1]; T.pos[2] = L.position[2];
+        T.packedType = L.lightType & ~0xF0u;
+        T.farDistance = L.farDistance;
+        best[k].tile = nearest;
+        kept[nearest] = true;
     }
     for (uint32_t k = 0; k < nBest; ++k) {
         if (best[k].tile >= 0) continue;
@@ -165,19 +208,23 @@ inline void selectTiles(std::span<Light> lights, float camX, float camY, bool en
             lights[best[k].index].lightType = (lights[best[k].index].lightType & ~0xF0u) | ((static_cast<uint32_t>(best[k].tile) + 1u) << 4);
 }
 
-// The static casters that can shadow tile `T`: within its reach and not behind its aim, grouped by type id (indices into `leaves`).
-// Leaf = GpuStaticPropInstance (modelMatrix in the Stuff frame, typeID).
+// A night mech lamp's tile keeps the caster list it picked while its lamp stays within this distance (MC2 units) of where it
+// picked: the list is picked with this much extra reach, so it holds every caster the lamp can reach from anywhere in between.
+inline constexpr float kCasterCacheMove = 16.0f;
+
+// The static casters that can shadow tile `T`: within its reach (plus `margin`) and not behind its aim, grouped by type id
+// (indices into `leaves`). Leaf = GpuStaticPropInstance (modelMatrix in the Stuff frame, typeID).
 template <class Leaf>
-inline void pickTileCasters(const std::vector<Leaf>& leaves, const Tile& T, std::vector<uint32_t>& pick) {
+inline void pickTileCasters(const std::vector<Leaf>& leaves, const Tile& T, std::vector<uint32_t>& pick, float margin = 0.0f) {
     float aim[3];
     decodeAim(T.packedType, aim);
-    const float reach = T.farDistance + 40.0f;
+    const float reach = T.farDistance + 40.0f + margin;
     pick.clear();
     for (uint32_t i = 0; i < leaves.size(); ++i) {
         const float* m = leaves[i].modelMatrix;
         const float d[3] = {-m[3] - T.pos[0], m[11] - T.pos[1], m[7] - T.pos[2]};   // Stuff -> MC2 (-x, z, y)
         if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach) continue;
-        if (d[0] * aim[0] + d[1] * aim[1] + d[2] * aim[2] < -40.0f) continue;
+        if (d[0] * aim[0] + d[1] * aim[1] + d[2] * aim[2] < -40.0f - margin) continue;
         pick.push_back(i);
     }
     std::sort(pick.begin(), pick.end(), [&](uint32_t a, uint32_t b) { return leaves[a].typeID < leaves[b].typeID; });
