@@ -904,7 +904,10 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
         for rel, owners in sorted(paths.items()):
             stem = map_of(rel) if campaign_fits else None
             unplayed = stem is not None and not any(plays(mod, stem) for mod in owners)
-            if len(owners) < 2 or rel in files[parent] or rel in overlays or (".burnin." in rel and not unplayed):
+            # Owner 12-04 (B2): colormaps of maps several campaigns share (the REAP family) hoist too. The loader reads
+            # data/textures colormaps through the VFS, and a consumer that never plays the map never asks for them.
+            hoistable = unplayed or (stem is not None and rel.startswith("data/textures/"))
+            if len(owners) < 2 or rel in files[parent] or rel in overlays or (".burnin." in rel and not hoistable):
                 continue
             support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
                            and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
@@ -929,7 +932,7 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                                  or (mod not in copies and rel in files.get(mod, {})))
                     if before == after:
                         continue
-                    if (before is None and after == parent and unplayed and not plays(layers[0], stem)
+                    if (before is None and after == parent and hoistable and not plays(layers[0], stem)
                             and lookup(layers[1:], rel) is None):
                         continue
                     if (before is None or after != parent
