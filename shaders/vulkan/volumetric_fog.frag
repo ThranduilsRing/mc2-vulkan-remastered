@@ -21,7 +21,7 @@ const int kShaftSamples = 12;
 // Owner 12-05: the beam core was white-hot and the shaft too narrow. kBeamCore scales the core brightness, kBeamWiden
 // the shaft's angular width, kBeamFalloff the Gaussian softness (lower = a softer, wider cone edge).
 const float kBeamFalloff = 1.6;
-const float kBeamCore = 0.7;
+const float kBeamCore = 0.4;
 const float kBeamWiden = 1.3;
 const float kBeamFade = 8.0;
 // The per-pixel integral carries more of a mech lamp's light than the -1 froxel average did (1.65x at 144534):
