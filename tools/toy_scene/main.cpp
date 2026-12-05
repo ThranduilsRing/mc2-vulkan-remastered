@@ -382,7 +382,7 @@ bool parseArgs(int argc, char** argv, Options& o) {
         else if (a == "--ui") o.ui = true;
         else if (a == "--no-ui") o.ui = false;
         else if (a == "--tune") o.tune = true;
-        else if (a == "--reload") { if (!value(o.reload)) return false; }
+        else if (a == "--reload") { if (!value(o.reload)) return false; o.tune = true; }
         else if (a == "--reload-at") { if (!number(o.reloadAt, 1, 100000)) return false; }
         else return false;
     }
