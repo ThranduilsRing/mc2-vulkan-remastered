@@ -248,7 +248,8 @@ OS_DLLS = frozenset(name + ".dll" for name in (
     "advapi32 bcrypt bcryptprimitives cfgmgr32 combase comctl32 comdlg32 crypt32 d2d1 d3d11 d3d12 dbghelp dwmapi dwrite dxgi "
     "gdi32 hid imm32 iphlpapi kernel32 kernelbase msvcrt ncrypt netapi32 ntdll ole32 oleaut32 powrprof psapi rpcrt4 secur32 "
     "setupapi shcore shell32 shlwapi ucrtbase user32 userenv usp10 uxtheme version wininet winhttp winmm wintrust ws2_32 "
-    "wtsapi32 vulkan-1".split()))   # vulkan-1 is the GPU driver's loader
+    "wtsapi32 vulkan-1 gdiplus msimg32 odbc32 oleacc oledlg urlmon".split())   # vulkan-1 is the GPU driver's loader
+) | {"winspool.drv"}   # the MFC runtime (Mission Editor) imports these System32 libraries; winspool is a .drv
 # Redistributable runtime families that must ship even when the build machine's System32 has them.
 SHIPPED_RUNTIME_PREFIXES = ("msvcp", "vcruntime", "mfc", "concrt", "vccorlib", "vcomp")
 
