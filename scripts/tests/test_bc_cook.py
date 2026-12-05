@@ -46,6 +46,12 @@ def test_only_scene_textures_are_offered():
     assert "ui-or-system" in bc.recook(small, "data/art/a.tga", False)["reason"]
 
 
+def test_terrain_normals_stay_rgba8_because_their_loader_has_no_bc5_z_rebuild():
+    big = [np.zeros((128, 128, 4), np.uint8)]
+    for rel in ("data/terrain_layers/dirt_sand_normal.ktx2", "data/textures/mat2_normal.tga.ktx2"):
+        assert "RGBA8" in bc.recook(big, rel, False)["reason"]
+
+
 def test_bc_ktx2_container_round_trips_through_the_pack_reader():
     blocks = [bytes([5]) * 16 * 4, bytes([9]) * 16]   # 8x8 then 4x4: 4 blocks, 1 block
     data = bc.build_ktx2(bc.VK_BC7_SRGB, 8, 8, blocks, bc.recook_marker("color", 146) + pa.kvd_for("tga 4 8"))
