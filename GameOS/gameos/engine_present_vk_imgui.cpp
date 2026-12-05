@@ -85,7 +85,9 @@ bool ensureImguiVulkan(EnginePresentVk::Impl& s) {
     info.PipelineCache = mc2vk::infra::cacheHandle();
     info.AllocateMemory = [](VkDevice device, const VkMemoryAllocateInfo* ai, const VkAllocationCallbacks* allocator, VkDeviceMemory* memory, const char* name) {
         mc2vk::infra::Admission admission(ai->allocationSize,name);
-        if(!admission) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        // ImGui memory (font atlas, per-frame geometry, upload staging) is a few MiB and is the only way the UI draws: a residency
+        // refusal must not leave the font texture id 0 for the run. Allocated untracked then; only a real allocation failure fails.
+        if(!admission) return vkAllocateMemory(device,ai,allocator,memory);
         const auto result=vkAllocateMemory(device,ai,allocator,memory);
         if(result==VK_SUCCESS) {
             admission.commit(reinterpret_cast<uint64_t>(*memory),name,true);
