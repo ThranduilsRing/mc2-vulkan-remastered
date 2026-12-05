@@ -9,7 +9,9 @@ import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 from scipy.optimize import linear_sum_assignment
 
-FONT = "C:/Windows/Fonts/arial.ttf"
+FONT = "C:/Windows/Fonts/arial.ttf"  # pass LiberationSans-Regular.ttf (open licence, Arial-metric) as the 6th argument for the delivered encode
+TEXT_DARKEN = 0.75
+TEXT_ALPHA = 225
 SYN = {  # label text drawn on the map when it differs from the canonical page title
     "Terra Firma": "Terra Firma", "Van Diemen": "Van Diemen IV", "Tau Ceti": "New Earth", "Carver": None,
     "Xi Ursae Majoris": "Alula Australis", "Fletcher (CC)": "Fletcher", "Wing (system)": "Wing", "Graham": "Graham IV",
@@ -21,6 +23,7 @@ def read_labels(path):
     for r in csv.DictReader(open(path, encoding="utf-8")):
         if not r["sarna_xy_ly"] or ":" not in r["sarna_xy_ly"] or ".." in r["sarna_xy_ly"] or r["verdict"] == "not readable": continue
         if r["read_from_frame"].startswith("Carver"): continue  # the big white title label stays as drawn
+        if "clipped" in r["note"] or "hidden behind" in r["note"]: continue  # cut by the frame edge/lower third/anchor: leave the original
         x, y = map(float, r["sarna_xy_ly"].split(":"))
         text = r["read_from_frame"]  # the label as shown on the map; canon spelling applied via 'canonical' when 'corrected'
         if r["verdict"].startswith("corrected") and r["verdict"] != "corrected-to-system-page": text = r["canonical"]
@@ -102,50 +105,73 @@ def occluders(img):
     """Arrow pixels (bright orange) and the news anchor (fixed silhouette polygon, dilated) that must stay on top of the new text."""
     b, g, r = [img[..., i].astype(int) for i in range(3)]
     arrow = ((r > 225) & (g > 35) & (g < 140) & (b < 100)).astype(np.uint8)
+    n_, lab_, st_, _ = cv2.connectedComponentsWithStats(arrow)  # glyph anti-aliasing can be arrow-coloured: keep real arrow blobs only
+    keep_ = np.zeros(n_, np.uint8); keep_[1:] = (st_[1:, cv2.CC_STAT_AREA] >= 300)
+    arrow = keep_[lab_]
+    arrow0 = arrow
     arrow = cv2.dilate(arrow, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
     anc = np.zeros(arrow.shape, np.uint8); cv2.fillPoly(anc, [ANCHOR], 1)
     anc = cv2.dilate(anc, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)))
-    return (arrow | anc) > 0
+    anc[:235] = 0  # above the shoulders use the real head silhouette (hair/skin are not blue; the map text is)
+    head = ((b - r) < 14) & (np.maximum(np.maximum(r, g), b) < 235)
+    head[:140] = False; head[300:] = False; head[:, :190] = False; head[:, 450:] = False
+    head = cv2.morphologyEx(head.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    _, lab = cv2.connectedComponents(head)
+    k = lab[250, 300]
+    if k > 0:
+        hm = cv2.dilate((lab == k).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)))
+        anc = anc | hm
+    return (arrow | anc) > 0, (cv2.dilate(arrow0, np.ones((3, 3), np.uint8)) | anc) > 0
 
 def render(img, T, labels, spec, font_path, dbg=None):
     s, tx, ty = T
     out = img.copy(); H, W = img.shape[:2]
     pil_layer = Image.new("RGBA", (W * 2, H * 2), (0, 0, 0, 0)); dr = ImageDraw.Draw(pil_layer)
     erase = np.zeros((H, W), np.uint8)
-    occ_all = occluders(img)
+    occ_all, occ_er = occluders(img)
     base_s = spec["s0"]
     for i, sp in spec["labels"].items():
         L = labels[i]; k = s / base_s
         dx, dy = tx + s * L["x"], ty - s * L["y"]
         ox0, oy0, ox1, oy1 = sp["off"]  # box relative to the dot at s0
         x0, y0, x1, y1 = [int(round(v)) for v in (dx + ox0 * k, dy + oy0 * k, dx + ox1 * k, dy + oy1 * k)]
-        if x0 < 2 or y0 < 2 or x1 > W - 2 or y1 > 640: continue
-        pad = 3; X0, Y0, X1, Y1 = x0 - pad, y0 - pad, x1 + pad, y1 + pad
+        if x0 < 12 or y0 < 8 or x1 > W - 12 or y1 > 632: continue
+        pad = 5; padx = 10; X0, Y0, X1, Y1 = x0 - padx, y0 - pad, x1 + padx, y1 + pad
         roi = img[Y0:Y1, X0:X1]
         g = luma(roi)
         occl = occ_all[Y0:Y1, X0:X1]
         if occl.mean() > 0.35: continue  # mostly hidden: leave the original untouched
-        bh = cv2.morphologyEx(g, cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9)))
-        dark = bh > 13
-        eraseroi = cv2.dilate(dark.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) > 0
-        eraseroi &= ~occl
-        erase[Y0:Y1, X0:X1] |= eraseroi.astype(np.uint8)
+        # erase = per-channel grey closing (removes strokes thinner than the kernel, keeps gradients and region edges; no
+        # neighbour smear like inpaint), applied only on the dilated dark-stroke mask and never on arrow/anchor pixels
+        M = 10
+        ctx = img[max(Y0 - M, 0):Y1 + M, max(X0 - M, 0):X1 + M]
+        clo = cv2.morphologyEx(ctx, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (11, 11)))
+        oy, ox = Y0 - max(Y0 - M, 0), X0 - max(X0 - M, 0)
+        clo_raw = clo[oy:oy + (Y1 - Y0), ox:ox + (X1 - X0)]
+        clo = cv2.GaussianBlur(clo, (0, 0), 1.2)[oy:oy + (Y1 - Y0), ox:ox + (X1 - X0)]
+        bh = np.clip(clo_raw.astype(np.float32) - roi.astype(np.float32), 0, None).max(axis=2) * 0.6 + np.clip(luma(clo_raw) - g, 0, None) * 0.4
+        dark = bh > 5
+        eraseroi = cv2.dilate(dark.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2)
+        eraseroi = cv2.morphologyEx(eraseroi, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))) > 0  # fill glyph counters
+        white = (roi.min(axis=2) > 185).astype(np.uint8)  # star dots and their outlines are not text
+        white = cv2.dilate(white, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))) > 0
+        eraseroi &= ~(occ_er[Y0:Y1, X0:X1] | white)
+        m3 = cv2.GaussianBlur(eraseroi.astype(np.float32), (0, 0), 0.7)[..., None]
+        out[Y0:Y1, X0:X1] = (out[Y0:Y1, X0:X1] * (1 - m3) + clo * m3).astype(np.uint8)
         tcol = tuple(int(v) for v in np.median(roi[bh > np.percentile(bh, 90)], axis=0)[::-1]) if dark.sum() > 10 else (40, 40, 40)
-        tcol = tuple(int(v * 0.45) for v in tcol)  # original glyph colour is the AA blend; the clean face is darker
-        # draw (2x supersample), box-fit the font size
-        w = (x1 - x0); fs = 22.0 * 2
+        tcol = tuple(int(v * TEXT_DARKEN) for v in tcol)  # original glyph colour is the AA blend; the clean face is a bit darker
+        # draw (2x supersample) at the matched template size (weight/size of the original), width within 6% of the original box
+        fs = sp.get("fs", 22) * 2.0 * k
         f = ImageFont.truetype(font_path, int(round(fs)))
-        tw = f.getlength(L["text"])
-        fs *= (w * 2) / tw; fs = max(min(fs, 22 * 2 * 1.2 * k), 22 * 2 * 0.8 * k) if False else fs
+        tw = f.getlength(L["text"]); w2 = (x1 - x0) * 2
+        if tw > 0: fs *= min(max(w2 / tw, 0.94), 1.06)
         f = ImageFont.truetype(font_path, int(round(fs)))
         bb = f.getbbox(L["text"])
         cx, cy = (x0 + x1) / 2 * 2, (y0 + y1) / 2 * 2
-        dr.text((cx - (bb[0] + bb[2]) / 2, cy - (bb[1] + bb[3]) / 2), L["text"], font=f, fill=tcol + (255,))
+        if not os.environ.get("RELABEL_NO_TEXT"): dr.text((cx - (bb[0] + bb[2]) / 2, cy - (bb[1] + bb[3]) / 2), L["text"], font=f, fill=tcol + (TEXT_ALPHA,))
         # occlusion mask for the drawn text (keep arrow/anchor pixels on top)
         if dbg is not None: dbg.append((L["text"], (x0, y0, x1, y1), int(occl.sum())))
         spec.setdefault("_occl", {})[i] = (X0, Y0, occl)
-    er = cv2.dilate(erase, np.ones((3, 3), np.uint8))
-    out = cv2.inpaint(out, er, 3, cv2.INPAINT_TELEA)
     layer = pil_layer.resize((W, H), Image.LANCZOS)
     a = np.array(layer).astype(np.float32) / 255.0
     # drawn text must not cover occluders: zero alpha where occluded
@@ -168,7 +194,7 @@ def main():
     spec = dict(s0=Tr[0], labels={})
     for i, (x0, y0, x1, y1) in asg.items():
         dx, dy = labels[i]["dot"]
-        spec["labels"][i] = dict(off=(x0 - dx, y0 - dy, x1 - dx, y1 - dy))
+        spec["labels"][i] = dict(off=(x0 - dx, y0 - dy, x1 - dx, y1 - dy), fs=info[i][1])
     print("boxes", len(boxes), "assigned", len(asg), "of", len(labels), "unassigned:", [labels[i]["text"] for i in range(len(labels)) if i not in asg])
     if "--debug" in sys.argv:
         dbg = img.copy()
