@@ -1356,6 +1356,24 @@ TEST_CASE("JumpBackoff/production admission and active FIX1 restore use simulati
     CHECK_FALSE(world.pilot->getJumpBackoff());
 }
 
+TEST_CASE("PathWorkProduction/jump paths reach the first row and column") {
+    MovementWorld world;
+    MOVE_init(21);
+    MOVE_buildData(180, 180, nullptr, 0, nullptr);
+    auto* map = PathFindMap[SIMPLE_PATHMAP];
+    const mc2_move::PathQuery query;
+    for (const auto goalCell : {std::array{0, 25}, std::array{20, 0}}) {
+        auto start = world.point(90);
+        REQUIRE(map->setUp(70, 70, 43, 43, 0, &start, 90, 90,
+                           world.point(95), goalCell[0], goalCell[1], 50, 50, 32) == NO_ERR);
+        MovePath path;
+        int goal[2]{};
+        REQUIRE(map->calcPathJUMP(query, map->solverScratch, &path, nullptr, goal) > 0);
+        CHECK(goal[0] == goalCell[0]);
+        CHECK(goal[1] == goalCell[1]);
+    }
+}
+
 TEST_CASE("PathWorkProduction/all four solver loops count successful and exhausted searches") {
     MovementWorld world;
     MOVE_init(21);

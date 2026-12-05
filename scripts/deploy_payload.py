@@ -2950,8 +2950,26 @@ BOOTSTRAP_SKIP = {"cache", "crashes", "shaders", "debug_state", "_pngcap", "_rdo
 
 def require_lane_base(install):
     root = Path(install)
-    missing = [rel for rel in ("system.cfg", "data/art/gui/MCUI_High3.png")
-               if not (root / rel).is_file()]
+    missing = [] if (root / "system.cfg").is_file() else ["system.cfg"]
+    atlas = "data/art/gui/MCUI_High3.png"
+    if not (root / atlas).is_file():
+        # The VFS serves a packed .png.ktx2 member at its original .png key.
+        packed_atlas = False
+        part = 1
+        while not packed_atlas:
+            pak = root / "paks" / ("loose.mc2pak" if part == 1 else f"loose-{part}.mc2pak")
+            if not pak.is_file():
+                break
+            try:
+                with zipfile.ZipFile(pak) as archive:
+                    packed_atlas = any(entry.file_size and entry.filename.lower() in
+                                       (atlas.lower(), atlas.lower() + ".ktx2")
+                                       for entry in archive.infolist())
+            except (OSError, zipfile.BadZipFile):
+                break
+            part += 1
+        if not packed_atlas:
+            missing.append(atlas)
     if not missing and registered_fsts(root) is None:
         missing.append("archives listed in system.cfg [FastFiles]")
     if missing:
@@ -3706,7 +3724,8 @@ def dll_source_dirs(src_root):
     for edition in ("BuildTools", "Community", "Professional", "Enterprise"):
         base = os.path.join(pf, "Microsoft Visual Studio", "2022", edition, "VC", "Redist", "MSVC")
         for ver in sorted(glob.glob(os.path.join(base, "*")), reverse=True):
-            dirs.extend(glob.glob(os.path.join(ver, "x64", "Microsoft.VC*.CRT")))
+            for component in ("CRT", "MFC"):
+                dirs.extend(glob.glob(os.path.join(ver, "x64", f"Microsoft.VC*.{component}")))
     return [d for d in dirs if os.path.isdir(d)]
 
 

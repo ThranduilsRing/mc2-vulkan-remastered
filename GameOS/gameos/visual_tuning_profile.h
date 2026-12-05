@@ -33,6 +33,8 @@ bool visualTuning_saveKeys(const std::vector<std::string>& keys, bool toDefaults
 std::optional<float> visualTuning_sunValue(std::string_view key);
 // Optional per-mission timeOfDay{} block as JSON text; empty = none (the mission stays Fixed, bit-identical to stock).
 const std::string& visualTuning_timeOfDay();
+bool visualTuning_saveLighting(std::string_view mission, const std::map<std::string, float>& sun,
+                               const std::optional<std::string>& timeOfDay);
 // Mover (mech/prop) shadow sharpness 0..3 from "moverShadowSharpness"; see shadow_mover_fit.h.
 float visualTuning_moverShadowSharpness();
 const char* visualTuning_getProfilePath();

@@ -27,10 +27,12 @@ inline constexpr float kFovMargin = 1.05f;
 
 // LIGHTS-R4: lightType bit 3 = a mover's lamp (gos_terrain_lighting.h kPoolMoverLampBit; lockstep).
 inline constexpr uint32_t kMoverLampBit = 1u << 3;
+// Bit 2 marks a night mech lamp with short contact shadows (light_pool_attenuation.hglsl).
+inline constexpr uint32_t kContactBit = 1u << 2;
 
 // One tile's light: the pool record fields the projection is built from. key identifies the light AND its
-// projection, so a tile whose key is unchanged keeps its baked static casters. A mover lamp's tile
-// (mover = 1) is never baked: it moves every frame, so it holds only the dynamic casters.
+// projection, so a tile whose key is unchanged keeps its baked static casters.
+// Mover tiles have no stable key. Night mech lamps refresh nearby prop casters each frame.
 struct Tile {
     uint32_t used = 0;
     uint32_t mover = 0;
@@ -104,7 +106,7 @@ inline uint64_t tileKey(const float pos[3], uint32_t packed, float farDistance) 
     return h ? h : 1;
 }
 
-// Picks up to kTiles coned, non-mover pool lights nearest the camera (MC2 XY), keeps a light in the tile it held last frame
+// Picks up to kTiles coned pool lights nearest the camera (MC2 XY), keeps static lights in the tiles they held last frame
 // (so its baked static casters stay valid) and writes tile+1 into bits 4-7 of the chosen records. `enabled` false clears
 // every tile (no record then carries a tile). Light = gos_terrain_lighting::GpuTerrainLight.
 template <class Light>
@@ -128,7 +130,7 @@ inline void selectTiles(std::span<Light> lights, float camX, float camY, bool en
     bool kept[kTiles] = {};
     for (uint32_t k = 0; k < nBest; ++k) {
         const Light& L = lights[best[k].index];
-        // A mover lamp has no stable key (it moves every frame) and owns no static bake.
+        // A mover lamp has no stable key because it moves every frame.
         if ((L.lightType & kMoverLampBit) != 0u) continue;
         best[k].key = tileKey(L.position, L.lightType, L.farDistance);
         for (uint32_t t = 0; t < kTiles; ++t)
@@ -163,7 +165,7 @@ template <class Leaf>
 inline void pickTileCasters(const std::vector<Leaf>& leaves, const Tile& T, std::vector<uint32_t>& pick) {
     float aim[3];
     decodeAim(T.packedType, aim);
-    const float reach = T.farDistance + 40.0f;
+    const float reach = ((T.packedType & kContactBit) ? std::min(T.farDistance, 160.0f) : T.farDistance) + 40.0f;
     pick.clear();
     for (uint32_t i = 0; i < leaves.size(); ++i) {
         const float* m = leaves[i].modelMatrix;

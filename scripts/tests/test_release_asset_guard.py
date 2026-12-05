@@ -11,6 +11,16 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import console_child
 import release_asset_guard as guard
+
+
+def test_release_only_allows_reviewed_root_executables(tmp_path):
+    archive = tmp_path / "release.zip"
+    rejected = ["mods/a/data/ABLT.EXE", "data/mc2.exe", "delete_SAVES.BAT",
+                "mods/a/setup.Cmd", "mods/a/helper.com", "mods/a/screen.SCR"]
+    with zipfile.ZipFile(archive, "w") as zf:
+        for name in ["mc2.exe", "Mission Editor.exe", "run-editor.bat", *rejected]:
+            zf.writestr(name, b"payload")
+    assert guard.scan(archive) == [f"{name}: unapproved executable" for name in rejected]
 import test_release_zip_install as release
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,6 +46,11 @@ FORBIDDEN_NAMES = [
     "Timberwolf_fake.glb", "TBR_fake.glb",
     "tools/mw5_mechs/work/recipe.json", "tools/mw5_kit/_bin/tool.exe",
 ]
+
+
+def test_release_scan_rejects_local_terrain_experiment(tmp_path):
+    rel = "data/missions/gaea_peaks_01.beauty/visual_height_preview.png"
+    assert_rejected(tmp_path, rel)
 
 
 def fake_glb(payload=b'{"nodes":[{"name":"j_COCKPIT"},{"name":"atlas_moveCore"}]}'):
@@ -115,7 +130,7 @@ def test_chunk_boundary(tmp_path, token):
 def test_kit_code_only_passes(tmp_path):
     for name in ("tools/bt2018_kit/run.py", "tools/bt2018_mechs/roster.json",
                  "tools/bt2018_mechs/data/weapon_map_v1.json",
-                 "tools/bt2018_import/run.bat", "scripts/bt2018_retarget_clips.py",
+                 "tools/bt2018_import/run.py", "scripts/bt2018_retarget_clips.py",
                  "tools/mw5_mechs/weapon_mech_map.json", "tools/mw5_kit/tbr_recipe.py",
                  "docs/kit.md", "scripts/tests/test_fixture.py"):
         path = tmp_path / name

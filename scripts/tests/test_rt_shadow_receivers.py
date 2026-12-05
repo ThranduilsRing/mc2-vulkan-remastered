@@ -28,10 +28,10 @@ def test_ground_receivers_keep_rt_and_mover_terms():
 def test_sun_rays_trace_props_movers_and_trees():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", text)   # props: the static snapshot TLAS, never rebuilt per frame
-    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x02", text)   # movers: the small movers-only TLAS
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunMoverMask", text)
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
     assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
-    assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
+    assert "sunMoverMask == 0u" in text   # no mover in the TLAS: the mover ray is skipped
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 
@@ -54,7 +54,8 @@ def test_penumbra_rotation_is_cell_anchored_not_per_pixel():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert "floor(worldPos * 0.5)" in text   # 2 world-unit cells (>= one pixel at play zoom), not the old sub-pixel half-unit cell
     assert "objectAnchored ? 0.0" in text   # mech receivers: no world pattern slides over a moving object
-    assert "rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,!prop,shadow)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
+    # Object receivers (mechs and props, 9f420558b) trace from their own surface: object-anchored, never the terrain sun cache.
+    assert "rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
 
 
 def test_trees_and_water_trace_movers():

@@ -226,8 +226,10 @@ MIX_Track* gosAudio_GetTrack(int channel) { return g_sound_engine ? g_sound_engi
 // possibly pass parameters
 bool gos_CreateAudio() {
     if(!g_sound_engine) {
-        g_sound_engine = new SoundEngine();
-        return g_sound_engine->init(48000, true, true, true);
+        auto engine = std::make_unique<SoundEngine>();
+        if (!engine->init(48000, true, true, true))
+            return false;
+        g_sound_engine = engine.release();
     }
     return true;
 }

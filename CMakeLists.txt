@@ -568,7 +568,6 @@ set(SOURCES
     "code/gamecam_bookmark.cpp"
     "code/mission.cpp"
     "code/sim_tick_cost.cpp"
-    "code/mission_update_test.cpp"
     "code/mission_update_audit.cpp"
     "code/mission_movers.cpp"
     "code/mission_init.cpp"
@@ -754,7 +753,7 @@ target_link_libraries(mc2_sim PUBLIC mc2_gate)
 # Slice 3: the platform infrastructure the sim calls (overlap worker, logging, diagnostic trace, crash-bundle ring, Tracy) is the small
 # mc2_core_diag library (GameOS/gameos/CMakeLists.txt), not libgameos.
 target_link_libraries(mc2_sim PUBLIC mc2_core_diag)
-target_link_libraries(mc2 mc2_sim)
+target_link_libraries(mc2 mc2_sim mc2_mission_test)
 if(MC2_ALLOC_STATS)
     set_source_files_properties("code/mechcmd2_frame.cpp" "code/artlry.cpp" PROPERTIES COMPILE_DEFINITIONS MC2_ALLOC_STATS=1)
     set_source_files_properties("${CMAKE_SOURCE_DIR}/GameOS/gameos/gameos.cpp" DIRECTORY "${CMAKE_SOURCE_DIR}/GameOS/gameos" PROPERTIES COMPILE_DEFINITIONS MC2_ALLOC_STATS=1)
@@ -829,6 +828,7 @@ target_link_libraries(mc2
 # DLLs are missing (the game gracefully skips video playback). The
 # delay-load failure hook lives in Platform/win32/VideoDelayLoad.cpp.
 if(MSVC)
+    target_sources(mc2 PRIVATE res/mc2-utf8.manifest)
     target_link_options(mc2 PRIVATE
         "/DELAYLOAD:${FFmpegLGPL_avcodec_DLL_NAME}"
         "/DELAYLOAD:${FFmpegLGPL_avformat_DLL_NAME}"
@@ -1072,6 +1072,20 @@ set_source_files_properties(code/net/session.cpp code/net/lockstep.cpp code/net/
 
 target_sources(mc2 PRIVATE code/command_replay.cpp
     code/combat_sim_hash.cpp code/save_sections.cpp)
+
+# The scripted-movement fixture substitutes its own mission test object.
+add_library(mc2_mission_test STATIC code/mission_update_test.cpp)
+target_compile_definitions(mc2_mission_test PRIVATE $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS>)
+target_include_directories(mc2_mission_test PRIVATE $<TARGET_PROPERTY:mc2,INCLUDE_DIRECTORIES>)
+if(MC2_BUILD_TESTS)
+    add_executable(mc2_scripted_moves WIN32 EXCLUDE_FROM_ALL
+        $<TARGET_OBJECTS:mc2> code/mission_update_test.cpp)
+    target_compile_definitions(mc2_scripted_moves PRIVATE
+        $<TARGET_PROPERTY:mc2,COMPILE_DEFINITIONS> MC2_SCRIPTED_MOVES_FIXTURE)
+    target_include_directories(mc2_scripted_moves PRIVATE $<TARGET_PROPERTY:mc2,INCLUDE_DIRECTORIES>)
+    target_link_libraries(mc2_scripted_moves PRIVATE $<TARGET_PROPERTY:mc2,LINK_LIBRARIES>)
+    target_link_options(mc2_scripted_moves PRIVATE $<TARGET_PROPERTY:mc2,LINK_OPTIONS>)
+endif()
 # The sim API must not inherit wall-clock access from the engine PCH.
 set_source_files_properties(
     "code/sim_rng.cpp"

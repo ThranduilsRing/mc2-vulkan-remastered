@@ -9,6 +9,7 @@ std::uint32_t WindowThread(void* handle);
 void SetWindowUnattended(SDL_Window* window);
 void RepairFullscreenRect(SDL_Window* window);
 bool WindowCloaked(SDL_Window* window);
+bool WindowOwnsForeground(SDL_Window* window);
 WindowRect WindowBounds(SDL_Window* window);
 WindowRect GetWindowDisplayRect(SDL_Window* window);
 bool SetWindowFullscreen(SDL_Window* window, bool fullscreen);

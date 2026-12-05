@@ -91,6 +91,7 @@ struct Entity {
     std::optional<std::string> objectProfile, csvFile;
     std::optional<NodeId> brain;
     std::optional<NodeId> warrior;
+    bool damaged{};
 };
 
 struct Transform {
@@ -129,6 +130,18 @@ struct PatrolPoint {
     std::array<double, 3> position{};
     bool operator==(const PatrolPoint&) const = default;
 };
+struct MissionSettingField {
+    std::string_view key, label, prefix;
+    double minimum{}, maximum{};
+};
+std::span<const MissionSettingField> missionSettingFields();
+struct LightingField {
+    std::string_view section, key, label, prefix;
+    double minimum, maximum;
+    std::string_view dayKey{}, sunKey{};
+    bool alphaByte = false;
+};
+std::span<const LightingField> lightingFields();
 struct PatrolPath {
     std::uint32_t id{};
     std::string name;
@@ -303,6 +316,7 @@ public:
     const Field* find(std::string_view section, std::string_view name) const;
     const Entity* entity(EntityId id) const;
     std::expected<std::optional<PatrolPath>, LoadError> patrolPath(EntityId id) const;
+    std::optional<std::array<int, 2>> lance(EntityId id) const;
     std::expected<BrainAssignment, LoadError> brainAssignment(EntityId id) const;
     // Existing mission authoring formats: [0] _ai.fit, [1] _specials.fit.
     const std::array<std::optional<std::string>, 2>& brainSidecars() const { return brainSidecars_; }
@@ -313,6 +327,7 @@ public:
     bool modified() const;
     std::uint64_t revision() const { return revision_; }
     std::expected<void, LoadError> save(const std::filesystem::path& stem, const Diagnostic& log);
+    static std::expected<void, LoadError> revertOverride(const std::filesystem::path& fit);
 
 private:
     friend class CommandHistory;

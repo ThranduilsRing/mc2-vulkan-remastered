@@ -864,7 +864,7 @@ void MechWarrior::save (PacketFilePtr file, long packetNum)
 				index, i, order.targetWID, tacOrderQueueIndex, tacOrderQueueLooping, tacOrderQueueLocked, static_cast<int>(curTacOrder.code));
 	}
 	if (!mc2::save::canonicalizeWarrior(warriorData)) Fatal(0, "Invalid warrior value counts");
-	auto bytes = mc2::save::encodeTaggedRecord(mc2::save::WarriorRecord{warriorData, targets}, mc2::save::warriorDataTag);
+	auto bytes = mc2::save::encodeWarriorRecord({warriorData, targets});
 	if (bytes.empty()) Fatal(0, "Invalid warrior value record");
 	file->writePacket(packetNum, bytes.data(), static_cast<unsigned int>(bytes.size()), STORAGE_TYPE_ZLIB);
 }

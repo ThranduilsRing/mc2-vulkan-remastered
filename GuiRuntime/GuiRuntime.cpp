@@ -453,7 +453,8 @@ void GuiRuntime::NewFrame() {
         mc2::platform::BeginImGuiHostFrame();
 
     // The foreign editor child uses physical client pixels at scale one.
-    ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    if (SDL_GetWindowFlags(graphics::getSDLWindow()) & SDL_WINDOW_EXTERNAL)
+        ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     if (!s_editorMode) {
         const float scale = gui_window_policy::scaleForHeight(ImGui::GetIO().DisplaySize.y);
         ImGui::GetIO().FontDefault->Scale = scale;
@@ -695,10 +696,6 @@ void GuiRuntime::Render() {
             }
         }
     }
-
-    // Force scale=1 at Render() time too -- some paths between NewFrame and
-    // Render can reset it (SDL window event processing, etc.).
-    ImGui::GetIO().DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
 
     // Vulkan cannot composite the legacy post-ImGui GL cursor callback.
     // Draw above opaque menu windows through the same renderer as the UI.

@@ -16,6 +16,7 @@
 #include <cassert>
 #include <SDL3/SDL.h>
 #include "gos_input.h"
+#include "../GameOS/gameos/input_capture_policy.h"
 
 // The one SDL window, owned by gos_render (gos_render.cpp / EditorGosRender.cpp). Platform reads it through
 // window() below and never stores a copy.
@@ -347,6 +348,12 @@ int GetKeyStatus(int keyIndex)
         SDL_Scancode sc = remap_gos_to_sdl(static_cast<gosEnum_KeyIndex>(index & 0xFF));
         gosASSERT(sc>=0 && sc<sizeof(ki->last_state_)/sizeof(ki->last_state_[0]));
 
+        using input::capture::Edge;
+        if (sc == SDL_SCANCODE_LCTRL || sc == SDL_SCANCODE_LSHIFT) {
+            const auto right = sc == SDL_SCANCODE_LCTRL ? SDL_SCANCODE_RCTRL : SDL_SCANCODE_RSHIFT;
+            return static_cast<int>(input::capture::combinedModifierEdge(
+                static_cast<Edge>(ki->last_state_[sc]), static_cast<Edge>(ki->last_state_[right])));
+        }
         return static_cast<int>(ki->last_state_[sc]);
     }
 

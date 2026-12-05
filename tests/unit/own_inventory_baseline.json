@@ -2662,21 +2662,6 @@
     "MLRSortByOrder"
    ]
   },
-  "SoundEngine": {
-   "delete": 1,
-   "delete_array": 0,
-   "files": {
-    "GameOS/gameos/gameos_sound.cpp": {
-     "delete": 1,
-     "new": 1
-    }
-   },
-   "new": 1,
-   "new_array": 0,
-   "owners": [
-    ""
-   ]
-  },
   "SpecLibrary": {
    "delete": 1,
    "delete_array": 0,
@@ -3787,7 +3772,7 @@
   "GameOS/gameos/gameos_graphics_internal.h": 4,
   "GameOS/gameos/gameos_graphics_material_internal.h": 1,
   "GameOS/gameos/gameos_graphics_renderer_internal.h": 1,
-  "GameOS/gameos/gameos_sound.cpp": 1,
+  "GameOS/gameos/gameos_sound.cpp": 2,
   "GameOS/gameos/utils/stream.cpp": 1,
   "GameOS/gameos/vulkan_post_fog_native.cpp": 1,
   "GameOS/gameos/vulkan_post_hzb_native.cpp": 1,

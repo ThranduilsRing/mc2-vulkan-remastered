@@ -7,6 +7,10 @@ void* NativeWindowHandle(SDL_Window* window) {
     return window ? SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr) : nullptr;
 }
 bool WindowHung(void* handle) { return handle && IsHungAppWindow(static_cast<HWND>(handle)); }
+bool WindowOwnsForeground(SDL_Window* window) {
+    const auto hwnd = static_cast<HWND>(NativeWindowHandle(window));
+    return hwnd && GetAncestor(hwnd, GA_ROOT) == GetForegroundWindow();
+}
 std::uint32_t WindowThread(void* handle) { return handle ? GetWindowThreadProcessId(static_cast<HWND>(handle), nullptr) : 0; }
 void SetWindowUnattended(SDL_Window* window) {
     const auto hwnd = static_cast<HWND>(NativeWindowHandle(window));

@@ -48,9 +48,10 @@ int CPrefs::applyPrefs(bool applyRes) {
 		s_logged = true;
 		const std::string overrideSpec = mc2::gate::str<"MC2_OPTIONS_OVERRIDE">();
 		mc2::options::g_activeOverrides = overrideSpec;
-		if (!overrideSpec.empty() && overrideSpec != "GameRulesAI=0") {
+		mc2::options::g_quickstartAI = gameRules.ai;
+		if (!overrideSpec.empty()) {
 			std::vector<mc2::options::Reject> rejects;
-			const int accepted = mc2::options::applyOverrides(effective, overrideSpec, rejects);
+			const int accepted = mc2::options::applyOverrides(effective, overrideSpec, rejects, &mc2::options::g_quickstartAI);
 			if (report) {
 				mc2::fmt::print_err("[OPTIONS v1] event=override accepted={} rejected={} spec={}\n", accepted, rejects.size(), mc2::fmt::safe(overrideSpec.c_str()));
 				for (const auto& r : rejects)

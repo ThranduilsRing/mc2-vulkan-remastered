@@ -17,7 +17,7 @@ import console_child
 
 
 def fingerprint(install: Path, mission: str) -> str:
-    """Mission and gameplay/mod data identity; engine revisions are compared by their state hashes."""
+    """Mission and gameplay/mod data identity. The engine checks its code identity separately."""
     digest = hashlib.sha256(mission.encode())
     extensions = {".fst", ".pak", ".fit", ".csv", ".abl", ".abx", ".abi", ".ini", ".json", ".cfg",
                   ".ase", ".glb", ".gltf", ".tgl", ".agl"}
@@ -38,9 +38,12 @@ def inspect(path: Path) -> dict:
     lines = path.read_text(encoding="utf-8").splitlines()
     if not lines or not lines[0].startswith("MC2REPLAY "):
         raise ValueError("invalid replay header")
-    version = lines[0].split()[1]
-    if version != "2":
-        raise ValueError(f"unsupported replay format version {version}; expected 2")
+    fields = lines[0].split()
+    version = fields[1]
+    if version != "3":
+        raise ValueError(f"unsupported replay format version {version}; expected 3")
+    if not re.fullmatch(r"[0-9a-f]{64}", fields[-1]):
+        raise ValueError("missing replay simulation-code fingerprint")
     commands = [line for line in lines[1:] if line.startswith("C ")]
     hashes = [line for line in lines[1:] if line.startswith("H ")]
     if not hashes or lines[-1] != f"E {len(commands)} {len(hashes)}":

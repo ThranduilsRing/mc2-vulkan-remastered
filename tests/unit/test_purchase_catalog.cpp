@@ -84,7 +84,7 @@ TEST_CASE("purchase_catalog/screen end resets views and begin rebuilds them") {
     CHECK(begin.find("purchaseGroupNames.clear();") != std::string::npos);
     CHECK(begin.find("purchaseKeyboardGroup = 0;") != std::string::npos);
     CHECK(begin.find("purchaseGroupNames.push_back(") != std::string::npos);
-    const auto f7 = source.substr(source.find("const auto valid ="), source.find("SDL_SCANCODE_F8") - source.find("const auto valid ="));
+    const auto f7 = source.substr(source.find("const auto valid ="), source.find("Key::F8") -source.find("const auto valid ="));
     CHECK(f7.find("group.open = true;") != std::string::npos);
     CHECK(f7.find("group.open)") == std::string::npos);
 }

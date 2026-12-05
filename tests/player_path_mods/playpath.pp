@@ -32,7 +32,8 @@ wait 20
 # click and the relaunch do not depend on how many mech/vehicle packs are installed.
 click 613 326
 wait 30
-click 159 446
+# LAUNCH sits in the bottom-right chrome slot since the full-screen Game Rules layout (f2c147fa3), where logistics NEXT is.
+click 722 565
 await mod layers switched in session 120
 wait 300
 key SPACE

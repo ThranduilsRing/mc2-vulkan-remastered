@@ -295,6 +295,26 @@ TEST_CASE("MissionEnvironment/save migrates without losing unrelated fields or m
     CHECK(saved["missions"]["a"]["waterReflections"].get<int>()==1);
 }
 
+TEST_CASE("MissionEnvironment/lighting authoring round trip") {
+    TempProfile file(R"({"missions":{"a":{"sunPitch":30,"exposure":1.4},"other":{"exposure":1.6}}})");
+    mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());
+    visualTuning_applyProfile("a");
+    const std::string curve = R"({"start":0.25,"rate":0,"keys":[{"t":0,"sunPitch":28},{"t":1,"sunPitch":60}]})";
+    REQUIRE(visualTuning_saveLighting("a", {{"sunPitch", 34}}, curve));
+    visualTuning_applyProfile("a");
+    CHECK(visualTuning_sunValue("sunPitch") == 34);
+    CHECK(visualTuning_value("exposure") == 1.4f);
+    const auto reopened = mc2::lighting::parseTodCurve(visualTuning_timeOfDay());
+    REQUIRE((reopened && *reopened));
+    CHECK((*reopened)->start == 0.25f);
+    CHECK((*reopened)->keys.size() == 2);
+    REQUIRE(visualTuning_saveLighting("a", {}, std::string{}));
+    visualTuning_applyProfile("a");
+    CHECK(visualTuning_timeOfDay().empty());
+    visualTuning_applyProfile("other");
+    CHECK(visualTuning_value("exposure") == 1.6f);
+}
+
 TEST_CASE("MissionEnvironment/save keeps the raw legacy water value, not the effective one") {
     TempProfile file(R"({"missions":{"a":{}}})");
     mc2::gate::ScopedOverride<"MC2_VISUAL_TUNING_FILE"> path(file.path.string().c_str());

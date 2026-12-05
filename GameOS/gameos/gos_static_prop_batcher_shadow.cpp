@@ -138,7 +138,11 @@ int mc2_static_prop_lod_skips_late(uint32_t typeID) {
 
 bool mc2_static_prop_has_gpu_tree_lods() {
     if (!mc2::gate::get<"MC2_VK_PROP_LOD">()) return false;
-    return std::any_of(s_lodGroups.begin(), s_lodGroups.end(), [](const auto& item) { return item.second.tree; });
+    for (const auto& [lodKey, group] : s_lodGroups) {
+        (void)lodKey;
+        if (group.tree) return true;
+    }
+    return false;
 }
 
 extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
@@ -264,10 +268,11 @@ extern "C" int mc2_color_prop_island_get_frame_feed(Mc2ColorPropFeed* out) {
                 const bool rebound = slots.revision != s_lodState.revision() || slots.indices.size() != stVec.size();
                 slots.bind(s_lodState, std::span<const GpuStaticPropInstance>(stVec), propLodKey);
                 if (rebound) {
-                    for (auto cached = s_lodCache.begin(); cached != s_lodCache.end(); ) {
-                        if (!s_lodGroups.count(cached->first)) cached = s_lodCache.erase(cached);
-                        else ++cached;
-                    }
+                    std::erase_if(s_lodCache, [](const auto& cached) {
+                        const auto& [cachedKey, route] = cached;
+                        (void)route;
+                        return !s_lodGroups.count(cachedKey);
+                    });
                 }
                 if (overlapping) route(stVec.data(), stVec.data() + stVec.size(), g, slots.indices.data(), outputs, maxTreeD, nullptr, true);
                 else {

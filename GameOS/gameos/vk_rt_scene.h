@@ -70,6 +70,7 @@ inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mec
 inline constexpr uint8_t kMaskSunProp = 0x04;
 inline constexpr uint8_t kMaskCutout = 0x08;
 inline constexpr uint8_t kMaskTree = 0x10;
+inline constexpr uint8_t kMaskNightMover = 0x20;          // vehicles and live props only
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
@@ -391,6 +392,7 @@ struct MoverGeometry {
     uint64_t indices = 0;
     uint32_t triangleCount = 0;
     float anchor[3] = {};
+    bool vehicle = false;
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
 // kMaskMover, so it casts the same sharp one-ray sun shadow as a mech), with the type's own material rows so cutout geometry keeps its alpha test.
@@ -403,7 +405,8 @@ struct LiveProp {
 // The mech island, in its frame command buffer `cb` (outside a render pass, after the skin dispatch), with its frame slot `slot` (the slot's previous
 // submit has retired): refits / builds every drawn mover's BLAS and rebuilds the frame TLAS (static instances + every live mover).
 // The first call of a frame records; a second call of the same frame has nothing to add. Main thread.
-void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos, std::span<const LiveProp> props = {});
+void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeometry> geos,
+                  std::optional<std::span<const LiveProp>> placements = std::nullopt);
 
 }  // namespace mc2vk::rt::scene
 

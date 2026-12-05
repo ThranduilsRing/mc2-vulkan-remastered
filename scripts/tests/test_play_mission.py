@@ -3,6 +3,18 @@ import importlib.util
 from pathlib import Path
 import pytest
 
+
+def test_scripted_move_requires_the_named_part_at_the_waypoint_before_deadline(monkeypatch):
+    monkeypatch.setitem(driver.ISSUE_10_WAYPOINTS, "test", [(11, "Mobile HQ", 400, 400, 500, 600)])
+    before = ("[MOVER v2 begin] t=14.0 count=2\n[MOVER v2] id=711 name=Flea team=1 pos=500,600,0\n"
+              "[MOVER v2] id=709 name=MobileHQ team=1 pos=400,400,0\n")
+    after = "[MOVER v2 begin] t=16.0 count=2\n[MOVER v2] id=709 name=MobileHQ team=1 pos=500,600,0\n"
+    adjacent = "[MOVER v2 begin] t=15.0 count=2\n[MOVER v2] id=709 name=MobileHQ team=1 pos=513,600,0\n"
+    assert not driver.check_waypoints(before + after, "test", "stock", 15)
+    assert not driver.check_waypoints(before + adjacent, "test", "stock", 15)
+    assert driver.check_waypoints(before + after, "test", "stock", 16)
+    assert not driver.check_waypoints(adjacent, "test", "stock", 15)
+
 spec = importlib.util.spec_from_file_location("play_mission", Path(__file__).resolve().parents[2] / "tools/play_mission.py")
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
@@ -145,3 +157,26 @@ def test_ai_restores_options_when_harness_raises(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         driver.main(["--mission", "mc2_01", "--install", str(tmp_path), "--ai", "stock"])
     assert options.read_bytes() == original
+
+
+def test_overlapping_ai_batches_leave_options_cfg_untouched(tmp_path, monkeypatch):
+    import threading
+    original = b"[MechCommander2]\r\nl GameRulesAI = 0\r\nb Other = TRUE\r\n"
+    (tmp_path / "options.cfg").write_bytes(original)
+    state = {"active": 0, "overlap": False}
+
+    def run(cmd, **kwargs):
+        state["active"] += 1
+        state["overlap"] |= state["active"] > 1
+        threading.Event().wait(0.2)
+        state["active"] -= 1
+        return type("Result", (), {"returncode": 0, "stdout": "[MISSION_VERDICT v1] verdict=PASS\n"})()
+    monkeypatch.setattr(driver.subprocess, "run", run)
+    threads = [threading.Thread(target=driver.run_mission, args=("mc2_01", str(tmp_path), 1), kwargs={"ai": ai})
+               for ai in ("smarter", "stock", "smarter")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not state["overlap"]
+    assert (tmp_path / "options.cfg").read_bytes() == original

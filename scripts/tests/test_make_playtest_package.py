@@ -169,7 +169,7 @@ def test_main_guards_both_outputs_and_removes_failed_zip(tmp_path, monkeypatch, 
         return {'head': '1' * 40, 'files': [], 'excluded': {}}
     monkeypatch.setattr(package, 'assemble', assemble)
     scan, calls = package.release_asset_guard.scan, []
-    def guarded(path):
+    def guarded(path, **kwargs):
         calls.append(path)
         if path == archive:
             if failure == 'exception':
@@ -177,7 +177,7 @@ def test_main_guards_both_outputs_and_removes_failed_zip(tmp_path, monkeypatch, 
             if failure == 'zip':
                 with package.zipfile.ZipFile(archive, 'a') as zf:
                     zf.writestr('renamed.bin', package.release_asset_guard.TOKENS[0])
-        return scan(path)
+        return scan(path, **kwargs)
     monkeypatch.setattr(package.release_asset_guard, 'scan', guarded)
     if failure == 'write':
         def broken_write(*args):

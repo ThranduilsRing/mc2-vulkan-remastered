@@ -10,7 +10,7 @@
   "MC2_BOOT_QUICKLOAD_AT": "1100"
  },
  "exe": {
-  "sha": "a3a934912e1d",
+  "sha": "cc18894af57d",
   "dirty": 0
  },
  "comparison": {
@@ -51,7 +51,7 @@
  "judged": "first-save-only",
  "resave_present": true,
  "packets": 20000,
- "overall": "e62d1d2e91794895",
+ "overall": "b1a2fc0260c8ae1f",
  "resave_identical": true,
  "resave_matches_policy": true,
  "runs": [
@@ -66,29 +66,29 @@
    "text",
    2,
    1,
-   39063,
-   "6e5dfcb22597ceec"
+   39091,
+   "fd75af327599d212"
   ],
   [
    "data",
    3,
    256,
    787279,
-   "ce415fc834a7dbed"
+   "a5b40e79d88f154d"
   ],
   [
    "data",
    259,
    256,
    48573,
-   "c01cb7724de2c198"
+   "b86e46748690fa23"
   ],
   [
    "data",
    515,
    256,
    28097,
-   "839e92367a09240e"
+   "ebc1c9329c4f0514"
   ],
   [
    "data",
@@ -102,14 +102,14 @@
    1027,
    256,
    279915,
-   "970ea3589e7d3d13"
+   "2adda1337974f740"
   ],
   [
    "data",
    1283,
    256,
    35416,
-   "cb7905b047515a94"
+   "c35f266c632fd554"
   ],
   [
    "data",
@@ -123,7 +123,7 @@
    1795,
    256,
    21255,
-   "009a8752b7d7cb9c"
+   "0178a65728af0bdb"
   ],
   [
    "data",
@@ -137,7 +137,7 @@
    2307,
    256,
    277269,
-   "766ba0bc74fa42a1"
+   "3b76d01d5aa4361f"
   ],
   [
    "data",
@@ -185,22 +185,22 @@
    "data",
    3611,
    1,
-   54883,
-   "1f38cbd801c05825"
+   54816,
+   "fa9e7dd4a893edb1"
   ],
   [
    "StaticMechWarriorData",
    3612,
    1,
    48,
-   "db6268ec5d0a378e"
+   "f9ab67a45bd4683d"
   ],
   [
    "MechWarriorData",
    3613,
    256,
-   4843736,
-   "9403a9302e939b7f"
+   4843544,
+   "a72062dc8e525bd6"
   ],
   [
    "TeamStaticData",
@@ -221,7 +221,7 @@
    3872,
    1,
    68,
-   "c5a06d85d379c848"
+   "1f7ffbf2bd5bbe94"
   ],
   [
    "empty",
@@ -231,18 +231,18 @@
    "df3f619804a92fdb"
   ],
   [
-   "MechData",
+   "data",
    3874,
    147,
-   522771,
-   "8962b8c28ded153f"
+   536442,
+   "db65b2c24b675746"
   ],
   [
    "GroundVehicleData",
    4021,
    157,
    472829,
-   "73f2dfbe3d6082f0"
+   "7d9a32132be4780e"
   ],
   [
    "TerrainObjectData",
@@ -256,7 +256,7 @@
    4264,
    1,
    550,
-   "8b0cb4dbd394ec51"
+   "fec4d8d3bba71783"
   ],
   [
    "TerrainObjectData",
@@ -277,7 +277,7 @@
    4316,
    1,
    550,
-   "5fb9b990ed1212ca"
+   "df3b9a56f41e1693"
   ],
   [
    "BuildingData",
@@ -298,7 +298,7 @@
    4438,
    2,
    1100,
-   "e95d5e7d0f109ce7"
+   "45b4f63e2cc25099"
   ],
   [
    "TerrainObjectData",
@@ -340,7 +340,7 @@
    4628,
    1,
    550,
-   "3d1ce7091002b18e"
+   "4a836761ea7b43ac"
   ],
   [
    "TerrainObjectData",
@@ -354,7 +354,7 @@
    4642,
    1,
    550,
-   "476237c8f488f2b8"
+   "b010d7867c61e2f8"
   ],
   [
    "BuildingData",
@@ -382,7 +382,7 @@
    4752,
    1,
    550,
-   "add1b9d6f4a230c7"
+   "c302c2650615eafa"
   ],
   [
    "TerrainObjectData",
@@ -403,28 +403,28 @@
    4766,
    11,
    5027,
-   "c325f8001efc6127"
+   "a2a48ce80f4accc6"
   ],
   [
    "TurretData",
    4777,
    2,
    1100,
-   "ca05ce97fdc1ef02"
+   "7751fe96a460fae8"
   ],
   [
    "TerrainObjectData",
    4779,
    17,
    7769,
-   "c975be6115f69aaa"
+   "f3aab9426d07866c"
   ],
   [
    "TurretData",
    4796,
    1,
    550,
-   "8ceded7bdc9fa87c"
+   "949bda36c690a38b"
   ],
   [
    "TerrainObjectData",
@@ -438,7 +438,7 @@
    4807,
    2,
    1100,
-   "d2ffb07bc71943fa"
+   "6ea013750afc5e58"
   ],
   [
    "TerrainObjectData",
@@ -466,7 +466,7 @@
    4853,
    1,
    550,
-   "4084f0ec2384222e"
+   "2e7ec5648e91e47f"
   ],
   [
    "TerrainObjectData",
@@ -480,28 +480,28 @@
    4861,
    1,
    550,
-   "6e3d05cc9ef4f994"
+   "0ec4437d1547f062"
   ],
   [
    "TerrainObjectData",
    4862,
    107,
    48899,
-   "ec6d09019ffbfdf4"
+   "6a0024b9ea3fa7a4"
   ],
   [
    "BuildingData",
    4969,
    20,
    9620,
-   "fbca087555549e4d"
+   "cb7fe01f077b1a61"
   ],
   [
    "TurretData",
    4989,
    1,
    550,
-   "b173eeffb961ea2f"
+   "c92dd1116a202320"
   ],
   [
    "TerrainObjectData",
@@ -522,7 +522,7 @@
    5046,
    6,
    3300,
-   "4f0e6c46a0d5ac8e"
+   "f1854257b3719e31"
   ],
   [
    "BuildingData",
@@ -536,7 +536,7 @@
    5053,
    1,
    550,
-   "c1d43e1bc48aa8e4"
+   "4490c77babff4be4"
   ],
   [
    "TerrainObjectData",
@@ -585,7 +585,7 @@
    5521,
    1,
    550,
-   "b001254ea8c6583b"
+   "1ca1f7618edc10bb"
   ],
   [
    "TerrainObjectData",
@@ -599,7 +599,7 @@
    5627,
    1,
    550,
-   "626a0e1309df27f5"
+   "8b2524ef79d39188"
   ],
   [
    "BuildingData",
@@ -613,21 +613,21 @@
    5650,
    2,
    1100,
-   "3fe8a7504dc7d6b4"
+   "dd0422338c2cdfb0"
   ],
   [
    "TerrainObjectData",
    5652,
    19,
    8683,
-   "97180d9442da2a26"
+   "df400cd9300c21e2"
   ],
   [
    "TurretData",
    5671,
    2,
    1100,
-   "5f4f798edbf93ed3"
+   "c4c9cf4e7eafb061"
   ],
   [
    "BuildingData",
@@ -641,7 +641,7 @@
    5674,
    19,
    8683,
-   "7c0944a0b48f6ae5"
+   "b2574d4445b9a095"
   ],
   [
    "BuildingData",
@@ -725,7 +725,7 @@
    6233,
    4,
    2200,
-   "75ecee109de0b73a"
+   "da19a76ae1bdb9c1"
   ],
   [
    "BuildingData",
@@ -767,14 +767,14 @@
    6807,
    100,
    57700,
-   "94db5eb308cadd67"
+   "cffcf27b66e6f258"
   ],
   [
    "CarnageData",
    6907,
    50,
    19750,
-   "2746389c21623aff"
+   "6c46c9a7b75a4b16"
   ],
   [
    "ArtilleryData",
@@ -788,7 +788,7 @@
    7087,
    1,
    12868,
-   "1184c016b932641c"
+   "f3f0574309e1b159"
   ],
   [
    "StaticCommanderData",
@@ -808,8 +808,8 @@
    "text",
    7092,
    1,
-   67828,
-   "52bb728f60e16f40"
+   68188,
+   "472d6f02b3738d8c"
   ],
   [
    "data",
@@ -822,8 +822,8 @@
    "sections",
    7095,
    1,
-   654808,
-   "09f7f86270abf3e0"
+   634826,
+   "b8fffb7d8eff8b0f"
   ],
   [
    "empty",
@@ -836,7 +836,7 @@
  "about": "digest of the quicksave a round-trip fixture writes; tools/saveload_roundtrip.py --baseline / --check",
  "sim_speed": 1,
  "data_fingerprint": {
-  "digest": "631bc626ca376941",
+  "digest": "83436998c4ddbf5f",
   "inputs": [
    "mission.fst",
    "tgl.fst",
@@ -849,7 +849,7 @@
    "data/missions/",
    "data/warriors/"
   ],
-  "stock_digest": "8703ccf15c7c117f",
+  "stock_digest": "2598baa7bda8f798",
   "overlay": {
    "data/missions/gaea_peaks_01.fit": "aa24a7b6e35ae2b2",
    "data/missions/gaea_peaks_01.pak": "af7be4e2f5a9c1c4"

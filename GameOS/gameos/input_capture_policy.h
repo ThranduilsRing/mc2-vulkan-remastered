@@ -1,6 +1,9 @@
 #ifndef MC2_INPUT_CAPTURE_POLICY_H
 #define MC2_INPUT_CAPTURE_POLICY_H
 
+#include <array>
+#include <deque>
+
 // I3: the pure capture/focus/modal decisions of the input layer.
 //
 // Everything here is a function of booleans and the previous key/button
@@ -51,6 +54,43 @@ inline Edge nextEdge(Edge prev, bool down) {
         return (prev == Edge::Free || prev == Edge::Released) ? Edge::Pressed : Edge::Held;
     return (prev == Edge::Held || prev == Edge::Pressed) ? Edge::Released : Edge::Free;
 }
+
+inline Edge combinedModifierEdge(Edge left, Edge right) {
+    const auto down = [](Edge e) { return e == Edge::Pressed || e == Edge::Held; };
+    const auto wasDown = [](Edge e) { return e == Edge::Released || e == Edge::Held; };
+    return nextEdge(wasDown(left) || wasDown(right) ? Edge::Held : Edge::Free,
+                    down(left) || down(right));
+}
+
+// A legacy state slot can publish one edge per frame. Defer the remaining
+// events in order, even when the hardware poll already sees their final state.
+template <std::size_t N>
+struct PendingEdges {
+    struct Event { std::size_t index; bool down; };
+    std::deque<Event> events;
+    struct Frame {
+        std::array<int, N> state;
+        int firstPress = -1;
+
+        bool down(std::size_t index, bool polled, bool previous) const {
+            return state[index] == 2 ? previous : state[index] == -1 ? polled : state[index] != 0;
+        }
+    };
+    Frame take(bool onePress = false) {
+        Frame frame;
+        frame.state.fill(-1);
+        while (!events.empty()) {
+            const auto [index, down] = events.front();
+            if (frame.state[index] != -1 || (onePress && down && frame.firstPress != -1)) break;
+            frame.state[index] = static_cast<int>(down);
+            if (down && frame.firstPress == -1) frame.firstPress = static_cast<int>(index);
+            events.pop_front();
+        }
+        for (const auto& event : events)
+            if (frame.state[event.index] == -1) frame.state[event.index] = 2;
+        return frame;
+    }
+};
 
 // Swallow the entire captured key gesture, including its release. Closing a
 // panel while a key is held must not manufacture a game shortcut.
