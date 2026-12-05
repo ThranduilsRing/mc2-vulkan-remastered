@@ -278,6 +278,8 @@ int mc2_vk_terrain_island_prepare(int w, int h);
 // Returns 1 if the VK terrain prefix rendered this frame; 0 = fell back (the GL
 // LOD-chunk path must then draw the LOD0 patches too).
 int mc2_vk_terrain_island_run(int w, int h);
+// Render-only hosts own a patch feed instead of the mission's terrain producer.
+int mc2_vk_terrain_island_run_feed(int w, int h, const Mc2TerrainTier1Feed* feed);
 
 // Clears the shared scene (color0 / normal / depth) unless the terrain pass already did this render frame. 1 = the scene is cleared this frame, 0 = no island
 // to record it (the island is declined or disabled).
