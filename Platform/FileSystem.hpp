@@ -58,5 +58,7 @@ void LoadDataFromRegistry(const char* keyName, void* data, std::uint32_t* size, 
 void SaveDataToRegistry(const char* keyName, void* data, std::uint32_t size);
 // gos_GetUserDataDirectory: per-user config directory (created when missing) into userDir; false on failure.
 bool GetUserDataDirectory(std::span<char> userDir);
+// Player-readable reason (naming the folder) for the last GetUserDataDirectory failure; empty when it did not fail.
+const char* UserDataDirectoryFailure();
 
 } // namespace mc2::platform

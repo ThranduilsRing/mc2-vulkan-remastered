@@ -332,3 +332,31 @@ TEST_CASE("new campaign rules: a row of the session's campaign starts from the s
     CHECK(rulesStart(false, soloPack, session) == session);
     CHECK(rulesStart(true, crossMod, session) == crossMod);
 }
+
+// Trigger: GuiRuntime/PlayerSettings.h missingDeclaredPacks, GuiRuntime/PlayerFrontEnd.cpp campaignLayers.
+TEST_CASE("campaign menu/a campaign whose declared packs are missing is listed as unavailable with the reason") {
+    using namespace PlayerFrontEnd;
+    const fs::path root = fs::temp_directory_path() / "mc2_campaign_packs_fixture" / "install" / "mods";
+    fs::remove_all(root.parent_path().parent_path());
+    campaignMod(root, "whole", "Whole Campaign");
+    put(root / "whole" / ".release-packs", "mod.mc2pak\npaks/shared-1.mc2pak\n");
+    put(root / "whole" / "mod.mc2pak", "x");
+    put(root.parent_path() / "paks" / "shared-1.mc2pak", "x");
+    campaignMod(root, "partial", "Partial Campaign");
+    put(root / "partial" / ".release-packs", "mod.mc2pak\npaks/shared-7.mc2pak\n");
+    put(root / "partial" / "mod.mc2pak", "x");
+    campaignMod(root, "loose", "Loose Campaign");   // no .release-packs: a plain folder install is always complete
+
+    const auto entries = modCampaignEntries(scanModCampaigns(root), "");
+    REQUIRE(entries.size() == 3);
+    for (const auto& entry : entries) {
+        if (entry.key == "partial::campaign") {
+            CHECK(entry.unavailable.find("paks/shared-7.mc2pak") != std::string::npos);
+            CHECK(entry.text == "Partial Campaign (unavailable: missing content pack)");
+        } else {
+            CHECK(entry.unavailable.empty());
+            CHECK(entry.text.find("unavailable") == std::string::npos);
+        }
+    }
+    fs::remove_all(root.parent_path().parent_path());
+}
