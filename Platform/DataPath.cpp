@@ -136,7 +136,7 @@ std::string StockMissingMessage(const fs::path& root, const std::vector<std::str
     std::string text = "MechCommander 2 cannot start: required game files were not found.\n\nGame folder: ";
     std::error_code ec;
     const fs::path absolute = fs::absolute(root, ec);
-    text += (ec ? root : absolute).string();
+    text += (ec ? root : absolute).lexically_normal().string();
     text += "\n\nMissing:\n";
     for (const std::string& name : missing) text += "  " + name + "\n";
     text += "\nThe engine runs on top of a stock MechCommander 2 install. Copy these files from your "
