@@ -19,6 +19,11 @@ std::string FoldAscii(std::string_view s)
         if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     return out;
 }
+#ifdef PLATFORM_WINDOWS
+constexpr bool kStatIsCaseExact = false;
+#else
+constexpr bool kStatIsCaseExact = true;
+#endif
 } // namespace
 
 const CaseIndex::Dir* CaseIndex::Lookup(const fs::path& dir, Refresh refresh)
@@ -67,7 +72,9 @@ std::string CaseIndex::Resolve(std::string_view input)
     for (const auto& part : path.relative_path()) {
         const std::string name = part.string();
         if (lost || name.empty() || name == "." || name == "..") { result /= part; continue; }
-        if (fs::exists(result / part, ec)) { result /= part; continue; } // exact spelling wins
+        // Exact spelling wins by stat, but only where stat is case-exact: NTFS answers for any casing, so there the cached listing
+        // supplies the on-disk spelling and Resolve returns the same canonical path on every platform.
+        if (kStatIsCaseExact && fs::exists(result / part, ec)) { result /= part; continue; }
         const auto* names = Names(result, name, Refresh::Never);
         // A cached hit must still exist, a cached miss must still be a miss.
         if (names && names->size() == 1 && !fs::exists(result / names->front(), ec))
