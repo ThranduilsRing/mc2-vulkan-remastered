@@ -183,16 +183,20 @@ To capture a bug report log, open Command Prompt in the game folder, run
 
 ## Test configurations
 
-Configurations that have been measured. This table is updated periodically, not on every build. Numbers come from fixed benchmark views (one day mission, one night mission, no battle) with VSync off, so busy battles will be slower. Ranges run from median (p50) to 95th percentile (p95).
+Configurations that have been measured, from integrated graphics to a high-end desktop GPU. This table is updated periodically, not on every build, so rows come from different builds and drivers (see the date). Day is mission 1, night is mission 10, with no battle and VSync off, so busy battles will be slower. Ranges run from median (p50) to 95th percentile (p95). The newer desktop rows give whole-frame and GPU time from a fixed view; the laptop rows give average fps and 1% lows over a 60-second camera pan.
 
 | Hardware | OS / backend | Resolution | Settings | Day | Night | Measured |
 |---|---|---|---|---|---|---|
-| Ryzen 7 5800X3D, GeForce RTX 2070 SUPER (driver 560.94), 64 GB | Windows 10, Vulkan | 1080p | High: Remastered kit, SMAA, dynamic shadows, vegetation, night local lights | CPU 3.5 to 4.7 ms; GPU 2.0 to 2.3 ms | CPU 5.8 to 15.7 ms; GPU 3.3 to 6.6 ms | 2026-10-24 |
-| same | same | 4K | High | CPU 5.5 to 6.6 ms; GPU 4.8 to 5.3 ms | CPU 8.3 to 20.2 ms; GPU 7.1 to 12.2 ms | 2026-10-24 |
-| Ryzen 7 5800X3D, Radeon RX 7900 XTX (driver 26.9.2), earlier build | Windows 10, Vulkan | 1080p | Classic art, default settings | CPU 3.1 ms, GPU 1.1 ms (medians) | CPU 7.4 ms, GPU 2.5 ms (medians) | 2026-10-24 |
-| same | same | 4K | Classic art, default settings | CPU 3.6 ms, GPU 1.5 ms (medians) | CPU 8.3 ms, GPU 3.1 ms (medians) | 2026-10-24 |
-| Laptop: i7-7700HQ, GeForce GTX 1050 Ti 4 GB (driver 582.78) | Windows, Vulkan | 720p | Low / Potato | 181 fps average, 1% low 122 fps | 101 fps average, 1% low 41 fps | 2026-10-27 |
-| Same laptop, Intel HD 630 (driver 31.0.101.2145) | Windows, Vulkan | 720p | Low / Potato | 88 fps average, 1% low 69 fps | 54 to 57 fps average, 1% low 35 to 38 fps | 2026-10-27 |
+| Ryzen 7 5800X3D, Radeon RX 7900 XTX (driver 26.11.2), 64 GB | Windows 10, Vulkan | 4K | High: RT sun shadows, SMAA | frame 12.2 to 15.6 ms (79 fps average); GPU 12.1 ms mean | frame 7.4 to 10.3 ms (129 fps average); GPU 7.3 ms mean | 2026-12-01 |
+| same, driver 26.9.2 | same | 1080p | Classic art, default settings | CPU 3.1 ms, GPU 1.1 ms (medians) | CPU 7.4 ms, GPU 2.5 ms (medians) | 2026-10-24 |
+| same, driver 26.9.2 | same | 4K | Classic art, default settings | CPU 3.6 ms, GPU 1.5 ms (medians) | CPU 8.3 ms, GPU 3.1 ms (medians) | 2026-10-24 |
+| Ryzen 7 5800X3D, GeForce RTX 2070 SUPER (driver 621.14), 64 GB | Windows 10, Vulkan | 1440p | High: default settings | GPU 9.8 to 12.2 ms (94 fps average) | not measured | 2026-12-03 |
+| same, driver 560.94 | same | 1080p | High: Remastered kit, SMAA, dynamic shadows, vegetation, night local lights | CPU 3.5 to 4.7 ms; GPU 2.0 to 2.3 ms | CPU 5.8 to 15.7 ms; GPU 3.3 to 6.6 ms | 2026-10-24 |
+| same, driver 560.94 | same | 4K | High | CPU 5.5 to 6.6 ms; GPU 4.8 to 5.3 ms | CPU 8.3 to 20.2 ms; GPU 7.1 to 12.2 ms | 2026-10-24 |
+| Laptop: i7-7700HQ, GeForce GTX 1050 Ti 4 GB (driver 582.78) | Windows, Vulkan | 1080p, render scale 0.75 | Low: shadows off, base quality 1 | 115 fps average, 1% low 43 fps | 112 fps average, 1% low 45 fps | 2026-11-30 |
+| same | same | 720p | Low / Potato | 181 fps average, 1% low 122 fps | 101 fps average, 1% low 41 fps | 2026-10-27 |
+| Same laptop, Intel HD 630 integrated (driver 31.0.101.2145) | Windows, Vulkan | 1080p, render scale 0.75 | Low: shadows off, base quality 1 | 32 fps average, 1% low 25 fps | 32 fps average, 1% low 25 fps | 2026-11-30 |
+| same | same | 720p | Low / Potato | 88 fps average, 1% low 69 fps | 54 to 57 fps average, 1% low 35 to 38 fps | 2026-10-27 |
 | WSL Ubuntu 24.04, Mesa lavapipe (software Vulkan) under Xvfb | Linux, Vulkan | 320x180 | Potato | not a performance configuration | simulation determinism check only (passes) | 2026-10-25 |
 
 The Remastered kit has a heavier night tail than Classic art (CPU p95 about 20 ms at 4K), so 60 fps is not guaranteed in large night battles.
