@@ -747,9 +747,81 @@ def campaign_match(raw, suffix, other, other_suffix):
 # Exodus and Magic also contain this earlier generated mc2_01 upscale.
 APRIL_MC2_01_TGA = "3d1744c705226a566df68f98494e2b8463ca0f4a8803702e3cc7a13b30f56764"
 
+# Owner 12-04: a campaign keeps no colormap copy the game never reads or that stock already serves.
+# The game reads one file per map (mclib/terrtxm2_load.cpp TerrainColorMap::init, terrtxm2_internal.h tryLoadBurninJpg):
+# <map>.burnin.jpg first; PNG bytes (a packed .jpg.ktx2 alias) yield to <map>.burnin.tga when one exists, and an
+# undecodable or non-square JPEG falls back; then <map>.burnin.tga; then <map>.tga (shadows burned in at load).
+COLORMAP = re.compile(r"data/textures/([^/.]+)\.(burnin\.jpg|burnin\.tga|tga)")
+COLORMAP_FORMS = ("burnin.jpg", "burnin.tga", "tga")
+# Terrain material normals (terrtxm2_load.cpp materialArrays) resolve through the VFS like any texture.
+TERRAIN_NORMAL = re.compile(r"data/textures/(?:mat\d|detail)_normal\.tga")
 
-def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay=None):
-    """Reduce staged copies in campaign, family and shared compatibility order."""
+
+class ColormapSource:
+    """One VFS candidate: the layer that serves it, its logical path, and whether its bytes are a packed KTX2."""
+
+    def __init__(self, layer, rel, read, ktx2=False):
+        self.layer, self.rel, self.read, self.ktx2 = layer, rel, read, ktx2
+        self._raw = None
+
+    def raw(self):
+        if self._raw is None:
+            self._raw = self.read()
+        return self._raw
+
+    def png(self):
+        return (self.ktx2 and self.rel.endswith(".jpg")) or self.raw()[:8] == PNG_MAGIC
+
+    def pixels(self):
+        import io
+
+        if self.ktx2:
+            return levels_of_ktx2(self.raw())[0][0]
+        with Image.open(io.BytesIO(self.raw())) as image:
+            return np.asarray(image.convert("RGBA"))
+
+
+def square_image(source):
+    """tryLoadBurninJpg accepts only a square image its stb decoder reads; anything else falls back to the TGA."""
+    import io
+
+    if source.ktx2:
+        shape = source.pixels().shape
+        return shape[0] == shape[1]
+    try:
+        with Image.open(io.BytesIO(source.raw())) as image:
+            return image.format in ("JPEG", "PNG") and image.size[0] == image.size[1]
+    except (OSError, ValueError):
+        return False
+
+
+def colormap_winner(lookup, name):
+    """The ColormapSource the game decodes for map `name`; lookup(rel) returns the VFS winner of rel or None."""
+    jpg = lookup(f"data/textures/{name}.burnin.jpg")
+    tga = lookup(f"data/textures/{name}.burnin.tga")
+    # A packed JPG served as PNG yields to the lossless burn-in TGA when one exists.
+    if jpg is not None and not (tga is not None and jpg.png()) and square_image(jpg):
+        return jpg
+    return tga or lookup(f"data/textures/{name}.tga")
+
+
+def same_colormap(a, b):
+    """Same decoded pixels and the same burn state (a plain <map>.tga gets shadows burned in at load)."""
+    if (a.rel.endswith(".burnin.jpg") or a.rel.endswith(".burnin.tga")) != (
+            b.rel.endswith(".burnin.jpg") or b.rel.endswith(".burnin.tga")):
+        return False
+    if a.raw() == b.raw() and a.ktx2 == b.ktx2:
+        return True
+    try:
+        left, right = a.pixels(), b.pixels()
+    except (AssertionError, OSError, ValueError, RuntimeError, struct.error, TypeError):
+        return False
+    return left.shape == right.shape and np.array_equal(left, right)
+
+
+def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay=None, campaign_fits=None):
+    """Reduce staged copies in campaign, family and shared compatibility order.
+    campaign_fits maps each released campaign FIT path to its bytes: the missions a campaign actually plays."""
     from tools.mc2x_import.fst import decompress_entry, fst_entries
 
     families = ("mc2x-compat", "mco-compat")
@@ -802,6 +874,25 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
         print(f"[campaign-prune] {mod} {path.stat().st_size} {rule} {rel}")
         path.unlink()
 
+    # Owner 12-04: a campaign is its released missions. Maps no released campaign FIT plays (for example the MC2X
+    # demo missions every MC2X install carries) are only reachable from the editor, so twins of their mission files and
+    # colormaps may move into the family layer even for consumers that never had them.
+    referenced = {}
+    for fit, raw in (campaign_fits or {}).items():
+        names = re.findall(rb'(?im)^\s*st\s+FileName\s*=\s*"([^"\r\n]+)"', raw)
+        referenced.setdefault(Path(fit).parents[2].name, set()).update(n.decode("latin1").lower() for n in names)
+
+    def map_of(rel):
+        for folder in ("data/missions/", "data/textures/"):
+            if rel.startswith(folder):
+                parts = rel[len(folder):].split("/")
+                if len(parts) == 1 or (folder == "data/missions/" and len(parts) == 2 and parts[0].endswith(".beauty")):
+                    return parts[0].split(".")[0]
+        return None
+
+    def plays(mod, stem):
+        return any(stem == name or stem.startswith(name + "_") for name in referenced.get(mod, ()))
+
     def share(group, parent):
         if len(group) < 2:
             return
@@ -811,12 +902,14 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
             for rel in files[mod]:
                 paths.setdefault(rel, []).append(mod)
         for rel, owners in sorted(paths.items()):
-            if len(owners) < 2 or rel in files[parent] or rel in overlays or ".burnin." in rel:
+            stem = map_of(rel) if campaign_fits else None
+            unplayed = stem is not None and not any(plays(mod, stem) for mod in owners)
+            if len(owners) < 2 or rel in files[parent] or rel in overlays or (".burnin." in rel and not unplayed):
                 continue
             support_pak = (rel.startswith("data/missions/") and rel.endswith(".pak")
                            and rel[:-4] + ".fit" not in mission_fits and ".beauty/" not in rel)
             # Loose mech shapes and their skins participate in stock's compatibility allowlist.
-            if ((not eligible(rel) and not support_pak) or rel.startswith("data/tgl/")
+            if ((not eligible(rel) and not support_pak and not unplayed) or rel.startswith("data/tgl/")
                     or rel.endswith(".ktx2") or any(rel + ".ktx2" in layer for layer in files.values())):
                 continue
             twins = {}
@@ -835,6 +928,9 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                     after = next(mod for mod in layers if mod == parent
                                  or (mod not in copies and rel in files.get(mod, {})))
                     if before == after:
+                        continue
+                    if (before is None and after == parent and unplayed and not plays(layers[0], stem)
+                            and lookup(layers[1:], rel) is None):
                         continue
                     if (before is None or after != parent
                             or (digests[before] if before in digests else sha256_file(files[before][rel])) != digest):
@@ -858,6 +954,88 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                         for rel in layer if rel.startswith("data/missions/") and rel.endswith(".fit")}
         mission_fits.update("data/" + rel for rel in base_disk
                             if rel.startswith("missions/") and rel.endswith(".fit"))
+
+        def lookup(layers, rel, excluded=()):
+            """The VFS winner of rel in a loadout: mod layers in priority order, then base loose, packs, FST."""
+            for mod in layers:
+                for key, ktx2 in ((rel, False), (rel + ".ktx2", True)):
+                    path = files.get(mod, {}).get(key)
+                    if path is not None and (mod, key) not in excluded:
+                        return ColormapSource(mod, key.removesuffix(".ktx2"), path.read_bytes, ktx2)
+            path = base_disk.get(rel.removeprefix("data/"))
+            if path is not None:
+                return ColormapSource("base", rel, path.read_bytes)
+            if rel in base_packs:
+                z, entry = base_packs[rel][0]
+                return ColormapSource("base", rel, lambda: z.read(entry), entry.filename.lower().endswith(".ktx2"))
+            if rel in fst:
+                return ColormapSource("base", rel, lambda: decompress_entry(*fst[rel]))
+            return None
+
+        def key_of(source):
+            return source.rel + (".ktx2" if source.ktx2 else "")
+
+        def prune_colormaps():
+            """Owner 12-04: drop map colormaps the game never reads, then any read copy that a lower layer already serves
+            with the same pixels (and burn state). Every loadout that mounts the layer must decode the same pixels after."""
+            # A plain data/textures/<name>.tga is a colormap only for a map: one with a mission FIT or a burn-in somewhere.
+            # Material, detail and UI textures stay with the generic content rules.
+            known = {rel[len("data/missions/"):-len(".fit")] for rel in mission_fits}
+            for rel in (*base_packs, *fst, *("data/" + key for key in base_disk),
+                        *(key for layer in files.values() for key in layer)):
+                found = COLORMAP.fullmatch(rel.removesuffix(".ktx2"))
+                if found and found[2] != "tga":
+                    known.add(found[1])
+            maps = {}
+            for mod, layer in files.items():
+                for rel in layer:
+                    found = COLORMAP.fullmatch(rel.removesuffix(".ktx2"))
+                    if found and found[1] in known:
+                        maps.setdefault(found[1], set()).add(mod)
+            for name, holders in sorted(maps.items()):
+                for mod in sorted(holders):
+                    mounts = [layers for layers in loadouts.values() if mod in layers]
+                    read = {key_of(w) for w in (colormap_winner(lambda rel, L=layers: lookup(L, rel), name)
+                                                for layers in mounts) if w is not None and w.layer == mod}
+                    for form in COLORMAP_FORMS:
+                        for key in (f"data/textures/{name}.{form}", f"data/textures/{name}.{form}.ktx2"):
+                            if key in files[mod] and key not in read:
+                                drop(mod, key, "colormap-never-read")
+                    for key in sorted(read):
+                        gone = {(mod, key)}
+                        keep, lower = False, None
+                        for layers in mounts:
+                            before = colormap_winner(lambda rel, L=layers: lookup(L, rel), name)
+                            if before is None or before.layer != mod or key_of(before) != key:
+                                continue
+                            after = colormap_winner(lambda rel, L=layers: lookup(L, rel, gone), name)
+                            if after is None or not same_colormap(before, after):
+                                keep = True
+                                break
+                            lower = after.layer
+                        if not keep and lower is not None:
+                            drop(mod, key, f"colormap-same-as-{lower}")
+
+        def prune_terrain_normals():
+            """Terrain material normals with the same pixels as the copy a lower layer serves at that path."""
+            for mod in sorted(files):
+                for rel in sorted(rel for rel in files[mod] if TERRAIN_NORMAL.fullmatch(rel)):
+                    mounts = [layers for layers in loadouts.values() if mod in layers]
+                    same = None
+                    for layers in mounts:
+                        before = lookup(layers, rel)
+                        if before.layer != mod:
+                            continue
+                        after = lookup(layers, rel, {(mod, rel)})
+                        same = after is not None and same_colormap(before, after) and after.layer
+                        if not same:
+                            break
+                    if same:
+                        drop(mod, rel, f"normal-same-as-{same}")
+
+        prune_colormaps()
+        prune_terrain_normals()
+
         def prune(mod, parents, *, compare_base=False):
             for rel, path in list(files[mod].items()):
                 key = release_key(rel)
@@ -928,8 +1106,8 @@ def prune_campaign_copies(root, manifests, *, burnin_overlay=None, movie_overlay
                     drop(mod, rel, rule)
 
         for mod in sorted(mods.keys() - {*families, "compat-core"}):
-            parents = loadouts[mod][1:]
-            prune(mod, parents, compare_base=not parents)
+            # Owner 12-04: a campaign also drops what base serves where no compat layer overrides the path.
+            prune(mod, loadouts[mod][1:], compare_base=True)
         for family in families:
             if family in mods:
                 prune(family, loadouts[family][1:], compare_base=True)

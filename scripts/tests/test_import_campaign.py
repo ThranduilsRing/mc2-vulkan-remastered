@@ -1124,10 +1124,96 @@ def test_release_burnins_require_generated_provenance_and_raw_stock_jpg(tmp_path
         custom.save(textures / "different.burnin.tga")
     pa.prune_campaign_copies(tmp_path, manifests, burnin_overlay=overlay)
     for mod in manifests.keys() - {family}:
-        assert not (mod / "data/textures/identical.burnin.tga").exists()
-        for stem in ("different", "no-base", "packed-png", "campaign-jpg"):
-            assert (mod / f"data/textures/{stem}.burnin.tga").is_file()
+        # The game probes <map>.burnin.jpg first: base's raw JPEG shadows "different", the campaign's own JPEG
+        # shadows "campaign-jpg", and "packed-png" decodes to the same pixels once the campaign TGA is gone.
+        for stem in ("identical", "different", "packed-png", "campaign-jpg"):
+            assert not (mod / f"data/textures/{stem}.burnin.tga").exists()
+        assert (mod / "data/textures/no-base.burnin.tga").is_file()
+        assert (mod / "data/textures/campaign-jpg.burnin.jpg").is_file()
     assert not (family / "data/textures/different.burnin.tga").exists()
+
+
+def test_release_colormaps_keep_only_what_the_game_reads_and_stock_lacks(tmp_path):
+    from assets import pack_assets as pa
+    from PIL import Image
+
+    green, red, blue = (Image.new("RGB", (8, 8), c) for c in ("green", "red", "blue"))
+
+    def save(root, rel, image, **options):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        image.save(target, **options)
+        return target
+
+    compat, a, b = (tmp_path / "mods" / name for name in ("mc2x-compat", "a", "b"))
+    save(tmp_path, "data/textures/stock.burnin.jpg", green)
+    save(tmp_path, "data/textures/stock2.burnin.tga", green)
+    save(tmp_path, "data/textures/art.burnin.jpg", green)
+    save(tmp_path, "data/textures/cls.tga", red)
+    save(tmp_path, "data/textures/mat0_normal.tga", blue)
+    save(tmp_path, "data/textures/mat1_normal.tga", blue)
+    (tmp_path / "data/objects").mkdir(parents=True)
+    (tmp_path / "data/objects/same.csv").write_bytes(b"a,b\r\n")
+    (tmp_path / "data/objects/other.csv").write_bytes(b"a,b\r\n")
+    save(compat, "data/textures/shared.burnin.jpg", red)
+    gone = [
+        save(a, "data/textures/stock.tga", green),                       # shadowed by base's JPEG
+        save(a, "data/textures/art.burnin.tga", red),                    # shadowed by the campaign's JPEG
+        save(a, "data/textures/art.tga", red),
+        save(a, "data/textures/newmap.tga", blue),                       # shadowed by its burn-in TGA
+        save(a, "data/textures/odd.burnin.jpg", Image.new("RGB", (8, 16), "red")),  # non-square: TGA fallback
+        save(a, "data/textures/stock2.burnin.tga", green, compression="tga_rle"),   # base pixels, other bytes
+        save(a, "data/textures/mat0_normal.tga", blue, compression="tga_rle"),
+    ]
+    copy = a / "data/textures/stock.burnin.jpg"
+    copy.write_bytes((tmp_path / "data/textures/stock.burnin.jpg").read_bytes())
+    twin = a / "data/textures/shared.burnin.jpg"
+    twin.write_bytes((compat / "data/textures/shared.burnin.jpg").read_bytes())
+    (a / "data/objects").mkdir(parents=True)
+    (a / "data/objects/same.csv").write_bytes(b"a,b\n")
+    (a / "data/objects/other.csv").write_bytes(b"a,c\n")
+    gone += [copy, twin, a / "data/objects/same.csv"]
+    kept = [
+        save(a, "data/textures/art.burnin.jpg", red),                    # the author's art for a stock map name
+        save(a, "data/textures/newmap.burnin.tga", red),
+        save(a, "data/textures/plain.tga", red),
+        save(a, "data/textures/odd.burnin.tga", red),
+        save(a, "data/textures/cls.burnin.tga", red),                    # stock's plain TGA is burned at load
+        save(a, "data/textures/mat1_normal.tga", red),
+        a / "data/objects/other.csv",
+    ]
+    manifests = {compat: {}, a: {"dependencies": [compat.name]}, b: {"dependencies": [compat.name]}}
+    pa.prune_campaign_copies(tmp_path, manifests)
+    assert [p for p in gone if p.exists()] == []
+    assert [p for p in kept if not p.exists()] == []
+    assert (compat / "data/textures/shared.burnin.jpg").is_file()
+
+
+def test_release_unplayed_mission_twins_move_to_family_layer(tmp_path):
+    from assets import pack_assets as pa
+
+    compat = tmp_path / "mods/mc2x-compat"
+    (compat / "data").mkdir(parents=True)
+    manifests, fits = {compat: {}}, {}
+    for name in ("a", "b", "c"):
+        mod = tmp_path / "mods" / name
+        manifests[mod] = {"dependencies": [compat.name]}
+        fit = mod / "data/campaign/main.fit"
+        fit.parent.mkdir(parents=True)
+        fit.write_bytes(b'[Group0Mission0]\r\nst FileName = "played"\r\n' if name == "a" else b"[Campaign]\r\n")
+        fits[fit] = fit.read_bytes()
+        if name == "c":
+            continue
+        for rel in ("data/missions/demo.pak", "data/missions/demo.fit", "data/textures/demo.burnin.tga",
+                    "data/missions/played.pak", "data/missions/played.fit"):
+            (mod / rel).parent.mkdir(parents=True, exist_ok=True)
+            (mod / rel).write_bytes(rel.encode())
+    pa.prune_campaign_copies(tmp_path, manifests, campaign_fits=fits)
+    for rel in ("data/missions/demo.pak", "data/missions/demo.fit", "data/textures/demo.burnin.tga"):
+        assert (compat / rel).is_file() and not (tmp_path / "mods/a" / rel).exists()
+    for name in ("a", "b"):
+        assert (tmp_path / "mods" / name / "data/missions/played.pak").is_file()
+    assert not (compat / "data/missions/played.pak").exists()
 
 
 def test_release_movies_match_shipped_native_files(tmp_path):
