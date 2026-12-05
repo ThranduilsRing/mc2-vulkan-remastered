@@ -131,9 +131,12 @@ std::optional<std::vector<uint8_t>> legacyBytesFromKtx2(const std::vector<uint8_
     const auto marker = readMarker(ktx2);
     if (!marker) return std::nullopt;
     auto parsed = RenderCore::ktxParse(ktx2);
-    if (!parsed.image || parsed.image->isCompressed || parsed.image->width <= 0 || parsed.image->height <= 0) return std::nullopt;
+    if (!parsed.image || parsed.image->width <= 0 || parsed.image->height <= 0) return std::nullopt;
     const auto& im = *parsed.image;
-    const auto px = std::span<const uint8_t>(im.pixels);   // mip 0, RGBA
+    // A BC7 / BC5 recook (tools/assets/bc_cook.py) hands the readers the pixels the GPU samples, decoded from mip 0.
+    Bytes decoded;
+    if (im.isCompressed && !RenderCore::ktxDecodeBlocksToRgba8(im, 0, decoded)) return std::nullopt;
+    const auto px = im.isCompressed ? std::span<const uint8_t>(decoded) : std::span<const uint8_t>(im.pixels);   // mip 0, RGBA
     const auto w = static_cast<uint32_t>(im.width), h = static_cast<uint32_t>(im.height);
     if (marker->kind == "tga") return encodeTga(px, w, h, marker->n, static_cast<uint8_t>(marker->desc));
     if (marker->kind == "png" || marker->kind == "jpg") return encodePng(px, w, h, marker->n);
