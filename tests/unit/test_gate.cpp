@@ -145,6 +145,7 @@ TEST_CASE("called shot/PilotSkillWeight: 100 is bit-identical, 50 and 150 scale"
 #include "Platform/ContractProcess.hpp"
 #include "Platform/Process.hpp"
 #else
+#include "Platform/ContractProcess.hpp"
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
