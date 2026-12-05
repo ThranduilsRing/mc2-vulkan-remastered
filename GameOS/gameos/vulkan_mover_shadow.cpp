@@ -1,5 +1,6 @@
 #include "gos_render.h"   // graphics::pump_loading_events
 #include "../../mclib/camera.h"
+#include "../../mclib/mission_light_profile.h"
 #include "vulkan_mover_shadow.h"
 #include "shadow_quality.h"
 #include "visual_tuning_profile.h"
@@ -10,6 +11,7 @@
 #include "vk_one_shot.h"
 #include "vulkan_mech_island.h"
 #include "terrain_field_store.h"
+#include "vk_rt_scene.h"
 #include "diagnostic_trace.h"
 #include <tracy/Tracy.hpp>
 #include "../../RenderCore/gpu_abi/GpuMechInstance.h"
@@ -27,11 +29,10 @@ namespace mc2vk {
 using namespace mc2shadow;
 
 namespace {
-// Night fade of every directional sun shadow: none by day, a faint moon shadow (15% of the day
-// darkening) at full night; evening missions keep a soft low-sun shadow in between.
-float nightShadowFade() { return 0.85f * std::clamp(mc2NightLightFactor(), 0.0f, 1.0f); }
-// Mover (mech/prop) shadows fade by the moon's share of the light, not the static shadows' flat 0.85.
-float moverShadowFade() { float d,m,a; return mc2MoverShadowNightFade(&d,&m,&a); }
+// Night fade of every directional sun shadow: none by day, the faint moon shadow (mc2_mission_light::kNightMoonShadowStrength of the day
+// darkening) at full night; evening missions keep a soft low-sun shadow in between. Statics and movers share one strength.
+float nightShadowFade() { return mc2_mission_light::moonShadowFade(mc2NightLightFactor(), mc2_mission_light::kNightMoonShadowStrength); }
+float moverShadowFade() { float d,m,a; mc2MoverShadowNightFade(&d,&m,&a); return mc2_mission_light::moonShadowFade(d, mc2_mission_light::kNightMoonShadowStrength); }
 }
 
 bool MoverShadowState::init(VulkanContext& ctx, bool unionPath) {
@@ -182,7 +183,7 @@ void MoverShadowState::refreshMechActors(uint64_t epoch, const float cameraRows[
 }
 
 bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRows[16], Vec3 sun,
-                               std::span<const GpuStaticPropInstance> props, bool maskReady) {
+                               std::span<const GpuStaticPropInstance> props, std::span<const GpuStaticPropInstance> buildings, bool maskReady) {
     updateGround();
     if (mech_.epoch != epoch) refreshMechActors(epoch, cameraRows, sun);   // the table stays valid for the whole epoch (the sun pass reads it after this)
     props_.clear(); spheres_.clear();
@@ -191,16 +192,31 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     // absent from the bake. Every leaf whose swept shadow meets the view stays
     // in the live map, independently of nearby mechs and baked-mask readiness.
     uint32_t casters=0;
-    for (const auto& prop:props) {
-        if (prop.typeID >= bounds_.size() || !bounds_[prop.typeID].valid) continue;
+    const auto select=[&](const GpuStaticPropInstance& prop) {
+        if (prop.typeID >= bounds_.size() || !bounds_[prop.typeID].valid) return;
         const auto sphere=propSphere(prop,bounds_[prop.typeID]);
-        if (!sweptShadowInView(sphere,sun,ground_,view)) continue;
+        if (!sweptShadowInView(sphere,sun,ground_,view)) return;
         ++casters;
         props_.push_back(prop); spheres_.push_back(sphere);
-    }
+    };
+    for (const auto& prop:props) select(prop);
+    // With the ray-traced sun bound, a caster the rays can see is traced per pixel instead: rigid props in the movers TLAS, buildings in the
+    // static snapshot, mechs as skinned movers. Receivers take min(map, ray), so a caster drawn in both showed the map's texels as stair-steps
+    // and a filter halo around the exact ray edge (fog-shadow-fix-3). The map keeps only the casters no TLAS places, so none goes unshadowed.
+    const bool rayTraced=mc2vk::rt::scene::sunMoversDemanded() && mc2vk::rt::scene::sunShadowTlas()!=nullptr;
+    // Static buildings receive their own shadow from this map on the non-RT path, so they cast into it by day. At night the baked mask has faded
+    // them out and the mover floor would keep a moon shadow the night look does not want from a building.
+    const size_t rigid=props_.size();
+    if (!rayTraced && nightShadowFade()<0.5f) for (const auto& prop:buildings) select(prop);
+    buildingsSelected_=props_.size()-rigid;
     appendMechs(cameraRows,sun,ground_);
+    rasterProps_.clear(); rasterSpheres_.clear();
+    for (size_t i=0;i<props_.size();++i)
+        if (!rayTraced || !mc2vk::rt::scene::liveLeafTraced(props_[i].typeID,props_[i].flags)) { rasterProps_.push_back(props_[i]); rasterSpheres_.push_back(spheres_[i]); }
+    // Mechs: the pass draws only the runs the movers TLAS lacks (runsOutsideTlas); mechsRaster_ says whether any in-view one is such.
+    if (mechsRaster_ || !rayTraced) rasterSpheres_.insert(rasterSpheres_.end(),spheres_.begin()+static_cast<std::ptrdiff_t>(props_.size()),spheres_.end());
     frame_={};
-    frame_.flags[0]=spheres_.empty()?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
+    frame_.flags[0]=rasterSpheres_.empty()?0:1; frame_.flags[1]=shadowQuality().level==0?0:1; frame_.flags[2]=shadowQuality().level; frame_.flags[3]=1;
     frame_.sun[0]=sun.x; frame_.sun[1]=sun.y; frame_.sun[2]=sun.z;
     const float sharp=visualTuning_moverShadowSharpness();
     frame_.sun[3]=std::tan(moverSunAngularRadiusDeg(sharp) * 0.01745329252f);
@@ -210,16 +226,20 @@ bool MoverShadowState::prepare(uint64_t epoch, int mapSide, const float cameraRo
     int side=0; float halfMap=0; gos_GetTerrainChunkGridInfo(&side,&halfMap);
     frame_.mask[0]=-halfMap; frame_.mask[1]=halfMap;
     frame_.mask[2]=1.0f/((std::max)(side-1,1)*kWorldUnitsPerVertex); frame_.mask[3]=maskReady?1.0f:0.0f;
-    if (!spheres_.empty()) {
+    if (!rasterSpheres_.empty()) {
         const auto basis=lightBasis(sun);
         const auto focus = eye ? eye->getPosition() : glm::vec3(0.0f);
-        const MoverSphere region{{focus.x,focus.y,focus.z}, eye ? eye->getCameraAltitude() : 1200.0f};
-        const Window window=fitMoverWindow(spheres_,basis,ground_,mapSide,region);
+        const Vec3 focusPoint{focus.x,focus.y,focus.z};
+        // On RT the map holds only the rare caster no TLAS places: it keeps the camera-altitude region (about 0.25 wu/texel at play zoom)
+        // instead of growing to every caster in reach (up to 0.75 wu/texel, visible blocks).
+        const MoverSphere region{focusPoint, moverRegionRadius(eye ? eye->getCameraAltitude() : 1200.0f, focusPoint,
+            rayTraced ? std::span<const MoverSphere>() : std::span<const MoverSphere>(rasterSpheres_))};
+        const Window window=fitMoverWindow(rasterSpheres_,basis,ground_,mapSide,region);
         extent_=window.texelWorld*mapSide;
         windowMatrix(basis,window,frame_.matrix);
         frame_.params[0]=window.texelWorld; frame_.params[1]=1.0f/(window.dMax-window.dMin);
         frame_.params[2]=(std::max)(0.2f,window.texelWorld*0.35f); frame_.params[3]=1.0f/mapSide;
-        if (frame_.flags[1]) buildMoverCoverage(frame_,spheres_,basis,window);
+        if (frame_.flags[1]) buildMoverCoverage(frame_,rasterSpheres_,basis,window);
     }
     auto& ctx=getOrCreateEngineVulkanContext();
     active_=ctx.frameAlloc(sizeof(frame_));

@@ -72,6 +72,44 @@ TEST_CASE("selectTiles keeps static lamps in their tile and never bakes mover la
     CHECK(moverTile != tile[1]);
 }
 
+TEST_CASE("selectTiles gives building lamps a fair share against nearer mech lamps and keeps a mech lamp in its tile") {
+    using mc2localshadow::kTiles;
+    using mc2localshadow::kMaxMoverTiles;
+    const auto tileOf = [](const GpuTerrainLight& l) { return static_cast<int>((l.lightType >> 4) & 15u) - 1; };
+    const auto count = [&](const std::vector<GpuTerrainLight>& ls, bool mover) {
+        uint32_t n = 0;
+        for (const auto& l : ls)
+            if (tileOf(l) >= 0 && ((l.lightType & mc2localshadow::kMoverLampBit) != 0u) == mover) ++n;
+        return n;
+    };
+    // Eight mech lamps near the camera, eight building lamps farther out: each class holds half the atlas.
+    for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
+    std::vector<GpuTerrainLight> lights;
+    for (int i = 0; i < 8; ++i) lights.push_back(lamp(static_cast<float>(i * 20), 10, 0, 0, -1, true));
+    for (int i = 0; i < 8; ++i) lights.push_back(lamp(static_cast<float>(i * 100), 400, 0, 0, -1, false));
+    mc2localshadow::selectTiles(std::span(lights), 0.0f, 0.0f, true);
+    CHECK(count(lights, true) == kMaxMoverTiles);
+    CHECK(count(lights, false) == kTiles - kMaxMoverTiles);
+    for (int i = 0; i < 8; ++i) CHECK((tileOf(lights[i]) >= 0) == (i < static_cast<int>(kMaxMoverTiles)));   // the nearest mech lamps win
+
+    // Next frame the mech lamps walked a little and the list order changed: each keeps the tile it held.
+    std::vector<GpuTerrainLight> next;
+    for (int i = 7; i >= 0; --i) next.push_back(lamp(static_cast<float>(i * 20) + 0.7f, 10.4f, 0, 0, -1, true));
+    for (int i = 0; i < 8; ++i) next.push_back(lamp(static_cast<float>(i * 100), 400, 0, 0, -1, false));
+    mc2localshadow::selectTiles(std::span(next), 0.0f, 0.0f, true);
+    for (int i = 0; i < static_cast<int>(kMaxMoverTiles); ++i) CHECK(tileOf(next[7 - i]) == tileOf(lights[i]));
+    for (int i = 8; i < 16; ++i) CHECK(tileOf(next[i]) == tileOf(lights[i]));
+
+    // Too few building lamps near: the mech lamps take the tiles the building lamps leave free.
+    for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
+    std::vector<GpuTerrainLight> few;
+    for (int i = 0; i < 8; ++i) few.push_back(lamp(static_cast<float>(i * 20), 10, 0, 0, -1, true));
+    for (int i = 0; i < 2; ++i) few.push_back(lamp(static_cast<float>(i * 100), 400, 0, 0, -1, false));
+    mc2localshadow::selectTiles(std::span(few), 0.0f, 0.0f, true);
+    CHECK(count(few, false) == 2u);
+    CHECK(count(few, true) == kTiles - 2u);
+}
+
 TEST_CASE("selectTiles caps at kTiles nearest and clears when disabled") {
     for (auto& t : mc2localshadow::g_tiles) t = mc2localshadow::Tile{};
     std::vector<GpuTerrainLight> lights;
@@ -244,4 +282,14 @@ TEST_CASE("mover night shadow keeps a readable floor and leaves the day alone") 
     CHECK(moverNightFade(1.0f, 1.0f, 0.0f) == doctest::Approx(0.175f));
     CHECK(moverNightFade(1.0f, 0.0f, 0.0f) == doctest::Approx(0.25f));
     CHECK(moverNightFade(2.0f, 0.0f, 1.0f) == doctest::Approx(0.325f));
+}
+
+TEST_CASE("night moon shadow keeps only the named faint share of the day darkness") {
+    using namespace mc2_mission_light;
+    // Full night: the day floor 0.4 (60% darkening) keeps kNightMoonShadowStrength of it, for statics and movers alike.
+    const float floorNight = moverShadowFloor(0.4f, moonShadowFade(1.0f));
+    CHECK(1.0f - floorNight == doctest::Approx(0.6f * kNightMoonShadowStrength));
+    CHECK(kNightMoonShadowStrength <= 0.35f);                    // a faint hint, never a dark shape
+    CHECK(moonShadowFade(0.0f) == 0.0f);                          // day: the full shadow
+    CHECK(moonShadowFade(0.5f, 0.2f) == doctest::Approx(0.4f));   // evening blends linearly
 }
