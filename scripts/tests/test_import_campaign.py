@@ -1123,6 +1123,28 @@ def test_release_burnins_match_shipped_overlay(tmp_path):
     assert not (family / "data/textures/different.burnin.tga").exists()
 
 
+def test_release_movies_match_shipped_native_files(tmp_path):
+    from assets import pack_assets as pa
+
+    overlay = tmp_path / "base-movies"
+    overlay.mkdir()
+    (overlay / "common.bik").write_bytes(b"stock movie")
+    (overlay / "override.bik").write_bytes(b"stock movie")
+    family = tmp_path / "mods/mco-compat"
+    manifests = {family: {}}
+    for name in ("exodus", "magic"):
+        mod = tmp_path / "mods" / name
+        manifests[mod] = {"dependencies": [family.name]}
+        movies = mod / "data/movies"
+        movies.mkdir(parents=True)
+        (movies / "common.bik").write_bytes(b"stock movie")
+        (movies / "override.bik").write_bytes(b"campaign movie")
+    pa.prune_campaign_copies(tmp_path, manifests, movie_overlay=overlay)
+    for mod in manifests.keys() - {family}:
+        assert not (mod / "data/movies/common.bik").exists()
+        assert (mod / "data/movies/override.bik").is_file()
+
+
 def test_release_compat_core_promotion_and_override(tmp_path):
     from assets import pack_assets as pa
 

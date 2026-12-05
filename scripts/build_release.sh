@@ -187,7 +187,7 @@ find "$STAGE/gamedata/data/movies" -maxdepth 1 -iname "*.bik" -delete 2>/dev/nul
 py -3.14 -c "import sys; sys.path.insert(0, sys.argv[1]); from assets.pack_assets import prune_runtime_cache; prune_runtime_cache(sys.argv[2], 'gamedata: ')" "$REPO/tools" "$STAGE/gamedata"
 cp "$DEPLOY"/*.fst "$STAGE/gamedata/"
 cp "$DEPLOY"/{mc2.exe,system.cfg} "$STAGE/gamedata/"
-RELEASE_PAKS="$RELEASE_PAKS" RELEASE_BURNINS="$SRCDATA/textures/burnin_4x" \
+RELEASE_PAKS="$RELEASE_PAKS" RELEASE_BURNINS="$SRCDATA/textures/burnin_4x" RELEASE_MOVIES="$DEPLOY/data/movies" \
     py -3 "$REPO/tools/import_campaign.py" "$MC2_CAMPAIGN_SOURCES" \
     --deploy "$STAGE/gamedata" --release-zip-dir "$OUTDIR"
 rm -f "$OUTDIR"/mc2-paks-pt*.zip
