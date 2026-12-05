@@ -171,7 +171,7 @@ struct PatchWater {
     }
 };
 
-// Only mesh construction is local: the batcher owns materials and GPU uploads. Meshes are in MC2 world space (z up).
+// Only mesh construction is local: the batcher owns materials and GPU uploads. Mesh data is authored z-up and stored in render space like every stock TGL.
 std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
     auto mesh = std::make_unique<TG_TypeMultiShape>();
     mesh->AllocateImportedShapes(1);
@@ -185,7 +185,7 @@ std::unique_ptr<TG_TypeMultiShape> makeMesh(bool plane) {
         glm::vec3 n = plane ? glm::vec3(0, 0, 1) :
             glm::vec3(std::sin(phi) * std::cos(theta), std::sin(phi) * std::sin(theta), std::cos(phi));
         glm::vec3 p = plane ? glm::vec3((u - .5f) * 40, (.5f - v) * 40, 0) : n * kRadius + glm::vec3(0, 0, kRadius);
-        vertices.push_back({p, n, 0xffffffffu});
+        vertices.push_back({mc2ToRender(p), mc2ToRender(n), 0xffffffffu});   // shape data lives in render space
     }
     for (int y = 0; y < rows; ++y) for (int x = 0; x < cols; ++x) {
         const uint32_t a = y * (cols + 1) + x, b = a + cols + 1;
@@ -600,12 +600,12 @@ int main(int argc, char** argv) {
             casters.assign(1, {});
             auto& preview = casters.front();
             for (int i = 0; i < 4; ++i) preview.modelMatrix[i * 5] = 1;
-            preview.modelMatrix[3] = sphereSpot.x; preview.modelMatrix[7] = sphereSpot.y;
-            preview.modelMatrix[11] = sphereSpot.z + (plane ? 1.f : 0.f);
+            const glm::vec3 sphereRender = mc2ToRender(sphereSpot + glm::vec3(0, 0, plane ? 1.f : 0.f));
+            preview.modelMatrix[3] = sphereRender.x; preview.modelMatrix[7] = sphereRender.y; preview.modelMatrix[11] = sphereRender.z;
             preview.actorTint = mc2::prop_light::kNeutral | 0xffffu;
             for (auto& prop : props) {
                 if (!prop.loaded) continue;
-                glm::vec3 position = prop.position;
+                glm::vec3 position = mc2ToRender(prop.position);
                 glm::quat rotation(1, 0, 0, 0);
                 prop.shape->TransformMultiShape_HierarchyOnly(&position, &rotation);
                 for (int i = 0; i < prop.shape->GetNumShapes(); ++i) {
@@ -648,13 +648,15 @@ int main(int argc, char** argv) {
         if (preset->night) {
             const auto& lamp = props[3], & searchlight = props[2];
             gos_terrain_lighting::GpuTerrainLight pool{};
-            pool.position[0] = lamp.position.x; pool.position[1] = lamp.position.y; pool.position[2] = lamp.position.z + 22.f;
+            const glm::vec3 lampAt = mc2ToRender(lamp.position + glm::vec3(0, 0, 22.f));
+            pool.position[0] = lampAt.x; pool.position[1] = lampAt.y; pool.position[2] = lampAt.z;
             pool.lightType = 3u;
             pool.color[0] = 1.f; pool.color[1] = .82f; pool.color[2] = .55f;
             pool.closeDistance = 0; pool.farDistance = 120; pool.oneOverDistance = 1.f / 120.f; pool.intensity = 1.6f;
             gos_terrain_lighting::QueueBeaconLight(pool);
-            pool.position[0] = searchlight.position.x; pool.position[1] = searchlight.position.y; pool.position[2] = searchlight.position.z + 30.f;
-            const glm::vec3 aim = glm::normalize(glm::vec3(.8f, .35f, -.5f));
+            const glm::vec3 searchAt = mc2ToRender(searchlight.position + glm::vec3(0, 0, 30.f));
+            pool.position[0] = searchAt.x; pool.position[1] = searchAt.y; pool.position[2] = searchAt.z;
+            const glm::vec3 aim = mc2ToRender(glm::normalize(glm::vec3(.8f, .35f, -.5f)));
             pool.lightType = gos_terrain_lighting::PackPoolLightType(2u, aim.x, aim.y, aim.z, .9f, 0u);
             pool.color[0] = .85f; pool.color[1] = .92f; pool.color[2] = 1.f;
             pool.farDistance = 260; pool.oneOverDistance = 1.f / 260.f; pool.intensity = 2.4f;
@@ -666,7 +668,7 @@ int main(int argc, char** argv) {
         if (atlas) {
             const auto frame = static_cast<long>(elapsed * atlasWalk.GetFrameRate()) % atlasWalk.GetNumFrames();
             atlas->SetFrameNum(static_cast<float>(frame));
-            glm::vec3 position = mechSpot;
+            glm::vec3 position = mc2ToRender(mechSpot);
             glm::quat rotation(1, 0, 0, 0);
             atlas->TransformMultiShape_HierarchyOnly(&position, &rotation);
             GpuMechSubmitDesc mech{};
