@@ -2,10 +2,10 @@
  "mission": "mc2_16",
  "frames": 1000,
  "chain_schema": 2,
- "chain": "a97a82292cbd047e",
- "full": "d05609f80d7b88d7",
- "visible_chain": "d3a76a7d9616514e",
- "sha": "a5f88b743ca8",
+ "chain": "459ca99b64eda355",
+ "full": "1c1c75462c492d68",
+ "visible_chain": "d26cf5d5268b515e",
+ "sha": "578f8a7c3189",
  "seed": "0x1B7EBC0D",
  "data_fingerprint": {
   "digest": "83436998c4ddbf5f",
@@ -34,9 +34,9 @@
  },
  "env": {
   "MC2_FIXTURE_ORDER_LIVENESS": "1",
+  "MC2_FPS_CAP": "5",
   "MC2_SOAK_AUTOWIN": "1",
   "MC2_SOAK_WIN_AFTER_SEC": "40",
-  "MC2_FPS_CAP": "5",
   "MC2_SIM_SPEED": "4"
  },
  "about": "chain digest of the first N [SIMID v1] lines; tools/sim_determinism.py check <mission>"
