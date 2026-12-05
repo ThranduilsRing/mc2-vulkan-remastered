@@ -71,6 +71,14 @@ def terrain_experiment(name: str) -> bool:
             or name.startswith("data/missions/gaea_peaks_01.beauty/"))
 
 
+def tree_payload(name: str) -> bool:
+    """Owner 12-05: a release carries no tree models (data/model_overrides GLBs and cooked .mci recipes), no cache/
+    directory and no vegetation-population .vpb blob; the engine falls back to its stock trees."""
+    parts = PurePosixPath(name).parts
+    return ((name.startswith("data/model_overrides/") and name.endswith((".glb", ".mci")))
+            or "cache" in parts[:-1] or name.endswith(".vpb"))
+
+
 def _path_reason(name: str) -> str | None:
     parts = PurePosixPath(name).parts
     if any(part in {"mc2conversions", "battletech_2018_dump", "_bin",
@@ -292,6 +300,8 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
             elif member.isfile():
                 if unapproved_executable(name, allowed):
                     violations.append(f"{name}: unapproved executable")
+                if tree_payload(name.lower()):
+                    violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
                 stream = archive.extractfile(member)
                 if name.lower().endswith(".mc2pak"):
                     with tempfile.TemporaryFile() as seekable:
@@ -320,6 +330,8 @@ def scan(path: str | Path, *, extra_executables=()) -> list[str]:
                 elif item.is_file():
                     if unapproved_executable(name, allowed):
                         violations.append(f"{name}: unapproved executable")
+                    if tree_payload(name.lower()):
+                        violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
                     try:
                         with item.open("rb") as stream:
                             violations.extend(_scan_file(name, stream))
@@ -334,6 +346,8 @@ def scan(path: str | Path, *, extra_executables=()) -> list[str]:
                     elif not member.is_dir():
                         if unapproved_executable(name, allowed):
                             violations.append(f"{name}: unapproved executable")
+                        if tree_payload(name.lower()):
+                            violations.append(f"{name}: tree models, caches and vegetation population are not shipped")
                         with archive.open(member) as stream:
                             violations.extend(_scan_file(name, stream))
     except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, tarfile.TarError) as exc:
