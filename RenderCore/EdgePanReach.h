@@ -13,17 +13,17 @@ struct EdgeInsets { float left, right, top, bottom; };   // window points
 // touch the display at all (parked off-screen for unattended runs) has none, and no inset
 // exceeds half the window so a bad rect cannot disable the opposite edge.
 inline EdgeInsets edgePanInsets(float winX, float winY, float winW, float winH,
-                                float dispX, float dispY, float dispW, float dispH)
+                                float dispX, float dispY, float dispW, float dispH, float maxFrac = 0.5f)
 {
     EdgeInsets e{ 0.0f, 0.0f, 0.0f, 0.0f };
     if (winW <= 0.0f || winH <= 0.0f || dispW <= 0.0f || dispH <= 0.0f)
         return e;
     if (winX >= dispX + dispW || winX + winW <= dispX || winY >= dispY + dispH || winY + winH <= dispY)
         return e;
-    e.left   = std::min(std::max(0.0f, dispX - winX), winW * 0.5f);
-    e.top    = std::min(std::max(0.0f, dispY - winY), winH * 0.5f);
-    e.right  = std::min(std::max(0.0f, (winX + winW) - (dispX + dispW)), winW * 0.5f);
-    e.bottom = std::min(std::max(0.0f, (winY + winH) - (dispY + dispH)), winH * 0.5f);
+    e.left   = std::min(std::max(0.0f, dispX - winX), winW * maxFrac);
+    e.top    = std::min(std::max(0.0f, dispY - winY), winH * maxFrac);
+    e.right  = std::min(std::max(0.0f, (winX + winW) - (dispX + dispW)), winW * maxFrac);
+    e.bottom = std::min(std::max(0.0f, (winY + winH) - (dispY + dispH)), winH * maxFrac);
     return e;
 }
 
@@ -36,7 +36,7 @@ inline VisibleFractions visibleWindowFractions(float winX, float winY, float win
 {
     if (winW <= 0.0f || winH <= 0.0f)
         return { 0.0f, 0.0f, 1.0f, 1.0f };
-    const EdgeInsets e = edgePanInsets(winX, winY, winW, winH, dispX, dispY, dispW, dispH);
+    const EdgeInsets e = edgePanInsets(winX, winY, winW, winH, dispX, dispY, dispW, dispH, 1.0f);
     return { e.left / winW, e.top / winH, 1.0f - e.right / winW, 1.0f - e.bottom / winH };
 }
 
