@@ -55,6 +55,9 @@ public:
     uint64_t version() const { return version_; }
     const std::vector<StaticCasterEntry>& entries() const { return entries_; }
     void appendMoverLeaves(std::vector<GpuStaticPropInstance>& leaves, uint64_t frame = 0) const;
+    // The leaves of every static building and gate, in entry order. A building receives its own shadow from the live map, so it has to be a caster in it
+    // like an animated one; the baked mask only reaches ground receivers.
+    void appendBuildingLeaves(std::vector<GpuStaticPropInstance>& leaves) const;
     bool isMoverOwner(const void* owner) const;
     size_t moverOwnerCount() const { return movers_.size(); }
     // Per registry recipe index, 1 when an entry owns it (the cascades skip those recipes once the bake has them).

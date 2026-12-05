@@ -70,10 +70,24 @@ inline constexpr uint8_t kMaskMover = 0x02;               // skinned movers (mec
 inline constexpr uint8_t kMaskSunProp = 0x04;
 inline constexpr uint8_t kMaskCutout = 0x08;
 inline constexpr uint8_t kMaskTree = 0x10;
-inline constexpr uint8_t kMaskNightMover = 0x20;          // vehicles and live props only
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
+// A live rigid prop (turret, demoted static owner) in the movers TLAS. Kept apart from kMaskMover so each ray kind can skip an empty set; like a mech it
+// casts ONE hard sun ray (owner 12-05: "one hard ray looks the same as soft"; the 16-ray ring cost +1.6-1.9 ms on terrain).
+// rt_sun_shadow.glsl carries the literal.
+inline constexpr uint8_t kMaskLiveProp = 0x20;
+static_assert((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
+// The sun set's binding-3 movers word: which ray kinds the movers TLAS can answer, so a receiver skips the traversal it cannot hit.
+// kSunMoversNight (bit 4): at night a mech casts no moon shadow (it carries its own lamp shadow), so the mech-class ray and the fog ray trace only
+// vehicles and live props (both carry kMaskLiveProp). rt_sun_shadow.glsl mirrors the bit.
+inline constexpr uint32_t kSunMoversMech = 1u, kSunMoversLiveProp = 2u, kSunMoversNight = 4u;
+constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t moverInstances, uint32_t livePropInstances, bool night = false) {
+    if (!haveTlas) return 0u;
+    const uint32_t bits = dirty ? (kSunMoversMech | kSunMoversLiveProp)   // rebuilt this frame: membership not known yet
+        : (moverInstances != 0 ? kSunMoversMech : 0u) | (livePropInstances != 0 ? kSunMoversLiveProp : 0u);
+    return bits != 0u && night ? bits | kSunMoversNight : bits;
+}
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 
 // The sun bits of a static prop's instance mask: none when the type is not sun-eligible, else its set.
@@ -86,6 +100,15 @@ constexpr bool tlasKeepsInstance(uint8_t mask, bool sunOnly) { return !sunOnly |
 
 constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
     return (instanceFlags & 4u) == 0 && hasMaterials;
+}
+
+// A live rigid leaf (turret, demoted static owner) the movers TLAS places: not alpha-tested (the static sun set's sway rule) and its type holds a
+// prop BLAS. Every other live leaf casts into the raster mover map instead, so no caster is left without a shadow.
+constexpr bool liveLeafTraceable(uint32_t instanceFlags, bool typeHasBlas) { return (instanceFlags & 4u) == 0 && typeHasBlas; }
+// A live leaf's type the movers TLAS wants a BLAS for: traceable but not built, and not asked for since the last map load (a refused build
+// stays raster-cast instead of retrying every frame).
+constexpr bool liveTypeWanted(uint32_t instanceFlags, bool typeHasBlas, bool alreadyAsked) {
+    return (instanceFlags & 4u) == 0 && !typeHasBlas && !alreadyAsked;
 }
 
 // MOVERS (part 2): one updatable BLAS per actor (a mech or a vehicle), built in the frame command buffer straight from the GPU skin output
@@ -371,6 +394,8 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer_T* heights, VkBuff
 bool writeSunCutouts(RayQuerySet& set);
 bool sunMoversDemanded();
 bool sunMoversReady();
+// True when recordMovers will place this live rigid leaf in the movers TLAS (its shadow is ray traced); false keeps it in the raster mover map.
+bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags);
 
 // The terrain island's frame feed: rebuilds the terrain BLAS (and the TLAS) when the surface changed. Main thread.
 void noteTerrain(const TerrainSource& t);
@@ -395,7 +420,7 @@ struct MoverGeometry {
     bool vehicle = false;
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
-// kMaskMover, so it casts the same sharp one-ray sun shadow as a mech), with the type's own material rows so cutout geometry keeps its alpha test.
+// kMaskLiveProp: one hard sun ray like a mech), with the type's own material rows so cutout geometry keeps its alpha test.
 // `model` is GpuStaticPropInstance::modelMatrix.
 struct LiveProp {
     uint32_t typeId = 0;

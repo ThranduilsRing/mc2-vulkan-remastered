@@ -4,7 +4,7 @@
 #include "vulkan_ground_lighting.h"
 #include "vk_desc_write_cache.h"
 namespace mc2veg {
-// Fragment-only subset of the terrain layout: FS uses four SSBOs, VS stays at
+// Subset of the terrain layout: FS uses four SSBOs, VS stays at
 // three. Shadows use the shared VFX set 0; this set carries lighting only.
 // Reusing the whole terrain layout would exceed Vulkan's minimum floor.
 class GroundLighting {
@@ -20,7 +20,7 @@ class GroundLighting {
 public:
     VkDescriptorSetLayout layout() const { return layout_.get(); }
     VkDescriptorSet set(uint32_t parity) const { return sets_[parity]; }
-    bool init(VkDevice device, bool visualSurface = false) {
+    bool init(VkDevice device, bool visualSurface = false, bool fogCompute = false) {
         bindingCount_ = visualSurface ? kN : kN - 2;
         VkDescriptorSetLayoutBinding bindings[kN]{};
         for (size_t k = 0; k < bindingCount_; ++k) {
@@ -31,6 +31,8 @@ public:
                 b == 26 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER :
                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             bindings[k] = {b, type, 1, static_cast<VkShaderStageFlags>(b == 26 ? (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT) : VK_SHADER_STAGE_FRAGMENT_BIT), nullptr};
+            if (fogCompute && (b == 0 || b == 1 || (b >= 11 && b <= 13) || b == 19 || b == 26))
+                bindings[k].stageFlags |= VK_SHADER_STAGE_COMPUTE_BIT;
         }
         VkDescriptorSetLayoutCreateInfo lci{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         lci.bindingCount = static_cast<uint32_t>(bindingCount_); lci.pBindings = bindings;
