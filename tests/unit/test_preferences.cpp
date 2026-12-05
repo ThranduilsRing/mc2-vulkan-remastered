@@ -10,6 +10,9 @@
 #include <cstdlib>
 #include <string>
 
+// prefs_io.cpp asks the engine whether this is an unattended run; the unit binary has no window, so it is never one.
+bool gos_UnattendedRunRequested() { return false; }
+
 #ifdef _WIN32
 #include "Platform/win32/ProfilePath.hpp"
 

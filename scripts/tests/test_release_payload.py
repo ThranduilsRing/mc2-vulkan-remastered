@@ -186,6 +186,7 @@ def test_player_guides_match_packager_zip_list(tmp_path):
 
 def test_release_requires_baked_shaders(tmp_path, monkeypatch):
     monkeypatch.setattr(release, "_pe_imports", lambda path: set())
+    monkeypatch.setattr(release.pe_icon, "icon_sizes", lambda path: [16, 256])   # the fixture exes are empty files
     for name in release.REQUIRED_FILES + release.REQUIRED_DLLS:
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
