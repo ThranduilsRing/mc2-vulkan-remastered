@@ -107,7 +107,8 @@ equivalent at every marker checked above.
   `tgl_4x_gpu_archive.zip`). Additive sidecars only.
 
 **Shipped in releases, all additive (new files — no stock file replaced):**
-- Engine-repo `data/`: `defs/` (UI defs), `materials/`, `model_overrides/`,
+- Engine-repo `data/`: `defs/` (UI defs), `materials/`, `model_overrides/` (an empty
+  `models.json` only: no tree models ship, owner 12-05),
   `hdr/`, `cdag/`, `terrain_materials.json`, `visual_tuning.json`,
   `vegetation/` — modern-engine data that has no stock counterpart.
 - TechBrain exports: loose `data/missions/*_ai.fit` + declarative
