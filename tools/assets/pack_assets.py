@@ -940,12 +940,9 @@ def prune_release_updated_trees(directory):
         return 0
     models = json.loads(manifest.read_text(encoding="utf-8"))
 
-    def is_tree(node):   # the class sits in the record's match block
-        if isinstance(node, dict):
-            return any(is_tree(value) for value in node.values())
-        if isinstance(node, list):
-            return any(is_tree(value) for value in node)
-        return isinstance(node, str) and node.lower() == "tree"
+    def is_tree(record):   # same rule as the engine (model_override_registry.cpp): class = "replaces" text before the first ':'
+        replaces = record.get("replaces", "") if isinstance(record, dict) else ""
+        return isinstance(replaces, str) and ":" in replaces and replaces.split(":", 1)[0].strip().lower() == "tree"
 
     def folders(node, out):
         if isinstance(node, dict):
