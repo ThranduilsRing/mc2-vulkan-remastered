@@ -567,6 +567,11 @@ const mc2terrain::TerrainFieldStore* sync_fog_floor(gosPostProcess::VkPostFogNat
         }
     }
     if (s->fogFloorVersion != store->heightVersion()) {
+        // Every frame slot's valley set binds this one buffer: an in-place same-size update (a terrain edit) must first wait for
+        // the fog work of ALL slots that may still be reading it, not only the slot the caller already waited on.
+        for (auto& frame : s->frames) {
+            if (!mc2vk::getOrCreateEngineVulkanContext().wait(mc2vk::GpuTicket{frame.ticket, 0}, 5ull * 1000 * 1000 * 1000, "fog_floor_update")) return nullptr;
+        }
         if (!s->fogFloorBuf.upload(floor.data(), floor.size() * sizeof(float))) return nullptr;
         s->fogFloorVersion = store->heightVersion();
     }
