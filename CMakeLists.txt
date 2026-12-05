@@ -7,7 +7,7 @@ if(CMAKE_VERSION VERSION_LESS 3.25)
 endif()
 cmake_policy(SET CMP0079 NEW)
 include(cmake/Mc2Vcpkg.cmake)
-project(mc2 VERSION 0.1.0)
+project(mc2 VERSION 0.1.1)
 include(cmake/Mc2WinResources.cmake)  # enable_language(RC) on Windows + mc2_add_win32_resources()
 
 # Shared compile cache: scripts/configure_ninja.py turns it ON by default (opt out: --no-compile-cache); the option itself defaults OFF.
