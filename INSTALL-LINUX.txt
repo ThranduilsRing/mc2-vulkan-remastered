@@ -1,0 +1,56 @@
+MechCommander 2 - Remastered (Vulkan), Linux x86-64 beta
+========================================================
+
+REQUIREMENTS
+------------
+
+- Ubuntu 24.04 or a distribution with the same libraries, x86-64.
+- A Vulkan capable GPU with a working driver (Mesa RADV/ANV or the NVIDIA driver).
+  Check with:  vulkaninfo --summary
+- Host libraries: the Vulkan loader, FFmpeg 6 shared libraries (avformat, avcodec,
+  avutil, swscale, swresample), libc++ and libc++abi, libunwind, libatomic and libcurl.
+  SDL3 is built into the game; nothing else is needed.
+
+INSTALL
+-------
+
+1) Extract this tarball into a folder you own (not under /usr or /opt):
+
+     mkdir -p ~/Games/MC2-Remastered
+     tar -xzf mc2-linux-x86_64*.tar.gz -C ~/Games/MC2-Remastered
+     cd ~/Games/MC2-Remastered
+
+2) @DATA_STEP@
+
+3) Play:
+
+     ./run-mc2
+
+   The editor (a work in progress) starts with ./run-editor when it is included.
+
+WHERE THINGS ARE KEPT
+---------------------
+
+- Options and settings:   ~/.config/mechcommander2
+- Saves:                  ~/.local/share/mechcommander2/savegame
+- Caches:                 ~/.cache/mechcommander2
+- Logs and diagnostics:   ~/.local/state/mechcommander2
+  (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_CACHE_HOME and XDG_STATE_HOME are honoured.)
+- Mods and imported campaigns go in the mods/ folder of the install.
+
+TROUBLESHOOTING
+---------------
+
+- A message about Vulkan, or nothing happens: install the GPU driver and the
+  Vulkan loader, then check vulkaninfo --summary.
+- To capture a log:   MC2_LOG=1 ./run-mc2 > mc2.log 2>&1
+- A crash leaves a minidump under crashes/ in the install folder.
+- File names in data, mods and campaigns are matched without regard to case, so
+  content made on Windows works as it is.
+- Saves, replays and multiplayer are same-platform for now: a Windows save does
+  not load on Linux.
+
+LICENSES
+--------
+
+See license.txt, EULA.txt, LICENSES.md, THIRD_PARTY_NOTICES.md and licenses/.
