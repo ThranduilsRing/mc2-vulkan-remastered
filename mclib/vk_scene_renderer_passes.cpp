@@ -30,10 +30,10 @@ void mc2::VkSceneRenderer::renderListsDynamicShadowPass (RenderSubmissions& subm
 			std::memcpy(rows,&camera,sizeof(rows)); // Camera::projectModernClipGL uses these four explicit rows
 			float sun[3]; gos_GetTerrainLightDir(&sun[0],&sun[1],&sun[2]);
 			static std::vector<GpuStaticPropInstance> movers;
+			static std::vector<GpuStaticPropInstance> buildingLeaves;
 			{ ZoneScopedN("DSP.RegistryPrepare");
 			static std::vector<GpuStaticPropInstance> registryMovers;
 			static std::vector<GpuStaticPropInstance> coldCasters;
-			static std::vector<GpuStaticPropInstance> buildingLeaves;
 			static uint64_t registryGeneration=~0ull, casterVersion=~0ull, casterDelta=~0ull;
 			static bool registryMaskReady=false;
 			const auto& set=mc2shadow::staticCasterSet();
