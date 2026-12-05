@@ -24,6 +24,9 @@ STOCK_PAK_EXECUTABLES = {
 }
 # Linux executables have no suffix: a tarball may carry an ELF image only under these names.
 LINUX_ELF_ALLOWED = {"mc2", "crashpad_handler", "Mission Editor Shell"}
+# macOS: a tarball may carry Mach-O images only as the engine binaries and the dylibs bundled under lib/.
+MACHO_MAGICS = (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
+MACHO_ALLOWED = {"mc2", "crashpad_handler"}
 TOKENS = tuple(b"chr" + name for name in (b"TxrMech_", b"PrfMech_", b"MatMech_"))
 NODES = (b"j_" + b"COCKPIT", b"atlas_" + b"moveCore")
 MW5_GENERATOR = b"tools/" + b"mw5_mechs"
@@ -312,6 +315,8 @@ def _scan_tar(path: Path, violations: list[str], allowed) -> None:
                 violations.extend(_scan_file(name, peek))
                 if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED:
                     violations.append(f"{name}: unapproved ELF executable")
+                if peek.head in MACHO_MAGICS and name not in MACHO_ALLOWED and not (name.startswith("lib/") and name.endswith(".dylib")):
+                    violations.append(f"{name}: unapproved Mach-O executable")
 
 
 def scan(path: str | Path, *, extra_executables=()) -> list[str]:

@@ -10,3 +10,8 @@ add_executable(terrain_cook main.cpp
     "${MC2_COOK_ROOT}/GameOS/gameos/terrain_surface_cook.cpp")
 target_include_directories(terrain_cook PRIVATE "${MC2_COOK_ROOT}/GameOS/gameos")
 target_compile_features(terrain_cook PRIVATE cxx_std_23)
+# cook_cache.cpp includes SDL3 and Platform/ headers: take both from the shared platform library.
+if(NOT TARGET mc2_platform_system)
+    add_subdirectory("${MC2_COOK_ROOT}/Platform/System" "${CMAKE_CURRENT_BINARY_DIR}/platform-system")
+endif()
+target_link_libraries(terrain_cook PRIVATE mc2_platform_system)

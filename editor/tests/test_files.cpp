@@ -71,7 +71,7 @@ TEST_CASE("files/malformed recent lists reject once and preserve the live histor
     CommandHistory history(*doc); EntityPanels panels(*doc, history);
     REQUIRE(history.setText(doc->find("MissionSettings", "MissionName")->id, "retained edit", "Name"));
     const auto before = doc->fitBytes();
-    const auto revision = doc->revision(), used = history.bytesUsed();
+    const auto revision = doc->revision(); const auto used = history.bytesUsed();
     const auto directory = std::filesystem::path("scratch/e4-recent-tests") /
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
     std::filesystem::create_directories(directory);
@@ -186,7 +186,7 @@ TEST_CASE("files/accepted close suppresses a queued editable click with an ungua
             ImGui::SetNextWindowPos({0, 0}); ImGui::SetNextWindowSize({400, 200});
             ImGui::Begin("Queued edit");
             if (ImGui::Button("Apply name")) CHECK(history.setText(doc->find("MissionSettings", "MissionName")->id, "unexpected late edit", "Name"));
-            const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax(); center = {(a.x + b.x) / 2, (a.y + b.y) / 2};
+            const auto a = ImGui::GetItemRectMin(); const auto b = ImGui::GetItemRectMax(); center = {(a.x + b.x) / 2, (a.y + b.y) / 2};
             ImGui::End();
         };
         for (unsigned frame = 0; frame < 7; ++frame) {
