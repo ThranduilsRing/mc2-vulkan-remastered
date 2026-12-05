@@ -20,8 +20,10 @@ public:
     void clearGeometry();
     bool cacheGeometry(const Mc2ShadowGeomFeed& feed, const void* vertices, const void* indices);
     bool prepare(uint64_t epoch, int mapSide, const float cameraRows[16], mc2shadow::Vec3 sun,
-                 std::span<const GpuStaticPropInstance> props, bool maskReady);
+                 std::span<const GpuStaticPropInstance> props, std::span<const GpuStaticPropInstance> buildings, bool maskReady);
     const std::vector<GpuStaticPropInstance>& props() const { return props_; }
+    // Selected casters after the first rigidCount() are static buildings: they cast and receive in the raster map only, never in the RT mover TLAS.
+    size_t rigidCount() const { return props_.size() - buildingsSelected_; }
     const mc2shadow::MoverShadowFrame& frame() const { return frame_; }
     // stamp (optional, one per destination set): skips the binding-24 write when its sampler/view/layout did not change.
     // Binding 25 (a fresh frame-ring slice) is written every call.
@@ -47,6 +49,7 @@ private:
     VkDevice device_ = VK_NULL_HANDLE;
     std::vector<Bounds> bounds_;
     std::vector<GpuStaticPropInstance> props_;
+    size_t buildingsSelected_ = 0;
     std::vector<mc2shadow::MoverSphere> spheres_;
     std::vector<uint32_t> boneOffsets_;
     mc2shadow::MoverShadowFrame frame_{};

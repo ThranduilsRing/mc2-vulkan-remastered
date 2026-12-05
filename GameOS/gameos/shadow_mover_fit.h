@@ -84,6 +84,20 @@ inline bool propShadowReachesMover(MoverSphere prop, MoverSphere mover, Vec3 sun
     return d.x * d.x + d.y * d.y + d.z * d.z <= reach * reach;
 }
 
+// Radius of the map's view region. The camera altitude alone dropped a building out of the map as soon as a zoom put it further than that from the
+// focus, so its own shadow vanished with camera distance. Every caster within the cap stays covered; the cap keeps the texel no coarser than
+// cap / mapSide * 2, and the radius moves in whole steps so panning does not make the texel (and the shadow edge) crawl.
+inline constexpr float kMoverRegionStep = 256.0f, kMoverRegionCap = 1536.0f;
+inline float moverRegionRadius(float altitude, Vec3 focus, std::span<const MoverSphere> spheres) {
+    const float cap = (std::max)(altitude, kMoverRegionCap);
+    float cover = altitude;
+    for (const auto& s : spheres) {
+        const float dx = s.center.x - focus.x, dy = s.center.y - focus.y, dz = s.center.z - focus.z;
+        cover = (std::max)(cover, (std::min)(std::sqrt(dx * dx + dy * dy + dz * dz) + s.radius, cap));
+    }
+    return std::ceil(cover / kMoverRegionStep) * kMoverRegionStep;
+}
+
 // XY covers a rotation-invariant view region, never the set of visible casters.
 // Caster bounds affect depth only; changing visibility cannot change texel density.
 inline Window fitMoverWindow(std::span<const MoverSphere> spheres, const LightBasis& basis,

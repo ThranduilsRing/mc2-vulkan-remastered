@@ -1204,7 +1204,8 @@ bool mc2vk::bindMoverShadowDescriptors(VkDevice device, VkDescriptorSet set, Des
 }
 
 extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], const float sun[3],
-                                                const void* instances, unsigned int instanceCount) {
+                                                const void* instances, unsigned int instanceCount,
+                                                const void* buildingLeaves, unsigned int buildingCount) {
     g_dynShadowReadyThisFrame=false;
     ++g_shadowFrameEpoch;
     if (!cameraRows || !sun || !mover_shadows_enabled() || !ensure_island(mc2shadow::shadowQuality().mapSide)) return;
@@ -1224,14 +1225,15 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto start=std::chrono::steady_clock::now();
     const auto props=std::span(static_cast<const GpuStaticPropInstance*>(instances),instanceCount);
     { ZoneScopedN("DSP.MoverPrepare");
-    if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,s->bake.ready())) return;
+    const auto buildings=std::span(static_cast<const GpuStaticPropInstance*>(buildingLeaves),buildingCount);
+    if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,buildings,s->bake.ready())) return;
     }
     const auto& selected=s->mover.props();
     { ZoneScopedN("DSP.StageInstances"); if (!stage_instances(s,selected.data(),static_cast<uint32_t>(selected.size()))) return; }
     const auto& frame=s->mover.frame();
     { ZoneScopedN("DSP.RecordPass"); if (!record_pass(s,s->size,frame.matrix,1.0f,2.0f,frame.flags[0]!=0,propsVisible,mechsVisible)) return; }
     // After the last early return of the frame (a recorded build must reach its submit), ahead of every receiver that traces it.
-    { ZoneScopedN("DSP.MechMovers"); s->mech.recordMovers(s->cbuf[s->parity], propsVisible ? std::span<const GpuStaticPropInstance>(selected) : std::span<const GpuStaticPropInstance>()); }
+    { ZoneScopedN("DSP.MechMovers"); s->mech.recordMovers(s->cbuf[s->parity], propsVisible ? std::span<const GpuStaticPropInstance>(selected.data(),s->mover.rigidCount()) : std::span<const GpuStaticPropInstance>()); }
     g_dynShadowReadyThisFrame=true;
     static uint64_t frames=0;
     if (++frames%600==1) {
