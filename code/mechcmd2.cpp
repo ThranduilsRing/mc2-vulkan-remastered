@@ -41,6 +41,26 @@ static const bool s_legacyKtx2Registered = (mc2::vfs::setLegacyKtx2Converter(&mc
 
 extern void startup_phase(std::string_view name);
 
+// Each engine-init step answers the OS at its edges (the window was created before init: an unpumped window is ghosted "not
+// responding" after about 5 s) and names itself in the log when it takes 100 ms or more.
+#include <chrono>
+#include "../GameOS/gameos/load_scope.h"
+struct StartupZone {
+	std::string_view name; std::chrono::steady_clock::time_point t = std::chrono::steady_clock::now();
+	explicit StartupZone(std::string_view n) : name(n) { pump(); }
+	~StartupZone() {
+		pump();
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+		if (ms >= 100.0) mc2::fmt::print_out("[STARTUP_ZONE] {} {:.0f} ms\n", name, ms);
+	}
+	static void pump() { if (mc2::load::checkpoint) mc2::load::checkpoint(); }
+};
+#define STARTUP_ZONE_CAT2(a, b) a##b
+#define STARTUP_ZONE_CAT(a, b) STARTUP_ZONE_CAT2(a, b)
+// Every Tracy zone below becomes a startup zone too (same name, same scope).
+#undef ZoneScopedN
+#define ZoneScopedN(name) ZoneNamedN(STARTUP_ZONE_CAT(tracyZone_, __LINE__), name, true); StartupZone STARTUP_ZONE_CAT(startupZone_, __LINE__)(name)
+
 #ifndef VERSION_H
 #include"version.h"
 

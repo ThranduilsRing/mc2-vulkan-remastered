@@ -1045,8 +1045,15 @@ int gameos_main(int argc, char** argv)
     // main-menu widgets via aObject::init which queries the manifest for
     // the chrome-flag opt-in. Late init = manifest empty at widget load.
     AssetScale::init("data/art/asset_sizes.csv");
+    // Engine init is a synchronous load on the window thread: open it as a load so the window keeps pumping (no "not responding"
+    // ghost) until the first frame is presented (gameosmain_frame.cpp closes it there).
+    if (!headless) { graphics::begin_loading_events(); graphics::loading_events_phase("startup_engine_init"); }
     try { Environment.InitializeGameEngine(); }
     catch (const mc2::net::SessionStopped&) { g_exit = true; }
+    if (!headless) {
+        if (graphics::loading_phase().empty()) graphics::begin_loading_events();   // the main menu's begin() closes a load it finds open
+        graphics::loading_events_phase("startup_first_frame");
+    }
     startup_phase("engine_init_done");
 
 	timing::init();

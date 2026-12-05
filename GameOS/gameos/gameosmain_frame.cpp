@@ -604,6 +604,7 @@ void frameSwapWindow(graphics::RenderWindowHandle win) {
             if (!s_first_frame_logged) {
                 s_first_frame_logged = true;
                 startup_phase("first_frame_presented");
+                if (graphics::loading_phase() == "startup_first_frame") graphics::end_loading_events();   // the startup load (gameosmain.cpp) is over
             }
             // Smoke mode: per-frame perf sample.
             {
