@@ -22,10 +22,10 @@ const int kShaftSamples = 12;
 #define kBeamFalloff 2.0
 #endif
 #ifndef kBeamFade
-#define kBeamFade 4.0
+#define kBeamFade 8.0
 #endif
 #ifndef kMechLampScale
-#define kMechLampScale 0.5
+#define kMechLampScale 0.45
 #endif
 
 float froxelOpacity(vec2 pixel, float t) {
