@@ -48,6 +48,8 @@ void TerminateApplication();
 int GetWindowDisplayIndex();
 int GetNumDisplayModes(int displayIndex);
 bool GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* height, int* bpp);
+// Desktop (current) mode size in pixels of a display; false when SDL has none.
+bool GetDesktopSize(int displayIndex, int* width, int* height);
 // Fresh drawable size in pixels; false when there is no window yet.
 bool ProbeDrawableSize(int* w, int* h);
 

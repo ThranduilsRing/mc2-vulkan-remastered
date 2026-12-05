@@ -425,6 +425,16 @@ bool GetDisplayModeByIndex(int displayIndex, int modeIndex, int* width, int* hei
     return true;
 }
 
+bool GetDesktopSize(int displayIndex, int* width, int* height)
+{
+    assert(width && height);
+    const SDL_DisplayMode* dm = SDL_GetDesktopDisplayMode(displayId(displayIndex));
+    if (!dm || dm->w <= 0 || dm->h <= 0) return false;
+    *width = dm->w;
+    *height = dm->h;
+    return true;
+}
+
 // gos_ProbeDrawableSize body (was renderer probeDrawableSize -> graphics::get_drawable_size): fresh SDL drawable size.
 bool ProbeDrawableSize(int* w, int* h)
 {
