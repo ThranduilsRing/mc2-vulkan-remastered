@@ -157,3 +157,26 @@ def test_ai_restores_options_when_harness_raises(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         driver.main(["--mission", "mc2_01", "--install", str(tmp_path), "--ai", "stock"])
     assert options.read_bytes() == original
+
+
+def test_overlapping_ai_batches_leave_options_cfg_untouched(tmp_path, monkeypatch):
+    import threading
+    original = b"[MechCommander2]\r\nl GameRulesAI = 0\r\nb Other = TRUE\r\n"
+    (tmp_path / "options.cfg").write_bytes(original)
+    state = {"active": 0, "overlap": False}
+
+    def run(cmd, **kwargs):
+        state["active"] += 1
+        state["overlap"] |= state["active"] > 1
+        threading.Event().wait(0.2)
+        state["active"] -= 1
+        return type("Result", (), {"returncode": 0, "stdout": "[MISSION_VERDICT v1] verdict=PASS\n"})()
+    monkeypatch.setattr(driver.subprocess, "run", run)
+    threads = [threading.Thread(target=driver.run_mission, args=("mc2_01", str(tmp_path), 1), kwargs={"ai": ai})
+               for ai in ("smarter", "stock", "smarter")]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not state["overlap"]
+    assert (tmp_path / "options.cfg").read_bytes() == original

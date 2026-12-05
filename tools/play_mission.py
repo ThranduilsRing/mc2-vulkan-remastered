@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 sys.path.insert(0, str(ROOT / "tools"))
 from smoke_lib.paths import INSTALL_ROOT
 from sim_determinism import headless_exit_ok
+from smoke_lib.host_os import file_lock
 
 DEFAULT_INSTALL = (INSTALL_ROOT + '/claude-player-brain-l1')
 ISSUE_10_MINUTES = 20
@@ -107,6 +108,14 @@ def parse_report(text):
 
 
 def run_mission(mission, install, seconds, batch=False, invulnerable=False, sim_speed=1, goto=None, mod=None, ai=None, scripted_moves=False):
+    """One lock covers snapshot, rewrite, run and restore of options.cfg: overlapping batches on one install would otherwise snapshot each other's temporary AI rule as the original and leave it installed."""
+    if ai is None:
+        return _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves)
+    with open(Path(install) / ".play_mission_options.lock", "a+b") as fh, file_lock(fh):
+        return _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves)
+
+
+def _run_mission(mission, install, seconds, batch, invulnerable, sim_speed, goto, mod, ai, scripted_moves=False):
     env = dict(os.environ, MC2_PLAY_MISSION="1",
                MC2_PLAY_MISSION_SKIP_CINEMATICS="1", MC2_PLAY_MISSION_SECONDS=str(seconds),
                MC2_RNG_SEED="42", MC2_SMOKE_SEED="42", MC2_DETERMINISTIC_RNG="1",
