@@ -2286,6 +2286,9 @@ void  gos_HudInverseMousePoint(float& x, float& y);
 // canvas differs from the full surface. Killswitch MC2_UI_ASPECT_ANCHOR=0.
 void __stdcall gos_SetUiCanvasActive(bool on);
 bool gos_IsUiCanvasActive();
+// Edge-scroll: width (in the logical screenWidth/Height space) of each window edge strip the OS cursor cannot reach
+// because the window hangs off its display (windowed 4096x2160 on a narrower monitor). Zero when fully on-screen.
+void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom);
 bool __stdcall gos_ComputeUiCanvasBox(int w, int h, int* ox, int* oy, int* obw, int* obh);
 
 // UI-ASPECT-ANCHOR-1, in-mission HUD variant. mission.cpp asserts

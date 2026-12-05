@@ -19,6 +19,7 @@
 #include "mc2fmt.h"
 #include "tune_mode_state.h"
 #include "RenderCore/CursorMap.h"
+#include "RenderCore/EdgePanReach.h"
 
 // The one SDL window (owned by gos_render). Used to normalize the raw mouse by
 // the SAME coordinate space SDL delivers mouse-motion events in (window points),
@@ -223,6 +224,27 @@ static mc2::CursorMap mouseCanvasMap(int winW, int winH)
     }
 
     return mc2::makeCursorMap(1.0f, 1.0f, bx, by, bw, bh, dw, dh, winW, winH);
+}
+
+void gos_GetEdgePanInsets(float* left, float* right, float* top, float* bottom)
+{
+    float in[4] = {0, 0, 0, 0};
+    if (g_sdl_window) {
+        int wx = 0, wy = 0, ww = 0, wh = 0;
+        SDL_Rect d{};
+        SDL_GetWindowPosition(g_sdl_window, &wx, &wy);
+        SDL_GetWindowSize(g_sdl_window, &ww, &wh);
+        if (ww > 0 && wh > 0 && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_sdl_window), &d)) {
+            const auto e = mc2::edgePanInsets(wx, wy, ww, wh, d.x, d.y, d.w, d.h);
+            const float sx = static_cast<float>(Environment.screenWidth) / ww;
+            const float sy = static_cast<float>(Environment.screenHeight) / wh;
+            in[0] = e.left * sx; in[1] = e.right * sx; in[2] = e.top * sy; in[3] = e.bottom * sy;
+        }
+    }
+    if (left) *left = in[0];
+    if (right) *right = in[1];
+    if (top) *top = in[2];
+    if (bottom) *bottom = in[3];
 }
 
 void __stdcall gos_GetMouseInfo( float* pXPosition, float* pYPosition, int* pXDelta, int* pYDelta, int* pWheelDelta, DWORD* pButtonsPressed )
