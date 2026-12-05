@@ -73,6 +73,18 @@ inline constexpr uint8_t kMaskTree = 0x10;
 // Props and movers a sun shadow ray traces (the static snapshot alone carries no mover). rt_sun_shadow.glsl carries the literal.
 inline constexpr uint8_t kMaskSunTrace = kMaskSunProp | kMaskCutout | kMaskMover;
 static_assert(kMaskSunTrace == 0x0E);
+// A live rigid prop (turret, demoted static owner) in the movers TLAS. Kept apart from kMaskMover so the surface sun term gives it the static props'
+// soft penumbra (the 16-ray ring) while a mech keeps its one hard ray (owner 11-28); a one-ray turret drew a 1-pixel aliased stair edge.
+// rt_sun_shadow.glsl carries the literal.
+inline constexpr uint8_t kMaskLiveProp = 0x20;
+static_assert((kMaskLiveProp & (kMaskStatic | kMaskMover | kMaskSunProp | kMaskCutout | kMaskTree)) == 0);
+// The sun set's binding-3 movers word: which ray kinds the movers TLAS can answer, so a receiver skips the traversal it cannot hit.
+inline constexpr uint32_t kSunMoversMech = 1u, kSunMoversLiveProp = 2u;
+constexpr uint32_t sunMoversPresentBits(bool haveTlas, bool dirty, uint32_t moverInstances, uint32_t livePropInstances) {
+    if (!haveTlas) return 0u;
+    if (dirty) return kSunMoversMech | kSunMoversLiveProp;   // rebuilt this frame: membership not known yet
+    return (moverInstances != 0 ? kSunMoversMech : 0u) | (livePropInstances != 0 ? kSunMoversLiveProp : 0u);
+}
 static_assert((kMaskSunProp & kMaskCutout) == 0);
 
 // The sun bits of a static prop's instance mask: none when the type is not sun-eligible, else its set.
@@ -404,7 +416,7 @@ struct MoverGeometry {
     float anchor[3] = {};
 };
 // A live rigid prop (a turret, a demoted static owner) at this frame's pose: an instance of its type's shared prop BLAS in the movers-only TLAS (mask
-// kMaskMover, so it casts the same sharp one-ray sun shadow as a mech), with the type's own material rows so cutout geometry keeps its alpha test.
+// kMaskLiveProp: the static props' soft penumbra, not the mech's hard ray), with the type's own material rows so cutout geometry keeps its alpha test.
 // `model` is GpuStaticPropInstance::modelMatrix.
 struct LiveProp {
     uint32_t typeId = 0;

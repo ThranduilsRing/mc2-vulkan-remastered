@@ -696,7 +696,7 @@ void main(void)
     float shoreDepth = (hasField || hasVisual) ? fieldThick : WaterThickness;
     vec2 shoreDx = dFdx(WorldPos.xy), shoreDy = dFdy(WorldPos.xy);
 #ifdef MC2_RT_SUN_SHADOWS
-    rtSunPixelWorld = min(length(shoreDx), length(shoreDy));   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
+    rtSunPixelWorld = rtSunFinestPixelWorld(shoreDx, shoreDy);   // sun cache screen-footprint switch (rt_terrain_sun_cache.glsl)
 #endif
     vec2 depthD = vec2(dFdx(shoreDepth), dFdy(shoreDepth));
     float shoreDet = shoreDx.x * shoreDy.y - shoreDx.y * shoreDy.x;

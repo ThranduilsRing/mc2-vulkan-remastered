@@ -19,13 +19,25 @@ uint terrainSunBase(uint chunks, uint chunk) {
 }
 
 #ifndef MC2_RT_SUN_BAKE
-// Screen footprint switch (owner spec 12-04): the cache is read only where one 2.5 wu texel spans at most this many screen pixels along the
-// receiver's finest screen axis, so its steps are below a pixel. Nearer (zoomed in, low-angle close-ups) the receiver traces per pixel.
-// A tuning constant, chosen on the montage views.
+// Screen footprint switch (owner spec 12-04): the cache is read only where one 2.5 wu texel spans at most this many screen pixels in the
+// direction that magnifies the ground most, so its steps are below a pixel. Nearer (zoomed in, low-angle close-ups) the receiver traces per
+// pixel. A tuning constant, chosen on the montage views.
 const float kTerrainSunCacheMaxTexelPx = 1.0;
-// World units per screen pixel along the receiver's finest screen axis, set by the receiver in uniform control flow before it asks for the
-// sun factor. 0 (a receiver that does not set it) traces per pixel.
+// World units per screen pixel in the receiver's most magnified direction (rtSunFinestPixelWorld), set by the receiver in uniform control
+// flow before it asks for the sun factor. 0 (a receiver that does not set it, or a degenerate footprint) traces per pixel.
 float rtSunPixelWorld = 0.0;
+
+// The smallest singular value of the 2x2 Jacobian [dx dy] of continuous world.xy per screen pixel: a texel spans 2.5 / sigma_min pixels
+// along its most magnified screen direction. Rotation-invariant over the 360 degree azimuth; at a 10 degree elevation the per-axis
+// min(|dx|, |dy|) overstates it (one axis is stretched toward the horizon, the other is not the finest direction once the view turns).
+// A singular or non-finite Jacobian (edge-on ground, helper-lane garbage) returns 0: traced.
+float rtSunFinestPixelWorld(vec2 dx, vec2 dy) {
+    float t = dot(dx, dx) + dot(dy, dy);
+    float d = abs(dx.x * dy.y - dx.y * dy.x);
+    float sMax = sqrt(0.5 * (t + sqrt(max(t * t - 4.0 * d * d, 0.0))));
+    float sMin = sMax > 0.0 ? d / sMax : 0.0;
+    return (isnan(sMin) || isinf(sMin)) ? 0.0 : sMin;
+}
 // Which path answered the last terrainSunVisibility call (MC2_SHADOW_DEBUG_MODE 23 path view): 1 cache, 2 traced (footprint), 3 traced
 // (edge test or height check), 4 traced (cache not ready).
 int rtSunPath = 0;

@@ -47,7 +47,7 @@ layout(push_constant) uniform OverlayPC {
 
 void main() {
 #ifdef MC2_RT_SUN_SHADOWS
-    rtSunPixelWorld = min(length(dFdx(WorldPos.xy)), length(dFdy(WorldPos.xy)));   // sun cache screen-footprint switch, in uniform flow
+    rtSunPixelWorld = rtSunFinestPixelWorld(dFdx(WorldPos.xy), dFdy(WorldPos.xy));   // sun cache screen-footprint switch, in uniform flow
 #endif
     vec4 tex_color = (Texcoord.x < -0.5) ? vec4(1.0) : texture(tex1, Texcoord);
     vec4 c = Color * tex_color;

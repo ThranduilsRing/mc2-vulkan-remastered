@@ -6,6 +6,7 @@ fog-shadow-fix-3 (owner: "those should be ray traced? so there shouldn't be any 
 caster the rays can see stays out of the raster map (its texels drew stair-steps under the exact ray edge), and a caster
 they cannot see stays in it, so none goes unshadowed. The terrain sun cache answers only where its texel is no wider
 than kTerrainSunCacheMaxTexelPx screen pixels, and only where a dilated 4x4 neighbourhood agrees."""
+import math
 import re
 from pathlib import Path
 
@@ -65,9 +66,49 @@ def test_live_only_types_get_a_blas_for_the_movers_tlas():
 def test_sun_cache_answers_only_at_or_under_x_pixels_per_texel():
     cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
     m = re.search(r"const float kTerrainSunCacheMaxTexelPx = ([0-9.]+);", cache)
-    assert m and 0.0 < float(m.group(1)) <= 8.0
+    # At most 1: an agreement test may never pick the cache for a magnified texel (one spanning more than a pixel). Agreeing samples
+    # can certify the wrong answer either way (a thin caster between lit samples, a sunlit gap between dark ones), so every magnified
+    # cell is traced (adversarial review 12-04).
+    assert m and 0.0 < float(m.group(1)) <= 1.0
     body = cache.split("float terrainSunVisibility", 1)[1]
     assert "if (rtSunPixelWorld <= 0.0 || kTerrainSunTexelWorld > kTerrainSunCacheMaxTexelPx * rtSunPixelWorld) return -1.0;" in body
+    # The footprint gate comes before every cache read and the agreement test.
+    assert body.index("kTerrainSunCacheMaxTexelPx * rtSunPixelWorld") < body.index("terrainSun.length()") < body.index("lit || dark")
+
+
+def _sigma_min(dx, dy):
+    # Mirror of rtSunFinestPixelWorld (rt_terrain_sun_cache.glsl).
+    t = dx[0] ** 2 + dx[1] ** 2 + dy[0] ** 2 + dy[1] ** 2
+    d = abs(dx[0] * dy[1] - dx[1] * dy[0])
+    s_max = math.sqrt(0.5 * (t + math.sqrt(max(t * t - 4.0 * d * d, 0.0))))
+    s_min = d / s_max if s_max > 0.0 else 0.0
+    return 0.0 if (math.isnan(s_min) or math.isinf(s_min)) else s_min
+
+
+def test_footprint_is_the_most_magnified_direction_at_any_azimuth():
+    cache = _code("shaders/vulkan/include/rt_terrain_sun_cache.glsl")
+    fn = cache.split("float rtSunFinestPixelWorld(vec2 dx, vec2 dy)", 1)[1].split("\n}", 1)[0]
+    for line in ("float t = dot(dx, dx) + dot(dy, dy);", "float d = abs(dx.x * dy.y - dx.y * dy.x);",
+                 "float sMax = sqrt(0.5 * (t + sqrt(max(t * t - 4.0 * d * d, 0.0))));", "float sMin = sMax > 0.0 ? d / sMax : 0.0;",
+                 "return (isnan(sMin) || isinf(sMin)) ? 0.0 : sMin;"):
+        assert line in fn, line
+    # A 10 degree elevation view: 1 wu/px across the view, 1/sin(10) = 5.76 wu/px along it, at 360 azimuths and a 30 degree screen
+    # skew. The most magnified direction is always the 1 wu/px one; per-axis min(|dx|, |dy|) overstates it once the view turns.
+    worst_axis = 1.0
+    for az in range(0, 360, 5):
+        a = math.radians(az)
+        across, along = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        stretch = 1.0 / math.sin(math.radians(10.0))
+        for skew in (0.0, math.radians(30.0)):
+            # Screen x and y mix the two ground directions (a rolled / skewed footprint).
+            dx = tuple(math.cos(skew) * across[i] + math.sin(skew) * stretch * along[i] for i in range(2))
+            dy = tuple(-math.sin(skew) * across[i] + math.cos(skew) * stretch * along[i] for i in range(2))
+            assert abs(_sigma_min(dx, dy) - 1.0) < 1e-6, (az, skew)
+            worst_axis = max(worst_axis, min(math.hypot(*dx), math.hypot(*dy)))
+    assert worst_axis > 1.5   # the old per-axis metric would read the cache on texels up to 1.5x+ wider than X pixels
+    # Degenerate (edge-on ground) and non-finite footprints trace.
+    assert _sigma_min((1.0, 0.0), (2.0, 0.0)) == 0.0
+    assert _sigma_min((0.0, 0.0), (0.0, 0.0)) == 0.0
 
 
 def test_sun_cache_only_answers_where_a_dilated_4x4_agrees():
@@ -84,4 +125,5 @@ def test_every_cache_receiver_reports_its_pixel_footprint():
     for rel in ("shaders/vulkan/terrain_tier1.frag", "shaders/vulkan/terrain_decal_tier1.frag",
                 "shaders/vulkan/terrain_overlay_tier1.frag", "shaders/vulkan/vfx_vegetation.frag",
                 "shaders/vulkan/water_geom.frag"):
-        assert re.search(r"rtSunPixelWorld\s*=", _code(rel)), rel
+        # The Jacobian's smallest singular value of continuous world.xy derivatives (never a fract()ed chunk coordinate).
+        assert re.search(r"rtSunPixelWorld = rtSunFinestPixelWorld\((dFdx\((v_)?[Ww]orldPos\.xy\)|cdWpDx|shoreDx)", _code(rel)), rel
