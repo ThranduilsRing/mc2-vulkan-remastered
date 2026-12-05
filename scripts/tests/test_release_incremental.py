@@ -1,0 +1,53 @@
+"""The incremental release cut: previous zips in, this build's engine over them, no tree models, campaigns repacked."""
+from __future__ import annotations
+
+import json
+import sys
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import release_incremental as inc  # noqa: E402
+
+
+def make_zip(path: Path, files: dict[str, bytes]) -> None:
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+
+
+def test_lane_keeps_previous_content_swaps_the_build_and_drops_trees_and_generated_files(tmp_path):
+    prior, engine = tmp_path / "prior", tmp_path / "engine"
+    prior.mkdir()
+    (engine / "shaders/vulkan").mkdir(parents=True)
+    (engine / "mc2.exe").write_bytes(b"new")
+    (engine / "crashpad_handler.exe").write_bytes(b"new-crash")
+    (engine / "shaders/vulkan/a.spv").write_bytes(b"new-spv")
+    make_zip(prior / "mc2-base-pt1.zip", {
+        "mc2.exe": b"old", "shaders/vulkan/old.spv": b"x", "data/missions/mc2_01.fit": b"fit",
+        "data/model_overrides/models.json": b"{}", "data/model_overrides/tree/tree.glb": b"glb",
+        "INSTALL.txt": b"old guide", "paks/loose.mc2pak": b"old pak", "paks/sound.mc2pak": b"sound"})
+    make_zip(prior / "mc2-campaigns-pt1.zip", {"mods/c/mod.json": b"{}", "mods/.release-campaigns.json": b"{}"})
+    inc.cmd_lane(type("A", (), {"prior": prior, "engine": engine, "lane": tmp_path / "lane", "camp": tmp_path / "camp"}))
+    lane = tmp_path / "lane"
+    assert (lane / "mc2.exe").read_bytes() == b"new"
+    assert (lane / "crashpad_handler.exe").read_bytes() == b"new-crash"
+    assert sorted(p.name for p in (lane / "shaders/vulkan").iterdir()) == ["a.spv"]
+    assert (lane / "data/missions/mc2_01.fit").is_file() and (lane / "paks/sound.mc2pak").is_file()
+    assert not (lane / "data/model_overrides/tree").exists()
+    assert not (lane / "INSTALL.txt").exists() and not (lane / "paks/loose.mc2pak").exists()
+    assert (tmp_path / "camp/mods/c/mod.json").is_file()
+
+
+def test_pack_campaigns_rewrites_the_catalogue_for_the_new_part_count(tmp_path):
+    camp = tmp_path / "camp"
+    (camp / "mods/c").mkdir(parents=True)
+    (camp / "mods/c/mod.json").write_text("{}")
+    (camp / "mods/.release-campaigns.json").write_text(json.dumps({"parts": 3, "campaigns": [], "packs": {}}))
+    paths = inc.pack_campaigns(camp, tmp_path / "out")
+    assert [p.name for p in paths] == ["mc2-campaigns-pt1.zip"]
+    with zipfile.ZipFile(paths[0]) as archive:
+        assert json.loads(archive.read(inc.CATALOGUE))["parts"] == 1
+        assert archive.namelist().count(inc.CATALOGUE) == 1
