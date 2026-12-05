@@ -178,6 +178,11 @@ set_target_properties(EditRel PROPERTIES
     VS_GLOBAL_UseOfMfc "Dynamic"
 )
 
+# The editor opens the same UTF-8 profile paths as the game: give it the same UTF-8 activeCodePage manifest as mc2.
+if(MSVC)
+    target_sources(EditRel PRIVATE "${CMAKE_SOURCE_DIR}/res/mc2-utf8.manifest")
+endif()
+
 # Force the MFC editor target to use the normal WinMain entry point.
 # Do not link SDL3main for EditRel; SDL is initialized from the MFC-owned startup path.
 target_link_options(EditRel PRIVATE /ENTRY:WinMainCRTStartup)

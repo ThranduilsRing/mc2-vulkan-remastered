@@ -4,6 +4,7 @@
 // gos_SaveDataToRegistry and gos_GetUserDataDirectory; the gos_* entry points forward here. No behaviour change.
 #include "FileSystem.hpp"
 #include "Memory.hpp"
+#include "SaveDir.hpp"
 
 #include "gameos.hpp"
 #include "mc2fmt.h"
@@ -158,14 +159,20 @@ void SaveDataToRegistry(const char* keyName, void* pData, std::uint32_t szData)
     // TODO:
 }
 
+static std::string g_userDataFailure;
+const char* UserDataDirectoryFailure() { return g_userDataFailure.c_str(); }
+
 bool GetUserDataDirectory(std::span<char> user_dir)
 {
+    g_userDataFailure.clear();
     if (user_dir.empty())
         return false;
     const size_t len = user_dir.size();
 	const int cfg_dir_size = 1024;
     char cfg_dir[cfg_dir_size] = {0};
+#ifndef PLATFORM_WINDOWS
     struct stat st;
+#endif
 
 #ifdef PLATFORM_WINDOWS
 	PWSTR homeDir = nullptr;
@@ -173,8 +180,10 @@ bool GetUserDataDirectory(std::span<char> user_dir)
 	const bool converted = SUCCEEDED(result) && homeDir &&
 		mc2::platform::ProfilePathToUtf8(homeDir, cfg_dir);
 	CoTaskMemFree(homeDir);
-	if (!converted)
+	if (!converted) {
+		g_userDataFailure = "Your Windows profile folder path could not be read or is too long for MechCommander 2 (limit 1023 bytes).";
 		return false;
+	}
 #else
     const char* home_dir = getenv("HOME");
     if(home_dir == nullptr)
@@ -214,21 +223,33 @@ bool GetUserDataDirectory(std::span<char> user_dir)
 	int permissions = S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH | S_IXUSR | S_IXGRP;
 #endif
 
-    if(-1 == stat(mc2_conf_dir, &st)) {
 #ifdef PLATFORM_WINDOWS
-        if(-1 == _mkdir(mc2_conf_dir)) {
+    // Wide filesystem calls: a narrow _mkdir/stat turns UTF-8 into mojibake on Windows 10 before 1903.
+    {
+        std::error_code createError;
+        if (!EnsureDirectoryUtf8(mc2_conf_dir, createError)) {
+            MC2_LOG(Core, Debug, "user data directory {}: {}", mc2::fmt::safe(mc2_conf_dir), mc2::fmt::safe(createError.message().c_str()));
+            g_userDataFailure = std::string("The folder for your saves and settings could not be created:\n\n") + mc2_conf_dir +
+                "\n\n" + createError.message();
+            mc2_conf_dirOwner.reset();
+            return false;
+        }
+    }
 #else
+    if(-1 == stat(mc2_conf_dir, &st)) {
         if(-1 == mkdir(mc2_conf_dir, permissions)) {
-#endif
             MC2_LOG(Core, Debug, "stat: {}", mc2::fmt::safe(strerror(errno)));
             mc2_conf_dirOwner.reset();
             return false;
         }
     }
+#endif
 
     size_t conf_len = strlen(mc2_conf_dir);
-    if (conf_len >= len)
+    if (conf_len >= len) {
+        g_userDataFailure = std::string("The folder for your saves and settings has a path that is too long:\n\n") + mc2_conf_dir;
         return false;
+    }
 
     strncpy(user_dir.data(), mc2_conf_dir, conf_len);
     user_dir[conf_len] = '\0';
