@@ -127,7 +127,8 @@ def test_guides_are_rendered_from_the_real_parts_and_pass_the_document_check(tmp
     names = sorted(p.name for p in out.glob("*.zip"))
     assert names[0] == "mc2-base-pt1.zip" and names[-2:] == ["mc2-campaigns-pt1.zip", "mc2-campaigns-pt2.zip"]
     assert len(names) >= 4
-    with zipfile.ZipFile(out / "mc2-base-pt1.zip") as package:
+    last_base = sorted(out.glob("mc2-base-pt*.zip"), key=lambda p: int(p.stem.rsplit("pt", 1)[1]))[-1]
+    with zipfile.ZipFile(last_base) as package:
         guide = package.read("INSTALL.txt").decode()
     for name in names:
         assert name in guide
@@ -208,3 +209,72 @@ def test_sums_cover_the_linux_tarball_and_the_docs_check_requires_its_line(tmp_p
 def test_the_first_part_reserve_can_refuse_the_largest_entry():
     with pytest.raises(ValueError, match="cannot fit"):
         packer.plan_parts([90, 10], cap=100, fixed_each=5, fixed_first=10)
+
+
+def _noise(seed: int) -> bytes:
+    """Incompressible but reproducible bytes."""
+    return b"".join(hashlib.sha256(f"{seed}-{i}".encode()).digest() for i in range(280))
+
+
+def _split_stage(tmp_path: Path, exe: bytes) -> Path:
+    """Frozen data and paks (incompressible so the sizes are stable) beside a changing engine."""
+    stage = tmp_path / "stage"
+    files = {"engine/mc2.exe": exe, "engine/shaders/vulkan/a.spv": exe[:50], "engine/INSTALL-NOTE.txt": b"x",
+             "gamedata/data/missions/m.fit": b"fit" * 200, "gamedata/paks/stock.mc2pak": _noise(1), "gamedata/paks/loose.mc2pak": _noise(2), "gamedata/paks/pack-manifest.json": b"{}",
+             "gamedata/data/art/new.tga": b"late"}
+    for name, data in files.items():
+        target = stage / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return stage
+
+
+def _cut(tmp_path: Path, name: str, exe: bytes, flagged=(), mtime=None) -> list[Path]:
+    stage = _split_stage(tmp_path / name, exe)
+    if mtime:
+        for path in stage.rglob("*"):
+            os.utime(path, (mtime, mtime))
+    return packer.write_parts(packer.base_entries(stage), tmp_path / f"{name}-out", "mc2-base", _notices(tmp_path),
+                              cap=14000, first_reserve=500,
+                              volatile=lambda n: packer.is_volatile(n, tuple(flagged)), notice_parts="last")[0]
+
+
+def test_volatile_names_are_the_engine_build_the_guides_and_the_flagged_data():
+    for name in ("mc2.exe", "SDL3.dll", "shaders/vulkan/a.spv", "shaders/vulkan/SPV-MANIFEST.txt", "INSTALL.txt",
+                 "RELEASE_README.md", "license.txt", "licenses/x/LICENSE", "tools/x.py", "Mission Editor.exe"):
+        assert packer.is_volatile(name), name
+    for name in ("paks/stock.mc2pak", "data/missions/m.fit", "data/art/x.tga", "paks/pack-manifest.json"):
+        assert not packer.is_volatile(name), name
+    assert packer.is_volatile("data/art/shoreline_sand.tga", ("data/art/shoreline_sand*",))
+    assert packer.is_volatile("paks/loose.mc2pak", ("PAKS/loose.mc2pak",))
+
+
+def test_the_split_puts_every_volatile_file_in_the_last_part_and_a_changed_engine_leaves_the_others_identical(tmp_path):
+    first = _cut(tmp_path, "one", b"E1" * 40)
+    second = _cut(tmp_path, "two", os.urandom(120), mtime=1_000_000_000)   # a different exe, other file mtimes
+    assert len(first) == len(second) >= 2
+    for part in first[:-1] + second[:-1]:
+        names = zipfile.ZipFile(part).namelist()
+        assert names and all(not packer.is_volatile(n) for n in names), names
+    last = set(zipfile.ZipFile(first[-1]).namelist())
+    assert {"mc2.exe", "shaders/vulkan/a.spv", "license.txt", "licenses/x.txt"} <= last
+    for a, b in zip(first[:-1], second[:-1]):   # stable parts: byte-identical, timestamps inside the zip included
+        assert a.read_bytes() == b.read_bytes()
+    assert first[-1].read_bytes() != second[-1].read_bytes()
+    every = [n for part in first for n in zipfile.ZipFile(part).namelist()]
+    assert len(every) == len(set(every))
+
+
+def test_a_flagged_data_file_moves_to_the_last_part_and_nothing_else_changes_part(tmp_path):
+    plain = _cut(tmp_path, "plain", b"E" * 80)
+    flagged = _cut(tmp_path, "flag", b"E" * 80, flagged=("data/art/new.tga",))
+    assert "data/art/new.tga" in zipfile.ZipFile(flagged[-1]).namelist()
+    assert "data/art/new.tga" not in {n for part in flagged[:-1] for n in zipfile.ZipFile(part).namelist()}
+    assert len(plain) == len(flagged)
+
+
+def test_zip_members_never_carry_the_file_mtime_or_mode(tmp_path):
+    out = _cut(tmp_path, "t", b"E" * 80, mtime=1_700_000_000)
+    for part in out:
+        for info in zipfile.ZipFile(part).infolist():
+            assert info.date_time == (1980, 1, 1, 0, 0, 0) and info.external_attr == 0o644 << 16

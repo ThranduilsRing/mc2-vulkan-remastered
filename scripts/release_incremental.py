@@ -161,10 +161,12 @@ def pack_campaigns(camp: Path, out: Path) -> list[Path]:
                for p in sorted(camp.rglob("*")) if p.is_file() and p.relative_to(camp).as_posix() != CATALOGUE]
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".campaign-zips-", dir=out) as temp:
-        written, _ = release_packer.write_parts(entries, Path(temp), "mc2-campaigns", release_packer.notice_entries())
+        # no notices here: the licence files ride with the engine in the last base part, so the campaign parts stay final
+        written, _ = release_packer.write_parts(entries, Path(temp), "mc2-campaigns", release_packer.notice_entries(),
+                                                notice_parts="none")
         catalogue["parts"] = len(written)
         with zipfile.ZipFile(Path(temp) / "mc2-campaigns-pt1.zip", "a") as first:
-            first.writestr(CATALOGUE, json.dumps(catalogue))
+            first.writestr(release_packer.fixed_info(CATALOGUE), json.dumps(catalogue))
         for path in sorted(Path(temp).glob("*.zip")):
             if path.stat().st_size >= release_packer.GITHUB_ASSET_LIMIT:
                 raise SystemExit(f"[incremental] FAIL: {path.name} exceeds 2 GiB")
