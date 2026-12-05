@@ -1218,6 +1218,16 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     const auto light=mc2shadow::clampSunAltitude({sun[0],sun[1],sun[2]},mc2ShadowMinSunAltDeg());
     { ZoneScopedN("DSP.MechActors"); s->mover.refreshMechActors(g_shadowFrameEpoch,cameraRows,light); }   // mech spheres for the per-map run masks below and for prepare()
     s->mover.setRtMovers(s->mech.moversPlanned());
+    {   // A mech in view whose run the movers TLAS lacks still casts into the raster map (record_pass draws exactly those runs).
+        bool mechsRaster = !s->mover.rtMovers();
+        static std::vector<uint8_t> viewMask, outside;
+        if (!mechsRaster) {
+            s->mover.runMaskView(g_shadowFrameEpoch, s->mech.runs(), viewMask);
+            s->mech.runsOutsideTlas(outside);
+            for (size_t r = 0; r < viewMask.size() && r < outside.size() && !mechsRaster; ++r) mechsRaster = viewMask[r] && outside[r];
+        }
+        s->mover.setMechsRaster(mechsRaster);
+    }
     const bool propsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneProps);
     const bool mechsVisible = RenderCore::sceneCategoryVisible(RenderCore::kSceneMechs);   // scene debug view: hidden categories stop casting
     { ZoneScopedN("DSP.RecordBake"); record_bake(s); }
@@ -1229,7 +1239,9 @@ extern "C" void mc2_vk_shadow_island_run_movers(const float cameraRows[16], cons
     if (!s->mover.prepare(g_shadowFrameEpoch,s->size,cameraRows,light,props,buildings,s->bake.ready())) return;
     }
     const auto& selected=s->mover.props();
-    { ZoneScopedN("DSP.StageInstances"); if (!stage_instances(s,selected.data(),static_cast<uint32_t>(selected.size()))) return; }
+    // The raster map draws only the casters the rays cannot see; the movers TLAS below still takes every rigid leaf it can place.
+    const auto& rasterCasters=s->mover.rasterProps();
+    { ZoneScopedN("DSP.StageInstances"); if (!stage_instances(s,rasterCasters.data(),static_cast<uint32_t>(rasterCasters.size()))) return; }
     const auto& frame=s->mover.frame();
     { ZoneScopedN("DSP.RecordPass"); if (!record_pass(s,s->size,frame.matrix,1.0f,2.0f,frame.flags[0]!=0,propsVisible,mechsVisible)) return; }
     // After the last early return of the frame (a recorded build must reach its submit), ahead of every receiver that traces it.

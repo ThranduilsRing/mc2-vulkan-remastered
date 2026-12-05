@@ -87,6 +87,15 @@ constexpr bool sunPropEligible(uint32_t instanceFlags, bool hasMaterials) {
     return (instanceFlags & 4u) == 0 && hasMaterials;
 }
 
+// A live rigid leaf (turret, demoted static owner) the movers TLAS places: not alpha-tested (the static sun set's sway rule) and its type holds a
+// prop BLAS. Every other live leaf casts into the raster mover map instead, so no caster is left without a shadow.
+constexpr bool liveLeafTraceable(uint32_t instanceFlags, bool typeHasBlas) { return (instanceFlags & 4u) == 0 && typeHasBlas; }
+// A live leaf's type the movers TLAS wants a BLAS for: traceable but not built, and not asked for since the last map load (a refused build
+// stays raster-cast instead of retrying every frame).
+constexpr bool liveTypeWanted(uint32_t instanceFlags, bool typeHasBlas, bool alreadyAsked) {
+    return (instanceFlags & 4u) == 0 && !typeHasBlas && !alreadyAsked;
+}
+
 // MOVERS (part 2): one updatable BLAS per actor (a mech or a vehicle), built in the frame command buffer straight from the GPU skin output
 // (MechSkinPass, no readback), refit every frame it is drawn and rebuilt on a topology / LOD change or after kRefitsBeforeRebuild refits. Its TLAS
 // instance custom index is kMechIdFirst + a bounded scene-table slot (never the 32-bit handle; the table keeps the key). An actor not drawn this frame
@@ -370,6 +379,8 @@ void bakeTerrainSun(const Mc2TerrainTier1Feed& feed, VkBuffer_T* heights, VkBuff
 bool writeSunCutouts(RayQuerySet& set);
 bool sunMoversDemanded();
 bool sunMoversReady();
+// True when recordMovers will place this live rigid leaf in the movers TLAS (its shadow is ray traced); false keeps it in the raster mover map.
+bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags);
 
 // The terrain island's frame feed: rebuilds the terrain BLAS (and the TLAS) when the surface changed. Main thread.
 void noteTerrain(const TerrainSource& t);

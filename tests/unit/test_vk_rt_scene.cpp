@@ -67,6 +67,25 @@ TEST_CASE("rt scene: sun consumer coexists with selftest and excludes unsafe cas
     CHECK(sunPropEligible(records[1].flags, true));
 }
 
+TEST_CASE("rt scene: a live rigid leaf is traced once its type holds a BLAS, else the raster map casts it") {
+    // fog-shadow-fix-3: the turret's live-only types never reached the static snapshot, so they had no BLAS and cast only into the
+    // coarse raster map. Each such type is asked for once; until it is built (or if it is refused) the raster map keeps casting it.
+    CHECK(liveLeafTraceable(0, true));
+    CHECK(liveLeafTraceable(1, true));
+    CHECK_FALSE(liveLeafTraceable(0, false));      // no BLAS yet: raster
+    CHECK_FALSE(liveLeafTraceable(4, true));       // alpha-tested sway leaf: raster, like the static sun set
+    CHECK(liveTypeWanted(0, false, false));        // the first sighting of a live-only type asks for its BLAS
+    CHECK_FALSE(liveTypeWanted(0, false, true));   // asked once per map: a refused build is not retried every frame
+    CHECK_FALSE(liveTypeWanted(0, true, false));   // already built
+    CHECK_FALSE(liveTypeWanted(4, false, false));  // a sway leaf never enters the movers TLAS
+    // Every leaf is either traced or raster-cast: the two rules never both refuse a non-sway leaf that holds a BLAS.
+    for (uint32_t flags : {0u, 1u, 2u, 4u, 5u})
+        for (bool blas : {false, true}) {
+            const bool traced = liveLeafTraceable(flags, blas);
+            CHECK(traced == (blas && (flags & 4u) == 0));
+        }
+}
+
 TEST_CASE("rt scene: the alpha-cut set is its own instance mask, disjoint from the opaque prop set") {
     CHECK(kMaskSunProp == 0x04);
     CHECK(kMaskCutout == 0x08);

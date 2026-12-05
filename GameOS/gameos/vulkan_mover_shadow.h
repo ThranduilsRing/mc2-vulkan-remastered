@@ -24,6 +24,10 @@ public:
     const std::vector<GpuStaticPropInstance>& props() const { return props_; }
     // Selected casters after the first rigidCount() are static buildings: they cast and receive in the raster map only, never in the RT mover TLAS.
     size_t rigidCount() const { return props_.size() - buildingsSelected_; }
+    // The prop casters the raster map draws: all of props() without the ray-traced sun, else only the leaves the movers TLAS cannot place.
+    const std::vector<GpuStaticPropInstance>& rasterProps() const { return rasterProps_; }
+    // Set before prepare(): some in-view mech run is missing from the movers TLAS, so its spheres stay in the raster map's fit.
+    void setMechsRaster(bool on) { mechsRaster_ = on; }
     const mc2shadow::MoverShadowFrame& frame() const { return frame_; }
     // stamp (optional, one per destination set): skips the binding-24 write when its sampler/view/layout did not change.
     // Binding 25 (a fresh frame-ring slice) is written every call.
@@ -51,6 +55,9 @@ private:
     std::vector<GpuStaticPropInstance> props_;
     size_t buildingsSelected_ = 0;
     std::vector<mc2shadow::MoverSphere> spheres_;
+    std::vector<GpuStaticPropInstance> rasterProps_;
+    std::vector<mc2shadow::MoverSphere> rasterSpheres_;   // the raster map's fit set: rasterProps_ spheres, then the mechs it draws
+    bool mechsRaster_ = true;
     std::vector<uint32_t> boneOffsets_;
     mc2shadow::MoverShadowFrame frame_{};
     uint64_t heightVersion_ = ~0ull;

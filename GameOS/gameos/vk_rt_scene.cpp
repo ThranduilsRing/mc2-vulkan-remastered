@@ -234,6 +234,12 @@ public:
     bool moverTlasDirty = true;
     uint64_t liveHash = 0;           // the live props (type + pose) of the last built movers TLAS: a change rebuilds it
     uint32_t moverLive = 0;          // mover instances in the last built movers TLAS (the sun ray skips mover work at 0)
+    // Live rigid props offered this frame and the ones the movers TLAS cannot place (sway flag, or a type with no BLAS): those cast nowhere on RT.
+    uint32_t liveOffered = 0, liveSway = 0, liveNoBlas = 0;
+    // Live-only types (registered for the raster, absent from the static snapshot) whose BLAS the movers TLAS needs: built by the next prop update.
+    // liveAsked (by typeID) holds every type already handed over, so a refused build is not retried every frame.
+    std::vector<uint32_t> liveTypesWanted;
+    std::vector<uint8_t> liveAsked;
     ScratchArena moverScratch;
     uint64_t moverBuilds = 0, moverRefits = 0, moverRebuilds = 0, moverRetired = 0, moverLeft = 0, moverDropped = 0, moverFailed = 0;
     uint64_t lastLedgerFrame = 0, lastLiveFrame = 0, firstMoverFrame = 0;
@@ -1010,9 +1016,9 @@ void logMoverLedger(const VulkanContext& ctx, State& s, uint64_t frame, uint32_t
     for (const Mover& m : s.movers) blasBytes += m.blas ? m.blas.size() : 0;
     for (size_t i = 0; i < s.moverInst.size(); ++i) instBytes += s.moverInst[i] ? static_cast<uint64_t>(s.moverInstCap[i]) * kInstanceBytes : 0;
     MC2_EVENT(Vk, "VK_RT_SCENE", 1, "movers live={} static_instances={} tlas_instances={} blas_bytes={} builds={} refits={} rebuilds={} retired={} left={} dropped={} failed={} "
-              "pending_retire={} pending_retire_bytes={} tlas_bytes={} instance_bytes={} scratch_bytes={}", live, s.staticInst.size(), instances, blasBytes, s.moverBuilds, s.moverRefits,
+              "pending_retire={} pending_retire_bytes={} tlas_bytes={} instance_bytes={} scratch_bytes={} live_props={} live_sway={} live_no_blas={}", live, s.staticInst.size(), instances, blasBytes, s.moverBuilds, s.moverRefits,
               s.moverRebuilds, s.moverRetired, s.moverLeft, s.moverDropped, s.moverFailed, ctx.deferred().size(), ctx.deferred().bytes(),
-              s.moverTlas ? s.moverTlas.size() : 0, instBytes, s.moverScratch.capacity());
+              s.moverTlas ? s.moverTlas.size() : 0, instBytes, s.moverScratch.capacity(), s.liveOffered, s.liveSway, s.liveNoBlas);
 }
 
 }  // namespace
@@ -1020,6 +1026,12 @@ void logMoverLedger(const VulkanContext& ctx, State& s, uint64_t frame, uint32_t
 bool sunMoversDemanded() {
     const auto* ctx = rayContext();
     return ctx && ctx->rt().rayQuery && mc2::options::current().rtSunShadows;
+}
+
+bool liveLeafTraced(uint32_t typeId, uint32_t instanceFlags) {
+    if (!sunMoversDemanded() || !State::exists()) return false;
+    const State& s = State::instance();
+    return liveLeafTraceable(instanceFlags, typeId < s.propBlas.size() && s.propBlas[typeId]);
 }
 
 bool demanded() {
@@ -1446,7 +1458,7 @@ static void updatePropsNow(uint64_t propVbo) {
         s.propVbo = propVbo;
     }
     const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
-    if (gen == s.propGen || gen == s.propGenFailed) {
+    if ((gen == s.propGen || gen == s.propGenFailed) && s.liveTypesWanted.empty()) {
         if (!s.frameCmd) probeMaterials(*ctx, s);   // frame builds must be submitted before a blocking diagnostic trace
         return;
     }
@@ -1509,11 +1521,14 @@ static void updatePropsNow(uint64_t propVbo) {
             std::find(types.begin(), types.end(), ty) != types.end()) continue;
         types.push_back(ty);
     }
+    for (uint32_t ty : s.liveTypesWanted)
+        if (ty < feed.typeCount && !s.propTried[ty] && std::find(types.begin(), types.end(), ty) == types.end()) types.push_back(ty);
     bool sameInstances = ids == s.objectIds && inst.size() == s.instances.size();
     for (size_t i = 0; sameInstances && i < inst.size(); ++i)
         sameInstances = ((inst[i].flags ^ s.instances[i].flags) & (2u | 4u)) == 0 && samePlacement({inst[i].typeID, ids[i], inst[i].modelMatrix},
                                      {s.instances[i].typeID, s.objectIds[i], s.instances[i].modelMatrix});
     if (!updateNeeded(s.propGen != kNone, !types.empty() || !sameInstances)) {
+        s.liveTypesWanted.clear();   // every wanted type was already tried or lies outside the feed
         s.propGen = gen;   // registry light/fog writes are irrelevant to RT
         s.propGenFailed = kNone;
         if (!s.frameCmd) probeMaterials(*ctx, s);
@@ -1527,6 +1542,7 @@ static void updatePropsNow(uint64_t propVbo) {
         ++s.matWait;
         return;
     }
+    s.liveTypesWanted.clear();   // in this build; a refusal leaves them raster-cast (liveAsked) until the next map load
     auto packetMaterial = [&](uint32_t ty, uint32_t pk) {
         PacketMaterial m;
         m.alphaTest = mc2_static_prop_packet_alpha_test(pk);
@@ -1826,7 +1842,8 @@ void updateProps(uint64_t propVbo) {
     if (!demanded() || !propVbo) return;
     State& s = State::instance();
     if (!deferPropBuild(s.propGen != kNone, propVbo == s.propVbo)) updatePropsNow(propVbo);
-    else if (const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration(); gen != s.propGen && gen != s.propGenFailed) s.queuedVbo = propVbo;
+    else if (const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration(); (gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty())
+        s.queuedVbo = propVbo;
     else probeMaterials(*rayContext(), s);
 }
 
@@ -1836,7 +1853,7 @@ void recordFrame() {
     auto& ctx = *rayContext();
     State& s = State::instance();
     const uint64_t gen = GpuStaticPropRegistry::getRtPropGeneration();
-    if (gen != s.propGen && gen != s.propGenFailed && s.propVbo) s.queuedVbo = s.propVbo;
+    if (((gen != s.propGen && gen != s.propGenFailed) || !s.liveTypesWanted.empty()) && s.propVbo) s.queuedVbo = s.propVbo;
     if (!s.queuedVbo) return;
     const VkCommandBuffer cmd = ctx.acquireRecordCommandBuffer();
     VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -1876,6 +1893,8 @@ void invalidateProps() {
     retireEach(ctx, s.propBlas);
     s.propPool.retireAll(ctx);   // every structure above holds its own reference to a pool buffer, so a pool outlives the GPU's use of its last structure
     s.propTried.clear();
+    s.liveTypesWanted.clear();
+    s.liveAsked.clear();
     s.swayPadding.clear();
     s.instances.clear();
     s.objectIds.clear();
@@ -2037,8 +2056,19 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     // Live rigid props: placed against their type's shared BLAS (built from the registry; a type without one casts raster-only this frame).
     uint64_t liveHash = 1469598103934665603ull;
     size_t liveCount = 0;
+    s.liveOffered = static_cast<uint32_t>(props.size());
+    s.liveSway = s.liveNoBlas = 0;
     for (const LiveProp& p : props) {
-        if ((p.flags & 4u) != 0 || p.typeId >= s.propBlas.size() || !s.propBlas[p.typeId]) continue;   // sway: raster only, like the static sun set
+        const bool hasBlas = p.typeId < s.propBlas.size() && s.propBlas[p.typeId];
+        if ((p.flags & 4u) != 0) ++s.liveSway;
+        else if (!hasBlas) ++s.liveNoBlas;
+        // A live-only type (a turret's leaves) never reaches the static snapshot, so nothing else builds its BLAS: ask the next prop update.
+        if (s.liveAsked.size() <= p.typeId) s.liveAsked.resize(p.typeId + 1, 0);
+        if (liveTypeWanted(p.flags, hasBlas, s.liveAsked[p.typeId] != 0)) {
+            s.liveAsked[p.typeId] = 1;
+            s.liveTypesWanted.push_back(p.typeId);
+        }
+        if (!liveLeafTraceable(p.flags, hasBlas)) continue;   // the raster mover map casts it (sway, or no BLAS yet)
         ++liveCount;
         liveHash = (liveHash ^ p.typeId) * 1099511628211ull;
         liveHash = (liveHash ^ p.flags) * 1099511628211ull;
@@ -2056,7 +2086,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
         return;
     }
     if (!updateNeeded(static_cast<bool>(s.moverTlas), s.moverTlasDirty || !jobs.empty() || liveHash != s.liveHash)) {
-        logMoverLedger(*ctx, s, frame, static_cast<uint32_t>(s.movers.size()));
+        logMoverLedger(*ctx, s, frame, s.moverLive);   // the retained TLAS: its instance count, live props included
         return;
     }
 
@@ -2098,7 +2128,7 @@ void recordMovers(VkCommandBuffer_T* cb, uint32_t slot, std::span<const MoverGeo
     if (liveCount != 0) {
         float lx[12];
         for (const LiveProp& p : props) {
-            if ((p.flags & 4u) != 0 || p.typeId >= s.propBlas.size() || !s.propBlas[p.typeId]) continue;
+            if (!liveLeafTraceable(p.flags, p.typeId < s.propBlas.size() && s.propBlas[p.typeId])) continue;
             propTransform(p.model, lx);
             const uint32_t sbt = (p.typeId < s.typeRowBase.size() && s.typeRowBase[p.typeId] != kNoRow) ? kPropRowBase + s.typeRowBase[p.typeId] : kMoverRow;
             s.instStage.push_back(makeInstance(s.propBlas[p.typeId].address(), lx, kMechIdLast + 1, kMaskMover, sbt));
