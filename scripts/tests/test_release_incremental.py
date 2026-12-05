@@ -94,3 +94,50 @@ def test_verify_packs_accepts_the_recook_manifest_schema_with_no_loose_list_or_m
     units["paks/stock.mc2pak"]["bytes"] += 1
     (tmp_path / "paks/pack-manifest.json").write_text(json.dumps({"units": units}))
     assert release.verify_packs(tmp_path) == ["Pack size differs from deploy manifest: paks/stock.mc2pak"]
+
+
+def test_the_sand_layer_is_staged_sha_checked_and_required_only_when_the_engine_uses_it(tmp_path, monkeypatch):
+    import release_packer as packer
+    data = b"sand"
+    monkeypatch.setitem(packer.LATE_DATA, packer.SAND_LAYER, hashlib_sha(data))
+    late, stage = tmp_path / "late", tmp_path / "stage"
+    late.mkdir()
+    monkeypatch.setenv("MC2_RELEASE_SAND", "0")
+    inc.stage_late_data(stage, late)                                    # absent and unused: fine
+    assert not (stage / "gamedata" / packer.SAND_LAYER).exists()
+    monkeypatch.setenv("MC2_RELEASE_SAND", "1")
+    try:
+        inc.stage_late_data(stage, late)
+        raise AssertionError("a missing sand layer must fail when the engine uses it")
+    except SystemExit as exc:
+        assert "does not exist" in str(exc)
+    (late / "beach_sand_normal.ktx2").write_bytes(b"other")
+    try:
+        inc.stage_late_data(stage, late)
+        raise AssertionError("a wrong sand layer must fail")
+    except SystemExit as exc:
+        assert "not the accepted" in str(exc)
+    (late / "beach_sand_normal.ktx2").write_bytes(data)
+    inc.stage_late_data(stage, late)
+    assert (stage / "gamedata" / packer.SAND_LAYER).read_bytes() == data
+    assert packer.is_volatile(packer.SAND_LAYER) is False   # data/ is stable by default...
+    assert packer.is_volatile(packer.SAND_LAYER, tuple(packer.LATE_DATA))   # ...and pack_base flags it volatile
+
+
+def test_the_verifier_demands_the_sand_layer_with_its_sha_when_the_engine_uses_it(tmp_path, monkeypatch):
+    import release_packer as packer
+    import test_release_zip_install as release
+    monkeypatch.setenv("MC2_RELEASE_SAND", "1")
+    problems = [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
+    assert problems and "missing" in problems[0]
+    target = tmp_path / packer.SAND_LAYER
+    target.parent.mkdir(parents=True)
+    target.write_bytes(b"wrong")
+    assert any("differs" in p for p in release.verify_tree(tmp_path) if "sand layer" in p)
+    monkeypatch.setenv("MC2_RELEASE_SAND", "0")
+    assert not [p for p in release.verify_tree(tmp_path) if "sand layer" in p]
+
+
+def hashlib_sha(data: bytes) -> str:
+    import hashlib
+    return hashlib.sha256(data).hexdigest()

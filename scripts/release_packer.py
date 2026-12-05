@@ -35,6 +35,12 @@ BASE_STEM = "mc2-base"
 VOLATILE_RESERVE = 256 * 1024**2
 STABLE_ROOTS = ("data/", "paks/")   # content frozen with the recooked inputs; everything else is engine or guide
 VOLATILE_ENV = "MC2_RELEASE_VOLATILE"   # comma separated globs of late data files that still change
+# Loose data files that land after the inputs froze: always volatile, staged by the incremental cut and checked by the
+# verifier. The accepted beach look needs the sand normal map; without it the shore falls back to dirt.
+SAND_LAYER = "data/terrain_layers/beach_sand_normal.ktx2"
+SAND_SHA256 = "20e6d023f3b477b79c8599bb71c548f06b645e8636bc7f3a44c0785f4ea6be51"
+LATE_DATA = {SAND_LAYER: SAND_SHA256}
+LATE_DATA_DIR = "G:/mc2-release-inputs/shoreline-sand"   # MC2_RELEASE_LATE_DIR overrides; files are found by basename
 REPO = Path(__file__).resolve().parents[1]
 NOTICE_FILES = ("license.txt", "EULA.txt", "LICENSES.md", "THIRD_PARTY_NOTICES.md")
 
@@ -124,6 +130,17 @@ def is_volatile(name: str, flagged: tuple[str, ...] = ()) -> bool:
     lowered = name.casefold()
     return (not lowered.startswith(STABLE_ROOTS)
             or any(fnmatch.fnmatchcase(lowered, pattern.casefold()) for pattern in flagged))
+
+
+def engine_uses_sand_layer(repo: Path = REPO) -> bool:
+    """True when this engine commit references the sand layer, so a release install must carry the file (MC2_RELEASE_SAND=1/0 forces it)."""
+    forced = os.environ.get("MC2_RELEASE_SAND")
+    if forced in ("0", "1"):
+        return forced == "1"
+    import subprocess
+    found = subprocess.run(["git", "-C", str(repo), "grep", "-q", "-I", "beach_sand_normal", "HEAD", "--",
+                            ".", ":!scripts", ":!tests", ":!docs", ":!.claude"], capture_output=True)
+    return found.returncode == 0
 
 
 def flagged_from_env() -> tuple[str, ...]:
@@ -224,7 +241,7 @@ def base_entries(stage: Path) -> list[Entry]:
 
 def pack_base(stage: Path, out_dir: Path, flagged: tuple[str, ...] | None = None) -> list[Path]:
     """The base game: frozen data and paks first, the still-changing engine files together in the last part."""
-    flagged = flagged_from_env() if flagged is None else flagged
+    flagged = (flagged_from_env() if flagged is None else flagged) + tuple(LATE_DATA)
     paths, _ = write_parts(base_entries(stage), out_dir, BASE_STEM, notice_entries(),
                            volatile=lambda name: is_volatile(name, flagged), notice_parts="last")
     return paths
