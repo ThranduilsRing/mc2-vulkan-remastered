@@ -216,10 +216,22 @@ struct ShadowIsland : mc2vk::IslandState {
         mc2vk::OwnedDescriptorPool pool;
         VkDescriptorSet set[mc2vk::kMaxFramesInFlight] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
         uint64_t bakedKey[mc2localshadow::kTiles] = {};
+        // A night mech lamp's tile: the lamp its static casters were baked for (re-baked once it moves past kContactRebakeMove),
+        // and its cached caster list with the lamp it was picked for (re-picked once it moves past kCasterCacheMove).
+        struct ContactBake {
+            bool baked = false, picked = false;
+            float pos[3] = {}, pickPos[3] = {};
+            uint32_t packed = 0, pickPacked = 0;
+            float reach = 0.0f, pickReach = 0.0f;   // the lamp's far distance
+            std::vector<uint32_t> casters;
+        } contact[mc2localshadow::kTiles];
         std::vector<GpuStaticPropInstance> leaves;   // the resolved static caster set
         uint64_t leavesVersion = ~0ull, leavesGeneration = ~0ull;
         uint32_t tilesDrawn = 0;
         uint64_t bakesTotal = 0;
+        // The [LOCAL_SHADOW v1] window: CPU cost of recording the tiles and the static re-bakes it carried.
+        double windowCpuMs = 0.0, windowCpuMaxMs = 0.0;
+        uint32_t windowFrames = 0, windowBakes = 0;
     } local;
 
     ShadowIsland() = default;
@@ -986,6 +998,7 @@ static void record_local_shadows(ShadowIsland* s) {
     const Tile* tiles = currentTiles(&tileCount);
     if (!tiles || tileCount == 0) return;
     ZoneScopedN("VKIsl.Shadow.LocalLights");
+    const auto cpuStart = std::chrono::steady_clock::now();
 
     const auto& casterSet = mc2shadow::staticCasterSet();
     // Static lamp tiles refresh once per submitted, drained caster/height burst.
@@ -994,22 +1007,49 @@ static void record_local_shadows(ShadowIsland* s) {
         L.leavesVersion = casterSet.version();
         L.leavesGeneration = s->bake.objectGeneration();
         for (auto& k : L.bakedKey) k = 0;
+        for (auto& c : L.contact) c.baked = c.picked = false;
     }
+    const auto dist2 = [](const float a[3], const float b[3]) {
+        const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+        return dx * dx + dy * dy + dz * dz;
+    };
     uint32_t bake[kTiles], bakeCount = 0, used[kTiles], usedCount = 0;
     for (uint32_t t = 0; t < kTiles && t < tileCount; ++t) {
         if (!tiles[t].used) continue;
         used[usedCount++] = t;
-        const bool contact = (tiles[t].packedType & kContactBit) != 0;
-        if (contact || (!tiles[t].mover && tiles[t].key != L.bakedKey[t])) bake[bakeCount++] = t;
+        const Tile& T = tiles[t];
+        if ((T.packedType & kContactBit) != 0) {
+            const auto& c = L.contact[t];
+            if (!c.baked || c.packed != T.packedType || std::fabs(c.reach - T.farDistance) > 0.5f ||
+                dist2(c.pos, T.pos) > kContactRebakeMove * kContactRebakeMove)
+                bake[bakeCount++] = t;
+        } else if (!T.mover && T.key != L.bakedKey[t]) {
+            bake[bakeCount++] = t;
+        }
     }
     if (usedCount == 0) return;
     if (bakeCount > 0) {
         std::vector<GpuStaticPropInstance> staged;
         std::vector<InstRun> runs[kTiles];
-        std::vector<uint32_t> pick;
+        std::vector<uint32_t> scratch;
         for (uint32_t bi = 0; bi < bakeCount; ++bi) {
             const Tile& T = tiles[bake[bi]];
-            pickTileCasters(L.leaves, T, pick);
+            const std::vector<uint32_t>* picked = &scratch;
+            if ((T.packedType & kContactBit) != 0) {
+                auto& c = L.contact[bake[bi]];
+                if (!c.picked || c.pickPacked != T.packedType || std::fabs(c.pickReach - T.farDistance) > 0.5f ||
+                    dist2(c.pickPos, T.pos) > kCasterCacheMove * kCasterCacheMove) {
+                    pickTileCasters(L.leaves, T, c.casters, kCasterCacheMove);
+                    c.picked = true;
+                    std::copy(T.pos, T.pos + 3, c.pickPos);
+                    c.pickPacked = T.packedType;
+                    c.pickReach = T.farDistance;
+                }
+                picked = &c.casters;
+            } else {
+                pickTileCasters(L.leaves, T, scratch);
+            }
+            const std::vector<uint32_t>& pick = *picked;
             for (size_t i = 0; i < pick.size();) {
                 const uint32_t tid = L.leaves[pick[i]].typeID;
                 size_t j = i;
@@ -1054,7 +1094,13 @@ static void record_local_shadows(ShadowIsland* s) {
             const VkClearRect cr{{{static_cast<int32_t>((t % kCols) * kTileSide), static_cast<int32_t>((t / kCols) * kTileSide)}, {kTileSide, kTileSide}}, 0, 1};
             vkCmdClearAttachments(cb, 1, &ca, 1, &cr);
             local_draw_static(s, cb, runs[bi], dyn);
-            L.bakedKey[t] = tiles[t].key;
+            // The two records name whose casters the tile holds now: a static lamp's key, or a mech lamp's position and shape.
+            auto& c = L.contact[t];
+            c.baked = (tiles[t].packedType & kContactBit) != 0;
+            L.bakedKey[t] = c.baked ? 0 : tiles[t].key;
+            std::copy(tiles[t].pos, tiles[t].pos + 3, c.pos);
+            c.packed = tiles[t].packedType;
+            c.reach = tiles[t].farDistance;
             ++L.bakesTotal;
             s->bake.countLocalTileRebakes(1);
         }
@@ -1132,10 +1178,21 @@ static void record_local_shadows(ShadowIsland* s) {
     liveScope.end();
     L.tilesDrawn = usedCount;
     ++s->passCount;
-    static uint64_t frames = 0;
-    if (++frames % 600 == 1 && mc2::gate::get<"MC2_DIAG_VERBOSE">())
-        vlog("[LOCAL_SHADOW v1] tiles=%u baked_now=%u bakes_total=%llu static_leaves=%zu mech_casters=%d",
-             usedCount, bakeCount, static_cast<unsigned long long>(L.bakesTotal), L.leaves.size(), s->mech.hasCasters() ? 1 : 0);
+    const double cpuMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
+    L.windowCpuMs += cpuMs;
+    L.windowCpuMaxMs = std::max(L.windowCpuMaxMs, cpuMs);
+    L.windowBakes += bakeCount;
+    if (++L.windowFrames == 120) {
+        uint32_t moverTiles = 0;
+        for (uint32_t i = 0; i < usedCount; ++i) moverTiles += tiles[used[i]].mover;
+        if (mc2::gate::get<"MC2_DIAG_VERBOSE">())
+            vlog("[LOCAL_SHADOW v1] tiles=%u mover_tiles=%u baked_now=%u bakes_total=%llu static_leaves=%zu mech_casters=%d frames=%u cpu_ms_mean=%.4f "
+                 "cpu_ms_max=%.4f rebakes_per_frame=%.2f",
+                 usedCount, moverTiles, bakeCount, static_cast<unsigned long long>(L.bakesTotal), L.leaves.size(), s->mech.hasCasters() ? 1 : 0,
+                 L.windowFrames, L.windowCpuMs / L.windowFrames, L.windowCpuMaxMs, static_cast<double>(L.windowBakes) / L.windowFrames);
+        L.windowCpuMs = L.windowCpuMaxMs = 0.0;
+        L.windowFrames = L.windowBakes = 0;
+    }
     if (bakeCount > 0 && false)
         for (uint32_t i = 0; i < usedCount; ++i) {
             const Tile& T = tiles[used[i]];

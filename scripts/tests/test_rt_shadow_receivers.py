@@ -34,12 +34,24 @@ def test_sun_rays_trace_props_movers_and_trees():
     assert "rtSunLivePropVisibility" not in text   # no 16-ray ring for turrets
     assert "rtSunMoverRayBlockedMask(origin, dir, (sunMoversPresent & 4u) != 0u ? 0x20u : 0x22u)" in text   # the fog's hard ray sees both
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
-    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
+    assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 5   # sun: props, movers, trees; night lamps: props, movers
     assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
     assert "(sunMoversPresent & 4u) != 0u" in text   # night (bit 4): mechs cast no moon shadow, vehicles and live props (0x20) still do
     assert "(sunMoversPresent & 1u) != 0u" in text and "(sunMoversPresent & 2u) != 0u" in text   # each ray kind skips an absent set
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
+
+
+
+def test_lamp_rays_trace_props_and_movers_only_where_enabled():
+    text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
+    lamp = text[text.index("float lpa_rtLampVisibility("):]
+    lamp = lamp[:lamp.index("\n}\n")]
+    assert "sunLampShadows == 0u" in lamp   # option off or daytime: no lamp ray at all
+    assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", lamp)
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunLampMoverMask", lamp)
+    attenuation = (SHADERS.parent / "include" / "light_pool_attenuation.hglsl").read_text(encoding="utf-8")
+    assert "lpa_rtLampVisibility(" in attenuation and "!mover" in attenuation   # mech lamps keep their atlas tile, never a lamp ray
 
 
 def test_penumbra_ray_set_is_full_and_early_out_spans_it():
