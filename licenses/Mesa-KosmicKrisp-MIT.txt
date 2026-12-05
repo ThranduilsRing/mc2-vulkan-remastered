@@ -1,0 +1,25 @@
+Mesa 3D and the KosmicKrisp Vulkan driver (libvulkan_kosmickrisp.dylib)
+
+The macOS tarball bundles the KosmicKrisp driver (Vulkan on Metal) exactly as distributed in the
+LunarG Vulkan SDK for macOS (1.4.363.1). KosmicKrisp is part of the Mesa 3D Graphics Library
+(https://www.mesa3d.org/), whose code is licensed under the MIT licence below; individual files
+may carry their own MIT or compatible notices, as described in Mesa's documentation
+(https://docs.mesa3d.org/license.html). Source: https://gitlab.freedesktop.org/mesa/mesa
+(src/kosmickrisp). The library is a separate shared file in lib/ and can be replaced.
+
+Copyright (c) Mesa authors and contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

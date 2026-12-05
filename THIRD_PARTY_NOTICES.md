@@ -23,6 +23,22 @@ Portions of this software are copyright © 2025 The FreeType Project (https://fr
 
 FFmpeg source: https://github.com/FFmpeg/FFmpeg at n7.1.3-45-g2d6ee37238. Build scripts: https://github.com/BtbN/FFmpeg-Builds (tag autobuild-2026-04-23-13-16).
 
+## macOS (Apple Silicon) tarball: bundled shared libraries
+
+The experimental macOS tarball ships these libraries as separate `.dylib` files in `lib/` instead of the DLLs above. The FFmpeg and SDL3_mixer builds are made by `scripts/macos/build_release_deps.sh` from the pristine upstream sources below.
+
+| Library file(s) | Library | Version | Licence | Licence file |
+|---|---|---|---|---|
+| libavcodec, libavformat, libavutil, libswresample, libswscale (`.dylib`) | FFmpeg | 9.1 (libavutil 61.19.100, libavcodec 63.24.100) | LGPL v2.1 or later (dynamically linked; you may replace these libraries with your own API-compatible build) | licenses/LGPL-2.1.txt |
+| libSDL3_mixer (`.dylib`) | SDL_mixer | 3.2.6, minimal build (its own bundled WAV, AIFF, VOC, AU, FLAC (dr_flac), MP3 (dr_mp3) and Ogg Vorbis (stb_vorbis) decoders only) | zlib | licenses/SDL3_mixer.txt |
+| libSDL3 (`.dylib`) | SDL | 3.4.22 | zlib | licenses/SDL3.txt |
+| libvulkan (`.dylib`) | Khronos Vulkan Loader | from the LunarG Vulkan SDK 1.4.363.1 | Apache-2.0 | licenses/Apache-2.0.txt |
+| libvulkan_kosmickrisp (`.dylib`) | Mesa KosmicKrisp (Vulkan on Metal) | from the LunarG Vulkan SDK 1.4.363.1 | MIT | licenses/Mesa-KosmicKrisp-MIT.txt |
+
+The macOS FFmpeg is configured `--enable-shared --disable-static --disable-programs --disable-doc --disable-autodetect --disable-gpl --disable-nonfree --disable-network --disable-avdevice --disable-avfilter --disable-debug --enable-pthreads --enable-videotoolbox --enable-audiotoolbox --enable-neon`: no GPL, version3 or nonfree option and no external codec library (no x264, x265, lame, libvpx or readline). `avutil_license()` reports "LGPL version 2.1 or later". It uses Apple's VideoToolbox and AudioToolbox frameworks, which are part of macOS.
+
+FFmpeg source offer: the complete corresponding source of the bundled FFmpeg is the unmodified FFmpeg 9.1 release, https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (SHA-256 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433), and the exact build recipe is `scripts/macos/build_release_deps.sh` in this project's source. If that address is unavailable, ask for a copy through the project's issue tracker and it will be provided for at least three years from the release date. SDL_mixer source: https://github.com/libsdl-org/SDL_mixer/releases/download/release-3.2.6/SDL3_mixer-3.2.6.tar.gz (SHA-256 21ae2d101350e0aae075383c01a51aa5a66f18bf87181fd83df1707926b50569).
+
 ## Vendored code compiled into the executables
 
 Full licence texts, copied from the vendored sources under `3rdparty/`, are in `licenses/`.
