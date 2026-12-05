@@ -81,6 +81,11 @@ struct ModLayerState {
     bool mounted = false;              // false: base game (no layers) or an unusable mods root
     std::string reportModId, reportLabel;
 };
+// The layer set the last mount replaced: pointers a lookup handed out just before that mount stay valid until the next one.
+static ModLayerState g_retiredLayers;
+// Inside a declared load (a mod switch in session) the window is pumped at mount stages and per directory walked; elsewhere, and on
+// workers, a no-op (the pump itself is rate-limited, so a per-directory call costs a clock read).
+static void modMountCheckpoint() { if (mc2::load::checkpoint) mc2::load::checkpoint(); }
 // logFileResolve: 0=off, 1=level-1 stdout tags, 2=level-1+JSONL trace
 int logFileResolve = 0;
 
@@ -221,6 +226,7 @@ static void IndexModData(
     const char* dataDir, const char* relBase, const char* modId,
     int* skippedDotCount = nullptr
 ) {
+    modMountCheckpoint();
     for (const auto& [leaf, info] : mc2::platform::ListDirectory(dataDir)) {
         // Unified dot-dir/dot-file skip rule (ruling C4 in
         // docs/superpowers/strategy/superpowers-execution-roadmap.md):
@@ -301,6 +307,7 @@ static const int   kCacheVersion = 2;
 // mirrors IndexModData (ruling C4: any '.'-prefixed entry is invisible).
 // Load-time only -- metadata reads, no content I/O.
 static void ComputeModDataSignature(const char* dataDir, ModCacheSignature* sig) {
+    modMountCheckpoint();
     mc2::platform::PathInfo directoryInfo;
     if (mc2::platform::QueryPath(dataDir, &directoryInfo))
         sig->maxMtime = std::max(sig->maxMtime, static_cast<decltype(sig->maxMtime)>(std::max<std::int64_t>(0, directoryInfo.modified)));
@@ -534,8 +541,6 @@ static void IndexModDataCached(
     fflush(stdout);
 }
 
-// Inside a declared load (a mod switch in session) the window is pumped between mount stages; elsewhere, and on workers, a no-op.
-static void modMountCheckpoint() { if (mc2::load::checkpoint) mc2::load::checkpoint(); }
 
 // The compat kits carry legacy binary mech art. Detached-arm shapes identify the
 // chassis; its appearance INI supplies explicit LOD and shadow names.
@@ -729,47 +734,66 @@ std::vector<unsigned char> ReadArchiveBytes(mc2::czstring dataPath, size_t maxBy
     return bytes;
 }
 
+// The lookups below run on loader workers too, while the main thread may publish a new layer set: each reads the globals under
+// the index lock. A returned pointer points into the layer set current at the call, which stays alive until the mount after the
+// next one (g_retiredLayers), so a caller holding it across one mod switch still reads valid, if outgoing, data.
+static const ModFileEntry* modEntryLocked(std::string_view dataPath) {
+    if (g_modIndex.empty()) return nullptr;
+    const auto it = g_modIndex.find(NormalizeKey(dataPath));
+    if (it == g_modIndex.end()) return nullptr;
+    const auto& [key, entry] = *it;
+    return &entry;
+}
+
 int LookupModPriority(mc2::czstring dataPath) {
-    const char* owner = LookupModOwner(dataPath);
-    // Source and cooked-sidecar keys can differ. A legacy loose TGA must also
-    // outrank the kit's KTX, while the kit still outranks packed stock assets.
-    if (owner && (std::string_view(owner) == "mc2-industrial-kit" || std::string_view(owner) == "mc2-vehicle-kit")) return 999999;
-    auto it = owner ? g_modPriority.find(owner) : g_modPriority.end();
-    if (it != g_modPriority.end()) {
-        const auto& [modId, priority] = *it;
-        return priority;
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();
+        if (const auto* entry = modEntryLocked(dataPath ? std::string_view(dataPath) : std::string_view{})) {
+            // Source and cooked-sidecar keys can differ. A legacy loose TGA must also
+            // outrank the kit's KTX, while the kit still outranks packed stock assets.
+            if (entry->modId == "mc2-industrial-kit" || entry->modId == "mc2-vehicle-kit") return 999999;
+            if (const auto it = g_modPriority.find(entry->modId); it != g_modPriority.end()) {
+                const auto& [modId, priority] = *it;
+                return priority;
+            }
+        }
     }
     return mc2::platform::CanReadLoosePath(dataPath) ? 999998 : 1000000;
 }
 
 const char* LookupModOwner(mc2::czstring dataPath) {
-    if (g_modIndex.empty()) return nullptr;
-    std::string key = NormalizeKey(dataPath ? std::string_view(dataPath) : std::string_view{});
-    auto it = g_modIndex.find(key);
-    if (it == g_modIndex.end()) return nullptr;
-    const auto& [modKey, entry] = *it;
-    return entry.modId.c_str();
+    const auto lock = mc2::vfs::internal::lockModLayers();
+    const auto* entry = modEntryLocked(dataPath ? std::string_view(dataPath) : std::string_view{});
+    return entry ? entry->modId.c_str() : nullptr;
 }
 
 ModFileSource ResolveModFileSource(std::string_view dataPath) {
-    ModFileSource source{std::nullopt,g_activeModId.empty()};
-    if (!ShouldSearchMods(dataPath)) return source;
-    const auto it = g_modIndex.find(NormalizeKey(dataPath));
-    if (it == g_modIndex.end()) return source;
-    const auto& [key, entry] = *it;
-    if (!mc2::platform::CanReadLoosePath(entry.path.c_str())) return source;
-    source.path = entry.path;
-    source.editable = entry.modId == g_activeModId;
+    ModFileSource source{std::nullopt, true};
+    if (!ShouldSearchMods(dataPath)) {
+        const auto lock = mc2::vfs::internal::lockModLayers();
+        source.editable = g_activeModId.empty();
+        return source;
+    }
+    std::string path;
+    bool editable = false;
+    {
+        const auto lock = mc2::vfs::internal::lockModLayers();
+        source.editable = g_activeModId.empty();
+        const auto* entry = modEntryLocked(dataPath);
+        if (!entry) return source;
+        path = entry->path;
+        editable = entry->modId == g_activeModId;
+    }
+    if (!mc2::platform::CanReadLoosePath(path.c_str())) return source;
+    source.path = std::move(path);
+    source.editable = editable;
     return source;
 }
 
 const char* LookupModAbsolutePath(std::string_view dataPath) {
-    const std::string key = NormalizeKey(dataPath);
-    if (const auto it = g_modIndex.find(key); it != g_modIndex.end()) {
-        const auto& [indexKey, entry] = *it;
-        return entry.path.c_str();
-    }
-    return static_cast<const char*>(nullptr);
+    const auto lock = mc2::vfs::internal::lockModLayers();
+    const auto* entry = modEntryLocked(dataPath);
+    return entry ? entry->path.c_str() : nullptr;
 }
 
 static bool capabilityEquals(std::string_view a, std::string_view b) {
@@ -777,22 +801,29 @@ static bool capabilityEquals(std::string_view a, std::string_view b) {
         return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y)); });
 }
 
-bool ModHasCapability(std::string_view modId, std::string_view capability) {
+static bool modHasCapabilityLocked(std::string_view modId, std::string_view capability) {
     for (const auto& [id, caps] : g_modCapabilities)
         if (id == modId)
             return std::ranges::any_of(caps, [&](std::string_view c) { return capabilityEquals(c, capability); });
     return false;
 }
 
+bool ModHasCapability(std::string_view modId, std::string_view capability) {
+    const auto lock = mc2::vfs::internal::lockModLayers();
+    return modHasCapabilityLocked(modId, capability);
+}
+
 bool ModCapabilityMounted(std::string_view capability) {
+    const auto lock = mc2::vfs::internal::lockModLayers();
     return std::ranges::any_of(g_modCapabilities, [&](const auto& kv) {
         const auto& [id, caps] = kv;
-        return ModHasCapability(id, capability); });
+        return modHasCapabilityLocked(id, capability); });
 }
 
 bool ModOwnerHasCapability(std::string_view dataPath, std::string_view capability) {
-    const char* owner = LookupModOwner(std::string(dataPath).c_str());
-    return owner && ModHasCapability(owner, capability);
+    const auto lock = mc2::vfs::internal::lockModLayers();
+    const auto* entry = modEntryLocked(dataPath);
+    return entry && modHasCapabilityLocked(entry->modId, capability);
 }
 
 // No-ops — mod is selected at launcher time, not at campaign-select time.
@@ -1286,10 +1317,12 @@ void InitModSearchPaths(mc2::czstring modsRoot) {
         g_activeModId.swap(state.activeModId);
         if (!state.modsAbsRoot.empty()) g_modsAbsRoot.swap(state.modsAbsRoot);
     });
-    if (!state.mounted) return;
-    ScanModDuplicateContent(g_modsAbsRoot.c_str(), state.reportModId);
-    mc2::fmt::print_out("[mod] ready: active='{}' total={:d} files\n", mc2::fmt::safe(state.reportLabel.c_str()), mc2::fmt::as_size(g_modIndex.size()));
-    fflush(stdout);
+    if (state.mounted) {
+        ScanModDuplicateContent(g_modsAbsRoot.c_str(), state.reportModId);
+        mc2::fmt::print_out("[mod] ready: active='{}' total={:d} files\n", mc2::fmt::safe(state.reportLabel.c_str()), mc2::fmt::as_size(g_modIndex.size()));
+        fflush(stdout);
+    }
+    g_retiredLayers = std::move(state);   // now the outgoing layer set; the one before it is freed here
 }
 
 // ---------------------------------------------------------------------------

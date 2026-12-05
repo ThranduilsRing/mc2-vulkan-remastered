@@ -538,6 +538,8 @@ void internal::publishModLayers(const std::function<void()>& swap)
 	g_generation.fetch_add(1, std::memory_order_relaxed);
 }
 
+std::unique_lock<std::mutex> internal::lockModLayers() { return std::unique_lock<std::mutex>(g_indexMutex); }
+
 Stats stats()
 {
 	std::lock_guard<std::mutex> lk(g_indexMutex);
