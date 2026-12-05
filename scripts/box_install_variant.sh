@@ -3,6 +3,7 @@
 #   py -3 tools/box_run.py --gpu auto -- 'gpu:bash scripts/box_install_variant.sh recase'   # re-cased stock names
 #   py -3 tools/box_run.py --gpu auto -- 'gpu:bash scripts/box_install_variant.sh mods'     # mixed-case mod tree mounts
 #   py -3 tools/box_run.py --gpu auto -- 'sh:bash scripts/box_install_variant.sh empty'     # no stock files: clean exit + message
+#   py -3 tools/box_run.py --gpu auto -- 'gpu:bash scripts/box_install_variant.sh recase-full'  # EVERY data dir Capitalized, every file UPPER
 # Renames only change the copy's directory entries (the golden's inodes are shared, never rewritten).
 set -u
 variant=${1:?recase|mods|empty}
@@ -20,6 +21,25 @@ recase)
     mv "$R/Data/missions" "$R/Data/Missions"; upper "$R/Data/Missions"
     mv "$R/Data/tgl" "$R/Data/TGL"; upper "$R/Data/TGL/128"
     ls "$R" | head -40; ls "$R/Data/Missions" | head -5
+    ;;
+recase-full)
+    mv "$R/system.cfg" "$R/System.CFG"
+    for f in "$R"/*.fst; do b=${f##*/}; mv "$f" "$R/$(printf %s "${b%.fst}" | tr a-z A-Z).FST"; done
+    mv "$R/data" "$R/Data"
+    python3 - "$R/Data" <<'PY'
+import os, sys
+n = 0
+for dirpath, dirs, files in os.walk(sys.argv[1], topdown=False):
+    for name in files:
+        if name.upper() != name:
+            os.rename(os.path.join(dirpath, name), os.path.join(dirpath, name.upper())); n += 1
+    for name in dirs:
+        cap = name[:1].upper() + name[1:]
+        if cap != name and not os.path.exists(os.path.join(dirpath, cap)):
+            os.rename(os.path.join(dirpath, name), os.path.join(dirpath, cap)); n += 1
+print("recased entries:", n)
+PY
+    ls "$R/Data" | head -30; ls "$R/Data/Missions" | head -5
     ;;
 mods)
     m="$R/mods/Sample_Mixed"
@@ -41,6 +61,7 @@ esac
 
 python3 scripts/run_smoke.py --lite --keep-logs --exe "$R/mc2"; rc=$?
 echo "variant=$variant smoke rc=$rc"
-grep -a "\[VFS\] mount" "$OUT"/smokes/*/*.log 2>/dev/null | head -20
+echo "--- evidence (engine logs of this run):"
+grep -ah "\[VFS\] mount\|\[mod\]\|Content errors" $(find "$MC2_SMOKE_ARTIFACT_ROOT" "$OUT/smokes" -name '*.log' 2>/dev/null) 2>/dev/null | sort | uniq -c | head -12 | cut -c1-200
 rm -rf "$R"
 exit $rc
