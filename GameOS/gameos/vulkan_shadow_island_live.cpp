@@ -222,7 +222,7 @@ struct ShadowIsland : mc2vk::IslandState {
             bool baked = false, picked = false;
             float pos[3] = {}, pickPos[3] = {};
             uint32_t packed = 0, pickPacked = 0;
-            float far = 0.0f, pickFar = 0.0f;
+            float reach = 0.0f, pickReach = 0.0f;   // the lamp's far distance
             std::vector<uint32_t> casters;
         } contact[mc2localshadow::kTiles];
         std::vector<GpuStaticPropInstance> leaves;   // the resolved static caster set
@@ -1020,7 +1020,7 @@ static void record_local_shadows(ShadowIsland* s) {
         const Tile& T = tiles[t];
         if ((T.packedType & kContactBit) != 0) {
             const auto& c = L.contact[t];
-            if (!c.baked || c.packed != T.packedType || std::fabs(c.far - T.farDistance) > 0.5f ||
+            if (!c.baked || c.packed != T.packedType || std::fabs(c.reach - T.farDistance) > 0.5f ||
                 dist2(c.pos, T.pos) > kContactRebakeMove * kContactRebakeMove)
                 bake[bakeCount++] = t;
         } else if (!T.mover && T.key != L.bakedKey[t]) {
@@ -1037,13 +1037,13 @@ static void record_local_shadows(ShadowIsland* s) {
             const std::vector<uint32_t>* picked = &scratch;
             if ((T.packedType & kContactBit) != 0) {
                 auto& c = L.contact[bake[bi]];
-                if (!c.picked || c.pickPacked != T.packedType || std::fabs(c.pickFar - T.farDistance) > 0.5f ||
+                if (!c.picked || c.pickPacked != T.packedType || std::fabs(c.pickReach - T.farDistance) > 0.5f ||
                     dist2(c.pickPos, T.pos) > kCasterCacheMove * kCasterCacheMove) {
                     pickTileCasters(L.leaves, T, c.casters, kCasterCacheMove);
                     c.picked = true;
                     std::copy(T.pos, T.pos + 3, c.pickPos);
                     c.pickPacked = T.packedType;
-                    c.pickFar = T.farDistance;
+                    c.pickReach = T.farDistance;
                 }
                 picked = &c.casters;
             } else {
@@ -1100,7 +1100,7 @@ static void record_local_shadows(ShadowIsland* s) {
             L.bakedKey[t] = c.baked ? 0 : tiles[t].key;
             std::copy(tiles[t].pos, tiles[t].pos + 3, c.pos);
             c.packed = tiles[t].packedType;
-            c.far = tiles[t].farDistance;
+            c.reach = tiles[t].farDistance;
             ++L.bakesTotal;
             s->bake.countLocalTileRebakes(1);
         }
