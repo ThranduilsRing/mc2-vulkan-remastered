@@ -708,6 +708,7 @@ def main() -> None:
     # ------------------------------------------------------------------
     # 2. Extract into a temp directory.
     # ------------------------------------------------------------------
+    out_dir.mkdir(parents=True, exist_ok=True)   # the base-only smoke writes its logs here before the full install does
     if campaign_parts and not missing_required:
         check_base_only(zip_dir, base_zips, out_dir, args)   # the optional parts are absent for a base-only player
     tmp_root = Path(tempfile.mkdtemp(prefix="mc2_release_test_"))
