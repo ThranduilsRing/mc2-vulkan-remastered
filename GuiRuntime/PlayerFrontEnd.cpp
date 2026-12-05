@@ -406,7 +406,7 @@ void drawMainMenu(bool showCredits) {
         startImport();
     }
     if (const auto result = importJob.launchResult(); result && *result)
-        std::printf("Campaign importer did not start (code %d); Python 3.12 or newer is required\n", *result);
+        std::printf("Campaign importer did not start (code %d); Python 3.14 or newer with Pillow is required\n", *result);
     static Uint64 nextImportRead = 0;
     if (importJob.valid() && mc2::platform::TicksMilliseconds() >= nextImportRead) {
         nextImportRead = mc2::platform::TicksMilliseconds() + 250;

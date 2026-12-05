@@ -84,6 +84,22 @@ def archive_order(zip_dir: Path) -> list[tuple[str, bool, str]]:
     return ZIP_ORDER + parts
 
 
+NOTICE_FILES = {"license.txt", "eula.txt", "licenses.md", "third_party_notices.md", "third_party_notices.txt"}
+
+
+def cross_zip_duplicates(zip_dir: Path) -> dict[str, list[str]]:
+    """Members present in more than one release zip: every file ships once, except the licence notices each part carries."""
+    owners: dict[str, list[str]] = {}
+    for archive in sorted(zip_dir.glob("*.zip")):
+        with zipfile.ZipFile(archive) as package:
+            for member in package.infolist():
+                key = member.filename.casefold()
+                if member.is_dir() or key in NOTICE_FILES or key.startswith("licenses/"):
+                    continue
+                owners.setdefault(key, []).append(archive.name)
+    return {name: zips for name, zips in owners.items() if len(zips) > 1}
+
+
 def movie_pack_requirement(zip_dir: Path) -> list[str]:
     """mc2-movies.zip turns required when campaigns read movies only it ships (rel01 review, Astra 10)."""
     first = zip_dir / "mc2-campaigns-pt1.zip"
@@ -99,7 +115,11 @@ def movie_pack_requirement(zip_dir: Path) -> list[str]:
 
 def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     """Render the player guide from the release archives and their member manifests."""
-    archives = [zip_dir / name for name, _, _ in archive_order(zip_dir) if (zip_dir / name).is_file()]
+    order = [(name, required, label) for name, required, label in archive_order(zip_dir) if (zip_dir / name).is_file()]
+    archives = [zip_dir / name for name, _, _ in order]
+    # The base game plays on its own; community-campaign parts, art and movies only add to it.
+    optional_names = {name for name, required, label in order
+                      if not required or label.startswith(("campaigns-pt", "paks-pt"))}
     if set(archives) != set(zip_dir.glob("*.zip")):
         raise ValueError("Release output contains ZIPs absent from the install order")
     download = {archive.name: archive.stat().st_size for archive in archives}
@@ -112,7 +132,11 @@ def write_install_guide(zip_dir: Path, template: Path, output: Path) -> None:
     installed_gb = sum(installed.values()) / 1e9
     tokens = {
         '@ZIP_COUNT@': str(len(archives)),
-        '@ZIP_LIST@': '\n'.join(f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items()),
+        '@ZIP_LIST@': '\n'.join(
+            ['   Required (the base game):'] +
+            [f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items() if name not in optional_names] +
+            ['', '   Optional (community campaigns, art and movies; the paks and campaigns parts go together):'] +
+            [f'   - {name} ({size / 1e6:.1f} MB)' for name, size in download.items() if name in optional_names]),
         '@DOWNLOAD_GB@': f'{download_gb:.1f}',
         '@INSTALLED_GB@': f'{installed_gb:.1f}',
         '@FREE_GB@': str(math.ceil(download_gb + installed_gb)),
@@ -133,6 +157,13 @@ REQUIRED_FILES = [
     "hiprefs.cfg",
     "mods/magic-brain-1.45/mod.json",
     "mods/magic-brain-1.45/data/missions/corebrain.abx",
+    # New Campaign's default add-ons (code/game_rules.h newCampaignDefaults) and the in-game importer's files.
+    "mods/magic-ballistic-weapons/mod.json",
+    "mods/magic-ballistic-weapons/data/objects/compbas.csv",
+    "mods/magic-gamesys-tweaks/mod.json",
+    "mods/magic-gamesys-tweaks/data/missions/gamesys.fit",
+    "tools/import_campaign.py",
+    "tools/pilot_portrait_manifest.py",
     "license.txt",
     "EULA.txt",
     "LICENSES.md",
@@ -580,6 +611,10 @@ def main() -> None:
     if not pak_parts or {path.name for path in pak_parts} != {
             f"mc2-paks-pt{i}.zip" for i in range(1, len(pak_parts) + 1)}:
         fail("Missing pak ZIPs or non-contiguous pak part numbers")
+    duplicates = cross_zip_duplicates(zip_dir)
+    if duplicates:
+        fail("Members shipped in more than one zip: " + "; ".join(
+            f"{name} in {', '.join(zips)}" for name, zips in sorted(duplicates.items())[:10]))
     present_zips.extend(archive_order(zip_dir)[len(ZIP_ORDER):])
     missing_required += movie_pack_requirement(zip_dir)
     for fname, _, _ in present_zips:

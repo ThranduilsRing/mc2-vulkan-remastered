@@ -50,14 +50,18 @@ common.
 VISUAL C++ RUNTIME
 ------------------
 
-The game requires the Microsoft Visual C++ 2015-2022 Redistributable
-(x64). Most modern Windows installs already have it; if mc2.exe
-fails to start with a "VCRUNTIME140.dll" or "MSVCP140.dll" error,
-download and install it from Microsoft:
+The Microsoft Visual C++ runtime DLLs ship app-local in the engine zip, so no
+redistributable install is needed. If mc2.exe reports a missing
+"VCRUNTIME140.dll" or "MSVCP140.dll", the engine zip was not fully extracted
+into the game folder: extract it again with "replace" and retry.
 
-   https://aka.ms/vs/17/release/vc_redist.x64.exe
+IMPORTING YOUR OWN CAMPAIGNS
+----------------------------
 
-(This is a one-line install. Restart not required.)
+Playing needs no Python. Importing MC2X or MCO campaigns needs Python 3.14 or
+newer and Pillow (py -3 -m pip install Pillow), then, from the game folder:
+
+   py -3 tools/import_campaign.py "SOURCE" --deploy .
 
 
 REQUIREMENTS
