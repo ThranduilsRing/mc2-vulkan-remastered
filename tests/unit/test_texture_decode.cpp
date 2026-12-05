@@ -882,8 +882,8 @@ TEST_CASE("BC7 array from cooked chains: authored mips go through, members sit u
         for (size_t i = 0; i < blocks.size(); ++i) blocks[i] = static_cast<uint8_t>(seed + i * 7u + 1u);
         return blocks;
     };
-    const auto big = chain(8, 8, 10), small = chain(4, 4, 90);
-    const mc2tex::Bc7Chain members[] = {{8, 8, &big}, {4, 4, &small}};
+    const auto big = chain(8, 8, 10), tinyChain = chain(4, 4, 90);
+    const mc2tex::Bc7Chain members[] = {{8, 8, &big}, {4, 4, &tinyChain}};
     mc2tex::TextureArrayCpu a; a.width = 8; a.height = 8; a.layers = 2;
     REQUIRE(mc2tex::buildBc7ArrayFromChains(a, members));
     CHECK(a.vkFormat == mc2tex::kVkFormatBc7Unorm);
@@ -891,11 +891,11 @@ TEST_CASE("BC7 array from cooked chains: authored mips go through, members sit u
     for (uint32_t l = 0; l < 4; ++l) CHECK(a.levels[l].size() == mc2tex::textureArrayLevelBytes(a, l));
     CHECK(std::equal(big.begin(), big.begin() + 4 * 16, a.levels[0].begin()));            // layer 0, level 0: the member's 2x2 blocks as stored
     const size_t layer0 = mc2tex::bc7LevelBytes(8, 8);
-    CHECK(std::equal(small.begin(), small.begin() + 16, a.levels[0].begin() + layer0));   // layer 1: its one block at the upper-left
+    CHECK(std::equal(tinyChain.begin(), tinyChain.begin() + 16, a.levels[0].begin() + layer0));   // layer 1: its one block at the upper-left
     CHECK(a.levels[0][layer0 + 16] == 0);                                                  // the padding stays empty
     const size_t level1 = mc2tex::bc7LevelBytes(8, 8);                                     // member level 1 follows level 0 in the chain
     CHECK(std::equal(big.begin() + level1, big.begin() + level1 + 16, a.levels[1].begin()));
-    CHECK(std::equal(small.begin() + 16, small.begin() + 32, a.levels[1].begin() + mc2tex::bc7LevelBytes(4, 4)));   // 4x4's own 2x2 mip
+    CHECK(std::equal(tinyChain.begin() + 16, tinyChain.begin() + 32, a.levels[1].begin() + mc2tex::bc7LevelBytes(4, 4)));   // 4x4's own 2x2 mip
     // The cache round trip keeps every byte and the format.
     const auto bytes = mc2tex::encodeTextureArray(77, a);
     mc2tex::TextureArrayCpu back; back.width = 8; back.height = 8; back.layers = 2; back.vkFormat = mc2tex::kVkFormatBc7Unorm;
@@ -903,7 +903,7 @@ TEST_CASE("BC7 array from cooked chains: authored mips go through, members sit u
     CHECK(back.levels == a.levels);
     // A member that is not a full chain, or is larger than the array, is refused.
     const std::vector<uint8_t> topOnly(big.begin(), big.begin() + 64);
-    const mc2tex::Bc7Chain partial[] = {{8, 8, &topOnly}, {4, 4, &small}};
+    const mc2tex::Bc7Chain partial[] = {{8, 8, &topOnly}, {4, 4, &tinyChain}};
     mc2tex::TextureArrayCpu b; b.width = 8; b.height = 8; b.layers = 2;
     CHECK_FALSE(mc2tex::buildBc7ArrayFromChains(b, partial));
     const mc2tex::Bc7Chain oversize[] = {{8, 8, &big}, {8, 8, &big}};
