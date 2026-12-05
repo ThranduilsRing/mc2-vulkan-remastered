@@ -441,6 +441,13 @@ for archive in "$OUTDIR"/*.zip; do
     echo "[release] guard PASS ${archive##*/} ($bytes bytes)"
 done
 
+# Linux x86-64 tarball from the same zips (shared paks and campaigns); LINUX_INSTALL is a Linux install holding
+# mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR/linux so it never mixes with the Windows zips.
+if [ -n "${LINUX_INSTALL:-}" ]; then
+    py -3 "$REPO/scripts/build_release_linux.py" --zip-dir "$OUTDIR" --linux-install "$LINUX_INSTALL" \
+        --out "$OUTDIR/linux" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
+fi
+
 echo
 echo "Done. Zips in $OUTDIR :"
 ls -lh "$OUTDIR"/*.zip
