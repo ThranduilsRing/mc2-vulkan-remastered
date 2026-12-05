@@ -994,16 +994,14 @@ def test_magic_original_is_an_omnitech_campaign_credited_to_magic(sample, monkey
 
 
 def test_hd_texture_skip_rule_is_per_campaign(tmp_path):
-    own = {"ex_01"}
     for mod in imp.HD_TEXTURE_SKIP_MODS:
         for rel in ("data/textures/a.tga", "data/textures/256/a.tga", "data/textures/32mask/m.tga",
-                    "data/tgl/x/y.TGA", "data/art/z.tga", "data/textures/mc2_01.burnin.tga"):
-            assert imp.skip_base_hd_texture(mod, rel, own), rel
-        assert not imp.skip_base_hd_texture(mod, "data/textures/ex_01.burnin.tga", own)
-        assert not imp.skip_base_hd_texture(mod, "data/textures/a.ktx2", own)
-        assert not imp.skip_base_hd_texture(mod, "data/missions/ex_01.fit", own)
-        assert not imp.skip_base_hd_texture(mod, "data/sound/s.tga", own)
-    assert not imp.skip_base_hd_texture("carver-v-12345678", "data/textures/a.tga", own)
+                    "data/tgl/x/y.TGA", "data/art/z.tga"):
+            assert imp.skip_base_hd_texture(mod, rel), rel
+        for rel in ("data/textures/ex_01.burnin.tga", "data/textures/mc2_01.burnin.tga",
+                    "data/textures/a.ktx2", "data/missions/ex_01.fit", "data/sound/s.tga"):
+            assert not imp.skip_base_hd_texture(mod, rel)
+    assert not imp.skip_base_hd_texture("carver-v-12345678", "data/textures/a.tga")
 
     mod = tmp_path / "exodus-fdb13205"
     for rel in ("data/missions/ex_01.fit", "data/textures/ex_01.burnin.tga", "data/textures/mc2_01.burnin.tga",
@@ -1011,9 +1009,10 @@ def test_hd_texture_skip_rule_is_per_campaign(tmp_path):
         f = mod / rel
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(b"x")
-    assert imp.prune_base_hd_textures(mod) == 3
+    assert imp.prune_base_hd_textures(mod) == 2
     left = sorted(p.relative_to(mod).as_posix() for p in mod.rglob("*") if p.is_file())
-    assert left == ["data/missions/ex_01.fit", "data/sound/s.wav", "data/textures/ex_01.burnin.tga"]
+    assert left == ["data/missions/ex_01.fit", "data/sound/s.wav", "data/textures/ex_01.burnin.tga",
+                    "data/textures/mc2_01.burnin.tga"]
 
 
 def test_backup_rule_and_referenced_keep(tmp_path):
@@ -1097,7 +1096,7 @@ def test_release_campaign_content_dedupe(tmp_path):
     assert all(path.is_file() for path in kept)
 
 
-def test_release_burnins_match_shipped_overlay(tmp_path):
+def test_release_burnins_require_generated_provenance_and_raw_stock_jpg(tmp_path):
     from assets import pack_assets as pa
     from PIL import Image
 
@@ -1105,8 +1104,13 @@ def test_release_burnins_match_shipped_overlay(tmp_path):
     overlay.mkdir()
     stock = Image.new("RGB", (8, 8), "green")
     custom = Image.new("RGB", (8, 8), "red")
-    for name in ("identical", "different"):
+    base = tmp_path / "data/textures"
+    base.mkdir(parents=True)
+    for name in ("identical", "different", "no-base", "packed-png", "campaign-jpg"):
         stock.save(overlay / f"{name}.burnin.tga")
+    for name in ("identical", "different", "campaign-jpg"):
+        stock.save(base / f"{name}.burnin.jpg")
+    stock.save(base / "packed-png.burnin.jpg", format="PNG")
     family = tmp_path / "mods/mco-compat"
     manifests = {family: {}}
     for name in ("exodus", "magic"):
@@ -1114,12 +1118,15 @@ def test_release_burnins_match_shipped_overlay(tmp_path):
         manifests[mod] = {"dependencies": [family.name]}
         textures = mod / "data/textures"
         textures.mkdir(parents=True)
-        stock.save(textures / "identical.burnin.tga", compression="tga_rle")
+        for stem in ("identical", "no-base", "packed-png", "campaign-jpg"):
+            stock.save(textures / f"{stem}.burnin.tga")
+        custom.save(textures / "campaign-jpg.burnin.jpg")
         custom.save(textures / "different.burnin.tga")
     pa.prune_campaign_copies(tmp_path, manifests, burnin_overlay=overlay)
     for mod in manifests.keys() - {family}:
         assert not (mod / "data/textures/identical.burnin.tga").exists()
-        assert (mod / "data/textures/different.burnin.tga").is_file()
+        for stem in ("different", "no-base", "packed-png", "campaign-jpg"):
+            assert (mod / f"data/textures/{stem}.burnin.tga").is_file()
     assert not (family / "data/textures/different.burnin.tga").exists()
 
 

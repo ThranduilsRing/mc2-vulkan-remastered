@@ -623,26 +623,21 @@ HD_TEXTURE_SKIP_MODS = ("exodus-fdb13205", "magic-expansion-ea22d07b")
 HD_TEXTURE_SKIP_DIRS = ("data/textures/", "data/tgl/", "data/art/")
 
 
-def skip_base_hd_texture(mod_id, rel, own_missions):
-    """True for a campaign file the release leaves out because the base install provides the HD texture.
-    rel is the path inside the mod ('data/...'); own_missions is the lowercase set of mission stems the mod ships."""
+def skip_base_hd_texture(mod_id, rel):
+    """True for a staged campaign texture superseded by base HD art."""
     low = rel.replace("\\", "/").lower()
     if mod_id not in HD_TEXTURE_SKIP_MODS or not low.endswith(".tga") or not low.startswith(HD_TEXTURE_SKIP_DIRS):
         return False
-    if low.endswith(".burnin.tga") and low.count("/") == 2:
-        return low.split("/")[-1][:-len(".burnin.tga")] not in own_missions
-    return True
+    return not low.endswith(".burnin.tga")
 
 
 def prune_base_hd_textures(mod):
     """Delete the campaign's base-provided HD TGAs from its staged mod tree before packing."""
     if mod.name not in HD_TEXTURE_SKIP_MODS:
         return 0
-    missions = mod / "data/missions"
-    own = {p.stem.lower() for p in missions.iterdir()} if missions.is_dir() else set()
     removed = 0
     for path in sorted((mod / "data").rglob("*")):
-        if path.is_file() and skip_base_hd_texture(mod.name, path.relative_to(mod).as_posix(), own):
+        if path.is_file() and skip_base_hd_texture(mod.name, path.relative_to(mod).as_posix()):
             path.unlink()
             removed += 1
     print(f"[campaigns] {mod.name}: dropped {removed} base-provided HD TGAs (owner 12-04)", flush=True)
