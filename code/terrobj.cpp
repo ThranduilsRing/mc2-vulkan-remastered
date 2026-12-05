@@ -976,9 +976,9 @@ long TerrainObject::update (void) {
 						++g_staticUpdateCounters.dyn_falling;
 					// [TOBJSPLIT v1] UPDATE bracket
 					{
-						unsigned long long _tsU = s_tobjSplitEnabled ? __rdtsc() : 0ULL;
+						unsigned long long _tsU = s_tobjSplitEnabled ? mc2ReadCycleCounter() : 0ULL;
 						appearance->update();
-						if (s_tobjSplitEnabled) g_tobjUpdateCyc += __rdtsc() - _tsU;
+						if (s_tobjSplitEnabled) g_tobjUpdateCyc += mc2ReadCycleCounter() - _tsU;
 					}
 				}
 			}

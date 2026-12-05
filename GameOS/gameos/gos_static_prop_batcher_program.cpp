@@ -1,4 +1,5 @@
 // Native prop readiness, registration diagnostics and submission counters.
+#include "Platform/DataPath.hpp"
 #include "gos_static_prop_batcher_internal.h"
 #include "mc2fmt.h"
 
@@ -260,7 +261,7 @@ void accumulateMonotonicAndMaybeEmit(bool forceEmit) {
 void loadLateRegisterAllowlistOnce() {
     if (s_lateRegisterAllowlistLoaded) return;
     s_lateRegisterAllowlistLoaded = true;
-    FILE* f = fopen("data/objbatcher_late_register_allowlist.txt", "r");
+    FILE* f = mc2::platform::OpenData("data/objbatcher_late_register_allowlist.txt", "r");
     if (!f) return;
     char line[512];
     while (fgets(line, sizeof(line), f)) {

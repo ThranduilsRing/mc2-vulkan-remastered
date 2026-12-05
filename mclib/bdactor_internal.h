@@ -15,7 +15,7 @@
 #include <mutex>  // STATIC-REGISTRY-COVERAGE-RECON-1: shape map guard
 
 // [TOBJSPLIT v1] RDTSC includes for the BldgAppearance/TreeAppearance probe
-// points. __rdtsc() overhead ~5-10ns (cost_split_instrumentation_is_observer_
+// points. mc2ReadCycleCounter() overhead ~5-10ns (cost_split_instrumentation_is_observer_
 // effect_dominated.md). Accumulators defined in code/terrobj.cpp.
 #include "platform_intrinsics.h"
 #include <stdlib.h>

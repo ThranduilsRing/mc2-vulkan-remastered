@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include "gameos.hpp"
 #include "toolos.hpp"
@@ -47,7 +48,7 @@ FILE* openStream(std::string_view path_view, gosEnum_FileWriteStatus status)
     }
 
     const std::string path(path_view); // fopen needs a terminated string
-    FILE* file = fopen(path.c_str(), mode);
+    FILE* file = mc2::platform::OpenData(path.c_str(), mode);
     if(!file)
     {
         int err = errno; // save errno from being possible overwritten by sprintf

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -38,6 +39,7 @@ constexpr uint32_t kQueriesPerSlot = kMaxScopes * 2;
 constexpr uint32_t kLogEvery = 120;    // frames per [VK_GPU_PASSES v1] line
 constexpr uint32_t kMaxStats = 16;     // pipeline-statistics scopes (triangle counts) one frame may record
 constexpr uint32_t kMaxNames = 128;   // pass names plus one "gap:" row per pass that follows idle GPU time
+using Clock = std::chrono::steady_clock;
 
 struct Row {
     const char* name = nullptr;
@@ -61,6 +63,8 @@ struct State {
     VkQueryPool     pool = VK_NULL_HANDLE;
     double          nsPerTick = 0.0;
     uint64_t        validMask = ~0ull;
+    bool            kosmickrisp = false;
+    Clock::time_point opened[kRing]{};
     std::atomic<uint32_t> count[kRing]{};
     const char*     names[kRing][kMaxScopes] = {};
     uint64_t        benchFrames[kRing] = {};
@@ -245,15 +249,32 @@ void readSlot(uint32_t slot, uint32_t& used) {
     uint64_t all[kMaxScopes * 4] = {};   // per scope: (begin, avail, end, avail)
     const VkResult batchRes = vkGetQueryPoolResults(g.device, g.pool, slot * kMaxScopes * 2, used * 2, sizeof(uint64_t) * 4 * used, all,
                                                     2 * sizeof(uint64_t), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WITH_AVAILABILITY_BIT);
+    const double slotAgeNs = g.kosmickrisp
+        ? std::chrono::duration<double, std::nano>(Clock::now() - g.opened[slot]).count() : 0.0;
     for (uint32_t i = 0; i < used; ++i) {
         const uint64_t* r = all + i * 4;
         if ((batchRes != VK_SUCCESS && batchRes != VK_NOT_READY) || r[1] == 0 || r[3] == 0) { ++g.windowDropped; continue; }
         const uint64_t b = r[0] & g.validMask, e = r[2] & g.validMask;
-        if (!haveBase) { base = b; haveBase = true; }
-        const uint64_t rb = (b - base) & g.validMask, re = (e - base) & g.validMask;
-        minBegin = std::min(minBegin, rb);
-        maxEnd = std::max(maxEnd, re);
-        const double ms = static_cast<double>((e - b) & g.validMask) * g.nsPerTick / 1.0e6;
+        // KosmicKrisp can report an available timestamp with no Metal sample.
+        if (g.kosmickrisp && (!b || !e)) { ++g.windowDropped; continue; }
+        const uint64_t halfRange = (g.validMask >> 1) + 1;
+        const uint64_t elapsed = (e - b) & g.validMask;
+        if (elapsed >= halfRange) { ++g.windowDropped; continue; }
+        // Parallel recordings allocate slots out of GPU execution order. Allow
+        // samples on either side of the first one without wrapping the span.
+        if (!haveBase) base = b - halfRange;
+        const uint64_t rb = (b - base) & g.validMask;
+        if (elapsed > g.validMask - rb) { ++g.windowDropped; continue; }
+        const uint64_t re = rb + elapsed;
+        const uint64_t begin = std::min(minBegin, rb);
+        const uint64_t end = std::max(maxEnd, re);
+        // Stale nonzero Metal samples can also be marked available. The GPU
+        // interval must fit between opening the slot and reading its queries.
+        if (g.kosmickrisp && static_cast<double>(end - begin) * g.nsPerTick > slotAgeNs) { ++g.windowDropped; continue; }
+        haveBase = true;
+        minBegin = begin;
+        maxEnd = end;
+        const double ms = static_cast<double>(elapsed) * g.nsPerTick / 1.0e6;
         sumMs += ms;
         any = true;
         const char* nm = g.names[slot][i];
@@ -369,6 +390,10 @@ void init(VulkanContext& ctx) {
     if (g.device == ctx.device() || !ctx.valid()) return;
     g.ctx = &ctx;
     g.device = ctx.device();
+#ifdef __APPLE__
+    g.kosmickrisp = ctx.driverId() == VK_DRIVER_ID_MESA_KOSMICKRISP;
+    if (g.kosmickrisp) g.opened[g.frame.load(std::memory_order_relaxed) % kRing] = Clock::now();
+#endif
     g.labels = vkCmdBeginDebugUtilsLabelEXT != nullptr && vkCmdEndDebugUtilsLabelEXT != nullptr && debugNamesEnabled();
 
     VkPhysicalDeviceProperties props{};
@@ -511,6 +536,7 @@ void frameEnd() {
             submitOneShot(*g.ctx, [&](VkCommandBuffer one) { vkCmdResetQueryPool(one, pool, first, count); if (sCount) vkCmdResetQueryPool(one, sp, sFirst, sCount); }, "gpuprof_reset_late");
         }
         tailFrame.store(~0ull, std::memory_order_release);
+        if (g.timers && g.kosmickrisp) g.opened[(g.frame.load(std::memory_order_relaxed) + 1) % kRing] = Clock::now();
         g.frame.fetch_add(1, std::memory_order_relaxed);
         return;
     }
@@ -576,6 +602,7 @@ void frameEnd() {
             submitOneShot(*g.ctx, [&](VkCommandBuffer one) { vkCmdResetQueryPool(one, pool, first, count); if (sCount) vkCmdResetQueryPool(one, sp, sFirst, sCount); }, "gpuprof_reset_late");
         }
     }
+    if (g.timers && g.kosmickrisp) g.opened[(f + 1) % kRing] = Clock::now();
     g.frame.fetch_add(1, std::memory_order_relaxed);
 }
 

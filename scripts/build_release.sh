@@ -24,6 +24,28 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+if [ "$(uname -s)" = Darwin ]; then
+    : "${DEPLOY:?Set DEPLOY to the staged macOS install}"
+    OUTDIR="${OUTDIR:-$REPO/release_assets}"
+    [ "$(uname -m)" = arm64 ] || { echo "The macOS release requires Apple Silicon"; exit 1; }
+    for file in mc2 crashpad_handler; do
+        [ -x "$DEPLOY/$file" ] || { echo "Missing executable: $DEPLOY/$file"; exit 1; }
+        lipo "$DEPLOY/$file" -verify_arch arm64
+    done
+    [ -d "$DEPLOY/shaders/vulkan" ] || { echo "Missing Vulkan shaders"; exit 1; }
+    STAGE=$(mktemp -d)
+    trap 'rm -rf "$STAGE"' EXIT
+    cp "$DEPLOY/mc2" "$DEPLOY/crashpad_handler" "$STAGE/"
+    mkdir -p "$STAGE/shaders/vulkan" "$OUTDIR"
+    cp "$DEPLOY"/shaders/vulkan/*.spv "$STAGE/shaders/vulkan/"
+    cp "$REPO/RELEASE_README_MACOS.md" "$STAGE/README.md"
+    cp "$REPO/CREDITS.txt" "$REPO/license.txt" "$REPO/EULA.txt" \
+       "$REPO/LICENSES.md" "$REPO/THIRD_PARTY_NOTICES.md" "$STAGE/"
+    cp -r "$REPO/licenses" "$STAGE/"
+    ditto -c -k "$STAGE" "$OUTDIR/mc2-remastered-engine-macos-arm64.zip"
+    exit 0
+fi
+
 : "${DEPLOY:?Set DEPLOY to the clean, unpacked release staging install}"
 SRCDATA="${SRCDATA:-A:/Games/mc2-srcdata}"
 OUTDIR="${OUTDIR:-$REPO/release_assets}"
@@ -401,6 +423,13 @@ py -3 "$REPO/scripts/release_packer.py" sums --out "$OUTDIR"
 py -3 "$REPO/scripts/check_release_docs.py" --zip-dir "$OUTDIR"
 promote_release_set "$CUT_DIR" "$FINAL_OUTDIR"
 OUTDIR="$FINAL_OUTDIR"
+
+# Linux x86-64 tarball from the same zips (shared paks and campaigns); LINUX_INSTALL is a Linux install holding
+# mc2, crashpad_handler and shaders/vulkan. The tarball lands in $OUTDIR/linux so it never mixes with the Windows zips.
+if [ -n "${LINUX_INSTALL:-}" ]; then
+    py -3 "$REPO/scripts/build_release_linux.py" --zip-dir "$OUTDIR" --linux-install "$LINUX_INSTALL" \
+        --out "$OUTDIR/linux" ${LINUX_EDITOR:+--editor "$LINUX_EDITOR"}
+fi
 
 echo
 echo "Done. Zips in $OUTDIR :"

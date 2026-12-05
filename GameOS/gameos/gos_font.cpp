@@ -1,3 +1,4 @@
+#include "Platform/DataPath.hpp"
 #include "mc2_czstring.h"
 #include <algorithm>
 #include<inttypes.h>
@@ -14,7 +15,7 @@
 
 bool gos_load_glyphs(mc2::czstring glyphFile, gosGlyphInfo& gi)
 {
-    FILE* glyph_info = fopen(glyphFile, "rb");
+    FILE* glyph_info = mc2::platform::OpenData(glyphFile, "rb");
     if(!glyph_info) {
         int last_err = errno;
         MC2_LOG(Core, Debug, "fopen: {}", mc2::fmt::safe(strerror(last_err)));
@@ -395,7 +396,7 @@ bool gos_load_d3f(mc2::czstring d3fFile, gosGlyphInfo& gi, gosD3FAtlas& atlas)
     atlas.pixels.reset();
     atlas.width = atlas.height = 0;
 
-    FILE* f = fopen(d3fFile, "rb");
+    FILE* f = mc2::platform::OpenData(d3fFile, "rb");
     if(!f) return false;
 
     uint32_t sig = 0;

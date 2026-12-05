@@ -3,6 +3,9 @@
 #include <limits.h>
 #include <unistd.h>
 #include <cstdio>
+#ifdef __APPLE__
+#include <SDL3/SDL_filesystem.h>
+#endif
 
 namespace mc2::platform {
 namespace {
@@ -23,11 +26,16 @@ const char* CrashpadHandlerName() { return "crashpad_handler"; }
 
 std::filesystem::path CrashpadExecutableDir()
 {
+#ifdef __APPLE__
+    const char* base = SDL_GetBasePath();
+    return base ? std::filesystem::path(base) : std::filesystem::path{};
+#else
     char p[PATH_MAX];
     const ssize_t n = readlink("/proc/self/exe", p, sizeof p - 1);
     if (n <= 0) return {};
     p[n] = 0;
     return std::filesystem::path(p).parent_path();
+#endif
 }
 
 void ConfigureCrashpad(sentry_options_t* o, const std::filesystem::path& handler, const std::filesystem::path& db)
