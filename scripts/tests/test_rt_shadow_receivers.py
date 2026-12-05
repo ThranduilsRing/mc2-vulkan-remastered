@@ -28,33 +28,42 @@ def test_ground_receivers_keep_rt_and_mover_terms():
 def test_sun_rays_trace_props_movers_and_trees():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, (0x0C|RT_SUN_PROP_MASK)", text)   # props: the static snapshot TLAS, never rebuilt per frame
-    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunMoverMask", text)
+    assert re.search(r"sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, mask, origin, 0\.5, dir, kSunMoverRayReach\)", text)   # movers: the small movers-only TLAS, per ray kind
+    assert float(re.search(r"const float kSunMoverRayReach = ([0-9.]+);", text).group(1)) >= 2048.0   # a low-sun shadow never ends at the ray's reach
+    assert "0x20u : 0u" in text and "rtSunMoverRayBlockedMask(g.origin, g.L, mask)" in text   # live props (0x20) share the mech's ONE hard ray (owner 12-05)
+    assert "rtSunLivePropVisibility" not in text   # no 16-ray ring for turrets
+    assert "rtSunMoverRayBlockedMask(origin, dir, (sunMoversPresent & 4u) != 0u ? 0x20u : 0x22u)" in text   # the fog's hard ray sees both
     assert re.search(r"sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, 0x10", text)   # trees: a dedicated query into the static snapshot
     assert len(re.findall(r"rayQueryInitializeEXT\(", text)) == 3
-    assert "sunMoverMask == 0u" in text   # no mover in the TLAS: the mover ray is skipped
+    assert "sunMoversPresent == 0u" in text   # no mover in the TLAS: the mover ray is skipped
+    assert "(sunMoversPresent & 4u) != 0u" in text   # night (bit 4): mechs cast no moon shadow, vehicles and live props (0x20) still do
+    assert "(sunMoversPresent & 1u) != 0u" in text and "(sunMoversPresent & 2u) != 0u" in text   # each ray kind skips an absent set
     assert "moverShadowFloor(0.4)" in text   # a mover keeps the moon at night like the raster mover shadow
     assert "sunCutoutKeeps(" in text   # alpha-cutout props (fence, windows) run the alpha test
 
 
 def test_penumbra_ray_set_is_full_and_early_out_spans_it():
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
-    order = [int(v) for v in re.search(r"kSunRayOrder\[8\] = int\[8\]\(([^)]*)\)", text).group(1).split(",")]
-    assert sorted(order) == list(range(8))   # every one of the 8 rays is traced for a penumbra texel, none dropped or doubled
-    radii = [math.sqrt((i + 0.5) / 8) for i in order[:4]]   # the four early-out rays decide lit / shadowed
+    order = [int(v) for v in re.search(r"kSunRayOrder\[16\] = int\[16\]\(([^)]*)\)", text).group(1).split(",")]
+    assert sorted(order) == list(range(16))   # every one of the 16 rays is traced for a penumbra pixel, none dropped or doubled
+    radii = [math.sqrt((i + 0.5) / 16) for i in order[:4]]   # the four early-out rays decide lit / shadowed
     assert min(radii) < 0.5 and max(radii) > 0.95 and sorted(radii)[2] > 0.7, radii   # inner to outer: no narrowed outer ring
     angles = sorted((2.39996323 * i) % (2 * math.pi) for i in order[:4])   # the Vogel angle of each early-out ray
     gaps = [(angles[(j + 1) % 4] - angles[j]) % (2 * math.pi) for j in range(4)]
     assert max(gaps) < math.radians(120), [math.degrees(g) for g in gaps]   # no wedge of the disk left unsampled: a one-sided early-out truncates penumbrae
-    assert len(re.findall(r"for \(int k = 0; k < 8; \+\+k\)", text)) == 1   # the static-prop penumbra loop, 8 rays
+    # Only the static-prop ring: 16 rays and the early out. Movers (mechs, live props) are one hard ray, never a ring.
+    assert len(re.findall(r"for \(int k = 0; k < kSunRays; \+\+k\)", text)) == 1 and "const int kSunRays = 16;" in text
     assert len(re.findall(r"k == 3", text)) == 1
-    assert "rtSunMoverRayBlocked(g.origin, g.L)" in text   # movers: ONE hard unjittered ray along the true sun direction (owner 11-28: sharp mech shadows)
+    assert "0x20u : 0x02u) : 0u" in text   # mechs: ONE hard unjittered ray along the true sun direction (owner 11-28)
 
 
-def test_penumbra_rotation_is_cell_anchored_not_per_pixel():
+def test_surface_penumbra_is_a_fixed_pattern_fog_keeps_cell_rotation():
+    # fog-shadow-fix-3: a rotation per 2 wu world cell drew the penumbra as 2 wu blocks (owner: blotchy stair-stepped edges); surfaces take a
+    # fixed 16-ray pattern (rot 0.0) and only the fog's far-apart beam samples rotate per cell.
     text = (SHADERS / "include" / "rt_sun_shadow.glsl").read_text(encoding="utf-8")
-    assert "floor(worldPos * 0.5)" in text   # 2 world-unit cells (>= one pixel at play zoom), not the old sub-pixel half-unit cell
-    assert "objectAnchored ? 0.0" in text   # mech receivers: no world pattern slides over a moving object
-    # Object receivers (mechs and props, 9f420558b) trace from their own surface: object-anchored, never the terrain sun cache.
+    assert "floor(worldPos * 0.5)" in text
+    assert len(re.findall(r"rtSunRing\(worldPos, N, sun, 0\.0, moverFrame\.sun\.w\)", text)) == 2
+    assert "rtSunCellRotation(lit)" in (SHADERS / "valley_fog.frag").read_text(encoding="utf-8")
     assert "rtSunShadowFactorCeil(worldPos,N,moverFrame.sun.xyz,true,shadow)" in (SHADERS / "screen_shadow_csm.frag").read_text(encoding="utf-8")
 
 

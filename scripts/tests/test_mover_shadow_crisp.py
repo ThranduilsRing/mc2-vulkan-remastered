@@ -65,7 +65,7 @@ def test_rigid_casters_do_not_depend_on_nearby_mechs_or_bake_readiness():
     # Turrets and demoted owners are absent from the static bake. Their individual
     # leaves must survive even when no mech receives their shadow.
     code = _code(STATE)
-    loop = code.split("for (const auto& prop:props) {", 1)[1].split("appendMechs(", 1)[0]
+    loop = code.split("const auto select=[&](const GpuStaticPropInstance& prop) {", 1)[1].split("appendMechs(", 1)[0]
     assert "sweptShadowInView(sphere,sun,ground_,view)" in loop
     assert "props_.push_back(prop)" in loop
     assert "maskReady" not in loop, "bake readiness cannot suppress unbaked rigid casters"
