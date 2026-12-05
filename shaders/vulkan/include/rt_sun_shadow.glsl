@@ -14,6 +14,8 @@ layout(std430, set=MC2_SUN_TLAS_SET, binding=3) readonly buffer SunVboParams {
     uint sunMoversPresent;
     float sunTreeSwayTime;
     uint sunTreesPresent;
+    uint sunLampShadows;     // night and the player's ray-traced lamp shadow option (lpa_rtLampVisibility)
+    uint sunLampMoverMask;   // movers a lamp ray traces (mechs included at night), 0 without a mover TLAS
 };
 layout(set=MC2_SUN_TLAS_SET, binding=4) uniform sampler2DArray sunAlphaOff0;
 layout(set=MC2_SUN_TLAS_SET, binding=5) uniform sampler2DArray sunAlphaOff1;
@@ -60,6 +62,26 @@ bool rtSunRayBlocked(vec3 origin, vec3 dir) {
     SUN_QUERY_OCCLUDED(query)
     return rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT;
 }
+#ifdef MC2_RT_POINT_SHADOWS
+// LOCAL-LIGHTS-RT: hard shadow of a lamp without a shadow-atlas tile: one ray from the receiver to the lamp through the
+// static props and the movers. The last stretch before the lamp is skipped (as the atlas' near planes, local_light_shadow.h
+// nearPlane: 30 for a lamp on a mover, else 12) so a lamp's own pole, wall or mech hull does not shadow it.
+float lpa_rtLampVisibility(vec3 wp, vec3 lightPos, float len, uint packed) {
+    if (sunLampShadows == 0u) return 1.0;
+    float tMax = len - ((packed & 12u) != 0u ? 30.0 : 12.0);   // bits 2|3: a mech or vehicle lamp rides on its hull
+    if (tMax <= 2.0) return 1.0;
+    vec3 dir = (lightPos - wp) / max(len, 1e-3);
+    rayQueryEXT props;
+    rayQueryInitializeEXT(props, sunPropTlas, gl_RayFlagsTerminateOnFirstHitEXT, RT_SUN_PROP_MASK, wp, 1.0, dir, tMax);
+    SUN_QUERY_OCCLUDED(props)
+    if (rayQueryGetIntersectionTypeEXT(props, true) != gl_RayQueryCommittedIntersectionNoneEXT) return 0.0;
+    if (sunLampMoverMask == 0u) return 1.0;
+    rayQueryEXT movers;
+    rayQueryInitializeEXT(movers, sunMoverTlas, gl_RayFlagsTerminateOnFirstHitEXT, sunLampMoverMask, wp, 1.0, dir, tMax);
+    SUN_QUERY_OCCLUDED(movers)
+    return rayQueryGetIntersectionTypeEXT(movers, true) != gl_RayQueryCommittedIntersectionNoneEXT ? 0.0 : 1.0;
+}
+#endif
 // sunMoversPresent bits (vk_rt_scene.h sunMoversPresentBits): 1 = a mech / vehicle (mask 0x02), 2 = a live rigid prop (mask 0x20, kMaskLiveProp),
 // 4 = night: a mech casts no moon shadow, so the mech-class ray traces mask 0x20 (vehicles carry it too, 0x22) instead of 0x02.
 // The movers TLAS holds a few dozen instances, so its rays reach 2048 wu (a 60 wu caster down to a 1.7 degree sun) for the cost of a 512 wu
@@ -218,7 +240,7 @@ float rtSunVisibilityMasked(vec3 worldPos, vec3 N, vec3 sun, uint rayMask, bool 
     if ((rayMask & 0x02u) != 0u && v > 0.0) v = min(v, rtSunMoverVisibility(g));
     return v;
 }
-// Props and movers fade with the sun at night; a mover keeps the moon like the raster mover shadow (moverShadowFloor).
+// Props and movers fade with the sun at night; vehicles and live props keep the moon (moverShadowFloor), night mechs cast none (owner 12-04).
 float rtMoverSunVisibility(vec3 worldPos, vec3 N, vec3 sun) {   // raw visibility, applied with moverShadowFloor
     if (moverShadowFloor(0.4) >= 0.999) return 1.0;
     return rtSunVisibilityMasked(worldPos, N, sun, sunShadowFloor(0.4) >= 0.999 ? 0x02u : 0x06u, false);
