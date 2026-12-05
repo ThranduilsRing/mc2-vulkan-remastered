@@ -191,3 +191,29 @@ def test_no_member_ships_in_two_zips(tmp_path):
     with zipfile.ZipFile(tmp_path / "b.zip", "a") as package:
         package.writestr("Paks/Sound.mc2pak", "x")
     assert release.cross_zip_duplicates(tmp_path) == {"paks/sound.mc2pak": ["a.zip", "b.zip"]}
+
+
+def _base_only_world(tmp_path, monkeypatch, tree_failures=()):
+    """Two zip names, extraction recorded, smokes recorded."""
+    calls = {"extract": [], "smoke": []}
+    monkeypatch.setattr(release, "extract_zip", lambda zip_path, dest, label: calls["extract"].append((zip_path.name, dest)) or [])
+    monkeypatch.setattr(release, "verify_tree", lambda root: list(tree_failures))
+    monkeypatch.setattr(release, "run_smoke", lambda exe, out, mode, dur, **kw: calls["smoke"].append((mode, kw)) or 0)
+    args = type("Args", (), dict(first_run=False, no_smoke=False, duration=1, keep_install=False))()
+    return calls, args
+
+
+def test_base_only_install_smokes_the_stock_menu_and_missions_without_the_optional_parts(tmp_path, monkeypatch):
+    calls, args = _base_only_world(tmp_path, monkeypatch)
+    base = [("mc2-remastered-engine.zip", True, "engine"), ("mc2-gamedata.zip", True, "gamedata")]
+    release.check_base_only(tmp_path, base, tmp_path, args)
+    assert [name for name, _ in calls["extract"]] == ["mc2-remastered-engine.zip", "mc2-gamedata.zip"]
+    assert calls["smoke"] == [("--via-menu", {"first_run": False, "bundled_campaigns": False}), ("--lite", {})]
+    assert not calls["extract"][0][1].exists()   # the base-only directory is removed
+
+
+def test_base_only_install_fails_on_a_tree_defect_before_any_smoke(tmp_path, monkeypatch):
+    calls, args = _base_only_world(tmp_path, monkeypatch, tree_failures=["required file missing: mc2.exe"])
+    with pytest.raises(SystemExit):
+        release.check_base_only(tmp_path, [("mc2-gamedata.zip", True, "gamedata")], tmp_path, args)
+    assert calls["smoke"] == []
