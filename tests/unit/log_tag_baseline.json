@@ -10984,6 +10984,13 @@
    "count": 1
   },
   {
+   "tag": "STARTUP_ZONE",
+   "ver": -1,
+   "stream": "stdout",
+   "keys": [],
+   "count": 1
+  },
+  {
    "tag": "STATIC_CASTER_MOVE",
    "ver": -1,
    "stream": "stderr",
@@ -12531,6 +12538,13 @@
   {
    "tag": "VISUAL_HEIGHT",
    "ver": 1,
+   "stream": "stderr",
+   "keys": [],
+   "count": 1
+  },
+  {
+   "tag": "VISUAL_HEIGHT",
+   "ver": 1,
    "stream": "stdout",
    "keys": [
     "V"
@@ -13199,8 +13213,9 @@
    "keys": [
     "status",
     "reason",
-    "file_build",
-    "exe_build",
+    "file_def",
+    "exe_def",
+    "spv_modules",
     "swept"
    ],
    "count": 1

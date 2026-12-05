@@ -151,7 +151,7 @@ uint64_t spirvDigest(uint32_t* modules) {
     uint64_t digest=14695981039346656037ull; std::vector<char> bytes;
     for(const auto& f:files) {
         const std::string name=f.filename().generic_string(); digest^=hashBytes(name.data(),name.size()); digest*=1099511628211ull;
-        std::ifstream in(f,std::ios::binary|std::ios::ate); if(!in) continue;
+        std::ifstream in(f,std::ios::binary|std::ios::ate); if(!in) continue;   // data-path-seam: the engine's own SPIR-V files, never mod data
         bytes.resize(static_cast<size_t>(in.tellg())); in.seekg(0); in.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
         digest^=hashBytes(bytes.data(),bytes.size()); digest*=1099511628211ull;
     }
