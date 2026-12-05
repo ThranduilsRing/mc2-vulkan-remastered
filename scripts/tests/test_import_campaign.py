@@ -1554,3 +1554,15 @@ def test_release_packs_declare_the_sound_pack_wherever_it_ships():
         "paks/shared-1.mc2pak", "paks/sound.mc2pak", "mod.mc2pak"]
     assert imp.release_pack_declarations("quiet", mounts, sound, packs) == ["mod.mc2pak"]
     assert imp.release_pack_declarations("Campaign", mounts, {}, packs) == ["paks/shared-1.mc2pak", "mod.mc2pak"]
+
+
+def test_environment_check_names_old_python_and_missing_pillow(monkeypatch):
+    assert imp.environment_problem() is None
+    old = type("V", (tuple,), {"major": 3, "minor": 12})((3, 12, 1, "final", 0))
+    monkeypatch.setattr(imp.sys, "version_info", old)
+    assert "Python 3.14 or newer" in imp.environment_problem()
+    monkeypatch.undo()
+    monkeypatch.setattr(imp.importlib.util, "find_spec", lambda name: None)
+    assert "Pillow" in imp.environment_problem()
+    monkeypatch.setattr(imp, "environment_problem", lambda: "no")
+    assert imp.main(["--auto"]) == 1

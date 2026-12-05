@@ -7,7 +7,7 @@
 # overlay was forgotten. This script codifies the recipe so it cannot regress.
 #
 # Output: zips in release_assets/ — engine, gamedata (no loose burnins,
-# no .BIK), art, tgl, movies. The April 4x burn-in overlay is no longer
+# no .BIK), art, movies. The April 4x burn-in overlay is no longer
 # shipped (owner 12-04: never loaded, the .burnin.jpg colormap wins; the
 # stock-res burnins inside stock.mc2pak remain the fallback). Movies (data/movies/*.BIK,
 # ~100 MB) ship in their own zip so end users can skip them — gameplay
@@ -167,6 +167,19 @@ for source, relative, _ in profile:
     target = engine / relative
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(source, target)
+# New Campaign starts with these two gameplay packs on (code/game_rules.h newCampaignDefaults), so they ship active in
+# mods/ from the repo tree like the brain profile; a missing one would silently drop the defaults the owner chose.
+import subprocess
+for pack, needed in (('magic-ballistic-weapons', 'data/objects/compbas.csv'), ('magic-gamesys-tweaks', 'data/missions/gamesys.fit')):
+    tracked = subprocess.run(['git', '-C', str(repo), 'ls-files', '-z', '--', f'mods/{pack}'],
+                             check=True, capture_output=True).stdout.decode().split(' ')
+    files = [name for name in tracked if name and (repo / name).is_file()]
+    if f'mods/{pack}/mod.json' not in files or f'mods/{pack}/{needed}' not in files:
+        sys.exit(f'[engine] FAIL: incomplete {pack} default pack')
+    for name in files:
+        target = engine / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(repo / name, target)
 shutil.copyfile(repo / 'THIRD_PARTY_NOTICES.txt', engine / 'THIRD_PARTY_NOTICES.txt')
 PY
 
@@ -308,12 +321,8 @@ cp -r "$DEPLOY/shaders" "$STAGE/engine/"
 if ! find "$STAGE/engine/shaders/vulkan" -name '*.spv' -type f -size +0c -print -quit | grep -q .; then
     echo "[engine] FAIL: missing baked Vulkan SPIR-V"; exit 1
 fi
-git -C "$REPO" archive HEAD tools/mc2_import tools/mc2x_import tools/mco_import | tar -x -C "$STAGE/engine"
-mkdir -p "$STAGE/engine/scripts"
-cp "$REPO/scripts/console_child.py" "$STAGE/engine/scripts/"
-cp "$REPO/tools/import_campaign.py" "$STAGE/engine/tools/"
-mkdir -p "$STAGE/engine/scripts/smoke_lib"
-cp "$REPO/scripts/smoke_lib/"{child_registry,host_os}.py "$STAGE/engine/scripts/smoke_lib/"
+# The in-game campaign importer's file set lives in one list so the closure test and the packager cannot drift.
+git -C "$REPO" archive HEAD $(grep -v '^#' "$REPO/scripts/release_importer_files.txt") | tar -x -C "$STAGE/engine"
 cp "$REPO/CREDITS.txt" "$STAGE/engine/"
 if [ -d "$DEPLOY/assets" ]; then
     cp -r "$DEPLOY/assets" "$STAGE/engine/"
