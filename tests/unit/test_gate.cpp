@@ -16,9 +16,6 @@
 //   * live   -- the real table: slot caching, invalidate/invalidateAll, lookupName, the
 //               per-site Rule override, dumpConfigWith() output.
 #include "doctest.h"
-#ifndef _WIN32
-#include "contract_process.h"
-#endif
 #include <stdexcept>
 
 #include "Gates/gate.h"
@@ -943,7 +940,7 @@ TEST_CASE("diagnostic_trace/concurrent_shutdown") {
         REQUIRE_FALSE(exe.empty());
         CHECK(mc2::platform::runContractChild(exe, {testName}, 15000) == 0);
 #else
-        auto executable = contractModulePath().string();
+        auto executable = mc2::platform::CurrentExecutable().string();
         REQUIRE_FALSE(executable.empty());
         char* args[] = {executable.data(), const_cast<char*>(testName), nullptr};
         pid_t pid{};
