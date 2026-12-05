@@ -149,6 +149,44 @@ def pack_strings(root, deploy, mod_id):
         legacy.mc2x_converter().write_mc2x_strings(str(root), str(deploy), mod_id)
 
 
+def stock_bytes(deploy, rel):
+    """A base-game file from the game folder, its stock pak or its FSTs."""
+    if (deploy / rel).is_file():
+        return (deploy / rel).read_bytes()
+    stock = deploy / "paks/stock.mc2pak"
+    if stock.is_file():
+        with zipfile.ZipFile(stock) as pak:
+            if rel in pak.namelist():
+                return pak.read(rel)
+    for archive in deploy.glob("*.fst"):
+        for off, comp, real, name, lz, data in fst_entries(archive):
+            if name and safe_path(name).lower() == rel:
+                return legacy.fst.decompress_entry(off, comp, real, lz, data)
+    return None
+
+
+def repair_chassis_refs(out, refs, deploy):
+    """Silence the engine's missing-variant and orphan-ammo content warnings for one imported campaign."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import campaign_content_check as check
+    omni = None
+    for ref in refs[:-1]:
+        report = Path(ref).parent / "mc2x_import_report.json"
+        if report.is_file() and Path(ref).parent.name == "mco-compat":
+            origin = Path(json.loads(report.read_text(encoding="utf-8")).get("source_path", "")) / "data/objects"
+            omni = origin if origin.is_dir() else None
+
+    def find(name):
+        for layer in [out / "data"] + [Path(r) for r in refs]:
+            if (layer / "objects" / name).is_file():
+                return (layer / "objects" / name).read_bytes()
+        return stock_bytes(deploy, "data/objects/" + name)
+
+    result = check.repair_campaign(out, find, omni)
+    print(f"[CAMPAIGN_CHASSIS] pulled={len(result['pulled'])} clamped={len(result['clamped'])} ammo={len(result['ammo'])}")
+    return result
+
+
 def fill_campaign_object_slots(root, out, refs):
     """Fill compatibility-table holes from the campaign's authored object definitions."""
     buildings = root / "data/art/buildings.csv"
@@ -473,6 +511,7 @@ def import_campaign(source, deploy):
         rc = legacy._run_step({"kind": "transfer"}, args)
         if rc not in (0, None):
             raise ValueError(f"Campaign transfer failed: {rc}")
+        repair_chassis_refs(out, refs, deploy)
         if compat == "mco-compat":
             fill_campaign_object_slots(root, out, refs)
             import_logistics_art(root, out)
