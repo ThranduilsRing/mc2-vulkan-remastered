@@ -59,9 +59,14 @@ empty)
     ;;
 esac
 
+export MC2_SMOKE_ARTIFACT_ROOT="$OUT/smokes/variant-$variant"; rm -rf "$MC2_SMOKE_ARTIFACT_ROOT"
 python3 scripts/run_smoke.py --lite --keep-logs --exe "$R/mc2"; rc=$?
 echo "variant=$variant smoke rc=$rc"
 echo "--- evidence (engine logs of this run):"
-grep -ah "\[VFS\] mount\|\[mod\]\|Content errors" $(find "$MC2_SMOKE_ARTIFACT_ROOT" "$OUT/smokes" -name '*.log' 2>/dev/null) 2>/dev/null | sort | uniq -c | head -12 | cut -c1-200
+grep -ah "\[VFS\] mount \(loose\|mod\)\|\[mod\]\|Content errors" $(find "$MC2_SMOKE_ARTIFACT_ROOT" -name '*.log' 2>/dev/null) 2>/dev/null | sort | uniq -c | cut -c1-200
+# The loose data/ mount must see the tree whatever its case (an unresolved data/ lists 0 files and the run still passes on the FSTs).
+maxloose=$(grep -ah "\[VFS\] mount loose" $(find "$MC2_SMOKE_ARTIFACT_ROOT" -name '*.log' 2>/dev/null) 2>/dev/null | sed 's/.*files=\([0-9]*\).*/\1/' | sort -n | tail -1)
+echo "max loose files mounted: ${maxloose:-none}"
+[ "${maxloose:-0}" -gt 1000 ] || { echo "LOOSE_MOUNT_EMPTY"; [ "$rc" != 0 ] || rc=3; }
 rm -rf "$R"
 exit $rc
