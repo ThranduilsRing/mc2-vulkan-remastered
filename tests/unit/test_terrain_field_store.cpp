@@ -319,6 +319,34 @@ TEST_CASE("terrain fields: cooked detail-normal layers compose level-major and r
     CHECK_FALSE(static_cast<bool>(store.materialNormals().image));
 }
 
+TEST_CASE("terrain fields: the baked ground-detail set needs exactly six BC7 layers with full chains") {
+    mc2terrain::TerrainFieldStore store;
+    std::vector<RenderCore::KtxImage> layers;
+    for (uint8_t i = 1; i <= 6; ++i) layers.push_back(bc7Layer(8, i));
+    REQUIRE(store.setBakedDetail(layers));
+    const auto& array = store.bakedDetail();
+    REQUIRE(static_cast<bool>(array.image));
+    CHECK(array.layers == 6);
+    CHECK(array.image->mipCount == 4);
+    // Level 0: 2x2 blocks (64 bytes) per layer, layer-major within the level.
+    CHECK(array.image->pixels[0] == 1); CHECK(array.image->pixels[64 * 5] == 6);
+    CHECK(array.image->mipByteOffsets[1] == 64 * 6);
+    const uint64_t v = array.version;
+    // The old normal array is a separate field and stays untouched.
+    CHECK_FALSE(static_cast<bool>(store.materialNormals().image));
+
+    layers.pop_back();   // five layers: clears the baked set so the old taps take over
+    CHECK_FALSE(store.setBakedDetail(layers));
+    CHECK_FALSE(static_cast<bool>(store.bakedDetail().image));
+    layers.push_back(bc7Layer(16, 6));   // a layer of another size
+    CHECK_FALSE(store.setBakedDetail(layers));
+    layers.back() = bc7Layer(8, 6);
+    REQUIRE(store.setBakedDetail(layers));
+    CHECK(store.bakedDetail().version != v);
+    CHECK_FALSE(store.setBakedDetail({}));
+    CHECK_FALSE(static_cast<bool>(store.bakedDetail().image));
+}
+
 TEST_CASE("terrain fields: lossless RGBA8 detail-normal layers compose level-major and never mix with BC7") {
     mc2terrain::TerrainFieldStore store;
     const auto rgba = [](int side, uint8_t fill) {

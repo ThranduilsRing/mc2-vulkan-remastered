@@ -665,6 +665,32 @@ void import_matnormal(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
     // On failure the dummy stays bound (matNormalReady=false) -> FS uses macro-slope only.
 }
 
+// TERRAIN-BAKE: the baked ground-detail array (grass L, dirt L, rock L, forest L, grass H, dirt H), BC7 with its authored mips. Absent -> the
+// shader keeps the old taps (UBO bakedDetail 0).
+void import_baked_detail(TerrainIsland* s) {
+    const auto* fields = gos_TerrainFieldStore();
+    const auto* baked = (fields && !mc2::options::lowCost()) ? &fields->bakedDetail() : nullptr;
+    if (!baked || !baked->image) {
+        if (s->bakedDetailReady) { s->bakedDetailReady = false; s->bakedDetailVersion = 0; s->bakedDetailTexture = {}; write_descriptors(s); }
+        return;
+    }
+    if (baked->version == s->bakedDetailVersion) return;
+    s->bakedDetailVersion = baked->version;   // latched: a refused array is not retried every frame
+    const uint32_t side = static_cast<uint32_t>(baked->image->width);
+    RenderCore::TextureKey key;
+    key.source = RenderCore::makeTextureSourceId("terrain-baked-detail", "bc7-array", baked->version);
+    key.format = baked->image->vkFormat; key.hints = gosHint_MipmapFilter0;
+    if (auto tex = mc2vk::getOrCreateEngineVulkanContext().textures().acquire(key, baked->image, {side, side, side, side}, baked->layers, true)) {
+        s->bakedDetailTexture = std::move(tex);
+        s->bakedDetailReady = true;
+        write_descriptors(s);
+        vlog("VK-TERRAIN-BAKE: imported the baked ground-detail array %ux%u x%u layers, %d mips.", side, side, baked->layers, baked->image->mipCount);
+    } else {
+        s->bakedDetailReady = false;
+        vlog("VK-TERRAIN-BAKE: the baked ground-detail array was refused; the shader keeps the old taps.");
+    }
+}
+
 // Copy the store's cement words into the VK-owned buffer when the feed version changes
 // (map load), mirroring snapshot_height. A map without words gets an all-zero field.
 bool snapshot_cement(TerrainIsland* s, const Mc2TerrainTier1Feed& feed) {
