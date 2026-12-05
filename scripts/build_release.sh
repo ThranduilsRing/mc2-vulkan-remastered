@@ -172,7 +172,7 @@ for source, relative, _ in profile:
 import subprocess
 for pack, needed in (('magic-ballistic-weapons', 'data/objects/compbas.csv'), ('magic-gamesys-tweaks', 'data/missions/gamesys.fit')):
     tracked = subprocess.run(['git', '-C', str(repo), 'ls-files', '-z', '--', f'mods/{pack}'],
-                             check=True, capture_output=True).stdout.decode().split(' ')
+                             check=True, capture_output=True).stdout.decode().split('\0')
     files = [name for name in tracked if name and (repo / name).is_file()]
     if f'mods/{pack}/mod.json' not in files or f'mods/{pack}/{needed}' not in files:
         sys.exit(f'[engine] FAIL: incomplete {pack} default pack')
