@@ -23,6 +23,11 @@ INSTALL
 
 2) @DATA_STEP@
 
+   Then copy these six files from your own MechCommander 2 game folder into the same folder
+   (the game names any that are missing when it starts):
+
+     mission.fst  tgl.fst  textures.fst  misc.fst  effect.fst  insignia.fst
+
 3) This build is unsigned and not notarised. If the tarball came through a browser, macOS
    marks it as quarantined and Gatekeeper refuses to start the game ("cannot be opened because
    the developer cannot be verified"). Clear the flag once, for the whole folder:
