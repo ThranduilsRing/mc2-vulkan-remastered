@@ -9,7 +9,7 @@ import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont
 from scipy.optimize import linear_sum_assignment
 
-FONT = "C:/Windows/Fonts/arial.ttf"  # pass LiberationSans-Regular.ttf (open licence, Arial-metric) as the 6th argument for the delivered encode
+FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "LiberationSans-Regular.ttf")  # SIL OFL 1.1, Arial-metric; licence file beside it
 TEXT_DARKEN = 0.75
 TEXT_ALPHA = 225
 SYN = {  # label text drawn on the map when it differs from the canonical page title
