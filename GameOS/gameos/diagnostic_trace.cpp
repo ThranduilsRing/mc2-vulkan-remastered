@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include "Platform/FileSystem.hpp"
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -199,7 +200,7 @@ bool parseTagsEnv(std::unordered_set<std::string>& outTags, bool& outDisabled) {
 std::filesystem::path outputPath() {
     const std::string p = mc2::gate::str<"MC2_DIAGNOSTIC_TRACE_FILE">();   // "" when unset or empty
     if (!p.empty()) return std::filesystem::path(p);
-    return std::filesystem::path("debug_state/diagnostic_trace.jsonl");
+    return mc2::platform::runtimeStateRoot / "debug_state/diagnostic_trace.jsonl";
 }
 
 constexpr uintmax_t kRotateThreshold = 10u * 1024u * 1024u;  // 10 MB

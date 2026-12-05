@@ -58,6 +58,7 @@
 // or any order/movement/attack/OPORD function.
 // Verified by inspection: no warrior pointer, no tac-order type, no slot writes.
 
+#include "Platform/DataPath.hpp"
 #include "brain_execution_policy.h"
 #include "brain_special_internal.h"
 #include "brain_special_frame.h"
@@ -2020,7 +2021,7 @@ static std::string parseQuotedField(mc2::czstring p) {
 static bool parseBrainSpecialBody_RawScan(mc2::czstring fitPath, BrainSpecialBody& outBody,
                                            SpecialIndex* outIndex,
                                            std::string* outChosenKey = nullptr) {
-    std::ifstream inFile(fitPath);
+    std::ifstream inFile = mc2::platform::OpenDataStream(fitPath);
     if (!inFile.is_open())
         return false;
 

@@ -696,7 +696,9 @@ endif()
 include_directories(${COMMON_INCLUDE_DIRS} "./mclib" "./gui" "./code" "./netlib")
 include_directories(${THIRDPARTY_INCLUDE_DIRS})
 
-if(NOT WIN32)
+if(APPLE)
+	set(ADDITIONAL_LIBS ${CMAKE_DL_LIBS})
+elseif(NOT WIN32)
 	# atomic: clang/libc++ lowers 16-byte std::atomic (vk_upscalers.cpp, camera_matrix.cpp) to __atomic_*_16 calls.
 	set(ADDITIONAL_LIBS dl atomic)
 	message("Not win32 system")
@@ -846,6 +848,11 @@ foreach(_dll ${FFmpegLGPL_RUNTIME_DLLS})
                 "${_dll}" "$<TARGET_FILE_DIR:mc2>")
 endforeach()
 install(FILES ${FFmpegLGPL_RUNTIME_DLLS} DESTINATION ".")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(PROGRAMS scripts/run-mc2-linux.sh DESTINATION "." RENAME run-mc2 COMPONENT LinuxBeta)
+    install(FILES EULA.txt license.txt LICENSES.md THIRD_PARTY_NOTICES.md DESTINATION "." COMPONENT LinuxBeta)
+    install(DIRECTORY licenses DESTINATION "." COMPONENT LinuxBeta)
+endif()
 
 # crashpad_handler(.exe) is the out-of-process minidump writer; it must sit next to mc2(.exe).
 add_dependencies(mc2 crashpad_handler)
@@ -959,9 +966,11 @@ add_subdirectory("./text_tool" "./out/text_tool")
 # terrain-shader/.fit/resource rework deliberately NOT merged.
 # MC2_EDITOR gate: editor is ImGui-coupled and forces MC2_IMGUI=ON. Skipping it
 # lets mc2 build MC2_IMGUI=OFF (Vulkan parity island). Default ON = no change.
-if(MC2_EDITOR)
+if(MC2_EDITOR OR (APPLE AND MC2_IMGUI))
     add_subdirectory("./editor" "./out/editor")
     target_link_libraries(mc2 editor_document)
+endif()
+if(MC2_EDITOR)
     # gameos_editor recompiles every gameos source with a different define set (MC2_IMGUI/MC2_RNG_TRACE are
     # only set on gameos), so the objects cannot be shared. Build the editor on request instead of doubling
     # the default build; `ninja EditRel` still builds it. MC2_EDITOR_IN_ALL=ON restores the old default.

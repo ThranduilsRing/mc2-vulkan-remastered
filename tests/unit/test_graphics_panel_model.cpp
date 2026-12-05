@@ -60,7 +60,7 @@ TEST_CASE("graphics panel/no player option without a row") {
     for (const auto& k : notPlayerFacing) CHECK(findOption(k.c_str()) != nullptr);
 }
 
-TEST_CASE("graphics panel/presets map to values in range, High is the shipped default") {
+TEST_CASE("graphics panel/presets map to values in range and shipped defaults match High quality") {
     for (int i = 0; i < 4; ++i) {
         mo::RenderOptions r; gp::Toggles t;
         gp::applyPreset(static_cast<gp::Preset>(i), r, t);
@@ -73,10 +73,15 @@ TEST_CASE("graphics panel/presets map to values in range, High is the shipped de
         CHECK(gp::detectPreset(r, t) == static_cast<gp::Preset>(i));
     }
     mo::RenderOptions def; gp::Toggles dt;
-    CHECK(gp::detectPreset(def, dt) == gp::Preset::High);
     mo::RenderOptions high; gp::Toggles ht;
     gp::applyPreset(gp::Preset::High, high, ht);
-    CHECK(high == def);   // DEFAULT = High changes nothing the shipped defaults did not already say
+#if defined(__APPLE__) && defined(__aarch64__)
+    CHECK(gp::detectPreset(def, dt) == gp::Preset::Custom);
+    CHECK(def.renderScale < high.renderScale);
+    def.renderScale = high.renderScale;
+#endif
+    CHECK(gp::detectPreset(def, dt) == gp::Preset::High);
+    CHECK(high == def);
 }
 
 TEST_CASE("graphics panel/presets differ, never touch the player's own display choices, and any edit reads as Custom") {

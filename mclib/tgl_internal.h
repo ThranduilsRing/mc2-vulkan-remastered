@@ -60,10 +60,10 @@ namespace {
 enum class LcsBucket { C2, C6, C5 };
 template<LcsBucket K> struct LcsScope {
     bool on; unsigned long long t0;
-    LcsScope(): on(gos_terrain_indirect::IsLightCostSplitEnabled()) { if (on) t0 = __rdtsc(); }
+    LcsScope(): on(gos_terrain_indirect::IsLightCostSplitEnabled()) { if (on) t0 = mc2ReadCycleCounter(); }
     ~LcsScope() {
         if (!on) return;
-        unsigned long long d = __rdtsc() - t0;
+        unsigned long long d = mc2ReadCycleCounter() - t0;
         if (K==LcsBucket::C2){ gos_terrain_indirect::LightCostSplit_AddC2DirectCycles(d);   gos_terrain_indirect::LightCostSplit_AddC2DirectCall(); }
         if (K==LcsBucket::C6){ gos_terrain_indirect::LightCostSplit_AddC6ResubmitCycles(d); gos_terrain_indirect::LightCostSplit_AddC6ResubmitCall(); }
         if (K==LcsBucket::C5){ gos_terrain_indirect::LightCostSplit_AddC5PerActorCycles(d); gos_terrain_indirect::LightCostSplit_AddC5PerActorCall(); }

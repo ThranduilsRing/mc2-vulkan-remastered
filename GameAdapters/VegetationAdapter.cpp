@@ -4,6 +4,7 @@
 // This is a GameAdapters bridge TU: it may reach both game-side headers
 // (mclib/) and engine-side headers (GameOS/gameos/).
 
+#include "Platform/DataPath.hpp"
 #include "VegetationAdapter.h"
 #include "Platform/ContractProcess.hpp"
 #include "vegetation_population_cache.h"
@@ -221,7 +222,7 @@ void GameAdapters::Vegetation::missionLoaded(Terrain* land, MissionMap* gameMap)
     std::optional<FieldRecipe> fieldRecipe;
     int woodyPlaced = 0, woodyGated = 0, clumpsGated = 0, woodyThinned = 0;   // shrub/sapling counts for the owner sheet
     for (size_t i = 0; i < paths.size(); ++i) {
-        std::ifstream input(paths[i]);
+        std::ifstream input = mc2::platform::OpenDataStream(paths[i]);
         if (input) {
             const auto doc = nlohmann::json::parse(input,nullptr,false);
             if (const auto recipe = readClumpRecipe(doc)) recipes[i] = *recipe;

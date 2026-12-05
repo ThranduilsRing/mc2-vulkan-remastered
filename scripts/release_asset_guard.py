@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject BattleTech/MW5 asset signatures in a staged directory or zip (no extraction)."""
+"""Reject BattleTech/MW5 asset signatures in a staged directory, zip or tar.gz (no extraction)."""
 from __future__ import annotations
 
 import argparse
@@ -10,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 import struct
 import shutil
+import tarfile
 import tempfile
 import zipfile
 
@@ -21,6 +22,8 @@ ENGINE_EXECUTABLES = {"mc2.exe", "mission editor.exe", "crashpad_handler.exe", "
 STOCK_PAK_EXECUTABLES = {
     "data/missions/warriors/ablt.exe": "23930b83f39b99ad954867eb8038923931a6ec73e4fc8b0e90b865a4ef6d7ef3",  # ABL tool from stock mission.fst
 }
+# Linux executables have no suffix: a tarball may carry an ELF image only under these names.
+LINUX_ELF_ALLOWED = {"mc2", "crashpad_handler", "Mission Editor Shell"}
 TOKENS = tuple(b"chr" + name for name in (b"TxrMech_", b"PrfMech_", b"MatMech_"))
 NODES = (b"j_" + b"COCKPIT", b"atlas_" + b"moveCore")
 MW5_GENERATOR = b"tools/" + b"mw5_mechs"
@@ -264,13 +267,52 @@ def _scan_file(name, stream):
     return violations
 
 
+class _Head:
+    """Read-through wrapper that remembers the first bytes, so one pass answers both the content and the ELF check."""
+    def __init__(self, stream):
+        self.stream, self.head = stream, None
+
+    def read(self, size=-1):
+        data = self.stream.read(size)
+        if self.head is None:
+            self.head = data[:4]
+        return data
+
+
+def _scan_tar(path: Path, violations: list[str], allowed) -> None:
+    with tarfile.open(path, "r|*") as archive:
+        for member in archive:
+            name = member.name.replace("\\", "/").removeprefix("./")
+            if not name:
+                continue
+            if _unsafe(name):
+                violations.append(f"{name}: unsafe archive path")
+            elif member.issym() or member.islnk():
+                violations.append(f"{name}: link cannot be reviewed")
+            elif member.isfile():
+                if unapproved_executable(name, allowed):
+                    violations.append(f"{name}: unapproved executable")
+                stream = archive.extractfile(member)
+                if name.lower().endswith(".mc2pak"):
+                    with tempfile.TemporaryFile() as seekable:
+                        shutil.copyfileobj(stream, seekable, CHUNK_SIZE)
+                        violations.extend(_scan_file(name, seekable))
+                    continue
+                peek = _Head(stream)
+                violations.extend(_scan_file(name, peek))
+                if peek.head == b"\x7fELF" and name not in LINUX_ELF_ALLOWED:
+                    violations.append(f"{name}: unapproved ELF executable")
+
+
 def scan(path: str | Path, *, extra_executables=()) -> list[str]:
-    """Return violations; unreadable inputs fail closed. Zip members are streamed."""
+    """Return violations; unreadable inputs fail closed. Zip and tar members are streamed."""
     path = Path(path)
     violations = []
     allowed = ENGINE_EXECUTABLES.union(extra_executables)
     try:
-        if path.is_dir():
+        if path.name.endswith((".tar.gz", ".tgz", ".tar")):
+            _scan_tar(path, violations, allowed)
+        elif path.is_dir():
             for item in sorted(path.rglob("*")):
                 name = item.relative_to(path).as_posix()
                 if item.is_symlink():
@@ -294,14 +336,14 @@ def scan(path: str | Path, *, extra_executables=()) -> list[str]:
                             violations.append(f"{name}: unapproved executable")
                         with archive.open(member) as stream:
                             violations.extend(_scan_file(name, stream))
-    except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile) as exc:
+    except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile, tarfile.TarError) as exc:
         violations.append(f"{path}: scan failed: {exc}")
     return violations
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("path", type=Path, help="staged package directory or zip")
+    parser.add_argument("path", type=Path, help="staged package directory, zip or tar.gz")
     args = parser.parse_args()
     violations = scan(args.path)
     for violation in violations:

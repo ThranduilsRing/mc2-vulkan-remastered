@@ -1,5 +1,7 @@
 MECHCOMMANDER 2 VULKAN - CREDITS
 
+Early macOS port exploration: me93-ghb (GitHub issue #51).
+
 Original rights and licence notices continue to apply.
 Where each credit comes from is recorded in docs/credits-provenance.txt in the source repository.
 

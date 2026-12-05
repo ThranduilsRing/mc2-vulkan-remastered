@@ -49,6 +49,8 @@ TEST_CASE("known divergence: the sign-bit-set (indefinite) NaN prints -nan(ind) 
 	mc2::fmt::to_buf(b, "{:f}", v);
 #ifdef _WIN32
 	CHECK(std::string(a) == "-nan(ind)");
+#elif defined(__APPLE__)
+    CHECK(std::string(a) == "nan");
 #else
     CHECK(std::string(a) == "-nan");
 #endif

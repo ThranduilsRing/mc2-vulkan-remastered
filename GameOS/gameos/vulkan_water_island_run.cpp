@@ -696,6 +696,8 @@ extern "C" int mc2_vk_water_island_run(
         mc2vk::VulkanContext& dctx = mc2vk::engineVulkanContextNoWait();
         mc2vk::dynrender::beginSceneLoad(dctx, cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h), s->sColorRes->view.get(), s->sNormalRes->view.get(), s->sDepthRes->view.get(), s->sceneDepthFmt);
         mc2vk::infra::setSceneViewport(cb, static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+        const VkRect2D sceneScissor{{0, 0}, {static_cast<uint32_t>(w), static_cast<uint32_t>(h)}};
+        vkCmdSetScissor(cb, 0, 1, &sceneScissor);
         // Match the bound terrain UBO: only its GPU-ready fine surface makes discard dead.
         const bool earlyWater = ground->visualWaterEligible;
         static int lastEarlyWater = -1;
