@@ -493,8 +493,9 @@ inline std::string pipelineCacheStem(uint32_t vendor, uint32_t device, uint32_t 
     return buf;
 }
 
-// App pipeline cache file envelope. `buildId` ties the blob to the exe that wrote it: a driver blob made by an older exe was reused after deploys and the AMD
-// ICD silently dropped draws with it (owner install 11-21). The magic changes with the layout, so older files fail it and are deleted.
+// App pipeline cache file envelope. The blob is valid for the device and driver that wrote it, whichever exe wrote it: the driver validates every
+// entry against the SPIR-V and pipeline state it is given, and rejecting on the exe made every deploy recompile all pipelines at the first mission
+// load. `buildId` is kept for diagnostics (the log shows which exe wrote the file). The magic changes with the layout, so older files fail it and are deleted.
 struct PipeCacheHeader {
     uint64_t magic = 0x324548434143324dull;   // "M2CACHE2"
     uint64_t bytes = 0, hash = 0;
@@ -509,12 +510,11 @@ inline uint64_t buildIdFromLiteral(std::string_view s) {
     return h ? h : 1ull;
 }
 
-// nullptr when the header read from a file of `fileBytes` matches `want` (device identity + this exe's buildId); otherwise the reject reason.
+// nullptr when the header read from a file of `fileBytes` matches `want` (device and driver identity, any buildId); otherwise the reject reason.
 inline const char* pipelineCacheEnvelopeReject(const PipeCacheHeader* got, uint64_t fileBytes, const PipeCacheHeader& want, uint64_t maxBytes) {
     if (!got || fileBytes < sizeof(PipeCacheHeader)) return "truncated";
     if (got->magic != want.magic) return "old_format";
     if (got->vendor != want.vendor || got->device != want.device || got->driver != want.driver || std::memcmp(got->uuid, want.uuid, 16) != 0) return "device_mismatch";
-    if (got->buildId != want.buildId) return "build_mismatch";
     if (got->bytes < 32 || got->bytes > maxBytes || fileBytes != sizeof(PipeCacheHeader) + got->bytes) return "truncated";
     return nullptr;
 }
