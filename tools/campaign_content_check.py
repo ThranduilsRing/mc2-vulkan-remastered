@@ -13,6 +13,7 @@ import io
 import json
 import re
 import sys
+import zipfile
 from pathlib import Path
 
 VARIANT_ROW0 = 22      # first variant's name row; each further variant adds VARIANT_ROWS
@@ -138,23 +139,41 @@ def layer_dirs(mods, mod_id):
     return [mods / n for n in out]
 
 
+def stock_pak_reader(base):
+    """name -> bytes from paks/stock.mc2pak next to the stock data/objects dir (or inside --base), else None."""
+    base = Path(base)
+    for pak in (base.parent.parent / "paks/stock.mc2pak", base / "paks/stock.mc2pak"):
+        if pak.is_file():
+            archive = zipfile.ZipFile(pak)
+            names = {n.lower(): n for n in archive.namelist()}
+            return lambda name: (archive.read(names["data/objects/" + name.lower()])
+                                 if "data/objects/" + name.lower() in names else None)
+    return None
+
+
 def check_mod(mods, mod_id, base):
     layers = [d / "data/objects" for d in layer_dirs(mods, mod_id)] + [Path(base)]
+    pak = stock_pak_reader(base)
 
     def find(name):
-        return next((p for p in (d / name for d in layers) if p.is_file()), None)
+        path = next((p for p in (d / name for d in layers) if p.is_file()), None)
+        if path is not None:
+            return path.read_bytes()
+        return pak(name) if pak else None
 
     refs = set()
     for fit in sorted((mods / mod_id / "data/missions").glob("*.fit")):
         refs |= mission_refs(fit.read_text(encoding="latin-1"))
     missing, orphans = [], []
     compbas = find("compbas.csv")
-    components = component_table(compbas.read_bytes()) if compbas else {}
+    if compbas is None:
+        raise SystemExit(f"compbas.csv not found for {mod_id} in its layers, in {base} or in the stock pak: cannot check orphan ammo")
+    components = component_table(compbas)
     for stem, number in sorted(refs):
-        path = find(stem + ".csv")
-        if path is None:
+        raw = find(stem + ".csv")
+        if raw is None:
             continue    # a vehicle or building: not a chassis table
-        rows = read_rows(path.read_bytes())
+        rows = read_rows(raw)
         if len(rows) < 100:
             continue
         if not has_variant(rows, number):
@@ -171,8 +190,16 @@ def main(argv=None):
     ap.add_argument("--mod", action="append")
     a = ap.parse_args(argv)
     mods = Path(a.mods)
+    if not mods.is_dir():
+        raise SystemExit(f"mods dir not found: {mods}")
     found = 0
-    for mod in a.mod or sorted(p.name for p in mods.iterdir() if (p / "data/missions").is_dir()):
+    campaigns = a.mod or sorted(p.name for p in mods.iterdir() if (p / "data/missions").is_dir())
+    if not campaigns:
+        raise SystemExit(f"no campaign mods (a data/missions dir) under {mods}: nothing was checked")
+    unknown = [m for m in campaigns if not (mods / m / "data/missions").is_dir()]
+    if unknown:
+        raise SystemExit(f"unknown --mod {', '.join(unknown)}: no data/missions under {mods}")
+    for mod in campaigns:
         missing, orphans = check_mod(mods, mod, a.base)
         found += len(missing) + len(orphans)
         print(f"{mod}: missing_variant={len(missing)} orphan_ammo={len(orphans)}")
