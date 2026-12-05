@@ -489,7 +489,7 @@ def verify_packs(install: Path) -> list[str]:
     try:
         manifest = json.loads((install / "paks/pack-manifest.json").read_text(encoding="utf-8"))
         units = manifest["units"]
-        failures.extend(f"Missing loose asset {rel}" for rel in manifest["loose"]
+        failures.extend(f"Missing loose asset {rel}" for rel in manifest.get("loose", [])
                         if not (install / rel).is_file())
         if not {"paks/loose.mc2pak", "paks/stock.mc2pak"} <= units.keys():
             failures.append("Missing loose or stock pack in release pack-manifest.json")
@@ -498,7 +498,7 @@ def verify_packs(install: Path) -> list[str]:
         for rel, record in units.items():
             path = install / rel
             if not path.is_file():
-                failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"])
+                failures.extend(f"Missing packed asset {rel}:{name}" for name in record.get("members", []))
                 continue
             with zipfile.ZipFile(path) as archive:
                 names = {name.replace("\\", "/").lower()
@@ -506,11 +506,13 @@ def verify_packs(install: Path) -> list[str]:
                 if rel == "paks/stock.mc2pak":
                     names |= {name[:-5] for name in names
                               if name.endswith((".tga.ktx2", ".png.ktx2", ".jpg.ktx2"))}
-            failures.extend(f"Missing packed asset {rel}:{name}" for name in record["members"]
+            failures.extend(f"Missing packed asset {rel}:{name}" for name in record.get("members", [])
                             if name.replace("\\", "/").lower() not in names)
             with path.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha256").hexdigest() != record["sha256"]:
                     failures.append(f"Pack hash differs from deploy manifest: {rel}")
+            if "bytes" in record and path.stat().st_size != record["bytes"]:
+                failures.append(f"Pack size differs from deploy manifest: {rel}")
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
         failures.append(f"Invalid release pack manifest or pack: {exc}")
     return failures

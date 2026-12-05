@@ -75,3 +75,22 @@ def test_linux_install_notes_name_real_zips_pass_the_docs_check_and_mark_campaig
     # the repo template itself carries a token: it must never be the document the cut checks
     template = (ROOT / "INSTALL-LINUX.txt").read_text(encoding="utf-8")
     assert docs.check_doc("t", template, docs.uploads(out), must_list=False) == ["t: unrendered template token"]
+
+
+def test_verify_packs_accepts_the_recook_manifest_schema_with_no_loose_list_or_member_lists(tmp_path):
+    import hashlib
+    import test_release_zip_install as release
+    (tmp_path / "paks").mkdir()
+    (tmp_path / "mods").mkdir()
+    units = {}
+    for name in ("loose", "stock"):
+        path = tmp_path / "paks" / f"{name}.mc2pak"
+        make_zip(path, {"mc2pak.json": b"{}", "data/a.txt": b"a"})
+        units[f"paks/{name}.mc2pak"] = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                                        "bytes": path.stat().st_size, "files": 1}
+    (tmp_path / "paks/pack-manifest.json").write_text(json.dumps({"schema": "mc2-pack-manifest/2", "units": units}))
+    (tmp_path / "mods/.release-campaigns.json").write_text(json.dumps({"packs": {}, "campaigns": []}))
+    assert release.verify_packs(tmp_path) == []
+    units["paks/stock.mc2pak"]["bytes"] += 1
+    (tmp_path / "paks/pack-manifest.json").write_text(json.dumps({"units": units}))
+    assert release.verify_packs(tmp_path) == ["Pack size differs from deploy manifest: paks/stock.mc2pak"]
