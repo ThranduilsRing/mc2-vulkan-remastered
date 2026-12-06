@@ -61,6 +61,7 @@ def main() -> int:
     ap.add_argument("--size", default="", help="WxH (default: the pinned 1920x1080)")
     ap.add_argument("--classic-assets", action="store_true")
     ap.add_argument("--budget", type=int, default=240, help="seconds allowed after the mission starts")
+    ap.add_argument("--env-declare", action="append", default=[], metavar="MC2_KEY=VALUE", help="opt an MC2_* var into the game environment (repeatable)")
     a = ap.parse_args()
 
     mission_file, marks = rvc._load_bookmarks(a.bookmarks)
@@ -69,6 +70,9 @@ def main() -> int:
     dx, dy = (float(v) for v in a.dpos.split(","))
     spec = pan_spec(marks[0], a.frames, a.drot, (dx, dy), a.start_frame)
     declared = {"MC2_CAMERA_PARK": spec}
+    for _d in a.env_declare:
+        _k, _, _v = _d.partition("=")
+        declared[_k] = _v
     if a.size:
         w, h = render_resolution.parse(a.size)
         declared.update(render_resolution.size_env(w, h))
