@@ -114,7 +114,7 @@ void BldgAppearance::updateFrameEffects()
 					pointLight->SetFalloffDistances(0.0f, 130.0f);
 					coilLit = true;
 					static unsigned long s_coilDiag = 0;
-					if ((s_coilDiag++ % 300) == 0)
+					if ((++s_coilDiag % 40) == 0)
 						mc2::fmt::print_err("[COIL_LAMP v1] leaf={:d} posed={:d} lamp=({:.1f},{:.1f},{:.1f}) night={:.2f} slot={:d} active={:d} owner={:d} inten={:.3f} far={:.0f} type={:d}\n", mc2::fmt::as_i32(litLeaf), mc2::fmt::as_i32(posed ? 1 : 0), lamp.x, lamp.y, lamp.z, eye->getNightFactor(), mc2::fmt::as_i32(static_cast<long>(lightId)), mc2::fmt::as_i32(pointLight->active ? 1 : 0), mc2::fmt::as_i32(pointLight->ownerEnabled), pointLight->intensity, pointLight->farDistance, mc2::fmt::as_i32(static_cast<long>(pointLight->lightType)));
 			}
 			// LIGHTS-R3: occupancy spill, not a stage light -- several of these overlap in a
