@@ -47,6 +47,11 @@ if [ "${MODE:-proof}" = proof ]; then   # one row per STEP/ARM: gpu rows are cap
       cap mc2_01 terrain_bake_cement_mc01 $arm cem01 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
       cap mc2_10 terrain_bake_cement_mc10 $arm cem10 1920x1080 --env-declare MC2_VEGETATION_CARDS=0
     done;;
+  dbgcem)   # cement debug views 15 (pureConcrete,cementHit,useCement) and 16 (word valid,transition,ownAlpha), Slang no-bake
+    setbaked nobake
+    for m in 15 16; do
+      cap mc2_01 terrain_bake_cement_mc01 nobake dbg$m 1920x1080 --env-declare MC2_VEGETATION_CARDS=0 --env-declare MC2_SHADOW_DEBUG_MODE=$m
+    done;;
   esac
 else
   for r in ${RS:-1}; do for arm in old new; do
