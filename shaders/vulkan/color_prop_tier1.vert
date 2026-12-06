@@ -261,6 +261,14 @@ void main() {
     vLodBlend = inst.fogRGB.w;
     vLodOrigin = mc2ToRender(origin);
     vMaterialSeed = seed;
+    // Self-lit card (the power generator's Coil): an emitter, full bright day and night, unlit by sun, ambient or night dimming.
+    if (startV == 0xfcffffffu) {
+        vMaterialSeed = vec3(2.0);   // marker read by the fragment shader
+        vMaterialSun = vec3(0);
+        vArgb = vec3(1.5);
+        vBackArgb = vec3(1.5);
+        return;
+    }
     vMaterialSun = vec3(0);
     vMaterialFlags = inst.flags;
     vTeam = floatBitsToUint(inst.fogRGB.xyz);

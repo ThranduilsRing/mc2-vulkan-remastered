@@ -368,7 +368,9 @@ void GpuStaticPropBatcher::registerType(TG_TypeShape* typeShape, TG_TypeMultiSha
                 // get_base_light() decodes the magic via its expected B,G,R,A
                 // byte order on little-endian x86, matching memory/mc2_argb_packing.md.
                 // Raw DWORD memcpy preserves the exact bit pattern.
-                std::memcpy(vert + 36, &src.aRGBLight,  4);
+                // A self-lit card carries its own tag (mc2_prop::kSelfLitCardTag): the shader draws it as an emitter, not as authored light.
+                const uint32_t lightTag = selfLitTwoSided ? mc2_prop::kSelfLitCardTag : src.aRGBLight;
+                std::memcpy(vert + 36, &lightTag,  4);
                 const auto candidate = static_cast<uint32_t>(s_stagingVbo.size() / kVertexStride - baseVertex);
                 static_assert(kVertexStride == mc2_prop::kPackedVertexBytes);
                 mc2_prop::PackedVertexKey key;
